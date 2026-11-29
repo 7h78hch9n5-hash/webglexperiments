@@ -7,6 +7,8 @@
  *   node scripts/thumbnails.js plasma-drift    # (re)generate specific slugs
  *   node scripts/thumbnails.js --delay 5000    # wait longer before the screenshot (default 3000ms)
  *   node scripts/thumbnails.js --headed        # watch it happen in a real window
+ *   node scripts/thumbnails.js --gpu           # use this computer's real GPU in a visible window
+ *                                              # (needed for WebGPU experiments: software rendering can't run them)
  *
  * Optional per-experiment settings in experiments.json:
  *   "thumbnail": {
@@ -39,7 +41,7 @@ function loadManifest() {
   return JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
 }
 
-async function generateThumbnails({ slugs = [], all = false, delay = 3000, headed = false, setupPage } = {}) {
+async function generateThumbnails({ slugs = [], all = false, delay = 3000, headed = false, gpu = false, setupPage } = {}) {
   let chromium;
   try { ({ chromium } = require('playwright')); } catch {
     console.error('Playwright is not installed. Run:  npm install && npx playwright install chromium');
@@ -56,14 +58,23 @@ async function generateThumbnails({ slugs = [], all = false, delay = 3000, heade
   } else if (!all) {
     todo = manifest.filter((e) => !fs.existsSync(path.join(ROOT, 'experiments', e.slug, 'thumb.jpg')));
   }
+  if (!gpu) {
+    // Software rendering can't run WebGPU: a screenshot would come out blank, so leave those for --gpu.
+    const isWebGPU = (e) => /navigator\.gpu/.test(fs.readFileSync(path.join(ROOT, 'experiments', e.slug, 'index.html'), 'utf8'));
+    const skipped = todo.filter(isWebGPU);
+    if (skipped.length) {
+      console.warn(`Skipping ${skipped.map((e) => e.slug).join(', ')}: WebGPU needs a real GPU. Run with --gpu on a machine that has one.`);
+      todo = todo.filter((e) => !isWebGPU(e));
+    }
+  }
   if (!todo.length) { console.log('All thumbnails exist. Use --all to regenerate.'); return []; }
 
   const { server, url } = await startServer(ROOT);
-  const browser = await chromium.launch({
-    headless: !headed,
+  const browser = await chromium.launch(gpu
+    // The real GPU, in a visible window: what WebGPU experiments need (headless can't capture them).
+    ? { headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] }
     // Software WebGL (SwiftShader) works on every machine, including CI and machines without a GPU.
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
-  });
+    : { headless: !headed, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const done = [];
   try {
     for (const exp of todo) {
@@ -103,7 +114,7 @@ async function generateThumbnails({ slugs = [], all = false, delay = 3000, heade
         }, { known: KNOWN_UI, extra: opts.hide || [], keepOverlays: !!opts.keepOverlays });
         await page.waitForTimeout(100);
 
-        await page.screenshot({ path: out, type: 'jpeg', quality: 85 });
+        await page.screenshot({ path: out, type: 'jpeg', quality: 85, timeout: 120000 });
         console.log('ok');
         if (errors.length) console.log(`  (page reported errors: ${errors.slice(0, 3).join(' | ')})`);
         done.push(exp.slug);
@@ -131,9 +142,10 @@ if (require.main === module) {
     const a = argv[i];
     if (a === '--all') opts.all = true;
     else if (a === '--headed') opts.headed = true;
+    else if (a === '--gpu') opts.gpu = true;
     else if (a === '--delay') opts.delay = Number(argv[++i]);
     else if (a === '-h' || a === '--help') {
-      console.log('Usage: node scripts/thumbnails.js [--all] [--delay ms] [--headed] [slug ...]');
+      console.log('Usage: node scripts/thumbnails.js [--all] [--gpu] [--delay ms] [--headed] [slug ...]');
       process.exit(0);
     } else if (a.startsWith('--')) { console.error(`Unknown option ${a}`); process.exit(1); }
     else opts.slugs.push(a);

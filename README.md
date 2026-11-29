@@ -36,6 +36,18 @@ All experiments, including their saved versions, pick up the new kit. If the kit
 
 Don't edit `kit/confluence.js` or `kit/confluence.css` directly, because `npm run kit` overwrites them.
 
+`scripts/build-kit.js` also applies a short list of **patches** for kit bugs the design system hasn't fixed yet. Right now there's one: custom rows crashed with "Cannot access 'api' before initialization". Each patch stops applying by itself once the design system includes the fix.
+
+### Experiments that carry their own copy of the kit
+
+Files built as one self-contained page include the whole kit inline. After adding one, switch it to the shared kit:
+
+```bash
+npm run use-kit -- tunnel        # swaps the embedded kit for the shared one; nothing else changes
+```
+
+The version you added stays as v1. Compare the two in the gallery's version picker, then save the shared-kit one as v2.
+
 ## Versions
 
 `index.html` is the working copy, so experiment in it freely. When you reach a state you want to keep:
@@ -76,7 +88,10 @@ npm run thumbs                      # only experiments without a thumb.jpg
 npm run thumbs -- --all             # regenerate everything
 npm run thumbs -- plasma-drift      # specific experiments
 npm run thumbs -- --delay 6000      # wait longer before the screenshot (default 3000 ms)
+npm run thumbs -- --gpu             # use this computer's real GPU (needed for WebGPU experiments)
 ```
+
+By default thumbnails use software rendering, which can't run **WebGPU**, so WebGPU experiments are skipped. To make theirs, run `npm run thumbs -- --gpu` on a Mac with a GPU. A browser window opens briefly for each one.
 
 Thumbnails load each experiment with `?clean`, which hides the kit's panel and bar. They also hide other common control panels (lil-gui, dat.gui, Tweakpane) and floating overlays. You can set options for one experiment in `experiments.json`:
 

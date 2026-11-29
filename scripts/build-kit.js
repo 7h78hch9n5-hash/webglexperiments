@@ -15,7 +15,20 @@ const crypto = require('crypto');
 const KIT = path.join(__dirname, '..', 'kit');
 const read = (p) => fs.readFileSync(path.join(KIT, p), 'utf8');
 
-const js = read('src/bundle.js');
+// Fixes the design system doesn't have yet. Each is applied only while its `find` text is still
+// there, so once the design system itself is fixed, the patch quietly stops applying.
+const PATCHES = [
+  {
+    name: "custom rows: build after the panel exists (fixes \"Cannot access 'api' before initialization\")",
+    find: "if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); def.build(d, api); return; }",
+    replace: "if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); Promise.resolve().then(() => def.build(d, api)); return; }",
+  },
+];
+
+let js = read('src/bundle.js');
+for (const p of PATCHES) {
+  if (js.includes(p.find)) { js = js.replace(p.find, p.replace); console.log(`patched: ${p.name}`); }
+}
 const css = read('src/bundle.css');
 const extra = read('gallery.js');
 const hash = crypto.createHash('sha256').update(js).update(css).update(extra).digest('hex').slice(0, 10);

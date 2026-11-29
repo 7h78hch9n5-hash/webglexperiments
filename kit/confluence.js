@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 530b845e7c). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build b262da7892). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -627,7 +627,7 @@ function createPanel(spec) {
   function addRow(parent, def) {
     if (def.type === 'sub') { parent.appendChild(el('div', 'ctl-kline', esc(def.text))); return; }   // a section starts on a new row
     if (def.type === 'note') { const d = el('div', 'ctl-note', esc(def.text)); parent.appendChild(d); return; }
-    if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); def.build(d, api); return; }
+    if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); Promise.resolve().then(() => def.build(d, api)); return; }
     if (def.type === 'button' || def.type === 'buttons') { addButtons(parent, def); return; }
     if (def.k) defs[def.k] = def;
     if (def.type === 'chips' || def.options) { seed(def.k, def.value); addChips(parent, def); return; }

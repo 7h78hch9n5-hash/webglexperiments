@@ -1,5 +1,102 @@
 [
   {
+    "slug": "dust",
+    "title": "Confluence Dust",
+    "date": "2026-11-29",
+    "tags": [
+      "particles",
+      "light",
+      "webgpu"
+    ],
+    "description": "Fine glittering dust shed by invisible growing membranes, falling toward their centres on a black canvas. WebGPU, with the Confluence control panel.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-11-29",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "gradient",
+    "title": "Confluence Gradient",
+    "date": "2026-11-29",
+    "tags": [
+      "gradient",
+      "shader",
+      "webgpu"
+    ],
+    "description": "Soft discs that push on each other, drawn as cells that flatten where they press, with a looping colour gradient travelling through them.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-11-29",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "spectrogram",
+    "title": "Confluence Spectrogram",
+    "date": "2026-11-29",
+    "tags": [
+      "audio",
+      "terrain",
+      "particles",
+      "webgl2"
+    ],
+    "description": "A point-cloud landscape built from sound: pitch across, time in depth, loudness as height. Load a sound file in the Sound tab.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-11-29",
+        "note": "First version"
+      },
+      {
+        "v": 2,
+        "date": "2026-11-29",
+        "note": "Uses the shared Confluence kit"
+      }
+    ]
+  },
+  {
+    "slug": "tunnel",
+    "title": "Confluence Tunnel",
+    "date": "2026-11-29",
+    "tags": [
+      "tunnel",
+      "particles",
+      "webgpu"
+    ],
+    "description": "An endless tube of particles that the camera flies through, winding along slow bends.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-11-29",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "voids-ii",
+    "title": "Confluence Voids II",
+    "date": "2026-11-29",
+    "tags": [
+      "particles",
+      "fluid",
+      "lighting",
+      "webgpu"
+    ],
+    "description": "A field of fine dust that round voids open in, packing it into thin walls: carried by a 3D fluid, lit with form shading, a rim light and dust in the light. WebGPU, with the Confluence control panel.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-11-29",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "particle-field",
     "title": "Particle Field",
     "date": "2026-11-19",
