@@ -18,11 +18,7 @@ const read = (p) => fs.readFileSync(path.join(KIT, p), 'utf8');
 // Fixes the design system doesn't have yet. Each is applied only while its `find` text is still
 // there, so once the design system itself is fixed, the patch quietly stops applying.
 const PATCHES = [
-  {
-    name: "custom rows: build after the panel exists (fixes \"Cannot access 'api' before initialization\")",
-    find: "if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); def.build(d, api); return; }",
-    replace: "if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); Promise.resolve().then(() => def.build(d, api)); return; }",
-  },
+  // none right now. Shape: { name, find: 'exact text in bundle.js', replace: 'fixed text' }
 ];
 
 let js = read('src/bundle.js');

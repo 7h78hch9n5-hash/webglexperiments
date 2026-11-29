@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build b262da7892). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 3b815e30e7). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -80,6 +80,7 @@ const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6v12.8c0 .8.9 1.3 1.6.9l10.2-6.4c.6-.4.6-1.3 0-1.7L9.6 4.8C8.9 4.3 8 4.8 8 5.6z"/></svg>';
 const ICON_STOP = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="1.6"/></svg>';
 const ICON_NEXT = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6.6v10.8c0 .8.9 1.3 1.6.8l7.6-5.4c.6-.4.6-1.2 0-1.6L7.6 5.8C6.9 5.3 6 5.8 6 6.6z"/><rect x="16" y="5.5" width="2.6" height="13" rx="1"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M10 4h4M6.5 7l.8 11.6c.1.8.7 1.4 1.5 1.4h6.4c.8 0 1.4-.6 1.5-1.4L17.5 7M10 11v5.5M14 11v5.5"/></svg>';
 const ICON_HIDE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 7l12 12M18 7L6 19"/></svg>';
 const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M4 12h14M20 12h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -627,7 +628,7 @@ function createPanel(spec) {
   function addRow(parent, def) {
     if (def.type === 'sub') { parent.appendChild(el('div', 'ctl-kline', esc(def.text))); return; }   // a section starts on a new row
     if (def.type === 'note') { const d = el('div', 'ctl-note', esc(def.text)); parent.appendChild(d); return; }
-    if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); Promise.resolve().then(() => def.build(d, api)); return; }
+    if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); Promise.resolve().then(() => def.build(d, api)); return; }   // build once the panel exists: api is not made until every row is
     if (def.type === 'button' || def.type === 'buttons') { addButtons(parent, def); return; }
     if (def.k) defs[def.k] = def;
     if (def.type === 'chips' || def.options) { seed(def.k, def.value); addChips(parent, def); return; }
@@ -2317,13 +2318,13 @@ function createPanel(spec) {
   function addToMacro(k, slot) {                            // in, or out if it is in already
     const m = macOf(slot), d = defs[k]; if (!m || !d || d.min == null || k in SC.mac) return;
     const i = m.maps.findIndex(p => p.k === k);
-    if (i >= 0) { m.maps.splice(i, 1); flash('“' + kName(k) + '” out of ' + m.name); }
+    if (i >= 0) { m.maps.splice(i, 1); flash((kWhere(k) ? kWhere(k) + ' \u203a ' : '') + kName(k) + ' out of ' + m.name); }
     else {
       /* from where it is now, half its range towards the far end; placed so that the macro's own position leaves it where it is */
       const span = d.max - d.min, cur = +uiValue(k), mv = +values['__mac' + slot] || 0, s = span * .5 * ((cur - d.min) < span / 2 ? 1 : -1);
       const from = clamp(cur - s * mv, d.min, d.max), to = clamp(from + s, d.min, d.max);
       m.maps.push({ k, from: +from.toFixed(6), to: +to.toFixed(6) });
-      flash('“' + kName(k) + '” added to ' + m.name);
+      flash((kWhere(k) ? kWhere(k) + ' \u203a ' : '') + kName(k) + ' added to ' + m.name);
     }
     macrosChanged();
     if (macOpen === slot) buildMacEd(slot);
@@ -2337,33 +2338,48 @@ function createPanel(spec) {
     macOpen = slot; buildMacEd(slot); litMacro(slot, true);
     below(r.cell, macEd[slot]); macEd[slot].hidden = false; keepInView(macEd[slot]);
   }
+  function kWhere(k) {                                     // where a knob lives, as the panel shows it: Tab › Group › Section
+    const w = curM && I[k] ? where(curM, k) : null;
+    return w ? w.path : '';
+  }
   function buildMacEd(slot) {
     const ed = macEd[slot], m = macOf(slot); if (!ed || !m) return;
     ed.innerHTML = '';
-    const nf = el('input', 'ctl-field'); nf.type = 'text'; nf.maxLength = 30; nf.value = m.name; nf.setAttribute('aria-label', 'Name of the macro');
-    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); } });
+    /* the head: the name, typed straight into, then delete (twice) and close */
+    const head = el('div', 'ctl-mehead');
+    const nf = el('input', 'ctl-mename'); nf.type = 'text'; nf.maxLength = 30; nf.value = m.name; nf.setAttribute('aria-label', 'Name of the macro'); nf.title = 'Rename';
+    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); } });
     nf.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') nf.blur(); else if (e.key === 'Escape') closeMacEd(); });
-    ed.appendChild(nf);
-    if (!m.maps.length) ed.appendChild(el('div', 'ctl-note', 'Nothing in it yet. Right-click a knob anywhere in the panel (or press and hold it) and choose ' + esc(m.name) + '.'));
+    const del = el('button', 'ctl-vicon ctl-vdel', ICON_TRASH); del.title = 'Delete macro'; del.setAttribute('aria-label', 'Delete ' + m.name);
+    del.addEventListener('click', () => {
+      if (del.dataset.arm) { removeMacro(slot); return; }
+      del.dataset.arm = '1'; del.classList.add('ctl-arm'); del.title = 'Click again to delete';
+      setTimeout(() => { if (del.isConnected) { delete del.dataset.arm; del.classList.remove('ctl-arm'); del.title = 'Delete macro'; } }, 2500);
+    });
+    const x = el('button', 'ctl-vicon', ICON_HIDE); x.title = 'Close'; x.setAttribute('aria-label', 'Close'); x.addEventListener('click', closeMacEd);
+    head.append(nf, del, x); ed.appendChild(head);
+    if (!m.maps.length) { ed.appendChild(el('div', 'ctl-note ctl-mempty-note', 'Right-click a knob anywhere in the panel (or press and hold it) and choose ' + esc(m.name) + '.')); return; }
+    /* one row to a knob: where it lives over its name, then its value at 0% and at 100% of the macro */
+    const cols = el('div', 'ctl-mcols', '<span>At 0%</span><span>At 100%</span>'); ed.appendChild(cols);
     m.maps.forEach(p => {
       const d = defs[p.k]; if (!d) return;
-      const box = el('div', 'ctl-mmap'), head = el('div', 'ctl-mhead');
-      const t = el('span'); t.textContent = kName(p.k); head.appendChild(t);
-      const x = el('button', 'ctl-vicon ctl-vdel', ICON_HIDE); x.title = 'Take it out of the macro'; x.setAttribute('aria-label', 'Take ' + kName(p.k) + ' out of ' + m.name);
-      x.addEventListener('click', () => addToMacro(p.k, slot)); head.appendChild(x); box.appendChild(head);
-      const g = el('div', 'ctl-knobs'), fmt = (rows[p.k] && rows[p.k].fmt) || (v => (+v).toFixed(2));
+      const row = el('div', 'ctl-mrow'), nm = el('div', 'ctl-mname'), path = kWhere(p.k);
+      nm.innerHTML = (path ? '<small></small>' : '') + '<b></b>';
+      if (path) nm.firstChild.textContent = path;
+      nm.lastChild.textContent = kName(p.k);
+      nm.title = (path ? path + ' › ' : '') + kName(p.k);
+      row.appendChild(nm);
+      const fmt = (rows[p.k] && rows[p.k].fmt) || (v => (+v).toFixed(2));
       const apply = () => { const v = +values['__mac' + slot] || 0; setLive(p.k, p.from + (p.to - p.from) * v); writeStore(); syncMacroMarks(); litMacro(slot, true); };
       ['from', 'to'].forEach(w => {
-        const kn = makeKnob({ label: w === 'from' ? 'At 0%' : 'At 100%', min: d.min, max: d.max, step: d.step, wrap: d.wrap, neutral: d.neutral, lfo: false, fmt,
+        const kn = makeKnob({ label: kName(p.k) + (w === 'from' ? ' at 0%' : ' at 100%'), min: d.min, max: d.max, step: d.step, wrap: d.wrap, neutral: d.neutral, lfo: false, fmt,
           get: () => p[w], set: v => { p[w] = v; apply(); } });
-        g.appendChild(kn.cell);
+        row.appendChild(kn.cell);
       });
-      box.appendChild(g); ed.appendChild(box);
+      const out = el('button', 'ctl-vicon ctl-vdel', ICON_HIDE); out.title = 'Take it out of the macro'; out.setAttribute('aria-label', 'Take ' + kName(p.k) + ' out of ' + m.name);
+      out.addEventListener('click', () => addToMacro(p.k, slot)); row.appendChild(out);
+      ed.appendChild(row);
     });
-    const bt = el('div', 'ctl-btns'), del = el('button', null, 'Delete macro');
-    del.addEventListener('click', () => { if (del.dataset.arm) removeMacro(slot); else { del.dataset.arm = '1'; del.textContent = 'Delete: sure?'; setTimeout(() => { if (del.isConnected) { delete del.dataset.arm; del.textContent = 'Delete macro'; } }, 2500); } });
-    const ok = el('button', null, 'Done'); ok.addEventListener('click', closeMacEd);
-    bt.append(del, ok); ed.appendChild(bt);
   }
   if (SC.macIn) {
     for (let i = 1; i <= 8; i++) {
@@ -2382,7 +2398,7 @@ function createPanel(spec) {
     if (!SC.macIn) return;
     closeTip(); closeEd(); closeMacEd();
     cmenu.innerHTML = '';
-    const h = el('div', 'ctl-sub'); h.textContent = kName(k) + ' in a macro'; cmenu.appendChild(h);
+    const h = el('div', 'ctl-sub'), wh = kWhere(k); h.textContent = (wh ? wh + ' \u203a ' : '') + kName(k); cmenu.appendChild(h);
     SC.macros.forEach(m => {
       const inIt = m.maps.some(p => p.k === k);
       const b = el('button', 'ctl-mitem', '<span></span><kbd>' + (inIt ? '✓' : '') + '</kbd>'); b.setAttribute('role', 'menuitemcheckbox'); b.setAttribute('aria-checked', inIt ? 'true' : 'false');

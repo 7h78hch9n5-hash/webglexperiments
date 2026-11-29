@@ -35,7 +35,7 @@ The README explains the project for humans; this file is the working context.
   - A kit update affects every experiment, including saved versions, so keep it
     backwards-compatible.
   - `scripts/build-kit.js` has a PATCHES list for design-system bugs that aren't fixed upstream yet
-    (currently: custom rows built before `api` exists). Offer to fix them in the design system itself.
+    (empty now). Prefer fixing bugs in the design system itself (with the owner's OK), then re-copy.
   - The owner's experiments arrive as self-contained files with the kit inline (older ones carry an
     early version of the kit). Add them with `npm run add` (keeps the original as v1), then
     `npm run use-kit -- <slug>`, then compare panels with v1 in a browser before saving v2.
@@ -65,7 +65,6 @@ The README explains the project for humans; this file is the working context.
 - tunnel, gradient, dust, voids-ii: the working copy uses the shared kit, but it hasn't been checked on a real
   GPU yet. Once the owner confirms it looks right (Current vs v1 in the version picker), save each as v2,
   then make their thumbnails with `--gpu`.
-- Fix the custom-row bug in the design system itself (the patch in build-kit.js covers it meanwhile).
 
 - A GitHub Actions check that opens the live site after each deploy and screenshots it.
 - Removing the personal email from the first commit (see above).

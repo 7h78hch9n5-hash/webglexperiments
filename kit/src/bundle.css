@@ -286,9 +286,23 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 
 /* ---- macros: knobs in the Scenes & macros tab, their editor under them, and a small menu on any knob ---- */
 .ctl-kcell.ctl-mempty .ctl-kfill { opacity: .35; }
-.ctl-maced > .ctl-field { display: block; width: 100%; margin: 0 0 10px; }
-.ctl-mmap { margin: 0 0 8px; padding: 8px 0 0; border-top: 1px solid var(--ctl-line); }
-.ctl-mhead { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--ctl-ink); margin: 0 0 4px; }
+.ctl-mehead { display: flex; align-items: center; gap: 2px; margin: -2px -4px 4px 0; }
+.ctl-panel .ctl-mename { all: unset; box-sizing: border-box; flex: 1; min-width: 0; padding: 5px 6px; margin-left: -6px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--ctl-ink); cursor: text; }
+.ctl-panel .ctl-mename:hover { background: rgba(255,255,255,.06); }
+.ctl-panel .ctl-mename:focus { background: var(--ctl-ground); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
+.ctl-mempty-note { margin: 2px 0 2px; }
+.ctl-mcols { display: flex; justify-content: flex-end; gap: 0; padding-right: 32px; font-size: 9.5px; color: var(--ctl-dim); }
+.ctl-mcols span { width: 46px; text-align: center; }
+.ctl-mrow { display: flex; align-items: center; gap: 0; padding: 4px 0; border-top: 1px solid var(--ctl-line); }
+.ctl-mrow:first-of-type { border-top: none; }
+.ctl-mname { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding-right: 6px; }
+.ctl-mname small { font-size: 10px; color: var(--ctl-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-mname b { font-size: 12.5px; font-weight: 500; color: var(--ctl-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-mrow .ctl-kcell { flex: none; width: 46px; }
+.ctl-mrow .ctl-knob { max-width: 40px; }
+.ctl-mrow .ctl-klbl { display: none !important; }
+.ctl-mrow .ctl-kval { font-size: 8.5px; }
+.ctl-mrow > .ctl-vicon { margin-left: 2px; }
 .ctl-panel .ctl-cmenu { position: absolute; left: 12px; right: 12px; z-index: 18; margin: 0; max-height: 50%; overflow-y: auto; background: var(--ctl-ground); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
 .ctl-cmenu .ctl-sub { margin: 0 0 6px; }
 .ctl-cmenu .ctl-mitem kbd { color: var(--ctl-accent); }

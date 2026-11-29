@@ -36,7 +36,7 @@ All experiments, including their saved versions, pick up the new kit. If the kit
 
 Don't edit `kit/confluence.js` or `kit/confluence.css` directly, because `npm run kit` overwrites them.
 
-`scripts/build-kit.js` also applies a short list of **patches** for kit bugs the design system hasn't fixed yet. Right now there's one: custom rows crashed with "Cannot access 'api' before initialization". Each patch stops applying by itself once the design system includes the fix.
+`scripts/build-kit.js` can also apply **patches** for kit bugs the design system hasn't fixed yet. There are none right now. Each patch stops applying by itself once the design system includes the fix.
 
 ### Experiments that carry their own copy of the kit
 
