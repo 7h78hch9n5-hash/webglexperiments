@@ -17,6 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 const { generateThumbnails } = require('./thumbnails');
+const { saveVersion } = require('./save');
 
 const ROOT = path.join(__dirname, '..');
 const MANIFEST = path.join(ROOT, 'experiments.json');
@@ -111,9 +112,12 @@ async function main() {
   manifest.sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
   fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
 
+  const saved = saveVersion(slug, existing === -1 ? 'First version' : 'Replaced with a new file', { quiet: true });
+
   console.log(`Added "${title}"`);
   console.log(`  folder: experiments/${slug}/index.html`);
   console.log(`  date:   ${date}`);
+  if (saved) console.log(`  saved:  v${saved.v} (experiments/${slug}/v${saved.v}.html)`);
   console.log(`  tags:   ${opts.tags.length ? opts.tags.join(', ') : '(none — edit experiments.json to add some)'}`);
 
   const refs = relativeRefs(html);

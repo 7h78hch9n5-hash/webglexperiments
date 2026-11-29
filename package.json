@@ -5,7 +5,9 @@
   "scripts": {
     "serve": "node scripts/serve.js",
     "add": "node scripts/add.js",
-    "thumbs": "node scripts/thumbnails.js"
+    "save": "node scripts/save.js",
+    "thumbs": "node scripts/thumbnails.js",
+    "kit": "node scripts/build-kit.js"
   },
   "devDependencies": {
     "playwright": "^1.50.0"

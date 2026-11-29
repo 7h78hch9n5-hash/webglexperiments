@@ -31,6 +31,7 @@ const KNOWN_UI = [
   '.tp-dfwv', '.tp-rotv',                      // Tweakpane
   '[class^="leva-"]',                          // Leva
   '#stats', '.stats', '#gui', '#info', '#ui', '#controls', '#overlay', '#hud',
+  '.ctl-panel', '.ctl-fab', '.ctl-bar', '.ctl-cambtn', '.ctl-camhint',   // Confluence kit (also hidden by ?clean)
   '[data-hide-in-thumbnail]',
 ];
 
@@ -76,7 +77,7 @@ async function generateThumbnails({ slugs = [], all = false, delay = 3000, heade
       if (setupPage) await setupPage(page);
       process.stdout.write(`• ${exp.slug} … `);
       try {
-        await page.goto(`${url}/experiments/${encodeURIComponent(exp.slug)}/`, { waitUntil: 'load', timeout: 30000 });
+        await page.goto(`${url}/experiments/${encodeURIComponent(exp.slug)}/?clean`, { waitUntil: 'load', timeout: 30000 });
         await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
         await page.mouse.move(WIDTH / 2, HEIGHT / 2); // some sketches react to the pointer
         await page.waitForTimeout(opts.delay ?? delay);

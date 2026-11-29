@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Untitled Experiment</title>
+<meta name="description" content="One sentence about what this is.">
+<!-- The shared Confluence kit. Paths are relative to experiments/<slug>/. -->
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../../kit/confluence.js"></script>
+<script>
+// 1. The controls: tabs hold groups, groups hold rows. min/max makes a knob; options makes a selector.
+const TABS = [
+  { id: 'scene', name: 'Scene', groups: [
+    { name: 'Look', open: true, rows: [
+      { k: 'speed', label: 'Moves at', min: 0, max: 3, step: .01, value: 1, format: v => v ? v.toFixed(2) + '×' : 'still' },
+      { k: 'hue', label: 'Hue', min: 0, max: 360, step: 1, value: 200, format: v => Math.round(v) + '°' },
+    ] },
+  ] },
+  { id: 'motion', name: 'Motion', groups: [] },
+];
+
+// 2. The actions: the same functions go to the bar, the keyboard and the triggers.
+let paused = false;
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+
+// 3. The panel. Change storageKey when you rename or remove keys.
+const panel = Confluence.createPanel({
+  title: document.title, storageKey: 'untitled-1', tabs: TABS, lfoTab: 'motion',
+  presets: [{ name: 'Default', values: {} }],
+  shortcuts: { ' ': { label: 'Pause', run: togglePause } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }],
+  isPaused: () => paused,
+});
+const V = panel.values;
+
+// 4. The scene.
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('webgl');
+function resize() { canvas.width = innerWidth * devicePixelRatio; canvas.height = innerHeight * devicePixelRatio; }
+addEventListener('resize', resize);
+resize();
+
+// 5. The loop: tick the panel, read V, report the frame rate.
+let last = performance.now(), t = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1);
+  last = now;
+  panel.tick(dt);
+  if (!paused) t += dt * V.speed;
+  const inset = panel.inset();          // centre the picture in (innerWidth - inset)
+  const c = 0.5 + 0.5 * Math.sin(t);
+  ctx.viewport(0, 0, canvas.width, canvas.height);
+  ctx.clearColor(c * 0.2, 0.1 + c * 0.2, (V.hue / 360) * 0.6, 1);
+  ctx.clear(ctx.COLOR_BUFFER_BIT);
+  panel.status(paused ? 'Paused' : Math.round(1 / Math.max(dt, 1e-3)) + ' fps');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
