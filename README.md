@@ -12,6 +12,8 @@ experiments/<slug>/
 kit/
   src/bundle.js, bundle.css the Confluence design system's files, exactly as exported
   gallery.js                small gallery additions (clean mode, phone defaults, panel.inset())
+  render.js                 the Render tab: canvas size, takes, video export
+  lib/mp4-muxer.js          writes MP4 files (MIT licence), loaded only while rendering
   confluence.js / .css      what experiments load (built from the above with `npm run kit`)
 templates/experiment.html   a starting point with the kit already wired in
 scripts/                    add, save, thumbnails, kit, serve
@@ -81,6 +83,22 @@ Writing controls for an experiment follows the design system's rules: knobs for 
 
 The gallery adds one thing to the kit. Call `panel.inset()` every frame to get how many pixels the open panel covers, and centre the picture in what's left (`(innerWidth - inset) / 2`).
 
+## Videos: the Render tab
+
+Every experiment's panel gets a **Render** tab from the shared kit. Nothing needs adding to the experiment.
+
+- **Canvas size:** Window, 1080p, 4K, or Custom width × height. The picture is drawn at exactly that size and shown scaled to fit beside the panel, with a hairline around it. You can keep working at that size; it's remembered per experiment.
+  - *Same look* draws as a 1080p screen would, only sharper (4K = twice the pixels in each direction). *More detail* draws at the full size, so particles, grain and lines come out finer.
+- **Takes:** press **Record take**, perform, press **Stop take**. A take keeps every value you set (knobs, presets, scenes, macros; LFOs re-run by themselves), LFO settings, the bar's buttons, shortcuts, the pointer over the picture and keys. Takes are kept in the browser; ↓ saves one as a file, "Open a take file…" loads it back, double-click renames, × twice deletes.
+- **Export edits:** while on, any control you change is kept for the export and used for the whole render, over the take. Use it to turn quality back up after performing at a lighter setting. Turning it off puts the live values back.
+- **Render video:** pick a take (or *Current settings*), length, frame rate (24/30/60) and quality. The page reloads into render mode: the experiment's clock is stepped one frame at a time, so every frame is drawn in full however long it takes, and the take is replayed at exactly the right moments. The MP4 (H.264) downloads when it's done, named like `dust-take-2-3840x2160.mp4`.
+
+What to expect:
+- The same take renders the same way every time (random numbers repeat from the take's seed). Compared with the live take, timing is exact, but simulations and randomness can differ in detail, especially if export edits change how much there is to simulate.
+- The render starts fresh: **Warm-up** runs the scene unrecorded first (rounded so the beat lines up with the take).
+- Rendering happens in the browser on your computer's GPU, so keep the tab visible while it works. Chrome is the most reliable; very large sizes (beyond 4K) depend on what the browser's video encoder accepts.
+- Sound isn't recorded yet (planned: Spectrogram first).
+
 ## Thumbnails
 
 ```bash
@@ -104,4 +122,4 @@ Thumbnails load each experiment with `?clean`, which hides the kit's panel and b
 
 ## Deployment
 
-`.github/workflows/pages.yml` deploys on every push to `main`. It publishes `index.html`, `experiments.json`, `experiments/` and the built kit. Pages is set to **Settings → Pages → Source: GitHub Actions**.
+`.github/workflows/pages.yml` deploys on every push to `main`. It publishes `index.html`, `experiments.json`, `experiments/`, the built kit and `kit/lib/`. Pages is set to **Settings → Pages → Source: GitHub Actions**.

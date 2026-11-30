@@ -29,7 +29,7 @@ jobs:
           mkdir -p _site
           cp index.html experiments.json .nojekyll _site/
           cp -r experiments _site/
-          mkdir -p _site/kit && cp kit/confluence.js kit/confluence.css _site/kit/
+          mkdir -p _site/kit && cp kit/confluence.js kit/confluence.css _site/kit/ && cp -r kit/lib _site/kit/
 
       - uses: actions/configure-pages@v5
 

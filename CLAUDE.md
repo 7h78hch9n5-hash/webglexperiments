@@ -30,6 +30,15 @@ The README explains the project for humans; this file is the working context.
     copied unchanged. Don't edit them; update them by re-copying from the design system.
   - `kit/gallery.js` holds the gallery's own additions: `?clean` mode (thumbnails and hover
     previews hide the panel), panel closed below 820px, storage keys per file, `panel.inset()`.
+  - `kit/render.js` adds the Render tab to every panel (canvas size, takes, export edits, offline MP4 render).
+    How it works: fixed size = fake innerWidth/innerHeight/devicePixelRatio + the main canvas (and full-window
+    overlay canvases) styled to that size and scaled to fit; pointer events re-dispatched in that space; the panel
+    reports no width to experiment code (call-stack check), real width to the kit. Render = reload with
+    `?render=<job>&w&h&look&seed`: virtual clock (performance.now, Date.now, rAF, timers), seeded Math.random,
+    job (take, start state, edits) from IndexedDB, frames captured right after each frame callback, WebCodecs H.264 +
+    `kit/lib/mp4-muxer.js`. `Confluence.render.panel` exposes the panel for tests.
+    Tested in the sandbox on plasma-drift, particle-field (4K), spectrogram; WebGPU ones need the Mac Studio.
+    Planned next: sound in takes and renders (Spectrogram first: analyse the recorded audio per frame, mux AAC).
   - `npm run kit` builds `kit/confluence.js` and `kit/confluence.css` from those. Experiments
     load those built files with `../../kit/...` paths. Commit the built files.
   - A kit update affects every experiment, including saved versions, so keep it
@@ -61,6 +70,9 @@ The README explains the project for humans; this file is the working context.
 - Particle Field loads three.js 0.170.0 from cdn.jsdelivr.net.
 
 ## Open offers, not yet decided
+
+- Render tab on the WebGPU experiments: check on the Mac Studio that a 4K render looks right (Tunnel turns its
+  auto resolution off for renders automatically).
 
 - tunnel, gradient, dust, voids-ii: the working copy uses the shared kit, but it hasn't been checked on a real
   GPU yet. Once the owner confirms it looks right (Current vs v1 in the version picker), save each as v2,

@@ -1,0 +1,817 @@
+/* ======================================================================== render.js
+   The Render tab: canvas size, takes and offline video export. Added to every experiment's
+   panel by the shared kit (appended to kit/confluence.js by `npm run kit`, after gallery.js).
+   Edit this file, not kit/confluence.js.
+
+   CANVAS SIZE
+     The picture can be made a fixed size (1080p, 4K or any width × height). The experiment is
+     told the window is that size (innerWidth, innerHeight, devicePixelRatio) and its canvas is
+     shown scaled to fit in the space beside the panel, with pointer positions translated to match.
+     "Same look" renders as a 1080p screen would, with more pixels (devicePixelRatio > 1);
+     "More detail" renders at the full size with devicePixelRatio 1.
+
+   TAKES
+     A take records what a person does while the scene runs: every value set in the panel
+     (knobs, presets, scenes, macros: LFO movement is left out, since LFOs re-run in the render),
+     LFO settings, the bar's buttons and the panel's button rows, the pointer over the picture
+     and keys pressed. Takes are kept in the browser (IndexedDB) and can be saved as files.
+
+   EXPORT EDITS
+     While "Export edits" is on, every control changed is kept for the export: it is used for the
+     whole render, over the take. Turning it off puts the values from before back.
+
+   RENDER
+     Reloads the page with ?render=<job>. From its first line, that page runs on a virtual clock
+     (performance.now, Date.now, requestAnimationFrame, setTimeout, setInterval) and seeded
+     Math.random. The renderer steps the clock one frame at a time, replays the take, captures
+     each frame when it is drawn and encodes an H.264 MP4 (WebCodecs + kit/lib/mp4-muxer.js).
+   ======================================================================================= */
+(function () {
+  'use strict';
+  var C = window.Confluence;
+  if (!C || C.__render) return;
+  var W = window, D = document;
+  var here = D.currentScript && D.currentScript.src;
+  var KIT_BASE = here ? here.replace(/[^/]*$/, '') : '../../kit/';
+  var params = new URLSearchParams(location.search);
+  var CLEAN = !!C.clean;
+  var RENDER = params.get('render');
+  var PATH = location.pathname.replace(/index\.html$/, '');
+  var KEY_SIZE = 'cfx.size:' + PATH, KEY_EDITS = 'cfx.edits:' + PATH;
+  var lsGet = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  var lsSet = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+  /* ------------------------------------------------------------------------- clock */
+  var realNow = performance.now.bind(performance);
+  var realRAF = W.requestAnimationFrame.bind(W);
+  var realST = W.setTimeout.bind(W), realCT = W.clearTimeout.bind(W);
+  var realRandom = Math.random;
+  var virtual = !!RENDER;
+  var vt = realNow();                                   // virtual ms, used when rendering
+  var now = function () { return virtual ? vt : realNow(); };
+  var rafQ = [], rafSeq = 0, timers = [], timerSeq = 1e7;
+  if (virtual) {
+    var dateBase = Date.now() - realNow();
+    performance.now = now;
+    Date.now = function () { return Math.floor(dateBase + vt); };
+    W.requestAnimationFrame = function (cb) { var id = ++rafSeq; rafQ.push({ id: id, cb: cb }); return id; };
+    W.cancelAnimationFrame = function (id) { rafQ = rafQ.filter(function (r) { return r.id !== id; }); };
+    var addTimer = function (fn, ms, args, every) {
+      var id = ++timerSeq;
+      if (typeof fn === 'function') timers.push({ id: id, due: vt + Math.max(0, +ms || 0), fn: fn, args: args, every: every ? Math.max(1, +ms || 0) : 0 });
+      return id;
+    };
+    W.setTimeout = function (fn, ms) { return addTimer(fn, ms, [].slice.call(arguments, 2), false); };
+    W.setInterval = function (fn, ms) { return addTimer(fn, ms, [].slice.call(arguments, 2), true); };
+    W.clearTimeout = W.clearInterval = function (id) { timers = timers.filter(function (t) { return t.id !== id; }); };
+    var seed = (+params.get('seed') >>> 0) || 1;
+    Math.random = function () {                          // mulberry32: the same take renders the same way twice
+      seed = (seed + 0x6D2B79F5) >>> 0; var t = seed;
+      t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function runTimers() {
+    for (var guard = 0; guard < 1000; guard++) {
+      var due = null;
+      for (var i = 0; i < timers.length; i++) if (timers[i].due <= vt && (!due || timers[i].due < due.due)) due = timers[i];
+      if (!due) return;
+      if (due.every) due.due += due.every; else timers.splice(timers.indexOf(due), 1);
+      try { due.fn.apply(W, due.args); } catch (e) { console.error(e); }
+    }
+  }
+  // WebGPU: remember the queue the page submits to, so the renderer can wait for the GPU between frames.
+  var lastQueue = null;
+  if (W.GPUQueue && virtual) {
+    var submit = GPUQueue.prototype.submit;
+    GPUQueue.prototype.submit = function () { lastQueue = this; return submit.apply(this, arguments); };
+  }
+
+  /* ------------------------------------------------------------------- canvas size */
+  var desc = function (o, k) { return Object.getOwnPropertyDescriptor(o, k) || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(o), k) || Object.getOwnPropertyDescriptor(Window.prototype, k); };
+  var dIW = desc(W, 'innerWidth'), dIH = desc(W, 'innerHeight'), dDPR = desc(W, 'devicePixelRatio');
+  var realIW = function () { return dIW.get.call(W); }, realIH = function () { return dIH.get.call(W); }, realDPR = function () { return dDPR.get.call(W); };
+  var dOW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+  var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
+
+  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0 };   // output pixels, pixel ratio, size the page is told
+  function setSize(w, h, look) {
+    if (!w || !h) { SIZE.on = false; }
+    else {
+      SIZE.on = true; SIZE.w = even(w); SIZE.h = even(h);
+      SIZE.k = look === 'detail' ? 1 : Math.max(1, Math.sqrt(SIZE.w * SIZE.h / (1920 * 1080)));
+      SIZE.lw = SIZE.w / SIZE.k; SIZE.lh = SIZE.h / SIZE.k;
+    }
+    layout();
+    W.dispatchEvent(new Event('resize'));
+  }
+  function presetSize(name) {
+    return name === '1080' ? [1920, 1080] : name === '4k' ? [3840, 2160] : null;
+  }
+  if (!CLEAN) {
+    try {
+      Object.defineProperty(W, 'innerWidth', { configurable: true, get: function () { return SIZE.on ? SIZE.lw : realIW(); } });
+      Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH(); } });
+      Object.defineProperty(W, 'devicePixelRatio', { configurable: true, get: function () { return SIZE.on ? SIZE.k : realDPR(); } });
+    } catch (e) { console.warn('Render: cannot set the canvas size in this browser', e); }
+    if (RENDER) {
+      setSizeQuiet(+params.get('w'), +params.get('h'), params.get('look'));
+    } else {
+      var saved = lsGet(KEY_SIZE);
+      if (saved && saved.w) setSizeQuiet(saved.w, saved.h, saved.look);
+    }
+  }
+  function setSizeQuiet(w, h, look) {                    // before the page's own code runs: no resize event needed
+    SIZE.on = !!(w && h);
+    if (SIZE.on) { SIZE.w = even(w); SIZE.h = even(h); SIZE.k = look === 'detail' ? 1 : Math.max(1, Math.sqrt(SIZE.w * SIZE.h / (1920 * 1080))); SIZE.lw = SIZE.w / SIZE.k; SIZE.lh = SIZE.h / SIZE.k; }
+  }
+
+  // The picture: the biggest canvas that isn't part of the kit.
+  var mainCanvas = null, panelRef = null;
+  function isKitUI(el) { return !!(el && el.closest && el.closest('.ctl-panel, .ctl-bar, .ctl-fab, .ctl-cambtn, .ctl-camhint, .cfx-ui')); }
+  function findCanvas() {
+    var best = null, area = 0;
+    D.querySelectorAll('canvas').forEach(function (c) {
+      if (isKitUI(c)) return;
+      var a = (c.width || 0) * (c.height || 0);
+      if (a > area) { area = a; best = c; }
+    });
+    return best;
+  }
+  // Layers: other full-window canvases over the picture (e.g. a 2D layer for labels). They are part of the
+  // artwork: placed with the picture and drawn into the video in stacking order.
+  function findLayers(main) {
+    var out = [];
+    D.querySelectorAll('canvas').forEach(function (c) {
+      if (c === main || isKitUI(c) || !c.width || !c.height) return;
+      var cs = getComputedStyle(c);
+      if (cs.display === 'none' || (cs.position !== 'fixed' && cs.position !== 'absolute')) return;
+      var big = c.__cfxStyled || (c.clientWidth >= realIW() * 0.9 && c.clientHeight >= realIH() * 0.9);
+      if (big) out.push(c);
+    });
+    return out;
+  }
+  function stackOrder(list) {
+    var z = function (c) { var v = parseInt(getComputedStyle(c).zIndex, 10); return isNaN(v) ? 0 : v; };
+    return list.slice().sort(function (a, b) { return z(a) - z(b) || (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1); });
+  }
+  var STYLE_PROPS = ['position', 'left', 'top', 'right', 'bottom', 'width', 'height', 'transform', 'transform-origin', 'max-width', 'max-height', 'box-shadow', 'margin', 'inset'];
+  function unstyle(c) {
+    STYLE_PROPS.forEach(function (p) { c.style.removeProperty(p); });
+    if (c.__cfxStyle != null) c.setAttribute('style', c.__cfxStyle);
+    delete c.getBoundingClientRect;
+    c.__cfxStyled = false;
+  }
+  var styledList = [];
+  function layout() {
+    var c = findCanvas();
+    var want = c && SIZE.on ? [c].concat(findLayers(c)) : [];
+    styledList.forEach(function (x) { if (want.indexOf(x) === -1) unstyle(x); });
+    styledList = want;
+    mainCanvas = c;
+    if (!want.length) return;
+    var m = RENDER ? 0 : 24;
+    var pw = 0;
+    if (!RENDER && panelRef && panelRef.isOpen() && realIW() >= 820) pw = dOW.get.call(panelRef.__root);
+    var aw = realIW() - pw - 2 * m, ah = realIH() - 2 * m;
+    var s = Math.min(aw / SIZE.lw, ah / SIZE.lh, 1);
+    var x = m + (aw - SIZE.lw * s) / 2, y = m + (ah - SIZE.lh * s) / 2;
+    SIZE.x = x; SIZE.y = y; SIZE.s = s;
+    want.forEach(function (el, i) {
+      if (!el.__cfxStyled) { el.__cfxStyle = el.getAttribute('style'); el.__cfxStyled = true; }
+      var set = function (p, v) { el.style.setProperty(p, v, 'important'); };
+      set('position', 'fixed'); set('inset', 'auto'); set('left', x + 'px'); set('top', y + 'px'); set('right', 'auto'); set('bottom', 'auto');
+      set('width', SIZE.lw + 'px'); set('height', SIZE.lh + 'px'); set('max-width', 'none'); set('max-height', 'none'); set('margin', '0');
+      set('transform', 'scale(' + s + ')'); set('transform-origin', '0 0');
+      set('box-shadow', RENDER || i ? 'none' : '0 0 0 ' + (1 / s) + 'px var(--ctl-line, rgba(255,255,255,.14))');
+      // The page works in the size it was told: its canvases sit at 0,0 at that size.
+      el.getBoundingClientRect = function () { return new DOMRect(0, 0, SIZE.lw, SIZE.lh); };
+    });
+  }
+  if (!CLEAN) {
+    W.addEventListener('resize', function (e) { if (e.isTrusted) layout(); });
+    var mo = new MutationObserver(function (list) {
+      for (var i = 0; i < list.length; i++) for (var j = 0; j < list[i].addedNodes.length; j++) {
+        var n = list[i].addedNodes[j];
+        if (n.nodeName === 'CANVAS' || (n.querySelector && !isKitUI(n) && n.querySelector('canvas'))) { realST(layout, 0); return; }
+      }
+    });
+    var startMO = function () { mo.observe(D.documentElement, { childList: true, subtree: true }); layout(); };
+    if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', startMO); else startMO();
+  }
+
+  /* --------------------------------------------- pointer: translate, record, block */
+  var REC = null;                                       // the take being recorded
+  var SHORTCUT_KEYS = { '/': true, escape: true };      // keys the panel answers itself: recorded as actions, not as keys
+  var POINTER = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'wheel', 'mousedown', 'mousemove', 'mouseup'];
+  function logical(e) {
+    if (!SIZE.on || SIZE.s == null) return { x: e.clientX, y: e.clientY, w: W.innerWidth, h: W.innerHeight };
+    return { x: (e.clientX - SIZE.x) / SIZE.s, y: (e.clientY - SIZE.y) / SIZE.s, w: SIZE.lw, h: SIZE.lh };
+  }
+  function cloneEvent(e, x, y) {
+    var init = {
+      bubbles: e.bubbles, cancelable: e.cancelable, composed: e.composed, clientX: x, clientY: y, screenX: e.screenX, screenY: e.screenY,
+      ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, button: e.button, buttons: e.buttons, detail: e.detail,
+      movementX: (e.movementX || 0) / (SIZE.s || 1), movementY: (e.movementY || 0) / (SIZE.s || 1), relatedTarget: e.relatedTarget,
+    };
+    if (W.PointerEvent && e instanceof PointerEvent) Object.assign(init, { pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, pressure: e.pressure, width: e.width, height: e.height, tiltX: e.tiltX, tiltY: e.tiltY });
+    if (W.WheelEvent && e instanceof WheelEvent) Object.assign(init, { deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode });
+    var m = new e.constructor(e.type, init);
+    m.__cfx = true;
+    return m;
+  }
+  if (!CLEAN) POINTER.forEach(function (type) {
+    W.addEventListener(type, function (e) {
+      if (e.__cfx) return;
+      if (RENDER) { if (e.isTrusted && !isKitUI(e.target)) { e.stopImmediatePropagation(); e.preventDefault(); } return; }
+      if (isKitUI(e.target)) return;
+      var p = logical(e);
+      if (REC && /^pointer/.test(type) && !(panelRef && panelRef.camera && panelRef.camera())) {
+        REC.events.push([REC.t(), 'p', type, +(p.x / p.w).toFixed(5), +(p.y / p.h).toFixed(5), e.button, e.buttons, e.pointerId, e.pointerType, e.isPrimary]);
+      }
+      if (!SIZE.on) return;
+      e.stopImmediatePropagation();
+      var m = cloneEvent(e, p.x, p.y);
+      e.target.dispatchEvent(m);
+      if (m.defaultPrevented) e.preventDefault();
+    }, { capture: true, passive: false });
+  });
+  // keys: recorded for takes (not while typing, not in the panel, not with ⌘/Ctrl, not the panel's own shortcuts,
+  // which are recorded as actions); blocked while rendering
+  if (!CLEAN) ['keydown', 'keyup'].forEach(function (type) {
+    W.addEventListener(type, function (e) {
+      if (RENDER) { if (e.isTrusted && e.key !== 'Escape') e.stopImmediatePropagation(); return; }
+      if (!REC || !e.isTrusted || e.metaKey || e.ctrlKey || e.repeat || SHORTCUT_KEYS[String(e.key).toLowerCase()]) return;
+      var t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || isKitUI(t))) return;
+      REC.events.push([REC.t(), 'k', type, e.key, e.code, e.shiftKey, e.altKey]);
+    }, true);
+  });
+  // a pointer capture asked for by a replayed pointer has no real pointer behind it: let it pass quietly
+  if (RENDER) ['setPointerCapture', 'releasePointerCapture'].forEach(function (m) {
+    var f = Element.prototype[m];
+    Element.prototype[m] = function () { try { return f.apply(this, arguments); } catch (e) {} };
+  });
+
+  // Was the caller code from the kit (this file), or the experiment's own? Read from the call stack:
+  // line 0 is this function, line 1 the patched getter, line 2 whoever asked.
+  var KIT_FILE = here ? here.split('?')[0] : 'kit/confluence.js';
+  function calledByKit() {
+    var lines = String(new Error().stack || '').split('\n').filter(function (l) { return /(https?|file):\/\//.test(l); });
+    var caller = lines[2];
+    return !caller || caller.indexOf(KIT_FILE) !== -1;
+  }
+
+  /* ------------------------------------------------------------------ storage (IDB) */
+  var dbp = null;
+  function db() {
+    if (dbp) return dbp;
+    dbp = new Promise(function (res, rej) {
+      var r = indexedDB.open('confluence-render', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('takes', { keyPath: 'id' }); r.result.createObjectStore('jobs', { keyPath: 'id' }); };
+      r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
+    });
+    return dbp;
+  }
+  function idb(store, mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (res, rej) {
+        var tx = d.transaction(store, mode), s = tx.objectStore(store), out = fn(s);
+        tx.oncomplete = function () { res(out && 'result' in out ? out.result : undefined); }; tx.onerror = function () { rej(tx.error); };
+      });
+    });
+  }
+  var takesFor = function () { return idb('takes', 'readonly', function (s) { return s.getAll(); }).then(function (all) { return (all || []).filter(function (t) { return t.path === PATH; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; }); }); };
+  var putTake = function (t) { return idb('takes', 'readwrite', function (s) { return s.put(t); }); };
+  var delTake = function (id) { return idb('takes', 'readwrite', function (s) { return s.delete(id); }); };
+
+  /* --------------------------------------------------------------------- the panel */
+  var create = C.createPanel;
+  function createPanel(opt) {
+    opt = Object.assign({}, opt);
+    if (RENDER) { opt.start = 'closed'; if (opt.storageKey) opt.storageKey += ':render'; }
+    var actions = {}, labels = {};
+    // actions people take: the bar's buttons and the panel's button rows, wrapped so a take can record them
+    var wrap = function (id, fn) {
+      actions[id] = fn;
+      return function () { if (REC) REC.events.push([REC.t(), 'a', id]); return fn.apply(this, arguments); };
+    };
+    if (Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
+      if (!it || typeof it !== 'object' || typeof it.run !== 'function') return it;
+      return Object.assign({}, it, { run: wrap('bar:' + (it.id || it.label), it.run) });
+    });
+    if (opt.shortcuts && typeof opt.shortcuts === 'object') {
+      var sc = {};
+      Object.keys(opt.shortcuts).forEach(function (key) {
+        var it = opt.shortcuts[key];
+        SHORTCUT_KEYS[key.toLowerCase()] = true;
+        sc[key] = it && typeof it.run === 'function' ? Object.assign({}, it, { run: wrap('key:' + key, it.run) }) : it;
+      });
+      opt.shortcuts = sc;
+    }
+    var tabs = Array.isArray(opt.tabs) ? opt.tabs : null;
+    if (tabs) {
+      opt.tabs = tabs.map(function (tab) {
+        return Object.assign({}, tab, { groups: (tab.groups || []).map(function (g) {
+          if (!g || !Array.isArray(g.rows)) return g;
+          return Object.assign({}, g, { rows: g.rows.map(function (r) {
+            if (Array.isArray(r)) { labels[r[0]] = r[1]; return r; }
+            if (r && r.k) labels[r.k] = r.label;
+            if (r && Array.isArray(r.colors)) r.colors.forEach(function (c) { labels[c.k] = c.label; });
+            if (r && r.type === 'buttons' && Array.isArray(r.buttons)) {
+              return Object.assign({}, r, { buttons: r.buttons.map(function (b) {
+                return typeof b.onClick === 'function' ? Object.assign({}, b, { onClick: wrap('btn:' + tab.id + '/' + g.name + '/' + b.label, b.onClick) }) : b;
+              }) });
+            }
+            return r;
+          }) });
+        }) });
+      });
+      if (!CLEAN && !RENDER) opt.tabs.push(renderTab());
+    }
+    opt.keep = (opt.keep || []).concat(CFX_KEYS);
+    var userChange = opt.onChange;
+    opt.onChange = function (k, v, def) {
+      if (k.indexOf('cfx_') === 0) { if (panel) onCfx(k, v); return; }
+      if (userChange) return userChange.apply(this, arguments);
+    };
+
+    var panel = create(opt);
+    panelRef = panel;
+    var root = panel.element;
+    panel.__root = root;
+    // What the page sees of the panel: while the canvas has a fixed size, the panel takes no room from it
+    // (the picture is already placed beside it). The kit's own code still gets the real size, for its popovers and bar.
+    if (!CLEAN) {
+      var realRect = Element.prototype.getBoundingClientRect;
+      root.getBoundingClientRect = function () {
+        if (SIZE.on && !calledByKit()) return new DOMRect(W.innerWidth, 0, 0, W.innerHeight);
+        return realRect.call(root);
+      };
+      ['offsetWidth', 'clientWidth'].forEach(function (prop) {
+        var d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop) || Object.getOwnPropertyDescriptor(Element.prototype, prop);
+        Object.defineProperty(root, prop, { configurable: true, get: function () { return SIZE.on && !calledByKit() ? 0 : d.get.call(root); } });
+      });
+    }
+    var inset = panel.inset;
+    if (inset) panel.inset = function () { var v = inset.call(panel); return SIZE.on ? 0 : v; };
+    panel.__actions = actions; panel.__labels = labels;
+
+    var tick = panel.tick;
+    panel.tick = function () {
+      var r = tick.apply(panel, arguments);
+      if (REC || EDITS.on) watch(panel);
+      return r;
+    };
+    if (RENDER) bootRender(panel);
+    else if (!CLEAN && tabs) initUI(panel);
+    return panel;
+  }
+
+  /* ---------------------------------------------------------------- the Render tab */
+  var CFX_KEYS = ['cfx_size', 'cfx_w', 'cfx_h', 'cfx_look', 'cfx_secs', 'cfx_fps', 'cfx_quality', 'cfx_warm', 'cfx_edits'];
+  var savedSize = lsGet(KEY_SIZE) || {};
+  function renderTab() {
+    var px = function (v) { return Math.round(v) + ' px'; };
+    return { id: 'render', name: 'Render', groups: [
+      { name: 'Canvas', id: 'cfx-canvas', open: true, rows: [
+        { type: 'note', text: 'Give the picture a fixed size to work at and to export. It is shown scaled to fit beside the panel.' },
+        { k: 'cfx_size', type: 'chips', label: 'Canvas size', value: savedSize.name || 'window', options: [['window', 'Window'], ['1080', '1080p'], ['4k', '4K'], ['custom', 'Custom']] },
+        { k: 'cfx_w', label: 'Width', min: 256, max: 7680, step: 2, value: savedSize.w || 1920, format: px, lfo: false, tip: 'In pixels. Turning it makes the size Custom. Double-click to type a number.' },
+        { k: 'cfx_h', label: 'Height', min: 256, max: 4320, step: 2, value: savedSize.h || 1080, format: px, lfo: false, tip: 'In pixels. Turning it makes the size Custom. Double-click to type a number.' },
+        { k: 'cfx_look', type: 'chips', label: 'Larger than the screen', value: savedSize.look || 'same', options: [['same', 'Same look'], ['detail', 'More detail']],
+          tip: 'Same look draws as a 1080p screen would, only sharper. More detail draws at the full size, so particles, grain and lines come out finer.' },
+      ] },
+      { name: 'Takes', id: 'cfx-takes', rows: [
+        { type: 'note', text: 'A take records what you do while the scene runs: knobs, presets, scenes, macros, the bar, the pointer and keys. Render it afterwards at full quality.' },
+        { type: 'buttons', buttons: [{ label: 'Record take', onClick: function (p) { toggleTake(p); } }] },
+        { type: 'custom', build: function (el, p) { takesEl = el; drawTakes(); } },
+      ] },
+      { name: 'Export', id: 'cfx-export', rows: [
+        { k: 'cfx_secs', label: 'Length', min: 1, max: 600, step: 1, value: 10, format: function (v) { return v >= 60 ? Math.floor(v / 60) + ':' + String(Math.round(v % 60)).padStart(2, '0') : Math.round(v) + ' s'; }, lfo: false, tip: 'Picking a take sets this to its length.' },
+        { k: 'cfx_fps', type: 'chips', label: 'Frame rate', value: 30, options: [[24, '24'], [30, '30'], [60, '60']] },
+        { k: 'cfx_quality', type: 'chips', label: 'Quality', value: 'good', options: [['small', 'Small file'], ['good', 'Good'], ['high', 'High']] },
+        { k: 'cfx_warm', label: 'Warm-up', min: 0, max: 30, step: .5, value: 3, format: function (v) { return v ? v.toFixed(1) + ' s' : 'none'; }, lfo: false, tip: 'How long the scene runs, unrecorded, before the video starts, so it has settled. Rounded up to land on the beat the take started on.' },
+        { k: 'cfx_edits', type: 'chips', label: 'Export edits', value: 'off', options: [['off', 'Off'], ['on', 'On']],
+          tip: 'While on, any control you change is kept for the export and used for the whole render, over the take. Turning it off puts back what you had.' },
+        { type: 'custom', build: function (el, p) { editsEl = el; drawEdits(); } },
+        { type: 'buttons', buttons: [{ label: 'Render video', onClick: function (p) { startRender(p); } }] },
+        { type: 'custom', build: function (el) { noteEl = el; el.className = 'ctl-note cfx-msg'; } },
+      ] },
+    ] };
+  }
+
+  var takesEl = null, editsEl = null, noteEl = null, TAKES = [], SELECTED = null;
+  var EDITS = { on: false, vals: lsGet(KEY_EDITS) || {}, before: {}, last: null };
+  var say = function (t) { if (noteEl) noteEl.textContent = t || ''; };
+  function label(p, k) { return (p.__labels && p.__labels[k]) || k; }
+  function fmtT(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function initUI(p) {
+    // the Canvas group's own values are the truth once the panel exists
+    var v = p.values;
+    applySizeFrom(p, true);
+    EDITS.on = false; if (v.cfx_edits === 'on') p.set('cfx_edits', 'off');
+    takesFor().then(function (t) { TAKES = t; drawTakes(); }).catch(function () {});
+    var st = D.createElement('style');
+    st.textContent = CSS;
+    D.head.appendChild(st);
+    realST(layout, 0);
+    // the panel opening or closing changes the room beside it
+    new MutationObserver(function () { layout(); }).observe(p.__root, { attributes: true, attributeFilter: ['class'] });
+  }
+  var syncing = false;
+  function onCfx(k, v) {
+    var p = panelRef;
+    if (!p || syncing || RENDER) return;
+    if (k === 'cfx_size') {
+      var ps = presetSize(v);
+      if (ps) { syncing = true; p.set('cfx_w', ps[0]); p.set('cfx_h', ps[1]); syncing = false; }
+      applySizeFrom(p);
+    } else if (k === 'cfx_w' || k === 'cfx_h') {
+      var name = p.values.cfx_size, ps2 = presetSize(name);
+      if (name === 'window' || !ps2 || ps2[0] !== p.values.cfx_w || ps2[1] !== p.values.cfx_h) { syncing = true; p.set('cfx_size', 'custom'); syncing = false; }
+      applySizeFrom(p);
+    } else if (k === 'cfx_look') applySizeFrom(p);
+    else if (k === 'cfx_edits') setEdits(p, v === 'on');
+  }
+  function applySizeFrom(p, quiet) {
+    var v = p.values, name = v.cfx_size;
+    var w = name === 'window' ? 0 : v.cfx_w, h = name === 'window' ? 0 : v.cfx_h;
+    lsSet(KEY_SIZE, { name: name, w: w, h: h, look: v.cfx_look });
+    if (quiet && SIZE.on === !!w && (!w || (SIZE.w === even(w) && SIZE.h === even(h)))) { layout(); return; }
+    setSize(w, h, v.cfx_look);
+  }
+
+  /* --- export edits */
+  function setEdits(p, on) {
+    if (on === EDITS.on) return;
+    if (on && REC) { say('Stop the take first.'); p.set('cfx_edits', 'off'); return; }
+    EDITS.on = on;
+    var snap = p.snapshot();
+    if (on) {
+      EDITS.before = {};
+      Object.keys(snap).forEach(function (k) { if (k.indexOf('cfx_') !== 0 && k.indexOf('__') !== 0) EDITS.before[k] = snap[k]; });
+      Object.keys(EDITS.vals).forEach(function (k) { if (k in snap) p.set(k, EDITS.vals[k]); });   // show the export as it will be
+      EDITS.last = p.snapshot();
+      say('Export edits on: what you change now is kept for the export.');
+    } else {
+      Object.keys(EDITS.vals).forEach(function (k) { if (k in EDITS.before) p.set(k, EDITS.before[k]); });
+      EDITS.last = null;
+      say('Back to the live settings. The export edits are kept.');
+    }
+    drawEdits();
+  }
+  function drawEdits() {
+    if (!editsEl) return;
+    var p = panelRef, ks = Object.keys(EDITS.vals);
+    editsEl.className = 'cfx-list';
+    if (!ks.length) { editsEl.innerHTML = '<div class="cfx-empty">No export edits.</div>'; return; }
+    editsEl.innerHTML = ks.map(function (k) {
+      var v = EDITS.vals[k];
+      return '<div class="cfx-item"><span class="cfx-name">' + esc(label(p, k)) + '</span><span class="cfx-val">' + esc(typeof v === 'number' ? +v.toFixed(3) : v) +
+        '</span><button type="button" class="cfx-x" data-k="' + esc(k) + '" aria-label="Remove">×</button></div>';
+    }).join('') + '<button type="button" class="cfx-link" data-clear>Clear all</button>';
+    editsEl.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-clear')) EDITS.vals = {}; else delete EDITS.vals[b.dataset.k];
+      lsSet(KEY_EDITS, EDITS.vals); drawEdits();
+    };
+  }
+
+  /* --- watching the panel: takes and export edits */
+  function watch(p) {
+    var snap = p.snapshot();
+    if (REC) {
+      var t = REC.t(), last = REC.last;
+      for (var k in snap) if (k.indexOf('cfx_') !== 0 && snap[k] !== last[k]) REC.events.push([t, 'v', k, snap[k]]);
+      REC.last = snap;
+      var lf = JSON.stringify(p.lfos());
+      if (lf !== REC.lfos) { REC.lfos = lf; REC.events.push([t, 'l', JSON.parse(lf)]); }
+      if (REC.btn) REC.btn.textContent = 'Stop take · ' + fmtT(t);
+      if (t > 1800) toggleTake(p);                          // half an hour is plenty
+    }
+    if (EDITS.on && EDITS.last) {
+      var changed = false;
+      for (var k2 in snap) if (k2.indexOf('cfx_') !== 0 && k2.indexOf('__') !== 0 && snap[k2] !== EDITS.last[k2]) { EDITS.vals[k2] = snap[k2]; changed = true; }
+      EDITS.last = snap;
+      if (changed) { lsSet(KEY_EDITS, EDITS.vals); drawEdits(); }
+    }
+  }
+
+  /* --- takes */
+  function takeButton(p) {
+    var bs = p.__root.querySelectorAll('button');
+    for (var i = 0; i < bs.length; i++) if (/^(Record take|Stop take)/.test(bs[i].textContent.trim())) return bs[i];
+    return null;
+  }
+  function toggleTake(p) {
+    if (!REC) {
+      if (EDITS.on) p.set('cfx_edits', 'off');
+      var t0 = now();
+      REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()),
+        start: p.exportJson(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE) };
+      say('Recording. Everything you do is in the take until you stop it.');
+      return;
+    }
+    var r = REC; REC = null;
+    if (r.btn) r.btn.textContent = 'Record take';
+    var dur = r.t();
+    if (dur < 0.5) { say('That take was too short to keep.'); return; }
+    var take = { id: 't' + Date.now().toString(36), path: PATH, name: 'Take ' + (TAKES.length + 1), at: new Date().toISOString(), dur: dur,
+      beats: r.beats, start: r.start, size: r.size, events: r.events, seed: (realRandom() * 4294967295) >>> 0, v: 1 };
+    TAKES.push(take); SELECTED = take.id;
+    p.set('cfx_secs', Math.max(1, Math.ceil(dur)));
+    putTake(take).then(function () { say(take.name + ' kept: ' + fmtT(dur) + '.'); }).catch(function () { say(take.name + ' recorded, but this browser could not keep it. Save it as a file.'); });
+    drawTakes();
+  }
+  function drawTakes() {
+    if (!takesEl) return;
+    takesEl.className = 'cfx-list';
+    var row = function (id, name, meta, sel, tools) {
+      return '<div class="cfx-item cfx-pick" data-id="' + id + '" aria-current="' + sel + '"><span class="cfx-dot"></span><span class="cfx-name">' + esc(name) +
+        '</span><span class="cfx-val">' + esc(meta) + '</span>' + tools + '</div>';
+    };
+    takesEl.innerHTML = row('', 'Current settings', 'no take', !SELECTED, '') + TAKES.map(function (t) {
+      return row(t.id, t.name, fmtT(t.dur), SELECTED === t.id,
+        '<button type="button" class="cfx-x" data-save="' + t.id + '" title="Save as a file" aria-label="Save as a file">↓</button>' +
+        '<button type="button" class="cfx-x" data-del="' + t.id + '" title="Delete (click twice)" aria-label="Delete">×</button>');
+    }).join('') + '<button type="button" class="cfx-link" data-open>Open a take file…</button>';
+    takesEl.onclick = function (e) {
+      var b = e.target.closest('button');
+      if (b && b.dataset.del) {
+        if (b.dataset.armed) { delTake(b.dataset.del).catch(function () {}); TAKES = TAKES.filter(function (t) { return t.id !== b.dataset.del; }); if (SELECTED === b.dataset.del) SELECTED = null; drawTakes(); }
+        else { b.dataset.armed = '1'; b.textContent = 'Delete?'; realST(function () { if (b.isConnected) { delete b.dataset.armed; b.textContent = '×'; } }, 2500); }
+        return;
+      }
+      if (b && b.dataset.save) {
+        var t = TAKES.find(function (x) { return x.id === b.dataset.save; });
+        download(new Blob([JSON.stringify({ format: 'confluence-take', version: 1, take: t })], { type: 'application/json' }), fileStem() + '-' + slug(t.name) + '.take.json');
+        return;
+      }
+      if (b && b.hasAttribute('data-open')) { openTakeFile(); return; }
+      var it = e.target.closest('.cfx-pick');
+      if (!it) return;
+      SELECTED = it.dataset.id || null;
+      var tk = TAKES.find(function (x) { return x.id === SELECTED; });
+      if (tk && panelRef) panelRef.set('cfx_secs', Math.max(1, Math.ceil(tk.dur)));
+      drawTakes();
+    };
+    takesEl.ondblclick = function (e) {
+      var it = e.target.closest('.cfx-pick'); if (!it || !it.dataset.id) return;
+      var tk = TAKES.find(function (x) { return x.id === it.dataset.id; });
+      var n = prompt('Name this take', tk.name);
+      if (n && n.trim()) { tk.name = n.trim(); putTake(tk).catch(function () {}); drawTakes(); }
+    };
+  }
+  function openTakeFile() {
+    var inp = D.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.onchange = function () {
+      var f = inp.files[0]; if (!f) return;
+      f.text().then(function (txt) {
+        var d = JSON.parse(txt), t = d && d.take;
+        if (!t || !Array.isArray(t.events)) throw new Error('not a take');
+        t.id = 't' + Date.now().toString(36); t.path = PATH;
+        TAKES.push(t); SELECTED = t.id; putTake(t).catch(function () {}); drawTakes();
+        say('Opened ' + t.name + '.');
+      }).catch(function () { say('That file is not a take.'); });
+    };
+    inp.click();
+  }
+  var slug = function (s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
+  var fileStem = function () { var m = PATH.match(/experiments\/([^/]+)\//); return (m ? m[1] : slug(D.title)) || 'experiment'; };
+  function download(blob, name) {
+    var a = D.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    D.body.appendChild(a); a.click(); a.remove();
+    realST(function () { URL.revokeObjectURL(a.href); }, 60000);
+  }
+
+  /* --- starting a render: the job goes to IndexedDB, the page reloads with ?render */
+  function startRender(p) {
+    if (REC) { say('Stop the take first.'); return; }
+    if (!W.VideoEncoder) { say('This browser cannot make videos. Use a recent Chrome or Safari.'); return; }
+    var v = p.values, take = SELECTED ? TAKES.find(function (t) { return t.id === SELECTED; }) : null;
+    var w, h, look = v.cfx_look;
+    if (v.cfx_size === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even(realIH() * dpr); look = 'same'; }
+    else { w = v.cfx_w; h = v.cfx_h; }
+    var start = take ? take.start : p.exportJson();
+    if (EDITS.on) { // the live values are the export's now; the start keeps the ones from before
+      start = JSON.parse(JSON.stringify(start));
+      Object.keys(EDITS.before).forEach(function (k) { if (start.values && k in EDITS.vals) start.values[k] = EDITS.before[k]; });
+    }
+    var job = { id: 'j' + Date.now().toString(36), path: PATH, at: Date.now(), take: take ? { events: take.events, beats: take.beats, name: take.name, dur: take.dur } : null,
+      start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_warm, w: even(w), h: even(h), look: look,
+      name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
+    var q = new URLSearchParams({ render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 });
+    say('Starting the render…');
+    idb('jobs', 'readwrite', function (s) { return s.put(job); }).then(function () {
+      location.href = location.pathname + '?' + q.toString();
+    }).catch(function (e) { say('Could not start the render: ' + e.message); });
+  }
+
+  /* ------------------------------------------------------------- the render itself */
+  var ui = null;
+  function overlay() {
+    var st = D.createElement('style');
+    st.textContent = CSS + '.ctl-panel,.ctl-fab,.ctl-bar,.ctl-cambtn,.ctl-camhint{display:none!important}';
+    D.head.appendChild(st);
+    var block = D.createElement('div'); block.className = 'cfx-ui cfx-block'; D.body.appendChild(block);
+    var el = D.createElement('div'); el.className = 'cfx-ui cfx-progress';
+    el.innerHTML = '<div class="cfx-line"><span></span></div><span class="cfx-text">Getting ready…</span><span class="cfx-div"></span>' +
+      '<button type="button" class="cfx-btn" data-act="cancel">Cancel</button>';
+    D.body.appendChild(el);
+    ui = { el: el, text: el.querySelector('.cfx-text'), bar: el.querySelector('.cfx-line span') };
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.act === 'cancel') { cancelled = true; back(); }
+      if (b.dataset.act === 'back') back();
+      if (b.dataset.act === 'again' && lastBlob) download(lastBlob, lastName);
+    });
+    W.addEventListener('keydown', function (e) { if (e.key === 'Escape') { cancelled = true; back(); } });
+  }
+  var cancelled = false, lastBlob = null, lastName = '';
+  function back() { location.href = location.pathname; }
+  function show(t, frac) { if (ui) { ui.text.textContent = t; if (frac != null) ui.bar.style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(2) + '%'; } }
+  function done(msg, ok) {
+    if (!ui) return;
+    ui.text.textContent = msg;
+    ui.el.querySelector('[data-act="cancel"]').outerHTML = (ok ? '<button type="button" class="cfx-btn" data-act="again">Download again</button>' : '') +
+      '<button type="button" class="cfx-btn cfx-primary" data-act="back">Back to the experiment</button>';
+  }
+  function loadScript(src) {
+    return new Promise(function (res, rej) { var s = D.createElement('script'); s.src = src; s.onload = res; s.onerror = function () { rej(new Error('could not load ' + src)); }; D.head.appendChild(s); });
+  }
+  var sleep = function (ms) { return new Promise(function (r) { realST(r, ms); }); };
+
+  function bootRender(panel) {
+    var start = function () { overlay(); runRender(panel).catch(function (e) { console.error(e); done('The render stopped: ' + (e && e.message || e), false); }); };
+    if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
+  }
+
+  // one frame of the page: due timers, then every frame callback, waiting for any that is async
+  function step(dtMs) {
+    vt += dtMs;
+    runTimers();
+    var q = rafQ; rafQ = [];
+    var pending = [];
+    for (var i = 0; i < q.length; i++) {
+      try { var r = q[i].cb(vt); if (r && typeof r.then === 'function') pending.push(r); } catch (e) { console.error(e); }
+    }
+    return pending.length ? Promise.all(pending).catch(function (e) { console.error(e); }) : null;
+  }
+
+  async function runRender(panel) {
+    var job = await idb('jobs', 'readonly', function (s) { return s.get(RENDER); });
+    if (!job) { done('This render was already made or has expired.', false); return; }
+    idb('jobs', 'readwrite', function (s) { return s.delete(job.id); }).catch(function () {});
+    if (!W.Mp4Muxer) await loadScript(KIT_BASE + 'lib/mp4-muxer.js');
+
+    // 1. let the page start: real time passes until it asks for its first frame
+    show('Getting ready…', 0);
+    var t0 = realNow();
+    while (!rafQ.length) {
+      if (realNow() - t0 > 30000) throw new Error('the experiment did not start drawing');
+      var a = realNow(); await sleep(16); vt += realNow() - a; runTimers();
+    }
+    // 2. the settings the take started from, then the export edits on top
+    if (job.start) panel.importJson(job.start);
+    var edits = job.edits || {};
+    if (job.start && job.start.values && 'autores' in job.start.values && !('autores' in edits)) edits.autores = 'off';  // a render must not lower its own resolution
+    Object.keys(edits).forEach(function (k) { if (k in panel.values) panel.set(k, edits[k]); });
+    layout();
+
+    var fps = job.fps || 30, dt = 1000 / fps, total = Math.max(1, Math.round((job.secs || 10) * fps));
+    // warm-up, rounded up so the beat lands where it was when the take started
+    var tempo = +(panel.values.__tempo || (job.start && job.start.values && job.start.values.__tempo) || 120);
+    var warm = Math.max(0, job.warm || 0);
+    if (job.take && tempo > 0) {
+      var spb = 60 / tempo, want = (((job.take.beats || 0) % 16) + 16) % 16;   // where in a four-bar phrase the take began
+      var n = Math.max(0, Math.ceil((warm / spb - want) / 16));
+      warm = (want + 16 * n) * spb;
+    }
+    var warmFrames = Math.round(warm * fps);
+    for (var i = 0; i < warmFrames && !cancelled; i++) {
+      var pw = step(dt); if (pw) await pw;
+      if (lastQueue) await lastQueue.onSubmittedWorkDone();
+      if (i % 10 === 0) { show('Warming up · ' + Math.round(i / fps) + ' s of ' + Math.round(warm) + ' s', 0); await sleep(0); }
+    }
+
+    // 3. the encoder
+    var W_ = job.w, H_ = job.h;
+    var bpp = { small: 0.05, good: 0.1, high: 0.2 }[job.quality] || 0.1;
+    var bitrate = Math.round(Math.min(W_ * H_ * fps * bpp, 240e6));
+    var mbps = Math.ceil(W_ / 16) * Math.ceil(H_ / 16) * fps;
+    var levels = [[0x28, 245760], [0x2a, 522240], [0x32, 589824], [0x33, 983040], [0x34, 2073600], [0x3c, 4177920], [0x3d, 8355840], [0x3e, 16711680]];
+    var tries = [];
+    levels.forEach(function (l) { if (l[1] >= mbps) tries.push({ codec: 'avc1.6400' + l[0].toString(16).padStart(2, '0'), mux: 'avc' }); });
+    tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
+    var cfg = null;
+    for (var c = 0; c < tries.length && !cfg; c++) {
+      var probe = { codec: tries[c].codec, width: W_, height: H_, bitrate: bitrate, framerate: fps, latencyMode: 'quality' };
+      if (tries[c].mux === 'avc') probe.avc = { format: 'avc' };
+      try { var sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) cfg = { enc: probe, mux: tries[c].mux }; } catch (e) {}
+    }
+    if (!cfg) throw new Error('this browser cannot encode a ' + W_ + ' × ' + H_ + ' video. Try 4K or smaller');
+    var muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: cfg.mux, width: W_, height: H_, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+    var encErr = null;
+    var enc = new VideoEncoder({ output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); }, error: function (e) { encErr = e; } });
+    enc.configure(cfg.enc);
+    var out = (typeof OffscreenCanvas !== 'undefined') ? new OffscreenCanvas(W_, H_) : Object.assign(D.createElement('canvas'), { width: W_, height: H_ });
+    var octx = out.getContext('2d');
+
+    // 4. frames: replay the take, draw, capture, encode
+    var events = (job.take && job.take.events) || [], ei = 0;
+    var t1 = realNow(), canvas = null, layers = [];
+    var stage = getComputedStyle(D.body).backgroundColor;      // what shows through a see-through picture
+    if (!stage || stage === 'rgba(0, 0, 0, 0)' || stage === 'transparent') stage = getComputedStyle(D.documentElement).backgroundColor;
+    if (!stage || stage === 'rgba(0, 0, 0, 0)' || stage === 'transparent') stage = '#000';
+    for (var f = 0; f < total; f++) {
+      if (cancelled) return;
+      if (encErr) throw encErr;
+      var tSec = f / fps;
+      while (ei < events.length && events[ei][0] <= tSec) { replay(panel, events[ei], edits); ei++; }
+      var pr = step(dt); if (pr) await pr;
+      canvas = canvas && canvas.isConnected ? canvas : findCanvas();
+      if (!canvas) throw new Error('no canvas to record');
+      if (f % 15 === 0) layers = stackOrder([canvas].concat(findLayers(canvas)));
+      octx.fillStyle = stage; octx.fillRect(0, 0, W_, H_);
+      for (var li = 0; li < layers.length; li++) {       // in the same task the frame was drawn in
+        var L = layers[li];
+        if (L === canvas || getComputedStyle(L).visibility !== 'hidden') octx.drawImage(L, 0, 0, W_, H_);
+      }
+      var frame = new VideoFrame(out, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      enc.encode(frame, { keyFrame: f % (fps * 2) === 0 });
+      frame.close();
+      if (lastQueue) await lastQueue.onSubmittedWorkDone();
+      while (enc.encodeQueueSize > 6) await sleep(4);
+      if (f % 3 === 0 || f === total - 1) {
+        var el = (realNow() - t1) / 1000, left = el / (f + 1) * (total - f - 1);
+        show('Rendering ' + W_ + ' × ' + H_ + ' · frame ' + (f + 1) + ' of ' + total + ' · ' + (f > 5 ? fmtT(left) + ' left' : 'starting'), (f + 1) / total);
+        await sleep(0);
+      }
+    }
+    show('Finishing the file…', 1);
+    await enc.flush();
+    if (encErr) throw encErr;
+    muxer.finalize();
+    lastBlob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+    lastName = job.name + '.mp4';
+    download(lastBlob, lastName);
+    done('Saved ' + lastName + ' (' + (lastBlob.size / 1048576).toFixed(1) + ' MB, ' + fmtT(total / fps) + ' in ' + fmtT((realNow() - t1) / 1000) + ').', true);
+  }
+
+  function replay(panel, e, edits) {
+    var type = e[1];
+    if (type === 'v') { if (!(e[2] in edits) && e[2] in panel.values) panel.set(e[2], e[3]); return; }
+    if (type === 'l') {
+      var cur = panel.lfos(), want = e[2] || {};
+      Object.keys(cur).forEach(function (k) { if (!(k in want)) panel.clearLfo(k); });
+      Object.keys(want).forEach(function (k) { if (JSON.stringify(cur[k]) !== JSON.stringify(want[k])) panel.setLfo(k, want[k]); });
+      return;
+    }
+    if (type === 'a') { var fn = panel.__actions[e[2]]; if (fn) try { fn(panel); } catch (x) { console.error(x); } return; }
+    if (type === 'p') {
+      var c = findCanvas(); if (!c) return;
+      var x = e[3] * W.innerWidth, y = e[4] * W.innerHeight;
+      var init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: e[5], buttons: e[6], pointerId: e[7], pointerType: e[8], isPrimary: e[9] };
+      var pe = new PointerEvent(e[2], init); pe.__cfx = true; c.dispatchEvent(pe);
+      var mt = { pointerdown: 'mousedown', pointermove: 'mousemove', pointerup: 'mouseup' }[e[2]];
+      if (mt && e[8] === 'mouse') { var me = new MouseEvent(mt, init); me.__cfx = true; c.dispatchEvent(me); }
+      return;
+    }
+    if (type === 'k') {
+      var ke = new KeyboardEvent(e[2], { key: e[3], code: e[4], shiftKey: e[5], altKey: e[6], bubbles: true, cancelable: true });
+      (D.activeElement && !isKitUI(D.activeElement) ? D.activeElement : D.body).dispatchEvent(ke);
+    }
+  }
+
+  /* ------------------------------------------------------------------------ styles */
+  var CSS = [
+    '.cfx-list{display:flex;flex-direction:column;gap:2px;margin:2px 0 10px;font:12.5px/1.3 var(--ctl-font);color:var(--ctl-ink)}',
+    '.cfx-item{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 6px 0 8px;border-radius:var(--ctl-r-band,7px)}',
+    '.cfx-pick{cursor:pointer}.cfx-pick:hover{background:var(--ctl-section)}.cfx-pick[aria-current="true"]{background:var(--ctl-band)}',
+    '.cfx-dot{width:6px;height:6px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px var(--ctl-dim)}.cfx-pick[aria-current="true"] .cfx-dot{background:var(--ctl-accent);box-shadow:none}',
+    '.cfx-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.cfx-val{color:var(--ctl-dim);font-variant-numeric:tabular-nums;font-size:11px}',
+    '.cfx-x{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:2px 6px;border-radius:6px;cursor:pointer}.cfx-x:hover{color:var(--ctl-ink);background:var(--ctl-section)}',
+    '.cfx-link{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:4px 8px;text-align:left;cursor:pointer}.cfx-link:hover{color:var(--ctl-ink)}',
+    '.cfx-empty{color:var(--ctl-dim);font-size:12px;padding:2px 8px}',
+    '.cfx-msg{min-height:1em}',
+    '.cfx-block{position:fixed;inset:0;z-index:2147483000;cursor:progress}',
+    '.cfx-progress{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483001;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);',
+    'padding:0 6px 0 16px;height:40px;border-radius:var(--ctl-r-bar,16px);background:var(--ctl-sheet);border:1px solid var(--ctl-line);',
+    '-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);font:12px/1 var(--ctl-font);color:var(--ctl-ink);font-variant-numeric:tabular-nums;overflow:hidden;user-select:none}',
+    '.cfx-line{position:absolute;left:0;right:0;top:0;height:2px}.cfx-line span{display:block;height:100%;width:0;background:var(--ctl-accent)}',
+    '.cfx-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ctl-dim)}',
+    '.cfx-div{width:1px;height:18px;background:var(--ctl-line);flex:none}',
+    '.cfx-btn{appearance:none;border:0;background:none;color:var(--ctl-ink);font:12px var(--ctl-font);height:30px;padding:0 10px;border-radius:10px;cursor:pointer;white-space:nowrap}',
+    '.cfx-btn:hover{background:var(--ctl-section)}.cfx-btn:focus-visible{outline:2px solid var(--ctl-accent)}',
+    '.cfx-primary{background:var(--ctl-accent);color:var(--ctl-on-accent)}.cfx-primary:hover{background:var(--ctl-accent)}',
+  ].join('');
+
+  C.createPanel = createPanel;
+  C.__render = true;
+  C.render = { size: SIZE, rendering: !!RENDER, get panel() { return panelRef; } };   // for tests and the console
+  W.createPanel = createPanel;
+})();
