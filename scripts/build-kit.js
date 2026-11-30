@@ -27,7 +27,7 @@ for (const p of PATCHES) {
   if (js.includes(p.find)) { js = js.replace(p.find, p.replace); console.log(`patched: ${p.name}`); }
 }
 const css = read('src/bundle.css');
-const extra = read('gallery.js') + '\n;\n' + read('render.js');
+const extra = read('gallery.js') + '\n;\n' + read('render.js') + '\n;\n' + read('glitch.js');
 const hash = crypto.createHash('sha256').update(js).update(css).update(extra).digest('hex').slice(0, 10);
 const stamp = `Built by scripts/build-kit.js from kit/src/ (build ${hash}). Do not edit; edit kit/src/ or kit/gallery.js.`;
 

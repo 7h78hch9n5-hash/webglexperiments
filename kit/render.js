@@ -675,7 +675,9 @@
     var job = { id: 'j' + Date.now().toString(36), path: PATH, at: Date.now(), take: take ? { events: take.events, beats: take.beats, name: take.name, dur: take.dur } : null,
       start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
       name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
-    var q = new URLSearchParams({ render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 });
+    var q = new URLSearchParams(location.search);          // keep the page's own settings (e.g. ?mosh), add the render's
+    var add = { render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
+    Object.keys(add).forEach(function (k) { q.set(k, add[k]); });
     say('Starting the render…');
     idb('jobs', 'readwrite', function (s) { return s.put(job); }).then(function () {
       location.href = location.pathname + '?' + q.toString();
@@ -703,7 +705,12 @@
     W.addEventListener('keydown', function (e) { if (e.key === 'Escape') { cancelled = true; back(); } });
   }
   var cancelled = false, lastBlob = null, lastName = '';
-  function back() { location.href = location.pathname; }
+  function back() {                                      // the page as it was, without the render's settings
+    var q = new URLSearchParams(location.search);
+    ['render', 'w', 'h', 'look', 'seed'].forEach(function (k) { q.delete(k); });
+    var rest = q.toString();
+    location.href = location.pathname + (rest ? '?' + rest : '');
+  }
   function show(t, frac) { if (ui) { ui.text.textContent = t; if (frac != null) ui.bar.style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(2) + '%'; } }
   function done(msg, ok) {
     if (!ui) return;
