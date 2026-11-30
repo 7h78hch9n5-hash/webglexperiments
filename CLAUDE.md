@@ -44,6 +44,13 @@ The README explains the project for humans; this file is the working context.
     (id `cfx-rec`) is appended to every bar; Aspect is a row of shape icons (the cfx_aspect selector row is hidden).
     Tested in the sandbox on plasma-drift, particle-field (4K), spectrogram; WebGPU ones need the Mac Studio.
     Planned next: sound in takes and renders (Spectrogram first: analyse the recorded audio per frame, mux AAC).
+  - `kit/glitch.js` adds the Glitch tab (before Render) and a Glitch bar item to every panel: 8 effects (cut, tear,
+    datamosh, stretch, smear, colour split, negative, warp) drawn by a WebGL2 overlay canvas right after each
+    experiment frame (detected as the rAF callback that calls panel.tick). Pads/keys 1–8 (tap or hold), mix key G
+    (0 if the page uses G), Mix weights, reactions `gx-mix` / `gx-<fx>` and event `gx-hit`. Hand-played hits are
+    recorded through `Confluence.render.note('gx:on'…)` with their seed; render.js exposes `action`, `note`,
+    `ignoreKeys` and replays `'a'` events with an argument. Datamosh is ported from Spectrogram (block flow).
+    Spectrogram still has its own glitch; the shared tab is named "Glitch pads" there. Offer to remove the duplicate.
   - `npm run kit` builds `kit/confluence.js` and `kit/confluence.css` from those. Experiments
     load those built files with `../../kit/...` paths. Commit the built files.
   - A kit update affects every experiment, including saved versions, so keep it

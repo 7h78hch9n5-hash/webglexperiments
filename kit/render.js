@@ -211,6 +211,7 @@
 
   /* --------------------------------------------- pointer: translate, record, block */
   var REC = null;                                       // the take being recorded
+  var EXTRA = {};                                       // actions other layers register for takes (C.render.action)
   var SHORTCUT_KEYS = { '/': true, escape: true };      // keys the panel answers itself: recorded as actions, not as keys
   var POINTER = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'wheel', 'mousedown', 'mousemove', 'mouseup'];
   function logical(e) {
@@ -306,7 +307,7 @@
       return function () { if (REC) REC.events.push([REC.t(), 'a', id]); return fn.apply(this, arguments); };
     };
     if (Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
-      if (!it || typeof it !== 'object' || typeof it.run !== 'function') return it;
+      if (!it || typeof it !== 'object' || typeof it.run !== 'function' || it.noRecord) return it;
       return Object.assign({}, it, { run: wrap('bar:' + (it.id || it.label), it.run, it.label) });
     });
     if (opt.shortcuts && typeof opt.shortcuts === 'object') {
@@ -318,6 +319,7 @@
       });
       opt.shortcuts = sc;
     }
+    Object.keys(EXTRA).forEach(function (id) { actions[id] = EXTRA[id].fn; if (EXTRA[id].name) actionNames[id] = EXTRA[id].name; });
     var tabs = Array.isArray(opt.tabs) ? opt.tabs : null;
     if (tabs) {
       opt.tabs = tabs.map(function (tab) {
@@ -863,7 +865,7 @@
       Object.keys(want).forEach(function (k) { if (JSON.stringify(cur[k]) !== JSON.stringify(want[k])) panel.setLfo(k, want[k]); });
       return;
     }
-    if (type === 'a') { var fn = panel.__actions[e[2]]; if (fn) try { fn(panel); } catch (x) { console.error(x); } return; }
+    if (type === 'a') { var fn = panel.__actions[e[2]] || (EXTRA[e[2]] && EXTRA[e[2]].fn); if (fn) try { fn(panel, e[3]); } catch (x) { console.error(x); } return; }
     if (type === 'p') {
       var c = findCanvas(); if (!c) return;
       var x = e[3] * W.innerWidth, y = e[4] * W.innerHeight;
@@ -914,6 +916,13 @@
 
   C.createPanel = createPanel;
   C.__render = true;
-  C.render = { size: SIZE, rendering: !!RENDER, get panel() { return panelRef; } };   // for tests and the console
+  C.render = {
+    size: SIZE, rendering: !!RENDER, get panel() { return panelRef; },   // for tests and the console
+    // for other layers of the kit (glitch.js):
+    action: function (id, fn, name) { EXTRA[id] = { fn: fn, name: name || '' }; },     // replayable; named ones join First press
+    note: function (id, arg) { if (REC) REC.events.push(arg === undefined ? [REC.t(), 'a', id] : [REC.t(), 'a', id, arg]); },
+    ignoreKeys: function (keys) { keys.forEach(function (k) { SHORTCUT_KEYS[String(k).toLowerCase()] = true; }); },
+    get recording() { return !!REC; },
+  };
   W.createPanel = createPanel;
 })();

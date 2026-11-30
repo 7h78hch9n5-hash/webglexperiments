@@ -13,6 +13,7 @@ kit/
   src/bundle.js, bundle.css the Confluence design system's files, exactly as exported
   gallery.js                small gallery additions (clean mode, phone defaults, panel.inset())
   render.js                 the Render tab: canvas size, takes, video export
+  glitch.js                 the Glitch tab: eight glitch effects over any experiment
   lib/mp4-muxer.js          writes MP4 files (MIT licence), loaded only while rendering
   confluence.js / .css      what experiments load (built from the above with `npm run kit`)
 templates/experiment.html   a starting point with the kit already wired in
@@ -98,6 +99,17 @@ What to expect:
 - Every render starts the scene afresh. **Start: From the beginning** records from its very first frame; **After a warm-up** lets it run unrecorded first (with a take, rounded so the beat lines up). **First press** triggers one of the scene's own actions (Clear, New seed…) just before the first frame.
 - Rendering happens in the browser on your computer's GPU, so keep the tab visible while it works. Chrome is the most reliable; very large sizes (beyond 4K) depend on what the browser's video encoder accepts.
 - Sound isn't recorded yet (planned: Spectrogram first).
+
+## Glitch
+
+Every experiment gets a **Glitch** tab (just before Render) and a **Glitch** button on its bar, from the shared kit. The effects are drawn over the experiment's finished picture, so they work on any experiment and come out in renders.
+
+- **Pads:** Cut, Tear, Datamosh, Stretch, Smear, Colour split, Negative, Warp. Tap a pad (or keys **1–8**) for one hit of *Length*; hold it to keep it going.
+- **The mix:** the bar's **Glitch** button (key **G**, or **0** where the experiment already uses G, as Spectrogram does) plays an effect picked from the **Mix** group, where each effect is Often, Sometimes, Rarely or Never.
+- **Feel:** Amount, Size, Length and Safe flashing (on by default: at most three flashes a second, negatives softened).
+- **Triggers:** "Glitch (mix)" and "Glitch: <effect>" are reactions, so a trigger can fire them on the beat, the bar or a scene event; "A glitch hits" is an event other things can react to (kicks, for example).
+- **Takes and renders:** glitches you play by hand are recorded with the effect and its exact variation, so a render shows what you played. Ones fired by triggers fire again in the render by themselves.
+- Spectrogram keeps its own Glitch tab too; the shared one is called **Glitch pads** there.
 
 ## Thumbnails
 
