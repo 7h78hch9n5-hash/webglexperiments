@@ -279,7 +279,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-bar button.ctl-bicon { width: 32px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; }
 .ctl-bar button.ctl-bicon svg { width: 16px; height: 16px; }
 /* in camera mode the bar holds the camera's things instead of the scene's */
-.ctl-bar:not(.ctl-bar-cam) > [data-set="cam"], .ctl-bar.ctl-bar-cam > [data-set="main"] { display: none; }
+.ctl-bar:not(.ctl-bar-cam) [data-set="cam"], .ctl-bar.ctl-bar-cam [data-set="main"] { display: none; }
 .ctl-bar.ctl-bar-empty:not(.ctl-bar-cam) { display: none; }
 .ctl-bar .ctl-bar-title { padding: 0 8px 0 6px; color: var(--ctl-accent); font-weight: 600; white-space: nowrap; }
 .ctl-bar button.ctl-bar-done { background: var(--ctl-accent); color: var(--ctl-on-accent); }
@@ -547,7 +547,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-ghead:focus-visible { outline-offset: 2px; }
 .ctl-panel .ctl-ghead .ctl-count { display: none; }
 .ctl-group { position: relative; margin: 0 0 6px; }
-.ctl-pane > .ctl-group:first-of-type, .ctl-pane > :first-child + .ctl-group { margin-top: 10px; }
+.ctl-pane { padding-top: 10px; }
 .ctl-group.ctl-hasinfo > .ctl-ghead { padding-right: 44px; }
 .ctl-panel .ctl-ginfo { all: unset; box-sizing: border-box; position: absolute; right: 7px; top: 6px; width: 26px; height: 26px; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; color: var(--ctl-dim); cursor: pointer; }
@@ -578,7 +578,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-tab { min-height: 26px; padding: 3px 10px; font-size: 12px; }
 .ctl-panel .ctl-ghead { min-height: 30px; padding: 0 12px; font-size: 12.5px; gap: 8px; }
 .ctl-panel .ctl-ghead svg { width: 12px; height: 12px; }
-.ctl-group { margin: 0 0 4px; }
+.ctl-group { margin: 0 0 6px; }
 .ctl-group.ctl-hasinfo > .ctl-ghead { padding-right: 36px; }
 .ctl-panel .ctl-ginfo { right: 5px; top: 4px; width: 22px; height: 22px; }
 .ctl-panel .ctl-ginfo svg { width: 15px; height: 15px; }
@@ -587,3 +587,10 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-icon { border-color: transparent; background: transparent; border-radius: 999px; }
 .ctl-panel .ctl-icon:hover { background: rgba(255,255,255,.1); }
 .ctl-panel .ctl-btns .ctl-slplay.ctl-on, .ctl-panel .ctl-btns .ctl-edone { border-color: transparent; }
+/* ---- the bar: one row that never wraps and scrolls sideways when the window is narrower; macros sit above it ---- */
+.ctl-bar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.ctl-bar .ctl-mstrip { flex: none; }
+.ctl-brow { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 2px; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.ctl-brow::-webkit-scrollbar { display: none; }
+.ctl-brow > * { flex: none; }

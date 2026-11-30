@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build f19078d4fe). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build cfbbf30f42). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -1289,14 +1289,20 @@ function createPanel(spec) {
 
   /* the floating bar. opt.bar lists what is on it: { id, label, run, key } for a button, '|' for a divider.
      A status readout (the frame rate, say: api.status) always comes first. */
-  let barEl = null, barStatus = null; const barBtns = {};
+  let barEl = null, barRow = null, barStatus = null; const barBtns = {};
   const BAR_ICONS = { pause: ICON_PAUSE, play: ICON_PLAY, record: ICON_RECORD };
   const barToggles = [];                                      // items with on(): lit while on, checked every tick
   const iconOf = x => (x && x.indexOf('<svg') === 0 ? x : BAR_ICONS[String(x || '').toLowerCase()]);
   if ((opt.bar && opt.bar.length) || opt.camera) {
     barEl = el('div', 'ctl-bar'); barEl.setAttribute('role', 'toolbar'); barEl.setAttribute('aria-label', opt.barLabel || 'Scene actions');
     /* the readout first; with opt.statusGroup it opens that group of the panel beside the bar */
-    barStatus = el(opt.statusGroup ? 'button' : 'span', 'ctl-bar-status', '\u2013'); barEl.appendChild(barStatus);
+    /* one row that never wraps: when it is wider than the window it scrolls sideways (the macro strip sits above it) */
+    barRow = el('div', 'ctl-brow'); barEl.appendChild(barRow);
+    barRow.addEventListener('wheel', e => {                    // a mouse wheel or a vertical swipe scrolls the row sideways
+      if (barRow.scrollWidth <= barRow.clientWidth + 1 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      barRow.scrollLeft += e.deltaY; e.preventDefault();
+    }, { passive: false });
+    barStatus = el(opt.statusGroup ? 'button' : 'span', 'ctl-bar-status', '\u2013'); barRow.appendChild(barStatus);
     if (opt.statusGroup) { barStatus.title = opt.statusGroup; barStatus.setAttribute('aria-haspopup', 'dialog'); barStatus.setAttribute('aria-expanded', 'false'); }
     const camItems = opt.camera ? (opt.bar || []).filter(a => a !== '|' && a.camera) : [];
     const mainItems = (opt.bar || []).filter(a => !camItems.includes(a)).filter((a, i, arr) => a !== '|' || (i > 0 && i < arr.length - 1 && arr[i - 1] !== '|'));
@@ -1316,15 +1322,15 @@ function createPanel(spec) {
         e.preventDefault(); if (qpop && !qpop.hidden && qBtn === b) qClose(); else qOpen(gid, b);
       });
       if (a.id) barBtns[a.id] = b;
-      barEl.appendChild(b);
+      barRow.appendChild(b);
       return b;
     };
-    const div = set => { const i = el('i'); i.dataset.set = set; barEl.appendChild(i); };
+    const div = set => { const i = el('i'); i.dataset.set = set; barRow.appendChild(i); };
     if (mainItems.length) { div('main'); mainItems.forEach(a => (a === '|' ? div('main') : addBtn(a, 'main'))); }
     else barEl.classList.add('ctl-bar-empty');
     if (opt.camera) {                                        // camera mode's bar: save the view where it is, the page's camera things, done
       div('cam');
-      const t = el('span', 'ctl-bar-title', 'Camera'); t.dataset.set = 'cam'; barEl.appendChild(t);
+      const t = el('span', 'ctl-bar-title', 'Camera'); t.dataset.set = 'cam'; barRow.appendChild(t);
       addBtn({ label: 'Save view', run: () => saveView(), key: 'S' }, 'cam');
       if (camItems.length) { div('cam'); camItems.forEach(a => addBtn(a, 'cam')); }
       div('cam');
