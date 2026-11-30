@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particle Field</title>
+<meta name="description" content="Forty thousand additive particles drifting through a wave field, built with three.js.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+<script src="../../kit/confluence.js"></script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+
+const deg = v => Math.round(v) + '°';
+const TABS = [
+  { id: 'scene', name: 'Scene', groups: [
+    { name: 'Particles', open: true, rows: [
+      { k: 'count', label: 'Particles', min: 5000, max: 100000, step: 1000, value: 40000, format: v => Math.round(v / 1000) + 'k', lfo: false, tip: 'Changing this rebuilds the field.' },
+      { k: 'size', label: 'Size', min: .005, max: .1, step: .001, value: .035, format: v => v.toFixed(3) },
+      { k: 'radius', label: 'Spread', min: 2, max: 10, step: .1, value: 5.5, format: v => v.toFixed(1), lfo: false, tip: 'How far the field reaches. Rebuilds the field.' },
+      { k: 'fog', label: 'Fog', min: 0, max: .3, step: .005, value: .09, format: v => v ? v.toFixed(3) : 'none' },
+      { type: 'sub', text: 'Colour' },
+      { colors: [{ k: 'inner', label: 'Inner', value: '#4f7cff' }, { k: 'outer', label: 'Outer', value: '#e05cd2' }] },
+    ] },
+    { name: 'Waves', rows: [
+      { k: 'speed', label: 'Moves at', min: 0, max: 2, step: .01, value: .6, format: v => v ? v.toFixed(2) + '×' : 'still' },
+      { k: 'height', label: 'Wave height', min: 0, max: 1, step: .01, value: .25, format: v => v ? v.toFixed(2) : 'flat' },
+      { k: 'length', label: 'Wavelength', min: .3, max: 4, step: .01, value: 1.2, format: v => v.toFixed(2), tip: 'Longer makes broader, slower swells.' },
+      { k: 'spin', label: 'Spin', min: -.5, max: .5, step: .01, value: .08, format: v => (v * 60).toFixed(1) + '°/s' },
+      { k: 'rippleSize', label: 'Ripple height', min: 0, max: 2, step: .01, value: .8, format: v => v ? v.toFixed(2) : 'off', tip: 'How high a ripple lifts the field as it passes.' },
+    ] },
+  ] },
+  { id: 'camera', name: 'Camera', groups: [
+    { name: 'Camera', open: true, rows: [
+      { k: 'yaw', label: 'Turned', min: 0, max: 360, step: .5, value: 0, format: deg },
+      { k: 'pitch', label: 'Looks down', min: 2, max: 88, step: .5, value: 11, format: deg, lfo: false },
+      { k: 'dist', label: 'Distance', min: 2, max: 20, step: .05, value: 7.1, format: v => v.toFixed(1), lfo: false },
+      { k: 'fov', label: 'Lens', min: 20, max: 100, step: 1, value: 55, format: deg },
+      { type: 'sub', text: 'Looks at' },
+      { k: 'tx', label: 'Across', min: -10, max: 10, step: .01, value: 0, format: v => v.toFixed(2), lfo: false },
+      { k: 'ty', label: 'Up', min: -5, max: 5, step: .01, value: 0, format: v => v.toFixed(2), lfo: false },
+      { k: 'tz', label: 'Along', min: -10, max: 10, step: .01, value: 0, format: v => v.toFixed(2), lfo: false },
+    ] },
+  ] },
+  { id: 'motion', name: 'Motion', groups: [] },
+];
+
+const PRESETS = [
+  { name: 'Drift', values: {} },
+  { name: 'Calm sea', values: { speed: .25, height: .12, length: 2.4, spin: .02, inner: '#3aa6c9', outer: '#2c3e8f', pitch: 6, dist: 6 } },
+  { name: 'Storm', values: { speed: 1.5, height: .7, length: .7, spin: .2, fog: .05, inner: '#e8e6df', outer: '#5c6cff' } },
+  { name: 'From above', values: { pitch: 72, dist: 11, spin: .05, height: .4 } },
+];
+
+// ---------------------------------------------------------------- actions
+let paused = false, ripples = [];
+let points, base, mix, panelReady = false;
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+function ripple() { ripples.push(0); panel.trigger('ripple'); }
+function reseed() { build(); }
+function resetCamera() { ['yaw', 'pitch', 'dist', 'fov', 'tx', 'ty', 'tz'].forEach(k => panel.set(k, DEFAULTS[k])); }
+const DEFAULTS = {};
+TABS.forEach(t => t.groups.forEach(g => g.rows.forEach(r => { if (r.k) DEFAULTS[r.k] = r.value; })));
+
+// ---------------------------------------------------------------- three.js
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x05060a, .09);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, .1, 200);
+const target = new THREE.Vector3();
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = v => ((v % 360) + 360) % 360;
+
+const panel = Confluence.createPanel({
+  title: 'Particle Field', storageKey: 'particle-field-1', tempo: 100, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
+  keep: ['count'],
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, r: { label: 'Ripple', run: ripple }, n: { label: 'New seed', run: reseed } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+        { label: 'Ripple', run: ripple, key: 'R' }, { label: 'New seed', run: reseed, key: 'N' },
+        { label: 'Reset camera', run: resetCamera, camera: true }],
+  events: [['ripple', 'A ripple starts']],
+  reactions: [['ripple', 'Ripple', ripple], ['seed', 'New seed', reseed]],
+  isPaused: () => paused,
+  onChange: k => { if (panelReady && (k === 'count' || k === 'radius')) build(); },
+  camera: {
+    canvas: renderer.domElement, tab: 'camera',
+    orbit(dx, dy) {
+      panel.set('yaw', wrap(panel.get('yaw') - dx * .3));
+      panel.set('pitch', clamp(panel.get('pitch') + dy * .3, 2, 88));
+    },
+    pan(dx, dy) {
+      const perPx = 2 * V.dist * Math.tan(THREE.MathUtils.degToRad(V.fov / 2)) / innerHeight;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const t = new THREE.Vector3(panel.get('tx'), panel.get('ty'), panel.get('tz'))
+        .addScaledVector(right, -dx * perPx).addScaledVector(up, dy * perPx);
+      panel.set('tx', clamp(t.x, -10, 10)); panel.set('ty', clamp(t.y, -5, 5)); panel.set('tz', clamp(t.z, -10, 10));
+    },
+    zoom(f) { panel.set('dist', clamp(panel.get('dist') / f, 2, 20)); },
+    focus(x, y) {
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
+      const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      if (hit) { panel.set('tx', clamp(hit.x, -10, 10)); panel.set('tz', clamp(hit.z, -10, 10)); panel.set('ty', 0); }
+    },
+    get: () => ({ yaw: panel.get('yaw'), pitch: panel.get('pitch'), dist: panel.get('dist'), fov: panel.get('fov'), tx: panel.get('tx'), ty: panel.get('ty'), tz: panel.get('tz') }),
+    go(view) { Object.keys(view).forEach(k => panel.set(k, view[k])); },
+  },
+});
+const V = panel.values;
+panelReady = true;
+
+function spriteTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(.3, 'rgba(255,255,255,.6)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const material = new THREE.PointsMaterial({
+  size: V.size, map: spriteTexture(), vertexColors: true,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+
+
+function build() {
+  if (points) { scene.remove(points); points.geometry.dispose(); }
+  const n = Math.round(V.count), R = V.radius;
+  base = new Float32Array(n * 3);
+  mix = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = 1.2 + Math.pow(Math.random(), .6) * (R - 1.2);
+    const a = Math.random() * Math.PI * 2;
+    base[i * 3] = Math.cos(a) * r;
+    base[i * 3 + 1] = (Math.random() - .5) * 1.6 * Math.exp(-r * .25);
+    base[i * 3 + 2] = Math.sin(a) * r;
+    mix[i] = (r - 1.2) / (R - 1.2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(base.slice(), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  points = new THREE.Points(geo, material);
+  scene.add(points);
+  lastColors = '';
+}
+let lastColors = '';
+function recolor() {
+  const key = V.inner + V.outer;
+  if (key === lastColors) return;
+  lastColors = key;
+  const a = new THREE.Color(V.inner), b = new THREE.Color(V.outer), c = new THREE.Color();
+  const col = points.geometry.attributes.color;
+  for (let i = 0; i < mix.length; i++) { c.lerpColors(a, b, mix[i]); col.setXYZ(i, c.r, c.g, c.b); }
+  col.needsUpdate = true;
+}
+build();
+
+addEventListener('resize', () => renderer.setSize(innerWidth, innerHeight));
+
+// ---------------------------------------------------------------- loop
+let last = performance.now(), time = 0, spinAngle = 0, fps = 60;
+renderer.setAnimationLoop(now => {
+  const dt = Math.min((now - last) / 1000, .1);
+  last = now;
+  fps += (1 / Math.max(dt, 1e-3) - fps) * .05;
+  panel.tick(dt);
+
+  if (!paused) {
+    time += dt * V.speed;
+    spinAngle += dt * V.spin;
+    ripples = ripples.map(r => r + dt * 4).filter(r => r < V.radius + 2);
+  }
+  recolor();
+  material.size = V.size;
+  scene.fog.density = V.fog;
+
+  const p = points.geometry.attributes.position, k = 1 / V.length;
+  for (let i = 0; i < p.count; i++) {
+    const x = base[i * 3], y = base[i * 3 + 1], z = base[i * 3 + 2];
+    let h = y + (Math.sin(x * 1.3 * k + time) + Math.cos(z * 1.1 * k + time * .7)) * V.height;
+    if (ripples.length) {
+      const d = Math.hypot(x, z);
+      for (const r of ripples) h += V.rippleSize * Math.exp(-((d - r) ** 2) * 2) * Math.max(0, 1 - r / (V.radius + 2));
+    }
+    p.array[i * 3 + 1] = h;
+  }
+  p.needsUpdate = true;
+  points.rotation.y = spinAngle;
+
+  // camera from the Camera knobs (LFOs included)
+  const yaw = THREE.MathUtils.degToRad(V.yaw), pitch = THREE.MathUtils.degToRad(V.pitch);
+  target.set(V.tx, V.ty, V.tz);
+  camera.position.set(
+    target.x + V.dist * Math.cos(pitch) * Math.sin(yaw),
+    target.y + V.dist * Math.sin(pitch),
+    target.z + V.dist * Math.cos(pitch) * Math.cos(yaw));
+  camera.lookAt(target);
+  camera.fov = V.fov;
+  camera.aspect = innerWidth / innerHeight;
+  // centre the picture in what the panel leaves
+  const inset = panel.inset();
+  if (inset > 0) camera.setViewOffset(innerWidth, innerHeight, inset / 2, 0, innerWidth, innerHeight);
+  else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+
+  renderer.render(scene, camera);
+  panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');
+});
+</script>
+</body>
+</html>
