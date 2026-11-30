@@ -47,7 +47,9 @@ The README explains the project for humans; this file is the working context.
   - `kit/glitch.js` adds the Glitch tab (before Render) and a Glitch bar item to every panel: 8 effects (cut, tear,
     datamosh, stretch, smear, colour split, negative, warp) drawn by a WebGL2 overlay canvas right after each
     experiment frame (detected as the rAF callback that calls panel.tick). Pads/keys 1–8 (tap or hold), mix key G
-    (0 if the page uses G), Mix weights, reactions `gx-mix` / `gx-<fx>` and event `gx-hit`. Hand-played hits are
+    (0 if the page uses G), reactions `gx-mix` / `gx-<fx>` and event `gx-hit`. Each effect has a group: `gx_w_<fx>`
+    (mix weight), `gx_<fx>_amt`, `gx_<fx>_len` (0 = Feel's `gx_len`) and its own settings, sent to the shader as
+    uC0/uC1/uT/uS/uM/uX/uW by settings(); flicker/re-cut rates by rateOf(). Hand-played hits are
     recorded through `Confluence.render.note('gx:on'…)` with their seed; render.js exposes `action`, `note`,
     `ignoreKeys` and replays `'a'` events with an argument. Datamosh is ported from Spectrogram (block flow).
     Spectrogram still has its own glitch; the shared tab is named "Glitch pads" there. Offer to remove the duplicate.
