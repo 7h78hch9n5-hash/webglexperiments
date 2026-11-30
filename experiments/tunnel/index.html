@@ -1034,6 +1034,7 @@ const TABS_OF = [['flight', 'Flight', ['Flight', 'Path', 'Pointer', 'Shockwaves'
   ['light', 'Light', ['Colour', 'Lights', 'Haze']], ['network', 'Network', ['Network', 'Appearance', 'Waves & flashes']],
   ['post', 'Post', ['Bloom', 'Depth of field', 'Lens', 'Colour split', 'Film', 'Feedback', 'Stripes', 'Performance']]];
 function fmtOf(step) { return (v) => (step >= 1 ? String(Math.round(v)) : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(step < 0.01 ? 3 : 2)); }
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); if (paused) panel.status('Paused'); }
 function rowDef(t) {
   const [k, label] = t;
   if (t[2] === 'select') return { k, type: 'chips', label, value: t[3], options: t[4], tip: t[5] };
@@ -1047,7 +1048,9 @@ function buildPanel() {
   panel = createPanel({
     title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks',
     presets: Object.keys(PRESETS).map((name) => ({ name, desc: PRESET_DESC[name] || '', values: PRESETS[name] })),
-    shortcuts: { ' ': { label: 'Pause', run: () => { paused = !paused; } } },
+    shortcuts: { ' ': { label: 'Pause', run: () => togglePause() }, s: { label: 'Shockwave', run: () => fireShock() } },
+    bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|', { label: 'Shockwave', run: () => fireShock(), key: 'S' }],
+    isPaused: () => paused,
   });
   V = panel.values;
   panel.on('change', (k) => { if (k === 'count' || k === 'netn') needAlloc = true; if (k === 'lcount' || k === 'lpal') placeLights(); moot(); });
@@ -1561,7 +1564,7 @@ function frame(t) {
       else if (fpsM > 58 && autoScale < 1) autoScale = Math.min(1, autoScale + 0.05); }
   } else autoScale = 1;
   frames++; fpsAcc += dt; fpsN++;
-  if (fpsAcc > 0.5) { panel.status(Math.round(fpsN / fpsAcc) + ' fps'); fpsAcc = 0; fpsN = 0; }
+  if (fpsAcc > 0.5) { panel.status(paused ? 'Paused' : Math.round(fpsN / fpsAcc) + ' fps'); fpsAcc = 0; fpsN = 0; }
 }
 
 // an offscreen capture (for tests and stills): renders one frame into a texture and reads it back

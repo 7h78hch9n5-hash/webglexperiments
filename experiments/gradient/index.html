@@ -400,7 +400,7 @@ const EMBER = ['#07031a', '#2f1a8f', '#b98cf2', '#ff5fa3', '#ff6f14', '#e3180c',
 const pct = (v) => Math.round(v * 100) + '%';
 
 let paused = reduceMotion, pauseBtn = null;
-function togglePause() { paused = !paused; if (pauseBtn) pauseBtn.textContent = paused ? 'Play' : 'Pause'; }
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); if (paused) panel.status('Paused'); }
 
 const TABS = [
   { id: 'shapes', name: 'Shapes', groups: [
@@ -568,11 +568,12 @@ const panel = createPanel({
     n: { label: 'New flow', run: () => sim.scatter() },
     ' ': { label: 'Pause / play', run: () => togglePause() },
   },
-  actions: [
-    { label: 'New flow', onClick: () => sim.scatter() },
-    { label: paused ? 'Play' : 'Pause', onClick: () => togglePause() },
-    { label: 'Reset', onClick: (p) => p.reset() },
+  bar: [
+    { id: 'pause', label: paused ? 'Play' : 'Pause', icon: paused ? 'play' : 'pause', run: () => togglePause(), key: 'Space' }, '|',
+    { label: 'New flow', run: () => sim.scatter(), key: 'N' }, '|',
+    { label: 'Reset', run: (p) => p.reset() },
   ],
+  isPaused: () => paused,
 });
 const P = panel.values;
 pauseBtn = [...panel.element.querySelectorAll('.ctl-toolbar button')].find((b) => b.textContent === 'Pause' || b.textContent === 'Play');
@@ -826,7 +827,7 @@ async function start() {
     fpsAcc += rawDt; fpsN++;
     if (fpsAcc > 0.5) {
       const fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
-      panel.status(Math.round(fps) + ' fps' + (paused ? ' · paused' : ''));
+      panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');
       if (perf) perf.textContent = `${Math.round(fps)} fps · ${(1000 / Math.max(fps, 1)).toFixed(1)} ms a frame · ${canvas.width} × ${canvas.height} px · WebGPU`;
     }
     requestAnimationFrame(frame);

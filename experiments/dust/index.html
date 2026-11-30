@@ -344,12 +344,15 @@ const PRESETS = [{ name: 'Dust', desc: 'The opening look: many small invisible m
 PRESETS.forEach(p => { if (p.values.dustFall) p.values.dustSpeed = 1 / p.values.dustFall; });
 
 let paused = false;
-function togglePause() { paused = !paused; panel.status(paused ? 'Paused' : ''); }
+function togglePause() { paused = !paused; panel.status(paused ? 'Paused' : ''); panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const narrow = window.innerWidth < 820;
 const panel = createPanel({
   title: 'Confluence Dust', storageKey: 'confluence-dust-24', tempo: 96, presets: PRESETS, presetTabName: 'Looks', tabs: TABS, lfoTab: 'motion',
   start: narrow ? 'closed' : 'open',     // on a phone the sheet would cover the canvas, so it starts tucked away
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, c: { label: 'Clear', run: () => clearAll() }, n: { label: 'New pattern', run: newPattern } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+        { label: 'Clear', run: () => clearAll(), key: 'C' }, { label: 'New pattern', run: newPattern, key: 'N' }],
+  isPaused: () => paused,
 });
 const V = panel.values;
 /* the controls that only shape the streaks of light are of no use here, so they are put away */
@@ -1417,7 +1420,7 @@ const trailEnd = () => { trail.on = false; };
 canvas.addEventListener('pointerup', trailEnd); canvas.addEventListener('pointercancel', trailEnd);
 
 const hexLin = hex => { const n = parseInt(String(hex).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => Math.pow(c / 255, 2.2)); };
-if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { paused = true; panel.status('Paused'); }
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { paused = true; panel.status('Paused'); panel.barLabel('pause', 'Play'); }
 
 const CELL0 = (NV + NC + NW) * 4;
 let last = performance.now(), t = 0, frameNo = 0;

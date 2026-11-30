@@ -48,6 +48,9 @@ The README explains the project for humans; this file is the working context.
   - The owner's experiments arrive as self-contained files with the kit inline (older ones carry an
     early version of the kit). Add them with `npm run add` (keeps the original as v1), then
     `npm run use-kit -- <slug>`, then compare panels with v1 in a browser before saving v2.
+    The early kit had no floating bar (fps sat in the panel header) and took an `actions: [...]` toolbar
+    that the current kit ignores: when converting, give the page a `bar` (Pause icon, then its actions as
+    words with their keys), move any `actions` onto it, add `isPaused`, and make pause call `panel.barLabel`.
 - Follow the design system's rules when writing controls (its README and `building.md`):
   knobs with units, short plain-word labels, actions on the floating bar,
   `panel.trigger()` for scene events, a `camera` option for 3D scenes, no emoji.
