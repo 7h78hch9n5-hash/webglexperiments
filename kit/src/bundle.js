@@ -247,6 +247,7 @@ function createPanel(spec) {
   root.innerHTML =
     '<div class="ctl-grip" role="button" tabindex="0" aria-label="Collapse panel"><i></i></div>' +
     '<div class="ctl-head">' +
+    '<span class="ctl-htitle"><i class="ctl-hdot"></i><b></b><span class="ctl-hfps"></span></span>' +   // [new-look] a mint dot, the scene's name and its frame rate
     '<button class="ctl-icon ctl-undo" aria-label="Undo" disabled>' + ICON_UNDO + '</button>' +
     '<button class="ctl-icon ctl-redo" aria-label="Redo" disabled>' + ICON_REDO + '</button>' +
     '<button class="ctl-icon ctl-histbtn" aria-label="History" title="History" aria-expanded="false">' + ICON_HIST + '</button>' +
@@ -272,6 +273,13 @@ function createPanel(spec) {
       '<button class="ctl-io ctl-copy" title="Copy settings as JSON">Copy JSON</button></div>';
   const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
+  const hfpsEl = root.querySelector('.ctl-hfps');                                     // [new-look]
+  root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
+  if (!document.querySelector('link[data-ctl-font]')) {                               // [new-look] Inter for words, JetBrains Mono for numbers
+    const lf = document.createElement('link'); lf.rel = 'stylesheet'; lf.dataset.ctlFont = '';
+    lf.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap';
+    (document.head || document.documentElement).appendChild(lf);
+  }
   const fab = el('button', 'ctl-fab', GEAR);
   fab.setAttribute('aria-label', 'Show ' + opt.title);
   (opt.mount || document.body).appendChild(root);
@@ -2866,6 +2874,7 @@ function createPanel(spec) {
       if (barStatus && /^paused$/i.test(String(text || '').trim())) return;   // the play icon already says so: the readout keeps the frame rate
       if (barStatus && !text && barStatus.textContent && barStatus.textContent !== '\u2013') return;
       (barStatus || statusEl).textContent = text || '';
+      hfpsEl.textContent = text || '';                     // [new-look] also beside the name in the header
     },   // on the bar when there is one, else in the panel's header
     barLabel(id, text) {                                     // an icon button takes the icon of that name, if there is one
       const b = barBtns[id]; if (!b) return;
