@@ -95,18 +95,27 @@
   var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
 
   var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0 };   // output pixels, pixel ratio, size the page is told
+  // Same look: drawn as on a screen whose short side is 1080, with more pixels (4K = 2 × in each direction).
+  // More detail: drawn at the full size, one pixel each.
+  function lookOf(look) {
+    SIZE.k = look === 'detail' ? 1 : Math.max(1, Math.min(SIZE.w, SIZE.h) / 1080);
+    SIZE.lw = SIZE.w / SIZE.k; SIZE.lh = SIZE.h / SIZE.k;
+  }
   function setSize(w, h, look) {
     if (!w || !h) { SIZE.on = false; }
     else {
       SIZE.on = true; SIZE.w = even(w); SIZE.h = even(h);
-      SIZE.k = look === 'detail' ? 1 : Math.max(1, Math.sqrt(SIZE.w * SIZE.h / (1920 * 1080)));
-      SIZE.lw = SIZE.w / SIZE.k; SIZE.lh = SIZE.h / SIZE.k;
+      lookOf(look);
     }
     layout();
     W.dispatchEvent(new Event('resize'));
   }
-  function presetSize(name) {
-    return name === '1080' ? [1920, 1080] : name === '4k' ? [3840, 2160] : null;
+  // Aspect ratios and resolutions. A resolution is the short side: 1080p 16:9 is 1920 × 1080, 1080p 9:16 is 1080 × 1920.
+  var ASPECTS = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '4:3': [4, 3], '21:9': [21, 9] };
+  function sizeFor(aspect, res) {
+    var r = ASPECTS[aspect], short = +res;
+    if (!r || !short) return null;
+    return r[0] >= r[1] ? [even(short * r[0] / r[1]), even(short)] : [even(short), even(short * r[1] / r[0])];
   }
   if (!CLEAN) {
     try {
@@ -123,7 +132,7 @@
   }
   function setSizeQuiet(w, h, look) {                    // before the page's own code runs: no resize event needed
     SIZE.on = !!(w && h);
-    if (SIZE.on) { SIZE.w = even(w); SIZE.h = even(h); SIZE.k = look === 'detail' ? 1 : Math.max(1, Math.sqrt(SIZE.w * SIZE.h / (1920 * 1080))); SIZE.lw = SIZE.w / SIZE.k; SIZE.lh = SIZE.h / SIZE.k; }
+    if (SIZE.on) { SIZE.w = even(w); SIZE.h = even(h); lookOf(look); }
   }
 
   // The picture: the biggest canvas that isn't part of the kit.
@@ -290,22 +299,22 @@
   function createPanel(opt) {
     opt = Object.assign({}, opt);
     if (RENDER) { opt.start = 'closed'; if (opt.storageKey) opt.storageKey += ':render'; }
-    var actions = {}, labels = {};
+    var actions = {}, labels = {}, actionNames = {};
     // actions people take: the bar's buttons and the panel's button rows, wrapped so a take can record them
-    var wrap = function (id, fn) {
-      actions[id] = fn;
+    var wrap = function (id, fn, name) {
+      actions[id] = fn; actionNames[id] = name || id;
       return function () { if (REC) REC.events.push([REC.t(), 'a', id]); return fn.apply(this, arguments); };
     };
     if (Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
       if (!it || typeof it !== 'object' || typeof it.run !== 'function') return it;
-      return Object.assign({}, it, { run: wrap('bar:' + (it.id || it.label), it.run) });
+      return Object.assign({}, it, { run: wrap('bar:' + (it.id || it.label), it.run, it.label) });
     });
     if (opt.shortcuts && typeof opt.shortcuts === 'object') {
       var sc = {};
       Object.keys(opt.shortcuts).forEach(function (key) {
         var it = opt.shortcuts[key];
         SHORTCUT_KEYS[key.toLowerCase()] = true;
-        sc[key] = it && typeof it.run === 'function' ? Object.assign({}, it, { run: wrap('key:' + key, it.run) }) : it;
+        sc[key] = it && typeof it.run === 'function' ? Object.assign({}, it, { run: wrap('key:' + key, it.run, it.label) }) : it;
       });
       opt.shortcuts = sc;
     }
@@ -320,7 +329,7 @@
             if (r && Array.isArray(r.colors)) r.colors.forEach(function (c) { labels[c.k] = c.label; });
             if (r && r.type === 'buttons' && Array.isArray(r.buttons)) {
               return Object.assign({}, r, { buttons: r.buttons.map(function (b) {
-                return typeof b.onClick === 'function' ? Object.assign({}, b, { onClick: wrap('btn:' + tab.id + '/' + g.name + '/' + b.label, b.onClick) }) : b;
+                return typeof b.onClick === 'function' ? Object.assign({}, b, { onClick: wrap('btn:' + tab.id + '/' + g.name + '/' + b.label, b.onClick, b.label) }) : b;
               }) });
             }
             return r;
@@ -328,7 +337,7 @@
         }) });
       });
       // third, after the kit's Presets and Scenes & macros: at the end it would sit past the edge of a long tab row
-      if (!CLEAN && !RENDER) opt.tabs.unshift(renderTab());
+      if (!CLEAN && !RENDER) opt.tabs.unshift(renderTab(actionNames));
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     var userChange = opt.onChange;
@@ -370,16 +379,27 @@
   }
 
   /* ---------------------------------------------------------------- the Render tab */
-  var CFX_KEYS = ['cfx_size', 'cfx_w', 'cfx_h', 'cfx_look', 'cfx_secs', 'cfx_fps', 'cfx_quality', 'cfx_warm', 'cfx_edits'];
+  var CFX_KEYS = ['cfx_aspect', 'cfx_res', 'cfx_w', 'cfx_h', 'cfx_look', 'cfx_secs', 'cfx_fps', 'cfx_quality', 'cfx_start', 'cfx_warm', 'cfx_first', 'cfx_edits'];
   var savedSize = lsGet(KEY_SIZE) || {};
-  function renderTab() {
+  function renderTab(names) {
+    // the experiment's own actions, for "First press" (pausing is never what you want there)
+    var acts = [['', 'Nothing']], seen = {};
+    Object.keys(names).forEach(function (id) {
+      var name = String(names[id]);
+      if (/^(pause|play)\b/i.test(name) || seen[name.toLowerCase()]) return;
+      seen[name.toLowerCase()] = true; acts.push([id, name]);
+    });
     var px = function (v) { return Math.round(v) + ' px'; };
     return { id: 'render', name: 'Render', groups: [
       { name: 'Canvas', id: 'cfx-canvas', open: true, rows: [
         { type: 'note', text: 'Give the picture a fixed size to work at and to export. It is shown scaled to fit beside the panel.' },
-        { k: 'cfx_size', type: 'chips', label: 'Canvas size', value: savedSize.name || 'window', options: [['window', 'Window'], ['1080', '1080p'], ['4k', '4K'], ['custom', 'Custom']] },
-        { k: 'cfx_w', label: 'Width', min: 256, max: 7680, step: 2, value: savedSize.w || 1920, format: px, lfo: false, tip: 'In pixels. Turning it makes the size Custom. Double-click to type a number.' },
-        { k: 'cfx_h', label: 'Height', min: 256, max: 4320, step: 2, value: savedSize.h || 1080, format: px, lfo: false, tip: 'In pixels. Turning it makes the size Custom. Double-click to type a number.' },
+        { k: 'cfx_aspect', type: 'chips', label: 'Aspect', value: savedSize.aspect || 'window',
+          options: [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']],
+          tip: 'The shape of the picture. Window follows the window as it is; Free lets width and height be anything.' },
+        { k: 'cfx_res', type: 'chips', label: 'Resolution', value: savedSize.res || '1080', options: [['1080', '1080p'], ['1440', '1440p'], ['2160', '4K'], ['custom', 'Custom']],
+          tip: 'The short side of the picture: 1080p 16:9 is 1920 × 1080, 1080p 9:16 is 1080 × 1920, 4K 16:9 is 3840 × 2160.' },
+        { k: 'cfx_w', label: 'Width', min: 256, max: 7680, step: 2, value: savedSize.w || 1920, format: px, lfo: false, tip: 'In pixels; the height follows to keep the aspect, unless the aspect is Free. Double-click to type a number.' },
+        { k: 'cfx_h', label: 'Height', min: 256, max: 7680, step: 2, value: savedSize.h || 1080, format: px, lfo: false, tip: 'In pixels; the width follows to keep the aspect, unless the aspect is Free. Double-click to type a number.' },
         { k: 'cfx_look', type: 'chips', label: 'Larger than the screen', value: savedSize.look || 'same', options: [['same', 'Same look'], ['detail', 'More detail']],
           tip: 'Same look draws as a 1080p screen would, only sharper. More detail draws at the full size, so particles, grain and lines come out finer.' },
       ] },
@@ -392,7 +412,11 @@
         { k: 'cfx_secs', label: 'Length', min: 1, max: 600, step: 1, value: 10, format: function (v) { return v >= 60 ? Math.floor(v / 60) + ':' + String(Math.round(v % 60)).padStart(2, '0') : Math.round(v) + ' s'; }, lfo: false, tip: 'Picking a take sets this to its length.' },
         { k: 'cfx_fps', type: 'chips', label: 'Frame rate', value: 30, options: [[24, '24'], [30, '30'], [60, '60']] },
         { k: 'cfx_quality', type: 'chips', label: 'Quality', value: 'good', options: [['small', 'Small file'], ['good', 'Good'], ['high', 'High']] },
-        { k: 'cfx_warm', label: 'Warm-up', min: 0, max: 30, step: .5, value: 3, format: function (v) { return v ? v.toFixed(1) + ' s' : 'none'; }, lfo: false, tip: 'How long the scene runs, unrecorded, before the video starts, so it has settled. Rounded up to land on the beat the take started on.' },
+        { k: 'cfx_start', type: 'chips', label: 'Start', value: 'fresh', options: [['fresh', 'From the beginning'], ['warm', 'After a warm-up']],
+          tip: 'A render always starts the scene afresh. From the beginning records from its very first frame; After a warm-up lets it run unrecorded first, so it has settled.' },
+        { k: 'cfx_warm', label: 'Warm-up', min: 0, max: 30, step: .5, value: 3, format: function (v) { return v ? v.toFixed(1) + ' s' : 'none'; }, lfo: false, tip: 'Used when Start is After a warm-up. With a take, rounded up to land on the beat the take started on.' },
+        { k: 'cfx_first', type: 'chips', label: 'First press', value: '', options: acts,
+          tip: 'One of the scene\'s own actions, pressed just before the first recorded frame: Clear, say, so the picture builds up from nothing.' },
         { k: 'cfx_edits', type: 'chips', label: 'Export edits', value: 'off', options: [['off', 'Off'], ['on', 'On']],
           tip: 'While on, any control you change is kept for the export and used for the whole render, over the take. Turning it off puts back what you had.' },
         { type: 'custom', build: function (el, p) { editsEl = el; drawEdits(); } },
@@ -426,21 +450,31 @@
   function onCfx(k, v) {
     var p = panelRef;
     if (!p || syncing || RENDER) return;
-    if (k === 'cfx_size') {
-      var ps = presetSize(v);
-      if (ps) { syncing = true; p.set('cfx_w', ps[0]); p.set('cfx_h', ps[1]); syncing = false; }
+    var V = p.values, set = function (key, val) { syncing = true; try { p.set(key, val); } finally { syncing = false; } };
+    if (k === 'cfx_aspect' || k === 'cfx_res') {
+      if (k === 'cfx_res' && V.cfx_aspect === 'window' && v !== 'custom') set('cfx_aspect', '16:9');   // a resolution needs a shape
+      var sz = sizeFor(V.cfx_aspect, V.cfx_res);
+      if (k === 'cfx_aspect' && V.cfx_res === 'custom' && ASPECTS[V.cfx_aspect]) {           // keep the width, fit the height
+        var r = ASPECTS[V.cfx_aspect]; sz = [even(V.cfx_w), even(V.cfx_w * r[1] / r[0])];
+      }
+      if (sz) { set('cfx_w', sz[0]); set('cfx_h', sz[1]); }
       applySizeFrom(p);
     } else if (k === 'cfx_w' || k === 'cfx_h') {
-      var name = p.values.cfx_size, ps2 = presetSize(name);
-      if (name === 'window' || !ps2 || ps2[0] !== p.values.cfx_w || ps2[1] !== p.values.cfx_h) { syncing = true; p.set('cfx_size', 'custom'); syncing = false; }
+      if (V.cfx_aspect === 'window') set('cfx_aspect', 'free');
+      var ar = ASPECTS[V.cfx_aspect];
+      if (ar) {                                             // the other side follows, to keep the aspect
+        if (k === 'cfx_w') set('cfx_h', even(V.cfx_w * ar[1] / ar[0])); else set('cfx_w', even(V.cfx_h * ar[0] / ar[1]));
+      }
+      var match = ['1080', '1440', '2160'].filter(function (res) { var z = sizeFor(V.cfx_aspect, res); return z && z[0] === even(V.cfx_w) && z[1] === even(V.cfx_h); })[0];
+      set('cfx_res', match || 'custom');
       applySizeFrom(p);
     } else if (k === 'cfx_look') applySizeFrom(p);
     else if (k === 'cfx_edits') setEdits(p, v === 'on');
   }
   function applySizeFrom(p, quiet) {
-    var v = p.values, name = v.cfx_size;
-    var w = name === 'window' ? 0 : v.cfx_w, h = name === 'window' ? 0 : v.cfx_h;
-    lsSet(KEY_SIZE, { name: name, w: w, h: h, look: v.cfx_look });
+    var v = p.values, win = v.cfx_aspect === 'window';
+    var w = win ? 0 : v.cfx_w, h = win ? 0 : v.cfx_h;
+    lsSet(KEY_SIZE, { aspect: v.cfx_aspect, res: v.cfx_res, w: w, h: h, look: v.cfx_look });
     if (quiet && SIZE.on === !!w && (!w || (SIZE.w === even(w) && SIZE.h === even(h)))) { layout(); return; }
     setSize(w, h, v.cfx_look);
   }
@@ -594,7 +628,7 @@
     if (!W.VideoEncoder) { say('This browser cannot make videos. Use a recent Chrome or Safari.'); return; }
     var v = p.values, take = SELECTED ? TAKES.find(function (t) { return t.id === SELECTED; }) : null;
     var w, h, look = v.cfx_look;
-    if (v.cfx_size === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even(realIH() * dpr); look = 'same'; }
+    if (v.cfx_aspect === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even(realIH() * dpr); look = 'same'; }
     else { w = v.cfx_w; h = v.cfx_h; }
     var start = take ? take.start : p.exportJson();
     if (EDITS.on) { // the live values are the export's now; the start keeps the ones from before
@@ -602,7 +636,7 @@
       Object.keys(EDITS.before).forEach(function (k) { if (start.values && k in EDITS.vals) start.values[k] = EDITS.before[k]; });
     }
     var job = { id: 'j' + Date.now().toString(36), path: PATH, at: Date.now(), take: take ? { events: take.events, beats: take.beats, name: take.name, dur: take.dur } : null,
-      start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_warm, w: even(w), h: even(h), look: look,
+      start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
       name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
     var q = new URLSearchParams({ render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 });
     say('Starting the render…');
@@ -686,17 +720,24 @@
     // warm-up, rounded up so the beat lands where it was when the take started
     var tempo = +(panel.values.__tempo || (job.start && job.start.values && job.start.values.__tempo) || 120);
     var warm = Math.max(0, job.warm || 0);
-    if (job.take && tempo > 0) {
+    if (job.take && tempo > 0 && warm > 0) {
       var spb = 60 / tempo, want = (((job.take.beats || 0) % 16) + 16) % 16;   // where in a four-bar phrase the take began
       var n = Math.max(0, Math.ceil((warm / spb - want) / 16));
       warm = (want + 16 * n) * spb;
     }
     var warmFrames = Math.round(warm * fps);
+    var pressFirst = function () {                        // "First press": one of the scene's actions, just before frame 0
+      var fn = job.first && panel.__actions[job.first];
+      if (fn) try { fn(panel); } catch (x) { console.error(x); }
+    };
+    if (!warmFrames) pressFirst();
     for (var i = 0; i < warmFrames && !cancelled; i++) {
       var pw = step(dt); if (pw) await pw;
       if (lastQueue) await lastQueue.onSubmittedWorkDone();
       if (i % 10 === 0) { show('Warming up · ' + Math.round(i / fps) + ' s of ' + Math.round(warm) + ' s', 0); await sleep(0); }
     }
+
+    if (warmFrames) pressFirst();
 
     // 3. the encoder
     var W_ = job.w, H_ = job.h;

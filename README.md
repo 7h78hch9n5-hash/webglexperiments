@@ -87,15 +87,15 @@ The gallery adds one thing to the kit. Call `panel.inset()` every frame to get h
 
 Every experiment's panel gets a **Render** tab from the shared kit. Nothing needs adding to the experiment.
 
-- **Canvas size:** Window, 1080p, 4K, or Custom width × height. The picture is drawn at exactly that size and shown scaled to fit beside the panel, with a hairline around it. You can keep working at that size; it's remembered per experiment.
-  - *Same look* draws as a 1080p screen would, only sharper (4K = twice the pixels in each direction). *More detail* draws at the full size, so particles, grain and lines come out finer.
+- **Canvas:** pick an **Aspect** (Window, 16:9, 9:16, 1:1, 4:5, 4:3, 21:9 or Free) and a **Resolution** (1080p, 1440p, 4K: the short side, so 4K 9:16 is 2160 × 3840). Width and height follow; turning one keeps the aspect unless it's Free. The picture is drawn at exactly that size and shown scaled to fit beside the panel, with a hairline around it. It's remembered per experiment.
+  - *Same look* draws as a screen with a 1080-pixel short side would, only sharper (4K = twice the pixels in each direction). *More detail* draws at the full size, so particles, grain and lines come out finer.
 - **Takes:** press **Record take**, perform, press **Stop take**. A take keeps every value you set (knobs, presets, scenes, macros; LFOs re-run by themselves), LFO settings, the bar's buttons, shortcuts, the pointer over the picture and keys. Takes are kept in the browser; ↓ saves one as a file, "Open a take file…" loads it back, double-click renames, × twice deletes.
 - **Export edits:** while on, any control you change is kept for the export and used for the whole render, over the take. Use it to turn quality back up after performing at a lighter setting. Turning it off puts the live values back.
 - **Render video:** pick a take (or *Current settings*), length, frame rate (24/30/60) and quality. The page reloads into render mode: the experiment's clock is stepped one frame at a time, so every frame is drawn in full however long it takes, and the take is replayed at exactly the right moments. The MP4 (H.264) downloads when it's done, named like `dust-take-2-3840x2160.mp4`.
 
 What to expect:
 - The same take renders the same way every time (random numbers repeat from the take's seed). Compared with the live take, timing is exact, but simulations and randomness can differ in detail, especially if export edits change how much there is to simulate.
-- The render starts fresh: **Warm-up** runs the scene unrecorded first (rounded so the beat lines up with the take).
+- Every render starts the scene afresh. **Start: From the beginning** records from its very first frame; **After a warm-up** lets it run unrecorded first (with a take, rounded so the beat lines up). **First press** triggers one of the scene's own actions (Clear, New seed…) just before the first frame.
 - Rendering happens in the browser on your computer's GPU, so keep the tab visible while it works. Chrome is the most reliable; very large sizes (beyond 4K) depend on what the browser's video encoder accepts.
 - Sound isn't recorded yet (planned: Spectrogram first).
 

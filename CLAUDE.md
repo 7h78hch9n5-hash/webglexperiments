@@ -37,6 +37,9 @@ The README explains the project for humans; this file is the working context.
     `?render=<job>&w&h&look&seed`: virtual clock (performance.now, Date.now, rAF, timers), seeded Math.random,
     job (take, start state, edits) from IndexedDB, frames captured right after each frame callback, WebCodecs H.264 +
     `kit/lib/mp4-muxer.js`. `Confluence.render.panel` exposes the panel for tests.
+    Canvas: Aspect × Resolution (short side) → width/height (locked to the aspect unless Free); Same look = short
+    side drawn as 1080 (devicePixelRatio = short/1080). Export: Start fresh (default) or after a warm-up, and
+    First press = one of the page's own actions (bar, shortcuts, button rows) just before frame 0.
     Tested in the sandbox on plasma-drift, particle-field (4K), spectrogram; WebGPU ones need the Mac Studio.
     Planned next: sound in takes and renders (Spectrogram first: analyse the recorded audio per frame, mux AAC).
   - `npm run kit` builds `kit/confluence.js` and `kit/confluence.css` from those. Experiments
