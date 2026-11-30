@@ -459,7 +459,9 @@
     draw();
   }
 
-  var takesEl = null, editsEl = null, noteEl = null, TAKES = [], SELECTED = null;
+  var KEY_PICK = 'cfx.take:' + PATH;                    // the picked take survives a render's reload
+  var takesEl = null, editsEl = null, noteEl = null, TAKES = [], SELECTED = lsGet(KEY_PICK);
+  function pickTake(id) { SELECTED = id || null; lsSet(KEY_PICK, SELECTED); }
   var EDITS = { on: false, vals: lsGet(KEY_EDITS) || {}, before: {}, last: null };
   var say = function (t) { if (noteEl) noteEl.textContent = t || ''; };
   function label(p, k) { return (p.__labels && p.__labels[k]) || k; }
@@ -471,7 +473,11 @@
     var v = p.values;
     applySizeFrom(p, true);
     EDITS.on = false; if (v.cfx_edits === 'on') p.set('cfx_edits', 'off');
-    takesFor().then(function (t) { TAKES = t; drawTakes(); }).catch(function () {});
+    takesFor().then(function (t) {
+      TAKES = t;
+      if (SELECTED && !TAKES.some(function (x) { return x.id === SELECTED; })) pickTake(null);
+      drawTakes();
+    }).catch(function () {});
     var st = D.createElement('style');
     st.textContent = CSS;
     D.head.appendChild(st);
@@ -593,7 +599,7 @@
     if (dur < 0.5) { say('That take was too short to keep.'); return; }
     var take = { id: 't' + Date.now().toString(36), path: PATH, name: 'Take ' + (TAKES.length + 1), at: new Date().toISOString(), dur: dur,
       beats: r.beats, start: r.start, size: r.size, events: r.events, seed: (realRandom() * 4294967295) >>> 0, v: 1 };
-    TAKES.push(take); SELECTED = take.id;
+    TAKES.push(take); pickTake(take.id);
     p.set('cfx_secs', Math.max(1, Math.ceil(dur)));
     putTake(take).then(function () { say(take.name + ' kept: ' + fmtT(dur) + '.'); }).catch(function () { say(take.name + ' recorded, but this browser could not keep it. Save it as a file.'); });
     drawTakes();
@@ -613,7 +619,7 @@
     takesEl.onclick = function (e) {
       var b = e.target.closest('button');
       if (b && b.dataset.del) {
-        if (b.dataset.armed) { delTake(b.dataset.del).catch(function () {}); TAKES = TAKES.filter(function (t) { return t.id !== b.dataset.del; }); if (SELECTED === b.dataset.del) SELECTED = null; drawTakes(); }
+        if (b.dataset.armed) { delTake(b.dataset.del).catch(function () {}); TAKES = TAKES.filter(function (t) { return t.id !== b.dataset.del; }); if (SELECTED === b.dataset.del) pickTake(null); drawTakes(); }
         else { b.dataset.armed = '1'; b.textContent = 'Delete?'; realST(function () { if (b.isConnected) { delete b.dataset.armed; b.textContent = '×'; } }, 2500); }
         return;
       }
@@ -625,7 +631,7 @@
       if (b && b.hasAttribute('data-open')) { openTakeFile(); return; }
       var it = e.target.closest('.cfx-pick');
       if (!it) return;
-      SELECTED = it.dataset.id || null;
+      pickTake(it.dataset.id);
       var tk = TAKES.find(function (x) { return x.id === SELECTED; });
       if (tk && panelRef) panelRef.set('cfx_secs', Math.max(1, Math.ceil(tk.dur)));
       drawTakes();
@@ -645,7 +651,7 @@
         var d = JSON.parse(txt), t = d && d.take;
         if (!t || !Array.isArray(t.events)) throw new Error('not a take');
         t.id = 't' + Date.now().toString(36); t.path = PATH;
-        TAKES.push(t); SELECTED = t.id; putTake(t).catch(function () {}); drawTakes();
+        TAKES.push(t); pickTake(t.id); putTake(t).catch(function () {}); drawTakes();
         say('Opened ' + t.name + '.');
       }).catch(function () { say('That file is not a take.'); });
     };
