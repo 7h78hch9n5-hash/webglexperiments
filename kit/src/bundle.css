@@ -18,6 +18,7 @@
     --ctl-knob-cols: 6;       /* knobs to a row: fewer makes them bigger, and the panel longer */
     --ctl-panel-w: 420px;     /* the side panel on a wide screen */
     --ctl-pad: 16px;          /* the panel's side padding */
+    --ctl-rec: #ff3b30;       /* the record dot: the one red, only on Record */
     --ctl-gap: 6px;           /* between knobs in a row */
     --ctl-row-gap: 10px;      /* between rows of knobs */
     --ctl-r-bar: 16px;        /* the floating bar's corners */
@@ -440,7 +441,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-mitem kbd { font: inherit; font-size: 11px; font-weight: 600; color: var(--ctl-dim); }
 
 /* ---- search: a field under the header; while it holds words, every tab's controls are filtered in place ---- */
-.ctl-find { flex-shrink: 0; display: flex; align-items: center; gap: 8px; margin: 0 12px 10px; padding: 0 4px 0 10px; height: 36px;
+.ctl-find { flex-shrink: 0; display: flex; align-items: center; gap: 10px; margin: 10px var(--ctl-pad, 12px) 10px; padding: 0 4px 0 12px; height: 36px;
   border-radius: 10px; background: var(--ctl-ground); border: 1px solid var(--ctl-line); }
 .ctl-find[hidden] { display: none; }
 .ctl-find:focus-within { border-color: rgba(255,255,255,.3); }
@@ -517,3 +518,58 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
 .ctl-panel .ctl-swatch { min-width: 0; }
 .ctl-panel .ctl-swatch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- header: history on the left, search, More, fold and hide on the right ---- */
+.ctl-panel .ctl-head .ctl-status { flex: 1; }
+/* ---- settings in and out, on the Presets tab ---- */
+.ctl-panel .ctl-iorow { margin-top: 2px; }
+.ctl-panel .ctl-iorow button { flex: 1; }
+/* ---- the keys, always in view at the foot of the side panel, in small type ---- */
+.ctl-keysfoot { flex-shrink: 0; padding: 8px var(--ctl-pad, 12px) calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ctl-line); }
+.ctl-keysfoot dl { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin: 0; }
+.ctl-keysfoot dl > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ctl-keysfoot dt { flex: none; min-width: 14px; font-size: 9.5px; font-weight: 600; color: var(--ctl-ink); font-variant-numeric: tabular-nums; }
+.ctl-keysfoot dd { margin: 0; font-size: 9.5px; color: var(--ctl-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 819px) { .ctl-keysfoot { display: none; } }     /* a phone has no keys */
+.ctl-panel.ctl-qpop .ctl-keysfoot { display: none; }
+/* ---- the bar: on/off actions lit while on; a right-click opens an action's controls, one section of a group at a time ---- */
+.ctl-bar button.ctl-btog[aria-pressed="true"] { color: var(--ctl-accent); background: rgba(255,255,255,.08); }
+.ctl-bar button[aria-expanded="true"]:not(.ctl-bar-status) { background: rgba(255,255,255,.14); }
+.ctl-qpop .ctl-qskip { display: none !important; }
+.ctl-bar button.ctl-bicon[data-icon="record"] svg { width: 15px; height: 15px; }
+.ctl-panel > .ctl-body { flex: 1 1 auto; min-height: 0; }          /* so the keys sit at the very foot */
+
+/* ---- tabs: pills, no outline ---- */
+.ctl-panel .ctl-tab { border: 0; border-radius: 999px; padding: 6px 12px; }
+.ctl-panel .ctl-tab[aria-selected="true"] { background: rgba(255,255,255,.12); border: 0; }
+/* ---- group headers: pills inside the panel's padding, no count; a description behind an (i) ---- */
+.ctl-panel .ctl-ghead { width: 100%; margin: 0; padding: 0 14px; min-height: 38px; border-radius: 999px; }
+.ctl-panel .ctl-ghead:focus-visible { outline-offset: 2px; }
+.ctl-panel .ctl-ghead .ctl-count { display: none; }
+.ctl-group { position: relative; margin: 0 0 6px; }
+.ctl-pane > .ctl-group:first-of-type, .ctl-pane > :first-child + .ctl-group { margin-top: 10px; }
+.ctl-group.ctl-hasinfo > .ctl-ghead { padding-right: 44px; }
+.ctl-panel .ctl-ginfo { all: unset; box-sizing: border-box; position: absolute; right: 7px; top: 6px; width: 26px; height: 26px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; color: var(--ctl-dim); cursor: pointer; }
+.ctl-panel .ctl-ginfo svg { width: 17px; height: 17px; }
+.ctl-panel .ctl-ginfo:hover, .ctl-panel .ctl-ginfo[aria-expanded="true"] { color: var(--ctl-ink); background: rgba(255,255,255,.1); }
+.ctl-panel .ctl-ginfo:focus-visible { outline: 2px solid var(--ctl-accent); }
+.ctl-panel .ctl-gdesc { display: none !important; }
+.ctl-panel .ctl-ginfo-text { margin: 2px 2px 8px; }
+.ctl-panel.ctl-searching .ctl-ginfo { display: none; }
+/* ---- a short choice as a segmented pill, a small count as a stepper: two cells wide, the name underneath ---- */
+.ctl-kseg2, .ctl-kstep { grid-column: span 2; }
+.ctl-kseg2.ctl-span3 { grid-column: span 3; } .ctl-kseg2.ctl-span4 { grid-column: span 4; }
+.ctl-segbox { width: 100%; aspect-ratio: 2.1 / 1; display: flex; align-items: center; justify-content: center; }
+.ctl-seg, .ctl-step { box-sizing: border-box; display: flex; align-items: center; width: 100%; height: 30px; padding: 3px; gap: 2px; border-radius: 999px; background: var(--ctl-section); }
+.ctl-panel .ctl-seg button { all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 0; height: 24px; line-height: 24px; padding: 0 6px; border-radius: 999px; text-align: center;
+  font-size: 11px; color: var(--ctl-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ctl-panel .ctl-seg button:hover { color: var(--ctl-ink); }
+.ctl-panel .ctl-seg button[aria-checked="true"] { background: var(--ctl-accent); color: var(--ctl-on-accent); }
+.ctl-panel .ctl-seg button:focus-visible, .ctl-panel .ctl-sbtn:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: 1px; }
+.ctl-step .ctl-kval { flex: 1; min-width: 0; text-align: center; font-size: 11px; color: var(--ctl-ink); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: static; transform: none; }
+.ctl-panel .ctl-sbtn { all: unset; box-sizing: border-box; flex: none; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 15px; line-height: 1; color: var(--ctl-ink); cursor: pointer; touch-action: manipulation; }
+.ctl-panel .ctl-sbtn:hover { background: rgba(255,255,255,.12); }
+.ctl-panel .ctl-sbtn:disabled { opacity: .3; cursor: default; }
+.ctl-kseg2.ctl-span3 .ctl-segbox { aspect-ratio: 3.2 / 1; } .ctl-kseg2.ctl-span4 .ctl-segbox { aspect-ratio: 4.3 / 1; }

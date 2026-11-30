@@ -576,6 +576,11 @@ const panel = createPanel({
   isPaused: () => paused,
 });
 const P = panel.values;
+/* while Size or Size variety is being moved, the largest and smallest shape it will make are drawn on the picture */
+panel.sizeGuide && panel.sizeGuide(['size', 'sizevar'], () => {
+  const half = Math.min(innerWidth, innerHeight) / 2, v = +P.sizevar, s = +P.size;
+  return P.contact === 'pack' ? { hi: s * half, lo: s * (1 - v) * half } : { hi: s * (1 + v) * half, lo: s * (1 - v) * half };
+});
 pauseBtn = [...panel.element.querySelectorAll('.ctl-toolbar button')].find((b) => b.textContent === 'Pause' || b.textContent === 'Play');
 
 /* Export copies the settings as JSON; Import reads the same text back from a file */

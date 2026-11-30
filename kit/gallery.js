@@ -12,6 +12,10 @@
       glides when the panel opens or closes. Centre the picture in what is left:
         const inset = panel.inset();   // every frame
         centreX = (innerWidth - inset) / 2;
+   5. panel.sizeGuide(keys, fn). While one of those controls is being changed (and a moment after),
+      two rings are drawn over the picture: the largest and the smallest size it will make, as
+      Voids II does for its voids. fn() returns { hi, lo } radii in the page's CSS pixels, and
+      optionally hiLabel and loLabel. Not for particle sizes: too small to read as a ring.
    ======================================================================================= */
 (function () {
   'use strict';
@@ -43,7 +47,50 @@
       if (Math.abs(target - shown) < 0.5) shown = target;
       return shown;
     };
+    panel.sizeGuide = function (keys, fn) { if (!clean && !/[?&]render=/.test(location.search)) sizeGuide(panel, keys, fn); return panel; };
     return panel;
+  }
+
+  function sizeGuide(panel, keys, fn) {
+    var ui = null, timer = 0, want = {};
+    keys.forEach(function (k) { want[k] = true; });
+    var ring = function (dash) {
+      return 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;box-sizing:border-box;border:1.5px ' + dash +
+        ' rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.55)';
+    };
+    var lab = 'position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap';
+    function show() {
+      var g; try { g = fn(); } catch (e) { return; }
+      if (!g) return;
+      if (!ui) {
+        ui = document.createElement('div'); ui.setAttribute('aria-hidden', 'true');
+        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
+        ui.innerHTML = '<div style="' + ring('solid') + '"></div><div style="' + ring('dashed') + '"></div><div style="' + lab + '"></div><div style="' + lab + '"></div>';
+        document.body.appendChild(ui);
+      }
+      // over the picture: the main canvas as it shows on screen (scaled, when the Render tab gives it a fixed size)
+      var cv = null, area = 0;
+      document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
+      var r = cv ? cv.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      var w = r.width, h = r.height, wide = window.innerWidth >= 820, pr = panel.element.getBoundingClientRect();
+      if (wide && panel.isOpen() && pr.left > r.left + 240 && pr.left < r.left + r.width) w = pr.left - r.left;   // what the panel leaves
+      if (!wide) h = h * 0.42;                                                                                   // above the sheet on a phone
+      var k = r.width / Math.max(1, window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
+      ui.style.left = r.left + 'px'; ui.style.top = r.top + 'px'; ui.style.width = w + 'px'; ui.style.height = h + 'px';
+      c[0].style.width = c[0].style.height = Math.max(2, hi * 2) + 'px';
+      c[1].style.width = c[1].style.height = Math.max(2, lo * 2) + 'px';
+      c[2].textContent = g.hiLabel || 'largest'; c[2].style.top = Math.max(2, h / 2 - hi - 16) + 'px';
+      c[3].textContent = g.loLabel || 'smallest'; c[3].style.top = (h / 2 + lo + 4) + 'px';
+      clearTimeout(timer);
+      timer = setTimeout(function () { if (ui) { ui.remove(); ui = null; } }, 1100);
+    }
+    // only for a person's own change (a drag, a typed number, a key), not an LFO, a preset or a scene moving it
+    var held = false, lastIn = -1e9, mark = function () { lastIn = performance.now(); };
+    panel.element.addEventListener('pointerdown', function () { held = true; mark(); }, true);
+    window.addEventListener('pointerup', function () { held = false; }, true);
+    panel.element.addEventListener('keydown', mark, true);
+    panel.element.addEventListener('wheel', mark, { capture: true, passive: true });
+    panel.on('change', function (k) { if (want[k] && (held || performance.now() - lastIn < 400)) show(); });
   }
 
   window.Confluence = { createPanel: createPanel, clean: clean, __gallery: true };

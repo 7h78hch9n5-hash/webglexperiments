@@ -355,7 +355,7 @@
     const KEYS = ['gx_tap'];
     GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); }));
     opt.keep = (opt.keep || []).concat(KEYS);             // presets leave the glitch settings alone
-    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', key: MIX_KEY.toUpperCase(), noRecord: true,
+    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([

@@ -343,8 +343,14 @@
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     delete opt.presetTabName;                              // the design system: the first tab is always Presets
     if (!CLEAN && !RENDER) {                               // Record on the floating bar: starts and stops a take
-      opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat(opt.bar && opt.bar.length ? ['|'] : [],
-        [{ id: 'cfx-rec', label: 'Record', run: function () { toggleTake(panelRef); } }]);
+      // Record is a red dot right after Pause, as in a music program; Canvas (size and shape) is an icon at the end that
+      // opens its controls by the bar
+      var items = Array.isArray(opt.bar) ? opt.bar.slice() : [];
+      var rec = { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
+      var pi = items.findIndex(function (a) { return a && a !== '|' && (a.id === 'pause' || a.icon === 'pause'); });
+      if (pi >= 0) items.splice(pi + 1, 0, rec); else items.unshift(rec);
+      items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });
+      opt.bar = items;
     }
     var userChange = opt.onChange;
     opt.onChange = function (k, v, def) {
@@ -385,6 +391,7 @@
   }
 
   /* ---------------------------------------------------------------- the Render tab */
+  var CANVAS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v14h14"/><path d="M3 7h14v14"/></svg>';   // crop marks
   var CFX_KEYS = ['cfx_aspect', 'cfx_res', 'cfx_w', 'cfx_h', 'cfx_look', 'cfx_secs', 'cfx_fps', 'cfx_quality', 'cfx_start', 'cfx_warm', 'cfx_first', 'cfx_edits'];
   var savedSize = lsGet(KEY_SIZE) || {};
   function renderTab(names) {
@@ -566,7 +573,7 @@
       var lf = JSON.stringify(p.lfos());
       if (lf !== REC.lfos) { REC.lfos = lf; REC.events.push([t, 'l', JSON.parse(lf)]); }
       var lbl = fmtT(t);
-      if (lbl !== REC.shown) { REC.shown = lbl; if (REC.btn) REC.btn.textContent = 'Stop take · ' + lbl; try { p.barLabel('cfx-rec', 'Stop · ' + lbl); } catch (e) {} }
+      if (lbl !== REC.shown) { REC.shown = lbl; if (REC.btn) REC.btn.textContent = 'Stop take · ' + lbl; recBar(p, lbl); }
       if (t > 1800) toggleTake(p);                          // half an hour is plenty
     }
     if (EDITS.on && EDITS.last) {
@@ -583,6 +590,14 @@
     for (var i = 0; i < bs.length; i++) if (/^(Record take|Stop take)/.test(bs[i].textContent.trim())) return bs[i];
     return null;
   }
+  function recBar(p, lbl) {                                // the bar's red dot: pulsing with the time beside it while a take runs
+    var b = p.bar && p.bar() && p.bar().querySelector('[data-icon="record"]'); if (!b) return;
+    b.classList.toggle('cfx-recording', lbl != null);
+    var t = b.querySelector('.cfx-rtime');
+    if (lbl == null) { if (t) t.remove(); b.setAttribute('aria-label', 'Record'); b.title = 'Record a take'; return; }
+    if (!t) { t = D.createElement('span'); t.className = 'cfx-rtime'; b.appendChild(t); }
+    t.textContent = lbl; b.setAttribute('aria-label', 'Stop the take, ' + lbl); b.title = 'Stop the take';
+  }
   function toggleTake(p) {
     if (!REC) {
       if (EDITS.on) p.set('cfx_edits', 'off');
@@ -590,13 +605,13 @@
       REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()),
         start: p.exportJson(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE), shown: '' };
       if (REC.btn) REC.btn.textContent = 'Stop take · 0:00';
-      try { p.barLabel('cfx-rec', 'Stop · 0:00'); } catch (e) {}
+      recBar(p, '0:00');
       say('Recording. Everything you do is in the take until you stop it.');
       return;
     }
     var r = REC; REC = null;
     if (r.btn) r.btn.textContent = 'Record take';
-    try { p.barLabel('cfx-rec', 'Record'); } catch (e) {}
+    recBar(p, null);
     var dur = r.t();
     if (dur < 0.5) { say('That take was too short to keep.'); return; }
     var take = { id: 't' + Date.now().toString(36), path: PATH, name: 'Take ' + (TAKES.length + 1), at: new Date().toISOString(), dur: dur,
@@ -903,6 +918,11 @@
     '.ctl-panel .cfx-aspects .cfx-aspect:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:-2px}',
     '.ctl-panel .cfx-aspects .cfx-aspect span{white-space:nowrap;color:var(--ctl-dim)}',
     '.cfx-msg{min-height:1em}',
+    '.ctl-bar button.ctl-bicon.cfx-recording{width:auto;padding:0 9px 0 6px;gap:5px}',
+    '.ctl-bar button.cfx-recording svg circle{animation:cfx-pulse 1s ease-in-out infinite}',
+    '@keyframes cfx-pulse{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.ctl-bar button.cfx-recording svg circle{animation:none}}',
+    '.cfx-rtime{font-variant-numeric:tabular-nums;color:var(--ctl-rec,#ff3b30)}',
+    '.ctl-body .ctl-group[data-gid="cfx-canvas"]{display:none}',
     '.cfx-block{position:fixed;inset:0;z-index:2147483000;cursor:progress}',
     '.cfx-progress{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483001;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);',
     'padding:0 6px 0 16px;height:40px;border-radius:var(--ctl-r-bar,16px);background:var(--ctl-sheet);border:1px solid var(--ctl-line);',

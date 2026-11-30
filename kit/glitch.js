@@ -750,7 +750,7 @@
   /* ---- the Sound tab: where the sound comes from, the shape it takes, how it travels, and how it turns to dust ---- */
   /* the audio file: Load audio and Play / Stop are on the floating bar; here the panel only says what is loaded */
   const SND_INPUT = (() => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac'; inp.hidden = true;
-    inp.addEventListener('change', () => { if (inp.files && inp.files[0]) sndLoad(inp.files[0]); inp.value = ''; }); document.body.appendChild(inp); return inp; })();
+    inp.addEventListener('change', () => { if (inp.files && inp.files[0]) sndLoad(inp.files[0]); inp.value = ''; }); (document.body || document.documentElement).appendChild(inp); return inp;   /* [gallery] the kit may load in <head>, before the body */ })();
   function sndPick() { SND.want = true; sndUnlock(); SND_INPUT.click(); }        // the audio is switched on here, inside the click, so it is allowed to sound
   const SOUND_FILE_ROW = { type: 'custom', build(d) {
     const name = document.createElement('div'); name.className = 'ctl-note'; d.appendChild(name);
@@ -838,7 +838,7 @@
     const KEYS = ['gx_tap'];
     GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); }));
     opt.keep = (opt.keep || []).concat(KEYS);             // presets leave the glitch settings alone
-    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', key: MIX_KEY.toUpperCase(), noRecord: true,
+    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([

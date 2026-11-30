@@ -353,6 +353,11 @@ const panel = createPanel({
   isPaused: () => paused,
 });
 const V = panel.values;
+/* while Size or Size variety is being moved, the largest and smallest membrane it will grow are drawn on the picture */
+panel.sizeGuide && panel.sizeGuide(['size', 'sizeVar'], () => {
+  const half = Math.min(innerWidth, innerHeight) / 2, vr = +V.sizeVar, s = +V.size;
+  return { hi: s * (1 + .7 * vr) * half, lo: s * Math.max(.04, 1 - .9 * vr) * half };
+});
 /* the controls that only shape the streaks of light are of no use here, so they are put away */
 {
   const GONE = ['focus', 'disperse', 'hot', 'around', 'along', 'rough', 'iters', 'warp', 'seed', 'smear', 'soften', 'sharpBig', 'black', 'haze', 'edgeFall',

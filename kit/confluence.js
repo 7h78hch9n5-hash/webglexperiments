@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 8acae80a49). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 9363f74323). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -77,6 +77,8 @@ const ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICON_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 19.4 7.8v8.4L12 20.4 4.6 16.2V7.8z"/><path d="M4.6 7.8 12 12l7.4-4.2M12 12v8.4"/></svg>';
 const ICON_RESAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="3.6" height="14" rx="1.1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.1"/></svg>';
+const ICON_INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r=".6" fill="currentColor"/></svg>';
+const ICON_RECORD = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="var(--ctl-rec, #ff3b30)"/></svg>';
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6v12.8c0 .8.9 1.3 1.6.9l10.2-6.4c.6-.4.6-1.3 0-1.7L9.6 4.8C8.9 4.3 8 4.8 8 5.6z"/></svg>';
 const ICON_STOP = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="1.6"/></svg>';
 const ICON_NEXT = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6.6v10.8c0 .8.9 1.3 1.6.8l7.6-5.4c.6-.4.6-1.2 0-1.6L7.6 5.8C6.9 5.3 6 5.8 6 6.6z"/><rect x="16" y="5.5" width="2.6" height="13" rx="1"/></svg>';
@@ -245,14 +247,13 @@ function createPanel(spec) {
   root.setAttribute('aria-label', opt.title);
   root.innerHTML =
     '<div class="ctl-grip" role="button" tabindex="0" aria-label="Collapse panel"><i></i></div>' +
-    '<div class="ctl-head"><span class="ctl-status"></span>' +
+    '<div class="ctl-head">' +
     '<button class="ctl-icon ctl-undo" aria-label="Undo" disabled>' + ICON_UNDO + '</button>' +
     '<button class="ctl-icon ctl-redo" aria-label="Redo" disabled>' + ICON_REDO + '</button>' +
-    '<button class="ctl-icon ctl-histbtn" aria-label="History" title="History" aria-expanded="false">' + ICON_HIST + '</button><i></i>' +
-    '<button class="ctl-icon ctl-io ctl-import" aria-label="Import settings" title="Import settings from a .json file">' + ICON_IMPORT + '</button>' +
-    '<button class="ctl-icon ctl-io ctl-export" aria-label="Export settings" title="Export settings as a .json file">' + ICON_EXPORT + '</button>' +
-    '<button class="ctl-icon ctl-io ctl-copy" aria-label="Copy settings as JSON" title="Copy settings as JSON">' + ICON_COPY + '</button><i class="ctl-iosep"></i>' +
-    '<button class="ctl-icon ctl-keys" aria-label="More: search, edit the panel, shortcuts" title="More" aria-expanded="false">' + ICON_MORE + '</button>' +
+    '<button class="ctl-icon ctl-histbtn" aria-label="History" title="History" aria-expanded="false">' + ICON_HIST + '</button>' +
+    '<span class="ctl-status"></span>' +                // fills the middle: history on the left, the panel's own buttons on the right
+    '<button class="ctl-icon ctl-findbtn" aria-label="Search parameters" title="Search (/)" aria-expanded="false">' + ICON_SEARCH + '</button>' +
+    '<button class="ctl-icon ctl-keys" aria-label="More: edit the panel" title="More" aria-expanded="false">' + ICON_MORE + '</button>' +
     '<button class="ctl-icon ctl-fold" aria-label="Expand all groups">' + ICON_EXPAND + '</button>' +
     '<button class="ctl-icon ctl-hide" aria-label="Hide panel">' + ICON_HIDE + '</button><div class="ctl-toast" role="status" aria-live="polite"></div></div>' +
     '<div class="ctl-find" role="search" hidden>' + ICON_SEARCH + '<input type="text" placeholder="Search parameters" aria-label="Search parameters" autocomplete="off" spellcheck="false">' +
@@ -264,7 +265,12 @@ function createPanel(spec) {
     '<div class="ctl-keys-pop ctl-json-pop" hidden><textarea class="ctl-field" rows="5" readonly aria-label="Settings as JSON"></textarea></div>' +
     '<div class="ctl-keys-pop ctl-hist-pop" role="dialog" aria-label="History" hidden><div class="ctl-hist-head"><div class="ctl-sub">History</div><span></span></div><div class="ctl-hist"></div></div>' +
     '<div class="ctl-keys-pop ctl-epop" role="dialog" aria-label="Edit" hidden></div><div class="ctl-drop" hidden></div>' +
-    '<div class="ctl-body"></div>';
+    '<div class="ctl-body"></div>' +
+    '<div class="ctl-keysfoot" aria-label="Shortcuts"></div>' +   // the keys, always in view at the foot of the panel
+    '<div class="ctl-btns ctl-iorow">' +                            // settings in and out: moved onto the Presets tab below
+      '<button class="ctl-io ctl-import" title="Import settings from a .json file">Import</button>' +
+      '<button class="ctl-io ctl-export" title="Export settings as a .json file">Export</button>' +
+      '<button class="ctl-io ctl-copy" title="Copy settings as JSON">Copy JSON</button></div>';
   const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const fab = el('button', 'ctl-fab', GEAR);
@@ -338,9 +344,24 @@ function createPanel(spec) {
       '<span class="ctl-gtitle"><span class="ctl-gtab"></span><span class="ctl-gname">' + esc(name) + '</span></span><span class="ctl-count">' + (count || '') + '</span></button>' +
       '<div class="ctl-gbody" id="' + gid + '"><div><div class="ctl-inner"></div></div></div>';
     sec.querySelector('.ctl-ghead').addEventListener('click', () => { if (!root.classList.contains('ctl-searching')) setOpen(sec, name, !sec.classList.contains('ctl-open')); });
-    pane.appendChild(sec);
+    pane.appendChild(sec); sec.__name = name;
     groups.push({ sec, name, tab: pane.dataset.tab });
     return sec.querySelector('.ctl-inner');
+  }
+  /* a group's description sits behind an (i) at the right of its header, not in the group itself */
+  function addInfo(sec, text) {
+    if (!sec || !text || sec.querySelector(':scope > .ctl-ginfo')) return;
+    const b = el('button', 'ctl-ginfo', ICON_INFO); b.setAttribute('aria-label', 'About ' + (sec.querySelector('.ctl-gname') || {}).textContent); b.setAttribute('aria-expanded', 'false');
+    const t = el('div', 'ctl-note ctl-ginfo-text', esc(text)); t.hidden = true;
+    const inner = sec.querySelector('.ctl-inner'); inner.insertBefore(t, inner.firstChild);
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const name = sec.__name;
+      if (!sec.classList.contains('ctl-open')) { setOpen(sec, name, true); t.hidden = false; }
+      else t.hidden = !t.hidden;
+      b.setAttribute('aria-expanded', t.hidden ? 'false' : 'true');
+    });
+    sec.appendChild(b); sec.classList.add('ctl-hasinfo');
   }
   function setOpen(sec, name, on) {
     sec.classList.toggle('ctl-open', on);
@@ -484,6 +505,9 @@ function createPanel(spec) {
     const names = o.opts.map(p => String(p[1]).trim().toLowerCase());
     const onAt = Math.max(names.indexOf('on'), names.indexOf('yes'));                    // on/off, or yes/no
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
+    const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
+    const segd = !sw && !o.inEd && !o.ring && (n === 2 || n === 3) && !o.opts.some(p => p[2]) && chars <= 44;
+    if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
     const gap = n > 16 ? 4 : 8, each = (KN.SWEEP - gap * (n - 1)) / n;
     let segs = '';
@@ -544,12 +568,53 @@ function createPanel(spec) {
     paint();
     return { cell, knob, inp, list, wrap, lbl: cell.querySelector('.ctl-klbl'), paint };
   }
+  /* two or three short options: one pill split between them, the chosen one lit. Two cells wide, its name underneath */
+  function makeSeg(o, name) {
+    const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);
+    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : ''));
+    cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup" aria-label="' + name + '"></div></div>' + klabel(o);
+    const box = cell.querySelector('.ctl-seg');
+    const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
+    const btns = o.opts.map((p, i) => {
+      const b = el('button', null, esc(p[1])); b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1];
+      b.addEventListener('click', () => { if (i !== idx()) o.set(o.opts[i][0]); paint(); });
+      b.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); const j = clamp(idx() + d, 0, o.opts.length - 1); o.set(o.opts[j][0]); paint(); btns[j].focus(); } });
+      box.appendChild(b); return b;
+    });
+    const inp = el('input'); inp.type = 'range'; inp.hidden = true; inp.min = 0; inp.max = o.opts.length - 1; cell.appendChild(inp);
+    const paint = () => { const i = idx(); inp.value = i; btns.forEach((b, j) => { b.setAttribute('aria-checked', j === i ? 'true' : 'false'); b.tabIndex = j === i ? 0 : -1; }); };
+    paint();
+    const list = el('div', 'ctl-opts', '<div class="ctl-chips"></div>'); list.hidden = true;
+    return { cell, knob: box, inp, list, wrap: list.firstChild, lbl: cell.querySelector('.ctl-klbl'), paint };
+  }
+  /* a whole number with few steps (a count, bars, how many): − value + in a pill, two cells wide. Hold a button to keep going */
+  function makeStepper(o) {
+    const cell = el('div', 'ctl-kcell ctl-kstep');
+    cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-step"><button class="ctl-sbtn" aria-label="Less ' + esc(o.label) + '">\u2212</button>' +
+      '<span class="ctl-kval"></span><button class="ctl-sbtn" aria-label="More ' + esc(o.label) + '">+</button></div></div>' + klabel(o);
+    const [minus, plus] = cell.querySelectorAll('.ctl-sbtn'), out = cell.querySelector('.ctl-kval');
+    const inp = el('input'); inp.type = 'range'; inp.hidden = true; inp.min = o.min; inp.max = o.max; inp.step = o.step; cell.appendChild(inp);
+    const st = o.step || 1;
+    const paint = () => { const v = o.get(); inp.value = v; out.textContent = o.fmt(v); minus.disabled = v <= o.min; plus.disabled = v >= o.max; cell.title = o.label + ': ' + o.fmt(v); };
+    const nudge = d => { const v = clamp(+(o.get() + d * st).toFixed(6), o.min, o.max); if (v !== o.get()) o.set(v); paint(); };
+    [[minus, -1], [plus, 1]].forEach(([b, d]) => {
+      let t = 0;
+      const stop = () => { clearTimeout(t); clearInterval(t); t = 0; };
+      b.addEventListener('pointerdown', e => { if (e.button) return; nudge(d); t = setTimeout(() => { t = setInterval(() => nudge(d), 90); }, 380); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nudge(d); } });
+    });
+    paint();
+    return { cell, inp, out, lbl: cell.querySelector('.ctl-klbl'), paint, markD: () => '', mark: null, seg: null };
+  }
   const tipEl = (def, tid) => { const t = el('div', 'ctl-tip', esc(def.tip)); t.id = tid; t.setAttribute('role', 'note'); t.hidden = true; return t; };
   function addSlider(parent, def) {
     const k = def.k, fmt = def.format || (v => (Math.abs(v) >= 100 || def.step >= 1 ? v.toFixed(0) : v.toFixed(2)));
-    const tid = 'ctlt_' + k, canLfo = opt.lfo !== false && def.lfo !== false;
+    const span = def.max - def.min;
+    const stepper = def.stepper === true || (def.stepper !== false && !def.wrap && span !== 360 && def.step >= 1 && Number.isInteger(+def.step) && span / def.step <= 16);
+    const tid = 'ctlt_' + k, canLfo = !stepper && opt.lfo !== false && def.lfo !== false;
     const grid = gridOf(parent), row = el('div', 'ctl-row ctl-krow'); row.dataset.k = k;
-    const kn = makeKnob({ label: def.label || k, tipId: def.tip && tid, min: def.min, max: def.max, step: def.step, wrap: def.wrap, neutral: def.neutral, lfo: canLfo, fmt,
+    const kn = (stepper ? makeStepper : makeKnob)({ label: def.label || k, tipId: def.tip && tid, min: def.min, max: def.max, step: def.step, wrap: def.wrap, neutral: def.neutral, lfo: canLfo, fmt,
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
@@ -708,10 +773,12 @@ function createPanel(spec) {
   /* Call every frame with the seconds since the last one.
      loopLen (optional) snaps every LFO to whole cycles of a loop of that length. */
   const lastLoop = { t: 0, len: 0 };
+  let togN = 0;
   function tick(dt, loopT, loopLen) {
     lastLoop.t = loopT || 0; lastLoop.len = loopLen || 0;
     dt = Math.min(Math.max(dt || 0, 0), 0.25);
     clock += dt;
+    if (barToggles.length && (++togN & 7) === 0) syncBarToggles();   // a few times a second is plenty
     if (!paused()) runDue();
     const beat0 = Math.floor(beats);
     beats += dt * values.__tempo / 60;
@@ -1000,6 +1067,8 @@ function createPanel(spec) {
       let gid = t.id + '/' + (g.id || slug(g.name)); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
+      const r0 = (g.rows || [])[0];
+      if (r0 && r0.type === 'note') { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
     });
   });
 
@@ -1032,8 +1101,12 @@ function createPanel(spec) {
     });
     saveRow.append(nameField, saveBtn);
     inner.appendChild(saveRow);
+    inner.appendChild(el('div', 'ctl-kline', 'Settings'));            // import, export and copy: every value, LFO, trigger and preset
+    inner.appendChild(root.querySelector('.ctl-iorow'));
     renderUser();
   }
+  { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab
+    if (io && io.parentNode === root) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
 
   /* scenes & macros: their own tab, after Presets. The rows are made here; macroFire() and the rest come later */
   if (SC.on && tabIds.length) {
@@ -1049,7 +1122,8 @@ function createPanel(spec) {
     /* macros: eight knobs, shown as they are made */
     const mi = SC.macIn = addGroup(pane, 'Macros', 0, openState['Macros'] !== false);
     SC.macNote = el('div', 'ctl-note', 'A macro is one knob that turns many. Right-click any knob in the panel (on touch, press and hold it) and add it to a macro.');
-    mi.appendChild(SC.macNote);
+    mi.appendChild(SC.macNote); SC.macNote.classList.add('ctl-gdesc');
+    addInfo(mi.closest('.ctl-group'), SC.macNote.textContent);
     SC.mac = {};
     for (let i = 1; i <= 8; i++) {
       const m = SC.macros.find(x => x.slot === i);
@@ -1060,6 +1134,7 @@ function createPanel(spec) {
     /* scenes: a list like Presets, and how long going to one takes */
     const si = SC.scIn = addGroup(pane, 'Scenes', 0, openState['Scenes'] !== false);
     SC.scList = el('div', 'ctl-views'); si.appendChild(SC.scList);
+    addInfo(si.closest('.ctl-group'), 'A scene keeps every value and LFO. Set the panel up, then Save scene; click a scene to morph there.');
     addRow(si, { k: '__morph', label: 'Morph time', min: 0, max: 30, step: .1, value: 4, lfo: false,
       format: v => (v ? (v < 10 ? v.toFixed(1) : v.toFixed(0)) + ' s' : 'Cut'),
       tip: 'How long going to a scene takes when you click it or a trigger asks. At 0 it cuts straight there. The setlist sets its own.' });
@@ -1067,6 +1142,7 @@ function createPanel(spec) {
     /* the setlist: scenes in order, each morphed into and held */
     const li = SC.slIn = addGroup(pane, 'Setlist', 0, openState['Setlist'] !== false);
     SC.slList = el('div', 'ctl-setlist'); li.appendChild(SC.slList);
+    addInfo(li.closest('.ctl-group'), 'Save two scenes or more, then add steps: the setlist morphs into each scene in turn and holds it.');
     addRow(li, { k: '__slunit', type: 'chips', label: 'Count in', value: 'bars', lfo: false, options: [['bars', 'Bars'], ['sec', 'Seconds']],
       tip: 'Bars follow the tempo (Tempo & LFOs); seconds do not.' });
     addRow(li, { k: '__slloop', type: 'chips', label: 'Loop', value: 'on', lfo: false, options: [['on', 'On'], ['off', 'Off']] });
@@ -1165,6 +1241,16 @@ function createPanel(spec) {
     hpos = 0; hQuiet = performance.now() + 1500; renderHist();
   }, 0);
 
+  /* a tab with a single group opens it, unless the viewer has closed it before */
+  Promise.resolve().then(() => {
+    Object.keys(panes).forEach(id => {
+      const gs = [...panes[id].querySelectorAll(':scope > .ctl-group')];
+      if (gs.length === 1 && !(gs[0].__name in openState) && !gs[0].classList.contains('ctl-open')) {
+        gs[0].classList.add('ctl-open'); gs[0].querySelector('.ctl-ghead').setAttribute('aria-expanded', 'true');
+      }
+    });
+  });
+
   /* a reminder of the keys, in the header */
   const keysBtn = root.querySelector('.ctl-keys'), keysPop = root.querySelector('.ctl-keys-pop');
   function buildKeys(){
@@ -1173,11 +1259,11 @@ function createPanel(spec) {
       const v = opt.shortcuts[key];
       rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
     });
-    keysPop.innerHTML = '<div class="ctl-menu"><button class="ctl-mitem" data-m="find"><span>Search parameters</span><kbd>/</kbd></button>' +
-      '<button class="ctl-mitem" data-m="edit"><span>Edit the panel\u2019s layout</span></button></div>' +
-      '<div class="ctl-sub">Shortcuts</div><dl>' +
-      rows.map(([k, t]) => '<dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>';
+    keysPop.innerHTML = '<div class="ctl-menu"><button class="ctl-mitem" data-m="edit"><span>Edit the panel\u2019s layout</span></button></div>';
+    keysFoot.innerHTML = '<dl>' + rows.map(([k, t]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd></div>').join('') + '</dl>';
   }
+  const keysFoot = root.querySelector('.ctl-keysfoot');
+  buildKeys();
   function toggleKeys(show){
     const on = show != null ? show : keysPop.hidden;
     if (on) { buildKeys(); toggleHist(false); jsonPop.hidden = true; }
@@ -1204,7 +1290,8 @@ function createPanel(spec) {
   /* the floating bar. opt.bar lists what is on it: { id, label, run, key } for a button, '|' for a divider.
      A status readout (the frame rate, say: api.status) always comes first. */
   let barEl = null, barStatus = null; const barBtns = {};
-  const BAR_ICONS = { pause: ICON_PAUSE, play: ICON_PLAY };
+  const BAR_ICONS = { pause: ICON_PAUSE, play: ICON_PLAY, record: ICON_RECORD };
+  const barToggles = [];                                      // items with on(): lit while on, checked every tick
   const iconOf = x => (x && x.indexOf('<svg') === 0 ? x : BAR_ICONS[String(x || '').toLowerCase()]);
   if ((opt.bar && opt.bar.length) || opt.camera) {
     barEl = el('div', 'ctl-bar'); barEl.setAttribute('role', 'toolbar'); barEl.setAttribute('aria-label', opt.barLabel || 'Scene actions');
@@ -1218,7 +1305,16 @@ function createPanel(spec) {
       b.dataset.set = set;
       if (ic) { b.setAttribute('aria-label', a.label); b.title = a.label + (a.key ? ' (' + a.key + ')' : ''); b.dataset.icon = a.icon; }
       else if (a.key) b.title = a.key;
-      b.addEventListener('click', () => { histHint(a.label); a.run(api); });
+      b.addEventListener('click', () => {
+        if (a.pop) { const w = barGroupOf({ group: a.pop }); if (qpop && !qpop.hidden && qBtn === b) qClose(); else if (w) qOpen(w, b); return; }   // opens a group of the panel by the bar
+        histHint(a.label); a.run(api); syncBarToggles();
+      });
+      if (a.pop) b.setAttribute('aria-haspopup', 'dialog');
+      if (typeof a.on === 'function') { b.classList.add('ctl-btog'); barToggles.push([b, a]); }
+      if (set === 'main') b.addEventListener('contextmenu', e => {   // right-click: that action's own controls, by the bar
+        const gid = barGroupOf(a); if (!gid) return;
+        e.preventDefault(); if (qpop && !qpop.hidden && qBtn === b) qClose(); else qOpen(gid, b);
+      });
       if (a.id) barBtns[a.id] = b;
       barEl.appendChild(b);
       return b;
@@ -1522,12 +1618,14 @@ function createPanel(spec) {
     if (editing) setEditing(false);
     if (root.classList.contains('ctl-hidden')) setHidden(false);
     toggleKeys(false); toggleHist(false); jsonPop.hidden = true;
-    if (findEl.hidden) { findEl.hidden = false; findScroll = body.scrollTop; }
+    if (findEl.hidden) { findEl.hidden = false; findBtn.setAttribute('aria-expanded', 'true'); findScroll = body.scrollTop; }
     findIn.focus(); findIn.select(); runFind();
   }
+  const findBtn = root.querySelector('.ctl-findbtn');
+  findBtn.addEventListener('click', () => (findEl.hidden ? openFind() : closeFind()));
   function closeFind() {
     if (findEl.hidden) return;
-    findEl.hidden = true; findIn.value = ''; runFind();
+    findEl.hidden = true; findBtn.setAttribute('aria-expanded', 'false'); findIn.value = ''; runFind();
     if (document.activeElement === findIn) findIn.blur();
     body.scrollTop = findScroll;
   }
@@ -2176,10 +2274,36 @@ function createPanel(spec) {
   /* ------------------------------------------------- readout popover --- */
   /* opt.statusGroup names a group of the panel (quality settings, say). Tapping the bar's readout lifts that group's controls
      out to a popover by the bar, live, and puts them back when it closes: the same controls, not copies. */
-  let qpop = null, qFrom = null, qG = null;
-  function qOpen() {
-    const gid = gOrder.find(id => G[id].name === opt.statusGroup || gName(id) === opt.statusGroup);
+  let qpop = null, qFrom = null, qG = null, qBtn = null, qSec = null;
+  const lc = x => String(x || '').trim().toLowerCase();
+  /* the group (and section) a bar action's right-click opens: a.group ('Shockwave', or 'Events › Shockwave' for a section),
+     else a group or section named like the action */
+  function barGroupOf(a) {
+    const want = lc(a.group || a.label).replace(/\s*[›>]\s*/g, ' › ');
+    const parts = want.split(' › ');
+    const named = (id, n) => lc(gName(id)) === n || lc(G[id].name) === n;
+    let gid = parts[1] ? gOrder.find(id => named(id, parts[1]) && lc(G[id].tab) === parts[0]) : null;   // 'Tab › Group'
+    if (gid) return { gid };
+    gid = gOrder.find(id => named(id, parts[0]));
+    if (gid && parts[1]) return { gid, sec: parts[1] };                                                   // 'Group › Section'
+    if (gid) return { gid };
+    const sec = parts[parts.length - 1];                    // a section of that name, in any group
+    gid = gOrder.find(id => [...G[id].inner.querySelectorAll(':scope > .ctl-kline')].some(k => lc(k.textContent) === sec));
+    if (gid) return { gid, sec };
+    if (a.group) return null;
+    // near enough: 'Kicks' for Kick, 'Kick & shockwave' for Kick, 'Shockwaves' for Shockwave (groups, then sections)
+    const near = n => (n === want + 's' ? 2 : (n.startsWith(want + ' ') || n.startsWith(want + 's ')) ? 1 : 0);
+    let best = null, bs = 0;
+    gOrder.forEach(id => { const sc = near(lc(gName(id))); if (sc > bs) { bs = sc; best = { gid: id }; } });
+    if (best) return best;
+    gOrder.forEach(id => G[id].inner.querySelectorAll(':scope > .ctl-kline').forEach(k => { const sc = near(lc(k.textContent)); if (sc > bs) { bs = sc; best = { gid: id, sec: lc(k.textContent) }; } }));
+    return best;
+  }
+  function qOpen(which, btn) {
+    const gid = which ? which.gid || which : gOrder.find(id => G[id].name === opt.statusGroup || gName(id) === opt.statusGroup);
     if (!gid || !barEl) return;
+    if (qpop && !qpop.hidden) qClose();
+    qBtn = btn || barStatus; qSec = which && which.sec ? which.sec : null;
     closeTip(); closeEd(); if (editing) setEditing(false);
     qG = G[gid];
     if (!qpop) {
@@ -2189,16 +2313,22 @@ function createPanel(spec) {
       ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => qpop.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
       (opt.mount || document.body).appendChild(qpop);
     }
-    qpop.querySelector('b').textContent = gName(gid); qpop.setAttribute('aria-label', gName(gid));
+    const title = qSec ? [...qG.inner.querySelectorAll(':scope > .ctl-kline')].find(k => lc(k.textContent) === qSec) : null;
+    qpop.querySelector('b').textContent = title ? title.textContent : gName(gid); qpop.setAttribute('aria-label', qpop.querySelector('b').textContent);
+    if (title) {                                              // only that section: everything before it and from the next section on is set aside
+      let inSec = false;
+      [...qG.inner.children].forEach(c => { if (c.classList.contains('ctl-kline')) inSec = c === title; if (!inSec || c === title) c.classList.add('ctl-qskip'); });
+    }
     qFrom = qG.inner.parentNode; qpop.appendChild(qG.inner);
-    qpop.hidden = false; barStatus.setAttribute('aria-expanded', 'true');
+    qpop.hidden = false; if (qBtn) qBtn.setAttribute('aria-expanded', 'true');
     qPlace();
   }
   function qClose() {
     if (!qpop || qpop.hidden) return;
     closeTip(); closeEd();
+    if (qG) qG.inner.querySelectorAll('.ctl-qskip').forEach(c => c.classList.remove('ctl-qskip'));
     if (qFrom && qG) qFrom.appendChild(qG.inner);
-    qpop.hidden = true; barStatus.setAttribute('aria-expanded', 'false'); qG = null;
+    qpop.hidden = true; if (qBtn) qBtn.setAttribute('aria-expanded', 'false'); qG = null; qBtn = null; qSec = null;
   }
   function qPlace() {                                         // centred on the bar, on the side with more room
     if (!qpop || qpop.hidden) return;
@@ -2207,11 +2337,14 @@ function createPanel(spec) {
     if (b.top > window.innerHeight / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (window.innerHeight - b.top + 8) + 'px'; }
     else { qpop.style.bottom = 'auto'; qpop.style.top = (b.bottom + 8) + 'px'; }
   }
-  if (opt.statusGroup && barStatus) {
-    barStatus.addEventListener('click', () => (qpop && !qpop.hidden ? qClose() : qOpen()));
+  if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));
+  if (barEl) {
     window.addEventListener('resize', qPlace);
-    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !barStatus.contains(e.target)) qClose(); }, true);
+    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && barEl.contains(e.target))) qClose(); }, true);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && qpop && !qpop.hidden && !(e.target && e.target.closest && e.target.closest('.ctl-panel:not(.ctl-qpop)'))) { e.stopImmediatePropagation(); qClose(); } }, true);
+  }
+  function syncBarToggles() {                                 // on/off items on the bar: lit while on
+    for (const [b, a] of barToggles) { let on = false; try { on = !!a.on(api); } catch (e) {} if (b.__on !== on) { b.__on = on; b.setAttribute('aria-pressed', on ? 'true' : 'false'); } }
   }
 
   /* ------------------------------------------------ macros & scenes --- */
@@ -2506,7 +2639,7 @@ function createPanel(spec) {
   function renderScenes() {
     if (!SC.scList) return;
     SC.scList.innerHTML = '';
-    if (!SC.scenes.length) { SC.scList.appendChild(el('p', 'ctl-note', 'A scene keeps every value and LFO. Set the panel up, then Save scene; click a scene to morph there.')); return; }
+    if (!SC.scenes.length) return;                        // what scenes are: the group's (i)
     SC.scenes.forEach(s => {
       const row = el('div', 'ctl-view'), go = el('button', 'ctl-vgo');
       go.textContent = s.name; go.title = 'Morph to this scene. Double-click to rename.'; go.setAttribute('aria-pressed', SC.cur === s.id ? 'true' : 'false');
@@ -2574,7 +2707,7 @@ function createPanel(spec) {
     SC.slList.innerHTML = ''; SC.progress = null;
     SC.playBtn.textContent = SC.pl ? 'Stop' : 'Play';
     SC.playBtn.classList.toggle('ctl-on', !!SC.pl);
-    if (!SC.steps.length) { SC.slList.appendChild(el('p', 'ctl-note', SC.scenes.length < 2 ? 'Save two scenes or more, then add steps: the setlist morphs into each scene in turn and holds it.' : 'Add steps: each morphs into a scene and holds it.')); return; }
+    if (!SC.steps.length) return;                         // how the setlist works: the group's (i)
     const unit = values.__slunit === 'sec' ? 's' : 'bars', list = playable();
     SC.steps.forEach((st, i) => {
       const s = SC.scenes.find(x => x.id === st.scene), on = !!SC.pl && list[SC.pos] === st;
@@ -2724,7 +2857,11 @@ function createPanel(spec) {
     beats: () => beats,                                  // added for this page: the tempo clock LFOs use
     setLfo(k, cfg) { lfos[k] = Object.assign(lfoDefault(), cfg); persist(); renderLfoList(); syncAll(); },
     clearLfo(k) { delete lfos[k]; persist(); renderLfoList(); syncAll(); },
-    status(text) { (barStatus || statusEl).textContent = text || ''; },   // on the bar when there is one, else in the panel's header
+    status(text) {                                       // on the bar when there is one, else in the panel's header
+      if (barStatus && /^paused$/i.test(String(text || '').trim())) return;   // the play icon already says so: the readout keeps the frame rate
+      if (barStatus && !text && barStatus.textContent && barStatus.textContent !== '\u2013') return;
+      (barStatus || statusEl).textContent = text || '';
+    },   // on the bar when there is one, else in the panel's header
     barLabel(id, text) {                                     // an icon button takes the icon of that name, if there is one
       const b = barBtns[id]; if (!b) return;
       if (b.dataset.icon) { b.setAttribute('aria-label', text); b.title = text; const ic = iconOf(text); if (ic) b.innerHTML = ic; }
@@ -2775,6 +2912,10 @@ window.Confluence = { createPanel: window.createPanel };
       glides when the panel opens or closes. Centre the picture in what is left:
         const inset = panel.inset();   // every frame
         centreX = (innerWidth - inset) / 2;
+   5. panel.sizeGuide(keys, fn). While one of those controls is being changed (and a moment after),
+      two rings are drawn over the picture: the largest and the smallest size it will make, as
+      Voids II does for its voids. fn() returns { hi, lo } radii in the page's CSS pixels, and
+      optionally hiLabel and loLabel. Not for particle sizes: too small to read as a ring.
    ======================================================================================= */
 (function () {
   'use strict';
@@ -2806,7 +2947,50 @@ window.Confluence = { createPanel: window.createPanel };
       if (Math.abs(target - shown) < 0.5) shown = target;
       return shown;
     };
+    panel.sizeGuide = function (keys, fn) { if (!clean && !/[?&]render=/.test(location.search)) sizeGuide(panel, keys, fn); return panel; };
     return panel;
+  }
+
+  function sizeGuide(panel, keys, fn) {
+    var ui = null, timer = 0, want = {};
+    keys.forEach(function (k) { want[k] = true; });
+    var ring = function (dash) {
+      return 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;box-sizing:border-box;border:1.5px ' + dash +
+        ' rgba(255,255,255,.95);box-shadow:0 0 0 1px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.55)';
+    };
+    var lab = 'position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap';
+    function show() {
+      var g; try { g = fn(); } catch (e) { return; }
+      if (!g) return;
+      if (!ui) {
+        ui = document.createElement('div'); ui.setAttribute('aria-hidden', 'true');
+        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
+        ui.innerHTML = '<div style="' + ring('solid') + '"></div><div style="' + ring('dashed') + '"></div><div style="' + lab + '"></div><div style="' + lab + '"></div>';
+        document.body.appendChild(ui);
+      }
+      // over the picture: the main canvas as it shows on screen (scaled, when the Render tab gives it a fixed size)
+      var cv = null, area = 0;
+      document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
+      var r = cv ? cv.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      var w = r.width, h = r.height, wide = window.innerWidth >= 820, pr = panel.element.getBoundingClientRect();
+      if (wide && panel.isOpen() && pr.left > r.left + 240 && pr.left < r.left + r.width) w = pr.left - r.left;   // what the panel leaves
+      if (!wide) h = h * 0.42;                                                                                   // above the sheet on a phone
+      var k = r.width / Math.max(1, window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
+      ui.style.left = r.left + 'px'; ui.style.top = r.top + 'px'; ui.style.width = w + 'px'; ui.style.height = h + 'px';
+      c[0].style.width = c[0].style.height = Math.max(2, hi * 2) + 'px';
+      c[1].style.width = c[1].style.height = Math.max(2, lo * 2) + 'px';
+      c[2].textContent = g.hiLabel || 'largest'; c[2].style.top = Math.max(2, h / 2 - hi - 16) + 'px';
+      c[3].textContent = g.loLabel || 'smallest'; c[3].style.top = (h / 2 + lo + 4) + 'px';
+      clearTimeout(timer);
+      timer = setTimeout(function () { if (ui) { ui.remove(); ui = null; } }, 1100);
+    }
+    // only for a person's own change (a drag, a typed number, a key), not an LFO, a preset or a scene moving it
+    var held = false, lastIn = -1e9, mark = function () { lastIn = performance.now(); };
+    panel.element.addEventListener('pointerdown', function () { held = true; mark(); }, true);
+    window.addEventListener('pointerup', function () { held = false; }, true);
+    panel.element.addEventListener('keydown', mark, true);
+    panel.element.addEventListener('wheel', mark, { capture: true, passive: true });
+    panel.on('change', function (k) { if (want[k] && (held || performance.now() - lastIn < 400)) show(); });
   }
 
   window.Confluence = { createPanel: createPanel, clean: clean, __gallery: true };
@@ -3159,8 +3343,14 @@ window.Confluence = { createPanel: window.createPanel };
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     delete opt.presetTabName;                              // the design system: the first tab is always Presets
     if (!CLEAN && !RENDER) {                               // Record on the floating bar: starts and stops a take
-      opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat(opt.bar && opt.bar.length ? ['|'] : [],
-        [{ id: 'cfx-rec', label: 'Record', run: function () { toggleTake(panelRef); } }]);
+      // Record is a red dot right after Pause, as in a music program; Canvas (size and shape) is an icon at the end that
+      // opens its controls by the bar
+      var items = Array.isArray(opt.bar) ? opt.bar.slice() : [];
+      var rec = { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
+      var pi = items.findIndex(function (a) { return a && a !== '|' && (a.id === 'pause' || a.icon === 'pause'); });
+      if (pi >= 0) items.splice(pi + 1, 0, rec); else items.unshift(rec);
+      items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });
+      opt.bar = items;
     }
     var userChange = opt.onChange;
     opt.onChange = function (k, v, def) {
@@ -3201,6 +3391,7 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   /* ---------------------------------------------------------------- the Render tab */
+  var CANVAS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v14h14"/><path d="M3 7h14v14"/></svg>';   // crop marks
   var CFX_KEYS = ['cfx_aspect', 'cfx_res', 'cfx_w', 'cfx_h', 'cfx_look', 'cfx_secs', 'cfx_fps', 'cfx_quality', 'cfx_start', 'cfx_warm', 'cfx_first', 'cfx_edits'];
   var savedSize = lsGet(KEY_SIZE) || {};
   function renderTab(names) {
@@ -3382,7 +3573,7 @@ window.Confluence = { createPanel: window.createPanel };
       var lf = JSON.stringify(p.lfos());
       if (lf !== REC.lfos) { REC.lfos = lf; REC.events.push([t, 'l', JSON.parse(lf)]); }
       var lbl = fmtT(t);
-      if (lbl !== REC.shown) { REC.shown = lbl; if (REC.btn) REC.btn.textContent = 'Stop take · ' + lbl; try { p.barLabel('cfx-rec', 'Stop · ' + lbl); } catch (e) {} }
+      if (lbl !== REC.shown) { REC.shown = lbl; if (REC.btn) REC.btn.textContent = 'Stop take · ' + lbl; recBar(p, lbl); }
       if (t > 1800) toggleTake(p);                          // half an hour is plenty
     }
     if (EDITS.on && EDITS.last) {
@@ -3399,6 +3590,14 @@ window.Confluence = { createPanel: window.createPanel };
     for (var i = 0; i < bs.length; i++) if (/^(Record take|Stop take)/.test(bs[i].textContent.trim())) return bs[i];
     return null;
   }
+  function recBar(p, lbl) {                                // the bar's red dot: pulsing with the time beside it while a take runs
+    var b = p.bar && p.bar() && p.bar().querySelector('[data-icon="record"]'); if (!b) return;
+    b.classList.toggle('cfx-recording', lbl != null);
+    var t = b.querySelector('.cfx-rtime');
+    if (lbl == null) { if (t) t.remove(); b.setAttribute('aria-label', 'Record'); b.title = 'Record a take'; return; }
+    if (!t) { t = D.createElement('span'); t.className = 'cfx-rtime'; b.appendChild(t); }
+    t.textContent = lbl; b.setAttribute('aria-label', 'Stop the take, ' + lbl); b.title = 'Stop the take';
+  }
   function toggleTake(p) {
     if (!REC) {
       if (EDITS.on) p.set('cfx_edits', 'off');
@@ -3406,13 +3605,13 @@ window.Confluence = { createPanel: window.createPanel };
       REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()),
         start: p.exportJson(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE), shown: '' };
       if (REC.btn) REC.btn.textContent = 'Stop take · 0:00';
-      try { p.barLabel('cfx-rec', 'Stop · 0:00'); } catch (e) {}
+      recBar(p, '0:00');
       say('Recording. Everything you do is in the take until you stop it.');
       return;
     }
     var r = REC; REC = null;
     if (r.btn) r.btn.textContent = 'Record take';
-    try { p.barLabel('cfx-rec', 'Record'); } catch (e) {}
+    recBar(p, null);
     var dur = r.t();
     if (dur < 0.5) { say('That take was too short to keep.'); return; }
     var take = { id: 't' + Date.now().toString(36), path: PATH, name: 'Take ' + (TAKES.length + 1), at: new Date().toISOString(), dur: dur,
@@ -3719,6 +3918,11 @@ window.Confluence = { createPanel: window.createPanel };
     '.ctl-panel .cfx-aspects .cfx-aspect:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:-2px}',
     '.ctl-panel .cfx-aspects .cfx-aspect span{white-space:nowrap;color:var(--ctl-dim)}',
     '.cfx-msg{min-height:1em}',
+    '.ctl-bar button.ctl-bicon.cfx-recording{width:auto;padding:0 9px 0 6px;gap:5px}',
+    '.ctl-bar button.cfx-recording svg circle{animation:cfx-pulse 1s ease-in-out infinite}',
+    '@keyframes cfx-pulse{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.ctl-bar button.cfx-recording svg circle{animation:none}}',
+    '.cfx-rtime{font-variant-numeric:tabular-nums;color:var(--ctl-rec,#ff3b30)}',
+    '.ctl-body .ctl-group[data-gid="cfx-canvas"]{display:none}',
     '.cfx-block{position:fixed;inset:0;z-index:2147483000;cursor:progress}',
     '.cfx-progress{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483001;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);',
     'padding:0 6px 0 16px;height:40px;border-radius:var(--ctl-r-bar,16px);background:var(--ctl-sheet);border:1px solid var(--ctl-line);',
@@ -4497,7 +4701,7 @@ window.Confluence = { createPanel: window.createPanel };
   /* ---- the Sound tab: where the sound comes from, the shape it takes, how it travels, and how it turns to dust ---- */
   /* the audio file: Load audio and Play / Stop are on the floating bar; here the panel only says what is loaded */
   const SND_INPUT = (() => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac'; inp.hidden = true;
-    inp.addEventListener('change', () => { if (inp.files && inp.files[0]) sndLoad(inp.files[0]); inp.value = ''; }); document.body.appendChild(inp); return inp; })();
+    inp.addEventListener('change', () => { if (inp.files && inp.files[0]) sndLoad(inp.files[0]); inp.value = ''; }); (document.body || document.documentElement).appendChild(inp); return inp;   /* [gallery] the kit may load in <head>, before the body */ })();
   function sndPick() { SND.want = true; sndUnlock(); SND_INPUT.click(); }        // the audio is switched on here, inside the click, so it is allowed to sound
   const SOUND_FILE_ROW = { type: 'custom', build(d) {
     const name = document.createElement('div'); name.className = 'ctl-note'; d.appendChild(name);
@@ -4585,7 +4789,7 @@ window.Confluence = { createPanel: window.createPanel };
     const KEYS = ['gx_tap'];
     GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); }));
     opt.keep = (opt.keep || []).concat(KEYS);             // presets leave the glitch settings alone
-    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', key: MIX_KEY.toUpperCase(), noRecord: true,
+    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([
@@ -4614,4 +4818,262 @@ window.Confluence = { createPanel: window.createPanel };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
   C.glitch = { cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active }), feats: FEATS.map((f) => f[0]) };   // for tests
+})();
+
+;
+/* Tracker: boxes and frames that lock onto things in the picture and follow them, like a camera tracker.
+   A layer of the gallery's kit, on every experiment, after Spectrogram's own Tracking (which follows the tops of its
+   land and stays as it is there). Here the targets come from the finished picture itself: each frame a small copy of
+   the experiment's canvas is read back, and its bright spots (or what moved since the last look) are the candidates.
+   So it works on any experiment, WebGL or WebGPU, and in renders (the overlay is a full-window canvas, which the
+   Render tab captures with the picture).
+   Keys are prefixed tk_. A Tracker tab (before Glitch) and a Tracker switch on the bar (T). Spectrogram gets only the
+   bar switch, for its own Tracking. */
+(function () {
+  'use strict';
+  var C = window.Confluence;
+  if (!C || C.__tracker) return;
+  C.__tracker = true;
+  if (C.clean) return;
+  const W = window, D = document;
+
+  const pct = (v) => Math.round(v * 100) + '%';
+  const offOr = (f) => (v) => (v <= 0.001 ? 'off' : f(v));
+  const times = (v) => v.toFixed(2) + '×';
+  const sl = (k, label, min, max, step, value, format, tip, extra) => Object.assign({ k, label, min, max, step, value, format, tip }, extra || {});
+  const ch = (k, label, value, options, tip) => ({ k, type: 'chips', label, value, options, tip });
+
+  const TAB = { id: 'tracker', name: 'Tracker', groups: [
+    { name: 'Targets', open: true, rows: [
+      ch('tk_on', 'Tracking', 'off', [['off', 'Off'], ['on', 'On']], 'Boxes and frames lock onto things in the picture and follow them as they move, like a camera tracker. Drawn over the finished picture. T or Tracker on the bar.'),
+      ch('tk_src', 'Lock onto', 'bright', [['bright', 'Bright spots'], ['move', 'Movement'], ['dark', 'Dark spots'], ['any', 'Anywhere']], 'Bright spots: the brightest points of the picture. Movement: whatever changed since the last look. Dark spots: holes and shadows. Anywhere: any spot, bright or dark.'),
+      ch('tk_pick', 'Pick', 'strong', [['strong', 'Strongest first'], ['random', 'At random']], 'Strongest first: the brightest (or most moving) spots are locked first. At random: strong and weak alike, spread over the picture.'),
+      sl('tk_count', 'Targets', 1, 64, 1, 8, (v) => Math.round(v) + '', 'How many things are tracked at once.', { lfo: false }),
+      sl('tk_thr', 'Only above', 0, 1, 0.01, 0.25, pct, 'How strong a spot must be to be tracked: how bright, or how much it moved.'),
+      sl('tk_space', 'Spacing', 1, 4, 1, 2, (v) => Math.round(v) + '', 'How far round a spot must be weaker for it to count, so the boxes spread out.', { lfo: false }),
+      sl('tk_hold', 'Hold', 0, 20, 0.1, 0, (v) => (v < 0.05 ? 'until lost' : v.toFixed(1) + ' s'), 'How long a box stays locked before it lets go and finds something new. Until lost: it holds while its target stays in view.'),
+      sl('tk_follow', 'Follow', 1, 40, 0.5, 14, (v) => v.toFixed(1), 'How tightly boxes follow their target. Low: they lag and glide behind it.'),
+      sl('tk_reach', 'Search', 20, 300, 5, 80, (v) => Math.round(v) + ' px', 'How far a target may jump between looks and still be the same one.'),
+    ] },
+    { name: 'Look', rows: [
+      ch('tk_style', 'Style', 'corners', [['corners', 'Corners'], ['box', 'Box'], ['boxcross', 'Box + cross'], ['cross', 'Cross'], ['labels', 'Labels only']], 'Labels only: no frames, just each target\'s label beside a small mark.'),
+      ch('tk_shape', 'Shape', 'mixed', [['square', 'Squares'], ['rect', 'Rectangles'], ['mixed', 'Both']]),
+      sl('tk_ratio', 'Longest rectangle', 1.3, 10, 0.1, 5, (v) => v.toFixed(1) + ' : 1', 'How long the longest rectangles get. Most stay moderate; a few stretch out to this, tall or wide.'),
+      sl('tk_size', 'Size', 8, 220, 1, 46, (v) => Math.round(v) + ' px'),
+      sl('tk_lw', 'Line width', 0.5, 4, 0.05, 1.2, (v) => v.toFixed(2) + ' px'),
+      sl('tk_op', 'Opacity', 0.05, 1, 0.01, 0.85, pct),
+      { type: 'color', colors: [{ k: 'tk_col', label: 'Tracking colour', value: '#ffffff' }] },
+      ch('tk_label', 'Labels', 'data', [['none', 'None'], ['id', 'ID'], ['data', 'ID + data']], 'ID + data: each box shows its number, where it is and how strong its spot is.'),
+      ch('tk_acquire', 'Lock-on', 'blink', [['none', 'Instant'], ['blink', 'Snap and blink']], 'Snap and blink: a new box closes in from wide and blinks as it locks.'),
+      ch('tk_readout', 'Readout', 'on', [['off', 'Off'], ['on', 'On']], 'A small status line in the corner: how many are locked, and a frame counter.'),
+      { type: 'sub', text: 'Network' },
+      ch('tk_links', 'Lines', 'off', [['off', 'Off'], ['nearest', 'To nearest'], ['chain', 'Chain'], ['all', 'All in reach']], 'Lines join the targets on screen. To nearest: each to its closest few. Chain: one path through them all. All in reach: every pair within Reach.'),
+      sl('tk_linkk', 'Links each', 1, 6, 1, 2, (v) => Math.round(v) + '', '', { lfo: false }),
+      sl('tk_linkreach', 'Reach', 30, 2000, 5, 420, (v) => Math.round(v) + ' px', 'Targets further apart than this on screen are not joined.'),
+      ch('tk_dash', 'Line style', 'solid', [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]),
+      sl('tk_linkw', 'Line width', 0.2, 3, 0.05, 1, times), sl('tk_linkop', 'Line opacity', 0.05, 1, 0.01, 0.75, pct),
+    ] },
+  ] };
+
+  /* ------------------------------------------------ reading the picture */
+  const GW = 112;                                       // the small copy's width; its height follows the canvas
+  let P = null, panel = null, src = null, hud = null, hctx = null, small = null, sctx = null, prev = null, frameN = 0, looks = 0;
+  const TR = { tracks: [], cand: [], next: 1, shown: false, real: 0 };
+  function findCanvas() {
+    let best = null, area = 0;
+    D.querySelectorAll('canvas').forEach((c) => {
+      if (c.__gx || c.__tk || (c.closest && c.closest('.ctl-panel, .ctl-bar, .ctl-fab, .cfx-ui'))) return;
+      const a = (c.width || 0) * (c.height || 0); if (a > area) { area = a; best = c; }
+    });
+    return best;
+  }
+  function ensure() {
+    if (!src || !src.isConnected) src = findCanvas();
+    if (!src) return false;
+    if (!hud || !hud.isConnected) {
+      hud = D.createElement('canvas'); hud.__tk = true; hud.setAttribute('aria-hidden', 'true');
+      const z = parseInt(getComputedStyle(src).zIndex, 10);
+      hud.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:' + ((isNaN(z) ? 0 : z) + 2);
+      src.after(hud);
+      hctx = hud.getContext('2d');
+    }
+    if (!small) { small = D.createElement('canvas'); sctx = small.getContext('2d', { willReadFrequently: true }); }
+    return true;
+  }
+  // candidates: local peaks of a score over a small copy of the picture, in the canvas's own pixels
+  function look() {
+    const gh = Math.max(8, Math.round(GW * src.height / Math.max(1, src.width)));
+    if (small.width !== GW || small.height !== gh) { small.width = GW; small.height = gh; prev = null; }
+    try { sctx.drawImage(src, 0, 0, GW, gh); } catch (e) { return; }
+    const d = sctx.getImageData(0, 0, GW, gh).data, n = GW * gh, L = new Float32Array(n);
+    for (let i = 0; i < n; i++) L[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
+    const S = new Float32Array(n), mode = P.tk_src;
+    for (let i = 0; i < n; i++) {
+      S[i] = mode === 'move' ? (prev ? Math.min(1, Math.abs(L[i] - prev[i]) * 4) : 0)
+        : mode === 'dark' ? 1 - L[i]
+        : mode === 'any' ? 0.5 + 0.5 * Math.abs((Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1)
+        : L[i];
+    }
+    prev = L;
+    const r = Math.max(1, Math.round(P.tk_space)), thr = +P.tk_thr, sx = src.width / GW, sy = src.height / gh, out = [];
+    for (let y = r; y < gh - r; y++) for (let x = r; x < GW - r; x++) {
+      const v = S[y * GW + x]; if (v < thr) continue;
+      let peak = true;
+      for (let j = -r; j <= r && peak; j++) for (let k = -r; k <= r; k++) { if ((j || k) && S[(y + j) * GW + x + k] > v) { peak = false; break; } }
+      if (peak) out.push({ x: (x + 0.5) * sx, y: (y + 0.5) * sy, w: v, l: L[y * GW + x], r: Math.abs((Math.sin((y * GW + x) * 78.233 + 1.7) * 43758.5453) % 1) });
+    }
+    TR.cand = out; looks++;
+  }
+
+  function hexRGB(h) { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); const n = m ? parseInt(m[1], 16) : 0xffffff; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+
+  function frame(dtR) {
+    if (!P) return;
+    if (P.tk_on !== 'on') { if (TR.shown) { hctx.clearRect(0, 0, hud.width, hud.height); TR.shown = false; TR.tracks = []; } return; }
+    if (!ensure()) return;
+    TR.shown = true; frameN++; TR.real += dtR;
+    if (hud.width !== src.width || hud.height !== src.height) { hud.width = src.width; hud.height = src.height; }
+    const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth);
+    if (frameN % 2 === 0 || !TR.cand.length) look();     // every other frame: reading back costs
+    const margin = 0.04 * Math.min(Wd, Hd);
+    const pts = TR.cand.filter((q) => q.x > margin && q.x < Wd - margin && q.y > margin && q.y < Hd - margin).map((q) => Object.assign({}, q, { used: false }));
+    if (P.tk_pick === 'random') pts.sort((a, b) => b.r - a.r); else pts.sort((a, b) => b.w - a.w);
+    const now = TR.real, R = P.tk_reach * dpr;
+    for (const t of TR.tracks) {                         // keep each box on the nearest spot to where it was
+      let best = null, bd = R * R;
+      for (const q of pts) { if (q.used) continue; const e = (q.x - t.tx) ** 2 + (q.y - t.ty) ** 2; if (e < bd) { bd = e; best = q; } }
+      if (best && !t.release) { best.used = true; t.tx = best.x; t.ty = best.y; t.w = best.w; t.l = best.l; t.lost = 0; }
+      else t.lost += dtR;
+      if (P.tk_hold > 0.05 && now - t.born > P.tk_hold) t.release = true;
+      if (t.release) t.lost = Math.max(t.lost, 0.01);
+    }
+    TR.tracks = TR.tracks.filter((t) => t.lost < 0.25 && !(t.release && t.lost > 0));
+    const want = Math.round(P.tk_count), sep = Math.max(P.tk_size * 1.6, 70) * dpr;
+    for (const q of pts) {                               // lock onto new spots, strongest first, spread apart
+      if (TR.tracks.filter((t) => !t.release).length >= want) break;
+      if (q.used || TR.tracks.some((t) => (t.tx - q.x) ** 2 + (t.ty - q.y) ** 2 < sep * sep)) continue;
+      q.used = true;
+      const ext = () => 1.25 + (Math.max(1.3, P.tk_ratio) - 1.25) * Math.pow(Math.random(), 1.6);
+      const shape = P.tk_shape === 'square' ? 1 : P.tk_shape === 'rect' ? ext() : (Math.random() < 0.4 ? 1 : ext());
+      TR.tracks.push({ id: TR.next++ % 100, x: q.x, y: q.y, tx: q.x, ty: q.y, w: q.w, l: q.l, born: now, lost: 0, release: false, ar: shape, tall: Math.random() < 0.35 });
+    }
+    draw(dtR, Wd, Hd, dpr, now);
+  }
+
+  function draw(dtR, Wd, Hd, dpr, now) {
+    hctx.clearRect(0, 0, Wd, Hd);
+    const rgb = 'rgb(' + hexRGB(P.tk_col).join(',') + ')';
+    hctx.strokeStyle = rgb; hctx.fillStyle = rgb; hctx.lineWidth = P.tk_lw * dpr; hctx.lineCap = 'square';
+    hctx.font = Math.round(9.5 * dpr) + 'px ui-monospace, Menlo, monospace'; hctx.textBaseline = 'bottom';
+    const k = 1 - Math.exp(-dtR * P.tk_follow);
+    let locked = 0;
+    const labels = [], vis = [];
+    for (const t of TR.tracks) {
+      t.x += (t.tx - t.x) * k; t.y += (t.ty - t.y) * k;
+      const age = now - t.born, a = Math.min(1, age / 0.35);
+      let alpha = P.tk_op, grow = 1;
+      if (P.tk_acquire === 'blink' && a < 1) { grow = 1 + 1.6 * (1 - a) * (1 - a); alpha *= Math.floor(a * 7) % 2 ? 0.25 : 1; }
+      if (a >= 1 && !t.release) locked++;
+      let w = P.tk_size * dpr * grow, h = w;
+      if (t.ar > 1) { if (t.tall) h = w * t.ar; else w = w * t.ar; }
+      const x0 = t.x - w / 2, y0 = t.y - h / 2, onlyLabel = P.tk_style === 'labels';
+      vis.push({ t, w: onlyLabel ? 6 * dpr : w, h: onlyLabel ? 6 * dpr : h, alpha });
+      hctx.globalAlpha = alpha;
+      hctx.beginPath();
+      if (P.tk_style === 'corners') {
+        const c = Math.min(w, h) * 0.28;
+        for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x0 + w, y0, -1, 1], [x0, y0 + h, 1, -1], [x0 + w, y0 + h, -1, -1]]) {
+          hctx.moveTo(cx + sx * c, cy); hctx.lineTo(cx, cy); hctx.lineTo(cx, cy + sy * c);
+        }
+      }
+      if (P.tk_style === 'box' || P.tk_style === 'boxcross') hctx.rect(x0, y0, w, h);
+      if (P.tk_style === 'boxcross' || P.tk_style === 'cross') {
+        const c = Math.min(w, h) * (P.tk_style === 'cross' ? 0.5 : 0.18);
+        hctx.moveTo(t.x - c, t.y); hctx.lineTo(t.x + c, t.y); hctx.moveTo(t.x, t.y - c); hctx.lineTo(t.x, t.y + c);
+      }
+      hctx.stroke();
+      if (onlyLabel) hctx.fillRect(t.x - 1.5 * dpr, t.y - 1.5 * dpr, 3 * dpr, 3 * dpr);
+      if (P.tk_label !== 'none' || onlyLabel) {          // a label, unless it would land on one already drawn
+        let txt = 'T' + String(t.id).padStart(2, '0');
+        if (P.tk_label === 'data') txt += '  X' + Math.round(t.x / dpr) + ' Y' + Math.round(t.y / dpr) + '  L' + t.l.toFixed(2);
+        const lw = hctx.measureText(txt).width, lh = 11 * dpr;
+        const lx = onlyLabel ? t.x + 5 * dpr : x0, by = onlyLabel ? t.y - 4 * dpr : y0 - 3 * dpr, ly = by - lh;
+        if (!labels.some((r) => lx < r[0] + r[2] && lx + lw > r[0] && ly < r[1] + r[3] && ly + lh > r[1])) { hctx.fillText(txt, lx, by); labels.push([lx, ly, lw, lh]); }
+      }
+    }
+    if (P.tk_links !== 'off' && vis.length > 1) {        // the network: lines between the targets on screen
+      const reach = P.tk_linkreach * dpr, K = Math.round(P.tk_linkk), pairs = new Set(), list = [];
+      const add = (i, j) => { const key = i < j ? i + ',' + j : j + ',' + i; if (!pairs.has(key)) { pairs.add(key); list.push([i, j]); } };
+      const dist2 = (i, j) => (vis[i].t.x - vis[j].t.x) ** 2 + (vis[i].t.y - vis[j].t.y) ** 2;
+      if (P.tk_links === 'chain') {
+        const left = vis.map((_, i) => i); let cur = left.shift();
+        while (left.length) { let bi = 0; for (let n = 1; n < left.length; n++) if (dist2(cur, left[n]) < dist2(cur, left[bi])) bi = n; const nx = left.splice(bi, 1)[0]; if (dist2(cur, nx) <= reach * reach) add(cur, nx); cur = nx; }
+      } else {
+        for (let i = 0; i < vis.length; i++) {
+          const o = vis.map((_, j) => j).filter((j) => j !== i && dist2(i, j) <= reach * reach).sort((a2, b2) => dist2(i, a2) - dist2(i, b2));
+          for (const j of (P.tk_links === 'all' ? o : o.slice(0, K))) add(i, j);
+        }
+      }
+      const exitT = (v, dx, dy) => { const hx = v.w / 2 + 2 * dpr, hy = v.h / 2 + 2 * dpr; return Math.min(dx ? hx / Math.abs(dx) : 1e9, dy ? hy / Math.abs(dy) : 1e9); };
+      hctx.setLineDash(P.tk_dash === 'dashed' ? [6 * dpr, 4 * dpr] : P.tk_dash === 'dotted' ? [1 * dpr, 4 * dpr] : []);
+      hctx.lineWidth = P.tk_lw * dpr * P.tk_linkw;
+      for (const [i, j] of list) {
+        const A = vis[i], B = vis[j], dx = B.t.x - A.t.x, dy = B.t.y - A.t.y;
+        if (Math.hypot(dx, dy) < 1) continue;
+        const ta = exitT(A, dx, dy), tb = exitT(B, dx, dy);
+        if (ta + tb >= 1) continue;
+        hctx.globalAlpha = Math.min(A.alpha, B.alpha) * P.tk_linkop;
+        hctx.beginPath(); hctx.moveTo(A.t.x + dx * ta, A.t.y + dy * ta); hctx.lineTo(B.t.x - dx * tb, B.t.y - dy * tb); hctx.stroke();
+      }
+      hctx.setLineDash([]);
+    }
+    if (P.tk_readout === 'on') {                         // a small status line in the corner
+      hctx.globalAlpha = P.tk_op * 0.9; hctx.textBaseline = 'top';
+      hctx.fillText('TRK ' + String(locked).padStart(2, '0') + '/' + String(Math.round(P.tk_count)).padStart(2, '0') + '  F' + String(frameN).padStart(6, '0'), 14 * dpr, 12 * dpr);
+    }
+    hctx.globalAlpha = 1;
+  }
+
+  /* ------------------------------------------------ the panel */
+  const create = C.createPanel;
+  function createPanel(opt) {
+    opt = Object.assign({}, opt);
+    const own = (opt.tabs || []).some((t) => t && (t.id === 'track' || t.id === 'tracker'));    // Spectrogram: its own Tracking
+    const KEY = own ? 'trk' : 'tk_on';
+    const used = {}; Object.keys(opt.shortcuts || {}).forEach((k) => { used[k.toLowerCase()] = true; });
+    const hot = used.t ? null : 't';
+    const flip = () => { if (panel) panel.set(KEY, panel.values[KEY] === 'on' ? 'off' : 'on'); };
+    if (hot) opt.shortcuts = Object.assign({}, opt.shortcuts, { [hot]: { label: 'Tracker', run: flip } });
+    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'tk', label: 'Tracker', key: hot ? hot.toUpperCase() : undefined, group: own ? 'Track › Targets' : 'Tracker › Targets',
+      on: () => !!panel && panel.values[KEY] === 'on', run: flip }]);
+    if (!own) {
+      if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([TAB]);
+      const KEYS = [];
+      TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); }));
+      opt.keep = (opt.keep || []).concat(KEYS);          // presets leave the tracker alone
+      opt.reactions = (opt.reactions || []).concat([['tk-retarget', 'Tracker finds new targets', () => { TR.tracks.forEach((t) => { t.release = true; }); }]]);
+    }
+    panel = create(opt);
+    if (own) return panel;
+    P = panel.values;
+    const tick = panel.tick;
+    panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
+    return panel;
+  }
+
+  // run straight after the experiment's frame (the frame callback that ticks the panel), in the same task, so the
+  // picture can still be read
+  let ticked = false, lastDt = 1 / 60;
+  const rafPrev = W.requestAnimationFrame;
+  W.requestAnimationFrame = function (cb) {
+    return rafPrev.call(W, (ts) => {
+      ticked = false;
+      const r = cb(ts);
+      if (ticked) { ticked = false; try { frame(lastDt); } catch (e) { console.error(e); } }
+      return r;
+    });
+  };
+
+  C.createPanel = createPanel; W.createPanel = createPanel;
+  C.tracker = { state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length }) };   // for tests
 })();

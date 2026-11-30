@@ -88,7 +88,7 @@ const panel = Confluence.createPanel({
   keep: ['count'],
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, r: { label: 'Ripple', run: ripple }, n: { label: 'New seed', run: reseed } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
-        { label: 'Ripple', run: ripple, key: 'R' }, { label: 'New seed', run: reseed, key: 'N' },
+        { label: 'Ripple', run: ripple, key: 'R', group: 'Waves' }, { label: 'New seed', run: reseed, key: 'N' },
         { label: 'Reset camera', run: resetCamera, camera: true }],
   events: [['ripple', 'A ripple starts']],
   reactions: [['ripple', 'Ripple', ripple], ['seed', 'New seed', reseed]],

@@ -80,6 +80,7 @@ eng = rep(eng, "    const c = S.cut, u = S.u,", "    if (!S.cut) return null;   
 eng = rep(eng, "    kick(P) { if (P.gx_glon !== 'on' || P.gx_glsync !== 'kick') return;", "    kick(P) { if (P.gx_glsync !== 'kick') return;")
 indent = lambda s: '\n'.join(('  ' + l if l.strip() else l) for l in s.split('\n'))
 tab = rep(d['tab'], "const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [", "const glReset = (p) => GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k && r.k !== 'gx_tap') p.set(r.k, r.value); if (r.colors) r.colors.forEach((c) => p.set(c.k, c.value)); }));\nconst GLITCH_TAB = { id: 'cfx-glitch', name: 'Glitch', groups: [")
+tab = rep(tab, "document.body.appendChild(inp); return inp;", "(document.body || document.documentElement).appendChild(inp); return inp;   /* [gallery] the kit may load in <head>, before the body */")
 dm = rep(d['dm_group'], "[['kick', 'On kicks'], ['cut', 'On camera cuts'], ['always', 'Always'], ['hand', 'By hand (M)']]", "[['kick', 'On kicks'], ['cut', 'On glitch cuts'], ['always', 'Always'], ['hand', 'By hand (8)']]")
 dm = re.sub(r"(\{ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion, melting into the next shot\.)[^']*'",
             r"\1 Best with motion. Kicks come from a trigger whose reaction is Glitch kick; the Datamosh pad (8) moshes by hand.'", dm)

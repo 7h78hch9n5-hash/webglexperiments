@@ -54,6 +54,17 @@ The README explains the project for humans; this file is the working context.
     it (`C.render.take`). Pads 1–8 feature a look per cut (G.feature/G.after); reactions gx-cut, gx-kick, gx-mosh;
     event gx-hit. Drawn by a WebGL2 overlay right after each experiment frame (the rAF callback that ticks the
     panel). Mosaic & panels not ported.
+  - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
+    Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
+    the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window
+    2D canvas, so renders include it. On Spectrogram only the bar switch is added, bound to its own `trk`.
+  - `kit/gallery.js` also has `panel.sizeGuide(keys, fn)`: largest/smallest rings over the picture while a person
+    changes a size control (Voids II has its own). Used by Dust (size, sizeVar) and Gradient (size, sizevar);
+    not for particle sizes.
+  - Bar items (design system, 2026-11-30): `on: () => bool` makes an on/off switch; `group: 'Group'`,
+    `'Group › Section'` or `'Tab › Group'` is what a right-click opens by the bar (else a group or section named like,
+    or near, the label); `pop: 'Group'` + an icon opens that group on click (the Render tab's Canvas uses it);
+    `icon: 'record'` is the red dot. The readout ignores status('Paused').
   - `npm run kit` builds `kit/confluence.js` and `kit/confluence.css` from those. Experiments
     load those built files with `../../kit/...` paths. Commit the built files.
   - A kit update affects every experiment, including saved versions, so keep it

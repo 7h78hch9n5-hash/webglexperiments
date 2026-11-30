@@ -76,6 +76,8 @@ const ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICON_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 19.4 7.8v8.4L12 20.4 4.6 16.2V7.8z"/><path d="M4.6 7.8 12 12l7.4-4.2M12 12v8.4"/></svg>';
 const ICON_RESAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="3.6" height="14" rx="1.1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.1"/></svg>';
+const ICON_INFO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><circle cx="12" cy="7.9" r=".6" fill="currentColor"/></svg>';
+const ICON_RECORD = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="var(--ctl-rec, #ff3b30)"/></svg>';
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.6v12.8c0 .8.9 1.3 1.6.9l10.2-6.4c.6-.4.6-1.3 0-1.7L9.6 4.8C8.9 4.3 8 4.8 8 5.6z"/></svg>';
 const ICON_STOP = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="6.5" width="11" height="11" rx="1.6"/></svg>';
 const ICON_NEXT = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6.6v10.8c0 .8.9 1.3 1.6.8l7.6-5.4c.6-.4.6-1.2 0-1.6L7.6 5.8C6.9 5.3 6 5.8 6 6.6z"/><rect x="16" y="5.5" width="2.6" height="13" rx="1"/></svg>';
@@ -244,14 +246,13 @@ function createPanel(spec) {
   root.setAttribute('aria-label', opt.title);
   root.innerHTML =
     '<div class="ctl-grip" role="button" tabindex="0" aria-label="Collapse panel"><i></i></div>' +
-    '<div class="ctl-head"><span class="ctl-status"></span>' +
+    '<div class="ctl-head">' +
     '<button class="ctl-icon ctl-undo" aria-label="Undo" disabled>' + ICON_UNDO + '</button>' +
     '<button class="ctl-icon ctl-redo" aria-label="Redo" disabled>' + ICON_REDO + '</button>' +
-    '<button class="ctl-icon ctl-histbtn" aria-label="History" title="History" aria-expanded="false">' + ICON_HIST + '</button><i></i>' +
-    '<button class="ctl-icon ctl-io ctl-import" aria-label="Import settings" title="Import settings from a .json file">' + ICON_IMPORT + '</button>' +
-    '<button class="ctl-icon ctl-io ctl-export" aria-label="Export settings" title="Export settings as a .json file">' + ICON_EXPORT + '</button>' +
-    '<button class="ctl-icon ctl-io ctl-copy" aria-label="Copy settings as JSON" title="Copy settings as JSON">' + ICON_COPY + '</button><i class="ctl-iosep"></i>' +
-    '<button class="ctl-icon ctl-keys" aria-label="More: search, edit the panel, shortcuts" title="More" aria-expanded="false">' + ICON_MORE + '</button>' +
+    '<button class="ctl-icon ctl-histbtn" aria-label="History" title="History" aria-expanded="false">' + ICON_HIST + '</button>' +
+    '<span class="ctl-status"></span>' +                // fills the middle: history on the left, the panel's own buttons on the right
+    '<button class="ctl-icon ctl-findbtn" aria-label="Search parameters" title="Search (/)" aria-expanded="false">' + ICON_SEARCH + '</button>' +
+    '<button class="ctl-icon ctl-keys" aria-label="More: edit the panel" title="More" aria-expanded="false">' + ICON_MORE + '</button>' +
     '<button class="ctl-icon ctl-fold" aria-label="Expand all groups">' + ICON_EXPAND + '</button>' +
     '<button class="ctl-icon ctl-hide" aria-label="Hide panel">' + ICON_HIDE + '</button><div class="ctl-toast" role="status" aria-live="polite"></div></div>' +
     '<div class="ctl-find" role="search" hidden>' + ICON_SEARCH + '<input type="text" placeholder="Search parameters" aria-label="Search parameters" autocomplete="off" spellcheck="false">' +
@@ -263,7 +264,12 @@ function createPanel(spec) {
     '<div class="ctl-keys-pop ctl-json-pop" hidden><textarea class="ctl-field" rows="5" readonly aria-label="Settings as JSON"></textarea></div>' +
     '<div class="ctl-keys-pop ctl-hist-pop" role="dialog" aria-label="History" hidden><div class="ctl-hist-head"><div class="ctl-sub">History</div><span></span></div><div class="ctl-hist"></div></div>' +
     '<div class="ctl-keys-pop ctl-epop" role="dialog" aria-label="Edit" hidden></div><div class="ctl-drop" hidden></div>' +
-    '<div class="ctl-body"></div>';
+    '<div class="ctl-body"></div>' +
+    '<div class="ctl-keysfoot" aria-label="Shortcuts"></div>' +   // the keys, always in view at the foot of the panel
+    '<div class="ctl-btns ctl-iorow">' +                            // settings in and out: moved onto the Presets tab below
+      '<button class="ctl-io ctl-import" title="Import settings from a .json file">Import</button>' +
+      '<button class="ctl-io ctl-export" title="Export settings as a .json file">Export</button>' +
+      '<button class="ctl-io ctl-copy" title="Copy settings as JSON">Copy JSON</button></div>';
   const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const fab = el('button', 'ctl-fab', GEAR);
@@ -337,9 +343,24 @@ function createPanel(spec) {
       '<span class="ctl-gtitle"><span class="ctl-gtab"></span><span class="ctl-gname">' + esc(name) + '</span></span><span class="ctl-count">' + (count || '') + '</span></button>' +
       '<div class="ctl-gbody" id="' + gid + '"><div><div class="ctl-inner"></div></div></div>';
     sec.querySelector('.ctl-ghead').addEventListener('click', () => { if (!root.classList.contains('ctl-searching')) setOpen(sec, name, !sec.classList.contains('ctl-open')); });
-    pane.appendChild(sec);
+    pane.appendChild(sec); sec.__name = name;
     groups.push({ sec, name, tab: pane.dataset.tab });
     return sec.querySelector('.ctl-inner');
+  }
+  /* a group's description sits behind an (i) at the right of its header, not in the group itself */
+  function addInfo(sec, text) {
+    if (!sec || !text || sec.querySelector(':scope > .ctl-ginfo')) return;
+    const b = el('button', 'ctl-ginfo', ICON_INFO); b.setAttribute('aria-label', 'About ' + (sec.querySelector('.ctl-gname') || {}).textContent); b.setAttribute('aria-expanded', 'false');
+    const t = el('div', 'ctl-note ctl-ginfo-text', esc(text)); t.hidden = true;
+    const inner = sec.querySelector('.ctl-inner'); inner.insertBefore(t, inner.firstChild);
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      const name = sec.__name;
+      if (!sec.classList.contains('ctl-open')) { setOpen(sec, name, true); t.hidden = false; }
+      else t.hidden = !t.hidden;
+      b.setAttribute('aria-expanded', t.hidden ? 'false' : 'true');
+    });
+    sec.appendChild(b); sec.classList.add('ctl-hasinfo');
   }
   function setOpen(sec, name, on) {
     sec.classList.toggle('ctl-open', on);
@@ -483,6 +504,9 @@ function createPanel(spec) {
     const names = o.opts.map(p => String(p[1]).trim().toLowerCase());
     const onAt = Math.max(names.indexOf('on'), names.indexOf('yes'));                    // on/off, or yes/no
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
+    const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
+    const segd = !sw && !o.inEd && !o.ring && (n === 2 || n === 3) && !o.opts.some(p => p[2]) && chars <= 44;
+    if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
     const gap = n > 16 ? 4 : 8, each = (KN.SWEEP - gap * (n - 1)) / n;
     let segs = '';
@@ -543,12 +567,53 @@ function createPanel(spec) {
     paint();
     return { cell, knob, inp, list, wrap, lbl: cell.querySelector('.ctl-klbl'), paint };
   }
+  /* two or three short options: one pill split between them, the chosen one lit. Two cells wide, its name underneath */
+  function makeSeg(o, name) {
+    const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);
+    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : ''));
+    cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup" aria-label="' + name + '"></div></div>' + klabel(o);
+    const box = cell.querySelector('.ctl-seg');
+    const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
+    const btns = o.opts.map((p, i) => {
+      const b = el('button', null, esc(p[1])); b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1];
+      b.addEventListener('click', () => { if (i !== idx()) o.set(o.opts[i][0]); paint(); });
+      b.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); const j = clamp(idx() + d, 0, o.opts.length - 1); o.set(o.opts[j][0]); paint(); btns[j].focus(); } });
+      box.appendChild(b); return b;
+    });
+    const inp = el('input'); inp.type = 'range'; inp.hidden = true; inp.min = 0; inp.max = o.opts.length - 1; cell.appendChild(inp);
+    const paint = () => { const i = idx(); inp.value = i; btns.forEach((b, j) => { b.setAttribute('aria-checked', j === i ? 'true' : 'false'); b.tabIndex = j === i ? 0 : -1; }); };
+    paint();
+    const list = el('div', 'ctl-opts', '<div class="ctl-chips"></div>'); list.hidden = true;
+    return { cell, knob: box, inp, list, wrap: list.firstChild, lbl: cell.querySelector('.ctl-klbl'), paint };
+  }
+  /* a whole number with few steps (a count, bars, how many): − value + in a pill, two cells wide. Hold a button to keep going */
+  function makeStepper(o) {
+    const cell = el('div', 'ctl-kcell ctl-kstep');
+    cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-step"><button class="ctl-sbtn" aria-label="Less ' + esc(o.label) + '">\u2212</button>' +
+      '<span class="ctl-kval"></span><button class="ctl-sbtn" aria-label="More ' + esc(o.label) + '">+</button></div></div>' + klabel(o);
+    const [minus, plus] = cell.querySelectorAll('.ctl-sbtn'), out = cell.querySelector('.ctl-kval');
+    const inp = el('input'); inp.type = 'range'; inp.hidden = true; inp.min = o.min; inp.max = o.max; inp.step = o.step; cell.appendChild(inp);
+    const st = o.step || 1;
+    const paint = () => { const v = o.get(); inp.value = v; out.textContent = o.fmt(v); minus.disabled = v <= o.min; plus.disabled = v >= o.max; cell.title = o.label + ': ' + o.fmt(v); };
+    const nudge = d => { const v = clamp(+(o.get() + d * st).toFixed(6), o.min, o.max); if (v !== o.get()) o.set(v); paint(); };
+    [[minus, -1], [plus, 1]].forEach(([b, d]) => {
+      let t = 0;
+      const stop = () => { clearTimeout(t); clearInterval(t); t = 0; };
+      b.addEventListener('pointerdown', e => { if (e.button) return; nudge(d); t = setTimeout(() => { t = setInterval(() => nudge(d), 90); }, 380); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nudge(d); } });
+    });
+    paint();
+    return { cell, inp, out, lbl: cell.querySelector('.ctl-klbl'), paint, markD: () => '', mark: null, seg: null };
+  }
   const tipEl = (def, tid) => { const t = el('div', 'ctl-tip', esc(def.tip)); t.id = tid; t.setAttribute('role', 'note'); t.hidden = true; return t; };
   function addSlider(parent, def) {
     const k = def.k, fmt = def.format || (v => (Math.abs(v) >= 100 || def.step >= 1 ? v.toFixed(0) : v.toFixed(2)));
-    const tid = 'ctlt_' + k, canLfo = opt.lfo !== false && def.lfo !== false;
+    const span = def.max - def.min;
+    const stepper = def.stepper === true || (def.stepper !== false && !def.wrap && span !== 360 && def.step >= 1 && Number.isInteger(+def.step) && span / def.step <= 16);
+    const tid = 'ctlt_' + k, canLfo = !stepper && opt.lfo !== false && def.lfo !== false;
     const grid = gridOf(parent), row = el('div', 'ctl-row ctl-krow'); row.dataset.k = k;
-    const kn = makeKnob({ label: def.label || k, tipId: def.tip && tid, min: def.min, max: def.max, step: def.step, wrap: def.wrap, neutral: def.neutral, lfo: canLfo, fmt,
+    const kn = (stepper ? makeStepper : makeKnob)({ label: def.label || k, tipId: def.tip && tid, min: def.min, max: def.max, step: def.step, wrap: def.wrap, neutral: def.neutral, lfo: canLfo, fmt,
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
@@ -707,10 +772,12 @@ function createPanel(spec) {
   /* Call every frame with the seconds since the last one.
      loopLen (optional) snaps every LFO to whole cycles of a loop of that length. */
   const lastLoop = { t: 0, len: 0 };
+  let togN = 0;
   function tick(dt, loopT, loopLen) {
     lastLoop.t = loopT || 0; lastLoop.len = loopLen || 0;
     dt = Math.min(Math.max(dt || 0, 0), 0.25);
     clock += dt;
+    if (barToggles.length && (++togN & 7) === 0) syncBarToggles();   // a few times a second is plenty
     if (!paused()) runDue();
     const beat0 = Math.floor(beats);
     beats += dt * values.__tempo / 60;
@@ -999,6 +1066,8 @@ function createPanel(spec) {
       let gid = t.id + '/' + (g.id || slug(g.name)); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
+      const r0 = (g.rows || [])[0];
+      if (r0 && r0.type === 'note') { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
     });
   });
 
@@ -1031,8 +1100,12 @@ function createPanel(spec) {
     });
     saveRow.append(nameField, saveBtn);
     inner.appendChild(saveRow);
+    inner.appendChild(el('div', 'ctl-kline', 'Settings'));            // import, export and copy: every value, LFO, trigger and preset
+    inner.appendChild(root.querySelector('.ctl-iorow'));
     renderUser();
   }
+  { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab
+    if (io && io.parentNode === root) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
 
   /* scenes & macros: their own tab, after Presets. The rows are made here; macroFire() and the rest come later */
   if (SC.on && tabIds.length) {
@@ -1048,7 +1121,8 @@ function createPanel(spec) {
     /* macros: eight knobs, shown as they are made */
     const mi = SC.macIn = addGroup(pane, 'Macros', 0, openState['Macros'] !== false);
     SC.macNote = el('div', 'ctl-note', 'A macro is one knob that turns many. Right-click any knob in the panel (on touch, press and hold it) and add it to a macro.');
-    mi.appendChild(SC.macNote);
+    mi.appendChild(SC.macNote); SC.macNote.classList.add('ctl-gdesc');
+    addInfo(mi.closest('.ctl-group'), SC.macNote.textContent);
     SC.mac = {};
     for (let i = 1; i <= 8; i++) {
       const m = SC.macros.find(x => x.slot === i);
@@ -1059,6 +1133,7 @@ function createPanel(spec) {
     /* scenes: a list like Presets, and how long going to one takes */
     const si = SC.scIn = addGroup(pane, 'Scenes', 0, openState['Scenes'] !== false);
     SC.scList = el('div', 'ctl-views'); si.appendChild(SC.scList);
+    addInfo(si.closest('.ctl-group'), 'A scene keeps every value and LFO. Set the panel up, then Save scene; click a scene to morph there.');
     addRow(si, { k: '__morph', label: 'Morph time', min: 0, max: 30, step: .1, value: 4, lfo: false,
       format: v => (v ? (v < 10 ? v.toFixed(1) : v.toFixed(0)) + ' s' : 'Cut'),
       tip: 'How long going to a scene takes when you click it or a trigger asks. At 0 it cuts straight there. The setlist sets its own.' });
@@ -1066,6 +1141,7 @@ function createPanel(spec) {
     /* the setlist: scenes in order, each morphed into and held */
     const li = SC.slIn = addGroup(pane, 'Setlist', 0, openState['Setlist'] !== false);
     SC.slList = el('div', 'ctl-setlist'); li.appendChild(SC.slList);
+    addInfo(li.closest('.ctl-group'), 'Save two scenes or more, then add steps: the setlist morphs into each scene in turn and holds it.');
     addRow(li, { k: '__slunit', type: 'chips', label: 'Count in', value: 'bars', lfo: false, options: [['bars', 'Bars'], ['sec', 'Seconds']],
       tip: 'Bars follow the tempo (Tempo & LFOs); seconds do not.' });
     addRow(li, { k: '__slloop', type: 'chips', label: 'Loop', value: 'on', lfo: false, options: [['on', 'On'], ['off', 'Off']] });
@@ -1164,6 +1240,16 @@ function createPanel(spec) {
     hpos = 0; hQuiet = performance.now() + 1500; renderHist();
   }, 0);
 
+  /* a tab with a single group opens it, unless the viewer has closed it before */
+  Promise.resolve().then(() => {
+    Object.keys(panes).forEach(id => {
+      const gs = [...panes[id].querySelectorAll(':scope > .ctl-group')];
+      if (gs.length === 1 && !(gs[0].__name in openState) && !gs[0].classList.contains('ctl-open')) {
+        gs[0].classList.add('ctl-open'); gs[0].querySelector('.ctl-ghead').setAttribute('aria-expanded', 'true');
+      }
+    });
+  });
+
   /* a reminder of the keys, in the header */
   const keysBtn = root.querySelector('.ctl-keys'), keysPop = root.querySelector('.ctl-keys-pop');
   function buildKeys(){
@@ -1172,11 +1258,11 @@ function createPanel(spec) {
       const v = opt.shortcuts[key];
       rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
     });
-    keysPop.innerHTML = '<div class="ctl-menu"><button class="ctl-mitem" data-m="find"><span>Search parameters</span><kbd>/</kbd></button>' +
-      '<button class="ctl-mitem" data-m="edit"><span>Edit the panel\u2019s layout</span></button></div>' +
-      '<div class="ctl-sub">Shortcuts</div><dl>' +
-      rows.map(([k, t]) => '<dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>';
+    keysPop.innerHTML = '<div class="ctl-menu"><button class="ctl-mitem" data-m="edit"><span>Edit the panel\u2019s layout</span></button></div>';
+    keysFoot.innerHTML = '<dl>' + rows.map(([k, t]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd></div>').join('') + '</dl>';
   }
+  const keysFoot = root.querySelector('.ctl-keysfoot');
+  buildKeys();
   function toggleKeys(show){
     const on = show != null ? show : keysPop.hidden;
     if (on) { buildKeys(); toggleHist(false); jsonPop.hidden = true; }
@@ -1203,7 +1289,8 @@ function createPanel(spec) {
   /* the floating bar. opt.bar lists what is on it: { id, label, run, key } for a button, '|' for a divider.
      A status readout (the frame rate, say: api.status) always comes first. */
   let barEl = null, barStatus = null; const barBtns = {};
-  const BAR_ICONS = { pause: ICON_PAUSE, play: ICON_PLAY };
+  const BAR_ICONS = { pause: ICON_PAUSE, play: ICON_PLAY, record: ICON_RECORD };
+  const barToggles = [];                                      // items with on(): lit while on, checked every tick
   const iconOf = x => (x && x.indexOf('<svg') === 0 ? x : BAR_ICONS[String(x || '').toLowerCase()]);
   if ((opt.bar && opt.bar.length) || opt.camera) {
     barEl = el('div', 'ctl-bar'); barEl.setAttribute('role', 'toolbar'); barEl.setAttribute('aria-label', opt.barLabel || 'Scene actions');
@@ -1217,7 +1304,16 @@ function createPanel(spec) {
       b.dataset.set = set;
       if (ic) { b.setAttribute('aria-label', a.label); b.title = a.label + (a.key ? ' (' + a.key + ')' : ''); b.dataset.icon = a.icon; }
       else if (a.key) b.title = a.key;
-      b.addEventListener('click', () => { histHint(a.label); a.run(api); });
+      b.addEventListener('click', () => {
+        if (a.pop) { const w = barGroupOf({ group: a.pop }); if (qpop && !qpop.hidden && qBtn === b) qClose(); else if (w) qOpen(w, b); return; }   // opens a group of the panel by the bar
+        histHint(a.label); a.run(api); syncBarToggles();
+      });
+      if (a.pop) b.setAttribute('aria-haspopup', 'dialog');
+      if (typeof a.on === 'function') { b.classList.add('ctl-btog'); barToggles.push([b, a]); }
+      if (set === 'main') b.addEventListener('contextmenu', e => {   // right-click: that action's own controls, by the bar
+        const gid = barGroupOf(a); if (!gid) return;
+        e.preventDefault(); if (qpop && !qpop.hidden && qBtn === b) qClose(); else qOpen(gid, b);
+      });
       if (a.id) barBtns[a.id] = b;
       barEl.appendChild(b);
       return b;
@@ -1521,12 +1617,14 @@ function createPanel(spec) {
     if (editing) setEditing(false);
     if (root.classList.contains('ctl-hidden')) setHidden(false);
     toggleKeys(false); toggleHist(false); jsonPop.hidden = true;
-    if (findEl.hidden) { findEl.hidden = false; findScroll = body.scrollTop; }
+    if (findEl.hidden) { findEl.hidden = false; findBtn.setAttribute('aria-expanded', 'true'); findScroll = body.scrollTop; }
     findIn.focus(); findIn.select(); runFind();
   }
+  const findBtn = root.querySelector('.ctl-findbtn');
+  findBtn.addEventListener('click', () => (findEl.hidden ? openFind() : closeFind()));
   function closeFind() {
     if (findEl.hidden) return;
-    findEl.hidden = true; findIn.value = ''; runFind();
+    findEl.hidden = true; findBtn.setAttribute('aria-expanded', 'false'); findIn.value = ''; runFind();
     if (document.activeElement === findIn) findIn.blur();
     body.scrollTop = findScroll;
   }
@@ -2175,10 +2273,36 @@ function createPanel(spec) {
   /* ------------------------------------------------- readout popover --- */
   /* opt.statusGroup names a group of the panel (quality settings, say). Tapping the bar's readout lifts that group's controls
      out to a popover by the bar, live, and puts them back when it closes: the same controls, not copies. */
-  let qpop = null, qFrom = null, qG = null;
-  function qOpen() {
-    const gid = gOrder.find(id => G[id].name === opt.statusGroup || gName(id) === opt.statusGroup);
+  let qpop = null, qFrom = null, qG = null, qBtn = null, qSec = null;
+  const lc = x => String(x || '').trim().toLowerCase();
+  /* the group (and section) a bar action's right-click opens: a.group ('Shockwave', or 'Events › Shockwave' for a section),
+     else a group or section named like the action */
+  function barGroupOf(a) {
+    const want = lc(a.group || a.label).replace(/\s*[›>]\s*/g, ' › ');
+    const parts = want.split(' › ');
+    const named = (id, n) => lc(gName(id)) === n || lc(G[id].name) === n;
+    let gid = parts[1] ? gOrder.find(id => named(id, parts[1]) && lc(G[id].tab) === parts[0]) : null;   // 'Tab › Group'
+    if (gid) return { gid };
+    gid = gOrder.find(id => named(id, parts[0]));
+    if (gid && parts[1]) return { gid, sec: parts[1] };                                                   // 'Group › Section'
+    if (gid) return { gid };
+    const sec = parts[parts.length - 1];                    // a section of that name, in any group
+    gid = gOrder.find(id => [...G[id].inner.querySelectorAll(':scope > .ctl-kline')].some(k => lc(k.textContent) === sec));
+    if (gid) return { gid, sec };
+    if (a.group) return null;
+    // near enough: 'Kicks' for Kick, 'Kick & shockwave' for Kick, 'Shockwaves' for Shockwave (groups, then sections)
+    const near = n => (n === want + 's' ? 2 : (n.startsWith(want + ' ') || n.startsWith(want + 's ')) ? 1 : 0);
+    let best = null, bs = 0;
+    gOrder.forEach(id => { const sc = near(lc(gName(id))); if (sc > bs) { bs = sc; best = { gid: id }; } });
+    if (best) return best;
+    gOrder.forEach(id => G[id].inner.querySelectorAll(':scope > .ctl-kline').forEach(k => { const sc = near(lc(k.textContent)); if (sc > bs) { bs = sc; best = { gid: id, sec: lc(k.textContent) }; } }));
+    return best;
+  }
+  function qOpen(which, btn) {
+    const gid = which ? which.gid || which : gOrder.find(id => G[id].name === opt.statusGroup || gName(id) === opt.statusGroup);
     if (!gid || !barEl) return;
+    if (qpop && !qpop.hidden) qClose();
+    qBtn = btn || barStatus; qSec = which && which.sec ? which.sec : null;
     closeTip(); closeEd(); if (editing) setEditing(false);
     qG = G[gid];
     if (!qpop) {
@@ -2188,16 +2312,22 @@ function createPanel(spec) {
       ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => qpop.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
       (opt.mount || document.body).appendChild(qpop);
     }
-    qpop.querySelector('b').textContent = gName(gid); qpop.setAttribute('aria-label', gName(gid));
+    const title = qSec ? [...qG.inner.querySelectorAll(':scope > .ctl-kline')].find(k => lc(k.textContent) === qSec) : null;
+    qpop.querySelector('b').textContent = title ? title.textContent : gName(gid); qpop.setAttribute('aria-label', qpop.querySelector('b').textContent);
+    if (title) {                                              // only that section: everything before it and from the next section on is set aside
+      let inSec = false;
+      [...qG.inner.children].forEach(c => { if (c.classList.contains('ctl-kline')) inSec = c === title; if (!inSec || c === title) c.classList.add('ctl-qskip'); });
+    }
     qFrom = qG.inner.parentNode; qpop.appendChild(qG.inner);
-    qpop.hidden = false; barStatus.setAttribute('aria-expanded', 'true');
+    qpop.hidden = false; if (qBtn) qBtn.setAttribute('aria-expanded', 'true');
     qPlace();
   }
   function qClose() {
     if (!qpop || qpop.hidden) return;
     closeTip(); closeEd();
+    if (qG) qG.inner.querySelectorAll('.ctl-qskip').forEach(c => c.classList.remove('ctl-qskip'));
     if (qFrom && qG) qFrom.appendChild(qG.inner);
-    qpop.hidden = true; barStatus.setAttribute('aria-expanded', 'false'); qG = null;
+    qpop.hidden = true; if (qBtn) qBtn.setAttribute('aria-expanded', 'false'); qG = null; qBtn = null; qSec = null;
   }
   function qPlace() {                                         // centred on the bar, on the side with more room
     if (!qpop || qpop.hidden) return;
@@ -2206,11 +2336,14 @@ function createPanel(spec) {
     if (b.top > window.innerHeight / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (window.innerHeight - b.top + 8) + 'px'; }
     else { qpop.style.bottom = 'auto'; qpop.style.top = (b.bottom + 8) + 'px'; }
   }
-  if (opt.statusGroup && barStatus) {
-    barStatus.addEventListener('click', () => (qpop && !qpop.hidden ? qClose() : qOpen()));
+  if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));
+  if (barEl) {
     window.addEventListener('resize', qPlace);
-    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !barStatus.contains(e.target)) qClose(); }, true);
+    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && barEl.contains(e.target))) qClose(); }, true);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && qpop && !qpop.hidden && !(e.target && e.target.closest && e.target.closest('.ctl-panel:not(.ctl-qpop)'))) { e.stopImmediatePropagation(); qClose(); } }, true);
+  }
+  function syncBarToggles() {                                 // on/off items on the bar: lit while on
+    for (const [b, a] of barToggles) { let on = false; try { on = !!a.on(api); } catch (e) {} if (b.__on !== on) { b.__on = on; b.setAttribute('aria-pressed', on ? 'true' : 'false'); } }
   }
 
   /* ------------------------------------------------ macros & scenes --- */
@@ -2505,7 +2638,7 @@ function createPanel(spec) {
   function renderScenes() {
     if (!SC.scList) return;
     SC.scList.innerHTML = '';
-    if (!SC.scenes.length) { SC.scList.appendChild(el('p', 'ctl-note', 'A scene keeps every value and LFO. Set the panel up, then Save scene; click a scene to morph there.')); return; }
+    if (!SC.scenes.length) return;                        // what scenes are: the group's (i)
     SC.scenes.forEach(s => {
       const row = el('div', 'ctl-view'), go = el('button', 'ctl-vgo');
       go.textContent = s.name; go.title = 'Morph to this scene. Double-click to rename.'; go.setAttribute('aria-pressed', SC.cur === s.id ? 'true' : 'false');
@@ -2573,7 +2706,7 @@ function createPanel(spec) {
     SC.slList.innerHTML = ''; SC.progress = null;
     SC.playBtn.textContent = SC.pl ? 'Stop' : 'Play';
     SC.playBtn.classList.toggle('ctl-on', !!SC.pl);
-    if (!SC.steps.length) { SC.slList.appendChild(el('p', 'ctl-note', SC.scenes.length < 2 ? 'Save two scenes or more, then add steps: the setlist morphs into each scene in turn and holds it.' : 'Add steps: each morphs into a scene and holds it.')); return; }
+    if (!SC.steps.length) return;                         // how the setlist works: the group's (i)
     const unit = values.__slunit === 'sec' ? 's' : 'bars', list = playable();
     SC.steps.forEach((st, i) => {
       const s = SC.scenes.find(x => x.id === st.scene), on = !!SC.pl && list[SC.pos] === st;
@@ -2723,7 +2856,11 @@ function createPanel(spec) {
     beats: () => beats,                                  // added for this page: the tempo clock LFOs use
     setLfo(k, cfg) { lfos[k] = Object.assign(lfoDefault(), cfg); persist(); renderLfoList(); syncAll(); },
     clearLfo(k) { delete lfos[k]; persist(); renderLfoList(); syncAll(); },
-    status(text) { (barStatus || statusEl).textContent = text || ''; },   // on the bar when there is one, else in the panel's header
+    status(text) {                                       // on the bar when there is one, else in the panel's header
+      if (barStatus && /^paused$/i.test(String(text || '').trim())) return;   // the play icon already says so: the readout keeps the frame rate
+      if (barStatus && !text && barStatus.textContent && barStatus.textContent !== '\u2013') return;
+      (barStatus || statusEl).textContent = text || '';
+    },   // on the bar when there is one, else in the panel's header
     barLabel(id, text) {                                     // an icon button takes the icon of that name, if there is one
       const b = barBtns[id]; if (!b) return;
       if (b.dataset.icon) { b.setAttribute('aria-label', text); b.title = text; const ic = iconOf(text); if (ic) b.innerHTML = ic; }
