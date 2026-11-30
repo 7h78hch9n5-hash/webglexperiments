@@ -336,10 +336,14 @@
           }) });
         }) });
       });
-      // third, after the kit's Presets and Scenes & macros: at the end it would sit past the edge of a long tab row
-      if (!CLEAN && !RENDER) opt.tabs.unshift(renderTab(actionNames));
+      if (!CLEAN && !RENDER) opt.tabs.push(renderTab(actionNames));                // always the last tab
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
+    delete opt.presetTabName;                              // the design system: the first tab is always Presets
+    if (!CLEAN && !RENDER) {                               // Record on the floating bar: starts and stops a take
+      opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat(opt.bar && opt.bar.length ? ['|'] : [],
+        [{ id: 'cfx-rec', label: 'Record', run: function () { toggleTake(panelRef); } }]);
+    }
     var userChange = opt.onChange;
     opt.onChange = function (k, v, def) {
       if (k.indexOf('cfx_') === 0) { if (panel) onCfx(k, v); return; }
@@ -393,6 +397,7 @@
     return { id: 'render', name: 'Render', groups: [
       { name: 'Canvas', id: 'cfx-canvas', open: true, rows: [
         { type: 'note', text: 'Give the picture a fixed size to work at and to export. It is shown scaled to fit beside the panel.' },
+        { type: 'custom', build: function (el, p) { aspectIcons(el, p); } },
         { k: 'cfx_aspect', type: 'chips', label: 'Aspect', value: savedSize.aspect || 'window',
           options: [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']],
           tip: 'The shape of the picture. Window follows the window as it is; Free lets width and height be anything.' },
@@ -424,6 +429,34 @@
         { type: 'custom', build: function (el) { noteEl = el; el.className = 'ctl-note cfx-msg'; } },
       ] },
     ] };
+  }
+
+  // Aspect as a row of shapes: each drawn in the knobs' thin line, the chosen one lit. It sets cfx_aspect,
+  // whose own selector row is hidden (it stays in the panel's values, so it is saved, undone and searchable).
+  var ASPECT_ICONS = [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']];
+  function aspectSvg(id) {
+    var r = ASPECTS[id], box = 22, w, h;
+    var svg = function (inner) { return '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'; };
+    if (r) {
+      if (r[0] >= r[1]) { w = box; h = box * r[1] / r[0]; } else { h = box; w = box * r[0] / r[1]; }
+      return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>');
+    }
+    if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
+    return svg('<path d="M4 9V4h5M19 4h5v5M24 19v5h-5M9 24H4v-5"/>');   // free: crop marks
+  }
+  function aspectIcons(el, p) {
+    el.className = 'cfx-aspects';
+    el.setAttribute('role', 'radiogroup'); el.setAttribute('aria-label', 'Aspect');
+    el.innerHTML = ASPECT_ICONS.map(function (a) {
+      return '<button type="button" class="cfx-aspect" data-a="' + a[0] + '" role="radio">' + aspectSvg(a[0]) + '<span>' + a[1] + '</span></button>';
+    }).join('');
+    var draw = function () {
+      var cur = p.values.cfx_aspect;
+      el.querySelectorAll('.cfx-aspect').forEach(function (b) { b.setAttribute('aria-checked', String(b.dataset.a === cur)); });
+    };
+    el.addEventListener('click', function (e) { var b = e.target.closest('.cfx-aspect'); if (b) p.set('cfx_aspect', b.dataset.a); });
+    p.on('change', function (k) { if (k === 'cfx_aspect') draw(); });
+    draw();
   }
 
   var takesEl = null, editsEl = null, noteEl = null, TAKES = [], SELECTED = null;
@@ -524,7 +557,8 @@
       REC.last = snap;
       var lf = JSON.stringify(p.lfos());
       if (lf !== REC.lfos) { REC.lfos = lf; REC.events.push([t, 'l', JSON.parse(lf)]); }
-      if (REC.btn) REC.btn.textContent = 'Stop take · ' + fmtT(t);
+      var lbl = fmtT(t);
+      if (lbl !== REC.shown) { REC.shown = lbl; if (REC.btn) REC.btn.textContent = 'Stop take · ' + lbl; try { p.barLabel('cfx-rec', 'Stop · ' + lbl); } catch (e) {} }
       if (t > 1800) toggleTake(p);                          // half an hour is plenty
     }
     if (EDITS.on && EDITS.last) {
@@ -546,12 +580,15 @@
       if (EDITS.on) p.set('cfx_edits', 'off');
       var t0 = now();
       REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()),
-        start: p.exportJson(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE) };
+        start: p.exportJson(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE), shown: '' };
+      if (REC.btn) REC.btn.textContent = 'Stop take · 0:00';
+      try { p.barLabel('cfx-rec', 'Stop · 0:00'); } catch (e) {}
       say('Recording. Everything you do is in the take until you stop it.');
       return;
     }
     var r = REC; REC = null;
     if (r.btn) r.btn.textContent = 'Record take';
+    try { p.barLabel('cfx-rec', 'Record'); } catch (e) {}
     var dur = r.t();
     if (dur < 0.5) { say('That take was too short to keep.'); return; }
     var take = { id: 't' + Date.now().toString(36), path: PATH, name: 'Take ' + (TAKES.length + 1), at: new Date().toISOString(), dur: dur,
@@ -840,6 +877,15 @@
     '.cfx-x{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:2px 6px;border-radius:6px;cursor:pointer}.cfx-x:hover{color:var(--ctl-ink);background:var(--ctl-section)}',
     '.cfx-link{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:4px 8px;text-align:left;cursor:pointer}.cfx-link:hover{color:var(--ctl-ink)}',
     '.cfx-empty{color:var(--ctl-dim);font-size:12px;padding:2px 8px}',
+    '.ctl-panel .ctl-row[data-k="cfx_aspect"]{display:none}',
+    '.ctl-panel .cfx-aspects{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;margin:4px 0 10px}',
+    '.ctl-panel .cfx-aspects .cfx-aspect{appearance:none;-webkit-appearance:none;border:0!important;background:none!important;box-shadow:none!important;height:auto!important;min-height:0!important;',
+    'display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 4px!important;margin:0;border-radius:var(--ctl-r-band,7px);',
+    'color:var(--ctl-dim);font:400 10px/1.2 var(--ctl-font)!important;letter-spacing:0;cursor:pointer;min-width:0;width:auto}',
+    '.ctl-panel .cfx-aspects .cfx-aspect:hover{background:var(--ctl-section)!important}',
+    '.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"]{color:var(--ctl-accent)}.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"] span{color:var(--ctl-ink)}',
+    '.ctl-panel .cfx-aspects .cfx-aspect:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:-2px}',
+    '.ctl-panel .cfx-aspects .cfx-aspect span{white-space:nowrap;color:var(--ctl-dim)}',
     '.cfx-msg{min-height:1em}',
     '.cfx-block{position:fixed;inset:0;z-index:2147483000;cursor:progress}',
     '.cfx-progress{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483001;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);',

@@ -40,6 +40,8 @@ The README explains the project for humans; this file is the working context.
     Canvas: Aspect × Resolution (short side) → width/height (locked to the aspect unless Free); Same look = short
     side drawn as 1080 (devicePixelRatio = short/1080). Export: Start fresh (default) or after a warm-up, and
     First press = one of the page's own actions (bar, shortcuts, button rows) just before frame 0.
+    Render is always the last tab; `presetTabName` is removed so the first tab is always Presets; a Record item
+    (id `cfx-rec`) is appended to every bar; Aspect is a row of shape icons (the cfx_aspect selector row is hidden).
     Tested in the sandbox on plasma-drift, particle-field (4K), spectrogram; WebGPU ones need the Mac Studio.
     Planned next: sound in takes and renders (Spectrogram first: analyse the recorded audio per frame, mux AAC).
   - `npm run kit` builds `kit/confluence.js` and `kit/confluence.css` from those. Experiments
