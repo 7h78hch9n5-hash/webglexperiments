@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build c72c5ce5cd). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 082f84d751). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -3143,7 +3143,8 @@ window.Confluence = { createPanel: window.createPanel };
           }) });
         }) });
       });
-      if (!CLEAN && !RENDER) opt.tabs.push(renderTab());
+      // third, after the kit's Presets and Scenes & macros: at the end it would sit past the edge of a long tab row
+      if (!CLEAN && !RENDER) opt.tabs.unshift(renderTab());
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     var userChange = opt.onChange;

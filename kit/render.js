@@ -327,7 +327,8 @@
           }) });
         }) });
       });
-      if (!CLEAN && !RENDER) opt.tabs.push(renderTab());
+      // third, after the kit's Presets and Scenes & macros: at the end it would sit past the edge of a long tab row
+      if (!CLEAN && !RENDER) opt.tabs.unshift(renderTab());
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     var userChange = opt.onChange;
