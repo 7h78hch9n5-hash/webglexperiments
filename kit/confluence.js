@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build c48bc75297). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build c72c5ce5cd). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -3515,7 +3515,8 @@ window.Confluence = { createPanel: window.createPanel };
 
     // 3. the encoder
     var W_ = job.w, H_ = job.h;
-    var bpp = { small: 0.05, good: 0.1, high: 0.2 }[job.quality] || 0.1;
+    // bits per pixel per frame: grainy, particle-heavy pictures need plenty (4K30 High ≈ 90 Mbps)
+    var bpp = { small: 0.08, good: 0.18, high: 0.35 }[job.quality] || 0.18;
     var bitrate = Math.round(Math.min(W_ * H_ * fps * bpp, 240e6));
     var mbps = Math.ceil(W_ / 16) * Math.ceil(H_ / 16) * fps;
     var levels = [[0x28, 245760], [0x2a, 522240], [0x32, 589824], [0x33, 983040], [0x34, 2073600], [0x3c, 4177920], [0x3d, 8355840], [0x3e, 16711680]];
