@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 9363f74323). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f19078d4fe). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -574,3 +574,17 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-sbtn:hover { background: rgba(255,255,255,.12); }
 .ctl-panel .ctl-sbtn:disabled { opacity: .3; cursor: default; }
 .ctl-kseg2.ctl-span3 .ctl-segbox { aspect-ratio: 3.2 / 1; } .ctl-kseg2.ctl-span4 .ctl-segbox { aspect-ratio: 4.3 / 1; }
+/* ---- lighter: smaller tabs and group headers; buttons without outlines ---- */
+.ctl-tabs { padding: 7px 12px 8px; gap: 2px; }
+.ctl-panel .ctl-tab { min-height: 26px; padding: 3px 10px; font-size: 12px; }
+.ctl-panel .ctl-ghead { min-height: 30px; padding: 0 12px; font-size: 12.5px; gap: 8px; }
+.ctl-panel .ctl-ghead svg { width: 12px; height: 12px; }
+.ctl-group { margin: 0 0 4px; }
+.ctl-group.ctl-hasinfo > .ctl-ghead { padding-right: 36px; }
+.ctl-panel .ctl-ginfo { right: 5px; top: 4px; width: 22px; height: 22px; }
+.ctl-panel .ctl-ginfo svg { width: 15px; height: 15px; }
+.ctl-panel button { border-color: transparent; background: rgba(255,255,255,.08); border-radius: 999px; min-height: 32px; padding: 6px 12px; }
+.ctl-panel button:hover { background: rgba(255,255,255,.13); }
+.ctl-panel .ctl-icon { border-color: transparent; background: transparent; border-radius: 999px; }
+.ctl-panel .ctl-icon:hover { background: rgba(255,255,255,.1); }
+.ctl-panel .ctl-btns .ctl-slplay.ctl-on, .ctl-panel .ctl-btns .ctl-edone { border-color: transparent; }
