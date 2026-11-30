@@ -177,7 +177,6 @@ const TABS = [
       { k: 'burnW', label: 'Burning edge width', min: .01, max: .4, step: .005, value: .07 },
       { k: 'burnRag', label: 'Burning edge raggedness', min: 0, max: .5, step: .005, value: .12 },
       { k: 'tearScale', label: 'Tatter size', min: .5, max: 12, step: .05, value: 3.2, format: v => (1 / v).toFixed(2) },
-      { type: 'buttons', buttons: [{ label: 'Clear', onClick: () => clearAll() }, { label: 'Pause', onClick: () => togglePause() }] },
       { type: 'note', text: 'Tap or click the black to start a membrane there. Drag to leave a trail of them. Space pauses, C clears.' },
     ] },
   ] },
@@ -206,7 +205,6 @@ const TABS = [
       { k: 'iters', label: 'Fold passes', min: 0, max: 4, step: 1, value: 1, lfo: false, tip: 'How many times the glass displaces its own lookup, as in the other Confluence pieces.' },
       { k: 'warp', label: 'Fold amount', min: 0, max: 1, step: .005, value: .35 },
       { k: 'seed', label: 'Pattern', min: 0, max: 60, step: 1, value: 7, lfo: false },
-      { type: 'buttons', buttons: [{ label: 'New pattern', onClick: newPattern }] },
     ] },
     { name: 'Dust', rows: [
       { k: 'dust', label: 'Dust', min: 0, max: 12, step: .02, value: 1.6, tip: 'A thin layer of glittering specks inside each membrane. The moving edge sheds them, so a fast-growing young membrane leaves the most and one that has stopped growing leaves none. They spiral in toward the centre, across the pupil too, and dim with age and at death exactly as the streaks do. At 0 there is no dust.' },
