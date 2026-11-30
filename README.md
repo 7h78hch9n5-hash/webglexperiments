@@ -102,19 +102,15 @@ What to expect:
 
 ## Glitch
 
-Every experiment gets a **Glitch** tab (just before Render) and a **Glitch** button on its bar, from the shared kit. The effects are drawn over the experiment's finished picture, so they work on any experiment and come out in renders.
+Every experiment gets a **Glitch** tab (just before Render) and a **Glitch** button on its bar. It is **Confluence Spectrogram's own glitch**, copied unchanged: the same cut engine, look and controls (Cuts, Build, Frame, Treatments, Stretch bars, Warp and smear, Rainbow, Texture, Colour, the Effects switches and Datamosh). It's drawn over the experiment's finished picture, so it works on any experiment and comes out in renders.
 
-- **Pads:** Cut, Tear, Datamosh, Stretch, Smear, Colour split, Negative, Warp. Tap a pad (or keys **1–8**) for one hit of *Length*; hold it to keep it going.
-- **The mix:** the bar's **Glitch** button (key **G**, or **0** where the experiment already uses G, as Spectrogram does) plays an effect picked by each effect's **In the mix** setting: Often, Sometimes, Rarely or Never.
-- **Feel:** Amount, Length and Safe flashing (on by default: at most three flashes a second, negatives softened, strobes slowed).
-- **Each effect has its own group:** In the mix, Strength, its own Length (0 = use Feel's), and its shape:
-  - Cut: frame size and shape, what goes inside and outside (as it is, crushed, negative, blue, held frame, bars, black, or any), edge, re-cut when held.
-  - Tear: slices, shift, how much tears, direction, flicker. Stretch: band size, direction, flicker.
-  - Smear: length, how many rows, rows, direction, flicker. Colour split: distance, angle, random angle, flicker.
-  - Datamosh: push, bleed, block refresh, stuck blocks, block size. Negative: strobe. Warp: depth, waves, speed, direction.
-- **Triggers:** "Glitch (mix)" and "Glitch: <effect>" are reactions, so a trigger can fire them on the beat, the bar or a scene event; "A glitch hits" is an event other things can react to (kicks, for example).
-- **Takes and renders:** glitches you play by hand are recorded with the effect and its exact variation, so a render shows what you played. Ones fired by triggers fire again in the render by themselves.
-- Spectrogram keeps its own Glitch tab too; the shared one is called **Glitch pads** there.
+- **Pads** (keys **1–8**): Cut, Slices, Bars, Smear, Colour split, Warp, Negative, Datamosh. Tap for a burst of cuts lasting *A tap lasts*; hold to keep cuts coming. Each pad makes sure its look is in the cuts it brings; the rest of each cut is rolled as usual. Datamosh only moshes.
+- **Glitch** on the bar (key **G**) fires a cut. **Glitch → On** (under Cuts) keeps it cutting all the time, as in Spectrogram, at the Rate, on the beat or on kicks; **Build** climbs through the stages.
+- **Kicks:** Spectrogram's kicks come from its sound. Here, add a Trigger whose reaction is **Glitch kick** (e.g. on every beat); **Glitch cut** and **Datamosh** are reactions too, and **A glitch cut** is an event.
+- **Takes and renders:** every cut is recorded with its seed (and every mosh), so a render shows exactly the cuts you saw.
+- Not carried over: Mosaic & panels (tied to Spectrogram's tracking layer). Spectrogram itself keeps its original glitch and gets no second one.
+- Control names carry a `gx_` prefix (`gx_glon`…), so they never clash with an experiment's own.
+- `scripts/glitch-port/port.py` rebuilds `kit/glitch.js` from Spectrogram's file: after changing Spectrogram's glitch, run `python3 scripts/glitch-port/port.py && npm run kit`.
 
 ## Thumbnails
 

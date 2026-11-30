@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""
+Rebuilds kit/glitch.js from Confluence Spectrogram's own glitch (experiments/spectrogram/index.html):
+its shader, cut engine, controls, Effects switches and Datamosh controls are copied unchanged, every
+control key gets a gx_ prefix, and they are joined into glitch.template.js (pads, takes, the layer).
+
+    python3 scripts/glitch-port/port.py && npm run kit
+
+Run it after changing Spectrogram's glitch, to bring the change to every experiment.
+"""
+import re, sys
+import os
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+L = open(os.path.join(ROOT, 'experiments/spectrogram/index.html')).read().split('\n')
+def lines(a, b): return '\n'.join(L[a-1:b])          # 1-based, inclusive
+def find(pat, start=1):
+    for i in range(start-1, len(L)):
+        if re.search(pat, L[i]): return i+1
+    raise SystemExit('not found: ' + pat)
+
+# ---- pieces, found by their first lines
+fs_g0 = find(r'^const FS_GLITCH = `'); fs_g1 = find(r'`;\s*$', fs_g0 + 1)
+fs_glitch = lines(fs_g0, fs_g1)
+fx0 = find(r'^const FS_LUMB = `'); fx1 = find(r'^const FS_MIXT = `'); fx2 = find(r'`;\s*$', fx1)
+mosh_shaders = lines(fx0, fx2)
+gfx0 = find(r'^const GFX = \['); gfx1 = find(r'^\];', gfx0)
+gfx_entries = [l for l in L[gfx0:gfx1-1]]
+gfx_glitch = [l for l in gfx_entries if re.findall(r"\['(\w+)'", l) and all(k.startswith('gl') for k in re.findall(r"'(\w+)'", l.split(']]')[0].split('}, [')[-1]) if k)]
+eng0 = find(r'^const Glitch = \(\(\) => \{'); eng1 = find(r'^\}\)\(\);', eng0)
+engine = lines(eng0, eng1)
+tab0 = find(r'^const GLITCH_TAB = '); tab1 = find(r'^\] \};', tab0)
+tab = lines(tab0, tab1)
+dm0 = find(r'^const DM_GROUP = '); dm1 = find(r'^\] \};', dm0)
+dm_group = lines(dm0, dm1)
+dmp0 = find(r'^function dmPass\('); dmp1 = find(r'^\}', dmp0 + 1)
+dm_pass = lines(dmp0, dmp1)
+helpers = '\n'.join([L[find(r'^function hexRGB\(')-1], L[find(r'^const pct = ')-1], L[find(r'^const sub = ')-1], L[find(r'^const sl = ')-1],
+                     L[find(r'^const ch = ')-1], L[find(r'^const f2 = ')-1], L[find(r'^const offOr = ')-1]])
+gfxmask = lines(find(r'^function gfxMask\('), find(r'^function gfxMask\(') + 4)
+gfxset = L[find(r'^function gfxSetAll\(')-1]
+gfxgroup = lines(find(r'^const GFX_GROUP = '), find(r'^\] \};', find(r'^const GFX_GROUP = ')))
+
+# ---- the tab: drop Spectrogram-only groups (Mosaic & panels), and its GFX/DM group references
+tab = tab.replace('    GFX_GROUP,\n    DM_GROUP,\n', '    GFX_GROUP,\n    DM_GROUP,\n')
+m0 = tab.index("    { name: 'Mosaic & panels'"); m1 = tab.index("    { name: 'Colour'")
+tab = tab[:m0] + tab[m1:]
+
+# ---- rename every glitch control key: gx_ in front (keeps clear of the experiments' own names)
+keys = set(re.findall(r"(?:sl|ch)\('((?:gl|dm)\w+)'", tab + dm_group))
+keys |= set(re.findall(r"k: '((?:gl|dm)\w+)'", tab + dm_group))
+keys |= set(re.findall(r"\b((?:gl)\w+): 0", '\n'.join(gfx_glitch)))
+keys.discard('glReset')
+def ren(s):
+    for k in sorted(keys, key=len, reverse=True):
+        s = re.sub(r"(?<![\w.])'" + k + r"'", "'gx_" + k + "'", s)          # 'glon'
+        s = re.sub(r"(?<=[PQ]\.)" + k + r"\b", 'gx_' + k, s)                 # P.glon, Q.glwneg
+        s = re.sub(r"(?<![\w.'])" + k + r"(?=: )", 'gx_' + k, s)            # { gledge: 0 }
+    return s
+engine, tab, dm_group, dm_pass = ren(engine), ren(tab), ren(dm_group), ren(dm_pass)
+gfx_glitch = [ren(l) for l in gfx_glitch]
+d = {'fs_glitch': fs_glitch, 'gfx': gfx_glitch, 'engine': engine, 'tab': tab, 'dm_group': dm_group, 'helpers': helpers, 'gfxmask': gfxmask, 'gfxset': gfxset, 'gfxgroup': gfxgroup}
+print('copied: shader', fs_g1 - fs_g0 + 1, 'lines; engine', eng1 - eng0 + 1, '; tab', tab.count('\n'), '; dm', dm_group.count('\n'), '; keys', len(keys), '; gfx entries', len(gfx_glitch))
+
+# ---- join the pieces to the template: the only edits to Spectrogram's code are marked [gallery]
+t = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'glitch.template.js')).read()
+eng = d['engine']
+def rep(s, a, b):
+    assert s.count(a) == 1, ('Spectrogram changed here, update port.py:', a[:80]); return s.replace(a, b)
+eng = rep(eng, "  const R = Math.random;", "  const R = () => rng();                                          // [gallery] each cut's own seeded randomness")
+eng = rep(eng, "    if (P.gx_glon !== 'on') { S.idx = null; return null; }", "    if (P.gx_glon !== 'on' && !G.active()) { S.idx = null; return null; }   // [gallery] or while a pad, key or burst plays")
+eng = rep(eng, """    if (P.gx_glfreeze !== 'on' && (S.force || !S.cut || (step && R() >= P.gx_glhold))) {
+      let c = make(PI);""", """    // [gallery] rendering a take: its cuts come from the take, seeds and all; otherwise each new cut is seeded (and recorded)
+    const want = G.replaying() ? G.takeCut() : (P.gx_glfreeze !== 'on' && (S.force || !S.cut || (step && Math.random() >= P.gx_glhold)));
+    if (want) {
+      G.seedCut(want);
+      let c = G.after(make(G.feature(PI)));""")
+eng = rep(eng, "          for (let k = 0; k < 6 && bright(c); k++) c = make(PI);", "          for (let k = 0; k < 6 && bright(c); k++) c = G.after(make(G.feature(PI)));")
+eng = rep(eng, "      S.cut = c; grab = c.grab; S.force = false; panel.trigger('glitch');", "      S.cut = c; grab = c.grab; S.force = false; G.cutMade();")
+eng = rep(eng, "    const c = S.cut, u = S.u,", "    if (!S.cut) return null;                                         // [gallery] nothing cut yet\n    const c = S.cut, u = S.u,")
+eng = rep(eng, "    kick(P) { if (P.gx_glon !== 'on' || P.gx_glsync !== 'kick') return;", "    kick(P) { if (P.gx_glsync !== 'kick') return;")
+indent = lambda s: '\n'.join(('  ' + l if l.strip() else l) for l in s.split('\n'))
+tab = rep(d['tab'], "const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [", "const glReset = (p) => GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k && r.k !== 'gx_tap') p.set(r.k, r.value); if (r.colors) r.colors.forEach((c) => p.set(c.k, c.value)); }));\nconst GLITCH_TAB = { id: 'cfx-glitch', name: 'Glitch', groups: [")
+dm = rep(d['dm_group'], "[['kick', 'On kicks'], ['cut', 'On camera cuts'], ['always', 'Always'], ['hand', 'By hand (M)']]", "[['kick', 'On kicks'], ['cut', 'On glitch cuts'], ['always', 'Always'], ['hand', 'By hand (8)']]")
+dm = re.sub(r"(\{ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion, melting into the next shot\.)[^']*'",
+            r"\1 Best with motion. Kicks come from a trigger whose reaction is Glitch kick; the Datamosh pad (8) moshes by hand.'", dm)
+for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
+             ('GFXGROUP', indent(d['gfxgroup'])), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab))]:
+    t = t.replace('/*@@' + k + '@@*/', v)
+assert '@@' not in t
+open(os.path.join(ROOT, 'kit', 'glitch.js'), 'w').write(t)
+print('kit/glitch.js written. Now: npm run kit')

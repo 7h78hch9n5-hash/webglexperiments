@@ -762,6 +762,7 @@
       var a = realNow(); await sleep(16); vt += realNow() - a; runTimers();
     }
     // 2. the settings the take started from, then the export edits on top
+    C.render.take = job.take ? job.take.events : null;  // other layers (glitch.js) replay from it
     if (job.start) panel.importJson(job.start);
     var edits = job.edits || {};
     if (job.start && job.start.values && 'autores' in job.start.values && !('autores' in edits)) edits.autores = 'off';  // a render must not lower its own resolution
