@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 64d15e100a). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 7e6c777619). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -909,3 +909,8 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-hist-head > span { flex: 1; font-family: var(--cs-mono); font-size: 9.5px; color: var(--cs-faint); }
 .ctl-panel[data-sec="history"] .ctl-hist { margin: 0; padding: 0; }
 @media (max-width: 819px) { .ctl-kline:has(+ .ctl-keysfoot) { display: none; } .cs-rail { margin: 2px 12px 4px; padding: 4px; } .ctl-panel .cs-rb { width: 36px; height: 32px; min-height: 32px; } }
+/* no name in the panel: the header is the section and frame rate, and the icons */
+.ctl-htitle b { display: none; }
+.ctl-htitle small { margin: 0; font-size: 12px; color: var(--ctl-dim); }
+.ctl-panel .ctl-head { padding-top: 12px; padding-bottom: 4px; align-items: center; }
+@media (max-width: 819px) { .ctl-panel .ctl-head { padding-top: 6px; } }
