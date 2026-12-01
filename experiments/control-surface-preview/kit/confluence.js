@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build df2a081843). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build b931d052a0). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -1168,8 +1168,53 @@ function createPanel(spec) {
   seed('__tempo', opt.tempo);
   defs.__tempo = { k: '__tempo', label: 'Tempo', min: 40, max: 220, step: 1, lfo: false, format: v => v.toFixed(0) + ' BPM' };
 
+  /* [surface] two sections of their own on the rail: Pointer (what the mouse or a finger does) and Events (kicks, shockwaves,
+     tempo, LFOs, triggers). What goes there: groups called Pointer, Touch or Mouse; a tab called Events; groups or rows with
+     area: 'pointer' or 'events'; keys and 'g:Group name's listed in opt.areas = { pointer: [...], events: [...] }. A pointer
+     row that moves on its own joins the Pointer group, under a line naming the group it came from. Group ids stay the same. */
+  const viewsTab = opt.lfoTab;
+  if (Array.isArray(opt.tabs) && opt.areas !== false) {
+    const A = opt.areas || {}, inA = (a, x) => (A[a] || []).includes(x);
+    const gArea = g => g.area || (inA('pointer', 'g:' + g.name) ? 'pointer' : inA('events', 'g:' + g.name) ? 'events'
+      : /^(pointer|touch|mouse)$/i.test(String(g.name || '').trim()) ? 'pointer' : null);
+    const rArea = r => r && (r.area || (r.k && (inA('pointer', r.k) ? 'pointer' : inA('events', r.k) ? 'events' : null)));
+    const tabs = opt.tabs.map(t => Object.assign({}, t, { groups: (t.groups || []).slice() }));
+    let ev = tabs.find(t => t.id === 'events' || /^events$/i.test(String(t.name || '').trim()));
+    const evNew = !ev; if (evNew) ev = { id: 'events', name: 'Events', groups: [] };
+    let pg = null; const pgs = [], loose = [], evIn = [];
+    tabs.forEach(t => {
+      const keep = [];
+      t.groups.forEach(g => {
+        if (g.builtIn === 'lfo' || g.builtIn === 'triggers') return;              // they go at the end of Events
+        if (g.builtIn) { keep.push(g); return; }
+        const gg = Object.assign({}, g, { __gid: t.id + '/' + (g.id || slug(g.name)) });
+        const a = gArea(g);
+        if (a !== 'pointer') {                                                    // rows that belong with the pointer leave
+          const rs = g.rows || [], out = rs.filter(r => rArea(r) === 'pointer');
+          if (out.length) { gg.rows = rs.filter(r => !out.includes(r)); loose.push({ from: g.name, rows: out }); }
+        }
+        if (a === 'pointer') { if (!pg) pg = gg; else pgs.push(gg); }
+        else if (a === 'events' && t !== ev) evIn.push(gg);
+        else keep.push(gg);
+      });
+      t.groups = keep;
+    });
+    ev.groups = evIn.concat(ev.groups);
+    if (loose.length) {
+      const band = !!pg || loose.length > 1;
+      if (!pg) pg = { id: 'pointer', name: 'Pointer', __gid: 'pointer/pointer', rows: [] };
+      pg.rows = (pg.rows || []).slice();
+      loose.forEach(l => { if (band) pg.rows.push({ type: 'sub', text: l.from }); pg.rows.push(...l.rows); });
+    }
+    if (opt.lfo !== false) ev.groups.push({ builtIn: 'lfo' }, { builtIn: 'triggers' });
+    const out = tabs.filter(t => t === ev || t.groups.length);
+    if (pg) out.push({ id: 'pointer', name: 'Pointer', groups: [pg].concat(pgs) });
+    if (evNew && ev.groups.length) out.push(ev);
+    opt.tabs = out;
+  }
+
   layout = normLayout(saved.layout);
-  camViews = Array.isArray(saved.views) ? saved.views.filter(v => v && v.id && v.view) : [];
+  camViews =Array.isArray(saved.views) ? saved.views.filter(v => v && v.id && v.view) : [];
   const builtInAt = {};                                  // { builtIn: 'lfo' } in a tab: where that group goes
   (opt.tabs || []).forEach(t => {
     const pane = addTab(t.id, t.name);
@@ -1179,7 +1224,7 @@ function createPanel(spec) {
       const count = (g.rows || []).filter(r => r.k && !r.type).length;
       const open = g.name in openState ? openState[g.name] === true : !!g.open;   // collapsed unless the group says open: true; then as the viewer left it
       const inner = addGroup(pane, g.name, count, open);
-      let gid = t.id + '/' + (g.id || slug(g.name)); while (G[gid]) gid += '_';
+      let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
@@ -1197,6 +1242,7 @@ function createPanel(spec) {
     const builtIn = (opt.presets || []).length > 0;
     const inner = el('div', 'ctl-inner ctl-presets'); pane.appendChild(inner);
     if (builtIn) {
+      inner.appendChild(el('div', 'ctl-kline', 'Built in'));      // [surface] a heading like Yours
       presetChips = el('div', 'ctl-plist');
       opt.presets.forEach(p => presetChips.appendChild(presetItem(p.name, p.desc, () => applyPreset(p.name))));
       inner.appendChild(presetChips);
@@ -1270,7 +1316,7 @@ function createPanel(spec) {
 
   /* tempo + LFO group, at the end of the last tab */
   if (opt.lfo !== false && tabIds.length) {
-    const pane = panes[opt.lfoTab || tabIds[tabIds.length - 1]];
+    const pane = panes[opt.lfoTab] || panes[tabIds[tabIds.length - 1]];
     const open = openState['Tempo & LFOs'] === true;
     const inner = addGroup(pane, 'Tempo & LFOs', 1, open);
     placeBuiltIn('lfo', '__lfo', inner, 'Tempo & LFOs', pane);
@@ -2418,7 +2464,7 @@ function createPanel(spec) {
     });
   }
   if (CAM) {
-    const tabId = panes[CAM.tab] ? CAM.tab : panes[opt.lfoTab] ? opt.lfoTab : ORIG.tabs[ORIG.tabs.length - 1];
+    const tabId = panes[CAM.tab] ? CAM.tab : panes[viewsTab] ? viewsTab : ORIG.tabs[ORIG.tabs.length - 1];
     const pane = panes[tabId];
     if (pane) {
       const vin = addGroup(pane, 'Views', 0, openState['Views'] !== false), sec = vin.closest('.ctl-group');
@@ -3002,7 +3048,7 @@ function createPanel(spec) {
     return true;
   }
 
-  /* [surface] the black rail: Search, Presets, Engine, Audio, Macro, FX, Post, Render and, at the foot, History. Each section
+  /* [surface] the black rail: Search, Presets, Engine, Audio, Pointer, Events, Macro, FX, Post, Render and, at the foot, History. Each section
      holds one or more of the panel's tabs; with more than one, their names are a strip that stays put while the rest scrolls */
   {
     const S = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
@@ -3011,17 +3057,20 @@ function createPanel(spec) {
       presets: S('<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>'),
       engine: S('<path d="M4 7h9M18 7h2M4 17h4M13 17h7"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="10.5" cy="17" r="2.2"/>'),
       audio: S('<path d="M4 10v4h4l5 4V6L8 10Z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>'),
+      pointer: S('<path d="M6 3.5l12 7-5.2 1.4 3 5.6-2.6 1.4-3-5.6L6 17Z"/>'),
+      events: S('<path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12L13 3Z"/>'),
       macro: S('<circle cx="12" cy="12" r="7.5"/><path d="M12 12l3.5-3.5"/><path d="M12 4.5v1.5M19.5 12H18M6 12H4.5"/>'),
       fx: S('<path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8L18 15Z"/>'),
       post: S('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/>'),
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Audio', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Audio', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
     const secOf = id => {
       if (id === 'presets') return 'presets';
       if (id === '__scenes') return 'macro';
       if (id === 'render') return 'render';
+      if (id === 'pointer' || id === 'events') return id;
       const n = (id + ' ' + ((ORIG.names && ORIG.names['t:' + id]) || (tabBtnOf(id) || {}).textContent || '')).toLowerCase();
       if (/glitch|cfx|track/.test(n)) return 'fx';
       if (/sound|audio/.test(n)) return 'audio';
@@ -3173,6 +3222,19 @@ function createPanel(spec) {
       if (g.sec.classList.contains('cs-when-off') !== gOff) { g.sec.classList.toggle('cs-when-off', gOff); changed = true; }
     });
     if (changed) { if (shapeQ) cancelAnimationFrame(shapeQ); shape(); }
+    soloOpen();
+  }
+  /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a
+     group becomes the only one, it opens. Closing it by hand is kept until that changes. */
+  const soloSeen = new WeakMap();
+  function soloOpen() {
+    if (editing || root.classList.contains('ctl-searching')) return;
+    Object.keys(panes).forEach(t => {
+      const pn = panes[t], vis = [...pn.children].filter(c => c.classList.contains('ctl-group') && !c.classList.contains('cs-when-off') && !c.hidden);
+      const one = vis.length === 1 ? vis[0] : null;
+      if (one && soloSeen.get(pn) !== one && !one.classList.contains('ctl-open')) setOpen(one, one.__name, true);
+      soloSeen.set(pn, one);
+    });
   }
   /* [surface] dial or slider, chosen per control in edit mode; kept in this browser with the experiment's settings */
   const KIND_KEY = 'cs-kind:' + (opt.storageKey || location.pathname);

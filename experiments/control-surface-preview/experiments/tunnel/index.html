@@ -23,12 +23,12 @@
   .ctl-panel:not(.show-all) .ctl-group.is-empty { display: none; }
   .ctl-showall[aria-pressed="true"] { color: var(--ctl-accent); }
 </style>
-<link rel="stylesheet" href="../../kit/confluence.css?b=df2a081843">
+<link rel="stylesheet" href="../../kit/confluence.css?b=b931d052a0">
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="error"></div>
-<script src="../../kit/confluence.js?b=df2a081843"></script>
+<script src="../../kit/confluence.js?b=b931d052a0"></script>
 <script>
 'use strict';
 /* =============================================================================================
@@ -1046,7 +1046,7 @@ function buildPanel() {
   const tabs = TABS_OF.map(([id, name, gs]) => ({ id, name, groups: gs.map((n) => { const g = byName[n];
     return { name: g.name, rows: (g.note ? [{ type: 'note', text: g.note }] : []).concat(g.rows.map(rowDef)) }; }) }));
   panel = createPanel({
-    title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks',
+    title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks', areas: { pointer: ['shkclick'], events: ['g:Shockwaves'] },
     presets: Object.keys(PRESETS).map((name) => ({ name, desc: PRESET_DESC[name] || '', values: PRESETS[name] })),
     shortcuts: { ' ': { label: 'Pause', run: () => togglePause() }, s: { label: 'Shockwave', run: () => fireShock() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|', { label: 'Shockwave', run: () => fireShock(), key: 'S' }],

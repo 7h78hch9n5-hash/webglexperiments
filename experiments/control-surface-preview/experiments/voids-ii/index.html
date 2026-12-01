@@ -15,12 +15,12 @@
   #err { position: fixed; inset: 0; z-index: 20; display: none; place-items: center; padding: 24px; color: var(--msg); background: rgba(0,0,0,.72);
          text-align: center; font: 15px/1.5 -apple-system, system-ui, sans-serif; text-wrap: balance; }
 </style>
-<link rel="stylesheet" href="../../kit/confluence.css?b=df2a081843">
+<link rel="stylesheet" href="../../kit/confluence.css?b=b931d052a0">
 </head>
 <body>
 <canvas id="c" aria-label="A dark canvas where puffs of particles burst and swell into lobed clouds. Tap to set one off; drag to push them."></canvas>
 <div id="err" role="alert"></div>
-<script src="../../kit/confluence.js?b=df2a081843"></script>
+<script src="../../kit/confluence.js?b=b931d052a0"></script>
 <script>
 /* ============================================================== app.js
    Confluence Voids: Confluence Particles 3D, with a field of dust that voids open in.
@@ -702,7 +702,7 @@ const panel = Confluence.createPanel({
   events: [['open', 'A void opens'], ['jump', 'Voids jump'], ['puff', 'Puff'], ['kick', 'Kick'], ['shock', 'Shockwave'], ['burst', 'Burst'], ['ripple', 'Ripple'], ['bolt', 'Lightning'], ['cut', 'Camera cut']],
   reactions: ['jump', 'clear', 'kick', 'shock', 'burst', 'ripple', 'bolt', 'cut', 'home', 'reset'].map(id => [id, ACTIONS[id][0], ACTIONS[id][1]]),
   isPaused: () => paused,
-  title: 'Confluence Voids II', storageKey: 'confluence-voids-2-1', tempo: 96, presets: PRESETS, exportName: 'confluence-voids', tabs: TABS, lfoTab: 'motion', keep: QUALITY,
+  title: 'Confluence Voids II', storageKey: 'confluence-voids-2-1', tempo: 96, presets: PRESETS, exportName: 'confluence-voids', tabs: TABS, lfoTab: 'motion', areas: { pointer: ['evtap', 'cpar'] }, keep: QUALITY,
   start: narrow ? 'closed' : 'open',     // on a phone the sheet would cover the canvas, so it starts tucked away
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, c: { label: 'Clear', run: () => clearAll() }, k: { label: 'Kick', run: () => fireKick() }, l: { label: 'Lightning', run: () => fireBolt() }, p: { label: 'Puff', run: () => puffHome() }, j: { label: 'Jump', run: () => voidJump(true) } },
 });
