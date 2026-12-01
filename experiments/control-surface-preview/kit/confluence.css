@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 336f91fc04). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build b1bef1b699). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -993,3 +993,4 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-cambtn { background: var(--th-bar); color: var(--th-bar-ink); border-color: transparent; box-shadow: 0 8px 20px rgba(0,0,0,.28); }
 .ctl-cambtn:hover { background: var(--th-bar); filter: brightness(1.15); }
 .ctl-cambtn.ctl-on { background: var(--th-sel); color: var(--th-sel-ink); border-color: transparent; }
+.ctl-panel .ctl-field::placeholder { color: var(--th-dim); opacity: .75; }
