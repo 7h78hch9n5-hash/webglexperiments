@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build f0564f9ab0). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 4b2778c1a5). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -308,7 +308,12 @@ function createPanel(spec) {
       '<button class="ctl-io ctl-import" title="Import settings from a .json file">Import</button>' +
       '<button class="ctl-io ctl-copy" title="Copy settings as JSON">Copy JSON</button></div>';
   const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
-  let scrollBox = body; const CS = {};                     // [surface] what scrolls (the whole column), and the rail's hooks
+  let scrollBox = body; const CS = {};
+  /* [quiet] a quieter look (opt.quiet): values as marks (a circle that grows, a line that tilts, the number itself), the rest as
+     a name and a short bar, choices as words, tabs and sections as words between slashes. opt.quiet = { hero: [keys shown large],
+     line: [keys drawn as a tilting line], value: [keys shown as their number] }. Without hero keys every knob is a bar. */
+  const QS = opt.quiet ? Object.assign({ hero: [], line: [], value: [] }, opt.quiet === true ? {} : opt.quiet) : null;
+  if (QS) root.classList.add('qs');                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
@@ -322,7 +327,7 @@ function createPanel(spec) {
       const kinds = kindStore(), kOf = c => { const r = c.closest('.ctl-krow'); return r && r.dataset.k ? kinds[r.dataset.k] : null; };
       const auto = cs.filter(c => !kOf(c));                 // a dial or slider chosen in edit mode stays; the rest follow the rule
       cs.forEach(c => { const want = kOf(c); const n = auto.indexOf(c);
-        c.classList.toggle('ctl-slide', want ? want === 'slider' : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
+        c.classList.toggle('ctl-slide', want ? want === 'slider' : QS ? !c.dataset.hero : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
         c.classList.toggle('cs-kind-set', !!want); });
     });
     if (typeof drawMarks === 'function') drawMarks();
@@ -519,6 +524,7 @@ function createPanel(spec) {
         fill.setAttribute('d', karc(KN.R, Math.min(a, a0) - .01, Math.max(a, a0) + .01));
       }
       const t = o.fmt(v);
+      cell.style.setProperty('--pv', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)).toFixed(4));   // [quiet]
       cell.style.setProperty('--p', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)) * 100 + '%');   // [surface]
       { const n = neutralOf(o); cell.style.setProperty('--z', (n == null ? 0 : clamp((n - o.min) / span, 0, 1)) * 100 + '%'); }
       out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7); out.classList.toggle('ctl-kmid', t.length > 5);   // [surface]
@@ -670,7 +676,7 @@ function createPanel(spec) {
   /* two or three short options: one pill split between them, the chosen one lit. Two cells wide, its name underneath */
   function makeSeg(o, name) {
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);
-    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : ''));
+    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : '') + (o.opts.length > 3 || chars > 30 ? ' qs-many' : ' qs-few'));
     cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup" aria-label="' + name + '"></div></div>' + klabel(o);
     const box = cell.querySelector('.ctl-seg');
     const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
@@ -718,6 +724,7 @@ function createPanel(spec) {
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
+    if (QS && QS.hero.includes(k)) { kn.cell.dataset.hero = '1'; kn.cell.dataset.glyph = QS.line.includes(k) ? 'line' : QS.value.includes(k) ? 'value' : 'circle'; }   // [quiet]
     if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); kn.lbl.addEventListener('click', () => toggleTip(kn.lbl, tip, kn.cell)); }
     const rec = { type: 'slider', def, inp: kn.inp, out: kn.out, fmt, row, cell: kn.cell, paint: kn.paint, markD: kn.markD, mark: kn.mark, lbtn: kn.seg, ed: null };
     rows[k] = rec;
@@ -924,7 +931,7 @@ function createPanel(spec) {
           const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
           const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
         }
-      }
+      } else if (QS && r.cell) r.cell.classList.toggle('ctl-lfoon', !!(lfoOn(k) && lfos[k] && lfos[k].on));   // [quiet] the triangles round a mark
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));
     }
@@ -3222,7 +3229,35 @@ function createPanel(spec) {
       if (g.sec.classList.contains('cs-when-off') !== gOff) { g.sec.classList.toggle('cs-when-off', gOff); changed = true; }
     });
     if (changed) { if (shapeQ) cancelAnimationFrame(shapeQ); shape(); }
-    soloOpen();
+    soloOpen(); qsSubs();
+  }
+  /* [quiet] a group with section lines shows one section at a time, picked by name in a row of words above it:
+     "Voids / Where / Life". The first word is the part before the first line, named after the group */
+  const qsPick = {};
+  function qsSubs() {
+    if (!QS) return;
+    const all = editing || root.classList.contains('ctl-searching');
+    gOrder.forEach(gid => {
+      const g = G[gid]; if (!g || g.fixed || !g.inner) return;
+      const inner = g.inner, kids = [...inner.children];
+      let bar = g.sec.querySelector(':scope .qs-subs');
+      kids.forEach(c => c.classList.remove('qs-hide'));
+      const lines = kids.filter(c => c.classList.contains('ctl-kline') && !c.classList.contains('cs-when-off'));
+      if (all || !lines.length) { if (bar) bar.hidden = true; return; }
+      const segs = [{ name: gName(gid), nodes: [] }];
+      kids.forEach(c => { if (lines.includes(c)) segs.push({ name: c.textContent, nodes: [c] }); else segs[segs.length - 1].nodes.push(c); });
+      const has = sg => sg.nodes.some(n => !n.classList.contains('ctl-kline') && !n.classList.contains('ctl-gdesc') && !n.classList.contains('cs-when-off') && !n.hidden
+        && (!n.classList.contains('ctl-knobs') || [...n.children].some(r => !r.classList.contains('cs-when-off') && !r.hidden && !r.classList.contains('ctl-tip') && !r.classList.contains('ctl-lfo-ed'))));
+      const shown = segs.filter((sg, i) => i === 0 ? has(sg) : true);
+      if (shown.length < 2) { if (bar) bar.hidden = true; return; }
+      let pick = Math.min(qsPick[gid] || 0, shown.length - 1);
+      if (!bar) { bar = el('div', 'qs-subs'); inner.parentElement.insertBefore(bar, inner); }
+      bar.hidden = false; bar.replaceChildren();
+      shown.forEach((sg, i) => { const b = el('button', null, esc(sg.name)); b.setAttribute('aria-pressed', i === pick ? 'true' : 'false');
+        b.addEventListener('click', () => { qsPick[gid] = i; qsSubs(); }); bar.appendChild(b); });
+      shown.forEach((sg, i) => { if (i !== pick) sg.nodes.forEach(n => { if (!n.classList.contains('ctl-gdesc')) n.classList.add('qs-hide'); }); });
+      shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) n.classList.add('qs-hide'); });
+    });
   }
   /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a
      group becomes the only one, it opens. Closing it by hand is kept until that changes. */

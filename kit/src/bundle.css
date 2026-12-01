@@ -1209,3 +1209,97 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   .ctl-panel .ctl-kcell:not(.ctl-lfo-ed *):hover, .ctl-panel .ctl-kcell:not(.ctl-lfo-ed *):focus-within,
   .ctl-panel .ctl-kcell:not(.ctl-lfo-ed *):active, .ctl-panel.ctl-editing .ctl-kcell { opacity: 1; }
 }
+
+/* ======================================================================
+   [quiet] a quieter look, for experiments with opt.quiet. Values as marks, names and short bars, choices as words,
+   tabs and sections as words between slashes. Few lines, one font in normal case, two sizes. Colours stay the theme's.
+   ====================================================================== */
+.ctl-panel.qs { --qs-dim: color-mix(in srgb, var(--th-ink) 40%, transparent); --qs-faint: color-mix(in srgb, var(--th-ink) 22%, transparent); }
+/* tabs: words between slashes, the chosen one bright */
+.ctl-panel.qs .ctl-tabs { gap: 0; column-gap: 0; padding: 16px var(--ctl-pad) 14px; border-bottom: 1px solid color-mix(in srgb, var(--th-ink) 10%, transparent); }
+.ctl-panel.qs .ctl-tab, .ctl-panel.qs .ctl-tab:hover, .ctl-panel.qs .ctl-tab[aria-selected="true"], .ctl-panel.qs .ctl-tab[aria-selected="true"]:hover {
+  height: auto; min-height: 0; padding: 0; font-size: 15px; font-weight: 400; background: none; box-shadow: none; color: var(--qs-dim); font-stretch: 100%; }
+.ctl-panel.qs .ctl-tab:hover { color: color-mix(in srgb, var(--th-ink) 70%, transparent); }
+.ctl-panel.qs .ctl-tab[aria-selected="true"] { color: var(--th-ink); }
+.ctl-panel.qs .ctl-tab[aria-selected="true"]::after { display: none; }
+.ctl-panel.qs .ctl-tab:not(.cs-off) ~ .ctl-tab:not(.cs-off)::before { content: '/'; margin: 0 8px; color: var(--qs-faint); }
+/* groups: a name, no weight change, a hairline between */
+.ctl-panel.qs .ctl-ghead, .ctl-panel.qs .ctl-ghead:hover { font-size: 15px; font-weight: 400; min-height: 50px; }
+.ctl-panel.qs .ctl-group:not(.ctl-open) > .ctl-ghead { font-weight: 400; color: var(--qs-dim); }
+/* sections of a group: words between slashes above it */
+.ctl-panel .qs-subs { display: flex; flex-wrap: wrap; align-items: baseline; padding: 0 0 16px; }
+.ctl-panel .qs-subs[hidden] { display: none; }
+.ctl-panel .qs-subs button, .ctl-panel .qs-subs button:hover { min-height: 0; height: auto; padding: 0; border: 0; background: none; filter: none; font-size: 13px; color: var(--qs-dim); }
+.ctl-panel .qs-subs button:hover { color: color-mix(in srgb, var(--th-ink) 70%, transparent); }
+.ctl-panel .qs-subs button[aria-pressed="true"] { color: var(--th-ink); }
+.ctl-panel .qs-subs button + button::before { content: '/'; margin: 0 7px; color: var(--qs-faint); }
+.ctl-panel .qs-hide { display: none !important; }
+/* big marks: a circle that grows, a line that tilts, or the number. The name under it, the number small under that */
+.ctl-panel.qs .ctl-knobs { gap: 18px 8px; margin: 4px 0 14px; }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) { position: relative; display: flex; flex-direction: column; align-items: center; padding-bottom: 16px; }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-knob { position: static; display: grid; place-items: center; width: 100%; max-width: none; height: 52px; aspect-ratio: auto; border-radius: 0; }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-knob > svg { display: none; }
+.ctl-panel.qs .ctl-kcell[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { content: ''; width: calc(6px + 40px * var(--pv, 0)); aspect-ratio: 1; border-radius: 50%; background: var(--th-fill); }
+.ctl-panel.qs .ctl-kcell[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { content: ''; width: 34px; height: 2px; border-radius: 1px; background: var(--th-ink); transform: rotate(calc(var(--pv, 0) * -90deg)); }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-klbl { margin-top: 8px; font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--th-ink); text-align: center; }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-kval { position: absolute; left: 0; right: 0; bottom: 0; top: auto; transform: none; width: auto; font-size: 10.5px; font-weight: 400; color: var(--qs-dim); text-align: center; }
+.ctl-panel.qs .ctl-kcell[data-glyph="value"]:not(.ctl-slide) .ctl-kval { position: static; grid-area: 1 / 1; font-size: 22px; font-weight: 300; color: var(--th-ink); }
+.ctl-panel.qs .ctl-kcell[data-glyph="value"]:not(.ctl-slide) .ctl-kval.ctl-klong { font-size: 15px; }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-sbadge { display: inline-flex; position: absolute; top: 0; right: 4px; width: 18px; height: 18px; padding: 0; min-height: 0; border: 0; background: none;
+  align-items: center; justify-content: center; color: var(--qs-faint); opacity: 0; transition: opacity .15s; }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide):hover .ctl-sbadge, .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-sbadge[aria-expanded="true"] { opacity: 1; }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-sbadge svg { width: 10px; height: 10px; } .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-sbadge span { display: none; }
+/* modulation: two small triangles round what an LFO moves */
+.ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::before, .ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::after,
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::before, .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::after {
+  content: ''; position: absolute; width: 5px; height: 8px; background: var(--th-lfo); }
+.ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::before { left: calc(50% - 30px); top: 34px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::after { right: calc(50% - 30px); top: 8px; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::before { left: -9px; top: 5px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::after { right: -9px; top: 5px; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+/* everything else: a name, a short thick bar, the number */
+.ctl-panel.qs .ctl-kcell.ctl-slide { grid-template-columns: minmax(0, 1fr) 96px 54px 16px; grid-template-areas: "lbl trk val badge"; column-gap: 12px; row-gap: 0; align-items: center; min-height: 28px; }
+.ctl-panel.qs .ctl-kcell.ctl-slide .ctl-klbl { font-family: var(--ctl-font); font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--th-ink); }
+.ctl-panel.qs .ctl-kcell.ctl-slide .ctl-strack { height: 18px; margin: 0; }
+.ctl-panel.qs .ctl-strack i { top: 5px; height: 8px; border-radius: 1px; }
+.ctl-panel.qs .ctl-strack .ctl-srail { background: var(--th-track); }
+.ctl-panel.qs .ctl-strack .ctl-sfill { background: var(--th-fill); }
+.ctl-panel.qs .ctl-strack .ctl-sband { top: 12px; height: 2px; }
+.ctl-panel.qs .ctl-strack .ctl-snow { top: 3px; height: 12px; width: 1.5px; }
+.ctl-panel.qs .ctl-strack .ctl-sthumb { display: none; }
+.ctl-panel.qs .ctl-kcell.ctl-slide .ctl-kval, .ctl-panel.qs .ctl-kcell.ctl-slide .ctl-num { padding-right: 0; font-family: var(--th-num-font); font-size: 12px; font-stretch: 100%; color: var(--qs-dim); }
+.ctl-panel.qs .ctl-kcell.ctl-slide .ctl-sbadge { padding: 0; justify-self: center; opacity: 0; transition: opacity .15s; }
+.ctl-panel.qs .ctl-kcell.ctl-slide .ctl-sbadge::before { display: none; }
+.ctl-panel.qs .ctl-kcell.ctl-slide:hover .ctl-sbadge, .ctl-panel.qs .ctl-kcell.ctl-slide .ctl-sbadge[aria-expanded="true"] { opacity: 1; }
+.ctl-panel.qs .ctl-kcell.ctl-slide .ctl-sbadge span { display: none; }
+@media (hover: hover) { .ctl-panel.qs .ctl-kcell:not(.ctl-lfo-ed *) { opacity: 1; } }
+/* choices: a few as words between slashes, more as a list with dots; the chosen one bright */
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) { display: flex; flex-direction: column; align-items: stretch; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { order: -1; }
+.ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg:has(.cs-glyph) { display: flex; gap: 16px; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { display: block; margin: 0 0 8px; font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--qs-dim); }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { width: 100%; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { display: flex; flex-wrap: wrap; gap: 0; padding: 0; background: none; border: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"] {
+  flex: none; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; filter: none; font-size: 14px; font-weight: 400; color: var(--qs-dim); }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"] { color: var(--th-ink); }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button:hover { color: color-mix(in srgb, var(--th-ink) 75%, transparent); }
+.ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg button + button::before { content: '/'; margin: 0 8px; color: var(--qs-faint); }
+.ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph) { display: flex; align-items: center; gap: 10px; text-align: left; justify-content: flex-start; }
+.ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph)::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--qs-faint); }
+.ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"]:not(.cs-glyph)::before { background: var(--th-accent); }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph { justify-content: flex-start; opacity: .45; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph[aria-checked="true"] { opacity: 1; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) { padding: 4px 0 8px; }
+/* on / off: the word */
+.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob { width: auto !important; height: auto !important; overflow: visible; }
+.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob svg { display: none; }
+.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob::after { content: 'Off'; font-size: 14px; color: var(--qs-dim); cursor: pointer; }
+.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob.ctl-on::after { content: 'On'; color: var(--th-ink); }
+.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) > .ctl-klbl, .ctl-panel.qs .ctl-kstep:not(.ctl-lfo-ed *) .ctl-klbl, .ctl-panel.qs .ctl-ksel:not(.ctl-lfo-ed *):not(.ctl-kseg2) .ctl-klbl {
+  font-family: var(--ctl-font); font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--th-ink); }
+/* a count: the number between quiet − and + */
+.ctl-panel.qs .ctl-step { background: none; border: 0; }
+.ctl-panel.qs .ctl-step .ctl-sbtn { background: none; color: var(--qs-dim); }
+.ctl-panel.qs .ctl-step .ctl-kval { font-family: var(--th-num-font); font-size: 15px; color: var(--th-ink); }
