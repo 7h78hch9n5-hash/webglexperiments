@@ -960,6 +960,13 @@ function createPanel(spec) {
     if (!lfos[k]) { lfos[k] = Object.assign(lfoDefault(), { on: false }); persist(); }   // opening the editor does not turn it on
     if (rows[k] && rows[k].cell) below(rows[k].cell, ed);
     ed.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.dataset.on = lfoOn(k) ? '1' : '0';
+    if (QS && rows[k] && rows[k].cell) {                       // [quiet] the control's ground reaches down to its card
+      const cell = rows[k].cell; cell.style.removeProperty('--qs-join');
+      const er = ed.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      cell.style.setProperty('--qs-join', Math.max(0, Math.ceil(er.top - cr.bottom) + 1) + 'px');
+      ed.style.borderTopLeftRadius = Math.abs(cr.left - er.left) < 3 ? '0' : '';               // square where the control meets the card
+      ed.style.borderTopRightRadius = Math.abs(cr.right - er.right) < 3 ? '0' : '';
+    }
     openEd = { ed, btn, k };
     buildLfoEd(k, ed);                             // sized now that it's on screen
     requestAnimationFrame(drawScope);

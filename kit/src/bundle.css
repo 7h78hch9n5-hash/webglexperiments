@@ -1379,3 +1379,12 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-ktog .ctl-knob.ctl-on { background: var(--th-lfo); }
 /* [quiet] the rail's line icons, thinner */
 .ctl-panel.qs .cs-rb svg { stroke-width: 1.4; }
+/* [quiet] the LFO editor as a card tinted with its colour, and its control sitting on the same tint, reaching down to it,
+   so the two read as one shape */
+.ctl-panel.qs .ctl-lfo-ed { --qs-card: color-mix(in srgb, var(--th-lfo) 9%, var(--th-panel-top)); position: relative; border-left: 0;
+  background: var(--qs-card); border-radius: 12px; padding: 14px 14px 10px; margin: 2px 0 14px; }
+.ctl-panel.qs .ctl-lfo-ed { margin: 0 0 14px; }
+.ctl-panel.qs .ctl-kcell:has(> .ctl-sbadge[aria-expanded="true"]) { --qs-j: var(--qs-join, 0px); border-radius: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--th-lfo) 9%, var(--th-panel-top)); margin-bottom: calc(-1 * var(--qs-j)); padding-bottom: calc(16px + var(--qs-j)); }
+.ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide):has(> .ctl-sbadge[aria-expanded="true"]) .ctl-kval:not([data-glyph="value"] *) { bottom: var(--qs-j); }
+.ctl-panel.qs .ctl-kcell.ctl-slide:has(> .ctl-sbadge[aria-expanded="true"]) { padding: 8px 6px var(--qs-j) 14px; border-radius: 12px 12px 0 0; }
