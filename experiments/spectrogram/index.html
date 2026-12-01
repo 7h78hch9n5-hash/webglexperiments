@@ -2664,7 +2664,7 @@ function moshNow() { if (P.dmon !== 'on') panel.set('dmon', 'on'); dmTrigger(); 
 function gridNow() { if (P.gron !== 'on') panel.set('gron', 'on'); gridIn(); }
 
 const panel = Confluence.createPanel({
-  storageKey: 'confluence-spectrogram-ds-1', title: 'Confluence Spectrogram', exportName: 'confluence-spectrogram', start: innerWidth < 820 ? 'closed' : 'open', statusGroup: 'Quality', tempo: 96, tabs: TABS, presets: PRESETS, lfoTab: 'tm',
+  storageKey: 'confluence-spectrogram-ds-1', title: 'Confluence Spectrogram', exportName: 'confluence-spectrogram', start: innerWidth < 820 ? 'closed' : 'open', statusGroup: 'Quality', tempo: 96, tabs: TABS, presets: PRESETS, lfoTab: 'tm', areas: { events: ['g:Kicks'] },
   migrate: (v) => {
     if (!('wripon' in v) && 'wrip' in v) v.wripon = v.wrip > 0 ? 'kick' : 'off';
     if (!('wscanon' in v) && 'wscan' in v) { v.wscanon = v.wscan > 0 ? 'tempo' : 'off'; v.wscan = v.wscan > 0 ? v.wscan : 0.6; }

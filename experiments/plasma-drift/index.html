@@ -49,7 +49,7 @@ function newSeed() { seed = Math.random() * 100; }
 function surge() { ripple = 1; panel.trigger('surge'); }
 
 const panel = Confluence.createPanel({
-  title: 'Plasma Drift', storageKey: 'plasma-drift-1', tempo: 90, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
+  title: 'Plasma Drift', storageKey: 'plasma-drift-1', tempo: 90, tabs: TABS, presets: PRESETS, lfoTab: 'motion', areas: { pointer: ['follow'] },
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Surge', run: surge }, n: { label: 'New seed', run: newSeed } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
         { label: 'Surge', run: surge, key: 'S' }, { label: 'New seed', run: newSeed, key: 'N' }],
