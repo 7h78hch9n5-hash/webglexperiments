@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 7e6c777619). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 0f3eeb8fd7). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -914,3 +914,22 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-htitle small { margin: 0; font-size: 12px; color: var(--ctl-dim); }
 .ctl-panel .ctl-head { padding-top: 12px; padding-bottom: 4px; align-items: center; }
 @media (max-width: 819px) { .ctl-panel .ctl-head { padding-top: 6px; } }
+/* ---- no header: straight into the tabs. Its icons sit at the foot of the rail ---- */
+.ctl-panel .cs-scroll > .ctl-head { display: none; }
+.ctl-panel .ctl-toast { top: 12px; right: 12px; }
+.ctl-panel .cs-rb.cs-tool { color: #8d9195; }
+.ctl-panel .cs-rb.cs-tool[aria-expanded="true"] { background: rgba(255,255,255,.14); color: #fff; }
+.ctl-panel .cs-rb.cs-tool svg { width: 16px; height: 16px; }
+.ctl-panel .ctl-hide.cs-rb[aria-pressed="true"] { color: #e9eaeb; }
+.ctl-pane { padding-top: 12px; }
+.ctl-tabs { padding-top: 4px; }
+.ctl-panel .cs-scroll > .ctl-keys-pop { margin-top: 12px; }
+/* closed: the card slides away and the rail stays at the edge of the window. No round button */
+.ctl-fab, .ctl-fab.ctl-on { display: none !important; }
+@media (min-width: 820px) {
+  .ctl-panel.ctl-hidden { transform: translateX(calc(100% + 12px)); box-shadow: none; }
+}
+@media (max-width: 819px) {
+  .ctl-panel.ctl-hidden { transform: translateY(calc(100% - 58px - env(safe-area-inset-bottom, 0px))); }
+  .ctl-panel .ctl-keys, .ctl-panel .ctl-fold { display: none; }
+}
