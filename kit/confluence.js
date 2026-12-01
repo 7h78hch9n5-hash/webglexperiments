@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build b1bef1b699). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f6818086a8). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -286,7 +286,7 @@ function createPanel(spec) {
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
-  /* [surface] in each group the first three knobs are dials and the rest are sliders, a row each */
+  /* [surface] in each group up to six knobs are dials (two rows of three) and the rest are sliders, a row each */
   let shapeQ = 0;
   const shape = () => {
     shapeQ = 0;
@@ -295,7 +295,7 @@ function createPanel(spec) {
       inner.querySelectorAll('.ctl-kcell').forEach(c => {
         if (c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') || c.closest('.ctl-inner') !== inner) return;
         if (c.classList.contains('ctl-ksel') || c.classList.contains('ctl-kstep') || !c.querySelector('.ctl-strack')) return;
-        c.classList.toggle('ctl-slide', n++ >= 3);
+        c.classList.toggle('ctl-slide', n++ >= 6);
       });
     });
     if (typeof drawMarks === 'function') drawMarks();

@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build b1bef1b699). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f6818086a8). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -994,3 +994,33 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-cambtn:hover { background: var(--th-bar); filter: brightness(1.15); }
 .ctl-cambtn.ctl-on { background: var(--th-sel); color: var(--th-sel-ink); border-color: transparent; }
 .ctl-panel .ctl-field::placeholder { color: var(--th-dim); opacity: .75; }
+
+/* [surface] HIERARCHY (2026-11-30): two levels only. Group names are the headings (sans, larger, a rule
+   between groups); every control's name is the small spaced mono caps the dials use, sliders and choice
+   rows included. Slider rows are tighter, since six knobs per group are now dials. */
+.ctl-group, .ctl-group.ctl-hasinfo { margin: 0; }
+.ctl-group + .ctl-group { border-top: 1px solid color-mix(in srgb, var(--th-ink) 14%, transparent); }
+.ctl-panel .ctl-ghead, .ctl-panel .ctl-ghead:hover { min-height: 46px; font-size: 14px; font-weight: 600; letter-spacing: -.1px; color: var(--th-ink); }
+.ctl-panel .ctl-group:not(.ctl-open) > .ctl-ghead { font-weight: 500; color: color-mix(in srgb, var(--th-ink) 72%, transparent); }
+.ctl-panel .ctl-group:not(.ctl-open) > .ctl-ghead:hover { color: var(--th-ink); }
+.ctl-panel .ctl-ginfo { top: 12px; }
+.ctl-group.ctl-open > .ctl-gbody .ctl-inner { padding-top: 2px; padding-bottom: 14px; }
+.ctl-panel .ctl-kcell.ctl-slide .ctl-klbl,
+.ctl-panel .ctl-kseg2 .ctl-klbl, .ctl-panel .ctl-kstep .ctl-klbl, .ctl-panel .ctl-ksel .ctl-klbl {
+  font-family: var(--cs-mono); font-size: 8.5px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--cs-faint); }
+.ctl-kcell.ctl-slide { row-gap: 3px; }
+.ctl-panel .ctl-kcell.ctl-slide .ctl-kval { font-size: 10.5px; }
+.ctl-kseg2, .ctl-kstep, .ctl-ksel { min-height: 32px; }
+.ctl-seg { background: color-mix(in srgb, var(--th-ink) 10%, transparent); }
+.ctl-panel .ctl-seg button { color: var(--th-dim); border-color: transparent; background: transparent; }
+.ctl-panel .ctl-seg button:hover { background: color-mix(in srgb, var(--th-ink) 8%, transparent); }
+.ctl-panel .ctl-seg button[aria-checked="true"] { background: var(--th-sel); color: var(--th-sel-ink); }
+/* a sub-heading inside a group ("Where"): between a group name and a control name */
+.ctl-panel .ctl-inner .ctl-kline { grid-column: 1 / -1; margin: 14px 0 2px; font-family: var(--ctl-font); font-size: 11.5px; font-weight: 600;
+  letter-spacing: 0; text-transform: none; color: var(--th-dim); }
+/* a choice that doesn't fit beside its name drops onto its own line, full width */
+.ctl-kseg2 { flex-wrap: wrap; row-gap: 6px; padding-top: 2px; padding-bottom: 2px; }
+.ctl-panel .ctl-kseg2 > .ctl-klbl { flex: 1 0 auto; }
+.ctl-kseg2 .ctl-segbox, .ctl-kseg2.ctl-span3 .ctl-segbox, .ctl-kseg2.ctl-span4 .ctl-segbox { flex: 0 1 auto; max-width: 100%; }
+.ctl-seg { max-width: 100%; }
+.ctl-panel .ctl-seg button { flex: 1 0 auto; padding: 0 9px; }
