@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 0608afbd98). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 9ee2293918). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -291,12 +291,9 @@ function createPanel(spec) {
   const shape = () => {
     shapeQ = 0;
     body.querySelectorAll('.ctl-group .ctl-inner').forEach(inner => {
-      let n = 0;
-      inner.querySelectorAll('.ctl-kcell').forEach(c => {
-        if (c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') || c.closest('.ctl-inner') !== inner) return;
-        if (c.classList.contains('ctl-ksel') || c.classList.contains('ctl-kstep') || !c.querySelector('.ctl-strack')) return;
-        c.classList.toggle('ctl-slide', n++ >= 8);
-      });
+      const cs = [...inner.querySelectorAll('.ctl-kcell')].filter(c => !c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') && c.closest('.ctl-inner') === inner
+        && !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && c.querySelector('.ctl-strack'));
+      cs.forEach((c, n) => c.classList.toggle('ctl-slide', cs.length === 1 || n >= 8));   // a knob on its own is a slider
     });
     if (typeof drawMarks === 'function') drawMarks();
   };
@@ -378,7 +375,10 @@ function createPanel(spec) {
       '<button class="ctl-ghead" aria-expanded="' + !!open + '" aria-controls="' + gid + '">' + CHEVRON +
       '<span class="ctl-gtitle"><span class="ctl-gtab"></span><span class="ctl-gname">' + esc(name) + '</span></span><span class="ctl-count">' + (count || '') + '</span></button>' +
       '<div class="ctl-gbody" id="' + gid + '"><div><div class="ctl-inner"></div></div></div>';
-    sec.querySelector('.ctl-ghead').addEventListener('click', () => { if (!root.classList.contains('ctl-searching')) setOpen(sec, name, !sec.classList.contains('ctl-open')); });
+    sec.querySelector('.ctl-ghead').addEventListener('click', () => { if (root.classList.contains('ctl-searching')) return;
+      const on = !sec.classList.contains('ctl-open'); setOpen(sec, name, on);
+      if (on && CS.oneOpen && CS.oneOpen()) [...pane.children].forEach(o => { if (o !== sec && o.__name && o.classList.contains('ctl-open')) setOpen(o, o.__name, false); });   // [surface] one at a time
+    });
     pane.appendChild(sec); sec.__name = name;
     groups.push({ sec, name, tab: pane.dataset.tab });
     return sec.querySelector('.ctl-inner');
@@ -450,7 +450,10 @@ function createPanel(spec) {
     const wrap = o.wrap != null ? !!o.wrap : span === 360;
     const ang = v => (wrap ? 90 - v : -H + clamp((v - o.min) / span, 0, 1) * KN.SWEEP);        // where a value sits on the ring
     const markD = v => { const a = ang(v); return karc(KN.R, a - 7, a + 7); };                  // the short stroke that is the LFO's value now
-    const track = wrap ? '<circle class="ctl-ktrack" cx="40" cy="40" r="' + KN.R + '"/>' : '<path class="ctl-ktrack" d="' + karc(KN.R, -H, H) + '"/>';
+    const nst = Math.round(span / st), sliced = !wrap && nst >= 2 && nst <= 12 && Math.abs(nst - span / st) < 1e-6;   // [surface] few steps: the ring in slices
+    const track = wrap ? '<circle class="ctl-ktrack" cx="40" cy="40" r="' + KN.R + '"/>'
+      : sliced ? (() => { const g = 6, e = (KN.SWEEP - g * (nst - 1)) / nst; let t = ''; for (let i = 0; i < nst; i++) { const a = -H + i * (e + g); t += '<path class="ctl-ktrack ctl-kslice" d="' + karc(KN.R, a, a + e) + '"/>'; } return t; })()
+      : '<path class="ctl-ktrack" d="' + karc(KN.R, -H, H) + '"/>';
     const segD = wrap ? karc(38.5, 164, 196) : karc(KN.R, 160, 200);   // an endless knob has no gap in its ring, so its segment rides on the rim
     const cell = el('div', 'ctl-kcell');
     cell.innerHTML =
@@ -563,7 +566,7 @@ function createPanel(spec) {
     const onAt = Math.max(names.indexOf('on'), names.indexOf('yes'));                    // on/off, or yes/no
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
-    const segd = !sw && !o.inEd && !o.ring && (n === 2 || n === 3) && !o.opts.some(p => p[2]) && chars <= 44;
+    const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10 && !o.opts.some(p => p[2]);   // [surface] a list of up to ten words is a row of choices that scrolls sideways
     if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
     const gap = n > 16 ? 4 : 8, each = (KN.SWEEP - gap * (n - 1)) / n;
@@ -1712,7 +1715,7 @@ function createPanel(spec) {
   function hayOf(it) {
     const d = it.def, parts = [iName(it.rid), it.label, d.k, d.tip];
     if (it.type === 'chips') rows[d.k].opts.forEach((p, i) => parts.push(p[1], rows[d.k].optNames[i]));
-    if (it.type === 'color') it.sw.forEach(sw => parts.push(swName(sw), sw.label, sw.k));
+    if (it.type === 'color') { it.sw.forEach(sw => parts.push(swName(sw), sw.label, sw.k)); parts.push('colour color colours colors'); }   // [surface]
     if (it.type === 'buttons' || it.type === 'custom') parts.push(it.main.textContent);
     return norm(parts.filter(Boolean).join(' '));
   }
@@ -2976,6 +2979,15 @@ function createPanel(spec) {
     /* the keys, at the foot of Presets with the settings */
     const pin = (panes.presets && panes.presets.querySelector('.ctl-presets')) || panes[tabIds[0]];
     if (pin) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);
+    { /* a panel setting, kept for every experiment: only one group open at a time */
+      const ONE = 'cs-one-open', row = el('div', 'cs-setrow', '<span>One group open at a time</span><button class="cs-switch" role="switch" aria-checked="false" aria-label="One group open at a time"><i></i></button>');
+      const sw = row.querySelector('.cs-switch'), get = () => { try { return localStorage.getItem(ONE) === '1'; } catch (e) { return false; } };
+      const show = () => sw.setAttribute('aria-checked', get() ? 'true' : 'false');
+      sw.addEventListener('click', () => { try { localStorage.setItem(ONE, get() ? '0' : '1'); } catch (e) {} show(); });
+      CS.oneOpen = get; show();
+      const io = pin && pin.querySelector('.ctl-iorow');
+      if (io) io.after(row); else if (pin) pin.appendChild(row);
+    }
     let sec = '', back = 'engine', quiet = false; const last = {};
     const tabsIn = s => tabIds.filter(t => secOf(t) === s);
     CS.sub = () => {};                                       // no line under a name any more
@@ -3112,6 +3124,11 @@ window.Confluence = { createPanel: window.createPanel };
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
+    // [surface] the frame rate on the bar opens the Quality group, when the page has one and names no other
+    if (!opt.statusGroup) {
+      var hasQ = function (x) { return Array.isArray(x) && x.some(function (t) { return t && ((t.name === 'Quality' && t.rows) || hasQ(t.groups)); }); };
+      if (hasQ(opt.tabs) || hasQ(opt.groups)) opt.statusGroup = 'Quality';
+    }
     var panel = create(opt);
 
     var shown = 0, last = performance.now();
@@ -5267,10 +5284,10 @@ window.Confluence = { createPanel: window.createPanel };
   var where = location.search + location.hash;
   try { if (window.top !== window) where += ' ' + window.top.location.search + window.top.location.hash; } catch (e) {}
   if (!/[?&]theme\b/.test(where) || /[?&](clean|render=)/.test(location.search)) return;
-  var KEY = 'cs-theme-3';  // new key: the defaults changed, so old saved values are dropped
+  var KEY = 'cs-theme-4';  // new key: the defaults changed, so old saved values are dropped
   var COLOURS = [
     ['Panel', [['th-panel-top', 'Top', '#27272a'], ['th-panel-bottom', 'Bottom', '#27272a'], ['th-tabs', 'Tab strip', '#27272a']]],
-    ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#ffffff'], ['th-dim', 'Faint', '#ebebeb']]],
+    ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#969696'], ['th-dim', 'Faint', '#ebebeb']]],
     ['Buttons', [['th-card', 'Ground', '#1a1a1e'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
     ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#1a1a1e'], ['th-rec', 'Record', '#e2453a']]],
     ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#313135'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
@@ -5279,11 +5296,11 @@ window.Confluence = { createPanel: window.createPanel };
   ];
   var NUMS = [ // id, label, min, max, step, default, unit
     ['lfoband', 'Band strength', 0, 100, 1, 100, '%'],
-    ['dring', 'Dial ring', 1, 12, 0.5, 5, ''], ['dvalue', 'Dial value', 1, 12, 0.5, 5, ''], ['slider', 'Slider', 1, 10, 0.5, 3, 'px'],
+    ['dring', 'Dial ring', 1, 12, 0.5, 2.5, ''], ['dvalue', 'Dial value', 1, 12, 0.5, 3, ''], ['slider', 'Slider', 1, 10, 0.5, 2.5, 'px'],
     ['radius', 'Corners', 0, 40, 1, 22, 'px'],
     ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 3, 'px'],
     ['sblur', 'Blur', 0, 120, 1, 54, 'px'], ['sspread', 'Spread', -30, 40, 1, -3, 'px'],
-    ['sop', 'Opacity', 0, 100, 1, 53, '%']
+    ['sop', 'Opacity', 0, 100, 1, 45, '%']
   ];
   var DEF = { scol: '#000000' };
   COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
