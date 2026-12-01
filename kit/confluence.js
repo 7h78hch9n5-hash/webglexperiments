@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 0f21d2f7f0). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build ae508d39a9). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5521,7 +5521,11 @@ window.Confluence = { createPanel: window.createPanel };
   ];
   // control names: the style sets font, capitals, spacing and weight; Size is separate
   var LSTYLE = { mono: ['Mono capitals', 'var(--cs-mono)', 'uppercase', '1.2px', 400, 8.5], caps: ['Sans capitals', 'var(--ctl-font)', 'uppercase', '.7px', 600, 9],
-    sans: ['Sans', 'var(--ctl-font)', 'none', '0px', 500, 11] };
+    sans: ['Sans', 'var(--ctl-font)', 'none', '0px', 500, 11],
+    helv: ['Helvetica', '"Helvetica Neue", Helvetica, Arial, sans-serif', 'none', '0px', 400, 11.5],
+    helvcaps: ['Helvetica capitals', '"Helvetica Neue", Helvetica, Arial, sans-serif', 'uppercase', '.8px', 500, 9],
+    sf: ['SF', '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif', 'none', '0px', 400, 11.5],
+    sfcaps: ['SF capitals', '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif', 'uppercase', '.6px', 500, 9] };
   var DEF = { scol: '#000000', stcol: '#ffffff', lstyle: 'mono' };
   COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
   NUMS.forEach(function (n) { DEF[n[0]] = n[5]; });
