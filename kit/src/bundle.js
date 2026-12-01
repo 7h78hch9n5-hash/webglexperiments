@@ -2951,6 +2951,15 @@ function createPanel(spec) {
       b.addEventListener('click', () => setSec(s)); rail.appendChild(b); btn[s] = b;
     });
     const tag = el('div', 'cs-tag'); rail.insertBefore(tag, rail.querySelector('.cs-gap'));
+    /* no header: More, Expand and the panel's own open/close live at the foot of the rail. Closed, the rail stays */
+    const PANEL_IC = S('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>');
+    const hideB = root.querySelector('.ctl-hide');
+    [root.querySelector('.ctl-keys'), root.querySelector('.ctl-fold'), hideB].forEach(b => { if (b) { b.classList.add('cs-rb', 'cs-tool'); rail.appendChild(b); } });
+    hideB.innerHTML = PANEL_IC;
+    const syncHide = () => { const h = root.classList.contains('ctl-hidden'); hideB.setAttribute('aria-label', h ? 'Show panel' : 'Hide panel'); hideB.title = h ? 'Show panel (H)' : 'Hide panel (H)'; hideB.setAttribute('aria-pressed', h ? 'false' : 'true'); };
+    new MutationObserver(syncHide).observe(root, { attributes: true, attributeFilter: ['class'] }); syncHide();
+    rail.addEventListener('click', e => { const b = e.target.closest('.cs-rb'); if (b && b !== hideB && root.classList.contains('ctl-hidden')) setHidden(false); }, true);
+    root.appendChild(toastEl);
     const headEl = root.querySelector('.ctl-head');
     /* one column that scrolls: the name, the search field, the strip of tabs (it sticks), the controls */
     const sc = el('div', 'cs-scroll');
@@ -2965,7 +2974,7 @@ function createPanel(spec) {
     if (pin) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);
     let sec = '', back = 'engine', quiet = false; const last = {};
     const tabsIn = s => tabIds.filter(t => secOf(t) === s);
-    CS.sub = () => { subEl.textContent = (NAMES[sec] || '') + (CS.fps ? ' \u00b7 ' + CS.fps : ''); };
+    CS.sub = () => {};                                       // no line under a name any more
     function paint() {
       root.dataset.sec = sec;
       Object.keys(btn).forEach(s => { btn[s].setAttribute('aria-current', s === sec ? 'true' : 'false'); if (s !== 'search' && s !== 'history') btn[s].hidden = !tabsIn(s).length; });
