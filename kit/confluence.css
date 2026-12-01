@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 9ee2293918). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 007fb13356). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1090,3 +1090,14 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-presets > .ctl-btns { margin: 8px 0 0; gap: 8px; }
 .ctl-panel .ctl-presets .ctl-iorow { gap: 8px; }
 .ctl-panel .ctl-presets .ctl-plist:empty + .ctl-btns, .ctl-panel .ctl-presets .ctl-note { margin-top: 4px; }
+/* [surface] switches outside the LFO editor: drawn in CSS (the scaled picture came out squashed) */
+.ctl-panel .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob { position: relative; flex: none; width: 36px !important; height: 20px !important; max-width: none; aspect-ratio: auto;
+  border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--th-ink) 22%, transparent); transition: background .16s; cursor: pointer; }
+.ctl-panel .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob > svg { display: none !important; }
+.ctl-panel .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob::after { content: ""; position: absolute; top: 4px; left: 4px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--th-ink); transition: transform .16s, background .16s; }
+.ctl-panel .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob.ctl-on { background: var(--th-accent); }
+.ctl-panel .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob.ctl-on::after { transform: translateX(16px); background: #fff; }
+.ctl-panel .cs-switch i { top: 4px; left: 4px; width: 12px; height: 12px; }
+.ctl-panel .cs-switch[aria-checked="true"] i { transform: translateX(16px); }
+@media (prefers-reduced-motion: reduce) { .ctl-panel .ctl-ktog .ctl-knob, .ctl-panel .ctl-ktog .ctl-knob::after { transition: none; } }
