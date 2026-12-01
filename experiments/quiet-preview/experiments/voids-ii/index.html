@@ -15,12 +15,12 @@
   #err { position: fixed; inset: 0; z-index: 20; display: none; place-items: center; padding: 24px; color: var(--msg); background: rgba(0,0,0,.72);
          text-align: center; font: 15px/1.5 -apple-system, system-ui, sans-serif; text-wrap: balance; }
 </style>
-<link rel="stylesheet" href="../../kit/confluence.css?b=99946c6702">
+<link rel="stylesheet" href="../../kit/confluence.css?b=9b9428c1d1">
 </head>
 <body>
 <canvas id="c" aria-label="A dark canvas where puffs of particles burst and swell into lobed clouds. Tap to set one off; drag to push them."></canvas>
 <div id="err" role="alert"></div>
-<script src="../../kit/confluence.js?b=99946c6702"></script>
+<script src="../../kit/confluence.js?b=9b9428c1d1"></script>
 <script>
 /* ============================================================== app.js
    Confluence Voids: Confluence Particles 3D, with a field of dust that voids open in.
@@ -702,7 +702,14 @@ const panel = Confluence.createPanel({
   events: [['open', 'A void opens'], ['jump', 'Voids jump'], ['puff', 'Puff'], ['kick', 'Kick'], ['shock', 'Shockwave'], ['burst', 'Burst'], ['ripple', 'Ripple'], ['bolt', 'Lightning'], ['cut', 'Camera cut']],
   reactions: ['jump', 'clear', 'kick', 'shock', 'burst', 'ripple', 'bolt', 'cut', 'home', 'reset'].map(id => [id, ACTIONS[id][0], ACTIONS[id][1]]),
   isPaused: () => paused,
-  title: 'Confluence Voids II', storageKey: 'confluence-voids-2-1', tempo: 96, presets: PRESETS, exportName: 'confluence-voids', tabs: TABS, lfoTab: 'motion', areas: { pointer: ['evtap', 'cpar'] }, quiet: { hero: ['fieldR', 'fillRate', 'fieldPatch', 'fieldPatchScale', 'vmin', 'vsize', 'vsizeVar', 'vlobes', 'vspread', 'vsit', 'vdepth', 'vdeep', 'vgrow', 'vhold', 'vshrink', 'vgap', 'vjrand', 'vjshare', 'vjstagger', 'vjpop', 'kjolt', 'kflash', 'kdecay', 'shpow', 'shrsp', 'shwidth', 'shglow', 'bpow', 'busize', 'buglow', 'buglowr', 'rh', 'rspeed', 'rlen', 'rglow', 'bbright', 'bwidth', 'bjag', 'bspread', 'every', 'burstT', 'size', 'amount', 'smoke', 'smThick', 'smBillow', 'smSharp', 'pSize', 'sizeVar', 'pBright', 'pcore', 'follow', 'weight', 'jitter', 'bounce', 'life', 'lifeVar', 'lifeSoft', 'cool', 'swirl', 'swell', 'turb', 'turbScale', 'wind', 'windZ', 'gust', 'fn1str', 'fn1size', 'fn2str', 'fn2size', 'fn3str', 'fn3size', 'nreach', 'ncbridge', 'nhub', 'nnodesize', 'nnodetint', 'nnodeglow', 'nspark', 'lightZ', 'lightB', 'formsh', 'wrap', 'rimL', 'rimLw', 'flint', 'flreach', 'flsize', 'flvar', 'corereach', 'corehot', 'coresize', 'coreglow', 'airhaze', 'airg', 'airkey', 'airdust', 'shafts', 'shaftkey', 'shaftlen', 'shaftcut', 'shadow', 'lgao', 'shadowLen', 'aniso', 'soot', 'multi', 'edgeDark', 'body', 'glow', 'rim', 'rimW', 'camYaw', 'camTilt', 'zoom', 'spin', 'bloom', 'bloomWide', 'bloomAt', 'expo', 'flens', 'film', 'vignette', 'stripes', 'stperiod', 'moire', 'stbend', 'touchPush', 'touchSmoke', 'touchSize'], line: ['vgrow', 'vhold', 'vshrink', 'vgap', 'kdecay'], value: ['every', 'burstT', 'life'] },  keep: QUALITY,
+  title: 'Confluence Voids II', storageKey: 'confluence-voids-2-1', tempo: 96, presets: PRESETS, exportName: 'confluence-voids', tabs: TABS, lfoTab: 'motion', areas: { pointer: ['evtap', 'cpar'] }, quiet: {
+    // a pastel of its own for each tab, and for each kind of force (Force 1–3 take the colour of the force they are set to)
+    tint: (gid, v) => {
+      const f = /^forces\/force-(\d)/.exec(gid);
+      if (f) return { push: '#9fc5e8', pull: '#b9a9e3', swirl: '#8fd3c1', orbit: '#a9d08e', tornado: '#e3c27f', jet: '#ef9f9f', drag: '#cdb89a', brake: '#a7adbd', shield: '#e6a9cf' }[v['fn' + f[1] + 'type']] || null;
+      return { voids: '#c4b5ea', events: '#f0a8a0', smoke: '#a3d2e3', net: '#dccb9f', light: '#f0d88e', motion: '#abb9e6', tone: '#e6b3c6', pointer: '#9fd8b8' }[gid.split('/')[0]] || null;
+    },
+    hero: ['fieldR', 'fillRate', 'fieldPatch', 'fieldPatchScale', 'vmin', 'vsize', 'vsizeVar', 'vlobes', 'vspread', 'vsit', 'vdepth', 'vdeep', 'vgrow', 'vhold', 'vshrink', 'vgap', 'vjrand', 'vjshare', 'vjstagger', 'vjpop', 'kjolt', 'kflash', 'kdecay', 'shpow', 'shrsp', 'shwidth', 'shglow', 'bpow', 'busize', 'buglow', 'buglowr', 'rh', 'rspeed', 'rlen', 'rglow', 'bbright', 'bwidth', 'bjag', 'bspread', 'every', 'burstT', 'size', 'amount', 'smoke', 'smThick', 'smBillow', 'smSharp', 'pSize', 'sizeVar', 'pBright', 'pcore', 'follow', 'weight', 'jitter', 'bounce', 'life', 'lifeVar', 'lifeSoft', 'cool', 'swirl', 'swell', 'turb', 'turbScale', 'wind', 'windZ', 'gust', 'fn1str', 'fn1size', 'fn2str', 'fn2size', 'fn3str', 'fn3size', 'nreach', 'ncbridge', 'nhub', 'nnodesize', 'nnodetint', 'nnodeglow', 'nspark', 'lightZ', 'lightB', 'formsh', 'wrap', 'rimL', 'rimLw', 'flint', 'flreach', 'flsize', 'flvar', 'corereach', 'corehot', 'coresize', 'coreglow', 'airhaze', 'airg', 'airkey', 'airdust', 'shafts', 'shaftkey', 'shaftlen', 'shaftcut', 'shadow', 'lgao', 'shadowLen', 'aniso', 'soot', 'multi', 'edgeDark', 'body', 'glow', 'rim', 'rimW', 'camYaw', 'camTilt', 'zoom', 'spin', 'bloom', 'bloomWide', 'bloomAt', 'expo', 'flens', 'film', 'vignette', 'stripes', 'stperiod', 'moire', 'stbend', 'touchPush', 'touchSmoke', 'touchSize'], line: ['vgrow', 'vhold', 'vshrink', 'vgap', 'kdecay'], value: ['every', 'burstT', 'life'] },  keep: QUALITY,
   start: narrow ? 'closed' : 'open',     // on a phone the sheet would cover the canvas, so it starts tucked away
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, c: { label: 'Clear', run: () => clearAll() }, k: { label: 'Kick', run: () => fireKick() }, l: { label: 'Lightning', run: () => fireBolt() }, p: { label: 'Puff', run: () => puffHome() }, j: { label: 'Jump', run: () => voidJump(true) } },
 });
