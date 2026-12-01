@@ -992,3 +992,4 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-cambtn { background: var(--th-bar); color: var(--th-bar-ink); border-color: transparent; box-shadow: 0 8px 20px rgba(0,0,0,.28); }
 .ctl-cambtn:hover { background: var(--th-bar); filter: brightness(1.15); }
 .ctl-cambtn.ctl-on { background: var(--th-sel); color: var(--th-sel-ink); border-color: transparent; }
+.ctl-panel .ctl-field::placeholder { color: var(--th-dim); opacity: .75; }

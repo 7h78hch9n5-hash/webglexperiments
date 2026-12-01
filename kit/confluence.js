@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 336f91fc04). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build b1bef1b699). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5260,7 +5260,10 @@ window.Confluence = { createPanel: window.createPanel };
    in this browser (localStorage 'cs-theme'), and "Copy for Claude" copies them as text to paste back.
    Without ?theme nothing here runs. The colours are the --th-* variables at the end of bundle.css. */
 (function () {
-  if (!/[?&]theme\b/.test(location.search) || /[?&](clean|render=)/.test(location.search)) return;
+  // ?theme may be on this page's address, or on the gallery's around it (also after its #/slug).
+  var where = location.search + location.hash;
+  try { if (window.top !== window) where += ' ' + window.top.location.search + window.top.location.hash; } catch (e) {}
+  if (!/[?&]theme\b/.test(where) || /[?&](clean|render=)/.test(location.search)) return;
   var KEY = 'cs-theme-2';  // new key: the defaults changed, so old saved values are dropped
   var COLOURS = [
     ['Panel', [['th-panel-top', 'Top', '#84858e'], ['th-panel-bottom', 'Bottom', '#6d6e74'], ['th-tabs', 'Tab strip', '#87888f']]],
@@ -5313,7 +5316,7 @@ window.Confluence = { createPanel: window.createPanel };
 
   var css = document.createElement('style');
   css.textContent =
-    '.th-box{position:fixed;z-index:2147483000;top:12px;left:12px;width:264px;max-height:calc(100vh - 24px);overflow:auto;' +
+    '.th-box{position:fixed;z-index:2147483000;top:12px;left:12px;width:264px;max-height:calc(100vh - 24px);max-height:calc(100vh - 12px - var(--th-top, 12px));overflow:auto;' +
     'background:#fff;color:#232527;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.28);font:12px/1.3 Inter,system-ui,sans-serif;}' +
     '.th-box *{box-sizing:border-box}' +
     '.th-hd{position:sticky;top:0;display:flex;align-items:center;gap:6px;padding:10px 12px;background:#fff;border-bottom:1px solid rgba(0,0,0,.07);font-weight:600;cursor:pointer}' +
@@ -5332,6 +5335,7 @@ window.Confluence = { createPanel: window.createPanel };
 
   var box = document.createElement('div');
   box.className = 'th-box';
+  if (window.top !== window) { box.style.top = '64px'; box.style.setProperty('--th-top', '64px'); }   // inside the gallery: clear of its Back and version buttons
   var h = '<div class="th-hd"><span>Theme</span><i>tap to fold</i></div><div class="th-bd">';
   COLOURS.forEach(function (g) {
     h += '<div class="th-g">' + g[0] + '</div>';
