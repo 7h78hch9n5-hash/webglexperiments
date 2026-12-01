@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build d14452ca38). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 8aa08aca98). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -320,8 +320,17 @@ function createPanel(spec) {
       cs.forEach((c, n) => c.classList.toggle('ctl-slide', cs.length === 1 || n >= 8));   // a knob on its own is a slider
     });
     if (typeof drawMarks === 'function') drawMarks();
+    segFade();
   };
+  /* [surface] a row of choices wider than the panel fades at the edge it continues past */
+  const segEdge = sg => { const more = sg.scrollWidth > sg.clientWidth + 1;
+    sg.classList.toggle('cs-more-r', more && sg.scrollLeft + sg.clientWidth < sg.scrollWidth - 1);
+    sg.classList.toggle('cs-more-l', more && sg.scrollLeft > 1); };
+  function segFade() { root.querySelectorAll('.ctl-kseg2 .ctl-seg').forEach(segEdge); }
+  root.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('ctl-seg')) segEdge(e.target); }, true);
+  window.addEventListener('resize', () => requestAnimationFrame(segFade));
   new MutationObserver(() => { if (!shapeQ) shapeQ = requestAnimationFrame(shape); }).observe(body, { childList: true, subtree: true });
+  new MutationObserver(() => requestAnimationFrame(segFade)).observe(root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'aria-expanded'] });   // a tab shown, a group opened
   if (!document.querySelector('link[data-ctl-font]')) {   // [surface] Inter + JetBrains Mono
     const lf = document.createElement('link'); lf.rel = 'stylesheet'; lf.dataset.ctlFont = '';
     lf.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap';

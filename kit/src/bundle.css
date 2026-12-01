@@ -1130,3 +1130,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { flex: none; width: 100%; max-width: 100%; }
 .ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
 .ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { flex: 1 0 auto; }
+/* [surface] fades on rows of choices that scroll */
+.ctl-panel .ctl-seg.cs-more-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.ctl-panel .ctl-seg.cs-more-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.ctl-panel .ctl-seg.cs-more-l.cs-more-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
