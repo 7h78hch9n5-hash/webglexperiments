@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 27200dd86c). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 64d15e100a). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -282,10 +282,10 @@ function createPanel(spec) {
       '<button class="ctl-io ctl-import" title="Import settings from a .json file">Import</button>' +
       '<button class="ctl-io ctl-copy" title="Copy settings as JSON">Copy JSON</button></div>';
   const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
+  let scrollBox = body; const CS = {};                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
-  subEl.textContent = 'Control surface';
   /* [surface] in each group the first three knobs are dials and the rest are sliders, a row each */
   let shapeQ = 0;
   const shape = () => {
@@ -340,8 +340,8 @@ function createPanel(spec) {
     return g;
   }
   function keepInView(node) {
-    const r = node.getBoundingClientRect(), b = body.getBoundingClientRect();
-    if (r.bottom > b.bottom - 8) body.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
+    const r = node.getBoundingClientRect(), b = scrollBox.getBoundingClientRect();
+    if (r.bottom > b.bottom - 8) scrollBox.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
   }
   document.addEventListener('pointerdown', e => {
     if (openTip && !openTip.el.contains(e.target) && !openTip.btn.contains(e.target)) closeTip();
@@ -365,7 +365,8 @@ function createPanel(spec) {
     tabBar.querySelectorAll('.ctl-tab').forEach(b => { b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'); if (b.dataset.tab === id) tabBar.dataset.cur = b.textContent; });
     tabIds.forEach(t => panes[t].hidden = t !== id);
     closeTip(); closeEd();
-    body.scrollTop = 0;
+    scrollBox.scrollTop = 0;
+    if (CS.tab) CS.tab(id);                                  // [surface]
     persist(); if (opt.onTab) opt.onTab(id); emit('tab', id);
   }
 
@@ -1168,11 +1169,12 @@ function createPanel(spec) {
     });
     saveRow.append(nameField, saveBtn);
     inner.appendChild(saveRow);
-    // [surface] import, export and copy stay in the footer of the panel
+    inner.appendChild(el('div', 'ctl-kline', 'Settings'));            // import, export and copy: every value, LFO, trigger and preset
+    inner.appendChild(root.querySelector('.ctl-iorow'));
     renderUser();
   }
   { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab
-    if (io && io.parentNode === root && false) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
+    if (io && io.parentNode === root) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
 
   /* scenes & macros: their own tab, after Presets. The rows are made here; macroFire() and the rest come later */
   if (SC.on && tabIds.length) {
@@ -1294,7 +1296,7 @@ function createPanel(spec) {
   function toggleHist(show) {
     const on = show != null ? show : histPop.hidden;
     if (on) { toggleKeys(false); jsonPop.hidden = true; }
-    histPop.hidden = !on; histBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    histPop.hidden = !on; if (!on && CS.histOff) CS.histOff(); histBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
     if (on) { if (hTimer) histCommit(); renderHist(); }
   }
   undoBtn.addEventListener('click', undo); redoBtn.addEventListener('click', redo); histBtn.addEventListener('click', () => toggleHist());
@@ -1405,7 +1407,7 @@ function createPanel(spec) {
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => barEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
     (opt.mount || document.body).appendChild(barEl);
     /* centred in what the side panel leaves of the window */
-    const place = () => barEl.style.setProperty('--ctl-bar-inset', (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + (getComputedStyle(tabBar).position === 'absolute' ? tabBar.offsetWidth + 26 : 0) : 0) + 'px');   // [surface] the rail and the margin too
+    const place = () => barEl.style.setProperty('--ctl-bar-inset', (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth + 26 : 0)(root.querySelector('.cs-rail'))) : 0) + 'px');   // [surface] the rail and the margin too
     new MutationObserver(place).observe(root, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', place); place();
   }
@@ -1596,7 +1598,7 @@ function createPanel(spec) {
   }
   function applyLayout() {
     syncNew(); closeTip(); closeEd(); adopt();
-    const M = curM = resolve(layout), top = body.scrollTop;
+    const M = curM = resolve(layout), top = scrollBox.scrollTop;
     M.tabs.forEach(t => { const b = tabBtnOf(t); if (b) tabBar.appendChild(b); body.appendChild(panes[t]); });
     ['__scenes', 'presets'].forEach(t => { if (panes[t]) { tabBar.insertBefore(tabBtnOf(t), tabBar.firstChild); body.insertBefore(panes[t], body.firstChild); } });
     tabIds.length = 0; ['presets', '__scenes'].forEach(t => { if (panes[t]) tabIds.push(t); }); M.tabs.forEach(t => tabIds.push(t));
@@ -1620,7 +1622,7 @@ function createPanel(spec) {
     });
     iOrder.forEach(rid => { if (!placed.has(rid)) { const it = I[rid]; it.pre.concat(it.nodes, it.post).forEach(n => n.remove()); } });
     applyNames(); syncFold();
-    body.scrollTop = top;
+    scrollBox.scrollTop = top;
     if (!findEl.hidden) runFind();
   }
   function applyNames() {
@@ -1687,11 +1689,12 @@ function createPanel(spec) {
   const COUNTED = { slider: 1, chips: 1, color: 1, text: 1 };
   function norm(x) { return String(x == null ? '' : x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   function openFind() {
+    if (CS.find) CS.find(true);                              // [surface] search is a section of the rail
     if (editing) setEditing(false);
     if (root.classList.contains('ctl-hidden')) setHidden(false);
     toggleKeys(false); toggleHist(false); jsonPop.hidden = true;
-    if (findEl.hidden) { findEl.hidden = false; findBtn.setAttribute('aria-expanded', 'true'); findScroll = body.scrollTop; }
-    if (!findIn.value) findScroll = body.scrollTop;                    // [surface] the field is always there
+    if (findEl.hidden) { findEl.hidden = false; findBtn.setAttribute('aria-expanded', 'true'); findScroll = scrollBox.scrollTop; }
+    if (!findIn.value) findScroll = scrollBox.scrollTop;                    // [surface] the field is always there
     findIn.focus(); findIn.select(); runFind();
   }
   const findBtn = root.querySelector('.ctl-findbtn');
@@ -1700,7 +1703,8 @@ function createPanel(spec) {
     if (findEl.hidden || (!findIn.value && document.activeElement !== findIn)) return;   // [surface] closing = clearing; the field stays
     findBtn.setAttribute('aria-expanded', 'false'); findIn.value = ''; runFind();
     if (document.activeElement === findIn) findIn.blur();
-    body.scrollTop = findScroll;
+    scrollBox.scrollTop = findScroll;
+    if (CS.find) CS.find(false);                             // [surface]
   }
   function hayOf(it) {
     const d = it.def, parts = [iName(it.rid), it.label, d.k, d.tip];
@@ -1740,7 +1744,7 @@ function createPanel(spec) {
       g.sec.classList.toggle('ctl-smiss', !any);
     }));
     findCount.textContent = n ? n + (n === 1 ? ' control' : ' controls') : 'Nothing matches';
-    body.scrollTop = 0;
+    scrollBox.scrollTop = 0;
   }
   findIn.addEventListener('input', runFind);
   findIn.addEventListener('keydown', e => {
@@ -1839,7 +1843,7 @@ function createPanel(spec) {
       if (!drag) return;
       const br = body.getBoundingClientRect();
       const v = drag.y > br.top && drag.y < br.top + 44 ? -1 : drag.y > br.bottom - 44 && drag.y < br.bottom + 30 ? 1 : 0;
-      if (v) { body.scrollTop += v * 12; target(); }
+      if (v) { scrollBox.scrollTop += v * 12; target(); }
       const tr = tabBar.getBoundingClientRect();              // and along the tabs, near either end of them
       if (drag.y > tr.top && drag.y < tr.bottom) {
         const h = drag.x < tr.left + 30 ? -1 : drag.x > tr.right - 30 ? 1 : 0;
@@ -2914,6 +2918,90 @@ function createPanel(spec) {
     return true;
   }
 
+  /* [surface] the black rail: Search, Presets, Engine, Audio, Macro, FX, Post, Render and, at the foot, History. Each section
+     holds one or more of the panel's tabs; with more than one, their names are a strip that stays put while the rest scrolls */
+  {
+    const S = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+    const IC = {
+      search: S('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+      presets: S('<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>'),
+      engine: S('<path d="M4 7h9M18 7h2M4 17h4M13 17h7"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="10.5" cy="17" r="2.2"/>'),
+      audio: S('<path d="M4 10v4h4l5 4V6L8 10Z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>'),
+      macro: S('<circle cx="12" cy="12" r="7.5"/><path d="M12 12l3.5-3.5"/><path d="M12 4.5v1.5M19.5 12H18M6 12H4.5"/>'),
+      fx: S('<path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8L18 15Z"/>'),
+      post: S('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/>'),
+      render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
+      history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
+    };
+    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Audio', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const secOf = id => {
+      if (id === 'presets') return 'presets';
+      if (id === '__scenes') return 'macro';
+      if (id === 'render') return 'render';
+      const n = (id + ' ' + ((ORIG.names && ORIG.names['t:' + id]) || (tabBtnOf(id) || {}).textContent || '')).toLowerCase();
+      if (/glitch|cfx|track/.test(n)) return 'fx';
+      if (/sound|audio/.test(n)) return 'audio';
+      if (/post|finish|tone|grade/.test(n)) return 'post';
+      return 'engine';
+    };
+    const rail = el('nav', 'cs-rail'); rail.setAttribute('aria-label', 'Sections');
+    const btn = {};
+    Object.keys(NAMES).forEach(s => {
+      if (s === 'history') rail.appendChild(el('div', 'cs-gap'));
+      const b = el('button', 'cs-rb', IC[s]); b.title = NAMES[s]; b.setAttribute('aria-label', NAMES[s]); b.dataset.sec = s;
+      b.addEventListener('click', () => setSec(s)); rail.appendChild(b); btn[s] = b;
+    });
+    const tag = el('div', 'cs-tag'); rail.insertBefore(tag, rail.querySelector('.cs-gap'));
+    const headEl = root.querySelector('.ctl-head');
+    /* one column that scrolls: the name, the search field, the strip of tabs (it sticks), the controls */
+    const sc = el('div', 'cs-scroll');
+    root.insertBefore(rail, headEl); root.insertBefore(sc, headEl);
+    const move = []; for (let n = headEl; n && n !== body; n = n.nextElementSibling) move.push(n);
+    move.push(body); move.forEach(x => sc.appendChild(x));
+    scrollBox = sc;
+    /* history is a section: undo and redo above the list of steps */
+    histPop.querySelector('.ctl-hist-head').append(undoBtn, redoBtn);
+    /* the keys, at the foot of Presets with the settings */
+    const pin = (panes.presets && panes.presets.querySelector('.ctl-presets')) || panes[tabIds[0]];
+    if (pin) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);
+    let sec = '', back = 'engine', quiet = false; const last = {};
+    const tabsIn = s => tabIds.filter(t => secOf(t) === s);
+    CS.sub = () => { subEl.textContent = (NAMES[sec] || '') + (CS.fps ? ' \u00b7 ' + CS.fps : ''); };
+    function paint() {
+      root.dataset.sec = sec;
+      Object.keys(btn).forEach(s => { btn[s].setAttribute('aria-current', s === sec ? 'true' : 'false'); if (s !== 'search' && s !== 'history') btn[s].hidden = !tabsIn(s).length; });
+      tag.textContent = NAMES[sec] || '';
+      let k = 0;
+      tabBar.querySelectorAll('.ctl-tab').forEach(b => { const on = secOf(b.dataset.tab) === sec; b.classList.toggle('cs-off', !on); if (on) k++; });
+      root.classList.toggle('cs-onetab', k <= 1);
+      CS.sub();
+    }
+    const leave = () => {
+      quiet = true;
+      if (sec === 'history' && !histPop.hidden) toggleHist(false);
+      if (sec === 'search' && findIn.value) closeFind();
+      quiet = false;
+    };
+    function setSec(s) {
+      if (s === 'search' || s === 'history') {
+        if (sec === s) { if (s === 'search') findIn.focus(); else setSec(back); return; }    // History again: back to where you were
+        if (sec !== 'search' && sec !== 'history') back = sec;
+        leave(); sec = s; paint(); sc.scrollTop = 0;
+        if (s === 'history') { quiet = true; toggleHist(true); quiet = false; } else { findIn.focus(); runFind(); }
+        return;
+      }
+      const ids = tabsIn(s); if (!ids.length) return;
+      showTab(ids.includes(last[s]) ? last[s] : ids[0]);       // CS.tab does the rest
+    }
+    CS.tab = id => { const s = secOf(id); last[s] = id; leave(); sec = back = s; paint(); };
+    CS.find = open => { if (quiet) return; if (open) { if (sec !== 'search') setSec('search'); } else if (sec === 'search') setSec(back); };
+    CS.histOff = () => { if (!quiet && sec === 'history') setSec(back); };
+    CS.paint = paint;
+    const t0 = tabIds.includes(curTab) ? curTab : tabIds[0];
+    if (t0) { last[secOf(t0)] = t0; sec = back = secOf(t0); }
+    paint();
+  }
+
   const api = {
     values, element: root, fab,
     tick, sync: syncAll, set: setValue,
@@ -2934,7 +3022,7 @@ function createPanel(spec) {
       if (barStatus && /^paused$/i.test(String(text || '').trim())) return;   // the play icon already says so: the readout keeps the frame rate
       if (barStatus && !text && barStatus.textContent && barStatus.textContent !== '\u2013') return;
       (barStatus || statusEl).textContent = text || '';
-      subEl.textContent = 'Control surface' + (text && !/^paused$/i.test(String(text).trim()) ? ' \u00b7 ' + text : '');   // [surface]
+      if (!/^paused$/i.test(String(text || '').trim())) { CS.fps = text || ''; if (CS.sub) CS.sub(); }   // [surface] the line under the name
     },   // on the bar when there is one, else in the panel's header
     barLabel(id, text) {                                     // an icon button takes the icon of that name, if there is one
       const b = barBtns[id]; if (!b) return;
@@ -3013,7 +3101,7 @@ window.Confluence = { createPanel: window.createPanel };
 
     var shown = 0, last = performance.now();
     // [surface] the panel floats with a margin and its tab rail beside it: count those too
-    function railed(el) { var t = el.querySelector('.ctl-tabs'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
+    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
     panel.inset = function () {
       var now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
       last = now;
