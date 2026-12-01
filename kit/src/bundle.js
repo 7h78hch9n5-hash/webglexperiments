@@ -362,6 +362,10 @@ function createPanel(spec) {
     closeTip(); if (!keepEd) closeEd();
     if (same) return;
     if (cell) below(cell, tip);
+    if (QS && cell) {                                            // [quiet] a list or a note floats over what is below, nothing moves
+      tip.classList.add('qs-float'); const hr = tip.parentNode.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      tip.style.top = (cr.bottom - hr.top + 6) + 'px';
+    }
     tip.hidden = false; btn.setAttribute('aria-expanded', 'true'); openTip = { btn, el: tip };
     keepInView(tip);
   }
@@ -3285,24 +3289,29 @@ function createPanel(spec) {
     const all = editing || root.classList.contains('ctl-searching');
     gOrder.forEach(gid => {
       const g = G[gid]; if (!g || g.fixed || !g.inner) return;
+      if (QS.tint) { const c = QS.tint(gid, WV || values) || '';                 // a colour of its own (opt.quiet.tint)
+        if (g.sec.style.getPropertyValue('--qs-tint') !== c) { if (c) g.sec.style.setProperty('--qs-tint', c); else g.sec.style.removeProperty('--qs-tint'); } }
       const inner = g.inner, kids = [...inner.children];
       let bar = g.sec.querySelector(':scope .qs-subs');
-      kids.forEach(c => c.classList.remove('qs-hide'));
+      const hide = new Set(), done = () => kids.forEach(c => c.classList.toggle('qs-hide', hide.has(c)));   // only what changes, so a click is never lost
       const lines = kids.filter(c => c.classList.contains('ctl-kline') && !c.classList.contains('cs-when-off'));
-      if (all || !lines.length) { if (bar) bar.hidden = true; return; }
+      if (all || !lines.length) { if (bar) bar.hidden = true; done(); return; }
       const segs = [{ name: gName(gid), nodes: [] }];
       kids.forEach(c => { if (lines.includes(c)) segs.push({ name: c.textContent, nodes: [c] }); else segs[segs.length - 1].nodes.push(c); });
       const has = sg => sg.nodes.some(n => !n.classList.contains('ctl-kline') && !n.classList.contains('ctl-gdesc') && !n.classList.contains('cs-when-off') && !n.hidden
         && (!n.classList.contains('ctl-knobs') || [...n.children].some(r => !r.classList.contains('cs-when-off') && !r.hidden && !r.classList.contains('ctl-tip') && !r.classList.contains('ctl-lfo-ed'))));
       const shown = segs.filter((sg, i) => i === 0 ? has(sg) : true);
-      if (shown.length < 2) { if (bar) bar.hidden = true; return; }
+      if (shown.length < 2) { if (bar) bar.hidden = true; done(); return; }
       let pick = Math.min(qsPick[gid] || 0, shown.length - 1);
       if (!bar) { bar = el('div', 'qs-subs'); inner.parentElement.insertBefore(bar, inner); }
-      bar.hidden = false; bar.replaceChildren();
-      shown.forEach((sg, i) => { const b = el('button', null, esc(sg.name)); b.setAttribute('aria-pressed', i === pick ? 'true' : 'false');
-        b.addEventListener('click', () => { qsPick[gid] = i; qsSubs(); }); bar.appendChild(b); });
-      shown.forEach((sg, i) => { if (i !== pick) sg.nodes.forEach(n => { if (!n.classList.contains('ctl-gdesc')) n.classList.add('qs-hide'); }); });
-      shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) n.classList.add('qs-hide'); });
+      bar.hidden = false;
+      const names = shown.map(sg => sg.name).join('\u0001');                  // the words are made again only when they change
+      if (bar.dataset.names !== names) { bar.dataset.names = names; bar.replaceChildren();
+        shown.forEach((sg, i) => { const b = el('button', null, esc(sg.name)); b.addEventListener('click', () => { qsPick[gid] = i; qsSubs(); }); bar.appendChild(b); }); }
+      [...bar.children].forEach((b, i) => { const v = i === pick ? 'true' : 'false'; if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); });
+      shown.forEach((sg, i) => { if (i !== pick) sg.nodes.forEach(n => { if (!n.classList.contains('ctl-gdesc')) hide.add(n); }); });
+      shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) hide.add(n); });
+      done();
     });
   }
   /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a

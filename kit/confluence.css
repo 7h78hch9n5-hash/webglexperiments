@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 99946c6702). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 9b9428c1d1). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1240,7 +1240,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) { position: relative; display: flex; flex-direction: column; align-items: center; padding-bottom: 16px; }
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-knob { position: static; display: grid; place-items: center; width: 100%; max-width: none; height: 52px; aspect-ratio: auto; border-radius: 0; }
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-knob > svg { display: none; }
-.ctl-panel.qs .ctl-kcell[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { content: ''; width: calc(6px + 40px * var(--pv, 0)); aspect-ratio: 1; border-radius: 50%; background: var(--th-fill); }
+.ctl-panel.qs .ctl-kcell[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { content: ''; width: calc(6px + 40px * var(--pv, 0)); aspect-ratio: 1; border-radius: 50%; background: var(--qs-tint, var(--th-fill)); }
 .ctl-panel.qs .ctl-kcell[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { content: ''; width: 34px; height: 2px; border-radius: 1px; background: var(--th-ink); transform: rotate(calc(var(--pv, 0) * -90deg)); }
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-klbl { margin-top: 8px; font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--th-ink); text-align: center; }
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-kval { position: absolute; left: 0; right: 0; bottom: 0; top: auto; transform: none; width: auto; font-size: 10.5px; font-weight: 400; color: var(--qs-dim); text-align: center; }
@@ -1250,21 +1250,13 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   align-items: center; justify-content: center; color: var(--qs-faint); opacity: 0; transition: opacity .15s; }
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide):hover .ctl-sbadge, .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-sbadge[aria-expanded="true"] { opacity: 1; }
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-sbadge svg { width: 10px; height: 10px; } .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide) .ctl-sbadge span { display: none; }
-/* modulation: two small triangles round what an LFO moves */
-.ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::before, .ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::after,
-.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::before, .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::after {
-  content: ''; position: absolute; width: 5px; height: 8px; background: var(--th-lfo); }
-.ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::before { left: calc(50% - 30px); top: 34px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-.ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide)::after { right: calc(50% - 30px); top: 8px; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
-.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::before { left: -9px; top: 5px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-strack::after { right: -9px; top: 5px; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
 /* everything else: a name, a short thick bar, the number */
 .ctl-panel.qs .ctl-kcell.ctl-slide { grid-template-columns: minmax(0, 1fr) 96px 54px 16px; grid-template-areas: "lbl trk val badge"; column-gap: 12px; row-gap: 0; align-items: center; min-height: 28px; }
 .ctl-panel.qs .ctl-kcell.ctl-slide .ctl-klbl { font-family: var(--ctl-font); font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--th-ink); }
 .ctl-panel.qs .ctl-kcell.ctl-slide .ctl-strack { height: 18px; margin: 0; }
 .ctl-panel.qs .ctl-strack i { top: 5px; height: 8px; border-radius: 1px; }
 .ctl-panel.qs .ctl-strack .ctl-srail { background: var(--th-track); }
-.ctl-panel.qs .ctl-strack .ctl-sfill { background: var(--th-fill); }
+.ctl-panel.qs .ctl-strack .ctl-sfill { background: var(--qs-tint, var(--th-fill)); }
 .ctl-panel.qs .ctl-strack .ctl-sband { top: 12px; height: 2px; }
 .ctl-panel.qs .ctl-strack .ctl-snow { top: 3px; height: 12px; width: 1.5px; }
 .ctl-panel.qs .ctl-strack .ctl-sthumb { display: none; }
@@ -1289,7 +1281,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
 .ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph) { display: flex; align-items: center; gap: 10px; text-align: left; justify-content: flex-start; }
 .ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph)::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--qs-faint); }
-.ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"]:not(.cs-glyph)::before { background: var(--th-accent); }
+.ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"]:not(.cs-glyph)::before { background: var(--qs-tint, var(--th-accent)); }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph { justify-content: flex-start; opacity: .45; }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph[aria-checked="true"] { opacity: 1; }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) { padding: 4px 0 8px; }
@@ -1307,12 +1299,12 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 /* [quiet] an LFO you can see: the mark follows it (circle size, line tilt) in a blend toward the LFO colour; a bar's fill
    runs with it and a thin tick stays at the set value */
 .ctl-panel.qs .ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { width: calc(6px + 40px * var(--lv, var(--pv, 0)));
-  background: color-mix(in srgb, var(--th-fill), var(--th-lfo) 55%); }
+  background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), var(--th-lfo) 55%); }
 .ctl-panel.qs .ctl-lfoon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { transform: rotate(calc(var(--lv, var(--pv, 0)) * -90deg)); background: var(--th-lfo); }
 .ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide) .ctl-knob { position: static; }
 .ctl-panel.qs .ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::after { content: ''; position: absolute; left: 50%; top: 26px; width: calc(6px + 40px * var(--pv, 0)); aspect-ratio: 1;
   transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid color-mix(in srgb, var(--th-ink) 55%, transparent); pointer-events: none; }
-.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); background: color-mix(in srgb, var(--th-fill), var(--th-lfo) 55%); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), var(--th-lfo) 55%); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-snow { left: var(--p); top: 2px; height: 14px; width: 2px; background: var(--th-ink); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sband { top: 15px; height: 2px; opacity: .6; }
 /* [quiet] the LFO editor: no card, a line in the LFO colour at its left. Choices first, as a value over its name (underlined:
@@ -1373,3 +1365,12 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside .ctl-klbl::after { content: none; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kpick::before { content: '\2192'; margin-right: 8px; color: var(--qs-dim); display: inline-block; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kpick { border-bottom: 0; padding-bottom: 0; text-decoration: underline; text-decoration-color: var(--qs-faint); text-underline-offset: 4px; }
+/* [quiet] a list or a note opened from a control floats over what is below it (nothing moves), in a small card */
+.ctl-panel.qs .ctl-knobs, .ctl-panel.qs .ctl-inner { position: relative; }
+.ctl-panel.qs .ctl-gbody > div:has(.qs-float:not([hidden])) { overflow: visible; }
+.ctl-panel.qs .qs-float { position: absolute; left: -6px; right: -6px; z-index: 30; margin: 0; padding: 12px 14px; grid-column: auto;
+  background: var(--th-panel-top); border: 1px solid color-mix(in srgb, var(--th-ink) 12%, transparent); border-radius: 10px;
+  box-shadow: 0 12px 32px -6px rgba(0, 0, 0, .6); }
+.ctl-panel.qs .qs-float.ctl-opts .ctl-chips { background: none; padding: 0; }
+/* [quiet] a group can have a colour of its own (opt.quiet.tint): its circles, bars and chosen dot take it; the LFO keeps its own */
+.ctl-panel.qs .ctl-group[style*="--qs-tint"] > .ctl-ghead .ctl-gname::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 10px 1px 0; border-radius: 50%; background: var(--qs-tint); }
