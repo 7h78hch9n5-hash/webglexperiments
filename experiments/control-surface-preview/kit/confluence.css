@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 0f3eeb8fd7). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 12b1871350). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -933,3 +933,30 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   .ctl-panel.ctl-hidden { transform: translateY(calc(100% - 58px - env(safe-area-inset-bottom, 0px))); }
   .ctl-panel .ctl-keys, .ctl-panel .ctl-fold { display: none; }
 }
+
+/* [surface] THEME HOOKS: the colours the theme editor (?theme, kit/theme.js) can change, with today's values
+   as defaults. These rules come last so they win over the hard-coded colours above. */
+:root {
+  --th-panel-top: #fafafb; --th-panel-bottom: #ecedef; --th-tabs: #f4f5f6; --th-card: #ffffff;
+  --th-ink: #232527; --th-ink2: #3d4145; --th-dim: #7d838a; --th-accent: #5F6B7C; --th-fill: #2c2f33; --th-track: #e2e4e6;
+  --th-rail-top: #2e3032; --th-rail-bottom: #222426; --th-rail-icon: #b6b9bc; --th-rail-on: #ffffff;
+  --th-bar: #ffffff; --th-bar-ink: #2c2f33; --th-rec: #E2453A;
+  --th-radius: 20px; --th-shadow: 0 6px 26px 0 rgba(0,0,0,.18);
+  --ctl-ink: var(--th-ink); --cs-ink2: var(--th-ink2); --ctl-dim: var(--th-dim); --cs-faint: var(--th-dim);
+  --cs-accent: var(--th-accent); --ctl-lfo: var(--th-accent); --cs-fill: var(--th-fill); --ctl-track: var(--th-track);
+  --cs-card: var(--th-card); --ctl-rec: var(--th-rec);
+}
+.ctl-panel { background: linear-gradient(180deg, var(--th-panel-top), var(--th-panel-bottom)); box-shadow: var(--th-shadow); }
+@media (min-width: 820px) { .ctl-panel { border-radius: var(--th-radius); } }
+@media (max-width: 819px) { .ctl-panel { border-radius: var(--th-radius) var(--th-radius) 0 0; } }
+.ctl-panel .ctl-tabs { background: var(--th-tabs); }
+.ctl-panel button:hover { background: var(--th-card); }
+.ctl-panel .cs-rail { background: linear-gradient(180deg, var(--th-rail-top), var(--th-rail-bottom)); }
+.ctl-panel .cs-rb, .ctl-panel .cs-rb.cs-tool { color: var(--th-rail-icon); }
+.ctl-panel .cs-rb:hover, .ctl-panel .ctl-hide.cs-rb[aria-pressed="true"] { color: var(--th-rail-on); }
+.ctl-panel .cs-rb[aria-current="true"], .ctl-panel .cs-rb.cs-tool[aria-expanded="true"] { color: var(--th-rail-on); }
+.ctl-panel .cs-tag { background: var(--th-rail-on); color: var(--th-rail-bottom); }
+.ctl-bar, .ctl-fab { background: var(--th-bar); color: var(--th-bar-ink); }
+.ctl-bar button, .ctl-bar button.ctl-btog[aria-pressed="true"] { color: var(--th-bar-ink); }
+.ctl-panel .ctl-strack .ctl-sthumb { background: var(--th-card); }
+.ctl-panel .ctl-iorow .ctl-export, .ctl-panel .ctl-chip[aria-pressed="true"], .ctl-toast { color: var(--th-card); }

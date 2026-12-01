@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 0f3eeb8fd7). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 12b1871350). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5249,4 +5249,125 @@ window.Confluence = { createPanel: window.createPanel };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
   C.tracker = { state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length }) };   // for tests
+})();
+
+;
+/* [surface] Theme editor for the Control Surface trial. Add ?theme to an experiment's address:
+   a small box at the top left changes the panel's colours, corners and drop shadow live, keeps them
+   in this browser (localStorage 'cs-theme'), and "Copy for Claude" copies them as text to paste back.
+   Without ?theme nothing here runs. The colours are the --th-* variables at the end of bundle.css. */
+(function () {
+  if (!/[?&]theme\b/.test(location.search) || /[?&](clean|render=)/.test(location.search)) return;
+  var KEY = 'cs-theme';
+  var COLOURS = [
+    ['Panel', [['th-panel-top', 'Top', '#fafafb'], ['th-panel-bottom', 'Bottom', '#ecedef'], ['th-tabs', 'Tab strip', '#f4f5f6'], ['th-card', 'Buttons', '#ffffff']]],
+    ['Text', [['th-ink', 'Main', '#232527'], ['th-ink2', 'Second', '#3d4145'], ['th-dim', 'Faint', '#7d838a']]],
+    ['Controls', [['th-accent', 'Accent', '#5f6b7c'], ['th-fill', 'Fill', '#2c2f33'], ['th-track', 'Track', '#e2e4e6'], ['th-rec', 'Record', '#e2453a']]],
+    ['Black bar', [['th-rail-top', 'Top', '#2e3032'], ['th-rail-bottom', 'Bottom', '#222426'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
+    ['Floating bar', [['th-bar', 'Ground', '#ffffff'], ['th-bar-ink', 'Text', '#2c2f33']]]
+  ];
+  var NUMS = [ // id, label, min, max, step, default, unit
+    ['radius', 'Corners', 0, 40, 1, 20, 'px'],
+    ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 6, 'px'],
+    ['sblur', 'Blur', 0, 120, 1, 26, 'px'], ['sspread', 'Spread', -30, 40, 1, 0, 'px'],
+    ['sop', 'Opacity', 0, 100, 1, 18, '%']
+  ];
+  var DEF = { scol: '#000000' };
+  COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
+  NUMS.forEach(function (n) { DEF[n[0]] = n[5]; });
+  var v = {};
+  try { v = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  for (var k in DEF) if (!(k in v)) v[k] = DEF[k];
+
+  function rgba(hex, a) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + (+a).toFixed(2) + ')';
+  }
+  function shadow() { return v.sx + 'px ' + v.sy + 'px ' + v.sblur + 'px ' + v.sspread + 'px ' + rgba(v.scol, v.sop / 100); }
+  function apply() {
+    var s = document.documentElement.style;
+    COLOURS.forEach(function (g) { g[1].forEach(function (c) { s.setProperty('--' + c[0], v[c[0]]); }); });
+    s.setProperty('--th-radius', v.radius + 'px');
+    s.setProperty('--th-shadow', shadow());
+    try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
+  }
+  function text() {
+    var out = ['Control surface theme'];
+    COLOURS.forEach(function (g) {
+      out.push(g[0] + ': ' + g[1].map(function (c) { return c[1] + ' ' + v[c[0]] + (v[c[0]].toLowerCase() !== c[2] ? ' *' : ''); }).join(', '));
+    });
+    out.push('Corners: ' + v.radius + 'px');
+    out.push('Shadow: x ' + v.sx + 'px, y ' + v.sy + 'px, blur ' + v.sblur + 'px, spread ' + v.sspread + 'px, colour ' + v.scol + ', opacity ' + v.sop + '%');
+    out.push('(* = changed)');
+    out.push('--th-shadow: ' + shadow());
+    return out.join('\n');
+  }
+
+  var css = document.createElement('style');
+  css.textContent =
+    '.th-box{position:fixed;z-index:2147483000;top:12px;left:12px;width:264px;max-height:calc(100vh - 24px);overflow:auto;' +
+    'background:#fff;color:#232527;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.28);font:12px/1.3 Inter,system-ui,sans-serif;}' +
+    '.th-box *{box-sizing:border-box}' +
+    '.th-hd{position:sticky;top:0;display:flex;align-items:center;gap:6px;padding:10px 12px;background:#fff;border-bottom:1px solid rgba(0,0,0,.07);font-weight:600;cursor:pointer}' +
+    '.th-hd span{flex:1}.th-hd i{font-style:normal;color:#8f959b;font-weight:400}' +
+    '.th-box.th-min .th-bd{display:none}.th-bd{padding:4px 12px 12px}' +
+    '.th-g{margin:10px 0 4px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#8f959b}' +
+    '.th-r{display:flex;align-items:center;gap:8px;min-height:28px}.th-r label{flex:1;color:#3d4145}' +
+    '.th-r input[type=color]{width:30px;height:22px;padding:0;border:1px solid rgba(0,0,0,.12);border-radius:6px;background:none;cursor:pointer}' +
+    '.th-r input[type=range]{flex:1.4;accent-color:#2c2f33}.th-r code{width:44px;text-align:right;font:11px "JetBrains Mono",ui-monospace,monospace;color:#5f6b7c}' +
+    '.th-hex{width:62px;font:11px "JetBrains Mono",ui-monospace,monospace;color:#5f6b7c;text-align:right}' +
+    '.th-act{display:flex;gap:6px;margin-top:12px}.th-act button{flex:1;height:32px;border-radius:9px;border:1px solid rgba(0,0,0,.1);background:#f3f4f5;font:600 12px Inter,system-ui,sans-serif;color:#232527;cursor:pointer}' +
+    '.th-act button.th-go{background:#232527;color:#fff;border-color:transparent}' +
+    '.th-out{width:100%;height:120px;margin-top:8px;font:10.5px/1.4 "JetBrains Mono",ui-monospace,monospace;border:1px solid rgba(0,0,0,.1);border-radius:8px;padding:6px;resize:vertical}' +
+    '@media (max-width:819px){.th-box{left:8px;right:8px;width:auto;max-height:46vh}}';
+  document.head.appendChild(css);
+
+  var box = document.createElement('div');
+  box.className = 'th-box';
+  var h = '<div class="th-hd"><span>Theme</span><i>tap to fold</i></div><div class="th-bd">';
+  COLOURS.forEach(function (g) {
+    h += '<div class="th-g">' + g[0] + '</div>';
+    g[1].forEach(function (c) {
+      h += '<div class="th-r"><label for="th-' + c[0] + '">' + c[1] + '</label><span class="th-hex" data-hex="' + c[0] + '"></span>' +
+        '<input type="color" id="th-' + c[0] + '" data-k="' + c[0] + '"></div>';
+    });
+  });
+  h += '<div class="th-g">Panel shape</div>';
+  NUMS.forEach(function (n, i) {
+    if (i === 1) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
+    h += '<div class="th-r"><label for="th-' + n[0] + '">' + n[1] + '</label><input type="range" id="th-' + n[0] + '" data-k="' + n[0] + '" min="' + n[2] + '" max="' + n[3] + '" step="' + n[4] + '"><code data-out="' + n[0] + '"></code></div>';
+  });
+  h += '<div class="th-act"><button class="th-go" data-do="copy">Copy for Claude</button><button data-do="reset">Reset</button></div>' +
+    '<textarea class="th-out" readonly hidden></textarea></div>';
+  box.innerHTML = h;
+
+  function sync() {
+    box.querySelectorAll('[data-k]').forEach(function (el) { el.value = v[el.dataset.k]; });
+    box.querySelectorAll('[data-hex]').forEach(function (el) { el.textContent = v[el.dataset.hex]; });
+    NUMS.forEach(function (n) { box.querySelector('[data-out="' + n[0] + '"]').textContent = v[n[0]] + n[6]; });
+  }
+  box.addEventListener('input', function (e) {
+    var k = e.target.dataset && e.target.dataset.k;
+    if (!k) return;
+    v[k] = e.target.type === 'range' ? +e.target.value : e.target.value;
+    apply(); sync();
+  });
+  // Keep typing and key presses inside the box away from the experiment's shortcuts.
+  ['keydown', 'keyup', 'pointerdown', 'wheel'].forEach(function (t) { box.addEventListener(t, function (e) { e.stopPropagation(); }); });
+  box.querySelector('.th-hd').addEventListener('click', function () { box.classList.toggle('th-min'); });
+  box.addEventListener('click', function (e) {
+    var d = e.target.dataset && e.target.dataset.do;
+    var out = box.querySelector('.th-out');
+    if (d === 'reset') { for (var k in DEF) v[k] = DEF[k]; apply(); sync(); out.hidden = true; }
+    if (d === 'copy') {
+      out.value = text(); out.hidden = false;
+      var done = function () { e.target.textContent = 'Copied'; setTimeout(function () { e.target.textContent = 'Copy for Claude'; }, 1400); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(out.value).then(done, function () { out.select(); });
+      else { out.select(); try { document.execCommand('copy'); done(); } catch (er) {} }
+    }
+  });
+
+  apply();
+  var mount = function () { document.body.appendChild(box); sync(); };
+  if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
 })();
