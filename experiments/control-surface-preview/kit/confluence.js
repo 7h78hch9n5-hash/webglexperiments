@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 4f448da950). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build d14452ca38). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
