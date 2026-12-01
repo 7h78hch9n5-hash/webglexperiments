@@ -7,14 +7,14 @@
   var where = location.search + location.hash;
   try { if (window.top !== window) where += ' ' + window.top.location.search + window.top.location.hash; } catch (e) {}
   if (!/[?&]theme\b/.test(where) || /[?&](clean|render=)/.test(location.search)) return;
-  var KEY = 'cs-theme-4';  // new key: the defaults changed, so old saved values are dropped
+  var KEY = 'cs-theme-5';  // new key: the defaults changed, so old saved values are dropped
   var COLOURS = [
-    ['Panel', [['th-panel-top', 'Top', '#27272a'], ['th-panel-bottom', 'Bottom', '#27272a'], ['th-tabs', 'Tab strip', '#27272a']]],
+    ['Panel', [['th-panel-top', 'Top', '#1d1d20'], ['th-panel-bottom', 'Bottom', '#141415'], ['th-tabs', 'Tab strip', '#27272a']]],
     ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#969696'], ['th-dim', 'Faint', '#ebebeb']]],
     ['Buttons', [['th-card', 'Ground', '#1a1a1e'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
-    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#1a1a1e'], ['th-rec', 'Record', '#e2453a']]],
+    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
     ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#313135'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
-    ['Black bar', [['th-rail-top', 'Top', '#1d1d20'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
+    ['Black bar', [['th-rail-top', 'Top', '#161719'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
     ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]
   ];
   var NUMS = [ // id, label, min, max, step, default, unit
@@ -23,9 +23,14 @@
     ['radius', 'Corners', 0, 40, 1, 22, 'px'],
     ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 3, 'px'],
     ['sblur', 'Blur', 0, 120, 1, 54, 'px'], ['sspread', 'Spread', -30, 40, 1, -3, 'px'],
-    ['sop', 'Opacity', 0, 100, 1, 45, '%']
+    ['sop', 'Opacity', 0, 100, 1, 45, '%'],
+    ['stw', 'Width', 0, 3, 0.5, 1, 'px'], ['stt', 'Top', 0, 60, 1, 14, '%'], ['stb', 'Bottom', 0, 60, 1, 4, '%'],
+    ['lsize', 'Size', 7, 14, 0.5, 8.5, 'px']
   ];
-  var DEF = { scol: '#000000' };
+  // control names: the style sets font, capitals, spacing and weight; Size is separate
+  var LSTYLE = { mono: ['Mono capitals', 'var(--cs-mono)', 'uppercase', '1.2px', 400, 8.5], caps: ['Sans capitals', 'var(--ctl-font)', 'uppercase', '.7px', 600, 9],
+    sans: ['Sans', 'var(--ctl-font)', 'none', '0px', 500, 11] };
+  var DEF = { scol: '#000000', stcol: '#ffffff', lstyle: 'mono' };
   COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
   NUMS.forEach(function (n) { DEF[n[0]] = n[5]; });
   var v = {};
@@ -44,6 +49,9 @@
     s.setProperty('--th-lfo-band', v.lfoband + '%');
     s.setProperty('--th-dial-ring', v.dring); s.setProperty('--th-dial-value', v.dvalue); s.setProperty('--th-slider', v.slider + 'px');
     s.setProperty('--th-shadow', shadow());
+    s.setProperty('--th-stroke', v.stcol); s.setProperty('--th-stroke-w', v.stw + 'px'); s.setProperty('--th-stroke-top', v.stt + '%'); s.setProperty('--th-stroke-bottom', v.stb + '%');
+    var L = LSTYLE[v.lstyle] || LSTYLE.mono;
+    s.setProperty('--th-label-font', L[1]); s.setProperty('--th-label-case', L[2]); s.setProperty('--th-label-track', L[3]); s.setProperty('--th-label-weight', L[4]); s.setProperty('--th-label-size', v.lsize + 'px');
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
   }
   function text() {
@@ -55,6 +63,8 @@
     out.push('Thickness: dial ring ' + v.dring + ', dial value ' + v.dvalue + ', slider ' + v.slider + 'px');
     out.push('Corners: ' + v.radius + 'px');
     out.push('Shadow: x ' + v.sx + 'px, y ' + v.sy + 'px, blur ' + v.sblur + 'px, spread ' + v.sspread + 'px, colour ' + v.scol + ', opacity ' + v.sop + '%');
+    out.push('Highlight: colour ' + v.stcol + ', width ' + v.stw + 'px, top ' + v.stt + '%, bottom ' + v.stb + '%');
+    out.push('Control names: ' + (LSTYLE[v.lstyle] || LSTYLE.mono)[0] + ', ' + v.lsize + 'px');
     out.push('(* = changed)');
     out.push('--th-shadow: ' + shadow());
     return out.join('\n');
@@ -72,6 +82,7 @@
     '.th-r{display:flex;align-items:center;gap:8px;min-height:28px}.th-r label{flex:1;color:#3d4145}' +
     '.th-r input[type=color]{width:30px;height:22px;padding:0;border:1px solid rgba(0,0,0,.12);border-radius:6px;background:none;cursor:pointer}' +
     '.th-r input[type=range]{flex:1.4;accent-color:#2c2f33}.th-r code{width:44px;text-align:right;font:11px "JetBrains Mono",ui-monospace,monospace;color:#5f6b7c}' +
+    '.th-r select{flex:1.4;height:24px;font:12px Inter,system-ui,sans-serif}' +
     '.th-hex{width:62px;font:11px "JetBrains Mono",ui-monospace,monospace;color:#5f6b7c;text-align:right}' +
     '.th-act{display:flex;gap:6px;margin-top:12px}.th-act button{flex:1;height:32px;border-radius:9px;border:1px solid rgba(0,0,0,.1);background:#f3f4f5;font:600 12px Inter,system-ui,sans-serif;color:#232527;cursor:pointer}' +
     '.th-act button.th-go{background:#232527;color:#fff;border-color:transparent}' +
@@ -94,6 +105,9 @@
   NUMS.forEach(function (n, i) {
     if (i === 1) h += '<div class="th-g">Thickness</div>';
     if (i === 4) h += '<div class="th-g">Panel shape</div>';
+    if (i === 10) h += '<div class="th-g">Highlight</div><div class="th-r"><label for="th-stcol">Colour</label><span class="th-hex" data-hex="stcol"></span><input type="color" id="th-stcol" data-k="stcol"></div>';
+    if (i === 13) h += '<div class="th-g">Control names</div><div class="th-r"><label for="th-lstyle">Style</label><select id="th-lstyle" data-k="lstyle">' +
+      Object.keys(LSTYLE).map(function (k) { return '<option value="' + k + '">' + LSTYLE[k][0] + '</option>'; }).join('') + '</select></div>';
     if (i === 5) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
     h += '<div class="th-r"><label for="th-' + n[0] + '">' + n[1] + '</label><input type="range" id="th-' + n[0] + '" data-k="' + n[0] + '" min="' + n[2] + '" max="' + n[3] + '" step="' + n[4] + '"><code data-out="' + n[0] + '"></code></div>';
   });
@@ -110,6 +124,7 @@
     var k = e.target.dataset && e.target.dataset.k;
     if (!k) return;
     v[k] = e.target.type === 'range' ? +e.target.value : e.target.value;
+    if (k === 'lstyle') v.lsize = (LSTYLE[v.lstyle] || LSTYLE.mono)[5];   // each style starts at its own size
     apply(); sync();
   });
   // Keep typing and key presses inside the box away from the experiment's shortcuts.

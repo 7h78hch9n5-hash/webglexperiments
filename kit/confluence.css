@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build b931d052a0). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 0f21d2f7f0). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -943,13 +943,15 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
    owner's theme of 2026-12-01 (dark panel, white text, orange accent). These rules come last so they win
    over the hard-coded colours above. Keep the defaults in step with DEF in kit/theme.js. */
 :root {
-  --th-panel-top: #27272a; --th-panel-bottom: #27272a; --th-tabs: #27272a; --th-card: #1a1a1e;
+  --th-panel-top: #1d1d20; --th-panel-bottom: #141415; --th-tabs: #27272a; --th-card: #1a1a1e;
   --th-btn-ink: #ffffff; --th-sel: #ffffff; --th-sel-ink: #1d1d1f;
-  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #f2f2f2; --th-track: #1a1a1e;
+  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #f2f2f2; --th-track: #444444;
   --th-lfo: #ffad66; --th-lfo-band: 100%; --th-lfo-ed: #313135; --th-lfo-scope: #5c5d62;
-  --th-rail-top: #1d1d20; --th-rail-bottom: #141415; --th-rail-icon: #b6b9bc; --th-rail-on: #ffffff;
+  --th-rail-top: #161719; --th-rail-bottom: #141415; --th-rail-icon: #b6b9bc; --th-rail-on: #ffffff;
   --th-bar: #1d1d1f; --th-bar-ink: #919191; --th-rec: #E2453A;
   --th-radius: 22px; --th-dial-ring: 2.5; --th-dial-value: 3; --th-slider: 2.5px; --th-shadow: 0 3px 54px -3px rgba(0,0,0,.45);
+  --th-stroke: #ffffff; --th-stroke-top: 14%; --th-stroke-bottom: 4%; --th-stroke-w: 1px;
+  --th-label-font: var(--cs-mono); --th-label-size: 8.5px; --th-label-case: uppercase; --th-label-track: 1.2px; --th-label-weight: 400;
   --ctl-ink: var(--th-ink); --cs-ink2: var(--th-ink2); --ctl-dim: var(--th-dim); --cs-faint: var(--th-dim);
   --cs-accent: var(--th-accent); --ctl-lfo: var(--th-lfo); --cs-fill: var(--th-fill); --ctl-track: var(--th-track);
   --cs-card: var(--th-card); --ctl-rec: var(--th-rec); --ctl-ground: var(--th-card);
@@ -1169,3 +1171,19 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .cs-ekind { display: flex; flex-direction: column; gap: 6px; }
 .ctl-panel .cs-ekind .ctl-seg { width: 100%; max-width: 100%; }
 .ctl-panel .cs-ekind .ctl-seg button { flex: 1 0 auto; }
+
+/* [surface] 2026-12-01: a thin highlight round the panel and the black bar (brighter at the top), the chosen tab marked
+   like an on switch in the floating bar (accent tint and outline), and control names in a font the theme editor can change */
+.ctl-panel::after, .ctl-panel .cs-rail::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: var(--th-stroke-w);
+  pointer-events: none; z-index: 40;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--th-stroke) var(--th-stroke-top), transparent), color-mix(in srgb, var(--th-stroke) var(--th-stroke-bottom), transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+@media (max-width: 819px) { .ctl-panel .cs-rail { position: relative; } }
+.ctl-panel .ctl-tab[aria-selected="true"], .ctl-panel .ctl-tab[aria-selected="true"]:hover {
+  background: var(--cs-tint); color: var(--th-ink); box-shadow: inset 0 0 0 1px var(--cs-aline); font-weight: 600; }
+.ctl-panel .ctl-klbl,
+.ctl-panel .ctl-kcell.ctl-slide .ctl-klbl,
+.ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-klbl, .ctl-panel .ctl-kstep:not(.ctl-lfo-ed *) .ctl-klbl, .ctl-panel .ctl-ksel:not(.ctl-lfo-ed *) .ctl-klbl {
+  font-family: var(--th-label-font); font-size: var(--th-label-size); text-transform: var(--th-label-case);
+  letter-spacing: var(--th-label-track); font-weight: var(--th-label-weight); }
