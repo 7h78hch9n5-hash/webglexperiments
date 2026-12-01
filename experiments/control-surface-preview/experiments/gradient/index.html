@@ -19,12 +19,12 @@
            text-align: center; font: 15px/1.5 "Instrument Sans", -apple-system, system-ui, sans-serif; text-wrap: balance; }
   .ctl-group[hidden] { display: none; }
 </style>
-<link rel="stylesheet" href="../../kit/confluence.css?b=cdb43f6dad">
+<link rel="stylesheet" href="../../kit/confluence.css?b=df2a081843">
 </head>
 <body>
 <canvas id="c" aria-label="Liquid blobs of colour that drift, merge and overlap. Drag to push one around."></canvas>
 <div class="error" id="error" role="alert"></div>
-<script src="../../kit/confluence.js?b=cdb43f6dad"></script>
+<script src="../../kit/confluence.js?b=df2a081843"></script>
 <script>
 /* ===================================================================== CONFLUENCE GRADIENT
    Soft discs that push on each other in JS, drawn in one WebGPU fragment shader as cells that
@@ -409,33 +409,33 @@ const TABS = [
       { k: 'count', label: 'Count', min: 2, max: MAXN - 1, step: 1, value: 11, lfo: false, tip: 'How many shapes share the screen. More shapes at the same size means more pressing. Past 30 or so, Press gets heavy on a phone; Pack stays light.' },
       { k: 'size', label: 'Size', min: 0.15, max: 1.4, step: 0.01, value: 0.8, tip: 'Radius a shape wants to be, where 1 is half the short side of the screen.' },
       { k: 'sizevar', label: 'Size variety', min: 0, max: 0.9, step: 0.01, value: 0.5, format: pct, tip: 'How different the shapes are in size. In Pack this sets the smallest circle: Size × (1 − variety).' },
-      { k: 'crowd', label: 'Squeeze', min: 0, max: 0.8, step: 0.01, value: 0.5, format: pct, tip: 'How far two shapes may be pushed into each other before they resist. Where they overlap, each one is flattened along the line between them.' },
-      { k: 'round', label: 'Corner rounding', min: 0, max: 0.6, step: 0.01, value: 0.16, tip: 'Rounds the corner where a pressed edge meets a free one.' },
-      { k: 'seam', label: 'Seam', min: 0, max: 0.08, step: 0.001, value: 0.004, format: (v) => v.toFixed(3), tip: 'Gap left between two pressed shapes. The backdrop shows through it.' },
+      { k: 'crowd', when: { contact: '!pack' }, label: 'Squeeze', min: 0, max: 0.8, step: 0.01, value: 0.5, format: pct, tip: 'How far two shapes may be pushed into each other before they resist. Where they overlap, each one is flattened along the line between them.' },
+      { k: 'round', when: { contact: 'press' }, label: 'Corner rounding', min: 0, max: 0.6, step: 0.01, value: 0.16, tip: 'Rounds the corner where a pressed edge meets a free one.' },
+      { k: 'seam', when: (v) => v.contact !== 'overlap' || v.motion === 'rise', label: 'Seam', min: 0, max: 0.08, step: 0.001, value: 0.004, format: (v) => v.toFixed(3), tip: 'Gap left between two pressed shapes. The backdrop shows through it.' },
       { k: 'soft', label: 'Edge softness', min: 0, max: 1, step: 0.01, value: 0.03, tip: '0 is a crisp edge. Raise it for out-of-focus shapes.' },
       { k: 'warp', label: 'Deform', min: 0, max: 0.5, step: 0.005, value: 0.12, tip: 'Bends the whole plane so the shapes stop being circles.' },
-      { k: 'warpf', label: 'Deform scale', min: 0.3, max: 5, step: 0.01, value: 1.4 },
+      { k: 'warpf', when: { warp: '>0' }, label: 'Deform scale', min: 0.3, max: 5, step: 0.01, value: 1.4 },
     ] },
     { name: 'Packing', rows: [
-      { type: 'note', text: 'These work with Contact set to Pack. The largest circle is Size, and the smallest is Size × (1 − Size variety): at variety 50% no circle is under half the largest, at 0% they are all the same.' },
-      { k: 'packmix', label: 'Size mix', min: 0, max: 1, step: 0.01, value: 0.29, format: pct, tip: 'How the circles are shared out between smallest and largest. Low: mostly small with a few large. 100%: mostly large.' },
-      { k: 'risevar', label: 'Rise spread', min: 0, max: 1.6, step: 0.01, value: 0.8, tip: 'Motion type Rise: how much quicker small circles rise than large ones. 0 makes every circle rise at the same speed, so the pack moves as one sheet.' },
-      { k: 'sway', label: 'Rise sway', min: 0, max: 1.5, step: 0.01, value: 0.35, tip: 'Motion type Rise: how much the circles wander sideways on the way up.' },
-      { k: 'packpress', label: 'Rise pressure', min: 0, max: 1, step: 0.01, value: 0.5, format: pct, tip: 'Motion type Rise: how much harder circles push up from the bottom of the screen than from the top. Higher keeps the pack closed up; 0 lets gaps open and drift through.' },
-      { type: 'note', text: 'In Rise, a circle that leaves the top returns below the bottom of the screen at full size and rises into view from there. Nothing is born or resized on screen.' },
+      { type: 'note', when: { contact: 'pack' }, text: 'These work with Contact set to Pack. The largest circle is Size, and the smallest is Size × (1 − Size variety): at variety 50% no circle is under half the largest, at 0% they are all the same.' },
+      { k: 'packmix', when: { contact: 'pack' }, label: 'Size mix', min: 0, max: 1, step: 0.01, value: 0.29, format: pct, tip: 'How the circles are shared out between smallest and largest. Low: mostly small with a few large. 100%: mostly large.' },
+      { k: 'risevar', when: { motion: 'rise' }, label: 'Rise spread', min: 0, max: 1.6, step: 0.01, value: 0.8, tip: 'Motion type Rise: how much quicker small circles rise than large ones. 0 makes every circle rise at the same speed, so the pack moves as one sheet.' },
+      { k: 'sway', when: { motion: 'rise' }, label: 'Rise sway', min: 0, max: 1.5, step: 0.01, value: 0.35, tip: 'Motion type Rise: how much the circles wander sideways on the way up.' },
+      { k: 'packpress', when: { motion: 'rise' }, label: 'Rise pressure', min: 0, max: 1, step: 0.01, value: 0.5, format: pct, tip: 'Motion type Rise: how much harder circles push up from the bottom of the screen than from the top. Higher keeps the pack closed up; 0 lets gaps open and drift through.' },
+      { type: 'note', when: { motion: 'rise' }, text: 'In Rise, a circle that leaves the top returns below the bottom of the screen at full size and rises into view from there. Nothing is born or resized on screen.' },
     ] },
     { name: 'Motion', rows: [
       { k: 'motion', label: 'Motion type', value: 'drift', options: [['drift', 'Drift'], ['rise', 'Rise'], ['vortex', 'Whirlpool'], ['stream', 'Convection']], tip: 'Drift: each shape wanders on its own. Rise: everything floats upward like bubbles, small ones quicker, and comes back in at the bottom. Whirlpool: the whole field turns round the middle, faster toward the centre. Convection: two rolls side by side, up the middle and down the sides. Drift sets how strong the current is.' },
       { k: 'speed', label: 'Speed', min: 0, max: 4, step: 0.01, value: 1, format: (v) => v.toFixed(2) + '×' },
       { k: 'swirl', label: 'Drift', min: 0, max: 2, step: 0.01, value: 0.55, tip: 'How strong the current is for the chosen motion type.' },
       { k: 'wobble', label: 'Breathing', min: 0, max: 0.8, step: 0.01, value: 0.35, tip: 'How much each shape swells and shrinks. A swelling shape shoves its neighbours aside.' },
-      { k: 'stiff', label: 'Push', min: 0.5, max: 20, step: 0.1, value: 6, tip: 'How hard two shapes shove once they are squeezed past the limit.' },
+      { k: 'stiff', when: { contact: '!pack' }, label: 'Push', min: 0.5, max: 20, step: 0.1, value: 6, tip: 'How hard two shapes shove once they are squeezed past the limit.' },
       { k: 'gather', label: 'Gather', min: 0, max: 3, step: 0.01, value: 0.9, tip: 'Pulls every shape toward the middle of the screen, so they stay packed.' },
     ] },
     { name: 'Pointer', rows: [
       { k: 'prad', label: 'Pointer shape', min: 0, max: 1, step: 0.01, value: 0.4, tip: 'Size of the shape that follows your finger or cursor and pushes the others. 0 turns it off.' },
-      { k: 'pfollow', label: 'Follow', min: 0.5, max: 12, step: 0.1, value: 5, tip: 'How quickly it catches up with the pointer.' },
-      { k: 'phold', label: 'Linger', min: 0, max: 10, step: 0.1, value: 2.5, format: (v) => v.toFixed(1) + ' s', lfo: false, tip: 'How long it stays after the pointer stops.' },
+      { k: 'pfollow', when: { prad: '>0' }, label: 'Follow', min: 0.5, max: 12, step: 0.1, value: 5, tip: 'How quickly it catches up with the pointer.' },
+      { k: 'phold', when: { prad: '>0' }, label: 'Linger', min: 0, max: 10, step: 0.1, value: 2.5, format: (v) => v.toFixed(1) + ' s', lfo: false, tip: 'How long it stays after the pointer stops.' },
     ] },
   ] },
   { id: 'colour', name: 'Colour', groups: [
@@ -455,22 +455,22 @@ const TABS = [
       { k: 'irid', label: 'Edge shift', min: -1, max: 1, step: 0.01, value: 0.14, tip: 'How far the colour slips along the loop at the edge of a shape. This is the thin-film look.' },
       { k: 'rimw', label: 'Edge width', min: 0.005, max: 0.5, step: 0.005, value: 0.045 },
       { k: 'glow', label: 'Rim glow', min: 0, max: 1.5, step: 0.01, value: 0.35 },
-      { k: 'shadow', label: 'Tuck shadow', min: 0, max: 1, step: 0.01, value: 0.55, format: pct, tip: 'Darkens a shape where it slides under a neighbour.' },
-      { k: 'shadoww', label: 'Shadow width', min: 0.02, max: 1, step: 0.01, value: 0.22 },
+      { k: 'shadow', when: { contact: '!pack' }, label: 'Tuck shadow', min: 0, max: 1, step: 0.01, value: 0.55, format: pct, tip: 'Darkens a shape where it slides under a neighbour.' },
+      { k: 'shadoww', when: { contact: '!pack', shadow: '>0' }, label: 'Shadow width', min: 0.02, max: 1, step: 0.01, value: 0.22 },
     ] },
     { name: 'Refraction', rows: [
       { k: 'refr', label: 'Refraction', min: -0.6, max: 0.6, step: 0.005, value: 0.22, tip: 'Each shape is a low dome of glass. Above 0 its rim pulls in what lies beyond the edge; below 0 it magnifies its own middle. The gradient inside bends with it.' },
       { k: 'lens', label: 'Lens depth', min: 0.02, max: 1, step: 0.01, value: 0.28, tip: 'How far in from the rim the bending reaches, as a share of the shape. Low is a thin bevel, high is a full dome.' },
-      { k: 'clear', label: 'See-through', min: 0, max: 1, step: 0.01, value: 0.4, format: pct, tip: 'How much of the bent view shows through the shape: the backdrop and the neighbours, pulled in at the rim. 0 keeps the shapes solid and only bends their own gradient.' },
+      { k: 'clear', when: (v) => v.contact === 'overlap' || +v.refr !== 0, label: 'See-through', min: 0, max: 1, step: 0.01, value: 0.4, format: pct, tip: 'How much of the bent view shows through the shape: the backdrop and the neighbours, pulled in at the rim. 0 keeps the shapes solid and only bends their own gradient.' },
       { k: 'disp', label: 'Dispersion', min: 0, max: 1, step: 0.01, value: 0.4, tip: 'Splits red from blue where the glass is steep, so rims pick up colour fringes. It works on the bent view and on the shape\'s own gradient.' },
     ] },
     { name: 'Reflection', rows: [
       { k: 'reflect', label: 'Reflection', min: 0, max: 1.5, step: 0.01, value: 0.3, tip: 'How much each dome mirrors a soft sky made of the palette loop. The sky moves with Colour flow.' },
-      { k: 'fresnel', label: 'Rim bias', min: 0, max: 1, step: 0.01, value: 0.85, format: pct, tip: 'At 100% only the steep rim reflects, as glass does. At 0% the whole shape reflects evenly.' },
+      { k: 'fresnel', when: (v) => +v.reflect > 0 || +v.spec > 0, label: 'Rim bias', min: 0, max: 1, step: 0.01, value: 0.85, format: pct, tip: 'At 100% only the steep rim reflects, as glass does. At 0% the whole shape reflects evenly.' },
       { k: 'spec', label: 'Highlight', min: 0, max: 3, step: 0.01, value: 0.9, tip: 'The glint of one key light on the side of each shape that faces it. Strong glints feed the bloom.' },
-      { k: 'gloss', label: 'Gloss', min: 2, max: 200, step: 1, value: 28, tip: 'Low is a broad soft sheen, high is a small hard glint.' },
-      { k: 'lang', label: 'Light angle', min: 0, max: 360, step: 1, value: 225, format: (v) => v.toFixed(0) + '°', tip: 'Where the key light sits. Put an LFO on it and the glints run round every rim.' },
-      { k: 'sky', label: 'Sky offset', min: 0, max: 1, step: 0.01, value: 0.3, tip: 'Where in the loop the reflected sky sits, relative to the shapes.' },
+      { k: 'gloss', when: { spec: '>0' }, label: 'Gloss', min: 2, max: 200, step: 1, value: 28, tip: 'Low is a broad soft sheen, high is a small hard glint.' },
+      { k: 'lang', when: (v) => +v.reflect > 0 || +v.spec > 0, label: 'Light angle', min: 0, max: 360, step: 1, value: 225, format: (v) => v.toFixed(0) + '°', tip: 'Where the key light sits. Put an LFO on it and the glints run round every rim.' },
+      { k: 'sky', when: { reflect: '>0' }, label: 'Sky offset', min: 0, max: 1, step: 0.01, value: 0.3, tip: 'Where in the loop the reflected sky sits, relative to the shapes.' },
     ] },
     { name: 'Backdrop', rows: [
       { k: 'bgscale', label: 'Band scale', min: 0.1, max: 3, step: 0.01, value: 0.7 },
@@ -487,19 +487,19 @@ const TABS = [
       { k: 'grain', label: 'Film grain', min: 0, max: 1, step: 0.01, value: 0.3, format: pct },
     ] },
     { name: 'Depth of field', rows: [
-      { k: 'aperture', label: 'Blur', min: 0, max: 0.6, step: 0.005, value: 0, tip: 'Works with Contact set to Overlap. Each disc has a depth, its place in the stack, and this blurs the ones away from the focal plane: soft edges, wider rims, fainter glints. 0 turns it off.' },
-      { k: 'focus', label: 'Focus', min: 0, max: 1, step: 0.01, value: 0.6, format: pct, tip: 'Which depth is sharp: 0% is the disc at the bottom of the stack, 100% the one on top. Put an LFO on it for a slow rack focus.' },
+      { k: 'aperture', when: { contact: 'overlap' }, label: 'Blur', min: 0, max: 0.6, step: 0.005, value: 0, tip: 'Works with Contact set to Overlap. Each disc has a depth, its place in the stack, and this blurs the ones away from the focal plane: soft edges, wider rims, fainter glints. 0 turns it off.' },
+      { k: 'focus', when: { contact: 'overlap', aperture: '>0' }, label: 'Focus', min: 0, max: 1, step: 0.01, value: 0.6, format: pct, tip: 'Which depth is sharp: 0% is the disc at the bottom of the stack, 100% the one on top. Put an LFO on it for a slow rack focus.' },
     ] },
     { name: 'Halo', rows: [
       { k: 'halo', label: 'Halo', min: 0, max: 12, step: 0.05, value: 3, tip: 'A glow in the colour of each rim, spreading both ways from every edge and seam. 0 turns it off.' },
-      { k: 'halosize', label: 'Halo size', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the glow close to the edge, high lets it run wide.' },
-      { k: 'haloline', label: 'Source width', min: 0.005, max: 0.2, step: 0.005, value: 0.03, format: (v) => v.toFixed(3), tip: 'Width of the line of light along each edge that the halo is made from.' },
+      { k: 'halosize', when: { halo: '>0' }, label: 'Halo size', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the glow close to the edge, high lets it run wide.' },
+      { k: 'haloline', when: { halo: '>0' }, label: 'Source width', min: 0.005, max: 0.2, step: 0.005, value: 0.03, format: (v) => v.toFixed(3), tip: 'Width of the line of light along each edge that the halo is made from.' },
     ] },
     { name: 'Bloom', rows: [
       { k: 'bloom', label: 'Bloom', min: 0, max: 6, step: 0.01, value: 1.2, tip: 'Bright colour bleeds into a soft glow over the whole picture. 0 turns it off.' },
-      { k: 'blthresh', label: 'Threshold', min: 0, max: 1.5, step: 0.01, value: 0.6, tip: 'Only colour brighter than this blooms. Lower it and everything glows.' },
-      { k: 'blknee', label: 'Knee', min: 0, max: 1, step: 0.01, value: 0.5, tip: 'How gently the threshold cuts in.' },
-      { k: 'blrad', label: 'Spread', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the bloom tight round bright colour, high lets it run wide.' },
+      { k: 'blthresh', when: { bloom: '>0' }, label: 'Threshold', min: 0, max: 1.5, step: 0.01, value: 0.6, tip: 'Only colour brighter than this blooms. Lower it and everything glows.' },
+      { k: 'blknee', when: { bloom: '>0' }, label: 'Knee', min: 0, max: 1, step: 0.01, value: 0.5, tip: 'How gently the threshold cuts in.' },
+      { k: 'blrad', when: { bloom: '>0' }, label: 'Spread', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the bloom tight round bright colour, high lets it run wide.' },
     ] },
     { name: 'Performance', rows: [
       { k: 'rscale', label: 'Resolution', min: 0.25, max: 1, step: 0.05, value: 1, lfo: false, format: pct, tip: 'Render scale. Lower it if the frame rate drops.' },

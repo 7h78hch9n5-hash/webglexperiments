@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build cdb43f6dad). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build df2a081843). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -269,11 +269,13 @@ function createPanel(spec) {
     return o;
   }
   function emit(name, a, b2) { listeners[name].forEach(fn => fn(a, b2)); }
+  const WHEN_KEYS = new Set(); let whenAll = false;          // [surface] the values that some row's `when` looks at
   function fire(k, v) {
     if (defs[k] && defs[k].onChange) defs[k].onChange(v, k);
     if (opt.onChange) opt.onChange(k, v, defs[k]);
     emit('change', k, v);
     if (SC.mac && k in SC.mac) macroFire(k, v);            // a macro turns its knobs
+    if ((whenAll || WHEN_KEYS.has(k)) && !whenQ) whenQ = requestAnimationFrame(() => applyWhen());   // [surface] rows that depend on it
   }
 
   /* ------------------------------------------------------------ shell -- */
@@ -316,8 +318,12 @@ function createPanel(spec) {
     shapeQ = 0;
     body.querySelectorAll('.ctl-group .ctl-inner').forEach(inner => {
       const cs = [...inner.querySelectorAll('.ctl-kcell')].filter(c => !c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') && c.closest('.ctl-inner') === inner
-        && !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && c.querySelector('.ctl-strack'));
-      cs.forEach((c, n) => c.classList.toggle('ctl-slide', cs.length === 1 || n >= 8));   // a knob on its own is a slider
+        && !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && c.querySelector('.ctl-strack') && !c.closest('.cs-when-off'));
+      const kinds = kindStore(), kOf = c => { const r = c.closest('.ctl-krow'); return r && r.dataset.k ? kinds[r.dataset.k] : null; };
+      const auto = cs.filter(c => !kOf(c));                 // a dial or slider chosen in edit mode stays; the rest follow the rule
+      cs.forEach(c => { const want = kOf(c); const n = auto.indexOf(c);
+        c.classList.toggle('ctl-slide', want ? want === 'slider' : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
+        c.classList.toggle('cs-kind-set', !!want); });
     });
     if (typeof drawMarks === 'function') drawMarks();
     segFade();
@@ -785,6 +791,7 @@ function createPanel(spec) {
     parent.appendChild(row);
   }
   function addRow(parent, def) {
+    if (def && def.when) { if (typeof def.when === 'function') whenAll = true; else Object.keys(def.when).forEach(x => WHEN_KEYS.add(x)); }   // [surface]
     if (def.type === 'sub') { parent.appendChild(el('div', 'ctl-kline', esc(def.text))); return; }   // a section starts on a new row
     if (def.type === 'note') { const d = el('div', 'ctl-note', esc(def.text)); parent.appendChild(d); return; }
     if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); Promise.resolve().then(() => def.build(d, api)); return; }   // build once the panel exists: api is not made until every row is
@@ -1683,7 +1690,7 @@ function createPanel(spec) {
       if (editing) g.inner.appendChild(eaddOf(gid));
     });
     iOrder.forEach(rid => { if (!placed.has(rid)) { const it = I[rid]; it.pre.concat(it.nodes, it.post).forEach(n => n.remove()); } });
-    applyNames(); syncFold();
+    applyNames(); syncFold(); applyWhen();
     scrollBox.scrollTop = top;
     if (!findEl.hidden) runFind();
   }
@@ -1781,7 +1788,7 @@ function createPanel(spec) {
     root.classList.toggle('ctl-searching', on);
     body.querySelectorAll('.ctl-smiss').forEach(n => n.classList.remove('ctl-smiss'));
     gOrder.forEach(gid => { G[gid].sec.querySelector('.ctl-gtab').textContent = on ? tabName(G[gid].tab) + ' › ' : ''; });   // Tab > Group, while searching
-    if (!on) { findCount.textContent = ''; return; }
+    if (!on) { findCount.textContent = ''; applyWhen(); return; }
     closeTip(); closeEd();
     const M = curM, ok = x => toks.every(t => x.includes(t));
     let n = 0;
@@ -1806,6 +1813,7 @@ function createPanel(spec) {
       g.sec.classList.toggle('ctl-smiss', !any);
     }));
     findCount.textContent = n ? n + (n === 1 ? ' control' : ' controls') : 'Nothing matches';
+    applyWhen();                                             // [surface] inactive controls show (dimmed) while searching
     scrollBox.scrollTop = 0;
   }
   findIn.addEventListener('input', runFind);
@@ -2046,6 +2054,20 @@ function createPanel(spec) {
       inp.addEventListener('input', () => setName(key, inp.value, orig));
       epop.appendChild(f);
     });
+    if (src.kind === 'row' || (!src.kind || (src.kind !== 'panel' && src.kind !== 'tab' && src.kind !== 'group'))) {   // [surface] dial or slider
+      const it = I[src.id], k = it && it.def && it.def.k, cell = it && it.cell;
+      if (it && it.type === 'slider' && k && cell && cell.querySelector('.ctl-strack') && !cell.classList.contains('ctl-kstep')) {
+        const box = el('div', 'ctl-efield cs-ekind', '<span>Shown as</span><div class="ctl-seg" role="radiogroup" aria-label="Shown as"></div>');
+        const seg = box.querySelector('.ctl-seg'), cur = () => kindStore()[k] || '';
+        [['', 'Auto'], ['dial', 'Dial'], ['slider', 'Slider']].forEach(([v, n]) => {
+          const b = el('button', null, n); b.type = 'button'; b.setAttribute('role', 'radio');
+          b.title = v ? 'Always a ' + n.toLowerCase() : 'Up to eight dials a group, then sliders; a knob on its own is a slider';
+          b.addEventListener('click', () => { setKind(k, v); seg.querySelectorAll('button').forEach((x, j) => x.setAttribute('aria-checked', ['', 'dial', 'slider'][j] === cur() ? 'true' : 'false')); placeEpop(anchor); });
+          b.setAttribute('aria-checked', v === cur() ? 'true' : 'false'); seg.appendChild(b);
+        });
+        epop.appendChild(box);
+      }
+    }
     if (opts) {
       const r = rows[opts], box = el('div', 'ctl-eopts', '<b>Option names</b>');
       r.opts.forEach((p, i) => {
@@ -3102,6 +3124,64 @@ function createPanel(spec) {
     paint();
   }
 
+  /* [surface] SHOWN WHEN. A row with `when` shows only while the values it names are set that way, e.g.
+       when: { hits: 'random' }   when: { halo: '!0' }   when: { mode: ['a', 'b'], amount: '>0' }   or when: v => v.x > 2
+     A section band (type 'sub') with `when` takes every row under it to the next band. A band whose rows are all hidden
+     hides too, and so does a group with nothing left. Edit mode shows everything (hidden rows dimmed). */
+  let whenQ = 0;
+  let WV = values;                                          // what `when` reads: the values as set, LFO movement left out
+  function whenOk(w) {
+    if (!w) return true;
+    if (typeof w === 'function') { try { return !!w(WV); } catch (e) { return true; } }
+    return Object.keys(w).every(k => {
+      const want = w[k], v = WV[k], vs = String(v);
+      if (Array.isArray(want)) return want.some(x => String(x) === vs);
+      if (typeof want === 'boolean') { const on = v === true || v === 'on' || v === 'yes' || (typeof v === 'number' && v !== 0) || vs === '1'; return want ? on : !on; }
+      if (typeof want === 'string') {
+        if (want[0] === '!') return vs !== want.slice(1);
+        if (want[0] === '>') return Number(v) > Number(want.slice(1));
+        if (want[0] === '<') return Number(v) < Number(want.slice(1));
+      }
+      return String(want) === vs;
+    });
+  }
+  function applyWhen() {
+    whenQ = 0;
+    if (!curM) return;
+    WV = Object.assign({}, values, base);
+    let changed = false;
+    const setOff = (it, off) => {
+      const all = editing || root.classList.contains('ctl-searching');   // searching and editing show everything, dimmed
+      const hide = off && !all, dim = off && all;
+      it.nodes.forEach(n => { if (!n.classList) return;
+        if (n.classList.contains('cs-when-off') !== hide) { n.classList.toggle('cs-when-off', hide); changed = true; }
+        n.classList.toggle('cs-when-dim', dim); });
+    };
+    gOrder.forEach(gid => {
+      const g = G[gid]; if (!g || g.fixed || !curM.items[gid]) return;
+      let secOk = true, band = null, bandAny = false, any = false;
+      const closeBand = () => { if (band) setOff(band, !(bandAny && whenOk(band.def.when))); };
+      curM.items[gid].forEach(rid => {
+        const it = I[rid]; if (!it) return;
+        if (it.type === 'sub') { closeBand(); band = it; bandAny = false; secOk = whenOk(it.def.when); return; }
+        const ok = secOk && whenOk(it.def.when);
+        setOff(it, !ok);
+        if (ok) { any = true; if (band) bandAny = true; }
+      });
+      closeBand();
+      const gOff = !any && !editing && !root.classList.contains('ctl-searching');
+      if (g.sec.classList.contains('cs-when-off') !== gOff) { g.sec.classList.toggle('cs-when-off', gOff); changed = true; }
+    });
+    if (changed) { if (shapeQ) cancelAnimationFrame(shapeQ); shape(); }
+  }
+  /* [surface] dial or slider, chosen per control in edit mode; kept in this browser with the experiment's settings */
+  const KIND_KEY = 'cs-kind:' + (opt.storageKey || location.pathname);
+  function kindStore() { try { return JSON.parse(localStorage.getItem(KIND_KEY)) || {}; } catch (e) { return {}; } }
+  function setKind(k, kind) {
+    const o = kindStore(); if (kind) o[k] = kind; else delete o[k];
+    try { localStorage.setItem(KIND_KEY, JSON.stringify(o)); } catch (e) {}
+    shape();
+  }
   const api = {
     values, element: root, fab,
     tick, sync: syncAll, set: setValue,
