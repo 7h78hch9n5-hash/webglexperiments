@@ -39,7 +39,7 @@
 
     var shown = 0, last = performance.now();
     // [surface] the panel floats with a margin and its tab rail beside it: count those too
-    function railed(el) { var t = el.querySelector('.ctl-tabs'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
+    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
     panel.inset = function () {
       var now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
       last = now;
