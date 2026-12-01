@@ -1160,3 +1160,11 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   .ctl-panel.cs-wide .cs-rl { display: block; font-size: 12.5px; font-weight: 500; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ctl-panel.cs-wide .cs-rb.cs-tool .cs-rl { font-size: 12px; font-weight: 400; }
 }
+
+/* [surface] rows shown only in some modes (`when`): gone while their mode is off; dimmed in edit mode */
+.ctl-panel .cs-when-off { display: none !important; }
+.ctl-panel .cs-when-dim { opacity: .35; }
+/* edit mode: Shown as Auto / Dial / Slider */
+.ctl-panel .cs-ekind { display: flex; flex-direction: column; gap: 6px; }
+.ctl-panel .cs-ekind .ctl-seg { width: 100%; max-width: 100%; }
+.ctl-panel .cs-ekind .ctl-seg button { flex: 1 0 auto; }
