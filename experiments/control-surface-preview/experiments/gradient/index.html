@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confluence Gradient</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* one look, deliberately: a black stage for colour. The panel keeps the monochrome Confluence kit. */
+  :root { --stage: #000000; --msg: #e9e2df; color-scheme: dark; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { height: 100%; }
+  html, body { margin: 0; height: 100%; background: var(--stage); color: var(--msg); overflow: hidden; }
+  #c { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #c:active { cursor: grabbing; }
+  .error { position: fixed; inset: 0; z-index: 20; display: none; place-items: center; padding: 24px; color: var(--msg); background: rgba(0,0,0,.72);
+           text-align: center; font: 15px/1.5 "Instrument Sans", -apple-system, system-ui, sans-serif; text-wrap: balance; }
+  .ctl-group[hidden] { display: none; }
+</style>
+<link rel="stylesheet" href="../../kit/confluence.css">
+</head>
+<body>
+<canvas id="c" aria-label="Liquid blobs of colour that drift, merge and overlap. Drag to push one around."></canvas>
+<div class="error" id="error" role="alert"></div>
+<script src="../../kit/confluence.js"></script>
+<script>
+/* ===================================================================== CONFLUENCE GRADIENT
+   Soft discs that push on each other in JS, drawn in one WebGPU fragment shader as cells that
+   flatten where they press. Colour is a looping gradient that travels through every shape,
+   with a phase shift at the edges. Every number the shader reads comes from the panel.
+   ============================================================================================ */
+'use strict';
+(() => {
+const $ = (id) => document.getElementById(id);
+const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function fail(msg) { const e = $('error'); e.textContent = msg; e.style.display = 'grid'; }
+const canvas = $('c');
+const MAXN = 96;
+
+const WGSL = /* wgsl */`
+struct U {
+  a: vec4f,   // res.xy, colour phase, seed count
+  b: vec4f,   // edge softness, seam, corner rounding, rim width
+  c: vec4f,   // gradient span, roundness, edge shift, rim glow
+  d: vec4f,   // tuck shadow, shadow width, deform, deform scale
+  e: vec4f,   // halo line width, refraction, lens depth, see-through
+  f: vec4f,   // backdrop scale, backdrop phase, shape offset, gradient angle
+  g: vec4f,   // deform time, backdrop dim, backdrop span
+  h: vec4f,   // reflection, rim bias, highlight, gloss
+  i: vec4f,   // light angle, dispersion, sky offset, contact (0 press, 1 overlap, 2 pack)
+  j: vec4f,   // aperture, focus depth
+  pal: array<vec4f, 8>,
+  seeds: array<vec4f, ${MAXN}>,   // x, y, radius, id
+  travel: array<vec4f, ${MAXN}>,  // x: colour phase this shape has earned by moving
+};
+@group(0) @binding(0) var<uniform> u: U;
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  var p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  return vec4f(p[i], 0.0, 1.0);
+}
+
+// the palette as a loop: stop 8 runs back into stop 1
+fn loopCol(x: f32) -> vec3f {
+  let y = fract(x) * 8.0;
+  let i = i32(floor(y)) % 8;
+  let f = y - floor(y);
+  let s = f * f * (3.0 - 2.0 * f);
+  return mix(u.pal[i].rgb, u.pal[(i + 1) % 8].rgb, s);
+}
+
+struct Cell { best: i32, edge: f32, n: vec2f, above: f32, blur: f32 };   // blur: how far out of focus this shape is
+
+// which shape owns p (the nearest in units of its own radius), how far p is inside that shape's edge,
+// and which way is inward. The edge is the shape's own circle, cut back wherever a neighbour presses in.
+// lim: only shapes before this one count. w: the edge's soft width. (Overlap does not come through here: fs composites its stack itself.)
+fn cell(p: vec2f, lim: i32, w: f32) -> Cell {
+  let n = i32(u.a.w + 0.5);
+  let ov = u.i.w > 1.5;
+  var best = -1;
+  var bd = 1e9;
+  for (var i = 0; i < ${MAXN}; i++) {
+    if (i >= lim) { break; }
+    let s = u.seeds[i];
+    if (s.z < 1e-3) { continue; }
+    let l = length(p - s.xy);
+    let d = l / s.z;
+    if (ov) { if (s.z - l > -w) { bd = d; best = i; } }      // pack: the circle that covers p
+    else if (d < bd) { bd = d; best = i; }                   // press: the nearest, in units of its own radius
+  }
+  if (best < 0) { return Cell(-1, -1.0, vec2f(0.0), 1e9, 0.0); }
+  let S = u.seeds[best];
+  let q = p - S.xy;
+  let lq = length(q) + 1e-5;
+  if (u.i.w > 1.5) { return Cell(best, S.z - lq, -q / lq, 1e9, 0.0); }   // packed: circles never cover each other
+  let ni = q / lq / S.z;
+  var edge = S.z - lq;
+  var dir = -q / lq;
+  var above = 1e9;
+  let k = u.b.z;
+  for (var j = 0; j < ${MAXN}; j++) {
+    if (j >= n) { break; }
+    let sj = u.seeds[j];
+    if (j == best || sj.z < 1e-3) { continue; }
+    let qj = p - sj.xy;
+    let lj = length(qj) + 1e-5;
+    let gv = qj / lj / sj.z - ni;
+    let gl = max(length(gv), 1e-3);
+    let g = (lj / sj.z - bd) / gl - u.b.y;
+    // smooth minimum, carrying the inward direction along with the distance
+    var h = step(g, edge);
+    h = 1.0 - h;
+    if (k > 1e-4) { h = clamp(0.5 + 0.5 * (g - edge) / k, 0.0, 1.0); }
+    edge = mix(g, edge, h) - k * h * (1.0 - h);
+    dir = mix(gv / gl, dir, h);
+    if (j > best) { above = min(above, g); }
+  }
+  return Cell(best, edge, dir / max(length(dir), 1e-4), above, 0.0);
+}
+
+// the same loop as the shapes, in wide bent bands
+fn backdrop(p: vec2f) -> vec3f {
+  let wt = u.g.x;
+  let bq = p * u.f.x;
+  let bph = u.f.y + u.g.z * (sin(bq.x * 1.2 + bq.y * 0.9 + wt * 0.6) + sin(bq.y * 1.7 - bq.x * 0.6 + 2.0 - wt * 0.4));
+  return loopCol(bph) * (1.0 - u.g.y);
+}
+
+// where in the loop a point of a shape sits. bend shifts the lookup, as a lens would
+fn phase(p: vec2f, c: Cell, bend: vec2f) -> f32 {
+  let S = u.seeds[c.best];
+  let q = p - S.xy + bend;
+  let ang = u.f.w + S.w * 6.283;
+  let L = vec2f(cos(ang), sin(ang));
+  let lin = dot(q, L) / S.z;
+  let rv = (q - 0.35 * S.z * L) / S.z;
+  let rad = sqrt(dot(rv, rv) + 0.2) - 0.45;   // rounded at its centre: a bare length() leaves a cone point there, which showed as a pinch
+  // the gradient travels through the shape; near the edge its phase slips, like a thin film
+  return u.a.z + u.travel[c.best].x + S.w * u.f.z + u.c.x * 0.5 * mix(lin, rad, u.c.y) + u.c.z * exp(-max(c.edge, 0.0) / (max(u.b.w, 1e-3) + c.blur));
+}
+
+fn surface(ph: f32, c: Cell) -> vec3f {
+  let ed = max(c.edge, 0.0);
+  var sc = loopCol(ph);
+  let rw = max(u.b.w, 1e-3) * 0.3;
+  sc += u.c.w * 0.6 * exp(-ed / (rw + c.blur)) * loopCol(ph + 0.08) * rw / (rw + c.blur);   // a rim out of focus is wider and fainter
+  // a shape tucks under the neighbours drawn after it
+  return sc * (1.0 - u.d.x * exp(-max(c.above, 0.0) / max(u.d.y, 1e-3)));
+}
+
+// the picture with no lens in front of it: what a shape sees through itself
+fn flat(p: vec2f, w: f32, lim: i32) -> vec3f {
+  let c = cell(p, lim, w);
+  var col = backdrop(p);
+  if (c.best >= 0) { col = mix(col, surface(phase(p, c, vec2f(0.0)), c), smoothstep(-w, w, c.edge)); }
+  return col;
+}
+
+// each shape is a low dome of glass: steep at the rim, flat in the middle
+fn lensSlope(p: vec2f, c: Cell) -> f32 {
+  let S = u.seeds[c.best];
+  return exp(-max(c.edge, 0.0) / max(u.e.z * S.z, 1e-3)) * smoothstep(0.0, 0.3, length(p - S.xy) / S.z);   // (the inward direction has no meaning at the very centre)
+}
+// the shape's own colour, with dispersion: red and blue take slightly different paths, so colour splits toward the rim
+fn body(ph: f32, c: Cell, slope: f32) -> vec3f {
+  var sc = surface(ph, c);
+  if (u.i.y > 0.001) {
+    let k = u.i.y * slope * 0.12;
+    sc = vec3f(surface(ph - k, c).r, sc.g, surface(ph + k, c).b);
+  }
+  return sc;
+}
+// reflection: the dome mirrors a soft sky made of the palette loop, and one key light
+fn gloss(c: Cell, slope: f32) -> vec3f {
+  if (u.h.x <= 0.001 && u.h.z <= 0.001) { return vec3f(0.0); }
+  let S = u.seeds[c.best];
+  let N = normalize(vec3f(-c.n * slope * 1.6, 1.0));
+  let R = reflect(vec3f(0.0, 0.0, -1.0), N);
+  let ld = vec2f(cos(u.i.x), sin(u.i.x));
+  let L3 = normalize(vec3f(ld * 0.75, 0.6));
+  let sky = loopCol(u.a.z * 0.5 + u.i.z + S.w * u.f.z * 0.25 + 0.3 * dot(R.xy, ld) + 0.15 * R.y);
+  let spec = pow(max(dot(R, L3), 0.0), max(u.h.w, 1.0));
+  return (sky * u.h.x + vec3f(1.0, 0.97, 0.92) * spec * u.h.z) * mix(1.0, slope, u.h.y);
+}
+
+struct Out { @location(0) col: vec4f, @location(1) em: vec4f };
+@fragment
+fn fs(@builtin(position) frag: vec4f) -> Out {
+  var em = vec3f(0.0);
+  let res = u.a.xy;
+  let m = min(res.x, res.y);
+  let p0 = (frag.xy - 0.5 * res) / m * 2.0;
+  let px = 2.0 / m;
+
+  // a slow bend of the whole plane, so no shape is a perfect circle
+  let wf = u.d.w; let wt = u.g.x;
+  let p = p0 + u.d.z * (vec2f(sin(p0.y * wf + wt), cos(p0.x * wf * 0.9 - wt * 0.8))
+                + 0.5 * vec2f(sin(p0.x * wf * 1.7 + wt * 1.3), cos(p0.y * wf * 1.9 - wt)));
+
+  var col = vec3f(0.0);
+  let w = px * 1.2 + u.b.x * 0.3;
+  let nAll = i32(u.a.w + 0.5);
+
+  if (u.i.w > 0.5 && u.i.w < 1.5) {
+    // Overlap: a stack of glass discs, composited from the top one down. Each disc has a depth (its place in the
+    // stack) and is blurred by how far that is from the focal plane. The view bends a little more at every disc it passes through.
+    var T = 1.0;            // how much light still gets through
+    var pe = p;             // where the bent view has got to
+    var ab = 1e9;           // distance to the nearest disc already passed: it shadows the ones below
+    for (var k = 0; k < ${MAXN}; k++) {
+      let i = nAll - 1 - k;
+      if (i < 0 || T < 0.005) { break; }
+      let S = u.seeds[i];
+      if (S.z < 1e-3) { continue; }
+      let q = pe - S.xy;
+      let l = length(q) + 1e-5;
+      let blur = u.j.x * abs(f32(i) / max(f32(nAll - 1), 1.0) - u.j.y);
+      let wi = w + blur;
+      let edge = S.z - l;
+      if (edge > -wi) {
+        let c = Cell(i, edge, -q / l, ab, blur);
+        let a = smoothstep(-wi, wi, edge);
+        let slope = lensSlope(pe, c);
+        let soften = 1.0 / (1.0 + blur * 10.0);          // glints, the halo's line and the lens all fade as a disc leaves focus
+        let off = -c.n * slope * u.e.y * soften;
+        let ph = phase(pe, c, off);
+        col += T * a * ((1.0 - u.e.w) * body(ph, c, slope) + gloss(c, slope) * soften);
+        em += T * a * loopCol(ph + 0.08) * exp(-max(edge, 0.0) / max(u.e.x, 1e-3)) * soften;
+        T *= 1.0 - a * (1.0 - u.e.w);
+        pe += off * a;
+      }
+      ab = min(ab, l - S.z);
+    }
+    col += T * backdrop(pe);
+    return Out(vec4f(max(col, vec3f(0.0)), 1.0), vec4f(em, 1.0));
+  }
+
+  col = backdrop(p);
+  let c = cell(p, nAll, w);
+  if (c.best >= 0) {
+    let mask = smoothstep(-w, w, c.edge);
+    let ed = max(c.edge, 0.0);
+    let slope = lensSlope(p, c);
+    let off = -c.n * slope * u.e.y;   // the slope bends what is seen through the shape
+    let ph = phase(p, c, off);
+    let dsp = u.i.y;
+    var sc = body(ph, c, slope);
+    if (u.e.w > 0.001 && length(off) > px * 0.5) {
+      var seen: vec3f;
+      if (dsp > 0.001) {
+        let a = flat(p + off * (1.0 - 0.6 * dsp), w, nAll);
+        let b = flat(p + off * (1.0 + 0.6 * dsp), w, nAll);
+        seen = vec3f(a.r, 0.5 * (a.g + b.g), b.b);
+      } else {
+        seen = flat(p + off, w, nAll);
+      }
+      sc = mix(sc, seen, u.e.w * mask);
+    }
+    sc += gloss(c, slope);
+    col = mix(col, sc, mask);
+    // the halo's source: a thin line of rim colour along every edge, blurred later
+    em = loopCol(ph + 0.08) * exp(-ed / max(u.e.x, 1e-3)) * mask;
+  }
+  return Out(vec4f(max(col, vec3f(0.0)), 1.0), vec4f(em, 1.0));   // no clamp: what is over 1 feeds the bloom
+}`;
+
+/* bloom and finish: bright pass -> halve five times -> add back up the chain -> composite */
+const POST = /* wgsl */`
+struct PU {
+  a: vec4f,   // bloom threshold, knee, spread of this chain, bloom strength
+  b: vec4f,   // grain, vignette, saturation, exposure
+  c: vec4f,   // res.xy, grain time, halo strength
+};
+@group(0) @binding(0) var<uniform> pu: PU;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var src: texture_2d<f32>;
+@group(1) @binding(0) var blm: texture_2d<f32>;
+@group(1) @binding(1) var hal: texture_2d<f32>;
+
+struct V { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> V {
+  var p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  var o: V;
+  o.pos = vec4f(p[i], 0.0, 1.0);
+  o.uv = vec2f(p[i].x * 0.5 + 0.5, 0.5 - p[i].y * 0.5);
+  return o;
+}
+fn h2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(12.9898, 78.233))) * 43758.5453); }
+fn box(uv: vec2f) -> vec3f {
+  let t = 1.0 / vec2f(textureDimensions(src));
+  return 0.25 * (textureSampleLevel(src, smp, uv + t * vec2f(-1.0, -1.0), 0.0).rgb + textureSampleLevel(src, smp, uv + t * vec2f(1.0, -1.0), 0.0).rgb
+               + textureSampleLevel(src, smp, uv + t * vec2f(-1.0, 1.0), 0.0).rgb + textureSampleLevel(src, smp, uv + t * vec2f(1.0, 1.0), 0.0).rgb);
+}
+// keep only what is brighter than the threshold, with a soft knee
+@fragment fn fsBright(v: V) -> @location(0) vec4f {
+  let c = box(v.uv);
+  let br = max(c.r, max(c.g, c.b));
+  let knee = pu.a.y * pu.a.x + 1e-4;
+  var rq = clamp(br - pu.a.x + knee, 0.0, 2.0 * knee);
+  rq = rq * rq / (4.0 * knee);
+  return vec4f(c * max(rq, br - pu.a.x) / max(br, 1e-4), 1.0);
+}
+@fragment fn fsDown(v: V) -> @location(0) vec4f { return vec4f(box(v.uv), 1.0); }
+// a 3 x 3 tent, added onto the level above; spread weights the wide levels against the tight ones
+@fragment fn fsUp(v: V) -> @location(0) vec4f {
+  let t = 1.0 / vec2f(textureDimensions(src));
+  var c = textureSampleLevel(src, smp, v.uv, 0.0).rgb * 4.0;
+  c += (textureSampleLevel(src, smp, v.uv + t * vec2f(1.0, 0.0), 0.0).rgb + textureSampleLevel(src, smp, v.uv - t * vec2f(1.0, 0.0), 0.0).rgb
+      + textureSampleLevel(src, smp, v.uv + t * vec2f(0.0, 1.0), 0.0).rgb + textureSampleLevel(src, smp, v.uv - t * vec2f(0.0, 1.0), 0.0).rgb) * 2.0;
+  c += textureSampleLevel(src, smp, v.uv + t, 0.0).rgb + textureSampleLevel(src, smp, v.uv - t, 0.0).rgb
+     + textureSampleLevel(src, smp, v.uv + t * vec2f(1.0, -1.0), 0.0).rgb + textureSampleLevel(src, smp, v.uv + t * vec2f(-1.0, 1.0), 0.0).rgb;
+  return vec4f(c / 16.0 * pu.a.z, 1.0);
+}
+@fragment fn fsFinal(v: V) -> @location(0) vec4f {
+  var col = textureSampleLevel(src, smp, v.uv, 0.0).rgb;
+  col += textureSampleLevel(blm, smp, v.uv, 0.0).rgb * pu.a.w + textureSampleLevel(hal, smp, v.uv, 0.0).rgb * pu.c.w;
+  let lum = dot(col, vec3f(0.299, 0.587, 0.114));
+  col = mix(vec3f(lum), col, pu.b.z) * pu.b.w;
+  let res = pu.c.xy;
+  let p0 = (v.uv - 0.5) * res / min(res.x, res.y) * 2.0;
+  col *= 1.0 - pu.b.y * smoothstep(0.7, 1.5, length(p0 / (res / min(res.x, res.y))));
+  // a soft shoulder instead of a hard clip, so bloom rolls off into white
+  let hi = max(col - vec3f(0.8), vec3f(0.0));
+  col = min(col, vec3f(0.8)) + 0.2 * (vec3f(1.0) - exp(-hi / 0.2));
+  col += (h2(v.pos.xy + pu.c.z * 91.7) - 0.5) * (0.006 + 0.07 * pu.b.x);
+  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)), 1.0);
+}`;
+const LEVELS = 5;
+
+/* everything the GPU does, for any target: the page's canvas, or a texture when testing */
+function makeRenderer(device, targetFormat) {
+  const HDR = 'rgba16float';
+  const sceneMod = device.createShaderModule({ code: WGSL }), postMod = device.createShaderModule({ code: POST });
+  const scenePipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: sceneMod, entryPoint: 'vs' }, fragment: { module: sceneMod, entryPoint: 'fs', targets: [{ format: HDR }, { format: HDR }] } });
+  const ubuf = device.createBuffer({ size: UBYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const sceneBind = device.createBindGroup({ layout: scenePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: ubuf } }] });
+  const pbuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const hbuf = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });   // the halo chain's own spread
+  const smp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+  const F = GPUShaderStage.FRAGMENT;
+  const L0 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, buffer: {} }, { binding: 1, visibility: F, sampler: {} }, { binding: 2, visibility: F, texture: {} }] });
+  const L1 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, texture: {} }, { binding: 1, visibility: F, texture: {} }] });
+  const lay1 = device.createPipelineLayout({ bindGroupLayouts: [L0] }), lay2 = device.createPipelineLayout({ bindGroupLayouts: [L0, L1] });
+  const add = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+  const mk = (layout, entry, format, blend) => device.createRenderPipeline({ layout, vertex: { module: postMod, entryPoint: 'vs' },
+    fragment: { module: postMod, entryPoint: entry, targets: [blend ? { format, blend } : { format }] } });
+  const pBright = mk(lay1, 'fsBright', HDR), pDown = mk(lay1, 'fsDown', HDR), pUp = mk(lay1, 'fsUp', HDR, add), pFinal = mk(lay2, 'fsFinal', targetFormat);
+  let W = 0, H = 0, scene = null, emis = null, mips = [], hmips = [], gScene = null, gEmis = null, gMip = [], gHMip = [], gBloom = null;
+  const g0 = (view, buf) => device.createBindGroup({ layout: L0, entries: [{ binding: 0, resource: { buffer: buf || pbuf } }, { binding: 1, resource: smp }, { binding: 2, resource: view }] });
+  function resize(w, h) {
+    if (w === W && h === H) return;
+    W = w; H = h;
+    if (scene) { scene.tex.destroy(); emis.tex.destroy(); }
+    mips.concat(hmips).forEach((m) => m.tex.destroy());
+    const tex = (tw, th) => { const t = device.createTexture({ size: [tw, th], format: HDR, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }); return { tex: t, view: t.createView() }; };
+    scene = tex(w, h); emis = tex(w, h); mips = []; hmips = [];
+    for (let i = 0; i < LEVELS; i++) { const tw = Math.max(1, w >> (i + 1)), th = Math.max(1, h >> (i + 1)); mips.push(tex(tw, th)); hmips.push(tex(tw, th)); }
+    gScene = g0(scene.view); gEmis = g0(emis.view, hbuf); gMip = mips.map((m) => g0(m.view)); gHMip = hmips.map((m) => g0(m.view, hbuf));
+    gBloom = device.createBindGroup({ layout: L1, entries: [{ binding: 0, resource: mips[0].view }, { binding: 1, resource: hmips[0].view }] });
+  }
+  function pass(enc, view, pipe, groups, load, view2) {
+    const att = (v) => ({ view: v, loadOp: load || 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } });
+    const p = enc.beginRenderPass({ colorAttachments: view2 ? [att(view), att(view2)] : [att(view)] });
+    p.setPipeline(pipe); groups.forEach((g, i) => p.setBindGroup(i, g)); p.draw(3); p.end();
+  }
+  /* each chain adds its levels back up as d0 + k (d1 + k (d2 + ...)): k under 1 keeps the glow tight, over 1 lets it run wide */
+  const norm = (k) => { let n = 0; for (let i = 0; i < LEVELS; i++) n += Math.pow(k, i); return n; };
+  /* data: the scene's uniforms. o: the finish, bloom and halo settings */
+  function draw(targetView, data, o) {
+    device.queue.writeBuffer(ubuf, 0, data);
+    const bloomOn = o.bloom > 0.001, haloOn = o.halo > 0.001;
+    device.queue.writeBuffer(pbuf, 0, new Float32Array([o.thresh, o.knee, o.spread, bloomOn ? o.bloom / norm(o.spread) : 0,
+      o.grain, o.vig, o.sat, o.exposure, W, H, o.grainT, haloOn ? o.halo / norm(o.haloSpread) : 0]));
+    device.queue.writeBuffer(hbuf, 0, new Float32Array([0, 0, o.haloSpread, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    const enc = device.createCommandEncoder();
+    pass(enc, scene.view, scenePipe, [sceneBind], null, emis.view);
+    if (bloomOn) {
+      pass(enc, mips[0].view, pBright, [gScene]);
+      for (let i = 1; i < LEVELS; i++) pass(enc, mips[i].view, pDown, [gMip[i - 1]]);
+      for (let i = LEVELS - 1; i > 0; i--) pass(enc, mips[i - 1].view, pUp, [gMip[i]], 'load');
+    }
+    if (haloOn) {
+      pass(enc, hmips[0].view, pDown, [gEmis]);
+      for (let i = 1; i < LEVELS; i++) pass(enc, hmips[i].view, pDown, [gHMip[i - 1]]);
+      for (let i = LEVELS - 1; i > 0; i--) pass(enc, hmips[i - 1].view, pUp, [gHMip[i]], 'load');
+    }
+    pass(enc, targetView, pFinal, [gScene, gBloom]);
+    device.queue.submit([enc.finish()]);
+  }
+  return { resize, draw, modules: [sceneMod, postMod] };
+}
+
+/* ------------------------------------------------------------------ panel ---- */
+const pal = (list) => { const o = {}; list.forEach((h, i) => { o['c' + i] = h; }); return o; };
+const EMBER = ['#07031a', '#2f1a8f', '#b98cf2', '#ff5fa3', '#ff6f14', '#e3180c', '#0a0424', '#22c4ff'];
+const pct = (v) => Math.round(v * 100) + '%';
+
+let paused = reduceMotion, pauseBtn = null;
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); if (paused) panel.status('Paused'); }
+
+const TABS = [
+  { id: 'shapes', name: 'Shapes', groups: [
+    { name: 'Shapes', rows: [
+      { k: 'contact', label: 'Contact', value: 'press', options: [['press', 'Press'], ['overlap', 'Overlap'], ['pack', 'Pack']], tip: 'Press: shapes flatten against each other. Overlap: they stay true circles and slide over one another like stacked glass discs; Squeeze sets how far they may overlap. Pack: circle packing. Rigid circles that never overlap, drawn together until they touch, a few large and many small so the small ones settle into the gaps. Size is the largest circle, Size variety how much smaller the rest are, Gather how tightly they are held, Seam the gap between them.' },
+      { k: 'count', label: 'Count', min: 2, max: MAXN - 1, step: 1, value: 11, lfo: false, tip: 'How many shapes share the screen. More shapes at the same size means more pressing. Past 30 or so, Press gets heavy on a phone; Pack stays light.' },
+      { k: 'size', label: 'Size', min: 0.15, max: 1.4, step: 0.01, value: 0.8, tip: 'Radius a shape wants to be, where 1 is half the short side of the screen.' },
+      { k: 'sizevar', label: 'Size variety', min: 0, max: 0.9, step: 0.01, value: 0.5, format: pct, tip: 'How different the shapes are in size. In Pack this sets the smallest circle: Size × (1 − variety).' },
+      { k: 'crowd', label: 'Squeeze', min: 0, max: 0.8, step: 0.01, value: 0.5, format: pct, tip: 'How far two shapes may be pushed into each other before they resist. Where they overlap, each one is flattened along the line between them.' },
+      { k: 'round', label: 'Corner rounding', min: 0, max: 0.6, step: 0.01, value: 0.16, tip: 'Rounds the corner where a pressed edge meets a free one.' },
+      { k: 'seam', label: 'Seam', min: 0, max: 0.08, step: 0.001, value: 0.004, format: (v) => v.toFixed(3), tip: 'Gap left between two pressed shapes. The backdrop shows through it.' },
+      { k: 'soft', label: 'Edge softness', min: 0, max: 1, step: 0.01, value: 0.03, tip: '0 is a crisp edge. Raise it for out-of-focus shapes.' },
+      { k: 'warp', label: 'Deform', min: 0, max: 0.5, step: 0.005, value: 0.12, tip: 'Bends the whole plane so the shapes stop being circles.' },
+      { k: 'warpf', label: 'Deform scale', min: 0.3, max: 5, step: 0.01, value: 1.4 },
+    ] },
+    { name: 'Packing', rows: [
+      { type: 'note', text: 'These work with Contact set to Pack. The largest circle is Size, and the smallest is Size × (1 − Size variety): at variety 50% no circle is under half the largest, at 0% they are all the same.' },
+      { k: 'packmix', label: 'Size mix', min: 0, max: 1, step: 0.01, value: 0.29, format: pct, tip: 'How the circles are shared out between smallest and largest. Low: mostly small with a few large. 100%: mostly large.' },
+      { k: 'risevar', label: 'Rise spread', min: 0, max: 1.6, step: 0.01, value: 0.8, tip: 'Motion type Rise: how much quicker small circles rise than large ones. 0 makes every circle rise at the same speed, so the pack moves as one sheet.' },
+      { k: 'sway', label: 'Rise sway', min: 0, max: 1.5, step: 0.01, value: 0.35, tip: 'Motion type Rise: how much the circles wander sideways on the way up.' },
+      { k: 'packpress', label: 'Rise pressure', min: 0, max: 1, step: 0.01, value: 0.5, format: pct, tip: 'Motion type Rise: how much harder circles push up from the bottom of the screen than from the top. Higher keeps the pack closed up; 0 lets gaps open and drift through.' },
+      { type: 'note', text: 'In Rise, a circle that leaves the top returns below the bottom of the screen at full size and rises into view from there. Nothing is born or resized on screen.' },
+    ] },
+    { name: 'Motion', rows: [
+      { k: 'motion', label: 'Motion type', value: 'drift', options: [['drift', 'Drift'], ['rise', 'Rise'], ['vortex', 'Whirlpool'], ['stream', 'Convection']], tip: 'Drift: each shape wanders on its own. Rise: everything floats upward like bubbles, small ones quicker, and comes back in at the bottom. Whirlpool: the whole field turns round the middle, faster toward the centre. Convection: two rolls side by side, up the middle and down the sides. Drift sets how strong the current is.' },
+      { k: 'speed', label: 'Speed', min: 0, max: 4, step: 0.01, value: 1, format: (v) => v.toFixed(2) + '×' },
+      { k: 'swirl', label: 'Drift', min: 0, max: 2, step: 0.01, value: 0.55, tip: 'How strong the current is for the chosen motion type.' },
+      { k: 'wobble', label: 'Breathing', min: 0, max: 0.8, step: 0.01, value: 0.35, tip: 'How much each shape swells and shrinks. A swelling shape shoves its neighbours aside.' },
+      { k: 'stiff', label: 'Push', min: 0.5, max: 20, step: 0.1, value: 6, tip: 'How hard two shapes shove once they are squeezed past the limit.' },
+      { k: 'gather', label: 'Gather', min: 0, max: 3, step: 0.01, value: 0.9, tip: 'Pulls every shape toward the middle of the screen, so they stay packed.' },
+    ] },
+    { name: 'Pointer', rows: [
+      { k: 'prad', label: 'Pointer shape', min: 0, max: 1, step: 0.01, value: 0.4, tip: 'Size of the shape that follows your finger or cursor and pushes the others. 0 turns it off.' },
+      { k: 'pfollow', label: 'Follow', min: 0.5, max: 12, step: 0.1, value: 5, tip: 'How quickly it catches up with the pointer.' },
+      { k: 'phold', label: 'Linger', min: 0, max: 10, step: 0.1, value: 2.5, format: (v) => v.toFixed(1) + ' s', lfo: false, tip: 'How long it stays after the pointer stops.' },
+    ] },
+  ] },
+  { id: 'colour', name: 'Colour', groups: [
+    { name: 'Palette', rows: [
+      { colors: EMBER.map((value, i) => ({ k: 'c' + i, label: 'Stop ' + (i + 1), value })) },
+      { type: 'note', text: 'The eight stops are one loop: the gradient runs 1 → 8 and back into 1. Every shape and the backdrop read from it.' },
+    ] },
+    { name: 'Gradient', rows: [
+      { k: 'flow', label: 'Colour flow', min: -0.5, max: 0.5, step: 0.005, value: 0.07, format: (v) => v.toFixed(3), tip: 'How fast the gradient travels through the shapes, in loops a second, at Speed 1×. This is the movement of colour over a shape that is holding still. Speed scales it along with everything else.' },
+      { k: 'drive', label: 'Motion drive', min: 0, max: 3, step: 0.01, value: 0.6, tip: 'How much a shape\'s own movement pushes its gradient along, in loops for each unit it travels. A shape that is shoved, or one you drag, runs through its colours faster; one sitting still only has Colour flow. 0 turns this off.' },
+      { k: 'span', label: 'Span', min: 0, max: 2, step: 0.01, value: 0.9, tip: 'How much of the loop fits across one shape. Low is a calm two-colour fade, high is many bands.' },
+      { k: 'radial', label: 'Roundness', min: 0, max: 1, step: 0.01, value: 0.35, tip: '0 is a straight gradient across the shape, 1 rings out from a point near its edge.' },
+      { k: 'offset', label: 'Shape offset', min: 0, max: 1, step: 0.01, value: 1, tip: 'How far apart in the loop neighbouring shapes sit. 0 makes every shape the same colour at the same time.' },
+      { k: 'turn', label: 'Gradient turn', min: -1, max: 1, step: 0.01, value: 0.1, tip: 'How fast the direction of every gradient rotates.' },
+    ] },
+    { name: 'Iridescence', rows: [
+      { k: 'irid', label: 'Edge shift', min: -1, max: 1, step: 0.01, value: 0.14, tip: 'How far the colour slips along the loop at the edge of a shape. This is the thin-film look.' },
+      { k: 'rimw', label: 'Edge width', min: 0.005, max: 0.5, step: 0.005, value: 0.045 },
+      { k: 'glow', label: 'Rim glow', min: 0, max: 1.5, step: 0.01, value: 0.35 },
+      { k: 'shadow', label: 'Tuck shadow', min: 0, max: 1, step: 0.01, value: 0.55, format: pct, tip: 'Darkens a shape where it slides under a neighbour.' },
+      { k: 'shadoww', label: 'Shadow width', min: 0.02, max: 1, step: 0.01, value: 0.22 },
+    ] },
+    { name: 'Refraction', rows: [
+      { k: 'refr', label: 'Refraction', min: -0.6, max: 0.6, step: 0.005, value: 0.22, tip: 'Each shape is a low dome of glass. Above 0 its rim pulls in what lies beyond the edge; below 0 it magnifies its own middle. The gradient inside bends with it.' },
+      { k: 'lens', label: 'Lens depth', min: 0.02, max: 1, step: 0.01, value: 0.28, tip: 'How far in from the rim the bending reaches, as a share of the shape. Low is a thin bevel, high is a full dome.' },
+      { k: 'clear', label: 'See-through', min: 0, max: 1, step: 0.01, value: 0.4, format: pct, tip: 'How much of the bent view shows through the shape: the backdrop and the neighbours, pulled in at the rim. 0 keeps the shapes solid and only bends their own gradient.' },
+      { k: 'disp', label: 'Dispersion', min: 0, max: 1, step: 0.01, value: 0.4, tip: 'Splits red from blue where the glass is steep, so rims pick up colour fringes. It works on the bent view and on the shape\'s own gradient.' },
+    ] },
+    { name: 'Reflection', rows: [
+      { k: 'reflect', label: 'Reflection', min: 0, max: 1.5, step: 0.01, value: 0.3, tip: 'How much each dome mirrors a soft sky made of the palette loop. The sky moves with Colour flow.' },
+      { k: 'fresnel', label: 'Rim bias', min: 0, max: 1, step: 0.01, value: 0.85, format: pct, tip: 'At 100% only the steep rim reflects, as glass does. At 0% the whole shape reflects evenly.' },
+      { k: 'spec', label: 'Highlight', min: 0, max: 3, step: 0.01, value: 0.9, tip: 'The glint of one key light on the side of each shape that faces it. Strong glints feed the bloom.' },
+      { k: 'gloss', label: 'Gloss', min: 2, max: 200, step: 1, value: 28, tip: 'Low is a broad soft sheen, high is a small hard glint.' },
+      { k: 'lang', label: 'Light angle', min: 0, max: 360, step: 1, value: 225, format: (v) => v.toFixed(0) + '°', tip: 'Where the key light sits. Put an LFO on it and the glints run round every rim.' },
+      { k: 'sky', label: 'Sky offset', min: 0, max: 1, step: 0.01, value: 0.3, tip: 'Where in the loop the reflected sky sits, relative to the shapes.' },
+    ] },
+    { name: 'Backdrop', rows: [
+      { k: 'bgscale', label: 'Band scale', min: 0.1, max: 3, step: 0.01, value: 0.7 },
+      { k: 'bgspan', label: 'Span', min: 0, max: 0.6, step: 0.005, value: 0.12 },
+      { k: 'bgoff', label: 'Loop offset', min: 0, max: 1, step: 0.01, value: 0.45, tip: 'Where in the loop the backdrop sits, relative to the shapes.' },
+      { k: 'bgdim', label: 'Dim', min: 0, max: 1, step: 0.01, value: 0, format: pct },
+    ] },
+  ] },
+  { id: 'finish', name: 'Finish', groups: [
+    { name: 'Look', rows: [
+      { k: 'exposure', label: 'Exposure', min: 0.3, max: 1.6, step: 0.01, value: 1, neutral: 1 },
+      { k: 'sat', label: 'Saturation', min: 0, max: 1.6, step: 0.01, value: 1, neutral: 1 },
+      { k: 'vig', label: 'Vignette', min: 0, max: 1, step: 0.01, value: 0.15, format: pct },
+      { k: 'grain', label: 'Film grain', min: 0, max: 1, step: 0.01, value: 0.3, format: pct },
+    ] },
+    { name: 'Depth of field', rows: [
+      { k: 'aperture', label: 'Blur', min: 0, max: 0.6, step: 0.005, value: 0, tip: 'Works with Contact set to Overlap. Each disc has a depth, its place in the stack, and this blurs the ones away from the focal plane: soft edges, wider rims, fainter glints. 0 turns it off.' },
+      { k: 'focus', label: 'Focus', min: 0, max: 1, step: 0.01, value: 0.6, format: pct, tip: 'Which depth is sharp: 0% is the disc at the bottom of the stack, 100% the one on top. Put an LFO on it for a slow rack focus.' },
+    ] },
+    { name: 'Halo', rows: [
+      { k: 'halo', label: 'Halo', min: 0, max: 12, step: 0.05, value: 3, tip: 'A glow in the colour of each rim, spreading both ways from every edge and seam. 0 turns it off.' },
+      { k: 'halosize', label: 'Halo size', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the glow close to the edge, high lets it run wide.' },
+      { k: 'haloline', label: 'Source width', min: 0.005, max: 0.2, step: 0.005, value: 0.03, format: (v) => v.toFixed(3), tip: 'Width of the line of light along each edge that the halo is made from.' },
+    ] },
+    { name: 'Bloom', rows: [
+      { k: 'bloom', label: 'Bloom', min: 0, max: 6, step: 0.01, value: 1.2, tip: 'Bright colour bleeds into a soft glow over the whole picture. 0 turns it off.' },
+      { k: 'blthresh', label: 'Threshold', min: 0, max: 1.5, step: 0.01, value: 0.6, tip: 'Only colour brighter than this blooms. Lower it and everything glows.' },
+      { k: 'blknee', label: 'Knee', min: 0, max: 1, step: 0.01, value: 0.5, tip: 'How gently the threshold cuts in.' },
+      { k: 'blrad', label: 'Spread', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the bloom tight round bright colour, high lets it run wide.' },
+    ] },
+    { name: 'Performance', rows: [
+      { k: 'rscale', label: 'Resolution', min: 0.25, max: 1, step: 0.05, value: 1, lfo: false, format: pct, tip: 'Render scale. Lower it if the frame rate drops.' },
+      { type: 'note', text: 'Starting…' },
+    ] },
+  ] },
+  { id: 'time', name: 'Time', groups: [] },
+];
+
+const panel = createPanel({
+  title: 'Confluence Gradient', storageKey: 'confluence-gradient-2', migrate: (v) => v, tempo: 90, presetTabName: 'Looks', tabs: TABS, lfoTab: 'time',
+  keep: ['rscale'],
+  presets: [
+    { name: 'Ember', desc: 'The reference clip: orange and red running into navy, lilac and pink, with cyan at the turn of the loop.', values: pal(EMBER) },
+    { name: 'Lagoon', desc: 'Cold water: black-green, teal and lime against deep blue.',
+      values: pal(['#02101a', '#0a4a6e', '#35d6c0', '#d8ff5a', '#12a4e8', '#0b3fd6', '#050a2a', '#7a5cff']) },
+    { name: 'Orchid', desc: 'Plum, orchid and peach, with magenta at the hot end.',
+      values: pal(['#12041c', '#5a1a8a', '#f0a6ff', '#ffd29a', '#ff4f8a', '#c2157a', '#1a0626', '#6f7bff']) },
+    { name: 'Soap film', desc: 'Many bands and a strong slip at the edges: the shapes read as thin films.',
+      values: Object.assign(pal(EMBER), { span: 1.3, irid: 0.7, rimw: 0.14, radial: 0.8, flow: 0.12, shadow: 0.35, glow: 0.2, bloom: 0.5 }) },
+    { name: 'Slow press', desc: 'A few very large shapes leaning hard on each other, colour barely moving.',
+      values: Object.assign(pal(EMBER), { count: 5, size: 1.05, sizevar: 0.3, crowd: 0.55, speed: 0.6, wobble: 0.5, flow: 0.035, span: 0.4, round: 0.3 }) },
+    { name: 'Obsidian', desc: 'Black glass with a violet heart and one electric blue edge.',
+      values: Object.assign(pal(['#020106', '#0a0618', '#1a0f3a', '#5b2bd6', '#0b0716', '#030208', '#12061f', '#00c2ff']),
+        { bgdim: 0.75, halo: 5, bloom: 1.6, blthresh: 0.35, shadow: 0.8, irid: 0.25, glow: 0.7, vig: 0.45, clear: 0.55, refr: 0.3 }) },
+    { name: 'Night embers', desc: 'Coals in the dark: black and oxblood, with red and orange only where the loop turns.',
+      values: Object.assign(pal(['#030102', '#0d0304', '#3a0a06', '#e3180c', '#ff6f14', '#1a0503', '#050102', '#2a0810']),
+        { bgdim: 0.85, halo: 4, bloom: 2, blthresh: 0.4, shadow: 0.85, span: 0.7, flow: 0.045, vig: 0.5, glow: 0.5 }) },
+    { name: 'Abyss', desc: 'Deep water: near-black blues with a thin line of bioluminescent teal.',
+      values: Object.assign(pal(['#01040a', '#031326', '#06304a', '#0fd0c0', '#052033', '#020812', '#010308', '#2a6bff']),
+        { bgdim: 0.8, halo: 6, halosize: 1.4, bloom: 1.4, blthresh: 0.35, speed: 0.6, flow: 0.04, shadow: 0.8, vig: 0.5, soft: 0.06, clear: 0.6, refr: 0.35, lens: 0.35 }) },
+    { name: 'Oil slick', desc: 'Black oil on wet tarmac: the colour lives in the rims and slides as the shapes press.',
+      values: Object.assign(pal(['#020203', '#06343a', '#b0128f', '#e0a020', '#050508', '#0a1a5a', '#18c8e8', '#020203']),
+        { bgdim: 0.9, span: 0.25, irid: 0.85, rimw: 0.11, glow: 0.2, shadow: 0.9, offset: 0.25, halo: 2.5, bloom: 1, blthresh: 0.4, exposure: 0.85, vig: 0.4, clear: 0.2, refr: 0.4, lens: 0.3 }) },
+    { name: 'Noir', desc: 'No colour at all: black glass, grey light and a white rim.',
+      values: Object.assign(pal(['#000000', '#0a0a0a', '#1c1c1c', '#3a3a3a', '#0f0f0f', '#000000', '#060606', '#e8e6df']),
+        { sat: 0, bgdim: 0.6, halo: 4, bloom: 1.5, blthresh: 0.4, shadow: 0.8, grain: 0.6, vig: 0.5, clear: 0.5, refr: 0.35 }) },
+    { name: 'Circle packing', desc: 'Rigid circles that never overlap, held together until they touch: a few large ones with many small ones settled into the gaps.',
+      values: Object.assign(pal(EMBER), { contact: 'pack', count: 85, size: 0.6, sizevar: 0.9, warp: 0, wobble: 0.5, swirl: 0.3, gather: 1.8, seam: 0.003, rimw: 0.03, lens: 0.5, clear: 0.35, halo: 2, haloline: 0.02 }) },
+    { name: 'Midnight rise', desc: 'Your look: a few huge dark circles rising slowly, magnified from within, mirrored at the rim, heavy grain.',
+      values: {"contact": "pack", "count": 17, "size": 1.4, "sizevar": 0.5, "crowd": 0.8, "round": 0.24, "seam": 0, "soft": 0, "warp": 0, "warpf": 0.3, "motion": "rise", "speed": 0.36, "swirl": 0.55, "wobble": 0.05, "stiff": 1.4, "gather": 0.27, "prad": 0, "pfollow": 5, "phold": 2.5, "c0": "#07031a", "c1": "#1a0a53", "c2": "#000000", "c3": "#000000", "c4": "#11053b", "c5": "#e05c4f", "c6": "#001e57", "c7": "#88d6fd", "flow": 0.055, "drive": 0.6, "span": 0.9, "radial": 0.35, "offset": 1, "turn": 0.1, "irid": 0.61, "rimw": 0.045, "glow": 0.17, "shadow": 0.81, "shadoww": 0.28, "refr": -0.6, "lens": 0.28, "clear": 0.4, "disp": 0.4, "reflect": 1.5, "fresnel": 0.85, "spec": 0.24, "gloss": 2, "lang": 297, "sky": 0.3, "bgscale": 0.7, "bgspan": 0.12, "bgoff": 0.45, "bgdim": 0, "exposure": 0.92, "sat": 0.83, "vig": 0.15, "grain": 1, "aperture": 0, "focus": 0.6, "halo": 3, "halosize": 1, "haloline": 0.03, "bloom": 1.2, "blthresh": 0.6, "blknee": 0.5, "blrad": 1} },
+    { name: 'Low light', desc: 'Your look: eleven Ember circles drifting in a loose pack, solid and mirrored at the rim, exposed well down.',
+      values: {"contact": "pack", "count": 11, "size": 0.8, "sizevar": 0.5, "crowd": 0.5, "round": 0.16, "seam": 0.004, "soft": 0.03, "warp": 0, "warpf": 1.4, "packmix": 0.29, "risevar": 0.8, "sway": 0.35, "packpress": 0.5, "motion": "drift", "speed": 1, "swirl": 0.55, "wobble": 0.35, "stiff": 6, "gather": 0.9, "prad": 0.4, "pfollow": 5, "phold": 2.5, "c0": "#07031a", "c1": "#2f1a8f", "c2": "#b98cf2", "c3": "#ff5fa3", "c4": "#ff6f14", "c5": "#e3180c", "c6": "#0a0424", "c7": "#22c4ff", "flow": 0.07, "drive": 0.6, "span": 0.9, "radial": 0.35, "offset": 1, "turn": 0.1, "irid": 0.14, "rimw": 0.045, "glow": 0.35, "shadow": 0.55, "shadoww": 0.22, "refr": -0.455, "lens": 0.28, "clear": 0, "disp": 0.4, "reflect": 1.17, "fresnel": 0.85, "spec": 0.25, "gloss": 28, "lang": 225, "sky": 0.3, "bgscale": 0.7, "bgspan": 0.12, "bgoff": 0.45, "bgdim": 0, "exposure": 0.34, "sat": 1, "vig": 0.15, "grain": 0.3, "aperture": 0, "focus": 0.6, "halo": 3, "halosize": 1, "haloline": 0.03, "bloom": 1.2, "blthresh": 0.6, "blknee": 0.5, "blrad": 1} },
+    { name: 'Rising beads', desc: 'Packed circles floating upward like bubbles in a glass. Small ones thread up between the large; none ever overlap.',
+      values: Object.assign(pal(EMBER), { contact: 'pack', motion: 'rise', count: 80, size: 0.55, sizevar: 0.9, warp: 0, wobble: 0.3, swirl: 0.5, gather: 0.6, seam: 0.003, rimw: 0.03, lens: 0.5, clear: 0.35, halo: 2, haloline: 0.02 }) },
+    { name: 'Whirlpool', desc: 'A packed disc of circles turning round the middle, the inner ones rolling past the outer.',
+      values: Object.assign(pal(EMBER), { contact: 'pack', motion: 'vortex', count: 85, size: 0.55, sizevar: 0.9, warp: 0, wobble: 0.3, swirl: 0.5, gather: 1.8, seam: 0.003, rimw: 0.03, lens: 0.5, clear: 0.35, halo: 2, haloline: 0.02 }) },
+    { name: 'Convection', desc: 'Packed circles carried in two slow rolls: up the middle, out across the top, down the sides.',
+      values: Object.assign(pal(EMBER), { contact: 'pack', motion: 'stream', count: 85, size: 0.55, sizevar: 0.9, warp: 0, wobble: 0.3, swirl: 0.6, gather: 1.2, seam: 0.003, rimw: 0.03, lens: 0.5, clear: 0.35, halo: 2, haloline: 0.02 }) },
+    { name: 'Dark packing', desc: 'The same packing as black glass beads lit from their rims.',
+      values: Object.assign(pal(['#020106', '#0a0618', '#1a0f3a', '#5b2bd6', '#0b0716', '#030208', '#12061f', '#00c2ff']),
+        { contact: 'pack', count: 85, size: 0.6, sizevar: 0.9, warp: 0, wobble: 0.5, swirl: 0.3, gather: 1.8, seam: 0.004, rimw: 0.03, lens: 0.5, clear: 0.5, refr: 0.3,
+          bgdim: 0.8, halo: 4, haloline: 0.02, bloom: 1.6, blthresh: 0.35, irid: 0.25, glow: 0.7, vig: 0.45, spec: 1.4 }) },
+    { name: 'Glass discs', desc: 'Circles stacked like lenses: each one bends and tints the ones beneath it.',
+      values: Object.assign(pal(EMBER), { contact: 'overlap', count: 12, size: 0.7, sizevar: 0.5, crowd: 0.5, warp: 0, lens: 0.6, refr: 0.3, clear: 0.65, disp: 0.6, shadow: 0.35, shadoww: 0.3 }) },
+    { name: 'Shallow focus', desc: 'Stacked circles shot wide open: a few sharp in the middle of the stack, the rest melting away in front and behind.',
+      values: Object.assign(pal(EMBER), { contact: 'overlap', count: 22, size: 0.5, sizevar: 0.7, crowd: 0.55, warp: 0, lens: 0.6, refr: 0.25, clear: 0.45, shadow: 0.3, shadoww: 0.3, aperture: 0.3, focus: 0.55, gather: 0.7 }) },
+    { name: 'Dark bokeh', desc: 'Black glass discs out of focus, with one plane of them sharp.',
+      values: Object.assign(pal(['#020106', '#0a0618', '#1a0f3a', '#5b2bd6', '#0b0716', '#030208', '#12061f', '#00c2ff']),
+        { contact: 'overlap', count: 26, size: 0.42, sizevar: 0.8, crowd: 0.6, warp: 0, lens: 0.6, refr: 0.3, clear: 0.6, shadow: 0.2, aperture: 0.35, focus: 0.7, gather: 0.6,
+          bgdim: 0.8, halo: 4, bloom: 1.8, blthresh: 0.3, irid: 0.25, glow: 0.7, vig: 0.45, spec: 1.6 }) },
+    { name: 'Cells', desc: 'Many small crisp shapes packed tight.',
+      values: Object.assign(pal(EMBER), { count: 22, size: 0.4, sizevar: 0.7, crowd: 0.3, round: 0.08, rimw: 0.04, span: 0.7, shadoww: 0.12 }) },
+  ],
+  shortcuts: {
+    n: { label: 'New flow', run: () => sim.scatter() },
+    ' ': { label: 'Pause / play', run: () => togglePause() },
+  },
+  bar: [
+    { id: 'pause', label: paused ? 'Play' : 'Pause', icon: paused ? 'play' : 'pause', run: () => togglePause(), key: 'Space' }, '|',
+    { label: 'New flow', run: () => sim.scatter(), key: 'N' }, '|',
+    { label: 'Reset', run: (p) => p.reset() },
+  ],
+  isPaused: () => paused,
+});
+const P = panel.values;
+/* while Size or Size variety is being moved, the largest and smallest shape it will make are drawn on the picture */
+panel.sizeGuide && panel.sizeGuide(['size', 'sizevar'], () => {
+  const half = Math.min(innerWidth, innerHeight) / 2, v = +P.sizevar, s = +P.size;
+  return P.contact === 'pack' ? { hi: s * half, lo: s * (1 - v) * half } : { hi: s * (1 + v) * half, lo: s * (1 - v) * half };
+});
+pauseBtn = [...panel.element.querySelectorAll('.ctl-toolbar button')].find((b) => b.textContent === 'Pause' || b.textContent === 'Play');
+
+/* Export copies the settings as JSON; Import reads the same text back from a file */
+{
+  const btn = [...panel.element.querySelectorAll('button')].find((b) => b.textContent === 'Export JSON');
+  if (btn) {
+    const nb = btn.cloneNode(true); nb.textContent = 'Copy JSON'; btn.replaceWith(nb);
+    const inner = nb.closest('.ctl-inner'), note = inner.querySelector('.ctl-note');
+    if (note) note.textContent = 'Copy puts every value, your LFOs and your saved looks on the clipboard as JSON. Paste it into a .json file and Import reads it back, here or on another device.';
+    nb.addEventListener('click', async () => {
+      const text = JSON.stringify(Object.assign(panel.exportJson(), { values: panel.snapshot(), lfos: panel.lfos() }), null, 2);
+      try { await navigator.clipboard.writeText(text); if (note) note.textContent = 'Copied. Paste it into a .json file; Import reads it back here.'; }
+      catch (e) {
+        let ta = inner.querySelector('textarea');
+        if (!ta) { ta = document.createElement('textarea'); ta.className = 'ctl-field'; ta.rows = 5; ta.id = 'settings-json'; inner.appendChild(ta); }
+        ta.value = text; ta.focus(); ta.select();
+        if (note) note.textContent = 'Copying was blocked here: the JSON is selected below, copy it by hand.';
+      }
+    });
+  }
+}
+
+/* ------------------------------------------------------------------ pointer -- */
+const ptr = { x: 0, y: 0, tx: 0, ty: 0, on: 0, goal: 0, last: -1e9 };
+const onPtr = (e) => { ptr.tx = e.clientX; ptr.ty = e.clientY; ptr.goal = 1; ptr.last = performance.now(); };
+canvas.addEventListener('pointerdown', (e) => { if (ptr.on < 0.05) { ptr.x = e.clientX; ptr.y = e.clientY; } onPtr(e); });
+canvas.addEventListener('pointermove', onPtr);
+
+/* ------------------------------------------------------------------ the shapes ----
+   Soft discs in the shader's space (the short side of the screen runs -1..1). They drift on a
+   current, breathe, and shove each other apart once they overlap past the Squeeze limit.      */
+const sim = (() => {
+  const S = [];
+  for (let i = 0; i < MAXN - 1; i++) S.push({ x: 0, y: 0, vx: 0, vy: 0, h: 0, id: 0, wr: 0, wp: 0, r: 0, t: 0, px: 0, py: 0, ph: 0, g: 1 });
+  let pdPh = 0, T = 0, colPhase = 0.1, gradAng = 0.6, warpT = 0, ax = 1, ay = 1;
+  function scatter() {
+    S.forEach((s) => {
+      s.x = (Math.random() * 2 - 1) * ax; s.y = (Math.random() * 2 - 1) * ay; s.vx = s.vy = 0;
+      s.h = Math.random(); s.id = Math.random(); s.wr = 0.25 + Math.random() * 0.5; s.wp = Math.random() * 6.283; s.r = 0.02; s.px = s.x; s.py = s.y; s.ph = 0; s.g = 1;
+    });
+  }
+  /* Press and Overlap spread sizes evenly round Size. Pack wants a few large circles and many small ones, so the small can fill the gaps */
+  function radii(n, pack) {
+    for (let i = 0; i < n; i++) {
+      const s = S[i], grown = s.g * s.g * (3 - 2 * s.g);     // a circle that has just come back in starts as a point and swells
+      s.r = grown * (pack ? P.size * (1 - P.sizevar + P.sizevar * Math.pow(s.h, 4 - 3.5 * P.packmix)) * (1 + 0.5 * P.wobble * Math.sin(T * s.wr + s.wp))
+                 : P.size * (1 + P.sizevar * (s.h * 2 - 1)) * (1 + P.wobble * Math.sin(T * s.wr + s.wp)));
+    }
+  }
+  /* circle packing: rigid circles. Wherever two overlap they are moved apart until they only touch, the smaller one giving way more */
+  function packSolve(n, pd) {
+    const gap = P.seam * 2;
+    for (let it = 0; it < 14; it++) {
+      for (let i = 0; i < n; i++) {
+        const a = S[i];
+        for (let j = i + 1; j < n; j++) {
+          const b = S[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) + 1e-6, over = a.r + b.r + gap - d;
+          if (over > 0) { const wa = b.r * b.r / (a.r * a.r + b.r * b.r), ux = dx / d * over, uy = dy / d * over; a.x += ux * wa; a.y += uy * wa; b.x -= ux * (1 - wa); b.y -= uy * (1 - wa); }
+        }
+        if (pd && pd.r > 0.01) {
+          const dx = a.x - pd.x, dy = a.y - pd.y, d = Math.hypot(dx, dy) + 1e-6, over = a.r + pd.r + gap - d;
+          if (over > 0) { a.x += dx / d * over; a.y += dy / d * over; }
+        }
+      }
+    }
+  }
+  /* Rise: a circle that has left the top comes back below the bottom of the screen, already full size, set down
+     just touching whatever is lowest there. Nothing is born in view and nothing is landed on, so nothing gets knocked.
+     Of a few places tried, it takes the one that puts it highest: the emptiest column, which is where a gap is opening. */
+  function respawn(a, n) {
+    const gap = P.seam * 2 + 0.002;
+    let bestX = 0, bestY = 1e9;
+    for (let k = 0; k < 10; k++) {
+      const x = (Math.random() * 2 - 1) * ax;
+      let y = ay + a.r + 0.05 + P.warp * 1.6;
+      for (let j = 0; j < n; j++) {
+        const b = S[j]; if (b === a) continue;
+        const reach = a.r + b.r + gap, dx = Math.abs(b.x - x);
+        if (dx < reach) y = Math.max(y, b.y + Math.sqrt(reach * reach - dx * dx));
+      }
+      if (y < bestY) { bestY = y; bestX = x; }
+    }
+    a.x = bestX; a.y = bestY; a.px = a.x; a.py = a.y; a.vx = 0; a.vy = 0; a.g = 1;
+  }
+  function step(dt, pd) {
+    const n = Math.round(P.count), pack = P.contact === 'pack', keepR = 1 - P.crowd, mt = P.motion;
+    T += dt; colPhase += dt * P.flow; gradAng += dt * P.turn; warpT += dt * 0.25;
+    for (let i = 0; i < n; i++) S[i].g = Math.min(1, S[i].g + dt / 3);
+    radii(n, pack);
+    const sub = 2, h = dt / sub;
+    for (let it = 0; it < sub; it++) {
+      for (let i = 0; i < n; i++) {
+        const a = S[i];
+        let fx = 0, fy = 0, wallY = true;
+        if (mt === 'rise') {
+          // bubbles: everything floats up, the small ones quicker, swaying a little; what leaves the top comes back in at the bottom
+          fx = P.sway * P.swirl * Math.sin(a.y * 1.3 + T * 0.23 + a.id * 17) - a.x / ax * P.gather * 0.3;
+          // the lower a circle is, the harder it rises, so the ones coming in from below close up on the ones above
+          fy = -P.swirl * 1.6 * (1 + P.risevar * (0.5 - a.h)) * (1 + P.packpress * Math.max(-0.8, Math.min(1.5, a.y / ay)));
+          wallY = false;
+        } else if (mt === 'vortex') {
+          // one slow whirlpool round the middle of the screen, turning faster toward its centre
+          const k = P.swirl * 1.1 / (Math.hypot(a.x, a.y) + 0.4);
+          fx = -a.y * k - a.x / ax * P.gather; fy = a.x * k - a.y / ay * P.gather;
+        } else if (mt === 'stream') {
+          // two rolls side by side: up the middle, out across the top, down the sides
+          const kx = Math.PI / ax, ky = Math.PI / (2 * ay), u = P.swirl * 1.8;
+          fx = -u * Math.sin(kx * a.x) * Math.sin(ky * a.y) * (ky / kx) - a.x / ax * P.gather * 0.3;
+          fy = -u * Math.cos(kx * a.x) * Math.cos(ky * a.y) - a.y / ay * P.gather * 0.3;
+        } else {
+          fx = P.swirl * Math.sin(a.y * 1.3 + T * 0.23 + a.id * 17) - a.x / ax * P.gather;
+          fy = P.swirl * Math.cos(a.x * 1.1 - T * 0.19 + a.id * 29) - a.y / ay * P.gather;
+        }
+        const bx = ax * 0.95, by = ay * 0.95;                       // soft walls, a little inside the frame
+        if (a.x > bx) fx -= (a.x - bx) * 5; else if (a.x < -bx) fx -= (a.x + bx) * 5;
+        if (wallY) { if (a.y > by) fy -= (a.y - by) * 5; else if (a.y < -by) fy -= (a.y + by) * 5; }
+        for (let j = 0; j < n; j++) {
+          if (j === i) continue;
+          if (pack) break;                                     // packed circles are kept apart by packSolve, not by forces
+          const b = S[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) + 1e-5;
+          const want = (a.r + b.r) * keepR;
+          if (d < want) { const f = (want - d) * P.stiff * (b.r / (a.r + b.r)) * 2; fx += dx / d * f; fy += dy / d * f; }   // the smaller one gives way more
+        }
+        if (!pack && pd && pd.r > 0.01) {
+          const dx = a.x - pd.x, dy = a.y - pd.y, d = Math.hypot(dx, dy) + 1e-5, want = (a.r + pd.r) * keepR;
+          if (d < want) { const f = (want - d) * P.stiff * 2; fx += dx / d * f; fy += dy / d * f; }
+        }
+        a.vx = (a.vx + fx * h) * Math.exp(-1.6 * h); a.vy = (a.vy + fy * h) * Math.exp(-1.6 * h);
+      }
+      for (let i = 0; i < n; i++) {
+        const a = S[i]; a.x += a.vx * h; a.y += a.vy * h;
+        if (mt === 'rise' && a.y < -ay - a.r - 0.05) respawn(a, n);
+        a.ox = a.x - a.vx * h; a.oy = a.y - a.vy * h;
+      }
+      if (pack && h > 1e-6) {
+        for (let i = 0; i < n; i++) { S[i].sx = S[i].x; S[i].sy = S[i].y; }
+        packSolve(n, pd);
+        // however crowded it gets, being moved apart is a push, not a jump: at most 1.2 units a second
+        const cap = 1.2 * h;
+        for (let i = 0; i < n; i++) { const a = S[i], dx = a.x - a.sx, dy = a.y - a.sy, d = Math.hypot(dx, dy); if (d > cap) { a.x = a.sx + dx / d * cap; a.y = a.sy + dy / d * cap; } }
+        // a circle that was stopped by its neighbours loses the speed it had into them, so the pack does not keep squeezing itself
+        // (neighbours may pass a push on, but a shove out of a deep overlap is capped so it is never a kick)
+        for (let i = 0; i < n; i++) {
+          const a = S[i], was = Math.hypot(a.vx, a.vy), nx = (a.x - a.ox) / h, ny = (a.y - a.oy) / h, now = Math.hypot(nx, ny), lim = Math.max(was, 0.8), k = now > lim ? lim / now : 1;
+          a.vx = nx * k; a.vy = ny * k;
+        }
+      }
+    }
+    // colour follows motion: every shape's gradient advances by the distance it actually travelled this step
+    for (let i = 0; i < n; i++) { const a = S[i]; a.ph = (a.ph + Math.min(Math.hypot(a.x - a.px, a.y - a.py), 0.5) * P.drive) % 64; a.px = a.x; a.py = a.y; }
+    if (pd) { if (pd.r > 0.01 && pd.lx != null) pdPh = (pdPh + Math.min(Math.hypot(pd.x - pd.lx, pd.y - pd.ly), 0.5) * P.drive) % 64; pd.lx = pd.x; pd.ly = pd.y; }
+  }
+  /* settle a fresh scatter so the first frame is already packed */
+  function settle() { for (let i = 0; i < 240; i++) step(1 / 30, null); T = 0; S.forEach((s) => { s.ph = 0; }); }
+  function fill(data, W, H, pd, palNow) {
+    const n = Math.round(P.count);
+    data.set([W, H, colPhase, n + 1,
+              P.soft, P.seam, P.round, P.rimw,
+              P.span, P.radial, P.irid, P.glow,
+              P.shadow, P.shadoww, P.warp, P.warpf,
+              P.haloline, P.refr, P.lens, P.clear,
+              P.bgscale, colPhase + P.bgoff, P.offset, gradAng,
+              warpT, P.bgdim, P.bgspan, 0,
+              P.reflect, P.fresnel, P.spec, P.gloss,
+              P.lang * Math.PI / 180, P.disp, P.sky, P.contact === 'overlap' ? 1 : P.contact === 'pack' ? 2 : 0,
+              P.aperture, P.focus, 0, 0], 0);
+    data.set(palNow, 40);
+    for (let i = 0; i < n; i++) { const s = S[i]; data.set([s.x, s.y, s.r, s.id], 72 + i * 4); data[72 + MAXN * 4 + i * 4] = s.ph; }
+    data.set([pd.x, pd.y, pd.r, 0.37], 72 + n * 4); data[72 + MAXN * 4 + n * 4] = pdPh;                  // the pointer shape is drawn last, on top
+  }
+  const post = () => ({ thresh: P.blthresh, knee: P.blknee, spread: P.blrad, bloom: P.bloom, halo: P.halo, haloSpread: P.halosize,
+    grain: P.grain, vig: P.vig, sat: P.sat, exposure: P.exposure, grainT: T % 1 });
+  return { scatter, step, settle, fill, post, bounds(x, y) { ax = x; ay = y; }, S };
+})();
+
+/* ------------------------------------------------------------------ colours -- */
+const hexCache = {};
+const hex = (h) => hexCache[h] || (hexCache[h] = [1, 3, 5].map((i) => (parseInt(String(h).slice(i, i + 2), 16) || 0) / 255));
+const palNow = new Float32Array(32);
+function palStep(k) {
+  for (let i = 0; i < 8; i++) {
+    const c = hex(P['c' + i]);
+    for (let j = 0; j < 3; j++) palNow[i * 4 + j] += (c[j] - palNow[i * 4 + j]) * k;
+    palNow[i * 4 + 3] = 1;
+  }
+}
+const UBYTES = 10 * 16 + 8 * 16 + MAXN * 16 * 2;
+window.__cg = { makeRenderer, sim, palStep, palNow, UBYTES, P };            // for testing a frame off screen
+
+/* ------------------------------------------------------------------ WebGPU --- */
+async function start() {
+  if (!navigator.gpu) return fail('This piece needs WebGPU, which this browser does not have. Open it in a current Chrome, Edge or Safari.');
+  let adapter = null;
+  try { adapter = await navigator.gpu.requestAdapter(); } catch (e) {}
+  if (!adapter) return fail('WebGPU is here but no graphics adapter answered. Try another browser or device.');
+  const device = await adapter.requestDevice();
+  const ctx = canvas.getContext('webgpu');
+  if (!ctx) return fail('This browser would not give the canvas a WebGPU context.');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+
+  const R = makeRenderer(device, format);
+  for (const mod of R.modules) {
+    const info = await mod.getCompilationInfo();
+    const errs = info.messages.filter((x) => x.type === 'error');
+    if (errs.length) return fail('The shader did not compile on this graphics driver: ' + errs[0].message);
+  }
+  const data = new Float32Array(UBYTES / 4);
+
+  let lost = false;
+  device.lost.then(() => { lost = true; fail('The graphics device was lost. Reload the page to start again.'); });
+
+  const maxDim = device.limits.maxTextureDimension2D;
+  let scale = 1;
+  function resize() {
+    scale = Math.min(window.devicePixelRatio || 1, 2) * P.rscale;
+    const r = canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.min(maxDim, Math.round(r.width * scale)));
+    const h = Math.max(1, Math.min(maxDim, Math.round(r.height * scale)));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const m = Math.min(w, h); sim.bounds(w / m, h / m); R.resize(w, h);
+  }
+  resize(); sim.scatter(); sim.settle(); palStep(1);
+
+  let last = performance.now(), fpsAcc = 0, fpsN = 0;
+  ptr.x = ptr.tx = innerWidth / 2; ptr.y = ptr.ty = innerHeight / 2;
+  const perf = [...panel.element.querySelectorAll('.ctl-note')].find((n) => n.textContent === 'Starting…');
+  const pd = { x: 0, y: 0, r: 0 };
+
+  function frame(now) {
+    if (lost) return;
+    const rawDt = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, rawDt);
+    last = now;
+    panel.tick(dt);
+    resize();
+
+    const kp = 1 - Math.exp(-dt * P.pfollow);
+    ptr.x += (ptr.tx - ptr.x) * kp; ptr.y += (ptr.ty - ptr.y) * kp;
+    if (now - ptr.last > P.phold * 1000) ptr.goal = 0;
+    ptr.on += (ptr.goal - ptr.on) * (1 - Math.exp(-dt * 2.5));
+    const m = Math.min(canvas.width, canvas.height);
+    pd.x = (ptr.x * scale - 0.5 * canvas.width) / m * 2; pd.y = (ptr.y * scale - 0.5 * canvas.height) / m * 2; pd.r = P.prad * ptr.on;
+
+    if (!paused) sim.step(dt * P.speed, pd);
+    palStep(1 - Math.exp(-dt * 4));
+    sim.fill(data, canvas.width, canvas.height, pd, palNow);
+    R.draw(ctx.getCurrentTexture().createView(), data, sim.post());
+
+    fpsAcc += rawDt; fpsN++;
+    if (fpsAcc > 0.5) {
+      const fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
+      panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');
+      if (perf) perf.textContent = `${Math.round(fps)} fps · ${(1000 / Math.max(fps, 1)).toFixed(1)} ms a frame · ${canvas.width} × ${canvas.height} px · WebGPU`;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+start().catch((err) => { console.error(err); fail('WebGPU failed to start in this browser: ' + (err && err.message ? err.message : err)); });
+})();
+</script>
+</body>
+</html>
