@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 007fb13356). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 037582eb4f). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1101,3 +1101,19 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .cs-switch i { top: 4px; left: 4px; width: 12px; height: 12px; }
 .ctl-panel .cs-switch[aria-checked="true"] i { transform: translateX(16px); }
 @media (prefers-reduced-motion: reduce) { .ctl-panel .ctl-ktog .ctl-knob, .ctl-panel .ctl-ktog .ctl-knob::after { transition: none; } }
+
+/* [surface] 2026-12-01: fold modes, chevrons, shape glyphs, room before sub-sections */
+.ctl-panel.cs-one .ctl-group.ctl-open > .ctl-ghead, .ctl-panel.cs-one .ctl-group.ctl-open > .ctl-ghead:hover { color: var(--th-accent); }
+.ctl-panel.cs-one .ctl-group.ctl-open > .ctl-ghead svg { color: var(--th-accent); }
+.ctl-panel .ctl-fold[data-mode="one"] { color: var(--th-accent); }
+/* the arrow at the far right of a group's name: right when closed, down when open */
+.ctl-panel .ctl-ghead svg { order: 9; margin-left: auto; width: 12px; height: 12px; transform: none; }
+.ctl-panel .ctl-group.ctl-open > .ctl-ghead svg, .ctl-panel.ctl-searching .ctl-ghead svg { transform: rotate(90deg); }
+/* choices shown as pictures */
+.ctl-panel .ctl-seg button.cs-glyph { display: grid; place-items: center; min-width: 36px; padding: 0 8px; }
+.ctl-panel .ctl-seg button.cs-glyph svg { width: 14px; height: 14px; display: block; }
+/* a section inside a group starts with clear room and a faint rule */
+.ctl-panel .ctl-inner .ctl-kline { margin-top: 22px; padding-top: 14px; border-top: 1px dashed color-mix(in srgb, var(--th-ink) 12%, transparent); }
+.ctl-panel .ctl-inner .ctl-kline:first-child { margin-top: 4px; padding-top: 0; border-top: 0; }
+.ctl-panel .ctl-presets > .ctl-kline { border-top-style: solid; }
+.ctl-panel .ctl-lfo-ed .ctl-kline { margin-top: 4px; padding-top: 0; border-top: 0; }

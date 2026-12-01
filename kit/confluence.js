@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 007fb13356). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 037582eb4f). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -65,6 +65,30 @@
 const CHEVRON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
 const ICON_EXPAND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l4 4 4-4M8 15l4 4 4-4"/></svg>';
 const ICON_COLLAPSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l4-4 4 4M8 19l4-4 4 4"/></svg>';
+/* [surface] choices named after a shape show the shape (only when the control is called Shape) */
+const SHAPE_SVG = {
+  disc: '<circle cx="8" cy="8" r="5" fill="currentColor"/>',
+  ball: '<circle cx="8" cy="8" r="5" fill="currentColor"/>',
+  ring: '<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  shell: '<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  cross: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  diamond: '<path d="M8 2.5 13.5 8 8 13.5 2.5 8z" fill="currentColor"/>',
+  square: '<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>',
+  squares: '<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>',
+  rectangles: '<rect x="2" y="5" width="12" height="6" rx="1" fill="currentColor"/>',
+  both: '<rect x="1.5" y="4.5" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="6" width="6" height="4" rx="1" fill="currentColor"/>',
+  slab: '<rect x="2" y="6" width="12" height="4" rx="1" fill="currentColor"/>',
+  star: '<path d="M8 2.2l1.75 3.6 3.95.55-2.86 2.78.68 3.94L8 11.2l-3.52 1.87.68-3.94L2.3 6.35l3.95-.55z" fill="currentColor"/>',
+  smooth: '<path d="M1.5 8c1.6-4.5 3.4-4.5 5 0s3.4 4.5 5 0 2.4-3 3-2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  pulse: '<path d="M1.5 11h3V5h2v6h3V5h2v6h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>',
+  steps: '<path d="M1.5 12h3.5V8.5h3.5V5h3.5V3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>',
+  sweep: '<path d="M1.5 12 7 4v8l5.5-8v8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>'
+};
+const SHAPE_GLYPH = (name, label) => {
+  if (!/shape/i.test(String(label || ''))) return null;
+  const k = String(name || '').trim().toLowerCase(), d = SHAPE_SVG[k];
+  return d ? '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' + d + '</svg>' : null;
+};
 const ICON_KEYS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M6.5 14.5h11"/></svg>';
 const ICON_UNDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 const ICON_REDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
@@ -566,7 +590,7 @@ function createPanel(spec) {
     const onAt = Math.max(names.indexOf('on'), names.indexOf('yes'));                    // on/off, or yes/no
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
-    const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10 && !o.opts.some(p => p[2]);   // [surface] a list of up to ten words is a row of choices that scrolls sideways
+    const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10;   // [surface] a list of up to ten words is a row of choices that scrolls sideways
     if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
     const gap = n > 16 ? 4 : 8, each = (KN.SWEEP - gap * (n - 1)) / n;
@@ -636,7 +660,8 @@ function createPanel(spec) {
     const box = cell.querySelector('.ctl-seg');
     const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
     const btns = o.opts.map((p, i) => {
-      const b = el('button', null, esc(p[1])); b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1];
+      const g = p[2] || SHAPE_GLYPH(p[1], o.label);                                   // [surface] a picture when there is one
+      const b = el('button', g ? 'cs-glyph' : null, g || esc(p[1])); b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1]; if (g) b.setAttribute('aria-label', p[1]);
       b.addEventListener('click', () => { if (i !== idx()) o.set(o.opts[i][0]); paint(); });
       b.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); const j = clamp(idx() + d, 0, o.opts.length - 1); o.set(o.opts[j][0]); paint(); btns[j].focus(); } });
       box.appendChild(b); return b;
@@ -1354,12 +1379,34 @@ function createPanel(spec) {
   /* one fold toggle for every group in every tab */
   const foldBtn = root.querySelector('.ctl-fold');
   function anyOpen(){ return groups.some(g => g.sec.classList.contains('ctl-open')); }
+  /* [surface] the fold button goes round three modes: every group open, every group closed, one open at a time
+     (the open group's name in the accent). The mode is kept for every experiment. */
+  const FOLD = 'cs-fold-mode', ICON_ONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l4 4 4-4M7 17h10"/></svg>';
+  const FOLDS = { open: [ICON_EXPAND, 'All groups open'], closed: [ICON_COLLAPSE, 'All groups closed'], one: [ICON_ONE, 'One group open at a time'] };
+  let foldMode = (() => { try { return localStorage.getItem(FOLD); } catch (e) { return null; } })();
+  if (!FOLDS[foldMode]) foldMode = null;
   function syncFold(){
-    const open = anyOpen();
-    foldBtn.innerHTML = open ? ICON_COLLAPSE : ICON_EXPAND;
-    foldBtn.setAttribute('aria-label', open ? 'Collapse all groups' : 'Expand all groups');
+    const m = foldMode || (anyOpen() ? 'open' : 'closed'), next = { open: 'closed', closed: 'one', one: 'open' }[m];
+    foldBtn.innerHTML = FOLDS[m][0];
+    foldBtn.setAttribute('aria-label', FOLDS[m][1] + '. Click for: ' + FOLDS[next][1].toLowerCase());
+    foldBtn.title = FOLDS[m][1] + ' (E): click for ' + FOLDS[next][1].toLowerCase();
+    foldBtn.dataset.mode = m;
+    root.classList.toggle('cs-one', m === 'one');
   }
-  foldBtn.addEventListener('click', () => { const open = anyOpen(); groups.forEach(g => setOpen(g.sec, g.name, !open)); syncFold(); });
+  function oneEach(){                                      // in each tab keep the first open group (else the first group) and close the rest
+    const byPane = new Map(); groups.forEach(g => { const k = g.sec.parentElement; if (!byPane.has(k)) byPane.set(k, []); byPane.get(k).push(g); });
+    byPane.forEach(gs => { const keep = gs.find(g => g.sec.classList.contains('ctl-open')) || gs[0]; gs.forEach(g => setOpen(g.sec, g.name, g === keep)); });
+  }
+  foldBtn.addEventListener('click', () => {
+    const m = foldMode || (anyOpen() ? 'open' : 'closed');
+    foldMode = { open: 'closed', closed: 'one', one: 'open' }[m];
+    try { localStorage.setItem(FOLD, foldMode); } catch (e) {}
+    if (foldMode === 'closed') groups.forEach(g => setOpen(g.sec, g.name, false));
+    else if (foldMode === 'open') groups.forEach(g => setOpen(g.sec, g.name, true));
+    else oneEach();
+    syncFold();
+  });
+  CS.oneOpen = () => foldMode === 'one';
 
   /* the floating bar. opt.bar lists what is on it: { id, label, run, key } for a button, '|' for a divider.
      A status readout (the frame rate, say: api.status) always comes first. */
@@ -2979,15 +3026,6 @@ function createPanel(spec) {
     /* the keys, at the foot of Presets with the settings */
     const pin = (panes.presets && panes.presets.querySelector('.ctl-presets')) || panes[tabIds[0]];
     if (pin) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);
-    { /* a panel setting, kept for every experiment: only one group open at a time */
-      const ONE = 'cs-one-open', row = el('div', 'cs-setrow', '<span>One group open at a time</span><button class="cs-switch" role="switch" aria-checked="false" aria-label="One group open at a time"><i></i></button>');
-      const sw = row.querySelector('.cs-switch'), get = () => { try { return localStorage.getItem(ONE) === '1'; } catch (e) { return false; } };
-      const show = () => sw.setAttribute('aria-checked', get() ? 'true' : 'false');
-      sw.addEventListener('click', () => { try { localStorage.setItem(ONE, get() ? '0' : '1'); } catch (e) {} show(); });
-      CS.oneOpen = get; show();
-      const io = pin && pin.querySelector('.ctl-iorow');
-      if (io) io.after(row); else if (pin) pin.appendChild(row);
-    }
     let sec = '', back = 'engine', quiet = false; const last = {};
     const tabsIn = s => tabIds.filter(t => secOf(t) === s);
     CS.sub = () => {};                                       // no line under a name any more
