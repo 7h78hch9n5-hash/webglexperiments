@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 058387e32d). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 99946c6702). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1315,18 +1315,40 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); background: color-mix(in srgb, var(--th-fill), var(--th-lfo) 55%); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-snow { left: var(--p); top: 2px; height: 14px; width: 2px; background: var(--th-ink); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sband { top: 15px; height: 2px; opacity: .6; }
-/* [quiet] the LFO editor: no card, a line in the LFO colour at its left, values as words with their names under them */
-.ctl-panel.qs .ctl-lfo-ed { background: none; border: 0; border-left: 2px solid var(--th-lfo); border-radius: 0; padding: 4px 0 6px 14px; margin: 6px 0 14px; box-shadow: none; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-knob { aspect-ratio: auto; height: 30px; max-width: none; border-radius: 0; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-knob > svg { display: none; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval { font-family: var(--th-num-font); font-size: 13px; font-weight: 400; color: var(--th-ink); }
+/* [quiet] the LFO editor: no card, a line in the LFO colour at its left. Choices first, as a value over its name (underlined:
+   click to change); every number below as a name, a short bar and the value; the wave last */
+.ctl-panel.qs .ctl-lfo-ed { background: none; border: 0; border-left: 2px solid var(--th-lfo); border-radius: 0; padding: 6px 0 8px 14px; margin: 6px 0 14px; box-shadow: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knobs { --ctl-knob-cols: 4; gap: 12px 8px; margin: 0 0 10px; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knobs > .ctl-ksel, .ctl-panel.qs .ctl-lfo-ed .ctl-knobs > .ctl-opts { order: 1; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knobs > .ctl-slide { order: 2; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knobs > .ctl-scope { order: 3; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ksel:not(.ctl-kwide) .ctl-knob { aspect-ratio: auto; height: 26px; max-width: none; border-radius: 0; overflow: visible; cursor: pointer; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ksel:not(.ctl-kwide) .ctl-knob > svg { display: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ksel:not(.ctl-kwide):not(.ctl-ktog) .ctl-knob .ctl-kval { width: auto; left: 50%; transform: translate(-50%, -50%); white-space: nowrap;
+  font-family: var(--ctl-font); font-size: 13px; font-weight: 400; color: var(--th-ink); padding-bottom: 3px; border-bottom: 1px solid var(--qs-faint); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ksel .ctl-kval svg { width: 22px; height: 14px; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-klbl { font-family: var(--ctl-font); font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--qs-dim); }
-.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob { width: auto !important; height: 30px !important; overflow: visible; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-slide { grid-template-columns: minmax(0, 1fr) 96px 54px 0; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-slide .ctl-klbl { font-size: 13px; color: var(--th-ink); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-slide .ctl-strack .ctl-sfill { background: var(--th-lfo); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob { width: auto !important; height: 26px !important; overflow: visible; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob svg { display: none; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob::after { content: 'Off'; font-size: 13px; color: var(--qs-dim); cursor: pointer; line-height: 30px; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob::after { content: 'Off'; font-size: 13px; color: var(--qs-dim); cursor: pointer; line-height: 26px; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob.ctl-on::after { content: 'On'; color: var(--th-lfo); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob .ctl-kval { display: none; }
+/* the list a choice opens: plain words, the chosen one bright */
+.ctl-panel.qs .ctl-lfo-ed .ctl-opts .ctl-chips { gap: 4px 14px; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-opts .ctl-chip { background: none; border: 0; padding: 0; min-height: 22px; color: var(--qs-dim); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-opts .ctl-chip[aria-pressed="true"] { color: var(--th-ink); background: none; }
+/* "When → Nothing": the whole line opens the list */
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide { grid-column: 1 / -1; position: relative; display: flex; align-items: center; min-height: 28px; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-knob { position: absolute; inset: 0; width: auto; max-width: none; height: auto; aspect-ratio: auto; opacity: 0; cursor: pointer; z-index: 1; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside .ctl-klbl { margin: 0; font-size: 13px; color: var(--th-ink); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside .ctl-klbl::after { content: ' \2192'; color: var(--qs-dim); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kpick { font-size: 13px; color: var(--th-ink); border-bottom: 1px solid var(--qs-faint); padding-bottom: 2px; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-scope, .ctl-panel.qs .ctl-scope { background: none; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-sub, .ctl-panel.qs .ctl-lfo-ed .ctl-kline { font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--th-ink); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-sub, .ctl-panel.qs .ctl-lfo-ed .ctl-kline { margin: 6px 0 8px; font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--qs-dim); }
 /* [quiet] the head: the name on two lines, quiet chips at the right */
 .ctl-panel .qs-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 18px var(--ctl-pad) 4px; }
 .ctl-panel .qs-name { font-size: 14px; line-height: 1.25; color: var(--th-ink); }
@@ -1336,12 +1358,18 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .qs-chip:hover { color: var(--th-ink); background: color-mix(in srgb, var(--th-ink) 11%, transparent); }
 .ctl-panel .qs-chip[hidden] { display: none; }
 .ctl-panel.qs .ctl-tabs { padding-top: 12px; }
-/* the LFO editor's values: whole, never cut */
-.ctl-panel.qs .ctl-lfo-ed .ctl-knob { overflow: visible; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval { width: auto; left: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval.ctl-kmid, .ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval.ctl-klong { font-size: 11.5px; }
 /* rail: dim dots, the chosen section bright */
 .ctl-panel.qs .cs-rb[data-sec] svg, .ctl-panel.qs .cs-rb.cs-cam svg { opacity: .55; }
 .ctl-panel.qs .cs-rb[aria-current="true"] svg, .ctl-panel.qs .cs-rb:hover svg, .ctl-panel.qs .cs-rb.cs-cam[aria-pressed="true"] svg { opacity: 1; }
 .ctl-panel.qs .cs-rb[aria-current="true"] { background: none; }
-.ctl-panel.qs .ctl-knobs:not(:has(> .ctl-krow:not(.cs-when-off))) { display: none; }
+.ctl-panel.qs .ctl-inner > .ctl-knobs:not(:has(> .ctl-krow:not(.cs-when-off))) { display: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-knob > svg, .ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-knob .ctl-kval { display: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knobs > .ctl-scope { grid-column: 1 / -1; width: 100%; height: 56px; margin-top: 4px; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside { flex-direction: row !important; aspect-ratio: auto !important; height: auto !important; width: auto !important; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knobs > .ctl-scope { grid-column: 1 / -1 !important; width: 100% !important; max-width: none !important; height: 56px !important; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide { justify-content: flex-start; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside .ctl-klbl { white-space: nowrap; display: inline-block; width: auto; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside { justify-content: flex-start !important; align-items: baseline !important; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kside .ctl-klbl::after { content: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kpick::before { content: '\2192'; margin-right: 8px; color: var(--qs-dim); display: inline-block; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kwide .ctl-kpick { border-bottom: 0; padding-bottom: 0; text-decoration: underline; text-decoration-color: var(--qs-faint); text-underline-offset: 4px; }

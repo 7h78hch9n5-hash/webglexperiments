@@ -329,6 +329,8 @@ function createPanel(spec) {
         c.classList.toggle('ctl-slide', want ? want === 'slider' : QS ? !c.dataset.hero : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
         c.classList.toggle('cs-kind-set', !!want); });
     });
+    if (QS) body.querySelectorAll('.ctl-lfo-ed .ctl-kcell').forEach(c => {   // [quiet] in the LFO editor every number is a name and a short bar
+      c.classList.toggle('ctl-slide', !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && !!c.querySelector('.ctl-strack')); });
     if (typeof drawMarks === 'function') drawMarks();
     segFade();
   };
