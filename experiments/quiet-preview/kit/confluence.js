@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 9b9428c1d1). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 74e7a0c039). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -923,6 +923,12 @@ function createPanel(spec) {
     uiClock += dt;
     if (uiClock > 0.05 && !root.classList.contains('ctl-hidden')) { uiClock = 0; drawMarks(); drawScope(); }
   }
+  /* [quiet] while an LFO moves a value, the number under (or beside) its name shows where it is now; back to the set value after */
+  function qsLive(r, k, on) {
+    if (!r.out || !r.fmt || (r.cell && r.cell.classList.contains('ctl-editing'))) return;
+    if (on) { const t = r.fmt(outNow[k]); if (r.out.textContent !== t) r.out.textContent = t; r.qsLv = 1; }
+    else if (r.qsLv) { r.qsLv = 0; if (r.paint) r.paint(); }
+  }
   function drawMarks() {
     for (const k in rows) {
       const r = rows[k];
@@ -930,6 +936,7 @@ function createPanel(spec) {
       if (r.cell && r.cell.classList.contains('ctl-slide')) {               // [surface] a slider shows the LFO's reach as a band
         const c = lfos[k], d = defs[k], on = lfoOn(k) && c && c.on && d, sp = d ? d.max - d.min : 1;
         r.cell.classList.toggle('ctl-lfoon', !!on);
+        if (QS) qsLive(r, k, !!on && k in outNow);
         if (on) {
           const pol = c.pol || 'bi', m = c.depth * 100;
           r.cell.style.setProperty('--m0', (pol === 'up' ? 0 : -m) + '%'); r.cell.style.setProperty('--m1', (pol === 'down' ? 0 : m) + '%');
@@ -937,10 +944,11 @@ function createPanel(spec) {
           const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
           const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
         }
-      } else if (QS && r.cell) {                                   // [quiet] the triangles round a mark, and the mark follows the LFO
+      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO
         const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
         if (on) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        qsLive(r, k, on);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));
@@ -1021,7 +1029,7 @@ function createPanel(spec) {
     g.clearRect(0, 0, w, h);
     const pad = 6, top = pad, bot = h - pad, mid = (top + bot) / 2;
     const val = v => { let x = v; if (c.pol === 'up') x = (x + 1) * .5; else if (c.pol === 'down') x = -(x + 1) * .5; return mid - x * (bot - top) * .5; };
-    const tv = n => getComputedStyle(root).getPropertyValue(n).trim();   // [surface] theme colours
+    const tv = n => getComputedStyle(QS ? cv : root).getPropertyValue(n).trim();   // [surface] theme colours ([quiet] the group's own, if it has one)
     const tWave = tv('--th-fill') || '#2c2f33', tLfo = tv('--th-lfo') || '#5F6B7C';
     const CYCLES = 2, phase = lfoPhase(k, c);
     if (QS) {                                                                    // [quiet] the wave as a row of small squares
@@ -3199,15 +3207,7 @@ function createPanel(spec) {
     /* [quiet] the rail's icons as small clusters of dots, and a head: the name on two lines at the left, tempo and frame
        rate as quiet chips at the right (tempo opens Tempo & LFOs, the frame rate opens Quality) */
     if (QS) {
-      const DOTS = { search: [[8, 8, 3.2], [16, 16, 2]], presets: [[12, 6, 2], [12, 12, 2], [12, 18, 2]], engine: [[8, 8, 2], [16, 8, 2], [8, 16, 2], [16, 16, 2]],
-        audio: [[6, 14, 2], [12, 9, 2], [18, 14, 2]], pointer: [[9, 9, 3], [17, 17, 1.6]], events: [[6, 18, 2], [12, 12, 2], [18, 6, 2]],
-        macro: [[12, 5, 2], [5, 12, 2], [19, 12, 2], [12, 19, 2]], fx: [[6, 6, 1.8], [18, 6, 1.8], [12, 12, 1.8], [6, 18, 1.8], [18, 18, 1.8]],
-        post: [[8, 12, 3], [16, 12, 3]], render: [[7, 8, 1.8], [12, 8, 1.8], [17, 8, 1.8], [7, 16, 1.8], [12, 16, 1.8], [17, 16, 1.8]],
-        history: [[7, 7, 2], [7, 17, 2], [17, 17, 2]], camera: [[12, 12, 3], [12, 12, 7, 1]] };
-      const dsvg = pts => '<svg viewBox="0 0 24 24">' + pts.map(q => q[3] ? '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="none" stroke="currentColor" stroke-width="1.4"/>'
-        : '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="currentColor"/>').join('') + '</svg>';
-      Object.keys(btn).forEach(s => { const sv = btn[s].querySelector('svg'); if (sv && DOTS[s]) sv.outerHTML = dsvg(DOTS[s]); });
-      if (camBtn) { const sv = camBtn.querySelector('svg'); if (sv) sv.outerHTML = dsvg(DOTS.camera); }
+      // the rail keeps its line icons (the dot clusters were too abstract); the quiet CSS thins and dims them
       const full = String(opt.title || ''), m = full.match(/^(Confluence)\s+(.*)$/);
       const top = el('div', 'qs-top', '<div class="qs-name">' + (m ? esc(m[1]) + '<br>' + esc(m[2]) : esc(full)) + '</div><div class="qs-chips"></div>');
       const chips = top.querySelector('.qs-chips');
