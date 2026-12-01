@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confluence components</title>
+<meta name="description" content="One of every Confluence control, for design tools.">
+<link rel="stylesheet" href="../../kit/confluence.css?b=4b2778c1a5">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0d10; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../../kit/confluence.js?b=4b2778c1a5"></script>
+<script>
+// One of every control the kit draws, grouped by kind. Nothing here drives a picture.
+const deg = (v) => Math.round(v) + '°';
+const TABS = [
+  { id: 'components', name: 'Components', groups: [
+    { name: 'Knobs', open: true, rows: [
+      { type: 'note', text: 'A knob for any range. Click a name for its tip; the small segment under a knob opens its LFO.' },
+      { k: 'speed', label: 'Moves at', min: 0, max: 3, step: .01, value: 1.2, format: (v) => v.toFixed(2) + '×', tip: 'How fast the picture moves.' },
+      { k: 'size', label: 'Size', min: 2, max: 200, step: 1, value: 64, format: (v) => Math.round(v) + ' px' },
+      { k: 'mix', label: 'Mix', min: 0, max: 1, step: .01, value: .35, format: (v) => Math.round(v * 100) + '%' },
+      { k: 'tilt', label: 'Tilt', min: -1, max: 1, step: .01, value: -.4, format: (v) => (v > 0 ? '+' : '') + v.toFixed(2) },
+      { k: 'hue', label: 'Hue', min: 0, max: 360, step: 1, value: 210, format: deg },
+      { k: 'angle', label: 'Angle', min: 0, max: 360, step: 1, value: 45, format: deg, lfo: false },
+    ] },
+    { name: 'Counts', open: true, rows: [
+      { k: 'count', label: 'Layers', min: 1, max: 8, step: 1, value: 3 },
+      { k: 'countin', label: 'Count in', min: 0, max: 8, step: 1, value: 4, format: (v) => v + ' beats' },
+    ] },
+    { name: 'Choices', open: true, rows: [
+      { k: 'grid', label: 'Grid', type: 'chips', options: [['on', 'On'], ['off', 'Off']], value: 'on' },
+      { k: 'mode', label: 'Mode', type: 'chips', options: [['soft', 'Soft'], ['hard', 'Hard']], value: 'soft' },
+      { k: 'pick', label: 'Pick', type: 'chips', options: [['bright', 'Bright'], ['move', 'Movement'], ['dark', 'Dark']], value: 'move' },
+      { k: 'order', label: 'Order', type: 'chips', options: [['first', 'Strongest first'], ['near', 'Nearest first'], ['rand', 'Random']], value: 'first' },
+      { k: 'blend', label: 'Blend', type: 'chips', options: [['add', 'Add'], ['screen', 'Screen'], ['mult', 'Multiply'], ['over', 'Over'], ['diff', 'Difference']], value: 'screen' },
+      { k: 'shape', label: 'Shape', type: 'chips', options: [['dot', 'Dot'], ['ring', 'Ring'], ['line', 'Line']], value: 'ring', ring: true },
+    ] },
+    { name: 'Colour', open: true, rows: [
+      { colors: [{ k: 'c1', label: 'Deep', value: '#1b1f6b' }, { k: 'c2', label: 'Mid', value: '#2f8cff' }, { k: 'c3', label: 'Glow', value: '#ffb347' }] },
+      { colors: [{ k: 'bg', label: 'Background', value: '#08080b' }] },
+    ] },
+    { name: 'Words & buttons', open: true, rows: [
+      { type: 'sub', text: 'Section band' },
+      { type: 'text', k: 'name', label: 'Name', value: 'Tide pool' },
+      { type: 'buttons', buttons: [{ label: 'New seed', onClick: () => {} }, { label: 'Reset', onClick: () => {} }] },
+      { type: 'buttons', buttons: [{ label: 'Clear', onClick: () => {} }, { label: 'Surge', onClick: () => {} }, { label: 'Freeze', onClick: () => {} }] },
+      { type: 'note', text: 'A note sits between rows like this, in small plain type.' },
+    ] },
+    { name: 'A closed group', rows: [
+      { k: 'hidden1', label: 'Amount', min: 0, max: 1, step: .01, value: .5 },
+    ] },
+  ] },
+  { id: 'motion', name: 'Motion', groups: [] },
+];
+
+let paused = false;
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+const panel = Confluence.createPanel({
+  title: document.title, storageKey: 'components-1', tabs: TABS, lfoTab: 'motion',
+  presets: [{ name: 'Default', values: {} }, { name: 'Soft', values: { mode: 'soft', mix: .2 } }, { name: 'Loud', values: { mode: 'hard', mix: .9 } }],
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, n: { label: 'New seed', run: () => {} } },
+  bar: [
+    { id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' },
+    { id: 'seed', label: 'New seed', run: () => {}, key: 'N', group: 'Knobs' },
+    { id: 'grid', label: 'Grid', run: () => panel.set('grid', panel.values.grid === 'on' ? 'off' : 'on'), on: () => panel.values.grid === 'on', group: 'Choices' },
+  ],
+  isPaused: () => paused,
+});
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('webgl');
+function resize() { canvas.width = innerWidth * devicePixelRatio; canvas.height = innerHeight * devicePixelRatio; }
+addEventListener('resize', resize); resize();
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1); last = now;
+  panel.tick(dt);
+  ctx.viewport(0, 0, canvas.width, canvas.height);
+  ctx.clearColor(.05, .05, .07, 1); ctx.clear(ctx.COLOR_BUFFER_BIT);
+  panel.status(paused ? 'Paused' : Math.round(1 / Math.max(dt, 1e-3)) + ' fps');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

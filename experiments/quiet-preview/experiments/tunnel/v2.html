@@ -1,0 +1,1596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confluence Tunnel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --stage: #000000; --msg: #e9e2df; color-scheme: dark; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--stage); color: var(--msg); overflow: hidden; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+  #error { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 520px; text-align: center; color: var(--msg); font: 15px/1.5 "Instrument Sans", -apple-system, system-ui, sans-serif; }
+  #error:empty { display: none; }
+  .ctl-group[hidden] { display: none; }
+  .ctl-row.is-moot > * { opacity: .34; transition: opacity .2s; }
+  .ctl-row.is-moot:hover > * { opacity: .6; }
+  .ctl-row.is-moot > .ctl-tip { opacity: 1; }
+  .ctl-panel:not(.show-all) .ctl-row.is-moot { display: none; }
+  .ctl-panel:not(.show-all) .ctl-sub.is-empty { display: none; }
+  .ctl-panel:not(.show-all) .ctl-group.is-empty { display: none; }
+  .ctl-showall[aria-pressed="true"] { color: var(--ctl-accent); }
+</style>
+<link rel="stylesheet" href="../../kit/confluence.css?b=4b2778c1a5">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="error"></div>
+<script src="../../kit/confluence.js?b=4b2778c1a5"></script>
+<script>
+'use strict';
+/* =============================================================================================
+   CONFLUENCE TUNNEL
+   An endless tube of particles that the camera flies through. Every particle lives in the
+   tunnel's own coordinates: s (how far along, measured from the camera), θ (round the tube) and
+   r (how far in from the wall). Each frame the camera's advance is taken off every s, and a
+   particle that falls behind the camera is sent to the far end, so the tube never ends and the
+   numbers never grow. The path winds through a few slow sines whose phases are kept on the CPU
+   in double precision, so the tunnel can run for hours without losing smoothness.
+   ============================================================================================= */
+
+// ---------------------------------------------------------------- settings
+const TAU = Math.PI * 2;
+const GROUPS = [
+  { name: 'Flight', open: true, rows: [
+    ['speed', 'Speed', 0, 4, 0.01, 1.7, 'How fast the camera flies, in tunnel widths a second.'],
+    ['fov', 'Field of view', 40, 130, 1, 104],
+    ['depth', 'View distance', 10, 80, 1, 20, 'How far ahead the tunnel is built.'],
+    ['roll', 'Roll', -1, 1, 0.01, 0.12, 'The camera slowly turns round the tunnel axis.'],
+  ] },
+  { name: 'Path', open: true, rows: [
+    ['wind', 'Winding', 0, 1.5, 0.01, 0.3, 'Straight at 0, a slow serpent in between, sharp bends at the top.'],
+    ['windlen', 'Bend length', 8, 80, 0.5, 26, 'How long each bend is, in tunnel widths.'],
+    ['look', 'Look ahead', 0, 12, 0.1, 4, 'How far ahead the camera looks round the bends.'],
+  ] },
+  { name: 'Placement', open: true, note: 'Lattice: every speck owns a vertex of a cylinder mesh, nudged off it, some in clumps. Free: they wander the wall in currents.', rows: [
+    ['place', 'Placement', 'select', 'lattice', [['lattice', 'Lattice'], ['free', 'Free']]],
+    ['segs', 'Around', 40, 1500, 1, 440, 'Vertices round each ring of the mesh (the rest of the count sets how many rings).'],
+    ['jitter', 'Jitter', 0, 4, 0.01, 0.45, 'How far each speck sits off its vertex, in mesh cells.'],
+    ['ringshift', 'Ring offset', 0, 1, 0.01, 1, 'Each ring turned by a random part of a cell, so no lines run straight down the tube.'],
+    ['twist', 'Twist', -4, 4, 0.01, 0, 'Each ring turned a little more than the last: the mesh runs in a helix.'],
+    ['clump', 'Clumps', 0, 1, 0.01, 0.22, 'The share of specks gathered into clumps.'],
+    ['clumpsize', 'Clump size', 2, 24, 1, 6],
+    ['gaps', 'Empty vertices', 0, 0.9, 0.01, 0.2],
+  ] },
+  { name: 'Particles', open: true, rows: [
+    ['count', 'Count', 20000, 1500000, 10000, 380000],
+    ['size', 'Size', 0.1, 6, 0.01, 0.36],
+    ['sizevar', 'Size variety', 0, 1, 0.01, 0.75],
+    ['soft', 'Softness', 0, 1, 0.01, 0.35],
+    ['bright', 'Brightness', 0, 4, 0.01, 0.95],
+    ['maxpx', 'Max size (px)', 2, 80, 1, 7, 'Particles rushing past the lens are capped at this size.'],
+    ['streak', 'Motion streaks', 0, 0.5, 0.001, 0.028, 'Each speck is drawn as the trail it leaves while the shutter is open: long near the lens, points far away, curving into arcs as the tube swirls.'],
+    ['streakmax', 'Max streak (px)', 10, 800, 1, 320],
+    ['rgbsplit', 'Motion split', 0, 3, 0.01, 0.8, 'Each speck’s colours smear apart along its motion: fast ones fringe red to blue.'],
+    ['glint', 'Glints', 0, 6, 0.01, 3.5, 'Each speck is a tiny facet: it flashes when it catches a light toward you, like glitter.'],
+    ['glintsharp', 'Glint sharpness', 4, 300, 1, 110],
+  ] },
+  { name: 'Colour', rows: [
+    ['colA', 'Wall', 'color', '#c9ced8'],
+    ['colB', 'Accent', 'color', '#9fb6e0'],
+    ['accent', 'Accent share', 0, 1, 0.01, 0],
+    ['colmode', 'Accent by', 'select', 'random', [['random', 'Random'], ['bands', 'Bands'], ['depth', 'Depth'], ['flow', 'Speed']]],
+    ['ambient', 'Ambient', 0, 1, 0.01, 0.1],
+  ] },
+  { name: 'Flow', open: true, note: 'The current the particles ride along the wall.', rows: [
+    ['flow', 'Along', -3, 3, 0.01, -0.2, 'Down the tube (negative: toward you, so they rush past faster).'],
+    ['spin', 'Round', -3, 3, 0.01, 0.9, 'Round the tube, in turns a second ×τ: together with Along it spirals.'],
+    ['turb', 'Turbulence', 0, 2, 0.01, 0.25],
+    ['turbsc', 'Turbulence size', 0.2, 4, 0.01, 1.2],
+  ] },
+  { name: 'Breathing', rows: [
+    ['breath', 'Swell', 0, 0.6, 0.005, 0.03, 'The tube swells and narrows in slow waves that travel along it.'],
+    ['breathlen', 'Wave length', 0.05, 2, 0.01, 0.35],
+    ['breathspd', 'Wave speed', -4, 4, 0.01, 1.2],
+    ['ripple', 'Ripples', 0, 1.5, 0.01, 0.15, 'Lumps and folds in the wall that drift slowly.'],
+  ] },
+  { name: 'Rings & bands', rows: [
+    ['bands', 'Pattern', 'select', 'ribs', [['none', 'None'], ['ribs', 'Rings'], ['spiral', 'Spiral'], ['stripes', 'Stripes'], ['grid', 'Rings and stripes']]],
+    ['bandk', 'Pull', 0, 2, 0.01, 0.1, 'How tightly particles gather into the pattern.'],
+    ['bandsp', 'Spacing', 0.2, 6, 0.01, 0.55, 'Distance between rings (or spiral turns), in tunnel widths.'],
+    ['bandn', 'Arms / stripes', 1, 24, 1, 6],
+  ] },
+  { name: 'Smoke & dust', rows: [
+    ['thick', 'Wall depth', 0, 1, 0.01, 0.1, 'How deep the wall is: 0 a thin skin, up high a loose smoky lining.'],
+    ['smokedrift', 'Smoke drift', 0, 4, 0.01, 1],
+    ['dust', 'Dust inside', 0, 0.5, 0.005, 0.015, 'A share of particles floating in the open tube instead of the wall.'],
+    ['dustdrift', 'Dust drift', 0, 4, 0.01, 1],
+  ] },
+  { name: 'Lights', rows: [
+    ['lcount', 'Lights', 0, 8, 1, 2, 'Lights travelling down the tunnel: they light the wall as you pass them.'],
+    ['lint', 'Intensity', 0, 8, 0.01, 1.4],
+    ['lrad', 'Reach', 0.1, 4, 0.01, 1.1],
+    ['lspeed', 'Their speed', -2, 4, 0.01, 0.4, 'Their own speed along the tube: 0 they hang still and you fly past them.'],
+    ['lorbit', 'Off axis', 0, 0.95, 0.01, 0.45, 'How close to the wall they travel.'],
+    ['lpal', 'Colours', 'select', 'white', [['ember', 'Ember'], ['ice', 'Ice'], ['neon', 'Neon'], ['white', 'White'], ['mixed', 'Mixed']]],
+    ['lamp', 'Headlamp', 0, 4, 0.01, 0.8, 'A beam from the camera, lighting what is just ahead.'],
+  ] },
+  { name: 'Haze', rows: [
+    ['haze', 'Haze', 0, 3, 0.01, 0.45, 'A thin haze in the tube: halos round the lights and beams through it.'],
+    ['hazeg', 'Toward the light', 0, 0.95, 0.01, 0.6, 'How much the haze scatters forward: high, lights glow strongly when you look toward them, as in mist against a lamp.'],
+    ['hazewall', 'Thicker at the wall', 0, 6, 0.01, 1.5, 'The haze gathers where the specks are, so lights passing near the wall bloom in it.'],
+    ['lamphaze', 'Beam in haze', 0, 3, 0.01, 0.15],
+    ['hazeglint', 'Glints in haze', 0, 4, 0.01, 0.8, 'A bright glint lights the haze round it.'],
+    ['hazeflash', 'Flashes in haze', 0, 4, 0.01, 1.2, 'A flashing link lights the haze round it (Network → Waves & flashes).'],
+    ['hazesize', 'Glow size', 0.03, 1.5, 0.01, 0.25, 'How far a flash (or a glint) lights the haze round it, in tunnel widths.'],
+    ['fog', 'Depth fade', 0, 0.3, 0.001, 0.16, 'Far particles fade into the fog colour.'],
+    ['fogCol', 'Fog colour', 'color', '#040508'],
+    ['endglow', 'Far glow', 0, 3, 0.01, 0, 'A light at the end of the tunnel.'],
+    ['endCol', 'Far glow colour', 'color', '#b9c6ff'],
+  ] },
+  { name: 'Network', note: 'Lines between specks that come close. Each linked speck joins its nearest neighbours within Link distance.', rows: [
+    ['net', 'Links', 0, 3, 0.01, 0, 'How bright the links are: 0 turns them off.'],
+    ['netjoin', 'Join', 'select', 'mesh', [['mesh', 'Mesh neighbours'], ['across', 'Across the tube'], ['nearest', 'Nearest']], 'Mesh neighbours: each linked speck keeps fixed partners on the mesh beside it, so links hold steady. Across the tube: fixed partners on the far side of the cylinder, strung through the middle. Nearest: whoever is closest right now (Free placement uses this; partners change as specks move).'],
+    ['netspread', 'Spread round', 0, 1, 0.01, 0.3, 'How far from straight across each link may land, as a share of the way round the tube.'],
+    ['netalong', 'Slant', -4, 4, 0.01, 0, 'How far down the tube the far end lands, in tunnel widths: links lean forward or back.'],
+    ['netalongvar', 'Slant variety', 0, 4, 0.01, 0.4],
+    ['netcore', 'Fade at the middle', 0, 1, 0.01, 0.9, 'Every link across the tube passes near its axis, where they all pile up: this fades each one toward the middle, so they reach in from the wall.'],
+    ['netn', 'Linked particles', 2000, 150000, 1000, 40000, 'How many specks take part, picked evenly through the whole tube (links are costly).'],
+    ['netd', 'Link distance', 0.02, 0.6, 0.005, 0.12],
+    ['netk', 'Links each', 1, 3, 1, 2],
+  ] },
+  { name: 'Appearance', rows: [
+    ['netop', 'Opacity', 0, 1, 0.01, 1, 'How opaque the links are. With Drawn as Solid they cover the specks behind them.'],
+    ['netblend', 'Drawn as', 'select', 'glow', [['glow', 'Glow'], ['solid', 'Solid']], 'Glow: links add light, brightest where they cross. Solid: links are drawn over the specks, as lines of their colour.'],
+    ['netw', 'Width', 0.3, 5, 0.05, 1, 'Line width in pixels, thinning with distance.'],
+    ['netdot', 'Dot spacing', 1, 12, 0.1, 1, 'Pixels between the dots of a link. At the bottom the links are plain lines.'],
+    ['netdepth', 'Depth dimming', 0, 4, 0.01, 1, 'How strongly links dim and thin with distance from the camera.'],
+    ['netcolmode', 'Colour', 'select', 'particles', [['particles', 'From the particles'], ['flat', 'Flat'], ['rainbow', 'Rainbow by link'], ['depth', 'By depth']], 'From the particles: each line takes the colours of the two specks it joins, as lit.'],
+    ['netCol', 'Links', 'color', '#ffffff'],
+  ] },
+  { name: 'Waves & flashes', rows: [
+    ['netwave', 'Waves', 0, 2, 0.01, 0, 'Waves of brightness running along the links.'],
+    ['netwaverun', 'Waves run', 'select', 'tube', [['tube', 'Down the tube'], ['radial', 'In from the wall'], ['link', 'Along each link']], 'Down the tube: fronts of light sweep through the whole web together. In from the wall: rings close in toward the axis. Along each link: every link pulses on its own.'],
+    ['netwavesp', 'Wave speed', -4, 4, 0.01, 1.5],
+    ['netwavelen', 'Wave spacing', 0.2, 12, 0.05, 3, 'Distance between the fronts, in tunnel widths.'],
+    ['netwaven', 'Waves per link', 0, 4, 0.05, 1],
+    ['netwavesharp', 'Sharpness', 0, 1, 0.01, 0.5],
+    ['netflash', 'Flash rate', 0, 6, 0.01, 0, 'How often each link rolls for a flash, per second.'],
+    ['netflashp', 'Chance', 0, 1, 0.01, 0.15],
+    ['netflashg', 'Flash gain', 0, 10, 0.05, 3],
+    ['netflashd', 'Flash decay', 0.5, 12, 0.1, 4],
+  ] },
+  { name: 'Shockwaves', note: 'Rings that run down the tube, lifting the wall toward the axis and lighting it (and the links) as they pass.', rows: [
+    ['shkmode', 'Fire', 'select', 'off', [['off', 'Off'], ['timer', 'Every few seconds'], ['beat', 'On the beat'], ['click', 'On click']], 'On the beat follows the tempo (Looks → tempo, the LFO clock).'],
+    ['shkclick', 'Click fires too', 'select', 'on', [['on', 'On'], ['off', 'Off']]],
+    ['shkevery', 'Every', 0.3, 20, 0.1, 3, 'Seconds between shockwaves.'],
+    ['shkbeats', 'Every (beats)', 1, 16, 1, 4],
+    ['shk', 'Strength', 0, 3, 0.01, 1],
+    ['shkdir', 'Runs', 'select', 'away', [['away', 'Away from you'], ['toward', 'Toward you']]],
+    ['shkspeed', 'Speed', 1, 60, 0.5, 14, 'In tunnel widths a second.'],
+    ['shkwidth', 'Width', 0.05, 4, 0.01, 0.6],
+    ['shklift', 'Lift', -0.6, 0.9, 0.01, 0.35, 'How far the wall lifts toward the axis as a wave passes (negative: it bulges out).'],
+    ['shkglow', 'Glow', 0, 6, 0.01, 1.6],
+    ['shkCol', 'Colour', 'color', '#cfe0ff'],
+  ] },
+  { name: 'Pointer', open: true, rows: [
+    ['pmode', 'Pointer', 'select', 'both', [['off', 'Off'], ['steer', 'Steer'], ['shield', 'Shield'], ['both', 'Steer + shield']]],
+    ['steer', 'Steer', 0, 1, 0.01, 0.55, 'How far the pointer moves the camera off the axis and turns its gaze.'],
+    ['shsize', 'Shield size', 0.05, 0.8, 0.005, 0.22, 'A ball ahead of the camera along the pointer that nothing gets through: the wall parts round it as you fly.'],
+    ['shdist', 'Shield distance', 0.3, 6, 0.01, 1.6],
+    ['shfirm', 'Firmness', 0, 1, 0.01, 0.85],
+    ['shember', 'Embers', 0, 4, 0.01, 1.2, 'Particles struck by the shield glow hot for a moment.'],
+  ] },
+  { name: 'Bloom', rows: [
+    ['bloom', 'Bloom', 0, 3, 0.01, 0.7, 'Bright specks bleed a soft glow round them.'],
+    ['glowstyle', 'Bloom from', 'select', 'threshold', [['threshold', 'Bright parts'], ['natural', 'Everything']], 'Everything: every light glows a little in proportion to its brightness, as through real glass. Bright parts: only what passes the threshold glows.'],
+    ['bthresh', 'Threshold', 0, 3, 0.01, 0.9, 'How bright something must be to glow.'],
+    ['bradius', 'Spread', 0, 1, 0.01, 0.6],
+  ] },
+  { name: 'Depth of field', rows: [
+    ['dof', 'Depth of field', 0, 2, 0.01, 0, 'Specks nearer or further than the focus blur into soft discs.'],
+    ['fauto', 'Focus', 'select', 'set', [['set', 'At a set distance'], ['pointer', 'Where you point']], 'Where you point: the focus follows the wall under the pointer.'],
+    ['focus', 'Focus distance', 0.2, 30, 0.01, 3, 'In tunnel widths from the camera.'],
+    ['fband', 'Sharp band', 0, 6, 0.01, 0.4],
+    ['bokeh', 'Out of focus', 'select', 'off', [['off', 'Soft discs'], ['on', 'Lens aperture']], 'Lens aperture: blurred specks take the shape of the lens blades, with a faintly brighter rim.'],
+    ['bokblades', 'Blades', 0, 9, 1, 6],
+    ['bokrim', 'Rim', 0, 1.5, 0.01, 0.5],
+    ['bokrot', 'Rotation', 0, 60, 1, 0],
+  ] },
+  { name: 'Lens', rows: [
+    ['expo', 'Exposure', 0.2, 3, 0.01, 1],
+    ['flens', 'Lens distortion', -2, 2, 0.01, 0, 'Bends the frame like a lens. Gentle near 0; pushed far, the picture folds over on itself.'],
+    ['adapt', 'Eye adaptation', 0, 1, 0.01, 0, 'Exposure follows the scene like an eye: a bright flash dims everything for a moment, darkness slowly opens up.'],
+    ['adaptsp', 'Adapt speed', 0.1, 5, 0.01, 1],
+  ] },
+  { name: 'Colour split', rows: [
+    ['aberr', 'Lens aberration', 0, 2, 0.01, 0.3, 'Colour fringing as a real lens makes it: none at the centre, growing toward the corners.'],
+    ['cafringe', 'Highlight fringe', 0, 1, 0.01, 0.3],
+    ['fsplit', 'Frame split', 0, 3, 0.01, 0, 'The whole frame’s colours pulled apart, one way across it or out from the centre.'],
+    ['fsplitrad', 'Radial share', 0, 1, 0.01, 0.8, 'At 0 the split runs one way across the frame; at 1 it grows out from the centre like a lens.'],
+    ['fsplitang', 'Split angle', -180, 180, 1, 0],
+    ['fsplitmo', 'Split from speed', 0, 3, 0.01, 0, 'The flight itself pulls the colours apart outward from the centre: faster, wider.'],
+    ['frefr', 'Refraction', -1, 1, 0.01, 0, 'A glass lens in the middle of the frame: it magnifies what lies under it (shrinks, below 0) and splits the colours part-way out.'],
+    ['frefrrad', 'Lens size', 0.08, 1.5, 0.01, 0.45],
+    ['frefrdisp', 'Colour split in lens', 0, 4, 0.01, 1.2],
+  ] },
+  { name: 'Film', rows: [
+    ['film', 'Film grain', 0, 1, 0.005, 0.015],
+    ['vignette', 'Vignette', 0, 1, 0.01, 0.45],
+    ['tonecurve', 'Curve', 'select', 'shoulder', [['shoulder', 'Shoulder'], ['filmic', 'Filmic']], 'Digital only. Filmic: bright light rolls off smoothly and the hottest colours bleach toward white, as on film.'],
+    ['tone', 'Developed as', 'select', 'digital', [['digital', 'Digital'], ['film', 'Film']], 'Film: a soft exposure curve in linear light. Digital: a shoulder that leaves everything below the knee alone.'],
+    ['fhal', 'Halation', 0, 2, 0.01, 0, 'The brightest light bleeds into the film base in its own colour.'],
+    ['fhalthr', 'Halation threshold', 0, 2, 0.01, 0.45],
+    ['fhalCol', 'Halation colour', 'color', '#ff3d1a'],
+    ['fstreak', 'Anamorphic streaks', 0, 3, 0.01, 0],
+    ['fstreakthr', 'Streak threshold', 0, 3, 0.01, 0.6],
+    ['fstreaklen', 'Streak length', 0.2, 3, 0.01, 1],
+    ['fstreakang', 'Streak angle', -90, 90, 1, 0],
+    ['fstreakCol', 'Streak colour', 'color', '#4f86ff'],
+    ['fweave', 'Gate weave', 0, 4, 0.01, 0, 'The whole frame floats a pixel or two, as film does in its gate.'],
+    ['fleak', 'Leak on shockwaves', 0, 3, 0.01, 0, 'Warm light floods in from a side each time a shockwave fires, and fades with it.'],
+    ['fleakbase', 'Constant leak', 0, 1.5, 0.01, 0],
+    ['fleakang', 'Leak angle', -180, 180, 1, 25],
+    ['fleakCol', 'Leak colour', 'color', '#ff5a1f'],
+  ] },
+  { name: 'Feedback', rows: [
+    ['fb', 'Feedback', 0, 0.98, 0.01, 0, 'Each frame is laid back over the next, moved and faded, so everything leaves echoing trails.'],
+    ['fbmode', 'Blend', 'select', '0', [['0', 'Lighten'], ['1', 'Add'], ['2', 'Screen'], ['3', 'Echo']], 'Lighten keeps the brighter of the two. Add stacks them into a glowing build-up. Echo fades and never piles up.'],
+    ['fbzoom', 'Zoom', -2, 2, 0.01, 0.4],
+    ['fbrot', 'Rotate', -2, 2, 0.01, 0],
+    ['fbx', 'Drift across', -1, 1, 0.01, 0],
+    ['fby', 'Drift up', -1, 1, 0.01, 0],
+    ['fbhue', 'Colour drift', -1, 1, 0.01, 0],
+    ['fbspread', 'Echo colour spread', 0, 1, 0.01, 0],
+  ] },
+  { name: 'Performance', rows: [
+    ['rscale', 'Render scale', 0.4, 1, 0.05, 1, 'Draws the tunnel at a fraction of the screen’s resolution: the quickest way to raise the frame rate, especially with depth of field.'],
+    ['autores', 'Auto resolution', 'select', 'off', [['off', 'Off'], ['on', 'On']], 'Lowers the resolution by itself when the frame rate drops, and raises it again when there is headroom.'],
+  ] },
+  { name: 'Stripes', rows: [
+    ['stripes', 'Stripes', 0, 1, 0.01, 0, 'Fine vertical stripes laid over the picture, like a scan or an old screen.'],
+    ['stperiod', 'Stripe width', 1.5, 12, 0.1, 3.2],
+    ['moire', 'Moiré', 0, 1, 0.01, 0.5],
+    ['stbend', 'Bend', 0, 1, 0.01, 0.35],
+    ['stpatch', 'Patches', 0, 1, 0.01, 0.6],
+    ['stspeed', 'Stripe drift', -3, 3, 0.01, 0.4],
+  ] },
+];
+const DEF = {};
+for (const g of GROUPS) for (const r of g.rows) DEF[r[0]] = r[2] === 'color' || r[2] === 'select' ? r[3] : r[5];
+const PRESETS = {
+  'Vortex': {},
+  'Drift': { place: 'free', speed: 1.1, fov: 78, wind: 0.55, count: 260000, size: 0.8, maxpx: 16, streak: 0, glint: 0, flow: -0.35, spin: 0.25, turb: 0.35, bandk: 0.55, bandsp: 1.4, thick: 0.16, lcount: 4, lint: 2.2, lpal: 'ember', lamp: 0.6, haze: 0.8, endglow: 0.5, accent: 0.06, colB: '#ff8a4c', ambient: 0.12, bloom: 0.3 },
+  'Rings': { place: 'free', bands: 'ribs', bandk: 1.4, bandsp: 0.9, flow: -0.1, spin: 0.05, thick: 0.05, turb: 0.15, wind: 0.35, lcount: 5, colmode: 'bands', accent: 0.15 },
+  'Spiral': { place: 'free', bands: 'spiral', bandk: 1.2, bandn: 5, bandsp: 2.2, spin: 0.9, flow: -0.6, thick: 0.1, wind: 0.8, roll: 0.3, colmode: 'bands', accent: 0.2, lpal: 'neon' },
+  'Smoke': { place: 'free', bands: 'none', thick: 0.75, smokedrift: 1.8, turb: 0.9, ripple: 0.8, breath: 0.2, size: 1.8, soft: 0.95, bright: 0.55, dust: 0.08, haze: 1.6, lpal: 'ember', lcount: 6, count: 360000 },
+  'Wormhole': { place: 'free', speed: 2.6, wind: 1.1, windlen: 16, bands: 'stripes', bandn: 14, bandk: 0.9, flow: -1.2, spin: 0.4, roll: 0.5, lpal: 'ice', endglow: 1.6, net: 0.8, colmode: 'depth', accent: 0.6, colB: '#7fa8ff' },
+  'Constellation': { place: 'free', count: 140000, size: 0.8, bands: 'grid', bandk: 0.6, net: 1.2, netd: 0.2, netn: 60000, netflash: 1.2, netwave: 0.4, dust: 0.12, thick: 0.25, speed: 0.6, haze: 0.5 },
+};
+
+// ---------------------------------------------------------------- uniforms (all vec4 slots, then a matrix, then light arrays)
+const SLOTS = ['dofP', 'dofQ', 'misc2', 'hazeG', 'shkP', 'shkCol', 'netCol2', 'net5', 'net6', 'net2', 'net3', 'net4', 'netCol', 'lat', 'lat2', 'lat3', 'look2', 'time', 'pathA', 'pathF', 'pathPh', 'win', 'flow', 'bands', 'breath', 'smoke', 'size', 'colA', 'colB', 'fog', 'light',
+  'shield', 'shield2', 'camPos', 'camR', 'camU', 'camF', 'net', 'res', 'haze', 'endCol', 'misc', 'view'];
+const NL = 8;
+const UNI_WGSL = `struct Uni {\n${SLOTS.map((s) => `  ${s}: vec4f,`).join('\n')}\n  vp: mat4x4f,\n  lpos: array<vec4f, ${NL}>,\n  lcol: array<vec4f, ${NL}>,\n  shk: array<vec4f, 4>,\n}`;
+const UNI_FLOATS = SLOTS.length * 4 + 16 + NL * 8 + 16;
+const OFF = {}; SLOTS.forEach((s, i) => (OFF[s] = i * 4)); OFF.vp = SLOTS.length * 4; OFF.lpos = OFF.vp + 16; OFF.lcol = OFF.lpos + NL * 4; OFF.shk = OFF.lcol + NL * 4;
+
+// ---------------------------------------------------------------- shaders
+const COMMON = `
+${UNI_WGSL}
+fn hash3(p: vec3f) -> f32 { var q = fract(p * vec3f(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.x + q.y) * q.z); }
+fn vnoise(x: vec3f) -> f32 {
+  let i = floor(x); let f = fract(x); let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash3(i), hash3(i + vec3f(1.0, 0.0, 0.0)), u.x), mix(hash3(i + vec3f(0.0, 1.0, 0.0)), hash3(i + vec3f(1.0, 1.0, 0.0)), u.x), u.y),
+             mix(mix(hash3(i + vec3f(0.0, 0.0, 1.0)), hash3(i + vec3f(1.0, 0.0, 1.0)), u.x), mix(hash3(i + vec3f(0.0, 1.0, 1.0)), hash3(i + vec3f(1.0, 1.0, 1.0)), u.x), u.y), u.z);
+}
+// the path, measured from the camera: x and y wind through four slow sines; z is the distance along
+fn pathC(s: f32) -> vec3f {
+  let a = U.pathA; let f = U.pathF; let ph = U.pathPh;
+  return vec3f(a.x * (sin(f.x * s + ph.x) - sin(ph.x)) + a.y * (sin(f.y * s + ph.y) - sin(ph.y)),
+               a.z * (sin(f.z * s + ph.z) - sin(ph.z)) + a.w * (sin(f.w * s + ph.w) - sin(ph.w)), s);
+}
+fn pathT(s: f32) -> vec3f {
+  let a = U.pathA; let f = U.pathF; let ph = U.pathPh;
+  return normalize(vec3f(a.x * f.x * cos(f.x * s + ph.x) + a.y * f.y * cos(f.y * s + ph.y), a.z * f.z * cos(f.z * s + ph.z) + a.w * f.w * cos(f.w * s + ph.w), 1.0));
+}
+fn shockAt(s: f32) -> f32 {                                     // how strongly the shockwaves touch this point of the tube (0 when none)
+  var g = 0.0;
+  for (var k = 0; k < 4; k++) { let w = U.shk[k]; if (w.y > 0.0) { let x = (s - w.x) / max(w.z, 1e-3); g += w.y * exp(-x * x) * (1.0 + 0.6 * sin(x * 3.0)); } }
+  return g;
+}
+fn wallR(s: f32, th: f32) -> f32 {                                // the tube's radius here: slow swells travelling along it, and drifting lumps
+  var r = 1.0 + U.breath.x * sin(s * U.breath.y + U.misc.y - U.time.x * U.breath.z);
+  r += U.breath.w * 0.35 * (vnoise(vec3f(cos(th) * 1.4, sin(th) * 1.4, (s + U.time.w) * 0.3) + vec3f(0.0, U.time.x * 0.05, U.time.x * 0.12)) * 2.0 - 1.0);
+  return max(r, 0.2);
+}
+`;
+
+const SIM = COMMON + `
+struct PRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }   // a: s, θ, r offset   b: velocity (s, θ, r), heat   c: seeds   d: (lattice) how far it is pushed off its vertex
+struct RRec { p: vec4f, c: vec4f, m: vec4f }     // what is drawn: position, size; colour, alpha; how far it moved (as the camera saw it) while the shutter was open
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read_write> PS: array<PRec>;
+@group(0) @binding(2) var<storage, read_write> RS: array<RRec>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x; if (i >= u32(U.win.z)) { return; }
+  var a = PS[i].a; var b = PS[i].b; let c = PS[i].c;
+  let dt = U.time.y; let back = U.win.x; let ahead = U.win.y; let L = back + ahead;
+  var d = PS[i].d;
+  let dust = c.x < U.smoke.z;
+  var P = vec3f(0.0); var T = vec3f(0.0, 0.0, 1.0); var rad = vec3f(0.0, 1.0, 0.0); var tg = vec3f(1.0, 0.0, 0.0);
+  var r = 1.0; var shk = 0.0; var bnd = 0.0; var sRel = 0.0; var vis = 1.0; var mvL = vec3f(0.0);
+  if (U.lat.x > 0.5) {
+    // LATTICE: every particle owns a vertex of a cylinder mesh (ring k, segment j); the mesh slides and turns as one,
+    // and each speck sits a little off its vertex (jitter), some gathered into clumps, some vertices left empty
+    let SEG = u32(U.lat.y); let KR = u32(U.lat.w); let dsr = U.lat.z;
+    if (i >= SEG * KR) { RS[i] = RRec(vec4f(U.camPos.xyz - U.camF.xyz * 9.0, 0.0), vec4f(0.0), vec4f(0.0)); return; }
+    var kk = f32(i / SEG); var jj = f32(i % SEG);
+    jj += hash3(vec3f(kk * 0.137, 7.7, 3.1)) * U.lat3.w;                          // each ring turned a little, so no spokes line up
+    let hc = hash3(c.zyx * 31.7 + 1.3);
+    if (hc < U.lat3.x) {                                                           // a clump: gathered round a point of a coarser mesh
+      let cs = U.lat3.y; let ck = floor(kk / cs); let cj = floor(jj / cs);
+      let cc = vec2f(hash3(vec3f(ck, cj, 5.0)), hash3(vec3f(ck, cj, 9.0)));
+      kk = (ck + 0.15 + 0.7 * cc.x) * cs + (c.y - 0.5) * cs * 0.3 * (0.4 + U.lat2.z);
+      jj = (cj + 0.15 + 0.7 * cc.y) * cs + (c.z - 0.5) * cs * 0.3 * (0.4 + U.lat2.z);
+    } else { kk += (c.y - 0.5) * U.lat2.z; jj += (hash3(c.xzy * 17.9) - 0.5) * U.lat2.z; }
+    if (hash3(c.yxz * 71.3 + 2.0) < U.lat3.z) { vis = 0.0; }                       // an empty vertex
+    sRel = kk * dsr - U.lat2.x; sRel -= floor(sRel / L) * L; sRel -= back;
+    if (abs(sRel - a.x) > L * 0.5) { d = vec4f(0.0); b = vec4f(0.0); }            // came round to the far end: starts fresh
+    a.x = sRel;
+    let th0 = (jj + kk * U.lat2.w) / f32(SEG) * 6.2831853 + U.lat2.y;
+    // a slow wobble round its vertex (Turbulence), and how deep into the wall it sits (Wall depth, drifting)
+    let sA = sRel + U.time.w;
+    let wq = vec3f(cos(th0), sin(th0), sA * 0.5) * U.flow.w * 2.0 + vec3f(0.0, 0.0, U.time.x * 0.25);
+    let wob = vec3f(vnoise(wq), vnoise(wq + vec3f(11.0, 4.0, 0.0)), vnoise(wq + vec3f(3.0, 19.0, 0.0))) - 0.5;
+    var rT = 0.0;
+    if (!dust) { let n3 = vnoise(wq * 0.85 + vec3f(5.0, 9.0, U.time.x * U.smoke.y * 0.4)); rT = -U.smoke.x * pow(hash3(c.zxy * 5.3), 1.6) * (0.3 + 1.4 * n3); }
+    b.x += (-d.x * 7.0 - b.x * 3.5) * dt; b.y += (-d.y * 7.0 - b.y * 3.5) * dt; b.z += ((rT - d.z) * 7.0 - b.z * 3.5) * dt;
+    let sP = sRel + d.x + wob.x * U.flow.z * dsr * 8.0;
+    let th = th0 + d.y + wob.y * U.flow.z * 6.2831853 / f32(SEG) * 8.0;
+    let C = pathC(sP); T = pathT(sP);
+    let N = normalize(vec3f(0.0, 1.0, 0.0) - T * T.y); let B = cross(T, N);
+    let ct = cos(th); let st = sin(th);
+    rad = N * ct + B * st; tg = -N * st + B * ct;
+    let Rw = wallR(sP, th);
+    r = Rw + d.z + wob.z * U.flow.z * 0.06;
+    shk = shockAt(sP); r -= shk * U.shkP.x * select(1.0, 0.3, dust);
+    if (dust) { let wb = (vnoise(vec3f(c.w * 31.0, sA * 0.2, U.time.x * 0.1 * U.smoke.w)) * 2.0 - 1.0) * 0.18; r = Rw * clamp(c.w + wb, 0.0, 0.95) + d.z; }
+    P = C + rad * r;
+    if (U.shield2.z > 0.5) {
+      let dd = P - U.shield.xyz; let dl = max(length(dd), 1e-4); let Rs = U.shield.w;
+      if (dl < Rs * 1.8) {
+        let nn = dd / dl; let pen = Rs - dl;
+        var dP = nn * max(Rs * 1.8 - dl, 0.0) * 0.6 * dt * 6.0;
+        if (pen > 0.0) { dP += nn * pen * U.shield2.x; b.w = max(b.w, pen / Rs * U.shield2.y * 2.0); }
+        let e = vec3f(dot(dP, T), dot(dP, tg) / max(r, 0.08), dot(dP, rad));
+        d = vec4f(d.xyz + e, d.w); b = vec4f(b.xyz + e * 6.0, b.w); P += dP;
+      }
+    }
+    d = vec4f(d.xyz + b.xyz * dt, d.w);
+    mvL = T * (U.flow.x + b.x) + tg * (U.flow.y + b.y) * r + rad * b.z;            // how it moves: the mesh's slide and turn, and its own give
+  } else {
+  a.x -= U.time.z;                                                  // the camera moved on
+  if (a.x < -back) { a.x += L; a.z = 0.0; b = vec4f(0.0); }          // left behind: reborn far ahead
+  else if (a.x > ahead) { a.x -= L; a.z = 0.0; b = vec4f(0.0); }
+  let sA = a.x + U.time.w;
+  let ct = cos(a.y); let st = sin(a.y);
+  let nq = vec3f(ct, st, sA * 0.5) * U.flow.w;
+  let n1 = vnoise(nq + vec3f(0.0, 0.0, U.time.x * 0.2)) * 2.0 - 1.0;
+  let n2 = vnoise(nq + vec3f(17.0, 3.0, U.time.x * 0.2)) * 2.0 - 1.0;
+  var tvs = U.flow.x + U.flow.z * n1 * 1.5;
+  var tvt = U.flow.y + U.flow.z * n2 * 1.5;
+  if (dust) { tvs *= 0.5; tvt *= 0.6; }
+  let rsp = 1.0 - exp(-dt * 2.5);
+  b.x = mix(b.x, tvs, rsp); b.y = mix(b.y, tvt, rsp);
+  let bm = i32(U.bands.x + 0.5); let bk = U.bands.y * select(1.0, 0.25, dust); let K = 28.0;
+  if (bm > 0) {
+    let sp = U.bands.z; let n = U.bands.w;
+    if (bm == 1 || bm == 4) { let u = a.x / sp + U.misc.x; let du = u - round(u); b.x -= du * sp * bk * K * dt; bnd = max(bnd, 1.0 - abs(du) * 2.0); }
+    if (bm == 2) { let u = a.x / sp + U.misc.x + a.y * n / 6.2831853; let du = u - round(u);
+      b.y -= du * (6.2831853 / n) * bk * K * dt; b.x -= du * sp * bk * K * 0.25 * dt; bnd = 1.0 - abs(du) * 2.0; }
+    if (bm == 3 || bm == 4) { let u = a.y * n / 6.2831853; let du = u - round(u); b.y -= du * (6.2831853 / n) * bk * K * dt; bnd = max(bnd * select(1.0, 0.0, bm == 3), 1.0 - abs(du) * 2.0); }
+  }
+  var rT = 0.0;
+  if (!dust) { let n3 = vnoise(nq * 1.7 + vec3f(5.0, 9.0, U.time.x * U.smoke.y * 0.4)); rT = -U.smoke.x * pow(c.y, 1.6) * (0.3 + 1.4 * n3); }
+  b.z += ((rT - a.z) * 7.0 - b.z * 3.5) * dt;
+  let C = pathC(a.x); T = pathT(a.x);
+  let N = normalize(vec3f(0.0, 1.0, 0.0) - T * T.y); let B = cross(T, N);
+  rad = N * ct + B * st; tg = -N * st + B * ct;
+  let Rw = wallR(a.x, a.y);
+  r = Rw + a.z;
+  shk = shockAt(a.x); r -= shk * U.shkP.x * select(1.0, 0.3, dust);
+  if (dust) { let wb = (vnoise(vec3f(c.w * 31.0, sA * 0.2, U.time.x * 0.1 * U.smoke.w)) * 2.0 - 1.0) * 0.18; r = Rw * clamp(c.w + wb, 0.0, 0.95) + a.z; }
+  P = C + rad * r;
+  if (U.shield2.z > 0.5) {
+    let dd = P - U.shield.xyz; let dl = max(length(dd), 1e-4); let Rs = U.shield.w;
+    if (dl < Rs * 1.8) {
+      let nn = dd / dl;
+      let pen = Rs - dl;
+      var dP = nn * max(Rs * 1.8 - dl, 0.0) * 0.6 * dt * 6.0;
+      if (pen > 0.0) { dP += nn * pen * U.shield2.x; b.w = max(b.w, pen / Rs * U.shield2.y * 2.0); }
+      let ds = dot(dP, T); let dth = dot(dP, tg) / max(r, 0.08); let dr = dot(dP, rad);
+      a.x += ds; a.y += dth; a.z += dr;
+      b.x += ds * 6.0; b.y += dth * 6.0; b.z += dr * 6.0;
+      P += dP;
+    }
+  }
+  mvL = T * b.x + tg * b.y * r + rad * b.z;
+  a.x += b.x * dt; a.y += b.y * dt; a.z += b.z * dt;
+  a.y -= floor(a.y / 6.2831853) * 6.2831853;
+  sRel = a.x;
+  }
+  b.w *= exp(-dt * 2.2);
+  PS[i] = PRec(a, b, c, d);
+
+  // COLOUR: the wall's colour, the accent, lit by the travelling lights and the headlamp, faded by depth
+  let cm = i32(U.colB.w + 0.5);
+  var acc = select(0.0, 1.0, fract(c.x * 7.31 + 0.5) < U.colA.w);
+  if (cm == 1) { acc = clamp(pow(max(bnd, 0.0), 6.0) * (0.4 + U.colA.w * 2.0), 0.0, 1.0); }
+  else if (cm == 2) { acc = clamp(sRel / ahead * (0.5 + U.colA.w * 1.5), 0.0, 1.0); }
+  else if (cm == 3) { acc = clamp(length(b.xy) * 0.6 * (0.3 + U.colA.w * 2.0), 0.0, 1.0); }
+  let alb = mix(U.colA.rgb, U.colB.rgb, acc);
+  let nrm = select(-rad, normalize(U.camPos.xyz - P), dust);
+  var lit = alb * U.misc.z;
+  let nlt = i32(U.light.x);
+  for (var j = 0; j < nlt; j++) {
+    let lp = U.lpos[j]; let v = lp.xyz - P; let d2 = dot(v, v); let r2 = U.light.z * U.light.z;
+    let fall = lp.w * r2 / (r2 + d2 * 4.0);
+    let dif = clamp(dot(nrm, v * inverseSqrt(d2 + 1e-6)) * 0.65 + 0.35, 0.0, 1.0);
+    lit += alb * U.lcol[j].rgb * fall * dif;
+  }
+  if (U.light.w > 0.001) {                                          // the headlamp: a cone from the camera
+    let v = P - U.camPos.xyz; let d2 = dot(v, v); let dv = v * inverseSqrt(d2 + 1e-6);
+    let cone = smoothstep(0.55, 0.97, dot(dv, U.camF.xyz));
+    lit += alb * U.light.w * cone / (1.0 + d2 * 0.25) * clamp(dot(nrm, -dv) * 0.7 + 0.3, 0.0, 1.0);
+  }
+  var glv = 0.0;
+  if (U.look2.y > 0.001) {                                          // GLINTS: each speck is a tiny facet turned at random; it flashes when it catches a light toward the eye
+    let hn = vec3f(hash3(c.xyz * 91.7), hash3(c.zxy * 53.1 + 3.0), hash3(c.yzx * 17.3 + 7.0)) * 2.0 - 1.0;
+    let tw = U.time.x * 0.9 * (0.4 + c.y) + c.x * 40.0;
+    let ln = hn + vec3f(sin(tw), cos(tw * 1.37), sin(tw * 0.71)) * 0.5;
+    let gn = normalize(rad * ln.x + tg * ln.y + T * ln.z + nrm * 0.5);
+    let Vd = normalize(U.camPos.xyz - P);
+    var gl = pow(max(dot(gn, normalize(Vd + U.camU.xyz * 0.35)), 0.0), U.look2.z) * (0.35 + U.light.w);   // a light just above and behind the eye
+    for (var j = 0; j < nlt; j++) {
+      let lp = U.lpos[j]; let v = lp.xyz - P; let d2 = dot(v, v); let r2 = U.light.z * U.light.z;
+      gl += pow(max(dot(gn, normalize(v * inverseSqrt(d2 + 1e-6) + Vd)), 0.0), U.look2.z) * lp.w * r2 / (r2 + d2 * 4.0) * 0.5;
+    }
+    lit += mix(vec3f(1.0), alb, 0.3) * gl * U.look2.y * 1.5; glv = gl * U.look2.y;
+  }
+  lit += vec3f(1.0, 0.42, 0.12) * b.w * 1.6;                       // embers
+  lit += U.shkCol.rgb * shk * U.shkP.y;                              // a shockwave's light
+  let dc = length(P - U.camPos.xyz);
+  let fg = exp(-dc * U.fog.w);
+  lit = mix(U.fog.rgb, lit, fg);
+  var sz = U.size.x * 0.012 * mix(1.0 - U.size.y * 0.8, 1.0 + U.size.y, c.z);
+  if (dust) { sz *= 0.75; }
+  let fadeEnds = smoothstep(ahead, ahead * 0.82, sRel) * vis;             // they appear softly at the far end
+  let mv = (mvL - T * U.win.w - tg * U.look2.w * r) * U.look2.x;   // its path across the shutter: mostly the camera rushing by, and its own swirl
+  RS[i] = RRec(vec4f(P, sz), vec4f(lit, fadeEnds * mix(0.35, 1.0, fg)), vec4f(mv, glv * fg * fadeEnds));
+}`;
+
+const DRAW = COMMON + `
+struct RRec { p: vec4f, c: vec4f, m: vec4f }
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> RS: array<RRec>;
+struct VO { @builtin(position) pos: vec4f, @location(0) lp: vec2f, @location(1) @interpolate(flat) lr: vec2f, @location(2) @interpolate(flat) col: vec3f, @location(3) @interpolate(flat) ex: vec2f }
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o: VO;
+  let q = array<vec2f, 4>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(1.0, 1.0))[vi];
+  let rr = RS[ii]; let P = rr.p.xyz;
+  let cA = U.vp * vec4f(P, 1.0);
+  if (cA.w < 0.03 || rr.c.a <= 0.0) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); return o; }
+  var cB = U.vp * vec4f(P - rr.m.xyz, 1.0);
+  if (cB.w < 0.03) { cB = cA; }
+  let hs = vec2f(U.res.x, U.res.y) * 0.5;
+  let a = cA.xy / cA.w * hs; var b = cB.xy / cB.w * hs;          // in pixels
+  var dv = a - b; var len = length(dv);
+  if (len > U.size.z) { b = a - dv / len * U.size.z; dv = a - b; len = U.size.z; }
+  var r = rr.p.w * U.res.w / cA.w; var al = rr.c.a;              // its radius in pixels
+  if (r > U.size.w) { al *= mix(1.0, 0.35, clamp((r / U.size.w - 1.0) * 0.2, 0.0, 1.0)); r = U.size.w; }
+  if (r < 0.7) { al *= r / 0.7; r = 0.7; }
+  al *= smoothstep(0.03, 0.5, cA.w);                                 // nothing flashes up against the lens
+  // DEPTH OF FIELD: nearer or further than the focus, a speck opens into a wider, fainter disc
+  var dk = 0.0;
+  if (U.dofP.x > 0.001) {
+    let coc = max(abs(cA.w - U.dofP.y) - U.dofP.z, 0.0) / cA.w * U.dofP.x * 40.0 * U.dofQ.w;
+    let rb = min(max(r, coc), 22.0 * U.dofQ.w);                     // as in Emitters II: every speck opens into its disc, its light spread over it
+    al *= (r / rb) * (r / rb); dk = 1.0 - r / rb; r = rb;
+  }
+  // MOTION SPLIT: fast specks fringe red to blue along their motion; it eases in as they speed up
+  var sp = min(max(0.0, len - 22.0 * U.dofQ.w) * U.misc2.x * 0.45, 12.0 * U.dofQ.w);
+  sp *= smoothstep(0.0, 1.5 * U.dofQ.w, sp) * (1.0 - smoothstep(0.1, 0.3, dk)); if (sp < 0.06) { sp = 0.0; }
+  al /= 1.0 + len / (2.0 * r);                                       // a streak spreads the same light along its length
+  let ax = select(vec2f(1.0, 0.0), dv / max(len, 1e-4), len > 1e-3); let py = vec2f(-ax.y, ax.x);
+  let lx = select(-r - sp, len + r + sp, q.x > 0.0); let ly = q.y * r;
+  o.pos = vec4f((b + ax * lx + py * ly) / hs, 0.5, 1.0);
+  o.lp = vec2f(lx, ly); o.lr = vec2f(len, r); o.col = rr.c.rgb * al * U.res.z; o.ex = vec2f(sp, dk);
+  return o;
+}
+fn capsule(lp: vec2f, len: f32, r: f32, dk: f32) -> f32 {
+  var p = lp - vec2f(clamp(lp.x, 0.0, len), 0.0);
+  var d = length(p) / r;
+  if (dk > 0.02 && U.dofP.w > 0.5 && U.dofQ.x >= 3.0) {              // the lens's own aperture: a polygon of blades
+    let n = U.dofQ.x; let an = atan2(p.y, p.x) - U.dofQ.z; let seg = 6.2831853 / n;
+    let k = cos(3.14159265 / n) / cos(an - seg * floor(an / seg) - seg * 0.5);
+    d = mix(d, d / k, dk);
+  }
+  let d2 = d * d; if (d2 > 1.0) { return 0.0; }
+  var a = mix(1.0 - smoothstep(0.55, 1.0, d2), exp(-d2 * 3.2) * (1.0 - d2), U.misc.w * (1.0 - dk));
+  a = mix(a, 1.0 - smoothstep(0.82, 1.0, d), dk);                     // well out of focus: a flat disc
+  if (U.dofP.w > 0.5) { a *= 1.0 + U.dofQ.y * dk * smoothstep(0.55, 0.95, d); }   // with a faintly brighter rim
+  return a;
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  let len = in.lr.x; let r = in.lr.y; let sp = in.ex.x; let dk = in.ex.y;
+  var cov: vec3f;
+  if (sp > 0.05) {
+    cov = vec3f(capsule(in.lp + vec2f(sp, 0.0), len, r, dk), capsule(in.lp, len, r, dk), capsule(in.lp - vec2f(sp, 0.0), len, r, dk));
+  } else { cov = vec3f(capsule(in.lp, len, r, dk)); }
+  if (max(cov.r, max(cov.g, cov.b)) <= 0.0) { discard; }
+  return vec4f(in.col * cov, 0.0);
+}`;
+
+// LIGHT IN THE HAZE: a glinting speck, or a flashing link, lights the haze round it: a wide soft glow, drawn where it is
+const HALO = COMMON + `
+struct RRec { p: vec4f, c: vec4f, m: vec4f }
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> RS: array<RRec>;
+@group(0) @binding(2) var<storage, read> LK: array<vec2u>;
+struct VO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) col: vec3f }
+fn halo(vi: u32, P: vec3f, col: vec3f) -> VO {
+  var o: VO; o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+  let c = U.vp * vec4f(P, 1.0); if (c.w < 0.1) { return o; }
+  let q = array<vec2f, 4>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(1.0, 1.0))[vi];
+  let hs = vec2f(U.res.x, U.res.y) * 0.5;
+  let rpx = min(U.hazeG.z * U.res.w / c.w, 0.25 * U.res.y);
+  o.pos = vec4f((c.xy / c.w * hs + q * rpx) / hs, 0.5, 1.0); o.q = q;
+  o.col = col * U.res.z * smoothstep(0.1, 0.8, c.w);
+  return o;
+}
+@vertex fn vsGlint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  let rr = RS[ii]; var o: VO; o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+  let g = rr.m.w; if (g < 0.35 || (ii & 3u) != 0u) { return o; }    // only the bright glints, one speck in four (each counts for four)
+  return halo(vi, rr.p.xyz, mix(vec3f(1.0), rr.c.rgb / max(max(rr.c.r, max(rr.c.g, rr.c.b)), 1e-3), 0.35) * min(g - 0.3, 2.0) * U.hazeG.y * U.haze.x * 0.006);
+}
+@vertex fn vsFlash(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o: VO; o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+  let l = LK[ii]; if (l.x == l.y || U.net4.x < 0.001) { return o; }
+  let id = f32(ii);
+  let tt = U.time.x * U.net4.x + hash3(vec3f(id * 0.0131, 5.1, 0.7)) * 9.0; let n = floor(tt);
+  if (hash3(vec3f(id * 0.0093, n * 0.731, 4.4)) >= U.net4.y) { return o; }
+  let fl = U.net4.z * exp(-fract(tt) / max(U.net4.x, 0.05) * U.net4.w); if (fl < 0.05) { return o; }
+  let A = RS[l.x]; let B = RS[l.y];
+  if (U.lat.x < 0.5 || U.net5.x < 0.5) { if (length(A.p.xyz - B.p.xyz) > U.net.x) { return o; } }
+  let col = (A.c.rgb + B.c.rgb) * 0.5; let mx = max(col.r, max(col.g, col.b));
+  return halo(vi, (A.p.xyz + B.p.xyz) * 0.5, mix(vec3f(1.0), col / max(mx, 1e-3), 0.5) * fl * U.net.y * U.netCol2.y * U.hazeG.x * U.haze.x * 0.006);
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  let d2 = dot(in.q, in.q); if (d2 > 1.0) { discard; }
+  return vec4f(in.col * (exp(-d2 * 5.0) - 0.0067), 0.0);
+}`;
+
+const LINES = COMMON + `
+struct RRec { p: vec4f, c: vec4f, m: vec4f }
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> RS: array<RRec>;
+@group(0) @binding(2) var<storage, read> LK: array<vec2u>;
+struct VO { @builtin(position) pos: vec4f, @location(0) t: f32, @location(1) v: f32, @location(2) @interpolate(flat) col: vec3f, @location(3) @interpolate(flat) info: vec3f, @location(4) wp: vec3f, @location(5) fade: f32, @location(6) hw: f32, @location(7) dk: f32 }
+fn hsv(h: f32) -> vec3f { return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0)); }
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o: VO; o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+  let l = LK[ii]; if (l.x == l.y) { return o; }
+  let A = RS[l.x]; let B = RS[l.y];
+  let d = length(A.p.xyz - B.p.xyz);
+  let cA = U.vp * vec4f(A.p.xyz, 1.0); let cB = U.vp * vec4f(B.p.xyz, 1.0);
+  var f = pow(clamp(1.0 - d / U.net.x, 0.0, 1.0), 1.2);              // nearest: fades as the pair drifts apart
+  if (U.lat.x > 0.5 && U.net5.x > 0.5) {
+    f = 1.0 - smoothstep(0.3, 0.4, d / (U.win.x + U.win.y));
+    if (U.net5.x < 1.5) { let cell = max(U.net5.z * U.lat.z, U.net5.y * 6.2831853 / U.lat.y); f *= 1.0 - smoothstep(2.6 * cell, 3.6 * cell, d); }   // (a clumped speck sits far from its vertex: that link waits)
+    else { f *= min(1.0, 0.5 * sqrt(2000.0 / max(U.net.z, 1.0))) * exp(-(cA.w + cB.w) * 0.12); }   // every chord crosses the middle, and far ones all meet at the vanishing point: they are thinned out there
+  }   // fixed partners: always shown (but not a pair split across the tube's two ends)
+  if (cA.w < 0.05 || cB.w < 0.05 || f <= 0.0) { return o; }
+  let hs = vec2f(U.res.x, U.res.y) * 0.5;
+  let a = cA.xy / cA.w * hs; let b = cB.xy / cB.w * hs;
+  let dv = b - a; let len = max(length(dv), 1e-3); let ax = dv / len; let py = vec2f(-ax.y, ax.x);
+  let zm = (cA.w + cB.w) * 0.5;
+  let dim = 1.0 / (1.0 + zm * U.net2.w * 0.15);                       // further links dim and thin
+  let w = max(U.net2.y * mix(1.0, dim, 0.6) * 0.5, 0.35);
+  let q = array<vec2f, 4>(vec2f(0.0, -1.0), vec2f(1.0, -1.0), vec2f(0.0, 1.0), vec2f(1.0, 1.0))[vi];
+  var hw = w; var ef = 1.0;
+  if (U.dofP.x > 0.001) {                                            // depth of field: this end of the link, as blurred as a speck there would be
+    let ze = select(cA.w, cB.w, q.x > 0.5);
+    let coc = max(abs(ze - U.dofP.y) - U.dofP.z, 0.0) / ze * U.dofP.x * 40.0 * U.dofQ.w;
+    hw = min(max(w, coc * 0.7), 16.0 * U.dofQ.w); ef = w / hw;
+  }
+  let pp = mix(a, b, q.x) + py * q.y * (hw + 1.0);
+  o.pos = vec4f(pp / hs, 0.5, 1.0);
+  o.t = q.x; o.v = q.y; o.hw = hw; o.dk = 1.0 - ef; o.wp = mix(A.p.xyz, B.p.xyz, q.x);
+  let cm = i32(U.netCol.w + 0.5);
+  var col = (A.c.rgb * A.c.a + B.c.rgb * B.c.a) * 2.0;                  // the colours of the two specks it joins, as lit
+  if (cm == 1) { col = U.netCol.rgb * mix(0.5, 1.0, (A.c.a + B.c.a) * 0.5); }
+  else if (cm == 2) { col = hsv(hash3(vec3f(f32(ii) * 0.0137, 3.1, 7.7)) + U.time.x * 0.03) * 0.9; }
+  else if (cm == 3) { col = mix(U.netCol.rgb, vec3f(1.0), 0.3) * hsv(fract(zm / U.win.y * 0.8 + 0.55)); }
+  o.col = col * U.net.y * U.res.z;
+  o.fade = f * dim * smoothstep(0.05, 0.6, min(cA.w, cB.w)) * min(1.0, 1.5 / w) * ef;
+  o.info = vec3f(len, w, f32(ii));
+  return o;
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  let len = in.info.x; let w = in.info.y; let id = in.info.z;
+  let px = abs(in.v) * (in.hw + 1.0);
+  var m = mix(clamp(in.hw + 0.5 - px, 0.0, 1.0), 1.0 - smoothstep(in.hw * 0.2, in.hw + 0.5, px), in.dk);   // a crisp edge in focus, a soft one out of it
+  if (U.net2.z > 1.5) { let s = fract(in.t * len / U.net2.z) - 0.5; m *= 1.0 - smoothstep(0.12, 0.3, abs(s)); }   // dotted
+  if (U.net6.w > -1.0 && U.lat.x > 0.5 && U.net5.x > 1.5) {          // across: each string fades as it nears the axis, so they read from the wall and melt into the middle
+    let ax = pathC(in.wp.z); let rd = length(in.wp.xy - ax.xy);
+    m *= mix(1.0, smoothstep(0.02, 0.75, rd), U.netCol2.x);
+  }
+  var br = 1.0;
+  if (U.net3.x > 0.001) {                                            // WAVES of light
+    let wm = i32(U.netCol2.z + 0.5);
+    var ph = 0.0;
+    if (wm == 0) { ph = (in.wp.z + U.time.w) / max(U.netCol2.w, 0.05) - U.time.x * U.net3.y; }                 // down the tube: one front sweeping through the whole web
+    else if (wm == 1) { let ax = pathC(in.wp.z); ph = length(in.wp.xy - ax.xy) / max(U.netCol2.w * 0.2, 0.02) + U.time.x * U.net3.y; }   // in from the wall toward the axis
+    else { ph = in.t * U.net3.z - U.time.x * U.net3.y + hash3(vec3f(id * 0.0071, 1.3, 2.9)); }                   // along each link, each its own
+    br += U.net3.x * 2.5 * pow(0.5 + 0.5 * cos(ph * 6.2831853), mix(1.0, 30.0, U.net3.w));
+  }
+  br += shockAt(in.wp.z) * U.shkP.y * 0.8;                            // a shockwave lights the links it passes
+  if (U.net4.x > 0.001) {                                            // random flashes: each link rolls for one every so often
+    let tt = U.time.x * U.net4.x + hash3(vec3f(id * 0.0131, 5.1, 0.7)) * 9.0; let n = floor(tt);
+    if (hash3(vec3f(id * 0.0093, n * 0.731, 4.4)) < U.net4.y) { br += U.net4.z * exp(-fract(tt) / max(U.net4.x, 0.05) * U.net4.w); }
+  }
+  let op = U.netCol2.y;
+  if (U.shkP.w > 0.5) { return vec4f(min(in.col * br, vec3f(4.0)), clamp(m * op * in.fade, 0.0, 1.0)); }   // solid: drawn over what is behind
+  return vec4f(in.col * br * in.fade, m * op);                       // glow: added on
+}`;
+
+const NET = COMMON + `
+struct RRec { p: vec4f, c: vec4f, m: vec4f }
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> RS: array<RRec>;
+@group(0) @binding(2) var<storage, read_write> HC: array<atomic<u32>>;
+@group(0) @binding(3) var<storage, read_write> HS: array<u32>;
+@group(0) @binding(4) var<storage, read_write> LK: array<vec2u>;
+const HB = ${1 << 18}u;
+fn cellH(c: vec3i) -> u32 { return ((bitcast<u32>(c.x) * 73856093u) ^ (bitcast<u32>(c.y) * 19349663u) ^ (bitcast<u32>(c.z) * 83492791u)) & (HB - 1u); }
+// on the lattice the linked specks form a coarser mesh of their own: every sk-th ring, every sj-th vertex round it
+fn nodeIdx(kn: i32, jn: i32) -> u32 {
+  let R = max(i32(U.net6.x), 1); let NPR = max(i32(U.net5.w), 1);
+  let k2 = ((kn % R) + R) % R; let j2 = ((jn % NPR) + NPR) % NPR;
+  return u32(k2) * u32(U.net5.z) * u32(U.lat.y) + u32(j2) * u32(U.net5.y);
+}
+fn meshOn() -> bool { return U.lat.x > 0.5 && U.net5.x > 0.5; }
+fn linkedIdx(n: u32) -> u32 { if (meshOn()) { let NPR = u32(max(U.net5.w, 1.0)); return nodeIdx(i32(n / NPR), i32(n % NPR)); } return n * u32(U.net2.x); }
+struct HZw { n: atomic<u32>, p0: u32, p1: u32, p2: u32, L: array<vec4f, 96> };
+@group(0) @binding(5) var<storage, read_write> HZW: HZw;
+@compute @workgroup_size(256)
+fn flashList(@builtin(global_invocation_id) gid: vec3u) {
+  let ii = gid.x; if (ii >= u32(U.net.z) * 3u || U.net4.x < 0.001) { return; }
+  let l = LK[ii]; if (l.x == l.y) { return; }
+  let id = f32(ii);
+  let tt = U.time.x * U.net4.x + hash3(vec3f(id * 0.0131, 5.1, 0.7)) * 9.0; let n = floor(tt);
+  if (hash3(vec3f(id * 0.0093, n * 0.731, 4.4)) >= U.net4.y) { return; }
+  let fl = U.net4.z * exp(-fract(tt) / max(U.net4.x, 0.05) * U.net4.w); if (fl < 0.25) { return; }
+  let A = RS[l.x].p.xyz; let B = RS[l.y].p.xyz;
+  if (U.lat.x < 0.5 || U.net5.x < 0.5) { if (length(A - B) > U.net.x) { return; } }
+  let k = atomicAdd(&HZW.n, 1u); if (k >= 32u) { return; }
+  let c = (RS[l.x].c.rgb + RS[l.y].c.rgb) * 0.5; let mx = max(c.r, max(c.g, c.b));
+  HZW.L[k * 3u] = vec4f(A, 1.0); HZW.L[k * 3u + 1u] = vec4f(B, 1.0);
+  HZW.L[k * 3u + 2u] = vec4f(mix(vec3f(1.0), c / max(mx, 1e-3), 0.5) * fl * U.net.y * U.netCol2.y * U.hazeG.x * 0.035, 0.0);
+}
+@compute @workgroup_size(256)
+fn insert(@builtin(global_invocation_id) gid: vec3u) {
+  let n = gid.x; if (n >= u32(U.net.z)) { return; }
+  let i = linkedIdx(n);
+  if (RS[i].c.a < 0.02) { return; }                                  // (an empty vertex takes no links)
+  let c = vec3i(floor(RS[i].p.xyz / U.net.x)); let h = cellH(c);
+  let s = atomicAdd(&HC[h], 1u); if (s < 8u) { HS[h * 8u + s] = i; }
+}
+@compute @workgroup_size(256)
+fn link(@builtin(global_invocation_id) gid: vec3u) {
+  let n = gid.x; if (n >= u32(U.net.z)) { return; }
+  let i = linkedIdx(n);
+  var K = u32(U.net.w); if (RS[i].c.a < 0.02) { K = 0u; }
+  if (meshOn()) {
+    // MESH: fixed partners among the neighbouring nodes, so a link never jumps.  ACROSS: fixed partners on the far side of the tube.
+    let NPR = i32(max(U.net5.w, 1.0)); let kn = i32(n / u32(NPR)); let jn = i32(n % u32(NPR));
+    let nb = array<vec2i, 6>(vec2i(0, 1), vec2i(1, 0), vec2i(1, 1), vec2i(1, -1), vec2i(2, 1), vec2i(1, 2));
+    for (var k = 0u; k < 3u; k++) {
+      let h1 = hash3(vec3f(f32(n) * 0.0137, f32(k) * 1.71 + U.net6.w * 0.0, 3.3)); let h2 = hash3(vec3f(f32(n) * 0.0219, f32(k) * 2.37, 7.1));
+      var dd = vec2i(0, 0);
+      if (U.net5.x < 1.5) { dd = nb[(u32(h1 * 6.0) + k * 2u) % 6u]; }
+      else {
+        let cellS = max(U.net5.z * U.lat.z, 1e-4);
+        dd = vec2i(i32(round((U.net6.z + (h2 - 0.5) * 2.0 * U.net6.w) / cellS)), NPR / 2 + i32(round((h1 - 0.5) * U.net6.y * f32(NPR))));
+      }
+      let j = nodeIdx(kn + dd.x, jn + dd.y);
+      let ok = k < K && j != i && RS[j].c.a > 0.02;
+      LK[n * 3u + k] = select(vec2u(i, i), vec2u(i, j), ok);
+    }
+    return;
+  }
+  let p = RS[i].p.xyz; let c = vec3i(floor(p / U.net.x));
+  var bj = array<u32, 3>(i, i, i); var bd = array<f32, 3>(1e9, 1e9, 1e9);
+  let ld2 = U.net.x * U.net.x;
+  for (var z = -1; z <= 1; z++) { for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let h = cellH(c + vec3i(x, y, z)); let cnt = min(atomicLoad(&HC[h]), 8u);
+    for (var k = 0u; k < cnt; k++) {
+      let j = HS[h * 8u + k]; if (j <= i) { continue; }
+      let v = RS[j].p.xyz - p; let d2 = dot(v, v); if (d2 > ld2) { continue; }
+      if (d2 < bd[2]) {
+        if (d2 < bd[0]) { bd[2] = bd[1]; bj[2] = bj[1]; bd[1] = bd[0]; bj[1] = bj[0]; bd[0] = d2; bj[0] = j; }
+        else if (d2 < bd[1]) { bd[2] = bd[1]; bj[2] = bj[1]; bd[1] = d2; bj[1] = j; }
+        else { bd[2] = d2; bj[2] = j; }
+      }
+    }
+  } } }
+  for (var k = 0u; k < 3u; k++) { LK[n * 3u + k] = select(vec2u(i, i), vec2u(i, bj[k]), k < K && bj[k] != i); }
+}`;
+
+// the background: lit haze along each ray (the classic closed form for light scattered off a point light), the headlamp's beam, the far glow
+const HAZE = COMMON + `
+@group(0) @binding(0) var<uniform> U: Uni;
+struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f }
+@vertex fn vs(@builtin(vertex_index) vi: u32) -> VO {
+  var o: VO; let p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0))[vi];
+  o.pos = vec4f(p, 0.0, 1.0); o.ndc = p; return o;
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  let D = normalize(U.camF.xyz + U.camR.xyz * in.ndc.x * U.view.x + U.camU.xyz * in.ndc.y * U.view.y);
+  let O = U.camPos.xyz;
+  // how far the ray runs before the wall: the tube near the camera, taken as straight
+  var col = vec3f(0.0);
+  let de = normalize(pathC(U.win.y) - O);
+  let g = max(dot(D, de), 0.0);
+  col += U.endCol.rgb * U.endCol.w * (pow(g, 220.0) * 1.2 + pow(g, 24.0) * 0.18 + pow(g, 4.0) * 0.03);
+  col += U.fog.rgb * 0.5;
+  return vec4f(col, 1.0);
+}`;
+
+/* POST, as in Confluence Emitters II: feedback, a bloom of halvings, anamorphic streaks, eye adaptation, and one finish
+   (gate weave, lens distortion, refraction, one colour split, highlight fringe, halation, streaks, light leak, stripes,
+   then the digital shoulder or filmic curve, or the film response). All passes share one module. */
+/* LIGHT IN THE AIR, as Confluence Emitters II draws it: rays from the eye marched through a thin haze, thicker where the
+   specks are (at the wall), lit by the travelling lights, the headlamp and the shockwaves, each scattered more toward the
+   eye when it shines from behind; flashing links shine in it as lines of light. Drawn at half size, then laid over the frame. */
+const AIR = COMMON + `
+@group(0) @binding(0) var<uniform> U: Uni;
+struct HZr { n: u32, p0: u32, p1: u32, p2: u32, L: array<vec4f, 96> };
+@group(0) @binding(1) var<storage, read> HZB: HZr;
+struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f }
+@vertex fn vs(@builtin(vertex_index) vi: u32) -> VO {
+  var o: VO; let p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0))[vi];
+  o.pos = vec4f(p, 0.0, 1.0); o.ndc = p; return o;
+}
+fn hgA(c: f32) -> f32 { let g = U.haze.y; let b = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / max(b * sqrt(b), 1e-4); }
+fn densAt(x: vec3f, t: f32) -> f32 {
+  let ax = pathC(x.z); let rr = length(x.xy - ax.xy);
+  return U.haze.x * 0.15 * (1.0 + U.haze.w * smoothstep(0.45, 1.0, rr)) * exp(-t * U.fog.w * 0.6);
+}
+@fragment fn fs(in: VO) -> @location(0) vec4f {
+  let rd = normalize(U.camF.xyz + U.camR.xyz * in.ndc.x * U.view.x + U.camU.xyz * in.ndc.y * U.view.y);
+  let ro = U.camPos.xyz;
+  // how far the ray runs before the wall (the tube near the camera, taken as straight)
+  let T0 = pathT(0.0);
+  let oP = ro - T0 * dot(ro, T0); let dP = rd - T0 * dot(rd, T0);
+  let qa = dot(dP, dP); let qb = 2.0 * dot(oP, dP); let qc = dot(oP, oP) - 1.05;
+  var t1 = U.win.y;
+  if (qa > 1e-5) { let disc = qb * qb - 4.0 * qa * qc; if (disc > 0.0) { t1 = min(t1, (-qb + sqrt(disc)) / (2.0 * qa)); } }
+  let n = 24; let jit = fract(sin(dot(in.pos.xy, vec2f(12.9898, 78.233))) * 43758.55);
+  var sum = vec3f(0.0); var tr = 1.0;
+  let nl = i32(U.light.x);
+  for (var k = 0; k < n; k++) {
+    let u = (f32(k) + jit) / f32(n); let t = t1 * u * u; let st = t1 * 2.0 * u / f32(n);      // steps close together near the eye, longer far off
+    let x = ro + rd * t;
+    let dens = densAt(x, t);
+    var li = vec3f(0.0);
+    for (var j = 0; j < nl; j++) {
+      let Lp = U.lpos[j]; let d = Lp.xyz - x; let dd = dot(d, d); let r2 = U.light.z * U.light.z * 0.6;
+      li += U.lcol[j].rgb * Lp.w * r2 / (r2 + 6.0 * dd) * hgA(dot(-normalize(d), -rd));
+    }
+    if (U.light.w > 0.001) {                                        // the headlamp's beam
+      let cone = smoothstep(0.6, 0.98, dot(rd, U.camF.xyz));
+      li += vec3f(1.0, 0.96, 0.9) * U.light.w * U.haze.z * cone / (1.0 + t * t * 0.3) * 0.8;
+    }
+    li += U.shkCol.rgb * shockAt(x.z) * U.shkP.y * 0.35;           // a shockwave lights the air it passes through
+    sum += li * dens * st * tr; tr *= exp(-dens * st * 0.5);
+  }
+  // flashing links: for each, the point where this ray passes closest to it; far ones are skipped, near ones sampled round that point
+  let nh = min(HZB.n, 32u);
+  if (nh > 0u) {
+    let rr = U.hazeG.z; let r2 = rr * rr; let cut = 3.0 * rr;
+    for (var j = 0u; j < nh; j++) {
+      let A4 = HZB.L[j * 3u]; let Aw = A4.xyz; let Bw = HZB.L[j * 3u + 1u].xyz; let ab = Bw - Aw; let la = length(ab);
+      if (la < 1e-5) { continue; }
+      let uu = ab / la; let w0 = ro - Aw; let bb = dot(rd, uu); let dd0 = dot(rd, w0); let ee = dot(uu, w0); let den = 1.0 - bb * bb;
+      var sl = clamp(select(ee, (ee - bb * dd0) / den, den > 1e-5), 0.0, la);
+      let tr0 = max(dot(Aw + uu * sl - ro, rd), 0.0);
+      sl = clamp(dot(ro + rd * tr0 - Aw, uu), 0.0, la);
+      let D = length(ro + rd * tr0 - (Aw + uu * sl));
+      if (D > cut) { continue; }
+      let sn = max(sqrt(max(den, 0.0)), 0.2); let span = min(cut / sn, 3.0 + la);
+      let ta = max(tr0 - span, 0.0); let tb = min(tr0 + span, t1); if (tb <= ta) { continue; }
+      let ns = 8; let st2 = (tb - ta) / f32(ns); let col = HZB.L[j * 3u + 2u].rgb;
+      for (var k = 0; k < ns; k++) {
+        let x = ro + rd * (ta + (f32(k) + jit) * st2);
+        let c = Aw + uu * clamp(dot(x - Aw, uu), 0.0, la); let d = c - x; let dd = dot(d, d);
+        sum += col * r2 / (r2 + 6.0 * dd) * hgA(dot(-normalize(d + vec3f(1e-6)), -rd)) * densAt(x, ta) * st2;
+      }
+    }
+  }
+  return vec4f(min(sum, vec3f(24.0)), 0.0);
+}
+// the half-size air, laid back over the frame: a soft tent hides its coarser pixels
+@group(1) @binding(0) var airTex: texture_2d<f32>;
+@group(1) @binding(1) var airSmp: sampler;
+struct VU { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex fn vsUp(@builtin(vertex_index) vi: u32) -> VU {
+  var o: VU; let p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0))[vi];
+  o.pos = vec4f(p, 0.0, 1.0); o.uv = p * vec2f(0.5, -0.5) + 0.5; return o;
+}
+@fragment fn fsUp(in: VU) -> @location(0) vec4f {
+  let t = 0.75 / vec2f(textureDimensions(airTex));
+  let S = textureSampleLevel(airTex, airSmp, in.uv, 0.0).rgb * 0.4 + (textureSampleLevel(airTex, airSmp, in.uv + t, 0.0).rgb + textureSampleLevel(airTex, airSmp, in.uv - t, 0.0).rgb
+    + textureSampleLevel(airTex, airSmp, in.uv + vec2f(t.x, -t.y), 0.0).rgb + textureSampleLevel(airTex, airSmp, in.uv + vec2f(-t.x, t.y), 0.0).rgb) * 0.15;
+  return vec4f(S * U.res.z, 0.0);
+}`;
+
+const POSTFX = `
+struct PU { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec4f, f: vec4f, g: vec4f, h: vec4f, i: vec4f, j: vec4f, k: vec4f, l: vec4f, m: vec4f, n: vec4f, o: vec4f, p: vec4f }
+@group(0) @binding(0) var<uniform> Q: PU;
+@group(0) @binding(1) var<uniform> PS: vec4f;
+@group(0) @binding(2) var smp: sampler;
+@group(0) @binding(3) var t0: texture_2d<f32>;
+@group(0) @binding(4) var t1: texture_2d<f32>;
+@group(0) @binding(5) var t2: texture_2d<f32>;
+@group(0) @binding(6) var t3: texture_2d<f32>;
+struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
+@vertex fn vs(@builtin(vertex_index) vi: u32) -> VO {
+  var o: VO; let p = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0))[vi];
+  o.pos = vec4f(p, 0.0, 1.0); o.uv = p * vec2f(0.5, -0.5) + 0.5; return o;
+}
+fn T0(p: vec2f) -> vec3f { return textureSampleLevel(t0, smp, p, 0.0).rgb; }
+fn T1(p: vec2f) -> vec3f { return textureSampleLevel(t1, smp, p, 0.0).rgb; }
+fn T2(p: vec2f) -> vec3f { return textureSampleLevel(t2, smp, p, 0.0).rgb; }
+fn safe3(c: vec3f) -> vec3f { return clamp(c, vec3f(0.0), vec3f(64.0)); }
+fn shoulderK(x: vec3f, k: f32) -> vec3f { let over = max(x - k, vec3f(0.0)); return min(x, vec3f(k)) + (1.0 - k) * (1.0 - exp(-over / (1.0 - k))); }
+fn hash3(p: vec3f) -> f32 { var p3 = fract(p * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+fn hash2(p: vec2f) -> f32 { return hash3(vec3f(p, 17.3)); }
+fn hueShift(c: vec3f, a: f32) -> vec3f {
+  let y = dot(c, vec3f(0.299, 0.587, 0.114)); let i = dot(c, vec3f(0.596, -0.274, -0.322)); let q = dot(c, vec3f(0.211, -0.523, 0.312));
+  let ca = cos(a); let sa = sin(a); let i2 = ca * i - sa * q; let q2 = sa * i + ca * q;
+  return max(vec3f(y + 0.956 * i2 + 0.621 * q2, y - 0.272 * i2 - 0.647 * q2, y - 1.106 * i2 + 1.703 * q2), vec3f(0.0));
+}
+// FEEDBACK: the last frame, moved and faded, laid back under this one.  Q.n: amount, zoom, turn, mode   Q.o: hue drift, shift x, y, colour spread   Q.b.y aspect
+@fragment fn fsFeedback(in: VO) -> @location(0) vec4f {
+  let cur = safe3(T0(in.uv));
+  let asp = vec2f(Q.b.y, 1.0);
+  var q = (in.uv - 0.5) * asp;
+  let cs = cos(Q.n.z); let sn = sin(Q.n.z);
+  if (Q.n.w > 2.5) {                                           // echo: fades toward black; whichever stands out more wins the pixel
+    q = vec2f(cs * q.x + sn * q.y, -sn * q.x + cs * q.y) * (1.0 - Q.n.y);
+    var prev: vec3f;
+    if (Q.o.w > 0.0001) { prev = vec3f(T1(q * (1.0 - Q.o.w) / asp + 0.5).r, T1(q / asp + 0.5).g, T1(q * (1.0 + Q.o.w) / asp + 0.5).b); }
+    else { prev = T1(q / asp + 0.5); }
+    prev = min(prev, vec3f(4.0));
+    let ed = abs(in.uv - 0.5) * 2.0;
+    let trail = prev * Q.n.x * (1.0 - 0.5 * smoothstep(0.45, 1.0, length(ed * ed)));
+    let lc = dot(cur, vec3f(0.3333)); let lt = dot(trail, vec3f(0.3333));
+    return vec4f(mix(trail, cur, smoothstep(-0.02, 0.02, lc - lt)), 1.0);
+  }
+  q = vec2f(cs * q.x - sn * q.y, sn * q.x + cs * q.y) / Q.n.y;
+  let puv = q / asp + 0.5 - Q.o.yz;
+  var pr = vec3f(0.0);
+  if (puv.x > 0.0 && puv.x < 1.0 && puv.y > 0.0 && puv.y < 1.0) { pr = min(safe3(T1(puv)), vec3f(16.0)); }
+  if (abs(Q.o.x) > 1e-4) { pr = hueShift(pr, Q.o.x); }
+  pr *= Q.n.x;
+  var c = cur;
+  if (Q.n.w < 0.5) { c = max(c, pr); }
+  else if (Q.n.w < 1.5) { c = max(c, shoulderK(min(c, vec3f(1.0)) + min(pr, vec3f(2.0)), 0.8)); }
+  else { c = max(c, 1.0 - (1.0 - min(c, vec3f(1.0))) * (1.0 - min(pr, vec3f(1.0)))); }
+  return vec4f(c, 1.0);
+}
+// BLOOM: bright parts (or everything, gently), halved down a chain and added back up.  PS: texel xy, threshold, natural
+@fragment fn fsBright(in: VO) -> @location(0) vec4f {
+  let t = PS.xy;
+  var c = (safe3(T0(in.uv + t * vec2f(-0.5, -0.5))) + safe3(T0(in.uv + t * vec2f(0.5, -0.5))) + safe3(T0(in.uv + t * vec2f(-0.5, 0.5))) + safe3(T0(in.uv + t * vec2f(0.5, 0.5)))) * 0.25;
+  if (PS.w > 0.5) { return vec4f(c, 1.0); }
+  let l = max(c.r, max(c.g, c.b));
+  return vec4f(c * smoothstep(PS.z, PS.z + 0.35, l), 1.0);
+}
+@fragment fn fsDown(in: VO) -> @location(0) vec4f {
+  let t = PS.xy;
+  return vec4f((T0(in.uv + t * vec2f(-1.0, -1.0)) + T0(in.uv + t * vec2f(1.0, -1.0)) + T0(in.uv + t * vec2f(-1.0, 1.0)) + T0(in.uv + t * vec2f(1.0, 1.0))) * 0.25, 1.0);
+}
+@fragment fn fsUp(in: VO) -> @location(0) vec4f {                 // PS: texel of the smaller level, spread
+  let t = PS.xy;
+  var u = T1(in.uv) * 4.0;
+  u += (T1(in.uv + t * vec2f(-1.0, 0.0)) + T1(in.uv + t * vec2f(1.0, 0.0)) + T1(in.uv + t * vec2f(0.0, -1.0)) + T1(in.uv + t * vec2f(0.0, 1.0))) * 2.0;
+  u += T1(in.uv + t * vec2f(-1.0, -1.0)) + T1(in.uv + t * vec2f(1.0, -1.0)) + T1(in.uv + t * vec2f(-1.0, 1.0)) + T1(in.uv + t * vec2f(1.0, 1.0));
+  return vec4f(T0(in.uv) + u / 16.0 * PS.z, 1.0);
+}
+// ANAMORPHIC STREAKS: keep only the brightest light, then smear it along one axis.  PS: step xy, threshold (<0: none)
+fn tapS(uv: vec2f) -> vec3f { let c = T0(uv); if (PS.z < 0.0) { return c; } let l = max(c.r, max(c.g, c.b)); return c * max(l - PS.z, 0.0) / max(l, 1e-5); }
+@fragment fn fsStreak(in: VO) -> @location(0) vec4f {
+  let d = PS.xy;
+  var c = tapS(in.uv) * 0.16;
+  c += (tapS(in.uv + d) + tapS(in.uv - d)) * 0.15;
+  c += (tapS(in.uv + d * 2.0) + tapS(in.uv - d * 2.0)) * 0.12;
+  c += (tapS(in.uv + d * 3.0) + tapS(in.uv - d * 3.0)) * 0.09;
+  c += (tapS(in.uv + d * 4.0) + tapS(in.uv - d * 4.0)) * 0.06;
+  return vec4f(c, 1.0);
+}
+// EYE ADAPTATION: the frame's mean brightness, followed slowly.  PS.z: how far to follow this frame
+@fragment fn fsAdapt(in: VO) -> @location(0) vec4f {
+  var s = 0.0;
+  for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) { let c = T0((vec2f(f32(x), f32(y)) + 0.5) / 4.0); s += dot(c, vec3f(0.2126, 0.7152, 0.0722)); } }
+  s /= 16.0;
+  let prev = textureLoad(t1, vec2i(0, 0), 0).r;
+  return vec4f(select(mix(prev, s, PS.z), s, prev <= 0.0), 0.0, 0.0, 1.0);
+}
+// THE FINISH
+fn scene(uv: vec2f) -> vec3f { return min(max(T0(uv), vec3f(0.0)), vec3f(64.0)) + T1(uv) * Q.a.y; }
+@fragment fn fsFinal(in: VO) -> @location(0) vec4f {
+  let film = Q.d.w > 0.5;
+  let asp = vec2f(Q.b.y, 1.0); let scr = in.uv - 0.5;
+  var ctr = scr * 0.994; let wr = Q.m.z;                          // gate weave: the whole frame floats a pixel or two
+  ctr = vec2f(ctr.x - ctr.y * wr / Q.b.y, ctr.y + ctr.x * wr * Q.b.y) + Q.m.xy;
+  { let an = asp / length(asp); let r2 = dot(ctr * an, ctr * an) * 4.0; let k = Q.c.w;      // lens distortion pinned at the corners
+    if (k >= 0.0) { ctr *= 1.0 + k * (r2 - 1.0); } else { ctr *= 1.0 + k * r2; } }
+  var uv = ctr + 0.5;
+  var refr = vec2f(0.0);
+  if (abs(Q.h.x) > 0.0005) {                                      // refraction: a glass lens in the middle of the frame
+    let rq = (uv - 0.5) * asp; let rr = length(rq) / max(Q.h.y, 0.02); let g = exp(-rr * rr);
+    let dirq = rq / max(length(rq), 1e-5) / asp;
+    uv -= (uv - 0.5) * Q.h.x * g * 0.8;
+    uv += dirq * Q.h.x * 0.03 * sin(rr * 9.0) * g;
+    refr = dirq * Q.h.x * Q.h.z * 0.07 * rr * g;
+  }
+  let rd = in.uv - 0.5; let rda = rd * asp; let r2d = dot(rda, rda);
+  // one offset field drives the split: a direction across the frame, a radial part, the flight's own speed, the lens's aberration
+  let off = Q.f.xy + ctr * 2.0 * (Q.f.z + Q.f.w) + refr + rd * (Q.g.x * r2d);
+  var c: vec3f;
+  if (dot(off, off) > 1e-9) {
+    if (film) {
+      let a = scene(uv + off); let m = scene(uv); let b = scene(uv - off); let a2 = scene(uv + off * 0.5); let b2 = scene(uv - off * 0.5);
+      c = vec3f(a.r * 0.6 + a2.r * 0.4, (a2.g + b2.g) * 0.2 + m.g * 0.6, b.b * 0.6 + b2.b * 0.4);
+    } else {
+      c = vec3f(0.0); var ws = vec3f(0.0); let dth = hash2(in.pos.xy);
+      for (var i = 0; i < 7; i++) {
+        let t = (f32(i) + dth) / 7.0; let w = max(vec3f(0.0), 1.0 - abs(t - vec3f(0.0, 0.5, 1.0)) * 2.0);
+        c += scene(uv + off * (1.0 - 2.0 * t)) * w; ws += w;
+      }
+      c = c / max(ws, vec3f(1e-3));
+    }
+  } else { c = scene(uv); }
+  if (Q.g.y > 0.001) {                                            // bright highlights bleed a purple edge outward, a faint green one inward
+    let e = Q.g.y * smoothstep(0.02, 0.5, r2d);
+    c += T1(in.uv - rd * 0.03) * vec3f(0.5, 0.08, 0.85) * e * Q.a.y + T1(in.uv + rd * 0.02) * vec3f(0.04, 0.4, 0.2) * e * Q.a.y;
+  }
+  { let bl = T1(uv); let lum = dot(bl, vec3f(0.3, 0.5, 0.2)); c += Q.d.rgb * max(lum - Q.b.w * 0.4, 0.0) * Q.b.z * 2.5; }   // halation
+  c += T2(uv) * Q.e.rgb * Q.e.a;                                  // anamorphic streaks
+  if (Q.i.z > 0.0) {                                              // light leak from one edge
+    let ld = Q.i.xy; let lp = scr * asp / max(Q.b.y, 1.0);
+    let t = clamp(dot(lp, ld) + 0.5, 0.0, 1.0); let side = dot(lp, vec2f(-ld.y, ld.x));
+    let g = pow(t, 3.4) * (0.6 + 0.4 * sin(side * 5.0 + Q.i.w * 0.35) * sin(side * 2.3 - Q.i.w * 0.21 + 1.7));
+    c += mix(Q.j.rgb, mix(Q.j.rgb, vec3f(1.0, 0.8, 0.55), 0.65), smoothstep(0.6, 1.0, t)) * g * Q.i.z * 0.6;
+  }
+  if (Q.k.x > 0.001) {                                            // stripes: a fine grating, bent by bright areas, beating against a second
+    let fc = in.pos.xy / Q.l.w; let lm = dot(c, vec3f(0.3333));
+    let ph = fc.x * 6.2832 / Q.k.y + lm * Q.k.w * 10.0 + Q.l.z * Q.l.x * 3.0; let s1 = 0.5 + 0.5 * cos(ph);
+    let ph2 = (fc.x * (1.0 + 0.045 * Q.k.z) + fc.y * 0.02 * Q.k.z) * 6.2832 / Q.k.y + lm * Q.k.w * 7.0 - Q.l.z * Q.l.x * 1.7; let s2 = 0.5 + 0.5 * cos(ph2);
+    let st = mix(s1, s1 * s2 * 2.0, Q.k.z);
+    let pm = 0.5 + 0.5 * sin(in.uv.x * 5.0 + Q.l.z * 0.17 + 2.0 * sin(in.uv.y * 4.0 - Q.l.z * 0.11)) * sin(in.uv.y * 3.3 + Q.l.z * 0.13 + 1.5 * cos(in.uv.x * 2.7));
+    c *= mix(1.0, st * 1.75, Q.k.x * mix(1.0, smoothstep(0.35, 0.7, pm), Q.l.y));
+  }
+  if (Q.j.w > 0.001) {                                            // eye adaptation: a bright flash dims everything for a moment, darkness slowly opens up
+    let lum = textureLoad(t3, vec2i(0, 0), 0).r;
+    if (lum > 0.0) { c *= pow(clamp(0.22 / lum, 0.25, 2.5), Q.j.w); }
+  }
+  if (film) {
+    c = 1.0 - exp(-max(c, vec3f(0.0)) * Q.a.x);
+    let q = scr * vec2f(min(Q.b.y, 1.6), 1.0);
+    let v = 1.0 - Q.a.z * smoothstep(0.25, 0.95, length(q));
+    c = pow(c * v, vec3f(1.0 / 2.2));
+    c += (hash3(vec3f(in.pos.xy, floor(Q.b.x * 60.0) % 97.0)) - 0.5) * Q.a.w;
+    return vec4f(c, 1.0);
+  }
+  if (Q.a.w > 0.001) {
+    let n = hash2(in.pos.xy + fract(Q.b.x * 7.3) * 311.0) + hash2(in.pos.xy * 0.5 + fract(Q.b.x * 3.1) * 173.0) - 1.0;
+    c *= 1.0 + Q.a.w * n * 0.9;
+  }
+  if (Q.a.z > 0.001) { c = c * clamp(1.0 - Q.a.z * smoothstep(0.15, 0.75, r2d), 0.0, 1.0); }
+  c *= Q.a.x;
+  if (Q.g.w > 0.5) {                                              // filmic: brightness rolls off smoothly, the brightest colours bleach toward white
+    let lum = dot(max(c, vec3f(0.0)), vec3f(0.2126, 0.7152, 0.0722));
+    let tl = (lum * (2.51 * lum + 0.03)) / (lum * (2.43 * lum + 0.59) + 0.14);
+    var cf = max(c, vec3f(0.0)) * (tl / max(lum, 1e-4));
+    let mx = max(cf.r, max(cf.g, cf.b));
+    cf = mix(cf / max(mx, 1.0), vec3f(1.0), clamp((mx - 1.0) * 0.35, 0.0, 1.0));
+    return vec4f(pow(cf, vec3f(1.0 / 2.2)), 1.0);
+  }
+  return vec4f(pow(clamp(shoulderK(max(c, vec3f(0.0)), Q.h.w), vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2)), 1.0);
+}`;
+
+// ---------------------------------------------------------------- small maths
+const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+  dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; } };
+const hex = (h) => { const n = parseInt(h.slice(1), 16); const s = (x) => Math.pow(x / 255, 2.2); return [s((n >> 16) & 255), s((n >> 8) & 255), s(n & 255)]; };
+function mul4(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+const PALS = { ember: ['#ff7a2e', '#ffb35c', '#ff4a1c', '#ffd08a'], ice: ['#7fc3ff', '#b9e4ff', '#5a8cff', '#e6f6ff'], neon: ['#ff3fa4', '#3ff2e6', '#9b5cff', '#ffe14a'],
+  white: ['#fff4e6', '#e9f0ff', '#ffffff', '#f6eee0'], mixed: ['#ff7a2e', '#7fc3ff', '#ff3fa4', '#e8f0ff'] };
+
+// ---------------------------------------------------------------- panel
+let V = Object.assign({}, DEF);
+let panel = null, rowsEl = {};
+const TABS_OF = [['flight', 'Flight', ['Flight', 'Path', 'Pointer', 'Shockwaves']], ['wall', 'Wall', ['Placement', 'Particles', 'Flow', 'Breathing', 'Rings & bands', 'Smoke & dust']],
+  ['light', 'Light', ['Colour', 'Lights', 'Haze']], ['network', 'Network', ['Network', 'Appearance', 'Waves & flashes']],
+  ['post', 'Post', ['Bloom', 'Depth of field', 'Lens', 'Colour split', 'Film', 'Feedback', 'Stripes', 'Performance']]];
+function fmtOf(step) { return (v) => (step >= 1 ? String(Math.round(v)) : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(step < 0.01 ? 3 : 2)); }
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); if (paused) panel.status('Paused'); }
+function rowDef(t) {
+  const [k, label] = t;
+  if (t[2] === 'select') return { k, type: 'chips', label, value: t[3], options: t[4], tip: t[5] };
+  if (t[2] === 'color') return { k, type: 'color', label, value: t[3] };
+  return { k, label, min: t[2], max: t[3], step: t[4], value: t[5], tip: t[6], format: fmtOf(t[4]) };
+}
+function buildPanel() {
+  const byName = {}; for (const g of GROUPS) byName[g.name] = g;
+  const tabs = TABS_OF.map(([id, name, gs]) => ({ id, name, groups: gs.map((n) => { const g = byName[n];
+    return { name: g.name, rows: (g.note ? [{ type: 'note', text: g.note }] : []).concat(g.rows.map(rowDef)) }; }) }));
+  panel = createPanel({
+    title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks',
+    presets: Object.keys(PRESETS).map((name) => ({ name, desc: PRESET_DESC[name] || '', values: PRESETS[name] })),
+    shortcuts: { ' ': { label: 'Pause', run: () => togglePause() }, s: { label: 'Shockwave', run: () => fireShock() } },
+    bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|', { label: 'Shockwave', run: () => fireShock(), key: 'S' }],
+    isPaused: () => paused,
+  });
+  V = panel.values;
+  panel.on('change', (k) => { if (k === 'count' || k === 'netn') needAlloc = true; if (k === 'lcount' || k === 'lpal') placeLights(); moot(); });
+  panel.on('preset', () => { needAlloc = true; placeLights(); moot(); });
+  panel.element.querySelectorAll('.ctl-row[data-k]').forEach((row) => (rowsEl[row.dataset.k] = row));
+  { /* Show all: controls that can do nothing right now are hidden; this brings them back, greyed, with the reason on hover */
+    const head = panel.element.querySelector('.ctl-head'), keys = head && head.querySelector('.ctl-keys');
+    if (head) {
+      const b = document.createElement('button'); b.className = 'ctl-icon ctl-showall'; b.title = 'Show all controls, including those that can do nothing right now';
+      b.setAttribute('aria-label', 'Show all controls');
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+      let on = false; try { on = localStorage.getItem('confluence-showall') === '1'; } catch (e) {}
+      const set = (v) => { on = v; panel.element.classList.toggle('show-all', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); try { localStorage.setItem('confluence-showall', on ? '1' : '0'); } catch (e) {} };
+      b.addEventListener('click', () => set(!on)); set(on);
+      head.insertBefore(b, keys || null);
+    }
+  }
+  /* Export saves the settings as a .json file: on the published page through its downloads capability (the viewer confirms),
+     in the downloaded engine as an ordinary download; Copy JSON puts the same text on the clipboard */
+  {
+    const btn = [...panel.element.querySelectorAll('button')].find((b) => b.textContent === 'Export JSON');
+    if (btn) {
+      const nb = btn.cloneNode(true); btn.replaceWith(nb);
+      const cb = nb.cloneNode(true); cb.textContent = 'Copy JSON'; nb.after(cb);
+      const note = nb.closest('.ctl-inner').querySelector('.ctl-note');
+      const json = () => JSON.stringify({ format: 'ctl-panel', version: 1, storageKey: 'confluence-tunnel-4', values: panel.snapshot(), lfos: panel.lfos() }, null, 2);
+      const say = (t) => { if (note) note.textContent = t; };
+      const copy = async (text) => {
+        try { await navigator.clipboard.writeText(text); say('Copied. Paste it into a .json file; Import reads it back here, and or paste it into the chat.'); }
+        catch (e) { let ta = nb.closest('.ctl-inner').querySelector('textarea'); if (!ta) { ta = document.createElement('textarea'); ta.className = 'ctl-field'; ta.rows = 5; ta.id = 'settings-json'; nb.closest('.ctl-inner').appendChild(ta); }
+          ta.value = text; ta.focus(); ta.select(); say('Copying was blocked here: the JSON is selected below, copy it by hand.'); }
+      };
+      const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()); };
+      nb.addEventListener('click', async () => {
+        const text = json(), filename = 'confluence-tunnel-' + stamp() + '.json';
+        const dl = window.claude && window.claude.use ? await window.claude.use('downloads').catch(() => null) : null;
+        if (dl) {
+          try { await dl.save({ filename, data: text }); say('Saved ' + filename + '.'); }
+          catch (e) { if (e && e.code === 'declined') say('Not saved.'); else if (e && e.code === 'rate_limited') say('A save is already waiting for you to confirm.'); else copy(text); }
+          return;
+        }
+        try {
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = filename;
+          document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); say('Saved ' + filename + ' to your downloads.');
+        } catch (e) { copy(text); }
+      });
+      // the settings, always written out in a box under the buttons: tap Copy JSON, or select the text and copy it by hand
+      const inner = nb.closest('.ctl-inner');
+      const ta = document.createElement('textarea'); ta.className = 'ctl-field'; ta.rows = 6; ta.readOnly = true; ta.spellcheck = false;
+      ta.style.cssText = 'width:100%;margin-top:8px;font:11px/1.35 ui-monospace,Menlo,monospace;resize:vertical';
+      inner.appendChild(ta);
+      let tmr = 0; const fill = () => { ta.value = json(); };
+      fill(); panel.on('change', () => { clearTimeout(tmr); tmr = setTimeout(fill, 250); }); panel.on('preset', () => setTimeout(fill, 50));
+      ta.addEventListener('focus', () => ta.select());
+      cb.replaceWith(cb.cloneNode(true));
+      const copyBtn = [...inner.querySelectorAll('button')].find((b) => b.textContent === 'Copy JSON');
+      copyBtn.addEventListener('click', () => {
+        fill(); ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+        let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(() => say('Copied. Paste it into the chat.'), () => {});
+        say(ok ? 'Copied. Paste it into the chat.' : 'The text below is selected: copy it (⌘C, or long-press → Copy).');
+      });
+      const g = inner.closest('.ctl-group'), gh = g && g.querySelector('.ctl-ghead');
+      if (gh && gh.getAttribute('aria-expanded') !== 'true') gh.click();     // open, so the box is in sight
+    }
+  }
+  moot();
+}
+// only what can act shows; the rest hides (or greys, with Show all), with the reason on hover
+function moot() {
+  if (!panel) return;
+  const why = {}; const off = (ks, m) => ks.forEach((k) => (why[k] = why[k] || m));
+  if (V.place === 'lattice') off(['bands', 'bandk', 'bandsp', 'bandn'], 'Only for Free placement: on the lattice every speck keeps its own vertex.');
+  else off(['segs', 'jitter', 'ringshift', 'twist', 'clump', 'clumpsize', 'gaps'], 'Only for Lattice placement.');
+  if (V.clump < 0.001) off(['clumpsize'], 'Clumps is off.');
+  if (V.bands === 'none') off(['bandk', 'bandsp', 'bandn'], 'Pick a pattern first.');
+  if (V.bands === 'ribs') off(['bandn'], 'Rings have no arms or stripes.');
+  if (V.bands === 'stripes') off(['bandsp'], 'Stripes run the length of the tube: they have no spacing along it.');
+  if (V.wind < 0.001) off(['windlen'], 'Winding is off: the tunnel is straight.');
+  if (V.breath < 0.001) off(['breathlen', 'breathspd'], 'Swell is off.');
+  if (V.thick < 0.001) off(['smokedrift'], 'Wall depth is 0: a thin skin, nothing to drift.');
+  if (V.dust < 0.001) off(['dustdrift'], 'No dust inside.');
+  if (V.turb < 0.001) off(['turbsc'], 'Turbulence is off.');
+  if (+V.lcount < 1) off(['lint', 'lrad', 'lspeed', 'lorbit', 'lpal'], 'No lights.');
+  if (+V.lcount < 1 && V.lamp < 0.001) off(['haze'], 'No lights and no headlamp: nothing lights the haze.');
+  if (V.lamp < 0.001 || V.haze < 0.001) off(['lamphaze'], 'Needs both Headlamp and Haze.');
+  if (V.endglow < 0.001) off(['endCol'], 'Far glow is off.');
+  if (V.streak < 0.001) off(['streakmax', 'rgbsplit'], 'Motion streaks are off: the split runs along them.');
+  if (V.bloom < 0.001) off(['glowstyle', 'bthresh', 'bradius'], 'Bloom is off.');
+  if (V.glowstyle === 'natural') off(['bthresh'], 'Everything glows: there is no threshold.');
+  if (V.adapt < 0.001) off(['adaptsp'], 'Eye adaptation is off.');
+  if (V.aberr < 0.001 || V.bloom < 0.001) off(['cafringe'], 'Needs both Lens aberration and Bloom.');
+  if (V.fsplit < 0.001) off(['fsplitrad', 'fsplitang'], 'Frame split is off.');
+  if (V.fsplitrad > 0.999) off(['fsplitang'], 'A fully radial split has no direction.');
+  if (Math.abs(V.frefr) < 0.001) off(['frefrrad', 'frefrdisp'], 'Refraction is off.');
+  if (V.tone === 'film') off(['tonecurve'], 'Only for Digital.');
+  if (V.fhal < 0.001) off(['fhalthr', 'fhalCol'], 'Halation is off.');
+  if (V.fstreak < 0.001) off(['fstreakthr', 'fstreaklen', 'fstreakang', 'fstreakCol'], 'Streaks are off.');
+  if (V.fleak < 0.001 && V.fleakbase < 0.001) off(['fleakang', 'fleakCol'], 'No leak.');
+  if (V.fleak < 0.001 && V.fleakbase > 0.001) {}
+  if (V.fb < 0.001) off(['fbmode', 'fbzoom', 'fbrot', 'fbx', 'fby', 'fbhue', 'fbspread'], 'Feedback is off.');
+  if (+V.fbmode === 3) off(['fbx', 'fby', 'fbhue'], 'Echo does not drift or shift colour.'); else off(['fbspread'], 'Only for Echo.');
+  if (V.stripes < 0.001) off(['stperiod', 'moire', 'stbend', 'stpatch', 'stspeed'], 'Stripes are off.');
+  if (V.dof < 0.001) off(['fauto', 'focus', 'fband', 'bokeh', 'bokblades', 'bokrim', 'bokrot'], 'Depth of field is off.');
+  if (V.fauto === 'pointer') off(['focus'], 'The focus follows the pointer.');
+  if (V.bokeh !== 'on') off(['bokblades', 'bokrim', 'bokrot'], 'Only with Lens aperture.');
+  if (V.haze < 0.001) off(['hazeglint', 'hazeflash', 'hazesize', 'hazeg', 'hazewall'], 'Haze is off.');
+  if (V.glint < 0.001) off(['hazeglint'], 'Glints are off.');
+  if (V.net < 0.001 || V.netflash < 0.001) off(['hazeflash'], 'No links are flashing (Network → Waves & flashes).');
+  if (V.glint < 0.001) off(['glintsharp'], 'Glints are off.');
+  if (V.net < 0.001) off(['netn', 'netd', 'netk', 'netw', 'netdot', 'netdepth', 'netcolmode', 'netCol', 'netwave', 'netwavesp', 'netwaven', 'netwavesharp', 'netflash', 'netflashp', 'netflashg', 'netflashd'], 'Links are off: raise Links first.');
+  if (V.net < 0.001) off(['netjoin', 'netspread', 'netalong', 'netalongvar', 'netcore'], 'Links are off: raise Links first.');
+  if (V.place !== 'lattice') off(['netjoin'], 'Free specks have no mesh: links always go to the nearest.');
+  if (V.place !== 'lattice' || V.netjoin !== 'across') off(['netspread', 'netalong', 'netalongvar', 'netcore'], 'Only for links Across the tube (on the Lattice).');
+  if (V.place === 'lattice' && V.netjoin !== 'nearest') off(['netd'], 'Fixed partners show at any distance.');
+  if (V.netcolmode === 'particles' || V.netcolmode === 'rainbow') off(['netCol'], 'The colour comes from elsewhere.');
+  if (V.netwave < 0.001) off(['netwaverun', 'netwavesp', 'netwavelen', 'netwaven', 'netwavesharp'], 'Waves are off.');
+  if (V.netwaverun === 'link') off(['netwavelen'], 'Along each link, waves are counted per link.'); else off(['netwaven'], 'Only for waves along each link.');
+  if (V.shkmode === 'off' && V.shkclick !== 'on') off(['shk', 'shkevery', 'shkbeats', 'shkspeed', 'shkdir', 'shkwidth', 'shklift', 'shkglow', 'shkCol'], 'Pick how shockwaves are fired.');
+  if (V.shkmode !== 'timer') off(['shkevery'], 'Only when fired by the timer.');
+  if (V.shkmode !== 'beat') off(['shkbeats'], 'Only when fired on the beat.');
+  if (V.netflash < 0.001) off(['netflashp', 'netflashg', 'netflashd'], 'Flash rate is 0.');
+  if (V.pmode === 'off' || V.pmode === 'shield') off(['steer'], 'The pointer does not steer.');
+  if (V.pmode === 'off' || V.pmode === 'steer') off(['shsize', 'shdist', 'shfirm', 'shember'], 'The pointer has no shield.');
+  if (V.accent < 0.001 && V.colmode === 'random') off(['colB'], 'Accent share is 0.');
+  for (const k in rowsEl) { const r = rowsEl[k], m = why[k]; r.classList.toggle('is-moot', !!m); if (m) r.title = 'No effect right now. ' + m; else r.removeAttribute('title'); }
+  panel.element.querySelectorAll('.ctl-group').forEach((g) => {
+    const rs = g.querySelectorAll('.ctl-row[data-k]'); let live = 0; rs.forEach((r) => { if (!r.classList.contains('is-moot')) live++; });
+    g.classList.toggle('is-empty', rs.length > 0 && live === 0);
+  });
+}
+const PRESET_DESC = {
+  'Vortex': 'A silver tube of specks on a cylinder mesh, swirling past with glints and streaks.',
+  'Drift': 'Free specks in warm light: slow rings, embers of colour, a glow far ahead.',
+  'Rings': 'Specks gathered into ribs you rush through.',
+  'Spiral': 'Arms of specks wound round the tube, in neon light.',
+  'Smoke': 'A deep, soft, smoky lining lit by embers.',
+  'Wormhole': 'Fast, twisting, striped, with a light at the end.',
+  'Constellation': 'Specks linked into a web.',
+};
+const PANEL = { set: (k, v) => panel.set(k, v), applyPreset: (n) => panel.applyPreset(n), hide: () => panel.hide(), get values() { return V; } };
+
+// ---------------------------------------------------------------- engine
+let airTex = null, linSmp, FXT = null, fbIdx = 0, fbWas = false, adIdx = 0, psPool = [], psN = 0, leakT = -99, leakAng = 0, device, ctx, fmtC, uniBuf, uni = new Float32Array(UNI_FLOATS), postBuf;
+let pipes = {}, bufs = {}, bgs = {}, hdrTex, hdrView, needAlloc = true, N = 0, NN = 0;
+let inflight = 0, OFFS = false, finalTex = null, paused = false, sCam = 0, tNow = 0, frames = 0, errors = [];
+const lights = []; let lastT = 0;
+const ptr = { x: 0, y: 0, in: false, sx: 0, sy: 0 };
+const errEl = document.getElementById('error');
+
+function placeLights() {
+  lights.length = 0; const n = Math.round(V.lcount); const pal = PALS[V.lpal] || PALS.ember;
+  const span = (V.depth || 36) + 2;
+  for (let j = 0; j < n; j++) lights.push({ s: -2 + span * (j + Math.random() * 0.6) / Math.max(n, 1), th: Math.random() * TAU, w: (Math.random() - 0.5) * 1.4, col: hex(pal[j % pal.length]), k: 0.6 + Math.random() * 0.8, fl: Math.random() * 10 });
+}
+
+async function init() {
+  if (!navigator.gpu) throw new Error('This piece needs WebGPU (Chrome, Edge, or Safari 18+).');
+  const ad = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!ad) throw new Error('No WebGPU adapter found.');
+  window.__gpuKeep = [navigator.gpu, ad];
+  device = await ad.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: Math.min(ad.limits.maxStorageBufferBindingSize, 1 << 30), maxBufferSize: Math.min(ad.limits.maxBufferSize, 1 << 30) } });
+  device.lost.then((i) => { errors.push('device lost: ' + i.message); console.error('device lost', i.message); });
+  device.addEventListener('uncapturederror', (e) => { errors.push(e.error.message); console.error(e.error.message); });
+  const cv = document.getElementById('c'); fmtC = navigator.gpu.getPreferredCanvasFormat();
+  OFFS = !!(window.__CONF_DEBUG && window.__CONF_DEBUG.offscreen);      // (tests: render into a texture that can be read back)
+  if (!OFFS) { ctx = cv.getContext('webgpu'); ctx.configure({ device, format: fmtC, alphaMode: 'opaque' }); }
+  uniBuf = device.createBuffer({ size: UNI_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const mod = (code, label) => { const m = device.createShaderModule({ code, label }); m.getCompilationInfo().then((i) => { for (const x of i.messages) if (x.type === 'error') { errors.push(label + ': ' + x.message + ' @' + x.lineNum); console.error(label, x.message, x.lineNum); } }); return m; };
+  const sim = mod(SIM, 'sim'), draw = mod(DRAW, 'draw'), lines = mod(LINES, 'lines'), net = mod(NET, 'net'), haze = mod(HAZE, 'haze'), post = mod(POSTFX, 'post');
+  const add = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
+  pipes.sim = device.createComputePipeline({ layout: 'auto', compute: { module: sim, entryPoint: 'main' } });
+  pipes.insert = device.createComputePipeline({ layout: 'auto', compute: { module: net, entryPoint: 'insert' } });
+  pipes.link = device.createComputePipeline({ layout: 'auto', compute: { module: net, entryPoint: 'link' } });
+  pipes.draw = device.createRenderPipeline({ layout: 'auto', vertex: { module: draw, entryPoint: 'vs' }, fragment: { module: draw, entryPoint: 'fs', targets: [{ format: 'rgba16float', blend: add }] }, primitive: { topology: 'triangle-strip' } });
+  const addA = { color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } };
+  const overA = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' }, alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' } };
+  pipes.lines = device.createRenderPipeline({ layout: 'auto', vertex: { module: lines, entryPoint: 'vs' }, fragment: { module: lines, entryPoint: 'fs', targets: [{ format: 'rgba16float', blend: addA }] }, primitive: { topology: 'triangle-strip' } });
+  pipes.linesSolid = device.createRenderPipeline({ layout: pipes.lines.getBindGroupLayout ? 'auto' : 'auto', vertex: { module: lines, entryPoint: 'vs' }, fragment: { module: lines, entryPoint: 'fs', targets: [{ format: 'rgba16float', blend: overA }] }, primitive: { topology: 'triangle-strip' } });
+  const air = mod(AIR, 'air');
+  pipes.air = device.createRenderPipeline({ layout: 'auto', vertex: { module: air, entryPoint: 'vs' }, fragment: { module: air, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] } });
+  pipes.airUp = device.createRenderPipeline({ layout: 'auto', vertex: { module: air, entryPoint: 'vsUp' }, fragment: { module: air, entryPoint: 'fsUp', targets: [{ format: 'rgba16float', blend: add }] } });
+  pipes.flashList = device.createComputePipeline({ layout: 'auto', compute: { module: net, entryPoint: 'flashList' } });
+  bufs.hz = device.createBuffer({ size: 16 + 96 * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  pipes.haze = device.createRenderPipeline({ layout: 'auto', vertex: { module: haze, entryPoint: 'vs' }, fragment: { module: haze, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] } });
+  const halo = mod(HALO, 'halo');
+  pipes.hGlint = device.createRenderPipeline({ layout: 'auto', vertex: { module: halo, entryPoint: 'vsGlint' }, fragment: { module: halo, entryPoint: 'fs', targets: [{ format: 'rgba16float', blend: add }] }, primitive: { topology: 'triangle-strip' } });
+  pipes.hFlashUnused = 0 && device.createRenderPipeline({ layout: 'auto', vertex: { module: halo, entryPoint: 'vsFlash' }, fragment: { module: halo, entryPoint: 'fs', targets: [{ format: 'rgba16float', blend: add }] }, primitive: { topology: 'triangle-strip' } });
+  linSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+  const pp = (entry, format) => device.createRenderPipeline({ layout: fxLayout, vertex: { module: post, entryPoint: 'vs' }, fragment: { module: post, entryPoint: entry, targets: [{ format }] } });
+  const fxBGL = device.createBindGroupLayout({ entries: [
+    { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } }, { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+    { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+    ...[3, 4, 5, 6].map((b) => ({ binding: b, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } }))] });
+  const fxLayout = device.createPipelineLayout({ bindGroupLayouts: [fxBGL] }); pipes.fxBGL = fxBGL;
+  pipes.fb = pp('fsFeedback', 'rgba16float'); pipes.bright = pp('fsBright', 'rgba16float'); pipes.down = pp('fsDown', 'rgba16float'); pipes.up = pp('fsUp', 'rgba16float');
+  pipes.streak = pp('fsStreak', 'rgba16float'); pipes.adapt = pp('fsAdapt', 'rgba16float');
+  pipes.post = pp('fsFinal', fmtC); pipes.postCap = pp('fsFinal', 'rgba8unorm');
+  bufs.pq = device.createBuffer({ size: 16 * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  psPool = Array.from({ length: 24 }, () => device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+  bufs.hc = device.createBuffer({ size: (1 << 18) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  bufs.hs = device.createBuffer({ size: (1 << 18) * 8 * 4, usage: GPUBufferUsage.STORAGE });
+  bgs.haze = device.createBindGroup({ layout: pipes.haze.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniBuf } }] });
+  const pm = (e) => { const r = cv.getBoundingClientRect(); ptr.x = ((e.clientX - r.left) / r.width) * 2 - 1; ptr.y = 1 - ((e.clientY - r.top) / r.height) * 2; ptr.in = true; };
+  cv.addEventListener('pointermove', pm); cv.addEventListener('pointerdown', (e) => { pm(e); if (V.shkmode === 'click' || V.shkclick === 'on') fireShock(); }); cv.addEventListener('pointerleave', () => (ptr.in = false));
+}
+
+function alloc() {
+  N = Math.round(V.count); NN = Math.min(N, Math.round(V.netn));
+  for (const k of ['ps', 'rs', 'lk']) if (bufs[k]) bufs[k].destroy();
+  const back = 2, ahead = V.depth, Ltot = back + ahead;
+  const d = new Float32Array(N * 16);
+  for (let i = 0; i < N; i++) {
+    const o = i * 16;
+    d[o] = -back + Math.random() * Ltot; d[o + 1] = Math.random() * TAU; d[o + 2] = 0; d[o + 3] = 0;
+    d[o + 8] = Math.random(); d[o + 9] = Math.random(); d[o + 10] = Math.random(); d[o + 11] = Math.sqrt(Math.random()) * 0.92;
+  }
+  bufs.ps = device.createBuffer({ size: d.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(bufs.ps, 0, d);
+  bufs.rs = device.createBuffer({ size: N * 48, usage: GPUBufferUsage.STORAGE });
+  bufs.lk = device.createBuffer({ size: Math.max(NN, 1) * 3 * 8, usage: GPUBufferUsage.STORAGE });
+  const U = { binding: 0, resource: { buffer: uniBuf } };
+  bgs.sim = device.createBindGroup({ layout: pipes.sim.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.ps } }, { binding: 2, resource: { buffer: bufs.rs } }] });
+  bgs.draw = device.createBindGroup({ layout: pipes.draw.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.rs } }] });
+  bgs.hGlint = device.createBindGroup({ layout: pipes.hGlint.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.rs } }] });
+  bgs.flashList = device.createBindGroup({ layout: pipes.flashList.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.rs } }, { binding: 4, resource: { buffer: bufs.lk } }, { binding: 5, resource: { buffer: bufs.hz } }] });
+  bgs.air = device.createBindGroup({ layout: pipes.air.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.hz } }] });
+  bgs.airUp0 = device.createBindGroup({ layout: pipes.airUp.getBindGroupLayout(0), entries: [U] });
+  bgs.linesSolid = device.createBindGroup({ layout: pipes.linesSolid.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.rs } }, { binding: 2, resource: { buffer: bufs.lk } }] });
+  bgs.lines = device.createBindGroup({ layout: pipes.lines.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.rs } }, { binding: 2, resource: { buffer: bufs.lk } }] });
+  bgs.insert = device.createBindGroup({ layout: pipes.insert.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.rs } }, { binding: 2, resource: { buffer: bufs.hc } }, { binding: 3, resource: { buffer: bufs.hs } }] });
+  bgs.link = device.createBindGroup({ layout: pipes.link.getBindGroupLayout(0), entries: [U, { binding: 1, resource: { buffer: bufs.rs } }, { binding: 2, resource: { buffer: bufs.hc } }, { binding: 3, resource: { buffer: bufs.hs } }, { binding: 4, resource: { buffer: bufs.lk } }] });
+  needAlloc = false;
+}
+
+let W = 0, H = 0, CW = 0, CH = 0, autoScale = 1, autoT = 0, autoAcc = 0, autoN = 0;
+function resize() {
+  const cv = document.getElementById('c'); const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cw = Math.max(2, Math.round(cv.clientWidth * dpr)), ch = Math.max(2, Math.round(cv.clientHeight * dpr));
+  const sc = Math.max(0.3, Math.min(1, (+V.rscale || 1) * autoScale));
+  const w = Math.max(2, Math.round(cw * sc)), h = Math.max(2, Math.round(ch * sc));
+  if (w === W && h === H && cw === CW && ch === CH && hdrTex) return;
+  W = w; H = h; CW = cw; CH = ch; cv.width = cw; cv.height = ch;
+  if (hdrTex) hdrTex.destroy();
+  hdrTex = device.createTexture({ size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+  hdrView = hdrTex.createView();
+  if (airTex) airTex.destroy();
+  airTex = device.createTexture({ size: [Math.max(1, w >> 1), Math.max(1, h >> 1)], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+  bgs.airUp1 = device.createBindGroup({ layout: pipes.airUp.getBindGroupLayout(1), entries: [{ binding: 0, resource: airTex.createView() }, { binding: 1, resource: linSmp }] });
+  if (OFFS) { if (finalTex) finalTex.destroy(); finalTex = device.createTexture({ size: [cw, ch], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }); }
+  if (FXT) for (const t of FXT.all) t.destroy();
+  { const tx = (w2, h2) => device.createTexture({ size: [Math.max(1, w2), Math.max(1, h2)], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+    const D = [], Up = [];
+    for (let k = 0; k < 6; k++) D.push(tx(w >> (k + 1), h >> (k + 1)));
+    for (let k = 0; k < 5; k++) Up.push(tx(w >> (k + 1), h >> (k + 1)));
+    FXT = { D, Up, fb: [tx(w, h), tx(w, h)], st: [tx(w >> 2, h >> 2), tx(w >> 2, h >> 2)], ad: [tx(1, 1), tx(1, 1)], dummy: tx(1, 1) };
+    FXT.all = [...D, ...Up, ...FXT.fb, ...FXT.st, ...FXT.ad, FXT.dummy]; fbWas = false; }
+}
+
+// the path on the CPU too (camera and lights), the same four sines
+const PK = [1, 0.43, 0.77, 0.31], PA = [1.6, 1.1, 1.3, 0.8];
+function pathParams() {
+  const f = PK.map((k, i) => (TAU / V.windlen) * k * (i % 2 ? 1 : 1));
+  const a = PA.map((x) => x * V.wind);
+  const ph = f.map((fi, i) => ((fi * sCam + i * 1.7) % TAU));
+  return { f, a, ph };
+}
+function pC(s, P) { const { f, a, ph } = P; return [a[0] * (Math.sin(f[0] * s + ph[0]) - Math.sin(ph[0])) + a[1] * (Math.sin(f[1] * s + ph[1]) - Math.sin(ph[1])), a[2] * (Math.sin(f[2] * s + ph[2]) - Math.sin(ph[2])) + a[3] * (Math.sin(f[3] * s + ph[3]) - Math.sin(ph[3])), s]; }
+function pT(s, P) { const { f, a, ph } = P; return v3.norm([a[0] * f[0] * Math.cos(f[0] * s + ph[0]) + a[1] * f[1] * Math.cos(f[1] * s + ph[1]), a[2] * f[2] * Math.cos(f[2] * s + ph[2]) + a[3] * f[3] * Math.cos(f[3] * s + ph[3]), 1]); }
+function frameAt(s, P) { const T = pT(s, P); const N = v3.norm(v3.sub([0, 1, 0], v3.mul(T, T[1]))); const B = v3.cross(T, N); return { T, N, B }; }
+
+let focusS = 3; const shocks = []; let shkT = 0, shkBeat = -1, netNow = 0, flowAcc = 0, spinAcc = 0, rollA = 0, camOff = [0, 0], lookOff = [0, 0];
+function fireShock(strength = 1) {
+  const back = 2, ahead = V.depth;
+  shocks.push({ s: V.shkdir === 'toward' ? ahead : 0.3, age: 0, a: strength });
+  leakT = tNow; leakAng = Math.random() * Math.PI * 2;
+  while (shocks.length > 4) shocks.shift();
+}
+function update(dt) {
+  const u = uni; const put = (k, a, b, c, d) => { const o = OFF[k]; u[o] = a; u[o + 1] = b; u[o + 2] = c; u[o + 3] = d; };
+  const adv = paused ? 0 : V.speed * dt; sCam += adv; if (!paused) tNow += dt;
+  const P = pathParams();
+  const back = 2, ahead = V.depth;
+  put('time', tNow, paused ? 0 : dt, adv, sCam % 1024);
+  put('pathA', ...P.a); put('pathF', ...P.f); put('pathPh', ...P.ph);
+  put('win', back, ahead, N, paused ? 0 : V.speed);
+  { const seg = Math.round(V.segs), K = Math.max(1, Math.floor(N / seg)), Lt = back + ahead;
+    if (!paused) { flowAcc += V.flow * dt; spinAcc += V.spin * dt; }
+    put('lat', V.place === 'lattice' ? 1 : 0, seg, Lt / K, K);
+    const so = (((sCam - flowAcc) % Lt) + Lt) % Lt;
+    put('lat2', so, spinAcc % TAU, V.jitter, V.twist);
+    put('lat3', V.clump, Math.round(V.clumpsize), V.gaps, V.ringshift); }
+  put('look2', V.streak, V.glint, V.glintsharp, paused ? 0 : V.roll);
+  put('flow', V.flow, V.spin * 1.0, V.turb, V.turbsc);
+  put('bands', { none: 0, ribs: 1, spiral: 2, stripes: 3, grid: 4 }[V.bands] || 0, V.bandk, V.bandsp, Math.round(V.bandn));
+  put('breath', V.breath, TAU / (V.breathlen * 10), V.breathspd, V.ripple);
+  put('smoke', V.thick, V.smokedrift, V.dust, V.dustdrift);
+  put('size', V.size, V.sizevar, V.streakmax, V.maxpx);
+  const A = hex(V.colA), Bc = hex(V.colB), F = hex(V.fogCol), E = hex(V.endCol);
+  put('colA', A[0], A[1], A[2], V.accent); put('colB', Bc[0], Bc[1], Bc[2], { random: 0, bands: 1, depth: 2, flow: 3 }[V.colmode] || 0);
+  put('fog', F[0], F[1], F[2], V.fog);
+  put('endCol', E[0], E[1], E[2], V.endglow);
+  // the camera: at the path's point, pushed off the axis by the pointer; it looks round the bend ahead
+  const fr0 = frameAt(0, P);
+  const steerOn = (V.pmode === 'steer' || V.pmode === 'both') && ptr.in;
+  const tx = steerOn ? ptr.x * V.steer * 0.55 : 0, ty = steerOn ? ptr.y * V.steer * 0.55 : 0;
+  const kS = 1 - Math.exp(-dt * 1.8);
+  camOff[0] += (tx - camOff[0]) * kS; camOff[1] += (ty - camOff[1]) * kS;
+  lookOff[0] += (tx * 1.6 - lookOff[0]) * kS; lookOff[1] += (ty * 1.6 - lookOff[1]) * kS;
+  rollA += V.roll * dt * (paused ? 0 : 1);
+  const cr = Math.cos(rollA), sr = Math.sin(rollA);
+  const Nr = v3.add(v3.mul(fr0.N, cr), v3.mul(fr0.B, sr)), Br = v3.add(v3.mul(fr0.B, cr), v3.mul(fr0.N, -sr));
+  // (Br points to screen-left of the tunnel's own frame; screen right is -Br)
+  const cam = v3.add(v3.mul(Br, -camOff[0]), v3.mul(Nr, camOff[1]));
+  const la = Math.max(V.look, 0.3);
+  const tgt = v3.add(pC(la, P), v3.add(v3.mul(Br, -lookOff[0] * 0.8), v3.mul(Nr, lookOff[1] * 0.8)));
+  const Fw = v3.norm(v3.sub(tgt, cam));
+  const Rt = v3.norm(v3.cross(Fw, Nr)); const Up = v3.cross(Rt, Fw);
+  const fov = V.fov * Math.PI / 180, fy = 1 / Math.tan(fov / 2), asp = W / H;
+  put('camPos', ...cam, 0); put('camR', ...Rt, 0); put('camU', ...Up, 0); put('camF', ...Fw, 0);
+  put('view', asp / fy, 1 / fy, 0, 0);
+  const near = 0.02, far = 400;
+  const view = new Float32Array([Rt[0], Up[0], -Fw[0], 0, Rt[1], Up[1], -Fw[1], 0, Rt[2], Up[2], -Fw[2], 0, -v3.dot(Rt, cam), -v3.dot(Up, cam), v3.dot(Fw, cam), 1]);
+  const proj = new Float32Array([fy / asp, 0, 0, 0, 0, fy, 0, 0, 0, 0, far / (near - far), -1, 0, 0, near * far / (near - far), 0]);
+  u.set(mul4(proj, view), OFF.vp);
+  put('res', W, H, V.bright, fy * H / 2);
+  put('misc', (sCam / V.bandsp) % 1, ((TAU / (V.breathlen * 10)) * sCam) % TAU, V.ambient, V.soft);
+  // the lights travel down the tube; one left behind is sent ahead again
+  const nl = Math.min(lights.length, NL); const span = ahead + back;
+  put('light', nl, V.lint, V.lrad, V.lamp);
+  for (let j = 0; j < nl; j++) {
+    const L = lights[j];
+    if (!paused) { L.s += (V.lspeed - V.speed) * dt * L.k; L.th += L.w * dt; }
+    while (L.s < -back) L.s += span; while (L.s > ahead) L.s -= span;
+    const fr = frameAt(L.s, P); const c = pC(L.s, P); const rr = V.lorbit;
+    const pos = v3.add(c, v3.mul(v3.add(v3.mul(fr.N, Math.cos(L.th)), v3.mul(fr.B, Math.sin(L.th))), rr));
+    const fade = Math.min(1, (ahead - L.s) / (ahead * 0.25)) * Math.min(1, (L.s + back) / 1.5);
+    const fl = 0.85 + 0.15 * Math.sin(tNow * 7 * L.k + L.fl);
+    u.set([pos[0], pos[1], pos[2], Math.max(fade, 0) * fl * V.lint], OFF.lpos + j * 4);
+    u.set([L.col[0], L.col[1], L.col[2], 1], OFF.lcol + j * 4);
+  }
+  // the shield: out along the pointer's ray, riding with the camera
+  const shOn = (V.pmode === 'shield' || V.pmode === 'both') && ptr.in;
+  if (shOn) {
+    ptr.sx += (ptr.x - ptr.sx) * Math.min(1, dt * 14); ptr.sy += (ptr.y - ptr.sy) * Math.min(1, dt * 14);
+    const D = v3.norm(v3.add(Fw, v3.add(v3.mul(Rt, ptr.sx * asp / fy), v3.mul(Up, ptr.sy / fy))));
+    const C = v3.add(cam, v3.mul(D, V.shdist));
+    put('shield', ...C, V.shsize);
+  }
+  put('shield2', V.shfirm, V.shember, shOn ? 1 : 0, 0);
+  let NNe = NN;
+  { const seg = Math.round(V.segs), K = Math.max(1, Math.floor(N / seg)), Lt = back + ahead;
+    const jm = V.place === 'lattice' ? ({ mesh: 1, across: 2 }[V.netjoin] || 0) : 0;
+    let sj = 1, sk = 1, npr = 1, rings = 1;
+    if (jm) { const S = Math.max(1, N / Math.max(NN, 1)), arc = TAU / seg, dsr = Lt / K;
+      sj = Math.max(1, Math.round(Math.sqrt(S * dsr / arc))); sk = Math.max(1, Math.ceil(S / sj));
+      npr = Math.max(1, Math.floor(seg / sj)); rings = Math.max(1, Math.floor(K / sk)); NNe = Math.min(NN, npr * rings); }
+    put('net5', jm, sj, sk, npr); put('net6', rings, V.netspread, V.netalong, V.netalongvar); }
+  netNow = NNe;
+  put('net', V.netd, V.net, NNe, Math.round(V.netk));
+  // shockwaves: fired by a timer, the tempo, a click or the Fire button; each runs down the tube (or toward you) and fades
+  if (!paused) {
+    const m = V.shkmode; shkT += dt;
+    if (m === 'timer' && shkT >= V.shkevery) { shkT = 0; fireShock(); }
+    if (m === 'beat') { const bt = Math.floor(panel.beats() / Math.max(1, +V.shkbeats)); if (bt !== shkBeat) { if (shkBeat >= 0) fireShock(); shkBeat = bt; } }
+    for (const w of shocks) { w.s += (V.shkdir === 'toward' ? -V.shkspeed : V.shkspeed) * dt - (V.shkdir === 'toward' ? 0 : 0) * dt; w.age += dt; }
+    for (let k = shocks.length - 1; k >= 0; k--) { const w = shocks[k]; if (w.s < -back - 2 || w.s > ahead + 2 || w.age > 30) shocks.splice(k, 1); }
+  }
+  for (let k = 0; k < 4; k++) { const w = shocks[k];
+    const env = w ? Math.min(1, w.age / 0.15) * Math.min(1, (ahead + 2 - w.s) / 3) * Math.min(1, (w.s + back + 2) / 2) : 0;
+    u.set(w ? [w.s, V.shk * env * w.a, V.shkwidth, 0] : [0, 0, 1, 0], OFF.shk + k * 4); }
+  { const c = hex(V.shkCol); put('shkCol', c[0], c[1], c[2], 0); put('shkP', V.shklift, V.shkglow, 0, V.netblend === 'solid' ? 1 : 0); }
+  { const pr = Math.min(devicePixelRatio || 1, 2);
+    let fd = V.focus;
+    if (V.fauto === 'pointer' && ptr.in) {                               // focus where the pointer's ray meets the wall (the tube taken as straight here)
+      const D = v3.norm(v3.add(Fw, v3.add(v3.mul(Rt, ptr.x * asp / fy), v3.mul(Up, ptr.y / fy))));
+      const T0 = pT(0, P), o = v3.sub(cam, v3.mul(T0, v3.dot(cam, T0))), dd = v3.sub(D, v3.mul(T0, v3.dot(D, T0)));
+      const qa = v3.dot(dd, dd), qb = 2 * v3.dot(o, dd), qc = v3.dot(o, o) - 1, disc = qb * qb - 4 * qa * qc;
+      const t = qa > 1e-5 && disc > 0 ? (-qb + Math.sqrt(disc)) / (2 * qa) : ahead;
+      focusS += (Math.min(t, ahead) * v3.dot(D, Fw) - focusS) * Math.min(1, dt * 4); fd = focusS;
+    } else focusS += (fd - focusS) * Math.min(1, dt * 4);
+    put('dofP', V.dof, focusS, V.fband, V.bokeh === 'on' ? 1 : 0); put('dofQ', Math.round(V.bokblades), V.bokrim, V.bokrot * Math.PI / 180, pr * W / Math.max(CW, 1));
+    put('misc2', V.rgbsplit, 0, 0, 0); put('hazeG', V.hazeflash, V.hazeglint, V.hazesize, 0); }
+  put('netCol2', V.netcore, V.netop, { tube: 0, radial: 1, link: 2 }[V.netwaverun] || 0, V.netwavelen);
+  put('net2', Math.max(1, Math.floor(N / Math.max(NN, 1))), V.netw, V.netdot, V.netdepth);
+  put('net3', V.netwave, V.netwavesp, V.netwaven, V.netwavesharp);
+  put('net4', V.netflash, V.netflashp, V.netflashg, V.netflashd);
+  { const c = hex(V.netCol); put('netCol', c[0], c[1], c[2], { particles: 0, flat: 1, rainbow: 2, depth: 3 }[V.netcolmode] || 0); }
+  put('haze', V.haze, V.hazeg, V.lamphaze, V.hazewall);
+  device.queue.writeBuffer(uniBuf, 0, uni);
+  postParams(dt);
+}
+
+function encode(target, capTex) {
+  const enc = device.createCommandEncoder();
+  const airOn = V.haze > 0.001;
+  enc.clearBuffer(bufs.hz, 0, 16);
+  let cp = enc.beginComputePass(); cp.setPipeline(pipes.sim); cp.setBindGroup(0, bgs.sim); cp.dispatchWorkgroups(Math.ceil(N / 256)); cp.end();
+  const netOn = V.net > 0.001 && NN > 0;
+  if (netOn) {
+    enc.clearBuffer(bufs.hc);
+    cp = enc.beginComputePass();
+    cp.setPipeline(pipes.insert); cp.setBindGroup(0, bgs.insert); cp.dispatchWorkgroups(Math.ceil(NN / 256));
+    cp.setPipeline(pipes.link); cp.setBindGroup(0, bgs.link); cp.dispatchWorkgroups(Math.ceil(NN / 256));
+    if (airOn && V.hazeflash > 0.001 && V.netflash > 0.001) { cp.setPipeline(pipes.flashList); cp.setBindGroup(0, bgs.flashList); cp.dispatchWorkgroups(Math.ceil(netNow * 3 / 256)); }
+    cp.end();
+  }
+  const rp = enc.beginRenderPass({ colorAttachments: [{ view: hdrView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+  rp.setPipeline(pipes.haze); rp.setBindGroup(0, bgs.haze); rp.draw(3);
+  if (netOn && V.netblend !== 'solid') { rp.setPipeline(pipes.lines); rp.setBindGroup(0, bgs.lines); rp.draw(4, netNow * 3); }
+  if (V.haze > 0.001 && V.hazeglint > 0.001 && V.glint > 0.001) { rp.setPipeline(pipes.hGlint); rp.setBindGroup(0, bgs.hGlint); rp.draw(4, N); }
+  rp.setPipeline(pipes.draw); rp.setBindGroup(0, bgs.draw); rp.draw(4, N);
+  if (netOn && V.netblend === 'solid') { rp.setPipeline(pipes.linesSolid); rp.setBindGroup(0, bgs.linesSolid); rp.draw(4, netNow * 3); }
+  rp.end();
+  if (airOn) {
+    const ap = enc.beginRenderPass({ colorAttachments: [{ view: airTex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+    ap.setPipeline(pipes.air); ap.setBindGroup(0, bgs.air); ap.draw(3); ap.end();
+    const up = enc.beginRenderPass({ colorAttachments: [{ view: hdrView, loadOp: 'load', storeOp: 'store' }] });
+    up.setPipeline(pipes.airUp); up.setBindGroup(0, bgs.airUp0); up.setBindGroup(1, bgs.airUp1); up.draw(3); up.end();
+  }
+  postChain(enc, target, capTex);
+  return enc;
+}
+
+function postChain(enc, target, cap) {
+  psN = 0;
+  const pass = (pipe, view, tex, ps, load) => {
+    const b = psPool[psN++ % psPool.length]; device.queue.writeBuffer(b, 0, new Float32Array(ps || [0, 0, 0, 0]));
+    const e = [{ binding: 0, resource: { buffer: bufs.pq } }, { binding: 1, resource: { buffer: b } }, { binding: 2, resource: linSmp }];
+    for (let k = 0; k < 4; k++) e.push({ binding: 3 + k, resource: (tex[k] || FXT.dummy).createView ? (tex[k] || FXT.dummy).createView() : tex[k] });
+    const bg = device.createBindGroup({ layout: pipes.fxBGL, entries: e });
+    const p = enc.beginRenderPass({ colorAttachments: [{ view: view.createView ? view.createView() : view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+    p.setPipeline(pipe); p.setBindGroup(0, bg); p.draw(3); p.end();
+  };
+  let scene = hdrTex;
+  if (fx.fbOn) {                                                   // feedback: the last frame laid back under this one
+    const prev = FXT.fb[fbIdx], cur = FXT.fb[1 - fbIdx];
+    if (!fbWas) { const p = enc.beginRenderPass({ colorAttachments: [{ view: prev.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] }); p.end(); }
+    pass(pipes.fb, cur, [hdrTex, prev]); scene = cur; fbIdx = 1 - fbIdx; fbWas = true;
+  } else fbWas = false;
+  const D = FXT.D, Up = FXT.Up, tw = (t) => [1 / t.width, 1 / t.height];
+  if (fx.chain) {
+    pass(pipes.bright, D[0], [scene], [...tw(scene), V.bthresh, V.glowstyle === 'natural' ? 1 : 0]);
+    for (let k = 1; k < 6; k++) pass(pipes.down, D[k], [D[k - 1]], [...tw(D[k - 1]), 0, 0]);
+    pass(pipes.up, Up[4], [D[4], D[5]], [...tw(D[5]), fx.spread, 0]);
+    for (let k = 3; k >= 0; k--) pass(pipes.up, Up[k], [D[k], Up[k + 1]], [...tw(Up[k + 1]), fx.spread, 0]);
+  }
+  if (fx.streakOn) {                                               // anamorphic streaks from the quarter-size bright light
+    const t = tw(D[1]), a = V.fstreakang * Math.PI / 180, L = V.fstreaklen * 2.2;
+    pass(pipes.streak, FXT.st[0], [D[1]], [Math.cos(a) * t[0] * L, Math.sin(a) * t[1] * L, V.fstreakthr, 0]);
+    pass(pipes.streak, FXT.st[1], [FXT.st[0]], [Math.cos(a) * t[0] * L * 4, Math.sin(a) * t[1] * L * 4, -1, 0]);
+  }
+  if (fx.adaptOn) { pass(pipes.adapt, FXT.ad[1 - adIdx], [D[5], FXT.ad[adIdx]], [0, 0, fx.adaptK, 0]); adIdx = 1 - adIdx; }
+  const p = enc.beginRenderPass({ colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+  const b = psPool[psN++ % psPool.length];
+  const e = [{ binding: 0, resource: { buffer: bufs.pq } }, { binding: 1, resource: { buffer: b } }, { binding: 2, resource: linSmp },
+    { binding: 3, resource: scene.createView() }, { binding: 4, resource: (fx.chain ? Up[0] : FXT.dummy).createView() },
+    { binding: 5, resource: (fx.streakOn ? FXT.st[1] : FXT.dummy).createView() }, { binding: 6, resource: (fx.adaptOn ? FXT.ad[adIdx] : FXT.dummy).createView() }];
+  p.setPipeline(cap ? pipes.postCap : pipes.post); p.setBindGroup(0, device.createBindGroup({ layout: pipes.fxBGL, entries: e })); p.draw(3); p.end();
+}
+// what the post chain needs this frame, and its uniforms
+const fx = { fbOn: false, chain: false, streakOn: false, adaptOn: false, spread: 1, adaptK: 0 };
+function postParams(dt) {
+  const k60 = Math.max(0.2, Math.min(4, dt * 60));
+  fx.fbOn = V.fb > 0.001; fx.streakOn = V.fstreak > 0.001; fx.adaptOn = V.adapt > 0.001;
+  fx.chain = V.bloom > 0.001 || V.fhal > 0.001 || V.cafringe > 0.001 || fx.streakOn || fx.adaptOn;
+  fx.spread = 0.55 + V.bradius * 0.9; fx.adaptK = 1 - Math.exp(-dt * V.adaptsp);
+  const asp = W / H, sa = V.fsplitang * Math.PI / 180, dirAmt = V.fsplit * 0.006 * (1 - V.fsplitrad);
+  const hc = hex(V.fhalCol), sc = hex(V.fstreakCol), lc = hex(V.fleakCol);
+  const pr = Math.min(devicePixelRatio || 1, 2) * W / Math.max(CW, 1), wv = V.fweave * pr;
+  const wx = wv ? (Math.sin(tNow * 13.1) * 0.6 + Math.sin(tNow * 31.7) * 0.4) * wv / W : 0, wy = wv ? (Math.sin(tNow * 11.3 + 1) * 0.6 + Math.sin(tNow * 27.9) * 0.4) * wv / H : 0;
+  const la0 = V.fleakang * Math.PI / 180; const age = tNow - leakT;
+  const burst = age < 2.4 ? Math.min(1, age / 0.12) * (1 - age / 2.4) ** 2 * V.fleak : 0;
+  const la = burst > V.fleakbase ? leakAng : la0;
+  let fb = [0, 1, 0, 0], fb2 = [0, 0, 0, 0];
+  if (fx.fbOn) {
+    if (+V.fbmode === 3) { fb = [paused ? 1 : Math.pow(0.6 + 0.395 * V.fb, k60), V.fbzoom * 0.02 * k60, V.fbrot * 0.02 * k60, 3]; fb2 = [0, 0, 0, V.fbspread * 0.012 * k60]; }
+    else { fb = [Math.min(0.995, Math.pow(V.fb, k60)), Math.pow(1 + V.fbzoom * 0.02, k60), V.fbrot * 0.004 * k60, +V.fbmode]; fb2 = [V.fbhue * 0.05 * k60, V.fbx * 0.003 * k60, -V.fby * 0.003 * k60, 0]; }
+  }
+  const gain = V.bloom > 0.001 ? V.bloom * (V.glowstyle === 'natural' ? 0.35 : 1) : 0;
+  device.queue.writeBuffer(bufs.pq, 0, new Float32Array([
+    V.expo, gain, V.vignette, V.film,                                        // a
+    tNow % 1000, asp, V.fhal, V.fhalthr,                                     // b
+    0, 0, 0, Math.max(-3, Math.min(3, V.flens)),                             // c
+    hc[0], hc[1], hc[2], V.tone === 'film' ? 1 : 0,                          // d
+    sc[0], sc[1], sc[2], V.fstreak > 0 ? V.fstreak * 1.2 : 0,                // e
+    Math.cos(sa) * dirAmt / asp, -Math.sin(sa) * dirAmt, V.fsplit * 0.008 * V.fsplitrad, V.fsplitmo * V.speed * 0.004 * (paused ? 0 : 1),   // f
+    V.aberr * 0.07, V.aberr > 0.001 && V.bloom > 0.001 ? V.cafringe : 0, 0, V.tonecurve === 'filmic' ? 1 : 0,   // g
+    V.frefr, V.frefrrad, V.frefrdisp, 0.8,                                   // h
+    Math.cos(la), -Math.sin(la), V.fleakbase + burst, tNow % 1000,           // i
+    lc[0], lc[1], lc[2], V.adapt,                                            // j
+    V.stripes, V.stperiod, V.moire, V.stbend,                                // k
+    V.stspeed, V.stpatch, tNow % 1000, pr,                                   // l
+    wx, wy, wv ? Math.sin(tNow * 9.7) * 0.0007 * V.fweave : 0, 0,           // m
+    ...fb, ...fb2, 0, 0, 0, 0]));                                            // n, o, p
+}
+let fpsAcc = 0, fpsN = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (window.__TUNNEL_HOLD || inflight >= 2) return;              // (two frames at most in flight: the CPU builds one while the GPU draws the other)
+  const dt = Math.min(0.05, lastT ? (t - lastT) / 1000 : 1 / 60); lastT = t;
+  resize(); if (needAlloc) alloc();
+  panel.tick(dt);
+  update(dt);
+  device.queue.submit([(OFFS ? encode(finalTex.createView(), true) : encode(ctx.getCurrentTexture().createView())).finish()]);
+  inflight++; device.queue.onSubmittedWorkDone().then(() => (inflight = Math.max(0, inflight - 1)));
+  if (V.autores === 'on' && !OFFS) {                                // auto resolution: down when the frame rate sags, back up with headroom
+    autoAcc += dt; autoN++; autoT += dt;
+    if (autoT > 1.5) { const fpsM = autoN / autoAcc; autoT = 0; autoAcc = 0; autoN = 0;
+      if (fpsM < 48 && autoScale > 0.45) autoScale = Math.max(0.45, autoScale - 0.1);
+      else if (fpsM > 58 && autoScale < 1) autoScale = Math.min(1, autoScale + 0.05); }
+  } else autoScale = 1;
+  frames++; fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5) { panel.status(paused ? 'Paused' : Math.round(fpsN / fpsAcc) + ' fps'); fpsAcc = 0; fpsN = 0; }
+}
+
+// an offscreen capture (for tests and stills): renders one frame into a texture and reads it back
+async function capture() {
+  const own = !OFFS;
+  const tex = own ? device.createTexture({ size: [CW, CH], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }) : finalTex;
+  update(1 / 60);
+  const enc = encode(tex.createView(), true);
+  const bpr = Math.ceil(CW * 4 / 256) * 256;
+  const buf = device.createBuffer({ size: bpr * H, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  enc.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: bpr }, [CW, CH]);
+  device.queue.submit([enc.finish()]);
+  await device.queue.onSubmittedWorkDone();
+  await buf.mapAsync(GPUMapMode.READ);
+  const src = new Uint8Array(buf.getMappedRange()); const data = new Uint8ClampedArray(CW * CH * 4);
+  for (let y = 0; y < CH; y++) data.set(src.subarray(y * bpr, y * bpr + CW * 4), y * CW * 4);
+  buf.unmap(); buf.destroy(); if (own) tex.destroy();
+  return { w: CW, h: CH, data };
+}
+
+(async () => {
+  buildPanel(); placeLights();
+  window.CONFLUENCE = { panel: PANEL, engine: { capture, get errors() { return errors; }, get frames() { return frames; }, pending: 0, fireShock: (k) => fireShock(k), step: (n = 1, dt = 1 / 60) => { for (let k = 0; k < n; k++) { update(dt); device.queue.submit([(OFFS ? encode(finalTex.createView(), true) : encode(ctx.getCurrentTexture().createView())).finish()]); } } } };
+  try { await init(); resize(); alloc(); requestAnimationFrame(frame); }
+  catch (e) { errEl.textContent = e.message; console.error(e); }
+})();
+</script>
+</body>
+</html>
