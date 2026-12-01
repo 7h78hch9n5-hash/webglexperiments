@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 4b2778c1a5). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 058387e32d). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1280,7 +1280,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg:has(.cs-glyph) { display: flex; gap: 16px; }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { display: block; margin: 0 0 8px; font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--qs-dim); }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { width: 100%; }
-.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { display: flex; flex-wrap: wrap; gap: 0; padding: 0; background: none; border: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { height: auto; display: flex; flex-wrap: wrap; gap: 0; padding: 0; background: none; border: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"] {
   flex: none; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; filter: none; font-size: 14px; font-weight: 400; color: var(--qs-dim); }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"] { color: var(--th-ink); }
@@ -1304,3 +1304,44 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-step { background: none; border: 0; }
 .ctl-panel.qs .ctl-step .ctl-sbtn { background: none; color: var(--qs-dim); }
 .ctl-panel.qs .ctl-step .ctl-kval { font-family: var(--th-num-font); font-size: 15px; color: var(--th-ink); }
+/* [quiet] an LFO you can see: the mark follows it (circle size, line tilt) in a blend toward the LFO colour; a bar's fill
+   runs with it and a thin tick stays at the set value */
+.ctl-panel.qs .ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { width: calc(6px + 40px * var(--lv, var(--pv, 0)));
+  background: color-mix(in srgb, var(--th-fill), var(--th-lfo) 55%); }
+.ctl-panel.qs .ctl-lfoon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { transform: rotate(calc(var(--lv, var(--pv, 0)) * -90deg)); background: var(--th-lfo); }
+.ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide) .ctl-knob { position: static; }
+.ctl-panel.qs .ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::after { content: ''; position: absolute; left: 50%; top: 26px; width: calc(6px + 40px * var(--pv, 0)); aspect-ratio: 1;
+  transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid color-mix(in srgb, var(--th-ink) 55%, transparent); pointer-events: none; }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); background: color-mix(in srgb, var(--th-fill), var(--th-lfo) 55%); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-snow { left: var(--p); top: 2px; height: 14px; width: 2px; background: var(--th-ink); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sband { top: 15px; height: 2px; opacity: .6; }
+/* [quiet] the LFO editor: no card, a line in the LFO colour at its left, values as words with their names under them */
+.ctl-panel.qs .ctl-lfo-ed { background: none; border: 0; border-left: 2px solid var(--th-lfo); border-radius: 0; padding: 4px 0 6px 14px; margin: 6px 0 14px; box-shadow: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knob { aspect-ratio: auto; height: 30px; max-width: none; border-radius: 0; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knob > svg { display: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval { font-family: var(--th-num-font); font-size: 13px; font-weight: 400; color: var(--th-ink); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-klbl { font-family: var(--ctl-font); font-size: 11px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--qs-dim); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob { width: auto !important; height: 30px !important; overflow: visible; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob svg { display: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob::after { content: 'Off'; font-size: 13px; color: var(--qs-dim); cursor: pointer; line-height: 30px; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob.ctl-on::after { content: 'On'; color: var(--th-lfo); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-scope, .ctl-panel.qs .ctl-scope { background: none; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-sub, .ctl-panel.qs .ctl-lfo-ed .ctl-kline { font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--th-ink); }
+/* [quiet] the head: the name on two lines, quiet chips at the right */
+.ctl-panel .qs-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 18px var(--ctl-pad) 4px; }
+.ctl-panel .qs-name { font-size: 14px; line-height: 1.25; color: var(--th-ink); }
+.ctl-panel .qs-chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ctl-panel .qs-chip, .ctl-panel .qs-chip:hover { min-height: 0; height: 26px; padding: 0 9px; border: 0; border-radius: 4px; font-size: 12.5px; font-weight: 400;
+  font-family: var(--th-num-font); background: color-mix(in srgb, var(--th-ink) 7%, transparent); color: var(--qs-dim); filter: none; white-space: nowrap; }
+.ctl-panel .qs-chip:hover { color: var(--th-ink); background: color-mix(in srgb, var(--th-ink) 11%, transparent); }
+.ctl-panel .qs-chip[hidden] { display: none; }
+.ctl-panel.qs .ctl-tabs { padding-top: 12px; }
+/* the LFO editor's values: whole, never cut */
+.ctl-panel.qs .ctl-lfo-ed .ctl-knob { overflow: visible; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval { width: auto; left: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval.ctl-kmid, .ctl-panel.qs .ctl-lfo-ed .ctl-knob .ctl-kval.ctl-klong { font-size: 11.5px; }
+/* rail: dim dots, the chosen section bright */
+.ctl-panel.qs .cs-rb[data-sec] svg, .ctl-panel.qs .cs-rb.cs-cam svg { opacity: .55; }
+.ctl-panel.qs .cs-rb[aria-current="true"] svg, .ctl-panel.qs .cs-rb:hover svg, .ctl-panel.qs .cs-rb.cs-cam[aria-pressed="true"] svg { opacity: 1; }
+.ctl-panel.qs .cs-rb[aria-current="true"] { background: none; }
+.ctl-panel.qs .ctl-knobs:not(:has(> .ctl-krow:not(.cs-when-off))) { display: none; }

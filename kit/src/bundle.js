@@ -930,7 +930,11 @@ function createPanel(spec) {
           const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
           const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
         }
-      } else if (QS && r.cell) r.cell.classList.toggle('ctl-lfoon', !!(lfoOn(k) && lfos[k] && lfos[k].on));   // [quiet] the triangles round a mark
+      } else if (QS && r.cell) {                                   // [quiet] the triangles round a mark, and the mark follows the LFO
+        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow);
+        r.cell.classList.toggle('ctl-lfoon', on);
+        if (on) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+      }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));
     }
@@ -1012,9 +1016,20 @@ function createPanel(spec) {
     const val = v => { let x = v; if (c.pol === 'up') x = (x + 1) * .5; else if (c.pol === 'down') x = -(x + 1) * .5; return mid - x * (bot - top) * .5; };
     const tv = n => getComputedStyle(root).getPropertyValue(n).trim();   // [surface] theme colours
     const tWave = tv('--th-fill') || '#2c2f33', tLfo = tv('--th-lfo') || '#5F6B7C';
+    const CYCLES = 2, phase = lfoPhase(k, c);
+    if (QS) {                                                                    // [quiet] the wave as a row of small squares
+      const S = 8;
+      g.fillStyle = tWave; g.globalAlpha = .22;
+      for (let x = S / 2; x < w; x += S) g.fillRect(x - 1, mid - 1, 2, 2);
+      for (let x = S / 2; x < w; x += S) { const y = val(lfoWave(c, phase + (x / w) * CYCLES, k)); g.globalAlpha = .35 + .65 * (1 - x / w); g.fillStyle = tLfo; g.fillRect(x - 2, y - 2, 4, 4); }
+      const yq = val(lfoWave(c, phase, k)); g.globalAlpha = 1; g.fillStyle = tWave; g.fillRect(S / 2 - 3, yq - 3, 6, 6);
+      const d0 = defs[k];
+      if (d0 && k in outNow) { g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--th-num-font') || 'sans-serif'); g.globalAlpha = .7; g.fillStyle = tv('--th-dim') || '#fff';
+        g.textAlign = 'right'; g.fillText((rows[k] ? rows[k].fmt(outNow[k]) : outNow[k].toFixed(2)), w - 4, top + 9); }
+      g.globalAlpha = 1; return;
+    }
     g.globalAlpha = .18; g.strokeStyle = tWave; g.lineWidth = 1;
     g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();              // centre line
-    const CYCLES = 2, phase = lfoPhase(k, c);
     g.globalAlpha = 1; g.strokeStyle = tWave; g.lineWidth = 1.6;
     g.beginPath();
     for (let i = 0; i <= w; i++) {
@@ -3174,6 +3189,36 @@ function createPanel(spec) {
     CS.find = open => { if (quiet) return; if (open) { if (sec !== 'search') setSec('search'); } else if (sec === 'search') setSec(back); };
     CS.histOff = () => { if (!quiet && sec === 'history') setSec(back); };
     CS.paint = paint;
+    /* [quiet] the rail's icons as small clusters of dots, and a head: the name on two lines at the left, tempo and frame
+       rate as quiet chips at the right (tempo opens Tempo & LFOs, the frame rate opens Quality) */
+    if (QS) {
+      const DOTS = { search: [[8, 8, 3.2], [16, 16, 2]], presets: [[12, 6, 2], [12, 12, 2], [12, 18, 2]], engine: [[8, 8, 2], [16, 8, 2], [8, 16, 2], [16, 16, 2]],
+        audio: [[6, 14, 2], [12, 9, 2], [18, 14, 2]], pointer: [[9, 9, 3], [17, 17, 1.6]], events: [[6, 18, 2], [12, 12, 2], [18, 6, 2]],
+        macro: [[12, 5, 2], [5, 12, 2], [19, 12, 2], [12, 19, 2]], fx: [[6, 6, 1.8], [18, 6, 1.8], [12, 12, 1.8], [6, 18, 1.8], [18, 18, 1.8]],
+        post: [[8, 12, 3], [16, 12, 3]], render: [[7, 8, 1.8], [12, 8, 1.8], [17, 8, 1.8], [7, 16, 1.8], [12, 16, 1.8], [17, 16, 1.8]],
+        history: [[7, 7, 2], [7, 17, 2], [17, 17, 2]], camera: [[12, 12, 3], [12, 12, 7, 1]] };
+      const dsvg = pts => '<svg viewBox="0 0 24 24">' + pts.map(q => q[3] ? '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="none" stroke="currentColor" stroke-width="1.4"/>'
+        : '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="currentColor"/>').join('') + '</svg>';
+      Object.keys(btn).forEach(s => { const sv = btn[s].querySelector('svg'); if (sv && DOTS[s]) sv.outerHTML = dsvg(DOTS[s]); });
+      if (camBtn) { const sv = camBtn.querySelector('svg'); if (sv) sv.outerHTML = dsvg(DOTS.camera); }
+      const full = String(opt.title || ''), m = full.match(/^(Confluence)\s+(.*)$/);
+      const top = el('div', 'qs-top', '<div class="qs-name">' + (m ? esc(m[1]) + '<br>' + esc(m[2]) : esc(full)) + '</div><div class="qs-chips"></div>');
+      const chips = top.querySelector('.qs-chips');
+      const openGroup = re => { const g = groups.find(g => re.test(String(g.name))); if (!g) return; setHidden(false); showTab(g.tab);
+        if (!g.sec.classList.contains('ctl-open')) g.sec.querySelector('.ctl-ghead').click();
+        requestAnimationFrame(() => { sc.scrollTop = Math.max(0, g.sec.offsetTop - 60); }); };
+      const tempoC = el('button', 'qs-chip'), fpsC = el('button', 'qs-chip');
+      tempoC.title = 'Tempo: open Tempo & LFOs'; fpsC.title = 'Frame rate: open Quality';
+      tempoC.addEventListener('click', () => openGroup(/^tempo/i)); fpsC.addEventListener('click', () => openGroup(/quality/i));
+      if (opt.lfo !== false) chips.appendChild(tempoC);
+      chips.appendChild(fpsC);
+      const upd = () => {
+        const t = 'Tempo \u2192 ' + Math.round(values.__tempo || 0); if (tempoC.textContent !== t) tempoC.textContent = t;
+        const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
+      };
+      upd(); setInterval(upd, 500);
+      sc.insertBefore(top, sc.firstChild);
+    }
     const t0 = tabIds.includes(curTab) ? curTab : tabIds[0];
     if (t0) { last[secOf(t0)] = t0; sec = back = secOf(t0); }
     paint();
