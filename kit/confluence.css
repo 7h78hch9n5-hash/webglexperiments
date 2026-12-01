@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 9b9428c1d1). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 74e7a0c039). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1286,10 +1286,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph[aria-checked="true"] { opacity: 1; }
 .ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) { padding: 4px 0 8px; }
 /* on / off: the word */
-.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob { width: auto !important; height: auto !important; overflow: visible; }
 .ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob svg { display: none; }
-.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob::after { content: 'Off'; font-size: 14px; color: var(--qs-dim); cursor: pointer; }
-.ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob.ctl-on::after { content: 'On'; color: var(--th-ink); }
 .ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) > .ctl-klbl, .ctl-panel.qs .ctl-kstep:not(.ctl-lfo-ed *) .ctl-klbl, .ctl-panel.qs .ctl-ksel:not(.ctl-lfo-ed *):not(.ctl-kseg2) .ctl-klbl {
   font-family: var(--ctl-font); font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--th-ink); }
 /* a count: the number between quiet − and + */
@@ -1298,14 +1295,13 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-step .ctl-kval { font-family: var(--th-num-font); font-size: 15px; color: var(--th-ink); }
 /* [quiet] an LFO you can see: the mark follows it (circle size, line tilt) in a blend toward the LFO colour; a bar's fill
    runs with it and a thin tick stays at the set value */
-.ctl-panel.qs .ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { width: calc(6px + 40px * var(--lv, var(--pv, 0)));
-  background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), var(--th-lfo) 55%); }
-.ctl-panel.qs .ctl-lfoon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { transform: rotate(calc(var(--lv, var(--pv, 0)) * -90deg)); background: var(--th-lfo); }
+.ctl-panel.qs .ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { width: calc(6px + 40px * var(--lv, var(--pv, 0))); }
+.ctl-panel.qs .ctl-lfoon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { transform: rotate(calc(var(--lv, var(--pv, 0)) * -90deg)); }
 .ctl-panel.qs .ctl-lfoon[data-glyph]:not(.ctl-slide) .ctl-knob { position: static; }
 .ctl-panel.qs .ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::after { content: ''; position: absolute; left: 50%; top: 26px; width: calc(6px + 40px * var(--pv, 0)); aspect-ratio: 1;
-  transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid color-mix(in srgb, var(--th-ink) 55%, transparent); pointer-events: none; }
-.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), var(--th-lfo) 55%); }
-.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-snow { left: var(--p); top: 2px; height: 14px; width: 2px; background: var(--th-ink); }
+  transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--qs-tint, var(--th-fill)), #000 50%); pointer-events: none; }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-snow { left: var(--p); top: 2px; height: 14px; width: 2px; background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), #000 50%); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sband { top: 15px; height: 2px; opacity: .6; }
 /* [quiet] the LFO editor: no card, a line in the LFO colour at its left. Choices first, as a value over its name (underlined:
    click to change); every number below as a name, a short bar and the value; the wave last */
@@ -1323,10 +1319,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-slide { grid-template-columns: minmax(0, 1fr) 96px 54px 0; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-slide .ctl-klbl { font-size: 13px; color: var(--th-ink); }
 .ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-slide .ctl-strack .ctl-sfill { background: var(--th-lfo); }
-.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob { width: auto !important; height: 26px !important; overflow: visible; }
 .ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob svg { display: none; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob::after { content: 'Off'; font-size: 13px; color: var(--qs-dim); cursor: pointer; line-height: 26px; }
-.ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob.ctl-on::after { content: 'On'; color: var(--th-lfo); }
 .ctl-panel.qs .ctl-lfo-ed .ctl-ktog .ctl-knob .ctl-kval { display: none; }
 /* the list a choice opens: plain words, the chosen one bright */
 .ctl-panel.qs .ctl-lfo-ed .ctl-opts .ctl-chips { gap: 4px 14px; }
@@ -1374,3 +1367,16 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .qs-float.ctl-opts .ctl-chips { background: none; padding: 0; }
 /* [quiet] a group can have a colour of its own (opt.quiet.tint): its circles, bars and chosen dot take it; the LFO keeps its own */
 .ctl-panel.qs .ctl-group[style*="--qs-tint"] > .ctl-ghead .ctl-gname::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 10px 1px 0; border-radius: 50%; background: var(--qs-tint); }
+/* [quiet] a group's colour is its LFO's colour too: the line, bars, wave and switch of its editor, and the moving fill */
+.ctl-panel.qs .ctl-group[style*="--qs-tint"] { --th-lfo: var(--qs-tint); }
+/* [quiet] on / off: a small flat switch, its dot sliding over; on, the track takes the group's colour */
+.ctl-panel.qs .ctl-kcell.ctl-ktog .ctl-knob > svg, .ctl-panel.qs .ctl-kcell.ctl-ktog .ctl-knob > .ctl-kval { display: none; }
+.ctl-panel.qs .ctl-kcell.ctl-ktog .ctl-knob { position: relative; width: 30px !important; height: 16px !important; max-width: none; aspect-ratio: auto; border-radius: 8px; overflow: visible; cursor: pointer;
+  background: var(--th-track); transition: background .15s; }
+.ctl-panel.qs .ctl-kcell.ctl-ktog .ctl-knob.ctl-on { background: var(--qs-tint, var(--th-fill)); }
+.ctl-panel.qs .ctl-kcell.ctl-ktog .ctl-knob::after { content: ''; position: absolute; left: 3px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--qs-dim); transform: none; transition: left .15s, background .15s; }
+.ctl-panel.qs .ctl-kcell.ctl-ktog .ctl-knob.ctl-on::after { left: 17px; background: var(--th-panel-bottom); }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-ktog .ctl-knob { margin: 5px auto; }
+.ctl-panel.qs .ctl-lfo-ed .ctl-kcell.ctl-ktog .ctl-knob.ctl-on { background: var(--th-lfo); }
+/* [quiet] the rail's line icons, thinner */
+.ctl-panel.qs .cs-rb svg { stroke-width: 1.4; }
