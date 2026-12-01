@@ -1116,3 +1116,10 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-inner .ctl-kline:first-child { margin-top: 4px; padding-top: 0; border-top: 0; }
 .ctl-panel .ctl-presets > .ctl-kline { border-top-style: solid; }
 .ctl-panel .ctl-lfo-ed .ctl-kline { margin-top: 4px; padding-top: 0; border-top: 0; }
+/* [surface] the camera button sits on the rail; on, it is filled with the accent */
+.ctl-panel .cs-rb.cs-cam svg { width: 18px; height: 18px; }
+.ctl-panel .cs-rb.cs-cam.ctl-on, .ctl-panel .cs-rb.cs-cam.ctl-on:hover { background: var(--th-accent); color: #141415; }
+.ctl-camhint { left: 50%; transform: translate(-50%, 6px); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.ctl-camhint.ctl-show { transform: translate(-50%, 0); }
+.ctl-camhint { background: var(--th-bar); color: #e8e8e8; border: 0; box-shadow: 0 8px 20px rgba(0,0,0,.35); font-size: 12px; text-align: center; max-width: min(440px, calc(100vw - 32px)); }
+@media (max-width: 819px) { .ctl-camhint { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); } }

@@ -3012,6 +3012,24 @@ function createPanel(spec) {
     const syncHide = () => { const h = root.classList.contains('ctl-hidden'); hideB.setAttribute('aria-label', h ? 'Show panel' : 'Hide panel'); hideB.title = h ? 'Show panel (H)' : 'Hide panel (H)'; hideB.setAttribute('aria-pressed', h ? 'false' : 'true'); };
     new MutationObserver(syncHide).observe(root, { attributes: true, attributeFilter: ['class'] }); syncHide();
     rail.addEventListener('click', e => { const b = e.target.closest('.cs-rb'); if (b && b !== hideB && root.classList.contains('ctl-hidden')) setHidden(false); }, true);
+    /* [surface] the camera: a button on the rail instead of the round one on the canvas. On: the view moves freely and
+       the panel shows the camera's settings (a tab called Camera, else the group called Camera or View) */
+    if (camBtn) {
+      camBtn.className = 'cs-rb cs-cam'; camBtn.remove();
+      rail.insertBefore(camBtn, rail.querySelector('.cs-gap'));
+      camBtn.title = 'Camera: move the view freely and see its settings (or hold Ctrl)';
+      const isCam = n => /^(camera|view)$/i.test(String(n || '').trim());
+      camBtn.addEventListener('click', () => {
+        if (!camOn) return;                                  // setCamera has already run: its listener came first
+        const gs = groups.filter(g => isCam(g.name));
+        const tid = tabIds.find(t => t === 'camera' || isCam(tabName(t))) || (gs[0] && gs[0].tab);
+        if (!tid || !panes[tid]) return;
+        setHidden(false); showTab(tid);
+        const g = gs.find(g => g.tab === tid);
+        if (g) { if (!g.sec.classList.contains('ctl-open')) g.sec.querySelector('.ctl-ghead').click();
+          requestAnimationFrame(() => { sc.scrollTop = Math.max(0, g.sec.offsetTop - (tabBar.offsetHeight || 0) - 8); }); }
+      });
+    }
     root.appendChild(toastEl);
     const headEl = root.querySelector('.ctl-head');
     /* one column that scrolls: the name, the search field, the strip of tabs (it sticks), the controls */
