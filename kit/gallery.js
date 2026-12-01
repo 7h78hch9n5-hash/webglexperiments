@@ -38,10 +38,12 @@
     var panel = create(opt);
 
     var shown = 0, last = performance.now();
+    // [surface] the panel floats with a margin and its tab rail beside it: count those too
+    function railed(el) { var t = el.querySelector('.ctl-tabs'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
     panel.inset = function () {
       var now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
       last = now;
-      var target = (!clean && panel.isOpen() && innerWidth >= 820) ? panel.element.offsetWidth : 0;
+      var target = (!clean && panel.isOpen() && innerWidth >= 820) ? railed(panel.element) : 0;
       // ~320ms glide, matching the bar's re-centring
       shown += (target - shown) * (1 - Math.exp(-dt * 12));
       if (Math.abs(target - shown) < 0.5) shown = target;

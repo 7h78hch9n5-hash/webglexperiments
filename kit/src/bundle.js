@@ -72,6 +72,16 @@ const ICON_EXPORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICON_IMPORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V5M8 8.5l4-4 4 4M5 19h14"/></svg>';
 const ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="10" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
 const ICON_MORE = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>';
+/* [surface] the rail: an icon for each kind of tab, else two letters of its name */
+const WAVE_SM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9c2 0 2 3 4 3s2-3 4-3 2 3 4 3 2-3 4-3 2 3 4 3"/><path d="M2 16c2 0 2 3 4 3s2-3 4-3 2 3 4 3 2-3 4-3 2 3 4 3"/></svg>';
+function railIcon(id, name) {
+  const t = (id + ' ' + name).toLowerCase();
+  if (id === '__scenes') return 'scenes';
+  const m = [['presets', /preset/], ['sliders', /scene|macro|shape/], ['motion', /motion|lfo|time|tempo/], ['render', /render|export/], ['glitch', /glitch|cfx|fx\b/],
+    ['tracker', /track/], ['camera', /camera|view/], ['light', /light|glow|bloom/], ['colour', /colou?r|tone|palette/], ['sound', /sound|audio/]];
+  for (const [k, re] of m) if (re.test(t)) return k;
+  return '';
+}
 const ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M15.2 15.2 20 20"/></svg>';
 const ICON_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 19.4 7.8v8.4L12 20.4 4.6 16.2V7.8z"/><path d="M4.6 7.8 12 12l7.4-4.2M12 12v8.4"/></svg>';
 const ICON_RESAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>';
@@ -246,7 +256,7 @@ function createPanel(spec) {
   root.setAttribute('aria-label', opt.title);
   root.innerHTML =
     '<div class="ctl-grip" role="button" tabindex="0" aria-label="Collapse panel"><i></i></div>' +
-    '<div class="ctl-head">' +
+    '<div class="ctl-head"><span class="ctl-htitle"><b></b><small></small></span>' +   // [surface] the experiment's name, and a line under it
     '<button class="ctl-icon ctl-undo" aria-label="Undo" disabled>' + ICON_UNDO + '</button>' +
     '<button class="ctl-icon ctl-redo" aria-label="Redo" disabled>' + ICON_REDO + '</button>' +
     '<button class="ctl-icon ctl-histbtn" aria-label="History" title="History" aria-expanded="false">' + ICON_HIST + '</button>' +
@@ -255,7 +265,7 @@ function createPanel(spec) {
     '<button class="ctl-icon ctl-keys" aria-label="More: edit the panel" title="More" aria-expanded="false">' + ICON_MORE + '</button>' +
     '<button class="ctl-icon ctl-fold" aria-label="Expand all groups">' + ICON_EXPAND + '</button>' +
     '<button class="ctl-icon ctl-hide" aria-label="Hide panel">' + ICON_HIDE + '</button><div class="ctl-toast" role="status" aria-live="polite"></div></div>' +
-    '<div class="ctl-find" role="search" hidden>' + ICON_SEARCH + '<input type="text" placeholder="Search parameters" aria-label="Search parameters" autocomplete="off" spellcheck="false">' +
+    '<div class="ctl-find" role="search">' + ICON_SEARCH + '<input type="text" placeholder="Search parameters" aria-label="Search parameters" autocomplete="off" spellcheck="false">' +
       '<span class="ctl-fcount" aria-live="polite"></span><button class="ctl-icon ctl-fx" aria-label="Close search">' + ICON_HIDE + '</button></div>' +
     '<div class="ctl-estrip" hidden><p class="ctl-ehint">Drag a tab, a group or a control to move it. Click one to rename it or leave a note for Claude.</p><div class="ctl-btns">' +
       '<button data-e="group">+ Group</button><button data-e="note">Note</button><button data-e="export">Export</button><button data-e="copy">Copy</button>' +
@@ -267,11 +277,34 @@ function createPanel(spec) {
     '<div class="ctl-body"></div>' +
     '<div class="ctl-keysfoot" aria-label="Shortcuts"></div>' +   // the keys, always in view at the foot of the panel
     '<div class="ctl-btns ctl-iorow">' +                            // settings in and out: moved onto the Presets tab below
+      '<button class="ctl-io ctl-export" title="Export settings as a .json file">Export</button>' +   // [surface] a footer, Export first
       '<button class="ctl-io ctl-import" title="Import settings from a .json file">Import</button>' +
-      '<button class="ctl-io ctl-export" title="Export settings as a .json file">Export</button>' +
       '<button class="ctl-io ctl-copy" title="Copy settings as JSON">Copy JSON</button></div>';
   const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
+  const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
+  root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
+  subEl.textContent = 'Control surface';
+  /* [surface] in each group the first three knobs are dials and the rest are sliders, a row each */
+  let shapeQ = 0;
+  const shape = () => {
+    shapeQ = 0;
+    body.querySelectorAll('.ctl-group .ctl-inner').forEach(inner => {
+      let n = 0;
+      inner.querySelectorAll('.ctl-kcell').forEach(c => {
+        if (c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') || c.closest('.ctl-inner') !== inner) return;
+        if (c.classList.contains('ctl-ksel') || c.classList.contains('ctl-kstep') || !c.querySelector('.ctl-strack')) return;
+        c.classList.toggle('ctl-slide', n++ >= 3);
+      });
+    });
+    if (typeof drawMarks === 'function') drawMarks();
+  };
+  new MutationObserver(() => { if (!shapeQ) shapeQ = requestAnimationFrame(shape); }).observe(body, { childList: true, subtree: true });
+  if (!document.querySelector('link[data-ctl-font]')) {   // [surface] Inter + JetBrains Mono
+    const lf = document.createElement('link'); lf.rel = 'stylesheet'; lf.dataset.ctlFont = '';
+    lf.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap';
+    (document.head || document.documentElement).appendChild(lf);
+  }
   const fab = el('button', 'ctl-fab', GEAR);
   fab.setAttribute('aria-label', 'Show ' + opt.title);
   (opt.mount || document.body).appendChild(root);
@@ -317,6 +350,7 @@ function createPanel(spec) {
   function addTab(id, name) {
     const b = el('button', 'ctl-tab', esc(name));
     b.dataset.tab = id; b.setAttribute('role', 'tab');
+    b.dataset.icon = railIcon(id, name); b.dataset.mono = String(name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2); b.title = name;   // [surface] the rail
     b.addEventListener('click', () => showTab(id));
     tabBar.appendChild(b);
     const pane = el('div', 'ctl-pane'); pane.dataset.tab = id; pane.setAttribute('role', 'tabpanel');
@@ -327,7 +361,7 @@ function createPanel(spec) {
   function showTab(id) {
     if (!panes[id]) return;
     curTab = id;
-    tabBar.querySelectorAll('.ctl-tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'));
+    tabBar.querySelectorAll('.ctl-tab').forEach(b => { b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'); if (b.dataset.tab === id) tabBar.dataset.cur = b.textContent; });
     tabIds.forEach(t => panes[t].hidden = t !== id);
     closeTip(); closeEd();
     body.scrollTop = 0;
@@ -426,7 +460,9 @@ function createPanel(spec) {
         '</svg>' +
         '<span class="ctl-kval"></span>' +
         '<input type="range" aria-label="' + name + '" min="' + o.min + '" max="' + o.max + '" step="' + st + '">' +
-      '</div>' + klabel(o);
+      '</div>' + klabel(o) +
+      (o.lfo ? '<button class="ctl-sbadge" title="LFO: click to edit, right-click to turn on or off" aria-label="LFO for ' + name + '">' + WAVE_SM + '<span></span></button>' : '') +
+      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
     const knob = cell.querySelector('.ctl-knob'), inp = cell.querySelector('input'), out = cell.querySelector('.ctl-kval'), fill = cell.querySelector('.ctl-kfill');
     /* the arc shows the value you set (an LFO's movement is the amber stroke). A knob with a neutral point draws from there outward;
        an endless knob shows only a short stroke, pointing the way of the angle */
@@ -439,7 +475,9 @@ function createPanel(spec) {
         fill.setAttribute('d', karc(KN.R, Math.min(a, a0) - .01, Math.max(a, a0) + .01));
       }
       const t = o.fmt(v);
-      out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7);
+      cell.style.setProperty('--p', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)) * 100 + '%');   // [surface]
+      { const n = neutralOf(o); cell.style.setProperty('--z', (n == null ? 0 : clamp((n - o.min) / span, 0, 1)) * 100 + '%'); }
+      out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7); out.classList.toggle('ctl-kmid', t.length > 5);   // [surface]
       knob.title = o.label + ': ' + t + '\nDrag up or down (Shift: fine).' + (o.edit === false ? '' : ' Double-click to type.');
     };
     const commit = v => { o.set(v); paint(); };
@@ -466,6 +504,24 @@ function createPanel(spec) {
     });
     const endDrag = e => { if (drag && e.pointerId === drag.id) drag = null; };
     knob.addEventListener('pointerup', endDrag); knob.addEventListener('pointercancel', endDrag);
+    /* [surface] as a slider: press anywhere on the track and drag sideways. Shift is fine */
+    const trk = cell.querySelector('.ctl-strack'); let sd = null;
+    const atX = (x, fine) => {
+      const r = trk.getBoundingClientRect(); if (!r.width) return;
+      let v = fine && sd ? sd.v0 + (x - sd.x0) / r.width * span * .2 : o.min + clamp((x - r.left) / r.width, 0, 1) * span;
+      v = clamp(snapNeutral(o, +(Math.round(v / st) * st).toFixed(6)), o.min, o.max);
+      if (v !== o.get()) commit(v);
+    };
+    ownPress(trk);
+    trk.addEventListener('pointerdown', e => { if (e.button) return; sd = { id: e.pointerId, x0: e.clientX, v0: o.get() }; try { trk.setPointerCapture(e.pointerId); } catch (err) {} if (!e.shiftKey) atX(e.clientX); });
+    trk.addEventListener('pointermove', e => { if (sd && e.pointerId === sd.id) atX(e.clientX, e.shiftKey); });
+    const sEnd = e => { if (sd && e.pointerId === sd.id) sd = null; };
+    trk.addEventListener('pointerup', sEnd); trk.addEventListener('pointercancel', sEnd);
+    const badge = cell.querySelector('.ctl-sbadge'), seg = cell.querySelector('.ctl-kseg');
+    if (badge && seg) {
+      badge.addEventListener('click', e => { e.stopPropagation(); seg.dispatchEvent(new MouseEvent('click', { bubbles: true })); badge.setAttribute('aria-expanded', seg.getAttribute('aria-expanded')); });
+      badge.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); seg.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    }
     /* double-click to type an exact number: nothing moves until it is entered */
     const ed = o.edit || { get: o.get, set: commit, min: o.min, max: o.max, step: o.step || 'any' };
     const openField = () => {
@@ -812,6 +868,17 @@ function createPanel(spec) {
     for (const k in rows) {
       const r = rows[k];
       if (!r.mark) continue;
+      if (r.cell && r.cell.classList.contains('ctl-slide')) {               // [surface] a slider shows the LFO's reach as a band
+        const c = lfos[k], d = defs[k], on = lfoOn(k) && c && c.on && d, sp = d ? d.max - d.min : 1;
+        r.cell.classList.toggle('ctl-lfoon', !!on);
+        if (on) {
+          const pol = c.pol || 'bi', m = c.depth * 100;
+          r.cell.style.setProperty('--m0', (pol === 'up' ? 0 : -m) + '%'); r.cell.style.setProperty('--m1', (pol === 'down' ? 0 : m) + '%');
+          if (k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
+          const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
+          const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
+        }
+      }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));
     }
@@ -879,7 +946,7 @@ function createPanel(spec) {
     drawScope();
   }
   /* live picture of the wave, with a playhead running along it */
-  function drawScope(){
+  function drawScope(){   // [surface] dark lines on a light ground
     if (!openEd || !openEd.ed._scope) return;
     const k = openEd.k, c = lfos[k], cv = openEd.ed._scope;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -891,10 +958,10 @@ function createPanel(spec) {
     g.clearRect(0, 0, w, h);
     const pad = 6, top = pad, bot = h - pad, mid = (top + bot) / 2;
     const val = v => { let x = v; if (c.pol === 'up') x = (x + 1) * .5; else if (c.pol === 'down') x = -(x + 1) * .5; return mid - x * (bot - top) * .5; };
-    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1;
+    g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();              // centre line
     const CYCLES = 2, phase = lfoPhase(k, c);
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.6;
+    g.strokeStyle = '#2c2f33'; g.lineWidth = 1.6;
     g.beginPath();
     for (let i = 0; i <= w; i++) {
       const ph = phase + (i / w) * CYCLES;                                      // the wave scrolls past
@@ -903,14 +970,14 @@ function createPanel(spec) {
     }
     g.stroke();
     const y0 = val(lfoWave(c, phase, k));
-    g.strokeStyle = 'rgba(255,255,255,.35)';
+    g.strokeStyle = 'rgba(95,107,124,.45)';
     g.beginPath(); g.moveTo(0, top); g.lineTo(0, bot); g.stroke();
-    g.fillStyle = '#fff';
+    g.fillStyle = '#5F6B7C';
     g.beginPath(); g.arc(0, y0, 3.2, 0, 6.2832); g.fill();                      // playhead
     const def = defs[k];
     if (def && k in outNow) {
       g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--ctl-font') || 'sans-serif');
-      g.fillStyle = 'rgba(255,255,255,.55)'; g.textAlign = 'right';
+      g.fillStyle = 'rgba(0,0,0,.45)'; g.textAlign = 'right';
       g.fillText((rows[k] ? rows[k].fmt(outNow[k]) : outNow[k].toFixed(2)), w - 6, top + 11);
     }
   }
@@ -1100,12 +1167,11 @@ function createPanel(spec) {
     });
     saveRow.append(nameField, saveBtn);
     inner.appendChild(saveRow);
-    inner.appendChild(el('div', 'ctl-kline', 'Settings'));            // import, export and copy: every value, LFO, trigger and preset
-    inner.appendChild(root.querySelector('.ctl-iorow'));
+    // [surface] import, export and copy stay in the footer of the panel
     renderUser();
   }
   { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab
-    if (io && io.parentNode === root) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
+    if (io && io.parentNode === root && false) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
 
   /* scenes & macros: their own tab, after Presets. The rows are made here; macroFire() and the rest come later */
   if (SC.on && tabIds.length) {
@@ -1259,7 +1325,7 @@ function createPanel(spec) {
       rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
     });
     keysPop.innerHTML = '<div class="ctl-menu"><button class="ctl-mitem" data-m="edit"><span>Edit the panel\u2019s layout</span></button></div>';
-    keysFoot.innerHTML = '<dl>' + rows.map(([k, t]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd></div>').join('') + '</dl>';
+    keysFoot.innerHTML = '<dl>' + rows.map(([k, t]) => '<div title="' + esc(t) + '"><dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd></div>').join('') + '</dl>';
   }
   const keysFoot = root.querySelector('.ctl-keysfoot');
   buildKeys();
@@ -1338,7 +1404,7 @@ function createPanel(spec) {
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => barEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
     (opt.mount || document.body).appendChild(barEl);
     /* centred in what the side panel leaves of the window */
-    const place = () => barEl.style.setProperty('--ctl-bar-inset', (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth : 0) + 'px');
+    const place = () => barEl.style.setProperty('--ctl-bar-inset', (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + (getComputedStyle(tabBar).position === 'absolute' ? tabBar.offsetWidth + 26 : 0) : 0) + 'px');   // [surface] the rail and the margin too
     new MutationObserver(place).observe(root, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', place); place();
   }
@@ -1371,7 +1437,7 @@ function createPanel(spec) {
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Escape' && editEscape()) return;
-    if (e.key === 'Escape') { if (!histPop.hidden) { toggleHist(false); return; } if (!jsonPop.hidden) { jsonPop.hidden = true; return; } if (!keysPop.hidden) { toggleKeys(false); return; } if (!cmenu.hidden) closeCmenu(); else if (macOpen) closeMacEd(); else if (openTip || openEd) { closeTip(); closeEd(); } else if (!findEl.hidden) closeFind(); else if (editing) setEditing(false); else if (camOn) setCamera(false); else toggle(); return; }
+    if (e.key === 'Escape') { if (!histPop.hidden) { toggleHist(false); return; } if (!jsonPop.hidden) { jsonPop.hidden = true; return; } if (!keysPop.hidden) { toggleKeys(false); return; } if (!cmenu.hidden) closeCmenu(); else if (macOpen) closeMacEd(); else if (openTip || openEd) { closeTip(); closeEd(); } else if (findIn.value || document.activeElement === findIn) closeFind(); else if (editing) setEditing(false); else if (camOn) setCamera(false); else toggle(); return; }
     if (e.key === '?') { toggleKeys(); return; }
     if (e.key === '/') { e.preventDefault(); openFind(); return; }
     const k = e.key.toLowerCase();
@@ -1624,13 +1690,14 @@ function createPanel(spec) {
     if (root.classList.contains('ctl-hidden')) setHidden(false);
     toggleKeys(false); toggleHist(false); jsonPop.hidden = true;
     if (findEl.hidden) { findEl.hidden = false; findBtn.setAttribute('aria-expanded', 'true'); findScroll = body.scrollTop; }
+    if (!findIn.value) findScroll = body.scrollTop;                    // [surface] the field is always there
     findIn.focus(); findIn.select(); runFind();
   }
   const findBtn = root.querySelector('.ctl-findbtn');
-  findBtn.addEventListener('click', () => (findEl.hidden ? openFind() : closeFind()));
+  findBtn.addEventListener('click', () => openFind());   // [surface]
   function closeFind() {
-    if (findEl.hidden) return;
-    findEl.hidden = true; findBtn.setAttribute('aria-expanded', 'false'); findIn.value = ''; runFind();
+    if (findEl.hidden || (!findIn.value && document.activeElement !== findIn)) return;   // [surface] closing = clearing; the field stays
+    findBtn.setAttribute('aria-expanded', 'false'); findIn.value = ''; runFind();
     if (document.activeElement === findIn) findIn.blur();
     body.scrollTop = findScroll;
   }
@@ -2866,6 +2933,7 @@ function createPanel(spec) {
       if (barStatus && /^paused$/i.test(String(text || '').trim())) return;   // the play icon already says so: the readout keeps the frame rate
       if (barStatus && !text && barStatus.textContent && barStatus.textContent !== '\u2013') return;
       (barStatus || statusEl).textContent = text || '';
+      subEl.textContent = 'Control surface' + (text && !/^paused$/i.test(String(text).trim()) ? ' \u00b7 ' + text : '');   // [surface]
     },   // on the bar when there is one, else in the panel's header
     barLabel(id, text) {                                     // an icon button takes the icon of that name, if there is one
       const b = barBtns[id]; if (!b) return;
