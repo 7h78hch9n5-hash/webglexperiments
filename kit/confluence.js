@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 8aa08aca98). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build cdb43f6dad). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -1396,7 +1396,7 @@ function createPanel(spec) {
   if (!FOLDS[foldMode]) foldMode = null;
   function syncFold(){
     const m = foldMode || (anyOpen() ? 'open' : 'closed'), next = { open: 'closed', closed: 'one', one: 'open' }[m];
-    foldBtn.innerHTML = FOLDS[m][0];
+    foldBtn.innerHTML = FOLDS[m][0] + '<span class="cs-rl">' + { open: 'All open', closed: 'All closed', one: 'One open' }[m] + '</span>';
     foldBtn.setAttribute('aria-label', FOLDS[m][1] + '. Click for: ' + FOLDS[next][1].toLowerCase());
     foldBtn.title = FOLDS[m][1] + ' (E): click for ' + FOLDS[next][1].toLowerCase();
     foldBtn.dataset.mode = m;
@@ -3010,7 +3010,7 @@ function createPanel(spec) {
     const btn = {};
     Object.keys(NAMES).forEach(s => {
       if (s === 'history') rail.appendChild(el('div', 'cs-gap'));
-      const b = el('button', 'cs-rb', IC[s]); b.title = NAMES[s]; b.setAttribute('aria-label', NAMES[s]); b.dataset.sec = s;
+      const b = el('button', 'cs-rb', IC[s] + '<span class="cs-rl">' + NAMES[s] + '</span>'); b.title = NAMES[s]; b.setAttribute('aria-label', NAMES[s]); b.dataset.sec = s;
       b.addEventListener('click', () => setSec(s)); rail.appendChild(b); btn[s] = b;
     });
     const tag = el('div', 'cs-tag'); rail.insertBefore(tag, rail.querySelector('.cs-gap'));
@@ -3018,14 +3018,22 @@ function createPanel(spec) {
     const PANEL_IC = S('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>');
     const hideB = root.querySelector('.ctl-hide');
     [root.querySelector('.ctl-keys'), root.querySelector('.ctl-fold'), hideB].forEach(b => { if (b) { b.classList.add('cs-rb', 'cs-tool'); rail.appendChild(b); } });
-    hideB.innerHTML = PANEL_IC;
+    hideB.innerHTML = PANEL_IC + '<span class="cs-rl">Panel</span>';
+    /* the rail can be wider, with each icon's name beside it (kept for every experiment) */
+    { const WIDE = 'cs-rail-wide', wb = el('button', 'cs-rb cs-tool cs-widen');
+      const wide = () => { try { return localStorage.getItem(WIDE) === '1'; } catch (e) { return false; } };
+      const sync = () => { const w = wide(); root.classList.toggle('cs-wide', w); wb.innerHTML = S(w ? '<path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/>' : '<path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/>') + '<span class="cs-rl">' + (w ? 'Narrow' : 'Wide') + '</span>';
+        wb.title = w ? 'Hide the names' : 'Show the names'; wb.setAttribute('aria-label', wb.title); wb.setAttribute('aria-pressed', w ? 'true' : 'false'); };
+      wb.addEventListener('click', () => { try { localStorage.setItem(WIDE, wide() ? '0' : '1'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); });
+      rail.insertBefore(wb, hideB); sync(); }
+    { const k = rail.querySelector('.ctl-keys'); if (k) k.insertAdjacentHTML('beforeend', '<span class="cs-rl">More</span>'); }
     const syncHide = () => { const h = root.classList.contains('ctl-hidden'); hideB.setAttribute('aria-label', h ? 'Show panel' : 'Hide panel'); hideB.title = h ? 'Show panel (H)' : 'Hide panel (H)'; hideB.setAttribute('aria-pressed', h ? 'false' : 'true'); };
     new MutationObserver(syncHide).observe(root, { attributes: true, attributeFilter: ['class'] }); syncHide();
     rail.addEventListener('click', e => { const b = e.target.closest('.cs-rb'); if (b && b !== hideB && root.classList.contains('ctl-hidden')) setHidden(false); }, true);
     /* [surface] the camera: a button on the rail instead of the round one on the canvas. On: the view moves freely and
        the panel shows the camera's settings (a tab called Camera, else the group called Camera or View) */
     if (camBtn) {
-      camBtn.className = 'cs-rb cs-cam'; camBtn.remove();
+      camBtn.className = 'cs-rb cs-cam'; camBtn.remove(); camBtn.insertAdjacentHTML('beforeend', '<span class="cs-rl">Camera</span>');
       rail.insertBefore(camBtn, rail.querySelector('.cs-gap'));
       camBtn.title = 'Camera: move the view freely and see its settings (or hold Ctrl)';
       const isCam = n => /^(camera|view)$/i.test(String(n || '').trim());

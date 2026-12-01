@@ -1134,3 +1134,29 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-seg.cs-more-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
 .ctl-panel .ctl-seg.cs-more-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
 .ctl-panel .ctl-seg.cs-more-l.cs-more-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+
+/* [surface] 2026-12-01: sliders line up with their names, LFO after the value; info before the arrow; rail names */
+.ctl-kcell.ctl-slide .ctl-strack { margin: 0; }
+.ctl-strack .ctl-sthumb { left: clamp(0px, calc(var(--p) - 5.5px), calc(100% - 11px)); }
+.ctl-kcell.ctl-slide { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "lbl val badge" "trk trk trk"; column-gap: 0; }
+.ctl-panel .ctl-kcell.ctl-slide .ctl-kval, .ctl-panel .ctl-kcell.ctl-slide .ctl-num { padding-right: 9px; }
+.ctl-panel .ctl-kcell.ctl-slide .ctl-sbadge { justify-self: end; margin-left: 0; position: relative; padding-left: 14px; padding-right: 2px; border: 0 !important; border-radius: 0; background: none !important; }
+.ctl-panel .ctl-kcell.ctl-slide .ctl-sbadge::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 1px; background: color-mix(in srgb, var(--th-ink) 22%, transparent); }
+.ctl-panel .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sbadge, .ctl-panel .ctl-kcell.ctl-slide .ctl-sbadge[aria-expanded="true"] { color: var(--th-lfo); }
+/* (i) sits just before the group's arrow */
+.ctl-group.ctl-hasinfo > .ctl-ghead { padding-right: 2px; }
+.ctl-panel .ctl-group.ctl-hasinfo > .ctl-ghead .ctl-gtitle { padding-right: 34px; }
+.ctl-panel .ctl-ginfo { right: 20px; }
+/* the rail: no label under the icons; names beside them when it is wide */
+.ctl-panel .cs-tag { display: none !important; }
+.ctl-panel .cs-rl { display: none; }
+.ctl-panel .cs-widen { display: none; }
+@media (min-width: 820px) {
+  .ctl-panel .cs-widen { display: grid; }
+  .ctl-panel .cs-rail { transition: width .18s ease, left .18s ease; }
+  .ctl-panel.cs-wide .cs-rail { width: 150px; left: -164px; align-items: stretch; }
+  .ctl-panel.cs-wide .cs-rb { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 11px; }
+  .ctl-panel.cs-wide .cs-rb svg { flex: none; }
+  .ctl-panel.cs-wide .cs-rl { display: block; font-size: 12.5px; font-weight: 500; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctl-panel.cs-wide .cs-rb.cs-tool .cs-rl { font-size: 12px; font-weight: 400; }
+}
