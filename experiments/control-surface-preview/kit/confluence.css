@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build c5fce00e03). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f0564f9ab0). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -943,15 +943,16 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
    owner's theme of 2026-12-01 (dark panel, white text, orange accent). These rules come last so they win
    over the hard-coded colours above. Keep the defaults in step with DEF in kit/theme.js. */
 :root {
-  --th-panel-top: #1d1d20; --th-panel-bottom: #141415; --th-tabs: #27272a; --th-card: #1a1a1e;
-  --th-btn-ink: #ffffff; --th-sel: #ffffff; --th-sel-ink: #1d1d1f;
-  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #f2f2f2; --th-track: #444444;
-  --th-lfo: #ffad66; --th-lfo-band: 100%; --th-lfo-ed: #313135; --th-lfo-scope: #5c5d62;
+  --th-panel-top: #161719; --th-panel-bottom: #161719; --th-tabs: #161719; --th-card: #444444;
+  --th-btn-ink: #ffffff; --th-sel: #c0c0c0; --th-sel-ink: #1d1d1f;
+  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #aaaaaa; --th-track: #444444;
+  --th-lfo: #ffad66; --th-lfo-band: 100%; --th-lfo-ed: #222324; --th-lfo-scope: #1a1b1c; --th-lfo-handle: #5c5d62; --th-idle: 75%;
   --th-rail-top: #161719; --th-rail-bottom: #141415; --th-rail-icon: #b6b9bc; --th-rail-on: #ffffff;
   --th-bar: #1d1d1f; --th-bar-ink: #919191; --th-rec: #E2453A;
   --th-radius: 22px; --th-dial-ring: 2.5; --th-dial-value: 3; --th-slider: 2.5px; --th-shadow: 0 3px 54px -3px rgba(0,0,0,.45);
-  --th-stroke: #ffffff; --th-stroke-top: 14%; --th-stroke-bottom: 4%; --th-stroke-w: 1px;
-  --th-label-font: var(--cs-mono); --th-label-size: 8.5px; --th-label-case: uppercase; --th-label-track: 1.2px; --th-label-weight: 400; --th-label-stretch: 100%; --th-ui-stretch: 100%;
+  --th-stroke: #444444; --th-stroke-top: 48%; --th-stroke-bottom: 0%; --th-stroke-w: 1.5px;
+  --th-label-font: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; --th-label-size: 8px; --th-label-case: uppercase; --th-label-track: .8px; --th-label-weight: 550; --th-label-stretch: 75%; --th-ui-stretch: 100%;
+  --ctl-font: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --th-num-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --ctl-ink: var(--th-ink); --cs-ink2: var(--th-ink2); --ctl-dim: var(--th-dim); --cs-faint: var(--th-dim);
   --cs-accent: var(--th-accent); --ctl-lfo: var(--th-lfo); --cs-fill: var(--th-fill); --ctl-track: var(--th-track);
@@ -1193,3 +1194,19 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-kcell:not(.ctl-slide) .ctl-knob .ctl-kval, .ctl-panel .ctl-num { font-family: var(--th-num-font); }
 .ctl-panel .ctl-kval, .ctl-panel .ctl-num, .ctl-bar .ctl-bar-status { font-stretch: 100%; }
 .ctl-panel .ctl-klbl { font-stretch: var(--th-label-stretch); }
+/* [surface] 2026-12-01: the chosen tab is underlined in the accent (no pill); the dial's LFO handle has its own colour;
+   dials and sliders sit a little faded until the pointer is over them (Idle in the theme editor) */
+.ctl-panel .ctl-tab, .ctl-panel .ctl-tab:hover { border-radius: 0; padding: 0 10px; position: relative; }
+.ctl-panel .ctl-tab:hover { background: transparent; }
+.ctl-panel .ctl-tab[aria-selected="true"], .ctl-panel .ctl-tab[aria-selected="true"]:hover { background: transparent; box-shadow: none; color: var(--th-ink); font-weight: 600; }
+.ctl-panel .ctl-tab[aria-selected="true"]::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--th-accent); }
+.ctl-panel .ctl-tabs { padding-bottom: 6px; }
+.ctl-kbar { stroke: var(--th-lfo-handle); }
+.ctl-kseg:hover .ctl-kbar { stroke: color-mix(in srgb, var(--th-lfo-handle), var(--th-ink) 35%); }
+.ctl-kseg[aria-expanded="true"] .ctl-kbar { stroke: color-mix(in srgb, var(--th-lfo-handle), var(--th-ink) 60%); }
+.ctl-kseg[data-on="1"] .ctl-kbar { stroke: var(--th-lfo); }
+@media (hover: hover) {
+  .ctl-panel .ctl-kcell:not(.ctl-lfo-ed *) { opacity: var(--th-idle); transition: opacity .18s ease; }
+  .ctl-panel .ctl-kcell:not(.ctl-lfo-ed *):hover, .ctl-panel .ctl-kcell:not(.ctl-lfo-ed *):focus-within,
+  .ctl-panel .ctl-kcell:not(.ctl-lfo-ed *):active, .ctl-panel.ctl-editing .ctl-kcell { opacity: 1; }
+}
