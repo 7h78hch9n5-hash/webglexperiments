@@ -1787,7 +1787,7 @@ function createPanel(spec) {
     root.classList.toggle('ctl-searching', on);
     body.querySelectorAll('.ctl-smiss').forEach(n => n.classList.remove('ctl-smiss'));
     gOrder.forEach(gid => { G[gid].sec.querySelector('.ctl-gtab').textContent = on ? tabName(G[gid].tab) + ' › ' : ''; });   // Tab > Group, while searching
-    if (!on) { findCount.textContent = ''; return; }
+    if (!on) { findCount.textContent = ''; applyWhen(); return; }
     closeTip(); closeEd();
     const M = curM, ok = x => toks.every(t => x.includes(t));
     let n = 0;
@@ -1812,6 +1812,7 @@ function createPanel(spec) {
       g.sec.classList.toggle('ctl-smiss', !any);
     }));
     findCount.textContent = n ? n + (n === 1 ? ' control' : ' controls') : 'Nothing matches';
+    applyWhen();                                             // [surface] inactive controls show (dimmed) while searching
     scrollBox.scrollTop = 0;
   }
   findIn.addEventListener('input', runFind);
@@ -3127,11 +3128,12 @@ function createPanel(spec) {
      A section band (type 'sub') with `when` takes every row under it to the next band. A band whose rows are all hidden
      hides too, and so does a group with nothing left. Edit mode shows everything (hidden rows dimmed). */
   let whenQ = 0;
+  let WV = values;                                          // what `when` reads: the values as set, LFO movement left out
   function whenOk(w) {
     if (!w) return true;
-    if (typeof w === 'function') { try { return !!w(values); } catch (e) { return true; } }
+    if (typeof w === 'function') { try { return !!w(WV); } catch (e) { return true; } }
     return Object.keys(w).every(k => {
-      const want = w[k], v = values[k], vs = String(v);
+      const want = w[k], v = WV[k], vs = String(v);
       if (Array.isArray(want)) return want.some(x => String(x) === vs);
       if (typeof want === 'boolean') { const on = v === true || v === 'on' || v === 'yes' || (typeof v === 'number' && v !== 0) || vs === '1'; return want ? on : !on; }
       if (typeof want === 'string') {
@@ -3145,9 +3147,11 @@ function createPanel(spec) {
   function applyWhen() {
     whenQ = 0;
     if (!curM) return;
+    WV = Object.assign({}, values, base);
     let changed = false;
     const setOff = (it, off) => {
-      const hide = off && !editing, dim = off && editing;
+      const all = editing || root.classList.contains('ctl-searching');   // searching and editing show everything, dimmed
+      const hide = off && !all, dim = off && all;
       it.nodes.forEach(n => { if (!n.classList) return;
         if (n.classList.contains('cs-when-off') !== hide) { n.classList.toggle('cs-when-off', hide); changed = true; }
         n.classList.toggle('cs-when-dim', dim); });
@@ -3164,7 +3168,7 @@ function createPanel(spec) {
         if (ok) { any = true; if (band) bandAny = true; }
       });
       closeBand();
-      const gOff = !any && !editing;
+      const gOff = !any && !editing && !root.classList.contains('ctl-searching');
       if (g.sec.classList.contains('cs-when-off') !== gOff) { g.sec.classList.toggle('cs-when-off', gOff); changed = true; }
     });
     if (changed) { if (shapeQ) cancelAnimationFrame(shapeQ); shape(); }
