@@ -944,11 +944,11 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 :root {
   --th-panel-top: #27272a; --th-panel-bottom: #27272a; --th-tabs: #27272a; --th-card: #1a1a1e;
   --th-btn-ink: #ffffff; --th-sel: #ffffff; --th-sel-ink: #1d1d1f;
-  --th-ink: #ffffff; --th-ink2: #ffffff; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #f2f2f2; --th-track: #1a1a1e;
+  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #f2f2f2; --th-track: #1a1a1e;
   --th-lfo: #ffad66; --th-lfo-band: 100%; --th-lfo-ed: #313135; --th-lfo-scope: #5c5d62;
   --th-rail-top: #1d1d20; --th-rail-bottom: #141415; --th-rail-icon: #b6b9bc; --th-rail-on: #ffffff;
   --th-bar: #1d1d1f; --th-bar-ink: #919191; --th-rec: #E2453A;
-  --th-radius: 22px; --th-dial-ring: 5; --th-dial-value: 5; --th-slider: 3px; --th-shadow: 0 3px 54px -3px rgba(0,0,0,.53);
+  --th-radius: 22px; --th-dial-ring: 2.5; --th-dial-value: 3; --th-slider: 2.5px; --th-shadow: 0 3px 54px -3px rgba(0,0,0,.45);
   --ctl-ink: var(--th-ink); --cs-ink2: var(--th-ink2); --ctl-dim: var(--th-dim); --cs-faint: var(--th-dim);
   --cs-accent: var(--th-accent); --ctl-lfo: var(--th-lfo); --cs-fill: var(--th-fill); --ctl-track: var(--th-track);
   --cs-card: var(--th-card); --ctl-rec: var(--th-rec); --ctl-ground: var(--th-card);
@@ -1044,3 +1044,48 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-tab:hover { color: var(--th-ink); background: color-mix(in srgb, var(--th-ink) 8%, transparent); }
 .ctl-panel .ctl-tab[aria-selected="true"], .ctl-panel .ctl-tab[aria-selected="true"]:hover { background: var(--th-sel); color: var(--th-sel-ink); font-weight: 600; border: 0; }
 .ctl-panel .ctl-tab:focus-visible { outline: 2px solid var(--th-accent); outline-offset: 1px; }
+
+/* [surface] 2026-12-01 round of fixes */
+/* switches everywhere drawn like the LFO's: a small pill, the accent when on */
+.ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob { width: 36px !important; height: 20px !important; overflow: hidden; }
+.ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob svg { width: 60px; height: 60px; margin: -20px -12px; flex: none; }
+.ctl-kpill { fill: color-mix(in srgb, var(--th-ink) 22%, transparent); stroke: none; }
+.ctl-kthumb { fill: var(--th-ink); filter: none; }
+.ctl-knob.ctl-on .ctl-kpill { fill: var(--th-accent); stroke: none; }
+.ctl-knob.ctl-on .ctl-kthumb { fill: #fff; }
+.cs-setrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; margin-top: 8px; padding: 0 2px;
+  font-family: var(--cs-mono); font-size: 8.5px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--cs-faint); }
+.ctl-panel .cs-switch, .ctl-panel .cs-switch:hover { all: unset; position: relative; flex: none; width: 36px; height: 20px; border-radius: 99px; cursor: pointer;
+  background: color-mix(in srgb, var(--th-ink) 22%, transparent); transition: background .16s; }
+.ctl-panel .cs-switch i { position: absolute; top: 4.75px; left: 5px; width: 10.5px; height: 10.5px; border-radius: 50%; background: var(--th-ink); transition: transform .16s, background .16s; }
+.ctl-panel .cs-switch[aria-checked="true"] { background: var(--th-accent); }
+.ctl-panel .cs-switch[aria-checked="true"] i { transform: translateX(15px); background: #fff; }
+.ctl-panel .cs-switch:focus-visible { outline: 2px solid var(--th-accent); outline-offset: 2px; }
+/* sliders: the dot never sticks out past the panel's edge */
+.ctl-kcell.ctl-slide .ctl-strack { margin: 0 6px; }
+/* a ring in slices (stepped values, lists): square ends so the gaps show */
+.ctl-ktrack.ctl-kslice, .ctl-ksel .ctl-ktrack { stroke-linecap: butt; }
+/* rows of choices scroll sideways when they are wider than the panel */
+.ctl-panel .ctl-seg { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.ctl-panel .ctl-seg::-webkit-scrollbar { display: none; }
+.ctl-panel .ctl-seg button { flex: 1 0 auto; white-space: nowrap; }
+/* group names without counts */
+.ctl-panel .ctl-ghead .ctl-count { display: none; }
+/* presets and history: plain lists of names, the chosen one in the accent */
+.ctl-panel .ctl-pitem { height: 34px; padding: 0 10px; gap: 8px; border-radius: 8px; background: transparent; box-shadow: none; }
+.ctl-panel .ctl-pitem::before, .ctl-panel .ctl-pitem::after, .ctl-panel .ctl-pitem[aria-pressed="true"] > b::before { content: none; display: none; }
+.ctl-panel .ctl-pitem b { font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--th-ink2); }
+.ctl-panel .ctl-pitem:hover { background: color-mix(in srgb, var(--th-ink) 6%, transparent); }
+.ctl-panel .ctl-pitem[aria-pressed="true"], .ctl-panel .ctl-pitem[aria-pressed="true"]:hover { background: transparent; box-shadow: none; }
+.ctl-panel .ctl-pitem[aria-pressed="true"] b { color: var(--th-accent); font-weight: 600; }
+.ctl-panel .ctl-hitem { height: auto; min-height: 34px; display: flex; align-items: center; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--th-ink2); background: transparent; box-shadow: none; }
+.ctl-panel .ctl-hitem:hover { background: color-mix(in srgb, var(--th-ink) 6%, transparent); }
+.ctl-panel .ctl-hitem[aria-current="step"] { background: transparent; box-shadow: none; color: var(--th-accent); font-weight: 600; }
+.ctl-panel .ctl-hitem.ctl-hfuture { color: color-mix(in srgb, var(--th-ink2) 55%, transparent); }
+/* the Presets tab in parts, a rule above each heading */
+.ctl-panel .ctl-presets { padding-top: 6px; }
+.ctl-panel .ctl-presets > .ctl-kline { margin: 18px 0 10px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--th-ink) 10%, transparent);
+  font-family: var(--cs-mono); font-size: 8.5px; font-weight: 400; letter-spacing: 1.2px; text-transform: uppercase; color: var(--cs-faint); }
+.ctl-panel .ctl-presets > .ctl-btns { margin: 8px 0 0; gap: 8px; }
+.ctl-panel .ctl-presets .ctl-iorow { gap: 8px; }
+.ctl-panel .ctl-presets .ctl-plist:empty + .ctl-btns, .ctl-panel .ctl-presets .ctl-note { margin-top: 4px; }

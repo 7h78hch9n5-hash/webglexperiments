@@ -35,6 +35,11 @@
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
+    // [surface] the frame rate on the bar opens the Quality group, when the page has one and names no other
+    if (!opt.statusGroup) {
+      var hasQ = function (x) { return Array.isArray(x) && x.some(function (t) { return t && ((t.name === 'Quality' && t.rows) || hasQ(t.groups)); }); };
+      if (hasQ(opt.tabs) || hasQ(opt.groups)) opt.statusGroup = 'Quality';
+    }
     var panel = create(opt);
 
     var shown = 0, last = performance.now();

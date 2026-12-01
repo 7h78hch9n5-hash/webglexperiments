@@ -7,10 +7,10 @@
   var where = location.search + location.hash;
   try { if (window.top !== window) where += ' ' + window.top.location.search + window.top.location.hash; } catch (e) {}
   if (!/[?&]theme\b/.test(where) || /[?&](clean|render=)/.test(location.search)) return;
-  var KEY = 'cs-theme-3';  // new key: the defaults changed, so old saved values are dropped
+  var KEY = 'cs-theme-4';  // new key: the defaults changed, so old saved values are dropped
   var COLOURS = [
     ['Panel', [['th-panel-top', 'Top', '#27272a'], ['th-panel-bottom', 'Bottom', '#27272a'], ['th-tabs', 'Tab strip', '#27272a']]],
-    ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#ffffff'], ['th-dim', 'Faint', '#ebebeb']]],
+    ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#969696'], ['th-dim', 'Faint', '#ebebeb']]],
     ['Buttons', [['th-card', 'Ground', '#1a1a1e'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
     ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#1a1a1e'], ['th-rec', 'Record', '#e2453a']]],
     ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#313135'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
@@ -19,11 +19,11 @@
   ];
   var NUMS = [ // id, label, min, max, step, default, unit
     ['lfoband', 'Band strength', 0, 100, 1, 100, '%'],
-    ['dring', 'Dial ring', 1, 12, 0.5, 5, ''], ['dvalue', 'Dial value', 1, 12, 0.5, 5, ''], ['slider', 'Slider', 1, 10, 0.5, 3, 'px'],
+    ['dring', 'Dial ring', 1, 12, 0.5, 2.5, ''], ['dvalue', 'Dial value', 1, 12, 0.5, 3, ''], ['slider', 'Slider', 1, 10, 0.5, 2.5, 'px'],
     ['radius', 'Corners', 0, 40, 1, 22, 'px'],
     ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 3, 'px'],
     ['sblur', 'Blur', 0, 120, 1, 54, 'px'], ['sspread', 'Spread', -30, 40, 1, -3, 'px'],
-    ['sop', 'Opacity', 0, 100, 1, 53, '%']
+    ['sop', 'Opacity', 0, 100, 1, 45, '%']
   ];
   var DEF = { scol: '#000000' };
   COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
