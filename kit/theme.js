@@ -28,13 +28,16 @@
     ['lsize', 'Size', 7, 14, 0.5, 8.5, 'px']
   ];
   // control names: the style sets font, capitals, spacing and weight; Size is separate
+  var SF = 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif', HV = '"Helvetica Neue", Helvetica, Arial, sans-serif';
   var LSTYLE = { mono: ['Mono capitals', 'var(--cs-mono)', 'uppercase', '1.2px', 400, 8.5], caps: ['Sans capitals', 'var(--ctl-font)', 'uppercase', '.7px', 600, 9],
-    sans: ['Sans', 'var(--ctl-font)', 'none', '0px', 500, 11],
-    helv: ['Helvetica', '"Helvetica Neue", Helvetica, Arial, sans-serif', 'none', '0px', 400, 11.5],
-    helvcaps: ['Helvetica capitals', '"Helvetica Neue", Helvetica, Arial, sans-serif', 'uppercase', '.8px', 500, 9],
-    sf: ['SF', '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif', 'none', '0px', 400, 11.5],
-    sfcaps: ['SF capitals', '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif', 'uppercase', '.6px', 500, 9] };
-  var DEF = { scol: '#000000', stcol: '#ffffff', lstyle: 'mono' };
+    sans: ['Same as the panel', 'var(--ctl-font)', 'none', '0px', 500, 11],
+    helv: ['Helvetica', HV, 'none', '0px', 400, 11.5], helvcaps: ['Helvetica capitals', HV, 'uppercase', '.8px', 500, 9],
+    sf: ['SF', SF, 'none', '0px', 400, 11.5], sfcaps: ['SF capitals', SF, 'uppercase', '.6px', 500, 9],
+    sfcond: ['SF condensed', SF, 'none', '0px', 450, 12.5, '75%'], sfcondcaps: ['SF condensed capitals', SF, 'uppercase', '.8px', 550, 10, '75%'] };
+  // the panel's own font (names of groups, tabs, buttons, menus); the numbers keep theirs
+  var UFONT = { inter: ['Inter', "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif", '100%'], sf: ['SF', SF, '100%'],
+    sfsemi: ['SF semi-condensed', SF, '87.5%'], sfcond: ['SF condensed', SF, '75%'], helv: ['Helvetica', HV, '100%'] };
+  var DEF = { scol: '#000000', stcol: '#ffffff', lstyle: 'mono', ufont: 'inter' };
   COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
   NUMS.forEach(function (n) { DEF[n[0]] = n[5]; });
   var v = {};
@@ -55,7 +58,8 @@
     s.setProperty('--th-shadow', shadow());
     s.setProperty('--th-stroke', v.stcol); s.setProperty('--th-stroke-w', v.stw + 'px'); s.setProperty('--th-stroke-top', v.stt + '%'); s.setProperty('--th-stroke-bottom', v.stb + '%');
     var L = LSTYLE[v.lstyle] || LSTYLE.mono;
-    s.setProperty('--th-label-font', L[1]); s.setProperty('--th-label-case', L[2]); s.setProperty('--th-label-track', L[3]); s.setProperty('--th-label-weight', L[4]); s.setProperty('--th-label-size', v.lsize + 'px');
+    s.setProperty('--th-label-font', L[1]); s.setProperty('--th-label-case', L[2]); s.setProperty('--th-label-track', L[3]); s.setProperty('--th-label-weight', L[4]); s.setProperty('--th-label-size', v.lsize + 'px'); s.setProperty('--th-label-stretch', L[6] || '100%');
+    var U = UFONT[v.ufont] || UFONT.inter; s.setProperty('--ctl-font', U[1]); s.setProperty('--th-ui-stretch', U[2]);
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
   }
   function text() {
@@ -68,6 +72,7 @@
     out.push('Corners: ' + v.radius + 'px');
     out.push('Shadow: x ' + v.sx + 'px, y ' + v.sy + 'px, blur ' + v.sblur + 'px, spread ' + v.sspread + 'px, colour ' + v.scol + ', opacity ' + v.sop + '%');
     out.push('Highlight: colour ' + v.stcol + ', width ' + v.stw + 'px, top ' + v.stt + '%, bottom ' + v.stb + '%');
+    out.push('Panel font: ' + (UFONT[v.ufont] || UFONT.inter)[0]);
     out.push('Control names: ' + (LSTYLE[v.lstyle] || LSTYLE.mono)[0] + ', ' + v.lsize + 'px');
     out.push('(* = changed)');
     out.push('--th-shadow: ' + shadow());
@@ -110,7 +115,9 @@
     if (i === 1) h += '<div class="th-g">Thickness</div>';
     if (i === 4) h += '<div class="th-g">Panel shape</div>';
     if (i === 10) h += '<div class="th-g">Highlight</div><div class="th-r"><label for="th-stcol">Colour</label><span class="th-hex" data-hex="stcol"></span><input type="color" id="th-stcol" data-k="stcol"></div>';
-    if (i === 13) h += '<div class="th-g">Control names</div><div class="th-r"><label for="th-lstyle">Style</label><select id="th-lstyle" data-k="lstyle">' +
+    if (i === 13) h += '<div class="th-g">Panel font</div><div class="th-r"><label for="th-ufont">Font</label><select id="th-ufont" data-k="ufont">' +
+      Object.keys(UFONT).map(function (k) { return '<option value="' + k + '">' + UFONT[k][0] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="th-g">Control names</div><div class="th-r"><label for="th-lstyle">Style</label><select id="th-lstyle" data-k="lstyle">' +
       Object.keys(LSTYLE).map(function (k) { return '<option value="' + k + '">' + LSTYLE[k][0] + '</option>'; }).join('') + '</select></div>';
     if (i === 5) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
     h += '<div class="th-r"><label for="th-' + n[0] + '">' + n[1] + '</label><input type="range" id="th-' + n[0] + '" data-k="' + n[0] + '" min="' + n[2] + '" max="' + n[3] + '" step="' + n[4] + '"><code data-out="' + n[0] + '"></code></div>';

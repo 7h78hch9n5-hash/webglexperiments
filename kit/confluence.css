@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ae508d39a9). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build c5fce00e03). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -951,7 +951,8 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   --th-bar: #1d1d1f; --th-bar-ink: #919191; --th-rec: #E2453A;
   --th-radius: 22px; --th-dial-ring: 2.5; --th-dial-value: 3; --th-slider: 2.5px; --th-shadow: 0 3px 54px -3px rgba(0,0,0,.45);
   --th-stroke: #ffffff; --th-stroke-top: 14%; --th-stroke-bottom: 4%; --th-stroke-w: 1px;
-  --th-label-font: var(--cs-mono); --th-label-size: 8.5px; --th-label-case: uppercase; --th-label-track: 1.2px; --th-label-weight: 400;
+  --th-label-font: var(--cs-mono); --th-label-size: 8.5px; --th-label-case: uppercase; --th-label-track: 1.2px; --th-label-weight: 400; --th-label-stretch: 100%; --th-ui-stretch: 100%;
+  --th-num-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --ctl-ink: var(--th-ink); --cs-ink2: var(--th-ink2); --ctl-dim: var(--th-dim); --cs-faint: var(--th-dim);
   --cs-accent: var(--th-accent); --ctl-lfo: var(--th-lfo); --cs-fill: var(--th-fill); --ctl-track: var(--th-track);
   --cs-card: var(--th-card); --ctl-rec: var(--th-rec); --ctl-ground: var(--th-card);
@@ -1187,3 +1188,8 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-klbl, .ctl-panel .ctl-kstep:not(.ctl-lfo-ed *) .ctl-klbl, .ctl-panel .ctl-ksel:not(.ctl-lfo-ed *) .ctl-klbl {
   font-family: var(--th-label-font); font-size: var(--th-label-size); text-transform: var(--th-label-case);
   letter-spacing: var(--th-label-track); font-weight: var(--th-label-weight); }
+/* [surface] the panel's font can be narrower (theme editor, Panel font); numbers keep their own font and width */
+.ctl-panel, .ctl-bar, .ctl-fab, .ctl-toast, .ctl-keys-pop { font-stretch: var(--th-ui-stretch); }
+.ctl-panel .ctl-kcell:not(.ctl-slide) .ctl-knob .ctl-kval, .ctl-panel .ctl-num { font-family: var(--th-num-font); }
+.ctl-panel .ctl-kval, .ctl-panel .ctl-num, .ctl-bar .ctl-bar-status { font-stretch: 100%; }
+.ctl-panel .ctl-klbl { font-stretch: var(--th-label-stretch); }
