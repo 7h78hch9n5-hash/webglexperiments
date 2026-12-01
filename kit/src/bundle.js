@@ -285,7 +285,7 @@ function createPanel(spec) {
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
-  /* [surface] in each group up to six knobs are dials (two rows of three) and the rest are sliders, a row each */
+  /* [surface] in each group up to eight knobs are dials (two rows of four) and the rest are sliders, a row each */
   let shapeQ = 0;
   const shape = () => {
     shapeQ = 0;
@@ -294,7 +294,7 @@ function createPanel(spec) {
       inner.querySelectorAll('.ctl-kcell').forEach(c => {
         if (c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') || c.closest('.ctl-inner') !== inner) return;
         if (c.classList.contains('ctl-ksel') || c.classList.contains('ctl-kstep') || !c.querySelector('.ctl-strack')) return;
-        c.classList.toggle('ctl-slide', n++ >= 6);
+        c.classList.toggle('ctl-slide', n++ >= 8);
       });
     });
     if (typeof drawMarks === 'function') drawMarks();
@@ -3004,7 +3004,10 @@ function createPanel(spec) {
       const ids = tabsIn(s); if (!ids.length) return;
       showTab(ids.includes(last[s]) ? last[s] : ids[0]);       // CS.tab does the rest
     }
-    CS.tab = id => { const s = secOf(id); last[s] = id; leave(); sec = back = s; paint(); };
+    CS.tab = id => { const s = secOf(id); last[s] = id; leave(); sec = back = s; paint();
+      const tb = tabBar.querySelector('.ctl-tab[aria-selected="true"]');           // keep the chosen tab in view in the one-line strip
+      if (tb) requestAnimationFrame(() => { const l = tb.offsetLeft - 12, r = tb.offsetLeft + tb.offsetWidth + 12;
+        if (l < tabBar.scrollLeft) tabBar.scrollLeft = l; else if (r > tabBar.scrollLeft + tabBar.clientWidth) tabBar.scrollLeft = r - tabBar.clientWidth; }); };
     CS.find = open => { if (quiet) return; if (open) { if (sec !== 'search') setSec('search'); } else if (sec === 'search') setSec(back); };
     CS.histOff = () => { if (!quiet && sec === 'history') setSec(back); };
     CS.paint = paint;

@@ -7,19 +7,20 @@
   var where = location.search + location.hash;
   try { if (window.top !== window) where += ' ' + window.top.location.search + window.top.location.hash; } catch (e) {}
   if (!/[?&]theme\b/.test(where) || /[?&](clean|render=)/.test(location.search)) return;
-  var KEY = 'cs-theme-2';  // new key: the defaults changed, so old saved values are dropped
+  var KEY = 'cs-theme-3';  // new key: the defaults changed, so old saved values are dropped
   var COLOURS = [
-    ['Panel', [['th-panel-top', 'Top', '#84858e'], ['th-panel-bottom', 'Bottom', '#6d6e74'], ['th-tabs', 'Tab strip', '#87888f']]],
+    ['Panel', [['th-panel-top', 'Top', '#27272a'], ['th-panel-bottom', 'Bottom', '#27272a'], ['th-tabs', 'Tab strip', '#27272a']]],
     ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#ffffff'], ['th-dim', 'Faint', '#ebebeb']]],
-    ['Buttons', [['th-card', 'Ground', '#6e6e73'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
-    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#515151'], ['th-rec', 'Record', '#e2453a']]],
-    ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#7a7b81'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
-    ['Black bar', [['th-rail-top', 'Top', '#2e2e32'], ['th-rail-bottom', 'Bottom', '#1d1d1f'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
+    ['Buttons', [['th-card', 'Ground', '#1a1a1e'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
+    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#1a1a1e'], ['th-rec', 'Record', '#e2453a']]],
+    ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#313135'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
+    ['Black bar', [['th-rail-top', 'Top', '#1d1d20'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
     ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]
   ];
   var NUMS = [ // id, label, min, max, step, default, unit
-    ['lfoband', 'Band strength', 0, 100, 1, 45, '%'],
-    ['radius', 'Corners', 0, 40, 1, 24, 'px'],
+    ['lfoband', 'Band strength', 0, 100, 1, 100, '%'],
+    ['dring', 'Dial ring', 1, 12, 0.5, 5, ''], ['dvalue', 'Dial value', 1, 12, 0.5, 5, ''], ['slider', 'Slider', 1, 10, 0.5, 3, 'px'],
+    ['radius', 'Corners', 0, 40, 1, 22, 'px'],
     ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 3, 'px'],
     ['sblur', 'Blur', 0, 120, 1, 54, 'px'], ['sspread', 'Spread', -30, 40, 1, -3, 'px'],
     ['sop', 'Opacity', 0, 100, 1, 53, '%']
@@ -41,6 +42,7 @@
     COLOURS.forEach(function (g) { g[1].forEach(function (c) { s.setProperty('--' + c[0], v[c[0]]); }); });
     s.setProperty('--th-radius', v.radius + 'px');
     s.setProperty('--th-lfo-band', v.lfoband + '%');
+    s.setProperty('--th-dial-ring', v.dring); s.setProperty('--th-dial-value', v.dvalue); s.setProperty('--th-slider', v.slider + 'px');
     s.setProperty('--th-shadow', shadow());
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
   }
@@ -50,6 +52,7 @@
       out.push(g[0] + ': ' + g[1].map(function (c) { return c[1] + ' ' + v[c[0]] + (v[c[0]].toLowerCase() !== c[2] ? ' *' : ''); }).join(', '));
     });
     out.push('LFO band strength: ' + v.lfoband + '%');
+    out.push('Thickness: dial ring ' + v.dring + ', dial value ' + v.dvalue + ', slider ' + v.slider + 'px');
     out.push('Corners: ' + v.radius + 'px');
     out.push('Shadow: x ' + v.sx + 'px, y ' + v.sy + 'px, blur ' + v.sblur + 'px, spread ' + v.sspread + 'px, colour ' + v.scol + ', opacity ' + v.sop + '%');
     out.push('(* = changed)');
@@ -89,8 +92,9 @@
   });
   h += '<div class="th-g">LFO band</div>';
   NUMS.forEach(function (n, i) {
-    if (i === 1) h += '<div class="th-g">Panel shape</div>';
-    if (i === 2) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
+    if (i === 1) h += '<div class="th-g">Thickness</div>';
+    if (i === 4) h += '<div class="th-g">Panel shape</div>';
+    if (i === 5) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
     h += '<div class="th-r"><label for="th-' + n[0] + '">' + n[1] + '</label><input type="range" id="th-' + n[0] + '" data-k="' + n[0] + '" min="' + n[2] + '" max="' + n[3] + '" step="' + n[4] + '"><code data-out="' + n[0] + '"></code></div>';
   });
   h += '<div class="th-act"><button class="th-go" data-do="copy">Copy for Claude</button><button data-do="reset">Reset</button></div>' +

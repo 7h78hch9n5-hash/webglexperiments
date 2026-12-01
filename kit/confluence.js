@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build f6818086a8). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 0608afbd98). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -286,7 +286,7 @@ function createPanel(spec) {
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
-  /* [surface] in each group up to six knobs are dials (two rows of three) and the rest are sliders, a row each */
+  /* [surface] in each group up to eight knobs are dials (two rows of four) and the rest are sliders, a row each */
   let shapeQ = 0;
   const shape = () => {
     shapeQ = 0;
@@ -295,7 +295,7 @@ function createPanel(spec) {
       inner.querySelectorAll('.ctl-kcell').forEach(c => {
         if (c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') || c.closest('.ctl-inner') !== inner) return;
         if (c.classList.contains('ctl-ksel') || c.classList.contains('ctl-kstep') || !c.querySelector('.ctl-strack')) return;
-        c.classList.toggle('ctl-slide', n++ >= 6);
+        c.classList.toggle('ctl-slide', n++ >= 8);
       });
     });
     if (typeof drawMarks === 'function') drawMarks();
@@ -3005,7 +3005,10 @@ function createPanel(spec) {
       const ids = tabsIn(s); if (!ids.length) return;
       showTab(ids.includes(last[s]) ? last[s] : ids[0]);       // CS.tab does the rest
     }
-    CS.tab = id => { const s = secOf(id); last[s] = id; leave(); sec = back = s; paint(); };
+    CS.tab = id => { const s = secOf(id); last[s] = id; leave(); sec = back = s; paint();
+      const tb = tabBar.querySelector('.ctl-tab[aria-selected="true"]');           // keep the chosen tab in view in the one-line strip
+      if (tb) requestAnimationFrame(() => { const l = tb.offsetLeft - 12, r = tb.offsetLeft + tb.offsetWidth + 12;
+        if (l < tabBar.scrollLeft) tabBar.scrollLeft = l; else if (r > tabBar.scrollLeft + tabBar.clientWidth) tabBar.scrollLeft = r - tabBar.clientWidth; }); };
     CS.find = open => { if (quiet) return; if (open) { if (sec !== 'search') setSec('search'); } else if (sec === 'search') setSec(back); };
     CS.histOff = () => { if (!quiet && sec === 'history') setSec(back); };
     CS.paint = paint;
@@ -5264,19 +5267,20 @@ window.Confluence = { createPanel: window.createPanel };
   var where = location.search + location.hash;
   try { if (window.top !== window) where += ' ' + window.top.location.search + window.top.location.hash; } catch (e) {}
   if (!/[?&]theme\b/.test(where) || /[?&](clean|render=)/.test(location.search)) return;
-  var KEY = 'cs-theme-2';  // new key: the defaults changed, so old saved values are dropped
+  var KEY = 'cs-theme-3';  // new key: the defaults changed, so old saved values are dropped
   var COLOURS = [
-    ['Panel', [['th-panel-top', 'Top', '#84858e'], ['th-panel-bottom', 'Bottom', '#6d6e74'], ['th-tabs', 'Tab strip', '#87888f']]],
+    ['Panel', [['th-panel-top', 'Top', '#27272a'], ['th-panel-bottom', 'Bottom', '#27272a'], ['th-tabs', 'Tab strip', '#27272a']]],
     ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#ffffff'], ['th-dim', 'Faint', '#ebebeb']]],
-    ['Buttons', [['th-card', 'Ground', '#6e6e73'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
-    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#515151'], ['th-rec', 'Record', '#e2453a']]],
-    ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#7a7b81'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
-    ['Black bar', [['th-rail-top', 'Top', '#2e2e32'], ['th-rail-bottom', 'Bottom', '#1d1d1f'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
+    ['Buttons', [['th-card', 'Ground', '#1a1a1e'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
+    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#1a1a1e'], ['th-rec', 'Record', '#e2453a']]],
+    ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#313135'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
+    ['Black bar', [['th-rail-top', 'Top', '#1d1d20'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
     ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]
   ];
   var NUMS = [ // id, label, min, max, step, default, unit
-    ['lfoband', 'Band strength', 0, 100, 1, 45, '%'],
-    ['radius', 'Corners', 0, 40, 1, 24, 'px'],
+    ['lfoband', 'Band strength', 0, 100, 1, 100, '%'],
+    ['dring', 'Dial ring', 1, 12, 0.5, 5, ''], ['dvalue', 'Dial value', 1, 12, 0.5, 5, ''], ['slider', 'Slider', 1, 10, 0.5, 3, 'px'],
+    ['radius', 'Corners', 0, 40, 1, 22, 'px'],
     ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 3, 'px'],
     ['sblur', 'Blur', 0, 120, 1, 54, 'px'], ['sspread', 'Spread', -30, 40, 1, -3, 'px'],
     ['sop', 'Opacity', 0, 100, 1, 53, '%']
@@ -5298,6 +5302,7 @@ window.Confluence = { createPanel: window.createPanel };
     COLOURS.forEach(function (g) { g[1].forEach(function (c) { s.setProperty('--' + c[0], v[c[0]]); }); });
     s.setProperty('--th-radius', v.radius + 'px');
     s.setProperty('--th-lfo-band', v.lfoband + '%');
+    s.setProperty('--th-dial-ring', v.dring); s.setProperty('--th-dial-value', v.dvalue); s.setProperty('--th-slider', v.slider + 'px');
     s.setProperty('--th-shadow', shadow());
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
   }
@@ -5307,6 +5312,7 @@ window.Confluence = { createPanel: window.createPanel };
       out.push(g[0] + ': ' + g[1].map(function (c) { return c[1] + ' ' + v[c[0]] + (v[c[0]].toLowerCase() !== c[2] ? ' *' : ''); }).join(', '));
     });
     out.push('LFO band strength: ' + v.lfoband + '%');
+    out.push('Thickness: dial ring ' + v.dring + ', dial value ' + v.dvalue + ', slider ' + v.slider + 'px');
     out.push('Corners: ' + v.radius + 'px');
     out.push('Shadow: x ' + v.sx + 'px, y ' + v.sy + 'px, blur ' + v.sblur + 'px, spread ' + v.sspread + 'px, colour ' + v.scol + ', opacity ' + v.sop + '%');
     out.push('(* = changed)');
@@ -5346,8 +5352,9 @@ window.Confluence = { createPanel: window.createPanel };
   });
   h += '<div class="th-g">LFO band</div>';
   NUMS.forEach(function (n, i) {
-    if (i === 1) h += '<div class="th-g">Panel shape</div>';
-    if (i === 2) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
+    if (i === 1) h += '<div class="th-g">Thickness</div>';
+    if (i === 4) h += '<div class="th-g">Panel shape</div>';
+    if (i === 5) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
     h += '<div class="th-r"><label for="th-' + n[0] + '">' + n[1] + '</label><input type="range" id="th-' + n[0] + '" data-k="' + n[0] + '" min="' + n[2] + '" max="' + n[3] + '" step="' + n[4] + '"><code data-out="' + n[0] + '"></code></div>';
   });
   h += '<div class="th-act"><button class="th-go" data-do="copy">Copy for Claude</button><button data-do="reset">Reset</button></div>' +
