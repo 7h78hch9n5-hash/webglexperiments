@@ -1123,3 +1123,10 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-camhint.ctl-show { transform: translate(-50%, 0); }
 .ctl-camhint { background: var(--th-bar); color: #e8e8e8; border: 0; box-shadow: 0 8px 20px rgba(0,0,0,.35); font-size: 12px; text-align: center; max-width: min(440px, calc(100vw - 32px)); }
 @media (max-width: 819px) { .ctl-camhint { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); } }
+
+/* [surface] rows of choices: the name above, the choices across the whole width (scrolling sideways when they don't fit) */
+.ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 8px; padding-top: 6px; padding-bottom: 6px; }
+.ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { flex: none; }
+.ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { flex: none; width: 100%; max-width: 100%; }
+.ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.ctl-panel .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { flex: 1 0 auto; }
