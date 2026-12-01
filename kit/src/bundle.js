@@ -959,10 +959,12 @@ function createPanel(spec) {
     g.clearRect(0, 0, w, h);
     const pad = 6, top = pad, bot = h - pad, mid = (top + bot) / 2;
     const val = v => { let x = v; if (c.pol === 'up') x = (x + 1) * .5; else if (c.pol === 'down') x = -(x + 1) * .5; return mid - x * (bot - top) * .5; };
-    g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = 1;
+    const tv = n => getComputedStyle(root).getPropertyValue(n).trim();   // [surface] theme colours
+    const tWave = tv('--th-fill') || '#2c2f33', tLfo = tv('--th-lfo') || '#5F6B7C';
+    g.globalAlpha = .18; g.strokeStyle = tWave; g.lineWidth = 1;
     g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();              // centre line
     const CYCLES = 2, phase = lfoPhase(k, c);
-    g.strokeStyle = '#2c2f33'; g.lineWidth = 1.6;
+    g.globalAlpha = 1; g.strokeStyle = tWave; g.lineWidth = 1.6;
     g.beginPath();
     for (let i = 0; i <= w; i++) {
       const ph = phase + (i / w) * CYCLES;                                      // the wave scrolls past
@@ -971,15 +973,16 @@ function createPanel(spec) {
     }
     g.stroke();
     const y0 = val(lfoWave(c, phase, k));
-    g.strokeStyle = 'rgba(95,107,124,.45)';
+    g.globalAlpha = .5; g.strokeStyle = tLfo;
     g.beginPath(); g.moveTo(0, top); g.lineTo(0, bot); g.stroke();
-    g.fillStyle = '#5F6B7C';
+    g.globalAlpha = 1; g.fillStyle = tLfo;
     g.beginPath(); g.arc(0, y0, 3.2, 0, 6.2832); g.fill();                      // playhead
     const def = defs[k];
     if (def && k in outNow) {
       g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--ctl-font') || 'sans-serif');
-      g.fillStyle = 'rgba(0,0,0,.45)'; g.textAlign = 'right';
+      g.globalAlpha = .7; g.fillStyle = tv('--th-dim') || '#000'; g.textAlign = 'right';
       g.fillText((rows[k] ? rows[k].fmt(outNow[k]) : outNow[k].toFixed(2)), w - 6, top + 11);
+      g.globalAlpha = 1;
     }
   }
   function lfoPhase(k, c){

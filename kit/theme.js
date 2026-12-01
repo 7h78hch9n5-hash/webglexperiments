@@ -4,19 +4,22 @@
    Without ?theme nothing here runs. The colours are the --th-* variables at the end of bundle.css. */
 (function () {
   if (!/[?&]theme\b/.test(location.search) || /[?&](clean|render=)/.test(location.search)) return;
-  var KEY = 'cs-theme';
+  var KEY = 'cs-theme-2';  // new key: the defaults changed, so old saved values are dropped
   var COLOURS = [
-    ['Panel', [['th-panel-top', 'Top', '#fafafb'], ['th-panel-bottom', 'Bottom', '#ecedef'], ['th-tabs', 'Tab strip', '#f4f5f6'], ['th-card', 'Buttons', '#ffffff']]],
-    ['Text', [['th-ink', 'Main', '#232527'], ['th-ink2', 'Second', '#3d4145'], ['th-dim', 'Faint', '#7d838a']]],
-    ['Controls', [['th-accent', 'Accent', '#5f6b7c'], ['th-fill', 'Fill', '#2c2f33'], ['th-track', 'Track', '#e2e4e6'], ['th-rec', 'Record', '#e2453a']]],
-    ['Black bar', [['th-rail-top', 'Top', '#2e3032'], ['th-rail-bottom', 'Bottom', '#222426'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
-    ['Floating bar', [['th-bar', 'Ground', '#ffffff'], ['th-bar-ink', 'Text', '#2c2f33']]]
+    ['Panel', [['th-panel-top', 'Top', '#84858e'], ['th-panel-bottom', 'Bottom', '#6d6e74'], ['th-tabs', 'Tab strip', '#87888f']]],
+    ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#ffffff'], ['th-dim', 'Faint', '#ebebeb']]],
+    ['Buttons', [['th-card', 'Ground', '#6e6e73'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#ffffff'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
+    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#f2f2f2'], ['th-track', 'Track', '#515151'], ['th-rec', 'Record', '#e2453a']]],
+    ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#7a7b81'], ['th-lfo-scope', 'Wave box', '#5c5d62']]],
+    ['Black bar', [['th-rail-top', 'Top', '#2e2e32'], ['th-rail-bottom', 'Bottom', '#1d1d1f'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
+    ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]
   ];
   var NUMS = [ // id, label, min, max, step, default, unit
-    ['radius', 'Corners', 0, 40, 1, 20, 'px'],
-    ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 6, 'px'],
-    ['sblur', 'Blur', 0, 120, 1, 26, 'px'], ['sspread', 'Spread', -30, 40, 1, 0, 'px'],
-    ['sop', 'Opacity', 0, 100, 1, 18, '%']
+    ['lfoband', 'Band strength', 0, 100, 1, 45, '%'],
+    ['radius', 'Corners', 0, 40, 1, 24, 'px'],
+    ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 3, 'px'],
+    ['sblur', 'Blur', 0, 120, 1, 54, 'px'], ['sspread', 'Spread', -30, 40, 1, -3, 'px'],
+    ['sop', 'Opacity', 0, 100, 1, 53, '%']
   ];
   var DEF = { scol: '#000000' };
   COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
@@ -34,6 +37,7 @@
     var s = document.documentElement.style;
     COLOURS.forEach(function (g) { g[1].forEach(function (c) { s.setProperty('--' + c[0], v[c[0]]); }); });
     s.setProperty('--th-radius', v.radius + 'px');
+    s.setProperty('--th-lfo-band', v.lfoband + '%');
     s.setProperty('--th-shadow', shadow());
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
   }
@@ -42,6 +46,7 @@
     COLOURS.forEach(function (g) {
       out.push(g[0] + ': ' + g[1].map(function (c) { return c[1] + ' ' + v[c[0]] + (v[c[0]].toLowerCase() !== c[2] ? ' *' : ''); }).join(', '));
     });
+    out.push('LFO band strength: ' + v.lfoband + '%');
     out.push('Corners: ' + v.radius + 'px');
     out.push('Shadow: x ' + v.sx + 'px, y ' + v.sy + 'px, blur ' + v.sblur + 'px, spread ' + v.sspread + 'px, colour ' + v.scol + ', opacity ' + v.sop + '%');
     out.push('(* = changed)');
@@ -78,9 +83,10 @@
         '<input type="color" id="th-' + c[0] + '" data-k="' + c[0] + '"></div>';
     });
   });
-  h += '<div class="th-g">Panel shape</div>';
+  h += '<div class="th-g">LFO band</div>';
   NUMS.forEach(function (n, i) {
-    if (i === 1) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
+    if (i === 1) h += '<div class="th-g">Panel shape</div>';
+    if (i === 2) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
     h += '<div class="th-r"><label for="th-' + n[0] + '">' + n[1] + '</label><input type="range" id="th-' + n[0] + '" data-k="' + n[0] + '" min="' + n[2] + '" max="' + n[3] + '" step="' + n[4] + '"><code data-out="' + n[0] + '"></code></div>';
   });
   h += '<div class="th-act"><button class="th-go" data-do="copy">Copy for Claude</button><button data-do="reset">Reset</button></div>' +
