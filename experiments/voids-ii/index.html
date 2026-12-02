@@ -86,12 +86,12 @@ const TABS = [
       { type: 'note', text: 'A slab of dust that keeps itself full: wherever a particle dies, another is born somewhere in the field.' },
       { k: 'fieldShape', label: 'Shape', type: 'chips', options: [[0, 'Slab'], [1, 'Shell'], [2, 'Ball']], value: 0, lfo: false, tip: 'Slab: a flat block of dust. Shell: the dust lies in the skin of a sphere, and a void is a hole in that skin you can see through to the far side. Ball: the sphere is full of dust, and voids are hollows inside it and craters in its surface. On a sphere the voids open all round it (Spread at its top is the whole sphere, lower keeps them to the side facing us), travel over it, and reach inward toward its middle.' },
       Object.assign(sl('fieldR', 'Sphere size', 0.08, 0.48, 0.005, 0.34, f2, 'Shell and Ball: how far out from the middle of the box the sphere reaches. Depth is how thick the shell is.'), { when: { fieldShape: '!0' } }),
-      Object.assign(sl('fillRate', 'Refills in', 0.05, 10, 0.05, 1.2, secs, 'How soon an empty place has dust in it again. Short: a closed void fills at once. Long: it stays as a faint hollow for a while.')),
       ...iff({ fieldShape: '0' }, sl('fieldW', 'Width', 0.2, 1, 0.01, 0.96, pct, 'As a share of the box.'), sl('fieldH', 'Height', 0.2, 1, 0.01, 0.96, pct)), Object.assign(sl('fieldD', 'Depth', 0.02, 1, 0.01, 0.3, pct, 'How deep the slab is, front to back. Thin reads as a sheet with holes in it; deep, as a block with caves.'), { when: { fieldShape: ['0', '1'] } }),
+      Object.assign(sl('fillRate', 'Refills in', 0.05, 10, 0.05, 1.2, secs, 'How soon an empty place has dust in it again. Short: a closed void fills at once. Long: it stays as a faint hollow for a while.')),
       Object.assign(sl('fieldPatch', 'Patchiness', 0, 1, 0.01, 0.6, offOr(pct), 'The dust is born thicker in some places than in others, in patches that slowly drift.')),
       Object.assign(sl('fieldPatchScale', 'Patch detail', 0.5, 14, 0.05, 3, f2), { when: { fieldPatch: '>0' } }),
     ] },
-    { name: 'Look', open: true, rows: [
+    { name: 'Particles', open: true, rows: [
       { k: 'pMode', label: 'Drawn as', type: 'chips', options: [[0, 'Solid'], [1, 'Glowing']], value: 0, lfo: false, tip: 'Solid: each particle is a small disc that hides what is behind it, so a cloud of them has a lit side and a dark side. Glowing: their light adds up where they overlap, and unlit ones vanish.' },
       { k: 'pSize', label: 'Size', min: .2, max: 8, step: .02, value: 1.3 },
       { k: 'sizeVar', label: 'Size varies', min: 0, max: .95, step: .01, value: .5, format: pct },
@@ -110,7 +110,6 @@ const TABS = [
       sl('iri', 'Iridescence', 0, 1, 0.01, 0, offOr(pct), 'Colours that shift from particle to particle with how deep in the cloud each sits and the angle you see it from, like an oil film.'),
       ...iff({ iri: '>0' }, sl('iriScale', 'Iridescence bands', 0.05, 4, 0.01, 0.7, f2), sl('iriShift', 'Iridescence shift', 0, 1, 0.005, 0, f2, 'Slides the colours along. Put an LFO on it to make them cycle.')),
       { type: 'color', colors: [{ k: 'warmCol', label: 'Tint', value: '#ff8a3c' }], when: { tint: '>0' } },
-      sub('Colour'),
       { k: 'glow', label: 'Fresh ones glow', min: 0, max: 4, step: .01, value: .06, tip: 'A fresh particle gives off a little light of its own, so it shows even with every light at 0.' },
       { type: 'color', colors: [{ k: 'freshCol', label: 'Fresh', value: '#fff4ea' }, { k: 'oldCol', label: 'Old', value: '#9a6a4a' }, { k: 'glowCol', label: 'Glow', value: '#ffb37a' }] },
     ] },
@@ -123,14 +122,13 @@ const TABS = [
     { name: 'Motion', rows: [
       { k: 'follow', label: 'Follow the air', min: 0, max: 1, step: .01, value: .85, format: pct, tip: 'At 100% a particle goes exactly where the air goes, like smoke. Lower, it has momentum of its own: it lags behind, overshoots bends and is flung out of swirls.' },
       { k: 'weight', label: 'Weight', min: -1, max: 1, step: .01, value: 0, format: v => (Math.abs(v) < .005 ? 'none' : v > 0 ? 'falls ' + v.toFixed(2) : 'rises ' + (-v).toFixed(2)) },
+      { k: 'turb', label: 'Turbulence', min: 0, max: 4, step: .01, value: .5, tip: 'A slow shifting wind that stirs the air wherever there are particles.' },
+      { k: 'velFade', label: 'Comes to rest', min: 0, max: 4, step: .01, value: 1.1, tip: 'How quickly the air stops moving once nothing pushes it.' },
       { k: 'jitter', label: 'Jitter', min: 0, max: 1, step: .01, value: .06, tip: 'A random shake of its own for every particle, which blurs the sharp sheets the air draws them into.' },
       { k: 'bounce', label: 'Bounce', min: 0, max: 1, step: .01, value: .4, format: pct, when: { contain: 'sphere' }, tip: 'How much speed a particle keeps when it hits the sphere.' },
-      sub('Air'),
       { k: 'swirl', label: 'Curl', min: 0, max: 40, step: .1, value: 9, tip: 'Keeps small swirls in the air alive instead of letting them smear away.' },
-      { k: 'turb', label: 'Turbulence', min: 0, max: 4, step: .01, value: .5, tip: 'A slow shifting wind that stirs the air wherever there are particles.' },
       { k: 'turbScale', label: 'Turbulence detail', min: .5, max: 14, step: .05, value: 6, when: { turb: '>0' } },
       { k: 'turbSpeed', label: 'Turbulence drift', min: 0, max: 2, step: .01, value: .5, when: { turb: '>0' } },
-      { k: 'velFade', label: 'Comes to rest', min: 0, max: 4, step: .01, value: 1.1, tip: 'How quickly the air stops moving once nothing pushes it.' },
     ] },
     { name: 'Touch', rows: [
       { k: 'touchPush', label: 'Drag pushes', min: 0, max: 4, step: .01, value: 1.2 },
@@ -600,7 +598,7 @@ const panel = Confluence.createPanel({
       if (f) return { push: '#9fc5e8', pull: '#b9a9e3', swirl: '#8fd3c1', orbit: '#a9d08e', tornado: '#e3c27f', jet: '#ef9f9f', drag: '#cdb89a', brake: '#a7adbd', shield: '#e6a9cf' }[v['fn' + f[1] + 'type']] || null;
       return { field: '#a3d2e3', voids: '#c4b5ea', events: '#f0a8a0', net: '#dccb9f', light: '#f0d88e', camera: '#abb9e6', tone: '#e6b3c6', pointer: '#9fd8b8' }[gid.split('/')[0]] || null;
     },
-    hero: ['fieldR', 'fillRate', 'fieldPatch', 'fieldPatchScale', 'vmin', 'vsize', 'vsizeVar', 'vlobes', 'vspread', 'vsit', 'vdepth', 'vdeep', 'vgrow', 'vhold', 'vshrink', 'vgap', 'vjrand', 'vjshare', 'vjstagger', 'vjpop', 'kjolt', 'kflash', 'kdecay', 'shpow', 'shrsp', 'shwidth', 'shglow', 'bpow', 'busize', 'buglow', 'buglowr', 'rh', 'rspeed', 'rlen', 'rglow', 'bbright', 'bwidth', 'bjag', 'bspread', 'pSize', 'sizeVar', 'pBright', 'pcore', 'follow', 'weight', 'jitter', 'bounce', 'life', 'lifeVar', 'lifeSoft', 'cool', 'swirl', 'turb', 'turbScale', 'wind', 'windZ', 'gust', 'fn1str', 'fn1size', 'fn2str', 'fn2size', 'fn3str', 'fn3size', 'nreach', 'ncbridge', 'nhub', 'nnodesize', 'nnodetint', 'nnodeglow', 'nspark', 'lightZ', 'lightB', 'formsh', 'wrap', 'rimL', 'rimLw', 'flint', 'flreach', 'flsize', 'flvar', 'corereach', 'corehot', 'coresize', 'coreglow', 'airhaze', 'airg', 'airkey', 'airdust', 'shafts', 'shaftkey', 'shaftlen', 'shaftcut', 'shadow', 'lgao', 'shadowLen', 'aniso', 'soot', 'multi', 'edgeDark', 'body', 'glow', 'rim', 'rimW', 'camYaw', 'camTilt', 'zoom', 'bloom', 'bloomWide', 'bloomAt', 'expo', 'flens', 'film', 'vignette', 'stripes', 'stperiod', 'moire', 'stbend', 'touchPush', 'touchSmoke', 'touchSize'], line: ['vgrow', 'vhold', 'vshrink', 'vgap', 'kdecay'], value: ['life'] },  keep: QUALITY,
+    hero: ['fillRate', 'fieldPatch', 'fieldPatchScale', 'vmin', 'vsize', 'vsizeVar', 'vlobes', 'vspread', 'vsit', 'vdepth', 'vdeep', 'vgrow', 'vhold', 'vshrink', 'vgap', 'vjrand', 'vjshare', 'vjstagger', 'vjpop', 'kjolt', 'kflash', 'kdecay', 'shpow', 'shrsp', 'shwidth', 'shglow', 'bpow', 'busize', 'buglow', 'buglowr', 'rh', 'rspeed', 'rlen', 'rglow', 'bbright', 'bwidth', 'bjag', 'bspread', 'pSize', 'sizeVar', 'pBright', 'pcore', 'follow', 'weight', 'bounce', 'life', 'lifeVar', 'lifeSoft', 'cool', 'turb', 'wind', 'windZ', 'gust', 'fn1str', 'fn1size', 'fn2str', 'fn2size', 'fn3str', 'fn3size', 'nreach', 'ncbridge', 'nhub', 'nnodesize', 'nnodetint', 'nnodeglow', 'nspark', 'lightZ', 'lightB', 'formsh', 'wrap', 'rimL', 'rimLw', 'flint', 'flreach', 'flsize', 'flvar', 'corereach', 'corehot', 'coresize', 'coreglow', 'airhaze', 'airg', 'airkey', 'airdust', 'shafts', 'shaftkey', 'shaftlen', 'shaftcut', 'shadow', 'lgao', 'shadowLen', 'aniso', 'soot', 'multi', 'edgeDark', 'body', 'rim', 'rimW', 'camYaw', 'camTilt', 'zoom', 'bloom', 'bloomWide', 'bloomAt', 'expo', 'flens', 'film', 'vignette', 'stripes', 'stperiod', 'moire', 'stbend', 'touchPush', 'touchSmoke', 'touchSize', 'velFade'], line: ['vgrow', 'vhold', 'vshrink', 'vgap', 'kdecay'], value: ['life'] },  keep: QUALITY,
   start: narrow ? 'closed' : 'open',     // on a phone the sheet would cover the canvas, so it starts tucked away
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, c: { label: 'Clear', run: () => clearAll() }, k: { label: 'Kick', run: () => fireKick() }, l: { label: 'Lightning', run: () => fireBolt() }, j: { label: 'Jump', run: () => voidJump(true) } },
 });

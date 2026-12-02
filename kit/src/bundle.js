@@ -67,16 +67,16 @@ const ICON_COLLAPSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor
 /* [surface] choices named after a shape show the shape (only when the control is called Shape) */
 const SHAPE_SVG = {
   disc: '<circle cx="8" cy="8" r="5" fill="currentColor"/>',
-  ball: '<circle cx="8" cy="8" r="5" fill="currentColor"/>',
+  ball: '<circle cx="8" cy="8" r="6" fill="currentColor" opacity=".35"/><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="6.5" r="1.1" fill="currentColor"/><circle cx="9.6" cy="9.4" r="1.4" fill="currentColor"/><circle cx="9.8" cy="5.6" r=".8" fill="currentColor"/><circle cx="5.8" cy="10.2" r=".8" fill="currentColor"/>',   // [quiet] a sphere full of dust
   ring: '<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
-  shell: '<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  shell: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="8" cy="8" rx="6" ry="2" fill="none" stroke="currentColor" stroke-width=".9" opacity=".55"/>',   // [quiet] the skin of a sphere, hollow
   cross: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   diamond: '<path d="M8 2.5 13.5 8 8 13.5 2.5 8z" fill="currentColor"/>',
   square: '<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>',
   squares: '<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>',
   rectangles: '<rect x="2" y="5" width="12" height="6" rx="1" fill="currentColor"/>',
   both: '<rect x="1.5" y="4.5" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="6" width="6" height="4" rx="1" fill="currentColor"/>',
-  slab: '<rect x="2" y="6" width="12" height="4" rx="1" fill="currentColor"/>',
+  slab: '<path d="M1.5 7 7.5 4.5 14.5 6.5 8.5 9z" fill="currentColor" opacity=".45"/><path d="M1.5 7v2.6l7 2.4V9zM8.5 9v3l6-2.5V6.5z" fill="currentColor"/>',   // [quiet] a flat block, seen from above
   star: '<path d="M8 2.2l1.75 3.6 3.95.55-2.86 2.78.68 3.94L8 11.2l-3.52 1.87.68-3.94L2.3 6.35l3.95-.55z" fill="currentColor"/>',
   smooth: '<path d="M1.5 8c1.6-4.5 3.4-4.5 5 0s3.4 4.5 5 0 2.4-3 3-2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
   pulse: '<path d="M1.5 11h3V5h2v6h3V5h2v6h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>',
@@ -691,7 +691,7 @@ function createPanel(spec) {
     const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
     const btns = o.opts.map((p, i) => {
       const g = p[2] || SHAPE_GLYPH(p[1], o.label);                                   // [surface] a picture when there is one
-      const b = el('button', g ? 'cs-glyph' : null, g || esc(p[1])); b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1]; if (g) b.setAttribute('aria-label', p[1]);
+      const b = el('button', g ? 'cs-glyph' : null, g ? g + '<span class="cs-gw">' + esc(p[1]) + '</span>' : esc(p[1]));   // [quiet] the word beside the picture b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1]; if (g) b.setAttribute('aria-label', p[1]);
       b.addEventListener('click', () => { if (i !== idx()) o.set(o.opts[i][0]); paint(); });
       b.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); const j = clamp(idx() + d, 0, o.opts.length - 1); o.set(o.opts[j][0]); paint(); btns[j].focus(); } });
       box.appendChild(b); return b;
