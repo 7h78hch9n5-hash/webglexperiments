@@ -681,7 +681,7 @@ function createPanel(spec) {
   /* two or three short options: one pill split between them, the chosen one lit. Two cells wide, its name underneath */
   function makeSeg(o, name) {
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);
-    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : '') + (o.opts.length > 5 || chars > 36 ? ' qs-many' : ' qs-few'));   // [quiet] words on one line while they fit, a dotted list only for long ones
+    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : '') + (o.opts.length > 5 || chars > 44 ? ' qs-many' : ' qs-few'));   // [quiet] words on one line while they fit, a dotted list only for long ones
     cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup" aria-label="' + name + '"></div></div>' + klabel(o);
     const box = cell.querySelector('.ctl-seg');
     const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
@@ -3295,9 +3295,13 @@ function createPanel(spec) {
     if (!QS) return;
     const all = editing || root.classList.contains('ctl-searching');
     gOrder.forEach(gid => {
-      const g = G[gid]; if (!g || g.fixed || !g.inner) return;
-      if (QS.tint) { const c = QS.tint(gid, WV || values) || '';                 // a colour of its own (opt.quiet.tint)
+      const g = G[gid]; if (!g || !g.sec) return;
+      if (QS.tint) { let c = QS.tint(gid, WV || values) || '';                   // a colour of its own (opt.quiet.tint)
+        if (!c && gid.startsWith('__')) {                                     // the kit's own groups (Tempo, Triggers, Views) take their tab's
+          const pane = g.sec.parentElement, mate = pane && gOrder.find(o => o !== gid && !o.startsWith('__') && G[o] && G[o].sec.parentElement === pane && QS.tint(o, WV || values));
+          if (mate) c = QS.tint(mate, WV || values); }
         if (g.sec.style.getPropertyValue('--qs-tint') !== c) { if (c) g.sec.style.setProperty('--qs-tint', c); else g.sec.style.removeProperty('--qs-tint'); } }
+      if (g.fixed || !g.inner) return;                                         // the kit's own groups: a colour, no section words
       const inner = g.inner, kids = [...inner.children];
       let bar = g.sec.querySelector(':scope .qs-subs');
       const hide = new Set(), done = () => kids.forEach(c => c.classList.toggle('qs-hide', hide.has(c)));   // only what changes, so a click is never lost
