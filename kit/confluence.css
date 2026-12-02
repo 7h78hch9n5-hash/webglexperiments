@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 765f14b12a). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 694d627fe6). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1162,6 +1162,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   .ctl-panel.cs-wide .cs-rail { width: 150px; left: -164px; align-items: stretch; }
   .ctl-panel.cs-wide .cs-rb { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 11px; }
   .ctl-panel.cs-wide .cs-rb svg { flex: none; }
+  .ctl-panel.cs-wide .cs-rb[hidden] { display: none; }   /* a section with nothing in it stays hidden when the rail is wide */
   .ctl-panel.cs-wide .cs-rl { display: block; font-size: 12.5px; font-weight: 500; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ctl-panel.cs-wide .cs-rb.cs-tool .cs-rl { font-size: 12px; font-weight: 400; }
 }
