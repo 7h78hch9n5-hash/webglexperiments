@@ -1405,3 +1405,17 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-inner > .ctl-btns button.ctl-on, .ctl-panel.qs .ctl-inner > .ctl-btns button[aria-pressed="true"] { background: var(--qs-tint, var(--th-fill)); color: var(--th-panel-bottom); }
 /* [quiet] a heading left inside a group (the kit's own groups have them, e.g. "Running LFOs and kicks") reads like a choice's name */
 .ctl-panel.qs .ctl-inner > .ctl-kline:not(.qs-hide) { margin: 14px 0 6px; font-family: var(--ctl-font); font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--th-ink); }
+/* [quiet] slash words mean "go to" (tabs, sections) and nothing else: every choice is a row of dots and words, the picked one lit */
+.ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg:not(:has(.cs-glyph)) { gap: 6px 20px; }
+.ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph) { display: flex; align-items: center; gap: 9px; }
+.ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph)::before, .ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph) + button:not(.cs-glyph)::before {
+  content: ''; flex: none; width: 7px; height: 7px; margin: 0; border-radius: 50%; background: var(--qs-faint); }
+.ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"]:not(.cs-glyph)::before { background: var(--qs-tint, var(--th-accent)); }
+/* [quiet] the running LFOs: dark rows that read, not pale cards */
+.ctl-panel.qs .ctl-lfo-list .ctl-chip { height: 32px; background: color-mix(in srgb, var(--th-ink) 6%, transparent); border: 0; border-radius: 6px; color: color-mix(in srgb, var(--th-ink) 82%, transparent); }
+.ctl-panel.qs .ctl-lfo-list .ctl-chip:hover { background: color-mix(in srgb, var(--th-ink) 10%, transparent); color: var(--th-ink); }
+.ctl-panel.qs .ctl-lfo-list .ctl-chip b { font-family: var(--th-num-font); font-size: 11px; }
+/* [quiet] the camera button lit while its settings show */
+.ctl-panel.qs .cs-rb.cs-cam[aria-current="true"] svg { opacity: 1; }
+.ctl-panel.qs .ctl-presets > .qs-more { margin: 4px 0 6px; }
+.ctl-panel .ctl-plist > [hidden] { display: none !important; }

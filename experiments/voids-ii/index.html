@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="../../kit/confluence.css">
 </head>
 <body>
-<canvas id="c" aria-label="A dark canvas where puffs of particles burst and swell into lobed clouds. Tap to set one off; drag to push them."></canvas>
+<canvas id="c" aria-label="A dark canvas of drifting dust where voids open, push the dust into thin walls and close again. Drag to push the dust."></canvas>
 <div id="err" role="alert"></div>
 <script src="../../kit/confluence.js"></script>
 <script>
@@ -28,21 +28,20 @@
    out to its skin, where it packs into a thin wall, holds, and closes. They can also all jump at once.
    The light is Confluence Emitters II's: form shading, a rim light, sheen, occlusion, fog, dust in the light.
 
-   What follows is Confluence Particles 3D's own description, all of which still holds:
+   Underneath it is Confluence Particles 3D, without its puffs and smoke:
 
-   1. The air is the same fluid on a 3D grid: carried along by itself,
-      swirls kept alive, a pressure solve, puffs that make it expand,
-      and the same forces, wind and container.
-   2. In place of smoke there are particles. A puff gives birth to a
-      share of them; each is carried by the air (as loosely or as
-      tightly as you like), has a weight and a life of its own, and
+   1. The air is a fluid on a 3D grid: carried along by itself, swirls
+      kept alive, a pressure solve, and the forces, wind and container.
+   2. The dust is particles, born into the field (and behind a dragging
+      finger or a Drag force). Each is carried by the air (as loosely or
+      as tightly as you like), has a weight and a life of its own, and
       bounces off the sphere when there is one.
    3. Every frame the particles are counted into a grid. That count is
       what blocks light, so particles shadow one another, and it is what
       the air feels of them.
-   4. Each particle is lit like a grain of the smoke was: by how much of
-      the main light reaches it, by the floating lights, by the same
-      material. It is drawn as a small disc, solid or glowing.
+   4. Each particle is lit by how much of the main light reaches it, by
+      the floating lights and by its material. It is drawn as a small
+      disc, solid or glowing.
    WebGPU only (compute shaders). Controls come from panel.js.
    ====================================================================== */
 (async function () {
@@ -53,8 +52,8 @@ const errEl = document.getElementById('err');
 const fail = (msg) => { errEl.textContent = msg; errEl.style.display = 'grid'; };
 
 /* ------------------------------------------------------------ controls -- */
-const MAXP = 6, MAXT = 4;                                 // the most puffs blowing at one moment; the most Drag forces leaving a trail
-const MAXE = MAXP + 1 + MAXT;                             // places particles are born: the puffs, then the finger, then the trails
+const MAXT = 4;                                           // the most Drag forces leaving a trail
+const MAXE = 1 + MAXT;                                    // places particles are born besides the field: the finger, then the trails
 const MAXL = 6;                                           // the most floating lights
 const NFORCE = 3;                                         // forces of their own, apart from the ones lights carry
 const MAXF = MAXL + NFORCE;
@@ -82,17 +81,64 @@ const SHOTS = [
   ['dutch', 'Dutch tilt', P => ({ roll: Math.random() < 0.5 ? -20 : 20, pitch: 6 - P.camTilt, dist: 0.8 })],
 ];
 const TABS = [
-  { id: 'voids', name: 'Voids', groups: [
+  { id: 'field', name: 'Field', groups: [
     { name: 'Dust field', rows: [
-      { type: 'note', text: 'A slab of dust that keeps itself full: wherever a particle dies, another is born somewhere in the field. Puffs (Particles tab) still work on top of it.' },
-      { k: 'fill', label: 'Dust field', type: 'chips', options: [[0, 'Off'], [1, 'On']], value: 1, lfo: false },
+      { type: 'note', text: 'A slab of dust that keeps itself full: wherever a particle dies, another is born somewhere in the field.' },
       { k: 'fieldShape', label: 'Shape', type: 'chips', options: [[0, 'Slab'], [1, 'Shell'], [2, 'Ball']], value: 0, lfo: false, tip: 'Slab: a flat block of dust. Shell: the dust lies in the skin of a sphere, and a void is a hole in that skin you can see through to the far side. Ball: the sphere is full of dust, and voids are hollows inside it and craters in its surface. On a sphere the voids open all round it (Spread at its top is the whole sphere, lower keeps them to the side facing us), travel over it, and reach inward toward its middle.' },
       Object.assign(sl('fieldR', 'Sphere size', 0.08, 0.48, 0.005, 0.34, f2, 'Shell and Ball: how far out from the middle of the box the sphere reaches. Depth is how thick the shell is.'), { when: { fieldShape: '!0' } }),
-      Object.assign(sl('fillRate', 'Refills in', 0.05, 10, 0.05, 1.2, secs, 'How soon an empty place has dust in it again. Short: a closed void fills at once. Long: it stays as a faint hollow for a while.'), { when: { fill: true } }),
+      Object.assign(sl('fillRate', 'Refills in', 0.05, 10, 0.05, 1.2, secs, 'How soon an empty place has dust in it again. Short: a closed void fills at once. Long: it stays as a faint hollow for a while.')),
       ...iff({ fieldShape: '0' }, sl('fieldW', 'Width', 0.2, 1, 0.01, 0.96, pct, 'As a share of the box.'), sl('fieldH', 'Height', 0.2, 1, 0.01, 0.96, pct)), Object.assign(sl('fieldD', 'Depth', 0.02, 1, 0.01, 0.3, pct, 'How deep the slab is, front to back. Thin reads as a sheet with holes in it; deep, as a block with caves.'), { when: { fieldShape: ['0', '1'] } }),
-      Object.assign(sl('fieldPatch', 'Patchiness', 0, 1, 0.01, 0.6, offOr(pct), 'The dust is born thicker in some places than in others, in patches that slowly drift.'), { when: { fill: true } }),
-      Object.assign(sl('fieldPatchScale', 'Patch detail', 0.5, 14, 0.05, 3, f2), { when: { fill: true, fieldPatch: '>0' } }),
+      Object.assign(sl('fieldPatch', 'Patchiness', 0, 1, 0.01, 0.6, offOr(pct), 'The dust is born thicker in some places than in others, in patches that slowly drift.')),
+      Object.assign(sl('fieldPatchScale', 'Patch detail', 0.5, 14, 0.05, 3, f2), { when: { fieldPatch: '>0' } }),
     ] },
+    { name: 'Look', open: true, rows: [
+      { k: 'pMode', label: 'Drawn as', type: 'chips', options: [[0, 'Solid'], [1, 'Glowing']], value: 0, lfo: false, tip: 'Solid: each particle is a small disc that hides what is behind it, so a cloud of them has a lit side and a dark side. Glowing: their light adds up where they overlap, and unlit ones vanish.' },
+      { k: 'pSize', label: 'Size', min: .2, max: 8, step: .02, value: 1.3 },
+      { k: 'sizeVar', label: 'Size varies', min: 0, max: .95, step: .01, value: .5, format: pct },
+      { k: 'pBright', label: 'Brightness', min: 0, max: 4, step: .01, value: 1 },
+      { k: 'pcore', label: 'Hot centre', min: 0, max: 1, step: .01, value: .7, when: { pMode: 1 }, tip: 'Glowing particles only. At 0 each is an even disc of light, and a cloud of large ones blurs into a soft mass. Higher gathers its light into a bright point with a faint halo round it, so the cloud keeps its fine detail at any size. The total light stays the same.' },
+      /* these four are Confluence Emitters II's, under its names */
+      sl('pedge', 'Softness', 0, 1, 0.01, 0.45, pct), sl('pnear', 'Close-up size', 1, 12, 0.1, 3.6, times, 'The most a particle may grow as it comes close to the camera, against its size in the middle of the box.'),
+      sl('popac', 'Opacity', 0, 1, 0.01, 1, pct, 'Low reads as smoke, where only dense areas show; high is a solid, grainy surface.'),
+      { k: 'pshape', type: 'chips', label: 'Shape', value: 0, options: [[0, 'Disc'], [1, 'Ring'], [2, 'Cross'], [3, 'Diamond'], [4, 'Square'], [5, 'Star']], lfo: false, tip: 'Every particle drawn as this shape (a particle smeared by motion stays round).' },
+      sub('Material'),
+      sl('aniso', 'Scatters', -0.6, 0.92, 0.01, 0.35, v => (Math.abs(v) < 0.03 ? 'evenly' : v > 0 ? 'forward ' + v.toFixed(2) : 'back ' + (-v).toFixed(2)), 'Which way a particle throws the light that hits it. Forward: the cloud glows when the light is behind it, with a bright lining at the edges. Evenly: chalky, like dust. Back: brightest lit from our side.'),
+      sl('soot', 'Sootiness', 0, 1, 0.01, 0.08, pct, 'How much of the light a particle swallows instead of sending on. Low is white; high is black soot that shows mostly by what it hides.'),
+      sl('multi', 'Soft inner light', 0, 2, 0.01, 0.5, offOr(times), 'Light bouncing around among the particles, so the thick of the cloud glows softly instead of going dead dark.'),
+      sl('edgeDark', 'Dim the loose ones', 0, 1, 0.01, 0.2, offOr(pct), 'Dims particles that are out on their own in full light, so the body of the cloud stands out from the dust round it. It never brightens anything.'),
+      sl('tint', 'Depth tint', 0, 1, 0.01, 0.75, offOr(pct), 'Light changes colour on its way through the particles: the Tint colour survives longest, the others are eaten first. This is where the warm depths come from.'),
+      sl('iri', 'Iridescence', 0, 1, 0.01, 0, offOr(pct), 'Colours that shift from particle to particle with how deep in the cloud each sits and the angle you see it from, like an oil film.'),
+      ...iff({ iri: '>0' }, sl('iriScale', 'Iridescence bands', 0.05, 4, 0.01, 0.7, f2), sl('iriShift', 'Iridescence shift', 0, 1, 0.005, 0, f2, 'Slides the colours along. Put an LFO on it to make them cycle.')),
+      { type: 'color', colors: [{ k: 'warmCol', label: 'Tint', value: '#ff8a3c' }], when: { tint: '>0' } },
+      sub('Colour'),
+      { k: 'glow', label: 'Fresh ones glow', min: 0, max: 4, step: .01, value: .06, tip: 'A fresh particle gives off a little light of its own, so it shows even with every light at 0.' },
+      { type: 'color', colors: [{ k: 'freshCol', label: 'Fresh', value: '#fff4ea' }, { k: 'oldCol', label: 'Old', value: '#9a6a4a' }, { k: 'glowCol', label: 'Glow', value: '#ffb37a' }] },
+    ] },
+    { name: 'Life', rows: [
+      { k: 'life', label: 'Particles live', min: 1, max: 60, step: .5, value: 9, format: v => (v >= 59.5 ? 'forever' : v.toFixed(1) + ' s'), tip: 'All the way up, a particle lives until the field needs it somewhere else.' },
+      { k: 'lifeVar', label: 'Life varies', min: 0, max: .9, step: .01, value: .4, format: pct, tip: 'Some particles die sooner than others, so the dust is renewed a little at a time instead of all at once.' },
+      { k: 'lifeSoft', label: 'Fades out over', min: .05, max: 1, step: .01, value: .35, format: pct, tip: 'The last share of its life over which a particle fades away.' },
+      { k: 'cool', label: 'Ages', min: 0, max: 3, step: .01, value: .25, tip: 'How quickly a fresh particle turns from the Fresh colour to the Old one.' },
+    ] },
+    { name: 'Motion', rows: [
+      { k: 'follow', label: 'Follow the air', min: 0, max: 1, step: .01, value: .85, format: pct, tip: 'At 100% a particle goes exactly where the air goes, like smoke. Lower, it has momentum of its own: it lags behind, overshoots bends and is flung out of swirls.' },
+      { k: 'weight', label: 'Weight', min: -1, max: 1, step: .01, value: 0, format: v => (Math.abs(v) < .005 ? 'none' : v > 0 ? 'falls ' + v.toFixed(2) : 'rises ' + (-v).toFixed(2)) },
+      { k: 'jitter', label: 'Jitter', min: 0, max: 1, step: .01, value: .06, tip: 'A random shake of its own for every particle, which blurs the sharp sheets the air draws them into.' },
+      { k: 'bounce', label: 'Bounce', min: 0, max: 1, step: .01, value: .4, format: pct, when: { contain: 'sphere' }, tip: 'How much speed a particle keeps when it hits the sphere.' },
+      sub('Air'),
+      { k: 'swirl', label: 'Curl', min: 0, max: 40, step: .1, value: 9, tip: 'Keeps small swirls in the air alive instead of letting them smear away.' },
+      { k: 'turb', label: 'Turbulence', min: 0, max: 4, step: .01, value: .5, tip: 'A slow shifting wind that stirs the air wherever there are particles.' },
+      { k: 'turbScale', label: 'Turbulence detail', min: .5, max: 14, step: .05, value: 6, when: { turb: '>0' } },
+      { k: 'turbSpeed', label: 'Turbulence drift', min: 0, max: 2, step: .01, value: .5, when: { turb: '>0' } },
+      { k: 'velFade', label: 'Comes to rest', min: 0, max: 4, step: .01, value: 1.1, tip: 'How quickly the air stops moving once nothing pushes it.' },
+    ] },
+    { name: 'Touch', rows: [
+      { k: 'touchPush', label: 'Drag pushes', min: 0, max: 4, step: .01, value: 1.2 },
+      { k: 'touchSmoke', label: 'Drag leaves particles', min: 0, max: 6, step: .02, value: 1 },
+      { k: 'touchSize', label: 'Finger size', min: .02, max: .2, step: .002, value: .05 },
+    ] },
+  ] },
+  { id: 'voids', name: 'Voids', groups: [
     { name: 'Voids', open: true, rows: [
       sl('vcount', 'Voids', 0, MAXO, 1, 12, v => (v < 1 ? 'off' : String(Math.round(v))), 'Balls that no dust stays inside. Each opens, pushes the dust out to its skin, where it packs into a thin wall, holds, and closes again somewhere else.', { lfo: false }),
       ...iff({ vcount: '>0' }, sl('vmin', 'Smallest', 0.005, 0.45, 0.001, 0.025, v => v.toFixed(3), 'How far out the wall of the smallest void stands, as a share of the box. While you move this or Largest, both sizes are drawn on the picture.'),
@@ -129,7 +175,7 @@ const TABS = [
       sl('vjshare', 'Voids moving', 0, 1, 0.01, 1, pct, 'The share of the voids each jump moves. The rest carry on as they were.')),
       ...iff({ vcount: '>0' }, sl('vjstagger', 'Staggered', 0, 3, 0.01, 0.45, v => (v < 0.005 ? 'all at once' : v.toFixed(2) + ' s'), 'At 0 a jump moves every void in the same instant. Higher, each goes at a moment of its own somewhere in this long after the jump, and pops open at a speed of its own, so they go off one after another like a string of firecrackers.'),
       sl('vjpop', 'Pop open in', 0, 1, 0.01, 0.06, v => (v < 0.005 ? 'at once' : v.toFixed(2) + ' s'))),
-      Object.assign(sl('vjdeal', 'Dealt afresh', 0, 1, 0.01, 0.55, offOr(pct), 'The share of the dust each jump puts somewhere new. At 100% every jump is a clean new picture; lower, the old walls are left hanging in the air as threads.'), { when: { fill: true } }),
+      Object.assign(sl('vjdeal', 'Dealt afresh', 0, 1, 0.01, 0.55, offOr(pct), 'The share of the dust each jump puts somewhere new. At 100% every jump is a clean new picture; lower, the old walls are left hanging in the air as threads.'), {}),
     ] },
   ] },
   { id: 'events', name: 'Events', groups: [
@@ -137,6 +183,7 @@ const TABS = [
       { type: 'note', text: 'Each event fires never, at random, on the beat, or when the voids jump. The bar under the picture fires one by hand; a tap can fire one where you tap.' },
       Object.assign(ch('evevery', 'Beat means', 1, [[0.5, '½ beat'], [1, 'Beat'], [2, '2 beats'], [4, 'Bar'], [8, '2 bars']]), { when: v => ['kfire', 'shfire', 'bufire', 'rfire', 'bmode'].some(k => v[k] === 'beat') }),
       ch('evtap', 'A tap fires', 'off', [['off', 'Nothing'], ['shock', 'Shockwave'], ['burst', 'Burst'], ['ripple', 'Ripple'], ['bolt', 'Lightning']], 'Fires that event from where you tap, as well as whatever else a tap does.'),
+      { k: 'speed', label: 'Speed', min: 0, max: 3, step: .01, value: 1, tip: 'Speeds or slows everything together.', into: 'tempo' },
     ] },
     { name: 'Kick & shockwave', rows: [
       ch('kfire', 'Kicks', 'off', [['off', 'Off'], ['rand', 'At random'], ['beat', 'On the beat'], ['jump', 'On jumps']]),
@@ -183,92 +230,6 @@ const TABS = [
       { type: 'color', colors: [{ k: 'boltCol', label: 'Bolt', value: '#dfeaff' }] },
     ] },
   ] },
-  { id: 'smoke', name: 'Particles', groups: [
-    { name: 'Puffs', rows: [
-      { k: 'auto', label: 'On their own', type: 'chips', options: [[0, 'Off'], [1, 'On']], value: 1, lfo: false, tip: 'On: a new puff goes off by itself every so often. Off: only where you tap.' },
-      { k: 'every', label: 'New puff every', min: .3, max: 20, step: .1, value: 5, lfo: false, format: v => v.toFixed(1) + ' s', when: { auto: true } },
-      { k: 'burstT', label: 'Puff lasts', min: .05, max: 3, step: .01, value: .5, lfo: false, format: secs, tip: 'How long one puff keeps blowing. Short is a pop; long is a jet.' },
-      { k: 'size', label: 'Size', min: .02, max: .25, step: .002, value: .07, tip: 'How wide the mouth of a puff is, as a share of the box the particles live in.' },
-      { k: 'amount', label: 'Particles per puff', min: .01, max: .6, step: .005, value: .2, format: pct, tip: 'The share of all the particles one puff gives birth to. When every particle is in use, a new puff takes over the oldest.' },
-      { k: 'blast', label: 'Blast', min: 0, max: 12, step: .05, value: 1.4, tip: 'How hard the puff pushes the air outward in every direction. This is what swells it into a cloud.' },
-      { k: 'kick', label: 'Throw', min: 0, max: 6, step: .02, value: .7, tip: 'How hard the puff is thrown one way, on top of the blast.' },
-      { k: 'aim', label: 'Thrown toward', min: 0, max: 360, step: 1, value: 180, format: degs, tip: '0° is to the right, 90° is up.' },
-      { k: 'aimVar', label: 'Aim varies', min: 0, max: 1, step: .01, value: .4, tip: 'At 1 every puff is thrown in a direction of its own, toward or away from us as well.' },
-      { k: 'ragged', label: 'Raggedness', min: 0, max: 1, step: .01, value: .8, tip: 'How uneven a puff is. An even puff is born as a ball; a ragged one already has lobes.' },
-      { k: 'ragScale', label: 'Lobe count', min: .5, max: 8, step: .05, value: 2.4 },
-      { k: 'spread', label: 'Flung apart', min: 0, max: 2, step: .01, value: .15, tip: 'A push of its own that each particle is born with, outward from the middle of the puff.' },
-      { k: 'wander', label: 'Wanders', min: 0, max: .4, step: .005, value: .06, tip: 'How far from the middle a puff may go off.', when: { puffmove: 'middle' } },
-      sub('Where from'), ch('puffmove', 'Go off', 'middle', [['middle', 'Round the middle'], ['dart', 'On a darting point'], ['circle', 'On a point going round a circle'], ['emit', 'At the emitters']], 'The puffs can be fixed to an unseen point that moves. Darting: it holds still, then darts somewhere new. Round a circle: it goes round and round the middle. A puff that is blowing while the point moves is carried with it and drawn out into a streak, so short gaps between long puffs draw a continuous trail.'),
-      ...iff({ puffmove: 'dart' }, sl('pdrange', 'Darts within', 0.02, 1.4, 0.005, 0.25, f2, 'How far from the middle of the box the point may dart.'), sl('pdspeed', 'Dart rate', 0, 3, 0.01, 0.6, f2, 'How soon it takes off again.'),
-      sl('pdtime', 'Move time', 0.05, 2, 0.01, 0.25, v => v.toFixed(2) + ' s', 'How long each dart takes.')),
-      ...iff({ puffmove: 'circle' }, sl('pcrad', 'Circle size', 0.02, 1.4, 0.005, 0.24, f2, 'How far from the middle of the box the circle runs.'), sl('pcspeed', 'Laps', -2, 2, 0.01, 0.22, v => v.toFixed(2) + ' /s', 'How many times a second the point goes round. Below 0 it goes the other way.'),
-      sl('pctilt', 'Circle tilt', 0, 90, 1, 0, degs, 'At 0° the circle faces us; at 90° it lies flat, and we see it edge on unless the camera is tilted.')),
-      Object.assign(sl('pdcarry', 'Carried along', 0, 2, 0.01, 0.6, offOr(times), 'How much of the point\u2019s own motion is given to the air round a puff that is blowing while it darts.'), { when: { puffmove: ['dart', 'circle'] } }),
-      sub('Emitters'), { type: 'note', text: 'Up to three emitters, each with a place and an aim of its own; everything else is shared. Choose Go off: At the emitters to use them. Edit emitters draws handles in the picture: drag an arrow to move one along that line, a ring to turn its aim, its dot to slide it across the view, and empty space to orbit the camera. Tap another emitter to pick it.' },
-      ch('emedit', 'Edit emitters', 'off', [['off', 'Off'], ['on', 'On']], 'While on, touching the picture moves the emitters and the camera instead of pushing the air.'),
-      sl('emcount', 'Emitters', 1, 3, 1, 1, v => String(Math.round(v)), undefined, { lfo: false, when: v => v.puffmove === 'emit' || v.emedit === 'on' }),
-      Object.assign(ch('emfire', 'They fire', 'chase', [['together', 'Together'], ['chase', 'Chasing'], ['cascade', 'Cascade'], ['random', 'At random']], 'Together: every emitter on each puff. Chasing: one after another, a puff each. Cascade: all of them on each puff, one after another with a gap. At random: one, picked by chance.'), { when: { puffmove: 'emit', emcount: '>1' } }),
-      Object.assign(sl('emgap', 'Cascade gap', 0.02, 2, 0.01, 0.25, secs), { when: { puffmove: 'emit', emcount: '>1', emfire: 'cascade' } }),
-      Object.assign(sl('emspread', 'Aim spread', 0, 1, 0.01, 0.15, pct, 'How far each puff may stray from where its emitter points. (Aim varies, above, is for the other ways of going off.)'), { when: { puffmove: 'emit' } }),
-      Object.assign(sub('Emitter 1'), { when: v => v.puffmove === 'emit' || v.emedit === 'on' }),
-      sl('em1x', 'X', -1.4, 1.4, 0.005, -0.25, f2), sl('em1y', 'Y', -1.4, 1.4, 0.005, 0, f2), sl('em1z', 'Z', -1.4, 1.4, 0.005, 0, f2),
-      sl('em1yaw', 'Turned', -180, 180, 1, 0, degs, '0\u00b0 points right, 90\u00b0 toward us, 180\u00b0 left.'), sl('em1pitch', 'Tilted', -90, 90, 1, 0, degs, 'Above 0 it points up, below 0 down.'),
-      Object.assign(sub('Emitter 2'), { when: v => (v.puffmove === 'emit' || v.emedit === 'on') && +v.emcount > 1 }),
-      sl('em2x', 'X', -1.4, 1.4, 0.005, 0.25, f2), sl('em2y', 'Y', -1.4, 1.4, 0.005, 0, f2), sl('em2z', 'Z', -1.4, 1.4, 0.005, 0, f2),
-      sl('em2yaw', 'Turned', -180, 180, 1, 180, degs, '0\u00b0 points right, 90\u00b0 toward us, 180\u00b0 left.'), sl('em2pitch', 'Tilted', -90, 90, 1, 0, degs, 'Above 0 it points up, below 0 down.'),
-      Object.assign(sub('Emitter 3'), { when: v => (v.puffmove === 'emit' || v.emedit === 'on') && +v.emcount > 2 }),
-      sl('em3x', 'X', -1.4, 1.4, 0.005, 0, f2), sl('em3y', 'Y', -1.4, 1.4, 0.005, 0.25, f2), sl('em3z', 'Z', -1.4, 1.4, 0.005, 0, f2),
-      sl('em3yaw', 'Turned', -180, 180, 1, 0, degs, '0\u00b0 points right, 90\u00b0 toward us, 180\u00b0 left.'), sl('em3pitch', 'Tilted', -90, 90, 1, -90, degs, 'Above 0 it points up, below 0 down.'),
-    ] },
-    { name: 'Smoke', rows: [
-      sl('smoke', 'Particles \u2194 Smoke', 0, 1, 0.01, 0, v => (v < .005 ? 'particles' : v > .995 ? 'smoke' : v <= .5 ? 'particles + ' + Math.round(v * 200) + '% smoke' : 'smoke + ' + Math.round((1 - v) * 200) + '% particles'), 'What the puffs are made of. At one end, particles; at the other, smoke: a soft volume with a simulation of its own, carried by the same air, lit by the same lights and shadowing the same way. In the middle both are there in full, so the smoke has specks in it. Forces that act on each particle itself (Weight, Jitter, Brake, Bounce) do not touch smoke; everything that moves the air does.'),
-      ...iff({ smoke: '>0' }, sl('smThick', 'Thickness', 0.2, 14, 0.05, 3.2, f2, 'How quickly smoke goes from see-through to solid.'),
-      sl('smBillow', 'Billows', 0, 1, 0.01, 0.75, pct, 'Smoke is born lumpy and carries its lumps along. This is how much they open the cloud up into billows and holes.'),
-      sl('smSharp', 'Crisp detail', 0, 1, 0.01, 0.8, pct, 'Corrects the blur that carrying smoke across a grid adds, so wisps stay thin.'),
-      sl('smThin', 'Smoke thins', 0, 1.5, 0.005, 0.05, f2, 'Thins all smoke steadily from the moment it appears, whatever its age. Lifetime, Cooling and the colours are shared with the particles.')),
-    ] },
-    { name: 'Particles', rows: [
-      { k: 'pMode', label: 'Drawn as', type: 'chips', options: [[0, 'Solid'], [1, 'Glowing']], value: 0, lfo: false, tip: 'Solid: each particle is a small disc that hides what is behind it, so a cloud of them has a lit side and a dark side. Glowing: their light adds up where they overlap, and unlit ones vanish.' },
-      { k: 'pSize', label: 'Size', min: .2, max: 8, step: .02, value: 1.3 },
-      { k: 'sizeVar', label: 'Size varies', min: 0, max: .95, step: .01, value: .5, format: pct },
-      { k: 'pBright', label: 'Brightness', min: 0, max: 4, step: .01, value: 1 },
-      { k: 'pcore', label: 'Hot centre', min: 0, max: 1, step: .01, value: .7, when: { pMode: 1 }, tip: 'Glowing particles only. At 0 each is an even disc of light, and a cloud of large ones blurs into a soft mass. Higher gathers its light into a bright point with a faint halo round it, so the cloud keeps its fine detail at any size. The total light stays the same.' },
-      /* these four are Confluence Emitters II's, under its names */
-      sl('pedge', 'Softness', 0, 1, 0.01, 0.45, pct), sl('pnear', 'Close-up size', 1, 12, 0.1, 3.6, times, 'The most a particle may grow as it comes close to the camera, against its size in the middle of the box.'),
-      sl('popac', 'Opacity', 0, 1, 0.01, 1, pct, 'Low reads as smoke, where only dense areas show; high is a solid, grainy surface.'),
-      { k: 'pshape', type: 'chips', label: 'Shape', value: 0, options: [[0, 'Disc'], [1, 'Ring'], [2, 'Cross'], [3, 'Diamond'], [4, 'Square'], [5, 'Star']], lfo: false, tip: 'Every particle drawn as this shape (a particle smeared by motion stays round).' },
-      sub('How they move'),
-      { k: 'follow', label: 'Follow the air', min: 0, max: 1, step: .01, value: .85, format: pct, tip: 'At 100% a particle goes exactly where the air goes, like smoke. Lower, it has momentum of its own: it lags behind, overshoots bends and is flung out of swirls.' },
-      { k: 'weight', label: 'Weight', min: -1, max: 1, step: .01, value: 0, format: v => (Math.abs(v) < .005 ? 'none' : v > 0 ? 'falls ' + v.toFixed(2) : 'rises ' + (-v).toFixed(2)) },
-      { k: 'jitter', label: 'Jitter', min: 0, max: 1, step: .01, value: .06, tip: 'A random shake of its own for every particle, which blurs the sharp sheets the air draws them into.' },
-      { k: 'bounce', label: 'Bounce', min: 0, max: 1, step: .01, value: .4, format: pct, when: { contain: 'sphere' }, tip: 'How much speed a particle keeps when it hits the sphere.' },
-      sub('How long they live'),
-      { k: 'life', label: 'Particles live', min: 1, max: 60, step: .5, value: 9, format: v => (v >= 59.5 ? 'forever' : v.toFixed(1) + ' s'), tip: 'All the way up, a particle lives until a new puff needs it.' },
-      { k: 'lifeVar', label: 'Life varies', min: 0, max: .9, step: .01, value: .4, format: pct, tip: 'Some particles die sooner than others, so a puff thins out instead of vanishing at once.' },
-      { k: 'lifeSoft', label: 'Fades out over', min: .05, max: 1, step: .01, value: .35, format: pct, tip: 'The last share of its life over which a particle fades away.' },
-      { k: 'cool', label: 'Ages', min: 0, max: 3, step: .01, value: .25, tip: 'How quickly a fresh particle turns from the Fresh colour to the Old one.' },
-    ] },
-    { name: 'Motion smear', rows: [
-      sl('streak', 'Streaks', 0, 3, 0.01, 0, offOr(times), 'Motion blur: the picture is streaked along the way each part of it is moving on screen, longer the faster it moves.'),
-      sub('Motion split'), sl('rgbsplit', 'Motion split', 0, 3, 0.01, 0.8, offOr(times), 'The colours smear apart along the motion: whatever moves fast fringes red to blue.'),
-    ] },
-    { name: 'Flow', rows: [
-      { k: 'swirl', label: 'Curl', min: 0, max: 40, step: .1, value: 9, tip: 'Keeps small swirls in the air alive instead of letting them smear away.' },
-      { k: 'swell', label: 'Fresh particles swell', min: 0, max: 6, step: .01, value: .5, tip: 'The air goes on expanding for a while where the particles are fresh, so the cloud keeps growing after the puff is over.' },
-      { k: 'turb', label: 'Turbulence', min: 0, max: 4, step: .01, value: .5, tip: 'A slow shifting wind that stirs the air wherever there are particles.' },
-      { k: 'turbScale', label: 'Turbulence detail', min: .5, max: 14, step: .05, value: 6, when: { turb: '>0' } },
-      { k: 'turbSpeed', label: 'Turbulence drift', min: 0, max: 2, step: .01, value: .5, when: { turb: '>0' } },
-      { k: 'rise', label: 'Fresh particles rise', min: -2, max: 2, step: .01, value: 0 },
-      { k: 'velFade', label: 'Comes to rest', min: 0, max: 4, step: .01, value: 1.1, tip: 'How quickly the air stops moving once nothing pushes it.' },
-      { k: 'solve', label: 'Pressure solve', min: 4, max: 60, step: 1, value: 20, lfo: false, tip: 'More steps make a blast spread further and rounder. Costs speed.' },
-    ] },
-    { name: 'Touch', rows: [
-      { k: 'touchPuff', label: 'A tap puffs', type: 'chips', options: [[0, 'Off'], [1, 'On']], value: 1, lfo: false },
-      { k: 'touchPush', label: 'Drag pushes', min: 0, max: 4, step: .01, value: 1.2 },
-      { k: 'touchSmoke', label: 'Drag leaves particles', min: 0, max: 6, step: .02, value: 1 },
-      { k: 'touchSize', label: 'Finger size', min: .02, max: .2, step: .002, value: .05 },
-    ] },
-  ] },
   { id: 'forces', name: 'Forces', groups: [
     { name: 'Wind', rows: [
       sl('wind', 'Wind', 0, 3, 0.01, 0, offOr(f2), 'A steady push on the air wherever there are particles, all in one direction.'),
@@ -300,7 +261,7 @@ const TABS = [
       ch('nlinkmode', 'Links show', 'close', [['fixed', 'Always'], ['close', 'While close']], 'While close: a link is drawn only while its two marks are within the Link distance, fading as they near it. So the web holds together where the particles do, and tears as the air pulls them apart.')),
       Object.assign(sl('nreach', 'Link distance', 0.02, 1.5, 0.005, 0.25, f2, 'How far apart two marks can be and still be joined. The box is 1 across.'), { when: { nmarks: '>0', nbr: '>0', nlinkmode: 'close' } }),
       ...iff({ nmarks: '>0', nbr: '>0' },
-      sl('ncbridge', 'Bridge links', 0, 1, 0.01, 0.15, pct, 'The share of links that join a mark to one anywhere in the cloud, instead of to one born beside it. Bridges are what tie one puff to another.'),
+      sl('ncbridge', 'Bridge links', 0, 1, 0.01, 0.15, pct, 'The share of links that join a mark to one anywhere in the cloud, instead of to one born beside it. Bridges are what tie distant parts of the field together.'),
       sl('nhub', 'Hub skew', 0, 5, 0.05, 1, f2, 'How unevenly the bridge links are shared out. At 0 every mark is as likely a partner as any other; higher, a few marks become hubs that many links run to.'),
       sl('nseed', 'Seed', 1, 999, 1, 7, v => String(Math.round(v)), 'Deals the partners differently.', { lfo: false })),
     ] },
@@ -326,7 +287,7 @@ const TABS = [
       sl('formsh', 'Form shading', 0, 1, 0.01, 0.85, offOr(pct), 'How much the side of the dust turned from the light goes dark, which is what shows its form. The dust has no surface of its own, so the way it thins out stands in for one: a wall is lit on the side that faces the light.'),
       sl('wrap', 'Wrap round', 0, 1, 0.01, 0.4, pct, 'How far the light wraps round a form into its shadow side.'),
       sl('sheen', 'Sheen', 0, 3, 0.01, 0, offOr(times), 'The silky highlight along each moving particle\u2019s direction of travel.'),
-      { k: 'ambient', label: 'Fill light', min: 0, max: 1.5, step: .005, value: .1, tip: 'Light from everywhere, in the Fill colour. It is what you see in the shadows, and it lights the smoke even when Brightness is 0.' },
+      { k: 'ambient', label: 'Fill light', min: 0, max: 1.5, step: .005, value: .1, tip: 'Light from everywhere, in the Fill colour. It is what you see in the shadows, and it lights the dust even when Brightness is 0.' },
       { type: 'color', colors: [{ k: 'lightCol', label: 'Light', value: '#ffe7cf' }, { k: 'lightCol2', label: 'Strobe B', value: '#ff3b6b' }, { k: 'skyCol', label: 'Fill', value: '#4a74b8' }] },
       /* the strobe is Confluence Emitters II's, control for control */
       sub('Strobe'), ch('lstrobe', 'Strobe', 'off', [['off', 'Off'], ['tempo', 'On the beat'], ['free', 'Random']], 'Flashes the main light. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy. It stays off if your system is set to reduce motion.'),
@@ -341,6 +302,10 @@ const TABS = [
       /* Confluence Emitters II's rim light */
       sl('rimL', 'Rim', 0, 3, 0.01, 0.6, offOr(times), 'A light behind the dust, opposite the main light, that only catches the edges of its forms: the lips of the voids and the outline of the walls.'), ...iff({ rimL: '>0' }, sl('rimLw', 'Rim width', 0, 1, 0.01, 0.45, pct),
       { type: 'color', colors: [{ k: 'rimLCol', label: 'Rim', value: '#ffffff' }] }),
+      sub('Stragglers'),
+      { k: 'rim', label: 'Stragglers', min: 0, max: 4, step: .01, value: .5, tip: 'How much more of the light the particles out on their own catch, in the Edge colour: the dust out on its own, round the edges of the walls.' },
+      { k: 'rimW', label: 'Stragglers reach', min: .02, max: 1, step: .005, value: .3, when: { rim: '>0' } },
+      { type: 'color', colors: [{ k: 'rimCol', label: 'Edge', value: '#7ea6e6' }], when: { rim: '>0' } },
     ] },
     { name: 'Floating lights', rows: [
       sl('flcount', 'Lights', 0, MAXL, 1, 0, v => String(Math.round(v)), 'Small point lights that drift among the particles and light them from inside.', { lfo: false }),
@@ -353,7 +318,7 @@ const TABS = [
       ch('flcolmode', 'Palette', 'palette', [['single', 'Single'], ['palette', 'Two'], ['gradient', 'First to last']], 'First to last: the lights run from Light A to Light B in order.'),
       ch('flshow', 'Show the lights', 'on', [['on', 'Yes'], ['off', 'No']], 'Draw each light as a bright disc with a halo, or only show what it lights.')),
       Object.assign(sl('flglow', 'Halo', 0, 4, 0.01, 1, offOr(times), 'How much halo each light gives off.'), { when: { flcount: '>0', flshow: 'on' } }),
-      Object.assign(sl('flglowsize', 'Halo size', 0.2, 4, 0.01, 1, times), { when: v => (+v.flcount > 0 && v.flshow === 'on') || ((+v.coreI > 0 || +v.corekick > 0) && +v.coresize > 0) }),   // (the core light's halo too)
+      Object.assign(sl('flglowsize', 'Halo size', 0.2, 4, 0.01, 1, times), { when: v => (+v.flcount > 0 && v.flshow === 'on') || ((+v.coreI > 0) && +v.coresize > 0) }),   // (the core light's halo too)
       ...iff({ flcount: '>0' }, sl('flflicker', 'Flicker', 0, 1, 0.01, 0, offOr(pct)),
       ch('flstrobe', 'Strobe', 'off', [['off', 'Off'], ['tempo', 'On the beat'], ['free', 'Random']], 'Each light flashes and dies away: on the beat (staggered if you like), or at random moments. Separate from the main light’s strobe, which can also flash these.')),
       Object.assign(ch('flsevery', 'Flash every', 1, [[0.25, '¼ beat'], [0.5, '½ beat'], [1, 'Beat'], [2, '2 beats'], [4, 'Bar']]), { when: { flcount: '>0', flstrobe: 'tempo' } }),
@@ -370,7 +335,7 @@ const TABS = [
     ] },
     /* Aperture's floating shapes of light, under its names */
     { name: 'Light shapes', rows: [
-      sl('ecount', 'Count', 0, 6, 1, 0, v => String(Math.round(v)), 'Discs, squares and thin lines of light floating in the room. Each is a light: it lights the particles and the smoke, is shadowed by them, and glows in the haze.', { lfo: false }),
+      sl('ecount', 'Count', 0, 6, 1, 0, v => String(Math.round(v)), 'Discs, squares and thin lines of light floating in the room. Each is a light: it lights the particles, is shadowed by them, and glows in the haze.', { lfo: false }),
       ...iff({ ecount: '>0' }, ch('shapes', 'Shapes', 'mix', [['mix', 'Mix'], ['disc', 'Discs'], ['square', 'Squares'], ['line', 'Lines']]),
       ch('eface', 'Facing', 'camera', [['camera', 'Face camera'], ['free', 'Free']], 'Face camera keeps discs and squares flat to you, so they read as clean shapes. Free lets them turn in the room.'),
       ch('epos', 'Position', 'random', [['random', 'New spot each time'], ['layout', 'Fixed layout']], 'New spot each time: a shape lands somewhere random whenever it lights up. Fixed layout: Layout picks where they sit.'),
@@ -400,16 +365,16 @@ const TABS = [
     { name: 'Core light', rows: [
       /* the core light is Confluence Emitters II's, under its names */
       sl('coreI', 'Core light', 0, 6, 0.01, 0, offOr(times), 'A light at the heart of the cloud. It lights the particles from within, throws their shadows outward, and shows through them as a glow.'),
-      ...iff(v => +v.coreI > 0 || +v.corekick > 0, ch('corefollow', 'Sits', 'off', [['off', 'At its place'], ['pointer', 'Under the pointer'], ['puffs', 'Where the puffs go off']], 'Under the pointer: the light rides with the cursor or finger and glides home when it leaves. Where the puffs go off: it rides on the puffs\u2019 moving point.'),
+      ...iff(v => +v.coreI > 0, ch('corefollow', 'Sits', 'off', [['off', 'At its place'], ['pointer', 'Under the pointer']], 'Under the pointer: the light rides with the cursor or finger and glides home when it leaves.'),
       { type: 'color', colors: [{ k: 'coreCol', label: 'Core', value: '#ffb36b' }] },
       sl('corereach', 'Light reach', 0.2, 4, 0.01, 1.4, f2, 'How far its light carries.'),
       sl('corehot', 'Hot centre', 0, 4, 0.01, 1, offOr(times), 'Extra light right round the core.'),
       sl('coresize', 'Disc size', 0, 4, 0.01, 1, offOr(times), 'The light itself, drawn just as a floating light is: a hot point, hidden by solid particles in front of it. At 0 only what it lights shows.')),
-      Object.assign(sl('coreglow', 'Halo', 0, 4, 0.01, 1, offOr(times), 'How much halo it gives off. Halo size, under the floating lights, sets how wide.'), { when: v => (+v.coreI > 0 || +v.corekick > 0) && +v.coresize > 0 }),
-      Object.assign(sub('Where'), { when: v => (+v.coreI > 0 || +v.corekick > 0) && v.corefollow !== 'puffs' }), sl('corex', 'Sideways', -0.5, 0.5, 0.005, 0, f2), sl('corey', 'Up / down', -0.5, 0.5, 0.005, 0, f2), sl('corez', 'Front / back', -0.5, 0.5, 0.005, 0, f2),
+      Object.assign(sl('coreglow', 'Halo', 0, 4, 0.01, 1, offOr(times), 'How much halo it gives off. Halo size, under the floating lights, sets how wide.'), { when: v => (+v.coreI > 0) && +v.coresize > 0 }),
+      Object.assign(sub('Where'), { when: v => (+v.coreI > 0) }), sl('corex', 'Sideways', -0.5, 0.5, 0.005, 0, f2), sl('corey', 'Up / down', -0.5, 0.5, 0.005, 0, f2), sl('corez', 'Front / back', -0.5, 0.5, 0.005, 0, f2),
       sub('Throb'), Object.assign(sl('corepulse', 'Throb', 0, 1, 0.01, 0, offOr(pct), 'Throbs on the beat, like a heart.'), { when: { coreI: '>0' } }),
       Object.assign(ch('coreevery', 'Pulse every', 1, [[0.5, '½ beat'], [1, 'Beat'], [2, '2 beats'], [4, 'Bar']]), { when: { coreI: '>0', corepulse: '>0' } }),
-      sl('corekick', 'Puff flash', 0, 2, 0.01, 0, offOr(times), 'Flares with every puff, and dies away with it.'), Object.assign(sl('coreflick', 'Flicker', 0, 1, 0.01, 0, offOr(pct)), { when: { coreI: '>0' } }),
+      Object.assign(sl('coreflick', 'Flicker', 0, 1, 0.01, 0, offOr(pct)), { when: { coreI: '>0' } }),
     ] },
     { name: 'Lit air', rows: [
       /* the haze is Confluence Emitters II's Lit air, control for control */
@@ -428,26 +393,10 @@ const TABS = [
       { k: 'shadow', label: 'Shadow', min: 0, max: 12, step: .05, value: 9, tip: 'How much light the particles block on its way through them.' },
       sl('lgao', 'Occlusion', 0, 3, 0.01, 0.6, offOr(times), 'Particles deep in a crowd see less of the surroundings and darken, as dust and smoke do. (Confluence Emitters II\u2019s.)'),
       { k: 'shadowLen', label: 'Shadow reach', min: .05, max: 1, step: .005, value: .4 },
-    ] },
-    { name: 'Material', rows: [
-      sl('aniso', 'Scatters', -0.6, 0.92, 0.01, 0.35, v => (Math.abs(v) < 0.03 ? 'evenly' : v > 0 ? 'forward ' + v.toFixed(2) : 'back ' + (-v).toFixed(2)), 'Which way a particle throws the light that hits it. Forward: the cloud glows when the light is behind it, with a bright lining at the edges. Evenly: chalky, like dust. Back: brightest lit from our side.'),
-      sl('soot', 'Sootiness', 0, 1, 0.01, 0.08, pct, 'How much of the light a particle swallows instead of sending on. Low is white; high is black soot that shows mostly by what it hides.'),
-      sl('multi', 'Soft inner light', 0, 2, 0.01, 0.5, offOr(times), 'Light bouncing around among the particles, so the thick of the cloud glows softly instead of going dead dark.'),
-      sl('edgeDark', 'Dim the loose ones', 0, 1, 0.01, 0.2, offOr(pct), 'Dims particles that are out on their own in full light, so the body of the cloud stands out from the dust round it. It never brightens anything.'),
-      sl('tint', 'Depth tint', 0, 1, 0.01, 0.75, offOr(pct), 'Light changes colour on its way through the particles: the Tint colour survives longest, the others are eaten first. This is where the warm depths come from.'),
-      sl('iri', 'Iridescence', 0, 1, 0.01, 0, offOr(pct), 'Colours that shift from particle to particle with how deep in the cloud each sits and the angle you see it from, like an oil film.'),
-      ...iff({ iri: '>0' }, sl('iriScale', 'Iridescence bands', 0.05, 4, 0.01, 0.7, f2), sl('iriShift', 'Iridescence shift', 0, 1, 0.005, 0, f2, 'Slides the colours along. Put an LFO on it to make them cycle.')),
-      { type: 'color', colors: [{ k: 'warmCol', label: 'Tint', value: '#ff8a3c' }], when: { tint: '>0' } },
-    ] },
-    { name: 'Body', rows: [
       { k: 'body', label: 'Blocks light', min: 0, max: 4, step: .01, value: 1, tip: 'How much each particle counts for when the light is traced through the cloud, and when the air feels the particles.' },
-      { k: 'glow', label: 'Fresh particles glow', min: 0, max: 4, step: .01, value: .06, tip: 'A fresh particle gives off a little light of its own, so it shows even with every light at 0.' },
-      { k: 'rim', label: 'Stragglers', min: 0, max: 4, step: .01, value: .5, tip: 'How much more of the light the particles out on their own catch, in the Edge colour.' },
-      { k: 'rimW', label: 'Stragglers reach', min: .02, max: 1, step: .005, value: .3, when: { rim: '>0' } },
-      { type: 'color', colors: [{ k: 'freshCol', label: 'Fresh', value: '#fff4ea' }, { k: 'oldCol', label: 'Old', value: '#9a6a4a' }, { k: 'glowCol', label: 'Glow', value: '#ffb37a' }, { k: 'rimCol', label: 'Edge', value: '#7ea6e6' }, { k: 'bgCol', label: 'Backdrop', value: '#050507' }] },
     ] },
   ] },
-  { id: 'motion', name: 'Motion', groups: [
+  { id: 'camera', name: 'Camera', groups: [
     { name: 'Camera', rows: [
       /* Confluence Emitters II's camera, under its names */
       { type: 'buttons', buttons: [['Front', 0, 0], ['Back', 180, 0], ['Left', -90, 0], ['Right', 90, 0]].map(([label, o, el]) => ({ label, onClick: p => { p.set('camYaw', o); p.set('camTilt', el); } })) },
@@ -468,8 +417,8 @@ const TABS = [
     ] },
     /* Confluence Terrain's camera cuts */
     { name: 'Cuts', rows: [
-      ch('ccut', 'Camera cuts', 'off', [['off', 'Off'], ['puff', 'On puffs'], ['jump', 'On jumps'], ['tempo', 'On the tempo']], 'The camera jumps to a new shot, like an editor cutting between angles. On puffs: every few puffs. On jumps: every few jumps of the voids. On the tempo: every few beats. C cuts by hand.'),
-      ...iff({ ccut: '!off' }, sl('ccutevery', 'Every', 1, 16, 1, 2, v => '\u00d7 ' + Math.round(v), 'How many puffs, jumps or beats between cuts.', { lfo: false }),
+      ch('ccut', 'Camera cuts', 'off', [['off', 'Off'], ['jump', 'On jumps'], ['tempo', 'On the tempo']], 'The camera jumps to a new shot, like an editor cutting between angles. On jumps: every few jumps of the voids. On the tempo: every few beats. C cuts by hand.'),
+      ...iff({ ccut: '!off' }, sl('ccutevery', 'Every', 1, 16, 1, 2, v => '\u00d7 ' + Math.round(v), 'How many jumps or beats between cuts.', { lfo: false }),
       sl('ccutchance', 'Chance', 0, 1, 0.01, 1, pct, 'The chance a due cut happens, so the rhythm can skip.')),
       sub('Shots to cut between'),
       ...SHOTS.map(([id, label]) => ch('cs' + id, label, 'on', [['on', 'On'], ['off', 'Off']])),
@@ -480,13 +429,11 @@ const TABS = [
       Object.assign(sl('ccutwhip', 'Whip time', 0.05, 1.5, 0.01, 0.3, secs), { when: { ccutmove: 'whip' } }),
       sl('ccutdrift', 'Drift', 0, 1, 0.01, 0.3, offOr(pct), 'While a shot holds, the camera slowly pushes in and turns, so shots feel alive.'),
     ] },
-    { name: 'Time', rows: [
-      { k: 'speed', label: 'Speed', min: 0, max: 3, step: .01, value: 1, tip: 'Speeds or slows everything together.' },
-      { type: 'note', text: 'Every slider can be driven by an LFO from the ∿ button beside it.' },
-    ] },
   ] },
-  /* the finish is Confluence Emitters II's Post tab: its groups, its controls, its names */
   { id: 'tone', name: 'Post', groups: [
+    { name: 'Backdrop', rows: [
+      { type: 'color', colors: [{ k: 'bgCol', label: 'Backdrop', value: '#050507' }] },
+    ] },
     { name: 'Bloom', rows: [
       { k: 'bloom', label: 'Bloom', min: 0, max: 3, step: .01, value: .3 },
       { k: 'bloomWide', label: 'Glow', min: 0, max: 3, step: .01, value: .4 },
@@ -509,6 +456,10 @@ const TABS = [
       sub('Refraction'), sl('frefr', 'Refraction', -1, 1, 0.01, 0, offOr(f2), 'A glass lens in the middle of the frame: it magnifies what lies under it (shrinks, below 0) and splits the colours part-way out, like the strongest aberration at the edges.'),
       ...iff(v => Math.abs(+v.frefr) > 0.0005, sl('frefrrad', 'Lens size', 0.08, 1.5, 0.01, 0.45, f2), sl('frefrdisp', 'Colour split', 0, 4, 0.01, 1.2, times, 'How far the colours spread apart inside the lens.')),
     ] },
+    { name: 'Motion smear', rows: [
+      sl('streak', 'Streaks', 0, 3, 0.01, 0, offOr(times), 'Motion blur: the picture is streaked along the way each part of it is moving on screen, longer the faster it moves.'),
+      sub('Motion split'), sl('rgbsplit', 'Motion split', 0, 3, 0.01, 0.8, offOr(times), 'The colours smear apart along the motion: whatever moves fast fringes red to blue.'),
+    ] },
     { name: 'Film', rows: [
       sl('film', 'Film grain', 0, 1, 0.005, 0.06, offOr(v => v.toFixed(3))), sl('vignette', 'Vignette', 0, 1, 0.01, 0.35, offOr(pct)),
       Object.assign(ch('tonecurve', 'Curve', 'shoulder', [['shoulder', 'Shoulder'], ['filmic', 'Filmic']], 'Digital only. Filmic: bright light rolls off smoothly and the hottest colours bleach toward white, as on film, instead of flattening at the top.'), { when: { tone: 'digital' } }), ch('tone', 'Developed as', 'digital', [['digital', 'Digital'], ['film', 'Film']], 'How the light becomes the picture. Film: a soft exposure curve in linear light. Digital: a shoulder. Halation, streaks, the colour split, lens, weave and leak below work with both.'),
@@ -517,8 +468,8 @@ const TABS = [
       sub('Anamorphic streaks'), sl('fstreak', 'Streaks', 0, 3, 0.01, 0, offOr(f2)), ...iff({ fstreak: '>0' }, sl('fstreakthr', 'Streak threshold', 0, 3, 0.01, 0.6, f2), sl('fstreaklen', 'Streak length', 0.2, 3, 0.01, 1, times), sl('fstreakang', 'Streak angle', -90, 90, 1, 0, degs),
       { type: 'color', colors: [{ k: 'fstreakCol', label: 'Streaks', value: '#4f86ff' }] }),
       sub('Lens & gate'), sl('fweave', 'Gate weave', 0, 4, 0.01, 0, offOr(f2), 'The whole frame floats a pixel or two, as film does in its gate.'),
-      sub('Light leak'), sl('fleak', 'Leak on puffs', 0, 3, 0.01, 0, offOr(f2), 'Warm light floods in from the side a puff was thrown toward, and fades with it.'), sl('fleakbase', 'Constant leak', 0, 1.5, 0.01, 0, offOr(f2)), Object.assign(sl('fleakang', 'Leak angle', -180, 180, 1, 25, degs), { when: { fleakbase: '>0' } }),
-      { type: 'color', colors: [{ k: 'fleakCol', label: 'Leak', value: '#ff5a1f' }], when: v => +v.fleak > 0 || +v.fleakbase > 0 },
+      sub('Light leak'), sl('fleakbase', 'Light leak', 0, 1.5, 0.01, 0, offOr(f2)), Object.assign(sl('fleakang', 'Leak angle', -180, 180, 1, 25, degs), { when: { fleakbase: '>0' } }),
+      { type: 'color', colors: [{ k: 'fleakCol', label: 'Leak', value: '#ff5a1f' }], when: v => +v.fleakbase > 0 },
     ] },
     { name: 'Feedback', rows: [
       sl('fb', 'Feedback', 0, 0.98, 0.01, 0, offOr(pct), 'Each frame is laid back over the next, moved and faded, so everything leaves echoing trails.'),
@@ -537,74 +488,17 @@ const TABS = [
       { k: 'pCount', label: 'Particles', type: 'chips', options: [[131072, '130k'], [262144, '260k'], [524288, '520k'], [1048576, '1M'], [2097152, '2M']], value: 262144, lfo: false, tip: 'How many particles there are in all. Changing it starts again.' },
       { k: 'simRes', label: 'Flow grid', type: 'chips', options: [[48, 'Low'], [64, 'Mid'], [96, 'High'], [128, 'Ultra']], value: 64, lfo: false, tip: 'How fine the grid that moves the air is, along each side of the box. Finer gives smaller swirls and costs a lot of speed.' },
       { k: 'gridRes', label: 'Shadow grid', type: 'chips', options: [[48, 'Low'], [64, 'Mid'], [96, 'High'], [128, 'Ultra']], value: 64, lfo: false, tip: 'How fine the grid the particles are counted into is. Finer gives sharper shadows, and needs more particles to stay smooth.' },
-      { k: 'smokeRes', label: 'Smoke grid', type: 'chips', options: [[64, 'Low'], [96, 'Mid'], [128, 'High'], [192, 'Ultra']], value: 128, lfo: false, tip: 'How fine the smoke itself is: its wisps and edges. (Its shadows are as fine as the Shadow grid.) Ultra needs a strong graphics card.' },
-      { k: 'raySteps', label: 'Smoke depth steps', type: 'chips', options: [[32, 'Low'], [48, 'Mid'], [72, 'High'], [112, 'Ultra']], value: 48, lfo: false, tip: 'How many samples each line of sight takes through the smoke.' },
       { k: 'shSteps', label: 'Shadow steps', type: 'chips', options: [[8, 'Low'], [14, 'Mid'], [24, 'High']], value: 14, lfo: false },
       { k: 'pixelRatio', label: 'Screen pixels', type: 'chips', options: [[1, '1×'], [1.5, '1.5×'], [2, '2×'], [3, 'Native']], value: 2, lfo: false },
+      { k: 'solve', label: 'Air steps', min: 4, max: 60, step: 1, value: 20, lfo: false, tip: 'How many steps the air is worked out in each frame. More spread a push further and rounder. Costs speed.' },
     ] },
   ] },
 ];
-const QUALITY = ['pCount', 'simRes', 'gridRes', 'shSteps', 'smokeRes', 'raySteps', 'pixelRatio'];
-const PRESETS = [
-  { name: 'Ember dust', desc: 'The opening look: puffs of solid specks that swell into a lobed cloud with a lit side and a dark side, warm in its depths.', values: {} },
-  { name: 'Glow', desc: 'The same cloud drawn as light: the specks glow and add up where they overlap.',
-    values: { pMode: 1, pSize: 1.6, pBright: .8, multi: 1, edgeDark: .1, bloom: .6, bloomWide: .7, streak: .6 } },
-  { name: 'Backlit', desc: 'The light is behind the cloud: dark cores with glowing warm edges.',
-    values: { lightZ: -.9, lightB: 3, shadow: 4, aniso: .7, multi: 1.1, ambient: .2, rim: 1.2, lightAngle: 70 } },
-  { name: 'Sparks', desc: 'Heavy and loose: particles that are flung out of the air, fall, and die young.',
-    values: { pMode: 1, follow: .25, weight: .35, spread: 1.1, jitter: .02, life: 3, lifeVar: .7, cool: 1.4, pSize: 1, glow: 2.5, blast: 2.4, every: 1.6, amount: .08, swell: 0, turb: .2, bloom: .9, bloomWide: 1.1, streak: 1.4, rgbsplit: 1.2, fhal: .5, glowCol: '#ff8a3a', oldCol: '#5a2414' } },
-  { name: 'Nebula', desc: 'Iridescent: colours slide through the cloud, lit from inside by floating lights that stir it.',
-    values: { pMode: 1, pSize: 1.4, iri: .8, iriScale: .9, aniso: .5, multi: 1.2, tint: .2, lightB: 1.2, ambient: .12, airhaze: 0.894, flcount: 4, flmove: 'orbit', flint: 3, flforce: 'swirl', flfstr: 1.2, flrange: .22, life: 14, every: 4, freshCol: '#ffffff', oldCol: '#b9a8d8', rimCol: '#b48cff', skyCol: '#5a4aa8' } },
-  { name: 'Ash', desc: 'No colour in the light or the particles: fine grey specks lit from behind, turned by a swirl in the middle. Best with a million particles.',
-    values: { pSize: .2, rgbsplit: 2.33, fn1type: 'swirl', lightAngle: 70, lightZ: -.9, lightB: 3, ambient: .2, shadow: 4, aniso: .7, multi: 1.1, rim: 1.2,
-      tint: 0, iri: 0, lightCol: '#ffffff', skyCol: '#ffffff', freshCol: '#ffffff', oldCol: '#7a7a7a', glowCol: '#ffffff', rimCol: '#a8a8a8', bgCol: '#050505' } },
-  { name: 'Sand', desc: 'Fine sand blown sideways by a gusting wind, each grain with a little weight. Best with a million particles or more.',
-    values: { pSize: 0.28, sizeVar: 0.7, pedge: 0.2, amount: 0.12, every: 1.4, burstT: 1.6, size: 0.05, blast: 0.5, kick: 1.6, aim: 0, aimVar: 0.15, spread: 0.25, wander: 0.03, follow: 0.45, weight: 0.22, jitter: 0.03, life: 7, lifeVar: 0.5, cool: 0.1, swell: 0, turb: 0.7, turbScale: 9, wind: 0.9, windAngle: 350, gust: 0.7, lightAngle: 150, lightZ: 0.25, lightB: 2.4, shadow: 7, multi: 0.35, tint: 0.6, freshCol: '#f1d7ae', oldCol: '#b08a5a', rimCol: '#f6e3c2', rim: 0.8, skyCol: '#6a7fa8', rgbsplit: 0, aberr: 0.15, bloom: 0.15, bloomWide: 0.25 } },
-  { name: 'Dust devil', desc: 'A column of dust spun up by a tornado, lit from behind through a little haze.',
-    values: { pSize: 0.25, sizeVar: 0.6, amount: 0.1, every: 1, burstT: 1.2, blast: 0.4, kick: 0.6, aim: 90, aimVar: 1, wander: 0.12, follow: 0.7, weight: 0.1, life: 8, lifeVar: 0.5, swell: 0, turb: 0.4, fn1type: 'tornado', fn1str: 1.8, fn1size: 0.16, fn1axis: 'up', fn1y: -0.1, camTilt: 12, lightAngle: 60, lightZ: -0.3, lightB: 2.6, aniso: 0.6, shadow: 6, freshCol: '#ecd2a6', oldCol: '#9c7a52', rimCol: '#ffe9c4', rgbsplit: 0, airhaze: 0.707, airkey: 0.9 } },
-  { name: 'Motes', desc: 'Dust in a sunbeam: a few slow specks drifting in warm backlight, sharp only in a thin slice and soft discs everywhere else.',
-    values: { pSize: 0.45, sizeVar: 0.8, pedge: 0.7, amount: 0.03, every: 0.8, burstT: 2, size: 0.22, blast: 0.15, kick: 0.1, ragged: 0.3, spread: 0.2, wander: 0.25, follow: 0.9, jitter: 0.25, life: 20, lifeVar: 0.5, cool: 0.05, swell: 0, turb: 0.9, turbScale: 4, velFade: 0.6, lightAngle: 70, lightZ: -0.7, lightB: 3.2, aniso: 0.75, shadow: 1.5, multi: 0.8, body: 0.5, tint: 0.4, freshCol: '#fff3d6', oldCol: '#e0c79a', rim: 1.4, rimCol: '#fff0cf', dof: 1.2, fband: 0.08, bokeh: 'on', rgbsplit: 0, zoom: 1.6, airhaze: 0.775, airkey: 1.2, bloom: 0.4, bloomWide: 0.6 } },
-  { name: 'Stardust', desc: 'Glowing blue-white specks drawn slowly round the middle, with a little motion blur and long streaks of light.',
-    values: { pMode: 1, pSize: 0.3, sizeVar: 0.8, pBright: 1.4, amount: 0.08, every: 2.5, burstT: 1.5, blast: 1, kick: 0.4, aimVar: 1, follow: 1, jitter: 0.1, life: 18, lifeVar: 0.4, cool: 0.08, swell: 0.2, swirl: 14, turb: 0.6, fn1type: 'orbit', fn1str: 0.9, fn1size: 0.28, lightB: 1.6, aniso: 0.5, multi: 1, shadow: 3, tint: 0.2, glow: 0.5, freshCol: '#dfeaff', oldCol: '#7f8fd0', glowCol: '#9db8ff', rimCol: '#a9c4ff', skyCol: '#3a4aa0', rgbsplit: 0.6, streak: 0.25, bloom: 0.5, bloomWide: 0.9, spin: 0.04, fstreak: 0.4 } },
-  { name: 'Chalk', desc: 'A clap of chalk dust: one hard, short blast of white powder that hangs in the air and thins.',
-    values: { pSize: 0.22, sizeVar: 0.5, amount: 0.3, every: 4, burstT: 0.15, size: 0.04, blast: 3.2, kick: 0.3, aimVar: 1, ragged: 1, spread: 0.5, follow: 0.8, jitter: 0.1, life: 6, lifeVar: 0.6, lifeSoft: 0.6, cool: 0.5, swell: 0.3, velFade: 1.8, lightAngle: 125, lightZ: 0.5, lightB: 2.2, shadow: 10, multi: 0.4, tint: 0, freshCol: '#ffffff', oldCol: '#c9ccd2', rimCol: '#ffffff', skyCol: '#8ea0c0', ambient: 0.12, rgbsplit: 1.2, aberr: 0.2 } },
-  { name: 'Silt', desc: 'Sediment stirred up under water: slow, green-blue, drifting and settling, with light slanting down through it.',
-    values: { pSize: 0.3, sizeVar: 0.7, amount: 0.15, every: 6, burstT: 2.5, size: 0.09, blast: 0.6, kick: 0.5, aim: 90, aimVar: 0.5, follow: 0.95, weight: 0.04, jitter: 0.04, life: 25, lifeVar: 0.3, cool: 0.06, swell: 0.1, swirl: 16, turb: 0.35, turbScale: 3, velFade: 0.5, speed: 0.6, lightAngle: 95, lightZ: 0.2, lightB: 2.2, shadow: 8, multi: 0.6, tint: 0.5, warmCol: '#3fb8a8', freshCol: '#d8efe6', oldCol: '#5f8f8a', rimCol: '#9fe0d6', skyCol: '#1f5a70', bgCol: '#03090c', rgbsplit: 0, airhaze: 0.837, airkey: 1, shaftkey: 0.5 } },
-  { name: 'Haze of dust', desc: 'Soft see-through specks that only show where they crowd, so the cloud reads as smoke made of dust.',
-    values: { pSize: 0.9, sizeVar: 0.5, pedge: 1, popac: 0.12, amount: 0.25, life: 12, follow: 1, jitter: 0.12, blast: 1.6, swell: 0.6, lightB: 2.4, shadow: 8, multi: 0.6, rgbsplit: 0 } },
-  { name: 'Cinder', desc: 'Dark, sooty dust lit hard from behind by a light that flashes at random, with two red lights that dart through it, flicker, and push it aside. This one flashes.',
-    values: { every: 1.6, burstT: 0.88, size: 0.034, amount: 0.16, blast: 8.1, kick: 3.78, aim: 262, aimVar: 1, ragScale: 4.5, spread: 0.9, wander: 0.365, pSize: 0.2, streak: 0.03, rgbsplit: 1.25, fn1type: 'swirl', lightAngle: 70, lightZ: -1.41, lightB: 3.32, ambient: 0, lightCol: '#ffffff', skyCol: '#ffffff', lstrobe: 'free', lsrand: 0.57, lsduty: 0.56, flcount: 2, flmove: 'dart', flrange: 0.45, flint: 3.93, flreach: 2.4, flflicker: 1, flstrobe: 'free', flsrand: 1, flforce: 'push', flfstr: 1.34, flfsize: 0.065, fl1: '#831100', fl2: '#b51a00', airkey: 0.71, shafts: 0.76, shaftkey: 1.38, shadow: 12, aniso: 0.8, soot: 0.83, multi: 0, edgeDark: 0, tint: 0.39, iriScale: 0.05, warmCol: '#caf0fe', body: 0.71, glow: 0, rim: 0.36, freshCol: '#919191', oldCol: '#919191', glowCol: '#919191', rimCol: '#a8a8a8', bgCol: '#050505', spin: 1 } },
-  { name: 'Constellation', desc: 'A web of glowing links strung between a few thousand marks in a slow cloud of fine dust; it stretches and tears as the air moves.',
-    values: { nmarks: 2500, nlpn: 5, nreach: 0.22, nbr: 0.7, nnodesize: 4, pSize: 0.3, pMode: 1, pBright: 0.7, amount: 0.1, every: 3, blast: 1, kick: 0.3, aimVar: 1, life: 16, lifeVar: 0.3, follow: 1, turb: 0.4, swell: 0.2, velFade: 0.8, lightB: 1.6, multi: 1, shadow: 3, tint: 0.2, freshCol: '#eaf2ff', oldCol: '#8fa3d8', skyCol: '#3a4aa0', rimCol: '#a9c4ff', rgbsplit: 0.4, bloom: 0.4, bloomWide: 0.7, spin: 0.03 } },
-  { name: 'Cinder web', desc: 'Cinder with a web strung through it: twenty thousand marks joined by dotted links, in a haze, under a light that flashes at random. This one flashes.',
-    values: { every: 1.6, burstT: 0.88, size: 0.034, amount: 0.16, blast: 8.1, kick: 3.78, aim: 262, aimVar: 1, ragScale: 4.5, spread: 0.9, wander: 0.365, pSize: 0.2, streak: 0.03, rgbsplit: 1.25, fn1type: 'swirl', nmarks: 20000, nbr: 0.605, lightAngle: 70, lightZ: -1.41, lightB: 3.32, ambient: 0, lightCol: '#ffffff', skyCol: '#ffffff', lstrobe: 'free', lsrand: 0.57, lsduty: 0.56, flcount: 2, flmove: 'dart', flrange: 0.45, flint: 3.93, flreach: 2.4, flsize: 0.4, flflicker: 1, flsrand: 1, flforce: 'push', flfstr: 1.34, flfsize: 0.065, fl1: '#831100', fl2: '#b51a00', airhaze: 0.954, airkey: 0.71, shafts: 0.32, shaftkey: 0.4, shaftlen: 0.22, shadow: 12, aniso: 0.8, soot: 0.83, multi: 0, edgeDark: 0, tint: 0.39, iriScale: 0.05, warmCol: '#caf0fe', body: 0.71, glow: 0, rim: 0.36, freshCol: '#919191', oldCol: '#919191', glowCol: '#919191', rimCol: '#a8a8a8', bgCol: '#050505', spin: 1 } },
-  { name: 'Ash ring', desc: 'Ash drawn in a circle: very fine white specks pouring from a point that goes round and round, trailing a ring that a swirl in the middle slowly winds up. Best with a million particles or more.',
-    values: { puffmove: 'circle', pcrad: 0.24, pcspeed: 0.22, pctilt: 0, pdcarry: 0.5, every: 0.35, burstT: 1.2, amount: 0.04, size: 0.03, blast: 0.5, kick: 0.25, aimVar: 1, spread: 0.15, wander: 0, life: 7, lifeVar: 0.5, swell: 0.2, pSize: 0.2, rgbsplit: 1.2, fn1type: 'swirl', fn1str: 0.8, fn1size: 0.2, lightAngle: 70, lightZ: -0.9, lightB: 3, ambient: 0.2, shadow: 4, aniso: 0.7, multi: 1.1, rim: 1.2, edgeDark: 0, tint: 0, iri: 0, lightCol: '#ffffff', skyCol: '#ffffff', freshCol: '#ffffff', oldCol: '#7a7a7a', glowCol: '#ffffff', rimCol: '#a8a8a8', bgCol: '#050505' } },
-  { name: 'Smoke: Ember', desc: 'Confluence Smoke 3D’s opening look, as smoke: pale puffs that swell into lobed clouds, lit from the upper left, warm where the light bleeds through and blue where the smoke is thin.',
-    values: { smoke: 1, boxS: 1, every: 6, swell: 0.7, turb: 0.4, life: 10, lifeSoft: 0.5, cool: 0.22, edgeDark: 0.45, rim: 0.7, vignette: 0.4, amount: 0.0572 } },
-  { name: 'Smoke: Backlit', desc: 'The light is behind the smoke: dark cores with glowing warm edges.',
-    values: { smoke: 1, boxS: 1, every: 6, swell: 0.7, turb: 0.4, life: 10, lifeSoft: 0.5, cool: 0.22, edgeDark: 0.45, rim: 1.2, vignette: 0.4, lightZ: -0.9, lightB: 3, shadow: 4, aniso: 0.7, multi: 1.1, ambient: 0.2, lightAngle: 70, amount: 0.0572 } },
-  { name: 'Smoke: Ink', desc: 'Cold and slow: grey-blue smoke with no warmth, like ink let into water.',
-    values: { smoke: 1, boxS: 1, every: 7, swell: 0.6, turb: 0.3, life: 20, lifeSoft: 0.5, cool: 0.12, edgeDark: 0.45, rim: 1.2, vignette: 0.4, blast: 1, kick: 0.5, aimVar: 1, swirl: 12, velFade: 0.8, rise: -0.03, tint: 0, aniso: 0, glow: 0, lightB: 2.2, ambient: 0.3, shadow: 5, freshCol: '#e8f0ff', oldCol: '#5a6f96', lightCol: '#eef4ff', skyCol: '#35508a', rimCol: '#9cc0ff', sat: 0.8, amount: 0.0572 } },
-  { name: 'Smoke: Furnace', desc: 'Hot and fast: frequent puffs that glow hard and burn off quickly.',
-    values: { smoke: 1, boxS: 1, every: 1.8, swell: 0.7, turb: 0.8, life: 4, lifeSoft: 0.5, cool: 0.8, edgeDark: 0.45, rim: 0.7, vignette: 0.4, burstT: 0.3, blast: 2, kick: 1.2, aimVar: 1, swirl: 14, rise: 0.08, glow: 1.6, tint: 1, bloom: 0.7, bloomWide: 1, oldCol: '#4a2416', warmCol: '#ff4a10', glowCol: '#ff8a3a', amount: 0.0686 } },
-  { name: 'Smoke: Steam', desc: 'White and bright: throws light forward, swallows almost none, no colour in its depths.',
-    values: { smoke: 1, boxS: 1, every: 6, swell: 0.7, turb: 0.4, life: 10, lifeSoft: 0.5, cool: 0.1, edgeDark: 0.2, rim: 0.7, vignette: 0.4, soot: 0, aniso: 0.6, multi: 1.4, tint: 0.1, freshCol: '#ffffff', oldCol: '#dfe6ee', lightCol: '#ffffff', skyCol: '#6f8fc0', ambient: 0.22, glow: 0, shadow: 6, amount: 0.0572 } },
-  { name: 'Smoke: Soot', desc: 'Black oil smoke: it swallows the light and shows mostly by what it hides.',
-    values: { smoke: 1, boxS: 1, every: 6, swell: 0.7, turb: 0.4, life: 10, lifeSoft: 0.5, cool: 0.7, edgeDark: 0.6, rim: 0.3, vignette: 0.4, soot: 0.86, aniso: 0.1, multi: 0.3, tint: 0.4, lightB: 4, ambient: 0.25, glow: 0.5, freshCol: '#ffe2c4', oldCol: '#3a3230', bgCol: '#0b0c10', amount: 0.0572, smThick: 6 } },
-  { name: 'Smoke: Nebula', desc: 'Iridescent: colours slide through the smoke, lit from inside by floating lights that stir it.',
-    values: { smoke: 1, boxS: 1, every: 4, swell: 0.7, turb: 0.4, life: 12, lifeSoft: 0.5, cool: 0.22, edgeDark: 0.45, rim: 0.7, vignette: 0.4, iri: 0.8, iriScale: 0.9, aniso: 0.5, multi: 1.2, tint: 0.2, lightB: 1.2, ambient: 0.12, airhaze: 0.894, flcount: 4, flmove: 'orbit', flint: 3, flforce: 'swirl', flfstr: 1.2, flrange: 0.22, freshCol: '#ffffff', oldCol: '#b9a8d8', rimCol: '#b48cff', skyCol: '#5a4aa8', amount: 0.0572 } },
-  { name: 'Smoke: Snow globe', desc: 'Smoke shut in a glass sphere, stirred by a force that circles inside it.',
-    values: { smoke: 1, boxS: 1, every: 3, swell: 0.7, turb: 0.4, life: 60, lifeSoft: 0.5, cool: 0.22, edgeDark: 0.45, rim: 0.7, vignette: 0.4, contain: 'sphere', conR: 0.3, conShow: 0.45, blast: 1, kick: 0.3, wander: 0.12, fn1type: 'swirl', fn1str: 1.4, fn1size: 0.2, fn1roam: 0.15, fn1axis: 'up', zoom: 1.4, spin: 0.05, amount: 0.0572, smThin: 0.03 } },
-  { name: 'Smoke: Slow giant', desc: 'One large cloud that takes its time and hangs in the air.',
-    values: { smoke: 1, boxS: 1, every: 12, swell: 1, turb: 0.3, life: 24, lifeSoft: 0.5, cool: 0.12, edgeDark: 0.45, rim: 0.7, vignette: 0.4, burstT: 1.2, size: 0.1, blast: 1.8, kick: 0.3, ragScale: 1.8, swirl: 7, turbScale: 4, velFade: 0.5, speed: 0.7, shadowLen: 0.5, amount: 0.25 } },
-  { name: 'Snow globe', desc: 'Particles shut in a glass sphere: they fall, bounce and are stirred back up by a force that circles inside it.',
-    values: { contain: 'sphere', conR: .3, conShow: .45, life: 60, follow: .6, weight: .12, bounce: .3, every: 3, amount: .1, blast: 1, kick: .3, wander: .12, fn1type: 'swirl', fn1str: 1.4, fn1size: .2, fn1roam: .15, fn1axis: 'up', zoom: 1.4, spin: .05, freshCol: '#ffffff', oldCol: '#dfe8f4', tint: .2 } },
-];
+const QUALITY = ['pCount', 'simRes', 'gridRes', 'shSteps', 'pixelRatio', 'solve'];
 
 /* ---- the opening look. Every value here replaces Confluence Particles 3D's own; that page's looks get its old values back, so they still read as they did ---- */
 const LOOK = {
-  auto: 0, amount: 0.05, blast: 2.6, size: 0.05, kick: 0.2, aimVar: 1, swell: 0, rise: 0, turb: 0.5, turbScale: 5, turbSpeed: 0.5, swirl: 10, velFade: 1.5,
+  turb: 0.5, turbScale: 5, turbSpeed: 0.5, swirl: 10, velFade: 1.5,
   pMode: 1, pSize: 0.22, sizeVar: 0.6, pBright: 0.32, pcore: 0.75, follow: 0.9, jitter: 0.05, life: 5, lifeVar: 0.6, lifeSoft: 0.3, cool: 0, glow: 0,
   rgbsplit: 0, streak: 0, boxS: 1,
   lightAngle: 122, lightZ: 0.6, lightB: 2.4, ambient: 0.06, shadow: 6, shadowLen: 0.3, aniso: 0.15, soot: 0, multi: 0.35, edgeDark: 0, tint: 0, body: 0.6, rim: 0.25, rimW: 0.3,
@@ -612,11 +506,10 @@ const LOOK = {
   zoom: 2.1, bloom: 0.12, bloomWide: 0.3, bloomAt: 0.7, aberr: 0, cafringe: 0, film: 0.2, vignette: 0.55, contrast: 0.45, sat: 1,
   pCount: 524288, gridRes: 96,
 };
-const NEWOFF = { fieldShape: 0, fill: 0, vcount: 0, vjrate: 0, formsh: 0, rimL: 0, lgao: 0, fog: 0, airdust: 0, sheen: 0 };   // what the older looks need of the new controls: nothing
-const VOID_LOOKS = [
+const PRESETS = [
   { name: 'Voids', desc: 'The opening look: fine grey dust, with round voids that open in it, pack it into thin walls and close, and now and then all jump at once. No colour anywhere.', values: {} },
   { name: 'Lit voids', desc: 'Your own: fourteen small voids afloat on slow arcs, six of them carrying a pale blue strobing light sunk behind the dust, in thick haze, with a roaming tornado, the network and its sparks, and the colour split.',
-    values: {"fill": 1, "fillRate": 5.3, "fieldW": 1, "fieldH": 1, "fieldD": 0.3, "fieldPatch": 0.6, "fieldPatchScale": 3, "vcount": 14, "vmin": 0.039, "vsize": 0.109, "vsizeVar": 0.14, "vlobes": 0.27, "vlobeScale": 0.95, "vlobeVar": 1, "vwall": 0.78, "vhard": 0.55, "vpull": 0.76, "vband": 0.28, "vshove": 2.82, "vspread": 0.305, "vsit": 1, "vdepth": 0, "vdeep": 6, "vspeed": 0.445, "vcurve": 0.65, "vglide": 0.7, "vdrift": 0.82, "vgrow": 3.3, "vhold": 1.05, "vshrink": 1.2, "vgap": 5.9, "vlifeVar": 0.23, "vjrate": 0, "vjsync": "free", "vjevery": 1, "vjrand": 1, "vjshare": 1, "vjstagger": 2.21, "vjpop": 0.63, "vjdeal": 0.98, "auto": 0, "every": 5, "burstT": 0.5, "size": 0.05, "amount": 0.05, "blast": 2.6, "kick": 0.2, "aim": 180, "aimVar": 1, "ragged": 0.8, "ragScale": 2.4, "spread": 0.15, "wander": 0.06, "puffmove": "middle", "pdrange": 0.25, "pdspeed": 0.6, "pdtime": 0.25, "pcrad": 0.24, "pcspeed": 0.22, "pctilt": 0, "pdcarry": 0.6, "emedit": "off", "emcount": 1, "emfire": "chase", "emgap": 0.25, "emspread": 0.15, "em1x": -0.25, "em1y": 0, "em1z": 0, "em1yaw": 0, "em1pitch": 0, "em2x": 0.25, "em2y": 0, "em2z": 0, "em2yaw": 180, "em2pitch": 0, "em3x": 0, "em3y": 0.25, "em3z": 0, "em3yaw": 0, "em3pitch": -90, "smoke": 0, "smThick": 3.2, "smBillow": 0.75, "smSharp": 0.8, "smThin": 0.05, "pMode": 1, "pSize": 0.22, "sizeVar": 0.6, "pBright": 0.32, "pcore": 0.75, "pedge": 0.45, "pnear": 3.6, "popac": 1, "pshape": 0, "follow": 0.9, "weight": 0, "jitter": 0.05, "bounce": 0.4, "life": 5, "lifeVar": 0.6, "lifeSoft": 0.3, "cool": 0, "streak": 0, "rgbsplit": 1.88, "swirl": 10, "swell": 0, "turb": 0.5, "turbScale": 5, "turbSpeed": 0.5, "rise": 0, "velFade": 1.5, "solve": 20, "touchPuff": 1, "touchPush": 1.2, "touchSmoke": 1, "touchSize": 0.05, "wind": 0, "windAngle": 0, "windZ": 0, "gust": 0, "fn1type": "tornado", "fn1str": 1.42, "fn1size": 0.065, "fn1x": 0, "fn1y": 0, "fn1z": 0, "fn1roam": 0.34500000000000003, "fn1speed": 2.28, "fn1axis": "view", "fn1aim": 90, "fn1hits": "steady", "fn1every": 1, "fn1rate": 2, "fn2type": "off", "fn2str": 1, "fn2size": 0.15, "fn2x": -0.2, "fn2y": 0, "fn2z": 0, "fn2roam": 0, "fn2speed": 0.6, "fn2axis": "view", "fn2aim": 90, "fn2hits": "steady", "fn2every": 1, "fn2rate": 2, "fn3type": "off", "fn3str": 1, "fn3size": 0.15, "fn3x": 0.2, "fn3y": 0, "fn3z": 0, "fn3roam": 0, "fn3speed": 0.6, "fn3axis": "view", "fn3aim": 90, "fn3hits": "steady", "fn3every": 1, "fn3rate": 2, "boxS": 1, "contain": "box", "conR": 0.32, "conShow": 0.3, "nmarks": 9580, "nlpn": 4, "nlinkmode": "close", "nreach": 0.25, "ncbridge": 0.15, "nhub": 1, "nseed": 7, "nbr": 0.6, "nblend": "add", "nlit": 1, "nldepth": 1.5, "nlstyle": 1, "nlinew": 1, "ndotpx": 3, "nnodesize": 3, "nnodetint": 0.6, "nnodeglow": 0, "nspark": 1.88, "nsparkrate": 2, "nlinkCol": "#cfe4ff", "nnodeCol": "#ffffff", "lightAngle": 122, "lightZ": 0.6, "lightB": 0.2, "formsh": 0.85, "wrap": 0.4, "sheen": 0, "ambient": 0.06, "lightCol": "#ffffff", "lightCol2": "#ff3b6b", "skyCol": "#ffffff", "lstrobe": "off", "lsevery": 1, "lsrate": 2, "lsrand": 0, "lsduty": 0.3, "lsdepth": 1, "lsalt": "one", "lstarget": "key", "flsstag": 0, "rimL": 0.6, "rimLw": 0.45, "rimLCol": "#ffffff", "flcount": 6, "flmove": "void", "flspeed": 0.6, "flrange": 0.2, "fletime": 0.25, "flint": 2.69, "flreach": 0.47, "flsize": 0.21, "flvar": 0.5, "flcolmode": "palette", "flshow": "on", "flglow": 1, "flglowsize": 1, "flflicker": 0, "flstrobe": "free", "flsevery": 1, "flsrate": 2, "flsrand": 0, "flslen": 0.3, "flvoidz": -0.4, "flvoidmin": 0.09, "flforce": "off", "flfstr": 1, "flfsize": 0.14, "flfaxis": "view", "fl1": "#cbf0ff", "fl2": "#6fb6ff", "ecount": 0, "shapes": "mix", "eface": "camera", "epos": "random", "eseed": 7, "esize": 1, "ethin": 0.008, "ldir": "any", "espread": 0.75, "ecol": "pair", "ec1": "#ffffff", "ec2": "#ff4a1c", "ealt": 0.25, "eglow": 2, "ereach": 0.6, "eview": 1.2, "espin": 0.15, "eturn": 0.4, "edrift": 0.4, "epat": "steady", "esync": "tempo", "ediv": 1, "erate": 4, "eduty": 0.5, "edens": 0.5, "esoft": 0, "coreI": 0, "corefollow": "off", "coreCol": "#ffb36b", "corereach": 1.4, "corehot": 1, "coresize": 1, "coreglow": 1, "corex": 0, "corey": 0, "corez": 0, "corepulse": 0, "coreevery": 1, "corekick": 0, "coreflick": 0, "airhaze": 0.71, "airg": 0.5, "airkey": 0, "airdust": 0.6, "fog": 0.55, "fogstart": -0.1, "fogend": 0.35, "shafts": 0, "shaftkey": 0, "shaftlen": 0.6, "shaftcut": 0.15, "shadow": 6, "lgao": 0.6, "shadowLen": 0.3, "aniso": 0.15, "soot": 0, "multi": 0.35, "edgeDark": 0, "tint": 0, "iri": 0, "iriScale": 0.7, "iriShift": 0, "warmCol": "#ffffff", "body": 0.6, "glow": 0, "rim": 0.25, "rimW": 0.3, "freshCol": "#ffffff", "oldCol": "#bdbdbd", "glowCol": "#ffffff", "rimCol": "#c8c8c8", "bgCol": "#030303", "camYaw": 0, "camTilt": 0, "zoom": 2.01, "spin": 0, "ctx": 0, "cty": 0, "ctz": 0, "cposx": 0, "cposy": 0, "cposz": 0.79, "croll": 0, "cfov": 35, "csway": 0, "cpar": 0, "cmove": 0, "cmping": "on", "cmorbit": 0, "cmelev": 10, "cmzoom": 1, "ccut": "off", "ccutevery": 2, "ccutchance": 1, "cshome": "on", "cslow": "on", "csover": "on", "csfar": "on", "csside": "on", "cswide": "on", "cstight": "on", "csdutch": "on", "ccutorder": "random", "ccuthome": 0.25, "ccutvar": 0.4, "ccutmove": "cut", "ccutwhip": 0.3, "ccutdrift": 0.3, "speed": 1, "bloom": 0.12, "bloomWide": 0.3, "bloomAt": 0.7, "dof": 0, "fauto": "on", "focus": 1.5, "fband": 0.12, "bokeh": "off", "bokblades": 6, "bokrim": 0.5, "bokrot": 0, "expo": 1, "flens": 0, "aberr": 0, "cafringe": 0, "fsplit": 0, "fsplitrad": 0.8, "fsplitang": 0, "frefr": 0, "frefrrad": 0.45, "frefrdisp": 1.2, "film": 0.2, "vignette": 0.55, "tonecurve": "shoulder", "tone": "digital", "contrast": 0.45, "sat": 1, "fhal": 0, "fhalthr": 0.45, "fhalCol": "#ff3d1a", "fstreak": 0, "fstreakthr": 0.6, "fstreaklen": 1, "fstreakang": 0, "fstreakCol": "#4f86ff", "fweave": 0, "fleak": 0, "fleakbase": 0, "fleakang": 25, "fleakCol": "#ff5a1f", "fb": 0, "fbmode": 0, "fbzoom": 0.4, "fbrot": 0, "fbx": 0, "fby": 0, "fbhue": 0, "fbspread": 0, "stripes": 0, "stperiod": 3.2, "moire": 0.5, "stbend": 0.35, "stpatch": 0.6, "stspeed": 0.4} },
+    values: {"fillRate": 5.3, "fieldW": 1, "fieldH": 1, "fieldD": 0.3, "fieldPatch": 0.6, "fieldPatchScale": 3, "vcount": 14, "vmin": 0.039, "vsize": 0.109, "vsizeVar": 0.14, "vlobes": 0.27, "vlobeScale": 0.95, "vlobeVar": 1, "vwall": 0.78, "vhard": 0.55, "vpull": 0.76, "vband": 0.28, "vshove": 2.82, "vspread": 0.305, "vsit": 1, "vdepth": 0, "vdeep": 6, "vspeed": 0.445, "vcurve": 0.65, "vglide": 0.7, "vdrift": 0.82, "vgrow": 3.3, "vhold": 1.05, "vshrink": 1.2, "vgap": 5.9, "vlifeVar": 0.23, "vjrate": 0, "vjsync": "free", "vjevery": 1, "vjrand": 1, "vjshare": 1, "vjstagger": 2.21, "vjpop": 0.63, "vjdeal": 0.98, "every": 5, "size": 0.05, "kick": 0.2, "aim": 180, "ragged": 0.8, "ragScale": 2.4, "spread": 0.15, "wander": 0.06, "pMode": 1, "pSize": 0.22, "sizeVar": 0.6, "pBright": 0.32, "pcore": 0.75, "pedge": 0.45, "pnear": 3.6, "popac": 1, "pshape": 0, "follow": 0.9, "weight": 0, "jitter": 0.05, "bounce": 0.4, "life": 5, "lifeVar": 0.6, "lifeSoft": 0.3, "cool": 0, "streak": 0, "rgbsplit": 1.88, "swirl": 10, "swell": 0, "turb": 0.5, "turbScale": 5, "turbSpeed": 0.5, "rise": 0, "velFade": 1.5, "solve": 20, "touchPush": 1.2, "touchSmoke": 1, "touchSize": 0.05, "wind": 0, "windAngle": 0, "windZ": 0, "gust": 0, "fn1type": "tornado", "fn1str": 1.42, "fn1size": 0.065, "fn1x": 0, "fn1y": 0, "fn1z": 0, "fn1roam": 0.34500000000000003, "fn1speed": 2.28, "fn1axis": "view", "fn1aim": 90, "fn1hits": "steady", "fn1every": 1, "fn1rate": 2, "fn2type": "off", "fn2str": 1, "fn2size": 0.15, "fn2x": -0.2, "fn2y": 0, "fn2z": 0, "fn2roam": 0, "fn2speed": 0.6, "fn2axis": "view", "fn2aim": 90, "fn2hits": "steady", "fn2every": 1, "fn2rate": 2, "fn3type": "off", "fn3str": 1, "fn3size": 0.15, "fn3x": 0.2, "fn3y": 0, "fn3z": 0, "fn3roam": 0, "fn3speed": 0.6, "fn3axis": "view", "fn3aim": 90, "fn3hits": "steady", "fn3every": 1, "fn3rate": 2, "boxS": 1, "contain": "box", "conR": 0.32, "conShow": 0.3, "nmarks": 9580, "nlpn": 4, "nlinkmode": "close", "nreach": 0.25, "ncbridge": 0.15, "nhub": 1, "nseed": 7, "nbr": 0.6, "nblend": "add", "nlit": 1, "nldepth": 1.5, "nlstyle": 1, "nlinew": 1, "ndotpx": 3, "nnodesize": 3, "nnodetint": 0.6, "nnodeglow": 0, "nspark": 1.88, "nsparkrate": 2, "nlinkCol": "#cfe4ff", "nnodeCol": "#ffffff", "lightAngle": 122, "lightZ": 0.6, "lightB": 0.2, "formsh": 0.85, "wrap": 0.4, "sheen": 0, "ambient": 0.06, "lightCol": "#ffffff", "lightCol2": "#ff3b6b", "skyCol": "#ffffff", "lstrobe": "off", "lsevery": 1, "lsrate": 2, "lsrand": 0, "lsduty": 0.3, "lsdepth": 1, "lsalt": "one", "lstarget": "key", "flsstag": 0, "rimL": 0.6, "rimLw": 0.45, "rimLCol": "#ffffff", "flcount": 6, "flmove": "void", "flspeed": 0.6, "flrange": 0.2, "fletime": 0.25, "flint": 2.69, "flreach": 0.47, "flsize": 0.21, "flvar": 0.5, "flcolmode": "palette", "flshow": "on", "flglow": 1, "flglowsize": 1, "flflicker": 0, "flstrobe": "free", "flsevery": 1, "flsrate": 2, "flsrand": 0, "flslen": 0.3, "flvoidz": -0.4, "flvoidmin": 0.09, "flforce": "off", "flfstr": 1, "flfsize": 0.14, "flfaxis": "view", "fl1": "#cbf0ff", "fl2": "#6fb6ff", "ecount": 0, "shapes": "mix", "eface": "camera", "epos": "random", "eseed": 7, "esize": 1, "ethin": 0.008, "ldir": "any", "espread": 0.75, "ecol": "pair", "ec1": "#ffffff", "ec2": "#ff4a1c", "ealt": 0.25, "eglow": 2, "ereach": 0.6, "eview": 1.2, "espin": 0.15, "eturn": 0.4, "edrift": 0.4, "epat": "steady", "esync": "tempo", "ediv": 1, "erate": 4, "eduty": 0.5, "edens": 0.5, "esoft": 0, "coreI": 0, "corefollow": "off", "coreCol": "#ffb36b", "corereach": 1.4, "corehot": 1, "coresize": 1, "coreglow": 1, "corex": 0, "corey": 0, "corez": 0, "corepulse": 0, "coreevery": 1, "coreflick": 0, "airhaze": 0.71, "airg": 0.5, "airkey": 0, "airdust": 0.6, "fog": 0.55, "fogstart": -0.1, "fogend": 0.35, "shafts": 0, "shaftkey": 0, "shaftlen": 0.6, "shaftcut": 0.15, "shadow": 6, "lgao": 0.6, "shadowLen": 0.3, "aniso": 0.15, "soot": 0, "multi": 0.35, "edgeDark": 0, "tint": 0, "iri": 0, "iriScale": 0.7, "iriShift": 0, "warmCol": "#ffffff", "body": 0.6, "glow": 0, "rim": 0.25, "rimW": 0.3, "freshCol": "#ffffff", "oldCol": "#bdbdbd", "glowCol": "#ffffff", "rimCol": "#c8c8c8", "bgCol": "#030303", "camYaw": 0, "camTilt": 0, "zoom": 2.01, "spin": 0, "ctx": 0, "cty": 0, "ctz": 0, "cposx": 0, "cposy": 0, "cposz": 0.79, "croll": 0, "cfov": 35, "csway": 0, "cpar": 0, "cmove": 0, "cmping": "on", "cmorbit": 0, "cmelev": 10, "cmzoom": 1, "ccut": "off", "ccutevery": 2, "ccutchance": 1, "cshome": "on", "cslow": "on", "csover": "on", "csfar": "on", "csside": "on", "cswide": "on", "cstight": "on", "csdutch": "on", "ccutorder": "random", "ccuthome": 0.25, "ccutvar": 0.4, "ccutmove": "cut", "ccutwhip": 0.3, "ccutdrift": 0.3, "speed": 1, "bloom": 0.12, "bloomWide": 0.3, "bloomAt": 0.7, "dof": 0, "fauto": "on", "focus": 1.5, "fband": 0.12, "bokeh": "off", "bokblades": 6, "bokrim": 0.5, "bokrot": 0, "expo": 1, "flens": 0, "aberr": 0, "cafringe": 0, "fsplit": 0, "fsplitrad": 0.8, "fsplitang": 0, "frefr": 0, "frefrrad": 0.45, "frefrdisp": 1.2, "film": 0.2, "vignette": 0.55, "tonecurve": "shoulder", "tone": "digital", "contrast": 0.45, "sat": 1, "fhal": 0, "fhalthr": 0.45, "fhalCol": "#ff3d1a", "fstreak": 0, "fstreakthr": 0.6, "fstreaklen": 1, "fstreakang": 0, "fstreakCol": "#4f86ff", "fweave": 0, "fleakbase": 0, "fleakang": 25, "fleakCol": "#ff5a1f", "fb": 0, "fbmode": 0, "fbzoom": 0.4, "fbrot": 0, "fbx": 0, "fby": 0, "fbhue": 0, "fbspread": 0, "stripes": 0, "stperiod": 3.2, "moire": 0.5, "stbend": 0.35, "stpatch": 0.6, "stspeed": 0.4} },
   { name: 'Shell', desc: 'The dust is the skin of a sphere. Voids open all round it and you see through them to the far side.',
     values: { fieldShape: 1, fieldR: 0.34, fieldD: 0.22, zoom: 1.2, cposz: 1.32, vspread: 0.5, vcount: 16, vsize: 0.15, vmin: 0.03, vdeep: 2.2, vsit: 0, vdepth: 0, vspeed: 0.05, spin: 0.06, fog: 0.75, fogstart: -0.15, fogend: 0.45, vignette: 0.35, fieldPatch: 0.45 } },
   { name: 'Ball', desc: 'The sphere is full of dust, and the voids are craters in its surface, lit from one side.',
@@ -637,11 +530,9 @@ const VOID_LOOKS = [
     values: { lightCol: '#ffe7cf', skyCol: '#4a74b8', warmCol: '#ff8a3c', freshCol: '#fff4ea', oldCol: '#9a6a4a', rimLCol: '#7ea6e6', rimCol: '#7ea6e6', bgCol: '#050507', tint: 0.7, cool: 0.25, rimL: 1, rgbsplit: 0.8, aberr: 0.3, cafringe: 0.3, sat: 1.1, film: 0.08 } },
 ];
 {
-  const old = Object.assign({}, NEWOFF), seen = new Set();
-  TABS.forEach(t => t.groups.forEach(g => g.rows.forEach(r => (r.colors || (r.k ? [r] : [])).forEach(c => { if (c.k in LOOK) { old[c.k] = c.value; c.value = LOOK[c.k]; seen.add(c.k); } }))));
+  const seen = new Set();
+  TABS.forEach(t => t.groups.forEach(g => g.rows.forEach(r => (r.colors || (r.k ? [r] : [])).forEach(c => { if (c.k in LOOK) { c.value = LOOK[c.k]; seen.add(c.k); } }))));
   Object.keys(LOOK).forEach(k => { if (!seen.has(k)) console.warn('LOOK: no control called ' + k); });
-  PRESETS.forEach(p => { p.values = Object.assign({}, old, p.values); });
-  PRESETS.unshift(...VOID_LOOKS);
 }
 
 let paused = false;
@@ -650,7 +541,7 @@ const narrow = window.innerWidth < 820;
 const homeCut = () => { CAMCUT.from = camShotNow(); CAMCUT.to = Object.assign({}, SHOT0, { id: 'home' }); CAMCUT.t = 0; };
 /* everything a person can do to the scene, once: the bar, the keys and the triggers all use these */
 const ACTIONS = {
-  pause: ['Pause', togglePause], jump: ['Jump', () => voidJump(true)], clear: ['Clear', () => clearAll()], puff: ['Puff now', () => puffHome()],
+  pause: ['Pause', togglePause], jump: ['Jump', () => voidJump(true)], clear: ['Clear', () => clearAll()],
   kick: ['Kick', () => fireKick()], shock: ['Shockwave', () => fireShock()], burst: ['Burst', () => fireBurst()], ripple: ['Ripple', () => fireRipple()], bolt: ['Lightning', () => fireBolt()],
   cut: ['Cut now', () => camCut()], home: ['Back home', homeCut], reset: ['Reset camera', () => resetCamera()], lights: ['Shuffle lights', () => shuffleLights()],
 };
@@ -676,7 +567,7 @@ function camTween(dt) {
   if (u >= 1) camTw.on = false;
 }
 const CAMERA = {
-  canvas: '#c', tab: 'motion',
+  canvas: '#c', tab: 'camera',
   orbit(dx, dy) { camTw.on = false; camPut('camYaw', +V.camYaw - dx * .3); camPut('camTilt', +V.camTilt + dy * .3); },
   pan(dx, dy) {                                               // the point under the pointer stays under it: a pixel is this far at the target
     camTw.on = false;
@@ -699,26 +590,26 @@ const panel = Confluence.createPanel({
         Object.assign(act('cut'), { camera: true }), Object.assign(act('home'), { camera: true }), Object.assign(act('reset'), { camera: true })],
   statusGroup: 'Quality',
   camera: CAMERA,
-  events: [['open', 'A void opens'], ['jump', 'Voids jump'], ['puff', 'Puff'], ['kick', 'Kick'], ['shock', 'Shockwave'], ['burst', 'Burst'], ['ripple', 'Ripple'], ['bolt', 'Lightning'], ['cut', 'Camera cut']],
+  events: [['open', 'A void opens'], ['jump', 'Voids jump'], ['kick', 'Kick'], ['shock', 'Shockwave'], ['burst', 'Burst'], ['ripple', 'Ripple'], ['bolt', 'Lightning'], ['cut', 'Camera cut']],
   reactions: ['jump', 'clear', 'kick', 'shock', 'burst', 'ripple', 'bolt', 'cut', 'home', 'reset'].map(id => [id, ACTIONS[id][0], ACTIONS[id][1]]),
   isPaused: () => paused,
-  title: 'Confluence Voids II', storageKey: 'confluence-voids-2-1', tempo: 96, presets: PRESETS, exportName: 'confluence-voids', tabs: TABS, lfoTab: 'motion', areas: { pointer: ['evtap', 'cpar'] }, quiet: {
+  title: 'Confluence Voids II', storageKey: 'confluence-voids-2-1', tempo: 96, presets: PRESETS, exportName: 'confluence-voids', tabs: TABS, lfoTab: 'events', areas: { pointer: ['evtap', 'cpar'] }, quiet: {
     // a pastel of its own for each tab, and for each kind of force (Force 1–3 take the colour of the force they are set to)
     tint: (gid, v) => {
       const f = /^forces\/force-(\d)/.exec(gid);
       if (f) return { push: '#9fc5e8', pull: '#b9a9e3', swirl: '#8fd3c1', orbit: '#a9d08e', tornado: '#e3c27f', jet: '#ef9f9f', drag: '#cdb89a', brake: '#a7adbd', shield: '#e6a9cf' }[v['fn' + f[1] + 'type']] || null;
-      return { voids: '#c4b5ea', events: '#f0a8a0', smoke: '#a3d2e3', net: '#dccb9f', light: '#f0d88e', motion: '#abb9e6', tone: '#e6b3c6', pointer: '#9fd8b8' }[gid.split('/')[0]] || null;
+      return { field: '#a3d2e3', voids: '#c4b5ea', events: '#f0a8a0', net: '#dccb9f', light: '#f0d88e', camera: '#abb9e6', tone: '#e6b3c6', pointer: '#9fd8b8' }[gid.split('/')[0]] || null;
     },
-    hero: ['fieldR', 'fillRate', 'fieldPatch', 'fieldPatchScale', 'vmin', 'vsize', 'vsizeVar', 'vlobes', 'vspread', 'vsit', 'vdepth', 'vdeep', 'vgrow', 'vhold', 'vshrink', 'vgap', 'vjrand', 'vjshare', 'vjstagger', 'vjpop', 'kjolt', 'kflash', 'kdecay', 'shpow', 'shrsp', 'shwidth', 'shglow', 'bpow', 'busize', 'buglow', 'buglowr', 'rh', 'rspeed', 'rlen', 'rglow', 'bbright', 'bwidth', 'bjag', 'bspread', 'every', 'burstT', 'size', 'amount', 'smoke', 'smThick', 'smBillow', 'smSharp', 'pSize', 'sizeVar', 'pBright', 'pcore', 'follow', 'weight', 'jitter', 'bounce', 'life', 'lifeVar', 'lifeSoft', 'cool', 'swirl', 'swell', 'turb', 'turbScale', 'wind', 'windZ', 'gust', 'fn1str', 'fn1size', 'fn2str', 'fn2size', 'fn3str', 'fn3size', 'nreach', 'ncbridge', 'nhub', 'nnodesize', 'nnodetint', 'nnodeglow', 'nspark', 'lightZ', 'lightB', 'formsh', 'wrap', 'rimL', 'rimLw', 'flint', 'flreach', 'flsize', 'flvar', 'corereach', 'corehot', 'coresize', 'coreglow', 'airhaze', 'airg', 'airkey', 'airdust', 'shafts', 'shaftkey', 'shaftlen', 'shaftcut', 'shadow', 'lgao', 'shadowLen', 'aniso', 'soot', 'multi', 'edgeDark', 'body', 'glow', 'rim', 'rimW', 'camYaw', 'camTilt', 'zoom', 'spin', 'bloom', 'bloomWide', 'bloomAt', 'expo', 'flens', 'film', 'vignette', 'stripes', 'stperiod', 'moire', 'stbend', 'touchPush', 'touchSmoke', 'touchSize'], line: ['vgrow', 'vhold', 'vshrink', 'vgap', 'kdecay'], value: ['every', 'burstT', 'life'] },  keep: QUALITY,
+    hero: ['fieldR', 'fillRate', 'fieldPatch', 'fieldPatchScale', 'vmin', 'vsize', 'vsizeVar', 'vlobes', 'vspread', 'vsit', 'vdepth', 'vdeep', 'vgrow', 'vhold', 'vshrink', 'vgap', 'vjrand', 'vjshare', 'vjstagger', 'vjpop', 'kjolt', 'kflash', 'kdecay', 'shpow', 'shrsp', 'shwidth', 'shglow', 'bpow', 'busize', 'buglow', 'buglowr', 'rh', 'rspeed', 'rlen', 'rglow', 'bbright', 'bwidth', 'bjag', 'bspread', 'pSize', 'sizeVar', 'pBright', 'pcore', 'follow', 'weight', 'jitter', 'bounce', 'life', 'lifeVar', 'lifeSoft', 'cool', 'swirl', 'turb', 'turbScale', 'wind', 'windZ', 'gust', 'fn1str', 'fn1size', 'fn2str', 'fn2size', 'fn3str', 'fn3size', 'nreach', 'ncbridge', 'nhub', 'nnodesize', 'nnodetint', 'nnodeglow', 'nspark', 'lightZ', 'lightB', 'formsh', 'wrap', 'rimL', 'rimLw', 'flint', 'flreach', 'flsize', 'flvar', 'corereach', 'corehot', 'coresize', 'coreglow', 'airhaze', 'airg', 'airkey', 'airdust', 'shafts', 'shaftkey', 'shaftlen', 'shaftcut', 'shadow', 'lgao', 'shadowLen', 'aniso', 'soot', 'multi', 'edgeDark', 'body', 'glow', 'rim', 'rimW', 'camYaw', 'camTilt', 'zoom', 'bloom', 'bloomWide', 'bloomAt', 'expo', 'flens', 'film', 'vignette', 'stripes', 'stperiod', 'moire', 'stbend', 'touchPush', 'touchSmoke', 'touchSize'], line: ['vgrow', 'vhold', 'vshrink', 'vgap', 'kdecay'], value: ['life'] },  keep: QUALITY,
   start: narrow ? 'closed' : 'open',     // on a phone the sheet would cover the canvas, so it starts tucked away
-  shortcuts: { ' ': { label: 'Pause', run: togglePause }, c: { label: 'Clear', run: () => clearAll() }, k: { label: 'Kick', run: () => fireKick() }, l: { label: 'Lightning', run: () => fireBolt() }, p: { label: 'Puff', run: () => puffHome() }, j: { label: 'Jump', run: () => voidJump(true) } },
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, c: { label: 'Clear', run: () => clearAll() }, k: { label: 'Kick', run: () => fireKick() }, l: { label: 'Lightning', run: () => fireBolt() }, j: { label: 'Jump', run: () => voidJump(true) } },
 });
 const V = panel.values;
 
 
 /* -------------------------------------------------------------- shader -- */
 /* Scalars live in one array of vec4s; `$name` in the shader text becomes the right element.
-   Colours live in a second array; `$$name` becomes its .rgb. A third array holds the puffs, three vec4s each. */
+   Colours live in a second array; `$$name` becomes its .rgb. A third array holds the places particles are born (the finger, the Drag trails), three vec4s each. */
 const SCALARS = ['dt', 'time', 'frame', 'aspX', 'aspY', 'cell', 'lightX', 'lightY', 'lightDZ', 'ptrX', 'ptrY', 'ptrZ', 'ptrVX', 'ptrVY', 'ptrVZ', 'ptrOn', 'viewX', 'viewY', 'blurStep',
   'camX', 'camY', 'camZ', 'rgtX', 'rgtY', 'rgtZ', 'upX', 'upY', 'upZ', 'fwdX', 'fwdY', 'fwdZ', 'fovK',
   'ragged', 'ragScale', 'pN', 'gridN', 'spStart', 'spCount', 'spread', 'followK', 'weight', 'jitter', 'bounce', 'lifeVar', 'body', 'pSize', 'sizeVar', 'pMode', 'pBright', 'pxX', 'pxY',
@@ -726,7 +617,7 @@ const SCALARS = ['dt', 'time', 'frame', 'aspX', 'aspY', 'cell', 'lightX', 'light
   'touchPush', 'touchSmoke', 'touchSize',
   'lightB', 'ambient', 'shadow', 'shadowLen', 'aniso', 'soot', 'multi', 'edgeDark', 'tint', 'iri', 'iriScale', 'iriShift', 'nL', 'flglowsize', 'airhaze', 'airg', 'airkey', 'nF', 'windX', 'windY', 'windZ', 'contain', 'conR', 'conShow', 'life', 'lifeSoft', 'lightLevel', 'glow', 'rim', 'rimW', 'shSteps',
   'bloom', 'bloomWide', 'bloomAt', 'expo', 'contrast', 'sat', 'vignette', 'film',
-  'pedge', 'pnear', 'popac', 'pcore', 'nG', 'smW', 'ptW', 'smThick', 'smBillow', 'smSharp', 'smThin', 'raySteps', 'pshape', 'streak', 'rgbsplit', 'smearOn', 'vpW', 'vpH', 'PRs', 'camDist',
+  'pedge', 'pnear', 'popac', 'pcore', 'nG', 'pshape', 'streak', 'rgbsplit', 'smearOn', 'vpW', 'vpH', 'PRs', 'camDist',
   'aspWH', 'clk', 'weaveX', 'weaveY', 'weaveR', 'lensK', 'frefr', 'frefrrad', 'frefrdisp', 'fsX', 'fsY', 'fsRad', 'aberrK', 'fringe', 'fhal', 'fhalthr', 'streakK',
   'leakX', 'leakY', 'leakAmt', 'stripes', 'stperiod', 'moire', 'stbend', 'stspeed', 'stpatch', 'stT', 'toneFilm', 'curveFilmic',
   'coreOn', 'corehot', 'nmarks', 'nstride', 'nlpn', 'nseed', 'ncbridge', 'nhub', 'nclose', 'nreach', 'nbr', 'nsolid', 'nlit', 'nldepth', 'nlstyle', 'nlinew', 'ndotpx', 'nnodesize', 'nnodetint', 'nnodeglow', 'nspark', 'nsparkrate', 'dof', 'focusD', 'fband', 'bokehOn', 'bokblades', 'bokrim', 'bokRot', 'fbA', 'fbZ', 'fbR', 'fbmode', 'fbH', 'fbSX', 'fbSY', 'fbSp', 'stkX', 'stkY', 'stkThr', 'shLen', 'shN', 'shCut',
@@ -820,18 +711,6 @@ fn PA(i: vec3i) -> f32 {
 }
 fn inside(p: vec3f) -> f32 { return f32(all(p >= vec3f(0.0)) && all(p <= vec3f(1.0))); }
 
-/* what one puff adds at a point: x is how much of it is felt here, y the same made ragged, z a finer grain */
-fn puff(k: i32, p: vec3f) -> vec3f {
-  let e0 = u.e[k * 3]; let seed = u.e[k * 3 + 1].w;
-  let d = p - e0.xyz;
-  let r = max(e0.w, 1e-4);
-  let g = exp(-dot(d, d) / (r * r));
-  if (g < 0.002) { return vec3f(0.0); }
-  let n = fbm(d / r * $ragScale * 0.6 + vec3f(seed, seed * 1.7, -seed));
-  let rag = max(0.0, 1.0 + $ragged * (n * 2.0 - 1.0) * 2.2);
-  let fine = fbm(d / r * $ragScale * 2.4 + vec3f(seed * 3.1, 5.0 - seed, seed));
-  return vec3f(g, g * rag, smoothstep(0.3, 0.7, fine));
-}
 /* the particles, counted into a grid: r how many are here, g how fresh they are */
 fn lump(s: vec4f) -> f32 { return 0.5; }
 fn dens(s: vec4f) -> f32 { return s.r; }
@@ -882,18 +761,6 @@ fn walled(p: vec3f, v: vec3f) -> vec3f {
     let f = vec3f(fbm(q), fbm(q + vec3f(31.4, 7.7, 13.1)), fbm(q + vec3f(5.3, 41.9, 23.6))) - 0.5;
     v += f * $turb * smoothstep(0.0, 0.25, dye.r) * dt * 2.5;
   }
-  for (var k = 0; k < ${MAXE}; k++) {
-    let e2 = u.e[k * 3 + 2];
-    if (e2.x <= 0.0) { continue; }
-    let pf = puff(k, p);
-    v += u.e[k * 3 + 1].xyz * pf.x * dt;
-    /* inside the puff the air is set moving straight outward, so the blast starts round; the pressure carries it on from there */
-    let e0 = u.e[k * 3];
-    let d = p - e0.xyz;
-    let wide = exp(-dot(d, d) / (e0.w * e0.w * 2.25));
-    let want = d * e2.y / 3.0 * pf.y / max(pf.x, 1e-3);
-    v += (want - v) * wide * clamp(dt * 20.0, 0.0, 1.0) * step(0.002, pf.x);
-  }
   if ($ptrOn > 0.5) {
     let d = p - vec3f($ptrX, $ptrY, $ptrZ);
     let g = exp(-dot(d, d) / ($touchSize * $touchSize));
@@ -928,7 +795,7 @@ fn walled(p: vec3f, v: vec3f) -> vec3f {
   textureStore(outT, gid, vec4f(clamp(v, vec3f(-6.0), vec3f(6.0)), 1.0));
 }
 
-/* ---- how much the air is piling up, less what the puffs and the fresh particles want it to expand ---- tA air, tB particle count */
+/* ---- how much the air is piling up, less what the fresh particles want it to expand ---- tA air, tB particle count */
 @compute @workgroup_size(4, 4, 4) fn cDiv(@builtin(global_invocation_id) gid: vec3u) {
   let dim = textureDimensions(outT);
   if (any(gid >= dim)) { return; }
@@ -937,11 +804,6 @@ fn walled(p: vec3f, v: vec3f) -> vec3f {
   var div = 0.5 * (LA(i + x).x - LA(i - x).x + LA(i + y).y - LA(i - y).y + LA(i + z).z - LA(i - z).z);
   let s = B(p);
   div -= $swell * s.g / (1.0 + s.r) * (lump(s) - 0.3) * 4.0 * $cell;
-  for (var k = 0; k < ${MAXE}; k++) {
-    let e2 = u.e[k * 3 + 2];
-    if (e2.x <= 0.0) { continue; }
-    div -= e2.y * puff(k, p).y * $cell;
-  }
   /* a force that pushes makes the air expand round it; one that pulls (or an orbit, half as hard) makes it draw in */
   for (var fi = 0; fi < i32($nF); fi++) {
     let f0 = u.f[fi * 3]; let f1 = u.f[fi * 3 + 1];
@@ -984,7 +846,7 @@ fn walled(p: vec3f, v: vec3f) -> vec3f {
   let p = (vec3f(gid) + 0.5) / vec3f(dim);
   let n = i32($shSteps);
   let stp = vec3f($lightX, $lightY, $lightDZ) * $shadowLen / f32(n);
-  let lead = vec3f($lightX, $lightY, $lightDZ) * 1.5 / f32(dim.x) * $ptW;   // past the particle's own cell, so a particle is not in its own shadow
+  let lead = vec3f($lightX, $lightY, $lightDZ) * 1.5 / f32(dim.x);   // past the particle's own cell, so a particle is not in its own shadow
   var sum = 0.0;
   for (var k = 0; k < n; k++) {
     let q = p + lead + stp * (f32(k) + 0.5);
@@ -1033,68 +895,6 @@ fn walled(p: vec3f, v: vec3f) -> vec3f {
     pl += g3.rgb * got / f32(ns);
   }
   textureStore(outT, gid, vec4f(pl, exp(-sum / f32(n) * $shadowLen * $shadow * 4.0)));
-}
-
-/* ---- smoke: r how much, g how fresh, b its grain, a its age (weighted by how much there is) ---- */
-fn slump(s: vec4f) -> f32 { return clamp(s.b / (s.r + 1e-3), 0.0, 1.0); }
-fn sdens(s: vec4f) -> f32 { return s.r * max(0.0, 1.0 + $smBillow * (slump(s) * 2.0 - 1.0) * 1.3); }
-@compute @workgroup_size(4, 4, 4) fn cZero(@builtin(global_invocation_id) gid: vec3u) {
-  if (any(gid >= textureDimensions(outT))) { return; }
-  textureStore(outT, gid, vec4f(0.0));
-}
-/* carried by the air ---- tA smoke, tB air */
-@compute @workgroup_size(4, 4, 4) fn cSmk(@builtin(global_invocation_id) gid: vec3u) {
-  let dim = textureDimensions(outT);
-  if (any(gid >= dim)) { return; }
-  let p = (vec3f(gid) + 0.5) / vec3f(dim);
-  let back = p - B(p).xyz * $dt;
-  textureStore(outT, gid, A(back) * inside(back));
-}
-/* then un-blurred, thinned, and fed ---- tA the carried smoke, tB air, tC the smoke before */
-@compute @workgroup_size(4, 4, 4) fn cSmk2(@builtin(global_invocation_id) gid: vec3u) {
-  let dim = textureDimensions(outT);
-  if (any(gid >= dim)) { return; }
-  let i = vec3i(gid);
-  let p = (vec3f(gid) + 0.5) / vec3f(dim);
-  let dt = $dt;
-  let off = B(p).xyz * dt;
-  var phi = textureLoad(tA, i, 0);
-  if ($smSharp > 0.001) {
-    let corr = phi + 0.5 * $smSharp * (textureLoad(tC, i, 0) - A(p + off));
-    let di = vec3i(dim);
-    let q = (p - off) * vec3f(dim) - 0.5;
-    let b0 = clamp(vec3i(floor(q)), vec3i(0), di - 1);
-    let b1 = min(b0 + 1, di - 1);
-    var mn = vec4f(1e9); var mx = vec4f(-1e9);
-    for (var c = 0; c < 8; c++) {
-      let sc = textureLoad(tC, vec3i(select(b0.x, b1.x, (c & 1) != 0), select(b0.y, b1.y, (c & 2) != 0), select(b0.z, b1.z, (c & 4) != 0)), 0);
-      mn = min(mn, sc); mx = max(mx, sc);
-    }
-    phi = clamp(corr, mn, mx) * inside(p - off);
-  }
-  /* smoke that reaches the walls of the box fades there instead of being cut */
-  let edge = min(min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y)), min(p.z, 1.0 - p.z));
-  let keep = exp(-$smThin * dt) * mix(exp(-dt * 6.0), 1.0, smoothstep(0.0, 0.1, edge));
-  var d = phi.r * keep;
-  var h = phi.g * keep * exp(-$cool * dt);
-  var gr = phi.b * keep;
-  var am = phi.a * keep;
-  if ($life < 59.5) {
-    let age = am / (d + 1e-4);
-    let gone = exp(-dt * smoothstep($life * (1.0 - $lifeSoft), $life, age) * 5.0 / max($life * $lifeSoft, 0.25));
-    d *= gone; h *= gone; gr *= gone; am *= gone;
-  }
-  if ($contain > 0.5 && distance(p, vec3f(0.5)) > $conR) { d = 0.0; h = 0.0; gr = 0.0; am = 0.0; }
-  am += d * dt;
-  /* whatever gives off particles gives off smoke: the puffs, a dragging finger, a Drag force (the sign only tells the air which are puffs) */
-  for (var k = 0; k < ${MAXE}; k++) {
-    let rate = abs(u.e[k * 3 + 2].x);
-    if (rate <= 2e-4) { continue; }
-    let pf = puff(k, p);
-    let a = rate * pf.y * dt;
-    d += a; h += a; gr += a * pf.z;
-  }
-  textureStore(outT, gid, vec4f(max(d, 0.0), max(h, 0.0), max(gr, 0.0), max(am, 0.0)));
 }
 
 /* ---- the backdrop: the lit air and the glass sphere, drawn before the particles ---- tA particle count, tB light */
@@ -1225,7 +1025,7 @@ fn splat(pos: vec3f, heat: f32) {
   var q = pts[i];
   let dt = $dt;
   var rs = pcg(i * 2u + 1u) ^ pcg(u32($frame) * 7919u + u32($time * 977.0));
-  /* this frame's newborn are the next particles in line, shared out among the puffs that are blowing */
+  /* this frame's newborn are the next particles in line, shared out among the places giving them off (a dragging finger, a Drag force) */
   let off = (i + N - u32($spStart)) % N;
   var born = false;
   if (off < u32($spCount)) {
@@ -1353,20 +1153,14 @@ fn splat(pos: vec3f, heat: f32) {
 const WGSL_RES = subst(COMMON + /* wgsl */`
 @group(0) @binding(2) var<storage, read> counts: array<vec2u>;
 @group(0) @binding(3) var outT: texture_storage_3d<rgba16float, write>;
-@group(0) @binding(4) var tS: texture_3d<f32>;
+@group(0) @binding(4) var tS: texture_3d<f32>;   // (bound, no longer read)
 @compute @workgroup_size(4, 4, 4) fn cResolve(@builtin(global_invocation_id) gid: vec3u) {
   let dim = textureDimensions(outT);
   if (any(gid >= dim)) { return; }
   let c = counts[gid.x + dim.x * (gid.y + dim.y * gid.z)];
   /* scaled so that the same share of the particles in the same space reads the same, however many there are and however fine the grid */
   let k = f32(dim.x * dim.y * dim.z) / $pN * 0.1 / 256.0 * $body;
-  var r = f32(c.x) * k * $ptW; var g = f32(c.y) * k * $ptW;
-  if ($smW > 0.0) {                                          // and the smoke (a finer grid, averaged), so each shadows and lights the other
-    let sm = textureSampleLevel(tS, smp, (vec3f(gid) + 0.5) / vec3f(dim), 0.0);
-    let lump = clamp(sm.b / (sm.r + 1e-3), 0.0, 1.0);
-    r += sm.r * max(0.0, 1.0 + $smBillow * (lump * 2.0 - 1.0) * 1.3) * $body * $smW; g += sm.g * $body * $smW;
-  }
-  textureStore(outT, gid, vec4f(r, g, 0.0, 1.0));
+  textureStore(outT, gid, vec4f(f32(c.x) * k, f32(c.y) * k, 0.0, 1.0));
 }`);
 
 /* ---- the particles, drawn: each a small disc, lit as a grain of the cloud ---- */
@@ -1629,7 +1423,7 @@ fn there(q: Pt) -> f32 {
   let K = u32($nlpn); let M = u32($nmarks); let stride = u32($nstride);
   let a = ii / K;
   if (a >= M) { return o; }
-  /* who this mark's link runs to: mostly one born near it (they came out of the same puff, so they start close),
+  /* who this mark's link runs to: mostly one born near it (they were born close together),
      sometimes one anywhere, and then some marks are picked far more often than others: the hubs */
   var r = pcg(a * 747u + (ii % K) * 7919u + u32($nseed) * 104729u);
   let u1 = unit(r); r = pcg(r); let u2 = unit(r);
@@ -1676,71 +1470,6 @@ fn there(q: Pt) -> f32 {
   }
   if (cov < 0.01) { discard; }
   return vec4f(i.col * cov * i.geo.y, cov * min(i.geo.y, 1.0) * $nsolid);   // solid: it covers what is behind it; glowing: it only adds
-}`);
-
-/* ---- the smoke, drawn: each line of sight walked through the box, as far as the nearest solid particle ---- tA smoke, tB light */
-const WGSL_SMOKE = subst(COMMON + MATERIAL + /* wgsl */`
-@group(0) @binding(2) var tA: texture_3d<f32>;
-@group(0) @binding(3) var tB: texture_3d<f32>;
-@group(0) @binding(4) var tDepth: texture_depth_2d;
-struct VO { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
-@vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
-  var o: VO;
-  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
-  o.pos = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
-  o.uv = vec2f(p.x, 1.0 - p.y);
-  return o;
-}
-fn slump(s: vec4f) -> f32 { return clamp(s.b / (s.r + 1e-3), 0.0, 1.0); }
-fn sdens(s: vec4f) -> f32 { return s.r * max(0.0, 1.0 + $smBillow * (slump(s) * 2.0 - 1.0) * 1.3) * $body * $smW; }
-@fragment fn fSmoke(i: VO) -> @location(0) vec4f {
-  let px = (i.uv - vec2f($viewX, $viewY)) * vec2f($aspX, $aspY) * 2.0 * $fovK;
-  let ro = vec3f($camX, $camY, $camZ); let fwd = vec3f($fwdX, $fwdY, $fwdZ);
-  let rd = normalize(fwd + px.x * vec3f($rgtX, $rgtY, $rgtZ) - px.y * vec3f($upX, $upY, $upZ));
-  let inv = 1.0 / rd;
-  let ta = (vec3f(-0.5) - ro) * inv; let tb = (vec3f(0.5) - ro) * inv;
-  let tmn = min(ta, tb); let tmx = max(ta, tb);
-  let t0 = max(max(tmn.x, tmn.y), max(tmn.z, 0.0));
-  let zl = textureLoad(tDepth, vec2i(i.pos.xy), 0);
-  let zPart = select(zl * 8.0 + 0.05, 1e9, zl >= 0.9999);    // a solid particle on this line of sight hides the smoke behind it
-  let t1 = min(min(tmx.x, min(tmx.y, tmx.z)), zPart / max(dot(rd, fwd), 1e-3));
-  if (t1 <= t0) { return vec4f(0.0); }
-  var acc = vec3f(0.0); var trans = 1.0; var tauView = 0.0;
-  let ldir = vec3f($lightX, $lightY, $lightDZ);
-  let cosT = dot(rd, ldir);
-  let ds = 1.7321 / $raySteps;
-  let n = min(i32(ceil((t1 - t0) / ds)), 240);
-  let j = fract(52.9829189 * fract(dot(i.pos.xy + vec2f($frame * 5.588, $frame * 3.117), vec2f(0.06711056, 0.00583715))));
-  for (var k = 0; k < n; k++) {
-    let tc = min(t0 + (f32(k) + j) * ds, t1);
-    let p = ro + rd * tc + 0.5;
-    let s = textureSampleLevel(tA, smp, p, 0.0);
-    let d = sdens(s);
-    if (d > 0.002) {
-      let a = 1.0 - exp(-d * $smThick * ds * 6.0);
-      let l4 = textureSampleLevel(tB, smp, p, 0.0);
-      let through = l4.a;
-      let tau = -log(max(through, 1e-4));
-      let fresh = clamp(s.g / (s.r + 0.02), 0.0, 1.0);
-      let albedo = mix($$oldCol, $$freshCol, fresh) * (1.0 - $soot);
-      /* lit exactly as a particle is: the main light that gets here, the same light bounced about inside, the floating lights, the fill */
-      var lit = tinted(through) * hg(cosT, $aniso);
-      lit += $multi * (1.0 - $soot) * (0.55 * tinted(pow(through, 0.35)) * hg(cosT, $aniso * 0.5) + 0.3 * tinted(pow(through, 0.12)));
-      lit *= mix(1.0, (1.0 - exp(-tau * 4.0 - d * 1.5)) * 1.5, $edgeDark);   // (Smoke 3D's own: its skin darkens where little light has gathered, and the bulges stand out)
-      var col = albedo * (lit * $$lightCol * $lightB + l4.rgb + $ambient * $$skyCol);
-      if ($iri > 0.001) {
-        let ph = (tauView + tau * 0.5) * $iriScale + cosT * 0.5 + $iriShift;
-        col *= mix(vec3f(1.0), (0.5 + 0.5 * cos(6.2832 * (ph + vec3f(0.0, 0.33, 0.67)))) * 1.8, $iri);
-      }
-      tauView += d * $smThick * ds * 6.0;
-      col += $$glowCol * $glow * fresh * fresh * fresh * 4.0;
-      col += $$rimCol * $rim * exp(-d * 3.0 / $rimW) * (through * $lightB * 0.45 + $ambient * 2.0 + dot(l4.rgb, vec3f(0.33)));
-      acc += trans * a * col;
-      trans *= 1.0 - a;
-      if (trans < 0.01) { break; }
-    }
-  }
-  return vec4f(acc, 1.0 - trans);
 }`);
 
 /* ---- the floating lights themselves, drawn over the particles and hidden by the ones in front of them ---- */
@@ -2120,7 +1849,6 @@ const partMod = await compile(WGSL_PART, 'particle'); if (!partMod) return;
 const resMod = await compile(WGSL_RES, 'counting'); if (!resMod) return;
 const drawMod = await compile(WGSL_DRAW, 'drawing'); if (!drawMod) return;
 const haloMod = await compile(WGSL_HALO, 'light'); if (!haloMod) return;
-const smokeMod = await compile(WGSL_SMOKE, 'smoke'); if (!smokeMod) return;
 const linkMod = await compile(WGSL_LINK, 'network'); if (!linkMod) return;
 const postMod = await compile(WGSL_POST, 'picture'); if (!postMod) return;
 
@@ -2149,7 +1877,7 @@ const cbl = device.createBindGroupLayout({ entries: [
   { binding: 5, visibility: CP, storageTexture: { access: 'write-only', format: FMT, viewDimension: '3d' } }] });
 const clay = device.createPipelineLayout({ bindGroupLayouts: [cbl] });
 const mkC = entry => device.createComputePipeline({ layout: clay, compute: { module: volMod, entryPoint: entry } });
-const curlPipe = mkC('cCurl'), velPipe = mkC('cVel'), divPipe = mkC('cDiv'), jacPipe = mkC('cJacobi'), gradPipe = mkC('cGrad'), lightPipe = mkC('cLight'), zeroPipe = mkC('cZero'), smkPipe = mkC('cSmk'), smk2Pipe = mkC('cSmk2');
+const curlPipe = mkC('cCurl'), velPipe = mkC('cVel'), divPipe = mkC('cDiv'), jacPipe = mkC('cJacobi'), gradPipe = mkC('cGrad'), lightPipe = mkC('cLight');
 
 /* the particles' own passes */
 const pbl = device.createBindGroupLayout({ entries: [
@@ -2192,8 +1920,6 @@ const haloPipe = device.createRenderPipeline({ layout: device.createPipelineLayo
 const mbl = device.createBindGroupLayout({ entries: [
   { binding: 0, visibility: FR | VX, buffer: { type: 'uniform' } }, { binding: 1, visibility: FR, sampler: { type: 'filtering' } },
   { binding: 2, visibility: FR, texture: T3 }, { binding: 3, visibility: FR, texture: T3 }, { binding: 4, visibility: FR, texture: { sampleType: 'depth' } }] });
-const smokePipe = device.createRenderPipeline({ layout: device.createPipelineLayout({ bindGroupLayouts: [mbl] }),
-  vertex: { module: smokeMod, entryPoint: 'vs' }, fragment: { module: smokeMod, entryPoint: 'fSmoke', targets: [{ format: FMT, blend: OVER }] }, primitive: { topology: 'triangle-list' } });
 /* the backdrop: values, sampler, the particle count and the light */
 const rbl = device.createBindGroupLayout({ entries: [
   { binding: 0, visibility: FR | VX, buffer: { type: 'uniform' } },
@@ -2259,15 +1985,14 @@ function run(enc, pipe, out, a, b, c) {
 }
 
 let sim = null, post = null;
-function makeSim(sn, ln, pn, mn) {
+function makeSim(sn, ln, pn) {
   if (sim) { freeT(sim.list); sim.pts.destroy(); sim.grid.destroy(); }
   groups = new Map();
-  const s = { sn, ln, pn, mn, cursor: 0 };
+  const s = { sn, ln, pn, cursor: 0 };
   simFresh = 2;                                              // a new field is full from its first moment
   s.vel = [mk3(sn), mk3(sn)]; s.prs = [mk3(sn), mk3(sn)]; s.curl = mk3(sn); s.div = mk3(sn);
   s.dens = mk3(ln); s.light = mk3(ln);
-  s.smk = [mk3(mn), mk3(mn), mk3(mn)]; s.smkLive = false;   // the smoke, on a grid of its own
-  s.list = [...s.vel, ...s.prs, s.curl, s.div, s.dens, s.light, ...s.smk];
+  s.list = [...s.vel, ...s.prs, s.curl, s.div, s.dens, s.light];
   /* the particles: where, how old (below 0: not alive), how fast, and a number of its own. None is alive to begin with */
   s.pts = device.createBuffer({ size: pn * 32, usage: GPUBufferUsage.STORAGE, mappedAtCreation: true });
   { const f = new Float32Array(s.pts.getMappedRange()); for (let i = 3; i < f.length; i += 8) f[i] = -1; s.pts.unmap(); }
@@ -2288,8 +2013,6 @@ function makePost(w, h) {
     air: mkT(hw, hh), shaft: mkT(hw, hh), fb: [mkT(w, h), mkT(w, h)], st: [mkT(qw, qh), mkT(qw, qh)], vel: mkT(w, h), vq: [mkT(qw, qh), mkT(qw, qh)], mo: mkT(w, h) };
   p.depth = device.createTexture({ size: [w, h], format: DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   p.depthView = p.depth.createView();
-  p.smokeBinds = new Map();
-  p.smokeBind = (a, b) => { const key = a.id + ':' + b.id; let g = p.smokeBinds.get(key); if (!g) { g = device.createBindGroup({ layout: mbl, entries: [{ binding: 0, resource: { buffer: ugpu } }, { binding: 1, resource: sampler }, { binding: 2, resource: a.view }, { binding: 3, resource: b.view }, { binding: 4, resource: p.depthView }] }); p.smokeBinds.set(key, g); } return g; };
   p.haloBind = device.createBindGroup({ layout: hbl, entries: [{ binding: 0, resource: { buffer: ugpu } }, { binding: 2, resource: p.depthView }] });
   p.list = [p.scene, ...p.a, ...p.b, p.air, p.shaft, ...p.fb, ...p.st, p.vel, ...p.vq, p.mo];
   post = p;
@@ -2300,7 +2023,6 @@ function makePost(w, h) {
 const cam = { pos: [0, 0, 3], tgt: [0, 0, 0], dist: 3, rgt: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1], k: .3, spin: 0, T: 0, lx: 0, ly: 0 };
 let aspX = 1, aspY = 1;
 const home = { x: .5, y: .5 };
-const smokeW = () => Math.min(1, 2 * Math.max(0, Math.min(1, +V.smoke || 0))), partW = () => Math.min(1, 2 * (1 - Math.max(0, Math.min(1, +V.smoke || 0))));   // in the middle of the slider both are there in full
 const boxS = () => Math.max(1, Math.min(3, +V.boxS || 1));
 /* things inside the box are placed as if it were one unit across; in a bigger box they sit that much nearer its middle */
 const bx = p => { const S = boxS(); return p.map(v => Math.max(.02, Math.min(.98, .5 + (v - .5) / S))); };
@@ -2350,7 +2072,7 @@ function camCutTick(dt, beats) {
   } else CAMCUT.beatN = null;
 }
 function camCutKick(kind) {
-  if (V.ccut !== (kind || 'puff') || reduceMotion) return;
+  if (V.ccut !== kind || reduceMotion) return;
   CAMCUT.kickN++;
   if (CAMCUT.kickN % Math.max(1, Math.round(+V.ccutevery)) === 0 && Math.random() < +V.ccutchance) camCut();
 }
@@ -2372,7 +2094,6 @@ function placeCamera(dt, beats) {
   const S = boxS(), rad = Math.PI / 180;
   if (!camReady) {                                           // the shots' own switches are worked from the grid of chips above them
     camReady = true;
-    if (V.emedit === 'on') panel.set('emedit', 'off');       // (editing is for now, not something a saved setting should come back in)
   }
   camCutTick(paused ? 0 : dt, beats);
   if (!paused) cam.T += Math.min(dt, .25);
@@ -2408,48 +2129,8 @@ function onSheet(ux, uy) {
   return [0, 1, 2].map(i => cam.pos[i] + rd[i] * t + .5);
 }
 
-/* ---------------------------------------------------------------- puffs -- */
-let puffs = [], simT = 0, nextPuff = .4;
-let leaks = [], clk = 0, stT = 0, shaftN = 0;   // when and which way the last puffs went (for the light leak), the film's clock, the stripes' clock
-const emN = () => Math.max(1, Math.min(3, Math.round(+V.emcount || 1)));
-const emAt = i => [+V['em' + i + 'x'], +V['em' + i + 'y'], +V['em' + i + 'z']];                    // from the middle of the box
-const emPos = i => emAt(i).map(v => .5 + v);
-const emDirOf = (yaw, pitch) => { const y = yaw * Math.PI / 180, p = pitch * Math.PI / 180; return [Math.cos(p) * Math.cos(y), Math.sin(p), Math.cos(p) * Math.sin(y)]; };
-const emDir = i => emDirOf(+V['em' + i + 'yaw'], +V['em' + i + 'pitch']);
-let emSeq = 0, emPend = [], cutMute = false;
-function fireEmitters() {
-  const n = emN(), how = V.emfire;
-  if (how === 'together') { for (let i = 1; i <= n; i++) { puffAt(null, true, i); cutMute = true; } cutMute = false; }
-  else if (how === 'cascade') { puffAt(null, true, 1); for (let i = 2; i <= n; i++) emPend.push({ t: simT + (i - 1) * +V.emgap, em: i }); }
-  else if (how === 'random') puffAt(null, true, 1 + Math.floor(Math.random() * n));
-  else puffAt(null, true, 1 + (emSeq++ % n));
-}
-function puffAt(pos, fixed, em) { trig('puff');
-  if (!cutMute) camCutKick();
-  if (puffs.length >= MAXP) puffs.shift();
-  if (em) {                                                  // from an emitter: it goes where the emitter points, give or take the spread
-    let r; do { r = [Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1]; } while (Math.hypot(...r) > 1);
-    const d0 = emDir(em), d = d0.map((v, i) => v + r[i] * +V.emspread * 1.4), l = Math.hypot(...d) || 1;
-    const dot = b => d[0] * b[0] + d[1] * b[1] + d[2] * b[2];
-    leaks.push({ t0: clk, ang: Math.atan2(dot(cam.up), dot(cam.rgt)) }); if (leaks.length > 6) leaks.shift();
-    puffs.push({ fixed: true, em, acc: 0, pos: emPos(em), born: simT, dur: Math.max(.03, +V.burstT), dir: d.map(v => v / l), seed: Math.random() * 97, size: .8 + .4 * Math.random() });
-    return;
-  }
-  /* thrown in the plane of the screen, and with Aim varies also toward or away from us */
-  const a = (+V.aim / 360 + (Math.random() - .5) * +V.aimVar) * TAU, depth = (Math.random() - .5) * 1.6 * +V.aimVar;
-  const dir = [0, 1, 2].map(i => Math.cos(a) * cam.rgt[i] + Math.sin(a) * cam.up[i] - depth * cam.fwd[i]);
-  const len = Math.hypot(...dir) || 1;
-  leaks.push({ t0: clk, ang: a }); if (leaks.length > 6) leaks.shift();
-  puffs.push({ fixed: !!fixed, acc: 0, pos, born: simT, dur: Math.max(.03, +V.burstT), dir: dir.map(v => v / len), seed: Math.random() * 97, size: .8 + .4 * Math.random() });
-}
-function puffHome() {
-  if (V.puffmove === 'emit') { fireEmitters(); return; }
-  if (V.puffmove !== 'middle') { puffAt(pnull.pos.slice(), true); return; }   // fixed to the moving point: it goes where the point goes
-  const w = +V.wander;
-  let o; do { o = [Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1]; } while (Math.hypot(...o) > 1);
-  puffAt(o.map(v => .5 + v * w));
-}
-function clearAll() { puffs = []; nextPuff = simT + .6; if (sim) { const s = sim; sim = null; freeT(s.list); s.pts.destroy(); s.grid.destroy(); } }
+let simT = 0, clk = 0, stT = 0, shaftN = 0;   // the simulation's clock, the film's clock, the stripes' clock, the shafts' count
+function clearAll() { if (sim) { const s = sim; sim = null; freeT(s.list); s.pts.destroy(); s.grid.destroy(); } }
 
 /* ---------------------------------------------------------------- voids -- */
 /* each void opens, holds and closes in its own time, then rests and opens again somewhere else. A jump moves them at once */
@@ -2808,43 +2489,21 @@ function updateLights(sdt, beats) {
   });
 }
 
-/* ------------------------------------------------- the puffs' point, the core -- */
-/* the unseen point the puffs can be fixed to: it holds still, then darts somewhere new */
-const pnull = { pos: [.5, .5, .5], from: [.5, .5, .5], to: [.5, .5, .5], mt: 9, rest: .3, vel: [0, 0, 0] };
-function updatePuffPoint(sdt) {
-  const was = pnull.pos;
-  if (V.puffmove === 'circle') {                             // round and round the middle
-    pnull.ang = (pnull.ang || 0) + sdt * TAU * +V.pcspeed;
-    const r = +V.pcrad, tl = +V.pctilt * Math.PI / 180, c = Math.cos(pnull.ang), sn = Math.sin(pnull.ang);
-    pnull.pos = [.5 + r * c, .5 + r * sn * Math.cos(tl), .5 + r * sn * Math.sin(tl)];
-    pnull.vel = sdt > 0 ? pnull.pos.map((v, k) => Math.max(-6, Math.min(6, (v - was[k]) / sdt))) : [0, 0, 0];
-    pnull.from = pnull.pos.slice(); pnull.to = pnull.pos.slice(); pnull.mt = 9;
-    return;
-  }
-  if (V.puffmove !== 'dart') { pnull.pos = [.5, .5, .5]; pnull.vel = [0, 0, 0]; return; }
-  pnull.rest -= sdt * Math.max(+V.pdspeed, .02);
-  if (pnull.rest <= 0) { pnull.from = pnull.pos.slice(); pnull.to = rnd3().map(v => .5 + v * +V.pdrange); pnull.mt = 0; pnull.rest = .25 + 1.1 * Math.random(); }
-  pnull.mt += sdt;
-  const x = Math.min(1, pnull.mt / Math.max(.05, +V.pdtime)), e = x * x * (3 - 2 * x);
-  pnull.pos = pnull.from.map((v, k) => v + (pnull.to[k] - v) * e);
-  pnull.vel = sdt > 0 ? pnull.pos.map((v, k) => Math.max(-6, Math.min(6, (v - was[k]) / sdt))) : [0, 0, 0];
-}
-/* the core light: at the heart of the cloud (or wherever it is nudged to), throbbing on the beat or flaring with the puffs if asked (Confluence Emitters II's) */
+/* -------------------------------------------------------------- the core -- */
+/* the core light: at the heart of the cloud (or wherever it is nudged to), throbbing on the beat (Confluence Emitters II's) */
 const core = { at: null, I: 0, sA: 9, sW: 0, t: 0 };
 function updateCore(sdt, beats) {
   core.t += sdt;
   const pb = +V.corepulse > .001 && !reduceMotion ? Math.exp(-((((beats / +V.coreevery) % 1) + 1) % 1) * 6) : 0;
-  let kA = 0; puffs.forEach(p => { const t = (simT - p.born) / p.dur; if (t >= 0 && t < 1) kA = Math.max(kA, (1 - t) * (1 - t)); });
-  const kk = +V.corekick > .001 && !reduceMotion ? kA : 0;
   const fl = +V.coreflick > .001 && !reduceMotion ? 1 - +V.coreflick * (.5 + .5 * Math.sin(core.t * 17.3) * Math.sin(core.t * 5.1 + 1.7)) : 1;
   let ks = 1;
   if (!reduceMotion && V.lstrobe !== 'off' && V.lstarget !== 'key') {   // the main strobe can flash the core light too
     if (V.lstrobe === 'free') { core.sA += sdt; if (core.sA > core.sW) { core.sA = 0; core.sW = -Math.log(1 - Math.random() * .999) / Math.max(.05, +V.lsrate); } ks = Math.exp(-core.sA * 16); }
     else ks = Math.exp(-((((beats / +V.lsevery) % 1) + 1) % 1) * 9);
   }
-  core.I = Math.max(0, (+V.coreI * (1 - +V.corepulse * .85 + +V.corepulse * .85 * pb * 1.6) * fl + kk * +V.corekick * 3) * ks);
+  core.I = Math.max(0, (+V.coreI * (1 - +V.corepulse * .85 + +V.corepulse * .85 * pb * 1.6) * fl) * ks);
   const under = V.corefollow === 'pointer' && ptr.over;
-  const tgt = under ? ptr.hp.map(v => .5 + (v - .5) * boxS()) : V.corefollow === 'puffs' ? pnull.pos.slice() : [.5 + +V.corex, .5 + +V.corey, .5 + +V.corez];
+  const tgt = under ? ptr.hp.map(v => .5 + (v - .5) * boxS()) : [.5 + +V.corex, .5 + +V.corey, .5 + +V.corez];
   core.at = core.at ? core.at.map((v, k) => v + (tgt[k] - v) * (1 - Math.exp(-Math.max(sdt, .001) * (under ? 30 : 3)))) : tgt;
 }
 
@@ -2887,122 +2546,14 @@ new ResizeObserver(resize).observe(canvas);
 panel.on('change', k => { if (k === 'pixelRatio') resize(); });
 resize();
 
-/* ---- Edit emitters: handles drawn over the picture. Arrows move one along a line of the room, rings turn its aim, its dot slides it
-   across the view; empty space orbits the camera and the wheel zooms. While it is on the picture does not take touches itself. ---- */
-const gz = { sel: 1, drag: null, cv: null, was: false };
-const gzOn = () => V.emedit === 'on' && !panel.camera();
-const d3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const AX = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], AXC = ['#ff5f5f', '#6fdc6f', '#5aa2ff'], AXK = ['x', 'y', 'z'];
 const cssW = () => Math.max(canvas.clientWidth, 1), cssH = () => Math.max(canvas.clientHeight, 1);
-/* a point of the room (measured from the middle of the box) to a place on the screen in CSS pixels, with how far in front of the camera it is */
-function gzProj(w) {
-  const S = boxS(), rel = w.map((v, i) => v / S - cam.pos[i]), vz = d3(rel, cam.fwd);
-  if (vz < .02) return null;
-  const k2 = 2 * cam.k;
-  return [(home.x + d3(rel, cam.rgt) / (vz * k2 * aspX)) * cssW(), (home.y - d3(rel, cam.up) / (vz * k2 * aspY)) * cssH(), vz];
-}
-const gzRay = (px, py) => { const a = (px / cssW() - home.x) * aspX * 2 * cam.k, b = (py / cssH() - home.y) * aspY * 2 * cam.k; return [0, 1, 2].map(i => cam.fwd[i] + a * cam.rgt[i] - b * cam.up[i]); };
-/* how long, in the room, a line of n pixels is at that depth */
-const gzLen = (n, vz) => n * vz * 2 * cam.k * aspX / cssW() * boxS();
-/* where the line of sight through a pixel meets the plane through p with normal n (all in the room's measure); null if it runs along it */
-function gzHit(px, py, p, n) {
-  const S = boxS(), rd = gzRay(px, py), den = d3(rd, n);
-  if (Math.abs(den) < .06 * Math.hypot(...rd)) return null;
-  const t = d3(p.map((v, i) => v / S - cam.pos[i]), n) / den;
-  return t > 0 ? [0, 1, 2].map(i => (cam.pos[i] + rd[i] * t) * S) : null;
-}
-function gzRings(e) {                                        // the two rings of an emitter, as lists of points on the screen
-  const P = emAt(e), c = gzProj(P); if (!c) return null;
-  const R = gzLen(52, c[2]), y = +V['em' + e + 'yaw'] * Math.PI / 180, h = [Math.cos(y), 0, Math.sin(y)];
-  const ring = f => { const pts = []; for (let i = 0; i <= 48; i++) { const q = gzProj(f(i / 48 * TAU)); if (q) pts.push(q); } return pts; };
-  return { c, P, h, R, yaw: ring(a => [P[0] + Math.cos(a) * R, P[1], P[2] + Math.sin(a) * R]), pitch: ring(a => [P[0] + h[0] * Math.cos(a) * R, P[1] + Math.sin(a) * R, P[2] + h[2] * Math.cos(a) * R]) };
-}
-function gzPick(px, py) {
-  const near = (q, r) => q && Math.hypot(q[0] - px, q[1] - py) <= r;
-  const e = gz.sel, g = e <= emN() ? gzRings(e) : null;
-  if (g) {
-    const L = gzLen(70, g.c[2]);
-    for (let i = 0; i < 3; i++) if (near(gzProj(g.P.map((v, k) => v + AX[i][k] * L)), 15)) return { kind: 'axis', i, e };
-    if (near(g.c, 13)) return { kind: 'slide', e };
-    const onRing = pts => pts.some(q => Math.hypot(q[0] - px, q[1] - py) <= 9);
-    if (onRing(g.yaw)) return { kind: 'yaw', e };
-    if (onRing(g.pitch)) return { kind: 'pitch', e };
-  }
-  for (let k = 1; k <= emN(); k++) if (k !== e && near(gzProj(emAt(k)), 18)) return { kind: 'select', e: k };
-  return { kind: 'orbit' };
-}
-const gzSet = (k, v, lo, hi, q) => panel.set(k, Math.max(lo, Math.min(hi, Math.round(v / q) * q)));
-function gzDown(e) {
-  if (!gzOn() || e.target !== canvas) return;
-  e.stopPropagation(); e.preventDefault();
-  const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, hit = gzPick(px, py);
-  if (hit.kind === 'select') { gz.sel = hit.e; return; }
-  gz.drag = Object.assign(hit, { px, py, id: e.pointerId, P0: hit.e ? emAt(hit.e) : null, yaw0: +V.camYaw, tilt0: +V.camTilt });
-  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-}
-function gzMove(e) {
-  if (!gzOn()) return;
-  if (e.target === canvas) e.stopPropagation();
-  const D = gz.drag; if (!D || e.pointerId !== D.id) return;
-  const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, n = 'em' + D.e;
-  if (D.kind === 'orbit') return;                            // (the camera is moved in camera mode)
-  if (D.kind === 'axis') {                                   // along one line of the room: as far as the pointer has gone along that line on the screen
-    const c = gzProj(D.P0); if (!c) return;
-    const L = gzLen(70, c[2]), tip = gzProj(D.P0.map((v, k) => v + AX[D.i][k] * L)); if (!tip) return;
-    const a = [tip[0] - c[0], tip[1] - c[1]], l2 = a[0] * a[0] + a[1] * a[1]; if (l2 < 4) return;
-    gzSet(n + AXK[D.i], D.P0[D.i] + ((px - D.px) * a[0] + (py - D.py) * a[1]) / l2 * L, -1.4, 1.4, .005);
-  } else if (D.kind === 'slide') {                           // across the view, staying as far from the camera as it was
-    const h = gzHit(px, py, D.P0, cam.fwd); if (h) AXK.forEach((k, i) => gzSet(n + k, h[i], -1.4, 1.4, .005));
-  } else if (D.kind === 'yaw') {                             // it points to where you drag, round the upright line
-    const P = emAt(D.e), h = gzHit(px, py, P, [0, 1, 0]); if (h) gzSet(n + 'yaw', Math.atan2(h[2] - P[2], h[0] - P[0]) * 180 / Math.PI, -180, 180, 1);
-  } else if (D.kind === 'pitch') {                           // up and down, in the upright plane it already points along
-    const P = emAt(D.e), y = +V[n + 'yaw'] * Math.PI / 180, hd = [Math.cos(y), 0, Math.sin(y)], h = gzHit(px, py, P, [-Math.sin(y), 0, Math.cos(y)]);
-    if (h) { const rel = h.map((v, i) => v - P[i]); gzSet(n + 'pitch', Math.atan2(rel[1], Math.max(Math.abs(d3(rel, hd)), 1e-4)) * 180 / Math.PI, -90, 90, 1); }
-  }
-}
-function gzUp(e) { if (gz.drag && e.pointerId === gz.drag.id) gz.drag = null; if (gzOn() && e.target === canvas) e.stopPropagation(); }
-window.addEventListener('pointerdown', gzDown, true); window.addEventListener('pointermove', gzMove, true);
-window.addEventListener('pointerup', gzUp, true); window.addEventListener('pointercancel', gzUp, true);
-function gzDraw() {
-  const on = gzOn();
-  if (!on && !gz.was) return;
-  if (!gz.cv) { const c = document.createElement('canvas'); c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1'; c.setAttribute('aria-hidden', 'true'); canvas.insertAdjacentElement('afterend', c); gz.cv = c; }
-  const c = gz.cv, dpr = Math.min(window.devicePixelRatio || 1, 2), w = cssW(), h = cssH();
-  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  gz.was = on; if (!on) return;
-  if (V.puffmove !== 'emit') panel.set('puffmove', 'emit');   // editing the emitters means using them
-  if (gz.sel > emN()) gz.sel = 1;
-  const line = (a, b, col, wd) => { if (!a || !b) return; g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); };
-  const poly = (pts, col, wd) => { if (pts.length < 2) return; g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.stroke(); };
-  const head = (a, b, col, sz) => { if (!a || !b) return; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
-    g.fillStyle = col; g.beginPath(); g.moveTo(b[0] + ux * sz, b[1] + uy * sz); g.lineTo(b[0] - uy * sz * .6, b[1] + ux * sz * .6); g.lineTo(b[0] + uy * sz * .6, b[1] - ux * sz * .6); g.closePath(); g.fill(); };
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  /* the box, faintly, so there is something to judge depth against */
-  { const S = boxS() * .5, cn = []; for (let i = 0; i < 8; i++) cn.push(gzProj([i & 1 ? S : -S, i & 2 ? S : -S, i & 4 ? S : -S]));
-    for (let i = 0; i < 8; i++) for (const b of [1, 2, 4]) if (!(i & b)) line(cn[i], cn[i | b], 'rgba(255,255,255,.16)', 1); }
-  for (let e = 1; e <= emN(); e++) {
-    const P = emAt(e), c0 = gzProj(P); if (!c0) continue;
-    const sel = e === gz.sel, L = gzLen(70, c0[2]), dir = emDir(e), tipA = gzProj(P.map((v, k) => v + dir[k] * L * (sel ? 1.3 : .7)));
-    if (sel) {
-      const R = gzRings(e);
-      if (R) { poly(R.yaw, 'rgba(255,210,74,.9)', gz.drag && gz.drag.kind === 'yaw' ? 3 : 1.6); poly(R.pitch, 'rgba(255,138,216,.9)', gz.drag && gz.drag.kind === 'pitch' ? 3 : 1.6); }
-      for (let i = 0; i < 3; i++) { const t = gzProj(P.map((v, k) => v + AX[i][k] * L)); line(c0, t, AXC[i], gz.drag && gz.drag.kind === 'axis' && gz.drag.i === i ? 4 : 2.4); head(c0, t, AXC[i], 9); }
-    }
-    line(c0, tipA, sel ? '#ffffff' : 'rgba(255,255,255,.6)', sel ? 2.4 : 1.6); head(c0, tipA, sel ? '#ffffff' : 'rgba(255,255,255,.6)', sel ? 8 : 6);   // where it points
-    g.fillStyle = sel ? '#ffffff' : 'rgba(255,255,255,.55)'; g.beginPath(); g.arc(c0[0], c0[1], sel ? 8 : 6, 0, TAU); g.fill();
-    g.fillStyle = '#000'; g.font = '600 10px -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(e), c0[0], c0[1] + .5);
-  }
-}
-
-/* pointer: a tap sets off a puff there, a drag pushes the air and leaves particles */
+/* pointer: a drag pushes the air and leaves particles */
 const ptr = { acc: 0, on: false, x: 0, y: 0, moved: 0, p: [.5, .5, .5], lp: [.5, .5, .5], v: [0, 0, 0] };
 const toUv = e => [e.clientX / Math.max(canvas.clientWidth, 1), e.clientY / Math.max(canvas.clientHeight, 1)];
 canvas.addEventListener('pointerdown', e => {
   const [x, y] = toUv(e);
   ptr.on = true; ptr.x = x; ptr.y = y; ptr.moved = 0; ptr.p = onSheet(x, y); ptr.lp = ptr.p.slice(); ptr.v = [0, 0, 0];
   if (V.evtap !== 'off') eventTap(ptr.p);
-  if (+V.touchPuff > .5) puffAt(ptr.p.map(v => .5 + (v - .5) * boxS()));   // (where the finger is, in the measure the puffs are kept in)
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 });
 canvas.addEventListener('pointermove', e => { if (!ptr.on) return; const [x, y] = toUv(e); ptr.moved += Math.hypot(x - ptr.x, y - ptr.y); ptr.x = x; ptr.y = y; ptr.p = onSheet(x, y); });
@@ -3095,7 +2646,7 @@ function writeUniforms(dt, frameNo) {
     voids.forEach((v, i) => { if (!v.pos) return; const q = bx(v.pos); ubuf.set([q[0], q[1], q[2], v.r / S, v.dr / S, v.seed, v.lobe == null ? 1 : v.lobe, 0], O0 + i * 8); });
     set('nO', voids.length);
     set('vhardK', 2 * Math.pow(150, +V.vhard)); set('vsnap', simT < snapUntil && dt > 0 ? Math.min(1, .35 + +V.vhard) : 0); set('vdeal', jumpNow && dt > 0 ? +V.vjdeal : 0);
-    set('fillP', +V.fill > .5 && dt > 0 ? (simFresh > 0 ? 1 : 1 - Math.exp(-dt / Math.max(.02, +V.fillRate))) : 0);
+    set('fillP', dt > 0 ? (simFresh > 0 ? 1 : 1 - Math.exp(-dt / Math.max(.02, +V.fillRate))) : 0);
     set('fshape', +V.fieldShape); set('fieldR', +V.fieldR / S); set('fieldTh', .9 * +V.fieldD);
     set('fieldW', +V.fieldW / S); set('fieldH', +V.fieldH / S); set('fieldD', +V.fieldD / S); set('fieldPatchScale', +V.fieldPatchScale * S);
     set('rimLpow', 8 - 6.5 * +V.rimLw); set('fogstart', +V.fogstart / S); set('fogend', +V.fogend / S);
@@ -3110,38 +2661,22 @@ function writeUniforms(dt, frameNo) {
     who.acc += want; const n = Math.min(Math.floor(who.acc), Math.max(0, (N >> 2) - total)); who.acc -= Math.floor(who.acc);
     ubuf[o + 10] = total; ubuf[o + 11] = n; total += n;
   };
-  puffs.forEach((p, k) => {
-    const t = (simT - p.born) / p.dur;
-    if (t < 0 || t >= 1) return;
-    const env = 3 * (1 - t) * (1 - t) / p.dur;             // sums to 1 over the puff
-    const o = E0 + k * 12, kick = +V.kick * env * 1.6;
-    const riding = p.fixed && !p.em && V.puffmove !== 'middle', carry = riding ? +V.pdcarry * 5 : 0;
-    if (p.em) p.pos = emPos(p.em);                           // a puff from an emitter stays on it, so moving the emitter moves the puff   // a puff fixed to the moving point rides with it, and gives the air some of the point's motion
-    if (riding) p.pos = pnull.pos.slice();
-    const S = boxS(), q = bx(p.pos);
-    ubuf[o] = q[0]; ubuf[o + 1] = q[1]; ubuf[o + 2] = q[2]; ubuf[o + 3] = +V.size * p.size / S;
-    ubuf[o + 4] = (p.dir[0] * kick + pnull.vel[0] * carry) / S; ubuf[o + 5] = (p.dir[1] * kick + pnull.vel[1] * carry) / S; ubuf[o + 6] = (p.dir[2] * kick + pnull.vel[2] * carry) / S; ubuf[o + 7] = p.seed;
-    ubuf[o + 8] = Math.max(1e-3, +V.amount * env * .018 / Math.pow(Math.max(ubuf[o + 3], 1e-3), 3)); ubuf[o + 9] = +V.blast * env * 5;
-    share(o, N * +V.amount * env * dt, p);
-  });
   if (ptr.on && ptr.moved > .004 && dt > 0 && +V.touchSmoke > 0) {   // a dragging finger leaves particles, from the last place in the list
-    const o = E0 + MAXP * 12;
+    const o = E0;
     ubuf[o] = ptr.p[0]; ubuf[o + 1] = ptr.p[1]; ubuf[o + 2] = ptr.p[2]; ubuf[o + 3] = +V.touchSize / boxS(); ubuf[o + 7] = 3.7; ubuf[o + 8] = -(+V.touchSmoke * .03 * .018 / Math.pow(Math.max(ubuf[o + 3], 1e-3), 3));
     share(o, N * +V.touchSmoke * .03 * dt, ptr);
   }
   forces.filter(F => F.type === 9).slice(0, MAXT).forEach((F, i) => {   // each Drag force leaves particles as it moves, as the finger does
     const sp = Math.hypot(...F.ax);
     if (dt <= 0 || sp < .02 || +V.touchSmoke <= 0 || F.str <= 0) return;
-    const o = E0 + (MAXP + 1 + i) * 12;
+    const o = E0 + (1 + i) * 12;
     { const q = bx(F.pos); ubuf[o] = q[0]; ubuf[o + 1] = q[1]; ubuf[o + 2] = q[2]; } ubuf[o + 3] = F.size / boxS(); ubuf[o + 7] = 5.1 + i; ubuf[o + 8] = -(+V.touchSmoke * .03 * Math.min(1, F.str) * Math.min(1, sp / .15) * .018 / Math.pow(Math.max(ubuf[o + 3], 1e-3), 3));
     share(o, N * +V.touchSmoke * .03 * dt * Math.min(1, F.str) * Math.min(1, sp / .15), F.src);
   });
   { const S = boxS(), mul = (name, f) => { ubuf[SCALARS.indexOf(name)] *= f; };   // sizes and speeds, in the box's own measure
     ['pSize', 'touchSize', 'spread', 'weight', 'jitter', 'turb', 'rise', 'windX', 'windY', 'windZ', 'shadowLen', 'nreach', 'fband'].forEach(n => mul(n, 1 / S));
     mul('turbScale', S); mul('nldepth', S); mul('body', 1 / (S * S)); }
-  set('smW', smokeW()); set('ptW', partW()); ubuf[SCALARS.indexOf('popac')] *= partW();
   set('pN', N); set('gridN', sim ? sim.ln : 64);
-  if (partW() <= 0) total = 0;                               // all smoke: no particles are born
   set('spStart', sim ? sim.cursor : 0); set('spCount', total);
   if (sim) sim.cursor = (sim.cursor + total) % N;
   const fl = +V.follow; set('followK', fl >= .995 ? 2000 : 1 + 70 * fl * fl);
@@ -3161,10 +2696,8 @@ function writeUniforms(dt, frameNo) {
   const bloomOn = +V.bloom > .001 || +V.bloomWide > .001;
   set('aberrK', +V.aberr * .07); set('fringe', +V.aberr > .001 && bloomOn ? +V.cafringe : 0);
   set('streakK', +V.fstreak > 0 ? +V.fstreak * .42 : 0);   // (this page's light is brighter than Emitters II's, so shafts and streaks are scaled down to match)
-  { let lk = +V.fleakbase, la = +V.fleakang * Math.PI / 180, best = 0;   // the leak: constant, and flooding in from the side each puff was thrown toward
-    if (+V.fleak > 0) leaks.forEach(L => { const age = clk - L.t0, kk = age / 1.6; if (age < 0 || kk > 1) return;
-      const en = Math.min(1, age / .12) * (1 - kk) * (1 - kk) * +V.fleak; lk += en; if (en > best) { best = en; la = L.ang; } });
-    set('leakX', Math.cos(la)); set('leakY', Math.sin(la)); set('leakAmt', lk); }
+  { const la = +V.fleakang * Math.PI / 180;                   // the leak: warm light flooding in from one side
+    set('leakX', Math.cos(la)); set('leakY', Math.sin(la)); set('leakAmt', +V.fleakbase); }
   set('film', reduceMotion ? +V.film * .5 : +V.film); set('stT', reduceMotion ? 0 : stT);
   set('toneFilm', V.tone === 'film' ? 1 : 0); set('curveFilmic', V.tonecurve === 'filmic' ? 1 : 0);
   if (+V.fbmode === 3) { set('fbA', paused ? 1 : Math.pow(.6 + .395 * +V.fb, k60)); set('fbZ', +V.fbzoom * .02 * k60); set('fbR', +V.fbrot * .02 * k60); set('fbSp', +V.fbspread * .012 * k60); set('fbH', 0); set('fbSX', 0); set('fbSY', 0); }
@@ -3195,22 +2728,12 @@ let last = performance.now(), frameNo = 0, fpsAt = last, fpsN = 0;
 /* one step: the particles move through the air as it was and are counted, then the air moves */
 function advance(dt) {
   simT += dt;
-  puffs = puffs.filter(p => simT - p.born < p.dur);
-  if (emPend.length) emPend = emPend.filter(q => (q.t > simT ? true : (cutMute = true, puffAt(null, true, q.em), cutMute = false, false)));
-  if (+V.auto > .5 && simT >= nextPuff) { puffHome(); nextPuff = simT + Math.max(.3, +V.every) * (.75 + .5 * Math.random()); }
   if (ptr.on && dt > 0) { ptr.v = ptr.v.map((v, i) => v + ((ptr.p[i] - ptr.lp[i]) / dt - v) * .5); ptr.lp = ptr.p.slice(); }
   writeUniforms(dt, frameNo);
   const s = sim, enc = device.createCommandEncoder();
   enc.clearBuffer(s.grid);
   { const ps = enc.beginComputePass(); ps.setPipeline(partPipe); ps.setBindGroup(0, s.partBind(s.vel[0])); ps.dispatchWorkgroups(Math.ceil(s.pn / 64)); ps.end(); }
-  const smOn = smokeW() > 0;
-  if (smOn) {                                                // the smoke: carried, then sharpened, thinned and fed
-    if (!s.smkLive) { run(enc, zeroPipe, s.smk[0], blank3); s.smkLive = true; }
-    run(enc, smkPipe, s.smk[1], s.smk[0], s.vel[0]);
-    run(enc, smk2Pipe, s.smk[2], s.smk[1], s.vel[0], s.smk[0]);
-    { const t = s.smk[0]; s.smk[0] = s.smk[2]; s.smk[2] = t; }
-  } else s.smkLive = false;
-  { const ps = enc.beginComputePass(), n = Math.ceil(s.ln / 4); ps.setPipeline(resPipe); ps.setBindGroup(0, s.resBind(smOn ? s.smk[0] : blank3)); ps.dispatchWorkgroups(n, n, n); ps.end(); }
+  { const ps = enc.beginComputePass(), n = Math.ceil(s.ln / 4); ps.setPipeline(resPipe); ps.setBindGroup(0, s.resBind(blank3)); ps.dispatchWorkgroups(n, n, n); ps.end(); }
   run(enc, curlPipe, s.curl, s.vel[0]);
   run(enc, velPipe, s.vel[1], s.vel[0], s.curl, s.dens); s.vel.reverse();
   run(enc, divPipe, s.div, s.vel[0], s.dens);
@@ -3240,7 +2763,6 @@ function frame(now) {
   if (!paused) cam.spin += dt * +V.spin * +V.speed;
   camTween(dt);
   placeCamera(dt, panel.beats());
-  gzDraw();
   rawDt = dt;
   if (!paused) { clk += dt; stT += dt; }
   updateLights(paused ? 0 : Math.min(dt, .1) * +V.speed, panel.beats());
@@ -3249,12 +2771,10 @@ function frame(now) {
   updateVoids(paused || !(+V.speed > 0) ? 0 : Math.min(dt, 1 / 30) * +V.speed, panel.beats());
   sizeGauge(performance.now());
   updateEvents(paused || !(+V.speed > 0) ? 0 : Math.min(dt, 1 / 30) * +V.speed, panel.beats());
-  updatePuffPoint(paused ? 0 : Math.min(dt, .1) * +V.speed);
   updateCore(paused ? 0 : Math.min(dt, .1) * +V.speed, panel.beats());
 
   const sn = Math.min(+V.simRes || 64, max3), ln = Math.min(+V.gridRes || 64, max3), pn = +V.pCount || 262144;
-  const mn = Math.min(+V.smokeRes || 128, max3);
-  if (!sim || sim.sn !== sn || sim.ln !== ln || sim.pn !== pn || sim.mn !== mn) makeSim(sn, ln, pn, mn);
+  if (!sim || sim.sn !== sn || sim.ln !== ln || sim.pn !== pn) makeSim(sn, ln, pn);
   if (!post || post.w !== W || post.h !== H) makePost(W, H);
 
   frameNo++;
@@ -3267,22 +2787,16 @@ function frame(now) {
   if (haze) pass(enc, p.air, airPipe, rbind(s.dens, s.light));   // the lit air, at half size
   pass(enc, p.scene, backPipe, rbind(s.dens, s.light));
   if (haze) passAdd(enc, p.scene, addUpPipe, p.air.bind);
-  {                                                          // the particles and the smoke, over the backdrop
-    const smOn = smokeW() > 0 && s.smkLive, ptOn = partW() > 0, glowing = +V.pMode > .5;
-    const marks = Math.min(Math.round(+V.nmarks), s.pn), links = ptOn && marks > 0 && +V.nbr > 0;
+  {                                                          // the particles, over the backdrop
+    const glowing = +V.pMode > .5;
+    const marks = Math.min(Math.round(+V.nmarks), s.pn), links = marks > 0 && +V.nbr > 0;
     const begin = first => enc.beginRenderPass({ colorAttachments: [{ view: p.scene.view, loadOp: 'load', storeOp: 'store' }, { view: p.vel.view, loadOp: first ? 'clear' : 'load', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
       depthStencilAttachment: { view: p.depthView, depthClearValue: 1, depthLoadOp: first ? 'clear' : 'load', depthStoreOp: 'store' } });
-    /* first the solid particles, which hide what is behind them; then the smoke, as far as the nearest of those; then everything thin or glowing, over the smoke */
+    /* first the solid particles, which hide what is behind them; then everything thin or glowing */
     let ps = begin(true);
     ps.setBindGroup(0, s.drawBind());
-    if (ptOn && !glowing) { ps.setPipeline(drawBody); ps.draw(4, s.pn); }
-    if (smOn) {
-      ps.end();
-      { const q = enc.beginRenderPass({ colorAttachments: [{ view: p.scene.view, loadOp: 'load', storeOp: 'store' }] }); q.setPipeline(smokePipe); q.setBindGroup(0, p.smokeBind(s.smk[0], s.light)); q.draw(3); q.end(); }
-      ps = begin(false);
-      ps.setBindGroup(0, s.drawBind());
-    }
-    if (ptOn) { ps.setPipeline(glowing ? drawGlow : drawThin); ps.draw(4, s.pn); }
+    if (!glowing) { ps.setPipeline(drawBody); ps.draw(4, s.pn); }
+    ps.setPipeline(glowing ? drawGlow : drawThin); ps.draw(4, s.pn);
     if (links) { ps.setPipeline(linkPipe); ps.draw(4, marks * Math.round(+V.nlpn)); }   // the network's links
     ps.end();
   }

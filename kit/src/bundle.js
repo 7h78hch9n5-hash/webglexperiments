@@ -1288,6 +1288,12 @@ function createPanel(spec) {
       presetChips = el('div', 'ctl-plist');
       opt.presets.forEach(p => presetChips.appendChild(presetItem(p.name, p.desc, () => applyPreset(p.name))));
       inner.appendChild(presetChips);
+      if (QS && opt.presets.length > 10) {                  // [quiet] the first ten, and View all for the rest
+        const more = [...presetChips.children].slice(10); more.forEach(c => { c.hidden = true; });
+        const vb = el('div', 'ctl-btns qs-more'), b = el('button', null, 'View all ' + opt.presets.length);
+        b.addEventListener('click', () => { const show = more[0].hidden; more.forEach(c => { c.hidden = !show; }); b.textContent = show ? 'Show fewer' : 'View all ' + opt.presets.length; });
+        vb.appendChild(b); inner.appendChild(vb);
+      }
       inner.appendChild(el('div', 'ctl-kline', 'Yours'));
     }
     userWrap = el('div', 'ctl-plist'); inner.appendChild(userWrap);
@@ -1363,6 +1369,7 @@ function createPanel(spec) {
     const inner = addGroup(pane, 'Tempo & LFOs', 1, open);
     placeBuiltIn('lfo', '__lfo', inner, 'Tempo & LFOs', pane);
     addSlider(inner, defs.__tempo);
+    tempoGrid = gridOf(inner); moveTempoRows();
     const btns = el('div', 'ctl-btns');
     const tap = el('button', null, 'Tap tempo'), retrig = el('button', null, 'Restart LFOs');
     tap.addEventListener('click', tapTempo);
@@ -1778,9 +1785,18 @@ function createPanel(spec) {
       if (editing) g.inner.appendChild(eaddOf(gid));
     });
     iOrder.forEach(rid => { if (!placed.has(rid)) { const it = I[rid]; it.pre.concat(it.nodes, it.post).forEach(n => n.remove()); } });
+    moveTempoRows();
     applyNames(); syncFold(); applyWhen();
     scrollBox.scrollTop = top;
     if (!findEl.hidden) runFind();
+  }
+  /* [quiet] a page's own rows marked into: 'tempo' (e.g. Speed) sit under Tempo in Tempo & LFOs, whatever the layout does */
+  var tempoGrid = tempoGrid || null;   // (var: the Tempo group is made before this line runs)
+  function moveTempoRows() {
+    if (!tempoGrid) return;
+    Object.keys(rows).forEach(k => { const r = rows[k]; if (!r.def || r.def.into !== 'tempo' || !r.row || !r.row.isConnected) return;
+      const tip = r.row.nextElementSibling && r.row.nextElementSibling.classList.contains('ctl-tip') ? r.row.nextElementSibling : null;
+      tempoGrid.appendChild(r.row); if (tip) tempoGrid.appendChild(tip); });
   }
   function applyNames() {
     ORIG.tabs.forEach(t => { const b = tabBtnOf(t); if (b) { b.textContent = tabName(t); b.classList.toggle('ctl-hasnote', !!noteOf('t:' + t)); } });
@@ -2378,6 +2394,7 @@ function createPanel(spec) {
     if (barEl) barEl.classList.toggle('ctl-bar-cam', camOn && !editing);   // the bar turns into the camera's (not for a held Ctrl: it would flicker)
     if (cv) { cv.style.touchAction = a || camDrag ? 'none' : ''; cv.style.cursor = camDrag ? 'grabbing' : a ? 'grab' : ''; }
     emit('camera', a);
+    if (QS && !camOn && CS.camOff) CS.camOff();              // [quiet] camera mode ended (Done, Esc or the button): its settings go too
   }
   function setCamera(on) {
     if (!CAM) return;
@@ -3108,8 +3125,10 @@ function createPanel(spec) {
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
     const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Audio', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';
+      if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
       if (id === '__scenes') return 'macro';
       if (id === 'render') return 'render';
       if (id === 'pointer' || id === 'events') return id;
@@ -3150,8 +3169,11 @@ function createPanel(spec) {
       rail.insertBefore(camBtn, rail.querySelector('.cs-gap'));
       camBtn.title = 'Camera: move the view freely and see its settings (or hold Ctrl)';
       const isCam = n => /^(camera|view)$/i.test(String(n || '').trim());
+      let camBack = null;
+      CS.camOff = () => { if (sec === 'camera') setSec(camBack && camBack !== 'camera' ? camBack : 'engine'); };
       camBtn.addEventListener('click', () => {
-        if (!camOn) return;                                  // setCamera has already run: its listener came first
+        if (!camOn) { if (QS && sec === 'camera') setSec(camBack && camBack !== 'camera' ? camBack : 'engine'); return; }   // [quiet] off again: back where you were
+        if (QS) camBack = sec;
         const gs = groups.filter(g => isCam(g.name));
         const tid = tabIds.find(t => t === 'camera' || isCam(tabName(t))) || (gs[0] && gs[0].tab);
         if (!tid || !panes[tid]) return;
@@ -3180,7 +3202,8 @@ function createPanel(spec) {
     function paint() {
       root.dataset.sec = sec;
       Object.keys(btn).forEach(s => { btn[s].setAttribute('aria-current', s === sec ? 'true' : 'false'); if (s !== 'search' && s !== 'history') btn[s].hidden = !tabsIn(s).length; });
-      tag.textContent = NAMES[sec] || '';
+      tag.textContent = NAMES[sec] || (sec === 'camera' ? 'Camera' : '');
+      if (camBtn && QS) camBtn.setAttribute('aria-current', sec === 'camera' ? 'true' : 'false');
       let k = 0;
       tabBar.querySelectorAll('.ctl-tab').forEach(b => { const on = secOf(b.dataset.tab) === sec; b.classList.toggle('cs-off', !on); if (on) k++; });
       root.classList.toggle('cs-onetab', k <= 1);
