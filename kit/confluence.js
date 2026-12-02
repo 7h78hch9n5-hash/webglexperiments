@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 2255ff9285). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 8741eb2b81). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -312,7 +312,11 @@ function createPanel(spec) {
   /* [quiet] a quieter look (opt.quiet): values as marks (a circle that grows, a line that tilts, the number itself), the rest as
      a name and a short bar, choices as words, tabs and sections as words between slashes. opt.quiet = { hero: [keys shown large],
      line: [keys drawn as a tilting line], value: [keys shown as their number] }. Without hero keys every knob is a bar. */
-  const QS = opt.quiet ? Object.assign({ hero: [], line: [], value: [] }, opt.quiet === true ? {} : opt.quiet) : null;
+  /* [quiet] the look of every panel since 2026-12-02; quiet: false keeps the control-surface look. Without a tint of the page's own,
+     each tab takes a pastel of this list in turn */
+  const QS = opt.quiet === false ? null : Object.assign({ hero: [], line: [], value: [] }, opt.quiet && opt.quiet !== true ? opt.quiet : {});
+  const QPAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
+  if (QS && !QS.tint) QS.tint = gid => { const i = tabIds.filter(t => t !== 'presets').indexOf(String(gid).split('/')[0]); return i < 0 ? null : QPAL[i % QPAL.length]; };
   if (QS) root.classList.add('qs');                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]

@@ -61,6 +61,13 @@ The README explains the project for humans; this file is the working context.
   - `kit/gallery.js` also has `panel.sizeGuide(keys, fn)`: largest/smallest rings over the picture while a person
     changes a size control (Voids II has its own). Used by Dust (size, sizeVar) and Gradient (size, sizevar);
     not for particle sizes.
+  - The **quiet look** is every panel's look since 2026-12-02 (merged from the `quiet` branch, which came from
+    `control-surface`; edits marked [surface]/[quiet] in bundle.js/.css, so the design system artifact is behind).
+    `quiet: false` brings back the control-surface look. `quiet: { hero, line, value, tint }`: hero keys are drawn as
+    circles (line: a tilting line, value: the number), everything else a name and a short bar; `tint(gid, values)`
+    colours groups (else each tab takes a pastel of QPAL in turn). Choices are dots; slashes only for tabs and sections.
+    A tab with id `camera` opens from the rail's cube icon together with camera mode; `into: 'tempo'` on a row moves
+    it under Tempo & LFOs. Presets show 10, then View all.
   - Bar items (design system, 2026-11-30): `on: () => bool` makes an on/off switch; `group: 'Group'`,
     `'Group › Section'` or `'Tab › Group'` is what a right-click opens by the bar (else a group or section named like,
     or near, the label); `pop: 'Group'` + an icon opens that group on click (the Render tab's Canvas uses it);
@@ -85,6 +92,8 @@ The README explains the project for humans; this file is the working context.
   template. "New › From an experiment" reads a page's panel by loading it in a hidden srcdoc frame with createPanel
   replaced by a catcher that throws (so the page stops). Formats that use the page's own helpers show plain numbers
   in the preview. Particle Field can't be read in the sandbox (three.js CDN blocked).
+  The preview uses the quiet look; a knob's `look` (circle/line/number) and a tab's `tint` become createPanel's
+  quiet.hero/line/value and quiet.tint (spec.js toKit), and reading a page brings them back (builder.js fromKit).
 - Follow the design system's rules when writing controls (its README and `building.md`):
   knobs with units, short plain-word labels, actions on the floating bar,
   `panel.trigger()` for scene events, a `camera` option for 3D scenes, no emoji.

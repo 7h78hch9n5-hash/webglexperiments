@@ -167,3 +167,7 @@ button { cursor: pointer; }
   .editor { border-right: 0; }
   .outline { padding: 12px 12px 60px; }
 }
+/* a tab's colour (the quiet look's tint) */
+.tintrow { display: flex; align-items: center; gap: 8px; }
+.tintrow input[type=color] { width: 34px; height: 26px; padding: 0; border: 1px solid var(--line, rgba(255,255,255,.14)); border-radius: 6px; background: none; cursor: pointer; }
+.tintrow small { color: var(--dim); font-size: 11.5px; }

@@ -25,6 +25,8 @@
     'string is the page\'s own code, kept as it is. A button\'s `does` says in words what it should do. `note` on anything, and ' +
     '`notes` at the top, are requests from the designer: act on each one and say which you could not. Bar items: icon pause/play/record ' +
     'or none (a word button), `switch: true` means it shows on or off (the kit\'s `on`), `group` is what a right-click opens. ' +
+    'The panel uses the quiet look: a knob\'s `look` (circle, line or number) puts its key in createPanel\'s quiet.hero (and quiet.line ' +
+    'or quiet.value); a tab\'s `tint` is its colour, given by quiet.tint (tabs without one keep the kit\'s colour for their place). ' +
     'The Presets, Tracker, Glitch and Render tabs are added by the kit and are not listed. Change the page\'s storageKey when keys are ' +
     'renamed or removed. If `from` is empty, this is a new experiment: start from templates/experiment.html.';
 
@@ -415,6 +417,18 @@
         F.text('Note for Claude', () => target.note || '', (v) => { if (v) target.note = v; else delete target.note; }, { area: true, cls: 'note', placeholder: 'What should this do, or what should change?' });
       },
       info(html) { const p = document.createElement('p'); p.className = 'hint f'; p.style.margin = '0'; p.innerHTML = html; fields.appendChild(p); return p; },
+      colour(label, target, auto) {   // a tab's tint: its own, or the kit's colour for its place
+        const w = document.createElement('div'); w.className = 'f s6 tintf';
+        w.innerHTML = '<span>' + esc(label) + '</span>';
+        const r = document.createElement('div'); r.className = 'tintrow';
+        const i = document.createElement('input'); i.type = 'color'; i.value = target.tint || auto();
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'Automatic';
+        const t = document.createElement('small');
+        const show = () => { b.hidden = !target.tint; t.textContent = target.tint ? '' : 'Automatic: the kit gives each tab a colour in turn.'; };
+        i.addEventListener('input', () => { target.tint = i.value; show(); changed({ full: true }); });
+        b.addEventListener('click', () => { delete target.tint; i.value = auto(); show(); changed({ full: true }); });
+        r.append(i, b, t); w.appendChild(r); fields.appendChild(w); show(); return w;
+      },
     };
     const keyWarn = (target) => (wn) => {
       const dup = target.k && allKeys(target).filter((k) => k === target.k).length;
@@ -438,6 +452,7 @@
       }, { span: 3 });
       idIn = F.text(o.new ? 'Id (its name in the code)' : 'Id (from the code)', () => o.id, (v) => { const was = o.id; o.id = v.trim(); delete o._autoId; if (spec.lfoTab === was) spec.lfoTab = o.id; }, { span: 3, readonly: !o.new, code: true });
       F.check('Tempo & LFOs and Triggers go at the end of this tab', () => spec.lfoTab === o.id, (v) => { spec.lfoTab = v ? o.id : undefined; }, () => changed({ full: true }));
+      F.colour('Colour (its group dots and LFOs)', o, () => PB.PAL[Math.max(0, spec.tabs.indexOf(o)) % PB.PAL.length]);
       F.note(o);
     } else if (kind === 'group') {
       F.text('Name', () => o.name, (v) => { o.name = v; }, { span: 4 });
@@ -465,6 +480,7 @@
       F.text('To', () => o.max, (v) => { o.max = v; }, { span: 2, number: true, after: sum });
       F.text('Step', () => o.step, (v) => { o.step = v; }, { span: 2, number: true, after: sum });
       F.text('Starts at', () => o.value, (v) => { o.value = v; }, { span: 2, number: true, after: sum });
+      F.chips('Shows as', [['', 'Bar'], ['circle', 'Circle'], ['line', 'Line'], ['number', 'Number']], () => o.look || '', (v) => { if (v) o.look = v; else delete o.look; }, 6, () => changed({ full: true }));
       if (typeof o.format === 'string') {
         const p = F.info('');
         const show = () => { const f2 = PB.fmtOf(o); let ex = ''; try { ex = f2(+o.value); } catch (e) {} p.innerHTML = 'Shown by the page’s own code, e.g. <b>' + esc(ex) + '</b>:'; };
@@ -784,12 +800,19 @@
       }
       if (r.type === 'custom') { out.type = 'custom'; if (!out.label) out.label = r.k || 'Custom block'; }
       if (Object.keys(code).length) out.code = code;
+      const Q = o.quiet && typeof o.quiet === 'object' ? o.quiet : null;   // how the page's quiet panel draws it
+      if (Q && r.k && (Q.hero || []).includes(r.k)) out.look = (Q.value || []).includes(r.k) ? 'number' : (Q.line || []).includes(r.k) ? 'line' : 'circle';
       return out;
+    };
+    const tintOf = (t) => {   // a tab's colour, when the page gives its own
+      if (!o.quiet || typeof o.quiet.tint !== 'function') return undefined;
+      const vals = {}; (t.groups || []).forEach((g) => (g.rows || []).forEach((r) => { if (r.k) vals[r.k] = r.value; }));
+      try { const c = o.quiet.tint(t.id + '/', vals); return typeof c === 'string' && c ? c : undefined; } catch (e) { return undefined; }
     };
     const s = {
       title: o.title || e.title, from: 'experiments/' + e.slug + '/index.html', notes: '',
       lfoTab: o.lfoTab,
-      tabs: (o.tabs || []).map((t) => ({ id: t.id, name: t.name, groups: (t.groups || []).map((g) => g.builtIn ? { builtIn: g.builtIn } : { name: g.name, open: !!g.open, rows: (g.rows || []).map(row) }) })),
+      tabs: (o.tabs || []).map((t) => ({ id: t.id, name: t.name, tint: tintOf(t), groups: (t.groups || []).map((g) => g.builtIn ? { builtIn: g.builtIn } : { name: g.name, open: !!g.open, rows: (g.rows || []).map(row) }) })),
       bar: (o.bar || []).map((b) => {
         if (b === '|') return '|';
         const x = { id: b.id, label: b.label };
