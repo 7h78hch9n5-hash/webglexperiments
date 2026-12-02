@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 112518588a). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 19610b28a5). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1398,3 +1398,11 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-group:not(.cs-fixed) > .ctl-ghead .ctl-gname::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 10px 1px 0; border-radius: 50%; background: var(--qs-tint, var(--qs-faint)); }
 .ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg:has(.cs-glyph) { gap: 16px; }
 .ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph + button::before { content: none; }
+/* [quiet] buttons as small quiet chips, like Tempo at the top: as wide as their word, side by side, no frame */
+.ctl-panel.qs .ctl-inner > .ctl-btns { gap: 6px; }
+.ctl-panel.qs .ctl-inner > .ctl-btns button, .ctl-panel.qs .ctl-inner > .ctl-btns button:hover { flex: 0 0 auto; height: 28px; min-height: 0; padding: 0 11px; border: 0; border-radius: 4px;
+  font-family: var(--ctl-font); font-size: 12.5px; font-weight: 400; background: color-mix(in srgb, var(--th-ink) 7%, transparent); color: color-mix(in srgb, var(--th-ink) 72%, transparent); box-shadow: none; filter: none; }
+.ctl-panel.qs .ctl-inner > .ctl-btns button:hover { background: color-mix(in srgb, var(--th-ink) 12%, transparent); color: var(--th-ink); }
+.ctl-panel.qs .ctl-inner > .ctl-btns button.ctl-on, .ctl-panel.qs .ctl-inner > .ctl-btns button[aria-pressed="true"] { background: var(--qs-tint, var(--th-fill)); color: var(--th-panel-bottom); }
+/* [quiet] a heading left inside a group (the kit's own groups have them, e.g. "Running LFOs and kicks") reads like a choice's name */
+.ctl-panel.qs .ctl-inner > .ctl-kline:not(.qs-hide) { margin: 14px 0 6px; font-family: var(--ctl-font); font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--th-ink); }
