@@ -77,6 +77,14 @@ The README explains the project for humans; this file is the working context.
     The early kit had no floating bar (fps sat in the panel header) and took an `actions: [...]` toolbar
     that the current kit ignores: when converting, give the page a `bar` (Pause icon, then its actions as
     words with their keys), move any `actions` onto it, add `isPaused`, and make pause call `panel.barLabel`.
+- `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
+  real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
+  `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
+  pastes one: if `from` names a page, rewrite that page's createPanel tabs and bar to match (rows with an existing `k`
+  keep their code; `new: true` rows are new; `note`/`notes`/`does` are requests); else start a new experiment from the
+  template. "New › From an experiment" reads a page's panel by loading it in a hidden srcdoc frame with createPanel
+  replaced by a catcher that throws (so the page stops). Formats that use the page's own helpers show plain numbers
+  in the preview. Particle Field can't be read in the sandbox (three.js CDN blocked).
 - Follow the design system's rules when writing controls (its README and `building.md`):
   knobs with units, short plain-word labels, actions on the floating bar,
   `panel.trigger()` for scene events, a `camera` option for 3D scenes, no emoji.

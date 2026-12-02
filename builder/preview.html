@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel preview</title>
+<!-- The live preview inside the panel builder. The builder sends it a panel spec; it draws that panel once.
+     Each change loads a fresh copy of this page, so the kit never has to take a panel apart. -->
+<link rel="stylesheet" href="../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0b0d; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  .pb-pick { outline: 2px solid var(--ctl-lfo, #f2b233) !important; outline-offset: 2px; border-radius: 8px; }
+  .pb-err { position: fixed; left: 16px; top: 16px; max-width: 360px; padding: 10px 12px; border-radius: 10px;
+            background: #2a1414; color: #ffb4a8; font: 13px/1.45 -apple-system, system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../kit/confluence.js"></script>
+<script src="spec.js"></script>
+<script src="preview.js"></script>
+</body>
+</html>

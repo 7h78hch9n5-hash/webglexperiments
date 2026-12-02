@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel builder</title>
+<meta name="description" content="Lay out a Confluence panel and hand it to Claude as JSON.">
+<link rel="stylesheet" href="builder.css">
+</head>
+<body>
+<header class="top">
+  <a class="home" href="../" title="Back to the gallery">Gallery</a>
+  <span class="crumb">/</span>
+  <input id="docTitle" class="doc-title" aria-label="Panel name" spellcheck="false">
+  <span id="docFrom" class="doc-from"></span>
+  <div class="spacer"></div>
+  <button id="newBtn" class="btn" aria-haspopup="menu">New</button>
+  <button id="openBtn" class="btn">Open</button>
+  <button id="saveBtn" class="btn">Save</button>
+  <button id="copyBtn" class="btn primary">Copy for Claude</button>
+  <input id="fileIn" type="file" accept=".json,application/json" hidden>
+</header>
+
+<nav class="switcher" aria-label="Show">
+  <button data-show="edit" aria-pressed="true">Edit</button>
+  <button data-show="preview" aria-pressed="false">Preview</button>
+</nav>
+
+<main class="split" data-show="edit">
+  <section class="editor" aria-label="Editor">
+    <div class="ed-head">
+      <div class="seg" role="tablist" aria-label="Editor view">
+        <button data-mode="outline" aria-pressed="true">Outline</button>
+        <button data-mode="json" aria-pressed="false">JSON</button>
+      </div>
+      <div class="spacer"></div>
+      <button id="undoBtn" class="icon-btn" title="Undo (⌘Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      <button id="redoBtn" class="icon-btn" title="Redo (⇧⌘Z)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+    </div>
+    <div id="outline" class="outline"></div>
+    <div id="jsonView" class="json-view" hidden>
+      <p class="hint">This is exactly what Save and Copy for Claude hand over. You can edit it here too: the outline and preview follow once it reads as JSON.</p>
+      <textarea id="jsonText" spellcheck="false" aria-label="Panel as JSON"></textarea>
+      <p id="jsonErr" class="json-err" hidden></p>
+    </div>
+  </section>
+
+  <section class="preview" aria-label="Preview">
+    <div class="pv-head">
+      <span class="pv-title">Preview</span>
+      <span id="pvState" class="pv-state"></span>
+      <div class="spacer"></div>
+      <div class="seg" aria-label="Preview size">
+        <button data-size="desktop" aria-pressed="true">Desktop</button>
+        <button data-size="phone" aria-pressed="false">Phone</button>
+      </div>
+    </div>
+    <div id="stage" class="stage"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="spec.js"></script>
+<script src="builder.js"></script>
+</body>
+</html>
