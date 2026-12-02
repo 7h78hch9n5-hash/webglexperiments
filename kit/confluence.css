@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 00d964773a). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 765f14b12a). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1449,17 +1449,13 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph) { min-width: 0; white-space: normal; text-align: left; align-items: baseline; line-height: 1.3; }
 .ctl-panel.qs .qs-many:not(.ctl-lfo-ed *) .ctl-seg button:not(.cs-glyph)::before { transform: translateY(-1px); }
 
-/* [quiet] a choice that is a scale: a slider with a notch for each step, laid out like the other slider rows */
+/* [quiet] a choice that is a scale: the slider row with a square for each step (the LFO's squares), lit up to the chosen one */
 .ctl-panel .ctl-ksteps { grid-column: 1 / -1; }
 .ctl-panel.qs .ctl-ksteps { display: grid; grid-template-columns: minmax(0, 1fr) 96px 54px 16px; grid-template-areas: "lbl trk val ."; column-gap: 12px; align-items: center; min-height: 28px; padding-left: 2px; }
 .ctl-panel.qs .ctl-ksteps > .ctl-klbl { display: block; position: static; grid-area: lbl; margin: 0; font-family: var(--ctl-font); font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; font-stretch: 100%; color: var(--th-ink); text-align: left; }
 .ctl-panel.qs .ctl-ksteps > .ctl-kval { grid-area: val; position: static; transform: none; width: auto; font-family: var(--th-num-font); font-size: 12px; font-weight: 400; color: var(--qs-dim); text-align: right; padding-right: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ctl-stp { grid-area: trk; position: relative; height: 18px; margin: 0 2px 0 -1px; cursor: pointer; touch-action: none; outline: none; --sf: 0; }
-.ctl-stp > i, .ctl-stp > b { position: absolute; pointer-events: none; }
-.ctl-stp .ctl-stp-rail { left: 0; right: 0; top: 8px; height: 2px; border-radius: 1px; background: var(--th-track); }
-.ctl-stp .ctl-stp-fill { left: 0; top: 8px; height: 2px; border-radius: 1px; width: calc(var(--sf) * 100%); background: var(--qs-tint, var(--th-fill)); }
-.ctl-stp > b { top: 5px; width: 2px; height: 8px; margin-left: -1px; border-radius: 1px; background: var(--qs-faint); }
+.ctl-stp > b { position: absolute; pointer-events: none; top: 5px; left: calc(var(--si) * (100% - 8px)); width: 8px; height: 8px; background: var(--th-track); transition: background .12s; }
 .ctl-stp > b.ctl-on { background: var(--qs-tint, var(--th-fill)); }
-.ctl-stp .ctl-stp-dot { top: 3px; left: calc(var(--sf) * 100%); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--qs-tint, var(--th-fill)); box-shadow: 0 0 0 2px var(--th-panel-top, #161719); }
-.ctl-stp:focus-visible .ctl-stp-dot { box-shadow: 0 0 0 2px var(--th-panel-top, #161719), 0 0 0 3.5px var(--th-ink); }
-.ctl-stp:hover > b:not(.ctl-on) { background: var(--qs-dim); }
+.ctl-stp:hover > b:not(.ctl-on) { background: color-mix(in srgb, var(--th-ink) 30%, transparent); }
+.ctl-stp:focus-visible > b.ctl-at { outline: 1.5px solid var(--th-ink); outline-offset: 2px; }

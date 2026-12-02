@@ -694,14 +694,14 @@ function createPanel(spec) {
     if (v.some((x, i) => !isFinite(x) || String(o.opts[i][0]).trim() === '' || (i && x <= v[i - 1]))) return false;
     return o.opts.every(p => SCALE_WORD.test(String(p[1]).trim()));
   }
-  /* [quiet] a slider with a notch for each step: the name, a track with its notches, the chosen step's name. Click a notch or
+  /* [quiet] a slider with steps: the name, a row of squares (one for each step, lit up to the chosen one), the chosen step's name. Click a notch or
      drag along the track; arrow keys step */
   function makeSteps(o, name) {
     const n = o.opts.length;
     const cell = el('div', 'ctl-kcell ctl-ksteps');
-    let ticks = ''; for (let i = 0; i < n; i++) ticks += '<b style="left:' + (i / (n - 1) * 100) + '%"></b>';
+    let ticks = ''; for (let i = 0; i < n; i++) ticks += '<b style="--si:' + (i / (n - 1)) + '"></b>';   // a square for each step, like the LFO's
     cell.innerHTML = klabel(o) + '<div class="ctl-stp" role="slider" tabindex="0" aria-label="' + name + '" aria-valuemin="0" aria-valuemax="' + (n - 1) + '">' +
-      '<i class="ctl-stp-rail"></i><i class="ctl-stp-fill"></i>' + ticks + '<i class="ctl-stp-dot"></i></div><span class="ctl-kval"></span>';
+      ticks + '</div><span class="ctl-kval"></span>';
     const trk = cell.querySelector('.ctl-stp'), out = cell.querySelector('.ctl-kval'), marks = [...trk.querySelectorAll('b')];
     const inp = el('input'); inp.type = 'range'; inp.hidden = true; inp.min = 0; inp.max = n - 1; inp.step = 1; cell.appendChild(inp);
     const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
