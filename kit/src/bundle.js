@@ -681,7 +681,7 @@ function createPanel(spec) {
   /* two or three short options: one pill split between them, the chosen one lit. Two cells wide, its name underneath */
   function makeSeg(o, name) {
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);
-    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : '') + (o.opts.length > 3 || chars > 30 ? ' qs-many' : ' qs-few'));
+    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : '') + (o.opts.length > 5 || chars > 36 ? ' qs-many' : ' qs-few'));   // [quiet] words on one line while they fit, a dotted list only for long ones
     cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup" aria-label="' + name + '"></div></div>' + klabel(o);
     const box = cell.querySelector('.ctl-seg');
     const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));

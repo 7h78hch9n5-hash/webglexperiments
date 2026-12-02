@@ -1388,3 +1388,12 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   background: color-mix(in srgb, var(--th-lfo) 9%, var(--th-panel-top)); margin-bottom: calc(-1 * var(--qs-j)); padding-bottom: calc(16px + var(--qs-j)); }
 .ctl-panel.qs .ctl-kcell[data-glyph]:not(.ctl-slide):has(> .ctl-sbadge[aria-expanded="true"]) .ctl-kval:not([data-glyph="value"] *) { bottom: var(--qs-j); }
 .ctl-panel.qs .ctl-kcell.ctl-slide:has(> .ctl-sbadge[aria-expanded="true"]) { padding: 8px 6px var(--qs-j) 14px; border-radius: 12px 12px 0 0; }
+/* [quiet] consistency pass: a choice's name reads like any other control's name (not like a section word), choices stacked
+   one after another get a faint line between them, every group has its dot (grey where it has no colour of its own), and a
+   row of icons never gets slashes */
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { font-size: 13.5px; color: var(--th-ink); margin-bottom: 10px; }
+.ctl-panel.qs .ctl-inner > .ctl-knobs > .ctl-krow:not(.cs-when-off):not(.qs-hide) ~ .ctl-krow > .ctl-kseg2:not(.ctl-lfo-ed *) { border-top: 1px solid color-mix(in srgb, var(--th-ink) 10%, transparent); padding-top: 16px; }
+.ctl-panel.qs .ctl-kseg2:not(.ctl-lfo-ed *) { padding-bottom: 2px; }
+.ctl-panel.qs .ctl-group:not(.cs-fixed) > .ctl-ghead .ctl-gname::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 10px 1px 0; border-radius: 50%; background: var(--qs-tint, var(--qs-faint)); }
+.ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg:has(.cs-glyph) { gap: 16px; }
+.ctl-panel.qs .qs-few:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph + button::before { content: none; }
