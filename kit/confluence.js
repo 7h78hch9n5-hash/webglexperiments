@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build b1bbc9ed14). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 76eab32ee9). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5496,6 +5496,87 @@ window.Confluence = { createPanel: window.createPanel };
     ] },
   ] };
 
+  /* ------------------------------------------------ reading a WebGPU picture on the GPU
+     Drawing a WebGPU canvas into a 2D canvas (drawImage) makes Safari keep a snapshot of it, which it then shows now
+     and then instead of the live picture: old frames (an earlier preset) blink in. So for WebGPU canvases the small copy
+     is made on the GPU (a downsampling pass into a tiny texture, copied to a buffer and read back a frame later), and the
+     canvas is never drawn anywhere. For that, every canvas context gets TEXTURE_BINDING and COPY_SRC usage when the
+     page configures it, and the texture of the current frame is remembered. */
+  let epoch = 0;
+  const GPUX = (function () {
+    const CC = window.GPUCanvasContext, TU = window.GPUTextureUsage;
+    if (!CC || !TU || !CC.prototype.configure) return null;
+    const conf = CC.prototype.configure, cur = CC.prototype.getCurrentTexture;
+    CC.prototype.configure = function (c) {
+      if (c && c.device && !(this.canvas && this.canvas.__gx)) {
+        this.__cfxDev = c.device;
+        c = Object.assign({}, c, { usage: (c.usage == null ? TU.RENDER_ATTACHMENT : c.usage) | TU.TEXTURE_BINDING | TU.COPY_SRC });
+      }
+      return conf.call(this, c);
+    };
+    CC.prototype.getCurrentTexture = function () {
+      const t = cur.apply(this, arguments);
+      this.__cfxTex = t; this.__cfxEp = epoch;
+      return t;
+    };
+    return true;
+  })();
+  const GR = { dev: null, pipe: null, samp: null, tex: null, w: 0, h: 0, bufs: [], data: null, dw: 0, dh: 0, fail: false };
+  const WGSL = 'struct O { @builtin(position) p: vec4f, @location(0) u: vec2f };\n' +
+    '@vertex fn vs(@builtin(vertex_index) i: u32) -> O { var o: O; let x = f32((i << 1u) & 2u); let y = f32(i & 2u);\n' +
+    '  o.p = vec4f(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); o.u = vec2f(x, y); return o; }\n' +
+    '@group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var s: sampler;\n' +
+    '@fragment fn fs(i: O) -> @location(0) vec4f { let d = vec2f(dpdx(i.u.x), dpdy(i.u.y)) * 0.25; var c = vec4f(0.0);\n' +
+    '  c += textureSampleLevel(t, s, i.u + vec2f(-d.x, -d.y), 0.0); c += textureSampleLevel(t, s, i.u + vec2f(d.x, -d.y), 0.0);\n' +
+    '  c += textureSampleLevel(t, s, i.u + vec2f(-d.x, d.y), 0.0); c += textureSampleLevel(t, s, i.u + vec2f(d.x, d.y), 0.0);\n' +
+    '  return vec4f(clamp(c.rgb * 0.25, vec3f(0.0), vec3f(1.0)), 1.0); }';
+  // returns 'gpu' when the canvas is WebGPU (pixels arrive in GR.data later), else null (use drawImage)
+  function gpuLook(cv, w, h) {
+    if (!GPUX || GR.fail) return null;
+    let ctx = null;
+    try { ctx = cv.getContext('webgpu'); } catch (e) { return null; }   // a WebGL canvas gives null here
+    if (!ctx || !ctx.__cfxDev) return null;
+    if (!ctx.__cfxTex || ctx.__cfxEp !== epoch) return 'gpu';           // nothing drawn this frame: keep the last copy
+    const dev = ctx.__cfxDev, tex = ctx.__cfxTex;
+    try {
+      if (GR.dev !== dev) {
+        GR.dev = dev; GR.tex = null; GR.bufs = [];
+        const m = dev.createShaderModule({ code: WGSL });
+        GR.pipe = dev.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' },
+          fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] }, primitive: { topology: 'triangle-list' } });
+        GR.samp = dev.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+      }
+      if (!GR.tex || GR.w !== w || GR.h !== h) {
+        GR.tex = dev.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+        GR.w = w; GR.h = h; GR.bufs = [];
+      }
+      const bpr = Math.ceil(w * 4 / 256) * 256;
+      let b = GR.bufs.find((x) => !x.busy);
+      if (!b) {
+        if (GR.bufs.length >= 3) return 'gpu';                          // all still on their way back
+        b = { buf: dev.createBuffer({ size: bpr * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false };
+        GR.bufs.push(b);
+      }
+      dev.pushErrorScope('validation');
+      const bg = dev.createBindGroup({ layout: GR.pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: tex.createView() }, { binding: 1, resource: GR.samp }] });
+      const enc = dev.createCommandEncoder();
+      const pass = enc.beginRenderPass({ colorAttachments: [{ view: GR.tex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+      pass.setPipeline(GR.pipe); pass.setBindGroup(0, bg); pass.draw(3); pass.end();
+      enc.copyTextureToBuffer({ texture: GR.tex }, { buffer: b.buf, bytesPerRow: bpr }, [w, h]);
+      dev.queue.submit([enc.finish()]);
+      dev.popErrorScope().then((err) => { if (err) { GR.fail = true; console.warn('Tracker: reading the picture on the GPU failed, using a copy instead.', err.message); } });
+      b.busy = true;
+      const buf = b.buf;
+      buf.mapAsync(GPUMapMode.READ).then(() => {
+        const src8 = new Uint8Array(buf.getMappedRange()), out = new Uint8ClampedArray(w * h * 4);
+        for (let y = 0; y < h; y++) out.set(src8.subarray(y * bpr, y * bpr + w * 4), y * w * 4);
+        buf.unmap(); b.busy = false;
+        if (GR.w === w && GR.h === h) { GR.data = out; GR.dw = w; GR.dh = h; }
+      }, () => { b.busy = false; });
+    } catch (e) { GR.fail = true; console.warn('Tracker: reading the picture on the GPU failed, using a copy instead.', e); return null; }
+    return 'gpu';
+  }
+
   /* ------------------------------------------------ reading the picture */
   const GW = 112;                                       // the small copy's width; its height follows the canvas
   let P = null, panel = null, src = null, hud = null, hctx = null, small = null, sctx = null, prev = null, frameN = 0, looks = 0;
@@ -5525,8 +5606,15 @@ window.Confluence = { createPanel: window.createPanel };
   function look() {
     const gh = Math.max(8, Math.round(GW * src.height / Math.max(1, src.width)));
     if (small.width !== GW || small.height !== gh) { small.width = GW; small.height = gh; prev = null; }
-    try { sctx.drawImage(src, 0, 0, GW, gh); } catch (e) { return; }
-    const d = sctx.getImageData(0, 0, GW, gh).data, n = GW * gh, L = new Float32Array(n);
+    let d;
+    if (gpuLook(src, GW, gh) === 'gpu') {                // WebGPU: never drawImage the canvas (Safari blinks old frames)
+      if (!GR.data || GR.dw !== GW || GR.dh !== gh) return;
+      d = GR.data;
+    } else {
+      try { sctx.drawImage(src, 0, 0, GW, gh); } catch (e) { return; }
+      d = sctx.getImageData(0, 0, GW, gh).data;
+    }
+    const n = GW * gh, L = new Float32Array(n);
     for (let i = 0; i < n; i++) L[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) / 255;
     const S = new Float32Array(n), mode = P.tk_src;
     for (let i = 0; i < n; i++) {
@@ -5688,7 +5776,7 @@ window.Confluence = { createPanel: window.createPanel };
   const rafPrev = W.requestAnimationFrame;
   W.requestAnimationFrame = function (cb) {
     return rafPrev.call(W, (ts) => {
-      ticked = false;
+      ticked = false; epoch++;
       const r = cb(ts);
       if (ticked) { ticked = false; try { frame(lastDt); } catch (e) { console.error(e); } }
       return r;
@@ -5696,7 +5784,7 @@ window.Confluence = { createPanel: window.createPanel };
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.tracker = { state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length }) };   // for tests
+  C.tracker = { state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
 })();
 
 ;

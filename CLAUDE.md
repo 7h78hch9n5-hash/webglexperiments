@@ -58,6 +58,9 @@ The README explains the project for humans; this file is the working context.
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window
     2D canvas, so renders include it. On Spectrogram only the bar switch is added, bound to its own `trk`.
+    WebGPU canvases are never drawImage'd (Safari then shows stale snapshots: old frames blink in): tracker.js wraps
+    GPUCanvasContext configure (adds TEXTURE_BINDING|COPY_SRC usage) and getCurrentTexture, and downsamples on the GPU,
+    read back a frame later (mapAsync).
   - `kit/audio.js` adds a Sound tab (id `audio`, under the rail's Audio icon) and a Sound switch on the bar to every panel
     except Spectrogram (which has its own). An audio file, dropped on the page or loaded there, plays and loops and is kept
     in IndexedDB (cfx-audio, one per page). Keys snd_. It adds the events snd-kick / snd-snare / snd-hat / snd-loud (Bass hit,
