@@ -62,7 +62,9 @@ The README explains the project for humans; this file is the working context.
     changes a size control (Voids II has its own). Used by Dust (size, sizeVar) and Gradient (size, sizevar);
     not for particle sizes.
   - The **quiet look** is every panel's look since 2026-12-02 (merged from the `quiet` branch, which came from
-    `control-surface`; edits marked [surface]/[quiet] in bundle.js/.css, so the design system artifact is behind).
+    `control-surface`; edits marked [surface]/[quiet] in bundle.js/.css). The design system artifact has had the quiet look
+    since 2026-12-02 (bundle, guide, tokens, previews). The classic look is archived in it under `archived/classic-2026-11-30/`
+    and in git as the tag `classic-look` (e6fbee1).
     `quiet: false` brings back the control-surface look. `quiet: { hero, line, value, tint }`: hero keys are drawn as
     circles (line: a tilting line, value: the number), everything else a name and a short bar; `tint(gid, values)`
     colours groups (else each tab takes a pastel of QPAL in turn). Choices are dots; slashes only for tabs and sections.
