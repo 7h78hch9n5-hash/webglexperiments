@@ -58,6 +58,13 @@ The README explains the project for humans; this file is the working context.
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window
     2D canvas, so renders include it. On Spectrogram only the bar switch is added, bound to its own `trk`.
+  - `kit/audio.js` adds a Sound tab (id `audio`, under the rail's Audio icon) and a Sound switch on the bar to every panel
+    except Spectrogram (which has its own). An audio file, dropped on the page or loaded there, plays and loops and is kept
+    in IndexedDB (cfx-audio, one per page). Keys snd_. It adds the events snd-kick / snd-snare / snd-hat / snd-loud (Bass hit,
+    Snare hit, Hi-hat, Loud moment) for Triggers and LFO kicks, and `Confluence.sound.level('bass'|'mid'|'high'|'level')`,
+    which an LFO with Follows: Sound reads (bundle.js, [gallery] LFO_BANDS; c.src 'sound', c.band, c.rise, c.fall).
+    Takes record the levels and hits (render notes snd, snd-hit) and renders replay them; the sound itself isn't in the MP4.
+    Hit detection was checked against a made-up beat (kick each beat, snare on 2 and 4, offbeat hats), not real music.
   - `kit/gallery.js` also has `panel.sizeGuide(keys, fn)`: largest/smallest rings over the picture while a person
     changes a size control (Voids II has its own). Used by Dust (size, sizeVar) and Gradient (size, sizevar);
     not for particle sizes.

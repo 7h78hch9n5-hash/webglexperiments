@@ -144,6 +144,9 @@ const WAVE_PATHS = {
 const waveSvg = k => '<svg viewBox="0 0 26 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' + WAVE_PATHS[k] + '"/></svg>';
 /* which way an LFO moves a value: the bar is the value you set, the arrow where the LFO takes it */
 const LFO_POLS = [['bi', 'Around value'], ['up', 'Upward'], ['down', 'Downward']];
+/* [gallery] an LFO can follow the sound instead of a wave, when the page has a sound (window.Confluence.sound, kit/audio.js) */
+const LFO_BANDS = [['bass', 'Bass'], ['mid', 'Mids'], ['high', 'Highs'], ['level', 'Loudness']];
+const soundSrc = () => { const C = window.Confluence; return C && C.sound && typeof C.sound.level === 'function' ? C.sound : null; };
 const POL_PATHS = {
   bi: 'M1.5 8h3.5M11 8h3.5M8 2.5v11M5.5 5 8 2.5 10.5 5M5.5 11 8 13.5 10.5 11',
   up: 'M2 13.5h12M8 10.5v-8M5.5 5 8 2.5 10.5 5',
@@ -914,7 +917,7 @@ function createPanel(spec) {
   }
   const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];
   const lfoDefault = () => ({ on: true, shape: 'sine', sync: true, div: 4, hz: 0.25, depth: 0.25, pol: 'bi', phase: 0, glide: 0.3 });
-  const KH = {};
+  const KH = {}, SE = {}, SH = {};          // [gallery] SE: each knob's sound envelope, SH: its recent past for the picture
   function lfoWave(c, ph, k) {
     const f = ph - Math.floor(ph);
     switch (c.shape) {
@@ -952,7 +955,13 @@ function createPanel(spec) {
       if (!(c.on || c.kev) || !def || def.min == null) continue;
       if (!(k in base) || values[k] !== last[k]) base[k] = values[k];    // something else set it: new base
       let off = 0;
-      if (c.on) {
+      if (c.on && c.src === 'sound') {                         // [gallery] follow the sound: rises and falls at their own speeds
+        const S = soundSrc(), raw = S ? clamp(+S.level(c.band || 'bass') || 0, 0, 1) : 0;
+        const e0 = SE[k] || 0, tc = raw > e0 ? (c.rise == null ? .03 : c.rise) : (c.fall == null ? .25 : c.fall);
+        const e = SE[k] = e0 + (raw - e0) * (tc <= .001 ? 1 : 1 - Math.exp(-dt / tc));
+        const w = c.pol === 'down' ? -e : c.pol === 'bi' ? e * 2 - 1 : e;
+        off = c.depth * (def.max - def.min) * w;
+      } else if (c.on) {
       const rate = lfoRate(c);
       let ph;
       if (loopLen) { const cyc = rate > 0 ? Math.max(1, Math.round(rate * loopLen)) : 0; ph = cyc * (loopT || 0) / loopLen; }
@@ -1034,15 +1043,27 @@ function createPanel(spec) {
     const knob = (label, o) => { const n = makeKnob(Object.assign({ label }, o)); grid.appendChild(n.cell); parts.push(n); return n; };
     const last = LFO_DIVS.length - 1, divAt = v => LFO_DIVS[clamp(Math.round(v), 0, last)];
     sel('LFO', 'on', [[true, 'On'], [false, 'Off']]);
-    sel('Wave', 'shape', LFO_SHAPES.map(([v, t]) => [v, t, waveSvg(v)]));
+    const snd = soundSrc();                                    // [gallery] a wave, or the sound
+    let follows = null;
+    if (snd || c.src === 'sound') {
+      follows = makeSel({ label: 'Follows', opts: [['wave', 'Wave'], ['sound', 'Sound']], inEd: true, get: () => c.src || 'wave',
+        set: v => { c.src = v; if (v === 'sound' && c.pol === 'bi') c.pol = 'up'; changed(); } });   // sound pushes one way by default
+      grid.appendChild(follows.cell); grid.appendChild(follows.list); parts.push(follows);
+    }
+    const band = follows ? sel('Listen to', 'band', LFO_BANDS) : null;
+    const isSnd = () => c.src === 'sound';
+    const wave = sel('Wave', 'shape', LFO_SHAPES.map(([v, t]) => [v, t, waveSvg(v)]));
     const glide = knob('Glide', { min: 0, max: 1, step: .01, get: () => c.glide, set: v => { c.glide = v; changed(); }, fmt: v => v.toFixed(2) });
-    sel('Timing', 'sync', [[true, 'Tempo'], [false, 'Free']]);
+    const timing = sel('Timing', 'sync', [[true, 'Tempo'], [false, 'Free']]);
     const div = knob('Division', { min: 0, max: last, step: 1, edit: false, get: () => divIndex(c.div), set: v => { c.div = divAt(v)[0]; changed(); }, fmt: v => divAt(v)[1] });
     const hz = knob('Rate', { min: 0, max: 1000, step: 1, get: () => posFromHz(c.hz), set: v => { c.hz = hzFromPos(v); changed(); }, fmt: v => fmtHz(posFromHz(c.hz) === v ? c.hz : hzFromPos(v)),
       edit: { get: () => c.hz, set: v => { c.hz = v; changed(); }, min: hzFromPos(0), max: hzFromPos(1000), step: 'any' } });   // typed in Hz
     knob('Depth', { min: 0, max: 1, step: .005, get: () => c.depth, set: v => { c.depth = v; changed(); }, fmt: v => Math.round(v * 100) + '%' });
     sel('Direction', 'pol', LFO_POLS.map(([v, t]) => [v, t, polSvg(v)]));
-    knob('Phase', { min: 0, max: 360, step: 1, get: () => c.phase, set: v => { c.phase = v; changed(); }, fmt: v => Math.round(v) + '°' });
+    const phaseK = knob('Phase', { min: 0, max: 360, step: 1, get: () => c.phase, set: v => { c.phase = v; changed(); }, fmt: v => Math.round(v) + '°' });
+    const fmtS = v => v < .0095 ? 'instant' : v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s';
+    const rise = follows ? knob('Rise', { min: 0, max: .5, step: .005, get: () => (c.rise == null ? .03 : c.rise), set: v => { c.rise = v; changed(); }, fmt: fmtS }) : null;
+    const fall = follows ? knob('Fall', { min: 0, max: 2, step: .01, get: () => (c.fall == null ? .25 : c.fall), set: v => { c.fall = v; changed(); }, fmt: fmtS }) : null;
     const scope = el('canvas', 'ctl-scope'); grid.appendChild(scope);
     /* the kick: an event in the scene knocks the value up or down, and it eases back */
     const kparts = [];
@@ -1059,7 +1080,10 @@ function createPanel(spec) {
       kk('Delay', { min: 0, max: 2, step: .01, get: () => c.kdelay || 0, set: v => { c.kdelay = v; changed(); }, fmt: v => (v ? v.toFixed(2) + ' s' : 'none') });
     }
     function refresh() {
-      glide.cell.hidden = c.shape !== 'sh'; div.cell.hidden = !c.sync; hz.cell.hidden = c.sync;
+      const sd = !!follows && isSnd();
+      glide.cell.hidden = sd || c.shape !== 'sh'; div.cell.hidden = sd || !c.sync; hz.cell.hidden = sd || c.sync;
+      wave.cell.hidden = timing.cell.hidden = phaseK.cell.hidden = sd;
+      if (band) band.cell.hidden = !sd; if (rise) rise.cell.hidden = !sd; if (fall) fall.cell.hidden = !sd;
       parts.forEach(p => p.paint()); kparts.forEach(p => p.paint());
       /* the picture of the wave fills what the knobs leave of the last row, at the height of a knob */
       const cols = parseInt(getComputedStyle(grid).getPropertyValue('--ctl-knob-cols'), 10) || 6;
@@ -1088,6 +1112,16 @@ function createPanel(spec) {
     const tv = n => getComputedStyle(QS ? cv : root).getPropertyValue(n).trim();   // [surface] theme colours ([quiet] the group's own, if it has one)
     const tWave = tv('--th-fill') || '#2c2f33', tLfo = tv('--th-lfo') || '#5F6B7C';
     const CYCLES = 2, phase = lfoPhase(k, c);
+    if (c.src === 'sound') {                                      // [gallery] the sound it follows, newest at the left, as squares
+      const hist = SH[k] || (SH[k] = []); hist.unshift(SE[k] || 0); if (hist.length > 200) hist.length = 200;
+      const S = 8;
+      g.fillStyle = tWave; g.globalAlpha = .22;
+      for (let x = S / 2; x < w; x += S) g.fillRect(x - 1, bot - 1, 2, 2);
+      for (let i = 0, x = S / 2; x < w && i < hist.length; i++, x += S) { g.globalAlpha = .35 + .65 * (1 - x / w); g.fillStyle = QS ? tLfo : tWave; const y = bot - hist[i] * (bot - top); g.fillRect(x - 2, y - 2, 4, 4); }
+      g.globalAlpha = 1; g.fillStyle = tWave; g.fillRect(S / 2 - 3, bot - (SE[k] || 0) * (bot - top) - 3, 6, 6);
+      if (!soundSrc() || !soundSrc().playing()) { g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--ctl-font') || 'sans-serif'); g.globalAlpha = .6; g.fillStyle = tv('--th-dim') || '#888'; g.textAlign = 'left'; g.fillText('No sound playing', 14, top + 10); }
+      g.globalAlpha = 1; return;
+    }
     if (QS) {                                                                    // [quiet] the wave as a row of small squares
       const S = 8;
       g.fillStyle = tWave; g.globalAlpha = .22;
@@ -1136,8 +1170,8 @@ function createPanel(spec) {
       const c = lfos[k], b = el('button', 'ctl-chip');
       const g = rows[k] && groups.find(x => x.sec.contains(rows[k].row));
       b.innerHTML = (g ? esc(g.name) + ' · ' : '') + esc(defs[k].label || k) +
-        '<b>' + [c.on ? (c.shape === 'sh' ? 'S&amp;H' : LFO_SHAPES.find(s => s[0] === c.shape)[1]) + ' · ' +
-        (c.sync ? LFO_DIVS.find(d => Math.abs(d[0] - c.div) < 1e-6)[1] : fmtHz(c.hz)) : '', c.kev ? 'kick on ' + esc(evName(c.kev)) : ''].filter(Boolean).join(' + ') + '</b>';
+        '<b>' + [c.on ? (c.src === 'sound' ? 'follows ' + (LFO_BANDS.find(b => b[0] === (c.band || 'bass')) || ['', 'sound'])[1].toLowerCase() : (c.shape === 'sh' ? 'S&amp;H' : LFO_SHAPES.find(s => s[0] === c.shape)[1]) + ' · ' +
+        (c.sync ? LFO_DIVS.find(d => Math.abs(d[0] - c.div) < 1e-6)[1] : fmtHz(c.hz))) : '', c.kev ? 'kick on ' + esc(evName(c.kev)) : ''].filter(Boolean).join(' + ') + '</b>';
       b.addEventListener('click', () => {
         const r = rows[k]; if (!r) return;
         const gr = groups.find(x => x.sec.contains(r.row));
