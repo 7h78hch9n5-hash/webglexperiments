@@ -1044,10 +1044,11 @@ function createPanel(spec) {
     const last = LFO_DIVS.length - 1, divAt = v => LFO_DIVS[clamp(Math.round(v), 0, last)];
     sel('LFO', 'on', [[true, 'On'], [false, 'Off']]);
     const snd = soundSrc();                                    // [gallery] a wave, or the sound
+    const d0 = defs[k], roomUp = () => !d0 || d0.max == null || (uiValue(k) - d0.min) / ((d0.max - d0.min) || 1) < 0.5;   // [gallery] is there more room above than below?
     let follows = null;
     if (snd || c.src === 'sound') {
       follows = makeSel({ label: 'Follows', opts: [['wave', 'Wave'], ['sound', 'Sound']], inEd: true, get: () => c.src || 'wave',
-        set: v => { c.src = v; if (v === 'sound' && c.pol === 'bi') c.pol = 'up'; changed(); } });   // sound pushes one way by default
+        set: v => { c.src = v; if (v === 'sound') { c.on = true; if (c.pol === 'bi') c.pol = roomUp() ? 'up' : 'down'; } changed(); } });   // choosing Sound turns it on   // sound pushes one way: towards where there is room
       grid.appendChild(follows.cell); grid.appendChild(follows.list); parts.push(follows);
     }
     const band = follows ? sel('Listen to', 'band', LFO_BANDS) : null;
@@ -1071,7 +1072,7 @@ function createPanel(spec) {
       ed.appendChild(el('div', 'ctl-kline', 'Kick on an event'));
       const g2 = el('div', 'ctl-knobs'); ed.appendChild(g2);
       const nth = v => { v = Math.round(v); return v === 1 ? 'each' : v + (v === 2 ? 'nd' : v === 3 ? 'rd' : 'th'); };
-      const when = makeSel({ label: 'When', wide: true, inEd: true, opts: [['', 'Nothing']].concat(EVENTS), get: () => c.kev || '', set: v => { c.kev = v; changed(); } });
+      const when = makeSel({ label: 'When', wide: true, inEd: true, opts: [['', 'Nothing']].concat(EVENTS), get: () => c.kev || '', set: v => { if (v && !c.kev && c.kamt == null && !roomUp()) c.kamt = -.25; c.kev = v; changed(); } });   // [gallery] a knob near its top kicks down
       g2.appendChild(when.cell); g2.appendChild(when.list); kparts.push(when);
       const kk = (label, o) => { const n = makeKnob(Object.assign({ label }, o)); g2.appendChild(n.cell); kparts.push(n); };
       kk('Amount', { min: -1, max: 1, step: .01, get: () => (c.kamt == null ? .25 : c.kamt), set: v => { c.kamt = v; changed(); }, fmt: v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%' });

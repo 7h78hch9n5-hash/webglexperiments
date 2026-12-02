@@ -64,7 +64,9 @@ The README explains the project for humans; this file is the working context.
     Snare hit, Hi-hat, Loud moment) for Triggers and LFO kicks, and `Confluence.sound.level('bass'|'mid'|'high'|'level')`,
     which an LFO with Follows: Sound reads (bundle.js, [gallery] LFO_BANDS; c.src 'sound', c.band, c.rise, c.fall).
     Takes record the levels and hits (render notes snd, snd-hit) and renders replay them; the sound itself isn't in the MP4.
-    Hit detection was checked against a made-up beat (kick each beat, snare on 2 and 4, offbeat hats), not real music.
+    Hits are read from three filtered copies of the audio in 10 ms slices (not once a frame), so slow pages miss none; a
+    snare waits 30 ms to see if a kick comes with it. Checked against made-up beats (scratch tests), not real music.
+    An LFO turned to Follows: Sound switches on, and a knob in the top half of its range follows (and kicks) downward.
   - `kit/gallery.js` also has `panel.sizeGuide(keys, fn)`: largest/smallest rings over the picture while a person
     changes a size control (Voids II has its own). Used by Dust (size, sizeVar) and Gradient (size, sizevar);
     not for particle sizes.

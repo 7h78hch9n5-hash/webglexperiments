@@ -35,7 +35,7 @@
     name: '', url: '', el: null, ctx: null, src: null, gain: null, an: null, buf: null,
     want: false,                                         // the person pressed Play (pause of the page stops it for a while)
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
-    peak: {}, avg: {}, slow: 0, last: {}, count: {}, ui: null, replay: false,
+    peak: {}, prev: {}, fm: {}, fv: {}, slow: 0, last: {}, count: {}, ui: null, replay: false,
   };
   const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
   let panel = null, P = null, isPaused = () => false;
@@ -49,6 +49,14 @@
     S.an.minDecibels = -100; S.an.maxDecibels = -10;
     S.buf = new Float32Array(S.an.frequencyBinCount);
     S.gain.connect(S.ctx.destination);
+    /* hits listen to three filtered copies of the sound, read as the audio itself (not a frame's snapshot), in 10 ms
+       slices since the last look: so a slow frame rate misses nothing */
+    S.hb = {};
+    [['kick', 'lowpass', 110, 0.7], ['snare', 'bandpass', 2200, 0.8], ['hat', 'highpass', 7000, 0.7]].forEach(([h, type, f, q]) => {
+      const flt = S.ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f; flt.Q.value = q;
+      const an = S.ctx.createAnalyser(); an.fftSize = 8192; flt.connect(an);
+      S.hb[h] = { flt, an, buf: new Float32Array(an.fftSize) };
+    });
     return S.ctx;
   }
   function attach(file) {
@@ -65,7 +73,7 @@
   }
   function connect() {
     if (!ensureCtx()) return false;
-    if (!S.src) { S.src = S.ctx.createMediaElementSource(S.el); S.src.connect(S.an); S.an.connect(S.gain); }
+    if (!S.src) { S.src = S.ctx.createMediaElementSource(S.el); S.src.connect(S.an); S.an.connect(S.gain); Object.values(S.hb).forEach((b) => S.src.connect(b.flt)); S.at = -1; }
     return true;
   }
   function play() {
@@ -128,13 +136,13 @@
   }
   /* a band's loudness as 0..1. Auto level: against the loudest it has been lately (that ceiling sinks slowly), so quiet
      and loud tracks both use the whole range. Off: a fixed range */
-  function norm(id, dbv, dt) {
+  function norm(id, dbv, dt, range) {
     const auto = P.snd_auto !== 'off';
     let top = -10, floor = -75;
     if (auto) {
       const pk = S.peak[id] == null ? dbv : S.peak[id];
       S.peak[id] = Math.max(dbv, pk - dt * 3);           // sinks 3 dB a second
-      top = Math.max(S.peak[id], -70); floor = top - 40;
+      top = Math.max(S.peak[id], -70); floor = top - (range || 40);
     }
     const x = (dbv - floor) / (top - floor);
     return Math.max(0, Math.min(1, x * +P.snd_gain));
@@ -144,29 +152,57 @@
     if (!playing() || !S.an) { decay(dt); return; }
     S.an.getFloatFrequencyData(S.buf);
     ['bass', 'mid', 'high', 'level'].forEach((b) => { S.lv[b] = norm(b, bandDb(BANDS[b][0], BANDS[b][1]), dt); });
-    const hs = +P.snd_hits;                              // how easily hits fire: 0 hardly ever, 1 at every bump
-    const need = 0.42 - 0.34 * hs;
-    const rise = {};                                     // how far each kind of hit's band jumped above what it has been lately
-    ['kick', 'snare', 'hat'].forEach((h) => {
-      const v = norm('h_' + h, bandDb(BANDS[h][0], BANDS[h][1]), dt);
-      const a = S.avg[h] == null ? v : S.avg[h];
-      S.avg[h] = a + (v - a) * (1 - Math.exp(-dt / 0.25));
-      rise[h] = v > 0.62 - 0.3 * hs ? v - a : 0;          // and near the loudest that band has been
-    });
-    const ok = (h) => rise[h] > need && now() - (S.last[h] || -9) > GAP[h];
-    if (ok('kick')) fire('kick');
-    const near = (h) => now() - (S.last[h] || -9) < 0.07;   // a snare and a hi-hat a moment apart are one sound
-    if (ok('snare') && rise.snare >= 0.75 * rise.hat && !near('hat')) fire('snare');   // a snare is broad; a hi-hat is mostly very high
-    if (ok('hat') && rise.hat > 1.15 * rise.snare && !near('snare')) fire('hat');
+    hits();
+    const hs = +P.snd_hits;
     const L = S.lv.level;
     S.slow += (L - S.slow) * (1 - Math.exp(-dt / 3));
     if (L > 0.88 && L - S.slow > 0.18 + 0.2 * (1 - hs) && now() - (S.last.loud || -9) > GAP.loud) fire('loud');
     if (C.render && C.render.recording) C.render.note('snd', [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level].map((x) => Math.round(x * 100) / 100));
   }
+  /* hits: in each 10 ms slice, how far each band jumped (upward) over the last 30 ms, against how jumpy it has been over
+     the last second or so. A hit stands well clear of that, so busy and sparse tracks both work */
+  function hits() {
+    const sr = S.ctx.sampleRate, B = Math.round(sr * 0.01), t = S.ctx.currentTime;
+    if (S.at < 0 || t - S.at > 0.18 || t < S.at) { S.at = t; return; }   // just started, or came back after a gap
+    const nb = Math.floor((t - S.at) * sr / B); if (nb < 1) return;
+    S.at += nb * B / sr;
+    const kSd = 3.2 - 2.4 * +P.snd_hits, a = 1 - Math.exp(-0.01 / 1.2);
+    const env = {};
+    for (const h in S.hb) {
+      const hb = S.hb[h]; hb.an.getFloatTimeDomainData(hb.buf);
+      const N = hb.buf.length, start = N - nb * B, out = [];
+      for (let k = 0; k < nb; k++) {
+        let e = 0; for (let i = start + k * B, end = i + B; i < end; i++) e += hb.buf[i] * hb.buf[i];
+        out.push(norm('h_' + h, 10 * Math.log10(e / B + 1e-12), 0.01, 24));   // the top 24 dB, where hits stand out
+      }
+      env[h] = out;
+    }
+    for (let k = 0; k < nb; k++) {
+      S.hc = (S.hc || 0) + 0.01;
+      const rise = {};
+      for (const h in env) {
+        const v = env[h][k], pv = S.prev[h] || [v, v, v]; S.prev[h] = [v, pv[0], pv[1]];
+        const f = Math.max(0, v - Math.min(pv[0], pv[1], pv[2]));
+        const m = S.fm[h] || 0, q = S.fv[h] || 0.0004;
+        S.fm[h] = m + (f - m) * a; S.fv[h] = q + ((f - m) * (f - m) - q) * a;
+        rise[h] = f > 0.12 && f > m + kSd * Math.sqrt(q) ? f : 0;
+      }
+      const ok = (h) => rise[h] > 0 && S.hc - (S.last[h] || -9) > GAP[h];
+      const near = (h) => S.hc - (S.last[h] || -9) < 0.07;   // a snare and a hi-hat a moment apart are one sound
+      if (ok('kick')) fire('kick', S.hc);
+      // a snare is broad, unlike a hi-hat, and more than a kick's click: it waits 30 ms to see whether a kick comes with it
+      if (ok('snare') && !S.pend && rise.snare >= 0.75 * rise.hat && !near('hat')) S.pend = { t: S.hc, r: rise.snare };
+      if (S.pend && S.hc - S.pend.t >= 0.03) {
+        const pd = S.pend; S.pend = null;
+        if (!(Math.abs((S.last.kick || -9) - pd.t) < 0.05 && pd.r < 0.8)) fire('snare', S.hc);
+      }
+      if (ok('hat') && rise.hat > 1.15 * rise.snare && !near('snare') && !S.pend) fire('hat', S.hc);
+    }
+  }
   function decay(dt) { const k = Math.exp(-dt / 0.15); Object.keys(S.lv).forEach((b) => { S.lv[b] *= k; if (S.lv[b] < 1e-3) S.lv[b] = 0; }); }
   let clock = 0; const now = () => clock;
-  function fire(h) {
-    S.last[h] = now(); S.hit[h] = 1; S.count[h] = (S.count[h] || 0) + 1;
+  function fire(h, t) {
+    S.last[h] = t == null ? now() : t; S.hit[h] = 1; S.count[h] = (S.count[h] || 0) + 1;
     const ev = h === 'kick' ? 'snd-kick' : h === 'snare' ? 'snd-snare' : h === 'hat' ? 'snd-hat' : 'snd-loud';
     if (C.render && C.render.recording) C.render.note('snd-hit', ev);
     try { panel.trigger(ev); } catch (e) {}
