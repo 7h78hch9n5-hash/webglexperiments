@@ -1708,8 +1708,8 @@ function gfxMask(P) {                                       // the panel's value
 }
 function gfxSetAll(api, fn) { GFX.forEach(([id], i) => api.set(gfxKey(id), fn(i) ? 'on' : 'off')); }
 const GFX_GROUP = { name: 'Effects', rows: [
-  { type: 'note', text: 'Each effect can be switched off; its own settings are kept while it is off.' },
-  { type: 'buttons', buttons: [
+  { type: 'note', text: 'Each effect can be switched off; its own settings are kept while it is off.', when: { glon: 'on' } },
+  { type: 'buttons', when: { glon: 'on' }, buttons: [
     { label: 'All on', onClick: (p) => gfxSetAll(p, () => true) },
     { label: 'All off', onClick: (p) => gfxSetAll(p, () => false) },
     { label: 'Random', onClick: (p) => { let on; do { on = GFX.map(() => Math.random() < 0.5); } while (on.filter(Boolean).length < 3); gfxSetAll(p, (i) => on[i]); } }] },
@@ -1794,10 +1794,10 @@ const GRID_TAB = { id: 'grid', name: 'Grid', groups: [
     sl('grrscale', 'Random size', 0, 1, 0.01, 0, offOr(pct), 'Each cell zooms by its own random amount.'),
     sl('grempty', 'Empty cells', 0, 1, 0.01, 0, offOr(pct), 'The share of cells left as the Outside colour.'),
     ch('grshuffle', 'Reshuffle on kicks', 'off', [['off', 'Off'], ['on', 'On']], 'Each kick deals out a new random layout.'),
-    { type: 'buttons', buttons: [{ label: 'Reshuffle', onClick: () => gridReshuffle() }] },
+    { type: 'buttons', when: { gron: 'on' }, buttons: [{ label: 'Reshuffle', onClick: () => gridReshuffle() }] },
   ] },
   { name: 'Waves', rows: [
-    { type: 'note', text: 'A wave travels across the grid, turning, shifting, squeezing or sizing each cell a moment after its neighbour.' },
+    { type: 'note', text: 'A wave travels across the grid, turning, shifting, squeezing or sizing each cell a moment after its neighbour.', when: { gron: 'on' } },
     ch('grwon', 'Waves', 'off', [['off', 'Off'], ['on', 'On']]),
     ch('grwdir', 'Direction', 'across', [['across', 'Left to right'], ['down', 'Top to bottom'], ['diag', 'Diagonal'], ['centre', 'From the centre'], ['spiral', 'Spiral']]),
     ch('grwshape', 'Shape', 'sine', [['sine', 'Smooth'], ['pulse', 'Pulse'], ['steps', 'Steps'], ['saw', 'Sweep']], 'Smooth: a rolling sine. Pulse: a narrow band runs through a still grid. Steps: cells snap between three positions. Sweep: a ramp that resets.'),
@@ -1819,7 +1819,7 @@ const GRID_TAB = { id: 'grid', name: 'Grid', groups: [
     sl('grsckick', 'Kick surge', 0, 4, 0.01, 0, offOr(times), 'Each kick throws the rows along faster for a moment.'),
   ] },
   { name: 'Uneven sizes', rows: [
-    { type: 'note', text: 'Rows and columns of different sizes: a steady growth from one side to the other, and swells that roll through, so each row or column grows and shrinks on its own.' },
+    { type: 'note', text: 'Rows and columns of different sizes: a steady growth from one side to the other, and swells that roll through, so each row or column grows and shrinks on its own.', when: { gron: 'on' } },
     sl('grrowgrow', 'Rows grow', -1, 1, 0.01, 0, (v) => Math.abs(v) < 0.005 ? 'Even' : (v > 0 ? 'Thin at top ' : 'Thin at bottom ') + Math.round(Math.abs(v) * 100) + '%', 'Above 0: thin compressed rows at the top, taller and taller toward the bottom. Below 0: the other way up.'),
     sl('grcolgrow', 'Columns grow', -1, 1, 0.01, 0, (v) => Math.abs(v) < 0.005 ? 'Even' : (v > 0 ? 'Thin at left ' : 'Thin at right ') + Math.round(Math.abs(v) * 100) + '%'),
     sl('grwiden', 'Widen row by row', -2, 2, 0.01, 0, (v) => Math.abs(v) < 0.005 ? 'Off' : '×' + Math.pow(2, Math.abs(v) * 2).toFixed(1) + (v > 0 ? ' wider at bottom' : ' wider at top'), 'Each row has fewer, wider cells than the one above (or the other way), so the top is a fine grid of slivers and the bottom big blocks.'),
@@ -1831,7 +1831,7 @@ const GRID_TAB = { id: 'grid', name: 'Grid', groups: [
     sl('grswkick', 'Kick surge', 0, 4, 0.01, 0, offOr(times)),
   ] },
   { name: 'Breathing', rows: [
-    { type: 'note', text: 'The grid smoothly gets finer and coarser, growing from the centre.' },
+    { type: 'note', text: 'The grid smoothly gets finer and coarser, growing from the centre.', when: { gron: 'on' } },
     ch('grbmode', 'Breathing', 'off', [['off', 'Off'], ['free', 'Steady breath'], ['beat', 'New size on the beat'], ['kick', 'New size on kicks']]),
     sl('grbamt', 'Range', 0, 3, 0.01, 1, (v) => '×' + Math.pow(2, v).toFixed(1), 'How far it goes each way: ×2 means from half the cells to twice as many.'),
     sl('grbrate', 'Rate', 0.01, 2, 0.01, 0.1, (v) => (1 / v).toFixed(1) + ' s', 'One breath in and out.'),
@@ -1862,14 +1862,14 @@ const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [
       ch('glfreeze', 'Freeze this cut', 'off', [['off', 'Off'], ['on', 'On']], 'Keeps the current cut on screen while you tune the rest.'),
       ch('glsafe', 'Safe flashing', 'on', [['off', 'Off'], ['on', 'On']], 'On: no more than three bright cuts (a white or negative field) a second.')] },
     { name: 'Build', rows: [
-      { type: 'note', text: 'Intensity climbs through stages, so a track can start with just the frame: Frame (crushed and black), then Negative and blue, Slices, Bars, Smear and split, Warp and rainbow, and White at the peak. Each layer opens at its stage and grows to its full chance at the top. Calm stretches also cut less often. The build counts bars at the panel tempo, so set or tap the tempo first.' },
+      { type: 'note', text: 'Intensity climbs through stages, so a track can start with just the frame: Frame (crushed and black), then Negative and blue, Slices, Bars, Smear and split, Warp and rainbow, and White at the peak. Each layer opens at its stage and grows to its full chance at the top. Calm stretches also cut less often. The build counts bars at the panel tempo, so set or tap the tempo first.', when: { glon: 'on' } },
       ch('glbuild', 'Intensity', 'build', [['build', 'Builds up'], ['manual', 'By hand'], ['full', 'Always full']]),
       sl('glint', 'Intensity', 0, 1, 0.01, 0.3, pct, 'By hand: the level to hold. Its LFO button can move it with the music.'),
       sl('glbuildlen', 'Build length', 1, 64, 1, 16, (v) => v.toFixed(0) + (v > 1 ? ' bars' : ' bar'), 'Bars from the frame alone to the peak.'),
       ch('glbuildshape', 'Then', 'drop', [['drop', 'Drop and build again'], ['wave', 'Come back down'], ['hold', 'Stay at the peak']]),
       ch('glbuildsteps', 'Climb', 'steps', [['steps', 'In stages'], ['smooth', 'Smoothly']], 'In stages: each step of the build lands on the bar, so new layers arrive together.'),
       sl('glcalm', 'Calm slowdown', 0, 3, 0.05, 1.5, (v) => v < 0.01 ? 'off' : '÷' + Math.pow(2, v).toFixed(1), 'How much slower cuts come at the bottom of the build. At the peak they run at the full rate.'),
-      { type: 'buttons', buttons: [{ label: 'Restart build', onClick: () => Glitch.restart() }, { label: 'Jump to peak', onClick: () => Glitch.peak() }] }] },
+      { type: 'buttons', when: { glon: 'on' }, buttons: [{ label: 'Restart build', onClick: () => Glitch.restart() }, { label: 'Jump to peak', onClick: () => Glitch.peak() }] }] },
     { name: 'Frame', rows: [
       sl('glw', 'Width', 0.1, 1, 0.01, 0.7, pct), sl('glh', 'Height', 0.1, 1, 0.01, 0.67, pct),
       sl('glx', 'Across', 0, 1, 0.01, 0.52, pct), sl('gly', 'Up', 0, 1, 0.01, 0.49, pct),
@@ -1881,7 +1881,7 @@ const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [
       ch('glslicemode', 'Slices show', 'mix', [['mix', 'Mixed'], ['through', 'The outside'], ['same', 'One crop, repeated'], ['elsewhere', 'Crops from elsewhere']], 'Mixed: each cut picks one. One crop, repeated: every slice is a copy of the same strip of the picture.'),
       sl('glshift', 'Shifted copy', 0, 1, 0.01, 0.2, offOr(pct), 'The chance the picture inside the frame is shifted against the outside.')] },
     { name: 'Treatments', rows: [
-      { type: 'note', text: 'How often each treatment is picked for the inside and the outside of the frame.' },
+      { type: 'note', text: 'How often each treatment is picked for the inside and the outside of the frame.', when: { glon: 'on' } },
       sl('glwsrc', 'Picture as it is', 0, 1, 0.01, 0.3, offOr(pct)), sl('glwcrush', 'Crushed dark', 0, 1, 0.01, 0.9, offOr(pct)),
       sl('glwneg', 'Negative', 0, 1, 0.01, 0.5, offOr(pct)), sl('glwblue', 'Blue', 0, 1, 0.01, 0.5, offOr(pct)),
       sl('glwblack', 'Black', 0, 1, 0.01, 0.8, offOr(pct)), sl('glwwhite', 'White', 0, 1, 0.01, 0.15, offOr(pct)),
@@ -1899,7 +1899,7 @@ const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [
       sl('glstrobe', 'Band strobe', 0, 1, 0.01, 0.3, offOr(pct), 'How often a whole band of bars blinks out together.'), sl('glstroberate', 'Strobe rate', 0.5, 20, 0.1, 6, (v) => v.toFixed(1) + ' /s', 'With Safe flashing on, bands strobe at most three times a second.'),
       sl('glhlines', 'Sideways lines', 0, 1, 0.01, 0.2, offOr(pct), 'The chance a cut adds a few rows stretched sideways beside the frame.')] },
     { name: 'Warp and smear', rows: [
-      { type: 'note', text: 'From the Pixel sort glitches. Each has its own chance per cut.' },
+      { type: 'note', text: 'From the Pixel sort glitches. Each has its own chance per cut.', when: { glon: 'on' } },
       sl('glwarp', 'Warp', 0, 1, 0.01, 0.4, offOr(pct), 'The chance a cut pulls rows out sideways from a centre, past a line, harder the further they go.'),
       ch('glwarpshape', 'Warp shape', 'mix', [['mix', 'Mixed'], ['rows', 'Rows pulled sideways'], ['pinch', 'Pinch / bulge'], ['wave', 'Wave']], 'Rows pulled sideways: the Pixel sort warp, subtle on a land already made of horizontal lines. Pinch / bulge: the picture sucked in or blown out round a point. Wave: a band of rows bent side to side. Mixed: each cut picks one.'),
       ch('glwarpbuild', 'Warp comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']]),
@@ -1910,7 +1910,7 @@ const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [
       sl('glhsl', 'Sideways slices', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut pushes strips of rows left and right.'),
       sl('glhslh', 'Strip height', 2, 80, 1, 18, (v) => v.toFixed(0) + ' px'), sl('glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px')] },
     { name: 'Rainbow', rows: [
-      { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.' },
+      { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.', when: { glon: 'on' } },
       sl('glrb', 'Rainbow', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut turns its glitched parts to spectrum.'), sl('glrbamt', 'Strength', 0, 1, 0.01, 0.8, pct),
       ch('glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
       ch('glrbbuild', 'Rainbow comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']], 'Near the peak: as in Confluence Glitch, it only opens in the top quarter of the build.'),
@@ -1920,7 +1920,7 @@ const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [
       sl('glstip', 'Stipple', 0, 1, 0.01, 0.35, offOr(pct), 'Breaks the picture into specks, like a point scan.'), sl('glblocks', 'Blocks', 0, 1, 0.01, 0.15, offOr(pct), 'The chance a cut breaks parts of the picture into stuck blocks, like a damaged stream.'),
       sl('glgrain', 'Grain', 0, 1, 0.01, 0.15, offOr(pct))] },
     { name: 'Mosaic & panels', rows: [
-      { type: 'note', text: 'Three effects on one uneven grid, rolled again on every cut. Switch each on or off in Effects above.' },
+      { type: 'note', text: 'Three effects on one uneven grid, rolled again on every cut. Switch each on or off in Effects above.', when: { glon: 'on' } },
       sub('Grid'),
       sl('mzcols', 'Columns', 2, 48, 1, 9, (v) => Math.round(v) + '', 'How many columns the grid has. Rows follow, so cells come out roughly square before Unevenness. Low: giant blocks.', { lfo: false }),
       sl('mzuneven', 'Unevenness', 0, 1, 0.01, 0.7, pct, 'At 0 every column and row is the same size. Higher: some become wide slabs and others thin slivers.'),
@@ -2465,6 +2465,153 @@ TABS.forEach((t) => t.groups.forEach((g) => g.rows.forEach((r) => {
   if (r.k && r.k in BASE) r.value = BASE[r.k];
   if (r.colors) r.colors.forEach((c) => { if (c.k in BASE) c.value = BASE[c.k]; });
 })));
+/* SHOWN WHEN (the kit's `when`): a control that can do nothing with the current settings is hidden. Each line: the
+   controls, and when they can do something (v: every value). A colour row goes by its first colour. */
+const WHEN = {};
+const showIf = (keys, fn) => keys.forEach((k) => (WHEN[k] = WHEN[k] || []).push(fn));
+const sonW = (v) => v.son === 'on', glW = (v) => v.glon === 'on', trkW = (v) => v.trk === 'on', grW = (v) => v.gron === 'on';
+const colsW = (v) => v.scount > 0, flashW = (v) => v.scount > 0 && (v.sflash > 0 || v.sflashkick > 0);
+const mzNetW = (v) => { const q = gfxMask(v); return v.glon === 'on' && q.mzpan > 0 && q.mznet > 0; };   // the panel network borrows Tracking's line look
+// sound
+showIf(['ssrc', 'spick', 'sgain', 'sgate', 'stilt', 'ssmooth', 'slay', 'sheightS', 'ssharp', 'skeep', 'swarp', 'sdir', 'shist', 'snow', 'sfut', 'svoice', 'svspray', 'ers', 'erspan', 'erflat', 'erlife'], sonW);
+showIf(['skick', 'sauto'], (v) => sonW(v) && v.ssrc === 'file');
+showIf(['gdrum', 'gbass', 'gmel', 'gpad', 'gsweep'], (v) => sonW(v) && (v.ssrc !== 'file' || !SND.buf));   // Audio file with no file loaded plays the built-in sound
+showIf(['fmr', 'fmarc'], (v) => v.form === 'ring' || v.form === 'tunnel');
+showIf(['fmscale'], (v) => v.form === 'ring' || v.form === 'curtain');
+showIf(['errest', 'erlift', 'erwind', 'erturb', 'erbright', 'ercol'], (v) => sonW(v) && v.erlife > 0);
+showIf(['erturbs'], (v) => sonW(v) && v.erlife > 0 && v.erturb > 0);
+showIf(['ec0'], (v) => sonW(v) && v.erlife > 0 && v.ercol > 0);
+// land: peaks
+showIf(['pkstyle', 'pkjag', 'pkjags', 'pkn', 'pkd', 'pks', 'pkv', 'pke', 'pkb', 'pkglow', 'pkr', 'pkf'], (v) => v.pkh > 0);
+showIf(['pkthr'], (v) => v.pkh > 0 && v.pkstyle === 'crests');
+showIf(['pkw', 'pkc'], (v) => v.pkh > 0 && v.pkstyle === 'cones');
+showIf(['pkrrate', 'pkrclock'], (v) => (v.pkh > 0 && v.pkr > 0) || (colsW(v) && v.sbreath > 0));   // the columns breathe on the same pace and clock
+showIf(['pkfdir', 'pkfspeed', 'pkflen', 'pkfmin', 'pkfkick', 'pkfclock'], (v) => v.pkh > 0 && v.pkf > 0);
+// spikes: streaks and columns
+showIf(['stkbright', 'stkspread', 'stkpts', 'stkh', 'stkthr', 'stkedge', 'stkback', 'stkthin', 'stkfade', 'kstk', 'sff'], (v) => v.stk > 0);
+showIf(['sffdir', 'sffspeed', 'sfflen', 'sffkick', 'sffclock'], (v) => v.stk > 0 && v.sff > 0);
+showIf(['splace', 'sheight', 'swidth', 'svar', 'spts', 'sedge', 'sedgeh', 'sedgew', 'sback', 'sfall', 'sfade', 'staper', 'sjag', 'sbright', 'slit', 'scolor', 'scolamt', 'sflash', 'sflashkick', 'sfoot', 'sbreath', 'scf'], colsW);
+showIf(['screst'], (v) => colsW(v) && v.splace === 'crests');
+showIf(['sflashprob'], (v) => colsW(v) && v.sflash > 0);
+showIf(['sflashgain', 'sflashlen', 'sflashhalo', 'slight', 'sbetween'], flashW);
+showIf(['slightr'], (v) => flashW(v) && (v.slight > 0 || (v.airhaze > 0 && v.aircol > 0)));   // also how far column light reaches in the haze
+showIf(['scfdir', 'scfspeed', 'scflen', 'scfkick', 'scfclock'], (v) => colsW(v) && v.scf > 0);
+showIf(['mres'], (v) => v.mline > 0.005);
+// time & motion (kicks by hand move time too, so the Time settings stay while Kicks is off)
+showIf(['kevery'], (v) => v.kmode === 'on');
+showIf(['ktravel', 'kmleap'], (v) => v.ktime !== 'steady');
+showIf(['kmove', 'kease', 'krest'], (v) => v.ktime === 'jump');
+showIf(['kmorph'], (v) => v.kseedhow === 'morph');
+showIf(['kspike', 'kpeak', 'klift', 'kflash', 'kshake', 'kattack'], (v) => v.khits > 0);
+showIf(['kdecay'], (v) => v.khits > 0 || v.ktime === 'surge');
+showIf(['mddir', 'mdspeed', 'mdvar', 'mdwander', 'mdlife', 'mdclock', 'mdheight', 'mdgust', 'mdgustkick'], (v) => v.mdrift > 0);
+showIf(['mdgustrate'], (v) => v.mdrift > 0 && v.mdgust > 0);
+showIf(['mdgustroll'], (v) => v.mdrift > 0 && (v.mdgust > 0 || v.mdgustkick > 0));
+showIf(['mdgustlen'], (v) => v.mdrift > 0 && v.mdgustkick > 0);
+showIf(['sppts', 'spcrest', 'spspeed', 'spspread', 'spgrav', 'splife', 'spwind', 'spclock', 'spburst'], (v) => v.spray > 0);
+showIf(['spkickpow'], (v) => v.spray > 0 && v.spburst > 0);
+showIf(['mscatdist', 'mscatout', 'mscatspring', 'mscatup'], (v) => v.mscat > 0);
+showIf(['mshimkick', 'mshimclock'], (v) => v.mshim > 0);
+showIf(['wrip', 'wripwhere', 'wripdur', 'wripspeed', 'wripease', 'wripwidth', 'wripwake', 'wripglow', 'wripsize', 'wripjit'], (v) => v.wripon !== 'off');
+showIf(['wripevery'], (v) => v.wripon === 'tempo');
+showIf(['wriprate'], (v) => v.wripon === 'tempo' || v.wripon === 'free');
+showIf(['wscanease', 'wscandir', 'wscanwidth', 'wscanwake', 'wscan', 'wscanglow', 'wscansize', 'wscanjit'], (v) => v.wscanon !== 'off');
+showIf(['wscanevery'], (v) => v.wscanon === 'tempo');
+showIf(['wscanspeed'], (v) => v.wscanon === 'tempo' || v.wscanon === 'free');
+showIf(['wscandur'], (v) => v.wscanon === 'kick');
+showIf(['lflen', 'lfhold', 'lfvar', 'lfclock', 'lfwave', 'lfland', 'lfpeak', 'lfline', 'lfcol', 'lfspray'], (v) => v.lf > 0);
+showIf(['lfwspeed', 'lfwhere'], (v) => v.lf > 0 && v.lfwave > 0);
+showIf(['spkdens', 'spkrate', 'spklen', 'spkshade', 'spkglow', 'spksize', 'spkkick', 'spkclock', 'spkland', 'spkpeak', 'spkcol', 'spkstk', 'spkspray'], (v) => v.spk > 0);
+// light
+showIf(['airground', 'airhug', 'airkey', 'airg'], (v) => v.airhaze > 0);
+showIf(['aircol'], (v) => v.airhaze > 0 && flashW(v));
+// camera
+showIf(['cflyspeed', 'cflyclock', 'cflykick', 'cfroll'], (v) => v.cfly === 'on');
+showIf(['cswayclock'], (v) => v.csway > 0);
+showIf(['ccutevery', 'ccutchance', 'ccutorder', 'ccuthome', 'ccutvar', 'ccutmove', 'ccutdrift'], (v) => v.ccut !== 'off');
+showIf(['ccutwhip'], (v) => v.ccut !== 'off' && v.ccutmove === 'whip');
+showIf(['ccutglitch'], glW);                                          // a cut by hand (C) fires it too
+SHOTS.forEach(([id]) => showIf([shotKey(id)], (v) => v.ccut !== 'off'));
+// tracking
+showIf(['tsrc', 'tpick', 'tcount', 'thold', 'tkick', 'tfollow', 'tstyle', 'tsize', 'topac', 'tlabel', 'tlinks', 'treadout', 'tacquire'], trkW);
+showIf(['tthr', 'tspace'], (v) => trkW(v) && v.tsrc !== 'any');
+showIf(['tshape', 'tdepth'], (v) => trkW(v) && v.tstyle !== 'labels');
+showIf(['tratio'], (v) => trkW(v) && v.tstyle !== 'labels' && v.tshape !== 'square');
+showIf(['tlw'], (v) => trkW(v) && (v.tstyle !== 'labels' || v.tlinks !== 'off'));
+showIf(['tlinkk'], (v) => trkW(v) && v.tlinks === 'nearest');
+showIf(['tlinkreach'], (v) => trkW(v) && v.tlinks !== 'off');
+showIf(['tdash', 'tlinkw', 'tlinkop'], (v) => (trkW(v) && v.tlinks !== 'off') || mzNetW(v));
+showIf(['tcolor'], (v) => trkW(v) || mzNetW(v));
+// post
+showIf(['mbmode', 'mbfade', 'mbsamp', 'mbrest'], (v) => v.mblur === 'on');
+showIf(['mbtime'], (v) => v.mblur === 'on' && v.mbmode === 'time');
+showIf(['mbangle'], (v) => v.mblur === 'on' && v.mbmode === 'angle');
+showIf(['msplitfrom'], (v) => v.msplit > 0);
+showIf(['fbmode', 'fbzoom', 'fbrot', 'fbx', 'fby', 'fbhue', 'fbspread'], (v) => v.fb > 0.001);
+showIf(['dfauto', 'dfband', 'dfmax', 'dfbokeh'], (v) => v.dof > 0);
+showIf(['dffocus'], (v) => v.dof > 0 && v.dfauto === 'off');
+showIf(['dfblades', 'dfrim', 'dfrot'], (v) => v.dof > 0 && v.dfbokeh === 'on');
+showIf(['adaptsp'], (v) => v.adapt > 0);
+showIf(['frefrrad', 'frefrdisp', 'krefr'], (v) => Math.abs(v.frefr) > 0.0005);
+showIf(['fhalthr', 'fhalCol'], (v) => v.fhal > 0);
+showIf(['fstreakthr', 'fstreaklen', 'fstreakang', 'fstreakCol'], (v) => v.fstreak > 0);
+showIf(['fleakang', 'fleakCol'], (v) => v.fleak > 0 || v.fleakbase > 0);
+showIf(['cafringe'], (v) => v.aberr > 0 || v.fsplit > 0 || v.fsplitmo > 0 || Math.abs(v.frefr) > 0.0005);   // it widens every colour fringe
+showIf(['fsplitrad', 'fsplitang'], (v) => v.fsplit > 0 || v.fsplitmo > 0);
+showIf(['stperiod', 'moire', 'stbend', 'stpatch', 'stspeed'], (v) => v.stripes > 0);
+showIf(['bthresh'], (v) => v.glowstyle === 'threshold');
+showIf(['fgrainmove'], (v) => v.fgrain > 0 || v.fspeck > 0 || v.fweave > 0 || v.stripes > 0);
+// grid repeater
+showIf(['grwhen', 'gramt', 'grcols', 'grrowsmode', 'grstagger', 'grgap', 'grshx', 'grshy', 'grrepeat', 'grsqueeze', 'grcompy', 'grrot', 'grflip', 'grout', 'grrshift', 'grrscale', 'grempty', 'grshuffle', 'grwon', 'grscroll', 'grrowgrow', 'grcolgrow', 'grwiden', 'grswell', 'grbmode', 'grrand'], grW);
+showIf(['grcellar'], (v) => grW(v) && v.grrowsmode === 'square');
+showIf(['grrows'], (v) => grW(v) && v.grrowsmode === 'set');
+showIf(['grchance'], (v) => grW(v) && ['glitch', 'kick', 'beat'].includes(v.grwhen));
+showIf(['grevery'], (v) => grW(v) && (v.grwhen === 'kick' || v.grwhen === 'beat'));
+showIf(['grrate'], (v) => grW(v) && v.grwhen === 'random');
+showIf(['grtrans', 'grin', 'grhold', 'grholdvar', 'grout2', 'grreshuf'], (v) => grW(v) && v.grwhen !== 'always');
+showIf(['grrotmode'], (v) => grW(v) && +v.grrot !== 0);
+showIf(['grwdir', 'grwshape', 'grwlen', 'grwrot', 'grwshift', 'grwsq', 'grwsize', 'grwspeed', 'grwclock', 'grwkick'], (v) => grW(v) && v.grwon === 'on');
+showIf(['grscpat', 'grscspeed', 'grsccarry', 'grscclock', 'grsckick'], (v) => grW(v) && v.grscroll !== 'off');
+showIf(['grswamt', 'grswn', 'grswspeed', 'grswclock', 'grswkick'], (v) => grW(v) && v.grswell !== 'off');
+showIf(['grbamt'], (v) => grW(v) && v.grbmode !== 'off');
+showIf(['grbrate'], (v) => grW(v) && v.grbmode === 'free');
+showIf(['grbevery'], (v) => grW(v) && v.grbmode === 'beat');
+showIf(['grbglide'], (v) => grW(v) && (v.grbmode === 'beat' || v.grbmode === 'kick'));
+showIf(['grspeed', 'grclock', 'grkick'], (v) => grW(v) && v.grrand > 0);
+// datamosh
+showIf(['dmwhen', 'dmamt', 'dmgain', 'dmres', 'dmrefresh', 'dmstick', 'dmblock'], (v) => v.dmon === 'on');
+showIf(['dmevery'], (v) => v.dmon === 'on' && v.dmwhen === 'kick');
+showIf(['dmlen', 'dmfade'], (v) => v.dmon === 'on' && v.dmwhen !== 'always');
+// glitch: nothing in it draws while Glitch is off, and a switched-off effect (Effects) hides its own settings
+showIf(['glamt', 'glsync', 'glrate', 'glhold', 'glfreeze', 'glsafe', 'glbuild', 'glcalm', 'glw', 'glh', 'glx', 'gly', 'gljit', 'glwsrc', 'gldeep'], glW);
+showIf(['glevery'], (v) => glW(v) && v.glsync === 'beat');
+showIf(['glkickn', 'glkickrest'], (v) => glW(v) && v.glsync === 'kick');
+showIf(['glkicktail'], (v) => glW(v) && v.glsync === 'kick' && v.glkickrest === 'clean');
+showIf(['glint'], (v) => glW(v) && v.glbuild === 'manual');
+showIf(['glbuildlen', 'glbuildshape', 'glbuildsteps'], (v) => glW(v) && v.glbuild === 'build');
+showIf(['glslices', 'glslicemode'], (v) => glW(v) && v.glsplit > 0);
+showIf(['glbandwhere', 'glbandw', 'glcolmin', 'glcolmax', 'glbarbright', 'glbartint', 'glflick', 'glstrobe'], (v) => glW(v) && (v.glstretch > 0 || v.glwbars > 0));
+showIf(['glflickrate'], (v) => glW(v) && v.glflick > 0);
+showIf(['glstroberate'], (v) => glW(v) && v.glstrobe > 0);
+showIf(['glwarpamt', 'glwarpwob', 'glwarpbend', 'glwarpshape', 'glwarpbuild'], (v) => glW(v) && v.glwarp > 0);
+showIf(['glsmearpx', 'glghost'], (v) => glW(v) && v.glsmear > 0);
+showIf(['glghostd'], (v) => glW(v) && v.glsmear > 0 && v.glghost > 0);
+showIf(['glcsplitpx'], (v) => glW(v) && v.glcsplit > 0);
+showIf(['glhslh', 'glhslpx'], (v) => glW(v) && v.glhsl > 0);
+showIf(['glrbamt', 'glrbbands', 'glrbdither', 'glrbspeed', 'glrbbuild', 'glrbdark', 'glrbon'], (v) => glW(v) && v.glrb > 0);
+showIf(['glcrush'], (v) => glW(v) && v.glwcrush > 0);
+showIf(['glneg'], (v) => glW(v) && v.glwneg > 0);
+showIf(['mzcols', 'mzuneven', 'mzgrid'], (v) => { const q = gfxMask(v); return glW(v) && (q.mzmos > 0 || q.mzpan > 0); });
+showIf(['mzfollow'], (v) => { const q = gfxMask(v); return glW(v) && (q.mzpan > 0 || (q.mzmos > 0 && (q.mzsub > 0 || q.mzcover < 1))); });
+showIf(['mzcover', 'mzsub', 'mzout', 'mzlift'], (v) => glW(v) && gfxMask(v).mzmos > 0);
+showIf(['mzdepth', 'mzsplit', 'mzsubdir'], (v) => { const q = gfxMask(v); return glW(v) && q.mzmos > 0 && q.mzsub > 0; });
+showIf(['mzpn', 'mzbias', 'mzplen', 'mzneg', 'mzdim', 'mznet'], (v) => glW(v) && gfxMask(v).mzpan > 0);
+showIf(['mzlk', 'mzoff'], mzNetW);
+GFX.forEach(([id, , , keys]) => { showIf([gfxKey(id)], glW); showIf(keys, (v) => glW(v) && v[gfxKey(id)] !== 'off'); });
+TABS.forEach((t) => t.groups.forEach((g) => g.rows.forEach((r) => {
+  const k = r.k || (r.colors && r.colors[0].k), fns = k && WHEN[k];
+  if (fns && !r.when) r.when = (v) => fns.every((f) => f(v));
+})));
 const PRESETS = [
   { name: 'Clean slate', desc: 'Everything at 0 or off: the sound as a plain, still-lit land of dots with no voice and no dust. Build up from here.', values: Object.assign({}, CLEAN, { swarp: 0, skeep: 0, svoice: 0, svspray: 0, erlife: 0, erflat: 0, ercol: 0, sfut: 0.2, msmear: 0, msplit: 0, airhaze: 0, dof: 0 }) },
   { name: 'Land', desc: 'Pitch across, time into the distance. Sound is born at the line in front of you, throws spray and columns while it is new, and erodes into drifting dust as it recedes.', values: {} },
@@ -2517,7 +2664,7 @@ function moshNow() { if (P.dmon !== 'on') panel.set('dmon', 'on'); dmTrigger(); 
 function gridNow() { if (P.gron !== 'on') panel.set('gron', 'on'); gridIn(); }
 
 const panel = Confluence.createPanel({
-  storageKey: 'confluence-spectrogram-ds-1', title: 'Confluence Spectrogram', exportName: 'confluence-spectrogram', start: innerWidth < 820 ? 'closed' : 'open', statusGroup: 'Quality', tempo: 96, tabs: TABS, presets: PRESETS, lfoTab: 'tm',
+  storageKey: 'confluence-spectrogram-ds-1', title: 'Confluence Spectrogram', exportName: 'confluence-spectrogram', start: innerWidth < 820 ? 'closed' : 'open', statusGroup: 'Quality', tempo: 96, tabs: TABS, presets: PRESETS, lfoTab: 'tm', areas: { events: ['g:Kicks'] },
   migrate: (v) => {
     if (!('wripon' in v) && 'wrip' in v) v.wripon = v.wrip > 0 ? 'kick' : 'off';
     if (!('wscanon' in v) && 'wscan' in v) { v.wscanon = v.wscan > 0 ? 'tempo' : 'off'; v.wscan = v.wscan > 0 ? v.wscan : 0.6; }
@@ -2580,196 +2727,8 @@ const S = {
   yaw: 0, pitch: 0, zoom: 1, ripO: [0, 0], lastYaw: 0, lastPitch: 0, adSwap: false,
 };
 
-/* ---- show only what is active: a control that can't do anything with the current settings is hidden.
-   Each entry: the controls, and when they matter. Sub-headings with nothing left under them hide too. ---- */
-const kicksOn = (p) => p.kmode === 'on';
-const RULES = [
-  // mosaic and panels
-  [['mzcols', 'mzuneven', 'mzgrid', 'mzmos', 'mzpan'], (p) => p.glon === 'on'],
-  [['mzfollow'], (p) => p.glon === 'on' && (p.mzpan > 0 || (p.mzmos > 0 && (p.mzsub > 0 || p.mzcover < 1)))],
-  [['mzcover', 'mzsub', 'mzout', 'mzlift'], (p) => p.glon === 'on' && p.mzmos > 0],
-  [['mzdepth', 'mzsplit', 'mzsubdir'], (p) => p.glon === 'on' && p.mzmos > 0 && p.mzsub > 0],
-  [['mzpn', 'mzbias', 'mzplen', 'mzneg', 'mzdim', 'mznet'], (p) => p.glon === 'on' && p.mzpan > 0],
-  [['mzlk', 'mzoff'], (p) => p.glon === 'on' && p.mzpan > 0 && p.mznet > 0],
-  // sound
-  [['ssrc', 'skick', 'spick', 'sgain', 'sgate', 'stilt', 'ssmooth', 'form', 'slay', 'sheightS', 'ssharp', 'skeep', 'swarp', 'sdir', 'shist', 'snow', 'sfut', 'svoice', 'svspray', 'ers', 'erspan', 'erflat', 'erlife'], (p) => p.son === 'on'],
-  [['svol', 'sauto'], (p) => p.son === 'on' && p.ssrc === 'file'],
-  [['gdrum', 'gbass', 'gmel', 'gpad', 'gsweep'], (p) => p.son === 'on' && p.ssrc === 'gen'],
-  [['fmr', 'fmarc'], (p) => p.form === 'ring' || p.form === 'tunnel'],
-  [['fmscale'], (p) => p.form === 'ring' || p.form === 'curtain'],
-  [['errest', 'erlift', 'erwind', 'erturb', 'erbright', 'ercol'], (p) => p.son === 'on' && p.erlife > 0],
-  [['erturbs'], (p) => p.son === 'on' && p.erlife > 0 && p.erturb > 0],
-  // land and peaks
-  [['pkthr'], (p) => p.pkh > 0 && p.pkstyle === 'crests'],
-  [['pkstyle', 'pkjag', 'pkjags', 'pkn', 'pkd', 'pks', 'pkv', 'pke', 'pkb', 'pkglow', 'pksteep', 'pkr', 'pkf'], (p) => p.pkh > 0],
-  [['pkw', 'pkc'], (p) => p.pkh > 0 && p.pkstyle === 'cones'],
-  [['pkrrate', 'pkrclock'], (p) => p.pkh > 0 && p.pkr > 0],
-  [['pkfdir', 'pkfspeed', 'pkflen', 'pkfmin', 'pkfkick', 'pkfclock'], (p) => p.pkh > 0 && p.pkf > 0],
-  // streaks and columns
-  [['stkbright', 'stkspread', 'stkpts', 'stkh', 'stkthr', 'stkedge', 'stkback', 'stkthin', 'stkfade', 'kstk', 'sff'], (p) => p.stk > 0],
-  [['sffdir', 'sffspeed', 'sfflen', 'sffkick', 'sffclock'], (p) => p.stk > 0 && p.sff > 0],
-  [['sflashprob'], (p) => p.scount > 0 && p.sflash > 0],
-  [['sflashgain', 'sflashlen', 'sflashhalo', 'slight', 'sbetween'], (p) => p.scount > 0 && (p.sflash > 0 || p.sflashkick > 0)],
-  [['slightr'], (p) => p.scount > 0 && (p.sflash > 0 || p.sflashkick > 0) && p.slight > 0],
-  [['slit', 'scolamt', 'sflash', 'sflashkick', 'sfoot'], (p) => p.scount > 0],
-  [['splace', 'sheight', 'swidth', 'svar', 'spts', 'sedge', 'sedgeh', 'sedgew', 'sback', 'sfall', 'sfade', 'staper', 'sjag', 'sbright', 'sbreath', 'scf'], (p) => p.scount > 0],
-  [['screst'], (p) => p.scount > 0 && p.splace === 'crests'],
-  [['scfdir', 'scfspeed', 'scflen', 'scfkick', 'scfclock'], (p) => p.scount > 0 && p.scf > 0],
-  [['mres'], (p) => p.mline > 0.005],
-  // time & motion
-  [['krest'], (p) => kicksOn(p) && p.ktime === 'jump'],
-  [['kevery', 'ktime'], kicksOn],
-  [['ktravel', 'kmleap'], (p) => kicksOn(p) && p.ktime !== 'steady'],
-  [['kmove', 'kease'], (p) => kicksOn(p) && p.ktime === 'jump'],
-  [['kseedhow', 'kspikeseed'], (p) => +p.kseed > 0],
-  [['kmorph'], (p) => +p.kseed > 0 && p.kseedhow === 'morph'],
-  [['kspike', 'kpeak', 'klift', 'kflash', 'kshake', 'kattack', 'kdecay'], (p) => p.khits > 0],
-  [['mddir', 'mdspeed', 'mdvar', 'mdwander', 'mdlife', 'mdclock', 'mdheight', 'mdgust', 'mdgustkick'], (p) => p.mdrift > 0],
-  [['mdgustrate', 'mdgustroll'], (p) => p.mdrift > 0 && p.mdgust > 0],
-  [['mdgustlen'], (p) => p.mdrift > 0 && p.mdgustkick > 0],
-  [['sppts', 'spcrest', 'spspeed', 'spspread', 'spgrav', 'splife', 'spwind', 'spclock', 'spburst'], (p) => p.spray > 0],
-  [['spkickpow'], (p) => p.spray > 0 && p.spburst > 0],
-  [['mscatdist', 'mscatout', 'mscatspring', 'mscatup'], (p) => p.mscat > 0],
-  [['mshimkick', 'mshimclock'], (p) => p.mshim > 0],
-  [['wrip', 'wripwhere', 'wripdur', 'wripspeed', 'wripease', 'wripwidth', 'wripwake', 'wripglow', 'wripsize', 'wripjit'], (p) => p.wripon !== 'off'],
-  [['wripevery'], (p) => p.wripon === 'tempo'],
-  [['wriprate'], (p) => p.wripon === 'tempo' || p.wripon === 'free'],
-  [['wscanease', 'wscandir', 'wscanwidth', 'wscanwake', 'wscan', 'wscanglow', 'wscansize', 'wscanjit'], (p) => p.wscanon !== 'off'],
-  [['wscanevery'], (p) => p.wscanon === 'tempo'],
-  [['wscanspeed'], (p) => p.wscanon === 'tempo' || p.wscanon === 'free'],
-  [['wscandur'], (p) => p.wscanon === 'kick'],
-  [['lflen', 'lfhold', 'lfvar', 'lfclock', 'lfwave', 'lfland', 'lfpeak', 'lfline', 'lfcol', 'lfspray'], (p) => p.lf > 0],
-  [['lfwspeed', 'lfwhere'], (p) => p.lf > 0 && p.lfwave > 0],
-  [['spkdens', 'spkrate', 'spklen', 'spkshade', 'spkglow', 'spksize', 'spkkick', 'spkclock', 'spkland', 'spkpeak', 'spkcol', 'spkspray'], (p) => p.spk > 0],
-  // camera
-  [['cflyspeed', 'cflyclock', 'cflykick', 'cfroll'], (p) => p.cfly === 'on'],
-  [['cswayclock'], (p) => p.csway > 0],
-  // network
-  // post
-  [['tsrc', 'tpick', 'tcount', 'thold', 'tkick', 'tfollow', 'tstyle', 'tlabel', 'treadout', 'tacquire', 'topac', 'tlinks'], (p) => p.trk === 'on'],
-  [['tthr', 'tspace'], (p) => p.trk === 'on' && p.tsrc !== 'any'],
-  [['tshape', 'tsize', 'tdepth', 'tlw'], (p) => p.trk === 'on' && p.tstyle !== 'labels'],
-  [['tratio'], (p) => p.trk === 'on' && p.tstyle !== 'labels' && p.tshape !== 'square'],
-  [['tlinkk'], (p) => p.trk === 'on' && p.tlinks === 'nearest'],
-  [['tlinkreach', 'tdash', 'tlinkw', 'tlinkop'], (p) => p.trk === 'on' && p.tlinks !== 'off'],
-  [['airground', 'airhug', 'airkey', 'airg'], (p) => p.airhaze > 0],
-  [['aircol'], (p) => p.airhaze > 0 && p.scount > 0 && (p.sflash > 0 || p.sflashkick > 0)],
-  [['mbmode', 'mbsamp', 'mbrest'], (p) => p.mblur === 'on'],
-  [['mbtime', 'mbfade'], (p) => p.mblur === 'on' && p.mbmode === 'time'],
-  [['mbangle'], (p) => p.mblur === 'on' && p.mbmode === 'angle'],
-  [['msplitfrom'], (p) => p.msplit > 0],
-  [['fbmode', 'fbzoom', 'fbrot', 'fbx', 'fby', 'fbhue', 'fbspread'], (p) => p.fb > 0.001],
-  [['dfauto', 'dfband', 'dfmax', 'dfbokeh'], (p) => p.dof > 0],
-  [['dffocus'], (p) => p.dof > 0 && p.dfauto === 'off'],
-  [['dfblades', 'dfrim', 'dfrot'], (p) => p.dof > 0 && p.dfbokeh === 'on'],
-  [['adaptsp'], (p) => p.adapt > 0],
-  [['frefrrad', 'frefrdisp', 'krefr'], (p) => Math.abs(p.frefr) > 0.0005],
-  [['fhalthr'], (p) => p.fhal > 0],
-  [['fstreakthr', 'fstreaklen', 'fstreakang'], (p) => p.fstreak > 0],
-  [['fleakang'], (p) => p.fleak > 0 || p.fleakbase > 0],
-  [['cafringe'], (p) => p.aberr > 0],
-  [['fsplitrad', 'fsplitang'], (p) => p.fsplit > 0 || p.fsplitmo > 0],
-  [['stperiod', 'moire', 'stbend', 'stpatch', 'stspeed'], (p) => p.stripes > 0],
-  [['bthresh'], (p) => p.glowstyle === 'threshold'],
-  // grid repeater
-  [['gramt', 'grcols', 'grrowsmode', 'grstagger', 'grgap', 'grshx', 'grshy', 'grrepeat', 'grsqueeze', 'grcompy', 'grrot', 'grflip', 'grout', 'grrshift', 'grrscale', 'grempty', 'grshuffle', 'grrand'], (p) => p.gron === 'on'],
-  [['grcellar'], (p) => p.gron === 'on' && p.grrowsmode === 'square'],
-  [['grwon', 'grscroll', 'grbmode'], (p) => p.gron === 'on'],
-  [['grwdir', 'grwshape', 'grwlen', 'grwrot', 'grwshift', 'grwsq', 'grwsize', 'grwspeed', 'grwclock', 'grwkick'], (p) => p.gron === 'on' && p.grwon === 'on'],
-  [['grscpat', 'grscspeed', 'grsccarry', 'grscclock', 'grsckick'], (p) => p.gron === 'on' && p.grscroll !== 'off'],
-  [['grrowgrow', 'grcolgrow', 'grwiden', 'grswell'], (p) => p.gron === 'on'],
-  [['grwhen'], (p) => p.gron === 'on'],
-  [['grchance'], (p) => p.gron === 'on' && ['glitch', 'kick', 'beat'].includes(p.grwhen)],
-  [['grevery'], (p) => p.gron === 'on' && (p.grwhen === 'kick' || p.grwhen === 'beat')],
-  [['grrate'], (p) => p.gron === 'on' && p.grwhen === 'random'],
-  [['grtrans', 'grin', 'grhold', 'grholdvar', 'grout2', 'grreshuf'], (p) => p.gron === 'on' && p.grwhen !== 'always'],
-  [['grswamt', 'grswn', 'grswspeed', 'grswclock', 'grswkick'], (p) => p.gron === 'on' && p.grswell !== 'off'],
-  [['grbamt'], (p) => p.gron === 'on' && p.grbmode !== 'off'],
-  [['grbrate'], (p) => p.gron === 'on' && p.grbmode === 'free'],
-  [['grbevery'], (p) => p.gron === 'on' && p.grbmode === 'beat'],
-  [['grbglide'], (p) => p.gron === 'on' && (p.grbmode === 'beat' || p.grbmode === 'kick')],
-  [['grrows'], (p) => p.gron === 'on' && p.grrowsmode === 'set'],
-  [['grrotmode'], (p) => p.gron === 'on' && p.grrot !== 0],
-  [['grspeed', 'grclock', 'grkick'], (p) => p.gron === 'on' && p.grrand > 0],
-  // camera cuts and datamosh
-  [['ccutevery', 'ccutchance', 'ccutorder', 'ccuthome', 'ccutvar', 'ccutmove', 'ccutdrift', 'ccutglitch'], (p) => p.ccut !== 'off'],
-  [['ccutwhip'], (p) => p.ccut !== 'off' && p.ccutmove === 'whip'],
-  [['dmwhen', 'dmamt', 'dmgain', 'dmres', 'dmrefresh', 'dmstick', 'dmblock'], (p) => p.dmon === 'on'],
-  [['dmevery'], (p) => p.dmon === 'on' && p.dmwhen === 'kick'],
-  [['dmlen', 'dmfade'], (p) => p.dmon === 'on' && p.dmwhen !== 'always'],
-  // glitch
-  [['glamt', 'glsync', 'glrate', 'glhold', 'glfreeze', 'glsafe', 'glbuild', 'glcalm'], (p) => p.glon === 'on'],
-  [['glevery'], (p) => p.glon === 'on' && p.glsync === 'beat'],
-  [['glkickn', 'glkickrest'], (p) => p.glon === 'on' && p.glsync === 'kick'],
-  [['glkicktail'], (p) => p.glon === 'on' && p.glsync === 'kick' && p.glkickrest === 'clean'],
-  [['glint'], (p) => p.glon === 'on' && p.glbuild === 'manual'],
-  [['glbuildlen', 'glbuildshape', 'glbuildsteps'], (p) => p.glon === 'on' && p.glbuild === 'build'],
-  [['glslices', 'glslicemode'], (p) => p.glon === 'on' && p.glsplit > 0],
-  [['glbandwhere', 'glbandw', 'glcolmin', 'glcolmax', 'glbarbright', 'glbartint', 'glflick', 'glstrobe'], (p) => p.glon === 'on' && (p.glstretch > 0 || p.glwbars > 0)],
-  [['glflickrate'], (p) => p.glon === 'on' && p.glflick > 0],
-  [['glstroberate'], (p) => p.glon === 'on' && p.glstrobe > 0],
-  [['glwarpamt', 'glwarpwob', 'glwarpbend', 'glwarpshape', 'glwarpbuild'], (p) => p.glon === 'on' && p.glwarp > 0],
-  [['glsmearpx', 'glghost'], (p) => p.glon === 'on' && p.glsmear > 0],
-  [['glghostd'], (p) => p.glon === 'on' && p.glsmear > 0 && p.glghost > 0],
-  [['glcsplitpx'], (p) => p.glon === 'on' && p.glcsplit > 0],
-  [['glhslh', 'glhslpx'], (p) => p.glon === 'on' && p.glhsl > 0],
-  [['glrbamt', 'glrbbands', 'glrbdither', 'glrbspeed', 'glrbbuild', 'glrbdark', 'glrbon'], (p) => p.glon === 'on' && p.glrb > 0],
-  [['glcrush'], (p) => p.glon === 'on' && p.glwcrush > 0],
-  [['glneg'], (p) => p.glon === 'on' && p.glwneg > 0],
-  [['fgrainmove'], (p) => p.fgrain > 0 || p.fweave > 0 || p.stripes > 0],
-];
-const SWATCH_RULES = { Fresh: (p) => p.son === 'on' && p.erlife > 0 && p.ercol > 0, 'Tracking colour': (p) => p.trk === 'on', 'Column colour': (p) => p.scount > 0, Halation: (p) => p.fhal > 0, Streaks: (p) => p.fstreak > 0, Leak: (p) => p.fleak > 0 || p.fleakbase > 0 };
-/* Controls that do nothing right now stay out of the way, so the panel stays short. Never while searching or in edit mode,
-   and never with "Show every control" (More menu). */
-let showAll = false, visQueued = false;
-{ const st = document.createElement('style'); st.textContent = '.ctl-panel .x-off { display: none !important; }'; document.head.appendChild(st); }
-function updateVisibility() {
-  visQueued = false;
-  const root = panel.element, all = showAll || root.classList.contains('ctl-searching') || root.classList.contains('ctl-editing');
-  const hide = new Set();
-  if (!all) {
-    for (const [keys, fn] of RULES) if (!fn(P)) keys.forEach((k) => hide.add(k));
-    for (const [id, , , keys] of GFX) if (P[gfxKey(id)] === 'off') keys.forEach((k) => hide.add(k));   // a switched-off glitch effect hides its settings
-    if (P.glon !== 'on') GFX.forEach(([id]) => hide.add(gfxKey(id)));
-    if (P.ccut === 'off') SHOTS.forEach(([id]) => hide.add(shotKey(id)));
-  }
-  root.querySelectorAll('.ctl-row[data-k]').forEach((row) => row.classList.toggle('x-off', hide.has(row.dataset.k)));
-  root.querySelectorAll('.ctl-swatches').forEach((sw) => {
-    const lbl = sw.querySelector('span') && sw.querySelector('span').textContent, fn = SWATCH_RULES[lbl];
-    sw.classList.toggle('x-off', !all && !!fn && !fn(P));
-  });
-  root.querySelectorAll('.ctl-inner').forEach((inner) => {             // a knob grid or a section with nothing left in it goes too
-    let band = null, any = false;
-    const close = () => { if (band) band.classList.toggle('x-off', !all && !any); };
-    for (const el of inner.children) {
-      if (el.classList.contains('ctl-kline')) { close(); band = el; any = false; continue; }
-      if (el.classList.contains('ctl-knobs')) {
-        const live = [...el.children].some((c) => c.classList.contains('ctl-krow') && !c.classList.contains('x-off'));
-        el.classList.toggle('x-off', !all && !live);
-        if (live) any = true;
-        continue;
-      }
-      if (!el.classList.contains('x-off') && !el.classList.contains('ctl-note')) any = true;
-    }
-    close();
-  });
-}
-const queueVisibility = () => { if (!visQueued) { visQueued = true; requestAnimationFrame(updateVisibility); } };
-panel.on('change', queueVisibility); panel.on('preset', queueVisibility);
+/* Which controls show is set by `when` on the rows (see WHEN above); the kit hides the rest. */
 panel.on('preset', (name) => { CAMH.preset = name; });
-new MutationObserver(queueVisibility).observe(panel.element, { attributes: true, attributeFilter: ['class'] });   // search and edit mode
-updateVisibility();
-/* Show every control: an item in the More menu */
-{
-  const btn = panel.element.querySelector('.ctl-keys'), pop = panel.element.querySelector('.ctl-keys-pop');
-  btn.addEventListener('click', () => {
-    const menu = pop.querySelector('.ctl-menu'); if (!menu || pop.hidden) return;
-    const b = document.createElement('button'); b.className = 'ctl-mitem';
-    b.innerHTML = '<span>' + (showAll ? 'Hide controls that do nothing now' : 'Show every control') + '</span>';
-    b.addEventListener('click', () => { showAll = !showAll; updateVisibility(); btn.click(); });
-    menu.appendChild(b);
-  });
-}
 
 const FPS = { avg: 60, shown: -9 };
 function fpsFrame(dt) {

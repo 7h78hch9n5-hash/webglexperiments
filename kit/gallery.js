@@ -35,13 +35,20 @@
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
+    // [surface] the frame rate on the bar opens the Quality group, when the page has one and names no other
+    if (!opt.statusGroup) {
+      var hasQ = function (x) { return Array.isArray(x) && x.some(function (t) { return t && ((t.name === 'Quality' && t.rows) || hasQ(t.groups)); }); };
+      if (hasQ(opt.tabs) || hasQ(opt.groups)) opt.statusGroup = 'Quality';
+    }
     var panel = create(opt);
 
     var shown = 0, last = performance.now();
+    // [surface] the panel floats with a margin and its tab rail beside it: count those too
+    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
     panel.inset = function () {
       var now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
       last = now;
-      var target = (!clean && panel.isOpen() && innerWidth >= 820) ? panel.element.offsetWidth : 0;
+      var target = (!clean && panel.isOpen() && innerWidth >= 820) ? railed(panel.element) : 0;
       // ~320ms glide, matching the bar's re-centring
       shown += (target - shown) * (1 - Math.exp(-dt * 12));
       if (Math.abs(target - shown) < 0.5) shown = target;

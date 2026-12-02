@@ -283,6 +283,7 @@
     if (state.q) p.set('q', state.q);
     if (state.tags.size) p.set('tags', [...state.tags].join(','));
     if (state.sort !== 'newest') p.set('sort', state.sort);
+    if (/[?&]theme\b/.test(location.search)) p.set('theme', '');   // [surface] keep the theme editor on
     const qs = p.toString();
     history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
   }
@@ -409,7 +410,7 @@
     setTimeout(() => { if (!els.viewer.classList.contains('open')) els.viewer.querySelector('iframe')?.remove(); }, 260);
   }
   function route() {
-    const m = location.hash.match(/^#\/(.+?)(?:@v(\d+))?$/);
+    const m = location.hash.match(/^#\/([^?&@]+)(?:@v(\d+))?/);   // [surface] ignore ?theme typed after the slug
     if (m) openViewer(decodeURIComponent(m[1]), false, m[2] ? Number(m[2]) : null);
     else closeViewer(true);
   }

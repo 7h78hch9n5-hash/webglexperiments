@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build cfbbf30f42). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 2255ff9285). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -65,6 +65,30 @@
 const CHEVRON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
 const ICON_EXPAND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l4 4 4-4M8 15l4 4 4-4"/></svg>';
 const ICON_COLLAPSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l4-4 4 4M8 19l4-4 4 4"/></svg>';
+/* [surface] choices named after a shape show the shape (only when the control is called Shape) */
+const SHAPE_SVG = {
+  disc: '<circle cx="8" cy="8" r="5" fill="currentColor"/>',
+  ball: '<circle cx="8" cy="8" r="5" fill="currentColor"/>',
+  ring: '<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  shell: '<circle cx="8" cy="8" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  cross: '<path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  diamond: '<path d="M8 2.5 13.5 8 8 13.5 2.5 8z" fill="currentColor"/>',
+  square: '<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>',
+  squares: '<rect x="3.5" y="3.5" width="9" height="9" rx="1" fill="currentColor"/>',
+  rectangles: '<rect x="2" y="5" width="12" height="6" rx="1" fill="currentColor"/>',
+  both: '<rect x="1.5" y="4.5" width="6" height="6" rx="1" fill="currentColor"/><rect x="9" y="6" width="6" height="4" rx="1" fill="currentColor"/>',
+  slab: '<rect x="2" y="6" width="12" height="4" rx="1" fill="currentColor"/>',
+  star: '<path d="M8 2.2l1.75 3.6 3.95.55-2.86 2.78.68 3.94L8 11.2l-3.52 1.87.68-3.94L2.3 6.35l3.95-.55z" fill="currentColor"/>',
+  smooth: '<path d="M1.5 8c1.6-4.5 3.4-4.5 5 0s3.4 4.5 5 0 2.4-3 3-2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  pulse: '<path d="M1.5 11h3V5h2v6h3V5h2v6h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>',
+  steps: '<path d="M1.5 12h3.5V8.5h3.5V5h3.5V3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>',
+  sweep: '<path d="M1.5 12 7 4v8l5.5-8v8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>'
+};
+const SHAPE_GLYPH = (name, label) => {
+  if (!/shape/i.test(String(label || ''))) return null;
+  const k = String(name || '').trim().toLowerCase(), d = SHAPE_SVG[k];
+  return d ? '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' + d + '</svg>' : null;
+};
 const ICON_KEYS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M6.5 14.5h11"/></svg>';
 const ICON_UNDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 const ICON_REDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
@@ -73,6 +97,16 @@ const ICON_EXPORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ICON_IMPORT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V5M8 8.5l4-4 4 4M5 19h14"/></svg>';
 const ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="10" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
 const ICON_MORE = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>';
+/* [surface] the rail: an icon for each kind of tab, else two letters of its name */
+const WAVE_SM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9c2 0 2 3 4 3s2-3 4-3 2 3 4 3 2-3 4-3 2 3 4 3"/><path d="M2 16c2 0 2 3 4 3s2-3 4-3 2 3 4 3 2-3 4-3 2 3 4 3"/></svg>';
+function railIcon(id, name) {
+  const t = (id + ' ' + name).toLowerCase();
+  if (id === '__scenes') return 'scenes';
+  const m = [['presets', /preset/], ['sliders', /scene|macro|shape/], ['motion', /motion|lfo|time|tempo/], ['render', /render|export/], ['glitch', /glitch|cfx|fx\b/],
+    ['tracker', /track/], ['camera', /camera|view/], ['light', /light|glow|bloom/], ['colour', /colou?r|tone|palette/], ['sound', /sound|audio/]];
+  for (const [k, re] of m) if (re.test(t)) return k;
+  return '';
+}
 const ICON_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M15.2 15.2 20 20"/></svg>';
 const ICON_CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 19.4 7.8v8.4L12 20.4 4.6 16.2V7.8z"/><path d="M4.6 7.8 12 12l7.4-4.2M12 12v8.4"/></svg>';
 const ICON_RESAVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></svg>';
@@ -235,11 +269,13 @@ function createPanel(spec) {
     return o;
   }
   function emit(name, a, b2) { listeners[name].forEach(fn => fn(a, b2)); }
+  const WHEN_KEYS = new Set(); let whenAll = false;          // [surface] the values that some row's `when` looks at
   function fire(k, v) {
     if (defs[k] && defs[k].onChange) defs[k].onChange(v, k);
     if (opt.onChange) opt.onChange(k, v, defs[k]);
     emit('change', k, v);
     if (SC.mac && k in SC.mac) macroFire(k, v);            // a macro turns its knobs
+    if ((whenAll || WHEN_KEYS.has(k)) && !whenQ) whenQ = requestAnimationFrame(() => applyWhen());   // [surface] rows that depend on it
   }
 
   /* ------------------------------------------------------------ shell -- */
@@ -247,7 +283,7 @@ function createPanel(spec) {
   root.setAttribute('aria-label', opt.title);
   root.innerHTML =
     '<div class="ctl-grip" role="button" tabindex="0" aria-label="Collapse panel"><i></i></div>' +
-    '<div class="ctl-head">' +
+    '<div class="ctl-head"><span class="ctl-htitle"><b></b><small></small></span>' +   // [surface] the experiment's name, and a line under it
     '<button class="ctl-icon ctl-undo" aria-label="Undo" disabled>' + ICON_UNDO + '</button>' +
     '<button class="ctl-icon ctl-redo" aria-label="Redo" disabled>' + ICON_REDO + '</button>' +
     '<button class="ctl-icon ctl-histbtn" aria-label="History" title="History" aria-expanded="false">' + ICON_HIST + '</button>' +
@@ -256,7 +292,7 @@ function createPanel(spec) {
     '<button class="ctl-icon ctl-keys" aria-label="More: edit the panel" title="More" aria-expanded="false">' + ICON_MORE + '</button>' +
     '<button class="ctl-icon ctl-fold" aria-label="Expand all groups">' + ICON_EXPAND + '</button>' +
     '<button class="ctl-icon ctl-hide" aria-label="Hide panel">' + ICON_HIDE + '</button><div class="ctl-toast" role="status" aria-live="polite"></div></div>' +
-    '<div class="ctl-find" role="search" hidden>' + ICON_SEARCH + '<input type="text" placeholder="Search parameters" aria-label="Search parameters" autocomplete="off" spellcheck="false">' +
+    '<div class="ctl-find" role="search">' + ICON_SEARCH + '<input type="text" placeholder="Search parameters" aria-label="Search parameters" autocomplete="off" spellcheck="false">' +
       '<span class="ctl-fcount" aria-live="polite"></span><button class="ctl-icon ctl-fx" aria-label="Close search">' + ICON_HIDE + '</button></div>' +
     '<div class="ctl-estrip" hidden><p class="ctl-ehint">Drag a tab, a group or a control to move it. Click one to rename it or leave a note for Claude.</p><div class="ctl-btns">' +
       '<button data-e="group">+ Group</button><button data-e="note">Note</button><button data-e="export">Export</button><button data-e="copy">Copy</button>' +
@@ -268,11 +304,51 @@ function createPanel(spec) {
     '<div class="ctl-body"></div>' +
     '<div class="ctl-keysfoot" aria-label="Shortcuts"></div>' +   // the keys, always in view at the foot of the panel
     '<div class="ctl-btns ctl-iorow">' +                            // settings in and out: moved onto the Presets tab below
+      '<button class="ctl-io ctl-export" title="Export settings as a .json file">Export</button>' +   // [surface] a footer, Export first
       '<button class="ctl-io ctl-import" title="Import settings from a .json file">Import</button>' +
-      '<button class="ctl-io ctl-export" title="Export settings as a .json file">Export</button>' +
       '<button class="ctl-io ctl-copy" title="Copy settings as JSON">Copy JSON</button></div>';
   const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
+  let scrollBox = body; const CS = {};
+  /* [quiet] a quieter look (opt.quiet): values as marks (a circle that grows, a line that tilts, the number itself), the rest as
+     a name and a short bar, choices as words, tabs and sections as words between slashes. opt.quiet = { hero: [keys shown large],
+     line: [keys drawn as a tilting line], value: [keys shown as their number] }. Without hero keys every knob is a bar. */
+  const QS = opt.quiet ? Object.assign({ hero: [], line: [], value: [] }, opt.quiet === true ? {} : opt.quiet) : null;
+  if (QS) root.classList.add('qs');                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
+  const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
+  root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
+  /* [surface] in each group up to eight knobs are dials (two rows of four) and the rest are sliders, a row each */
+  let shapeQ = 0;
+  const shape = () => {
+    shapeQ = 0;
+    body.querySelectorAll('.ctl-group .ctl-inner').forEach(inner => {
+      const cs = [...inner.querySelectorAll('.ctl-kcell')].filter(c => !c.closest('.ctl-lfo-ed, .ctl-rule, .ctl-macro, .ctl-opts') && c.closest('.ctl-inner') === inner
+        && !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && c.querySelector('.ctl-strack') && !c.closest('.cs-when-off'));
+      const kinds = kindStore(), kOf = c => { const r = c.closest('.ctl-krow'); return r && r.dataset.k ? kinds[r.dataset.k] : null; };
+      const auto = cs.filter(c => !kOf(c));                 // a dial or slider chosen in edit mode stays; the rest follow the rule
+      cs.forEach(c => { const want = kOf(c); const n = auto.indexOf(c);
+        c.classList.toggle('ctl-slide', want ? want === 'slider' : QS ? !c.dataset.hero : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
+        c.classList.toggle('cs-kind-set', !!want); });
+    });
+    if (QS) body.querySelectorAll('.ctl-lfo-ed .ctl-kcell').forEach(c => {   // [quiet] in the LFO editor every number is a name and a short bar
+      c.classList.toggle('ctl-slide', !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && !!c.querySelector('.ctl-strack')); });
+    if (typeof drawMarks === 'function') drawMarks();
+    segFade();
+  };
+  /* [surface] a row of choices wider than the panel fades at the edge it continues past */
+  const segEdge = sg => { const more = sg.scrollWidth > sg.clientWidth + 1;
+    sg.classList.toggle('cs-more-r', more && sg.scrollLeft + sg.clientWidth < sg.scrollWidth - 1);
+    sg.classList.toggle('cs-more-l', more && sg.scrollLeft > 1); };
+  function segFade() { root.querySelectorAll('.ctl-kseg2 .ctl-seg').forEach(segEdge); }
+  root.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('ctl-seg')) segEdge(e.target); }, true);
+  window.addEventListener('resize', () => requestAnimationFrame(segFade));
+  new MutationObserver(() => { if (!shapeQ) shapeQ = requestAnimationFrame(shape); }).observe(body, { childList: true, subtree: true });
+  new MutationObserver(() => requestAnimationFrame(segFade)).observe(root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'aria-expanded'] });   // a tab shown, a group opened
+  if (!document.querySelector('link[data-ctl-font]')) {   // [surface] Inter + JetBrains Mono
+    const lf = document.createElement('link'); lf.rel = 'stylesheet'; lf.dataset.ctlFont = '';
+    lf.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap';
+    (document.head || document.documentElement).appendChild(lf);
+  }
   const fab = el('button', 'ctl-fab', GEAR);
   fab.setAttribute('aria-label', 'Show ' + opt.title);
   (opt.mount || document.body).appendChild(root);
@@ -287,6 +363,10 @@ function createPanel(spec) {
     closeTip(); if (!keepEd) closeEd();
     if (same) return;
     if (cell) below(cell, tip);
+    if (QS && cell) {                                            // [quiet] a list or a note floats over what is below, nothing moves
+      tip.classList.add('qs-float'); const hr = tip.parentNode.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      tip.style.top = (cr.bottom - hr.top + 6) + 'px';
+    }
     tip.hidden = false; btn.setAttribute('aria-expanded', 'true'); openTip = { btn, el: tip };
     keepInView(tip);
   }
@@ -307,8 +387,8 @@ function createPanel(spec) {
     return g;
   }
   function keepInView(node) {
-    const r = node.getBoundingClientRect(), b = body.getBoundingClientRect();
-    if (r.bottom > b.bottom - 8) body.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
+    const r = node.getBoundingClientRect(), b = scrollBox.getBoundingClientRect();
+    if (r.bottom > b.bottom - 8) scrollBox.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
   }
   document.addEventListener('pointerdown', e => {
     if (openTip && !openTip.el.contains(e.target) && !openTip.btn.contains(e.target)) closeTip();
@@ -318,6 +398,7 @@ function createPanel(spec) {
   function addTab(id, name) {
     const b = el('button', 'ctl-tab', esc(name));
     b.dataset.tab = id; b.setAttribute('role', 'tab');
+    b.dataset.icon = railIcon(id, name); b.dataset.mono = String(name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2); b.title = name;   // [surface] the rail
     b.addEventListener('click', () => showTab(id));
     tabBar.appendChild(b);
     const pane = el('div', 'ctl-pane'); pane.dataset.tab = id; pane.setAttribute('role', 'tabpanel');
@@ -328,10 +409,11 @@ function createPanel(spec) {
   function showTab(id) {
     if (!panes[id]) return;
     curTab = id;
-    tabBar.querySelectorAll('.ctl-tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'));
+    tabBar.querySelectorAll('.ctl-tab').forEach(b => { b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'); if (b.dataset.tab === id) tabBar.dataset.cur = b.textContent; });
     tabIds.forEach(t => panes[t].hidden = t !== id);
     closeTip(); closeEd();
-    body.scrollTop = 0;
+    scrollBox.scrollTop = 0;
+    if (CS.tab) CS.tab(id);                                  // [surface]
     persist(); if (opt.onTab) opt.onTab(id); emit('tab', id);
   }
 
@@ -343,7 +425,10 @@ function createPanel(spec) {
       '<button class="ctl-ghead" aria-expanded="' + !!open + '" aria-controls="' + gid + '">' + CHEVRON +
       '<span class="ctl-gtitle"><span class="ctl-gtab"></span><span class="ctl-gname">' + esc(name) + '</span></span><span class="ctl-count">' + (count || '') + '</span></button>' +
       '<div class="ctl-gbody" id="' + gid + '"><div><div class="ctl-inner"></div></div></div>';
-    sec.querySelector('.ctl-ghead').addEventListener('click', () => { if (!root.classList.contains('ctl-searching')) setOpen(sec, name, !sec.classList.contains('ctl-open')); });
+    sec.querySelector('.ctl-ghead').addEventListener('click', () => { if (root.classList.contains('ctl-searching')) return;
+      const on = !sec.classList.contains('ctl-open'); setOpen(sec, name, on);
+      if (on && CS.oneOpen && CS.oneOpen()) [...pane.children].forEach(o => { if (o !== sec && o.__name && o.classList.contains('ctl-open')) setOpen(o, o.__name, false); });   // [surface] one at a time
+    });
     pane.appendChild(sec); sec.__name = name;
     groups.push({ sec, name, tab: pane.dataset.tab });
     return sec.querySelector('.ctl-inner');
@@ -415,7 +500,10 @@ function createPanel(spec) {
     const wrap = o.wrap != null ? !!o.wrap : span === 360;
     const ang = v => (wrap ? 90 - v : -H + clamp((v - o.min) / span, 0, 1) * KN.SWEEP);        // where a value sits on the ring
     const markD = v => { const a = ang(v); return karc(KN.R, a - 7, a + 7); };                  // the short stroke that is the LFO's value now
-    const track = wrap ? '<circle class="ctl-ktrack" cx="40" cy="40" r="' + KN.R + '"/>' : '<path class="ctl-ktrack" d="' + karc(KN.R, -H, H) + '"/>';
+    const nst = Math.round(span / st), sliced = !wrap && nst >= 2 && nst <= 12 && Math.abs(nst - span / st) < 1e-6;   // [surface] few steps: the ring in slices
+    const track = wrap ? '<circle class="ctl-ktrack" cx="40" cy="40" r="' + KN.R + '"/>'
+      : sliced ? (() => { const g = 6, e = (KN.SWEEP - g * (nst - 1)) / nst; let t = ''; for (let i = 0; i < nst; i++) { const a = -H + i * (e + g); t += '<path class="ctl-ktrack ctl-kslice" d="' + karc(KN.R, a, a + e) + '"/>'; } return t; })()
+      : '<path class="ctl-ktrack" d="' + karc(KN.R, -H, H) + '"/>';
     const segD = wrap ? karc(38.5, 164, 196) : karc(KN.R, 160, 200);   // an endless knob has no gap in its ring, so its segment rides on the rim
     const cell = el('div', 'ctl-kcell');
     cell.innerHTML =
@@ -427,7 +515,9 @@ function createPanel(spec) {
         '</svg>' +
         '<span class="ctl-kval"></span>' +
         '<input type="range" aria-label="' + name + '" min="' + o.min + '" max="' + o.max + '" step="' + st + '">' +
-      '</div>' + klabel(o);
+      '</div>' + klabel(o) +
+      (o.lfo ? '<button class="ctl-sbadge" title="LFO: click to edit, right-click to turn on or off" aria-label="LFO for ' + name + '">' + WAVE_SM + '<span></span></button>' : '') +
+      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
     const knob = cell.querySelector('.ctl-knob'), inp = cell.querySelector('input'), out = cell.querySelector('.ctl-kval'), fill = cell.querySelector('.ctl-kfill');
     /* the arc shows the value you set (an LFO's movement is the amber stroke). A knob with a neutral point draws from there outward;
        an endless knob shows only a short stroke, pointing the way of the angle */
@@ -440,7 +530,10 @@ function createPanel(spec) {
         fill.setAttribute('d', karc(KN.R, Math.min(a, a0) - .01, Math.max(a, a0) + .01));
       }
       const t = o.fmt(v);
-      out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7);
+      cell.style.setProperty('--pv', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)).toFixed(4));   // [quiet]
+      cell.style.setProperty('--p', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)) * 100 + '%');   // [surface]
+      { const n = neutralOf(o); cell.style.setProperty('--z', (n == null ? 0 : clamp((n - o.min) / span, 0, 1)) * 100 + '%'); }
+      out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7); out.classList.toggle('ctl-kmid', t.length > 5);   // [surface]
       knob.title = o.label + ': ' + t + '\nDrag up or down (Shift: fine).' + (o.edit === false ? '' : ' Double-click to type.');
     };
     const commit = v => { o.set(v); paint(); };
@@ -467,6 +560,24 @@ function createPanel(spec) {
     });
     const endDrag = e => { if (drag && e.pointerId === drag.id) drag = null; };
     knob.addEventListener('pointerup', endDrag); knob.addEventListener('pointercancel', endDrag);
+    /* [surface] as a slider: press anywhere on the track and drag sideways. Shift is fine */
+    const trk = cell.querySelector('.ctl-strack'); let sd = null;
+    const atX = (x, fine) => {
+      const r = trk.getBoundingClientRect(); if (!r.width) return;
+      let v = fine && sd ? sd.v0 + (x - sd.x0) / r.width * span * .2 : o.min + clamp((x - r.left) / r.width, 0, 1) * span;
+      v = clamp(snapNeutral(o, +(Math.round(v / st) * st).toFixed(6)), o.min, o.max);
+      if (v !== o.get()) commit(v);
+    };
+    ownPress(trk);
+    trk.addEventListener('pointerdown', e => { if (e.button) return; sd = { id: e.pointerId, x0: e.clientX, v0: o.get() }; try { trk.setPointerCapture(e.pointerId); } catch (err) {} if (!e.shiftKey) atX(e.clientX); });
+    trk.addEventListener('pointermove', e => { if (sd && e.pointerId === sd.id) atX(e.clientX, e.shiftKey); });
+    const sEnd = e => { if (sd && e.pointerId === sd.id) sd = null; };
+    trk.addEventListener('pointerup', sEnd); trk.addEventListener('pointercancel', sEnd);
+    const badge = cell.querySelector('.ctl-sbadge'), seg = cell.querySelector('.ctl-kseg');
+    if (badge && seg) {
+      badge.addEventListener('click', e => { e.stopPropagation(); seg.dispatchEvent(new MouseEvent('click', { bubbles: true })); badge.setAttribute('aria-expanded', seg.getAttribute('aria-expanded')); });
+      badge.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); seg.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    }
     /* double-click to type an exact number: nothing moves until it is entered */
     const ed = o.edit || { get: o.get, set: commit, min: o.min, max: o.max, step: o.step || 'any' };
     const openField = () => {
@@ -506,7 +617,7 @@ function createPanel(spec) {
     const onAt = Math.max(names.indexOf('on'), names.indexOf('yes'));                    // on/off, or yes/no
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
-    const segd = !sw && !o.inEd && !o.ring && (n === 2 || n === 3) && !o.opts.some(p => p[2]) && chars <= 44;
+    const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10;   // [surface] a list of up to ten words is a row of choices that scrolls sideways
     if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
     const gap = n > 16 ? 4 : 8, each = (KN.SWEEP - gap * (n - 1)) / n;
@@ -571,12 +682,13 @@ function createPanel(spec) {
   /* two or three short options: one pill split between them, the chosen one lit. Two cells wide, its name underneath */
   function makeSeg(o, name) {
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);
-    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : ''));
+    const cell = el('div', 'ctl-kcell ctl-ksel ctl-kseg2' + (chars > 32 ? ' ctl-span4' : chars > 20 ? ' ctl-span3' : '') + (o.opts.length > 5 || chars > 44 ? ' qs-many' : ' qs-few'));   // [quiet] words on one line while they fit, a dotted list only for long ones
     cell.innerHTML = '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup" aria-label="' + name + '"></div></div>' + klabel(o);
     const box = cell.querySelector('.ctl-seg');
     const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
     const btns = o.opts.map((p, i) => {
-      const b = el('button', null, esc(p[1])); b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1];
+      const g = p[2] || SHAPE_GLYPH(p[1], o.label);                                   // [surface] a picture when there is one
+      const b = el('button', g ? 'cs-glyph' : null, g || esc(p[1])); b.setAttribute('role', 'radio'); b.title = o.label + ': ' + p[1]; if (g) b.setAttribute('aria-label', p[1]);
       b.addEventListener('click', () => { if (i !== idx()) o.set(o.opts[i][0]); paint(); });
       b.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); const j = clamp(idx() + d, 0, o.opts.length - 1); o.set(o.opts[j][0]); paint(); btns[j].focus(); } });
       box.appendChild(b); return b;
@@ -618,6 +730,7 @@ function createPanel(spec) {
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
+    if (QS && QS.hero.includes(k)) { kn.cell.dataset.hero = '1'; kn.cell.dataset.glyph = QS.line.includes(k) ? 'line' : QS.value.includes(k) ? 'value' : 'circle'; }   // [quiet]
     if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); kn.lbl.addEventListener('click', () => toggleTip(kn.lbl, tip, kn.cell)); }
     const rec = { type: 'slider', def, inp: kn.inp, out: kn.out, fmt, row, cell: kn.cell, paint: kn.paint, markD: kn.markD, mark: kn.mark, lbtn: kn.seg, ed: null };
     rows[k] = rec;
@@ -691,6 +804,7 @@ function createPanel(spec) {
     parent.appendChild(row);
   }
   function addRow(parent, def) {
+    if (def && def.when) { if (typeof def.when === 'function') whenAll = true; else Object.keys(def.when).forEach(x => WHEN_KEYS.add(x)); }   // [surface]
     if (def.type === 'sub') { parent.appendChild(el('div', 'ctl-kline', esc(def.text))); return; }   // a section starts on a new row
     if (def.type === 'note') { const d = el('div', 'ctl-note', esc(def.text)); parent.appendChild(d); return; }
     if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); Promise.resolve().then(() => def.build(d, api)); return; }   // build once the panel exists: api is not made until every row is
@@ -809,10 +923,33 @@ function createPanel(spec) {
     uiClock += dt;
     if (uiClock > 0.05 && !root.classList.contains('ctl-hidden')) { uiClock = 0; drawMarks(); drawScope(); }
   }
+  /* [quiet] while an LFO moves a value, the number under (or beside) its name shows where it is now; back to the set value after */
+  function qsLive(r, k, on) {
+    if (!r.out || !r.fmt || (r.cell && r.cell.classList.contains('ctl-editing'))) return;
+    if (on) { const t = r.fmt(outNow[k]); if (r.out.textContent !== t) r.out.textContent = t; r.qsLv = 1; }
+    else if (r.qsLv) { r.qsLv = 0; if (r.paint) r.paint(); }
+  }
   function drawMarks() {
     for (const k in rows) {
       const r = rows[k];
       if (!r.mark) continue;
+      if (r.cell && r.cell.classList.contains('ctl-slide')) {               // [surface] a slider shows the LFO's reach as a band
+        const c = lfos[k], d = defs[k], on = lfoOn(k) && c && c.on && d, sp = d ? d.max - d.min : 1;
+        r.cell.classList.toggle('ctl-lfoon', !!on);
+        if (QS) qsLive(r, k, !!on && k in outNow);
+        if (on) {
+          const pol = c.pol || 'bi', m = c.depth * 100;
+          r.cell.style.setProperty('--m0', (pol === 'up' ? 0 : -m) + '%'); r.cell.style.setProperty('--m1', (pol === 'down' ? 0 : m) + '%');
+          if (k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
+          const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
+          const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
+        }
+      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO
+        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow);
+        r.cell.classList.toggle('ctl-lfoon', on);
+        if (on) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        qsLive(r, k, on);
+      }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));
     }
@@ -824,6 +961,13 @@ function createPanel(spec) {
     if (!lfos[k]) { lfos[k] = Object.assign(lfoDefault(), { on: false }); persist(); }   // opening the editor does not turn it on
     if (rows[k] && rows[k].cell) below(rows[k].cell, ed);
     ed.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.dataset.on = lfoOn(k) ? '1' : '0';
+    if (QS && rows[k] && rows[k].cell) {                       // [quiet] the control's ground reaches down to its card
+      const cell = rows[k].cell; cell.style.removeProperty('--qs-join');
+      const er = ed.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      cell.style.setProperty('--qs-join', Math.max(0, Math.ceil(er.top - cr.bottom) + 1) + 'px');
+      ed.style.borderTopLeftRadius = Math.abs(cr.left - er.left) < 3 ? '0' : '';               // square where the control meets the card
+      ed.style.borderTopRightRadius = Math.abs(cr.right - er.right) < 3 ? '0' : '';
+    }
     openEd = { ed, btn, k };
     buildLfoEd(k, ed);                             // sized now that it's on screen
     requestAnimationFrame(drawScope);
@@ -880,7 +1024,7 @@ function createPanel(spec) {
     drawScope();
   }
   /* live picture of the wave, with a playhead running along it */
-  function drawScope(){
+  function drawScope(){   // [surface] dark lines on a light ground
     if (!openEd || !openEd.ed._scope) return;
     const k = openEd.k, c = lfos[k], cv = openEd.ed._scope;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -892,10 +1036,23 @@ function createPanel(spec) {
     g.clearRect(0, 0, w, h);
     const pad = 6, top = pad, bot = h - pad, mid = (top + bot) / 2;
     const val = v => { let x = v; if (c.pol === 'up') x = (x + 1) * .5; else if (c.pol === 'down') x = -(x + 1) * .5; return mid - x * (bot - top) * .5; };
-    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();              // centre line
+    const tv = n => getComputedStyle(QS ? cv : root).getPropertyValue(n).trim();   // [surface] theme colours ([quiet] the group's own, if it has one)
+    const tWave = tv('--th-fill') || '#2c2f33', tLfo = tv('--th-lfo') || '#5F6B7C';
     const CYCLES = 2, phase = lfoPhase(k, c);
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.6;
+    if (QS) {                                                                    // [quiet] the wave as a row of small squares
+      const S = 8;
+      g.fillStyle = tWave; g.globalAlpha = .22;
+      for (let x = S / 2; x < w; x += S) g.fillRect(x - 1, mid - 1, 2, 2);
+      for (let x = S / 2; x < w; x += S) { const y = val(lfoWave(c, phase + (x / w) * CYCLES, k)); g.globalAlpha = .35 + .65 * (1 - x / w); g.fillStyle = tLfo; g.fillRect(x - 2, y - 2, 4, 4); }
+      const yq = val(lfoWave(c, phase, k)); g.globalAlpha = 1; g.fillStyle = tWave; g.fillRect(S / 2 - 3, yq - 3, 6, 6);
+      const d0 = defs[k];
+      if (d0 && k in outNow) { g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--th-num-font') || 'sans-serif'); g.globalAlpha = .7; g.fillStyle = tv('--th-dim') || '#fff';
+        g.textAlign = 'right'; g.fillText((rows[k] ? rows[k].fmt(outNow[k]) : outNow[k].toFixed(2)), w - 4, top + 9); }
+      g.globalAlpha = 1; return;
+    }
+    g.globalAlpha = .18; g.strokeStyle = tWave; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();              // centre line
+    g.globalAlpha = 1; g.strokeStyle = tWave; g.lineWidth = 1.6;
     g.beginPath();
     for (let i = 0; i <= w; i++) {
       const ph = phase + (i / w) * CYCLES;                                      // the wave scrolls past
@@ -904,15 +1061,16 @@ function createPanel(spec) {
     }
     g.stroke();
     const y0 = val(lfoWave(c, phase, k));
-    g.strokeStyle = 'rgba(255,255,255,.35)';
+    g.globalAlpha = .5; g.strokeStyle = tLfo;
     g.beginPath(); g.moveTo(0, top); g.lineTo(0, bot); g.stroke();
-    g.fillStyle = '#fff';
+    g.globalAlpha = 1; g.fillStyle = tLfo;
     g.beginPath(); g.arc(0, y0, 3.2, 0, 6.2832); g.fill();                      // playhead
     const def = defs[k];
     if (def && k in outNow) {
       g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--ctl-font') || 'sans-serif');
-      g.fillStyle = 'rgba(255,255,255,.55)'; g.textAlign = 'right';
+      g.globalAlpha = .7; g.fillStyle = tv('--th-dim') || '#000'; g.textAlign = 'right';
       g.fillText((rows[k] ? rows[k].fmt(outNow[k]) : outNow[k].toFixed(2)), w - 6, top + 11);
+      g.globalAlpha = 1;
     }
   }
   function lfoPhase(k, c){
@@ -1053,8 +1211,53 @@ function createPanel(spec) {
   seed('__tempo', opt.tempo);
   defs.__tempo = { k: '__tempo', label: 'Tempo', min: 40, max: 220, step: 1, lfo: false, format: v => v.toFixed(0) + ' BPM' };
 
+  /* [surface] two sections of their own on the rail: Pointer (what the mouse or a finger does) and Events (kicks, shockwaves,
+     tempo, LFOs, triggers). What goes there: groups called Pointer, Touch or Mouse; a tab called Events; groups or rows with
+     area: 'pointer' or 'events'; keys and 'g:Group name's listed in opt.areas = { pointer: [...], events: [...] }. A pointer
+     row that moves on its own joins the Pointer group, under a line naming the group it came from. Group ids stay the same. */
+  const viewsTab = opt.lfoTab;
+  if (Array.isArray(opt.tabs) && opt.areas !== false) {
+    const A = opt.areas || {}, inA = (a, x) => (A[a] || []).includes(x);
+    const gArea = g => g.area || (inA('pointer', 'g:' + g.name) ? 'pointer' : inA('events', 'g:' + g.name) ? 'events'
+      : /^(pointer|touch|mouse)$/i.test(String(g.name || '').trim()) ? 'pointer' : null);
+    const rArea = r => r && (r.area || (r.k && (inA('pointer', r.k) ? 'pointer' : inA('events', r.k) ? 'events' : null)));
+    const tabs = opt.tabs.map(t => Object.assign({}, t, { groups: (t.groups || []).slice() }));
+    let ev = tabs.find(t => t.id === 'events' || /^events$/i.test(String(t.name || '').trim()));
+    const evNew = !ev; if (evNew) ev = { id: 'events', name: 'Events', groups: [] };
+    let pg = null; const pgs = [], loose = [], evIn = [];
+    tabs.forEach(t => {
+      const keep = [];
+      t.groups.forEach(g => {
+        if (g.builtIn === 'lfo' || g.builtIn === 'triggers') return;              // they go at the end of Events
+        if (g.builtIn) { keep.push(g); return; }
+        const gg = Object.assign({}, g, { __gid: t.id + '/' + (g.id || slug(g.name)) });
+        const a = gArea(g);
+        if (a !== 'pointer') {                                                    // rows that belong with the pointer leave
+          const rs = g.rows || [], out = rs.filter(r => rArea(r) === 'pointer');
+          if (out.length) { gg.rows = rs.filter(r => !out.includes(r)); loose.push({ from: g.name, rows: out }); }
+        }
+        if (a === 'pointer') { if (!pg) pg = gg; else pgs.push(gg); }
+        else if (a === 'events' && t !== ev) evIn.push(gg);
+        else keep.push(gg);
+      });
+      t.groups = keep;
+    });
+    ev.groups = evIn.concat(ev.groups);
+    if (loose.length) {
+      const band = !!pg || loose.length > 1;
+      if (!pg) pg = { id: 'pointer', name: 'Pointer', __gid: 'pointer/pointer', rows: [] };
+      pg.rows = (pg.rows || []).slice();
+      loose.forEach(l => { if (band) pg.rows.push({ type: 'sub', text: l.from }); pg.rows.push(...l.rows); });
+    }
+    if (opt.lfo !== false) ev.groups.push({ builtIn: 'lfo' }, { builtIn: 'triggers' });
+    const out = tabs.filter(t => t === ev || t.groups.length);
+    if (pg) out.push({ id: 'pointer', name: 'Pointer', groups: [pg].concat(pgs) });
+    if (evNew && ev.groups.length) out.push(ev);
+    opt.tabs = out;
+  }
+
   layout = normLayout(saved.layout);
-  camViews = Array.isArray(saved.views) ? saved.views.filter(v => v && v.id && v.view) : [];
+  camViews =Array.isArray(saved.views) ? saved.views.filter(v => v && v.id && v.view) : [];
   const builtInAt = {};                                  // { builtIn: 'lfo' } in a tab: where that group goes
   (opt.tabs || []).forEach(t => {
     const pane = addTab(t.id, t.name);
@@ -1064,7 +1267,7 @@ function createPanel(spec) {
       const count = (g.rows || []).filter(r => r.k && !r.type).length;
       const open = g.name in openState ? openState[g.name] === true : !!g.open;   // collapsed unless the group says open: true; then as the viewer left it
       const inner = addGroup(pane, g.name, count, open);
-      let gid = t.id + '/' + (g.id || slug(g.name)); while (G[gid]) gid += '_';
+      let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
@@ -1082,9 +1285,16 @@ function createPanel(spec) {
     const builtIn = (opt.presets || []).length > 0;
     const inner = el('div', 'ctl-inner ctl-presets'); pane.appendChild(inner);
     if (builtIn) {
+      inner.appendChild(el('div', 'ctl-kline', 'Built in'));      // [surface] a heading like Yours
       presetChips = el('div', 'ctl-plist');
       opt.presets.forEach(p => presetChips.appendChild(presetItem(p.name, p.desc, () => applyPreset(p.name))));
       inner.appendChild(presetChips);
+      if (QS && opt.presets.length > 10) {                  // [quiet] the first ten, and View all for the rest
+        const more = [...presetChips.children].slice(10); more.forEach(c => { c.hidden = true; });
+        const vb = el('div', 'ctl-btns qs-more'), b = el('button', null, 'View all ' + opt.presets.length);
+        b.addEventListener('click', () => { const show = more[0].hidden; more.forEach(c => { c.hidden = !show; }); b.textContent = show ? 'Show fewer' : 'View all ' + opt.presets.length; });
+        vb.appendChild(b); inner.appendChild(vb);
+      }
       inner.appendChild(el('div', 'ctl-kline', 'Yours'));
     }
     userWrap = el('div', 'ctl-plist'); inner.appendChild(userWrap);
@@ -1155,11 +1365,12 @@ function createPanel(spec) {
 
   /* tempo + LFO group, at the end of the last tab */
   if (opt.lfo !== false && tabIds.length) {
-    const pane = panes[opt.lfoTab || tabIds[tabIds.length - 1]];
+    const pane = panes[opt.lfoTab] || panes[tabIds[tabIds.length - 1]];
     const open = openState['Tempo & LFOs'] === true;
     const inner = addGroup(pane, 'Tempo & LFOs', 1, open);
     placeBuiltIn('lfo', '__lfo', inner, 'Tempo & LFOs', pane);
     addSlider(inner, defs.__tempo);
+    tempoGrid = gridOf(inner); moveTempoRows();
     const btns = el('div', 'ctl-btns');
     const tap = el('button', null, 'Tap tempo'), retrig = el('button', null, 'Restart LFOs');
     tap.addEventListener('click', tapTempo);
@@ -1228,7 +1439,7 @@ function createPanel(spec) {
   function toggleHist(show) {
     const on = show != null ? show : histPop.hidden;
     if (on) { toggleKeys(false); jsonPop.hidden = true; }
-    histPop.hidden = !on; histBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    histPop.hidden = !on; if (!on && CS.histOff) CS.histOff(); histBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
     if (on) { if (hTimer) histCommit(); renderHist(); }
   }
   undoBtn.addEventListener('click', undo); redoBtn.addEventListener('click', redo); histBtn.addEventListener('click', () => toggleHist());
@@ -1260,7 +1471,7 @@ function createPanel(spec) {
       rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
     });
     keysPop.innerHTML = '<div class="ctl-menu"><button class="ctl-mitem" data-m="edit"><span>Edit the panel\u2019s layout</span></button></div>';
-    keysFoot.innerHTML = '<dl>' + rows.map(([k, t]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd></div>').join('') + '</dl>';
+    keysFoot.innerHTML = '<dl>' + rows.map(([k, t]) => '<div title="' + esc(t) + '"><dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd></div>').join('') + '</dl>';
   }
   const keysFoot = root.querySelector('.ctl-keysfoot');
   buildKeys();
@@ -1280,12 +1491,34 @@ function createPanel(spec) {
   /* one fold toggle for every group in every tab */
   const foldBtn = root.querySelector('.ctl-fold');
   function anyOpen(){ return groups.some(g => g.sec.classList.contains('ctl-open')); }
+  /* [surface] the fold button goes round three modes: every group open, every group closed, one open at a time
+     (the open group's name in the accent). The mode is kept for every experiment. */
+  const FOLD = 'cs-fold-mode', ICON_ONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l4 4 4-4M7 17h10"/></svg>';
+  const FOLDS = { open: [ICON_EXPAND, 'All groups open'], closed: [ICON_COLLAPSE, 'All groups closed'], one: [ICON_ONE, 'One group open at a time'] };
+  let foldMode = (() => { try { return localStorage.getItem(FOLD); } catch (e) { return null; } })();
+  if (!FOLDS[foldMode]) foldMode = null;
   function syncFold(){
-    const open = anyOpen();
-    foldBtn.innerHTML = open ? ICON_COLLAPSE : ICON_EXPAND;
-    foldBtn.setAttribute('aria-label', open ? 'Collapse all groups' : 'Expand all groups');
+    const m = foldMode || (anyOpen() ? 'open' : 'closed'), next = { open: 'closed', closed: 'one', one: 'open' }[m];
+    foldBtn.innerHTML = FOLDS[m][0] + '<span class="cs-rl">' + { open: 'All open', closed: 'All closed', one: 'One open' }[m] + '</span>';
+    foldBtn.setAttribute('aria-label', FOLDS[m][1] + '. Click for: ' + FOLDS[next][1].toLowerCase());
+    foldBtn.title = FOLDS[m][1] + ' (E): click for ' + FOLDS[next][1].toLowerCase();
+    foldBtn.dataset.mode = m;
+    root.classList.toggle('cs-one', m === 'one');
   }
-  foldBtn.addEventListener('click', () => { const open = anyOpen(); groups.forEach(g => setOpen(g.sec, g.name, !open)); syncFold(); });
+  function oneEach(){                                      // in each tab keep the first open group (else the first group) and close the rest
+    const byPane = new Map(); groups.forEach(g => { const k = g.sec.parentElement; if (!byPane.has(k)) byPane.set(k, []); byPane.get(k).push(g); });
+    byPane.forEach(gs => { const keep = gs.find(g => g.sec.classList.contains('ctl-open')) || gs[0]; gs.forEach(g => setOpen(g.sec, g.name, g === keep)); });
+  }
+  foldBtn.addEventListener('click', () => {
+    const m = foldMode || (anyOpen() ? 'open' : 'closed');
+    foldMode = { open: 'closed', closed: 'one', one: 'open' }[m];
+    try { localStorage.setItem(FOLD, foldMode); } catch (e) {}
+    if (foldMode === 'closed') groups.forEach(g => setOpen(g.sec, g.name, false));
+    else if (foldMode === 'open') groups.forEach(g => setOpen(g.sec, g.name, true));
+    else oneEach();
+    syncFold();
+  });
+  CS.oneOpen = () => foldMode === 'one';
 
   /* the floating bar. opt.bar lists what is on it: { id, label, run, key } for a button, '|' for a divider.
      A status readout (the frame rate, say: api.status) always comes first. */
@@ -1339,7 +1572,7 @@ function createPanel(spec) {
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => barEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
     (opt.mount || document.body).appendChild(barEl);
     /* centred in what the side panel leaves of the window */
-    const place = () => barEl.style.setProperty('--ctl-bar-inset', (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth : 0) + 'px');
+    const place = () => barEl.style.setProperty('--ctl-bar-inset', (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth + 26 : 0)(root.querySelector('.cs-rail'))) : 0) + 'px');   // [surface] the rail and the margin too
     new MutationObserver(place).observe(root, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', place); place();
   }
@@ -1372,7 +1605,7 @@ function createPanel(spec) {
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Escape' && editEscape()) return;
-    if (e.key === 'Escape') { if (!histPop.hidden) { toggleHist(false); return; } if (!jsonPop.hidden) { jsonPop.hidden = true; return; } if (!keysPop.hidden) { toggleKeys(false); return; } if (!cmenu.hidden) closeCmenu(); else if (macOpen) closeMacEd(); else if (openTip || openEd) { closeTip(); closeEd(); } else if (!findEl.hidden) closeFind(); else if (editing) setEditing(false); else if (camOn) setCamera(false); else toggle(); return; }
+    if (e.key === 'Escape') { if (!histPop.hidden) { toggleHist(false); return; } if (!jsonPop.hidden) { jsonPop.hidden = true; return; } if (!keysPop.hidden) { toggleKeys(false); return; } if (!cmenu.hidden) closeCmenu(); else if (macOpen) closeMacEd(); else if (openTip || openEd) { closeTip(); closeEd(); } else if (findIn.value || document.activeElement === findIn) closeFind(); else if (editing) setEditing(false); else if (camOn) setCamera(false); else toggle(); return; }
     if (e.key === '?') { toggleKeys(); return; }
     if (e.key === '/') { e.preventDefault(); openFind(); return; }
     const k = e.key.toLowerCase();
@@ -1530,7 +1763,7 @@ function createPanel(spec) {
   }
   function applyLayout() {
     syncNew(); closeTip(); closeEd(); adopt();
-    const M = curM = resolve(layout), top = body.scrollTop;
+    const M = curM = resolve(layout), top = scrollBox.scrollTop;
     M.tabs.forEach(t => { const b = tabBtnOf(t); if (b) tabBar.appendChild(b); body.appendChild(panes[t]); });
     ['__scenes', 'presets'].forEach(t => { if (panes[t]) { tabBar.insertBefore(tabBtnOf(t), tabBar.firstChild); body.insertBefore(panes[t], body.firstChild); } });
     tabIds.length = 0; ['presets', '__scenes'].forEach(t => { if (panes[t]) tabIds.push(t); }); M.tabs.forEach(t => tabIds.push(t));
@@ -1553,9 +1786,18 @@ function createPanel(spec) {
       if (editing) g.inner.appendChild(eaddOf(gid));
     });
     iOrder.forEach(rid => { if (!placed.has(rid)) { const it = I[rid]; it.pre.concat(it.nodes, it.post).forEach(n => n.remove()); } });
-    applyNames(); syncFold();
-    body.scrollTop = top;
+    moveTempoRows();
+    applyNames(); syncFold(); applyWhen();
+    scrollBox.scrollTop = top;
     if (!findEl.hidden) runFind();
+  }
+  /* [quiet] a page's own rows marked into: 'tempo' (e.g. Speed) sit under Tempo in Tempo & LFOs, whatever the layout does */
+  var tempoGrid = tempoGrid || null;   // (var: the Tempo group is made before this line runs)
+  function moveTempoRows() {
+    if (!tempoGrid) return;
+    Object.keys(rows).forEach(k => { const r = rows[k]; if (!r.def || r.def.into !== 'tempo' || !r.row || !r.row.isConnected) return;
+      const tip = r.row.nextElementSibling && r.row.nextElementSibling.classList.contains('ctl-tip') ? r.row.nextElementSibling : null;
+      tempoGrid.appendChild(r.row); if (tip) tempoGrid.appendChild(tip); });
   }
   function applyNames() {
     ORIG.tabs.forEach(t => { const b = tabBtnOf(t); if (b) { b.textContent = tabName(t); b.classList.toggle('ctl-hasnote', !!noteOf('t:' + t)); } });
@@ -1621,24 +1863,27 @@ function createPanel(spec) {
   const COUNTED = { slider: 1, chips: 1, color: 1, text: 1 };
   function norm(x) { return String(x == null ? '' : x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   function openFind() {
+    if (CS.find) CS.find(true);                              // [surface] search is a section of the rail
     if (editing) setEditing(false);
     if (root.classList.contains('ctl-hidden')) setHidden(false);
     toggleKeys(false); toggleHist(false); jsonPop.hidden = true;
-    if (findEl.hidden) { findEl.hidden = false; findBtn.setAttribute('aria-expanded', 'true'); findScroll = body.scrollTop; }
+    if (findEl.hidden) { findEl.hidden = false; findBtn.setAttribute('aria-expanded', 'true'); findScroll = scrollBox.scrollTop; }
+    if (!findIn.value) findScroll = scrollBox.scrollTop;                    // [surface] the field is always there
     findIn.focus(); findIn.select(); runFind();
   }
   const findBtn = root.querySelector('.ctl-findbtn');
-  findBtn.addEventListener('click', () => (findEl.hidden ? openFind() : closeFind()));
+  findBtn.addEventListener('click', () => openFind());   // [surface]
   function closeFind() {
-    if (findEl.hidden) return;
-    findEl.hidden = true; findBtn.setAttribute('aria-expanded', 'false'); findIn.value = ''; runFind();
+    if (findEl.hidden || (!findIn.value && document.activeElement !== findIn)) return;   // [surface] closing = clearing; the field stays
+    findBtn.setAttribute('aria-expanded', 'false'); findIn.value = ''; runFind();
     if (document.activeElement === findIn) findIn.blur();
-    body.scrollTop = findScroll;
+    scrollBox.scrollTop = findScroll;
+    if (CS.find) CS.find(false);                             // [surface]
   }
   function hayOf(it) {
     const d = it.def, parts = [iName(it.rid), it.label, d.k, d.tip];
     if (it.type === 'chips') rows[d.k].opts.forEach((p, i) => parts.push(p[1], rows[d.k].optNames[i]));
-    if (it.type === 'color') it.sw.forEach(sw => parts.push(swName(sw), sw.label, sw.k));
+    if (it.type === 'color') { it.sw.forEach(sw => parts.push(swName(sw), sw.label, sw.k)); parts.push('colour color colours colors'); }   // [surface]
     if (it.type === 'buttons' || it.type === 'custom') parts.push(it.main.textContent);
     return norm(parts.filter(Boolean).join(' '));
   }
@@ -1648,7 +1893,7 @@ function createPanel(spec) {
     root.classList.toggle('ctl-searching', on);
     body.querySelectorAll('.ctl-smiss').forEach(n => n.classList.remove('ctl-smiss'));
     gOrder.forEach(gid => { G[gid].sec.querySelector('.ctl-gtab').textContent = on ? tabName(G[gid].tab) + ' › ' : ''; });   // Tab > Group, while searching
-    if (!on) { findCount.textContent = ''; return; }
+    if (!on) { findCount.textContent = ''; applyWhen(); return; }
     closeTip(); closeEd();
     const M = curM, ok = x => toks.every(t => x.includes(t));
     let n = 0;
@@ -1673,7 +1918,8 @@ function createPanel(spec) {
       g.sec.classList.toggle('ctl-smiss', !any);
     }));
     findCount.textContent = n ? n + (n === 1 ? ' control' : ' controls') : 'Nothing matches';
-    body.scrollTop = 0;
+    applyWhen();                                             // [surface] inactive controls show (dimmed) while searching
+    scrollBox.scrollTop = 0;
   }
   findIn.addEventListener('input', runFind);
   findIn.addEventListener('keydown', e => {
@@ -1772,7 +2018,7 @@ function createPanel(spec) {
       if (!drag) return;
       const br = body.getBoundingClientRect();
       const v = drag.y > br.top && drag.y < br.top + 44 ? -1 : drag.y > br.bottom - 44 && drag.y < br.bottom + 30 ? 1 : 0;
-      if (v) { body.scrollTop += v * 12; target(); }
+      if (v) { scrollBox.scrollTop += v * 12; target(); }
       const tr = tabBar.getBoundingClientRect();              // and along the tabs, near either end of them
       if (drag.y > tr.top && drag.y < tr.bottom) {
         const h = drag.x < tr.left + 30 ? -1 : drag.x > tr.right - 30 ? 1 : 0;
@@ -1913,6 +2159,20 @@ function createPanel(spec) {
       inp.addEventListener('input', () => setName(key, inp.value, orig));
       epop.appendChild(f);
     });
+    if (src.kind === 'row' || (!src.kind || (src.kind !== 'panel' && src.kind !== 'tab' && src.kind !== 'group'))) {   // [surface] dial or slider
+      const it = I[src.id], k = it && it.def && it.def.k, cell = it && it.cell;
+      if (it && it.type === 'slider' && k && cell && cell.querySelector('.ctl-strack') && !cell.classList.contains('ctl-kstep')) {
+        const box = el('div', 'ctl-efield cs-ekind', '<span>Shown as</span><div class="ctl-seg" role="radiogroup" aria-label="Shown as"></div>');
+        const seg = box.querySelector('.ctl-seg'), cur = () => kindStore()[k] || '';
+        [['', 'Auto'], ['dial', 'Dial'], ['slider', 'Slider']].forEach(([v, n]) => {
+          const b = el('button', null, n); b.type = 'button'; b.setAttribute('role', 'radio');
+          b.title = v ? 'Always a ' + n.toLowerCase() : 'Up to eight dials a group, then sliders; a knob on its own is a slider';
+          b.addEventListener('click', () => { setKind(k, v); seg.querySelectorAll('button').forEach((x, j) => x.setAttribute('aria-checked', ['', 'dial', 'slider'][j] === cur() ? 'true' : 'false')); placeEpop(anchor); });
+          b.setAttribute('aria-checked', v === cur() ? 'true' : 'false'); seg.appendChild(b);
+        });
+        epop.appendChild(box);
+      }
+    }
     if (opts) {
       const r = rows[opts], box = el('div', 'ctl-eopts', '<b>Option names</b>');
       r.opts.forEach((p, i) => {
@@ -2135,6 +2395,7 @@ function createPanel(spec) {
     if (barEl) barEl.classList.toggle('ctl-bar-cam', camOn && !editing);   // the bar turns into the camera's (not for a held Ctrl: it would flicker)
     if (cv) { cv.style.touchAction = a || camDrag ? 'none' : ''; cv.style.cursor = camDrag ? 'grabbing' : a ? 'grab' : ''; }
     emit('camera', a);
+    if (QS && !camOn && CS.camOff) CS.camOff();              // [quiet] camera mode ended (Done, Esc or the button): its settings go too
   }
   function setCamera(on) {
     if (!CAM) return;
@@ -2263,7 +2524,7 @@ function createPanel(spec) {
     });
   }
   if (CAM) {
-    const tabId = panes[CAM.tab] ? CAM.tab : panes[opt.lfoTab] ? opt.lfoTab : ORIG.tabs[ORIG.tabs.length - 1];
+    const tabId = panes[CAM.tab] ? CAM.tab : panes[viewsTab] ? viewsTab : ORIG.tabs[ORIG.tabs.length - 1];
     const pane = panes[tabId];
     if (pane) {
       const vin = addGroup(pane, 'Views', 0, openState['Views'] !== false), sec = vin.closest('.ctl-group');
@@ -2847,6 +3108,267 @@ function createPanel(spec) {
     return true;
   }
 
+  /* [surface] the black rail: Search, Presets, Engine, Audio, Pointer, Events, Macro, FX, Post, Render and, at the foot, History. Each section
+     holds one or more of the panel's tabs; with more than one, their names are a strip that stays put while the rest scrolls */
+  {
+    const S = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+    const IC = {
+      search: S('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+      presets: S('<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>'),
+      engine: S('<path d="M4 7h9M18 7h2M4 17h4M13 17h7"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="10.5" cy="17" r="2.2"/>'),
+      audio: S('<path d="M4 10v4h4l5 4V6L8 10Z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>'),
+      pointer: S('<path d="M6 3.5l12 7-5.2 1.4 3 5.6-2.6 1.4-3-5.6L6 17Z"/>'),
+      events: S('<path d="M13 3 5.5 13.5H11L10 21l7.5-10.5H12L13 3Z"/>'),
+      macro: S('<circle cx="12" cy="12" r="7.5"/><path d="M12 12l3.5-3.5"/><path d="M12 4.5v1.5M19.5 12H18M6 12H4.5"/>'),
+      fx: S('<path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8L18 15Z"/>'),
+      post: S('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/>'),
+      render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
+      history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
+    };
+    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Audio', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
+    const secOf = id => {
+      if (id === 'presets') return 'presets';
+      if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
+      if (id === '__scenes') return 'macro';
+      if (id === 'render') return 'render';
+      if (id === 'pointer' || id === 'events') return id;
+      const n = (id + ' ' + ((ORIG.names && ORIG.names['t:' + id]) || (tabBtnOf(id) || {}).textContent || '')).toLowerCase();
+      if (/glitch|cfx|track/.test(n)) return 'fx';
+      if (/sound|audio/.test(n)) return 'audio';
+      if (/post|finish|tone|grade/.test(n)) return 'post';
+      return 'engine';
+    };
+    const rail = el('nav', 'cs-rail'); rail.setAttribute('aria-label', 'Sections');
+    const btn = {};
+    Object.keys(NAMES).forEach(s => {
+      if (s === 'history') rail.appendChild(el('div', 'cs-gap'));
+      const b = el('button', 'cs-rb', IC[s] + '<span class="cs-rl">' + NAMES[s] + '</span>'); b.title = NAMES[s]; b.setAttribute('aria-label', NAMES[s]); b.dataset.sec = s;
+      b.addEventListener('click', () => setSec(s)); rail.appendChild(b); btn[s] = b;
+    });
+    const tag = el('div', 'cs-tag'); rail.insertBefore(tag, rail.querySelector('.cs-gap'));
+    /* no header: More, Expand and the panel's own open/close live at the foot of the rail. Closed, the rail stays */
+    const PANEL_IC = S('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>');
+    const hideB = root.querySelector('.ctl-hide');
+    [root.querySelector('.ctl-keys'), root.querySelector('.ctl-fold'), hideB].forEach(b => { if (b) { b.classList.add('cs-rb', 'cs-tool'); rail.appendChild(b); } });
+    hideB.innerHTML = PANEL_IC + '<span class="cs-rl">Panel</span>';
+    /* the rail can be wider, with each icon's name beside it (kept for every experiment) */
+    { const WIDE = 'cs-rail-wide', wb = el('button', 'cs-rb cs-tool cs-widen');
+      const wide = () => { try { return localStorage.getItem(WIDE) === '1'; } catch (e) { return false; } };
+      const sync = () => { const w = wide(); root.classList.toggle('cs-wide', w); wb.innerHTML = S(w ? '<path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/>' : '<path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/>') + '<span class="cs-rl">' + (w ? 'Narrow' : 'Wide') + '</span>';
+        wb.title = w ? 'Hide the names' : 'Show the names'; wb.setAttribute('aria-label', wb.title); wb.setAttribute('aria-pressed', w ? 'true' : 'false'); };
+      wb.addEventListener('click', () => { try { localStorage.setItem(WIDE, wide() ? '0' : '1'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); });
+      rail.insertBefore(wb, hideB); sync(); }
+    { const k = rail.querySelector('.ctl-keys'); if (k) k.insertAdjacentHTML('beforeend', '<span class="cs-rl">More</span>'); }
+    const syncHide = () => { const h = root.classList.contains('ctl-hidden'); hideB.setAttribute('aria-label', h ? 'Show panel' : 'Hide panel'); hideB.title = h ? 'Show panel (H)' : 'Hide panel (H)'; hideB.setAttribute('aria-pressed', h ? 'false' : 'true'); };
+    new MutationObserver(syncHide).observe(root, { attributes: true, attributeFilter: ['class'] }); syncHide();
+    rail.addEventListener('click', e => { const b = e.target.closest('.cs-rb'); if (b && b !== hideB && root.classList.contains('ctl-hidden')) setHidden(false); }, true);
+    /* [surface] the camera: a button on the rail instead of the round one on the canvas. On: the view moves freely and
+       the panel shows the camera's settings (a tab called Camera, else the group called Camera or View) */
+    if (camBtn) {
+      camBtn.className = 'cs-rb cs-cam'; camBtn.remove(); camBtn.insertAdjacentHTML('beforeend', '<span class="cs-rl">Camera</span>');
+      rail.insertBefore(camBtn, rail.querySelector('.cs-gap'));
+      camBtn.title = 'Camera: move the view freely and see its settings (or hold Ctrl)';
+      const isCam = n => /^(camera|view)$/i.test(String(n || '').trim());
+      let camBack = null;
+      CS.camOff = () => { if (sec === 'camera') setSec(camBack && camBack !== 'camera' ? camBack : 'engine'); };
+      camBtn.addEventListener('click', () => {
+        if (!camOn) { if (QS && sec === 'camera') setSec(camBack && camBack !== 'camera' ? camBack : 'engine'); return; }   // [quiet] off again: back where you were
+        if (QS) camBack = sec;
+        const gs = groups.filter(g => isCam(g.name));
+        const tid = tabIds.find(t => t === 'camera' || isCam(tabName(t))) || (gs[0] && gs[0].tab);
+        if (!tid || !panes[tid]) return;
+        setHidden(false); showTab(tid);
+        const g = gs.find(g => g.tab === tid);
+        if (g) { if (!g.sec.classList.contains('ctl-open')) g.sec.querySelector('.ctl-ghead').click();
+          requestAnimationFrame(() => { sc.scrollTop = Math.max(0, g.sec.offsetTop - (tabBar.offsetHeight || 0) - 8); }); }
+      });
+    }
+    root.appendChild(toastEl);
+    const headEl = root.querySelector('.ctl-head');
+    /* one column that scrolls: the name, the search field, the strip of tabs (it sticks), the controls */
+    const sc = el('div', 'cs-scroll');
+    root.insertBefore(rail, headEl); root.insertBefore(sc, headEl);
+    const move = []; for (let n = headEl; n && n !== body; n = n.nextElementSibling) move.push(n);
+    move.push(body); move.forEach(x => sc.appendChild(x));
+    scrollBox = sc;
+    /* history is a section: undo and redo above the list of steps */
+    histPop.querySelector('.ctl-hist-head').append(undoBtn, redoBtn);
+    /* the keys, at the foot of Presets with the settings */
+    const pin = (panes.presets && panes.presets.querySelector('.ctl-presets')) || panes[tabIds[0]];
+    if (pin) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);
+    let sec = '', back = 'engine', quiet = false; const last = {};
+    const tabsIn = s => tabIds.filter(t => secOf(t) === s);
+    CS.sub = () => {};                                       // no line under a name any more
+    function paint() {
+      root.dataset.sec = sec;
+      Object.keys(btn).forEach(s => { btn[s].setAttribute('aria-current', s === sec ? 'true' : 'false'); if (s !== 'search' && s !== 'history') btn[s].hidden = !tabsIn(s).length; });
+      tag.textContent = NAMES[sec] || (sec === 'camera' ? 'Camera' : '');
+      if (camBtn && QS) camBtn.setAttribute('aria-current', sec === 'camera' ? 'true' : 'false');
+      let k = 0;
+      tabBar.querySelectorAll('.ctl-tab').forEach(b => { const on = secOf(b.dataset.tab) === sec; b.classList.toggle('cs-off', !on); if (on) k++; });
+      root.classList.toggle('cs-onetab', k <= 1);
+      CS.sub();
+    }
+    const leave = () => {
+      quiet = true;
+      if (sec === 'history' && !histPop.hidden) toggleHist(false);
+      if (sec === 'search' && findIn.value) closeFind();
+      quiet = false;
+    };
+    function setSec(s) {
+      if (s === 'search' || s === 'history') {
+        if (sec === s) { if (s === 'search') findIn.focus(); else setSec(back); return; }    // History again: back to where you were
+        if (sec !== 'search' && sec !== 'history') back = sec;
+        leave(); sec = s; paint(); sc.scrollTop = 0;
+        if (s === 'history') { quiet = true; toggleHist(true); quiet = false; } else { findIn.focus(); runFind(); }
+        return;
+      }
+      const ids = tabsIn(s); if (!ids.length) return;
+      showTab(ids.includes(last[s]) ? last[s] : ids[0]);       // CS.tab does the rest
+    }
+    CS.tab = id => { const s = secOf(id); last[s] = id; leave(); sec = back = s; paint();
+      const tb = tabBar.querySelector('.ctl-tab[aria-selected="true"]');           // keep the chosen tab in view in the one-line strip
+      if (tb) requestAnimationFrame(() => { const l = tb.offsetLeft - 12, r = tb.offsetLeft + tb.offsetWidth + 12;
+        if (l < tabBar.scrollLeft) tabBar.scrollLeft = l; else if (r > tabBar.scrollLeft + tabBar.clientWidth) tabBar.scrollLeft = r - tabBar.clientWidth; }); };
+    CS.find = open => { if (quiet) return; if (open) { if (sec !== 'search') setSec('search'); } else if (sec === 'search') setSec(back); };
+    CS.histOff = () => { if (!quiet && sec === 'history') setSec(back); };
+    CS.paint = paint;
+    /* [quiet] the rail's icons as small clusters of dots, and a head: the name on two lines at the left, tempo and frame
+       rate as quiet chips at the right (tempo opens Tempo & LFOs, the frame rate opens Quality) */
+    if (QS) {
+      // the rail keeps its line icons (the dot clusters were too abstract); the quiet CSS thins and dims them
+      const full = String(opt.title || ''), m = full.match(/^(Confluence)\s+(.*)$/);
+      const top = el('div', 'qs-top', '<div class="qs-name">' + (m ? esc(m[1]) + '<br>' + esc(m[2]) : esc(full)) + '</div><div class="qs-chips"></div>');
+      const chips = top.querySelector('.qs-chips');
+      const openGroup = re => { const g = groups.find(g => re.test(String(g.name))); if (!g) return; setHidden(false); showTab(g.tab);
+        if (!g.sec.classList.contains('ctl-open')) g.sec.querySelector('.ctl-ghead').click();
+        requestAnimationFrame(() => { sc.scrollTop = Math.max(0, g.sec.offsetTop - 60); }); };
+      const tempoC = el('button', 'qs-chip'), fpsC = el('button', 'qs-chip');
+      tempoC.title = 'Tempo: open Tempo & LFOs'; fpsC.title = 'Frame rate: open Quality';
+      tempoC.addEventListener('click', () => openGroup(/^tempo/i)); fpsC.addEventListener('click', () => openGroup(/quality/i));
+      if (opt.lfo !== false) chips.appendChild(tempoC);
+      chips.appendChild(fpsC);
+      const upd = () => {
+        const t = 'Tempo \u2192 ' + Math.round(values.__tempo || 0); if (tempoC.textContent !== t) tempoC.textContent = t;
+        const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
+      };
+      upd(); setInterval(upd, 500);
+      sc.insertBefore(top, sc.firstChild);
+    }
+    const t0 = tabIds.includes(curTab) ? curTab : tabIds[0];
+    if (t0) { last[secOf(t0)] = t0; sec = back = secOf(t0); }
+    paint();
+  }
+
+  /* [surface] SHOWN WHEN. A row with `when` shows only while the values it names are set that way, e.g.
+       when: { hits: 'random' }   when: { halo: '!0' }   when: { mode: ['a', 'b'], amount: '>0' }   or when: v => v.x > 2
+     A section band (type 'sub') with `when` takes every row under it to the next band. A band whose rows are all hidden
+     hides too, and so does a group with nothing left. Edit mode shows everything (hidden rows dimmed). */
+  let whenQ = 0;
+  let WV = values;                                          // what `when` reads: the values as set, LFO movement left out
+  function whenOk(w) {
+    if (!w) return true;
+    if (typeof w === 'function') { try { return !!w(WV); } catch (e) { return true; } }
+    return Object.keys(w).every(k => {
+      const want = w[k], v = WV[k], vs = String(v);
+      if (Array.isArray(want)) return want.some(x => String(x) === vs);
+      if (typeof want === 'boolean') { const on = v === true || v === 'on' || v === 'yes' || (typeof v === 'number' && v !== 0) || vs === '1'; return want ? on : !on; }
+      if (typeof want === 'string') {
+        if (want[0] === '!') return vs !== want.slice(1);
+        if (want[0] === '>') return Number(v) > Number(want.slice(1));
+        if (want[0] === '<') return Number(v) < Number(want.slice(1));
+      }
+      return String(want) === vs;
+    });
+  }
+  function applyWhen() {
+    whenQ = 0;
+    if (!curM) return;
+    WV = Object.assign({}, values, base);
+    let changed = false;
+    const setOff = (it, off) => {
+      const all = editing || root.classList.contains('ctl-searching');   // searching and editing show everything, dimmed
+      const hide = off && !all, dim = off && all;
+      it.nodes.forEach(n => { if (!n.classList) return;
+        if (n.classList.contains('cs-when-off') !== hide) { n.classList.toggle('cs-when-off', hide); changed = true; }
+        n.classList.toggle('cs-when-dim', dim); });
+    };
+    gOrder.forEach(gid => {
+      const g = G[gid]; if (!g || g.fixed || !curM.items[gid]) return;
+      let secOk = true, band = null, bandAny = false, any = false;
+      const closeBand = () => { if (band) setOff(band, !(bandAny && whenOk(band.def.when))); };
+      curM.items[gid].forEach(rid => {
+        const it = I[rid]; if (!it) return;
+        if (it.type === 'sub') { closeBand(); band = it; bandAny = false; secOk = whenOk(it.def.when); return; }
+        const ok = secOk && whenOk(it.def.when);
+        setOff(it, !ok);
+        if (ok) { any = true; if (band) bandAny = true; }
+      });
+      closeBand();
+      const gOff = !any && !editing && !root.classList.contains('ctl-searching');
+      if (g.sec.classList.contains('cs-when-off') !== gOff) { g.sec.classList.toggle('cs-when-off', gOff); changed = true; }
+    });
+    if (changed) { if (shapeQ) cancelAnimationFrame(shapeQ); shape(); }
+    soloOpen(); qsSubs();
+  }
+  /* [quiet] a group with section lines shows one section at a time, picked by name in a row of words above it:
+     "Voids / Where / Life". The first word is the part before the first line, named after the group */
+  const qsPick = {};
+  function qsSubs() {
+    if (!QS) return;
+    const all = editing || root.classList.contains('ctl-searching');
+    gOrder.forEach(gid => {
+      const g = G[gid]; if (!g || !g.sec) return;
+      if (QS.tint) { let c = QS.tint(gid, WV || values) || '';                   // a colour of its own (opt.quiet.tint)
+        if (!c && gid.startsWith('__')) {                                     // the kit's own groups (Tempo, Triggers, Views) take their tab's
+          const pane = g.sec.parentElement, mate = pane && gOrder.find(o => o !== gid && !o.startsWith('__') && G[o] && G[o].sec.parentElement === pane && QS.tint(o, WV || values));
+          if (mate) c = QS.tint(mate, WV || values); }
+        if (g.sec.style.getPropertyValue('--qs-tint') !== c) { if (c) g.sec.style.setProperty('--qs-tint', c); else g.sec.style.removeProperty('--qs-tint'); } }
+      if (g.fixed || !g.inner) return;                                         // the kit's own groups: a colour, no section words
+      const inner = g.inner, kids = [...inner.children];
+      let bar = g.sec.querySelector(':scope .qs-subs');
+      const hide = new Set(), done = () => kids.forEach(c => c.classList.toggle('qs-hide', hide.has(c)));   // only what changes, so a click is never lost
+      const lines = kids.filter(c => c.classList.contains('ctl-kline') && !c.classList.contains('cs-when-off'));
+      if (all || !lines.length) { if (bar) bar.hidden = true; done(); return; }
+      const segs = [{ name: gName(gid), nodes: [] }];
+      kids.forEach(c => { if (lines.includes(c)) segs.push({ name: c.textContent, nodes: [c] }); else segs[segs.length - 1].nodes.push(c); });
+      const has = sg => sg.nodes.some(n => !n.classList.contains('ctl-kline') && !n.classList.contains('ctl-gdesc') && !n.classList.contains('cs-when-off') && !n.hidden
+        && (!n.classList.contains('ctl-knobs') || [...n.children].some(r => !r.classList.contains('cs-when-off') && !r.hidden && !r.classList.contains('ctl-tip') && !r.classList.contains('ctl-lfo-ed'))));
+      const shown = segs.filter((sg, i) => i === 0 ? has(sg) : true);
+      if (shown.length < 2) { if (bar) bar.hidden = true; done(); return; }
+      let pick = Math.min(qsPick[gid] || 0, shown.length - 1);
+      if (!bar) { bar = el('div', 'qs-subs'); inner.parentElement.insertBefore(bar, inner); }
+      bar.hidden = false;
+      const names = shown.map(sg => sg.name).join('\u0001');                  // the words are made again only when they change
+      if (bar.dataset.names !== names) { bar.dataset.names = names; bar.replaceChildren();
+        shown.forEach((sg, i) => { const b = el('button', null, esc(sg.name)); b.addEventListener('click', () => { qsPick[gid] = i; qsSubs(); }); bar.appendChild(b); }); }
+      [...bar.children].forEach((b, i) => { const v = i === pick ? 'true' : 'false'; if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v); });
+      shown.forEach((sg, i) => { if (i !== pick) sg.nodes.forEach(n => { if (!n.classList.contains('ctl-gdesc')) hide.add(n); }); });
+      shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) hide.add(n); });
+      done();
+    });
+  }
+  /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a
+     group becomes the only one, it opens. Closing it by hand is kept until that changes. */
+  const soloSeen = new WeakMap();
+  function soloOpen() {
+    if (editing || root.classList.contains('ctl-searching')) return;
+    Object.keys(panes).forEach(t => {
+      const pn = panes[t], vis = [...pn.children].filter(c => c.classList.contains('ctl-group') && !c.classList.contains('cs-when-off') && !c.hidden);
+      const one = vis.length === 1 ? vis[0] : null;
+      if (one && soloSeen.get(pn) !== one && !one.classList.contains('ctl-open')) setOpen(one, one.__name, true);
+      soloSeen.set(pn, one);
+    });
+  }
+  /* [surface] dial or slider, chosen per control in edit mode; kept in this browser with the experiment's settings */
+  const KIND_KEY = 'cs-kind:' + (opt.storageKey || location.pathname);
+  function kindStore() { try { return JSON.parse(localStorage.getItem(KIND_KEY)) || {}; } catch (e) { return {}; } }
+  function setKind(k, kind) {
+    const o = kindStore(); if (kind) o[k] = kind; else delete o[k];
+    try { localStorage.setItem(KIND_KEY, JSON.stringify(o)); } catch (e) {}
+    shape();
+  }
   const api = {
     values, element: root, fab,
     tick, sync: syncAll, set: setValue,
@@ -2867,6 +3389,7 @@ function createPanel(spec) {
       if (barStatus && /^paused$/i.test(String(text || '').trim())) return;   // the play icon already says so: the readout keeps the frame rate
       if (barStatus && !text && barStatus.textContent && barStatus.textContent !== '\u2013') return;
       (barStatus || statusEl).textContent = text || '';
+      if (!/^paused$/i.test(String(text || '').trim())) { CS.fps = text || ''; if (CS.sub) CS.sub(); }   // [surface] the line under the name
     },   // on the bar when there is one, else in the panel's header
     barLabel(id, text) {                                     // an icon button takes the icon of that name, if there is one
       const b = barBtns[id]; if (!b) return;
@@ -2941,13 +3464,20 @@ window.Confluence = { createPanel: window.createPanel };
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
+    // [surface] the frame rate on the bar opens the Quality group, when the page has one and names no other
+    if (!opt.statusGroup) {
+      var hasQ = function (x) { return Array.isArray(x) && x.some(function (t) { return t && ((t.name === 'Quality' && t.rows) || hasQ(t.groups)); }); };
+      if (hasQ(opt.tabs) || hasQ(opt.groups)) opt.statusGroup = 'Quality';
+    }
     var panel = create(opt);
 
     var shown = 0, last = performance.now();
+    // [surface] the panel floats with a margin and its tab rail beside it: count those too
+    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
     panel.inset = function () {
       var now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
       last = now;
-      var target = (!clean && panel.isOpen() && innerWidth >= 820) ? panel.element.offsetWidth : 0;
+      var target = (!clean && panel.isOpen() && innerWidth >= 820) ? railed(panel.element) : 0;
       // ~320ms glide, matching the bar's re-centring
       shown += (target - shown) * (1 - Math.exp(-dt * 12));
       if (Math.abs(target - shown) < 0.5) shown = target;
@@ -5082,4 +5612,167 @@ window.Confluence = { createPanel: window.createPanel };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
   C.tracker = { state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length }) };   // for tests
+})();
+
+;
+/* [surface] Theme editor for the Control Surface trial. Add ?theme to an experiment's address:
+   a small box at the top left changes the panel's colours, corners and drop shadow live, keeps them
+   in this browser (localStorage 'cs-theme'), and "Copy for Claude" copies them as text to paste back.
+   Without ?theme nothing here runs. The colours are the --th-* variables at the end of bundle.css. */
+(function () {
+  // ?theme may be on this page's address, or on the gallery's around it (also after its #/slug).
+  var where = location.search + location.hash;
+  try { if (window.top !== window) where += ' ' + window.top.location.search + window.top.location.hash; } catch (e) {}
+  if (!/[?&]theme\b/.test(where) || /[?&](clean|render=)/.test(location.search)) return;
+  var KEY = 'cs-theme-6';  // new key: the defaults changed, so old saved values are dropped
+  var COLOURS = [
+    ['Panel', [['th-panel-top', 'Top', '#161719'], ['th-panel-bottom', 'Bottom', '#161719'], ['th-tabs', 'Tab strip', '#161719']]],
+    ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#969696'], ['th-dim', 'Faint', '#ebebeb']]],
+    ['Buttons', [['th-card', 'Ground', '#444444'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#c0c0c0'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
+    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#aaaaaa'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
+    ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#222324'], ['th-lfo-scope', 'Wave box', '#1a1b1c'], ['th-lfo-handle', 'Dial handle', '#5c5d62']]],
+    ['Black bar', [['th-rail-top', 'Top', '#161719'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
+    ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]
+  ];
+  var NUMS = [ // id, label, min, max, step, default, unit
+    ['lfoband', 'Band strength', 0, 100, 1, 100, '%'],
+    ['dring', 'Dial ring', 1, 12, 0.5, 2.5, ''], ['dvalue', 'Dial value', 1, 12, 0.5, 3, ''], ['slider', 'Slider', 1, 10, 0.5, 2.5, 'px'],
+    ['radius', 'Corners', 0, 40, 1, 22, 'px'],
+    ['sx', 'Across', -40, 40, 1, 0, 'px'], ['sy', 'Down', -40, 60, 1, 3, 'px'],
+    ['sblur', 'Blur', 0, 120, 1, 54, 'px'], ['sspread', 'Spread', -30, 40, 1, -3, 'px'],
+    ['sop', 'Opacity', 0, 100, 1, 45, '%'],
+    ['stw', 'Width', 0, 3, 0.5, 1.5, 'px'], ['stt', 'Top', 0, 100, 1, 48, '%'], ['stb', 'Bottom', 0, 100, 1, 0, '%'],
+    ['lsize', 'Size', 7, 14, 0.5, 8, 'px'], ['idle', 'Idle controls', 30, 100, 1, 75, '%']
+  ];
+  // control names: the style sets font, capitals, spacing and weight; Size is separate
+  var SF = 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif', HV = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+  var LSTYLE = { mono: ['Mono capitals', 'var(--cs-mono)', 'uppercase', '1.2px', 400, 8.5], caps: ['Sans capitals', 'var(--ctl-font)', 'uppercase', '.7px', 600, 9],
+    sans: ['Same as the panel', 'var(--ctl-font)', 'none', '0px', 500, 11],
+    helv: ['Helvetica', HV, 'none', '0px', 400, 11.5], helvcaps: ['Helvetica capitals', HV, 'uppercase', '.8px', 500, 9],
+    sf: ['SF', SF, 'none', '0px', 400, 11.5], sfcaps: ['SF capitals', SF, 'uppercase', '.6px', 500, 9],
+    sfcond: ['SF condensed', SF, 'none', '0px', 450, 12.5, '75%'], sfcondcaps: ['SF condensed capitals', SF, 'uppercase', '.8px', 550, 10, '75%'] };
+  // the panel's own font (names of groups, tabs, buttons, menus); the numbers keep theirs
+  var UFONT = { inter: ['Inter', "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif", '100%'], sf: ['SF', SF, '100%'],
+    sfsemi: ['SF semi-condensed', SF, '87.5%'], sfcond: ['SF condensed', SF, '75%'], helv: ['Helvetica', HV, '100%'] };
+  var DEF = { scol: '#000000', stcol: '#444444', lstyle: 'sfcondcaps', ufont: 'sf' };
+  COLOURS.forEach(function (g) { g[1].forEach(function (c) { DEF[c[0]] = c[2]; }); });
+  NUMS.forEach(function (n) { DEF[n[0]] = n[5]; });
+  var v = {};
+  try { v = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  for (var k in DEF) if (!(k in v)) v[k] = DEF[k];
+
+  function rgba(hex, a) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + (+a).toFixed(2) + ')';
+  }
+  function shadow() { return v.sx + 'px ' + v.sy + 'px ' + v.sblur + 'px ' + v.sspread + 'px ' + rgba(v.scol, v.sop / 100); }
+  function apply() {
+    var s = document.documentElement.style;
+    COLOURS.forEach(function (g) { g[1].forEach(function (c) { s.setProperty('--' + c[0], v[c[0]]); }); });
+    s.setProperty('--th-radius', v.radius + 'px');
+    s.setProperty('--th-lfo-band', v.lfoband + '%');
+    s.setProperty('--th-dial-ring', v.dring); s.setProperty('--th-dial-value', v.dvalue); s.setProperty('--th-slider', v.slider + 'px');
+    s.setProperty('--th-shadow', shadow());
+    s.setProperty('--th-stroke', v.stcol); s.setProperty('--th-stroke-w', v.stw + 'px'); s.setProperty('--th-stroke-top', v.stt + '%'); s.setProperty('--th-stroke-bottom', v.stb + '%');
+    var L = LSTYLE[v.lstyle] || LSTYLE.mono;
+    s.setProperty('--th-label-font', L[1]); s.setProperty('--th-label-case', L[2]); s.setProperty('--th-label-track', L[3]); s.setProperty('--th-label-weight', L[4]); s.setProperty('--th-label-size', v.lsize + 'px'); s.setProperty('--th-label-stretch', L[6] || '100%'); s.setProperty('--th-idle', v.idle + '%');
+    var U = UFONT[v.ufont] || UFONT.inter; s.setProperty('--ctl-font', U[1]); s.setProperty('--th-ui-stretch', U[2]);
+    try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
+  }
+  function text() {
+    var out = ['Control surface theme'];
+    COLOURS.forEach(function (g) {
+      out.push(g[0] + ': ' + g[1].map(function (c) { return c[1] + ' ' + v[c[0]] + (v[c[0]].toLowerCase() !== c[2] ? ' *' : ''); }).join(', '));
+    });
+    out.push('LFO band strength: ' + v.lfoband + '%');
+    out.push('Thickness: dial ring ' + v.dring + ', dial value ' + v.dvalue + ', slider ' + v.slider + 'px');
+    out.push('Corners: ' + v.radius + 'px');
+    out.push('Shadow: x ' + v.sx + 'px, y ' + v.sy + 'px, blur ' + v.sblur + 'px, spread ' + v.sspread + 'px, colour ' + v.scol + ', opacity ' + v.sop + '%');
+    out.push('Highlight: colour ' + v.stcol + ', width ' + v.stw + 'px, top ' + v.stt + '%, bottom ' + v.stb + '%');
+    out.push('Panel font: ' + (UFONT[v.ufont] || UFONT.inter)[0]);
+    out.push('Control names: ' + (LSTYLE[v.lstyle] || LSTYLE.mono)[0] + ', ' + v.lsize + 'px');
+    out.push('Idle controls: ' + v.idle + '%');
+    out.push('(* = changed)');
+    out.push('--th-shadow: ' + shadow());
+    return out.join('\n');
+  }
+
+  var css = document.createElement('style');
+  css.textContent =
+    '.th-box{position:fixed;z-index:2147483000;top:12px;left:12px;width:264px;max-height:calc(100vh - 24px);max-height:calc(100vh - 12px - var(--th-top, 12px));overflow:auto;' +
+    'background:#fff;color:#232527;border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.28);font:12px/1.3 Inter,system-ui,sans-serif;}' +
+    '.th-box *{box-sizing:border-box}' +
+    '.th-hd{position:sticky;top:0;display:flex;align-items:center;gap:6px;padding:10px 12px;background:#fff;border-bottom:1px solid rgba(0,0,0,.07);font-weight:600;cursor:pointer}' +
+    '.th-hd span{flex:1}.th-hd i{font-style:normal;color:#8f959b;font-weight:400}' +
+    '.th-box.th-min .th-bd{display:none}.th-bd{padding:4px 12px 12px}' +
+    '.th-g{margin:10px 0 4px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#8f959b}' +
+    '.th-r{display:flex;align-items:center;gap:8px;min-height:28px}.th-r label{flex:1;color:#3d4145}' +
+    '.th-r input[type=color]{width:30px;height:22px;padding:0;border:1px solid rgba(0,0,0,.12);border-radius:6px;background:none;cursor:pointer}' +
+    '.th-r input[type=range]{flex:1.4;accent-color:#2c2f33}.th-r code{width:44px;text-align:right;font:11px "JetBrains Mono",ui-monospace,monospace;color:#5f6b7c}' +
+    '.th-r select{flex:1.4;height:24px;font:12px Inter,system-ui,sans-serif}' +
+    '.th-hex{width:62px;font:11px "JetBrains Mono",ui-monospace,monospace;color:#5f6b7c;text-align:right}' +
+    '.th-act{display:flex;gap:6px;margin-top:12px}.th-act button{flex:1;height:32px;border-radius:9px;border:1px solid rgba(0,0,0,.1);background:#f3f4f5;font:600 12px Inter,system-ui,sans-serif;color:#232527;cursor:pointer}' +
+    '.th-act button.th-go{background:#232527;color:#fff;border-color:transparent}' +
+    '.th-out{width:100%;height:120px;margin-top:8px;font:10.5px/1.4 "JetBrains Mono",ui-monospace,monospace;border:1px solid rgba(0,0,0,.1);border-radius:8px;padding:6px;resize:vertical}' +
+    '@media (max-width:819px){.th-box{left:8px;right:8px;width:auto;max-height:46vh}}';
+  document.head.appendChild(css);
+
+  var box = document.createElement('div');
+  box.className = 'th-box';
+  if (window.top !== window) { box.style.top = '64px'; box.style.setProperty('--th-top', '64px'); }   // inside the gallery: clear of its Back and version buttons
+  var h = '<div class="th-hd"><span>Theme</span><i>tap to fold</i></div><div class="th-bd">';
+  COLOURS.forEach(function (g) {
+    h += '<div class="th-g">' + g[0] + '</div>';
+    g[1].forEach(function (c) {
+      h += '<div class="th-r"><label for="th-' + c[0] + '">' + c[1] + '</label><span class="th-hex" data-hex="' + c[0] + '"></span>' +
+        '<input type="color" id="th-' + c[0] + '" data-k="' + c[0] + '"></div>';
+    });
+  });
+  h += '<div class="th-g">LFO band</div>';
+  NUMS.forEach(function (n, i) {
+    if (i === 1) h += '<div class="th-g">Thickness</div>';
+    if (i === 4) h += '<div class="th-g">Panel shape</div>';
+    if (i === 10) h += '<div class="th-g">Highlight</div><div class="th-r"><label for="th-stcol">Colour</label><span class="th-hex" data-hex="stcol"></span><input type="color" id="th-stcol" data-k="stcol"></div>';
+    if (i === 14) h += '<div class="th-g">Hover</div>';
+    if (i === 13) h += '<div class="th-g">Panel font</div><div class="th-r"><label for="th-ufont">Font</label><select id="th-ufont" data-k="ufont">' +
+      Object.keys(UFONT).map(function (k) { return '<option value="' + k + '">' + UFONT[k][0] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="th-g">Control names</div><div class="th-r"><label for="th-lstyle">Style</label><select id="th-lstyle" data-k="lstyle">' +
+      Object.keys(LSTYLE).map(function (k) { return '<option value="' + k + '">' + LSTYLE[k][0] + '</option>'; }).join('') + '</select></div>';
+    if (i === 5) h += '<div class="th-g">Drop shadow</div><div class="th-r"><label for="th-scol">Colour</label><span class="th-hex" data-hex="scol"></span><input type="color" id="th-scol" data-k="scol"></div>';
+    h += '<div class="th-r"><label for="th-' + n[0] + '">' + n[1] + '</label><input type="range" id="th-' + n[0] + '" data-k="' + n[0] + '" min="' + n[2] + '" max="' + n[3] + '" step="' + n[4] + '"><code data-out="' + n[0] + '"></code></div>';
+  });
+  h += '<div class="th-act"><button class="th-go" data-do="copy">Copy for Claude</button><button data-do="reset">Reset</button></div>' +
+    '<textarea class="th-out" readonly hidden></textarea></div>';
+  box.innerHTML = h;
+
+  function sync() {
+    box.querySelectorAll('[data-k]').forEach(function (el) { el.value = v[el.dataset.k]; });
+    box.querySelectorAll('[data-hex]').forEach(function (el) { el.textContent = v[el.dataset.hex]; });
+    NUMS.forEach(function (n) { box.querySelector('[data-out="' + n[0] + '"]').textContent = v[n[0]] + n[6]; });
+  }
+  box.addEventListener('input', function (e) {
+    var k = e.target.dataset && e.target.dataset.k;
+    if (!k) return;
+    v[k] = e.target.type === 'range' ? +e.target.value : e.target.value;
+    if (k === 'lstyle') v.lsize = (LSTYLE[v.lstyle] || LSTYLE.mono)[5];   // each style starts at its own size
+    apply(); sync();
+  });
+  // Keep typing and key presses inside the box away from the experiment's shortcuts.
+  ['keydown', 'keyup', 'pointerdown', 'wheel'].forEach(function (t) { box.addEventListener(t, function (e) { e.stopPropagation(); }); });
+  box.querySelector('.th-hd').addEventListener('click', function () { box.classList.toggle('th-min'); });
+  box.addEventListener('click', function (e) {
+    var d = e.target.dataset && e.target.dataset.do;
+    var out = box.querySelector('.th-out');
+    if (d === 'reset') { for (var k in DEF) v[k] = DEF[k]; apply(); sync(); out.hidden = true; }
+    if (d === 'copy') {
+      out.value = text(); out.hidden = false;
+      var done = function () { e.target.textContent = 'Copied'; setTimeout(function () { e.target.textContent = 'Copy for Claude'; }, 1400); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(out.value).then(done, function () { out.select(); });
+      else { out.select(); try { document.execCommand('copy'); done(); } catch (er) {} }
+    }
+  });
+
+  apply();
+  var mount = function () { document.body.appendChild(box); sync(); };
+  if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
 })();

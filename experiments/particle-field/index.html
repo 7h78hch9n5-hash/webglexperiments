@@ -33,7 +33,7 @@ const TABS = [
     { name: 'Waves', rows: [
       { k: 'speed', label: 'Moves at', min: 0, max: 2, step: .01, value: .6, format: v => v ? v.toFixed(2) + '×' : 'still' },
       { k: 'height', label: 'Wave height', min: 0, max: 1, step: .01, value: .25, format: v => v ? v.toFixed(2) : 'flat' },
-      { k: 'length', label: 'Wavelength', min: .3, max: 4, step: .01, value: 1.2, format: v => v.toFixed(2), tip: 'Longer makes broader, slower swells.' },
+      { k: 'length', when: { height: '>0' }, label: 'Wavelength', min: .3, max: 4, step: .01, value: 1.2, format: v => v.toFixed(2), tip: 'Longer makes broader, slower swells.' },
       { k: 'spin', label: 'Spin', min: -.5, max: .5, step: .01, value: .08, format: v => (v * 60).toFixed(1) + '°/s' },
       { k: 'rippleSize', label: 'Ripple height', min: 0, max: 2, step: .01, value: .8, format: v => v ? v.toFixed(2) : 'off', tip: 'How high a ripple lifts the field as it passes.' },
     ] },

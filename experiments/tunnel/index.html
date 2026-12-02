@@ -1046,7 +1046,7 @@ function buildPanel() {
   const tabs = TABS_OF.map(([id, name, gs]) => ({ id, name, groups: gs.map((n) => { const g = byName[n];
     return { name: g.name, rows: (g.note ? [{ type: 'note', text: g.note }] : []).concat(g.rows.map(rowDef)) }; }) }));
   panel = createPanel({
-    title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks',
+    title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks', areas: { pointer: ['shkclick'], events: ['g:Shockwaves'] },
     presets: Object.keys(PRESETS).map((name) => ({ name, desc: PRESET_DESC[name] || '', values: PRESETS[name] })),
     shortcuts: { ' ': { label: 'Pause', run: () => togglePause() }, s: { label: 'Shockwave', run: () => fireShock() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|', { label: 'Shockwave', run: () => fireShock(), key: 'S' }],
@@ -1163,6 +1163,7 @@ function moot() {
   if (V.glint < 0.001) off(['glintsharp'], 'Glints are off.');
   if (V.net < 0.001) off(['netn', 'netd', 'netk', 'netw', 'netdot', 'netdepth', 'netcolmode', 'netCol', 'netwave', 'netwavesp', 'netwaven', 'netwavesharp', 'netflash', 'netflashp', 'netflashg', 'netflashd'], 'Links are off: raise Links first.');
   if (V.net < 0.001) off(['netjoin', 'netspread', 'netalong', 'netalongvar', 'netcore'], 'Links are off: raise Links first.');
+  if (V.net < 0.001) off(['netop', 'netblend', 'netwaverun', 'netwavelen'], 'Links are off: raise Links first.');
   if (V.place !== 'lattice') off(['netjoin'], 'Free specks have no mesh: links always go to the nearest.');
   if (V.place !== 'lattice' || V.netjoin !== 'across') off(['netspread', 'netalong', 'netalongvar', 'netcore'], 'Only for links Across the tube (on the Lattice).');
   if (V.place === 'lattice' && V.netjoin !== 'nearest') off(['netd'], 'Fixed partners show at any distance.');
@@ -1170,6 +1171,7 @@ function moot() {
   if (V.netwave < 0.001) off(['netwaverun', 'netwavesp', 'netwavelen', 'netwaven', 'netwavesharp'], 'Waves are off.');
   if (V.netwaverun === 'link') off(['netwavelen'], 'Along each link, waves are counted per link.'); else off(['netwaven'], 'Only for waves along each link.');
   if (V.shkmode === 'off' && V.shkclick !== 'on') off(['shk', 'shkevery', 'shkbeats', 'shkspeed', 'shkdir', 'shkwidth', 'shklift', 'shkglow', 'shkCol'], 'Pick how shockwaves are fired.');
+  if (V.shkmode === 'click') off(['shkclick'], 'Shockwaves already fire on click.');
   if (V.shkmode !== 'timer') off(['shkevery'], 'Only when fired by the timer.');
   if (V.shkmode !== 'beat') off(['shkbeats'], 'Only when fired on the beat.');
   if (V.netflash < 0.001) off(['netflashp', 'netflashg', 'netflashd'], 'Flash rate is 0.');
