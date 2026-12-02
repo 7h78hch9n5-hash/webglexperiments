@@ -503,7 +503,11 @@
       if (kind === 'switch') {
         F.chips('Starts', o.options.map((p) => [p[0], p[1]]), () => o.value, (v) => { o.value = v; }, 3);
         F.check('Has more than two options (a choice)', () => false, () => { o.options = o.options.concat([[uniqueOpt(o, 'other'), 'Other']]); }, () => changed({ full: true }));
-      } else optionsEditor(o, fields);
+      } else {
+        optionsEditor(o, fields);
+        F.chips('Shows as', [['', 'Auto'], ['steps', 'Slider with steps'], ['words', 'Words']], () => o.steps === true ? 'steps' : o.steps === false ? 'words' : '',
+          (v) => { if (v) o.steps = v === 'steps'; else delete o.steps; }, 6, () => changed({ full: true }));
+      }
       F.text('Tip', () => o.tip, (v) => { if (v) o.tip = v; else delete o.tip; }, { placeholder: 'One sentence a person sees when they click the name' });
       F.note(o);
     } else if (kind === 'color') {

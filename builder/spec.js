@@ -9,7 +9,8 @@
               `format` (a string), used until someone sets a unit. `look` is how the quiet panel draws it:
               none (a name and a short bar), 'circle' (a circle that grows), 'line' (a line that tilts) or
               'number' (the number itself, large); these become the kit's quiet.hero / line / value.
-     choice   { k, type: 'chips', label, options: [[value, name]], value }   On/Off or Yes/No draws a switch
+     choice   { k, type: 'chips', label, options: [[value, name]], value, steps }   On/Off or Yes/No draws a switch. A scale
+              (numbers going up named like ¼ beat … Bar, Low … High) is drawn as a slider with steps; steps: true or false forces it
      colours  { type: 'color', colors: [{ k, label, value }] }
      text     { type: 'text', k, label, value }
      section  { type: 'sub', text }        note { type: 'note', text }

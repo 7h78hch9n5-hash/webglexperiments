@@ -70,6 +70,8 @@ The README explains the project for humans; this file is the working context.
     colours groups (else each tab takes a pastel of QPAL in turn). Choices are dots; slashes only for tabs and sections.
     A tab with id `camera` opens from the rail's cube icon together with camera mode; `into: 'tempo'` on a row moves
     it under Tempo & LFOs. Presets show 10, then View all.
+    A choice that is a scale (3+ options, numeric values going up, names like ¼ beat/Bar, Low/Mid/High, 2×, 16 px, 520k)
+    is drawn as a slider with a notch per step (makeSteps); `steps: true/false` on the row forces it either way.
   - Bar items (design system, 2026-11-30): `on: () => bool` makes an on/off switch; `group: 'Group'`,
     `'Group › Section'` or `'Tab › Group'` is what a right-click opens by the bar (else a group or section named like,
     or near, the label); `pop: 'Group'` + an icon opens that group on click (the Render tab's Canvas uses it);

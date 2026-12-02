@@ -621,6 +621,7 @@ function createPanel(spec) {
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
     const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10;   // [surface] a list of up to ten words is a row of choices that scrolls sideways
+    if (segd && QS && stepsOf(o)) return makeSteps(o, name);   // [quiet] an ordered scale: a slider with a notch for each step
     if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
     const gap = n > 16 ? 4 : 8, each = (KN.SWEEP - gap * (n - 1)) / n;
@@ -681,6 +682,51 @@ function createPanel(spec) {
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' || (sw && e.key === ' ')) { e.preventDefault(); e.stopPropagation(); act(); } });
     paint();
     return { cell, knob, inp, list, wrap, lbl: cell.querySelector('.ctl-klbl'), paint };
+  }
+  /* [quiet] is this choice a scale (¼ beat … Bar, Low … High, 24 / 30 / 60)? Then it is drawn as a slider with steps.
+     def.steps: true or false says so; else three or more options whose values are numbers going up and whose names
+     are lengths, counts or levels */
+  const SCALE_WORD = /beat|bar|^[\d¼½¾]|×|\bpx\b|^(low|mid|medium|high|ultra|max|native|never|none|off)$|^\d+(\.\d+)?\s*[kKM]$/i;
+  function stepsOf(o) {
+    if (o.steps != null) return !!o.steps && o.opts.length >= 2;
+    if (o.opts.length < 3 || o.opts.some(p => p[2])) return false;
+    const v = o.opts.map(p => +p[0]);
+    if (v.some((x, i) => !isFinite(x) || String(o.opts[i][0]).trim() === '' || (i && x <= v[i - 1]))) return false;
+    return o.opts.every(p => SCALE_WORD.test(String(p[1]).trim()));
+  }
+  /* [quiet] a slider with a notch for each step: the name, a track with its notches, the chosen step's name. Click a notch or
+     drag along the track; arrow keys step */
+  function makeSteps(o, name) {
+    const n = o.opts.length;
+    const cell = el('div', 'ctl-kcell ctl-ksteps');
+    let ticks = ''; for (let i = 0; i < n; i++) ticks += '<b style="left:' + (i / (n - 1) * 100) + '%"></b>';
+    cell.innerHTML = klabel(o) + '<div class="ctl-stp" role="slider" tabindex="0" aria-label="' + name + '" aria-valuemin="0" aria-valuemax="' + (n - 1) + '">' +
+      '<i class="ctl-stp-rail"></i><i class="ctl-stp-fill"></i>' + ticks + '<i class="ctl-stp-dot"></i></div><span class="ctl-kval"></span>';
+    const trk = cell.querySelector('.ctl-stp'), out = cell.querySelector('.ctl-kval'), marks = [...trk.querySelectorAll('b')];
+    const inp = el('input'); inp.type = 'range'; inp.hidden = true; inp.min = 0; inp.max = n - 1; inp.step = 1; cell.appendChild(inp);
+    const idx = () => Math.max(0, o.opts.findIndex(p => String(p[0]) === String(o.get())));
+    const paint = () => {
+      const i = idx(), f = i / (n - 1);
+      inp.value = i; trk.style.setProperty('--sf', f);
+      marks.forEach((m, j) => { m.classList.toggle('ctl-on', j <= i); m.classList.toggle('ctl-at', j === i); });
+      out.textContent = o.opts[i][1];
+      trk.setAttribute('aria-valuenow', i); trk.setAttribute('aria-valuetext', o.opts[i][1]);
+      cell.title = o.label + ': ' + o.opts[i][1];
+    };
+    const pick = i => { i = clamp(i, 0, n - 1); if (i !== idx()) o.set(o.opts[i][0]); paint(); };
+    const at = e => { const r = trk.getBoundingClientRect(); return Math.round(clamp((e.clientX - r.left) / Math.max(1, r.width), 0, 1) * (n - 1)); };
+    let drag = null;
+    trk.addEventListener('pointerdown', e => { if (e.button) return; drag = e.pointerId; try { trk.setPointerCapture(e.pointerId); } catch (err) {} pick(at(e)); });
+    trk.addEventListener('pointermove', e => { if (drag === e.pointerId) pick(at(e)); });
+    ['pointerup', 'pointercancel'].forEach(ev => trk.addEventListener(ev, e => { if (drag === e.pointerId) drag = null; }));
+    trk.addEventListener('keydown', e => {
+      const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+      if (d) { e.preventDefault(); e.stopPropagation(); pick(idx() + d); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); pick(e.key === 'Home' ? 0 : n - 1); }
+    });
+    paint();
+    const list = el('div', 'ctl-opts', '<div class="ctl-chips"></div>'); list.hidden = true;
+    return { cell, knob: trk, inp, list, wrap: list.firstChild, lbl: cell.querySelector('.ctl-klbl'), paint };
   }
   /* two or three short options: one pill split between them, the chosen one lit. Two cells wide, its name underneath */
   function makeSeg(o, name) {
@@ -753,7 +799,7 @@ function createPanel(spec) {
     const k = def.k, tid = 'ctlt_' + k;
     const grid = gridOf(parent), row = el('div', 'ctl-row ctl-krow'); row.dataset.k = k;
     const opts = def.options.map(o => (Array.isArray(o) ? o.slice() : [o, o]));
-    const sel = makeSel({ label: def.label || k, tipId: def.tip && tid, opts,
+    const sel = makeSel({ label: def.label || k, tipId: def.tip && tid, opts, steps: def.steps,
       get: () => values[k],
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(sel.cell); grid.appendChild(row);
