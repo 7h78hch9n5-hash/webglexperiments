@@ -1,14 +1,18 @@
 name: Deploy to GitHub Pages
 
+# main is the site. Every other branch that has work not yet in main is published beside it
+# at /preview/<branch>/, so it can be tried live before it is merged.
 on:
   push:
-    branches: [main]
+    branches: ['**']
+  delete:
   workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: write
 
 # Only one deployment at a time; let an in-progress one finish.
 concurrency:
@@ -16,20 +20,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A push to another branch can't deploy itself (GitHub Pages only deploys from main),
+  # so it asks main to deploy again, which picks the branch up.
+  kick:
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Assemble site (static files only)
         run: |
-          mkdir -p _site
-          cp index.html experiments.json .nojekyll _site/
-          cp -r experiments builder _site/
-          mkdir -p _site/kit && cp kit/confluence.js kit/confluence.css _site/kit/ && cp -r kit/lib _site/kit/
+          site() {   # copy the site's files from folder $1 into folder $2
+            mkdir -p "$2/kit"
+            cp "$1/index.html" "$1/experiments.json" "$2/"
+            cp -r "$1/experiments" "$2/"
+            if [ -d "$1/builder" ]; then cp -r "$1/builder" "$2/"; fi
+            cp "$1/kit/confluence.js" "$1/kit/confluence.css" "$2/kit/"
+            if [ -d "$1/kit/lib" ]; then cp -r "$1/kit/lib" "$2/kit/"; fi
+          }
+          site . _site && cp .nojekyll _site/
+          for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
+            b="${ref#origin/}"
+            if [ "$b" = main ] || [ "$b" = HEAD ] || [ "$b" = origin ]; then continue; fi
+            if git merge-base --is-ancestor "$ref" origin/main; then continue; fi   # already in main
+            d="$(mktemp -d)"
+            git archive "$ref" | tar -x -C "$d"
+            if site "$d" "_site/preview/$b"; then echo "preview: $b"; else echo "skipped: $b"; rm -rf "_site/preview/$b"; fi
+          done
 
       - uses: actions/configure-pages@v5
 
