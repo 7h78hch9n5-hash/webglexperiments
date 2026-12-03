@@ -76,6 +76,7 @@
     var host = null;
     try { host = window.parent !== window && window.parent.__galleryViewer; } catch (e) {}
     if (host) back.addEventListener('click', function (e) { e.preventDefault(); host.close(); });
+    if (host && host.ownBar) host.ownBar();
     var menu = null;
     function close() { if (menu) { menu.hidden = true; ver.setAttribute('aria-expanded', 'false'); } }
     ver.addEventListener('click', function () {

@@ -390,14 +390,19 @@
       // (Escape is left to the experiment: the control panel uses it.)
       try { f.contentWindow.addEventListener('pointermove', poke); } catch {}
       // pages with the kit's bar carry their own Gallery link and version menu (they call __galleryViewer below)
-      let tries = 0;
+      // (some pages build their bar late, after loading their sound or graphics: watch until it appears)
       const look = () => {
         let has = false;
         try { has = !!f.contentDocument.querySelector('.ctl-bar-back'); } catch {}
         els.viewer.classList.toggle('own-bar', has);
-        if (!has && ++tries < 20) setTimeout(look, 150);
+        return has;
       };
-      look();
+      if (!look()) {
+        try {
+          const mo = new MutationObserver(() => { if (!f.isConnected || look()) mo.disconnect(); });
+          mo.observe(f.contentDocument.documentElement, { childList: true, subtree: true });
+        } catch {}
+      }
     });
     els.viewer.classList.remove('own-bar');
     els.viewer.prepend(f);
@@ -430,6 +435,7 @@
   window.__galleryViewer = {
     close: () => closeViewer(),
     open: (slug, v) => openViewer(slug, 'replace', v || null),
+    ownBar: () => els.viewer.classList.add('own-bar'),   // the page says so as soon as its bar is built, before it has finished loading
   };
 
   /* ---------- version picker ---------- */
