@@ -157,6 +157,7 @@
     transition: opacity .4s;
   }
   .viewer.idle .chrome:not(:focus-within) { opacity: 0; pointer-events: none; }
+  .viewer.own-bar .chrome { display: none; }   /* the experiment's own bar has Gallery and versions */
   .back, .ver-btn {
     display: inline-flex; align-items: center; gap: 6px;
     height: 32px; padding: 0 12px 0 10px;
@@ -388,7 +389,17 @@
       // Same origin: keep the back button awake while the pointer moves over the experiment.
       // (Escape is left to the experiment: the control panel uses it.)
       try { f.contentWindow.addEventListener('pointermove', poke); } catch {}
+      // pages with the kit's bar carry their own Gallery link and version menu (they call __galleryViewer below)
+      let tries = 0;
+      const look = () => {
+        let has = false;
+        try { has = !!f.contentDocument.querySelector('.ctl-bar-back'); } catch {}
+        els.viewer.classList.toggle('own-bar', has);
+        if (!has && ++tries < 20) setTimeout(look, 150);
+      };
+      look();
     });
+    els.viewer.classList.remove('own-bar');
     els.viewer.prepend(f);
     els.viewer.classList.add('open');
     els.viewer.setAttribute('aria-hidden', 'false');
@@ -415,6 +426,11 @@
     else closeViewer(true);
   }
   els.back.addEventListener('click', (e) => { e.preventDefault(); closeViewer(); });
+  // for the kit's bar inside the viewer: its Gallery link closes the viewer, its version menu switches version here
+  window.__galleryViewer = {
+    close: () => closeViewer(),
+    open: (slug, v) => openViewer(slug, 'replace', v || null),
+  };
 
   /* ---------- version picker ---------- */
   const verBtn = $('verBtn'), verMenu = $('verMenu'), verLabel = $('verLabel');

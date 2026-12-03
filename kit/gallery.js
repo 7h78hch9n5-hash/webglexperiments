@@ -72,6 +72,10 @@
     ver.className = 'ctl-bar-ver'; ver.textContent = here ? 'v' + here : 'Latest'; ver.title = 'Versions'; ver.setAttribute('aria-haspopup', 'menu'); ver.setAttribute('aria-expanded', 'false');
     var sep = document.createElement('i');
     row.insertBefore(sep, row.firstChild); row.insertBefore(ver, sep); row.insertBefore(back, ver);
+    // shown inside the gallery's viewer: let the gallery close it or switch version, so its address stays right
+    var host = null;
+    try { host = window.parent !== window && window.parent.__galleryViewer; } catch (e) {}
+    if (host) back.addEventListener('click', function (e) { e.preventDefault(); host.close(); });
     var menu = null;
     function close() { if (menu) { menu.hidden = true; ver.setAttribute('aria-expanded', 'false'); } }
     ver.addEventListener('click', function () {
@@ -95,6 +99,9 @@
         }).join('');
         vs.slice().reverse().forEach(function (v, i) { menu.children[i + 1].title = v.note || ''; });
         var r = ver.getBoundingClientRect();
+        if (host) [].forEach.call(menu.children, function (a) {
+          a.addEventListener('click', function (e) { var mv = /v(\d+)\.html$/.exec(a.getAttribute('href')); e.preventDefault(); close(); host.open(slug, mv ? +mv[1] : 0); });
+        });
         menu.style.left = r.left + 'px'; menu.style.top = (r.bottom + 8) + 'px';
         menu.hidden = false; ver.setAttribute('aria-expanded', 'true');
       }).catch(function () {});
