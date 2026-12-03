@@ -387,15 +387,22 @@
     '  float h1=hb(id+S0.z), h2=hb(id*1.7+S0.z+3.1), h3=hb(id*2.3+S0.z+7.7), h4=hb(id*3.1+S0.z+11.3);\n' +
     '  float u=S5.y; vec2 sz=hi-lo, c=(lo+hi)*0.5, f=(t-lo)/sz;\n' +
     '  float side=abs(c.x*2.-1.);\n' +
+    '  bool sw=S3.y<0.5||(S3.y>1.5&&h3<0.6);\n' +
+    // smear: a pixel stretch. One line of the slice is held and repeated to the slice's edge (hard streaks), the rest stays sharp
+    '  vec2 ts=t; float sm=S3.x*u;\n' +
+    '  if(sm>0.001&&hb(id+S0.z+21.)<0.25+0.75*sm){\n' +
+    '    float l0=sw?lo.x:lo.y, l1=sw?hi.x:hi.y, tt=sw?t.x:t.y;\n' +
+    '    float len=(l1-l0)*min(1.,sm*(0.35+0.9*hb(id+S0.z+23.)));\n' +
+    '    bool fwd=hb(id+S0.z+25.)<0.5;\n' +
+    '    float s0=fwd?l1-len:l0+len;\n' +
+    '    if(fwd?tt>s0:tt<s0){ s0=(floor(s0*(sw?uRes.x:uRes.y))+0.5)/(sw?uRes.x:uRes.y); if(sw) ts.x=s0; else ts.y=s0; }\n' +
+    '  }\n' +
     '  float z=exp2(S2.z*2.*u*mix(1.,2.*side,S2.w)*(0.7+0.6*h3));      // squeeze: the slice holds more (or less) of the picture\n' +
-    '  vec2 q=vec2(c.x+(t.x-c.x)*z, t.y);\n' +
+    '  vec2 q=vec2(c.x+(ts.x-c.x)*z, ts.y);\n' +
     '  q+=vec2((h1-0.5)*2.*S2.x, (h2-0.5)*2.*S2.y)*u;\n' +
     '  q+=vec2(S2.x, S2.y*0.5)*S1.w*u*sin(S4.w*(0.4+h3)+h4*6.283);\n' +
-    '  bool sw=S3.y<0.5||(S3.y>1.5&&h3<0.6); float sm=S3.x*u*(0.6+0.4*h4);\n' +
-    '  vec2 a=lo+sz*vec2(h3,h4);\n' +
-    '  if(sw) q.x=mix(q.x,a.x+(q.x-t.x),sm); else q.y=mix(q.y,a.y+(q.y-t.y),sm);\n' +
     '  vec3 col;\n' +
-    '  if(S3.z>0.001){ vec2 bl=(sw?vec2(sz.x,0.):vec2(0.,sz.y))*S3.z*u*0.6; col=vec3(0.); for(int i=0;i<7;i++) col+=tx(q+bl*(float(i)/6.-0.5)); col/=7.; }\n' +
+    '  if(S3.z>0.001){ vec2 bl=(sw?vec2(0.,sz.y):vec2(sz.x,0.))*S3.z*u*0.15; col=vec3(0.); for(int i=0;i<7;i++) col+=tx(q+bl*(float(i)/6.-0.5)); col/=7.; }\n' +
     '  else col=tx(q);\n' +
     '  vec2 e=min(f,1.-f)*sz*uRes; float soft=S4.y*min(sz.x*uRes.x,sz.y*uRes.y)*0.5;\n' +
     '  float al=S4.x*mix(1.,mix(0.55,1.,h2),step(S4.x,0.999))*(soft>0.5?smoothstep(0.,soft,min(e.x,e.y)):1.);\n' +
@@ -1178,9 +1185,9 @@
       sl('gx_slsq', 'Squeeze', -1, 1, 0.01, 0.35, (v) => v.toFixed(2), 'Above 0: each slice holds more of the picture, squeezed in, so thin slices repeat it. Below 0: it zooms in.', W),
       sl('gx_slsqspread', 'Squeeze spread', 0, 1, 0.01, 1, (v) => v < 0.005 ? 'Even' : pc(v), 'Even: every slice is squeezed the same. From the middle: none in the middle, growing toward the sides.', W),
       Object.assign(sub('Extras'), W),
-      sl('gx_slsmear', 'Smear', 0, 1, 0.01, 0, offOr(pc), 'Pulls one line of the picture across each slice, so it turns to streaks.', W),
-      Object.assign(ch('gx_sldir', 'Smear way', 'up', [['side', 'Sideways'], ['up', 'Up and down'], ['mixed', 'Mixed']], 'Sideways: horizontal streaks. Up and down: vertical streaks. Mixed: some of each.'), W),
-      sl('gx_slblur', 'Blur', 0, 1, 0.01, 0, offOr(pc), 'Softens each slice along its smear.', W),
+      sl('gx_slsmear', 'Smear', 0, 1, 0.01, 0, offOr(pc), 'Pixel stretch: in each slice one line of pixels is held and repeated to the slice\'s edge, so that part turns to hard streaks. Up: more slices smeared, and longer.', W),
+      Object.assign(ch('gx_sldir', 'Smear way', 'up', [['side', 'Sideways'], ['up', 'Up and down'], ['mixed', 'Mixed']], 'Up and down: a row is held and stretched down (or up) the slice, vertical streaks. Sideways: a column is held and stretched across, horizontal streaks. Mixed: some of each.'), W),
+      sl('gx_slblur', 'Blur', 0, 1, 0.01, 0, offOr(pc), 'Softens the streaks a little across their direction.', W),
       sl('gx_slalpha', 'Opacity', 0, 1, 0.01, 1, pc, 'Below 100%: slices are see-through over the picture, each a little different.', W),
       sl('gx_slsoft', 'Soft edges', 0, 1, 0.01, 0, offOr(pc), 'Fades each slice in from its edges instead of a hard cut.', W),
       sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: S, lfo: false }),

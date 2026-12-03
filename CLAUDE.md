@@ -61,7 +61,7 @@ The README explains the project for humans; this file is the working context.
     Also [gallery]: Grid › Style Cells | Slices (gx_grstyle). Slices = template-only FS_SLICES/slicesPass (keys gx_sl…): a few
     rows of uneven height, each cut into its own vertical slices (wide in the middle, finer at the sides, some split into
     slivers); each slice a crisp piece, nudged and squeezed (more at the sides), mirrored at the picture's edge. Extras:
-    smear, blur, opacity, soft edges, loose blocks, streak lines. Made from the owner's "slice glitch" references.
+    smear (a pixel stretch: one line held and repeated to the slice edge), blur, opacity, soft edges, blocks, lines. From the owner's "slice glitch" references.
     Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
