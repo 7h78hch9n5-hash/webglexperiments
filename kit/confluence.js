@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build e9d11ba71b). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 964a214271). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -30,7 +30,8 @@
        icon by name). camera: true puts it in camera mode's bar instead (with Save view and Done) when there is a camera.
        [dock] The bar sits top left and keeps the readout, icons and pop items; words become pads, a grid shown over the
        picture (bottom centre) by the bar's Pads switch (key P), with the macro knobs above them by Macros (key M).
-       pad: true / false forces an item either way. on() items are lit pads
+       pad: true / false forces an item either way. on() items are lit pads. Pads and macros are each a block a person can
+       move (grip on top, snaps to edges) and resize (corner: columns and size fit the box drawn); kept in the store's dock.lay
      scenes: false                                 leaves out the Scenes & macros tab (macros, scenes, setlist)
      statusGroup: 'Quality'                       tapping the readout opens that group of the panel beside the bar
      events: [[id, name]]                         things that happen in your scene; report each with api.trigger(id)
@@ -1624,7 +1625,93 @@ function createPanel(spec) {
     if (!dockEl) return;
     padsEl.hidden = !dock.pads || !padItems.length;
     if (SC.strip) SC.strip.hidden = !dock.macros;
+    Object.keys(floats).forEach(p => { floats[p].el.hidden = floats[p].body.hidden; fitFloat(p); });
     dockEl.hidden = padsEl.hidden && (!SC.strip || SC.strip.hidden);
+    placeFloats();
+  }
+  /* [dock] the pads and the macro knobs are each a block that floats over the picture. A grip on top moves it (it snaps to
+     an edge, a corner or the centre line when near), a corner resizes it (the cells rearrange into the columns that fit
+     the box drawn, and grow or shrink to fill it), double-clicking the grip puts it back. Saved in dock.lay[part]:
+     x: 'l' | 'c' | 'r' | the centre as a share of the width; y: 't' | 'm' | 'b' | a share of the height; cols; scale */
+  const floats = {};
+  const phoneW = () => document.documentElement.clientWidth < 820;
+  const cellOf = part => (part === 'pads' ? (phoneW() ? [72, 72, 8, 8] : [96, 96, 12, 12]) : [58, 84, 8, 4]);   // a cell's width, height, gaps at scale 1
+  const layOf = part => ((dock.lay || {})[part] || {});
+  const setLay = (part, o) => { dock.lay = Object.assign({}, dock.lay); dock.lay[part] = Object.assign({}, layOf(part), o); };
+  function fitFloat(part) {
+    const F = floats[part]; if (!F) return;
+    const L = layOf(part), n = F.count();
+    if (part === 'pads') {
+      const def = phoneW() ? Math.min(n, 4) : n <= 6 ? n : n <= 12 ? Math.ceil(n / 2) : 6;
+      F.body.style.setProperty('--pad-cols', String(L.cols ? Math.min(L.cols, n) : def));
+    } else {
+      const [cw, , gx] = cellOf(part), c = L.cols ? Math.min(L.cols, Math.max(n, 1)) : 0;
+      F.body.style.width = c ? (c * cw + (c - 1) * gx) + 'px' : '';
+    }
+    F.body.style.zoom = L.scale && Math.abs(L.scale - 1) > 0.01 ? String(L.scale) : '';
+  }
+  function placeFloats() {
+    if (!dockEl || dockEl.hidden) return;
+    const W = dockEl.clientWidth, H = dockEl.clientHeight; if (!W || !H) return;
+    const M = 0, MB = phoneW() ? 58 : 2;                       // the block's own padding (16px) is the rest of the margin
+    let padTop = null;
+    ['pads', 'macros'].forEach(part => {
+      const F = floats[part]; if (!F || F.el.hidden) return;
+      const L = layOf(part), w = F.el.offsetWidth, h = F.el.offsetHeight;
+      const x = L.x == null ? 'c' : L.x, y = L.y == null ? 'b' : L.y;
+      let px = x === 'l' ? M : x === 'r' ? W - w - M : x === 'c' ? (W - w) / 2 : x * W - w / 2;
+      let py = y === 't' ? M : y === 'b' ? H - h - MB : y === 'm' ? (H - h) / 2 : y * H - h / 2;
+      // macros not yet moved sit just above the pads while those are at the bottom
+      if (part === 'macros' && L.y == null && L.x == null && padTop != null) py = padTop - h;
+      px = Math.max(0, Math.min(W - w, px)); py = Math.max(0, Math.min(H - h - (y === 'b' ? MB : 0), py));
+      F.el.style.transform = 'translate(' + Math.round(px) + 'px,' + Math.round(py) + 'px)';
+      if (part === 'pads') { const P = layOf('pads'); if ((P.y == null || P.y === 'b') && (P.x == null || P.x === 'c')) padTop = py; }
+    });
+  }
+  /* where a box dropped at (px, py) of size w × h belongs: snapped to an edge or the centre line when near, else free */
+  function snapAt(px, py, w, h) {
+    const W = dockEl.clientWidth, H = dockEl.clientHeight, S = 28, MB = phoneW() ? 58 : 2;
+    const x = px < S ? 'l' : W - (px + w) < S ? 'r' : Math.abs(px + w / 2 - W / 2) < S ? 'c' : (px + w / 2) / W;
+    const y = py < S ? 't' : H - (py + h) < MB + S ? 'b' : Math.abs(py + h / 2 - H / 2) < S ? 'm' : (py + h / 2) / H;
+    return { x, y };
+  }
+  function makeFloat(part, body, label, count) {
+    const f = el('div', 'ctl-float'); f.dataset.part = part;
+    const grip = el('button', 'ctl-fgrip'), size = el('button', 'ctl-fsize');
+    grip.setAttribute('aria-label', 'Move ' + label); grip.title = 'Drag to move ' + label.toLowerCase() + '. Double-click to put them back';
+    size.setAttribute('aria-label', 'Resize ' + label); size.title = 'Drag to resize ' + label.toLowerCase();
+    f.append(grip, body, size);
+    dockEl.appendChild(f);
+    floats[part] = { el: f, body, count };
+    const track = (btn, onMove) => btn.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); btn.setPointerCapture(e.pointerId); f.classList.add('ctl-moving');
+      const a = dockEl.getBoundingClientRect(), r = f.getBoundingClientRect(), b = body.getBoundingClientRect();
+      const st = { x: e.clientX, y: e.clientY, a, r, b };
+      const mv = ev => onMove(ev, st);
+      const up = () => { btn.removeEventListener('pointermove', mv); btn.removeEventListener('pointerup', up); btn.removeEventListener('pointercancel', up);
+        f.classList.remove('ctl-moving'); const q = f.getBoundingClientRect(); setLay(part, snapAt(q.left - a.left, q.top - a.top, q.width, q.height)); placeFloats(); writeStore(); };
+      btn.addEventListener('pointermove', mv); btn.addEventListener('pointerup', up); btn.addEventListener('pointercancel', up);
+    });
+    track(grip, (ev, st) => {
+      const px = st.r.left - st.a.left + ev.clientX - st.x, py = st.r.top - st.a.top + ev.clientY - st.y;
+      setLay(part, snapAt(px, py, st.r.width, st.r.height)); placeFloats();
+    });
+    track(size, (ev, st) => {
+      // the box drawn from the cells' top left corner to the pointer: try every column count, keep the one whose cells come out largest
+      const W = Math.max(30, ev.clientX - st.b.left), H = Math.max(30, ev.clientY - st.b.top), n = Math.max(1, count());
+      const [cw, ch, gx, gy] = cellOf(part);
+      let best = null;
+      for (let c = 1; c <= n; c++) { const rows = Math.ceil(n / c), k = Math.min(W / (c * cw + (c - 1) * gx), H / (rows * ch + (rows - 1) * gy)); if (!best || k > best.k + 1e-6) best = { c, k }; }
+      setLay(part, { cols: best.c, scale: Math.max(0.6, Math.min(1.8, best.k)) }); fitFloat(part);
+      // the top left corner stays put while resizing; the block snaps again on release
+      const px = st.r.left - st.a.left, py = st.r.top - st.a.top, w = f.offsetWidth, h = f.offsetHeight;
+      setLay(part, { x: (px + w / 2) / dockEl.clientWidth, y: (py + h / 2) / dockEl.clientHeight }); placeFloats();
+    });
+    grip.addEventListener('dblclick', () => { dock.lay = Object.assign({}, dock.lay); delete dock.lay[part]; fitFloat(part); placeFloats(); writeStore(); });
+    if (window.ResizeObserver) new ResizeObserver(() => placeFloats()).observe(f);
+    fitFloat(part);
+    return f;
   }
   const BAR_ICONS = { pause: ICON_PAUSE, play: ICON_PLAY, record: ICON_RECORD };
   const barToggles = [];                                      // items with on(): lit while on, checked every tick
@@ -1686,8 +1773,7 @@ function createPanel(spec) {
       if (a.id) barBtns[a.id] = b;
       padsEl.appendChild(b);
     });
-    padsEl.style.setProperty('--pad-cols', String(padItems.length <= 6 ? padItems.length : padItems.length <= 12 ? Math.ceil(padItems.length / 2) : 6));
-    dockEl.appendChild(padsEl);
+    makeFloat('pads', padsEl, 'Pads', () => padItems.length);
     const dockBtn = (label, part, key) => {
       const b = el('button', 'ctl-btog ctl-bdock', esc(label)); b.dataset.set = 'main'; b.title = label + ' (' + key + ')';
       const on = () => !!dock[part];
@@ -1714,7 +1800,8 @@ function createPanel(spec) {
     /* the dock is centred in what the side panel leaves of the window; the bar sits top left */
     const place = () => { const v = (document.documentElement.clientWidth >= 820 ? (root.classList.contains('ctl-hidden') ? 0 : root.offsetWidth) + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth : 0)(root.querySelector('.cs-rail'))) : 0) + 'px';   /* [dock] the panel and its rail sit at the right edge */ barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
     new MutationObserver(() => { place(); setTimeout(place, 260); }).observe(root, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('resize', place); place();
+    window.addEventListener('resize', () => { place(); Object.keys(floats).forEach(fitFloat); placeFloats(); }); place();
+    if (window.ResizeObserver) new ResizeObserver(() => placeFloats()).observe(dockEl);
   }
   if (opt.actions && opt.actions.length) {
     const bar = el('div', 'ctl-toolbar');
@@ -2741,7 +2828,7 @@ function createPanel(spec) {
   }
   function qPlace() {                                         // centred on the bar, on the side with more room
     if (!qpop || qpop.hidden) return;
-    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2));
+    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? qBtn.closest('.ctl-float') || dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2));
     qpop.style.left = x + 'px';
     if (b.top > window.innerHeight / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (window.innerHeight - b.top + 8) + 'px'; }
     else { qpop.style.bottom = 'auto'; qpop.style.top = (b.bottom + 8) + 'px'; }
@@ -3169,7 +3256,7 @@ function createPanel(spec) {
 
   /* ----- above the floating bar: the macro knobs, and the setlist's transport */
   SC.stripPaint = {};
-  if (dockEl && SC.on) { SC.strip = el('div', 'ctl-mstrip'); dockEl.insertBefore(SC.strip, dockEl.firstChild); }
+  if (dockEl && SC.on) { SC.strip = el('div', 'ctl-mstrip'); makeFloat('macros', SC.strip, 'Macros', () => SC.macros.length); }
   function renderStrip() {
     const sp = SC.strip; if (!sp) return;
     sp.innerHTML = ''; SC.stripPaint = {};

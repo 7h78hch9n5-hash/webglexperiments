@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build e9d11ba71b). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 964a214271). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1533,3 +1533,25 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-dock .ctl-mstrip .ctl-klbl { color: #fff; font-weight: 600; }
 .ctl-dock .ctl-mnone { color: #fff; text-shadow: 0 0 4px rgba(0,0,0,.8); }
 @media (max-width: 819px) { .ctl-pads { gap: 8px; grid-template-columns: repeat(min(var(--pad-cols, 4), 4), 72px); } .ctl-pad { width: 72px; height: 72px; padding: 7px 7px 6px 8px; font-size: 10.5px; } }
+
+/* ---- [dock] the pads and the macros are each a block placed over the picture by the kit (bundle.js placeFloats):
+   a grip on top moves it, the corner resizes it. The dock is the picture's area and lets clicks through ---- */
+.ctl-dock { top: 0; left: 0; bottom: 0; right: var(--ctl-bar-inset, 0px); width: auto; max-width: none; transform: none; display: block; pointer-events: none; transition: none; }
+@media (max-width: 819px) { .ctl-dock { bottom: 0; } }
+.ctl-float { position: absolute; left: 0; top: 0; box-sizing: border-box; padding: 16px; pointer-events: auto; display: flex; flex-direction: column; align-items: center; max-width: 100%; }
+.ctl-float[hidden] { display: none; }
+.ctl-float::before { content: ''; position: absolute; inset: 5px; border-radius: 20px; border: 1px dashed rgba(255,255,255,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.18);
+  opacity: 0; transition: opacity .2s; pointer-events: none; }
+.ctl-float:hover::before, .ctl-float.ctl-moving::before { opacity: 1; }
+.ctl-fgrip, .ctl-fsize { all: unset; position: absolute; z-index: 1; opacity: 0; transition: opacity .2s; touch-action: none; }
+.ctl-fgrip { top: 0; left: 50%; width: 44px; height: 14px; margin-left: -22px; cursor: grab; }
+.ctl-fgrip::after { content: ''; position: absolute; left: 8px; right: 8px; top: 5px; height: 4px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.3), 0 1px 4px rgba(0,0,0,.45); }
+.ctl-fsize { right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; }
+.ctl-fsize::after { content: ''; position: absolute; right: 6px; bottom: 6px; width: 8px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; filter: drop-shadow(0 0 1.5px rgba(0,0,0,.8)); }
+.ctl-float:hover .ctl-fgrip, .ctl-float:hover .ctl-fsize, .ctl-float.ctl-moving .ctl-fgrip, .ctl-float.ctl-moving .ctl-fsize,
+.ctl-fgrip:focus-visible, .ctl-fsize:focus-visible { opacity: 1; }
+.ctl-float.ctl-moving, .ctl-float.ctl-moving .ctl-fgrip { cursor: grabbing; }
+@media (hover: none) { .ctl-fgrip, .ctl-fsize { opacity: .75; } }
+.ctl-float .ctl-pads { grid-template-columns: repeat(var(--pad-cols, 4), 96px); }
+.ctl-dock .ctl-float .ctl-mstrip { box-sizing: content-box; }
+@media (max-width: 819px) { .ctl-float .ctl-pads { grid-template-columns: repeat(var(--pad-cols, 4), 72px); } }

@@ -74,6 +74,11 @@ The README explains the project for humans; this file is the working context.
     reads experiments.json), readout, Pause, Record, Canvas, then Macros and Pads switches (keys M, P unless the page uses
     them). Bar items without an icon (words) are pads: a square grid over the picture, bottom centre, with the macro knobs
     above it (`.ctl-dock`). Pads are outlines with a shadow (no box behind). `pad: true/false` on an item forces it.
+    Pads and macros are separate blocks (`.ctl-float`, bundle.js makeFloat/placeFloats): hover shows a grip (drag to move,
+    snaps to edges, corners and the centre line; double-click resets) and a corner (resize: the column count and scale that
+    best fill the drawn box). Saved per page in store `dock.lay[part]` {x: l|c|r|share, y: t|m|b|share, cols, scale}.
+    The gallery viewer (index.html) hides its own back/version buttons when the page has the bar; the bar's Gallery and
+    version menu call `parent.__galleryViewer`.
     Which parts show is saved (store `dock`).
     The panel and its rail are one block fixed to the right edge, full height (desktop). render.js tells the page the
     window is only what they leave (innerWidth = SIZE.dw, `syncDock`, re-run on open/close/widen), so nothing is drawn
