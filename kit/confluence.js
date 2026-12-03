@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ab412f3c7c). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f15789ef85). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4638,6 +4638,8 @@ window.Confluence = { createPanel: window.createPanel };
     // 2. the settings the take started from, then the export edits on top
     C.render.take = job.take ? job.take.events : null;  // other layers (glitch.js) replay from it
     if (job.start) panel.importJson(job.start);
+    // the settings presets leave alone (Glitch, Grid, Tracker, Sound: the panel's keep list) aren't loaded by importJson; set them here
+    if (job.start && job.start.values) Object.keys(job.start.values).forEach(function (k) { if (k in panel.values && panel.values[k] !== job.start.values[k]) panel.set(k, job.start.values[k]); });
     var edits = job.edits || {};
     if (job.start && job.start.values && 'autores' in job.start.values && !('autores' in edits)) edits.autores = 'off';  // a render must not lower its own resolution
     Object.keys(edits).forEach(function (k) { if (k in panel.values) panel.set(k, edits[k]); });
