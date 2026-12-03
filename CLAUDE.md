@@ -74,7 +74,10 @@ The README explains the project for humans; this file is the working context.
     Every box has a 16-step one-bar pattern (sixteenths of panel.beats()), each step off or level 1-3 (gx_pat JSON {fx, p, off}).
     chainTick() runs before each overlay frame and swaps P for a copy with the chain on top: lit glitch effects in (LV: per effect,
     what a level scales: chance, depth, length…), the rest zeroed; a step with lit glitch effects forces a new cut; Datamosh hits
-    start a mosh; Grid shows while lit. Pads use every glitch effect in the chain. Deal / Deal all / New recipe randomise.
+    start a mosh; Grid shows while lit. Pads, keys and bursts play the glitch as without the chain (Effects switches at their
+    defaults), always at full intensity. Steps: click cycles, press-and-draw sets heights, Alt or right-drag rubs out.
+    Step clock chainClk: Steps follow Tempo (× gx_chspeed) or Free (gx_chrate steps/s), continuous so a change never jumps.
+    Deal / Deal all / New recipe randomise.
     Without `chain` nothing changes. Tracker isn't in it (its own 2D canvas on top).
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of

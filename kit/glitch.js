@@ -1104,7 +1104,7 @@
     outline: { c: ['gx_gloutline'], h: 'how often' },
     slices: { one: ['gx_glsplit'], s: ['gx_glslices'], h: 'how many' }, shift: { c: ['gx_glshift'], h: 'how often' },
     strips: { one: ['gx_glhsl'], s: ['gx_glhslpx'], h: 'shift' }, lines: { c: ['gx_glhlines'], h: 'how often' },
-    bars: { one: ['gx_glstretch'], s: ['gx_glwbars', 'gx_glbandw'], h: 'width' },
+    bars: { one: ['gx_glstretch'], s: ['gx_glbandw'], h: 'width' },   // the bands over the picture (not the Bars treatment, which fills a side)
     warp: { one: ['gx_glwarp'], s: ['gx_glwarpamt'], h: 'depth' }, smear: { one: ['gx_glsmear'], s: ['gx_glsmearpx'], h: 'length' },
     split: { one: ['gx_glcsplit'], s: ['gx_glcsplitpx'], h: 'distance' }, rainbow: { one: ['gx_glrb'], s: ['gx_glrbamt'], h: 'strength' },
     blocks: { c: ['gx_glblocks'], h: 'how often' }, stipple: { s: ['gx_glstip'], h: 'amount' }, grain: { s: ['gx_glgrain'], h: 'amount' },
@@ -1120,6 +1120,7 @@
   const CH_DEF = { fx: ['bars', 'rainbow', 'slices'], p: { mosh: '0000000000000000', grid: '0000000033330000', bars: '3000002000003000', rainbow: '0000300000000020', slices: '0010000010001000' }, off: [] };
   const DEFV = {};                                   // each control's default, for a level when the control itself is at 0
   let chainSt = null, chainRaw = null, chainStep = -1, chainHits = {};
+  const chainClk = { ph: 0, b: null, t: 0 };
   function cst() {                                   // the chain's state, read from gx_pat (and kept tidy)
     const raw = P.gx_pat;
     if (raw === chainRaw && chainSt) return chainSt;
@@ -1141,18 +1142,24 @@
   const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
   // every frame: the step, the hits, and the values the layer draws with this frame (the panel's own, with the chain's on top)
   function chainTick(P0) {
-    const s = cst(), beats = panel.beats ? panel.beats() : performance.now() / 500;
-    const i = ((Math.floor(beats * 4) % NSTEP) + NSTEP) % NSTEP, newStep = i !== chainStep; chainStep = i;
+    const s = cst(), beats = panel.beats ? panel.beats() : performance.now() / 500, t = performance.now() / 1000;
+    if (chainClk.b == null) { chainClk.ph = beats * 4 * (+P0.gx_chspeed || 1); chainClk.b = beats; chainClk.t = t; }
+    const dt = Math.max(0, Math.min(0.25, t - chainClk.t)), db = Math.max(0, beats - chainClk.b); chainClk.t = t; chainClk.b = beats;
+    if (!isPaused()) chainClk.ph += P0.gx_chsync === 'free' ? dt * (+P0.gx_chrate || 6) : db * 4 * (+P0.gx_chspeed || 1);
+    const i = ((Math.floor(chainClk.ph) % NSTEP) + NSTEP) % NSTEP, newStep = i !== chainStep; chainStep = i;
     const Q = Object.create(P0), set = (k, v) => { Q[k] = v; };
     GFX.forEach(([id, , zero]) => { set(gfxKey(id), 'on'); Object.assign(Q, zero); });
     const pads = G.active(), glit = [];
-    s.fx.forEach((id) => {
-      const l = pads ? 3 : lvl(s, id, i); if (!l) return; glit.push(id);
+    if (!pads) s.fx.forEach((id) => {
+      const l = lvl(s, id, i); if (!l) return; glit.push(id);
       const f = LVF[l], L = LV[id] || {};
       (L.one || []).forEach((k) => set(k, 1)); (L.c || []).forEach((k) => set(k, f)); (L.s || []).forEach((k) => set(k, f * def(k)));
     });
-    if (pads && !s.fx.length) GFX.forEach(([id, , zero]) => { if (P0[gfxKey(id)] !== 'off') Object.keys(zero).forEach((k) => set(k, P0[k])); });   // no glitch effects in the chain: pads use the Effects switches
-    set('gx_glon', glit.length ? 'on' : 'off'); set('gx_glbuild', 'full'); set('gx_glhold', 1); set('gx_glfreeze', 'off');
+    // pads, keys and bursts: the glitch as it is without the chain (the Effects switches aren't in a chain's panel: their defaults)
+    if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), P0[gfxKey(id)] || (/^(mosaic|panels|pnet)$/.test(id) ? 'off' : 'on')); Object.keys(zero).forEach((k) => set(k, P0[k])); });
+    else { set('gx_glhold', 1); set('gx_glfreeze', 'off'); }
+    set('gx_glbuild', 'full');                                 // no build in a chain: the levels are the intensity
+    set('gx_glon', glit.length || pads ? 'on' : 'off');
     const ml = lvl(s, 'mosh', i), gl = lvl(s, 'grid', i);
     set('gx_dmon', inChain(s, 'mosh') ? 'on' : P0.gx_dmon); if (inChain(s, 'mosh')) { set('gx_dmwhen', 'hand'); if (ml) set('gx_dmamt', LVF[ml] * def('gx_dmamt')); }
     if (gl) { set('gx_gron', 'on'); set('gx_grwhen', 'always'); set('gx_gramt', LVF[gl] * def('gx_gramt')); }
@@ -1250,22 +1257,35 @@
       const leaf = b.closest('.gx-leaf');
       chainAct(b.dataset.act, b.dataset.id || (leaf && leaf.dataset.id));
     });
-    // steps: a click goes off → 1 → 2 → 3 → off; dragging up or down sets the level; Alt-click clears
+    // steps: a click goes off → 1 → 2 → 3 → off. Press and draw across a row: each step takes the height of the pointer
+    // (top: full, bottom: off). Alt (or a right-button drag) rubs out.
+    el.addEventListener('contextmenu', (e) => { if (e.target.closest('.gx-steps')) e.preventDefault(); });
     el.addEventListener('pointerdown', (e) => {
-      const st = e.target.closest('.gx-st'); if (!st || e.button) return;
+      const st = e.target.closest('.gx-st'); if (!st || (e.button !== 0 && e.button !== 2)) return;
       e.preventDefault();
-      const id = st.closest('.gx-leaf').dataset.id, si = +st.dataset.s, y0 = e.clientY, v0 = +st.dataset.v;
-      let v = v0, moved = false;
-      const show = () => { st.dataset.v = v; st.firstChild.style.height = Math.round(v / 3 * 100) + '%'; };
-      el.dataset.edit = '1'; st.setPointerCapture(e.pointerId);
-      const move = (ev) => { const dy = y0 - ev.clientY; if (Math.abs(dy) > 4) moved = true; if (moved) { v = Math.max(0, Math.min(3, v0 + Math.round(dy / 12))); show(); } };
-      const up = () => {
-        st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up); st.removeEventListener('pointercancel', up);
-        delete el.dataset.edit;
-        if (!moved) v = e.altKey ? 0 : (v0 + 1) % 4;
-        const s = JSON.parse(JSON.stringify(cst())), p = pat(s, id); p[si] = v; s.p[id] = p.join(''); cset(s); drawChain();
+      const row = st.parentNode, id = st.closest('.gx-leaf').dataset.id, cells = [...row.children], x0 = e.clientX, y0 = e.clientY, i0 = +st.dataset.s, v0 = +st.dataset.v;
+      const erase = e.altKey || e.button === 2, s0 = JSON.parse(JSON.stringify(cst())), p = pat(s0, id);
+      let drawing = false, last = null;
+      const show = (i) => { const c = cells[i]; c.dataset.v = p[i]; c.firstChild.style.height = Math.round(p[i] / 3 * 100) + '%'; };
+      const at = (ev) => {
+        const r = row.getBoundingClientRect(), i = Math.max(0, Math.min(NSTEP - 1, Math.floor((ev.clientX - r.left) / r.width * NSTEP)));
+        const v = erase ? 0 : Math.max(0, Math.min(3, Math.ceil((1 - (ev.clientY - r.top) / r.height) * 3.4 - 0.4)));
+        return [i, v];
       };
-      st.addEventListener('pointermove', move); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+      const paint = (ev) => {
+        const [i, v] = at(ev);
+        if (last) { const [li, lv] = last, n = Math.abs(i - li); for (let k = 1; k <= n; k++) { const j = li + Math.sign(i - li) * k; p[j] = Math.round(lv + (v - lv) * k / n); show(j); } }
+        p[i] = v; show(i); last = [i, v];
+      };
+      el.dataset.edit = '1'; row.setPointerCapture(e.pointerId);
+      const move = (ev) => { if (!drawing && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 4) { drawing = true; paint(e); } if (drawing) paint(ev); };
+      const up = () => {
+        row.removeEventListener('pointermove', move); row.removeEventListener('pointerup', up); row.removeEventListener('pointercancel', up);
+        delete el.dataset.edit;
+        if (!drawing) p[i0] = erase ? 0 : (v0 + 1) % 4;
+        s0.p[id] = p.join(''); cset(s0); drawChain();
+      };
+      row.addEventListener('pointermove', move); row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
     });
     // stages: drag a box by its grip (or its name) to a new place; a line shows where it lands
     el.addEventListener('pointerdown', (e) => {
@@ -1356,8 +1376,8 @@
     '.ctl-panel .gx-chain .gx-x:before,.ctl-panel .gx-chain .gx-x:after{content:"";position:absolute;left:6px;top:10.5px;width:10px;height:1px;background:var(--ctl-dim);transform:rotate(45deg)}',
     '.ctl-panel .gx-chain .gx-x:after{transform:rotate(-45deg)}',
     '.ctl-panel .gx-chain .gx-x:hover:before,.ctl-panel .gx-chain .gx-x:hover:after{background:var(--ctl-ink)}',
-    '.ctl-panel .gx-chain .gx-steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:26px;margin-top:6px}',
-    '.ctl-panel .gx-chain .gx-st{position:relative;display:block;border-radius:2px;background:rgba(255,255,255,.07);cursor:ns-resize;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:34px;margin-top:6px;touch-action:none;cursor:crosshair}',
+    '.ctl-panel .gx-chain .gx-st{position:relative;display:block;border-radius:2px;background:rgba(255,255,255,.07);cursor:crosshair;touch-action:none}',
     '.ctl-panel .gx-chain .gx-st:nth-child(4n+1){background:rgba(255,255,255,.13)}',
     '.ctl-panel .gx-chain .gx-st i{position:absolute;left:0;right:0;bottom:0;border-radius:2px;background:var(--ctl-ink);opacity:.85}',
     '.ctl-panel .gx-chain .gx-st.gx-now{box-shadow:inset 0 0 0 1px var(--ctl-accent)}',
@@ -1701,8 +1721,11 @@
     if (CHAIN) {
       GLITCH_TAB.groups = GLITCH_TAB.groups.filter((g) => g !== GFX_GROUP);      // the chain says which effects are in
       GLITCH_TAB.groups.unshift({ name: 'Chain', id: 'gx-chain', open: true, rows: [
-        { type: 'note', text: 'The picture goes through these boxes from top to bottom. Add effects from the library; each plays its own one-bar pattern: click a step for its level (drag up or down, Alt-click clears). Drag Datamosh, Grid and Glitch to change their order.' },
+        { type: 'note', text: 'The picture goes through these boxes from top to bottom. Add effects from the library; each plays its own one-bar pattern: click a step for its level, or press and draw across the row (higher is stronger; Alt or right-drag rubs out). Drag Datamosh, Grid and Glitch to change their order.' },
         { type: 'custom', build: (el) => buildChain(el) },
+        ch('gx_chsync', 'Steps follow', 'tempo', [['tempo', 'Tempo'], ['free', 'Free']], 'Tempo: a step is a sixteenth note, times Speed. Free: steps come at their own rate, so you can push it up and down by hand, with a macro or an LFO.'),
+        Object.assign(sl('gx_chspeed', 'Speed', 0.25, 8, 0.01, 1, (v) => '×' + (v < 1 ? v.toFixed(2) : v.toFixed(1)), 'How fast the patterns play against the tempo. ×1: one bar per pattern.'), { when: { gx_chsync: 'tempo' } }),
+        Object.assign(sl('gx_chrate', 'Rate', 0.5, 40, 0.1, 6, (v) => v.toFixed(1) + ' steps/s', 'Steps a second.'), { when: { gx_chsync: 'free' } }),
         { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.join(','), when: { gx_chain: '\u0000' } },
         { k: 'gx_pat', type: 'text', label: 'Patterns', value: JSON.stringify(CH_DEF), maxLength: 4000, when: { gx_chain: '\u0000' } },
       ] });
