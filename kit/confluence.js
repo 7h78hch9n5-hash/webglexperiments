@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build dbf6702fae). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 0fe32ccf10). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5096,6 +5096,7 @@ window.Confluence = { createPanel: window.createPanel };
   uniform vec4 G5;   // wave: direction, waves across, clock, shape
   uniform vec4 G6;   // wave: shift, turn (rad), squeeze, size
   uniform vec4 G8;   // uneven sizes: row growth (top to bottom), column growth (left to right), row swell, column swell
+  uniform vec4 G10;  // [gallery] squeeze spread (0 even, 1 from the middle out)
   uniform vec4 G9;   // row swell clock, column swell clock, swells across the picture, cells widen row by row
   float warpT(float t, float grow, float amt, float clk, float sw, out float D){
     float k=grow*4., u=t, du=1.;
@@ -5164,7 +5165,8 @@ window.Confluence = { createPanel: window.createPanel };
     vec2 l=f*cellPx;
     l.y=-l.y;
     float sc=exp2(-G4.z*(h3-0.5)*2.);
-    l*=vec2(exp2((G1.x+wv*G6.z)*2.), exp2(G1.y*2.))*sc*exp2(-wv*G6.w);
+    float sqk=mix(1.,2.*clamp(abs(ct.x-0.5)*2.,0.,1.),G10.x);   // [gallery] the squeeze grows from the middle to the sides
+    l*=vec2(exp2((G1.x*sqk+wv*G6.z)*2.), exp2(G1.y*2.))*sc*exp2(-wv*G6.w);
     float fl=G3.z<0.5?1.:(G3.z<1.5?(mod(cell.x+cell.y,2.)>0.5?-1.:1.):(h2<0.5?-1.:1.));
     l.x*=fl;
     float a=wv*G6.y+G1.z*(G3.y<0.5?1.:(G3.y<1.5?(mod(cell.x+cell.y,2.)>0.5?-1.:1.):(h1*2.-1.)));
@@ -5451,6 +5453,7 @@ window.Confluence = { createPanel: window.createPanel };
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(pr2.u.t0, 0);
     gl.uniform2f(pr2.u.uRes, w, h);
     gl.uniform4f(pr2.u.G0, across, down, P.gx_grshx * u, P.gx_grshy * u);
+    gl.uniform4f(pr2.u.G10, P.gx_grsqspread, 0, 0, 0);   // [gallery]
     gl.uniform4f(pr2.u.G1, P.gx_grsqueeze * u, P.gx_grcompy * u, P.gx_grrot * Math.PI / 180 * u, P.gx_grrand * u);
     gl.uniform4f(pr2.u.G2, GS.grT || 0, GR.seed, P.gx_grstagger, mixA);
     gl.uniform4f(pr2.u.G3, { black: 0, white: 1, wrap: 2, mirror: 3, orig: 4 }[P.gx_grout] || 0, { all: 0, checker: 1, random: 2 }[P.gx_grrotmode] || 0, u > 0.5 ? ({ none: 0, alt: 1, random: 2 }[P.gx_grflip] || 0) : 0, P.gx_grempty * u);
@@ -5830,6 +5833,7 @@ window.Confluence = { createPanel: window.createPanel };
       sl('gx_grshy', 'Grid shift Y', -1, 1, 0.01, 0, (v) => v.toFixed(2), 'The same, down the columns.'),
       sl('gx_grrepeat', 'Repeat one piece', 0, 1, 0.01, 0, offOr(pct), 'Pulls every cell to the centre of the picture, until every cell shows the same piece.'),
       sl('gx_grsqueeze', 'Squeeze', -1, 1, 0.01, 0.3, (v) => v.toFixed(2), 'Above 0: each cell squeezes more of the picture in across. Below 0: it zooms in.'),
+      sl('gx_grsqspread', 'Squeeze spread', 0, 1, 0.01, 1, (v) => v < 0.005 ? 'Even' : 'From the middle ' + pct(v), 'Even: every cell is squeezed the same. From the middle: no squeeze in the middle column, growing toward the sides, twice as strong at the edges.'),   /* [gallery] */
       sl('gx_grcompy', 'Compression Y', -1, 1, 0.01, 0, (v) => v.toFixed(2), 'The same, top to bottom.'),
       sl('gx_grrot', 'Rotation', -180, 180, 1, 0, (v) => v.toFixed(0) + '°', 'Turns the piece inside each cell. Where it turns past the picture, the cell shows the Outside colour in sharp triangles.'),
       ch('gx_grrotmode', 'Turn', 'all', [['all', 'All the same way'], ['checker', 'Checkerboard'], ['random', 'Each its own']]),
