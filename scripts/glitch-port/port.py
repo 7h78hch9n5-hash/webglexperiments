@@ -139,6 +139,32 @@ gfxg = rep(gfxgroup, "ch(gfxKey(id), label, 'on',", "ch(gfxKey(id), label, /^(mo
 dm = rep(d['dm_group'], "[['kick', 'On kicks'], ['cut', 'On camera cuts'], ['always', 'Always'], ['hand', 'By hand (M)']]", "[['kick', 'On kicks'], ['cut', 'On glitch cuts'], ['always', 'Always'], ['hand', 'By hand (8)']]")
 dm = re.sub(r"(\{ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion, melting into the next shot\.)[^']*'",
             r"\1 Best with motion. Kicks come from a trigger whose reaction is Glitch kick; the Datamosh pad (8) moshes by hand.'", dm)
+# [gallery] Frame › Slices run: torn slices upright (Spectrogram's), lying flat, or mixed. A flat slice is stored with mode + 4.
+d['fs_glitch'] = rep(d['fs_glitch'], """      if(iuv.x>s.x&&iuv.x<s.y){
+        gm=1.;
+        if(s.z<0.5) inside=false;
+        else if(s.z<1.5) uvI.x=s.w+(iuv.x-s.x);
+        else uvI.x=uvI.x+s.w;
+        break;
+      }""", """      bool fl=s.z>3.5; float m=fl?s.z-4.:s.z, q=fl?iuv.y:iuv.x;   // [gallery] flat slices run across, spread up and down
+      if(q>s.x&&q<s.y){
+        gm=1.;
+        if(m<0.5) inside=false;
+        else if(m<1.5){ if(fl) uvI.y=s.w+(q-s.x); else uvI.x=s.w+(q-s.x); }
+        else { if(fl) uvI.y+=s.w*0.5; else uvI.x+=s.w; }
+        break;
+      }""")
+eng = rep(eng, """        const w = c.smode === 1 ? wSame : 0.012 + 0.07 * R(), a = c.cx - c.hw + R() * Math.max(0, 2 * c.hw - w);
+        c.slices.push([a, a + w, c.smode, c.smode === 1 ? crop : (R() - 0.5) * 0.5]);""", """        const w = c.smode === 1 ? wSame : 0.012 + 0.07 * R(), r = R();
+        // [gallery] Slices run: upright (as Spectrogram), lying flat (as thick in pixels, spread over the frame's height) or mixed
+        const flat = P.gx_glslicedir === 'flat' || (P.gx_glslicedir === 'mix' && rng() < 0.5);
+        if (!flat) { const a = c.cx - c.hw + r * Math.max(0, 2 * c.hw - w); c.slices.push([a, a + w, c.smode, c.smode === 1 ? crop : (R() - 0.5) * 0.5]); }
+        else {
+          const asp = Math.max(0.3, Math.min(3, (W.innerWidth || 1) / (W.innerHeight || 1))), wf = Math.min(w * asp, 2 * c.hh), a = c.cy - c.hh + r * Math.max(0, 2 * c.hh - wf);
+          c.slices.push([a, a + wf, c.smode + 4, c.smode === 1 ? Math.min(crop, 1 - wf) : (R() - 0.5) * 0.5]);
+        }""")
+tab = rep(tab, "One crop, repeated: every slice is a copy of the same strip of the picture.'),\n", "One crop, repeated: every slice is a copy of the same strip of the picture.'),\n      ch('gx_glslicedir', 'Slices run', 'up', [['up', 'Upright'], ['flat', 'Lying flat'], ['mix', 'Mixed']], 'Upright: tall strips spread across the frame. Lying flat: wide strips spread up and down it. Mixed: some of each, in the same cut.'),   /* [gallery] */\n")
+d['gfx'] = [l.replace("'gx_glslicemode']]", "'gx_glslicemode', 'gx_glslicedir']]") for l in d['gfx']]
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:

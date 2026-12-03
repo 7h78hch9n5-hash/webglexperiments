@@ -68,6 +68,8 @@ The README explains the project for humans; this file is the working context.
     smear (a pixel stretch: one line held and repeated to the slice edge), blur, opacity, soft edges, blocks, lines. From the owner's "slice glitch" references.
     Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
+    [gallery] Frame › Slices run (gx_glslicedir): torn slices Upright (Spectrogram's, default), Lying flat or Mixed (per slice);
+    a flat slice is stored with mode + 4 in its uniform.
     [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
     of the Glitch tab (and lose the Effects switches group). Stages Datamosh / Grid / Glitch, dragged into any order (gx_chain);
     the Glitch stage holds the glitch effects added from the library (Add effect, families FAMS), drawn in one go in GFX order.

@@ -54,7 +54,7 @@
     ['white', 'White', { gx_glwwhite: 0 }, ['gx_glwwhite']],
     ['held', 'Held frame', { gx_glwheld: 0 }, ['gx_glwheld']],
     ['outline', 'Outline only', { gx_gloutline: 0 }, ['gx_gloutline']],
-    ['slices', 'Torn slices', { gx_glsplit: 0 }, ['gx_glsplit', 'gx_glslices', 'gx_glslicemode']],
+    ['slices', 'Torn slices', { gx_glsplit: 0 }, ['gx_glsplit', 'gx_glslices', 'gx_glslicemode', 'gx_glslicedir']],
     ['shift', 'Shifted copy', { gx_glshift: 0 }, ['gx_glshift']],
     ['bars', 'Stretch bars', { gx_glstretch: 0, gx_glwbars: 0 }, ['gx_glstretch', 'gx_glwbars', 'gx_glbandwhere', 'gx_glbandw', 'gx_glcolmin', 'gx_glcolmax', 'gx_glbarbright', 'gx_glbartint', 'gx_glflick', 'gx_glflickrate', 'gx_glstrobe', 'gx_glstroberate']],
     ['lines', 'Sideways lines', { gx_glhlines: 0 }, ['gx_glhlines']],
@@ -204,11 +204,12 @@
       for(int i=0;i<8;i++){
         if(i>=n) break;
         vec4 s=Q[19+i];
-        if(iuv.x>s.x&&iuv.x<s.y){
+        bool fl=s.z>3.5; float m=fl?s.z-4.:s.z, q=fl?iuv.y:iuv.x;   // [gallery] flat slices run across, spread up and down
+        if(q>s.x&&q<s.y){
           gm=1.;
-          if(s.z<0.5) inside=false;
-          else if(s.z<1.5) uvI.x=s.w+(iuv.x-s.x);
-          else uvI.x=uvI.x+s.w;
+          if(m<0.5) inside=false;
+          else if(m<1.5){ if(fl) uvI.y=s.w+(q-s.x); else uvI.x=s.w+(q-s.x); }
+          else { if(fl) uvI.y+=s.w*0.5; else uvI.x+=s.w; }
           break;
         }
       }
@@ -643,8 +644,14 @@
         c.smode = P.gx_glslicemode === 'mix' ? pick([[0, 0.4], [1, 0.35], [2, 0.25]]) : ({ through: 0, same: 1, elsewhere: 2 }[P.gx_glslicemode] || 0);
         const wSame = 0.015 + 0.06 * R(), crop = R() * (1 - wSame);
         for (let i = 0; i < n; i++) {
-          const w = c.smode === 1 ? wSame : 0.012 + 0.07 * R(), a = c.cx - c.hw + R() * Math.max(0, 2 * c.hw - w);
-          c.slices.push([a, a + w, c.smode, c.smode === 1 ? crop : (R() - 0.5) * 0.5]);
+          const w = c.smode === 1 ? wSame : 0.012 + 0.07 * R(), r = R();
+          // [gallery] Slices run: upright (as Spectrogram), lying flat (as thick in pixels, spread over the frame's height) or mixed
+          const flat = P.gx_glslicedir === 'flat' || (P.gx_glslicedir === 'mix' && rng() < 0.5);
+          if (!flat) { const a = c.cx - c.hw + r * Math.max(0, 2 * c.hw - w); c.slices.push([a, a + w, c.smode, c.smode === 1 ? crop : (R() - 0.5) * 0.5]); }
+          else {
+            const asp = Math.max(0.3, Math.min(3, (W.innerWidth || 1) / (W.innerHeight || 1))), wf = Math.min(w * asp, 2 * c.hh), a = c.cy - c.hh + r * Math.max(0, 2 * c.hh - wf);
+            c.slices.push([a, a + wf, c.smode + 4, c.smode === 1 ? Math.min(crop, 1 - wf) : (R() - 0.5) * 0.5]);
+          }
         }
       }
       c.shift = R() < P.gx_glshift ? [(R() - 0.5) * 0.14, (R() - 0.5) * 0.05] : [0, 0];
@@ -1438,6 +1445,7 @@
         sl('gx_glsplit', 'Torn slices', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut tears narrow slices out of the frame.'),
         sl('gx_glslices', 'Up to', 1, 8, 1, 5, (v) => v.toFixed(0) + (v > 1 ? ' slices' : ' slice'), 'Each cut tears between one and this many slices.'),
         ch('gx_glslicemode', 'Slices show', 'mix', [['mix', 'Mixed'], ['through', 'The outside'], ['same', 'One crop, repeated'], ['elsewhere', 'Crops from elsewhere']], 'Mixed: each cut picks one. One crop, repeated: every slice is a copy of the same strip of the picture.'),
+        ch('gx_glslicedir', 'Slices run', 'up', [['up', 'Upright'], ['flat', 'Lying flat'], ['mix', 'Mixed']], 'Upright: tall strips spread across the frame. Lying flat: wide strips spread up and down it. Mixed: some of each, in the same cut.'),   /* [gallery] */
         sl('gx_glshift', 'Shifted copy', 0, 1, 0.01, 0.2, offOr(pct), 'The chance the picture inside the frame is shifted against the outside.')] },
       { name: 'Treatments', rows: [
         { type: 'note', text: 'How often each treatment is picked for the inside and the outside of the frame.', when: { gx_glon: 'on' } },
