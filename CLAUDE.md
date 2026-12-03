@@ -69,9 +69,13 @@ The README explains the project for humans; this file is the working context.
     Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
     [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
-    of the Glitch tab: Picture → Datamosh / Grid / Glitch boxes → Screen, dragged (or Alt + arrows) to change the order the
-    overlay draws them in (key gx_chain, 'mosh,grid,glitch'; the dot is the effect's own on switch; a box lights while it draws).
-    Without `chain` the order stays Spectrogram's. Tracker isn't in it (its own 2D canvas on top).
+    of the Glitch tab (and lose the Effects switches group). Stages Datamosh / Grid / Glitch, dragged into any order (gx_chain);
+    the Glitch stage holds the glitch effects added from the library (Add effect, families FAMS), drawn in one go in GFX order.
+    Every box has a 16-step one-bar pattern (sixteenths of panel.beats()), each step off or level 1-3 (gx_pat JSON {fx, p, off}).
+    chainTick() runs before each overlay frame and swaps P for a copy with the chain on top: lit glitch effects in (LV: per effect,
+    what a level scales: chance, depth, length…), the rest zeroed; a step with lit glitch effects forces a new cut; Datamosh hits
+    start a mosh; Grid shows while lit. Pads use every glitch effect in the chain. Deal / Deal all / New recipe randomise.
+    Without `chain` nothing changes. Tracker isn't in it (its own 2D canvas on top).
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window

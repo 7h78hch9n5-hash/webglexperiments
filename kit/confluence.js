@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build a8db85165a). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 5212721b43). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5333,12 +5333,7 @@ window.Confluence = { createPanel: window.createPanel };
   const CHAIN_DEF = ['mosh', 'grid', 'glitch'];
   const CHAIN_NAMES = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch' };
   const LIVE = { mosh: false, grid: false, glitch: false };
-  function chainOrder() {
-    const want = String(P.gx_chain || '').split(',').filter((x) => CHAIN_DEF.includes(x));
-    const o = want.filter((x, i) => want.indexOf(x) === i);
-    CHAIN_DEF.forEach((x) => { if (!o.includes(x)) o.push(x); });
-    return GRID ? o : o.filter((x) => x !== 'grid');
-  }
+
   // a cut's randomness comes from its own seed, so a take can bring the same cut back in a render
   let rngState = 1;
   const rng = () => { rngState = (rngState + 0x6D2B79F5) >>> 0; let t = rngState; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -5852,7 +5847,12 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   // straight after the experiment's frame
-  function frame() {
+  function frame() {                       // [gallery] with a chain, the layer draws with the chain's values on top of the panel's
+    if (!CHAIN || !panel) return frameInner();
+    const P0 = P; P = chainTick(P0);
+    try { return frameInner(); } finally { P = P0; }
+  }
+  function frameInner() {
     const t = performance.now(), rawDt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 1 / 60; lastT = t;
     updatePads();
     const paused = !!isPaused();
@@ -5903,75 +5903,206 @@ window.Confluence = { createPanel: window.createPanel };
     padState = s;
     padsEl.querySelectorAll('.gx-pad').forEach((b, i) => b.setAttribute('aria-pressed', String(s[i] === '1')));
   }
-  /* ------------------------------------------------ [gallery] the effect chain: boxes wired from the picture to the screen, dragged to reorder */
-  const SW = { mosh: 'gx_dmon', grid: 'gx_gron', glitch: 'gx_glon' };
-  const TIP = { mosh: 'Datamosh: smears the picture along its own movement. On here = always moshing; pads and kicks still mosh while off.',
-    grid: 'Grid: repeats the picture in cells or slices (the Grid tab).', glitch: 'Glitch cuts. On here = cutting all the time; pads, keys and kicks still cut while off.' };
-  let chainEl = null, chainState = '';
-  function chainSet(o) { panel.set('gx_chain', o.join(',')); }
-  function chainToggle(fx) {
-    const k = SW[fx], on = P[k] === 'on';
-    panel.set(k, on ? 'off' : 'on');
-    if (fx === 'grid' && !on) gridIn();
+  /* ------------------------------------------------ [gallery] the effect chain: a library of effects, each its own box with a one-bar pattern
+     The stages (Datamosh, Grid, Glitch) are drawn in the chain's order; the glitch's own effects sit together in the Glitch box,
+     in a fixed order (they are drawn in one go). Each box has 16 steps, a sixteenth note each: off, or a level 1-3. A lit step
+     brings that effect in for the step (a glitch effect: a new cut with only the lit effects; Datamosh: a mosh starts; Grid:
+     shown while its steps are lit). What a level means is each effect's own (LV). Pads, keys and kicks still play on top. */
+  const NSTEP = 16, LVF = [0, 0.35, 0.65, 1];
+  const LV = {   // c: chance = level; one: chance 1 while lit; s: the user's value scaled by the level
+    edge: { s: ['gx_gledge'], h: 'glow' }, letterbox: { s: ['gx_glbox'], h: 'size' }, held: { s: ['gx_glwheld'], h: 'how often' },
+    crush: { s: ['gx_glwcrush', 'gx_glcrush'], h: 'how dark' }, neg: { s: ['gx_glwneg', 'gx_glneg'], h: 'strength' },
+    black: { s: ['gx_glwblack'], h: 'how often' }, blue: { s: ['gx_glwblue'], h: 'how often' }, white: { s: ['gx_glwwhite'], h: 'how often' },
+    outline: { c: ['gx_gloutline'], h: 'how often' },
+    slices: { one: ['gx_glsplit'], s: ['gx_glslices'], h: 'how many' }, shift: { c: ['gx_glshift'], h: 'how often' },
+    strips: { one: ['gx_glhsl'], s: ['gx_glhslpx'], h: 'shift' }, lines: { c: ['gx_glhlines'], h: 'how often' },
+    bars: { one: ['gx_glstretch'], s: ['gx_glwbars', 'gx_glbandw'], h: 'width' },
+    warp: { one: ['gx_glwarp'], s: ['gx_glwarpamt'], h: 'depth' }, smear: { one: ['gx_glsmear'], s: ['gx_glsmearpx'], h: 'length' },
+    split: { one: ['gx_glcsplit'], s: ['gx_glcsplitpx'], h: 'distance' }, rainbow: { one: ['gx_glrb'], s: ['gx_glrbamt'], h: 'strength' },
+    blocks: { c: ['gx_glblocks'], h: 'how often' }, stipple: { s: ['gx_glstip'], h: 'amount' }, grain: { s: ['gx_glgrain'], h: 'amount' },
+    mosaic: { one: ['gx_mzmos'], s: ['gx_mzcover'], h: 'coverage' }, panels: { one: ['gx_mzpan'], s: ['gx_mzpn'], h: 'how many' },
+    pnet: { c: ['gx_mznet'], h: 'how often' },
+    mosh: { s: ['gx_dmamt'], h: 'amount' }, grid: { s: ['gx_gramt'], h: 'mix' },
+  };
+  const FAMS = [['Picture', ['mosh', 'grid']], ['Frame', ['edge', 'letterbox', 'held']], ['Colour', ['crush', 'neg', 'black', 'blue', 'white', 'outline']],
+    ['Tear', ['slices', 'shift', 'strips', 'lines']], ['Bars', ['bars']], ['Warp', ['warp', 'smear', 'split']], ['Rainbow', ['rainbow']],
+    ['Texture', ['blocks', 'stipple', 'grain']], ['Mosaic', ['mosaic', 'panels', 'pnet']]];
+  const GFX_IDS = GFX.map((g) => g[0]);
+  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : (GFX.find((g) => g[0] === id) || [, id])[1]);
+  const CH_DEF = { fx: ['bars', 'rainbow', 'slices'], p: { mosh: '0000000000000000', grid: '0000000033330000', bars: '3000002000003000', rainbow: '0000300000000020', slices: '0010000010001000' }, off: [] };
+  const DEFV = {};                                   // each control's default, for a level when the control itself is at 0
+  let chainSt = null, chainRaw = null, chainStep = -1, chainHits = {};
+  function cst() {                                   // the chain's state, read from gx_pat (and kept tidy)
+    const raw = P.gx_pat;
+    if (raw === chainRaw && chainSt) return chainSt;
+    let s = null; try { s = JSON.parse(raw); } catch (e) {}
+    if (!s || typeof s !== 'object') s = JSON.parse(JSON.stringify(CH_DEF));
+    s.fx = (Array.isArray(s.fx) ? s.fx : []).filter((x, i, a) => GFX_IDS.includes(x) && a.indexOf(x) === i).sort((a, b) => GFX_IDS.indexOf(a) - GFX_IDS.indexOf(b));
+    s.p = s.p && typeof s.p === 'object' ? s.p : {}; s.off = Array.isArray(s.off) ? s.off : [];
+    chainRaw = raw; chainSt = s; return s;
   }
-  function updateChain() {
-    if (!chainEl || !chainEl.isConnected) return;
-    const order = chainOrder();
-    const st = order.join(',') + '|' + order.map((fx) => (P[SW[fx]] === 'on' ? 1 : 0) + '' + (LIVE[fx] ? 1 : 0)).join('');
-    if (st === chainState || chainEl.dataset.drag) return;
-    chainState = st;
-    const have = [...chainEl.querySelectorAll('.gx-node')].map((b) => b.dataset.fx).join(',');
-    if (have !== order.join(',')) drawChain(order);
-    chainEl.querySelectorAll('.gx-node').forEach((b) => {
-      const fx = b.dataset.fx;
-      b.classList.toggle('gx-live', !!LIVE[fx]);
-      const t = b.querySelector('.gx-sw'); t.setAttribute('aria-pressed', P[SW[fx]] === 'on' ? 'true' : 'false');
-      b.querySelector('.gx-state').textContent = LIVE[fx] ? 'Drawing' : P[SW[fx]] === 'on' ? 'On' : 'Waiting';
+  function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, p: s.p, off: s.off })); }
+  function chainOrder() {
+    const known = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []);
+    const o = String(P.gx_chain || '').split(',').filter((x, i, a) => known.includes(x) && a.indexOf(x) === i);
+    return CHAIN ? o : CHAIN_DEF.filter((x) => GRID || x !== 'grid');
+  }
+  const pat = (s, id) => { const v = String(s.p[id] || ''); return Array.from({ length: NSTEP }, (_, i) => Math.max(0, Math.min(3, +v[i] || 0))); };
+  const inChain = (s, id) => (id === 'mosh' || id === 'grid' ? chainOrder().includes(id) : s.fx.includes(id) && chainOrder().includes('glitch'));
+  const lvl = (s, id, i) => (inChain(s, id) && !s.off.includes(id) ? pat(s, id)[i] : 0);
+  const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
+  // every frame: the step, the hits, and the values the layer draws with this frame (the panel's own, with the chain's on top)
+  function chainTick(P0) {
+    const s = cst(), beats = panel.beats ? panel.beats() : performance.now() / 500;
+    const i = ((Math.floor(beats * 4) % NSTEP) + NSTEP) % NSTEP, newStep = i !== chainStep; chainStep = i;
+    const Q = Object.create(P0), set = (k, v) => { Q[k] = v; };
+    GFX.forEach(([id, , zero]) => { set(gfxKey(id), 'on'); Object.assign(Q, zero); });
+    const pads = G.active(), glit = [];
+    s.fx.forEach((id) => {
+      const l = pads ? 3 : lvl(s, id, i); if (!l) return; glit.push(id);
+      const f = LVF[l], L = LV[id] || {};
+      (L.one || []).forEach((k) => set(k, 1)); (L.c || []).forEach((k) => set(k, f)); (L.s || []).forEach((k) => set(k, f * def(k)));
     });
+    if (pads && !s.fx.length) GFX.forEach(([id, , zero]) => { if (P0[gfxKey(id)] !== 'off') Object.keys(zero).forEach((k) => set(k, P0[k])); });   // no glitch effects in the chain: pads use the Effects switches
+    set('gx_glon', glit.length ? 'on' : 'off'); set('gx_glbuild', 'full'); set('gx_glhold', 1); set('gx_glfreeze', 'off');
+    const ml = lvl(s, 'mosh', i), gl = lvl(s, 'grid', i);
+    set('gx_dmon', inChain(s, 'mosh') ? 'on' : P0.gx_dmon); if (inChain(s, 'mosh')) { set('gx_dmwhen', 'hand'); if (ml) set('gx_dmamt', LVF[ml] * def('gx_dmamt')); }
+    if (gl) { set('gx_gron', 'on'); set('gx_grwhen', 'always'); set('gx_gramt', LVF[gl] * def('gx_gramt')); }
+    if (newStep) {
+      chainHits = {};
+      if (glit.length && !pads) { const prevP = P; P = Q; Glitch.fire(); P = prevP; glit.forEach((id) => { chainHits[id] = 1; }); }
+      if (ml && !DM.active) { const prevP = P; P = Q; dmTrigger(); P = prevP; chainHits.mosh = 1; }
+      if (gl) chainHits.grid = 1;
+    }
+    return Q;
   }
-  function drawChain(order) {
-    chainEl.innerHTML = '<div class="gx-end">Picture</div>' + order.map((fx, i) =>
-      '<div class="gx-wire"></div><div class="gx-node" data-fx="' + fx + '" tabindex="0" title="' + TIP[fx] + '" aria-label="' + CHAIN_NAMES[fx] + ', step ' + (i + 1) + '. Drag, or Alt and the arrow keys, to move it.">' +
-      '<span class="gx-grip" aria-hidden="true"></span><span class="gx-name">' + CHAIN_NAMES[fx] + '</span><span class="gx-state"></span>' +
-      '<button type="button" class="gx-sw" aria-pressed="false" aria-label="' + CHAIN_NAMES[fx] + ' on"></button></div>').join('') +
-      '<div class="gx-wire"></div><div class="gx-end">Screen</div>';
-    chainState = '';
+
+  let chainEl = null, chainDrawn = '', chainNow = -1, libOpen = false;
+  function chainSig() { const s = cst(); return chainOrder().join(',') + '|' + JSON.stringify(s) + '|' + libOpen; }
+  function updateChain() {
+    if (!chainEl || !chainEl.isConnected || chainEl.dataset.drag || chainEl.dataset.edit) return;
+    const sig = chainSig();
+    if (sig !== chainDrawn) drawChain();
+    if (chainStep !== chainNow) {
+      chainNow = chainStep;
+      chainEl.querySelectorAll('.gx-st.gx-now').forEach((b) => b.classList.remove('gx-now'));
+      chainEl.querySelectorAll('.gx-st[data-s="' + chainNow + '"]').forEach((b) => b.classList.add('gx-now'));
+      chainEl.querySelectorAll('.gx-leaf').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.id]));
+    }
+  }
+  const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  function leafHtml(s, id) {
+    const p = pat(s, id), off = s.off.includes(id);
+    return '<div class="gx-leaf' + (off ? ' gx-off' : '') + '" data-id="' + id + '">' +
+      '<div class="gx-lh"><span class="gx-name">' + esc2(fxName(id)) + '</span><span class="gx-hint">level: ' + (LV[id] ? LV[id].h : '') + '</span>' +
+      '<button type="button" class="gx-b" data-act="deal" title="Deal a new pattern for ' + esc2(fxName(id)) + '">Deal</button>' +
+      '<button type="button" class="gx-sw" data-act="sw" aria-pressed="' + (off ? 'false' : 'true') + '" aria-label="' + esc2(fxName(id)) + ' on"></button>' +
+      '<button type="button" class="gx-x" data-act="rm" aria-label="Remove ' + esc2(fxName(id)) + '"></button></div>' +
+      '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div></div>';
+  }
+  function drawChain() {
+    const s = cst(), order = chainOrder();
+    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="dealall">Deal all</button><button type="button" class="gx-b" data-act="recipe">New recipe</button></div><div class="gx-end">Picture</div>';
+    order.forEach((st) => {
+      h += '<div class="gx-wire"></div>';
+      if (st === 'glitch') {
+        h += '<div class="gx-node gx-group" data-stage="glitch"><div class="gx-ghead"><span class="gx-grip"></span><span class="gx-name">Glitch</span><span class="gx-hint">' +
+          (s.fx.length ? 'drawn in one go, in this order' : 'add effects below') + '</span><button type="button" class="gx-x" data-act="rmstage" aria-label="Remove the glitch"></button></div>' +
+          s.fx.map((id) => leafHtml(s, id)).join('') + '</div>';
+      } else h += '<div class="gx-node" data-stage="' + st + '"><span class="gx-grip gx-sgrip"></span>' + leafHtml(s, st) + '</div>';
+    });
+    h += '<div class="gx-wire"></div><div class="gx-end">Screen</div><button type="button" class="gx-add" data-act="lib" aria-expanded="' + libOpen + '">' + (libOpen ? 'Close' : 'Add effect') + '</button>';
+    if (libOpen) {
+      const have = (id) => inChain(s, id);
+      h += '<div class="gx-lib">' + FAMS.map(([fam, ids]) => {
+        ids = ids.filter((id) => (id !== 'grid' || GRID) && (id === 'mosh' || id === 'grid' || GFX_IDS.includes(id)));
+        return ids.length ? '<div class="gx-fam"><span>' + fam + '</span>' + ids.map((id) => '<button type="button" class="gx-b" data-act="add" data-id="' + id + '"' + (have(id) ? ' disabled' : '') + '>' + esc2(fxName(id)) + '</button>').join('') + '</div>' : '';
+      }).join('') + '</div>';
+    }
+    chainEl.innerHTML = h;
+    chainDrawn = chainSig(); chainNow = -1;
+  }
+  // a new pattern: glitch effects hit here and there (more on the beats), the grid holds runs, a mosh now and then
+  function dealPat(id) {
+    const r = () => Math.random(), out = [];
+    if (id === 'grid') { let i = 0; while (i < NSTEP) { if (r() < 0.3) { const n = 2 + Math.floor(r() * 6), l = 1 + Math.floor(r() * 3); for (let k = 0; k < n && i < NSTEP; k++) out[i++] = l; } else out[i++] = 0; } }
+    else { const d = id === 'mosh' ? 0.08 : 0.16 + 0.14 * r(); for (let i = 0; i < NSTEP; i++) out[i] = r() < (i % 4 === 0 ? d * 2.2 : d) ? 1 + Math.floor(r() * 3) : 0; }
+    if (!out.some(Boolean)) out[Math.floor(r() * 4) * 4] = 3;
+    return out.join('');
+  }
+  function chainAct(act, id) {
+    const s = JSON.parse(JSON.stringify(cst())), order = chainOrder();
+    if (act === 'lib') { libOpen = !libOpen; drawChain(); return; }
+    if (act === 'deal') s.p[id] = dealPat(id);
+    else if (act === 'dealall') { order.forEach((st) => { if (st !== 'glitch') s.p[st] = dealPat(st); }); s.fx.forEach((x) => { s.p[x] = dealPat(x); }); }
+    else if (act === 'sw') s.off = s.off.includes(id) ? s.off.filter((x) => x !== id) : s.off.concat([id]);
+    else if (act === 'rm') {
+      if (id === 'mosh' || id === 'grid') panel.set('gx_chain', order.filter((x) => x !== id).join(','));
+      else s.fx = s.fx.filter((x) => x !== id);
+    } else if (act === 'rmstage') { panel.set('gx_chain', order.filter((x) => x !== 'glitch').join(',')); s.fx = []; }
+    else if (act === 'add') {
+      if (id === 'mosh' || id === 'grid') panel.set('gx_chain', order.concat([id]).join(','));
+      else { s.fx.push(id); if (!order.includes('glitch')) panel.set('gx_chain', order.concat(['glitch']).join(',')); }
+      if (!pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+    } else if (act === 'recipe') {                       // a few effects from different families, in a new order, with new patterns
+      const fams = FAMS.slice(1).map((f) => f[1].filter((x) => GFX_IDS.includes(x))).sort(() => Math.random() - 0.5);
+      s.fx = fams.slice(0, 2 + Math.floor(Math.random() * 3)).map((f) => f[Math.floor(Math.random() * f.length)]);
+      s.off = []; s.p = {}; s.fx.forEach((x) => { s.p[x] = dealPat(x); });
+      const st = ['glitch'].concat(Math.random() < 0.5 && GRID ? ['grid'] : []).concat(Math.random() < 0.35 ? ['mosh'] : []).sort(() => Math.random() - 0.5);
+      st.forEach((x) => { if (x !== 'glitch') s.p[x] = dealPat(x); });
+      panel.set('gx_chain', st.join(','));
+    }
+    cset(s); drawChain();
   }
   function buildChain(el) {
     chainEl = el; el.className = 'gx-chain';
-    drawChain(chainOrder()); updateChain();
-    el.addEventListener('click', (e) => { const t = e.target.closest('.gx-sw'); if (t) { chainToggle(t.parentNode.dataset.fx); updateChain(); } });
-    el.addEventListener('keydown', (e) => {
-      const b = e.target.closest('.gx-node'); if (!b || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-      e.preventDefault(); e.stopPropagation();
-      const o = chainOrder(), i = o.indexOf(b.dataset.fx), j = i + (e.key === 'ArrowUp' ? -1 : 1);
-      if (j < 0 || j >= o.length) return;
-      [o[i], o[j]] = [o[j], o[i]]; chainSet(o); updateChain();
-      const nb = el.querySelector('.gx-node[data-fx="' + b.dataset.fx + '"]'); if (nb) nb.focus();
+    drawChain();
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
+      const leaf = b.closest('.gx-leaf');
+      chainAct(b.dataset.act, b.dataset.id || (leaf && leaf.dataset.id));
     });
-    // drag: the box follows the pointer up and down; the others make room; it lands where it is let go
+    // steps: a click goes off → 1 → 2 → 3 → off; dragging up or down sets the level; Alt-click clears
     el.addEventListener('pointerdown', (e) => {
-      const b = e.target.closest('.gx-node'); if (!b || e.target.closest('.gx-sw') || e.button) return;
+      const st = e.target.closest('.gx-st'); if (!st || e.button) return;
       e.preventDefault();
-      const nodes = [...el.querySelectorAll('.gx-node')], from = nodes.indexOf(b);
-      const rects = nodes.map((n) => n.getBoundingClientRect()), step = nodes.length > 1 ? rects[1].top - rects[0].top : 0;
-      const y0 = e.clientY; let to = from, moved = false;
-      el.dataset.drag = '1'; b.classList.add('gx-drag'); b.setPointerCapture(e.pointerId);
+      const id = st.closest('.gx-leaf').dataset.id, si = +st.dataset.s, y0 = e.clientY, v0 = +st.dataset.v;
+      let v = v0, moved = false;
+      const show = () => { st.dataset.v = v; st.firstChild.style.height = Math.round(v / 3 * 100) + '%'; };
+      el.dataset.edit = '1'; st.setPointerCapture(e.pointerId);
+      const move = (ev) => { const dy = y0 - ev.clientY; if (Math.abs(dy) > 4) moved = true; if (moved) { v = Math.max(0, Math.min(3, v0 + Math.round(dy / 12))); show(); } };
+      const up = () => {
+        st.removeEventListener('pointermove', move); st.removeEventListener('pointerup', up); st.removeEventListener('pointercancel', up);
+        delete el.dataset.edit;
+        if (!moved) v = e.altKey ? 0 : (v0 + 1) % 4;
+        const s = JSON.parse(JSON.stringify(cst())), p = pat(s, id); p[si] = v; s.p[id] = p.join(''); cset(s); drawChain();
+      };
+      st.addEventListener('pointermove', move); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+    });
+    // stages: drag a box by its grip (or its name) to a new place; a line shows where it lands
+    el.addEventListener('pointerdown', (e) => {
+      const node = e.target.closest('.gx-node'); if (!node || e.button) return;
+      if (!e.target.closest('.gx-grip, .gx-ghead, .gx-lh') || e.target.closest('button')) return;
+      if (e.target.closest('.gx-group .gx-leaf')) return;          // a glitch effect keeps its place in the Glitch box
+      e.preventDefault();
+      const nodes = [...el.querySelectorAll('.gx-node')], from = nodes.indexOf(node), y0 = e.clientY;
+      let to = from, moved = false;
+      el.dataset.drag = '1'; node.classList.add('gx-drag'); node.setPointerCapture(e.pointerId);
       const move = (ev) => {
         const dy = ev.clientY - y0; if (Math.abs(dy) > 3) moved = true;
-        const lo = rects[0].top - rects[from].top, hi = rects[nodes.length - 1].top - rects[from].top;
-        const d = Math.max(lo, Math.min(hi, dy));
-        b.style.transform = 'translateY(' + d + 'px)';
-        to = step ? Math.max(0, Math.min(nodes.length - 1, from + Math.round(d / step))) : from;
-        nodes.forEach((n, i) => { if (n === b) return; const sh = from < to && i > from && i <= to ? -step : from > to && i < from && i >= to ? step : 0; n.style.transform = sh ? 'translateY(' + sh + 'px)' : ''; });
+        node.style.transform = 'translateY(' + dy + 'px)';
+        to = 0; nodes.forEach((n, i) => { if (n === node) return; const r = n.getBoundingClientRect(); if (ev.clientY > r.top + r.height / 2) to = i < from ? i + 1 : i; });
+        if (to > from) to = Math.min(to, nodes.length - 1);
+        nodes.forEach((n, i) => n.classList.toggle('gx-dropline', n !== node && ((to < from && i === to) || (to > from && i === to))));
+        nodes.forEach((n) => n.classList.toggle('gx-dropbelow', n.classList.contains('gx-dropline') && to > from));
       };
       const up = () => {
-        b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up);
-        nodes.forEach((n) => { n.style.transform = ''; }); b.classList.remove('gx-drag'); delete el.dataset.drag;
-        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.fx); o.splice(to, 0, o.splice(from, 1)[0]); chainSet(o); }
-        updateChain();
+        node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', up); node.removeEventListener('pointercancel', up);
+        nodes.forEach((n) => { n.classList.remove('gx-dropline', 'gx-dropbelow'); }); node.style.transform = ''; node.classList.remove('gx-drag'); delete el.dataset.drag;
+        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.stage); o.splice(to, 0, o.splice(from, 1)[0]); panel.set('gx_chain', o.join(',')); }
+        drawChain();
       };
-      b.addEventListener('pointermove', move); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+      node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', up);
     });
   }
 
@@ -6009,23 +6140,44 @@ window.Confluence = { createPanel: window.createPanel };
     '.ctl-panel .gx-pads .gx-pad[aria-pressed="true"]{background:var(--ctl-band)!important;border-color:var(--ctl-accent)!important}',
     '.ctl-panel .gx-pads .gx-pad:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:1px}',
     '.ctl-panel .gx-chain{display:flex;flex-direction:column;align-items:stretch;margin:4px 0 12px;-webkit-user-select:none;user-select:none}',
+    '.ctl-panel .gx-chain .gx-ctop{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px}',
     '.ctl-panel .gx-chain .gx-end{align-self:center;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);letter-spacing:.04em;text-transform:uppercase;padding:2px 0}',
-    '.ctl-panel .gx-chain .gx-wire{align-self:center;width:1px;height:12px;background:var(--ctl-line);position:relative}',
+    '.ctl-panel .gx-chain .gx-wire{align-self:center;width:1px;height:12px;background:var(--ctl-line);position:relative;flex:none}',
     '.ctl-panel .gx-chain .gx-wire:after{content:"";position:absolute;left:-3px;bottom:-1px;border:3.5px solid transparent;border-top:4px solid var(--ctl-line);border-bottom:0}',
-    '.ctl-panel .gx-chain .gx-node{display:flex;align-items:center;gap:9px;height:38px;padding:0 6px 0 8px;border:1px solid var(--ctl-line);border-radius:var(--ctl-r-band,7px);',
-    'background:none;color:var(--ctl-ink);font:500 12.5px/1 var(--ctl-font);cursor:grab;touch-action:none;position:relative;transition:transform .15s,border-color .15s}',
-    '.ctl-panel .gx-chain .gx-node:hover{background:var(--ctl-section)}',
-    '.ctl-panel .gx-chain .gx-node:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:1px}',
-    '.ctl-panel .gx-chain .gx-node.gx-live{border-color:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-node.gx-drag{transition:none;z-index:2;cursor:grabbing;background:var(--ctl-band);box-shadow:0 6px 18px rgba(0,0,0,.35)}',
-    '.ctl-panel .gx-chain .gx-grip{width:6px;height:12px;flex:none;opacity:.5;background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/3px 4px}',
-    '.ctl-panel .gx-chain .gx-name{flex:1}',
-    '.ctl-panel .gx-chain .gx-state{font:400 11px/1 var(--ctl-font);color:var(--ctl-dim)}',
-    '.ctl-panel .gx-chain .gx-live .gx-state{color:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-sw{appearance:none;-webkit-appearance:none;width:26px!important;height:26px!important;min-height:0!important;padding:0!important;margin:0;flex:none;',
-    'border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;position:relative}',
-    '.ctl-panel .gx-chain .gx-sw:after{content:"";position:absolute;left:8px;top:8px;width:9px;height:9px;border-radius:50%;border:1px solid var(--ctl-dim);box-sizing:border-box}',
+    '.ctl-panel .gx-chain .gx-node{position:relative;border:1px solid var(--ctl-line);border-radius:var(--ctl-r-band,7px);padding:8px 8px 9px 20px;background:none}',
+    '.ctl-panel .gx-chain .gx-node.gx-drag{z-index:2;background:var(--ctl-band);box-shadow:0 6px 18px rgba(0,0,0,.35)}',
+    '.ctl-panel .gx-chain .gx-node.gx-dropline:before{content:"";position:absolute;left:0;right:0;top:-8px;height:2px;background:var(--ctl-accent)}',
+    '.ctl-panel .gx-chain .gx-node.gx-dropbelow:before{top:auto;bottom:-8px}',
+    '.ctl-panel .gx-chain .gx-grip{width:6px;height:12px;flex:none;opacity:.5;cursor:grab;touch-action:none;background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/3px 4px}',
+    '.ctl-panel .gx-chain .gx-sgrip{position:absolute;left:7px;top:12px}',
+    '.ctl-panel .gx-chain .gx-ghead{display:flex;align-items:center;gap:8px;margin:0 0 4px -12px;cursor:grab;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-group .gx-leaf{padding:7px 0 0;border-top:1px solid var(--ctl-line);margin-top:7px}',
+    '.ctl-panel .gx-chain .gx-lh{display:flex;align-items:center;gap:6px;min-height:24px;font:500 12.5px/1 var(--ctl-font);color:var(--ctl-ink)}',
+    '.ctl-panel .gx-chain .gx-node:not(.gx-group) .gx-lh{cursor:grab;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-ghead .gx-name{font:500 12.5px/1 var(--ctl-font);color:var(--ctl-ink)}',
+    '.ctl-panel .gx-chain .gx-name{flex:none}',
+    '.ctl-panel .gx-chain .gx-hint{flex:1;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.ctl-panel .gx-chain .gx-off .gx-name,.ctl-panel .gx-chain .gx-off .gx-steps{opacity:.4}',
+    '.ctl-panel .gx-chain .gx-hit .gx-name{color:var(--ctl-accent)}',
+    '.ctl-panel .gx-chain button.gx-b{min-height:0!important;height:22px!important;padding:0 8px!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;background:none!important;border:1px solid var(--ctl-line)!important;border-radius:11px!important;box-shadow:none!important;cursor:pointer}',
+    '.ctl-panel .gx-chain button.gx-b:hover{color:var(--ctl-ink)!important}',
+    '.ctl-panel .gx-chain button.gx-b:disabled{opacity:.35;cursor:default}',
+    '.ctl-panel .gx-chain .gx-sw,.ctl-panel .gx-chain .gx-x{appearance:none;-webkit-appearance:none;width:22px!important;height:22px!important;min-height:0!important;padding:0!important;margin:0;flex:none;border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;position:relative}',
+    '.ctl-panel .gx-chain .gx-sw:after{content:"";position:absolute;left:6px;top:6px;width:9px;height:9px;border-radius:50%;border:1px solid var(--ctl-dim);box-sizing:border-box}',
     '.ctl-panel .gx-chain .gx-sw[aria-pressed="true"]:after{background:var(--ctl-accent);border-color:var(--ctl-accent)}',
+    '.ctl-panel .gx-chain .gx-x:before,.ctl-panel .gx-chain .gx-x:after{content:"";position:absolute;left:6px;top:10.5px;width:10px;height:1px;background:var(--ctl-dim);transform:rotate(45deg)}',
+    '.ctl-panel .gx-chain .gx-x:after{transform:rotate(-45deg)}',
+    '.ctl-panel .gx-chain .gx-x:hover:before,.ctl-panel .gx-chain .gx-x:hover:after{background:var(--ctl-ink)}',
+    '.ctl-panel .gx-chain .gx-steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:26px;margin-top:6px}',
+    '.ctl-panel .gx-chain .gx-st{position:relative;display:block;border-radius:2px;background:rgba(255,255,255,.07);cursor:ns-resize;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-st:nth-child(4n+1){background:rgba(255,255,255,.13)}',
+    '.ctl-panel .gx-chain .gx-st i{position:absolute;left:0;right:0;bottom:0;border-radius:2px;background:var(--ctl-ink);opacity:.85}',
+    '.ctl-panel .gx-chain .gx-st.gx-now{box-shadow:inset 0 0 0 1px var(--ctl-accent)}',
+    '.ctl-panel .gx-chain .gx-st.gx-now i{background:var(--ctl-accent);opacity:1}',
+    '.ctl-panel .gx-chain button.gx-add{align-self:center;margin-top:10px;min-height:0!important;height:28px!important;padding:0 14px!important;font:500 12px/1 var(--ctl-font)!important;border-radius:14px!important;border:1px dashed var(--ctl-line)!important;background:none!important;box-shadow:none!important;color:var(--ctl-ink);cursor:pointer}',
+    '.ctl-panel .gx-chain .gx-lib{display:flex;flex-direction:column;gap:8px;margin-top:10px}',
+    '.ctl-panel .gx-chain .gx-fam{display:flex;flex-wrap:wrap;gap:5px;align-items:center}',
+    '.ctl-panel .gx-chain .gx-fam span{width:100%;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);letter-spacing:.04em;text-transform:uppercase;margin-bottom:1px}',
     '.ctl-panel .gx-pads .gx-key{position:absolute;top:6px;right:8px;font:400 10px/1 var(--ctl-font);color:var(--ctl-dim);font-variant-numeric:tabular-nums}',
   ].join('');
 
@@ -6358,13 +6510,18 @@ window.Confluence = { createPanel: window.createPanel };
     GLITCH_TAB.groups.unshift(PADS);
     GRID = opt.grid === true;
     CHAIN = opt.chain === true;
-    if (CHAIN) GLITCH_TAB.groups.unshift({ name: 'Chain', id: 'gx-chain', open: true, rows: [
-      { type: 'note', text: 'The picture goes through these effects in this order. Drag a box to change it: a glitch before the grid gets repeated in every cell. The dot switches an effect on; a box lights up while it draws.' },
-      { type: 'custom', build: (el) => buildChain(el) },
-      { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.join(','), when: { gx_chain: '\u0000' } },
-    ] });
+    if (CHAIN) {
+      GLITCH_TAB.groups = GLITCH_TAB.groups.filter((g) => g !== GFX_GROUP);      // the chain says which effects are in
+      GLITCH_TAB.groups.unshift({ name: 'Chain', id: 'gx-chain', open: true, rows: [
+        { type: 'note', text: 'The picture goes through these boxes from top to bottom. Add effects from the library; each plays its own one-bar pattern: click a step for its level (drag up or down, Alt-click clears). Drag Datamosh, Grid and Glitch to change their order.' },
+        { type: 'custom', build: (el) => buildChain(el) },
+        { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.join(','), when: { gx_chain: '\u0000' } },
+        { k: 'gx_pat', type: 'text', label: 'Patterns', value: JSON.stringify(CH_DEF), maxLength: 4000, when: { gx_chain: '\u0000' } },
+      ] });
+    }
     if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat(GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]);
     const KEYS = ['gx_tap'];
+    [GLITCH_TAB, DM_GROUP].concat(GRID ? [GRID_TAB] : []).forEach((t) => (t.groups || [t]).forEach((g) => (g.rows || []).forEach((r) => { if (r.k && typeof r.value === 'number') DEFV[r.k] = r.value; })));
     (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).forEach((tb) => tb.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); })));
     opt.keep = (opt.keep || []).concat(KEYS);             // presets leave the glitch settings alone
     opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
