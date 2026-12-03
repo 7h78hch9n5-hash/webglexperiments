@@ -1554,3 +1554,8 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-float .ctl-pads { grid-template-columns: repeat(var(--pad-cols, 4), 96px); }
 .ctl-dock .ctl-float .ctl-mstrip { box-sizing: content-box; }
 @media (max-width: 819px) { .ctl-float .ctl-pads { grid-template-columns: repeat(var(--pad-cols, 4), 72px); } }
+
+/* ---- the preset name field and its Save button: one height, the same corners, lined up ---- */
+.ctl-panel .ctl-psave { align-items: stretch; }
+.ctl-panel .ctl-psave .ctl-field { box-sizing: border-box; height: 34px; margin: 0; padding: 0 10px; font-size: 13px; }
+.ctl-panel.qs .ctl-psave .ctl-field { height: 28px; border-radius: 4px; }   /* the quiet look's buttons are 28px with small corners */

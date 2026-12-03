@@ -1222,6 +1222,17 @@ function createPanel(spec) {
     const full = Object.assign({}, defaults, p.values);       // a preset starts from the defaults
     applyValues(full, name);
   }
+  /* the up and down arrow keys step through the presets: the page's, then the viewer's own, round and round */
+  function stepPreset(d) {
+    const names = (opt.presets || []).map(p => p.name).concat(userPresets.map(u => u.name));
+    if (!names.length) return false;
+    const i = names.indexOf(activePreset), n = names[i < 0 ? (d > 0 ? 0 : names.length - 1) : (i + d + names.length) % names.length];
+    applyPreset(n);
+    const chip = [presetChips, userWrap].map(w => w && [...w.querySelectorAll('.ctl-pitem')].find(b => b.dataset.name === n)).find(Boolean);
+    if (chip && !chip.hidden && chip.offsetParent) chip.scrollIntoView({ block: 'nearest' });
+    flash(n);
+    return true;
+  }
   function refreshPresetChips() {
     [presetChips, userWrap].forEach(w => { if (w) w.querySelectorAll('.ctl-pitem').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false')); });
   }
@@ -1386,7 +1397,7 @@ function createPanel(spec) {
       inner.appendChild(el('div', 'ctl-kline', 'Yours'));
     }
     userWrap = el('div', 'ctl-plist'); inner.appendChild(userWrap);
-    const saveRow = el('div', 'ctl-btns');
+    const saveRow = el('div', 'ctl-btns ctl-psave');
     nameField = el('input', 'ctl-field'); nameField.type = 'text'; nameField.placeholder = 'Name this preset';
     nameField.style.cssText = 'margin:0;flex:2';
     const saveBtn = el('button', null, 'Save'); saveBtn.style.flex = '1';
@@ -1558,6 +1569,7 @@ function createPanel(spec) {
       const v = opt.shortcuts[key];
       rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
     });
+    if ((opt.presets || []).length + userPresets.length > 1) rows.push(['\u2191 \u2193', 'Previous / next preset']);
     const own = x => opt.shortcuts && (opt.shortcuts[x] || opt.shortcuts[x.toUpperCase()]);   // [dock]
     if (opt.bar && opt.bar.length) {
       if (SC.on && !own('m')) rows.push(['M', 'Macros']);
@@ -1842,6 +1854,9 @@ function createPanel(spec) {
     if (fn) { e.preventDefault(); histHint(entry && entry.label); fn(api); return; }
     if (dockEl && k === 'm' && SC.on) { setDock('macros', !dock.macros); return; }     // [dock] the page's own keys come first
     if (dockEl && k === 'p' && padItems.length) { setDock('pads', !dock.pads); return; }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !(t && t.closest && t.closest('[role=slider],[tabindex],select,input'))) {   // not while a knob or a scrub bar has the keys
+      if (stepPreset(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+    }
   });
 
   /* ---------------------------------------------------- layout model --- */
