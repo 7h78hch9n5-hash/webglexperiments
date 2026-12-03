@@ -365,53 +365,62 @@
     vec3 c=(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.)?bg(uv,orig):texture(t0,uv).rgb;
     o=vec4(mix(orig,c,G2.w),1.);
   }`;
-  // [gallery] Strips: the Grid's second style. Uneven vertical bands, a share of them nudged and smeared (a line of the
-  // picture stretched across the band), see-through and soft-edged, plus a few loose blocks and fine streak lines.
-  const FS_STRIPS = '#version 300 es\nprecision highp float;\nuniform sampler2D t0; uniform vec2 uRes;\n' +
-    'uniform vec4 S0;   // strips across, width variety, seed, share affected\n' +
-    'uniform vec4 S1;   // shift up/down, shift sideways (shares of the picture), stretch, direction (0 sideways, 1 up/down, 2 mixed)\n' +
-    'uniform vec4 S2;   // opacity, soft edges, blocks, lines\n' +
-    'uniform vec4 S3;   // clock, drift, mix, unfold\n' +
-    'uniform float uBlur;\nout vec4 o;\n' + HB +
-    'vec3 smp(vec2 uv, vec2 dir){ vec3 c=vec3(0.); for(int i=0;i<7;i++){ c+=texture(t0,clamp(uv+dir*(float(i)/6.-0.5),0.,1.)).rgb; } return c/7.; }\n' +
-    // one piece (a strip or a block): its own shift, smear and opacity
-    'vec4 piece(vec2 px, vec2 id, vec2 lo, vec2 hi){\n' +
+  // [gallery] Slices: the Grid's second style. A few rows of uneven height, each cut into vertical slices of its own,
+  // fine at the sides and wide in the middle. Each slice shows a crisp piece of the picture, nudged and squeezed
+  // (more toward the sides), so the picture stutters and repeats. Smear, blur, see-through and lines are extras.
+  const FS_SLICES = '#version 300 es\nprecision highp float;\nuniform sampler2D t0; uniform vec2 uRes;\n' +
+    'uniform vec4 S0;   // slices across, width variety, seed, share affected\n' +
+    'uniform vec4 S1;   // rows, row variety, finer at the sides, drift\n' +
+    'uniform vec4 S2;   // shift sideways, shift up/down, squeeze, squeeze spread\n' +
+    'uniform vec4 S3;   // smear, smear way (0 sideways, 1 up/down, 2 mixed), blur, lines\n' +
+    'uniform vec4 S4;   // opacity, soft edges, blocks, clock\n' +
+    'uniform vec4 S5;   // mix, unfold\nout vec4 o;\n' + HB +
+    'vec2 mir(vec2 q){ return 1.-abs(1.-mod(q,2.)); }\n' +
+    'vec3 tx(vec2 t){ vec2 q=mir(t); return texture(t0,vec2(q.x,1.-q.y)).rgb; }\n' +       // t: 0..1 from the top left
+    'float edg(float i, float n, float j, float sd){ return i+((i>0.5&&i<n-0.5)?(hb(vec2(i,sd))-0.5)*j:0.); }\n' +
+    // which uneven cell of n a coordinate x (0..n) falls in: index, low and high edges
+    'vec3 locate(float x, float n, float j, float sd){ float i=clamp(floor(x),0.,n-1.); float a=edg(i,n,j,sd), b=edg(i+1.,n,j,sd);\n' +
+    '  if(x<a&&i>0.){ b=a; i-=1.; a=edg(i,n,j,sd); } else if(x>b&&i<n-1.){ a=b; i+=1.; b=edg(i+1.,n,j,sd); } return vec3(i,a,b); }\n' +
+    'float wp(float t, float p){ float s=t*2.-1.; return 0.5+0.5*sign(s)*pow(abs(s),p); }\n' +           // wide in the middle, fine at the sides
+    'float iwp(float v, float p){ float s=v*2.-1.; return 0.5+0.5*sign(s)*pow(abs(s),1./p); }\n' +
+    'vec4 piece(vec2 t, vec2 id, vec2 lo, vec2 hi){\n' +
     '  float h1=hb(id+S0.z), h2=hb(id*1.7+S0.z+3.1), h3=hb(id*2.3+S0.z+7.7), h4=hb(id*3.1+S0.z+11.3);\n' +
-    '  float u=S3.w;\n' +
-    '  vec2 sz=hi-lo, f=(px-lo)/sz;\n' +
-    '  vec2 d=vec2((h2-0.5)*2.*S1.y, (h1-0.5)*2.*S1.x)*u;\n' +
-    '  d+=vec2(0.3*S1.y, S1.x)*S3.y*u*sin(S3.x*(0.4+h3)+h4*6.283);\n' +
-    '  vec2 uv=px+d;\n' +
-    '  bool side=S1.w<0.5||(S1.w>1.5&&h3<0.6);\n' +
-    '  float st=S1.z*u*(0.6+0.4*h4);\n' +
-    '  vec2 a=lo+sz*vec2(h3,h4)+d;                        // the line that is stretched across the piece\n' +
-    '  if(side) uv.x=mix(uv.x,a.x,st); else uv.y=mix(uv.y,a.y,st);\n' +
-    '  vec2 bl=(side?vec2(sz.x,0.):vec2(0.,sz.y))*uBlur*u*0.6;\n' +
-    '  vec3 c=smp(uv,bl);\n' +
-    '  vec2 e=min(f,1.-f)*sz*uRes;                         // distance to the edge, in pixels\n' +
-    '  float soft=S2.y*min(sz.x*uRes.x,sz.y*uRes.y)*0.5+0.5;\n' +
-    '  float al=S2.x*mix(0.55,1.,h2)*smoothstep(0.,soft,min(e.x,e.y));\n' +
-    '  return vec4(c,al);\n' +
+    '  float u=S5.y; vec2 sz=hi-lo, c=(lo+hi)*0.5, f=(t-lo)/sz;\n' +
+    '  float side=abs(c.x*2.-1.);\n' +
+    '  float z=exp2(S2.z*2.*u*mix(1.,2.*side,S2.w)*(0.7+0.6*h3));      // squeeze: the slice holds more (or less) of the picture\n' +
+    '  vec2 q=vec2(c.x+(t.x-c.x)*z, t.y);\n' +
+    '  q+=vec2((h1-0.5)*2.*S2.x, (h2-0.5)*2.*S2.y)*u;\n' +
+    '  q+=vec2(S2.x, S2.y*0.5)*S1.w*u*sin(S4.w*(0.4+h3)+h4*6.283);\n' +
+    '  bool sw=S3.y<0.5||(S3.y>1.5&&h3<0.6); float sm=S3.x*u*(0.6+0.4*h4);\n' +
+    '  vec2 a=lo+sz*vec2(h3,h4);\n' +
+    '  if(sw) q.x=mix(q.x,a.x+(q.x-t.x),sm); else q.y=mix(q.y,a.y+(q.y-t.y),sm);\n' +
+    '  vec3 col;\n' +
+    '  if(S3.z>0.001){ vec2 bl=(sw?vec2(sz.x,0.):vec2(0.,sz.y))*S3.z*u*0.6; col=vec3(0.); for(int i=0;i<7;i++) col+=tx(q+bl*(float(i)/6.-0.5)); col/=7.; }\n' +
+    '  else col=tx(q);\n' +
+    '  vec2 e=min(f,1.-f)*sz*uRes; float soft=S4.y*min(sz.x*uRes.x,sz.y*uRes.y)*0.5;\n' +
+    '  float al=S4.x*mix(1.,mix(0.55,1.,h2),step(S4.x,0.999))*(soft>0.5?smoothstep(0.,soft,min(e.x,e.y)):1.);\n' +
+    '  return vec4(col,al);\n' +
     '}\n' +
     'void main(){\n' +
-    '  vec2 px=gl_FragCoord.xy/uRes; vec3 orig=texture(t0,px).rgb; vec3 col=orig;\n' +
-    '  float n=max(S0.x,1.), j=S0.y*0.45, x=px.x*n, i0=floor(x);\n' +
-    '  float e0=i0+(hb(vec2(i0,1.)+S0.z)-0.5)*j*(i0>0.?1.:0.), e1=i0+1.+(hb(vec2(i0+1.,1.)+S0.z)-0.5)*j*(i0+1.<n?1.:0.);\n' +
-    '  float bi=i0, lo=e0, hi=e1;\n' +
-    '  if(x<e0){ bi=i0-1.; hi=e0; lo=i0-1.+(hb(vec2(i0-1.,1.)+S0.z)-0.5)*j*(i0-1.>0.?1.:0.); }\n' +
-    '  else if(x>e1){ bi=i0+1.; lo=e1; hi=i0+2.+(hb(vec2(i0+2.,1.)+S0.z)-0.5)*j*(i0+2.<n?1.:0.); }\n' +
-    '  float k=1.; if(hb(vec2(bi,2.)+S0.z)<S0.y*0.6) k=2.+floor(hb(vec2(bi,3.)+S0.z)*4.);   // some bands split into slivers\n' +
-    '  float sub=floor((x-lo)/(hi-lo)*k); float l2=lo+(hi-lo)*sub/k, h2=lo+(hi-lo)*(sub+1.)/k;\n' +
-    '  vec2 id=vec2(bi,sub);\n' +
-    '  if(hb(id*0.71+S0.z+5.)<S0.w){ vec4 p=piece(px,id,vec2(l2/n,0.),vec2(h2/n,1.)); col=mix(col,p.rgb,p.a); }\n' +
-    '  for(int b=0;b<8;b++){ if(float(b)>=S2.z) break;      // loose blocks on top\n' +
-    '    vec2 q=vec2(float(b)*7.31,9.2)+S0.z; vec2 c=vec2(hb(q),hb(q+1.3)), sz=vec2(0.08+0.32*hb(q+2.1),0.06+0.3*hb(q+3.7));\n' +
-    '    vec2 lo2=c-sz*0.5, hi2=c+sz*0.5;\n' +
-    '    if(all(greaterThan(px,lo2))&&all(lessThan(px,hi2))){ vec4 p=piece(px,vec2(40.+float(b),7.),lo2,hi2); col=mix(col,p.rgb,p.a); }\n' +
+    '  vec2 px=gl_FragCoord.xy/uRes, t=vec2(px.x,1.-px.y); vec3 orig=texture(t0,px).rgb, col=orig;\n' +
+    '  float R=max(S1.x,1.); vec3 rw=locate(t.y*R,R,S1.y*0.45,S0.z+17.);   // the row\n' +
+    '  float r=rw.x, y0=rw.y/R, y1=rw.z/R;\n' +
+    '  float n=max(S0.x,1.), P=1.+2.5*S1.z, ph=(hb(vec2(r,5.)+S0.z)-0.5)*0.9*step(1.5,R);\n' +
+    '  float gx=wp(t.x,P)*n+ph; vec3 sl=locate(gx,n+1.,S0.y*0.45,S0.z+r*13.);\n' +   // each row its own slices
+    '  float c=sl.x, a=sl.y, b=sl.z;\n' +
+    '  float k=1.; if(hb(vec2(c,r)+S0.z+2.)<S0.y*0.5) k=2.+floor(hb(vec2(c,r)+S0.z+3.)*3.);   // some slices split into slivers\n' +
+    '  float sub=clamp(floor((gx-a)/(b-a)*k),0.,k-1.); float a2=a+(b-a)*sub/k, b2=a+(b-a)*(sub+1.)/k;\n' +
+    '  float x0=iwp(clamp((a2-ph)/n,0.,1.),P), x1=iwp(clamp((b2-ph)/n,0.,1.),P);\n' +
+    '  vec2 id=vec2(c*8.+sub,r);\n' +
+    '  if(x1>x0&&hb(id*0.71+S0.z+5.)<S0.w){ vec4 p=piece(t,id,vec2(x0,y0),vec2(x1,y1)); col=mix(col,p.rgb,p.a); }\n' +
+    '  for(int bk=0;bk<8;bk++){ if(float(bk)>=S4.z) break;     // loose blocks on top\n' +
+    '    vec2 q=vec2(float(bk)*7.31,9.2)+S0.z; vec2 cc=vec2(hb(q),hb(q+1.3)), sz=vec2(0.08+0.32*hb(q+2.1),0.06+0.3*hb(q+3.7));\n' +
+    '    vec2 lo2=cc-sz*0.5, hi2=cc+sz*0.5;\n' +
+    '    if(all(greaterThan(t,lo2))&&all(lessThan(t,hi2))){ vec4 p=piece(t,vec2(40.+float(bk),7.),lo2,hi2); col=mix(col,p.rgb,p.a); }\n' +
     '  }\n' +
     '  float ln=hb(vec2(floor(gl_FragCoord.y),S0.z))-0.5;   // fine streak lines, row by row\n' +
-    '  col*=1.+ln*S2.w*0.35*S3.w;\n' +
-    '  o=vec4(mix(orig,col,S3.z),1.);\n' +
+    '  col*=1.+ln*S3.w*0.35*S5.y;\n' +
+    '  o=vec4(mix(orig,col,S5.x),1.);\n' +
     '}';
   const FS_COPY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex; uniform vec2 uRes; out vec4 o;\nvoid main(){ o=texture(uTex,gl_FragCoord.xy/uRes); }';
 
@@ -706,8 +715,8 @@
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return out;
   }
-  function stripsPass(eg, src, out) {                             // [gallery] the Strips style, with the grid's Shows / In and out / Mix
-    const gl = eg.gl, w = eg.w, h = eg.h, p = eg.P.strips;
+  function slicesPass(eg, src, out) {                             // [gallery] the Slices style, with the grid's Shows / In and out / Mix
+    const gl = eg.gl, w = eg.w, h = eg.h, p = eg.P.slices;
     const env = P.gx_grwhen === 'always' ? 1 : GR.env, tr = P.gx_grtrans;
     const e = tr === 'cut' ? (env > 0.5 ? 1 : 0) : env * env * (3 - 2 * env);
     const u = tr === 'fade' || tr === 'cut' ? 1 : e;
@@ -715,11 +724,12 @@
     gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, w, h); gl.bindVertexArray(eg.vao);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(p.u.t0, 0);
     gl.uniform2f(p.u.uRes, w, h);
-    gl.uniform4f(p.u.S0, Math.round(P.gx_gsn), P.gx_gsvar, GR.seed, P.gx_gsshare);
-    gl.uniform4f(p.u.S1, P.gx_gsdy, P.gx_gsdx, P.gx_gsstretch, { side: 0, up: 1, mixed: 2 }[P.gx_gsdir] || 0);
-    gl.uniform4f(p.u.S2, P.gx_gsalpha, P.gx_gssoft, Math.round(P.gx_gsblocks), P.gx_gslines);
-    gl.uniform4f(p.u.S3, GS.grT || 0, P.gx_gsdrift, mixA, u);
-    gl.uniform1f(p.u.uBlur, P.gx_gsblur);
+    gl.uniform4f(p.u.S0, Math.round(P.gx_sln), P.gx_slvar, GR.seed, P.gx_slshare);
+    gl.uniform4f(p.u.S1, Math.round(P.gx_slrows), P.gx_slrowvar, P.gx_slsides, P.gx_sldrift);
+    gl.uniform4f(p.u.S2, P.gx_sldx, P.gx_sldy, P.gx_slsq, P.gx_slsqspread);
+    gl.uniform4f(p.u.S3, P.gx_slsmear, { side: 0, up: 1, mixed: 2 }[P.gx_sldir] || 0, P.gx_slblur, P.gx_sllines);
+    gl.uniform4f(p.u.S4, P.gx_slalpha, P.gx_slsoft, Math.round(P.gx_slblocks), GS.grT || 0);
+    gl.uniform4f(p.u.S5, mixA, u, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return out;
   }
@@ -755,7 +765,7 @@
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, strips: GRID ? prog(FS_STRIPS, 'strips') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
   }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -841,7 +851,7 @@
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src0);
     let src = dmPass(paused ? 0 : rawDt);
-    if (GRon) src = P.gx_grstyle === 'strips' ? stripsPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd);
+    if (GRon) src = P.gx_grstyle === 'slices' ? slicesPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd);
     if (!GQ) {
       pass(eng, eng.P.copy, null, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h); });
     } else {
@@ -1088,7 +1098,7 @@
       sl('gx_grshy', 'Grid shift Y', -1, 1, 0.01, 0, (v) => v.toFixed(2), 'The same, down the columns.'),
       sl('gx_grrepeat', 'Repeat one piece', 0, 1, 0.01, 0, offOr(pct), 'Pulls every cell to the centre of the picture, until every cell shows the same piece.'),
       sl('gx_grsqueeze', 'Squeeze', -1, 1, 0.01, 0.3, (v) => v.toFixed(2), 'Above 0: each cell squeezes more of the picture in across. Below 0: it zooms in.'),
-      sl('gx_grsqspread', 'Squeeze spread', 0, 1, 0.01, 1, (v) => v < 0.005 ? 'Even' : 'From the middle ' + pct(v), 'Even: every cell is squeezed the same. From the middle: no squeeze in the middle column, growing toward the sides, twice as strong at the edges.'),   /* [gallery] */
+      sl('gx_grsqspread', 'Squeeze spread', 0, 1, 0.01, 1, (v) => v < 0.005 ? 'Even' : pct(v), 'Even: every cell is squeezed the same. From the middle: no squeeze in the middle column, growing toward the sides, twice as strong at the edges.'),   /* [gallery] */
       sl('gx_grcompy', 'Compression Y', -1, 1, 0.01, 0, (v) => v.toFixed(2), 'The same, top to bottom.'),
       sl('gx_grrot', 'Rotation', -180, 180, 1, 0, (v) => v.toFixed(0) + '°', 'Turns the piece inside each cell. Where it turns past the picture, the cell shows the Outside colour in sharp triangles.'),
       ch('gx_grrotmode', 'Turn', 'all', [['all', 'All the same way'], ['checker', 'Checkerboard'], ['random', 'Each its own']]),
@@ -1147,31 +1157,36 @@
       sl('gx_grkick', 'Kick surge', 0, 4, 0.01, 0, offOr(times), 'Each kick speeds the drift up for a moment.'),
     ] },
   ] };
-  // [gallery] the Strips style: a Style choice under the switch, its own group, and the Cells-only groups hidden while it is on
+  // [gallery] the Slices style: a Style choice under the switch, its own group, and the Cells-only groups hidden while it is on
   {
-    const S = { gx_grstyle: 'strips' }, Cc = { gx_grstyle: 'cells' };
+    const S = { gx_grstyle: 'slices' }, Cc = { gx_grstyle: 'cells' };
     const rows0 = GRID_TAB.groups[0].rows, at = rows0.findIndex((r) => r.k === 'gx_gron') + 1;
-    rows0.splice(at, 0, ch('gx_grstyle', 'Style', 'cells', [['cells', 'Cells'], ['strips', 'Strips']], 'Cells: the picture cut into a grid, each cell shifted, squeezed or turned (Spectrogram\'s grid). Strips: uneven vertical bands, some nudged and smeared into streaks, see-through and soft at the edges.'));
+    rows0.splice(at, 0, ch('gx_grstyle', 'Style', 'cells', [['cells', 'Cells'], ['slices', 'Slices']], 'Cells: the picture cut into a grid, each cell shifted, squeezed or turned (Spectrogram\'s grid). Slices: a few rows, each cut into vertical slices, fine at the sides and wide in the middle; each slice a crisp piece of the picture, nudged and squeezed, so it stutters and repeats.'));
     ['gx_grcols', 'gx_grrowsmode', 'gx_grcellar', 'gx_grrows', 'gx_grstagger', 'gx_grgap'].forEach((k) => { const r = rows0.find((x) => x.k === k); if (r) r.when = Object.assign({}, r.when, Cc); });
-    GRID_TAB.groups.forEach((g, i) => { if (i > 0) g.rows.forEach((r) => { if (r.type !== 'note' || r.when) r.when = Object.assign({}, r.when, Cc); else r.when = Cc; }); });
-    const pc = (v) => Math.round(v * 100) + '%';
-    GRID_TAB.groups.splice(1, 0, { name: 'Strips', rows: [
-      { type: 'note', text: 'Uneven vertical bands over the picture. A share of them are nudged and smeared: one line of the picture stretched across the band, so it turns to streaks. Reshuffle (or Each time: A new layout) deals new bands.', when: S },
-      sl('gx_gsn', 'Strips across', 2, 40, 1, 9, (v) => Math.round(v) + '', 'About how many bands across the picture, before the thin slivers.', { when: S }),
-      sl('gx_gsvar', 'Width variety', 0, 1, 0.01, 0.7, offOr(pc), 'Off: even bands. Up: uneven widths, and some bands split into thin slivers.', { when: S }),
-      sl('gx_gsshare', 'Share affected', 0, 1, 0.01, 0.6, pc, 'How many of the bands are touched. The rest show the picture as it is.', { when: S }),
-      sl('gx_gsdy', 'Shift up / down', 0, 0.2, 0.001, 0.03, (v) => (v * 100).toFixed(1) + '%', 'How far each band slides up or down, as a share of the picture. Small amounts double the picture slightly out of step.', { when: S }),
-      sl('gx_gsdx', 'Shift sideways', 0, 0.2, 0.001, 0.01, (v) => (v * 100).toFixed(1) + '%', '', { when: S }),
-      sl('gx_gsstretch', 'Stretch', 0, 1, 0.01, 0.85, offOr(pc), 'How far one line of the picture is pulled across the band. Full: pure streaks.', { when: S }),
-      ch('gx_gsdir', 'Stretch way', 'side', [['side', 'Sideways'], ['up', 'Up and down'], ['mixed', 'Mixed']], 'Sideways: horizontal streaks. Up and down: vertical streaks. Mixed: some of each.'),
-      sl('gx_gsblur', 'Blur', 0, 1, 0.01, 0.3, offOr(pc), 'Softens each smeared band along its streaks.', { when: S }),
-      sl('gx_gsalpha', 'Opacity', 0, 1, 0.01, 0.75, pc, 'How solid the bands are over the picture. Each band varies a little below this.', { when: S }),
-      sl('gx_gssoft', 'Soft edges', 0, 1, 0.01, 0.25, offOr(pc), 'Fades each band in from its edges instead of a hard cut.', { when: S }),
-      sl('gx_gsblocks', 'Blocks', 0, 8, 1, 3, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: S, lfo: false }),
-      sl('gx_gslines', 'Lines', 0, 1, 0.01, 0.3, offOr(pc), 'Fine streak lines across the whole effect, row by row.', { when: S }),
-      sl('gx_gsdrift', 'Drift', 0, 1, 0.01, 0.1, offOr(pc), 'The bands slowly slide around their place, at the Motion speed.', { when: S }),
+    GRID_TAB.groups.forEach((g, i) => { if (i > 0) g.rows.forEach((r) => { r.when = Object.assign({}, r.when, Cc); }); });
+    const pc = (v) => Math.round(v * 100) + '%', sh = (v) => (v * 100).toFixed(1) + '%', W = { when: S };
+    GRID_TAB.groups.splice(1, 0, { name: 'Slices', rows: [
+      { type: 'note', text: 'Rows of uneven height, each cut into its own vertical slices. Each slice shows a sharp piece of the picture, nudged and squeezed, so the picture stutters and repeats, most at the sides. Reshuffle (or Each time: A new layout) deals new slices.', when: S },
+      sl('gx_slrows', 'Rows', 1, 8, 1, 4, (v) => Math.round(v) + '', 'How many horizontal bands the picture is cut into. Each has its own slices, so they don\'t line up.', { when: S, lfo: false }),
+      sl('gx_slrowvar', 'Row variety', 0, 1, 0.01, 0.6, offOr(pc), 'Off: rows of equal height. Up: some tall, some short.', W),
+      sl('gx_sln', 'Slices across', 2, 60, 1, 16, (v) => Math.round(v) + '', 'About how many slices in each row, before the thin slivers.', W),
+      sl('gx_slsides', 'Finer at the sides', 0, 1, 0.01, 0.6, offOr(pc), 'Off: slices spread evenly. Up: wide slices in the middle, thinner and thinner toward the sides.', W),
+      sl('gx_slvar', 'Width variety', 0, 1, 0.01, 0.5, offOr(pc), 'Off: even slices. Up: uneven widths, and some slices split into thin slivers.', W),
+      sl('gx_slshare', 'Share affected', 0, 1, 0.01, 0.85, pc, 'How many slices are touched. The rest show the picture as it is.', W),
+      sl('gx_sldx', 'Shift sideways', 0, 0.2, 0.001, 0.03, sh, 'How far each slice\'s piece moves sideways, as a share of the picture. Small amounts double the picture slightly out of step.', W),
+      sl('gx_sldy', 'Shift up / down', 0, 0.2, 0.001, 0.01, sh, '', W),
+      sl('gx_slsq', 'Squeeze', -1, 1, 0.01, 0.35, (v) => v.toFixed(2), 'Above 0: each slice holds more of the picture, squeezed in, so thin slices repeat it. Below 0: it zooms in.', W),
+      sl('gx_slsqspread', 'Squeeze spread', 0, 1, 0.01, 1, (v) => v < 0.005 ? 'Even' : pc(v), 'Even: every slice is squeezed the same. From the middle: none in the middle, growing toward the sides.', W),
+      Object.assign(sub('Extras'), W),
+      sl('gx_slsmear', 'Smear', 0, 1, 0.01, 0, offOr(pc), 'Pulls one line of the picture across each slice, so it turns to streaks.', W),
+      Object.assign(ch('gx_sldir', 'Smear way', 'up', [['side', 'Sideways'], ['up', 'Up and down'], ['mixed', 'Mixed']], 'Sideways: horizontal streaks. Up and down: vertical streaks. Mixed: some of each.'), W),
+      sl('gx_slblur', 'Blur', 0, 1, 0.01, 0, offOr(pc), 'Softens each slice along its smear.', W),
+      sl('gx_slalpha', 'Opacity', 0, 1, 0.01, 1, pc, 'Below 100%: slices are see-through over the picture, each a little different.', W),
+      sl('gx_slsoft', 'Soft edges', 0, 1, 0.01, 0, offOr(pc), 'Fades each slice in from its edges instead of a hard cut.', W),
+      sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: S, lfo: false }),
+      sl('gx_sllines', 'Lines', 0, 1, 0.01, 0, offOr(pc), 'Fine streak lines across the whole effect, row by row.', W),
+      sl('gx_sldrift', 'Drift', 0, 1, 0.01, 0.05, offOr(pc), 'The pieces slowly slide around their place, at the Motion speed.', W),
     ] });
-    const gd = GRID_TAB.groups.find((g) => g.name === 'Strips'); gd.rows.find((r) => r.k === 'gx_gsdir').when = S;
     const mo = GRID_TAB.groups.find((g) => g.name === 'Motion');
     if (mo) mo.rows.forEach((r) => { if (r.k === 'gx_grspeed') r.when = {}; });   // Drift runs on it, so Speed shows in both styles
   }

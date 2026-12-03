@@ -58,9 +58,11 @@ The README explains the project for humans; this file is the working context.
     (FS_GRID, GRID_TAB, GR logic, gridPass; keys gx_gr…): a Grid tab before Glitch, a Grid pad (key B unless used),
     reactions gx-gridin / gx-gridshuffle; Glitch kick also kicks it. [gallery] addition: Squeeze spread (gx_grsqspread, default 1:
     no squeeze in the middle, growing to twice at the edges; 0 = Spectrogram's even squeeze).
-    Also [gallery]: Grid › Style Cells | Strips (gx_grstyle). Strips = template-only FS_STRIPS/stripsPass (keys gx_gs…): uneven
-    vertical bands (some split into slivers), a share nudged and smeared (a line stretched across the band), see-through,
-    soft edges, loose blocks, streak lines. Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
+    Also [gallery]: Grid › Style Cells | Slices (gx_grstyle). Slices = template-only FS_SLICES/slicesPass (keys gx_sl…): a few
+    rows of uneven height, each cut into its own vertical slices (wide in the middle, finer at the sides, some split into
+    slivers); each slice a crisp piece, nudged and squeezed (more at the sides), mirrored at the picture's edge. Extras:
+    smear, blur, opacity, soft edges, loose blocks, streak lines. Made from the owner's "slice glitch" references.
+    Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
