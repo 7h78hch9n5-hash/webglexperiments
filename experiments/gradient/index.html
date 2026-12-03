@@ -50,7 +50,8 @@ struct U {
   g: vec4f,   // deform time, backdrop dim, backdrop span
   h: vec4f,   // reflection, rim bias, highlight, gloss
   i: vec4f,   // light angle, dispersion, sky offset, contact (0 press, 1 overlap, 2 pack)
-  j: vec4f,   // aperture, focus depth
+  j: vec4f,   // aperture, focus depth, caustic sharpness
+  k: vec4f,   // colour split (0 red/blue, 1 spectrum), caustics, cast, ring size
   pal: array<vec4f, 8>,
   seeds: array<vec4f, ${MAXN}>,   // x, y, radius, id
   travel: array<vec4f, ${MAXN}>,  // x: colour phase this shape has earned by moving
@@ -70,6 +71,60 @@ fn loopCol(x: f32) -> vec3f {
   let f = y - floor(y);
   let s = f * f * (3.0 - 2.0 * f);
   return mix(u.pal[i].rgb, u.pal[(i + 1) % 8].rgb, s);
+}
+
+// splitting light: Red / blue uses three samples (pure red, green, blue), Spectrum seven, red through violet.
+// spN: how many samples. spW: the colour of sample i, scaled so all of them add up to white.
+fn spN() -> i32 { return select(3, 7, u.k.x > 0.5); }
+fn spRaw(i: i32, n: i32) -> vec3f {
+  let h = f32(i) / f32(n - 1) * select(0.6667, 0.78, n > 3);
+  return clamp(abs(fract(h + vec3f(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
+}
+fn spW(i: i32, n: i32) -> vec3f {
+  var t = vec3f(0.0);
+  for (var j = 0; j < 7; j++) { if (j >= n) { break; } t += spRaw(j, n); }
+  return spRaw(i, n) / max(t, vec3f(1e-3));
+}
+// where sample i sits between red (-1, bent least) and violet (+1, bent most)
+fn spS(i: i32, n: i32) -> f32 { return f32(i) / f32(n - 1) * 2.0 - 1.0; }
+// the same, nudged by a different small amount at every pixel, so seven samples blend into one smooth rainbow instead of seven copies
+fn spJ(i: i32, n: i32, p: vec2f) -> f32 {
+  let r = fract(sin(dot(p * 517.3 + u.g.x * 0.37, vec2f(12.9898, 78.233))) * 43758.5453) - 0.5;
+  return spS(i, n) + r * 2.0 / f32(n - 1);
+}
+
+// caustics: each shape is a lens that gathers the light passing through it into a bright ring on the backdrop,
+// cast away from the key light. Each colour focuses at a slightly different size, so the ring's edge is a rainbow.
+fn caustics(p: vec2f) -> vec4f {   // rgb: the light, a: how much of the plain light the shapes block (their shadow)
+  if (u.k.y <= 0.001) { return vec4f(0.0); }
+  let n = spN();
+  let nAll = i32(u.a.w + 0.5);
+  let ld = vec2f(cos(u.i.x), sin(u.i.x));
+  var tot = vec3f(0.0);
+  var sh = 0.0;
+  for (var i = 0; i < ${MAXN}; i++) {
+    if (i >= nAll) { break; }
+    let S = u.seeds[i];
+    if (S.z < 1e-3) { continue; }
+    let q = p - S.xy + ld * u.k.z * S.z;
+    let l = length(q);
+    if (l > S.z * 1.5) { continue; }
+    let th = atan2(q.y, q.x);
+    let wob = 1.0 + 0.07 * sin(3.0 * th + S.w * 40.0 + u.g.x * 2.0) + 0.04 * sin(5.0 * th - S.w * 23.0 - u.g.x * 1.3);
+    let rc0 = S.z * max(u.k.w, 0.03) * wob;
+    let sg = S.z * mix(0.2, 0.006, u.j.z);
+    let gain = min(sqrt(S.z / rc0), 4.0);   // the same light gathered into a smaller ring is brighter
+    for (var w = 0; w < 7; w++) {
+      if (w >= n) { break; }
+      let rc = rc0 * (1.0 - 0.12 * u.i.y * spJ(w, n, p));
+      let d = rc - l;
+      // inside the ring the light thins out toward the middle; outside it falls away quickly (a fold caustic)
+      let I = select(exp(d / sg), pow(sg / (d + sg), 0.8), d > 0.0);
+      tot += spW(w, n) * I * gain;
+    }
+    sh = max(sh, smoothstep(S.z, S.z * 0.85, l));
+  }
+  return vec4f(tot * u.k.y, sh * min(u.k.y, 1.0));
 }
 
 struct Cell { best: i32, edge: f32, n: vec2f, above: f32, blur: f32 };   // blur: how far out of focus this shape is
@@ -126,7 +181,10 @@ fn backdrop(p: vec2f) -> vec3f {
   let wt = u.g.x;
   let bq = p * u.f.x;
   let bph = u.f.y + u.g.z * (sin(bq.x * 1.2 + bq.y * 0.9 + wt * 0.6) + sin(bq.y * 1.7 - bq.x * 0.6 + 2.0 - wt * 0.4));
-  return loopCol(bph) * (1.0 - u.g.y);
+  let base = loopCol(bph) * (1.0 - u.g.y);
+  if (u.k.y <= 0.001) { return base; }
+  let cs = caustics(p);
+  return base * (1.0 - 0.6 * cs.a) + cs.rgb;
 }
 
 // where in the loop a point of a shape sits. bend shifts the lookup, as a lens would
@@ -169,6 +227,13 @@ fn body(ph: f32, c: Cell, slope: f32) -> vec3f {
   var sc = surface(ph, c);
   if (u.i.y > 0.001) {
     let k = u.i.y * slope * 0.12;
+    if (u.k.x > 0.5) {
+      // Spectrum: seven colours, each taking its own path
+      let n = spN();
+      var acc = vec3f(0.0);
+      for (var w = 0; w < 7; w++) { if (w >= n) { break; } acc += spW(w, n) * surface(ph + k * spJ(w, n, vec2f(ph, slope)), c); }
+      return acc;
+    }
     sc = vec3f(surface(ph - k, c).r, sc.g, surface(ph + k, c).b);
   }
   return sc;
@@ -234,7 +299,16 @@ fn fs(@builtin(position) frag: vec4f) -> Out {
       }
       ab = min(ab, l - S.z);
     }
-    col += T * backdrop(pe);
+    if (u.k.x > 0.5 && u.i.y > 0.001 && u.e.w > 0.001) {
+      // Spectrum: what lies beyond the stack, seen once for each colour, each bent a little more than the last
+      let n = spN();
+      let D = pe - p;
+      var acc = vec3f(0.0);
+      for (var w = 0; w < 7; w++) { if (w >= n) { break; } acc += spW(w, n) * backdrop(p + D * (1.0 + 0.6 * u.i.y * spJ(w, n, p))); }
+      col += T * acc;
+    } else {
+      col += T * backdrop(pe);
+    }
     return Out(vec4f(max(col, vec3f(0.0)), 1.0), vec4f(em, 1.0));
   }
 
@@ -250,7 +324,11 @@ fn fs(@builtin(position) frag: vec4f) -> Out {
     var sc = body(ph, c, slope);
     if (u.e.w > 0.001 && length(off) > px * 0.5) {
       var seen: vec3f;
-      if (dsp > 0.001) {
+      if (dsp > 0.001 && u.k.x > 0.5) {
+        let n = spN();
+        seen = vec3f(0.0);
+        for (var si = 0; si < 7; si++) { if (si >= n) { break; } seen += spW(si, n) * flat(p + off * (1.0 + 0.6 * dsp * spJ(si, n, p)), w, nAll); }
+      } else if (dsp > 0.001) {
         let a = flat(p + off * (1.0 - 0.6 * dsp), w, nAll);
         let b = flat(p + off * (1.0 + 0.6 * dsp), w, nAll);
         seen = vec3f(a.r, 0.5 * (a.g + b.g), b.b);
@@ -463,13 +541,20 @@ const TABS = [
       { k: 'lens', label: 'Lens depth', min: 0.02, max: 1, step: 0.01, value: 0.28, tip: 'How far in from the rim the bending reaches, as a share of the shape. Low is a thin bevel, high is a full dome.' },
       { k: 'clear', when: (v) => v.contact === 'overlap' || +v.refr !== 0, label: 'See-through', min: 0, max: 1, step: 0.01, value: 0.4, format: pct, tip: 'How much of the bent view shows through the shape: the backdrop and the neighbours, pulled in at the rim. 0 keeps the shapes solid and only bends their own gradient.' },
       { k: 'disp', label: 'Dispersion', min: 0, max: 1, step: 0.01, value: 0.4, tip: 'Splits red from blue where the glass is steep, so rims pick up colour fringes. It works on the bent view and on the shape\'s own gradient.' },
+      { k: 'split', when: (v) => +v.disp > 0 || +v.caus > 0, label: 'Colour split', value: 'rgb', options: [['rgb', 'Red / blue'], ['spectrum', 'Spectrum']], tip: 'Red / blue: the light splits into a red and a blue fringe. Spectrum: it splits into the full rainbow, red through violet, as in a prism. Spectrum costs more to draw.' },
+    ] },
+    { name: 'Caustics', rows: [
+      { k: 'caus', label: 'Caustics', min: 0, max: 3, step: 0.01, value: 0, tip: 'Each shape is a lens that gathers the light passing through it into a bright ring on the backdrop, cast away from the Light angle (under Reflection). Dispersion gives the ring a rainbow edge. 0 turns it off.' },
+      { k: 'ccast', when: { caus: '>0' }, label: 'Cast', min: 0, max: 2, step: 0.01, value: 0.6, tip: 'How far from its shape the light lands, in shape sizes. 0 puts it straight under the shape.' },
+      { k: 'cring', when: { caus: '>0' }, label: 'Ring size', min: 0.03, max: 1, step: 0.01, value: 0.4, format: pct, tip: 'Size of the ring of light against the shape. Small gathers it into a hot spot; 100% spreads it out to the shape\'s own size.' },
+      { k: 'csharp', when: { caus: '>0' }, label: 'Sharpness', min: 0, max: 1, step: 0.01, value: 0.6, format: pct, tip: 'Low is a soft glow, high a thin bright line at the edge of the ring.' },
     ] },
     { name: 'Reflection', rows: [
       { k: 'reflect', label: 'Reflection', min: 0, max: 1.5, step: 0.01, value: 0.3, tip: 'How much each dome mirrors a soft sky made of the palette loop. The sky moves with Colour flow.' },
       { k: 'fresnel', when: (v) => +v.reflect > 0 || +v.spec > 0, label: 'Rim bias', min: 0, max: 1, step: 0.01, value: 0.85, format: pct, tip: 'At 100% only the steep rim reflects, as glass does. At 0% the whole shape reflects evenly.' },
       { k: 'spec', label: 'Highlight', min: 0, max: 3, step: 0.01, value: 0.9, tip: 'The glint of one key light on the side of each shape that faces it. Strong glints feed the bloom.' },
       { k: 'gloss', when: { spec: '>0' }, label: 'Gloss', min: 2, max: 200, step: 1, value: 28, tip: 'Low is a broad soft sheen, high is a small hard glint.' },
-      { k: 'lang', when: (v) => +v.reflect > 0 || +v.spec > 0, label: 'Light angle', min: 0, max: 360, step: 1, value: 225, format: (v) => v.toFixed(0) + '°', tip: 'Where the key light sits. Put an LFO on it and the glints run round every rim.' },
+      { k: 'lang', when: (v) => +v.reflect > 0 || +v.spec > 0 || +v.caus > 0, label: 'Light angle', min: 0, max: 360, step: 1, value: 225, format: (v) => v.toFixed(0) + '°', tip: 'Where the key light sits. Put an LFO on it and the glints run round every rim. Caustics are cast away from it.' },
       { k: 'sky', when: { reflect: '>0' }, label: 'Sky offset', min: 0, max: 1, step: 0.01, value: 0.3, tip: 'Where in the loop the reflected sky sits, relative to the shapes.' },
     ] },
     { name: 'Backdrop', rows: [
@@ -561,6 +646,15 @@ const panel = createPanel({
       values: Object.assign(pal(['#020106', '#0a0618', '#1a0f3a', '#5b2bd6', '#0b0716', '#030208', '#12061f', '#00c2ff']),
         { contact: 'overlap', count: 26, size: 0.42, sizevar: 0.8, crowd: 0.6, warp: 0, lens: 0.6, refr: 0.3, clear: 0.6, shadow: 0.2, aperture: 0.35, focus: 0.7, gather: 0.6,
           bgdim: 0.8, halo: 4, bloom: 1.8, blthresh: 0.3, irid: 0.25, glow: 0.7, vig: 0.45, spec: 1.6 }) },
+    { name: 'Prism', desc: 'Clear glass on black, lit from one side: each disc throws a ring of light with a rainbow edge, and splits whatever it looks through into a spectrum.',
+      values: Object.assign(pal(['#000000', '#04050a', '#0a0d16', '#161c2a', '#06070c', '#000000', '#0b0f18', '#232c3c']),
+        { contact: 'overlap', count: 9, size: 0.42, sizevar: 0.55, crowd: 0.5, warp: 0, soft: 0.02, motion: 'drift', speed: 0.6, swirl: 0.4, wobble: 0.2, gather: 0.5, prad: 0.3,
+          flow: 0.03, span: 0.6, irid: 0, glow: 0.1, shadow: 0.2, shadoww: 0.3,
+          refr: 0.45, lens: 0.7, clear: 0.85, disp: 0.9, split: 'spectrum',
+          caus: 0.9, ccast: 0.8, cring: 0.3, csharp: 0.9,
+          reflect: 0.25, fresnel: 0.9, spec: 1.2, gloss: 80, lang: 225, sky: 0.3,
+          bgdim: 1, halo: 0, bloom: 1.2, blthresh: 0.8, blknee: 0.5, blrad: 1.1,
+          exposure: 1, sat: 1.1, vig: 0.3, grain: 0.25, aperture: 0 }) },
     { name: 'Cells', desc: 'Many small crisp shapes packed tight.',
       values: Object.assign(pal(EMBER), { count: 22, size: 0.4, sizevar: 0.7, crowd: 0.3, round: 0.08, rimw: 0.04, span: 0.7, shadoww: 0.12 }) },
   ],
@@ -746,10 +840,11 @@ const sim = (() => {
               warpT, P.bgdim, P.bgspan, 0,
               P.reflect, P.fresnel, P.spec, P.gloss,
               P.lang * Math.PI / 180, P.disp, P.sky, P.contact === 'overlap' ? 1 : P.contact === 'pack' ? 2 : 0,
-              P.aperture, P.focus, 0, 0], 0);
-    data.set(palNow, 40);
-    for (let i = 0; i < n; i++) { const s = S[i]; data.set([s.x, s.y, s.r, s.id], 72 + i * 4); data[72 + MAXN * 4 + i * 4] = s.ph; }
-    data.set([pd.x, pd.y, pd.r, 0.37], 72 + n * 4); data[72 + MAXN * 4 + n * 4] = pdPh;                  // the pointer shape is drawn last, on top
+              P.aperture, P.focus, P.csharp, 0,
+              P.split === 'spectrum' ? 1 : 0, P.caus, P.ccast, P.cring], 0);
+    data.set(palNow, 44);
+    for (let i = 0; i < n; i++) { const s = S[i]; data.set([s.x, s.y, s.r, s.id], 76 + i * 4); data[76 + MAXN * 4 + i * 4] = s.ph; }
+    data.set([pd.x, pd.y, pd.r, 0.37], 76 + n * 4); data[76 + MAXN * 4 + n * 4] = pdPh;                  // the pointer shape is drawn last, on top
   }
   const post = () => ({ thresh: P.blthresh, knee: P.blknee, spread: P.blrad, bloom: P.bloom, halo: P.halo, haloSpread: P.halosize,
     grain: P.grain, vig: P.vig, sat: P.sat, exposure: P.exposure, grainT: T % 1 });
@@ -767,7 +862,7 @@ function palStep(k) {
     palNow[i * 4 + 3] = 1;
   }
 }
-const UBYTES = 10 * 16 + 8 * 16 + MAXN * 16 * 2;
+const UBYTES = 11 * 16 + 8 * 16 + MAXN * 16 * 2;
 window.__cg = { makeRenderer, sim, palStep, palNow, UBYTES, P };            // for testing a frame off screen
 
 /* ------------------------------------------------------------------ WebGPU --- */
