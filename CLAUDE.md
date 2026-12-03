@@ -64,6 +64,10 @@ The README explains the project for humans; this file is the working context.
     smear (a pixel stretch: one line held and repeated to the slice edge), blur, opacity, soft edges, blocks, lines. From the owner's "slice glitch" references.
     Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
+    [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
+    of the Glitch tab: Picture → Datamosh / Grid / Glitch boxes → Screen, dragged (or Alt + arrows) to change the order the
+    overlay draws them in (key gx_chain, 'mosh,grid,glitch'; the dot is the effect's own on switch; a box lights while it draws).
+    Without `chain` the order stays Spectrogram's. Tracker isn't in it (its own 2D canvas on top).
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window
