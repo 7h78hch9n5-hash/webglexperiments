@@ -293,8 +293,8 @@
       hctx.setLineDash([]);
     }
     if (P.tk_readout === 'on') {                         // a small status line in the corner
-      hctx.globalAlpha = P.tk_op * 0.9; hctx.textBaseline = 'top';
-      hctx.fillText('TRK ' + String(locked).padStart(2, '0') + '/' + String(Math.round(P.tk_count)).padStart(2, '0') + '  F' + String(frameN).padStart(6, '0'), 14 * dpr, 12 * dpr);
+      hctx.globalAlpha = P.tk_op * 0.9; hctx.textBaseline = 'bottom';   // bottom left: the bar is top left
+      hctx.fillText('TRK ' + String(locked).padStart(2, '0') + '/' + String(Math.round(P.tk_count)).padStart(2, '0') + '  F' + String(frameN).padStart(6, '0'), 14 * dpr, Hd - 12 * dpr);
     }
     hctx.globalAlpha = 1;
   }

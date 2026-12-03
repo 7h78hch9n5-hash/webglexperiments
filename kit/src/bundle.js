@@ -26,7 +26,10 @@
      shortcuts: { key: { label, run } }
      bar: [{ id, label, run, key, icon, camera } | '|']   the floating bar under the picture; api.status() writes its readout.
        icon: 'pause', 'play' or an <svg> string makes it an icon button (label is its name; barLabel(id, 'Play') swaps the
-       icon by name). camera: true puts it in camera mode's bar instead (with Save view and Done) when there is a camera
+       icon by name). camera: true puts it in camera mode's bar instead (with Save view and Done) when there is a camera.
+       [dock] The bar sits top left and keeps the readout, icons and pop items; words become pads, a grid shown over the
+       picture (bottom centre) by the bar's Pads switch (key P), with the macro knobs above them by Macros (key M).
+       pad: true / false forces an item either way. on() items are lit pads
      scenes: false                                 leaves out the Scenes & macros tab (macros, scenes, setlist)
      statusGroup: 'Quality'                       tapping the readout opens that group of the panel beside the bar
      events: [[id, name]]                         things that happen in your scene; report each with api.trigger(id)
@@ -261,7 +264,7 @@ function createPanel(spec) {
   function undo() { if (hTimer) histCommit(); histGo(hpos - 1, true); }
   function redo() { if (hTimer) histCommit(); histGo(hpos + 1, true); }
   function writeStore() {
-    store.write({ values: snapshot(), lfos, rules, open: openState, tab: curTab, user: userPresets, tempo: values.__tempo, layout, views: camViews, macros: SC.macros, scenes: SC.scenes, setlist: SC.steps });
+    store.write({ values: snapshot(), lfos, rules, open: openState, tab: curTab, user: userPresets, tempo: values.__tempo, layout, views: camViews, macros: SC.macros, scenes: SC.scenes, setlist: SC.steps, dock });
   }
   function persist() { writeStore(); histNote(); }
   /* values as the user set them: LFO movement is left out */
@@ -1554,6 +1557,11 @@ function createPanel(spec) {
       const v = opt.shortcuts[key];
       rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
     });
+    const own = x => opt.shortcuts && (opt.shortcuts[x] || opt.shortcuts[x.toUpperCase()]);   // [dock]
+    if (opt.bar && opt.bar.length) {
+      if (SC.on && !own('m')) rows.push(['M', 'Macros']);
+      if (opt.bar.some(a => a !== '|' && !a.camera && (a.pad === true || (a.pad !== false && !a.icon && !a.pop))) && !own('p')) rows.push(['P', 'Pads']);
+    }
     keysPop.innerHTML = '<div class="ctl-menu"><button class="ctl-mitem" data-m="edit"><span>Edit the panel\u2019s layout</span></button></div>';
     keysFoot.innerHTML = '<dl>' + rows.map(([k, t]) => '<div title="' + esc(t) + '"><dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd></div>').join('') + '</dl>';
   }
@@ -1606,7 +1614,17 @@ function createPanel(spec) {
 
   /* the floating bar. opt.bar lists what is on it: { id, label, run, key } for a button, '|' for a divider.
      A status readout (the frame rate, say: api.status) always comes first. */
-  let barEl = null, barRow = null, barStatus = null; const barBtns = {};
+  let barEl = null, barRow = null, barStatus = null, dockEl = null, padsEl = null, padItems = []; const barBtns = {};
+  const dock = Object.assign({ macros: false, pads: false }, saved.dock || {});   // [dock] which parts show over the picture
+  function setDock(part, on) {
+    dock[part] = !!on; writeStore(); syncDock(); syncBarToggles();
+  }
+  function syncDock() {
+    if (!dockEl) return;
+    padsEl.hidden = !dock.pads || !padItems.length;
+    if (SC.strip) SC.strip.hidden = !dock.macros;
+    dockEl.hidden = padsEl.hidden && (!SC.strip || SC.strip.hidden);
+  }
   const BAR_ICONS = { pause: ICON_PAUSE, play: ICON_PLAY, record: ICON_RECORD };
   const barToggles = [];                                      // items with on(): lit while on, checked every tick
   const iconOf = x => (x && x.indexOf('<svg') === 0 ? x : BAR_ICONS[String(x || '').toLowerCase()]);
@@ -1622,7 +1640,12 @@ function createPanel(spec) {
     barStatus = el(opt.statusGroup ? 'button' : 'span', 'ctl-bar-status', '\u2013'); barRow.appendChild(barStatus);
     if (opt.statusGroup) { barStatus.title = opt.statusGroup; barStatus.setAttribute('aria-haspopup', 'dialog'); barStatus.setAttribute('aria-expanded', 'false'); }
     const camItems = opt.camera ? (opt.bar || []).filter(a => a !== '|' && a.camera) : [];
-    const mainItems = (opt.bar || []).filter(a => !camItems.includes(a)).filter((a, i, arr) => a !== '|' || (i > 0 && i < arr.length - 1 && arr[i - 1] !== '|'));
+    /* [dock] words become pads (shown over the picture, bottom centre, by the bar's Pads switch); icons stay on the bar.
+       pad: true / false on an item forces it either way */
+    const isPad = a => a !== '|' && (a.pad === true || (a.pad !== false && !iconOf(a.icon) && !a.pop));
+    const all = (opt.bar || []).filter(a => !camItems.includes(a));
+    padItems = all.filter(isPad);
+    const mainItems = all.filter(a => !isPad(a)).filter((a, i, arr) => a !== '|' || (i > 0 && i < arr.length - 1 && arr[i - 1] !== '|'));
     const addBtn = (a, set) => {
       const ic = iconOf(a.icon), b = el('button', ic ? 'ctl-bicon' : null, ic || esc(a.label));
       b.dataset.set = set;
@@ -1644,7 +1667,37 @@ function createPanel(spec) {
     };
     const div = set => { const i = el('i'); i.dataset.set = set; barRow.appendChild(i); };
     if (mainItems.length) { div('main'); mainItems.forEach(a => (a === '|' ? div('main') : addBtn(a, 'main'))); }
-    else barEl.classList.add('ctl-bar-empty');
+    /* [dock] Macros and Pads: each shows its part of the dock over the picture */
+    dockEl = el('div', 'ctl-dock'); dockEl.setAttribute('aria-label', 'Macros and pads');
+    padsEl = el('div', 'ctl-pads'); padsEl.setAttribute('role', 'group'); padsEl.setAttribute('aria-label', 'Pads');
+    padItems.forEach(a => {
+      const b = el('button', 'ctl-pad', '<span>' + esc(a.label) + '</span>' + (a.key ? '<small>' + esc(a.key) + '</small>' : ''));
+      if (a.key) b.title = a.label + ' (' + a.key + ')';
+      b.addEventListener('click', () => {
+        histHint(a.label); a.run(api); syncBarToggles();
+        b.classList.remove('ctl-hit'); void b.offsetWidth; b.classList.add('ctl-hit');
+      });
+      if (typeof a.on === 'function') { b.classList.add('ctl-btog'); barToggles.push([b, a]); }
+      b.addEventListener('contextmenu', e => {
+        const gid = barGroupOf(a); if (!gid) return;
+        e.preventDefault(); if (qpop && !qpop.hidden && qBtn === b) qClose(); else qOpen(gid, b);
+      });
+      if (a.id) barBtns[a.id] = b;
+      padsEl.appendChild(b);
+    });
+    padsEl.style.setProperty('--pad-cols', String(padItems.length <= 6 ? padItems.length : padItems.length <= 12 ? Math.ceil(padItems.length / 2) : 6));
+    dockEl.appendChild(padsEl);
+    const dockBtn = (label, part, key) => {
+      const b = el('button', 'ctl-btog ctl-bdock', esc(label)); b.dataset.set = 'main'; b.title = label + ' (' + key + ')';
+      const on = () => !!dock[part];
+      b.addEventListener('click', () => setDock(part, !dock[part]));
+      barToggles.push([b, { on }]); barRow.appendChild(b);
+      return b;
+    };
+    if (SC.on || padItems.length) div('main');
+    if (SC.on) dockBtn('Macros', 'macros', 'M');
+    if (padItems.length) dockBtn('Pads', 'pads', 'P');
+    if (!barRow.querySelector('[data-set="main"]:not(i)')) barEl.classList.add('ctl-bar-empty');
     if (opt.camera) {                                        // camera mode's bar: save the view where it is, the page's camera things, done
       div('cam');
       const t = el('span', 'ctl-bar-title', 'Camera'); t.dataset.set = 'cam'; barRow.appendChild(t);
@@ -1654,9 +1707,11 @@ function createPanel(spec) {
       addBtn({ label: 'Done', run: () => setCamera(false) }, 'cam').classList.add('ctl-bar-done');
     }
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => barEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
+    ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => dockEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
     (opt.mount || document.body).appendChild(barEl);
-    /* centred in what the side panel leaves of the window */
-    const place = () => barEl.style.setProperty('--ctl-bar-inset', (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth + 26 : 0)(root.querySelector('.cs-rail'))) : 0) + 'px');   // [surface] the rail and the margin too
+    (opt.mount || document.body).appendChild(dockEl);
+    /* the dock is centred in what the side panel leaves of the window; the bar sits top left */
+    const place = () => { const v = (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth + 26 : 0)(root.querySelector('.cs-rail'))) : 0) + 'px'; barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
     new MutationObserver(place).observe(root, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', place); place();
   }
@@ -1697,7 +1752,9 @@ function createPanel(spec) {
     if (k === 'e') { foldBtn.click(); return; }
     const entry = opt.shortcuts && (opt.shortcuts[k] || opt.shortcuts[e.key] || (e.code === 'Space' ? opt.shortcuts[' '] : null));
     const fn = typeof entry === 'function' ? entry : (entry && entry.run);
-    if (fn) { e.preventDefault(); histHint(entry && entry.label); fn(api); }
+    if (fn) { e.preventDefault(); histHint(entry && entry.label); fn(api); return; }
+    if (dockEl && k === 'm' && SC.on) { setDock('macros', !dock.macros); return; }     // [dock] the page's own keys come first
+    if (dockEl && k === 'p' && padItems.length) { setDock('pads', !dock.pads); return; }
   });
 
   /* ---------------------------------------------------- layout model --- */
@@ -2683,7 +2740,7 @@ function createPanel(spec) {
   }
   function qPlace() {                                         // centred on the bar, on the side with more room
     if (!qpop || qpop.hidden) return;
-    const b = barEl.getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2));
+    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2));
     qpop.style.left = x + 'px';
     if (b.top > window.innerHeight / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (window.innerHeight - b.top + 8) + 'px'; }
     else { qpop.style.bottom = 'auto'; qpop.style.top = (b.bottom + 8) + 'px'; }
@@ -2691,7 +2748,7 @@ function createPanel(spec) {
   if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));
   if (barEl) {
     window.addEventListener('resize', qPlace);
-    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && barEl.contains(e.target))) qClose(); }, true);
+    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && (barEl.contains(e.target) || (dockEl && dockEl.contains(e.target))))) qClose(); }, true);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && qpop && !qpop.hidden && !(e.target && e.target.closest && e.target.closest('.ctl-panel:not(.ctl-qpop)'))) { e.stopImmediatePropagation(); qClose(); } }, true);
   }
   function syncBarToggles() {                                 // on/off items on the bar: lit while on
@@ -3111,7 +3168,7 @@ function createPanel(spec) {
 
   /* ----- above the floating bar: the macro knobs, and the setlist's transport */
   SC.stripPaint = {};
-  if (barEl && SC.on) { SC.strip = el('div', 'ctl-mstrip'); SC.strip.dataset.set = 'main'; barEl.insertBefore(SC.strip, barEl.firstChild); }
+  if (dockEl && SC.on) { SC.strip = el('div', 'ctl-mstrip'); dockEl.insertBefore(SC.strip, dockEl.firstChild); }
   function renderStrip() {
     const sp = SC.strip; if (!sp) return;
     sp.innerHTML = ''; SC.stripPaint = {};
@@ -3132,7 +3189,11 @@ function createPanel(spec) {
       nx.addEventListener('click', slNext);
       t.append(pb, nm, nx); sp.appendChild(t);
     }
-    sp.hidden = !sp.children.length;
+    if (!sp.children.length) {                                // [dock] Macros on but none made yet
+      const n = el('div', 'ctl-mnone', 'No macros yet. Right-click a knob in the panel and add it to a macro.');
+      sp.appendChild(n);
+    }
+    syncDock();
   }
   renderStrip();
 

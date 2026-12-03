@@ -67,9 +67,17 @@ The README explains the project for humans; this file is the working context.
     Snare hit, Hi-hat, Loud moment) for Triggers and LFO kicks, and `Confluence.sound.level('bass'|'mid'|'high'|'level')`,
     which an LFO with Follows: Sound reads (bundle.js, [gallery] LFO_BANDS; c.src 'sound', c.band, c.rise, c.fall).
     Takes record the levels and hits (render notes snd, snd-hit) and renders replay them; the sound itself isn't in the MP4.
-    Hits are read from three filtered copies of the audio in 10 ms slices (not once a frame), so slow pages miss none; a
-    snare waits 30 ms to see if a kick comes with it. Checked against made-up beats (scratch tests), not real music.
+    Hits are read from three filtered copies of the audio in 10 ms slices (not once a frame), so slow pages miss none.
+    Checked against made-up beats (scratch tests), not real music.
     An LFO turned to Follows: Sound switches on, and a knob in the top half of its range follows (and kicks) downward.
+  - The floating bar (2026-12-02, [dock] in bundle.js/.css) sits top left: Gallery link and version menu (gallery.js `nav`,
+    reads experiments.json), readout, Pause, Record, Canvas, then Macros and Pads switches (keys M, P unless the page uses
+    them). Bar items without an icon (words) are pads: a square grid over the picture, bottom centre, with the macro knobs
+    above it (`.ctl-dock`). `pad: true/false` on an item forces it. Which parts show is saved (store `dock`).
+    Sound tab (audio.js): a scrub bar with the file's waveform; a frequency view with the three hit bands (Bass hit,
+    Snare hit, Hi-hat) drawn on it, dragged to set From / To (knobs snd_k_lo/_hi etc., a 0..1 position on a log scale of
+    20 Hz..16 kHz) and Threshold (snd_k_thr). A hit = the band's level (top 24 dB, auto-levelled) rising across its
+    threshold. A play the browser blocks (Safari: after a drop or a reload) waits for the next click or key.
   - `kit/gallery.js` also has `panel.sizeGuide(keys, fn)`: largest/smallest rings over the picture while a person
     changes a size control (Voids II has its own). Used by Dust (size, sizeVar) and Gradient (size, sizevar);
     not for particle sizes.

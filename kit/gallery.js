@@ -25,7 +25,7 @@
   var clean = /[?&]clean\b/.test(location.search);
   if (clean) {
     var st = document.createElement('style');
-    st.textContent = '.ctl-panel,.ctl-fab,.ctl-bar,.ctl-cambtn,.ctl-camhint{display:none!important}';
+    st.textContent = '.ctl-panel,.ctl-fab,.ctl-bar,.ctl-dock,.ctl-cambtn,.ctl-camhint{display:none!important}';
     (document.head || document.documentElement).appendChild(st);
   }
 
@@ -54,8 +54,51 @@
       if (Math.abs(target - shown) < 0.5) shown = target;
       return shown;
     };
+    if (!clean) nav(panel);
     panel.sizeGuide = function (keys, fn) { if (!clean && !/[?&]render=/.test(location.search)) sizeGuide(panel, keys, fn); return panel; };
     return panel;
+  }
+
+  // The bar starts with a way back to the gallery and the page's versions (the working copy and each saved vN.html)
+  function nav(panel) {
+    var bar = panel.bar && panel.bar(), row = bar && bar.querySelector('.ctl-brow');
+    var m = /\/experiments\/([^/]+)\/(?:(index|v(\d+))\.html)?$/.exec(location.pathname);
+    if (!row || !m) return;
+    var slug = m[1], here = m[3] ? +m[3] : 0;
+    var back = document.createElement('a');
+    back.className = 'ctl-bar-back'; back.href = '../../'; back.title = 'Back to the gallery';
+    back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Gallery';
+    var ver = document.createElement('button');
+    ver.className = 'ctl-bar-ver'; ver.textContent = here ? 'v' + here : 'Latest'; ver.title = 'Versions'; ver.setAttribute('aria-haspopup', 'menu'); ver.setAttribute('aria-expanded', 'false');
+    var sep = document.createElement('i');
+    row.insertBefore(sep, row.firstChild); row.insertBefore(ver, sep); row.insertBefore(back, ver);
+    var menu = null;
+    function close() { if (menu) { menu.hidden = true; ver.setAttribute('aria-expanded', 'false'); } }
+    ver.addEventListener('click', function () {
+      if (menu && !menu.hidden) { close(); return; }
+      fetch('../../experiments.json').then(function (r) { return r.json(); }).then(function (list) {
+        var e = list.filter(function (x) { return x.slug === slug; })[0];
+        var vs = (e && e.versions) || [];
+        if (!menu) {
+          menu = document.createElement('div'); menu.className = 'ctl-vmenu'; menu.setAttribute('role', 'menu');
+          ['pointerdown', 'touchstart', 'wheel'].forEach(function (ev) { menu.addEventListener(ev, function (x) { x.stopPropagation(); }, { passive: true }); });
+          document.body.appendChild(menu);
+          document.addEventListener('pointerdown', function (x) { if (menu && !menu.hidden && !menu.contains(x.target) && !ver.contains(x.target)) close(); }, true);
+          document.addEventListener('keydown', function (x) { if (x.key === 'Escape') close(); });
+        }
+        var it = function (href, name, note, cur) {
+          return '<a role="menuitem" href="' + href + '"' + (cur ? ' aria-current="true"' : '') + '><span>' + name + '</span><small>' + note + '</small></a>';
+        };
+        var esc = function (t) { return String(t || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+        menu.innerHTML = it('index.html', 'Latest', 'working copy', !here) + vs.slice().reverse().map(function (v) {
+          return it('v' + v.v + '.html', 'v' + v.v, esc(v.date), here === v.v);
+        }).join('');
+        vs.slice().reverse().forEach(function (v, i) { menu.children[i + 1].title = v.note || ''; });
+        var r = ver.getBoundingClientRect();
+        menu.style.left = r.left + 'px'; menu.style.top = (r.bottom + 8) + 'px';
+        menu.hidden = false; ver.setAttribute('aria-expanded', 'true');
+      }).catch(function () {});
+    });
   }
 
   function sizeGuide(panel, keys, fn) {

@@ -8,7 +8,12 @@
        Follows: Sound reads (kit/src/bundle.js, LFO_BANDS)
    Keys are prefixed snd_. The tab's id is 'audio', so it sits under the rail's Audio icon.
    Renders: a take records the levels and the hits as they were heard (C.render.note) and a render plays them back;
-   the sound itself is not in the video yet. */
+   the sound itself is not in the video yet.
+   The tab: the file with a scrub bar (its waveform; click or drag to jump), a frequency view with the three hit bands
+   on it (drag a band's edges for its frequencies, its line for its threshold; or the From / To / Threshold knobs), and
+   the four levels LFOs follow. A hit: the band's level (its top 24 dB, auto-levelled) rises across its threshold.
+   Browsers only start sound after a click or a key (Safari doesn't count a drop): when one is blocked the tab says so and
+   the next click or key anywhere starts it. */
 (function () {
   'use strict';
   var C = window.Confluence;
@@ -24,10 +29,18 @@
   const ch = (k, label, value, options, tip) => ({ k, type: 'chips', label, value, options, tip });
 
   const EVENTS = [['snd-kick', 'Bass hit'], ['snd-snare', 'Snare hit'], ['snd-hat', 'Hi-hat'], ['snd-loud', 'Loud moment']];
-  const BANDS = {                                       // Hz: what each level listens to, and what each kind of hit listens to
+  const BANDS = {                                       // Hz: what each level listens to
     bass: [25, 250], mid: [250, 2000], high: [2000, 16000], level: [25, 16000],
-    kick: [35, 130], snare: [1500, 4500], hat: [7000, 15000],
   };
+  /* the hit bands: knobs hold a position 0..1 along a log scale of 20 Hz .. 16 kHz */
+  const F0 = 20, FR = 800, hz = (v) => F0 * Math.pow(FR, Math.max(0, Math.min(1, v))), pos = (f) => Math.log(Math.max(F0, f) / F0) / Math.log(FR);
+  const fmtHz = (v) => { const f = hz(v); return f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 0 : 1) + ' kHz' : Math.round(f) + ' Hz'; };
+  const HB = [                                           // id, name, key prefix, default from / to (Hz), threshold
+    ['kick', 'Bass hit', 'snd_k', 30, 120, 0.9],
+    ['snare', 'Snare hit', 'snd_s', 1500, 4500, 0.85],
+    ['hat', 'Hi-hat', 'snd_h', 7000, 15000, 0.9],
+  ];
+  const band = (h) => { const b = HB.find((x) => x[0] === h); let lo = hz(+P[b[2] + '_lo']), hi = hz(+P[b[2] + '_hi']); if (hi < lo) [lo, hi] = [hi, lo]; return { lo, hi, thr: +P[b[2] + '_thr'] }; };
   const GAP = { kick: 0.2, snare: 0.14, hat: 0.08, loud: 2.0 };   // seconds a hit waits before it can fire again
 
   /* ------------------------------------------------ the sound */
@@ -35,7 +48,7 @@
     name: '', url: '', el: null, ctx: null, src: null, gain: null, an: null, buf: null,
     want: false,                                         // the person pressed Play (pause of the page stops it for a while)
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
-    peak: {}, prev: {}, fm: {}, fv: {}, slow: 0, last: {}, count: {}, ui: null, replay: false,
+    peak: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
   };
   const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
   let panel = null, P = null, isPaused = () => false;
@@ -52,10 +65,11 @@
     /* hits listen to three filtered copies of the sound, read as the audio itself (not a frame's snapshot), in 10 ms
        slices since the last look: so a slow frame rate misses nothing */
     S.hb = {};
-    [['kick', 'lowpass', 110, 0.7], ['snare', 'bandpass', 2200, 0.8], ['hat', 'highpass', 7000, 0.7]].forEach(([h, type, f, q]) => {
-      const flt = S.ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f; flt.Q.value = q;
-      const an = S.ctx.createAnalyser(); an.fftSize = 8192; flt.connect(an);
-      S.hb[h] = { flt, an, buf: new Float32Array(an.fftSize) };
+    HB.forEach(([h]) => {                                // a band: high-pass at its From, low-pass at its To
+      const flt = S.ctx.createBiquadFilter(), lp = S.ctx.createBiquadFilter();
+      flt.type = 'highpass'; lp.type = 'lowpass'; flt.Q.value = lp.Q.value = 0.7;
+      const an = S.ctx.createAnalyser(); an.fftSize = 8192; flt.connect(lp); lp.connect(an);
+      S.hb[h] = { flt, lp, an, buf: new Float32Array(an.fftSize), lo: 0, hi: 0 };
     });
     return S.ctx;
   }
@@ -67,9 +81,29 @@
     if (!S.el) {
       S.el = new Audio(); S.el.loop = true; S.el.crossOrigin = 'anonymous';
       S.el.addEventListener('play', ui); S.el.addEventListener('pause', ui); S.el.addEventListener('ended', ui);
+      S.el.addEventListener('playing', () => storeOn(true));
     }
     S.el.src = S.url;
+    S.wave = null; wave(file);
     ui();
+  }
+  /* the scrub bar's waveform: the loudest point in each of 400 slices of the file */
+  function wave(file) {
+    const OC = W.OfflineAudioContext || W.webkitOfflineAudioContext; if (!OC || !file.arrayBuffer) return;
+    const name = S.name;
+    file.arrayBuffer().then((ab) => new Promise((ok, no) => { const r = new OC(1, 1, 44100).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); })).then((buf) => {
+      if (S.name !== name) return;
+      const n = 400, out = new Float32Array(n), chs = [];
+      for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+      const per = Math.max(1, Math.floor(buf.length / n));
+      for (let i = 0; i < n; i++) {
+        let m = 0; const a = i * per, b = Math.min(buf.length, a + per);
+        for (const d of chs) for (let j = a; j < b; j += 4) { const v = Math.abs(d[j]); if (v > m) m = v; }
+        out[i] = m;
+      }
+      let top = 0; out.forEach((v) => { if (v > top) top = v; });
+      S.wave = out.map((v) => (top ? Math.sqrt(v / top) : 0)); ui();
+    }).catch(() => {});
   }
   function connect() {
     if (!ensureCtx()) return false;
@@ -82,9 +116,15 @@
     S.want = true;
     if (!connect()) return;
     S.ctx.resume().catch(() => {});
-    S.el.play().catch(() => { S.want = false; ui(); });
+    S.el.play().then(() => { S.blocked = false; ui(); }, () => { S.blocked = true; ui(); });   // blocked: the next click or key starts it
   }
-  function stop() { S.want = false; if (S.el) S.el.pause(); ui(); }
+  /* any click or key on the page counts as permission to play: start a blocked sound then */
+  ['pointerdown', 'keydown'].forEach((ev) => W.addEventListener(ev, () => {
+    if (S.ctx && S.ctx.state === 'suspended') S.ctx.resume().catch(() => {});
+    if (S.blocked && S.want && S.el && !playing() && !isPaused()) play();
+  }, true));
+  function stop() { if (S.want) storeOn(false); S.want = false; S.blocked = false; if (S.el) S.el.pause(); ui(); }
+  function seek(f) { if (S.el && isFinite(S.el.duration)) { S.el.currentTime = Math.max(0, Math.min(1, f)) * S.el.duration; S.at = -1; ui(); } }
   function toggle() { if (playing()) stop(); else play(); }
   function pick() {
     const i = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*';
@@ -117,12 +157,18 @@
       r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
     });
   }
-  function store(f) { db().then((d) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put({ name: f.name, type: f.type, blob: f }, KEY); }).catch(() => {}); }
+  function store(f, on) { db().then((d) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put({ name: f.name, type: f.type, blob: f, on: !!on }, KEY); }).catch(() => {}); }
+  function storeOn(on) { db().then((d) => { const os = d.transaction(STORE, 'readwrite').objectStore(STORE), r = os.get(KEY); r.onsuccess = () => { if (r.result && r.result.on !== on) { r.result.on = on; os.put(r.result, KEY); } }; }).catch(() => {}); }
   function unstore() { db().then((d) => { d.transaction(STORE, 'readwrite').objectStore(STORE).delete(KEY); }).catch(() => {}); }
   function restore() {
     db().then((d) => {
       const r = d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
-      r.onsuccess = () => { const v = r.result; if (v && v.blob && !S.el) { const f = v.blob; try { Object.defineProperty(f, 'name', { value: v.name }); } catch (e) {} attach(f); } };
+      r.onsuccess = () => {
+        const v = r.result; if (!(v && v.blob && !S.el)) return;
+        const f = v.blob; try { Object.defineProperty(f, 'name', { value: v.name }); } catch (e) {}
+        attach(f);
+        if (v.on) { S.want = true; S.blocked = true; ui(); }   // it was playing: starts on the first click or key
+      };
     }).catch(() => {});
   }
 
@@ -149,54 +195,43 @@
   }
   function listen(dt) {
     if (S.replay) return;                                // a render: the levels come from the take
-    if (!playing() || !S.an) { decay(dt); return; }
+    if (!playing() || !S.an) { decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
     S.an.getFloatFrequencyData(S.buf);
     ['bass', 'mid', 'high', 'level'].forEach((b) => { S.lv[b] = norm(b, bandDb(BANDS[b][0], BANDS[b][1]), dt); });
     hits();
-    const hs = +P.snd_hits;
     const L = S.lv.level;
     S.slow += (L - S.slow) * (1 - Math.exp(-dt / 3));
-    if (L > 0.88 && L - S.slow > 0.18 + 0.2 * (1 - hs) && now() - (S.last.loud || -9) > GAP.loud) fire('loud');
+    if (L > 0.88 && L - S.slow > 0.28 && now() - (S.last.loud || -9) > GAP.loud) fire('loud');
     if (C.render && C.render.recording) C.render.note('snd', [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level].map((x) => Math.round(x * 100) / 100));
   }
-  /* hits: in each 10 ms slice, how far each band jumped (upward) over the last 30 ms, against how jumpy it has been over
-     the last second or so. A hit stands well clear of that, so busy and sparse tracks both work */
+  /* hits: in each 10 ms slice since the last look, each band's level (its top 24 dB, against the loudest it has been
+     lately). A hit: the level rises across the band's threshold, quickly (not a slow swell); it fires again once the
+     level has fallen back under the line */
   function hits() {
     const sr = S.ctx.sampleRate, B = Math.round(sr * 0.01), t = S.ctx.currentTime;
+    for (const h in S.hb) {                              // the bands follow their knobs
+      const hb = S.hb[h], b = band(h);
+      if (Math.abs(hb.lo - b.lo) > 0.5) { hb.lo = b.lo; hb.flt.frequency.value = b.lo <= F0 * 1.05 ? 5 : b.lo; }
+      if (Math.abs(hb.hi - b.hi) > 0.5) { hb.hi = b.hi; hb.lp.frequency.value = Math.min(b.hi, sr / 2 - 10); }
+    }
     if (S.at < 0 || t - S.at > 0.18 || t < S.at) { S.at = t; return; }   // just started, or came back after a gap
     const nb = Math.floor((t - S.at) * sr / B); if (nb < 1) return;
     S.at += nb * B / sr;
-    const kSd = 3.2 - 2.4 * +P.snd_hits, a = 1 - Math.exp(-0.01 / 1.2);
-    const env = {};
+    const hc0 = S.hc || 0; S.hc = hc0 + nb * 0.01;
     for (const h in S.hb) {
-      const hb = S.hb[h]; hb.an.getFloatTimeDomainData(hb.buf);
-      const N = hb.buf.length, start = N - nb * B, out = [];
+      const hb = S.hb[h], thr = band(h).thr; hb.an.getFloatTimeDomainData(hb.buf);
+      const N = hb.buf.length, start = N - nb * B;
+      let shown = 0;
       for (let k = 0; k < nb; k++) {
         let e = 0; for (let i = start + k * B, end = i + B; i < end; i++) e += hb.buf[i] * hb.buf[i];
-        out.push(norm('h_' + h, 10 * Math.log10(e / B + 1e-12), 0.01, 24));   // the top 24 dB, where hits stand out
+        const v = norm('h_' + h, 10 * Math.log10(e / B + 1e-12), 0.01, 24);
+        const tk = hc0 + (k + 1) * 0.01;
+        const pv = S.prev[h] || [v, v, v]; S.prev[h] = [v, pv[0], pv[1]];
+        if (v < thr - 0.1) S.arm[h] = true;
+        if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; fire(h, tk); }
+        if (v > shown) shown = v;
       }
-      env[h] = out;
-    }
-    for (let k = 0; k < nb; k++) {
-      S.hc = (S.hc || 0) + 0.01;
-      const rise = {};
-      for (const h in env) {
-        const v = env[h][k], pv = S.prev[h] || [v, v, v]; S.prev[h] = [v, pv[0], pv[1]];
-        const f = Math.max(0, v - Math.min(pv[0], pv[1], pv[2]));
-        const m = S.fm[h] || 0, q = S.fv[h] || 0.0004;
-        S.fm[h] = m + (f - m) * a; S.fv[h] = q + ((f - m) * (f - m) - q) * a;
-        rise[h] = f > 0.12 && f > m + kSd * Math.sqrt(q) ? f : 0;
-      }
-      const ok = (h) => rise[h] > 0 && S.hc - (S.last[h] || -9) > GAP[h];
-      const near = (h) => S.hc - (S.last[h] || -9) < 0.07;   // a snare and a hi-hat a moment apart are one sound
-      if (ok('kick')) fire('kick', S.hc);
-      // a snare is broad, unlike a hi-hat, and more than a kick's click: it waits 30 ms to see whether a kick comes with it
-      if (ok('snare') && !S.pend && rise.snare >= 0.75 * rise.hat && !near('hat')) S.pend = { t: S.hc, r: rise.snare };
-      if (S.pend && S.hc - S.pend.t >= 0.03) {
-        const pd = S.pend; S.pend = null;
-        if (!(Math.abs((S.last.kick || -9) - pd.t) < 0.05 && pd.r < 0.8)) fire('snare', S.hc);
-      }
-      if (ok('hat') && rise.hat > 1.15 * rise.snare && !near('snare') && !S.pend) fire('hat', S.hc);
+      S.hv[h] = shown;
     }
   }
   function decay(dt) { const k = Math.exp(-dt / 0.15); Object.keys(S.lv).forEach((b) => { S.lv[b] *= k; if (S.lv[b] < 1e-3) S.lv[b] = 0; }); }
@@ -209,22 +244,154 @@
   }
 
   /* ------------------------------------------------ the panel */
+  const mmss = (t) => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), x = Math.floor(t % 60); return m + ':' + String(x).padStart(2, '0'); };
+  const themed = (el) => {
+    const cs = getComputedStyle(el), v = (n, d) => (cs.getPropertyValue(n) || '').trim() || d;
+    return { tint: v('--qs-tint', v('--th-fill', '#cfd6e0')), track: v('--th-track', '#3a3c40'), ink: v('--th-ink', '#fff'), dim: v('--ctl-dim', '#8a8d93'), font: v('--ctl-font', 'sans-serif') };
+  };
+  const fit = (cv) => {
+    const r = Math.min(W.devicePixelRatio || 1, 2), w = cv.clientWidth, h = cv.clientHeight;
+    if (!w) return null;
+    if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+    const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+    return { g, w, h };
+  };
   function fileRow(d) {
     d.className = 'snd-file';
-    d.innerHTML = '<div class="ctl-note snd-name"></div><div class="ctl-btns"><button class="snd-load">Load file</button><button class="snd-play">Play</button><button class="snd-del">Remove</button></div>';
+    d.innerHTML = '<div class="ctl-note snd-name"></div>' +
+      '<div class="snd-scrub" style="position:relative;margin:2px 0 4px;touch-action:none;cursor:pointer">' +
+      '<canvas style="display:block;width:100%;height:34px"></canvas>' +
+      '<div class="snd-time" style="display:flex;justify-content:space-between;font-size:10.5px;opacity:.6;font-variant-numeric:tabular-nums;margin-top:3px"><span></span><span></span></div></div>' +
+      '<div class="ctl-btns"><button class="snd-load">Load file</button><button class="snd-play">Play</button><button class="snd-del">Remove</button></div>';
     const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del');
+    const scrub = d.querySelector('.snd-scrub'), cv = scrub.querySelector('canvas'), tm = scrub.querySelectorAll('.snd-time span');
     d.querySelector('.snd-load').addEventListener('click', pick);
     pb.addEventListener('click', toggle);
     del.addEventListener('click', remove);
+    scrub.setAttribute('role', 'slider'); scrub.setAttribute('aria-label', 'Position in the file'); scrub.tabIndex = 0;
+    let drag = false;
+    const at = (e) => { const r = cv.getBoundingClientRect(); seek((e.clientX - r.left) / Math.max(1, r.width)); };
+    scrub.addEventListener('pointerdown', (e) => { if (!S.el) return; drag = true; scrub.setPointerCapture(e.pointerId); at(e); });
+    scrub.addEventListener('pointermove', (e) => { if (drag) at(e); });
+    scrub.addEventListener('pointerup', () => { drag = false; });
+    scrub.addEventListener('keydown', (e) => {
+      if (!S.el || !isFinite(S.el.duration)) return;
+      const st = e.shiftKey ? 10 : 2;
+      if (e.key === 'ArrowRight') { e.preventDefault(); seek((S.el.currentTime + st) / S.el.duration); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); seek((S.el.currentTime - st) / S.el.duration); }
+    });
+    S.drawScrub = () => {
+      scrub.hidden = !S.name || RENDERING;
+      if (scrub.hidden || !cv.offsetParent) return;
+      const f = fit(cv); if (!f) return;
+      const { g, w, h } = f, th = themed(cv), dur = S.el && isFinite(S.el.duration) ? S.el.duration : 0, cur = S.el ? S.el.currentTime : 0;
+      const px = dur ? cur / dur * w : 0, n = Math.max(20, Math.floor(w / 3));
+      for (let i = 0; i < n; i++) {                       // a column of the waveform every 3 px: lit up to the playhead
+        const x = i * 3, a = S.wave ? S.wave[Math.min(S.wave.length - 1, Math.floor(i / n * S.wave.length))] : 0.15;
+        const bh = Math.max(2, a * (h - 4));
+        g.fillStyle = x < px ? th.tint : th.track; g.fillRect(x, (h - bh) / 2, 2, bh);
+      }
+      g.fillStyle = th.ink; g.fillRect(Math.min(w - 2, px), 0, 2, h);
+      tm[0].textContent = mmss(cur); tm[1].textContent = mmss(dur);
+      scrub.setAttribute('aria-valuetext', mmss(cur) + ' of ' + mmss(dur));
+    };
     S.ui = () => {
       name.textContent = RENDERING ? 'Rendering: the levels and hits come from the take.'
         : !S.name ? 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.'
+        : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
         : S.name + (playing() ? ', playing' : ', stopped');
       pb.textContent = playing() ? 'Stop' : 'Play'; pb.disabled = !S.name || RENDERING; del.disabled = !S.name;
+      S.drawScrub();
     };
     S.ui();
   }
   function ui() { if (S.ui) S.ui(); }
+
+  /* the frequency view: what the sound has in it now (20 Hz at the left, 16 kHz at the right, columns of squares), and
+     the three hit bands over it. Drag a band's edge to change its frequencies, its line to change its threshold, its
+     middle to move it. The band's own level rises inside it; crossing the line is a hit */
+  function specRow(d) {
+    d.className = 'snd-spec';
+    d.innerHTML = '<canvas style="display:block;width:100%;height:150px;margin:4px 0 2px;touch-action:none"></canvas>' +
+      '<div class="snd-read" style="font-size:10.5px;opacity:.7;min-height:14px;font-variant-numeric:tabular-nums"></div>';
+    const cv = d.querySelector('canvas'), read = d.querySelector('.snd-read');
+    const TOP = 16, BOT = 14;                            // room for the band names above and the Hz marks below
+    const xOf = (f, w) => pos(f) * w, fOf = (x, w) => hz(x / w);
+    const yOf = (v, h) => TOP + (1 - v) * (h - TOP - BOT), vOf = (y, h) => 1 - (y - TOP) / (h - TOP - BOT);
+    let drag = null, hover = null;
+    const say = (b) => { if (!b) { read.textContent = 'Drag a band’s edges for its frequencies, its line for its threshold.'; return; } const x = band(b[0]); read.textContent = b[1] + ': ' + fmtHz(pos(x.lo)) + ' – ' + fmtHz(pos(x.hi)) + ', threshold ' + pct(x.thr); };
+    say(null);
+    function grab(e) {
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, w = r.width, h = r.height;
+      let best = null, bd = 1e9;
+      HB.forEach((b) => {                                // the nearest edge or line within reach; else the band the pointer is in
+        const q = band(b[0]), x0 = xOf(q.lo, w), x1 = xOf(q.hi, w), ty = yOf(q.thr, h);
+        const inside = x >= x0 - 2 && x <= x1 + 2;
+        [['lo', Math.abs(x - x0)], ['hi', Math.abs(x - x1)]].forEach(([part, dd]) => { if (dd < 7 && dd < bd) { bd = dd; best = { b, part }; } });
+        if (inside && Math.abs(y - ty) < 7 && Math.abs(y - ty) < bd) { bd = Math.abs(y - ty); best = { b, part: 'thr' }; }
+        if (inside && !best && bd > 50) best = { b, part: 'move', x0: x, lo: pos(q.lo), hi: pos(q.hi) };
+      });
+      return best && Object.assign(best, { w, h });
+    }
+    const cursor = (g) => (!g ? 'default' : g.part === 'thr' ? 'ns-resize' : g.part === 'move' ? 'grab' : 'ew-resize');
+    cv.addEventListener('pointermove', (e) => {
+      if (!drag) { hover = grab(e); cv.style.cursor = cursor(hover); say(hover && hover.b); return; }
+      const r = cv.getBoundingClientRect(), x = Math.max(0, Math.min(r.width, e.clientX - r.left)), y = e.clientY - r.top, k = drag.b[2];
+      if (drag.part === 'lo') panel.set(k + '_lo', Math.min(pos(fOf(x, r.width)), +P[k + '_hi'] - 0.01));
+      else if (drag.part === 'hi') panel.set(k + '_hi', Math.max(pos(fOf(x, r.width)), +P[k + '_lo'] + 0.01));
+      else if (drag.part === 'thr') panel.set(k + '_thr', Math.max(0.05, Math.min(1, Math.round(vOf(y, r.height) * 100) / 100)));
+      else { let dv = (x - drag.x0) / r.width; dv = Math.max(-drag.lo, Math.min(1 - drag.hi, dv)); panel.set(k + '_lo', drag.lo + dv); panel.set(k + '_hi', drag.hi + dv); }
+      say(drag.b);
+    });
+    cv.addEventListener('pointerdown', (e) => { const g = grab(e); if (!g) return; drag = g; cv.setPointerCapture(e.pointerId); if (g.part === 'move') cv.style.cursor = 'grabbing'; e.preventDefault(); });
+    cv.addEventListener('pointerup', () => { drag = null; cv.style.cursor = cursor(hover); });
+    cv.addEventListener('pointerleave', () => { if (!drag) { hover = null; say(null); } });
+    S.drawSpec = (dt) => {
+      if (!cv.isConnected || !cv.offsetParent) return;
+      const f = fit(cv); if (!f) return;
+      const { g, w, h } = f, th = themed(cv), on = playing() && S.an;
+      if (on) S.an.getFloatFrequencyData(S.buf);
+      /* the spectrum: a column of squares every 7 px */
+      const Sq = 5, gap = 2, cols = Math.floor(w / (Sq + gap)), rows = Math.floor((h - TOP - BOT) / (Sq + gap));
+      const nyq = S.ctx ? S.ctx.sampleRate / 2 : 24000, n = S.buf ? S.buf.length : 0;
+      S.spec = S.spec && S.spec.length === cols ? S.spec : new Float32Array(cols);
+      for (let i = 0; i < cols; i++) {
+        let v = 0;
+        if (on) {
+          const f0 = hz(i / cols), f1 = hz((i + 1) / cols), a = Math.max(1, Math.floor(f0 / nyq * n)), b = Math.max(a, Math.min(n - 1, Math.ceil(f1 / nyq * n)));
+          let m = -200; for (let j = a; j <= b; j++) if (S.buf[j] > m) m = S.buf[j];
+          v = Math.max(0, Math.min(1, (m + 100) / 80));
+        }
+        S.spec[i] = v > S.spec[i] ? v : S.spec[i] * Math.exp(-dt / 0.12);
+        const lit = Math.round(S.spec[i] * rows), x = i * (Sq + gap), xc = x + Sq / 2;
+        const inb = HB.find((b) => { const q = band(b[0]); return xc >= xOf(q.lo, w) && xc <= xOf(q.hi, w); });
+        const blit = inb ? Math.round((S.hv[inb[0]] || 0) * rows) : 0;   // inside a band: its own level, in its colour
+        for (let j = 0; j < rows; j++) {
+          if (j < blit) { g.fillStyle = th.tint; g.globalAlpha = 1; }
+          else if (j < lit) { g.fillStyle = th.ink; g.globalAlpha = 0.32; }
+          else { g.fillStyle = th.track; g.globalAlpha = 0.6; }
+          g.fillRect(x, h - BOT - (j + 1) * (Sq + gap) + gap, Sq, Sq);
+        }
+      }
+      g.globalAlpha = 1;
+      /* the bands */
+      g.font = '10px ' + th.font; g.textBaseline = 'top';
+      HB.forEach((b) => {
+        const q = band(b[0]), x0 = xOf(q.lo, w), x1 = Math.max(x0 + 2, xOf(q.hi, w)), ty = yOf(q.thr, h);
+        const act = (hover && hover.b === b) || (drag && drag.b === b), flash = S.hit[b[0]] || 0;
+        g.fillStyle = th.tint;
+        g.globalAlpha = 0.06 + (act ? 0.06 : 0) + flash * 0.22; g.fillRect(x0, TOP, x1 - x0, h - TOP - BOT);
+        g.globalAlpha = act ? 1 : 0.7; g.fillRect(x0, TOP, 1, h - TOP - BOT); g.fillRect(x1 - 1, TOP, 1, h - TOP - BOT);   // edges
+        g.globalAlpha = 1; g.fillStyle = th.ink; g.fillRect(x0, ty - 0.75, x1 - x0, 1.5);   // the threshold
+        g.fillRect(x0 - 2, ty - 2.5, 5, 5); g.fillRect(x1 - 3, ty - 2.5, 5, 5);
+        g.globalAlpha = act ? 1 : 0.75 + flash * 0.25; g.fillText(b[1], Math.min(x0 + 1, w - g.measureText(b[1]).width), 1);
+      });
+      g.globalAlpha = 0.5; g.fillStyle = th.ink; g.textBaseline = 'bottom';
+      [[50, '50'], [200, '200'], [1000, '1k'], [5000, '5k']].forEach(([fq, t]) => g.fillText(t, xOf(fq, w) - g.measureText(t).width / 2, h));
+      g.globalAlpha = 1;
+      if (!on && !S.name) { g.fillStyle = th.ink; g.globalAlpha = .6; g.textBaseline = 'middle'; g.fillText('No sound playing', 6, TOP + (h - TOP - BOT) / 2); g.globalAlpha = 1; }
+    };
+  }
 
   /* four columns of squares, like the LFO's: what each band hears now, and a hit lights its column's top */
   function meterRow(d) {
@@ -248,7 +415,6 @@
           g.globalAlpha = 1; g.fillStyle = j < lit ? tint : track;
           g.fillRect(x0, h - 18 - (j + 1) * (Sq + gap) + gap, Sq * 3, Sq);
         }
-        S.hit[hk] = Math.max(0, S.hit[hk] - dt * 4);
         if (S.hit[hk] > 0) { g.globalAlpha = S.hit[hk]; g.fillStyle = ink; g.fillRect(x0 + Sq * 3 + 5, h - 18 - rows * (Sq + gap) + gap, Sq, Sq); }
         g.globalAlpha = .6; g.fillStyle = ink; g.fillText(label, x0, h - 3);
       });
@@ -261,12 +427,21 @@
       { type: 'custom', build: fileRow },
       sl('snd_vol', 'Volume', 0, 1, 0.01, 0.8, pct, 'How loud the file plays. It does not change what the picture hears.', { lfo: false }),
     ] },
-    { name: 'Hearing', open: true, rows: [
+    { name: 'Hits', open: true, rows: [
+      { type: 'custom', build: specRow },
+    ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [
+      { type: 'sub', text: name },
+      sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false }),
+      sl(k + '_hi', 'To', 0, 1, 0.001, Math.round(pos(hi) * 1000) / 1000, fmtHz, 'The highest frequency this hit listens to.', { lfo: false }),
+      sl(k + '_thr', 'Threshold', 0.05, 1, 0.01, thr, pct, 'How loud the band must get, against its loudest lately, to count as a hit. Lower: more hits.', { lfo: false }),
+    ])).concat([
+      { type: 'note', text: 'A hit fires when its band\u2019s level rises across the line. In Events, a trigger can start on a Bass hit, Snare hit, Hi-hat or Loud moment.' },
+    ]) },
+    { name: 'Levels', open: false, rows: [
       { type: 'custom', build: meterRow },
       sl('snd_gain', 'Sensitivity', 0.25, 3, 0.01, 1, times, 'How strongly the sound registers. Raise it for quiet tracks.', { lfo: false }),
       ch('snd_auto', 'Auto level', 'on', [['on', 'On'], ['off', 'Off']], 'On: follows how loud the track has been lately, so quiet and loud tracks both reach the top. Off: loud is loud.'),
-      sl('snd_hits', 'Hits', 0, 1, 0.01, 0.5, pct, 'How easily a bass hit, snare hit, hi-hat or loud moment fires. Low: only clear hits. High: every bump.', { lfo: false }),
-      { type: 'note', text: 'To use the sound: in Events, a trigger can start on a Bass hit, Snare hit, Hi-hat or Loud moment. On any knob, open its LFO and set Follows to Sound.' },
+      { type: 'note', text: 'What an LFO set to Follows: Sound hears. On any knob, open its LFO and set Follows to Sound.' },
     ] },
   ] };
 
@@ -316,11 +491,12 @@
           if (S.el && S.want) { if (hold && playing()) S.el.pause(); else if (!hold && !playing() && S.ctx) S.el.play().catch(() => {}); }
           if (S.gain) S.gain.gain.value = +P.snd_vol;
           listen(dt);
+          Object.keys(S.hit).forEach((k) => { S.hit[k] = Math.max(0, S.hit[k] - dt * 4); });   // a hit's flash fades
         } catch (e) { console.error(e); }
       }
       ticked = false;
       const r = cb(ts);
-      if (ticked && S.drawMeter) { ticked = false; try { S.drawMeter(lastDt); } catch (e) {} }
+      if (ticked) { ticked = false; try { if (S.drawMeter) S.drawMeter(lastDt); if (S.drawSpec) S.drawSpec(lastDt); if (S.drawScrub) S.drawScrub(); } catch (e) { console.error(e); } }
       return r;
     });
   };
