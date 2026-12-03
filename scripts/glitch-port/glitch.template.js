@@ -144,6 +144,7 @@
     '  col*=1.+ln*S3.w*0.35*S5.y;\n' +
     '  o=vec4(mix(orig,col,S5.x),1.);\n' +
     '}';
+/*@@FS_MZ@@*/
   const FS_COPY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex; uniform vec2 uRes; out vec4 o;\nvoid main(){ o=texture(uTex,gl_FragCoord.xy/uRes); }';
 
   /* ------------------------------------------------ playing: pads, keys, takes */
@@ -309,7 +310,7 @@
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
   }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -323,9 +324,9 @@
   }
   function alloc(e, w, h, B) {
     const gl = e.gl;
-    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'gtx', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
+    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'gtx', 'mzo', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
     const bw = Math.ceil(w / B), bh = Math.ceil(h / B);
-    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h); e.grd = GRID ? tex(gl, w, h) : null; e.gtx = CHAIN ? tex(gl, w, h) : null;
+    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h); e.grd = GRID ? tex(gl, w, h) : null; e.gtx = CHAIN ? tex(gl, w, h) : null; e.mzo = tex(gl, w, h);
     e.lc = tex(gl, bw, bh, true); e.lp = tex(gl, bw, bh, true); e.fl = tex(gl, bw, bh, true);
     e.w = w; e.h = h; e.B = B; e.cv.width = w; e.cv.height = h; e.prevLive = false; holdLive = false;
   }
@@ -373,6 +374,9 @@
     return out;
   }
 
+  // Spectrogram's mosaic, negative panels and panel network
+/*@@MZ@@*/
+
   // straight after the experiment's frame
   function frame() {
     const t = performance.now(), rawDt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 1 / 60; lastT = t;
@@ -403,6 +407,7 @@
       if (fx === 'mosh') src = dmPass(paused ? 0 : rawDt, src);
       else if (fx === 'grid') { if (GRon) src = P.gx_grstyle === 'slices' ? slicesPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd); }
       else if (fx === 'glitch' && GQ) {
+        src = mzPass(eng, src, eng.mzo);                                       // mosaic, negative panels and their network, before the cut tears the picture
         if (GQ.grab || !holdLive) { blit(src, eng.hold); holdLive = true; }      // a frame to hold for the cut
         const to = last || !eng.gtx ? null : eng.gtx, s0 = src;
         pass(eng, eng.P.glitch, to, w, h, (T, u) => { T('t0', s0); T('t1', eng.hold); gl.uniform2f(u.uRes, w, h); gl.uniform4fv(u.Q, GQ.u); });

@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build f15789ef85). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build a8db85165a). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4879,6 +4879,9 @@ window.Confluence = { createPanel: window.createPanel };
     ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip']],
     ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain']],
     ['letterbox', 'Letterbox', { gx_glbox: 0 }, ['gx_glbox']],
+    ['mosaic', 'Mosaic', { gx_mzmos: 0 }, ['gx_mzmos', 'gx_mzcover', 'gx_mzsub', 'gx_mzdepth', 'gx_mzsplit', 'gx_mzsubdir', 'gx_mzout', 'gx_mzlift']],
+    ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim']],
+    ['pnet', 'Panel network', { gx_mznet: 0 }, ['gx_mznet', 'gx_mzlk', 'gx_mzoff']],
   ];
   const gfxKey = (id) => 'gx_fx_' + id;
   function gfxMask(P) {                                       // the panel's values with every switched-off effect at 0
@@ -4888,12 +4891,12 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function gfxSetAll(api, fn) { GFX.forEach(([id], i) => api.set(gfxKey(id), fn(i) ? 'on' : 'off')); }
   const GFX_GROUP = { name: 'Effects', rows: [
-    { type: 'note', text: 'Each effect can be switched off; its own settings are kept while it is off.', when: { glon: 'on' } },
-    { type: 'buttons', when: { glon: 'on' }, buttons: [
+    { type: 'note', text: 'Each effect can be switched off; its own settings are kept while it is off.', when: { gx_glon: 'on' } },
+    { type: 'buttons', when: { gx_glon: 'on' }, buttons: [
       { label: 'All on', onClick: (p) => gfxSetAll(p, () => true) },
       { label: 'All off', onClick: (p) => gfxSetAll(p, () => false) },
       { label: 'Random', onClick: (p) => { let on; do { on = GFX.map(() => Math.random() < 0.5); } while (on.filter(Boolean).length < 3); gfxSetAll(p, (i) => on[i]); } }] },
-    ...GFX.map(([id, label]) => ch(gfxKey(id), label, 'on', [['on', 'On'], ['off', 'Off']])),
+    ...GFX.map(([id, label]) => ch(gfxKey(id), label, /^(mosaic|panels|pnet)$/.test(id) ? 'off' : 'on',   /* [gallery] these three came later: off, so older pages look as before */ [['on', 'On'], ['off', 'Off']])),
   ] };
 
   /* ------------------------------------------------ shaders */
@@ -5241,6 +5244,86 @@ window.Confluence = { createPanel: window.createPanel };
     '  col*=1.+ln*S3.w*0.35*S5.y;\n' +
     '  o=vec4(mix(orig,col,S5.x),1.);\n' +
     '}';
+  const FS_MZ = `#version 300 es
+  precision highp float;
+  uniform sampler2D uTex; uniform vec2 uRes;
+  uniform float uGX[49]; uniform float uGY[49];   // the grid's column and row edges, 0-1
+  uniform vec4 uA;   // columns, rows, seed, follows the picture
+  uniform vec4 uM;   // mosaic on, coverage, share of cells that subdivide, depth
+  uniform vec4 uM2;  // splits up to, direction (0 mixed, 1 upright strips, 2 flat strips), outlines, brightness
+  uniform vec4 uP;   // panels, negative strength, dim the rest, grid lines
+  uniform vec4 uPan[24];
+  uniform vec4 uN;   // segments, line width px, opacity, style (0 solid, 1 dashed, 2 dotted)
+  uniform vec4 uSeg[40];
+  uniform vec4 uNd[24];
+  uniform vec4 uN2;  // nodes
+  uniform vec3 uTc; uniform vec3 uIce;
+  out vec4 o;
+  float h1(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
+  // the mean of the picture over a rectangle (uv), from the picture's own smaller copies
+  vec3 avg(vec2 a,vec2 b){
+    vec2 sz=(b-a)*uRes; float lod=max(0.,log2(sqrt(max(sz.x*sz.y,1.))/3.));
+    vec3 c=vec3(0.);
+    for(int y=0;y<3;y++) for(int x=0;x<3;x++) c+=textureLod(uTex,mix(a,b,(vec2(float(x),float(y))+0.5)/3.),lod).rgb;
+    return c/9.;
+  }
+  float lumOf(vec2 a,vec2 b){ vec2 sz=(b-a)*uRes; return dot(textureLod(uTex,(a+b)*0.5,max(0.,log2(max(sz.x,sz.y)))).rgb,vec3(0.3,0.6,0.1)); }
+  float edgePx(vec2 uv,vec2 a,vec2 b){ vec2 d=min(uv-a,b-uv)*uRes; return min(d.x,d.y); }
+  void main(){
+    vec2 uv=gl_FragCoord.xy/uRes, px=gl_FragCoord.xy;
+    vec3 col=texture(uTex,uv).rgb;
+    int C=int(uA.x+0.5), R=int(uA.y+0.5), ci=0, rj=0;
+    for(int i=1;i<48;i++){ if(i>=C) break; if(uv.x>=uGX[i]) ci=i; }
+    for(int j=1;j<48;j++){ if(j>=R) break; if(uv.y>=uGY[j]) rj=j; }
+    vec2 a=vec2(uGX[ci],uGY[rj]), b=vec2(uGX[ci+1],uGY[rj+1]);
+    float gridLine=1.-smoothstep(0.4,1.3,edgePx(uv,a,b));
+    if(uM.x>0.5){
+      float id=float(ci)*57.+float(rj)*131.+1.;
+      float l0=lumOf(a,b), w0=mix(1.,2.*smoothstep(0.02,0.3,l0),uA.w);
+      if(uM.y>0.995||h1(vec3(id,91.,uA.z))<uM.y*w0){
+        vec2 ca=a, cb=b; float sub=0.; int D=int(uM.w+0.5);
+        for(int l=0;l<4;l++){
+          if(l>=D) break;
+          float lm=lumOf(ca,cb);
+          float pr=uM.z*mix(1.,2.*smoothstep(0.02,0.3,lm),uA.w)*(l==0?1.:0.75);
+          if(h1(vec3(id,float(l),uA.z))>=pr) break;
+          vec2 sz=(cb-ca)*uRes;
+          bool up=uM2.y<0.5?h1(vec3(id,float(l)+7.,uA.z))<0.5:uM2.y<1.5;        // upright strips: split along x
+          float n=floor(2.+h1(vec3(id,float(l)+13.,uA.z))*max(uM2.x-1.,0.)+0.0001);
+          float len=up?sz.x:sz.y;
+          n=min(n,floor(len/1.5)); if(n<2.) break;
+          if(up){ float t=(uv.x-ca.x)/(cb.x-ca.x), k=min(floor(t*n),n-1.), x0=ca.x, x1=cb.x; ca.x=mix(x0,x1,k/n); cb.x=mix(x0,x1,(k+1.)/n); id=id*1.7+k+float(l)*19.3+2.; }
+          else  { float t=(uv.y-ca.y)/(cb.y-ca.y), k=min(floor(t*n),n-1.), y0=ca.y, y1=cb.y; ca.y=mix(y0,y1,k/n); cb.y=mix(y0,y1,(k+1.)/n); id=id*1.3+k+float(l)*23.7+5.; }
+          sub+=1.;
+        }
+        vec3 mc=avg(ca,cb)*uM2.w;
+        float ol=1.-smoothstep(0.3,1.1,edgePx(uv,ca,cb));
+        float show=sub>0.5?1.:step(h1(vec3(id,3.,uA.z)),0.3);
+        mc+=(0.07+0.8*mc)*ol*show*uM2.z*1.6;
+        col=mc;
+      }
+    }
+    col+=vec3(0.22)*gridLine*uP.w;
+    int np=int(uP.x+0.5);
+    if(np>0){
+      float inP=0.;
+      for(int k=0;k<24;k++){ if(k>=np) break; vec4 r=uPan[k]; if(uv.x>=r.x&&uv.y>=r.y&&uv.x<r.z&&uv.y<r.w) inP=1.; }
+      vec3 neg=(1.-clamp(col,0.,1.))*mix(vec3(1.),uIce,0.3);
+      col=inP>0.5?mix(col,neg,uP.y):col*(1.-uP.z);
+    }
+    int ns=int(uN.x+0.5); float ln=0.;
+    for(int s=0;s<40;s++){
+      if(s>=ns) break;
+      vec4 sg=uSeg[s]; vec2 pa=px-sg.xy, ba=sg.zw-sg.xy; float L=max(length(ba),0.001), t=clamp(dot(pa,ba)/(L*L),0.,1.), d=length(pa-ba*t);
+      float aa=1.-smoothstep(uN.y*0.5,uN.y*0.5+1.,d);
+      if(uN.w>1.5) aa*=step(fract(t*L/(uN.y*5.+3.)),0.35); else if(uN.w>0.5) aa*=step(fract(t*L/(uN.y*10.+6.)),0.55);
+      ln=max(ln,aa);
+    }
+    int nn=int(uN2.x+0.5);
+    for(int k=0;k<24;k++){ if(k>=nn) break; vec2 q=abs(px-uNd[k].xy); ln=max(ln,1.-smoothstep(uNd[k].z,uNd[k].z+1.,max(q.x,q.y))); }
+    col=mix(col,uTc,ln*uN.z);
+    o=vec4(col,1.);
+  }`;
   const FS_COPY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex; uniform vec2 uRes; out vec4 o;\nvoid main(){ o=texture(uTex,gl_FragCoord.xy/uRes); }';
 
   /* ------------------------------------------------ playing: pads, keys, takes */
@@ -5595,7 +5678,7 @@ window.Confluence = { createPanel: window.createPanel };
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
   }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -5609,9 +5692,9 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function alloc(e, w, h, B) {
     const gl = e.gl;
-    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'gtx', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
+    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'gtx', 'mzo', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
     const bw = Math.ceil(w / B), bh = Math.ceil(h / B);
-    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h); e.grd = GRID ? tex(gl, w, h) : null; e.gtx = CHAIN ? tex(gl, w, h) : null;
+    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h); e.grd = GRID ? tex(gl, w, h) : null; e.gtx = CHAIN ? tex(gl, w, h) : null; e.mzo = tex(gl, w, h);
     e.lc = tex(gl, bw, bh, true); e.lp = tex(gl, bw, bh, true); e.fl = tex(gl, bw, bh, true);
     e.w = w; e.h = h; e.B = B; e.cv.width = w; e.cv.height = h; e.prevLive = false; holdLive = false;
   }
@@ -5659,6 +5742,115 @@ window.Confluence = { createPanel: window.createPanel };
     return out;
   }
 
+  // Spectrogram's mosaic, negative panels and panel network
+  const MZ = { tg: null, lumT: null, lumF: null, lum: null, lumAt: -9, cut: null, c: null, bytes: new Uint8Array(24 * 24 * 4),
+    gx: new Float32Array(49), gy: new Float32Array(49), pan: new Float32Array(96), seg: new Float32Array(160), nd: new Float32Array(96) };
+  const MZL = 24;
+  /* a small copy of the picture, read back so the panels can favour its bright parts (at most about seven times a second) */
+  function mzLum(src) {
+    const gl = eng.gl;                                       // [gallery]
+    if (!MZ.lumT) {
+      MZ.lumT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, MZ.lumT);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, MZL, MZL, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      MZ.lumF = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, MZ.lumF);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, MZ.lumT, 0);
+      MZ.lum = new Float32Array(MZL * MZL);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, MZ.lumF); gl.viewport(0, 0, MZL, MZL);
+    const pr = { p: eng.P.copy, u: eng.P.copy.u }; gl.useProgram(pr.p); gl.bindVertexArray(eng.vao);   // [gallery] gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(pr.u.uTex, 0); gl.uniform2f(pr.u.uRes, MZL, MZL);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, MZL, MZL, gl.RGBA, gl.UNSIGNED_BYTE, MZ.bytes);
+    let mx = 1;
+    for (let i = 0; i < MZL * MZL; i++) { const v = MZ.bytes[i * 4] * 0.3 + MZ.bytes[i * 4 + 1] * 0.6 + MZ.bytes[i * 4 + 2] * 0.1; MZ.lum[i] = v; if (v > mx) mx = v; }
+    for (let i = 0; i < MZL * MZL; i++) MZ.lum[i] /= mx;
+    MZ.lumAt = (performance.now() / 1000);
+  }
+  function mzMake(Q, w, h, px) {
+    const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [] };
+    const C = c.C = Math.max(2, Math.min(48, Math.round(Q.gx_mzcols))), Rw = c.R = Math.max(2, Math.min(48, Math.round(C * h / w)));
+    const edges = (arr, n) => {                                  // uneven: some columns are slabs, some slivers
+      const ws = []; let s = 0;
+      for (let i = 0; i < n; i++) { const v = Math.exp((R() - 0.5) * 3.4 * Q.gx_mzuneven); ws.push(v); s += v; }
+      let acc = 0; arr.fill(1); for (let i = 0; i < n; i++) { arr[i] = acc / s; acc += ws[i]; } arr[n] = 1;
+    };
+    edges(MZ.gx, C); edges(MZ.gy, Rw);
+    c.mos = R() < Q.gx_mzmos;
+    const f = MZ.lum ? Q.gx_mzfollow : 0;
+    const lumAt = (u, v) => MZ.lum[Math.min(MZL - 1, Math.floor(v * MZL)) * MZL + Math.min(MZL - 1, Math.floor(u * MZL))];
+    if (R() < Q.gx_mzpan) {
+      const n = Math.min(24, Math.max(1, Math.round(Q.gx_mzpn * (0.5 + R())))), occ = new Uint8Array(C * Rw);
+      for (let p = 0; p < n; p++) {
+        let best = null, bs = -1;
+        for (let t = 0; t < 7; t++) {
+          const up = Q.gx_mzbias === 'vertical' || (Q.gx_mzbias === 'mixed' && R() < 0.5), len = 1 + Math.floor(R() * Math.max(1, Q.gx_mzplen));
+          const i = Math.floor(R() * C), j = Math.floor(R() * Rw), i1 = up ? i : Math.min(C - 1, i + len - 1), j1 = up ? Math.min(Rw - 1, j + len - 1) : j;
+          let free = true;
+          for (let a = i; a <= i1 && free; a++) for (let b = j; b <= j1; b++) if (occ[b * C + a]) { free = false; break; }
+          if (!free) continue;
+          const u = (MZ.gx[i] + MZ.gx[i1 + 1]) / 2, v = (MZ.gy[j] + MZ.gy[j1 + 1]) / 2, s = R() * (1 - f) + (f > 0 ? lumAt(u, v) : 0) * f + R() * 0.02;
+          if (s > bs) { bs = s; best = [i, j, i1, j1, up]; }
+        }
+        if (!best) continue;
+        const [i, j, i1, j1, up] = best;
+        for (let a = i; a <= i1; a++) for (let b = j; b <= j1; b++) occ[b * C + a] = 1;
+        let x0 = MZ.gx[i], x1 = MZ.gx[i1 + 1], y0 = MZ.gy[j], y1 = MZ.gy[j1 + 1];
+        const k = 0.35 + 0.65 * R(), off = R() * (1 - k);          // a slab is often narrower than its cells
+        if (up) { const d = x1 - x0; x0 += d * off; x1 = x0 + d * k; } else { const d = y1 - y0; y0 += d * off; y1 = y0 + d * k; }
+        c.pan.push([x0, y0, x1, y1]);
+      }
+    }
+    if (c.pan.length > 1 && R() < Q.gx_mznet) {                      // lines between the panels, as the tracking network joins its targets
+      const nodes = c.pan.map((r) => [(r[0] + (r[2] - r[0]) * (0.2 + 0.6 * R())) * w, (r[1] + (r[3] - r[1]) * (0.2 + 0.6 * R())) * h]);
+      const seen = new Set(), k = Math.max(1, Math.round(Q.gx_mzlk));
+      nodes.forEach((a, ai) => {
+        const near = nodes.map((b, bi) => [Math.hypot(a[0] - b[0], a[1] - b[1]), bi]).filter((x) => x[1] !== ai).sort((x, y) => x[0] - y[0]).slice(0, k);
+        near.forEach(([, bi]) => { const key = Math.min(ai, bi) + ':' + Math.max(ai, bi); if (!seen.has(key) && c.seg.length < 40) { seen.add(key); c.seg.push([a[0], a[1], nodes[bi][0], nodes[bi][1]]); } });
+      });
+      nodes.forEach((a) => { if (R() < Q.gx_mzoff && c.seg.length < 40) c.seg.push([a[0], a[1], a[0] + (R() - 0.5) * w * 0.35, R() < 0.7 ? -20 : h + 20]); });
+      c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]);
+    }
+    return c;
+  }
+  function mzPass(eg, src, out) {                         // [gallery] this layer's textures
+    const gl = eg.gl;
+    let Q = gfxMask(P);
+    if (!(Q.gx_mzmos > 0 || Q.gx_mzpan > 0)) { MZ.c = null; MZ.cut = null; return src; }
+    const I = Glitch.state.I;                                       // the build opens these in stages, like the other layers
+    if (I < 0.9999) { const g = (t) => (I < t - 1e-4 ? 0 : Math.min(1, 0.35 + 0.65 * (I - t) / Math.max(1 - t, 0.01))), Q2 = Object.create(Q); Q2.mzpan = Q.gx_mzpan * g(0.3); Q2.mzmos = Q.gx_mzmos * g(0.6); Q = Q2; }
+    const cw = eg.w, chh = eg.h, px = cw / Math.max(1, eg.src.clientWidth || W.innerWidth);
+    let mipped = false;
+    const mip = () => { if (mipped) return; mipped = true; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); };
+    const unmip = () => { if (!mipped) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); };
+    const cut = Glitch.state.cut;
+    if (cut !== MZ.cut || !MZ.c) {
+      MZ.cut = cut;
+      if (Q.gx_mzfollow > 0 && Q.gx_mzpan > 0 && (performance.now() / 1000) - MZ.lumAt > 0.14) { mip(); mzLum(src); }
+      MZ.c = mzMake(Q, cw, chh, px);
+    }
+    const c = MZ.c;
+    if (!c.mos && !c.pan.length) { unmip(); return src; }
+    mip();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, cw, chh); gl.bindVertexArray(eg.vao);
+    const pr = { p: eg.P.mz, u: eg.P.mz.u }; gl.useProgram(pr.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(pr.u.uTex, 0);
+    gl.uniform2f(pr.u.uRes, cw, chh);
+    gl.uniform1fv(pr.u.uGX, MZ.gx); gl.uniform1fv(pr.u.uGY, MZ.gy);
+    gl.uniform4f(pr.u.uA, c.C, c.R, c.seed, Q.gx_mzfollow);
+    gl.uniform4f(pr.u.uM, c.mos ? 1 : 0, Q.gx_mzcover, Q.gx_mzsub, Q.gx_mzdepth);
+    gl.uniform4f(pr.u.uM2, Q.gx_mzsplit, Q.gx_mzsubdir === 'vertical' ? 1 : Q.gx_mzsubdir === 'horizontal' ? 2 : 0, Q.gx_mzout, Q.gx_mzlift);
+    gl.uniform4f(pr.u.uP, c.pan.length, Q.gx_mzneg, Q.gx_mzdim, Q.gx_mzgrid);
+    MZ.pan.fill(0); c.pan.forEach((r, i) => MZ.pan.set(r, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    MZ.seg.fill(0); c.seg.forEach((r, i) => MZ.seg.set(r, i * 4)); gl.uniform4fv(pr.u.uSeg, MZ.seg);
+    MZ.nd.fill(0); c.nd.forEach((r, i) => MZ.nd.set(r, i * 4)); gl.uniform4fv(pr.u.uNd, MZ.nd);
+    gl.uniform4f(pr.u.uN, c.seg.length, Math.max(1, (P.tk_linkw == null ? 1 : P.tk_linkw) * px), P.tk_linkop == null ? 0.75 : P.tk_linkop, P.tk_dash === 'dashed' ? 1 : P.tk_dash === 'dotted' ? 2 : 0);   // [gallery] the Tracker tab's lines
+    gl.uniform4f(pr.u.uN2, c.nd.length, 0, 0, 0);
+    gl.uniform3fv(pr.u.uTc, hexRGB(P.tk_col || '#ffffff')); gl.uniform3fv(pr.u.uIce, hexRGB(P.gx_glice));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    unmip();
+    return out;
+  }
+
   // straight after the experiment's frame
   function frame() {
     const t = performance.now(), rawDt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 1 / 60; lastT = t;
@@ -5689,6 +5881,7 @@ window.Confluence = { createPanel: window.createPanel };
       if (fx === 'mosh') src = dmPass(paused ? 0 : rawDt, src);
       else if (fx === 'grid') { if (GRon) src = P.gx_grstyle === 'slices' ? slicesPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd); }
       else if (fx === 'glitch' && GQ) {
+        src = mzPass(eng, src, eng.mzo);                                       // mosaic, negative panels and their network, before the cut tears the picture
         if (GQ.grab || !holdLive) { blit(src, eng.hold); holdLive = true; }      // a frame to hold for the cut
         const to = last || !eng.gtx ? null : eng.gtx, s0 = src;
         pass(eng, eng.P.glitch, to, w, h, (T, u) => { T('t0', s0); T('t1', eng.hold); gl.uniform2f(u.uRes, w, h); gl.uniform4fv(u.Q, GQ.u); });
@@ -5925,6 +6118,34 @@ window.Confluence = { createPanel: window.createPanel };
       { name: 'Texture', rows: [
         sl('gx_glstip', 'Stipple', 0, 1, 0.01, 0.35, offOr(pct), 'Breaks the picture into specks, like a point scan.'), sl('gx_glblocks', 'Blocks', 0, 1, 0.01, 0.15, offOr(pct), 'The chance a cut breaks parts of the picture into stuck blocks, like a damaged stream.'),
         sl('gx_glgrain', 'Grain', 0, 1, 0.01, 0.15, offOr(pct))] },
+      { name: 'Mosaic & panels', rows: [
+        { type: 'note', text: 'Three effects on one uneven grid, rolled again on every cut. Switch each on or off in Effects above.', when: { gx_glon: 'on' } },
+        sub('Grid'),
+        sl('gx_mzcols', 'Columns', 2, 48, 1, 9, (v) => Math.round(v) + '', 'How many columns the grid has. Rows follow, so cells come out roughly square before Unevenness. Low: giant blocks.', { lfo: false }),
+        sl('gx_mzuneven', 'Unevenness', 0, 1, 0.01, 0.7, pct, 'At 0 every column and row is the same size. Higher: some become wide slabs and others thin slivers.'),
+        sl('gx_mzgrid', 'Grid lines', 0, 1, 0.01, 0.12, offOr(pct), 'The grid itself, drawn faintly over the picture while a mosaic or panels are showing.'),
+        sl('gx_mzfollow', 'Follows the picture', 0, 1, 0.01, 0.5, pct, 'At 0% panels and finely divided cells land anywhere. At 100% they go where the picture is brightest: loud ridges, spray, columns.'),
+        sub('Mosaic'),
+        sl('gx_mzmos', 'Mosaic', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut turns the picture into blocks, each filled with the average colour of the picture under it.'),
+        sl('gx_mzcover', 'Coverage', 0, 1, 0.01, 1, pct, 'The share of the grid that becomes mosaic. Below 100% the rest of the picture shows through.'),
+        sl('gx_mzsub', 'Cells that subdivide', 0, 1, 0.01, 0.3, offOr(pct), 'The share of cells that split into smaller ones. The rest stay giant, and the contrast is the look.'),
+        sl('gx_mzdepth', 'Depth', 1, 4, 1, 2, (v) => Math.round(v) + (v > 1 ? ' levels' : ' level'), 'How many times a cell can split again. Each level multiplies the count.', { lfo: false }),
+        sl('gx_mzsplit', 'Splits up to', 2, 32, 1, 10, (v) => Math.round(v) + '', 'A splitting cell is cut into between 2 and this many strips. High numbers with Depth give bundles of hairlines.', { lfo: false }),
+        ch('gx_mzsubdir', 'Strips run', 'mixed', [['mixed', 'Mixed'], ['vertical', 'Upright'], ['horizontal', 'Flat']]),
+        sl('gx_mzout', 'Outlines', 0, 1, 0.01, 0.4, offOr(pct), 'A thin light edge on the subdivided cells and on some of the big ones.'),
+        sl('gx_mzlift', 'Brightness', 0.5, 5, 0.01, 1.8, times, 'An average of mostly dark picture is dark. This lifts the blocks.'),
+        sub('Negative panels'),
+        sl('gx_mzpan', 'Negative panels', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut shows slabs of the grid in negative.'),
+        sl('gx_mzpn', 'How many', 1, 24, 1, 9, (v) => 'about ' + Math.round(v), '', { lfo: false }),
+        ch('gx_mzbias', 'Bias', 'vertical', [['vertical', 'Vertical'], ['horizontal', 'Horizontal'], ['mixed', 'Mixed']], 'Which way the slabs run.'),
+        sl('gx_mzplen', 'Up to', 1, 12, 1, 4, (v) => Math.round(v) + (v > 1 ? ' cells long' : ' cell long'), '', { lfo: false }),
+        sl('gx_mzneg', 'Negative strength', 0, 1, 0.01, 1, pct),
+        sl('gx_mzdim', 'Dim the rest', 0, 1, 0.01, 0.35, offOr(pct), 'How much the picture outside the panels is darkened.'),
+        sub('Panel network'),
+        sl('gx_mznet', 'Network', 0, 1, 0.01, 0.8, offOr(pct), 'The chance that a cut with panels also joins them with lines. Colour, width, opacity and line style come from the Tracker tab\'s lines, so they match.'),
+        sl('gx_mzlk', 'Links each', 1, 4, 1, 2, (v) => Math.round(v) + '', 'Each panel is joined to this many of its nearest.', { lfo: false }),
+        sl('gx_mzoff', 'Lines off the frame', 0, 1, 0.01, 0.25, offOr(pct), 'The share of panels that also send a line out past the top or bottom edge.'),
+      ] },
       { name: 'Colour', rows: [{ type: 'color', colors: [{ k: 'gx_gldeep', label: 'Deep', value: '#03050e' }, { k: 'gx_glblue', label: 'Blue', value: '#1d35f2' }, { k: 'gx_glice', label: 'Ice', value: '#cfe2ff' }, { k: 'gx_gledgecol', label: 'Edge', value: '#dfeaff' }] }] },
     ] };
 

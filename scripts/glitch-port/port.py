@@ -25,7 +25,7 @@ fx0 = find(r'^const FS_LUMB = `'); fx1 = find(r'^const FS_MIXT = `'); fx2 = find
 mosh_shaders = lines(fx0, fx2)
 gfx0 = find(r'^const GFX = \['); gfx1 = find(r'^\];', gfx0)
 gfx_entries = [l for l in L[gfx0:gfx1-1]]
-gfx_glitch = [l for l in gfx_entries if re.findall(r"\['(\w+)'", l) and all(k.startswith('gl') for k in re.findall(r"'(\w+)'", l.split(']]')[0].split('}, [')[-1]) if k)]
+gfx_glitch = [l for l in gfx_entries if re.findall(r"\['(\w+)'", l) and all(k.startswith(('gl', 'mz')) for k in re.findall(r"'(\w+)'", l.split(']]')[0].split('}, [')[-1]) if k)]
 eng0 = find(r'^const Glitch = \(\(\) => \{'); eng1 = find(r'^\}\)\(\);', eng0)
 engine = lines(eng0, eng1)
 tab0 = find(r'^const GLITCH_TAB = '); tab1 = find(r'^\] \};', tab0)
@@ -48,15 +48,16 @@ gs0 = find(r'^const GR = \{'); gp0 = find(r'^function gridPass\('); gp1 = find(r
 grid_logic = lines(gs0, gp0 - 1)
 grid_pass = lines(gp0, gp1)
 
-# ---- the tab: drop Spectrogram-only groups (Mosaic & panels), and its GFX/DM group references
-tab = tab.replace('    GFX_GROUP,\n    DM_GROUP,\n', '    GFX_GROUP,\n    DM_GROUP,\n')
-m0 = tab.index("    { name: 'Mosaic & panels'"); m1 = tab.index("    { name: 'Colour'")
-tab = tab[:m0] + tab[m1:]
+# mosaic, negative panels and their network (a pass before the cut)
+mzs0 = find(r'^const FS_MZ = `'); mzs1 = find(r'`;\s*$', mzs0 + 1)
+fs_mz = lines(mzs0, mzs1)
+mz0 = find(r'^const MZ = \{'); mzp0 = find(r'^function mzPass\('); mzp1 = find(r'^\}', mzp0 + 1)
+mz_code = lines(mz0, mzp1)
 
 # ---- rename every glitch control key: gx_ in front (keeps clear of the experiments' own names)
-keys = set(re.findall(r"(?:sl|ch)\('((?:gl|dm)\w+)'", tab + dm_group))
-keys |= set(re.findall(r"k: '((?:gl|dm)\w+)'", tab + dm_group))
-keys |= set(re.findall(r"\b((?:gl)\w+): 0", '\n'.join(gfx_glitch)))
+keys = set(re.findall(r"(?:sl|ch)\('((?:gl|dm|mz)\w+)'", tab + dm_group))
+keys |= set(re.findall(r"k: '((?:gl|dm|mz)\w+)'", tab + dm_group))
+keys |= set(re.findall(r"\b((?:gl|mz)\w+): 0", '\n'.join(gfx_glitch)))
 keys.discard('glReset')
 def ren(s):
     for k in sorted(keys, key=len, reverse=True):
@@ -64,7 +65,7 @@ def ren(s):
         s = re.sub(r"(?<=[PQ]\.)" + k + r"\b", 'gx_' + k, s)                 # P.glon, Q.glwneg
         s = re.sub(r"(?<![\w.'])" + k + r"(?=: )", 'gx_' + k, s)            # { gledge: 0 }
     return s
-engine, tab, dm_group, dm_pass = ren(engine), ren(tab), ren(dm_group), ren(dm_pass)
+engine, tab, dm_group, dm_pass, mz_code, gfxgroup = ren(engine), ren(tab), ren(dm_group), ren(dm_pass), ren(mz_code), ren(gfxgroup)
 grkeys = set(re.findall(r"(?:sl|ch)\('(gr\w+)'", grid_tab)) | set(re.findall(r"k: '(gr\w+)'", grid_tab))
 def gren(s):
     s = ren(s)                                                              # P.glon in the grid's own code
@@ -118,11 +119,28 @@ fs_grid = rep(fs_grid, "uniform vec4 G9;", "uniform vec4 G10;  // [gallery] sque
 fs_grid = rep(fs_grid, "  l*=vec2(exp2((G1.x+wv*G6.z)*2.),", "  float sqk=mix(1.,2.*clamp(abs(ct.x-0.5)*2.,0.,1.),G10.x);   // [gallery] the squeeze grows from the middle to the sides\n  l*=vec2(exp2((G1.x*sqk+wv*G6.z)*2.),")
 gpass = rep(gpass, "  gl.uniform4f(pr2.u.G1,", "  gl.uniform4f(pr2.u.G10, P.gx_grsqspread, 0, 0, 0);   // [gallery]\n  gl.uniform4f(pr2.u.G1,")
 gtab = rep(gtab, "Below 0: it zooms in.'),\n", "Below 0: it zooms in.'),\n    sl('gx_grsqspread', 'Squeeze spread', 0, 1, 0.01, 1, (v) => v < 0.005 ? 'Even' : pct(v), 'Even: every cell is squeezed the same. From the middle: no squeeze in the middle column, growing toward the sides, twice as strong at the edges.'),   /* [gallery] */\n")
+mz = mz_code.replace('src.t', 'src')
+mz = rep(mz, "function mzPass(src) {", "function mzPass(eg, src, out) {                         // [gallery] this layer's textures\n  const gl = eg.gl;")
+mz = rep(mz, "  const cw = canvas.width, chh = canvas.height, px = cw / innerWidth;", "  const cw = eg.w, chh = eg.h, px = cw / Math.max(1, eg.src.clientWidth || W.innerWidth);")
+mz = rep(mz, """  if (!MZ.tg || MZ.tg.w !== cw || MZ.tg.h !== chh) { drop(MZ.tg); MZ.tg = target(cw, chh); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, MZ.tg.f); gl.viewport(0, 0, cw, chh);
+  const pr = PR.mz; gl.useProgram(pr.p);""", """  gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, cw, chh); gl.bindVertexArray(eg.vao);
+  const pr = { p: eg.P.mz, u: eg.P.mz.u }; gl.useProgram(pr.p);""")
+mz = rep(mz, "  gl.uniform4f(pr.u.uN, c.seg.length, Math.max(1, P.tlinkw * px), P.tlinkop, P.tdash === 'dashed' ? 1 : P.tdash === 'dotted' ? 2 : 0);",
+         "  gl.uniform4f(pr.u.uN, c.seg.length, Math.max(1, (P.tk_linkw == null ? 1 : P.tk_linkw) * px), P.tk_linkop == null ? 0.75 : P.tk_linkop, P.tk_dash === 'dashed' ? 1 : P.tk_dash === 'dotted' ? 2 : 0);   // [gallery] the Tracker tab's lines")
+mz = rep(mz, "gl.uniform3fv(pr.u.uTc, hexRGB(P.tcolor));", "gl.uniform3fv(pr.u.uTc, hexRGB(P.tk_col || '#ffffff'));")
+mz = rep(mz, "  return MZ.tg;", "  return out;")
+mz = rep(mz, "  const pr = PR.over; gl.useProgram(pr.p);", "  const pr = { p: eng.P.copy, u: eng.P.copy.u }; gl.useProgram(pr.p); gl.bindVertexArray(eng.vao);   // [gallery]")
+mz = rep(mz, "function mzLum(src) {", "function mzLum(src) {\n  const gl = eng.gl;                                       // [gallery]")
+mz = mz.replace("S.real", "(performance.now() / 1000)")
+assert "MZ.tg" not in mz and "PR." not in mz and "canvas." not in mz, [l for l in mz.split("\n") if "MZ.tg" in l or "PR." in l or "canvas." in l]
+tab = rep(tab, "Colour, width, opacity and line style come from Tracking → Network, so it matches the network there.", "Colour, width, opacity and line style come from the Tracker tab\\'s lines, so they match.")
+gfxg = rep(gfxgroup, "ch(gfxKey(id), label, 'on',", "ch(gfxKey(id), label, /^(mosaic|panels|pnet)$/.test(id) ? 'off' : 'on',   /* [gallery] these three came later: off, so older pages look as before */")
 dm = rep(d['dm_group'], "[['kick', 'On kicks'], ['cut', 'On camera cuts'], ['always', 'Always'], ['hand', 'By hand (M)']]", "[['kick', 'On kicks'], ['cut', 'On glitch cuts'], ['always', 'Always'], ['hand', 'By hand (8)']]")
 dm = re.sub(r"(\{ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion, melting into the next shot\.)[^']*'",
             r"\1 Best with motion. Kicks come from a trigger whose reaction is Glitch kick; the Datamosh pad (8) moshes by hand.'", dm)
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
-             ('GFXGROUP', indent(d['gfxgroup'])), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
+             ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:
     t = t.replace('/*@@' + k + '@@*/', v)
 assert '@@' not in t

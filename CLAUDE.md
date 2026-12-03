@@ -56,7 +56,8 @@ The README explains the project for humans; this file is the working context.
     and moshes recorded (`gl:cut` with seed/feat, `gl:mosh`) and, when rendering a take with cuts, taken only from
     it (`C.render.take`). Pads 1–8 feature a look per cut (G.feature/G.after); reactions gx-cut, gx-kick, gx-mosh;
     event gx-hit. Drawn by a WebGL2 overlay right after each experiment frame (the rAF callback that ticks the
-    panel). Mosaic & panels not ported.
+    panel). Mosaic & panels ported too (FS_MZ, mzPass; keys gx_mz…; drawn before the cut), its three Effects switches
+    off by default so older pages look the same; the network's lines take the Tracker tab's line settings (tk_linkw…).
     Pages that pass `grid: true` to createPanel (Gradient) also get Spectrogram's Grid repeater, ported the same way
     (FS_GRID, GRID_TAB, GR logic, gridPass; keys gx_gr…): a Grid tab before Glitch, a Grid pad (key B unless used),
     reactions gx-gridin / gx-gridshuffle; Glitch kick also kicks it. [gallery] addition: Squeeze spread (gx_grsqspread, default 1:
