@@ -73,7 +73,11 @@ The README explains the project for humans; this file is the working context.
   - The floating bar (2026-12-02, [dock] in bundle.js/.css) sits top left: Gallery link and version menu (gallery.js `nav`,
     reads experiments.json), readout, Pause, Record, Canvas, then Macros and Pads switches (keys M, P unless the page uses
     them). Bar items without an icon (words) are pads: a square grid over the picture, bottom centre, with the macro knobs
-    above it (`.ctl-dock`). `pad: true/false` on an item forces it. Which parts show is saved (store `dock`).
+    above it (`.ctl-dock`). Pads are outlines with a shadow (no box behind). `pad: true/false` on an item forces it.
+    Which parts show is saved (store `dock`).
+    The panel and its rail are one block fixed to the right edge, full height (desktop). render.js tells the page the
+    window is only what they leave (innerWidth = SIZE.dw, `syncDock`, re-run on open/close/widen), so nothing is drawn
+    under the panel; on phones the panel is a sheet over the full-window picture as before.
     Sound tab (audio.js): a scrub bar with the file's waveform; a frequency view with the three hit bands (Bass hit,
     Snare hit, Hi-hat) drawn on it, dragged to set From / To (knobs snd_k_lo/_hi etc., a 0..1 position on a log scale of
     20 Hz..16 kHz) and Threshold (snd_k_thr). A hit = the band's level (top 24 dB, auto-levelled) rising across its

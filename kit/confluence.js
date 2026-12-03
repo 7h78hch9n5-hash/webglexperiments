@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build c1c653529f). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build ee8756c859). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -1712,8 +1712,8 @@ function createPanel(spec) {
     (opt.mount || document.body).appendChild(barEl);
     (opt.mount || document.body).appendChild(dockEl);
     /* the dock is centred in what the side panel leaves of the window; the bar sits top left */
-    const place = () => { const v = (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth + 26 : 0)(root.querySelector('.cs-rail'))) : 0) + 'px'; barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
-    new MutationObserver(place).observe(root, { attributes: true, attributeFilter: ['class'] });
+    const place = () => { const v = (document.documentElement.clientWidth >= 820 ? (root.classList.contains('ctl-hidden') ? 0 : root.offsetWidth) + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth : 0)(root.querySelector('.cs-rail'))) : 0) + 'px';   /* [dock] the panel and its rail sit at the right edge */ barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
+    new MutationObserver(() => { place(); setTimeout(place, 260); }).observe(root, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', place); place();
   }
   if (opt.actions && opt.actions.length) {
@@ -3619,7 +3619,7 @@ window.Confluence = { createPanel: window.createPanel };
 
     var shown = 0, last = performance.now();
     // [surface] the panel floats with a margin and its tab rail beside it: count those too
-    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
+    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth : 0); }
     panel.inset = function () {
       var now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
       last = now;
@@ -3697,7 +3697,7 @@ window.Confluence = { createPanel: window.createPanel };
       var cv = null, area = 0;
       document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
       var r = cv ? cv.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
-      var w = r.width, h = r.height, wide = window.innerWidth >= 820, pr = panel.element.getBoundingClientRect();
+      var w = r.width, h = r.height, wide = document.documentElement.clientWidth >= 820, pr = panel.element.getBoundingClientRect();
       if (wide && panel.isOpen() && pr.left > r.left + 240 && pr.left < r.left + r.width) w = pr.left - r.left;   // what the panel leaves
       if (!wide) h = h * 0.42;                                                                                   // above the sheet on a phone
       var k = r.width / Math.max(1, window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
@@ -3819,7 +3819,24 @@ window.Confluence = { createPanel: window.createPanel };
   var dOW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
   var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
 
-  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0 };   // output pixels, pixel ratio, size the page is told
+  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0 };   // output pixels, pixel ratio, size the page is told
+  /* [dock] The panel and its rail are fixed to the right edge of the window, full height. With the canvas at Window size,
+     the page is told the window is only what they leave (innerWidth = that width) and its canvas sits there, so nothing is
+     drawn under the panel. On a phone (under 820 px) the panel is a sheet over the picture and the window is the window. */
+  function dockW() {                                   // how much of the window's right side the panel and rail take
+    if (!panelRef || realIW() < 820) return 0;
+    var root = panelRef.__root, rail = root && root.querySelector('.cs-rail');
+    var rw = rail && getComputedStyle(rail).position === 'absolute' ? dOW.get.call(rail) : 0;
+    return (panelRef.isOpen() ? dOW.get.call(root) : 0) + rw;
+  }
+  function syncDock() {
+    if (CLEAN || RENDER) return;
+    var on = !SIZE.on && !!panelRef && realIW() >= 820, dw = on ? Math.max(200, realIW() - dockW()) : 0;
+    if (on === SIZE.dock && dw === SIZE.dw) return;
+    SIZE.dock = on; SIZE.dw = dw;
+    layout();
+    W.dispatchEvent(new Event('resize'));
+  }
   // Same look: drawn as on a screen whose short side is 1080, with more pixels (4K = 2 × in each direction).
   // More detail: drawn at the full size, one pixel each.
   function lookOf(look) {
@@ -3832,6 +3849,8 @@ window.Confluence = { createPanel: window.createPanel };
       SIZE.on = true; SIZE.w = even(w); SIZE.h = even(h);
       lookOf(look);
     }
+    SIZE.dock = false; SIZE.dw = -1;
+    if (!SIZE.on) syncDock();
     layout();
     W.dispatchEvent(new Event('resize'));
   }
@@ -3844,7 +3863,7 @@ window.Confluence = { createPanel: window.createPanel };
   }
   if (!CLEAN) {
     try {
-      Object.defineProperty(W, 'innerWidth', { configurable: true, get: function () { return SIZE.on ? SIZE.lw : realIW(); } });
+      Object.defineProperty(W, 'innerWidth', { configurable: true, get: function () { return SIZE.on ? SIZE.lw : SIZE.dock ? SIZE.dw : realIW(); } });
       Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH(); } });
       Object.defineProperty(W, 'devicePixelRatio', { configurable: true, get: function () { return SIZE.on ? SIZE.k : realDPR(); } });
     } catch (e) { console.warn('Render: cannot set the canvas size in this browser', e); }
@@ -3899,31 +3918,32 @@ window.Confluence = { createPanel: window.createPanel };
   var styledList = [];
   function layout() {
     var c = findCanvas();
-    var want = c && SIZE.on ? [c].concat(findLayers(c)) : [];
+    var want = c && (SIZE.on || SIZE.dock) ? [c].concat(findLayers(c)) : [];
     styledList.forEach(function (x) { if (want.indexOf(x) === -1) unstyle(x); });
     styledList = want;
     mainCanvas = c;
     if (!want.length) return;
     var m = RENDER ? 0 : 24;
-    var pw = 0;
-    if (!RENDER && panelRef && panelRef.isOpen() && realIW() >= 820) pw = dOW.get.call(panelRef.__root);
+    var pw = RENDER ? 0 : dockW();
     var aw = realIW() - pw - 2 * m, ah = realIH() - 2 * m;
     var s = Math.min(aw / SIZE.lw, ah / SIZE.lh, 1);
     var x = m + (aw - SIZE.lw * s) / 2, y = m + (ah - SIZE.lh * s) / 2;
+    var LW = SIZE.lw, LH = SIZE.lh;
+    if (!SIZE.on) { s = 1; x = 0; y = 0; LW = SIZE.dw; LH = realIH(); }   // [dock] the window beside the panel, as it is
     SIZE.x = x; SIZE.y = y; SIZE.s = s;
     want.forEach(function (el, i) {
       if (!el.__cfxStyled) { el.__cfxStyle = el.getAttribute('style'); el.__cfxStyled = true; }
       var set = function (p, v) { el.style.setProperty(p, v, 'important'); };
       set('position', 'fixed'); set('inset', 'auto'); set('left', x + 'px'); set('top', y + 'px'); set('right', 'auto'); set('bottom', 'auto');
-      set('width', SIZE.lw + 'px'); set('height', SIZE.lh + 'px'); set('max-width', 'none'); set('max-height', 'none'); set('margin', '0');
-      set('transform', 'scale(' + s + ')'); set('transform-origin', '0 0');
-      set('box-shadow', RENDER || i ? 'none' : '0 0 0 ' + (1 / s) + 'px var(--ctl-line, rgba(255,255,255,.14))');
+      set('width', LW + 'px'); set('height', LH + 'px'); set('max-width', 'none'); set('max-height', 'none'); set('margin', '0');
+      set('transform', s === 1 ? 'none' : 'scale(' + s + ')'); set('transform-origin', '0 0');
+      set('box-shadow', RENDER || i || !SIZE.on ? 'none' : '0 0 0 ' + (1 / s) + 'px var(--ctl-line, rgba(255,255,255,.14))');
       // The page works in the size it was told: its canvases sit at 0,0 at that size.
-      el.getBoundingClientRect = function () { return new DOMRect(0, 0, SIZE.lw, SIZE.lh); };
+      el.getBoundingClientRect = function () { return new DOMRect(0, 0, LW, LH); };
     });
   }
   if (!CLEAN) {
-    W.addEventListener('resize', function (e) { if (e.isTrusted) layout(); });
+    W.addEventListener('resize', function (e) { if (e.isTrusted) { SIZE.dw = -1; syncDock(); layout(); } });
     var mo = new MutationObserver(function (list) {
       for (var i = 0; i < list.length; i++) for (var j = 0; j < list[i].addedNodes.length; j++) {
         var n = list[i].addedNodes[j];
@@ -4092,16 +4112,20 @@ window.Confluence = { createPanel: window.createPanel };
     if (!CLEAN) {
       var realRect = Element.prototype.getBoundingClientRect;
       root.getBoundingClientRect = function () {
-        if (SIZE.on && !calledByKit()) return new DOMRect(W.innerWidth, 0, 0, W.innerHeight);
+        if ((SIZE.on || SIZE.dock) && !calledByKit()) return new DOMRect(W.innerWidth, 0, 0, W.innerHeight);
         return realRect.call(root);
       };
       ['offsetWidth', 'clientWidth'].forEach(function (prop) {
         var d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop) || Object.getOwnPropertyDescriptor(Element.prototype, prop);
-        Object.defineProperty(root, prop, { configurable: true, get: function () { return SIZE.on && !calledByKit() ? 0 : d.get.call(root); } });
+        Object.defineProperty(root, prop, { configurable: true, get: function () { return (SIZE.on || SIZE.dock) && !calledByKit() ? 0 : d.get.call(root); } });
       });
     }
     var inset = panel.inset;
-    if (inset) panel.inset = function () { var v = inset.call(panel); return SIZE.on ? 0 : v; };
+    if (inset) panel.inset = function () { var v = inset.call(panel); return SIZE.on || SIZE.dock ? 0 : v; };
+    if (!CLEAN && !RENDER) {                             // [dock] opening, closing or widening the panel changes the window
+      new MutationObserver(function () { syncDock(); realST(syncDock, 260); }).observe(root, { attributes: true, attributeFilter: ['class'] });
+      syncDock();
+    }
     panel.__actions = actions; panel.__labels = labels;
 
     var tick = panel.tick;

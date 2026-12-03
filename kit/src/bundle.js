@@ -1711,8 +1711,8 @@ function createPanel(spec) {
     (opt.mount || document.body).appendChild(barEl);
     (opt.mount || document.body).appendChild(dockEl);
     /* the dock is centred in what the side panel leaves of the window; the bar sits top left */
-    const place = () => { const v = (window.innerWidth >= 820 && !root.classList.contains('ctl-hidden') ? root.offsetWidth + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth + 26 : 0)(root.querySelector('.cs-rail'))) : 0) + 'px'; barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
-    new MutationObserver(place).observe(root, { attributes: true, attributeFilter: ['class'] });
+    const place = () => { const v = (document.documentElement.clientWidth >= 820 ? (root.classList.contains('ctl-hidden') ? 0 : root.offsetWidth) + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth : 0)(root.querySelector('.cs-rail'))) : 0) + 'px';   /* [dock] the panel and its rail sit at the right edge */ barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
+    new MutationObserver(() => { place(); setTimeout(place, 260); }).observe(root, { attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', place); place();
   }
   if (opt.actions && opt.actions.length) {

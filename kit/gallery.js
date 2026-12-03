@@ -44,7 +44,7 @@
 
     var shown = 0, last = performance.now();
     // [surface] the panel floats with a margin and its tab rail beside it: count those too
-    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth + 26 : 0); }
+    function railed(el) { var t = el.querySelector('.cs-rail'); return el.offsetWidth + (t && getComputedStyle(t).position === 'absolute' ? t.offsetWidth : 0); }
     panel.inset = function () {
       var now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
       last = now;
@@ -122,7 +122,7 @@
       var cv = null, area = 0;
       document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
       var r = cv ? cv.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
-      var w = r.width, h = r.height, wide = window.innerWidth >= 820, pr = panel.element.getBoundingClientRect();
+      var w = r.width, h = r.height, wide = document.documentElement.clientWidth >= 820, pr = panel.element.getBoundingClientRect();
       if (wide && panel.isOpen() && pr.left > r.left + 240 && pr.left < r.left + r.width) w = pr.left - r.left;   // what the panel leaves
       if (!wide) h = h * 0.42;                                                                                   // above the sheet on a phone
       var k = r.width / Math.max(1, window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;

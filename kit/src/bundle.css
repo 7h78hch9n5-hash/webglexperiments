@@ -1506,3 +1506,29 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   .ctl-bar .ctl-bar-back { padding: 7px 6px; font-size: 0; gap: 0; } .ctl-bar .ctl-bar-back svg { width: 16px; height: 16px; } }
 .ctl-bar .ctl-bar-ver::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 6px; border: solid currentColor; border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); opacity: .6; }
 @media (prefers-reduced-motion: reduce) { .ctl-dock { transition: none; } .ctl-pad.ctl-hit { animation: none; } }
+
+/* ---- [dock] the panel and its rail are one block fixed to the right edge, full height (the picture is drawn only in
+   what they leave: kit/render.js). Closed, the card slides out and the rail stays at the edge ---- */
+@media (min-width: 820px) {
+  .ctl-panel { top: 0; right: 0; bottom: 0; border-radius: 0; box-shadow: none; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+  .ctl-panel.ctl-hidden { transform: translateX(100%); box-shadow: none; }
+  .ctl-panel::after, .ctl-panel .cs-rail::after { display: none; }
+  .ctl-panel .cs-rail { left: -56px; border-radius: 0; box-shadow: inset -1px 0 0 rgba(255,255,255,.06); }
+  .ctl-panel.cs-wide .cs-rail { left: -150px; }
+}
+
+/* ---- [dock] pads: outlines over the picture, no box behind them; a soft shadow keeps them readable on light pictures ---- */
+.ctl-pads { background: none; box-shadow: none; padding: 0; gap: 12px; grid-template-columns: repeat(var(--pad-cols, 4), 96px); overflow: visible; }
+.ctl-pad { width: 96px; height: 96px; padding: 10px 10px 9px 11px; border-radius: 16px; background: transparent; color: #fff;
+  border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 0 0 1px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.28), 0 2px 10px rgba(0,0,0,.25);
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-shadow: 0 0 4px rgba(0,0,0,.75), 0 1px 2px rgba(0,0,0,.6); }
+.ctl-pad small { color: #fff; font-size: 12px; font-weight: 600; font-family: var(--ctl-font); }
+.ctl-pad:hover { background: rgba(255,255,255,.08); }
+.ctl-pad:active { background: rgba(255,255,255,.18); }
+.ctl-pad[aria-pressed="true"] { background: rgba(255,255,255,.16); color: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.28), inset 0 0 0 1px rgba(0,0,0,.28), 0 2px 10px rgba(0,0,0,.25); }
+.ctl-pad[aria-pressed="true"]::after { top: 12px; right: 12px; width: 7px; height: 7px; background: #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+@keyframes ctl-pad-hit { 0% { background: rgba(255,255,255,.55); } 100% { background: transparent; } }
+.ctl-dock .ctl-mstrip { background: none; box-shadow: none; padding: 0 0 4px; color: #fff; filter: drop-shadow(0 0 3px rgba(0,0,0,.7)); }
+.ctl-dock .ctl-mstrip .ctl-klbl { color: #fff; font-weight: 600; }
+.ctl-dock .ctl-mnone { color: #fff; text-shadow: 0 0 4px rgba(0,0,0,.8); }
+@media (max-width: 819px) { .ctl-pads { gap: 8px; grid-template-columns: repeat(min(var(--pad-cols, 4), 4), 72px); } .ctl-pad { width: 72px; height: 72px; padding: 7px 7px 6px 8px; font-size: 10.5px; } }
