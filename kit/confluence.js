@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 0fe32ccf10). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build b44c57715c). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5175,6 +5175,54 @@ window.Confluence = { createPanel: window.createPanel };
     vec3 c=(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.)?bg(uv,orig):texture(t0,uv).rgb;
     o=vec4(mix(orig,c,G2.w),1.);
   }`;
+  // [gallery] Strips: the Grid's second style. Uneven vertical bands, a share of them nudged and smeared (a line of the
+  // picture stretched across the band), see-through and soft-edged, plus a few loose blocks and fine streak lines.
+  const FS_STRIPS = '#version 300 es\nprecision highp float;\nuniform sampler2D t0; uniform vec2 uRes;\n' +
+    'uniform vec4 S0;   // strips across, width variety, seed, share affected\n' +
+    'uniform vec4 S1;   // shift up/down, shift sideways (shares of the picture), stretch, direction (0 sideways, 1 up/down, 2 mixed)\n' +
+    'uniform vec4 S2;   // opacity, soft edges, blocks, lines\n' +
+    'uniform vec4 S3;   // clock, drift, mix, unfold\n' +
+    'uniform float uBlur;\nout vec4 o;\n' + HB +
+    'vec3 smp(vec2 uv, vec2 dir){ vec3 c=vec3(0.); for(int i=0;i<7;i++){ c+=texture(t0,clamp(uv+dir*(float(i)/6.-0.5),0.,1.)).rgb; } return c/7.; }\n' +
+    // one piece (a strip or a block): its own shift, smear and opacity
+    'vec4 piece(vec2 px, vec2 id, vec2 lo, vec2 hi){\n' +
+    '  float h1=hb(id+S0.z), h2=hb(id*1.7+S0.z+3.1), h3=hb(id*2.3+S0.z+7.7), h4=hb(id*3.1+S0.z+11.3);\n' +
+    '  float u=S3.w;\n' +
+    '  vec2 sz=hi-lo, f=(px-lo)/sz;\n' +
+    '  vec2 d=vec2((h2-0.5)*2.*S1.y, (h1-0.5)*2.*S1.x)*u;\n' +
+    '  d+=vec2(0.3*S1.y, S1.x)*S3.y*u*sin(S3.x*(0.4+h3)+h4*6.283);\n' +
+    '  vec2 uv=px+d;\n' +
+    '  bool side=S1.w<0.5||(S1.w>1.5&&h3<0.6);\n' +
+    '  float st=S1.z*u*(0.6+0.4*h4);\n' +
+    '  vec2 a=lo+sz*vec2(h3,h4)+d;                        // the line that is stretched across the piece\n' +
+    '  if(side) uv.x=mix(uv.x,a.x,st); else uv.y=mix(uv.y,a.y,st);\n' +
+    '  vec2 bl=(side?vec2(sz.x,0.):vec2(0.,sz.y))*uBlur*u*0.6;\n' +
+    '  vec3 c=smp(uv,bl);\n' +
+    '  vec2 e=min(f,1.-f)*sz*uRes;                         // distance to the edge, in pixels\n' +
+    '  float soft=S2.y*min(sz.x*uRes.x,sz.y*uRes.y)*0.5+0.5;\n' +
+    '  float al=S2.x*mix(0.55,1.,h2)*smoothstep(0.,soft,min(e.x,e.y));\n' +
+    '  return vec4(c,al);\n' +
+    '}\n' +
+    'void main(){\n' +
+    '  vec2 px=gl_FragCoord.xy/uRes; vec3 orig=texture(t0,px).rgb; vec3 col=orig;\n' +
+    '  float n=max(S0.x,1.), j=S0.y*0.45, x=px.x*n, i0=floor(x);\n' +
+    '  float e0=i0+(hb(vec2(i0,1.)+S0.z)-0.5)*j*(i0>0.?1.:0.), e1=i0+1.+(hb(vec2(i0+1.,1.)+S0.z)-0.5)*j*(i0+1.<n?1.:0.);\n' +
+    '  float bi=i0, lo=e0, hi=e1;\n' +
+    '  if(x<e0){ bi=i0-1.; hi=e0; lo=i0-1.+(hb(vec2(i0-1.,1.)+S0.z)-0.5)*j*(i0-1.>0.?1.:0.); }\n' +
+    '  else if(x>e1){ bi=i0+1.; lo=e1; hi=i0+2.+(hb(vec2(i0+2.,1.)+S0.z)-0.5)*j*(i0+2.<n?1.:0.); }\n' +
+    '  float k=1.; if(hb(vec2(bi,2.)+S0.z)<S0.y*0.6) k=2.+floor(hb(vec2(bi,3.)+S0.z)*4.);   // some bands split into slivers\n' +
+    '  float sub=floor((x-lo)/(hi-lo)*k); float l2=lo+(hi-lo)*sub/k, h2=lo+(hi-lo)*(sub+1.)/k;\n' +
+    '  vec2 id=vec2(bi,sub);\n' +
+    '  if(hb(id*0.71+S0.z+5.)<S0.w){ vec4 p=piece(px,id,vec2(l2/n,0.),vec2(h2/n,1.)); col=mix(col,p.rgb,p.a); }\n' +
+    '  for(int b=0;b<8;b++){ if(float(b)>=S2.z) break;      // loose blocks on top\n' +
+    '    vec2 q=vec2(float(b)*7.31,9.2)+S0.z; vec2 c=vec2(hb(q),hb(q+1.3)), sz=vec2(0.08+0.32*hb(q+2.1),0.06+0.3*hb(q+3.7));\n' +
+    '    vec2 lo2=c-sz*0.5, hi2=c+sz*0.5;\n' +
+    '    if(all(greaterThan(px,lo2))&&all(lessThan(px,hi2))){ vec4 p=piece(px,vec2(40.+float(b),7.),lo2,hi2); col=mix(col,p.rgb,p.a); }\n' +
+    '  }\n' +
+    '  float ln=hb(vec2(floor(gl_FragCoord.y),S0.z))-0.5;   // fine streak lines, row by row\n' +
+    '  col*=1.+ln*S2.w*0.35*S3.w;\n' +
+    '  o=vec4(mix(orig,col,S3.z),1.);\n' +
+    '}';
   const FS_COPY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex; uniform vec2 uRes; out vec4 o;\nvoid main(){ o=texture(uTex,gl_FragCoord.xy/uRes); }';
 
   /* ------------------------------------------------ playing: pads, keys, takes */
@@ -5468,6 +5516,23 @@ window.Confluence = { createPanel: window.createPanel };
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return out;
   }
+  function stripsPass(eg, src, out) {                             // [gallery] the Strips style, with the grid's Shows / In and out / Mix
+    const gl = eg.gl, w = eg.w, h = eg.h, p = eg.P.strips;
+    const env = P.gx_grwhen === 'always' ? 1 : GR.env, tr = P.gx_grtrans;
+    const e = tr === 'cut' ? (env > 0.5 ? 1 : 0) : env * env * (3 - 2 * env);
+    const u = tr === 'fade' || tr === 'cut' ? 1 : e;
+    const mixA = P.gx_gramt * (tr === 'fade' || tr === 'cut' ? e : 1);
+    gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, w, h); gl.bindVertexArray(eg.vao);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(p.u.t0, 0);
+    gl.uniform2f(p.u.uRes, w, h);
+    gl.uniform4f(p.u.S0, Math.round(P.gx_gsn), P.gx_gsvar, GR.seed, P.gx_gsshare);
+    gl.uniform4f(p.u.S1, P.gx_gsdy, P.gx_gsdx, P.gx_gsstretch, { side: 0, up: 1, mixed: 2 }[P.gx_gsdir] || 0);
+    gl.uniform4f(p.u.S2, P.gx_gsalpha, P.gx_gssoft, Math.round(P.gx_gsblocks), P.gx_gslines);
+    gl.uniform4f(p.u.S3, GS.grT || 0, P.gx_gsdrift, mixA, u);
+    gl.uniform1f(p.u.uBlur, P.gx_gsblur);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return out;
+  }
 
   /* ------------------------------------------------ the layer */
   let eng = null, failed = false, lastT = 0, holdLive = false;
@@ -5500,7 +5565,7 @@ window.Confluence = { createPanel: window.createPanel };
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, strips: GRID ? prog(FS_STRIPS, 'strips') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
   }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -5586,7 +5651,7 @@ window.Confluence = { createPanel: window.createPanel };
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src0);
     let src = dmPass(paused ? 0 : rawDt);
-    if (GRon) src = gridPass(eng, src, eng.grd);
+    if (GRon) src = P.gx_grstyle === 'strips' ? stripsPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd);
     if (!GQ) {
       pass(eng, eng.P.copy, null, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h); });
     } else {
@@ -5892,6 +5957,34 @@ window.Confluence = { createPanel: window.createPanel };
       sl('gx_grkick', 'Kick surge', 0, 4, 0.01, 0, offOr(times), 'Each kick speeds the drift up for a moment.'),
     ] },
   ] };
+  // [gallery] the Strips style: a Style choice under the switch, its own group, and the Cells-only groups hidden while it is on
+  {
+    const S = { gx_grstyle: 'strips' }, Cc = { gx_grstyle: 'cells' };
+    const rows0 = GRID_TAB.groups[0].rows, at = rows0.findIndex((r) => r.k === 'gx_gron') + 1;
+    rows0.splice(at, 0, ch('gx_grstyle', 'Style', 'cells', [['cells', 'Cells'], ['strips', 'Strips']], 'Cells: the picture cut into a grid, each cell shifted, squeezed or turned (Spectrogram\'s grid). Strips: uneven vertical bands, some nudged and smeared into streaks, see-through and soft at the edges.'));
+    ['gx_grcols', 'gx_grrowsmode', 'gx_grcellar', 'gx_grrows', 'gx_grstagger', 'gx_grgap'].forEach((k) => { const r = rows0.find((x) => x.k === k); if (r) r.when = Object.assign({}, r.when, Cc); });
+    GRID_TAB.groups.forEach((g, i) => { if (i > 0) g.rows.forEach((r) => { if (r.type !== 'note' || r.when) r.when = Object.assign({}, r.when, Cc); else r.when = Cc; }); });
+    const pc = (v) => Math.round(v * 100) + '%';
+    GRID_TAB.groups.splice(1, 0, { name: 'Strips', rows: [
+      { type: 'note', text: 'Uneven vertical bands over the picture. A share of them are nudged and smeared: one line of the picture stretched across the band, so it turns to streaks. Reshuffle (or Each time: A new layout) deals new bands.', when: S },
+      sl('gx_gsn', 'Strips across', 2, 40, 1, 9, (v) => Math.round(v) + '', 'About how many bands across the picture, before the thin slivers.', { when: S }),
+      sl('gx_gsvar', 'Width variety', 0, 1, 0.01, 0.7, offOr(pc), 'Off: even bands. Up: uneven widths, and some bands split into thin slivers.', { when: S }),
+      sl('gx_gsshare', 'Share affected', 0, 1, 0.01, 0.6, pc, 'How many of the bands are touched. The rest show the picture as it is.', { when: S }),
+      sl('gx_gsdy', 'Shift up / down', 0, 0.2, 0.001, 0.03, (v) => (v * 100).toFixed(1) + '%', 'How far each band slides up or down, as a share of the picture. Small amounts double the picture slightly out of step.', { when: S }),
+      sl('gx_gsdx', 'Shift sideways', 0, 0.2, 0.001, 0.01, (v) => (v * 100).toFixed(1) + '%', '', { when: S }),
+      sl('gx_gsstretch', 'Stretch', 0, 1, 0.01, 0.85, offOr(pc), 'How far one line of the picture is pulled across the band. Full: pure streaks.', { when: S }),
+      ch('gx_gsdir', 'Stretch way', 'side', [['side', 'Sideways'], ['up', 'Up and down'], ['mixed', 'Mixed']], 'Sideways: horizontal streaks. Up and down: vertical streaks. Mixed: some of each.'),
+      sl('gx_gsblur', 'Blur', 0, 1, 0.01, 0.3, offOr(pc), 'Softens each smeared band along its streaks.', { when: S }),
+      sl('gx_gsalpha', 'Opacity', 0, 1, 0.01, 0.75, pc, 'How solid the bands are over the picture. Each band varies a little below this.', { when: S }),
+      sl('gx_gssoft', 'Soft edges', 0, 1, 0.01, 0.25, offOr(pc), 'Fades each band in from its edges instead of a hard cut.', { when: S }),
+      sl('gx_gsblocks', 'Blocks', 0, 8, 1, 3, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: S, lfo: false }),
+      sl('gx_gslines', 'Lines', 0, 1, 0.01, 0.3, offOr(pc), 'Fine streak lines across the whole effect, row by row.', { when: S }),
+      sl('gx_gsdrift', 'Drift', 0, 1, 0.01, 0.1, offOr(pc), 'The bands slowly slide around their place, at the Motion speed.', { when: S }),
+    ] });
+    const gd = GRID_TAB.groups.find((g) => g.name === 'Strips'); gd.rows.find((r) => r.k === 'gx_gsdir').when = S;
+    const mo = GRID_TAB.groups.find((g) => g.name === 'Motion');
+    if (mo) mo.rows.forEach((r) => { if (r.k === 'gx_grspeed') r.when = {}; });   // Drift runs on it, so Speed shows in both styles
+  }
 
   /* ------------------------------------------------ the panel */
   const create = C.createPanel;

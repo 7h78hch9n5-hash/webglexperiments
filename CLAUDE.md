@@ -57,7 +57,10 @@ The README explains the project for humans; this file is the working context.
     Pages that pass `grid: true` to createPanel (Gradient) also get Spectrogram's Grid repeater, ported the same way
     (FS_GRID, GRID_TAB, GR logic, gridPass; keys gx_gr…): a Grid tab before Glitch, a Grid pad (key B unless used),
     reactions gx-gridin / gx-gridshuffle; Glitch kick also kicks it. [gallery] addition: Squeeze spread (gx_grsqspread, default 1:
-    no squeeze in the middle, growing to twice at the edges; 0 = Spectrogram's even squeeze). Its "Jumps with kicks" clocks are dropped (steady).
+    no squeeze in the middle, growing to twice at the edges; 0 = Spectrogram's even squeeze).
+    Also [gallery]: Grid › Style Cells | Strips (gx_grstyle). Strips = template-only FS_STRIPS/stripsPass (keys gx_gs…): uneven
+    vertical bands (some split into slivers), a share nudged and smeared (a line stretched across the band), see-through,
+    soft edges, loose blocks, streak lines. Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
