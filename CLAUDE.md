@@ -54,6 +54,10 @@ The README explains the project for humans; this file is the working context.
     it (`C.render.take`). Pads 1–8 feature a look per cut (G.feature/G.after); reactions gx-cut, gx-kick, gx-mosh;
     event gx-hit. Drawn by a WebGL2 overlay right after each experiment frame (the rAF callback that ticks the
     panel). Mosaic & panels not ported.
+    Pages that pass `grid: true` to createPanel (Gradient) also get Spectrogram's Grid repeater, ported the same way
+    (FS_GRID, GRID_TAB, GR logic, gridPass; keys gx_gr…): a Grid tab before Glitch, a Grid pad (key B unless used),
+    reactions gx-gridin / gx-gridshuffle; Glitch kick also kicks it. Its "Jumps with kicks" clocks are dropped (steady).
+    Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window

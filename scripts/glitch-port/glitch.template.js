@@ -16,11 +16,15 @@
      trigger reactions ("Glitch kick" stands in for Spectrogram's kicks: Cuts come → On kicks).
      Glitch → On keeps it cutting all the time, as in Spectrogram.
      Takes: each cut is recorded with its seed (and each mosh), so a render shows exactly the cuts played.
+     Grid (only on pages that ask with createPanel({ grid: true })): Spectrogram's Grid repeater, its own tab
+     (keys gx_gr…), a Grid switch on the bar (B), and Grid in as a trigger reaction. Glitch kick also kicks it.
+     Spectrogram's "Jumps with kicks" clocks aren't brought across (the grid runs on a steady clock here).
 
    HOW IT DRAWS
      A WebGL2 canvas over the experiment's own. Straight after each experiment frame (the frame callback
      that ticks the panel), while the glitch or a mosh is running: the finished picture is copied in,
-     moshed if a mosh runs, then drawn through FS_GLITCH with the held frame. Part of renders.
+     moshed if a mosh runs, cut into the grid if it is in, then drawn through FS_GLITCH with the held frame.
+     Part of renders.
    ======================================================================================= */
 (function () {
   'use strict';
@@ -75,6 +79,7 @@
     '  o=vec4(clamp(m,0.,1.),1.); }';
   const FS_MIXT = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB; uniform vec2 uRes; uniform float uK; out vec4 o;\n' +
     'void main(){ vec2 uv=gl_FragCoord.xy/uRes; o=vec4(mix(texture(uA,uv).rgb,texture(uB,uv).rgb,uK),1.); }';
+/*@@FS_GRID@@*/
   const FS_COPY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex; uniform vec2 uRes; out vec4 o;\nvoid main(){ o=texture(uTex,gl_FragCoord.xy/uRes); }';
 
   /* ------------------------------------------------ playing: pads, keys, takes */
@@ -160,7 +165,25 @@
     const per = 1 / Math.min(Math.max(+P.gx_glrate || 11, 0.5), 60);
     G.until = Math.max(G.until, G.now() + (Math.max(1, Math.round(+P.gx_glkickn || 3)) + 1 + (+P.gx_glkicktail || 0) * 8) * per * 1000);
     dmKick();
+    if (GRID) { GS.kAge = 0; gridKick(); }
   }
+
+  /* ------------------------------------------------ from Spectrogram: the grid repeater */
+  let GRID = false;
+  const GS = { kAge: 99 };                                         // the grid's clocks, and the age of the last kick
+/*@@GRIDLOGIC@@*/
+  function gridClocks(dt) {                                       // as Spectrogram's, on a steady clock
+    GS.kAge += dt;
+    const eL = GS.kAge < 0.03 ? GS.kAge / 0.03 : Math.exp(-(GS.kAge - 0.03) / 0.35);   // the kick surge
+    GS.grT = (GS.grT || 0) + dt * P.gx_grspeed * (1 + P.gx_grkick * eL) * 3;
+    GS.grWT = (GS.grWT || 0) + dt * P.gx_grwspeed * (P.gx_grwkick > 0 ? 1 + P.gx_grwkick * eL : 1);
+    const sck = dt * P.gx_grscspeed * (1 + P.gx_grsckick * eL);
+    if (P.gx_grscroll === 'rows' || P.gx_grscroll === 'both') GS.grSR = (GS.grSR || 0) + sck;
+    if (P.gx_grscroll === 'cols' || P.gx_grscroll === 'both') GS.grSC = (GS.grSC || 0) + sck * 0.7;
+    GS.grBT = (GS.grBT || 0) + dt * P.gx_grbrate;
+    GS.grSW = (GS.grSW || 0) + dt * P.gx_grswspeed * (1 + P.gx_grswkick * eL);
+  }
+/*@@GRIDPASS@@*/
 
   /* ------------------------------------------------ the layer */
   let eng = null, failed = false, lastT = 0, holdLive = false;
@@ -193,7 +216,7 @@
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
   }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -207,9 +230,9 @@
   }
   function alloc(e, w, h, B) {
     const gl = e.gl;
-    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
+    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
     const bw = Math.ceil(w / B), bh = Math.ceil(h / B);
-    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h);
+    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h); e.grd = GRID ? tex(gl, w, h) : null;
     e.lc = tex(gl, bw, bh, true); e.lp = tex(gl, bw, bh, true); e.fl = tex(gl, bw, bh, true);
     e.w = w; e.h = h; e.B = B; e.cv.width = w; e.cv.height = h; e.prevLive = false; holdLive = false;
   }
@@ -267,7 +290,9 @@
     const PR = src0.width / Math.max(1, src0.clientWidth || W.innerWidth);
     const beats = panel.beats ? panel.beats() : t / 500;
     const GQ = Glitch.frame(P, rawDt, beats, src0.width, src0.height, PR, paused);
-    if (!GQ && !DM.active) { if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
+    let GRon = false;
+    if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
+    if (!GQ && !DM.active && !GRon) { if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
     const gl = eng.gl, B = +P.gx_dmblock || 16;
@@ -276,7 +301,8 @@
     gl.bindTexture(gl.TEXTURE_2D, eng.cur);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src0);
-    const src = dmPass(paused ? 0 : rawDt);
+    let src = dmPass(paused ? 0 : rawDt);
+    if (GRon) src = gridPass(eng, src, eng.grd);
     if (!GQ) {
       pass(eng, eng.P.copy, null, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h); });
     } else {
@@ -335,6 +361,7 @@
   /* ------------------------------------------------ from Spectrogram: the controls */
 /*@@DMGROUP@@*/
 /*@@TAB@@*/
+/*@@GRIDTAB@@*/
 
   /* ------------------------------------------------ the panel */
   const create = C.createPanel;
@@ -351,18 +378,25 @@
       sl('gx_tap', 'A tap lasts', 0.05, 4, 0.01, 0.5, (v) => v.toFixed(2) + ' s', 'How long cuts keep coming after a tap. Cuts come as set under Cuts: at the Rate, on the beat or on kicks.', { lfo: false }),
     ] };
     GLITCH_TAB.groups.unshift(PADS);
-    if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([GLITCH_TAB]);
+    GRID = opt.grid === true;
+    if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat(GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]);
     const KEYS = ['gx_tap'];
-    GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); }));
+    (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).forEach((tb) => tb.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); })));
     opt.keep = (opt.keep || []).concat(KEYS);             // presets leave the glitch settings alone
     opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
+    if (GRID) {
+      const gk = used.b ? '' : 'B';
+      opt.bar = opt.bar.concat([{ id: 'gx-grid', label: 'Grid', group: 'Grid', key: gk || undefined, on: () => P.gx_gron === 'on',
+        run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) }]);
+      if (gk) opt.shortcuts = Object.assign({}, opt.shortcuts, { b: { label: 'Grid on / off', run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) } });
+    }
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([
       ['gx-cut', 'Glitch cut', () => { G.feat = 'cut'; G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000); Glitch.fire(); }],
       ['gx-kick', 'Glitch kick', () => glitchKick()],
       ['gx-mosh', 'Datamosh', () => dmTrigger(true)],
-    ]);
+    ].concat(GRID ? [['gx-gridin', 'Grid in', () => gridIn()], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
     panel = create(opt); P = panel.values;
     if (!(RND && RND.rendering)) { const st = D.createElement('style'); st.textContent = CSS; D.head.appendChild(st); }
     const tick = panel.tick;

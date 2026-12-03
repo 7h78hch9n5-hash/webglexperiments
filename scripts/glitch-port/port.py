@@ -39,6 +39,14 @@ helpers = '\n'.join([L[find(r'^function hexRGB\(')-1], L[find(r'^const pct = ')-
 gfxmask = lines(find(r'^function gfxMask\('), find(r'^function gfxMask\(') + 4)
 gfxset = L[find(r'^function gfxSetAll\(')-1]
 gfxgroup = lines(find(r'^const GFX_GROUP = '), find(r'^\] \};', find(r'^const GFX_GROUP = ')))
+# the Grid repeater (pages that ask for it with createPanel({ grid: true }))
+gr0 = find(r'^const FS_GRID = `'); gr1 = find(r'`;\s*$', gr0 + 1)
+fs_grid = lines(gr0, gr1)
+gt0 = find(r'^const GRID_TAB = '); gt1 = find(r'^\] \};', gt0)
+grid_tab = lines(gt0, gt1)
+gs0 = find(r'^const GR = \{'); gp0 = find(r'^function gridPass\('); gp1 = find(r'^\}', gp0 + 1)
+grid_logic = lines(gs0, gp0 - 1)
+grid_pass = lines(gp0, gp1)
 
 # ---- the tab: drop Spectrogram-only groups (Mosaic & panels), and its GFX/DM group references
 tab = tab.replace('    GFX_GROUP,\n    DM_GROUP,\n', '    GFX_GROUP,\n    DM_GROUP,\n')
@@ -57,6 +65,15 @@ def ren(s):
         s = re.sub(r"(?<![\w.'])" + k + r"(?=: )", 'gx_' + k, s)            # { gledge: 0 }
     return s
 engine, tab, dm_group, dm_pass = ren(engine), ren(tab), ren(dm_group), ren(dm_pass)
+grkeys = set(re.findall(r"(?:sl|ch)\('(gr\w+)'", grid_tab)) | set(re.findall(r"k: '(gr\w+)'", grid_tab))
+def gren(s):
+    s = ren(s)                                                              # P.glon in the grid's own code
+    for k in sorted(grkeys, key=len, reverse=True):
+        s = re.sub(r"(?<![\w.])'" + k + r"'", "'gx_" + k + "'", s)
+        s = re.sub(r"(?<=P\.)" + k + r"\b", 'gx_' + k, s)
+        s = re.sub(r"(?<![\w.'])" + k + r"(?=: )", 'gx_' + k, s)
+    return s.replace('S.gr', 'GS.gr')
+grid_tab, grid_logic, grid_pass = gren(grid_tab), gren(grid_logic), gren(grid_pass)
 gfx_glitch = [ren(l) for l in gfx_glitch]
 d = {'fs_glitch': fs_glitch, 'gfx': gfx_glitch, 'engine': engine, 'tab': tab, 'dm_group': dm_group, 'helpers': helpers, 'gfxmask': gfxmask, 'gfxset': gfxset, 'gfxgroup': gfxgroup}
 print('copied: shader', fs_g1 - fs_g0 + 1, 'lines; engine', eng1 - eng0 + 1, '; tab', tab.count('\n'), '; dm', dm_group.count('\n'), '; keys', len(keys), '; gfx entries', len(gfx_glitch))
@@ -81,11 +98,27 @@ eng = rep(eng, "    kick(P) { if (P.gx_glon !== 'on' || P.gx_glsync !== 'kick') 
 indent = lambda s: '\n'.join(('  ' + l if l.strip() else l) for l in s.split('\n'))
 tab = rep(d['tab'], "const GLITCH_TAB = { id: 'glitch', name: 'Glitch', groups: [", "const glReset = (p) => GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k && r.k !== 'gx_tap') p.set(r.k, r.value); if (r.colors) r.colors.forEach((c) => p.set(c.k, c.value)); }));\nconst GLITCH_TAB = { id: 'cfx-glitch', name: 'Glitch', groups: [")
 tab = rep(tab, "document.body.appendChild(inp); return inp;", "(document.body || document.documentElement).appendChild(inp); return inp;   /* [gallery] the kit may load in <head>, before the body */")
+# ---- the grid: Spectrogram's landscape clocks don't exist here (dropped); it draws on this layer's textures
+gtab = re.sub(r"\n    ch\('gx_gr\w*clock', 'Clock', 'steady', CLOCKS, CLOCKTIP\),", '', grid_tab)
+assert "CLOCKS" not in gtab, [l for l in gtab.split("\n") if "CLOCK" in l]
+gtab = rep(gtab, "const GRID_TAB = { id: 'grid', name: 'Grid', groups: [", "const GRID_TAB = { id: 'cfx-grid', name: 'Grid', groups: [")
+glog = rep(grid_logic, "if (c && c !== GR.lastCut && P.gx_glon === 'on')", "if (c && c !== GR.lastCut && (P.gx_glon === 'on' || G.active()))   /* [gallery] or while pads play */")
+gpass = rep(grid_pass, """function gridPass(src) {
+  const w = src.w, h = src.h;
+  if (!GR.tg || GR.tg.w !== w || GR.tg.h !== h) { drop(GR.tg); GR.tg = target(w, h); }""", """function gridPass(eg, src, out) {                        // [gallery] this layer's textures
+  const gl = eg.gl, w = eg.w, h = eg.h;""")
+gpass = rep(gpass, """  const pr2 = PR.grid; gl.useProgram(pr2.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, GR.tg.f); gl.viewport(0, 0, w, h);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.t); gl.uniform1i(pr2.u.t0, 0);""", """  const pr2 = { p: eg.P.grid, u: eg.P.grid.u }; gl.useProgram(pr2.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, w, h); gl.bindVertexArray(eg.vao);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(pr2.u.t0, 0);""")
+gpass = rep(gpass, "  return GR.tg;", "  return out;")
 dm = rep(d['dm_group'], "[['kick', 'On kicks'], ['cut', 'On camera cuts'], ['always', 'Always'], ['hand', 'By hand (M)']]", "[['kick', 'On kicks'], ['cut', 'On glitch cuts'], ['always', 'Always'], ['hand', 'By hand (8)']]")
 dm = re.sub(r"(\{ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion, melting into the next shot\.)[^']*'",
             r"\1 Best with motion. Kicks come from a trigger whose reaction is Glitch kick; the Datamosh pad (8) moshes by hand.'", dm)
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
-             ('GFXGROUP', indent(d['gfxgroup'])), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab))]:
+             ('GFXGROUP', indent(d['gfxgroup'])), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
+             ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:
     t = t.replace('/*@@' + k + '@@*/', v)
 assert '@@' not in t
 open(os.path.join(ROOT, 'kit', 'glitch.js'), 'w').write(t)

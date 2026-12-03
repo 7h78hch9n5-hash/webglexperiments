@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 60e064b711). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build dbf6702fae). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4826,11 +4826,15 @@ window.Confluence = { createPanel: window.createPanel };
      trigger reactions ("Glitch kick" stands in for Spectrogram's kicks: Cuts come → On kicks).
      Glitch → On keeps it cutting all the time, as in Spectrogram.
      Takes: each cut is recorded with its seed (and each mosh), so a render shows exactly the cuts played.
+     Grid (only on pages that ask with createPanel({ grid: true })): Spectrogram's Grid repeater, its own tab
+     (keys gx_gr…), a Grid switch on the bar (B), and Grid in as a trigger reaction. Glitch kick also kicks it.
+     Spectrogram's "Jumps with kicks" clocks aren't brought across (the grid runs on a steady clock here).
 
    HOW IT DRAWS
      A WebGL2 canvas over the experiment's own. Straight after each experiment frame (the frame callback
      that ticks the panel), while the glitch or a mosh is running: the finished picture is copied in,
-     moshed if a mosh runs, then drawn through FS_GLITCH with the held frame. Part of renders.
+     moshed if a mosh runs, cut into the grid if it is in, then drawn through FS_GLITCH with the held frame.
+     Part of renders.
    ======================================================================================= */
 (function () {
   'use strict';
@@ -4882,8 +4886,8 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function gfxSetAll(api, fn) { GFX.forEach(([id], i) => api.set(gfxKey(id), fn(i) ? 'on' : 'off')); }
   const GFX_GROUP = { name: 'Effects', rows: [
-    { type: 'note', text: 'Each effect can be switched off; its own settings are kept while it is off.' },
-    { type: 'buttons', buttons: [
+    { type: 'note', text: 'Each effect can be switched off; its own settings are kept while it is off.', when: { glon: 'on' } },
+    { type: 'buttons', when: { glon: 'on' }, buttons: [
       { label: 'All on', onClick: (p) => gfxSetAll(p, () => true) },
       { label: 'All off', onClick: (p) => gfxSetAll(p, () => false) },
       { label: 'Random', onClick: (p) => { let on; do { on = GFX.map(() => Math.random() < 0.5); } while (on.filter(Boolean).length < 3); gfxSetAll(p, (i) => on[i]); } }] },
@@ -5081,6 +5085,94 @@ window.Confluence = { createPanel: window.createPanel };
     '  o=vec4(clamp(m,0.,1.),1.); }';
   const FS_MIXT = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB; uniform vec2 uRes; uniform float uK; out vec4 o;\n' +
     'void main(){ vec2 uv=gl_FragCoord.xy/uRes; o=vec4(mix(texture(uA,uv).rgb,texture(uB,uv).rgb,uK),1.); }';
+  const FS_GRID = `#version 300 es
+  precision highp float;
+  uniform sampler2D t0; uniform vec2 uRes;
+  uniform vec4 G0;   // cells across, cells down, shift x, shift y
+  uniform vec4 G1;   // squeeze, compression y, rotation (rad), random motion
+  uniform vec4 G2;   // clock, seed, stagger, mix
+  uniform vec4 G3;   // outside (0 black, 1 white, 2 wrap, 3 mirror, 4 original), turn mode (0 all, 1 checker, 2 random), flip (0 none, 1 alternate, 2 random), empty cells
+  uniform vec4 G4;   // repeat (pull to centre), random shift, random scale, cell gap px
+  uniform vec4 G5;   // wave: direction, waves across, clock, shape
+  uniform vec4 G6;   // wave: shift, turn (rad), squeeze, size
+  uniform vec4 G8;   // uneven sizes: row growth (top to bottom), column growth (left to right), row swell, column swell
+  uniform vec4 G9;   // row swell clock, column swell clock, swells across the picture, cells widen row by row
+  float warpT(float t, float grow, float amt, float clk, float sw, out float D){
+    float k=grow*4., u=t, du=1.;
+    if(abs(k)>1e-3){ float e=1.-exp(-k); u=(1.-exp(-k*t))/e; du=k*exp(-k*t)/e; }   // above 0: thin at the start, wide at the end
+    float f1=max(sw,0.1), f2=f1*2.31, w1=6.2832*f1, w2=6.2832*f2;
+    float v=u+amt*(0.6*sin(w1*u+clk)/w1+0.4*sin(w2*u-clk*1.3+1.7)/w2);
+    float dv=1.+amt*(0.6*cos(w1*u+clk)+0.4*cos(w2*u-clk*1.3+1.7));
+    D=du*dv; return v;
+  }
+  uniform vec4 G7;   // scroll: rows clock, columns clock, pattern (0 same, 1 alternate, 2 each its own), flags (1 rows, 2 columns, 4 carry the picture)
+  out vec4 o;
+  float hb(vec2 p){ vec3 p3=fract(vec3(p.x,p.y,p.x)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+  vec3 bg(vec2 uv, vec3 orig){
+    if(G3.x<0.5) return vec3(0.);
+    if(G3.x<1.5) return vec3(1.);
+    if(G3.x<2.5) return texture(t0,fract(uv)).rgb;
+    if(G3.x<3.5){ vec2 m=abs(mod(uv,2.)-1.); return texture(t0,1.-m).rgb; }
+    return orig;
+  }
+  void main(){
+    vec2 px=gl_FragCoord.xy/uRes, n=G0.xy;
+    vec3 orig=texture(t0,px).rgb;
+    vec2 t=vec2(px.x,1.-px.y);                                 // 0..1 from the top-left
+    float Dy, Dx;
+    float ty=warpT(t.y,G8.x,G8.z,G9.x,G9.z,Dy);
+    float rowT=(floor((ty-0.5)*n.y)+0.5)/n.y+0.5;              // where this row sits, top to bottom
+    n.x*=exp2(-G9.w*(rowT-0.5)*2.);                             // fewer, wider cells row by row
+    float tx=warpT(t.x,G8.y,G8.w,G9.y,G9.z,Dx);
+    vec2 D=vec2(Dx,Dy);
+    vec2 g=vec2(tx-0.5, ty-0.5)*n;                              // centred, so the grid grows and shrinks from the middle
+    float fl7=G7.w; bool scR=mod(fl7,2.)>0.5, scC=mod(floor(fl7/2.),2.)>0.5, carry=fl7>3.5;
+    vec2 off=vec2(0.);
+    if(scR){ float r=floor(g.y); float k=G7.z<0.5?1.:(G7.z<1.5?(mod(r,2.)>0.5?-1.:1.):(hb(vec2(r,4.2))*1.6-0.8+(hb(vec2(r,8.1))<0.5?-0.4:0.4))); off.x=G7.x*k; }
+    float row=floor(g.y);
+    float st=G2.z*(mod(row,2.)>0.5?0.5:0.);
+    g.x+=st+off.x;
+    if(scC){ float cI=floor(g.x); float k=G7.z<0.5?1.:(G7.z<1.5?(mod(cI,2.)>0.5?-1.:1.):(hb(vec2(cI,5.3))*1.6-0.8+(hb(vec2(cI,9.7))<0.5?-0.4:0.4))); off.y=G7.y*k; }
+    g.y+=off.y;
+    vec2 cell=floor(g), f=fract(g)-0.5;
+    vec2 hc=cell;                                               // the cell's identity: fixed, so breathing never reshuffles it
+    float h1=hb(hc+G2.y), h2=hb(hc*1.7+G2.y+3.1), h3=hb(hc*2.3+G2.y+7.7), h4=hb(hc*3.1+G2.y+11.3);
+    vec2 cs=1./max(n*D,vec2(1e-4));                            // this cell's size, as a share of the picture
+    vec2 cellPx=uRes*cs;
+    if(G4.w>0.){ vec2 e=(0.5-abs(f))*cellPx; if(min(e.x,e.y)<G4.w*0.5){ o=vec4(mix(orig,bg(vec2(-9.),orig),G2.w),1.); return; } }
+    if(h4<G3.w){ o=vec4(mix(orig,bg(vec2(-9.),orig),G2.w),1.); return; }   // an empty cell
+    vec2 ct=t-f*cs+(carry?off*cs:vec2(0.));     // the cell's centre on the picture (the piece it carries, when travelling)
+    vec2 cc=vec2(ct.x,1.-ct.y);
+    if(carry) cc=fract(cc);
+    // WAVES across the grid
+    float wv=0.;
+    if(G5.y>0.){
+      vec2 q=(cell+0.5)/n; q.x*=uRes.x/uRes.y;
+      float d=G5.x<0.5?q.x:(G5.x<1.5?-q.y:(G5.x<2.5?(q.x-q.y)*0.7071:(G5.x<3.5?length(q):atan(q.y,q.x)/6.2832+length(q)*0.5)));
+      float ph=d*G5.y-G5.z;
+      float s=sin(ph*6.2832);
+      wv=G5.w<0.5?s:(G5.w<1.5?pow(0.5+0.5*s,6.)*2.-0.2:(G5.w<2.5?floor(s*2.5+0.5)/2.:fract(ph)*2.-1.));
+    }
+    vec2 centre=cc+(cc-0.5)*vec2(-G0.z,-G0.w);
+    centre+=vec2(wv*G6.x*0.12,0.);
+    centre=mix(centre,vec2(0.5),G4.x);
+    centre+=(vec2(h1,h2)-0.5)*G4.y;                            // a fixed random shift for each cell
+    float tt=G2.x;
+    centre+=vec2(sin(tt*(0.6+h1)+h2*6.283)+0.5*sin(tt*(1.7+h3)*1.3+h1*9.),
+                 cos(tt*(0.5+h2)+h3*6.283)+0.5*cos(tt*(1.3+h1)*1.1+h2*7.))*G1.w*0.12;
+    // inside the cell: squeeze, compress, flip, turn (in pixels, so turns stay square)
+    vec2 l=f*cellPx;
+    l.y=-l.y;
+    float sc=exp2(-G4.z*(h3-0.5)*2.);
+    l*=vec2(exp2((G1.x+wv*G6.z)*2.), exp2(G1.y*2.))*sc*exp2(-wv*G6.w);
+    float fl=G3.z<0.5?1.:(G3.z<1.5?(mod(cell.x+cell.y,2.)>0.5?-1.:1.):(h2<0.5?-1.:1.));
+    l.x*=fl;
+    float a=wv*G6.y+G1.z*(G3.y<0.5?1.:(G3.y<1.5?(mod(cell.x+cell.y,2.)>0.5?-1.:1.):(h1*2.-1.)));
+    float ca=cos(a), sa=sin(a); l=vec2(ca*l.x-sa*l.y, sa*l.x+ca*l.y);
+    vec2 uv=centre+l/uRes;
+    vec3 c=(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.)?bg(uv,orig):texture(t0,uv).rgb;
+    o=vec4(mix(orig,c,G2.w),1.);
+  }`;
   const FS_COPY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex; uniform vec2 uRes; out vec4 o;\nvoid main(){ o=texture(uTex,gl_FragCoord.xy/uRes); }';
 
   /* ------------------------------------------------ playing: pads, keys, takes */
@@ -5292,6 +5384,86 @@ window.Confluence = { createPanel: window.createPanel };
     const per = 1 / Math.min(Math.max(+P.gx_glrate || 11, 0.5), 60);
     G.until = Math.max(G.until, G.now() + (Math.max(1, Math.round(+P.gx_glkickn || 3)) + 1 + (+P.gx_glkicktail || 0) * 8) * per * 1000);
     dmKick();
+    if (GRID) { GS.kAge = 0; gridKick(); }
+  }
+
+  /* ------------------------------------------------ from Spectrogram: the grid repeater */
+  let GRID = false;
+  const GS = { kAge: 99 };                                         // the grid's clocks, and the age of the last kick
+  const GR = { tg: null, seed: 3.7 };
+  function gridReshuffle() { GR.seed = Math.random() * 97; }
+  function gridKick() { if (P.gx_gron !== 'on') return; if (P.gx_grwhen === 'kick') { GR.kickN++; if (GR.kickN % Math.max(1, Math.round(P.gx_grevery)) === 0 && Math.random() < P.gx_grchance) gridIn(); } if (P.gx_grshuffle === 'on') gridReshuffle(); if (P.gx_grbmode === 'kick') gridBreathNew(); }
+  GR.bk = 0; GR.bt = 0; GR.beatN = null; GR.env = 0; GR.age = 99; GR.hold = 0; GR.lastCut = null; GR.layBeat = null; GR.kickN = 0;
+  function gridIn() {                                          // the grid comes in (or stays longer if it is already in)
+    if (P.gx_gron !== 'on' || P.gx_grwhen === 'always') return;
+    const live = GR.age < GR.hold + P.gx_grin;
+    if (!live || P.gx_grreshuf === 'each') { if (!live && P.gx_grreshuf === 'each') gridReshuffle(); }
+    const hold = P.gx_grhold * (1 + (Math.random() * 2 - 1) * P.gx_grholdvar);
+    if (live) { GR.hold = Math.max(GR.hold, GR.age + hold); }
+    else { GR.age = Math.min(GR.age, 0) ; GR.age = 0; GR.hold = P.gx_grin + hold; GR.from = GR.env; }
+  }
+  function gridBreathNew() { let t; do { t = Math.random() * 2 - 1; } while (Math.abs(t - GR.bt) < 0.35); GR.bt = t; }
+  function gridTick(dt, beats) {
+    if (P.gx_gron !== 'on') { GR.env = 0; return; }
+    /* the envelope: in over In, held, out over Out */
+    const w = P.gx_grwhen;
+    if (w === 'glitch') { const c = Glitch.state.cut; if (c && c !== GR.lastCut && (P.gx_glon === 'on' || G.active()))   /* [gallery] or while pads play */ { if (Math.random() < P.gx_grchance) gridIn(); } GR.lastCut = c; }
+    if (w === 'beat') { const n = Math.floor(beats / Math.max(1, P.gx_grevery)); if (GR.layBeat != null && n !== GR.layBeat && Math.random() < P.gx_grchance) gridIn(); GR.layBeat = n; } else GR.layBeat = null;
+    if (w === 'random' && dt > 0 && Math.random() < 1 - Math.exp(-dt * P.gx_grrate)) gridIn();
+    if (w === 'always') GR.env = 1;
+    else {
+      GR.age += dt;
+      const tin = Math.max(0.001, P.gx_grin), tout = Math.max(0.001, P.gx_grout2);
+      if (GR.age < tin) GR.env = (GR.from || 0) + (1 - (GR.from || 0)) * (GR.age / tin);
+      else if (GR.age < GR.hold) GR.env = 1;
+      else GR.env = Math.max(0, 1 - (GR.age - GR.hold) / tout);
+    }
+    if (P.gx_grbmode === 'beat') { const n = Math.floor(beats / Math.max(1, P.gx_grbevery)); if (GR.beatN != null && n !== GR.beatN) gridBreathNew(); GR.beatN = n; } else GR.beatN = null;
+    if (P.gx_grbmode === 'free') GR.bk = Math.sin((GS.grBT || 0) * 6.2832);
+    else GR.bk += (GR.bt - GR.bk) * (1 - Math.exp(-dt * 4 / Math.max(0.05, P.gx_grbglide)));
+    if (P.gx_grbmode === 'off') { GR.bk = 0; GR.bt = 0; }
+  }
+  function gridClocks(dt) {                                       // as Spectrogram's, on a steady clock
+    GS.kAge += dt;
+    const eL = GS.kAge < 0.03 ? GS.kAge / 0.03 : Math.exp(-(GS.kAge - 0.03) / 0.35);   // the kick surge
+    GS.grT = (GS.grT || 0) + dt * P.gx_grspeed * (1 + P.gx_grkick * eL) * 3;
+    GS.grWT = (GS.grWT || 0) + dt * P.gx_grwspeed * (P.gx_grwkick > 0 ? 1 + P.gx_grwkick * eL : 1);
+    const sck = dt * P.gx_grscspeed * (1 + P.gx_grsckick * eL);
+    if (P.gx_grscroll === 'rows' || P.gx_grscroll === 'both') GS.grSR = (GS.grSR || 0) + sck;
+    if (P.gx_grscroll === 'cols' || P.gx_grscroll === 'both') GS.grSC = (GS.grSC || 0) + sck * 0.7;
+    GS.grBT = (GS.grBT || 0) + dt * P.gx_grbrate;
+    GS.grSW = (GS.grSW || 0) + dt * P.gx_grswspeed * (1 + P.gx_grswkick * eL);
+  }
+  function gridPass(eg, src, out) {                        // [gallery] this layer's textures
+    const gl = eg.gl, w = eg.w, h = eg.h;
+    const bz = Math.pow(2, GR.bk * P.gx_grbamt);                   // breathing: the grid grows finer and coarser
+    /* as a glitch layer, the envelope brings the grid in and out */
+    const env = P.gx_grwhen === 'always' ? 1 : GR.env, tr = P.gx_grtrans;
+    const ease = (x) => x * x * (3 - 2 * x);
+    const e = tr === 'cut' ? (env > 0.5 ? 1 : 0) : ease(env);
+    const u = tr === 'fade' || tr === 'cut' ? 1 : e;            // unfold: every pull, turn and squeeze grows from nothing, so it comes out of the clean picture
+    const mixA = P.gx_gramt * (tr === 'fade' ? e : (tr === 'cut' ? e : 1));
+    const gscale = tr === 'grow' ? Math.pow(Math.max(1, Math.round(P.gx_grcols) * bz), e - 1) : 1;   // grow: from one big cell to the full grid
+    const across = Math.max(1, Math.round(P.gx_grcols) * bz * gscale);
+    const down = P.gx_grrowsmode === 'square' ? Math.max(1, across * h / w / Math.max(0.1, P.gx_grcellar)) : Math.max(1, Math.round(P.gx_grrows) * bz * gscale);
+    const pr2 = { p: eg.P.grid, u: eg.P.grid.u }; gl.useProgram(pr2.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb); gl.viewport(0, 0, w, h); gl.bindVertexArray(eg.vao);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(pr2.u.t0, 0);
+    gl.uniform2f(pr2.u.uRes, w, h);
+    gl.uniform4f(pr2.u.G0, across, down, P.gx_grshx * u, P.gx_grshy * u);
+    gl.uniform4f(pr2.u.G1, P.gx_grsqueeze * u, P.gx_grcompy * u, P.gx_grrot * Math.PI / 180 * u, P.gx_grrand * u);
+    gl.uniform4f(pr2.u.G2, GS.grT || 0, GR.seed, P.gx_grstagger, mixA);
+    gl.uniform4f(pr2.u.G3, { black: 0, white: 1, wrap: 2, mirror: 3, orig: 4 }[P.gx_grout] || 0, { all: 0, checker: 1, random: 2 }[P.gx_grrotmode] || 0, u > 0.5 ? ({ none: 0, alt: 1, random: 2 }[P.gx_grflip] || 0) : 0, P.gx_grempty * u);
+    gl.uniform4f(pr2.u.G5, { across: 0, down: 1, diag: 2, centre: 3, spiral: 4 }[P.gx_grwdir] || 0, P.gx_grwon === 'on' ? P.gx_grwlen : 0, GS.grWT || 0, { sine: 0, pulse: 1, steps: 2, saw: 3 }[P.gx_grwshape] || 0);
+    gl.uniform4f(pr2.u.G6, P.gx_grwshift * u, P.gx_grwrot * Math.PI / 180 * u, P.gx_grwsq * u, P.gx_grwsize * u);
+    const scOn = P.gx_grscroll;
+    gl.uniform4f(pr2.u.G7, GS.grSR || 0, GS.grSC || 0, { same: 0, alt: 1, own: 2 }[P.gx_grscpat] || 0,
+      (scOn === 'rows' || scOn === 'both' ? 1 : 0) + (scOn === 'cols' || scOn === 'both' ? 2 : 0) + (P.gx_grsccarry === 'on' ? 4 : 0));
+    gl.uniform4f(pr2.u.G8, P.gx_grrowgrow, P.gx_grcolgrow, P.gx_grswell === 'rows' || P.gx_grswell === 'both' ? P.gx_grswamt : 0, P.gx_grswell === 'cols' || P.gx_grswell === 'both' ? P.gx_grswamt : 0);
+    gl.uniform4f(pr2.u.G9, (GS.grSW || 0) * 6.2832, (GS.grSW || 0) * 6.2832 * 0.83 + 2.1, P.gx_grswn, P.gx_grwiden);
+    gl.uniform4f(pr2.u.G4, P.gx_grrepeat * u, P.gx_grrshift * u, P.gx_grrscale * u, P.gx_grgap * u * (w / innerWidth));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return out;
   }
 
   /* ------------------------------------------------ the layer */
@@ -5325,7 +5497,7 @@ window.Confluence = { createPanel: window.createPanel };
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, glitch: prog(FS_GLITCH, 'glitch'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
   }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -5339,9 +5511,9 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function alloc(e, w, h, B) {
     const gl = e.gl;
-    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
+    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
     const bw = Math.ceil(w / B), bh = Math.ceil(h / B);
-    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h);
+    e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h); e.grd = GRID ? tex(gl, w, h) : null;
     e.lc = tex(gl, bw, bh, true); e.lp = tex(gl, bw, bh, true); e.fl = tex(gl, bw, bh, true);
     e.w = w; e.h = h; e.B = B; e.cv.width = w; e.cv.height = h; e.prevLive = false; holdLive = false;
   }
@@ -5399,7 +5571,9 @@ window.Confluence = { createPanel: window.createPanel };
     const PR = src0.width / Math.max(1, src0.clientWidth || W.innerWidth);
     const beats = panel.beats ? panel.beats() : t / 500;
     const GQ = Glitch.frame(P, rawDt, beats, src0.width, src0.height, PR, paused);
-    if (!GQ && !DM.active) { if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
+    let GRon = false;
+    if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
+    if (!GQ && !DM.active && !GRon) { if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
     const gl = eng.gl, B = +P.gx_dmblock || 16;
@@ -5408,7 +5582,8 @@ window.Confluence = { createPanel: window.createPanel };
     gl.bindTexture(gl.TEXTURE_2D, eng.cur);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src0);
-    const src = dmPass(paused ? 0 : rawDt);
+    let src = dmPass(paused ? 0 : rawDt);
+    if (GRon) src = gridPass(eng, src, eng.grd);
     if (!GQ) {
       pass(eng, eng.P.copy, null, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h); });
     } else {
@@ -5496,14 +5671,14 @@ window.Confluence = { createPanel: window.createPanel };
         ch('gx_glfreeze', 'Freeze this cut', 'off', [['off', 'Off'], ['on', 'On']], 'Keeps the current cut on screen while you tune the rest.'),
         ch('gx_glsafe', 'Safe flashing', 'on', [['off', 'Off'], ['on', 'On']], 'On: no more than three bright cuts (a white or negative field) a second.')] },
       { name: 'Build', rows: [
-        { type: 'note', text: 'Intensity climbs through stages, so a track can start with just the frame: Frame (crushed and black), then Negative and blue, Slices, Bars, Smear and split, Warp and rainbow, and White at the peak. Each layer opens at its stage and grows to its full chance at the top. Calm stretches also cut less often. The build counts bars at the panel tempo, so set or tap the tempo first.' },
+        { type: 'note', text: 'Intensity climbs through stages, so a track can start with just the frame: Frame (crushed and black), then Negative and blue, Slices, Bars, Smear and split, Warp and rainbow, and White at the peak. Each layer opens at its stage and grows to its full chance at the top. Calm stretches also cut less often. The build counts bars at the panel tempo, so set or tap the tempo first.', when: { gx_glon: 'on' } },
         ch('gx_glbuild', 'Intensity', 'build', [['build', 'Builds up'], ['manual', 'By hand'], ['full', 'Always full']]),
         sl('gx_glint', 'Intensity', 0, 1, 0.01, 0.3, pct, 'By hand: the level to hold. Its LFO button can move it with the music.'),
         sl('gx_glbuildlen', 'Build length', 1, 64, 1, 16, (v) => v.toFixed(0) + (v > 1 ? ' bars' : ' bar'), 'Bars from the frame alone to the peak.'),
         ch('gx_glbuildshape', 'Then', 'drop', [['drop', 'Drop and build again'], ['wave', 'Come back down'], ['hold', 'Stay at the peak']]),
         ch('gx_glbuildsteps', 'Climb', 'steps', [['steps', 'In stages'], ['smooth', 'Smoothly']], 'In stages: each step of the build lands on the bar, so new layers arrive together.'),
         sl('gx_glcalm', 'Calm slowdown', 0, 3, 0.05, 1.5, (v) => v < 0.01 ? 'off' : '÷' + Math.pow(2, v).toFixed(1), 'How much slower cuts come at the bottom of the build. At the peak they run at the full rate.'),
-        { type: 'buttons', buttons: [{ label: 'Restart build', onClick: () => Glitch.restart() }, { label: 'Jump to peak', onClick: () => Glitch.peak() }] }] },
+        { type: 'buttons', when: { gx_glon: 'on' }, buttons: [{ label: 'Restart build', onClick: () => Glitch.restart() }, { label: 'Jump to peak', onClick: () => Glitch.peak() }] }] },
       { name: 'Frame', rows: [
         sl('gx_glw', 'Width', 0.1, 1, 0.01, 0.7, pct), sl('gx_glh', 'Height', 0.1, 1, 0.01, 0.67, pct),
         sl('gx_glx', 'Across', 0, 1, 0.01, 0.52, pct), sl('gx_gly', 'Up', 0, 1, 0.01, 0.49, pct),
@@ -5515,7 +5690,7 @@ window.Confluence = { createPanel: window.createPanel };
         ch('gx_glslicemode', 'Slices show', 'mix', [['mix', 'Mixed'], ['through', 'The outside'], ['same', 'One crop, repeated'], ['elsewhere', 'Crops from elsewhere']], 'Mixed: each cut picks one. One crop, repeated: every slice is a copy of the same strip of the picture.'),
         sl('gx_glshift', 'Shifted copy', 0, 1, 0.01, 0.2, offOr(pct), 'The chance the picture inside the frame is shifted against the outside.')] },
       { name: 'Treatments', rows: [
-        { type: 'note', text: 'How often each treatment is picked for the inside and the outside of the frame.' },
+        { type: 'note', text: 'How often each treatment is picked for the inside and the outside of the frame.', when: { gx_glon: 'on' } },
         sl('gx_glwsrc', 'Picture as it is', 0, 1, 0.01, 0.3, offOr(pct)), sl('gx_glwcrush', 'Crushed dark', 0, 1, 0.01, 0.9, offOr(pct)),
         sl('gx_glwneg', 'Negative', 0, 1, 0.01, 0.5, offOr(pct)), sl('gx_glwblue', 'Blue', 0, 1, 0.01, 0.5, offOr(pct)),
         sl('gx_glwblack', 'Black', 0, 1, 0.01, 0.8, offOr(pct)), sl('gx_glwwhite', 'White', 0, 1, 0.01, 0.15, offOr(pct)),
@@ -5533,7 +5708,7 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_glstrobe', 'Band strobe', 0, 1, 0.01, 0.3, offOr(pct), 'How often a whole band of bars blinks out together.'), sl('gx_glstroberate', 'Strobe rate', 0.5, 20, 0.1, 6, (v) => v.toFixed(1) + ' /s', 'With Safe flashing on, bands strobe at most three times a second.'),
         sl('gx_glhlines', 'Sideways lines', 0, 1, 0.01, 0.2, offOr(pct), 'The chance a cut adds a few rows stretched sideways beside the frame.')] },
       { name: 'Warp and smear', rows: [
-        { type: 'note', text: 'From the Pixel sort glitches. Each has its own chance per cut.' },
+        { type: 'note', text: 'From the Pixel sort glitches. Each has its own chance per cut.', when: { gx_glon: 'on' } },
         sl('gx_glwarp', 'Warp', 0, 1, 0.01, 0.4, offOr(pct), 'The chance a cut pulls rows out sideways from a centre, past a line, harder the further they go.'),
         ch('gx_glwarpshape', 'Warp shape', 'mix', [['mix', 'Mixed'], ['rows', 'Rows pulled sideways'], ['pinch', 'Pinch / bulge'], ['wave', 'Wave']], 'Rows pulled sideways: the Pixel sort warp, subtle on a land already made of horizontal lines. Pinch / bulge: the picture sucked in or blown out round a point. Wave: a band of rows bent side to side. Mixed: each cut picks one.'),
         ch('gx_glwarpbuild', 'Warp comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']]),
@@ -5544,7 +5719,7 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_glhsl', 'Sideways slices', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut pushes strips of rows left and right.'),
         sl('gx_glhslh', 'Strip height', 2, 80, 1, 18, (v) => v.toFixed(0) + ' px'), sl('gx_glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px')] },
       { name: 'Rainbow', rows: [
-        { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.' },
+        { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.', when: { gx_glon: 'on' } },
         sl('gx_glrb', 'Rainbow', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut turns its glitched parts to spectrum.'), sl('gx_glrbamt', 'Strength', 0, 1, 0.01, 0.8, pct),
         ch('gx_glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
         ch('gx_glrbbuild', 'Rainbow comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']], 'Near the peak: as in Confluence Glitch, it only opens in the top quarter of the build.'),
@@ -5628,6 +5803,91 @@ window.Confluence = { createPanel: window.createPanel };
       { type: 'color', colors: [{ k: 'ec0', label: 'Fresh', value: '#f4efe6' }, { k: 'ec1', label: 'Mid-life', value: '#6f9dff' }, { k: 'ec2', label: 'Old', value: '#8a4bff' }] },
     ] },
   ] };
+  const GRID_TAB = { id: 'cfx-grid', name: 'Grid', groups: [
+    { name: 'Grid', rows: [
+      { type: 'note', text: 'The finished picture cut into a grid of cells; each cell shows its own shifted, squeezed or turned piece of it. Every slider can be animated: tap ∿ beside it for an LFO.' },
+      ch('gx_gron', 'Grid repeater', 'off', [['off', 'Off'], ['on', 'On']]),
+      ch('gx_grwhen', 'Shows', 'always', [['always', 'All the time'], ['glitch', 'With glitch cuts'], ['kick', 'On kicks'], ['beat', 'On the beat'], ['random', 'At random'], ['hand', 'By hand (B)']], 'All the time, or as a glitch layer that comes in, holds and goes out. With glitch cuts: some glitch cuts bring the grid in (Glitch must be on). B brings it in by hand in any of these.'),
+      sl('gx_grchance', 'Chance', 0, 1, 0.01, 0.5, pct, 'The chance each glitch cut, kick or beat brings the grid in.'),
+      sl('gx_grevery', 'Every', 1, 16, 1, 4, (v) => '× ' + Math.round(v), 'Every how many kicks or beats it may come in.', { lfo: false }),
+      sl('gx_grrate', 'How often', 0.02, 3, 0.01, 0.3, (v) => (1 / v).toFixed(1) + ' s', 'At random: about how long between appearances.'),
+      ch('gx_grtrans', 'In and out', 'unfold', [['unfold', 'Unfold'], ['grow', 'Grow'], ['fade', 'Fade'], ['cut', 'Cut']], 'Unfold: the clean picture splits into cells and every shift, turn and squeeze grows out of nothing, then folds back. Grow: from one big cell to the full grid. Fade: the grid fades over the picture. Cut: on and off, no transition.'),
+      sl('gx_grin', 'In', 0, 2, 0.01, 0.25, secs),
+      sl('gx_grhold', 'Hold', 0, 8, 0.01, 0.6, secs, 'How long it stays fully in. Another trigger while it is in keeps it longer.'),
+      sl('gx_grholdvar', 'Hold variety', 0, 1, 0.01, 0.3, offOr(pct)),
+      sl('gx_grout2', 'Out', 0, 3, 0.01, 0.4, secs),
+      ch('gx_grreshuf', 'Each time', 'each', [['each', 'A new layout'], ['same', 'The same layout']]),
+      sl('gx_gramt', 'Mix', 0, 1, 0.01, 1, pct),
+      sl('gx_grcols', 'Cells across', 1, 64, 1, 12, (v) => v.toFixed(0)),
+      ch('gx_grrowsmode', 'Cells down', 'square', [['square', 'Follow the shape'], ['set', 'Set']]),
+      sl('gx_grcellar', 'Cell shape', 0.2, 5, 0.01, 1, (v) => v.toFixed(2), 'Width over height of each cell: 1 square, above 1 wide, below 1 tall.'),
+      sl('gx_grrows', 'Cells down', 1, 64, 1, 12, (v) => v.toFixed(0)),
+      sl('gx_grstagger', 'Stagger', 0, 1, 0.01, 0, offOr(pct), 'Every other row slides along by up to half a cell, like brickwork.'),
+      sl('gx_grgap', 'Gap', 0, 12, 0.1, 0, (v) => v ? v.toFixed(1) + ' px' : 'Off', 'A line of the Outside colour between cells.'),
+    ] },
+    { name: 'Shift & shape', rows: [
+      sl('gx_grshx', 'Grid shift X', -1, 1, 0.01, 0.35, (v) => v.toFixed(2), 'Above 0: every cell is pulled toward the same piece across, so the picture repeats along each row. Below 0: cells push apart, with gaps.'),
+      sl('gx_grshy', 'Grid shift Y', -1, 1, 0.01, 0, (v) => v.toFixed(2), 'The same, down the columns.'),
+      sl('gx_grrepeat', 'Repeat one piece', 0, 1, 0.01, 0, offOr(pct), 'Pulls every cell to the centre of the picture, until every cell shows the same piece.'),
+      sl('gx_grsqueeze', 'Squeeze', -1, 1, 0.01, 0.3, (v) => v.toFixed(2), 'Above 0: each cell squeezes more of the picture in across. Below 0: it zooms in.'),
+      sl('gx_grcompy', 'Compression Y', -1, 1, 0.01, 0, (v) => v.toFixed(2), 'The same, top to bottom.'),
+      sl('gx_grrot', 'Rotation', -180, 180, 1, 0, (v) => v.toFixed(0) + '°', 'Turns the piece inside each cell. Where it turns past the picture, the cell shows the Outside colour in sharp triangles.'),
+      ch('gx_grrotmode', 'Turn', 'all', [['all', 'All the same way'], ['checker', 'Checkerboard'], ['random', 'Each its own']]),
+      ch('gx_grflip', 'Flip', 'none', [['none', 'None'], ['alt', 'Alternate'], ['random', 'Random']]),
+      ch('gx_grout', 'Outside', 'black', [['black', 'Black'], ['white', 'White'], ['wrap', 'Repeat'], ['mirror', 'Mirror'], ['orig', 'Original']], 'What a cell shows where its piece runs past the picture\'s edge, and in gaps and empty cells.'),
+    ] },
+    { name: 'Randomness', rows: [
+      sl('gx_grrshift', 'Random shift', 0, 1, 0.01, 0, offOr(pct), 'Each cell is shifted by its own fixed random amount.'),
+      sl('gx_grrscale', 'Random size', 0, 1, 0.01, 0, offOr(pct), 'Each cell zooms by its own random amount.'),
+      sl('gx_grempty', 'Empty cells', 0, 1, 0.01, 0, offOr(pct), 'The share of cells left as the Outside colour.'),
+      ch('gx_grshuffle', 'Reshuffle on kicks', 'off', [['off', 'Off'], ['on', 'On']], 'Each kick deals out a new random layout.'),
+      { type: 'buttons', when: { gx_gron: 'on' }, buttons: [{ label: 'Reshuffle', onClick: () => gridReshuffle() }] },
+    ] },
+    { name: 'Waves', rows: [
+      { type: 'note', text: 'A wave travels across the grid, turning, shifting, squeezing or sizing each cell a moment after its neighbour.', when: { gx_gron: 'on' } },
+      ch('gx_grwon', 'Waves', 'off', [['off', 'Off'], ['on', 'On']]),
+      ch('gx_grwdir', 'Direction', 'across', [['across', 'Left to right'], ['down', 'Top to bottom'], ['diag', 'Diagonal'], ['centre', 'From the centre'], ['spiral', 'Spiral']]),
+      ch('gx_grwshape', 'Shape', 'sine', [['sine', 'Smooth'], ['pulse', 'Pulse'], ['steps', 'Steps'], ['saw', 'Sweep']], 'Smooth: a rolling sine. Pulse: a narrow band runs through a still grid. Steps: cells snap between three positions. Sweep: a ramp that resets.'),
+      sl('gx_grwlen', 'Waves across', 0.1, 6, 0.01, 1, (v) => v.toFixed(2), 'How many waves fit across the picture.'),
+      sl('gx_grwrot', 'Turn', -180, 180, 1, 30, (v) => v.toFixed(0) + '°'),
+      sl('gx_grwshift', 'Shift', -1, 1, 0.01, 0, (v) => v.toFixed(2)),
+      sl('gx_grwsq', 'Squeeze', -1, 1, 0.01, 0, (v) => v.toFixed(2)),
+      sl('gx_grwsize', 'Size', -1, 1, 0.01, 0, (v) => v.toFixed(2), 'Zooms each cell in and out as the wave passes.'),
+      sl('gx_grwspeed', 'Speed', -3, 3, 0.01, 0.4, times, 'Below 0 the wave runs the other way.'),
+      sl('gx_grwkick', 'Kick surge', 0, 4, 0.01, 0, offOr(times)),
+    ] },
+    { name: 'Scroll', rows: [
+      ch('gx_grscroll', 'Scroll', 'off', [['off', 'Off'], ['rows', 'Rows sideways'], ['cols', 'Columns up & down'], ['both', 'Both']]),
+      ch('gx_grscpat', 'Pattern', 'alt', [['same', 'All together'], ['alt', 'Alternate ways'], ['own', 'Each its own speed']]),
+      sl('gx_grscspeed', 'Speed', -4, 4, 0.01, 0.6, (v) => v.toFixed(2) + ' cells/s'),
+      ch('gx_grsccarry', 'Picture', 'off', [['off', 'Stays put'], ['on', 'Travels with the cells']], 'Stays put: the grid slides over a still picture, so the repeats and turns ride across it. Travels: each cell carries its piece, like a ticker, wrapping round.'),
+      sl('gx_grsckick', 'Kick surge', 0, 4, 0.01, 0, offOr(times), 'Each kick throws the rows along faster for a moment.'),
+    ] },
+    { name: 'Uneven sizes', rows: [
+      { type: 'note', text: 'Rows and columns of different sizes: a steady growth from one side to the other, and swells that roll through, so each row or column grows and shrinks on its own.', when: { gx_gron: 'on' } },
+      sl('gx_grrowgrow', 'Rows grow', -1, 1, 0.01, 0, (v) => Math.abs(v) < 0.005 ? 'Even' : (v > 0 ? 'Thin at top ' : 'Thin at bottom ') + Math.round(Math.abs(v) * 100) + '%', 'Above 0: thin compressed rows at the top, taller and taller toward the bottom. Below 0: the other way up.'),
+      sl('gx_grcolgrow', 'Columns grow', -1, 1, 0.01, 0, (v) => Math.abs(v) < 0.005 ? 'Even' : (v > 0 ? 'Thin at left ' : 'Thin at right ') + Math.round(Math.abs(v) * 100) + '%'),
+      sl('gx_grwiden', 'Widen row by row', -2, 2, 0.01, 0, (v) => Math.abs(v) < 0.005 ? 'Off' : '×' + Math.pow(2, Math.abs(v) * 2).toFixed(1) + (v > 0 ? ' wider at bottom' : ' wider at top'), 'Each row has fewer, wider cells than the one above (or the other way), so the top is a fine grid of slivers and the bottom big blocks.'),
+      ch('gx_grswell', 'Swells', 'off', [['off', 'Off'], ['rows', 'Rows'], ['cols', 'Columns'], ['both', 'Both']], 'Sizes roll through the grid: one row (or column) grows while its neighbours shrink, smoothly.'),
+      sl('gx_grswamt', 'Swell depth', 0, 0.95, 0.01, 0.6, pct),
+      sl('gx_grswn', 'Swells across', 0.3, 8, 0.01, 1.5, (v) => v.toFixed(2), 'How many big and small patches fit across the picture.'),
+      sl('gx_grswspeed', 'Swell speed', -2, 2, 0.01, 0.2, times),
+      sl('gx_grswkick', 'Kick surge', 0, 4, 0.01, 0, offOr(times)),
+    ] },
+    { name: 'Breathing', rows: [
+      { type: 'note', text: 'The grid smoothly gets finer and coarser, growing from the centre.', when: { gx_gron: 'on' } },
+      ch('gx_grbmode', 'Breathing', 'off', [['off', 'Off'], ['free', 'Steady breath'], ['beat', 'New size on the beat'], ['kick', 'New size on kicks']]),
+      sl('gx_grbamt', 'Range', 0, 3, 0.01, 1, (v) => '×' + Math.pow(2, v).toFixed(1), 'How far it goes each way: ×2 means from half the cells to twice as many.'),
+      sl('gx_grbrate', 'Rate', 0.01, 2, 0.01, 0.1, (v) => (1 / v).toFixed(1) + ' s', 'One breath in and out.'),
+      sl('gx_grbevery', 'Every', 1, 16, 1, 4, (v) => Math.round(v) + ' beats', '', { lfo: false }),
+      sl('gx_grbglide', 'Glide', 0.05, 4, 0.01, 0.8, secs, 'How long it takes to ease to each new size.'),
+    ] },
+    { name: 'Motion', rows: [
+      sl('gx_grrand', 'Random motion', 0, 1, 0.01, 0.15, offOr(pct), 'Each cell drifts on its own path, so the pieces slide past each other.'),
+      sl('gx_grspeed', 'Speed', 0, 3, 0.01, 0.4, times),
+      sl('gx_grkick', 'Kick surge', 0, 4, 0.01, 0, offOr(times), 'Each kick speeds the drift up for a moment.'),
+    ] },
+  ] };
 
   /* ------------------------------------------------ the panel */
   const create = C.createPanel;
@@ -5644,18 +5904,25 @@ window.Confluence = { createPanel: window.createPanel };
       sl('gx_tap', 'A tap lasts', 0.05, 4, 0.01, 0.5, (v) => v.toFixed(2) + ' s', 'How long cuts keep coming after a tap. Cuts come as set under Cuts: at the Rate, on the beat or on kicks.', { lfo: false }),
     ] };
     GLITCH_TAB.groups.unshift(PADS);
-    if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([GLITCH_TAB]);
+    GRID = opt.grid === true;
+    if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat(GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]);
     const KEYS = ['gx_tap'];
-    GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); }));
+    (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).forEach((tb) => tb.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); })));
     opt.keep = (opt.keep || []).concat(KEYS);             // presets leave the glitch settings alone
     opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
+    if (GRID) {
+      const gk = used.b ? '' : 'B';
+      opt.bar = opt.bar.concat([{ id: 'gx-grid', label: 'Grid', group: 'Grid', key: gk || undefined, on: () => P.gx_gron === 'on',
+        run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) }]);
+      if (gk) opt.shortcuts = Object.assign({}, opt.shortcuts, { b: { label: 'Grid on / off', run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) } });
+    }
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([
       ['gx-cut', 'Glitch cut', () => { G.feat = 'cut'; G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000); Glitch.fire(); }],
       ['gx-kick', 'Glitch kick', () => glitchKick()],
       ['gx-mosh', 'Datamosh', () => dmTrigger(true)],
-    ]);
+    ].concat(GRID ? [['gx-gridin', 'Grid in', () => gridIn()], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
     panel = create(opt); P = panel.values;
     if (!(RND && RND.rendering)) { const st = D.createElement('style'); st.textContent = CSS; D.head.appendChild(st); }
     const tick = panel.tick;

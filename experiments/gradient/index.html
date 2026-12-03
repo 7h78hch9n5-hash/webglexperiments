@@ -668,6 +668,7 @@ const panel = createPanel({
     { label: 'Reset', run: (p) => p.reset() },
   ],
   isPaused: () => paused,
+  grid: true,                       // the kit adds Spectrogram's Grid repeater (its own tab, and Grid on the bar)
 });
 const P = panel.values;
 /* while Size or Size variety is being moved, the largest and smallest shape it will make are drawn on the picture */
