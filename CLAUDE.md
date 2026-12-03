@@ -14,6 +14,9 @@ The README explains the project for humans; this file is the working context.
   history rewrite to remove it but haven't decided yet. Don't do it without asking.)
 - Push to `main` deploys the site (.github/workflows/pages.yml), so a push is publishing.
   Say so before pushing anything unfinished.
+- Every other branch with work not yet in main is published too, at `/preview/<branch>/` (e.g.
+  https://7h78hch9n5-hash.github.io/webglexperiments/preview/effect-chain/experiments/gradient/), so the owner can
+  try it live while away from the Mac. A branch push asks main's workflow to redeploy (the `kick` job).
 
 ## How the project fits together
 
