@@ -595,19 +595,54 @@
   /* [gallery] recipes: the whole glitch look (chain, patterns, Rhythm and every Glitch / Grid setting) saved by name.
      Kept in this browser, shared by every page, so a recipe made on one experiment can be tried on another. */
   const RKEY = 'cfx-glitch-recipes';
-  let RKEYS = [], saving = false, delAsk = -1, delT = 0;
+  let RKEYS = [], saving = false, delAsk = -1, delT = 0, rMsg = '', rMsgT = 0;
   const recipes = () => { try { const r = JSON.parse(localStorage.getItem(RKEY) || '[]'); return Array.isArray(r) ? r.filter((x) => x && x.name && x.v) : []; } catch (e) { return []; } };
   const putRecipes = (r) => { try { localStorage.setItem(RKEY, JSON.stringify(r)); } catch (e) { console.warn('Recipes could not be saved', e); } };
   function recipesHtml() {
     const r = recipes();
     let h = '';
     if (saving) h += '<div class="gx-save"><input type="text" class="gx-rname" maxlength="40" aria-label="Recipe name" value="' + esc2('Recipe ' + (r.length + 1)) + '"><button type="button" class="gx-b" data-act="savego">Save</button><button type="button" class="gx-b" data-act="savecancel">Cancel</button></div>';
+    const io = '<span class="gx-rio">' + (r.length ? '<button type="button" class="gx-b" data-act="rexport" title="Save every recipe to a file, to keep or to open on another device">Export</button>' : '') +
+      '<button type="button" class="gx-b" data-act="rimport" title="Add the recipes from an exported file (a recipe with the same name is replaced)">Import' + (r.length ? '' : ' recipes') + '</button>' +
+      (rMsg && performance.now() - rMsgT < 4000 ? '<span class="gx-hint">' + esc2(rMsg) + '</span>' : '') + '</span>';
+    if (!r.length) h += '<div class="gx-recipes">' + io + '</div>';
     if (r.length) h += '<div class="gx-recipes"><span class="gx-hint">Recipes</span>' + r.map((x, i) => '<span class="gx-rc"><button type="button" class="gx-b" data-act="load" data-i="' + i + '" title="Load ' + esc2(x.name) + (x.page ? ', saved on ' + esc2(x.page) : '') + '">' + esc2(x.name) + '</button>' +
-      (delAsk === i ? '<button type="button" class="gx-b gx-del" data-act="del" data-i="' + i + '">Delete?</button>' : '<button type="button" class="gx-x" data-act="del" data-i="' + i + '" aria-label="Delete ' + esc2(x.name) + '"></button>') + '</span>').join('') + '</div>';
+      (delAsk === i ? '<button type="button" class="gx-b gx-del" data-act="del" data-i="' + i + '">Delete?</button>' : '<button type="button" class="gx-x" data-act="del" data-i="' + i + '" aria-label="Delete ' + esc2(x.name) + '"></button>') + '</span>').join('') + io + '</div>';
     return h;
+  }
+  const rSay = (m) => { rMsg = m; rMsgT = performance.now(); drawChain(); setTimeout(() => { if (chainEl && !chainEl.dataset.edit && !saving) drawChain(); }, 4100); };
+  function recipesExport(r) {
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    const name = 'glitch-recipes-' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '.json';
+    const text = JSON.stringify({ kind: 'confluence-glitch-recipes', version: 1, recipes: r }, null, 1);
+    try {
+      const a = D.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+      D.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); rSay('Saved ' + r.length + (r.length > 1 ? ' recipes' : ' recipe'));
+    } catch (e) { rSay('Could not save'); }
+  }
+  function recipesImport() {
+    const f = D.createElement('input'); f.type = 'file'; f.accept = 'application/json,.json'; f.style.display = 'none';
+    f.addEventListener('change', () => {
+      const file = f.files && f.files[0]; f.remove(); if (!file) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        try {
+          const d = JSON.parse(rd.result), list = Array.isArray(d) ? d : d && d.recipes;
+          const add = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.name === 'string' && x.v && typeof x.v === 'object');
+          if (!add.length) throw 0;
+          const r = recipes();
+          add.forEach((x) => { const rec = { name: x.name.slice(0, 40), page: String(x.page || ''), t: +x.t || Date.now(), v: x.v }, at = r.findIndex((y) => y.name === rec.name); if (at >= 0) r[at] = rec; else r.push(rec); });
+          putRecipes(r); rSay('Added ' + add.length + (add.length > 1 ? ' recipes' : ' recipe'));
+        } catch (e) { rSay('Not a recipes file'); }
+      };
+      rd.readAsText(file);
+    });
+    D.body.appendChild(f); f.click();
   }
   function recipeAct(act, i) {
     const r = recipes();
+    if (act === 'rexport') return recipesExport(r);
+    if (act === 'rimport') return recipesImport();
     if (act === 'save') { saving = true; drawChain(); const inp = chainEl.querySelector('.gx-rname'); if (inp) { inp.focus(); inp.select(); } return; }
     if (act === 'savecancel') { saving = false; drawChain(); return; }
     if (act === 'savego') {
@@ -626,7 +661,7 @@
     }
   }
   function chainAct(act, id, i) {
-    if (/^(save|savego|savecancel|load|del)$/.test(act)) return recipeAct(act, i);
+    if (/^(save|savego|savecancel|load|del|rexport|rimport)$/.test(act)) return recipeAct(act, i);
     const s = JSON.parse(JSON.stringify(cst())), order = chainOrder();
     if (act === 'lib') { libOpen = !libOpen; drawChain(); return; }
     if (act === 'restart') { chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; return; }
@@ -766,6 +801,9 @@
     '.ctl-panel .gx-chain .gx-rname{flex:1;min-width:0;background:none;border:1px solid var(--ctl-line);border-radius:4px;color:var(--ctl-ink);font:400 12px/1 var(--ctl-font);padding:5px 7px}',
     '.ctl-panel .gx-chain .gx-recipes{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-bottom:10px}',
     '.ctl-panel .gx-chain .gx-rc{display:inline-flex;align-items:center;gap:2px}',
+    '.ctl-panel .gx-chain .gx-rio{display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:10px}',
+    '.ctl-panel .gx-chain .gx-recipes>.gx-hint{flex:0 0 auto;margin-right:4px}',
+    '.ctl-panel .gx-chain .gx-rio .gx-hint{order:-1;margin-right:auto}',
     '.ctl-panel .gx-chain .gx-del{color:#ff8a7a}',
     '.ctl-panel .gx-chain .gx-end{align-self:center;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);letter-spacing:.04em;text-transform:uppercase;padding:2px 0}',
     '.ctl-panel .gx-chain .gx-wire{align-self:center;width:1px;height:12px;background:var(--ctl-line);position:relative;flex:none}',
@@ -865,7 +903,7 @@
     if (CHAIN) {
       GLITCH_TAB.groups = GLITCH_TAB.groups.filter((g) => g !== GFX_GROUP);      // the chain says which effects are in
       GLITCH_TAB.groups.unshift({ name: 'Chain', id: 'gx-chain', open: true, rows: [
-        { type: 'note', text: 'The picture goes through these boxes from top to bottom. Add effects from the library; each plays its own one-bar pattern: click a step for its level, or press and draw across the row (higher is stronger; Alt or right-drag rubs out). Drag the boxes to change their order; Warp, Smear, Colour split and Strips can have a box of their own (Own box). Save recipe keeps the whole glitch look under a name, for any page.' },
+        { type: 'note', text: 'The picture goes through these boxes from top to bottom. Add effects from the library; each plays its own one-bar pattern: click a step for its level, or press and draw across the row (higher is stronger; Alt or right-drag rubs out). Drag the boxes to change their order; Warp, Smear, Colour split and Strips can have a box of their own (Own box). Save recipe keeps the whole glitch look under a name, for any page; Export and Import carry recipes to another device.' },
         { type: 'custom', build: (el) => buildChain(el) },
         { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.join(','), when: { gx_chain: '\u0000' } },
         { k: 'gx_pat', type: 'text', label: 'Patterns', value: JSON.stringify(CH_DEF), maxLength: 6000, when: { gx_chain: '\u0000' } },
