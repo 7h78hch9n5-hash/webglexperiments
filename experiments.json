@@ -47,6 +47,11 @@
         "v": 3,
         "date": "2026-12-03",
         "note": "Colour split (Spectrum), Caustics, Prism preset"
+      },
+      {
+        "v": 4,
+        "date": "2026-12-04",
+        "note": "Effect chain: a step sequencer for every glitch effect, Rhythm, recipes and boxes of their own"
       }
     ]
   },
