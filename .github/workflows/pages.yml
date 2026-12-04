@@ -36,6 +36,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,3 +71,22 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # After main is published: open the live gallery and every experiment in a browser and look for errors.
+  # A red run means a page broke; GitHub emails about failed runs. The screenshots are kept with the run.
+  check:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - name: Open every page on the live site
+        run: sleep 30 && node scripts/check-site.js "${{ needs.deploy.outputs.url }}" --out check-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-screenshots
+          path: check-shots
