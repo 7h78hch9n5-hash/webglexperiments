@@ -966,5 +966,8 @@
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.glitch = { cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active }), feats: FEATS.map((f) => f[0]) };   // for tests
+  C.glitch = { cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active }), feats: FEATS.map((f) => f[0]),   // for tests
+    // for pages with kicks of their own (Spectrogram). With the chain, its steps say when cuts come: a kick only moshes and kicks the grid, as their settings say
+    kick: () => { if (!panel) return; if (CHAIN || P.gx_glon !== 'on') { dmKick(); if (GRID) { GS.kAge = 0; gridKick(); } } else glitchKick(); },
+    mosh: () => { if (panel) dmTrigger(true); } };
 })();

@@ -2421,8 +2421,6 @@ const TABS = [
       sl('stpatch', 'Patches', 0, 1, 0.01, 0.6, offOr(pct)), sl('stspeed', 'Stripe drift', -3, 3, 0.01, 0.4, offOr(f2)),
     ] },
   ] },
-  GLITCH_TAB,
-  GRID_TAB,
   { id: 'finish', name: 'Finish', groups: [
     { name: 'Tone', rows: [
       sl('fexp', 'Exposure', 0.1, 6, 0.01, 1.7, f2),
@@ -2530,7 +2528,7 @@ showIf(['cflyspeed', 'cflyclock', 'cflykick', 'cfroll'], (v) => v.cfly === 'on')
 showIf(['cswayclock'], (v) => v.csway > 0);
 showIf(['ccutevery', 'ccutchance', 'ccutorder', 'ccuthome', 'ccutvar', 'ccutmove', 'ccutdrift'], (v) => v.ccut !== 'off');
 showIf(['ccutwhip'], (v) => v.ccut !== 'off' && v.ccutmove === 'whip');
-showIf(['ccutglitch'], glW);                                          // a cut by hand (C) fires it too
+showIf(['ccutglitch'], (v) => v.gx_glon === 'on');                                          // a cut by hand (C) fires it too
 SHOTS.forEach(([id]) => showIf([shotKey(id)], (v) => v.ccut !== 'off'));
 // tracking
 showIf(['tsrc', 'tpick', 'tcount', 'thold', 'tkick', 'tfollow', 'tstyle', 'tsize', 'topac', 'tlabel', 'tlinks', 'treadout', 'tacquire'], trkW);
@@ -2621,7 +2619,7 @@ const PRESETS = [
   { name: 'Ash', desc: 'Short memory: the land crumbles almost as soon as it is made, and long-lived violet dust fills the air.', values: { ers: 0.08, erspan: 0.3, erlife: 9, errest: 0.6, erlift: 0.3, erturb: 1.1, erbright: 2.2, shist: 14, svoice: 0.8 } },
   { name: 'Fossil', desc: 'Long memory: thirty seconds of sound stay standing as sharp ridges to the horizon; only the very oldest sheds a little dust.', values: { shist: 30, ers: 0.8, erspan: 0.2, erflat: 0.2, swarp: 0.15, ssharp: 2.2, svoice: 0.2, ldepth: 12, ff0: 2.6, ff1: 4.2, cpitch: 20 } },
   { name: 'Arriving', desc: 'The other way round: sound is born at the horizon and travels toward you, already dust by the time it arrives.', values: { sdir: 'toward', snow: 0.04, cpitch: 16, erlift: 0.25 } },
-  { name: 'Mosaic cuts', desc: 'The glitch switched on with only the three grid effects: giant mosaic blocks in the picture\'s own colours, negative slabs, and a network between them, re-cut on the beat.', values: { glon: 'on', glbuild: 'full', glsync: 'beat', glevery: 1, glhold: 0.3, mzmos: 0.45, mzpan: 0.6, gxedge: 'off', gxcrush: 'off', gxblack: 'off', gxneg: 'off', gxblue: 'off', gxwhite: 'off', gxheld: 'off', gxoutline: 'off', gxslices: 'off', gxshift: 'off', gxbars: 'off', gxlines: 'off', gxwarp: 'off', gxsmear: 'off', gxsplit: 'off', gxstrips: 'off', gxrainbow: 'off', gxblocks: 'off', gxstipple: 'off', gxgrain: 'off', gxletterbox: 'off' } },
+  { name: 'Mosaic cuts', desc: 'The glitch switched on with only the three grid effects: giant mosaic blocks in the picture\'s own colours, negative slabs, and a network between them, re-cut on the beat.', values: {}, glitch: { gx_glon: 'on', gx_glbuild: 'full', gx_chain: 'glitch', gx_pat: JSON.stringify({ fx: ['mosaic', 'panels', 'pnet'], p: { mosaic: '3000300030003000', panels: '2000200020002000', pnet: '2000200020002000' }, off: [] }), gx_chlen: 2, gx_chbuild: 0, gx_mzmos: 0.45, gx_mzpan: 0.6 } },
   { name: 'Terrain only', desc: 'Sound off: the Confluence Terrain land this is built on.', values: { son: 'off', lvalley: 2.2, lback: 0.25, pkh: 2.6, scount: 0, kseed: 4, ktime: 'jump', ktravel: 8, fn0: 0.3, fn1: 0.95 } },
 ];
 
@@ -2658,14 +2656,17 @@ function camHome() {
 }
 function resetCamera() { camGo(camHome()); S.yaw = S.pitch = 0; S.zoom = 1; }
 function camBackHome() { CAMCUT.from = camShotNow(); CAMCUT.to = Object.assign({}, SHOT0, { id: 'home' }); CAMCUT.t = 0; }
-/* bar actions that need their effect on, switch it on */
-function glitchNow() { if (P.glon !== 'on') panel.set('glon', 'on'); Glitch.fire(); }
-function moshNow() { if (P.dmon !== 'on') panel.set('dmon', 'on'); dmTrigger(); }
-function gridNow() { if (P.gron !== 'on') panel.set('gron', 'on'); gridIn(); }
+/* the glitch, datamosh and grid are the kit's now (kit/glitch.js, with the effect chain); this page drives them through Confluence.glitch */
+const KG = () => Confluence.glitch || {};
+function moshNow() { if (P.gx_dmon !== 'on') panel.set('gx_dmon', 'on'); if (KG().mosh) KG().mosh(); }
 
 const panel = Confluence.createPanel({
+  grid: true,                       // the kit adds the Grid repeater (its own tab, and Grid on the bar, key B)
+  chain: true,                      // the kit adds the Glitch tab with the effect chain (key G for a cut, pads 1–8)
   storageKey: 'confluence-spectrogram-ds-1', title: 'Confluence Spectrogram', exportName: 'confluence-spectrogram', start: innerWidth < 820 ? 'closed' : 'open', statusGroup: 'Quality', tempo: 96, tabs: TABS, presets: PRESETS, lfoTab: 'tm', areas: { events: ['g:Kicks'] },
   migrate: (v) => {
+    // this page's own glitch, datamosh and grid became the kit's: the same settings under gx_ names
+    if (!('gx_glon' in v)) for (const k of Object.keys(v)) if (/^(gl|gx|dm|mz|gr)[a-z0-9]/.test(k) && !k.startsWith('gx_') && !(('gx_' + k) in v)) v['gx_' + (k.startsWith('gx') ? 'fx_' + k.slice(2) : k)] = v[k];
     if (!('wripon' in v) && 'wrip' in v) v.wripon = v.wrip > 0 ? 'kick' : 'off';
     if (!('wscanon' in v) && 'wscan' in v) { v.wscanon = v.wscan > 0 ? 'tempo' : 'off'; v.wscan = v.wscan > 0 ? v.wscan : 0.6; }
     if (v.wripon === 'on') v.wripon = 'kick';
@@ -2685,9 +2686,7 @@ const panel = Confluence.createPanel({
     { label: 'Kick', run: () => kick(true), key: 'K' },
     { label: 'New land', run: () => grow(), key: 'N' },
     '|',
-    { label: 'Glitch cut', run: () => glitchNow(), key: 'G', group: 'Glitch › Cuts' },
-    { label: 'Datamosh', run: () => moshNow(), key: 'M' },
-    { label: 'Grid', run: () => (P.gron === 'on' ? panel.set('gron', 'off') : gridNow()), on: () => P.gron === 'on', key: 'B' },
+    { label: 'Datamosh', run: () => moshNow(), key: 'M', group: 'Glitch › Datamosh' },
     '|',
     { label: 'Load audio', run: () => sndPick(), key: 'L', group: 'Source' },
     { id: 'play', label: 'Play', run: () => (SND.buf ? sndToggle() : sndPick()), key: 'P' },
@@ -2699,25 +2698,23 @@ const panel = Confluence.createPanel({
     ' ': { label: 'Pause', run: () => togglePause() },
     k: { label: 'Kick', run: () => kick(true) },
     n: { label: 'New land', run: () => grow() },
-    g: { label: 'Glitch cut', run: () => glitchNow() },
     m: { label: 'Datamosh', run: () => moshNow() },
-    b: { label: 'Grid', run: () => (P.gron === 'on' ? panel.set('gron', 'off') : gridNow()) },
     l: { label: 'Load audio', run: () => sndPick() },
     p: { label: 'Play or stop the audio', run: () => (SND.buf ? sndToggle() : sndPick()) },
     c: { label: 'Camera cut', run: () => camCut() },
     r: { label: 'Reset camera', run: () => resetCamera() },
   },
   /* what happens in the scene, for Triggers and for kicks on a knob's LFO */
-  events: [['kick', 'Kick'], ['newland', 'New land'], ['hit', 'Hit in the audio'], ['glitch', 'Glitch cut'], ['camcut', 'Camera cut']],
+  events: [['kick', 'Kick'], ['newland', 'New land'], ['hit', 'Hit in the audio'], ['camcut', 'Camera cut']],
   reactions: [
     ['kick', 'Kick', () => kick(true)], ['newland', 'New land', () => grow()],
-    ['glitch', 'Glitch cut', () => Glitch.fire()], ['mosh', 'Datamosh', () => dmTrigger()], ['gridin', 'Grid in', () => gridIn()],
     ['camcut', 'Camera cut', () => camCut()], ['home', 'Back home', () => camBackHome()],
   ],
   isPaused: () => S.paused,
   camera: { canvas: '#c', orbit: camOrbit, pan: camPan, zoom: camZoom, focus: camFocus, get: camView, go: camGo, tab: 'camera' },
 });
 const P = panel.values;
+panel.on('preset', (name) => { const pr = PRESETS.find((x) => x.name === name); if (pr && pr.glitch) Object.entries(pr.glitch).forEach(([k, v]) => { if (k in P) panel.set(k, v); }); });
 
 /* ------------------------------------------------------------ state --- */
 const S = {
@@ -2757,8 +2754,8 @@ function kick(manual) {
     S.lwO = w === 'centre' ? [0, -ez * 0.2] : w === 'near' ? [0, ez * 0.9] : w === 'far' ? [0, -ez * 0.9] : [(Math.random() * 2 - 1) * ex * 0.8, (Math.random() * 2 - 1) * ez * 0.6]; }
   S.ripO = P.wripwhere === 'centre' ? [0, -EXT[1] * 0.2] : [(Math.random() * 2 - 1) * EXT[0] * 0.8, (Math.random() * 2 - 1) * EXT[1] * 0.6];
   colFlashKick();
-  Glitch.kick(P);
-  camCutKick(); dmKick(); gridKick();
+  if (KG().kick) KG().kick();                                   // the kit's glitch: a burst of cuts, a mosh and the grid, as their settings say
+  camCutKick();
   S.kickLog.unshift({ t: S.real, o: S.ripO }); if (S.kickLog.length > 4) S.kickLog.length = 4;
   const a = Math.random() * Math.PI * 2; S.shake = [Math.cos(a), Math.sin(a)];
   const every = +P.kseed;
@@ -3124,16 +3121,6 @@ function frame(now) {
     soundFrame(0, beats);                                 // where the now line is and how fast the sound is carried off
     S.flyRate += SND.rate;
     S.flyZ += dt * S.flyRate;
-    const gclk = P.grclock === 'land' ? jr : P.mspeed;
-    S.grT = (S.grT || 0) + dt * P.grspeed * gclk * (1 + P.grkick * eL) * 3;
-    const gk = 1 + P.grkick * eL;
-    S.grWT = (S.grWT || 0) + dt * P.grwspeed * (P.grwclock === 'land' ? jr : P.mspeed) * (P.grwkick > 0 ? 1 + P.grwkick * eL : 1);
-    const sck = dt * P.grscspeed * (P.grscclock === 'land' ? jr : P.mspeed) * (1 + P.grsckick * eL);
-    if (P.grscroll === 'rows' || P.grscroll === 'both') S.grSR = (S.grSR || 0) + sck;
-    if (P.grscroll === 'cols' || P.grscroll === 'both') S.grSC = (S.grSC || 0) + sck * 0.7;
-    S.grBT = (S.grBT || 0) + dt * P.grbrate * P.mspeed;
-    S.grSW = (S.grSW || 0) + dt * P.grswspeed * (P.grswclock === 'land' ? jr : P.mspeed) * (1 + P.grswkick * eL);
-    void gk;
   }
   /* a short history of the clocks, so long-exposure blur can redraw any moment of the last two seconds exactly */
   if (dt > 0 || !S.hist.length) {
@@ -3149,7 +3136,6 @@ function frame(now) {
 
   /* ---- camera ---- */
   camCutTick(S.paused ? 0 : rawDt, beats);
-  gridTick(S.paused ? 0 : rawDt, beats);
   const SH = camShotNow();
   const yaw = (P.cyaw + SH.yaw) * D2R + S.yaw + Math.sin((P.cswayclock === 'steady' ? S.fClock : S.mClock) * 0.07) * 0.35 * P.csway;
   const pitch = Math.min(85, P.cpitch + SH.pitch) * D2R + S.pitch;
@@ -3515,8 +3501,8 @@ function frame(now) {
   /* ---- finish ---- */
   const filmC = P.fgrainmove === 'still' ? 0 : P.fgrainmove === 'land' ? S.mClock : P.fgrainmove === 'steady' ? S.fClock : S.real;   // grain, weave and stripes
   /* GLITCH: the finish goes to a texture, the HUD is laid on it, and the glitch pass makes the picture */
-  const GQ = Glitch.frame(P, rawDt, beats, canvas.width, canvas.height, canvas.width / innerWidth, S.paused);
-  const DMon = P.dmon === 'on', GRon = P.gron === 'on' && (P.grwhen === 'always' || GR.env > 0.002), needPre = !!GQ || DMon || GRon;
+  // the kit's glitch draws over this canvas after the frame; while it is on, the tracking HUD goes into the picture so it tears too
+  const GQ = null, DMon = false, GRon = false, needPre = !!TR.shown && (P.gx_glon === 'on' || P.gx_dmon === 'on' || P.gx_gron === 'on');
   if (needPre && (!GL.pre || GL.pre.w !== canvas.width || GL.pre.h !== canvas.height)) {
     drop(GL.pre); drop(GL.hold); GL.pre = target(canvas.width, canvas.height); GL.hold = target(canvas.width, canvas.height); GL.holdLive = false;
   }
@@ -3605,8 +3591,8 @@ function camCut() {
   const cur = camShotNow();
   CAMCUT.from = cur; CAMCUT.to = makeShot(); CAMCUT.t = 0;
   if (P.ccutmove === 'cut') TR.snap = true;
-  if (P.ccutglitch === 'on' && P.glon === 'on') Glitch.fire();
-  if (P.dmon === 'on' && P.dmwhen === 'cut') dmTrigger();
+  if (P.ccutglitch === 'on' && P.gx_glon === 'on' && KG().cut) KG().cut();
+  if (P.gx_dmon === 'on' && P.gx_dmwhen === 'cut' && KG().mosh) KG().mosh();
 }
 function camShotNow() {                                        // where the cut camera is right now, eased between shots
   if (!CAMCUT.to) return Object.assign({}, SHOT0);
