@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build cd20b25a7c). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build e8a63b637d). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -3871,6 +3871,12 @@ window.Confluence = { createPanel: window.createPanel };
      (performance.now, Date.now, requestAnimationFrame, setTimeout, setInterval) and seeded
      Math.random. The renderer steps the clock one frame at a time, replays the take, captures
      each frame when it is drawn and encodes an H.264 MP4 (WebCodecs + kit/lib/mp4-muxer.js).
+
+   SOUND
+     A layer that plays an audio file registers it (C.render.sound: its state and the decoded file).
+     A take notes where in the file it was and whether it played ('cfx-snd' marks: at the start, and
+     when it starts, stops or jumps). The render puts that stretch of the file in the MP4 (AAC, else
+     Opus) and tells the layer where the file is at each frame (C.render.soundAt(C.render.time)).
    ======================================================================================= */
 (function () {
   'use strict';
@@ -4078,6 +4084,8 @@ window.Confluence = { createPanel: window.createPanel };
   /* --------------------------------------------- pointer: translate, record, block */
   var REC = null;                                       // the take being recorded
   var EXTRA = {};                                       // actions other layers register for takes (C.render.action)
+  var SOUND = null;                                     // the audio file a layer plays: { state(), buffer(), untaken }
+  var RT = null, MARKS = null;                          // rendering: the video's time (s; below 0 while warming up) and the take's sound marks
   var SHORTCUT_KEYS = { '/': true, escape: true };      // keys the panel answers itself: recorded as actions, not as keys
   var POINTER = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'wheel', 'mousedown', 'mousemove', 'mouseup'];
   function logical(e) {
@@ -4434,9 +4442,81 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   /* --- watching the panel: takes and export edits */
+  /* a take notes the sound file's place when the take starts and whenever it starts, stops or jumps (a loop wraps by itself) */
+  function soundMark(force) {
+    if (!REC || !SOUND) return;
+    var s = null; try { s = SOUND.state(); } catch (e) {} if (!s) return;
+    var t = REC.t(), m = REC.snd, on = !!s.playing, pos = +s.pos || 0, dur = isFinite(+s.dur) ? +s.dur : 0;
+    if (!force && m) {
+      var want = m.on ? m.pos + (t - m.t) : m.pos; if (dur > 0) want = want % dur;
+      var off = Math.abs(pos - want); if (dur > 0) off = Math.min(off, dur - off);
+      if (m.on === on && (!on || off < 0.25)) return;
+    }
+    REC.snd = { t: t, pos: pos, on: on };
+    REC.events.push([t, 'a', 'cfx-snd', [+pos.toFixed(4), on ? 1 : 0, +dur.toFixed(4)]]);
+  }
+  function soundMarks(job) {
+    var ev = (job.take && job.take.events) || [], out = [];
+    ev.forEach(function (e) { if (e[1] === 'a' && e[2] === 'cfx-snd' && Array.isArray(e[3])) out.push({ t: e[0], pos: +e[3][0] || 0, on: !!e[3][1], dur: +e[3][2] || 0 }); });
+    if (!job.take && SOUND && SOUND.untaken && SOUND.untaken()) out.push({ t: 0, pos: 0, on: true, dur: 0 });   // no take: the file from its start
+    return out;
+  }
+  function soundAt(t) {                                 // where the file is at video time t, by the marks
+    var m = null; if (!MARKS || t == null) return { on: false, pos: 0 };
+    for (var i = 0; i < MARKS.length && MARKS[i].t <= t + 1e-6; i++) m = MARKS[i];
+    if (!m || t < 0) return { on: false, pos: 0 };
+    var pos = m.on ? m.pos + (t - m.t) : m.pos; if (m.dur > 0) pos = ((pos % m.dur) + m.dur) % m.dur;
+    return { on: m.on, pos: pos };
+  }
+  /* the stretch of the file the take heard, as plain samples */
+  function soundPcm(buf, secs) {
+    var sr = buf.sampleRate, n = Math.max(1, Math.round(secs * sr)), L = buf.length, chs = Math.min(2, buf.numberOfChannels);
+    var src = [], out = [], F = Math.round(sr * 0.004);
+    for (var c = 0; c < chs; c++) { src.push(buf.getChannelData(c)); out.push(new Float32Array(n)); }
+    for (var i = 0; i < MARKS.length; i++) {
+      var m = MARKS[i]; if (!m.on) continue;
+      var a = Math.max(0, Math.round(m.t * sr)), b = i + 1 < MARKS.length ? Math.min(n, Math.round(MARKS[i + 1].t * sr)) : n;
+      var p0 = Math.round(m.pos * sr) - a;
+      for (var c2 = 0; c2 < chs; c2++) {
+        var s = src[c2], o = out[c2];
+        for (var j = a; j < b; j++) {
+          var k = (p0 + j) % L; if (k < 0) k += L;
+          var g = Math.min(1, (j - a + (a === 0 ? F : 0)) / F, (b - j + (b === n ? F : 0)) / F);   // a few ms of fade where it starts or stops
+          o[j] = s[k] * g;
+        }
+      }
+    }
+    return { sr: sr, chs: chs, n: n, data: out };
+  }
+  async function soundCodec(sr, chs) {
+    if (!W.AudioEncoder) return null;
+    var tries = [{ codec: 'mp4a.40.2', mux: 'aac', bitrate: 256000 }, { codec: 'opus', mux: 'opus', bitrate: 192000 }];
+    for (var i = 0; i < tries.length; i++) {
+      var c = { codec: tries[i].codec, sampleRate: sr, numberOfChannels: chs, bitrate: tries[i].bitrate };
+      try { var r = await AudioEncoder.isConfigSupported(c); if (r.supported) return { enc: c, mux: tries[i].mux }; } catch (e) {}
+    }
+    return null;
+  }
+  async function soundEncode(muxer, cfg, pcm) {
+    var err = null, enc = new AudioEncoder({ output: function (chunk, meta) { muxer.addAudioChunk(chunk, meta); }, error: function (e) { err = e; } });
+    enc.configure(cfg.enc);
+    var block = 4096;
+    for (var a = 0; a < pcm.n; a += block) {
+      var len = Math.min(block, pcm.n - a), planar = new Float32Array(len * pcm.chs);
+      for (var c = 0; c < pcm.chs; c++) planar.set(pcm.data[c].subarray(a, a + len), c * len);
+      var ad = new AudioData({ format: 'f32-planar', sampleRate: pcm.sr, numberOfFrames: len, numberOfChannels: pcm.chs, timestamp: Math.round(a * 1e6 / pcm.sr), data: planar });
+      enc.encode(ad); ad.close();
+      if (err) throw err;
+      while (enc.encodeQueueSize > 20) await sleep(2);
+    }
+    await enc.flush(); enc.close();
+    if (err) throw err;
+  }
+
   function watch(p) {
     var snap = p.snapshot();
     if (REC) {
+      soundMark(false);
       var t = REC.t(), last = REC.last;
       for (var k in snap) if (k.indexOf('cfx_') !== 0 && snap[k] !== last[k]) REC.events.push([t, 'v', k, snap[k]]);
       REC.last = snap;
@@ -4474,6 +4554,7 @@ window.Confluence = { createPanel: window.createPanel };
       var t0 = now();
       REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()),
         start: p.exportJson(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE), shown: '' };
+      soundMark(true);
       if (REC.btn) REC.btn.textContent = 'Stop take · 0:00';
       recBar(p, '0:00');
       say('Recording. Everything you do is in the take until you stop it.');
@@ -4646,6 +4727,7 @@ window.Confluence = { createPanel: window.createPanel };
       if (realNow() - t0 > 30000) throw new Error('the experiment did not start drawing');
       var a = realNow(); await sleep(16); vt += realNow() - a; runTimers();
     }
+    if (SOUND && SOUND.ready) { show('Reading the sound…', 0); try { await SOUND.ready(); } catch (e) { console.error(e); } }   // a layer that reads the file itself (Spectrogram)
     // 2. the settings the take started from, then the export edits on top
     C.render.take = job.take ? job.take.events : null;  // other layers (glitch.js) replay from it
     if (job.start) panel.importJson(job.start);
@@ -4655,6 +4737,7 @@ window.Confluence = { createPanel: window.createPanel };
     if (job.start && job.start.values && 'autores' in job.start.values && !('autores' in edits)) edits.autores = 'off';  // a render must not lower its own resolution
     Object.keys(edits).forEach(function (k) { if (k in panel.values) panel.set(k, edits[k]); });
     layout();
+    MARKS = soundMarks(job);                              // after the settings: whether the page listens to its file can depend on them
 
     var fps = job.fps || 30, dt = 1000 / fps, total = Math.max(1, Math.round((job.secs || 10) * fps));
     // warm-up, rounded up so the beat lands where it was when the take started
@@ -4672,6 +4755,7 @@ window.Confluence = { createPanel: window.createPanel };
     };
     if (!warmFrames) pressFirst();
     for (var i = 0; i < warmFrames && !cancelled; i++) {
+      RT = (i - warmFrames) / fps;
       var pw = step(dt); if (pw) await pw;
       if (lastQueue) await lastQueue.onSubmittedWorkDone();
       if (i % 10 === 0) { show('Warming up · ' + Math.round(i / fps) + ' s of ' + Math.round(warm) + ' s', 0); await sleep(0); }
@@ -4696,7 +4780,19 @@ window.Confluence = { createPanel: window.createPanel };
       try { var sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) cfg = { enc: probe, mux: tries[c].mux }; } catch (e) {}
     }
     if (!cfg) throw new Error('this browser cannot encode a ' + W_ + ' × ' + H_ + ' video. Try 4K or smaller');
-    var muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: cfg.mux, width: W_, height: H_, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+    // the sound the take heard, if the page played a file
+    var pcm = null, acfg = null, noSound = '';
+    if (SOUND && MARKS.some(function (m) { return m.on; })) {
+      show('Reading the sound…', 0);
+      try {
+        var abuf = await SOUND.buffer();
+        if (abuf) { pcm = soundPcm(abuf, total / fps); acfg = await soundCodec(pcm.sr, pcm.chs); if (!acfg) { pcm = null; noSound = 'this browser cannot encode sound'; } }
+        else noSound = 'the sound file is no longer on this page';
+      } catch (e) { console.error(e); pcm = null; noSound = 'the sound file could not be read'; }
+    }
+    var muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: cfg.mux, width: W_, height: H_, frameRate: fps },
+      audio: pcm ? { codec: acfg.mux, numberOfChannels: pcm.chs, sampleRate: pcm.sr } : undefined, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+    if (pcm) { show('Encoding the sound…', 0); await soundEncode(muxer, acfg, pcm); }
     var encErr = null;
     var enc = new VideoEncoder({ output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); }, error: function (e) { encErr = e; } });
     enc.configure(cfg.enc);
@@ -4712,7 +4808,7 @@ window.Confluence = { createPanel: window.createPanel };
     for (var f = 0; f < total; f++) {
       if (cancelled) return;
       if (encErr) throw encErr;
-      var tSec = f / fps;
+      var tSec = f / fps; RT = tSec;
       while (ei < events.length && events[ei][0] <= tSec) { replay(panel, events[ei], edits); ei++; }
       var pr = step(dt); if (pr) await pr;
       canvas = canvas && canvas.isConnected ? canvas : findCanvas();
@@ -4741,7 +4837,8 @@ window.Confluence = { createPanel: window.createPanel };
     lastBlob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
     lastName = job.name + '.mp4';
     download(lastBlob, lastName);
-    done('Saved ' + lastName + ' (' + (lastBlob.size / 1048576).toFixed(1) + ' MB, ' + fmtT(total / fps) + ' in ' + fmtT((realNow() - t1) / 1000) + ').', true);
+    done('Saved ' + lastName + ' (' + (lastBlob.size / 1048576).toFixed(1) + ' MB, ' + fmtT(total / fps) + (pcm ? ', with sound' : '') + ' in ' + fmtT((realNow() - t1) / 1000) + ')' +
+      (noSound ? '. No sound: ' + noSound + '.' : '.'), true);
   }
 
   function replay(panel, e, edits) {
@@ -4816,6 +4913,9 @@ window.Confluence = { createPanel: window.createPanel };
     note: function (id, arg) { if (REC) REC.events.push(arg === undefined ? [REC.t(), 'a', id] : [REC.t(), 'a', id, arg]); },
     ignoreKeys: function (keys) { keys.forEach(function (k) { SHORTCUT_KEYS[String(k).toLowerCase()] = true; }); },
     get recording() { return !!REC; },
+    sound: function (src) { SOUND = src; },                      // a layer's audio file: { state: () => ({ pos, playing, dur }), buffer: () => Promise<AudioBuffer>, ready, untaken: () => bool }
+    get time() { return RT; },                                   // rendering: the video's time in seconds
+    soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time
   };
   W.createPanel = createPanel;
 })();
@@ -7093,7 +7193,7 @@ window.Confluence = { createPanel: window.createPanel };
        Follows: Sound reads (kit/src/bundle.js, LFO_BANDS)
    Keys are prefixed snd_. The tab's id is 'audio', so it sits under the rail's Audio icon.
    Renders: a take records the levels and the hits as they were heard (C.render.note) and a render plays them back;
-   the sound itself is not in the video yet.
+   the take also notes where in the file it was (render.js, C.render.sound), so the MP4 carries that stretch of the file.
    The tab: the file with a scrub bar (its waveform; click or drag to jump), a frequency view with the three hit bands
    on it (drag a band's edges for its frequencies, its line for its threshold; or the From / To / Threshold knobs), and
    the four levels LFOs follow. A hit: the band's level (its top 24 dB, auto-levelled) rises across its threshold.
@@ -7245,6 +7345,13 @@ window.Confluence = { createPanel: window.createPanel };
   function store(f, on) { db().then((d) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put({ name: f.name, type: f.type, blob: f, on: !!on }, KEY); }).catch(() => {}); }
   function storeOn(on) { db().then((d) => { const os = d.transaction(STORE, 'readwrite').objectStore(STORE), r = os.get(KEY); r.onsuccess = () => { if (r.result && r.result.on !== on) { r.result.on = on; os.put(r.result, KEY); } }; }).catch(() => {}); }
   function unstore() { db().then((d) => { d.transaction(STORE, 'readwrite').objectStore(STORE).delete(KEY); }).catch(() => {}); }
+  /* a render: the kept file, decoded, for the video's sound */
+  function storedBuffer() {
+    return db().then((d) => new Promise((ok) => { const r = d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }))
+      .then((v) => (v && v.blob ? v.blob.arrayBuffer() : null))
+      .then((ab) => { const OC = W.OfflineAudioContext || W.webkitOfflineAudioContext; if (!ab || !OC) return null; return new Promise((ok, no) => { const r = new OC(2, 1, 48000).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); })
+      .catch(() => null);
+  }
   function restore() {
     db().then((d) => {
       const r = d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
@@ -7546,6 +7653,7 @@ window.Confluence = { createPanel: window.createPanel };
     C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), load: (f) => take(f, true), play, stop };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
+    if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });
     if (C.render && C.render.action) {                   // a render plays back what the take heard
       C.render.action('snd', (p, a) => { if (!Array.isArray(a)) return; S.replay = true; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = a; });
       C.render.action('snd-hit', (p, ev) => { S.replay = true; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = 1; try { panel.trigger(ev); } catch (e) {} });

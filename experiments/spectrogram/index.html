@@ -2846,7 +2846,7 @@ function sndPlay() {
   if (!SND.buf || !sndEnsure()) return;
   sndStop();
   const n = SND.ctx.createBufferSource(); n.buffer = SND.buf; n.loop = true; n.connect(SND.analyser); n.start();
-  SND.node = n; SND.playing = true; SND.want = true;
+  SND.node = n; SND.playing = true; SND.want = true; SND.t0 = SND.ctx.currentTime;   // where the loop began, for a take's sound
   if (SND.ctx.state === 'suspended' && !S.paused) SND.ctx.resume().catch(() => {});
   sndUi();
 }
@@ -2867,9 +2867,79 @@ async function sndLoad(file) {
     SND.buf = await new Promise((ok, no) => { const p = SND.ctx.decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
     SND.name = file.name;
     if (P.ssrc !== 'file') panel.set('ssrc', 'file');
+    sndKeep(file);
     sndPlay();
   } catch (e) { SND.buf = null; SND.name = 'Could not read that file as audio'; }
   sndUi();
+}
+/* the file is kept (IndexedDB) so it is still there next time, and so a render can put it in the video */
+const SND_DB = { name: 'cfx-audio', store: 'files', key: location.pathname.replace(/index\.html$/, '') };
+function sndDb() {
+  return new Promise((ok, no) => {
+    if (!window.indexedDB) return no(new Error('no indexedDB'));
+    const r = indexedDB.open(SND_DB.name, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(SND_DB.store);
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+}
+function sndKeep(file) { sndDb().then((d) => { d.transaction(SND_DB.store, 'readwrite').objectStore(SND_DB.store).put({ name: file.name, type: file.type, blob: file, on: true }, SND_DB.key); }).catch(() => {}); }
+function sndKept() { return sndDb().then((d) => new Promise((ok) => { const r = d.transaction(SND_DB.store, 'readonly').objectStore(SND_DB.store).get(SND_DB.key); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); })).catch(() => null); }
+const RENDERING = !!(Confluence.render && Confluence.render.rendering);
+if (!RENDERING) sndKept().then(async (v) => {                  // back after a reload: ready, and it starts with the first click or key
+  if (!v || !v.blob || SND.buf || !sndEnsure()) return;
+  try {
+    SND.buf = await new Promise(async (ok, no) => { const p = SND.ctx.decodeAudioData(await v.blob.arrayBuffer(), ok, no); if (p && p.catch) p.catch(no); });
+    SND.name = v.name || 'Audio file'; sndPlay();
+  } catch (e) { /* not readable any more */ }
+  sndUi();
+});
+window.addEventListener('keydown', () => { if (SND.buf) sndUnlock(); }, true);
+/* a render: the kept file, decoded on its own (no sound plays), read at each frame's place in it (C.render.soundAt) */
+SND.rready = null;
+function sndRenderBuf() {
+  if (!SND.rready) SND.rready = sndKept().then((v) => {
+    const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!v || !v.blob || !OC) return null;
+    return v.blob.arrayBuffer().then((ab) => new Promise((ok, no) => { const r = new OC(2, 1, 48000).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }));
+  }).then((b) => { SND.rbuf = b; if (b) SND.name = 'the kept file'; return b; }).catch(() => null);
+  return SND.rready;
+}
+if (Confluence.render && Confluence.render.sound) Confluence.render.sound({
+  state: () => (P.ssrc === 'file' && SND.buf && SND.ctx ? { pos: SND.playing ? (SND.ctx.currentTime - (SND.t0 || 0)) % SND.buf.duration : 0, playing: SND.playing && SND.ctx.state === 'running', dur: SND.buf.duration } : { pos: 0, playing: false, dur: 0 }),
+  buffer: () => (P.ssrc === 'file' ? sndRenderBuf() : Promise.resolve(null)),
+  ready: () => (RENDERING ? sndRenderBuf() : Promise.resolve(null)),
+  untaken: () => P.ssrc === 'file' && !!SND.rbuf,            // a render without a take: the file from its start
+});
+/* the analyser's spectrum worked out from the file: 4096 samples before pos, Blackman window, dB scaled as the analyser does */
+const RFFT = { N: 4096 };
+function fftInPlace(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+function fileBytesAt(buf, pos) {
+  const N = RFFT.N;
+  if (!RFFT.re) {
+    RFFT.re = new Float32Array(N); RFFT.im = new Float32Array(N); RFFT.win = new Float32Array(N); RFFT.d = new Uint8Array(N / 2);
+    for (let i = 0; i < N; i++) { const x = i / N; RFFT.win[i] = 0.42 - 0.5 * Math.cos(2 * Math.PI * x) + 0.08 * Math.cos(4 * Math.PI * x); }
+  }
+  const L = buf.length, nc = Math.min(2, buf.numberOfChannels), ch = []; for (let c = 0; c < nc; c++) ch.push(buf.getChannelData(c));
+  const end = Math.round(pos * buf.sampleRate), re = RFFT.re, im = RFFT.im;
+  for (let i = 0; i < N; i++) { let k = (end - N + i) % L; if (k < 0) k += L; let v = 0; for (let c = 0; c < nc; c++) v += ch[c][k]; re[i] = v / nc * RFFT.win[i]; im[i] = 0; }
+  fftInPlace(re, im);
+  const lo = -88, hi = -14, d = RFFT.d;
+  for (let k = 0; k < N / 2; k++) { const m = Math.hypot(re[k], im[k]) / N, db = m > 0 ? 20 * Math.log10(m) : -1000; d[k] = Math.max(0, Math.min(255, Math.floor(255 * (db - lo) / (hi - lo)))); }
+  return d;
 }
 /* drop an audio file anywhere on the page */
 window.addEventListener('dragover', (e) => { e.preventDefault(); });
@@ -2877,10 +2947,9 @@ window.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTra
 window.addEventListener('pointerdown', () => { if (SND.buf) sndUnlock(); }, true);
 window.addEventListener('touchend', () => { if (SND.buf) sndUnlock(); }, true);
 
-function fileSpectrum(out) {
-  const an = SND.analyser, d = SND.fft;
-  an.getByteFrequencyData(d);
-  const hzBin = SND.ctx.sampleRate / an.fftSize, top = d.length - 1;
+function fileSpectrum(out, d, sr) {
+  if (!d) { d = SND.fft; SND.analyser.getByteFrequencyData(d); sr = SND.ctx.sampleRate; }
+  const hzBin = sr / RFFT.N, top = d.length - 1;
   for (let i = 0; i < BINS; i++) {
     const f0 = 40 * Math.pow(400, i / BINS) / hzBin, f1 = 40 * Math.pow(400, (i + 1) / BINS) / hzBin;
     let v;
@@ -2905,9 +2974,14 @@ function soundFrame(dt, beats) {
     SND.pausedByPage = S.paused;
   }
   if (!SND.on || dt <= 0) return;
-  const live = P.ssrc === 'file' && SND.buf && SND.playing && SND.ctx.state === 'running';
+  let live = P.ssrc === 'file' && SND.buf && SND.playing && SND.ctx.state === 'running', at = null;
+  if (RENDERING && P.ssrc === 'file' && SND.rbuf) {                     // a render: the file at the take's place in it
+    const t = Confluence.render.time == null ? 0 : Confluence.render.time + (SND.back || 0), st = Confluence.render.soundAt(Math.max(0, t));
+    live = st.on; if (live) { at = st.pos + Math.min(0, t); }
+  }
   SND.live = live;
-  if (live) fileSpectrum(SND.raw); else if (P.ssrc === 'file' && SND.buf) SND.raw.fill(0); else genSpectrum(beats, SND.raw);   // a loaded file that is stopped is silence; no file at all falls back to the built-in sound
+  if (live && at != null) fileSpectrum(SND.raw, fileBytesAt(SND.rbuf, at), SND.rbuf.sampleRate);
+  else if (live) fileSpectrum(SND.raw); else if (P.ssrc === 'file' && (SND.buf || SND.rbuf)) SND.raw.fill(0); else genSpectrum(beats, SND.raw);   // a loaded file that is stopped is silence; no file at all falls back to the built-in sound
   // sensitivity, treble lift, floor, then smoothing in time: quick to rise, slower to fall
   const up = 1 - Math.pow(P.ssmooth * 0.6, dt * 60), down = 1 - Math.pow(Math.min(0.995, 0.3 + P.ssmooth * 0.69), dt * 60);
   let sum = 0, bass = 0, mx = 0;
@@ -2954,7 +3028,8 @@ function warm(sec) {
   soundFrame(0, b);
   SND.cur.fill(0); SND.lastRow = null;
   S.flyZ -= SND.rate * sec;
-  for (let t = sec; t > 0; t -= st) { S.flyZ += st * SND.rate; soundFrame(st, b - t * bps); }
+  for (let t = sec; t > 0; t -= st) { S.flyZ += st * SND.rate; SND.back = -t; soundFrame(st, b - t * bps); }
+  SND.back = 0;
 }
 /* the space the land is bent into (the same as formP in the shaders), for the tracking boxes */
 function formJS(x, y, z) {

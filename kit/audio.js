@@ -8,7 +8,7 @@
        Follows: Sound reads (kit/src/bundle.js, LFO_BANDS)
    Keys are prefixed snd_. The tab's id is 'audio', so it sits under the rail's Audio icon.
    Renders: a take records the levels and the hits as they were heard (C.render.note) and a render plays them back;
-   the sound itself is not in the video yet.
+   the take also notes where in the file it was (render.js, C.render.sound), so the MP4 carries that stretch of the file.
    The tab: the file with a scrub bar (its waveform; click or drag to jump), a frequency view with the three hit bands
    on it (drag a band's edges for its frequencies, its line for its threshold; or the From / To / Threshold knobs), and
    the four levels LFOs follow. A hit: the band's level (its top 24 dB, auto-levelled) rises across its threshold.
@@ -160,6 +160,13 @@
   function store(f, on) { db().then((d) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put({ name: f.name, type: f.type, blob: f, on: !!on }, KEY); }).catch(() => {}); }
   function storeOn(on) { db().then((d) => { const os = d.transaction(STORE, 'readwrite').objectStore(STORE), r = os.get(KEY); r.onsuccess = () => { if (r.result && r.result.on !== on) { r.result.on = on; os.put(r.result, KEY); } }; }).catch(() => {}); }
   function unstore() { db().then((d) => { d.transaction(STORE, 'readwrite').objectStore(STORE).delete(KEY); }).catch(() => {}); }
+  /* a render: the kept file, decoded, for the video's sound */
+  function storedBuffer() {
+    return db().then((d) => new Promise((ok) => { const r = d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }))
+      .then((v) => (v && v.blob ? v.blob.arrayBuffer() : null))
+      .then((ab) => { const OC = W.OfflineAudioContext || W.webkitOfflineAudioContext; if (!ab || !OC) return null; return new Promise((ok, no) => { const r = new OC(2, 1, 48000).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); })
+      .catch(() => null);
+  }
   function restore() {
     db().then((d) => {
       const r = d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
@@ -461,6 +468,7 @@
     C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), load: (f) => take(f, true), play, stop };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
+    if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });
     if (C.render && C.render.action) {                   // a render plays back what the take heard
       C.render.action('snd', (p, a) => { if (!Array.isArray(a)) return; S.replay = true; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = a; });
       C.render.action('snd-hit', (p, ev) => { S.replay = true; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = 1; try { panel.trigger(ev); } catch (e) {} });
