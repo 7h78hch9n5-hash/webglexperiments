@@ -1182,7 +1182,7 @@
     if (raw === chainRaw && chainSt && chainOrd === P.gx_chain) return chainSt;
     let s = null; try { s = JSON.parse(raw); } catch (e) {}
     if (!s || typeof s !== 'object') s = JSON.parse(JSON.stringify(CH_DEF));
-    s.p = obj(s.p); s.off = arr(s.off); s.lv = obj(s.lv); s.src = obj(s.src);
+    s.p = obj(s.p); s.off = arr(s.off); s.lv = obj(s.lv); s.src = obj(s.src); s.was = obj(s.was);
     const fresh = !s.m || typeof s.m !== 'object'; s.m = obj(s.m);
     let fx = arr(s.fx).filter((x) => !s.off.includes(x));
     // the colour treatments were effects of their own: now they are the looks of one Colour flip, its pattern all of theirs
@@ -1208,7 +1208,7 @@
     s.solo = arr(s.solo).filter((x, i, a) => SOLO[x] && s.fx.includes(x) && a.indexOf(x) === i);
     chainRaw = raw; chainOrd = P.gx_chain; chainSt = s; return s;
   }
-  function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, m: s.m, lv: s.lv, src: s.src, draw: s.draw, p: s.p, off: s.off, solo: s.solo || [] })); }
+  function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, m: s.m, lv: s.lv, src: s.src, draw: s.draw, p: s.p, off: s.off, solo: s.solo || [], was: s.was || {} })); }
   const mode = (s, id) => (id === 'mosh' || id === 'grid' ? s.m[id] || 'off' : s.fx.includes(id) ? s.m[id] || 'steps' : 'off');
   const level = (s, id) => Math.max(1, Math.min(3, Math.round(+s.lv[id] || 2)));
   const srcOf = (s, id) => (Array.isArray(s.src[id]) ? s.src[id] : [defHit()]);
@@ -1315,82 +1315,103 @@
 
   const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
 
-  let chainEl = null, chainDrawn = '', chainNow = -1, chainHitSig = '';
-  // [gallery] Patterns hidden: the layers alone, to arrange them (kept for every page)
-  const COMPACT = 'cfx-layers-compact';
-  const compact = () => { try { return localStorage.getItem(COMPACT) === '1'; } catch (e) { return false; } };
-  function chainSig() { const s = cst(); return chainAll().map((x) => x + (stageOn(x) ? '+' : '-')).join(',') + '|' + JSON.stringify(s) + '|' + compact() + '|' + saving + '|' + delAsk; }
+  /* [gallery] the chain's three views, drawn with the kit's own pieces (dots and words, the small switch, square steps):
+     Layers (chainEl): the order, and what is in it. Rhythm › Sequencer (seqEl): how each thing in the layers plays.
+     Colour flip › Looks (looksEl): which looks a Colour flip cut picks from. */
+  let chainEl = null, seqEl = null, looksEl = null, chainDrawn = '', chainNow = -1, chainHitSig = '';
+  const views = () => [chainEl, seqEl, looksEl].filter((v) => v && v.isConnected);
+  function chainSig() { const s = cst(); return chainAll().map((x) => x + (stageOn(x) ? '+' : '-')).join(',') + '|' + JSON.stringify(s) + '|' + saving + '|' + delAsk; }
   function updateChain() {
-    if (!chainEl || !chainEl.isConnected || chainEl.dataset.drag || chainEl.dataset.edit || (saving && D.activeElement && D.activeElement.classList.contains('gx-rname'))) return;
+    const vs = views(); if (!vs.length) return;
+    if (vs.some((v) => v.dataset.drag || v.dataset.edit) || (saving && D.activeElement && D.activeElement.classList.contains('gx-rname'))) return;
     const sig = chainSig();
     if (sig !== chainDrawn) drawChain();
     if (chainStep !== chainNow) {
       chainNow = chainStep;
-      chainEl.querySelectorAll('.gx-st.gx-now').forEach((b) => b.classList.remove('gx-now'));
-      chainEl.querySelectorAll('.gx-st[data-s="' + chainNow + '"]').forEach((b) => b.classList.add('gx-now'));
+      vs.forEach((v) => { v.querySelectorAll('.gx-st.gx-now').forEach((b) => b.classList.remove('gx-now')); v.querySelectorAll('.gx-st[data-s="' + chainNow + '"]').forEach((b) => b.classList.add('gx-now')); });
     }
     const hs = Object.keys(chainHits).join();                  // what plays now, lit
-    if (hs !== chainHitSig) { chainHitSig = hs; chainEl.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit])); }
+    if (hs !== chainHitSig) { chainHitSig = hs; vs.forEach((v) => v.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit]))); }
   }
   const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker' };
   const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null };
+  const LV_NAME = ['', 'Low', 'Mid', 'Full'];
   const stepsHtml = (p) => '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div>';
   const tabLink = (tab, name, title) => (tab ? '<button type="button" class="gx-name gx-go" data-act="tab" data-tab="' + tab + '" title="' + esc2(title || 'Open the ' + name + ' settings') + '">' + esc2(name) + '</button>' : '<span class="gx-name">' + esc2(name) + '</span>');
-  const stageSw = (st, on, name) => '<button type="button" class="gx-sw" data-act="stage" data-id="' + st + '" aria-pressed="' + on + '" aria-label="' + esc2(name) + ' on" title="' + esc2(name) + (on ? ' on' : ' off') + '"></button>';
-  const MODE_TIP = { off: 'Never starts by itself (pads and keys still play it)', always: 'On all the time, at its level', steps: 'Plays its one-bar pattern', hits: 'Comes in on the hits you pick, for Hit lasts steps' };
-  // Plays: Off / Always / Steps / Hits (a glitch effect has no Off here: its chip takes it out)
-  const modeHtml = (s, id, withOff) => '<span class="gx-mode" role="group" aria-label="' + esc2(fxName(id)) + ' plays">' + MODES.filter((m) => withOff || m[0] !== 'off').map(([m, n]) =>
-    '<button type="button" data-act="mode" data-id="' + id + '" data-m="' + m + '" aria-pressed="' + (mode(s, id) === m) + '" title="' + esc2(MODE_TIP[m]) + '">' + n + '</button>').join('') + '</span>';
-  const lvHtml = (s, id) => '<span class="gx-lvl" role="group" aria-label="Level">' + [1, 2, 3].map((v) => '<button type="button" data-act="lv" data-id="' + id + '" data-v="' + v + '" aria-pressed="' + (v <= level(s, id)) + '" title="Level ' + v + (LV[id] ? ': ' + esc2(LV[id].h) : '') + '"><i style="height:' + (v * 3 + 3) + 'px"></i></button>').join('') + '</span>';
-  // what a mode shows under the name: the steps, or the level (and for Hits, which hits)
-  function bodyHtml(s, id) {
-    const m = mode(s, id);
-    if (m === 'steps') return stepsHtml(pat(s, id));
-    if (m === 'always') return '<div class="gx-opt"><span class="gx-hint">Level' + (LV[id] ? ' (' + esc2(LV[id].h) + ')' : '') + '</span>' + lvHtml(s, id) + '</div>';
-    if (m === 'hits') { const src = srcOf(s, id); return '<div class="gx-opt gx-src"><span class="gx-hint">On</span>' + HITS.map(([e, n]) => '<button type="button" class="gx-chip" data-act="src" data-id="' + id + '" data-ev="' + esc2(e) + '" aria-pressed="' + src.includes(e) + '">' + esc2(n) + '</button>').join('') + '<span class="gx-sp"></span>' + lvHtml(s, id) + '</div>'; }
-    return '';
-  }
-  const looksHtml = (s) => '<div class="gx-opt gx-looks"><span class="gx-hint">Looks</span>' + FLIP_LOOKS.map(([x, n]) => '<button type="button" class="gx-chip" data-act="look" data-id="flip" data-look="' + x + '" aria-pressed="' + s.draw.includes(x) + '">' + esc2(n) + '</button>').join('') + '</div>';
-  function leafHtml(s, id, own) {           // a glitch effect: how it plays (in the Glitch layer, or a layer of its own)
-    const mv = !SOLO[id] ? '' : own ? '<button type="button" class="gx-b" data-act="unsolo" title="Back into the Glitch layer, drawn with the others">Into Glitch</button>'
-      : '<button type="button" class="gx-b" data-act="solo" title="A layer of its own, so you can drag it before or after the others">Own layer</button>';
-    return '<div class="gx-leaf" data-id="' + id + '" data-hit="' + id + '">' +
-      '<div class="gx-lh">' + tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-sp"></span>' +
-      mv + (mode(s, id) === 'steps' ? '<button type="button" class="gx-b" data-act="deal" title="Deal a new pattern for ' + esc2(fxName(id)) + '">Deal</button>' : '') + modeHtml(s, id, false) + '</div>' +
-      bodyHtml(s, id) + (id === 'flip' ? looksHtml(s) : '') + '</div>';
-  }
-  function chipsHtml(s) {                   // every glitch effect, by family: lit ones are in
-    return '<div class="gx-chips">' + FAMS.map(([fam, ids]) => {
-      ids = ids.filter((id) => CHIP_IDS.includes(id));
-      return ids.length ? '<div class="gx-fam">' + tabLink(famTab(fam), fam, 'Open the ' + fam + ' settings') + '<div class="gx-fchips">' + ids.map((id) => '<button type="button" class="gx-chip" data-act="chip" data-id="' + id + '" data-hit="' + id + '" aria-pressed="' + s.fx.includes(id) + '">' + esc2(fxName(id)) + '</button>').join('') + '</div></div>' : '';
-    }).join('') + '</div>';
-  }
-  function drawChain() {
-    const s = cst(), all = chainAll(), cp = compact();
-    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="compact" aria-pressed="' + cp + '" title="' + (cp ? 'Show how each layer plays' : 'Hide the patterns, to arrange the layers') + '">' + (cp ? 'Show patterns' : 'Hide patterns') + '</button>' +
-      '<span class="gx-sp"></span><button type="button" class="gx-b" data-act="dealall">Deal all</button><button type="button" class="gx-b" data-act="recipe">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button></div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
+  // the kit's small switch
+  const swHtml = (act, id, on, name) => '<span class="ctl-kcell ctl-ktog gx-tg"><button type="button" class="ctl-knob' + (on ? ' ctl-on' : '') + '" data-act="' + act + '" data-id="' + id + '" role="switch" aria-checked="' + on + '" aria-label="' + esc2(name) + '" title="' + esc2(name) + (on ? ': on' : ': off') + '"></button></span>';
+  // the kit's choice: dots and words, the lit ones coloured. few: on the name's line; many: a list of two columns under it
+  // items: [act, value attribute, name, lit, title]
+  const dotsHtml = (label, id, items, many, multi) => '<div class="ctl-kcell ctl-ksel ctl-kseg2 gx-dots ' + (many ? 'qs-many' : 'qs-few') + '">' + (label ? '<span class="ctl-klbl">' + label + '</span>' : '') +
+    '<div class="ctl-segbox"><div class="ctl-seg" role="' + (multi ? 'group' : 'radiogroup') + '">' + items.map(([act, attr, n, lit, tip]) =>
+      '<button type="button" role="' + (multi ? 'checkbox' : 'radio') + '" data-act="' + act + '" data-id="' + id + '" ' + attr + ' aria-checked="' + !!lit + '"' + (tip ? ' title="' + esc2(tip) + '"' : '') + '>' + esc2(n) + '</button>').join('') + '</div></div></div>';
+  // the kit's slider with steps, for a level
+  const lvHtml = (s, id) => { const v = level(s, id); return '<div class="ctl-kcell ctl-ksteps gx-lv" data-id="' + id + '"><span class="ctl-klbl">Level</span><div class="ctl-stp" role="slider" tabindex="0" aria-label="Level" aria-valuemin="1" aria-valuemax="3" aria-valuenow="' + v + '" title="' + esc2(LV[id] ? 'What a level scales: ' + LV[id].h : 'How strong') + '">' +
+    [1, 2, 3].map((k) => '<b style="--si:' + (k - 1) / 2 + '" class="' + (k <= v ? 'ctl-on' : '') + (k === v ? ' ctl-at' : '') + '"></b>').join('') + '</div><span class="ctl-kval">' + LV_NAME[v] + '</span></div>'; };
+  const MODE_TIP = { always: 'On all the time, at its level', steps: 'Plays its one-bar pattern', hits: 'Comes in on the hits you pick, for Hit lasts steps' };
+
+  // Layers: Picture, the layers in order (drag to move), Screen. Each with its switch; the Glitch layer lists its effects to light
+  function layersHtml() {
+    const s = cst(), all = chainAll();
+    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="recipe" title="A few effects and patterns at random, in a new order">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button></div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
     const lastOn = all.filter(stageOn).pop();
     all.forEach((st) => {
       const on = stageOn(st), own = st.startsWith('fx:'), id = own ? st.slice(3) : st;
-      h += '<div class="gx-wire"></div><div class="gx-node' + (on ? '' : ' gx-off') + (st === 'glitch' ? ' gx-group' : '') + '" data-stage="' + st + '">';
-      if (own) { h += '<span class="gx-grip gx-sgrip"></span>' + leafHtml(s, id, true) + '</div>'; return; }
-      const name = STAGE_NAME[st], tab = st === 'tracker' ? (TRK === 'trk' ? 'track' : 'tracker') : STAGE_TAB[st];
-      if (st === 'mosh' || st === 'grid') {
-        h += '<div class="gx-ghead" data-hit="' + st + '"><span class="gx-grip"></span>' + tabLink(tab, name) + '<span class="gx-sp"></span>' +
-          (mode(s, st) === 'steps' ? '<button type="button" class="gx-b gx-pat" data-act="deal" data-id="' + st + '">Deal</button>' : '') + modeHtml(s, st, true) + '</div>' +
-          '<div class="gx-leaf gx-pat" data-id="' + st + '">' + bodyHtml(s, st) + '</div></div>';
+      h += '<div class="gx-node' + (on ? '' : ' gx-off') + (st === 'glitch' ? ' gx-group' : '') + '" data-stage="' + st + '"><div class="gx-ghead" data-hit="' + id + '"><span class="gx-grip"></span>';
+      if (own) {
+        h += tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-hint">its own layer</span><button type="button" class="gx-b" data-act="unsolo" data-id="' + id + '" title="Back into the Glitch layer, drawn with the others">Into Glitch</button></div></div>';
         return;
       }
-      const hint = st === 'tracker' ? (!on ? 'off' : st === lastOn ? 'on top: nothing glitches it' : 'the layers under it glitch it too')
-        : !on ? 'off: only pads and keys play it' : s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects' : ' effect') + ', drawn in one go' : 'light an effect below';
-      h += '<div class="gx-ghead"><span class="gx-grip"></span>' + tabLink(tab, name) + '<span class="gx-hint">' + esc2(hint) + '</span>' + stageSw(st, on, name) + '</div>';
-      if (st === 'glitch') h += chipsHtml(s) + s.fx.filter((x) => !s.solo.includes(x)).map((x) => leafHtml(s, x)).join('');
+      const name = STAGE_NAME[st], tab = st === 'tracker' ? (TRK === 'trk' ? 'track' : 'tracker') : STAGE_TAB[st];
+      const hint = st === 'tracker' ? (!on ? '' : st === lastOn ? 'on top: nothing glitches it' : 'the layers under it glitch it too')
+        : st === 'glitch' ? (!on ? 'off: only pads and keys play it' : s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects, drawn in one go' : ' effect') : 'light an effect below')
+        : on ? { always: 'always', steps: 'on its steps', hits: 'on hits' }[mode(s, st)] : '';
+      h += tabLink(tab, name) + '<span class="gx-hint">' + esc2(hint) + '</span>' + swHtml(st === 'mosh' || st === 'grid' ? 'onoff' : 'stage', st, on, name) + '</div>';
+      if (st === 'glitch') {
+        h += '<div class="gx-fxlist">' + FAMS.map(([fam, ids]) => {
+          ids = ids.filter((x) => CHIP_IDS.includes(x));
+          return ids.length ? dotsHtml(tabLink(famTab(fam), fam, 'Open the ' + fam + ' settings'), '', ids.map((x) => ['chip', 'data-fx="' + x + '" data-hit="' + x + '"', fxName(x), s.fx.includes(x)]), true, true) : '';
+        }).join('');
+        const can = s.fx.filter((x) => SOLO[x]);
+        if (can.length) h += dotsHtml('<span class="gx-name">Own layer</span>', '', can.map((x) => ['soloT', 'data-fx="' + x + '"', fxName(x), s.solo.includes(x), 'Draw ' + fxName(x) + ' as a layer of its own, to drag it before or after the others']), true, true);
+        h += '</div>';
+      }
       h += '</div>';
     });
-    h += '<div class="gx-wire"></div><div class="gx-end">Screen</div>';
-    chainEl.innerHTML = h;
-    chainEl.classList.toggle('gx-compact', cp);
+    return h + '<div class="gx-end">Screen</div>';
+  }
+  // Rhythm › Sequencer: everything that is in the layers, in their order, each with how it plays
+  function seqItems() {
+    const s = cst(), out = [];
+    chainAll().forEach((st) => {
+      if (st === 'mosh' || st === 'grid') { if (mode(s, st) !== 'off') out.push([st, true]); }
+      else if (st === 'glitch') s.fx.filter((x) => !s.solo.includes(x)).forEach((x) => out.push([x, !s.off.includes('glitch')]));
+      else if (st.startsWith('fx:')) out.push([st.slice(3), !s.off.includes('glitch')]);
+    });
+    return out;
+  }
+  function seqHtml() {
+    const s = cst(), items = seqItems();
+    if (!items.length) return '<div class="gx-empty">Nothing is in the layers yet. Turn on Datamosh or Grid, or light a Glitch effect, in the Layers tab.</div>';
+    let h = '<div class="gx-ctop"><span class="gx-hint">' + items.length + (items.length > 1 ? ' things play' : ' thing plays') + ', in the layers’ order</span><button type="button" class="gx-b" data-act="dealall" title="New patterns for everything on Steps">Deal all</button></div>';
+    items.forEach(([id, on]) => {
+      const m = mode(s, id), name = tabLink(id === 'mosh' ? 'cfx-mosh' : id === 'grid' ? 'cfx-grid' : famTab(famOf(id)), fxName(id));
+      h += '<div class="gx-leaf' + (on ? '' : ' gx-off') + '" data-id="' + id + '" data-hit="' + id + '">' +
+        dotsHtml(name, id, [['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']].map(([v, n]) => ['mode', 'data-m="' + v + '"', n, m === v, MODE_TIP[v]]), false, false);
+      if (m === 'steps') h += '<div class="gx-patrow">' + stepsHtml(pat(s, id)) + '<button type="button" class="gx-b" data-act="deal" data-id="' + id + '" title="Deal a new pattern">Deal</button></div>';
+      else if (m === 'hits') { const src = srcOf(s, id); h += dotsHtml('On', id, HITS.map(([e, n]) => ['src', 'data-ev="' + esc2(e) + '"', n, src.includes(e)]), true, true) + lvHtml(s, id); }
+      else h += lvHtml(s, id);
+      h += '</div>';
+    });
+    return h;
+  }
+  // Colour flip › Looks
+  const looksHtml = () => { const s = cst(); return dotsHtml('Looks in the draw', 'flip', FLIP_LOOKS.map(([x, n]) => ['look', 'data-look="' + x + '"', n, s.draw.includes(x)]), true, true); };
+  function drawChain() {
+    if (chainEl && chainEl.isConnected) chainEl.innerHTML = layersHtml();
+    if (seqEl && seqEl.isConnected) seqEl.innerHTML = seqHtml();
+    if (looksEl && looksEl.isConnected) looksEl.innerHTML = looksHtml();
     chainDrawn = chainSig(); chainNow = -1; chainHitSig = '';
   }
   // a new pattern: glitch effects hit here and there (more on the beats), the grid holds runs, a mosh now and then
@@ -1469,28 +1490,35 @@
       drawChain();
     }
   }
-  let gridLast = 'always';                           // what the Grid switch on the bar brings back
-  function gridToggle() {
+  // Datamosh and Grid: on brings back how they last played (Grid: Always the first time; Datamosh: on a hit, or its steps)
+  function onOff(s, id) {
+    if (mode(s, id) !== 'off') { s.was[id] = mode(s, id); s.m[id] = 'off'; return; }
+    const m = s.was[id] || (id === 'grid' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
+    s.m[id] = m;
+    if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+    if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
+  }
+  function gridToggle() {                            // the bar's Grid switch and B
     if (!CHAIN) return P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn());
-    const s = JSON.parse(JSON.stringify(cst()));
-    if (mode(s, 'grid') === 'off') s.m.grid = gridLast; else { gridLast = mode(s, 'grid'); s.m.grid = 'off'; }
-    cset(s); if (chainEl) drawChain();
+    const s = JSON.parse(JSON.stringify(cst())); onOff(s, 'grid'); cset(s); drawChain();
   }
   function chainAct(act, id, i, btn) {
     if (/^(save|savego|savecancel|load|del|rexport|rimport)$/.test(act)) return recipeAct(act, i);
     if (act === 'tab') { const t = btn && btn.dataset.tab; if (t) panel.showTab(t); return; }
-    if (act === 'compact') { try { localStorage.setItem(COMPACT, compact() ? '0' : '1'); } catch (e) {} drawChain(); return; }
     if (act === 'restart') { chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; return; }
     const s = JSON.parse(JSON.stringify(cst())), all = chainAll();
     if (act === 'stage') {
       if (id === 'tracker') { if (TRK) panel.set(TRK, P[TRK] === 'on' ? 'off' : 'on'); return; }
       if (id === 'glitch') s.off = s.off.includes('glitch') ? [] : ['glitch'];
+    } else if (act === 'onoff') onOff(s, id);
+    else if (act === 'soloT') {
+      if (s.solo.includes(id)) { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id)); }
+      else { s.solo.push(id); const o = all.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); writeOrder(o); }
     } else if (act === 'mode') {
       const m = btn && btn.dataset.m; if (!m) return;
       s.m[id] = m;
       if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
       if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
-      if (id === 'grid' && m !== 'off') gridLast = m;
     } else if (act === 'lv') s.lv[id] = +btn.dataset.v;
     else if (act === 'src') { const e = btn.dataset.ev, a = srcOf(s, id).slice(), k = a.indexOf(e); if (k >= 0) a.splice(k, 1); else a.push(e); s.src[id] = a; }
     else if (act === 'look') { const x = btn.dataset.look, k = s.draw.indexOf(x); if (k >= 0) s.draw.splice(k, 1); else s.draw.push(x); if (!s.draw.length) s.draw = [x]; }
@@ -1522,16 +1550,19 @@
     }
     cset(s); drawChain();
   }
-  function buildChain(el) {
-    chainEl = el; el.className = 'gx-chain';
-    drawChain();
+  // clicks and step drawing, the same in every view
+  function wire(el) {
     el.addEventListener('click', (e) => {
+      const lv = e.target.closest('.gx-lv .ctl-stp');
+      if (lv) { const r = lv.getBoundingClientRect(), v = 1 + Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))) * 2); chainAct('lv', lv.parentNode.dataset.id, null, { dataset: { v } }); return; }
       const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
       const leaf = b.closest('.gx-leaf');
-      chainAct(b.dataset.act, b.dataset.id || (leaf && leaf.dataset.id), b.dataset.i, b);
+      chainAct(b.dataset.act, b.dataset.fx || b.dataset.id || (leaf && leaf.dataset.id), b.dataset.i, b);
     });
-    el.addEventListener('keydown', (e) => {                    // the recipe name: Return saves, Escape cancels, other keys stay out of the page's shortcuts
-      if (!e.target.classList.contains('gx-rname')) return;
+    el.addEventListener('keydown', (e) => {
+      const lv = e.target.closest && e.target.closest('.gx-lv .ctl-stp');
+      if (lv) { const d = /Right|Up/.test(e.key) ? 1 : /Left|Down/.test(e.key) ? -1 : 0; if (d) { e.preventDefault(); e.stopPropagation(); const id = lv.parentNode.dataset.id; chainAct('lv', id, null, { dataset: { v: Math.max(1, Math.min(3, level(cst(), id) + d)) } }); const n = el.querySelector('.gx-lv[data-id="' + id + '"] .ctl-stp'); if (n) n.focus(); } return; }
+      if (!e.target.classList.contains('gx-rname')) return;      // the recipe name: Return saves, Escape cancels, other keys stay out of the page's shortcuts
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); recipeAct('savego'); } else if (e.key === 'Escape') { e.preventDefault(); recipeAct('savecancel'); }
     });
@@ -1565,11 +1596,16 @@
       };
       row.addEventListener('pointermove', move); row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
     });
-    // stages: drag a box by its grip (or its name) to a new place; a line shows where it lands
+  }
+  function buildSeq(el) { seqEl = el; el.className = 'gx-chain gx-seq'; wire(el); drawChain(); }
+  function buildLooks(el) { looksEl = el; el.className = 'gx-chain gx-looks'; wire(el); drawChain(); }
+  function buildChain(el) {
+    chainEl = el; el.className = 'gx-chain gx-layers';
+    wire(el); drawChain();
+    // layers: drag one by its grip (or its name line) to a new place; a line shows where it lands
     el.addEventListener('pointerdown', (e) => {
       const node = e.target.closest('.gx-node'); if (!node || e.button) return;
-      if (!e.target.closest('.gx-grip, .gx-ghead, .gx-lh') || e.target.closest('button')) return;
-      if (e.target.closest('.gx-group .gx-leaf, .gx-chips')) return;          // a glitch effect keeps its place in the Glitch layer
+      if (!e.target.closest('.gx-ghead') || e.target.closest('button')) return;
       e.preventDefault();
       const nodes = [...el.querySelectorAll('.gx-node')], from = nodes.indexOf(node), y0 = e.clientY;
       let to = from, moved = false;
@@ -1585,7 +1621,7 @@
       const up = () => {
         node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', up); node.removeEventListener('pointercancel', up);
         nodes.forEach((n) => { n.classList.remove('gx-dropline', 'gx-dropbelow'); }); node.style.transform = ''; node.classList.remove('gx-drag'); delete el.dataset.drag;
-        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.stage), s = JSON.parse(JSON.stringify(cst())); o.splice(to, 0, o.splice(from, 1)[0]); writeOrder(o, s); cset(s); }
+        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.stage); o.splice(to, 0, o.splice(from, 1)[0]); writeOrder(o); }
         drawChain();
       };
       node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', up);
@@ -1625,86 +1661,71 @@
     '.ctl-panel .gx-pads .gx-pad:hover{background:var(--ctl-section)!important}',
     '.ctl-panel .gx-pads .gx-pad[aria-pressed="true"]{background:var(--ctl-band)!important;border-color:var(--ctl-accent)!important}',
     '.ctl-panel .gx-pads .gx-pad:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:1px}',
-    '.ctl-panel .gx-chain{display:flex;flex-direction:column;align-items:stretch;margin:4px 0 12px;-webkit-user-select:none;user-select:none}',
-    '.ctl-panel .gx-chain .gx-ctop{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px}',
+    // [gallery] the chain's views, in the quiet look's own terms: hairlines, dots and words, the small switch, square steps
+    '.ctl-panel .gx-chain{--gx-line:color-mix(in srgb,var(--th-ink,#fff) 10%,transparent);--gx-dim:var(--qs-dim,var(--ctl-dim));display:flex;flex-direction:column;align-items:stretch;margin:2px 0 12px;-webkit-user-select:none;user-select:none}',
+    '.ctl-panel .gx-chain .gx-ctop{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-bottom:10px}',
+    '.ctl-panel .gx-chain .gx-ctop .gx-hint{margin-right:auto}',
     '.ctl-panel .gx-chain .gx-save{display:flex;gap:6px;margin-bottom:8px}',
-    '.ctl-panel .gx-chain .gx-rname{flex:1;min-width:0;background:none;border:1px solid var(--ctl-line);border-radius:4px;color:var(--ctl-ink);font:400 12px/1 var(--ctl-font);padding:5px 7px}',
-    '.ctl-panel .gx-chain .gx-recipes{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-bottom:10px}',
-    '.ctl-panel .gx-chain .gx-rc{display:inline-flex;align-items:center;gap:2px}',
-    '.ctl-panel .gx-chain .gx-rio{display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:10px}',
+    '.ctl-panel .gx-chain .gx-rname{flex:1;min-width:0;height:28px;box-sizing:border-box;background:color-mix(in srgb,var(--th-ink) 7%,transparent);border:0;border-radius:4px;color:var(--th-ink);font:400 12.5px/1 var(--ctl-font);padding:0 9px}',
+    '.ctl-panel .gx-chain .gx-recipes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}',
+    '.ctl-panel .gx-chain .gx-rc{display:inline-flex;align-items:center;gap:0}',
+    '.ctl-panel .gx-chain .gx-rio{display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:6px}',
     '.ctl-panel .gx-chain .gx-recipes>.gx-hint{flex:0 0 auto;margin-right:4px}',
     '.ctl-panel .gx-chain .gx-rio .gx-hint{order:-1;margin-right:auto}',
-    '.ctl-panel .gx-chain .gx-del{color:#ff8a7a}',
-    '.ctl-panel .gx-chain .gx-end{align-self:center;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);letter-spacing:.04em;text-transform:uppercase;padding:2px 0}',
-    '.ctl-panel .gx-chain .gx-wire{align-self:center;width:1px;height:12px;background:var(--ctl-line);position:relative;flex:none}',
-    '.ctl-panel .gx-chain .gx-wire:after{content:"";position:absolute;left:-3px;bottom:-1px;border:3.5px solid transparent;border-top:4px solid var(--ctl-line);border-bottom:0}',
-    '.ctl-panel .gx-chain .gx-node{position:relative;border:1px solid var(--ctl-line);border-radius:var(--ctl-r-band,7px);padding:8px 8px 9px 20px;background:none}',
-    '.ctl-panel .gx-chain .gx-node.gx-drag{z-index:2;background:var(--ctl-band);box-shadow:0 6px 18px rgba(0,0,0,.35)}',
-    '.ctl-panel .gx-chain .gx-node.gx-dropline:before{content:"";position:absolute;left:0;right:0;top:-8px;height:2px;background:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-node.gx-dropbelow:before{top:auto;bottom:-8px}',
-    '.ctl-panel .gx-chain .gx-grip{width:6px;height:12px;flex:none;opacity:.5;cursor:grab;touch-action:none;background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/3px 4px}',
-    '.ctl-panel .gx-chain .gx-sgrip{position:absolute;left:7px;top:12px}',
-    '.ctl-panel .gx-chain .gx-ghead{display:flex;align-items:center;gap:8px;margin:0 0 4px -12px;cursor:grab;touch-action:none}',
-    '.ctl-panel .gx-chain .gx-group .gx-leaf{padding:7px 0 0;border-top:1px solid var(--ctl-line);margin-top:7px}',
-    '.ctl-panel .gx-chain .gx-lh{display:flex;align-items:center;gap:6px;min-height:24px;font:500 12.5px/1 var(--ctl-font);color:var(--ctl-ink)}',
-    '.ctl-panel .gx-chain .gx-node:not(.gx-group) .gx-lh{cursor:grab;touch-action:none}',
-    '.ctl-panel .gx-chain .gx-ghead .gx-name{font:500 12.5px/1 var(--ctl-font);color:var(--ctl-ink)}',
-    '.ctl-panel .gx-chain .gx-name{flex:none}',
-    '.ctl-panel .gx-chain .gx-hint{flex:1;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.ctl-panel .gx-chain .gx-off .gx-name,.ctl-panel .gx-chain .gx-off .gx-steps{opacity:.4}',
-    '.ctl-panel .gx-chain .gx-hit .gx-name{color:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain button.gx-b{min-height:0!important;height:22px!important;padding:0 8px!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;background:none!important;border:1px solid var(--ctl-line)!important;border-radius:11px!important;box-shadow:none!important;cursor:pointer}',
-    '.ctl-panel .gx-chain button.gx-b:hover{color:var(--ctl-ink)!important}',
-    '.ctl-panel .gx-chain button.gx-b:disabled{opacity:.35;cursor:default}',
-    '.ctl-panel .gx-chain .gx-sw,.ctl-panel .gx-chain .gx-x{appearance:none;-webkit-appearance:none;width:22px!important;height:22px!important;min-height:0!important;padding:0!important;margin:0;flex:none;border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;position:relative}',
-    '.ctl-panel .gx-chain .gx-sw:after{content:"";position:absolute;left:6px;top:6px;width:9px;height:9px;border-radius:50%;border:1px solid var(--ctl-dim);box-sizing:border-box}',
-    '.ctl-panel .gx-chain .gx-sw[aria-pressed="true"]:after{background:var(--ctl-accent);border-color:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-x:before,.ctl-panel .gx-chain .gx-x:after{content:"";position:absolute;left:6px;top:10.5px;width:10px;height:1px;background:var(--ctl-dim);transform:rotate(45deg)}',
+    '.ctl-panel .gx-chain .gx-del{color:#ff8a7a!important}',
+    '.ctl-panel .gx-chain .gx-hint{flex:1;min-width:0;font:400 12px/1.2 var(--ctl-font);color:var(--gx-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.ctl-panel .gx-chain .gx-empty{font:400 12.5px/1.45 var(--ctl-font);color:var(--gx-dim);padding:6px 0}',
+    // the kit's soft buttons
+    '.ctl-panel .gx-chain button.gx-b{appearance:none;-webkit-appearance:none;flex:none;height:26px!important;min-height:0!important;padding:0 10px!important;margin:0;border:0!important;border-radius:4px!important;box-shadow:none!important;font:400 12px/1 var(--ctl-font)!important;background:color-mix(in srgb,var(--th-ink) 7%,transparent)!important;color:color-mix(in srgb,var(--th-ink) 72%,transparent)!important;cursor:pointer}',
+    '.ctl-panel .gx-chain button.gx-b:hover{background:color-mix(in srgb,var(--th-ink) 12%,transparent)!important;color:var(--th-ink)!important}',
+    '.ctl-panel .gx-chain .gx-x{appearance:none;-webkit-appearance:none;width:22px!important;height:22px!important;min-height:0!important;padding:0!important;margin:0;flex:none;border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;position:relative}',
+    '.ctl-panel .gx-chain .gx-x:before,.ctl-panel .gx-chain .gx-x:after{content:"";position:absolute;left:6px;top:10.5px;width:9px;height:1px;background:var(--gx-dim);transform:rotate(45deg)}',
     '.ctl-panel .gx-chain .gx-x:after{transform:rotate(-45deg)}',
-    '.ctl-panel .gx-chain .gx-x:hover:before,.ctl-panel .gx-chain .gx-x:hover:after{background:var(--ctl-ink)}',
-    '.ctl-panel .gx-chain .gx-steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:34px;margin-top:6px;touch-action:none;cursor:crosshair}',
-    '.ctl-panel .gx-chain .gx-st{position:relative;display:block;border-radius:2px;background:rgba(255,255,255,.07);cursor:crosshair;touch-action:none}',
-    '.ctl-panel .gx-chain .gx-st:nth-child(4n+1){background:rgba(255,255,255,.13)}',
-    '.ctl-panel .gx-chain .gx-st i{position:absolute;left:0;right:0;bottom:0;border-radius:2px;background:var(--ctl-ink);opacity:.85}',
-    '.ctl-panel .gx-chain .gx-st.gx-now{box-shadow:inset 0 0 0 1px var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-st.gx-now i{background:var(--ctl-accent);opacity:1}',
-    '.ctl-panel .gx-chain .gx-ctop .gx-sp{flex:1}',
-    '.ctl-panel .gx-chain button.gx-go{appearance:none;-webkit-appearance:none;min-height:0!important;height:auto!important;padding:0!important;margin:0;border:0!important;background:none!important;box-shadow:none!important;font:500 12.5px/1 var(--ctl-font)!important;color:var(--ctl-ink);cursor:pointer;text-align:left}',
-    '.ctl-panel .gx-chain button.gx-go:hover{color:var(--ctl-accent);text-decoration:underline;text-underline-offset:3px}',
-    '.ctl-panel .gx-chain .gx-chips{display:flex;flex-direction:column;gap:5px;margin:8px 0 2px}',
-    '.ctl-panel .gx-chain .gx-fam{display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px;align-items:start}',
-    '.ctl-panel .gx-chain .gx-fchips{display:flex;flex-wrap:wrap;gap:4px}',
-    '.ctl-panel .gx-chain .gx-fam button.gx-go{margin-top:6px!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)}',
+    '.ctl-panel .gx-chain .gx-x:hover:before,.ctl-panel .gx-chain .gx-x:hover:after{background:var(--th-ink)}',
+    // names: a link to their tab, lit while they play
+    '.ctl-panel .gx-chain button.gx-go{appearance:none;-webkit-appearance:none;min-height:0!important;height:auto!important;padding:0!important;margin:0;border:0!important;background:none!important;box-shadow:none!important;font:inherit!important;color:inherit;cursor:pointer;text-align:left}',
+    '.ctl-panel .gx-chain button.gx-go:hover{text-decoration:underline;text-underline-offset:3px}',
+    '.ctl-panel .gx-chain .gx-name{flex:none;font:400 13.5px/1.2 var(--ctl-font);color:var(--th-ink)}',
+    '.ctl-panel .gx-chain .gx-hit>.ctl-kseg2>.ctl-klbl .gx-name,.ctl-panel .gx-chain .gx-ghead.gx-hit>.gx-name{color:var(--qs-tint,var(--th-accent))}',
+    // Layers: Picture, the layers, Screen; a hairline between them
+    '.ctl-panel .gx-chain .gx-end{font:400 11px/1 var(--ctl-font);color:var(--gx-dim);letter-spacing:.06em;text-transform:uppercase;padding:4px 0 8px}',
+    '.ctl-panel .gx-chain .gx-end:last-child{padding:10px 0 0;border-top:1px solid var(--gx-line)}',
+    '.ctl-panel .gx-chain .gx-node{position:relative;border-top:1px solid var(--gx-line);padding:9px 0 9px;background:var(--th-panel-bottom,transparent)}',
+    '.ctl-panel .gx-chain .gx-node.gx-drag{z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.35)}',
+    '.ctl-panel .gx-chain .gx-node.gx-dropline:before{content:"";position:absolute;left:0;right:0;top:-1px;height:2px;background:var(--qs-tint,var(--th-accent))}',
+    '.ctl-panel .gx-chain .gx-node.gx-dropbelow:before{top:auto;bottom:-1px}',
+    '.ctl-panel .gx-chain .gx-ghead{display:flex;align-items:center;gap:10px;min-height:22px;cursor:grab;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-grip{width:6px;height:12px;flex:none;color:var(--gx-dim);background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/3px 4px}',
+    '.ctl-panel .gx-chain .gx-off>.gx-ghead>.gx-name,.ctl-panel .gx-chain .gx-off .gx-fxlist{opacity:.45}',
+    '.ctl-panel .gx-chain .gx-tg{display:inline-flex!important;flex:none;width:auto!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;background:none!important}',
+    '.ctl-panel .gx-chain .gx-tg button.ctl-knob{appearance:none;-webkit-appearance:none;display:block;min-height:0!important;padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;font-size:0}',
+    '.ctl-panel .gx-chain .gx-fxlist{padding:4px 0 0 16px}',
+    // the kit's dot lists, laid out for these views
+    '.ctl-panel .gx-chain .gx-dots{grid-column:auto;width:auto;min-height:0;border:0!important;margin:0;background:none}',
+    '.ctl-panel .gx-chain .gx-dots.qs-many{padding:8px 0 4px}',
+    '.ctl-panel .gx-chain .gx-dots.qs-many>.ctl-klbl .gx-name{font-size:12.5px;color:var(--gx-dim)}',
+    '.ctl-panel .gx-chain .gx-dots .ctl-seg button.gx-hit{color:var(--qs-tint,var(--th-accent))!important}',
+    '.ctl-panel .gx-chain.gx-looks .gx-dots{padding-top:2px}',
+    '.ctl-panel.qs .gx-chain .gx-dots .ctl-seg button[aria-checked="true"]::before{background:var(--qs-tint,var(--th-accent))!important}',
+    '.ctl-panel.qs .gx-chain.gx-seq .gx-dots.qs-many>.ctl-klbl{color:var(--gx-dim)!important;font-size:12.5px!important;margin:0 0 6px!important}',
+    // Rhythm › Sequencer: a row for each thing, its Plays on the name's line, under it its steps, or its level (and its hits)
+    '.ctl-panel .gx-chain.gx-seq .gx-leaf{border-top:1px solid var(--gx-line);padding:6px 0 10px}',
+    '.ctl-panel .gx-chain.gx-seq .gx-leaf.gx-off{opacity:.45}',
+    '.ctl-panel .gx-chain .gx-patrow{display:flex;align-items:center;gap:10px;margin-top:4px}',
+    '.ctl-panel .gx-chain .gx-steps{flex:1;display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:30px;touch-action:none;cursor:crosshair}',
+    '.ctl-panel .gx-chain .gx-st{position:relative;display:block;background:color-mix(in srgb,var(--th-track,#444) 55%,transparent);cursor:crosshair;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-st:nth-child(4n+1){background:var(--th-track,#444)}',
+    '.ctl-panel .gx-chain .gx-st i{position:absolute;left:0;right:0;bottom:0;background:var(--qs-tint,var(--th-fill))}',
+    '.ctl-panel .gx-chain .gx-st.gx-now{outline:1px solid var(--th-ink);outline-offset:-1px}',
+    '.ctl-panel .gx-chain .gx-st.gx-now i{background:var(--th-ink)}',
+    '.ctl-panel .gx-chain .gx-lv{padding:2px 0 0;min-height:26px}',
+    '.ctl-panel .gx-chain .gx-lv>.ctl-klbl{color:var(--gx-dim)!important;font-size:12.5px!important}',
     // the glitch's many tabs: one strip that scrolls sideways (wheel or drag), faded on the side that has more
     '.ctl-panel[data-sec="fx"] .ctl-tabs{flex-wrap:nowrap;-webkit-mask-image:none;mask-image:none;scroll-behavior:smooth}',
     '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}',
     '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 36px);mask-image:linear-gradient(90deg,transparent,#000 36px)}',
     '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tl.gx-tr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 36px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,transparent,#000 36px,#000 calc(100% - 36px),transparent)}',
     '.ctl-panel[data-sec="fx"] .ctl-tab{flex:none!important}',
-    '.ctl-panel .gx-chain button.gx-chip{min-height:0!important;height:22px!important;padding:0 8px!important;margin:0;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;background:none!important;border:1px solid var(--ctl-line)!important;border-radius:11px!important;box-shadow:none!important;cursor:pointer}',
-    '.ctl-panel .gx-chain button.gx-chip:hover{color:var(--ctl-ink)!important}',
-    '.ctl-panel .gx-chain button.gx-chip[aria-pressed="true"]{color:var(--ctl-ink)!important;background:var(--ctl-band)!important;border-color:var(--ctl-ink)!important}',
-    '.ctl-panel .gx-chain button.gx-chip.gx-hit{border-color:var(--ctl-accent)!important;color:var(--ctl-accent)!important}',
-    '.ctl-panel .gx-chain .gx-node.gx-off>.gx-ghead .gx-name,.ctl-panel .gx-chain .gx-node.gx-off .gx-steps,.ctl-panel .gx-chain .gx-node.gx-off .gx-chips,.ctl-panel .gx-chain .gx-node.gx-off .gx-leaf{opacity:.4}',
-    '.ctl-panel .gx-chain .gx-node:not(.gx-group)>.gx-ghead{margin-bottom:0}',
-    '.ctl-panel .gx-chain.gx-compact .gx-steps,.ctl-panel .gx-chain.gx-compact .gx-group .gx-leaf,.ctl-panel .gx-chain.gx-compact button.gx-b[data-act="deal"],.ctl-panel .gx-chain.gx-compact .gx-leaf button.gx-b{display:none}',
-    '.ctl-panel .gx-chain.gx-compact .gx-node{padding-top:6px;padding-bottom:6px}',
-    // [gallery] Plays: Off / Always / Steps / Hits, the level, the hits
-    '.ctl-panel .gx-chain .gx-sp{flex:1}',
-    '.ctl-panel .gx-chain .gx-mode{display:inline-flex;flex:none;border:1px solid var(--ctl-line);border-radius:11px;overflow:hidden}',
-    '.ctl-panel .gx-chain .gx-mode button{appearance:none;-webkit-appearance:none;min-height:0!important;height:20px!important;padding:0 7px!important;margin:0;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;cursor:pointer}',
-    '.ctl-panel .gx-chain .gx-mode button+button{border-left:1px solid var(--ctl-line)!important}',
-    '.ctl-panel .gx-chain .gx-mode button:hover{color:var(--ctl-ink)!important}',
-    '.ctl-panel .gx-chain .gx-mode button[aria-pressed="true"]{background:var(--ctl-band)!important;color:var(--ctl-ink)!important}',
-    '.ctl-panel .gx-chain .gx-opt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:7px}',
-    '.ctl-panel .gx-chain .gx-opt>.gx-hint{flex:none;margin-right:2px}',
-    '.ctl-panel .gx-chain .gx-lvl{display:inline-flex;align-items:flex-end;gap:2px;flex:none}',
-    '.ctl-panel .gx-chain .gx-lvl button{appearance:none;-webkit-appearance:none;width:14px!important;height:22px!important;min-height:0!important;padding:0!important;margin:0;border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;display:flex;align-items:flex-end;justify-content:center}',
-    '.ctl-panel .gx-chain .gx-lvl i{display:block!important;flex:none;width:6px!important;min-height:0!important;border-radius:1px;background:currentColor;color:var(--ctl-dim);opacity:.35}',
-    '.ctl-panel .gx-chain .gx-lvl button[aria-pressed="true"] i{color:var(--ctl-ink);opacity:1}',
-    '.ctl-panel .gx-chain .gx-hit .gx-lvl button[aria-pressed="true"] i{background:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-leaf.gx-pat{margin:0}',
-    '.ctl-panel .gx-chain.gx-compact .gx-opt{display:none}',
     '.ctl-panel .gx-pads .gx-key{position:absolute;top:6px;right:8px;font:400 10px/1 var(--ctl-font);color:var(--ctl-dim);font-variant-numeric:tabular-nums}',
   ].join('');
   // [gallery] the FX tab strip: the wheel scrolls it sideways, the chosen tab is brought into view, fades show there is more
@@ -2058,7 +2079,7 @@
       TRK = tabs0.some((t) => t && t.id === 'track') ? 'trk' : tabs0.some((t) => t && t.id === 'tracker') ? 'tk_on' : null;
       const byName = (n) => GLITCH_TAB.groups.find((g) => g.name === n) || { rows: [] };
       const CHAIN_G = { name: 'Layers', id: 'gx-chain', open: true, rows: [
-        { type: 'note', text: 'The picture goes through these layers from top to bottom, so a layer changes everything above it. Drag a layer by its name to move it; its name opens its settings. Each effect plays one way: Always (at its level), Steps (its one-bar pattern: click a step for its level, or press and draw across the row; Alt or right-drag rubs out) or Hits (on the hits you pick: sound hits from the Sound tab, the page\'s own events, the beat or the bar). Light Glitch effects with their chips. Pads and keys play whatever is set here. Hide patterns shows the layers alone. Save recipe keeps the whole glitch look under a name, for any page.' },
+        { type: 'note', text: 'The picture goes through these layers from top to bottom, so a layer changes everything above it. Drag a layer by its name line to move it; its name opens its settings. Its switch turns it on or off; in Glitch, light the effects you want. When each one plays is set in the Rhythm tab. Save recipe keeps the whole glitch look under a name, for any page.' },
         { type: 'custom', build: (el) => buildChain(el) },
         { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.concat(TRK ? ['tracker'] : []).join(','), when: { gx_chain: '\u0000' } },
         { k: 'gx_pat', type: 'text', label: 'Patterns', value: JSON.stringify(CH_DEF), maxLength: 6000, when: { gx_chain: '\u0000' } },
@@ -2068,8 +2089,12 @@
       const old = byName('Cuts').rows.concat(byName('Build').rows).filter((r) => r.k);
       const safe = old.find((r) => r.k === 'gx_glsafe');
       const amt = old.find((r) => r.k === 'gx_glamt');
-      const RHYTHM_G = { name: 'Rhythm', id: 'gx-rhythm', open: true, rows: [
-        { type: 'note', text: 'The clock the Steps play to, and how long a step or a hit stays on screen. Each lit step or hit makes a new cut with what plays then; Always effects change on their own beat. Hits from sound are set in the Sound tab (Bass hit, Snare hit, Hi-hat).' },
+      const SEQ_G = { name: 'Sequencer', id: 'gx-seq', open: true, rows: [
+        { type: 'note', text: 'Everything on in the Layers tab, in their order. Each plays one way. Always: all the time, at its level. Steps: its one-bar pattern (click a step for its height, or press and draw across the row; Alt or right-drag rubs out). Hits: when something happens: a sound hit (set in the Sound tab), the page\u2019s own events, the beat or the bar.' },
+        { type: 'custom', build: (el) => buildSeq(el) },
+      ] };
+      const RHYTHM_G = { name: 'Timing', id: 'gx-rhythm', open: true, rows: [
+        { type: 'note', text: 'The clock the steps play to, and how long a step or a hit stays on screen. Each lit step or hit makes a new cut with what plays then; Always effects change on their own beat.' },
         ch('gx_chsync', 'Steps follow', 'tempo', [['tempo', 'Tempo'], ['free', 'Free']], 'Tempo: a step is a sixteenth note, times Speed. Free: steps come at their own rate, so you can push it up and down by hand, with a macro or an LFO.'),
         Object.assign(sl('gx_chspeed', 'Speed', 0.25, 8, 0.01, 1, (v) => '×' + (v < 1 ? v.toFixed(2) : v.toFixed(1)), 'How fast the patterns play against the tempo. ×1: one bar per pattern.'), { when: { gx_chsync: 'tempo' } }),
         Object.assign(sl('gx_chrate', 'Rate', 0.5, 40, 0.1, 6, (v) => v.toFixed(1) + ' steps/s', 'Steps a second.'), { when: { gx_chsync: 'free' } }),
@@ -2089,14 +2114,14 @@
       const FAM_GROUPS = { Frame: ['Frame'], 'Colour flip': ['Treatments', 'Colour'], Bars: ['Stretch bars'], Warp: ['Warp and smear'], Rainbow: ['Rainbow'], Texture: ['Texture'], Mosaic: ['Mosaic & panels'] };
       const placed = new Set(['Pads', 'Cuts', 'Build', 'Datamosh', 'Effects']);
       const famTabs = FAMS.map(([fam]) => ({ id: famTab(fam), name: fam, groups: (FAM_GROUPS[fam] || []).map((n) => { placed.add(n); return byName(n); }).filter((g) => g.rows.length).map(free) }));
-      famTabs.forEach((t) => { t.groups = t.groups.map((g) => (g.name === 'Treatments' ? Object.assign({}, g, { name: 'Colour flip', rows: [{ type: 'note', text: 'Colour flip turns the inside or the outside of the frame into one of its looks at each cut, picked at random from the looks lit under it in Layers. Its level: how much of the picture flips.' }].concat(g.rows) }) : g)); });
+      famTabs.forEach((t) => { t.groups = t.groups.map((g) => (g.name === 'Treatments' ? Object.assign({}, g, { name: 'Colour flip', open: true, rows: [{ type: 'note', text: 'Colour flip turns the inside or the outside of the frame into one of its looks at each cut, picked at random from the looks lit here. Its level (in Rhythm): how much of the picture flips.' }, { type: 'custom', build: (el) => buildLooks(el) }].concat(g.rows) }) : g)); });
       const rest = GLITCH_TAB.groups.filter((g) => !placed.has(g.name) && g !== GFX_GROUP && g !== PADS);
       if (rest.length) famTabs[0].groups = famTabs[0].groups.concat(rest.map(free));         // anything new in Spectrogram's glitch lands somewhere
       HITS = [['beat', 'Beat'], ['bar', 'Bar']].concat((opt.events || []).filter((e) => Array.isArray(e) && e[0] !== 'gx-hit').map((e) => [e[0], e[1]]));
       const LAYERS_TAB = { id: 'cfx-layers', name: 'Layers', groups: [CHAIN_G] };
-      const RHYTHM_TAB = { id: 'cfx-rhythm', name: 'Rhythm', groups: [RHYTHM_G, PADS] };
+      const RHYTHM_TAB = { id: 'cfx-rhythm', name: 'Rhythm', groups: [SEQ_G, RHYTHM_G, PADS] };
       const MOSH_TAB = { id: 'cfx-mosh', name: 'Datamosh', groups: [free(DM_GROUP)] };
-      MOSH_TAB.groups[0].rows.unshift({ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion. Best with motion. When it plays is set in Layers; the Datamosh pad (8) moshes by hand.' });
+      MOSH_TAB.groups[0].rows.unshift({ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion. Best with motion. It is switched on in Layers and when it plays is set in Rhythm; the Datamosh pad (8) moshes by hand.' });
       const GRID_TAB2 = Object.assign({}, GRID_TAB, { groups: GRID_TAB.groups.map(free) });
       FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length));
       // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs

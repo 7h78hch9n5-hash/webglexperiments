@@ -99,10 +99,14 @@ The README explains the project for humans; this file is the working context.
     Without `chain` nothing changes.
     Panel layout on chain pages (branch `panel-layers`, 2026-12-04): tabs Layers / Rhythm / Datamosh / Grid / one per glitch family
     (FAMS: Frame, Colour flip, Bars, Warp, Rainbow, Texture, Mosaic; ids cfx-gl-<family, dashed>) / Tracker, all in the rail's FX
-    section (one strip that scrolls sideways: wheel, fades, chosen tab kept in view). Layers = the stack, its name opens its tab,
-    Hide patterns (localStorage cfx-layers-compact) leaves only the stack. Glitch effects are chips by family.
-    PLAYS (one rule for all): every effect (Datamosh, Grid, each lit glitch effect) plays Off / Always (at its level 1-3) / Steps
-    (its pattern) / Hits (gx_pat {fx, m: modes, lv: levels, src: hit sources, draw: Colour flip looks, p, off, solo}). Hits = the
+    section (one strip that scrolls sideways: wheel, fades, chosen tab kept in view). Layers = only the stack (order, a kit switch
+    per layer, Glitch's effects as the kit's dot lists by family, Own layer dots, recipes). Rhythm = Sequencer (every layer/effect
+    that is on, in stack order: Plays dots, its steps or Level (kit ctl-stp squares) and hit sources) + Timing + Pads. Colour flip
+    tab holds its Looks dots. All three views (chainEl/seqEl/looksEl) are drawn from kit classes (ctl-kseg2 qs-few/qs-many,
+    ctl-ktog, ctl-ksteps), so they take the quiet look and the tab's tint; drawChain redraws them all.
+    PLAYS (one rule for all): every effect (Datamosh, Grid, each lit glitch effect) is on in Layers, then plays Always (at its level 1-3) / Steps
+    (its pattern) / Hits (gx_pat {fx, m: modes, lv: levels, src: hit sources, draw: Colour flip looks, p, off, solo, was: Datamosh/Grid's mode before
+    their switch turned them off (m 'off')}). Hits = the
     panel's events (panel.trigger is wrapped: sound hits snd-*, the page's own like Spectrogram's kick/camcut) + beat/bar from the
     step clock. A step or hit lasts Rhythm › Hit lasts (gx_chlen); Always ones re-cut per Rhythm › Always changes (gx_chreroll).
     The old switches/when rows (gx_glon, gx_dmon/dmwhen/dmevery, gx_gron/grwhen/grchance/grevery/grrate, treatment weights) are
@@ -113,7 +117,9 @@ The README explains the project for humans; this file is the working context.
     The Tracker is a layer ('tracker' in gx_chain, its switch = tk_on, or Spectrogram's trk): when a layer after it draws, the overlay
     lays its canvas into the picture there (FS_HUD) and hides it; else its canvas stays on top. Spectrogram hands its HUD over with
     Confluence.glitch.hud(canvas) (its own needPre path is off) and skips its camera-cut glitch/mosh when Confluence.glitch.chain().
-    Rhythm tab = Rhythm group + Pads. Bar Grid switch / B: Grid's Plays Off ↔ the last other.
+    Bar Grid switch / B = Grid's Layers switch (onOff).
+    Kit bug seen (not fixed upstream yet): in a qs-few choice row a picked option after the first keeps a grey dot; the chain
+    views override it for themselves only.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window
