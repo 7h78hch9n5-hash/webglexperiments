@@ -1046,6 +1046,8 @@ function buildPanel() {
   const tabs = TABS_OF.map(([id, name, gs]) => ({ id, name, groups: gs.map((n) => { const g = byName[n];
     return { name: g.name, rows: (g.note ? [{ type: 'note', text: g.note }] : []).concat(g.rows.map(rowDef)) }; }) }));
   panel = createPanel({
+    grid: true,                       // the kit adds Spectrogram's Grid repeater (its own tab, and Grid on the bar)
+    chain: true,                      // the kit adds the effect chain (Glitch tab: drag Datamosh, Grid and Glitch into any order)
     title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks', areas: { pointer: ['shkclick'], events: ['g:Shockwaves'] },
     presets: Object.keys(PRESETS).map((name) => ({ name, desc: PRESET_DESC[name] || '', values: PRESETS[name] })),
     shortcuts: { ' ': { label: 'Pause', run: () => togglePause() }, s: { label: 'Shockwave', run: () => fireShock() } },

@@ -84,6 +84,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = v => ((v % 360) + 360) % 360;
 
 const panel = Confluence.createPanel({
+  grid: true,                       // the kit adds Spectrogram's Grid repeater (its own tab, and Grid on the bar)
+  chain: true,                      // the kit adds the effect chain (Glitch tab: drag Datamosh, Grid and Glitch into any order)
   title: 'Particle Field', storageKey: 'particle-field-1', tempo: 100, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
   keep: ['count'],
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, r: { label: 'Ripple', run: ripple }, n: { label: 'New seed', run: reseed } },

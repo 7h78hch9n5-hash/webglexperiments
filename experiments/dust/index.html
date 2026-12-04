@@ -345,6 +345,8 @@ let paused = false;
 function togglePause() { paused = !paused; panel.status(paused ? 'Paused' : ''); panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const narrow = window.innerWidth < 820;
 const panel = createPanel({
+  grid: true,                       // the kit adds Spectrogram's Grid repeater (its own tab, and Grid on the bar)
+  chain: true,                      // the kit adds the effect chain (Glitch tab: drag Datamosh, Grid and Glitch into any order)
   title: 'Confluence Dust', storageKey: 'confluence-dust-24', tempo: 96, presets: PRESETS, presetTabName: 'Looks', tabs: TABS, lfoTab: 'motion',
   start: narrow ? 'closed' : 'open',     // on a phone the sheet would cover the canvas, so it starts tucked away
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, c: { label: 'Clear', run: () => clearAll() }, n: { label: 'New pattern', run: newPattern } },
