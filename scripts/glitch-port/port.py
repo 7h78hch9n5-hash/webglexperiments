@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Rebuilds kit/glitch.js from Confluence Spectrogram's own glitch (experiments/spectrogram/index.html):
+Rebuilds kit/glitch.js from Confluence Spectrogram's own glitch (experiments/spectrogram/v3.html, frozen: the page itself now uses this kit glitch):
 its shader, cut engine, controls, Effects switches and Datamosh controls are copied unchanged, every
 control key gets a gx_ prefix, and they are joined into glitch.template.js (pads, takes, the layer).
 
@@ -11,7 +11,7 @@ Run it after changing Spectrogram's glitch, to bring the change to every experim
 import re, sys
 import os
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-L = open(os.path.join(ROOT, 'experiments/spectrogram/index.html')).read().split('\n')
+L = open(os.path.join(ROOT, 'experiments/spectrogram/v3.html')).read().split('\n')
 def lines(a, b): return '\n'.join(L[a-1:b])          # 1-based, inclusive
 def find(pat, start=1):
     for i in range(start-1, len(L)):

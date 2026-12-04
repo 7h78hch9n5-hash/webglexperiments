@@ -76,6 +76,11 @@
         "v": 2,
         "date": "2026-11-29",
         "note": "Uses the shared Confluence kit"
+      },
+      {
+        "v": 3,
+        "date": "2026-12-04",
+        "note": "Keeps the loaded music file; rendered videos carry its sound"
       }
     ]
   },
