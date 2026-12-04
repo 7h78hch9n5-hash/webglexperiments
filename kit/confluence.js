@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 5122f1d683). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 9f1c1ad625). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -6499,8 +6499,12 @@ window.Confluence = { createPanel: window.createPanel };
     '.ctl-panel .gx-chain .gx-fam{display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px;align-items:start}',
     '.ctl-panel .gx-chain .gx-fchips{display:flex;flex-wrap:wrap;gap:4px}',
     '.ctl-panel .gx-chain .gx-fam button.gx-go{margin-top:6px!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)}',
-    // the glitch's many tabs: on more than one line, not a strip that scrolls out of sight
-    '.ctl-panel[data-sec="fx"] .ctl-tabs{flex-wrap:wrap;row-gap:8px;-webkit-mask-image:none;mask-image:none}',
+    // the glitch's many tabs: one strip that scrolls sideways (wheel or drag), faded on the side that has more
+    '.ctl-panel[data-sec="fx"] .ctl-tabs{flex-wrap:nowrap;-webkit-mask-image:none;mask-image:none;scroll-behavior:smooth}',
+    '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}',
+    '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 36px);mask-image:linear-gradient(90deg,transparent,#000 36px)}',
+    '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tl.gx-tr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 36px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,transparent,#000 36px,#000 calc(100% - 36px),transparent)}',
+    '.ctl-panel[data-sec="fx"] .ctl-tab{flex:none!important}',
     '.ctl-panel .gx-chain button.gx-chip{min-height:0!important;height:22px!important;padding:0 8px!important;margin:0;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;background:none!important;border:1px solid var(--ctl-line)!important;border-radius:11px!important;box-shadow:none!important;cursor:pointer}',
     '.ctl-panel .gx-chain button.gx-chip:hover{color:var(--ctl-ink)!important}',
     '.ctl-panel .gx-chain button.gx-chip[aria-pressed="true"]{color:var(--ctl-ink)!important;background:var(--ctl-band)!important;border-color:var(--ctl-ink)!important}',
@@ -6511,6 +6515,18 @@ window.Confluence = { createPanel: window.createPanel };
     '.ctl-panel .gx-chain.gx-compact .gx-node{padding-top:6px;padding-bottom:6px}',
     '.ctl-panel .gx-pads .gx-key{position:absolute;top:6px;right:8px;font:400 10px/1 var(--ctl-font);color:var(--ctl-dim);font-variant-numeric:tabular-nums}',
   ].join('');
+  // [gallery] the FX tab strip: the wheel scrolls it sideways, the chosen tab is brought into view, fades show there is more
+  if (!window.__gxTabs) {
+    window.__gxTabs = 1;
+    const strip = (t) => t && t.closest && t.closest('.ctl-panel[data-sec="fx"] .ctl-tabs');
+    const fade = (el) => { if (!el) return; const m = el.scrollWidth - el.clientWidth; el.classList.toggle('gx-tl', el.scrollLeft > 2); el.classList.toggle('gx-tr', m > 2 && el.scrollLeft < m - 2); };
+    const all = () => document.querySelectorAll('.ctl-panel .ctl-tabs').forEach((el) => { el.classList.remove('gx-tl', 'gx-tr'); if (el.closest('.ctl-panel[data-sec="fx"]')) { fade(el); const a = el.querySelector('.ctl-tab[aria-selected="true"]'); if (a && (a.offsetLeft < el.scrollLeft || a.offsetLeft + a.offsetWidth > el.scrollLeft + el.clientWidth)) el.scrollLeft = a.offsetLeft - 24; } });
+    document.addEventListener('wheel', (e) => { const el = strip(e.target); if (!el || el.scrollWidth <= el.clientWidth) return; const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (!d) return; e.preventDefault(); el.style.scrollBehavior = 'auto'; el.scrollLeft += d; el.style.scrollBehavior = ''; }, { passive: false, capture: true });
+    document.addEventListener('scroll', (e) => { if (strip(e.target) === e.target) fade(e.target); }, true);
+    document.addEventListener('click', () => setTimeout(all, 0), true);
+    window.addEventListener('resize', all);
+    new MutationObserver(() => all()).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['data-sec', 'aria-selected'] });
+  }
 
   /* ------------------------------------------------ from Spectrogram: the controls */
   const DM_GROUP = { name: 'Datamosh', rows: [
