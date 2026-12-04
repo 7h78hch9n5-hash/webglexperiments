@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ed07b1ed5b). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 05858b3a85). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -1234,7 +1234,10 @@ function createPanel(spec) {
     flash(n);
     return true;
   }
+  let presetArrows = null;                                   // [dock] the bar's preset arrows
+  function syncPresetArrows() { if (presetArrows) { const n = (opt.presets || []).length + userPresets.length; presetArrows.forEach(b => { b.hidden = n < 2; }); } }
   function refreshPresetChips() {
+    syncPresetArrows();
     [presetChips, userWrap].forEach(w => { if (w) w.querySelectorAll('.ctl-pitem').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false')); });
   }
   /* one preset in the list: its name and nothing else. A description, if the page gave one, is the row's tooltip */
@@ -1245,7 +1248,7 @@ function createPanel(spec) {
     b.addEventListener('click', run);
     return b;
   }
-  function renderUser() {
+  function renderUser() { syncPresetArrows();   // [dock]
     if (!userWrap) return;
     userWrap.innerHTML = userPresets.length ? '' : '<div class="ctl-note" style="margin:0 0 4px">Nothing saved yet.</div>';
     userPresets.forEach((u, i) => {
@@ -1739,6 +1742,14 @@ function createPanel(spec) {
     }, { passive: false });
     barStatus = el(opt.statusGroup ? 'button' : 'span', 'ctl-bar-status', '\u2013'); barRow.appendChild(barStatus);
     if (opt.statusGroup) { barStatus.title = opt.statusGroup; barStatus.setAttribute('aria-haspopup', 'dialog'); barStatus.setAttribute('aria-expanded', 'false'); }
+    /* [dock] previous / next preset, as the arrow keys; shown while there are two or more presets */
+    presetArrows = [[-1, 'Previous preset', '<path d="M14.5 6 8.5 12l6 6"/>'], [1, 'Next preset', '<path d="M9.5 6l6 6-6 6"/>']].map(([d, label, path]) => {
+      const b = el('button', 'ctl-bicon ctl-bpreset', '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>');
+      b.setAttribute('aria-label', label); b.title = label + (d < 0 ? ' (\u2191)' : ' (\u2193)'); b.dataset.set = 'main';
+      b.addEventListener('click', () => stepPreset(d));
+      barRow.appendChild(b); return b;
+    });
+    syncPresetArrows();
     const camItems = opt.camera ? (opt.bar || []).filter(a => a !== '|' && a.camera) : [];
     /* [dock] words become pads (shown over the picture, bottom centre, by the bar's Pads switch); icons stay on the bar.
        pad: true / false on an item forces it either way */
@@ -3373,7 +3384,7 @@ function createPanel(spec) {
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Audio', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';

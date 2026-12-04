@@ -80,6 +80,12 @@ The README explains the project for humans; this file is the working context.
     defaults), always at full intensity. Steps: click cycles, press-and-draw sets heights, Alt or right-drag rubs out.
     Step clock chainClk: Steps follow Tempo (× gx_chspeed) or Free (gx_chrate steps/s), continuous so a change never jumps.
     Deal / Deal all / New recipe randomise.
+    Rhythm group (chain pages) replaces Cuts and Build (their rows stay, hidden; Amount and Safe flashing move into it): a lit step
+    = a new cut (Cuts' timing is pinned off: hold 1); Steps a hit lasts (gx_chlen, applies at once via chainLast.at); Build over
+    (gx_chbuild bars = patterns: effects enter one by one in Glitch-box order and levels grow x0.4..1; chainClk.bs, Restart build);
+    pads cut on every step. Own box: Warp, Smear, Colour split, Strips (SOLO: their uniform slots) can be their own stage
+    'fx:<id>' in gx_chain (gx_pat.solo): the same cut's uniforms with only that effect (soloU), drawn at that place in the order.
+    Recipes: Save recipe stores every Glitch/Grid key (RKEYS) by name in localStorage 'cfx-glitch-recipes', shared by all pages.
     Without `chain` nothing changes. Tracker isn't in it (its own 2D canvas on top).
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
@@ -88,7 +94,7 @@ The README explains the project for humans; this file is the working context.
     WebGPU canvases are never drawImage'd (Safari then shows stale snapshots: old frames blink in): tracker.js wraps
     GPUCanvasContext configure (adds TEXTURE_BINDING|COPY_SRC usage) and getCurrentTexture, and downsamples on the GPU,
     read back a frame later (mapAsync).
-  - `kit/audio.js` adds a Sound tab (id `audio`, under the rail's Audio icon) and a Sound switch on the bar to every panel
+  - `kit/audio.js` adds a Sound tab (id `audio`, under the rail's Sound icon, NAMES.audio = 'Sound' since 2026-12-03) and a Sound switch on the bar to every panel
     except Spectrogram (which has its own). An audio file, dropped on the page or loaded there, plays and loops and is kept
     in IndexedDB (cfx-audio, one per page). Keys snd_. It adds the events snd-kick / snd-snare / snd-hat / snd-loud (Bass hit,
     Snare hit, Hi-hat, Loud moment) for Triggers and LFO kicks, and `Confluence.sound.level('bass'|'mid'|'high'|'level')`,
@@ -104,6 +110,7 @@ The README explains the project for humans; this file is the working context.
     Pads and macros are separate blocks (`.ctl-float`, bundle.js makeFloat/placeFloats): hover shows a grip (drag to move,
     snaps to edges, corners and the centre line; double-click resets) and a corner (resize: the column count and scale that
     best fill the drawn box). Saved per page in store `dock.lay[part]` {x: l|c|r|share, y: t|m|b|share, cols, scale}.
+    Two arrows after the readout step through the presets (as the arrow keys; hidden with fewer than two; [dock] presetArrows).
     The gallery viewer (index.html) hides its own back/version buttons when the page has the bar; the bar's Gallery and
     version menu call `parent.__galleryViewer`.
     Which parts show is saved (store `dock`).
@@ -119,7 +126,8 @@ The README explains the project for humans; this file is the working context.
     not for particle sizes.
   - The **quiet look** is every panel's look since 2026-12-02 (merged from the `quiet` branch, which came from
     `control-surface`; edits marked [surface]/[quiet] in bundle.js/.css). The design system artifact has had the quiet look
-    since 2026-12-02 (bundle, guide, tokens, previews). The classic look is archived in it under `archived/classic-2026-11-30/`
+    since 2026-12-02 (bundle, guide, tokens, previews); bundle.js/.css last synced from kit/src on 2026-12-03 (version 41,
+    with README notes on the top-left bar, pads, docked panel). The classic look is archived in it under `archived/classic-2026-11-30/`
     and in git as the tag `classic-look` (e6fbee1).
     `quiet: false` brings back the control-surface look. `quiet: { hero, line, value, tint }`: hero keys are drawn as
     circles (line: a tilting line, value: the number), everything else a name and a short bar; `tint(gid, values)`
