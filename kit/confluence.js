@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 0a348e2e8c). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 5122f1d683). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5791,8 +5791,13 @@ window.Confluence = { createPanel: window.createPanel };
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud') } };
   }
+  // [gallery] the tracker's boxes laid into the picture (its canvas comes in premultiplied), so the layers after it glitch them too
+  const FS_HUD = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p); o=vec4(texture(uA,p).rgb*(1.-b.a)+b.rgb,1.); }';
+  let HUD = null;                          // the tracker's own canvas (the kit's, or one a page hands over: Spectrogram's)
+  const hudCanvas = () => { if (!HUD || !HUD.isConnected) HUD = Array.prototype.find.call(D.querySelectorAll('canvas'), (c) => c.__tk) || (HUD && HUD.isConnected ? HUD : null); return HUD; };
+  function hudShow(on) { const h = hudCanvas(); if (h && h.__gxHid !== !on) { h.__gxHid = !on; h.style.visibility = on ? '' : 'hidden'; } }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -5992,7 +5997,7 @@ window.Confluence = { createPanel: window.createPanel };
     let GRon = false;
     if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
     LIVE.mosh = DM.active; LIVE.grid = GRon; LIVE.glitch = !!GQ;
-    if (!GQ && !DM.active && !GRon) { if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
+    if (!GQ && !DM.active && !GRon) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
     const gl = eng.gl, B = +P.gx_dmblock || 16;
@@ -6002,12 +6007,27 @@ window.Confluence = { createPanel: window.createPanel };
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src0);
     // [gallery] the effects in the chain's order (Spectrogram's: mosh, grid, glitch); the last one draws straight to the screen
-    const order = CHAIN ? chainOrder() : CHAIN_DEF.filter((x) => GRID || x !== 'grid');
+    let order = CHAIN ? chainOrder() : CHAIN_DEF.filter((x) => GRID || x !== 'grid');
+    // [gallery] the Tracker layer: laid into the picture only when a layer after it draws this frame; else its canvas stays on top
+    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : !!GQ);
+    const under = tki >= 0 && !!hudCanvas() && order.slice(tki + 1).some(act);
+    if (!under && tki >= 0) order = order.filter((x) => x !== 'tracker');
+    hudShow(!under);
     const solo = order.filter((x) => x.startsWith('fx:')).map((x) => x.slice(3)), nextT = (x) => (x === eng.gtx ? eng.gtx2 : eng.gtx);
     let src = eng.cur, drawn = false;
     order.forEach((fx, i) => {
       const last = i === order.length - 1;
       if (fx === 'mosh') src = dmPass(paused ? 0 : rawDt, src);
+      else if (fx === 'tracker') {
+        const hc = hudCanvas(), to = nextT(src);
+        if (!eng.hud) { eng.hud = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, eng.hud); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+        gl.bindTexture(gl.TEXTURE_2D, eng.hud);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, hc);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        const s0 = src; pass(eng, eng.P.over, to, w, h, (T, u) => { T('uA', s0); T('uB', eng.hud); gl.uniform2f(u.uRes, w, h); });
+        src = to;
+      }
       else if (fx === 'grid') { if (GRon) src = P.gx_grstyle === 'slices' ? slicesPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd); }
       else if (fx === 'glitch' && GQ) {
         src = mzPass(eng, src, eng.mzo);                                       // mosaic, negative panels and their network, before the cut tears the picture
@@ -6057,9 +6077,12 @@ window.Confluence = { createPanel: window.createPanel };
     pnet: { c: ['gx_mznet'], h: 'how often' },
     mosh: { s: ['gx_dmamt'], h: 'amount' }, grid: { s: ['gx_gramt'], h: 'mix' },
   };
-  const FAMS = [['Picture', ['mosh', 'grid']], ['Frame', ['edge', 'letterbox', 'held']], ['Colour', ['crush', 'neg', 'black', 'blue', 'white', 'outline']],
-    ['Tear', ['slices', 'shift', 'strips', 'lines']], ['Bars', ['bars']], ['Warp', ['warp', 'smear', 'split']], ['Rainbow', ['rainbow']],
+  // [gallery] the glitch's effects by family: each family is a tab of its own (its settings), and a row of chips under the Glitch layer
+  const FAMS = [['Frame', ['edge', 'letterbox', 'slices', 'shift']], ['Treatments', ['crush', 'neg', 'black', 'blue', 'white', 'held', 'outline']],
+    ['Bars', ['bars', 'lines']], ['Warp', ['warp', 'smear', 'split', 'strips']], ['Rainbow', ['rainbow']],
     ['Texture', ['blocks', 'stipple', 'grain']], ['Mosaic', ['mosaic', 'panels', 'pnet']]];
+  const famTab = (fam) => 'cfx-gl-' + fam.toLowerCase();
+  const famOf = (id) => (FAMS.find((f) => f[1].includes(id)) || ['Frame'])[0];
   const GFX_IDS = GFX.map((g) => g[0]);
   const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : (GFX.find((g) => g[0] === id) || [, id])[1]);
   const CH_DEF = { fx: ['bars', 'rainbow', 'slices'], p: { mosh: '0000000000000000', grid: '0000000033330000', bars: '3000002000003000', rainbow: '0000300000000020', slices: '0010000010001000' }, off: [] };
@@ -6071,22 +6094,45 @@ window.Confluence = { createPanel: window.createPanel };
     if (raw === chainRaw && chainSt) return chainSt;
     let s = null; try { s = JSON.parse(raw); } catch (e) {}
     if (!s || typeof s !== 'object') s = JSON.parse(JSON.stringify(CH_DEF));
-    s.fx = (Array.isArray(s.fx) ? s.fx : []).filter((x, i, a) => GFX_IDS.includes(x) && a.indexOf(x) === i).sort((a, b) => GFX_IDS.indexOf(a) - GFX_IDS.indexOf(b));
     s.p = s.p && typeof s.p === 'object' ? s.p : {}; s.off = Array.isArray(s.off) ? s.off : [];
+    // [gallery] a glitch effect switched off (older recipes) is simply out now: its chip is off; off is for the layers
+    s.fx = (Array.isArray(s.fx) ? s.fx : []).filter((x, i, a) => GFX_IDS.includes(x) && a.indexOf(x) === i && !s.off.includes(x)).sort((a, b) => GFX_IDS.indexOf(a) - GFX_IDS.indexOf(b));
+    s.off = s.off.filter((x, i, a) => STAGES.includes(x) && a.indexOf(x) === i);
     s.solo = (Array.isArray(s.solo) ? s.solo : []).filter((x, i, a) => SOLO[x] && s.fx.includes(x) && a.indexOf(x) === i);
     chainRaw = raw; chainSt = s; return s;
   }
   function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, p: s.p, off: s.off, solo: s.solo || [] })); }
-  function chainOrder() {
-    if (!CHAIN) return CHAIN_DEF.filter((x) => GRID || x !== 'grid');
-    const s = cst(), known = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).concat(s.solo.map((x) => 'fx:' + x));
+  /* [gallery] the layers: Datamosh, Grid, Glitch and the Tracker (when the page has one), and the glitch effects in a box of their own.
+     gx_chain holds their order; a layer missing from it is off (older recipes removed it) and sits at the end, the Tracker on top.
+     A layer is on when it is in gx_chain and not in the chain state's off list; the Tracker's switch is the tracker's own. */
+  const STAGES = ['mosh', 'grid', 'glitch'];
+  let TRK = null;                                    // the tracker's on/off key: tk_on (the kit's), trk (Spectrogram's own), or none
+  function chainAll() {
+    const s = cst(), known = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).concat(TRK ? ['tracker'] : []).concat(s.solo.map((x) => 'fx:' + x));
     const o = String(P.gx_chain || '').split(',').filter((x, i, a) => known.includes(x) && a.indexOf(x) === i);
     s.solo.forEach((x) => { if (!o.includes('fx:' + x)) { const g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + x); } });   // a box of its own sits after the Glitch box
+    STAGES.forEach((x) => { if (known.includes(x) && !o.includes(x)) o.push(x); });
+    if (TRK && !o.includes('tracker')) o.push('tracker');
     return o;
+  }
+  function stageOn(st) {
+    const s = cst();
+    if (st === 'tracker') return !!TRK && P[TRK] === 'on';
+    if (st.startsWith('fx:')) return stageOn('glitch');
+    return String(P.gx_chain || '').split(',').includes(st) && !s.off.includes(st);
+  }
+  function chainOrder() {
+    if (!CHAIN) return CHAIN_DEF.filter((x) => GRID || x !== 'grid');
+    return chainAll().filter(stageOn);
+  }
+  // a new order for the layers: those that were off stay off (they may not have been in gx_chain at all)
+  function writeOrder(o, s) {
+    STAGES.forEach((x) => { if (o.includes(x) && !stageOn(x) && !s.off.includes(x)) s.off.push(x); });
+    panel.set('gx_chain', o.join(','));
   }
   const pat = (s, id) => { const v = String(s.p[id] || ''); return Array.from({ length: NSTEP }, (_, i) => Math.max(0, Math.min(3, +v[i] || 0))); };
   const inChain = (s, id) => (id === 'mosh' || id === 'grid' ? chainOrder().includes(id) : s.fx.includes(id) && chainOrder().includes(s.solo.includes(id) ? 'fx:' + id : 'glitch'));
-  const lvl = (s, id, i) => (inChain(s, id) && !s.off.includes(id) ? pat(s, id)[i] : 0);
+  const lvl = (s, id, i) => (inChain(s, id) ? pat(s, id)[i] : 0);
   const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
   // every frame: the step, the hits, and the values the layer draws with this frame (the panel's own, with the chain's on top)
   function chainTick(P0) {
@@ -6128,8 +6174,11 @@ window.Confluence = { createPanel: window.createPanel };
     return Q;
   }
 
-  let chainEl = null, chainDrawn = '', chainNow = -1, libOpen = false;
-  function chainSig() { const s = cst(); return chainOrder().join(',') + '|' + JSON.stringify(s) + '|' + libOpen + '|' + saving + '|' + delAsk; }
+  let chainEl = null, chainDrawn = '', chainNow = -1;
+  // [gallery] Patterns hidden: the layers alone, to arrange them (kept for every page)
+  const COMPACT = 'cfx-layers-compact';
+  const compact = () => { try { return localStorage.getItem(COMPACT) === '1'; } catch (e) { return false; } };
+  function chainSig() { const s = cst(); return chainAll().map((x) => x + (stageOn(x) ? '+' : '-')).join(',') + '|' + JSON.stringify(s) + '|' + compact() + '|' + saving + '|' + delAsk; }
   function updateChain() {
     if (!chainEl || !chainEl.isConnected || chainEl.dataset.drag || chainEl.dataset.edit || (saving && D.activeElement && D.activeElement.classList.contains('gx-rname'))) return;
     const sig = chainSig();
@@ -6138,42 +6187,50 @@ window.Confluence = { createPanel: window.createPanel };
       chainNow = chainStep;
       chainEl.querySelectorAll('.gx-st.gx-now').forEach((b) => b.classList.remove('gx-now'));
       chainEl.querySelectorAll('.gx-st[data-s="' + chainNow + '"]').forEach((b) => b.classList.add('gx-now'));
-      chainEl.querySelectorAll('.gx-leaf').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.id]));
+      chainEl.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit]));
     }
   }
   const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  function leafHtml(s, id, own) {
-    const p = pat(s, id), off = s.off.includes(id);
-    const mv = !SOLO[id] ? '' : own ? '<button type="button" class="gx-b" data-act="unsolo" title="Back into the Glitch box, drawn with the others">Into Glitch</button>'
-      : '<button type="button" class="gx-b" data-act="solo" title="A box of its own, so you can drag it before or after the others">Own box</button>';
-    return '<div class="gx-leaf' + (off ? ' gx-off' : '') + '" data-id="' + id + '">' +
-      '<div class="gx-lh"><span class="gx-name">' + esc2(fxName(id)) + '</span><span class="gx-hint">level: ' + (LV[id] ? LV[id].h : '') + '</span>' +
-      mv + '<button type="button" class="gx-b" data-act="deal" title="Deal a new pattern for ' + esc2(fxName(id)) + '">Deal</button>' +
-      '<button type="button" class="gx-sw" data-act="sw" aria-pressed="' + (off ? 'false' : 'true') + '" aria-label="' + esc2(fxName(id)) + ' on"></button>' +
-      '<button type="button" class="gx-x" data-act="rm" aria-label="Remove ' + esc2(fxName(id)) + '"></button></div>' +
-      '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div></div>';
+  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker' };
+  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null };
+  const stepsHtml = (p) => '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div>';
+  const tabLink = (tab, name, title) => (tab ? '<button type="button" class="gx-name gx-go" data-act="tab" data-tab="' + tab + '" title="' + esc2(title || 'Open the ' + name + ' settings') + '">' + esc2(name) + '</button>' : '<span class="gx-name">' + esc2(name) + '</span>');
+  const stageSw = (st, on, name) => '<button type="button" class="gx-sw" data-act="stage" data-id="' + st + '" aria-pressed="' + on + '" aria-label="' + esc2(name) + ' on" title="' + esc2(name) + (on ? ' on' : ' off') + '"></button>';
+  function leafHtml(s, id, own) {           // a glitch effect's pattern (in the Glitch layer, or a box of its own)
+    const mv = !SOLO[id] ? '' : own ? '<button type="button" class="gx-b" data-act="unsolo" title="Back into the Glitch layer, drawn with the others">Into Glitch</button>'
+      : '<button type="button" class="gx-b" data-act="solo" title="A layer of its own, so you can drag it before or after the others">Own layer</button>';
+    return '<div class="gx-leaf" data-id="' + id + '" data-hit="' + id + '">' +
+      '<div class="gx-lh">' + tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-hint">level: ' + (LV[id] ? LV[id].h : '') + '</span>' +
+      mv + '<button type="button" class="gx-b" data-act="deal" title="Deal a new pattern for ' + esc2(fxName(id)) + '">Deal</button></div>' + stepsHtml(pat(s, id)) + '</div>';
+  }
+  function chipsHtml(s) {                   // every glitch effect, by family: lit ones are in
+    return '<div class="gx-chips">' + FAMS.map(([fam, ids]) => {
+      ids = ids.filter((id) => GFX_IDS.includes(id));
+      return ids.length ? '<div class="gx-fam">' + tabLink(famTab(fam), fam, 'Open the ' + fam + ' settings') + '<div class="gx-fchips">' + ids.map((id) => '<button type="button" class="gx-chip" data-act="chip" data-id="' + id + '" data-hit="' + id + '" aria-pressed="' + s.fx.includes(id) + '">' + esc2(fxName(id)) + '</button>').join('') + '</div></div>' : '';
+    }).join('') + '</div>';
   }
   function drawChain() {
-    const s = cst(), order = chainOrder();
-    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="dealall">Deal all</button><button type="button" class="gx-b" data-act="recipe">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button></div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
-    order.forEach((st) => {
-      h += '<div class="gx-wire"></div>';
-      if (st === 'glitch') {
-        h += '<div class="gx-node gx-group" data-stage="glitch"><div class="gx-ghead"><span class="gx-grip"></span><span class="gx-name">Glitch</span><span class="gx-hint">' +
-          (s.fx.length ? 'drawn in one go, in this order' : 'add effects below') + '</span><button type="button" class="gx-x" data-act="rmstage" aria-label="Remove the glitch"></button></div>' +
-          s.fx.filter((id) => !s.solo.includes(id)).map((id) => leafHtml(s, id)).join('') + '</div>';
-      } else if (st.startsWith('fx:')) h += '<div class="gx-node" data-stage="' + st + '"><span class="gx-grip gx-sgrip"></span>' + leafHtml(s, st.slice(3), true) + '</div>';
-      else h += '<div class="gx-node" data-stage="' + st + '"><span class="gx-grip gx-sgrip"></span>' + leafHtml(s, st) + '</div>';
+    const s = cst(), all = chainAll(), cp = compact();
+    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="compact" aria-pressed="' + cp + '" title="' + (cp ? 'Show each layer\'s pattern' : 'Hide the patterns, to arrange the layers') + '">' + (cp ? 'Show patterns' : 'Hide patterns') + '</button>' +
+      '<span class="gx-sp"></span><button type="button" class="gx-b" data-act="dealall">Deal all</button><button type="button" class="gx-b" data-act="recipe">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button></div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
+    const lastOn = all.filter(stageOn).pop();
+    all.forEach((st) => {
+      const on = stageOn(st), own = st.startsWith('fx:'), id = own ? st.slice(3) : st;
+      h += '<div class="gx-wire"></div><div class="gx-node' + (on ? '' : ' gx-off') + (st === 'glitch' ? ' gx-group' : '') + '" data-stage="' + st + '">';
+      if (own) { h += '<span class="gx-grip gx-sgrip"></span>' + leafHtml(s, id, true) + '</div>'; return; }
+      const name = STAGE_NAME[st], tab = st === 'tracker' ? (TRK === 'trk' ? 'track' : 'tracker') : STAGE_TAB[st];
+      const hint = st === 'tracker' ? (!on ? 'off' : st === lastOn ? 'on top: nothing glitches it' : 'the layers under it glitch it too')
+        : st === 'glitch' ? (s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects' : ' effect') + ', drawn in one go' : 'light an effect below')
+        : 'level: ' + (LV[st] ? LV[st].h : '');
+      h += '<div class="gx-ghead"' + (st !== 'glitch' ? ' data-hit="' + st + '"' : '') + '><span class="gx-grip"></span>' + tabLink(tab, name) + '<span class="gx-hint">' + esc2(hint) + '</span>' +
+        (st === 'mosh' || st === 'grid' ? '<button type="button" class="gx-b gx-pat" data-act="deal" data-id="' + st + '">Deal</button>' : '') + stageSw(st, on, name) + '</div>';
+      if (st === 'mosh' || st === 'grid') h += '<div class="gx-leaf gx-pat" data-id="' + st + '">' + stepsHtml(pat(s, st)) + '</div>';
+      if (st === 'glitch') h += chipsHtml(s) + s.fx.filter((x) => !s.solo.includes(x)).map((x) => leafHtml(s, x)).join('');
+      h += '</div>';
     });
-    h += '<div class="gx-wire"></div><div class="gx-end">Screen</div><button type="button" class="gx-add" data-act="lib" aria-expanded="' + libOpen + '">' + (libOpen ? 'Close' : 'Add effect') + '</button>';
-    if (libOpen) {
-      const have = (id) => inChain(s, id);
-      h += '<div class="gx-lib">' + FAMS.map(([fam, ids]) => {
-        ids = ids.filter((id) => (id !== 'grid' || GRID) && (id === 'mosh' || id === 'grid' || GFX_IDS.includes(id)));
-        return ids.length ? '<div class="gx-fam"><span>' + fam + '</span>' + ids.map((id) => '<button type="button" class="gx-b" data-act="add" data-id="' + id + '"' + (have(id) ? ' disabled' : '') + '>' + esc2(fxName(id)) + '</button>').join('') + '</div>' : '';
-      }).join('') + '</div>';
-    }
+    h += '<div class="gx-wire"></div><div class="gx-end">Screen</div>';
     chainEl.innerHTML = h;
+    chainEl.classList.toggle('gx-compact', cp);
     chainDrawn = chainSig(); chainNow = -1;
   }
   // a new pattern: glitch effects hit here and there (more on the beats), the grid holds runs, a mosh now and then
@@ -6252,35 +6309,40 @@ window.Confluence = { createPanel: window.createPanel };
       drawChain();
     }
   }
-  function chainAct(act, id, i) {
+  function chainAct(act, id, i, btn) {
     if (/^(save|savego|savecancel|load|del|rexport|rimport)$/.test(act)) return recipeAct(act, i);
-    const s = JSON.parse(JSON.stringify(cst())), order = chainOrder();
-    if (act === 'lib') { libOpen = !libOpen; drawChain(); return; }
+    if (act === 'tab') { const t = btn && btn.dataset.tab; if (t) panel.showTab(t); return; }
+    if (act === 'compact') { try { localStorage.setItem(COMPACT, compact() ? '0' : '1'); } catch (e) {} drawChain(); return; }
     if (act === 'restart') { chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; return; }
-    if (act === 'deal') s.p[id] = dealPat(id);
-    else if (act === 'dealall') { order.forEach((st) => { if (st !== 'glitch') s.p[st] = dealPat(st); }); s.fx.forEach((x) => { s.p[x] = dealPat(x); }); }
-    else if (act === 'sw') s.off = s.off.includes(id) ? s.off.filter((x) => x !== id) : s.off.concat([id]);
-    else if (act === 'rm') {
-      if (id === 'mosh' || id === 'grid') panel.set('gx_chain', order.filter((x) => x !== id).join(','));
-      else { s.fx = s.fx.filter((x) => x !== id); s.solo = s.solo.filter((x) => x !== id); panel.set('gx_chain', order.filter((x) => x !== 'fx:' + id).join(',')); }
-    } else if (act === 'rmstage') { panel.set('gx_chain', order.filter((x) => x !== 'glitch').join(',')); s.fx = s.fx.filter((x) => s.solo.includes(x)); }
-    else if (act === 'solo') { s.solo.push(id); const o = order.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); panel.set('gx_chain', o.join(',')); }
-    else if (act === 'unsolo') {
-      s.solo = s.solo.filter((x) => x !== id); let o = order.filter((x) => x !== 'fx:' + id);
-      if (!o.includes('glitch')) o = o.concat(['glitch']);
-      panel.set('gx_chain', o.join(','));
-    }
-    else if (act === 'add') {
-      if (id === 'mosh' || id === 'grid') panel.set('gx_chain', order.concat([id]).join(','));
-      else { s.fx.push(id); if (!order.includes('glitch')) panel.set('gx_chain', order.concat(['glitch']).join(',')); }
-      if (!pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
-    } else if (act === 'recipe') {                       // a few effects from different families, in a new order, with new patterns
-      const fams = FAMS.slice(1).map((f) => f[1].filter((x) => GFX_IDS.includes(x))).sort(() => Math.random() - 0.5);
+    const s = JSON.parse(JSON.stringify(cst())), all = chainAll();
+    if (act === 'stage') {
+      if (id === 'tracker') { if (TRK) panel.set(TRK, P[TRK] === 'on' ? 'off' : 'on'); return; }
+      if (stageOn(id)) s.off.push(id);
+      else {
+        s.off = s.off.filter((x) => x !== id);
+        if (!String(P.gx_chain || '').split(',').includes(id)) writeOrder(all, s);       // it was out of the order: it comes in where it is shown
+        if ((id === 'mosh' || id === 'grid') && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+      }
+    } else if (act === 'deal') s.p[id] = dealPat(id);
+    else if (act === 'dealall') { ['mosh', 'grid'].forEach((st) => { if (stageOn(st)) s.p[st] = dealPat(st); }); s.fx.forEach((x) => { s.p[x] = dealPat(x); }); }
+    else if (act === 'chip') {
+      if (s.fx.includes(id)) { s.fx = s.fx.filter((x) => x !== id); if (s.solo.includes(id)) { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id), s); } }
+      else {
+        s.fx.push(id); s.fx.sort((a, b) => GFX_IDS.indexOf(a) - GFX_IDS.indexOf(b));
+        if (!pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+        if (!stageOn('glitch')) { s.off = s.off.filter((x) => x !== 'glitch'); if (!String(P.gx_chain || '').split(',').includes('glitch')) writeOrder(all, s); }
+      }
+    } else if (act === 'solo') { s.solo.push(id); const o = all.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); writeOrder(o, s); }
+    else if (act === 'unsolo') { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id), s); }
+    else if (act === 'recipe') {                       // a few effects from different families, in a new order, with new patterns
+      const fams = FAMS.map((f) => f[1].filter((x) => GFX_IDS.includes(x))).sort(() => Math.random() - 0.5);
       s.fx = fams.slice(0, 2 + Math.floor(Math.random() * 3)).map((f) => f[Math.floor(Math.random() * f.length)]);
       s.off = []; s.solo = []; s.p = {}; s.fx.forEach((x) => { s.p[x] = dealPat(x); });
       const st = ['glitch'].concat(Math.random() < 0.5 && GRID ? ['grid'] : []).concat(Math.random() < 0.35 ? ['mosh'] : []).sort(() => Math.random() - 0.5);
       st.forEach((x) => { if (x !== 'glitch') s.p[x] = dealPat(x); });
-      panel.set('gx_chain', st.join(','));
+      const tk = all.indexOf('tracker'), o = st.slice();                  // the Tracker keeps its place (on top, or under some of them)
+      if (tk >= 0) o.splice(Math.min(o.length, tk), 0, 'tracker');
+      panel.set('gx_chain', o.join(','));
     }
     cset(s); drawChain();
   }
@@ -6290,7 +6352,7 @@ window.Confluence = { createPanel: window.createPanel };
     el.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
       const leaf = b.closest('.gx-leaf');
-      chainAct(b.dataset.act, b.dataset.id || (leaf && leaf.dataset.id), b.dataset.i);
+      chainAct(b.dataset.act, b.dataset.id || (leaf && leaf.dataset.id), b.dataset.i, b);
     });
     el.addEventListener('keydown', (e) => {                    // the recipe name: Return saves, Escape cancels, other keys stay out of the page's shortcuts
       if (!e.target.classList.contains('gx-rname')) return;
@@ -6331,7 +6393,7 @@ window.Confluence = { createPanel: window.createPanel };
     el.addEventListener('pointerdown', (e) => {
       const node = e.target.closest('.gx-node'); if (!node || e.button) return;
       if (!e.target.closest('.gx-grip, .gx-ghead, .gx-lh') || e.target.closest('button')) return;
-      if (e.target.closest('.gx-group .gx-leaf')) return;          // a glitch effect keeps its place in the Glitch box
+      if (e.target.closest('.gx-group .gx-leaf, .gx-chips')) return;          // a glitch effect keeps its place in the Glitch layer
       e.preventDefault();
       const nodes = [...el.querySelectorAll('.gx-node')], from = nodes.indexOf(node), y0 = e.clientY;
       let to = from, moved = false;
@@ -6347,7 +6409,7 @@ window.Confluence = { createPanel: window.createPanel };
       const up = () => {
         node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', up); node.removeEventListener('pointercancel', up);
         nodes.forEach((n) => { n.classList.remove('gx-dropline', 'gx-dropbelow'); }); node.style.transform = ''; node.classList.remove('gx-drag'); delete el.dataset.drag;
-        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.stage); o.splice(to, 0, o.splice(from, 1)[0]); panel.set('gx_chain', o.join(',')); }
+        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.stage), s = JSON.parse(JSON.stringify(cst())); o.splice(to, 0, o.splice(from, 1)[0]); writeOrder(o, s); cset(s); }
         drawChain();
       };
       node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', up);
@@ -6430,10 +6492,23 @@ window.Confluence = { createPanel: window.createPanel };
     '.ctl-panel .gx-chain .gx-st i{position:absolute;left:0;right:0;bottom:0;border-radius:2px;background:var(--ctl-ink);opacity:.85}',
     '.ctl-panel .gx-chain .gx-st.gx-now{box-shadow:inset 0 0 0 1px var(--ctl-accent)}',
     '.ctl-panel .gx-chain .gx-st.gx-now i{background:var(--ctl-accent);opacity:1}',
-    '.ctl-panel .gx-chain button.gx-add{align-self:center;margin-top:10px;min-height:0!important;height:28px!important;padding:0 14px!important;font:500 12px/1 var(--ctl-font)!important;border-radius:14px!important;border:1px dashed var(--ctl-line)!important;background:none!important;box-shadow:none!important;color:var(--ctl-ink);cursor:pointer}',
-    '.ctl-panel .gx-chain .gx-lib{display:flex;flex-direction:column;gap:8px;margin-top:10px}',
-    '.ctl-panel .gx-chain .gx-fam{display:flex;flex-wrap:wrap;gap:5px;align-items:center}',
-    '.ctl-panel .gx-chain .gx-fam span{width:100%;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);letter-spacing:.04em;text-transform:uppercase;margin-bottom:1px}',
+    '.ctl-panel .gx-chain .gx-ctop .gx-sp{flex:1}',
+    '.ctl-panel .gx-chain button.gx-go{appearance:none;-webkit-appearance:none;min-height:0!important;height:auto!important;padding:0!important;margin:0;border:0!important;background:none!important;box-shadow:none!important;font:500 12.5px/1 var(--ctl-font)!important;color:var(--ctl-ink);cursor:pointer;text-align:left}',
+    '.ctl-panel .gx-chain button.gx-go:hover{color:var(--ctl-accent);text-decoration:underline;text-underline-offset:3px}',
+    '.ctl-panel .gx-chain .gx-chips{display:flex;flex-direction:column;gap:5px;margin:8px 0 2px}',
+    '.ctl-panel .gx-chain .gx-fam{display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px;align-items:start}',
+    '.ctl-panel .gx-chain .gx-fchips{display:flex;flex-wrap:wrap;gap:4px}',
+    '.ctl-panel .gx-chain .gx-fam button.gx-go{margin-top:6px!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)}',
+    // the glitch's many tabs: on more than one line, not a strip that scrolls out of sight
+    '.ctl-panel[data-sec="fx"] .ctl-tabs{flex-wrap:wrap;row-gap:8px;-webkit-mask-image:none;mask-image:none}',
+    '.ctl-panel .gx-chain button.gx-chip{min-height:0!important;height:22px!important;padding:0 8px!important;margin:0;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;background:none!important;border:1px solid var(--ctl-line)!important;border-radius:11px!important;box-shadow:none!important;cursor:pointer}',
+    '.ctl-panel .gx-chain button.gx-chip:hover{color:var(--ctl-ink)!important}',
+    '.ctl-panel .gx-chain button.gx-chip[aria-pressed="true"]{color:var(--ctl-ink)!important;background:var(--ctl-band)!important;border-color:var(--ctl-ink)!important}',
+    '.ctl-panel .gx-chain button.gx-chip.gx-hit{border-color:var(--ctl-accent)!important;color:var(--ctl-accent)!important}',
+    '.ctl-panel .gx-chain .gx-node.gx-off>.gx-ghead .gx-name,.ctl-panel .gx-chain .gx-node.gx-off .gx-steps,.ctl-panel .gx-chain .gx-node.gx-off .gx-chips,.ctl-panel .gx-chain .gx-node.gx-off .gx-leaf{opacity:.4}',
+    '.ctl-panel .gx-chain .gx-node:not(.gx-group)>.gx-ghead{margin-bottom:0}',
+    '.ctl-panel .gx-chain.gx-compact .gx-steps,.ctl-panel .gx-chain.gx-compact .gx-group .gx-leaf,.ctl-panel .gx-chain.gx-compact button.gx-b[data-act="deal"],.ctl-panel .gx-chain.gx-compact .gx-leaf button.gx-b{display:none}',
+    '.ctl-panel .gx-chain.gx-compact .gx-node{padding-top:6px;padding-bottom:6px}',
     '.ctl-panel .gx-pads .gx-key{position:absolute;top:6px;right:8px;font:400 10px/1 var(--ctl-font);color:var(--ctl-dim);font-variant-numeric:tabular-nums}',
   ].join('');
 
@@ -6767,36 +6842,53 @@ window.Confluence = { createPanel: window.createPanel };
     GLITCH_TAB.groups.unshift(PADS);
     GRID = opt.grid === true;
     CHAIN = opt.chain === true;
+    let FXTABS = GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB];
     if (CHAIN) {
-      GLITCH_TAB.groups = GLITCH_TAB.groups.filter((g) => g !== GFX_GROUP);      // the chain says which effects are in
-      GLITCH_TAB.groups.unshift({ name: 'Chain', id: 'gx-chain', open: true, rows: [
-        { type: 'note', text: 'The picture goes through these boxes from top to bottom. Add effects from the library; each plays its own one-bar pattern: click a step for its level, or press and draw across the row (higher is stronger; Alt or right-drag rubs out). Drag the boxes to change their order; Warp, Smear, Colour split and Strips can have a box of their own (Own box). Save recipe keeps the whole glitch look under a name, for any page; Export and Import carry recipes to another device.' },
+      /* [gallery] the chain's pages: a tab for each part. Layers (the order, the switches and the patterns), Rhythm (when hits come, and the
+         pads), Datamosh, Grid, a tab per family of glitch effects, and the Tracker. */
+      const tabs0 = opt.tabs || [];
+      TRK = tabs0.some((t) => t && t.id === 'track') ? 'trk' : tabs0.some((t) => t && t.id === 'tracker') ? 'tk_on' : null;
+      const byName = (n) => GLITCH_TAB.groups.find((g) => g.name === n) || { rows: [] };
+      const CHAIN_G = { name: 'Layers', id: 'gx-chain', open: true, rows: [
+        { type: 'note', text: 'The picture goes through these layers from top to bottom, so a layer changes everything above it. Drag a layer by its name to move it; its switch turns it on or off; its name opens its settings. Light the Glitch effects you want; each layer and effect plays its own one-bar pattern: click a step for its level, or press and draw across the row (Alt or right-drag rubs out). Hide patterns shows the layers alone. Warp, Smear, Colour split and Strips can be a layer of their own (Own layer). Save recipe keeps the whole glitch look under a name, for any page.' },
         { type: 'custom', build: (el) => buildChain(el) },
-        { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.join(','), when: { gx_chain: '\u0000' } },
+        { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.concat(TRK ? ['tracker'] : []).join(','), when: { gx_chain: '\u0000' } },
         { k: 'gx_pat', type: 'text', label: 'Patterns', value: JSON.stringify(CH_DEF), maxLength: 6000, when: { gx_chain: '\u0000' } },
-      ] });
+      ] };
       // Rhythm takes the place of Cuts and Build: the steps say when a cut comes. Their settings stay (hidden), for pages without the chain's values.
-      const HIDE = { gx_chain: '\u0000' }, byName = (n) => GLITCH_TAB.groups.find((g) => g.name === n) || { rows: [] };
+      const HIDE = { gx_chain: '\u0000' };
       const old = byName('Cuts').rows.concat(byName('Build').rows).filter((r) => r.k);
       const safe = old.find((r) => r.k === 'gx_glsafe');
       const amt = old.find((r) => r.k === 'gx_glamt');
-      GLITCH_TAB.groups = GLITCH_TAB.groups.filter((g) => g.name !== 'Cuts' && g.name !== 'Build');
-      const at = GLITCH_TAB.groups.findIndex((g) => g.id === 'gx-chain') + 1;
-      GLITCH_TAB.groups.splice(at, 0, { name: 'Rhythm', id: 'gx-rhythm', open: true, rows: [
+      const RHYTHM_G = { name: 'Rhythm', id: 'gx-rhythm', open: true, rows: [
         { type: 'note', text: 'Each lit step makes a new cut with that step\'s effects. It stays for Steps a hit lasts, then the clean picture comes back until the next lit step. Pads cut on every step while they play.' },
         ch('gx_chsync', 'Steps follow', 'tempo', [['tempo', 'Tempo'], ['free', 'Free']], 'Tempo: a step is a sixteenth note, times Speed. Free: steps come at their own rate, so you can push it up and down by hand, with a macro or an LFO.'),
         Object.assign(sl('gx_chspeed', 'Speed', 0.25, 8, 0.01, 1, (v) => '×' + (v < 1 ? v.toFixed(2) : v.toFixed(1)), 'How fast the patterns play against the tempo. ×1: one bar per pattern.'), { when: { gx_chsync: 'tempo' } }),
         Object.assign(sl('gx_chrate', 'Rate', 0.5, 40, 0.1, 6, (v) => v.toFixed(1) + ' steps/s', 'Steps a second.'), { when: { gx_chsync: 'free' } }),
         sl('gx_chlen', 'Steps a hit lasts', 1, 16, 1, 1, (v) => String(Math.round(v)), 'How many steps a cut stays on screen. Longer: hits run into each other and the picture is glitched more of the time.'),
-        sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: every step plays at its level. On: it starts quiet with only the first effect in the Glitch box, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
+        sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: every step plays at its level. On: it starts quiet with only the first lit Glitch effect, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
         { type: 'buttons', when: { gx_chbuild: '>0' }, buttons: [{ label: 'Restart build', onClick: () => chainAct('restart') }] },
-      ].concat(amt ? [amt] : [], safe ? [safe] : [], old.filter((r) => r !== safe && r !== amt).map((r) => Object.assign({}, r, { when: HIDE }))) });
+      ].concat(amt ? [amt] : [], safe ? [safe] : [], old.filter((r) => r !== safe && r !== amt).map((r) => Object.assign({}, r, { when: HIDE }))) };
       PADS.rows[0] = { type: 'note', text: 'Tap a pad for a burst of cuts, hold it to keep them coming: a cut on every step (Rhythm). Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
-    }
-    if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat(GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]);
+      // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
+      const free = (g) => Object.assign({}, g, { rows: g.rows.map((r) => { if (!r.when || !r.when.gx_glon) return r; const w = Object.assign({}, r.when); delete w.gx_glon; const r2 = Object.assign({}, r); if (Object.keys(w).length) r2.when = w; else delete r2.when; return r2; }) });
+      const FAM_GROUPS = { Frame: ['Frame'], Treatments: ['Treatments', 'Colour'], Bars: ['Stretch bars'], Warp: ['Warp and smear'], Rainbow: ['Rainbow'], Texture: ['Texture'], Mosaic: ['Mosaic & panels'] };
+      const placed = new Set(['Pads', 'Cuts', 'Build', 'Datamosh', 'Effects']);
+      const famTabs = FAMS.map(([fam]) => ({ id: famTab(fam), name: fam, groups: (FAM_GROUPS[fam] || []).map((n) => { placed.add(n); return byName(n); }).filter((g) => g.rows.length).map(free) }));
+      const rest = GLITCH_TAB.groups.filter((g) => !placed.has(g.name) && g !== GFX_GROUP && g !== PADS);
+      if (rest.length) famTabs[0].groups = famTabs[0].groups.concat(rest.map(free));         // anything new in Spectrogram's glitch lands somewhere
+      const LAYERS_TAB = { id: 'cfx-layers', name: 'Layers', groups: [CHAIN_G] };
+      const RHYTHM_TAB = { id: 'cfx-rhythm', name: 'Rhythm', groups: [RHYTHM_G, PADS] };
+      const MOSH_TAB = { id: 'cfx-mosh', name: 'Datamosh', groups: [free(DM_GROUP)] };
+      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB] : [], famTabs.filter((t) => t.groups.length));
+      // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
+      const tkTab = TRK ? tabs0.find((t) => t && t.id === (TRK === 'trk' ? 'track' : 'tracker')) : null;
+      if (Array.isArray(opt.tabs)) opt.tabs = tabs0.filter((t) => t !== tkTab).concat(FXTABS, tkTab ? [tkTab] : []);
+    } else if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat(FXTABS);
     const KEYS = ['gx_tap'];
     [GLITCH_TAB, DM_GROUP].concat(GRID ? [GRID_TAB] : []).forEach((t) => (t.groups || [t]).forEach((g) => (g.rows || []).forEach((r) => { if (r.k && typeof r.value === 'number') DEFV[r.k] = r.value; })));
-    (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).forEach((tb) => tb.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); })));
+    const seenK = {};
+    FXTABS.forEach((tb) => tb.groups.forEach((g) => g.rows.forEach((r) => { if (r.k && !seenK[r.k]) { seenK[r.k] = 1; KEYS.push(r.k); } if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); })));
     opt.keep = (opt.keep || []).concat(KEYS);
     RKEYS = KEYS.filter((k) => k !== 'gx_tap');             // presets leave the glitch settings alone
     opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
@@ -6833,7 +6925,7 @@ window.Confluence = { createPanel: window.createPanel };
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.glitch = { cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active }), feats: FEATS.map((f) => f[0]),   // for tests
+  C.glitch = { hud: (cv) => { HUD = cv || null; }, order: () => chainOrder(), cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active }), feats: FEATS.map((f) => f[0]),   // for tests
     // for pages with kicks of their own (Spectrogram). With the chain, its steps say when cuts come: a kick only moshes and kicks the grid, as their settings say
     kick: () => { if (!panel) return; if (CHAIN || P.gx_glon !== 'on') { dmKick(); if (GRID) { GS.kAge = 0; gridKick(); } } else glitchKick(); },
     mosh: () => { if (panel) dmTrigger(true); } };

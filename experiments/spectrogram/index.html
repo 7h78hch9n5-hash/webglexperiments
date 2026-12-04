@@ -3502,7 +3502,7 @@ function frame(now) {
   const filmC = P.fgrainmove === 'still' ? 0 : P.fgrainmove === 'land' ? S.mClock : P.fgrainmove === 'steady' ? S.fClock : S.real;   // grain, weave and stripes
   /* GLITCH: the finish goes to a texture, the HUD is laid on it, and the glitch pass makes the picture */
   // the kit's glitch draws over this canvas after the frame; while it is on, the tracking HUD goes into the picture so it tears too
-  const GQ = null, DMon = false, GRon = false, needPre = !!TR.shown && (P.gx_glon === 'on' || P.gx_dmon === 'on' || P.gx_gron === 'on');
+  const GQ = null, DMon = false, GRon = false, needPre = false;   // the kit lays the HUD into the picture itself, where the Tracker sits among the layers (Confluence.glitch.hud)
   if (needPre && (!GL.pre || GL.pre.w !== canvas.width || GL.pre.h !== canvas.height)) {
     drop(GL.pre); drop(GL.hold); GL.pre = target(canvas.width, canvas.height); GL.hold = target(canvas.width, canvas.height); GL.holdLive = false;
   }
@@ -3528,7 +3528,6 @@ function frame(now) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   trackFrame(vp, S.paused ? 0 : rawDt, eye);
-  hud.style.visibility = needPre ? 'hidden' : '';
   if (needPre) {
     const cw = canvas.width, chh = canvas.height;
     if (TR.shown) {                                        // the tracking HUD, into the picture, so the glitch tears it too
@@ -3979,6 +3978,7 @@ const hud = document.createElement('canvas');
 hud.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2';
 hud.setAttribute('aria-hidden', 'true');
 canvas.after(hud);
+if (Confluence.glitch && Confluence.glitch.hud) Confluence.glitch.hud(hud);   // the Tracker layer: the kit's glitch lays it into the picture when a layer after it plays
 const hctx = hud.getContext('2d');
 const TR = { tracks: [], cand: [], next: 1, shown: false };
 function trackFrame(vp, dtR, eye) {

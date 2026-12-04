@@ -96,7 +96,15 @@ The README explains the project for humans; this file is the working context.
     pads cut on every step. Own box: Warp, Smear, Colour split, Strips (SOLO: their uniform slots) can be their own stage
     'fx:<id>' in gx_chain (gx_pat.solo): the same cut's uniforms with only that effect (soloU), drawn at that place in the order.
     Recipes: Save recipe stores every Glitch/Grid key (RKEYS) by name in localStorage 'cfx-glitch-recipes', shared by all pages.
-    Without `chain` nothing changes. Tracker isn't in it (its own 2D canvas on top).
+    Without `chain` nothing changes.
+    Panel layout on chain pages (branch `panel-layers`, 2026-12-04): tabs Layers / Rhythm / Datamosh / Grid / one per glitch family
+    (FAMS: Frame, Treatments, Bars, Warp, Rainbow, Texture, Mosaic; ids cfx-gl-<family>) / Tracker, all in the rail's FX section
+    (its tab strip wraps). Layers = the stack: every layer always listed, each with a switch (off = in the chain state's `off`, or
+    missing from gx_chain as older recipes have it; writeOrder keeps off ones off), its name opens its tab, Hide patterns
+    (localStorage cfx-layers-compact) leaves only the stack. Glitch effects are chips by family (no Add effect library).
+    The Tracker is a layer ('tracker' in gx_chain, its switch = tk_on, or Spectrogram's trk): when a layer after it draws, the overlay
+    lays its canvas into the picture there (FS_HUD) and hides it; else its canvas stays on top. Spectrogram hands its HUD over with
+    Confluence.glitch.hud(canvas) (its own needPre path is off). Rhythm tab = Rhythm group + Pads.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window
