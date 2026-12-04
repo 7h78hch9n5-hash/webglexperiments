@@ -2528,7 +2528,7 @@ showIf(['cflyspeed', 'cflyclock', 'cflykick', 'cfroll'], (v) => v.cfly === 'on')
 showIf(['cswayclock'], (v) => v.csway > 0);
 showIf(['ccutevery', 'ccutchance', 'ccutorder', 'ccuthome', 'ccutvar', 'ccutmove', 'ccutdrift'], (v) => v.ccut !== 'off');
 showIf(['ccutwhip'], (v) => v.ccut !== 'off' && v.ccutmove === 'whip');
-showIf(['ccutglitch'], (v) => v.gx_glon === 'on');                                          // a cut by hand (C) fires it too
+showIf(['ccutglitch'], (v) => v.gx_glon === 'on' && !(Confluence.glitch && Confluence.glitch.chain && Confluence.glitch.chain()));                                          // a cut by hand (C) fires it too
 SHOTS.forEach(([id]) => showIf([shotKey(id)], (v) => v.ccut !== 'off'));
 // tracking
 showIf(['tsrc', 'tpick', 'tcount', 'thold', 'tkick', 'tfollow', 'tstyle', 'tsize', 'topac', 'tlabel', 'tlinks', 'treadout', 'tacquire'], trkW);
@@ -2619,7 +2619,7 @@ const PRESETS = [
   { name: 'Ash', desc: 'Short memory: the land crumbles almost as soon as it is made, and long-lived violet dust fills the air.', values: { ers: 0.08, erspan: 0.3, erlife: 9, errest: 0.6, erlift: 0.3, erturb: 1.1, erbright: 2.2, shist: 14, svoice: 0.8 } },
   { name: 'Fossil', desc: 'Long memory: thirty seconds of sound stay standing as sharp ridges to the horizon; only the very oldest sheds a little dust.', values: { shist: 30, ers: 0.8, erspan: 0.2, erflat: 0.2, swarp: 0.15, ssharp: 2.2, svoice: 0.2, ldepth: 12, ff0: 2.6, ff1: 4.2, cpitch: 20 } },
   { name: 'Arriving', desc: 'The other way round: sound is born at the horizon and travels toward you, already dust by the time it arrives.', values: { sdir: 'toward', snow: 0.04, cpitch: 16, erlift: 0.25 } },
-  { name: 'Mosaic cuts', desc: 'The glitch switched on with only the three grid effects: giant mosaic blocks in the picture\'s own colours, negative slabs, and a network between them, re-cut on the beat.', values: {}, glitch: { gx_glon: 'on', gx_glbuild: 'full', gx_chain: 'glitch', gx_pat: JSON.stringify({ fx: ['mosaic', 'panels', 'pnet'], p: { mosaic: '3000300030003000', panels: '2000200020002000', pnet: '2000200020002000' }, off: [] }), gx_chlen: 2, gx_chbuild: 0, gx_mzmos: 0.45, gx_mzpan: 0.6 } },
+  { name: 'Mosaic cuts', desc: 'The glitch switched on with only the three grid effects: giant mosaic blocks in the picture\'s own colours, negative slabs, and a network between them, re-cut on the beat.', values: {}, glitch: { gx_glon: 'on', gx_glbuild: 'full', gx_chain: 'glitch', gx_pat: JSON.stringify({ fx: ['mosaic', 'panels', 'pnet'], m: { mosh: 'off', grid: 'off', mosaic: 'steps', panels: 'steps', pnet: 'steps' }, p: { mosaic: '3000300030003000', panels: '2000200020002000', pnet: '2000200020002000' }, off: [] }), gx_chlen: 2, gx_chbuild: 0, gx_mzmos: 0.45, gx_mzpan: 0.6 } },
   { name: 'Terrain only', desc: 'Sound off: the Confluence Terrain land this is built on.', values: { son: 'off', lvalley: 2.2, lback: 0.25, pkh: 2.6, scount: 0, kseed: 4, ktime: 'jump', ktravel: 8, fn0: 0.3, fn1: 0.95 } },
 ];
 
@@ -3590,6 +3590,7 @@ function camCut() {
   const cur = camShotNow();
   CAMCUT.from = cur; CAMCUT.to = makeShot(); CAMCUT.t = 0;
   if (P.ccutmove === 'cut') TR.snap = true;
+  if (KG().chain && KG().chain()) return;                       // with the kit's layers, a camera cut is a hit they can play on (Hits › Camera cut)
   if (P.ccutglitch === 'on' && P.gx_glon === 'on' && KG().cut) KG().cut();
   if (P.gx_dmon === 'on' && P.gx_dmwhen === 'cut' && KG().mosh) KG().mosh();
 }

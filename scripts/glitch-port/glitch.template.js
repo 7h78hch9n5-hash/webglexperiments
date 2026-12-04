@@ -471,48 +471,81 @@
      shown while its steps are lit). What a level means is each effect's own (LV). Pads, keys and kicks still play on top. */
   const NSTEP = 16, LVF = [0, 0.35, 0.65, 1];
   const LV = {   // c: chance = level; one: chance 1 while lit; s: the user's value scaled by the level
-    edge: { s: ['gx_gledge'], h: 'glow' }, letterbox: { s: ['gx_glbox'], h: 'size' }, held: { s: ['gx_glwheld'], h: 'how often' },
-    crush: { s: ['gx_glwcrush', 'gx_glcrush'], h: 'how dark' }, neg: { s: ['gx_glwneg', 'gx_glneg'], h: 'strength' },
-    black: { s: ['gx_glwblack'], h: 'how often' }, blue: { s: ['gx_glwblue'], h: 'how often' }, white: { s: ['gx_glwwhite'], h: 'how often' },
-    outline: { c: ['gx_gloutline'], h: 'how often' },
+    edge: { s: ['gx_gledge'], h: 'glow' }, letterbox: { s: ['gx_glbox'], h: 'size' },
     slices: { one: ['gx_glsplit'], s: ['gx_glslices'], h: 'how many' }, shift: { c: ['gx_glshift'], h: 'how often' },
     strips: { one: ['gx_glhsl'], s: ['gx_glhslpx'], h: 'shift' }, lines: { c: ['gx_glhlines'], h: 'how often' },
-    bars: { one: ['gx_glstretch'], s: ['gx_glbandw'], h: 'width' },   // the bands over the picture (not the Bars treatment, which fills a side)
+    bars: { one: ['gx_glstretch'], s: ['gx_glbandw'], h: 'width' },   // the bands over the picture (not the Bars look, which fills a side)
     warp: { one: ['gx_glwarp'], s: ['gx_glwarpamt'], h: 'depth' }, smear: { one: ['gx_glsmear'], s: ['gx_glsmearpx'], h: 'length' },
     split: { one: ['gx_glcsplit'], s: ['gx_glcsplitpx'], h: 'distance' }, rainbow: { one: ['gx_glrb'], s: ['gx_glrbamt'], h: 'strength' },
     blocks: { c: ['gx_glblocks'], h: 'how often' }, stipple: { s: ['gx_glstip'], h: 'amount' }, grain: { s: ['gx_glgrain'], h: 'amount' },
     mosaic: { one: ['gx_mzmos'], s: ['gx_mzcover'], h: 'coverage' }, panels: { one: ['gx_mzpan'], s: ['gx_mzpn'], h: 'how many' },
-    pnet: { c: ['gx_mznet'], h: 'how often' },
+    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' },
     mosh: { s: ['gx_dmamt'], h: 'amount' }, grid: { s: ['gx_gramt'], h: 'mix' },
   };
+  /* [gallery] Colour flip: Spectrogram's treatments (each cut picks a look for the inside and the outside of the frame) as one effect.
+     Its looks are chips; when it plays, each cut draws one of the lit looks, with equal odds. Its level: how much of the picture flips. */
+  const FLIP_LOOKS = [['crush', 'Crushed dark', 'gx_glwcrush'], ['neg', 'Negative', 'gx_glwneg'], ['blue', 'Blue', 'gx_glwblue'], ['black', 'Black', 'gx_glwblack'],
+    ['white', 'White', 'gx_glwwhite'], ['held', 'Held frame', 'gx_glwheld'], ['outline', 'Outline only', 'gx_gloutline']];
+  const FLIP_IDS = FLIP_LOOKS.map((x) => x[0]), FLIP_DEF = ['crush', 'neg', 'blue', 'black'];
   // [gallery] the glitch's effects by family: each family is a tab of its own (its settings), and a row of chips under the Glitch layer
-  const FAMS = [['Frame', ['edge', 'letterbox', 'slices', 'shift']], ['Treatments', ['crush', 'neg', 'black', 'blue', 'white', 'held', 'outline']],
+  const FAMS = [['Frame', ['edge', 'letterbox', 'slices', 'shift']], ['Colour flip', ['flip']],
     ['Bars', ['bars', 'lines']], ['Warp', ['warp', 'smear', 'split', 'strips']], ['Rainbow', ['rainbow']],
     ['Texture', ['blocks', 'stipple', 'grain']], ['Mosaic', ['mosaic', 'panels', 'pnet']]];
-  const famTab = (fam) => 'cfx-gl-' + fam.toLowerCase();
+  const famTab = (fam) => 'cfx-gl-' + fam.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const famOf = (id) => (FAMS.find((f) => f[1].includes(id)) || ['Frame'])[0];
   const GFX_IDS = GFX.map((g) => g[0]);
-  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : (GFX.find((g) => g[0] === id) || [, id])[1]);
-  const CH_DEF = { fx: ['bars', 'rainbow', 'slices'], p: { mosh: '0000000000000000', grid: '0000000033330000', bars: '3000002000003000', rainbow: '0000300000000020', slices: '0010000010001000' }, off: [] };
+  const CHIP_IDS = GFX_IDS.map((x) => (FLIP_IDS.includes(x) ? 'flip' : x)).filter((x, i, a) => a.indexOf(x) === i);   // the effects as chips: the looks are one
+  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
+  /* [gallery] how each effect plays: Off, Always (at its level), Steps (its one-bar pattern) or Hits (for a while after each of its hits:
+     a sound hit, one of the page's own events, the beat or the bar). The one rule for Datamosh, Grid and every glitch effect. */
+  const MODES = [['off', 'Off'], ['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']];
+  let HITS = [['beat', 'Beat'], ['bar', 'Bar']];                 // filled in by createPanel: the page's own events and the sound's
+  const defHit = () => (['snd-kick', 'kick', 'beat'].find((e) => HITS.some((h) => h[0] === e)) || 'beat');
+  const CH_DEF = { fx: ['bars', 'rainbow', 'slices'], m: { mosh: 'off', grid: 'steps', bars: 'steps', rainbow: 'steps', slices: 'steps' }, lv: {}, src: {}, draw: FLIP_DEF,
+    p: { mosh: '0000000000000000', grid: '0000000033330000', bars: '3000002000003000', rainbow: '0000300000000020', slices: '0010000010001000' }, off: [] };
   const DEFV = {};                                   // each control's default, for a level when the control itself is at 0
-  let chainSt = null, chainRaw = null, chainStep = -1, chainHits = {}, chainLast = { lit: [], at: -99 };
-  const chainClk = { ph: 0, b: null, t: 0, bs: 0 };       // bs: where the build started (Restart build)
-  function cst() {                                   // the chain's state, read from gx_pat (and kept tidy)
+  let chainSt = null, chainRaw = null, chainOrd = null, chainStep = -1, chainHits = {}, chainQ = null;
+  const chainClk = { ph: 0, b: null, t: 0, bs: 0, bt: null, br: null, rk: null, sig: '' };       // bs: where the build started (Restart build)
+  const pat = (s, id) => { const v = String(s.p[id] || ''); return Array.from({ length: NSTEP }, (_, i) => Math.max(0, Math.min(3, +v[i] || 0))); };
+  const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {}), arr = (a) => (Array.isArray(a) ? a : []);
+  function cst() {                                   // the chain's state, read from gx_pat (and kept tidy; older states brought up to date)
     const raw = P.gx_pat;
-    if (raw === chainRaw && chainSt) return chainSt;
+    if (raw === chainRaw && chainSt && chainOrd === P.gx_chain) return chainSt;
     let s = null; try { s = JSON.parse(raw); } catch (e) {}
     if (!s || typeof s !== 'object') s = JSON.parse(JSON.stringify(CH_DEF));
-    s.p = s.p && typeof s.p === 'object' ? s.p : {}; s.off = Array.isArray(s.off) ? s.off : [];
-    // [gallery] a glitch effect switched off (older recipes) is simply out now: its chip is off; off is for the layers
-    s.fx = (Array.isArray(s.fx) ? s.fx : []).filter((x, i, a) => GFX_IDS.includes(x) && a.indexOf(x) === i && !s.off.includes(x)).sort((a, b) => GFX_IDS.indexOf(a) - GFX_IDS.indexOf(b));
-    s.off = s.off.filter((x, i, a) => STAGES.includes(x) && a.indexOf(x) === i);
-    s.solo = (Array.isArray(s.solo) ? s.solo : []).filter((x, i, a) => SOLO[x] && s.fx.includes(x) && a.indexOf(x) === i);
-    chainRaw = raw; chainSt = s; return s;
+    s.p = obj(s.p); s.off = arr(s.off); s.lv = obj(s.lv); s.src = obj(s.src);
+    const fresh = !s.m || typeof s.m !== 'object'; s.m = obj(s.m);
+    let fx = arr(s.fx).filter((x) => !s.off.includes(x));
+    // the colour treatments were effects of their own: now they are the looks of one Colour flip, its pattern all of theirs
+    const tr = fx.filter((x) => FLIP_IDS.includes(x));
+    if (tr.length) {
+      if (!Array.isArray(s.draw)) s.draw = tr;
+      const p = pat(s, 'flip'); tr.forEach((x) => pat(s, x).forEach((v, i) => { p[i] = Math.max(p[i], v); })); s.p.flip = p.join('');
+      tr.forEach((x) => { delete s.p[x]; if (!s.m.flip && s.m[x]) s.m.flip = s.m[x]; delete s.m[x]; });
+      fx = fx.filter((x) => !FLIP_IDS.includes(x)).concat(['flip']);
+    }
+    s.fx = fx.filter((x, i, a) => CHIP_IDS.includes(x) && a.indexOf(x) === i).sort((a, b) => CHIP_IDS.indexOf(a) - CHIP_IDS.indexOf(b));
+    s.draw = arr(s.draw).filter((x, i, a) => FLIP_IDS.includes(x) && a.indexOf(x) === i);
+    if (fresh) {                                     // before Plays: a layer in the order played its steps; Datamosh and Grid had switches of their own
+      const o = String(P.gx_chain || '').split(',');
+      ['mosh', 'grid'].forEach((st) => { s.m[st] = o.includes(st) && !s.off.includes(st) ? 'steps' : 'off'; });
+      if (s.m.grid === 'off' && P.gx_gron === 'on' && P.gx_grwhen === 'always') s.m.grid = 'always';
+      if (s.m.mosh === 'off' && P.gx_dmon === 'on') s.m.mosh = P.gx_dmwhen === 'always' ? 'always' : P.gx_dmwhen === 'kick' ? 'hits' : 'off';
+      if (P.gx_chain && !o.includes('glitch') && !s.off.includes('glitch')) s.off.push('glitch');
+    }
+    s.fx.forEach((x) => { if (!/^(always|steps|hits)$/.test(s.m[x])) s.m[x] = 'steps'; });
+    ['mosh', 'grid'].forEach((x) => { if (!/^(off|always|steps|hits)$/.test(s.m[x])) s.m[x] = 'off'; });
+    s.off = s.off.filter((x, i, a) => x === 'glitch' && a.indexOf(x) === i);
+    s.solo = arr(s.solo).filter((x, i, a) => SOLO[x] && s.fx.includes(x) && a.indexOf(x) === i);
+    chainRaw = raw; chainOrd = P.gx_chain; chainSt = s; return s;
   }
-  function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, p: s.p, off: s.off, solo: s.solo || [] })); }
+  function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, m: s.m, lv: s.lv, src: s.src, draw: s.draw, p: s.p, off: s.off, solo: s.solo || [] })); }
+  const mode = (s, id) => (id === 'mosh' || id === 'grid' ? s.m[id] || 'off' : s.fx.includes(id) ? s.m[id] || 'steps' : 'off');
+  const level = (s, id) => Math.max(1, Math.min(3, Math.round(+s.lv[id] || 2)));
+  const srcOf = (s, id) => (Array.isArray(s.src[id]) ? s.src[id] : [defHit()]);
   /* [gallery] the layers: Datamosh, Grid, Glitch and the Tracker (when the page has one), and the glitch effects in a box of their own.
-     gx_chain holds their order; a layer missing from it is off (older recipes removed it) and sits at the end, the Tracker on top.
-     A layer is on when it is in gx_chain and not in the chain state's off list; the Tracker's switch is the tracker's own. */
+     gx_chain holds their order (all of them; one missing sits at the end). A layer draws whenever it is playing: by its own Plays, or by hand
+     (pads, keys, the page's own moshes); Off only means the layers never start it. The Tracker's switch is the tracker's own. */
   const STAGES = ['mosh', 'grid', 'glitch'];
   let TRK = null;                                    // the tracker's on/off key: tk_on (the kit's), trk (Spectrogram's own), or none
   function chainAll() {
@@ -523,66 +556,97 @@
     if (TRK && !o.includes('tracker')) o.push('tracker');
     return o;
   }
-  function stageOn(st) {
+  function stageOn(st) {                             // how the layer is shown: on (it may play) or off
     const s = cst();
     if (st === 'tracker') return !!TRK && P[TRK] === 'on';
-    if (st.startsWith('fx:')) return stageOn('glitch');
-    return String(P.gx_chain || '').split(',').includes(st) && !s.off.includes(st);
+    if (st === 'glitch' || st.startsWith('fx:')) return !s.off.includes('glitch');
+    return mode(s, st) !== 'off';
   }
-  function chainOrder() {
+  function chainOrder() {                            // what the overlay goes through: every layer (each draws only while it plays), the Tracker while it is on
     if (!CHAIN) return CHAIN_DEF.filter((x) => GRID || x !== 'grid');
-    return chainAll().filter(stageOn);
+    return chainAll().filter((x) => x !== 'tracker' || stageOn(x));
   }
-  // a new order for the layers: those that were off stay off (they may not have been in gx_chain at all)
-  function writeOrder(o, s) {
-    STAGES.forEach((x) => { if (o.includes(x) && !stageOn(x) && !s.off.includes(x)) s.off.push(x); });
-    panel.set('gx_chain', o.join(','));
-  }
-  const pat = (s, id) => { const v = String(s.p[id] || ''); return Array.from({ length: NSTEP }, (_, i) => Math.max(0, Math.min(3, +v[i] || 0))); };
-  const inChain = (s, id) => (id === 'mosh' || id === 'grid' ? chainOrder().includes(id) : s.fx.includes(id) && chainOrder().includes(s.solo.includes(id) ? 'fx:' + id : 'glitch'));
-  const lvl = (s, id, i) => (inChain(s, id) ? pat(s, id)[i] : 0);
-  const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
+  function writeOrder(o) { panel.set('gx_chain', o.join(',')); }
+  // hits: the panel's events (a sound hit, the page's own) as they come, the beat and the bar from the step clock
+  const hitQ = [], hitAt = {}, hitL = {};
+  function hitEv(ev) { if (CHAIN && panel && !isPaused() && hitQ.length < 64) hitQ.push(ev); }
+  const withQ = (fn) => { const p0 = P; if (CHAIN && chainQ) P = chainQ; try { return fn(); } finally { P = p0; } };
   // every frame: the step, the hits, and the values the layer draws with this frame (the panel's own, with the chain's on top)
   function chainTick(P0) {
     const s = cst(), beats = panel.beats ? panel.beats() : performance.now() / 500, t = performance.now() / 1000;
     if (chainClk.b == null) { chainClk.ph = beats * 4 * (+P0.gx_chspeed || 1); chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; chainClk.b = beats; chainClk.t = t; }
     const dt = Math.max(0, Math.min(0.25, t - chainClk.t)), db = Math.max(0, beats - chainClk.b); chainClk.t = t; chainClk.b = beats;
     if (!isPaused()) chainClk.ph += P0.gx_chsync === 'free' ? dt * (+P0.gx_chrate || 6) : db * 4 * (+P0.gx_chspeed || 1);
-    const i = ((Math.floor(chainClk.ph) % NSTEP) + NSTEP) % NSTEP, newStep = i !== chainStep; chainStep = i;
+    const ph = chainClk.ph, abs = Math.floor(ph), i = ((abs % NSTEP) + NSTEP) % NSTEP, newStep = i !== chainStep; chainStep = i;
     const Q = Object.create(P0), set = (k, v) => { Q[k] = v; };
     GFX.forEach(([id, , zero]) => { set(gfxKey(id), 'on'); Object.assign(Q, zero); });
     // Rhythm › Build: over that many patterns the effects come in one by one (in the Glitch box's order) and grow, then it starts again
-    const bl = Math.round(+P0.gx_chbuild || 0), abs = Math.floor(chainClk.ph);
-    let bf = 1; if (bl > 0) { const k = Math.floor((chainClk.ph - chainClk.bs) / NSTEP); bf = ((((k % bl) + bl) % bl) + 1) / bl; }
-    const gate = s.fx.filter((id) => !s.off.includes(id)), nIn = Math.max(1, Math.ceil(bf * gate.length)), grow = 0.4 + 0.6 * bf;
-    // this step's lit effects; a hit lasts A hit lasts steps (an empty step inside that keeps the last hit on screen)
-    const now = [];
-    s.fx.forEach((id) => { const l = lvl(s, id, i); if (l && gate.indexOf(id) < nIn) now.push([id, l]); });
-    if (newStep && now.length) chainLast = { lit: now, at: abs };
-    const lit = now.length ? now : abs < chainLast.at + Math.max(1, Math.round(+P0.gx_chlen || 1)) ? chainLast.lit : [];   // the length applies at once
-    const pads = G.active(), glit = lit.map((x) => x[0]);
+    const bl = Math.round(+P0.gx_chbuild || 0);
+    let bf = 1; if (bl > 0) { const k = Math.floor((ph - chainClk.bs) / NSTEP); bf = ((((k % bl) + bl) % bl) + 1) / bl; }
+    const nIn = Math.max(1, Math.ceil(bf * s.fx.length)), grow = 0.4 + 0.6 * bf, len = Math.max(1, Math.round(+P0.gx_chlen || 1));
+    // this frame's hits: the events since the last frame, and the beat and bar
+    const bt = Math.floor(ph / 4), br = Math.floor(ph / NSTEP);
+    if (chainClk.bt != null && bt !== chainClk.bt) hitQ.push('beat');
+    if (chainClk.br != null && br !== chainClk.br) hitQ.push('bar');
+    chainClk.bt = bt; chainClk.br = br;
+    const evs = hitQ.splice(0), fresh = {};
+    ['mosh'].concat(GRID ? ['grid'] : [], s.fx).forEach((id) => {
+      const m = mode(s, id);
+      if (m === 'steps' && newStep) { const l = pat(s, id)[i]; if (l) { hitAt[id] = abs; hitL[id] = l; fresh[id] = 1; } }
+      if (m === 'hits' && evs.length) { const src = srcOf(s, id); if (evs.some((e) => src.includes(e))) { hitAt[id] = ph; hitL[id] = level(s, id); fresh[id] = 1; } }
+    });
+    // what plays now, at what level: Always all the time; Steps and Hits for Hit lasts steps after each lit step or hit
+    const live = (id) => { const m = mode(s, id); if (m === 'always') return level(s, id); if ((m === 'steps' || m === 'hits') && hitAt[id] != null && ph < hitAt[id] + len && ph >= hitAt[id]) return hitL[id] || 0; return 0; };
+    const gOn = !s.off.includes('glitch'), lit = [];
+    s.fx.forEach((id, k) => { if (!gOn || k >= nIn) return; const l = live(id); if (l) lit.push([id, l]); });
+    const pads = G.active();
     if (!pads) lit.forEach(([id, l]) => {
       const f = LVF[l] * grow, L = LV[id] || {};
+      if (id === 'flip') {                             // Colour flip: the lit looks, equal odds; the picture as it is less often as the level grows
+        const looks = s.draw.length ? s.draw : FLIP_DEF, n = looks.filter((x) => x !== 'outline').length;
+        looks.forEach((x) => { const k = FLIP_LOOKS.find((y) => y[0] === x)[2]; set(k, x === 'outline' ? Math.min(1, f / looks.length) : 1); });
+        set('gx_glwsrc', n * 0.5 * (1 - f) / Math.max(f, 0.05));
+        return;
+      }
       (L.one || []).forEach((k) => set(k, 1)); (L.c || []).forEach((k) => set(k, f)); (L.s || []).forEach((k) => set(k, f * def(k)));
     });
     // pads, keys and bursts: the glitch as it is without the chain (the Effects switches aren't in a chain's panel: their defaults), cutting on the steps
     if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), P0[gfxKey(id)] || (/^(mosaic|panels|pnet)$/.test(id) ? 'off' : 'on')); Object.keys(zero).forEach((k) => set(k, P0[k])); });
-    set('gx_glhold', 1); set('gx_glfreeze', 'off');           // cuts come only on the steps (Rhythm), never by the Cuts settings
+    set('gx_glhold', 1); set('gx_glfreeze', 'off');           // cuts come only from the layers (or pads), never by the Cuts settings
     set('gx_glbuild', 'full');                                 // the levels (and Rhythm › Build) are the intensity
-    set('gx_glon', glit.length || pads ? 'on' : 'off');
-    const ml = lvl(s, 'mosh', i), gl = lvl(s, 'grid', i);
-    set('gx_dmon', inChain(s, 'mosh') ? 'on' : P0.gx_dmon); if (inChain(s, 'mosh')) { set('gx_dmwhen', 'hand'); if (ml) set('gx_dmamt', LVF[ml] * grow * def('gx_dmamt')); }
-    if (gl) { set('gx_gron', 'on'); set('gx_grwhen', 'always'); set('gx_gramt', LVF[gl] * grow * def('gx_gramt')); }
-    if (newStep) {
-      chainHits = {};
-      if ((now.length && !pads) || pads) { const prevP = P; P = Q; Glitch.fire(); P = prevP; now.forEach(([id]) => { chainHits[id] = 1; }); }
-      if (ml && !DM.active) { const prevP = P; P = Q; dmTrigger(); P = prevP; chainHits.mosh = 1; }
-      if (gl) chainHits.grid = 1;
+    set('gx_glon', lit.length || pads ? 'on' : 'off');
+    // a new cut: an effect lit by a step or a hit, the playing set changing, or (Always ones) Rhythm › Always-on changes
+    const sig = lit.map((x) => x.join('')).join(','), rr = P0.gx_chreroll || 'beat';
+    const rk = rr === 'never' ? 0 : Math.floor(ph / (rr === 'step' ? 1 : rr === 'bar' ? NSTEP : 4));
+    const cut = pads ? newStep : lit.length > 0 && (lit.some(([id]) => fresh[id]) || sig !== chainClk.sig || (rk !== chainClk.rk && lit.some(([id]) => mode(s, id) === 'always')));
+    chainClk.sig = sig; chainClk.rk = rk;
+    // Datamosh: Always never clears; Steps and Hits start a mosh, which runs for its own Length. By hand (pads, M) it moshes whatever its Plays says
+    const mm = mode(s, 'mosh');
+    set('gx_dmon', 'on'); set('gx_dmwhen', mm === 'always' ? 'always' : 'hand');
+    if (mm === 'always') hitL.mosh = level(s, 'mosh');
+    if (hitL.mosh) set('gx_dmamt', LVF[hitL.mosh] * grow * def('gx_dmamt'));
+    // Grid: Always and lit steps hold it in; a hit brings it in and out (its In, Hold and Out)
+    let gl = 0;
+    if (GRID) {
+      const gm = mode(s, 'grid'); gl = live('grid');
+      set('gx_gron', 'on'); set('gx_grwhen', gm === 'always' || (gm === 'steps' && gl) ? 'always' : 'hand');
+      if (hitL.grid || gl) set('gx_gramt', LVF[gl || hitL.grid] * grow * def('gx_gramt'));
     }
+    chainQ = Q;
+    const prevP = P; P = Q;
+    try {
+      if (cut) Glitch.fire();
+      if (fresh.mosh && !DM.active) dmTrigger();
+      if (GRID && fresh.grid && mode(s, 'grid') === 'hits') gridIn();
+    } finally { P = prevP; }
+    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || (GR.env > 0.002 && mode(s, 'grid') === 'hits'))) hits.grid = 1;
+    chainHits = hits;
     return Q;
   }
 
-  let chainEl = null, chainDrawn = '', chainNow = -1;
+  const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
+
+  let chainEl = null, chainDrawn = '', chainNow = -1, chainHitSig = '';
   // [gallery] Patterns hidden: the layers alone, to arrange them (kept for every page)
   const COMPACT = 'cfx-layers-compact';
   const compact = () => { try { return localStorage.getItem(COMPACT) === '1'; } catch (e) { return false; } };
@@ -595,8 +659,9 @@
       chainNow = chainStep;
       chainEl.querySelectorAll('.gx-st.gx-now').forEach((b) => b.classList.remove('gx-now'));
       chainEl.querySelectorAll('.gx-st[data-s="' + chainNow + '"]').forEach((b) => b.classList.add('gx-now'));
-      chainEl.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit]));
     }
+    const hs = Object.keys(chainHits).join();                  // what plays now, lit
+    if (hs !== chainHitSig) { chainHitSig = hs; chainEl.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit])); }
   }
   const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker' };
@@ -604,22 +669,37 @@
   const stepsHtml = (p) => '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div>';
   const tabLink = (tab, name, title) => (tab ? '<button type="button" class="gx-name gx-go" data-act="tab" data-tab="' + tab + '" title="' + esc2(title || 'Open the ' + name + ' settings') + '">' + esc2(name) + '</button>' : '<span class="gx-name">' + esc2(name) + '</span>');
   const stageSw = (st, on, name) => '<button type="button" class="gx-sw" data-act="stage" data-id="' + st + '" aria-pressed="' + on + '" aria-label="' + esc2(name) + ' on" title="' + esc2(name) + (on ? ' on' : ' off') + '"></button>';
-  function leafHtml(s, id, own) {           // a glitch effect's pattern (in the Glitch layer, or a box of its own)
+  const MODE_TIP = { off: 'Never starts by itself (pads and keys still play it)', always: 'On all the time, at its level', steps: 'Plays its one-bar pattern', hits: 'Comes in on the hits you pick, for Hit lasts steps' };
+  // Plays: Off / Always / Steps / Hits (a glitch effect has no Off here: its chip takes it out)
+  const modeHtml = (s, id, withOff) => '<span class="gx-mode" role="group" aria-label="' + esc2(fxName(id)) + ' plays">' + MODES.filter((m) => withOff || m[0] !== 'off').map(([m, n]) =>
+    '<button type="button" data-act="mode" data-id="' + id + '" data-m="' + m + '" aria-pressed="' + (mode(s, id) === m) + '" title="' + esc2(MODE_TIP[m]) + '">' + n + '</button>').join('') + '</span>';
+  const lvHtml = (s, id) => '<span class="gx-lvl" role="group" aria-label="Level">' + [1, 2, 3].map((v) => '<button type="button" data-act="lv" data-id="' + id + '" data-v="' + v + '" aria-pressed="' + (v <= level(s, id)) + '" title="Level ' + v + (LV[id] ? ': ' + esc2(LV[id].h) : '') + '"><i style="height:' + (v * 3 + 3) + 'px"></i></button>').join('') + '</span>';
+  // what a mode shows under the name: the steps, or the level (and for Hits, which hits)
+  function bodyHtml(s, id) {
+    const m = mode(s, id);
+    if (m === 'steps') return stepsHtml(pat(s, id));
+    if (m === 'always') return '<div class="gx-opt"><span class="gx-hint">Level' + (LV[id] ? ' (' + esc2(LV[id].h) + ')' : '') + '</span>' + lvHtml(s, id) + '</div>';
+    if (m === 'hits') { const src = srcOf(s, id); return '<div class="gx-opt gx-src"><span class="gx-hint">On</span>' + HITS.map(([e, n]) => '<button type="button" class="gx-chip" data-act="src" data-id="' + id + '" data-ev="' + esc2(e) + '" aria-pressed="' + src.includes(e) + '">' + esc2(n) + '</button>').join('') + '<span class="gx-sp"></span>' + lvHtml(s, id) + '</div>'; }
+    return '';
+  }
+  const looksHtml = (s) => '<div class="gx-opt gx-looks"><span class="gx-hint">Looks</span>' + FLIP_LOOKS.map(([x, n]) => '<button type="button" class="gx-chip" data-act="look" data-id="flip" data-look="' + x + '" aria-pressed="' + s.draw.includes(x) + '">' + esc2(n) + '</button>').join('') + '</div>';
+  function leafHtml(s, id, own) {           // a glitch effect: how it plays (in the Glitch layer, or a layer of its own)
     const mv = !SOLO[id] ? '' : own ? '<button type="button" class="gx-b" data-act="unsolo" title="Back into the Glitch layer, drawn with the others">Into Glitch</button>'
       : '<button type="button" class="gx-b" data-act="solo" title="A layer of its own, so you can drag it before or after the others">Own layer</button>';
     return '<div class="gx-leaf" data-id="' + id + '" data-hit="' + id + '">' +
-      '<div class="gx-lh">' + tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-hint">level: ' + (LV[id] ? LV[id].h : '') + '</span>' +
-      mv + '<button type="button" class="gx-b" data-act="deal" title="Deal a new pattern for ' + esc2(fxName(id)) + '">Deal</button></div>' + stepsHtml(pat(s, id)) + '</div>';
+      '<div class="gx-lh">' + tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-sp"></span>' +
+      mv + (mode(s, id) === 'steps' ? '<button type="button" class="gx-b" data-act="deal" title="Deal a new pattern for ' + esc2(fxName(id)) + '">Deal</button>' : '') + modeHtml(s, id, false) + '</div>' +
+      bodyHtml(s, id) + (id === 'flip' ? looksHtml(s) : '') + '</div>';
   }
   function chipsHtml(s) {                   // every glitch effect, by family: lit ones are in
     return '<div class="gx-chips">' + FAMS.map(([fam, ids]) => {
-      ids = ids.filter((id) => GFX_IDS.includes(id));
+      ids = ids.filter((id) => CHIP_IDS.includes(id));
       return ids.length ? '<div class="gx-fam">' + tabLink(famTab(fam), fam, 'Open the ' + fam + ' settings') + '<div class="gx-fchips">' + ids.map((id) => '<button type="button" class="gx-chip" data-act="chip" data-id="' + id + '" data-hit="' + id + '" aria-pressed="' + s.fx.includes(id) + '">' + esc2(fxName(id)) + '</button>').join('') + '</div></div>' : '';
     }).join('') + '</div>';
   }
   function drawChain() {
     const s = cst(), all = chainAll(), cp = compact();
-    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="compact" aria-pressed="' + cp + '" title="' + (cp ? 'Show each layer\'s pattern' : 'Hide the patterns, to arrange the layers') + '">' + (cp ? 'Show patterns' : 'Hide patterns') + '</button>' +
+    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="compact" aria-pressed="' + cp + '" title="' + (cp ? 'Show how each layer plays' : 'Hide the patterns, to arrange the layers') + '">' + (cp ? 'Show patterns' : 'Hide patterns') + '</button>' +
       '<span class="gx-sp"></span><button type="button" class="gx-b" data-act="dealall">Deal all</button><button type="button" class="gx-b" data-act="recipe">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button></div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
     const lastOn = all.filter(stageOn).pop();
     all.forEach((st) => {
@@ -627,19 +707,22 @@
       h += '<div class="gx-wire"></div><div class="gx-node' + (on ? '' : ' gx-off') + (st === 'glitch' ? ' gx-group' : '') + '" data-stage="' + st + '">';
       if (own) { h += '<span class="gx-grip gx-sgrip"></span>' + leafHtml(s, id, true) + '</div>'; return; }
       const name = STAGE_NAME[st], tab = st === 'tracker' ? (TRK === 'trk' ? 'track' : 'tracker') : STAGE_TAB[st];
+      if (st === 'mosh' || st === 'grid') {
+        h += '<div class="gx-ghead" data-hit="' + st + '"><span class="gx-grip"></span>' + tabLink(tab, name) + '<span class="gx-sp"></span>' +
+          (mode(s, st) === 'steps' ? '<button type="button" class="gx-b gx-pat" data-act="deal" data-id="' + st + '">Deal</button>' : '') + modeHtml(s, st, true) + '</div>' +
+          '<div class="gx-leaf gx-pat" data-id="' + st + '">' + bodyHtml(s, st) + '</div></div>';
+        return;
+      }
       const hint = st === 'tracker' ? (!on ? 'off' : st === lastOn ? 'on top: nothing glitches it' : 'the layers under it glitch it too')
-        : st === 'glitch' ? (s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects' : ' effect') + ', drawn in one go' : 'light an effect below')
-        : 'level: ' + (LV[st] ? LV[st].h : '');
-      h += '<div class="gx-ghead"' + (st !== 'glitch' ? ' data-hit="' + st + '"' : '') + '><span class="gx-grip"></span>' + tabLink(tab, name) + '<span class="gx-hint">' + esc2(hint) + '</span>' +
-        (st === 'mosh' || st === 'grid' ? '<button type="button" class="gx-b gx-pat" data-act="deal" data-id="' + st + '">Deal</button>' : '') + stageSw(st, on, name) + '</div>';
-      if (st === 'mosh' || st === 'grid') h += '<div class="gx-leaf gx-pat" data-id="' + st + '">' + stepsHtml(pat(s, st)) + '</div>';
+        : !on ? 'off: only pads and keys play it' : s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects' : ' effect') + ', drawn in one go' : 'light an effect below';
+      h += '<div class="gx-ghead"><span class="gx-grip"></span>' + tabLink(tab, name) + '<span class="gx-hint">' + esc2(hint) + '</span>' + stageSw(st, on, name) + '</div>';
       if (st === 'glitch') h += chipsHtml(s) + s.fx.filter((x) => !s.solo.includes(x)).map((x) => leafHtml(s, x)).join('');
       h += '</div>';
     });
     h += '<div class="gx-wire"></div><div class="gx-end">Screen</div>';
     chainEl.innerHTML = h;
     chainEl.classList.toggle('gx-compact', cp);
-    chainDrawn = chainSig(); chainNow = -1;
+    chainDrawn = chainSig(); chainNow = -1; chainHitSig = '';
   }
   // a new pattern: glitch effects hit here and there (more on the beats), the grid holds runs, a mosh now and then
   function dealPat(id) {
@@ -710,12 +793,19 @@
       if (at >= 0) r[at] = rec; else r.push(rec);
       putRecipes(r); saving = false; drawChain(); return;
     }
-    if (act === 'load' && r[i]) { const v = r[i].v; Object.keys(v).forEach((k) => { if (k in panel.values && panel.values[k] !== v[k]) panel.set(k, v[k]); }); chainSt = null; chainLast = { lit: [], at: -99 }; drawChain(); return; }
+    if (act === 'load' && r[i]) { const v = r[i].v; Object.keys(v).forEach((k) => { if (k in panel.values && panel.values[k] !== v[k]) panel.set(k, v[k]); }); chainSt = null; Object.keys(hitAt).forEach((k) => { delete hitAt[k]; }); drawChain(); return; }
     if (act === 'del') {
       if (delAsk === +i && performance.now() - delT < 4000) { r.splice(+i, 1); putRecipes(r); delAsk = -1; }
       else { delAsk = +i; delT = performance.now(); setTimeout(() => { if (delAsk === +i) { delAsk = -1; if (chainEl && !chainEl.dataset.edit) drawChain(); } }, 4000); }
       drawChain();
     }
+  }
+  let gridLast = 'always';                           // what the Grid switch on the bar brings back
+  function gridToggle() {
+    if (!CHAIN) return P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn());
+    const s = JSON.parse(JSON.stringify(cst()));
+    if (mode(s, 'grid') === 'off') s.m.grid = gridLast; else { gridLast = mode(s, 'grid'); s.m.grid = 'off'; }
+    cset(s); if (chainEl) drawChain();
   }
   function chainAct(act, id, i, btn) {
     if (/^(save|savego|savecancel|load|del|rexport|rimport)$/.test(act)) return recipeAct(act, i);
@@ -725,32 +815,41 @@
     const s = JSON.parse(JSON.stringify(cst())), all = chainAll();
     if (act === 'stage') {
       if (id === 'tracker') { if (TRK) panel.set(TRK, P[TRK] === 'on' ? 'off' : 'on'); return; }
-      if (stageOn(id)) s.off.push(id);
-      else {
-        s.off = s.off.filter((x) => x !== id);
-        if (!String(P.gx_chain || '').split(',').includes(id)) writeOrder(all, s);       // it was out of the order: it comes in where it is shown
-        if ((id === 'mosh' || id === 'grid') && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
-      }
-    } else if (act === 'deal') s.p[id] = dealPat(id);
-    else if (act === 'dealall') { ['mosh', 'grid'].forEach((st) => { if (stageOn(st)) s.p[st] = dealPat(st); }); s.fx.forEach((x) => { s.p[x] = dealPat(x); }); }
+      if (id === 'glitch') s.off = s.off.includes('glitch') ? [] : ['glitch'];
+    } else if (act === 'mode') {
+      const m = btn && btn.dataset.m; if (!m) return;
+      s.m[id] = m;
+      if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+      if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
+      if (id === 'grid' && m !== 'off') gridLast = m;
+    } else if (act === 'lv') s.lv[id] = +btn.dataset.v;
+    else if (act === 'src') { const e = btn.dataset.ev, a = srcOf(s, id).slice(), k = a.indexOf(e); if (k >= 0) a.splice(k, 1); else a.push(e); s.src[id] = a; }
+    else if (act === 'look') { const x = btn.dataset.look, k = s.draw.indexOf(x); if (k >= 0) s.draw.splice(k, 1); else s.draw.push(x); if (!s.draw.length) s.draw = [x]; }
+    else if (act === 'deal') s.p[id] = dealPat(id);
+    else if (act === 'dealall') ['mosh', 'grid'].concat(s.fx).forEach((x) => { if (mode(s, x) === 'steps') s.p[x] = dealPat(x); });
     else if (act === 'chip') {
-      if (s.fx.includes(id)) { s.fx = s.fx.filter((x) => x !== id); if (s.solo.includes(id)) { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id), s); } }
+      if (s.fx.includes(id)) { s.fx = s.fx.filter((x) => x !== id); if (s.solo.includes(id)) { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id)); } }
       else {
-        s.fx.push(id); s.fx.sort((a, b) => GFX_IDS.indexOf(a) - GFX_IDS.indexOf(b));
-        if (!pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
-        if (!stageOn('glitch')) { s.off = s.off.filter((x) => x !== 'glitch'); if (!String(P.gx_chain || '').split(',').includes('glitch')) writeOrder(all, s); }
+        s.fx.push(id); s.fx.sort((a, b) => CHIP_IDS.indexOf(a) - CHIP_IDS.indexOf(b));
+        if (!s.m[id] || s.m[id] === 'off') s.m[id] = 'steps';
+        if (s.m[id] === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+        s.off = [];                                    // lighting an effect turns the Glitch layer on
       }
-    } else if (act === 'solo') { s.solo.push(id); const o = all.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); writeOrder(o, s); }
-    else if (act === 'unsolo') { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id), s); }
-    else if (act === 'recipe') {                       // a few effects from different families, in a new order, with new patterns
-      const fams = FAMS.map((f) => f[1].filter((x) => GFX_IDS.includes(x))).sort(() => Math.random() - 0.5);
+    } else if (act === 'solo') { s.solo.push(id); const o = all.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); writeOrder(o); }
+    else if (act === 'unsolo') { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id)); }
+    else if (act === 'recipe') {                       // a few effects from different families, mostly on steps, in a new order
+      const fams = FAMS.map((f) => f[1].filter((x) => CHIP_IDS.includes(x))).filter((f) => f.length).sort(() => Math.random() - 0.5);
       s.fx = fams.slice(0, 2 + Math.floor(Math.random() * 3)).map((f) => f[Math.floor(Math.random() * f.length)]);
-      s.off = []; s.solo = []; s.p = {}; s.fx.forEach((x) => { s.p[x] = dealPat(x); });
-      const st = ['glitch'].concat(Math.random() < 0.5 && GRID ? ['grid'] : []).concat(Math.random() < 0.35 ? ['mosh'] : []).sort(() => Math.random() - 0.5);
-      st.forEach((x) => { if (x !== 'glitch') s.p[x] = dealPat(x); });
-      const tk = all.indexOf('tracker'), o = st.slice();                  // the Tracker keeps its place (on top, or under some of them)
-      if (tk >= 0) o.splice(Math.min(o.length, tk), 0, 'tracker');
-      panel.set('gx_chain', o.join(','));
+      s.off = []; s.solo = []; s.p = {}; s.m = {}; s.lv = {};
+      s.fx.forEach((x) => { s.m[x] = 'steps'; s.p[x] = dealPat(x); });
+      if (Math.random() < 0.4) { const x = s.fx[Math.floor(Math.random() * s.fx.length)]; s.m[x] = 'always'; s.lv[x] = 1; }
+      if (s.fx.includes('flip')) s.draw = FLIP_IDS.filter((x) => x !== 'outline' && Math.random() < 0.55).concat(Math.random() < 0.2 ? ['outline'] : []);
+      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off';
+      ['mosh', 'grid'].forEach((x) => { if (s.m[x] === 'steps') s.p[x] = dealPat(x); });
+      const st = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).sort(() => Math.random() - 0.5);
+      const tk = all.indexOf('tracker');                  // the Tracker keeps its place (on top, or under some of them)
+      if (tk >= 0) st.splice(Math.min(st.length, tk), 0, 'tracker');
+      writeOrder(st);
     }
     cset(s); drawChain();
   }
@@ -921,6 +1020,22 @@
     '.ctl-panel .gx-chain .gx-node:not(.gx-group)>.gx-ghead{margin-bottom:0}',
     '.ctl-panel .gx-chain.gx-compact .gx-steps,.ctl-panel .gx-chain.gx-compact .gx-group .gx-leaf,.ctl-panel .gx-chain.gx-compact button.gx-b[data-act="deal"],.ctl-panel .gx-chain.gx-compact .gx-leaf button.gx-b{display:none}',
     '.ctl-panel .gx-chain.gx-compact .gx-node{padding-top:6px;padding-bottom:6px}',
+    // [gallery] Plays: Off / Always / Steps / Hits, the level, the hits
+    '.ctl-panel .gx-chain .gx-sp{flex:1}',
+    '.ctl-panel .gx-chain .gx-mode{display:inline-flex;flex:none;border:1px solid var(--ctl-line);border-radius:11px;overflow:hidden}',
+    '.ctl-panel .gx-chain .gx-mode button{appearance:none;-webkit-appearance:none;min-height:0!important;height:20px!important;padding:0 7px!important;margin:0;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;cursor:pointer}',
+    '.ctl-panel .gx-chain .gx-mode button+button{border-left:1px solid var(--ctl-line)!important}',
+    '.ctl-panel .gx-chain .gx-mode button:hover{color:var(--ctl-ink)!important}',
+    '.ctl-panel .gx-chain .gx-mode button[aria-pressed="true"]{background:var(--ctl-band)!important;color:var(--ctl-ink)!important}',
+    '.ctl-panel .gx-chain .gx-opt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:7px}',
+    '.ctl-panel .gx-chain .gx-opt>.gx-hint{flex:none;margin-right:2px}',
+    '.ctl-panel .gx-chain .gx-lvl{display:inline-flex;align-items:flex-end;gap:2px;flex:none}',
+    '.ctl-panel .gx-chain .gx-lvl button{appearance:none;-webkit-appearance:none;width:14px!important;height:22px!important;min-height:0!important;padding:0!important;margin:0;border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;display:flex;align-items:flex-end;justify-content:center}',
+    '.ctl-panel .gx-chain .gx-lvl i{display:block!important;flex:none;width:6px!important;min-height:0!important;border-radius:1px;background:currentColor;color:var(--ctl-dim);opacity:.35}',
+    '.ctl-panel .gx-chain .gx-lvl button[aria-pressed="true"] i{color:var(--ctl-ink);opacity:1}',
+    '.ctl-panel .gx-chain .gx-hit .gx-lvl button[aria-pressed="true"] i{background:var(--ctl-accent)}',
+    '.ctl-panel .gx-chain .gx-leaf.gx-pat{margin:0}',
+    '.ctl-panel .gx-chain.gx-compact .gx-opt{display:none}',
     '.ctl-panel .gx-pads .gx-key{position:absolute;top:6px;right:8px;font:400 10px/1 var(--ctl-font);color:var(--ctl-dim);font-variant-numeric:tabular-nums}',
   ].join('');
   // [gallery] the FX tab strip: the wheel scrolls it sideways, the chosen tab is brought into view, fades show there is more
@@ -999,7 +1114,7 @@
       TRK = tabs0.some((t) => t && t.id === 'track') ? 'trk' : tabs0.some((t) => t && t.id === 'tracker') ? 'tk_on' : null;
       const byName = (n) => GLITCH_TAB.groups.find((g) => g.name === n) || { rows: [] };
       const CHAIN_G = { name: 'Layers', id: 'gx-chain', open: true, rows: [
-        { type: 'note', text: 'The picture goes through these layers from top to bottom, so a layer changes everything above it. Drag a layer by its name to move it; its switch turns it on or off; its name opens its settings. Light the Glitch effects you want; each layer and effect plays its own one-bar pattern: click a step for its level, or press and draw across the row (Alt or right-drag rubs out). Hide patterns shows the layers alone. Warp, Smear, Colour split and Strips can be a layer of their own (Own layer). Save recipe keeps the whole glitch look under a name, for any page.' },
+        { type: 'note', text: 'The picture goes through these layers from top to bottom, so a layer changes everything above it. Drag a layer by its name to move it; its name opens its settings. Each effect plays one way: Always (at its level), Steps (its one-bar pattern: click a step for its level, or press and draw across the row; Alt or right-drag rubs out) or Hits (on the hits you pick: sound hits from the Sound tab, the page\'s own events, the beat or the bar). Light Glitch effects with their chips. Pads and keys play whatever is set here. Hide patterns shows the layers alone. Save recipe keeps the whole glitch look under a name, for any page.' },
         { type: 'custom', build: (el) => buildChain(el) },
         { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.concat(TRK ? ['tracker'] : []).join(','), when: { gx_chain: '\u0000' } },
         { k: 'gx_pat', type: 'text', label: 'Patterns', value: JSON.stringify(CH_DEF), maxLength: 6000, when: { gx_chain: '\u0000' } },
@@ -1010,26 +1125,36 @@
       const safe = old.find((r) => r.k === 'gx_glsafe');
       const amt = old.find((r) => r.k === 'gx_glamt');
       const RHYTHM_G = { name: 'Rhythm', id: 'gx-rhythm', open: true, rows: [
-        { type: 'note', text: 'Each lit step makes a new cut with that step\'s effects. It stays for Steps a hit lasts, then the clean picture comes back until the next lit step. Pads cut on every step while they play.' },
+        { type: 'note', text: 'The clock the Steps play to, and how long a step or a hit stays on screen. Each lit step or hit makes a new cut with what plays then; Always effects change on their own beat. Hits from sound are set in the Sound tab (Bass hit, Snare hit, Hi-hat).' },
         ch('gx_chsync', 'Steps follow', 'tempo', [['tempo', 'Tempo'], ['free', 'Free']], 'Tempo: a step is a sixteenth note, times Speed. Free: steps come at their own rate, so you can push it up and down by hand, with a macro or an LFO.'),
         Object.assign(sl('gx_chspeed', 'Speed', 0.25, 8, 0.01, 1, (v) => '×' + (v < 1 ? v.toFixed(2) : v.toFixed(1)), 'How fast the patterns play against the tempo. ×1: one bar per pattern.'), { when: { gx_chsync: 'tempo' } }),
         Object.assign(sl('gx_chrate', 'Rate', 0.5, 40, 0.1, 6, (v) => v.toFixed(1) + ' steps/s', 'Steps a second.'), { when: { gx_chsync: 'free' } }),
-        sl('gx_chlen', 'Steps a hit lasts', 1, 16, 1, 1, (v) => String(Math.round(v)), 'How many steps a cut stays on screen. Longer: hits run into each other and the picture is glitched more of the time.'),
-        sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: every step plays at its level. On: it starts quiet with only the first lit Glitch effect, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
+        sl('gx_chlen', 'Hit lasts', 1, 16, 1, 1, (v) => Math.round(v) + (v > 1.5 ? ' steps' : ' step'), 'How long a lit step or a hit stays on screen. Longer: hits run into each other and the picture is glitched more of the time.'),
+        ch('gx_chreroll', 'Always changes', 'beat', [['step', 'Every step'], ['beat', 'Every beat'], ['bar', 'Every bar'], ['never', 'Never']], 'How often effects set to Always get a new cut (a new place and shape). Never: they hold still until something else cuts.'),
+        sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: everything plays at its level. On: it starts quiet with only the first Glitch effect, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
         { type: 'buttons', when: { gx_chbuild: '>0' }, buttons: [{ label: 'Restart build', onClick: () => chainAct('restart') }] },
       ].concat(amt ? [amt] : [], safe ? [safe] : [], old.filter((r) => r !== safe && r !== amt).map((r) => Object.assign({}, r, { when: HIDE }))) };
-      PADS.rows[0] = { type: 'note', text: 'Tap a pad for a burst of cuts, hold it to keep them coming: a cut on every step (Rhythm). Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
+      PADS.rows[0] = { type: 'note', text: 'Pads play whatever the layers say, even an effect or layer that is off. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
       // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
-      const free = (g) => Object.assign({}, g, { rows: g.rows.map((r) => { if (!r.when || !r.when.gx_glon) return r; const w = Object.assign({}, r.when); delete w.gx_glon; const r2 = Object.assign({}, r); if (Object.keys(w).length) r2.when = w; else delete r2.when; return r2; }) });
-      const FAM_GROUPS = { Frame: ['Frame'], Treatments: ['Treatments', 'Colour'], Bars: ['Stretch bars'], Warp: ['Warp and smear'], Rainbow: ['Rainbow'], Texture: ['Texture'], Mosaic: ['Mosaic & panels'] };
+      // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show
+      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars']);
+      const free = (g) => Object.assign({}, g, { rows: g.rows.map((r) => {
+        if (r.k && GONE.includes(r.k)) return Object.assign({}, r, { when: HIDE });
+        if (!r.when || !Object.keys(r.when).some((k) => GONE.includes(k))) return r;
+        const w = Object.assign({}, r.when); GONE.forEach((k) => { delete w[k]; }); const r2 = Object.assign({}, r); if (Object.keys(w).length) r2.when = w; else delete r2.when; return r2; }).filter((r) => !(r.type === 'note' && /Kicks come from|switched off; its own settings|How often each treatment/.test(r.text || ''))) });
+      const FAM_GROUPS = { Frame: ['Frame'], 'Colour flip': ['Treatments', 'Colour'], Bars: ['Stretch bars'], Warp: ['Warp and smear'], Rainbow: ['Rainbow'], Texture: ['Texture'], Mosaic: ['Mosaic & panels'] };
       const placed = new Set(['Pads', 'Cuts', 'Build', 'Datamosh', 'Effects']);
       const famTabs = FAMS.map(([fam]) => ({ id: famTab(fam), name: fam, groups: (FAM_GROUPS[fam] || []).map((n) => { placed.add(n); return byName(n); }).filter((g) => g.rows.length).map(free) }));
+      famTabs.forEach((t) => { t.groups = t.groups.map((g) => (g.name === 'Treatments' ? Object.assign({}, g, { name: 'Colour flip', rows: [{ type: 'note', text: 'Colour flip turns the inside or the outside of the frame into one of its looks at each cut, picked at random from the looks lit under it in Layers. Its level: how much of the picture flips.' }].concat(g.rows) }) : g)); });
       const rest = GLITCH_TAB.groups.filter((g) => !placed.has(g.name) && g !== GFX_GROUP && g !== PADS);
       if (rest.length) famTabs[0].groups = famTabs[0].groups.concat(rest.map(free));         // anything new in Spectrogram's glitch lands somewhere
+      HITS = [['beat', 'Beat'], ['bar', 'Bar']].concat((opt.events || []).filter((e) => Array.isArray(e) && e[0] !== 'gx-hit').map((e) => [e[0], e[1]]));
       const LAYERS_TAB = { id: 'cfx-layers', name: 'Layers', groups: [CHAIN_G] };
       const RHYTHM_TAB = { id: 'cfx-rhythm', name: 'Rhythm', groups: [RHYTHM_G, PADS] };
       const MOSH_TAB = { id: 'cfx-mosh', name: 'Datamosh', groups: [free(DM_GROUP)] };
-      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB] : [], famTabs.filter((t) => t.groups.length));
+      MOSH_TAB.groups[0].rows.unshift({ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion. Best with motion. When it plays is set in Layers; the Datamosh pad (8) moshes by hand.' });
+      const GRID_TAB2 = Object.assign({}, GRID_TAB, { groups: GRID_TAB.groups.map(free) });
+      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length));
       // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
       const tkTab = TRK ? tabs0.find((t) => t && t.id === (TRK === 'trk' ? 'track' : 'tracker')) : null;
       if (Array.isArray(opt.tabs)) opt.tabs = tabs0.filter((t) => t !== tkTab).concat(FXTABS, tkTab ? [tkTab] : []);
@@ -1044,17 +1169,18 @@
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
     if (GRID) {
       const gk = used.b ? '' : 'B';
-      opt.bar = opt.bar.concat([{ id: 'gx-grid', label: 'Grid', group: 'Grid', key: gk || undefined, on: () => P.gx_gron === 'on',
-        run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) }]);
-      if (gk) opt.shortcuts = Object.assign({}, opt.shortcuts, { b: { label: 'Grid on / off', run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) } });
+      opt.bar = opt.bar.concat([{ id: 'gx-grid', label: 'Grid', group: 'Grid', key: gk || undefined, on: () => (CHAIN ? mode(cst(), 'grid') !== 'off' : P.gx_gron === 'on'),
+        run: () => gridToggle() }]);
+      if (gk) opt.shortcuts = Object.assign({}, opt.shortcuts, { b: { label: 'Grid on / off', run: () => gridToggle() } });
     }
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([
       ['gx-cut', 'Glitch cut', () => { G.feat = 'cut'; G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000); Glitch.fire(); }],
       ['gx-kick', 'Glitch kick', () => glitchKick()],
       ['gx-mosh', 'Datamosh', () => dmTrigger(true)],
-    ].concat(GRID ? [['gx-gridin', 'Grid in', () => gridIn()], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
+    ].concat(GRID ? [['gx-gridin', 'Grid in', () => withQ(() => gridIn())], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
     panel = create(opt); P = panel.values;
+    if (CHAIN) { const tr = panel.trigger; panel.trigger = function (ev) { hitEv(ev); return tr.apply(this, arguments); }; }   // the panel's events are hits too
     if (!(RND && RND.rendering)) { const st = D.createElement('style'); st.textContent = CSS; D.head.appendChild(st); }
     const tick = panel.tick;
     panel.tick = function () { ticked = true; return tick.apply(panel, arguments); };
@@ -1074,8 +1200,10 @@
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.glitch = { hud: (cv) => { HUD = cv || null; }, order: () => chainOrder(), cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active }), feats: FEATS.map((f) => f[0]),   // for tests
+  C.glitch = { hud: (cv) => { HUD = cv || null; }, order: () => chainOrder(), cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active, live: Object.assign({}, LIVE), hits: Object.keys(chainHits) }), pat: () => cst(), feats: FEATS.map((f) => f[0]),   // for tests
     // for pages with kicks of their own (Spectrogram). With the chain, its steps say when cuts come: a kick only moshes and kicks the grid, as their settings say
-    kick: () => { if (!panel) return; if (CHAIN || P.gx_glon !== 'on') { dmKick(); if (GRID) { GS.kAge = 0; gridKick(); } } else glitchKick(); },
+    // with the chain a kick is a hit like any other (the page triggers its event); here it only surges the grid's motion
+    kick: () => { if (!panel) return; if (CHAIN) { GS.kAge = 0; if (GRID) withQ(() => gridKick()); } else if (P.gx_glon !== 'on') { dmKick(); if (GRID) { GS.kAge = 0; gridKick(); } } else glitchKick(); },
+    chain: () => CHAIN,
     mosh: () => { if (panel) dmTrigger(true); } };
 })();
