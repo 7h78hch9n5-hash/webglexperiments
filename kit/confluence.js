@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ec706292f6). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 302da99d1e). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -7566,7 +7566,7 @@ window.Confluence = { createPanel: window.createPanel };
     name: '', url: '', el: null, ctx: null, src: null, gain: null, an: null, buf: null,
     want: false,                                         // the person pressed Play (pause of the page stops it for a while)
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
-    peak: {}, top: {}, pend: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, str: {}, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
+    peak: {}, top: {}, pend: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, str: {}, solo: '', dragSolo: '', slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
   };
   const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
   let panel = null, P = null, isPaused = () => false;
@@ -7587,7 +7587,8 @@ window.Confluence = { createPanel: window.createPanel };
       const flt = S.ctx.createBiquadFilter(), lp = S.ctx.createBiquadFilter();
       flt.type = 'highpass'; lp.type = 'lowpass'; flt.Q.value = lp.Q.value = 0.7;
       const an = S.ctx.createAnalyser(); an.fftSize = 8192; flt.connect(lp); lp.connect(an);
-      S.hb[h] = { flt, lp, an, buf: new Float32Array(an.fftSize), lo: 0, hi: 0 };
+      const out = S.ctx.createGain(); out.gain.value = 0; lp.connect(out); out.connect(S.ctx.destination);   // Hear: the band alone, as the hit hears it
+      S.hb[h] = { flt, lp, an, out, buf: new Float32Array(an.fftSize), lo: 0, hi: 0 };
     });
     return S.ctx;
   }
@@ -7622,6 +7623,15 @@ window.Confluence = { createPanel: window.createPanel };
       let top = 0; out.forEach((v) => { if (v > top) top = v; });
       S.wave = out.map((v) => (top ? Math.sqrt(v / top) : 0)); ui();
     }).catch(() => {});
+  }
+  /* Hear: the whole sound, or one hit band alone (picked below the frequency view, or while dragging a band) */
+  const soloNow = () => S.dragSolo || S.solo || '';
+  function hear() {
+    if (!S.ctx || !S.gain || S.ctx.state === "closed") return;
+    const so = soloNow(), vol = +P.snd_vol, t = S.ctx.currentTime;
+    const to = (g, v) => { if (Math.abs(g.value - v) > 1e-4) g.setTargetAtTime(v, t, 0.012); };
+    to(S.gain.gain, so ? 0 : vol);
+    for (const h in S.hb) to(S.hb[h].out.gain, h === so ? vol * 1.6 : 0);   // a band alone is quieter than the whole: a little louder
   }
   function connect() {
     if (!ensureCtx()) return false;
@@ -7857,8 +7867,20 @@ window.Confluence = { createPanel: window.createPanel };
   function specRow(d) {
     d.className = 'snd-spec';
     d.innerHTML = '<canvas style="display:block;width:100%;height:150px;margin:4px 0 2px;touch-action:none"></canvas>' +
-      '<div class="snd-read" style="font-size:10.5px;opacity:.7;min-height:14px;font-variant-numeric:tabular-nums"></div>';
-    const cv = d.querySelector('canvas'), read = d.querySelector('.snd-read');
+      '<div class="snd-read" style="font-size:10.5px;opacity:.7;min-height:14px;font-variant-numeric:tabular-nums"></div>' +
+      '<div class="snd-hear" role="radiogroup" aria-label="Hear" style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:8px 0 4px;font-size:13px">' +
+      '<span style="opacity:.6">Hear</span>' + [['', 'All']].concat(HB.map((b) => [b[0], b[1]])).map(([h, n]) =>
+        '<button type="button" role="radio" data-h="' + h + '" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px">' +
+        '<i style="width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.35"></i>' + n + '</button>').join('') + '</div>';
+    const cv = d.querySelector('canvas'), read = d.querySelector('.snd-read'), hearEl = d.querySelector('.snd-hear');
+    const hearUi = () => hearEl.querySelectorAll('button').forEach((b) => {
+      const on = (b.dataset.h || '') === (S.solo || ''), lit = (b.dataset.h || '') === soloNow();
+      b.setAttribute('aria-checked', on); b.style.opacity = lit ? 1 : 0.55;
+      const dot = b.querySelector('i'); dot.style.opacity = lit ? 1 : 0.35; dot.style.background = lit ? 'var(--qs-tint, var(--th-fill, currentColor))' : 'currentColor';
+    });
+    hearEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.solo = b.dataset.h || ''; hearUi(); if (S.ctx && S.gain) hear(); });
+    hearEl.title = 'Hear one hit band alone, as its hit hears it, to place it. Dragging a band plays it alone while you drag.';
+    hearUi(); S.hearUi = hearUi;
     const TOP = 16, BOT = 14;                            // room for the band names above and the Hz marks below
     const xOf = (f, w) => pos(f) * w, fOf = (x, w) => hz(x / w);
     const yOf = (v, h) => TOP + (1 - v) * (h - TOP - BOT), vOf = (y, h) => 1 - (y - TOP) / (h - TOP - BOT);
@@ -7887,8 +7909,10 @@ window.Confluence = { createPanel: window.createPanel };
       else { let dv = (x - drag.x0) / r.width; dv = Math.max(-drag.lo, Math.min(1 - drag.hi, dv)); panel.set(k + '_lo', drag.lo + dv); panel.set(k + '_hi', drag.hi + dv); }
       say(drag.b);
     });
-    cv.addEventListener('pointerdown', (e) => { const g = grab(e); if (!g) return; drag = g; cv.setPointerCapture(e.pointerId); if (g.part === 'move') cv.style.cursor = 'grabbing'; e.preventDefault(); });
-    cv.addEventListener('pointerup', () => { drag = null; cv.style.cursor = cursor(hover); });
+    cv.addEventListener('pointerdown', (e) => { const g = grab(e); if (!g) return; drag = g; S.dragSolo = g.b[0]; hearUi(); if (S.ctx && S.gain) hear(); cv.setPointerCapture(e.pointerId); if (g.part === 'move') cv.style.cursor = 'grabbing'; e.preventDefault(); });
+    const letGo = () => { drag = null; if (S.dragSolo) { S.dragSolo = ''; hearUi(); if (S.ctx && S.gain) hear(); } };
+    cv.addEventListener('pointerup', () => { letGo(); cv.style.cursor = cursor(hover); });
+    cv.addEventListener('pointercancel', letGo);
     cv.addEventListener('pointerleave', () => { if (!drag) { hover = null; say(null); } });
     S.drawSpec = (dt) => {
       if (!cv.isConnected || !cv.offsetParent) return;
@@ -8035,7 +8059,7 @@ window.Confluence = { createPanel: window.createPanel };
           clock += dt;
           const hold = isPaused();                       // the page paused: the sound waits too
           if (S.el && S.want) { if (hold && playing()) S.el.pause(); else if (!hold && !playing() && S.ctx) S.el.play().catch(() => {}); }
-          if (S.gain) S.gain.gain.value = +P.snd_vol;
+          if (S.gain) hear();
           listen(dt);
           Object.keys(S.hit).forEach((k) => { S.hit[k] = Math.max(0, S.hit[k] - dt * 4); });   // a hit's flash fades
         } catch (e) { console.error(e); }

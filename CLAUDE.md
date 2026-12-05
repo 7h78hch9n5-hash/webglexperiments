@@ -151,6 +151,8 @@ The README explains the project for humans; this file is the working context.
     the grid's surge (GS.kS). Pages' own reactions use it (Voids II kick/shock/burst/ripple/bolt, Plasma surge, Particle ripple);
     Spectrogram's bass kicks have their own strength (rise vs the biggest rise lately, Sound › Hit strength skvel) scaling Kick hits.
     Load file keeps its <input> in the page until a file comes (a detached one could lose the file).
+    Hear (2026-12-05): under the frequency view, All / Bass hit / Snare hit / Hi-hat plays one hit band alone (its own filters, x1.6),
+    and dragging a band plays it alone while the pointer is down (S.solo, S.dragSolo, hear(); not saved).
     Triggers shown on knobs (2026-12-05, [gallery] in bundle.js/.css, not yet in the design system): a knob with a kick gets class
     ctl-kickon (--ka/--kan: its amount, --kf: its last hit fading, kickShow). Slider: a dashed line over the bar from the set value
     as far as a hit throws it (.ctl-skick), the fill follows the live value; circle: a dashed ring at the size a hit reaches; line:
