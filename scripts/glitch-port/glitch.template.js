@@ -712,7 +712,7 @@
   // Layers: Picture, the layers in order (drag to move), Screen. Each with its switch; the Glitch layer lists its effects to light
   function layersHtml() {
     const s = cst(), all = chainAll();
-    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="recipe" title="A few effects and patterns at random, in a new order">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button></div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
+    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="recipe" title="A few effects and patterns at random, in a new order">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button>' + (recipes().length ? '' : recipesIo()) + '</div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
     const lastOn = all.filter(stageOn).pop();
     all.forEach((st) => {
       const on = stageOn(st), own = st.startsWith('fx:'), id = own ? st.slice(3) : st;
@@ -786,14 +786,18 @@
   let RKEYS = [], saving = false, delAsk = -1, delT = 0, rMsg = '', rMsgT = 0;
   const recipes = () => { try { const r = JSON.parse(localStorage.getItem(RKEY) || '[]'); return Array.isArray(r) ? r.filter((x) => x && x.name && x.v) : []; } catch (e) { return []; } };
   const putRecipes = (r) => { try { localStorage.setItem(RKEY, JSON.stringify(r)); } catch (e) { console.warn('Recipes could not be saved', e); } };
+  // Export / Import (and what they just did): under the recipes, or on the top line when there are none yet
+  function recipesIo() {
+    const r = recipes();
+    return '<span class="gx-rio">' + (r.length ? '<button type="button" class="gx-b" data-act="rexport" title="Save every recipe to a file, to keep or to open on another device">Export</button>' : '') +
+      '<button type="button" class="gx-b" data-act="rimport" title="Add the recipes from an exported file (a recipe with the same name is replaced)">Import' + (r.length ? '' : ' recipes') + '</button>' +
+      (rMsg && performance.now() - rMsgT < 4000 ? '<span class="gx-hint">' + esc2(rMsg) + '</span>' : '') + '</span>';
+  }
   function recipesHtml() {
     const r = recipes();
     let h = '';
     if (saving) h += '<div class="gx-save"><input type="text" class="gx-rname" maxlength="40" aria-label="Recipe name" value="' + esc2('Recipe ' + (r.length + 1)) + '"><button type="button" class="gx-b" data-act="savego">Save</button><button type="button" class="gx-b" data-act="savecancel">Cancel</button></div>';
-    const io = '<span class="gx-rio">' + (r.length ? '<button type="button" class="gx-b" data-act="rexport" title="Save every recipe to a file, to keep or to open on another device">Export</button>' : '') +
-      '<button type="button" class="gx-b" data-act="rimport" title="Add the recipes from an exported file (a recipe with the same name is replaced)">Import' + (r.length ? '' : ' recipes') + '</button>' +
-      (rMsg && performance.now() - rMsgT < 4000 ? '<span class="gx-hint">' + esc2(rMsg) + '</span>' : '') + '</span>';
-    if (!r.length) h += '<div class="gx-recipes">' + io + '</div>';
+    const io = recipesIo();
     if (r.length) h += '<div class="gx-recipes"><span class="gx-hint">Recipes</span>' + r.map((x, i) => '<span class="gx-rc"><button type="button" class="gx-b" data-act="load" data-i="' + i + '" title="Load ' + esc2(x.name) + (x.page ? ', saved on ' + esc2(x.page) : '') + '">' + esc2(x.name) + '</button>' +
       (delAsk === i ? '<button type="button" class="gx-b gx-del" data-act="del" data-i="' + i + '">Delete?</button>' : '<button type="button" class="gx-x" data-act="del" data-i="' + i + '" aria-label="Delete ' + esc2(x.name) + '"></button>') + '</span>').join('') + io + '</div>';
     return h;
@@ -1030,6 +1034,7 @@
     '.ctl-panel .gx-chain .gx-rio{display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:6px}',
     '.ctl-panel .gx-chain .gx-recipes>.gx-hint{flex:0 0 auto;margin-right:4px}',
     '.ctl-panel .gx-chain .gx-rio .gx-hint{order:-1;margin-right:auto}',
+    '.ctl-panel .gx-chain .gx-ctop .gx-rio{flex-basis:auto;display:contents}',
     '.ctl-panel .gx-chain .gx-del{color:#ff8a7a!important}',
     '.ctl-panel .gx-chain .gx-hint{flex:1;min-width:0;font:400 12px/1.2 var(--ctl-font);color:var(--gx-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.ctl-panel .gx-chain .gx-empty{font:400 12.5px/1.45 var(--ctl-font);color:var(--gx-dim);padding:6px 0}',
