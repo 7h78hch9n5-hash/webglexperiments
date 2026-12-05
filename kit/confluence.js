@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build c015b14977). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f5d62186c9). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -6044,7 +6044,9 @@ window.Confluence = { createPanel: window.createPanel };
         const s0 = src; pass(eng, eng.P.over, to, w, h, (T, u) => { T('uA', s0); T('uB', eng.hud); gl.uniform2f(u.uRes, w, h); });
         src = to;
       }
-      else if (fx === 'grid') { if (GRon) src = P.gx_grstyle === 'slices' ? slicesPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd); }
+      else if (fx === 'grid') { if (GRon) { if (P.gx_grstyle === 'slices') src = slicesPass(eng, src, eng.grd); else {
+        const p0 = P; P = Object.create(p0); P.gx_grrot = 0; P.gx_grwrot = 0; P.gx_grrand = 0;   // [gallery] rotation and random motion are gone from the grid
+        try { src = gridPass(eng, src, eng.grd); } finally { P = p0; } } } }
       else if (fx === 'glitch' && GQ) {
         src = mzPass(eng, src, eng.mzo);                                       // mosaic, negative panels and their network, before the cut tears the picture
         if (GQ.grab || !holdLive) { blit(src, eng.hold); holdLive = true; }      // a frame to hold for the cut
@@ -6239,14 +6241,16 @@ window.Confluence = { createPanel: window.createPanel };
       const gm = mode(s, 'grid'); gl = live('grid');
       set('gx_gron', 'on'); set('gx_grwhen', 'hold'); GR.want = (gm === 'always' || gm === 'steps') && gl > 0;
       if (hitL.grid || gl) chainClk.grA = LVF[gl || hitL.grid] * grow;
-      if (hitL.grid || gl || GR.env > 0.002) set('gx_gramt', (chainClk.grA || 1) * def('gx_gramt'));   // going out at the level it had
+      if (hitL.grid || gl || GR.env > 0.002) set('gx_gramt', chainClk.grA || 1);   // its Level is its mix (Mix is hidden here); going out at the level it had
     }
     chainQ = Q;
     const prevP = P; P = Q;
     try {
       if (cut) Glitch.fire();
       if (fresh.mosh && !DM.active) dmTrigger();
-      if (GRID && fresh.grid && mode(s, 'grid') === 'hits' && GR.env <= 0.002) gridIn();   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
+      if (GRID && fresh.grid && mode(s, 'grid') === 'hits' && GR.env <= 0.002) gridIn();
+      // the grid's 'kicks' (Hit surge, Reshuffle on hits, Breathing on hits): its lit steps and hits, or every beat when it plays Always
+      if (GRID && (fresh.grid || (mode(s, 'grid') === 'always' && newStep && abs % 4 === 0))) { GS.kAge = 0; gridKick(); }   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
     } finally { P = prevP; }
     const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1;
     chainHits = hits;
@@ -6966,6 +6970,7 @@ window.Confluence = { createPanel: window.createPanel };
     const rows0 = GRID_TAB.groups[0].rows, at = rows0.findIndex((r) => r.k === 'gx_gron') + 1;
     rows0.splice(at, 0, ch('gx_grstyle', 'Style', 'cells', [['cells', 'Cells'], ['slices', 'Slices']], 'Cells: the picture cut into a grid, each cell shifted, squeezed or turned (Spectrogram\'s grid). Slices: a few rows, each cut into vertical slices, fine at the sides and wide in the middle; each slice a crisp piece of the picture, nudged and squeezed, so it stutters and repeats.'));
     ['gx_grcols', 'gx_grrowsmode', 'gx_grcellar', 'gx_grrows', 'gx_grstagger', 'gx_grgap'].forEach((k) => { const r = rows0.find((x) => x.k === k); if (r) r.when = Object.assign({}, r.when, Cc); });
+    rows0.forEach((r) => { if (r.k === 'gx_grcellar') r.when = Object.assign({}, r.when, { gx_grrowsmode: 'square' }); if (r.k === 'gx_grrows') r.when = Object.assign({}, r.when, { gx_grrowsmode: 'set' }); });   // [gallery] one Cells down at a time
     GRID_TAB.groups.forEach((g, i) => { if (i > 0) g.rows.forEach((r) => { r.when = Object.assign({}, r.when, Cc); }); });
     const pc = (v) => Math.round(v * 100) + '%', sh = (v) => (v * 100).toFixed(1) + '%', W = { when: S };
     GRID_TAB.groups.splice(1, 0, { name: 'Slices', rows: [
@@ -6994,7 +6999,18 @@ window.Confluence = { createPanel: window.createPanel };
     ] });
     GRID_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k === 'gx_grtrans') r.tip = 'Unfold: the clean picture splits and every shift, squeeze and slide grows out of nothing (Slices: slice by slice), then folds back. Grow: Cells go from one big cell to the full grid; Slices spread from the middle outward. Fade: it fades over the picture. Cut: on and off, no transition.'; }));
     const mo = GRID_TAB.groups.find((g) => g.name === 'Motion');
-    if (mo) mo.rows.forEach((r) => { if (r.k === 'gx_grspeed') r.when = {}; });   // Drift runs on it, so Speed shows in both styles
+    // [gallery] trimmed: no rotation, no random motion. Motion's Speed and surge only move Slices now (Drift, Slide), so they live there
+    const NO = () => false;
+    GRID_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (['gx_grrot', 'gx_grrotmode', 'gx_grwrot', 'gx_grrand'].includes(r.k)) r.when = NO; }));
+    if (mo) {
+      const sp = mo.rows.find((r) => r.k === 'gx_grspeed'), kk = mo.rows.find((r) => r.k === 'gx_grkick');
+      GRID_TAB.groups.splice(GRID_TAB.groups.indexOf(mo), 1);
+      const slg = GRID_TAB.groups.find((g) => g.name === 'Slices');
+      if (sp) slg.rows.push(Object.assign({}, sp, { label: 'Motion speed', tip: 'How fast Drift moves.', when: S }));
+      if (kk) slg.rows.push(Object.assign({}, kk, { tip: 'Each kick speeds Drift and Slide up for a moment.', when: S }));
+    }
+    const rnd = GRID_TAB.groups.find((g) => g.name === 'Randomness');   // reshuffling deals new slices too
+    if (rnd) rnd.rows.forEach((r) => { if ((r.k === 'gx_grshuffle' || r.type === 'buttons') && r.when) { r.when = Object.assign({}, r.when); delete r.when.gx_grstyle; } });
   }
 
   /* ------------------------------------------------ the panel */
@@ -7065,7 +7081,24 @@ window.Confluence = { createPanel: window.createPanel };
       const RHYTHM_TAB = { id: 'cfx-rhythm', name: 'Rhythm', groups: [SEQ_G, RHYTHM_G, PADS] };
       const MOSH_TAB = { id: 'cfx-mosh', name: 'Datamosh', groups: [free(DM_GROUP)] };
       MOSH_TAB.groups[0].rows.unshift({ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion. Best with motion. It is switched on in Layers and when it plays is set in Rhythm; the Datamosh pad (8) moshes by hand.' });
-      const GRID_TAB2 = Object.assign({}, GRID_TAB, { groups: GRID_TAB.groups.map(free) });
+      const whenSimple = (w, WV) => Object.keys(w).every((k) => {     // the kit's own test of a 'when' object (bundle.js whenOk)
+        const want = w[k], v = WV[k], vs = String(v);
+        if (Array.isArray(want)) return want.some((x) => String(x) === vs);
+        if (typeof want === 'boolean') { const on = v === true || v === 'on' || v === 'yes' || (typeof v === 'number' && v !== 0) || vs === '1'; return want ? on : !on; }
+        if (typeof want === 'string' && want[0] === '!') return vs !== want.slice(1);
+        if (typeof want === 'string' && want[0] === '>') return Number(v) > Number(want.slice(1));
+        if (typeof want === 'string' && want[0] === '<') return Number(v) < Number(want.slice(1));
+        return String(want) === vs; });
+      const gm = (v) => { try { const m = JSON.parse(v.gx_pat).m; return (m && m.grid) || 'steps'; } catch (e) { return 'steps'; } };
+      const GRID_TAB2 = Object.assign({}, GRID_TAB, { groups: GRID_TAB.groups.map(free).map((g) => Object.assign({}, g, { rows: g.rows.map((r) => {
+        const w0 = r.when, w = (f) => (v) => (typeof w0 === 'function' ? w0(v) : !w0 || whenSimple(w0, v)) && f(v);
+        if (r.k === 'gx_gramt') return Object.assign({}, r, { when: HIDE });                          // the Level in Rhythm is its mix
+        if (r.k === 'gx_grhold' || r.k === 'gx_grholdvar') return Object.assign({}, r, { when: w((v) => gm(v) === 'hits'), tip: r.k === 'gx_grhold' ? 'How long each hit stays fully in. Steps last Rhythm › Hit lasts.' : r.tip });
+        if (r.k === 'gx_grreshuf') return Object.assign({}, r, { when: w((v) => gm(v) !== 'always') });
+        if (r.label === 'Kick surge') return Object.assign({}, r, { label: 'Hit surge', tip: (r.tip || 'Speeds it up for a moment').replace(/Each kick/, 'Each hit') + ' Hits: its lit steps and hits in Rhythm, or every beat when it plays Always.' });
+        if (r.k === 'gx_grshuffle') return Object.assign({}, r, { label: 'Reshuffle on hits', tip: 'Each of its lit steps or hits (Always: each beat) deals out a new random layout.' });
+        if (r.k === 'gx_grbmode') return Object.assign({}, r, { options: r.options.map((o) => (o[0] === 'kick' ? [o[0], 'New size on hits'] : o)) });
+        return r; }) })) });
       FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length));
       // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
       const tkTab = TRK ? tabs0.find((t) => t && t.id === (TRK === 'trk' ? 'track' : 'tracker')) : null;
