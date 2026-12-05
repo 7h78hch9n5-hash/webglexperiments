@@ -89,7 +89,8 @@
     'uniform vec4 S2;   // shift sideways, shift up/down, squeeze, squeeze spread\n' +
     'uniform vec4 S3;   // smear, smear way (0 sideways, 1 up/down, 2 mixed), blur, lines\n' +
     'uniform vec4 S4;   // opacity, soft edges, blocks, clock\n' +
-    'uniform vec4 S5;   // mix, unfold\nout vec4 o;\n' + HB +
+    'uniform vec4 S5;   // mix, unfold, in and out (0 unfold, 1 grow, 2 whole), envelope\n' +
+    'uniform vec4 S6;   // slide (how far it has run), slide way (0 each its own, 1 rows take turns, 2 all together)\nout vec4 o;\n' + HB +
     'vec2 mir(vec2 q){ return 1.-abs(1.-mod(q,2.)); }\n' +
     'vec3 tx(vec2 t){ vec2 q=mir(t); return texture(t0,vec2(q.x,1.-q.y)).rgb; }\n' +       // t: 0..1 from the top left
     'float edg(float i, float n, float j, float sd){ return i+((i>0.5&&i<n-0.5)?(hb(vec2(i,sd))-0.5)*j:0.); }\n' +
@@ -100,7 +101,11 @@
     'float iwp(float v, float p){ float s=v*2.-1.; return 0.5+0.5*sign(s)*pow(abs(s),1./p); }\n' +
     'vec4 piece(vec2 t, vec2 id, vec2 lo, vec2 hi){\n' +
     '  float h1=hb(id+S0.z), h2=hb(id*1.7+S0.z+3.1), h3=hb(id*2.3+S0.z+7.7), h4=hb(id*3.1+S0.z+11.3);\n' +
-    '  float u=S5.y; vec2 sz=hi-lo, c=(lo+hi)*0.5, f=(t-lo)/sz;\n' +
+    '  vec2 sz=hi-lo, c=(lo+hi)*0.5, f=(t-lo)/sz;\n' +
+    // [gallery] in and out, slice by slice. Unfold: each slice grows out of the clean picture at its own moment. Grow: from the middle outward
+    '  float u=1.; if(S5.z<0.5) u=smoothstep(0.,1.,clamp(S5.w*1.7-hb(id+S0.z+31.)*0.7,0.,1.));\n' +
+    '  else if(S5.z<1.5){ float d=max(abs(c.x*2.-1.),abs(c.y*2.-1.)*0.6); u=smoothstep(d,d+0.2,S5.w*1.25); }\n' +
+    '  if(u<0.001) return vec4(0.);\n' +
     '  float side=abs(c.x*2.-1.);\n' +
     '  bool sw=S3.y<0.5||(S3.y>1.5&&h3<0.6);\n' +
     // smear: a pixel stretch. One line of the slice is held and repeated to the slice's edge (hard streaks), the rest stays sharp
@@ -116,6 +121,8 @@
     '  vec2 q=vec2(c.x+(ts.x-c.x)*z, ts.y);\n' +
     '  q+=vec2((h1-0.5)*2.*S2.x, (h2-0.5)*2.*S2.y)*u;\n' +
     '  q+=vec2(S2.x, S2.y*0.5)*S1.w*u*sin(S4.w*(0.4+h3)+h4*6.283);\n' +
+    '  float sv=S6.y<0.5?(hb(id+S0.z+41.)-0.5)*2.:S6.y<1.5?(mod(id.y,2.)<0.5?1.:-1.)*(0.7+0.3*h4):1.;\n' +   // slide: the piece runs sideways through the picture
+    '  q.x+=S6.x*sv*u;\n' +
     '  vec3 col;\n' +
     '  if(S3.z>0.001){ vec2 bl=(sw?vec2(0.,sz.y):vec2(sz.x,0.))*S3.z*u*0.15; col=vec3(0.); for(int i=0;i<7;i++) col+=tx(q+bl*(float(i)/6.-0.5)); col/=7.; }\n' +
     '  else col=tx(q);\n' +
@@ -141,7 +148,7 @@
     '    if(all(greaterThan(t,lo2))&&all(lessThan(t,hi2))){ vec4 p=piece(t,vec2(40.+float(bk),7.),lo2,hi2); col=mix(col,p.rgb,p.a); }\n' +
     '  }\n' +
     '  float ln=hb(vec2(floor(gl_FragCoord.y),S0.z))-0.5;   // fine streak lines, row by row\n' +
-    '  col*=1.+ln*S3.w*0.35*S5.y;\n' +
+    '  col*=1.+ln*S3.w*0.35*S5.w;\n' +
     '  o=vec4(mix(orig,col,S5.x),1.);\n' +
     '}';
 /*@@FS_MZ@@*/
@@ -253,6 +260,14 @@
     if (P.gx_grscroll === 'cols' || P.gx_grscroll === 'both') GS.grSC = (GS.grSC || 0) + sck * 0.7;
     GS.grBT = (GS.grBT || 0) + dt * P.gx_grbrate;
     GS.grSW = (GS.grSW || 0) + dt * P.gx_grswspeed * (1 + P.gx_grswkick * eL);
+    GS.slX = ((GS.slX || 0) + dt * (+P.gx_slslide || 0) * 0.4 * (1 + P.gx_grkick * eL)) % 1000;   // [gallery] Slices › Slide, picture widths a second at 100%
+  }
+  // [gallery] the chain's Grid (Always, or on lit steps) eases in over In and out over Out, as a hit does
+  function gridHold(dt) {
+    if (P.gx_grwhen !== 'hold') { GR.henv = 0; return; }
+    const tin = Math.max(0.001, P.gx_grin), tout = Math.max(0.001, P.gx_grout2);
+    GR.henv = GR.want ? Math.min(1, (GR.henv || 0) + dt / tin) : Math.max(0, (GR.henv || 0) - dt / tout);
+    GR.env = Math.max(GR.env, GR.henv);
   }
 /*@@GRIDPASS@@*/
   function slicesPass(eg, src, out) {                             // [gallery] the Slices style, with the grid's Shows / In and out / Mix
@@ -269,7 +284,8 @@
     gl.uniform4f(p.u.S2, P.gx_sldx, P.gx_sldy, P.gx_slsq, P.gx_slsqspread);
     gl.uniform4f(p.u.S3, P.gx_slsmear, { side: 0, up: 1, mixed: 2 }[P.gx_sldir] || 0, P.gx_slblur, P.gx_sllines);
     gl.uniform4f(p.u.S4, P.gx_slalpha, P.gx_slsoft, Math.round(P.gx_slblocks), GS.grT || 0);
-    gl.uniform4f(p.u.S5, mixA, u, 0, 0);
+    gl.uniform4f(p.u.S5, mixA, u, tr === 'grow' ? 1 : tr === 'unfold' ? 0 : 2, tr === 'fade' || tr === 'cut' ? 1 : e);
+    gl.uniform4f(p.u.S6, GS.slX || 0, { own: 0, rows: 1, same: 2 }[P.gx_slslideway] || 0, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return out;
   }
@@ -403,7 +419,7 @@
     const beats = panel.beats ? panel.beats() : t / 500;
     const GQ = Glitch.frame(P, rawDt, beats, src0.width, src0.height, PR, paused);
     let GRon = false;
-    if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
+    if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); gridHold(dt); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
     LIVE.mosh = DM.active; LIVE.grid = GRon; LIVE.glitch = !!GQ;
     if (!GQ && !DM.active && !GRon) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
@@ -629,8 +645,9 @@
     let gl = 0;
     if (GRID) {
       const gm = mode(s, 'grid'); gl = live('grid');
-      set('gx_gron', 'on'); set('gx_grwhen', gm === 'always' || (gm === 'steps' && gl) ? 'always' : 'hand');
-      if (hitL.grid || gl) set('gx_gramt', LVF[gl || hitL.grid] * grow * def('gx_gramt'));
+      set('gx_gron', 'on'); set('gx_grwhen', 'hold'); GR.want = (gm === 'always' || gm === 'steps') && gl > 0;
+      if (hitL.grid || gl) chainClk.grA = LVF[gl || hitL.grid] * grow;
+      if (hitL.grid || gl || GR.env > 0.002) set('gx_gramt', (chainClk.grA || 1) * def('gx_gramt'));   // going out at the level it had
     }
     chainQ = Q;
     const prevP = P; P = Q;
@@ -639,7 +656,7 @@
       if (fresh.mosh && !DM.active) dmTrigger();
       if (GRID && fresh.grid && mode(s, 'grid') === 'hits') gridIn();
     } finally { P = prevP; }
-    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || (GR.env > 0.002 && mode(s, 'grid') === 'hits'))) hits.grid = 1;
+    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1;
     chainHits = hits;
     return Q;
   }
@@ -1105,7 +1122,10 @@
       sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: S, lfo: false }),
       sl('gx_sllines', 'Lines', 0, 1, 0.01, 0, offOr(pc), 'Fine streak lines across the whole effect, row by row.', W),
       sl('gx_sldrift', 'Drift', 0, 1, 0.01, 0.05, offOr(pc), 'The pieces slowly slide around their place, at the Motion speed.', W),
+      sl('gx_slslide', 'Slide', 0, 1, 0.01, 0, offOr(pc), 'The pieces run sideways through their slices, like moving strips. Up: faster. Kicks speed it up with the Motion kick.', W),
+      Object.assign(ch('gx_slslideway', 'Slide way', 'own', [['own', 'Each its own'], ['rows', 'Rows take turns'], ['same', 'All together']], 'Each its own: every slice its own speed, some left, some right. Rows take turns: one row left, the next right. All together: everything runs one way.'), { when: (v) => v.gx_grstyle === 'slices' && v.gx_slslide > 0.005 }),
     ] });
+    GRID_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k === 'gx_grtrans') r.tip = 'Unfold: the clean picture splits and every shift, squeeze and slide grows out of nothing (Slices: slice by slice), then folds back. Grow: Cells go from one big cell to the full grid; Slices spread from the middle outward. Fade: it fades over the picture. Cut: on and off, no transition.'; }));
     const mo = GRID_TAB.groups.find((g) => g.name === 'Motion');
     if (mo) mo.rows.forEach((r) => { if (r.k === 'gx_grspeed') r.when = {}; });   // Drift runs on it, so Speed shows in both styles
   }

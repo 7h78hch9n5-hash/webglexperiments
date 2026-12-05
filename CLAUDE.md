@@ -76,7 +76,10 @@ The README explains the project for humans; this file is the working context.
     rows of uneven height, each cut into its own vertical slices (wide in the middle, finer at the sides, some split into
     slivers); each slice a crisp piece, nudged and squeezed (more at the sides), mirrored at the picture's edge. Extras:
     smear (a pixel stretch: one line held and repeated to the slice edge), blur, opacity, soft edges, blocks, lines. From the owner's "slice glitch" references.
-    Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. Its "Jumps with kicks" clocks are dropped (steady).
+    Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. In and out on Slices (2026-12-05): Unfold = slice by slice,
+    each at its own moment; Grow = from the middle outward. Slide (gx_slslide, way gx_slslideway own/rows/same): pieces run sideways
+    (clock GS.slX, Motion kick speeds it). On chain pages Grid Always/Steps set gx_grwhen 'hold' (GR.want, gridHold): it eases in
+    over In and out over Out, at the level it had; hits still use gridIn. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
     [gallery] Frame › Slices run (gx_glslicedir): torn slices Upright (Spectrogram's, default), Lying flat or Mixed (per slice);
     a flat slice is stored with mode + 4 in its uniform.
