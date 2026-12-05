@@ -79,7 +79,8 @@ The README explains the project for humans; this file is the working context.
     Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. In and out on Slices (2026-12-05): Unfold = slice by slice,
     each at its own moment; Grow = from the middle outward. Slide (gx_slslide, way gx_slslideway own/rows/same): pieces run sideways
     (clock GS.slX, Motion kick speeds it). On chain pages Grid Always/Steps set gx_grwhen 'hold' (GR.want, gridHold): it eases in
-    over In and out over Out, at the level it had; hits still use gridIn. Its "Jumps with kicks" clocks are dropped (steady).
+    over In and out over Out, at the level it had; hits still use gridIn (In, Hold, Out),
+    but only once it is fully out, so dense hits can't keep it in for good. Its "Jumps with kicks" clocks are dropped (steady).
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
     [gallery] Frame › Slices run (gx_glslicedir): torn slices Upright (Spectrogram's, default), Lying flat or Mixed (per slice);
     a flat slice is stored with mode + 4 in its uniform.

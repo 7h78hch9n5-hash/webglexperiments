@@ -1323,7 +1323,7 @@
     try {
       if (cut) Glitch.fire();
       if (fresh.mosh && !DM.active) dmTrigger();
-      if (GRID && fresh.grid && mode(s, 'grid') === 'hits') gridIn();
+      if (GRID && fresh.grid && mode(s, 'grid') === 'hits' && GR.env <= 0.002) gridIn();   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
     } finally { P = prevP; }
     const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1;
     chainHits = hits;
