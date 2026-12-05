@@ -41,7 +41,7 @@
     ['hat', 'Hi-hat', 'snd_h', 7000, 15000, 0.9],
   ];
   const band = (h) => { const b = HB.find((x) => x[0] === h); let lo = hz(+P[b[2] + '_lo']), hi = hz(+P[b[2] + '_hi']); if (hi < lo) [lo, hi] = [hi, lo]; return { lo, hi, thr: +P[b[2] + '_thr'] }; };
-  const GAP = { kick: 0.2, snare: 0.14, hat: 0.08, loud: 2.0 };   // seconds a hit waits before it can fire again
+  const GAP = { kick: 0, snare: 0.14, hat: 0.08, loud: 2.0 };   // seconds a hit waits before it can fire again (Bass hit: none, it only has to fall back under its threshold first)
 
   /* ------------------------------------------------ the sound */
   const S = {
