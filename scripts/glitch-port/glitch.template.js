@@ -90,7 +90,7 @@
     'uniform vec4 S3;   // smear, smear way (0 sideways, 1 up/down, 2 mixed), blur, lines\n' +
     'uniform vec4 S4;   // opacity, soft edges, blocks, clock\n' +
     'uniform vec4 S5;   // mix, unfold, in and out (0 unfold, 1 grow, 2 whole), envelope\n' +
-    'uniform vec4 S6;   // slide (how far it has run), slide way (0 each its own, 1 rows take turns, 2 all together)\nout vec4 o;\n' + HB +
+    'uniform vec4 S6;   // slide (how far it has run), slide way (0 each its own, 1 rows take turns, 2 all together), travel (how far the cuts have run, picture widths)\nout vec4 o;\n' + HB +
     'vec2 mir(vec2 q){ return 1.-abs(1.-mod(q,2.)); }\n' +
     'vec3 tx(vec2 t){ vec2 q=mir(t); return texture(t0,vec2(q.x,1.-q.y)).rgb; }\n' +       // t: 0..1 from the top left
     'float edg(float i, float n, float j, float sd){ return i+((i>0.5&&i<n-0.5)?(hb(vec2(i,sd))-0.5)*j:0.); }\n' +
@@ -135,8 +135,11 @@
     '  float R=max(S1.x,1.); vec3 rw=locate(t.y*R,R,S1.y*0.45,S0.z+17.);   // the row\n' +
     '  float r=rw.x, y0=rw.y/R, y1=rw.z/R;\n' +
     '  float n=max(S0.x,1.), P=1.+2.5*S1.z, ph=(hb(vec2(r,5.)+S0.z)-0.5)*0.9*step(1.5,R);\n' +
-    '  float gx=wp(t.x,P)*n+ph; vec3 sl=locate(gx,n+1.,S0.y*0.45,S0.z+r*13.);\n' +   // each row its own slices
-    '  float c=sl.x, a=sl.y, b=sl.z;\n' +
+    '  float gx=wp(t.x,P)*n+ph;\n' +
+    // [gallery] Travel: the cut lines run sideways, each row its own speed and way, round and round (the picture stays put)
+    '  float tv=S6.z*n*(hb(vec2(r,61.)+S0.z)-0.5)*2.; float gw=mod(gx-tv,n+1.), gd=gx-gw;\n' +
+    '  vec3 sl=locate(gw,n+1.,S0.y*0.45,S0.z+r*13.);\n' +   // each row its own slices
+    '  float c=sl.x, a=sl.y+gd, b=sl.z+gd;\n' +
     '  float k=1.; if(hb(vec2(c,r)+S0.z+2.)<S0.y*0.5) k=2.+floor(hb(vec2(c,r)+S0.z+3.)*3.);   // some slices split into slivers\n' +
     '  float sub=clamp(floor((gx-a)/(b-a)*k),0.,k-1.); float a2=a+(b-a)*sub/k, b2=a+(b-a)*(sub+1.)/k;\n' +
     '  float x0=iwp(clamp((a2-ph)/n,0.,1.),P), x1=iwp(clamp((b2-ph)/n,0.,1.),P);\n' +
@@ -262,6 +265,7 @@
     GS.grBT = (GS.grBT || 0) + dt * P.gx_grbrate;
     GS.grSW = (GS.grSW || 0) + dt * P.gx_grswspeed * (1 + P.gx_grswkick * eL);
     GS.slX = ((GS.slX || 0) + dt * (+P.gx_slslide || 0) * 0.4 * (1 + P.gx_grkick * eL)) % 1000;   // [gallery] Slices › Slide, picture widths a second at 100%
+    GS.slT = (GS.slT || 0) + dt * (+P.gx_sltravel || 0) * 0.25 * (1 + P.gx_grkick * eL);   // [gallery] Slices › Travel, picture widths a second at 100% (the fastest row)
   }
   // [gallery] the chain's Grid (Always, or on lit steps) eases in over In and out over Out, as a hit does
   function gridHold(dt) {
@@ -286,7 +290,7 @@
     gl.uniform4f(p.u.S3, P.gx_slsmear, { side: 0, up: 1, mixed: 2 }[P.gx_sldir] || 0, P.gx_slblur, 0);   // [gallery] Lines removed (2026-12-05)
     gl.uniform4f(p.u.S4, P.gx_slalpha, P.gx_slsoft, 0, GS.grT || 0);
     gl.uniform4f(p.u.S5, mixA, u, tr === 'grow' ? 1 : tr === 'unfold' ? 0 : 2, tr === 'fade' || tr === 'cut' ? 1 : e);
-    gl.uniform4f(p.u.S6, GS.slX || 0, { own: 0, rows: 1, same: 2 }[P.gx_slslideway] || 0, 0, 0);
+    gl.uniform4f(p.u.S6, GS.slX || 0, { own: 0, rows: 1, same: 2 }[P.gx_slslideway] || 0, GS.slT || 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return out;
   }
@@ -1129,6 +1133,7 @@
       sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: () => false, lfo: false }),
       sl('gx_sllines', 'Lines', 0, 1, 0.01, 0, offOr(pc), 'Fine streak lines across the whole effect, row by row.', { when: () => false }),
       sl('gx_sldrift', 'Drift', 0, 1, 0.01, 0.05, offOr(pc), 'The pieces slowly slide around their place, at the Motion speed.', W),
+      sl('gx_sltravel', 'Travel', 0, 1, 0.01, 0, offOr(pc), 'The slices themselves run sideways, each row at its own speed and way, round and round; the picture stays put under them. Kicks and hits speed it up for a moment, as they do Slide.', W),
       sl('gx_slslide', 'Slide', 0, 1, 0.01, 0, offOr(pc), 'The pieces run sideways through their slices, like moving strips. Up: faster. Kicks speed it up with the Motion kick.', W),
       Object.assign(ch('gx_slslideway', 'Slide way', 'own', [['own', 'Each its own'], ['rows', 'Rows take turns'], ['same', 'All together']], 'Each its own: every slice its own speed, some left, some right. Rows take turns: one row left, the next right. All together: everything runs one way.'), { when: (v) => v.gx_grstyle === 'slices' && v.gx_slslide > 0.005 }),
     ] });
@@ -1142,7 +1147,7 @@
       GRID_TAB.groups.splice(GRID_TAB.groups.indexOf(mo), 1);
       const slg = GRID_TAB.groups.find((g) => g.name === 'Slices');
       if (sp) slg.rows.push(Object.assign({}, sp, { label: 'Motion speed', tip: 'How fast Drift moves.', when: S }));
-      if (kk) slg.rows.push(Object.assign({}, kk, { tip: 'Each kick speeds Drift and Slide up for a moment.', when: S }));
+      if (kk) slg.rows.push(Object.assign({}, kk, { tip: 'Each kick speeds Drift, Slide and Travel up for a moment.', when: S }));
     }
     const rnd = GRID_TAB.groups.find((g) => g.name === 'Randomness');   // reshuffling deals new slices too
     if (rnd) rnd.rows.forEach((r) => { if ((r.k === 'gx_grshuffle' || r.type === 'buttons') && r.when) { r.when = Object.assign({}, r.when); delete r.when.gx_grstyle; } });

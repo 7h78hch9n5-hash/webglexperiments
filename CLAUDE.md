@@ -77,7 +77,7 @@ The README explains the project for humans; this file is the working context.
     slivers); each slice a crisp piece, nudged and squeezed (more at the sides), mirrored at the picture's edge. Extras:
     smear (a pixel stretch: one line held and repeated to the slice edge), blur, opacity, soft edges, blocks, lines. From the owner's "slice glitch" references.
     Uses the grid's Shows / In and out / Mix / Reshuffle; Cells-only rows hide. In and out on Slices (2026-12-05): Unfold = slice by slice,
-    each at its own moment; Grow = from the middle outward. Slide (gx_slslide, way gx_slslideway own/rows/same): pieces run sideways
+    each at its own moment; Grow = from the middle outward. Slide (gx_slslide, way gx_slslideway own/rows/same): pieces run sideways inside their slices; Travel (gx_sltravel, 2026-12-05, clock GS.slT, S6.z): the cut lines themselves run sideways round and round, each row its own speed and way, picture fixed
     (clock GS.slX, Motion kick speeds it). On chain pages Grid Always/Steps set gx_grwhen 'hold' (GR.want, gridHold): it eases in
     over In and out over Out, at the level it had; hits still use gridIn (In, Hold, Out),
     but only once it is fully out, so dense hits can't keep it in for good.
