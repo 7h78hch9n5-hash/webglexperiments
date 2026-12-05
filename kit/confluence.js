@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build f5d62186c9). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 03d5e0d416). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5768,8 +5768,8 @@ window.Confluence = { createPanel: window.createPanel };
     gl.uniform4f(p.u.S0, Math.round(P.gx_sln), P.gx_slvar, GR.seed, P.gx_slshare);
     gl.uniform4f(p.u.S1, Math.round(P.gx_slrows), P.gx_slrowvar, P.gx_slsides, P.gx_sldrift);
     gl.uniform4f(p.u.S2, P.gx_sldx, P.gx_sldy, P.gx_slsq, P.gx_slsqspread);
-    gl.uniform4f(p.u.S3, P.gx_slsmear, { side: 0, up: 1, mixed: 2 }[P.gx_sldir] || 0, P.gx_slblur, P.gx_sllines);
-    gl.uniform4f(p.u.S4, P.gx_slalpha, P.gx_slsoft, Math.round(P.gx_slblocks), GS.grT || 0);
+    gl.uniform4f(p.u.S3, P.gx_slsmear, { side: 0, up: 1, mixed: 2 }[P.gx_sldir] || 0, P.gx_slblur, 0);   // [gallery] Lines removed (2026-12-05)
+    gl.uniform4f(p.u.S4, P.gx_slalpha, P.gx_slsoft, 0, GS.grT || 0);
     gl.uniform4f(p.u.S5, mixA, u, tr === 'grow' ? 1 : tr === 'unfold' ? 0 : 2, tr === 'fade' || tr === 'cut' ? 1 : e);
     gl.uniform4f(p.u.S6, GS.slX || 0, { own: 0, rows: 1, same: 2 }[P.gx_slslideway] || 0, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -6991,8 +6991,8 @@ window.Confluence = { createPanel: window.createPanel };
       sl('gx_slblur', 'Blur', 0, 1, 0.01, 0, offOr(pc), 'Softens the streaks a little across their direction.', W),
       sl('gx_slalpha', 'Opacity', 0, 1, 0.01, 1, pc, 'Below 100%: slices are see-through over the picture, each a little different.', W),
       sl('gx_slsoft', 'Soft edges', 0, 1, 0.01, 0, offOr(pc), 'Fades each slice in from its edges instead of a hard cut.', W),
-      sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: S, lfo: false }),
-      sl('gx_sllines', 'Lines', 0, 1, 0.01, 0, offOr(pc), 'Fine streak lines across the whole effect, row by row.', W),
+      sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: () => false, lfo: false }),
+      sl('gx_sllines', 'Lines', 0, 1, 0.01, 0, offOr(pc), 'Fine streak lines across the whole effect, row by row.', { when: () => false }),
       sl('gx_sldrift', 'Drift', 0, 1, 0.01, 0.05, offOr(pc), 'The pieces slowly slide around their place, at the Motion speed.', W),
       sl('gx_slslide', 'Slide', 0, 1, 0.01, 0, offOr(pc), 'The pieces run sideways through their slices, like moving strips. Up: faster. Kicks speed it up with the Motion kick.', W),
       Object.assign(ch('gx_slslideway', 'Slide way', 'own', [['own', 'Each its own'], ['rows', 'Rows take turns'], ['same', 'All together']], 'Each its own: every slice its own speed, some left, some right. Rows take turns: one row left, the next right. All together: everything runs one way.'), { when: (v) => v.gx_grstyle === 'slices' && v.gx_slslide > 0.005 }),
