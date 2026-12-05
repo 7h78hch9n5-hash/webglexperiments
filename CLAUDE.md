@@ -146,14 +146,14 @@ The README explains the project for humans; this file is the working context.
     An LFO turned to Follows: Sound switches on, and a knob in the top half of its range follows (and kicks) downward.
     Hit strength (2026-12-05): a sound hit waits for its peak (30 ms at most) and fires with a strength 0..1, how far that peak is
     under the band's loudest lately (Sound › Hits › Hit strength snd_vel: 100% = 12 dB under plays at 0.1, 0 = all full).
-    panel.trigger(ev, strength) ([gallery] in bundle.js, NOT yet synced to the design system artifact): kicks jump that share,
+    panel.trigger(ev, strength) ([gallery] in bundle.js, in the design system since version 43): kicks jump that share,
     reactions get it as their 2nd argument (and api.strength). The chain's Hits scale their level by it (hitS); moshes (DM.s),
     the grid's surge (GS.kS). Pages' own reactions use it (Voids II kick/shock/burst/ripple/bolt, Plasma surge, Particle ripple);
     Spectrogram's bass kicks have their own strength (rise vs the biggest rise lately, Sound › Hit strength skvel) scaling Kick hits.
     Load file keeps its <input> in the page until a file comes (a detached one could lose the file).
     Hear (2026-12-05): under the frequency view, All / Bass hit / Snare hit / Hi-hat plays one hit band alone (its own filters, x1.6),
     and dragging a band plays it alone while the pointer is down (S.solo, S.dragSolo, hear(); not saved).
-    Triggers shown on knobs (2026-12-05, [gallery] in bundle.js/.css, not yet in the design system): a knob with a kick gets class
+    Triggers shown on knobs (2026-12-05, [gallery] in bundle.js/.css, in the design system since version 43): a knob with a kick gets class
     ctl-kickon (--ka/--kan: its amount, --kf: its last hit fading, kickShow). Slider: a dashed line over the bar from the set value
     as far as a hit throws it (.ctl-skick), the fill follows the live value; circle: a dashed ring at the size a hit reaches; line:
     a dashed line at the angle; number: a dashed dash. LFO stays the solid line under the bar / solid ring; both can show.
@@ -180,7 +180,7 @@ The README explains the project for humans; this file is the working context.
     not for particle sizes.
   - The **quiet look** is every panel's look since 2026-12-02 (merged from the `quiet` branch, which came from
     `control-surface`; edits marked [surface]/[quiet] in bundle.js/.css). The design system artifact has had the quiet look
-    since 2026-12-02 (bundle, guide, tokens, previews); bundle.js/.css last synced from kit/src on 2026-12-03 (version 41,
+    since 2026-12-02 (bundle, guide, tokens, previews); bundle.js/.css last synced from kit/src on 2026-12-05 (version 43: hit strength, kicks shown on knobs; before that version 41,
     with README notes on the top-left bar, pads, docked panel). The classic look is archived in it under `archived/classic-2026-11-30/`
     and in git as the tag `classic-look` (e6fbee1).
     `quiet: false` brings back the control-surface look. `quiet: { hero, line, value, tint }`: hero keys are drawn as
