@@ -887,24 +887,27 @@ function createPanel(spec) {
   function kickEnv(k, c, dt) {
     const st = kst(k);
     st.age += dt;
-    while (st.pend.length && st.pend[0] <= clock) { st.pend.shift(); st.age = 0; }
+    while (st.pend.length && st.pend[0][0] <= clock) { st.amp = st.pend.shift()[1]; st.age = 0; }
     const x = Math.max(0, 1 - st.age / Math.max(.02, c.ktime || .4));
-    return x * x;
+    return x * x * (st.amp == null ? 1 : st.amp);   // [gallery] a kick is as strong as its hit (a sound hit: how loud it was)
   }
   const paused = () => !!(opt.isPaused && opt.isPaused());
-  function trigger(ev) {
+  /* [gallery] strength 0..1: how big the event was (a sound hit: how loud). Kicks jump that share of their amount; a
+     reaction gets it as its second argument (and api.strength while it runs). Leave it out: 1 */
+  function trigger(ev, strength) {
     if (paused()) return;
+    const sg = strength == null || !isFinite(strength) ? 1 : Math.max(0, Math.min(1, +strength));
     for (const k in lfos) {
       const c = lfos[k]; if (c.kev !== ev) continue;
       const st = kst(k);
       if (++st.n % Math.max(1, Math.round(c.kevery || 1))) continue;
-      if (c.kdelay > 0) st.pend.push(clock + c.kdelay); else st.age = 0;
+      if (c.kdelay > 0) st.pend.push([clock + c.kdelay, sg]); else { st.age = 0; st.amp = sg; }
     }
     rules.forEach(r => {
       if (r.ev !== ev) return;
       const n = (RN.get(r) || 0) + 1; RN.set(r, n);
       if (n % Math.max(1, Math.round(r.every || 1)) || due.length > 200) return;
-      due.push({ t: clock + (r.delay || 0), r });
+      due.push({ t: clock + (r.delay || 0), r, s: sg });
     });
   }
   /* triggers act from here, a frame after their event at the soonest, so one can never call itself in a circle;
@@ -916,7 +919,7 @@ function createPanel(spec) {
     now.forEach(d => {
       const a = REACTS.find(x => x[0] === d.r.act);
       if (!a || !rules.includes(d.r) || clock - (RT.has(d.r) ? RT.get(d.r) : -1) < .06) return;
-      RT.set(d.r, clock); hMute++; try { a[2](api); } finally { hMute--; }   // a trigger's change is not a step of yours
+      RT.set(d.r, clock); hMute++; api.strength = d.s; try { a[2](api, d.s); } finally { hMute--; api.strength = 1; }   // a trigger's change is not a step of yours
     });
   }
   const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];

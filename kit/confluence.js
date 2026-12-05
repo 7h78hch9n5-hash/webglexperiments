@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 03d5e0d416). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 5b419f69d6). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -888,24 +888,27 @@ function createPanel(spec) {
   function kickEnv(k, c, dt) {
     const st = kst(k);
     st.age += dt;
-    while (st.pend.length && st.pend[0] <= clock) { st.pend.shift(); st.age = 0; }
+    while (st.pend.length && st.pend[0][0] <= clock) { st.amp = st.pend.shift()[1]; st.age = 0; }
     const x = Math.max(0, 1 - st.age / Math.max(.02, c.ktime || .4));
-    return x * x;
+    return x * x * (st.amp == null ? 1 : st.amp);   // [gallery] a kick is as strong as its hit (a sound hit: how loud it was)
   }
   const paused = () => !!(opt.isPaused && opt.isPaused());
-  function trigger(ev) {
+  /* [gallery] strength 0..1: how big the event was (a sound hit: how loud). Kicks jump that share of their amount; a
+     reaction gets it as its second argument (and api.strength while it runs). Leave it out: 1 */
+  function trigger(ev, strength) {
     if (paused()) return;
+    const sg = strength == null || !isFinite(strength) ? 1 : Math.max(0, Math.min(1, +strength));
     for (const k in lfos) {
       const c = lfos[k]; if (c.kev !== ev) continue;
       const st = kst(k);
       if (++st.n % Math.max(1, Math.round(c.kevery || 1))) continue;
-      if (c.kdelay > 0) st.pend.push(clock + c.kdelay); else st.age = 0;
+      if (c.kdelay > 0) st.pend.push([clock + c.kdelay, sg]); else { st.age = 0; st.amp = sg; }
     }
     rules.forEach(r => {
       if (r.ev !== ev) return;
       const n = (RN.get(r) || 0) + 1; RN.set(r, n);
       if (n % Math.max(1, Math.round(r.every || 1)) || due.length > 200) return;
-      due.push({ t: clock + (r.delay || 0), r });
+      due.push({ t: clock + (r.delay || 0), r, s: sg });
     });
   }
   /* triggers act from here, a frame after their event at the soonest, so one can never call itself in a circle;
@@ -917,7 +920,7 @@ function createPanel(spec) {
     now.forEach(d => {
       const a = REACTS.find(x => x[0] === d.r.act);
       if (!a || !rules.includes(d.r) || clock - (RT.has(d.r) ? RT.get(d.r) : -1) < .06) return;
-      RT.set(d.r, clock); hMute++; try { a[2](api); } finally { hMute--; }   // a trigger's change is not a step of yours
+      RT.set(d.r, clock); hMute++; api.strength = d.s; try { a[2](api, d.s); } finally { hMute--; api.strength = 1; }   // a trigger's change is not a step of yours
     });
   }
   const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];
@@ -5651,27 +5654,28 @@ window.Confluence = { createPanel: window.createPanel };
   })();
 
   /* ------------------------------------------------ Datamosh (Spectrogram's timing) */
-  const DM = { active: false, t: 0, start: false, epoch: 0, kickN: 0, release: false, held: false };
+  const DM = { s: 1, active: false, t: 0, start: false, epoch: 0, kickN: 0, release: false, held: false };
   function dmStart(epoch, held) { DM.active = true; DM.t = 0; DM.start = true; DM.epoch = epoch; DM.held = !!held; DM.release = false; }
-  function dmTrigger(byHand) {
+  function dmTrigger(byHand, sg) {
     if (!byHand && P.gx_dmon !== 'on') return;
+    DM.s = sg == null ? 1 : sg;                                  // [gallery] as strong as the hit that started it
     if (G.replaying()) return;                                   // in a render of a take, moshes come from the take
     const epoch = Math.random() * 100, held = !!byHand && Object.keys(G.presses).some((k) => G.presses[k].feat === 'mosh');
     dmStart(epoch, held);
     if (RND && RND.recording) RND.note('gl:mosh', { epoch, held });
   }
-  function dmKick() { if (P.gx_dmon !== 'on' || P.gx_dmwhen !== 'kick') return; DM.kickN++; if (DM.kickN % Math.max(1, Math.round(P.gx_dmevery)) === 0) dmTrigger(); }
-  function glitchKick() {                                         // what a kick does: a burst of cuts, and maybe a mosh
+  function dmKick(sg) { if (P.gx_dmon !== 'on' || P.gx_dmwhen !== 'kick') return; DM.kickN++; if (DM.kickN % Math.max(1, Math.round(P.gx_dmevery)) === 0) dmTrigger(false, sg); }
+  function glitchKick(sg) {                                         // what a kick does: a burst of cuts, and maybe a mosh
     Glitch.kick(P);
     const per = 1 / Math.min(Math.max(+P.gx_glrate || 11, 0.5), 60);
     G.until = Math.max(G.until, G.now() + (Math.max(1, Math.round(+P.gx_glkickn || 3)) + 1 + (+P.gx_glkicktail || 0) * 8) * per * 1000);
-    dmKick();
-    if (GRID) { GS.kAge = 0; gridKick(); }
+    dmKick(sg);
+    if (GRID) { GS.kAge = 0; GS.kS = sg == null ? 1 : sg; gridKick(); }
   }
 
   /* ------------------------------------------------ from Spectrogram: the grid repeater */
   let GRID = false;
-  const GS = { kAge: 99 };                                         // the grid's clocks, and the age of the last kick
+  const GS = { kAge: 99, kS: 1 };                                         // the grid's clocks, and the age of the last kick
   const GR = { tg: null, seed: 3.7 };
   function gridReshuffle() { GR.seed = Math.random() * 97; }
   function gridKick() { if (P.gx_gron !== 'on') return; if (P.gx_grwhen === 'kick') { GR.kickN++; if (GR.kickN % Math.max(1, Math.round(P.gx_grevery)) === 0 && Math.random() < P.gx_grchance) gridIn(); } if (P.gx_grshuffle === 'on') gridReshuffle(); if (P.gx_grbmode === 'kick') gridBreathNew(); }
@@ -5707,7 +5711,7 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function gridClocks(dt) {                                       // as Spectrogram's, on a steady clock
     GS.kAge += dt;
-    const eL = GS.kAge < 0.03 ? GS.kAge / 0.03 : Math.exp(-(GS.kAge - 0.03) / 0.35);   // the kick surge
+    const eL = (GS.kAge < 0.03 ? GS.kAge / 0.03 : Math.exp(-(GS.kAge - 0.03) / 0.35)) * (GS.kS == null ? 1 : GS.kS);   // the kick surge, as strong as its hit
     GS.grT = (GS.grT || 0) + dt * P.gx_grspeed * (1 + P.gx_grkick * eL) * 3;
     GS.grWT = (GS.grWT || 0) + dt * P.gx_grwspeed * (P.gx_grwkick > 0 ? 1 + P.gx_grwkick * eL : 1);
     const sck = dt * P.gx_grscspeed * (1 + P.gx_grsckick * eL);
@@ -5867,7 +5871,7 @@ window.Confluence = { createPanel: window.createPanel };
         });
         [e.mA, e.mB] = [e.mB, e.mA];
         const fade = always ? 0 : Math.max(0.001, P.gx_dmfade) * len;
-        const k = P.gx_dmamt * (always ? 1 : 1 - Math.min(1, Math.max(0, (DM.t - (len - fade)) / fade)));
+        const k = P.gx_dmamt * (always ? 1 : DM.s) * (always ? 1 : 1 - Math.min(1, Math.max(0, (DM.t - (len - fade)) / fade)));
         pass(e, e.P.mix, e.disp, w, h, (T, u) => { T('uA', inp); T('uB', e.mA); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uK, k * k * (3 - 2 * k)); });
         out = e.disp;
       }
@@ -6178,8 +6182,8 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function writeOrder(o) { panel.set('gx_chain', o.join(',')); }
   // hits: the panel's events (a sound hit, the page's own) as they come, the beat and the bar from the step clock
-  const hitQ = [], hitAt = {}, hitL = {};
-  function hitEv(ev) { if (CHAIN && panel && !isPaused() && hitQ.length < 64) hitQ.push(ev); }
+  const hitQ = [], hitAt = {}, hitL = {}, hitS = {};               // hitS: how strong the hit was (a sound hit: how loud), 0..1
+  function hitEv(ev, sg) { if (CHAIN && panel && !isPaused() && hitQ.length < 64) hitQ.push([ev, sg == null || !isFinite(sg) ? 1 : Math.max(0, Math.min(1, +sg))]); }
   const withQ = (fn) => { const p0 = P; if (CHAIN && chainQ) P = chainQ; try { return fn(); } finally { P = p0; } };
   // every frame: the step, the hits, and the values the layer draws with this frame (the panel's own, with the chain's on top)
   function chainTick(P0) {
@@ -6196,22 +6200,23 @@ window.Confluence = { createPanel: window.createPanel };
     const nIn = Math.max(1, Math.ceil(bf * s.fx.length)), grow = 0.4 + 0.6 * bf, len = Math.max(1, Math.round(+P0.gx_chlen || 1));
     // this frame's hits: the events since the last frame, and the beat and bar
     const bt = Math.floor(ph / 4), br = Math.floor(ph / NSTEP);
-    if (chainClk.bt != null && bt !== chainClk.bt) hitQ.push('beat');
-    if (chainClk.br != null && br !== chainClk.br) hitQ.push('bar');
+    if (chainClk.bt != null && bt !== chainClk.bt) hitQ.push(['beat', 1]);
+    if (chainClk.br != null && br !== chainClk.br) hitQ.push(['bar', 1]);
     chainClk.bt = bt; chainClk.br = br;
     const evs = hitQ.splice(0), fresh = {};
     ['mosh'].concat(GRID ? ['grid'] : [], s.fx).forEach((id) => {
       const m = mode(s, id);
-      if (m === 'steps' && newStep) { const l = pat(s, id)[i]; if (l) { hitAt[id] = abs; hitL[id] = l; fresh[id] = 1; } }
-      if (m === 'hits' && evs.length) { const src = srcOf(s, id); if (evs.some((e) => src.includes(e))) { hitAt[id] = ph; hitL[id] = level(s, id); fresh[id] = 1; } }
+      if (m === 'steps' && newStep) { const l = pat(s, id)[i]; if (l) { hitAt[id] = abs; hitL[id] = l; hitS[id] = 1; fresh[id] = 1; } }
+      if (m === 'hits' && evs.length) { const src = srcOf(s, id), my = evs.filter((e) => src.includes(e[0])); if (my.length) { hitAt[id] = ph; hitL[id] = level(s, id); hitS[id] = Math.max(...my.map((e) => e[1])); fresh[id] = 1; } }
     });
     // what plays now, at what level: Always all the time; Steps and Hits for Hit lasts steps after each lit step or hit
+    const liveS = (id) => (mode(s, id) === 'always' ? 1 : hitS[id] == null ? 1 : hitS[id]);   // the strength of what lit it
     const live = (id) => { const m = mode(s, id); if (m === 'always') return level(s, id); if ((m === 'steps' || m === 'hits') && hitAt[id] != null && ph < hitAt[id] + len && ph >= hitAt[id]) return hitL[id] || 0; return 0; };
     const gOn = !s.off.includes('glitch'), lit = [];
     s.fx.forEach((id, k) => { if (!gOn || k >= nIn) return; const l = live(id); if (l) lit.push([id, l]); });
     const pads = G.active();
     if (!pads) lit.forEach(([id, l]) => {
-      const f = LVF[l] * grow, L = LV[id] || {};
+      const f = LVF[l] * grow * liveS(id), L = LV[id] || {};
       if (id === 'flip') {                             // Colour flip: the lit looks, equal odds; the picture as it is less often as the level grows
         const looks = s.draw.length ? s.draw : FLIP_DEF, n = looks.filter((x) => x !== 'outline').length;
         looks.forEach((x) => { const k = FLIP_LOOKS.find((y) => y[0] === x)[2]; set(k, x === 'outline' ? Math.min(1, f / looks.length) : 1); });
@@ -6234,23 +6239,23 @@ window.Confluence = { createPanel: window.createPanel };
     const mm = mode(s, 'mosh');
     set('gx_dmon', 'on'); set('gx_dmwhen', mm === 'always' ? 'always' : 'hand');
     if (mm === 'always') hitL.mosh = level(s, 'mosh');
-    if (hitL.mosh) set('gx_dmamt', LVF[hitL.mosh] * grow * def('gx_dmamt'));
+    if (hitL.mosh) set('gx_dmamt', LVF[hitL.mosh] * grow * def('gx_dmamt'));   // a mosh started by a hit is as strong as the hit (DM.s)
     // Grid: Always and lit steps hold it in; a hit brings it in and out (its In, Hold and Out)
     let gl = 0;
     if (GRID) {
       const gm = mode(s, 'grid'); gl = live('grid');
       set('gx_gron', 'on'); set('gx_grwhen', 'hold'); GR.want = (gm === 'always' || gm === 'steps') && gl > 0;
-      if (hitL.grid || gl) chainClk.grA = LVF[gl || hitL.grid] * grow;
+      if (hitL.grid || gl) chainClk.grA = LVF[gl || hitL.grid] * grow * liveS('grid');
       if (hitL.grid || gl || GR.env > 0.002) set('gx_gramt', chainClk.grA || 1);   // its Level is its mix (Mix is hidden here); going out at the level it had
     }
     chainQ = Q;
     const prevP = P; P = Q;
     try {
       if (cut) Glitch.fire();
-      if (fresh.mosh && !DM.active) dmTrigger();
+      if (fresh.mosh && !DM.active) dmTrigger(false, liveS('mosh'));
       if (GRID && fresh.grid && mode(s, 'grid') === 'hits' && GR.env <= 0.002) gridIn();
       // the grid's 'kicks' (Hit surge, Reshuffle on hits, Breathing on hits): its lit steps and hits, or every beat when it plays Always
-      if (GRID && (fresh.grid || (mode(s, 'grid') === 'always' && newStep && abs % 4 === 0))) { GS.kAge = 0; gridKick(); }   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
+      if (GRID && (fresh.grid || (mode(s, 'grid') === 'always' && newStep && abs % 4 === 0))) { GS.kAge = 0; GS.kS = fresh.grid ? liveS('grid') : 1; gridKick(); }   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
     } finally { P = prevP; }
     const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1;
     chainHits = hits;
@@ -7121,11 +7126,11 @@ window.Confluence = { createPanel: window.createPanel };
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([
       ['gx-cut', 'Glitch cut', () => { G.feat = 'cut'; G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000); Glitch.fire(); }],
-      ['gx-kick', 'Glitch kick', () => glitchKick()],
-      ['gx-mosh', 'Datamosh', () => dmTrigger(true)],
-    ].concat(GRID ? [['gx-gridin', 'Grid in', () => withQ(() => gridIn())], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
+      ['gx-kick', 'Glitch kick', (a, sg) => glitchKick(sg)],
+      ['gx-mosh', 'Datamosh', (a, sg) => dmTrigger(true, sg)],
+    ].concat(GRID ? [['gx-gridin', 'Grid in', (a, sg) => { GS.kS = sg == null ? 1 : sg; withQ(() => gridIn()); }], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
     panel = create(opt); P = panel.values;
-    if (CHAIN) { const tr = panel.trigger; panel.trigger = function (ev) { hitEv(ev); return tr.apply(this, arguments); }; }   // the panel's events are hits too
+    if (CHAIN) { const tr = panel.trigger; panel.trigger = function (ev, sg) { hitEv(ev, sg); return tr.apply(this, arguments); }; }   // the panel's events are hits too
     if (!(RND && RND.rendering)) { const st = D.createElement('style'); st.textContent = CSS; D.head.appendChild(st); }
     const tick = panel.tick;
     panel.tick = function () { ticked = true; return tick.apply(panel, arguments); };
@@ -7145,10 +7150,10 @@ window.Confluence = { createPanel: window.createPanel };
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.glitch = { hud: (cv) => { HUD = cv || null; }, order: () => chainOrder(), cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active, live: Object.assign({}, LIVE), hits: Object.keys(chainHits) }), pat: () => cst(), feats: FEATS.map((f) => f[0]),   // for tests
+  C.glitch = { hud: (cv) => { HUD = cv || null; }, order: () => chainOrder(), cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active, live: Object.assign({}, LIVE), hits: Object.keys(chainHits), gridMix: chainQ && chainQ.gx_gramt, strength: Object.assign({}, hitS) }), pat: () => cst(), feats: FEATS.map((f) => f[0]),   // for tests
     // for pages with kicks of their own (Spectrogram). With the chain, its steps say when cuts come: a kick only moshes and kicks the grid, as their settings say
     // with the chain a kick is a hit like any other (the page triggers its event); here it only surges the grid's motion
-    kick: () => { if (!panel) return; if (CHAIN) { GS.kAge = 0; if (GRID) withQ(() => gridKick()); } else if (P.gx_glon !== 'on') { dmKick(); if (GRID) { GS.kAge = 0; gridKick(); } } else glitchKick(); },
+    kick: (sg) => { if (!panel) return; const k = sg == null ? 1 : sg; if (CHAIN) { GS.kAge = 0; GS.kS = k; if (GRID) withQ(() => gridKick()); } else if (P.gx_glon !== 'on') { dmKick(k); if (GRID) { GS.kAge = 0; GS.kS = k; gridKick(); } } else glitchKick(k); },
     chain: () => CHAIN,
     mosh: () => { if (panel) dmTrigger(true); } };
 })();
@@ -7550,7 +7555,7 @@ window.Confluence = { createPanel: window.createPanel };
     name: '', url: '', el: null, ctx: null, src: null, gain: null, an: null, buf: null,
     want: false,                                         // the person pressed Play (pause of the page stops it for a while)
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
-    peak: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
+    peak: {}, top: {}, pend: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, str: {}, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
   };
   const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
   let panel = null, P = null, isPaused = () => false;
@@ -7629,13 +7634,18 @@ window.Confluence = { createPanel: window.createPanel };
   function seek(f) { if (S.el && isFinite(S.el.duration)) { S.el.currentTime = Math.max(0, Math.min(1, f)) * S.el.duration; S.at = -1; ui(); } }
   function toggle() { if (playing()) stop(); else play(); }
   function pick() {
-    const i = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*';
-    i.addEventListener('change', () => { const f = i.files && i.files[0]; if (f) take(f, true); });
+    if (S.pick) S.pick.remove();
+    const i = S.pick = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.aif,.aiff,.webm';
+    i.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
+    D.body.appendChild(i);                               // kept in the page until a file comes (a lone input can be lost before it reports one)
+    let done = false;
+    const got = () => { if (done) return; const f = i.files && i.files[0]; if (!f) return; done = true; if (!take(f, true)) S.bad = f.name, ui(); };
+    i.addEventListener('change', got); i.addEventListener('input', got);
     i.click();
   }
   function take(f, start) {
     if (!f || !/^audio\//.test(f.type || '') && !/\.(mp3|wav|ogg|m4a|aac|flac|aiff?|webm)$/i.test(f.name || '')) return false;
-    attach(f); store(f);
+    S.bad = ''; attach(f); store(f);
     if (start) play();
     return true;
   }
@@ -7699,12 +7709,13 @@ window.Confluence = { createPanel: window.createPanel };
       S.peak[id] = Math.max(dbv, pk - dt * 3);           // sinks 3 dB a second
       top = Math.max(S.peak[id], -70); floor = top - (range || 40);
     }
+    S.top[id] = top;
     const x = (dbv - floor) / (top - floor);
     return Math.max(0, Math.min(1, x * +P.snd_gain));
   }
   function listen(dt) {
     if (S.replay) return;                                // a render: the levels come from the take
-    if (!playing() || !S.an) { decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
+    if (!playing() || !S.an) { S.pend = {}; decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
     S.an.getFloatFrequencyData(S.buf);
     ['bass', 'mid', 'high', 'level'].forEach((b) => { S.lv[b] = norm(b, bandDb(BANDS[b][0], BANDS[b][1]), dt); });
     hits();
@@ -7733,23 +7744,35 @@ window.Confluence = { createPanel: window.createPanel };
       let shown = 0;
       for (let k = 0; k < nb; k++) {
         let e = 0; for (let i = start + k * B, end = i + B; i < end; i++) e += hb.buf[i] * hb.buf[i];
-        const v = norm('h_' + h, 10 * Math.log10(e / B + 1e-12), 0.01, 24);
+        const dbv = 10 * Math.log10(e / B + 1e-12), v = norm('h_' + h, dbv, 0.01, 24);
         const tk = hc0 + (k + 1) * 0.01;
         const pv = S.prev[h] || [v, v, v]; S.prev[h] = [v, pv[0], pv[1]];
         if (v < thr - 0.1) S.arm[h] = true;
-        if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; fire(h, tk); }
+        const pd = S.pend[h];
+        if (pd) {                                        // a hit found: follow it up to its peak (30 ms at most), then fire, as strong as that peak
+          pd.n++;
+          if (dbv >= pd.db && pd.n < 3) pd.db = dbv; else { delete S.pend[h]; fire(h, pd.t, strength(h, pd.db)); }
+        } else if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; S.last[h] = tk; S.pend[h] = { t: tk, db: dbv, n: 0 }; }
         if (v > shown) shown = v;
       }
       S.hv[h] = shown;
     }
   }
+  /* a hit's strength: how far its peak is under the band's loudest lately. Hit strength 100%: 12 dB under is the weakest
+     (10%), 200%: 6 dB; 0: every hit full */
+  function strength(h, db) {
+    const amt = P.snd_vel == null ? 1 : +P.snd_vel, top = S.top['h_' + h];
+    if (!(amt > 0) || top == null) return 1;
+    return Math.max(0.1, Math.min(1, 1 - Math.max(0, top - db) * amt / 12));
+  }
   function decay(dt) { const k = Math.exp(-dt / 0.15); Object.keys(S.lv).forEach((b) => { S.lv[b] *= k; if (S.lv[b] < 1e-3) S.lv[b] = 0; }); }
   let clock = 0; const now = () => clock;
-  function fire(h, t) {
-    S.last[h] = t == null ? now() : t; S.hit[h] = 1; S.count[h] = (S.count[h] || 0) + 1;
+  function fire(h, t, sg) {
+    sg = sg == null ? 1 : Math.round(sg * 100) / 100;
+    S.last[h] = t == null ? now() : t; S.hit[h] = Math.max(0.25, sg); S.count[h] = (S.count[h] || 0) + 1; S.str[h] = sg;
     const ev = h === 'kick' ? 'snd-kick' : h === 'snare' ? 'snd-snare' : h === 'hat' ? 'snd-hat' : 'snd-loud';
-    if (C.render && C.render.recording) C.render.note('snd-hit', ev);
-    try { panel.trigger(ev); } catch (e) {}
+    if (C.render && C.render.recording) C.render.note('snd-hit', sg < 1 ? [ev, sg] : ev);
+    try { panel.trigger(ev, sg); } catch (e) {}
   }
 
   /* ------------------------------------------------ the panel */
@@ -7806,6 +7829,7 @@ window.Confluence = { createPanel: window.createPanel };
     };
     S.ui = () => {
       name.textContent = RENDERING ? 'Rendering: the levels and hits come from the take.'
+        : !S.name && S.bad ? S.bad + ' isn\u2019t a sound file this browser can play. Try an mp3, wav or m4a.'
         : !S.name ? 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.'
         : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
         : S.name + (playing() ? ', playing' : ', stopped');
@@ -7938,6 +7962,7 @@ window.Confluence = { createPanel: window.createPanel };
     ] },
     { name: 'Hits', open: true, rows: [
       { type: 'custom', build: specRow },
+      sl('snd_vel', 'Hit strength', 0, 2, 0.01, 1, (v) => (v < 0.005 ? 'All full' : pct(v)), 'How much a hit\u2019s loudness sets how strongly it plays: kicks on knobs, triggers, and the glitch layers on Hits. All full: every hit the same. 100%: a hit 12 dB under the loudest lately plays at a tenth. 200%: 6 dB, so small differences show more.', { lfo: false }),
     ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [
       { type: 'sub', text: name },
       sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false }),
@@ -7967,13 +7992,13 @@ window.Confluence = { createPanel: window.createPanel };
     if (opt.isPaused) isPaused = opt.isPaused;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), load: (f) => take(f, true), play, stop };
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
     if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });
     if (C.render && C.render.action) {                   // a render plays back what the take heard
       C.render.action('snd', (p, a) => { if (!Array.isArray(a)) return; S.replay = true; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = a; });
-      C.render.action('snd-hit', (p, ev) => { S.replay = true; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = 1; try { panel.trigger(ev); } catch (e) {} });
+      C.render.action('snd-hit', (p, ev) => { S.replay = true; let sg = 1; if (Array.isArray(ev)) [ev, sg] = ev; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} });
     }
     if (!RENDERING) {
       restore();

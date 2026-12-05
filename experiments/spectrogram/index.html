@@ -1650,7 +1650,7 @@ function colFlashSpawn(gain) {
   }
   CF.slots[slot] = { idx: Math.floor(Math.random() * n), t0: S.real, gain, seed: (S.seedB || S.seedA)[3], e: gain };
 }
-function colFlashKick() { for (let i = 0; i < Math.round(P.sflashkick); i++) colFlashSpawn(P.sflashgain * P.khits); }
+function colFlashKick() { for (let i = 0; i < Math.round(P.sflashkick); i++) colFlashSpawn(P.sflashgain * P.khits * S.kS); }
 function colFlashTick(dt) {
   if (P.scount > 0 && P.sflash > 0 && dt > 0) {
     let expect = dt * P.sflash * P.sflashprob * Math.round(P.scount);
@@ -1971,6 +1971,7 @@ const SOUND_TAB = { id: 'sound', name: 'Sound', groups: [
     ch('ssrc', 'Listen to', 'gen', [['gen', 'Built-in sound'], ['file', 'Audio file']], 'Built-in sound: a silent, made-up track that plays in time with the tempo (kick, bass, clap, hats, notes, chord, sweeps). Audio file: a track you load or drop on the page; it plays out loud and loops.'),
     sl('svol', 'Volume', 0, 1, 0.01, 0.8, pct, 'How loud the audio file plays. It does not change the picture.', { lfo: false }),
     ch('skick', 'Kicks follow', 'tempo', [['tempo', 'The tempo'], ['sound', 'The bass']], 'The tempo: kicks land on the beat set in Time & motion. The bass: with an audio file playing, a kick fires whenever the low end hits.'),
+    sl('skvel', 'Hit strength', 0, 2, 0.01, 1, (v) => (v < 0.005 ? 'All full' : pct(v)), 'Kicks from the bass: how much a hit\u2019s size sets how strong the kick is (its jump, hits, the glitch). All full: every kick the same. 200%: small differences show more.', { lfo: false }),
     SOUND_FILE_ROW,
   ] },
   { name: 'Hearing', rows: [
@@ -2473,6 +2474,7 @@ const mzNetW = (v) => { const q = gfxMask(v); return v.glon === 'on' && q.mzpan 
 // sound
 showIf(['ssrc', 'spick', 'sgain', 'sgate', 'stilt', 'ssmooth', 'slay', 'sheightS', 'ssharp', 'skeep', 'swarp', 'sdir', 'shist', 'snow', 'sfut', 'svoice', 'svspray', 'ers', 'erspan', 'erflat', 'erlife'], sonW);
 showIf(['skick', 'sauto'], (v) => sonW(v) && v.ssrc === 'file');
+showIf(['skvel'], (v) => sonW(v) && v.ssrc === 'file' && v.skick === 'sound');
 showIf(['gdrum', 'gbass', 'gmel', 'gpad', 'gsweep'], (v) => sonW(v) && (v.ssrc !== 'file' || !SND.buf));   // Audio file with no file loaded plays the built-in sound
 showIf(['fmr', 'fmarc'], (v) => v.form === 'ring' || v.form === 'tunnel');
 showIf(['fmscale'], (v) => v.form === 'ring' || v.form === 'curtain');
@@ -2720,7 +2722,7 @@ panel.on('preset', (name) => { const pr = PRESETS.find((x) => x.name === name); 
 const S = {
   roll: 0, landT: 0, mClock: 0, fClock: 0, flowC: 0, pfRate: 0, colFlowC: 0, cfRate: 0, stkFlowC: 0, sfRate: 0, flyZ: 0, flyRate: 0, kickLog: [], real: 0, hist: [], kickM: null, prevKickM: null, kickF: null, prevKickF: null, lwO: [0, 0], lwP: [0, 0], frame: 0, paused: false,
   seedA: newSeed(), seedB: null, morphT: 0, oldSpike: null,
-  kN: null, kicks: 0, kAge: 99, jT: 99, shake: [0, 0],
+  kN: null, kicks: 0, kS: 1, kAge: 99, jT: 99, shake: [0, 0],
   yaw: 0, pitch: 0, zoom: 1, ripO: [0, 0], lastYaw: 0, lastPitch: 0, adSwap: false,
 };
 
@@ -2745,16 +2747,17 @@ function grow() {
     S.seedB = s; S.morphT = 0; S.oldSpike = S.seedA[3];
   }
 }
-function kick(manual) {
-  panel.trigger('kick');
-  S.kAge = 0; S.jT = 0; S.kicks++;
+function kick(manual, sg) {                 // sg: how strong (a kick from the sound: how loud it was), 0..1
+  sg = sg == null ? 1 : sg;
+  panel.trigger('kick', sg);
+  S.kAge = 0; S.jT = 0; S.kicks++; S.kS = sg;
   if (P.trk === 'on') for (const t of TR.tracks) if (Math.random() < P.tkick) t.release = true;
   S.prevKickM = S.kickM; S.kickM = S.mClock; S.prevKickF = S.kickF; S.kickF = S.fClock; S.lwP = S.lwO;
   { const w = P.lfwhere, ex = EXT[0], ez = EXT[1];
     S.lwO = w === 'centre' ? [0, -ez * 0.2] : w === 'near' ? [0, ez * 0.9] : w === 'far' ? [0, -ez * 0.9] : [(Math.random() * 2 - 1) * ex * 0.8, (Math.random() * 2 - 1) * ez * 0.6]; }
   S.ripO = P.wripwhere === 'centre' ? [0, -EXT[1] * 0.2] : [(Math.random() * 2 - 1) * EXT[0] * 0.8, (Math.random() * 2 - 1) * EXT[1] * 0.6];
   colFlashKick();
-  if (KG().kick) KG().kick();                                   // the kit's glitch: a burst of cuts, a mosh and the grid, as their settings say
+  if (KG().kick) KG().kick(sg);                                   // the kit's glitch: a burst of cuts, a mosh and the grid, as their settings say
   camCutKick();
   S.kickLog.unshift({ t: S.real, o: S.ripO }); if (S.kickLog.length > 4) S.kickLog.length = 4;
   const a = Math.random() * Math.PI * 2; S.shake = [Math.cos(a), Math.sin(a)];
@@ -3002,8 +3005,11 @@ function soundFrame(dt, beats) {
   // kicks from the sound: a sudden rise in the bass
   SND.bassAvg += (bass - SND.bassAvg) * Math.min(1, dt * 3);
   if (live && bass > SND.bassAvg * 1.3 + 0.06 && bass > SND.bass + 0.02 && S.real - SND.lastOnset > 0.22) {   // a hit in the low end
-    SND.lastOnset = S.real; panel.trigger('hit');
-    if (P.skick === 'sound' && P.kmode === 'on' && !reduceMotion) kick();
+    // how strong: this rise against the biggest rise lately (that ceiling sinks a little each second); Sound › Hit strength says how much it counts
+    const rise = bass - SND.bassAvg; SND.kTop = Math.max(rise, (SND.kTop || rise) * Math.exp(-0.25 * Math.max(0, S.real - SND.lastOnset)));
+    const amt = P.skvel == null ? 1 : +P.skvel, sg = amt > 0 ? Math.max(0.1, Math.min(1, 1 - (1 - rise / Math.max(1e-4, SND.kTop)) * amt * 1.5)) : 1;
+    SND.lastOnset = S.real; panel.trigger('hit', sg);
+    if (P.skick === 'sound' && P.kmode === 'on' && !reduceMotion) kick(false, sg);
   }
   SND.bass = bass;
   // write the rows the now line has passed over since last frame
@@ -3088,10 +3094,10 @@ function frame(now) {
     if (P.ktime === 'jump') {
       const T = Math.max(0.02, P.kmove), t0 = S.jT; S.jT += dt;
       const e = ease(P.kease, S.jT / T) - ease(P.kease, t0 / T);
-      adv = dt * P.krest + P.ktravel * e;
-      mAdv = dt * P.krest + P.kmleap * e;
+      adv = dt * P.krest + P.ktravel * e * S.kS;
+      mAdv = dt * P.krest + P.kmleap * e * S.kS;
     } else if (P.ktime === 'surge') {
-      const k = Math.exp(-S.kAge / Math.max(0.05, P.kdecay));
+      const k = Math.exp(-S.kAge / Math.max(0.05, P.kdecay)) * S.kS;
       adv = dt * (1 + (P.ktravel / 2) * k);
       mAdv = dt * (1 + (P.kmleap / 2) * k);
     }
@@ -3105,7 +3111,7 @@ function frame(now) {
   S.fClock += dt * P.mspeed;
   colFlashTick(dt);                                   // the steady clock free ripples and scans run on
   { // the peak flow's own clock: its speed is built in, so changing speed or a kick surge never makes the streams jump
-    const eL = S.kAge < 0 ? 0 : smooth01(S.kAge / Math.max(0.03, P.kattack)) * Math.exp(-Math.max(0, S.kAge - P.kattack) / Math.max(0.05, P.kdecay)) * P.khits;
+    const eL = S.kAge < 0 ? 0 : smooth01(S.kAge / Math.max(0.03, P.kattack)) * Math.exp(-Math.max(0, S.kAge - P.kattack) / Math.max(0.05, P.kdecay)) * P.khits * S.kS;
     const jr = dt > 0 ? mAdv / dt * P.mspeed : 0;             // the jumps clock's pace this frame
     S.pfRate = P.pkfspeed * (P.pkfclock === 'land' ? jr : P.mspeed) * (1 + P.pkfkick * eL);
     S.flowC += dt * S.pfRate;
@@ -3132,7 +3138,7 @@ function frame(now) {
     if (S.morphT >= P.kmorph) { S.seedA = S.seedB; S.seedB = null; S.oldSpike = null; }
   }
   const mix = S.seedB ? ease('smooth', S.morphT / P.kmorph) : 0;
-  const env = Math.exp(-S.kAge / Math.max(0.05, P.kdecay)) * P.khits;   // every kick hit scales with Kick hits (Time & motion → Clock)
+  const env = Math.exp(-S.kAge / Math.max(0.05, P.kdecay)) * P.khits * S.kS;   // every kick hit scales with Kick hits (Time & motion → Clock)
 
   /* ---- camera ---- */
   camCutTick(S.paused ? 0 : rawDt, beats);
@@ -3190,7 +3196,7 @@ function frame(now) {
     const T = {
       first: k === 0, w: wts[k] / wSum, tint,
       landT: hs ? hs.landT : S.landT - adv * back, mClock: hs ? hs.mClock : S.mClock - mStep * back, kAge,
-      env: kAge < 0 ? 0 : Math.exp(-kAge / Math.max(0.05, P.kdecay)) * P.khits,
+      env: kAge < 0 ? 0 : Math.exp(-kAge / Math.max(0.05, P.kdecay)) * P.khits * S.kS,
       mix: S.seedB ? ease('smooth', ((hs ? Math.max(0, hs.morphT) : S.morphT - dt * back)) / P.kmorph) : 0,
       fClock: hs ? hs.fClock : S.fClock - dt * P.mspeed * back,
       flowC: hs ? hs.flowC : S.flowC - dt * S.pfRate * back,
@@ -3198,7 +3204,7 @@ function frame(now) {
       stkFlowC: hs ? hs.stkFlowC : S.stkFlowC - dt * S.sfRate * back,
       flyZ: hs ? hs.flyZ : S.flyZ - dt * S.flyRate * back,
       // surges that move the land rise smoothly to their peak instead of snapping up, then settle
-      envL: kAge < 0 ? 0 : smooth01(kAge / Math.max(0.03, P.kattack)) * Math.exp(-Math.max(0, kAge - P.kattack) / Math.max(0.05, P.kdecay)) * P.khits,
+      envL: kAge < 0 ? 0 : smooth01(kAge / Math.max(0.03, P.kattack)) * Math.exp(-Math.max(0, kAge - P.kattack) / Math.max(0.05, P.kdecay)) * P.khits * S.kS,
     };
     const breath = (P.pkrclock === 'land' ? T.mClock : T.fClock) * 0.5 * P.pkrrate;
     // every feature that moves on its own picks its clock: steady, or jumping with the kicks
@@ -3263,7 +3269,7 @@ function frame(now) {
     const tS = hs ? S.real - expW * (1 - u) : S.real - dt * back;          // this sample's moment
     const fS = hs ? hs.fClock : S.fClock - dt * P.mspeed * back;
     const bS = beats - (S.real - tS) * P.__tempo / 60;
-    const ripK = (P.wripon === 'on' ? 'kick' : P.wripon) === 'kick' ? P.khits : 1;
+    const ripK = (P.wripon === 'on' ? 'kick' : P.wripon) === 'kick' ? P.khits * S.kS : 1;
     /* the rings and bands at a given moment (now, or a frame ago for the motion smear) */
     const wavesAt = (tS, fS, bS) => {
       const rings = [], bands = [];
@@ -3368,8 +3374,8 @@ function frame(now) {
     { const a = P.mddir * D2R; gl.uniform4f(pr.u.uMd, Math.sin(a), -Math.cos(a), P.mdvar, P.mdwander); }   // 0° blows away from you, 90° to the right
     gl.uniform4f(pr.u.uMg, P.mdgust, P.mdgustrate, P.mdgustroll, P.mdheight);
     { const k0 = P.mdclock === 'steady' ? S.kickF : S.kickM, ka = k0 != null ? sandC - k0 : -1;
-      gl.uniform4f(pr.u.uMg2, P.mdgustkick * P.khits, ka, P.mdgustlen, 0); }
-    gl.uniform4f(pr.u.uM2, P.mscat, P.mscatdist * P.khits, P.mscatout, P.mscat > 0 && kicked ? T.kAge : -1);
+      gl.uniform4f(pr.u.uMg2, P.mdgustkick * P.khits * S.kS, ka, P.mdgustlen, 0); }
+    gl.uniform4f(pr.u.uM2, P.mscat, P.mscatdist * P.khits * S.kS, P.mscatout, P.mscat > 0 && kicked ? T.kAge : -1);
     gl.uniform4f(pr.u.uM3, P.mscatspring, P.mscatup, S.kicks, S.seedA[0]);
     gl.uniform4f(pr.u.uStk, P.stk, P.stkh, P.stkthr, P.stkedge);
     gl.uniform4f(pr.u.uPF, P.pkh > 0 ? P.pkf : 0, P.pkflen, P.pkfdir === 'up' ? 1 : P.pkfdir === 'down' ? -1 : 0, T.flowC);

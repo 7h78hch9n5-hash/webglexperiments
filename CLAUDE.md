@@ -144,6 +144,13 @@ The README explains the project for humans; this file is the working context.
     Hits are read from three filtered copies of the audio in 10 ms slices (not once a frame), so slow pages miss none.
     Checked against made-up beats (scratch tests), not real music.
     An LFO turned to Follows: Sound switches on, and a knob in the top half of its range follows (and kicks) downward.
+    Hit strength (2026-12-05): a sound hit waits for its peak (30 ms at most) and fires with a strength 0..1, how far that peak is
+    under the band's loudest lately (Sound › Hits › Hit strength snd_vel: 100% = 12 dB under plays at 0.1, 0 = all full).
+    panel.trigger(ev, strength) ([gallery] in bundle.js, NOT yet synced to the design system artifact): kicks jump that share,
+    reactions get it as their 2nd argument (and api.strength). The chain's Hits scale their level by it (hitS); moshes (DM.s),
+    the grid's surge (GS.kS). Pages' own reactions use it (Voids II kick/shock/burst/ripple/bolt, Plasma surge, Particle ripple);
+    Spectrogram's bass kicks have their own strength (rise vs the biggest rise lately, Sound › Hit strength skvel) scaling Kick hits.
+    Load file keeps its <input> in the page until a file comes (a detached one could lose the file).
   - The floating bar (2026-12-02, [dock] in bundle.js/.css) sits top left: Gallery link and version menu (gallery.js `nav`,
     reads experiments.json), readout, Pause, Record, Canvas, then Macros and Pads switches (keys M, P unless the page uses
     them). Bar items without an icon (words) are pads: a square grid over the picture, bottom centre, with the macro knobs

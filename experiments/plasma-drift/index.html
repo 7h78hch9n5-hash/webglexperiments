@@ -46,7 +46,7 @@ const PRESETS = [
 let paused = false, seed = 0, ripple = 0;
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 function newSeed() { seed = Math.random() * 100; }
-function surge() { ripple = 1; panel.trigger('surge'); }
+function surge(a, s) { ripple = Math.max(ripple, s == null || typeof s !== 'number' ? 1 : s); panel.trigger('surge'); }   // s: how strong (a sound hit: how loud)
 
 const panel = Confluence.createPanel({
   grid: true,                       // the kit adds Spectrogram's Grid repeater (its own tab, and Grid on the bar)

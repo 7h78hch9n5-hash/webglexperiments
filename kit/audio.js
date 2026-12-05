@@ -48,7 +48,7 @@
     name: '', url: '', el: null, ctx: null, src: null, gain: null, an: null, buf: null,
     want: false,                                         // the person pressed Play (pause of the page stops it for a while)
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
-    peak: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
+    peak: {}, top: {}, pend: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, str: {}, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
   };
   const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
   let panel = null, P = null, isPaused = () => false;
@@ -127,13 +127,18 @@
   function seek(f) { if (S.el && isFinite(S.el.duration)) { S.el.currentTime = Math.max(0, Math.min(1, f)) * S.el.duration; S.at = -1; ui(); } }
   function toggle() { if (playing()) stop(); else play(); }
   function pick() {
-    const i = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*';
-    i.addEventListener('change', () => { const f = i.files && i.files[0]; if (f) take(f, true); });
+    if (S.pick) S.pick.remove();
+    const i = S.pick = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.aif,.aiff,.webm';
+    i.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
+    D.body.appendChild(i);                               // kept in the page until a file comes (a lone input can be lost before it reports one)
+    let done = false;
+    const got = () => { if (done) return; const f = i.files && i.files[0]; if (!f) return; done = true; if (!take(f, true)) S.bad = f.name, ui(); };
+    i.addEventListener('change', got); i.addEventListener('input', got);
     i.click();
   }
   function take(f, start) {
     if (!f || !/^audio\//.test(f.type || '') && !/\.(mp3|wav|ogg|m4a|aac|flac|aiff?|webm)$/i.test(f.name || '')) return false;
-    attach(f); store(f);
+    S.bad = ''; attach(f); store(f);
     if (start) play();
     return true;
   }
@@ -197,12 +202,13 @@
       S.peak[id] = Math.max(dbv, pk - dt * 3);           // sinks 3 dB a second
       top = Math.max(S.peak[id], -70); floor = top - (range || 40);
     }
+    S.top[id] = top;
     const x = (dbv - floor) / (top - floor);
     return Math.max(0, Math.min(1, x * +P.snd_gain));
   }
   function listen(dt) {
     if (S.replay) return;                                // a render: the levels come from the take
-    if (!playing() || !S.an) { decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
+    if (!playing() || !S.an) { S.pend = {}; decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
     S.an.getFloatFrequencyData(S.buf);
     ['bass', 'mid', 'high', 'level'].forEach((b) => { S.lv[b] = norm(b, bandDb(BANDS[b][0], BANDS[b][1]), dt); });
     hits();
@@ -231,23 +237,35 @@
       let shown = 0;
       for (let k = 0; k < nb; k++) {
         let e = 0; for (let i = start + k * B, end = i + B; i < end; i++) e += hb.buf[i] * hb.buf[i];
-        const v = norm('h_' + h, 10 * Math.log10(e / B + 1e-12), 0.01, 24);
+        const dbv = 10 * Math.log10(e / B + 1e-12), v = norm('h_' + h, dbv, 0.01, 24);
         const tk = hc0 + (k + 1) * 0.01;
         const pv = S.prev[h] || [v, v, v]; S.prev[h] = [v, pv[0], pv[1]];
         if (v < thr - 0.1) S.arm[h] = true;
-        if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; fire(h, tk); }
+        const pd = S.pend[h];
+        if (pd) {                                        // a hit found: follow it up to its peak (30 ms at most), then fire, as strong as that peak
+          pd.n++;
+          if (dbv >= pd.db && pd.n < 3) pd.db = dbv; else { delete S.pend[h]; fire(h, pd.t, strength(h, pd.db)); }
+        } else if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; S.last[h] = tk; S.pend[h] = { t: tk, db: dbv, n: 0 }; }
         if (v > shown) shown = v;
       }
       S.hv[h] = shown;
     }
   }
+  /* a hit's strength: how far its peak is under the band's loudest lately. Hit strength 100%: 12 dB under is the weakest
+     (10%), 200%: 6 dB; 0: every hit full */
+  function strength(h, db) {
+    const amt = P.snd_vel == null ? 1 : +P.snd_vel, top = S.top['h_' + h];
+    if (!(amt > 0) || top == null) return 1;
+    return Math.max(0.1, Math.min(1, 1 - Math.max(0, top - db) * amt / 12));
+  }
   function decay(dt) { const k = Math.exp(-dt / 0.15); Object.keys(S.lv).forEach((b) => { S.lv[b] *= k; if (S.lv[b] < 1e-3) S.lv[b] = 0; }); }
   let clock = 0; const now = () => clock;
-  function fire(h, t) {
-    S.last[h] = t == null ? now() : t; S.hit[h] = 1; S.count[h] = (S.count[h] || 0) + 1;
+  function fire(h, t, sg) {
+    sg = sg == null ? 1 : Math.round(sg * 100) / 100;
+    S.last[h] = t == null ? now() : t; S.hit[h] = Math.max(0.25, sg); S.count[h] = (S.count[h] || 0) + 1; S.str[h] = sg;
     const ev = h === 'kick' ? 'snd-kick' : h === 'snare' ? 'snd-snare' : h === 'hat' ? 'snd-hat' : 'snd-loud';
-    if (C.render && C.render.recording) C.render.note('snd-hit', ev);
-    try { panel.trigger(ev); } catch (e) {}
+    if (C.render && C.render.recording) C.render.note('snd-hit', sg < 1 ? [ev, sg] : ev);
+    try { panel.trigger(ev, sg); } catch (e) {}
   }
 
   /* ------------------------------------------------ the panel */
@@ -304,6 +322,7 @@
     };
     S.ui = () => {
       name.textContent = RENDERING ? 'Rendering: the levels and hits come from the take.'
+        : !S.name && S.bad ? S.bad + ' isn\u2019t a sound file this browser can play. Try an mp3, wav or m4a.'
         : !S.name ? 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.'
         : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
         : S.name + (playing() ? ', playing' : ', stopped');
@@ -436,6 +455,7 @@
     ] },
     { name: 'Hits', open: true, rows: [
       { type: 'custom', build: specRow },
+      sl('snd_vel', 'Hit strength', 0, 2, 0.01, 1, (v) => (v < 0.005 ? 'All full' : pct(v)), 'How much a hit\u2019s loudness sets how strongly it plays: kicks on knobs, triggers, and the glitch layers on Hits. All full: every hit the same. 100%: a hit 12 dB under the loudest lately plays at a tenth. 200%: 6 dB, so small differences show more.', { lfo: false }),
     ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [
       { type: 'sub', text: name },
       sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false }),
@@ -465,13 +485,13 @@
     if (opt.isPaused) isPaused = opt.isPaused;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), load: (f) => take(f, true), play, stop };
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
     if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });
     if (C.render && C.render.action) {                   // a render plays back what the take heard
       C.render.action('snd', (p, a) => { if (!Array.isArray(a)) return; S.replay = true; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = a; });
-      C.render.action('snd-hit', (p, ev) => { S.replay = true; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = 1; try { panel.trigger(ev); } catch (e) {} });
+      C.render.action('snd-hit', (p, ev) => { S.replay = true; let sg = 1; if (Array.isArray(ev)) [ev, sg] = ev; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} });
     }
     if (!RENDERING) {
       restore();
