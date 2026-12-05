@@ -151,6 +151,10 @@ The README explains the project for humans; this file is the working context.
     the grid's surge (GS.kS). Pages' own reactions use it (Voids II kick/shock/burst/ripple/bolt, Plasma surge, Particle ripple);
     Spectrogram's bass kicks have their own strength (rise vs the biggest rise lately, Sound › Hit strength skvel) scaling Kick hits.
     Load file keeps its <input> in the page until a file comes (a detached one could lose the file).
+    Triggers shown on knobs (2026-12-05, [gallery] in bundle.js/.css, not yet in the design system): a knob with a kick gets class
+    ctl-kickon (--ka/--kan: its amount, --kf: its last hit fading, kickShow). Slider: a dashed line over the bar from the set value
+    as far as a hit throws it (.ctl-skick), the fill follows the live value; circle: a dashed ring at the size a hit reaches; line:
+    a dashed line at the angle; number: a dashed dash. LFO stays the solid line under the bar / solid ring; both can show.
   - The floating bar (2026-12-02, [dock] in bundle.js/.css) sits top left: Gallery link and version menu (gallery.js `nav`,
     reads experiments.json), readout, Pause, Record, Canvas, then Macros and Pads switches (keys M, P unless the page uses
     them). Bar items without an icon (words) are pads: a square grid over the picture, bottom centre, with the macro knobs

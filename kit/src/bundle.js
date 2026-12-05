@@ -527,7 +527,7 @@ function createPanel(spec) {
         '<input type="range" aria-label="' + name + '" min="' + o.min + '" max="' + o.max + '" step="' + st + '">' +
       '</div>' + klabel(o) +
       (o.lfo ? '<button class="ctl-sbadge" title="LFO: click to edit, right-click to turn on or off" aria-label="LFO for ' + name + '">' + WAVE_SM + '<span></span></button>' : '') +
-      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
+      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-skick"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
     const knob = cell.querySelector('.ctl-knob'), inp = cell.querySelector('input'), out = cell.querySelector('.ctl-kval'), fill = cell.querySelector('.ctl-kfill');
     /* the arc shows the value you set (an LFO's movement is the amber stroke). A knob with a neutral point draws from there outward;
        an endless knob shows only a short stroke, pointing the way of the angle */
@@ -994,26 +994,37 @@ function createPanel(spec) {
     if (on) { const t = r.fmt(outNow[k]); if (r.out.textContent !== t) r.out.textContent = t; r.qsLv = 1; }
     else if (r.qsLv) { r.qsLv = 0; if (r.paint) r.paint(); }
   }
+  /* [gallery] a trigger (kick) on a knob: how far a hit throws it (a share of the range), and how lit it is now (its last hit fading) */
+  function kickShow(k, c) {
+    const st = KS[k], amt = c.kamt == null ? .25 : c.kamt;
+    const x = st ? Math.max(0, 1 - st.age / Math.max(.02, c.ktime || .4)) : 0;
+    return { amt, lit: x * x * (st && st.amp != null ? st.amp : 1) };
+  }
   function drawMarks() {
     for (const k in rows) {
       const r = rows[k];
       if (!r.mark) continue;
+      const kc = lfos[k] && lfos[k].kev && defs[k] ? lfos[k] : null;   // [gallery] a trigger moves it
+      if (r.cell) {
+        r.cell.classList.toggle('ctl-kickon', !!kc);
+        if (kc) { const ks = kickShow(k, kc); r.cell.style.setProperty('--ka', (ks.amt * 100).toFixed(2) + '%'); r.cell.style.setProperty('--kan', ks.amt.toFixed(4)); r.cell.style.setProperty('--kf', ks.lit.toFixed(3)); }
+      }
       if (r.cell && r.cell.classList.contains('ctl-slide')) {               // [surface] a slider shows the LFO's reach as a band
         const c = lfos[k], d = defs[k], on = lfoOn(k) && c && c.on && d, sp = d ? d.max - d.min : 1;
         r.cell.classList.toggle('ctl-lfoon', !!on);
-        if (QS) qsLive(r, k, !!on && k in outNow);
+        if (QS) qsLive(r, k, !!(on || kc) && k in outNow);
+        if ((on || kc) && k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
         if (on) {
           const pol = c.pol || 'bi', m = c.depth * 100;
           r.cell.style.setProperty('--m0', (pol === 'up' ? 0 : -m) + '%'); r.cell.style.setProperty('--m1', (pol === 'down' ? 0 : m) + '%');
-          if (k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
           const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
           const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
         }
-      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO
-        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow);
+      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO (and a trigger: [gallery])
+        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow), live = on || !!(kc && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
-        if (on) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
-        qsLive(r, k, on);
+        if (live) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        qsLive(r, k, live);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));

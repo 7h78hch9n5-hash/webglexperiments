@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 5b419f69d6). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build ec706292f6). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1304,6 +1304,24 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-snow { left: var(--p); top: 2px; height: 14px; width: 2px; background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), #000 50%); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sband { top: 15px; height: 2px; opacity: .6; }
+/* [gallery] a trigger you can see. LFO = a solid line under the bar (its reach), trigger = a dashed line over it (how far a hit
+   throws it, from the set value), lit up on each hit and fading as the hit eases back. Circle: a dashed ring at the size a hit
+   reaches; line: a faint dashed line at the angle it reaches. The mark itself follows the live value either way */
+.ctl-strack .ctl-skick { display: none; }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-kickon .ctl-sfill { left: 0; width: var(--q, var(--p)); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-kickon .ctl-snow { display: block; left: var(--p); top: 2px; height: 14px; width: 2px; background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), #000 50%); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-kickon .ctl-skick { display: block; top: 1px; height: 2px; border-radius: 0;
+  left: clamp(0%, calc(var(--p) + min(0%, var(--ka, 0%))), 100%); right: calc(100% - clamp(0%, calc(var(--p) + max(0%, var(--ka, 0%))), 100%));
+  background: repeating-linear-gradient(90deg, var(--th-ink) 0 3px, transparent 3px 5px); opacity: calc(.35 + .65 * var(--kf, 0)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { width: calc(6px + 40px * var(--lv, var(--pv, 0))); }
+.ctl-panel.qs .ctl-kickon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { transform: rotate(calc(var(--lv, var(--pv, 0)) * -90deg)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="circle"]:not(.ctl-slide)::before { content: ''; position: absolute; left: 50%; top: 26px; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+  width: calc(6px + 40px * clamp(0, calc(var(--pv, 0) + var(--kan, 0)), 1)); transform: translate(-50%, -50%);
+  border: 1.5px dashed var(--th-ink); opacity: calc(.3 + .7 * var(--kf, 0)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="line"]:not(.ctl-slide)::before { content: ''; position: absolute; left: 50%; top: 26px; width: 34px; height: 0; margin-left: -17px; pointer-events: none;
+  border-top: 2px dashed var(--th-ink); transform: rotate(calc(clamp(0, calc(var(--pv, 0) + var(--kan, 0)), 1) * -90deg)); opacity: calc(.25 + .75 * var(--kf, 0)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="value"]:not(.ctl-slide)::before { content: ''; position: absolute; left: 50%; top: 44px; width: 18px; height: 0; margin-left: -9px; pointer-events: none;
+  border-top: 2px dashed var(--th-ink); opacity: calc(.25 + .75 * var(--kf, 0)); }
 /* [quiet] the LFO editor: no card, a line in the LFO colour at its left. Choices first, as a value over its name (underlined:
    click to change); every number below as a name, a short bar and the value; the wave last */
 .ctl-panel.qs .ctl-lfo-ed { background: none; border: 0; border-left: 2px solid var(--th-lfo); border-radius: 0; padding: 6px 0 8px 14px; margin: 6px 0 14px; box-shadow: none; }
