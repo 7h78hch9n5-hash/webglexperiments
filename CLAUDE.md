@@ -101,6 +101,10 @@ The README explains the project for humans; this file is the working context.
     Where also has 'swap' (Alternate: frame, outside, frame... by altN, a count of make() calls). Outside shows gx_gloutside
     as/zoom/mirror/flip/tile/away/mix (outUV, Q[31]; gx_gloutzoom, gx_glouttiles in Q[30].w). Edge width 0 = no edge; Slices, up to 0 = none.
     No frame gx_glnoframe: the chance a cut has no frame (make() zeroes hw, hh, edge, slices; the whole picture is the outside).
+    Frame Moves (gx_glmove cut/slide/land/fly/mix, gx_glmovet, gx_glmoveover): frameAt() eases cx, cy, hw, hh, turn from S.last (Slide), x1.9 (Land)
+    or off the picture (Fly in, side c.mvs) over Move time on S.clock; torn slices travel with it; S.fr = the frame as drawn this frame.
+    Mosaic where gx_mzwhere / Panels where gx_mzpanwhere (FS_MZ gets a copy of frameSd on uF[3] from Glitch.state.fr, uW), Panels move
+    gx_mzmove cut/wipe/land/fly/mix + gx_mzmovet, gx_mzstagger, gx_mzmoveover (panAt in mzPass, on performance.now).
     [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
     of the Glitch tab (and lose the Effects switches group). Stages Datamosh / Grid / Glitch, dragged into any order (gx_chain);
     the Glitch stage holds the glitch effects added from the library (Add effect, families FAMS), drawn in one go in GFX order.

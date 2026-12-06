@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 91ba6e6316). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 89c92baae1). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5004,8 +5004,8 @@ window.Confluence = { createPanel: window.createPanel };
     ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip', 'gx_glstipwhere']],
     ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain', 'gx_glgrainwhere']],
     ['letterbox', 'Letterbox', { gx_glbox: 0 }, ['gx_glbox']],
-    ['mosaic', 'Mosaic', { gx_mzmos: 0 }, ['gx_mzmos', 'gx_mzcover', 'gx_mzsub', 'gx_mzdepth', 'gx_mzsplit', 'gx_mzsubdir', 'gx_mzout', 'gx_mzlift']],
-    ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim']],
+    ['mosaic', 'Mosaic', { gx_mzmos: 0 }, ['gx_mzmos', 'gx_mzcover', 'gx_mzsub', 'gx_mzdepth', 'gx_mzsplit', 'gx_mzsubdir', 'gx_mzout', 'gx_mzlift', 'gx_mzwhere']],
+    ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim', 'gx_mzpanwhere', 'gx_mzmove', 'gx_mzmovet', 'gx_mzstagger', 'gx_mzmoveover']],
     ['pnet', 'Panel network', { gx_mznet: 0 }, ['gx_mznet', 'gx_mzlk', 'gx_mzoff']],
   ];
   const gfxKey = (id) => 'gx_fx_' + id;
@@ -5440,6 +5440,8 @@ window.Confluence = { createPanel: window.createPanel };
   uniform vec4 uNd[24];
   uniform vec4 uN2;  // nodes
   uniform vec3 uTc; uniform vec3 uIce;
+  uniform vec4 uF[3];   // [gallery] the glitch frame as drawn: centre, half size; shape, turn, arm width; bars, gap, flat
+  uniform vec4 uW;      // [gallery] where: mosaic, panels (0 everywhere, 1 in the frame, 2 outside)
   out vec4 o;
   float h1(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
   // the mean of the picture over a rectangle (uv), from the picture's own smaller copies
@@ -5451,6 +5453,26 @@ window.Confluence = { createPanel: window.createPanel };
   }
   float lumOf(vec2 a,vec2 b){ vec2 sz=(b-a)*uRes; return dot(textureLod(uTex,(a+b)*0.5,max(0.,log2(max(sz.x,sz.y)))).rgb,vec3(0.3,0.6,0.1)); }
   float edgePx(vec2 uv,vec2 a,vec2 b){ vec2 d=min(uv-a,b-uv)*uRes; return min(d.x,d.y); }
+  float sdB(vec2 p, vec2 b){ vec2 q=abs(p)-b; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.); }
+  // [gallery] the frame's shape, as a distance in pixels (< 0 inside). uF[1]: shape (0 rectangle, 1 circle, 2 pill across, 3 pill upright, 4 cross), turn, cross arm width, only the slices
+  // uF[2]: rectangle split into bars, gap, bars lying flat, -
+  float frameSd(vec2 iuv, vec2 ctr, vec2 hs){
+  vec2 PX=vec2(uRes.x,uRes.y), p=(iuv-ctr)*PX, b=hs*PX; float sh=uF[1].x;
+  if(sh<0.5){
+    float n=max(floor(uF[2].x+0.5),1.); if(n<1.5) return sdB(p,b);
+    bool up=uF[2].z<0.5; float L=up?b.x:b.y, f=((up?p.x:p.y)+L)/(2.*L);
+    float w=1./(n+(n-1.)*uF[2].y), per=w*(1.+uF[2].y), i=clamp(floor(f/per),0.,n-1.), d=1e9;
+    for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
+    return d;
+  }
+  if(sh<1.5) return length(p)-min(b.x,b.y);
+  if(sh<2.5){ float r=min(b.x,b.y); return sdB(p,vec2(max(b.x,b.y)-r,0.))-r; }
+  if(sh<3.5){ float r=min(b.x,b.y); return sdB(p,vec2(0.,max(b.x,b.y)-r))-r; }
+  float a=uF[1].y, cs=cos(a), sn=sin(a); vec2 q=vec2(cs*p.x+sn*p.y,-sn*p.x+cs*p.y); float t=uF[1].z*min(b.x,b.y);
+  return min(sdB(q,vec2(b.x,t)),sdB(q,vec2(t,b.y)));
+  }
+  bool inFrame(vec2 uv){ return uF[0].z>0.&&uF[0].w>0.&&frameSd(uv,uF[0].xy,uF[0].zw)<0.; }
+  float whereOk(float m, bool fin){ return m<0.5?1.:((m<1.5)==fin?1.:0.); }
   void main(){
     vec2 uv=gl_FragCoord.xy/uRes, px=gl_FragCoord.xy;
     vec3 col=texture(uTex,uv).rgb;
@@ -5459,7 +5481,8 @@ window.Confluence = { createPanel: window.createPanel };
     for(int j=1;j<48;j++){ if(j>=R) break; if(uv.y>=uGY[j]) rj=j; }
     vec2 a=vec2(uGX[ci],uGY[rj]), b=vec2(uGX[ci+1],uGY[rj+1]);
     float gridLine=1.-smoothstep(0.4,1.3,edgePx(uv,a,b));
-    if(uM.x>0.5){
+    bool fin=inFrame(uv);
+    if(uM.x>0.5&&whereOk(uW.x,fin)>0.5){
       float id=float(ci)*57.+float(rj)*131.+1.;
       float l0=lumOf(a,b), w0=mix(1.,2.*smoothstep(0.02,0.3,l0),uA.w);
       if(uM.y>0.995||h1(vec3(id,91.,uA.z))<uM.y*w0){
@@ -5487,7 +5510,7 @@ window.Confluence = { createPanel: window.createPanel };
     }
     col+=vec3(0.22)*gridLine*uP.w;
     int np=int(uP.x+0.5);
-    if(np>0){
+    if(np>0&&whereOk(uW.y,fin)>0.5){
       float inP=0.;
       for(int k=0;k<24;k++){ if(k>=np) break; vec4 r=uPan[k]; if(uv.x>=r.x&&uv.y>=r.y&&uv.x<r.z&&uv.y<r.w) inP=1.; }
       vec3 neg=(1.-clamp(col,0.,1.))*mix(vec3(1.),uIce,0.3);
@@ -5675,10 +5698,27 @@ window.Confluence = { createPanel: window.createPanel };
       c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'swap' ? (altN % 2 ? [1, 0] : [0, 1]) : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
       const WH = (k) => { const v = P[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (altN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };   // [gallery] Where
       c.wh = ['gx_glhslwhere', 'gx_glwarpwhere', 'gx_glblockswhere', 'gx_glstipwhere', 'gx_glgrainwhere', 'gx_glsmearwhere', 'gx_glrbwhere'].reduce((n, k, i) => n + WH(k) * Math.pow(3, i), 0);
+      const MVF = { cut: 0, slide: 1, land: 2, fly: 3 };                // [gallery] how the frame gets to its place (drawn last: older cuts keep their draws)
+      c.mvk = P.gx_glmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVF[P.gx_glmove] || 0);
+      c.mvs = Math.floor(R() * 4);
       return c;
+    }
+    // [gallery] the frame on its way: from the last frame shown (Slide), from bigger (Land) or from off the picture (Fly in), eased over Move time
+    function frEase(k, ov) { if (ov <= 0) return 1 - Math.pow(1 - k, 3); const s = ov * 2.5, q = k - 1; return 1 + (s + 1) * q * q * q + s * q * q; }
+    function frameAt(c, P) {
+      const to = [c.cx, c.cy, c.hw, c.hh, c.turn || 0];
+      const T = Math.max(0.02, +P.gx_glmovet || 0.3), k = (S.clock - (c.t0 || 0)) / T;
+      if (!c.mvk || c.noframe || k >= 1) return to;
+      const e = frEase(Math.max(0, k), +P.gx_glmoveover || 0);
+      let f;
+      if (c.mvk === 1) f = c.from && c.from[2] > 0 ? c.from : [c.cx, c.cy, 0, 0, to[4]];
+      else if (c.mvk === 2) f = [c.cx, c.cy, c.hw * 1.9, c.hh * 1.9, to[4] + 0.35];
+      else { const sd = c.mvs || 0; f = [sd === 0 ? -c.hw - 0.02 : sd === 1 ? 1 + c.hw + 0.02 : c.cx, sd === 2 ? -c.hh - 0.02 : sd === 3 ? 1 + c.hh + 0.02 : c.cy, c.hw, c.hh, to[4]]; }
+      return to.map((v, i) => f[i] + (v - f[i]) * e);
     }
     function frame(P, rawDt, beats, w, h, PR, paused) {
       P = gfxMask(P);
+      S.fr = null;                                                      // [gallery] the frame as drawn this frame (Mosaic's Where reads it)
       if (P.gx_glon !== 'on' && !G.active()) { S.idx = null; return null; }   // [gallery] or while a pad, key or burst plays
       const dt = paused ? 0 : Math.min(rawDt, 0.25); S.clock += dt; S.beats = beats;
       const I = S.I = intensity(P, beats), PI = scaled(P, I);
@@ -5709,12 +5749,14 @@ window.Confluence = { createPanel: window.createPanel };
           if (!was && bright(c)) S.lastFlash = S.clock;
         }
         S.cut = c; grab = c.grab; S.force = false; G.cutMade();
+        c.t0 = S.clock; c.from = S.last ? S.last.slice(0, 5) : null;   // [gallery] where its move starts
       }
       if (!S.cut) return null;                                         // [gallery] nothing cut yet
       const c = S.cut, u = S.u, deep = hexRGB(P.gx_gldeep), blue = hexRGB(P.gx_glblue), ice = hexRGB(P.gx_glice), ec = hexRGB(P.gx_gledgecol);
       const safe = P.gx_glsafe === 'on' || reduceMotion;
+      const FR = frameAt(c, P);                                         // [gallery] the frame where it is now
       u.fill(0);
-      u.set([c.cx, c.cy, c.hw, c.hh, c.in, c.out, (P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
+      u.set([FR[0], FR[1], FR[2], FR[3], c.in, c.out, (P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
         c.b0[0], c.b0[1], c.row, c.where, Math.max(1, P.gx_glcolmin * PR), Math.max(P.gx_glcolmin + 1, P.gx_glcolmax) * PR, c.seed, P.gx_glbarbright,
         ...c.lines, w, h, P.gx_glbox * h, 0, c.shift[0], c.shift[1], c.slices.length, 0,
         deep[0], deep[1], deep[2], P.gx_glcrush, blue[0], blue[1], blue[2], P.gx_glneg, ice[0], ice[1], ice[2], S.clock,
@@ -5722,13 +5764,15 @@ window.Confluence = { createPanel: window.createPanel };
         P.gx_glflick, P.gx_glflickrate, P.gx_glstrobe, safe ? Math.min(P.gx_glstroberate, 3) : P.gx_glstroberate,
         c.warp[0], c.warp[1], c.warp[2], c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR, c.smear[1],
         c.smear[2] * PR, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb, P.gx_glrbbands, P.gx_glrbdither, P.gx_glrbspeed, P.gx_glrbdark, P.gx_glrbon === 'inside' ? 1 : 0, c.wmode || 0]);
-      c.slices.forEach((sl, i) => u.set(sl, (19 + i) * 4));
+      const dX = FR[0] - c.cx, dY = FR[1] - c.cy;                       // [gallery] torn slices travel with the frame
+      c.slices.forEach((sl, i) => u.set(dX || dY ? [sl[0] + (sl[2] >= 4 ? dY : dX), sl[1] + (sl[2] >= 4 ? dY : dX), sl[2], sl[3]] : sl, (19 + i) * 4));
       const cs = c.cs || [1, 1];                                        // [gallery] Frame: shape, bars, inside, colour split
-      u.set([c.shape || 0, c.turn || 0, P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, P.gx_glsliceonly === 'only' ? 1 : 0,
+      u.set([c.shape || 0, FR[4], P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, P.gx_glsliceonly === 'only' ? 1 : 0,
         (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],
         c.inside || 0, +P.gx_glzoom || 2, ...(c.inside === 6 ? c.away : [0, 0]),
         cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, Math.round(+P.gx_glouttiles || 3),
         c.outside || 0, +P.gx_gloutzoom || 2, ...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);
+      S.fr = S.last = [...FR, c.shape || 0, P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0];
       return { u, grab };
     }
     return { frame, fire() { S.force = true; if (S.restOn) { S.restOn = false; S.lastStep = S.clock; } }, state: S,
@@ -5989,6 +6033,21 @@ window.Confluence = { createPanel: window.createPanel };
     for (let i = 0; i < MZL * MZL; i++) MZ.lum[i] /= mx;
     MZ.lumAt = (performance.now() / 1000);
   }
+  let mzN = 0;                                                  // [gallery] mosaic cuts so far, for Alternate
+  function mvEase(k, ov) { if (ov <= 0) return 1 - Math.pow(1 - k, 3); const s = ov * 2.5, q = k - 1; return 1 + (s + 1) * q * q * q + s * q * q; }
+  /* [gallery] a negative panel on its way in: m = [how (1 wipes open, 2 lands, 3 flies in), which end, its turn 0-1]; k = 0..1 of its move */
+  function panAt(r, m, k, ov, cw, chh) {
+    if (!m || !m[0] || k >= 1) return r;
+    if (k <= 0) return [0, 0, 0, 0];
+    const e = mvEase(k, ov), [x0, y0, x1, y1] = r, up = (y1 - y0) * chh >= (x1 - x0) * cw;
+    if (m[0] === 1) {
+      if (up) return m[1] > 0 ? [x0, y0, x1, y0 + (y1 - y0) * e] : [x0, y1 - (y1 - y0) * e, x1, y1];
+      return m[1] > 0 ? [x0, y0, x0 + (x1 - x0) * e, y1] : [x1 - (x1 - x0) * e, y0, x1, y1];
+    }
+    if (m[0] === 2) { const s = 1 + (1 - e) * 0.9, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = (x1 - x0) / 2 * s, hy = (y1 - y0) / 2 * s; return [cx - hx, cy - hy, cx + hx, cy + hy]; }
+    const d = (1 - e) * (up ? (m[1] > 0 ? 1.02 - y0 : -y1 - 0.02) : (m[1] > 0 ? 1.02 - x0 : -x1 - 0.02));
+    return up ? [x0, y0 + d, x1, y1 + d] : [x0 + d, y0, x1 + d, y1];
+  }
   function mzMake(Q, w, h, px) {
     const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [] };
     const C = c.C = Math.max(2, Math.min(48, Math.round(Q.gx_mzcols))), Rw = c.R = Math.max(2, Math.min(48, Math.round(C * h / w)));
@@ -6033,6 +6092,11 @@ window.Confluence = { createPanel: window.createPanel };
       nodes.forEach((a) => { if (R() < Q.gx_mzoff && c.seg.length < 40) c.seg.push([a[0], a[1], a[0] + (R() - 0.5) * w * 0.35, R() < 0.7 ? -20 : h + 20]); });
       c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]);
     }
+    mzN++;                                                       // [gallery] Where and moves (drawn last: the draws above stay as they were)
+    const WHm = (k) => { const v = Q[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (mzN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };
+    c.wm = WHm('gx_mzwhere'); c.wp = WHm('gx_mzpanwhere');
+    const MVP = { cut: 0, wipe: 1, land: 2, fly: 3 };
+    c.mv = c.pan.map(() => [Q.gx_mzmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVP[Q.gx_mzmove] || 0), R() < 0.5 ? -1 : 1, R()]);
     return c;
   }
   function mzPass(eg, src, out) {                         // [gallery] this layer's textures
@@ -6049,7 +6113,7 @@ window.Confluence = { createPanel: window.createPanel };
     if (cut !== MZ.cut || !MZ.c) {
       MZ.cut = cut;
       if (Q.gx_mzfollow > 0 && Q.gx_mzpan > 0 && (performance.now() / 1000) - MZ.lumAt > 0.14) { mip(); mzLum(src); }
-      MZ.c = mzMake(Q, cw, chh, px);
+      MZ.c = mzMake(Q, cw, chh, px); MZ.c.t0 = performance.now() / 1000;
     }
     const c = MZ.c;
     if (!c.mos && !c.pan.length) { unmip(); return src; }
@@ -6063,7 +6127,12 @@ window.Confluence = { createPanel: window.createPanel };
     gl.uniform4f(pr.u.uM, c.mos ? 1 : 0, Q.gx_mzcover, Q.gx_mzsub, Q.gx_mzdepth);
     gl.uniform4f(pr.u.uM2, Q.gx_mzsplit, Q.gx_mzsubdir === 'vertical' ? 1 : Q.gx_mzsubdir === 'horizontal' ? 2 : 0, Q.gx_mzout, Q.gx_mzlift);
     gl.uniform4f(pr.u.uP, c.pan.length, Q.gx_mzneg, Q.gx_mzdim, Q.gx_mzgrid);
-    MZ.pan.fill(0); c.pan.forEach((r, i) => MZ.pan.set(r, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    MZ.pan.fill(0);                                              // [gallery] panels move in, one after another with Stagger
+    const mT = Math.max(0.02, +Q.gx_mzmovet || 0.35), mAge = performance.now() / 1000 - (c.t0 || 0), mSt = +Q.gx_mzstagger || 0;
+    c.pan.forEach((r, i) => MZ.pan.set(panAt(r, c.mv && c.mv[i], (mAge - mSt * mT * 2 * (c.mv && c.mv[i] ? c.mv[i][2] : 0)) / mT, +Q.gx_mzmoveover || 0, cw, chh), i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    const F = Glitch.state.fr;                                   // [gallery] Where: the glitch frame as drawn
+    gl.uniform4fv(pr.u.uF, F ? [F[0], F[1], F[2], F[3], F[5], F[4], F[6], 0, F[7], F[8], F[9], 0] : new Float32Array(12));
+    gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0, 0, 0);
     MZ.seg.fill(0); c.seg.forEach((r, i) => MZ.seg.set(r, i * 4)); gl.uniform4fv(pr.u.uSeg, MZ.seg);
     MZ.nd.fill(0); c.nd.forEach((r, i) => MZ.nd.set(r, i * 4)); gl.uniform4fv(pr.u.uNd, MZ.nd);
     gl.uniform4f(pr.u.uN, c.seg.length, Math.max(1, (P.tk_linkw == null ? 1 : P.tk_linkw) * px), P.tk_linkop == null ? 0.75 : P.tk_linkop, P.tk_dash === 'dashed' ? 1 : P.tk_dash === 'dotted' ? 2 : 0);   // [gallery] the Tracker tab's lines
@@ -6856,6 +6925,9 @@ window.Confluence = { createPanel: window.createPanel };
           Object.assign(sl('gx_gloutzoom', 'Outside zoom', 1.2, 8, 0.1, 2, (v) => v.toFixed(1) + '×'), { when: (v) => v.gx_gloutside === 'zoom' || v.gx_gloutside === 'mix' }),
           Object.assign(sl('gx_glouttiles', 'Outside tiles', 2, 8, 1, 3, (v) => String(Math.round(v))), { when: (v) => v.gx_gloutside === 'tile' || v.gx_gloutside === 'mix' }),
         sl('gx_gljit', 'Jitter', 0, 1, 0.01, 0.3, offOr(pct), 'Each cut nudges the frame a little sideways and changes its size.'),
+          ch('gx_glmove', 'Moves', 'cut', [['cut', 'Jumps'], ['slide', 'Slides'], ['land', 'Lands'], ['fly', 'Flies in'], ['mix', 'Mixed']], 'How a new frame gets to its place. Jumps: it is just there, as before. Slides: from where the last frame was. Lands: drops in from bigger. Flies in: from off the picture, a side each cut. Mixed: each cut picks.'),   /* [gallery] */
+          Object.assign(sl('gx_glmovet', 'Move time', 0.05, 1.5, 0.01, 0.3, (v) => v.toFixed(2) + ' s', 'How long the move takes. When cuts come faster than this, each one starts from where the frame is.'), { when: (v) => v.gx_glmove !== 'cut' }),
+          Object.assign(sl('gx_glmoveover', 'Overshoot', 0, 1, 0.01, 0.3, offOr(pct), 'Goes a little past its place and settles back. Off: eases in smoothly.'), { when: (v) => v.gx_glmove !== 'cut' }),
         sl('gx_gledge', 'Edge glow', 0, 3, 0.01, 0.45, offOr(times)), sl('gx_gledgew', 'Edge width', 0, 6, 0.1, 1.2, (v) => (v < 0.05 ? 'off' : v.toFixed(1) + ' px')),
         sl('gx_glbox', 'Letterbox', 0, 0.12, 0.001, 0.025, offOr(pct), 'A black bar across the top.'),
         sl('gx_glsplit', 'Torn slices', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut tears narrow slices out of the frame.'),
@@ -6929,6 +7001,7 @@ window.Confluence = { createPanel: window.createPanel };
         ch('gx_mzsubdir', 'Strips run', 'mixed', [['mixed', 'Mixed'], ['vertical', 'Upright'], ['horizontal', 'Flat']]),
         sl('gx_mzout', 'Outlines', 0, 1, 0.01, 0.4, offOr(pct), 'A thin light edge on the subdivided cells and on some of the big ones.'),
         sl('gx_mzlift', 'Brightness', 0.5, 5, 0.01, 1.8, times, 'An average of mostly dark picture is dark. This lifts the blocks.'),
+          ch('gx_mzwhere', 'Mosaic where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the mosaic shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sub('Negative panels'),
         sl('gx_mzpan', 'Negative panels', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut shows slabs of the grid in negative.'),
         sl('gx_mzpn', 'How many', 1, 24, 1, 9, (v) => 'about ' + Math.round(v), '', { lfo: false }),
@@ -6936,6 +7009,11 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_mzplen', 'Up to', 1, 12, 1, 4, (v) => Math.round(v) + (v > 1 ? ' cells long' : ' cell long'), '', { lfo: false }),
         sl('gx_mzneg', 'Negative strength', 0, 1, 0.01, 1, pct),
         sl('gx_mzdim', 'Dim the rest', 0, 1, 0.01, 0.35, offOr(pct), 'How much the picture outside the panels is darkened.'),
+          ch('gx_mzpanwhere', 'Panels where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the negative panels (and the dimming) shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
+          ch('gx_mzmove', 'Panels move', 'cut', [['cut', 'Jump'], ['wipe', 'Wipe open'], ['land', 'Land'], ['fly', 'Fly in'], ['mix', 'Mixed']], 'How each panel arrives. Jump: just there, as before. Wipe open: grows along its length. Land: drops in from bigger. Fly in: from off the picture, along its length. Mixed: each panel picks.'),
+          Object.assign(sl('gx_mzmovet', 'Panel move time', 0.05, 1.5, 0.01, 0.35, (v) => v.toFixed(2) + ' s'), { when: (v) => v.gx_mzmove !== 'cut' }),
+          Object.assign(sl('gx_mzstagger', 'Stagger', 0, 1, 0.01, 0.5, offOr(pct), 'Panels arrive one after another instead of all together.'), { when: (v) => v.gx_mzmove !== 'cut' }),
+          Object.assign(sl('gx_mzmoveover', 'Panel overshoot', 0, 1, 0.01, 0.3, offOr(pct)), { when: (v) => v.gx_mzmove !== 'cut' }),
         sub('Panel network'),
         sl('gx_mznet', 'Network', 0, 1, 0.01, 0.8, offOr(pct), 'The chance that a cut with panels also joins them with lines. Colour, width, opacity and line style come from the Tracker tab\'s lines, so they match.'),
         sl('gx_mzlk', 'Links each', 1, 4, 1, 2, (v) => Math.round(v) + '', 'Each panel is joined to this many of its nearest.', { lfo: false }),

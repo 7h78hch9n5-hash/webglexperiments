@@ -342,6 +342,91 @@ eng = rep2(eng, "      c.oaway = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];\n", """
 """)
 tab = rep(tab, "        /* [gallery] what the inside shows */", """        sl('gx_glnoframe', 'No frame', 0, 1, 0.01, 0, offOr(pct), 'The chance a cut has no frame at all: the whole picture is the outside, with the outside\\'s look and what is set to Outside the frame. No edge, no torn slices.'),   /* [gallery] */
         /* [gallery] what the inside shows */""")
+# ---- [gallery] 2026-12-06: the frame moves into place (Slide / Land / Fly in), Mosaic and Negative panels get a Where, panels move in too
+eng = rep2(eng, "      c.wh = ['gx_glhslwhere', 'gx_glwarpwhere', 'gx_glblockswhere', 'gx_glstipwhere', 'gx_glgrainwhere', 'gx_glsmearwhere', 'gx_glrbwhere'].reduce((n, k, i) => n + WH(k) * Math.pow(3, i), 0);\n",
+"""      c.wh = ['gx_glhslwhere', 'gx_glwarpwhere', 'gx_glblockswhere', 'gx_glstipwhere', 'gx_glgrainwhere', 'gx_glsmearwhere', 'gx_glrbwhere'].reduce((n, k, i) => n + WH(k) * Math.pow(3, i), 0);
+      const MVF = { cut: 0, slide: 1, land: 2, fly: 3 };                // [gallery] how the frame gets to its place (drawn last: older cuts keep their draws)
+      c.mvk = P.gx_glmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVF[P.gx_glmove] || 0);
+      c.mvs = Math.floor(R() * 4);
+""")
+eng = rep2(eng, "    function frame(P, rawDt, beats, w, h, PR, paused) {\n      P = gfxMask(P);\n", """    // [gallery] the frame on its way: from the last frame shown (Slide), from bigger (Land) or from off the picture (Fly in), eased over Move time
+    function frEase(k, ov) { if (ov <= 0) return 1 - Math.pow(1 - k, 3); const s = ov * 2.5, q = k - 1; return 1 + (s + 1) * q * q * q + s * q * q; }
+    function frameAt(c, P) {
+      const to = [c.cx, c.cy, c.hw, c.hh, c.turn || 0];
+      const T = Math.max(0.02, +P.gx_glmovet || 0.3), k = (S.clock - (c.t0 || 0)) / T;
+      if (!c.mvk || c.noframe || k >= 1) return to;
+      const e = frEase(Math.max(0, k), +P.gx_glmoveover || 0);
+      let f;
+      if (c.mvk === 1) f = c.from && c.from[2] > 0 ? c.from : [c.cx, c.cy, 0, 0, to[4]];
+      else if (c.mvk === 2) f = [c.cx, c.cy, c.hw * 1.9, c.hh * 1.9, to[4] + 0.35];
+      else { const sd = c.mvs || 0; f = [sd === 0 ? -c.hw - 0.02 : sd === 1 ? 1 + c.hw + 0.02 : c.cx, sd === 2 ? -c.hh - 0.02 : sd === 3 ? 1 + c.hh + 0.02 : c.cy, c.hw, c.hh, to[4]]; }
+      return to.map((v, i) => f[i] + (v - f[i]) * e);
+    }
+    function frame(P, rawDt, beats, w, h, PR, paused) {
+      P = gfxMask(P);
+      S.fr = null;                                                      // [gallery] the frame as drawn this frame (Mosaic's Where reads it)
+""")
+eng = rep2(eng, "S.cut = c; grab = c.grab; S.force = false; G.cutMade();", "S.cut = c; grab = c.grab; S.force = false; G.cutMade();\n        c.t0 = S.clock; c.from = S.last ? S.last.slice(0, 5) : null;   // [gallery] where its move starts")
+eng = rep2(eng, "      const safe = P.gx_glsafe === 'on' || reduceMotion;\n      u.fill(0);\n", "      const safe = P.gx_glsafe === 'on' || reduceMotion;\n      const FR = frameAt(c, P);                                         // [gallery] the frame where it is now\n      u.fill(0);\n")
+eng = rep(eng, "u.set([c.cx, c.cy, c.hw, c.hh, c.in,", "u.set([FR[0], FR[1], FR[2], FR[3], c.in,")
+eng = rep2(eng, "      c.slices.forEach((sl, i) => u.set(sl, (19 + i) * 4));", "      const dX = FR[0] - c.cx, dY = FR[1] - c.cy;                       // [gallery] torn slices travel with the frame\n      c.slices.forEach((sl, i) => u.set(dX || dY ? [sl[0] + (sl[2] >= 4 ? dY : dX), sl[1] + (sl[2] >= 4 ? dY : dX), sl[2], sl[3]] : sl, (19 + i) * 4));")
+eng = rep(eng, "u.set([c.shape || 0, c.turn || 0,", "u.set([c.shape || 0, FR[4],")
+eng = rep2(eng, "        c.outside || 0, +P.gx_gloutzoom || 2, ...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);\n", """        c.outside || 0, +P.gx_gloutzoom || 2, ...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);
+      S.fr = S.last = [...FR, c.shape || 0, P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0];
+""")
+JIT = "sl('gx_gljit', 'Jitter', 0, 1, 0.01, 0.3, offOr(pct), 'Each cut nudges the frame a little sideways and changes its size.'),"
+tab = rep(tab, JIT, JIT + """
+        ch('gx_glmove', 'Moves', 'cut', [['cut', 'Jumps'], ['slide', 'Slides'], ['land', 'Lands'], ['fly', 'Flies in'], ['mix', 'Mixed']], 'How a new frame gets to its place. Jumps: it is just there, as before. Slides: from where the last frame was. Lands: drops in from bigger. Flies in: from off the picture, a side each cut. Mixed: each cut picks.'),   /* [gallery] */
+        Object.assign(sl('gx_glmovet', 'Move time', 0.05, 1.5, 0.01, 0.3, (v) => v.toFixed(2) + ' s', 'How long the move takes. When cuts come faster than this, each one starts from where the frame is.'), { when: (v) => v.gx_glmove !== 'cut' }),
+        Object.assign(sl('gx_glmoveover', 'Overshoot', 0, 1, 0.01, 0.3, offOr(pct), 'Goes a little past its place and settles back. Off: eases in smoothly.'), { when: (v) => v.gx_glmove !== 'cut' }),""")
+
+# Mosaic: Where (its blocks, and the negative panels on their own), and panels that move in
+fs_mz = rep2(fs_mz, "  uniform vec3 uTc; uniform vec3 uIce;\n", "  uniform vec3 uTc; uniform vec3 uIce;\n  uniform vec4 uF[3];   // [gallery] the glitch frame as drawn: centre, half size; shape, turn, arm width; bars, gap, flat\n  uniform vec4 uW;      // [gallery] where: mosaic, panels (0 everywhere, 1 in the frame, 2 outside)\n")
+i0 = d['fs_glitch'].index('float sdB('); i1 = d['fs_glitch'].index('// [gallery] what the inside shows.')
+sdf = d['fs_glitch'][i0:i1].replace('Q[27]', 'uF[1]').replace('Q[28]', 'uF[2]').replace('W()', 'uRes.x').replace('H()', 'uRes.y')
+fs_mz = rep2(fs_mz, "  void main(){\n", "  " + sdf.rstrip() + "\n  bool inFrame(vec2 uv){ return uF[0].z>0.&&uF[0].w>0.&&frameSd(uv,uF[0].xy,uF[0].zw)<0.; }\n  float whereOk(float m, bool fin){ return m<0.5?1.:((m<1.5)==fin?1.:0.); }\n  void main(){\n")
+fs_mz = rep2(fs_mz, "    if(uM.x>0.5){\n", "    bool fin=inFrame(uv);\n    if(uM.x>0.5&&whereOk(uW.x,fin)>0.5){\n")
+fs_mz = rep2(fs_mz, "    if(np>0){\n", "    if(np>0&&whereOk(uW.y,fin)>0.5){\n")
+mz = rep2(mz, "  function mzMake(Q, w, h, px) {", """  let mzN = 0;                                                  // [gallery] mosaic cuts so far, for Alternate
+  function mvEase(k, ov) { if (ov <= 0) return 1 - Math.pow(1 - k, 3); const s = ov * 2.5, q = k - 1; return 1 + (s + 1) * q * q * q + s * q * q; }
+  /* [gallery] a negative panel on its way in: m = [how (1 wipes open, 2 lands, 3 flies in), which end, its turn 0-1]; k = 0..1 of its move */
+  function panAt(r, m, k, ov, cw, chh) {
+    if (!m || !m[0] || k >= 1) return r;
+    if (k <= 0) return [0, 0, 0, 0];
+    const e = mvEase(k, ov), [x0, y0, x1, y1] = r, up = (y1 - y0) * chh >= (x1 - x0) * cw;
+    if (m[0] === 1) {
+      if (up) return m[1] > 0 ? [x0, y0, x1, y0 + (y1 - y0) * e] : [x0, y1 - (y1 - y0) * e, x1, y1];
+      return m[1] > 0 ? [x0, y0, x0 + (x1 - x0) * e, y1] : [x1 - (x1 - x0) * e, y0, x1, y1];
+    }
+    if (m[0] === 2) { const s = 1 + (1 - e) * 0.9, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = (x1 - x0) / 2 * s, hy = (y1 - y0) / 2 * s; return [cx - hx, cy - hy, cx + hx, cy + hy]; }
+    const d = (1 - e) * (up ? (m[1] > 0 ? 1.02 - y0 : -y1 - 0.02) : (m[1] > 0 ? 1.02 - x0 : -x1 - 0.02));
+    return up ? [x0, y0 + d, x1, y1 + d] : [x0 + d, y0, x1 + d, y1];
+  }
+  function mzMake(Q, w, h, px) {""")
+mz = rep2(mz, "    return c;\n  }\n  function mzPass(", """    mzN++;                                                       // [gallery] Where and moves (drawn last: the draws above stay as they were)
+    const WHm = (k) => { const v = Q[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (mzN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };
+    c.wm = WHm('gx_mzwhere'); c.wp = WHm('gx_mzpanwhere');
+    const MVP = { cut: 0, wipe: 1, land: 2, fly: 3 };
+    c.mv = c.pan.map(() => [Q.gx_mzmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVP[Q.gx_mzmove] || 0), R() < 0.5 ? -1 : 1, R()]);
+    return c;
+  }
+  function mzPass(""")
+mz = rep2(mz, "      MZ.c = mzMake(Q, cw, chh, px);\n", "      MZ.c = mzMake(Q, cw, chh, px); MZ.c.t0 = performance.now() / 1000;\n")
+mz = rep2(mz, "    MZ.pan.fill(0); c.pan.forEach((r, i) => MZ.pan.set(r, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);", """    MZ.pan.fill(0);                                              // [gallery] panels move in, one after another with Stagger
+    const mT = Math.max(0.02, +Q.gx_mzmovet || 0.35), mAge = performance.now() / 1000 - (c.t0 || 0), mSt = +Q.gx_mzstagger || 0;
+    c.pan.forEach((r, i) => MZ.pan.set(panAt(r, c.mv && c.mv[i], (mAge - mSt * mT * 2 * (c.mv && c.mv[i] ? c.mv[i][2] : 0)) / mT, +Q.gx_mzmoveover || 0, cw, chh), i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    const F = Glitch.state.fr;                                   // [gallery] Where: the glitch frame as drawn
+    gl.uniform4fv(pr.u.uF, F ? [F[0], F[1], F[2], F[3], F[5], F[4], F[6], 0, F[7], F[8], F[9], 0] : new Float32Array(12));
+    gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0, 0, 0);""")
+LIFT = "sl('gx_mzlift', 'Brightness', 0.5, 5, 0.01, 1.8, times, 'An average of mostly dark picture is dark. This lifts the blocks.'),"
+tab = rep(tab, LIFT, LIFT + "\n        " + wrow('gx_mzwhere', 'Mosaic where', 'the mosaic') + ",   /* [gallery] */")
+DIM = "sl('gx_mzdim', 'Dim the rest', 0, 1, 0.01, 0.35, offOr(pct), 'How much the picture outside the panels is darkened.'),"
+tab = rep(tab, DIM, DIM + "\n        " + wrow('gx_mzpanwhere', 'Panels where', 'the negative panels (and the dimming)') + """,   /* [gallery] */
+        ch('gx_mzmove', 'Panels move', 'cut', [['cut', 'Jump'], ['wipe', 'Wipe open'], ['land', 'Land'], ['fly', 'Fly in'], ['mix', 'Mixed']], 'How each panel arrives. Jump: just there, as before. Wipe open: grows along its length. Land: drops in from bigger. Fly in: from off the picture, along its length. Mixed: each panel picks.'),
+        Object.assign(sl('gx_mzmovet', 'Panel move time', 0.05, 1.5, 0.01, 0.35, (v) => v.toFixed(2) + ' s'), { when: (v) => v.gx_mzmove !== 'cut' }),
+        Object.assign(sl('gx_mzstagger', 'Stagger', 0, 1, 0.01, 0.5, offOr(pct), 'Panels arrive one after another instead of all together.'), { when: (v) => v.gx_mzmove !== 'cut' }),
+        Object.assign(sl('gx_mzmoveover', 'Panel overshoot', 0, 1, 0.01, 0.3, offOr(pct)), { when: (v) => v.gx_mzmove !== 'cut' }),""")
+d['gfx'] = [l.replace("'gx_mzout', 'gx_mzlift']]", "'gx_mzout', 'gx_mzlift', 'gx_mzwhere']]").replace("'gx_mzneg', 'gx_mzdim']]", "'gx_mzneg', 'gx_mzdim', 'gx_mzpanwhere', 'gx_mzmove', 'gx_mzmovet', 'gx_mzstagger', 'gx_mzmoveover']]") for l in d['gfx']]
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:
