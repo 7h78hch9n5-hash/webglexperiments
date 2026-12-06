@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build f363d32284). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 7250a8e31a). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5231,7 +5231,8 @@ window.Confluence = { createPanel: window.createPanel };
     if(Q[2].w>0.001) c+=(hh(gPx+fract(now()*7.3)*311.)-0.5)*Q[2].w*0.25*whr(4);
     c=mix(c,vec3(1.),Q[6].w);
     if(gPx.y<Q[6].z) c=vec3(0.);
-    o=vec4(mix(orig,clamp(c,0.,1.),Q[2].x),1.);
+    float shw=Q[2].x; if(Q[32].y>0.5&&shw<0.999){ vec2 bc=floor(gl_FragCoord.xy/Q[32].y); shw=step(hh(bc+vec2(Q[32].z*7.13,Q[32].z*3.17)),shw); }   // [gallery] Show: whole blocks of glitch, not a fade
+      o=vec4(mix(orig,clamp(c,0.,1.),shw),1.);
   }`;
   // Datamosh (as Spectrogram's; the flow is stored as 0..1 here, where Spectrogram keeps signed floats)
   const HB = 'float hb(vec2 p){ vec3 p3=fract(vec3(p.x,p.y,p.x)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\n';
@@ -5638,7 +5639,9 @@ window.Confluence = { createPanel: window.createPanel };
     const pick = (ws) => { let s = 0; ws.forEach((w) => { s += Math.max(0, w[1]); }); if (s <= 0) return ws[0][0]; let r = R() * s; for (const w of ws) { r -= Math.max(0, w[1]); if (r <= 0) return w[0]; } return ws[ws.length - 1][0]; };
     const lit = (m) => m === 2 || m === 5;                          // treatments that light a field: negative, white
     const bright = (c) => !!c && (lit(c.out) || (lit(c.in) && c.hw * c.hh * 4 > 0.3));
-    let altN = 0, FSZ = [1920, 1080, 1];   // [gallery] the picture in device pixels and its pixel ratio, for sizes in px                                                  // [gallery] cuts so far: Alternate goes frame, outside, frame...
+    const BREAK = [['gx_glwarpamt', 1.5], ['gx_glwarpwob', 2], ['gx_glwarpbend', 1.5], ['gx_glsmearpx', 200], ['gx_glghostd', 320], ['gx_glcsplitpx', 60],
+        ['gx_glhslpx', 600], ['gx_glrbamt', 1.5], ['gx_gljit', 2], ['gx_gledge', 6], ['gx_glslices', 8], ['gx_glstip', 1.5], ['gx_glgrain', 2], ['gx_glbandw', 1], ['gx_glcolmax', 80]];   // [gallery] what Break turns up or down, and how far it may go
+      let altN = 0, FSZ = [1920, 1080, 1];   // [gallery] the picture in device pixels and its pixel ratio, for sizes in px                                                  // [gallery] cuts so far: Alternate goes frame, outside, frame...
     function make(P) {
       altN++;
       const W = [[0, P.gx_glwsrc], [1, P.gx_glwcrush], [2, P.gx_glwneg], [3, P.gx_glwblue], [4, P.gx_glwblack], [5, P.gx_glwwhite], [6, P.gx_glwheld], [7, P.gx_glwbars]];
@@ -5731,6 +5734,7 @@ window.Confluence = { createPanel: window.createPanel };
     }
     function frame(P, rawDt, beats, w, h, PR, paused) {
         FSZ = [w || 1920, h || 1080, PR || 1];
+        { const bk = P.gx_glbreak == null ? 1 : +P.gx_glbreak; if (bk !== 1) { const Q = Object.create(P); BREAK.forEach(([k, mx]) => { if (P[k] != null) Q[k] = Math.min(Math.max(mx, +P[k]), +P[k] * bk); }); P = Q; } }   // [gallery] Break
       P = gfxMask(P);
       S.fr = null;                                                      // [gallery] the frame as drawn this frame (Mosaic's Where reads it)
       if (P.gx_glon !== 'on' && !G.active()) { S.idx = null; return null; }   // [gallery] or while a pad, key or burst plays
@@ -5800,6 +5804,7 @@ window.Confluence = { createPanel: window.createPanel };
             if (bm === (1 << bn) - 1) bm -= 1 << (((st % bn) + bn) % bn);   // never all of them off
           }
           c.bm = bm; u[128] = bm;
+          u[129] = P.gx_glshowhow === 'fade' ? 0 : Math.max(1, (+P.gx_gldisspx || 6) * PR); u[130] = ((c.seed || 1) * 0.137 + Math.floor(beats * 4) * 0.611) % 97;   // [gallery] Show: blocks, a new scatter each sixteenth
         }
       S.fr = S.last = [...FR, c.shape || 0, c.armr == null ? 0.34 : c.armr, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, c.gapr == null ? +P.gx_glbarsgap || 0 : c.gapr, P.gx_glbarsdir === 'flat' ? 1 : 0, c.bm || 0];
       return { u, grab };
@@ -6935,7 +6940,10 @@ window.Confluence = { createPanel: window.createPanel };
       { name: 'Cuts', rows: [
         { type: 'note', text: 'A frame splits the picture into inside and outside, and every cut gives each side a new treatment, with stretched bars of the picture laid over it. Flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy: Safe flashing keeps big bright cuts to three a second, and it slows right down if your system is set to reduce motion.' },
         { type: 'buttons', buttons: [{ label: 'Glitch defaults', onClick: (p) => glReset(p) }] },
-        ch('gx_glon', 'Glitch', 'off', [['off', 'Off'], ['on', 'On']]), sl('gx_glamt', 'Amount', 0, 1, 0.01, 1, pct, 'How much of the glitch is laid over the picture.'),
+        ch('gx_glon', 'Glitch', 'off', [['off', 'Off'], ['on', 'On']]), sl('gx_glbreak', 'Break', 0, 2, 0.01, 1, (v) => '×' + v.toFixed(2), 'How hard every effect hits: warp depth, smear and split distances, strip shifts, how many slices, jitter, edge glow. ×1: as each is set. Nothing fades.'),
+          sl('gx_glamt', 'Show', 0, 1, 0.01, 1, pct, 'How much of the glitch shows. Below full it breaks through in blocks, sharp, a new scatter every sixteenth.'),
+          Object.assign(ch('gx_glshowhow', 'Shows as', 'blocks', [['blocks', 'Blocks'], ['fade', 'Fade']], 'Blocks: pieces of glitch, the rest of the picture clean. Fade: the glitch see-through, as before.'), { when: (v) => v.gx_glamt < 1 }),
+          Object.assign(sl('gx_gldisspx', 'Block size', 1, 64, 1, 6, (v) => Math.round(v) + ' px'), { when: (v) => v.gx_glamt < 1 && v.gx_glshowhow !== 'fade' }),
         ch('gx_glsync', 'Cuts come', 'free', [['free', 'At a rate'], ['beat', 'On the beat'], ['kick', 'On kicks']], 'On kicks: each kick releases a burst of cuts at the Rate. Kicks come from Time & motion (or K by hand).'), sl('gx_glrate', 'Rate', 0.5, 30, 0.1, 11, (v) => v.toFixed(1) + ' /s', 'Cuts a second. The recording runs at about 12.'),
         sl('gx_glkickn', 'Cuts per kick', 1, 16, 1, 3, (v) => v.toFixed(0), 'How many cuts each kick releases, one after another at the Rate.'),
         ch('gx_glkickrest', 'Between kicks', 'clean', [['clean', 'Clean picture'], ['hold', 'Hold the last cut']]),
@@ -7327,7 +7335,7 @@ window.Confluence = { createPanel: window.createPanel };
       const HIDE = { gx_chain: '\u0000' };
       const old = byName('Cuts').rows.concat(byName('Build').rows).filter((r) => r.k);
       const safe = old.find((r) => r.k === 'gx_glsafe');
-      const amt = old.find((r) => r.k === 'gx_glamt');
+      const amts = old.filter((r) => /^gx_gl(break|amt|showhow|disspx)$/.test(r.k)), amt = amts[0];   // Break, Show and how it shows
       const SEQ_G = { name: 'Sequencer', id: 'gx-seq', open: true, rows: [
         { type: 'note', text: 'Everything on in the Layers tab, in their order. Each plays one way. Always: all the time, at its level. Steps: its one-bar pattern (click a step for its height, or press and draw across the row; Alt or right-drag rubs out). Hits: when something happens: a sound hit (set in the Sound tab), the page\u2019s own events, the beat or the bar.' },
         { type: 'custom', build: (el) => buildSeq(el) },
@@ -7341,7 +7349,7 @@ window.Confluence = { createPanel: window.createPanel };
         ch('gx_chreroll', 'Always changes', 'beat', [['step', 'Every step'], ['beat', 'Every beat'], ['bar', 'Every bar'], ['never', 'Never']], 'How often effects set to Always get a new cut (a new place and shape). Never: they hold still until something else cuts.'),
         sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: everything plays at its level. On: it starts quiet with only the first Glitch effect, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
         { type: 'buttons', when: { gx_chbuild: '>0' }, buttons: [{ label: 'Restart build', onClick: () => chainAct('restart') }] },
-      ].concat(amt ? [amt] : [], safe ? [safe] : [], old.filter((r) => r !== safe && r !== amt).map((r) => Object.assign({}, r, { when: HIDE }))) };
+      ].concat(amts, safe ? [safe] : [], old.filter((r) => r !== safe && !amts.includes(r)).map((r) => Object.assign({}, r, { when: HIDE }))) };
       PADS.rows[0] = { type: 'note', text: 'Pads play every glitch effect, lit in Layers or not. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
       // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
       // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show

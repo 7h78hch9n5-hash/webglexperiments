@@ -534,6 +534,18 @@ tab = rep(tab, "Object.assign(sl('gx_glbarsgap', 'Gap', 0, 2, 0.01, 0.5, pct, 'T
 tab = rep(tab, "Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct, 'How thick the cross\\'s arms are, against the frame\\'s smaller side.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),",
   "Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct), { when: () => false }),")
 tab = rep(tab, "const GLITCH_TAB = {", "const pxf = (v) => Math.round(v) + ' px', isSh = (v, s) => v.gx_glshape === s || v.gx_glshape === 'mix';   // [gallery] frame sizes\nconst GLITCH_TAB = {")
+# ---- [gallery] 2026-12-06: Amount split in two: Break (how hard every effect hits) and Show (how much shows, coming through in blocks, not a fade)
+eng = rep(eng, "let altN = 0, FSZ", """const BREAK = [['gx_glwarpamt', 1.5], ['gx_glwarpwob', 2], ['gx_glwarpbend', 1.5], ['gx_glsmearpx', 200], ['gx_glghostd', 320], ['gx_glcsplitpx', 60],
+      ['gx_glhslpx', 600], ['gx_glrbamt', 1.5], ['gx_gljit', 2], ['gx_gledge', 6], ['gx_glslices', 8], ['gx_glstip', 1.5], ['gx_glgrain', 2], ['gx_glbandw', 1], ['gx_glcolmax', 80]];   // [gallery] what Break turns up or down, and how far it may go
+    let altN = 0, FSZ""")
+eng = rep(eng, "FSZ = [w || 1920, h || 1080, PR || 1];", """FSZ = [w || 1920, h || 1080, PR || 1];
+      { const bk = P.gx_glbreak == null ? 1 : +P.gx_glbreak; if (bk !== 1) { const Q = Object.create(P); BREAK.forEach(([k, mx]) => { if (P[k] != null) Q[k] = Math.min(Math.max(mx, +P[k]), +P[k] * bk); }); P = Q; } }   // [gallery] Break""")
+eng = rep(eng, "c.bm = bm; u[128] = bm;", "c.bm = bm; u[128] = bm;\n        u[129] = P.gx_glshowhow === 'fade' ? 0 : Math.max(1, (+P.gx_gldisspx || 6) * PR); u[130] = ((c.seed || 1) * 0.137 + Math.floor(beats * 4) * 0.611) % 97;   // [gallery] Show: blocks, a new scatter each sixteenth")
+d['fs_glitch'] = rep(d['fs_glitch'], "o=vec4(mix(orig,clamp(c,0.,1.),Q[2].x),1.);", "float shw=Q[2].x; if(Q[32].y>0.5&&shw<0.999){ vec2 bc=floor(gl_FragCoord.xy/Q[32].y); shw=step(hh(bc+vec2(Q[32].z*7.13,Q[32].z*3.17)),shw); }   // [gallery] Show: whole blocks of glitch, not a fade\n    o=vec4(mix(orig,clamp(c,0.,1.),shw),1.);")
+tab = rep(tab, "sl('gx_glamt', 'Amount', 0, 1, 0.01, 1, pct, 'How much of the glitch is laid over the picture.'),", """sl('gx_glbreak', 'Break', 0, 2, 0.01, 1, (v) => '×' + v.toFixed(2), 'How hard every effect hits: warp depth, smear and split distances, strip shifts, how many slices, jitter, edge glow. ×1: as each is set. Nothing fades.'),
+        sl('gx_glamt', 'Show', 0, 1, 0.01, 1, pct, 'How much of the glitch shows. Below full it breaks through in blocks, sharp, a new scatter every sixteenth.'),
+        Object.assign(ch('gx_glshowhow', 'Shows as', 'blocks', [['blocks', 'Blocks'], ['fade', 'Fade']], 'Blocks: pieces of glitch, the rest of the picture clean. Fade: the glitch see-through, as before.'), { when: (v) => v.gx_glamt < 1 }),
+        Object.assign(sl('gx_gldisspx', 'Block size', 1, 64, 1, 6, (v) => Math.round(v) + ' px'), { when: (v) => v.gx_glamt < 1 && v.gx_glshowhow !== 'fade' }),""")
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:

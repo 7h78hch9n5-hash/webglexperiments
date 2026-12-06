@@ -105,6 +105,9 @@ The README explains the project for humans; this file is the working context.
     (Jitter's spread is still measured against gx_glw/gx_glh). Bars: gx_glbarsn up to 12, gx_glbarw + gx_glbargap px (the gap spreads them;
     the row's span replaces Width, or Height lying flat; ratio c.gapr). Bars blink gx_glbarblink (share off), gx_glbarblinkr (beats),
     gx_glbarblinkway rnd/chase/alt: a bitmask of the bars off this step in Q[32].x (Q is 33 long now) / uF[2].w for Mosaic's copy.
+    Break / Show (2026-12-06, Rhythm on chain pages, Cuts otherwise): gx_glbreak ×0..2 scales the strength keys in BREAK (port.py, capped)
+    at the start of frame(); gx_glamt is now Show: below 1 the glitch comes through in blocks (gx_gldisspx, Q[32].y = px×PR, Q[32].z a scatter
+    seed per cut and sixteenth), or gx_glshowhow 'fade' = the old see-through mix.
     Pads on chain pages play every glitch effect (all GFX switches on; a chance at 0 takes its default).
     No frame gx_glnoframe: the chance a cut has no frame (make() zeroes hw, hh, edge, slices; the whole picture is the outside).
     Frame Moves (gx_glmove cut/slide/land/fly/mix, gx_glmovet, gx_glmoveover): frameAt() eases cx, cy, hw, hh, turn from S.last (Slide), x1.9 (Land)
