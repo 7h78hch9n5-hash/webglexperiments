@@ -105,6 +105,8 @@ The README explains the project for humans; this file is the working context.
     or off the picture (Fly in, side c.mvs) over Move time on S.clock; torn slices travel with it; S.fr = the frame as drawn this frame.
     Mosaic where gx_mzwhere / Panels where gx_mzpanwhere (FS_MZ gets a copy of frameSd on uF[3] from Glitch.state.fr, uW), Panels move
     gx_mzmove cut/wipe/land/fly/mix + gx_mzmovet, gx_mzstagger, gx_mzmoveover (panAt in mzPass, on performance.now).
+    Panels drift gx_mzdrift (x0.15 picture/s), gx_mzdriftvar, gx_mzdriftway own/same: c.dr per panel [speed, along y?]; wraps (FS_MZ tests
+    copies shifted by 1 when uW.z); the network is redrawn each frame from the moved panels (mzNet: c.nf node spots, c.link).
     [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
     of the Glitch tab (and lose the Effects switches group). Stages Datamosh / Grid / Glitch, dragged into any order (gx_chain);
     the Glitch stage holds the glitch effects added from the library (Add effect, families FAMS), drawn in one go in GFX order.
