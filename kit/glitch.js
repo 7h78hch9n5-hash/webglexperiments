@@ -582,8 +582,8 @@
     const p = G.presses[key]; if (!p) return;
     delete G.presses[key];
     if (by === 'hand' && RND) RND.note('gx:up', { key });
-    if (G.now() - p.t < 220) { if (p.feat !== 'mosh') G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000); }   // a tap: a burst of "A tap lasts"
-    else if (p.feat === 'mosh') DM.release = true;
+    if (p.feat === 'mosh') DM.release = true;                    // [gallery] let go: the mosh runs out (a tap too: it was held from the press, so it never ended)
+    else if (G.now() - p.t < 220) G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000);   // a tap: a burst of "A tap lasts"
     if (!Object.keys(G.presses).length && G.now() >= G.until) G.feat = null;
   }
   if (RND) {
@@ -1345,6 +1345,8 @@
   /* [gallery] the chain's three views, drawn with the kit's own pieces (dots and words, the small switch, square steps):
      Layers (chainEl): the order, and what is in it. Rhythm › Sequencer (seqEl): how each thing in the layers plays.
      Colour flip › Looks (looksEl): which looks a Colour flip cut picks from. */
+  // [gallery] the Glitch layer folded (its effects hidden), kept for every page
+  const glFold = () => { try { return localStorage.getItem('cfx-glitch-fold') === '1'; } catch (e) { return false; } };
   let chainEl = null, seqEl = null, looksEl = null, chainDrawn = '', chainNow = -1, chainHitSig = '';
   const views = () => [chainEl, seqEl, looksEl].filter((v) => v && v.isConnected);
   function chainSig() { const s = cst(); return chainAll().map((x) => x + (stageOn(x) ? '+' : '-')).join(',') + '|' + JSON.stringify(s) + '|' + saving + '|' + delAsk; }
@@ -1380,7 +1382,7 @@
 
   // Layers: Picture, the layers in order (drag to move), Screen. Each with its switch; the Glitch layer lists its effects to light
   function layersHtml() {
-    const s = cst(), all = chainAll();
+    const s = cst(), all = chainAll(), fold = glFold();
     let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="recipe" title="A few effects and patterns at random, in a new order">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button>' + (recipes().length ? '' : recipesIo()) + '</div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
     const lastOn = all.filter(stageOn).pop();
     all.forEach((st) => {
@@ -1392,10 +1394,11 @@
       }
       const name = STAGE_NAME[st], tab = st === 'tracker' ? (TRK === 'trk' ? 'track' : 'tracker') : STAGE_TAB[st];
       const hint = st === 'tracker' ? (!on ? '' : st === lastOn ? 'on top: nothing glitches it' : 'the layers under it glitch it too')
-        : st === 'glitch' ? (!on ? 'off: only pads and keys play it' : s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects, drawn in one go' : ' effect') : 'light an effect below')
+        : st === 'glitch' ? (fold ? (s.fx.length ? s.fx.map(fxName).join(', ') : 'no effects lit') : !on ? 'off: only pads and keys play it' : s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects, drawn in one go' : ' effect') : 'light an effect below')
         : on ? { always: 'always', steps: 'on its steps', hits: 'on hits' }[mode(s, st)] : '';
-      h += tabLink(tab, name) + '<span class="gx-hint">' + esc2(hint) + '</span>' + swHtml(st === 'mosh' || st === 'grid' ? 'onoff' : 'stage', st, on, name) + '</div>';
-      if (st === 'glitch') {
+      h += tabLink(tab, name) + (st === 'glitch' ? '<button type="button" class="gx-fold" data-act="fold" aria-expanded="' + !fold + '" title="' + (fold ? 'Show the effects' : 'Fold the effects away, to move layers past Glitch more easily') + '"></button>' : '') +
+        '<span class="gx-hint">' + esc2(hint) + '</span>' + swHtml(st === 'mosh' || st === 'grid' ? 'onoff' : 'stage', st, on, name) + '</div>';
+      if (st === 'glitch' && !fold) {
         h += '<div class="gx-fxlist">' + FAMS.map(([fam, ids]) => {
           ids = ids.filter((x) => CHIP_IDS.includes(x));
           return ids.length ? dotsHtml(tabLink(famTab(fam), fam, 'Open the ' + fam + ' settings'), '', ids.map((x) => ['chip', 'data-fx="' + x + '" data-hit="' + x + '"', fxName(x), s.fx.includes(x)]), true, true) : '';
@@ -1535,6 +1538,7 @@
   }
   function chainAct(act, id, i, btn) {
     if (/^(save|savego|savecancel|load|del|rexport|rimport)$/.test(act)) return recipeAct(act, i);
+    if (act === 'fold') { try { localStorage.setItem('cfx-glitch-fold', glFold() ? '0' : '1'); } catch (e) {} drawChain(); return; }
     if (act === 'tab') { const t = btn && btn.dataset.tab; if (t) panel.showTab(t); return; }
     if (act === 'restart') { chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; return; }
     const s = JSON.parse(JSON.stringify(cst())), all = chainAll();
@@ -1633,6 +1637,8 @@
   function buildChain(el) {
     chainEl = el; el.className = 'gx-chain gx-layers';
     wire(el); drawChain();
+    const flat = () => { const g = el.closest('.ctl-group'); if (!g) return false; g.classList.add('gx-flat', 'ctl-open'); const hd = g.querySelector('.ctl-ghead'); if (hd) hd.setAttribute('aria-expanded', 'true'); return true; };
+    if (!flat()) requestAnimationFrame(flat);
     // layers: drag one by its grip (or its name line) to a new place; a line shows where it lands
     el.addEventListener('pointerdown', (e) => {
       const node = e.target.closest('.gx-node'); if (!node || e.button) return;
@@ -1732,6 +1738,16 @@
     '.ctl-panel .gx-chain .gx-tg{display:inline-flex!important;flex:none;width:auto!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;background:none!important}',
     '.ctl-panel .gx-chain .gx-tg button.ctl-knob{appearance:none;-webkit-appearance:none;display:block;min-height:0!important;padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;font-size:0}',
     '.ctl-panel .gx-chain .gx-fxlist{padding:4px 0 0 16px}',
+    // [gallery] the Glitch layer's fold, a small chevron after its name
+    '.ctl-panel .gx-chain .gx-fold{all:unset;cursor:pointer;flex:none;width:18px;height:18px;margin-left:-6px;display:grid;place-items:center;color:var(--gx-dim)}',
+    '.ctl-panel .gx-chain .gx-fold:hover{color:var(--th-ink)}',
+    '.ctl-panel .gx-chain .gx-fold:before{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-1px,-1px);transition:transform .15s}',
+    '.ctl-panel .gx-chain .gx-fold[aria-expanded=false]:before{transform:rotate(-45deg)}',
+    '.ctl-panel .gx-chain .gx-ghead .gx-hint{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    // [gallery] the Layers tab is only the stack: its group has no head to fold, and is always open
+    '.ctl-panel .ctl-group.gx-flat>.ctl-ghead{display:none}',
+    '.ctl-panel .ctl-group.gx-flat>.ctl-ginfo{left:-5px;right:auto;top:4px}',
+    '.ctl-panel .ctl-group.gx-flat .ctl-ginfo-text{text-indent:24px;margin-top:6px}',   // its (i) at the start of the recipe buttons' line
     // the kit's dot lists, laid out for these views
     '.ctl-panel .gx-chain .gx-dots{grid-column:auto;width:auto;min-height:0;border:0!important;margin:0;background:none}',
     '.ctl-panel .gx-chain .gx-dots.qs-many{padding:8px 0 4px}',
