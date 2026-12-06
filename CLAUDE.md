@@ -88,6 +88,12 @@ The README explains the project for humans; this file is the working context.
     Drawn in the same overlay: mosh, then grid, then glitch, as in Spectrogram.
     [gallery] Frame › Slices run (gx_glslicedir): torn slices Upright (Spectrogram's, default), Lying flat or Mixed (per slice);
     a flat slice is stored with mode + 4 in its uniform.
+    [gallery] Frame (2026-12-06, all in port.py's Frame block): Shape gx_glshape rect/circle/pillx/pilly/cross/mix (frameSd in FS_GLITCH, a distance
+    in pixels, so the edge glow follows it); a rectangle splits into gx_glbarsn even bars (gx_glbarsdir, gx_glbarsgap); cross gx_glcrossw, gx_glturn,
+    gx_glturnrnd. Inside shows gx_glinside as/zoom/whole/mirror/flip/tile/away/mix (inUV; gx_glzoom, gx_gltiles). Torn slices: gx_glslicew,
+    gx_glslicevar (0 = all alike), gx_glsliceonly 'only' = the frame disappears when a cut tears slices, the slices take the inside's look.
+    Colour split where gx_glcsplitwhere both/inside/outside/alt (gCs in tap()). Uniforms Q[27..30]; the new random draws come after c.seed
+    in make(), so older cuts keep their draws. A choice option labelled like a bar icon ('Cross') is drawn as that icon: hence 'Cross shape'.
     [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
     of the Glitch tab (and lose the Effects switches group). Stages Datamosh / Grid / Glitch, dragged into any order (gx_chain);
     the Glitch stage holds the glitch effects added from the library (Add effect, families FAMS), drawn in one go in GFX order.

@@ -165,6 +165,112 @@ eng = rep(eng, """        const w = c.smode === 1 ? wSame : 0.012 + 0.07 * R(), 
         }""")
 tab = rep(tab, "One crop, repeated: every slice is a copy of the same strip of the picture.'),\n", "One crop, repeated: every slice is a copy of the same strip of the picture.'),\n      ch('gx_glslicedir', 'Slices run', 'up', [['up', 'Upright'], ['flat', 'Lying flat'], ['mix', 'Mixed']], 'Upright: tall strips spread across the frame. Lying flat: wide strips spread up and down it. Mixed: some of each, in the same cut.'),   /* [gallery] */\n")
 d['gfx'] = [l.replace("'gx_glslicemode']]", "'gx_glslicemode', 'gx_glslicedir']]") for l in d['gfx']]
+# ---- [gallery] Frame (2026-12-06): shapes (rectangle split into bars, circle, pills, a turning cross), what the inside shows,
+#      torn slices of a set width (and a mode where only the slices show), and where the colour split lands
+fsg = d['fs_glitch']
+import textwrap
+def rep2(s0, a0, b0):   # the shader as written in Spectrogram: 2 spaces less than in kit/glitch.js
+    un = lambda t: '\n'.join(l[2:] if l.startswith('  ') else l for l in t.split('\n'))
+    return rep(s0, un(a0), un(b0))
+fsg = rep2(fsg, "vec3 tap(vec2 p){ float s=Q[16].y/W();", """float gCs=1.;   // [gallery] the colour split here: Q[28].w inside the frame, Q[30].x outside
+  float sdB(vec2 p, vec2 b){ vec2 q=abs(p)-b; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.); }
+  // [gallery] the frame's shape, as a distance in pixels (< 0 inside). Q[27]: shape (0 rectangle, 1 circle, 2 pill across, 3 pill upright, 4 cross), turn, cross arm width, only the slices
+  // Q[28]: rectangle split into bars, gap, bars lying flat, -
+  float frameSd(vec2 iuv, vec2 ctr, vec2 hs){
+    vec2 PX=vec2(W(),H()), p=(iuv-ctr)*PX, b=hs*PX; float sh=Q[27].x;
+    if(sh<0.5){
+      float n=max(floor(Q[28].x+0.5),1.); if(n<1.5) return sdB(p,b);
+      bool up=Q[28].z<0.5; float L=up?b.x:b.y, f=((up?p.x:p.y)+L)/(2.*L);
+      float w=1./(n+(n-1.)*Q[28].y), per=w*(1.+Q[28].y), i=clamp(floor(f/per),0.,n-1.), d=1e9;
+      for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
+      return d;
+    }
+    if(sh<1.5) return length(p)-min(b.x,b.y);
+    if(sh<2.5){ float r=min(b.x,b.y); return sdB(p,vec2(max(b.x,b.y)-r,0.))-r; }
+    if(sh<3.5){ float r=min(b.x,b.y); return sdB(p,vec2(0.,max(b.x,b.y)-r))-r; }
+    float a=Q[27].y, cs=cos(a), sn=sin(a); vec2 q=vec2(cs*p.x+sn*p.y,-sn*p.x+cs*p.y); float t=Q[27].z*min(b.x,b.y);
+    return min(sdB(q,vec2(b.x,t)),sdB(q,vec2(t,b.y)));
+  }
+  // [gallery] what the inside shows. Q[29]: mode (0 as it is, 1 zoomed, 2 whole picture, 3 mirrored, 4 upside down, 5 tiled, 6 from elsewhere), zoom, offset; Q[30].y tiles
+  vec2 inUV(vec2 uv, vec2 ctr, vec2 hs){
+    float m=Q[29].x; vec2 L=uv-ctr; float k=2.*max(max(hs.x,hs.y),1e-3);
+    if(m<0.5) return uv;
+    if(m<1.5) return ctr+L/max(Q[29].y,0.05);
+    if(m<2.5) return 0.5+L/k;
+    if(m<3.5) return ctr+vec2(-L.x,L.y);
+    if(m<4.5) return ctr+vec2(L.x,-L.y);
+    if(m<5.5) return fract(0.5+L/k*max(Q[30].y,1.));
+    return uv+Q[29].zw;
+  }
+  vec3 tap(vec2 p){ float s=Q[16].y*gCs/W();""")
+fsg = rep2(fsg, """    vec2 dd=abs(iuv-ctr);
+    bool inside=dd.x<hs.x&&dd.y<hs.y;
+    vec2 uvI=uv-Q[7].xy;
+    int n=int(Q[7].z);
+    if(inside){""", """    vec2 dd=abs(iuv-ctr);
+    float fsd=frameSd(iuv,ctr,hs);                       // [gallery] the frame's shape
+    bool inside=fsd<0.;
+    vec2 uvI=inUV(uv,ctr,hs)-Q[7].xy;
+    int n=int(Q[7].z);
+    bool only=Q[27].w>0.5&&n>0, hit=false;              // [gallery] only the slices: the frame itself is gone
+    if(inside){""")
+fsg = rep2(fsg, """        if(q>s.x&&q<s.y){
+          gm=1.;
+          if(m<0.5) inside=false;""", """        if(q>s.x&&q<s.y){
+          gm=1.; hit=true;
+          if(m<0.5&&!only) inside=false;""")
+fsg = rep2(fsg, """    vec3 c=inside?look(Q[1].x,uvI):look(Q[1].y,uv);""", """    if(only) inside=inside&&hit;
+    gCs=inside?Q[28].w:Q[30].x;
+    vec3 c=inside?look(Q[1].x,uvI):look(Q[1].y,uv);""")
+fsg = rep2(fsg, """    if(Q[1].z>0.001){
+      vec2 p=(iuv-ctr)*vec2(W(),H()), b=hs*vec2(W(),H());
+      vec2 q=abs(p)-b; float sd=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.);""", """    if(Q[1].z>0.001&&!only){
+      float sd=fsd;                                        // [gallery] the edge follows the shape""")
+d['fs_glitch'] = fsg
+# torn slices: a set width, as alike as Width variety says (the same random draws as before, so older cuts keep their place)
+eng = rep(eng, "const wSame = 0.015 + 0.06 * R(), crop = R() * (1 - wSame);", "const sw = Math.max(0.002, +P.gx_glslicew || 0.047), sv = P.gx_glslicevar == null ? 0.75 : +P.gx_glslicevar, sw1 = (r) => sw * (1 + (r - 0.5) * 2 * sv);   // [gallery] Slice width, Width variety\n        const wSame = sw1(R()), crop = R() * (1 - wSame);")
+eng = rep(eng, "const w = c.smode === 1 ? wSame : 0.012 + 0.07 * R(), r = R();", "const w = c.smode === 1 ? wSame : sw1(R()), r = R();")
+eng = rep(eng, "const asp = Math.max(0.3, Math.min(3, (W.innerWidth || 1) / (W.innerHeight || 1)))", "const asp = Math.max(0.3, Math.min(3, (globalThis.innerWidth || 1) / (globalThis.innerHeight || 1)))")
+eng = rep2(eng, "      c.seed = R() * 97; c.grab = c.in === 6 || c.out === 6;\n", """      c.seed = R() * 97; c.grab = c.in === 6 || c.out === 6;
+      // [gallery] Frame: its shape, what the inside shows, where the colour split lands (drawn last, so the draws above stay as they were)
+      const SH = { rect: 0, circle: 1, pillx: 2, pilly: 3, cross: 4 };
+      c.shape = P.gx_glshape === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]]) : (SH[P.gx_glshape] || 0);
+      c.turn = ((+P.gx_glturn || 0) + (R() - 0.5) * 90 * (+P.gx_glturnrnd || 0)) * Math.PI / 180;
+      const IN = { as: 0, zoom: 1, whole: 2, mirror: 3, flip: 4, tile: 5, away: 6 };
+      c.inside = P.gx_glinside === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1]]) : (IN[P.gx_glinside] || 0);
+      c.away = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
+      const cw = P.gx_glcsplitwhere || 'both';
+      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
+""")
+eng = rep2(eng, "      c.slices.forEach((sl, i) => u.set(sl, (19 + i) * 4));", """      c.slices.forEach((sl, i) => u.set(sl, (19 + i) * 4));
+      const cs = c.cs || [1, 1];                                        // [gallery] Frame: shape, bars, inside, colour split
+      u.set([c.shape || 0, c.turn || 0, P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, P.gx_glsliceonly === 'only' ? 1 : 0,
+        (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],
+        c.inside || 0, +P.gx_glzoom || 2, ...(c.inside === 6 ? c.away : [0, 0]),
+        cs[1], Math.round(+P.gx_gltiles || 3), 0, 0], 27 * 4);""")
+tab = rep(tab, "sl('gx_gly', 'Up', 0, 1, 0.01, 0.49, pct),", """sl('gx_gly', 'Up', 0, 1, 0.01, 0.49, pct),
+        /* [gallery] the frame's shape */
+        ch('gx_glshape', 'Shape', 'rect', [['rect', 'Rectangle'], ['circle', 'Circle'], ['pillx', 'Pill across'], ['pilly', 'Pill upright'], ['cross', 'Cross shape'], ['mix', 'Mixed']], 'The frame\\'s shape, sized by Width and Height. Circle: as wide as the smaller of them. Pills: round ends. Cross: two bars with square corners. Mixed: each cut picks one.'),
+        Object.assign(sl('gx_glbarsn', 'Split into', 1, 6, 1, 1, (v) => (v < 1.5 ? 'Whole' : Math.round(v) + ' bars'), 'The rectangle cut into bars, evenly spaced.'), { when: (v) => v.gx_glshape === 'rect' || v.gx_glshape === 'mix' }),
+        Object.assign(ch('gx_glbarsdir', 'Bars run', 'up', [['up', 'Upright'], ['flat', 'Lying flat']]), { when: (v) => (v.gx_glshape === 'rect' || v.gx_glshape === 'mix') && v.gx_glbarsn > 1.5 }),
+        Object.assign(sl('gx_glbarsgap', 'Gap', 0, 2, 0.01, 0.5, pct, 'The space between bars, against a bar\\'s width.'), { when: (v) => (v.gx_glshape === 'rect' || v.gx_glshape === 'mix') && v.gx_glbarsn > 1.5 }),
+        Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct, 'How thick the cross\\'s arms are, against the frame\\'s smaller side.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
+        Object.assign(sl('gx_glturn', 'Turn', 0, 90, 1, 0, (v) => Math.round(v) + '°', 'The cross turned.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
+        Object.assign(sl('gx_glturnrnd', 'Random turn', 0, 1, 0.01, 0, offOr(pct), 'Each cut turns the cross a little more or less, up to 45° either way.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
+        /* [gallery] what the inside shows */
+        ch('gx_glinside', 'Inside shows', 'as', [['as', 'As it is'], ['zoom', 'Zoomed in'], ['whole', 'The whole picture'], ['mirror', 'Mirrored'], ['flip', 'Upside down'], ['tile', 'Tiled'], ['away', 'From elsewhere'], ['mix', 'Mixed']], 'What the picture inside the frame is, before its treatment. The whole picture: shrunk to fill the frame. Tiled: the whole picture repeated. From elsewhere: another part of the picture, a new one each cut. Mixed: each cut picks one.'),
+        Object.assign(sl('gx_glzoom', 'Zoom', 1.2, 8, 0.1, 2, (v) => v.toFixed(1) + '×'), { when: (v) => v.gx_glinside === 'zoom' || v.gx_glinside === 'mix' }),
+        Object.assign(sl('gx_gltiles', 'Tiles across', 2, 8, 1, 3, (v) => String(Math.round(v))), { when: (v) => v.gx_glinside === 'tile' || v.gx_glinside === 'mix' }),""")
+tab = rep(tab, "      ch('gx_glslicedir', 'Slices run', 'up', [['up', 'Upright'], ['flat', 'Lying flat'], ['mix', 'Mixed']], 'Upright: tall strips spread across the frame. Lying flat: wide strips spread up and down it. Mixed: some of each, in the same cut.'),   /* [gallery] */\n",
+ """      ch('gx_glslicedir', 'Slices run', 'up', [['up', 'Upright'], ['flat', 'Lying flat'], ['mix', 'Mixed']], 'Upright: tall strips spread across the frame. Lying flat: wide strips spread up and down it. Mixed: some of each, in the same cut.'),   /* [gallery] */
+      sl('gx_glslicew', 'Slice width', 0.003, 0.2, 0.001, 0.047, (v) => (v * 100).toFixed(1) + '%', 'How wide a slice is, against the picture\\'s width.'),   /* [gallery] */
+      sl('gx_glslicevar', 'Width variety', 0, 1, 0.01, 0.75, (v) => (v < 0.005 ? 'All the same' : pct(v)), 'All the same: every slice exactly Slice width. Up: some narrower, some wider.'),   /* [gallery] */
+      ch('gx_glsliceonly', 'Frame with slices', 'stays', [['stays', 'Stays'], ['only', 'Only the slices']], 'Only the slices: when a cut tears slices, the frame itself disappears and just the slices show, with the inside\\'s look.'),   /* [gallery] */
+""")
+tab = rep(tab, "sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),", """sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),
+        ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside it'], ['alt', 'One or the other']], 'One or the other: each cut picks the frame or the outside.'),   /* [gallery] */""")
+tab = rep(tab, "sl('gx_glslices', 'Up to', 1, 8, 1, 5, (v) => v.toFixed(0) + (v > 1 ? ' slices' : ' slice'),", "sl('gx_glslices', 'Slices, up to', 1, 8, 1, 5, (v) => v.toFixed(0),")   # [gallery] the number fits
+d['gfx'] = [l.replace("'gx_glslicedir']]", "'gx_glslicedir', 'gx_glslicew', 'gx_glslicevar', 'gx_glsliceonly']]").replace("['gx_glcsplit', 'gx_glcsplitpx']]", "['gx_glcsplit', 'gx_glcsplitpx', 'gx_glcsplitwhere']]") for l in d['gfx']]
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:
