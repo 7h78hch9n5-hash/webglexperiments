@@ -94,6 +94,10 @@ The README explains the project for humans; this file is the working context.
     gx_glslicevar (0 = all alike), gx_glsliceonly 'only' = the frame disappears when a cut tears slices, the slices take the inside's look.
     Colour split where gx_glcsplitwhere both/inside/outside/alt (gCs in tap()). Uniforms Q[27..30]; the new random draws come after c.seed
     in make(), so older cuts keep their draws. A choice option labelled like a bar icon ('Cross') is drawn as that icon: hence 'Cross shape'.
+    [gallery] Where (2026-12-06), as Bars' Where: Warp, Smear & ghost, Sideways strips, Rainbow, Stipple, Blocks, Grain each have <name> where
+    (gx_glwarpwhere, gx_glsmearwhere, gx_glhslwhere, gx_glrbwhere, gx_glstipwhere, gx_glblockswhere, gx_glgrainwhere): all / inside / outside /
+    alt (each cut picks). Per cut one base-3 digit each in Q[30].z, read by whr(k) against gIn (the pixel inside the frame's shape).
+    Colour split where uses its own slots (gCs). Mosaic (its own pass) has none yet.
     [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
     of the Glitch tab (and lose the Effects switches group). Stages Datamosh / Grid / Glitch, dragged into any order (gx_chain);
     the Glitch stage holds the glitch effects added from the library (Add effect, families FAMS), drawn in one go in GFX order.

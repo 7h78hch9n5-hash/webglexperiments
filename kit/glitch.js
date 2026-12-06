@@ -58,14 +58,14 @@
     ['shift', 'Shifted copy', { gx_glshift: 0 }, ['gx_glshift']],
     ['bars', 'Stretch bars', { gx_glstretch: 0, gx_glwbars: 0 }, ['gx_glstretch', 'gx_glwbars', 'gx_glbandwhere', 'gx_glbandw', 'gx_glcolmin', 'gx_glcolmax', 'gx_glbarbright', 'gx_glbartint', 'gx_glflick', 'gx_glflickrate', 'gx_glstrobe', 'gx_glstroberate']],
     ['lines', 'Sideways lines', { gx_glhlines: 0 }, ['gx_glhlines']],
-    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild']],
-    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd']],
+    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild', 'gx_glwarpwhere']],
+    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd', 'gx_glsmearwhere']],
     ['split', 'Colour split', { gx_glcsplit: 0 }, ['gx_glcsplit', 'gx_glcsplitpx', 'gx_glcsplitwhere']],
-    ['strips', 'Sideways strips', { gx_glhsl: 0 }, ['gx_glhsl', 'gx_glhslh', 'gx_glhslpx']],
-    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon']],
-    ['blocks', 'Blocks', { gx_glblocks: 0 }, ['gx_glblocks']],
-    ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip']],
-    ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain']],
+    ['strips', 'Sideways strips', { gx_glhsl: 0 }, ['gx_glhsl', 'gx_glhslh', 'gx_glhslpx', 'gx_glhslwhere']],
+    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon', 'gx_glrbwhere']],
+    ['blocks', 'Blocks', { gx_glblocks: 0 }, ['gx_glblocks', 'gx_glblockswhere']],
+    ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip', 'gx_glstipwhere']],
+    ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain', 'gx_glgrainwhere']],
     ['letterbox', 'Letterbox', { gx_glbox: 0 }, ['gx_glbox']],
     ['mosaic', 'Mosaic', { gx_mzmos: 0 }, ['gx_mzmos', 'gx_mzcover', 'gx_mzsub', 'gx_mzdepth', 'gx_mzsplit', 'gx_mzsubdir', 'gx_mzout', 'gx_mzlift']],
     ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim']],
@@ -132,18 +132,20 @@
     if(m<5.5) return fract(0.5+L/k*max(Q[30].y,1.));
     return uv+Q[29].zw;
   }
+  bool gIn=false;   // [gallery] this pixel is inside the frame's shape
+  float whr(int k){ const float P3[8]=float[8](1.,3.,9.,27.,81.,243.,729.,2187.); float d=mod(floor(Q[30].z/P3[k]+0.001),3.); return d<0.5?1.:(((d<1.5)==gIn)?1.:0.); }
   vec3 tap(vec2 p){ float s=Q[16].y*gCs/W(); if(s<=0.) return S0(p); return vec3(S0(p+vec2(s,0.)).r,S0(p).g,S0(p-vec2(s,0.)).b); }
   vec3 SRC(vec2 p){
-    float sm=Q[15].z; vec3 c;
+    float sm=Q[15].z*whr(5); vec3 c;
     if(sm>0.5){ float ws=0.; c=vec3(0.); for(int i=-4;i<=4;i++){ float f=float(i)/4.; float w=1.-abs(f)*0.7; c+=tap(p+vec2(f*sm/W(),0.))*w; ws+=w; } c/=ws; }
     else c=tap(p);
-    if(Q[15].w>0.001) c=mix(c,max(c,tap(p-vec2(Q[16].x/W(),0.))),Q[15].w*0.6);
+    if(Q[15].w*whr(5)>0.001) c=mix(c,max(c,tap(p-vec2(Q[16].x/W(),0.))),Q[15].w*0.6);
     return c;
   }
   vec3 stip(vec3 c){
-    if(Q[2].y<0.001) return c;
+    float sa=Q[2].y*whr(3); if(sa<0.001) return c;
     float l=lum(c); float n=hh(gPx+vec2(seed()*17.,0.)); float d=step(n,pow(l,0.85)*1.15);
-    return mix(c,c/max(l,0.02)*d*min(l*1.6+0.25,1.),Q[2].y);
+    return mix(c,c/max(l,0.02)*d*min(l*1.6+0.25,1.),sa);
   }
   vec3 ramp(float v){
     vec3 deep=Q[8].rgb, blue=Q[9].rgb, ice=Q[10].rgb;
@@ -191,14 +193,15 @@
     vec2 iuv=gl_FragCoord.xy/uRes;
     gPx=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);          // pixels from the top, as in the original
     vec2 uv=iuv; vec3 orig=S0(uv);
+    gIn=frameSd(iuv,Q[0].xy,Q[0].zw)<0.;                // [gallery] for each effect's Where
     float gm=0.;
     vec4 hs4=Q[16], hr=Q[17];
-    if(hs4.z>0.001){
+    if(hs4.z>0.001&&whr(0)>0.5){
       float rh=max(hr.x,1.)*(0.35+1.3*hh(vec2(floor(gPx.y/max(hr.x,1.)),seed()+3.)));
       float r=floor(gPx.y/rh);
       if(hh(vec2(r,seed()+11.))<hs4.z){ uv.x+=(hh(vec2(r,seed()+13.))-0.5)*2.*hs4.w/W(); gm=1.; }
     }
-    vec4 wp=Q[14], wq=Q[15];
+    vec4 wp=Q[14], wq=Q[15]; wp.x*=whr(1);
     if(wp.x>0.001&&Q[18].w>1.5){                          // wave: a band of rows bent side to side
       float yv=iuv.y, band=smoothstep(0.32,0.,abs(yv-wp.y));
       float fq=18.+40.*wp.w, sh=sin(yv*fq+now()*(2.+3.*wp.w))+0.45*sin(yv*fq*2.7-now()*5.);
@@ -221,7 +224,7 @@
       uv.y+=wm*wq.x*0.12*(1.-pow((iuv.x-wp.z)*2.,2.))*wq.y;
       gm=max(gm,wm*1.6);
     }
-    if(Q[2].z>0.001){
+    if(Q[2].z>0.001&&whr(2)>0.5){
       vec2 bc=floor(gPx/18.);
       if(hh(bc+vec2(seed()*5.,3.))<Q[2].z*0.5){ uv=(bc*18.+9.)/vec2(W(),H()); uv.y=1.-uv.y; gm=max(gm,0.5); }
     }
@@ -266,7 +269,7 @@
       float r=floor(gPx.y/2.);
       if(hh(vec2(r,seed()+9.))<0.16){ vec3 lc=S0(vec2(f.w,iuv.y))*2.5+vec3(0.12); c=max(c,lc*f.x*(0.5+0.5*hh(vec2(r,2.)))); gm=1.; }
     }
-    vec4 rb=Q[17];
+    vec4 rb=Q[17]; rb.y*=whr(6);
     if(rb.y>0.001&&gm>0.001){
       float l=lum(c);
       float dth=(sin(gPx.x*1.7+gPx.y*0.9)*0.5+hh(floor(gPx/vec2(3.,1.))+floor(now()*20.))-0.5)*rb.w;
@@ -278,7 +281,7 @@
       float sd=fsd;                                        // [gallery] the edge follows the shape
       c+=Q[12].rgb*(exp(-abs(sd)/max(Q[1].w,0.5))*0.9+exp(-abs(sd)/(Q[1].w*6.))*0.07)*Q[1].z;
     }
-    if(Q[2].w>0.001) c+=(hh(gPx+fract(now()*7.3)*311.)-0.5)*Q[2].w*0.25;
+    if(Q[2].w>0.001) c+=(hh(gPx+fract(now()*7.3)*311.)-0.5)*Q[2].w*0.25*whr(4);
     c=mix(c,vec3(1.),Q[6].w);
     if(gPx.y<Q[6].z) c=vec3(0.);
     o=vec4(mix(orig,clamp(c,0.,1.),Q[2].x),1.);
@@ -717,6 +720,8 @@
       c.away = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
       const cw = P.gx_glcsplitwhere || 'both';
       c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
+      const WH = (k) => { const v = P[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };   // [gallery] Where
+      c.wh = ['gx_glhslwhere', 'gx_glwarpwhere', 'gx_glblockswhere', 'gx_glstipwhere', 'gx_glgrainwhere', 'gx_glsmearwhere', 'gx_glrbwhere'].reduce((n, k, i) => n + WH(k) * Math.pow(3, i), 0);
       return c;
     }
     function frame(P, rawDt, beats, w, h, PR, paused) {
@@ -769,7 +774,7 @@
       u.set([c.shape || 0, c.turn || 0, P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, P.gx_glsliceonly === 'only' ? 1 : 0,
         (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],
         c.inside || 0, +P.gx_glzoom || 2, ...(c.inside === 6 ? c.away : [0, 0]),
-        cs[1], Math.round(+P.gx_gltiles || 3), 0, 0], 27 * 4);
+        cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, 0], 27 * 4);
       return { u, grab };
     }
     return { frame, fire() { S.force = true; if (S.restOn) { S.restOn = false; S.lastStep = S.clock; } }, state: S,
@@ -1927,22 +1932,29 @@
         ch('gx_glwarpshape', 'Warp shape', 'mix', [['mix', 'Mixed'], ['rows', 'Rows pulled sideways'], ['pinch', 'Pinch / bulge'], ['wave', 'Wave']], 'Rows pulled sideways: the Pixel sort warp, subtle on a land already made of horizontal lines. Pinch / bulge: the picture sucked in or blown out round a point. Wave: a band of rows bent side to side. Mixed: each cut picks one.'),
         ch('gx_glwarpbuild', 'Warp comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']]),
         sl('gx_glwarpamt', 'Warp depth', 0, 1, 0.01, 0.7, pct), sl('gx_glwarpwob', 'Warp wobble', 0, 1.5, 0.01, 0.6, offOr(times)), sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),
+          ch('gx_glwarpwhere', 'Warp where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the warp shows. Each cut picks: the frame or the outside, a new choice each cut.'),   /* [gallery] */
         sl('gx_glsmear', 'Smear', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut blurs the picture along its lines, with a ghost copy beside it.'),
         sl('gx_glsmearpx', 'Smear length', 2, 80, 1, 30, (v) => v.toFixed(0) + ' px'), sl('gx_glghost', 'Ghost', 0, 1, 0.01, 0.6, offOr(pct)), sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),
+          ch('gx_glsmearwhere', 'Smear where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the smear and its ghost shows. Each cut picks: the frame or the outside, a new choice each cut.'),   /* [gallery] */
         sl('gx_glcsplit', 'Colour split', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut pulls red and blue apart.'), sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),
-          ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside it'], ['alt', 'One or the other']], 'One or the other: each cut picks the frame or the outside.'),   /* [gallery] */
+          ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the colour split shows. Each cut picks: the frame or the outside, a new choice each cut.'),   /* [gallery] */
         sl('gx_glhsl', 'Sideways slices', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut pushes strips of rows left and right.'),
-        sl('gx_glhslh', 'Strip height', 2, 80, 1, 18, (v) => v.toFixed(0) + ' px'), sl('gx_glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px')] },
+        sl('gx_glhslh', 'Strip height', 2, 80, 1, 18, (v) => v.toFixed(0) + ' px'), sl('gx_glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px'),
+          ch('gx_glhslwhere', 'Strips where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the sideways strips shows. Each cut picks: the frame or the outside, a new choice each cut.')] },
       { name: 'Rainbow', rows: [
         { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.', when: { gx_glon: 'on' } },
         sl('gx_glrb', 'Rainbow', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut turns its glitched parts to spectrum.'), sl('gx_glrbamt', 'Strength', 0, 1, 0.01, 0.8, pct),
-        ch('gx_glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
+        ch('gx_glrbwhere', 'Rainbow where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the rainbow shows. Each cut picks: the frame or the outside, a new choice each cut.'),   /* [gallery] */
+          ch('gx_glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
         ch('gx_glrbbuild', 'Rainbow comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']], 'Near the peak: as in Confluence Glitch, it only opens in the top quarter of the build.'),
         sl('gx_glrbdark', 'Into the darks', 0, 1, 0.01, 0.6, pct, 'Lets the spectrum reach darker parts of the picture. The land is mostly dark, so the rainbow needs this to show.'),
         sl('gx_glrbbands', 'Bands', 0.5, 12, 0.1, 3, (v) => v.toFixed(1)), sl('gx_glrbdither', 'Dither', 0, 1, 0.01, 0.5, pct), sl('gx_glrbspeed', 'Drift', -5, 5, 0.05, 1, (v) => v.toFixed(2))] },
       { name: 'Texture', rows: [
         sl('gx_glstip', 'Stipple', 0, 1, 0.01, 0.35, offOr(pct), 'Breaks the picture into specks, like a point scan.'), sl('gx_glblocks', 'Blocks', 0, 1, 0.01, 0.15, offOr(pct), 'The chance a cut breaks parts of the picture into stuck blocks, like a damaged stream.'),
-        sl('gx_glgrain', 'Grain', 0, 1, 0.01, 0.15, offOr(pct))] },
+        sl('gx_glgrain', 'Grain', 0, 1, 0.01, 0.15, offOr(pct)),
+          ch('gx_glstipwhere', 'Stipple where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the stipple shows. Each cut picks: the frame or the outside, a new choice each cut.'),
+          ch('gx_glblockswhere', 'Blocks where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the blocks shows. Each cut picks: the frame or the outside, a new choice each cut.'),
+          ch('gx_glgrainwhere', 'Grain where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the grain shows. Each cut picks: the frame or the outside, a new choice each cut.')] },
       { name: 'Mosaic & panels', rows: [
         { type: 'note', text: 'Three effects on one uneven grid, rolled again on every cut. Switch each on or off in Effects above.', when: { gx_glon: 'on' } },
         sub('Grid'),
