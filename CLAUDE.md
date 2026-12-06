@@ -145,6 +145,8 @@ The README explains the project for humans; this file is the working context.
     lays its canvas into the picture there (FS_HUD) and hides it; else its canvas stays on top. Spectrogram hands its HUD over with
     Confluence.glitch.hud(canvas) (its own needPre path is off) and skips its camera-cut glitch/mosh when Confluence.glitch.chain().
     Bar Grid switch / B = Grid's Layers switch (onOff).
+    Canvas pads (2026-12-06): besides Glitch (a plain cut), Slices / Colour split / Negative / Datamosh are bar pads (CANVAS_FEATS, keys 2/5/7/8;
+    pointerdown = press, up = lift, so tap = burst, hold = cuts keep coming); one the page already has by name is skipped (Spectrogram's Datamosh).
     Kit bug seen (not fixed upstream yet): in a qs-few choice row a picked option after the first keeps a grey dot; the chain
     views override it for themselves only.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on

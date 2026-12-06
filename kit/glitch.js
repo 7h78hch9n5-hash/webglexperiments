@@ -2414,6 +2414,12 @@
     RKEYS = KEYS.filter((k) => k !== 'gx_tap');             // presets leave the glitch settings alone
     opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
+    // the most played looks as pads on the canvas too (the panel's Rhythm › Pads has all eight); tap = a burst, hold = cuts keep coming
+    const CANVAS_FEATS = ['slices', 'split', 'neg', 'mosh'], cvHeld = {};
+    CANVAS_FEATS.forEach((f) => { const i = FEATS.findIndex((x) => x[0] === f);
+      if (opt.bar.some((x) => x && x.label === FEATS[i][1])) return;   // the page has its own (Spectrogram's Datamosh)
+      opt.bar.push({ id: 'gx-f-' + f, label: FEATS[i][1], group: 'Pads', key: String(i + 1), noRecord: true, pad: true,
+        run: () => { if (cvHeld[f]) { cvHeld[f] = false; return; } press('cv' + f, f, 'hand'); lift('cv' + f, 'hand'); } }); });
     if (GRID) {
       const gk = used.b ? '' : 'B';
       opt.bar = opt.bar.concat([{ id: 'gx-grid', label: 'Grid', group: 'Grid', key: gk || undefined, on: () => (CHAIN ? mode(cst(), 'grid') !== 'off' : P.gx_gron === 'on'),
@@ -2427,6 +2433,9 @@
       ['gx-mosh', 'Datamosh', (a, sg) => dmTrigger(true, sg)],
     ].concat(GRID ? [['gx-gridin', 'Grid in', (a, sg) => { GS.kS = sg == null ? 1 : sg; withQ(() => gridIn()); }], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
     panel = create(opt); P = panel.values;
+    D.querySelectorAll('.ctl-pad').forEach((btn) => { const id = CANVAS_FEATS.find((f) => btn.title === FEATS.find((x) => x[0] === f)[1] + ' (' + (FEATS.findIndex((x) => x[0] === f) + 1) + ')'); if (!id) return;
+      btn.addEventListener('pointerdown', (e) => { if (e.button) return; cvHeld[id] = true; press('cv' + id, id, 'hand'); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => btn.addEventListener(t, () => lift('cv' + id, 'hand'))); });
     if (CHAIN) { const tr = panel.trigger; panel.trigger = function (ev, sg) { hitEv(ev, sg); return tr.apply(this, arguments); }; }   // the panel's events are hits too
     if (!(RND && RND.rendering)) { const st = D.createElement('style'); st.textContent = CSS; D.head.appendChild(st); }
     const tick = panel.tick;
