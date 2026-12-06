@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build d791bc7a79). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f363d32284). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5028,7 +5028,7 @@ window.Confluence = { createPanel: window.createPanel };
   const VS_TRI = '#version 300 es\nvoid main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }';
   const FS_GLITCH = `#version 300 es
   precision highp float;
-  uniform vec4 Q[32];
+  uniform vec4 Q[33];
   uniform sampler2D t0, t1;
   uniform vec2 uRes;
   out vec4 o;
@@ -5049,7 +5049,7 @@ window.Confluence = { createPanel: window.createPanel };
       float n=max(floor(Q[28].x+0.5),1.); if(n<1.5) return sdB(p,b);
       bool up=Q[28].z<0.5; float L=up?b.x:b.y, f=((up?p.x:p.y)+L)/(2.*L);
       float w=1./(n+(n-1.)*Q[28].y), per=w*(1.+Q[28].y), i=clamp(floor(f/per),0.,n-1.), d=1e9;
-      for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
+      for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; if(mod(floor(Q[32].x/exp2(j)),2.)>0.5) continue; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
       return d;
     }
     if(sh<1.5) return length(p)-min(b.x,b.y);
@@ -5462,7 +5462,7 @@ window.Confluence = { createPanel: window.createPanel };
     float n=max(floor(uF[2].x+0.5),1.); if(n<1.5) return sdB(p,b);
     bool up=uF[2].z<0.5; float L=up?b.x:b.y, f=((up?p.x:p.y)+L)/(2.*L);
     float w=1./(n+(n-1.)*uF[2].y), per=w*(1.+uF[2].y), i=clamp(floor(f/per),0.,n-1.), d=1e9;
-    for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
+    for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; if(mod(floor(uF[2].w/exp2(j)),2.)>0.5) continue; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
     return d;
   }
   if(sh<1.5) return length(p)-min(b.x,b.y);
@@ -5604,7 +5604,7 @@ window.Confluence = { createPanel: window.createPanel };
 
   /* ------------------------------------------------ from Spectrogram: the cut engine */
   const Glitch = (() => {
-    const S = { burst: 0, lastStep: -9, restOn: false, idx: null, t: 0, cut: null, force: false, lastFlash: -9, clock: 0, u: new Float32Array(128), b0: null, beats: 0, I: 1, jump: false };
+    const S = { burst: 0, lastStep: -9, restOn: false, idx: null, t: 0, cut: null, force: false, lastFlash: -9, clock: 0, u: new Float32Array(132), b0: null, beats: 0, I: 1, jump: false };
     /* BUILD: intensity 0..1 unlocks the layers in stages, so a set can start with just the frame and climb to everything.
        Each layer opens at its threshold at about a third of its chance and reaches its full chance at the peak. */
     const STAGES = [[0, 'Frame'], [0.15, 'Negative and blue'], [0.3, 'Slices'], [0.45, 'Bars'], [0.6, 'Smear and split'], [0.75, 'Warp and rainbow'], [0.85, 'White']];
@@ -5638,7 +5638,7 @@ window.Confluence = { createPanel: window.createPanel };
     const pick = (ws) => { let s = 0; ws.forEach((w) => { s += Math.max(0, w[1]); }); if (s <= 0) return ws[0][0]; let r = R() * s; for (const w of ws) { r -= Math.max(0, w[1]); if (r <= 0) return w[0]; } return ws[ws.length - 1][0]; };
     const lit = (m) => m === 2 || m === 5;                          // treatments that light a field: negative, white
     const bright = (c) => !!c && (lit(c.out) || (lit(c.in) && c.hw * c.hh * 4 > 0.3));
-    let altN = 0;                                                  // [gallery] cuts so far: Alternate goes frame, outside, frame...
+    let altN = 0, FSZ = [1920, 1080, 1];   // [gallery] the picture in device pixels and its pixel ratio, for sizes in px                                                  // [gallery] cuts so far: Alternate goes frame, outside, frame...
     function make(P) {
       altN++;
       const W = [[0, P.gx_glwsrc], [1, P.gx_glwcrush], [2, P.gx_glwneg], [3, P.gx_glwblue], [4, P.gx_glwblack], [5, P.gx_glwwhite], [6, P.gx_glwheld], [7, P.gx_glwbars]];
@@ -5687,6 +5687,18 @@ window.Confluence = { createPanel: window.createPanel };
       // [gallery] Frame: its shape, what the inside shows, where the colour split lands (drawn last, so the draws above stay as they were)
       const SH = { rect: 0, circle: 1, pillx: 2, pilly: 3, cross: 4 };
       c.shape = P.gx_glshape === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]]) : (SH[P.gx_glshape] || 0);
+        {                                                               // [gallery] each shape its own size, in pixels (Jitter's spread kept)
+          const sz = (k, v) => (P[k] == null || isNaN(+P[k]) ? v : +P[k]), X = (v) => v * FSZ[2] / FSZ[0] / 2, Y = (v) => v * FSZ[2] / FSZ[1] / 2;
+          const jx = c.hw / Math.max(1e-4, (P.gx_glw == null ? 0.7 : P.gx_glw) / 2), jy = c.hh / Math.max(1e-4, (P.gx_glh == null ? 0.67 : P.gx_glh) / 2);
+          const n = Math.round(+P.gx_glbarsn || 1), bw = Math.max(1, sz('gx_glbarw', 80)), g = Math.max(0, sz('gx_glbargap', 60)), tot = n * bw + (n - 1) * g;
+          let a = sz('gx_glrw', 960), b = sz('gx_glrh', 600); c.gapr = g / bw; c.armr = 0.34;
+          if (c.shape === 0 && n > 1) { if (P.gx_glbarsdir === 'flat') b = tot; else a = tot; }
+          else if (c.shape === 1) a = b = sz('gx_glcd', 560);
+          else if (c.shape === 2) { a = sz('gx_glpl', 900); b = sz('gx_glpt', 240); }
+          else if (c.shape === 3) { b = sz('gx_glpl', 900); a = sz('gx_glpt', 240); }
+          else if (c.shape === 4) { a = b = sz('gx_glxs', 640); c.armr = Math.min(1, sz('gx_glxa', 200) / Math.max(1, a)); }
+          c.hw = X(a) * jx; c.hh = Y(b) * jy;
+        }
       c.turn = ((+P.gx_glturn || 0) + (R() - 0.5) * 90 * (+P.gx_glturnrnd || 0)) * Math.PI / 180;
       const IN = { as: 0, zoom: 1, whole: 2, mirror: 3, flip: 4, tile: 5, away: 6 };
       c.inside = P.gx_glinside === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1]]) : (IN[P.gx_glinside] || 0);
@@ -5718,6 +5730,7 @@ window.Confluence = { createPanel: window.createPanel };
       return to.map((v, i) => f[i] + (v - f[i]) * e);
     }
     function frame(P, rawDt, beats, w, h, PR, paused) {
+        FSZ = [w || 1920, h || 1080, PR || 1];
       P = gfxMask(P);
       S.fr = null;                                                      // [gallery] the frame as drawn this frame (Mosaic's Where reads it)
       if (P.gx_glon !== 'on' && !G.active()) { S.idx = null; return null; }   // [gallery] or while a pad, key or burst plays
@@ -5768,12 +5781,27 @@ window.Confluence = { createPanel: window.createPanel };
       const dX = FR[0] - c.cx, dY = FR[1] - c.cy;                       // [gallery] torn slices travel with the frame
       c.slices.forEach((sl, i) => u.set(dX || dY ? [sl[0] + (sl[2] >= 4 ? dY : dX), sl[1] + (sl[2] >= 4 ? dY : dX), sl[2], sl[3]] : sl, (19 + i) * 4));
       const cs = c.cs || [1, 1];                                        // [gallery] Frame: shape, bars, inside, colour split
-      u.set([c.shape || 0, FR[4], P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, P.gx_glsliceonly === 'only' ? 1 : 0,
-        (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],
+      u.set([c.shape || 0, FR[4], c.armr == null ? 0.34 : c.armr, P.gx_glsliceonly === 'only' ? 1 : 0,
+        (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, c.gapr == null ? +P.gx_glbarsgap || 0 : c.gapr, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],
         c.inside || 0, +P.gx_glzoom || 2, ...(c.inside === 6 ? c.away : [0, 0]),
         cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, Math.round(+P.gx_glouttiles || 3),
         c.outside || 0, +P.gx_gloutzoom || 2, ...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);
-      S.fr = S.last = [...FR, c.shape || 0, P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0];
+        {                                                               // [gallery] bars blinking: which are off this step (one bit each)
+          const bn = (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, amt = +P.gx_glbarblink || 0; let bm = 0;
+          if (bn > 1 && amt > 0) {
+            const st = Math.floor(beats / Math.max(0.0625, +P.gx_glbarblinkr || 1)), way = P.gx_glbarblinkway || 'rnd', sd = (c.seed || 1) % 997;
+            for (let j = 0; j < bn; j++) {
+              let off;
+              if (way === 'chase') { const on = Math.max(1, Math.round((1 - amt) * bn)); off = ((j - st) % bn + bn) % bn >= on; }
+              else if (way === 'alt') off = (j + st) % 2 === 1;
+              else { const x = Math.sin(sd * 12.9898 + j * 78.233 + st * 37.719) * 43758.5453; off = x - Math.floor(x) < amt; }
+              if (off) bm += 1 << j;
+            }
+            if (bm === (1 << bn) - 1) bm -= 1 << (((st % bn) + bn) % bn);   // never all of them off
+          }
+          c.bm = bm; u[128] = bm;
+        }
+      S.fr = S.last = [...FR, c.shape || 0, c.armr == null ? 0.34 : c.armr, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, c.gapr == null ? +P.gx_glbarsgap || 0 : c.gapr, P.gx_glbarsdir === 'flat' ? 1 : 0, c.bm || 0];
       return { u, grab };
     }
     return { frame, fire() { S.force = true; if (S.restOn) { S.restOn = false; S.lastStep = S.clock; } }, state: S,
@@ -6150,7 +6178,7 @@ window.Confluence = { createPanel: window.createPanel };
     cur.forEach((q, i) => MZ.pan.set(q, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
     const net = mzNet(c, cur, cw, chh);
     const F = Glitch.state.fr;                                   // [gallery] Where: the glitch frame as drawn
-    gl.uniform4fv(pr.u.uF, F ? [F[0], F[1], F[2], F[3], F[5], F[4], F[6], 0, F[7], F[8], F[9], 0] : new Float32Array(12));
+    gl.uniform4fv(pr.u.uF, F ? [F[0], F[1], F[2], F[3], F[5], F[4], F[6], 0, F[7], F[8], F[9], F[10] || 0] : new Float32Array(12));
     gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0, c.dr && c.dr.some((d) => d[0]) ? 1 : 0, 0);
     MZ.seg.fill(0); net.seg.forEach((r, i) => MZ.seg.set(r, i * 4)); gl.uniform4fv(pr.u.uSeg, MZ.seg);
     MZ.nd.fill(0); net.nd.forEach((r, i) => MZ.nd.set(r, i * 4)); gl.uniform4fv(pr.u.uNd, MZ.nd);
@@ -6398,8 +6426,8 @@ window.Confluence = { createPanel: window.createPanel };
       }
       (L.one || []).forEach((k) => set(k, 1)); (L.c || []).forEach((k) => set(k, f)); (L.s || []).forEach((k) => set(k, f * def(k)));
     });
-    // pads, keys and bursts: the glitch as it is without the chain (the Effects switches aren't in a chain's panel: their defaults), cutting on the steps
-    if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), P0[gfxKey(id)] || (/^(mosaic|panels|pnet)$/.test(id) ? 'off' : 'on')); Object.keys(zero).forEach((k) => set(k, P0[k])); });
+    // pads, keys and bursts play everything: every glitch effect on, at its own settings (or its default where that is off), cutting on the steps
+    if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), 'on'); Object.keys(zero).forEach((k) => set(k, P0[k] > 0 ? P0[k] : DEFV[k] || 0)); });
     set('gx_glhold', 1); set('gx_glfreeze', 'off');           // cuts come only from the layers (or pads), never by the Cuts settings
     set('gx_glbuild', 'full');                                 // the levels (and Rhythm › Build) are the intensity
     set('gx_glon', lit.length || pads ? 'on' : 'off');
@@ -6900,6 +6928,7 @@ window.Confluence = { createPanel: window.createPanel };
     ch('gx_dmblock', 'Block size', 16, [[8, '8 px'], [16, '16 px'], [32, '32 px']], 'The size of the squares motion is found in. Bigger: chunkier, cheaper.'),
   ] };
   const glReset = (p) => GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k && r.k !== 'gx_tap') p.set(r.k, r.value); if (r.colors) r.colors.forEach((c) => p.set(c.k, c.value)); }));
+  const pxf = (v) => Math.round(v) + ' px', isSh = (v, s) => v.gx_glshape === s || v.gx_glshape === 'mix';   // [gallery] frame sizes
   const GLITCH_TAB = { id: 'cfx-glitch', name: 'Glitch', groups: [
       GFX_GROUP,
       DM_GROUP,
@@ -6925,14 +6954,26 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_glcalm', 'Calm slowdown', 0, 3, 0.05, 1.5, (v) => v < 0.01 ? 'off' : '÷' + Math.pow(2, v).toFixed(1), 'How much slower cuts come at the bottom of the build. At the peak they run at the full rate.'),
         { type: 'buttons', when: { gx_glon: 'on' }, buttons: [{ label: 'Restart build', onClick: () => Glitch.restart() }, { label: 'Jump to peak', onClick: () => Glitch.peak() }] }] },
       { name: 'Frame', rows: [
-        sl('gx_glw', 'Width', 0.1, 1, 0.01, 0.7, pct), sl('gx_glh', 'Height', 0.1, 1, 0.01, 0.67, pct),
+        Object.assign(sl('gx_glw', 'Width', 0.1, 1, 0.01, 0.7, pct), { when: () => false }), Object.assign(sl('gx_glh', 'Height', 0.1, 1, 0.01, 0.67, pct), { when: () => false }),
         sl('gx_glx', 'Across', 0, 1, 0.01, 0.52, pct), sl('gx_gly', 'Up', 0, 1, 0.01, 0.49, pct),
           /* [gallery] the frame's shape */
-          ch('gx_glshape', 'Shape', 'rect', [['rect', 'Rectangle'], ['circle', 'Circle'], ['pillx', 'Pill across'], ['pilly', 'Pill upright'], ['cross', 'Cross shape'], ['mix', 'Mixed']], 'The frame\'s shape, sized by Width and Height. Circle: as wide as the smaller of them. Pills: round ends. Cross: two bars with square corners. Mixed: each cut picks one.'),
-          Object.assign(sl('gx_glbarsn', 'Split into', 1, 6, 1, 1, (v) => (v < 1.5 ? 'Whole' : Math.round(v) + ' bars'), 'The rectangle cut into bars, evenly spaced.'), { when: (v) => v.gx_glshape === 'rect' || v.gx_glshape === 'mix' }),
+          ch('gx_glshape', 'Shape', 'rect', [['rect', 'Rectangle'], ['circle', 'Circle'], ['pillx', 'Pill across'], ['pilly', 'Pill upright'], ['cross', 'Cross shape'], ['mix', 'Mixed']], 'The frame\'s shape. Each shape keeps its own size. Pills: round ends. Cross: two bars with square corners. Mixed: each cut picks one, at its own size.'),
+          Object.assign(sl('gx_glrw', 'Width', 20, 2400, 1, 960, pxf, 'The rectangle\'s width.'), { when: (v) => isSh(v, 'rect') && !(v.gx_glbarsn > 1.5 && v.gx_glbarsdir !== 'flat') }),
+          Object.assign(sl('gx_glrh', 'Height', 20, 1600, 1, 600, pxf, 'The rectangle\'s height.'), { when: (v) => isSh(v, 'rect') && !(v.gx_glbarsn > 1.5 && v.gx_glbarsdir === 'flat') }),
+          Object.assign(sl('gx_glcd', 'Diameter', 20, 1600, 1, 560, pxf, 'The circle\'s size.'), { when: (v) => isSh(v, 'circle') }),
+          Object.assign(sl('gx_glpl', 'Pill length', 40, 2400, 1, 900, pxf, 'Both pills, end to end.'), { when: (v) => isSh(v, 'pillx') || isSh(v, 'pilly') }),
+          Object.assign(sl('gx_glpt', 'Pill thickness', 10, 800, 1, 240, pxf), { when: (v) => isSh(v, 'pillx') || isSh(v, 'pilly') }),
+          Object.assign(sl('gx_glxs', 'Cross size', 40, 1600, 1, 640, pxf, 'The cross, arm tip to arm tip.'), { when: (v) => isSh(v, 'cross') }),
+          Object.assign(sl('gx_glxa', 'Arm width', 10, 800, 1, 200, pxf, 'How thick the cross\'s arms are.'), { when: (v) => isSh(v, 'cross') }),
+          Object.assign(sl('gx_glbarsn', 'Split into', 1, 12, 1, 1, (v) => (v < 1.5 ? 'Whole' : Math.round(v) + ' bars'), 'The rectangle as a row of bars: each Bar width wide, Gap apart. Their length is the rectangle\'s Height (Width when lying flat).'), { when: (v) => v.gx_glshape === 'rect' || v.gx_glshape === 'mix' }),
           Object.assign(ch('gx_glbarsdir', 'Bars run', 'up', [['up', 'Upright'], ['flat', 'Lying flat']]), { when: (v) => (v.gx_glshape === 'rect' || v.gx_glshape === 'mix') && v.gx_glbarsn > 1.5 }),
-          Object.assign(sl('gx_glbarsgap', 'Gap', 0, 2, 0.01, 0.5, pct, 'The space between bars, against a bar\'s width.'), { when: (v) => (v.gx_glshape === 'rect' || v.gx_glshape === 'mix') && v.gx_glbarsn > 1.5 }),
-          Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct, 'How thick the cross\'s arms are, against the frame\'s smaller side.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
+          Object.assign(sl('gx_glbarsgap', 'Gap', 0, 2, 0.01, 0.5, pct), { when: () => false }),
+          Object.assign(sl('gx_glbarw', 'Bar width', 4, 600, 1, 80, pxf), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+          Object.assign(sl('gx_glbargap', 'Gap', 0, 600, 1, 60, pxf, 'The space between bars. The bars keep their width: the gap spreads them apart.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+          Object.assign(sl('gx_glbarblink', 'Bars blink', 0, 0.9, 0.01, 0, offOr(pct), 'Bars switch off and on by themselves, on the beat. How many are off at a time.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+          Object.assign(ch('gx_glbarblinkr', 'Blink every', '0.5', [['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar']]), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 && v.gx_glbarblink > 0 }),
+          Object.assign(ch('gx_glbarblinkway', 'Blink way', 'rnd', [['rnd', 'Each its own'], ['chase', 'Chase'], ['alt', 'Odd and even']], 'Each its own: every bar on its own random rhythm. Chase: the lit bars walk along the row. Odd and even: they take turns.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 && v.gx_glbarblink > 0 }),
+          Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct), { when: () => false }),
           Object.assign(sl('gx_glturn', 'Turn', 0, 90, 1, 0, (v) => Math.round(v) + '°', 'The cross turned.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
           Object.assign(sl('gx_glturnrnd', 'Random turn', 0, 1, 0.01, 0, offOr(pct), 'Each cut turns the cross a little more or less, up to 45° either way.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
           sl('gx_glnoframe', 'No frame', 0, 1, 0.01, 0, offOr(pct), 'The chance a cut has no frame at all: the whole picture is the outside, with the outside\'s look and what is set to Outside the frame. No edge, no torn slices.'),   /* [gallery] */
@@ -7301,7 +7342,7 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: everything plays at its level. On: it starts quiet with only the first Glitch effect, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
         { type: 'buttons', when: { gx_chbuild: '>0' }, buttons: [{ label: 'Restart build', onClick: () => chainAct('restart') }] },
       ].concat(amt ? [amt] : [], safe ? [safe] : [], old.filter((r) => r !== safe && r !== amt).map((r) => Object.assign({}, r, { when: HIDE }))) };
-      PADS.rows[0] = { type: 'note', text: 'Pads play whatever the layers say, even an effect or layer that is off. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
+      PADS.rows[0] = { type: 'note', text: 'Pads play every glitch effect, lit in Layers or not. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
       // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
       // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show
       const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars']);

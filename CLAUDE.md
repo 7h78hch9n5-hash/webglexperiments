@@ -100,6 +100,12 @@ The README explains the project for humans; this file is the working context.
     Colour split where uses its own slots (gCs). Mosaic (its own pass) has none yet.
     Where also has 'swap' (Alternate: frame, outside, frame... by altN, a count of make() calls). Outside shows gx_gloutside
     as/zoom/mirror/flip/tile/away/mix (outUV, Q[31]; gx_gloutzoom, gx_glouttiles in Q[30].w). Edge width 0 = no edge; Slices, up to 0 = none.
+    Frame sizes in px (2026-12-06), CSS pixels (× PR / canvas size in make(), FSZ set by frame()), one per shape: gx_glrw/gx_glrh rectangle,
+    gx_glcd circle, gx_glpl/gx_glpt both pills, gx_glxs/gx_glxa cross (arm → c.armr). gx_glw/gx_glh/gx_glcrossw/gx_glbarsgap stay hidden
+    (Jitter's spread is still measured against gx_glw/gx_glh). Bars: gx_glbarsn up to 12, gx_glbarw + gx_glbargap px (the gap spreads them;
+    the row's span replaces Width, or Height lying flat; ratio c.gapr). Bars blink gx_glbarblink (share off), gx_glbarblinkr (beats),
+    gx_glbarblinkway rnd/chase/alt: a bitmask of the bars off this step in Q[32].x (Q is 33 long now) / uF[2].w for Mosaic's copy.
+    Pads on chain pages play every glitch effect (all GFX switches on; a chance at 0 takes its default).
     No frame gx_glnoframe: the chance a cut has no frame (make() zeroes hw, hh, edge, slices; the whole picture is the outside).
     Frame Moves (gx_glmove cut/slide/land/fly/mix, gx_glmovet, gx_glmoveover): frameAt() eases cx, cy, hw, hh, turn from S.last (Slide), x1.9 (Land)
     or off the picture (Fly in, side c.mvs) over Move time on S.clock; torn slices travel with it; S.fr = the frame as drawn this frame.

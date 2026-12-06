@@ -467,6 +467,73 @@ tab = rep(tab, MOVO, MOVO + """
         Object.assign(sl('gx_mzdriftvar', 'Drift variety', 0, 1, 0.01, 0.6, offOr(pct), 'How different their speeds are. Off: all the same speed.'), { when: (v) => v.gx_mzdrift > 0 }),
         Object.assign(ch('gx_mzdriftway', 'Drift way', 'own', [['own', 'Each its own'], ['same', 'All one way']], 'Each its own: up or down (left or right) per panel. All one way: the same way for all, a new way each cut.'), { when: (v) => v.gx_mzdrift > 0 }),""")
 d['gfx'] = [l.replace("'gx_mzstagger', 'gx_mzmoveover']]", "'gx_mzstagger', 'gx_mzmoveover', 'gx_mzdrift', 'gx_mzdriftvar', 'gx_mzdriftway']]") for l in d['gfx']]
+# ---- [gallery] 2026-12-06: the frame sized in pixels, a size per shape; bars = bar width + gap (the gap spreads them); bars can blink
+d['fs_glitch'] = rep(d['fs_glitch'], "uniform vec4 Q[32];", "uniform vec4 Q[33];")
+d['fs_glitch'] = rep(d['fs_glitch'], "cc=(-1.+(j*per+w*0.5)*2.)*L; ", "cc=(-1.+(j*per+w*0.5)*2.)*L; if(mod(floor(Q[32].x/exp2(j)),2.)>0.5) continue; ")   # Q[32].x: the bars that are off now, one bit each
+fs_mz = rep(fs_mz, "cc=(-1.+(j*per+w*0.5)*2.)*L; ", "cc=(-1.+(j*per+w*0.5)*2.)*L; if(mod(floor(uF[2].w/exp2(j)),2.)>0.5) continue; ")
+eng = rep(eng, "u: new Float32Array(128)", "u: new Float32Array(132)")
+eng = rep(eng, "let altN = 0;", "let altN = 0, FSZ = [1920, 1080, 1];   // [gallery] the picture in device pixels and its pixel ratio, for sizes in px")
+eng = rep(eng, "function frame(P, rawDt, beats, w, h, PR, paused) {", "function frame(P, rawDt, beats, w, h, PR, paused) {\n      FSZ = [w || 1920, h || 1080, PR || 1];")
+eng = rep(eng, "c.shape = P.gx_glshape === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]]) : (SH[P.gx_glshape] || 0);", """c.shape = P.gx_glshape === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]]) : (SH[P.gx_glshape] || 0);
+      {                                                               // [gallery] each shape its own size, in pixels (Jitter's spread kept)
+        const sz = (k, v) => (P[k] == null || isNaN(+P[k]) ? v : +P[k]), X = (v) => v * FSZ[2] / FSZ[0] / 2, Y = (v) => v * FSZ[2] / FSZ[1] / 2;
+        const jx = c.hw / Math.max(1e-4, (P.gx_glw == null ? 0.7 : P.gx_glw) / 2), jy = c.hh / Math.max(1e-4, (P.gx_glh == null ? 0.67 : P.gx_glh) / 2);
+        const n = Math.round(+P.gx_glbarsn || 1), bw = Math.max(1, sz('gx_glbarw', 80)), g = Math.max(0, sz('gx_glbargap', 60)), tot = n * bw + (n - 1) * g;
+        let a = sz('gx_glrw', 960), b = sz('gx_glrh', 600); c.gapr = g / bw; c.armr = 0.34;
+        if (c.shape === 0 && n > 1) { if (P.gx_glbarsdir === 'flat') b = tot; else a = tot; }
+        else if (c.shape === 1) a = b = sz('gx_glcd', 560);
+        else if (c.shape === 2) { a = sz('gx_glpl', 900); b = sz('gx_glpt', 240); }
+        else if (c.shape === 3) { b = sz('gx_glpl', 900); a = sz('gx_glpt', 240); }
+        else if (c.shape === 4) { a = b = sz('gx_glxs', 640); c.armr = Math.min(1, sz('gx_glxa', 200) / Math.max(1, a)); }
+        c.hw = X(a) * jx; c.hh = Y(b) * jy;
+      }""")
+eng = rep(eng, "u.set([c.shape || 0, FR[4], P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, P.gx_glsliceonly", "u.set([c.shape || 0, FR[4], c.armr == null ? 0.34 : c.armr, P.gx_glsliceonly")
+eng = rep(eng, "(c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],", "(c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, c.gapr == null ? +P.gx_glbarsgap || 0 : c.gapr, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],")
+eng = rep(eng, "c.inside || 0, +P.gx_glzoom || 2,", """c.inside || 0, +P.gx_glzoom || 2,""")
+eng = rep(eng, "...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);", """...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);
+      {                                                               // [gallery] bars blinking: which are off this step (one bit each)
+        const bn = (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, amt = +P.gx_glbarblink || 0; let bm = 0;
+        if (bn > 1 && amt > 0) {
+          const st = Math.floor(beats / Math.max(0.0625, +P.gx_glbarblinkr || 1)), way = P.gx_glbarblinkway || 'rnd', sd = (c.seed || 1) % 997;
+          for (let j = 0; j < bn; j++) {
+            let off;
+            if (way === 'chase') { const on = Math.max(1, Math.round((1 - amt) * bn)); off = ((j - st) % bn + bn) % bn >= on; }
+            else if (way === 'alt') off = (j + st) % 2 === 1;
+            else { const x = Math.sin(sd * 12.9898 + j * 78.233 + st * 37.719) * 43758.5453; off = x - Math.floor(x) < amt; }
+            if (off) bm += 1 << j;
+          }
+          if (bm === (1 << bn) - 1) bm -= 1 << (((st % bn) + bn) % bn);   // never all of them off
+        }
+        c.bm = bm; u[128] = bm;
+      }""")
+eng = rep(eng, "S.fr = S.last = [...FR, c.shape || 0, P.gx_glcrossw == null ? 0.34 : +P.gx_glcrossw, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, +P.gx_glbarsgap || 0, P.gx_glbarsdir === 'flat' ? 1 : 0];",
+  "S.fr = S.last = [...FR, c.shape || 0, c.armr == null ? 0.34 : c.armr, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, c.gapr == null ? +P.gx_glbarsgap || 0 : c.gapr, P.gx_glbarsdir === 'flat' ? 1 : 0, c.bm || 0];")
+mz = rep(mz, "F[7], F[8], F[9], 0, F[10] === undefined", "F[7], F[8], F[9], 0, F[10] === undefined") if "F[7], F[8], F[9], 0, F[10] === undefined" in mz else mz
+mz = rep(mz, "F[5], F[4], F[6], 0, F[7], F[8], F[9], 0]", "F[5], F[4], F[6], 0, F[7], F[8], F[9], F[10] || 0]")
+# rows: the old fractions stay (hidden) as Jitter's reference; the sizes per shape in px
+tab = rep(tab, "sl('gx_glw', 'Width', 0.1, 1, 0.01, 0.7, pct), sl('gx_glh', 'Height', 0.1, 1, 0.01, 0.67, pct),",
+  "Object.assign(sl('gx_glw', 'Width', 0.1, 1, 0.01, 0.7, pct), { when: () => false }), Object.assign(sl('gx_glh', 'Height', 0.1, 1, 0.01, 0.67, pct), { when: () => false }),")
+tab = rep(tab, "'The frame\\'s shape, sized by Width and Height. Circle: as wide as the smaller of them. Pills: round ends. Cross: two bars with square corners. Mixed: each cut picks one.'),",
+  """'The frame\\'s shape. Each shape keeps its own size. Pills: round ends. Cross: two bars with square corners. Mixed: each cut picks one, at its own size.'),
+        Object.assign(sl('gx_glrw', 'Width', 20, 2400, 1, 960, pxf, 'The rectangle\\'s width.'), { when: (v) => isSh(v, 'rect') && !(v.gx_glbarsn > 1.5 && v.gx_glbarsdir !== 'flat') }),
+        Object.assign(sl('gx_glrh', 'Height', 20, 1600, 1, 600, pxf, 'The rectangle\\'s height.'), { when: (v) => isSh(v, 'rect') && !(v.gx_glbarsn > 1.5 && v.gx_glbarsdir === 'flat') }),
+        Object.assign(sl('gx_glcd', 'Diameter', 20, 1600, 1, 560, pxf, 'The circle\\'s size.'), { when: (v) => isSh(v, 'circle') }),
+        Object.assign(sl('gx_glpl', 'Pill length', 40, 2400, 1, 900, pxf, 'Both pills, end to end.'), { when: (v) => isSh(v, 'pillx') || isSh(v, 'pilly') }),
+        Object.assign(sl('gx_glpt', 'Pill thickness', 10, 800, 1, 240, pxf), { when: (v) => isSh(v, 'pillx') || isSh(v, 'pilly') }),
+        Object.assign(sl('gx_glxs', 'Cross size', 40, 1600, 1, 640, pxf, 'The cross, arm tip to arm tip.'), { when: (v) => isSh(v, 'cross') }),
+        Object.assign(sl('gx_glxa', 'Arm width', 10, 800, 1, 200, pxf, 'How thick the cross\\'s arms are.'), { when: (v) => isSh(v, 'cross') }),""")
+tab = rep(tab, "sl('gx_glbarsn', 'Split into', 1, 6, 1, 1,", "sl('gx_glbarsn', 'Split into', 1, 12, 1, 1,")
+tab = rep(tab, "'The rectangle cut into bars, evenly spaced.'", "'The rectangle as a row of bars: each Bar width wide, Gap apart. Their length is the rectangle\\'s Height (Width when lying flat).'")
+tab = rep(tab, "Object.assign(sl('gx_glbarsgap', 'Gap', 0, 2, 0.01, 0.5, pct, 'The space between bars, against a bar\\'s width.'), { when: (v) => (v.gx_glshape === 'rect' || v.gx_glshape === 'mix') && v.gx_glbarsn > 1.5 }),",
+  """Object.assign(sl('gx_glbarsgap', 'Gap', 0, 2, 0.01, 0.5, pct), { when: () => false }),
+        Object.assign(sl('gx_glbarw', 'Bar width', 4, 600, 1, 80, pxf), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+        Object.assign(sl('gx_glbargap', 'Gap', 0, 600, 1, 60, pxf, 'The space between bars. The bars keep their width: the gap spreads them apart.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+        Object.assign(sl('gx_glbarblink', 'Bars blink', 0, 0.9, 0.01, 0, offOr(pct), 'Bars switch off and on by themselves, on the beat. How many are off at a time.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+        Object.assign(ch('gx_glbarblinkr', 'Blink every', '0.5', [['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar']]), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 && v.gx_glbarblink > 0 }),
+        Object.assign(ch('gx_glbarblinkway', 'Blink way', 'rnd', [['rnd', 'Each its own'], ['chase', 'Chase'], ['alt', 'Odd and even']], 'Each its own: every bar on its own random rhythm. Chase: the lit bars walk along the row. Odd and even: they take turns.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 && v.gx_glbarblink > 0 }),""")
+tab = rep(tab, "Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct, 'How thick the cross\\'s arms are, against the frame\\'s smaller side.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),",
+  "Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct), { when: () => false }),")
+tab = rep(tab, "const GLITCH_TAB = {", "const pxf = (v) => Math.round(v) + ' px', isSh = (v, s) => v.gx_glshape === s || v.gx_glshape === 'mix';   // [gallery] frame sizes\nconst GLITCH_TAB = {")
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:

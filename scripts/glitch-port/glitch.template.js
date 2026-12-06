@@ -634,8 +634,8 @@
       }
       (L.one || []).forEach((k) => set(k, 1)); (L.c || []).forEach((k) => set(k, f)); (L.s || []).forEach((k) => set(k, f * def(k)));
     });
-    // pads, keys and bursts: the glitch as it is without the chain (the Effects switches aren't in a chain's panel: their defaults), cutting on the steps
-    if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), P0[gfxKey(id)] || (/^(mosaic|panels|pnet)$/.test(id) ? 'off' : 'on')); Object.keys(zero).forEach((k) => set(k, P0[k])); });
+    // pads, keys and bursts play everything: every glitch effect on, at its own settings (or its default where that is off), cutting on the steps
+    if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), 'on'); Object.keys(zero).forEach((k) => set(k, P0[k] > 0 ? P0[k] : DEFV[k] || 0)); });
     set('gx_glhold', 1); set('gx_glfreeze', 'off');           // cuts come only from the layers (or pads), never by the Cuts settings
     set('gx_glbuild', 'full');                                 // the levels (and Rhythm › Build) are the intensity
     set('gx_glon', lit.length || pads ? 'on' : 'off');
@@ -1223,7 +1223,7 @@
         sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: everything plays at its level. On: it starts quiet with only the first Glitch effect, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
         { type: 'buttons', when: { gx_chbuild: '>0' }, buttons: [{ label: 'Restart build', onClick: () => chainAct('restart') }] },
       ].concat(amt ? [amt] : [], safe ? [safe] : [], old.filter((r) => r !== safe && r !== amt).map((r) => Object.assign({}, r, { when: HIDE }))) };
-      PADS.rows[0] = { type: 'note', text: 'Pads play whatever the layers say, even an effect or layer that is off. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
+      PADS.rows[0] = { type: 'note', text: 'Pads play every glitch effect, lit in Layers or not. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
       // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
       // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show
       const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars']);
