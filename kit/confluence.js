@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 320799181a). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 91ba6e6316). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5670,6 +5670,7 @@ window.Confluence = { createPanel: window.createPanel };
       const OUT = { as: 0, zoom: 1, mirror: 2, flip: 3, tile: 4, away: 5 };   // [gallery] Outside shows
       c.outside = P.gx_gloutside === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1]]) : (OUT[P.gx_gloutside] || 0);
       c.oaway = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
+      if (R() < (+P.gx_glnoframe || 0)) { c.hw = 0; c.hh = 0; c.edge = 0; c.slices = []; c.noframe = true; }   // [gallery] No frame
       const cw = P.gx_glcsplitwhere || 'both';
       c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'swap' ? (altN % 2 ? [1, 0] : [0, 1]) : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
       const WH = (k) => { const v = P[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (altN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };   // [gallery] Where
@@ -6846,6 +6847,7 @@ window.Confluence = { createPanel: window.createPanel };
           Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct, 'How thick the cross\'s arms are, against the frame\'s smaller side.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
           Object.assign(sl('gx_glturn', 'Turn', 0, 90, 1, 0, (v) => Math.round(v) + '°', 'The cross turned.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
           Object.assign(sl('gx_glturnrnd', 'Random turn', 0, 1, 0.01, 0, offOr(pct), 'Each cut turns the cross a little more or less, up to 45° either way.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
+          sl('gx_glnoframe', 'No frame', 0, 1, 0.01, 0, offOr(pct), 'The chance a cut has no frame at all: the whole picture is the outside, with the outside\'s look and what is set to Outside the frame. No edge, no torn slices.'),   /* [gallery] */
           /* [gallery] what the inside shows */
           ch('gx_glinside', 'Inside shows', 'as', [['as', 'As it is'], ['zoom', 'Zoomed in'], ['whole', 'The whole picture'], ['mirror', 'Mirrored'], ['flip', 'Upside down'], ['tile', 'Tiled'], ['away', 'From elsewhere'], ['mix', 'Mixed']], 'What the picture inside the frame is, before its treatment. The whole picture: shrunk to fill the frame. Tiled: the whole picture repeated. From elsewhere: another part of the picture, a new one each cut. Mixed: each cut picks one.'),
           Object.assign(sl('gx_glzoom', 'Zoom', 1.2, 8, 0.1, 2, (v) => v.toFixed(1) + '×'), { when: (v) => v.gx_glinside === 'zoom' || v.gx_glinside === 'mix' }),

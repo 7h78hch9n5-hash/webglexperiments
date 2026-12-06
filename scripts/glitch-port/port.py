@@ -336,6 +336,12 @@ tab = rep(tab, TILES, TILES + """
         Object.assign(sl('gx_gloutzoom', 'Outside zoom', 1.2, 8, 0.1, 2, (v) => v.toFixed(1) + '×'), { when: (v) => v.gx_gloutside === 'zoom' || v.gx_gloutside === 'mix' }),
         Object.assign(sl('gx_glouttiles', 'Outside tiles', 2, 8, 1, 3, (v) => String(Math.round(v))), { when: (v) => v.gx_gloutside === 'tile' || v.gx_gloutside === 'mix' }),""")
 eng = rep2(eng, "        cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, 0], 27 * 4);", "        cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, Math.round(+P.gx_glouttiles || 3),\n        c.outside || 0, +P.gx_gloutzoom || 2, ...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);")
+# ---- [gallery] No frame: the chance a cut has no frame (the whole picture is the outside; no edge, no slices)
+eng = rep2(eng, "      c.oaway = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];\n", """      c.oaway = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
+      if (R() < (+P.gx_glnoframe || 0)) { c.hw = 0; c.hh = 0; c.edge = 0; c.slices = []; c.noframe = true; }   // [gallery] No frame
+""")
+tab = rep(tab, "        /* [gallery] what the inside shows */", """        sl('gx_glnoframe', 'No frame', 0, 1, 0.01, 0, offOr(pct), 'The chance a cut has no frame at all: the whole picture is the outside, with the outside\\'s look and what is set to Outside the frame. No edge, no torn slices.'),   /* [gallery] */
+        /* [gallery] what the inside shows */""")
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:

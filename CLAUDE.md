@@ -100,6 +100,7 @@ The README explains the project for humans; this file is the working context.
     Colour split where uses its own slots (gCs). Mosaic (its own pass) has none yet.
     Where also has 'swap' (Alternate: frame, outside, frame... by altN, a count of make() calls). Outside shows gx_gloutside
     as/zoom/mirror/flip/tile/away/mix (outUV, Q[31]; gx_gloutzoom, gx_glouttiles in Q[30].w). Edge width 0 = no edge; Slices, up to 0 = none.
+    No frame gx_glnoframe: the chance a cut has no frame (make() zeroes hw, hh, edge, slices; the whole picture is the outside).
     [gallery] Effect chain (branch `effect-chain`, a trial): pages that pass `chain: true` (Gradient) get a Chain group at the top
     of the Glitch tab (and lose the Effects switches group). Stages Datamosh / Grid / Glitch, dragged into any order (gx_chain);
     the Glitch stage holds the glitch effects added from the library (Add effect, families FAMS), drawn in one go in GFX order.
