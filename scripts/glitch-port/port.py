@@ -414,10 +414,16 @@ mz = rep2(mz, "    return c;\n  }\n  function mzPass(", """    mzN++;           
 mz = rep2(mz, "      MZ.c = mzMake(Q, cw, chh, px);\n", "      MZ.c = mzMake(Q, cw, chh, px); MZ.c.t0 = performance.now() / 1000;\n")
 mz = rep2(mz, "    MZ.pan.fill(0); c.pan.forEach((r, i) => MZ.pan.set(r, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);", """    MZ.pan.fill(0);                                              // [gallery] panels move in, one after another with Stagger
     const mT = Math.max(0.02, +Q.gx_mzmovet || 0.35), mAge = performance.now() / 1000 - (c.t0 || 0), mSt = +Q.gx_mzstagger || 0;
-    c.pan.forEach((r, i) => MZ.pan.set(panAt(r, c.mv && c.mv[i], (mAge - mSt * mT * 2 * (c.mv && c.mv[i] ? c.mv[i][2] : 0)) / mT, +Q.gx_mzmoveover || 0, cw, chh), i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    const cur = c.pan.map((r, i) => {                            // [gallery] its move in, then its drift (round and round the picture)
+      const k = (mAge - mSt * mT * 2 * (c.mv && c.mv[i] ? c.mv[i][2] : 0)) / mT, q = panAt(r, c.mv && c.mv[i], k, +Q.gx_mzmoveover || 0, cw, chh).slice(), d = c.dr && c.dr[i];
+      if (d && d[0] && q[2] > q[0]) { const a = d[1] ? 1 : 0; let o = d[0] * mAge; q[a] += o; q[a + 2] += o; if (k >= 1) { o = Math.floor(q[a]); q[a] -= o; q[a + 2] -= o; } }
+      return q;
+    });
+    cur.forEach((q, i) => MZ.pan.set(q, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    const net = mzNet(c, cur, cw, chh);
     const F = Glitch.state.fr;                                   // [gallery] Where: the glitch frame as drawn
     gl.uniform4fv(pr.u.uF, F ? [F[0], F[1], F[2], F[3], F[5], F[4], F[6], 0, F[7], F[8], F[9], 0] : new Float32Array(12));
-    gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0, 0, 0);""")
+    gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0, c.dr && c.dr.some((d) => d[0]) ? 1 : 0, 0);""")
 LIFT = "sl('gx_mzlift', 'Brightness', 0.5, 5, 0.01, 1.8, times, 'An average of mostly dark picture is dark. This lifts the blocks.'),"
 tab = rep(tab, LIFT, LIFT + "\n        " + wrow('gx_mzwhere', 'Mosaic where', 'the mosaic') + ",   /* [gallery] */")
 DIM = "sl('gx_mzdim', 'Dim the rest', 0, 1, 0.01, 0.35, offOr(pct), 'How much the picture outside the panels is darkened.'),"
@@ -427,6 +433,40 @@ tab = rep(tab, DIM, DIM + "\n        " + wrow('gx_mzpanwhere', 'Panels where', '
         Object.assign(sl('gx_mzstagger', 'Stagger', 0, 1, 0.01, 0.5, offOr(pct), 'Panels arrive one after another instead of all together.'), { when: (v) => v.gx_mzmove !== 'cut' }),
         Object.assign(sl('gx_mzmoveover', 'Panel overshoot', 0, 1, 0.01, 0.3, offOr(pct)), { when: (v) => v.gx_mzmove !== 'cut' }),""")
 d['gfx'] = [l.replace("'gx_mzout', 'gx_mzlift']]", "'gx_mzout', 'gx_mzlift', 'gx_mzwhere']]").replace("'gx_mzneg', 'gx_mzdim']]", "'gx_mzneg', 'gx_mzdim', 'gx_mzpanwhere', 'gx_mzmove', 'gx_mzmovet', 'gx_mzstagger', 'gx_mzmoveover']]") for l in d['gfx']]
+# ---- [gallery] 2026-12-06: negative panels drift along their length, round the picture; the network follows them
+mz = rep(mz, "const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [] };", "const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [], link: [] };")
+mz = rep(mz, "const nodes = c.pan.map((r) => [(r[0] + (r[2] - r[0]) * (0.2 + 0.6 * R())) * w, (r[1] + (r[3] - r[1]) * (0.2 + 0.6 * R())) * h]);",
+  "const nf = c.nf = c.pan.map(() => [0.2 + 0.6 * R(), 0.2 + 0.6 * R()]), nodes = c.pan.map((r, i) => [(r[0] + (r[2] - r[0]) * nf[i][0]) * w, (r[1] + (r[3] - r[1]) * nf[i][1]) * h]);   // [gallery] where on its panel each node sits")
+mz = rep(mz, "seen.add(key); c.seg.push([a[0], a[1], nodes[bi][0], nodes[bi][1]]);", "seen.add(key); c.seg.push([a[0], a[1], nodes[bi][0], nodes[bi][1]]); c.link.push([ai, bi]);")
+mz = rep(mz, "nodes.forEach((a) => { if (R() < Q.gx_mzoff && c.seg.length < 40) c.seg.push([a[0], a[1], a[0] + (R() - 0.5) * w * 0.35, R() < 0.7 ? -20 : h + 20]); });",
+  "nodes.forEach((a, ai) => { if (R() < Q.gx_mzoff && c.seg.length < 40) { const dx = (R() - 0.5) * w * 0.35, ey = R() < 0.7 ? -20 : h + 20; c.seg.push([a[0], a[1], a[0] + dx, ey]); c.link.push([ai, -1, dx, ey]); } });")
+mz = rep(mz, "c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]);", "c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]); c.ndz = 2.2 * px;")
+mz = rep(mz, "c.mv = c.pan.map(() => [", """const dSign = R() < 0.5 ? -1 : 1, dv = +Q.gx_mzdriftvar || 0;   // [gallery] Panels drift: along its length, picture sizes a second
+    c.dr = c.pan.map((r) => { const up = (r[3] - r[1]) * h >= (r[2] - r[0]) * w, sp = (+Q.gx_mzdrift || 0) * 0.15 * (1 - dv * R()), sg = Q.gx_mzdriftway === 'same' ? dSign : (R() < 0.5 ? -1 : 1); return [sp * sg, up ? 1 : 0]; });
+    c.mv = c.pan.map(() => [""")
+mz = rep(mz, "function mzMake(Q, w, h, px) {", """/* [gallery] the network drawn between the panels where they are now (nodes ride their panels; a panel not in yet has none) */
+  function mzNet(c, cur, w, h) {
+    if (!c.nf || !c.link) return { seg: c.seg, nd: c.nd };
+    const on = cur.map((r) => r[2] - r[0] > 1e-5 && r[3] - r[1] > 1e-5), fr = (v) => v - Math.floor(v);
+    const nodes = cur.map((r, i) => [fr(r[0] + (r[2] - r[0]) * c.nf[i][0]) * w, fr(r[1] + (r[3] - r[1]) * c.nf[i][1]) * h]);
+    const seg = [], nd = [];
+    c.link.forEach((l) => { if (!on[l[0]]) return; const a = nodes[l[0]]; if (l[1] < 0) seg.push([a[0], a[1], a[0] + l[2], l[3]]); else if (on[l[1]]) seg.push([a[0], a[1], nodes[l[1]][0], nodes[l[1]][1]]); });
+    if (c.nd.length) nodes.forEach((a, i) => { if (on[i]) nd.push([a[0], a[1], c.ndz, 0]); });
+    return { seg, nd };
+  }
+function mzMake(Q, w, h, px) {""")
+mz = rep(mz, "c.seg.forEach((r, i) => MZ.seg.set(r, i * 4));", "net.seg.forEach((r, i) => MZ.seg.set(r, i * 4));")
+mz = rep(mz, "c.nd.forEach((r, i) => MZ.nd.set(r, i * 4));", "net.nd.forEach((r, i) => MZ.nd.set(r, i * 4));")
+mz = rep(mz, "pr.u.uN, c.seg.length,", "pr.u.uN, net.seg.length,")
+mz = rep(mz, "pr.u.uN2, c.nd.length,", "pr.u.uN2, net.nd.length,")
+fs_mz = rep(fs_mz, "vec4 r=uPan[k]; if(uv.x>=r.x&&uv.y>=r.y&&uv.x<r.z&&uv.y<r.w) inP=1.;", "vec4 r=uPan[k]; if(inR(uv,r)||(uW.z>0.5&&(inR(uv+vec2(1.,0.),r)||inR(uv+vec2(0.,1.),r)))) inP=1.;")   # [gallery] drifting panels come round the other side
+fs_mz = rep(fs_mz, "float whereOk(float m, bool fin)", "bool inR(vec2 p, vec4 r){ return p.x>=r.x&&p.y>=r.y&&p.x<r.z&&p.y<r.w; }\n  float whereOk(float m, bool fin)")
+MOVO = "Object.assign(sl('gx_mzmoveover', 'Panel overshoot', 0, 1, 0.01, 0.3, offOr(pct)), { when: (v) => v.gx_mzmove !== 'cut' }),"
+tab = rep(tab, MOVO, MOVO + """
+        sl('gx_mzdrift', 'Panels drift', 0, 2, 0.01, 0, offOr(times), 'Panels keep moving along their length, upright ones up or down, flat ones sideways, and come round the other side. The network moves with them.'),   /* [gallery] */
+        Object.assign(sl('gx_mzdriftvar', 'Drift variety', 0, 1, 0.01, 0.6, offOr(pct), 'How different their speeds are. Off: all the same speed.'), { when: (v) => v.gx_mzdrift > 0 }),
+        Object.assign(ch('gx_mzdriftway', 'Drift way', 'own', [['own', 'Each its own'], ['same', 'All one way']], 'Each its own: up or down (left or right) per panel. All one way: the same way for all, a new way each cut.'), { when: (v) => v.gx_mzdrift > 0 }),""")
+d['gfx'] = [l.replace("'gx_mzstagger', 'gx_mzmoveover']]", "'gx_mzstagger', 'gx_mzmoveover', 'gx_mzdrift', 'gx_mzdriftvar', 'gx_mzdriftway']]") for l in d['gfx']]
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:

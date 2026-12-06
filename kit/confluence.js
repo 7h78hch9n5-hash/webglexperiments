@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 89c92baae1). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build d1900b8dee). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5005,7 +5005,7 @@ window.Confluence = { createPanel: window.createPanel };
     ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain', 'gx_glgrainwhere']],
     ['letterbox', 'Letterbox', { gx_glbox: 0 }, ['gx_glbox']],
     ['mosaic', 'Mosaic', { gx_mzmos: 0 }, ['gx_mzmos', 'gx_mzcover', 'gx_mzsub', 'gx_mzdepth', 'gx_mzsplit', 'gx_mzsubdir', 'gx_mzout', 'gx_mzlift', 'gx_mzwhere']],
-    ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim', 'gx_mzpanwhere', 'gx_mzmove', 'gx_mzmovet', 'gx_mzstagger', 'gx_mzmoveover']],
+    ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim', 'gx_mzpanwhere', 'gx_mzmove', 'gx_mzmovet', 'gx_mzstagger', 'gx_mzmoveover', 'gx_mzdrift', 'gx_mzdriftvar', 'gx_mzdriftway']],
     ['pnet', 'Panel network', { gx_mznet: 0 }, ['gx_mznet', 'gx_mzlk', 'gx_mzoff']],
   ];
   const gfxKey = (id) => 'gx_fx_' + id;
@@ -5472,7 +5472,8 @@ window.Confluence = { createPanel: window.createPanel };
   return min(sdB(q,vec2(b.x,t)),sdB(q,vec2(t,b.y)));
   }
   bool inFrame(vec2 uv){ return uF[0].z>0.&&uF[0].w>0.&&frameSd(uv,uF[0].xy,uF[0].zw)<0.; }
-  float whereOk(float m, bool fin){ return m<0.5?1.:((m<1.5)==fin?1.:0.); }
+  bool inR(vec2 p, vec4 r){ return p.x>=r.x&&p.y>=r.y&&p.x<r.z&&p.y<r.w; }
+    float whereOk(float m, bool fin){ return m<0.5?1.:((m<1.5)==fin?1.:0.); }
   void main(){
     vec2 uv=gl_FragCoord.xy/uRes, px=gl_FragCoord.xy;
     vec3 col=texture(uTex,uv).rgb;
@@ -5512,7 +5513,7 @@ window.Confluence = { createPanel: window.createPanel };
     int np=int(uP.x+0.5);
     if(np>0&&whereOk(uW.y,fin)>0.5){
       float inP=0.;
-      for(int k=0;k<24;k++){ if(k>=np) break; vec4 r=uPan[k]; if(uv.x>=r.x&&uv.y>=r.y&&uv.x<r.z&&uv.y<r.w) inP=1.; }
+      for(int k=0;k<24;k++){ if(k>=np) break; vec4 r=uPan[k]; if(inR(uv,r)||(uW.z>0.5&&(inR(uv+vec2(1.,0.),r)||inR(uv+vec2(0.,1.),r)))) inP=1.; }
       vec3 neg=(1.-clamp(col,0.,1.))*mix(vec3(1.),uIce,0.3);
       col=inP>0.5?mix(col,neg,uP.y):col*(1.-uP.z);
     }
@@ -6048,8 +6049,18 @@ window.Confluence = { createPanel: window.createPanel };
     const d = (1 - e) * (up ? (m[1] > 0 ? 1.02 - y0 : -y1 - 0.02) : (m[1] > 0 ? 1.02 - x0 : -x1 - 0.02));
     return up ? [x0, y0 + d, x1, y1 + d] : [x0 + d, y0, x1 + d, y1];
   }
+  /* [gallery] the network drawn between the panels where they are now (nodes ride their panels; a panel not in yet has none) */
+    function mzNet(c, cur, w, h) {
+      if (!c.nf || !c.link) return { seg: c.seg, nd: c.nd };
+      const on = cur.map((r) => r[2] - r[0] > 1e-5 && r[3] - r[1] > 1e-5), fr = (v) => v - Math.floor(v);
+      const nodes = cur.map((r, i) => [fr(r[0] + (r[2] - r[0]) * c.nf[i][0]) * w, fr(r[1] + (r[3] - r[1]) * c.nf[i][1]) * h]);
+      const seg = [], nd = [];
+      c.link.forEach((l) => { if (!on[l[0]]) return; const a = nodes[l[0]]; if (l[1] < 0) seg.push([a[0], a[1], a[0] + l[2], l[3]]); else if (on[l[1]]) seg.push([a[0], a[1], nodes[l[1]][0], nodes[l[1]][1]]); });
+      if (c.nd.length) nodes.forEach((a, i) => { if (on[i]) nd.push([a[0], a[1], c.ndz, 0]); });
+      return { seg, nd };
+    }
   function mzMake(Q, w, h, px) {
-    const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [] };
+    const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [], link: [] };
     const C = c.C = Math.max(2, Math.min(48, Math.round(Q.gx_mzcols))), Rw = c.R = Math.max(2, Math.min(48, Math.round(C * h / w)));
     const edges = (arr, n) => {                                  // uneven: some columns are slabs, some slivers
       const ws = []; let s = 0;
@@ -6083,20 +6094,22 @@ window.Confluence = { createPanel: window.createPanel };
       }
     }
     if (c.pan.length > 1 && R() < Q.gx_mznet) {                      // lines between the panels, as the tracking network joins its targets
-      const nodes = c.pan.map((r) => [(r[0] + (r[2] - r[0]) * (0.2 + 0.6 * R())) * w, (r[1] + (r[3] - r[1]) * (0.2 + 0.6 * R())) * h]);
+      const nf = c.nf = c.pan.map(() => [0.2 + 0.6 * R(), 0.2 + 0.6 * R()]), nodes = c.pan.map((r, i) => [(r[0] + (r[2] - r[0]) * nf[i][0]) * w, (r[1] + (r[3] - r[1]) * nf[i][1]) * h]);   // [gallery] where on its panel each node sits
       const seen = new Set(), k = Math.max(1, Math.round(Q.gx_mzlk));
       nodes.forEach((a, ai) => {
         const near = nodes.map((b, bi) => [Math.hypot(a[0] - b[0], a[1] - b[1]), bi]).filter((x) => x[1] !== ai).sort((x, y) => x[0] - y[0]).slice(0, k);
-        near.forEach(([, bi]) => { const key = Math.min(ai, bi) + ':' + Math.max(ai, bi); if (!seen.has(key) && c.seg.length < 40) { seen.add(key); c.seg.push([a[0], a[1], nodes[bi][0], nodes[bi][1]]); } });
+        near.forEach(([, bi]) => { const key = Math.min(ai, bi) + ':' + Math.max(ai, bi); if (!seen.has(key) && c.seg.length < 40) { seen.add(key); c.seg.push([a[0], a[1], nodes[bi][0], nodes[bi][1]]); c.link.push([ai, bi]); } });
       });
-      nodes.forEach((a) => { if (R() < Q.gx_mzoff && c.seg.length < 40) c.seg.push([a[0], a[1], a[0] + (R() - 0.5) * w * 0.35, R() < 0.7 ? -20 : h + 20]); });
-      c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]);
+      nodes.forEach((a, ai) => { if (R() < Q.gx_mzoff && c.seg.length < 40) { const dx = (R() - 0.5) * w * 0.35, ey = R() < 0.7 ? -20 : h + 20; c.seg.push([a[0], a[1], a[0] + dx, ey]); c.link.push([ai, -1, dx, ey]); } });
+      c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]); c.ndz = 2.2 * px;
     }
     mzN++;                                                       // [gallery] Where and moves (drawn last: the draws above stay as they were)
     const WHm = (k) => { const v = Q[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (mzN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };
     c.wm = WHm('gx_mzwhere'); c.wp = WHm('gx_mzpanwhere');
     const MVP = { cut: 0, wipe: 1, land: 2, fly: 3 };
-    c.mv = c.pan.map(() => [Q.gx_mzmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVP[Q.gx_mzmove] || 0), R() < 0.5 ? -1 : 1, R()]);
+    const dSign = R() < 0.5 ? -1 : 1, dv = +Q.gx_mzdriftvar || 0;   // [gallery] Panels drift: along its length, picture sizes a second
+      c.dr = c.pan.map((r) => { const up = (r[3] - r[1]) * h >= (r[2] - r[0]) * w, sp = (+Q.gx_mzdrift || 0) * 0.15 * (1 - dv * R()), sg = Q.gx_mzdriftway === 'same' ? dSign : (R() < 0.5 ? -1 : 1); return [sp * sg, up ? 1 : 0]; });
+      c.mv = c.pan.map(() => [Q.gx_mzmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVP[Q.gx_mzmove] || 0), R() < 0.5 ? -1 : 1, R()]);
     return c;
   }
   function mzPass(eg, src, out) {                         // [gallery] this layer's textures
@@ -6129,14 +6142,20 @@ window.Confluence = { createPanel: window.createPanel };
     gl.uniform4f(pr.u.uP, c.pan.length, Q.gx_mzneg, Q.gx_mzdim, Q.gx_mzgrid);
     MZ.pan.fill(0);                                              // [gallery] panels move in, one after another with Stagger
     const mT = Math.max(0.02, +Q.gx_mzmovet || 0.35), mAge = performance.now() / 1000 - (c.t0 || 0), mSt = +Q.gx_mzstagger || 0;
-    c.pan.forEach((r, i) => MZ.pan.set(panAt(r, c.mv && c.mv[i], (mAge - mSt * mT * 2 * (c.mv && c.mv[i] ? c.mv[i][2] : 0)) / mT, +Q.gx_mzmoveover || 0, cw, chh), i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    const cur = c.pan.map((r, i) => {                            // [gallery] its move in, then its drift (round and round the picture)
+      const k = (mAge - mSt * mT * 2 * (c.mv && c.mv[i] ? c.mv[i][2] : 0)) / mT, q = panAt(r, c.mv && c.mv[i], k, +Q.gx_mzmoveover || 0, cw, chh).slice(), d = c.dr && c.dr[i];
+      if (d && d[0] && q[2] > q[0]) { const a = d[1] ? 1 : 0; let o = d[0] * mAge; q[a] += o; q[a + 2] += o; if (k >= 1) { o = Math.floor(q[a]); q[a] -= o; q[a + 2] -= o; } }
+      return q;
+    });
+    cur.forEach((q, i) => MZ.pan.set(q, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    const net = mzNet(c, cur, cw, chh);
     const F = Glitch.state.fr;                                   // [gallery] Where: the glitch frame as drawn
     gl.uniform4fv(pr.u.uF, F ? [F[0], F[1], F[2], F[3], F[5], F[4], F[6], 0, F[7], F[8], F[9], 0] : new Float32Array(12));
-    gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0, 0, 0);
-    MZ.seg.fill(0); c.seg.forEach((r, i) => MZ.seg.set(r, i * 4)); gl.uniform4fv(pr.u.uSeg, MZ.seg);
-    MZ.nd.fill(0); c.nd.forEach((r, i) => MZ.nd.set(r, i * 4)); gl.uniform4fv(pr.u.uNd, MZ.nd);
-    gl.uniform4f(pr.u.uN, c.seg.length, Math.max(1, (P.tk_linkw == null ? 1 : P.tk_linkw) * px), P.tk_linkop == null ? 0.75 : P.tk_linkop, P.tk_dash === 'dashed' ? 1 : P.tk_dash === 'dotted' ? 2 : 0);   // [gallery] the Tracker tab's lines
-    gl.uniform4f(pr.u.uN2, c.nd.length, 0, 0, 0);
+    gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0, c.dr && c.dr.some((d) => d[0]) ? 1 : 0, 0);
+    MZ.seg.fill(0); net.seg.forEach((r, i) => MZ.seg.set(r, i * 4)); gl.uniform4fv(pr.u.uSeg, MZ.seg);
+    MZ.nd.fill(0); net.nd.forEach((r, i) => MZ.nd.set(r, i * 4)); gl.uniform4fv(pr.u.uNd, MZ.nd);
+    gl.uniform4f(pr.u.uN, net.seg.length, Math.max(1, (P.tk_linkw == null ? 1 : P.tk_linkw) * px), P.tk_linkop == null ? 0.75 : P.tk_linkop, P.tk_dash === 'dashed' ? 1 : P.tk_dash === 'dotted' ? 2 : 0);   // [gallery] the Tracker tab's lines
+    gl.uniform4f(pr.u.uN2, net.nd.length, 0, 0, 0);
     gl.uniform3fv(pr.u.uTc, hexRGB(P.tk_col || '#ffffff')); gl.uniform3fv(pr.u.uIce, hexRGB(P.gx_glice));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     unmip();
@@ -7014,6 +7033,9 @@ window.Confluence = { createPanel: window.createPanel };
           Object.assign(sl('gx_mzmovet', 'Panel move time', 0.05, 1.5, 0.01, 0.35, (v) => v.toFixed(2) + ' s'), { when: (v) => v.gx_mzmove !== 'cut' }),
           Object.assign(sl('gx_mzstagger', 'Stagger', 0, 1, 0.01, 0.5, offOr(pct), 'Panels arrive one after another instead of all together.'), { when: (v) => v.gx_mzmove !== 'cut' }),
           Object.assign(sl('gx_mzmoveover', 'Panel overshoot', 0, 1, 0.01, 0.3, offOr(pct)), { when: (v) => v.gx_mzmove !== 'cut' }),
+          sl('gx_mzdrift', 'Panels drift', 0, 2, 0.01, 0, offOr(times), 'Panels keep moving along their length, upright ones up or down, flat ones sideways, and come round the other side. The network moves with them.'),   /* [gallery] */
+          Object.assign(sl('gx_mzdriftvar', 'Drift variety', 0, 1, 0.01, 0.6, offOr(pct), 'How different their speeds are. Off: all the same speed.'), { when: (v) => v.gx_mzdrift > 0 }),
+          Object.assign(ch('gx_mzdriftway', 'Drift way', 'own', [['own', 'Each its own'], ['same', 'All one way']], 'Each its own: up or down (left or right) per panel. All one way: the same way for all, a new way each cut.'), { when: (v) => v.gx_mzdrift > 0 }),
         sub('Panel network'),
         sl('gx_mznet', 'Network', 0, 1, 0.01, 0.8, offOr(pct), 'The chance that a cut with panels also joins them with lines. Colour, width, opacity and line style come from the Tracker tab\'s lines, so they match.'),
         sl('gx_mzlk', 'Links each', 1, 4, 1, 2, (v) => Math.round(v) + '', 'Each panel is joined to this many of its nearest.', { lfo: false }),
