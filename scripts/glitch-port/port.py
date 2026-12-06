@@ -240,7 +240,7 @@ eng = rep2(eng, "      c.seed = R() * 97; c.grab = c.in === 6 || c.out === 6;\n"
       c.inside = P.gx_glinside === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1]]) : (IN[P.gx_glinside] || 0);
       c.away = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
       const cw = P.gx_glcsplitwhere || 'both';
-      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
+      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'swap' ? (altN % 2 ? [1, 0] : [0, 1]) : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
 """)
 eng = rep2(eng, "      c.slices.forEach((sl, i) => u.set(sl, (19 + i) * 4));", """      c.slices.forEach((sl, i) => u.set(sl, (19 + i) * 4));
       const cs = c.cs || [1, 1];                                        // [gallery] Frame: shape, bars, inside, colour split
@@ -268,7 +268,7 @@ tab = rep(tab, "      ch('gx_glslicedir', 'Slices run', 'up', [['up', 'Upright']
       ch('gx_glsliceonly', 'Frame with slices', 'stays', [['stays', 'Stays'], ['only', 'Only the slices']], 'Only the slices: when a cut tears slices, the frame itself disappears and just the slices show, with the inside\\'s look.'),   /* [gallery] */
 """)
 tab = rep(tab, "sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),", """sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),
-        ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']], 'Where the colour split shows. Each cut picks: the frame or the outside, a new choice each cut.'),   /* [gallery] */""")
+        ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the colour split shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */""")
 tab = rep(tab, "sl('gx_glslices', 'Up to', 1, 8, 1, 5, (v) => v.toFixed(0) + (v > 1 ? ' slices' : ' slice'),", "sl('gx_glslices', 'Slices, up to', 1, 8, 1, 5, (v) => v.toFixed(0),")   # [gallery] the number fits
 d['gfx'] = [l.replace("'gx_glslicedir']]", "'gx_glslicedir', 'gx_glslicew', 'gx_glslicevar', 'gx_glsliceonly']]").replace("['gx_glcsplit', 'gx_glcsplitpx']]", "['gx_glcsplit', 'gx_glcsplitpx', 'gx_glcsplitwhere']]") for l in d['gfx']]
 # ---- [gallery] Where (2026-12-06): as Bars has, each effect that can goes in the frame, outside it, everywhere, or each cut picks.
@@ -288,13 +288,13 @@ fsg = rep2(fsg, "    float sm=Q[15].z; vec3 c;", "    float sm=Q[15].z*whr(5); v
 fsg = rep2(fsg, "    if(Q[15].w>0.001) c=mix(c,max(c,tap(p-vec2(Q[16].x/W(),0.))),Q[15].w*0.6);", "    if(Q[15].w*whr(5)>0.001) c=mix(c,max(c,tap(p-vec2(Q[16].x/W(),0.))),Q[15].w*0.6);")
 fsg = rep2(fsg, "    vec4 rb=Q[17];", "    vec4 rb=Q[17]; rb.y*=whr(6);")
 d['fs_glitch'] = fsg
-eng = rep2(eng, "      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];\n",
-"""      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
-      const WH = (k) => { const v = P[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };   // [gallery] Where
+eng = rep2(eng, "      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'swap' ? (altN % 2 ? [1, 0] : [0, 1]) : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];\n",
+"""      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'swap' ? (altN % 2 ? [1, 0] : [0, 1]) : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
+      const WH = (k) => { const v = P[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (altN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };   // [gallery] Where
       c.wh = ['gx_glhslwhere', 'gx_glwarpwhere', 'gx_glblockswhere', 'gx_glstipwhere', 'gx_glgrainwhere', 'gx_glsmearwhere', 'gx_glrbwhere'].reduce((n, k, i) => n + WH(k) * Math.pow(3, i), 0);
 """)
-WHERE = "[['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['alt', 'Each cut picks']]"
-def wrow(k, label, what): return "ch('" + k + "', '" + label + "', 'all', " + WHERE + ", 'Where " + what + " shows. Each cut picks: the frame or the outside, a new choice each cut.')"
+WHERE = "[['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']]"
+def wrow(k, label, what): return "ch('" + k + "', '" + label + "', 'all', " + WHERE + ", 'Where " + what + " shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.')"
 tab = rep(tab, "sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),", "sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),\n        " + wrow('gx_glwarpwhere', 'Warp where', 'the warp') + ",   /* [gallery] */")
 tab = rep(tab, "sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),", "sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),\n        " + wrow('gx_glsmearwhere', 'Smear where', 'the smear and its ghost') + ",   /* [gallery] */")
 tab = rep(tab, "sl('gx_glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px')]", "sl('gx_glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px'),\n        " + wrow('gx_glhslwhere', 'Strips where', 'the sideways strips') + "]")
@@ -305,6 +305,37 @@ def gfxk(l):
         if a in l: l = l.replace(a, a[:-2] + ", '" + k + "']]")
     return l
 d['gfx'] = [gfxk(l) for l in d['gfx']]
+# ---- [gallery] 2026-12-06: Alternate (a count of cuts), Outside shows, Edge width down to 0 (no edge), Slices up to 0 (none)
+eng = rep2(eng, "    function make(P) {", "    let altN = 0;                                                  // [gallery] cuts so far: Alternate goes frame, outside, frame...\n    function make(P) {\n      altN++;")
+eng = rep(eng, "P.gx_gledge * c.edge, Math.max(0.5, P.gx_gledgew * PR)", "(P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR)")   # [gallery] width 0: no edge
+eng = rep(eng, "const n = 1 + Math.floor(R() * Math.max(1, P.gx_glslices));", "const n0 = 1 + Math.floor(R() * Math.max(1, P.gx_glslices)), n = P.gx_glslices < 0.5 ? 0 : n0;   // [gallery] up to 0: none")
+tab = rep(tab, "sl('gx_gledgew', 'Edge width', 0.5, 6, 0.1, 1.2, (v) => v.toFixed(1) + ' px')", "sl('gx_gledgew', 'Edge width', 0, 6, 0.1, 1.2, (v) => (v < 0.05 ? 'off' : v.toFixed(1) + ' px'))")
+tab = rep(tab, "sl('gx_glslices', 'Slices, up to', 1, 8, 1, 5, (v) => v.toFixed(0),", "sl('gx_glslices', 'Slices, up to', 0, 8, 1, 5, (v) => (v < 0.5 ? 'None' : v.toFixed(0)),")
+fsg = d['fs_glitch']
+fsg = rep2(fsg, "  vec3 tap(vec2 p){ float s=Q[16].y*gCs/W();", """  // [gallery] what the outside shows. Q[31]: mode (0 as it is, 1 zoomed, 2 mirrored, 3 upside down, 4 tiled, 5 from elsewhere), zoom, offset; Q[30].w tiles
+  vec2 outUV(vec2 uv, vec2 ctr){
+    float m=Q[31].x; vec2 L=uv-ctr;
+    if(m<0.5) return uv;
+    if(m<1.5) return ctr+L/max(Q[31].y,0.05);
+    if(m<2.5) return ctr+vec2(-L.x,L.y);
+    if(m<3.5) return ctr+vec2(L.x,-L.y);
+    if(m<4.5) return fract(0.5+(uv-0.5)*max(Q[30].w,1.));
+    return uv+Q[31].zw;
+  }
+  vec3 tap(vec2 p){ float s=Q[16].y*gCs/W();""")
+fsg = rep2(fsg, "    vec3 c=inside?look(Q[1].x,uvI):look(Q[1].y,uv);", "    vec3 c=inside?look(Q[1].x,uvI):look(Q[1].y,outUV(uv,ctr));   // [gallery] Outside shows")
+d['fs_glitch'] = fsg
+eng = rep2(eng, "      c.away = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];\n", """      c.away = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
+      const OUT = { as: 0, zoom: 1, mirror: 2, flip: 3, tile: 4, away: 5 };   // [gallery] Outside shows
+      c.outside = P.gx_gloutside === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1]]) : (OUT[P.gx_gloutside] || 0);
+      c.oaway = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
+""")
+TILES = "Object.assign(sl('gx_gltiles', 'Tiles across', 2, 8, 1, 3, (v) => String(Math.round(v))), { when: (v) => v.gx_glinside === 'tile' || v.gx_glinside === 'mix' }),"
+tab = rep(tab, TILES, TILES + """
+        ch('gx_gloutside', 'Outside shows', 'as', [['as', 'As it is'], ['zoom', 'Zoomed in'], ['mirror', 'Mirrored'], ['flip', 'Upside down'], ['tile', 'Tiled'], ['away', 'From elsewhere'], ['mix', 'Mixed']], 'What the picture outside the frame is, before its treatment. Zoomed in: around the frame. Tiled: the whole picture repeated. From elsewhere: shifted, a new way each cut. Mixed: each cut picks one.'),   /* [gallery] */
+        Object.assign(sl('gx_gloutzoom', 'Outside zoom', 1.2, 8, 0.1, 2, (v) => v.toFixed(1) + '×'), { when: (v) => v.gx_gloutside === 'zoom' || v.gx_gloutside === 'mix' }),
+        Object.assign(sl('gx_glouttiles', 'Outside tiles', 2, 8, 1, 3, (v) => String(Math.round(v))), { when: (v) => v.gx_gloutside === 'tile' || v.gx_gloutside === 'mix' }),""")
+eng = rep2(eng, "        cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, 0], 27 * 4);", "        cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, Math.round(+P.gx_glouttiles || 3),\n        c.outside || 0, +P.gx_gloutzoom || 2, ...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);")
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:
