@@ -100,6 +100,22 @@
   /* [gallery] inside a project: after each frame of the page (its own, then the glitch and tracker layers, which wrap
      requestAnimationFrame later, so their work runs inside this), the project is told, so it can take the picture */
   var ticked = false;
+  /* [project] in a project the floating bar's buttons sit in the timeline's header (the bar stays here, unseen, at the foot of
+     the picture so what it opens appears there); History is the project's (its panel, on the left), and so are undo and redo */
+  if (PROJECT && !virtual) {
+    var pst = D.createElement('style');
+    pst.textContent = '.ctl-bar{opacity:0!important;pointer-events:none!important;top:auto!important;bottom:calc(var(--cfx-bh,0px) + 6px)!important;left:12px;transition:none!important}' +
+      '.ctl-dock{bottom:calc(var(--cfx-bh,0px) + 18px)!important}.ctl-qpop{margin-bottom:var(--cfx-bh,0px)}.cs-rb[data-sec="history"]{display:none!important}';
+    (D.head || D.documentElement).appendChild(pst);
+    W.addEventListener('keydown', function (e) {
+      var t = e.target; if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      var z = String(e.key).toLowerCase(), h = null; try { h = W.parent !== W && W.parent.__project; } catch (x) {}
+      if (!h || !h.undo || !(z === 'z' || (z === 'y' && e.ctrlKey))) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (z === 'y' || e.shiftKey) h.redo(); else h.undo();
+    }, true);
+  }
   if (PROJECT && !virtual) {
     W.requestAnimationFrame = function (cb) {
       return realRAF(function (ts) {
@@ -117,7 +133,7 @@
   var dOW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
   var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
 
-  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0 };   // output pixels, pixel ratio, size the page is told
+  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0, bh: 0 };   // bh: [project] the strip at the foot the project's timeline covers   // output pixels, pixel ratio, size the page is told
   /* [dock] The panel and its rail are fixed to the right edge of the window, full height. With the canvas at Window size,
      the page is told the window is only what they leave (innerWidth = that width) and its canvas sits there, so nothing is
      drawn under the panel. On a phone (under 820 px) the panel is a sheet over the picture and the window is the window. */
@@ -162,7 +178,7 @@
   if (!CLEAN) {
     try {
       Object.defineProperty(W, 'innerWidth', { configurable: true, get: function () { return SIZE.on ? SIZE.lw : SIZE.dock ? SIZE.dw : realIW(); } });
-      Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH(); } });
+      Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH() - SIZE.bh; } });
       Object.defineProperty(W, 'devicePixelRatio', { configurable: true, get: function () { return SIZE.on ? SIZE.k : realDPR(); } });
     } catch (e) { console.warn('Render: cannot set the canvas size in this browser', e); }
     if (RENDER) {
@@ -197,7 +213,7 @@
       if (c === main || isKitUI(c) || !c.width || !c.height) return;
       var cs = getComputedStyle(c);
       if (cs.display === 'none' || (cs.position !== 'fixed' && cs.position !== 'absolute')) return;
-      var big = c.__cfxStyled || (c.clientWidth >= realIW() * 0.9 && c.clientHeight >= realIH() * 0.9);
+      var big = c.__cfxStyled || (c.clientWidth >= realIW() * 0.9 && c.clientHeight >= (realIH() - SIZE.bh) * 0.9);
       if (big) out.push(c);
     });
     return out;
@@ -223,11 +239,11 @@
     if (!want.length) return;
     var m = RENDER ? 0 : 24;
     var pw = RENDER ? 0 : dockW();
-    var aw = realIW() - pw - 2 * m, ah = realIH() - 2 * m;
+    var aw = realIW() - pw - 2 * m, ah = realIH() - SIZE.bh - 2 * m;
     var s = Math.min(aw / SIZE.lw, ah / SIZE.lh, 1);
     var x = m + (aw - SIZE.lw * s) / 2, y = m + (ah - SIZE.lh * s) / 2;
     var LW = SIZE.lw, LH = SIZE.lh;
-    if (!SIZE.on) { s = 1; x = 0; y = 0; LW = SIZE.dw; LH = realIH(); }   // [dock] the window beside the panel, as it is
+    if (!SIZE.on) { s = 1; x = 0; y = 0; LW = SIZE.dw; LH = realIH() - SIZE.bh; }   // [dock] the window beside the panel, as it is
     SIZE.x = x; SIZE.y = y; SIZE.s = s;
     want.forEach(function (el, i) {
       if (!el.__cfxStyled) { el.__cfxStyle = el.getAttribute('style'); el.__cfxStyled = true; }
@@ -824,7 +840,7 @@
     if (!W.VideoEncoder) { say('This browser cannot make videos. Use a recent Chrome or Safari.'); return; }
     var v = p.values, take = SELECTED ? TAKES.find(function (t) { return t.id === SELECTED; }) : null;
     var w, h, look = v.cfx_look;
-    if (v.cfx_aspect === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even(realIH() * dpr); look = 'same'; }
+    if (v.cfx_aspect === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even((realIH() - SIZE.bh) * dpr); look = 'same'; }
     else { w = v.cfx_w; h = v.cfx_h; }
     var start = take ? take.start : p.exportJson();
     if (EDITS.on) { // the live values are the export's now; the start keeps the ones from before
@@ -1108,7 +1124,10 @@
     },
     // [gallery] a project's recording: the same events a take records (values, LFOs, actions and pads, pointer, keys),
     // without the take's UI; quiet() tells it a change came from the project (scene settings, a morph, a lane), not a person
-    sim: function (on) { if (SIM) SIM(on); },                // [project] the page's simulation runs (true) or stops
+    sim: function (on) { if (SIM) SIM(on); },
+    // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
+    bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
+    dockW: function () { return dockW(); },                // [project] the page's simulation runs (true) or stops
     rec: {
       start: function () {
         if (REC || !panelRef) return false; var t0 = now(), p = panelRef;

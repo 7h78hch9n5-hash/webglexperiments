@@ -279,18 +279,31 @@ The README explains the project for humans; this file is the working context.
   The song's waveform lies under the scene blocks (#wave, body.song). The timeline bar keeps only start, play, position,
   running, + Scene, fold (body.mini).
   Floating bar in a copy (render.js PROJECT): Pause = the project's play (also pauses every simulation via C.render.sim), Record = arm
-  recording into the scenes, Mute (cfx-mute: song and copies), tempo button = the project's tempo. Strobe is a way in (trb beats,
-  rate down to 1/32 beat, flips with the previous scene). Lengths snap to a beat (Shift: ¼ beat).
+  recording into the scenes, Mute (cfx-mute: song and copies). Since layout pass 2 (2026-12-07) the bar is unseen (opacity 0, at the
+  foot of the copy's picture so its pop-ups open just above the header) and mirrored in the timeline's header (#cbar, mirrorBar every
+  200 ms: copies of its buttons, clicks and right-clicks forwarded via press(), which slides the unseen bar under the clicked copy).
+  The header's own: start, play, Record, Mute, position, tempo (drag / type, setTempo), then #cbar, running, Automation, + Scene, fold.
+  Layout: #stage full height; each copy is told the timeline's height (C.render.bottom(px): innerHeight = window - it, --cfx-bh for
+  its dock and pop-ups), so its panel runs to the bottom and its picture stops above the timeline; #tl runs from x 0 to --rp
+  (C.render.dockW() of the copy in front); the left panel stops at --tl.
+  Per project, not per experiment (P.ui {open, wide, dock}, syncUI every 200 ms): the copy's panel open/closed, rail wide/narrow
+  (panel.wide(), [project] in bundle.js) and Macros/Pads shown and placed (panel.dockState()); a change in the copy in front becomes
+  P.ui and goes to every copy. One search: the left panel's is hidden; / and Cmd-K on the host open the copy's.
+  History (project level, left panel › History, the kit's list filled by drawHist): HIST of project snapshots (P minus edited/ui/render),
+  a step 700 ms after the last save(), labelled by histLabel (scene added/moved/renamed, length, way in, automation, a value with its
+  name and text, tempo, effects); a scene's first capture folds into the step before. Cmd/Ctrl-Z / Shift-Z on the host or in any
+  copy (render.js forwards to parent.__project.undo/redo; the copies' own History is hidden). Undo restores P and reapplies.
+  Strobe is a way in (trb beats, rate down to 1/32 beat, flips with the previous scene). Lengths snap to a beat (Shift: ¼ beat).
   Rainbow and Colour flip layers are 'lrb' / 'lflip' in gx_chain (always listed in Layers; old fx:rainbow/fx:flip migrate).
-  bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side) still need
+  bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side, wide(), dockState()) still need
   syncing back into the design system.
   Automation (2026-12-07, timeline bar › Automation, body.auto, localStorage 'cfx-tl-auto'): the picked scene's lanes as rows under
   the blocks (names in #alab, canvases in #ain under the block's span, scrolled with #track). A row per recorded value (v:key; its
   name/range from panel.spec(k), [project] in bundle.js, with panel.valText) drawn as a stepped line: numbers, choices (one level
   per option) or colours; pads (gx:down..up), pointer (down..up) and keys (keydown..keyup) as one bar per gesture. Drag points
   (Shift: ¼ beat), double-click adds, Alt-click deletes, box-select, Cmd/Ctrl-drag draws (1/16 beat points, the old value restored
-  after), Delete, arrows nudge, Cmd/Ctrl-Z (its own undo, 60 steps), × clears a row. Song hits (snd*) are no longer recorded.
-  Still to build: project-level Macros/Events/History, a song during MP4 render, Safari checks.
+  after), Delete, arrows nudge, Cmd/Ctrl-Z (the project's history), × clears a row. Song hits (snd*) are no longer recorded.
+  Still to build: project-level Macros/Events, a song during MP4 render, Safari checks.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

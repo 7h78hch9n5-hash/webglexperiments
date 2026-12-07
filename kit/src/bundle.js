@@ -3452,7 +3452,9 @@ function createPanel(spec) {
       const sync = () => { const w = wide(); root.classList.toggle('cs-wide', w); wb.innerHTML = S(w ? '<path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/>' : '<path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/>') + '<span class="cs-rl">' + (w ? 'Narrow' : 'Wide') + '</span>';
         wb.title = w ? 'Hide the names' : 'Show the names'; wb.setAttribute('aria-label', wb.title); wb.setAttribute('aria-pressed', w ? 'true' : 'false'); };
       wb.addEventListener('click', () => { try { localStorage.setItem(WIDE, wide() ? '0' : '1'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); });
-      rail.insertBefore(wb, hideB); sync(); }
+      rail.insertBefore(wb, hideB); sync();
+      CS.wide = v => { if (v === undefined) return root.classList.contains('cs-wide'); if (!!v !== root.classList.contains('cs-wide')) { try { localStorage.setItem(WIDE, v ? '1' : '0'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); } return !!v; };   // [project]
+    }
     const syncHide = () => { const h = root.classList.contains('ctl-hidden'); hideB.setAttribute('aria-label', h ? 'Show panel' : 'Hide panel'); hideB.title = h ? 'Show panel (H)' : 'Hide panel (H)'; hideB.setAttribute('aria-pressed', h ? 'false' : 'true'); };
     new MutationObserver(syncHide).observe(root, { attributes: true, attributeFilter: ['class'] }); syncHide();
     rail.addEventListener('click', e => { const b = e.target.closest('.cs-rb'); if (b && b !== hideB && root.classList.contains('ctl-hidden')) setHidden(false); }, true);
@@ -3705,6 +3707,13 @@ function createPanel(spec) {
     spec(k) { const d = defs[k]; if (!d) return null; const o = d.options ? d.options.map(x => (Array.isArray(x) ? [x[0], String(x[1])] : [x, String(x)])) : null;
       return { label: nameOf(k), min: d.min, max: d.max, step: d.step, options: o, color: !!(d.type === 'color' || /^#[0-9a-f]{3,8}$/i.test(String(values[k]))) }; },
     valText,
+    // [project] a project keeps these for all its experiments: the rail wide or narrow, and the dock (Macros, Pads, where they sit)
+    wide(v) { return CS.wide ? CS.wide(v) : false; },
+    dockState(o) {
+      if (o === undefined) return JSON.parse(JSON.stringify({ macros: !!dock.macros, pads: !!dock.pads, lay: dock.lay || {} }));
+      dock.macros = !!o.macros; dock.pads = !!o.pads; dock.lay = JSON.parse(JSON.stringify(o.lay || {}));
+      writeStore(); Object.keys(floats).forEach(fitFloat); syncDock(); syncBarToggles(); return api;
+    },
     on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
   };
 

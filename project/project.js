@@ -37,6 +37,7 @@
   let P = null, saveT = 0;
   function save(now) {
     clearTimeout(saveT);
+    histNote();
     const go = () => { P.edited = Date.now(); const l = all().filter((x) => x.id !== P.id); l.unshift(P); putAll(l); };
     if (now) go(); else saveT = setTimeout(go, 400);
   }
@@ -56,6 +57,7 @@
     sel = P.scenes.length ? 0 : -1; pos = 0; playing = false;
     INST.forEach((x) => kill(x)); INST.clear(); front(null); setUI(null); shown = null;
     save(true); drawAll(); showAt(0);
+    HIST.length = 0; hpos = -1; histCommit();
   }
 
   /* ------------------------------------------------ experiments (the instruments) */
@@ -309,7 +311,7 @@
     sc.lanes.forEach((L) => { if (L[0] <= to && (L[1] === 'v' || L[1] === 'l')) last[chanOf(L)] = L; });
     Object.values(last).forEach((L) => playEvent(x, p, r, L));
   }
-  function tempoFollow() {                        // the tempo on the floating bar (the copy in front) is the project's
+  function tempoFollow() {                        // the tempo in the panel in front (Tempo & LFOs) is the project's
     const p = UI && UI.ready && panelOf(UI), t = p && +p.values.__tempo;
     if (!t || t === +P.tempo) return;
     P.tempo = t; INST.forEach((x) => { const q = panelOf(x); if (q && x !== UI && '__tempo' in q.values) qset(x, q, '__tempo', t); }); save(); drawAll(true);
@@ -330,7 +332,7 @@
       tidy(needed());
       placePic();
     }
-    if (P && !RND) { placeLeft(); songFollow(); }
+    if (P && !RND) { placeLeft(); placeRight(); songFollow(); }
     requestAnimationFrame(loop);
   }
 
@@ -388,7 +390,7 @@
     if (!on) return;
     try {
       const w = UI.fr.contentWindow, sz = w.Confluence.render.size, iw = UI.fr.clientWidth, ih = UI.fr.clientHeight;
-      const r = sz.on ? [sz.x, sz.y, sz.lw * sz.s, sz.lh * sz.s] : [0, 0, sz.dock && sz.dw > 0 ? sz.dw : iw, ih];
+      const r = sz.on ? [sz.x, sz.y, sz.lw * sz.s, sz.lh * sz.s] : [0, 0, sz.dock && sz.dw > 0 ? sz.dw : iw, ih - (sz.bh || 0)];
       Object.assign(pc.cv.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' });
       pc.px = [Math.max(2, Math.round(r[2] * devicePixelRatio)), Math.max(2, Math.round(r[3] * devicePixelRatio))];
     } catch (e) {}
@@ -515,12 +517,18 @@
     }));
     return b;
   }
-  function drawTop() {                             // the timeline's bar: play, where, what runs, + Scene, fold. The project's own things are in the left panel
+  const MUTE_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
+  const REC_IC = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="#E2453A"/></svg>';
+  function drawTop() {                             // the timeline's header: play, record, mute, where, tempo, the experiment's own bar, what runs, + Scene, fold
     const top = $('top'); if (!P) return; top.innerHTML = '';
     top.appendChild(btn(ICON.start, 'To the start', () => { keep(); if (playing) { recStop(); pos = 0; endMorph(); endGlitch(); blockI = -1; advance(0); } else { showAt(0); sel = P.scenes.length ? 0 : -1; drawAll(); } }, 'icon'));
     top.appendChild(btn(playing ? ICON.pause : ICON.play, playing ? 'Pause (Space)' : 'Play (Space)', () => setPlay(!playing), 'icon'));
+    const rb = btn(REC_IC, ARM ? 'Recording into the scenes: click to stop' : 'Record into the scenes: what you change while it plays is kept in them', () => toggleRec(), 'icon' + (ARM ? ' on' : '')); rb.setAttribute('aria-pressed', String(ARM)); top.appendChild(rb);
+    const mb = btn(MUTE_IC, MUTED ? 'Sound off: click to hear it' : 'Mute the song and every experiment', () => { toggleMute(); drawTop(); }, 'icon' + (MUTED ? ' on' : '')); mb.setAttribute('aria-pressed', String(MUTED)); top.appendChild(mb);
     const pv = D.createElement('span'); pv.className = 'pos'; pv.id = 'posv'; pv.textContent = fmtPos(pos); top.appendChild(pv);
-    if (ARM) { const rl = D.createElement('span'); rl.className = 'reclab'; rl.textContent = 'Recording'; rl.title = 'Record is on (the red dot on the floating bar): what you change while it plays goes into the scenes'; top.appendChild(rl); }
+    if (ARM) { const rl = D.createElement('span'); rl.className = 'reclab'; rl.textContent = 'Recording'; top.appendChild(rl); }
+    top.appendChild(tempoBtn());
+    top.appendChild(sep()); top.appendChild(CB);
     const sp = D.createElement('span'); sp.className = 'sp'; top.appendChild(sp);
     const run = D.createElement('span'); run.className = 'lab'; const n = INST.size;
     run.textContent = n + ' running'; run.title = 'Experiments running right now (on screen, or hidden and ready for a cut or a strobe). Each one draws all the time.'; top.appendChild(run);
@@ -528,6 +536,96 @@
     top.appendChild(btn('+ Scene', 'Add a scene: pick an experiment', (e) => addMenu(e.currentTarget)));
     top.appendChild(btn(MINI ? ICON.up : ICON.down, MINI ? 'Show the timeline' : 'Minimise the timeline', () => setMini(!MINI), 'icon'));
     drawLeft();
+  }
+  // the project's tempo: drag sideways, or click to type
+  function setTempo(v) {
+    v = Math.max(20, Math.min(300, Math.round(+v))); if (!isFinite(v) || v === +P.tempo) return;
+    P.tempo = v; INST.forEach((x) => { const q = x.ready && panelOf(x); if (q && '__tempo' in q.values) qset(x, q, '__tempo', v); });
+    save(); drawAll(true); drawLeft(); const t = $('tempov'); if (t && !t.querySelector('input')) t.textContent = v + ' BPM';
+  }
+  function tempoBtn() {
+    const tb = D.createElement('button'); tb.className = 'tempo'; tb.id = 'tempov'; tb.textContent = P.tempo + ' BPM'; tb.title = 'Tempo: drag sideways, or click to type';
+    let d0 = null, moved = false;
+    tb.addEventListener('pointerdown', (e) => { if (tb.querySelector('input')) return; d0 = [e.clientX, +P.tempo]; moved = false; tb.setPointerCapture(e.pointerId); });
+    tb.addEventListener('pointermove', (e) => { if (!d0) return; const dx = e.clientX - d0[0]; if (Math.abs(dx) > 3) moved = true; if (moved) setTempo(d0[1] + dx / 3); });
+    tb.addEventListener('pointerup', () => {
+      const was = d0; d0 = null; if (!was || moved) return;
+      const i = D.createElement('input'); i.type = 'number'; i.min = 20; i.max = 300; i.value = P.tempo; tb.textContent = ''; tb.appendChild(i); i.focus(); i.select();
+      const done = (ok) => { if (!i.isConnected) return; const v = i.value; i.remove(); tb.textContent = P.tempo + ' BPM'; if (ok) setTempo(v); };
+      i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+      i.addEventListener('blur', () => done(true));
+    });
+    return tb;
+  }
+  /* the experiment's floating bar lives here now: its buttons are shown in the header and pressed in the experiment (its bar
+     stays there, unseen, at the foot of its picture, so what a button opens appears just above this header) */
+  const CB = D.createElement('span'); CB.id = 'cbar';
+  let cbSig = '';
+  const cbSkip = (n) => n.classList.contains('ctl-bar-tempo') || /^(pause|play|record)$/.test(n.dataset.icon || '') || n.getAttribute('aria-label') === 'Mute';
+  function mirrorBar() {
+    let row = null, win = null;
+    try { if (UI && UI.ready) { win = UI.fr.contentWindow; row = UI.fr.contentDocument.querySelector('.ctl-bar .ctl-brow'); } } catch (e) {}
+    if (!row) { if (cbSig) { CB.innerHTML = ''; cbSig = ''; } return; }
+    const vis = [...row.children].filter((n) => !cbSkip(n) && !n.hidden && win.getComputedStyle(n).display !== 'none');
+    const list = vis.filter((n, i) => n.tagName !== 'I' || (i > 0 && i < vis.length - 1 && vis[i - 1].tagName !== 'I'));
+    const sig = UI.slug + '|' + list.map((n) => n.tagName + '.' + n.className + '.' + (n.classList.contains('ctl-bar-status') ? '' : n.innerHTML)).join('|');
+    if (sig !== cbSig) {
+      cbSig = sig; CB.innerHTML = '';
+      list.forEach((n) => {
+        if (n.tagName === 'I') { CB.appendChild(sep()); return; }
+        const st = n.classList.contains('ctl-bar-status'), isB = n.tagName === 'BUTTON';
+        const b = D.createElement(isB ? 'button' : 'span');
+        b.className = st ? 'cbs' : n.classList.contains('ctl-bicon') ? 'btn icon' : 'btn cbt';
+        b.innerHTML = n.innerHTML; if (n.title) b.title = n.title; const al = n.getAttribute('aria-label'); if (al) b.setAttribute('aria-label', al);
+        if (isB) { b.addEventListener('click', () => press(n, b, 'click')); b.addEventListener('contextmenu', (e) => { e.preventDefault(); press(n, b, 'contextmenu'); }); }
+        b.__src = n; CB.appendChild(b);
+      });
+    }
+    [...CB.children].forEach((b) => {
+      const n = b.__src; if (!n) return;
+      ['aria-pressed', 'aria-expanded'].forEach((a) => { const v = n.getAttribute(a); if (v !== b.getAttribute(a)) { if (v == null) b.removeAttribute(a); else b.setAttribute(a, v); } });
+      if (b.tagName === 'BUTTON' && b.disabled !== !!n.disabled) b.disabled = !!n.disabled;
+      if (b.className === 'cbs' && b.textContent !== n.textContent) b.textContent = n.textContent;
+      if (n.title && b.title !== n.title) b.title = n.title;
+    });
+  }
+  function press(n, b, type) {                     // the experiment's own button, with its (unseen) bar moved under ours so its pop-up opens above it
+    try {
+      const fr = UI.fr, bar = n.closest('.ctl-bar'), f = fr.getBoundingClientRect(), r = b.getBoundingClientRect();
+      bar.style.setProperty('left', Math.round(r.left + r.width / 2 - f.left - bar.offsetWidth / 2) + 'px', 'important');
+      if (type === 'click') n.click();
+      else n.dispatchEvent(new fr.contentWindow.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    } catch (e) { console.error(e); }
+    setTimeout(mirrorBar, 30);
+  }
+  D.addEventListener('pointerdown', (e) => {         // a click anywhere here closes what the experiment's bar opened
+    if (CB.contains(e.target) || !UI || !UI.ready) return;
+    try { const w = UI.fr.contentWindow; if (!w.document.querySelector('.ctl-qpop:not([hidden])')) return; w.document.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true, button: 0 })); w.document.dispatchEvent(new w.PointerEvent('pointerup', { bubbles: true, button: 0 })); } catch (x) {}
+  }, true);
+  setInterval(() => { if (P && !RND) { mirrorBar(); syncUI(); } }, 200);
+
+  /* the experiment's panel: open or closed, wide or narrow, and its Macros and Pads (shown, where, how big) belong to the project,
+     the same in every scene. What you change in the panel in front becomes the project's and goes to the others */
+  function uiOf(x) { const p = x && x.ready && panelOf(x); if (!p || !p.dockState || !p.wide) return null; try { return { open: !!p.isOpen(), wide: !!p.wide(), dock: p.dockState() }; } catch (e) { return null; } }
+  function uiPut(x, u) {
+    const p = panelOf(x); if (!p) return;
+    try { if (!!p.isOpen() !== u.open) { if (u.open) p.show(); else p.hide(); } if (!!p.wide() !== u.wide) p.wide(u.wide); if (JSON.stringify(p.dockState()) !== JSON.stringify(u.dock)) p.dockState(u.dock); } catch (e) {}
+  }
+  function syncUI() {
+    if (innerWidth < 820) return;
+    const cur = uiOf(UI);
+    if (cur) { const k = JSON.stringify(cur); if (!P.ui || (UI.uiSeen !== undefined && k !== UI.uiSeen && k !== JSON.stringify(P.ui))) { P.ui = cur; save(); } }
+    if (!P.ui) return; const want = JSON.stringify(P.ui);
+    INST.forEach((x) => { const u = uiOf(x); if (!u) return; if (JSON.stringify(u) !== want) uiPut(x, P.ui); x.uiSeen = JSON.stringify(uiOf(x)); });
+  }
+  // the experiment's panel runs down to the bottom at the right: the timeline stops at its edge, and the picture stops above the timeline
+  let rpw = -1;
+  function placeRight() {
+    let w = 0;
+    if (UI && UI.ready && innerWidth >= 820) { try { w = Math.round(UI.fr.contentWindow.Confluence.render.dockW()) || 0; } catch (e) {} }
+    if (w !== rpw) { rpw = w; D.documentElement.style.setProperty('--rp', w + 'px'); drawAll(true); }
+    const h = $('tl').offsetHeight;
+    INST.forEach((x) => { if (!x.ready || x.bh === h) return; try { x.fr.contentWindow.Confluence.render.bottom(h); x.bh = h; } catch (e) {} });
   }
 
   /* ------------------------------------------------ the project's panel, on the left: the kit's own panel, mirrored (side: 'left').
@@ -552,6 +650,8 @@
     LPEL.querySelectorAll('.ctl-kline').forEach((n) => { if (n.textContent === 'Keyboard' || n.textContent === 'Settings') { n.style.display = 'none'; if (n.nextElementSibling) n.nextElementSibling.style.display = 'none'; } });
     if (!localStorage.getItem('cfx-lp-seen')) { localStorage.setItem('cfx-lp-seen', '1'); LP.showTab('project'); }
     if (MUTED) { const g = song(); if (g) g.mute(true); }
+    { const sb = LPEL.querySelector('.cs-rb[data-sec="search"]'); if (sb) sb.style.display = 'none'; }   // one search: the experiment's, on the right
+    hookHist();
     const tr = LP.trigger;                       // the song's hits reach every experiment
     LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); return r; };
   }
@@ -624,7 +724,7 @@
      (each press or drag one bar, from down to up). Points: drag to move (Shift: snap to ¼ beat), double-click empty space to add,
      Alt-click to delete, drag on empty space to select several, Cmd/Ctrl-drag to draw. Delete removes, arrows nudge, Cmd/Ctrl-Z undoes. */
   let AUTO = localStorage.getItem('cfx-tl-auto') === '1';
-  const SELA = new Set(), UNDO = [], SPEC = {};
+  const SELA = new Set(), SPEC = {};
   let AROWS = [];
   const VH = 46, GH = 26, PAD = 6;
   function setAuto(on) { AUTO = on; try { localStorage.setItem('cfx-tl-auto', on ? '1' : '0'); } catch (e) {} D.body.classList.toggle('auto', on); SELA.clear(); drawAll(); dispatchEvent(new Event('resize')); }
@@ -633,8 +733,7 @@
     if (!c[k]) { const x = INST.get(slug), p = x && x.ready && panelOf(x); if (p && p.spec) { const s = p.spec(k); if (s) c[k] = Object.assign(s, { txt: p.valText ? (v) => { try { return p.valText(k, v); } catch (e) { return String(v); } } : null }); } }
     return c[k] || null;
   }
-  function undoPush(sc) { UNDO.push({ sc, lanes: JSON.stringify(sc.lanes || []) }); if (UNDO.length > 60) UNDO.shift(); }
-  function undo() { const u = UNDO.pop(); if (!u) return; u.sc.lanes = JSON.parse(u.lanes); if (!u.sc.lanes.length) delete u.sc.lanes; SELA.clear(); lanesChanged(u.sc, true); }
+  const undoPush = () => {};                     // every edit is a step of the project's history (save() notes it)
   function lanesChanged(sc, noSort) {
     if (sc.lanes) { if (!noSort) sc.lanes.sort((p, q) => p[0] - q[0]); if (!sc.lanes.length) delete sc.lanes; }
     save(); drawBlocks(); drawAuto(); drawInsp();
@@ -694,7 +793,7 @@
     AROWS = sc ? rowsOf(sc) : [];
     if (!AROWS.length) {
       const n = D.createElement('div'); n.className = 'anote';
-      n.textContent = !sc ? 'Pick a scene to see what was recorded in it.' : 'Nothing recorded in “' + sc.name + '” yet. Turn on Record (the red dot on the floating bar), play, and change things: each control you touch gets a lane here.';
+      n.textContent = !sc ? 'Pick a scene to see what was recorded in it.' : 'Nothing recorded in “' + sc.name + '” yet. Turn on Record (the red dot at the left of the timeline), play, and change things: each control you touch gets a lane here.';
       ain.appendChild(n); lab.appendChild(Object.assign(D.createElement('div'), { className: 'alr', style: 'height:40px' }));
     }
     const x0 = sc ? startOf(sel) * ppb : 0, w = sc ? Math.max(4, sc.bars * 4 * ppb) : 0, dpr = Math.min(2, devicePixelRatio || 1);
@@ -808,7 +907,7 @@
           paintRow(r, r.type === 'v' ? anchor : null);
         };
         const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); r.drag = false;
-          if (!moved) { UNDO.pop(); if (!e.shiftKey) { SELA.clear(); h.forEach((L) => SELA.add(L)); } repaint(); return; }
+          if (!moved) { if (!e.shiftKey) { SELA.clear(); h.forEach((L) => SELA.add(L)); } repaint(); return; }
           lanesChanged(sc); };
         cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
         return;
@@ -847,7 +946,6 @@
   addEventListener('keydown', (e) => {
     if (!AUTO || MINI || (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) return;
     const sc = P && P.scenes[sel]; if (!sc) return;
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && UNDO.length) { e.preventDefault(); undo(); return; }
     if (!SELA.size || !sc.lanes) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); undoPush(sc); sc.lanes = sc.lanes.filter((L) => !SELA.has(L)); SELA.clear(); lanesChanged(sc, true); }
     else if (e.key === 'Escape') { SELA.clear(); repaint(); }
@@ -858,7 +956,7 @@
     }
   }, true);
   D.body.classList.toggle('mini', MINI);
-  // the project's controls on the floating bar of the experiment in front: Pause plays the project, Record arms recording, Mute
+  // the project's Record and Mute (the timeline's header); the experiment's own Pause plays the project too
   let MUTED = false;
   function toggleRec() { ARM = !ARM; if (!ARM) recStop(); else if (playing && blockI >= 0) recStart(blockI); drawTop(); }
   function toggleMute() { MUTED = !MUTED; INST.forEach((x) => muteCopy(x)); const g = song(); if (g) g.mute(MUTED); }
@@ -973,6 +1071,114 @@
     if (e.code === 'Space') { e.preventDefault(); setPlay(!playing); }
   });
 
+  /* ------------------------------------------------ history: one for the whole project (left panel › History; Cmd/Ctrl-Z here or in
+     any experiment). A step is the project as it was: scenes, their settings, lengths, ways in, automation, tempo, effects. */
+  const HIST = []; let hpos = -1, hT = 0, hMute = false, hFold = 0;
+  const snapOf = () => JSON.stringify(Object.assign({}, P, { edited: 0, ui: 0, render: 0 }));
+  function histNote() { if (hMute || RND || !P) return; clearTimeout(hT); hT = setTimeout(histCommit, 700); }
+  function histCommit() {
+    clearTimeout(hT); if (!P || RND) return;
+    const s = snapOf(), cur = HIST[hpos];
+    if (cur && cur.s === s) return;
+    if (!cur) { HIST.push({ label: 'Opened ' + P.name, s }); hpos = 0; drawHist(); return; }
+    if (performance.now() < hFold) { cur.s = s; return; }      // what settles by itself just after an undo is part of it
+    let a = null, bb = null; try { a = JSON.parse(cur.s); bb = JSON.parse(s); } catch (e) {}
+    if (a && bb) {                                             // a scene's settings taken in for the first time (as the experiment starts): not a step
+      a.scenes.forEach((x) => { const y = bb.scenes.find((z) => z.id === x.id); if (y && !x.state && y.state) x.state = y.state; });
+      if (JSON.stringify(a) === s) { cur.s = s; return; }
+    }
+    let label = 'Change'; try { label = histLabel(JSON.parse(cur.s), bb); } catch (e) {}
+    HIST.splice(hpos + 1); HIST.push({ label, s }); if (HIST.length > 150) HIST.shift();
+    hpos = HIST.length - 1; drawHist();
+  }
+  function histGo(i, tell) {
+    keep(); histCommit();
+    i = Math.max(0, Math.min(HIST.length - 1, i)); if (i === hpos) return;
+    const was = hpos; hpos = i;
+    const o = JSON.parse(HIST[i].s);
+    recStop(); endMorph(); endGlitch(); SELA.clear();
+    hMute = true;
+    P = Object.assign(o, { id: P.id, ui: P.ui, render: P.render, edited: Date.now() });
+    sel = P.scenes.length ? Math.max(0, Math.min(sel, P.scenes.length - 1)) : -1;
+    INST.forEach((x) => { x.scene = null; });
+    save(); D.title = P.name + ' · Project';
+    if (playing) { blockI = -1; advance(Math.min(pos, Math.max(0, total() - 1e-6))); } else showAt(pos);
+    drawAll(); hMute = false; hFold = performance.now() + 1500;
+    drawHist();
+    if (tell) say(i < was ? 'Undo: ' + HIST[was].label : 'Redo: ' + HIST[i].label);
+  }
+  const projUndo = () => histGo(hpos - 1, true), projRedo = () => histGo(hpos + 1, true);
+  function histLabel(a, b) {
+    const J = JSON.stringify, txt = (slug, k, v) => { const sp = specOf(slug, k); return [sp ? sp.label : k, sp && sp.txt ? sp.txt(v) : String(v)]; };
+    if (a.name !== b.name) return 'Project name';
+    if (+a.tempo !== +b.tempo) return 'Tempo ' + b.tempo + ' BPM';
+    if (J(a.gl) !== J(b.gl)) return 'Glitch cuts: ' + (b.gl ? b.gl.name : 'every effect');
+    if (J(a.fx) !== J(b.fx)) {
+      if (a.fx && b.fx && a.fx.name === b.fx.name) { const ks = Object.keys(b.fx.v).filter((k) => J(a.fx.v[k]) !== J(b.fx.v[k])); const sl = (UI || FRONT || {}).slug;
+        if (ks.length) { const t = txt(sl, ks[0], b.fx.v[ks[0]]); return 'Effects: ' + t[0] + (ks.length > 1 ? ' and ' + (ks.length - 1) + ' more' : ' ' + t[1]); } }
+      return 'Effects: ' + (b.fx ? b.fx.name : 'each scene\'s own');
+    }
+    const ia = a.scenes.map((s) => s.id), ib = b.scenes.map((s) => s.id);
+    if (ib.length > ia.length) { const s = b.scenes.find((x) => !ia.includes(x.id)); return 'Added ' + (s ? s.name : 'a scene'); }
+    if (ib.length < ia.length) { const s = a.scenes.find((x) => !ib.includes(x.id)); return 'Deleted ' + (s ? s.name : 'a scene'); }
+    if (J(ia) !== J(ib)) { const s = b.scenes.find((x, i) => ia[i] !== x.id); return 'Moved ' + (s ? s.name : 'a scene'); }
+    for (const s of b.scenes) {
+      const o = a.scenes.find((x) => x.id === s.id); if (!o || J(o) === J(s)) continue;
+      const n = s.name;
+      if (o.name !== s.name) return 'Renamed ' + o.name + ' to ' + s.name;
+      if (o.bars !== s.bars) return n + ': length ' + fmtLen(s.bars);
+      if (o.tr !== s.tr || o.trb !== s.trb || o.rate !== s.rate) return n + ': way in';
+      if (!!o.ownFx !== !!s.ownFx) return n + ': ' + (s.ownFx ? 'its own effects' : 'the project\'s effects');
+      if (J(o.lanes) !== J(s.lanes)) return n + ': automation';
+      const va = (o.state && o.state.values) || {}, vb = (s.state && s.state.values) || {};
+      const ks = Object.keys(Object.assign({}, va, vb)).filter((k) => J(va[k]) !== J(vb[k]));
+      if (ks.length) { const t = txt(s.slug, ks[0], vb[ks[0]]); return n + ': ' + t[0] + (ks.length > 1 ? ' and ' + (ks.length - 1) + ' more' : ' ' + t[1]); }
+      if (J(o.state && o.state.lfos) !== J(s.state && s.state.lfos)) return n + ': LFOs';
+      return n;
+    }
+    return 'Change';
+  }
+  // the left panel's History section shows these steps (its own list is the kit's, filled here)
+  let HL = null;
+  function hookHist() {
+    if (!LPEL) return;
+    HL = LPEL.querySelector('.ctl-hist');
+    const u = LPEL.querySelector('.ctl-undo'), r = LPEL.querySelector('.ctl-redo');
+    [[u, projUndo], [r, projRedo]].forEach(([b, fn]) => { if (b) b.addEventListener('click', (e) => { e.stopImmediatePropagation(); e.preventDefault(); fn(); }, true); });
+    if (HL) new MutationObserver(() => { if (!HL.firstChild || !HL.firstChild.__mine) drawHist(); }).observe(HL, { childList: true });
+    [u, r].forEach((b) => { if (b) new MutationObserver(() => histBtns()).observe(b, { attributes: true, attributeFilter: ['disabled'] }); });
+    drawHist();
+  }
+  function histBtns() {
+    const u = LPEL && LPEL.querySelector('.ctl-undo'), r = LPEL && LPEL.querySelector('.ctl-redo'); if (!u) return;
+    const cu = hpos > 0, cr = hpos < HIST.length - 1;
+    if (u.disabled === cu) u.disabled = !cu; if (r.disabled === cr) r.disabled = !cr;
+    u.title = cu ? 'Undo ' + HIST[hpos].label : 'Nothing to undo'; r.title = cr ? 'Redo ' + HIST[hpos + 1].label : 'Nothing to redo';
+  }
+  function drawHist() {
+    histBtns();
+    if (!HL) return;
+    const pop = HL.closest('.ctl-hist-pop'); if (pop && pop.hidden) { if (HL.firstChild && !HL.firstChild.__mine) return; }
+    HL.innerHTML = '';
+    if (!HIST.length) { const n = D.createElement('div'); n.className = 'ctl-note'; n.textContent = 'Nothing yet.'; n.__mine = true; HL.appendChild(n); return; }
+    HIST.forEach((h, i) => {
+      const b = D.createElement('button'); b.type = 'button'; b.className = 'ctl-hitem' + (i > hpos ? ' ctl-hfuture' : ''); b.textContent = h.label; b.title = h.label; b.__mine = true;
+      if (i === hpos) b.setAttribute('aria-current', 'step');
+      b.addEventListener('click', () => histGo(i));
+      HL.appendChild(b);
+    });
+    const c = HL.children[hpos]; if (c) HL.scrollTop = c.offsetTop - HL.clientHeight / 2 + c.offsetHeight / 2;
+  }
+  addEventListener('keydown', (e) => {               // undo / redo are the project's here too; the search is the experiment's
+    const t = e.target; if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
+    const z = String(e.key).toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (z === 'z' || (z === 'y' && e.ctrlKey))) { e.preventDefault(); e.stopImmediatePropagation(); if (z === 'y' || e.shiftKey) projRedo(); else projUndo(); return; }
+    if ((z === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) || ((e.metaKey || e.ctrlKey) && z === 'k')) {
+      const p = UI && UI.ready && panelOf(UI); if (!p) return;
+      e.preventDefault(); e.stopImmediatePropagation(); try { UI.fr.focus(); p.show(); p.find(''); } catch (x) {}
+    }
+  }, true);
+
   /* ------------------------------------------------ render: the whole timeline to an MP4
      The copies are loaded driven (?render=drive&w&h&look=same&seed): their clocks only move when stepped from here, so
      every cut, strobe step and glitch lands on its frame, and loading a copy just waits (nothing is missed). */
@@ -1065,7 +1271,7 @@
     endRender('Saved ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB, made in ' + Math.round((performance.now() - t1) / 1000) + ' s).');
   }
 
-  window.__project = { togglePlay: () => setPlay(!playing), armed: () => ARM, toggleRec, muted: () => MUTED, toggleMute, get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
+  window.__project = { undo: projUndo, redo: projRedo, history: () => HIST.map((h) => h.label), hpos: () => hpos, togglePlay: () => setPlay(!playing), armed: () => ARM, toggleRec, muted: () => MUTED, toggleMute, get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
   fetch('../experiments.json').then((r) => r.json()).then((l) => { EXP = l; }).catch(() => {}).then(() => {
     const q = new URLSearchParams(location.search);
     if (q.has('new')) { const p = fresh(); putAll([p].concat(all())); location.replace('?p=' + p.id); return; }
