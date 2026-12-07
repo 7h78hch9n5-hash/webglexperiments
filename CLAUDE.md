@@ -240,13 +240,18 @@ The README explains the project for humans; this file is the working context.
     that the current kit ignores: when converting, give the page a `bar` (Pause icon, then its actions as
     words with their keys), move any `actions` onto it, add `isPaused`, and make pause call `panel.barLabel`.
 - `project/` is the **project player** (branch `projects`, from 2026-12-07; the owner's plan: projects with a timeline instead of
-  only a gallery). A project = tempo + scenes in a row; a scene = one experiment (slug), bars, transition in (cut / fade / morph,
-  morph only after the same experiment; trb beats) and its full state ({values: panel.snapshot(), lfos}, all keys incl. gx_/tk_).
-  Experiments run in two iframe slots with `?project` (gallery.js: storageKey + '#project', no Gallery/version links); fade =
-  the next scene loaded in the other slot ~6 s early, crossfaded by opacity; morph = project.js interpolates knob rows
-  (.ctl-krow) via panel.set. While stopped, changes in the page's panel are kept into the shown scene (keep(), every 500 ms).
+  only a gallery). A project = tempo + scenes in a row; a scene = one experiment (slug), bars, transition in (cut /
+  glitch cut / morph (2026-12-07: Fade dropped, old 'fade' = cut; morph only after the same experiment; trb beats), strobe (alt =
+  another scene id, rate beats: the block flips between them after its way in) and its full state ({values: panel.snapshot(), lfos},
+  all keys incl. gx_/tk_). One running copy (iframe, `?project`) per experiment (INST by slug; gallery.js: storageKey + '#project',
+  no Gallery/version links): kept alive while showing, within WARM 6 s ahead, or in a strobe; a hidden copy takes its next
+  scene's settings early (warm); a cut only brings it to the front; two scenes of one experiment share its copy (cut = settings
+  swap, nothing restarts). Unused copies closed after 4 s. Glitch cut = the project's look P.gl (a glitch recipe copied in, or
+  none = held pad burst via Confluence.glitch.hold) on the incoming copy for trb beats, then its own gx_ keys back. Morph =
+  knob rows (.ctl-krow) interpolated via panel.set. While stopped, changes in the page's panel are kept into the shown scene.
   Projects in localStorage 'cfx-projects', Export/Import as `confluence-project` JSON. `window.__project` for tests.
-  Owner's answers (2026-12-07): one experiment per scene (no layering at once), free length (a song can be added, doesn't lead),
+  Owner's answers (2026-12-07): one experiment per scene (no layering at once), only cuts / glitch cuts / morph, strobe = simple rate,
+  glitch cuts = one project-level look, free length (a song can be added, doesn't lead),
   recording replaces per control (automation lanes; LFOs keep running on top), MP4 render of a project needed early.
   Still to build: MP4 render (iframes driven by one virtual clock), recording lanes, Rainbow / Colour flip as their own layers,
   effects at project level, gallery listing projects.
