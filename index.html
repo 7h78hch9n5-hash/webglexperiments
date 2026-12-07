@@ -96,6 +96,14 @@
   .chip.clear { border-style: dashed; }
 
   /* ---------- grid ---------- */
+  .projs { margin: 0 0 26px; }
+  .projs h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; letter-spacing: .02em; }
+  .prow { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+  .proj { flex: none; width: 210px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; color: var(--text); text-decoration: none; display: block; }
+  .proj:hover { background: var(--surface-2); }
+  .proj b { display: block; font-weight: 600; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj.new { border-style: dashed; color: var(--muted); display: grid; place-items: center; width: 140px; }
   .grid {
     display: grid; gap: clamp(16px, 2vw, 28px);
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
@@ -213,8 +221,11 @@
   <header>
     <h1>WebGL Experiments</h1>
     <p class="sub">Shaders, particles and light. <span class="count" id="count"></span></p>
-    <p class="sub"><a href="project/" style="color:inherit">Projects</a>: experiments as scenes on a timeline.</p>
   </header>
+  <section class="projs" aria-label="Projects">
+    <h2>Projects</h2>
+    <div class="prow" id="projs"></div>
+  </section>
 </div>
 
 <div class="toolbar" id="toolbar">
@@ -234,6 +245,20 @@
     <div class="chips" id="chips" role="group" aria-label="Filter by tag"></div>
   </div>
 </div>
+
+<script>
+  // [projects] the projects kept in this browser (project/), newest first, and a way to start one
+  (function () {
+    var el = document.getElementById('projs'), list = [];
+    try { list = JSON.parse(localStorage.getItem('cfx-projects')) || []; } catch (e) {}
+    var esc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    list.sort(function (a, b) { return (b.edited || 0) - (a.edited || 0); });
+    el.innerHTML = list.map(function (p) {
+      var kinds = []; (p.scenes || []).forEach(function (s) { if (kinds.indexOf(s.slug) < 0) kinds.push(s.slug); });
+      return '<a class="proj" href="project/?p=' + encodeURIComponent(p.id) + '"><b>' + esc(p.name) + '</b><small>' + (p.scenes || []).length + ((p.scenes || []).length === 1 ? ' scene · ' : ' scenes · ') + new Date(p.edited || p.made || Date.now()).toLocaleDateString() + '</small><small>' + esc(kinds.map(function (k) { return k.replace(/-/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); }); }).join(', ')) + '</small></a>';
+    }).join('') + '<a class="proj new" href="project/?new">+ New project</a>';
+  })();
+</script>
 
 <main class="wrap">
   <div class="grid" id="grid" aria-live="polite"></div>

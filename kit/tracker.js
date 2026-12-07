@@ -52,9 +52,9 @@
     ] },
     { name: 'Outside the boxes', rows: [   /* [gallery] 2026-12-06: drawn by the glitch overlay (kit/glitch.js tkBlurPass) */
       sl('tk_blur', 'Blur', 0, 60, 0.5, 0, offOr((v) => Math.round(v) + ' px'), 'Everything outside the boxes goes out of focus; what is tracked stays sharp.'),
-      sl('tk_bdim', 'Darken', 0, 1, 0.01, 0, offOr(pct), 'Everything outside the boxes gets darker.'),
-      Object.assign(sl('tk_bwin', 'Clear area', 0.5, 3, 0.01, 1, times, 'How big the sharp window is around each box: 1× = the box itself.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
-      Object.assign(sl('tk_bsoft', 'Soft edge', 0, 120, 1, 0, offOr((v) => Math.round(v) + ' px'), 'Off: a hard edge right on the box. Higher: the sharp window fades into the blur.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
+      sl('tk_blight', 'Light', -1, 1, 0.01, 0, (v) => (Math.abs(v) < 0.005 ? 'as is' : (v > 0 ? 'brighter ' : 'darker ') + Math.round(Math.abs(v) * 100) + '%'), 'Everything outside the boxes gets brighter (right) or darker (left).', { neutral: 0 }),
+      Object.assign(sl('tk_bwin', 'Clear area', 0.5, 3, 0.01, 1, times, 'How big the sharp window is around each box: 1× = the box itself.'), { when: (v) => v.tk_blur > 0 || Math.abs(v.tk_blight) > 0.005 }),
+      Object.assign(sl('tk_bsoft', 'Soft edge', 0, 120, 1, 0, offOr((v) => Math.round(v) + ' px'), 'Off: a hard edge right on the box. Higher: the sharp window fades into the blur.'), { when: (v) => v.tk_blur > 0 || Math.abs(v.tk_blight) > 0.005 }),
     ] },
   ] };
 
@@ -349,7 +349,7 @@
   C.createPanel = createPanel; W.createPanel = createPanel;
   C.tracker = { blur: () => {                            // [gallery] for the glitch overlay: null unless Outside the boxes is in use
     if (!P || P.tk_on !== 'on' || !TR.shown) return null;
-    const px = +P.tk_blur || 0, dim = +P.tk_bdim || 0;
-    return px > 0.001 || dim > 0.001 ? { boxes: TR.boxes || [], px, dim, win: +P.tk_bwin || 1, soft: +P.tk_bsoft || 0 } : null;
+    const px = +P.tk_blur || 0, light = +P.tk_blight || 0;
+    return px > 0.001 || Math.abs(light) > 0.005 ? { boxes: TR.boxes || [], px, light, win: +P.tk_bwin || 1, soft: +P.tk_bsoft || 0 } : null;
   }, state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
 })();

@@ -622,7 +622,8 @@
 
   window.__project = { get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
   fetch('../experiments.json').then((r) => r.json()).then((l) => { EXP = l; }).catch(() => {}).then(() => {
-    open(new URLSearchParams(location.search).get('p'));
+    const q = new URLSearchParams(location.search);
+    if (q.has('new')) { const p = fresh(); putAll([p].concat(all())); open(p.id); } else open(q.get('p'));
     requestAnimationFrame(loop);
   });
 })();
