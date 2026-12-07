@@ -148,7 +148,7 @@
     const add = (s) => { if (s && !keep.has(s.slug)) { keep.add(s.slug); ready(s); } };   // the first scene that needs a copy gets its settings in early
     const i = sceneAt(pos), s = P.scenes[i];
     add(s); if (s.alt) add(byId(s.alt));
-    if (playing) for (let j = i + 1; j < P.scenes.length && (startOf(j) - pos) * spb() <= WARM; j++) { add(P.scenes[j]); if (P.scenes[j].alt) add(byId(P.scenes[j].alt)); }
+    if (playing || RND) for (let j = i + 1; j < P.scenes.length && (startOf(j) - pos) * spb() <= WARM; j++) { add(P.scenes[j]); if (P.scenes[j].alt) add(byId(P.scenes[j].alt)); }
     return keep;
   }
 
@@ -327,7 +327,7 @@
 
   /* ------------------------------------------------ editing: while stopped, what you change in the page goes into its scene */
   function keep() {
-    if (playing || M || GL || !FRONT || !FRONT.ready) return;
+    if (RND || playing || M || GL || !FRONT || !FRONT.ready) return;
     const sc = byId(FRONT.scene); if (!sc || sc.slug !== FRONT.slug) return;
     const st = capture(FRONT); if (!st) return;
     if (JSON.stringify(st) !== JSON.stringify(sc.state)) { sc.state = st; save(); }
@@ -440,6 +440,7 @@
     const sp = D.createElement('span'); sp.className = 'sp'; top.appendChild(sp);
     const run = D.createElement('span'); run.className = 'lab'; const n = INST.size;
     run.textContent = n + ' running'; run.title = 'Experiments running right now (on screen, or hidden and ready for a cut or a strobe). Each one draws all the time.'; top.appendChild(run);
+    top.appendChild(btn('Render', 'Render the project to an MP4 video', (e) => renderMenu(e.currentTarget)));
     top.appendChild(btn('+ Scene', 'Add a scene: pick an experiment', (e) => addMenu(e.currentTarget)));
   }
   function drawInsp() {
@@ -526,6 +527,98 @@
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     if (e.code === 'Space') { e.preventDefault(); setPlay(!playing); }
   });
+
+  /* ------------------------------------------------ render: the whole timeline to an MP4
+     The copies are loaded driven (?render=drive&w&h&look=same&seed): their clocks only move when stepped from here, so
+     every cut, strobe step and glitch lands on its frame, and loading a copy just waits (nothing is missed). */
+  const RES = [[720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K']];
+  const ASP = [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['21:9', '21:9']];
+  const ASPV = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '21:9': [21, 9] };
+  function renderMenu(anchor) {
+    if (!P.scenes.length) { say('Add a scene first.'); return; }
+    const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
+    const sel = (k, opts) => '<select data-k="' + k + '" class="num" style="width:auto;text-align:left">' + opts.map(([v, t]) => '<option value="' + v + '"' + (String(o[k]) === String(v) ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>';
+    const secs = total() * spb();
+    showMenu(anchor, '<div style="padding:6px 8px;display:grid;grid-template-columns:auto auto;gap:8px 12px;align-items:center">' +
+      '<span class="lab">Size</span>' + sel('res', RES) + '<span class="lab">Aspect</span>' + sel('aspect', ASP) +
+      '<span class="lab">Frames</span>' + sel('fps', [[30, '30 fps'], [60, '60 fps']]) + '<span class="lab">Quality</span>' + sel('quality', [['good', 'Good'], ['high', 'High']]) +
+      '</div><hr><div style="padding:0 8px 6px;color:var(--ink2)">The whole timeline, ' + Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0') + '. Each experiment is drawn at the full size.</div><button data-go="1"><b>Render</b></button>', (m) => {
+      m.querySelectorAll('select').forEach((x) => { x.addEventListener('change', () => { o[x.dataset.k] = /^\d+$/.test(x.value) ? +x.value : x.value; save(); }); x.addEventListener('keydown', (e) => e.stopPropagation()); });
+      m.querySelector('[data-go]').addEventListener('click', () => { menu.hidden = true; renderProject(o).catch((e) => { console.error(e); endRender('The render stopped: ' + (e && e.message || e)); }); });
+    });
+  }
+  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const driveOf = (x) => { try { return x.fr.contentWindow.Confluence.render.drive; } catch (e) { return null; } };
+  let stopR = false;
+  function rshow(t, frac) { $('rmsg').textContent = t; if (frac != null) $('rbar').style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(1) + '%'; }
+  function endRender(msg) {
+    RND = null; $('rendering').hidden = true;
+    INST.forEach((x) => kill(x)); INST.clear(); front(null); setUI(null); shown = null; pend = null; M = null; GL = null;
+    showAt(0); drawAll(); if (msg) say(msg);
+  }
+  $('rstop').addEventListener('click', () => { stopR = true; });
+  async function renderProject(o) {
+    keep(); save(true); if (playing) { playing = false; drawTop(); }
+    const a = ASPV[o.aspect] || [16, 9], short = +o.res || 1080;
+    const W_ = even(a[0] >= a[1] ? short * a[0] / a[1] : short), H_ = even(a[0] >= a[1] ? short : short * a[1] / a[0]), fps = +o.fps || 30;
+    INST.forEach((x) => kill(x)); INST.clear(); front(null); setUI(null); shown = null; pend = null; endMorph(); endGlitch();
+    RND = { w: W_, h: H_, fps, seed: 1 + Math.floor(Math.random() * 1e6) }; stopR = false;
+    $('rendering').hidden = false; rshow('Getting ready…', 0);
+    if (!window.Mp4Muxer) await new Promise((res, rej) => { const sc = D.createElement('script'); sc.src = '../kit/lib/mp4-muxer.js'; sc.onload = res; sc.onerror = () => rej(new Error('the video library did not load')); D.head.appendChild(sc); });
+    // the encoder (as the Render tab's)
+    const bpp = { good: 0.18, high: 0.35 }[o.quality] || 0.18, bitrate = Math.round(Math.min(W_ * H_ * fps * bpp, 240e6));
+    const mbps = Math.ceil(W_ / 16) * Math.ceil(H_ / 16) * fps, tries = [];
+    [[0x28, 245760], [0x2a, 522240], [0x32, 589824], [0x33, 983040], [0x34, 2073600], [0x3c, 4177920], [0x3d, 8355840], [0x3e, 16711680]].forEach((l) => { if (l[1] >= mbps) tries.push({ codec: 'avc1.6400' + l[0].toString(16).padStart(2, '0'), mux: 'avc' }); });
+    tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
+    let cfg = null;
+    for (const t of tries) { const probe = { codec: t.codec, width: W_, height: H_, bitrate, framerate: fps, latencyMode: 'quality' }; if (t.mux === 'avc') probe.avc = { format: 'avc' };
+      try { const sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) { cfg = { enc: probe, mux: t.mux }; break; } } catch (e) {} }
+    if (!cfg) throw new Error('this browser cannot encode a ' + W_ + ' × ' + H_ + ' video');
+    const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: cfg.mux, width: W_, height: H_, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+    let encErr = null;
+    const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { encErr = e; } });
+    enc.configure(cfg.enc);
+    const out = D.createElement('canvas'), comp = Comp(out);
+    const N = Math.max(1, Math.round(total() * spb() * fps)), dt = 1000 / fps, t1 = performance.now();
+    pos = 0; blockI = -1;
+    for (let f = 0; f < N; f++) {
+      if (stopR) { enc.close(); endRender('Render stopped.'); return; }
+      if (encErr) throw encErr;
+      advance(f / fps / spb());
+      const want = needed(); tidy(want);
+      // every copy needed now or soon must be loaded and drawing before this frame: a render can wait, so the next
+      // scene is always warm (it has been running since WARM seconds before its cut, as when playing)
+      const tw = performance.now();
+      for (;;) {
+        INST.forEach((x) => { const d = x.ready && driveOf(x); if (d && !d.started()) d.idle(30); });
+        if (pend) cut(pend);
+        const d = FRONT && FRONT.ready && driveOf(FRONT);
+        const all = [...want].every((sl) => { const x = INST.get(sl), dx = x && x.ready && driveOf(x); return dx && dx.started(); });
+        if (all && FRONT && shown && FRONT.slug === shown.slug && d && d.started()) break;
+        if (performance.now() - tw > 60000) throw new Error((shown ? expTitle(shown.slug) : 'an experiment') + ' did not start');
+        rshow('Loading ' + (shown ? expTitle(shown.slug) : '') + '…', f / N);
+        await nap(30);
+      }
+      for (const x of INST.values()) { const d = x.ready && driveOf(x); if (!d) continue; if (d.started()) await d.step(dt); else d.idle(dt); }
+      comp.draw(layersOf(FRONT), W_, H_);
+      const frame = new VideoFrame(out, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      enc.encode(frame, { keyFrame: f % (fps * 2) === 0 }); frame.close();
+      while (enc.encodeQueueSize > 6) await nap(4);
+      if (f % 3 === 0 || f === N - 1) {
+        const el = (performance.now() - t1) / 1000, left = el / (f + 1) * (N - f - 1);
+        rshow('Rendering ' + W_ + ' × ' + H_ + ' · frame ' + (f + 1) + ' of ' + N + (f > 5 ? ' · ' + Math.floor(left / 60) + ':' + String(Math.round(left % 60)).padStart(2, '0') + ' left' : ''), (f + 1) / N);
+        await nap(0);
+      }
+    }
+    rshow('Finishing the file…', 1);
+    await enc.flush(); if (encErr) throw encErr;
+    muxer.finalize();
+    const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' }), name = P.name.replace(/[^\w\- ]+/g, '').trim() + ' ' + W_ + 'x' + H_ + '.mp4';
+    window.__lastRender = { size: blob.size, frames: N, w: W_, h: H_ };
+    const u = URL.createObjectURL(blob), x = D.createElement('a'); x.href = u; x.download = name; x.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    endRender('Saved ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB, made in ' + Math.round((performance.now() - t1) / 1000) + ' s).');
+  }
 
   window.__project = { get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
   fetch('../experiments.json').then((r) => r.json()).then((l) => { EXP = l; }).catch(() => {}).then(() => {
