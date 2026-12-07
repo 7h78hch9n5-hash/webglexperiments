@@ -3701,6 +3701,10 @@ function createPanel(spec) {
     find(text) { openFind(); if (text != null) { findIn.value = text; runFind(); } }, closeFind,
     edit(on) { setEditing(on == null ? !editing : !!on); },
     layout: layoutReport, resetLayout() { useLayout(null); },
+    // [project] what a control is, for the project's automation lanes: its name, range and options, and its value as the panel writes it
+    spec(k) { const d = defs[k]; if (!d) return null; const o = d.options ? d.options.map(x => (Array.isArray(x) ? [x[0], String(x[1])] : [x, String(x)])) : null;
+      return { label: nameOf(k), min: d.min, max: d.max, step: d.step, options: o, color: !!(d.type === 'color' || /^#[0-9a-f]{3,8}$/i.test(String(values[k]))) }; },
+    valText,
     on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
   };
 

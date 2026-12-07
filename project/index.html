@@ -105,6 +105,23 @@
   #rendering .box { background: #1d1d1f; border-radius: 18px; padding: 22px 26px; min-width: 320px; }
   #rendering .prog { height: 4px; background: var(--card); border-radius: 2px; margin: 14px 0; overflow: hidden; }
   #rendering .prog i { display: block; height: 100%; width: 0; background: var(--accent); }
+  /* automation lanes (Automation on the timeline bar): names on the left, lanes under the scenes, both scroll together */
+  #auto { display: none; }
+  body.auto #track { flex: none; height: calc(26px + 64px); margin-left: 150px; margin-bottom: 6px; }
+  body.auto.song #track { height: calc(26px + 64px + 34px); }
+  body.auto #auto { display: flex; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 12px 10px; border-top: 1px solid var(--line); padding-top: 4px; }
+  #alab { width: 138px; flex: none; }
+  .alr { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px 4px 0; color: var(--ink2); font-size: 12px; }
+  .alr span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+  .alr span:hover { color: var(--ink); }
+  .ax { background: transparent; border: 0; color: var(--dim); cursor: pointer; padding: 2px 4px; border-radius: 6px; font-size: 13px; }
+  .ax:hover { color: var(--ink); background: var(--card); }
+  .ax.arm { color: #fff; background: var(--rec); font-size: 11px; }
+  #aview { flex: 1; position: relative; overflow: hidden; }
+  #ain { position: relative; min-width: 100%; }
+  .acv { position: absolute; display: block; }
+  .anote { color: var(--ink2); padding: 12px 4px; max-width: 620px; line-height: 1.5; }
+  #ahead { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--accent); pointer-events: none; opacity: .7; }
   .cfx-left .ctl-kseg2 + .ctl-kseg2, .cfx-left .ctl-kseg2 + .ctl-note, .cfx-left .ctl-note + .ctl-btns, .cfx-left .ctl-field + .ctl-note, .cfx-left .ctl-btns + .ctl-btns { margin-top: 12px; }
 </style>
 </head>
@@ -115,6 +132,7 @@
   <div class="bar" id="top"></div>
   <div class="bar" id="insp" style="padding-top:0"></div>
   <div id="track"><div id="lane"><div id="ruler"></div><div id="blocks"></div><canvas id="wave"></canvas><div id="head"></div></div></div>
+  <div id="auto"><div id="alab"></div><div id="aview"><div id="ain"></div></div></div>
 </div>
 <div class="menu" id="menu" hidden></div>
 <div id="toast"></div>

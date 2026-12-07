@@ -264,7 +264,7 @@
      LFOs, 'a' an action or pad, 'p' the pointer, 'k' a key). Recording again replaces, in the stretch recorded, only the
      controls touched this time (each value, each action, the pointer, keys); the rest stays. LFOs keep running on top. */
   let ARM = false, REC = null, laneFrom = -1e-9;
-  const own = (e) => !(e[1] === 'a' && /^(gl:|cfx-snd)/.test(String(e[2])));   // the page's own cuts and sound marks: it makes those again itself
+  const own = (e) => !(e[1] === 'a' && /^(gl:|cfx-snd|snd)/.test(String(e[2])));   // the page's own cuts, sound marks and the song's hits: made again as it plays
   const chanOf = (e) => (e[1] === 'v' ? 'v:' + e[2] : e[1] === 'a' ? 'a:' + String(e[2]).split(':')[0] : e[1]);
   function recStart(i) {
     if (!ARM || !playing || RND) return;
@@ -286,7 +286,7 @@
     const neu = ev.map((e) => [+Math.min(b, a + e[0] / sp).toFixed(4)].concat(e.slice(1)));
     const touched = new Set(neu.map(chanOf));
     sc.lanes = (sc.lanes || []).filter((L) => !(touched.has(chanOf(L)) && L[0] >= a && L[0] <= b)).concat(neu).sort((p, q) => p[0] - q[0]);
-    save(); drawBlocks(); drawInsp();
+    save(); drawBlocks(); drawInsp(); drawAuto();
   }
   function playEvent(x, p, r, L) {
     const e = [0].concat(L.slice(1));
@@ -461,7 +461,7 @@
       el.appendChild(b);
     });
   }
-  function drawHead() { $('head').style.left = (pos * ppb) + 'px'; const p = $('posv'); if (p) p.textContent = fmtPos(pos); }
+  function drawHead() { $('head').style.left = (pos * ppb) + 'px'; const ah = $('ahead'); if (ah) ah.style.left = (pos * ppb) + 'px'; const p = $('posv'); if (p) p.textContent = fmtPos(pos); }
   function blockDown(e, i) {
     e.preventDefault(); e.stopPropagation();
     const s = P.scenes[i], x0 = e.clientX, bars0 = s.bars, trb0 = s.trb, what = e.target.classList.contains('r') ? 'len' : e.target.classList.contains('t') ? 'tr' : 'pick';
@@ -524,6 +524,7 @@
     const sp = D.createElement('span'); sp.className = 'sp'; top.appendChild(sp);
     const run = D.createElement('span'); run.className = 'lab'; const n = INST.size;
     run.textContent = n + ' running'; run.title = 'Experiments running right now (on screen, or hidden and ready for a cut or a strobe). Each one draws all the time.'; top.appendChild(run);
+    const ab = btn('Automation', 'Show what Record put in the picked scene, as lanes you can edit', () => setAuto(!AUTO)); ab.setAttribute('aria-pressed', String(AUTO)); top.appendChild(ab);
     top.appendChild(btn('+ Scene', 'Add a scene: pick an experiment', (e) => addMenu(e.currentTarget)));
     top.appendChild(btn(MINI ? ICON.up : ICON.down, MINI ? 'Show the timeline' : 'Minimise the timeline', () => setMini(!MINI), 'icon'));
     drawLeft();
@@ -617,6 +618,245 @@
   // the timeline folds down to its top bar
   let MINI = localStorage.getItem('cfx-tl-mini') === '1';
   function setMini(on) { MINI = on; try { localStorage.setItem('cfx-tl-mini', on ? '1' : '0'); } catch (e) {} D.body.classList.toggle('mini', on); drawAll(); dispatchEvent(new Event('resize')); }
+
+  /* ------------------------------------------------ automation: what Record put in the picked scene, as lanes under the timeline.
+     A row per control that was recorded (its values as a stepped line with points), and a row each for pads, pointer and keys
+     (each press or drag one bar, from down to up). Points: drag to move (Shift: snap to ¼ beat), double-click empty space to add,
+     Alt-click to delete, drag on empty space to select several, Cmd/Ctrl-drag to draw. Delete removes, arrows nudge, Cmd/Ctrl-Z undoes. */
+  let AUTO = localStorage.getItem('cfx-tl-auto') === '1';
+  const SELA = new Set(), UNDO = [], SPEC = {};
+  let AROWS = [];
+  const VH = 46, GH = 26, PAD = 6;
+  function setAuto(on) { AUTO = on; try { localStorage.setItem('cfx-tl-auto', on ? '1' : '0'); } catch (e) {} D.body.classList.toggle('auto', on); SELA.clear(); drawAll(); dispatchEvent(new Event('resize')); }
+  function specOf(slug, k) {
+    const c = (SPEC[slug] = SPEC[slug] || {});
+    if (!c[k]) { const x = INST.get(slug), p = x && x.ready && panelOf(x); if (p && p.spec) { const s = p.spec(k); if (s) c[k] = Object.assign(s, { txt: p.valText ? (v) => { try { return p.valText(k, v); } catch (e) { return String(v); } } : null }); } }
+    return c[k] || null;
+  }
+  function undoPush(sc) { UNDO.push({ sc, lanes: JSON.stringify(sc.lanes || []) }); if (UNDO.length > 60) UNDO.shift(); }
+  function undo() { const u = UNDO.pop(); if (!u) return; u.sc.lanes = JSON.parse(u.lanes); if (!u.sc.lanes.length) delete u.sc.lanes; SELA.clear(); lanesChanged(u.sc, true); }
+  function lanesChanged(sc, noSort) {
+    if (sc.lanes) { if (!noSort) sc.lanes.sort((p, q) => p[0] - q[0]); if (!sc.lanes.length) delete sc.lanes; }
+    save(); drawBlocks(); drawAuto(); drawInsp();
+  }
+  const NAMES_A = { gx: 'Glitch pads', 'snd-hit': 'Sound hits', snd: 'Sound levels' };
+  function rowsOf(sc) {                          // the rows: values first (in the order first recorded), then actions, LFOs, pointer, keys
+    const rows = [], by = {};
+    (sc.lanes || []).forEach((L) => {
+      const ch = L[1] === 'v' ? 'v:' + L[2] : L[1] === 'a' ? 'a:' + String(L[2]).split(':')[0] : L[1];
+      if (!by[ch]) { by[ch] = { ch, type: L[1], k: L[1] === 'v' ? L[2] : null, items: [] }; rows.push(by[ch]); }
+      by[ch].items.push(L);
+    });
+    const ord = { v: 0, a: 1, l: 2, p: 3, k: 4 };
+    rows.sort((a, b) => ord[a.type] - ord[b.type]);
+    rows.forEach((r) => {
+      if (r.type === 'v') {
+        const s = specOf(sc.slug, r.k); r.spec = s; r.label = s ? s.label : r.k;
+        const vals = r.items.map((L) => L[3]);
+        const num = vals.every((v) => typeof v === 'number');
+        if (s && s.color || (!num && vals.every((v) => /^#[0-9a-f]{3,8}$/i.test(String(v))))) r.kind = 'color';
+        else if (num && !(s && s.options)) {
+          r.kind = 'num'; let lo = s && isFinite(s.min) ? +s.min : Math.min(...vals), hi = s && isFinite(s.max) ? +s.max : Math.max(...vals);
+          if (!(s && isFinite(s.min) && isFinite(s.max))) { const d = (hi - lo) * 0.1 || 1; lo -= d; hi += d; }
+          r.lo = lo; r.hi = hi;
+        } else { r.kind = 'opt'; r.opts = s && s.options ? s.options.map((o) => o[0]) : [...new Set(vals)]; r.optName = s && s.options ? s.options.map((o) => o[1]) : r.opts.map(String); }
+        r.h = VH;
+      } else {
+        r.h = GH; r.label = r.type === 'p' ? 'Pointer' : r.type === 'k' ? 'Keys' : r.type === 'l' ? 'LFOs' : (NAMES_A[r.ch.slice(2)] || r.ch.slice(2).replace(/^cfx-/, '').replace(/[-_]/g, ' '));
+        r.groups = gestures(r);
+      }
+    });
+    return rows;
+  }
+  function gestures(r) {                          // a press and its release (pointer, key, pad) belong together: one bar
+    const out = [], open = {};
+    r.items.forEach((L) => {
+      let key = null, start = false, end = false;
+      if (L[1] === 'p') { key = 'p' + (L[7] || 0); start = L[2] === 'pointerdown'; end = L[2] === 'pointerup' || L[2] === 'pointercancel'; }
+      else if (L[1] === 'k') { key = 'k' + L[4]; start = L[2] === 'keydown'; end = L[2] === 'keyup'; }
+      else if (L[1] === 'a' && /^gx:/.test(L[2])) { key = 'g' + (L[3] && L[3].key); start = L[2] === 'gx:down'; end = L[2] === 'gx:up'; }
+      if (key && open[key] && !start) { open[key].items.push(L); open[key].t1 = L[0]; if (end) delete open[key]; return; }
+      if (L[1] === 'p' && !start && !end) {            // hover moves: joined while they come close together
+        const g = open.hover; if (g && L[0] - g.t1 < 0.25) { g.items.push(L); g.t1 = L[0]; return; }
+        open.hover = { items: [L], t0: L[0], t1: L[0], soft: true }; out.push(open.hover); return;
+      }
+      const g = { items: [L], t0: L[0], t1: L[0] }; out.push(g);
+      if (key && start) open[key] = g;
+    });
+    return out;
+  }
+  function drawAuto() {
+    const lab = $('alab'), ain = $('ain'); if (!lab) return;
+    D.body.classList.toggle('auto', AUTO);
+    if (!AUTO || MINI) { D.documentElement.style.removeProperty('--tl'); return; }
+    const sc = P && P.scenes[sel];
+    lab.innerHTML = ''; ain.innerHTML = '';
+    AROWS = sc ? rowsOf(sc) : [];
+    if (!AROWS.length) {
+      const n = D.createElement('div'); n.className = 'anote';
+      n.textContent = !sc ? 'Pick a scene to see what was recorded in it.' : 'Nothing recorded in “' + sc.name + '” yet. Turn on Record (the red dot on the floating bar), play, and change things: each control you touch gets a lane here.';
+      ain.appendChild(n); lab.appendChild(Object.assign(D.createElement('div'), { className: 'alr', style: 'height:40px' }));
+    }
+    const x0 = sc ? startOf(sel) * ppb : 0, w = sc ? Math.max(4, sc.bars * 4 * ppb) : 0, dpr = Math.min(2, devicePixelRatio || 1);
+    let y = 0;
+    AROWS.forEach((r, ri) => {
+      const l = D.createElement('div'); l.className = 'alr'; l.style.height = r.h + 'px';
+      const nm = D.createElement('span'); nm.textContent = r.label; nm.title = r.label + ': click to select all of it'; nm.addEventListener('click', () => { SELA.clear(); r.items.forEach((L) => SELA.add(L)); repaint(); });
+      const x = D.createElement('button'); x.type = 'button'; x.className = 'ax'; x.innerHTML = '&times;'; x.title = 'Forget this lane';
+      x.addEventListener('click', () => {
+        if (!x.classList.contains('arm')) { x.classList.add('arm'); x.textContent = 'Clear?'; setTimeout(() => { if (x.isConnected) { x.classList.remove('arm'); x.innerHTML = '&times;'; } }, 2500); return; }
+        undoPush(sc); const kill = new Set(r.items); sc.lanes = sc.lanes.filter((L) => !kill.has(L)); lanesChanged(sc, true);
+      });
+      l.appendChild(nm); l.appendChild(x); lab.appendChild(l);
+      const cv = D.createElement('canvas'); cv.className = 'acv'; cv.style.left = x0 + 'px'; cv.style.top = y + 'px'; cv.style.width = w + 'px'; cv.style.height = (r.h - 4) + 'px';
+      const s = Math.min(dpr, 16000 / Math.max(1, w)); cv.width = Math.max(1, Math.round(w * s)); cv.height = Math.round((r.h - 4) * s);
+      r.cv = cv; r.s = s; r.top = y; r.w = w; r.sc = sc; ain.appendChild(cv);
+      paintRow(r); hookRow(r);
+      y += r.h;
+    });
+    const hd = D.createElement('div'); hd.id = 'ahead'; ain.appendChild(hd);
+    ain.style.height = Math.max(40, y) + 'px'; ain.style.width = $('lane').style.width;
+    syncAuto(); drawHead();
+    // the timeline grows to show the lanes (up to about half the window; then they scroll)
+    const want = $('top').offsetHeight + $('insp').offsetHeight + $('track').offsetHeight + 12 + Math.min(Math.max(44, y + 2), Math.max(140, innerHeight * 0.42));
+    if (Math.abs((parseFloat(D.documentElement.style.getPropertyValue('--tl')) || 0) - want) > 1) { D.documentElement.style.setProperty('--tl', want + 'px'); dispatchEvent(new Event('resize')); }
+  }
+  function repaint() { AROWS.forEach((r) => { if (r.cv && r.cv.isConnected) paintRow(r); }); }
+  function syncAuto() { const a = $('ain'); if (a) a.style.transform = 'translateX(' + (-$('track').scrollLeft) + 'px)'; }
+  const ty = (r, v) => { const H = r.cv.height / r.s - 2 * PAD;
+    if (r.kind === 'num') return PAD + (1 - (v - r.lo) / ((r.hi - r.lo) || 1)) * H;
+    if (r.kind === 'opt') { const n = r.opts.length, i = r.opts.findIndex((o) => String(o) === String(v)); return PAD + (n < 2 ? 0.5 : 1 - Math.max(0, i) / (n - 1)) * H; }
+    return PAD + H / 2; };
+  const yv = (r, y) => { const H = r.cv.height / r.s - 2 * PAD, f = Math.max(0, Math.min(1, 1 - (y - PAD) / H));
+    if (r.kind === 'num') { let v = r.lo + f * (r.hi - r.lo); const st = r.spec && +r.spec.step; if (st > 0) v = Math.round(v / st) * st; return +(+v).toFixed(5); }
+    if (r.kind === 'opt') return r.opts[Math.round(f * (r.opts.length - 1))];
+    return null; };
+  function paintRow(r, hover) {
+    const c = r.cv.getContext('2d'), s = r.s, W = r.w, H = r.cv.height / s;
+    c.setTransform(s, 0, 0, s, 0, 0); c.clearRect(0, 0, W, H);
+    c.fillStyle = 'rgba(255,255,255,.035)'; c.beginPath(); c.roundRect ? c.roundRect(0, 0, W, H, 6) : c.rect(0, 0, W, H); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.06)'; c.lineWidth = 1;
+    for (let b = 4; b < W / ppb; b += 4) { const x = Math.round(b * ppb) + 0.5; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+    if (r.type === 'v') {
+      const pts = r.items, init = r.sc.state && r.sc.state.values ? r.sc.state.values[r.k] : undefined;
+      if (r.kind === 'color') {
+        pts.forEach((L, i) => { const x = L[0] * ppb, x2 = i + 1 < pts.length ? pts[i + 1][0] * ppb : W; c.fillStyle = String(L[3]); c.fillRect(x, PAD + 6, Math.max(1, x2 - x), H - 2 * PAD - 12); });
+      } else {
+        c.strokeStyle = '#ffad66'; c.lineWidth = 1.5; c.beginPath();
+        let started = false;
+        if (init !== undefined && pts.length && (r.kind !== 'num' || typeof init === 'number')) { c.save(); c.setLineDash([3, 3]); c.globalAlpha = 0.5; c.beginPath(); c.moveTo(0, ty(r, init)); c.lineTo(pts[0][0] * ppb, ty(r, init)); c.stroke(); c.restore(); c.beginPath(); }
+        pts.forEach((L, i) => { const x = L[0] * ppb, yy = ty(r, L[3]); if (!started) { c.moveTo(x, yy); started = true; } else c.lineTo(x, yy); const x2 = i + 1 < pts.length ? pts[i + 1][0] * ppb : W; c.lineTo(x2, yy); });
+        c.stroke();
+        if (r.kind === 'opt') {                    // the choice's name where it changes, when there is room
+          c.fillStyle = 'rgba(255,255,255,.55)'; c.font = '10px system-ui, sans-serif'; let lastX = -1e9;
+          pts.forEach((L) => { const x = L[0] * ppb; if (x - lastX < 50) return; lastX = x; const i = r.opts.findIndex((o) => String(o) === String(L[3])); c.fillText(r.optName[i] || String(L[3]), x + 4, Math.min(H - 3, ty(r, L[3]) + (ty(r, L[3]) < H / 2 ? 12 : -4))); });
+        }
+      }
+      let lastX = -9;
+      pts.forEach((L) => { const x = L[0] * ppb, on = SELA.has(L); if (!on && x - lastX < 2.5) return; lastX = x;
+        c.beginPath(); c.arc(x, r.kind === 'color' ? H / 2 : ty(r, L[3]), on ? 3.6 : 2.4, 0, Math.PI * 2); c.fillStyle = on ? '#fff' : r.kind === 'color' ? 'rgba(255,255,255,.8)' : '#ffad66'; c.fill();
+        if (r.kind === 'color') { c.strokeStyle = '#000'; c.lineWidth = 1; c.stroke(); } });
+      if (hover) { const t = r.spec && r.spec.txt ? r.spec.txt(hover[3]) : String(hover[3]); const x = hover[0] * ppb, yy = r.kind === 'color' ? H / 2 : ty(r, hover[3]);
+        c.font = '11px system-ui, sans-serif'; const tw = c.measureText(t).width + 10, bx = Math.min(W - tw - 2, Math.max(2, x + 8)), by = Math.max(2, Math.min(H - 18, yy - 9));
+        c.fillStyle = 'rgba(20,20,22,.92)'; c.fillRect(bx, by, tw, 18); c.fillStyle = '#fff'; c.fillText(t, bx + 5, by + 13); }
+    } else {
+      r.groups.forEach((g) => { const x = g.t0 * ppb, w = Math.max(3, (g.t1 - g.t0) * ppb), on = g.items.some((L) => SELA.has(L));
+        c.fillStyle = on ? '#fff' : g.soft ? 'rgba(255,255,255,.18)' : r.type === 'a' ? '#ffad66' : 'rgba(255,255,255,.5)';
+        c.beginPath(); c.roundRect ? c.roundRect(x, H / 2 - 5, w, 10, 3) : c.rect(x, H / 2 - 5, w, 10); c.fill(); });
+    }
+    if (r.box) { c.fillStyle = 'rgba(255,255,255,.08)'; c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 1; const b = r.box; c.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); c.strokeRect(b[0] + .5, b[1] + .5, b[2] - b[0], b[3] - b[1]); }
+    if (r.draw && r.draw.length > 1) { c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); r.draw.forEach((p, i) => (i ? c.lineTo(p[0] * ppb, ty(r, p[1])) : c.moveTo(p[0] * ppb, ty(r, p[1])))); c.stroke(); }
+  }
+  function hitRow(r, x, y) {                      // the point or bar under (x, y)
+    if (r.type === 'v') { let best = null, bd = 64;
+      r.items.forEach((L) => { const dx = L[0] * ppb - x, dy = (r.kind === 'color' ? r.cv.height / r.s / 2 : ty(r, L[3])) - y, d = dx * dx + dy * dy * 0.5; if (d < bd) { bd = d; best = L; } });
+      return best ? [best] : null; }
+    const g = r.groups.find((g) => x >= g.t0 * ppb - 4 && x <= Math.max(g.t0 * ppb + 3, g.t1 * ppb) + 4);
+    return g ? g.items : null;
+  }
+  function hookRow(r) {
+    const cv = r.cv, sc = r.sc, len = sc.bars * 4;
+    const at = (e) => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    cv.addEventListener('mousemove', (e) => { if (r.drag) return; const [x, y] = at(e), h = hitRow(r, x, y); cv.style.cursor = h ? 'grab' : e.metaKey || e.ctrlKey ? 'crosshair' : 'default'; if (r.type === 'v') paintRow(r, h ? h[0] : null); });
+    cv.addEventListener('mouseleave', () => { if (!r.drag) paintRow(r); });
+    cv.addEventListener('dblclick', (e) => {
+      if (r.type !== 'v') return; const [x, y] = at(e); if (hitRow(r, x, y)) return;
+      const t = Math.max(0, Math.min(len, x / ppb));
+      let v = yv(r, y); if (r.kind === 'color') { const prev = r.items.filter((L) => L[0] <= t).pop() || r.items[0]; v = prev[3]; }
+      undoPush(sc); const L = [+t.toFixed(4), 'v', r.k, v]; sc.lanes.push(L); SELA.clear(); SELA.add(L); lanesChanged(sc);
+    });
+    cv.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return; e.preventDefault(); D.activeElement && D.activeElement.blur && D.activeElement.blur();
+      const [x, y] = at(e), h = hitRow(r, x, y);
+      if (h && e.altKey) { undoPush(sc); const kill = new Set(h); sc.lanes = sc.lanes.filter((L) => !kill.has(L)); h.forEach((L) => SELA.delete(L)); lanesChanged(sc, true); return; }
+      cv.setPointerCapture(e.pointerId);
+      if (h) {                                     // move what is picked
+        if (!h.some((L) => SELA.has(L))) { if (!e.shiftKey) SELA.clear(); h.forEach((L) => SELA.add(L)); }
+        const mine = [...SELA].filter((L) => sc.lanes.includes(L)), orig = new Map(mine.map((L) => [L, [L[0], L[3]]])), anchor = h[0], a0 = anchor[0];
+        let moved = false; r.drag = true; undoPush(sc);
+        const mv = (ev) => {
+          const [x2, y2] = at(ev); let dt = (x2 - x) / ppb; if (Math.abs(x2 - x) + Math.abs(y2 - y) > 2) moved = true;
+          if (ev.shiftKey) dt = Math.round((a0 + dt) * 4) / 4 - a0;
+          const lo = Math.min(...mine.map((L) => orig.get(L)[0])), hi = Math.max(...mine.map((L) => orig.get(L)[0]));
+          dt = Math.max(-lo, Math.min(len - hi, dt));
+          const vertical = r.type === 'v' && (r.kind === 'num' || r.kind === 'opt');
+          mine.forEach((L) => { const o = orig.get(L); L[0] = +(o[0] + dt).toFixed(4);
+            if (vertical && L[1] === 'v' && L[2] === r.k) {
+              if (r.kind === 'num') { const H = cv.height / r.s - 2 * PAD; let v = o[1] - (y2 - y) / H * (r.hi - r.lo); if (r.spec && isFinite(r.spec.min)) v = Math.max(r.spec.min, Math.min(r.spec.max, v)); const st = r.spec && +r.spec.step; if (st > 0) v = Math.round(v / st) * st; L[3] = +(+v).toFixed(5); }
+              else { const n = r.opts.length, i0 = r.opts.findIndex((q) => String(q) === String(o[1])), H = cv.height / r.s - 2 * PAD, i = Math.max(0, Math.min(n - 1, Math.round(i0 - (y2 - y) / H * (n - 1)))); L[3] = r.opts[i]; }
+            } });
+          paintRow(r, r.type === 'v' ? anchor : null);
+        };
+        const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); r.drag = false;
+          if (!moved) { UNDO.pop(); if (!e.shiftKey) { SELA.clear(); h.forEach((L) => SELA.add(L)); } repaint(); return; }
+          lanesChanged(sc); };
+        cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && r.type === 'v' && r.kind !== 'color') {     // draw
+        r.draw = [[Math.max(0, Math.min(len, x / ppb)), yv(r, y)]]; r.drag = true;
+        const mv = (ev) => { const [x2, y2] = at(ev); r.draw.push([Math.max(0, Math.min(len, x2 / ppb)), yv(r, y2)]); paintRow(r); };
+        const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); r.drag = false;
+          const d = r.draw; r.draw = null; if (d.length < 2) { paintRow(r); return; }
+          const t0 = Math.min(...d.map((p) => p[0])), t1 = Math.max(...d.map((p) => p[0]));
+          undoPush(sc);
+          const held = (r.items.filter((L) => L[0] <= t1).pop() || [])[3];
+          const after = r.items.some((L) => L[0] > t1);
+          sc.lanes = sc.lanes.filter((L) => !(L[1] === 'v' && L[2] === r.k && L[0] >= t0 && L[0] <= t1));
+          const slot = {}; d.slice().sort((p, q) => p[0] - q[0]).forEach((p) => { slot[Math.round(p[0] * 16)] = p; });
+          let last; Object.keys(slot).map(Number).sort((a, b) => a - b).forEach((k) => { const p = slot[k]; if (p[1] === last) return; last = p[1]; sc.lanes.push([+(k / 16).toFixed(4), 'v', r.k, p[1]]); });
+          if (after && held !== undefined && held !== last && t1 + 1 / 32 < len) sc.lanes.push([+(t1 + 1 / 32).toFixed(4), 'v', r.k, held]);
+          SELA.clear(); lanesChanged(sc); };
+        cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+        return;
+      }
+      // empty space: drag a box to pick several (Shift adds)
+      if (!e.shiftKey) { SELA.clear(); repaint(); }
+      r.box = [x, y, x, y]; r.drag = true; paintRow(r);
+      const mv = (ev) => { const [x2, y2] = at(ev); r.box = [Math.min(x, x2), Math.min(y, y2), Math.max(x, x2), Math.max(y, y2)]; paintRow(r); };
+      const up = () => { cv.removeEventListener('pointermove', mv); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); r.drag = false;
+        const b = r.box; r.box = null;
+        if (r.type === 'v') r.items.forEach((L) => { const px = L[0] * ppb, py = r.kind === 'color' ? cv.height / r.s / 2 : ty(r, L[3]); if (px >= b[0] && px <= b[2] && (b[3] - b[1] < 4 || (py >= b[1] && py <= b[3]))) SELA.add(L); });
+        else r.groups.forEach((g) => { if (g.t1 * ppb >= b[0] && g.t0 * ppb <= b[2]) g.items.forEach((L) => SELA.add(L)); });
+        repaint(); };
+      cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    });
+  }
+  $('track').addEventListener('scroll', syncAuto);
+  D.body.classList.toggle('auto', AUTO);
+  addEventListener('keydown', (e) => {
+    if (!AUTO || MINI || (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) return;
+    const sc = P && P.scenes[sel]; if (!sc) return;
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && UNDO.length) { e.preventDefault(); undo(); return; }
+    if (!SELA.size || !sc.lanes) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); undoPush(sc); sc.lanes = sc.lanes.filter((L) => !SELA.has(L)); SELA.clear(); lanesChanged(sc, true); }
+    else if (e.key === 'Escape') { SELA.clear(); repaint(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); const d = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 0.25), mine = sc.lanes.filter((L) => SELA.has(L)), len = sc.bars * 4;
+      if (!mine.length) return; const lo = Math.min(...mine.map((L) => L[0])), hi = Math.max(...mine.map((L) => L[0])), dd = Math.max(-lo, Math.min(len - hi, d));
+      undoPush(sc); mine.forEach((L) => { L[0] = +(L[0] + dd).toFixed(4); }); lanesChanged(sc);
+    }
+  }, true);
   D.body.classList.toggle('mini', MINI);
   // the project's controls on the floating bar of the experiment in front: Pause plays the project, Record arms recording, Mute
   let MUTED = false;
@@ -695,7 +935,7 @@
     const j = sel + d; if (j < 0 || j >= P.scenes.length) return;
     keep(); const [s] = P.scenes.splice(sel, 1); P.scenes.splice(j, 0, s); save(); select(j);
   }
-  function drawAll(quick) { layout(); drawRuler(); drawBlocks(); drawHead(); if (!quick) { drawTop(); drawInsp(); } }
+  function drawAll(quick) { layout(); drawRuler(); drawBlocks(); if (!quick) { drawTop(); drawInsp(); } drawAuto(); drawHead(); }
   addEventListener('resize', () => drawAll(true));
 
   /* ------------------------------------------------ menus */

@@ -284,7 +284,13 @@ The README explains the project for humans; this file is the working context.
   Rainbow and Colour flip layers are 'lrb' / 'lflip' in gx_chain (always listed in Layers; old fx:rainbow/fx:flip migrate).
   bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side) still need
   syncing back into the design system.
-  Still to build: automation lanes editor under the timeline, project-level Macros/Events/History, a song during MP4 render, Safari checks.
+  Automation (2026-12-07, timeline bar › Automation, body.auto, localStorage 'cfx-tl-auto'): the picked scene's lanes as rows under
+  the blocks (names in #alab, canvases in #ain under the block's span, scrolled with #track). A row per recorded value (v:key; its
+  name/range from panel.spec(k), [project] in bundle.js, with panel.valText) drawn as a stepped line: numbers, choices (one level
+  per option) or colours; pads (gx:down..up), pointer (down..up) and keys (keydown..keyup) as one bar per gesture. Drag points
+  (Shift: ¼ beat), double-click adds, Alt-click deletes, box-select, Cmd/Ctrl-drag draws (1/16 beat points, the old value restored
+  after), Delete, arrows nudge, Cmd/Ctrl-Z (its own undo, 60 steps), × clears a row. Song hits (snd*) are no longer recorded.
+  Still to build: project-level Macros/Events/History, a song during MP4 render, Safari checks.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
