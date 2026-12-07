@@ -332,7 +332,7 @@
   const FS_HUD = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p); o=vec4(texture(uA,p).rgb*(1.-b.a)+b.rgb,1.); }';
   // [gallery] Tracker › Outside the boxes: the picture blurred (and darkened) everywhere but the tracker's boxes
   const FS_TKB = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes, uDir;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec3 c=vec3(0.); float s=0.; for(int i=-6;i<=6;i++){ float f=float(i)/6.; float w=exp(-2.*f*f); c+=w*texture(uTex,p+uDir*float(i)).rgb; s+=w; } o=vec4(c/s,1.); }';
-  const FS_TKM = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform vec4 uBox[64];\nuniform int uN;\nuniform vec4 uK;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes, y=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); float m=0.; for(int k=0;k<64;k++){ if(k>=uN) break; vec4 b=uBox[k]; vec2 d=abs(y-b.xy)-b.zw; float sd=length(max(d,0.))+min(max(d.x,d.y),0.); m=max(m,1.-smoothstep(0.,uK.x,sd)); } vec3 sharp=texture(uA,p).rgb, soft=texture(uB,p).rgb*(1.-uK.y); o=vec4(mix(soft,sharp,m),1.); }';
+  const FS_TKM = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform vec4 uBox[64];\nuniform int uN;\nuniform vec4 uK;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes, y=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); float m=0.; for(int k=0;k<64;k++){ if(k>=uN) break; vec4 b=uBox[k]; vec2 d=abs(y-b.xy)-b.zw; float sd=length(max(d,0.))+min(max(d.x,d.y),0.); m=max(m,1.-smoothstep(0.,uK.x,sd)); } vec3 sharp=texture(uA,p).rgb, soft=texture(uB,p).rgb; soft=uK.y<0.?soft*(1.+uK.y):soft+(1.-soft)*uK.y; o=vec4(mix(soft,sharp,m),1.); }';
   const TKB = new Float32Array(256);
   function tkBlurPass(src, to, TB, PR) {
     const e = eng, gl = e.gl, w = e.w, h = e.h, R = TB.px * PR;
@@ -349,7 +349,7 @@
     }
     const n = Math.min(64, TB.boxes.length); TKB.fill(0);
     for (let i = 0; i < n; i++) { const b = TB.boxes[i]; TKB.set([b[0], b[1], b[2] * TB.win, b[3] * TB.win], i * 4); }
-    pass(e, e.P.tkm, to, w, h, (T, u) => { T('uA', src); T('uB', bl); gl.uniform2f(u.uRes, w, h); gl.uniform4fv(u.uBox, TKB); gl.uniform1i(u.uN, n); gl.uniform4f(u.uK, Math.max(0.5, TB.soft * PR), TB.dim, 0, 0); });
+    pass(e, e.P.tkm, to, w, h, (T, u) => { T('uA', src); T('uB', bl); gl.uniform2f(u.uRes, w, h); gl.uniform4fv(u.uBox, TKB); gl.uniform1i(u.uN, n); gl.uniform4f(u.uK, Math.max(0.5, TB.soft * PR), TB.light, 0, 0); });
   }
   let HUD = null;                          // the tracker's own canvas (the kit's, or one a page hands over: Spectrogram's)
   const hudCanvas = () => { if (!HUD || !HUD.isConnected) HUD = Array.prototype.find.call(D.querySelectorAll('canvas'), (c) => c.__tk) || (HUD && HUD.isConnected ? HUD : null); return HUD; };

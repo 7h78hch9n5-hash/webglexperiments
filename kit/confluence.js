@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build af5bc5ce63). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 5075f3ea42). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4953,6 +4953,20 @@ window.Confluence = { createPanel: window.createPanel };
     layers: function () {
       if (!layerList || ++layerN % 30 === 0 || !layerList[0] || !layerList[0].isConnected) { var c = findCanvas(); layerList = c ? stackOrder([c].concat(findLayers(c))) : []; }
       return layerList.filter(function (L, i) { return !i || L.style.visibility !== 'hidden'; });
+    },
+    // [gallery] a project's recording: the same events a take records (values, LFOs, actions and pads, pointer, keys),
+    // without the take's UI; quiet() tells it a change came from the project (scene settings, a morph, a lane), not a person
+    rec: {
+      start: function () {
+        if (REC || !panelRef) return false; var t0 = now(), p = panelRef;
+        REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()), start: null, beats: 0, btn: null, size: null, shown: '' };
+        return true;
+      },
+      stop: function () { var r = REC; REC = null; if (panelRef) recBar(panelRef, null); return r ? r.events : []; },
+      get on() { return !!REC; },
+      get events() { return REC ? REC.events : []; },
+      quiet: function (k, v) { if (REC) { if (k === null) REC.lfos = JSON.stringify(panelRef.lfos()); else REC.last[k] = v; } },
+      play: function (e) { if (panelRef) replay(panelRef, e, {}); },
     },
     // [gallery] a project's render (?render=drive): it steps this page's clock, frame by frame
     drive: DRIVE ? {

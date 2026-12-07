@@ -79,6 +79,9 @@
   let FRONT = null, UI = null;                   // FRONT: the copy whose picture shows; UI: the copy in front, for its panel (the block's own scene)
   let RND = null;                                // a render under way: { w, h, fps, seed }; copies are then driven (?render=drive)
   const panelOf = (x) => { try { const C = x.fr.contentWindow.Confluence; return C && C.render && C.render.panel; } catch (e) { return null; } };
+  const recOf = (x) => { try { return x.fr.contentWindow.Confluence.render.rec || null; } catch (e) { return null; } };
+  function qset(x, p, k, v) { p.set(k, v); const r = recOf(x); if (r && r.on) r.quiet(k, v); }   // the project's own change: never recorded as a person's
+  function qlfo(x) { const r = recOf(x); if (r && r.on) r.quiet(null); }
   const glitchOf = (x) => { try { return x.fr.contentWindow.Confluence.glitch || null; } catch (e) { return null; } };
   function inst(slug) {
     let x = INST.get(slug); if (x) return x;
@@ -107,12 +110,13 @@
     if (!st) { if (p.reset) p.reset(); }                  // a new scene starts from the experiment's own defaults
     else {
       const v = st.values || {};
-      Object.keys(v).forEach((k) => { if (k in p.values && p.values[k] !== v[k]) p.set(k, v[k]); });
+      Object.keys(v).forEach((k) => { if (k in p.values && p.values[k] !== v[k]) qset(x, p, k, v[k]); });
       const want = st.lfos || {}, have = p.lfos() || {};
       Object.keys(have).forEach((k) => { if (!(k in want)) p.clearLfo(k); });
       Object.keys(want).forEach((k) => { if (JSON.stringify(have[k]) !== JSON.stringify(want[k])) p.setLfo(k, want[k]); });
+      qlfo(x);
     }
-    if ('__tempo' in p.values && +p.values.__tempo !== +P.tempo) p.set('__tempo', +P.tempo);
+    if ('__tempo' in p.values && +p.values.__tempo !== +P.tempo) qset(x, p, '__tempo', +P.tempo);
   }
   function capture(x) { const p = panelOf(x); if (!p) return null; const v = clone(p.snapshot()); delete v.__tempo; return { values: v, lfos: clone(p.lfos() || {}) }; }
   function front(x) { FRONT = x; }               // the picture comes from this copy (drawn by the compositor)
@@ -165,13 +169,14 @@
   }
   // a block starts while playing
   function enter(i) {
-    const sc = P.scenes[i], tr = trOf(i), len = (sc.trb || 0);
-    endMorph(); endGlitch();
+    const sc = P.scenes[i], tr = trOf(i), len = (sc.trb || 0), into = pos - startOf(i);
+    recStop(); endMorph(); endGlitch();
     blockI = i;
     const x = INST.get(sc.slug);
-    if (tr === 'morph' && x && x === FRONT && x.ready && len > 0) { startMorph(x, sc, len); shown = sc; return; }
-    cut(sc);
-    if (tr === 'glitch' && len > 0) startGlitch(sc, len);
+    if (tr === 'morph' && x && x === FRONT && x.ready && len > 0 && into < 0.25) startMorph(x, sc, len), shown = sc;
+    else { cut(sc); if (tr === 'glitch' && len > into + 0.05) startGlitch(sc, len - into); }
+    if (into > 0.25) { chase(i, into); laneFrom = into; } else laneFrom = -1e-9;   // started mid-block: the lanes as they stand, no burst of old events
+    recStart(i);
   }
   // glitch cut: the project's glitch look (a recipe) on the incoming copy for a few beats, then its own glitch again
   let GL = null;
@@ -185,7 +190,7 @@
     const p = panelOf(x), g = glitchOf(x);
     if (!GL.applied) {
       GL.applied = true;
-      if (P.gl && P.gl.v) { GL.saved = {}; Object.keys(P.gl.v).forEach((k) => { if (k in p.values) { GL.saved[k] = p.values[k]; if (p.values[k] !== P.gl.v[k]) p.set(k, P.gl.v[k]); } }); }
+      if (P.gl && P.gl.v) { GL.saved = {}; Object.keys(P.gl.v).forEach((k) => { if (k in p.values) { GL.saved[k] = p.values[k]; if (p.values[k] !== P.gl.v[k]) qset(x, p, k, P.gl.v[k]); } }); }
       if (g && g.hold) { g.hold(true); GL.held = true; }
     }
     if (pos >= GL.end) endGlitch();
@@ -194,7 +199,7 @@
     if (!GL) return;
     const x = INST.get(GL.slug), p = x && panelOf(x), g = x && glitchOf(x);
     if (GL.held && g && g.hold) g.hold(false);
-    if (GL.saved && p) Object.keys(GL.saved).forEach((k) => { if (p.values[k] !== GL.saved[k]) p.set(k, GL.saved[k]); });
+    if (GL.saved && p) Object.keys(GL.saved).forEach((k) => { if (p.values[k] !== GL.saved[k]) qset(x, p, k, GL.saved[k]); });
     GL = null;
   }
   // morph: numbers glide (knobs only), colours mix, the rest switches half-way
@@ -207,6 +212,7 @@
     const want = (sc.state && sc.state.lfos) || {}, have = p.lfos() || {};   // LFOs change at once
     Object.keys(have).forEach((k) => { if (!(k in want)) p.clearLfo(k); });
     Object.keys(want).forEach((k) => { if (JSON.stringify(have[k]) !== JSON.stringify(want[k])) p.setLfo(k, want[k]); });
+    qlfo(x);
     x.scene = sc.id;
   }
   const HEX = /^#[0-9a-f]{6}$/i;
@@ -217,7 +223,7 @@
     Object.keys(M.to).forEach((k) => {
       const a = M.from[k], b = M.to[k];
       const v = M.knob[k] ? a + (b - a) * e : (typeof a === 'string' && HEX.test(a) && HEX.test(b)) ? (u >= 1 ? b : mixHex(a, b, e)) : (e >= 0.5 ? b : a);
-      if (M.p.values[k] !== v) M.p.set(k, v);
+      if (M.p.values[k] !== v) qset(M.x, M.p, k, v);
     });
     if (u >= 1) M = null;
   }
@@ -230,6 +236,59 @@
     else if (!M) { const s = sceneShownAt(pos); if (s && s !== shown) cut(s); }   // strobe steps
     if (pend) cut(pend);
     stepMorph(); stepGlitch();
+    recTick();
+    const off = pos - startOf(i); lanes(i, laneFrom, off); laneFrom = off;
+  }
+
+  /* ------------------------------------------------ recording: what you do while it plays, into the block's lanes
+     Each block's scene keeps its lanes: [beat in the block, type, ...] (the events a take records: 'v' a value, 'l' the
+     LFOs, 'a' an action or pad, 'p' the pointer, 'k' a key). Recording again replaces, in the stretch recorded, only the
+     controls touched this time (each value, each action, the pointer, keys); the rest stays. LFOs keep running on top. */
+  let ARM = false, REC = null, laneFrom = -1e-9;
+  const own = (e) => !(e[1] === 'a' && /^(gl:|cfx-snd)/.test(String(e[2])));   // the page's own cuts and sound marks: it makes those again itself
+  const chanOf = (e) => (e[1] === 'v' ? 'v:' + e[2] : e[1] === 'a' ? 'a:' + String(e[2]).split(':')[0] : e[1]);
+  function recStart(i) {
+    if (!ARM || !playing || RND) return;
+    const sc = P.scenes[i]; REC = { sc, b0: startOf(i), r0: pos - startOf(i), x: null, seen: 0, touched: new Set() };
+    recTick();
+  }
+  function recTick() {
+    if (!REC) return;
+    if (!REC.x) { const x = INST.get(REC.sc.slug), r = x && x.ready && recOf(x); if (r && r.start()) { REC.x = x; REC.r0 = pos - REC.b0; } return; }
+    const r = recOf(REC.x), ev = r ? r.events : [];
+    for (; REC.seen < ev.length; REC.seen++) if (own(ev[REC.seen])) REC.touched.add(chanOf(ev[REC.seen]));
+  }
+  function recStop() {
+    if (!REC) return; const R0 = REC; REC = null;
+    if (!R0.x) return;
+    const r = recOf(R0.x), ev = (r ? r.stop() : []).filter(own);
+    if (!ev.length) return;
+    const sc = R0.sc, a = R0.r0, b = Math.min(sc.bars * 4, Math.max(a, pos - R0.b0)), sp = spb();
+    const neu = ev.map((e) => [+Math.min(b, a + e[0] / sp).toFixed(4)].concat(e.slice(1)));
+    const touched = new Set(neu.map(chanOf));
+    sc.lanes = (sc.lanes || []).filter((L) => !(touched.has(chanOf(L)) && L[0] >= a && L[0] <= b)).concat(neu).sort((p, q) => p[0] - q[0]);
+    save(); drawBlocks(); drawInsp();
+  }
+  function playEvent(x, p, r, L) {
+    const e = [0].concat(L.slice(1));
+    if (L[1] === 'v') { if (L[2] in p.values && p.values[L[2]] !== L[3]) qset(x, p, L[2], L[3]); }
+    else { r.play(e); if (L[1] === 'l') qlfo(x); }
+  }
+  function lanes(i, from, to) {                  // the block's recorded events with from < beat <= to
+    const sc = P.scenes[i]; if (!sc || !sc.lanes || !sc.lanes.length || to <= from) return;
+    const x = INST.get(sc.slug), p = x && x.ready && panelOf(x), r = p && recOf(x); if (!r) return;
+    for (const L of sc.lanes) {
+      if (L[0] <= from) continue; if (L[0] > to) break;
+      if (REC && REC.x === x && REC.touched.has(chanOf(L))) continue;   // being recorded over right now: yours wins
+      playEvent(x, p, r, L);
+    }
+  }
+  function chase(i, to) {                        // values and LFOs as the lanes have them at beat `to`
+    const sc = P.scenes[i]; if (!sc || !sc.lanes || !sc.lanes.length) return;
+    const x = INST.get(sc.slug), p = x && x.ready && panelOf(x), r = p && recOf(x); if (!r) return;
+    const last = {};
+    sc.lanes.forEach((L) => { if (L[0] <= to && (L[1] === 'v' || L[1] === 'l')) last[chanOf(L)] = L; });
+    Object.values(last).forEach((L) => playEvent(x, p, r, L));
   }
   function uiFollow() {                          // the panel in front is the block's own scene's, even while a strobe or a glitch cut shows another
     const b = P.scenes[blockI], x = b && INST.get(b.slug);
@@ -320,6 +379,7 @@
   function setPlay(on) {
     if (on && !P.scenes.length) return;
     if (on) { keep(); if (pos >= total() - 1e-3) showAt(0); blockI = -1; }
+    if (!on) recStop();
     playing = on;
     if (!on) showAt(pos);
     drawTop();
@@ -358,7 +418,12 @@
         const lead = tw, step = (s.rate || 1) * ppb, n = Math.min(400, Math.floor((w - lead) / Math.max(1, step)));
         for (let k = 1; k < n; k += 2) strobe += '<i style="position:absolute;bottom:0;height:5px;background:var(--accent);opacity:.55;left:' + (lead + k * step) + 'px;width:' + Math.max(1, step - 1) + 'px"></i>';
       }
-      b.innerHTML = (i > 0 && tr !== 'cut' ? '<div class="t ' + tr + '" style="width:' + tw + 'px" title="Drag: how long the ' + (tr === 'glitch' ? 'glitch' : 'morph') + ' lasts"></div>' : '') + strobe +
+      let marks = '';
+      if (s.lanes && s.lanes.length) {             // recorded events: a tick per moment (thinned to a pixel)
+        const seen = new Set();
+        s.lanes.forEach((L) => { const px = Math.round(L[0] * ppb); if (!seen.has(px)) { seen.add(px); marks += '<i style="position:absolute;top:0;height:6px;background:var(--rec);opacity:.9;left:' + px + 'px;width:1px"></i>'; } });
+      }
+      b.innerHTML = marks + (i > 0 && tr !== 'cut' ? '<div class="t ' + tr + '" style="width:' + tw + 'px" title="Drag: how long the ' + (tr === 'glitch' ? 'glitch' : 'morph') + ' lasts"></div>' : '') + strobe +
         '<div class="tx" style="left:' + (Math.max(8, tw + 6)) + 'px"><b>' + esc(s.name) + '</b><small>' + esc(expTitle(s.slug)) + ' · ' + s.bars + ' bars</small>' +
         (i > 0 || alt ? '<br><em>' + [i > 0 ? TR.find((t) => t[0] === tr)[1] + (tr === 'cut' ? '' : ' ' + s.trb + ' beats') : '', alt && alt !== s ? 'strobe with ' + esc(alt.name) : ''].filter(Boolean).join(' · ') + '</em>' : '') + '</div><div class="r" title="Drag: length"></div>';
       b.addEventListener('pointerdown', (e) => blockDown(e, i));
@@ -390,7 +455,7 @@
   function seekTo(e) {
     const r = $('lane').getBoundingClientRect(), b = Math.max(0, (e.clientX - r.left) / ppb);
     keep();
-    if (playing) { pos = Math.min(b, total() - 1e-6); endMorph(); endGlitch(); blockI = sceneAt(pos); const s = sceneShownAt(pos); if (s) cut(s); drawHead(); }
+    if (playing) { recStop(); pos = Math.min(b, total() - 1e-6); endMorph(); endGlitch(); blockI = -1; advance(pos); drawHead(); }
     else { showAt(b); sel = sceneAt(pos); drawAll(); }
   }
   $('ruler').addEventListener('pointerdown', seekTo);
@@ -426,8 +491,12 @@
     top.appendChild(nm);
     top.appendChild(btn('Projects', 'Projects: new, open, export, import', (e) => projMenu(e.currentTarget)));
     top.appendChild(sep());
-    top.appendChild(btn(ICON.start, 'To the start', () => { keep(); if (playing) { pos = 0; endMorph(); endGlitch(); blockI = -1; } else { showAt(0); sel = P.scenes.length ? 0 : -1; drawAll(); } }, 'icon'));
+    top.appendChild(btn(ICON.start, 'To the start', () => { keep(); if (playing) { recStop(); pos = 0; endMorph(); endGlitch(); blockI = -1; advance(0); } else { showAt(0); sel = P.scenes.length ? 0 : -1; drawAll(); } }, 'icon'));
     top.appendChild(btn(playing ? ICON.pause : ICON.play, playing ? 'Pause (Space)' : 'Play (Space)', () => setPlay(!playing), 'icon'));
+    const rb = btn('Rec', 'Record what you do while it plays (values, pads, pointer, keys) into each scene. Recording again replaces only what you touch.', () => {
+      ARM = !ARM; if (!ARM) recStop(); else if (playing && blockI >= 0) recStart(blockI); drawTop();
+    });
+    if (ARM) rb.classList.add('arm'); rb.setAttribute('aria-pressed', ARM ? 'true' : 'false'); top.appendChild(rb);
     const pv = D.createElement('span'); pv.className = 'pos'; pv.id = 'posv'; pv.textContent = fmtPos(pos); top.appendChild(pv);
     top.appendChild(lab('Tempo')); top.appendChild(num(P.tempo, 20, 300, (v) => { P.tempo = v; INST.forEach((x) => { const p = panelOf(x); if (p && '__tempo' in p.values) p.set('__tempo', v); }); save(); drawAll(); }, 'Beats per minute: sets how long a bar is, and every experiment\'s tempo'));
     top.appendChild(sep());
@@ -460,6 +529,14 @@
       const same = P.scenes[sel - 1].slug === s.slug;
       el.appendChild(seg(TR, trOf(sel), (k) => { s.tr = k; if (k !== 'cut' && !s.trb) s.trb = 2; save(); drawAll(); }, (k) => (k === 'morph' && !same ? 'Morph needs the same experiment as the scene before' : '')));
       if (trOf(sel) !== 'cut') { el.appendChild(num(s.trb, 1, s.bars * 4, (v) => { s.trb = v; save(); drawAll(); }, 'How long it lasts, in beats')); el.appendChild(lab('beats')); }
+    }
+    if (s.lanes && s.lanes.length) {
+      el.appendChild(sep());
+      const cr = btn('Clear recording', 'Forget everything recorded in this scene (' + s.lanes.length + ' events)', () => {
+        if (!cr.classList.contains('arm')) { cr.classList.add('arm'); cr.textContent = 'Clear?'; setTimeout(() => { if (cr.isConnected) { cr.classList.remove('arm'); cr.textContent = 'Clear recording'; } }, 2500); return; }
+        delete s.lanes; save(); drawAll();
+      });
+      el.appendChild(cr);
     }
     el.appendChild(sep()); el.appendChild(lab('Strobe with'));
     const others = [['', 'Off']].concat(P.scenes.filter((x) => x !== s).map((x) => [x.id, x.name]));
