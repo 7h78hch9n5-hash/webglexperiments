@@ -50,6 +50,12 @@
       ch('tk_dash', 'Line style', 'solid', [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]),
       sl('tk_linkw', 'Line width', 0.2, 3, 0.05, 1, times), sl('tk_linkop', 'Line opacity', 0.05, 1, 0.01, 0.75, pct),
     ] },
+    { name: 'Outside the boxes', rows: [   /* [gallery] 2026-12-06: drawn by the glitch overlay (kit/glitch.js tkBlurPass) */
+      sl('tk_blur', 'Blur', 0, 60, 0.5, 0, offOr((v) => Math.round(v) + ' px'), 'Everything outside the boxes goes out of focus; what is tracked stays sharp.'),
+      sl('tk_bdim', 'Darken', 0, 1, 0.01, 0, offOr(pct), 'Everything outside the boxes gets darker.'),
+      Object.assign(sl('tk_bwin', 'Clear area', 0.5, 3, 0.01, 1.2, times, 'How big the sharp window is around each box: 1× = the box itself.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
+      Object.assign(sl('tk_bsoft', 'Soft edge', 0, 120, 1, 24, (v) => Math.round(v) + ' px', 'How gently the sharp window fades into the blur.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
+    ] },
   ] };
 
   /* ------------------------------------------------ reading a WebGPU picture on the GPU
@@ -231,7 +237,7 @@
     hctx.strokeStyle = rgb; hctx.fillStyle = rgb; hctx.lineWidth = P.tk_lw * dpr; hctx.lineCap = 'square';
     hctx.font = Math.round(9.5 * dpr) + 'px ui-monospace, Menlo, monospace'; hctx.textBaseline = 'bottom';
     const k = 1 - Math.exp(-dtR * P.tk_follow);
-    let locked = 0;
+    let locked = 0; TR.boxes = [];
     const labels = [], vis = [];
     for (const t of TR.tracks) {
       t.x += (t.tx - t.x) * k; t.y += (t.ty - t.y) * k;
@@ -242,6 +248,7 @@
       let w = P.tk_size * dpr * grow, h = w;
       if (t.ar > 1) { if (t.tall) h = w * t.ar; else w = w * t.ar; }
       const x0 = t.x - w / 2, y0 = t.y - h / 2, onlyLabel = P.tk_style === 'labels';
+      TR.boxes.push([t.x, t.y, w / 2, h / 2]);           // [gallery] the sharp windows for Outside the boxes
       vis.push({ t, w: onlyLabel ? 6 * dpr : w, h: onlyLabel ? 6 * dpr : h, alpha });
       hctx.globalAlpha = alpha;
       hctx.beginPath();
@@ -340,5 +347,9 @@
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.tracker = { state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
+  C.tracker = { blur: () => {                            // [gallery] for the glitch overlay: null unless Outside the boxes is in use
+    if (!P || P.tk_on !== 'on' || !TR.shown) return null;
+    const px = +P.tk_blur || 0, dim = +P.tk_bdim || 0;
+    return px > 0.001 || dim > 0.001 ? { boxes: TR.boxes || [], px, dim, win: +P.tk_bwin || 1, soft: +P.tk_bsoft || 0 } : null;
+  }, state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
 })();

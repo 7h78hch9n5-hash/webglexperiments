@@ -165,6 +165,9 @@ The README explains the project for humans; this file is the working context.
     WebGPU canvases are never drawImage'd (Safari then shows stale snapshots: old frames blink in): tracker.js wraps
     GPUCanvasContext configure (adds TEXTURE_BINDING|COPY_SRC usage) and getCurrentTexture, and downsamples on the GPU,
     read back a frame later (mapAsync).
+    Outside the boxes (2026-12-06): tk_blur px / tk_bdim darken, tk_bwin clear area (× box), tk_bsoft soft edge px. tracker.js only
+    hands its boxes over (`C.tracker.blur()`); the glitch overlay draws it (template tkBlurPass: half/quarter-size 13-tap blur, FS_TKM
+    masks up to 64 boxes) at the Tracker's place in the chain order, under its boxes. Checked on Plasma Drift and Gradient (Chrome).
   - `kit/audio.js` adds a Sound tab (id `audio`, under the rail's Sound icon, NAMES.audio = 'Sound' since 2026-12-03) and a Sound switch on the bar to every panel
     except Spectrogram (which has its own). An audio file, dropped on the page or loaded there, plays and loops and is kept
     in IndexedDB (cfx-audio, one per page). Keys snd_. It adds the events snd-kick / snd-snare / snd-hat / snd-loud (Bass hit,
