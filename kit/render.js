@@ -42,7 +42,9 @@
   var params = new URLSearchParams(location.search);
   var CLEAN = !!C.clean;
   var RENDER = params.get('render');
-  var PROJECT = /[?&]project\b/.test(location.search);   // inside a project (project/): it reads each frame, or drives the clock
+  var PROJECT = /[?&]project\b/.test(location.search);
+  var SIM = null;                                          // [project] the page's own pause: SIM(true) runs, SIM(false) stops
+  var MUTE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';   // inside a project (project/): it reads each frame, or drives the clock
   var DRIVE = RENDER === 'drive';                        // a project's render: the project steps this page's virtual clock
   var PATH = location.pathname.replace(/index\.html$/, '');
   var KEY_SIZE = 'cfx.size:' + PATH, KEY_EDITS = 'cfx.edits:' + PATH;
@@ -350,6 +352,15 @@
       actions[id] = fn; actionNames[id] = name || id;
       return function () { if (REC) REC.events.push([REC.t(), 'a', id]); return fn.apply(this, arguments); };
     };
+    // [project] inside a project the bar's Pause plays and stops the whole project (timeline, sound, every experiment);
+    // the page's own pause is kept for the project to call (C.render.sim)
+    var host = function () { try { return PROJECT && !RENDER && parent !== W && parent.__project; } catch (e) { return null; } };
+    if (PROJECT && !RENDER && Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
+      if (!it || it === '|' || typeof it.run !== 'function' || !(it.id === 'pause' || it.icon === 'pause')) return it;
+      var own = it.run, isP = opt.isPaused;
+      SIM = function (on) { var p = !!(isP && isP()); if (p === !!on) own(); };
+      return Object.assign({}, it, { noRecord: true, run: function () { var h = host(); if (h) h.togglePlay(); else own(); } });
+    });
     if (Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
       if (!it || typeof it !== 'object' || typeof it.run !== 'function' || it.noRecord) return it;
       return Object.assign({}, it, { run: wrap('bar:' + (it.id || it.label), it.run, it.label) });
@@ -390,9 +401,12 @@
       // Record is a red dot right after Pause, as in a music program; Canvas (size and shape) is an icon at the end that
       // opens its controls by the bar
       var items = Array.isArray(opt.bar) ? opt.bar.slice() : [];
-      var rec = { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
+      var rec = host() ? { id: 'cfx-rec', label: 'Record into the scenes', icon: 'record', noRecord: true, on: function () { var h = host(); return !!(h && h.armed()); }, run: function () { var h = host(); if (h) h.toggleRec(); } }
+        : { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
       var pi = items.findIndex(function (a) { return a && a !== '|' && (a.id === 'pause' || a.icon === 'pause'); });
       if (pi >= 0) items.splice(pi + 1, 0, rec); else items.unshift(rec);
+      if (host()) items.splice(items.indexOf(rec) + 1, 0, { id: 'cfx-mute', label: 'Mute', icon: MUTE_ICON, noRecord: true,
+        on: function () { var h = host(); return !!(h && h.muted()); }, run: function () { var h = host(); if (h) h.toggleMute(); } });
       items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });
       opt.bar = items;
     }
@@ -1094,6 +1108,7 @@
     },
     // [gallery] a project's recording: the same events a take records (values, LFOs, actions and pads, pointer, keys),
     // without the take's UI; quiet() tells it a change came from the project (scene settings, a morph, a lane), not a person
+    sim: function (on) { if (SIM) SIM(on); },                // [project] the page's simulation runs (true) or stops
     rec: {
       start: function () {
         if (REC || !panelRef) return false; var t0 = now(), p = panelRef;

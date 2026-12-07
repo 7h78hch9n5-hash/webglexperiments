@@ -18,9 +18,11 @@
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
     left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg>',
     right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg>',
+    down: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5 5 5-5"/></svg>',
+    up: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14l5-5 5 5"/></svg>',
   };
-  const TR = [['cut', 'Cut'], ['glitch', 'Glitch cut'], ['morph', 'Morph']];
-  const RATES = [[0.25, '¼ beat'], [0.5, '½ beat'], [1, 'Beat'], [2, '2 beats'], [4, 'Bar']];
+  const TR = [['cut', 'Cut'], ['glitch', 'Glitch cut'], ['morph', 'Morph'], ['strobe', 'Strobe']];
+  const RATES = [[1 / 32, '1/32'], [1 / 16, '1/16'], [1 / 8, '1/8'], [0.25, '¼'], [0.5, '½'], [1, 'Beat']];   // a strobe's flips, in beats
   const uid = () => Math.random().toString(36).slice(2, 9);
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -43,7 +45,8 @@
     P.scenes.forEach((s) => {
       s.bars = s.bars || 8; s.trb = s.trb == null ? 2 : s.trb;
       if (!TR.some((t) => t[0] === s.tr)) s.tr = 'cut';                    // Fade is gone: a cut
-      s.rate = s.rate || 1;
+      s.rate = Math.min(1, s.rate || 0.25); delete s.alt;                   // strobe is a way in now, not the whole block
+      s.bars = Math.max(1 / 16, Math.round(s.bars * 16) / 16);
     });
     if (P.gl === undefined) P.gl = null;
     if (P.fx === undefined) P.fx = null;
@@ -67,12 +70,16 @@
   const fmtPos = (b) => { const bar = Math.floor(b / 4) + 1, bt = Math.floor(b % 4) + 1, s = b * spb(); return bar + '.' + bt + '  ' + Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
   const trOf = (i) => { const s = P.scenes[i]; if (!s || i === 0) return 'cut'; return s.tr === 'morph' && P.scenes[i - 1].slug !== s.slug ? 'cut' : s.tr; };   // morph needs the same experiment
   // which scene shows at beat b: the block's own, or its strobe partner on the odd steps (after its way in)
-  function sceneShownAt(b) {
+  function sceneShownAt(b) {                     // a strobe's way in flips between the scene before and this one, ending on this one
     const i = sceneAt(b), s = P.scenes[i]; if (!s) return null;
-    const alt = s.alt && byId(s.alt); if (!alt || alt === s) return s;
-    const into = b - startOf(i), lead = trOf(i) === 'cut' ? 0 : s.trb || 0;
-    if (into < lead) return s;
-    return Math.floor((into - lead) / (s.rate || 1)) % 2 ? alt : s;
+    if (trOf(i) !== 'strobe' || i < 1) return s;
+    const into = b - startOf(i); if (into >= (s.trb || 0)) return s;
+    return Math.floor(into / (s.rate || 0.25)) % 2 ? P.scenes[i - 1] : s;
+  }
+  const strobing = (i) => trOf(i) === 'strobe' && i > 0;
+  function fmtLen(bars) {                          // 2 bars · 2 bars 1 beat · 1½ beats
+    const q = Math.round(bars * 16), B = Math.floor(q / 16), r = (q % 16) / 4, fr = (x) => { const w = Math.floor(x), f = x - w; return (w || f === 0 ? w : '') + (f === 0.25 ? '¼' : f === 0.5 ? '½' : f === 0.75 ? '¾' : ''); };
+    return [B ? B + (B > 1 ? ' bars' : ' bar') : '', r ? fr(r) + (r > 1 ? ' beats' : ' beat') : ''].filter(Boolean).join(' ');
   }
 
   /* ------------------------------------------------ running copies: one per experiment */
@@ -94,7 +101,7 @@
     const wait = () => {
       if (INST.get(slug) !== x) return;
       const p = panelOf(x);
-      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
+      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); if (!RND) { try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} muteCopy(x); } if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
       if (performance.now() - t0 < 30000) setTimeout(wait, 60);
     };
     fr.onload = () => setTimeout(wait, 30);
@@ -162,8 +169,8 @@
     const keep = new Set(); if (!P.scenes.length) return keep;
     const add = (s) => { if (s && !keep.has(s.slug)) { keep.add(s.slug); ready(s); } };   // the first scene that needs a copy gets its settings in early
     const i = sceneAt(pos), s = P.scenes[i];
-    add(s); if (s.alt) add(byId(s.alt));
-    if (playing || RND) for (let j = i + 1; j < P.scenes.length && (startOf(j) - pos) * spb() <= WARM; j++) { add(P.scenes[j]); if (P.scenes[j].alt) add(byId(P.scenes[j].alt)); }
+    add(s); if (strobing(i) && pos - startOf(i) < (s.trb || 0)) add(P.scenes[i - 1]);
+    if (playing || RND) for (let j = i + 1; j < P.scenes.length && (startOf(j) - pos) * spb() <= WARM; j++) add(P.scenes[j]);
     return keep;
   }
 
@@ -301,6 +308,11 @@
     sc.lanes.forEach((L) => { if (L[0] <= to && (L[1] === 'v' || L[1] === 'l')) last[chanOf(L)] = L; });
     Object.values(last).forEach((L) => playEvent(x, p, r, L));
   }
+  function tempoFollow() {                        // the tempo on the floating bar (the copy in front) is the project's
+    const p = UI && UI.ready && panelOf(UI), t = p && +p.values.__tempo;
+    if (!t || t === +P.tempo) return;
+    P.tempo = t; INST.forEach((x) => { const q = panelOf(x); if (q && x !== UI && '__tempo' in q.values) qset(x, q, '__tempo', t); }); save(); drawAll(true);
+  }
   function uiFollow() {                          // the panel in front is the block's own scene's, even while a strobe or a glitch cut shows another
     const b = P.scenes[blockI], x = b && INST.get(b.slug);
     if (x && x.ready) setUI(x); else if (!UI && FRONT) setUI(FRONT);
@@ -313,7 +325,7 @@
         else advance(pos + dt / spb());
         drawHead();
       } else if (pend) cut(pend);
-      uiFollow();
+      uiFollow(); tempoFollow();
       tidy(needed());
       placePic();
     }
@@ -393,7 +405,7 @@
     if (!on) recStop();
     playing = on;
     if (!on) showAt(pos);
-    drawTop();
+    simAll(); drawTop();
   }
 
   /* ------------------------------------------------ editing: while stopped, what you change in the page goes into its scene */
@@ -426,22 +438,22 @@
   function drawBlocks() {
     const el = $('blocks'); el.innerHTML = '';
     P.scenes.forEach((s, i) => {
-      const b = D.createElement('div'), tr = trOf(i), x = startOf(i) * ppb, w = s.bars * 4 * ppb, alt = s.alt && byId(s.alt);
+      const b = D.createElement('div'), tr = trOf(i), x = startOf(i) * ppb, w = s.bars * 4 * ppb;
       b.className = 'blk' + (i === sel ? ' sel' : ''); b.style.left = x + 'px'; b.style.width = (w - 3) + 'px';
       const tw = tr === 'cut' ? 0 : Math.min(w - 12, (s.trb || 0) * ppb);
       let strobe = '';
-      if (alt && alt !== s) {                       // the strobe: a stripe of steps after the way in
-        const lead = tw, step = (s.rate || 1) * ppb, n = Math.min(400, Math.floor((w - lead) / Math.max(1, step)));
-        for (let k = 1; k < n; k += 2) strobe += '<i style="position:absolute;bottom:0;height:5px;background:var(--accent);opacity:.55;left:' + (lead + k * step) + 'px;width:' + Math.max(1, step - 1) + 'px"></i>';
+      if (tr === 'strobe' && i > 0) {               // the strobe: its flips as a stripe along the way in
+        const step = Math.max(2, (s.rate || 0.25) * ppb), n = Math.min(400, Math.floor(tw / step));
+        for (let k = 1; k < n; k += 2) strobe += '<i style="position:absolute;bottom:0;height:5px;background:var(--accent);opacity:.55;left:' + (k * step) + 'px;width:' + Math.max(1, step - 1) + 'px"></i>';
       }
       let marks = '';
       if (s.lanes && s.lanes.length) {             // recorded events: a tick per moment (thinned to a pixel)
         const seen = new Set();
         s.lanes.forEach((L) => { const px = Math.round(L[0] * ppb); if (!seen.has(px)) { seen.add(px); marks += '<i style="position:absolute;top:0;height:6px;background:var(--rec);opacity:.9;left:' + px + 'px;width:1px"></i>'; } });
       }
-      b.innerHTML = marks + (i > 0 && tr !== 'cut' ? '<div class="t ' + tr + '" style="width:' + tw + 'px" title="Drag: how long the ' + (tr === 'glitch' ? 'glitch' : 'morph') + ' lasts"></div>' : '') + strobe +
-        '<div class="tx" style="left:' + (Math.max(8, tw + 6)) + 'px"><b>' + esc(s.name) + '</b><small>' + esc(expTitle(s.slug)) + ' · ' + s.bars + ' bars</small>' +
-        (i > 0 || alt ? '<br><em>' + [i > 0 ? TR.find((t) => t[0] === tr)[1] + (tr === 'cut' ? '' : ' ' + s.trb + ' beats') : '', alt && alt !== s ? 'strobe with ' + esc(alt.name) : ''].filter(Boolean).join(' · ') + '</em>' : '') + '</div><div class="r" title="Drag: length"></div>';
+      b.innerHTML = marks + (i > 0 && tr !== 'cut' ? '<div class="t ' + tr + '" style="width:' + tw + 'px" title="Drag: how long the ' + ({ glitch: 'glitch', morph: 'morph', strobe: 'strobe' })[tr] + ' lasts"></div>' : '') + strobe +
+        '<div class="tx" style="left:' + (Math.max(8, tw + 6)) + 'px"><b>' + esc(s.name) + '</b><small>' + esc(expTitle(s.slug)) + ' · ' + fmtLen(s.bars) + '</small>' +
+        (i > 0 ? '<br><em>' + TR.find((t) => t[0] === tr)[1] + (tr === 'cut' ? '' : ' ' + fmtLen(s.trb / 4) + (tr === 'strobe' ? ' · every ' + (RATES.find((r) => r[0] === s.rate) || [0, ''])[1] : '')) + '</em>' : '') + '</div><div class="r" title="Drag: length"></div>';
       b.addEventListener('pointerdown', (e) => blockDown(e, i));
       b.addEventListener('dblclick', () => { const n = prompt('Scene name', s.name); if (n && n.trim()) { s.name = n.trim().slice(0, 40); save(); drawAll(); } });
       el.appendChild(b);
@@ -456,8 +468,9 @@
     const tgt = e.target; tgt.classList.add('drag');
     const mv = (ev) => {
       const d = (ev.clientX - x0) / ppb;
-      if (what === 'len') s.bars = Math.max(1, Math.round(bars0 + d / 4));
-      else s.trb = Math.max(1, Math.min(s.bars * 4, Math.round(trb0 + d)));
+      const q = ev.shiftKey ? 4 : 1;                // beats (Shift: quarter beats)
+      if (what === 'len') { s.bars = Math.max(1 / 16, Math.round((bars0 * 4 + d) * q) / q / 4); s.trb = Math.min(s.trb, s.bars * 4); }
+      else s.trb = Math.max(0.25, Math.min(s.bars * 4, Math.round((trb0 + d) * q) / q));
       drawAll(true);
     };
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); tgt.classList.remove('drag'); save(); drawAll(); };
@@ -481,9 +494,9 @@
   function btn(html, title, fn, cls) { const b = D.createElement('button'); b.className = 'btn' + (cls ? ' ' + cls : ''); b.innerHTML = html; if (title) { b.title = title; b.setAttribute('aria-label', title); } b.addEventListener('click', fn); return b; }
   const sep = () => { const s = D.createElement('span'); s.className = 'sep'; return s; };
   const lab = (t) => { const s = D.createElement('span'); s.className = 'lab'; s.textContent = t; return s; };
-  function num(v, min, max, fn, title) {
-    const n = D.createElement('input'); n.type = 'number'; n.className = 'num'; n.value = v; n.min = min; n.max = max; if (title) n.title = title;
-    n.addEventListener('change', () => { const x = Math.max(min, Math.min(max, Math.round(+n.value || min))); n.value = x; fn(x); });
+  function num(v, min, max, fn, title, step) {
+    const st = step || 1, n = D.createElement('input'); n.type = 'number'; n.className = 'num'; n.value = v; n.min = min; n.max = max; n.step = st; if (title) n.title = title;
+    n.addEventListener('change', () => { const x = Math.max(min, Math.min(max, Math.round((+n.value || 0) / st) * st)); n.value = x; fn(x); });
     n.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') n.blur(); });
     return n;
   }
@@ -492,11 +505,13 @@
     opts.forEach(([k, t]) => { const b = D.createElement('button'); b.textContent = t; b.setAttribute('aria-pressed', String(cur === k)); const d = dis && dis(k); if (d) { b.disabled = true; b.title = d; } b.addEventListener('click', () => fn(k)); g.appendChild(b); });
     return g;
   }
-  function pick(opts, cur, fn, label) {
-    const s = D.createElement('select'); s.className = 'num'; s.style.width = 'auto'; s.style.textAlign = 'left'; s.setAttribute('aria-label', label);
-    opts.forEach(([k, t]) => { const o = D.createElement('option'); o.value = k; o.textContent = t; if (k === cur) o.selected = true; s.appendChild(o); });
-    s.addEventListener('change', () => fn(s.value)); s.addEventListener('keydown', (e) => e.stopPropagation());
-    return s;
+  function pick(opts, cur, fn, label) {            // a choice as the kit draws one: the value, and a list of dots to pick from
+    const b = D.createElement('button'); b.className = 'pk'; b.setAttribute('aria-label', label); b.setAttribute('aria-haspopup', 'menu');
+    b.innerHTML = '<span>' + esc((opts.find((o) => o[0] === cur) || opts[0] || ['', ''])[1]) + '</span>' + ICON.down;
+    b.addEventListener('click', () => showMenu(b, opts.map(([k, t]) => '<button class="dot' + (k === cur ? ' on' : '') + '" data-k="' + esc(k) + '">' + esc(t) + '</button>').join(''), (m) => {
+      m.querySelectorAll('button').forEach((x) => x.addEventListener('click', () => { menu.hidden = true; fn(x.dataset.k); }));
+    }));
+    return b;
   }
   function drawTop() {
     const top = $('top'); if (!P) return; top.innerHTML = '';
@@ -509,12 +524,8 @@
     top.appendChild(sep());
     top.appendChild(btn(ICON.start, 'To the start', () => { keep(); if (playing) { recStop(); pos = 0; endMorph(); endGlitch(); blockI = -1; advance(0); } else { showAt(0); sel = P.scenes.length ? 0 : -1; drawAll(); } }, 'icon'));
     top.appendChild(btn(playing ? ICON.pause : ICON.play, playing ? 'Pause (Space)' : 'Play (Space)', () => setPlay(!playing), 'icon'));
-    const rb = btn('Rec', 'Record what you do while it plays (values, pads, pointer, keys) into each scene. Recording again replaces only what you touch.', () => {
-      ARM = !ARM; if (!ARM) recStop(); else if (playing && blockI >= 0) recStart(blockI); drawTop();
-    });
-    if (ARM) rb.classList.add('arm'); rb.setAttribute('aria-pressed', ARM ? 'true' : 'false'); top.appendChild(rb);
+    if (ARM) { const rl = D.createElement('span'); rl.className = 'reclab'; rl.textContent = 'Recording'; rl.title = 'Record is on (the red dot on the floating bar): what you change while it plays goes into the scenes'; top.appendChild(rl); }
     const pv = D.createElement('span'); pv.className = 'pos'; pv.id = 'posv'; pv.textContent = fmtPos(pos); top.appendChild(pv);
-    top.appendChild(lab('Tempo')); top.appendChild(num(P.tempo, 20, 300, (v) => { P.tempo = v; INST.forEach((x) => { const p = panelOf(x); if (p && '__tempo' in p.values) p.set('__tempo', v); }); save(); drawAll(); }, 'Beats per minute: sets how long a bar is, and every experiment\'s tempo'));
     top.appendChild(sep());
     top.appendChild(lab('Glitch cuts'));
     const rs = recipes(), cur = P.gl ? P.gl.name : '';
@@ -532,7 +543,18 @@
     run.textContent = n + ' running'; run.title = 'Experiments running right now (on screen, or hidden and ready for a cut or a strobe). Each one draws all the time.'; top.appendChild(run);
     top.appendChild(btn('Render', 'Render the project to an MP4 video', (e) => renderMenu(e.currentTarget)));
     top.appendChild(btn('+ Scene', 'Add a scene: pick an experiment', (e) => addMenu(e.currentTarget)));
+    top.appendChild(btn(MINI ? ICON.up : ICON.down, MINI ? 'Show the timeline' : 'Minimise the timeline', () => setMini(!MINI), 'icon'));
   }
+  // the timeline folds down to its top bar
+  let MINI = localStorage.getItem('cfx-tl-mini') === '1';
+  function setMini(on) { MINI = on; try { localStorage.setItem('cfx-tl-mini', on ? '1' : '0'); } catch (e) {} D.body.classList.toggle('mini', on); drawAll(); dispatchEvent(new Event('resize')); }
+  D.body.classList.toggle('mini', MINI);
+  // the project's controls on the floating bar of the experiment in front: Pause plays the project, Record arms recording, Mute
+  let MUTED = false;
+  function toggleRec() { ARM = !ARM; if (!ARM) recStop(); else if (playing && blockI >= 0) recStart(blockI); drawTop(); }
+  function toggleMute() { MUTED = !MUTED; INST.forEach((x) => muteCopy(x)); }
+  function muteCopy(x) { try { const w = x.fr.contentWindow; w.document.querySelectorAll('audio,video').forEach((m) => { m.muted = MUTED; }); if (w.Confluence && w.Confluence.render && w.Confluence.render.mute) w.Confluence.render.mute(MUTED); } catch (e) {} }
+  function simAll() { if (RND) return; INST.forEach((x) => { if (!x.ready) return; try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} }); }
   function drawInsp() {
     const el = $('insp'); el.innerHTML = '';
     const s = P.scenes[sel];
@@ -544,12 +566,16 @@
     el.appendChild(nm);
     const ex = D.createElement('span'); ex.style.color = 'var(--ink2)'; ex.textContent = expTitle(s.slug); el.appendChild(ex);
     el.appendChild(sep());
-    el.appendChild(lab('Bars')); el.appendChild(num(s.bars, 1, 512, (v) => { s.bars = v; s.trb = Math.min(s.trb, v * 4); save(); drawAll(); }));
+    const setLen = (bars) => { s.bars = Math.max(1 / 16, bars); s.trb = Math.min(s.trb, s.bars * 4); save(); drawAll(); };
+    const wb = Math.floor(s.bars + 1e-9), rb = Math.round((s.bars - wb) * 16) / 4;
+    el.appendChild(lab('Length')); el.appendChild(num(wb, 0, 512, (v) => setLen(v + rb / 4), 'Bars'));
+    el.appendChild(lab('bars')); el.appendChild(num(rb, 0, 3.75, (v) => setLen(wb + v / 4), 'Beats (quarter beats allowed)', 0.25)); el.appendChild(lab('beats'));
     if (sel > 0) {
       el.appendChild(sep()); el.appendChild(lab('In'));
       const same = P.scenes[sel - 1].slug === s.slug;
       el.appendChild(seg(TR, trOf(sel), (k) => { s.tr = k; if (k !== 'cut' && !s.trb) s.trb = 2; save(); drawAll(); }, (k) => (k === 'morph' && !same ? 'Morph needs the same experiment as the scene before' : '')));
-      if (trOf(sel) !== 'cut') { el.appendChild(num(s.trb, 1, s.bars * 4, (v) => { s.trb = v; save(); drawAll(); }, 'How long it lasts, in beats')); el.appendChild(lab('beats')); }
+      if (trOf(sel) !== 'cut') { el.appendChild(num(s.trb, 0.25, s.bars * 4, (v) => { s.trb = v; save(); drawAll(); }, 'How long it lasts, in beats', 0.25)); el.appendChild(lab('beats')); }
+      if (trOf(sel) === 'strobe') { el.appendChild(lab('every')); el.appendChild(seg(RATES, s.rate, (k) => { s.rate = k; save(); drawAll(); })); el.lastChild.title = 'How fast it flips between the scene before and this one (parts of a beat)'; }
     }
     if (P.fx) {
       el.appendChild(sep()); el.appendChild(lab('Effects'));
@@ -564,18 +590,13 @@
       });
       el.appendChild(cr);
     }
-    el.appendChild(sep()); el.appendChild(lab('Strobe with'));
-    const others = [['', 'Off']].concat(P.scenes.filter((x) => x !== s).map((x) => [x.id, x.name]));
-    el.appendChild(pick(others, s.alt || '', (v) => { s.alt = v || null; save(); drawAll(); keep(); }, 'Strobe with another scene'));
-    el.lastChild.title = 'The block flips between this scene and the one picked here, at a steady rate. Both keep running, so neither restarts.';
-    if (s.alt) el.appendChild(seg(RATES, s.rate || 1, (k) => { s.rate = k; save(); drawAll(); }));
     const sp = D.createElement('span'); sp.className = 'sp'; el.appendChild(sp);
     el.appendChild(btn(ICON.left, 'Move earlier', () => moveScene(-1), 'icon'));
     el.appendChild(btn(ICON.right, 'Move later', () => moveScene(1), 'icon'));
     el.appendChild(btn('Duplicate', 'A copy of this scene, after it', () => { keep(); const c = clone(s); c.id = uid(); c.name = s.name.replace(/( copy)?$/, ' copy'); c.tr = 'cut'; P.scenes.splice(sel + 1, 0, c); save(); select(sel + 1); }));
     const del = btn('Delete', 'Delete this scene', () => {
       if (!del.classList.contains('arm')) { del.classList.add('arm'); del.textContent = 'Delete?'; setTimeout(() => { if (del.isConnected) { del.classList.remove('arm'); del.textContent = 'Delete'; } }, 2500); return; }
-      const gone = P.scenes.splice(sel, 1)[0]; P.scenes.forEach((x) => { if (x.alt === gone.id) x.alt = null; });
+      const gone = P.scenes.splice(sel, 1)[0]; void gone;
       sel = Math.min(sel, P.scenes.length - 1); save(); showAt(sel >= 0 ? startOf(sel) : 0); drawAll();
     });
     el.appendChild(del);
@@ -601,7 +622,7 @@
       m.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
         menu.hidden = true; keep();
         const slug = b.dataset.s, n = P.scenes.filter((x) => x.slug === slug).length + 1;
-        const s = { id: uid(), name: expTitle(slug) + ' ' + n, slug, bars: 8, tr: 'cut', trb: 2, rate: 1, alt: null, state: null };
+        const s = { id: uid(), name: expTitle(slug) + ' ' + n, slug, bars: 8, tr: 'cut', trb: 2, rate: 0.25, state: null };
         const at = sel >= 0 ? sel + 1 : P.scenes.length; P.scenes.splice(at, 0, s); save(); select(at);
         say('Change it in its panel: while stopped, what you change stays with the scene.');
       }));
@@ -723,7 +744,7 @@
     endRender('Saved ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB, made in ' + Math.round((performance.now() - t1) / 1000) + ' s).');
   }
 
-  window.__project = { get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
+  window.__project = { togglePlay: () => setPlay(!playing), armed: () => ARM, toggleRec, muted: () => MUTED, toggleMute, get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
   fetch('../experiments.json').then((r) => r.json()).then((l) => { EXP = l; }).catch(() => {}).then(() => {
     const q = new URLSearchParams(location.search);
     if (q.has('new')) { const p = fresh(); putAll([p].concat(all())); open(p.id); } else open(q.get('p'));

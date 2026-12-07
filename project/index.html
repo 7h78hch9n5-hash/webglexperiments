@@ -40,7 +40,7 @@
   .lab { color: var(--ink2); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
   .num { width: 54px; background: var(--card); border: 0; border-radius: 8px; padding: 5px 6px; text-align: right; font-family: var(--num); }
   .seg { display: inline-flex; background: var(--card); border-radius: 999px; padding: 2px; }
-  .seg button { background: transparent; border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; color: var(--ink2); }
+  .seg button { white-space: nowrap; background: transparent; border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; color: var(--ink2); }
   .seg button[aria-pressed="true"] { background: #c0c0c0; color: #1d1d1f; }
   .seg button:disabled { opacity: .3; cursor: default; }
   .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
@@ -74,6 +74,17 @@
   #toast { position: fixed; left: 50%; bottom: calc(var(--tl) + 14px); transform: translateX(-50%); background: #1d1d1f; padding: 7px 14px; border-radius: 999px;
            color: var(--ink2); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
   #toast.on { opacity: 1; }
+  /* a choice, as the kit draws one */
+  .pk { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 5px 2px; cursor: pointer; color: var(--ink); }
+  .pk:hover { border-bottom-color: var(--ink2); }
+  .pk svg { color: var(--ink2); }
+  .menu button.dot { position: relative; padding-left: 28px; }
+  .menu button.dot::before { content: ''; position: absolute; left: 10px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-radius: 50%; border: 1.5px solid var(--dim); }
+  .menu button.dot.on::before { background: var(--ink); border-color: var(--ink); }
+  .reclab { color: var(--rec); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+  .reclab::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rec); margin-right: 6px; vertical-align: 1px; }
+  body.mini { --tl: 52px; }
+  body.mini #insp, body.mini #track { display: none; }
   #rendering { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.82); display: grid; place-items: center; text-align: center; }
   #rendering[hidden] { display: none; }
   #rendering .box { background: #1d1d1f; border-radius: 18px; padding: 22px 26px; min-width: 320px; }

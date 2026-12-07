@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 1b850cc826). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build daeba8f0af). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1578,3 +1578,12 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-psave { align-items: stretch; }
 .ctl-panel .ctl-psave .ctl-field { box-sizing: border-box; height: 34px; margin: 0; padding: 0 10px; font-size: 13px; }
 .ctl-panel.qs .ctl-psave .ctl-field { height: 28px; border-radius: 4px; }   /* the quiet look's buttons are 28px with small corners */
+
+/* [project] the preset arrows by Built in; the tempo on the bar */
+.ctl-panel .ctl-kline.ctl-kline-nav { display: flex; align-items: center; justify-content: space-between; }
+.ctl-pnav { display: inline-flex; gap: 2px; margin: -6px -4px -6px 0; }
+.ctl-pnav button { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ctl-dim, #999); cursor: pointer; padding: 0; }
+.ctl-pnav button:hover { color: var(--ctl-ink, #fff); background: rgba(255,255,255,.08); }
+.ctl-bar button.ctl-bar-tempo { cursor: ew-resize; touch-action: none; }
+.ctl-bar .ctl-tempo-in { width: 44px; background: transparent; border: 0; color: inherit; font: inherit; text-align: center; padding: 0; outline: none; -moz-appearance: textfield; }
+.ctl-bar .ctl-tempo-in::-webkit-inner-spin-button { display: none; }
