@@ -22,6 +22,10 @@
   if (C.clean) return;
   const W = window, D = document;
   const RENDERING = /[?&]render=/.test(location.search);
+  /* [project] the project page (CFX_HOST) holds one song for the whole project: it follows the timeline, and its hits and
+     levels reach every scene. An experiment inside a project (?project) has no Sound of its own: it hears the project's. */
+  const HOST = !!W.CFX_HOST, INPROJ = !HOST && /[?&]project\b/.test(location.search);
+  const hostSound = () => { try { return W.parent !== W && W.parent.Confluence && W.parent.Confluence.sound; } catch (e) { return null; } };
 
   const pct = (v) => Math.round(v * 100) + '%';
   const times = (v) => v.toFixed(2) + '×';
@@ -80,7 +84,7 @@
     S.name = file.name || 'Audio file';
     S.url = URL.createObjectURL(file);
     if (!S.el) {
-      S.el = new Audio(); S.el.loop = true; S.el.crossOrigin = 'anonymous';
+      S.el = new Audio(); S.el.loop = !HOST; S.el.crossOrigin = 'anonymous';
       S.el.addEventListener('play', ui); S.el.addEventListener('pause', ui); S.el.addEventListener('ended', ui);
       S.el.addEventListener('playing', () => storeOn(true));
     }
@@ -94,7 +98,7 @@
     const name = S.name;
     file.arrayBuffer().then((ab) => new Promise((ok, no) => { const r = new OC(1, 1, 44100).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); })).then((buf) => {
       if (S.name !== name) return;
-      const n = 400, out = new Float32Array(n), chs = [];
+      const n = HOST ? 4000 : 400, out = new Float32Array(n), chs = [];
       for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
       const per = Math.max(1, Math.floor(buf.length / n));
       for (let i = 0; i < n; i++) {
@@ -112,8 +116,8 @@
     if (!S.ctx || !S.gain || S.ctx.state === "closed") return;
     const so = soloNow(), vol = +P.snd_vol, t = S.ctx.currentTime;
     const to = (g, v) => { if (Math.abs(g.value - v) > 1e-4) g.setTargetAtTime(v, t, 0.012); };
-    to(S.gain.gain, so ? 0 : vol);
-    for (const h in S.hb) to(S.hb[h].out.gain, h === so ? vol * 1.6 : 0);   // a band alone is quieter than the whole: a little louder
+    to(S.gain.gain, so || S.muted ? 0 : vol);
+    for (const h in S.hb) to(S.hb[h].out.gain, h === so && !S.muted ? vol * 1.6 : 0);   // a band alone is quieter than the whole: a little louder
   }
   function connect() {
     if (!ensureCtx()) return false;
@@ -163,7 +167,7 @@
   }
 
   /* the file is kept (one for each page) so it is still there next time */
-  const DB = 'cfx-audio', STORE = 'files', KEY = location.pathname.replace(/index\.html$/, '');
+  const DB = 'cfx-audio', STORE = 'files', KEY = W.CFX_SOUND_KEY || location.pathname.replace(/index\.html$/, '');
   function db() {
     return new Promise((ok, no) => {
       if (!W.indexedDB) return no(new Error('no indexedDB'));
@@ -501,15 +505,32 @@
     opt = Object.assign({}, opt);
     const own = (opt.tabs || []).some((t) => t && (t.id === 'sound' || t.id === 'audio'));   // Spectrogram: its own sound
     if (own) return create(opt);
+    if (INPROJ) {                                        // [project] the project's song: its levels here, its hits sent in by the project
+      opt.events = (opt.events || []).concat(EVENTS);
+      const pn = create(opt);
+      C.sound = { level: (b) => { const h = hostSound(); return h ? h.level(b) : 0; }, playing: () => { const h = hostSound(); return !!(h && h.playing()); }, get name() { const h = hostSound(); return h ? h.name : ''; }, hits: () => ({}), strength: () => ({}), load() {}, play() {}, stop() {} };
+      return pn;
+    }
     if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([TAB]);
     const KEYS = []; TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); }));
     opt.keep = (opt.keep || []).concat(KEYS);            // presets leave the sound alone
     opt.events = (opt.events || []).concat(EVENTS);
-    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
+    if (!HOST) opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
     if (opt.isPaused) isPaused = opt.isPaused;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop };
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop,
+      // [project] the project page: the song follows the timeline (t seconds; on: playing), Mute, the waveform for the timeline
+      follow(t, on) {
+        if (!S.el) return; S.want = !!on;
+        if (!on) { if (playing()) S.el.pause(); return; }
+        if (!connect()) return;
+        const d = S.el.duration; if (isFinite(d) && t >= d) { if (playing()) S.el.pause(); return; }
+        if (Math.abs(S.el.currentTime - t) > 0.12) { S.el.currentTime = Math.max(0, t); S.at = -1; }
+        if (!playing()) { S.ctx.resume().catch(() => {}); S.el.play().then(() => { S.blocked = false; }, () => { S.blocked = true; }); }
+      },
+      time: () => (S.el ? S.el.currentTime : 0), duration: () => (S.el && isFinite(S.el.duration) ? S.el.duration : 0), has: () => !!S.el,
+      wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
     if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });

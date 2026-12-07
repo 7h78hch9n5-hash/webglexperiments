@@ -323,7 +323,8 @@ function createPanel(spec) {
   const QS = opt.quiet === false ? null : Object.assign({ hero: [], line: [], value: [] }, opt.quiet && opt.quiet !== true ? opt.quiet : {});
   const QPAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
   if (QS && !QS.tint) QS.tint = gid => { const i = tabIds.filter(t => t !== 'presets').indexOf(String(gid).split('/')[0]); return i < 0 ? null : QPAL[i % QPAL.length]; };
-  if (QS) root.classList.add('qs');                     // [surface] what scrolls (the whole column), and the rail's hooks
+  if (QS) root.classList.add('qs');
+  if (opt.side === 'left') root.classList.add('cfx-left');   // [project] the project's own panel: the same block, mirrored to the left edge                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
@@ -3416,7 +3417,8 @@ function createPanel(spec) {
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const NAMES = Object.assign({ search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
+    Object.assign(IC, opt.railIcons || {});
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';

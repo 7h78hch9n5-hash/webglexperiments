@@ -35,7 +35,7 @@
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__render) return;
+  if (!C || C.__render || window.CFX_HOST) return;   // [project] the project page itself runs the kit only for its left panel
   var W = window, D = document;
   var here = D.currentScript && D.currentScript.src;
   var KIT_BASE = here ? here.replace(/[^/]*$/, '') : '../../kit/';

@@ -1586,3 +1586,11 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-bar button.ctl-bar-tempo { cursor: ew-resize; touch-action: none; }
 .ctl-bar .ctl-tempo-in { width: 44px; background: transparent; border: 0; color: inherit; font: inherit; text-align: center; padding: 0; outline: none; -moz-appearance: textfield; }
 .ctl-bar .ctl-tempo-in::-webkit-inner-spin-button { display: none; }
+
+/* [project] the project's panel (side: 'left'): the same block mirrored to the left edge, its rail on the card's right */
+@media (min-width: 820px) {
+  .ctl-panel.cfx-left { left: 0; right: auto; }
+  .ctl-panel.cfx-left.ctl-hidden { transform: translateX(-100%); }
+  .ctl-panel.cfx-left .cs-rail { left: auto; right: -56px; box-shadow: inset 1px 0 0 rgba(255,255,255,.06); }
+  .ctl-panel.cfx-left.cs-wide .cs-rail { left: auto; right: -150px; }
+}

@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__tracker) return;
+  if (!C || C.__tracker || window.CFX_HOST) return;
   C.__tracker = true;
   if (C.clean) return;
   const W = window, D = document;

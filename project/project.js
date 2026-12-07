@@ -40,6 +40,7 @@
     const go = () => { P.edited = Date.now(); const l = all().filter((x) => x.id !== P.id); l.unshift(P); putAll(l); };
     if (now) go(); else saveT = setTimeout(go, 400);
   }
+  function go(id) { save(true); location.href = id ? '?p=' + id : '?new'; }   // another project: the page reloads (its song comes with it)
   function open(id) {
     const l = all(); P = l.find((x) => x.id === id) || l[0] || fresh();
     P.scenes.forEach((s) => {
@@ -329,6 +330,7 @@
       tidy(needed());
       placePic();
     }
+    if (P && !RND) { placeLeft(); songFollow(); }
     requestAnimationFrame(loop);
   }
 
@@ -513,37 +515,104 @@
     }));
     return b;
   }
-  function drawTop() {
+  function drawTop() {                             // the timeline's bar: play, where, what runs, + Scene, fold. The project's own things are in the left panel
     const top = $('top'); if (!P) return; top.innerHTML = '';
-    const back = D.createElement('a'); back.className = 'back'; back.href = '../'; back.innerHTML = ICON.back + 'Gallery'; top.appendChild(back);
-    const nm = D.createElement('input'); nm.className = 'name'; nm.value = P.name; nm.setAttribute('aria-label', 'Project name');
-    nm.addEventListener('change', () => { P.name = nm.value.trim().slice(0, 60) || 'Untitled project'; D.title = P.name + ' · Project'; save(); });
-    nm.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') nm.blur(); });
-    top.appendChild(nm);
-    top.appendChild(btn('Projects', 'Projects: new, open, export, import', (e) => projMenu(e.currentTarget)));
-    top.appendChild(sep());
     top.appendChild(btn(ICON.start, 'To the start', () => { keep(); if (playing) { recStop(); pos = 0; endMorph(); endGlitch(); blockI = -1; advance(0); } else { showAt(0); sel = P.scenes.length ? 0 : -1; drawAll(); } }, 'icon'));
     top.appendChild(btn(playing ? ICON.pause : ICON.play, playing ? 'Pause (Space)' : 'Play (Space)', () => setPlay(!playing), 'icon'));
-    if (ARM) { const rl = D.createElement('span'); rl.className = 'reclab'; rl.textContent = 'Recording'; rl.title = 'Record is on (the red dot on the floating bar): what you change while it plays goes into the scenes'; top.appendChild(rl); }
     const pv = D.createElement('span'); pv.className = 'pos'; pv.id = 'posv'; pv.textContent = fmtPos(pos); top.appendChild(pv);
-    top.appendChild(sep());
-    top.appendChild(lab('Glitch cuts'));
-    const rs = recipes(), cur = P.gl ? P.gl.name : '';
-    const opts = [['', 'Every effect (pads)']].concat(rs.map((r) => [r.name, r.name]));
-    if (cur && !rs.some((r) => r.name === cur)) opts.push([cur, cur + ' (kept in the project)']);
-    top.appendChild(pick(opts, cur, (v) => { const r = rs.find((x) => x.name === v); P.gl = v ? (r ? { name: r.name, v: clone(r.v) } : P.gl) : null; save(); }, 'The glitch look of every glitch cut'));
-    top.lastChild.title = 'The look of every glitch cut: a glitch recipe (saved in an experiment\'s Layers tab), or every effect as the pads play them. The recipe is copied into the project.';
-    top.appendChild(lab('Effects'));
-    const fcur = P.fx ? P.fx.name : '', fopts = [['', 'Each scene\'s own']].concat(rs.map((r) => [r.name, r.name]));
-    if (fcur && !rs.some((r) => r.name === fcur)) fopts.push([fcur, fcur + ' (kept in the project)']);
-    top.appendChild(pick(fopts, fcur, (v) => { keep(); const r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); }, 'Effects over every scene'));
-    top.lastChild.title = 'Effects over the whole project: a glitch recipe (its layers, rhythm and settings) laid over every scene, so the look carries across experiments. A scene can keep its own (in the scene bar). Changing those settings in a scene changes them for the project.';
+    if (ARM) { const rl = D.createElement('span'); rl.className = 'reclab'; rl.textContent = 'Recording'; rl.title = 'Record is on (the red dot on the floating bar): what you change while it plays goes into the scenes'; top.appendChild(rl); }
     const sp = D.createElement('span'); sp.className = 'sp'; top.appendChild(sp);
     const run = D.createElement('span'); run.className = 'lab'; const n = INST.size;
     run.textContent = n + ' running'; run.title = 'Experiments running right now (on screen, or hidden and ready for a cut or a strobe). Each one draws all the time.'; top.appendChild(run);
-    top.appendChild(btn('Render', 'Render the project to an MP4 video', (e) => renderMenu(e.currentTarget)));
     top.appendChild(btn('+ Scene', 'Add a scene: pick an experiment', (e) => addMenu(e.currentTarget)));
     top.appendChild(btn(MINI ? ICON.up : ICON.down, MINI ? 'Show the timeline' : 'Minimise the timeline', () => setMini(!MINI), 'icon'));
+    drawLeft();
+  }
+
+  /* ------------------------------------------------ the project's panel, on the left: the kit's own panel, mirrored (side: 'left').
+     Project (name, projects, the look of glitch cuts, effects over every scene), Sound (the project's song: audio.js on this page;
+     its hits reach every scene) and Render. */
+  let LP = null, LPEL = null; const LV = {};
+  const FOLDER = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>';
+  const song = () => { const C = window.Confluence; return C && C.sound && C.sound.follow ? C.sound : null; };
+  function leftPanel() {
+    const C = window.Confluence; if (!C || !C.createPanel || LP) return;
+    const box = (k) => ({ type: 'custom', build: (d) => { LV[k] = d; drawLeft(); } });
+    LP = C.createPanel({
+      title: 'Project', side: 'left', presets: false, lfo: false, storageKey: 'cfx-project-panel', start: 'open',
+      railNames: { engine: 'Project' }, railIcons: { engine: FOLDER }, isPaused: () => !playing,
+      tabs: [
+        { id: 'project', name: 'Project', groups: [{ name: 'Project', open: true, rows: [box('proj')] }, { name: 'Projects', open: true, rows: [box('list')] }, { name: 'Look', open: true, rows: [box('look')] }] },
+        { id: 'render', name: 'Render', groups: [{ name: 'Video', open: true, rows: [box('rend')] }] },
+      ],
+    });
+    LPEL = D.querySelector('.ctl-panel.cfx-left');
+    LPEL.querySelectorAll('.ctl-gname').forEach((n) => { if (/^(Scenes|Setlist)$/.test(n.textContent)) n.closest('.ctl-group').style.display = 'none'; });   // the experiment's own scenes: the timeline does that here
+    LPEL.querySelectorAll('.ctl-kline').forEach((n) => { if (n.textContent === 'Keyboard' || n.textContent === 'Settings') { n.style.display = 'none'; if (n.nextElementSibling) n.nextElementSibling.style.display = 'none'; } });
+    if (!localStorage.getItem('cfx-lp-seen')) { localStorage.setItem('cfx-lp-seen', '1'); LP.showTab('project'); }
+    if (MUTED) { const g = song(); if (g) g.mute(true); }
+    const tr = LP.trigger;                       // the song's hits reach every experiment
+    LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); return r; };
+  }
+  function leftW() {
+    if (!LPEL || innerWidth < 820) return 0;
+    const rail = LPEL.querySelector('.cs-rail');
+    return (LP.isOpen() ? LPEL.offsetWidth : 0) + (rail && getComputedStyle(rail).position === 'absolute' ? rail.offsetWidth : 0);
+  }
+  let lpw = -1;
+  function placeLeft() { const w = leftW(); if (w !== lpw) { lpw = w; D.documentElement.style.setProperty('--lp', w + 'px'); drawAll(true); } }
+  function field(v, label, fn) {
+    const i = D.createElement('input'); i.className = 'ctl-field'; i.value = v; i.setAttribute('aria-label', label); i.style.width = '100%';
+    i.addEventListener('change', () => fn(i.value)); i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); });
+    return i;
+  }
+  function kbtns(list) { const w = D.createElement('div'); w.className = 'ctl-btns'; list.forEach(([t, fn, tip]) => { const b = D.createElement('button'); b.type = 'button'; b.textContent = t; if (tip) b.title = tip; b.addEventListener('click', fn); w.appendChild(b); }); return w; }
+  function dots(label, opts, cur, fn, tip) {        // the kit's choice: a name, then dots and words, the picked one lit
+    const w = D.createElement('div'); w.className = 'ctl-kcell ctl-ksel ctl-kseg2 qs-many'; if (tip) w.title = tip;
+    w.innerHTML = (label ? '<span class="ctl-klbl">' + esc(label) + '</span>' : '') + '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup">' +
+      opts.map(([k, t]) => '<button type="button" role="radio" data-k="' + esc(k) + '" aria-checked="' + (String(k) === String(cur)) + '">' + esc(t) + '</button>').join('') + '</div></div>';
+    w.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => fn(b.dataset.k)));
+    return w;
+  }
+  function note(t) { const n = D.createElement('div'); n.className = 'ctl-note'; n.textContent = t; return n; }
+  function drawLeft() {
+    if (!P) return;
+    if (LV.proj && !(D.activeElement && LV.proj.contains(D.activeElement))) {
+      const d = LV.proj; d.innerHTML = '';
+      d.appendChild(field(P.name, 'Project name', (v) => { P.name = v.trim().slice(0, 60) || 'Untitled project'; D.title = P.name + ' · Project'; save(); drawLeft(); }));
+      const secs = total() * spb();
+      d.appendChild(note(P.scenes.length + (P.scenes.length === 1 ? ' scene, ' : ' scenes, ') + Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0') + ' at ' + P.tempo + ' BPM'));
+      d.appendChild(kbtns([['New', () => { const p = fresh(); putAll([p].concat(all())); go(p.id); }, 'A new, empty project'],
+        ['Duplicate', () => { keep(); save(true); const p = clone(P); p.id = uid(); p.name = P.name + ' copy'; putAll([p].concat(all())); go(p.id); }, 'A copy of this project'],
+        ['Export', () => projAct('exp'), 'Save this project as a file'], ['Import', () => projAct('imp'), 'Open a project file']]));
+      const del = kbtns([['Delete project', () => { if (confirm('Delete “' + P.name + '”? This cannot be undone.')) { putAll(all().filter((x) => x.id !== P.id)); go((all()[0] || {}).id || ''); } }]]); d.appendChild(del);
+    }
+    if (LV.list) {
+      const d = LV.list; d.innerHTML = ''; const l = all();
+      d.appendChild(dots('', l.map((x) => [x.id, x.name]), P.id, (id) => { if (id !== P.id) go(id); }));
+    }
+    if (LV.look) {
+      const d = LV.look; d.innerHTML = ''; const rs = recipes();
+      const cur = P.gl ? P.gl.name : '', opts = [['', 'Every effect (pads)']].concat(rs.map((r) => [r.name, r.name]));
+      if (cur && !rs.some((r) => r.name === cur)) opts.push([cur, cur + ' (kept)']);
+      d.appendChild(dots('Glitch cuts', opts, cur, (v) => { const r = rs.find((x) => x.name === v); P.gl = v ? (r ? { name: r.name, v: clone(r.v) } : P.gl) : null; save(); drawLeft(); },
+        'The look of every glitch cut: a glitch recipe (saved in an experiment\'s Layers tab), or every effect as the pads play them. The recipe is copied into the project.'));
+      const fcur = P.fx ? P.fx.name : '', fopts = [['', 'Each scene\'s own']].concat(rs.map((r) => [r.name, r.name]));
+      if (fcur && !rs.some((r) => r.name === fcur)) fopts.push([fcur, fcur + ' (kept)']);
+      d.appendChild(dots('Effects', fopts, fcur, (v) => { keep(); const r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); drawLeft(); },
+        'Effects over the whole project: a glitch recipe (its layers, rhythm and settings) laid over every scene, so the look carries across experiments. A scene can keep its own (in the scene bar). Changing those settings in a scene changes them for the project.'));
+      if (!rs.length) d.appendChild(note('Save a recipe in an experiment\'s Layers tab (FX) to use it here.'));
+    }
+    if (LV.rend) {
+      const d = LV.rend; d.innerHTML = '';
+      const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
+      const set = (k) => (v) => { o[k] = /^\d+$/.test(v) ? +v : v; save(); drawLeft(); };
+      d.appendChild(dots('Size', RES, o.res, set('res'))); d.appendChild(dots('Aspect', ASP, o.aspect, set('aspect')));
+      d.appendChild(dots('Frames', [[30, '30 fps'], [60, '60 fps']], o.fps, set('fps'))); d.appendChild(dots('Quality', [['good', 'Good'], ['high', 'High']], o.quality, set('quality')));
+      const secs = total() * spb();
+      d.appendChild(note('The whole timeline, ' + Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0') + '. Each experiment is drawn at the full size.'));
+      d.appendChild(kbtns([['Render video', () => { if (!P.scenes.length) { say('Add a scene first.'); return; } renderProject(o).catch((e) => { console.error(e); endRender('The render stopped: ' + (e && e.message || e)); }); }]]));
+    }
   }
   // the timeline folds down to its top bar
   let MINI = localStorage.getItem('cfx-tl-mini') === '1';
@@ -552,7 +621,28 @@
   // the project's controls on the floating bar of the experiment in front: Pause plays the project, Record arms recording, Mute
   let MUTED = false;
   function toggleRec() { ARM = !ARM; if (!ARM) recStop(); else if (playing && blockI >= 0) recStart(blockI); drawTop(); }
-  function toggleMute() { MUTED = !MUTED; INST.forEach((x) => muteCopy(x)); }
+  function toggleMute() { MUTED = !MUTED; INST.forEach((x) => muteCopy(x)); const g = song(); if (g) g.mute(MUTED); }
+  /* the project's song (left panel › Sound): it plays along with the timeline from its start, and its waveform lies under the scenes */
+  let waveKey = '';
+  function songFollow() {
+    const g = song(), has = !!(g && g.has() && g.duration());
+    D.body.classList.toggle('song', has);
+    if (!g) return;
+    g.follow(pos * spb(), playing);
+    if (!has) return;
+    const cv = $('wave'), lane = $('lane'), wv = g.wave(), d = g.duration();
+    const w = Math.min(parseFloat(lane.style.width) || lane.offsetWidth, Math.ceil(d / spb() * ppb)), dpr = Math.min(2, devicePixelRatio || 1);
+    const key = w + ':' + d + ':' + ppb + ':' + (wv ? wv.length : 0) + ':' + dpr + ':' + spb();
+    if (key === waveKey) return; waveKey = key;
+    cv.style.width = w + 'px'; cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.round(30 * dpr);
+    const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); if (!wv || !wv.length) return;
+    c.fillStyle = 'rgba(255,255,255,.32)'; const H = cv.height, full = d / spb() * ppb * dpr;
+    for (let x = 0; x < cv.width; x++) {
+      const a = Math.floor(x / full * wv.length), b = Math.max(a + 1, Math.floor((x + 1) / full * wv.length)); let m = 0;
+      for (let i = a; i < b && i < wv.length; i++) m = Math.max(m, Math.abs(wv[i]));
+      const h = Math.max(1, m * H); c.fillRect(x, (H - h) / 2, 1, h);
+    }
+  }
   function muteCopy(x) { try { const w = x.fr.contentWindow; w.document.querySelectorAll('audio,video').forEach((m) => { m.muted = MUTED; }); if (w.Confluence && w.Confluence.render && w.Confluence.render.mute) w.Confluence.render.mute(MUTED); } catch (e) {} }
   function simAll() { if (RND) return; INST.forEach((x) => { if (!x.ready) return; try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} }); }
   function drawInsp() {
@@ -628,24 +718,15 @@
       }));
     });
   }
-  function projMenu(anchor) {
-    const l = all();
-    showMenu(anchor, '<button data-a="new">New project</button><button data-a="dup">Duplicate this one</button><button data-a="exp">Export as a file</button><button data-a="imp">Import a file…</button>' +
-      (l.length > 1 ? '<hr>' + l.filter((x) => x.id !== P.id).map((x) => '<button data-o="' + esc(x.id) + '">' + esc(x.name) + '<small>' + x.scenes.length + ' scenes · ' + new Date(x.edited).toLocaleDateString() + '</small></button>').join('') : '') +
-      '<hr><button data-a="del" style="color:var(--rec)">Delete this project…</button>', (m) => {
-      m.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-        menu.hidden = true; keep(); save(true);
-        const a = b.dataset.a;
-        if (b.dataset.o) open(b.dataset.o);
-        else if (a === 'new') { const p = fresh(); putAll([p].concat(all())); open(p.id); }
-        else if (a === 'dup') { const p = clone(P); p.id = uid(); p.name = P.name + ' copy'; putAll([p].concat(all())); open(p.id); }
+  function projAct(a) {                             // New, Duplicate, Export, Import, Delete (left panel › Project)
+    keep(); save(true);
+    if (a === 'new') { const p = fresh(); putAll([p].concat(all())); go(p.id); }
+        else if (a === 'dup') { const p = clone(P); p.id = uid(); p.name = P.name + ' copy'; putAll([p].concat(all())); go(p.id); }
         else if (a === 'exp') { const u = URL.createObjectURL(new Blob([JSON.stringify({ format: 'confluence-project', version: 1, project: P }, null, 1)], { type: 'application/json' })); const x = D.createElement('a'); x.href = u; x.download = P.name.replace(/[^\w\- ]+/g, '') + '.project.json'; x.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
         else if (a === 'imp') { const i = D.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.style.display = 'none'; D.body.appendChild(i);
-          i.addEventListener('change', () => { const f = i.files[0]; i.remove(); if (!f) return; f.text().then((t) => { const j = JSON.parse(t), p = j.project || j; if (!p || !Array.isArray(p.scenes)) throw new Error('no'); p.id = uid(); putAll([p].concat(all())); open(p.id); say('Imported “' + p.name + '”'); }).catch(() => say('That file is not a project.')); });
+          i.addEventListener('change', () => { const f = i.files[0]; i.remove(); if (!f) return; f.text().then((t) => { const j = JSON.parse(t), p = j.project || j; if (!p || !Array.isArray(p.scenes)) throw new Error('no'); p.id = uid(); putAll([p].concat(all())); go(p.id); }).catch(() => say('That file is not a project.')); });
           i.click(); }
-        else if (a === 'del') { if (confirm('Delete “' + P.name + '”? This cannot be undone.')) { putAll(all().filter((x) => x.id !== P.id)); open(null); } }
-      }));
-    });
+        else if (a === 'del') { if (confirm('Delete “' + P.name + '”? This cannot be undone.')) { putAll(all().filter((x) => x.id !== P.id)); go((all()[0] || {}).id || ''); } }
   }
   addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -747,7 +828,9 @@
   window.__project = { togglePlay: () => setPlay(!playing), armed: () => ARM, toggleRec, muted: () => MUTED, toggleMute, get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
   fetch('../experiments.json').then((r) => r.json()).then((l) => { EXP = l; }).catch(() => {}).then(() => {
     const q = new URLSearchParams(location.search);
-    if (q.has('new')) { const p = fresh(); putAll([p].concat(all())); open(p.id); } else open(q.get('p'));
+    if (q.has('new')) { const p = fresh(); putAll([p].concat(all())); location.replace('?p=' + p.id); return; }
+    open(q.get('p'));
+    leftPanel();
     requestAnimationFrame(loop);
   });
 })();

@@ -29,7 +29,7 @@
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__glitch) return;
+  if (!C || C.__glitch || window.CFX_HOST) return;
   C.__glitch = true;
   if (C.clean) return;
   const W = window, D = document, RND = C.render || null;

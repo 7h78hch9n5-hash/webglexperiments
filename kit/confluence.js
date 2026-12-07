@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build daeba8f0af). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 70aa8cbb18). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -324,7 +324,8 @@ function createPanel(spec) {
   const QS = opt.quiet === false ? null : Object.assign({ hero: [], line: [], value: [] }, opt.quiet && opt.quiet !== true ? opt.quiet : {});
   const QPAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
   if (QS && !QS.tint) QS.tint = gid => { const i = tabIds.filter(t => t !== 'presets').indexOf(String(gid).split('/')[0]); return i < 0 ? null : QPAL[i % QPAL.length]; };
-  if (QS) root.classList.add('qs');                     // [surface] what scrolls (the whole column), and the rail's hooks
+  if (QS) root.classList.add('qs');
+  if (opt.side === 'left') root.classList.add('cfx-left');   // [project] the project's own panel: the same block, mirrored to the left edge                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
@@ -3417,7 +3418,8 @@ function createPanel(spec) {
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const NAMES = Object.assign({ search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
+    Object.assign(IC, opt.railIcons || {});
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';
@@ -3915,7 +3917,7 @@ window.Confluence = { createPanel: window.createPanel };
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__render) return;
+  if (!C || C.__render || window.CFX_HOST) return;   // [project] the project page itself runs the kit only for its left panel
   var W = window, D = document;
   var here = D.currentScript && D.currentScript.src;
   var KIT_BASE = here ? here.replace(/[^/]*$/, '') : '../../kit/';
@@ -5044,7 +5046,7 @@ window.Confluence = { createPanel: window.createPanel };
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__glitch) return;
+  if (!C || C.__glitch || window.CFX_HOST) return;
   C.__glitch = true;
   if (C.clean) return;
   const W = window, D = document, RND = C.render || null;
@@ -7620,7 +7622,7 @@ window.Confluence = { createPanel: window.createPanel };
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__tracker) return;
+  if (!C || C.__tracker || window.CFX_HOST) return;
   C.__tracker = true;
   if (C.clean) return;
   const W = window, D = document;
@@ -7990,6 +7992,10 @@ window.Confluence = { createPanel: window.createPanel };
   if (C.clean) return;
   const W = window, D = document;
   const RENDERING = /[?&]render=/.test(location.search);
+  /* [project] the project page (CFX_HOST) holds one song for the whole project: it follows the timeline, and its hits and
+     levels reach every scene. An experiment inside a project (?project) has no Sound of its own: it hears the project's. */
+  const HOST = !!W.CFX_HOST, INPROJ = !HOST && /[?&]project\b/.test(location.search);
+  const hostSound = () => { try { return W.parent !== W && W.parent.Confluence && W.parent.Confluence.sound; } catch (e) { return null; } };
 
   const pct = (v) => Math.round(v * 100) + '%';
   const times = (v) => v.toFixed(2) + '×';
@@ -8048,7 +8054,7 @@ window.Confluence = { createPanel: window.createPanel };
     S.name = file.name || 'Audio file';
     S.url = URL.createObjectURL(file);
     if (!S.el) {
-      S.el = new Audio(); S.el.loop = true; S.el.crossOrigin = 'anonymous';
+      S.el = new Audio(); S.el.loop = !HOST; S.el.crossOrigin = 'anonymous';
       S.el.addEventListener('play', ui); S.el.addEventListener('pause', ui); S.el.addEventListener('ended', ui);
       S.el.addEventListener('playing', () => storeOn(true));
     }
@@ -8062,7 +8068,7 @@ window.Confluence = { createPanel: window.createPanel };
     const name = S.name;
     file.arrayBuffer().then((ab) => new Promise((ok, no) => { const r = new OC(1, 1, 44100).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); })).then((buf) => {
       if (S.name !== name) return;
-      const n = 400, out = new Float32Array(n), chs = [];
+      const n = HOST ? 4000 : 400, out = new Float32Array(n), chs = [];
       for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
       const per = Math.max(1, Math.floor(buf.length / n));
       for (let i = 0; i < n; i++) {
@@ -8080,8 +8086,8 @@ window.Confluence = { createPanel: window.createPanel };
     if (!S.ctx || !S.gain || S.ctx.state === "closed") return;
     const so = soloNow(), vol = +P.snd_vol, t = S.ctx.currentTime;
     const to = (g, v) => { if (Math.abs(g.value - v) > 1e-4) g.setTargetAtTime(v, t, 0.012); };
-    to(S.gain.gain, so ? 0 : vol);
-    for (const h in S.hb) to(S.hb[h].out.gain, h === so ? vol * 1.6 : 0);   // a band alone is quieter than the whole: a little louder
+    to(S.gain.gain, so || S.muted ? 0 : vol);
+    for (const h in S.hb) to(S.hb[h].out.gain, h === so && !S.muted ? vol * 1.6 : 0);   // a band alone is quieter than the whole: a little louder
   }
   function connect() {
     if (!ensureCtx()) return false;
@@ -8131,7 +8137,7 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   /* the file is kept (one for each page) so it is still there next time */
-  const DB = 'cfx-audio', STORE = 'files', KEY = location.pathname.replace(/index\.html$/, '');
+  const DB = 'cfx-audio', STORE = 'files', KEY = W.CFX_SOUND_KEY || location.pathname.replace(/index\.html$/, '');
   function db() {
     return new Promise((ok, no) => {
       if (!W.indexedDB) return no(new Error('no indexedDB'));
@@ -8469,15 +8475,32 @@ window.Confluence = { createPanel: window.createPanel };
     opt = Object.assign({}, opt);
     const own = (opt.tabs || []).some((t) => t && (t.id === 'sound' || t.id === 'audio'));   // Spectrogram: its own sound
     if (own) return create(opt);
+    if (INPROJ) {                                        // [project] the project's song: its levels here, its hits sent in by the project
+      opt.events = (opt.events || []).concat(EVENTS);
+      const pn = create(opt);
+      C.sound = { level: (b) => { const h = hostSound(); return h ? h.level(b) : 0; }, playing: () => { const h = hostSound(); return !!(h && h.playing()); }, get name() { const h = hostSound(); return h ? h.name : ''; }, hits: () => ({}), strength: () => ({}), load() {}, play() {}, stop() {} };
+      return pn;
+    }
     if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([TAB]);
     const KEYS = []; TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); }));
     opt.keep = (opt.keep || []).concat(KEYS);            // presets leave the sound alone
     opt.events = (opt.events || []).concat(EVENTS);
-    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
+    if (!HOST) opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
     if (opt.isPaused) isPaused = opt.isPaused;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop };
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop,
+      // [project] the project page: the song follows the timeline (t seconds; on: playing), Mute, the waveform for the timeline
+      follow(t, on) {
+        if (!S.el) return; S.want = !!on;
+        if (!on) { if (playing()) S.el.pause(); return; }
+        if (!connect()) return;
+        const d = S.el.duration; if (isFinite(d) && t >= d) { if (playing()) S.el.pause(); return; }
+        if (Math.abs(S.el.currentTime - t) > 0.12) { S.el.currentTime = Math.max(0, t); S.at = -1; }
+        if (!playing()) { S.ctx.resume().catch(() => {}); S.el.play().then(() => { S.blocked = false; }, () => { S.blocked = true; }); }
+      },
+      time: () => (S.el ? S.el.currentTime : 0), duration: () => (S.el && isFinite(S.el.duration) ? S.el.duration : 0), has: () => !!S.el,
+      wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
     if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });

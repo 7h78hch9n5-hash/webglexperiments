@@ -270,7 +270,21 @@ The README explains the project for humans; this file is the working context.
   Project effects (P.fx, top bar Effects): a glitch recipe {name, v} laid over every scene (valsOf) unless sc.ownFx; changes to those
   keys in a scene go to P.fx (keep()); an Own scene gets the experiment's defaults (x.def, taken by reset when a copy loads) for them.
   Gallery (index.html) lists projects (localStorage) above the experiments, '+ New project' = project/?new.
-  Still to build: a song in the project, Safari checks.
+  Left panel (2026-12-07): the project page sets window.CFX_HOST and loads the kit itself; leftPanel() makes a kit panel with
+  side: 'left' (bundle [project]: .cfx-left mirrors panel and rail; railNames/railIcons) with tabs Project (name, New/Duplicate/
+  Export/Import/Delete, project list, Glitch cuts look, Effects) and Render, plus audio.js's Sound tab = the project's one song
+  (CFX_HOST: IndexedDB key 'project:'+id, no loop; C.sound.follow(t, on) keeps it on the timeline from its start; its snd-* hits are
+  forwarded to every copy's panel.trigger; copies with ?project read C.sound levels from the host). render.js, glitch, tracker skip
+  the host. The experiment-only Scenes/Setlist groups, Settings and Keyboard are hidden there. Stage and timeline start at --lp.
+  The song's waveform lies under the scene blocks (#wave, body.song). The timeline bar keeps only start, play, position,
+  running, + Scene, fold (body.mini).
+  Floating bar in a copy (render.js PROJECT): Pause = the project's play (also pauses every simulation via C.render.sim), Record = arm
+  recording into the scenes, Mute (cfx-mute: song and copies), tempo button = the project's tempo. Strobe is a way in (trb beats,
+  rate down to 1/32 beat, flips with the previous scene). Lengths snap to a beat (Shift: ¼ beat).
+  Rainbow and Colour flip layers are 'lrb' / 'lflip' in gx_chain (always listed in Layers; old fx:rainbow/fx:flip migrate).
+  bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side) still need
+  syncing back into the design system.
+  Still to build: automation lanes editor under the timeline, project-level Macros/Events/History, a song during MP4 render, Safari checks.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
