@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build d1937beee9). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 0b925346f8). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -3904,6 +3904,8 @@ window.Confluence = { createPanel: window.createPanel };
   var params = new URLSearchParams(location.search);
   var CLEAN = !!C.clean;
   var RENDER = params.get('render');
+  var PROJECT = /[?&]project\b/.test(location.search);   // inside a project (project/): it reads each frame, or drives the clock
+  var DRIVE = RENDER === 'drive';                        // a project's render: the project steps this page's virtual clock
   var PATH = location.pathname.replace(/index\.html$/, '');
   var KEY_SIZE = 'cfx.size:' + PATH, KEY_EDITS = 'cfx.edits:' + PATH;
   var lsGet = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -3953,6 +3955,19 @@ window.Confluence = { createPanel: window.createPanel };
   if (W.GPUQueue && virtual) {
     var submit = GPUQueue.prototype.submit;
     GPUQueue.prototype.submit = function () { lastQueue = this; return submit.apply(this, arguments); };
+  }
+
+  /* [gallery] inside a project: after each frame of the page (its own, then the glitch and tracker layers, which wrap
+     requestAnimationFrame later, so their work runs inside this), the project is told, so it can take the picture */
+  var ticked = false;
+  if (PROJECT && !virtual) {
+    W.requestAnimationFrame = function (cb) {
+      return realRAF(function (ts) {
+        var r = cb(ts);
+        if (ticked) { ticked = false; try { if (W.parent !== W && W.parent.__cfxFrame) W.parent.__cfxFrame(W); } catch (e) {} }
+        return r;
+      });
+    };
   }
 
   /* ------------------------------------------------------------------- canvas size */
@@ -4190,6 +4205,7 @@ window.Confluence = { createPanel: window.createPanel };
   function createPanel(opt) {
     opt = Object.assign({}, opt);
     if (RENDER) { opt.start = 'closed'; if (opt.storageKey) opt.storageKey += ':render'; }
+    else if (PROJECT && realIW() >= 820) opt.start = 'open';   // in a project every copy keeps its panel open, so their pictures are the same size
     var actions = {}, labels = {}, actionNames = {};
     // actions people take: the bar's buttons and the panel's button rows, wrapped so a take can record them
     var wrap = function (id, fn, name) {
@@ -4277,9 +4293,10 @@ window.Confluence = { createPanel: window.createPanel };
     panel.tick = function () {
       var r = tick.apply(panel, arguments);
       if (REC || EDITS.on) watch(panel);
+      ticked = true;
       return r;
     };
-    if (RENDER) bootRender(panel);
+    if (RENDER && !DRIVE) bootRender(panel);
     else if (!CLEAN && tabs) initUI(panel);
     return panel;
   }
@@ -4920,6 +4937,7 @@ window.Confluence = { createPanel: window.createPanel };
     '.cfx-primary{background:var(--ctl-accent);color:var(--ctl-on-accent)}.cfx-primary:hover{background:var(--ctl-accent)}',
   ].join('');
 
+  var layerList = null, layerN = 0;
   C.createPanel = createPanel;
   C.__render = true;
   C.render = {
@@ -4930,7 +4948,18 @@ window.Confluence = { createPanel: window.createPanel };
     ignoreKeys: function (keys) { keys.forEach(function (k) { SHORTCUT_KEYS[String(k).toLowerCase()] = true; }); },
     get recording() { return !!REC; },
     sound: function (src) { SOUND = src; },                      // a layer's audio file: { state: () => ({ pos, playing, dur }), buffer: () => Promise<AudioBuffer>, ready, untaken: () => bool }
-    get time() { return RT; },                                   // rendering: the video's time in seconds
+    get time() { return RT; },
+    // [gallery] for a project: the picture's canvases as drawn (bottom first, hidden ones left out), and where they sit
+    layers: function () {
+      if (!layerList || ++layerN % 30 === 0 || !layerList[0] || !layerList[0].isConnected) { var c = findCanvas(); layerList = c ? stackOrder([c].concat(findLayers(c))) : []; }
+      return layerList.filter(function (L, i) { return !i || L.style.visibility !== 'hidden'; });
+    },
+    // [gallery] a project's render (?render=drive): it steps this page's clock, frame by frame
+    drive: DRIVE ? {
+      started: function () { return rafQ.length > 0; },
+      idle: function (ms) { vt += ms; runTimers(); },             // while the page loads: time passes, no frames
+      step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }); },
+    } : null,                                   // rendering: the video's time in seconds
     soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time
   };
   W.createPanel = createPanel;

@@ -49,7 +49,7 @@
     history.replaceState(null, '', '?p=' + P.id);
     D.title = P.name + ' · Project';
     sel = P.scenes.length ? 0 : -1; pos = 0; playing = false;
-    INST.forEach((x) => kill(x)); INST.clear(); front(null); shown = null;
+    INST.forEach((x) => kill(x)); INST.clear(); front(null); setUI(null); shown = null;
     save(true); drawAll(); showAt(0);
   }
 
@@ -76,7 +76,8 @@
 
   /* ------------------------------------------------ running copies: one per experiment */
   const INST = new Map();                        // slug -> { fr, slug, ready, scene, want, used }
-  let FRONT = null;
+  let FRONT = null, UI = null;                   // FRONT: the copy whose picture shows; UI: the copy in front, for its panel (the block's own scene)
+  let RND = null;                                // a render under way: { w, h, fps, seed }; copies are then driven (?render=drive)
   const panelOf = (x) => { try { const C = x.fr.contentWindow.Confluence; return C && C.render && C.render.panel; } catch (e) { return null; } };
   const glitchOf = (x) => { try { return x.fr.contentWindow.Confluence.glitch || null; } catch (e) { return null; } };
   function inst(slug) {
@@ -84,7 +85,7 @@
     const fr = D.createElement('iframe'); fr.setAttribute('allow', 'autoplay; fullscreen'); fr.style.opacity = 0; $('stage').appendChild(fr);
     x = { fr, slug, ready: false, scene: null, want: null, used: performance.now() };
     INST.set(slug, x);
-    fr.src = '../experiments/' + slug + '/?project';
+    fr.src = '../experiments/' + slug + '/?project' + (RND ? '&render=drive&w=' + RND.w + '&h=' + RND.h + '&look=same&seed=' + (RND.seed + INST.size) : '');
     const t0 = performance.now();
     const wait = () => {
       if (INST.get(slug) !== x) return;
@@ -96,7 +97,7 @@
     drawTop();
     return x;
   }
-  function kill(x) { x.fr.src = 'about:blank'; x.fr.remove(); if (FRONT === x) FRONT = null; INST.delete(x.slug); }
+  function kill(x) { x.fr.src = 'about:blank'; x.fr.remove(); if (FRONT === x) FRONT = null; if (UI === x) UI = null; INST.delete(x.slug); }
   // a scene's settings into its experiment's copy (values that differ, its LFOs, the project's tempo)
   function apply(x, sc) {
     if (!x.ready) { x.want = sc; return; }
@@ -114,8 +115,9 @@
     if ('__tempo' in p.values && +p.values.__tempo !== +P.tempo) p.set('__tempo', +P.tempo);
   }
   function capture(x) { const p = panelOf(x); if (!p) return null; const v = clone(p.snapshot()); delete v.__tempo; return { values: v, lfos: clone(p.lfos() || {}) }; }
-  function front(x) {
-    FRONT = x;
+  function front(x) { FRONT = x; }               // the picture comes from this copy (drawn by the compositor)
+  function setUI(x) {                            // this copy's iframe in front: its panel, and its pointer
+    if (UI === x) return; UI = x;
     INST.forEach((y) => { const on = y === x; y.fr.style.opacity = on ? 1 : 0; y.fr.style.zIndex = on ? 1 : 0; y.fr.classList.toggle('on', on); });
   }
   // get a scene ready (loaded, its settings in) without showing it; true once it could be shown right now
@@ -139,7 +141,7 @@
   // copies nobody needs soon are closed (after a grace, so going back and forth doesn't reload them)
   function tidy(keep) {
     const now = performance.now();
-    INST.forEach((x) => { if (!keep.has(x.slug) && x !== FRONT && now - x.used > 4000) { kill(x); drawTop(); } });
+    INST.forEach((x) => { if (!keep.has(x.slug) && x !== FRONT && x !== UI && now - x.used > 4000) { kill(x); drawTop(); } });
   }
   function needed() {
     const keep = new Set(); if (!P.scenes.length) return keep;
@@ -156,7 +158,7 @@
     pos = Math.max(0, Math.min(b, Math.max(0, total() - 1e-6)));
     endMorph(); endGlitch();
     $('empty').hidden = P.scenes.length > 0;
-    if (!P.scenes.length) { INST.forEach((x) => kill(x)); front(null); shown = null; drawHead(); drawTop(); return; }
+    if (!P.scenes.length) { INST.forEach((x) => kill(x)); front(null); setUI(null); shown = null; drawHead(); drawTop(); return; }
     blockI = sceneAt(pos);
     cut(P.scenes[blockI]);          // stopped: always the block's own scene, so what you change is kept into it
     drawHead();
@@ -220,25 +222,101 @@
     if (u >= 1) M = null;
   }
   function endMorph() { if (M) { M.len = 1e-9; stepMorph(); } M = null; }
+  // the timeline at beat b while playing (live, or a render's frame)
+  function advance(b) {
+    pos = b;
+    const i = sceneAt(pos);
+    if (i !== blockI) enter(i);
+    else if (!M) { const s = sceneShownAt(pos); if (s && s !== shown) cut(s); }   // strobe steps
+    if (pend) cut(pend);
+    stepMorph(); stepGlitch();
+  }
+  function uiFollow() {                          // the panel in front is the block's own scene's, even while a strobe or a glitch cut shows another
+    const b = P.scenes[blockI], x = b && INST.get(b.slug);
+    if (x && x.ready) setUI(x); else if (!UI && FRONT) setUI(FRONT);
+  }
   function loop(t) {
     const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 0; lastT = t;
-    if (P && P.scenes.length) {
+    if (P && P.scenes.length && !RND) {
       if (playing) {
-        pos += dt / spb();
-        if (pos >= total()) { setPlay(false); showAt(0); }
-        else {
-          const i = sceneAt(pos);
-          if (i !== blockI) enter(i);
-          else if (!M) { const s = sceneShownAt(pos); if (s && s !== shown) cut(s); }   // strobe steps
-          if (pend) cut(pend);
-          stepMorph(); stepGlitch();
-        }
+        if (pos + dt / spb() >= total()) { setPlay(false); showAt(0); }
+        else advance(pos + dt / spb());
         drawHead();
       } else if (pend) cut(pend);
+      uiFollow();
       tidy(needed());
+      placePic();
     }
     requestAnimationFrame(loop);
   }
+
+  /* ------------------------------------------------ the picture: drawn here from the copy that shows (its canvases, in order) */
+  const VS = '#version 300 es\nuniform vec4 uF;\nout vec2 v;\nvoid main(){ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); v=uF.xy+p*uF.zw; gl_Position=vec4(p*2.-1.,0.,1.); }';
+  const FS = '#version 300 es\nprecision highp float;\nuniform sampler2D t;\nin vec2 v;\nout vec4 o;\nvoid main(){ o=texture(t,v); }';
+  function Comp(cv) {
+    const gl = cv.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+    const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
+    const uF = gl.getUniformLocation(pr, 'uF'), vao = gl.createVertexArray(), texs = [];
+    const tex = (i) => { if (texs[i]) return texs[i]; const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR));
+      [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T].forEach((k) => gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)); return (texs[i] = t); };
+    return {
+      cv, gl,
+      draw(layers, w, h) {                       // each canvas filling w × h (cut to fit, never stretched), the next over it
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h);
+        gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(pr); gl.bindVertexArray(vao); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        layers.forEach((L, i) => {
+          if (!L.width || !L.height) return;
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex(i));
+          try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, L); } catch (e) { return; }
+          const la = L.width / L.height, oa = w / h;
+          let sx = 1, sy = 1; if (la > oa) sx = oa / la; else sy = la / oa;
+          gl.uniform4f(uF, (1 - sx) / 2, (1 - sy) / 2, sx, sy);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        });
+        gl.disable(gl.BLEND);
+      },
+    };
+  }
+  const layersOf = (x) => { try { return x.fr.contentWindow.Confluence.render.layers(); } catch (e) { return []; } };
+  /* The picture of another copy is drawn inside the panel copy's page: over its own picture, under its bar, pads and
+     macros (z-index 8; the kit's UI is 9 and up), the same size and place as its picture. */
+  function picOf(x) {
+    if (x.pic && x.pic.cv.isConnected) return x.pic;
+    try {
+      const d = x.fr.contentDocument, cv = d.createElement('canvas');
+      cv.className = 'cfx-ui'; cv.__gx = true; cv.__tk = true; cv.setAttribute('aria-hidden', 'true');
+      cv.style.cssText = 'position:fixed;z-index:8;pointer-events:none;display:none';
+      d.body.appendChild(cv); x.pic = { cv, comp: Comp(cv) };
+    } catch (e) { console.error(e); x.pic = null; }
+    return x.pic;
+  }
+  function placePic() {
+    INST.forEach((y) => { if (y !== UI && y.pic) y.pic.cv.style.display = 'none'; });
+    if (!UI || !UI.ready) return;
+    const on = !!FRONT && FRONT !== UI && FRONT.ready;
+    const pc = on ? picOf(UI) : UI.pic; if (!pc) return;
+    pc.cv.style.display = on ? 'block' : 'none';
+    if (!on) return;
+    try {
+      const w = UI.fr.contentWindow, sz = w.Confluence.render.size, iw = UI.fr.clientWidth, ih = UI.fr.clientHeight;
+      const r = sz.on ? [sz.x, sz.y, sz.lw * sz.s, sz.lh * sz.s] : [0, 0, sz.dock && sz.dw > 0 ? sz.dw : iw, ih];
+      Object.assign(pc.cv.style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] + 'px', height: r[3] + 'px' });
+      pc.px = [Math.max(2, Math.round(r[2] * devicePixelRatio)), Math.max(2, Math.round(r[3] * devicePixelRatio))];
+    } catch (e) {}
+  }
+  // each copy tells us when it has drawn a frame; when it is the one that shows (and not the panel copy itself), it is drawn now
+  window.__cfxFrame = (win) => {
+    if (RND || !FRONT || !UI || FRONT === UI || !UI.pic || !UI.pic.px) return;
+    let w2 = null; try { w2 = FRONT.fr.contentWindow; } catch (e) {}
+    if (win !== w2) return;
+    UI.pic.comp.draw(layersOf(FRONT), UI.pic.px[0], UI.pic.px[1]);
+  };
+
   function setPlay(on) {
     if (on && !P.scenes.length) return;
     if (on) { keep(); if (pos >= total() - 1e-3) showAt(0); blockI = -1; }
@@ -449,7 +527,7 @@
     if (e.code === 'Space') { e.preventDefault(); setPlay(!playing); }
   });
 
-  window.__project = { get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
+  window.__project = { get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
   fetch('../experiments.json').then((r) => r.json()).then((l) => { EXP = l; }).catch(() => {}).then(() => {
     open(new URLSearchParams(location.search).get('p'));
     requestAnimationFrame(loop);
