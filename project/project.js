@@ -46,6 +46,7 @@
       s.rate = s.rate || 1;
     });
     if (P.gl === undefined) P.gl = null;
+    if (P.fx === undefined) P.fx = null;
     history.replaceState(null, '', '?p=' + P.id);
     D.title = P.name + ' · Project';
     sel = P.scenes.length ? 0 : -1; pos = 0; playing = false;
@@ -93,7 +94,7 @@
     const wait = () => {
       if (INST.get(slug) !== x) return;
       const p = panelOf(x);
-      if (p && p.values) { x.ready = true; if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
+      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
       if (performance.now() - t0 < 30000) setTimeout(wait, 60);
     };
     fr.onload = () => setTimeout(wait, 30);
@@ -102,15 +103,24 @@
   }
   function kill(x) { x.fr.src = 'about:blank'; x.fr.remove(); if (FRONT === x) FRONT = null; if (UI === x) UI = null; INST.delete(x.slug); }
   // a scene's settings into its experiment's copy (values that differ, its LFOs, the project's tempo)
+  /* the project's effects: a glitch recipe (its Layers, Rhythm, Grid and effect settings) laid over every scene that doesn't keep its own.
+     Changing those settings in any such scene changes the project's effects. */
+  const fxOn = (sc) => !!(P.fx && P.fx.v && sc && !sc.ownFx);
+  function valsOf(sc, x) {
+    const v = Object.assign({}, (sc.state && sc.state.values) || {});
+    if (fxOn(sc)) Object.assign(v, P.fx.v);
+    else if (P.fx && P.fx.v && x && x.def) Object.keys(P.fx.v).forEach((k) => { if (!(k in v) && k in x.def) v[k] = x.def[k]; });   // keeps its own: the experiment's defaults where it has none
+    return v;
+  }
   function apply(x, sc) {
     if (!x.ready) { x.want = sc; return; }
     const p = panelOf(x); if (!p) return;
     x.scene = sc.id;
     const st = sc.state;
-    if (!st) { if (p.reset) p.reset(); }                  // a new scene starts from the experiment's own defaults
-    else {
-      const v = st.values || {};
-      Object.keys(v).forEach((k) => { if (k in p.values && p.values[k] !== v[k]) qset(x, p, k, v[k]); });
+    if (!st && p.reset) p.reset();                       // a new scene starts from the experiment's own defaults
+    const v = valsOf(sc, x);
+    Object.keys(v).forEach((k) => { if (k in p.values && p.values[k] !== v[k]) qset(x, p, k, v[k]); });
+    if (st) {
       const want = st.lfos || {}, have = p.lfos() || {};
       Object.keys(have).forEach((k) => { if (!(k in want)) p.clearLfo(k); });
       Object.keys(want).forEach((k) => { if (JSON.stringify(have[k]) !== JSON.stringify(want[k])) p.setLfo(k, want[k]); });
@@ -118,6 +128,7 @@
     }
     if ('__tempo' in p.values && +p.values.__tempo !== +P.tempo) qset(x, p, '__tempo', +P.tempo);
   }
+  function reapply() { INST.forEach((x) => { x.scene = null; }); if (!playing) showAt(pos); }
   function capture(x) { const p = panelOf(x); if (!p) return null; const v = clone(p.snapshot()); delete v.__tempo; return { values: v, lfos: clone(p.lfos() || {}) }; }
   function front(x) { FRONT = x; }               // the picture comes from this copy (drawn by the compositor)
   function setUI(x) {                            // this copy's iframe in front: its panel, and its pointer
@@ -205,7 +216,7 @@
   // morph: numbers glide (knobs only), colours mix, the rest switches half-way
   let M = null;
   function startMorph(x, sc, beats) {
-    const p = panelOf(x), to = (sc.state && sc.state.values) || {};
+    const p = panelOf(x), to = valsOf(sc, x);
     const doc = x.fr.contentDocument, knob = (k) => { try { return !!doc.querySelector('.ctl-krow[data-k="' + CSS.escape(k) + '"]'); } catch (e) { return false; } };
     M = { x, p, sc, t0: pos, len: beats, from: {}, to: {}, knob: {} };
     Object.keys(to).filter((k) => k in p.values && k !== '__tempo' && p.values[k] !== to[k]).forEach((k) => { M.from[k] = p.values[k]; M.to[k] = to[k]; M.knob[k] = typeof to[k] === 'number' && typeof p.values[k] === 'number' && knob(k); });
@@ -390,6 +401,11 @@
     if (RND || playing || M || GL || !FRONT || !FRONT.ready) return;
     const sc = byId(FRONT.scene); if (!sc || sc.slug !== FRONT.slug) return;
     const st = capture(FRONT); if (!st) return;
+    if (fxOn(sc)) {                              // the project's effects: what you change there goes to the project, the scene keeps its own
+      let ch = false; const own = (sc.state && sc.state.values) || {};
+      Object.keys(P.fx.v).forEach((k) => { if (!(k in st.values)) return; if (st.values[k] !== P.fx.v[k]) { P.fx.v[k] = st.values[k]; ch = true; } if (k in own) st.values[k] = own[k]; else delete st.values[k]; });
+      if (ch) save();
+    }
     if (JSON.stringify(st) !== JSON.stringify(sc.state)) { sc.state = st; save(); }
   }
   setInterval(keep, 500);
@@ -506,6 +522,11 @@
     if (cur && !rs.some((r) => r.name === cur)) opts.push([cur, cur + ' (kept in the project)']);
     top.appendChild(pick(opts, cur, (v) => { const r = rs.find((x) => x.name === v); P.gl = v ? (r ? { name: r.name, v: clone(r.v) } : P.gl) : null; save(); }, 'The glitch look of every glitch cut'));
     top.lastChild.title = 'The look of every glitch cut: a glitch recipe (saved in an experiment\'s Layers tab), or every effect as the pads play them. The recipe is copied into the project.';
+    top.appendChild(lab('Effects'));
+    const fcur = P.fx ? P.fx.name : '', fopts = [['', 'Each scene\'s own']].concat(rs.map((r) => [r.name, r.name]));
+    if (fcur && !rs.some((r) => r.name === fcur)) fopts.push([fcur, fcur + ' (kept in the project)']);
+    top.appendChild(pick(fopts, fcur, (v) => { keep(); const r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); }, 'Effects over every scene'));
+    top.lastChild.title = 'Effects over the whole project: a glitch recipe (its layers, rhythm and settings) laid over every scene, so the look carries across experiments. A scene can keep its own (in the scene bar). Changing those settings in a scene changes them for the project.';
     const sp = D.createElement('span'); sp.className = 'sp'; top.appendChild(sp);
     const run = D.createElement('span'); run.className = 'lab'; const n = INST.size;
     run.textContent = n + ' running'; run.title = 'Experiments running right now (on screen, or hidden and ready for a cut or a strobe). Each one draws all the time.'; top.appendChild(run);
@@ -529,6 +550,11 @@
       const same = P.scenes[sel - 1].slug === s.slug;
       el.appendChild(seg(TR, trOf(sel), (k) => { s.tr = k; if (k !== 'cut' && !s.trb) s.trb = 2; save(); drawAll(); }, (k) => (k === 'morph' && !same ? 'Morph needs the same experiment as the scene before' : '')));
       if (trOf(sel) !== 'cut') { el.appendChild(num(s.trb, 1, s.bars * 4, (v) => { s.trb = v; save(); drawAll(); }, 'How long it lasts, in beats')); el.appendChild(lab('beats')); }
+    }
+    if (P.fx) {
+      el.appendChild(sep()); el.appendChild(lab('Effects'));
+      el.appendChild(seg([['proj', 'Project'], ['own', 'Own']], s.ownFx ? 'own' : 'proj', (k) => { keep(); s.ownFx = k === 'own' || undefined; save(); reapply(); drawInsp(); }));
+      el.lastChild.title = 'Project: the project\'s effects (' + P.fx.name + '). Own: this scene\'s own glitch and layers.';
     }
     if (s.lanes && s.lanes.length) {
       el.appendChild(sep());

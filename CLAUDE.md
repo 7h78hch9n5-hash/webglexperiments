@@ -156,6 +156,10 @@ The README explains the project for humans; this file is the working context.
     Bar Grid switch / B = Grid's Layers switch (onOff).
     Canvas pads (2026-12-06): besides Glitch (a plain cut), Slices / Colour split / Negative / Datamosh are bar pads (CANVAS_FEATS, keys 2/5/7/8;
     pointerdown = press, up = lift, so tap = burst, hold = cuts keep coming); one the page already has by name is skipped (Spectrogram's Datamosh).
+    Rainbow and Colour flip own layers (2026-12-07): 'fx:rainbow' / 'fx:flip' (SOLO entries; UNTIED) are not a cut's effect but drawn
+    over the whole picture by FS_LAY / layPass from LAY {rainbow, flip: level, look, seed}, set in chainTick by their own Plays
+    (Always/Steps/Hits); they play even with Glitch's switch off. Flip picks one lit look (crush/neg/blue/black/white) per step or hit
+    (Always: per Always changes); below level 1 it flips blocks (a sixth of the short side), at full the whole picture.
     Kit bug seen (not fixed upstream yet): in a qs-few choice row a picked option after the first keeps a grey dot; the chain
     views override it for themselves only.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
@@ -253,8 +257,20 @@ The README explains the project for humans; this file is the working context.
   Owner's answers (2026-12-07): one experiment per scene (no layering at once), only cuts / glitch cuts / morph, strobe = simple rate,
   glitch cuts = one project-level look, free length (a song can be added, doesn't lead),
   recording replaces per control (automation lanes; LFOs keep running on top), MP4 render of a project needed early.
-  Still to build: MP4 render (iframes driven by one virtual clock), recording lanes, Rainbow / Colour flip as their own layers,
-  effects at project level, gallery listing projects.
+  Picture vs panel: FRONT = the copy whose picture shows, UI = the copy whose iframe (panel, bar, pointer) is in front = always the
+  block's own scene (uiFollow), so a strobe or glitch cut never swaps the panel. When FRONT != UI, Comp (WebGL2, host) draws FRONT's
+  layers (C.render.layers()) into a canvas injected into UI's document at z-index 8 (under the kit UI); each copy calls
+  parent.__cfxFrame(win) after its frame (render.js live rAF wrapper, PROJECT mode).
+  MP4 render (Render menu, P.render): copies load with ?render=drive (render.js DRIVE: virtual clock, C.render.drive {started, idle,
+  step}); the host steps every needed copy frame by frame, waits until all are ready and started, composes, encodes (mp4-muxer).
+  Recording (Rec, 2026-12-07): C.render.rec {start, stop, on, events, quiet(k, v), play(e)} in render.js; take events kept per scene in
+  sc.lanes [beat in block, type, ...] ('v' value, 'l' LFOs, 'a' action/pad, 'p' pointer, 'k' key; the page's own gl:* cuts and cfx-snd
+  are dropped). Recording again replaces, within the recorded stretch, only the channels touched (v:key, a:id, l, p, k). Lanes play
+  in advance() (live and render); entering mid-block chases v/l. Host writes go through qset/qlfo so they are never recorded.
+  Project effects (P.fx, top bar Effects): a glitch recipe {name, v} laid over every scene (valsOf) unless sc.ownFx; changes to those
+  keys in a scene go to P.fx (keep()); an Own scene gets the experiment's defaults (x.def, taken by reset when a copy loads) for them.
+  Gallery (index.html) lists projects (localStorage) above the experiments, '+ New project' = project/?new.
+  Still to build: a song in the project, Safari checks.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

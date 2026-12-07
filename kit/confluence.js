@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 5075f3ea42). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 1b850cc826). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -6019,13 +6019,42 @@ window.Confluence = { createPanel: window.createPanel };
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud'), tkb: prog(FS_TKB, 'tkb'), tkm: prog(FS_TKM, 'tkm') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud'), tkb: prog(FS_TKB, 'tkb'), tkm: prog(FS_TKM, 'tkm'), lay: prog(FS_LAY, 'lay') } };
   }
   // [gallery] the tracker's boxes laid into the picture (its canvas comes in premultiplied), so the layers after it glitch them too
   const FS_HUD = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p); o=vec4(texture(uA,p).rgb*(1.-b.a)+b.rgb,1.); }';
   // [gallery] Tracker › Outside the boxes: the picture blurred (and darkened) everywhere but the tracker's boxes
   const FS_TKB = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes, uDir;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec3 c=vec3(0.); float s=0.; for(int i=-6;i<=6;i++){ float f=float(i)/6.; float w=exp(-2.*f*f); c+=w*texture(uTex,p+uDir*float(i)).rgb; s+=w; } o=vec4(c/s,1.); }';
   const FS_TKM = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform vec4 uBox[64];\nuniform int uN;\nuniform vec4 uK;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes, y=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); float m=0.; for(int k=0;k<64;k++){ if(k>=uN) break; vec4 b=uBox[k]; vec2 d=abs(y-b.xy)-b.zw; float sd=length(max(d,0.))+min(max(d.x,d.y),0.); m=max(m,1.-smoothstep(0.,uK.x,sd)); } vec3 sharp=texture(uA,p).rgb, soft=texture(uB,p).rgb; soft=uK.y<0.?soft*(1.+uK.y):soft+(1.-soft)*uK.y; o=vec4(mix(soft,sharp,m),1.); }';
+  /* [gallery] Rainbow and Colour flip as layers of their own (2026-12-07): over the whole picture, on their own Plays, no cut needed.
+     uA: look (0 rainbow, 1 crushed dark, 2 negative, 3 blue, 4 black, 5 white), amount, time, seed; uB: bands, dither, drift, into the darks;
+     uC/uD/uE: the Colour group's deep / blue / ice (and crush, negative); uF.x: flip block size in px (0 = the whole picture at once) */
+  const FS_LAY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes;\nuniform vec4 uA, uB, uC, uD, uE, uF;\nout vec4 o;\n' +
+    'float hh(vec2 p){ vec3 p3=fract(vec3(p.x,p.y,p.x)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\n' +
+    'float lum(vec3 c){ return dot(c,vec3(0.2126,0.7152,0.0722)); }\n' +
+    'vec3 hsv(float h){ return clamp(abs(fract(h+vec3(0.,2./3.,1./3.))*6.-3.)-1.,0.,1.); }\n' +
+    'void main(){ vec2 uv=gl_FragCoord.xy/uRes, px=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); vec3 c=clamp(texture(uTex,uv).rgb,0.,1.); float l=lum(c), m=uA.x; vec3 r;\n' +
+    '  if(m<0.5){ float dth=(sin(px.x*1.7+px.y*0.9)*0.5+hh(floor(px/vec2(3.,1.))+floor(uA.z*20.))-0.5)*uB.y;\n' +
+    '    vec3 rc=hsv(l*uB.x+dth*0.35+uA.z*uB.z*0.1)*(0.3+0.95*l); rc=mix(rc,vec3(1.),smoothstep(0.82,1.,l));\n' +
+    '    float dk=uB.w; o=vec4(mix(c,rc,clamp(uA.y,0.,1.)*smoothstep(0.08*(1.-dk),0.35*(1.-0.8*dk)+0.01,l)),1.); return; }\n' +
+    '  if(m<1.5){ float k=smoothstep(0.18+0.5*uC.w,1.,l); r=c*k*0.9+uC.rgb*0.12; }\n' +
+    '  else if(m<2.5){ float n=1.-clamp(l*(1.4+uD.w),0.,1.); r=vec3(n)*mix(vec3(1.),uE.rgb,0.18); }\n' +
+    '  else if(m<3.5) r=mix(uD.rgb*0.82,uE.rgb,smoothstep(0.08,0.85,l))*(0.85+0.15*smoothstep(0.,0.2,l));\n' +
+    '  else if(m<4.5) r=uC.rgb*0.18;\n' +
+    '  else r=vec3(0.97,0.975,1.)-vec3(l*0.35);\n' +
+    '  float k=uA.y; if(uF.x>0.5) k=step(hh(floor(gl_FragCoord.xy/uF.x)+vec2(uA.w*7.13,uA.w*3.17)),uA.y);\n' +
+    '  o=vec4(mix(c,clamp(r,0.,1.),k),1.); }';
+  const LAY = { rainbow: 0, flip: 0, look: 1, seed: 0, rk: null };
+  const UNTIED = ['rainbow', 'flip'];
+  const untied = (s, id) => UNTIED.includes(id) && s.solo.includes(id);
+  function layPass(src, to, id, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h, deep = hexRGB(P.gx_gldeep), blue = hexRGB(P.gx_glblue), ice = hexRGB(P.gx_glice);
+    pass(e, e.P.lay, to, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h);
+      gl.uniform4f(u.uA, id === 'rainbow' ? 0 : LAY.look, id === 'rainbow' ? LAY.rainbow * (+P.gx_glrbamt || DEFV.gx_glrbamt || 0.8) : LAY.flip, performance.now() / 1000, LAY.seed);
+      gl.uniform4f(u.uB, +P.gx_glrbbands || 3, +P.gx_glrbdither || 0, +P.gx_glrbspeed || 0, +P.gx_glrbdark || 0);
+      gl.uniform4f(u.uC, deep[0], deep[1], deep[2], +P.gx_glcrush || 0); gl.uniform4f(u.uD, blue[0], blue[1], blue[2], +P.gx_glneg || 0); gl.uniform4f(u.uE, ice[0], ice[1], ice[2], 1);
+      gl.uniform4f(u.uF, LAY.flip >= 0.999 ? 0 : Math.max(8, Math.round(Math.min(w, h) / 6)), 0, 0, 0); });
+  }
   const TKB = new Float32Array(256);
   function tkBlurPass(src, to, TB, PR) {
     const e = eng, gl = e.gl, w = e.w, h = e.h, R = TB.px * PR;
@@ -6263,7 +6292,7 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   // [gallery] glitch effects that can leave the Glitch box: their places in the cut's uniforms (Q[i].xyzw = 4i..4i+3)
-  const SOLO = { warp: [56, 57, 58, 59, 60, 61, 75], smear: [62, 63, 64], split: [65], strips: [66, 67, 68] };
+  const SOLO = { warp: [56, 57, 58, 59, 60, 61, 75], smear: [62, 63, 64], split: [65], strips: [66, 67, 68], rainbow: [69], flip: [] };   // [gallery] rainbow, flip: untied (FS_LAY)
   const SOLO_QUIET = [4, 5, 6, 9, 10, 11, 15, 20, 26, 27, 28, 29, 30, 69, 74];   // the frame's looks, edge, texture, bars, lines, letterbox, white, shift, slices, rainbow
   const soloBuf = { main: new Float32Array(128), one: new Float32Array(128) };
   function soloU(u, solo, only) {          // only = null: the Glitch box without the effects that have their own; else just that effect on the picture as it is
@@ -6291,7 +6320,8 @@ window.Confluence = { createPanel: window.createPanel };
     if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); gridHold(dt); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
     LIVE.mosh = DM.active; LIVE.grid = GRon; LIVE.glitch = !!GQ;
     const TB = C.tracker && C.tracker.blur ? C.tracker.blur() : null;   // [gallery] Tracker › Outside the boxes
-    if (!GQ && !DM.active && !GRon && !TB) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
+    const LAYon = CHAIN && (LAY.rainbow > 0 || LAY.flip > 0);
+    if (!GQ && !DM.active && !GRon && !TB && !LAYon) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
     const gl = eng.gl, B = +P.gx_dmblock || 16;
@@ -6303,7 +6333,7 @@ window.Confluence = { createPanel: window.createPanel };
     // [gallery] the effects in the chain's order (Spectrogram's: mosh, grid, glitch); the last one draws straight to the screen
     let order = CHAIN ? chainOrder() : CHAIN_DEF.filter((x) => GRID || x !== 'grid');
     // [gallery] the Tracker layer: laid into the picture only when a layer after it draws this frame; else its canvas stays on top
-    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : !!GQ);
+    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'fx:rainbow' ? LAY.rainbow > 0 : x === 'fx:flip' ? LAY.flip > 0 : !!GQ);
     const under = tki >= 0 && !!hudCanvas() && order.slice(tki + 1).some(act);
     if (tki >= 0) order = order.slice(0, tki).concat(TB ? ['tkblur'] : [], under ? ['tracker'] : [], order.slice(tki + 1));   // the blur goes where the Tracker sits, under its boxes
     else if (TB) order = order.concat(['tkblur']);
@@ -6332,6 +6362,10 @@ window.Confluence = { createPanel: window.createPanel };
         if (GQ.grab || !holdLive) { blit(src, eng.hold); holdLive = true; }      // a frame to hold for the cut
         const to = last || !eng.gtx ? null : nextT(src), s0 = src, U = solo.length ? soloU(GQ.u, solo, null) : GQ.u;
         pass(eng, eng.P.glitch, to, w, h, (T, u) => { T('t0', s0); T('t1', eng.hold); gl.uniform2f(u.uRes, w, h); gl.uniform4fv(u.Q, U); });
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'fx:rainbow' || fx === 'fx:flip') {                    // [gallery] untied: over the whole picture, cut or no cut
+        const id = fx.slice(3); if (!(LAY[id] > 0)) return;
+        const to = last ? null : nextT(src); layPass(src, to, id, PR);
         if (to) src = to; else drawn = true;
       } else if (fx.startsWith('fx:') && GQ) {                                 // [gallery] a glitch effect in a box of its own: the same cut, only that effect
         const to = last ? null : nextT(src), s0 = src, U = soloU(GQ.u, solo, fx.slice(3));
@@ -6449,6 +6483,7 @@ window.Confluence = { createPanel: window.createPanel };
   function stageOn(st) {                             // how the layer is shown: on (it may play) or off
     const s = cst();
     if (st === 'tracker') return !!TRK && P[TRK] === 'on';
+    if (st === 'fx:rainbow' || st === 'fx:flip') return true;            // [gallery] untied: plays on its own
     if (st === 'glitch' || st.startsWith('fx:')) return !s.off.includes('glitch');
     return mode(s, st) !== 'off';
   }
@@ -6489,7 +6524,21 @@ window.Confluence = { createPanel: window.createPanel };
     const liveS = (id) => (mode(s, id) === 'always' ? 1 : hitS[id] == null ? 1 : hitS[id]);   // the strength of what lit it
     const live = (id) => { const m = mode(s, id); if (m === 'always') return level(s, id); if ((m === 'steps' || m === 'hits') && hitAt[id] != null && ph < hitAt[id] + len && ph >= hitAt[id]) return hitL[id] || 0; return 0; };
     const gOn = !s.off.includes('glitch'), lit = [];
-    s.fx.forEach((id, k) => { if (!gOn || k >= nIn) return; const l = live(id); if (l) lit.push([id, l]); });
+    s.fx.forEach((id, k) => { if (!gOn || k >= nIn || untied(s, id)) return; const l = live(id); if (l) lit.push([id, l]); });
+    // [gallery] Rainbow and Colour flip as their own layers: no cut, their level is how strong (rainbow) or how much flips; a new look on each step or hit
+    LAY.rainbow = 0; LAY.flip = 0;
+    UNTIED.forEach((id) => {
+      if (!untied(s, id)) return; const l = live(id); if (!l) return;
+      LAY[id] = LVF[l] * grow * liveS(id);
+      if (id === 'flip') {
+        const rr2 = P0.gx_chreroll || 'beat', k2 = rr2 === 'never' ? 0 : Math.floor(ph / (rr2 === 'step' ? 1 : rr2 === 'bar' ? NSTEP : 4));
+        if (fresh.flip || LAY.rk == null || (mode(s, 'flip') === 'always' && k2 !== LAY.rk)) {
+          const looks = (s.draw.length ? s.draw : FLIP_DEF).map((x) => ({ crush: 1, neg: 2, blue: 3, black: 4, white: 5 })[x]).filter(Boolean);
+          LAY.look = looks.length ? looks[Math.floor(Math.random() * looks.length)] : 2; LAY.seed = Math.floor(Math.random() * 997);
+        }
+        LAY.rk = k2;
+      }
+    });
     const pads = G.active();
     if (!pads) lit.forEach(([id, l]) => {
       const f = LVF[l] * grow * liveS(id), L = LV[id] || {};
@@ -6587,7 +6636,7 @@ window.Confluence = { createPanel: window.createPanel };
       const on = stageOn(st), own = st.startsWith('fx:'), id = own ? st.slice(3) : st;
       h += '<div class="gx-node' + (on ? '' : ' gx-off') + (st === 'glitch' ? ' gx-group' : '') + '" data-stage="' + st + '"><div class="gx-ghead" data-hit="' + id + '"><span class="gx-grip"></span>';
       if (own) {
-        h += tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-hint">its own layer</span><button type="button" class="gx-b" data-act="unsolo" data-id="' + id + '" title="Back into the Glitch layer, drawn with the others">Into Glitch</button></div></div>';
+        h += tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-hint">' + (UNTIED.includes(id) ? 'its own layer: the whole picture, no cut needed' : 'its own layer') + '</span><button type="button" class="gx-b" data-act="unsolo" data-id="' + id + '" title="Back into the Glitch layer, drawn with the others">Into Glitch</button></div></div>';
         return;
       }
       const name = STAGE_NAME[st], tab = st === 'tracker' ? (TRK === 'trk' ? 'track' : 'tracker') : STAGE_TAB[st];
@@ -6602,7 +6651,7 @@ window.Confluence = { createPanel: window.createPanel };
           return ids.length ? dotsHtml(tabLink(famTab(fam), fam, 'Open the ' + fam + ' settings'), '', ids.map((x) => ['chip', 'data-fx="' + x + '" data-hit="' + x + '"', fxName(x), s.fx.includes(x)]), true, true) : '';
         }).join('');
         const can = s.fx.filter((x) => SOLO[x]);
-        if (can.length) h += dotsHtml('<span class="gx-name">Own layer</span>', '', can.map((x) => ['soloT', 'data-fx="' + x + '"', fxName(x), s.solo.includes(x), 'Draw ' + fxName(x) + ' as a layer of its own, to drag it before or after the others']), true, true);
+        if (can.length) h += dotsHtml('<span class="gx-name">Own layer</span>', '', can.map((x) => ['soloT', 'data-fx="' + x + '"', fxName(x), s.solo.includes(x), UNTIED.includes(x) ? fxName(x) + ' as a layer of its own: it plays over the whole picture by its own Plays, without the glitch cutting' : 'Draw ' + fxName(x) + ' as a layer of its own, to drag it before or after the others']), true, true);
         h += '</div>';
       }
       h += '</div>';
@@ -6615,7 +6664,7 @@ window.Confluence = { createPanel: window.createPanel };
     chainAll().forEach((st) => {
       if (st === 'mosh' || st === 'grid') { if (mode(s, st) !== 'off') out.push([st, true]); }
       else if (st === 'glitch') s.fx.filter((x) => !s.solo.includes(x)).forEach((x) => out.push([x, !s.off.includes('glitch')]));
-      else if (st.startsWith('fx:')) out.push([st.slice(3), !s.off.includes('glitch')]);
+      else if (st.startsWith('fx:')) out.push([st.slice(3), UNTIED.includes(st.slice(3)) || !s.off.includes('glitch')]);
     });
     return out;
   }
