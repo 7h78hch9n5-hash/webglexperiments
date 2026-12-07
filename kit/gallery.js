@@ -35,6 +35,7 @@
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
+    if (opt.storageKey && /[?&]project\b/.test(location.search)) opt.storageKey += '#project';   // inside a project: its own settings, so the page on its own is left as it was
     // [surface] the frame rate on the bar opens the Quality group, when the page has one and names no other
     if (!opt.statusGroup) {
       var hasQ = function (x) { return Array.isArray(x) && x.some(function (t) { return t && ((t.name === 'Quality' && t.rows) || hasQ(t.groups)); }); };
@@ -71,6 +72,7 @@
     var ver = document.createElement('button');
     ver.className = 'ctl-bar-ver'; ver.textContent = here ? 'v' + here : 'Latest'; ver.title = 'Versions'; ver.setAttribute('aria-haspopup', 'menu'); ver.setAttribute('aria-expanded', 'false');
     var sep = document.createElement('i');
+    if (/[?&]project\b/.test(location.search)) return;   // inside a project: the project has its own way back, and no versions to switch
     row.insertBefore(sep, row.firstChild); row.insertBefore(ver, sep); row.insertBefore(back, ver);
     // shown inside the gallery's viewer: let the gallery close it or switch version, so its address stays right
     var host = null;
