@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 16f65ffac7). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 9b84511360). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -7531,8 +7531,8 @@ window.Confluence = { createPanel: window.createPanel };
     { name: 'Outside the boxes', rows: [   /* [gallery] 2026-12-06: drawn by the glitch overlay (kit/glitch.js tkBlurPass) */
       sl('tk_blur', 'Blur', 0, 60, 0.5, 0, offOr((v) => Math.round(v) + ' px'), 'Everything outside the boxes goes out of focus; what is tracked stays sharp.'),
       sl('tk_bdim', 'Darken', 0, 1, 0.01, 0, offOr(pct), 'Everything outside the boxes gets darker.'),
-      Object.assign(sl('tk_bwin', 'Clear area', 0.5, 3, 0.01, 1.2, times, 'How big the sharp window is around each box: 1× = the box itself.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
-      Object.assign(sl('tk_bsoft', 'Soft edge', 0, 120, 1, 24, (v) => Math.round(v) + ' px', 'How gently the sharp window fades into the blur.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
+      Object.assign(sl('tk_bwin', 'Clear area', 0.5, 3, 0.01, 1, times, 'How big the sharp window is around each box: 1× = the box itself.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
+      Object.assign(sl('tk_bsoft', 'Soft edge', 0, 120, 1, 0, offOr((v) => Math.round(v) + ' px'), 'Off: a hard edge right on the box. Higher: the sharp window fades into the blur.'), { when: (v) => v.tk_blur > 0 || v.tk_bdim > 0 }),
     ] },
   ] };
 
