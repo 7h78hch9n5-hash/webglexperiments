@@ -171,6 +171,11 @@ The README explains the project for humans; this file is the working context.
     no chain: gx_sdon, drawn before Glow. sdPass/FS_SD into its own ping-pong pair (e.sdA/sdB; Melt reads last frame's, e.sdLive).
     gx_sdmode bright (pushed along gx_sddir by brightness round gx_sdscale px, gx_sdtwist turns it, gx_sdspeed deg/s) / melt (last frame
     pushed and kept × gx_sdfeed Trail) / glass (along the brightness slope); gx_sdamt px × level; gx_sdfringe splits red/blue. Kept by New recipe like Glow.
+    Grid lines layer (2026-12-08): 'lgg' in LAYERS (LAYK gg, LAY.gg), on top under Glow until moved; tab 'cfx-gl-gg'; no chain: gx_ggon.
+    ggDraw draws a 2D canvas (GG.cv): gx_ggstyle lines/dotted/dots/crosses, gx_ggsize px, gx_ggfit square/fit, gx_gglw, gx_gggap, gx_ggdot,
+    gx_ggcol, gx_ggop × level, gx_ggarea full/inset (gx_gginset px), gx_ggframe, gx_ggticks none/ticks/numbers/both (gx_ggnum px; outside an
+    inset grid, inside a full one), gx_ggdrift px/s + gx_ggdir; laid over by FS_GGO (gx_ggblend over/invert = difference). Its hits (GG.n:
+    fresh steps/hits in chainTick, or each beat when Always / no chain): gx_ggjump (cell size jumps, holds), gx_ggswitch off/style/area/both.
     Mosaic › Looks like (gx_mzlook blocks/lines, port.py 2026-12-08 block): Outlines = only the cells' edges (subdivided grid, Tracker colour
     tk_col, gx_mzlw px, gx_mzlop); each outline draws round from a random corner over gx_mzldraw beats, cells staggered over gx_mzlstag,
     then gx_mzlafter erase/hold/fade after gx_mzlhold over gx_mzlout. The grid (c.ln, c.q = its gx_mz values) outlives its cut: later cuts
