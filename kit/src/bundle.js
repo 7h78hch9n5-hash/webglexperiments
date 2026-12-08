@@ -3020,9 +3020,11 @@ function createPanel(spec) {
   }
   function qPlace() {                                         // centred on the bar, on the side with more room
     if (!qpop || qpop.hidden) return;
-    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? qBtn.closest('.ctl-float') || dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2));
+    // the real window (innerWidth/innerHeight are the canvas's size when the Render tab gives it a fixed one)
+    const VW = document.documentElement.clientWidth, VH = document.documentElement.clientHeight;
+    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? qBtn.closest('.ctl-float') || dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(VW - w - 12, b.left + b.width / 2 - w / 2));
     qpop.style.left = x + 'px';
-    if (b.top > window.innerHeight / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (window.innerHeight - b.top + 8) + 'px'; }
+    if (b.top > VH / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (VH - b.top + 8) + 'px'; }
     else { qpop.style.bottom = 'auto'; qpop.style.top = (b.bottom + 8) + 'px'; }
   }
   if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));

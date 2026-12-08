@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 616eb5a65d). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build c0a0c9e25e). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1672,3 +1672,11 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-krow:has(> .ctl-shapes), .ctl-panel .ctl-krow:has(> .ctl-klist) { grid-column: 1 / -1; }
 .ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { padding: 0 10px !important; margin: 0 !important; }
 .ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-segbox, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { max-width: none; }
+/* [quiet] 2026-12-08b: the segmented picker in the panel's own type, a size smaller; beside its label when it fits,
+   else on its own line across the whole width; the options share the width evenly */
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *), .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) { flex-wrap: wrap; row-gap: 8px; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) > .ctl-klbl, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { flex: 0 0 auto !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-segbox, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { flex: 1 0 auto !important; max-width: 100% !important; order: 2; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button {
+  flex: 1 1 0 !important; min-width: 0; height: 22px; font-family: inherit !important; font-size: 12px !important; font-weight: 400 !important; line-height: 22px !important; letter-spacing: 0 !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { display: block !important; flex: 1 0 auto !important; text-align: center !important; padding: 0 10px !important; }

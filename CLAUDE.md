@@ -334,6 +334,9 @@ The README explains the project for humans; this file is the working context.
   after), Delete, arrows nudge, Cmd/Ctrl-Z (the project's history), × clears a row. Song hits (snd*) are no longer recorded.
   2026-12-08: the Render tab = kit rows only (lp_aspect shapes incl. 4:3 and Free, lp_res seg incl. 720p and Custom, lp_w/lp_h when
   Custom or Free, lp_fps 24/30/60 and lp_quality Small file/Good/High as seg); vidOf()/vidSize(). The project list is a list: true row.
+  The picture's shape is one project setting (P.render): the Render tab and each copy's Canvas (cfx_aspect/res/w/h) are kept the
+  same (shapeTo pushes P.render into copies, shapeFrom takes the UI copy's change back); scene values never carry cfx_ keys.
+  Window = the space the picture has here. Pop-ups are placed against the real window (clientWidth/Height), not innerWidth/Height.
   + Scene opens a gallery of thumbnails (.menu.gal). The timeline's height and left edge animate (@property --tl/--lp); --rp is
   measured each frame from where the copy's panel and rail really are (placeRight), so it follows the panel as it slides. The left
   panel's rail is pinned at left: 100% (widening grows it to the right). The song is the clock while it plays (audio.js follow

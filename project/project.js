@@ -104,7 +104,7 @@
     const wait = () => {
       if (INST.get(slug) !== x) return;
       const p = panelOf(x);
-      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); if (!RND) { try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} muteCopy(x); } if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
+      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); if (!RND) { p.on('change', (k) => { if (!shaping && x === UI && /^cfx_(aspect|res|w|h)$/.test(k)) shapeFrom(x); }); shapeTo(x); } if (!RND) { try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} muteCopy(x); } if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
       if (performance.now() - t0 < 30000) setTimeout(wait, 60);
     };
     fr.onload = () => setTimeout(wait, 30);
@@ -122,6 +122,27 @@
     else if (P.fx && P.fx.v && x && x.def) Object.keys(P.fx.v).forEach((k) => { if (!(k in v) && k in x.def) v[k] = x.def[k]; });   // keeps its own: the experiment's defaults where it has none
     return v;
   }
+  /* the picture's shape is one setting for the whole project: the left panel's Render tab and each experiment's Canvas
+     (the bar's crop button, its Render tab) show and change the same thing, P.render. The copies draw at that shape */
+  let shaping = false;
+  function shapeTo(x) {
+    if (RND || !x || !x.ready) return; const p = panelOf(x); if (!p || !('cfx_aspect' in p.values)) return;
+    const o = vidOf(), z = vidSize(o), std = ['1080', '1440', '2160'].includes(String(o.res));
+    const want = o.aspect === 'window' ? { cfx_aspect: 'window' } : std && o.aspect !== 'free' ? { cfx_aspect: o.aspect, cfx_res: String(o.res) } : { cfx_aspect: o.aspect, cfx_res: 'custom', cfx_w: z[0], cfx_h: z[1] };
+    shaping = true;
+    try { Object.keys(want).forEach((k) => { if (String(p.values[k]) !== String(want[k])) qset(x, p, k, want[k]); }); } catch (e) {}
+    shaping = false;
+  }
+  function shapeFrom(x) {
+    const p = panelOf(x); if (!p) return; const v = p.values, o = vidOf();
+    o.aspect = v.cfx_aspect;
+    if (v.cfx_aspect !== 'window') {
+      if (v.cfx_res === 'custom' || v.cfx_aspect === 'free') { o.res = 'custom'; o.w = +v.cfx_w; o.h = +v.cfx_h;
+        const t = Object.assign({}, o, { res: 720 }), z = vidSize(t); if (ASPV[o.aspect] && z[0] === even(o.w) && z[1] === even(o.h)) o.res = 720; }
+      else o.res = +v.cfx_res;
+    }
+    save(); drawLeft(); INST.forEach((y) => { if (y !== x) shapeTo(y); });
+  }
   function apply(x, sc) {
     if (!x.ready) { x.want = sc; return; }
     const p = panelOf(x); if (!p) return;
@@ -129,7 +150,8 @@
     const st = sc.state;
     if (!st && p.reset) p.reset();                       // a new scene starts from the experiment's own defaults
     const v = valsOf(sc, x);
-    Object.keys(v).forEach((k) => { if (k in p.values && p.values[k] !== v[k]) qset(x, p, k, v[k]); });
+    Object.keys(v).forEach((k) => { if (!/^cfx_/.test(k) && k in p.values && p.values[k] !== v[k]) qset(x, p, k, v[k]); });   // the canvas's shape is the project's (shapeTo)
+    shapeTo(x);
     if (st) {
       const want = st.lfos || {}, have = p.lfos() || {};
       Object.keys(have).forEach((k) => { if (!(k in want)) p.clearLfo(k); });
@@ -706,7 +728,7 @@
     if ((k === 'lp_w' || k === 'lp_h') && o.res !== 'custom') o.res = 'custom';   // a size typed in: Custom
     if (ar && (k === 'lp_w' || k === 'lp_h')) { if (k === 'lp_w') o.h = even(o.w * ar[1] / ar[0]); else o.w = even(o.h * ar[0] / ar[1]); }   // the shape holds
     else if (o.res !== 'custom' && ar) { const z = vidSize(o); o.w = z[0]; o.h = z[1]; }
-    save(); drawLeft();
+    save(); drawLeft(); INST.forEach((y) => shapeTo(y));
   }
   let lpNameT = 0;
   function lpNameSync() { clearTimeout(lpNameT); lpNameT = setTimeout(() => { const l = all(); if (LP) { lpBusy = true; LP.options('lp_list', l.map((x) => [x.id, x.name])); LP.set('lp_list', P.id, true); lpBusy = false; } }, 400); }
@@ -1206,11 +1228,14 @@
      The copies are loaded driven (?render=drive&w&h&look=same&seed): their clocks only move when stepped from here, so
      every cut, strobe step and glitch lands on its frame, and loading a copy just waits (nothing is missed). */
   const RES = [[720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K']];
-  const ASP = [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']];
+  const ASP = [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']];
   const ASPV = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '4:3': [4, 3], '21:9': [21, 9] };
   function vidOf() { return (P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good', w: 1920, h: 1080 }, P.render || {})); }
   function vidSize(o) {                          // the video's width and height: a shape and its short side, or the size typed in (Custom, Free)
     const a = ASPV[o.aspect];
+    if (o.aspect === 'window') {                 // the space the picture has on this screen, its short side at the resolution
+      const st = $('stage'), ww = Math.max(1, (st ? st.clientWidth : innerWidth) - rpw), hh = Math.max(1, innerHeight - ($('tl') ? $('tl').offsetHeight : 0)), sh = o.res === 'custom' ? 1080 : +o.res || 1080;
+      return ww >= hh ? [even(sh * ww / hh), even(sh)] : [even(sh), even(sh * hh / ww)]; }
     if (o.res === 'custom' || !a) return [even(+o.w || 1920), even(+o.h || 1080)];
     const short = +o.res || 1080;
     return [even(a[0] >= a[1] ? short * a[0] / a[1] : short), even(a[0] >= a[1] ? short : short * a[1] / a[0])];
