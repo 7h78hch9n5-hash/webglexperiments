@@ -623,7 +623,11 @@
   let rpw = -1;
   function placeRight() {
     let w = 0;
-    if (UI && UI.ready && innerWidth >= 820) { try { w = Math.round(UI.fr.contentWindow.Confluence.render.dockW()) || 0; } catch (e) {} }
+    if (UI && UI.ready && innerWidth >= 820) {
+      // where the copy's panel and rail really are on screen (so the timeline follows them as they slide, and never runs under them)
+      try { const cw = UI.fr.contentWindow, root = cw.document.querySelector('.ctl-panel:not(.ctl-qpop)'), rail = root && root.querySelector('.cs-rail'), R = cw.Element.prototype.getBoundingClientRect;
+        if (root) { const l = Math.min(R.call(root).left, rail ? R.call(rail).left : Infinity); w = Math.max(0, Math.round(UI.fr.clientWidth - l)); } } catch (e) {}
+      if (!w) { try { w = Math.round(UI.fr.contentWindow.Confluence.render.dockW()) || 0; } catch (e) {} } }
     if (w !== rpw) { rpw = w; D.documentElement.style.setProperty('--rp', w + 'px'); drawAll(true); }
     const h = $('tl').offsetHeight;
     INST.forEach((x) => { if (!x.ready || x.bh === h) return; try { x.fr.contentWindow.Confluence.render.bottom(h); x.bh = h; } catch (e) {} });
@@ -650,15 +654,17 @@
             { type: 'buttons', buttons: [projBtn('New', 'new'), projBtn('Duplicate', 'dup'), projBtn('Export', 'exp'), projBtn('Import', 'imp')] },
             { type: 'buttons', buttons: [projBtn('Delete project', 'del')] },
           ] },
-          { name: 'Projects', flat: true, rows: [{ k: 'lp_list', type: 'chips', label: 'Projects', value: '', options: [['', '…']], lfo: false }] },
+          { name: 'Projects', flat: true, rows: [{ type: 'sub', text: 'Projects' }, { k: 'lp_list', type: 'chips', list: true, label: 'Projects', value: '', options: [['', '…']], lfo: false }] },
           { name: 'Effects', flat: true, rows: [{ k: 'lp_fx', type: 'chips', label: 'Effects', value: '', options: [['', 'Each scene\'s own']], lfo: false,
             tip: 'Effects over the whole project: a glitch recipe (its layers, rhythm and settings) laid over every scene, so the look carries across experiments. A scene can keep its own (in the scene bar). Changing those settings in a scene changes them for the project. Recipes are saved in an experiment\'s Layers tab (FX).' }] },
         ] },
         { id: 'render', name: 'Render', groups: [{ name: 'Video', rows: [
-          { k: 'lp_res', type: 'chips', label: 'Size', value: '1080', options: RES.map(([k, t]) => [String(k), t]), lfo: false, steps: false },
-          { k: 'lp_aspect', type: 'chips', label: 'Aspect', value: '16:9', options: ASP, lfo: false },
-          { k: 'lp_fps', type: 'chips', label: 'Frames', value: '30', options: [['30', '30 fps'], ['60', '60 fps']], lfo: false },
-          { k: 'lp_quality', type: 'chips', label: 'Quality', value: 'good', options: [['good', 'Good'], ['high', 'High']], lfo: false },
+          { k: 'lp_aspect', type: 'chips', shapes: true, label: 'Aspect', value: '16:9', options: ASP, lfo: false },
+          { k: 'lp_res', type: 'chips', seg: true, label: 'Resolution', value: '1080', options: RES.map(([k, t]) => [String(k), t]).concat([['custom', 'Custom']]), lfo: false },
+          { k: 'lp_w', label: 'Width', min: 256, max: 7680, step: 2, value: 1920, format: (v) => Math.round(v) + ' px', lfo: false, when: (v) => v.lp_res === 'custom' || v.lp_aspect === 'free' },
+          { k: 'lp_h', label: 'Height', min: 256, max: 7680, step: 2, value: 1080, format: (v) => Math.round(v) + ' px', lfo: false, when: (v) => v.lp_res === 'custom' || v.lp_aspect === 'free' },
+          { k: 'lp_fps', type: 'chips', seg: true, label: 'Frame rate', value: '30', options: [['24', '24'], ['30', '30'], ['60', '60']], lfo: false },
+          { k: 'lp_quality', type: 'chips', seg: true, label: 'Quality', value: 'good', options: [['small', 'Small file'], ['good', 'Good'], ['high', 'High']], lfo: false },
           { type: 'note', text: ' ' },
           { type: 'buttons', buttons: [{ label: 'Render video', onClick: () => { if (!P.scenes.length) { say('Add a scene first.'); return; } renderProject(P.render).catch((e) => { console.error(e); endRender('The render stopped: ' + (e && e.message || e)); }); } }] },
         ] }] },
@@ -673,6 +679,7 @@
     { const sb = LPEL.querySelector('.cs-rb[data-sec="search"]'); if (sb) sb.style.display = 'none'; }   // one search: the experiment's, on the right
     hookHist();
     drawLeft();
+    if (C.sound) C.sound.onseek = (t) => { if (!playing) { showAt(t / spb()); drawHead(); } };   // the song's scrub bar moves the playhead too
     const tr = LP.trigger;                       // the song's hits reach every experiment
     LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); return r; };
   }
@@ -691,9 +698,15 @@
     if (k === 'lp_name') { P.name = String(v).trim().slice(0, 60) || 'Untitled project'; D.title = P.name + ' · Project'; save(); lpNameSync(); return; }
     if (k === 'lp_list') { if (v && v !== P.id) go(v); return; }
     if (k === 'lp_fx') { keep(); const rs = recipes(), r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); drawLeft(); return; }
-    const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
-    const f = { lp_res: 'res', lp_aspect: 'aspect', lp_fps: 'fps', lp_quality: 'quality' }[k];
-    if (f) { o[f] = /^\d+$/.test(v) ? +v : v; save(); drawLeft(); }
+    const o = vidOf();
+    const f = { lp_res: 'res', lp_aspect: 'aspect', lp_fps: 'fps', lp_quality: 'quality', lp_w: 'w', lp_h: 'h' }[k];
+    if (!f) return;
+    o[f] = /^\d+(\.\d+)?$/.test(String(v)) ? +v : v;
+    const ar = ASPV[o.aspect];
+    if ((k === 'lp_w' || k === 'lp_h') && o.res !== 'custom') o.res = 'custom';   // a size typed in: Custom
+    if (ar && (k === 'lp_w' || k === 'lp_h')) { if (k === 'lp_w') o.h = even(o.w * ar[1] / ar[0]); else o.w = even(o.h * ar[0] / ar[1]); }   // the shape holds
+    else if (o.res !== 'custom' && ar) { const z = vidSize(o); o.w = z[0]; o.h = z[1]; }
+    save(); drawLeft();
   }
   let lpNameT = 0;
   function lpNameSync() { clearTimeout(lpNameT); lpNameT = setTimeout(() => { const l = all(); if (LP) { lpBusy = true; LP.options('lp_list', l.map((x) => [x.id, x.name])); LP.set('lp_list', P.id, true); lpBusy = false; } }, 400); }
@@ -709,9 +722,9 @@
     const rs = recipes(), fcur = P.fx ? P.fx.name : '', fopts = [['', 'Each scene\'s own']].concat(rs.map((r) => [r.name, r.name]));
     if (fcur && !rs.some((r) => r.name === fcur)) fopts.push([fcur, fcur + ' (kept)']);
     LP.options('lp_fx', fopts); LP.set('lp_fx', fcur, true);
-    const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
-    LP.set('lp_res', String(o.res), true); LP.set('lp_aspect', o.aspect, true); LP.set('lp_fps', String(o.fps), true); LP.set('lp_quality', o.quality, true);
-    if (n.rend) n.rend.textContent = 'The whole timeline, ' + mmss(secs) + '. Each experiment is drawn at the full size.';
+    const o = vidOf(), z = vidSize(o);
+    LP.set('lp_res', String(o.res), true); LP.set('lp_aspect', o.aspect, true); LP.set('lp_fps', String(o.fps), true); LP.set('lp_quality', o.quality, true); LP.set('lp_w', z[0], true); LP.set('lp_h', z[1], true);
+    if (n.rend) n.rend.textContent = z[0] + ' \u00d7 ' + z[1] + ', the whole timeline, ' + mmss(secs) + '. Each experiment is drawn at the full size.';
     lpBusy = false;
   }
   // the timeline folds down to its top bar
@@ -955,6 +968,7 @@
     }
   }, true);
   D.body.classList.toggle('mini', MINI);
+  { let q = 0; new ResizeObserver(() => { if (q) return; q = requestAnimationFrame(() => { q = 0; if (P) drawAll(true); }); }).observe($('tl')); }   // the timeline slides (fold, the panels): redraw as its size changes
   // the project's Record and Mute (the timeline's header); the experiment's own Pause plays the project too
   let MUTED = false;
   function toggleRec() { ARM = !ARM; if (!ARM) recStop(); else if (playing && blockI >= 0) recStart(blockI); drawTop(); }
@@ -965,7 +979,7 @@
     const g = song(), has = !!(g && g.has() && g.duration());
     D.body.classList.toggle('song', has);
     if (!g) return;
-    g.follow(pos * spb(), playing);
+    const st = g.follow(pos * spb(), playing); if (playing && st != null) pos = Math.max(0, st / spb());   // while the song plays, the timeline keeps to it (it never jumps the song)
     if (!has) return;
     const cv = $('wave'), lane = $('lane'), wv = g.wave(), d = g.duration();
     const w = Math.min(parseFloat(lane.style.width) || lane.offsetWidth, Math.ceil(d / spb() * ppb)), dpr = Math.min(2, devicePixelRatio || 1);
@@ -1045,15 +1059,17 @@
   /* ------------------------------------------------ menus */
   const menu = $('menu');
   function showMenu(anchor, html, wire) {
-    menu.innerHTML = html; menu.hidden = false;
+    menu.innerHTML = html; menu.classList.toggle('gal', html.startsWith('<div class="galh">')); menu.hidden = false;
     const r = anchor.getBoundingClientRect(), mh = menu.offsetHeight, mw = menu.offsetWidth;
     menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.left)) + 'px'; menu.style.top = Math.max(8, r.top - mh - 6) + 'px';
     wire(menu);
   }
   D.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; }, true);
   function addMenu(anchor) {
-    showMenu(anchor, EXP.map((x) => '<button data-s="' + esc(x.slug) + '">' + esc(x.title.replace(/^Confluence\s+/, '')) + '<small>' + esc((x.tags || []).join(', ')) + '</small></button>').join(''), (m) => {
-      m.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    // a gallery: each experiment's thumbnail, its name and tags (as the gallery page shows them)
+    showMenu(anchor, '<div class="galh">Add a scene</div><div class="galg">' + EXP.map((x) => '<button data-s="' + esc(x.slug) + '"><span class="gi"><img src="../experiments/' + encodeURIComponent(x.slug) + '/thumb.jpg" alt="" loading="lazy" onload="this.classList.add(\'ok\')"></span><b>' +
+      esc(x.title.replace(/^Confluence\s+/, '')) + '</b><small>' + esc((x.tags || []).join(', ')) + '</small></button>').join('') + '</div>', (m) => {
+      m.querySelectorAll('.galg button').forEach((b) => b.addEventListener('click', () => {
         menu.hidden = true; keep();
         const slug = b.dataset.s, n = P.scenes.filter((x) => x.slug === slug).length + 1;
         const s = { id: uid(), name: expTitle(slug) + ' ' + n, slug, bars: 8, tr: 'cut', trb: 2, rate: 0.25, state: null };
@@ -1190,22 +1206,16 @@
      The copies are loaded driven (?render=drive&w&h&look=same&seed): their clocks only move when stepped from here, so
      every cut, strobe step and glitch lands on its frame, and loading a copy just waits (nothing is missed). */
   const RES = [[720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K']];
-  const ASP = [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['21:9', '21:9']];
-  const ASPV = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '21:9': [21, 9] };
-  function renderMenu(anchor) {
-    if (!P.scenes.length) { say('Add a scene first.'); return; }
-    const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
-    const sel = (k, opts) => '<select data-k="' + k + '" class="num" style="width:auto;text-align:left">' + opts.map(([v, t]) => '<option value="' + v + '"' + (String(o[k]) === String(v) ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>';
-    const secs = total() * spb();
-    showMenu(anchor, '<div style="padding:6px 8px;display:grid;grid-template-columns:auto auto;gap:8px 12px;align-items:center">' +
-      '<span class="lab">Size</span>' + sel('res', RES) + '<span class="lab">Aspect</span>' + sel('aspect', ASP) +
-      '<span class="lab">Frames</span>' + sel('fps', [[30, '30 fps'], [60, '60 fps']]) + '<span class="lab">Quality</span>' + sel('quality', [['good', 'Good'], ['high', 'High']]) +
-      '</div><hr><div style="padding:0 8px 6px;color:var(--ink2)">The whole timeline, ' + Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0') + '. Each experiment is drawn at the full size.</div><button data-go="1"><b>Render</b></button>', (m) => {
-      m.querySelectorAll('select').forEach((x) => { x.addEventListener('change', () => { o[x.dataset.k] = /^\d+$/.test(x.value) ? +x.value : x.value; save(); }); x.addEventListener('keydown', (e) => e.stopPropagation()); });
-      m.querySelector('[data-go]').addEventListener('click', () => { menu.hidden = true; renderProject(o).catch((e) => { console.error(e); endRender('The render stopped: ' + (e && e.message || e)); }); });
-    });
+  const ASP = [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']];
+  const ASPV = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '4:3': [4, 3], '21:9': [21, 9] };
+  function vidOf() { return (P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good', w: 1920, h: 1080 }, P.render || {})); }
+  function vidSize(o) {                          // the video's width and height: a shape and its short side, or the size typed in (Custom, Free)
+    const a = ASPV[o.aspect];
+    if (o.res === 'custom' || !a) return [even(+o.w || 1920), even(+o.h || 1080)];
+    const short = +o.res || 1080;
+    return [even(a[0] >= a[1] ? short * a[0] / a[1] : short), even(a[0] >= a[1] ? short : short * a[1] / a[0])];
   }
-  const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+  function even(n) { return Math.max(2, Math.round(n / 2) * 2); }
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const driveOf = (x) => { try { return x.fr.contentWindow.Confluence.render.drive; } catch (e) { return null; } };
   let stopR = false;
@@ -1218,14 +1228,13 @@
   $('rstop').addEventListener('click', () => { stopR = true; });
   async function renderProject(o) {
     keep(); save(true); if (playing) { playing = false; drawTop(); }
-    const a = ASPV[o.aspect] || [16, 9], short = +o.res || 1080;
-    const W_ = even(a[0] >= a[1] ? short * a[0] / a[1] : short), H_ = even(a[0] >= a[1] ? short : short * a[1] / a[0]), fps = +o.fps || 30;
+    const [W_, H_] = vidSize(o), fps = +o.fps || 30;
     INST.forEach((x) => kill(x)); INST.clear(); front(null); setUI(null); shown = null; pend = null; endMorph(); endGlitch();
     RND = { w: W_, h: H_, fps, seed: 1 + Math.floor(Math.random() * 1e6) }; stopR = false;
     $('rendering').hidden = false; rshow('Getting ready…', 0);
     if (!window.Mp4Muxer) await new Promise((res, rej) => { const sc = D.createElement('script'); sc.src = '../kit/lib/mp4-muxer.js'; sc.onload = res; sc.onerror = () => rej(new Error('the video library did not load')); D.head.appendChild(sc); });
     // the encoder (as the Render tab's)
-    const bpp = { good: 0.18, high: 0.35 }[o.quality] || 0.18, bitrate = Math.round(Math.min(W_ * H_ * fps * bpp, 240e6));
+    const bpp = { small: 0.09, good: 0.18, high: 0.35 }[o.quality] || 0.18, bitrate = Math.round(Math.min(W_ * H_ * fps * bpp, 240e6));
     const mbps = Math.ceil(W_ / 16) * Math.ceil(H_ / 16) * fps, tries = [];
     [[0x28, 245760], [0x2a, 522240], [0x32, 589824], [0x33, 983040], [0x34, 2073600], [0x3c, 4177920], [0x3d, 8355840], [0x3e, 16711680]].forEach((l) => { if (l[1] >= mbps) tries.push({ codec: 'avc1.6400' + l[0].toString(16).padStart(2, '0'), mux: 'avc' }); });
     tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });

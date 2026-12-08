@@ -521,7 +521,7 @@ const TABS = [
   ] },
   { id: 'colour', name: 'Colour', groups: [
     { name: 'Palette', rows: [
-      { colors: EMBER.map((value, i) => ({ k: 'c' + i, label: 'Stop ' + (i + 1), value })) },
+      { colors: EMBER.map((value, i) => ({ k: 'c' + i, label: 'Stop ' + (i + 1), value })), palette: { loop: true, presets: [{ name: 'Ember', colors: EMBER }] } },
       { type: 'note', text: 'The eight stops are one loop: the gradient runs 1 → 8 and back into 1. Every shape and the backdrop read from it.' },
     ] },
     { name: 'Gradient', rows: [

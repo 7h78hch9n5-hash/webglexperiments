@@ -2078,7 +2078,7 @@ function camCutKick(kind) {
 }
 const camDirOf = (az, ce) => [Math.sin(az) * Math.cos(ce), Math.sin(ce), Math.cos(az) * Math.cos(ce)];
 const lensK = fov => Math.tan(Math.max(6, Math.min(120, fov)) * Math.PI / 360);
-let camGuard = false, camReady = false;
+var camGuard = false, camReady = false;   // var: a project sets camera keys before this line runs
 /* the Position sliders: typing one moves Orbit, Height and Zoom so the camera stands there, still looking at the target */
 function camFromPos(k, v) {
   if (camGuard || !camReady) return;

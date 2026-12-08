@@ -485,8 +485,7 @@
     return { id: 'render', name: 'Render', groups: [
       { name: 'Canvas', id: 'cfx-canvas', open: true, rows: [
         { type: 'note', text: 'Give the picture a fixed size to work at and to export. It is shown scaled to fit beside the panel.' },
-        { type: 'custom', build: function (el, p) { aspectIcons(el, p); } },
-        { k: 'cfx_aspect', type: 'chips', label: 'Aspect', value: savedSize.aspect || 'window',
+        { k: 'cfx_aspect', type: 'chips', shapes: true, label: 'Aspect', value: savedSize.aspect || 'window',
           options: [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']],
           tip: 'The shape of the picture. Window follows the window as it is; Free lets width and height be anything.' },
         { k: 'cfx_res', type: 'chips', label: 'Resolution', value: savedSize.res || '1080', options: [['1080', '1080p'], ['1440', '1440p'], ['2160', '4K'], ['custom', 'Custom']],
@@ -519,33 +518,7 @@
     ] };
   }
 
-  // Aspect as a row of shapes: each drawn in the knobs' thin line, the chosen one lit. It sets cfx_aspect,
-  // whose own selector row is hidden (it stays in the panel's values, so it is saved, undone and searchable).
-  var ASPECT_ICONS = [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']];
-  function aspectSvg(id) {
-    var r = ASPECTS[id], box = 22, w, h;
-    var svg = function (inner) { return '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'; };
-    if (r) {
-      if (r[0] >= r[1]) { w = box; h = box * r[1] / r[0]; } else { h = box; w = box * r[0] / r[1]; }
-      return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>');
-    }
-    if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
-    return svg('<path d="M4 9V4h5M19 4h5v5M24 19v5h-5M9 24H4v-5"/>');   // free: crop marks
-  }
-  function aspectIcons(el, p) {
-    el.className = 'cfx-aspects';
-    el.setAttribute('role', 'radiogroup'); el.setAttribute('aria-label', 'Aspect');
-    el.innerHTML = ASPECT_ICONS.map(function (a) {
-      return '<button type="button" class="cfx-aspect" data-a="' + a[0] + '" role="radio">' + aspectSvg(a[0]) + '<span>' + a[1] + '</span></button>';
-    }).join('');
-    var draw = function () {
-      var cur = p.values.cfx_aspect;
-      el.querySelectorAll('.cfx-aspect').forEach(function (b) { b.setAttribute('aria-checked', String(b.dataset.a === cur)); });
-    };
-    el.addEventListener('click', function (e) { var b = e.target.closest('.cfx-aspect'); if (b) p.set('cfx_aspect', b.dataset.a); });
-    p.on('change', function (k) { if (k === 'cfx_aspect') draw(); });
-    draw();
-  }
+  // Aspect: the kit draws it as a row of shapes (chips with shapes: true)
 
   var KEY_PICK = 'cfx.take:' + PATH;                    // the picked take survives a render's reload
   var takesEl = null, editsEl = null, noteEl = null, TAKES = [], SELECTED = lsGet(KEY_PICK);
@@ -1078,15 +1051,6 @@
     '.cfx-x{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:2px 6px;border-radius:6px;cursor:pointer}.cfx-x:hover{color:var(--ctl-ink);background:var(--ctl-section)}',
     '.cfx-link{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:4px 8px;text-align:left;cursor:pointer}.cfx-link:hover{color:var(--ctl-ink)}',
     '.cfx-empty{color:var(--ctl-dim);font-size:12px;padding:2px 8px}',
-    '.ctl-panel .ctl-row[data-k="cfx_aspect"]{display:none}',
-    '.ctl-panel .cfx-aspects{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;margin:4px 0 10px}',
-    '.ctl-panel .cfx-aspects .cfx-aspect{appearance:none;-webkit-appearance:none;border:0!important;background:none!important;box-shadow:none!important;height:auto!important;min-height:0!important;',
-    'display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 4px!important;margin:0;border-radius:var(--ctl-r-band,7px);',
-    'color:var(--ctl-dim);font:400 10px/1.2 var(--ctl-font)!important;letter-spacing:0;cursor:pointer;min-width:0;width:auto}',
-    '.ctl-panel .cfx-aspects .cfx-aspect:hover{background:var(--ctl-section)!important}',
-    '.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"]{color:var(--ctl-accent)}.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"] span{color:var(--ctl-ink)}',
-    '.ctl-panel .cfx-aspects .cfx-aspect:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:-2px}',
-    '.ctl-panel .cfx-aspects .cfx-aspect span{white-space:nowrap;color:var(--ctl-dim)}',
     '.cfx-msg{min-height:1em}',
     '.ctl-bar button.ctl-bicon.cfx-recording{width:auto;padding:0 9px 0 6px;gap:5px}',
     '.ctl-bar button.cfx-recording svg circle{animation:cfx-pulse 1s ease-in-out infinite}',
@@ -1127,6 +1091,7 @@
     sim: function (on) { if (SIM) SIM(on); },
     // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
     bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
+    canvas: function () { return mainCanvas || findCanvas(); },   // the page's main canvas (sizeGuide draws over it)
     dockW: function () { return dockW(); },                // [project] the page's simulation runs (true) or stops
     rec: {
       start: function () {

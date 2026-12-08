@@ -33,7 +33,7 @@
   /* [quiet] 2026-12-07: dials on the shared tabs (Sound, Rhythm, Datamosh, Grid, the glitch families, Tracker, Render), as Voids II
      draws its own: the main amounts as circles (c), times as tilting lines (l), counts as their number (v). Added to every page's quiet.hero. */
   var KIT_LOOKS = {
-    c: 'snd_vol snd_vel snd_k_thr snd_s_thr snd_h_thr snd_gain gx_chspeed gx_glbreak gx_glamt gx_glkicktail gx_glhold gx_glint ' +
+    c: 'snd_vel snd_k_thr snd_s_thr snd_h_thr snd_gain gx_chspeed gx_glbreak gx_glamt gx_glkicktail gx_glhold gx_glint ' +
       'gx_dmfade gx_dmamt gx_dmgain gx_gramt gx_grgap gx_slshare gx_sldx gx_sldy gx_slsq gx_slsmear gx_slblur gx_sldrift gx_sltravel gx_slslide ' +
       'gx_grshx gx_grshy gx_grsqueeze gx_grrshift gx_grrscale gx_grempty gx_grwlen gx_grwshift gx_grwsq gx_grwsize gx_grscspeed gx_grswamt gx_grswn gx_grswspeed gx_grbamt ' +
       'gx_glrw gx_glrh gx_glcd gx_glpl gx_glpt gx_glxs gx_glxa gx_gljit gx_gledge gx_glsplit gx_glshift gx_glcrush gx_glneg ' +
@@ -144,18 +144,21 @@
       if (!g) return;
       if (!ui) {
         ui = document.createElement('div'); ui.setAttribute('aria-hidden', 'true');
-        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
+        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;overflow:hidden;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
         ui.innerHTML = '<div style="' + ring('solid') + '"></div><div style="' + ring('dashed') + '"></div><div style="' + lab + '"></div><div style="' + lab + '"></div>';
         document.body.appendChild(ui);
       }
       // over the picture: the main canvas as it shows on screen (scaled, when the Render tab gives it a fixed size)
       var cv = null, area = 0;
-      document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
-      var r = cv ? cv.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      try { cv = C.render && C.render.canvas && C.render.canvas(); } catch (e) {}   // the page's own canvas, not a full-window overlay
+      if (!cv) document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
+      // the canvas as it really shows (render.js tells the page it fills a window of its own size: that is the scale of fn's numbers)
+      var r = cv ? Element.prototype.getBoundingClientRect.call(cv) : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      var pw = cv ? cv.getBoundingClientRect().width : 0;
       var w = r.width, h = r.height, wide = document.documentElement.clientWidth >= 820, pr = panel.element.getBoundingClientRect();
       if (wide && panel.isOpen() && pr.left > r.left + 240 && pr.left < r.left + r.width) w = pr.left - r.left;   // what the panel leaves
       if (!wide) h = h * 0.42;                                                                                   // above the sheet on a phone
-      var k = r.width / Math.max(1, window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
+      var k = r.width / Math.max(1, pw && pw !== r.width ? pw : window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
       ui.style.left = r.left + 'px'; ui.style.top = r.top + 'px'; ui.style.width = w + 'px'; ui.style.height = h + 'px';
       c[0].style.width = c[0].style.height = Math.max(2, hi * 2) + 'px';
       c[1].style.width = c[1].style.height = Math.max(2, lo * 2) + 'px';

@@ -130,7 +130,7 @@
     S.want = true;
     if (!connect()) return;
     S.ctx.resume().catch(() => {});
-    S.el.play().then(() => { S.blocked = false; ui(); }, () => { S.blocked = true; ui(); });   // blocked: the next click or key starts it
+    S.el.play().then(() => { S.blocked = false; ui(); }, (e) => { if (e && e.name === 'AbortError') return; S.blocked = true; ui(); });   // blocked: the next click or key starts it (a pause before it started is not a block)
   }
   /* any click or key on the page counts as permission to play: start a blocked sound then */
   ['pointerdown', 'keydown'].forEach((ev) => W.addEventListener(ev, () => {
@@ -138,7 +138,12 @@
     if (S.blocked && S.want && S.el && !playing() && !isPaused()) play();
   }, true));
   function stop() { if (S.want) storeOn(false); S.want = false; S.blocked = false; if (S.el) S.el.pause(); ui(); }
-  function seek(f) { if (S.el && isFinite(S.el.duration)) { S.el.currentTime = Math.max(0, Math.min(1, f)) * S.el.duration; S.at = -1; ui(); } }
+  function seek(f) {
+    if (!(S.el && isFinite(S.el.duration))) return;
+    const t = Math.max(0, Math.min(1, f)) * S.el.duration;
+    if (HOST && C.sound && typeof C.sound.onseek === 'function') { try { C.sound.onseek(t); } catch (e) {} }   // [project] the song follows the timeline: move that
+    S.el.currentTime = t; S.at = -1; ui();
+  }
   function toggle() { if (playing()) stop(); else play(); }
   function pick() {
     if (S.pick) S.pick.remove();
@@ -153,7 +158,7 @@
   function take(f, start) {
     if (!f || !/^audio\//.test(f.type || '') && !/\.(mp3|wav|ogg|m4a|aac|flac|aiff?|webm)$/i.test(f.name || '')) return false;
     S.bad = ''; attach(f); store(f);
-    if (start) play();
+    if (start && !HOST) play();                         // [project] the song waits for the project's play
     return true;
   }
   function remove() {
@@ -337,9 +342,9 @@
     S.ui = () => {
       name.textContent = RENDERING ? 'Rendering: the levels and hits come from the take.'
         : !S.name && S.bad ? S.bad + ' isn\u2019t a sound file this browser can play. Try an mp3, wav or m4a.'
-        : !S.name ? 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.'
+        : !S.name ? (HOST ? 'No song yet. Drop one anywhere on the page, or Load file. It plays with the project, from its start.' : 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.')
         : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
-        : S.name + (playing() ? ', playing' : ', stopped');
+        : S.name + (playing() ? ', playing' : HOST ? ', plays with the project' : ', stopped');
       pb.textContent = playing() ? 'Stop' : 'Play'; pb.disabled = !S.name || RENDERING; del.disabled = !S.name;
       S.drawScrub();
     };
@@ -522,14 +527,33 @@
     P = panel.values;
     C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop,
       // [project] the project page: the song follows the timeline (t seconds; on: playing), Mute, the waveform for the timeline
+      /* The song is the clock while it plays. A hitched frame (the timeline caps a frame at 0.1 s) used to leave the timeline
+         behind, and the song was jumped back to it every few seconds: that was the choppy sound. Now the song is only moved
+         when the playhead itself jumps (a click on the ruler, a restart: t moved unlike a frame's step); otherwise the drift
+         is returned as where the timeline should be (eased 15% a frame, at once when far off), and the caller follows the
+         song. Returns null when there is nothing to follow. */
       follow(t, on) {
-        if (!S.el) return; S.want = !!on;
-        if (!on) { if (playing()) S.el.pause(); return; }
-        if (!connect()) return;
-        const d = S.el.duration; if (isFinite(d) && t >= d) { if (playing()) S.el.pause(); return; }
-        if (Math.abs(S.el.currentTime - t) > 0.12) { S.el.currentTime = Math.max(0, t); S.at = -1; }
-        if (!playing()) { S.ctx.resume().catch(() => {}); S.el.play().then(() => { S.blocked = false; }, () => { S.blocked = true; }); }
+        if (!S.el) return null;
+        const lastT = S.flT; S.flT = null;
+        if (!on) { S.want = false; if (playing()) S.el.pause(); return null; }
+        if (!connect()) return null;
+        const d = S.el.duration;
+        if (isFinite(d) && t >= d - 0.02) { S.want = false; if (playing()) S.el.pause(); return null; }   // past its end: silent (want off, or the frame loop would start it again)
+        S.want = true;
+        const cur = S.el.currentTime, off = t - cur;
+        if (!playing()) {
+          if (Math.abs(off) > 0.03) { S.el.currentTime = Math.max(0, t); S.at = -1; }
+          S.ctx.resume().catch(() => {}); S.el.play().then(() => { if (S.blocked) { S.blocked = false; ui(); } }, (e) => { if (e && e.name === 'AbortError') return; S.blocked = true; ui(); });
+          return null;
+        }
+        const jumped = lastT == null || t - lastT < -0.05 || t - lastT > 0.25;   // a frame moves the playhead 0.1 s at most
+        if (jumped) { if (Math.abs(off) > 0.03) { S.el.currentTime = Math.max(0, t); S.at = -1; } S.flT = t; return null; }
+        if (S.el.seeking || S.el.readyState < 3) { S.flT = t; return null; }
+        const st = Math.abs(off) > 0.35 ? cur : Math.abs(off) > 0.005 ? t - off * 0.15 : t;
+        S.flT = st;
+        return st === t ? null : st;
       },
+      onseek: null,                                      // [project] the host sets it: the scrub bar moves the timeline (seconds)
       time: () => (S.el ? S.el.currentTime : 0), duration: () => (S.el && isFinite(S.el.duration) ? S.el.duration : 0), has: () => !!S.el,
       wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer };
     const tick = panel.tick;
@@ -558,6 +582,7 @@
       const first = ts !== prevT;                        // many callbacks share a frame: listen once a frame
       const dt = prevT && first ? Math.min(0.1, Math.max(0, (ts - prevT) / 1000)) : first ? 1 / 60 : 0;
       if (first) prevT = ts;
+      if (HOST && first) lastDt = dt || 1 / 60;         // [project] the host has no experiment ticking the panel: its views draw every frame
       if (P && first) {
         try {
           clock += dt;
@@ -570,7 +595,7 @@
       }
       ticked = false;
       const r = cb(ts);
-      if (ticked) { ticked = false; try { if (S.drawMeter) S.drawMeter(lastDt); if (S.drawSpec) S.drawSpec(lastDt); if (S.drawScrub) S.drawScrub(); } catch (e) { console.error(e); } }
+      if (ticked || (HOST && first && P)) { ticked = false; try { if (S.drawMeter) S.drawMeter(lastDt); if (S.drawSpec) S.drawSpec(lastDt); if (S.drawScrub) S.drawScrub(); } catch (e) { console.error(e); } }
       return r;
     });
   };

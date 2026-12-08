@@ -160,6 +160,13 @@ The README explains the project for humans; this file is the working context.
     over the whole picture by FS_LAY / layPass from LAY {rainbow, flip: level, look, seed}, set in chainTick by their own Plays
     (Always/Steps/Hits); they play even with Glitch's switch off. Flip picks one lit look (crush/neg/blue/black/white) per step or hit
     (Always: per Always changes); below level 1 it flips blocks (a sixth of the short side), at full the whole picture.
+    Glow layer (2026-12-08): 'lglow' in LAYERS (LAYK glow, LAY.glow), a bloom over the picture so far (gwPass: threshold with a soft knee
+    + firefly weighting at half size, 6 more dual-Kawase halvings, summed back up with weights round log2(Radius), added × Amount × Tint;
+    RGBA16F where EXT_color_buffer_float allows). chainAll appends it LAST (on top of everything, tracker included) until dragged; Off by
+    default; switching it on = Always at Full (lv 3); New recipe leaves it as it was. Keys gx_gwamt (Amount), gx_gwrad (Radius px, × PR),
+    gx_gwthr (Threshold), gx_gwknee (Softness), gx_gwtint (Tint, white = own colours). Chain pages: its own tab 'cfx-glow' (Glow, after
+    the families); no chain: a Glow group at the end of the Glitch tab with gx_gwon, drawn after everything (even the tracker blur).
+    Checked on Gradient, Plasma Drift (+ v2 without chain), Spectrogram, a 1 s MP4 render (Chrome); not Safari.
     Kit bug seen (not fixed upstream yet): in a qs-few choice row a picked option after the first keeps a grey dot; the chain
     views override it for themselves only.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
@@ -234,6 +241,15 @@ The README explains the project for humans; this file is the working context.
     always open, the line between groups as separator (the project's left panel, the project's Sound tab).
     A choice that is a scale (3+ options, numeric values going up, names like ¼ beat/Bar, Low/Mid/High, 2×, 16 px, 520k)
     is drawn as the slider row with a square per step, lit up to the chosen one (makeSteps); `steps: true/false` on the row forces it either way.
+  - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project], still to sync into the design system):
+    a dial alone in its section (between two section lines) is drawn as a slider (shape(), counted by data-hsec);
+    chips rows take `seg: true` (the segmented picker, qs-seg), `list: true` (drawn as the preset list, for projects) and
+    `shapes: true` (picture shapes '16:9'… 'window' 'free' as icons: the Render tab's Aspect and the project's video);
+    pop-ups (qpop: the bar's Canvas…) get the quiet look, their choices as segmented pickers; the fold button (all open /
+    closed / one) moved from the rail to the panel's top right (qs-top); the rail has a line on both long sides; preset lists
+    are 28 px a line; a colours row with `palette: { loop, presets }` (Gradient) shows preset gradient bars (the page's, the kit's
+    PAL_KIT, yours in localStorage 'cfx-palettes': Save palette, Shuffle), the gradient as a strip and the swatches in one row.
+    render.js: C.render.canvas() = the main canvas (sizeGuide draws over its real on-screen rect and is clipped to it).
   - Bar items (design system, 2026-11-30): `on: () => bool` makes an on/off switch; `group: 'Group'`,
     `'Group › Section'` or `'Tab › Group'` is what a right-click opens by the bar (else a group or section named like,
     or near, the label); `pop: 'Group'` + an icon opens that group on click (the Render tab's Canvas uses it);
@@ -316,6 +332,12 @@ The README explains the project for humans; this file is the working context.
   per option) or colours; pads (gx:down..up), pointer (down..up) and keys (keydown..keyup) as one bar per gesture. Drag points
   (Shift: ¼ beat), double-click adds, Alt-click deletes, box-select, Cmd/Ctrl-drag draws (1/16 beat points, the old value restored
   after), Delete, arrows nudge, Cmd/Ctrl-Z (the project's history), × clears a row. Song hits (snd*) are no longer recorded.
+  2026-12-08: the Render tab = kit rows only (lp_aspect shapes incl. 4:3 and Free, lp_res seg incl. 720p and Custom, lp_w/lp_h when
+  Custom or Free, lp_fps 24/30/60 and lp_quality Small file/Good/High as seg); vidOf()/vidSize(). The project list is a list: true row.
+  + Scene opens a gallery of thumbnails (.menu.gal). The timeline's height and left edge animate (@property --tl/--lp); --rp is
+  measured each frame from where the copy's panel and rail really are (placeRight), so it follows the panel as it slides. The left
+  panel's rail is pinned at left: 100% (widening grows it to the right). The song is the clock while it plays (audio.js follow
+  returns the time, songFollow takes it), its scrub bar moves the playhead when stopped (C.sound.onseek).
   Still to build: project-level Macros/Events, a song during MP4 render, Safari checks.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
