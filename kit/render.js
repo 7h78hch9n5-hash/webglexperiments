@@ -46,6 +46,16 @@
   var SIM = null;                                          // [project] the page's own pause: SIM(true) runs, SIM(false) stops
   var MUTE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';   // inside a project (project/): it reads each frame, or drives the clock
   var DRIVE = RENDER === 'drive';                        // a project's render: the project steps this page's virtual clock
+  /* [gallery] rendering: every WebGL canvas keeps what it drew until it draws again. Otherwise the browser may show it and wipe it
+     between the frame and the moment the frame is copied into the video (a project's render waits for the GPU in between), and the
+     glitch overlay, which has no transparency, then comes out as a black frame over everything (seen: every other frame black at 4K). */
+  if (RENDER && W.HTMLCanvasElement) {
+    var realGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+      if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+      return realGetContext.call(this, type, attrs);
+    };
+  }
   var PATH = location.pathname.replace(/index\.html$/, '');
   var KEY_SIZE = 'cfx.size:' + PATH, KEY_EDITS = 'cfx.edits:' + PATH;
   var lsGet = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
