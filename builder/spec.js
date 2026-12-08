@@ -9,7 +9,7 @@
               `format` (a string), used until someone sets a unit. `look` is how the quiet panel draws it:
               none (a name and a short bar), 'circle' (a circle that grows), 'line' (a line that tilts) or
               'number' (the number itself, large); these become the kit's quiet.hero / line / value.
-     choice   { k, type: 'chips', label, options: [[value, name]], value, steps }   On/Off or Yes/No draws a switch. A scale
+     choice   { k, type: 'chips', label, options: [[value, name]], value, steps, seg | shapes | list }  (seg: a segmented picker; shapes: picture shapes; list: a list)   On/Off or Yes/No draws a switch. A scale
               (numbers going up named like ¼ beat … Bar, Low … High) is drawn as a row of squares, one per step; steps: true or false forces it
      colours  { type: 'color', colors: [{ k, label, value }] }
      text     { type: 'text', k, label, value }
@@ -17,7 +17,7 @@
      buttons  { type: 'buttons', buttons: [{ label, does }] }   `does` says in words what it should do
      custom   { type: 'custom', label }    a block the page draws itself; kept as it is
    Tabs are { id, name, tint, groups }: tint is the tab's colour (its group dots and LFOs); without one the
-   kit gives each tab a pastel in turn. Groups are { name, open, rows } or { builtIn: 'lfo' | 'triggers' | 'views' }. Bar items are
+   kit gives each tab a pastel in turn. Groups are { name, open, flat, rows } or { builtIn: 'lfo' | 'triggers' | 'views' }. Bar items are
    { id, label, key, icon, switch, group } or '|'. Anything can carry `note` (a request for Claude),
    and things made in the builder carry `new: true`. Keys that start with _ are the builder's own and
    are left out of what it saves.
@@ -98,6 +98,7 @@
         o.options = (r.options || []).filter((p) => Array.isArray(p)).map((p) => [String(p[0]), String(p[1] == null ? p[0] : p[1])]);
         if (!o.options.length) o.options = [['a', 'A']];
         if (!o.options.some((p) => p[0] === String(r.value))) o.value = o.options[0][0];
+        ['seg', 'shapes', 'list'].forEach((f) => { if (r[f]) o[f] = true; });
       }
       if (kind === 'color') { o.type = 'color'; o.colors = (r.colors || [{ k: r.k, label: r.label, value: r.value }]).map((c) => ({ k: c.k, label: c.label, value: c.value || '#888888' })); delete o.k; delete o.label; delete o.value; }
       if (kind === 'buttons') o.buttons = (r.buttons || [r]).map((b) => ({ label: b.label || 'Button', onClick: () => hooks.button && hooks.button(b) }));
@@ -107,7 +108,7 @@
     };
     const tabs = (spec.tabs || []).map((t) => ({
       id: t.id, name: t.name,
-      groups: (t.groups || []).map((g) => g.builtIn ? { builtIn: g.builtIn } : { name: g.name || 'Group', open: !!g.open, rows: (g.rows || []).map(row) }),
+      groups: (t.groups || []).map((g) => g.builtIn ? { builtIn: g.builtIn } : Object.assign({ name: g.name || 'Group', open: !!g.open, rows: (g.rows || []).map(row) }, g.flat ? { flat: true } : {})),
     }));
     const bar = (spec.bar || []).map((b) => {
       if (b === '|' || (b && b.sep)) return '|';

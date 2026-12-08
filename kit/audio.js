@@ -302,12 +302,15 @@
   };
   function fileRow(d) {
     d.className = 'snd-file';
-    d.innerHTML = '<div class="ctl-note snd-name"></div>' +
+    // the file's name; once there is one, a bin on hover removes it (Load file and Remove are then gone: drop another file to replace it)
+    d.innerHTML = '<div class="ctl-note snd-nrow" style="display:flex;align-items:flex-start;gap:6px"><span class="snd-name" style="flex:1;min-width:0"></span>' +
+      '<button type="button" class="snd-x" title="Remove the file" aria-label="Remove the file"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></div>' +
       '<div class="snd-scrub" style="position:relative;margin:2px 0 4px;touch-action:none;cursor:pointer">' +
       '<canvas style="display:block;width:100%;height:34px"></canvas>' +
       '<div class="snd-time" style="display:flex;justify-content:space-between;font-size:10.5px;opacity:.6;font-variant-numeric:tabular-nums;margin-top:3px"><span></span><span></span></div></div>' +
       '<div class="ctl-btns"><button class="snd-load">Load file</button><button class="snd-play">Play</button><button class="snd-del">Remove</button></div>';
-    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del');
+    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del'), bx = d.querySelector('.snd-x'), lb = d.querySelector('.snd-load'), btns = lb.parentNode;
+    bx.addEventListener('click', remove);
     const scrub = d.querySelector('.snd-scrub'), cv = scrub.querySelector('canvas'), tm = scrub.querySelectorAll('.snd-time span');
     d.querySelector('.snd-load').addEventListener('click', pick);
     pb.addEventListener('click', toggle);
@@ -346,6 +349,8 @@
         : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
         : S.name + (playing() ? ', playing' : HOST ? ', plays with the project' : ', stopped');
       pb.textContent = playing() ? 'Stop' : 'Play'; pb.disabled = !S.name || RENDERING; del.disabled = !S.name;
+      const has = !!S.name && !RENDERING; lb.style.display = del.style.display = has ? 'none' : ''; bx.style.display = has ? '' : 'none';
+      btns.style.display = has && getComputedStyle(pb).display === 'none' ? 'none' : '';
       S.drawScrub();
     };
     S.ui();

@@ -32,7 +32,7 @@
   /* ------------------------------------------------ projects in this browser */
   const all = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
   const putAll = (l) => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch (e) { say('This browser could not keep the project. Export it as a file.'); } };
-  const fresh = (name) => ({ id: uid(), name: name || 'Untitled project', tempo: 120, scenes: [], gl: null, made: Date.now(), edited: Date.now() });
+  const fresh = (name) => ({ id: uid(), name: name || 'Untitled project', tempo: 120, scenes: [], gl: null, made: Date.now(), edited: Date.now(), songFit: '' });
   const recipes = () => { try { const r = JSON.parse(localStorage.getItem(RKEY) || '[]'); return Array.isArray(r) ? r.filter((x) => x && x.name && x.v) : []; } catch (e) { return []; } };
   let P = null, saveT = 0;
   function save(now) {
@@ -104,7 +104,7 @@
     const wait = () => {
       if (INST.get(slug) !== x) return;
       const p = panelOf(x);
-      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); if (!RND) { p.on('change', (k) => { if (!shaping && x === UI && /^cfx_(aspect|res|w|h)$/.test(k)) shapeFrom(x); }); shapeTo(x); } if (!RND) { try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} muteCopy(x); } if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
+      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); macTo(x); if (!RND) { p.on('change', (k, v) => { if (!shaping && x === UI && /^cfx_(aspect|res|w|h)$/.test(k)) shapeFrom(x); const m = /^__mac([1-8])$/.exec(k); if (m) macTurn(+m[1], v, x); }); p.on('macros', (l) => macFrom(x, l)); shapeTo(x); } if (!RND) { try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} muteCopy(x); } if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
       if (performance.now() - t0 < 30000) setTimeout(wait, 60);
     };
     fr.onload = () => setTimeout(wait, 30);
@@ -133,6 +133,56 @@
     try { Object.keys(want).forEach((k) => { if (String(p.values[k]) !== String(want[k])) qset(x, p, k, want[k]); }); } catch (e) {}
     shaping = false;
   }
+  /* the project's macros (left panel › Macro): P.macros [{ slot, name, maps: { slug: [{ k, from, to }] } }], P.macv { slot: 0..1 }.
+     Each experiment keeps its own knobs in a macro (right-click a knob in its panel: the kit's own menu), the project keeps the
+     names and where each macro is turned; turning one turns it in every experiment */
+  let macBusy = false;
+  const macList = () => (P.macros = Array.isArray(P.macros) ? P.macros : []);
+  const macFor = (slug) => macList().map((m) => ({ slot: m.slot, name: m.name, maps: clone((m.maps && m.maps[slug]) || []) }));
+  function macTo(x) {
+    const p = panelOf(x); if (!p || !p.setMacros) return;
+    macBusy = true;
+    try { p.setMacros(macFor(x.slug)); macList().forEach((m) => { const k = '__mac' + m.slot, v = +((P.macv || {})[m.slot] || 0); if (k in p.values && +p.values[k] !== v) qset(x, p, k, v); }); } catch (e) {}
+    macBusy = false;
+  }
+  function macFrom(x, list) {                     // a knob put in or taken out of a macro in an experiment's panel
+    if (macBusy || !P) return;
+    (list || []).forEach((m) => { let pm = macList().find((q) => q.slot === m.slot);
+      if (!pm) { pm = { slot: m.slot, name: m.name, maps: {} }; macList().push(pm); macList().sort((a, b) => a.slot - b.slot); }
+      pm.maps = pm.maps || {}; pm.maps[x.slug] = clone(m.maps || []); });
+    save(); INST.forEach((y) => { if (y !== x && y.ready) macTo(y); }); drawMacros();
+  }
+  function macTurn(slot, v, from) {               // turned in an experiment (its floating Macros) or in the left panel
+    if (macBusy || !P) return;
+    P.macv = P.macv || {}; if (P.macv[slot] === v) return; P.macv[slot] = v;
+    macBusy = true;
+    INST.forEach((y) => { if (y === from || !y.ready) return; const p = panelOf(y); const k = '__mac' + slot; if (p && k in p.values && +p.values[k] !== v) qset(y, p, k, v); });
+    if (LP && from) LP.set('lp_mac' + slot, v, true);
+    macBusy = false; saveSoonMac();
+  }
+  let macT = 0; const saveSoonMac = () => { clearTimeout(macT); macT = setTimeout(save, 600); };
+  function macAct(a, slot) {
+    if (a === 'new') { let s = 1; while (macList().some((m) => m.slot === s)) s++; if (s > 8) { say('Eight macros at most.'); return; }
+      macList().push({ slot: s, name: 'Macro ' + s, maps: {} }); macList().sort((q, r) => q.slot - r.slot); }
+    else if (a === 'ren') { const m = macList().find((q) => q.slot === +slot); if (!m) return; const n = prompt('Name of the macro', m.name); if (n == null || !n.trim()) return; m.name = n.trim().slice(0, 30); }
+    else if (a === 'del') { const m = macList().find((q) => q.slot === +slot); if (!m || !confirm('Delete “' + m.name + '”? The knobs in it stay where they are.')) return; P.macros = macList().filter((q) => q !== m); if (P.macv) delete P.macv[m.slot]; }
+    save(); INST.forEach((y) => { if (y.ready) macTo(y); }); drawMacros();
+  }
+  function openMacros(slot) { if (!LP) return; LP.show(); LP.showTab('macro'); }
+  function drawMacros() {
+    if (!LP || !P) return;
+    lpBusy = true;
+    const l = macList(), names = (sl) => { const out = []; const m = l.find((q) => q.slot === sl); if (!m) return '';
+      Object.keys(m.maps || {}).forEach((slug) => { const ks = m.maps[slug] || []; if (!ks.length) return;
+        const x = INST.get ? INST.get(slug) : null, p = x && x.ready ? panelOf(x) : null;
+        out.push(expTitle(slug) + ': ' + ks.map((q) => { const sp = p && p.spec ? p.spec(q.k) : null; return sp ? sp.label : q.k; }).join(', ')); });
+      return out.join('. '); };
+    for (let i = 1; i <= 8; i++) { const m = l.find((q) => q.slot === i); if (m) { LP.label('lp_mac' + i, m.name); LP.set('lp_mac' + i, +((P.macv || {})[i] || 0), true); } }
+    LP.options('lp_maclist', l.length ? l.map((m) => [String(m.slot), m.name, names(m.slot) || 'Nothing in it yet']) : [['', 'No macros yet']]);
+    const n = LPEL && LPEL.querySelector('[data-k="lp_maclist"]'), g = n && n.closest('.ctl-group'), note = g && g.querySelector('.ctl-note');
+    if (note) note.style.whiteSpace = 'pre-line'; if (note) note.textContent = l.length ? l.map((m) => m.name + ' — ' + (names(m.slot) || 'nothing in it yet')).join('\n') : 'A macro is one knob that turns many, across every experiment in the project. Make one here, then right-click any knob in an experiment\'s panel and add it. Each experiment keeps its own knobs in a macro.';
+    LP.refresh(); lpBusy = false;
+  }
   function shapeFrom(x) {
     const p = panelOf(x); if (!p) return; const v = p.values, o = vidOf();
     o.aspect = v.cfx_aspect;
@@ -150,7 +200,7 @@
     const st = sc.state;
     if (!st && p.reset) p.reset();                       // a new scene starts from the experiment's own defaults
     const v = valsOf(sc, x);
-    Object.keys(v).forEach((k) => { if (!/^cfx_/.test(k) && k in p.values && p.values[k] !== v[k]) qset(x, p, k, v[k]); });   // the canvas's shape is the project's (shapeTo)
+    Object.keys(v).forEach((k) => { if (!/^(cfx_|__mac)/.test(k) && k in p.values && p.values[k] !== v[k]) qset(x, p, k, v[k]); });   // the canvas's shape and the macros are the project's (shapeTo, macTo)
     shapeTo(x);
     if (st) {
       const want = st.lfos || {}, have = p.lfos() || {};
@@ -452,7 +502,9 @@
   /* ------------------------------------------------ the timeline */
   let ppb = 8;                                   // pixels per beat
   function layout() {
-    const w = $('track').clientWidth - 2, bars = Math.max(8, total() / 4 + 4);
+    // the timeline is the project: one scene fills it; with more, a little room after the last; the song's whole length shows
+    const w = $('track').clientWidth - 2, g = song(), sb = g && g.has() && g.duration() ? g.duration() / spb() / 4 : 0;
+    const bars = Math.max(P.scenes.length > 1 ? 8 : 1, total() / 4 + (P.scenes.length > 1 ? 4 : 0), sb);
     ppb = Math.max(4, Math.min(28, w / (bars * 4)));
     $('lane').style.width = Math.max(w, (bars * 4) * ppb) + 'px';
   }
@@ -660,25 +712,38 @@
      its hits reach every scene) and Render. */
   let LP = null, LPEL = null; const LV = {};
   const FOLDER = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>';
+  const ICO_DUP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+  const ICO_PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  const ICO_DEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
   const song = () => { const C = window.Confluence; return C && C.sound && C.sound.follow ? C.sound : null; };
   function leftPanel() {
     const C = window.Confluence; if (!C || !C.createPanel || LP) return;
     // the design system's own rows; what they show comes from P (drawLeft), what they change goes back into it (lpChange)
     const projBtn = (label, a, tip) => ({ label, onClick: () => projAct(a), tip });
     LP = C.createPanel({
-      title: 'Project', side: 'left', presets: false, lfo: false, storageKey: 'cfx-project-panel', start: 'open',
+      title: 'Project', side: 'left', presets: false, lfo: false, scenes: false, storageKey: 'cfx-project-panel', start: 'open',
       railNames: { engine: 'Project' }, railIcons: { engine: FOLDER }, isPaused: () => !playing,
       tabs: [
         { id: 'project', name: 'Project', groups: [
           { name: 'Project', flat: true, rows: [
-            { k: 'lp_name', type: 'text', value: '', placeholder: 'Project name', maxLength: 60 },
+            { k: 'lp_name', type: 'text', title: true, value: '', placeholder: 'Project name', maxLength: 60 },
             { type: 'note', text: ' ' },
-            { type: 'buttons', buttons: [projBtn('New', 'new'), projBtn('Duplicate', 'dup'), projBtn('Export', 'exp'), projBtn('Import', 'imp')] },
-            { type: 'buttons', buttons: [projBtn('Delete project', 'del')] },
+            { type: 'buttons', buttons: [projBtn('New', 'new'), projBtn('Export', 'exp'), projBtn('Import', 'imp')] },
           ] },
-          { name: 'Projects', flat: true, rows: [{ type: 'sub', text: 'Projects' }, { k: 'lp_list', type: 'chips', list: true, label: 'Projects', value: '', options: [['', '…']], lfo: false }] },
-          { name: 'Effects', flat: true, rows: [{ k: 'lp_fx', type: 'chips', label: 'Effects', value: '', options: [['', 'Each scene\'s own']], lfo: false,
+          { name: 'Projects', flat: true, rows: [{ type: 'sub', text: 'Projects' }, { k: 'lp_list', type: 'chips', list: true, label: 'Projects', value: '', options: [['', '…']], lfo: false,
+            actions: [{ label: 'Duplicate', icon: ICO_DUP, run: (id) => projAct('dup', id) }, { label: 'Delete', icon: ICO_DEL, run: (id) => projAct('del', id) }] }] },
+          { name: 'Effects', flat: true, rows: [{ k: 'lp_fx', type: 'chips', seg: true, label: 'Effects', value: '', options: [['', 'Each scene\'s own']], lfo: false,
             tip: 'Effects over the whole project: a glitch recipe (its layers, rhythm and settings) laid over every scene, so the look carries across experiments. A scene can keep its own (in the scene bar). Changing those settings in a scene changes them for the project. Recipes are saved in an experiment\'s Layers tab (FX).' }] },
+        ] },
+        { id: 'macro', name: 'Macro', groups: [
+          { name: 'Macros', flat: true, rows: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ k: 'lp_mac' + i, label: 'Macro ' + i, min: 0, max: 1, step: 0.001, value: 0, lfo: false,
+            format: (v) => Math.round(v * 100) + '%', when: () => !!(P && macList().some((m) => m.slot === i)) })).concat([
+            { type: 'buttons', buttons: [{ label: 'New macro', onClick: () => macAct('new') }] },
+          ]) },
+          { name: 'In each macro', flat: true, rows: [{ type: 'sub', text: 'In each macro' },
+            { k: 'lp_maclist', type: 'chips', list: true, label: 'Macros', value: '', options: [['', 'No macros yet']], lfo: false,
+              actions: [{ label: 'Rename', icon: ICO_PEN, run: (v) => v && macAct('ren', v) }, { label: 'Delete', icon: ICO_DEL, run: (v) => v && macAct('del', v) }] },
+            { type: 'note', text: ' ' }] },
         ] },
         { id: 'render', name: 'Render', groups: [{ name: 'Video', rows: [
           { k: 'lp_aspect', type: 'chips', shapes: true, label: 'Aspect', value: '16:9', options: ASP, lfo: false },
@@ -698,7 +763,7 @@
     LPEL.querySelectorAll('.ctl-kline').forEach((n) => { if (n.textContent === 'Keyboard' || n.textContent === 'Settings') { n.style.display = 'none'; if (n.nextElementSibling) n.nextElementSibling.style.display = 'none'; } });
     if (!localStorage.getItem('cfx-lp-seen')) { localStorage.setItem('cfx-lp-seen', '1'); LP.showTab('project'); }
     if (MUTED) { const g = song(); if (g) g.mute(true); }
-    { const sb = LPEL.querySelector('.cs-rb[data-sec="search"]'); if (sb) sb.style.display = 'none'; }   // one search: the experiment's, on the right
+    { const sb = LPEL.querySelector('.cs-rb[data-sec="search"]'); if (sb) sb.hidden = true; }   // one search: the experiment's, on the right
     hookHist();
     drawLeft();
     if (C.sound) C.sound.onseek = (t) => { if (!playing) { showAt(t / spb()); drawHead(); } };   // the song's scrub bar moves the playhead too
@@ -719,6 +784,8 @@
     if (lpBusy || !P) return;
     if (k === 'lp_name') { P.name = String(v).trim().slice(0, 60) || 'Untitled project'; D.title = P.name + ' · Project'; save(); lpNameSync(); return; }
     if (k === 'lp_list') { if (v && v !== P.id) go(v); return; }
+    { const m = /^lp_mac([1-8])$/.exec(k); if (m) { macTurn(+m[1], +v, null); return; } }
+    if (k === 'lp_maclist') return;
     if (k === 'lp_fx') { keep(); const rs = recipes(), r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); drawLeft(); return; }
     const o = vidOf();
     const f = { lp_res: 'res', lp_aspect: 'aspect', lp_fps: 'fps', lp_quality: 'quality', lp_w: 'w', lp_h: 'h' }[k];
@@ -746,6 +813,7 @@
     LP.options('lp_fx', fopts); LP.set('lp_fx', fcur, true);
     const o = vidOf(), z = vidSize(o);
     LP.set('lp_res', String(o.res), true); LP.set('lp_aspect', o.aspect, true); LP.set('lp_fps', String(o.fps), true); LP.set('lp_quality', o.quality, true); LP.set('lp_w', z[0], true); LP.set('lp_h', z[1], true);
+    drawMacros(); lpBusy = true;
     if (n.rend) n.rend.textContent = z[0] + ' \u00d7 ' + z[1] + ', the whole timeline, ' + mmss(secs) + '. Each experiment is drawn at the full size.';
     lpBusy = false;
   }
@@ -997,10 +1065,15 @@
   function toggleMute() { MUTED = !MUTED; INST.forEach((x) => muteCopy(x)); const g = song(); if (g) g.mute(MUTED); }
   /* the project's song (left panel › Sound): it plays along with the timeline from its start, and its waveform lies under the scenes */
   let waveKey = '';
+  const songBars = () => { const g = song(); return g && g.has() && g.duration() ? Math.ceil(g.duration() / spb()) / 4 : 0; };   // whole beats
   function songFollow() {
     const g = song(), has = !!(g && g.has() && g.duration());
     D.body.classList.toggle('song', has);
     if (!g) return;
+    // a new song in a project of one scene: the scene runs the song's length
+    if (has) { const k = (g.name || '') + ':' + g.duration().toFixed(2); if (P.songFit !== k) { const first = P.songFit === undefined; P.songFit = k;
+      if (!first && P.scenes.length === 1) { P.scenes[0].bars = songBars(); P.scenes[0].trb = Math.min(P.scenes[0].trb, P.scenes[0].bars * 4); drawAll(); }
+      save(); } }
     const st = g.follow(pos * spb(), playing); if (playing && st != null) pos = Math.max(0, st / spb());   // while the song plays, the timeline keeps to it (it never jumps the song)
     if (!has) return;
     const cv = $('wave'), lane = $('lane'), wv = g.wave(), d = g.duration();
@@ -1094,21 +1167,23 @@
       m.querySelectorAll('.galg button').forEach((b) => b.addEventListener('click', () => {
         menu.hidden = true; keep();
         const slug = b.dataset.s, n = P.scenes.filter((x) => x.slug === slug).length + 1;
-        const s = { id: uid(), name: expTitle(slug) + ' ' + n, slug, bars: 8, tr: 'cut', trb: 2, rate: 0.25, state: null };
+        // the first scene of a project takes the whole of it: the song's length if there is one, else 16 bars
+        const s = { id: uid(), name: expTitle(slug) + ' ' + n, slug, bars: P.scenes.length ? 8 : songBars() || 16, tr: 'cut', trb: 2, rate: 0.25, state: null };
         const at = sel >= 0 ? sel + 1 : P.scenes.length; P.scenes.splice(at, 0, s); save(); select(at);
         say('Change it in its panel: while stopped, what you change stays with the scene.');
       }));
     });
   }
-  function projAct(a) {                             // New, Duplicate, Export, Import, Delete (left panel › Project)
+  function projAct(a, id) {                         // New, Export, Import (left panel › Project); Duplicate, Delete (icons on a project's line)
     keep(); save(true);
+    const Q = id && id !== P.id ? all().find((x) => x.id === id) : P; if (!Q) return;
     if (a === 'new') { const p = fresh(); putAll([p].concat(all())); go(p.id); }
-        else if (a === 'dup') { const p = clone(P); p.id = uid(); p.name = P.name + ' copy'; putAll([p].concat(all())); go(p.id); }
+        else if (a === 'dup') { const p = clone(Q); p.id = uid(); p.name = Q.name + ' copy'; const l = all(), i = l.findIndex((x) => x.id === Q.id); l.splice(i + 1, 0, p); putAll(l); go(p.id); }
         else if (a === 'exp') { const u = URL.createObjectURL(new Blob([JSON.stringify({ format: 'confluence-project', version: 1, project: P }, null, 1)], { type: 'application/json' })); const x = D.createElement('a'); x.href = u; x.download = P.name.replace(/[^\w\- ]+/g, '') + '.project.json'; x.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
         else if (a === 'imp') { const i = D.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.style.display = 'none'; D.body.appendChild(i);
           i.addEventListener('change', () => { const f = i.files[0]; i.remove(); if (!f) return; f.text().then((t) => { const j = JSON.parse(t), p = j.project || j; if (!p || !Array.isArray(p.scenes)) throw new Error('no'); p.id = uid(); putAll([p].concat(all())); go(p.id); }).catch(() => say('That file is not a project.')); });
           i.click(); }
-        else if (a === 'del') { if (confirm('Delete “' + P.name + '”? This cannot be undone.')) { putAll(all().filter((x) => x.id !== P.id)); go((all()[0] || {}).id || ''); } }
+        else if (a === 'del') { if (confirm('Delete “' + Q.name + '”? This cannot be undone.')) { putAll(all().filter((x) => x.id !== Q.id)); if (Q === P) go((all()[0] || {}).id || ''); else drawLeft(); } }
   }
   addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -1118,7 +1193,7 @@
   /* ------------------------------------------------ history: one for the whole project (left panel › History; Cmd/Ctrl-Z here or in
      any experiment). A step is the project as it was: scenes, their settings, lengths, ways in, automation, tempo, effects. */
   const HIST = []; let hpos = -1, hT = 0, hMute = false, hFold = 0;
-  const snapOf = () => JSON.stringify(Object.assign({}, P, { edited: 0, ui: 0, render: 0 }));
+  const snapOf = () => JSON.stringify(Object.assign({}, P, { edited: 0, ui: 0, render: 0, songFit: 0 }));
   function histNote() { if (hMute || RND || !P) return; clearTimeout(hT); hT = setTimeout(histCommit, 700); }
   function histCommit() {
     clearTimeout(hT); if (!P || RND) return;
@@ -1312,7 +1387,7 @@
     endRender('Saved ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB, made in ' + Math.round((performance.now() - t1) / 1000) + ' s).');
   }
 
-  window.__project = { undo: projUndo, redo: projRedo, history: () => HIST.map((h) => h.label), hpos: () => hpos, togglePlay: () => setPlay(!playing), armed: () => ARM, toggleRec, muted: () => MUTED, toggleMute, get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
+  window.__project = { undo: projUndo, redo: projRedo, history: () => HIST.map((h) => h.label), hpos: () => hpos, togglePlay: () => setPlay(!playing), openMacros, lp: () => LP, armed: () => ARM, toggleRec, muted: () => MUTED, toggleMute, get: () => P, pos: () => pos, playing: () => playing, inst: INST, front: () => FRONT, ui: () => UI, shown: () => shown, setPlay, showAt, select, glitch: () => GL };   // for tests
   fetch('../experiments.json').then((r) => r.json()).then((l) => { EXP = l; }).catch(() => {}).then(() => {
     const q = new URLSearchParams(location.search);
     if (q.has('new')) { const p = fresh(); putAll([p].concat(all())); location.replace('?p=' + p.id); return; }

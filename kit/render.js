@@ -116,11 +116,26 @@
       if (z === 'y' || e.shiftKey) h.redo(); else h.undo();
     }, true);
   }
-  if (PROJECT && !virtual) {
+  /* [gallery] a picture of the page as it is drawn (a preset's thumbnail): taken right after a frame, in the same task, so a
+     WebGL canvas still holds it. grab(w) → Promise<data URL> */
+  var GRABQ = [];
+  function doGrab() {
+    var q = GRABQ; GRABQ = [];
+    try {
+      var ls = C.render.layers(), c = ls[0]; if (!c) throw new Error('no canvas');
+      q.forEach(function (g) {
+        var w = g.w, h = Math.max(2, Math.round(w * c.height / Math.max(1, c.width))), o = D.createElement('canvas'); o.width = w; o.height = h;
+        var x = o.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+        ls.forEach(function (L) { try { x.drawImage(L, 0, 0, w, h); } catch (e) {} });
+        g.ok(o.toDataURL('image/jpeg', 0.8));
+      });
+    } catch (e) { q.forEach(function (g) { g.no(e); }); }
+  }
+  if (!virtual) {
     W.requestAnimationFrame = function (cb) {
       return realRAF(function (ts) {
         var r = cb(ts);
-        if (ticked) { ticked = false; try { if (W.parent !== W && W.parent.__cfxFrame) W.parent.__cfxFrame(W); } catch (e) {} }
+        if (ticked) { ticked = false; if (GRABQ.length) doGrab(); if (PROJECT) { try { if (W.parent !== W && W.parent.__cfxFrame) W.parent.__cfxFrame(W); } catch (e) {} } }
         return r;
       });
     };
@@ -131,6 +146,7 @@
   var dIW = desc(W, 'innerWidth'), dIH = desc(W, 'innerHeight'), dDPR = desc(W, 'devicePixelRatio');
   var realIW = function () { return dIW.get.call(W); }, realIH = function () { return dIH.get.call(W); }, realDPR = function () { return dDPR.get.call(W); };
   var dOW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+  var presetFile = function (n) { return String(n).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'preset'; };
   var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
 
   var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0, bh: 0 };   // bh: [project] the strip at the foot the project's timeline covers   // output pixels, pixel ratio, size the page is told
@@ -426,6 +442,13 @@
       if (!host()) items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });   // in a project the shape is set in the left panel's Render tab
       opt.bar = items;
     }
+    if (host()) {                                          // [project] the project keeps the macros: they are made and turned in its left panel
+      opt.scenesHidden = true;
+      opt.onMacro = function (slot) { var h = host(); if (h && h.openMacros) h.openMacros(slot); };
+    }
+    // [gallery] preset pictures: the page's own are experiments/<slug>/presets/<name>.jpg (npm run preset-thumbs), yours are taken as you save
+    if (!opt.presetThumb) opt.presetThumb = function (name) { return 'presets/' + presetFile(name) + '.jpg'; };
+    if (!opt.snapPreset) opt.snapPreset = function () { return C.render.grab(360); };
     var userChange = opt.onChange;
     opt.onChange = function (k, v, def) {
       if (k.indexOf('cfx_') === 0) { if (panel) onCfx(k, v); return; }
@@ -1092,6 +1115,8 @@
     // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
     bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
     canvas: function () { return mainCanvas || findCanvas(); },
+    grab: function (w) { return new Promise(function (ok, no) { GRABQ.push({ w: w || 360, ok: ok, no: no }); setTimeout(function () { var i = GRABQ.findIndex(function (g) { return g.ok === ok; }); if (i >= 0) { GRABQ.splice(i, 1); no(new Error('no frame')); } }, 3000); }); },
+    presetFile: function (n) { return presetFile(n); },
     // How big one page pixel is on screen while the picture has a fixed size (scaled to fit). Overlays sized in screen
     // pixels (the Tracker) divide by it so they keep their size whatever the canvas; a render uses the preview's value.
     view: function () { var v = +params.get('view'); if (RENDER && v > 0) return v; return SIZE.on && SIZE.s > 0 ? SIZE.s : 1; },   // the page's main canvas (sizeGuide draws over it)

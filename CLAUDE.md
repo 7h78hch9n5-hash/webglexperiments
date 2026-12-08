@@ -344,12 +344,29 @@ The README explains the project for humans; this file is the working context.
   same (shapeTo pushes P.render into copies, shapeFrom takes the UI copy's change back); scene values never carry cfx_ keys.
   One Render: in a copy (?project with a host) render.js passes the Render tab with hidden: true ([project] in bundle.js: HIDE_TAB,
   no rail section, not searched; its cfx_ keys still work for shapeTo) and drops the bar's Canvas item; the left panel has no fold button.
+  2026-12-08d: Macros are the project's (left panel › Macro tab 'macro', its own rail section): P.macros [{slot, name, maps: {slug: [{k, from, to}]}}],
+  P.macv {slot: 0..1}. Copies hide their own Scenes & macros tab (opt.scenesHidden, [project]) but keep the kit's right-click "add to macro"
+  menu and the floating Macros strip; host pushes each copy its slug's maps (panel.setMacros, no event) and listens to 'macros' (macFrom) and
+  __macN changes (macTurn: every copy and the left knob follow). Scene values never carry __mac keys. Ranges are the kit's automatic ones
+  (no range editor in the left panel yet). Left panel: name is a text row with title: true (headline, pencil on hover); the project list
+  carries row actions (Duplicate, Delete icons on hover); Effects is seg; no fold button. A new project's first scene = the song's
+  length (whole beats) or 16 bars; a new song in a one-scene project stretches that scene (P.songFit = song name:duration). The timeline
+  shows exactly the project when it has one scene. Sound tab: once a file is loaded, Load file / Remove are gone, a bin shows on hover by its name.
   Window = the space the picture has here. Pop-ups are placed against the real window (clientWidth/Height), not innerWidth/Height.
   + Scene opens a gallery of thumbnails (.menu.gal). The timeline's height and left edge animate (@property --tl/--lp); --rp is
   measured each frame from where the copy's panel and rail really are (placeRight), so it follows the panel as it slides. The left
   panel's rail is pinned at left: 100% (widening grows it to the right). The song is the clock while it plays (audio.js follow
   returns the time, songFollow takes it), its scrub bar moves the playhead when stopped (C.sound.onseek).
   Still to build: project-level Macros/Events, a song during MP4 render, Safari checks.
+- Kit additions 2026-12-08d (still to sync into the design system): the segmented picker's chosen option takes the section pastel
+  (--qs-tint) with a dark label; the rail's names fade and slide on Wide/Narrow (one layout, no cut-off); chips seg: true works with one
+  option; list rows take `actions` (icons on hover); text rows `title: true`; tabs `hidden: true` (HIDE_TAB); panel.label(k, text),
+  panel.refresh(), panel.setMacros(list), opt.onMacro, opt.scenesHidden. Copy / Paste icons at the panel's top right while in FX or Post:
+  every key of that section's tabs + their LFOs via localStorage 'cfx-clip-fx' / 'cfx-clip-post' (what the other page has is set).
+  Presets as a grid: a button by Built in ('cfx-preset-view', class cs-pgrid); pictures = opt.presetThumb(name) (render.js:
+  presets/<C.render.presetFile(name)>.jpg next to the page) or u.thumb (taken on Save by opt.snapPreset = C.render.grab(360): drawn
+  right after a frame from C.render.layers()). `npm run preset-thumbs` (scripts/preset-thumbs.js, real GPU, visible window) makes the
+  built-in ones: each preset applied in turn, waits 3.5 s (2 s more before the first), 480 px JPEGs; --all, --delay, slugs.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
@@ -360,6 +377,7 @@ The README explains the project for humans; this file is the working context.
   in the preview. Particle Field can't be read in the sandbox (three.js CDN blocked).
   The preview uses the quiet look; a knob's `look` (circle/line/number) and a tab's `tint` become createPanel's
   quiet.hero/line/value and quiet.tint (spec.js toKit), and reading a page brings them back (builder.js fromKit).
+  Since 2026-12-08d a choice's Shows as also offers Tabs / Shapes / List (seg, shapes, list) and a group can be flat (no heading).
 - Follow the design system's rules when writing controls (its README and `building.md`):
   knobs with units, short plain-word labels, actions on the floating bar,
   `panel.trigger()` for scene events, a `camera` option for 3D scenes, no emoji.

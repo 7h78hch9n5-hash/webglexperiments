@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ca5f8002e6). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build d8040b6e30). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1692,3 +1692,62 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-pane[data-off] { display: none !important; }
 .ctl-panel .ctl-tab[hidden] { display: none !important; }
 .ctl-panel.qs .qs-top .qs-fold[hidden] { display: none !important; }   /* [project] */
+/* [quiet] 2026-12-08d: the segmented picker's chosen option takes the section's pastel, its label dark */
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"], .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"] {
+  background: var(--qs-tint, color-mix(in srgb, var(--th-ink) 16%, transparent)) !important; color: #17181a !important; font-weight: 500; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph[aria-checked="true"] { color: #17181a !important; }
+/* [quiet] 2026-12-08d: going wide or narrow, the rail's names fade and slide instead of being cut: every rail button keeps
+   one layout (icon at the same spot, name after it), only the width and the names' opacity move */
+@media (min-width: 820px) {
+  .ctl-panel .cs-rail { align-items: flex-start !important; }
+  .ctl-panel .cs-rail .cs-rb:not([hidden]) { display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 11.5px !important;
+    overflow: hidden; transition: width .18s ease, background-color .12s; }
+  .ctl-panel .cs-rail .cs-rb.cs-tool:not([hidden]) { padding: 0 12px !important; }
+  .ctl-panel .cs-rail .cs-rb svg { flex: none; }
+  .ctl-panel .cs-rail .cs-rl { display: block !important; flex: none; white-space: nowrap; font-size: 12.5px; font-weight: 500; letter-spacing: 0;
+    opacity: 0; transform: translateX(-4px); transition: opacity .1s ease, transform .18s ease; pointer-events: none; }
+  .ctl-panel .cs-rail .cs-rb.cs-tool .cs-rl { font-size: 12px; font-weight: 400; }
+  .ctl-panel.cs-wide .cs-rail .cs-rl { opacity: 1; transform: none; transition: opacity .16s ease .06s, transform .18s ease; }
+}
+/* [project] 2026-12-08d: a list's line with small icons at its right (shown on hover) */
+.ctl-panel .ctl-lrow { position: relative; display: flex; align-items: center; gap: 2px; }
+.ctl-panel .ctl-lrow .ctl-pitem { flex: 1; min-width: 0; }
+.ctl-panel .ctl-lact { all: unset; box-sizing: border-box; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px;
+  color: var(--th-dim, #8d9195); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ctl-panel .ctl-lact svg { width: 14px; height: 14px; display: block; }
+.ctl-panel .ctl-lrow:hover .ctl-lact, .ctl-panel .ctl-lact:focus-visible { opacity: 1; }
+.ctl-panel .ctl-lact:hover { color: var(--th-ink, #e9eaeb); background: color-mix(in srgb, var(--th-ink, #fff) 8%, transparent); }
+/* [project] 2026-12-08d: a text row with title: true is a headline; the pencil shows on hover */
+.ctl-panel .ctl-row.ctl-ttl { position: relative; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.ctl-panel .ctl-row.ctl-ttl .ctl-field { flex: 1 1 auto !important; min-width: 0; height: auto; padding: 2px 0; margin: 0; border: 0 !important; border-bottom: 1px solid transparent !important;
+  border-radius: 0; background: transparent !important; box-shadow: none !important; font-size: 19px; font-weight: 500; letter-spacing: -.01em; color: var(--th-ink, #e9eaeb);
+  text-overflow: ellipsis; outline: none; }
+.ctl-panel .ctl-row.ctl-ttl .ctl-field:focus { border-bottom-color: color-mix(in srgb, var(--th-ink, #fff) 30%, transparent) !important; }
+.ctl-panel .ctl-ttlpen { all: unset; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--th-dim, #8d9195); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ctl-panel .ctl-row.ctl-ttl:hover .ctl-ttlpen, .ctl-panel .ctl-ttlpen:focus-visible { opacity: 1; }
+.ctl-panel .ctl-row.ctl-ttl .ctl-field:focus ~ .ctl-ttlpen { opacity: 0; }
+.ctl-panel .ctl-ttlpen:hover { color: var(--th-ink, #e9eaeb); }
+/* [gallery] 2026-12-08d: the Sound tab's file name with a bin on hover (audio.js) */
+.ctl-panel .snd-x { all: unset; flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-top: -2px; border-radius: 5px; color: var(--th-dim, #8d9195); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ctl-panel .snd-nrow:hover .snd-x, .ctl-panel .snd-x:focus-visible { opacity: 1; }
+.ctl-panel .snd-x:hover { color: var(--th-ink, #e9eaeb); background: color-mix(in srgb, var(--th-ink, #fff) 8%, transparent); }
+.ctl-panel.qs .qs-top .qs-clip[disabled] { opacity: .3; cursor: default; background: none; }   /* [project] */
+/* [project] 2026-12-08d: presets as a grid of pictures (the grid button by Built in) */
+.ctl-panel .ctl-pthumb { display: none; }
+.ctl-panel .ctl-pview { all: unset; display: grid; place-items: center; width: 24px; height: 24px; margin-left: 6px; border-radius: 5px; color: var(--th-dim, #8d9195); cursor: pointer; }
+.ctl-panel .ctl-pview:hover { color: var(--th-ink, #e9eaeb); background: color-mix(in srgb, var(--th-ink, #fff) 8%, transparent); }
+.ctl-panel .ctl-kline-nav { display: flex; align-items: center; }
+.ctl-panel .ctl-kline-nav > span:first-child { flex: 1; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-plist { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-plist > [hidden] { display: none !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem { display: flex !important; flex-direction: column; align-items: stretch; gap: 6px; height: auto !important; padding: 0 !important; background: none !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem::before, .ctl-panel.cs-pgrid .ctl-presets .ctl-pitem::after { display: none !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pthumb { display: block; position: relative; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden;
+  background: color-mix(in srgb, var(--th-ink, #fff) 6%, transparent); outline: 1px solid transparent; outline-offset: 2px; transition: outline-color .12s; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pthumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pthumb img.ok { opacity: 1; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem:hover .ctl-pthumb { outline-color: color-mix(in srgb, var(--th-ink, #fff) 30%, transparent); }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem[aria-pressed="true"] .ctl-pthumb { outline-color: var(--qs-tint, var(--th-ink, #fff)); }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem b { padding: 0 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-prow { position: relative; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-prow .ctl-pdel { position: absolute; top: 4px; right: 4px; z-index: 1; }

@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ca5f8002e6). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build d8040b6e30). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -642,7 +642,7 @@ function createPanel(spec) {
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
     const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10;   // [surface] a list of up to ten words is a row of choices that scrolls sideways
-    if (segd && o.seg) { const r = makeSeg(o, name); r.cell.classList.add('qs-seg'); return r; }
+    if ((segd || (o.seg && !o.inEd && n === 1)) && o.seg) { const r = makeSeg(o, name); r.cell.classList.add('qs-seg'); return r; }   // [project] a segmented picker even with one option (its list grows)
     if (segd && QS && stepsOf(o)) return makeSteps(o, name);   // [quiet] an ordered scale: a slider with a notch for each step
     if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
@@ -830,7 +830,13 @@ function createPanel(spec) {
      things like projects. Options may carry a third item, a line of description shown on hover */
   function makeList(def, opts) {
     const k = def.k, cell = el('div', 'ctl-plist ctl-klist'); cell.setAttribute('role', 'listbox'); cell.setAttribute('aria-label', def.label || k);
-    const items = opts.map(p => { const b = presetItem(String(p[1]), p[2], () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); b.dataset.v = String(p[0]); cell.appendChild(b); return b; });
+    const items = opts.map(p => { const b = presetItem(String(p[1]), p[2], () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); b.dataset.v = String(p[0]);
+      // [project] 2026-12-08d: actions: [{ label, icon (svg), run(value) }] = small icons at the line's right, shown on hover
+      if (Array.isArray(def.actions) && def.actions.length) { const r = el('div', 'ctl-prow ctl-lrow'); r.appendChild(b);
+        def.actions.forEach(a => { const x = el('button', 'ctl-lact', a.icon || esc(a.label)); x.type = 'button'; x.title = a.label; x.setAttribute('aria-label', a.label + ': ' + p[1]);
+          x.addEventListener('click', e => { e.stopPropagation(); a.run(p[0]); }); r.appendChild(x); });
+        cell.appendChild(r); } else cell.appendChild(b);
+      return b; });
     const paint = () => items.forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(values[k]) ? 'true' : 'false'));
     paint();
     const list = el('div', 'ctl-opts'); list.hidden = true;
@@ -974,6 +980,13 @@ function createPanel(spec) {
         : '<input class="ctl-field" type="text" maxlength="' + (def.maxLength || 120) + '" autocomplete="off" spellcheck="false" style="flex:0 0 100%">');
     parent.appendChild(row);
     const inp = row.querySelector('.ctl-field'), lbl = row.querySelector('.ctl-lbl');
+    if (def.title) {   // [project] 2026-12-08d: title: true = a name drawn as a headline, edited in place (a pencil on hover)
+      row.classList.add('ctl-ttl');
+      const pen = el('button', 'ctl-ttlpen', '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>');
+      pen.type = 'button'; pen.title = 'Rename'; pen.setAttribute('aria-label', 'Rename');
+      pen.addEventListener('click', () => { inp.focus(); inp.select(); }); row.appendChild(pen);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); inp.blur(); } });
+    }
     if (def.placeholder) inp.placeholder = def.placeholder;
     inp.value = values[k];
     if (def.tip && lbl) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
@@ -1385,8 +1398,12 @@ function createPanel(spec) {
     [presetChips, userWrap].forEach(w => { if (w) w.querySelectorAll('.ctl-pitem').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false')); });
   }
   /* one preset in the list: its name and nothing else. A description, if the page gave one, is the row's tooltip */
-  function presetItem(name, desc, run) {
-    const b = el('button', 'ctl-pitem', '<b>' + esc(name) + '</b>');
+  /* [project] 2026-12-08d: a preset's picture, shown when the presets are a grid (opt.presetThumb(name) for the page's own,
+     u.thumb for one a person saved, taken when it was saved: opt.snapPreset() → a data URL) */
+  function presetItem(name, desc, run, thumb) {
+    const b = el('button', 'ctl-pitem', '<span class="ctl-pthumb"></span><b>' + esc(name) + '</b>');
+    const src = thumb || (opt.presetThumb ? opt.presetThumb(name) : null);
+    if (src) { const im = new Image(); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.onload = () => im.classList.add('ok'); im.onerror = () => im.remove(); im.src = src; b.firstChild.appendChild(im); }
     b.dataset.name = name; b.setAttribute('aria-pressed', 'false');
     if (desc) b.title = desc;
     b.addEventListener('click', run);
@@ -1400,7 +1417,7 @@ function createPanel(spec) {
       const x = el('button', 'ctl-pdel', '\u00d7');
       x.setAttribute('aria-label', 'Delete ' + u.name); x.title = 'Delete';
       x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
-      row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }), x);
+      row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }, u.thumb), x);
       userWrap.appendChild(row);
     });
     refreshPresetChips();
@@ -1527,6 +1544,18 @@ function createPanel(spec) {
     });
   });
 
+  /* [project] 2026-12-08d: the presets as a list or as a grid of pictures (one choice for every page: 'cfx-preset-view') */
+  const PV = 'cfx-preset-view';
+  function gridBtn() {
+    const S = d => '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+    const b = el('button', 'ctl-pview'); b.type = 'button';
+    const sync = () => { const g = root.classList.contains('cs-pgrid'); b.innerHTML = g ? S('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>') : S('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>');
+      b.title = g ? 'Show the presets as a list' : 'Show the presets as pictures'; b.setAttribute('aria-label', b.title); };
+    let on = false; try { on = localStorage.getItem(PV) === 'grid'; } catch (e) {}
+    root.classList.toggle('cs-pgrid', on); sync();
+    b.addEventListener('click', () => { const g = !root.classList.contains('cs-pgrid'); root.classList.toggle('cs-pgrid', g); try { localStorage.setItem(PV, g ? 'grid' : 'list'); } catch (e) {} sync(); });
+    return b;
+  }
   /* presets: their own tab, first */
   if (opt.presets !== false) {
     const pane = addTab('presets', opt.presetTabName || 'Presets');
@@ -1539,6 +1568,7 @@ function createPanel(spec) {
     if (builtIn) {
       presetNav = el('span', 'ctl-pnav');                                    // [project] the preset arrows sit at the right of this heading
       const hd = el('div', 'ctl-kline ctl-kline-nav', '<span>Built in</span>'); hd.appendChild(presetNav); inner.appendChild(hd);   // [surface] a heading like Yours
+      hd.appendChild(gridBtn());
       presetChips = el('div', 'ctl-plist');
       opt.presets.forEach(p => presetChips.appendChild(presetItem(p.name, p.desc, () => applyPreset(p.name))));
       inner.appendChild(presetChips);
@@ -1561,6 +1591,7 @@ function createPanel(spec) {
       const i = userPresets.findIndex(u => u.name === name);
       if (i >= 0) userPresets[i].values = vals; else userPresets.push({ name, values: vals });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+      if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
     saveRow.append(nameField, saveBtn);
     inner.appendChild(saveRow);
@@ -1581,6 +1612,7 @@ function createPanel(spec) {
     const at = panes.presets ? 1 : 0;
     tabBar.insertBefore(tabBar.lastChild, tabBar.children[at]); body.insertBefore(pane, body.children[at]);
     tabIds.pop(); tabIds.splice(at, 0, '__scenes');
+    if (opt.scenesHidden) { HIDE_TAB.add('__scenes'); pane.dataset.off = '1'; const tb = tabBar.querySelector('.ctl-tab[data-tab="__scenes"]'); if (tb) tb.hidden = true; }   // [project] a project keeps the macros (the left panel)
     const pct = v => Math.round(v * 100) + '%';
     /* macros: eight knobs, shown as they are made */
     const mi = SC.macIn = addGroup(pane, 'Macros', 0, openState['Macros'] !== false);
@@ -3114,7 +3146,7 @@ function createPanel(spec) {
     if (on && ms) macLit[slot] = setTimeout(() => { if (macOpen !== slot) litMacro(slot, false); }, ms);
   }
   let macOpen = 0;
-  function macrosChanged() { writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); emit('macros', SC.macros.map(m => JSON.parse(JSON.stringify(m)))); }
+  function macrosChanged(quiet) { writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); if (!quiet) emit('macros', SC.macros.map(m => JSON.parse(JSON.stringify(m)))); }
   function renderMacros() {
     if (!SC.macIn) return;
     for (let i = 1; i <= 8; i++) {
@@ -3461,7 +3493,7 @@ function createPanel(spec) {
       const k = '__mac' + m.slot;
       const kn = makeKnob({ label: m.name, min: 0, max: 1, step: .001, lfo: false, fmt: v => Math.round(v * 100) + '%',
         get: () => uiValue(k), set: v => { values[k] = base[k] = v; persist(); fire(k, v); paintRow(k); } });
-      kn.lbl.addEventListener('click', () => { setHidden(false); showTab('__scenes'); if (macOpen !== m.slot) toggleMacEd(m.slot); });
+      kn.lbl.addEventListener('click', () => { if (opt.onMacro) { opt.onMacro(m.slot); return; } setHidden(false); showTab('__scenes'); if (macOpen !== m.slot) toggleMacEd(m.slot); });   // [project] onMacro
       SC.stripPaint[k] = kn.paint; sp.appendChild(kn.cell);
       kn.cell.addEventListener('pointerenter', () => litMacro(m.slot, true)); kn.cell.addEventListener('pointerleave', () => { if (macOpen !== m.slot) litMacro(m.slot, false); });
     });
@@ -3562,7 +3594,7 @@ function createPanel(spec) {
       if (id === 'presets') return 'presets';
       if (HIDE_TAB.has(id)) return '';                             // [project] a hidden tab belongs to no section
       if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
-      if (id === '__scenes') return 'macro';
+      if (id === '__scenes' || (opt.side === 'left' && id === 'macro')) return 'macro';   // [project] the project's Macro tab
       if (id === 'render') return 'render';
       if (id === 'pointer' || id === 'events') return id;
       const n = (id + ' ' + ((ORIG.names && ORIG.names['t:' + id]) || (tabBtnOf(id) || {}).textContent || '')).toLowerCase();
@@ -3642,7 +3674,7 @@ function createPanel(spec) {
       let k = 0;
       tabBar.querySelectorAll('.ctl-tab').forEach(b => { const on = secOf(b.dataset.tab) === sec; b.classList.toggle('cs-off', !on); if (on) k++; });
       root.classList.toggle('cs-onetab', k <= 1);
-      CS.sub();
+      CS.sub(); if (CS.clip) CS.clip();
     }
     const leave = () => {
       quiet = true;
@@ -3687,6 +3719,31 @@ function createPanel(spec) {
         const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
       };
       upd(); setInterval(upd, 500);
+      /* [project] 2026-12-08d: in FX and in Post, Copy and Paste (top right) carry that section's settings and LFOs from one
+         experiment to another (or one scene to the next) through localStorage 'cfx-clip-fx' / 'cfx-clip-post'. What the other
+         experiment has too is set (every FX setting and Glow are shared; a page's own Finish only reaches the same page) */
+      if (opt.side !== 'left') {
+        const CI = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+        const cb = el('button', 'qs-fold qs-clip', CI + '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>');
+        const pb = el('button', 'qs-fold qs-clip', CI + '<path d="M9 4h6v3H9z"/><path d="M15 5.5h2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h2"/></svg>');
+        const NM = { fx: 'FX', post: 'Post' }, ck = s => 'cfx-clip-' + s;
+        const keysOf = s => Object.keys(rows).filter(k => { if (k.startsWith('__')) return false; const n = root.querySelector('.ctl-pane [data-k="' + CSS.escape(k) + '"]'), pn = n && n.closest('.ctl-pane'); return !!pn && secOf(pn.dataset.tab) === s; });
+        const read = s => { try { return JSON.parse(localStorage.getItem(ck(s)) || 'null'); } catch (e) { return null; } };
+        CS.clip = () => { const on = sec === 'fx' || sec === 'post'; cb.hidden = pb.hidden = !on; if (!on) return;
+          const c = read(sec), n = NM[sec]; cb.title = 'Copy the ' + n + ' settings'; cb.setAttribute('aria-label', cb.title);
+          pb.disabled = !c; pb.title = c ? 'Paste the ' + n + ' settings from ' + (c.from || 'another page') : 'Paste ' + n + ': copy them somewhere first'; pb.setAttribute('aria-label', pb.title); };
+        cb.addEventListener('click', () => { const s = sec, ks = keysOf(s), v = {}, l = {};
+          ks.forEach(k => { v[k] = values[k]; if (lfos[k]) l[k] = JSON.parse(JSON.stringify(lfos[k])); });
+          try { localStorage.setItem(ck(s), JSON.stringify({ v, l, from: String(opt.title || '').replace(/^Confluence\s+/, ''), at: Date.now() })); } catch (e) {}
+          flash(NM[s] + ' settings copied (' + ks.length + ')'); CS.clip(); });
+        pb.addEventListener('click', () => { const s = sec, c = read(s); if (!c) return; const ks = keysOf(s); let n = 0;
+          histHint('Paste ' + NM[s]);
+          ks.forEach(k => { if (k in c.v && k in values) { if (values[k] !== c.v[k]) { values[k] = base[k] = c.v[k]; fire(k, c.v[k]); } n++; }
+            if (lfos[k] && !(c.l || {})[k]) delete lfos[k]; if ((c.l || {})[k]) lfos[k] = Object.assign(lfoDefault(), c.l[k]); });
+          activePreset = null; syncAll(); renderLfoList(); persist(); refreshPresetChips(); applyWhen();
+          flash(n ? NM[s] + ' settings pasted from ' + (c.from || 'another page') + ' (' + n + ')' : 'Nothing here matches those ' + NM[s] + ' settings'); });
+        chips.append(cb, pb);
+      }
       { const f = root.querySelector('.ctl-fold'); if (f) { f.classList.add('qs-fold'); chips.appendChild(f); if (opt.side === 'left') f.hidden = true; } }   // [project] not on the project's own panel   // [quiet] all open / all closed / one open, top right
       sc.insertBefore(top, sc.firstChild);
     }
@@ -3811,6 +3868,10 @@ function createPanel(spec) {
   const api = {
     values, element: root, fab,
     tick, sync: syncAll, set: setValue, options: setOptions,   // [project] options(k, list)
+    // [project] a row's name changed while the page runs (the project's macros), and the `when` rows looked at again
+    label(k, text) { const d = defs[k]; if (d) d.label = text; const r = root.querySelector('[data-k="' + k + '"]'), l = r && r.querySelector('.ctl-klbl, .ctl-lbl');
+      if (l) { const t = [...l.childNodes].find(n => n.nodeType === 3 && n.nodeValue.trim()); if (t) t.nodeValue = text; else l.textContent = text; } return api; },
+    refresh() { applyWhen(); return api; },
     get: k => values[k],
     base: k => (k in base ? base[k] : values[k]),
     snapshot,
@@ -3841,6 +3902,9 @@ function createPanel(spec) {
     isOpen: () => !root.classList.contains('ctl-hidden'),
     showTab, exportJson, importJson,
     macros: () => SC.macros.map(m => JSON.parse(JSON.stringify(m))), newMacro, addToMacro, removeMacro,
+    // [project] the whole list at once (a project's macros with this experiment's knobs in them); no 'macros' event
+    setMacros(list) { if (!SC.on) return api; SC.macros = (list || []).filter(m => m && m.slot >= 1 && m.slot <= 8 && Array.isArray(m.maps)).map(m => JSON.parse(JSON.stringify(m)));
+      SC.macros.sort((a, b) => a.slot - b.slot); closeMacEd(); macrosChanged(true); return api; },
     scenes: () => SC.scenes.map(s => ({ id: s.id, name: s.name })), saveScene, goScene,
     setlist: () => SC.steps.map(st => Object.assign({}, st)), playSetlist: slPlay, stopSetlist: slStop, nextStep: slNext,
     camera(on) { if (on === undefined) return camActive(); setCamera(on); return api; },
@@ -4178,11 +4242,26 @@ window.Confluence = { createPanel: window.createPanel };
       if (z === 'y' || e.shiftKey) h.redo(); else h.undo();
     }, true);
   }
-  if (PROJECT && !virtual) {
+  /* [gallery] a picture of the page as it is drawn (a preset's thumbnail): taken right after a frame, in the same task, so a
+     WebGL canvas still holds it. grab(w) → Promise<data URL> */
+  var GRABQ = [];
+  function doGrab() {
+    var q = GRABQ; GRABQ = [];
+    try {
+      var ls = C.render.layers(), c = ls[0]; if (!c) throw new Error('no canvas');
+      q.forEach(function (g) {
+        var w = g.w, h = Math.max(2, Math.round(w * c.height / Math.max(1, c.width))), o = D.createElement('canvas'); o.width = w; o.height = h;
+        var x = o.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+        ls.forEach(function (L) { try { x.drawImage(L, 0, 0, w, h); } catch (e) {} });
+        g.ok(o.toDataURL('image/jpeg', 0.8));
+      });
+    } catch (e) { q.forEach(function (g) { g.no(e); }); }
+  }
+  if (!virtual) {
     W.requestAnimationFrame = function (cb) {
       return realRAF(function (ts) {
         var r = cb(ts);
-        if (ticked) { ticked = false; try { if (W.parent !== W && W.parent.__cfxFrame) W.parent.__cfxFrame(W); } catch (e) {} }
+        if (ticked) { ticked = false; if (GRABQ.length) doGrab(); if (PROJECT) { try { if (W.parent !== W && W.parent.__cfxFrame) W.parent.__cfxFrame(W); } catch (e) {} } }
         return r;
       });
     };
@@ -4193,6 +4272,7 @@ window.Confluence = { createPanel: window.createPanel };
   var dIW = desc(W, 'innerWidth'), dIH = desc(W, 'innerHeight'), dDPR = desc(W, 'devicePixelRatio');
   var realIW = function () { return dIW.get.call(W); }, realIH = function () { return dIH.get.call(W); }, realDPR = function () { return dDPR.get.call(W); };
   var dOW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+  var presetFile = function (n) { return String(n).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'preset'; };
   var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
 
   var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0, bh: 0 };   // bh: [project] the strip at the foot the project's timeline covers   // output pixels, pixel ratio, size the page is told
@@ -4488,6 +4568,13 @@ window.Confluence = { createPanel: window.createPanel };
       if (!host()) items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });   // in a project the shape is set in the left panel's Render tab
       opt.bar = items;
     }
+    if (host()) {                                          // [project] the project keeps the macros: they are made and turned in its left panel
+      opt.scenesHidden = true;
+      opt.onMacro = function (slot) { var h = host(); if (h && h.openMacros) h.openMacros(slot); };
+    }
+    // [gallery] preset pictures: the page's own are experiments/<slug>/presets/<name>.jpg (npm run preset-thumbs), yours are taken as you save
+    if (!opt.presetThumb) opt.presetThumb = function (name) { return 'presets/' + presetFile(name) + '.jpg'; };
+    if (!opt.snapPreset) opt.snapPreset = function () { return C.render.grab(360); };
     var userChange = opt.onChange;
     opt.onChange = function (k, v, def) {
       if (k.indexOf('cfx_') === 0) { if (panel) onCfx(k, v); return; }
@@ -5154,6 +5241,8 @@ window.Confluence = { createPanel: window.createPanel };
     // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
     bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
     canvas: function () { return mainCanvas || findCanvas(); },
+    grab: function (w) { return new Promise(function (ok, no) { GRABQ.push({ w: w || 360, ok: ok, no: no }); setTimeout(function () { var i = GRABQ.findIndex(function (g) { return g.ok === ok; }); if (i >= 0) { GRABQ.splice(i, 1); no(new Error('no frame')); } }, 3000); }); },
+    presetFile: function (n) { return presetFile(n); },
     // How big one page pixel is on screen while the picture has a fixed size (scaled to fit). Overlays sized in screen
     // pixels (the Tracker) divide by it so they keep their size whatever the canvas; a render uses the preview's value.
     view: function () { var v = +params.get('view'); if (RENDER && v > 0) return v; return SIZE.on && SIZE.s > 0 ? SIZE.s : 1; },   // the page's main canvas (sizeGuide draws over it)
@@ -8512,12 +8601,15 @@ window.Confluence = { createPanel: window.createPanel };
   };
   function fileRow(d) {
     d.className = 'snd-file';
-    d.innerHTML = '<div class="ctl-note snd-name"></div>' +
+    // the file's name; once there is one, a bin on hover removes it (Load file and Remove are then gone: drop another file to replace it)
+    d.innerHTML = '<div class="ctl-note snd-nrow" style="display:flex;align-items:flex-start;gap:6px"><span class="snd-name" style="flex:1;min-width:0"></span>' +
+      '<button type="button" class="snd-x" title="Remove the file" aria-label="Remove the file"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></div>' +
       '<div class="snd-scrub" style="position:relative;margin:2px 0 4px;touch-action:none;cursor:pointer">' +
       '<canvas style="display:block;width:100%;height:34px"></canvas>' +
       '<div class="snd-time" style="display:flex;justify-content:space-between;font-size:10.5px;opacity:.6;font-variant-numeric:tabular-nums;margin-top:3px"><span></span><span></span></div></div>' +
       '<div class="ctl-btns"><button class="snd-load">Load file</button><button class="snd-play">Play</button><button class="snd-del">Remove</button></div>';
-    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del');
+    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del'), bx = d.querySelector('.snd-x'), lb = d.querySelector('.snd-load'), btns = lb.parentNode;
+    bx.addEventListener('click', remove);
     const scrub = d.querySelector('.snd-scrub'), cv = scrub.querySelector('canvas'), tm = scrub.querySelectorAll('.snd-time span');
     d.querySelector('.snd-load').addEventListener('click', pick);
     pb.addEventListener('click', toggle);
@@ -8556,6 +8648,8 @@ window.Confluence = { createPanel: window.createPanel };
         : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
         : S.name + (playing() ? ', playing' : HOST ? ', plays with the project' : ', stopped');
       pb.textContent = playing() ? 'Stop' : 'Play'; pb.disabled = !S.name || RENDERING; del.disabled = !S.name;
+      const has = !!S.name && !RENDERING; lb.style.display = del.style.display = has ? 'none' : ''; bx.style.display = has ? '' : 'none';
+      btns.style.display = has && getComputedStyle(pb).display === 'none' ? 'none' : '';
       S.drawScrub();
     };
     S.ui();
