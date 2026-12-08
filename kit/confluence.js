@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ba6ce63901). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 87892f737c). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -323,7 +323,12 @@ function createPanel(spec) {
      each tab takes a pastel of this list in turn */
   const QS = opt.quiet === false ? null : Object.assign({ hero: [], line: [], value: [] }, opt.quiet && opt.quiet !== true ? opt.quiet : {});
   const QPAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
-  if (QS && !QS.tint) QS.tint = gid => { const i = tabIds.filter(t => t !== 'presets').indexOf(String(gid).split('/')[0]); return i < 0 ? null : QPAL[i % QPAL.length]; };
+  /* [quiet] 2026-12-07: the gallery's shared tabs keep one colour on every page; a page's own tint() comes first, then these, then the list in turn */
+  const KIT_TINT = { audio: '#f0a8a0', sound: '#f0a8a0', tracker: '#9fd8b8', render: '#cdb89a', events: '#f0a8a0', pointer: '#9fd8b8', camera: '#abb9e6' };
+  if (QS) { const own = QS.tint, tabOf = gid => String(gid).split('/')[0];
+    QS.tint = (gid, v) => { const c = own && own(gid, v); if (c) return c; const t = tabOf(gid);
+      if (KIT_TINT[t]) return KIT_TINT[t]; if (/^cfx-(gl|glitch|grid|layers|rhythm|mosh)/.test(t)) return '#9fc5e8';
+      if (own) return null; const i = tabIds.filter(x => x !== 'presets' && !KIT_TINT[x] && !/^cfx-/.test(x)).indexOf(t); return i < 0 ? null : QPAL[i % QPAL.length]; }; }
   if (QS) root.classList.add('qs');
   if (opt.side === 'left') root.classList.add('cfx-left');   // [project] the project's own panel: the same block, mirrored to the left edge                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
@@ -461,6 +466,7 @@ function createPanel(spec) {
     sec.appendChild(b); sec.classList.add('ctl-hasinfo');
   }
   function setOpen(sec, name, on) {
+    if (sec.classList.contains('ctl-flat')) on = true;                     // [quiet] a flat group never closes
     sec.classList.toggle('ctl-open', on);
     sec.querySelector('.ctl-ghead').setAttribute('aria-expanded', on);
     openState[name] = on; persist();
@@ -788,7 +794,8 @@ function createPanel(spec) {
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
-    if (QS && QS.hero.includes(k)) { kn.cell.dataset.hero = '1'; kn.cell.dataset.glyph = QS.line.includes(k) ? 'line' : QS.value.includes(k) ? 'value' : 'circle'; }   // [quiet]
+    if (QS && (QS.hero.includes(k) || /^(circle|line|value)$/.test(def.look || ''))) { kn.cell.dataset.hero = '1';   // [quiet]; a row's own look: 'circle' | 'line' | 'value' (2026-12-07)
+      kn.cell.dataset.glyph = QS.line.includes(k) || def.look === 'line' ? 'line' : QS.value.includes(k) || def.look === 'value' ? 'value' : 'circle'; }
     if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); kn.lbl.addEventListener('click', () => toggleTip(kn.lbl, tip, kn.cell)); }
     const rec = { type: 'slider', def, inp: kn.inp, out: kn.out, fmt, row, cell: kn.cell, paint: kn.paint, markD: kn.markD, mark: kn.mark, lbtn: kn.seg, ed: null };
     rows[k] = rec;
@@ -1383,13 +1390,17 @@ function createPanel(spec) {
     (t.groups || []).forEach((g, gi) => {
       if (g.builtIn) { const ph = el('div'); ph.hidden = true; pane.appendChild(ph); builtInAt[g.builtIn] = ph; return; }
       const count = (g.rows || []).filter(r => r.k && !r.type).length;
-      const open = g.name in openState ? openState[g.name] === true : !!g.open;   // collapsed unless the group says open: true; then as the viewer left it
+      /* [quiet] 2026-12-07: a flat group has no accordion: no heading, always open, a line between it and the next.
+         g.flat, or the only group of its tab */
+      const flat = !!g.flat || (t.groups.length === 1 && !t.noFlat);
+      const open = flat || (g.name in openState ? openState[g.name] === true : !!g.open);   // collapsed unless the group says open: true; then as the viewer left it
       const inner = addGroup(pane, g.name, count, open);
+      if (flat) inner.closest('.ctl-group').classList.add('ctl-flat');
       let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
-      if (r0 && r0.type === 'note') { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
+      if (r0 && r0.type === 'note' && !flat) { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
     });
   });
 
@@ -3643,6 +3654,11 @@ function createPanel(spec) {
       shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) hide.add(n); });
       done();
     });
+    if (QS.tint) tabBar.querySelectorAll('.ctl-tab').forEach(b => {          // [quiet] 2026-12-07: a tab's underline takes its colour
+      const pn = panes[b.dataset.tab]; let c = QS.tint(b.dataset.tab, WV || values) || '';
+      if (!c && pn) { const s = [...pn.children].find(x => x.style && x.style.getPropertyValue('--qs-tint')); if (s) c = s.style.getPropertyValue('--qs-tint').trim(); }
+      if (b.style.getPropertyValue('--qs-tint') !== c) { if (c) b.style.setProperty('--qs-tint', c); else b.style.removeProperty('--qs-tint'); }
+    });
   }
   /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a
      group becomes the only one, it opens. Closing it by hand is kept until that changes. */
@@ -3765,8 +3781,28 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   var create = C.createPanel;
+  /* [quiet] 2026-12-07: dials on the shared tabs (Sound, Rhythm, Datamosh, Grid, the glitch families, Tracker, Render), as Voids II
+     draws its own: the main amounts as circles (c), times as tilting lines (l), counts as their number (v). Added to every page's quiet.hero. */
+  var KIT_LOOKS = {
+    c: 'snd_vol snd_vel snd_k_thr snd_s_thr snd_h_thr snd_gain gx_chspeed gx_glbreak gx_glamt gx_glkicktail gx_glhold gx_glint ' +
+      'gx_dmfade gx_dmamt gx_dmgain gx_gramt gx_grgap gx_slshare gx_sldx gx_sldy gx_slsq gx_slsmear gx_slblur gx_sldrift gx_sltravel gx_slslide ' +
+      'gx_grshx gx_grshy gx_grsqueeze gx_grrshift gx_grrscale gx_grempty gx_grwlen gx_grwshift gx_grwsq gx_grwsize gx_grscspeed gx_grswamt gx_grswn gx_grswspeed gx_grbamt ' +
+      'gx_glrw gx_glrh gx_glcd gx_glpl gx_glpt gx_glxs gx_glxa gx_gljit gx_gledge gx_glsplit gx_glshift gx_glcrush gx_glneg ' +
+      'gx_glstretch gx_glbandw gx_glbarbright gx_glflick gx_glwarp gx_glwarpamt gx_glsmear gx_glghost gx_glcsplit gx_glhsl gx_glrb gx_glrbamt gx_glrbdark ' +
+      'gx_glstip gx_glblocks gx_glgrain gx_mzuneven gx_mzmos gx_mzcover gx_mzout gx_mzpan gx_mzneg gx_mzdim gx_mznet ' +
+      'tk_thr tk_size tk_lw tk_op tk_linkreach tk_linkop tk_blur tk_bwin',
+    l: 'gx_tap gx_dmlen gx_grin gx_grhold gx_grout2 gx_grbrate gx_grbglide gx_glmovet gx_mzmovet cfx_warm',
+    v: 'gx_chlen gx_glkickn gx_grcols gx_grrows gx_slrows gx_sln gx_glslices gx_glrbbands gx_mzcols gx_mzlk tk_count cfx_secs',
+  };
+  function kitLooks(opt) {
+    if (opt.quiet === false) return;
+    var q = Object.assign({}, opt.quiet && opt.quiet !== true ? opt.quiet : {}), L = function (k) { return KIT_LOOKS[k].split(' '); };
+    q.hero = (q.hero || []).concat(L('c'), L('l'), L('v')); q.line = (q.line || []).concat(L('l')); q.value = (q.value || []).concat(L('v'));
+    opt.quiet = q;
+  }
   function createPanel(opt) {
     opt = Object.assign({}, opt);
+    kitLooks(opt);
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
@@ -8502,6 +8538,7 @@ window.Confluence = { createPanel: window.createPanel };
     ] },
   ] };
 
+  if (HOST) TAB.groups.forEach((g) => { g.flat = true; });   // [project] the project's Sound tab: separators, no accordions
   const create = C.createPanel;
   function createPanel(opt) {
     opt = Object.assign({}, opt);
@@ -8594,7 +8631,7 @@ window.Confluence = { createPanel: window.createPanel };
     ['Panel', [['th-panel-top', 'Top', '#161719'], ['th-panel-bottom', 'Bottom', '#161719'], ['th-tabs', 'Tab strip', '#161719']]],
     ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#969696'], ['th-dim', 'Faint', '#ebebeb']]],
     ['Buttons', [['th-card', 'Ground', '#444444'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#c0c0c0'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
-    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#aaaaaa'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
+    ['Controls', [['th-accent', 'Accent', '#d9d9d9'], ['th-fill', 'Fill', '#aaaaaa'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
     ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#222324'], ['th-lfo-scope', 'Wave box', '#1a1b1c'], ['th-lfo-handle', 'Dial handle', '#5c5d62']]],
     ['Black bar', [['th-rail-top', 'Top', '#161719'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
     ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]

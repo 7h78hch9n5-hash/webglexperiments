@@ -225,6 +225,13 @@ The README explains the project for humans; this file is the working context.
     colours groups (else each tab takes a pastel of QPAL in turn). Choices are dots; slashes only for tabs and sections.
     A tab with id `camera` opens from the rail's cube icon together with camera mode; `into: 'tempo'` on a row moves
     it under Tempo & LFOs. Presets show 10, then View all.
+    Colours (2026-12-07): no orange highlights. --th-accent is a light grey; inside a section (and on its tab's underline) the
+    highlights take its pastel (--qs-tint; qsSubs sets it on groups and tabs); LFOs keep --th-lfo (orange). Shared tabs have fixed
+    pastels (bundle KIT_TINT: Sound coral, Tracker mint, Render tan, every glitch tab sky) after the page's own tint(); pages tint
+    by meaning (field/particles blue, shapes lilac, events coral, lines sand, light yellow, camera periwinkle, finish pink,
+    pointer mint, motion teal). Dials on the shared tabs: gallery.js KIT_LOOKS (added to every page's quiet.hero/line/value);
+    a row may also carry look: 'circle' | 'line' | 'value'. Flat groups (g.flat, or a tab's only group): no accordion heading,
+    always open, the line between groups as separator (the project's left panel, the project's Sound tab).
     A choice that is a scale (3+ options, numeric values going up, names like ¼ beat/Bar, Low/Mid/High, 2×, 16 px, 520k)
     is drawn as the slider row with a square per step, lit up to the chosen one (makeSteps); `steps: true/false` on the row forces it either way.
   - Bar items (design system, 2026-11-30): `on: () => bool` makes an on/off switch; `group: 'Group'`,
@@ -293,6 +300,8 @@ The README explains the project for humans; this file is the working context.
   a step 700 ms after the last save(), labelled by histLabel (scene added/moved/renamed, length, way in, automation, a value with its
   name and text, tempo, effects); a scene's first capture folds into the step before. Cmd/Ctrl-Z / Shift-Z on the host or in any
   copy (render.js forwards to parent.__project.undo/redo; the copies' own History is hidden). Undo restores P and reapplies.
+  Glitch cut look per scene (2026-12-07): sc.gl {name, v} (a recipe) or null = every effect, picked in the scene bar beside
+  Glitch cut; older projects fall back to P.gl. The left panel has no title and no accordions.
   Strobe is a way in (trb beats, rate down to 1/32 beat, flips with the previous scene). Lengths snap to a beat (Shift: ¼ beat).
   Rainbow and Colour flip layers are 'lrb' / 'lflip' in gx_chain (always listed in Layers; old fx:rainbow/fx:flip migrate).
   bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side, wide(), dockState()) still need

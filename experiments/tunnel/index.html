@@ -57,32 +57,34 @@ const GROUPS = [
   ] },
   { name: 'Placement', open: true, note: 'Lattice: every speck owns a vertex of a cylinder mesh, nudged off it, some in clumps. Free: they wander the wall in currents.', rows: [
     ['place', 'Placement', 'select', 'lattice', [['lattice', 'Lattice'], ['free', 'Free']]],
-    ['segs', 'Around', 40, 1500, 1, 440, 'Vertices round each ring of the mesh (the rest of the count sets how many rings).'],
     ['jitter', 'Jitter', 0, 4, 0.01, 0.45, 'How far each speck sits off its vertex, in mesh cells.'],
     ['ringshift', 'Ring offset', 0, 1, 0.01, 1, 'Each ring turned by a random part of a cell, so no lines run straight down the tube.'],
-    ['twist', 'Twist', -4, 4, 0.01, 0, 'Each ring turned a little more than the last: the mesh runs in a helix.'],
     ['clump', 'Clumps', 0, 1, 0.01, 0.22, 'The share of specks gathered into clumps.'],
-    ['clumpsize', 'Clump size', 2, 24, 1, 6],
     ['gaps', 'Empty vertices', 0, 0.9, 0.01, 0.2],
+    ['segs', 'Around', 40, 1500, 1, 440, 'Vertices round each ring of the mesh (the rest of the count sets how many rings).'],
+    ['twist', 'Twist', -4, 4, 0.01, 0, 'Each ring turned a little more than the last: the mesh runs in a helix.'],
+    ['clumpsize', 'Clump size', 2, 24, 1, 6],
   ] },
   { name: 'Particles', open: true, rows: [
     ['count', 'Count', 20000, 1500000, 10000, 380000],
     ['size', 'Size', 0.1, 6, 0.01, 0.36],
     ['sizevar', 'Size variety', 0, 1, 0.01, 0.75],
-    ['soft', 'Softness', 0, 1, 0.01, 0.35],
     ['bright', 'Brightness', 0, 4, 0.01, 0.95],
+    ['soft', 'Softness', 0, 1, 0.01, 0.35],
     ['maxpx', 'Max size (px)', 2, 80, 1, 7, 'Particles rushing past the lens are capped at this size.'],
+    ['#sub', 'Streaks'],
     ['streak', 'Motion streaks', 0, 0.5, 0.001, 0.028, 'Each speck is drawn as the trail it leaves while the shutter is open: long near the lens, points far away, curving into arcs as the tube swirls.'],
-    ['streakmax', 'Max streak (px)', 10, 800, 1, 320],
     ['rgbsplit', 'Motion split', 0, 3, 0.01, 0.8, 'Each speck’s colours smear apart along its motion: fast ones fringe red to blue.'],
+    ['streakmax', 'Max streak (px)', 10, 800, 1, 320],
+    ['#sub', 'Glints'],
     ['glint', 'Glints', 0, 6, 0.01, 3.5, 'Each speck is a tiny facet: it flashes when it catches a light toward you, like glitter.'],
     ['glintsharp', 'Glint sharpness', 4, 300, 1, 110],
   ] },
   { name: 'Colour', rows: [
     ['colA', 'Wall', 'color', '#c9ced8'],
     ['colB', 'Accent', 'color', '#9fb6e0'],
-    ['accent', 'Accent share', 0, 1, 0.01, 0],
     ['colmode', 'Accent by', 'select', 'random', [['random', 'Random'], ['bands', 'Bands'], ['depth', 'Depth'], ['flow', 'Speed']]],
+    ['accent', 'Accent share', 0, 1, 0.01, 0],
     ['ambient', 'Ambient', 0, 1, 0.01, 0.1],
   ] },
   { name: 'Flow', open: true, note: 'The current the particles ride along the wall.', rows: [
@@ -93,9 +95,9 @@ const GROUPS = [
   ] },
   { name: 'Breathing', rows: [
     ['breath', 'Swell', 0, 0.6, 0.005, 0.03, 'The tube swells and narrows in slow waves that travel along it.'],
+    ['ripple', 'Ripples', 0, 1.5, 0.01, 0.15, 'Lumps and folds in the wall that drift slowly.'],
     ['breathlen', 'Wave length', 0.05, 2, 0.01, 0.35],
     ['breathspd', 'Wave speed', -4, 4, 0.01, 1.2],
-    ['ripple', 'Ripples', 0, 1.5, 0.01, 0.15, 'Lumps and folds in the wall that drift slowly.'],
   ] },
   { name: 'Rings & bands', rows: [
     ['bands', 'Pattern', 'select', 'ribs', [['none', 'None'], ['ribs', 'Rings'], ['spiral', 'Spiral'], ['stripes', 'Stripes'], ['grid', 'Rings and stripes']]],
@@ -105,8 +107,8 @@ const GROUPS = [
   ] },
   { name: 'Smoke & dust', rows: [
     ['thick', 'Wall depth', 0, 1, 0.01, 0.1, 'How deep the wall is: 0 a thin skin, up high a loose smoky lining.'],
-    ['smokedrift', 'Smoke drift', 0, 4, 0.01, 1],
     ['dust', 'Dust inside', 0, 0.5, 0.005, 0.015, 'A share of particles floating in the open tube instead of the wall.'],
+    ['smokedrift', 'Smoke drift', 0, 4, 0.01, 1],
     ['dustdrift', 'Dust drift', 0, 4, 0.01, 1],
   ] },
   { name: 'Lights', rows: [
@@ -122,58 +124,62 @@ const GROUPS = [
     ['haze', 'Haze', 0, 3, 0.01, 0.45, 'A thin haze in the tube: halos round the lights and beams through it.'],
     ['hazeg', 'Toward the light', 0, 0.95, 0.01, 0.6, 'How much the haze scatters forward: high, lights glow strongly when you look toward them, as in mist against a lamp.'],
     ['hazewall', 'Thicker at the wall', 0, 6, 0.01, 1.5, 'The haze gathers where the specks are, so lights passing near the wall bloom in it.'],
-    ['lamphaze', 'Beam in haze', 0, 3, 0.01, 0.15],
+    ['#sub', 'Glows in the haze'],
     ['hazeglint', 'Glints in haze', 0, 4, 0.01, 0.8, 'A bright glint lights the haze round it.'],
     ['hazeflash', 'Flashes in haze', 0, 4, 0.01, 1.2, 'A flashing link lights the haze round it (Network → Waves & flashes).'],
+    ['lamphaze', 'Beam in haze', 0, 3, 0.01, 0.15],
     ['hazesize', 'Glow size', 0.03, 1.5, 0.01, 0.25, 'How far a flash (or a glint) lights the haze round it, in tunnel widths.'],
+    ['#sub', 'Fog and far glow'],
     ['fog', 'Depth fade', 0, 0.3, 0.001, 0.16, 'Far particles fade into the fog colour.'],
-    ['fogCol', 'Fog colour', 'color', '#040508'],
     ['endglow', 'Far glow', 0, 3, 0.01, 0, 'A light at the end of the tunnel.'],
+    ['fogCol', 'Fog colour', 'color', '#040508'],
     ['endCol', 'Far glow colour', 'color', '#b9c6ff'],
   ] },
   { name: 'Network', note: 'Lines between specks that come close. Each linked speck joins its nearest neighbours within Link distance.', rows: [
-    ['net', 'Links', 0, 3, 0.01, 0, 'How bright the links are: 0 turns them off.'],
     ['netjoin', 'Join', 'select', 'mesh', [['mesh', 'Mesh neighbours'], ['across', 'Across the tube'], ['nearest', 'Nearest']], 'Mesh neighbours: each linked speck keeps fixed partners on the mesh beside it, so links hold steady. Across the tube: fixed partners on the far side of the cylinder, strung through the middle. Nearest: whoever is closest right now (Free placement uses this; partners change as specks move).'],
+    ['net', 'Links', 0, 3, 0.01, 0, 'How bright the links are: 0 turns them off.'],
+    ['netd', 'Link distance', 0.02, 0.6, 0.005, 0.12],
+    ['netcore', 'Fade at the middle', 0, 1, 0.01, 0.9, 'Every link across the tube passes near its axis, where they all pile up: this fades each one toward the middle, so they reach in from the wall.'],
+    ['netn', 'Linked particles', 2000, 150000, 1000, 40000, 'How many specks take part, picked evenly through the whole tube (links are costly).'],
+    ['netk', 'Links each', 1, 3, 1, 2],
     ['netspread', 'Spread round', 0, 1, 0.01, 0.3, 'How far from straight across each link may land, as a share of the way round the tube.'],
     ['netalong', 'Slant', -4, 4, 0.01, 0, 'How far down the tube the far end lands, in tunnel widths: links lean forward or back.'],
     ['netalongvar', 'Slant variety', 0, 4, 0.01, 0.4],
-    ['netcore', 'Fade at the middle', 0, 1, 0.01, 0.9, 'Every link across the tube passes near its axis, where they all pile up: this fades each one toward the middle, so they reach in from the wall.'],
-    ['netn', 'Linked particles', 2000, 150000, 1000, 40000, 'How many specks take part, picked evenly through the whole tube (links are costly).'],
-    ['netd', 'Link distance', 0.02, 0.6, 0.005, 0.12],
-    ['netk', 'Links each', 1, 3, 1, 2],
   ] },
   { name: 'Appearance', rows: [
-    ['netop', 'Opacity', 0, 1, 0.01, 1, 'How opaque the links are. With Drawn as Solid they cover the specks behind them.'],
     ['netblend', 'Drawn as', 'select', 'glow', [['glow', 'Glow'], ['solid', 'Solid']], 'Glow: links add light, brightest where they cross. Solid: links are drawn over the specks, as lines of their colour.'],
+    ['netop', 'Opacity', 0, 1, 0.01, 1, 'How opaque the links are. With Drawn as Solid they cover the specks behind them.'],
     ['netw', 'Width', 0.3, 5, 0.05, 1, 'Line width in pixels, thinning with distance.'],
-    ['netdot', 'Dot spacing', 1, 12, 0.1, 1, 'Pixels between the dots of a link. At the bottom the links are plain lines.'],
     ['netdepth', 'Depth dimming', 0, 4, 0.01, 1, 'How strongly links dim and thin with distance from the camera.'],
+    ['netdot', 'Dot spacing', 1, 12, 0.1, 1, 'Pixels between the dots of a link. At the bottom the links are plain lines.'],
     ['netcolmode', 'Colour', 'select', 'particles', [['particles', 'From the particles'], ['flat', 'Flat'], ['rainbow', 'Rainbow by link'], ['depth', 'By depth']], 'From the particles: each line takes the colours of the two specks it joins, as lit.'],
     ['netCol', 'Links', 'color', '#ffffff'],
   ] },
   { name: 'Waves & flashes', rows: [
-    ['netwave', 'Waves', 0, 2, 0.01, 0, 'Waves of brightness running along the links.'],
     ['netwaverun', 'Waves run', 'select', 'tube', [['tube', 'Down the tube'], ['radial', 'In from the wall'], ['link', 'Along each link']], 'Down the tube: fronts of light sweep through the whole web together. In from the wall: rings close in toward the axis. Along each link: every link pulses on its own.'],
+    ['netwave', 'Waves', 0, 2, 0.01, 0, 'Waves of brightness running along the links.'],
     ['netwavesp', 'Wave speed', -4, 4, 0.01, 1.5],
     ['netwavelen', 'Wave spacing', 0.2, 12, 0.05, 3, 'Distance between the fronts, in tunnel widths.'],
     ['netwaven', 'Waves per link', 0, 4, 0.05, 1],
     ['netwavesharp', 'Sharpness', 0, 1, 0.01, 0.5],
+    ['#sub', 'Flashes'],
     ['netflash', 'Flash rate', 0, 6, 0.01, 0, 'How often each link rolls for a flash, per second.'],
-    ['netflashp', 'Chance', 0, 1, 0.01, 0.15],
     ['netflashg', 'Flash gain', 0, 10, 0.05, 3],
     ['netflashd', 'Flash decay', 0.5, 12, 0.1, 4],
+    ['netflashp', 'Chance', 0, 1, 0.01, 0.15],
   ] },
   { name: 'Shockwaves', note: 'Rings that run down the tube, lifting the wall toward the axis and lighting it (and the links) as they pass.', rows: [
     ['shkmode', 'Fire', 'select', 'off', [['off', 'Off'], ['timer', 'Every few seconds'], ['beat', 'On the beat'], ['click', 'On click']], 'On the beat follows the tempo (Looks → tempo, the LFO clock).'],
     ['shkclick', 'Click fires too', 'select', 'on', [['on', 'On'], ['off', 'Off']]],
     ['shkevery', 'Every', 0.3, 20, 0.1, 3, 'Seconds between shockwaves.'],
     ['shkbeats', 'Every (beats)', 1, 16, 1, 4],
-    ['shk', 'Strength', 0, 3, 0.01, 1],
+    ['#sub', 'Wave'],
     ['shkdir', 'Runs', 'select', 'away', [['away', 'Away from you'], ['toward', 'Toward you']]],
+    ['shk', 'Strength', 0, 3, 0.01, 1],
     ['shkspeed', 'Speed', 1, 60, 0.5, 14, 'In tunnel widths a second.'],
     ['shkwidth', 'Width', 0.05, 4, 0.01, 0.6],
-    ['shklift', 'Lift', -0.6, 0.9, 0.01, 0.35, 'How far the wall lifts toward the axis as a wave passes (negative: it bulges out).'],
     ['shkglow', 'Glow', 0, 6, 0.01, 1.6],
+    ['shklift', 'Lift', -0.6, 0.9, 0.01, 0.35, 'How far the wall lifts toward the axis as a wave passes (negative: it bulges out).'],
     ['shkCol', 'Colour', 'color', '#cfe0ff'],
   ] },
   { name: 'Pointer', open: true, rows: [
@@ -181,18 +187,18 @@ const GROUPS = [
     ['steer', 'Steer', 0, 1, 0.01, 0.55, 'How far the pointer moves the camera off the axis and turns its gaze.'],
     ['shsize', 'Shield size', 0.05, 0.8, 0.005, 0.22, 'A ball ahead of the camera along the pointer that nothing gets through: the wall parts round it as you fly.'],
     ['shdist', 'Shield distance', 0.3, 6, 0.01, 1.6],
-    ['shfirm', 'Firmness', 0, 1, 0.01, 0.85],
     ['shember', 'Embers', 0, 4, 0.01, 1.2, 'Particles struck by the shield glow hot for a moment.'],
+    ['shfirm', 'Firmness', 0, 1, 0.01, 0.85],
   ] },
   { name: 'Bloom', rows: [
-    ['bloom', 'Bloom', 0, 3, 0.01, 0.7, 'Bright specks bleed a soft glow round them.'],
     ['glowstyle', 'Bloom from', 'select', 'threshold', [['threshold', 'Bright parts'], ['natural', 'Everything']], 'Everything: every light glows a little in proportion to its brightness, as through real glass. Bright parts: only what passes the threshold glows.'],
+    ['bloom', 'Bloom', 0, 3, 0.01, 0.7, 'Bright specks bleed a soft glow round them.'],
     ['bthresh', 'Threshold', 0, 3, 0.01, 0.9, 'How bright something must be to glow.'],
     ['bradius', 'Spread', 0, 1, 0.01, 0.6],
   ] },
   { name: 'Depth of field', rows: [
-    ['dof', 'Depth of field', 0, 2, 0.01, 0, 'Specks nearer or further than the focus blur into soft discs.'],
     ['fauto', 'Focus', 'select', 'set', [['set', 'At a set distance'], ['pointer', 'Where you point']], 'Where you point: the focus follows the wall under the pointer.'],
+    ['dof', 'Depth of field', 0, 2, 0.01, 0, 'Specks nearer or further than the focus blur into soft discs.'],
     ['focus', 'Focus distance', 0.2, 30, 0.01, 3, 'In tunnel widths from the camera.'],
     ['fband', 'Sharp band', 0, 6, 0.01, 0.4],
     ['bokeh', 'Out of focus', 'select', 'off', [['off', 'Soft discs'], ['on', 'Lens aperture']], 'Lens aperture: blurred specks take the shape of the lens blades, with a faintly brighter rim.'],
@@ -209,10 +215,12 @@ const GROUPS = [
   { name: 'Colour split', rows: [
     ['aberr', 'Lens aberration', 0, 2, 0.01, 0.3, 'Colour fringing as a real lens makes it: none at the centre, growing toward the corners.'],
     ['cafringe', 'Highlight fringe', 0, 1, 0.01, 0.3],
+    ['#sub', 'Frame split'],
     ['fsplit', 'Frame split', 0, 3, 0.01, 0, 'The whole frame’s colours pulled apart, one way across it or out from the centre.'],
     ['fsplitrad', 'Radial share', 0, 1, 0.01, 0.8, 'At 0 the split runs one way across the frame; at 1 it grows out from the centre like a lens.'],
-    ['fsplitang', 'Split angle', -180, 180, 1, 0],
     ['fsplitmo', 'Split from speed', 0, 3, 0.01, 0, 'The flight itself pulls the colours apart outward from the centre: faster, wider.'],
+    ['fsplitang', 'Split angle', -180, 180, 1, 0],
+    ['#sub', 'Lens in the middle'],
     ['frefr', 'Refraction', -1, 1, 0.01, 0, 'A glass lens in the middle of the frame: it magnifies what lies under it (shrinks, below 0) and splits the colours part-way out.'],
     ['frefrrad', 'Lens size', 0.08, 1.5, 0.01, 0.45],
     ['frefrdisp', 'Colour split in lens', 0, 4, 0.01, 1.2],
@@ -220,25 +228,28 @@ const GROUPS = [
   { name: 'Film', rows: [
     ['film', 'Film grain', 0, 1, 0.005, 0.015],
     ['vignette', 'Vignette', 0, 1, 0.01, 0.45],
+    ['fweave', 'Gate weave', 0, 4, 0.01, 0, 'The whole frame floats a pixel or two, as film does in its gate.'],
     ['tonecurve', 'Curve', 'select', 'shoulder', [['shoulder', 'Shoulder'], ['filmic', 'Filmic']], 'Digital only. Filmic: bright light rolls off smoothly and the hottest colours bleach toward white, as on film.'],
     ['tone', 'Developed as', 'select', 'digital', [['digital', 'Digital'], ['film', 'Film']], 'Film: a soft exposure curve in linear light. Digital: a shoulder that leaves everything below the knee alone.'],
+    ['#sub', 'Halation'],
     ['fhal', 'Halation', 0, 2, 0.01, 0, 'The brightest light bleeds into the film base in its own colour.'],
     ['fhalthr', 'Halation threshold', 0, 2, 0.01, 0.45],
     ['fhalCol', 'Halation colour', 'color', '#ff3d1a'],
+    ['#sub', 'Anamorphic streaks'],
     ['fstreak', 'Anamorphic streaks', 0, 3, 0.01, 0],
-    ['fstreakthr', 'Streak threshold', 0, 3, 0.01, 0.6],
     ['fstreaklen', 'Streak length', 0.2, 3, 0.01, 1],
+    ['fstreakthr', 'Streak threshold', 0, 3, 0.01, 0.6],
     ['fstreakang', 'Streak angle', -90, 90, 1, 0],
     ['fstreakCol', 'Streak colour', 'color', '#4f86ff'],
-    ['fweave', 'Gate weave', 0, 4, 0.01, 0, 'The whole frame floats a pixel or two, as film does in its gate.'],
+    ['#sub', 'Light leak'],
     ['fleak', 'Leak on shockwaves', 0, 3, 0.01, 0, 'Warm light floods in from a side each time a shockwave fires, and fades with it.'],
     ['fleakbase', 'Constant leak', 0, 1.5, 0.01, 0],
     ['fleakang', 'Leak angle', -180, 180, 1, 25],
     ['fleakCol', 'Leak colour', 'color', '#ff5a1f'],
   ] },
   { name: 'Feedback', rows: [
-    ['fb', 'Feedback', 0, 0.98, 0.01, 0, 'Each frame is laid back over the next, moved and faded, so everything leaves echoing trails.'],
     ['fbmode', 'Blend', 'select', '0', [['0', 'Lighten'], ['1', 'Add'], ['2', 'Screen'], ['3', 'Echo']], 'Lighten keeps the brighter of the two. Add stacks them into a glowing build-up. Echo fades and never piles up.'],
+    ['fb', 'Feedback', 0, 0.98, 0.01, 0, 'Each frame is laid back over the next, moved and faded, so everything leaves echoing trails.'],
     ['fbzoom', 'Zoom', -2, 2, 0.01, 0.4],
     ['fbrot', 'Rotate', -2, 2, 0.01, 0],
     ['fbx', 'Drift across', -1, 1, 0.01, 0],
@@ -260,7 +271,7 @@ const GROUPS = [
   ] },
 ];
 const DEF = {};
-for (const g of GROUPS) for (const r of g.rows) DEF[r[0]] = r[2] === 'color' || r[2] === 'select' ? r[3] : r[5];
+for (const g of GROUPS) for (const r of g.rows) if (r[0] !== '#sub') DEF[r[0]] = r[2] === 'color' || r[2] === 'select' ? r[3] : r[5];
 const PRESETS = {
   'Vortex': {},
   'Drift': { place: 'free', speed: 1.1, fov: 78, wind: 0.55, count: 260000, size: 0.8, maxpx: 16, streak: 0, glint: 0, flow: -0.35, spin: 0.25, turb: 0.35, bandk: 0.55, bandsp: 1.4, thick: 0.16, lcount: 4, lint: 2.2, lpal: 'ember', lamp: 0.6, haze: 0.8, endglow: 0.5, accent: 0.06, colB: '#ff8a4c', ambient: 0.12, bloom: 0.3 },
@@ -1035,11 +1046,14 @@ const TABS_OF = [['flight', 'Flight', ['Flight', 'Path', 'Pointer', 'Shockwaves'
   ['post', 'Post', ['Bloom', 'Depth of field', 'Lens', 'Colour split', 'Film', 'Feedback', 'Stripes', 'Performance']]];
 function fmtOf(step) { return (v) => (step >= 1 ? String(Math.round(v)) : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(step < 0.01 ? 3 : 2)); }
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); if (paused) panel.status('Paused'); }
+const OFF0 = new Set(['accent', 'streak', 'rgbsplit', 'glint', 'clump', 'gaps', 'turb', 'breath', 'ripple', 'bandk', 'dust', 'lcount', 'lamp', 'haze', 'lamphaze', 'hazeglint', 'hazeflash', 'fog', 'endglow',
+  'net', 'netwave', 'netflash', 'shk', 'shkglow', 'steer', 'shember', 'bloom', 'dof', 'adapt', 'aberr', 'cafringe', 'fsplit', 'fsplitmo', 'film', 'vignette', 'fhal', 'fstreak', 'fweave', 'fleak', 'fleakbase', 'fb', 'stripes']);   // 0 turns these off
 function rowDef(t) {
   const [k, label] = t;
+  if (k === '#sub') return { type: 'sub', text: label };
   if (t[2] === 'select') return { k, type: 'chips', label, value: t[3], options: t[4], tip: t[5] };
   if (t[2] === 'color') return { k, type: 'color', label, value: t[3] };
-  return { k, label, min: t[2], max: t[3], step: t[4], value: t[5], tip: t[6], format: fmtOf(t[4]) };
+  const f = fmtOf(t[4]); return { k, label, min: t[2], max: t[3], step: t[4], value: t[5], tip: t[6], format: OFF0.has(k) ? (v) => (Math.abs(v) < 1e-9 ? 'Off' : f(v)) : f };
 }
 function buildPanel() {
   const byName = {}; for (const g of GROUPS) byName[g.name] = g;
@@ -1048,6 +1062,16 @@ function buildPanel() {
   panel = createPanel({
     grid: true,                       // the kit adds Spectrogram's Grid repeater (its own tab, and Grid on the bar)
     chain: true,                      // the kit adds the effect chain (Glitch tab: drag Datamosh, Grid and Glitch into any order)
+    /* the Voids II look: each group's main amounts as dials (times as a tilting line, counts as the number), a colour per tab */
+    quiet: {
+      hero: ['speed', 'fov', 'depth', 'roll', 'wind', 'windlen', 'look', 'jitter', 'ringshift', 'clump', 'gaps', 'count', 'size', 'sizevar', 'bright', 'streak', 'rgbsplit', 'glint',
+        'accent', 'ambient', 'flow', 'spin', 'turb', 'breath', 'ripple', 'bandk', 'bandsp', 'bandn', 'thick', 'dust', 'lcount', 'lint', 'lrad', 'haze', 'hazeg', 'hazewall', 'hazeglint', 'hazeflash', 'lamphaze',
+        'fog', 'endglow', 'net', 'netd', 'netcore', 'netop', 'netw', 'netdepth', 'netwave', 'netwavesp', 'netwavelen', 'netflash', 'netflashg', 'netflashd', 'shkevery', 'shk', 'shkspeed', 'shkwidth', 'shkglow',
+        'steer', 'shsize', 'shdist', 'shember', 'bloom', 'bthresh', 'bradius', 'dof', 'focus', 'fband', 'expo', 'flens', 'adapt', 'aberr', 'cafringe', 'fsplit', 'fsplitrad', 'fsplitmo', 'frefr', 'frefrrad', 'frefrdisp',
+        'film', 'vignette', 'fweave', 'fhal', 'fhalthr', 'fstreak', 'fstreaklen', 'fleak', 'fleakbase', 'fb', 'fbzoom', 'fbrot', 'stripes', 'stperiod', 'moire', 'stbend', 'rscale'],
+      line: ['shkevery', 'netflashd'], value: ['count', 'bandn', 'lcount'],
+      tint: (gid) => ({ flight: '#abb9e6', wall: '#a3d2e3', light: '#f0d88e', network: '#dccb9f', post: '#e6b3c6' })[gid.split('/')[0]] || null,
+    },
     title: 'Confluence Tunnel', storageKey: 'confluence-tunnel-4', tempo: 100, tabs, presetTabName: 'Looks', areas: { pointer: ['shkclick'], events: ['g:Shockwaves'] },
     presets: Object.keys(PRESETS).map((name) => ({ name, desc: PRESET_DESC[name] || '', values: PRESETS[name] })),
     shortcuts: { ' ': { label: 'Pause', run: () => togglePause() }, s: { label: 'Shockwave', run: () => fireShock() } },

@@ -18,7 +18,7 @@
 <style>
   :root {
     --ink: #ffffff; --ink2: #969696; --dim: #5c5d62; --line: #2a2b2e; --card: #26272a; --card2: #303135;
-    --ground: #161719; --accent: #ffad66; --rec: #E2453A;
+    --ground: #161719; --accent: #d9d9d9; --rec: #E2453A;
     --font: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; --num: 'Inter', system-ui, -apple-system, sans-serif;
     --tl: 240px;
   }
@@ -35,8 +35,9 @@
   #tl { position: fixed; left: 0; right: var(--rp, 0px); bottom: 0; z-index: 5; height: var(--tl); background: var(--ground); border-top: 1px solid var(--line);
         display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
   .bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 44px; }
-  #top { overflow-x: auto; scrollbar-width: none; }
-  #top::-webkit-scrollbar { display: none; }
+  #top, #insp { overflow-x: auto; scrollbar-width: none; }
+  #insp > * { flex-shrink: 0; white-space: nowrap; }
+  #top::-webkit-scrollbar, #insp::-webkit-scrollbar { display: none; }
   .bar .sp { flex: 1; }
   .btn { background: var(--card); border: 0; border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
   .btn:hover { background: var(--card2); }
@@ -126,6 +127,7 @@
   #ahead { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--accent); pointer-events: none; opacity: .7; }
   /* the project's panel stops above the timeline (the timeline runs under it); the experiment's panel runs to the bottom */
   @media (min-width: 820px) { .ctl-panel.cfx-left { bottom: var(--tl) !important; height: auto !important; } }
+  .ctl-panel.cfx-left .qs-top { display: none; }   /* no "Project" title over the panel: the rail says where you are */
   /* the experiment's floating bar, in the timeline's header */
   #cbar { display: inline-flex; align-items: center; gap: 2px; flex: none; }
   #cbar .btn.icon { background: transparent; color: var(--ink2); }

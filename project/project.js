@@ -202,7 +202,7 @@
   // glitch cut: the project's glitch look (a recipe) on the incoming copy for a few beats, then its own glitch again
   let GL = null;
   function startGlitch(sc, beats) {
-    GL = { slug: sc.slug, end: pos + beats, saved: null, held: false, applied: false };
+    GL = { slug: sc.slug, end: pos + beats, saved: null, held: false, applied: false, look: sc.gl !== undefined ? sc.gl : P.gl };   // each glitch cut its own look (older projects: the project's)
     stepGlitch();
   }
   function stepGlitch() {
@@ -211,7 +211,8 @@
     const p = panelOf(x), g = glitchOf(x);
     if (!GL.applied) {
       GL.applied = true;
-      if (P.gl && P.gl.v) { GL.saved = {}; Object.keys(P.gl.v).forEach((k) => { if (k in p.values) { GL.saved[k] = p.values[k]; if (p.values[k] !== P.gl.v[k]) qset(x, p, k, P.gl.v[k]); } }); }
+      const lk = GL.look;
+      if (lk && lk.v) { GL.saved = {}; Object.keys(lk.v).forEach((k) => { if (k in p.values) { GL.saved[k] = p.values[k]; if (p.values[k] !== lk.v[k]) qset(x, p, k, lk.v[k]); } }); }
       if (g && g.hold) { g.hold(true); GL.held = true; }
     }
     if (pos >= GL.end) endGlitch();
@@ -641,8 +642,8 @@
       title: 'Project', side: 'left', presets: false, lfo: false, storageKey: 'cfx-project-panel', start: 'open',
       railNames: { engine: 'Project' }, railIcons: { engine: FOLDER }, isPaused: () => !playing,
       tabs: [
-        { id: 'project', name: 'Project', groups: [{ name: 'Project', open: true, rows: [box('proj')] }, { name: 'Projects', open: true, rows: [box('list')] }, { name: 'Look', open: true, rows: [box('look')] }] },
-        { id: 'render', name: 'Render', groups: [{ name: 'Video', open: true, rows: [box('rend')] }] },
+        { id: 'project', name: 'Project', groups: [{ name: 'Project', flat: true, rows: [box('proj')] }, { name: 'Projects', flat: true, rows: [box('list')] }, { name: 'Effects', flat: true, rows: [box('look')] }] },
+        { id: 'render', name: 'Render', groups: [{ name: 'Video', rows: [box('rend')] }] },
       ],
     });
     LPEL = D.querySelector('.ctl-panel.cfx-left');
@@ -694,10 +695,6 @@
     }
     if (LV.look) {
       const d = LV.look; d.innerHTML = ''; const rs = recipes();
-      const cur = P.gl ? P.gl.name : '', opts = [['', 'Every effect (pads)']].concat(rs.map((r) => [r.name, r.name]));
-      if (cur && !rs.some((r) => r.name === cur)) opts.push([cur, cur + ' (kept)']);
-      d.appendChild(dots('Glitch cuts', opts, cur, (v) => { const r = rs.find((x) => x.name === v); P.gl = v ? (r ? { name: r.name, v: clone(r.v) } : P.gl) : null; save(); drawLeft(); },
-        'The look of every glitch cut: a glitch recipe (saved in an experiment\'s Layers tab), or every effect as the pads play them. The recipe is copied into the project.'));
       const fcur = P.fx ? P.fx.name : '', fopts = [['', 'Each scene\'s own']].concat(rs.map((r) => [r.name, r.name]));
       if (fcur && !rs.some((r) => r.name === fcur)) fopts.push([fcur, fcur + ' (kept)']);
       d.appendChild(dots('Effects', fopts, fcur, (v) => { keep(); const r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); drawLeft(); },
@@ -1003,6 +1000,13 @@
       const same = P.scenes[sel - 1].slug === s.slug;
       el.appendChild(seg(TR, trOf(sel), (k) => { s.tr = k; if (k !== 'cut' && !s.trb) s.trb = 2; save(); drawAll(); }, (k) => (k === 'morph' && !same ? 'Morph needs the same experiment as the scene before' : '')));
       if (trOf(sel) !== 'cut') { el.appendChild(num(s.trb, 0.25, s.bars * 4, (v) => { s.trb = v; save(); drawAll(); }, 'How long it lasts, in beats', 0.25)); el.appendChild(lab('beats')); }
+      if (trOf(sel) === 'glitch') {               // the look of this glitch cut: a glitch recipe, or every effect as the pads play them
+        const rs = recipes(), lk = s.gl !== undefined ? s.gl : P.gl, cur = lk ? lk.name : '';
+        const opts = [['', 'Every effect']].concat(rs.map((r) => [r.name, r.name]));
+        if (cur && !rs.some((r) => r.name === cur)) opts.push([cur, cur + ' (kept)']);
+        el.appendChild(lab('look')); el.appendChild(pick(opts, cur, (v) => { const r = rs.find((x) => x.name === v); s.gl = v ? (r ? { name: r.name, v: clone(r.v) } : lk) : null; save(); drawInsp(); }, 'Glitch cut look'));
+        el.lastChild.title = 'The look of this glitch cut: a glitch recipe (saved in an experiment\'s Layers tab, copied into the project), or every effect as the pads play them.';
+      }
       if (trOf(sel) === 'strobe') { el.appendChild(lab('every')); el.appendChild(seg(RATES, s.rate, (k) => { s.rate = k; save(); drawAll(); })); el.lastChild.title = 'How fast it flips between the scene before and this one (parts of a beat)'; }
     }
     if (P.fx) {
@@ -1128,6 +1132,7 @@
       if (o.name !== s.name) return 'Renamed ' + o.name + ' to ' + s.name;
       if (o.bars !== s.bars) return n + ': length ' + fmtLen(s.bars);
       if (o.tr !== s.tr || o.trb !== s.trb || o.rate !== s.rate) return n + ': way in';
+      if (J(o.gl) !== J(s.gl)) return n + ': glitch cut look ' + (s.gl ? s.gl.name : 'every effect');
       if (!!o.ownFx !== !!s.ownFx) return n + ': ' + (s.ownFx ? 'its own effects' : 'the project\'s effects');
       if (J(o.lanes) !== J(s.lanes)) return n + ': automation';
       const va = (o.state && o.state.values) || {}, vb = (s.state && s.state.values) || {};

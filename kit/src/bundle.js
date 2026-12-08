@@ -322,7 +322,12 @@ function createPanel(spec) {
      each tab takes a pastel of this list in turn */
   const QS = opt.quiet === false ? null : Object.assign({ hero: [], line: [], value: [] }, opt.quiet && opt.quiet !== true ? opt.quiet : {});
   const QPAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
-  if (QS && !QS.tint) QS.tint = gid => { const i = tabIds.filter(t => t !== 'presets').indexOf(String(gid).split('/')[0]); return i < 0 ? null : QPAL[i % QPAL.length]; };
+  /* [quiet] 2026-12-07: the gallery's shared tabs keep one colour on every page; a page's own tint() comes first, then these, then the list in turn */
+  const KIT_TINT = { audio: '#f0a8a0', sound: '#f0a8a0', tracker: '#9fd8b8', render: '#cdb89a', events: '#f0a8a0', pointer: '#9fd8b8', camera: '#abb9e6' };
+  if (QS) { const own = QS.tint, tabOf = gid => String(gid).split('/')[0];
+    QS.tint = (gid, v) => { const c = own && own(gid, v); if (c) return c; const t = tabOf(gid);
+      if (KIT_TINT[t]) return KIT_TINT[t]; if (/^cfx-(gl|glitch|grid|layers|rhythm|mosh)/.test(t)) return '#9fc5e8';
+      if (own) return null; const i = tabIds.filter(x => x !== 'presets' && !KIT_TINT[x] && !/^cfx-/.test(x)).indexOf(t); return i < 0 ? null : QPAL[i % QPAL.length]; }; }
   if (QS) root.classList.add('qs');
   if (opt.side === 'left') root.classList.add('cfx-left');   // [project] the project's own panel: the same block, mirrored to the left edge                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
@@ -460,6 +465,7 @@ function createPanel(spec) {
     sec.appendChild(b); sec.classList.add('ctl-hasinfo');
   }
   function setOpen(sec, name, on) {
+    if (sec.classList.contains('ctl-flat')) on = true;                     // [quiet] a flat group never closes
     sec.classList.toggle('ctl-open', on);
     sec.querySelector('.ctl-ghead').setAttribute('aria-expanded', on);
     openState[name] = on; persist();
@@ -787,7 +793,8 @@ function createPanel(spec) {
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
-    if (QS && QS.hero.includes(k)) { kn.cell.dataset.hero = '1'; kn.cell.dataset.glyph = QS.line.includes(k) ? 'line' : QS.value.includes(k) ? 'value' : 'circle'; }   // [quiet]
+    if (QS && (QS.hero.includes(k) || /^(circle|line|value)$/.test(def.look || ''))) { kn.cell.dataset.hero = '1';   // [quiet]; a row's own look: 'circle' | 'line' | 'value' (2026-12-07)
+      kn.cell.dataset.glyph = QS.line.includes(k) || def.look === 'line' ? 'line' : QS.value.includes(k) || def.look === 'value' ? 'value' : 'circle'; }
     if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); kn.lbl.addEventListener('click', () => toggleTip(kn.lbl, tip, kn.cell)); }
     const rec = { type: 'slider', def, inp: kn.inp, out: kn.out, fmt, row, cell: kn.cell, paint: kn.paint, markD: kn.markD, mark: kn.mark, lbtn: kn.seg, ed: null };
     rows[k] = rec;
@@ -1382,13 +1389,17 @@ function createPanel(spec) {
     (t.groups || []).forEach((g, gi) => {
       if (g.builtIn) { const ph = el('div'); ph.hidden = true; pane.appendChild(ph); builtInAt[g.builtIn] = ph; return; }
       const count = (g.rows || []).filter(r => r.k && !r.type).length;
-      const open = g.name in openState ? openState[g.name] === true : !!g.open;   // collapsed unless the group says open: true; then as the viewer left it
+      /* [quiet] 2026-12-07: a flat group has no accordion: no heading, always open, a line between it and the next.
+         g.flat, or the only group of its tab */
+      const flat = !!g.flat || (t.groups.length === 1 && !t.noFlat);
+      const open = flat || (g.name in openState ? openState[g.name] === true : !!g.open);   // collapsed unless the group says open: true; then as the viewer left it
       const inner = addGroup(pane, g.name, count, open);
+      if (flat) inner.closest('.ctl-group').classList.add('ctl-flat');
       let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
-      if (r0 && r0.type === 'note') { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
+      if (r0 && r0.type === 'note' && !flat) { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
     });
   });
 
@@ -3641,6 +3652,11 @@ function createPanel(spec) {
       shown.forEach((sg, i) => { if (i !== pick) sg.nodes.forEach(n => { if (!n.classList.contains('ctl-gdesc')) hide.add(n); }); });
       shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) hide.add(n); });
       done();
+    });
+    if (QS.tint) tabBar.querySelectorAll('.ctl-tab').forEach(b => {          // [quiet] 2026-12-07: a tab's underline takes its colour
+      const pn = panes[b.dataset.tab]; let c = QS.tint(b.dataset.tab, WV || values) || '';
+      if (!c && pn) { const s = [...pn.children].find(x => x.style && x.style.getPropertyValue('--qs-tint')); if (s) c = s.style.getPropertyValue('--qs-tint').trim(); }
+      if (b.style.getPropertyValue('--qs-tint') !== c) { if (c) b.style.setProperty('--qs-tint', c); else b.style.removeProperty('--qs-tint'); }
     });
   }
   /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a

@@ -476,6 +476,8 @@ function makeRenderer(device, targetFormat) {
 const pal = (list) => { const o = {}; list.forEach((h, i) => { o['c' + i] = h; }); return o; };
 const EMBER = ['#07031a', '#2f1a8f', '#b98cf2', '#ff5fa3', '#ff6f14', '#e3180c', '#0a0424', '#22c4ff'];
 const pct = (v) => Math.round(v * 100) + '%';
+const f2 = (v) => v.toFixed(2);
+const offOr = (f) => (v) => (v <= 0 ? 'Off' : f(v));   // 0 means the effect is off
 
 let paused = reduceMotion, pauseBtn = null;
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); if (paused) panel.status('Paused'); }
@@ -488,10 +490,11 @@ const TABS = [
       { k: 'size', label: 'Size', min: 0.15, max: 1.4, step: 0.01, value: 0.8, tip: 'Radius a shape wants to be, where 1 is half the short side of the screen.' },
       { k: 'sizevar', label: 'Size variety', min: 0, max: 0.9, step: 0.01, value: 0.5, format: pct, tip: 'How different the shapes are in size. In Pack this sets the smallest circle: Size × (1 − variety).' },
       { k: 'crowd', when: { contact: '!pack' }, label: 'Squeeze', min: 0, max: 0.8, step: 0.01, value: 0.5, format: pct, tip: 'How far two shapes may be pushed into each other before they resist. Where they overlap, each one is flattened along the line between them.' },
-      { k: 'round', when: { contact: 'press' }, label: 'Corner rounding', min: 0, max: 0.6, step: 0.01, value: 0.16, tip: 'Rounds the corner where a pressed edge meets a free one.' },
-      { k: 'seam', when: (v) => v.contact !== 'overlap' || v.motion === 'rise', label: 'Seam', min: 0, max: 0.08, step: 0.001, value: 0.004, format: (v) => v.toFixed(3), tip: 'Gap left between two pressed shapes. The backdrop shows through it.' },
+      { type: 'sub', text: 'Edges' },
       { k: 'soft', label: 'Edge softness', min: 0, max: 1, step: 0.01, value: 0.03, tip: '0 is a crisp edge. Raise it for out-of-focus shapes.' },
+      { k: 'round', when: { contact: 'press' }, label: 'Corner rounding', min: 0, max: 0.6, step: 0.01, value: 0.16, tip: 'Rounds the corner where a pressed edge meets a free one.' },
       { k: 'warp', label: 'Deform', min: 0, max: 0.5, step: 0.005, value: 0.12, tip: 'Bends the whole plane so the shapes stop being circles.' },
+      { k: 'seam', when: (v) => v.contact !== 'overlap' || v.motion === 'rise', label: 'Seam', min: 0, max: 0.08, step: 0.001, value: 0.004, format: (v) => v.toFixed(3), tip: 'Gap left between two pressed shapes. The backdrop shows through it.' },
       { k: 'warpf', when: { warp: '>0' }, label: 'Deform scale', min: 0.3, max: 5, step: 0.01, value: 1.4 },
     ] },
     { name: 'Packing', rows: [
@@ -507,11 +510,11 @@ const TABS = [
       { k: 'speed', label: 'Speed', min: 0, max: 4, step: 0.01, value: 1, format: (v) => v.toFixed(2) + '×' },
       { k: 'swirl', label: 'Drift', min: 0, max: 2, step: 0.01, value: 0.55, tip: 'How strong the current is for the chosen motion type.' },
       { k: 'wobble', label: 'Breathing', min: 0, max: 0.8, step: 0.01, value: 0.35, tip: 'How much each shape swells and shrinks. A swelling shape shoves its neighbours aside.' },
-      { k: 'stiff', when: { contact: '!pack' }, label: 'Push', min: 0.5, max: 20, step: 0.1, value: 6, tip: 'How hard two shapes shove once they are squeezed past the limit.' },
       { k: 'gather', label: 'Gather', min: 0, max: 3, step: 0.01, value: 0.9, tip: 'Pulls every shape toward the middle of the screen, so they stay packed.' },
+      { k: 'stiff', when: { contact: '!pack' }, label: 'Push', min: 0.5, max: 20, step: 0.1, value: 6, tip: 'How hard two shapes shove once they are squeezed past the limit.' },
     ] },
     { name: 'Pointer', rows: [
-      { k: 'prad', label: 'Pointer shape', min: 0, max: 1, step: 0.01, value: 0.4, tip: 'Size of the shape that follows your finger or cursor and pushes the others. 0 turns it off.' },
+      { k: 'prad', label: 'Pointer shape', min: 0, max: 1, step: 0.01, value: 0.4, format: offOr(f2), tip: 'Size of the shape that follows your finger or cursor and pushes the others. 0 turns it off.' },
       { k: 'pfollow', when: { prad: '>0' }, label: 'Follow', min: 0.5, max: 12, step: 0.1, value: 5, tip: 'How quickly it catches up with the pointer.' },
       { k: 'phold', when: { prad: '>0' }, label: 'Linger', min: 0, max: 10, step: 0.1, value: 2.5, format: (v) => v.toFixed(1) + ' s', lfo: false, tip: 'How long it stays after the pointer stops.' },
     ] },
@@ -523,7 +526,7 @@ const TABS = [
     ] },
     { name: 'Gradient', rows: [
       { k: 'flow', label: 'Colour flow', min: -0.5, max: 0.5, step: 0.005, value: 0.07, format: (v) => v.toFixed(3), tip: 'How fast the gradient travels through the shapes, in loops a second, at Speed 1×. This is the movement of colour over a shape that is holding still. Speed scales it along with everything else.' },
-      { k: 'drive', label: 'Motion drive', min: 0, max: 3, step: 0.01, value: 0.6, tip: 'How much a shape\'s own movement pushes its gradient along, in loops for each unit it travels. A shape that is shoved, or one you drag, runs through its colours faster; one sitting still only has Colour flow. 0 turns this off.' },
+      { k: 'drive', label: 'Motion drive', min: 0, max: 3, step: 0.01, value: 0.6, format: offOr(f2), tip: 'How much a shape\'s own movement pushes its gradient along, in loops for each unit it travels. A shape that is shoved, or one you drag, runs through its colours faster; one sitting still only has Colour flow. 0 turns this off.' },
       { k: 'span', label: 'Span', min: 0, max: 2, step: 0.01, value: 0.9, tip: 'How much of the loop fits across one shape. Low is a calm two-colour fade, high is many bands.' },
       { k: 'radial', label: 'Roundness', min: 0, max: 1, step: 0.01, value: 0.35, tip: '0 is a straight gradient across the shape, 1 rings out from a point near its edge.' },
       { k: 'offset', label: 'Shape offset', min: 0, max: 1, step: 0.01, value: 1, tip: 'How far apart in the loop neighbouring shapes sit. 0 makes every shape the same colour at the same time.' },
@@ -533,7 +536,7 @@ const TABS = [
       { k: 'irid', label: 'Edge shift', min: -1, max: 1, step: 0.01, value: 0.14, tip: 'How far the colour slips along the loop at the edge of a shape. This is the thin-film look.' },
       { k: 'rimw', label: 'Edge width', min: 0.005, max: 0.5, step: 0.005, value: 0.045 },
       { k: 'glow', label: 'Rim glow', min: 0, max: 1.5, step: 0.01, value: 0.35 },
-      { k: 'shadow', when: { contact: '!pack' }, label: 'Tuck shadow', min: 0, max: 1, step: 0.01, value: 0.55, format: pct, tip: 'Darkens a shape where it slides under a neighbour.' },
+      { k: 'shadow', when: { contact: '!pack' }, label: 'Tuck shadow', min: 0, max: 1, step: 0.01, value: 0.55, format: offOr(pct), tip: 'Darkens a shape where it slides under a neighbour.' },
       { k: 'shadoww', when: { contact: '!pack', shadow: '>0' }, label: 'Shadow width', min: 0.02, max: 1, step: 0.01, value: 0.22 },
     ] },
     { name: 'Refraction', rows: [
@@ -544,7 +547,7 @@ const TABS = [
       { k: 'split', when: (v) => +v.disp > 0 || +v.caus > 0, label: 'Colour split', value: 'rgb', options: [['rgb', 'Red / blue'], ['spectrum', 'Spectrum']], tip: 'Red / blue: the light splits into a red and a blue fringe. Spectrum: it splits into the full rainbow, red through violet, as in a prism. Spectrum costs more to draw.' },
     ] },
     { name: 'Caustics', rows: [
-      { k: 'caus', label: 'Caustics', min: 0, max: 3, step: 0.01, value: 0, tip: 'Each shape is a lens that gathers the light passing through it into a bright ring on the backdrop, cast away from the Light angle (under Reflection). Dispersion gives the ring a rainbow edge. 0 turns it off.' },
+      { k: 'caus', label: 'Caustics', min: 0, max: 3, step: 0.01, value: 0, format: offOr(f2), tip: 'Each shape is a lens that gathers the light passing through it into a bright ring on the backdrop, cast away from the Light angle (under Reflection). Dispersion gives the ring a rainbow edge. 0 turns it off.' },
       { k: 'ccast', when: { caus: '>0' }, label: 'Cast', min: 0, max: 2, step: 0.01, value: 0.6, tip: 'How far from its shape the light lands, in shape sizes. 0 puts it straight under the shape.' },
       { k: 'cring', when: { caus: '>0' }, label: 'Ring size', min: 0.03, max: 1, step: 0.01, value: 0.4, format: pct, tip: 'Size of the ring of light against the shape. Small gathers it into a hot spot; 100% spreads it out to the shape\'s own size.' },
       { k: 'csharp', when: { caus: '>0' }, label: 'Sharpness', min: 0, max: 1, step: 0.01, value: 0.6, format: pct, tip: 'Low is a soft glow, high a thin bright line at the edge of the ring.' },
@@ -560,31 +563,31 @@ const TABS = [
     { name: 'Backdrop', rows: [
       { k: 'bgscale', label: 'Band scale', min: 0.1, max: 3, step: 0.01, value: 0.7 },
       { k: 'bgspan', label: 'Span', min: 0, max: 0.6, step: 0.005, value: 0.12 },
-      { k: 'bgoff', label: 'Loop offset', min: 0, max: 1, step: 0.01, value: 0.45, tip: 'Where in the loop the backdrop sits, relative to the shapes.' },
       { k: 'bgdim', label: 'Dim', min: 0, max: 1, step: 0.01, value: 0, format: pct },
+      { k: 'bgoff', label: 'Loop offset', min: 0, max: 1, step: 0.01, value: 0.45, tip: 'Where in the loop the backdrop sits, relative to the shapes.' },
     ] },
   ] },
   { id: 'finish', name: 'Finish', groups: [
     { name: 'Look', rows: [
       { k: 'exposure', label: 'Exposure', min: 0.3, max: 1.6, step: 0.01, value: 1, neutral: 1 },
       { k: 'sat', label: 'Saturation', min: 0, max: 1.6, step: 0.01, value: 1, neutral: 1 },
-      { k: 'vig', label: 'Vignette', min: 0, max: 1, step: 0.01, value: 0.15, format: pct },
-      { k: 'grain', label: 'Film grain', min: 0, max: 1, step: 0.01, value: 0.3, format: pct },
+      { k: 'vig', label: 'Vignette', min: 0, max: 1, step: 0.01, value: 0.15, format: offOr(pct) },
+      { k: 'grain', label: 'Film grain', min: 0, max: 1, step: 0.01, value: 0.3, format: offOr(pct) },
     ] },
     { name: 'Depth of field', rows: [
-      { k: 'aperture', when: { contact: 'overlap' }, label: 'Blur', min: 0, max: 0.6, step: 0.005, value: 0, tip: 'Works with Contact set to Overlap. Each disc has a depth, its place in the stack, and this blurs the ones away from the focal plane: soft edges, wider rims, fainter glints. 0 turns it off.' },
+      { k: 'aperture', when: { contact: 'overlap' }, label: 'Blur', min: 0, max: 0.6, step: 0.005, value: 0, format: offOr(f2), tip: 'Works with Contact set to Overlap. Each disc has a depth, its place in the stack, and this blurs the ones away from the focal plane: soft edges, wider rims, fainter glints. 0 turns it off.' },
       { k: 'focus', when: { contact: 'overlap', aperture: '>0' }, label: 'Focus', min: 0, max: 1, step: 0.01, value: 0.6, format: pct, tip: 'Which depth is sharp: 0% is the disc at the bottom of the stack, 100% the one on top. Put an LFO on it for a slow rack focus.' },
     ] },
     { name: 'Halo', rows: [
-      { k: 'halo', label: 'Halo', min: 0, max: 12, step: 0.05, value: 3, tip: 'A glow in the colour of each rim, spreading both ways from every edge and seam. 0 turns it off.' },
+      { k: 'halo', label: 'Halo', min: 0, max: 12, step: 0.05, value: 3, format: offOr(f2), tip: 'A glow in the colour of each rim, spreading both ways from every edge and seam. 0 turns it off.' },
       { k: 'halosize', when: { halo: '>0' }, label: 'Halo size', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the glow close to the edge, high lets it run wide.' },
       { k: 'haloline', when: { halo: '>0' }, label: 'Source width', min: 0.005, max: 0.2, step: 0.005, value: 0.03, format: (v) => v.toFixed(3), tip: 'Width of the line of light along each edge that the halo is made from.' },
     ] },
     { name: 'Bloom', rows: [
-      { k: 'bloom', label: 'Bloom', min: 0, max: 6, step: 0.01, value: 1.2, tip: 'Bright colour bleeds into a soft glow over the whole picture. 0 turns it off.' },
+      { k: 'bloom', label: 'Bloom', min: 0, max: 6, step: 0.01, value: 1.2, format: offOr(f2), tip: 'Bright colour bleeds into a soft glow over the whole picture. 0 turns it off.' },
       { k: 'blthresh', when: { bloom: '>0' }, label: 'Threshold', min: 0, max: 1.5, step: 0.01, value: 0.6, tip: 'Only colour brighter than this blooms. Lower it and everything glows.' },
-      { k: 'blknee', when: { bloom: '>0' }, label: 'Knee', min: 0, max: 1, step: 0.01, value: 0.5, tip: 'How gently the threshold cuts in.' },
       { k: 'blrad', when: { bloom: '>0' }, label: 'Spread', min: 0.3, max: 2.5, step: 0.01, value: 1, tip: 'Low keeps the bloom tight round bright colour, high lets it run wide.' },
+      { k: 'blknee', when: { bloom: '>0' }, label: 'Knee', min: 0, max: 1, step: 0.01, value: 0.5, tip: 'How gently the threshold cuts in.' },
     ] },
     { name: 'Performance', rows: [
       { k: 'rscale', label: 'Resolution', min: 0.25, max: 1, step: 0.05, value: 1, lfo: false, format: pct, tip: 'Render scale. Lower it if the frame rate drops.' },
@@ -597,6 +600,14 @@ const TABS = [
 const panel = createPanel({
   title: 'Confluence Gradient', storageKey: 'confluence-gradient-2', migrate: (v) => v, tempo: 90, presetTabName: 'Looks', tabs: TABS, lfoTab: 'time',
   keep: ['rscale'],
+  quiet: {                                // the main amounts of each group as dials, as in Voids II
+    hero: ['count', 'size', 'sizevar', 'crowd', 'soft', 'round', 'warp', 'packmix', 'risevar', 'sway', 'packpress', 'speed', 'swirl', 'wobble', 'gather',
+      'prad', 'pfollow', 'phold', 'flow', 'drive', 'span', 'radial', 'irid', 'rimw', 'glow', 'shadow', 'refr', 'lens', 'clear', 'disp', 'caus', 'ccast', 'cring', 'csharp',
+      'reflect', 'fresnel', 'spec', 'gloss', 'bgscale', 'bgspan', 'bgdim', 'exposure', 'sat', 'vig', 'grain', 'aperture', 'focus', 'halo', 'halosize', 'bloom', 'blthresh', 'blrad'],
+    line: ['phold'], value: ['count'],
+    tint: (gid) => (/^shapes\/(motion|pointer)/.test(gid) ? { motion: '#8fd3c1', pointer: '#9fd8b8' }[gid.split('/')[1]]
+      : { shapes: '#c4b5ea', colour: '#f0d88e', finish: '#e6b3c6', time: '#f0a8a0' }[gid.split('/')[0]] || null),
+  },
   presets: [
     { name: 'Ember', desc: 'The reference clip: orange and red running into navy, lilac and pink, with cyan at the turn of the loop.', values: pal(EMBER) },
     { name: 'Lagoon', desc: 'Cold water: black-green, teal and lime against deep blue.',

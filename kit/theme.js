@@ -12,7 +12,7 @@
     ['Panel', [['th-panel-top', 'Top', '#161719'], ['th-panel-bottom', 'Bottom', '#161719'], ['th-tabs', 'Tab strip', '#161719']]],
     ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#969696'], ['th-dim', 'Faint', '#ebebeb']]],
     ['Buttons', [['th-card', 'Ground', '#444444'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#c0c0c0'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
-    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#aaaaaa'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
+    ['Controls', [['th-accent', 'Accent', '#d9d9d9'], ['th-fill', 'Fill', '#aaaaaa'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
     ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#222324'], ['th-lfo-scope', 'Wave box', '#1a1b1c'], ['th-lfo-handle', 'Dial handle', '#5c5d62']]],
     ['Black bar', [['th-rail-top', 'Top', '#161719'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
     ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]

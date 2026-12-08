@@ -500,6 +500,7 @@
     ] },
   ] };
 
+  if (HOST) TAB.groups.forEach((g) => { g.flat = true; });   // [project] the project's Sound tab: separators, no accordions
   const create = C.createPanel;
   function createPanel(opt) {
     opt = Object.assign({}, opt);

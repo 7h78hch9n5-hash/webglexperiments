@@ -944,7 +944,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 :root {
   --th-panel-top: #161719; --th-panel-bottom: #161719; --th-tabs: #161719; --th-card: #444444;
   --th-btn-ink: #ffffff; --th-sel: #c0c0c0; --th-sel-ink: #1d1d1f;
-  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #aaaaaa; --th-track: #444444;
+  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #d9d9d9; --th-fill: #aaaaaa; --th-track: #444444;
   --th-lfo: #ffad66; --th-lfo-band: 100%; --th-lfo-ed: #222324; --th-lfo-scope: #1a1b1c; --th-lfo-handle: #5c5d62; --th-idle: 75%;
   --th-rail-top: #161719; --th-rail-bottom: #141415; --th-rail-icon: #b6b9bc; --th-rail-on: #ffffff;
   --th-bar: #1d1d1f; --th-bar-ink: #919191; --th-rec: #E2453A;
@@ -1594,3 +1594,14 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   .ctl-panel.cfx-left .cs-rail { left: auto; right: -56px; box-shadow: inset 1px 0 0 rgba(255,255,255,.06); }
   .ctl-panel.cfx-left.cs-wide .cs-rail { left: auto; right: -150px; }
 }
+
+/* [quiet] 2026-12-07: no orange highlights. Inside a section (and on its tab) a highlight takes that section's pastel
+   (--qs-tint, set by qsSubs); elsewhere the light grey of --th-accent. LFOs keep their own colour (--th-lfo). */
+.ctl-panel.qs .ctl-group[style*="--qs-tint"], .ctl-panel.qs .ctl-tab[style*="--qs-tint"] { --th-accent: var(--qs-tint); }
+.ctl-panel.qs, .ctl-panel.qs .ctl-group, .ctl-panel.qs .ctl-tab { --cs-accent: var(--th-accent);
+  --cs-tint: color-mix(in srgb, var(--th-accent) 14%, transparent); --cs-aline: color-mix(in srgb, var(--th-accent) 45%, transparent);
+  --ctl-band: color-mix(in srgb, var(--th-accent) 14%, transparent); }
+.ctl-panel.qs .cs-switch[aria-checked="true"] i, .ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob.ctl-on::after { background: #1d1d1f; }
+/* [quiet] 2026-12-07: flat groups (no accordion): no heading, always open; the line between groups stays as the separator */
+.ctl-panel .ctl-group.ctl-flat > .ctl-ghead { display: none; }
+.ctl-panel .ctl-group.ctl-flat { padding-top: 14px; }
