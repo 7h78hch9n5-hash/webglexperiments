@@ -546,6 +546,63 @@ tab = rep(tab, "sl('gx_glamt', 'Amount', 0, 1, 0.01, 1, pct, 'How much of the gl
         sl('gx_glamt', 'Show', 0, 1, 0.01, 1, pct, 'How much of the glitch shows. Below full it breaks through in blocks, sharp, a new scatter every sixteenth.'),
         Object.assign(ch('gx_glshowhow', 'Shows as', 'blocks', [['blocks', 'Blocks'], ['fade', 'Fade']], 'Blocks: pieces of glitch, the rest of the picture clean. Fade: the glitch see-through, as before.'), { when: (v) => v.gx_glamt < 1 }),
         Object.assign(sl('gx_gldisspx', 'Block size', 1, 64, 1, 6, (v) => Math.round(v) + ' px'), { when: (v) => v.gx_glamt < 1 && v.gx_glshowhow !== 'fade' }),""")
+# ---- [gallery] 2026-12-08: Mosaic › Looks like Outlines: only the cells' edges, a subdivided grid over the picture, each cell's outline
+#      drawing itself round from a corner (staggered), then erased, held or faded. It lives on between cuts until it is done (mzLinesLive).
+fs_mz = rep(fs_mz, "uniform vec4 uW;      // [gallery] where: mosaic, panels (0 everywhere, 1 in the frame, 2 outside)",
+  "uniform vec4 uW;      // [gallery] where: mosaic, panels (0 everywhere, 1 in the frame, 2 outside)\n  uniform vec4 uO, uO2, uO3;   // [gallery] outlines: on, age, draw, stagger (beats); after (0 erase, 1 hold, 2 fade), hold, out, width px; opacity")
+fs_mz = rep(fs_mz, "vec3 mc=avg(ca,cb)*uM2.w;", """if(uO.x>0.5){                                                  // [gallery] Outlines: the cell's edge, drawn round from a corner
+          vec2 q=(uv-ca)*uRes, S=max((cb-ca)*uRes,vec2(1.)); float dl=q.x, dr=S.x-q.x, db=q.y, dt=S.y-q.y, e=min(min(dl,dr),min(db,dt));
+          float aa=1.-smoothstep(uO2.w*0.5,uO2.w*0.5+1.,e);
+          if(aa>0.){
+            float Pm=2.*(S.x+S.y), sp=e==db?q.x:e==dr?S.x+q.y:e==dt?S.x+S.y+(S.x-q.x):2.*S.x+S.y+(S.y-q.y);
+            float u=fract(sp/Pm+h1(vec3(id,5.,uA.z))); if(h1(vec3(id,6.,uA.z))<0.5) u=1.-u;
+            float t0=uO.y-uO.w*h1(vec3(id,8.,uA.z)), k=clamp(t0/max(uO.z,1e-3),0.,1.), g=clamp((t0-uO.z-uO2.y)/max(uO2.z,1e-3),0.,1.);
+            aa*=step(u,k)*(uO2.x<0.5?step(g,u)*step(g,0.999):uO2.x>1.5?1.-g:1.);
+            col=mix(col,uTc,aa*uO3.x);
+          }
+        } else {
+        vec3 mc=avg(ca,cb)*uM2.w;""")
+import re as _re
+fs_mz, _n = _re.subn(r"(mc\+=\(0\.07\+0\.8\*mc\)\*ol\*show\*uM2\.z\*1\.6;\s*col=mc;)", r"\1 }", fs_mz); assert _n == 1
+mz = rep(mz, "mzN++;                                                       // [gallery] Where and moves", """if (Q.gx_mzlook === 'lines') {                                 // [gallery] Outlines: how it draws and goes, kept with the grid (it outlives its cut)
+      const n = (k, d0) => { const v = +Q[k]; return isFinite(v) && Q[k] !== '' && Q[k] != null ? v : d0; };
+      const L = c.ln = { after: Q.gx_mzlafter || 'erase', draw: n('gx_mzldraw', 1), stag: n('gx_mzlstag', 0.5), hold: n('gx_mzlhold', 1), out: n('gx_mzlout', 1), b0: mzBeats() };
+      L.life = L.stag + L.draw + L.hold + (L.after === 'hold' ? 0 : L.out);
+      c.q = {}; for (const k in Q) if (k.startsWith('gx_mz')) c.q[k] = Q[k];
+    }
+    mzN++;                                                       // [gallery] Where and moves""")
+mz = rep2(mz, """    let Q = gfxMask(P);
+    if (!(Q.gx_mzmos > 0 || Q.gx_mzpan > 0)) { MZ.c = null; MZ.cut = null; return src; }""", """    let Q = gfxMask(P);
+    const LL = mzLinesLive(), between = !Glitch.state.cut || !LIVE.glitch;   // [gallery] an outline grid still drawing, holding or going; no cut showing now
+    if (LL && (between || !(Q.gx_mzmos > 0 || Q.gx_mzpan > 0) || mzBeats() - MZ.c.ln.b0 < MZ.c.ln.life - (MZ.c.ln.after === 'hold' ? 0 : MZ.c.ln.out))) Q = Object.assign(Object.create(Q), MZ.c.q, { keep: 1 });   // it goes on as it was made
+    else if (!(Q.gx_mzmos > 0 || Q.gx_mzpan > 0)) { MZ.c = null; MZ.cut = null; return src; }""")
+mz = rep(mz, "if (cut !== MZ.cut || !MZ.c) {", "if ((cut !== MZ.cut && !Q.keep) || !MZ.c) {")
+mz = rep(mz, "gl.uniform4f(pr.u.uA, c.C, c.R, c.seed, Q.gx_mzfollow);", """gl.uniform4f(pr.u.uA, c.C, c.R, c.seed, c.ln ? 0 : Q.gx_mzfollow);   // [gallery] outlines keep their layout: not read from the moving picture
+    const ln = c.ln, lw = Math.max(1, (+Q.gx_mzlw || 1) * px);
+    gl.uniform4f(pr.u.uO, ln ? 1 : 0, ln ? mzBeats() - ln.b0 : 0, ln ? Math.max(0.01, ln.draw) : 1, ln ? ln.stag : 0);
+    gl.uniform4f(pr.u.uO2, ln ? { erase: 0, hold: 1, fade: 2 }[ln.after] || 0 : 0, ln ? ln.hold : 0, ln ? Math.max(0.01, ln.out) : 1, lw);
+    gl.uniform4f(pr.u.uO3, Q.gx_mzlop == null ? 0.9 : +Q.gx_mzlop, 0, 0, 0);""")
+mz = rep(mz, "gl.uniform4f(pr.u.uP, c.pan.length, Q.gx_mzneg, Q.gx_mzdim, Q.gx_mzgrid);", "gl.uniform4f(pr.u.uP, between ? 0 : c.pan.length, Q.gx_mzneg, Q.gx_mzdim, Q.gx_mzgrid);   // [gallery] between cuts only the outlines stay")
+mz = rep(mz, "gl.uniform4f(pr.u.uN, net.seg.length,", "if (between) { net.seg = []; net.nd = []; }\n    gl.uniform4f(pr.u.uN, net.seg.length,")
+mz = rep(mz, "gl.uniform4f(pr.u.uW, c.wm || 0, c.wp || 0,", "gl.uniform4f(pr.u.uW, between && !F ? 0 : c.wm || 0, c.wp || 0,")
+MOS = "sl('gx_mzmos', 'Mosaic', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut turns the picture into blocks, each filled with the average colour of the picture under it.'),"
+tab = rep(tab, MOS, MOS + """
+        Object.assign(ch('gx_mzlook', 'Looks like', 'blocks', [['blocks', 'Blocks'], ['lines', 'Outlines']], 'Blocks: each cell filled with the colour under it. Outlines: only the cells\\' edges, a fine grid over the picture that draws itself in.'), { seg: true }),   /* [gallery] */""")
+tab = rep(tab, "sl('gx_mzout', 'Outlines', 0, 1, 0.01, 0.4, offOr(pct), 'A thin light edge on the subdivided cells and on some of the big ones.'),",
+  "Object.assign(sl('gx_mzout', 'Outlines', 0, 1, 0.01, 0.4, offOr(pct), 'A thin light edge on the subdivided cells and on some of the big ones.'), { when: (v) => v.gx_mzlook !== 'lines' }),")
+tab = rep(tab, LIFT, "Object.assign(" + LIFT[:-1] + ", { when: (v) => v.gx_mzlook !== 'lines' }),")
+WH = wrow('gx_mzwhere', 'Mosaic where', 'the mosaic') + ",   /* [gallery] */"
+LW = lambda r: r if r.startswith('Object.assign') else "Object.assign(" + r + ", { when: (v) => v.gx_mzlook === 'lines' })"
+tab = rep(tab, WH, WH + "\n        " + ",\n        ".join(LW(r) for r in [
+  "sl('gx_mzldraw', 'Draw time', 0.05, 8, 0.01, 1, beatsF, 'How long each outline takes to draw itself round.')",
+  "sl('gx_mzlstag', 'Stagger', 0, 8, 0.01, 0.5, (v) => (v < 0.005 ? 'all at once' : beatsF(v)), 'The cells start one after another over this long, not all together.')",
+  "ch('gx_mzlafter', 'After drawing', 'erase', [['erase', 'Erase'], ['hold', 'Hold'], ['fade', 'Fade']], 'Erase: the lines run off the way they came. Hold: they stay until the next grid. Fade: they fade away.')",
+  "sl('gx_mzlhold', 'Hold', 0, 16, 0.01, 1, beatsF, 'How long the drawn grid stays before it goes (Hold: before a new one may replace it).')",
+  "Object.assign(sl('gx_mzlout', 'Out time', 0.05, 8, 0.01, 1, beatsF, 'How long it takes to erase or fade.'), { when: (v) => v.gx_mzlook === 'lines' && v.gx_mzlafter !== 'hold' })",
+  "sl('gx_mzlw', 'Line width', 0.5, 6, 0.1, 1, (v) => v.toFixed(1) + ' px', 'In screen pixels. The colour is the Tracker tab\\'s.')",
+  "sl('gx_mzlop', 'Line opacity', 0.05, 1, 0.01, 0.9, pct)"]) + ",")
+tab = rep(tab, "const GLITCH_TAB = {", "const beatsF = (v) => (v < 0.995 ? v.toFixed(2) : v.toFixed(v % 1 ? 2 : 0)) + (Math.abs(v - 1) < 0.005 ? ' beat' : ' beats');   // [gallery] outline times\nconst GLITCH_TAB = {")
+d['gfx'] = [l.replace("'gx_mzlift', 'gx_mzwhere']]", "'gx_mzlift', 'gx_mzwhere', 'gx_mzlook', 'gx_mzldraw', 'gx_mzlstag', 'gx_mzlafter', 'gx_mzlhold', 'gx_mzlout', 'gx_mzlw', 'gx_mzlop']]") for l in d['gfx']]
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:

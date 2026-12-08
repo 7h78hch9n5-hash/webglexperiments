@@ -167,6 +167,15 @@ The README explains the project for humans; this file is the working context.
     gx_gwthr (Threshold), gx_gwknee (Softness), gx_gwtint (Tint, white = own colours). Chain pages and others: its own tab 'post-glow' (in the rail's Post section, after the page's own Post/Finish tab; 2026-12-08, was with the glitch, after
     the families); no chain: a Glow group at the end of the Glitch tab with gx_gwon, drawn after everything (even the tracker blur).
     Checked on Gradient, Plasma Drift (+ v2 without chain), Spectrogram, a 1 s MP4 render (Chrome); not Safari.
+    Self displacement layer (2026-12-08): 'ldisp' in LAYERS (LAYK disp, LAY.disp), after Glitch until moved; tab 'cfx-gl-disp' (Displace);
+    no chain: gx_sdon, drawn before Glow. sdPass/FS_SD into its own ping-pong pair (e.sdA/sdB; Melt reads last frame's, e.sdLive).
+    gx_sdmode bright (pushed along gx_sddir by brightness round gx_sdscale px, gx_sdtwist turns it, gx_sdspeed deg/s) / melt (last frame
+    pushed and kept × gx_sdfeed Trail) / glass (along the brightness slope); gx_sdamt px × level; gx_sdfringe splits red/blue. Kept by New recipe like Glow.
+    Mosaic › Looks like (gx_mzlook blocks/lines, port.py 2026-12-08 block): Outlines = only the cells' edges (subdivided grid, Tracker colour
+    tk_col, gx_mzlw px, gx_mzlop); each outline draws round from a random corner over gx_mzldraw beats, cells staggered over gx_mzlstag,
+    then gx_mzlafter erase/hold/fade after gx_mzlhold over gx_mzlout. The grid (c.ln, c.q = its gx_mz values) outlives its cut: later cuts
+    don't remake it until it has drawn + held (mzLinesLive keeps the overlay drawing it between cuts, without panels/network; Hold stays until
+    a new grid). Follows the picture is off for it (layout steady). Checked on Gradient and Plasma Drift (Chrome); not Safari.
     Kit bug seen (not fixed upstream yet): in a qs-few choice row a picked option after the first keeps a grey dot; the chain
     views override it for themselves only.
   - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
