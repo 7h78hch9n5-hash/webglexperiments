@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build c0a0c9e25e). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build ed005d94ff). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4883,7 +4883,7 @@ window.Confluence = { createPanel: window.createPanel };
       start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
       name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
     var q = new URLSearchParams(location.search);          // keep the page's own settings (e.g. ?mosh), add the render's
-    var add = { render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
+    var add = { render: job.id, w: job.w, h: job.h, look: look, view: SIZE.on && SIZE.s ? +SIZE.s.toFixed(4) : 1, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
     Object.keys(add).forEach(function (k) { q.set(k, add[k]); });
     say('Starting the render…');
     idb('jobs', 'readwrite', function (s) { return s.put(job); }).then(function () {
@@ -5150,7 +5150,10 @@ window.Confluence = { createPanel: window.createPanel };
     sim: function (on) { if (SIM) SIM(on); },
     // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
     bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
-    canvas: function () { return mainCanvas || findCanvas(); },   // the page's main canvas (sizeGuide draws over it)
+    canvas: function () { return mainCanvas || findCanvas(); },
+    // How big one page pixel is on screen while the picture has a fixed size (scaled to fit). Overlays sized in screen
+    // pixels (the Tracker) divide by it so they keep their size whatever the canvas; a render uses the preview's value.
+    view: function () { var v = +params.get('view'); if (RENDER && v > 0) return v; return SIZE.on && SIZE.s > 0 ? SIZE.s : 1; },   // the page's main canvas (sizeGuide draws over it)
     dockW: function () { return dockW(); },                // [project] the page's simulation runs (true) or stops
     rec: {
       start: function () {
@@ -8051,7 +8054,7 @@ window.Confluence = { createPanel: window.createPanel };
     if (!ensure()) return;
     TR.shown = true; frameN++; TR.real += dtR;
     if (hud.width !== src.width || hud.height !== src.height) { hud.width = src.width; hud.height = src.height; }
-    const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth);
+    const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth) / (C.render && C.render.view ? C.render.view() : 1);   // [gallery] sizes are on-screen px, also at a fixed canvas size
     if (frameN % 2 === 0 || !TR.cand.length) look();     // every other frame: reading back costs
     const margin = 0.04 * Math.min(Wd, Hd);
     const pts = TR.cand.filter((q) => q.x > margin && q.x < Wd - margin && q.y > margin && q.y < Hd - margin).map((q) => Object.assign({}, q, { used: false }));
@@ -8196,8 +8199,8 @@ window.Confluence = { createPanel: window.createPanel };
   C.createPanel = createPanel; W.createPanel = createPanel;
   C.tracker = { blur: () => {                            // [gallery] for the glitch overlay: null unless Outside the boxes is in use
     if (!P || P.tk_on !== 'on' || !TR.shown) return null;
-    const px = +P.tk_blur || 0, light = +P.tk_blight || 0;
-    return px > 0.001 || Math.abs(light) > 0.005 ? { boxes: TR.boxes || [], px, light, win: +P.tk_bwin || 1, soft: +P.tk_bsoft || 0 } : null;
+    const vw = C.render && C.render.view ? C.render.view() : 1, px = (+P.tk_blur || 0) / vw, light = +P.tk_blight || 0;
+    return px > 0.001 || Math.abs(light) > 0.005 ? { boxes: TR.boxes || [], px, light, win: +P.tk_bwin || 1, soft: (+P.tk_bsoft || 0) / vw } : null;
   }, state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
 })();
 

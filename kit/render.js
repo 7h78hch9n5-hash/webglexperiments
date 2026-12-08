@@ -824,7 +824,7 @@
       start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
       name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
     var q = new URLSearchParams(location.search);          // keep the page's own settings (e.g. ?mosh), add the render's
-    var add = { render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
+    var add = { render: job.id, w: job.w, h: job.h, look: look, view: SIZE.on && SIZE.s ? +SIZE.s.toFixed(4) : 1, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
     Object.keys(add).forEach(function (k) { q.set(k, add[k]); });
     say('Starting the render…');
     idb('jobs', 'readwrite', function (s) { return s.put(job); }).then(function () {
@@ -1091,7 +1091,10 @@
     sim: function (on) { if (SIM) SIM(on); },
     // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
     bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
-    canvas: function () { return mainCanvas || findCanvas(); },   // the page's main canvas (sizeGuide draws over it)
+    canvas: function () { return mainCanvas || findCanvas(); },
+    // How big one page pixel is on screen while the picture has a fixed size (scaled to fit). Overlays sized in screen
+    // pixels (the Tracker) divide by it so they keep their size whatever the canvas; a render uses the preview's value.
+    view: function () { var v = +params.get('view'); if (RENDER && v > 0) return v; return SIZE.on && SIZE.s > 0 ? SIZE.s : 1; },   // the page's main canvas (sizeGuide draws over it)
     dockW: function () { return dockW(); },                // [project] the page's simulation runs (true) or stops
     rec: {
       start: function () {

@@ -204,7 +204,7 @@
     if (!ensure()) return;
     TR.shown = true; frameN++; TR.real += dtR;
     if (hud.width !== src.width || hud.height !== src.height) { hud.width = src.width; hud.height = src.height; }
-    const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth);
+    const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth) / (C.render && C.render.view ? C.render.view() : 1);   // [gallery] sizes are on-screen px, also at a fixed canvas size
     if (frameN % 2 === 0 || !TR.cand.length) look();     // every other frame: reading back costs
     const margin = 0.04 * Math.min(Wd, Hd);
     const pts = TR.cand.filter((q) => q.x > margin && q.x < Wd - margin && q.y > margin && q.y < Hd - margin).map((q) => Object.assign({}, q, { used: false }));
@@ -349,7 +349,7 @@
   C.createPanel = createPanel; W.createPanel = createPanel;
   C.tracker = { blur: () => {                            // [gallery] for the glitch overlay: null unless Outside the boxes is in use
     if (!P || P.tk_on !== 'on' || !TR.shown) return null;
-    const px = +P.tk_blur || 0, light = +P.tk_blight || 0;
-    return px > 0.001 || Math.abs(light) > 0.005 ? { boxes: TR.boxes || [], px, light, win: +P.tk_bwin || 1, soft: +P.tk_bsoft || 0 } : null;
+    const vw = C.render && C.render.view ? C.render.view() : 1, px = (+P.tk_blur || 0) / vw, light = +P.tk_blight || 0;
+    return px > 0.001 || Math.abs(light) > 0.005 ? { boxes: TR.boxes || [], px, light, win: +P.tk_bwin || 1, soft: (+P.tk_bsoft || 0) / vw } : null;
   }, state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
 })();

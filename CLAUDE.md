@@ -176,6 +176,9 @@ The README explains the project for humans; this file is the working context.
     WebGPU canvases are never drawImage'd (Safari then shows stale snapshots: old frames blink in): tracker.js wraps
     GPUCanvasContext configure (adds TEXTURE_BINDING|COPY_SRC usage) and getCurrentTexture, and downsamples on the GPU,
     read back a frame later (mapAsync).
+    Sizes are on-screen px (2026-12-08): at a fixed canvas size tracker.js divides its scale by `C.render.view()` (render.js: how big a page
+    pixel is on screen, SIZE.s; a render gets the preview's value as ?view=), so boxes, labels, lines, reach, blur keep their size
+    whatever the canvas, and the MP4 matches the preview. (Before, they counted output pixels and shrank with the fit; thin lines broke up.)
     Outside the boxes (2026-12-06): tk_blur px / tk_bdim darken, tk_bwin clear area (× box), tk_bsoft soft edge px (defaults: hard edge on the box, 1×). tracker.js only
     hands its boxes over (`C.tracker.blur()`); the glitch overlay draws it (template tkBlurPass: half/quarter-size 13-tap blur, FS_TKM
     masks up to 64 boxes) at the Tracker's place in the chain order, under its boxes. Checked on Plasma Drift and Gradient (Chrome).
