@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Word Field</title>
-<meta name="description" content="Words as a page that keeps cutting to a new look: scattered columns, highlights, redactions, broken letters, big lines, spaced capitals.">
+<meta name="description" content="Words as a page that keeps cutting to a new look: scattered columns, highlights, big lines, spaced capitals, block fills.">
 <link rel="stylesheet" href="../../kit/confluence.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
@@ -43,12 +43,10 @@ const WORDS = ('box thing picture inside outside nothing always never something 
 const GLYPHS = '#%&@/\\|<>*+=~^_[]{}0123456789?!▮◆✕◻◼●○△';
 const FONTS = { sans: '"Helvetica Neue", Helvetica, Arial, sans-serif', mono: 'Menlo, Monaco, "Courier New", monospace', serif: 'Georgia, "Times New Roman", serif' };
 const LOOKS = [     // id, name, what it is, key prefix, its size × the Words tab's (null: always its own size)
-  ['scatter', 'Scatter', 'Single words in loose columns, most of the page left empty.', 'sc', 1],
+  ['scatter', 'Scatter', 'Single words in loose columns, most of the page left empty. Columns can travel up or down, and a network can join the words.', 'sc', 1],
   ['highlight', 'Highlight', 'Running lines of words, some on a block of colour; a few blocks keep no word.', 'hi', 1.2],
-  ['redact', 'Redact', 'Running lines with bars over some words (whole or part), and some words dimmed.', 'rd', 1],
-  ['broken', 'Broken letters', 'Larger running lines whose letters go missing, swap for signs or flip case.', 'br', 1.6],
-  ['big', 'Big lines', 'A few huge lines, repeated down the page and cut by its edges.', 'bg', null],
-  ['caps', 'Spaced capitals', 'Capitals on a grid of letter cells across the width, some missing, some in boxes, some rows on a band.', 'cp', null],
+  ['big', 'Big lines', 'A few huge lines, repeated down the page and cut by its edges. Lines can travel sideways.', 'bg', null],
+  ['caps', 'Spaced capitals', 'Capitals on a grid of letter cells across the width, some missing, some in boxes, some rows on a band. Letters and marks can keep changing.', 'cp', null],
   ['fill', 'Block fill', 'The column grid covered in blocks of colour, words showing through, many dimmed.', 'fl', 1],
 ];
 const PRE = Object.fromEntries(LOOKS.map((l) => [l[0], l[3]]));
@@ -66,11 +64,18 @@ const PALS = [
 // ---------------------------------------------------------------- controls
 const pct = (v) => Math.round(v * 100) + '%', offPct = (v) => (v ? pct(v) : 'off');
 const px = (v) => Math.round(v) + ' px';
+const pxs = (v) => (Math.round(v) ? Math.round(v) + ' px/s' : 'still');
 const onoff = (k, label, value, tip) => ({ k, label, options: [['off', 'Off'], ['on', 'On']], value, tip });
 const xf = (v) => v.toFixed(2) + '×';
 const lead = (k, value, label) => ({ k, label: label || 'Line spacing', min: .7, max: 2.4, step: .01, value, format: xf });
 const crop = (k) => ({ k, label: 'Runs off the edge', min: 0, max: 1, step: .01, value: .6, format: offPct, tip: 'How far lines start off the left edge, so the page looks cropped.' });
 const amt = (k, label, value, tip) => ({ k, label, min: 0, max: 1, step: .01, value, format: offPct, tip });
+// travel: a speed (minus = the other way), whether lanes share the way, and how much their speeds differ
+const travelRows = (pre, what, neg, pos) => [
+  { k: pre + '_speed', label: 'Travel speed', min: -400, max: 400, step: 1, value: 0, format: pxs, tip: 'Screen pixels a second. Above 0: ' + pos + '; below 0: ' + neg + '. 0: still.' },
+  { k: pre + '_dir', label: 'Each ' + what, options: [['same', 'Same way'], ['opp', 'Every other back'], ['rand', 'Random']], value: 'opp', seg: true, when: (v) => v[pre + '_speed'] !== 0 },
+  amt(pre + '_var', 'Speed varies', .4, 'Each ' + what + ' a little faster or slower: at 100% from still to twice the speed.'),
+];
 // a look's tab: its switch, how often, how words appear, its size (its own or the Words tab's), then its own groups
 function lookTab(id, groups) {
   const [, name, tip, pre, mult] = LOOKS.find((l) => l[0] === id);
@@ -97,7 +102,12 @@ const TABS = [
     ] },
     { name: 'Type', open: true, rows: [
       { k: 'font', label: 'Font', options: [['sans', 'Sans'], ['mono', 'Mono'], ['serif', 'Serif'], ['mix', 'Mixed']], value: 'sans', seg: true, tip: 'Mixed: each look picks one. The computer’s own fonts: they look a little different on another computer.' },
-      { k: 'size', label: 'Type size', min: 8, max: 72, step: 1, value: 17, format: px, tip: 'In screen pixels. Looks whose size is “As Words” use it (Highlight a little bigger, Broken letters bigger still).' },
+      { k: 'size', label: 'Type size', min: 8, max: 72, step: 1, value: 17, format: px, tip: 'In screen pixels. Looks whose size is “As Words” use it (Highlight a little bigger).' },
+    ] },
+    { name: 'Broken letters', open: true, rows: [
+      amt('brk_words', 'Broken words', 0, 'In every look, the share of words that break.'),
+      amt('brk_letters', 'Letters broken', .3, 'In a broken word, the share of its letters that change.'),
+      { k: 'brk_how', label: 'Letters become', options: [['gap', 'Gaps'], ['sign', 'Signs'], ['case', 'Case flips'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Mixed: half gaps, some signs, a few flipped between upper and lower case.' },
     ] },
   ] },
   { id: 'looks', name: 'Looks', groups: [
@@ -117,6 +127,18 @@ const TABS = [
       { k: 'sc_run', label: 'Run length', min: 1, max: 16, step: 1, value: 5, format: (v) => Math.round(v) + '', tip: 'In words: about how many words stack down a column before a gap (gaps are a little shorter).' },
       amt('sc_off', 'Off their column edge', .3, 'The share of words nudged right inside their column.'),
     ] },
+    { name: 'Travel', open: true, rows: travelRows('sc', 'column', 'up', 'down') },
+    { name: 'Network', open: true, rows: [
+      amt('sc_net', 'Joined words', .25, 'The share of words in the network. Off: no lines at all.'),
+      { k: 'sc_netk', label: 'Links per word', min: 1, max: 4, step: 1, value: 2, format: (v) => Math.round(v) + '', lfo: false, when: (v) => v.sc_net > 0, tip: 'Each joined word links to this many of its nearest joined words.' },
+      { k: 'sc_netreach', label: 'Reach', min: .05, max: 1, step: .01, value: .35, format: (v) => pct(v) + ' of the width', when: (v) => v.sc_net > 0, tip: 'Words further apart than this are never joined.' },
+      { k: 'sc_netacross', label: 'Joins', options: [['across', 'Other columns'], ['any', 'Any word']], value: 'across', seg: true, when: (v) => v.sc_net > 0, tip: 'Other columns: lines always cross between columns.' },
+      { k: 'sc_netshape', label: 'Lines', options: [['line', 'Straight'], ['curve', 'Curved']], value: 'line', seg: true, when: (v) => v.sc_net > 0 },
+      { k: 'sc_netdash', label: 'Drawn', options: [['solid', 'Solid'], ['dot', 'Dotted']], value: 'solid', seg: true, when: (v) => v.sc_net > 0 },
+      { k: 'sc_netw', label: 'Line width', min: .5, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: (v) => v.sc_net > 0 },
+      { k: 'sc_netcol', label: 'Line colour', options: [['ink', 'Ink'], ['dim', 'Grey'], ['mark', 'Mark 1']], value: 'ink', seg: true, when: (v) => v.sc_net > 0 },
+      { k: 'sc_netdots', label: 'Ends', options: [['none', 'Plain'], ['dot', 'Dots'], ['square', 'Squares']], value: 'square', seg: true, when: (v) => v.sc_net > 0, tip: 'A small mark where a line meets its word.' },
+    ] },
     { name: 'Marks', open: true, rows: [
       amt('sc_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
       amt('sc_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
@@ -124,36 +146,16 @@ const TABS = [
     ] },
   ]),
   lookTab('highlight', [
-    { name: 'Layout', open: true, rows: [lead('hi_lead', 1.12), crop('hi_crop')] },
+    { name: 'Layout', open: true, rows: [
+      lead('hi_lead', 1.12),
+      { k: 'hi_wsp', label: 'Word spacing', min: .1, max: 3, step: .01, value: .4, format: xf, tip: '× the type size. Words never overlap, however long.' },
+      crop('hi_crop'),
+    ] },
     { name: 'Marks', open: true, rows: [
       amt('hi_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
-      { k: 'hi_bh', label: 'Block height', min: .3, max: 1.3, step: .01, value: .9, format: (v) => pct(v) + ' of the line', tip: 'Low: a thin band through the word. 100%: the whole line, so blocks touch the lines above and below.' },
+      { k: 'hi_bh', label: 'Block height', min: .3, max: 2, step: .01, value: 1.15, format: (v) => pct(v) + ' of the type', tip: 'Against the type size, so line spacing never changes it. Low: a thin band through the word.' },
       amt('hi_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
       amt('hi_fade', 'Faded', .09, 'The share of words dimmed to grey.'),
-    ] },
-  ]),
-  lookTab('redact', [
-    { name: 'Layout', open: true, rows: [lead('rd_lead', 1.12), crop('rd_crop')] },
-    { name: 'Bars', open: true, rows: [
-      amt('rd_red', 'Redacted', .2, 'The share of words under a bar.'),
-      amt('rd_part', 'Covers part only', .5, 'Of the bars, the share that cover only the start or the end of the word.'),
-      { k: 'rd_barc', label: 'Bar colour', options: [['ink', 'Ink'], ['dim', 'Grey'], ['mark', 'Marks'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Marks: the Colour tab’s mark colours. Mixed: mostly ink, some grey.' },
-    ] },
-    { name: 'Marks', open: true, rows: [
-      amt('rd_fade', 'Faded', .3, 'The share of words dimmed to grey.'),
-      amt('rd_hl', 'Highlighted', .08, 'The share of words on a block of colour.'),
-    ] },
-  ]),
-  lookTab('broken', [
-    { name: 'Layout', open: true, rows: [lead('br_lead', 1.12), crop('br_crop')] },
-    { name: 'Breaks', open: true, rows: [
-      amt('br_words', 'Broken words', .6, 'The share of words that break.'),
-      amt('br_letters', 'Letters broken', .3, 'In a broken word, the share of its letters that change.'),
-      { k: 'br_how', label: 'Letters become', options: [['gap', 'Gaps'], ['sign', 'Signs'], ['case', 'Case flips'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Mixed: half gaps, some signs, a few flipped between upper and lower case.' },
-    ] },
-    { name: 'Marks', open: true, rows: [
-      amt('br_hl', 'Highlighted', .15, 'The share of words on a block of colour.'),
-      amt('br_red', 'Redacted', .08, 'The share of words under a bar.'),
     ] },
   ]),
   lookTab('big', [
@@ -165,6 +167,7 @@ const TABS = [
       { k: 'bg_side', label: 'Lines start', options: [['left', 'Left'], ['right', 'Right'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Right: lines end at the right edge and run off the left. Mixed: each page picks.' },
       crop('bg_crop'),
     ] },
+    { name: 'Travel', open: true, rows: travelRows('bg', 'line', 'left', 'right') },
     { name: 'Marks', open: true, rows: [amt('bg_hl', 'Highlighted', .26, 'The share of words on a block of colour.')] },
   ]),
   lookTab('caps', [
@@ -178,6 +181,12 @@ const TABS = [
       amt('cp_boxed', 'Letters in boxes', .15, 'The share of letters with a box round them.'),
       amt('cp_filled', 'Filled letters', .06, 'The share of letters on a solid square.'),
       amt('cp_band', 'Colour bands', .27, 'The chance a row lies on a band of colour across the width.'),
+    ] },
+    { name: 'Keeps changing', open: true, rows: [
+      { k: 'cp_step', label: 'Every', options: [['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats']], value: '0.5', tip: 'How often letters and marks change while the look is on show.' },
+      amt('cp_live', 'Letters change', 0, 'Each time, the share of cells that take a new letter (or a gap, or a sign). Off: letters settle.'),
+      { k: 'cp_flick', label: 'A new letter', options: [['0', 'Cuts in'], ['1', 'Flickers once'], ['2', 'Twice'], ['mix', 'Once or twice']], value: 'mix', seg: true, when: (v) => v.cp_live > 0 },
+      amt('cp_mjump', 'Marks move', 0, 'Each time, the share of boxes, filled squares and bands that cut to another place.'),
     ] },
   ]),
   lookTab('fill', [
@@ -203,14 +212,18 @@ const TABS = [
       { k: 'appear', label: 'Words appear', options: [['cut', 'At once'], ['flicker', 'Flicker'], ['type', 'Type on']], value: 'flicker', seg: true, tip: 'For the looks set to “As Timing”.' },
       { k: 'stag', label: 'Spread over', min: 0, max: 4, step: .01, value: .4, format: (v) => (v ? v.toFixed(2) + ' beats' : 'all at once'), tip: 'Words come in one after another over this long.' },
       { k: 'tspeed', label: 'Typing speed', min: 4, max: 120, step: 1, value: 40, format: (v) => Math.round(v) + ' letters/beat' },
-      { k: 'churn', label: 'Churn', min: 0, max: 1, step: .01, value: .15, format: offPct, tip: 'On each sixteenth, this share of the words changes: a block comes or goes, a word is swapped.' },
+      { k: 'churn', label: 'Churn', min: 0, max: 1, step: .01, value: .15, format: offPct, tip: 'On each sixteenth, this share of the words changes: a block comes or goes, a word is swapped for one that fits its place.' },
     ] },
   ] },
   { id: 'colour', name: 'Colour', groups: [
     { name: 'Colours', open: true, flat: true, rows: [
       { colors: ['Background', 'Ink', 'Mark 1', 'Mark 2', 'Mark 3'].map((label, i) => ({ k: 'c' + i, label, value: PALS[0].colors[i] })), palette: { presets: PALS } },
       { k: 'palmode', label: 'Each cut', options: [['mine', 'Keeps these'], ['pick', 'Picks a palette']], value: 'mine', seg: true, tip: 'Picks a palette: each cut takes one of the palettes above at random.' },
-      { k: 'inv', label: 'Light and dark swap', min: 0, max: 1, step: .01, value: .2, format: offPct, tip: 'The chance a cut swaps background and ink.' },
+      { k: 'base', label: 'Base', options: [['pal', 'As the colours'], ['dark', 'Dark'], ['light', 'Light']], value: 'pal', seg: true, tip: 'Dark: the darker of Background and Ink is always the background. Light: the lighter one.' },
+      { k: 'invmode', label: 'Swapped pages', options: [['chance', 'By chance'], ['alt', 'Every other cut']], value: 'chance', seg: true },
+      { k: 'inv', label: 'Light and dark swap', min: 0, max: 1, step: .01, value: .2, format: offPct, tip: 'The chance a cut swaps to the other page.', when: { invmode: 'chance' } },
+      { k: 'swapc', label: 'A swapped page', options: [['flip', 'Flips the two'], ['own', 'Has its own colours']], value: 'flip', seg: true, tip: 'Flips the two: background and ink change places. Its own colours: the two below.' },
+      { colors: [{ k: 'c5', label: 'Swapped background', value: '#1d2cf2' }, { k: 'c6', label: 'Swapped ink', value: '#ffffff' }], when: { swapc: 'own' } },
     ] },
   ] },
   { id: 'motion', name: 'Motion', groups: [] },
@@ -219,10 +232,13 @@ const only = (...ids) => Object.fromEntries(LOOKS.map((l) => ['lk_' + l[0], ids.
 const PRESETS = [
   { name: 'Word field', values: {} },
   { name: 'Red notes', values: Object.assign(only('scatter', 'fill'), { sc_dens: .45, sc_hl: .4, sc_fade: .05, fl_fade: .1, c0: '#000000', c1: '#ffffff', c2: '#ff2a12', c3: '#ff5a1e', c4: '#9a9a9a', every: '0.5' }) },
-  { name: 'Highlighter', values: Object.assign(only('highlight', 'redact'), { hi_hl: .3, rd_hl: .12, rd_red: .12, c0: '#ffffff', c1: '#111111', c2: '#f6e21a', c3: '#ff2a12', c4: '#1d2cf2', size: 22, inv: 0 }) },
+  { name: 'Highlighter', values: Object.assign(only('highlight'), { hi_hl: .3, c0: '#ffffff', c1: '#111111', c2: '#f6e21a', c3: '#ff2a12', c4: '#1d2cf2', size: 22, inv: 0 }) },
   { name: 'Big lines', values: Object.assign(only('big', 'caps'), { c0: '#000000', c1: '#ffffff', c2: '#1d2cf2', c3: '#ff6a00', c4: '#ffffff', every: '2', appear: 'type' }) },
-  { name: 'Redacted', values: Object.assign(only('redact', 'broken'), { rd_red: .35, br_letters: .25, br_red: .14, rd_fade: .4, c0: '#000000', c1: '#ffffff', c2: '#1d2cf2', c3: '#ffffff', c4: '#8a8a8a', font: 'mono' }) },
+  { name: 'Broken words', values: Object.assign(only('scatter', 'highlight'), { brk_words: .6, brk_letters: .3, hi_fade: .4, c0: '#000000', c1: '#ffffff', c2: '#1d2cf2', c3: '#ffffff', c4: '#8a8a8a', font: 'mono' }) },
   { name: 'Blue mosaic', values: Object.assign(only('fill'), { fl_cols: 9, fl_words: .8, fl_fade: .6, c0: '#000000', c1: '#ffffff', c2: '#1d2cf2', c3: '#e0241a', c4: '#c8c8c8', churn: .4 }) },
+  { name: 'Moving columns', values: Object.assign(only('scatter'), { sc_speed: 40, sc_dir: 'opp', sc_var: .6, sc_net: .45, sc_netshape: 'curve', sc_netdash: 'dot', every: '4', sc_dens: .6, c0: '#000000', c1: '#ffffff', c2: '#ff2a12', c3: '#ff5a1e', c4: '#9a9a9a' }) },
+  { name: 'Drifting lines', values: Object.assign(only('big'), { bg_speed: 120, bg_dir: 'opp', bg_var: .5, every: '4', c0: '#1d2cf2', c1: '#ffffff', c2: '#000000', c3: '#ff2a12', c4: '#c9c9c9' }) },
+  { name: 'Live capitals', values: Object.assign(only('caps'), { cp_live: .12, cp_mjump: .35, cp_step: '0.5', every: '0', appear: 'cut', c0: '#000000', c1: '#ffffff', c2: '#ff2a12', c3: '#ff6a00', c4: '#9a9a9a' }) },
   { name: 'All palettes', values: { palmode: 'pick', every: '0.5', irreg: .4 } },
 ];
 
@@ -234,8 +250,8 @@ function newLook() { cut(false); }
 function shuffleWords() { cut(true); }
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,      // the effects stack is there, switched off at first: the type shows clean
-  quiet: { hero: ['sc_dens', 'sc_hl', 'hi_hl', 'rd_red', 'br_words', 'br_letters', 'cp_miss', 'fl_blocks', 'fl_words'], value: ['sc_cols', 'fl_cols', 'bg_n'],
-    tint: (gid) => ({ words: '#e6d3a8', scatter: '#cdb8ea', highlight: '#efe08a', redact: '#c9c9d6', broken: '#b8d8f0', big: '#a8c4f4', caps: '#f2c4a0', fill: '#a8e0d0',
+  quiet: { hero: ['sc_dens', 'sc_hl', 'sc_net', 'hi_hl', 'brk_words', 'cp_miss', 'cp_live', 'fl_blocks', 'fl_words'], value: ['sc_cols', 'fl_cols', 'bg_n', 'sc_netk'], line: ['sc_speed', 'bg_speed'],
+    tint: (gid) => ({ words: '#e6d3a8', looks: '#d8d8d8', scatter: '#cdb8ea', highlight: '#efe08a', big: '#a8c4f4', caps: '#f2c4a0', fill: '#a8e0d0',
       timing: '#f0a8a0', colour: '#f2b8d2', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
   title: 'Word Field', storageKey: 'word-field-1', tempo: 112, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, n: { label: 'New look', run: newLook }, w: { label: 'Deal the words again', run: shuffleWords }, f: { label: 'Hold this look', run: toggleFreeze } },
@@ -263,6 +279,13 @@ let rs = 1;
 const srand = (x) => { rs = (x >>> 0) || 1; };
 const R = () => { rs = (rs + 0x6D2B79F5) | 0; let t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const pick = (a) => a[Math.floor(R() * a.length)];
+// a hash 0..1 of (seed, i, k): draws that must not move the rest of the page when their own setting changes (breaks, lanes, network)
+function hr(s, i, k) {
+  let h = (s ^ Math.imul(i + 1, 0x9E3779B1) ^ Math.imul(k + 1, 0x85EBCA77)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d); h = Math.imul(h ^ (h >>> 15), 0x846ca68b); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+const mod = (a, n) => ((a % n) + n) % n;
 let mineSrc = null, mineList = [];
 function wordList() {
   if (V.src === 'built') return WORDS;
@@ -270,37 +293,55 @@ function wordList() {
   if (!mineList.length) return WORDS;
   return V.src === 'mine' ? mineList : WORDS.concat(mineList);
 }
-let CASE = 'as';
+let CASE = 'as', SEED = 1, WI = 0;
 function cased(w) { return CASE === 'lower' ? w.toLowerCase() : CASE === 'upper' ? w.toUpperCase() : w; }
-function word() { const L = wordList(); let w = pick(L); if (R() < V.frag * 0.6) { w += ' ' + pick(L); if (R() < 0.35) w += ' ' + pick(L); } return cased(w); }
-function oneWord() { return cased(pick(wordList())); }
+function word() { const L = wordList(); let w = pick(L); if (R() < V.frag * 0.6) { w += ' ' + pick(L); if (R() < 0.35) w += ' ' + pick(L); } return broken(cased(w)); }
+function oneWord() { return broken(cased(pick(wordList()))); }
+// Words › Broken letters, for every look: decided by a hash of the word's number, so changing it never deals other words
+function broken(w) {
+  const n = ++WI;
+  if (!V.brk_words || hr(SEED, n, 7) >= V.brk_words) return w;
+  let s = '', j = 0;
+  for (const ch of w) {
+    j++;
+    if (ch === ' ' || hr(SEED, n * 97 + j, 8) >= V.brk_letters) { s += ch; continue; }
+    const r = hr(SEED, n * 97 + j, 9), m = V.brk_how === 'mix' ? (r < 0.5 ? 'gap' : r < 0.8 ? 'sign' : 'case') : V.brk_how;
+    s += m === 'gap' ? ' ' : m === 'sign' ? GLYPHS[Math.floor(hr(SEED, n * 97 + j, 10) * GLYPHS.length)] : (ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase());
+  }
+  return s;
+}
 
-let page = null, lastLook = '', look = 0, beatAt = null, slotAt = null;
-function palette() {
+let page = null, lastLook = '', beatAt = null, slotAt = null, cuts = 0;
+const lum = (h) => { const p = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0); return p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11; };
+function palette(n) {
   let c = [V.c0, V.c1, V.c2, V.c3, V.c4];
-  if (V.palmode === 'pick') c = pick(PALS).colors.slice();
-  if (R() < V.inv) c = [c[1], c[0]].concat(c.slice(2));
+  const pk = R(), sw = R();
+  if (V.palmode === 'pick') c = PALS[Math.floor(pk * PALS.length)].colors.slice();
+  if ((V.base === 'dark' && lum(c[0]) > lum(c[1])) || (V.base === 'light' && lum(c[0]) < lum(c[1]))) c = [c[1], c[0]].concat(c.slice(2));
+  const swap = V.invmode === 'alt' ? n % 2 === 1 : sw < V.inv;
+  if (swap) c = V.swapc === 'own' ? [V.c5, V.c6].concat(c.slice(2)) : [c[1], c[0]].concat(c.slice(2));
   return { bg: c[0], ink: c[1], m: c.slice(2), dim: mixHex(c[1], c[0], 0.6) };
 }
 function mixHex(a, b, t) {
   const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0), A = p(a), B = p(b);
   return 'rgb(' + A.map((x, i) => Math.round(x + (B[i] - x) * t)).join(',') + ')';
 }
-// an item: x, y (top), w, h, t (text), fs (font px), ink, fill (block), bar ([from, to] of its width, 0..1), box (outline), a (alpha), d (delay, beats)
-function item(o) { return Object.assign({ fill: null, bar: null, box: null, a: 1, d: 0, cells: null }, o); }
+// an item: x, y (top), w, h, t (text), fs (font px), ink, fill (block), fpx (block height px, else from h), box, d (delay, beats),
+// lane (travel: which column or line it rides), slot (the widest word that fits its place, for churn)
+function item(o) { return Object.assign({ fill: null, box: null, d: 0 }, o); }
 function setFont(fs, fam, weight) { ctx.font = (weight || '') + ' ' + Math.round(fs) + 'px ' + fam; }
 
 // a look's type size, in canvas px: its own, or the Words tab's × its scale
 function lookFs(id) { const l = LOOKS.find((x) => x[0] === id), pre = l[3]; return (V[pre + '_sz'] === 'own' ? V[pre + '_size'] : V.size * l[4]) * dpr; }
-// running lines of words, from off the left edge, to the bottom
-function runLines(fs, fam, ld, cr, deco) {
-  const W = canvas.width, H = canvas.height, lh = fs * ld, sp = fs * 0.32, its = [];
+// running lines of words, from off the left edge, to the bottom; each word has room for itself only (slot), so nothing overlaps
+function runLines(fs, fam, ld, wsp, cr, deco) {
+  const W = canvas.width, H = canvas.height, lh = fs * ld, sp = fs * wsp, its = [];
   setFont(fs, fam);
   for (let y = -fs * 0.2 * R(); y < H; y += lh) {
     let x = -R() * cr * fs * 10;
     while (x < W) {
       const t = oneWord(), w = ctx.measureText(t).width;
-      const it = item({ x, y, w, h: lh, t, fs, fam });
+      const it = item({ x, y, w, h: lh, t, fs, fam, slot: w });
       deco(it); its.push(it);
       x += w + sp;
     }
@@ -308,8 +349,8 @@ function runLines(fs, fam, ld, cr, deco) {
   return its;
 }
 const BUILD = {
-  scatter(P, fam) {          // single words in columns, in runs down each column
-    const fs = lookFs('scatter'), W = canvas.width - panel.inset() * dpr, H = canvas.height, C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh), its = [], ra = Math.max(1, V.sc_run);
+  scatter(P, fam) {          // single words in columns, in runs down each column; each column a lane that can travel up or down
+    const fs = lookFs('scatter'), W = canvas.width - panel.inset() * dpr, H = canvas.height, C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh) + 1, its = [], ra = Math.max(1, V.sc_run);
     setFont(fs, fam);
     for (let c = 0; c < C; c++) {
       let on = false, run = 0;
@@ -319,82 +360,67 @@ const BUILD = {
         let t = word(), w = ctx.measureText(t).width;
         if (w > cw * 0.92) { t = oneWord(); w = ctx.measureText(t).width; }         // a word keeps to its column
         const x = c * cw + (R() < V.sc_off ? R() * Math.max(0, cw * 0.92 - w) * 0.8 : 0);
-        const it = item({ x, y: r * lh, w, h: lh, t, fs, fam, ink: P.ink });
+        const it = item({ x, y: r * lh, w, h: lh, t, fs, fam, ink: P.ink, lane: c, slot: c * cw + cw * 0.92 - x, fpx: fs * 1.15 });
         if (R() < V.sc_hl) { it.fill = pick(P.m); it.ink = R() < 0.5 ? P.bg : P.ink; if (R() < V.sc_hollow) it.t = ''; }
         else if (R() < V.sc_fade) it.ink = P.dim;
         its.push(it);
       }
     }
+    its.lanes = { axis: 'y', n: C, span: Array(C).fill(rows * lh), pad: Array(C).fill(lh), pre: 'sc' };
     return its;
   },
   highlight(P, fam) {
-    return runLines(lookFs('highlight'), fam, V.hi_lead, V.hi_crop, (it) => {
-      it.ink = P.ink;
-      if (R() < V.hi_hl) { it.fill = pick(P.m); it.fh = V.hi_bh; it.ink = R() < 0.6 ? P.ink : P.bg; if (R() < V.hi_hollow) it.t = ''; }
+    const fs = lookFs('highlight');
+    return runLines(fs, fam, V.hi_lead, V.hi_wsp, V.hi_crop, (it) => {
+      it.ink = P.ink; it.fpx = fs * V.hi_bh;
+      if (R() < V.hi_hl) { it.fill = pick(P.m); it.ink = R() < 0.6 ? P.ink : P.bg; if (R() < V.hi_hollow) it.t = ''; }
       else if (R() < V.hi_fade) it.ink = P.dim;
     });
   },
-  redact(P, fam) {
-    const bc = V.rd_barc;
-    return runLines(lookFs('redact'), fam, V.rd_lead, V.rd_crop, (it) => {
-      it.ink = P.ink;
-      if (R() < V.rd_red) {
-        it.barc = bc === 'ink' ? P.ink : bc === 'dim' ? P.dim : bc === 'mark' ? pick(P.m) : (R() < 0.7 ? P.ink : P.dim);
-        it.bar = R() < V.rd_part ? (R() < 0.5 ? [0, 0.3 + R() * 0.5] : [0.2 + R() * 0.5, 1]) : [0, 1];
-      }
-      else if (R() < V.rd_fade) it.ink = P.dim;
-      else if (R() < V.rd_hl) it.fill = pick(P.m);
-    });
-  },
-  broken(P, fam) {
-    return runLines(lookFs('broken'), fam, V.br_lead, V.br_crop, (it) => {
-      it.ink = P.ink;
-      if (R() < V.br_words) it.t = breakWord(it.t, V.br_letters, V.br_how);
-      if (R() < V.br_hl) { it.fill = pick(P.m); it.ink = P.bg; }
-      else if (R() < V.br_red) { it.barc = R() < 0.5 ? P.ink : pick(P.m); it.bar = [0, 1]; }
-    });
-  },
-  big(P, fam) {              // a few big lines, repeated down the page
+  big(P, fam) {              // a few big lines, repeated down the page; each row a loop of words that can travel sideways
     const W = canvas.width, H = canvas.height, bfs = V.bg_size * dpr, wt = V.bg_weight, lh = bfs * V.bg_lead, n = Math.max(1, Math.round(V.bg_n)), its = [];
     setFont(bfs, fam, wt);
     const lines = [], sp = bfs * 0.28, side = V.bg_side;
-    for (let i = 0; i < n; i++) {     // each line runs past the width, cut by its edges
-      const ws = [], want = W * (1 + R() * 0.6); let tw = 0;
-      while (tw < want && ws.length < 40) { const w = oneWord(); ws.push(w); tw += ctx.measureText(w).width + sp; }
-      lines.push({ ws, right: side === 'right' || (side === 'mix' && R() < 0.5), shift: R() * V.bg_crop * bfs * 3 });
+    for (let i = 0; i < n; i++) {     // each line runs past the width, cut by its edges, and is long enough to loop unseen
+      const ws = [], widths = [], want = W * (1 + R() * 0.6); let tw = 0, mx = 0;
+      while ((tw < want || tw < W + 2 * (mx + sp)) && ws.length < 60) { const w = oneWord(), ww = ctx.measureText(w).width; ws.push(w); widths.push(ww); mx = Math.max(mx, ww); tw += ww + sp; }
+      lines.push({ ws, widths, tot: tw - sp, pad: mx + sp, right: side === 'right' || (side === 'mix' && R() < 0.5), shift: R() * V.bg_crop * bfs * 3 });
     }
     if (side === 'mix' && R() < 0.5) { const r = R() < 0.5; lines.forEach((l) => { l.right = r; }); }   // some pages all one way
-    let li = Math.floor(R() * n);
-    for (let y = -lh * R() * 0.5; y < H; y += lh, li = (li + 1) % n) {
-      const L = lines[li], widths = L.ws.map((w) => ctx.measureText(w).width), tot = widths.reduce((a, b) => a + b, 0) + sp * (L.ws.length - 1);
-      let x = L.right ? W - tot + L.shift : -L.shift;
+    let li = Math.floor(R() * n), row = 0;
+    const span = [], pad = [], start = [];
+    for (let y = -lh * R() * 0.5; y < H; y += lh, li = (li + 1) % n, row++) {
+      const L = lines[li];
+      span.push(L.tot + sp); pad.push(L.pad); start.push(L.right ? W - L.tot + L.shift : -L.shift);
+      let x = 0;
       L.ws.forEach((t, k) => {
-        const it = item({ x, y, w: widths[k], h: lh, t, fs: bfs, fam, ink: P.ink, weight: wt });
+        const it = item({ x, y, w: L.widths[k], h: lh, t, fs: bfs, fam, ink: P.ink, weight: wt, lane: row });
         if (R() < V.bg_hl) { it.fill = pick(P.m); if (R() < 0.5) it.ink = P.bg; }
-        its.push(it); x += widths[k] + sp;
+        its.push(it); x += L.widths[k] + sp;
       });
     }
+    its.lanes = { axis: 'x', n: row, span, pad, start, pre: 'bg' };
     return its;
   },
-  caps(P, fam) {             // capitals on a grid of letter cells
+  caps(P, fam) {             // capitals on a grid of letter cells (every cell is an item, so letters can come and go)
     const W = canvas.width - panel.inset() * dpr, H = canvas.height, cfs = V.cp_size * dpr, cw = cfs * V.cp_sp, ch = cfs * V.cp_rowsp, C = Math.max(2, Math.floor(W / cw)), rows = Math.ceil(H / ch), its = [];
     const cx = (W - C * cw) / 2;
     let stream = '';
     while (stream.length < C * rows * 1.1) stream += oneWord().toUpperCase() + ' ';
     let k = 0;
+    const bands = [];
     for (let r = 0; r < rows; r++) {
-      const bandc = R() < V.cp_band ? pick(P.m) : null;
-      if (bandc) its.push(item({ x: 0, y: r * ch, w: canvas.width, h: ch, fh: Math.min(1, cfs * 1.12 / ch), t: '', fs: cfs, fam, ink: P.ink, fill: bandc, fixed: true }));
+      bands.push(R() < V.cp_band ? pick(P.m) : null);
       for (let c = 0; c < C; c++, k++) {
         let t = stream[k] || ' ';
         if (t !== ' ' && R() < V.cp_miss) t = R() < 0.75 ? ' ' : pick(GLYPHS);
-        if (t === ' ' && R() > 0.04) continue;
-        const it = item({ x: cx + c * cw, y: r * ch, w: cw, h: ch, t: t === ' ' ? '' : t, fs: cfs, fam, ink: bandc && R() < 0.5 ? P.bg : P.ink, center: true });
-        if (R() < V.cp_boxed) it.box = bandc ? P.bg : P.ink;
-        if (R() < V.cp_filled) { it.fill = R() < 0.5 ? P.ink : pick(P.m); it.ink = P.bg; }
+        const it = item({ x: cx + c * cw, y: r * ch, w: cw, h: ch, t: t === ' ' ? '' : t, fs: cfs, fam, center: true, cap: true, r, binv: R() < 0.5 });
+        it.box = R() < V.cp_boxed;
+        if (R() < V.cp_filled) it.fill = R() < 0.5 ? P.ink : pick(P.m);
         its.push(it);
       }
     }
+    its.bands = bands; its.capH = cfs * 1.12; its.ch = ch;
     return its;
   },
   fill(P, fam) {             // the column grid covered in blocks
@@ -410,15 +436,6 @@ const BUILD = {
     return its;
   },
 };
-function breakWord(w, k, how) {
-  let s = '';
-  for (const ch of w) {
-    if (R() >= k) { s += ch; continue; }
-    const r = R(), m = how === 'mix' ? (r < 0.5 ? 'gap' : r < 0.8 ? 'sign' : 'case') : how;
-    s += m === 'gap' ? ' ' : m === 'sign' ? pick(GLYPHS) : (ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase());
-  }
-  return s;
-}
 function weighted(list) {    // a look by its How often
   const ws = list.map((id) => Math.max(0, +V[PRE[id] + '_w'] || 0)), tot = ws.reduce((a, b) => a + b, 0);
   if (!tot) return pick(list);
@@ -428,7 +445,7 @@ function weighted(list) {    // a look by its How often
 }
 function fontOf() { return FONTS[V.font === 'mix' ? pick(['sans', 'sans', 'mono', 'serif']) : V.font] || FONTS.sans; }
 function playing() {            // the looks that may be picked: the solo one, else those switched on
-  if (V.solo && V.solo !== 'none') return [V.solo];
+  if (V.solo && V.solo !== 'none' && PRE[V.solo]) return [V.solo];
   return LOOKS.map((l) => l[0]).filter((id) => V['lk_' + id] === 'on');
 }
 function cut(sameLook, force) {
@@ -439,17 +456,23 @@ function cut(sameLook, force) {
     if (!sameLook && !(list.includes(id) && R() < V.same)) { const others = list.length > 1 ? list.filter((x) => x !== lastLook) : list; id = weighted(others); }
     if (!list.includes(id)) id = weighted(list);
   }
-  build(id, Math.floor(Math.random() * 4294967296), beatsNow());
+  cuts++;
+  build(id, Math.floor(Math.random() * 4294967296), beatsNow(), cuts);
   lastLook = id;
   if (!sameLook) panel.trigger('look');
 }
-function build(id, seed, t0) {  // lay the page out (again) from its seed
-  srand(seed);
+function build(id, seed, t0, n) {  // lay the page out (again) from its seed
+  const prev = page;
+  srand(seed); SEED = seed; WI = 0;
   CASE = V.case === 'mixed' ? pick(['as', 'lower', 'upper', 'as']) : V.case;
-  const P = palette(), fam = fontOf(), ap = V[PRE[id] + '_ap'];
+  const P = palette(n), fam = fontOf(), ap = V[PRE[id] + '_ap'];
   const its = BUILD[id](P, fam);
   its.forEach((it) => { it.d = R() * V.stag; it.seed = R(); });
-  page = { id, P, its, t0, fam, seed, appear: !ap || ap === 'page' ? V.appear : ap };
+  const L = its.lanes || null;
+  if (L) {    // where each lane has travelled to: kept when the same page is laid out again
+    L.off = prev && prev.seed === seed && prev.lanes && prev.lanes.n === L.n ? prev.lanes.off : (L.start || []).concat(Array(L.n).fill(0)).slice(0, L.n);
+  }
+  page = { id, P, its, t0, fam, seed, n, lanes: L, bands: its.bands, appear: !ap || ap === 'page' ? V.appear : ap };
 }
 function showLook(id) { cut(false, id); }
 function lookSwitched(id, v) {
@@ -460,62 +483,175 @@ function lookSwitched(id, v) {
 function allLooks(p, v) { LOOKS.forEach((l) => p.set('lk_' + l[0], v)); p.set('solo', 'none'); cut(false); }
 function soloChanged() { if (ready) cut(false); }
 // a setting changed: the page on show is laid out again from its seed (same words, same places), so the change is all you see.
-// How words appear / Spread over / Typing speed play the page's way in again.
-const WORDKEYS = ['src', 'mine', 'frag', 'case', 'font', 'size', 'c0', 'c1', 'c2', 'c3', 'c4', 'palmode', 'inv'], REPLAY = ['appear', 'stag', 'tspeed'];
+// How words appear / Spread over / Typing speed play the page's way in again. Travel and network settings work live.
+const WORDKEYS = ['src', 'mine', 'frag', 'case', 'font', 'size', 'brk_words', 'brk_letters', 'brk_how', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'palmode', 'inv', 'invmode', 'base', 'swapc'], REPLAY = ['appear', 'stag', 'tspeed'];
+const LIVE = /^(sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|sc_net.*|cp_step|cp_live|cp_flick|cp_mjump)$/;
 let redo = 0;
 function changed(k) {
-  if (!ready || !page) return;
+  if (!ready || !page || LIVE.test(k)) return;
   const pre = PRE[page.id] + '_';
   if (k === pre + 'w' || !(k.startsWith(pre) || WORDKEYS.includes(k) || REPLAY.includes(k))) return;
   redo = Math.max(redo, k === pre + 'ap' || REPLAY.includes(k) ? 2 : 1);
 }
 const beatsNow = () => (panel.beats ? panel.beats() : performance.now() / 500);
 
-function churn(P) {          // a share of the words change: a block comes or goes, a word is swapped
+// ---------------------------------------------------------------- between cuts
+function churn(P) {          // a share of the words change: a block comes or goes, a word is swapped for one that fits its place
   if (!page || !V.churn) return;
   page.its.forEach((it) => {
-    if (R() >= V.churn * 0.5 || it.center || it.weight || it.fixed) return;
+    if (R() >= V.churn * 0.5 || it.center || it.weight) return;
     const r = R();
-    if (r < 0.4) { if (it.fill) { it.fill = null; it.ink = P.ink; if (!it.t) it.t = oneWord(); } else { it.fill = pick(P.m); } }
-    else if (r < 0.8 && it.t && !it.wfit) { setFont(it.fs, it.fam, it.weight); it.t = oneWord(); it.w = ctx.measureText(it.t).width; }
+    if (r < 0.4) { if (it.fill) { it.fill = null; it.ink = P.ink; if (!it.t) it.t = fitWord(it) || ''; } else { it.fill = pick(P.m); } }
+    else if (r < 0.8 && it.t && !it.wfit) { const t = fitWord(it); if (t) { it.t = t; it.w = ctx.measureText(t).width; } }
     else it.ink = it.ink === P.dim ? P.ink : P.dim;
   });
 }
+function fitWord(it) {       // a new word no wider than its place (a few tries, else none)
+  setFont(it.fs, it.fam, it.weight);
+  for (let i = 0; i < 8; i++) { const t = oneWord(); if (!it.slot || ctx.measureText(t).width <= it.slot) return t; }
+  return null;
+}
+// Spaced capitals › Keeps changing: on each step some cells take a new letter (flickering in), and some marks cut elsewhere
+function capsStep() {
+  const its = page.its, P = page.P, now = performance.now();
+  if (V.cp_live > 0) for (const it of its) {
+    if (R() >= V.cp_live) continue;
+    let t = pick(oneWord().toUpperCase().replace(/ /g, '') || 'A');
+    if (R() < V.cp_miss) t = R() < 0.75 ? '' : pick(GLYPHS);
+    if (t === it.t) continue;
+    it.t = t;
+    const f = V.cp_flick; it.fln = f === 'mix' ? (R() < 0.5 ? 1 : 2) : +f; it.fl = now;
+  }
+  if (V.cp_mjump > 0) {
+    for (const it of its) {
+      if (it.box && R() < V.cp_mjump) { const o = pick(its); if (!o.box) { o.box = true; it.box = false; } }
+      if (it.fill && R() < V.cp_mjump) { const o = pick(its); if (!o.fill) { o.fill = it.fill; it.fill = null; } }
+    }
+    const B = page.bands;
+    for (let r = 0; r < B.length; r++) if (B[r] && R() < V.cp_mjump) { const to = Math.floor(R() * B.length); if (!B[to]) { B[to] = B[r]; B[r] = null; } }
+  }
+}
+// a lane's speed now (canvas px/s): live from the panel, its way and its own variation from the page's seed
+function laneSpeed(L, i) {
+  const pre = L.pre, d = V[pre + '_dir'];
+  const way = d === 'same' ? 1 : d === 'opp' ? (i % 2 ? -1 : 1) : (hr(page.seed, i, 3) < 0.5 ? -1 : 1);
+  return V[pre + '_speed'] * dpr * way * (1 + V[pre + '_var'] * (2 * hr(page.seed, i, 4) - 1));
+}
+function travel(dt) {
+  const L = page && page.lanes;
+  if (!L || !V[L.pre + '_speed']) return;
+  for (let i = 0; i < L.n; i++) L.off[i] = mod(L.off[i] + laneSpeed(L, i) * dt, L.span[i] * 1e3);
+}
+// where an item is drawn: its lane's travel, looping round the lane (it leaves one edge and comes back in at the other)
+function posOf(it) {
+  const L = page.lanes;
+  if (!L || it.lane == null) return [it.x, it.y];
+  const i = it.lane, s = L.span[i], p = L.pad[i];
+  if (L.axis === 'y') return [it.x, mod(it.y + L.off[i] + p, s) - p];
+  return [mod(it.x + L.off[i] + p, s) - p, it.y];
+}
 
 // ---------------------------------------------------------------- drawing
+function shown(it, age, mode, flickT) {   // its way in: not yet, flickering, or typed so far (returns the text to draw, or null)
+  const a = age - it.d;
+  if (a < 0) return null;
+  if (mode === 'flicker' && a < 0.35 && ((it.seed * 997 + flickT) % 3) < 1.4) return null;
+  if (mode === 'type' && it.t) { const n = Math.floor(a * V.tspeed); if (n <= 0 && !it.fill) return null; return it.t.slice(0, Math.max(0, n)); }
+  return it.t;
+}
+function drawNet(age, mode, flickT) {     // Scatter › Network: joined words linked to their nearest joined words
+  const amt = V.sc_net;
+  if (!(amt > 0)) return;
+  const P = page.P, pts = [];
+  for (const it of page.its) {
+    if (hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
+    const [x, y] = posOf(it);
+    if (y < -it.h || y > canvas.height) continue;
+    pts.push([x - it.fs * 0.3, y + it.h / 2, it.lane]);
+  }
+  const across = V.sc_netacross !== 'any', reach = V.sc_netreach * canvas.width, K = Math.round(V.sc_netk), seen = new Set(), lw = V.sc_netw * dpr;
+  ctx.strokeStyle = ctx.fillStyle = V.sc_netcol === 'dim' ? P.dim : V.sc_netcol === 'mark' ? P.m[0] : P.ink;
+  ctx.lineWidth = lw;
+  ctx.lineCap = 'round';
+  ctx.setLineDash(V.sc_netdash === 'dot' ? [0.01, lw * 2 + 4 * dpr] : []);
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const near = [];
+    for (let j = 0; j < pts.length; j++) {
+      if (j === i || (across && pts[j][2] === pts[i][2])) continue;
+      const d = Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
+      if (d <= reach && d > 0) near.push([d, j]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    for (const [d, j] of near.slice(0, K)) {
+      const key = i < j ? i + ',' + j : j + ',' + i;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const [x1, y1] = pts[i], [x2, y2] = pts[j];
+      ctx.moveTo(x1, y1);
+      if (V.sc_netshape === 'curve') {
+        const s = (i + j) % 2 ? 0.3 : -0.3;
+        ctx.quadraticCurveTo((x1 + x2) / 2 - (y2 - y1) * s, (y1 + y2) / 2 + (x2 - x1) * s, x2, y2);
+      } else ctx.lineTo(x2, y2);
+    }
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (V.sc_netdots !== 'none' && seen.size) {
+    const r = Math.max(1.5 * dpr, lw * 1.6);
+    for (const [x, y] of pts) {
+      if (V.sc_netdots === 'dot') { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill(); }
+      else ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  }
+}
 function draw(b) {
-  const W = canvas.width, H = canvas.height, P = page.P, age = b - page.t0, mode = page.appear;
+  const W = canvas.width, H = canvas.height, P = page.P, age = b - page.t0, mode = page.appear, now = performance.now();
   ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H);
   ctx.textBaseline = 'middle';
-  const flickT = Math.floor(performance.now() / 45);
+  const flickT = Math.floor(now / 45);
+  if (page.bands) {          // Spaced capitals' colour bands, under the letters
+    const ch = page.its.ch, bh = Math.min(ch, page.its.capH);
+    page.bands.forEach((c, r) => { if (c) { ctx.fillStyle = c; ctx.fillRect(0, r * ch + (ch - bh) / 2, W, bh); } });
+  }
+  if (page.id === 'scatter') drawNet(age, mode, flickT);
   let font = '';
   for (const it of page.its) {
-    const a = age - it.d;
-    if (a < 0) continue;
-    if (mode === 'flicker' && a < 0.35 && ((it.seed * 997 + flickT) % 3) < 1.4) continue;
-    let t = it.t;
-    if (mode === 'type' && t) { const n = Math.floor(a * V.tspeed); if (n <= 0 && !it.fill) continue; t = t.slice(0, n); }
+    let t = shown(it, age, mode, flickT);
+    if (t == null) continue;
+    if (it.fl != null) {     // a new capital flickering in: off, on (, off, on)
+      const k = Math.floor((now - it.fl) / 55);
+      if (k >= it.fln * 2) it.fl = null; else if (k % 2 === 0) t = '';
+    }
+    const [x, y] = posOf(it);
+    if (y > H || y + it.h < 0 || x > W || x + it.w < -it.fs) continue;
     const f = (it.weight || '') + ' ' + Math.round(it.fs) + 'px ' + it.fam;
     if (f !== font) { ctx.font = f; font = f; }
     const pad = it.fs * 0.12;
+    let ink = it.ink, box = it.box;
+    if (it.cap) {            // capitals take their colours from their row's band
+      const bc = page.bands[it.r];
+      ink = it.fill ? P.bg : bc && it.binv ? P.bg : P.ink;
+      box = it.box ? (bc ? P.bg : P.ink) : null;
+    }
     if (it.fill) {
       ctx.fillStyle = it.fill;
       if (it.fr) ctx.fillRect(it.fr[0], it.fr[1], it.fr[2], it.fr[3]);
-      else { const fh = it.fh || 0.9; ctx.fillRect(it.x - pad, it.y + it.h * (0.51 - fh / 2), it.w + pad * 2, it.h * fh); }
+      else if (it.cap) ctx.fillRect(x, y + it.h * 0.06, it.w, it.h * 0.88);
+      else { const fh = it.fpx || it.h * 0.9; ctx.fillRect(x - pad, y + (it.h - fh) / 2, it.w + pad * 2, fh); }
     }
-    if (it.box) { ctx.strokeStyle = it.box; ctx.lineWidth = Math.max(1, it.fs * 0.05); ctx.strokeRect(it.x + 1, it.y + it.h * 0.08, it.w - 2, it.h * 0.86); }
+    if (box) { ctx.strokeStyle = box; ctx.lineWidth = Math.max(1, it.fs * 0.05); ctx.strokeRect(x + 1, y + it.h * 0.08, it.w - 2, it.h * 0.84); }
     if (t) {
-      ctx.fillStyle = it.ink;
-      if (it.center) { ctx.textAlign = 'center'; ctx.fillText(t, it.x + it.w / 2, it.y + it.h / 2); ctx.textAlign = 'left'; }
-      else if (it.wfit) { ctx.save(); ctx.beginPath(); ctx.rect(it.x, it.y, it.w, it.h); ctx.clip(); ctx.fillText(t, it.x + pad, it.y + it.h / 2); ctx.restore(); }
-      else ctx.fillText(t, it.x, it.y + it.h / 2);
+      ctx.fillStyle = ink;
+      if (it.center) { ctx.textAlign = 'center'; ctx.fillText(t, x + it.w / 2, y + it.h / 2); ctx.textAlign = 'left'; }
+      else if (it.wfit) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, it.w, it.h); ctx.clip(); ctx.fillText(t, x + pad, y + it.h / 2); ctx.restore(); }
+      else ctx.fillText(t, x, y + it.h / 2);
     }
-    if (it.bar) { ctx.fillStyle = it.barc; ctx.fillRect(it.x - pad + (it.w + pad * 2) * it.bar[0], it.y + it.h * 0.1, (it.w + pad * 2) * (it.bar[1] - it.bar[0]), it.h * 0.82); }
   }
 }
 
 // ---------------------------------------------------------------- loop
-let last = performance.now(), fps = 60;
+let last = performance.now(), fps = 60, capAt = null;
 ready = true;
 cut(false);
 function frame(now) {
@@ -539,8 +675,12 @@ function frame(now) {
     const st = Math.floor(b * 4);
     if (beatAt != null && st !== beatAt && page) churn(page.P);
     beatAt = st;
+    const cs = Math.floor(b / (+V.cp_step || 0.5));
+    if (capAt != null && cs !== capAt && page && page.id === 'caps') capsStep();
+    capAt = cs;
+    travel(dt);
   }
-  if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0); redo = 0; }
+  if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0, page.n); redo = 0; }
   if (page) draw(paused ? page.t0 + 99 : b);
   else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');

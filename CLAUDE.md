@@ -381,14 +381,19 @@ The README explains the project for humans; this file is the working context.
   right after a frame from C.render.layers()). `npm run preset-thumbs` (scripts/preset-thumbs.js, real GPU, visible window) makes the
   built-in ones: each preset applied in turn, waits 3.5 s (2 s more before the first), 480 px JPEGs; --all, --delay, slugs.
 - `experiments/word-field/` (2026-12-08, from the owner's screen recording of a type piece): a 2D canvas of words only (an original
-  word list, or the owner's own in Words › Your words), rebuilt as a new 'page' each cut. Looks (each on/off): Scatter, Highlight,
-  Redact, Broken letters, Big lines, Spaced capitals, Block fill, each its own tab (2026-12-08, LOOKS [id, name, tip, key prefix
-  sc/hi/rd/br/bg/cp/fl, size × Words]): its switch lk_<id>, How often (<pre>_w, a weight), Words appear (<pre>_ap, 'page' = Timing's),
-  Type size As Words / Its own (<pre>_sz/_size; Big lines and Spaced capitals always their own) and its own layout and marks.
-  Looks tab: the switches (lk_<id>), All on/off, Show only (solo). All off = an empty page. A page is built from a seed (srand/R),
-  so a changed setting rebuilds the same page (changed(), redo); opening a look's tab shows it if it is on. Timing: New look every N beats (0 = only on hits/pads), Irregular,
-  Appear cut/flicker/type-on, stagger, Churn (words swap between cuts). Colour: palettes PALS [bg, ink, m1, m2, m3]. Fonts are system
-  fonts (Sans/Mono/Serif). chain + grid + chainQuiet. Step 2 still to build: the same engine as a Type layer in the effects stack.
+  word list, or the owner's own in Words › Your words), rebuilt as a new 'page' each cut. Looks, each its own tab (LOOKS [id, name,
+  tip, key prefix, size × Words]): Scatter sc_, Highlight hi_, Big lines bg_, Spaced capitals cp_, Block fill fl_ (Redact and Broken
+  letters dropped 2026-12-08; broken letters is now Words › Broken letters brk_ for every look, decided by hr() hashes of the word's number).
+  Every look tab: How often (<pre>_w weight), Words appear (<pre>_ap, 'page' = Timing's), Type size As Words / Its own. Looks tab: the
+  switches lk_<id>, All on/off, Show only (solo); all off = an empty page. A page is built from a seed (srand/R), so a changed setting
+  rebuilds the same page (changed(), redo); travel/network/caps-live keys (LIVE) act without a rebuild.
+  Travel (Scatter columns up/down, Big lines rows sideways): page.lanes {axis, span, pad, off}, each item rides lane it.lane and loops round
+  it (posOf); laneSpeed from <pre>_speed/_dir/_var, per-lane variation by hr(). Scatter Network sc_net… (0 = nothing drawn): joined words
+  (hash of it.seed) link to their K nearest within reach, across columns by default; straight/curved, solid/dotted, end dots/squares.
+  Highlight: word spacing hi_wsp, block height hi_bh × type size (fpx), churn swaps only words that fit (it.slot), so no overlaps.
+  Spaced capitals Keeps changing (capsStep every cp_step beats): cp_live letters change (flicker once/twice, it.fl), cp_mjump boxes, fills
+  and bands (page.bands per row) cut elsewhere. Colour: base pal/dark/light, invmode chance/alt (every other cut, page.n), swapc flip/own (c5, c6).
+  Fonts are system fonts. chain + grid + chainQuiet. Step 2 still to build: the same engine as a Type layer in the effects stack.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
