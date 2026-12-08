@@ -302,6 +302,10 @@ The README explains the project for humans; this file is the working context.
   copy (render.js forwards to parent.__project.undo/redo; the copies' own History is hidden). Undo restores P and reapplies.
   Glitch cut look per scene (2026-12-07): sc.gl {name, v} (a recipe) or null = every effect, picked in the scene bar beside
   Glitch cut; older projects fall back to P.gl. The left panel has no title and no accordions.
+  The left panel is built only from kit rows (text lp_name, buttons, chips lp_list / lp_fx / lp_res / lp_aspect / lp_fps / lp_quality,
+  notes updated in place); drawLeft writes P into them (panel.set silent, panel.options(k, list) = [project] setOptions in bundle.js,
+  remakes a chips row when its options change), lpChange writes them back. Don't hand-build panel content: extend the kit.
+  The timeline's bars take the kit's tokens (--th-*) and quiet look (28 px chips, dots for choices) via project/index.html CSS.
   Strobe is a way in (trb beats, rate down to 1/32 beat, flips with the previous scene). Lengths snap to a beat (Shift: ¼ beat).
   Rainbow and Colour flip layers are 'lrb' / 'lflip' in gx_chain (always listed in Layers; old fx:rainbow/fx:flip migrate).
   bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side, wide(), dockState()) still need

@@ -17,9 +17,11 @@
 <script src="../kit/confluence.js"></script>
 <style>
   :root {
-    --ink: #ffffff; --ink2: #969696; --dim: #5c5d62; --line: #2a2b2e; --card: #26272a; --card2: #303135;
-    --ground: #161719; --accent: #d9d9d9; --rec: #E2453A;
-    --font: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; --num: 'Inter', system-ui, -apple-system, sans-serif;
+    /* the design system's tokens (kit/confluence.css, [surface] THEME HOOKS), so the timeline matches the panels */
+    --ink: var(--th-ink); --ink2: var(--th-ink2); --dim: #5c5d62; --line: color-mix(in srgb, var(--th-ink) 14%, transparent);
+    --card: color-mix(in srgb, var(--th-ink) 7%, transparent); --card2: color-mix(in srgb, var(--th-ink) 12%, transparent);
+    --ground: var(--th-panel-bottom); --accent: var(--th-accent); --rec: var(--th-rec);
+    --font: var(--ctl-font); --num: var(--th-num-font);
     --tl: 240px;
   }
   * { box-sizing: border-box; }
@@ -143,6 +145,29 @@
   .tempo input::-webkit-inner-spin-button { display: none; }
   .btn.icon.on { background: var(--card2); }
   .cfx-left .ctl-kseg2 + .ctl-kseg2, .cfx-left .ctl-kseg2 + .ctl-note, .cfx-left .ctl-note + .ctl-btns, .cfx-left .ctl-field + .ctl-note, .cfx-left .ctl-btns + .ctl-btns { margin-top: 12px; }
+  /* [quiet] the timeline's controls drawn as the panel's (2026-12-07): buttons are the quiet chips (28 px, small corners, no frame),
+     a pressed one takes the fill; choices are the kit's dots and words; number fields as the kit's fields */
+  .btn, #cbar .btn.cbt { height: 28px; padding: 0 11px; border-radius: 4px; font-size: 12.5px; background: var(--card); color: color-mix(in srgb, var(--ink) 72%, transparent); box-shadow: none; }
+  .btn:hover, #cbar .btn.cbt:hover { background: var(--card2); color: var(--ink); }
+  .btn[aria-pressed="true"], #cbar .btn.cbt[aria-pressed="true"] { background: var(--th-fill); color: var(--th-panel-bottom); }
+  .btn.icon { width: 28px; height: 28px; padding: 0; }
+  .tempo { border-radius: 4px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; }
+  button.cbs { border-radius: 4px; }
+  .num { height: 28px; border-radius: 4px; background: var(--card); }
+  .lab { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+  .seg { background: transparent; padding: 0; gap: 12px; border-radius: 0; }
+  .seg button { position: relative; padding: 4px 0 4px 13px; border-radius: 0; font-size: 12.5px; }
+  .seg button::before { content: ''; position: absolute; left: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+  .seg button[aria-pressed="true"] { background: transparent; color: var(--ink); }
+  .seg button[aria-pressed="true"]::before { background: var(--ink); }
+  .seg button:hover:not(:disabled) { color: var(--ink); }
+  .pk { border-bottom: 0; padding: 0 8px; height: 28px; border-radius: 4px; background: var(--card); }
+  .pk:hover { background: var(--card2); }
+  .menu { background: var(--th-card); border-color: var(--line); border-radius: 16px; box-shadow: 0 14px 40px rgba(0,0,0,.3); }
+  .menu button { border-radius: 4px; }
+  .menu button:hover { background: var(--card2); }
+  .menu button.dot::before { width: 5px; height: 5px; margin-top: -2.5px; border: 0; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+  .menu button.dot.on::before { background: var(--ink); }
 </style>
 </head>
 <body>

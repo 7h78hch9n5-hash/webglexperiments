@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 87892f737c). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 61282f3d74). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -811,17 +811,35 @@ function createPanel(spec) {
       });
     }
   }
+  function chipSel(def, opts) {
+    const k = def.k;
+    return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps,
+      get: () => values[k],
+      set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
+  }
   function addChips(parent, def) {
     const k = def.k, tid = 'ctlt_' + k;
     const grid = gridOf(parent), row = el('div', 'ctl-row ctl-krow'); row.dataset.k = k;
     const opts = def.options.map(o => (Array.isArray(o) ? o.slice() : [o, o]));
-    const sel = makeSel({ label: def.label || k, tipId: def.tip && tid, opts, steps: def.steps,
-      get: () => values[k],
-      set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
+    const sel = chipSel(def, opts);
     row.appendChild(sel.cell); grid.appendChild(row);
-    if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, tip, sel.cell)); }
+    let tip = null;
+    if (def.tip) { tip = tipEl(def, tid); grid.appendChild(tip); sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, tip, sel.cell)); }
     grid.appendChild(sel.list);
-    rows[k] = { type: 'chips', def, wrap: sel.wrap, row, cell: sel.cell, paint: sel.paint, opts, optNames: opts.map(p => String(p[1])) };
+    rows[k] = { type: 'chips', def, wrap: sel.wrap, row, cell: sel.cell, paint: sel.paint, list: sel.list, tip, opts, optNames: opts.map(p => String(p[1])) };
+  }
+  /* [project] 2026-12-07: a choice whose options change while the page runs (a list of projects, of recipes): the row is made again in place */
+  function setOptions(k, list) {
+    const r = rows[k]; if (!r || r.type !== 'chips') return;
+    const opts = list.map(o => (Array.isArray(o) ? o.slice() : [o, o]));
+    if (JSON.stringify(opts) === JSON.stringify(r.opts)) return;
+    r.def.options = list;
+    const sel = chipSel(r.def, opts);
+    r.row.replaceChild(sel.cell, r.cell);
+    if (r.list && r.list.parentNode) r.list.parentNode.replaceChild(sel.list, r.list); else r.row.after(sel.list);
+    if (r.tip) sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, r.tip, sel.cell));
+    Object.assign(r, { wrap: sel.wrap, cell: sel.cell, paint: sel.paint, list: sel.list, opts, optNames: opts.map(p => String(p[1])) });
+    r.paint();
   }
   function syncChips(k) {
     const r = rows[k]; if (r && r.type === 'chips') r.paint();
@@ -3682,7 +3700,7 @@ function createPanel(spec) {
   }
   const api = {
     values, element: root, fab,
-    tick, sync: syncAll, set: setValue,
+    tick, sync: syncAll, set: setValue, options: setOptions,   // [project] options(k, list)
     get: k => values[k],
     base: k => (k in base ? base[k] : values[k]),
     snapshot,

@@ -637,14 +637,33 @@
   const song = () => { const C = window.Confluence; return C && C.sound && C.sound.follow ? C.sound : null; };
   function leftPanel() {
     const C = window.Confluence; if (!C || !C.createPanel || LP) return;
-    const box = (k) => ({ type: 'custom', build: (d) => { LV[k] = d; drawLeft(); } });
+    // the design system's own rows; what they show comes from P (drawLeft), what they change goes back into it (lpChange)
+    const projBtn = (label, a, tip) => ({ label, onClick: () => projAct(a), tip });
     LP = C.createPanel({
       title: 'Project', side: 'left', presets: false, lfo: false, storageKey: 'cfx-project-panel', start: 'open',
       railNames: { engine: 'Project' }, railIcons: { engine: FOLDER }, isPaused: () => !playing,
       tabs: [
-        { id: 'project', name: 'Project', groups: [{ name: 'Project', flat: true, rows: [box('proj')] }, { name: 'Projects', flat: true, rows: [box('list')] }, { name: 'Effects', flat: true, rows: [box('look')] }] },
-        { id: 'render', name: 'Render', groups: [{ name: 'Video', rows: [box('rend')] }] },
+        { id: 'project', name: 'Project', groups: [
+          { name: 'Project', flat: true, rows: [
+            { k: 'lp_name', type: 'text', value: '', placeholder: 'Project name', maxLength: 60 },
+            { type: 'note', text: ' ' },
+            { type: 'buttons', buttons: [projBtn('New', 'new'), projBtn('Duplicate', 'dup'), projBtn('Export', 'exp'), projBtn('Import', 'imp')] },
+            { type: 'buttons', buttons: [projBtn('Delete project', 'del')] },
+          ] },
+          { name: 'Projects', flat: true, rows: [{ k: 'lp_list', type: 'chips', label: 'Projects', value: '', options: [['', '…']], lfo: false }] },
+          { name: 'Effects', flat: true, rows: [{ k: 'lp_fx', type: 'chips', label: 'Effects', value: '', options: [['', 'Each scene\'s own']], lfo: false,
+            tip: 'Effects over the whole project: a glitch recipe (its layers, rhythm and settings) laid over every scene, so the look carries across experiments. A scene can keep its own (in the scene bar). Changing those settings in a scene changes them for the project. Recipes are saved in an experiment\'s Layers tab (FX).' }] },
+        ] },
+        { id: 'render', name: 'Render', groups: [{ name: 'Video', rows: [
+          { k: 'lp_res', type: 'chips', label: 'Size', value: '1080', options: RES.map(([k, t]) => [String(k), t]), lfo: false, steps: false },
+          { k: 'lp_aspect', type: 'chips', label: 'Aspect', value: '16:9', options: ASP, lfo: false },
+          { k: 'lp_fps', type: 'chips', label: 'Frames', value: '30', options: [['30', '30 fps'], ['60', '60 fps']], lfo: false },
+          { k: 'lp_quality', type: 'chips', label: 'Quality', value: 'good', options: [['good', 'Good'], ['high', 'High']], lfo: false },
+          { type: 'note', text: ' ' },
+          { type: 'buttons', buttons: [{ label: 'Render video', onClick: () => { if (!P.scenes.length) { say('Add a scene first.'); return; } renderProject(P.render).catch((e) => { console.error(e); endRender('The render stopped: ' + (e && e.message || e)); }); } }] },
+        ] }] },
       ],
+      onChange: (k, v) => lpChange(k, v),
     });
     LPEL = D.querySelector('.ctl-panel.cfx-left');
     LPEL.querySelectorAll('.ctl-gname').forEach((n) => { if (/^(Scenes|Setlist)$/.test(n.textContent)) n.closest('.ctl-group').style.display = 'none'; });   // the experiment's own scenes: the timeline does that here
@@ -653,6 +672,7 @@
     if (MUTED) { const g = song(); if (g) g.mute(true); }
     { const sb = LPEL.querySelector('.cs-rb[data-sec="search"]'); if (sb) sb.style.display = 'none'; }   // one search: the experiment's, on the right
     hookHist();
+    drawLeft();
     const tr = LP.trigger;                       // the song's hits reach every experiment
     LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); return r; };
   }
@@ -663,54 +683,36 @@
   }
   let lpw = -1;
   function placeLeft() { const w = leftW(); if (w !== lpw) { lpw = w; D.documentElement.style.setProperty('--lp', w + 'px'); drawAll(true); } }
-  function field(v, label, fn) {
-    const i = D.createElement('input'); i.className = 'ctl-field'; i.value = v; i.setAttribute('aria-label', label); i.style.width = '100%';
-    i.addEventListener('change', () => fn(i.value)); i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') i.blur(); });
-    return i;
+  let lpBusy = false;
+  const lpNotes = () => { const near = (k) => { const r = LPEL && LPEL.querySelector('[data-k="' + k + '"]'); const g = r && r.closest('.ctl-group'); return g && g.querySelector('.ctl-note'); };
+    return { proj: near('lp_name'), rend: near('lp_res') }; };
+  function lpChange(k, v) {
+    if (lpBusy || !P) return;
+    if (k === 'lp_name') { P.name = String(v).trim().slice(0, 60) || 'Untitled project'; D.title = P.name + ' · Project'; save(); lpNameSync(); return; }
+    if (k === 'lp_list') { if (v && v !== P.id) go(v); return; }
+    if (k === 'lp_fx') { keep(); const rs = recipes(), r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); drawLeft(); return; }
+    const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
+    const f = { lp_res: 'res', lp_aspect: 'aspect', lp_fps: 'fps', lp_quality: 'quality' }[k];
+    if (f) { o[f] = /^\d+$/.test(v) ? +v : v; save(); drawLeft(); }
   }
-  function kbtns(list) { const w = D.createElement('div'); w.className = 'ctl-btns'; list.forEach(([t, fn, tip]) => { const b = D.createElement('button'); b.type = 'button'; b.textContent = t; if (tip) b.title = tip; b.addEventListener('click', fn); w.appendChild(b); }); return w; }
-  function dots(label, opts, cur, fn, tip) {        // the kit's choice: a name, then dots and words, the picked one lit
-    const w = D.createElement('div'); w.className = 'ctl-kcell ctl-ksel ctl-kseg2 qs-many'; if (tip) w.title = tip;
-    w.innerHTML = (label ? '<span class="ctl-klbl">' + esc(label) + '</span>' : '') + '<div class="ctl-segbox"><div class="ctl-seg" role="radiogroup">' +
-      opts.map(([k, t]) => '<button type="button" role="radio" data-k="' + esc(k) + '" aria-checked="' + (String(k) === String(cur)) + '">' + esc(t) + '</button>').join('') + '</div></div>';
-    w.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => fn(b.dataset.k)));
-    return w;
-  }
-  function note(t) { const n = D.createElement('div'); n.className = 'ctl-note'; n.textContent = t; return n; }
+  let lpNameT = 0;
+  function lpNameSync() { clearTimeout(lpNameT); lpNameT = setTimeout(() => { const l = all(); if (LP) { lpBusy = true; LP.options('lp_list', l.map((x) => [x.id, x.name])); LP.set('lp_list', P.id, true); lpBusy = false; } }, 400); }
   function drawLeft() {
-    if (!P) return;
-    if (LV.proj && !(D.activeElement && LV.proj.contains(D.activeElement))) {
-      const d = LV.proj; d.innerHTML = '';
-      d.appendChild(field(P.name, 'Project name', (v) => { P.name = v.trim().slice(0, 60) || 'Untitled project'; D.title = P.name + ' · Project'; save(); drawLeft(); }));
-      const secs = total() * spb();
-      d.appendChild(note(P.scenes.length + (P.scenes.length === 1 ? ' scene, ' : ' scenes, ') + Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0') + ' at ' + P.tempo + ' BPM'));
-      d.appendChild(kbtns([['New', () => { const p = fresh(); putAll([p].concat(all())); go(p.id); }, 'A new, empty project'],
-        ['Duplicate', () => { keep(); save(true); const p = clone(P); p.id = uid(); p.name = P.name + ' copy'; putAll([p].concat(all())); go(p.id); }, 'A copy of this project'],
-        ['Export', () => projAct('exp'), 'Save this project as a file'], ['Import', () => projAct('imp'), 'Open a project file']]));
-      const del = kbtns([['Delete project', () => { if (confirm('Delete “' + P.name + '”? This cannot be undone.')) { putAll(all().filter((x) => x.id !== P.id)); go((all()[0] || {}).id || ''); } }]]); d.appendChild(del);
-    }
-    if (LV.list) {
-      const d = LV.list; d.innerHTML = ''; const l = all();
-      d.appendChild(dots('', l.map((x) => [x.id, x.name]), P.id, (id) => { if (id !== P.id) go(id); }));
-    }
-    if (LV.look) {
-      const d = LV.look; d.innerHTML = ''; const rs = recipes();
-      const fcur = P.fx ? P.fx.name : '', fopts = [['', 'Each scene\'s own']].concat(rs.map((r) => [r.name, r.name]));
-      if (fcur && !rs.some((r) => r.name === fcur)) fopts.push([fcur, fcur + ' (kept)']);
-      d.appendChild(dots('Effects', fopts, fcur, (v) => { keep(); const r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); drawLeft(); },
-        'Effects over the whole project: a glitch recipe (its layers, rhythm and settings) laid over every scene, so the look carries across experiments. A scene can keep its own (in the scene bar). Changing those settings in a scene changes them for the project.'));
-      if (!rs.length) d.appendChild(note('Save a recipe in an experiment\'s Layers tab (FX) to use it here.'));
-    }
-    if (LV.rend) {
-      const d = LV.rend; d.innerHTML = '';
-      const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
-      const set = (k) => (v) => { o[k] = /^\d+$/.test(v) ? +v : v; save(); drawLeft(); };
-      d.appendChild(dots('Size', RES, o.res, set('res'))); d.appendChild(dots('Aspect', ASP, o.aspect, set('aspect')));
-      d.appendChild(dots('Frames', [[30, '30 fps'], [60, '60 fps']], o.fps, set('fps'))); d.appendChild(dots('Quality', [['good', 'Good'], ['high', 'High']], o.quality, set('quality')));
-      const secs = total() * spb();
-      d.appendChild(note('The whole timeline, ' + Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0') + '. Each experiment is drawn at the full size.'));
-      d.appendChild(kbtns([['Render video', () => { if (!P.scenes.length) { say('Add a scene first.'); return; } renderProject(o).catch((e) => { console.error(e); endRender('The render stopped: ' + (e && e.message || e)); }); }]]));
-    }
+    if (!P || !LP) return;
+    lpBusy = true;
+    const mmss = (secs) => Math.floor(secs / 60) + ':' + String(Math.round(secs % 60)).padStart(2, '0');
+    const nm = LPEL.querySelector('[data-k="lp_name"] .ctl-field');
+    if (!(nm && D.activeElement === nm) && LP.values.lp_name !== P.name) LP.set('lp_name', P.name, true);
+    const n = lpNotes(), secs = total() * spb();
+    if (n.proj) n.proj.textContent = P.scenes.length + (P.scenes.length === 1 ? ' scene, ' : ' scenes, ') + mmss(secs) + ' at ' + P.tempo + ' BPM';
+    LP.options('lp_list', all().map((x) => [x.id, x.name])); LP.set('lp_list', P.id, true);
+    const rs = recipes(), fcur = P.fx ? P.fx.name : '', fopts = [['', 'Each scene\'s own']].concat(rs.map((r) => [r.name, r.name]));
+    if (fcur && !rs.some((r) => r.name === fcur)) fopts.push([fcur, fcur + ' (kept)']);
+    LP.options('lp_fx', fopts); LP.set('lp_fx', fcur, true);
+    const o = P.render = Object.assign({ res: 1080, aspect: '16:9', fps: 30, quality: 'good' }, P.render || {});
+    LP.set('lp_res', String(o.res), true); LP.set('lp_aspect', o.aspect, true); LP.set('lp_fps', String(o.fps), true); LP.set('lp_quality', o.quality, true);
+    if (n.rend) n.rend.textContent = 'The whole timeline, ' + mmss(secs) + '. Each experiment is drawn at the full size.';
+    lpBusy = false;
   }
   // the timeline folds down to its top bar
   let MINI = localStorage.getItem('cfx-tl-mini') === '1';
