@@ -178,7 +178,11 @@ The README explains the project for humans; this file is the working context.
     a new grid). Follows the picture is off for it (layout steady). Checked on Gradient and Plasma Drift (Chrome); not Safari.
     Kit bug seen (not fixed upstream yet): in a qs-few choice row a picked option after the first keeps a grey dot; the chain
     views override it for themselves only.
-  - `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
+      `chainQuiet: true` (with chain; Word Field): the chain starts with Glitch's switch Off and Grid Off (CH_DEF), so the page's own
+    picture shows clean until the owner turns layers on.
+  - Renders (render.js, f261bea): while rendering every WebGL context gets preserveDrawingBuffer (a browser could wipe a
+    canvas before the frame was copied). Safari project MP4s still flashed black every other frame before that fix; not re-tested in Safari.
+- `kit/tracker.js` adds the Tracker tab (before Glitch) and a Tracker on/off switch on every bar (key T), modelled on
     Spectrogram's Tracking (keys tk_). Targets come from the finished picture: each frame (every other) a small copy of
     the main canvas is read back and its bright spots / movement / dark spots are the candidates. Overlay is a full-window
     2D canvas, so renders include it. On Spectrogram only the bar switch is added, bound to its own `trk`.
@@ -376,6 +380,11 @@ The README explains the project for humans; this file is the working context.
   presets/<C.render.presetFile(name)>.jpg next to the page) or u.thumb (taken on Save by opt.snapPreset = C.render.grab(360): drawn
   right after a frame from C.render.layers()). `npm run preset-thumbs` (scripts/preset-thumbs.js, real GPU, visible window) makes the
   built-in ones: each preset applied in turn, waits 3.5 s (2 s more before the first), 480 px JPEGs; --all, --delay, slugs.
+- `experiments/word-field/` (2026-12-08, from the owner's screen recording of a type piece): a 2D canvas of words only (an original
+  word list, or the owner's own in Words › Your words), rebuilt as a new 'page' each cut. Looks (each on/off): Scatter, Highlight,
+  Redact, Broken letters, Big lines, Spaced capitals, Block fill. Timing: New look every N beats (0 = only on hits/pads), Irregular,
+  Appear cut/flicker/type-on, stagger, Churn (words swap between cuts). Colour: palettes PALS [bg, ink, m1, m2, m3]. Fonts are system
+  fonts (Sans/Mono/Serif). chain + grid + chainQuiet. Step 2 still to build: the same engine as a Type layer in the effects stack.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

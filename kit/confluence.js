@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 862951a37f). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build ab791ee5a4). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -7880,6 +7880,7 @@ window.Confluence = { createPanel: window.createPanel };
     GLITCH_TAB.groups.unshift(PADS);
     GRID = opt.grid === true;
     CHAIN = opt.chain === true;
+    if (CHAIN && opt.chainQuiet) { CH_DEF.off = ['glitch']; CH_DEF.m.grid = 'off'; }   // [gallery] a page whose own picture should show clean at first: Glitch's layer starts switched off, Grid too (their patterns stay)
     // [gallery] Glow: a bloom laid over the finished picture (with the chain: a layer, on top until moved; without: drawn last)
     const GLOW_G = { name: 'Glow', id: 'gx-glow', open: true, rows: [
       { type: 'note', text: CHAIN ? 'A soft glow round the bright parts, added over the picture as it is at Glow\u2019s place in the Layers tab (on top of everything until you move it). Switch it on in Layers; Rhythm says when it plays (Always, at its level, is the usual).' : 'A soft glow round the bright parts, added over everything, the glitch included.' },
