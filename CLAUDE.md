@@ -384,7 +384,9 @@ The README explains the project for humans; this file is the working context.
   word list, or the owner's own in Words › Your words), rebuilt as a new 'page' each cut. Looks (each on/off): Scatter, Highlight,
   Redact, Broken letters, Big lines, Spaced capitals, Block fill, each its own tab (2026-12-08, LOOKS [id, name, tip, key prefix
   sc/hi/rd/br/bg/cp/fl, size × Words]): its switch lk_<id>, How often (<pre>_w, a weight), Words appear (<pre>_ap, 'page' = Timing's),
-  Type size As Words / Its own (<pre>_sz/_size; Big lines and Spaced capitals always their own) and its own layout and marks. Timing: New look every N beats (0 = only on hits/pads), Irregular,
+  Type size As Words / Its own (<pre>_sz/_size; Big lines and Spaced capitals always their own) and its own layout and marks.
+  Looks tab: the switches (lk_<id>), All on/off, Show only (solo). All off = an empty page. A page is built from a seed (srand/R),
+  so a changed setting rebuilds the same page (changed(), redo); opening a look's tab shows it if it is on. Timing: New look every N beats (0 = only on hits/pads), Irregular,
   Appear cut/flicker/type-on, stagger, Churn (words swap between cuts). Colour: palettes PALS [bg, ink, m1, m2, m3]. Fonts are system
   fonts (Sans/Mono/Serif). chain + grid + chainQuiet. Step 2 still to build: the same engine as a Type layer in the effects stack.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the

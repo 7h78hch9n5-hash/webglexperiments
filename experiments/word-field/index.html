@@ -79,9 +79,9 @@ function lookTab(id, groups) {
     { k: pre + '_size', label: 'Its size', min: 8, max: 160, step: 1, value: Math.round(17 * mult), format: px, when: { [pre + '_sz']: 'own' } },
   ];
   return { id, name, groups: [
-    { name: 'In the rotation', open: true, rows: [
-      { type: 'note', text: tip },
-      onoff('lk_' + id, name, 'on', 'Each cut picks one of the looks that are on (never the same twice in a row when two or more are on).'),
+    { name: 'This look', open: true, rows: [
+      { type: 'note', text: tip + ' Switch it on or off in the Looks tab.' },
+      { type: 'buttons', buttons: [{ label: 'Show it now', onClick: () => showLook(id) }, { label: 'Show only this', onClick: (p) => { p.set('solo', id); } }] },
       { k: pre + '_w', label: 'How often', min: 0, max: 1, step: .01, value: .5, format: pct, tip: 'Its chance of being picked, against the other looks that are on.' },
       { k: pre + '_ap', label: 'Words appear', options: [['page', 'As Timing'], ['cut', 'At once'], ['flicker', 'Flicker'], ['type', 'Type on']], value: 'page', seg: true },
     ].concat(size) },
@@ -100,12 +100,21 @@ const TABS = [
       { k: 'size', label: 'Type size', min: 8, max: 72, step: 1, value: 17, format: px, tip: 'In screen pixels. Looks whose size is “As Words” use it (Highlight a little bigger, Broken letters bigger still).' },
     ] },
   ] },
+  { id: 'looks', name: 'Looks', groups: [
+    { name: 'Looks', open: true, flat: true, rows: [
+      { type: 'note', text: 'Which looks play. Switching one on shows it at once. With every look off the page is empty. Opening a look’s tab shows that look, if it is on.' },
+    ].concat(LOOKS.map(([id, name, tip]) => Object.assign(onoff('lk_' + id, name, 'on', tip), { onChange: (v) => lookSwitched(id, v) })), [
+      { type: 'buttons', buttons: [{ label: 'All on', onClick: (p) => allLooks(p, 'on') }, { label: 'All off', onClick: (p) => allLooks(p, 'off') }] },
+      { k: 'solo', label: 'Show only', options: [['none', 'Off']].concat(LOOKS.map((l) => [l[0], l[1]])), value: 'none', onChange: () => soloChanged(),
+        tip: 'While set, only this look plays, whatever is switched on: handy for dialling one look in.' },
+    ]) },
+  ] },
   lookTab('scatter', [
     { name: 'Layout', open: true, rows: [
       { k: 'sc_cols', label: 'Columns', min: 2, max: 14, step: 1, value: 6, format: (v) => Math.round(v) + '', lfo: false },
       lead('sc_lead', 1.12),
       amt('sc_dens', 'Words shown', .5, 'How much of the grid has a word.'),
-      { k: 'sc_run', label: 'Run length', min: 1, max: 16, step: 1, value: 5, format: (v) => Math.round(v) + (v < 1.5 ? ' word' : ' words'), tip: 'About how many words stack down a column before a gap (gaps are a little shorter).' },
+      { k: 'sc_run', label: 'Run length', min: 1, max: 16, step: 1, value: 5, format: (v) => Math.round(v) + '', tip: 'In words: about how many words stack down a column before a gap (gaps are a little shorter).' },
       amt('sc_off', 'Off their column edge', .3, 'The share of words nudged right inside their column.'),
     ] },
     { name: 'Marks', open: true, rows: [
@@ -218,7 +227,7 @@ const PRESETS = [
 ];
 
 // ---------------------------------------------------------------- actions
-let paused = false, frozen = false;
+let paused = false, frozen = false, ready = false;   // ready: the page is set up (panel changes before that do nothing)
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 function toggleFreeze() { frozen = !frozen; }
 function newLook() { cut(false); }
@@ -235,7 +244,9 @@ const panel = Confluence.createPanel({
   events: [['look', 'A new look']],
   reactions: [['newlook', 'New look', newLook], ['deal', 'Deal the words again', shuffleWords]],
   isPaused: () => paused,
+  onChange: (k) => changed(k),
 });
+panel.on('tab', (id) => { if (ready && PRE[id] && playing().includes(id) && (!page || page.id !== id)) showLook(id); });
 const V = panel.values;
 
 // ---------------------------------------------------------------- canvas
@@ -243,11 +254,15 @@ const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 let dpr = 1;
 function resize() { dpr = Math.min(devicePixelRatio, 3); canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr); }
-addEventListener('resize', () => { resize(); cut(true); });
+addEventListener('resize', () => { resize(); if (page) redo = Math.max(redo, 1); });
 resize();
 
 // ---------------------------------------------------------------- the page
-const R = () => Math.random(), pick = (a) => a[Math.floor(R() * a.length)];
+// a seeded random for building a page: the same seed lays the same page out again, so a setting can change without reshuffling
+let rs = 1;
+const srand = (x) => { rs = (x >>> 0) || 1; };
+const R = () => { rs = (rs + 0x6D2B79F5) | 0; let t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const pick = (a) => a[Math.floor(R() * a.length)];
 let mineSrc = null, mineList = [];
 function wordList() {
   if (V.src === 'built') return WORDS;
@@ -369,7 +384,7 @@ const BUILD = {
     let k = 0;
     for (let r = 0; r < rows; r++) {
       const bandc = R() < V.cp_band ? pick(P.m) : null;
-      if (bandc) its.push(item({ x: 0, y: r * ch, w: canvas.width, h: ch, fh: Math.min(1, cfs * 1.12 / ch), t: '', fs: cfs, fam, ink: P.ink, fill: bandc }));
+      if (bandc) its.push(item({ x: 0, y: r * ch, w: canvas.width, h: ch, fh: Math.min(1, cfs * 1.12 / ch), t: '', fs: cfs, fam, ink: P.ink, fill: bandc, fixed: true }));
       for (let c = 0; c < C; c++, k++) {
         let t = stream[k] || ' ';
         if (t !== ' ' && R() < V.cp_miss) t = R() < 0.75 ? ' ' : pick(GLYPHS);
@@ -412,26 +427,54 @@ function weighted(list) {    // a look by its How often
   return list[list.length - 1];
 }
 function fontOf() { return FONTS[V.font === 'mix' ? pick(['sans', 'sans', 'mono', 'serif']) : V.font] || FONTS.sans; }
-function cut(sameLook) {
-  const on = LOOKS.map((l) => l[0]).filter((id) => V['lk_' + id] === 'on'), list = on.length ? on : ['scatter'];
-  let id = lastLook;
-  if (!sameLook && !(list.includes(id) && R() < V.same)) { const others = list.length > 1 ? list.filter((x) => x !== lastLook) : list; id = weighted(others); }
-  if (!list.includes(id)) id = weighted(list);
+function playing() {            // the looks that may be picked: the solo one, else those switched on
+  if (V.solo && V.solo !== 'none') return [V.solo];
+  return LOOKS.map((l) => l[0]).filter((id) => V['lk_' + id] === 'on');
+}
+function cut(sameLook, force) {
+  const list = playing();
+  if (!force && !list.length) { page = null; lastLook = ''; return; }   // nothing on: an empty page
+  let id = force || lastLook;
+  if (!force) {
+    if (!sameLook && !(list.includes(id) && R() < V.same)) { const others = list.length > 1 ? list.filter((x) => x !== lastLook) : list; id = weighted(others); }
+    if (!list.includes(id)) id = weighted(list);
+  }
+  build(id, Math.floor(Math.random() * 4294967296), beatsNow());
+  lastLook = id;
+  if (!sameLook) panel.trigger('look');
+}
+function build(id, seed, t0) {  // lay the page out (again) from its seed
+  srand(seed);
   CASE = V.case === 'mixed' ? pick(['as', 'lower', 'upper', 'as']) : V.case;
   const P = palette(), fam = fontOf(), ap = V[PRE[id] + '_ap'];
   const its = BUILD[id](P, fam);
-  const t0 = beatsNow();
   its.forEach((it) => { it.d = R() * V.stag; it.seed = R(); });
-  page = { id, P, its, t0, fam, appear: !ap || ap === 'page' ? V.appear : ap };
-  lastLook = id;
-  if (!sameLook) panel.trigger('look');
+  page = { id, P, its, t0, fam, seed, appear: !ap || ap === 'page' ? V.appear : ap };
+}
+function showLook(id) { cut(false, id); }
+function lookSwitched(id, v) {
+  if (!ready) return;
+  if (v === 'on') showLook(id);
+  else if (!page || page.id === id) cut(false);
+}
+function allLooks(p, v) { LOOKS.forEach((l) => p.set('lk_' + l[0], v)); p.set('solo', 'none'); cut(false); }
+function soloChanged() { if (ready) cut(false); }
+// a setting changed: the page on show is laid out again from its seed (same words, same places), so the change is all you see.
+// How words appear / Spread over / Typing speed play the page's way in again.
+const WORDKEYS = ['src', 'mine', 'frag', 'case', 'font', 'size', 'c0', 'c1', 'c2', 'c3', 'c4', 'palmode', 'inv'], REPLAY = ['appear', 'stag', 'tspeed'];
+let redo = 0;
+function changed(k) {
+  if (!ready || !page) return;
+  const pre = PRE[page.id] + '_';
+  if (k === pre + 'w' || !(k.startsWith(pre) || WORDKEYS.includes(k) || REPLAY.includes(k))) return;
+  redo = Math.max(redo, k === pre + 'ap' || REPLAY.includes(k) ? 2 : 1);
 }
 const beatsNow = () => (panel.beats ? panel.beats() : performance.now() / 500);
 
 function churn(P) {          // a share of the words change: a block comes or goes, a word is swapped
   if (!page || !V.churn) return;
   page.its.forEach((it) => {
-    if (R() >= V.churn * 0.5 || it.center || it.weight) return;
+    if (R() >= V.churn * 0.5 || it.center || it.weight || it.fixed) return;
     const r = R();
     if (r < 0.4) { if (it.fill) { it.fill = null; it.ink = P.ink; if (!it.t) it.t = oneWord(); } else { it.fill = pick(P.m); } }
     else if (r < 0.8 && it.t && !it.wfit) { setFont(it.fs, it.fam, it.weight); it.t = oneWord(); it.w = ctx.measureText(it.t).width; }
@@ -473,6 +516,7 @@ function draw(b) {
 
 // ---------------------------------------------------------------- loop
 let last = performance.now(), fps = 60;
+ready = true;
 cut(false);
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .1);
@@ -496,7 +540,9 @@ function frame(now) {
     if (beatAt != null && st !== beatAt && page) churn(page.P);
     beatAt = st;
   }
+  if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0); redo = 0; }
   if (page) draw(paused ? page.t0 + 99 : b);
+  else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');
   requestAnimationFrame(frame);
 }
