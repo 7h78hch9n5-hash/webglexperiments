@@ -489,11 +489,10 @@
     { name: 'Hits', open: true, rows: [
       { type: 'custom', build: specRow },
       sl('snd_vel', 'Hit strength', 0, 2, 0.01, 1, (v) => (v < 0.005 ? 'All full' : pct(v)), 'How much a hit\u2019s loudness sets how strongly it plays: kicks on knobs, triggers, and the glitch layers on Hits. All full: every hit the same. 100%: a hit 12 dB under the loudest lately plays at a tenth. 200%: 6 dB, so small differences show more.', { lfo: false }),
-    ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [
-      { type: 'sub', text: name },
-      sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false }),
-      sl(k + '_hi', 'To', 0, 1, 0.001, Math.round(pos(hi) * 1000) / 1000, fmtHz, 'The highest frequency this hit listens to.', { lfo: false }),
-      sl(k + '_thr', 'Threshold', 0.05, 1, 0.01, thr, pct, 'How loud the band must get, against its loudest lately, to count as a hit. Lower: more hits.', { lfo: false }),
+    ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [   // each band's From / To / Threshold: set by dragging in the frequency view, rows kept hidden
+      sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false, when: () => false }),
+      sl(k + '_hi', 'To', 0, 1, 0.001, Math.round(pos(hi) * 1000) / 1000, fmtHz, 'The highest frequency this hit listens to.', { lfo: false, when: () => false }),
+      sl(k + '_thr', 'Threshold', 0.05, 1, 0.01, thr, pct, 'How loud the band must get, against its loudest lately, to count as a hit. Lower: more hits.', { lfo: false, when: () => false }),
     ])).concat([
       { type: 'note', text: 'A hit fires when its band\u2019s level rises across the line. In Events, a trigger can start on a Bass hit, Snare hit, Hi-hat or Loud moment.' },
     ]) },

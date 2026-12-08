@@ -1679,3 +1679,11 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button {
   flex: 1 1 0 !important; min-width: 0; height: 22px; font-family: inherit !important; font-size: 12px !important; font-weight: 400 !important; line-height: 22px !important; letter-spacing: 0 !important; }
 .ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { display: block !important; flex: 1 0 auto !important; text-align: center !important; padding: 0 10px !important; }
+/* [quiet] 2026-12-08c: the segmented picker always sits under its label, across the whole width, the options sharing it
+   evenly, in one type size (the panel's small one) whatever the row */
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *), .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) { flex-wrap: wrap !important; row-gap: 6px; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) > .ctl-klbl, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { flex: 1 0 100% !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-segbox, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { flex: 1 0 100% !important; width: 100%; max-width: 100% !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { width: 100%; box-sizing: border-box; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button {
+  flex: 1 1 0 !important; min-width: 0 !important; padding: 0 4px !important; font-size: 11.5px !important; overflow: hidden; text-overflow: ellipsis; }

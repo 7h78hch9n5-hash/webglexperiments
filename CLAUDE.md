@@ -164,7 +164,7 @@ The README explains the project for humans; this file is the working context.
     + firefly weighting at half size, 6 more dual-Kawase halvings, summed back up with weights round log2(Radius), added × Amount × Tint;
     RGBA16F where EXT_color_buffer_float allows). chainAll appends it LAST (on top of everything, tracker included) until dragged; Off by
     default; switching it on = Always at Full (lv 3); New recipe leaves it as it was. Keys gx_gwamt (Amount), gx_gwrad (Radius px, × PR),
-    gx_gwthr (Threshold), gx_gwknee (Softness), gx_gwtint (Tint, white = own colours). Chain pages: its own tab 'cfx-glow' (Glow, after
+    gx_gwthr (Threshold), gx_gwknee (Softness), gx_gwtint (Tint, white = own colours). Chain pages and others: its own tab 'post-glow' (in the rail's Post section, after the page's own Post/Finish tab; 2026-12-08, was with the glitch, after
     the families); no chain: a Glow group at the end of the Glitch tab with gx_gwon, drawn after everything (even the tracker blur).
     Checked on Gradient, Plasma Drift (+ v2 without chain), Spectrogram, a 1 s MP4 render (Chrome); not Safari.
     Kit bug seen (not fixed upstream yet): in a qs-few choice row a picked option after the first keeps a grey dot; the chain
@@ -198,6 +198,7 @@ The README explains the project for humans; this file is the working context.
     the grid's surge (GS.kS). Pages' own reactions use it (Voids II kick/shock/burst/ripple/bolt, Plasma surge, Particle ripple);
     Spectrogram's bass kicks have their own strength (rise vs the biggest rise lately, Sound › Hit strength skvel) scaling Kick hits.
     Load file keeps its <input> in the page until a file comes (a detached one could lose the file).
+    Each band's From / To / Threshold rows are hidden since 2026-12-08 (the frequency view sets them; no per-band sub-sections).
     Hear (2026-12-05): under the frequency view, All / Bass hit / Snare hit / Hi-hat plays one hit band alone (its own filters, x1.6),
     and dragging a band plays it alone while the pointer is down (S.solo, S.dragSolo, hear(); not saved).
     Triggers shown on knobs (2026-12-05, [gallery] in bundle.js/.css, in the design system since version 43): a knob with a kick gets class
@@ -244,6 +245,8 @@ The README explains the project for humans; this file is the working context.
     always open, the line between groups as separator (the project's left panel, the project's Sound tab).
     A choice that is a scale (3+ options, numeric values going up, names like ¼ beat/Bar, Low/Mid/High, 2×, 16 px, 520k)
     is drawn as the slider row with a square per step, lit up to the chosen one (makeSteps); `steps: true/false` on the row forces it either way.
+  - Segmented pickers (seg: true, and choices in pop-ups) always sit under their label across the whole width, options sharing it
+    evenly, all at 11.5 px (2026-12-08c).
   - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project], still to sync into the design system):
     a dial alone in its section (between two section lines) is drawn as a slider (shape(), counted by data-hsec);
     chips rows take `seg: true` (the segmented picker, qs-seg), `list: true` (drawn as the preset list, for projects) and
