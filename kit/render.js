@@ -409,7 +409,7 @@
           }) });
         }) });
       });
-      if (!CLEAN && !RENDER) opt.tabs.push(renderTab(actionNames));                // always the last tab
+      if (!CLEAN && !RENDER) opt.tabs.push(Object.assign(renderTab(actionNames), host() ? { hidden: true } : {}));   // always the last tab; in a project the project's left panel renders, so this one is hidden (its Canvas keys still follow the project's shape)
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     delete opt.presetTabName;                              // the design system: the first tab is always Presets
@@ -423,7 +423,7 @@
       if (pi >= 0) items.splice(pi + 1, 0, rec); else items.unshift(rec);
       if (host()) items.splice(items.indexOf(rec) + 1, 0, { id: 'cfx-mute', label: 'Mute', icon: MUTE_ICON, noRecord: true,
         on: function () { var h = host(); return !!(h && h.muted()); }, run: function () { var h = host(); if (h) h.toggleMute(); } });
-      items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });
+      if (!host()) items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });   // in a project the shape is set in the left panel's Render tab
       opt.bar = items;
     }
     var userChange = opt.onChange;

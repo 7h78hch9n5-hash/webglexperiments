@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build e47b6b8328). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build ca5f8002e6). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -175,6 +175,7 @@ function createPanel(spec) {
   /* ---------------------------------------------------------- state ---- */
   const values = {}, base = {}, last = {}, freePhase = {}, outNow = {}, rows = {}, defs = {}, defaults = {};
   const groups = [], panes = {}, tabIds = [];
+  const HIDE_TAB = new Set();                              // [project] tabs with hidden: true: their keys live on, nothing shows them
   const G = {}, I = {}, gOrder = [], iOrder = [], owned = new WeakMap(), fOwner = new WeakMap(), ORIG = { tabs: [], names: {} };
   let lfos = {}, openState = {}, curTab = null, beats = 0, uiClock = 0, userPresets = [], activePreset = null;
   let layout = null, camViews = [];
@@ -1507,6 +1508,7 @@ function createPanel(spec) {
   const builtInAt = {};                                  // { builtIn: 'lfo' } in a tab: where that group goes
   (opt.tabs || []).forEach(t => {
     const pane = addTab(t.id, t.name);
+    if (t.hidden) { HIDE_TAB.add(t.id); pane.dataset.off = '1'; const tb = tabBar.lastElementChild; if (tb) tb.hidden = true; }   // [project]
     ORIG.tabs.push(t.id); ORIG.names['t:' + t.id] = t.name;
     (t.groups || []).forEach((g, gi) => {
       if (g.builtIn) { const ph = el('div'); ph.hidden = true; pane.appendChild(ph); builtInAt[g.builtIn] = ph; return; }
@@ -2318,7 +2320,7 @@ function createPanel(spec) {
     closeTip(); closeEd();
     const M = curM, ok = x => toks.every(t => x.includes(t));
     let n = 0;
-    M.tabs.forEach(t => M.groups[t].forEach(gid => {
+    M.tabs.filter(t => !HIDE_TAB.has(t)).forEach(t => M.groups[t].forEach(gid => {
       const g = G[gid], gn = norm(gName(gid));
       let any = false;
       if (g.fixed) {
@@ -3558,6 +3560,7 @@ function createPanel(spec) {
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';
+      if (HIDE_TAB.has(id)) return '';                             // [project] a hidden tab belongs to no section
       if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
       if (id === '__scenes') return 'macro';
       if (id === 'render') return 'render';
@@ -3684,7 +3687,7 @@ function createPanel(spec) {
         const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
       };
       upd(); setInterval(upd, 500);
-      { const f = root.querySelector('.ctl-fold'); if (f) { f.classList.add('qs-fold'); chips.appendChild(f); } }   // [quiet] all open / all closed / one open, top right
+      { const f = root.querySelector('.ctl-fold'); if (f) { f.classList.add('qs-fold'); chips.appendChild(f); if (opt.side === 'left') f.hidden = true; } }   // [project] not on the project's own panel   // [quiet] all open / all closed / one open, top right
       sc.insertBefore(top, sc.firstChild);
     }
     const t0 = tabIds.includes(curTab) ? curTab : tabIds[0];
@@ -4468,7 +4471,7 @@ window.Confluence = { createPanel: window.createPanel };
           }) });
         }) });
       });
-      if (!CLEAN && !RENDER) opt.tabs.push(renderTab(actionNames));                // always the last tab
+      if (!CLEAN && !RENDER) opt.tabs.push(Object.assign(renderTab(actionNames), host() ? { hidden: true } : {}));   // always the last tab; in a project the project's left panel renders, so this one is hidden (its Canvas keys still follow the project's shape)
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     delete opt.presetTabName;                              // the design system: the first tab is always Presets
@@ -4482,7 +4485,7 @@ window.Confluence = { createPanel: window.createPanel };
       if (pi >= 0) items.splice(pi + 1, 0, rec); else items.unshift(rec);
       if (host()) items.splice(items.indexOf(rec) + 1, 0, { id: 'cfx-mute', label: 'Mute', icon: MUTE_ICON, noRecord: true,
         on: function () { var h = host(); return !!(h && h.muted()); }, run: function () { var h = host(); if (h) h.toggleMute(); } });
-      items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });
+      if (!host()) items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });   // in a project the shape is set in the left panel's Render tab
       opt.bar = items;
     }
     var userChange = opt.onChange;

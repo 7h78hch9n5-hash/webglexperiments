@@ -342,6 +342,8 @@ The README explains the project for humans; this file is the working context.
   Custom or Free, lp_fps 24/30/60 and lp_quality Small file/Good/High as seg); vidOf()/vidSize(). The project list is a list: true row.
   The picture's shape is one project setting (P.render): the Render tab and each copy's Canvas (cfx_aspect/res/w/h) are kept the
   same (shapeTo pushes P.render into copies, shapeFrom takes the UI copy's change back); scene values never carry cfx_ keys.
+  One Render: in a copy (?project with a host) render.js passes the Render tab with hidden: true ([project] in bundle.js: HIDE_TAB,
+  no rail section, not searched; its cfx_ keys still work for shapeTo) and drops the bar's Canvas item; the left panel has no fold button.
   Window = the space the picture has here. Pop-ups are placed against the real window (clientWidth/Height), not innerWidth/Height.
   + Scene opens a gallery of thumbnails (.menu.gal). The timeline's height and left edge animate (@property --tl/--lp); --rp is
   measured each frame from where the copy's panel and rail really are (placeRight), so it follows the panel as it slides. The left

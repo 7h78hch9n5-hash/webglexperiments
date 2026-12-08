@@ -1687,3 +1687,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { width: 100%; box-sizing: border-box; }
 .ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button {
   flex: 1 1 0 !important; min-width: 0 !important; padding: 0 4px !important; font-size: 11.5px !important; overflow: hidden; text-overflow: ellipsis; }
+/* [project] 2026-12-08: a tab with hidden: true never shows (not even while searching) */
+.ctl-panel .ctl-pane[data-off] { display: none !important; }
+.ctl-panel .ctl-tab[hidden] { display: none !important; }
+.ctl-panel.qs .qs-top .qs-fold[hidden] { display: none !important; }   /* [project] */
