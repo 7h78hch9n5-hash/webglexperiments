@@ -1,5 +1,23 @@
 [
   {
+    "slug": "aperture",
+    "title": "Aperture",
+    "date": "2026-12-09",
+    "tags": [
+      "light",
+      "room",
+      "shader"
+    ],
+    "description": "A room of light: a floating panel at the end of a box, lit from the gap behind it, with shapes of light that pop and chase on the beat.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "word-field",
     "title": "Word Field",
     "date": "2026-12-08",
