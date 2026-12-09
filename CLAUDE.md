@@ -407,7 +407,14 @@ The README explains the project for humans; this file is the working context.
   other rows (cell middles, under the letters); bg_/cp_net default 0. Churn keeps each look's shares (MARKS: Highlighted / Empty / Faded),
   so 0 Highlighted never gets a block. Words › Outlined (outl share by hr(…,13), ol_w px): strokeText instead of fillText, every look.
   Highlight blocks: side pad ≤ 45% of the word gap, height ≤ the line (never overlap).
-  Fonts are system fonts. chain + grid + chainQuiet. Step 2 still to build: the same engine as a Type layer in the effects stack.
+  Fonts are system fonts. chain + grid + chainQuiet.
+  Since 2026-12-09 the engine is the kit's: kit/words.js (Confluence.words: tabs(H), engine({canvas, get, set, beats, inset, onLook, clear}),
+  prefixRows, LOOKS, PALS, only), built into confluence.js before glitch.js. Word Field's page only holds its presets, bar and loop.
+  v1/v2 keep their own inline engine. Edit the looks in kit/words.js.
+- Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
+  moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
+  then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
+  background), composited by FS_GGO (now with uO opacity). Hits TY.n like Grid lines; no chain: drawn first, new look each 4 beats.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 316441741f). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 95762870f3). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -5328,6 +5328,691 @@ window.Confluence = { createPanel: window.createPanel };
 })();
 
 ;
+/* kit/words.js: the Word Field engine, shared (2026-12-09). Word Field (experiments/word-field) runs it on its own canvas; the
+   glitch overlay's Type layer (glitch.template.js, 'ltype') runs it on a see-through canvas over any experiment.
+   Confluence.words.tabs(H) = Word Field's tabs (H: what its buttons do), Confluence.words.engine(o) = one page of words:
+     o.canvas, o.get(k) (a setting by Word Field's own key), o.set(k, v), o.beats(), o.inset() (css px the panel covers),
+     o.onLook() (a new look was cut), o.clear() (true: no background, for a layer)
+   prefixRows(groups, pre) renames every key (k, colours, when) for the layer's copy of the controls. */
+(function () {
+  'use strict';
+  const C = window.Confluence; if (!C) return;
+  // ---------------------------------------------------------------- words (single words only: the page never reads as a passage)
+  const WORDS = ('box thing picture inside outside nothing always never something anything everything perhaps only same other ' +
+    'place word name sign mark line edge room wall door window floor light shadow surface depth image copy form shape ' +
+    'colour white black blue red grey silence noise voice sound echo mirror glass water stone paper ink letter page ' +
+    'empty full open closed near far here there now then before after again still almost enough more less most ' +
+    'what which whether where when why how who whose whatever whenever somewhere nowhere elsewhere ' +
+    'see look show seem appear describe explain imagine suppose believe know doubt think say mean call ' +
+    'find lose keep hold give take make use carry turn move stay wait return repeat change exchange divide ' +
+    'own private public common shared hidden visible certain possible impossible true false real false ' +
+    'question answer reason rule game move step part whole piece fragment remainder trace sample example ' +
+    'case kind sort order chance pattern logic language meaning sense grammar sentence statement claim ' +
+    'body pain feeling memory dream sleep morning evening night day year moment instant second minute ' +
+    'map ground field grid frame cell square circle point corner centre middle side surface layer level ' +
+    'one two three first last next every each either neither both several many few none ' +
+    'is was were be being been has have had do does did can could might must should would ' +
+    'not no yes and or but if so as like than though because unless until while ' +
+    'quite rather really simply merely entirely partly nearly hardly perhaps indeed ' +
+    'beetle beetles boxes pictures things names signs rooms lines words images ' +
+    'contain describe divide cancel replace remove reduce fold unfold collect scatter gather return ' +
+    'measure compare count check confirm deny allow refuse accept follow lead ' +
+    'outline contour index archive record notice signal symbol figure ground').split(/\s+/).filter(Boolean);
+  const GLYPHS = '#%&@/\\|<>*+=~^_[]{}0123456789?!▮◆✕◻◼●○△';
+  const FONTS = { sans: '"Helvetica Neue", Helvetica, Arial, sans-serif', mono: 'Menlo, Monaco, "Courier New", monospace', serif: 'Georgia, "Times New Roman", serif' };
+  const LOOKS = [     // id, name, what it is, key prefix, its size × the Words tab's (null: always its own size)
+    ['scatter', 'Scatter', 'Single words in loose columns, most of the page left empty. Columns can travel up or down, and a network can join the words.', 'sc', 1],
+    ['highlight', 'Highlight', 'Running lines of words, some on a block of colour; a few blocks keep no word.', 'hi', 1.2],
+    ['big', 'Big lines', 'A few huge lines, repeated down the page and cut by its edges. Lines can travel sideways.', 'bg', null],
+    ['caps', 'Spaced capitals', 'Capitals on a grid of letter cells across the width, some missing, some in boxes, some rows on a band. Letters and marks can keep changing.', 'cp', null],
+    ['fill', 'Block fill', 'The column grid covered in blocks of colour, words showing through, many dimmed.', 'fl', 1],
+  ];
+  const PRE = Object.fromEntries(LOOKS.map((l) => [l[0], l[3]]));
+  // palettes: background, ink, then three marks (the video's pairs, and a few more)
+  const PALS = [
+    { name: 'Red notes', colors: ['#000000', '#ffffff', '#ff2a12', '#ff5a1e', '#9a9a9a'] },
+    { name: 'Blue field', colors: ['#000000', '#ffffff', '#1d2cf2', '#e0241a', '#c8c8c8'] },
+    { name: 'Paper blue', colors: ['#ffffff', '#111111', '#1d2cf2', '#9ab0ff', '#000000'] },
+    { name: 'Highlighter', colors: ['#ffffff', '#111111', '#f6e21a', '#ff2a12', '#1d2cf2'] },
+    { name: 'Cyan proof', colors: ['#ffffff', '#111111', '#22d8f0', '#111111', '#b8b8b8'] },
+    { name: 'Blue page', colors: ['#1d2cf2', '#ffffff', '#c9c9c9', '#000000', '#ff2a12'] },
+    { name: 'Signal', colors: ['#000000', '#ffffff', '#ff6a00', '#1d2cf2', '#ffffff'] },
+  ];
+
+  // ---------------------------------------------------------------- controls
+  const pct = (v) => Math.round(v * 100) + '%', offPct = (v) => (v ? pct(v) : 'off');
+  const px = (v) => Math.round(v) + ' px';
+  const pxs = (v) => (Math.round(v) ? Math.round(v) + ' px/s' : 'still');
+  const onoff = (k, label, value, tip) => ({ k, label, options: [['off', 'Off'], ['on', 'On']], value, tip });
+  const xf = (v) => v.toFixed(2) + '×';
+  const lead = (k, value, label) => ({ k, label: label || 'Line spacing', min: .7, max: 2.4, step: .01, value, format: xf });
+  const crop = (k) => ({ k, label: 'Runs off the edge', min: 0, max: 1, step: .01, value: .6, format: offPct, tip: 'How far lines start off the left edge, so the page looks cropped.' });
+  const amt = (k, label, value, tip) => ({ k, label, min: 0, max: 1, step: .01, value, format: offPct, tip });
+  // travel: a speed (minus = the other way), whether lanes share the way, and how much their speeds differ
+  const travelRows = (pre, what, neg, pos) => [
+    { k: pre + '_speed', label: 'Travel speed', min: -400, max: 400, step: 1, value: 0, format: pxs, tip: 'Screen pixels a second. Above 0: ' + pos + '; below 0: ' + neg + '. 0: still.' },
+    { k: pre + '_dir', label: 'Each ' + what, options: [['same', 'Same way'], ['opp', 'Every other back'], ['rand', 'Random']], value: 'opp', seg: true, when: (v) => v[pre + '_speed'] !== 0 },
+    amt(pre + '_var', 'Speed varies', .4, 'Each ' + what + ' a little faster or slower: at 100% from still to twice the speed.'),
+  ];
+  // a look's network: a share of its words joined to their nearest joined words (0 = nothing drawn)
+  const netRows = (pre, value, across) => {
+    const on = (v) => v[pre + '_net'] > 0;
+    return [
+      amt(pre + '_net', 'Joined words', value, 'The share of words in the network. Off: no lines at all.'),
+      { k: pre + '_netk', label: 'Links per word', min: 1, max: 4, step: 1, value: 2, format: (v) => Math.round(v) + '', lfo: false, when: on, tip: 'Each joined word links to this many of its nearest joined words.' },
+      { k: pre + '_netreach', label: 'Reach', min: .05, max: 1, step: .01, value: .35, format: (v) => pct(v) + ' of the width', when: on, tip: 'Words further apart than this are never joined.' },
+      { k: pre + '_netacross', label: 'Joins', options: [['across', across], ['any', 'Any word']], value: 'across', seg: true, when: on, tip: across + ': lines always cross over to another one.' },
+      { k: pre + '_netshape', label: 'Lines', options: [['line', 'Straight'], ['curve', 'Curved']], value: 'line', seg: true, when: on },
+      { k: pre + '_netdash', label: 'Drawn', options: [['solid', 'Solid'], ['dot', 'Dotted']], value: 'solid', seg: true, when: on },
+      { k: pre + '_netw', label: 'Line width', min: .5, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: on },
+      { k: pre + '_netcol', label: 'Line colour', options: [['ink', 'Ink'], ['dim', 'Grey'], ['mark', 'Mark 1']], value: 'ink', seg: true, when: on },
+      { k: pre + '_netdots', label: 'Ends', options: [['none', 'Plain'], ['dot', 'Dots'], ['square', 'Squares']], value: 'square', seg: true, when: on, tip: 'A small mark where a line meets its word.' },
+    ];
+  };
+  // a look's tab: its switch, how often, how words appear, its size (its own or the Words tab's), then its own groups
+  function lookTab(id, groups) {
+    const [, name, tip, pre, mult] = LOOKS.find((l) => l[0] === id);
+    const size = mult == null ? [] : [
+      { k: pre + '_sz', label: 'Type size', options: [['page', 'As Words'], ['own', 'Its own']], value: 'page', seg: true, tip: 'As Words: the Words tab’s size' + (mult !== 1 ? ' × ' + mult : '') + '.' },
+      { k: pre + '_size', label: 'Its size', min: 8, max: 160, step: 1, value: Math.round(17 * mult), format: px, when: { [pre + '_sz']: 'own' } },
+    ];
+    return { id, name, groups: [
+      { name: 'This look', open: true, rows: [
+        { type: 'note', text: tip + ' Switch it on or off in the Looks tab.' },
+        { type: 'buttons', buttons: [{ label: 'Show it now', onClick: () => H.show(id) }, { label: 'Show only this', onClick: (p) => H.solo1(p, id) }] },
+        { k: pre + '_w', label: 'How often', min: 0, max: 1, step: .01, value: .5, format: pct, tip: 'Its chance of being picked, against the other looks that are on.' },
+        { k: pre + '_ap', label: 'Words appear', options: [['page', 'As Timing'], ['cut', 'At once'], ['flicker', 'Flicker'], ['type', 'Type on']], value: 'page', seg: true },
+      ].concat(size) },
+    ].concat(groups) };
+  }
+  function tabs(H) {
+    return [
+      { id: 'words', name: 'Words', groups: [
+        { name: 'Words', open: true, rows: [
+          { k: 'src', label: 'Words from', options: [['built', 'Built-in'], ['mine', 'Yours'], ['both', 'Both']], value: 'built', seg: true, tip: 'Built-in: a list of plain, abstract words. Yours: the words in the box below (anything you paste is cut into single words).' },
+          { k: 'mine', type: 'text', label: 'Your words', multiline: true, maxLength: 6000, value: '', placeholder: 'Paste words or any text. It is cut into single words and shuffled.', when: (v) => v.src !== 'built' },
+          { k: 'frag', label: 'Fragments', min: 0, max: 1, step: .01, value: .25, format: offPct, tip: 'The chance a place gets two or three words in a row instead of one.' },
+          { k: 'case', label: 'Case', options: [['as', 'As written'], ['lower', 'lower'], ['upper', 'UPPER'], ['mixed', 'Mixed']], value: 'as', seg: true, tip: 'Mixed: each look picks. Spaced capitals are always upper case.' },
+        ] },
+        { name: 'Type', open: true, rows: [
+          { k: 'font', label: 'Font', options: [['sans', 'Sans'], ['mono', 'Mono'], ['serif', 'Serif'], ['mix', 'Mixed']], value: 'sans', seg: true, tip: 'Mixed: each look picks one. The computer’s own fonts: they look a little different on another computer.' },
+          { k: 'size', label: 'Type size', min: 8, max: 72, step: 1, value: 17, format: px, tip: 'In screen pixels. Looks whose size is “As Words” use it (Highlight a little bigger).' },
+          amt('outl', 'Outlined', 0, 'In every look, the share of words (or capitals) drawn as an outline instead of filled. 100%: all of them.'),
+          { k: 'ol_w', label: 'Outline width', min: .3, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: (v) => v.outl > 0, tip: 'In screen pixels, whatever the type size.' },
+        ] },
+        { name: 'Broken letters', open: true, rows: [
+          amt('brk_words', 'Broken words', 0, 'In every look, the share of words that break.'),
+          amt('brk_letters', 'Letters broken', .3, 'In a broken word, the share of its letters that change.'),
+          { k: 'brk_how', label: 'Letters become', options: [['gap', 'Gaps'], ['sign', 'Signs'], ['case', 'Case flips'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Mixed: half gaps, some signs, a few flipped between upper and lower case.' },
+        ] },
+      ] },
+      { id: 'looks', name: 'Looks', groups: [
+        { name: 'Looks', open: true, flat: true, rows: [
+          { type: 'note', text: 'Which looks play. Switching one on shows it at once. With every look off the page is empty. Opening a look’s tab shows that look, if it is on.' },
+        ].concat(LOOKS.map(([id, name, tip]) => Object.assign(onoff('lk_' + id, name, 'on', tip), { onChange: (v) => H.switched(id, v) })), [
+          { type: 'buttons', buttons: [{ label: 'All on', onClick: (p) => H.all(p, 'on') }, { label: 'All off', onClick: (p) => H.all(p, 'off') }] },
+          { k: 'solo', label: 'Show only', options: [['none', 'Off']].concat(LOOKS.map((l) => [l[0], l[1]])), value: 'none', onChange: () => H.solo(),
+            tip: 'While set, only this look plays, whatever is switched on: handy for dialling one look in.' },
+        ]) },
+      ] },
+      lookTab('scatter', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'sc_cols', label: 'Columns', min: 2, max: 14, step: 1, value: 6, format: (v) => Math.round(v) + '', lfo: false },
+          lead('sc_lead', 1.12),
+          amt('sc_dens', 'Words shown', .5, 'How much of the grid has a word.'),
+          { k: 'sc_run', label: 'Run length', min: 1, max: 16, step: 1, value: 5, format: (v) => Math.round(v) + '', tip: 'In words: about how many words stack down a column before a gap (gaps are a little shorter).' },
+          amt('sc_off', 'Off their column edge', .3, 'The share of words nudged right inside their column.'),
+        ] },
+        { name: 'Travel', open: true, rows: travelRows('sc', 'column', 'up', 'down') },
+        { name: 'Network', open: true, rows: netRows('sc', .25, 'Other columns') },
+        { name: 'Marks', open: true, rows: [
+          amt('sc_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
+          amt('sc_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
+          amt('sc_fade', 'Faded', .15, 'The share of words dimmed to grey.'),
+        ] },
+      ]),
+      lookTab('highlight', [
+        { name: 'Layout', open: true, rows: [
+          lead('hi_lead', 1.12),
+          { k: 'hi_wsp', label: 'Word spacing', min: .1, max: 3, step: .01, value: .4, format: xf, tip: '× the type size. Words never overlap, however long.' },
+          crop('hi_crop'),
+        ] },
+        { name: 'Marks', open: true, rows: [
+          amt('hi_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
+          { k: 'hi_bh', label: 'Block height', min: .3, max: 2, step: .01, value: 1.15, format: (v) => pct(v) + ' of the type', tip: 'Against the type size, so line spacing never changes it (it stops at the line, so blocks never overlap). Low: a thin band through the word.' },
+          amt('hi_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
+          amt('hi_fade', 'Faded', .09, 'The share of words dimmed to grey.'),
+        ] },
+      ]),
+      lookTab('big', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'bg_size', label: 'Size', min: 24, max: 400, step: 1, value: 71, format: px },
+          { k: 'bg_weight', label: 'Weight', options: [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['700', 'Bold']], value: '500', seg: true },
+          { k: 'bg_n', label: 'Different lines', min: 1, max: 8, step: 1, value: 3, format: (v) => Math.round(v) + '', lfo: false, tip: 'How many lines are made; they repeat down the page.' },
+          lead('bg_lead', .95),
+          { k: 'bg_side', label: 'Lines start', options: [['left', 'Left'], ['right', 'Right'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Right: lines end at the right edge and run off the left. Mixed: each page picks.' },
+          crop('bg_crop'),
+        ] },
+        { name: 'Travel', open: true, rows: travelRows('bg', 'line', 'left', 'right') },
+        { name: 'Network', open: true, rows: netRows('bg', 0, 'Other lines') },
+        { name: 'Marks', open: true, rows: [amt('bg_hl', 'Highlighted', .26, 'The share of words on a block of colour.')] },
+      ]),
+      lookTab('caps', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'cp_size', label: 'Size', min: 16, max: 240, step: 1, value: 50, format: px },
+          { k: 'cp_sp', label: 'Letter spacing', min: .6, max: 2.5, step: .01, value: .95, format: xf, tip: 'The width of a letter cell, × the size.' },
+          { k: 'cp_rowsp', label: 'Row spacing', min: .9, max: 3, step: .01, value: 1.25, format: xf },
+        ] },
+        { name: 'Letters', open: true, rows: [
+          amt('cp_miss', 'Missing letters', .3, 'The share of letters gone (most leave a gap, some become a sign).'),
+          amt('cp_boxed', 'Letters in boxes', .15, 'The share of letters with a box round them.'),
+          amt('cp_filled', 'Filled letters', .06, 'The share of letters on a solid square.'),
+          amt('cp_band', 'Colour bands', .27, 'The chance a row lies on a band of colour across the width.'),
+        ] },
+        { name: 'Keeps changing', open: true, rows: [
+          { k: 'cp_step', label: 'Every', options: [['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats']], value: '0.5', tip: 'How often letters and marks change while the look is on show.' },
+          amt('cp_live', 'Letters change', 0, 'Each time, the share of cells that take a new letter (or a gap, or a sign). Off: letters settle.'),
+          { k: 'cp_flick', label: 'A new letter', options: [['0', 'Cuts in'], ['1', 'Flickers once'], ['2', 'Twice'], ['mix', 'Once or twice']], value: 'mix', seg: true, when: (v) => v.cp_live > 0 },
+          amt('cp_mjump', 'Marks move', 0, 'Each time, the share of boxes, filled squares and bands that cut to another place.'),
+        ] },
+        { name: 'Network', open: true, rows: netRows('cp', 0, 'Other rows') },
+      ]),
+      lookTab('fill', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'fl_cols', label: 'Columns', min: 2, max: 14, step: 1, value: 6, format: (v) => Math.round(v) + '', lfo: false },
+          lead('fl_lead', 1.12, 'Row height'),
+          { k: 'fl_gap', label: 'Gap between blocks', min: 0, max: 40, step: 1, value: 4, format: px, tip: 'Between rows it stops at 40% of the row, so blocks keep their height.' },
+        ] },
+        { name: 'Blocks', open: true, rows: [
+          amt('fl_blocks', 'Blocks', .7, 'The share of the grid covered by a block.'),
+          amt('fl_mix', 'Mixed colours', .2, 'Off: every block in one mark colour. Higher: more blocks in the other marks.'),
+          amt('fl_words', 'Words', .5, 'The share of cells with a word.'),
+          amt('fl_fade', 'Faded', .3, 'The share of words dimmed to grey.'),
+        ] },
+      ]),
+      { id: 'timing', name: 'Timing', groups: [
+        { name: 'Changes', open: true, rows: [
+          { k: 'every', label: 'New look every', options: [['0', 'Only on hits'], ['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar'], ['8', '2 bars']], value: '1', tip: 'On the tempo. Hits (a sound, the page’s events) can bring a new look too: set them in Triggers. Only on hits: no clock.' },
+          { k: 'irreg', label: 'Irregular', min: 0, max: 1, step: .01, value: .25, format: offPct, tip: 'Some changes are skipped and some come half way, so the cuts don’t tick like a clock.' },
+          { k: 'same', label: 'Same look again', min: 0, max: 1, step: .01, value: .35, format: offPct, tip: 'The chance a cut keeps the look and only deals the page again.' },
+        ] },
+        { name: 'Between cuts', open: true, rows: [
+          { k: 'appear', label: 'Words appear', options: [['cut', 'At once'], ['flicker', 'Flicker'], ['type', 'Type on']], value: 'flicker', seg: true, tip: 'For the looks set to “As Timing”.' },
+          { k: 'stag', label: 'Spread over', min: 0, max: 4, step: .01, value: .4, format: (v) => (v ? v.toFixed(2) + ' beats' : 'all at once'), tip: 'Words come in one after another over this long.' },
+          { k: 'tspeed', label: 'Typing speed', min: 4, max: 120, step: 1, value: 40, format: (v) => Math.round(v) + ' letters/beat' },
+          { k: 'churn', label: 'Churn', min: 0, max: 1, step: .01, value: .15, format: offPct, tip: 'On each sixteenth, this share of the words changes: a block comes or goes, a word is swapped for one that fits its place.' },
+        ] },
+      ] },
+      { id: 'colour', name: 'Colour', groups: [
+        { name: 'Colours', open: true, flat: true, rows: [
+          { colors: ['Background', 'Ink', 'Mark 1', 'Mark 2', 'Mark 3'].map((label, i) => ({ k: 'c' + i, label, value: PALS[0].colors[i] })), palette: { presets: PALS } },
+          { k: 'palmode', label: 'Each cut', options: [['mine', 'Keeps these'], ['pick', 'Picks a palette']], value: 'mine', seg: true, tip: 'Picks a palette: each cut takes one of the palettes above at random.' },
+          { k: 'base', label: 'Base', options: [['pal', 'As the colours'], ['dark', 'Dark'], ['light', 'Light']], value: 'pal', seg: true, tip: 'Dark: the darker of Background and Ink is always the background. Light: the lighter one.' },
+          { k: 'invmode', label: 'Swapped pages', options: [['chance', 'By chance'], ['alt', 'Every other cut']], value: 'chance', seg: true },
+          { k: 'inv', label: 'Light and dark swap', min: 0, max: 1, step: .01, value: .2, format: offPct, tip: 'The chance a cut swaps to the other page.', when: { invmode: 'chance' } },
+          { k: 'swapc', label: 'A swapped page', options: [['flip', 'Flips the two'], ['own', 'Has its own colours']], value: 'flip', seg: true, tip: 'Flips the two: background and ink change places. Its own colours: the two below.' },
+          { colors: [{ k: 'c5', label: 'Swapped background', value: '#1d2cf2' }, { k: 'c6', label: 'Swapped ink', value: '#ffffff' }], when: { swapc: 'own' } },
+        ] },
+      ] },
+      { id: 'motion', name: 'Motion', groups: [] },
+    ];
+  }
+  const only = (...ids) => Object.fromEntries(LOOKS.map((l) => ['lk_' + l[0], ids.includes(l[0]) ? 'on' : 'off']));
+
+  function engine(o) {
+    const V = new Proxy({}, { get: (_, k) => o.get(k) });
+    const canvas = o.canvas, ctx = canvas.getContext('2d');
+    let dpr = 1;
+    // ---------------------------------------------------------------- the page
+    // a seeded random for building a page: the same seed lays the same page out again, so a setting can change without reshuffling
+    let rs = 1;
+    const srand = (x) => { rs = (x >>> 0) || 1; };
+    const R = () => { rs = (rs + 0x6D2B79F5) | 0; let t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const pick = (a) => a[Math.floor(R() * a.length)];
+    // a hash 0..1 of (seed, i, k): draws that must not move the rest of the page when their own setting changes (breaks, lanes, network)
+    function hr(s, i, k) {
+      let h = (s ^ Math.imul(i + 1, 0x9E3779B1) ^ Math.imul(k + 1, 0x85EBCA77)) >>> 0;
+      h = Math.imul(h ^ (h >>> 16), 0x7feb352d); h = Math.imul(h ^ (h >>> 15), 0x846ca68b); h ^= h >>> 16;
+      return (h >>> 0) / 4294967296;
+    }
+    const mod = (a, n) => ((a % n) + n) % n;
+    let mineSrc = null, mineList = [];
+    function wordList() {
+      if (V.src === 'built') return WORDS;
+      if (V.mine !== mineSrc) { mineSrc = V.mine; mineList = String(V.mine || '').split(/[^\p{L}\p{N}'’-]+/u).filter((w) => w && w.length < 30); }
+      if (!mineList.length) return WORDS;
+      return V.src === 'mine' ? mineList : WORDS.concat(mineList);
+    }
+    let CASE = 'as', SEED = 1, WI = 0;
+    function cased(w) { return CASE === 'lower' ? w.toLowerCase() : CASE === 'upper' ? w.toUpperCase() : w; }
+    function word() { const L = wordList(); let w = pick(L); if (R() < V.frag * 0.6) { w += ' ' + pick(L); if (R() < 0.35) w += ' ' + pick(L); } return broken(cased(w)); }
+    function oneWord() { return broken(cased(pick(wordList()))); }
+    // Words › Broken letters, for every look: decided by a hash of the word's number, so changing it never deals other words
+    function broken(w) {
+      const n = ++WI;
+      if (!V.brk_words || hr(SEED, n, 7) >= V.brk_words) return w;
+      let s = '', j = 0;
+      for (const ch of w) {
+        j++;
+        if (ch === ' ' || hr(SEED, n * 97 + j, 8) >= V.brk_letters) { s += ch; continue; }
+        const r = hr(SEED, n * 97 + j, 9), m = V.brk_how === 'mix' ? (r < 0.5 ? 'gap' : r < 0.8 ? 'sign' : 'case') : V.brk_how;
+        s += m === 'gap' ? ' ' : m === 'sign' ? GLYPHS[Math.floor(hr(SEED, n * 97 + j, 10) * GLYPHS.length)] : (ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase());
+      }
+      return s;
+    }
+
+    let page = null, lastLook = '', beatAt = null, slotAt = null, cuts = 0;
+    const lum = (h) => { const p = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0); return p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11; };
+    function palette(n) {
+      let c = [V.c0, V.c1, V.c2, V.c3, V.c4];
+      const pk = R(), sw = R();
+      if (V.palmode === 'pick') c = PALS[Math.floor(pk * PALS.length)].colors.slice();
+      if ((V.base === 'dark' && lum(c[0]) > lum(c[1])) || (V.base === 'light' && lum(c[0]) < lum(c[1]))) c = [c[1], c[0]].concat(c.slice(2));
+      const swap = V.invmode === 'alt' ? n % 2 === 1 : sw < V.inv;
+      if (swap) c = V.swapc === 'own' ? [V.c5, V.c6].concat(c.slice(2)) : [c[1], c[0]].concat(c.slice(2));
+      return { bg: c[0], ink: c[1], m: c.slice(2), dim: mixHex(c[1], c[0], 0.6) };
+    }
+    function mixHex(a, b, t) {
+      const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0), A = p(a), B = p(b);
+      return 'rgb(' + A.map((x, i) => Math.round(x + (B[i] - x) * t)).join(',') + ')';
+    }
+    // an item: x, y (top), w, h, t (text), fs (font px), ink, fill (block), fpx (block height px, else from h), box, d (delay, beats),
+    // lane (travel: which column or line it rides), slot (the widest word that fits its place, for churn)
+    function item(o) { return Object.assign({ fill: null, box: null, d: 0 }, o); }
+    function setFont(fs, fam, weight) { ctx.font = (weight || '') + ' ' + Math.round(fs) + 'px ' + fam; }
+
+    // a look's type size, in canvas px: its own, or the Words tab's × its scale
+    function lookFs(id) { const l = LOOKS.find((x) => x[0] === id), pre = l[3]; return (V[pre + '_sz'] === 'own' ? V[pre + '_size'] : V.size * l[4]) * dpr; }
+    // running lines of words, from off the left edge, to the bottom; each word has room for itself only (slot), so nothing overlaps
+    function runLines(fs, fam, ld, wsp, cr, deco) {
+      const W = canvas.width, H = canvas.height, lh = fs * ld, sp = fs * wsp, its = [];
+      setFont(fs, fam);
+      for (let y = -fs * 0.2 * R(); y < H; y += lh) {
+        let x = -R() * cr * fs * 10;
+        while (x < W) {
+          const t = oneWord(), w = ctx.measureText(t).width;
+          const it = item({ x, y, w, h: lh, t, fs, fam, slot: w, pad: Math.min(fs * 0.12, sp * 0.45) });   // a block never reaches the next word
+          deco(it); its.push(it);
+          x += w + sp;
+        }
+      }
+      return its;
+    }
+    const BUILD = {
+      scatter(P, fam) {          // single words in columns, in runs down each column; each column a lane that can travel up or down
+        const fs = lookFs('scatter'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh) + 1, its = [], ra = Math.max(1, V.sc_run);
+        setFont(fs, fam);
+        for (let c = 0; c < C; c++) {
+          let on = false, run = 0;
+          for (let r = 0; r < rows; r++) {
+            if (run-- <= 0) { on = R() < V.sc_dens; run = Math.floor(R() * (on ? 2 * ra - 1 : 1.4 * ra)); }
+            if (!on) continue;
+            let t = word(), w = ctx.measureText(t).width;
+            if (w > cw * 0.92) { t = oneWord(); w = ctx.measureText(t).width; }         // a word keeps to its column
+            const x = c * cw + (R() < V.sc_off ? R() * Math.max(0, cw * 0.92 - w) * 0.8 : 0);
+            const it = item({ x, y: r * lh, w, h: lh, t, fs, fam, ink: P.ink, lane: c, slot: c * cw + cw * 0.92 - x, fpx: fs * 1.15 });
+            if (R() < V.sc_hl) { it.fill = pick(P.m); it.ink = R() < 0.5 ? P.bg : P.ink; if (R() < V.sc_hollow) it.t = ''; }
+            else if (R() < V.sc_fade) it.ink = P.dim;
+            its.push(it);
+          }
+        }
+        its.lanes = { axis: 'y', n: C, span: Array(C).fill(rows * lh), pad: Array(C).fill(lh), pre: 'sc' };
+        return its;
+      },
+      highlight(P, fam) {
+        const fs = lookFs('highlight');
+        return runLines(fs, fam, V.hi_lead, V.hi_wsp, V.hi_crop, (it) => {
+          it.ink = P.ink; it.fpx = fs * V.hi_bh;
+          if (R() < V.hi_hl) { it.fill = pick(P.m); it.ink = R() < 0.6 ? P.ink : P.bg; if (R() < V.hi_hollow) it.t = ''; }
+          else if (R() < V.hi_fade) it.ink = P.dim;
+        });
+      },
+      big(P, fam) {              // a few big lines, repeated down the page; each row a loop of words that can travel sideways
+        const W = canvas.width, H = canvas.height, bfs = V.bg_size * dpr, wt = V.bg_weight, lh = bfs * V.bg_lead, n = Math.max(1, Math.round(V.bg_n)), its = [];
+        setFont(bfs, fam, wt);
+        const lines = [], sp = bfs * 0.28, side = V.bg_side;
+        for (let i = 0; i < n; i++) {     // each line runs past the width, cut by its edges, and is long enough to loop unseen
+          const ws = [], widths = [], want = W * (1 + R() * 0.6); let tw = 0, mx = 0;
+          while ((tw < want || tw < W + 2 * (mx + sp)) && ws.length < 60) { const w = oneWord(), ww = ctx.measureText(w).width; ws.push(w); widths.push(ww); mx = Math.max(mx, ww); tw += ww + sp; }
+          lines.push({ ws, widths, tot: tw - sp, pad: mx + sp, right: side === 'right' || (side === 'mix' && R() < 0.5), shift: R() * V.bg_crop * bfs * 3 });
+        }
+        if (side === 'mix' && R() < 0.5) { const r = R() < 0.5; lines.forEach((l) => { l.right = r; }); }   // some pages all one way
+        let li = Math.floor(R() * n), row = 0;
+        const span = [], pad = [], start = [];
+        for (let y = -lh * R() * 0.5; y < H; y += lh, li = (li + 1) % n, row++) {
+          const L = lines[li];
+          span.push(L.tot + sp); pad.push(L.pad); start.push(L.right ? W - L.tot + L.shift : -L.shift);
+          let x = 0;
+          L.ws.forEach((t, k) => {
+            const it = item({ x, y, w: L.widths[k], h: lh, t, fs: bfs, fam, ink: P.ink, weight: wt, lane: row });
+            if (R() < V.bg_hl) { it.fill = pick(P.m); if (R() < 0.5) it.ink = P.bg; }
+            its.push(it); x += L.widths[k] + sp;
+          });
+        }
+        its.lanes = { axis: 'x', n: row, span, pad, start, pre: 'bg' };
+        return its;
+      },
+      caps(P, fam) {             // capitals on a grid of letter cells (every cell is an item, so letters can come and go)
+        const W = canvas.width - o.inset() * dpr, H = canvas.height, cfs = V.cp_size * dpr, cw = cfs * V.cp_sp, ch = cfs * V.cp_rowsp, C = Math.max(2, Math.floor(W / cw)), rows = Math.ceil(H / ch), its = [];
+        const cx = (W - C * cw) / 2;
+        let stream = '';
+        while (stream.length < C * rows * 1.1) stream += oneWord().toUpperCase() + ' ';
+        let k = 0;
+        const bands = [];
+        for (let r = 0; r < rows; r++) {
+          bands.push(R() < V.cp_band ? pick(P.m) : null);
+          for (let c = 0; c < C; c++, k++) {
+            let t = stream[k] || ' ';
+            if (t !== ' ' && R() < V.cp_miss) t = R() < 0.75 ? ' ' : pick(GLYPHS);
+            const it = item({ x: cx + c * cw, y: r * ch, w: cw, h: ch, t: t === ' ' ? '' : t, fs: cfs, fam, center: true, cap: true, r, binv: R() < 0.5 });
+            it.box = R() < V.cp_boxed;
+            if (R() < V.cp_filled) it.fill = R() < 0.5 ? P.ink : pick(P.m);
+            its.push(it);
+          }
+        }
+        its.bands = bands; its.capH = cfs * 1.12; its.ch = ch;
+        return its;
+      },
+      fill(P, fam) {             // the column grid covered in blocks
+        const fs = lookFs('fill'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.fl_cols), cw = W / C, lh = fs * V.fl_lead, rows = Math.ceil(H / lh), gap = V.fl_gap * dpr, vg = Math.min(gap, lh * 0.4), its = [];   // rows keep most of their height
+        setFont(fs, fam);
+        const bg = pick(P.m);
+        for (let c = 0; c < C; c++) for (let r = 0; r < rows; r++) {
+          const it = item({ x: c * cw, y: r * lh, w: Math.max(1, cw - gap), h: lh, t: '', fs, fam, ink: P.ink, fr: [c * cw, r * lh + vg / 2, Math.max(1, cw - gap), lh - vg] });
+          if (R() < V.fl_blocks) it.fill = R() < V.fl_mix ? pick(P.m) : bg;
+          if (R() < V.fl_words) { it.t = word(); it.ink = R() < V.fl_fade ? P.dim : P.ink; it.wfit = true; }
+          if (it.fill || it.t) its.push(it);
+        }
+        its.flc = bg;
+        return its;
+      },
+    };
+    function weighted(list) {    // a look by its How often
+      const ws = list.map((id) => Math.max(0, +V[PRE[id] + '_w'] || 0)), tot = ws.reduce((a, b) => a + b, 0);
+      if (!tot) return pick(list);
+      let r = R() * tot;
+      for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r < 0) return list[i]; }
+      return list[list.length - 1];
+    }
+    function fontOf() { return FONTS[V.font === 'mix' ? pick(['sans', 'sans', 'mono', 'serif']) : V.font] || FONTS.sans; }
+    function playing() {            // the looks that may be picked: the solo one, else those switched on
+      if (V.solo && V.solo !== 'none' && PRE[V.solo]) return [V.solo];
+      return LOOKS.map((l) => l[0]).filter((id) => V['lk_' + id] === 'on');
+    }
+    function cut(sameLook, force) {
+      const list = playing();
+      if (!force && !list.length) { page = null; lastLook = ''; return; }   // nothing on: an empty page
+      let id = force || lastLook;
+      if (!force) {
+        if (!sameLook && !(list.includes(id) && R() < V.same)) { const others = list.length > 1 ? list.filter((x) => x !== lastLook) : list; id = weighted(others); }
+        if (!list.includes(id)) id = weighted(list);
+      }
+      cuts++;
+      build(id, Math.floor(Math.random() * 4294967296), beatsNow(), cuts);
+      lastLook = id;
+      if (!sameLook && o.onLook) o.onLook();
+    }
+    function build(id, seed, t0, n) {  // lay the page out (again) from its seed
+      const prev = page;
+      srand(seed); SEED = seed; WI = 0;
+      CASE = V.case === 'mixed' ? pick(['as', 'lower', 'upper', 'as']) : V.case;
+      const P = palette(n), fam = fontOf(), ap = V[PRE[id] + '_ap'];
+      const its = BUILD[id](P, fam);
+      its.forEach((it) => { it.d = R() * V.stag; it.seed = R(); });
+      const L = its.lanes || null;
+      if (L) {    // where each lane has travelled to: kept when the same page is laid out again
+        L.off = prev && prev.seed === seed && prev.lanes && prev.lanes.n === L.n ? prev.lanes.off : (L.start || []).concat(Array(L.n).fill(0)).slice(0, L.n);
+      }
+      page = { id, P, its, t0, fam, seed, n, lanes: L, bands: its.bands, appear: !ap || ap === 'page' ? V.appear : ap };
+    }
+    function showLook(id) { cut(false, id); }
+    function lookSwitched(id, v) {
+      if (!api.ready) return;
+      if (v === 'on') showLook(id);
+      else if (!page || page.id === id) cut(false);
+    }
+    function allLooks(v) { LOOKS.forEach((l) => o.set('lk_' + l[0], v)); o.set('solo', 'none'); cut(false); }
+    function soloChanged() { if (api.ready) cut(false); }
+    // a setting changed: the page on show is laid out again from its seed (same words, same places), so the change is all you see.
+    // How words appear / Spread over / Typing speed play the page's way in again. Travel and network settings work live.
+    const WORDKEYS = ['src', 'mine', 'frag', 'case', 'font', 'size', 'brk_words', 'brk_letters', 'brk_how', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'palmode', 'inv', 'invmode', 'base', 'swapc'], REPLAY = ['appear', 'stag', 'tspeed'];
+    const LIVE = /^(sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|(sc|bg|cp)_net.*|outl|ol_w|cp_step|cp_live|cp_flick|cp_mjump)$/;
+    let redo = 0;
+    function changed(k) {
+      if (!api.ready || !page || LIVE.test(k)) return;
+      const pre = PRE[page.id] + '_';
+      if (k === pre + 'w' || !(k.startsWith(pre) || WORDKEYS.includes(k) || REPLAY.includes(k))) return;
+      redo = Math.max(redo, k === pre + 'ap' || REPLAY.includes(k) ? 2 : 1);
+    }
+    const beatsNow = () => o.beats();
+    // ---------------------------------------------------------------- between cuts
+    // the look's own shares, so churn keeps them (0 highlighted: a block never comes; 0 faded: no word turns grey)
+    const MARKS = { scatter: ['sc_hl', 'sc_hollow', 'sc_fade', 0.5], highlight: ['hi_hl', 'hi_hollow', 'hi_fade', 0.4], fill: ['fl_blocks', null, 'fl_fade', 0] };
+    function churn(P) {          // a share of the words change: a block comes or goes, a word is swapped for one that fits its place
+      if (!page || !V.churn) return;
+      const m = MARKS[page.id];
+      page.its.forEach((it) => {
+        if (R() >= V.churn * 0.5 || it.center || it.weight) return;
+        const r = R();
+        if (r < 0.4) {                                   // the block: drawn again at the look's share
+          if (!m) return;
+          const on = R() < V[m[0]];
+          if (on && !it.fill) {
+            it.fill = page.id === 'fill' && page.its.flc && R() >= V.fl_mix ? page.its.flc : pick(P.m);
+            if (page.id !== 'fill') { it.ink = R() < m[3] ? P.bg : P.ink; if (m[1] && R() < V[m[1]]) it.t = ''; }
+          } else if (!on && it.fill) {
+            it.fill = null;
+            if (page.id !== 'fill') { it.ink = P.ink; if (!it.t) it.t = fitWord(it) || ''; }
+          }
+        }
+        else if (r < 0.8 && it.t && !it.wfit) { const t = fitWord(it); if (t) { it.t = t; it.w = ctx.measureText(t).width; } }
+        else if (m && !it.fill) it.ink = R() < V[m[2]] ? P.dim : P.ink;   // grey again at the look's share
+      });
+    }
+    function fitWord(it) {       // a new word no wider than its place (a few tries, else none)
+      setFont(it.fs, it.fam, it.weight);
+      for (let i = 0; i < 8; i++) { const t = oneWord(); if (!it.slot || ctx.measureText(t).width <= it.slot) return t; }
+      return null;
+    }
+    // Spaced capitals › Keeps changing: on each step some cells take a new letter (flickering in), and some marks cut elsewhere
+    function capsStep() {
+      const its = page.its, P = page.P, now = performance.now();
+      if (V.cp_live > 0) for (const it of its) {
+        if (R() >= V.cp_live) continue;
+        let t = pick(oneWord().toUpperCase().replace(/ /g, '') || 'A');
+        if (R() < V.cp_miss) t = R() < 0.75 ? '' : pick(GLYPHS);
+        if (t === it.t) continue;
+        it.t = t;
+        const f = V.cp_flick; it.fln = f === 'mix' ? (R() < 0.5 ? 1 : 2) : +f; it.fl = now;
+      }
+      if (V.cp_mjump > 0) {
+        for (const it of its) {
+          if (it.box && R() < V.cp_mjump) { const o = pick(its); if (!o.box) { o.box = true; it.box = false; } }
+          if (it.fill && R() < V.cp_mjump) { const o = pick(its); if (!o.fill) { o.fill = it.fill; it.fill = null; } }
+        }
+        const B = page.bands;
+        for (let r = 0; r < B.length; r++) if (B[r] && R() < V.cp_mjump) { const to = Math.floor(R() * B.length); if (!B[to]) { B[to] = B[r]; B[r] = null; } }
+      }
+    }
+    // a lane's speed now (canvas px/s): live from the panel, its way and its own variation from the page's seed
+    function laneSpeed(L, i) {
+      const pre = L.pre, d = V[pre + '_dir'];
+      const way = d === 'same' ? 1 : d === 'opp' ? (i % 2 ? -1 : 1) : (hr(page.seed, i, 3) < 0.5 ? -1 : 1);
+      return V[pre + '_speed'] * dpr * way * (1 + V[pre + '_var'] * (2 * hr(page.seed, i, 4) - 1));
+    }
+    function travel(dt) {
+      const L = page && page.lanes;
+      if (!L || !V[L.pre + '_speed']) return;
+      for (let i = 0; i < L.n; i++) L.off[i] = mod(L.off[i] + laneSpeed(L, i) * dt, L.span[i] * 1e3);
+    }
+    // where an item is drawn: its lane's travel, looping round the lane (it leaves one edge and comes back in at the other)
+    function posOf(it) {
+      const L = page.lanes;
+      if (!L || it.lane == null) return [it.x, it.y];
+      const i = it.lane, s = L.span[i], p = L.pad[i];
+      if (L.axis === 'y') return [it.x, mod(it.y + L.off[i] + p, s) - p];
+      return [mod(it.x + L.off[i] + p, s) - p, it.y];
+    }
+
+    // ---------------------------------------------------------------- drawing
+    function shown(it, age, mode, flickT) {   // its way in: not yet, flickering, or typed so far (returns the text to draw, or null)
+      const a = age - it.d;
+      if (a < 0) return null;
+      if (mode === 'flicker' && a < 0.35 && ((it.seed * 997 + flickT) % 3) < 1.4) return null;
+      if (mode === 'type' && it.t) { const n = Math.floor(a * V.tspeed); if (n <= 0 && !it.fill) return null; return it.t.slice(0, Math.max(0, n)); }
+      return it.t;
+    }
+    // a look's Network: joined words linked to their nearest joined words (Scatter: other columns, Big lines: other lines, Spaced capitals: other rows)
+    const NET = { scatter: 'sc', big: 'bg', caps: 'cp' };
+    function drawNet(age, mode, flickT) {
+      const pre = NET[page.id], amt = pre && V[pre + '_net'];
+      if (!(amt > 0)) return;
+      const P = page.P, pts = [], g = (k) => V[pre + '_net' + k];
+      for (const it of page.its) {
+        if ((it.cap && !it.t) || hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
+        const [x, y] = posOf(it);
+        if (y < -it.h || y > canvas.height || x > canvas.width + it.w || x + it.w < -it.w) continue;
+        if (it.cap) pts.push([x + it.w / 2, y + it.h / 2, it.r]);          // a letter: its cell's middle (lines run under the letters)
+        else pts.push([x - it.fs * (it.weight ? 0.14 : 0.3), y + it.h / 2, it.lane]);   // a word: just before it
+      }
+      const across = g('across') !== 'any', reach = g('reach') * canvas.width, K = Math.round(g('k')), seen = new Set(), lw = g('w') * dpr;
+      ctx.strokeStyle = ctx.fillStyle = g('col') === 'dim' ? P.dim : g('col') === 'mark' ? P.m[0] : P.ink;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.setLineDash(g('dash') === 'dot' ? [0.01, lw * 2 + 4 * dpr] : []);
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const near = [];
+        for (let j = 0; j < pts.length; j++) {
+          if (j === i || (across && pts[j][2] === pts[i][2])) continue;
+          const d = Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
+          if (d <= reach && d > 0) near.push([d, j]);
+        }
+        near.sort((a, b) => a[0] - b[0]);
+        for (const [d, j] of near.slice(0, K)) {
+          const key = i < j ? i + ',' + j : j + ',' + i;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const [x1, y1] = pts[i], [x2, y2] = pts[j];
+          ctx.moveTo(x1, y1);
+          if (g('shape') === 'curve') {
+            const s = (i + j) % 2 ? 0.3 : -0.3;
+            ctx.quadraticCurveTo((x1 + x2) / 2 - (y2 - y1) * s, (y1 + y2) / 2 + (x2 - x1) * s, x2, y2);
+          } else ctx.lineTo(x2, y2);
+        }
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (g('dots') !== 'none' && seen.size) {
+        const r = Math.max(1.5 * dpr, lw * 1.6);
+        for (const [x, y] of pts) {
+          if (g('dots') === 'dot') { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill(); }
+          else ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+      }
+    }
+    function draw(b) {
+      const W = canvas.width, H = canvas.height, P = page.P, age = b - page.t0, mode = page.appear, now = performance.now();
+      if (o.clear && o.clear()) ctx.clearRect(0, 0, W, H); else { ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H); }   // a layer over a picture: no background
+      ctx.textBaseline = 'middle';
+      const flickT = Math.floor(now / 45);
+      if (page.bands) {          // Spaced capitals' colour bands, under the letters
+        const ch = page.its.ch, bh = Math.min(ch, page.its.capH);
+        page.bands.forEach((c, r) => { if (c) { ctx.fillStyle = c; ctx.fillRect(0, r * ch + (ch - bh) / 2, W, bh); } });
+      }
+      drawNet(age, mode, flickT);
+      let font = '';
+      for (const it of page.its) {
+        let t = shown(it, age, mode, flickT);
+        if (t == null) continue;
+        if (it.fl != null) {     // a new capital flickering in: off, on (, off, on)
+          const k = Math.floor((now - it.fl) / 55);
+          if (k >= it.fln * 2) it.fl = null; else if (k % 2 === 0) t = '';
+        }
+        const [x, y] = posOf(it);
+        if (y > H || y + it.h < 0 || x > W || x + it.w < -it.fs) continue;
+        const f = (it.weight || '') + ' ' + Math.round(it.fs) + 'px ' + it.fam;
+        if (f !== font) { ctx.font = f; font = f; }
+        const pad = it.pad != null ? it.pad : it.fs * 0.12;
+        let ink = it.ink, box = it.box;
+        if (it.cap) {            // capitals take their colours from their row's band
+          const bc = page.bands[it.r];
+          ink = it.fill ? P.bg : bc && it.binv ? P.bg : P.ink;
+          box = it.box ? (bc ? P.bg : P.ink) : null;
+        }
+        if (it.fill) {
+          ctx.fillStyle = it.fill;
+          if (it.fr) ctx.fillRect(it.fr[0], it.fr[1], it.fr[2], it.fr[3]);
+          else if (it.cap) ctx.fillRect(x, y + it.h * 0.06, it.w, it.h * 0.88);
+          else { const fh = Math.min(it.fpx || it.h * 0.9, it.h);   // never taller than its line, so blocks don't overlap the next one
+            ctx.fillRect(x - pad, y + (it.h - fh) / 2, it.w + pad * 2, fh); }
+        }
+        if (box) { ctx.strokeStyle = box; ctx.lineWidth = Math.max(1, it.fs * 0.05); ctx.strokeRect(x + 1, y + it.h * 0.08, it.w - 2, it.h * 0.84); }
+        if (t) {
+          const ol = V.outl > 0 && hr(page.seed, Math.floor(it.seed * 1e6), 13) < V.outl;   // Words › Outlined: the same words stay outlined
+          const put = ol ? (s, a, b2) => ctx.strokeText(s, a, b2) : (s, a, b2) => ctx.fillText(s, a, b2);
+          if (ol) { ctx.strokeStyle = ink; ctx.lineWidth = V.ol_w * dpr; ctx.lineJoin = 'round'; } else ctx.fillStyle = ink;
+          if (it.center) { ctx.textAlign = 'center'; put(t, x + it.w / 2, y + it.h / 2); ctx.textAlign = 'left'; }
+          else if (it.wfit) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, it.w, it.h); ctx.clip(); put(t, x + pad, y + it.h / 2); ctx.restore(); }
+          else put(t, x, y + it.h / 2);
+        }
+      }
+    }
+
+    // one frame: the clock (a new look every N beats, some skipped, some half way), churn, Spaced capitals' changes, travel, then draw
+    let capAt = null;
+    function step(b, dt, paused, frozen) {
+      if (!paused) {
+        const ev = +V.every;
+        if (ev > 0 && !frozen) {
+          const half = ev / 2, slot = Math.floor(b / half);
+          if (slotAt == null) slotAt = slot;
+          if (slot !== slotAt) {
+            const onBeat = slot % 2 === 0;
+            if (onBeat ? R() >= V.irreg * 0.5 : R() < V.irreg * 0.3) cut(false);
+            slotAt = slot;
+          }
+        }
+        const st = Math.floor(b * 4);
+        if (beatAt != null && st !== beatAt && page) churn(page.P);
+        beatAt = st;
+        const cs = Math.floor(b / (+V.cp_step || 0.5));
+        if (capAt != null && cs !== capAt && page && page.id === 'caps') capsStep();
+        capAt = cs;
+        travel(dt);
+      }
+      if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0, page.n); redo = 0; }
+      if (page) draw(paused ? page.t0 + 99 : b);
+      else if (o.clear && o.clear()) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    }
+    const api = {
+      ready: false, step, cut, changed, playing, showLook, lookSwitched, allLooks, soloChanged,
+      get page() { return page; },
+      dpr(d) { if (d !== dpr) { dpr = d; if (page) redo = Math.max(redo, 1); } },
+      resized() { if (page) redo = Math.max(redo, 1); },
+      newLook() { cut(false); }, deal() { cut(true); },
+    };
+    return api;
+  }
+
+  // the controls again, every key renamed (the Type layer keeps its settings apart from the page's own)
+  function prefixRows(groups, pre) {
+    const un = (v) => new Proxy({}, { get: (_, k) => v[pre + String(k)] });
+    const row = (r) => {
+      const n = Object.assign({}, r);
+      if (r.k) n.k = pre + r.k;
+      if (r.colors) n.colors = r.colors.map((c) => Object.assign({}, c, { k: pre + c.k }));
+      if (r.when && typeof r.when === 'function') { const f = r.when; n.when = (v) => f(un(v)); }
+      else if (r.when) { n.when = {}; Object.keys(r.when).forEach((k) => { n.when[pre + k] = r.when[k]; }); }
+      return n;
+    };
+    return groups.map((g) => Object.assign({}, g, { rows: g.rows.map(row) }));
+  }
+  C.words = { WORDS, GLYPHS, FONTS, LOOKS, PRE, PALS, tabs, engine, only, prefixRows };
+})();
+
+;
 /* ======================================================================== glitch.js
    The Glitch tab: Confluence Spectrogram's glitch (from Confluence Glitch), over any experiment.
    Appended to kit/confluence.js by `npm run kit`, after render.js. Edit this file, not kit/confluence.js.
@@ -6405,15 +7090,15 @@ window.Confluence = { createPanel: window.createPanel };
     '  float k=uA.y; if(uF.x>0.5) k=step(hh(floor(gl_FragCoord.xy/uF.x)+vec2(uA.w*7.13,uA.w*3.17)),uA.y);\n' +
     '  o=vec4(mix(c,clamp(r,0.,1.),k),1.); }';
   const LAY = { rainbow: 0, flip: 0, glow: 0, disp: 0, gg: 0, look: 1, seed: 0, rk: null };
-  const LAYERS = ['lrb', 'lflip', 'ldisp', 'lgg', 'lglow'];  // [gallery] Rainbow, Colour flip, Self displacement and Glow as layers of their own, always in the stack (like Datamosh, Grid)
-  const LAYK = { lrb: 'rainbow', lflip: 'flip', ldisp: 'disp', lgg: 'gg', lglow: 'glow' };
+  const LAYERS = ['lrb', 'lflip', 'ldisp', 'ltype', 'lgg', 'lglow'];  // [gallery] Rainbow, Colour flip, Self displacement and Glow as layers of their own, always in the stack (like Datamosh, Grid)
+  const LAYK = { lrb: 'rainbow', lflip: 'flip', ldisp: 'disp', ltype: 'type', lgg: 'gg', lglow: 'glow' };
   /* [gallery] Grid lines (2026-12-08): a graphic grid over the picture, like a drawing's guides. Drawn with the 2D canvas (lines, dotted
      lines, dots or crosses at the crossings, a frame, ticks and numbers along the edges) into GG.cv, then laid over the picture (FS_GGO:
      over, or Invert = the difference, so it shows on any colour). Full picture or inset by a margin. Moves: it drifts (Drift, Direction),
      and on each of its hits (its steps or hits in Rhythm; Always or without the chain: each beat) the cell size can jump and the
      style or inset/full can switch. GG.n counts the hits (chainTick), GG.seen the last one acted on. */
-  const FS_GGO = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform float uM;\nout vec4 o;\n' +
-    'void main(){ vec2 p=gl_FragCoord.xy/uRes; vec3 a=texture(uA,p).rgb; vec4 b=texture(uB,p); vec3 c=b.a>0.?b.rgb/b.a:vec3(0.);\n' +
+  const FS_GGO = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform float uM, uO;\nout vec4 o;\n' +
+    'void main(){ vec2 p=gl_FragCoord.xy/uRes; vec3 a=texture(uA,p).rgb; vec4 b=texture(uB,p)*uO; vec3 c=b.a>0.?b.rgb/b.a:vec3(0.);\n' +
     '  o=vec4(uM<0.5?a*(1.-b.a)+b.rgb:mix(a,abs(a-c),b.a),1.); }';
   const GG = { n: 0, seen: -1, hc: 0, mult: 1, style: null, st0: null, area: null, ar0: null, ox: 0, oy: 0, t: null, cv: null };
   const GG_STYLES = ['lines', 'dotted', 'dots', 'crosses'];
@@ -6498,7 +7183,39 @@ window.Confluence = { createPanel: window.createPanel };
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    pass(e, e.P.ggo, to, w, h, (T, u) => { T('uA', src); T('uB', e.ggT); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uM, P.gx_ggblend === 'invert' ? 1 : 0); });
+    pass(e, e.P.ggo, to, w, h, (T, u) => { T('uA', src); T('uB', e.ggT); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uM, P.gx_ggblend === 'invert' ? 1 : 0); gl.uniform1f(u.uO, 1); });
+  }
+  /* [gallery] Type layer (2026-12-09): Word Field's words (kit/words.js) on a see-through canvas, laid into the picture at its place in
+     the Layers order (first, under everything, until moved: so Datamosh, Grid and Glitch work on the words too). Its settings are Word
+     Field's, renamed gx_ty_<key>; its hits (TY.n: lit steps / hits, or each beat when Always) bring a new look every gx_tyevery hits. */
+  const TY = { eng: null, cv: null, n: 0, seen: -1, hc: 0, t: 0, def: null };
+  const tyGet = (k) => { const v = P['gx_ty_' + k]; return v === undefined ? (TY.def || {})[k] : v; };
+  function tyDraw(w, h, PR) {
+    const WD = C.words; if (!WD) return null;
+    const cv = TY.cv || (TY.cv = D.createElement('canvas'));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; if (TY.eng) TY.eng.resized(); }
+    if (!TY.eng) {
+      TY.eng = WD.engine({ canvas: cv, get: tyGet, set: (k, v) => panel.set('gx_ty_' + k, v), beats: () => (panel.beats ? panel.beats() : performance.now() / 500),
+        inset: () => 0, clear: () => P.gx_tybg !== 'page' });
+      TY.eng.dpr(PR); TY.eng.ready = true; TY.eng.cut(false); TY.seen = TY.n;
+    }
+    TY.eng.dpr(PR);
+    if (!CHAIN) TY.n = Math.floor(panel && panel.beats ? panel.beats() : performance.now() / 500);
+    if (TY.n !== TY.seen) { if (++TY.hc % Math.max(1, +P.gx_tyevery || 4) === 0) TY.eng.cut(false); TY.seen = TY.n; }
+    const now = performance.now(), dt = TY.t ? Math.min(0.1, (now - TY.t) / 1000) : 0; TY.t = now;
+    TY.eng.step(panel.beats ? panel.beats() : now / 500, dt, isPaused(), false);
+    return cv;
+  }
+  function tyPass(src, to, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h, cv = tyDraw(w, h, PR);
+    if (!cv) { if (to) blit(src, to); return; }
+    if (!e.tyT) { e.tyT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, e.tyT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+    gl.bindTexture(gl.TEXTURE_2D, e.tyT);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const op = Math.max(0, Math.min(1, (P.gx_tyop == null ? 1 : +P.gx_tyop) * LAY.type));
+    pass(e, e.P.ggo, to, w, h, (T, u) => { T('uA', src); T('uB', e.tyT); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uM, P.gx_tyblend === 'invert' ? 1 : 0); gl.uniform1f(u.uO, op); });
   }
   /* [gallery] Self displacement (2026-12-08): the picture pushes itself around by its own brightness.
      Brightness: each pixel is taken from a spot moved along Direction by how bright it is round there (Scale), bright one way, dark the other;
@@ -6874,8 +7591,8 @@ window.Confluence = { createPanel: window.createPanel };
     if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); gridHold(dt); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
     LIVE.mosh = DM.active; LIVE.grid = GRon; LIVE.glitch = !!GQ;
     const TB = C.tracker && C.tracker.blur ? C.tracker.blur() : null;   // [gallery] Tracker › Outside the boxes
-    if (!CHAIN) { LAY.glow = P.gx_gwon === 'on' ? 1 : 0; LAY.disp = P.gx_sdon === 'on' ? 1 : 0; LAY.gg = P.gx_ggon === 'on' ? 1 : 0; }   // [gallery] Glow, Self displacement: without the chain, their own switches
-    const LAYon = (CHAIN && (LAY.rainbow > 0 || LAY.flip > 0)) || LAY.glow > 0 || LAY.disp > 0 || LAY.gg > 0;
+    if (!CHAIN) { LAY.glow = P.gx_gwon === 'on' ? 1 : 0; LAY.disp = P.gx_sdon === 'on' ? 1 : 0; LAY.gg = P.gx_ggon === 'on' ? 1 : 0; LAY.type = P.gx_tyon === 'on' ? 1 : 0; }   // [gallery] Glow, Self displacement: without the chain, their own switches
+    const LAYon = (CHAIN && (LAY.rainbow > 0 || LAY.flip > 0)) || LAY.glow > 0 || LAY.disp > 0 || LAY.gg > 0 || LAY.type > 0;
     if (!GQ && !DM.active && !GRon && !TB && !LAYon && !mzLinesLive()) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; eng.sdLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
@@ -6886,9 +7603,9 @@ window.Confluence = { createPanel: window.createPanel };
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src0);
     // [gallery] the effects in the chain's order (Spectrogram's: mosh, grid, glitch); the last one draws straight to the screen
-    let order = CHAIN ? chainOrder() : CHAIN_DEF.filter((x) => GRID || x !== 'grid');
+    let order = CHAIN ? chainOrder() : ['ltype'].concat(CHAIN_DEF.filter((x) => GRID || x !== 'grid'));   // [gallery] without the chain, Type goes under everything
     // [gallery] the Tracker layer: laid into the picture only when a layer after it draws this frame; else its canvas stays on top
-    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'lrb' ? LAY.rainbow > 0 : x === 'lflip' ? LAY.flip > 0 : x === 'lglow' ? LAY.glow > 0 : x === 'ldisp' ? LAY.disp > 0 : x === 'lgg' ? LAY.gg > 0 : x === 'glitch' ? !!GQ || mzLinesLive() : !!GQ);
+    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'lrb' ? LAY.rainbow > 0 : x === 'lflip' ? LAY.flip > 0 : x === 'lglow' ? LAY.glow > 0 : x === 'ldisp' ? LAY.disp > 0 : x === 'lgg' ? LAY.gg > 0 : x === 'ltype' ? LAY.type > 0 : x === 'glitch' ? !!GQ || mzLinesLive() : !!GQ);
     const under = tki >= 0 && !!hudCanvas() && order.slice(tki + 1).some(act);
     if (tki >= 0) order = order.slice(0, tki).concat(TB ? ['tkblur'] : [], under ? ['tracker'] : [], order.slice(tki + 1));   // the blur goes where the Tracker sits, under its boxes
     else if (TB) order = order.concat(['tkblur']);
@@ -6924,6 +7641,10 @@ window.Confluence = { createPanel: window.createPanel };
       } else if (fx === 'ldisp') {                                             // [gallery] Self displacement over the picture so far
         if (!(LAY.disp > 0)) return;
         src = sdPass(src, PR);
+      } else if (fx === 'ltype') {                                             // [gallery] Type: the words over the picture so far
+        if (!(LAY.type > 0)) return;
+        const to = last || !eng.gtx ? null : nextT(src); tyPass(src, to, PR);
+        if (to) src = to; else drawn = true;
       } else if (fx === 'lgg') {                                               // [gallery] Grid lines over the picture so far
         if (!(LAY.gg > 0)) return;
         const to = last || !eng.gtx ? null : nextT(src); ggPass(src, to, PR);
@@ -6973,7 +7694,7 @@ window.Confluence = { createPanel: window.createPanel };
     split: { one: ['gx_glcsplit'], s: ['gx_glcsplitpx'], h: 'distance' }, rainbow: { one: ['gx_glrb'], s: ['gx_glrbamt'], h: 'strength' },
     blocks: { c: ['gx_glblocks'], h: 'how often' }, stipple: { s: ['gx_glstip'], h: 'amount' }, grain: { s: ['gx_glgrain'], h: 'amount' },
     mosaic: { one: ['gx_mzmos'], s: ['gx_mzcover'], h: 'coverage' }, panels: { one: ['gx_mzpan'], s: ['gx_mzpn'], h: 'how many' },
-    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' }, lrb: { h: 'strength' }, lflip: { h: 'how much is flipped' }, ldisp: { h: 'amount' }, lgg: { h: 'how strong' }, lglow: { h: 'amount' },
+    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' }, lrb: { h: 'strength' }, lflip: { h: 'how much is flipped' }, ldisp: { h: 'amount' }, lgg: { h: 'how strong' }, ltype: { h: 'how strong' }, lglow: { h: 'amount' },
     mosh: { s: ['gx_dmamt'], h: 'amount' }, grid: { s: ['gx_gramt'], h: 'mix' },
   };
   /* [gallery] Colour flip: Spectrogram's treatments (each cut picks a look for the inside and the outside of the frame) as one effect.
@@ -6989,7 +7710,7 @@ window.Confluence = { createPanel: window.createPanel };
   const famOf = (id) => (FAMS.find((f) => f[1].includes(id)) || ['Frame'])[0];
   const GFX_IDS = GFX.map((g) => g[0]);
   const CHIP_IDS = GFX_IDS.map((x) => (FLIP_IDS.includes(x) ? 'flip' : x)).filter((x, i, a) => a.indexOf(x) === i);   // the effects as chips: the looks are one
-  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'lrb' ? 'Rainbow' : id === 'lflip' ? 'Colour flip' : id === 'lglow' ? 'Glow' : id === 'ldisp' ? 'Self displacement' : id === 'lgg' ? 'Grid lines' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
+  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'lrb' ? 'Rainbow' : id === 'lflip' ? 'Colour flip' : id === 'lglow' ? 'Glow' : id === 'ldisp' ? 'Self displacement' : id === 'lgg' ? 'Grid lines' : id === 'ltype' ? 'Type' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
   /* [gallery] how each effect plays: Off, Always (at its level), Steps (its one-bar pattern) or Hits (for a while after each of its hits:
      a sound hit, one of the page's own events, the beat or the bar). The one rule for Datamosh, Grid and every glitch effect. */
   const MODES = [['off', 'Off'], ['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']];
@@ -7049,13 +7770,14 @@ window.Confluence = { createPanel: window.createPanel };
   function chainAll() {
     const s = cst(), known = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).concat(LAYERS, TRK ? ['tracker'] : []).concat(s.solo.map((x) => 'fx:' + x));
     const o = String(P.gx_chain || '').split(',').map((x) => (x === 'fx:rainbow' ? 'lrb' : x === 'fx:flip' ? 'lflip' : x)).filter((x, i, a) => known.includes(x) && a.indexOf(x) === i);
-    const LAY2 = LAYERS.filter((x) => x !== 'lglow' && x !== 'lgg');
+    const LAY2 = LAYERS.filter((x) => x !== 'lglow' && x !== 'lgg' && x !== 'ltype');
     LAY2.forEach((x) => { if (!o.includes(x)) { const g = Math.max(o.indexOf('glitch'), ...LAY2.map((y) => o.indexOf(y))); o.splice(g < 0 ? o.length : g + 1, 0, x); } });   // [gallery] the layers sit after Glitch until moved
     s.solo.forEach((x) => { if (!o.includes('fx:' + x)) { const g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + x); } });   // a box of its own sits after the Glitch box
     STAGES.forEach((x) => { if (known.includes(x) && !o.includes(x)) o.push(x); });
     if (TRK && !o.includes('tracker')) o.push('tracker');
     if (!o.includes('lgg')) { const gi = o.indexOf('lglow'); o.splice(gi < 0 ? o.length : gi, 0, 'lgg'); }   // [gallery] Grid lines on top too, under Glow
     if (!o.includes('lglow')) o.push('lglow');           // [gallery] Glow sits on top of everything until moved
+    if (!o.includes('ltype')) o.unshift('ltype');        // [gallery] Type goes under everything until moved: the other layers work on the words
     return o;
   }
   function stageOn(st) {                             // how the layer is shown: on (it may play) or off
@@ -7104,8 +7826,9 @@ window.Confluence = { createPanel: window.createPanel };
     const gOn = !s.off.includes('glitch'), lit = [];
     s.fx.forEach((id, k) => { if (!gOn || k >= nIn) return; const l = live(id); if (l) lit.push([id, l]); });
     // [gallery] Rainbow and Colour flip as their own layers: no cut, their level is how strong (rainbow) or how much flips; a new look on each step or hit
-    LAY.rainbow = 0; LAY.flip = 0; LAY.glow = 0; LAY.disp = 0; LAY.gg = 0;
+    LAY.rainbow = 0; LAY.flip = 0; LAY.glow = 0; LAY.disp = 0; LAY.gg = 0; LAY.type = 0;
     if (fresh.lgg || (mode(s, 'lgg') === 'always' && newBeat)) GG.n++;            // [gallery] Grid lines: its hits
+    if (fresh.ltype || (mode(s, 'ltype') === 'always' && newBeat)) TY.n++;        // [gallery] Type: its hits
     LAYERS.forEach((L) => {
       const l = live(L); if (!l) return; const id = LAYK[L];
       LAY[id] = LVF[l] * grow * liveS(L);
@@ -7161,7 +7884,7 @@ window.Confluence = { createPanel: window.createPanel };
       // the grid's 'kicks' (Hit surge, Reshuffle on hits, Breathing on hits): its lit steps and hits, or every beat when it plays Always
       if (GRID && (fresh.grid || (mode(s, 'grid') === 'always' && newStep && abs % 4 === 0))) { GS.kAge = 0; GS.kS = fresh.grid ? liveS('grid') : 1; gridKick(); }   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
     } finally { P = prevP; }
-    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1; if (LAY.rainbow > 0) hits.lrb = 1; if (LAY.flip > 0) hits.lflip = 1; if (LAY.glow > 0) hits.lglow = 1; if (LAY.disp > 0) hits.ldisp = 1; if (LAY.gg > 0) hits.lgg = 1;
+    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1; if (LAY.rainbow > 0) hits.lrb = 1; if (LAY.flip > 0) hits.lflip = 1; if (LAY.glow > 0) hits.lglow = 1; if (LAY.disp > 0) hits.ldisp = 1; if (LAY.gg > 0) hits.lgg = 1; if (LAY.type > 0) hits.ltype = 1;
     chainHits = hits;
     return Q;
   }
@@ -7189,8 +7912,8 @@ window.Confluence = { createPanel: window.createPanel };
     if (hs !== chainHitSig) { chainHitSig = hs; vs.forEach((v) => v.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit]))); }
   }
   const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker', lrb: 'Rainbow', lflip: 'Colour flip', ldisp: 'Self displacement', lgg: 'Grid lines', lglow: 'Glow' };
-  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null, lrb: famTab('Rainbow'), lflip: famTab('Colour flip'), ldisp: 'cfx-gl-disp', lgg: 'cfx-gl-gg', lglow: 'post-glow' };
+  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker', lrb: 'Rainbow', lflip: 'Colour flip', ldisp: 'Self displacement', lgg: 'Grid lines', ltype: 'Type', lglow: 'Glow' };
+  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null, lrb: famTab('Rainbow'), lflip: famTab('Colour flip'), ldisp: 'cfx-gl-disp', lgg: 'cfx-gl-gg', ltype: 'cfx-gl-type', lglow: 'post-glow' };
   const LV_NAME = ['', 'Low', 'Mid', 'Full'];
   const stepsHtml = (p) => '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div>';
   const tabLink = (tab, name, title) => (tab ? '<button type="button" class="gx-name gx-go" data-act="tab" data-tab="' + tab + '" title="' + esc2(title || 'Open the ' + name + ' settings') + '">' + esc2(name) + '</button>' : '<span class="gx-name">' + esc2(name) + '</span>');
@@ -7353,8 +8076,8 @@ window.Confluence = { createPanel: window.createPanel };
   // Datamosh and Grid: on brings back how they last played (Grid: Always the first time; Datamosh: on a hit, or its steps)
   function onOff(s, id) {
     if (mode(s, id) !== 'off') { s.was[id] = mode(s, id); s.m[id] = 'off'; return; }
-    if ((id === 'lglow' || id === 'ldisp' || id === 'lgg') && !s.lv[id]) s.lv[id] = 3;  // [gallery] Glow comes in at full: its Amount is what shows
-    const m = s.was[id] || (id === 'grid' || id === 'lglow' || id === 'ldisp' || id === 'lgg' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
+    if ((id === 'lglow' || id === 'ldisp' || id === 'lgg' || id === 'ltype') && !s.lv[id]) s.lv[id] = 3;  // [gallery] Glow comes in at full: its Amount is what shows
+    const m = s.was[id] || (id === 'grid' || id === 'lglow' || id === 'ldisp' || id === 'lgg' || id === 'ltype' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
     s.m[id] = m;
     if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
     if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
@@ -7399,12 +8122,12 @@ window.Confluence = { createPanel: window.createPanel };
     else if (act === 'recipe') {                       // a few effects from different families, mostly on steps, in a new order
       const fams = FAMS.map((f) => f[1].filter((x) => CHIP_IDS.includes(x))).filter((f) => f.length).sort(() => Math.random() - 0.5);
       s.fx = fams.slice(0, 2 + Math.floor(Math.random() * 3)).map((f) => f[Math.floor(Math.random() * f.length)]);
-      const gw = { m: s.m.lglow, lv: s.lv.lglow, p: s.p.lglow }, sd = { m: s.m.ldisp, lv: s.lv.ldisp, p: s.p.ldisp }, gg = { m: s.m.lgg, lv: s.lv.lgg, p: s.p.lgg };   // [gallery] Glow is a finish, not part of the recipe's dice: it stays as it was
+      const gw = { m: s.m.lglow, lv: s.lv.lglow, p: s.p.lglow }, sd = { m: s.m.ldisp, lv: s.lv.ldisp, p: s.p.ldisp }, gg = { m: s.m.lgg, lv: s.lv.lgg, p: s.p.lgg }, ty = { m: s.m.ltype, lv: s.lv.ltype, p: s.p.ltype };   // [gallery] Glow is a finish, not part of the recipe's dice: it stays as it was
       s.off = []; s.solo = []; s.p = {}; s.m = {}; s.lv = {};
       s.fx.forEach((x) => { s.m[x] = 'steps'; s.p[x] = dealPat(x); });
       if (Math.random() < 0.4) { const x = s.fx[Math.floor(Math.random() * s.fx.length)]; s.m[x] = 'always'; s.lv[x] = 1; }
       if (s.fx.includes('flip')) s.draw = FLIP_IDS.filter((x) => x !== 'outline' && Math.random() < 0.55).concat(Math.random() < 0.2 ? ['outline'] : []);
-      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off'; s.m.lrb = 'off'; s.m.lflip = 'off'; if (gw.m) s.m.lglow = gw.m; if (gw.lv) s.lv.lglow = gw.lv; if (gw.p) s.p.lglow = gw.p; if (sd.m) s.m.ldisp = sd.m; if (sd.lv) s.lv.ldisp = sd.lv; if (sd.p) s.p.ldisp = sd.p; if (gg.m) s.m.lgg = gg.m; if (gg.lv) s.lv.lgg = gg.lv; if (gg.p) s.p.lgg = gg.p;
+      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off'; s.m.lrb = 'off'; s.m.lflip = 'off'; if (gw.m) s.m.lglow = gw.m; if (gw.lv) s.lv.lglow = gw.lv; if (gw.p) s.p.lglow = gw.p; if (sd.m) s.m.ldisp = sd.m; if (sd.lv) s.lv.ldisp = sd.lv; if (sd.p) s.p.ldisp = sd.p; if (gg.m) s.m.lgg = gg.m; if (gg.lv) s.lv.lgg = gg.lv; if (gg.p) s.p.lgg = gg.p; if (ty.m) s.m.ltype = ty.m; if (ty.lv) s.lv.ltype = ty.lv; if (ty.p) s.p.ltype = ty.p;
       ['mosh', 'grid'].forEach((x) => { if (s.m[x] === 'steps') s.p[x] = dealPat(x); });
       const st = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).sort(() => Math.random() - 0.5);
       const tk = all.indexOf('tracker');                  // the Tracker keeps its place (on top, or under some of them)
@@ -8077,7 +8800,30 @@ window.Confluence = { createPanel: window.createPanel };
       Object.assign(sl('gx_ggchance', 'Chance', 0, 1, 0.01, 1, (v) => pct(v), 'Of those, the share that really change: lower and the grid changes now and then.'), { when: (v) => v.gx_ggjump > 0 || v.gx_ggswitch !== 'off' }),
     ] };
     // its own tab, id post-glow: the rail puts it in the Post section (after the page's own Post tab), not with the glitch
-    let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }]);
+    // [gallery] Type (2026-12-09): the layer's own settings, then Word Field's tabs as one group each (its first group's rows, then a
+    // section line per further group), every key renamed gx_ty_<key> (C.words.prefixRows); TY.def = their defaults by Word Field's key
+    const TYL_G = { name: 'Type', id: 'gx-ty', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'Words over the picture, the looks of the Word Field experiment. Switch it on in Layers; Rhythm says when it plays, and its hits bring a new look. It sits under the other layers until moved, so Datamosh, Grid and the glitch work on the words.' : 'Words over the picture, the looks of the Word Field experiment, under the glitch so the glitch works on the words.' },
+      ch('gx_tyon', 'Type', 'off', [['off', 'Off'], ['on', 'On']], 'Words over the picture.'),
+      Object.assign(ch('gx_tybg', 'Background', 'none', [['none', 'None'], ['page', 'Page colour']], 'None: only the words and their blocks, the picture shows round them. Page colour: the page\u2019s background covers the picture.'), { seg: true }),
+      Object.assign(ch('gx_tyblend', 'Blend', 'over', [['over', 'Over'], ['invert', 'Invert']], 'Invert: the words flip the colours under them.'), { seg: true }),
+      sl('gx_tyop', 'Opacity', 0, 1, 0.01, 1, pct, ''),
+      Object.assign(ch('gx_tyevery', 'New look every', '4', [['1', 'Hit'], ['2', '2 hits'], ['4', '4 hits'], ['8', '8 hits'], ['16', '16 hits']], 'Its hits: its lit steps and hits in Rhythm, or each beat when it plays Always (4 hits = once a bar). Timing below can bring new looks on its own clock too.'), { when: () => CHAIN }),
+    ] };
+    const TY_GROUPS = (() => {
+      const WD = C.words; if (!WD) return [];
+      const H = { show: (id) => TY.eng && TY.eng.showLook(id), solo1: (p, id) => p.set('gx_ty_solo', id), switched: (id, v) => TY.eng && TY.eng.lookSwitched(id, v),
+        all: (p, v) => TY.eng && TY.eng.allLooks(v), solo: () => TY.eng && TY.eng.soloChanged() };
+      const gs = WD.tabs(H).filter((t) => t.groups.length).map((t) => ({ name: t.id === 'words' ? 'Words' : t.name, id: 'gx-ty-' + t.id, open: false,
+        rows: t.groups.reduce((a, g, i) => a.concat(i ? [{ type: 'sub', text: g.name }] : [], g.rows), []) }));
+      const def = {};
+      gs.forEach((g) => g.rows.forEach((r) => { if (r.k) def[r.k] = r.value; (r.colors || []).forEach((c) => { def[c.k] = c.value; }); }));
+      def.every = '0';                                 // the layer's new looks come with its hits (Timing can add a clock)
+      TY.def = def;
+      return WD.prefixRows(gs, 'gx_ty_').map((g) => Object.assign(g, { rows: g.rows.map((r) => (r.k === 'gx_ty_every' ? Object.assign({}, r, { value: '0' }) : r)) }));
+    })();
+    const TY_TAB = { id: 'cfx-gl-type', name: 'Type', groups: [TYL_G].concat(TY_GROUPS) };
+    let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, TY_TAB, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }]);
     if (CHAIN) {
       /* [gallery] the chain's pages: a tab for each part. Layers (the order, the switches and the patterns), Rhythm (when hits come, and the
          pads), Datamosh, Grid, a tab per family of glitch effects, and the Tracker. */
@@ -8112,7 +8858,7 @@ window.Confluence = { createPanel: window.createPanel };
       PADS.rows[0] = { type: 'note', text: 'Pads play every glitch effect, lit in Layers or not. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
       // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
       // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show
-      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars', 'gx_gwon', 'gx_sdon', 'gx_ggon']);
+      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars', 'gx_gwon', 'gx_sdon', 'gx_ggon', 'gx_tyon']);
       const free = (g) => Object.assign({}, g, { rows: g.rows.map((r) => {
         if (r.k && GONE.includes(r.k)) return Object.assign({}, r, { when: HIDE });
         if (!r.when || !Object.keys(r.when).some((k) => GONE.includes(k))) return r;
@@ -8147,7 +8893,7 @@ window.Confluence = { createPanel: window.createPanel };
         if (r.k === 'gx_grbmode') return Object.assign({}, r, { options: r.options.map((o) => (o[0] === 'kick' ? [o[0], 'New size on hits'] : o)) });
         return r; }) })) });
       const GLOW_TAB = { id: 'post-glow', name: 'Glow', groups: [free(GLOW_G)] };
-      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, GLOW_TAB]);
+      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, Object.assign({}, TY_TAB, { groups: [free(TYL_G)].concat(TY_GROUPS) }), { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, GLOW_TAB]);
       // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
       const tkTab = TRK ? tabs0.find((t) => t && t.id === (TRK === 'trk' ? 'track' : 'tracker')) : null;
       if (Array.isArray(opt.tabs)) opt.tabs = tabs0.filter((t) => t !== tkTab).concat(FXTABS, tkTab ? [tkTab] : []);
@@ -8179,6 +8925,7 @@ window.Confluence = { createPanel: window.createPanel };
       ['gx-mosh', 'Datamosh', (a, sg) => dmTrigger(true, sg)],
     ].concat(GRID ? [['gx-gridin', 'Grid in', (a, sg) => { GS.kS = sg == null ? 1 : sg; withQ(() => gridIn()); }], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
     panel = create(opt); P = panel.values;
+    panel.on('change', (k) => { if (TY.eng && String(k).startsWith('gx_ty_')) TY.eng.changed(String(k).slice(6)); });   // [gallery] Type: a setting lays its page out again
     D.querySelectorAll('.ctl-pad').forEach((btn) => { const id = CANVAS_FEATS.find((f) => btn.title === FEATS.find((x) => x[0] === f)[1] + ' (' + (FEATS.findIndex((x) => x[0] === f) + 1) + ')'); if (!id) return;
       btn.addEventListener('pointerdown', (e) => { if (e.button) return; cvHeld[id] = true; press('cv' + id, id, 'hand'); });
       ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => btn.addEventListener(t, () => lift('cv' + id, 'hand'))); });

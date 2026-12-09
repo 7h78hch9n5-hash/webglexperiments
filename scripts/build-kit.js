@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * Builds the shared UI kit every experiment loads:
- *   kit/src/bundle.js + kit/gallery.js + kit/render.js + glitch.js + tracker.js + audio.js + theme.js  ->  kit/confluence.js
+ *   kit/src/bundle.js + kit/gallery.js + kit/render.js + words.js + glitch.js + tracker.js + audio.js + theme.js  ->  kit/confluence.js
  *   (kit/lib/ holds libraries loaded only when needed, e.g. the MP4 writer)
  *   kit/src/bundle.css                  ->  kit/confluence.css
  *
@@ -27,7 +27,7 @@ for (const p of PATCHES) {
   if (js.includes(p.find)) { js = js.replace(p.find, p.replace); console.log(`patched: ${p.name}`); }
 }
 const css = read('src/bundle.css');
-const extra = read('gallery.js') + '\n;\n' + read('render.js') + '\n;\n' + read('glitch.js') + '\n;\n' + read('tracker.js') + '\n;\n' + read('audio.js') + '\n;\n' + read('theme.js');
+const extra = read('gallery.js') + '\n;\n' + read('render.js') + '\n;\n' + read('words.js') + '\n;\n' + read('glitch.js') + '\n;\n' + read('tracker.js') + '\n;\n' + read('audio.js') + '\n;\n' + read('theme.js');
 const hash = crypto.createHash('sha256').update(js).update(css).update(extra).digest('hex').slice(0, 10);
 const stamp = `Built by scripts/build-kit.js from kit/src/ (build ${hash}). Do not edit; edit kit/src/ or kit/gallery.js.`;
 
