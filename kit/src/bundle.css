@@ -1765,3 +1765,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-treset:hover { color: var(--th-ink, var(--ctl-ink)); background: color-mix(in srgb, var(--th-ink, #fff) 7%, transparent); }
 .ctl-panel .ctl-treset:focus-visible { outline: 2px solid var(--ctl-accent); }
 .ctl-panel.ctl-searching .ctl-tabfoot { display: none; }
+/* [quiet] the header is 50px tall: the reset icon a little bigger, centred on the header's line, beside the chevron */
+.ctl-panel.qs .ctl-greset { top: 12px; right: 22px; width: 28px; height: 28px; border-radius: 5px; }
+.ctl-panel.qs .ctl-greset svg { width: 16px; height: 16px; }
+.ctl-panel.qs .ctl-group.ctl-hasinfo > .ctl-greset { right: 50px; }

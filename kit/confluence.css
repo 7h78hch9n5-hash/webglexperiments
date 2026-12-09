@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 750212c6a5). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build ce2346f841). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1766,3 +1766,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-treset:hover { color: var(--th-ink, var(--ctl-ink)); background: color-mix(in srgb, var(--th-ink, #fff) 7%, transparent); }
 .ctl-panel .ctl-treset:focus-visible { outline: 2px solid var(--ctl-accent); }
 .ctl-panel.ctl-searching .ctl-tabfoot { display: none; }
+/* [quiet] the header is 50px tall: the reset icon a little bigger, centred on the header's line, beside the chevron */
+.ctl-panel.qs .ctl-greset { top: 12px; right: 22px; width: 28px; height: 28px; border-radius: 5px; }
+.ctl-panel.qs .ctl-greset svg { width: 16px; height: 16px; }
+.ctl-panel.qs .ctl-group.ctl-hasinfo > .ctl-greset { right: 50px; }
