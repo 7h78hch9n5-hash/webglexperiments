@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 95762870f3). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build abaf392350). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -1656,7 +1656,7 @@ function createPanel(spec) {
     const at = panes.presets ? 1 : 0;
     tabBar.insertBefore(tabBar.lastChild, tabBar.children[at]); body.insertBefore(pane, body.children[at]);
     tabIds.pop(); tabIds.splice(at, 0, '__scenes');
-    if (opt.scenesHidden) { HIDE_TAB.add('__scenes'); pane.dataset.off = '1'; const tb = tabBar.querySelector('.ctl-tab[data-tab="__scenes"]'); if (tb) tb.hidden = true; }   // [project] a project keeps the macros (the left panel)
+    if (opt.scenesHidden === true) { HIDE_TAB.add('__scenes'); pane.dataset.off = '1'; const tb = tabBar.querySelector('.ctl-tab[data-tab="__scenes"]'); if (tb) tb.hidden = true; }   // [project] a project keeps the macros (the left panel)
     const pct = v => Math.round(v * 100) + '%';
     /* macros: eight knobs, shown as they are made */
     const mi = SC.macIn = addGroup(pane, 'Macros', 0, openState['Macros'] !== false);
@@ -1689,6 +1689,7 @@ function createPanel(spec) {
     lb.append(SC.addStepBtn, SC.playBtn); li.appendChild(lb);
     EVENTS.push(['scene', 'A scene is reached']);
     REACTS.push(['scene:next', 'Next step of the setlist', () => slNext()], ['scene:play', 'Play or stop the setlist', () => slToggle()]);
+    if (opt.scenesHidden === 'macros') [si, li].forEach(i => { const g = i.closest('.ctl-group'); g.style.display = 'none'; g.dataset.off = '1'; });   // [project] 2026-12-09 the tab holds only the macros (their ranges are this experiment's)
   }
   SC.react0 = REACTS.length;                                 // what follows in REACTS is made from the scenes and views
 
@@ -3250,7 +3251,7 @@ function createPanel(spec) {
     /* the head: the name, typed straight into, then delete (twice) and close */
     const head = el('div', 'ctl-mehead');
     const nf = el('input', 'ctl-mename'); nf.type = 'text'; nf.maxLength = 30; nf.value = m.name; nf.setAttribute('aria-label', 'Name of the macro'); nf.title = 'Rename';
-    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); } });
+    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); emit('macros', SC.macros.map(q => JSON.parse(JSON.stringify(q)))); } });
     nf.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') nf.blur(); else if (e.key === 'Escape') closeMacEd(); });
     const del = el('button', 'ctl-vicon ctl-vdel', ICON_TRASH); del.title = 'Delete macro'; del.setAttribute('aria-label', 'Delete ' + m.name);
     del.addEventListener('click', () => {
@@ -3272,7 +3273,7 @@ function createPanel(spec) {
       nm.title = (path ? path + ' › ' : '') + kName(p.k);
       row.appendChild(nm);
       const fmt = (rows[p.k] && rows[p.k].fmt) || (v => (+v).toFixed(2));
-      const apply = () => { const v = +values['__mac' + slot] || 0; setLive(p.k, p.from + (p.to - p.from) * v); writeStore(); syncMacroMarks(); litMacro(slot, true); };
+      const apply = () => { const v = +values['__mac' + slot] || 0; setLive(p.k, p.from + (p.to - p.from) * v); writeStore(); syncMacroMarks(); litMacro(slot, true); emit('macros', SC.macros.map(q => JSON.parse(JSON.stringify(q)))); };   // [project] emit: a host keeps the ranges
       ['from', 'to'].forEach(w => {
         const kn = makeKnob({ label: kName(p.k) + (w === 'from' ? ' at 0%' : ' at 100%'), min: d.min, max: d.max, step: d.step, wrap: d.wrap, neutral: d.neutral, lfo: false, fmt,
           get: () => p[w], set: v => { p[w] = v; apply(); } });
@@ -3950,6 +3951,9 @@ function createPanel(spec) {
     showTab, exportJson, importJson,
     macros: () => SC.macros.map(m => JSON.parse(JSON.stringify(m))), newMacro, addToMacro, removeMacro,
     // [project] the whole list at once (a project's macros with this experiment's knobs in them); no 'macros' event
+    reactions() { return REACTS.map(r => [r[0], r[1]]); },   // [project] 2026-12-09 what a trigger here can do, and run one from outside (the project's Events)
+    react(id, sg) { const a = REACTS.find(x => x[0] === id); if (!a) return false; const s = sg == null ? 1 : sg; hMute++; api.strength = s; try { a[2](api, s); } finally { hMute--; api.strength = 1; } return true; },
+    editMacro(slot) { if (!SC.on || !macOf(+slot) || HIDE_TAB.has('__scenes')) return false; setHidden(false); showTab('__scenes'); if (macOpen !== +slot) toggleMacEd(+slot); return true; },   // [project] 2026-12-09 open a macro's ranges
     setMacros(list) { if (!SC.on) return api; SC.macros = (list || []).filter(m => m && m.slot >= 1 && m.slot <= 8 && Array.isArray(m.maps)).map(m => JSON.parse(JSON.stringify(m)));
       SC.macros.sort((a, b) => a.slot - b.slot); closeMacEd(); macrosChanged(true); return api; },
     scenes: () => SC.scenes.map(s => ({ id: s.id, name: s.name })), saveScene, goScene,
@@ -4626,8 +4630,7 @@ window.Confluence = { createPanel: window.createPanel };
       opt.bar = items;
     }
     if (host()) {                                          // [project] the project keeps the macros: they are made and turned in its left panel
-      opt.scenesHidden = true;
-      opt.onMacro = function (slot) { var h = host(); if (h && h.openMacros) h.openMacros(slot); };
+      opt.scenesHidden = 'macros'; opt.scenesTabName = 'Macros';   // 2026-12-09: the experiment's own Macros tab (its knobs' ranges); scenes and setlist are the project's
     }
     // [gallery] preset pictures: the page's own are experiments/<slug>/presets/<name>.jpg (npm run preset-thumbs), yours are taken as you save
     if (!opt.presetThumb) opt.presetThumb = function (name) { return 'presets/' + presetFile(name) + '.jpg'; };

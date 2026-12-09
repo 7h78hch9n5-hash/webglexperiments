@@ -104,7 +104,7 @@
     const wait = () => {
       if (INST.get(slug) !== x) return;
       const p = panelOf(x);
-      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); macTo(x); if (!RND) { p.on('change', (k, v) => { if (!shaping && x === UI && /^cfx_(aspect|res|w|h)$/.test(k)) shapeFrom(x); const m = /^__mac([1-8])$/.exec(k); if (m) macTurn(+m[1], v, x); }); p.on('macros', (l) => macFrom(x, l)); shapeTo(x); } if (!RND) { try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} muteCopy(x); } if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
+      if (p && p.values) { x.ready = true; if (p.reset) p.reset(); x.def = clone(p.snapshot()); macTo(x); if (!RND) { p.on('change', (k, v) => { if (!shaping && x === UI && /^cfx_(aspect|res|w|h)$/.test(k)) shapeFrom(x); const m = /^__mac([1-8])$/.exec(k); if (m) macTurn(+m[1], v, x); }); p.on('macros', (l) => macFrom(x, l)); shapeTo(x); evLearn(x); } if (!RND) { try { x.fr.contentWindow.Confluence.render.sim(playing); } catch (e) {} muteCopy(x); } if (x.want) { const w = x.want; x.want = null; apply(x, w); } drawTop(); return; }
       if (performance.now() - t0 < 30000) setTimeout(wait, 60);
     };
     fr.onload = () => setTimeout(wait, 30);
@@ -149,7 +149,7 @@
     if (macBusy || !P) return;
     (list || []).forEach((m) => { let pm = macList().find((q) => q.slot === m.slot);
       if (!pm) { pm = { slot: m.slot, name: m.name, maps: {} }; macList().push(pm); macList().sort((a, b) => a.slot - b.slot); }
-      pm.maps = pm.maps || {}; pm.maps[x.slug] = clone(m.maps || []); });
+      if (m.name) pm.name = m.name; pm.maps = pm.maps || {}; pm.maps[x.slug] = clone(m.maps || []); });
     save(); INST.forEach((y) => { if (y !== x && y.ready) macTo(y); }); drawMacros();
   }
   function macTurn(slot, v, from) {               // turned in an experiment (its floating Macros) or in the left panel
@@ -167,6 +167,34 @@
     else if (a === 'ren') { const m = macList().find((q) => q.slot === +slot); if (!m) return; const n = prompt('Name of the macro', m.name); if (n == null || !n.trim()) return; m.name = n.trim().slice(0, 30); }
     else if (a === 'del') { const m = macList().find((q) => q.slot === +slot); if (!m || !confirm('Delete “' + m.name + '”? The knobs in it stay where they are.')) return; P.macros = macList().filter((q) => q !== m); if (P.macv) delete P.macv[m.slot]; }
     save(); INST.forEach((y) => { if (y.ready) macTo(y); }); drawMacros();
+  }
+  /* 2026-12-09 the project's Events (left panel › Events): P.events [{ w: when, d: a reaction id }], six at most. When: the song's hits
+     (as audio.js names them), each beat or bar while it plays, a scene starting. Do: a reaction of the experiment on show (FRONT),
+     run through its panel (panel.react); the list is every reaction of the copies loaded so far */
+  const EV_WHEN = [['off', 'Off'], ['snd-kick', 'Bass hit'], ['snd-snare', 'Snare hit'], ['snd-hat', 'Hi-hat'], ['snd-loud', 'Loud moment'], ['beat', 'Each beat'], ['bar', 'Each bar'], ['scene', 'A scene starts']];
+  const evList = () => { if (!P) return []; if (!Array.isArray(P.events)) P.events = []; while (P.events.length < 6) P.events.push({ w: 'off', d: '' }); return P.events; };
+  const evOf = (i) => evList()[i - 1] || { w: 'off', d: '' };
+  const evShown = (i) => i === 1 || evOf(i).w !== 'off' || evOf(i - 1).w !== 'off';
+  const REACT_SEEN = new Map();                   // reaction id -> name, from every copy loaded
+  function evFire(ev, sg) {
+    if (!P || !Array.isArray(P.events)) return;
+    const x = FRONT, p = x && x.ready ? panelOf(x) : null; if (!p || !p.react) return;
+    P.events.forEach((e) => { if (e && e.w === ev && e.d) { try { p.react(e.d, sg); } catch (er) { console.error(er); } } });
+  }
+  function evLearn(x) { const p = panelOf(x); if (!p || !p.reactions) return; let n = 0; p.reactions().forEach(([id, name]) => { if (!REACT_SEEN.has(id)) { REACT_SEEN.set(id, name); n++; } }); if (n) drawEvents(); }
+  function drawEvents() {
+    if (!LP || !P) return;
+    const was = lpBusy; lpBusy = true;
+    const opts = [['', 'Pick one']].concat([...REACT_SEEN].map(([id, name]) => [id, name]));
+    evList().forEach((e, j) => { const i = j + 1, o = opts.slice(); if (e.d && !REACT_SEEN.has(e.d)) o.push([e.d, e.d]);
+      LP.options('lp_ev' + i + 'd', o); LP.set('lp_ev' + i + 'w', e.w, true); LP.set('lp_ev' + i + 'd', e.d, true); });
+    LP.refresh(); lpBusy = was;
+  }
+  // 2026-12-09: a macro's ranges (each knob's value at 0% and at 100%) are the experiment's own: they open in its panel's Macros tab
+  function macRanges(slot) {
+    const x = UI, p = x && x.ready ? panelOf(x) : null;
+    if (!p || !p.editMacro) { say('Open a scene first: the ranges open in its experiment\'s panel.'); return; }
+    if (!p.editMacro(+slot)) say('Nothing of ' + expTitle(x.slug) + ' is in this macro yet: right-click a knob in its panel and add it.');
   }
   function openMacros(slot) { if (!LP) return; LP.show(); LP.showTab('macro'); }
   function drawMacros() {
@@ -323,16 +351,20 @@
   }
   function endMorph() { if (M) { M.len = 1e-9; stepMorph(); } M = null; }
   // the timeline at beat b while playing (live, or a render's frame)
+  let evBeat = null;
   function advance(b) {
-    pos = b;
+    const was = pos; pos = b;
     const i = sceneAt(pos);
-    if (i !== blockI) enter(i);
+    if (playing || RND) { const bt = Math.floor(pos + 1e-6); if (evBeat != null && bt !== evBeat && pos > was) { evQ.push('beat'); if (bt % 4 === 0) evQ.push('bar'); } evBeat = bt; } else evBeat = null;
+    if (i !== blockI) { enter(i); if (playing || RND) evQ.push('scene'); }
     else if (!M) { const s = sceneShownAt(pos); if (s && s !== shown) cut(s); }   // strobe steps
     if (pend) cut(pend);
     stepMorph(); stepGlitch();
     recTick();
     const off = pos - startOf(i); lanes(i, laneFrom, off); laneFrom = off;
+    if (evQ.length) evQ.splice(0).forEach((e) => evFire(e, 1));   // after the cut, so the scene starting acts on its own experiment
   }
+  const evQ = [];
 
   /* ------------------------------------------------ recording: what you do while it plays, into the block's lanes
      Each block's scene keeps its lanes: [beat in the block, type, ...] (the events a take records: 'v' a value, 'l' the
@@ -715,6 +747,7 @@
   const ICO_DUP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
   const ICO_PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
   const ICO_DEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+  const ICO_RANGE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg>';
   const song = () => { const C = window.Confluence; return C && C.sound && C.sound.follow ? C.sound : null; };
   function leftPanel() {
     const C = window.Confluence; if (!C || !C.createPanel || LP) return;
@@ -742,9 +775,15 @@
           ]) },
           { name: 'In each macro', flat: true, rows: [{ type: 'sub', text: 'In each macro' },
             { k: 'lp_maclist', type: 'chips', list: true, label: 'Macros', value: '', options: [['', 'No macros yet']], lfo: false,
-              actions: [{ label: 'Rename', icon: ICO_PEN, run: (v) => v && macAct('ren', v) }, { label: 'Delete', icon: ICO_DEL, run: (v) => v && macAct('del', v) }] },
+              actions: [{ label: 'Ranges in the experiment on show', icon: ICO_RANGE, run: (v) => v && macRanges(v) }, { label: 'Rename', icon: ICO_PEN, run: (v) => v && macAct('ren', v) }, { label: 'Delete', icon: ICO_DEL, run: (v) => v && macAct('del', v) }] },
             { type: 'note', text: ' ' }] },
         ] },
+        { id: 'events', name: 'Events', groups: [
+          { name: 'Events', flat: true, rows: [{ type: 'note', text: 'Something in the project makes the experiment on show do something: a hit in the song, each beat or bar, a scene starting. What it can do is what that experiment\'s own triggers can do; an experiment that can\'t, does nothing. Set When to Off to remove one.' }] },
+        ].concat([1, 2, 3, 4, 5, 6].map((i) => ({ name: 'Event ' + i, flat: true, rows: [
+          { k: 'lp_ev' + i + 'w', type: 'chips', label: 'Event ' + i + ' when', value: 'off', options: EV_WHEN, lfo: false, when: () => evShown(i) },
+          { k: 'lp_ev' + i + 'd', type: 'chips', label: 'Do', value: '', options: [['', 'Pick one']], lfo: false, when: () => evShown(i) && evOf(i).w !== 'off' },
+        ] }))) },
         { id: 'render', name: 'Render', groups: [{ name: 'Video', rows: [
           { k: 'lp_aspect', type: 'chips', shapes: true, label: 'Aspect', value: '16:9', options: ASP, lfo: false },
           { k: 'lp_res', type: 'chips', seg: true, label: 'Resolution', value: '1080', options: RES.map(([k, t]) => [String(k), t]).concat([['custom', 'Custom']]), lfo: false },
@@ -768,7 +807,7 @@
     drawLeft();
     if (C.sound) C.sound.onseek = (t) => { if (!playing) { showAt(t / spb()); drawHead(); } };   // the song's scrub bar moves the playhead too
     const tr = LP.trigger;                       // the song's hits reach every experiment
-    LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); return r; };
+    LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) { INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); if (playing) evFire(ev, sg); } return r; };
   }
   function leftW() {
     if (!LPEL || innerWidth < 820) return 0;
@@ -786,6 +825,7 @@
     if (k === 'lp_list') { if (v && v !== P.id) go(v); return; }
     { const m = /^lp_mac([1-8])$/.exec(k); if (m) { macTurn(+m[1], +v, null); return; } }
     if (k === 'lp_maclist') return;
+    { const m = /^lp_ev([1-6])([wd])$/.exec(k); if (m) { const e = evOf(+m[1]); e[m[2]] = v; save(); drawEvents(); return; } }
     if (k === 'lp_fx') { keep(); const rs = recipes(), r = rs.find((x) => x.name === v); P.fx = v ? (r ? { name: r.name, v: clone(r.v) } : P.fx) : null; save(); reapply(); drawInsp(); drawLeft(); return; }
     const o = vidOf();
     const f = { lp_res: 'res', lp_aspect: 'aspect', lp_fps: 'fps', lp_quality: 'quality', lp_w: 'w', lp_h: 'h' }[k];
@@ -813,7 +853,7 @@
     LP.options('lp_fx', fopts); LP.set('lp_fx', fcur, true);
     const o = vidOf(), z = vidSize(o);
     LP.set('lp_res', String(o.res), true); LP.set('lp_aspect', o.aspect, true); LP.set('lp_fps', String(o.fps), true); LP.set('lp_quality', o.quality, true); LP.set('lp_w', z[0], true); LP.set('lp_h', z[1], true);
-    drawMacros(); lpBusy = true;
+    drawMacros(); drawEvents(); lpBusy = true;
     if (n.rend) n.rend.textContent = z[0] + ' \u00d7 ' + z[1] + ', the whole timeline, ' + mmss(secs) + '. Each experiment is drawn at the full size.';
     lpBusy = false;
   }

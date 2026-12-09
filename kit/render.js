@@ -453,8 +453,7 @@
       opt.bar = items;
     }
     if (host()) {                                          // [project] the project keeps the macros: they are made and turned in its left panel
-      opt.scenesHidden = true;
-      opt.onMacro = function (slot) { var h = host(); if (h && h.openMacros) h.openMacros(slot); };
+      opt.scenesHidden = 'macros'; opt.scenesTabName = 'Macros';   // 2026-12-09: the experiment's own Macros tab (its knobs' ranges); scenes and setlist are the project's
     }
     // [gallery] preset pictures: the page's own are experiments/<slug>/presets/<name>.jpg (npm run preset-thumbs), yours are taken as you save
     if (!opt.presetThumb) opt.presetThumb = function (name) { return 'presets/' + presetFile(name) + '.jpg'; };
