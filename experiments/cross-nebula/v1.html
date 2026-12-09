@@ -1,0 +1,2185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cross Nebula</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* one look, deliberately: a dark stage for light. The panel keeps the monochrome Confluence kit. */
+  :root { --stage: #0b0910; --msg: #e9e3f4; color-scheme: dark; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { height: 100%; }
+  html, body { margin: 0; height: 100%; background: var(--stage); color: var(--msg); overflow: hidden; }
+  #c { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #c:active { cursor: grabbing; }
+  .error { position: fixed; inset: 0; z-index: 20; display: none; place-items: center; padding-block: 24px;
+           padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+           color: var(--msg); background: rgba(0,0,0,.72); text-align: center; font: 15px/1.5 "Instrument Sans", -apple-system, system-ui, sans-serif; text-wrap: balance; }
+  .ctl-group[hidden] { display: none; }
+  .ctl-row.is-moot > * { opacity: .34; transition: opacity .2s; }
+  .ctl-row.is-moot:hover > * { opacity: .6; }
+  .ctl-row.is-moot > .ctl-tip { opacity: 1; }
+  .ctl-panel:not(.show-all) .ctl-row.is-moot { display: none; }
+  .ctl-panel:not(.show-all) .ctl-sub.is-empty { display: none; }
+  .ctl-panel:not(.show-all) .ctl-group.is-empty { display: none; }
+  .ctl-showall[aria-pressed="true"] { color: var(--ctl-accent); }
+
+/* ============================================================== panel.css
+   Drop-in styles for panel.js. Everything is scoped under .ctl-panel and
+   .ctl-fab, so it won't touch the rest of your page.
+   Theme by overriding the variables in .ctl-panel.
+   ====================================================================== */
+.ctl-panel, .ctl-fab {
+  --ctl-ink: #f2f2f0;
+  --ctl-dim: #8b8b88;
+  --ctl-line: rgba(255,255,255,.14);
+  --ctl-sheet: rgba(10,10,11,.84);
+  --ctl-accent: #e8e6df;
+  --ctl-on-accent: #0b0b0c;
+  --ctl-mark: #ffffff;      /* the panel stays monochrome: only colour swatches show colour */
+  --ctl-radius: 14px;
+  --ctl-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-family: var(--ctl-font);
+  color: var(--ctl-ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+.ctl-panel *, .ctl-panel *::before, .ctl-panel *::after { box-sizing: inherit; }
+
+/* ---- shell: bottom sheet on phones, side panel on wide screens ---- */
+.ctl-panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; flex-direction: column;
+  max-height: min(62vh, 560px);
+  background: var(--ctl-sheet);
+  -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+  border-top: 1px solid var(--ctl-line);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition: transform .32s cubic-bezier(.4,.9,.2,1);
+  touch-action: auto;
+}
+.ctl-panel.ctl-hidden { transform: translateY(calc(100% + env(safe-area-inset-bottom, 0px))); }
+@media (min-width: 820px) {
+  .ctl-panel { left: auto; right: 16px; bottom: 16px; top: 16px; width: 336px; max-height: none;
+               border: 1px solid var(--ctl-line); border-radius: var(--ctl-radius); }
+  .ctl-panel.ctl-hidden { transform: translateX(calc(100% + 24px)); }
+}
+.ctl-grip { display: flex; justify-content: center; padding: 9px 0 3px; cursor: pointer; flex-shrink: 0; }
+.ctl-grip i { display: block; width: 38px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.28); }
+@media (min-width: 820px) { .ctl-grip { display: none; } }
+
+.ctl-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--ctl-line); flex-shrink: 0; }
+.ctl-head h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 0; flex: 1; }
+.ctl-status { font-size: 12px; color: var(--ctl-dim); font-weight: 400; margin-left: 6px; }
+
+.ctl-panel button, .ctl-fab {
+  font: inherit; font-size: 12.5px; font-weight: 500; color: var(--ctl-ink);
+  background: rgba(255,255,255,.07); border: 1px solid var(--ctl-line);
+  border-radius: 8px; padding: 8px 11px; min-height: 36px; cursor: pointer;
+  touch-action: manipulation; transition: background .15s;
+}
+.ctl-panel button:active { background: rgba(255,255,255,.18); }
+.ctl-panel button:focus-visible, .ctl-fab:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: 2px; }
+
+/* ---- tabs ---- */
+.ctl-tabs { flex-shrink: 0; display: flex; gap: 4px; padding: 8px 12px 10px; border-bottom: 1px solid var(--ctl-line); overflow-x: auto; scrollbar-width: none; }
+.ctl-tabs::-webkit-scrollbar { display: none; }
+.ctl-panel .ctl-tab { flex: 1 0 auto; min-height: 34px; padding: 6px 10px; border-radius: 9px; font-size: 12.5px;
+           background: transparent; border: 1px solid transparent; color: var(--ctl-dim); }
+.ctl-panel .ctl-tab[aria-selected="true"] { background: rgba(255,255,255,.1); border-color: var(--ctl-line); color: var(--ctl-ink); }
+
+.ctl-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 16px 18px; overscroll-behavior: contain; }
+.ctl-pane[hidden] { display: none; }
+.ctl-bulk { display: none; }
+.ctl-panel .ctl-bulk button { min-height: 30px; padding: 5px 9px; font-size: 12px; color: var(--ctl-dim); }
+
+/* ---- collapsible groups ---- */
+.ctl-group { border-bottom: 1px solid rgba(255,255,255,.08); }
+.ctl-group:last-of-type { border-bottom: none; }
+.ctl-panel .ctl-ghead { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px;
+             padding: 11px 0; min-height: 42px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ctl-ink); touch-action: manipulation; }
+.ctl-panel .ctl-ghead:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: -2px; border-radius: 6px; }
+.ctl-panel .ctl-ghead .ctl-count { font-weight: 400; color: var(--ctl-dim); font-size: 12px; margin-left: auto; }
+.ctl-panel .ctl-ghead svg { width: 14px; height: 14px; flex: none; color: var(--ctl-dim); transition: transform .22s ease; }
+.ctl-panel .ctl-group.ctl-open .ctl-ghead svg { transform: rotate(90deg); }
+.ctl-gbody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s ease; }
+.ctl-group.ctl-open .ctl-gbody { grid-template-rows: 1fr; }
+.ctl-gbody > div { overflow: hidden; }
+.ctl-inner { padding: 0 0 8px; }
+
+/* ---- rows ---- */
+.ctl-row { margin: 0 0 6px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ctl-row > .ctl-tip, .ctl-row > .ctl-lfo-ed { flex: 0 0 100%; }
+/* one pill per parameter: label, handle and value share it */
+.ctl-pill { position: relative; flex: 1 1 auto; min-width: 0; height: 34px; border-radius: 17px; isolation: isolate;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.07); }
+.ctl-pill:focus-within { border-color: rgba(255,255,255,.2); }
+.ctl-rng { position: absolute; inset: 0; }
+.ctl-pill input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ctl-panel .ctl-pill .ctl-lbl { position: absolute; left: 12px; top: 0; height: 100%; max-width: 56%; gap: 6px;
+  pointer-events: none; mix-blend-mode: difference; color: #fff; opacity: .75; z-index: 2; }
+.ctl-panel .ctl-pill .ctl-lbl i { pointer-events: auto; border-color: rgba(255,255,255,.5); color: #fff; }
+.ctl-panel .ctl-pill .ctl-val { position: absolute; right: 12px; top: 0; height: 100%; display: flex; align-items: center;
+  justify-content: flex-end; mix-blend-mode: difference; color: #fff; opacity: 1; z-index: 2; }
+.ctl-panel .ctl-pill .ctl-num { position: absolute; right: 8px; top: 4px; z-index: 3; }
+.ctl-pill .ctl-mark { z-index: 1; }
+.ctl-lfo-gap { flex: 0 0 26px; height: 26px; }
+.ctl-panel .ctl-lbl { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px;
+           font-size: 12px; cursor: pointer; padding: 2px 0; min-height: 28px; touch-action: manipulation;
+           flex: 0 0 auto; max-width: 44%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-panel .ctl-lbl i { font-style: normal; width: 16px; height: 16px; border-radius: 50%; flex: none;
+             border: 1px solid rgba(255,255,255,.28); color: var(--ctl-dim); font-size: 10px; font-weight: 600;
+             display: inline-grid; place-items: center; line-height: 1; }
+.ctl-panel .ctl-lbl[aria-expanded="true"] i { background: var(--ctl-accent); color: var(--ctl-on-accent); border-color: var(--ctl-accent); }
+.ctl-panel .ctl-lbl:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: 3px; border-radius: 4px; }
+.ctl-row output { font-size: 12.5px; color: var(--ctl-dim); font-variant-numeric: tabular-nums; }
+.ctl-sub { flex: 0 0 100%; font-size: 11.5px; font-weight: 600; color: var(--ctl-dim); margin: 14px 0 8px; letter-spacing: .02em; }
+.ctl-note { flex: 0 0 100%; font-size: 12.5px; line-height: 1.5; color: var(--ctl-dim); margin: 0 0 14px; }
+
+.ctl-tip { position: relative; margin: 4px 0 8px; padding: 10px 12px; border-radius: 9px;
+           background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.12);
+           font-size: 12.5px; line-height: 1.5; color: #d9d8d3; animation: ctl-tip-in .18s ease; }
+.ctl-tip::before { content: ""; position: absolute; top: -6px; left: 14px; width: 10px; height: 10px;
+                   background: #232324; border-left: inherit; border-top: inherit; transform: rotate(45deg); }
+.ctl-tip[hidden] { display: none; }
+@keyframes ctl-tip-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+/* ---- sliders ---- */
+.ctl-panel input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px;
+  background: transparent; margin: 0; display: block; touch-action: pan-y; }
+.ctl-panel input[type=range]::-webkit-slider-runnable-track { height: 34px; background: transparent; border-radius: 17px; }
+.ctl-panel input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 26px; border-radius: 13px;
+  background: var(--ctl-accent); margin-top: 4px; border: none; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+.ctl-panel input[type=range]::-moz-range-track { height: 34px; background: transparent; border-radius: 17px; }
+.ctl-panel input[type=range]::-moz-range-thumb { width: 44px; height: 26px; border-radius: 13px; background: var(--ctl-accent); border: none; }
+.ctl-panel input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
+
+/* ---- chips ---- */
+.ctl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.ctl-panel .ctl-chip { min-height: 34px; padding: 6px 11px; border-radius: 17px; font-size: 12.5px; font-weight: 500; color: var(--ctl-ink); }
+.ctl-panel .ctl-chip[aria-pressed="true"] { background: var(--ctl-accent); color: var(--ctl-on-accent); border-color: var(--ctl-accent); }
+
+/* ---- colour, text, buttons ---- */
+.ctl-swatches { display: flex; gap: 10px; margin: 2px 0 12px; }
+.ctl-swatch { flex: 1; display: flex; align-items: center; gap: 9px; font-size: 13px; }
+.ctl-panel input[type=color] { -webkit-appearance: none; appearance: none; width: 34px; height: 34px; padding: 0;
+  border: 1px solid var(--ctl-line); border-radius: 8px; background: none; cursor: pointer; }
+.ctl-panel input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+.ctl-panel input[type=color]::-webkit-color-swatch { border: none; border-radius: 6px; }
+.ctl-field { width: 100%; font: inherit; font-size: 16px; color: var(--ctl-ink); background: rgba(255,255,255,.06);
+  border: 1px solid var(--ctl-line); border-radius: 8px; padding: 9px 11px; margin: 0 0 12px; outline: none; }
+.ctl-field:focus { border-color: rgba(255,255,255,.4); }
+textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-family: inherit; }
+.ctl-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.ctl-btns button { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
+.ctl-actions { display: flex; gap: 8px; padding: 12px 0 2px; }
+.ctl-actions button { flex: 1; }
+
+/* ---- floating show button ---- */
+.ctl-fab { position: fixed; z-index: 11; right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: 48px; height: 48px; padding: 0; border-radius: 24px;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(12,12,13,.72); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.ctl-fab.ctl-on { display: flex; }
+.ctl-fab svg { width: 19px; height: 19px; }
+
+/* ---- LFO ---- */
+.ctl-row .ctl-lfo-btn { all: unset; box-sizing: border-box; flex: 0 0 auto; min-width: 26px; height: 26px;
+  padding: 0 5px; border-radius: 13px; font-size: 13px; line-height: 26px; text-align: center; color: var(--ctl-dim);
+  border: 1px solid transparent; cursor: pointer; touch-action: manipulation; }
+.ctl-row .ctl-lfo-btn:hover { color: var(--ctl-ink); background: rgba(255,255,255,.08); }
+.ctl-row .ctl-lfo-btn[data-on="1"] { color: var(--ctl-on-accent); background: var(--ctl-accent); border-color: var(--ctl-accent); }
+.ctl-row .ctl-lfo-btn[aria-expanded="true"] { box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
+.ctl-mark { position: absolute; top: 50%; width: 3px; height: 14px; margin: -7px 0 0 -1.5px; border-radius: 2px;
+  background: var(--ctl-mark); pointer-events: none; display: none; box-shadow: 0 0 6px rgba(255,255,255,.55); }
+.ctl-lfo-ed { margin: 6px 0 10px; padding: 10px 12px 4px; border-radius: 10px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+.ctl-lfo-ed [hidden] { display: none !important; }
+.ctl-lfo-ed .ctl-chips { margin-bottom: 8px; }
+.ctl-panel .ctl-lfo-ed .ctl-chip { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+.ctl-mini { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.ctl-mini span { font-size: 12px; color: var(--ctl-dim); min-width: 58px; }
+.ctl-mini output { font-size: 12px; color: var(--ctl-dim); min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctl-mini input { flex: 1; }
+.ctl-panel .ctl-lfo-list .ctl-chip b { font-weight: 500; margin-left: 6px; opacity: .6; }
+.ctl-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---- typed values ---- */
+.ctl-panel .ctl-val { all: unset; box-sizing: border-box; flex: 0 0 auto; font-size: 12px; color: #fff; opacity: .75;
+  font-variant-numeric: tabular-nums; cursor: text; padding: 3px 6px; border-radius: 6px;
+  border: 1px solid transparent; flex-basis: 62px; width: 62px; text-align: right; touch-action: manipulation;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-panel .ctl-val:hover { border-color: rgba(255,255,255,.18); }
+.ctl-panel .ctl-val:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: 1px; }
+.ctl-panel .ctl-num { width: 92px; font: inherit; font-size: 13px; color: var(--ctl-ink); text-align: right;
+  background: rgba(255,255,255,.1); border: 1px solid var(--ctl-accent); border-radius: 6px; padding: 3px 6px;
+  font-variant-numeric: tabular-nums; outline: none; -moz-appearance: textfield; }
+.ctl-panel .ctl-num::-webkit-outer-spin-button, .ctl-panel .ctl-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* ---- LFO shape glyphs and scope ---- */
+.ctl-panel .ctl-chip.ctl-wave { display: inline-flex; align-items: center; justify-content: center; gap: 0; padding: 6px 10px; }
+.ctl-panel .ctl-chip.ctl-wave svg { width: 28px; height: 13px; flex: none; opacity: .85; }
+.ctl-panel .ctl-chip.ctl-wave[aria-pressed="true"] svg { opacity: 1; }
+/* host pages often style `canvas` globally (position:fixed and so on): override all of it */
+.ctl-panel .ctl-scope { position: static; inset: auto; float: none; transform: none; pointer-events: none;
+  width: 100%; height: 58px; max-width: none; min-width: 0; display: block; margin: 0 0 10px; padding: 0;
+  border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+
+/* ---- top action bar, above the tabs ---- */
+.ctl-toolbar { flex-shrink: 0; display: flex; gap: 6px; padding: 12px 12px 10px; flex-wrap: wrap; }
+.ctl-panel .ctl-toolbar button { flex: 1 1 auto; min-height: 32px; padding: 6px 9px; font-size: 12px; }
+.ctl-panel .ctl-bulk button { flex: 0 0 auto; }
+
+/* ---- header icon buttons ---- */
+.ctl-panel .ctl-icon { flex: 0 0 auto; width: 34px; height: 34px; min-height: 34px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; color: var(--ctl-dim); }
+.ctl-panel .ctl-icon svg { width: 17px; height: 17px; }
+.ctl-panel .ctl-icon:hover { color: var(--ctl-ink); }
+.ctl-lfo-gap { flex: 0 0 26px; height: 26px; }
+
+
+/* ---- shortcut reminder ---- */
+.ctl-keys-pop { flex-shrink: 0; margin: 0 12px 10px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(255,255,255,.06); border: 1px solid var(--ctl-line); }
+.ctl-keys-pop[hidden] { display: none; }
+.ctl-keys-pop dl { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 5px 10px; margin: 0; font-size: 12.5px; align-items: center; }
+.ctl-keys-pop dt { font-size: 11px; font-weight: 600; color: var(--ctl-ink); background: rgba(255,255,255,.1);
+  border: 1px solid var(--ctl-line); border-radius: 5px; padding: 2px 6px; text-align: center; min-width: 22px; }
+.ctl-keys-pop dd { margin: 0; color: var(--ctl-dim); }
+
+/* ---- theme: the kit is monochrome on purpose; only the font is set here ---- */
+.ctl-panel, .ctl-fab { --ctl-font: "Instrument Sans", -apple-system, system-ui, sans-serif; }
+/* kit fix: the swatch row doesn't wrap, so a 4th or 5th colour would run off the panel */
+.ctl-panel .ctl-swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; }
+.ctl-panel .ctl-swatch { min-width: 0; }
+.ctl-panel .ctl-swatch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A nebula of glowing smoke held by walls of light. Drag to turn it, scroll or pinch to zoom."></canvas>
+<div class="error" id="error" role="alert"></div>
+<script>
+/* =============================================================== panel.js
+   A schema-driven control panel: tabs, collapsible groups, tooltips,
+   sliders with LFOs (free or tempo-synced, including sample & hold),
+   chips, colour pickers, text fields, buttons, and presets.
+
+   No dependencies. Works as a plain <script> (window.createPanel) or as a
+   module if you add an export line.
+
+   Quick start:
+     const panel = createPanel({ storageKey:'myapp', title:'Controls', tabs:[...] });
+     function frame(now){ panel.tick(dt); draw(panel.values); requestAnimationFrame(frame); }
+
+   panel.values is a live object of current values, including any LFO
+   movement. Read it every frame; never write to it directly (use panel.set).
+   ====================================================================== */
+(function (global) {
+'use strict';
+
+const CHEVRON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
+const ICON_EXPAND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l4 4 4-4M8 15l4 4 4-4"/></svg>';
+const ICON_COLLAPSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l4-4 4 4M8 19l4-4 4 4"/></svg>';
+const ICON_KEYS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M6.5 14.5h11"/></svg>';
+const ICON_HIDE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 7l12 12M18 7L6 19"/></svg>';
+const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M4 12h14M20 12h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+
+/* deterministic 0..1 hash, so sample & hold repeats for the same step */
+function hash(x, y, s) {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function keyHash(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return h | 0; }
+
+const LFO_SHAPES = [['sine', 'Sine'], ['tri', 'Triangle'], ['sawup', 'Saw ↑'], ['sawdown', 'Saw ↓'], ['square', 'Square'], ['sh', 'S&H']];
+/* little monochrome pictures of each wave, for the chips */
+const WAVE_PATHS = {
+  sine: 'M1 6c1.6-5.5 3.4-5.5 5 0s3.4 5.5 5 0 3.4-5.5 5 0 3.4 5.5 5 0',
+  tri: 'M1 10l3-8 3 8 3-8 3 8 3-8 3 8',
+  sawup: 'M1 10l5-8v8l5-8v8l5-8v8l4-6',
+  sawdown: 'M1 2l5 8V2l5 8V2l5 8V2l4 6',
+  square: 'M1 10h3V2h4v8h4V2h4v8h3V2h2',
+  sh: 'M1 8h4V4h4v6h4V3h4v6h4',
+};
+const waveSvg = k => '<svg viewBox="0 0 26 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' + WAVE_PATHS[k] + '"/></svg>';
+/* slowest to fastest, so a slider can step through them */
+const LFO_DIVS = [[32, '8 bars'], [16, '4 bars'], [8, '2 bars'], [4, '1 bar'], [2, '1/2'], [1, '1/4'], [2 / 3, '1/4T'], [0.5, '1/8'], [1 / 3, '1/8T'], [0.25, '1/16']];
+const divIndex = v => { let best = 0, d = 1e9; LFO_DIVS.forEach((x, i) => { const e = Math.abs(x[0] - v); if (e < d) { d = e; best = i; } }); return best; };
+const hzFromPos = v => 0.01 * Math.pow(800, v / 1000);
+const posFromHz = hz => Math.round(Math.log(hz / 0.01) / Math.log(800) * 1000);
+const fmtHz = hz => hz >= 1 ? hz.toFixed(2) + ' Hz' : (1 / hz).toFixed(hz < 0.1 ? 0 : 1) + ' s';
+
+function createPanel(spec) {
+  const opt = Object.assign({
+    title: 'Controls', mount: document.body, storageKey: null, start: 'open',
+    lfo: true, tempo: 120, presets: null, keep: [], onChange: null, onPreset: null, onTab: null, migrate: null,
+  }, spec);
+  const mig = (v) => (opt.migrate && v ? opt.migrate(Object.assign({}, v)) : v);   // settings saved by an older version are translated on the way in
+
+  /* ---------------------------------------------------------- state ---- */
+  const values = {}, base = {}, last = {}, freePhase = {}, outNow = {}, rows = {}, defs = {}, defaults = {};
+  const groups = [], panes = {}, tabIds = [], customs = [];
+  let lfos = {}, openState = {}, curTab = null, beats = 0, uiClock = 0, userPresets = [], activePreset = null;
+  const keep = new Set(opt.keep);
+  const listeners = { change: [], preset: [], tab: [] };
+  const store = {
+    read() { if (!opt.storageKey) return null; try { return JSON.parse(localStorage.getItem('ctl.' + opt.storageKey) || 'null'); } catch (e) { return null; } },
+    write(o) { if (!opt.storageKey) return; try { localStorage.setItem('ctl.' + opt.storageKey, JSON.stringify(o)); } catch (e) {} },
+  };
+  const saved = store.read() || {};
+  if (saved.values) saved.values = mig(saved.values);
+  function persist() {
+    store.write({ values: snapshot(), lfos, open: openState, tab: curTab, user: userPresets, tempo: values.__tempo });
+  }
+  /* values as the user set them: LFO movement is left out */
+  function snapshot() {
+    const o = {};
+    for (const k in values) o[k] = (lfoOn(k) && k in base) ? base[k] : values[k];
+    return o;
+  }
+  function emit(name, a, b2) { listeners[name].forEach(fn => fn(a, b2)); }
+  function fire(k, v) {
+    if (defs[k] && defs[k].onChange) defs[k].onChange(v, k);
+    if (opt.onChange) opt.onChange(k, v, defs[k]);
+    emit('change', k, v);
+  }
+
+  /* ------------------------------------------------------------ shell -- */
+  const root = el('section', 'ctl-panel');
+  root.setAttribute('aria-label', opt.title);
+  root.innerHTML =
+    '<div class="ctl-grip" role="button" tabindex="0" aria-label="Collapse panel"><i></i></div>' +
+    '<div class="ctl-head"><h2>' + esc(opt.title) + '<span class="ctl-status"></span></h2>' +
+    '<button class="ctl-icon ctl-keys" aria-label="Keyboard shortcuts" aria-expanded="false">' + ICON_KEYS + '</button>' +
+    '<button class="ctl-icon ctl-fold" aria-label="Expand all groups">' + ICON_EXPAND + '</button>' +
+    '<button class="ctl-icon ctl-hide" aria-label="Hide panel">' + ICON_HIDE + '</button></div>' +
+    '<div class="ctl-tabs" role="tablist"></div><div class="ctl-keys-pop" role="dialog" aria-label="Keyboard shortcuts" hidden></div><div class="ctl-body"></div>';
+  const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
+  const statusEl = root.querySelector('.ctl-status');
+  const fab = el('button', 'ctl-fab', GEAR);
+  fab.setAttribute('aria-label', 'Show ' + opt.title);
+  (opt.mount || document.body).appendChild(root);
+  (opt.mount || document.body).appendChild(fab);
+
+  /* ------------------------------------------------------- tooltips ---- */
+  let openTip = null, openEd = null;
+  function closeTip() { if (!openTip) return; openTip.el.hidden = true; openTip.btn.setAttribute('aria-expanded', 'false'); openTip = null; }
+  function closeEd() { if (!openEd) return; openEd.ed.hidden = true; openEd.btn.setAttribute('aria-expanded', 'false'); openEd = null; }
+  function toggleTip(btn, tip) {
+    const same = openTip && openTip.el === tip;
+    closeTip(); closeEd();
+    if (same) return;
+    tip.hidden = false; btn.setAttribute('aria-expanded', 'true'); openTip = { btn, el: tip };
+    keepInView(tip);
+  }
+  function keepInView(node) {
+    const r = node.getBoundingClientRect(), b = body.getBoundingClientRect();
+    if (r.bottom > b.bottom - 8) body.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
+  }
+  document.addEventListener('pointerdown', e => {
+    if (openTip && !openTip.el.contains(e.target) && !openTip.btn.contains(e.target)) closeTip();
+  }, true);
+
+  /* ----------------------------------------------------------- tabs ---- */
+  function addTab(id, name) {
+    const b = el('button', 'ctl-tab', esc(name));
+    b.dataset.tab = id; b.setAttribute('role', 'tab');
+    b.addEventListener('click', () => showTab(id));
+    tabBar.appendChild(b);
+    const pane = el('div', 'ctl-pane'); pane.dataset.tab = id; pane.setAttribute('role', 'tabpanel');
+    body.appendChild(pane);
+    panes[id] = pane; tabIds.push(id);
+    return pane;
+  }
+  function showTab(id) {
+    if (!panes[id]) return;
+    curTab = id;
+    tabBar.querySelectorAll('.ctl-tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'));
+    tabIds.forEach(t => panes[t].hidden = t !== id);
+    closeTip(); closeEd();
+    body.scrollTop = 0;
+    persist(); if (opt.onTab) opt.onTab(id); emit('tab', id);
+  }
+
+  /* --------------------------------------------------------- groups ---- */
+  function addGroup(pane, name, count, open) {
+    const sec = el('div', 'ctl-group' + (open ? ' ctl-open' : ''));
+    const gid = 'ctlg_' + Math.random().toString(36).slice(2, 8);
+    sec.innerHTML =
+      '<button class="ctl-ghead" aria-expanded="' + !!open + '" aria-controls="' + gid + '">' + CHEVRON +
+      '<span>' + esc(name) + '</span>' + (count ? '<span class="ctl-count">' + count + '</span>' : '') + '</button>' +
+      '<div class="ctl-gbody" id="' + gid + '"><div><div class="ctl-inner"></div></div></div>';
+    sec.querySelector('.ctl-ghead').addEventListener('click', () => setOpen(sec, name, !sec.classList.contains('ctl-open')));
+    pane.appendChild(sec);
+    groups.push({ sec, name, tab: pane.dataset.tab });
+    return sec.querySelector('.ctl-inner');
+  }
+  function setOpen(sec, name, on) {
+    sec.classList.toggle('ctl-open', on);
+    sec.querySelector('.ctl-ghead').setAttribute('aria-expanded', on);
+    openState[name] = on; persist();
+    if (typeof syncFold === 'function') syncFold();
+    if (!on && openTip && sec.contains(openTip.btn)) closeTip();
+    if (!on && openEd && sec.contains(openEd.btn)) closeEd();
+  }
+
+  /* ----------------------------------------------------------- rows ---- */
+  function labelHtml(def, tid) {
+    return '<button class="ctl-lbl" aria-expanded="false"' + (def.tip ? ' aria-controls="' + tid + '"' : '') + '>' +
+      esc(def.label || def.k) + (def.tip ? '<i aria-hidden="true">i</i>' : '') + '</button>';
+  }
+  /* a slider spanning a neutral value (0 in a -x..+x range) settles on it while dragging */
+  function neutralOf(def){ return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  function snapNeutral(def, v){
+    const n = neutralOf(def);
+    if (n == null) return v;
+    const w = Math.max(def.step || 0.01, (def.max - def.min) * 0.02);    // about 6 px of travel
+    return Math.abs(v - n) <= w ? n : v;
+  }
+  function addSlider(parent, def) {
+    const k = def.k, fmt = def.format || (v => (Math.abs(v) >= 100 || def.step >= 1 ? v.toFixed(0) : v.toFixed(2)));
+    const tid = 'ctlt_' + k, canLfo = opt.lfo !== false && def.lfo !== false;
+    const row = el('div', 'ctl-row'); row.dataset.k = k;
+    row.innerHTML =
+      '<div class="ctl-pill">' +
+        labelHtml(def, tid) +
+        '<div class="ctl-rng"><input type="range" aria-label="' + esc(def.label || k) + '" min="' + def.min + '" max="' + def.max + '" step="' + (def.step || 0.01) + '">' +
+        (canLfo ? '<i class="ctl-mark" aria-hidden="true"></i>' : '') + '</div>' +
+        '<button class="ctl-val" title="Tap to type a value"></button>' +
+      '</div>' +
+      (canLfo ? '<button class="ctl-lfo-btn" data-on="0" aria-expanded="false" aria-label="LFO for ' + esc(def.label || k) + '">∿</button>'
+               : '<span class="ctl-lfo-gap" aria-hidden="true"></span>') +   // outside the pill, so it never blocks the track
+      (def.tip ? '<div class="ctl-tip" id="' + tid + '" role="note" hidden>' + esc(def.tip) + '</div>' : '') +
+      (canLfo ? '<div class="ctl-lfo-ed" hidden></div>' : '');
+    parent.appendChild(row);
+    const inp = row.querySelector('input'), out = row.querySelector('.ctl-val'), lbl = row.querySelector('.ctl-lbl');
+    if (def.tip) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
+    inp.value = values[k]; out.textContent = fmt(values[k]);
+    inp.addEventListener('input', () => {
+      const v = snapNeutral(def, parseFloat(inp.value));
+      if (v !== parseFloat(inp.value)) inp.value = v;
+      values[k] = v; base[k] = v; out.textContent = fmt(v);
+      activePreset = null; refreshPresetChips();
+      persist(); fire(k, v);
+    });
+    /* tap the readout to type an exact number */
+    out.title = 'Click to set, double-click to type';
+    let lastTap = 0, beforeTap = null;
+    out.addEventListener('click', e => {
+      const now = performance.now(), quick = now - lastTap < 400;
+      lastTap = now;
+      if (!quick) {
+        // single click behaves like clicking the track underneath: jump there
+        const r = inp.getBoundingClientRect(), span = Math.max(r.width - 44, 1);
+        const pct = clamp((e.clientX - r.left - 22) / span, 0, 1);
+        const st = def.step || 0.01;
+        const v = snapNeutral(def, Math.round((def.min + pct * (def.max - def.min)) / st) * st);
+        beforeTap = values[k];
+        values[k] = base[k] = v; inp.value = v; out.textContent = fmt(v);
+        activePreset = null; refreshPresetChips(); persist(); fire(k, v);
+        return;
+      }
+      if (beforeTap != null) { values[k] = base[k] = beforeTap; inp.value = beforeTap; persist(); fire(k, beforeTap); }
+      if (row.querySelector('.ctl-num')) return;
+      const field = el('input', 'ctl-num');
+      field.type = 'number'; field.step = def.step || 'any'; field.min = def.min; field.max = def.max;
+      field.value = String(+(uiValue(k)).toFixed(6));
+      field.setAttribute('aria-label', (def.label || k) + ' value');
+      out.replaceWith(field); field.focus(); field.select();
+      let finished = false;
+      const done = commit => {
+        if (finished) return;
+        finished = true;
+        if (commit) {
+          const v = parseFloat(field.value);
+          if (isFinite(v)) {
+            const nv = clamp(v, def.min, def.max);
+            values[k] = base[k] = nv; inp.value = nv;
+            activePreset = null; refreshPresetChips(); persist(); fire(k, nv);
+          }
+        }
+        out.textContent = fmt(uiValue(k));
+        field.replaceWith(out);
+      };
+      field.addEventListener('keydown', e => {
+        e.stopPropagation();                       // don't let the panel hotkey fire while typing
+        if (e.key === 'Enter') { e.preventDefault(); done(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      });
+      field.addEventListener('blur', () => done(true));
+    });
+    const rec = { type: 'slider', def, inp, out, fmt, row, mark: row.querySelector('.ctl-mark'), lbtn: row.querySelector('.ctl-lfo-btn') };
+    rows[k] = rec;
+    if (canLfo) rec.lbtn.addEventListener('click', () => toggleLfoEd(k, rec.lbtn, row.querySelector('.ctl-lfo-ed')));
+  }
+  function addChips(parent, def) {
+    const k = def.k, tid = 'ctlt_' + k;
+    const row = el('div', 'ctl-row'); row.dataset.k = k;
+    row.innerHTML = (def.label ? labelHtml(def, tid) : '') +
+      (def.tip ? '<div class="ctl-tip" id="' + tid + '" role="note" hidden>' + esc(def.tip) + '</div>' : '') +
+      '<div class="ctl-chips" role="group" aria-label="' + esc(def.label || k) + '" style="flex:0 0 100%"></div>';
+    const wrap = row.querySelector('.ctl-chips');
+    def.options.forEach(o => {
+      const [v, t] = Array.isArray(o) ? o : [o, o];
+      const b = el('button', 'ctl-chip', esc(t));
+      b.dataset.v = String(v);
+      b.addEventListener('click', () => {
+        values[k] = typeof def.options[0][0] === 'number' ? parseFloat(b.dataset.v) : (b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v);
+        base[k] = values[k];
+        syncChips(k); activePreset = null; refreshPresetChips(); persist(); fire(k, values[k]);
+      });
+      wrap.appendChild(b);
+    });
+    parent.appendChild(row);
+    const lbl = row.querySelector('.ctl-lbl');
+    if (def.tip && lbl) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
+    rows[k] = { type: 'chips', def, wrap, row };
+    syncChips(k);
+  }
+  function syncChips(k) {
+    const r = rows[k]; if (!r || r.type !== 'chips') return;
+    r.wrap.querySelectorAll('.ctl-chip').forEach(b => b.setAttribute('aria-pressed', String(values[k]) === b.dataset.v ? 'true' : 'false'));
+  }
+  function addColor(parent, def) {
+    const row = el('div', 'ctl-swatches');
+    const list = def.colors || [{ k: def.k, label: def.label }];
+    list.forEach(c => {
+      const w = el('div', 'ctl-swatch', '<input type="color" aria-label="' + esc(c.label || c.k) + '"><span>' + esc(c.label || c.k) + '</span>');
+      const inp = w.querySelector('input');
+      inp.value = values[c.k];
+      inp.addEventListener('input', () => {
+        values[c.k] = base[c.k] = inp.value;
+        activePreset = null; refreshPresetChips(); persist(); fire(c.k, inp.value);
+      });
+      rows[c.k] = { type: 'color', def: c, inp };
+      row.appendChild(w);
+    });
+    parent.appendChild(row);
+  }
+  function addText(parent, def) {
+    const k = def.k, tid = 'ctlt_' + k;
+    const row = el('div', 'ctl-row'); row.dataset.k = k;
+    row.innerHTML = (def.label ? labelHtml(def, tid) : '') +
+      (def.tip ? '<div class="ctl-tip" id="' + tid + '" role="note" hidden>' + esc(def.tip) + '</div>' : '') +
+      (def.multiline
+        ? '<textarea class="ctl-field" rows="2" maxlength="' + (def.maxLength || 200) + '" spellcheck="false" style="flex:0 0 100%"></textarea>'
+        : '<input class="ctl-field" type="text" maxlength="' + (def.maxLength || 120) + '" autocomplete="off" spellcheck="false" style="flex:0 0 100%">');
+    parent.appendChild(row);
+    const inp = row.querySelector('.ctl-field'), lbl = row.querySelector('.ctl-lbl');
+    if (def.placeholder) inp.placeholder = def.placeholder;
+    inp.value = values[k];
+    if (def.tip && lbl) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
+    inp.addEventListener('input', () => { values[k] = base[k] = inp.value; persist(); fire(k, inp.value); });
+    rows[k] = { type: 'text', def, inp };
+  }
+  function addButtons(parent, def) {
+    const list = def.buttons || [def];
+    const row = el('div', 'ctl-btns');
+    list.forEach(b => {
+      const btn = el('button', null, esc(b.label));
+      btn.addEventListener('click', () => b.onClick && b.onClick(api));
+      row.appendChild(btn);
+    });
+    parent.appendChild(row);
+  }
+  function addRow(parent, def) {
+    if (def.type === 'sub') { const d = el('div', 'ctl-sub', esc(def.text)); parent.appendChild(d); return; }
+    if (def.type === 'note') { const d = el('div', 'ctl-note', esc(def.text)); parent.appendChild(d); return; }
+    if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); customs.push(() => def.build(d, api)); return; }   // built once the api exists
+    if (def.type === 'button' || def.type === 'buttons') { addButtons(parent, def); return; }
+    if (def.k) defs[def.k] = def;
+    if (def.type === 'chips' || def.options) { seed(def.k, def.value); addChips(parent, def); return; }
+    if (def.type === 'color' || def.colors) { (def.colors || [def]).forEach(c => seed(c.k, c.value)); addColor(parent, def); return; }
+    if (def.type === 'text') { seed(def.k, def.value != null ? def.value : ''); addText(parent, def); return; }
+    seed(def.k, def.value);                           // slider by default
+    addSlider(parent, def);
+  }
+  function seed(k, v) {
+    if (k == null) return;
+    defaults[k] = v;
+    values[k] = (saved.values && k in saved.values) ? saved.values[k] : v;
+    base[k] = values[k];
+  }
+
+  /* ------------------------------------------------------------ LFOs --- */
+  const lfoOn = k => !!(lfos[k] && lfos[k].on);
+  const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];
+  const lfoDefault = () => ({ on: true, shape: 'sine', sync: true, div: 4, hz: 0.25, depth: 0.25, pol: 'bi', phase: 0, glide: 0.3 });
+  const KH = {};
+  function lfoWave(c, ph, k) {
+    const f = ph - Math.floor(ph);
+    switch (c.shape) {
+      case 'tri': return 1 - 4 * Math.abs(f - 0.5);
+      case 'sawup': return 2 * f - 1;
+      case 'sawdown': return 1 - 2 * f;
+      case 'square': return f < 0.5 ? 1 : -1;
+      case 'sh': {
+        const h = KH[k] || (KH[k] = keyHash(k)), n = Math.floor(ph);
+        const cur = hash(n, h, 3) * 2 - 1;
+        if (c.glide <= 0.001) return cur;
+        const prev = hash(n - 1, h, 3) * 2 - 1, t = Math.min(f / c.glide, 1);
+        return prev + (cur - prev) * t * t * (3 - 2 * t);
+      }
+      default: return Math.sin(f * 6.2831853);
+    }
+  }
+  const lfoRate = c => c.sync ? (values.__tempo / 60) / c.div : c.hz;
+  /* Call every frame with the seconds since the last one.
+     loopLen (optional) snaps every LFO to whole cycles of a loop of that length. */
+  const lastLoop = { t: 0, len: 0 };
+  function tick(dt, loopT, loopLen) {
+    lastLoop.t = loopT || 0; lastLoop.len = loopLen || 0;
+    dt = Math.min(Math.max(dt || 0, 0), 0.25);
+    beats += dt * values.__tempo / 60;
+    for (const k in base) if (!lfoOn(k) && k in last) { if (values[k] === last[k]) values[k] = base[k]; delete last[k]; delete outNow[k]; }
+    for (const k in lfos) {
+      const c = lfos[k], def = defs[k];
+      if (!c.on || !def || def.min == null) continue;
+      if (!(k in base) || values[k] !== last[k]) base[k] = values[k];    // something else set it: new base
+      const rate = lfoRate(c);
+      let ph;
+      if (loopLen) { const cyc = rate > 0 ? Math.max(1, Math.round(rate * loopLen)) : 0; ph = cyc * (loopT || 0) / loopLen; }
+      else if (c.sync) ph = beats / c.div;
+      else { freePhase[k] = (freePhase[k] || 0) + dt * rate; ph = freePhase[k]; }
+      let w = lfoWave(c, ph + c.phase / 360, k);
+      if (c.pol === 'up') w = (w + 1) * 0.5; else if (c.pol === 'down') w = -(w + 1) * 0.5;
+      let v = clamp(base[k] + c.depth * (def.max - def.min) * w, def.min, def.max);
+      if (def.step >= 1) v = Math.round(v);
+      if (v !== values[k]) { values[k] = v; fire(k, v); }
+      last[k] = v; outNow[k] = v;
+    }
+    uiClock += dt;
+    if (uiClock > 0.05 && !root.classList.contains('ctl-hidden')) { uiClock = 0; drawMarks(); drawScope(); }
+  }
+  function drawMarks() {
+    for (const k in rows) {
+      const r = rows[k];
+      if (!r.mark) continue;
+      if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
+      const w = r.inp.clientWidth || 1, pct = (outNow[k] - r.def.min) / (r.def.max - r.def.min);
+      r.mark.style.display = 'block';
+      r.mark.style.left = (11 + pct * (w - 22)) + 'px';     // the thumb is inset by half its width
+    }
+  }
+  function toggleLfoEd(k, btn, ed) {
+    const same = openEd && openEd.ed === ed;
+    closeEd(); closeTip();
+    if (same) return;
+    if (!lfos[k]) { lfos[k] = lfoDefault(); persist(); renderLfoList(); }
+    ed.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.dataset.on = lfoOn(k) ? '1' : '0';
+    openEd = { ed, btn, k };
+    buildLfoEd(k, ed);                             // sized now that it's on screen
+    requestAnimationFrame(drawScope);
+    keepInView(ed);
+  }
+  function buildLfoEd(k, ed) {
+    const c = lfos[k];
+    const chips = (key, opts) => '<div class="ctl-chips" data-key="' + key + '">' +
+      opts.map(([v, t]) => '<button class="ctl-chip" data-v="' + v + '">' + t + '</button>').join('') + '</div>';
+    const shapeChips = '<div class="ctl-chips" data-key="shape">' + LFO_SHAPES.map(([v, t]) =>
+      '<button class="ctl-chip ctl-wave" data-v="' + v + '" title="' + t + '" aria-label="' + t + '">' + waveSvg(v) + '</button>').join('') + '</div>';
+    ed.innerHTML =
+      chips('on', [[true, 'LFO on'], [false, 'Off']]) +
+      '<canvas class="ctl-scope"></canvas>' +
+      shapeChips +
+      '<div class="ctl-mini ctl-glide"><span>Glide</span><input type="range" min="0" max="1" step="0.01" data-k="glide" aria-label="Sample and hold glide"><output></output></div>' +
+      chips('sync', [[true, 'Sync to tempo'], [false, 'Free']]) +
+      '<div class="ctl-mini ctl-divs"><span>Division</span><input type="range" min="0" max="' + (LFO_DIVS.length - 1) + '" step="1" data-k="divIdx" aria-label="LFO note division"><output></output></div>' +
+      '<div class="ctl-mini ctl-hz"><span>Rate</span><input type="range" min="0" max="1000" step="1" data-k="hz" aria-label="LFO rate"><output></output></div>' +
+      '<div class="ctl-mini"><span>Depth</span><input type="range" min="0" max="1" step="0.005" data-k="depth" aria-label="LFO depth"><output></output></div>' +
+      chips('pol', [['bi', 'Around value'], ['up', 'Upward'], ['down', 'Downward']]) +
+      '<div class="ctl-mini"><span>Phase</span><input type="range" min="0" max="360" step="1" data-k="phase" aria-label="LFO phase"><output></output></div>';
+    const refresh = () => {
+      ed.querySelectorAll('.ctl-chips').forEach(g => g.querySelectorAll('.ctl-chip').forEach(b =>
+        b.setAttribute('aria-pressed', String(c[g.dataset.key]) === String(b.dataset.v) ? 'true' : 'false')));
+      ed.querySelector('.ctl-glide').hidden = c.shape !== 'sh';
+      ed.querySelector('.ctl-divs').hidden = !c.sync;
+      ed.querySelector('.ctl-hz').hidden = c.sync;
+      ed.querySelectorAll('input[data-k]').forEach(inp => {
+        const key = inp.dataset.k, out = inp.nextElementSibling;
+        if (document.activeElement !== inp) inp.value = key === 'hz' ? posFromHz(c.hz) : key === 'divIdx' ? divIndex(c.div) : c[key];
+        out.textContent = key === 'hz' ? fmtHz(c.hz) : key === 'divIdx' ? LFO_DIVS[divIndex(c.div)][1]
+          : key === 'depth' ? Math.round(c.depth * 100) + '%' : key === 'phase' ? c.phase + '°' : c.glide.toFixed(2);
+      });
+      const r = rows[k]; if (r && r.lbtn) r.lbtn.dataset.on = c.on ? '1' : '0';
+    };
+    ed.querySelectorAll('.ctl-chips').forEach(g => g.addEventListener('click', e => {
+      const b = e.target.closest('.ctl-chip'); if (!b) return;
+      const key = g.dataset.key, raw = b.dataset.v;
+      c[key] = raw === 'true' ? true : raw === 'false' ? false : (key === 'div' ? parseFloat(raw) : raw);
+      persist(); refresh(); renderLfoList(); drawScope();
+    }));
+    ed.querySelectorAll('input[data-k]').forEach(inp => inp.addEventListener('input', () => {
+      const key = inp.dataset.k, v = parseFloat(inp.value);
+      if (key === 'divIdx') c.div = LFO_DIVS[clamp(Math.round(v), 0, LFO_DIVS.length - 1)][0];
+      else c[key] = key === 'hz' ? hzFromPos(v) : v;
+      persist(); refresh(); drawScope(); renderLfoList();
+    }));
+    refresh();
+    ed._scope = ed.querySelector('.ctl-scope');
+    drawScope();
+  }
+  /* live picture of the wave, with a playhead running along it */
+  function drawScope(){
+    if (!openEd || !openEd.ed._scope) return;
+    const k = openEd.k, c = lfos[k], cv = openEd.ed._scope;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;                          // not laid out yet
+    if (cv.width !== Math.round(w * ratio) || cv.height !== Math.round(h * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio); }
+    const g = cv.getContext('2d');
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const pad = 6, top = pad, bot = h - pad, mid = (top + bot) / 2;
+    const val = v => { let x = v; if (c.pol === 'up') x = (x + 1) * .5; else if (c.pol === 'down') x = -(x + 1) * .5; return mid - x * (bot - top) * .5; };
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();              // centre line
+    const CYCLES = 2, phase = lfoPhase(k, c);
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.6;
+    g.beginPath();
+    for (let i = 0; i <= w; i++) {
+      const ph = phase + (i / w) * CYCLES;                                      // the wave scrolls past
+      const y = val(lfoWave(c, ph, k));
+      i ? g.lineTo(i, y) : g.moveTo(i, y);
+    }
+    g.stroke();
+    const y0 = val(lfoWave(c, phase, k));
+    g.strokeStyle = 'rgba(255,255,255,.35)';
+    g.beginPath(); g.moveTo(0, top); g.lineTo(0, bot); g.stroke();
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(0, y0, 3.2, 0, 6.2832); g.fill();                      // playhead
+    const def = defs[k];
+    if (def && k in outNow) {
+      g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--ctl-font') || 'sans-serif');
+      g.fillStyle = 'rgba(255,255,255,.55)'; g.textAlign = 'right';
+      g.fillText((rows[k] ? rows[k].fmt(outNow[k]) : outNow[k].toFixed(2)), w - 6, top + 11);
+    }
+  }
+  function lfoPhase(k, c){
+    const rate = lfoRate(c);
+    if (lastLoop.len) { const cyc = rate > 0 ? Math.max(1, Math.round(rate * lastLoop.len)) : 0; return cyc * lastLoop.t / lastLoop.len + c.phase / 360; }
+    return (c.sync ? beats / c.div : (freePhase[k] || 0)) + c.phase / 360;
+  }
+  let lfoListEl = null;
+  function renderLfoList() {
+    if (!lfoListEl) return;
+    const keys = Object.keys(lfos).filter(k => lfos[k].on && defs[k]);
+    lfoListEl.innerHTML = keys.length ? '' : '<div class="ctl-note" style="margin:0">No LFOs yet. Tap ∿ next to any slider.</div>';
+    keys.forEach(k => {
+      const c = lfos[k], b = el('button', 'ctl-chip');
+      const g = rows[k] && groups.find(x => x.sec.contains(rows[k].row));
+      b.innerHTML = (g ? esc(g.name) + ' · ' : '') + esc(defs[k].label || k) +
+        '<b>' + (c.shape === 'sh' ? 'S&amp;H' : LFO_SHAPES.find(s => s[0] === c.shape)[1]) + ' · ' +
+        (c.sync ? LFO_DIVS.find(d => Math.abs(d[0] - c.div) < 1e-6)[1] : fmtHz(c.hz)) + '</b>';
+      b.addEventListener('click', () => {
+        const r = rows[k]; if (!r) return;
+        const gr = groups.find(x => x.sec.contains(r.row));
+        if (gr) { showTab(gr.tab); setOpen(gr.sec, gr.name, true); }
+        setTimeout(() => { r.row.scrollIntoView({ block: 'center', behavior: 'smooth' }); toggleLfoEd(k, r.lbtn, r.row.querySelector('.ctl-lfo-ed')); }, 60);
+      });
+      lfoListEl.appendChild(b);
+    });
+  }
+  let taps = [];
+  function tapTempo() {
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+    taps.push(now); if (taps.length > 5) taps.shift();
+    if (taps.length >= 2) {
+      const iv = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+      setValue('__tempo', clamp(Math.round(60000 / iv), 40, 220));
+      beats = 0;
+    }
+  }
+
+  /* --------------------------------------------------------- presets --- */
+  let presetChips = null, presetDesc = null, userWrap = null, nameField = null;
+  function applyValues(vals, markName) {
+    vals = mig(vals);
+    Object.keys(vals).forEach(k => {
+      if (!(k in values) || keep.has(k)) return;
+      values[k] = base[k] = vals[k];
+      fire(k, vals[k]);
+    });
+    activePreset = markName || null;
+    syncAll(); persist(); refreshPresetChips();
+    if (opt.onPreset) opt.onPreset(markName, vals);
+    emit('preset', markName, vals);
+  }
+  function applyPreset(name) {
+    const p = (opt.presets || []).find(x => x.name === name) || userPresets.find(x => x.name === name);
+    if (!p) return;
+    const full = Object.assign({}, defaults, p.values);       // a preset starts from the defaults
+    applyValues(full, name);
+    if (presetDesc) presetDesc.textContent = p.desc || '';
+  }
+  function refreshPresetChips() {
+    if (presetChips) presetChips.querySelectorAll('.ctl-chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false'));
+    if (userWrap) userWrap.querySelectorAll('.ctl-chip[data-name]').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false'));
+  }
+  function renderUser() {
+    if (!userWrap) return;
+    userWrap.innerHTML = userPresets.length ? '' : '<div class="ctl-note" style="margin:0">Nothing saved yet.</div>';
+    userPresets.forEach((u, i) => {
+      const wrap = el('span'); wrap.style.cssText = 'display:inline-flex;gap:2px';
+      const b = el('button', 'ctl-chip', esc(u.name));
+      b.dataset.name = u.name;
+      b.style.borderTopRightRadius = b.style.borderBottomRightRadius = '4px';
+      b.addEventListener('click', () => { applyValues(Object.assign({}, defaults, u.values), u.name); });
+      const x = el('button', 'ctl-chip', '×');
+      x.setAttribute('aria-label', 'Delete ' + u.name);
+      x.style.cssText = 'padding:6px 10px;border-top-left-radius:4px;border-bottom-left-radius:4px';
+      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
+      wrap.append(b, x); userWrap.appendChild(wrap);
+    });
+    refreshPresetChips();
+  }
+
+  /* ------------------------------------------------------- build it ---- */
+  openState = saved.open || {};
+  lfos = saved.lfos || {};
+  userPresets = saved.user || [];
+  seed('__tempo', opt.tempo);
+  defs.__tempo = { k: '__tempo', label: 'Tempo', min: 40, max: 220, step: 1, lfo: false, format: v => v.toFixed(0) + ' BPM' };
+
+  (opt.tabs || []).forEach(t => {
+    const pane = addTab(t.id, t.name);
+    (t.groups || []).forEach(g => {
+      const count = (g.rows || []).filter(r => r.k && !r.type).length;
+      const open = openState[g.name] === true;                 // everything starts collapsed
+      const inner = addGroup(pane, g.name, count, open);
+      (g.rows || []).forEach(r => addRow(inner, r));
+    });
+  });
+
+  /* presets: their own tab, first */
+  if (opt.presets !== false) {
+    const pane = addTab('presets', opt.presetTabName || 'Presets');
+    tabBar.insertBefore(tabBar.lastChild, tabBar.firstChild);            // move the tab button to the front
+    body.insertBefore(pane, body.firstChild);
+    tabIds.pop(); tabIds.unshift('presets');
+    const builtIn = (opt.presets || []).length > 0;
+    const inner = addGroup(pane, builtIn ? 'Presets' : 'Saved looks', 0, builtIn ? openState['Presets'] === true : openState['Saved looks'] !== false);
+    if (builtIn) {
+      presetChips = el('div', 'ctl-chips');
+      opt.presets.forEach(p => {
+        const b = el('button', 'ctl-chip', esc(p.name));
+        b.dataset.name = p.name;
+        b.addEventListener('click', () => applyPreset(p.name));
+        presetChips.appendChild(b);
+      });
+      inner.appendChild(presetChips);
+      presetDesc = el('div', 'ctl-note', '');
+      inner.appendChild(presetDesc);
+      inner.appendChild(el('div', 'ctl-sub', 'Yours'));
+    }
+    userWrap = el('div', 'ctl-chips'); inner.appendChild(userWrap);
+    const saveRow = el('div', 'ctl-btns');
+    nameField = el('input', 'ctl-field'); nameField.type = 'text'; nameField.placeholder = 'Name this look';
+    nameField.style.cssText = 'margin:0;flex:2';
+    const saveBtn = el('button', null, 'Save'); saveBtn.style.flex = '1';
+    saveBtn.addEventListener('click', () => {
+      const name = (nameField.value || '').trim() || ('Look ' + (userPresets.length + 1));
+      const vals = snapshot(); keep.forEach(k => delete vals[k]);
+      const i = userPresets.findIndex(u => u.name === name);
+      if (i >= 0) userPresets[i].values = vals; else userPresets.push({ name, values: vals });
+      nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+    });
+    saveRow.append(nameField, saveBtn);
+    inner.appendChild(saveRow);
+    renderUser();
+
+    /* export / import everything as JSON */
+    const io = addGroup(pane, 'Export & import', 0, openState['Export & import'] === true);
+    const ioBtns = el('div', 'ctl-btns');
+    const expBtn = el('button', null, 'Export JSON'), impBtn = el('button', null, 'Import JSON');
+    const file = el('input', 'ctl-vh'); file.type = 'file'; file.accept = 'application/json,.json';
+    expBtn.addEventListener('click', () => exportJson());
+    impBtn.addEventListener('click', () => file.click());
+    file.addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { try { importJson(JSON.parse(r.result)); ioNote.textContent = 'Imported ' + f.name + '.'; }
+                         catch (err) { ioNote.textContent = "That file didn't read as settings JSON."; } };
+      r.readAsText(f);
+      e.target.value = '';
+    });
+    ioBtns.append(expBtn, impBtn, file);
+    io.appendChild(ioBtns);
+    const ioNote = el('div', 'ctl-note', 'Export writes every value, your LFOs and your saved looks to a file. Import applies them again, here or on another device.');
+    io.appendChild(ioNote);
+  }
+
+  /* tempo + LFO group, at the end of the last tab */
+  if (opt.lfo !== false && tabIds.length) {
+    const pane = panes[opt.lfoTab || tabIds[tabIds.length - 1]];
+    const open = openState['Tempo & LFOs'] === true;
+    const inner = addGroup(pane, 'Tempo & LFOs', 1, open);
+    addSlider(inner, defs.__tempo);
+    const btns = el('div', 'ctl-btns');
+    const tap = el('button', null, 'Tap tempo'), retrig = el('button', null, 'Restart LFOs');
+    tap.addEventListener('click', tapTempo);
+    retrig.addEventListener('click', () => { beats = 0; for (const k in freePhase) freePhase[k] = 0; });
+    btns.append(tap, retrig); inner.appendChild(btns);
+    inner.appendChild(el('div', 'ctl-sub', 'Running LFOs'));
+    lfoListEl = el('div', 'ctl-chips ctl-lfo-list'); inner.appendChild(lfoListEl);
+    const clear = el('div', 'ctl-btns', '');
+    const cb = el('button', null, 'Remove all LFOs');
+    cb.addEventListener('click', () => { lfos = {}; persist(); syncAll(); renderLfoList(); closeEd(); });
+    clear.appendChild(cb); inner.appendChild(clear);
+    renderLfoList();
+  }
+
+  /* a reminder of the keys, in the header */
+  const keysBtn = root.querySelector('.ctl-keys'), keysPop = root.querySelector('.ctl-keys-pop');
+  function buildKeys(){
+    const rows = [['H', 'Hide panel'], ['E', 'Expand / collapse'], ['Esc', 'Close popovers']];
+    Object.keys(opt.shortcuts || {}).forEach(key => {
+      const v = opt.shortcuts[key];
+      rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
+    });
+    keysPop.innerHTML = '<div class="ctl-sub">Shortcuts</div><dl>' +
+      rows.map(([k, t]) => '<dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>';
+  }
+  function toggleKeys(show){
+    const on = show != null ? show : keysPop.hidden;
+    if (on) buildKeys();
+    keysPop.hidden = !on;
+    keysBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  keysBtn.addEventListener('click', () => toggleKeys());
+
+  /* one fold toggle for every group in every tab */
+  const foldBtn = root.querySelector('.ctl-fold');
+  function anyOpen(){ return groups.some(g => g.sec.classList.contains('ctl-open')); }
+  function syncFold(){
+    const open = anyOpen();
+    foldBtn.innerHTML = open ? ICON_COLLAPSE : ICON_EXPAND;
+    foldBtn.setAttribute('aria-label', open ? 'Collapse all groups' : 'Expand all groups');
+  }
+  foldBtn.addEventListener('click', () => { const open = anyOpen(); groups.forEach(g => setOpen(g.sec, g.name, !open)); syncFold(); });
+
+  if (opt.actions && opt.actions.length) {
+    const bar = el('div', 'ctl-toolbar');
+    opt.actions.forEach(a => { const b = el('button', null, esc(a.label)); b.addEventListener('click', () => a.onClick(api)); bar.appendChild(b); });
+    root.insertBefore(bar, tabBar);                 // right at the top, above the tabs
+  }
+
+  /* ------------------------------------------------------ show/hide ---- */
+  function setHidden(h) { root.classList.toggle('ctl-hidden', h); fab.classList.toggle('ctl-on', h); if (h) { closeTip(); closeEd(); } }
+  function toggle() { setHidden(!root.classList.contains('ctl-hidden')); }
+  root.querySelector('.ctl-hide').addEventListener('click', toggle);
+  root.querySelector('.ctl-grip').addEventListener('click', toggle);
+  root.querySelector('.ctl-grip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  fab.addEventListener('click', toggle);
+  ['pointerdown', 'touchstart', 'touchmove'].forEach(ev => {
+    root.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+    fab.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+  });
+  /* keyboard: H hides, E folds, Escape closes a popover, plus opt.shortcuts */
+  window.addEventListener('keydown', e => {
+    const t = e.target;
+    if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape') { if (!keysPop.hidden) { toggleKeys(false); return; } if (openTip || openEd) { closeTip(); closeEd(); } else toggle(); return; }
+    if (e.key === '?') { toggleKeys(); return; }
+    const k = e.key.toLowerCase();
+    if (k === (opt.hotkey || 'h')) { toggle(); return; }
+    if (k === 'e') { foldBtn.click(); return; }
+    const entry = opt.shortcuts && (opt.shortcuts[k] || opt.shortcuts[e.key] || (e.code === 'Space' ? opt.shortcuts[' '] : null));
+    const fn = typeof entry === 'function' ? entry : (entry && entry.run);
+    if (fn) { e.preventDefault(); fn(api); }
+  });
+
+  /* ------------------------------------------------------------ api ---- */
+  function syncAll() {
+    for (const k in rows) {
+      const r = rows[k], v = uiValue(k);
+      if (r.type === 'slider') { r.inp.value = v; if (r.out.isConnected) r.out.textContent = r.fmt(v); if (r.lbtn) r.lbtn.dataset.on = lfoOn(k) ? '1' : '0'; }
+      else if (r.type === 'chips') syncChips(k);
+      else if (r.type === 'color') r.inp.value = v;
+      else if (r.type === 'text' && document.activeElement !== r.inp) r.inp.value = v;
+    }
+  }
+  function setValue(k, v, silent) {
+    if (!(k in values)) return;
+    values[k] = base[k] = v;
+    const r = rows[k];
+    if (r) {
+      if (r.type === 'slider') { r.inp.value = v; if (r.out.isConnected) r.out.textContent = r.fmt(v); }
+      else if (r.type === 'chips') syncChips(k);
+      else if (r.type === 'color' || r.type === 'text') r.inp.value = v;
+    }
+    persist();
+    if (!silent) fire(k, v);
+  }
+  function exportJson(name){
+    const data = { format: 'ctl-panel', version: 1, saved: new Date().toISOString(),
+                   storageKey: opt.storageKey, values: snapshot(), lfos, user: userPresets };
+
+    return data;
+  }
+  function importJson(data){
+    if (!data || typeof data !== 'object') return false;
+    const vals = data.values || data;                       // accept a bare values object too
+    applyValues(Object.assign({}, defaults, vals), null);
+    if (data.lfos) { lfos = data.lfos; renderLfoList(); }
+    if (Array.isArray(data.user)) { userPresets = data.user; renderUser(); }
+    persist(); syncAll();
+    return true;
+  }
+
+  const api = {
+    values, element: root, fab,
+    tick, sync: syncAll, set: setValue,
+    get: k => values[k],
+    base: k => (k in base ? base[k] : values[k]),
+    snapshot,
+    load(o) { applyValues(Object.assign({}, defaults, o || {})); },
+    reset() { applyValues(Object.assign({}, defaults)); lfos = {}; renderLfoList(); },
+    applyPreset,
+    addPresetChips: refreshPresetChips,
+    lfos: () => lfos,
+    beats: () => beats,                                  // added for this page: the tempo clock LFOs use
+    setLfo(k, cfg) { lfos[k] = Object.assign(lfoDefault(), cfg); persist(); renderLfoList(); syncAll(); },
+    clearLfo(k) { delete lfos[k]; persist(); renderLfoList(); syncAll(); },
+    status(text) { statusEl.textContent = text || ''; },
+    show: () => setHidden(false), hide: () => setHidden(true), toggle,
+    isOpen: () => !root.classList.contains('ctl-hidden'),
+    showTab, exportJson, importJson,
+    on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
+  };
+
+  customs.forEach(fn => fn());
+  syncFold();
+  showTab(saved.tab && panes[saved.tab] ? saved.tab : tabIds[0]);
+  syncAll();
+  if (opt.start === 'closed') setHidden(true);
+  return api;
+}
+
+global.createPanel = createPanel;
+if (typeof module !== 'undefined' && module.exports) module.exports = createPanel;
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const fail = msg => { const e = $('error'); e.textContent = msg; e.style.display = 'grid'; };
+
+/* ================================================================== GL setup */
+const canvas = $('c');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+if (!gl) { fail('Cross Nebula needs WebGL 2, which this browser or device does not offer.'); return; }
+if (!gl.getExtension('EXT_color_buffer_float')) { fail('Cross Nebula needs floating-point render targets (EXT_color_buffer_float), which this device does not offer.'); return; }
+
+/* ================================================================== shaders */
+const VS_QUAD = `#version 300 es
+layout(location=0) in vec2 a; out vec2 vUv;
+void main(){ vUv = a*.5+.5; gl_Position = vec4(a,0.,1.); }`;
+
+const NOISE = `
+vec3 mod289(vec3 x){return x-floor(x*(1./289.))*289.;}
+vec4 mod289(vec4 x){return x-floor(x*(1./289.))*289.;}
+vec4 permute(vec4 x){return mod289(((x*34.)+10.)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-.85373472095314*r;}
+float snoise(vec3 v, out vec3 gradient){
+  const vec2 C=vec2(1./6.,1./3.); const vec4 D=vec4(0.,.5,1.,2.);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+  i=mod289(i);
+  vec4 p=permute(permute(permute(i.z+vec4(0.,i1.z,i2.z,1.))+i.y+vec4(0.,i1.y,i2.y,1.))+i.x+vec4(0.,i1.x,i2.x,1.));
+  float n_=.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.*floor(p*ns.z*ns.z);
+  vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+  vec4 s0=floor(b0)*2.+1.; vec4 s1=floor(b1)*2.+1.; vec4 sh=-step(h,vec4(0.));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+  p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
+  vec4 m=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.);
+  vec4 m2=m*m; vec4 m4=m2*m2;
+  vec4 pdotx=vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3));
+  vec4 temp=m2*m*pdotx;
+  gradient=-8.*(temp.x*x0+temp.y*x1+temp.z*x2+temp.w*x3);
+  gradient+=m4.x*p0+m4.y*p1+m4.z*p2+m4.w*p3;
+  gradient*=105.;
+  return 105.*dot(m4,pdotx);
+}`;
+
+const HASH = `
+float h1(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec3 h3(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yxz+33.33); return fract((p3.xxy+p3.yzz)*p3.zyx); }`;
+
+/* The walls live in their own frame: a rotation and a centre (this frame and the last, so moving walls sweep the smoke).
+   Planes are the cross (x and y), an optional third plane (z), repeated every uLattice when that is above 0.
+   A closed shape (sphere, box or donut) can be added as one more wall. */
+const WALL = `
+uniform mat3 uWR, uWRp;
+uniform vec3 uWC, uWCp, uPlanes;
+uniform float uLattice, uExtent, uShapeR, uShapeRp, uThick;
+uniform int uShape;
+vec3 toL(vec3 p, mat3 R, vec3 c){ return (p-c)*R; }
+float sdShape(vec3 q, float r){
+  if(uShape==1) return length(q)-r;
+  if(uShape==2){ vec3 d=abs(q)-vec3(r*.8); return length(max(d,0.))+min(max(d.x,max(d.y,d.z)),0.); }
+  if(uShape==3){ vec2 t=vec2(length(q.xy)-r, q.z); return length(t)-r*.3; }
+  return 1e5;
+}
+vec3 gradShape(vec3 q, float r){
+  const vec2 e=vec2(.002,0.);
+  return normalize(vec3(sdShape(q+e.xyy,r)-sdShape(q-e.xyy,r), sdShape(q+e.yxy,r)-sdShape(q-e.yxy,r), sdShape(q+e.yyx,r)-sdShape(q-e.yyx,r))+1e-7);
+}
+float planeD(float x, float a, float b){
+  if(max(abs(a),abs(b))>=uExtent) return 1e5;
+  return uLattice>0. ? abs(x-uLattice*floor(x/uLattice+.5)) : abs(x);
+}
+float wallDist(vec3 q){
+  float d=1e5;
+  if(uPlanes.x>.5) d=min(d,planeD(q.x,q.y,q.z));
+  if(uPlanes.y>.5) d=min(d,planeD(q.y,q.x,q.z));
+  if(uPlanes.z>.5) d=min(d,planeD(q.z,q.x,q.y));
+  if(uShape>0) d=min(d,abs(sdShape(q,uShapeR)));
+  return d;
+}`;
+
+/* Simulation: position (xyz, life) and velocity (xyz, seed). Life 0..1 is smoke; 2..3 is a spark. */
+const FS_SIM = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uPos, uVel;
+uniform float uDt, uT, uScale, uSpeed, uDetail, uPull, uSpread, uDepth, uBornCross;
+uniform float uFold, uWalls, uLeak, uBounce, uSlide, uInertia, uLife, uReset, uFrame;
+uniform vec3 uOff;
+uniform vec4 uWave[4];
+uniform float uGather;
+uniform float uSparkNow, uSparkFrac, uSparkSpeed, uSparkLife, uSparkGrav, uSparkDrag;
+layout(location=0) out vec4 oPos;
+layout(location=1) out vec4 oVel;
+${NOISE}
+${HASH}
+${WALL}
+
+vec3 field(vec3 p){
+  vec3 q = toL(p, uWR, uWC);
+  vec3 fv = uPlanes*uFold;                       // fold the noise across each active plane
+  vec3 qf = mix(q, abs(q), fv), dq = mix(vec3(1.), sign(q), fv);
+  vec3 A=vec3(0.), B=vec3(0.), g; float amp=1., f=uScale;
+  for(int o=0;o<3;o++){
+    float w = clamp(uDetail-float(o), 0., 1.);
+    if(w<=0.) break;
+    snoise(qf*f + uOff, g);                               A += g*f*amp*w;
+    snoise(qf*f + uOff + vec3(31.41,-17.73,11.9), g);   B += g*f*amp*w;
+    amp*=.5; f*=2.03;
+  }
+  A = uWR*(A*dq); B = uWR*(B*dq);
+  return cross(A,B) / (40.*uScale*uScale);
+}
+
+vec3 spawn(vec2 s){
+  vec3 r = h3(s*917.3 + vec2(uFrame*.0137, uFrame*.0071));
+  float u = r.x*2.-1., th = r.y*6.2831853, rad = pow(r.z, 1./3.)*uSpread;
+  float sq = sqrt(max(0.,1.-u*u));
+  vec3 q = vec3(sq*cos(th), sq*sin(th), u*uDepth)*rad;
+  vec3 r2 = h3(s*311.7 + uFrame*.031);
+  if(r2.x < uBornCross){
+    float np = uPlanes.x+uPlanes.y+uPlanes.z;
+    if(np > .5){
+      float pick = floor(r2.y*np), k = 0.;
+      float off = (r2.z-.5)*uThick*2.;
+      if(uPlanes.x>.5){ if(pick==k) q.x = uLattice>0. ? uLattice*floor(q.x/uLattice+.5)+off : off; k++; }
+      if(uPlanes.y>.5){ if(pick==k) q.y = uLattice>0. ? uLattice*floor(q.y/uLattice+.5)+off : off; k++; }
+      if(uPlanes.z>.5){ if(pick==k) q.z = uLattice>0. ? uLattice*floor(q.z/uLattice+.5)+off : off; }
+    } else if(uShape>0){
+      q = q*uShapeR/max(uSpread,.05);
+      for(int i=0;i<3;i++) q -= gradShape(q,uShapeR)*sdShape(q,uShapeR);
+    }
+  }
+  return uWC + uWR*q;
+}
+
+float cellOf(float x){ return uLattice>0. ? floor(x/uLattice) : (x>=0.?0.:-1.); }
+void axisWall(inout float x, inout float vx, inout float va, inout float vb, float x0, float a, float b, float rnd, float rnd2){
+  if(max(abs(a),abs(b))>=uExtent) return;
+  float c0 = cellOf(x0), c1 = cellOf(x);
+  if(c0==c1 || rnd<uLeak) return;
+  float lo, hi;
+  if(uLattice>0.){ lo=c0*uLattice; hi=lo+uLattice; } else { lo = c0>=0. ? 0. : -1e5; hi = c0>=0. ? 1e5 : 0.; }
+  x = c1>c0 ? hi-uThick*rnd2-1e-5 : lo+uThick*rnd2+1e-5;
+  vx = -vx*uBounce;
+  float s = 1.+uSlide*uDt*8.; va*=s; vb*=s;
+}
+
+void main(){
+  vec4 P = texture(uPos, vUv), V = texture(uVel, vUv);
+  vec3 p = P.xyz, v = V.xyz; float life = P.w, seed = V.w;
+  if(uReset > .5 || life <= 0.){
+    float s = uReset > .5 ? h1(vUv*523.1) : 1.;
+    oPos = vec4(spawn(vUv), s);
+    oVel = vec4(0., 0., 0., h1(vUv*97.3 + .5));
+    return;
+  }
+  // sparks: thrown from the star, falling and fading, untouched by the smoke
+  if(life > 1.5){
+    v.y -= uSparkGrav*uDt; v *= exp(-uSparkDrag*uDt);
+    life -= uDt/max(uSparkLife,.05);
+    oPos = vec4(p + v*uDt, life < 2. ? 0. : life); oVel = vec4(v, seed); return;
+  }
+  if(uSparkNow > .5 && seed < uSparkFrac){
+    vec3 r = h3(vUv*71.3 + fract(uT*.37)*13.);
+    float u = r.x*2.-1., th = r.y*6.2831853, sq = sqrt(1.-u*u);
+    vec3 d = vec3(sq*cos(th), sq*sin(th), u);
+    oPos = vec4(uWC + d*.02, 3.); oVel = vec4(d*uSparkSpeed*(.35+.9*r.z), seed); return;
+  }
+
+  vec3 f = field(p)*uSpeed;
+  vec3 rel = p - uWC;
+  f += -rel*uPull*vec3(1.,1.,1.6);
+  float d = length(rel); vec3 dir = rel/max(d,1e-4);
+  for(int i=0;i<4;i++){ if(uWave[i].z != 0.){ float x=(d-uWave[i].x)/uWave[i].y; f += dir*uWave[i].z*exp(-x*x); } }
+  f += -rel*uGather;
+  float k = 1.-exp(-uDt/max(uInertia, .001));
+  v = mix(v, f, k);
+  vec3 np = p + v*uDt;
+
+  if(uWalls > .5){
+    vec3 lp = toL(p, uWRp, uWCp), ln = toL(np, uWR, uWC), lv = v*uWR;
+    float rnd = h1(vUv*131.7 + fract(uT*.731)), rnd2 = h1(vUv*71.9 + fract(uT*1.37));
+    if(uPlanes.x>.5) axisWall(ln.x, lv.x, lv.y, lv.z, lp.x, ln.y, ln.z, rnd, rnd2);
+    if(uPlanes.y>.5) axisWall(ln.y, lv.y, lv.x, lv.z, lp.y, ln.x, ln.z, rnd, rnd2);
+    if(uPlanes.z>.5) axisWall(ln.z, lv.z, lv.x, lv.y, lp.z, ln.x, ln.y, rnd, rnd2);
+    if(uShape>0){
+      float s0 = sdShape(lp, uShapeRp), s1 = sdShape(ln, uShapeR);
+      if(sign(s0) != sign(s1) && rnd >= uLeak){
+        vec3 n = gradShape(ln, uShapeR);
+        ln -= n*(s1 - sign(s0)*(uThick*rnd2 + 1e-4));
+        lv -= n*dot(lv,n)*(1.+uBounce);
+        lv *= 1.+uSlide*uDt*8.;
+      }
+    }
+    np = uWR*ln + uWC; v = uWR*lv;
+  }
+
+  life -= uDt/(uLife*(.55+.9*seed));
+  if(length(np-uWC) > 5.) life = 0.;
+  oPos = vec4(np, life);
+  oVel = vec4(v, seed);
+}`;
+
+/* Particles: one thin quad each, stretched along its screen motion (smear) and split into red, green and blue
+   along that motion (motion split). The light from the star and the floating lights is worked out here too. */
+const VS_PTS = `#version 300 es
+precision highp float;
+uniform sampler2D uPos, uVel;
+uniform int uSide;
+uniform mat4 uVP;
+uniform vec2 uRes;
+uniform float uSize, uPx, uBright, uColVar, uColSpace, uColDrift, uT, uHot, uSpeed, uWallGlow;
+uniform float uSmear, uSmearMax, uSplit, uSplitSoft, uAmbient, uSparkBright;
+uniform vec3 uC0, uC1, uC2, uC3, uSparkC;
+uniform vec4 uL[5]; uniform vec3 uLC[5];
+uniform vec4 uRip[4];
+out vec3 vCol; out vec2 vQ;
+flat out float vLen, vR, vSp;
+${WALL}
+vec3 pal(float t){
+  t = fract(t)*4.; float f = smoothstep(0.,1.,fract(t)); int i = int(t);
+  vec3 a = i==0?uC0: i==1?uC1: i==2?uC2: uC3;
+  vec3 b = i==0?uC1: i==1?uC2: i==2?uC3: uC0;
+  return mix(a,b,f);
+}
+void main(){
+  int id = gl_InstanceID;
+  ivec2 c = ivec2(id % uSide, id / uSide);
+  vec4 P = texelFetch(uPos, c, 0), V = texelFetch(uVel, c, 0);
+  vec4 ca = uVP*vec4(P.xyz, 1.);
+  if(ca.w < .05 || P.w <= 0.){ gl_Position = vec4(2.,2.,2.,1.); vCol = vec3(0.); vQ = vec2(0.); vLen = 0.; vR = 1.; vSp = 0.; return; }
+  vec2 A = (ca.xy/ca.w*.5+.5)*uRes;
+  vec4 cb = uVP*vec4(P.xyz + V.xyz*.02, 1.);
+  vec2 vs = ((cb.xy/max(cb.w,.05)*.5+.5)*uRes - A)/.02;              // pixels per second on screen
+  float spd = length(vs);
+  vec2 dir = spd > 1e-3 ? vs/spd : vec2(1.,0.), nrm = vec2(-dir.y, dir.x);
+  bool spark = P.w > 1.5;
+  float raw = uSize*uPx/ca.w*.5*(spark ? .6 : 1.);
+  float r = max(raw, .75);
+  float L = min(spd*uSmear, uSmearMax);
+  float spn = spd/uRes.y;
+  float lo = mix(.8, 0., uSplitSoft), hi = lo + mix(.25, 1.6, uSplitSoft);
+  float sp = uSplit*smoothstep(lo, hi, spn);
+  // corners in the motion frame: x runs back from the head (0) along the trail (L)
+  int k = gl_VertexID;
+  float pad = r*1.3 + sp;
+  vec2 q = vec2((k & 1) == 1 ? L + pad : -pad, (k & 2) == 2 ? r*1.3 : -r*1.3);
+  vec2 px = A - dir*q.x + nrm*q.y;
+  gl_Position = vec4(px/uRes*2.-1., 0., 1.);
+  vQ = q; vLen = L; vR = r; vSp = sp;
+
+  float area = 3.14159*r*r/3.5 + L*r*.9474;                                   // the same light at any size or smear
+  float energy = min(1., (raw*raw)/(r*r)) * .494/area;
+  vec3 col;
+  if(spark){
+    col = uSparkC*uSparkBright*clamp(P.w-2., 0., 1.)*8.;
+  } else {
+    float fade = smoothstep(0., .18, P.w)*smoothstep(1., .85, P.w);
+    col = pal(V.w*uColVar + dot(P.xyz, vec3(.23,.31,.17))*uColSpace + uT*uColDrift);
+    float sv = length(V.xyz)/max(uSpeed, .05);
+    col = mix(col, vec3(1., .94, .97)*1.3, clamp(smoothstep(.6, 2.2, sv)*uHot, 0., 1.));
+    vec3 lit = vec3(uAmbient);
+    for(int i=0;i<5;i++){ if(uL[i].w > 0.){ float d = length(P.xyz-uL[i].xyz)/uL[i].w; lit += uLC[i]/(1.+d*d*4.); } }
+    col *= lit;
+    vec3 lq = toL(P.xyz, uWR, uWC);
+    float near = exp(-wallDist(lq)/max(uThick*2.5 + .006, .006));
+    float rip = 0., rl = length(lq);
+    for(int i=0;i<4;i++){ if(uRip[i].z > 0.){ float x = (rl-uRip[i].x)/uRip[i].y; rip += uRip[i].z*exp(-x*x); } }
+    col *= 1. + (uWallGlow + rip*4.)*near + rip*.25;
+    col *= fade;
+  }
+  vCol = col*uBright*energy;
+}`;
+const FS_PTS = `#version 300 es
+precision highp float;
+in vec3 vCol; in vec2 vQ; flat in float vLen, vR, vSp;
+out vec4 o;
+float seg(vec2 q){ float x = clamp(q.x, 0., vLen); vec2 d = vec2(q.x-x, q.y); return dot(d,d); }
+void main(){
+  float k = 3.5/(vR*vR);
+  vec3 m = vSp > .05 ? vec3(exp(-seg(vQ+vec2(vSp,0.))*k), exp(-seg(vQ)*k), exp(-seg(vQ-vec2(vSp,0.))*k)) : vec3(exp(-seg(vQ)*k));
+  o = vec4(vCol*m, 1.);
+}`;
+
+/* Glowing cores of the star and the floating lights, added straight into the image */
+const FS_CORES = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform vec4 uCore[5]; uniform vec3 uCoreC[5]; uniform float uScaleR;
+void main(){ vec3 c = vec3(0.);
+  for(int i=0;i<5;i++){ if(uCore[i].z > 0.){ float d = length(gl_FragCoord.xy-uCore[i].xy)/(uCore[i].z*uScaleR); c += uCoreC[i]*(exp(-d*d*3.) + .06*exp(-d*.9)); } }
+  o = vec4(c, 1.); }`;
+
+/* Light rays: everything bright is smeared outward from the star, and smoke in front of the source cuts shadows */
+const FS_RAYS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uCore, uDen; uniform vec2 uStar; uniform float uLen, uDecay, uBlock, uThr, uHazeK, uAspect;
+vec3 src(vec2 uv){ vec3 d = texture(uDen,uv).rgb; float den = max(d.r,max(d.g,d.b));
+  return texture(uCore,uv).rgb*exp(-den*uBlock) + max(d-vec3(uThr),0.)*uHazeK; }
+void main(){
+  vec2 dl = (vUv-uStar)*uLen/48.; vec2 c = vUv; float ill = 1.; vec3 acc = vec3(0.);
+  for(int i=0;i<48;i++){ c -= dl; acc += src(c)*ill; ill *= uDecay; }
+  o = vec4(acc/48., 1.); }`;
+
+const FS_DOWN = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSrc; uniform vec2 uTx;
+void main(){ vec2 h = uTx*.5;
+  vec3 s = texture(uSrc,vUv).rgb*4. + texture(uSrc,vUv-h).rgb + texture(uSrc,vUv+h).rgb + texture(uSrc,vUv+vec2(h.x,-h.y)).rgb + texture(uSrc,vUv-vec2(h.x,-h.y)).rgb;
+  o = vec4(s/8., 1.); }`;
+const FS_UP = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSmall, uCur; uniform vec2 uTx; uniform float uR, uW;
+void main(){ vec2 h = uTx;
+  vec3 s = texture(uSmall,vUv+vec2(-h.x*2.,0.)).rgb + texture(uSmall,vUv+vec2(h.x*2.,0.)).rgb + texture(uSmall,vUv+vec2(0.,h.y*2.)).rgb + texture(uSmall,vUv+vec2(0.,-h.y*2.)).rgb
+         + (texture(uSmall,vUv+vec2(-h.x,h.y)).rgb + texture(uSmall,vUv+vec2(h.x,h.y)).rgb + texture(uSmall,vUv+vec2(h.x,-h.y)).rgb + texture(uSmall,vUv+vec2(-h.x,-h.y)).rgb)*2.;
+  o = vec4(texture(uCur,vUv).rgb*uW + uR*s/12., 1.); }`;
+const FS_STREAK = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSrc; uniform vec2 uStep; uniform float uThresh; uniform int uFirst;
+vec3 s(vec2 uv){ vec3 c = texture(uSrc,uv).rgb; if(uFirst==1){ float l = max(c.r,max(c.g,c.b)); c *= max(l-uThresh,0.)/max(l,1e-5);} return c; }
+void main(){ vec3 acc = vec3(0.); float ws = 0.;
+  for(int i=-10;i<=10;i++){ float w = exp(-abs(float(i))/3.5); acc += s(vUv+uStep*float(i))*w; ws += w; }
+  o = vec4(acc/ws, 1.); }`;
+const FS_ADD = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uB;
+void main(){ o = vec4(texture(uA,vUv).rgb + texture(uB,vUv).rgb, 1.); }`;
+
+const FS_COMP = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uAcc, uBloom, uStreak, uRays;
+uniform float uSharp, uBloomK, uStreakK, uRaysK, uExposure, uCA, uGrain, uVig, uT, uAspect;
+uniform vec3 uBg, uWash;
+${HASH}
+vec3 scene(vec2 uv){ return texture(uAcc,uv).rgb*uSharp + texture(uBloom,uv).rgb*uBloomK + texture(uStreak,uv).rgb*uStreakK + texture(uRays,uv).rgb*uRaysK; }
+void main(){
+  vec2 c = vUv-.5;
+  float k = uCA*.012;
+  vec3 col;
+  col.r = scene(.5 + c*(1.+k)).r;
+  col.g = scene(vUv).g;
+  col.b = scene(.5 + c*(1.-k)).b;
+  col = (col + uBg + uWash)*uExposure;
+  col = 1.-exp(-col);
+  float v = length(c*vec2(uAspect,1.)/max(uAspect,1.));
+  col *= mix(1., smoothstep(.95, .2, v), uVig);
+  col = pow(col, vec3(1./2.2));
+  col += (h1(gl_FragCoord.xy + fract(uT*7.13)*97.)-.5)*uGrain*.03;
+  o = vec4(col, 1.);
+}`;
+
+function compile(type, src){
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const loc = {};
+  const u = n => (n in loc) ? loc[n] : (loc[n] = gl.getUniformLocation(p, n));
+  return {
+    use(){ gl.useProgram(p); return this; },
+    f(n, ...v){ const l = u(n); if(l) gl['uniform'+v.length+'f'](l, ...v); return this; },
+    i(n, v){ const l = u(n); if(l) gl.uniform1i(l, v); return this; },
+    v4(n, arr){ const l = u(n); if(l) gl.uniform4fv(l, arr); return this; },
+    v3(n, arr){ const l = u(n); if(l) gl.uniform3fv(l, arr); return this; },
+    m3(n, m){ const l = u(n); if(l) gl.uniformMatrix3fv(l, false, m); return this; },
+    m4(n, m){ const l = u(n); if(l) gl.uniformMatrix4fv(l, false, m); return this; },
+    tex(n, t, unit){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D, t); return this.i(n, unit); }
+  };
+}
+
+let prSim, prPts, prCores, prRays, prDown, prUp, prStreak, prAdd, prComp;
+try {
+  prSim = program(VS_QUAD, FS_SIM); prPts = program(VS_PTS, FS_PTS); prCores = program(VS_QUAD, FS_CORES); prRays = program(VS_QUAD, FS_RAYS);
+  prDown = program(VS_QUAD, FS_DOWN); prUp = program(VS_QUAD, FS_UP);
+  prStreak = program(VS_QUAD, FS_STREAK); prAdd = program(VS_QUAD, FS_ADD); prComp = program(VS_QUAD, FS_COMP);
+} catch(e){ console.error(e); fail('The shaders failed to compile on this device. Details are in the browser console.'); return; }
+
+const quadVAO = gl.createVertexArray();
+gl.bindVertexArray(quadVAO);
+const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const ptsVAO = gl.createVertexArray();
+
+function mkTex(w, h, ifmt, filter){
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, ifmt, w, h);
+  return t;
+}
+function mkTarget(w, h){
+  const tex = mkTex(w, h, gl.RGBA16F, gl.LINEAR), fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h };
+}
+function freeTarget(t){ if(!t) return; gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+
+/* ================================================================== math */
+function perspective(fovy, aspect, near, far){
+  const f = 1/Math.tan(fovy/2), nf = 1/(near-far);
+  return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+}
+function lookAt(e, t, up){
+  let zx=e[0]-t[0], zy=e[1]-t[1], zz=e[2]-t[2]; let l=Math.hypot(zx,zy,zz); zx/=l; zy/=l; zz/=l;
+  let xx=up[1]*zz-up[2]*zy, xy=up[2]*zx-up[0]*zz, xz=up[0]*zy-up[1]*zx; l=Math.hypot(xx,xy,xz); xx/=l; xy/=l; xz/=l;
+  const yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+  return new Float32Array([xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0, -(xx*e[0]+xy*e[1]+xz*e[2]), -(yx*e[0]+yy*e[1]+yz*e[2]), -(zx*e[0]+zy*e[1]+zz*e[2]), 1]);
+}
+function mul(a, b){ const o = new Float32Array(16); for(let i=0;i<4;i++) for(let j=0;j<4;j++){ let s=0; for(let k=0;k<4;k++) s += a[k*4+j]*b[i*4+k]; o[i*4+j]=s; } return o; }
+function project(m, p){ const x = m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12], y = m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13], w = m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15]; return w > .05 ? [x/w*.5+.5, y/w*.5+.5, w] : null; }
+// rotation local -> world: tumble about y, then spin about z (column-major mat3)
+function wallRot(spin, tumble){
+  const cs = Math.cos(spin), ss = Math.sin(spin), ct = Math.cos(tumble), st = Math.sin(tumble);
+  // Ry * Rz
+  return new Float32Array([ct*cs, ss, -st*cs,  -ct*ss, cs, st*ss,  st, 0, ct]);
+}
+const hex2lin = h => { const n = parseInt(h.slice(1), 16); return [(n>>16)&255, (n>>8)&255, n&255].map(v => Math.pow(v/255, 2.2)); };
+const vn = (x, s=0) => { const i = Math.floor(x), f = x-i, r = n => { const v = Math.sin((n+s*57.31)*127.1)*43758.5453; return v-Math.floor(v); }; const u = f*f*(3-2*f); return r(i)*(1-u) + r(i+1)*u; };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ================================================================== panel */
+const f2 = v => v.toFixed(2), pct = v => Math.round(v * 100) + '%', times = v => v.toFixed(2) + '×', deg = v => Math.round(v) + '°';
+const offOr = f => v => (Math.abs(v) < 0.005 ? 'off' : f(v));
+const int = v => String(Math.round(v)), secs = v => v.toFixed(2) + ' s', px = v => v.toFixed(1) + ' px', perS = v => (Math.abs(v) < .005 ? 'off' : Math.round(v) + '°/s');
+const kfmt = v => Math.round(v) + 'k';
+const sl = (k, label, min, max, step, value, format, tip, extra) => Object.assign({ k, label, min, max, step, value, format, tip }, extra);
+const ch = (k, label, value, options, tip) => ({ k, type: 'chips', label, value, options, tip });
+const sub = text => ({ type: 'sub', text });
+const note = text => ({ type: 'note', text });
+const TRIG = [['off', 'Off'], ['kick', 'Kick'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar'], ['8', '2 bars'], ['rand', 'Random']];
+const TRIG_TIP = 'When it fires by itself. Kick follows the kicks of a loaded track (or K). Beat divisions follow the tempo in Tempo & LFOs. Random uses the rate in Triggers. Its key always fires it.';
+
+const TABS = [
+ { id: 'smoke', name: 'Smoke', groups: [
+  { name: 'Particles', rows: [
+    sl('count', 'Count', 16, 1024, 8, 300, kfmt, 'Total particles, in thousands. Lower this first if the frame rate drops.', { lfo: false }),
+    sl('size', 'Size', 0.3, 8, 0.05, 1.6, f2, 'Bigger particles look softer. Total light stays the same.'),
+    sl('bright', 'Brightness', 0, 4, 0.01, 0.6, f2),
+    sl('life', 'Life', 0.5, 20, 0.1, 3.5, secs, 'How long a particle lives before it fades and is reborn.'),
+    sl('spread', 'Source size', 0.05, 2.5, 0.01, 0.3, f2, 'Radius of the region around the star where particles are born. Small sources make wispy smoke; large ones fill the frame.'),
+    sl('depth', 'Depth', 0, 1, 0.01, 0.45, pct, 'How deep the source is toward the camera. 0 makes it a flat sheet.'),
+    sl('bornWall', 'Born on the walls', 0, 1, 0.01, 0.02, pct, 'Share of new particles born directly on the walls.'),
+  ]},
+  { name: 'Turbulence', rows: [
+    sl('speed', 'Speed', 0, 3, 0.01, 1, times),
+    sl('scale', 'Swirl size', 0.2, 4, 0.01, 1.1, f2, 'Low values make big slow swirls; high values make fine curls.'),
+    sl('evolve', 'Evolve', 0, 4, 0.01, 0.7, f2, 'How fast the swirls themselves change shape.'),
+    sl('detail', 'Detail', 1, 3, 0.01, 2, f2, 'Adds finer layers of noise on top of the main swirls.'),
+    sl('inertia', 'Inertia', 0, 1, 0.01, 0.12, secs, 'How long particles take to follow a change in the flow. Bursts last longer with more inertia.'),
+    sl('pull', 'Pull to the star', 0, 2, 0.01, 0.3, f2, 'Keeps the smoke gathered around the crossing point.'),
+  ]},
+ ]},
+ { id: 'walls', name: 'Walls', groups: [
+  { name: 'Planes', rows: [
+    ch('planes', 'Planes', 'cross', [['cross', 'Cross'], ['three', 'Three planes'], ['h', 'Horizontal'], ['v', 'Vertical'], ['lattice', 'Lattice'], ['none', 'None']],
+       'Flat walls the noise cannot cross. Three planes adds one facing the camera, which you see when you orbit. Lattice repeats the cross as a grid.'),
+    sl('lattice', 'Lattice spacing', 0.15, 2, 0.01, 0.6, f2),
+    sl('extent', 'Wall length', 0.1, 6, 0.01, 6, f2, 'How far the planes reach from the crossing point.'),
+  ]},
+  { name: 'Shape wall', rows: [
+    ch('shape', 'Shape', 'none', [['none', 'None'], ['sphere', 'Sphere'], ['box', 'Box'], ['donut', 'Donut']],
+       'A closed wall around the star. Smoke piles up on both sides of it, so it shows as a glowing shell.'),
+    sl('shapeR', 'Shape size', 0.1, 2, 0.01, 0.6, f2),
+    sl('breathe', 'Breathe', 0, 0.8, 0.01, 0, offOr(pct), 'The shape grows and shrinks, pushing the smoke as it moves.'),
+    sl('breatheRate', 'Breathe rate', 0.02, 2, 0.01, 0.25, v => v.toFixed(2) + ' Hz'),
+  ]},
+  { name: 'How walls act', rows: [
+    ch('wmode', 'Act', 'walls', [['walls', 'Block'], ['fold', 'Fold'], ['both', 'Both']],
+       'Block: particles cannot pass, so they pile up on the wall. Fold: the noise is mirrored across the planes, so the flow tears into a seam.'),
+    sl('fold', 'Fold strength', 0, 1, 0.01, 1, pct),
+    sl('leak', 'Leak through', 0, 1, 0.01, 0.1, pct, 'Chance a particle passes through a wall instead of stopping.'),
+    sl('bounce', 'Bounce', 0, 1, 0.01, 0, pct),
+    sl('slide', 'Slide along', 0, 3, 0.01, 0.8, f2, 'Speeds particles up along a wall once they hit it, which stretches the lines.'),
+    sl('thick', 'Thickness', 0, 0.08, 0.001, 0.004, v => v.toFixed(3)),
+    sl('wallGlow', 'Glow on the walls', 0, 3, 0.01, 0.15, f2, 'Brightens particles close to a wall.'),
+  ]},
+  { name: 'Wall motion', rows: [
+    sl('angle', 'Rotation', -180, 180, 0.5, 0, deg),
+    sl('spin', 'Spin', -90, 90, 0.5, 0, perS, 'Turns the walls in the picture plane. Moving walls sweep the smoke along with them.'),
+    sl('tumble', 'Tumble', -90, 90, 0.5, 0, perS, 'Turns the walls around the vertical axis, so the sheets swing toward the camera.'),
+    sl('drift', 'Drift', 0, 0.8, 0.01, 0.18, offOr(f2), 'How far the crossing point wanders.'),
+    sl('driftSpeed', 'Drift speed', 0, 2, 0.01, 0.25, f2),
+  ]},
+ ]},
+ { id: 'light', name: 'Light', groups: [
+  { name: 'Star', rows: [
+    sl('starCore', 'Core', 0, 4, 0.01, 0.6, offOr(f2), 'Brightness of the star itself, the glowing point where the walls cross.'),
+    sl('starSize', 'Core size', 0.005, 0.2, 0.001, 0.03, v => v.toFixed(3)),
+    sl('starLight', 'Lights the smoke', 0, 6, 0.01, 1.2, offOr(f2), 'Smoke near the star is lit by it, so the cloud glows from inside.'),
+    sl('starReach', 'Reach', 0.05, 3, 0.01, 0.6, f2, 'How far the star’s light carries into the smoke.'),
+    sl('ambient', 'Self glow', 0, 2, 0.01, 0.55, f2, 'How much the smoke glows on its own, away from any light.'),
+    { type: 'color', colors: [{ k: 'starC', label: 'Star', value: '#fff1f6' }] },
+  ]},
+  { name: 'Light rays', rows: [
+    sl('rays', 'Rays', 0, 4, 0.01, 0.8, offOr(f2), 'Beams fanning out from the star through the smoke.'),
+    sl('raysLen', 'Length', 0.1, 1.5, 0.01, 0.75, f2),
+    sl('raysDecay', 'Falloff', 0.85, 1, 0.001, 0.965, v => v.toFixed(3), 'How quickly a ray fades with distance. Higher reaches further.'),
+    sl('raysBlock', 'Smoke shadows', 0, 6, 0.01, 1.5, f2, 'Smoke in front of the light blocks it, cutting dark shadows into the rays.'),
+    sl('raysSrc', 'Source size', 0.5, 12, 0.1, 4, times, 'How big the glowing area is that throws the rays.'),
+    sl('raysHaze', 'Rays from bright smoke', 0, 2, 0.01, 0.3, f2, 'Bright smoke throws rays of its own, not only the star.'),
+    sl('raysThresh', 'Bright smoke threshold', 0, 2, 0.01, 0.4, f2),
+  ]},
+  { name: 'Floating lights', rows: [
+    sl('lightsN', 'Lights', 0, 4, 1, 0, v => (v < .5 ? 'none' : int(v)), 'Lights drifting through the smoke, each tinting the area around it.', { lfo: false }),
+    sl('lightInt', 'Brightness', 0, 6, 0.01, 1.5, f2),
+    sl('lightReach', 'Reach', 0.05, 2, 0.01, 0.4, f2),
+    sl('lightCore', 'Visible core', 0, 3, 0.01, 0.6, offOr(f2)),
+    ch('lightMotion', 'Motion', 'drift', [['drift', 'Drift'], ['orbit', 'Orbit'], ['dart', 'Dart']], 'Drift wanders slowly; Orbit circles the star; Dart shoots to a new spot, eases in, hovers, then goes again.'),
+    sl('lightSpeed', 'Speed', 0, 3, 0.01, 0.4, times),
+    sl('lightRange', 'Range', 0.1, 2, 0.01, 0.8, f2, 'How far from the star the lights travel.'),
+    sl('dartRest', 'Rest', 0, 4, 0.01, 0.8, secs, 'How long a darting light hovers before it moves again.'),
+    { type: 'color', colors: [{ k: 'l1', label: 'Light A', value: '#ff6fb1' }, { k: 'l2', label: 'Light B', value: '#6fa8ff' }] },
+  ]},
+  { name: 'Haze', rows: [
+    sl('hazeSize', 'Haze size', 0, 1, 0.01, 0.4, pct, 'How wide the glow around the smoke is. High values give the hazy nebula look.'),
+    sl('soft', 'Haze spread', 0, 1, 0.01, 0.5, pct, 'Mixes several glow sizes together instead of one.'),
+    sl('bloom', 'Haze amount', 0, 4, 0.01, 1.4, f2),
+    sl('sharp', 'Sharp particles', 0, 2, 0.01, 0.05, f2, 'Mixes the crisp particles back in on top of the haze.'),
+    sl('exposure', 'Exposure', 0.1, 5, 0.01, 0.9, f2),
+  ]},
+  { name: 'Flare', rows: [
+    sl('streak', 'Streaks', 0, 3, 0.01, 0.35, offOr(f2), 'Stretches the brightest spots into a star along the walls.'),
+    sl('streakLen', 'Streak length', 0.2, 3, 0.01, 1, times),
+    sl('streakThresh', 'Streak threshold', 0, 3, 0.01, 1.5, f2, 'Only light brighter than this is stretched.'),
+  ]},
+ ]},
+ { id: 'events', name: 'Events', groups: [
+  { name: 'Triggers', rows: [
+    note('Each event fires on its key, on the beat, on a kick, or at random. Set the tempo in Tempo & LFOs below, or tap it.'),
+    sl('randRate', 'Random rate', 0.05, 4, 0.01, 0.5, v => v.toFixed(2) + '/s', 'How often events set to Random fire, on average.'),
+  ]},
+  { name: 'Burst (B)', rows: [
+    ch('burstOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('burstAmt', 'Strength', 0, 6, 0.01, 2, f2, 'A pressure wave from the star that blows the smoke outward; the walls and the pull bring it back.'),
+    sl('burstSpeed', 'Wave speed', 0.2, 6, 0.01, 2.2, f2),
+    sl('burstWidth', 'Wave width', 0.05, 1, 0.01, 0.25, f2),
+  ]},
+  { name: 'Ripple (R)', rows: [
+    ch('ripOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('ripAmt', 'Strength', 0, 4, 0.01, 1.5, f2, 'A bright pulse that runs out along the walls from the star.'),
+    sl('ripSpeed', 'Speed', 0.2, 6, 0.01, 1.6, f2),
+    sl('ripWidth', 'Width', 0.02, 0.6, 0.01, 0.12, f2),
+  ]},
+  { name: 'Sparks (S)', rows: [
+    ch('sparkOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('sparkN', 'Amount', 0, 0.1, 0.001, 0.015, pct, 'Share of particles thrown off the star as sparks each time.'),
+    sl('sparkSpeed', 'Speed', 0.2, 8, 0.01, 2.5, f2),
+    sl('sparkLife', 'Life', 0.1, 4, 0.01, 0.9, secs),
+    sl('sparkGrav', 'Gravity', -3, 6, 0.01, 1.2, f2),
+    sl('sparkDrag', 'Drag', 0, 6, 0.01, 1.2, f2),
+    sl('sparkBright', 'Brightness', 0, 4, 0.01, 1, f2),
+    { type: 'color', colors: [{ k: 'sparkC', label: 'Sparks', value: '#ffd9b8' }] },
+  ]},
+  { name: 'Gather (G)', rows: [
+    ch('gatherOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('gatherAmt', 'Collapse or spread', -3, 3, 0.01, 1.5, f2, 'Positive draws the smoke into the star for a moment; negative throws it apart.'),
+    sl('gatherLen', 'Length', 0.1, 3, 0.01, 0.6, secs),
+  ]},
+  { name: 'Noise jump (J)', rows: [
+    ch('jumpOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('jumpSize', 'Jump size', 0, 2, 0.01, 0.5, f2, 'Shifts the whole noise field at once, so the shapes snap into new ones.'),
+  ]},
+  { name: 'Flash & strobe (F)', rows: [
+    ch('flashOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('flashAmt', 'Flash', 0, 3, 0.01, 0.8, f2, 'A bright hit on the whole picture.'),
+    sl('flashDecay', 'Flash length', 0.02, 1, 0.01, 0.12, secs),
+    sl('strobeTint', 'Colour wash', 0, 1, 0.01, 0.3, offOr(pct), 'Each flash washes the picture in colour, alternating between the two below.'),
+    sl('lightFlash', 'Lights flash', 0, 4, 0.01, 1, offOr(f2), 'The floating lights and the star flare up with each flash, one after another.'),
+    { type: 'color', colors: [{ k: 'strobeA', label: 'Wash A', value: '#ff3d8b' }, { k: 'strobeB', label: 'Wash B', value: '#3d7bff' }] },
+    sub('Flicker'),
+    sl('flicker', 'Flicker', 0, 1, 0.01, 0.15, offOr(pct), 'A restless unsteady brightness, running all the time.'),
+    sl('flickerSpeed', 'Flicker speed', 0.5, 20, 0.1, 6, v => v.toFixed(1) + ' Hz'),
+  ]},
+  { name: 'Audio', rows: [
+    { type: 'custom', build: d => buildAudio(d) },
+    sl('kickSens', 'Kick sensitivity', 0.05, 1.5, 0.01, 0.45, f2, 'How sharp a jump in the bass counts as a kick. Lower catches more.'),
+    sl('audioPulse', 'Pulse with the bass', 0, 3, 0.01, 0.6, offOr(f2), 'The smoke brightens with the bass, all the time, not only on kicks.'),
+    sl('volume', 'Volume', 0, 1, 0.01, 0.8, pct, null, { lfo: false }),
+  ]},
+ ]},
+ { id: 'look', name: 'Look', groups: [
+  { name: 'Colour', rows: [
+    { type: 'color', colors: [{ k: 'c0', label: 'Violet', value: '#8a6cff' }, { k: 'c1', label: 'Pink', value: '#ff8fc7' }, { k: 'c2', label: 'Peach', value: '#ffb48a' }, { k: 'c3', label: 'Ice', value: '#8fb8ff' }] },
+    sl('colVar', 'Per-particle variety', 0, 2, 0.01, 0.15, f2),
+    sl('colSpace', 'Colour by position', 0, 2, 0.01, 0.9, f2, 'Lets colour change across the cloud, so regions take on different hues.'),
+    sl('colDrift', 'Colour drift', 0, 0.5, 0.005, 0.05, f2, 'Cycles the palette slowly over time.'),
+    sl('hot', 'Fast particles glow white', 0, 2, 0.01, 0.5, f2),
+    { type: 'color', colors: [{ k: 'bg', label: 'Ground', value: '#0b0910' }] },
+  ]},
+  { name: 'Motion smear', rows: [
+    sl('smear', 'Smear', 0, 0.3, 0.001, 0, offOr(secs), 'Particles stretch into streaks along their motion on screen: the trail covers this much time. It shows in the crisp particles, so raise Sharp particles (Light → Haze) to see more of it.'),
+    sl('smearMax', 'Longest smear', 4, 300, 1, 80, v => Math.round(v) + ' px', 'Caps the length of a streak, so the fastest particles don’t become long lines.'),
+  ]},
+  { name: 'Motion split', rows: [
+    sl('split', 'Motion split', 0, 12, 0.05, 0, offOr(px), 'Moving particles split into red, green and blue along their motion. It shows in the crisp particles, so raise Sharp particles (Light → Haze) to see more of it.'),
+    sl('splitSoft', 'Split softness', 0, 1, 0.01, 0.5, pct, 'At 0 only the fastest particles split, sharply; at 100% everything moving carries a soft fringe.'),
+  ]},
+  { name: 'Finish', rows: [
+    sl('ca', 'Lens fringing', 0, 4, 0.01, 1, f2, 'Splits red and blue apart toward the edges, like a lens.'),
+    sl('grain', 'Grain', 0, 3, 0.01, 0.6, f2),
+    sl('vignette', 'Vignette', 0, 1, 0.01, 0.6, pct),
+    sl('res', 'Render scale', 0.25, 1, 0.05, 0.5, pct, 'Resolution of the smoke buffer. Half is plenty because the haze is blurred anyway.', { lfo: false }),
+  ]},
+  { name: 'Camera', rows: [
+    sl('dist', 'Distance', 1.2, 8, 0.01, 3.8, f2),
+    sl('tilt', 'Tilt', -60, 60, 0.5, 0, deg, 'Tilt the camera to see that the lines are sheets seen edge-on.'),
+    sl('sway', 'Auto sway', 0, 1, 0.01, 0.25, pct),
+  ]},
+ ]},
+];
+
+const PRESETS = [
+  { name: 'Nebula cross', desc: 'The starting look: smoke held by a cross of walls, lit from the star.', values: {} },
+  { name: 'Restless', desc: 'Fast turbulence, noise jumps on the beat and flicker, close to the pace of the reference clip.',
+    values: { speed: 1.7, evolve: 2.2, jumpOn: '1', jumpSize: 0.6, flicker: 0.35, flickerSpeed: 11, inertia: 0.06, drift: 0.3, driftSpeed: 0.8, split: 2.5, splitSoft: 0.6, sharp: 0.35 } },
+  { name: 'Bright lines', desc: 'More smoke caught on the walls, longer slides and a stronger flare.',
+    values: { wallGlow: 0.8, bornWall: 0.15, leak: 0.02, slide: 1.6, streak: 0.8, ripOn: '2', ripAmt: 1.2 } },
+  { name: 'Lattice', desc: 'The cross repeated as a grid of light.',
+    values: { planes: 'lattice', lattice: 0.5, spread: 0.9, wallGlow: 1.4, bornWall: 0.35, pull: 0.12, streak: 0.1, rays: 0.4, leak: 0.03 } },
+  { name: 'Glass orb', desc: 'A sphere wall around the star with a single horizontal plane through it.',
+    values: { planes: 'h', shape: 'sphere', shapeR: 0.55, breathe: 0.12, breatheRate: 0.2, wallGlow: 0.6, bornWall: 0.1, spread: 0.45, rays: 1.2 } },
+  { name: 'Halo', desc: 'A donut wall facing the camera, tumbling slowly.',
+    values: { planes: 'none', shape: 'donut', shapeR: 0.7, tumble: 10, wallGlow: 1.5, bornWall: 0.35, spread: 0.5, pull: 0.1, streak: 0.15, leak: 0.03 } },
+  { name: 'Three planes', desc: 'A third wall facing the camera, with the view tilted so all three sheets show.',
+    values: { planes: 'three', tilt: 28, sway: 0.6, wallGlow: 0.5, bornWall: 0.08, depth: 0.9 } },
+  { name: 'Lit from within', desc: 'Three floating lights tint the smoke from inside; the star throws long rays.',
+    values: { lightsN: 3, lightInt: 2, lightReach: 0.45, lightMotion: 'dart', lightSpeed: 0.6, ambient: 0.3, starLight: 2, rays: 1.6, raysBlock: 2.5, colSpace: 0.4 } },
+  { name: 'Club', desc: 'Bursts and flashes on the beat, sparks every bar, strobing lights and motion split.',
+    values: { burstOn: '1', burstAmt: 2.5, flashOn: '1', flashAmt: 1, strobeTint: 0.4, sparkOn: '4', sparkN: 0.02, ripOn: '2',
+              lightsN: 2, lightMotion: 'orbit', lightSpeed: 1.2, lightFlash: 2, split: 3, splitSoft: 0.4, smear: 0.04, inertia: 0.3, sharp: 0.4 } },
+  { name: 'Silk', desc: 'Close up, with crisp particles drawn as long smooth streaks.',
+    values: { dist: 2.7, sharp: 0.75, smear: 0.09, speed: 1.4, split: 1.5, splitSoft: 0.8, hazeSize: 0.3 } },
+  { name: 'Calm haze', desc: 'Slow, soft and wide, with gentle rays.',
+    values: { speed: 0.5, evolve: 0.3, hazeSize: 0.6, soft: 0.75, bloom: 1.8, streak: 0.3, flicker: 0, drift: 0.1, driftSpeed: 0.1, rays: 1.2 } },
+  { name: 'Spinning cross', desc: 'The walls turn and sweep the smoke around with them.',
+    values: { spin: 18, wallGlow: 0.5, slide: 1.2, smear: 0.05, streak: 0.5 } },
+];
+
+let simReset = true, paused = false, simT = 0, reallocTimer = 0, resTimer = 0;
+const audio = { ctx: null, buf: null, src: null, an: null, gain: null, data: null, playing: false, startAt: 0, offset: 0, avg: 0, low: 0, lastKick: 0, name: '' };
+let audioUI = null;
+function togglePause(){ paused = !paused; panel.status(paused ? 'paused' : ''); }
+
+const panel = createPanel({
+  title: 'Cross Nebula', storageKey: 'cross-nebula-2', tempo: 120, presets: PRESETS, presetTabName: 'Looks', tabs: TABS, lfoTab: 'events',
+  keep: ['count', 'res', 'dist', 'volume'],
+  shortcuts: {
+    b: { label: 'Burst', run: () => fireEvent('burst') }, r: { label: 'Ripple', run: () => fireEvent('rip') },
+    s: { label: 'Sparks', run: () => fireEvent('spark') }, g: { label: 'Gather', run: () => fireEvent('gather') },
+    j: { label: 'Noise jump', run: () => fireEvent('jump') }, f: { label: 'Flash', run: () => fireEvent('flash') },
+    k: { label: 'Kick', run: () => kick() }, n: { label: 'New flow', run: () => newFlow() }, x: { label: 'Reseed', run: () => { simReset = true; } },
+    ' ': { label: 'Pause / play', run: () => togglePause() },
+  },
+  actions: [
+    { label: 'New flow', onClick: () => newFlow() },
+    { label: 'Reseed', onClick: () => { simReset = true; } },
+    { label: 'Pause', onClick: () => togglePause() },
+    { label: 'Reset', onClick: p => p.reset() },
+  ],
+  onChange: (k) => {
+    if (k === 'count') { clearTimeout(reallocTimer); reallocTimer = setTimeout(allocSim, 250); }
+    if (k === 'res') { clearTimeout(resTimer); resTimer = setTimeout(allocScreen, 120); }
+    if (k === 'volume' && audio.gain) audio.gain.gain.value = P.volume;
+  },
+});
+const P = panel.values;
+
+/* Export saves a .json file: through the page's downloads capability when published, an ordinary download otherwise.
+   Copy JSON puts the same text on the clipboard. */
+{
+  const btn = [...panel.element.querySelectorAll('button')].find(b => b.textContent === 'Export JSON');
+  if (btn) {
+    const nb = btn.cloneNode(true); btn.replaceWith(nb);
+    const cb = nb.cloneNode(true); cb.textContent = 'Copy JSON'; nb.after(cb);
+    const noteEl = nb.closest('.ctl-inner').querySelector('.ctl-note');
+    const json = () => JSON.stringify({ format: 'ctl-panel', version: 1, storageKey: 'cross-nebula-2', values: panel.snapshot(), lfos: panel.lfos() }, null, 2);
+    const say = t => { if (noteEl) noteEl.textContent = t; };
+    const copy = async text => {
+      try { await navigator.clipboard.writeText(text); say('Copied. Paste it into a .json file; Import reads it back here.'); }
+      catch (e) { let ta = nb.closest('.ctl-inner').querySelector('textarea'); if (!ta) { ta = document.createElement('textarea'); ta.className = 'ctl-field'; ta.rows = 5; ta.id = 'settings-json'; nb.closest('.ctl-inner').appendChild(ta); }
+        ta.value = text; ta.focus(); ta.select(); say('Copying was blocked here: the JSON is selected below, copy it by hand.'); }
+    };
+    const stamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()); };
+    nb.addEventListener('click', async () => {
+      const text = json(), filename = 'cross-nebula-' + stamp() + '.json';
+      const dl = window.claude && window.claude.use ? await window.claude.use('downloads').catch(() => null) : null;
+      if (dl) {
+        try { await dl.save({ filename, data: text }); say('Saved ' + filename + '.'); }
+        catch (e) { if (e && e.code === 'declined') say('Not saved.'); else if (e && e.code === 'rate_limited') say('A save is already waiting for you to confirm.'); else copy(text); }
+        return;
+      }
+      try {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); say('Saved ' + filename + ' to your downloads.');
+      } catch (e) { copy(text); }
+    });
+    cb.addEventListener('click', () => copy(json()));
+  }
+}
+
+/* ------------------------------------------------ what cannot matter right now
+   A control that cannot change the picture in the present state is hidden (or greyed with Show all),
+   and says why when the pointer rests on it. It still works: setting it now prepares it for later. */
+const MOOT = (() => {
+  const rowsEl = {}; panel.element.querySelectorAll('.ctl-row[data-k]').forEach(r => { rowsEl[r.dataset.k] = r; });
+  let lastSig = '';
+  const K = s => s.split(' ');
+  return () => {
+    const why = {}, put = (keys, m) => K(keys).forEach(k => { if (!(k in why)) why[k] = m; });
+    const planesOn = P.planes !== 'none', shapeOn = P.shape !== 'none', anyWall = planesOn || shapeOn;
+    if (!anyWall) put('wmode fold leak bounce slide thick wallGlow angle spin tumble bornWall', 'There are no walls: pick Planes or a Shape.');
+    if (P.planes !== 'lattice') put('lattice', 'Only for the Lattice.');
+    if (!planesOn) put('extent', 'There are no planes.');
+    if (!shapeOn) put('shapeR breathe breatheRate', 'There is no shape wall.');
+    if (P.breathe < 0.005) put('breatheRate', 'Breathe is off.');
+    if (P.wmode === 'walls') put('fold', 'Only when walls Fold (How walls act).');
+    if (P.wmode === 'fold') put('leak bounce slide thick', 'Only when walls Block (How walls act).');
+    if (!planesOn) put('fold', 'Folding works on planes only.');
+    if (P.drift < 0.005) put('driftSpeed', 'Drift is off.');
+    if (P.rays < 0.005) put('raysLen raysDecay raysBlock raysSrc raysHaze raysThresh', 'Rays are off.');
+    if (P.raysHaze < 0.005) put('raysThresh', 'Rays from bright smoke are off.');
+    if (P.lightsN < 0.5) put('lightInt lightReach lightCore lightMotion lightSpeed lightRange dartRest l1 l2', 'There are no floating lights.');
+    if (P.lightMotion !== 'dart') put('dartRest', 'Only when lights Dart.');
+    if (P.starLight < 0.005) put('starReach', 'The star does not light the smoke.');
+    if (P.streak < 0.005) put('streakLen streakThresh', 'Streaks are off.');
+    if (P.flicker < 0.005) put('flickerSpeed', 'Flicker is off.');
+    if (P.smear < 0.0005) put('smearMax', 'Smear is off.');
+    if (P.split < 0.05) put('splitSoft', 'Motion split is off.');
+    const usesRand = ['burstOn', 'ripOn', 'sparkOn', 'gatherOn', 'jumpOn', 'flashOn'].some(k => P[k] === 'rand');
+    if (!usesRand) put('randRate', 'No event is set to Random.');
+    if (P.lightsN < 0.5 && P.starCore < 0.005) put('lightFlash', 'There are no lights to flash.');
+    if (!audio.buf) put('kickSens audioPulse volume', 'Load a track first.');
+    const sig = Object.keys(why).sort().join(',');
+    if (sig === lastSig) return; lastSig = sig;
+    for (const k in rowsEl) { const r = rowsEl[k], m = why[k];
+      r.classList.toggle('is-moot', !!m);
+      if (m) r.title = 'No effect right now. ' + m; else r.removeAttribute('title'); }
+    panel.element.querySelectorAll('.ctl-sub').forEach(h => {
+      let n = 0, live = 0;
+      for (let e = h.nextElementSibling; e && !e.classList.contains('ctl-sub'); e = e.nextElementSibling) if (e.matches('.ctl-row[data-k]')) { n++; if (!e.classList.contains('is-moot')) live++; }
+      h.classList.toggle('is-empty', n > 0 && live === 0);
+    });
+    panel.element.querySelectorAll('.ctl-group').forEach(g => {
+      const rs = g.querySelectorAll('.ctl-row[data-k]'); let live = 0; rs.forEach(r => { if (!r.classList.contains('is-moot')) live++; });
+      g.classList.toggle('is-empty', rs.length > 0 && live === 0);
+    });
+  };
+})();
+{ /* Show all: brings the hidden controls back, greyed, with the reason on hover */
+  const head = panel.element.querySelector('.ctl-head'), keys = head && head.querySelector('.ctl-keys');
+  if (head) {
+    const b = document.createElement('button'); b.className = 'ctl-icon ctl-showall'; b.title = 'Show all controls, including those that can do nothing right now';
+    b.setAttribute('aria-label', 'Show all controls');
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    let on = false; try { on = localStorage.getItem('cross-nebula-showall') === '1'; } catch (e) {}
+    const set = v => { on = v; panel.element.classList.toggle('show-all', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); try { localStorage.setItem('cross-nebula-showall', on ? '1' : '0'); } catch (e) {} };
+    b.addEventListener('click', () => set(!on)); set(on);
+    head.insertBefore(b, keys || null);
+  }
+}
+
+/* ================================================================== audio
+   A track you load plays here; its bass drives kicks and a steady pulse. Nothing leaves the page. */
+function buildAudio(d){
+  d.innerHTML = '<div class="ctl-btns"><button type="button" id="aud-load">Load a track</button><button type="button" id="aud-play" disabled>Play</button></div>' +
+    '<div class="ctl-note" id="aud-note">Load an audio file from your device. Events set to Kick fire on its kicks.</div>';
+  const file = document.createElement('input'); file.type = 'file'; file.accept = 'audio/*'; file.className = 'ctl-vh'; file.id = 'aud-file'; d.appendChild(file);
+  const load = d.querySelector('#aud-load'), play = d.querySelector('#aud-play'), nt = d.querySelector('#aud-note');
+  audioUI = { play, nt };
+  load.addEventListener('click', () => file.click());
+  play.addEventListener('click', () => audio.playing ? audioStop() : audioPlay());
+  file.addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      if (!audio.ctx) { audio.ctx = new (window.AudioContext || window.webkitAudioContext)(); audio.gain = audio.ctx.createGain(); audio.an = audio.ctx.createAnalyser(); audio.an.fftSize = 1024; audio.an.smoothingTimeConstant = 0.2;
+        audio.gain.connect(audio.an); audio.an.connect(audio.ctx.destination); audio.data = new Uint8Array(audio.an.frequencyBinCount); }
+      nt.textContent = 'Reading ' + f.name + '…';
+      const ab = await f.arrayBuffer();
+      audio.buf = await audio.ctx.decodeAudioData(ab);
+      audio.name = f.name; audio.offset = 0; audioStop(); audioPlay();
+    } catch (err) { nt.textContent = 'That file could not be played. Try an MP3, WAV or M4A.'; }
+  });
+}
+function audioPlay(){
+  if (!audio.buf) return;
+  audio.ctx.resume();
+  const s = audio.ctx.createBufferSource(); s.buffer = audio.buf; s.loop = true; s.connect(audio.gain);
+  audio.gain.gain.value = P.volume;
+  audio.offset %= audio.buf.duration;
+  s.start(0, audio.offset); audio.startAt = audio.ctx.currentTime - audio.offset; audio.src = s; audio.playing = true;
+  if (audioUI) { audioUI.play.disabled = false; audioUI.play.textContent = 'Pause'; audioUI.nt.textContent = 'Playing ' + audio.name + ', on a loop.'; }
+}
+function audioStop(){
+  if (audio.src) { try { audio.src.stop(); } catch (e) {} audio.src.disconnect(); audio.src = null; audio.offset = audio.ctx.currentTime - audio.startAt; }
+  audio.playing = false;
+  if (audioUI && audio.buf) { audioUI.play.disabled = false; audioUI.play.textContent = 'Play'; audioUI.nt.textContent = audio.name + ' is paused.'; }
+}
+function audioTick(now){
+  audio.low = 0;
+  if (!audio.playing || !audio.an) return;
+  audio.an.getByteFrequencyData(audio.data);
+  let s = 0; for (let i = 1; i <= 5; i++) s += audio.data[i]; const low = s / (5 * 255);
+  audio.low = low;
+  const kickNow = low > audio.avg * (1 + P.kickSens) && low > 0.25 && now - audio.lastKick > 220;
+  audio.avg = audio.avg * 0.94 + low * 0.06;
+  if (kickNow) { audio.lastKick = now; kick(); }
+}
+
+/* ================================================================== events */
+const EVENTS = { burst: 'burstOn', rip: 'ripOn', spark: 'sparkOn', gather: 'gatherOn', jump: 'jumpOn', flash: 'flashOn' };
+const waves = [], rips = [];
+let sparkNow = false, gatherT0 = -99, flashT0 = -99, flashN = 0;
+const off = [0, 0, 0];
+function newFlow(){ off[0] += 37.1; off[1] -= 11.7; off[2] += 5.3; }
+function fireEvent(name){
+  if (name === 'burst') { waves.push({ t0: simT }); if (waves.length > 4) waves.shift(); }
+  else if (name === 'rip') { rips.push({ t0: simT }); if (rips.length > 4) rips.shift(); }
+  else if (name === 'spark') sparkNow = true;
+  else if (name === 'gather') gatherT0 = simT;
+  else if (name === 'jump') { const s = P.jumpSize * 3 + .2; off[0] += (Math.random() - .5) * s; off[1] += (Math.random() - .5) * s; off[2] += (Math.random() - .5) * s; }
+  else if (name === 'flash') { flashT0 = simT; flashN++; }
+}
+/* a kick fires every event set to Kick; with none set, it fires a burst, a ripple and a flash */
+function kick(){
+  const set = Object.keys(EVENTS).filter(n => P[EVENTS[n]] === 'kick');
+  (set.length ? set : ['burst', 'rip', 'flash']).forEach(fireEvent);
+}
+const lastDiv = {};
+function triggers(dt){
+  const beats = panel.beats();
+  for (const n in EVENTS) {
+    const t = P[EVENTS[n]];
+    if (t === 'rand') { if (Math.random() < P.randRate * dt) fireEvent(n); continue; }
+    const div = parseFloat(t);
+    if (!(div > 0)) { delete lastDiv[n]; continue; }
+    const idx = Math.floor(beats / div);
+    if (n in lastDiv && idx !== lastDiv[n]) fireEvent(n);
+    lastDiv[n] = idx;
+  }
+}
+
+/* ================================================================== floating lights */
+const darts = [0, 1, 2, 3].map(i => ({ from: [0, 0, 0], to: [0, 0, 0], t0: -10, dur: 1, rest: 0 }));
+function rnd3(r){ return [(Math.random() * 2 - 1) * r, (Math.random() * 2 - 1) * r * .7, (Math.random() * 2 - 1) * r * .5]; }
+function lightPos(i, n, t, c){
+  const R = P.lightRange, sp = P.lightSpeed;
+  if (P.lightMotion === 'orbit') {
+    const a = t * sp * (1 + i * .23) + i * 6.2832 / n, rr = R * (.6 + .4 * ((i + 1) / n));
+    return [c[0] + Math.cos(a) * rr, c[1] + Math.sin(a) * rr * .55, c[2] + Math.sin(a + i) * rr * .45];
+  }
+  if (P.lightMotion === 'dart') {
+    const d = darts[i];
+    if (t > d.t0 + d.dur + d.rest || t < d.t0) {
+      d.from = d.to.slice(); d.to = rnd3(R); d.t0 = t;
+      d.dur = .35 + .5 / Math.max(.1, sp); d.rest = P.dartRest * (.5 + Math.random());
+    }
+    const u = clamp((t - d.t0) / d.dur, 0, 1), e = 1 - Math.pow(1 - u, 3);
+    return [c[0] + d.from[0] + (d.to[0] - d.from[0]) * e, c[1] + d.from[1] + (d.to[1] - d.from[1]) * e, c[2] + d.from[2] + (d.to[2] - d.from[2]) * e];
+  }
+  const q = t * sp * .5;
+  return [c[0] + (vn(q, 11 + i * 3) * 2 - 1) * R, c[1] + (vn(q * .9, 12 + i * 3) * 2 - 1) * R * .7, c[2] + (vn(q * .8, 13 + i * 3) * 2 - 1) * R * .5];
+}
+
+/* ================================================================== buffers */
+let side = 0, nParticles = 0, sim = [], cur = 0;
+let simFmt = gl.RGBA32F;
+function allocSim(){
+  sim.forEach(s => { gl.deleteTexture(s.pos); gl.deleteTexture(s.vel); gl.deleteFramebuffer(s.fb); });
+  side = Math.max(16, Math.ceil(Math.sqrt(P.count * 1000)));
+  nParticles = side * side;
+  sim = [0, 1].map(() => {
+    const pos = mkTex(side, side, simFmt, gl.NEAREST), vel = mkTex(side, side, simFmt, gl.NEAREST);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pos, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, vel, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    return { pos, vel, fb };
+  });
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && simFmt === gl.RGBA32F) { simFmt = gl.RGBA16F; return allocSim(); }
+  simReset = true;
+}
+let W = 0, H = 0, acc = null, downs = [], ups = [], stk = [], coreT = null, raysT = null;
+function allocScreen(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(2, Math.round(innerWidth * dpr)); H = Math.max(2, Math.round(innerHeight * dpr));
+  canvas.width = W; canvas.height = H;
+  [acc, coreT, raysT, ...downs, ...ups, ...stk].forEach(freeTarget);
+  const aw = Math.max(8, Math.round(W * P.res)), ah = Math.max(8, Math.round(H * P.res));
+  acc = mkTarget(aw, ah);
+  downs = []; ups = [];
+  let w = aw, h = ah;
+  while (downs.length < 8 && Math.min(w, h) > 6) { w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); downs.push(mkTarget(w, h)); ups.push(mkTarget(w, h)); }
+  const s1 = downs[1] || downs[0];
+  stk = [0, 1, 2, 3, 4, 5].map(() => mkTarget(s1.w, s1.h));
+  coreT = mkTarget(downs[0].w, downs[0].h); raysT = mkTarget(downs[0].w, downs[0].h);
+}
+
+/* ================================================================== camera input */
+let yaw = 0, pitch = 0, dragging = false, lx = 0, ly = 0;
+const pointers = new Map(); let pinch0 = 0, dist0 = 0;
+canvas.addEventListener('pointerdown', e => { pointers.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); dragging = pointers.size === 1; lx = e.clientX; ly = e.clientY;
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); dist0 = panel.base('dist'); } });
+canvas.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch0 > 0) panel.set('dist', clamp(dist0 * pinch0 / Math.max(d, 1), 1.2, 8)); return; }
+  if (!dragging) return;
+  yaw -= (e.clientX - lx) * .005; pitch += (e.clientY - ly) * .005; pitch = clamp(pitch, -1.4, 1.4); lx = e.clientX; ly = e.clientY;
+});
+const endPtr = e => { pointers.delete(e.pointerId); dragging = false; };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('dblclick', () => { yaw = 0; pitch = 0; });
+canvas.addEventListener('wheel', e => { e.preventDefault(); panel.set('dist', clamp(panel.base('dist') * Math.exp(e.deltaY * .001), 1.2, 8)); }, { passive: false });
+addEventListener('resize', () => { clearTimeout(resTimer); resTimer = setTimeout(allocScreen, 120); });
+
+/* ================================================================== frame */
+let last = performance.now(), frame = 0, fpsAcc = 0, fpsN = 0, fpsT = 0, mootAt = 0, viewShift = 0, viewShiftY = 0, sheetH = 0, sheetAt = 0;
+let prevR = wallRot(0, 0), prevC = [0, 0, 0], prevShapeR = 0.6, spinA = 0, tumbleA = 0;
+const SHAPES = { none: 0, sphere: 1, box: 2, donut: 3 };
+const PLANES = { cross: [1, 1, 0], three: [1, 1, 1], h: [0, 1, 0], v: [1, 0, 0], lattice: [1, 1, 0], none: [0, 0, 0] };
+
+function render(now){
+  requestAnimationFrame(render);
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  panel.tick(paused ? 0 : dt);
+  fpsAcc += dt; fpsN++;
+  if (now - fpsT > 500) { if (!paused) panel.status(Math.round(fpsN / fpsAcc) + ' fps · ' + Math.round(nParticles / 1000) + 'k'); fpsAcc = 0; fpsN = 0; fpsT = now; }
+  if (now - mootAt > 250) { mootAt = now; MOOT(); }
+  const sdt = paused ? 0 : dt;
+  simT += sdt; frame++;
+  audioTick(now);
+  if (!paused) triggers(dt);
+  off[2] += sdt * P.evolve * .35;
+
+  /* --- walls this frame */
+  spinA += sdt * P.spin * Math.PI / 180; tumbleA += sdt * P.tumble * Math.PI / 180;
+  const R = wallRot(P.angle * Math.PI / 180 + spinA, tumbleA);
+  const C = [(vn(simT * P.driftSpeed, 1) * 2 - 1) * P.drift, (vn(simT * P.driftSpeed * .83, 2) * 2 - 1) * P.drift * .7, 0];
+  const shapeR = P.shapeR * (1 + P.breathe * Math.sin(simT * P.breatheRate * 6.2832));
+  const planes = PLANES[P.planes] || PLANES.cross;
+  const wallsOn = P.wmode !== 'fold';
+  const foldOn = P.wmode !== 'walls';
+  const shape = SHAPES[P.shape] || 0;
+  const setWalls = pr => pr.m3('uWR', R).m3('uWRp', prevR).f('uWC', ...C).f('uWCp', ...prevC).f('uPlanes', ...planes)
+    .f('uLattice', P.planes === 'lattice' ? P.lattice : 0).f('uExtent', P.extent).f('uShapeR', shapeR).f('uShapeRp', prevShapeR)
+    .f('uThick', P.thick).i('uShape', shape);
+
+  /* --- events this frame */
+  const waveU = new Float32Array(16), ripU = new Float32Array(16);
+  waves.forEach((w, i) => { const age = simT - w.t0, Rr = age * P.burstSpeed; if (Rr < 6) { waveU[i * 4] = Rr; waveU[i * 4 + 1] = P.burstWidth; waveU[i * 4 + 2] = P.burstAmt * 3 * Math.exp(-age * 1.2); } });
+  rips.forEach((w, i) => { const age = simT - w.t0, Rr = age * P.ripSpeed; if (Rr < 7) { ripU[i * 4] = Rr; ripU[i * 4 + 1] = P.ripWidth; ripU[i * 4 + 2] = P.ripAmt * Math.exp(-age * .7); } });
+  const ga = simT - gatherT0;
+  const gather = ga < P.gatherLen ? P.gatherAmt * 2 * Math.min(1, ga / .08) * (1 - clamp((ga - P.gatherLen * .4) / (P.gatherLen * .6), 0, 1)) : 0;
+  const flashEnv = Math.exp(-Math.max(0, simT - flashT0) / Math.max(.02, P.flashDecay));
+
+  /* --- simulate */
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(quadVAO);
+  if (sdt > 0 || simReset) {
+    const src = sim[cur], dst = sim[1 - cur];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, side, side);
+    prSim.use().tex('uPos', src.pos, 0).tex('uVel', src.vel, 1)
+      .f('uDt', Math.max(sdt, 1 / 60)).f('uT', simT).f('uScale', P.scale).f('uSpeed', P.speed).f('uDetail', P.detail)
+      .f('uPull', P.pull).f('uSpread', P.spread).f('uDepth', P.depth).f('uBornCross', (planes[0] + planes[1] + planes[2] + shape) > 0 ? P.bornWall : 0)
+      .f('uFold', foldOn ? P.fold : 0).f('uWalls', wallsOn ? 1 : 0).f('uLeak', P.leak)
+      .f('uBounce', P.bounce).f('uSlide', P.slide).f('uInertia', P.inertia).f('uLife', P.life)
+      .f('uReset', simReset ? 1 : 0).f('uFrame', frame % 10000).f('uOff', off[0], off[1], off[2])
+      .v4('uWave', waveU).f('uGather', gather)
+      .f('uSparkNow', sparkNow ? 1 : 0).f('uSparkFrac', P.sparkN).f('uSparkSpeed', P.sparkSpeed).f('uSparkLife', P.sparkLife).f('uSparkGrav', P.sparkGrav).f('uSparkDrag', P.sparkDrag);
+    setWalls(prSim);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    cur = 1 - cur; simReset = false; sparkNow = false;
+    prevR = R; prevC = C; prevShapeR = shapeR;
+  }
+
+  /* --- camera; on a wide screen the view centres in the space the panel leaves */
+  const swayT = simT * .15;
+  const cyaw = yaw + Math.sin(swayT) * .35 * P.sway, cpitch = pitch + P.tilt * Math.PI / 180 + Math.sin(swayT * .7 + 1) * .12 * P.sway;
+  const eye = [Math.sin(cyaw) * Math.cos(cpitch) * P.dist, Math.sin(cpitch) * P.dist, Math.cos(cyaw) * Math.cos(cpitch) * P.dist];
+  const fov = 40 * Math.PI / 180;
+  const open = panel.isOpen(), wide = innerWidth >= 820;
+  if (now - sheetAt > 300) { sheetAt = now; sheetH = open && !wide ? panel.element.getBoundingClientRect().height : 0; }
+  const want = open && wide ? -184 * 2 / innerWidth : 0, wantY = open && !wide ? Math.min(.6, sheetH / innerHeight) : 0;   // centre in the space the panel leaves
+  viewShift += (want - viewShift) * Math.min(1, dt * 6); viewShiftY += (wantY - viewShiftY) * Math.min(1, dt * 6);
+  const proj = perspective(fov, W / H, .05, 50); proj[8] -= viewShift; proj[9] -= viewShiftY;
+  const vp = mul(proj, lookAt(eye, [0, 0, 0], [0, 1, 0]));
+
+  /* --- lights: the star and the floating lights */
+  const nL = Math.round(P.lightsN);
+  const LU = new Float32Array(20), LCU = new Float32Array(15), coreU = new Float32Array(20), coreCU = new Float32Array(15);
+  const starC = hex2lin(P.starC), la = hex2lin(P.l1), lb = hex2lin(P.l2);
+  const lflash = k => 1 + P.lightFlash * Math.exp(-Math.max(0, simT - flashT0 - k * .06) / Math.max(.02, P.flashDecay)) * (flashT0 > -50 ? 1 : 0);
+  const pxPerUnit = acc.h * .5 / Math.tan(fov / 2);
+  const putCore = (i, pos, size, col, amt) => { const s = project(vp, pos); if (!s || amt <= 0) return; coreU[i * 4] = s[0] * acc.w; coreU[i * 4 + 1] = s[1] * acc.h; coreU[i * 4 + 2] = Math.max(1, size * pxPerUnit / s[2]);
+    coreCU[i * 3] = col[0] * amt; coreCU[i * 3 + 1] = col[1] * amt; coreCU[i * 3 + 2] = col[2] * amt; };
+  const sf = lflash(0);
+  LU.set([C[0], C[1], C[2], P.starLight > 0 ? P.starReach : 0], 0); LCU.set(starC.map(v => v * P.starLight * sf), 0);
+  putCore(0, C, P.starSize, starC, P.starCore * 6 * sf);
+  for (let i = 0; i < nL; i++) {
+    const pos = lightPos(i, nL, simT, C), col = i % 2 ? lb : la, fl = lflash(i + 1);
+    LU.set([pos[0], pos[1], pos[2], P.lightReach], (i + 1) * 4); LCU.set(col.map(v => v * P.lightInt * fl), (i + 1) * 3);
+    putCore(i + 1, pos, .02, col, P.lightCore * 3 * fl);
+  }
+
+  /* --- particles into the float buffer */
+  const pulse = 1 + P.audioPulse * Math.max(0, audio.low - audio.avg * .8) * 3;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, acc.fb); gl.viewport(0, 0, acc.w, acc.h);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.bindVertexArray(ptsVAO);
+  const brightK = P.bright * 0.6 * (acc.w * acc.h) / nParticles * pulse;
+  prPts.use().tex('uPos', sim[cur].pos, 0).tex('uVel', sim[cur].vel, 1).i('uSide', side).m4('uVP', vp).f('uRes', acc.w, acc.h)
+    .f('uSize', P.size).f('uPx', acc.h * .0045 / Math.tan(fov / 2)).f('uBright', brightK)
+    .f('uColVar', P.colVar).f('uColSpace', P.colSpace).f('uColDrift', P.colDrift).f('uT', simT).f('uHot', P.hot).f('uSpeed', P.speed)
+    .f('uWallGlow', (planes[0] + planes[1] + planes[2] + shape) > 0 ? P.wallGlow : 0)
+    .f('uSmear', P.smear).f('uSmearMax', P.smearMax * P.res).f('uSplit', P.split * P.res).f('uSplitSoft', P.splitSoft)
+    .f('uAmbient', P.ambient).f('uSparkBright', P.sparkBright).f('uSparkC', ...hex2lin(P.sparkC))
+    .f('uC0', ...hex2lin(P.c0)).f('uC1', ...hex2lin(P.c1)).f('uC2', ...hex2lin(P.c2)).f('uC3', ...hex2lin(P.c3))
+    .v4('uL', LU).v3('uLC', LCU).v4('uRip', ripU);
+  setWalls(prPts);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nParticles);
+
+  /* --- glowing cores, into the image and (wider) into the ray source */
+  gl.bindVertexArray(quadVAO);
+  prCores.use().v4('uCore', coreU).v3('uCoreC', coreCU).f('uScaleR', 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.BLEND);
+  if (P.rays > 0) {
+    const sc = coreT.w / acc.w, cs = new Float32Array(20); cs[0] = coreU[0] * sc; cs[1] = coreU[1] * sc; cs[2] = coreU[2] * sc;   // only the star throws rays
+    gl.bindFramebuffer(gl.FRAMEBUFFER, coreT.fb); gl.viewport(0, 0, coreT.w, coreT.h); gl.clear(gl.COLOR_BUFFER_BIT);
+    prCores.use().v4('uCore', cs).v3('uCoreC', coreCU).f('uScaleR', P.raysSrc);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* --- haze: blur chain down then up */
+  prDown.use();
+  for (let i = 0; i < downs.length; i++) {
+    const s = i === 0 ? acc : downs[i - 1], d = downs[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, d.fb); gl.viewport(0, 0, d.w, d.h);
+    prDown.tex('uSrc', s.tex, 0).f('uTx', 1 / s.w, 1 / s.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  const L = downs.length;
+  const wts = []; let norm = 0;
+  for (let i = 0; i < L; i++) { const c = P.hazeSize * (L - 1), s = .4 + P.soft * 2.6; wts[i] = Math.exp(-((i - c) * (i - c)) / (2 * s * s)); norm += wts[i]; }
+  prUp.use();
+  for (let i = L - 2; i >= 0; i--) {
+    const small = i === L - 2 ? downs[L - 1] : ups[i + 1], d = ups[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, d.fb); gl.viewport(0, 0, d.w, d.h);
+    prUp.tex('uSmall', small.tex, 0).tex('uCur', downs[i].tex, 1).f('uTx', 1 / small.w, 1 / small.h).f('uW', wts[i]).f('uR', i === L - 2 ? wts[L - 1] : 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  const bloomSrc = L > 1 ? ups[0] : downs[0];
+
+  /* --- exposure, flicker and flash */
+  const flick = 1 + P.flicker * ((vn(simT * P.flickerSpeed, 5) * 2 - 1) * .8 + (vn(simT * P.flickerSpeed * 3.1, 9) * 2 - 1) * .4);
+  const expo = P.exposure * Math.max(.05, flick) * (1 + P.flashAmt * flashEnv * (flashT0 > -50 ? 1 : 0));
+  const washC = hex2lin(flashN % 2 ? P.strobeB : P.strobeA).map(v => v * P.strobeTint * flashEnv * .25 * (flashT0 > -50 ? 1 : 0));
+
+  /* --- light rays from the star */
+  const starS = project(vp, C) || [.5, .5, 1];
+  if (P.rays > 0) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, raysT.fb); gl.viewport(0, 0, raysT.w, raysT.h);
+    prRays.use().tex('uCore', coreT.tex, 0).tex('uDen', downs[0].tex, 1).f('uStar', starS[0], starS[1])
+      .f('uLen', P.raysLen).f('uDecay', P.raysDecay).f('uBlock', P.raysBlock * expo).f('uThr', P.raysThresh / expo).f('uHazeK', P.raysHaze).f('uAspect', W / H);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* --- streaks along the wall directions */
+  if (P.streak > 0) {
+    const sSrc = downs[1] || downs[0], sw = stk[0].w, sh = stk[0].h;
+    const ang = P.angle * Math.PI / 180 + spinA;
+    const dx = [Math.cos(ang) / sw, Math.sin(ang) / sh], dy = [-Math.sin(ang) / sw, Math.cos(ang) / sh];
+    const pass = (src, dst, step, first) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, dst.w, dst.h);
+      prStreak.use().tex('uSrc', src.tex, 0).f('uStep', step[0], step[1]).f('uThresh', P.streakThresh / expo).i('uFirst', first ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const l1 = P.streakLen, l2 = 4.5 * P.streakLen, l3 = 20 * P.streakLen;
+    pass(sSrc, stk[0], [dx[0] * l1, dx[1] * l1], true); pass(stk[0], stk[1], [dx[0] * l2, dx[1] * l2], false); pass(stk[1], stk[5], [dx[0] * l3, dx[1] * l3], false);
+    pass(sSrc, stk[2], [dy[0] * l1, dy[1] * l1], true); pass(stk[2], stk[3], [dy[0] * l2, dy[1] * l2], false); pass(stk[3], stk[1], [dy[0] * l3, dy[1] * l3], false);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, stk[4].fb); gl.viewport(0, 0, stk[4].w, stk[4].h);
+    prAdd.use().tex('uA', stk[5].tex, 0).tex('uB', stk[1].tex, 1); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* --- composite to screen */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  prComp.use().tex('uAcc', acc.tex, 0).tex('uBloom', bloomSrc.tex, 1).tex('uStreak', stk[4].tex, 2).tex('uRays', raysT.tex, 3)
+    .f('uSharp', P.sharp).f('uBloomK', P.bloom / norm).f('uStreakK', P.streak > 0 ? P.streak * 2.5 : 0).f('uRaysK', P.rays > 0 ? P.rays * 3 : 0)
+    .f('uExposure', expo).f('uCA', P.ca).f('uGrain', P.grain).f('uVig', P.vignette).f('uT', simT).f('uAspect', W / H)
+    .f('uBg', ...hex2lin(P.bg)).f('uWash', ...washC);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+allocSim(); allocScreen();
+requestAnimationFrame(t => { last = t; render(t); });
+})();
+</script>
+</body>
+</html>

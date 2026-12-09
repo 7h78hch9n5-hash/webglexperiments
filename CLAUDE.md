@@ -421,6 +421,18 @@ The README explains the project for humans; this file is the working context.
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
   background), composited by FS_GGO (now with uO opacity). Hits TY.n like Grid lines; no chain: drawn first, new look each 4 beats.
+- `experiments/cross-nebula/` (2026-12-09, from the owner's artifact https://claude.ai/artifact/6FznrUGrycKjWVxBb2Pbhy, fetched byte for
+  byte with the artifact tool's read_file `paths`): WebGL2 smoke particles (GPU sim in float textures) held by a cross of walls, a star,
+  rays, haze, flares. Draws in the sandbox (SwiftShader), so it can be checked and thumbnailed there. v1 = the original with its early
+  inline kit. Working copy on the shared kit (not saved as v2 yet: the owner tries the preview first): chain + grid + chainQuiet; bar
+  pads Burst B / Ripple R / Sparks S / Gather G / Noise jump J / Flash F / Kick K / New flow N / Reseed X (ACTS; also events + reactions,
+  fireEvent calls panel.trigger, a hit's strength scales burst, ripple, gather, flash). Its own "Fires" choices per event stay (Off / Kick /
+  beat divisions / Random); Kick = the kit's snd-kick (panel.trigger is wrapped on the page; with no event set to Kick a kick fires burst +
+  ripple + flash, as the original did). Its own Audio group is gone (kit Sound tab; Pulse with the bass reads Confluence.sound.level('bass')).
+  Camera: new rows yaw (Turn) and tilt are what dragging changes (turn()), camera option orbit/zoom/get/go, own Camera tab.
+  "What cannot matter right now" (MOOT, is-moot rows hidden) kept as on Tunnel; its Show all eye sits in the panel's top right
+  (.qs-top .qs-chips, re-placed by placeShowAll). Tunnel's own Show all button is still in the hidden .ctl-head, so it can't be seen there.
+  Checked in Chrome (sandbox): keys, pads, presets, drag/wheel/camera mode, beat firing, a 1 s MP4; sound hits only with a made-up beat.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

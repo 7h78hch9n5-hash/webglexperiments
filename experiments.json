@@ -1,5 +1,24 @@
 [
   {
+    "slug": "cross-nebula",
+    "title": "Cross Nebula",
+    "date": "2026-12-09",
+    "tags": [
+      "particles",
+      "smoke",
+      "light",
+      "webgl2"
+    ],
+    "description": "Smoke held by a cross of invisible walls and lit from a star at the crossing: haze, rays, flares, and events on the beat.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "word-field",
     "title": "Word Field",
     "date": "2026-12-08",

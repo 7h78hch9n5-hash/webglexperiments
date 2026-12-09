@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cross Nebula</title>
+<meta name="description" content="Smoke held by a cross of invisible walls and lit from a star at the crossing: haze, rays, flares, and events on the beat.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  /* one look, deliberately: a dark stage for light */
+  :root { --stage: #0b0910; --msg: #e9e3f4; color-scheme: dark; }
+  html { height: 100%; }
+  html, body { margin: 0; height: 100%; background: var(--stage); color: var(--msg); overflow: hidden; }
+  #c { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #c:active { cursor: grabbing; }
+  .error { position: fixed; inset: 0; z-index: 20; display: none; place-items: center; padding-block: 24px; box-sizing: border-box;
+           padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+           color: var(--msg); background: rgba(0,0,0,.72); text-align: center; font: 15px/1.5 -apple-system, system-ui, sans-serif; text-wrap: balance; }
+  /* controls that can do nothing right now are hidden; Show all brings them back, greyed */
+  .ctl-row.is-moot > * { opacity: .34; transition: opacity .2s; }
+  .ctl-row.is-moot:hover > * { opacity: .6; }
+  .ctl-row.is-moot > .ctl-tip { opacity: 1; }
+  .ctl-panel:not(.show-all) .ctl-row.is-moot { display: none; }
+  .ctl-panel:not(.show-all) .ctl-sub.is-empty { display: none; }
+  .ctl-panel:not(.show-all) .ctl-group.is-empty { display: none; }
+  .ctl-panel.qs .qs-top .ctl-showall[aria-pressed="true"] { color: var(--th-ink); background: color-mix(in srgb, var(--th-ink) 12%, transparent); }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A nebula of glowing smoke held by walls of light. Drag to turn it, scroll or pinch to zoom."></canvas>
+<div class="error" id="error" role="alert"></div>
+<script src="../../kit/confluence.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const fail = msg => { const e = $('error'); e.textContent = msg; e.style.display = 'grid'; };
+
+/* ================================================================== GL setup */
+const canvas = $('c');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+if (!gl) { fail('Cross Nebula needs WebGL 2, which this browser or device does not offer.'); return; }
+if (!gl.getExtension('EXT_color_buffer_float')) { fail('Cross Nebula needs floating-point render targets (EXT_color_buffer_float), which this device does not offer.'); return; }
+
+/* ================================================================== shaders */
+const VS_QUAD = `#version 300 es
+layout(location=0) in vec2 a; out vec2 vUv;
+void main(){ vUv = a*.5+.5; gl_Position = vec4(a,0.,1.); }`;
+
+const NOISE = `
+vec3 mod289(vec3 x){return x-floor(x*(1./289.))*289.;}
+vec4 mod289(vec4 x){return x-floor(x*(1./289.))*289.;}
+vec4 permute(vec4 x){return mod289(((x*34.)+10.)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-.85373472095314*r;}
+float snoise(vec3 v, out vec3 gradient){
+  const vec2 C=vec2(1./6.,1./3.); const vec4 D=vec4(0.,.5,1.,2.);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+  i=mod289(i);
+  vec4 p=permute(permute(permute(i.z+vec4(0.,i1.z,i2.z,1.))+i.y+vec4(0.,i1.y,i2.y,1.))+i.x+vec4(0.,i1.x,i2.x,1.));
+  float n_=.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.*floor(p*ns.z*ns.z);
+  vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+  vec4 s0=floor(b0)*2.+1.; vec4 s1=floor(b1)*2.+1.; vec4 sh=-step(h,vec4(0.));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+  p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
+  vec4 m=max(.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.);
+  vec4 m2=m*m; vec4 m4=m2*m2;
+  vec4 pdotx=vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3));
+  vec4 temp=m2*m*pdotx;
+  gradient=-8.*(temp.x*x0+temp.y*x1+temp.z*x2+temp.w*x3);
+  gradient+=m4.x*p0+m4.y*p1+m4.z*p2+m4.w*p3;
+  gradient*=105.;
+  return 105.*dot(m4,pdotx);
+}`;
+
+const HASH = `
+float h1(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec3 h3(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot(p3,p3.yxz+33.33); return fract((p3.xxy+p3.yzz)*p3.zyx); }`;
+
+/* The walls live in their own frame: a rotation and a centre (this frame and the last, so moving walls sweep the smoke).
+   Planes are the cross (x and y), an optional third plane (z), repeated every uLattice when that is above 0.
+   A closed shape (sphere, box or donut) can be added as one more wall. */
+const WALL = `
+uniform mat3 uWR, uWRp;
+uniform vec3 uWC, uWCp, uPlanes;
+uniform float uLattice, uExtent, uShapeR, uShapeRp, uThick;
+uniform int uShape;
+vec3 toL(vec3 p, mat3 R, vec3 c){ return (p-c)*R; }
+float sdShape(vec3 q, float r){
+  if(uShape==1) return length(q)-r;
+  if(uShape==2){ vec3 d=abs(q)-vec3(r*.8); return length(max(d,0.))+min(max(d.x,max(d.y,d.z)),0.); }
+  if(uShape==3){ vec2 t=vec2(length(q.xy)-r, q.z); return length(t)-r*.3; }
+  return 1e5;
+}
+vec3 gradShape(vec3 q, float r){
+  const vec2 e=vec2(.002,0.);
+  return normalize(vec3(sdShape(q+e.xyy,r)-sdShape(q-e.xyy,r), sdShape(q+e.yxy,r)-sdShape(q-e.yxy,r), sdShape(q+e.yyx,r)-sdShape(q-e.yyx,r))+1e-7);
+}
+float planeD(float x, float a, float b){
+  if(max(abs(a),abs(b))>=uExtent) return 1e5;
+  return uLattice>0. ? abs(x-uLattice*floor(x/uLattice+.5)) : abs(x);
+}
+float wallDist(vec3 q){
+  float d=1e5;
+  if(uPlanes.x>.5) d=min(d,planeD(q.x,q.y,q.z));
+  if(uPlanes.y>.5) d=min(d,planeD(q.y,q.x,q.z));
+  if(uPlanes.z>.5) d=min(d,planeD(q.z,q.x,q.y));
+  if(uShape>0) d=min(d,abs(sdShape(q,uShapeR)));
+  return d;
+}`;
+
+/* Simulation: position (xyz, life) and velocity (xyz, seed). Life 0..1 is smoke; 2..3 is a spark. */
+const FS_SIM = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uPos, uVel;
+uniform float uDt, uT, uScale, uSpeed, uDetail, uPull, uSpread, uDepth, uBornCross;
+uniform float uFold, uWalls, uLeak, uBounce, uSlide, uInertia, uLife, uReset, uFrame;
+uniform vec3 uOff;
+uniform vec4 uWave[4];
+uniform float uGather;
+uniform float uSparkNow, uSparkFrac, uSparkSpeed, uSparkLife, uSparkGrav, uSparkDrag;
+layout(location=0) out vec4 oPos;
+layout(location=1) out vec4 oVel;
+${NOISE}
+${HASH}
+${WALL}
+
+vec3 field(vec3 p){
+  vec3 q = toL(p, uWR, uWC);
+  vec3 fv = uPlanes*uFold;                       // fold the noise across each active plane
+  vec3 qf = mix(q, abs(q), fv), dq = mix(vec3(1.), sign(q), fv);
+  vec3 A=vec3(0.), B=vec3(0.), g; float amp=1., f=uScale;
+  for(int o=0;o<3;o++){
+    float w = clamp(uDetail-float(o), 0., 1.);
+    if(w<=0.) break;
+    snoise(qf*f + uOff, g);                               A += g*f*amp*w;
+    snoise(qf*f + uOff + vec3(31.41,-17.73,11.9), g);   B += g*f*amp*w;
+    amp*=.5; f*=2.03;
+  }
+  A = uWR*(A*dq); B = uWR*(B*dq);
+  return cross(A,B) / (40.*uScale*uScale);
+}
+
+vec3 spawn(vec2 s){
+  vec3 r = h3(s*917.3 + vec2(uFrame*.0137, uFrame*.0071));
+  float u = r.x*2.-1., th = r.y*6.2831853, rad = pow(r.z, 1./3.)*uSpread;
+  float sq = sqrt(max(0.,1.-u*u));
+  vec3 q = vec3(sq*cos(th), sq*sin(th), u*uDepth)*rad;
+  vec3 r2 = h3(s*311.7 + uFrame*.031);
+  if(r2.x < uBornCross){
+    float np = uPlanes.x+uPlanes.y+uPlanes.z;
+    if(np > .5){
+      float pick = floor(r2.y*np), k = 0.;
+      float off = (r2.z-.5)*uThick*2.;
+      if(uPlanes.x>.5){ if(pick==k) q.x = uLattice>0. ? uLattice*floor(q.x/uLattice+.5)+off : off; k++; }
+      if(uPlanes.y>.5){ if(pick==k) q.y = uLattice>0. ? uLattice*floor(q.y/uLattice+.5)+off : off; k++; }
+      if(uPlanes.z>.5){ if(pick==k) q.z = uLattice>0. ? uLattice*floor(q.z/uLattice+.5)+off : off; }
+    } else if(uShape>0){
+      q = q*uShapeR/max(uSpread,.05);
+      for(int i=0;i<3;i++) q -= gradShape(q,uShapeR)*sdShape(q,uShapeR);
+    }
+  }
+  return uWC + uWR*q;
+}
+
+float cellOf(float x){ return uLattice>0. ? floor(x/uLattice) : (x>=0.?0.:-1.); }
+void axisWall(inout float x, inout float vx, inout float va, inout float vb, float x0, float a, float b, float rnd, float rnd2){
+  if(max(abs(a),abs(b))>=uExtent) return;
+  float c0 = cellOf(x0), c1 = cellOf(x);
+  if(c0==c1 || rnd<uLeak) return;
+  float lo, hi;
+  if(uLattice>0.){ lo=c0*uLattice; hi=lo+uLattice; } else { lo = c0>=0. ? 0. : -1e5; hi = c0>=0. ? 1e5 : 0.; }
+  x = c1>c0 ? hi-uThick*rnd2-1e-5 : lo+uThick*rnd2+1e-5;
+  vx = -vx*uBounce;
+  float s = 1.+uSlide*uDt*8.; va*=s; vb*=s;
+}
+
+void main(){
+  vec4 P = texture(uPos, vUv), V = texture(uVel, vUv);
+  vec3 p = P.xyz, v = V.xyz; float life = P.w, seed = V.w;
+  if(uReset > .5 || life <= 0.){
+    float s = uReset > .5 ? h1(vUv*523.1) : 1.;
+    oPos = vec4(spawn(vUv), s);
+    oVel = vec4(0., 0., 0., h1(vUv*97.3 + .5));
+    return;
+  }
+  // sparks: thrown from the star, falling and fading, untouched by the smoke
+  if(life > 1.5){
+    v.y -= uSparkGrav*uDt; v *= exp(-uSparkDrag*uDt);
+    life -= uDt/max(uSparkLife,.05);
+    oPos = vec4(p + v*uDt, life < 2. ? 0. : life); oVel = vec4(v, seed); return;
+  }
+  if(uSparkNow > .5 && seed < uSparkFrac){
+    vec3 r = h3(vUv*71.3 + fract(uT*.37)*13.);
+    float u = r.x*2.-1., th = r.y*6.2831853, sq = sqrt(1.-u*u);
+    vec3 d = vec3(sq*cos(th), sq*sin(th), u);
+    oPos = vec4(uWC + d*.02, 3.); oVel = vec4(d*uSparkSpeed*(.35+.9*r.z), seed); return;
+  }
+
+  vec3 f = field(p)*uSpeed;
+  vec3 rel = p - uWC;
+  f += -rel*uPull*vec3(1.,1.,1.6);
+  float d = length(rel); vec3 dir = rel/max(d,1e-4);
+  for(int i=0;i<4;i++){ if(uWave[i].z != 0.){ float x=(d-uWave[i].x)/uWave[i].y; f += dir*uWave[i].z*exp(-x*x); } }
+  f += -rel*uGather;
+  float k = 1.-exp(-uDt/max(uInertia, .001));
+  v = mix(v, f, k);
+  vec3 np = p + v*uDt;
+
+  if(uWalls > .5){
+    vec3 lp = toL(p, uWRp, uWCp), ln = toL(np, uWR, uWC), lv = v*uWR;
+    float rnd = h1(vUv*131.7 + fract(uT*.731)), rnd2 = h1(vUv*71.9 + fract(uT*1.37));
+    if(uPlanes.x>.5) axisWall(ln.x, lv.x, lv.y, lv.z, lp.x, ln.y, ln.z, rnd, rnd2);
+    if(uPlanes.y>.5) axisWall(ln.y, lv.y, lv.x, lv.z, lp.y, ln.x, ln.z, rnd, rnd2);
+    if(uPlanes.z>.5) axisWall(ln.z, lv.z, lv.x, lv.y, lp.z, ln.x, ln.y, rnd, rnd2);
+    if(uShape>0){
+      float s0 = sdShape(lp, uShapeRp), s1 = sdShape(ln, uShapeR);
+      if(sign(s0) != sign(s1) && rnd >= uLeak){
+        vec3 n = gradShape(ln, uShapeR);
+        ln -= n*(s1 - sign(s0)*(uThick*rnd2 + 1e-4));
+        lv -= n*dot(lv,n)*(1.+uBounce);
+        lv *= 1.+uSlide*uDt*8.;
+      }
+    }
+    np = uWR*ln + uWC; v = uWR*lv;
+  }
+
+  life -= uDt/(uLife*(.55+.9*seed));
+  if(length(np-uWC) > 5.) life = 0.;
+  oPos = vec4(np, life);
+  oVel = vec4(v, seed);
+}`;
+
+/* Particles: one thin quad each, stretched along its screen motion (smear) and split into red, green and blue
+   along that motion (motion split). The light from the star and the floating lights is worked out here too. */
+const VS_PTS = `#version 300 es
+precision highp float;
+uniform sampler2D uPos, uVel;
+uniform int uSide;
+uniform mat4 uVP;
+uniform vec2 uRes;
+uniform float uSize, uPx, uBright, uColVar, uColSpace, uColDrift, uT, uHot, uSpeed, uWallGlow;
+uniform float uSmear, uSmearMax, uSplit, uSplitSoft, uAmbient, uSparkBright;
+uniform vec3 uC0, uC1, uC2, uC3, uSparkC;
+uniform vec4 uL[5]; uniform vec3 uLC[5];
+uniform vec4 uRip[4];
+out vec3 vCol; out vec2 vQ;
+flat out float vLen, vR, vSp;
+${WALL}
+vec3 pal(float t){
+  t = fract(t)*4.; float f = smoothstep(0.,1.,fract(t)); int i = int(t);
+  vec3 a = i==0?uC0: i==1?uC1: i==2?uC2: uC3;
+  vec3 b = i==0?uC1: i==1?uC2: i==2?uC3: uC0;
+  return mix(a,b,f);
+}
+void main(){
+  int id = gl_InstanceID;
+  ivec2 c = ivec2(id % uSide, id / uSide);
+  vec4 P = texelFetch(uPos, c, 0), V = texelFetch(uVel, c, 0);
+  vec4 ca = uVP*vec4(P.xyz, 1.);
+  if(ca.w < .05 || P.w <= 0.){ gl_Position = vec4(2.,2.,2.,1.); vCol = vec3(0.); vQ = vec2(0.); vLen = 0.; vR = 1.; vSp = 0.; return; }
+  vec2 A = (ca.xy/ca.w*.5+.5)*uRes;
+  vec4 cb = uVP*vec4(P.xyz + V.xyz*.02, 1.);
+  vec2 vs = ((cb.xy/max(cb.w,.05)*.5+.5)*uRes - A)/.02;              // pixels per second on screen
+  float spd = length(vs);
+  vec2 dir = spd > 1e-3 ? vs/spd : vec2(1.,0.), nrm = vec2(-dir.y, dir.x);
+  bool spark = P.w > 1.5;
+  float raw = uSize*uPx/ca.w*.5*(spark ? .6 : 1.);
+  float r = max(raw, .75);
+  float L = min(spd*uSmear, uSmearMax);
+  float spn = spd/uRes.y;
+  float lo = mix(.8, 0., uSplitSoft), hi = lo + mix(.25, 1.6, uSplitSoft);
+  float sp = uSplit*smoothstep(lo, hi, spn);
+  // corners in the motion frame: x runs back from the head (0) along the trail (L)
+  int k = gl_VertexID;
+  float pad = r*1.3 + sp;
+  vec2 q = vec2((k & 1) == 1 ? L + pad : -pad, (k & 2) == 2 ? r*1.3 : -r*1.3);
+  vec2 px = A - dir*q.x + nrm*q.y;
+  gl_Position = vec4(px/uRes*2.-1., 0., 1.);
+  vQ = q; vLen = L; vR = r; vSp = sp;
+
+  float area = 3.14159*r*r/3.5 + L*r*.9474;                                   // the same light at any size or smear
+  float energy = min(1., (raw*raw)/(r*r)) * .494/area;
+  vec3 col;
+  if(spark){
+    col = uSparkC*uSparkBright*clamp(P.w-2., 0., 1.)*8.;
+  } else {
+    float fade = smoothstep(0., .18, P.w)*smoothstep(1., .85, P.w);
+    col = pal(V.w*uColVar + dot(P.xyz, vec3(.23,.31,.17))*uColSpace + uT*uColDrift);
+    float sv = length(V.xyz)/max(uSpeed, .05);
+    col = mix(col, vec3(1., .94, .97)*1.3, clamp(smoothstep(.6, 2.2, sv)*uHot, 0., 1.));
+    vec3 lit = vec3(uAmbient);
+    for(int i=0;i<5;i++){ if(uL[i].w > 0.){ float d = length(P.xyz-uL[i].xyz)/uL[i].w; lit += uLC[i]/(1.+d*d*4.); } }
+    col *= lit;
+    vec3 lq = toL(P.xyz, uWR, uWC);
+    float near = exp(-wallDist(lq)/max(uThick*2.5 + .006, .006));
+    float rip = 0., rl = length(lq);
+    for(int i=0;i<4;i++){ if(uRip[i].z > 0.){ float x = (rl-uRip[i].x)/uRip[i].y; rip += uRip[i].z*exp(-x*x); } }
+    col *= 1. + (uWallGlow + rip*4.)*near + rip*.25;
+    col *= fade;
+  }
+  vCol = col*uBright*energy;
+}`;
+const FS_PTS = `#version 300 es
+precision highp float;
+in vec3 vCol; in vec2 vQ; flat in float vLen, vR, vSp;
+out vec4 o;
+float seg(vec2 q){ float x = clamp(q.x, 0., vLen); vec2 d = vec2(q.x-x, q.y); return dot(d,d); }
+void main(){
+  float k = 3.5/(vR*vR);
+  vec3 m = vSp > .05 ? vec3(exp(-seg(vQ+vec2(vSp,0.))*k), exp(-seg(vQ)*k), exp(-seg(vQ-vec2(vSp,0.))*k)) : vec3(exp(-seg(vQ)*k));
+  o = vec4(vCol*m, 1.);
+}`;
+
+/* Glowing cores of the star and the floating lights, added straight into the image */
+const FS_CORES = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform vec4 uCore[5]; uniform vec3 uCoreC[5]; uniform float uScaleR;
+void main(){ vec3 c = vec3(0.);
+  for(int i=0;i<5;i++){ if(uCore[i].z > 0.){ float d = length(gl_FragCoord.xy-uCore[i].xy)/(uCore[i].z*uScaleR); c += uCoreC[i]*(exp(-d*d*3.) + .06*exp(-d*.9)); } }
+  o = vec4(c, 1.); }`;
+
+/* Light rays: everything bright is smeared outward from the star, and smoke in front of the source cuts shadows */
+const FS_RAYS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uCore, uDen; uniform vec2 uStar; uniform float uLen, uDecay, uBlock, uThr, uHazeK, uAspect;
+vec3 src(vec2 uv){ vec3 d = texture(uDen,uv).rgb; float den = max(d.r,max(d.g,d.b));
+  return texture(uCore,uv).rgb*exp(-den*uBlock) + max(d-vec3(uThr),0.)*uHazeK; }
+void main(){
+  vec2 dl = (vUv-uStar)*uLen/48.; vec2 c = vUv; float ill = 1.; vec3 acc = vec3(0.);
+  for(int i=0;i<48;i++){ c -= dl; acc += src(c)*ill; ill *= uDecay; }
+  o = vec4(acc/48., 1.); }`;
+
+const FS_DOWN = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSrc; uniform vec2 uTx;
+void main(){ vec2 h = uTx*.5;
+  vec3 s = texture(uSrc,vUv).rgb*4. + texture(uSrc,vUv-h).rgb + texture(uSrc,vUv+h).rgb + texture(uSrc,vUv+vec2(h.x,-h.y)).rgb + texture(uSrc,vUv-vec2(h.x,-h.y)).rgb;
+  o = vec4(s/8., 1.); }`;
+const FS_UP = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSmall, uCur; uniform vec2 uTx; uniform float uR, uW;
+void main(){ vec2 h = uTx;
+  vec3 s = texture(uSmall,vUv+vec2(-h.x*2.,0.)).rgb + texture(uSmall,vUv+vec2(h.x*2.,0.)).rgb + texture(uSmall,vUv+vec2(0.,h.y*2.)).rgb + texture(uSmall,vUv+vec2(0.,-h.y*2.)).rgb
+         + (texture(uSmall,vUv+vec2(-h.x,h.y)).rgb + texture(uSmall,vUv+vec2(h.x,h.y)).rgb + texture(uSmall,vUv+vec2(h.x,-h.y)).rgb + texture(uSmall,vUv+vec2(-h.x,-h.y)).rgb)*2.;
+  o = vec4(texture(uCur,vUv).rgb*uW + uR*s/12., 1.); }`;
+const FS_STREAK = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSrc; uniform vec2 uStep; uniform float uThresh; uniform int uFirst;
+vec3 s(vec2 uv){ vec3 c = texture(uSrc,uv).rgb; if(uFirst==1){ float l = max(c.r,max(c.g,c.b)); c *= max(l-uThresh,0.)/max(l,1e-5);} return c; }
+void main(){ vec3 acc = vec3(0.); float ws = 0.;
+  for(int i=-10;i<=10;i++){ float w = exp(-abs(float(i))/3.5); acc += s(vUv+uStep*float(i))*w; ws += w; }
+  o = vec4(acc/ws, 1.); }`;
+const FS_ADD = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA, uB;
+void main(){ o = vec4(texture(uA,vUv).rgb + texture(uB,vUv).rgb, 1.); }`;
+
+const FS_COMP = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o;
+uniform sampler2D uAcc, uBloom, uStreak, uRays;
+uniform float uSharp, uBloomK, uStreakK, uRaysK, uExposure, uCA, uGrain, uVig, uT, uAspect;
+uniform vec3 uBg, uWash;
+${HASH}
+vec3 scene(vec2 uv){ return texture(uAcc,uv).rgb*uSharp + texture(uBloom,uv).rgb*uBloomK + texture(uStreak,uv).rgb*uStreakK + texture(uRays,uv).rgb*uRaysK; }
+void main(){
+  vec2 c = vUv-.5;
+  float k = uCA*.012;
+  vec3 col;
+  col.r = scene(.5 + c*(1.+k)).r;
+  col.g = scene(vUv).g;
+  col.b = scene(.5 + c*(1.-k)).b;
+  col = (col + uBg + uWash)*uExposure;
+  col = 1.-exp(-col);
+  float v = length(c*vec2(uAspect,1.)/max(uAspect,1.));
+  col *= mix(1., smoothstep(.95, .2, v), uVig);
+  col = pow(col, vec3(1./2.2));
+  col += (h1(gl_FragCoord.xy + fract(uT*7.13)*97.)-.5)*uGrain*.03;
+  o = vec4(col, 1.);
+}`;
+
+function compile(type, src){
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const loc = {};
+  const u = n => (n in loc) ? loc[n] : (loc[n] = gl.getUniformLocation(p, n));
+  return {
+    use(){ gl.useProgram(p); return this; },
+    f(n, ...v){ const l = u(n); if(l) gl['uniform'+v.length+'f'](l, ...v); return this; },
+    i(n, v){ const l = u(n); if(l) gl.uniform1i(l, v); return this; },
+    v4(n, arr){ const l = u(n); if(l) gl.uniform4fv(l, arr); return this; },
+    v3(n, arr){ const l = u(n); if(l) gl.uniform3fv(l, arr); return this; },
+    m3(n, m){ const l = u(n); if(l) gl.uniformMatrix3fv(l, false, m); return this; },
+    m4(n, m){ const l = u(n); if(l) gl.uniformMatrix4fv(l, false, m); return this; },
+    tex(n, t, unit){ gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D, t); return this.i(n, unit); }
+  };
+}
+
+let prSim, prPts, prCores, prRays, prDown, prUp, prStreak, prAdd, prComp;
+try {
+  prSim = program(VS_QUAD, FS_SIM); prPts = program(VS_PTS, FS_PTS); prCores = program(VS_QUAD, FS_CORES); prRays = program(VS_QUAD, FS_RAYS);
+  prDown = program(VS_QUAD, FS_DOWN); prUp = program(VS_QUAD, FS_UP);
+  prStreak = program(VS_QUAD, FS_STREAK); prAdd = program(VS_QUAD, FS_ADD); prComp = program(VS_QUAD, FS_COMP);
+} catch(e){ console.error(e); fail('The shaders failed to compile on this device. Details are in the browser console.'); return; }
+
+const quadVAO = gl.createVertexArray();
+gl.bindVertexArray(quadVAO);
+const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+const ptsVAO = gl.createVertexArray();
+
+function mkTex(w, h, ifmt, filter){
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, ifmt, w, h);
+  return t;
+}
+function mkTarget(w, h){
+  const tex = mkTex(w, h, gl.RGBA16F, gl.LINEAR), fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h };
+}
+function freeTarget(t){ if(!t) return; gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+
+/* ================================================================== math */
+function perspective(fovy, aspect, near, far){
+  const f = 1/Math.tan(fovy/2), nf = 1/(near-far);
+  return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+}
+function lookAt(e, t, up){
+  let zx=e[0]-t[0], zy=e[1]-t[1], zz=e[2]-t[2]; let l=Math.hypot(zx,zy,zz); zx/=l; zy/=l; zz/=l;
+  let xx=up[1]*zz-up[2]*zy, xy=up[2]*zx-up[0]*zz, xz=up[0]*zy-up[1]*zx; l=Math.hypot(xx,xy,xz); xx/=l; xy/=l; xz/=l;
+  const yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+  return new Float32Array([xx,yx,zx,0, xy,yy,zy,0, xz,yz,zz,0, -(xx*e[0]+xy*e[1]+xz*e[2]), -(yx*e[0]+yy*e[1]+yz*e[2]), -(zx*e[0]+zy*e[1]+zz*e[2]), 1]);
+}
+function mul(a, b){ const o = new Float32Array(16); for(let i=0;i<4;i++) for(let j=0;j<4;j++){ let s=0; for(let k=0;k<4;k++) s += a[k*4+j]*b[i*4+k]; o[i*4+j]=s; } return o; }
+function project(m, p){ const x = m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12], y = m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13], w = m[3]*p[0]+m[7]*p[1]+m[11]*p[2]+m[15]; return w > .05 ? [x/w*.5+.5, y/w*.5+.5, w] : null; }
+// rotation local -> world: tumble about y, then spin about z (column-major mat3)
+function wallRot(spin, tumble){
+  const cs = Math.cos(spin), ss = Math.sin(spin), ct = Math.cos(tumble), st = Math.sin(tumble);
+  // Ry * Rz
+  return new Float32Array([ct*cs, ss, -st*cs,  -ct*ss, cs, st*ss,  st, 0, ct]);
+}
+const hex2lin = h => { const n = parseInt(h.slice(1), 16); return [(n>>16)&255, (n>>8)&255, n&255].map(v => Math.pow(v/255, 2.2)); };
+const vn = (x, s=0) => { const i = Math.floor(x), f = x-i, r = n => { const v = Math.sin((n+s*57.31)*127.1)*43758.5453; return v-Math.floor(v); }; const u = f*f*(3-2*f); return r(i)*(1-u) + r(i+1)*u; };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ================================================================== panel */
+const f2 = v => v.toFixed(2), pct = v => Math.round(v * 100) + '%', times = v => v.toFixed(2) + '×', deg = v => Math.round(v) + '°';
+const offOr = f => v => (Math.abs(v) < 0.005 ? 'off' : f(v));
+const int = v => String(Math.round(v)), secs = v => v.toFixed(2) + ' s', px = v => v.toFixed(1) + ' px', perS = v => (Math.abs(v) < .005 ? 'off' : Math.round(v) + '°/s');
+const kfmt = v => Math.round(v) + 'k';
+const sl = (k, label, min, max, step, value, format, tip, extra) => Object.assign({ k, label, min, max, step, value, format, tip }, extra);
+const ch = (k, label, value, options, tip) => ({ k, type: 'chips', label, value, options, tip });
+const sub = text => ({ type: 'sub', text });
+const note = text => ({ type: 'note', text });
+const TRIG = [['off', 'Off'], ['kick', 'Kick'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar'], ['8', '2 bars'], ['rand', 'Random']];
+const TRIG_TIP = 'When it fires by itself. Kick follows the bass hits of the track in the Sound tab (or K). Beat divisions follow the tempo in Tempo & LFOs. Random uses the rate in When events fire. Its key always fires it.';
+
+const TABS = [
+ { id: 'smoke', name: 'Smoke', groups: [
+  { name: 'Particles', rows: [
+    sl('count', 'Count', 16, 1024, 8, 300, kfmt, 'Total particles, in thousands. Lower this first if the frame rate drops.', { lfo: false }),
+    sl('size', 'Size', 0.3, 8, 0.05, 1.6, f2, 'Bigger particles look softer. Total light stays the same.'),
+    sl('bright', 'Brightness', 0, 4, 0.01, 0.6, f2),
+    sl('life', 'Life', 0.5, 20, 0.1, 3.5, secs, 'How long a particle lives before it fades and is reborn.'),
+    sl('spread', 'Source size', 0.05, 2.5, 0.01, 0.3, f2, 'Radius of the region around the star where particles are born. Small sources make wispy smoke; large ones fill the frame.'),
+    sl('depth', 'Depth', 0, 1, 0.01, 0.45, pct, 'How deep the source is toward the camera. 0 makes it a flat sheet.'),
+    sl('bornWall', 'Born on the walls', 0, 1, 0.01, 0.02, pct, 'Share of new particles born directly on the walls.'),
+  ]},
+  { name: 'Turbulence', rows: [
+    sl('speed', 'Speed', 0, 3, 0.01, 1, times),
+    sl('scale', 'Swirl size', 0.2, 4, 0.01, 1.1, f2, 'Low values make big slow swirls; high values make fine curls.'),
+    sl('evolve', 'Evolve', 0, 4, 0.01, 0.7, f2, 'How fast the swirls themselves change shape.'),
+    sl('detail', 'Detail', 1, 3, 0.01, 2, f2, 'Adds finer layers of noise on top of the main swirls.'),
+    sl('inertia', 'Inertia', 0, 1, 0.01, 0.12, secs, 'How long particles take to follow a change in the flow. Bursts last longer with more inertia.'),
+    sl('pull', 'Pull to the star', 0, 2, 0.01, 0.3, f2, 'Keeps the smoke gathered around the crossing point.'),
+  ]},
+ ]},
+ { id: 'walls', name: 'Walls', groups: [
+  { name: 'Planes', rows: [
+    ch('planes', 'Planes', 'cross', [['cross', 'Cross'], ['three', 'Three planes'], ['h', 'Horizontal'], ['v', 'Vertical'], ['lattice', 'Lattice'], ['none', 'None']],
+       'Flat walls the noise cannot cross. Three planes adds one facing the camera, which you see when you orbit. Lattice repeats the cross as a grid.'),
+    sl('lattice', 'Lattice spacing', 0.15, 2, 0.01, 0.6, f2),
+    sl('extent', 'Wall length', 0.1, 6, 0.01, 6, f2, 'How far the planes reach from the crossing point.'),
+  ]},
+  { name: 'Shape wall', rows: [
+    ch('shape', 'Shape', 'none', [['none', 'None'], ['sphere', 'Sphere'], ['box', 'Box'], ['donut', 'Donut']],
+       'A closed wall around the star. Smoke piles up on both sides of it, so it shows as a glowing shell.'),
+    sl('shapeR', 'Shape size', 0.1, 2, 0.01, 0.6, f2),
+    sl('breathe', 'Breathe', 0, 0.8, 0.01, 0, offOr(pct), 'The shape grows and shrinks, pushing the smoke as it moves.'),
+    sl('breatheRate', 'Breathe rate', 0.02, 2, 0.01, 0.25, v => v.toFixed(2) + ' Hz'),
+  ]},
+  { name: 'How walls act', rows: [
+    ch('wmode', 'Act', 'walls', [['walls', 'Block'], ['fold', 'Fold'], ['both', 'Both']],
+       'Block: particles cannot pass, so they pile up on the wall. Fold: the noise is mirrored across the planes, so the flow tears into a seam.'),
+    sl('fold', 'Fold strength', 0, 1, 0.01, 1, pct),
+    sl('leak', 'Leak through', 0, 1, 0.01, 0.1, pct, 'Chance a particle passes through a wall instead of stopping.'),
+    sl('bounce', 'Bounce', 0, 1, 0.01, 0, pct),
+    sl('slide', 'Slide along', 0, 3, 0.01, 0.8, f2, 'Speeds particles up along a wall once they hit it, which stretches the lines.'),
+    sl('thick', 'Thickness', 0, 0.08, 0.001, 0.004, v => v.toFixed(3)),
+    sl('wallGlow', 'Glow on the walls', 0, 3, 0.01, 0.15, f2, 'Brightens particles close to a wall.'),
+  ]},
+  { name: 'Wall motion', rows: [
+    sl('angle', 'Rotation', -180, 180, 0.5, 0, deg),
+    sl('spin', 'Spin', -90, 90, 0.5, 0, perS, 'Turns the walls in the picture plane. Moving walls sweep the smoke along with them.'),
+    sl('tumble', 'Tumble', -90, 90, 0.5, 0, perS, 'Turns the walls around the vertical axis, so the sheets swing toward the camera.'),
+    sl('drift', 'Drift', 0, 0.8, 0.01, 0.18, offOr(f2), 'How far the crossing point wanders.'),
+    sl('driftSpeed', 'Drift speed', 0, 2, 0.01, 0.25, f2),
+  ]},
+ ]},
+ { id: 'light', name: 'Light', groups: [
+  { name: 'Star', rows: [
+    sl('starCore', 'Core', 0, 4, 0.01, 0.6, offOr(f2), 'Brightness of the star itself, the glowing point where the walls cross.'),
+    sl('starSize', 'Core size', 0.005, 0.2, 0.001, 0.03, v => v.toFixed(3)),
+    sl('starLight', 'Lights the smoke', 0, 6, 0.01, 1.2, offOr(f2), 'Smoke near the star is lit by it, so the cloud glows from inside.'),
+    sl('starReach', 'Reach', 0.05, 3, 0.01, 0.6, f2, 'How far the star’s light carries into the smoke.'),
+    sl('ambient', 'Self glow', 0, 2, 0.01, 0.55, f2, 'How much the smoke glows on its own, away from any light.'),
+    { type: 'color', colors: [{ k: 'starC', label: 'Star', value: '#fff1f6' }] },
+  ]},
+  { name: 'Light rays', rows: [
+    sl('rays', 'Rays', 0, 4, 0.01, 0.8, offOr(f2), 'Beams fanning out from the star through the smoke.'),
+    sl('raysLen', 'Length', 0.1, 1.5, 0.01, 0.75, f2),
+    sl('raysDecay', 'Falloff', 0.85, 1, 0.001, 0.965, v => v.toFixed(3), 'How quickly a ray fades with distance. Higher reaches further.'),
+    sl('raysBlock', 'Smoke shadows', 0, 6, 0.01, 1.5, f2, 'Smoke in front of the light blocks it, cutting dark shadows into the rays.'),
+    sl('raysSrc', 'Source size', 0.5, 12, 0.1, 4, times, 'How big the glowing area is that throws the rays.'),
+    sl('raysHaze', 'Rays from bright smoke', 0, 2, 0.01, 0.3, f2, 'Bright smoke throws rays of its own, not only the star.'),
+    sl('raysThresh', 'Bright smoke threshold', 0, 2, 0.01, 0.4, f2),
+  ]},
+  { name: 'Floating lights', rows: [
+    sl('lightsN', 'Lights', 0, 4, 1, 0, v => (v < .5 ? 'none' : int(v)), 'Lights drifting through the smoke, each tinting the area around it.', { lfo: false }),
+    sl('lightInt', 'Brightness', 0, 6, 0.01, 1.5, f2),
+    sl('lightReach', 'Reach', 0.05, 2, 0.01, 0.4, f2),
+    sl('lightCore', 'Visible core', 0, 3, 0.01, 0.6, offOr(f2)),
+    ch('lightMotion', 'Motion', 'drift', [['drift', 'Drift'], ['orbit', 'Orbit'], ['dart', 'Dart']], 'Drift wanders slowly; Orbit circles the star; Dart shoots to a new spot, eases in, hovers, then goes again.'),
+    sl('lightSpeed', 'Speed', 0, 3, 0.01, 0.4, times),
+    sl('lightRange', 'Range', 0.1, 2, 0.01, 0.8, f2, 'How far from the star the lights travel.'),
+    sl('dartRest', 'Rest', 0, 4, 0.01, 0.8, secs, 'How long a darting light hovers before it moves again.'),
+    { type: 'color', colors: [{ k: 'l1', label: 'Light A', value: '#ff6fb1' }, { k: 'l2', label: 'Light B', value: '#6fa8ff' }] },
+  ]},
+  { name: 'Haze', rows: [
+    sl('hazeSize', 'Haze size', 0, 1, 0.01, 0.4, pct, 'How wide the glow around the smoke is. High values give the hazy nebula look.'),
+    sl('soft', 'Haze spread', 0, 1, 0.01, 0.5, pct, 'Mixes several glow sizes together instead of one.'),
+    sl('bloom', 'Haze amount', 0, 4, 0.01, 1.4, f2),
+    sl('sharp', 'Sharp particles', 0, 2, 0.01, 0.05, f2, 'Mixes the crisp particles back in on top of the haze.'),
+    sl('exposure', 'Exposure', 0.1, 5, 0.01, 0.9, f2),
+  ]},
+  { name: 'Flare', rows: [
+    sl('streak', 'Streaks', 0, 3, 0.01, 0.35, offOr(f2), 'Stretches the brightest spots into a star along the walls.'),
+    sl('streakLen', 'Streak length', 0.2, 3, 0.01, 1, times),
+    sl('streakThresh', 'Streak threshold', 0, 3, 0.01, 1.5, f2, 'Only light brighter than this is stretched.'),
+  ]},
+ ]},
+ { id: 'events', name: 'Events', groups: [
+  { name: 'When events fire', rows: [
+    note('Each event fires on its key or pad, on the beat, on a bass hit of the track in the Sound tab (Kick), or at random. Set the tempo in Tempo & LFOs below, or tap it.'),
+    sl('randRate', 'Random rate', 0.05, 4, 0.01, 0.5, v => v.toFixed(2) + '/s', 'How often events set to Random fire, on average.'),
+    sl('audioPulse', 'Pulse with the bass', 0, 3, 0.01, 0.6, offOr(f2), 'The smoke brightens with the bass of the track in the Sound tab, all the time, not only on kicks.'),
+  ]},
+  { name: 'Burst (B)', rows: [
+    ch('burstOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('burstAmt', 'Strength', 0, 6, 0.01, 2, f2, 'A pressure wave from the star that blows the smoke outward; the walls and the pull bring it back.'),
+    sl('burstSpeed', 'Wave speed', 0.2, 6, 0.01, 2.2, f2),
+    sl('burstWidth', 'Wave width', 0.05, 1, 0.01, 0.25, f2),
+  ]},
+  { name: 'Ripple (R)', rows: [
+    ch('ripOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('ripAmt', 'Strength', 0, 4, 0.01, 1.5, f2, 'A bright pulse that runs out along the walls from the star.'),
+    sl('ripSpeed', 'Speed', 0.2, 6, 0.01, 1.6, f2),
+    sl('ripWidth', 'Width', 0.02, 0.6, 0.01, 0.12, f2),
+  ]},
+  { name: 'Sparks (S)', rows: [
+    ch('sparkOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('sparkN', 'Amount', 0, 0.1, 0.001, 0.015, pct, 'Share of particles thrown off the star as sparks each time.'),
+    sl('sparkSpeed', 'Speed', 0.2, 8, 0.01, 2.5, f2),
+    sl('sparkLife', 'Life', 0.1, 4, 0.01, 0.9, secs),
+    sl('sparkGrav', 'Gravity', -3, 6, 0.01, 1.2, f2),
+    sl('sparkDrag', 'Drag', 0, 6, 0.01, 1.2, f2),
+    sl('sparkBright', 'Brightness', 0, 4, 0.01, 1, f2),
+    { type: 'color', colors: [{ k: 'sparkC', label: 'Sparks', value: '#ffd9b8' }] },
+  ]},
+  { name: 'Gather (G)', rows: [
+    ch('gatherOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('gatherAmt', 'Collapse or spread', -3, 3, 0.01, 1.5, f2, 'Positive draws the smoke into the star for a moment; negative throws it apart.'),
+    sl('gatherLen', 'Length', 0.1, 3, 0.01, 0.6, secs),
+  ]},
+  { name: 'Noise jump (J)', rows: [
+    ch('jumpOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('jumpSize', 'Jump size', 0, 2, 0.01, 0.5, f2, 'Shifts the whole noise field at once, so the shapes snap into new ones.'),
+  ]},
+  { name: 'Flash & strobe (F)', rows: [
+    ch('flashOn', 'Fires', 'off', TRIG, TRIG_TIP),
+    sl('flashAmt', 'Flash', 0, 3, 0.01, 0.8, f2, 'A bright hit on the whole picture.'),
+    sl('flashDecay', 'Flash length', 0.02, 1, 0.01, 0.12, secs),
+    sl('strobeTint', 'Colour wash', 0, 1, 0.01, 0.3, offOr(pct), 'Each flash washes the picture in colour, alternating between the two below.'),
+    sl('lightFlash', 'Lights flash', 0, 4, 0.01, 1, offOr(f2), 'The floating lights and the star flare up with each flash, one after another.'),
+    { type: 'color', colors: [{ k: 'strobeA', label: 'Wash A', value: '#ff3d8b' }, { k: 'strobeB', label: 'Wash B', value: '#3d7bff' }] },
+    sub('Flicker'),
+    sl('flicker', 'Flicker', 0, 1, 0.01, 0.15, offOr(pct), 'A restless unsteady brightness, running all the time.'),
+    sl('flickerSpeed', 'Flicker speed', 0.5, 20, 0.1, 6, v => v.toFixed(1) + ' Hz'),
+  ]},
+ ]},
+ { id: 'look', name: 'Look', groups: [
+  { name: 'Colour', rows: [
+    { type: 'color', colors: [{ k: 'c0', label: 'Violet', value: '#8a6cff' }, { k: 'c1', label: 'Pink', value: '#ff8fc7' }, { k: 'c2', label: 'Peach', value: '#ffb48a' }, { k: 'c3', label: 'Ice', value: '#8fb8ff' }] },
+    sl('colVar', 'Per-particle variety', 0, 2, 0.01, 0.15, f2),
+    sl('colSpace', 'Colour by position', 0, 2, 0.01, 0.9, f2, 'Lets colour change across the cloud, so regions take on different hues.'),
+    sl('colDrift', 'Colour drift', 0, 0.5, 0.005, 0.05, f2, 'Cycles the palette slowly over time.'),
+    sl('hot', 'Fast particles glow white', 0, 2, 0.01, 0.5, f2),
+    { type: 'color', colors: [{ k: 'bg', label: 'Ground', value: '#0b0910' }] },
+  ]},
+  { name: 'Motion smear', rows: [
+    sl('smear', 'Smear', 0, 0.3, 0.001, 0, offOr(secs), 'Particles stretch into streaks along their motion on screen: the trail covers this much time. It shows in the crisp particles, so raise Sharp particles (Light → Haze) to see more of it.'),
+    sl('smearMax', 'Longest smear', 4, 300, 1, 80, v => Math.round(v) + ' px', 'Caps the length of a streak, so the fastest particles don’t become long lines.'),
+  ]},
+  { name: 'Motion split', rows: [
+    sl('split', 'Motion split', 0, 12, 0.05, 0, offOr(px), 'Moving particles split into red, green and blue along their motion. It shows in the crisp particles, so raise Sharp particles (Light → Haze) to see more of it.'),
+    sl('splitSoft', 'Split softness', 0, 1, 0.01, 0.5, pct, 'At 0 only the fastest particles split, sharply; at 100% everything moving carries a soft fringe.'),
+  ]},
+  { name: 'Finish', rows: [
+    sl('ca', 'Lens fringing', 0, 4, 0.01, 1, f2, 'Splits red and blue apart toward the edges, like a lens.'),
+    sl('grain', 'Grain', 0, 3, 0.01, 0.6, f2),
+    sl('vignette', 'Vignette', 0, 1, 0.01, 0.6, pct),
+    sl('res', 'Render scale', 0.25, 1, 0.05, 0.5, pct, 'Resolution of the smoke buffer. Half is plenty because the haze is blurred anyway.', { lfo: false }),
+  ]},
+ ]},
+ { id: 'camera', name: 'Camera', groups: [
+  { name: 'Camera', rows: [
+    sl('yaw', 'Turn', -180, 180, 0.5, 0, deg, 'Turns the camera around the star. Dragging the picture does the same.'),
+    sl('dist', 'Distance', 1.2, 8, 0.01, 3.8, f2),
+    sl('tilt', 'Tilt', -80, 80, 0.5, 0, deg, 'Tilt the camera to see that the lines are sheets seen edge-on.'),
+    sl('sway', 'Auto sway', 0, 1, 0.01, 0.25, pct),
+  ]},
+ ]},
+];
+
+const PRESETS = [
+  { name: 'Nebula cross', desc: 'The starting look: smoke held by a cross of walls, lit from the star.', values: {} },
+  { name: 'Restless', desc: 'Fast turbulence, noise jumps on the beat and flicker, close to the pace of the reference clip.',
+    values: { speed: 1.7, evolve: 2.2, jumpOn: '1', jumpSize: 0.6, flicker: 0.35, flickerSpeed: 11, inertia: 0.06, drift: 0.3, driftSpeed: 0.8, split: 2.5, splitSoft: 0.6, sharp: 0.35 } },
+  { name: 'Bright lines', desc: 'More smoke caught on the walls, longer slides and a stronger flare.',
+    values: { wallGlow: 0.8, bornWall: 0.15, leak: 0.02, slide: 1.6, streak: 0.8, ripOn: '2', ripAmt: 1.2 } },
+  { name: 'Lattice', desc: 'The cross repeated as a grid of light.',
+    values: { planes: 'lattice', lattice: 0.5, spread: 0.9, wallGlow: 1.4, bornWall: 0.35, pull: 0.12, streak: 0.1, rays: 0.4, leak: 0.03 } },
+  { name: 'Glass orb', desc: 'A sphere wall around the star with a single horizontal plane through it.',
+    values: { planes: 'h', shape: 'sphere', shapeR: 0.55, breathe: 0.12, breatheRate: 0.2, wallGlow: 0.6, bornWall: 0.1, spread: 0.45, rays: 1.2 } },
+  { name: 'Halo', desc: 'A donut wall facing the camera, tumbling slowly.',
+    values: { planes: 'none', shape: 'donut', shapeR: 0.7, tumble: 10, wallGlow: 1.5, bornWall: 0.35, spread: 0.5, pull: 0.1, streak: 0.15, leak: 0.03 } },
+  { name: 'Three planes', desc: 'A third wall facing the camera, with the view tilted so all three sheets show.',
+    values: { planes: 'three', tilt: 28, sway: 0.6, wallGlow: 0.5, bornWall: 0.08, depth: 0.9 } },
+  { name: 'Lit from within', desc: 'Three floating lights tint the smoke from inside; the star throws long rays.',
+    values: { lightsN: 3, lightInt: 2, lightReach: 0.45, lightMotion: 'dart', lightSpeed: 0.6, ambient: 0.3, starLight: 2, rays: 1.6, raysBlock: 2.5, colSpace: 0.4 } },
+  { name: 'Club', desc: 'Bursts and flashes on the beat, sparks every bar, strobing lights and motion split.',
+    values: { burstOn: '1', burstAmt: 2.5, flashOn: '1', flashAmt: 1, strobeTint: 0.4, sparkOn: '4', sparkN: 0.02, ripOn: '2',
+              lightsN: 2, lightMotion: 'orbit', lightSpeed: 1.2, lightFlash: 2, split: 3, splitSoft: 0.4, smear: 0.04, inertia: 0.3, sharp: 0.4 } },
+  { name: 'Silk', desc: 'Close up, with crisp particles drawn as long smooth streaks.',
+    values: { dist: 2.7, sharp: 0.75, smear: 0.09, speed: 1.4, split: 1.5, splitSoft: 0.8, hazeSize: 0.3 } },
+  { name: 'Calm haze', desc: 'Slow, soft and wide, with gentle rays.',
+    values: { speed: 0.5, evolve: 0.3, hazeSize: 0.6, soft: 0.75, bloom: 1.8, streak: 0.3, flicker: 0, drift: 0.1, driftSpeed: 0.1, rays: 1.2 } },
+  { name: 'Spinning cross', desc: 'The walls turn and sweep the smoke around with them.',
+    values: { spin: 18, wallGlow: 0.5, slide: 1.2, smear: 0.05, streak: 0.5 } },
+];
+
+let simReset = true, paused = false, simT = 0, reallocTimer = 0, resTimer = 0, bassAvg = 0;
+function togglePause(){ paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+const wrapDeg = d => ((d + 180) % 360 + 360) % 360 - 180;
+function resetCamera(){ panel.set('yaw', 0); panel.set('tilt', 0); }
+function reseed(){ simReset = true; }
+
+/* The events: [name, key, its group in the panel]. A pad, a key, the beat, a trigger or a sound hit fires one;
+   s is how strong the hit is (0..1; 1 unless a sound hit or a trigger says otherwise). */
+const ACTS = { burst: ['Burst', 'B', 'Burst (B)'], rip: ['Ripple', 'R', 'Ripple (R)'], spark: ['Sparks', 'S', 'Sparks (S)'],
+               gather: ['Gather', 'G', 'Gather (G)'], jump: ['Noise jump', 'J', 'Noise jump (J)'], flash: ['Flash', 'F', 'Flash & strobe (F)'] };
+const str = s => (typeof s === 'number' && isFinite(s) ? s : 1);
+const fire = n => (a, s) => fireEvent(n, str(s));
+const doKick = (a, s) => kick(str(s));
+
+const TINTS = { smoke: '#a3d2e3', walls: '#c4b5ea', light: '#f0d88e', events: '#f0a8a0', look: '#e6b3c6', camera: '#abb9e6' };
+const panel = Confluence.createPanel({
+  grid: true,                       // the kit adds the Grid repeater (its own tab, and Grid on the bar)
+  chain: true, chainQuiet: true,    // the kit adds the effect chain (Layers, Rhythm and the glitch tabs), switched off at first: the smoke shows clean
+  quiet: { hero: ['count', 'speed', 'scale', 'rays', 'bloom', 'exposure', 'angle', 'yaw', 'tilt', 'dist'], value: ['count'], line: ['angle', 'yaw'],
+           tint: gid => TINTS[gid.split('/')[0]] || null },
+  title: 'Cross Nebula', storageKey: 'cross-nebula-2', tempo: 120, presets: PRESETS, tabs: TABS, lfoTab: 'events',
+  keep: ['count', 'res', 'dist', 'yaw'],
+  shortcuts: Object.assign({ ' ': { label: 'Pause / play', run: togglePause } },
+    ...Object.keys(ACTS).map(n => ({ [ACTS[n][1].toLowerCase()]: { label: ACTS[n][0], run: fire(n) } })),
+    { k: { label: 'Kick', run: doKick }, n: { label: 'New flow', run: () => newFlow() }, x: { label: 'Reseed', run: reseed } }),
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+        ...Object.keys(ACTS).map(n => ({ id: n, label: ACTS[n][0], run: fire(n), key: ACTS[n][1], group: ACTS[n][2] })),
+        { id: 'kick', label: 'Kick', run: doKick, key: 'K', group: 'When events fire' }, '|',
+        { id: 'flow', label: 'New flow', run: () => newFlow(), key: 'N', group: 'Turbulence' }, { id: 'reseed', label: 'Reseed', run: reseed, key: 'X', group: 'Particles' },
+        { label: 'Reset camera', run: resetCamera, camera: true }],
+  events: Object.keys(ACTS).map(n => [n, ACTS[n][0]]),
+  reactions: [...Object.keys(ACTS).map(n => [n, ACTS[n][0], fire(n)]), ['kick', 'Kick', doKick], ['flow', 'New flow', () => newFlow()], ['reseed', 'Reseed', reseed]],
+  isPaused: () => paused,
+  /* camera mode (the cube on the rail, or hold Ctrl): drag turns, the wheel or a pinch zooms; the camera always looks at the middle */
+  camera: {
+    canvas: '#c', tab: 'camera',
+    orbit(dx, dy) { turn(dx, dy); },
+    zoom(f) { panel.set('dist', clamp(panel.base('dist') / f, 1.2, 8)); },
+    get: () => ({ yaw: panel.base('yaw'), tilt: panel.base('tilt'), dist: panel.base('dist') }),
+    go(view) { ['yaw', 'tilt', 'dist'].forEach(k => { if (k in view) panel.set(k, view[k]); }); },
+  },
+  onChange: (k) => {
+    if (k === 'count') { clearTimeout(reallocTimer); reallocTimer = setTimeout(allocSim, 250); }
+    if (k === 'res') { clearTimeout(resTimer); resTimer = setTimeout(allocScreen, 120); }
+  },
+});
+const P = panel.values;
+function turn(dx, dy){ panel.set('yaw', wrapDeg(panel.base('yaw') - dx * .29)); panel.set('tilt', clamp(panel.base('tilt') + dy * .29, -80, 80)); }
+/* a bass hit of the track in the Sound tab is a kick (the kit sends its hits through panel.trigger, with their strength) */
+{ const send = panel.trigger; panel.trigger = (ev, s) => { if (ev === 'snd-kick' && !paused) kick(str(s)); return send(ev, s); }; }
+
+/* ------------------------------------------------ what cannot matter right now
+   A control that cannot change the picture in the present state is hidden (or greyed with Show all),
+   and says why when the pointer rests on it. It still works: setting it now prepares it for later. */
+const MOOT = (() => {
+  const rowsEl = {}; panel.element.querySelectorAll('.ctl-row[data-k]').forEach(r => { rowsEl[r.dataset.k] = r; });
+  let lastSig = '';
+  const K = s => s.split(' ');
+  return () => {
+    const why = {}, put = (keys, m) => K(keys).forEach(k => { if (!(k in why)) why[k] = m; });
+    const planesOn = P.planes !== 'none', shapeOn = P.shape !== 'none', anyWall = planesOn || shapeOn;
+    if (!anyWall) put('wmode fold leak bounce slide thick wallGlow angle spin tumble bornWall', 'There are no walls: pick Planes or a Shape.');
+    if (P.planes !== 'lattice') put('lattice', 'Only for the Lattice.');
+    if (!planesOn) put('extent', 'There are no planes.');
+    if (!shapeOn) put('shapeR breathe breatheRate', 'There is no shape wall.');
+    if (P.breathe < 0.005) put('breatheRate', 'Breathe is off.');
+    if (P.wmode === 'walls') put('fold', 'Only when walls Fold (How walls act).');
+    if (P.wmode === 'fold') put('leak bounce slide thick', 'Only when walls Block (How walls act).');
+    if (!planesOn) put('fold', 'Folding works on planes only.');
+    if (P.drift < 0.005) put('driftSpeed', 'Drift is off.');
+    if (P.rays < 0.005) put('raysLen raysDecay raysBlock raysSrc raysHaze raysThresh', 'Rays are off.');
+    if (P.raysHaze < 0.005) put('raysThresh', 'Rays from bright smoke are off.');
+    if (P.lightsN < 0.5) put('lightInt lightReach lightCore lightMotion lightSpeed lightRange dartRest l1 l2', 'There are no floating lights.');
+    if (P.lightMotion !== 'dart') put('dartRest', 'Only when lights Dart.');
+    if (P.starLight < 0.005) put('starReach', 'The star does not light the smoke.');
+    if (P.streak < 0.005) put('streakLen streakThresh', 'Streaks are off.');
+    if (P.flicker < 0.005) put('flickerSpeed', 'Flicker is off.');
+    if (P.smear < 0.0005) put('smearMax', 'Smear is off.');
+    if (P.split < 0.05) put('splitSoft', 'Motion split is off.');
+    const usesRand = ['burstOn', 'ripOn', 'sparkOn', 'gatherOn', 'jumpOn', 'flashOn'].some(k => P[k] === 'rand');
+    if (!usesRand) put('randRate', 'No event is set to Random.');
+    if (P.lightsN < 0.5 && P.starCore < 0.005) put('lightFlash', 'There are no lights to flash.');
+    const sig = Object.keys(why).sort().join(',');
+    if (sig === lastSig) return; lastSig = sig;
+    for (const k in rowsEl) { const r = rowsEl[k], m = why[k];
+      r.classList.toggle('is-moot', !!m);
+      if (m) r.title = 'No effect right now. ' + m; else r.removeAttribute('title'); }
+    panel.element.querySelectorAll('.ctl-sub').forEach(h => {
+      let n = 0, live = 0;
+      for (let e = h.nextElementSibling; e && !e.classList.contains('ctl-sub'); e = e.nextElementSibling) if (e.matches('.ctl-row[data-k]')) { n++; if (!e.classList.contains('is-moot')) live++; }
+      h.classList.toggle('is-empty', n > 0 && live === 0);
+    });
+    panel.element.querySelectorAll('.ctl-group').forEach(g => {
+      const rs = g.querySelectorAll('.ctl-row[data-k]'); let live = 0; rs.forEach(r => { if (!r.classList.contains('is-moot')) live++; });
+      g.classList.toggle('is-empty', rs.length > 0 && live === 0);
+    });
+  };
+})();
+let placeShowAll = () => {};
+{ /* Show all: brings the hidden controls back, greyed, with the reason on hover */
+  const chips = () => panel.element.querySelector('.qs-top .qs-chips');       // the panel's top right, beside the fold button
+  if (chips()) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'qs-fold ctl-showall'; b.title = 'Show all controls, including those that can do nothing right now';
+    b.setAttribute('aria-label', 'Show all controls');
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    let on = false; try { on = localStorage.getItem('cross-nebula-showall') === '1'; } catch (e) {}
+    const set = v => { on = v; panel.element.classList.toggle('show-all', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); try { localStorage.setItem('cross-nebula-showall', on ? '1' : '0'); } catch (e) {} };
+    b.addEventListener('click', () => set(!on)); set(on);
+    placeShowAll = () => { const c = chips(); if (c && b.parentNode !== c) c.insertBefore(b, c.firstChild); };
+    placeShowAll();
+  }
+}
+
+/* ================================================================== events */
+const EVENTS = { burst: 'burstOn', rip: 'ripOn', spark: 'sparkOn', gather: 'gatherOn', jump: 'jumpOn', flash: 'flashOn' };
+const waves = [], rips = [];
+let sparkNow = false, gatherT0 = -99, gatherS = 1, flashT0 = -99, flashS = 1, flashN = 0;
+const off = [0, 0, 0];
+function newFlow(){ off[0] += 37.1; off[1] -= 11.7; off[2] += 5.3; }
+function fireEvent(name, s = 1){
+  if (name === 'burst') { waves.push({ t0: simT, s }); if (waves.length > 4) waves.shift(); }
+  else if (name === 'rip') { rips.push({ t0: simT, s }); if (rips.length > 4) rips.shift(); }
+  else if (name === 'spark') sparkNow = true;
+  else if (name === 'gather') { gatherT0 = simT; gatherS = s; }
+  else if (name === 'jump') { const j = P.jumpSize * 3 + .2; off[0] += (Math.random() - .5) * j; off[1] += (Math.random() - .5) * j; off[2] += (Math.random() - .5) * j; }
+  else if (name === 'flash') { flashT0 = simT; flashS = s; flashN++; }
+  panel.trigger(name, s);          // the kit hears it: Triggers, LFO kicks, the Layers' hits
+}
+/* a kick fires every event set to Kick; with none set, it fires a burst, a ripple and a flash */
+function kick(s = 1){
+  const set = Object.keys(EVENTS).filter(n => P[EVENTS[n]] === 'kick');
+  (set.length ? set : ['burst', 'rip', 'flash']).forEach(n => fireEvent(n, s));
+}
+const lastDiv = {};
+function triggers(dt){
+  const beats = panel.beats();
+  for (const n in EVENTS) {
+    const t = P[EVENTS[n]];
+    if (t === 'rand') { if (Math.random() < P.randRate * dt) fireEvent(n); continue; }
+    const div = parseFloat(t);
+    if (!(div > 0)) { delete lastDiv[n]; continue; }
+    const idx = Math.floor(beats / div);
+    if (n in lastDiv && idx !== lastDiv[n]) fireEvent(n);
+    lastDiv[n] = idx;
+  }
+}
+
+/* ================================================================== floating lights */
+const darts = [0, 1, 2, 3].map(i => ({ from: [0, 0, 0], to: [0, 0, 0], t0: -10, dur: 1, rest: 0 }));
+function rnd3(r){ return [(Math.random() * 2 - 1) * r, (Math.random() * 2 - 1) * r * .7, (Math.random() * 2 - 1) * r * .5]; }
+function lightPos(i, n, t, c){
+  const R = P.lightRange, sp = P.lightSpeed;
+  if (P.lightMotion === 'orbit') {
+    const a = t * sp * (1 + i * .23) + i * 6.2832 / n, rr = R * (.6 + .4 * ((i + 1) / n));
+    return [c[0] + Math.cos(a) * rr, c[1] + Math.sin(a) * rr * .55, c[2] + Math.sin(a + i) * rr * .45];
+  }
+  if (P.lightMotion === 'dart') {
+    const d = darts[i];
+    if (t > d.t0 + d.dur + d.rest || t < d.t0) {
+      d.from = d.to.slice(); d.to = rnd3(R); d.t0 = t;
+      d.dur = .35 + .5 / Math.max(.1, sp); d.rest = P.dartRest * (.5 + Math.random());
+    }
+    const u = clamp((t - d.t0) / d.dur, 0, 1), e = 1 - Math.pow(1 - u, 3);
+    return [c[0] + d.from[0] + (d.to[0] - d.from[0]) * e, c[1] + d.from[1] + (d.to[1] - d.from[1]) * e, c[2] + d.from[2] + (d.to[2] - d.from[2]) * e];
+  }
+  const q = t * sp * .5;
+  return [c[0] + (vn(q, 11 + i * 3) * 2 - 1) * R, c[1] + (vn(q * .9, 12 + i * 3) * 2 - 1) * R * .7, c[2] + (vn(q * .8, 13 + i * 3) * 2 - 1) * R * .5];
+}
+
+/* ================================================================== buffers */
+let side = 0, nParticles = 0, sim = [], cur = 0;
+let simFmt = gl.RGBA32F;
+function allocSim(){
+  sim.forEach(s => { gl.deleteTexture(s.pos); gl.deleteTexture(s.vel); gl.deleteFramebuffer(s.fb); });
+  side = Math.max(16, Math.ceil(Math.sqrt(P.count * 1000)));
+  nParticles = side * side;
+  sim = [0, 1].map(() => {
+    const pos = mkTex(side, side, simFmt, gl.NEAREST), vel = mkTex(side, side, simFmt, gl.NEAREST);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pos, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, vel, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    return { pos, vel, fb };
+  });
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && simFmt === gl.RGBA32F) { simFmt = gl.RGBA16F; return allocSim(); }
+  simReset = true;
+}
+let W = 0, H = 0, acc = null, downs = [], ups = [], stk = [], coreT = null, raysT = null;
+function allocScreen(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(2, Math.round(innerWidth * dpr)); H = Math.max(2, Math.round(innerHeight * dpr));
+  canvas.width = W; canvas.height = H;
+  [acc, coreT, raysT, ...downs, ...ups, ...stk].forEach(freeTarget);
+  const aw = Math.max(8, Math.round(W * P.res)), ah = Math.max(8, Math.round(H * P.res));
+  acc = mkTarget(aw, ah);
+  downs = []; ups = [];
+  let w = aw, h = ah;
+  while (downs.length < 8 && Math.min(w, h) > 6) { w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); downs.push(mkTarget(w, h)); ups.push(mkTarget(w, h)); }
+  const s1 = downs[1] || downs[0];
+  stk = [0, 1, 2, 3, 4, 5].map(() => mkTarget(s1.w, s1.h));
+  coreT = mkTarget(downs[0].w, downs[0].h); raysT = mkTarget(downs[0].w, downs[0].h);
+}
+
+/* ================================================================== camera input */
+let dragging = false, lx = 0, ly = 0;
+const pointers = new Map(); let pinch0 = 0, dist0 = 0;
+canvas.addEventListener('pointerdown', e => { pointers.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); dragging = pointers.size === 1; lx = e.clientX; ly = e.clientY;
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); dist0 = panel.base('dist'); } });
+canvas.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch0 > 0) panel.set('dist', clamp(dist0 * pinch0 / Math.max(d, 1), 1.2, 8)); return; }
+  if (!dragging) return;
+  turn(e.clientX - lx, e.clientY - ly); lx = e.clientX; ly = e.clientY;
+});
+const endPtr = e => { pointers.delete(e.pointerId); dragging = false; };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('dblclick', resetCamera);
+canvas.addEventListener('wheel', e => { e.preventDefault(); panel.set('dist', clamp(panel.base('dist') * Math.exp(e.deltaY * .001), 1.2, 8)); }, { passive: false });
+addEventListener('resize', () => { clearTimeout(resTimer); resTimer = setTimeout(allocScreen, 120); });
+
+/* ================================================================== frame */
+let last = performance.now(), frame = 0, fpsAcc = 0, fpsN = 0, fpsT = 0, mootAt = 0, viewShift = 0, viewShiftY = 0, sheetH = 0, sheetAt = 0;
+let prevR = wallRot(0, 0), prevC = [0, 0, 0], prevShapeR = 0.6, spinA = 0, tumbleA = 0;
+const SHAPES = { none: 0, sphere: 1, box: 2, donut: 3 };
+const PLANES = { cross: [1, 1, 0], three: [1, 1, 1], h: [0, 1, 0], v: [1, 0, 0], lattice: [1, 1, 0], none: [0, 0, 0] };
+
+function render(now){
+  requestAnimationFrame(render);
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  panel.tick(paused ? 0 : dt);
+  fpsAcc += dt; fpsN++;
+  if (now - fpsT > 500) { if (!paused) panel.status(Math.round(fpsN / fpsAcc) + ' fps · ' + Math.round(nParticles / 1000) + 'k'); fpsAcc = 0; fpsN = 0; fpsT = now; }
+  if (now - mootAt > 250) { mootAt = now; MOOT(); placeShowAll(); }
+  const sdt = paused ? 0 : dt;
+  simT += sdt; frame++;
+  const bass = Confluence.sound ? Confluence.sound.level('bass') : 0;      // the track in the Sound tab
+  bassAvg = bassAvg * .94 + bass * .06;
+  if (!paused) triggers(dt);
+  off[2] += sdt * P.evolve * .35;
+
+  /* --- walls this frame */
+  spinA += sdt * P.spin * Math.PI / 180; tumbleA += sdt * P.tumble * Math.PI / 180;
+  const R = wallRot(P.angle * Math.PI / 180 + spinA, tumbleA);
+  const C = [(vn(simT * P.driftSpeed, 1) * 2 - 1) * P.drift, (vn(simT * P.driftSpeed * .83, 2) * 2 - 1) * P.drift * .7, 0];
+  const shapeR = P.shapeR * (1 + P.breathe * Math.sin(simT * P.breatheRate * 6.2832));
+  const planes = PLANES[P.planes] || PLANES.cross;
+  const wallsOn = P.wmode !== 'fold';
+  const foldOn = P.wmode !== 'walls';
+  const shape = SHAPES[P.shape] || 0;
+  const setWalls = pr => pr.m3('uWR', R).m3('uWRp', prevR).f('uWC', ...C).f('uWCp', ...prevC).f('uPlanes', ...planes)
+    .f('uLattice', P.planes === 'lattice' ? P.lattice : 0).f('uExtent', P.extent).f('uShapeR', shapeR).f('uShapeRp', prevShapeR)
+    .f('uThick', P.thick).i('uShape', shape);
+
+  /* --- events this frame */
+  const waveU = new Float32Array(16), ripU = new Float32Array(16);
+  waves.forEach((w, i) => { const age = simT - w.t0, Rr = age * P.burstSpeed; if (Rr < 6) { waveU[i * 4] = Rr; waveU[i * 4 + 1] = P.burstWidth; waveU[i * 4 + 2] = P.burstAmt * 3 * w.s * Math.exp(-age * 1.2); } });
+  rips.forEach((w, i) => { const age = simT - w.t0, Rr = age * P.ripSpeed; if (Rr < 7) { ripU[i * 4] = Rr; ripU[i * 4 + 1] = P.ripWidth; ripU[i * 4 + 2] = P.ripAmt * w.s * Math.exp(-age * .7); } });
+  const ga = simT - gatherT0;
+  const gather = ga < P.gatherLen ? P.gatherAmt * 2 * gatherS * Math.min(1, ga / .08) * (1 - clamp((ga - P.gatherLen * .4) / (P.gatherLen * .6), 0, 1)) : 0;
+  const flashEnv = flashS * Math.exp(-Math.max(0, simT - flashT0) / Math.max(.02, P.flashDecay));
+
+  /* --- simulate */
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(quadVAO);
+  if (sdt > 0 || simReset) {
+    const src = sim[cur], dst = sim[1 - cur];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, side, side);
+    prSim.use().tex('uPos', src.pos, 0).tex('uVel', src.vel, 1)
+      .f('uDt', Math.max(sdt, 1 / 60)).f('uT', simT).f('uScale', P.scale).f('uSpeed', P.speed).f('uDetail', P.detail)
+      .f('uPull', P.pull).f('uSpread', P.spread).f('uDepth', P.depth).f('uBornCross', (planes[0] + planes[1] + planes[2] + shape) > 0 ? P.bornWall : 0)
+      .f('uFold', foldOn ? P.fold : 0).f('uWalls', wallsOn ? 1 : 0).f('uLeak', P.leak)
+      .f('uBounce', P.bounce).f('uSlide', P.slide).f('uInertia', P.inertia).f('uLife', P.life)
+      .f('uReset', simReset ? 1 : 0).f('uFrame', frame % 10000).f('uOff', off[0], off[1], off[2])
+      .v4('uWave', waveU).f('uGather', gather)
+      .f('uSparkNow', sparkNow ? 1 : 0).f('uSparkFrac', P.sparkN).f('uSparkSpeed', P.sparkSpeed).f('uSparkLife', P.sparkLife).f('uSparkGrav', P.sparkGrav).f('uSparkDrag', P.sparkDrag);
+    setWalls(prSim);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    cur = 1 - cur; simReset = false; sparkNow = false;
+    prevR = R; prevC = C; prevShapeR = shapeR;
+  }
+
+  /* --- camera (the kit keeps the picture clear of the docked panel; on a phone the view moves up above the sheet) */
+  const swayT = simT * .15;
+  const cyaw = P.yaw * Math.PI / 180 + Math.sin(swayT) * .35 * P.sway, cpitch = P.tilt * Math.PI / 180 + Math.sin(swayT * .7 + 1) * .12 * P.sway;
+  const eye = [Math.sin(cyaw) * Math.cos(cpitch) * P.dist, Math.sin(cpitch) * P.dist, Math.cos(cyaw) * Math.cos(cpitch) * P.dist];
+  const fov = 40 * Math.PI / 180;
+  const open = panel.isOpen(), wide = document.documentElement.clientWidth >= 820;
+  if (now - sheetAt > 300) { sheetAt = now; sheetH = open && !wide ? panel.element.getBoundingClientRect().height : 0; }
+  const want = 0, wantY = open && !wide ? Math.min(.6, sheetH / innerHeight) : 0;   // centre in the space the panel leaves
+  viewShift += (want - viewShift) * Math.min(1, dt * 6); viewShiftY += (wantY - viewShiftY) * Math.min(1, dt * 6);
+  const proj = perspective(fov, W / H, .05, 50); proj[8] -= viewShift; proj[9] -= viewShiftY;
+  const vp = mul(proj, lookAt(eye, [0, 0, 0], [0, 1, 0]));
+
+  /* --- lights: the star and the floating lights */
+  const nL = Math.round(P.lightsN);
+  const LU = new Float32Array(20), LCU = new Float32Array(15), coreU = new Float32Array(20), coreCU = new Float32Array(15);
+  const starC = hex2lin(P.starC), la = hex2lin(P.l1), lb = hex2lin(P.l2);
+  const lflash = k => 1 + P.lightFlash * flashS * Math.exp(-Math.max(0, simT - flashT0 - k * .06) / Math.max(.02, P.flashDecay)) * (flashT0 > -50 ? 1 : 0);
+  const pxPerUnit = acc.h * .5 / Math.tan(fov / 2);
+  const putCore = (i, pos, size, col, amt) => { const s = project(vp, pos); if (!s || amt <= 0) return; coreU[i * 4] = s[0] * acc.w; coreU[i * 4 + 1] = s[1] * acc.h; coreU[i * 4 + 2] = Math.max(1, size * pxPerUnit / s[2]);
+    coreCU[i * 3] = col[0] * amt; coreCU[i * 3 + 1] = col[1] * amt; coreCU[i * 3 + 2] = col[2] * amt; };
+  const sf = lflash(0);
+  LU.set([C[0], C[1], C[2], P.starLight > 0 ? P.starReach : 0], 0); LCU.set(starC.map(v => v * P.starLight * sf), 0);
+  putCore(0, C, P.starSize, starC, P.starCore * 6 * sf);
+  for (let i = 0; i < nL; i++) {
+    const pos = lightPos(i, nL, simT, C), col = i % 2 ? lb : la, fl = lflash(i + 1);
+    LU.set([pos[0], pos[1], pos[2], P.lightReach], (i + 1) * 4); LCU.set(col.map(v => v * P.lightInt * fl), (i + 1) * 3);
+    putCore(i + 1, pos, .02, col, P.lightCore * 3 * fl);
+  }
+
+  /* --- particles into the float buffer */
+  const pulse = 1 + P.audioPulse * Math.max(0, bass - bassAvg * .8) * 3;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, acc.fb); gl.viewport(0, 0, acc.w, acc.h);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.bindVertexArray(ptsVAO);
+  const brightK = P.bright * 0.6 * (acc.w * acc.h) / nParticles * pulse;
+  prPts.use().tex('uPos', sim[cur].pos, 0).tex('uVel', sim[cur].vel, 1).i('uSide', side).m4('uVP', vp).f('uRes', acc.w, acc.h)
+    .f('uSize', P.size).f('uPx', acc.h * .0045 / Math.tan(fov / 2)).f('uBright', brightK)
+    .f('uColVar', P.colVar).f('uColSpace', P.colSpace).f('uColDrift', P.colDrift).f('uT', simT).f('uHot', P.hot).f('uSpeed', P.speed)
+    .f('uWallGlow', (planes[0] + planes[1] + planes[2] + shape) > 0 ? P.wallGlow : 0)
+    .f('uSmear', P.smear).f('uSmearMax', P.smearMax * P.res).f('uSplit', P.split * P.res).f('uSplitSoft', P.splitSoft)
+    .f('uAmbient', P.ambient).f('uSparkBright', P.sparkBright).f('uSparkC', ...hex2lin(P.sparkC))
+    .f('uC0', ...hex2lin(P.c0)).f('uC1', ...hex2lin(P.c1)).f('uC2', ...hex2lin(P.c2)).f('uC3', ...hex2lin(P.c3))
+    .v4('uL', LU).v3('uLC', LCU).v4('uRip', ripU);
+  setWalls(prPts);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nParticles);
+
+  /* --- glowing cores, into the image and (wider) into the ray source */
+  gl.bindVertexArray(quadVAO);
+  prCores.use().v4('uCore', coreU).v3('uCoreC', coreCU).f('uScaleR', 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.BLEND);
+  if (P.rays > 0) {
+    const sc = coreT.w / acc.w, cs = new Float32Array(20); cs[0] = coreU[0] * sc; cs[1] = coreU[1] * sc; cs[2] = coreU[2] * sc;   // only the star throws rays
+    gl.bindFramebuffer(gl.FRAMEBUFFER, coreT.fb); gl.viewport(0, 0, coreT.w, coreT.h); gl.clear(gl.COLOR_BUFFER_BIT);
+    prCores.use().v4('uCore', cs).v3('uCoreC', coreCU).f('uScaleR', P.raysSrc);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* --- haze: blur chain down then up */
+  prDown.use();
+  for (let i = 0; i < downs.length; i++) {
+    const s = i === 0 ? acc : downs[i - 1], d = downs[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, d.fb); gl.viewport(0, 0, d.w, d.h);
+    prDown.tex('uSrc', s.tex, 0).f('uTx', 1 / s.w, 1 / s.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  const L = downs.length;
+  const wts = []; let norm = 0;
+  for (let i = 0; i < L; i++) { const c = P.hazeSize * (L - 1), s = .4 + P.soft * 2.6; wts[i] = Math.exp(-((i - c) * (i - c)) / (2 * s * s)); norm += wts[i]; }
+  prUp.use();
+  for (let i = L - 2; i >= 0; i--) {
+    const small = i === L - 2 ? downs[L - 1] : ups[i + 1], d = ups[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, d.fb); gl.viewport(0, 0, d.w, d.h);
+    prUp.tex('uSmall', small.tex, 0).tex('uCur', downs[i].tex, 1).f('uTx', 1 / small.w, 1 / small.h).f('uW', wts[i]).f('uR', i === L - 2 ? wts[L - 1] : 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  const bloomSrc = L > 1 ? ups[0] : downs[0];
+
+  /* --- exposure, flicker and flash */
+  const flick = 1 + P.flicker * ((vn(simT * P.flickerSpeed, 5) * 2 - 1) * .8 + (vn(simT * P.flickerSpeed * 3.1, 9) * 2 - 1) * .4);
+  const expo = P.exposure * Math.max(.05, flick) * (1 + P.flashAmt * flashEnv * (flashT0 > -50 ? 1 : 0));
+  const washC = hex2lin(flashN % 2 ? P.strobeB : P.strobeA).map(v => v * P.strobeTint * flashEnv * .25 * (flashT0 > -50 ? 1 : 0));
+
+  /* --- light rays from the star */
+  const starS = project(vp, C) || [.5, .5, 1];
+  if (P.rays > 0) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, raysT.fb); gl.viewport(0, 0, raysT.w, raysT.h);
+    prRays.use().tex('uCore', coreT.tex, 0).tex('uDen', downs[0].tex, 1).f('uStar', starS[0], starS[1])
+      .f('uLen', P.raysLen).f('uDecay', P.raysDecay).f('uBlock', P.raysBlock * expo).f('uThr', P.raysThresh / expo).f('uHazeK', P.raysHaze).f('uAspect', W / H);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* --- streaks along the wall directions */
+  if (P.streak > 0) {
+    const sSrc = downs[1] || downs[0], sw = stk[0].w, sh = stk[0].h;
+    const ang = P.angle * Math.PI / 180 + spinA;
+    const dx = [Math.cos(ang) / sw, Math.sin(ang) / sh], dy = [-Math.sin(ang) / sw, Math.cos(ang) / sh];
+    const pass = (src, dst, step, first) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, dst.w, dst.h);
+      prStreak.use().tex('uSrc', src.tex, 0).f('uStep', step[0], step[1]).f('uThresh', P.streakThresh / expo).i('uFirst', first ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    const l1 = P.streakLen, l2 = 4.5 * P.streakLen, l3 = 20 * P.streakLen;
+    pass(sSrc, stk[0], [dx[0] * l1, dx[1] * l1], true); pass(stk[0], stk[1], [dx[0] * l2, dx[1] * l2], false); pass(stk[1], stk[5], [dx[0] * l3, dx[1] * l3], false);
+    pass(sSrc, stk[2], [dy[0] * l1, dy[1] * l1], true); pass(stk[2], stk[3], [dy[0] * l2, dy[1] * l2], false); pass(stk[3], stk[1], [dy[0] * l3, dy[1] * l3], false);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, stk[4].fb); gl.viewport(0, 0, stk[4].w, stk[4].h);
+    prAdd.use().tex('uA', stk[5].tex, 0).tex('uB', stk[1].tex, 1); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* --- composite to screen */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  prComp.use().tex('uAcc', acc.tex, 0).tex('uBloom', bloomSrc.tex, 1).tex('uStreak', stk[4].tex, 2).tex('uRays', raysT.tex, 3)
+    .f('uSharp', P.sharp).f('uBloomK', P.bloom / norm).f('uStreakK', P.streak > 0 ? P.streak * 2.5 : 0).f('uRaysK', P.rays > 0 ? P.rays * 3 : 0)
+    .f('uExposure', expo).f('uCA', P.ca).f('uGrain', P.grain).f('uVig', P.vignette).f('uT', simT).f('uAspect', W / H)
+    .f('uBg', ...hex2lin(P.bg)).f('uWash', ...washC);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+allocSim(); allocScreen();
+requestAnimationFrame(t => { last = t; render(t); });
+})();
+</script>
+</body>
+</html>
