@@ -22,6 +22,10 @@
   if (C.clean) return;
   const W = window, D = document;
   const RENDERING = /[?&]render=/.test(location.search);
+  /* [project] the project page (CFX_HOST) holds one song for the whole project: it follows the timeline, and its hits and
+     levels reach every scene. An experiment inside a project (?project) has no Sound of its own: it hears the project's. */
+  const HOST = !!W.CFX_HOST, INPROJ = !HOST && /[?&]project\b/.test(location.search);
+  const hostSound = () => { try { return W.parent !== W && W.parent.Confluence && W.parent.Confluence.sound; } catch (e) { return null; } };
 
   const pct = (v) => Math.round(v * 100) + '%';
   const times = (v) => v.toFixed(2) + '×';
@@ -41,16 +45,16 @@
     ['hat', 'Hi-hat', 'snd_h', 7000, 15000, 0.9],
   ];
   const band = (h) => { const b = HB.find((x) => x[0] === h); let lo = hz(+P[b[2] + '_lo']), hi = hz(+P[b[2] + '_hi']); if (hi < lo) [lo, hi] = [hi, lo]; return { lo, hi, thr: +P[b[2] + '_thr'] }; };
-  const GAP = { kick: 0.2, snare: 0.14, hat: 0.08, loud: 2.0 };   // seconds a hit waits before it can fire again
+  const GAP = { kick: 0, snare: 0.14, hat: 0.08, loud: 2.0 };   // seconds a hit waits before it can fire again (Bass hit: none, it only has to fall back under its threshold first)
 
   /* ------------------------------------------------ the sound */
   const S = {
     name: '', url: '', el: null, ctx: null, src: null, gain: null, an: null, buf: null,
     want: false,                                         // the person pressed Play (pause of the page stops it for a while)
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
-    peak: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
+    peak: {}, top: {}, pend: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, str: {}, solo: '', dragSolo: '', slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
   };
-  const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
+  const playing = () => !!S.off || !!(S.el && !S.el.paused && !S.el.ended);   // S.off: an offline pass (analyse) is listening
   let panel = null, P = null, isPaused = () => false;
 
   function ensureCtx() {
@@ -69,7 +73,8 @@
       const flt = S.ctx.createBiquadFilter(), lp = S.ctx.createBiquadFilter();
       flt.type = 'highpass'; lp.type = 'lowpass'; flt.Q.value = lp.Q.value = 0.7;
       const an = S.ctx.createAnalyser(); an.fftSize = 8192; flt.connect(lp); lp.connect(an);
-      S.hb[h] = { flt, lp, an, buf: new Float32Array(an.fftSize), lo: 0, hi: 0 };
+      const out = S.ctx.createGain(); out.gain.value = 0; lp.connect(out); out.connect(S.ctx.destination);   // Hear: the band alone, as the hit hears it
+      S.hb[h] = { flt, lp, an, out, buf: new Float32Array(an.fftSize), lo: 0, hi: 0 };
     });
     return S.ctx;
   }
@@ -79,7 +84,7 @@
     S.name = file.name || 'Audio file';
     S.url = URL.createObjectURL(file);
     if (!S.el) {
-      S.el = new Audio(); S.el.loop = true; S.el.crossOrigin = 'anonymous';
+      S.el = new Audio(); S.el.loop = !HOST; S.el.crossOrigin = 'anonymous';
       S.el.addEventListener('play', ui); S.el.addEventListener('pause', ui); S.el.addEventListener('ended', ui);
       S.el.addEventListener('playing', () => storeOn(true));
     }
@@ -93,7 +98,7 @@
     const name = S.name;
     file.arrayBuffer().then((ab) => new Promise((ok, no) => { const r = new OC(1, 1, 44100).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); })).then((buf) => {
       if (S.name !== name) return;
-      const n = 400, out = new Float32Array(n), chs = [];
+      const n = HOST ? 4000 : 400, out = new Float32Array(n), chs = [];
       for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
       const per = Math.max(1, Math.floor(buf.length / n));
       for (let i = 0; i < n; i++) {
@@ -104,6 +109,15 @@
       let top = 0; out.forEach((v) => { if (v > top) top = v; });
       S.wave = out.map((v) => (top ? Math.sqrt(v / top) : 0)); ui();
     }).catch(() => {});
+  }
+  /* Hear: the whole sound, or one hit band alone (picked below the frequency view, or while dragging a band) */
+  const soloNow = () => S.dragSolo || S.solo || '';
+  function hear() {
+    if (!S.ctx || !S.gain || S.ctx.state === "closed") return;
+    const so = soloNow(), vol = +P.snd_vol, t = S.ctx.currentTime;
+    const to = (g, v) => { if (Math.abs(g.value - v) > 1e-4) g.setTargetAtTime(v, t, 0.012); };
+    to(S.gain.gain, so || S.muted ? 0 : vol);
+    for (const h in S.hb) to(S.hb[h].out.gain, h === so && !S.muted ? vol * 1.6 : 0);   // a band alone is quieter than the whole: a little louder
   }
   function connect() {
     if (!ensureCtx()) return false;
@@ -116,7 +130,7 @@
     S.want = true;
     if (!connect()) return;
     S.ctx.resume().catch(() => {});
-    S.el.play().then(() => { S.blocked = false; ui(); }, () => { S.blocked = true; ui(); });   // blocked: the next click or key starts it
+    S.el.play().then(() => { S.blocked = false; ui(); }, (e) => { if (e && e.name === 'AbortError') return; S.blocked = true; ui(); });   // blocked: the next click or key starts it (a pause before it started is not a block)
   }
   /* any click or key on the page counts as permission to play: start a blocked sound then */
   ['pointerdown', 'keydown'].forEach((ev) => W.addEventListener(ev, () => {
@@ -124,17 +138,27 @@
     if (S.blocked && S.want && S.el && !playing() && !isPaused()) play();
   }, true));
   function stop() { if (S.want) storeOn(false); S.want = false; S.blocked = false; if (S.el) S.el.pause(); ui(); }
-  function seek(f) { if (S.el && isFinite(S.el.duration)) { S.el.currentTime = Math.max(0, Math.min(1, f)) * S.el.duration; S.at = -1; ui(); } }
+  function seek(f) {
+    if (!(S.el && isFinite(S.el.duration))) return;
+    const t = Math.max(0, Math.min(1, f)) * S.el.duration;
+    if (HOST && C.sound && typeof C.sound.onseek === 'function') { try { C.sound.onseek(t); } catch (e) {} }   // [project] the song follows the timeline: move that
+    S.el.currentTime = t; S.at = -1; ui();
+  }
   function toggle() { if (playing()) stop(); else play(); }
   function pick() {
-    const i = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*';
-    i.addEventListener('change', () => { const f = i.files && i.files[0]; if (f) take(f, true); });
+    if (S.pick) S.pick.remove();
+    const i = S.pick = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.aif,.aiff,.webm';
+    i.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
+    D.body.appendChild(i);                               // kept in the page until a file comes (a lone input can be lost before it reports one)
+    let done = false;
+    const got = () => { if (done) return; const f = i.files && i.files[0]; if (!f) return; done = true; if (!take(f, true)) S.bad = f.name, ui(); };
+    i.addEventListener('change', got); i.addEventListener('input', got);
     i.click();
   }
   function take(f, start) {
     if (!f || !/^audio\//.test(f.type || '') && !/\.(mp3|wav|ogg|m4a|aac|flac|aiff?|webm)$/i.test(f.name || '')) return false;
-    attach(f); store(f);
-    if (start) play();
+    S.bad = ''; attach(f); store(f);
+    if (start && !HOST) play();                         // [project] the song waits for the project's play
     return true;
   }
   function remove() {
@@ -148,7 +172,7 @@
   }
 
   /* the file is kept (one for each page) so it is still there next time */
-  const DB = 'cfx-audio', STORE = 'files', KEY = location.pathname.replace(/index\.html$/, '');
+  const DB = 'cfx-audio', STORE = 'files', KEY = W.CFX_SOUND_KEY || location.pathname.replace(/index\.html$/, '');
   function db() {
     return new Promise((ok, no) => {
       if (!W.indexedDB) return no(new Error('no indexedDB'));
@@ -197,12 +221,13 @@
       S.peak[id] = Math.max(dbv, pk - dt * 3);           // sinks 3 dB a second
       top = Math.max(S.peak[id], -70); floor = top - (range || 40);
     }
+    S.top[id] = top;
     const x = (dbv - floor) / (top - floor);
     return Math.max(0, Math.min(1, x * +P.snd_gain));
   }
   function listen(dt) {
     if (S.replay) return;                                // a render: the levels come from the take
-    if (!playing() || !S.an) { decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
+    if (!playing() || !S.an) { S.pend = {}; decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
     S.an.getFloatFrequencyData(S.buf);
     ['bass', 'mid', 'high', 'level'].forEach((b) => { S.lv[b] = norm(b, bandDb(BANDS[b][0], BANDS[b][1]), dt); });
     hits();
@@ -231,23 +256,71 @@
       let shown = 0;
       for (let k = 0; k < nb; k++) {
         let e = 0; for (let i = start + k * B, end = i + B; i < end; i++) e += hb.buf[i] * hb.buf[i];
-        const v = norm('h_' + h, 10 * Math.log10(e / B + 1e-12), 0.01, 24);
+        const dbv = 10 * Math.log10(e / B + 1e-12), v = norm('h_' + h, dbv, 0.01, 24);
         const tk = hc0 + (k + 1) * 0.01;
         const pv = S.prev[h] || [v, v, v]; S.prev[h] = [v, pv[0], pv[1]];
         if (v < thr - 0.1) S.arm[h] = true;
-        if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; fire(h, tk); }
+        const pd = S.pend[h];
+        if (pd) {                                        // a hit found: follow it up to its peak (30 ms at most), then fire, as strong as that peak
+          pd.n++;
+          if (dbv >= pd.db && pd.n < 3) pd.db = dbv; else { delete S.pend[h]; fire(h, pd.t, strength(h, pd.db)); }
+        } else if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; S.last[h] = tk; S.pend[h] = { t: tk, db: dbv, n: 0 }; }
         if (v > shown) shown = v;
       }
       S.hv[h] = shown;
     }
   }
+  /* a hit's strength: how far its peak is under the band's loudest lately. Hit strength 100%: 12 dB under is the weakest
+     (10%), 200%: 6 dB; 0: every hit full */
+  function strength(h, db) {
+    const amt = P.snd_vel == null ? 1 : +P.snd_vel, top = S.top['h_' + h];
+    if (!(amt > 0) || top == null) return 1;
+    return Math.max(0.1, Math.min(1, 1 - Math.max(0, top - db) * amt / 12));
+  }
   function decay(dt) { const k = Math.exp(-dt / 0.15); Object.keys(S.lv).forEach((b) => { S.lv[b] *= k; if (S.lv[b] < 1e-3) S.lv[b] = 0; }); }
   let clock = 0; const now = () => clock;
-  function fire(h, t) {
-    S.last[h] = t == null ? now() : t; S.hit[h] = 1; S.count[h] = (S.count[h] || 0) + 1;
+  function fire(h, t, sg) {
+    sg = sg == null ? 1 : Math.round(sg * 100) / 100;
+    S.last[h] = t == null ? now() : t; S.hit[h] = Math.max(0.25, sg); S.count[h] = (S.count[h] || 0) + 1; S.str[h] = sg;
     const ev = h === 'kick' ? 'snd-kick' : h === 'snare' ? 'snd-snare' : h === 'hat' ? 'snd-hat' : 'snd-loud';
-    if (C.render && C.render.recording) C.render.note('snd-hit', ev);
-    try { panel.trigger(ev); } catch (e) {}
+    if (S.cap) { S.cap.push([ev, sg]); return; }        // analyse(): kept for the render, not fired now
+    if (C.render && C.render.recording) C.render.note('snd-hit', sg < 1 ? [ev, sg] : ev);
+    try { panel.trigger(ev, sg); } catch (e) {}
+  }
+
+  /* [project] 2026-12-09 a render of the project: the song heard offline, frame by frame, by the same listening as live (the same
+     filters, levels and hit rules: listen()), so the video's picture reacts as it does while playing. An OfflineAudioContext with a
+     copy of the live graph is paused at each frame's time; the listening state is swapped in for that moment and out again.
+     Returns [{ lv: [bass, mid, high, level], h: [[event, strength]] }] a frame, or null without a song */
+  async function analyse(fps, dur) {
+    const buf = await storedBuffer(); if (!buf) return null;
+    const OC = W.OfflineAudioContext || W.webkitOfflineAudioContext; if (!OC) return null;
+    const sr = buf.sampleRate, n = Math.max(128, Math.min(buf.length, Math.ceil(dur * sr))), oc = new OC(1, n, sr);
+    const sink = oc.createGain(); sink.gain.value = 0; sink.connect(oc.destination);
+    const an = oc.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.35; an.minDecibels = -100; an.maxDecibels = -10; an.connect(sink);
+    const hb = {};
+    HB.forEach(([h]) => { const flt = oc.createBiquadFilter(), lp = oc.createBiquadFilter(); flt.type = 'highpass'; lp.type = 'lowpass'; flt.Q.value = lp.Q.value = 0.7;
+      const a = oc.createAnalyser(); a.fftSize = 8192; flt.connect(lp); lp.connect(a); a.connect(sink); hb[h] = { flt, lp, an: a, out: sink, buf: new Float32Array(a.fftSize), lo: 0, hi: 0 }; });
+    const src = oc.createBufferSource(); src.buffer = buf; src.connect(an); Object.values(hb).forEach((b) => src.connect(b.flt)); src.start(0);
+    const KEYS = ['lv', 'peak', 'top', 'pend', 'prev', 'arm', 'last', 'at', 'hc', 'slow', 'hit', 'count', 'str', 'hv', 'ctx', 'an', 'buf', 'hb'];
+    const O = { lv: { bass: 0, mid: 0, high: 0, level: 0 }, peak: {}, top: {}, pend: {}, prev: {}, arm: {}, last: {}, at: -1, hc: 0, slow: 0, hit: {}, count: {}, str: {}, hv: { kick: 0, snare: 0, hat: 0 },
+      ctx: oc, an, buf: new Float32Array(an.frequencyBinCount), hb };
+    let oclock = 0;
+    const swap = () => { KEYS.forEach((k) => { const v = S[k]; S[k] = O[k]; O[k] = v; }); const c = clock; clock = oclock; oclock = c; };
+    const frames = Math.floor((n / sr) * fps), out = [];
+    for (let f = 0; f < frames; f++) {
+      const t = (f + 1) / fps;
+      if (t * sr >= n - 128) break;
+      oc.suspend(t).then(() => {
+        const rp = S.replay; swap(); S.off = true; S.replay = false; S.cap = [];
+        try { clock += 1 / fps; listen(1 / fps); out[f] = { lv: [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level], h: S.cap }; }
+        finally { S.cap = null; S.off = false; S.replay = rp; swap(); }
+        oc.resume();
+      });
+    }
+    await oc.startRendering();
+    for (let f = 0; f < Math.ceil(dur * fps); f++) if (!out[f]) out[f] = { lv: [0, 0, 0, 0], h: [] };
+    return { frames: out, buffer: buf };
   }
 
   /* ------------------------------------------------ the panel */
@@ -265,12 +338,15 @@
   };
   function fileRow(d) {
     d.className = 'snd-file';
-    d.innerHTML = '<div class="ctl-note snd-name"></div>' +
+    // the file's name; once there is one, a bin on hover removes it (Load file and Remove are then gone: drop another file to replace it)
+    d.innerHTML = '<div class="ctl-note snd-nrow" style="display:flex;align-items:flex-start;gap:6px"><span class="snd-name" style="flex:1;min-width:0"></span>' +
+      '<button type="button" class="snd-x" title="Remove the file" aria-label="Remove the file"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></div>' +
       '<div class="snd-scrub" style="position:relative;margin:2px 0 4px;touch-action:none;cursor:pointer">' +
       '<canvas style="display:block;width:100%;height:34px"></canvas>' +
       '<div class="snd-time" style="display:flex;justify-content:space-between;font-size:10.5px;opacity:.6;font-variant-numeric:tabular-nums;margin-top:3px"><span></span><span></span></div></div>' +
       '<div class="ctl-btns"><button class="snd-load">Load file</button><button class="snd-play">Play</button><button class="snd-del">Remove</button></div>';
-    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del');
+    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del'), bx = d.querySelector('.snd-x'), lb = d.querySelector('.snd-load'), btns = lb.parentNode;
+    bx.addEventListener('click', remove);
     const scrub = d.querySelector('.snd-scrub'), cv = scrub.querySelector('canvas'), tm = scrub.querySelectorAll('.snd-time span');
     d.querySelector('.snd-load').addEventListener('click', pick);
     pb.addEventListener('click', toggle);
@@ -304,10 +380,13 @@
     };
     S.ui = () => {
       name.textContent = RENDERING ? 'Rendering: the levels and hits come from the take.'
-        : !S.name ? 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.'
+        : !S.name && S.bad ? S.bad + ' isn\u2019t a sound file this browser can play. Try an mp3, wav or m4a.'
+        : !S.name ? (HOST ? 'No song yet. Drop one anywhere on the page, or Load file. It plays with the project, from its start.' : 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.')
         : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
-        : S.name + (playing() ? ', playing' : ', stopped');
+        : S.name + (playing() ? ', playing' : HOST ? ', plays with the project' : ', stopped');
       pb.textContent = playing() ? 'Stop' : 'Play'; pb.disabled = !S.name || RENDERING; del.disabled = !S.name;
+      const has = !!S.name && !RENDERING; lb.style.display = del.style.display = has ? 'none' : ''; bx.style.display = has ? '' : 'none';
+      btns.style.display = has && getComputedStyle(pb).display === 'none' ? 'none' : '';
       S.drawScrub();
     };
     S.ui();
@@ -320,8 +399,20 @@
   function specRow(d) {
     d.className = 'snd-spec';
     d.innerHTML = '<canvas style="display:block;width:100%;height:150px;margin:4px 0 2px;touch-action:none"></canvas>' +
-      '<div class="snd-read" style="font-size:10.5px;opacity:.7;min-height:14px;font-variant-numeric:tabular-nums"></div>';
-    const cv = d.querySelector('canvas'), read = d.querySelector('.snd-read');
+      '<div class="snd-read" style="font-size:10.5px;opacity:.7;min-height:14px;font-variant-numeric:tabular-nums"></div>' +
+      '<div class="snd-hear" role="radiogroup" aria-label="Hear" style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:8px 0 4px;font-size:13px">' +
+      '<span style="opacity:.6">Hear</span>' + [['', 'All']].concat(HB.map((b) => [b[0], b[1]])).map(([h, n]) =>
+        '<button type="button" role="radio" data-h="' + h + '" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px">' +
+        '<i style="width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.35"></i>' + n + '</button>').join('') + '</div>';
+    const cv = d.querySelector('canvas'), read = d.querySelector('.snd-read'), hearEl = d.querySelector('.snd-hear');
+    const hearUi = () => hearEl.querySelectorAll('button').forEach((b) => {
+      const on = (b.dataset.h || '') === (S.solo || ''), lit = (b.dataset.h || '') === soloNow();
+      b.setAttribute('aria-checked', on); b.style.opacity = lit ? 1 : 0.55;
+      const dot = b.querySelector('i'); dot.style.opacity = lit ? 1 : 0.35; dot.style.background = lit ? 'var(--qs-tint, var(--th-fill, currentColor))' : 'currentColor';
+    });
+    hearEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.solo = b.dataset.h || ''; hearUi(); if (S.ctx && S.gain) hear(); });
+    hearEl.title = 'Hear one hit band alone, as its hit hears it, to place it. Dragging a band plays it alone while you drag.';
+    hearUi(); S.hearUi = hearUi;
     const TOP = 16, BOT = 14;                            // room for the band names above and the Hz marks below
     const xOf = (f, w) => pos(f) * w, fOf = (x, w) => hz(x / w);
     const yOf = (v, h) => TOP + (1 - v) * (h - TOP - BOT), vOf = (y, h) => 1 - (y - TOP) / (h - TOP - BOT);
@@ -350,8 +441,10 @@
       else { let dv = (x - drag.x0) / r.width; dv = Math.max(-drag.lo, Math.min(1 - drag.hi, dv)); panel.set(k + '_lo', drag.lo + dv); panel.set(k + '_hi', drag.hi + dv); }
       say(drag.b);
     });
-    cv.addEventListener('pointerdown', (e) => { const g = grab(e); if (!g) return; drag = g; cv.setPointerCapture(e.pointerId); if (g.part === 'move') cv.style.cursor = 'grabbing'; e.preventDefault(); });
-    cv.addEventListener('pointerup', () => { drag = null; cv.style.cursor = cursor(hover); });
+    cv.addEventListener('pointerdown', (e) => { const g = grab(e); if (!g) return; drag = g; S.dragSolo = g.b[0]; hearUi(); if (S.ctx && S.gain) hear(); cv.setPointerCapture(e.pointerId); if (g.part === 'move') cv.style.cursor = 'grabbing'; e.preventDefault(); });
+    const letGo = () => { drag = null; if (S.dragSolo) { S.dragSolo = ''; hearUi(); if (S.ctx && S.gain) hear(); } };
+    cv.addEventListener('pointerup', () => { letGo(); cv.style.cursor = cursor(hover); });
+    cv.addEventListener('pointercancel', letGo);
     cv.addEventListener('pointerleave', () => { if (!drag) { hover = null; say(null); } });
     S.drawSpec = (dt) => {
       if (!cv.isConnected || !cv.offsetParent) return;
@@ -436,11 +529,11 @@
     ] },
     { name: 'Hits', open: true, rows: [
       { type: 'custom', build: specRow },
-    ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [
-      { type: 'sub', text: name },
-      sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false }),
-      sl(k + '_hi', 'To', 0, 1, 0.001, Math.round(pos(hi) * 1000) / 1000, fmtHz, 'The highest frequency this hit listens to.', { lfo: false }),
-      sl(k + '_thr', 'Threshold', 0.05, 1, 0.01, thr, pct, 'How loud the band must get, against its loudest lately, to count as a hit. Lower: more hits.', { lfo: false }),
+      sl('snd_vel', 'Hit strength', 0, 2, 0.01, 1, (v) => (v < 0.005 ? 'All full' : pct(v)), 'How much a hit\u2019s loudness sets how strongly it plays: kicks on knobs, triggers, and the glitch layers on Hits. All full: every hit the same. 100%: a hit 12 dB under the loudest lately plays at a tenth. 200%: 6 dB, so small differences show more.', { lfo: false }),
+    ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [   // each band's From / To / Threshold: set by dragging in the frequency view, rows kept hidden
+      sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false, when: () => false }),
+      sl(k + '_hi', 'To', 0, 1, 0.001, Math.round(pos(hi) * 1000) / 1000, fmtHz, 'The highest frequency this hit listens to.', { lfo: false, when: () => false }),
+      sl(k + '_thr', 'Threshold', 0.05, 1, 0.01, thr, pct, 'How loud the band must get, against its loudest lately, to count as a hit. Lower: more hits.', { lfo: false, when: () => false }),
     ])).concat([
       { type: 'note', text: 'A hit fires when its band\u2019s level rises across the line. In Events, a trigger can start on a Bass hit, Snare hit, Hi-hat or Loud moment.' },
     ]) },
@@ -452,26 +545,65 @@
     ] },
   ] };
 
+  if (HOST) TAB.groups.forEach((g) => { g.flat = true; });   // [project] the project's Sound tab: separators, no accordions
   const create = C.createPanel;
   function createPanel(opt) {
     opt = Object.assign({}, opt);
     const own = (opt.tabs || []).some((t) => t && (t.id === 'sound' || t.id === 'audio'));   // Spectrogram: its own sound
     if (own) return create(opt);
+    if (INPROJ) {                                        // [project] the project's song: its levels here, its hits sent in by the project
+      opt.events = (opt.events || []).concat(EVENTS);
+      const pn = create(opt);
+      C.sound = { level: (b) => { const h = hostSound(); return h ? h.level(b) : 0; }, playing: () => { const h = hostSound(); return !!(h && h.playing()); }, get name() { const h = hostSound(); return h ? h.name : ''; }, hits: () => ({}), strength: () => ({}), load() {}, play() {}, stop() {} };
+      return pn;
+    }
     if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([TAB]);
     const KEYS = []; TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); }));
     opt.keep = (opt.keep || []).concat(KEYS);            // presets leave the sound alone
     opt.events = (opt.events || []).concat(EVENTS);
-    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
+    if (!HOST) opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
     if (opt.isPaused) isPaused = opt.isPaused;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), load: (f) => take(f, true), play, stop };
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop,
+      // [project] the project page: the song follows the timeline (t seconds; on: playing), Mute, the waveform for the timeline
+      /* The song is the clock while it plays. A hitched frame (the timeline caps a frame at 0.1 s) used to leave the timeline
+         behind, and the song was jumped back to it every few seconds: that was the choppy sound. Now the song is only moved
+         when the playhead itself jumps (a click on the ruler, a restart: t moved unlike a frame's step); otherwise the drift
+         is returned as where the timeline should be (eased 15% a frame, at once when far off), and the caller follows the
+         song. Returns null when there is nothing to follow. */
+      follow(t, on) {
+        if (!S.el) return null;
+        const lastT = S.flT; S.flT = null;
+        if (!on) { S.want = false; if (playing()) S.el.pause(); return null; }
+        if (!connect()) return null;
+        const d = S.el.duration;
+        if (isFinite(d) && t >= d - 0.02) { S.want = false; if (playing()) S.el.pause(); return null; }   // past its end: silent (want off, or the frame loop would start it again)
+        S.want = true;
+        const cur = S.el.currentTime, off = t - cur;
+        if (!playing()) {
+          if (Math.abs(off) > 0.03) { S.el.currentTime = Math.max(0, t); S.at = -1; }
+          S.ctx.resume().catch(() => {}); S.el.play().then(() => { if (S.blocked) { S.blocked = false; ui(); } }, (e) => { if (e && e.name === 'AbortError') return; S.blocked = true; ui(); });
+          return null;
+        }
+        const jumped = lastT == null || t - lastT < -0.05 || t - lastT > 0.25;   // a frame moves the playhead 0.1 s at most
+        if (jumped) { if (Math.abs(off) > 0.03) { S.el.currentTime = Math.max(0, t); S.at = -1; } S.flT = t; return null; }
+        if (S.el.seeking || S.el.readyState < 3) { S.flT = t; return null; }
+        const st = Math.abs(off) > 0.35 ? cur : Math.abs(off) > 0.005 ? t - off * 0.15 : t;
+        S.flT = st;
+        return st === t ? null : st;
+      },
+      onseek: null,                                      // [project] the host sets it: the scrub bar moves the timeline (seconds)
+      time: () => (S.el ? S.el.currentTime : 0), duration: () => (S.el && isFinite(S.el.duration) ? S.el.duration : 0), has: () => !!S.el,
+      wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer,
+      analyse, replay(fr) { S.replay = true; if (!fr) return; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = fr.lv; (fr.h || []).forEach(([ev, sg]) => { const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} }); },
+      replayEnd() { S.replay = false; } };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
     if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });
     if (C.render && C.render.action) {                   // a render plays back what the take heard
       C.render.action('snd', (p, a) => { if (!Array.isArray(a)) return; S.replay = true; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = a; });
-      C.render.action('snd-hit', (p, ev) => { S.replay = true; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = 1; try { panel.trigger(ev); } catch (e) {} });
+      C.render.action('snd-hit', (p, ev) => { S.replay = true; let sg = 1; if (Array.isArray(ev)) [ev, sg] = ev; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} });
     }
     if (!RENDERING) {
       restore();
@@ -492,19 +624,20 @@
       const first = ts !== prevT;                        // many callbacks share a frame: listen once a frame
       const dt = prevT && first ? Math.min(0.1, Math.max(0, (ts - prevT) / 1000)) : first ? 1 / 60 : 0;
       if (first) prevT = ts;
+      if (HOST && first) lastDt = dt || 1 / 60;         // [project] the host has no experiment ticking the panel: its views draw every frame
       if (P && first) {
         try {
           clock += dt;
           const hold = isPaused();                       // the page paused: the sound waits too
           if (S.el && S.want) { if (hold && playing()) S.el.pause(); else if (!hold && !playing() && S.ctx) S.el.play().catch(() => {}); }
-          if (S.gain) S.gain.gain.value = +P.snd_vol;
+          if (S.gain) hear();
           listen(dt);
           Object.keys(S.hit).forEach((k) => { S.hit[k] = Math.max(0, S.hit[k] - dt * 4); });   // a hit's flash fades
         } catch (e) { console.error(e); }
       }
       ticked = false;
       const r = cb(ts);
-      if (ticked) { ticked = false; try { if (S.drawMeter) S.drawMeter(lastDt); if (S.drawSpec) S.drawSpec(lastDt); if (S.drawScrub) S.drawScrub(); } catch (e) { console.error(e); } }
+      if (ticked || (HOST && first && P)) { ticked = false; try { if (S.drawMeter) S.drawMeter(lastDt); if (S.drawSpec) S.drawSpec(lastDt); if (S.drawScrub) S.drawScrub(); } catch (e) { console.error(e); } }
       return r;
     });
   };

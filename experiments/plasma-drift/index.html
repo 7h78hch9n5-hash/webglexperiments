@@ -21,7 +21,7 @@ const TABS = [
     { name: 'Flow', open: true, rows: [
       { k: 'speed', label: 'Drifts at', min: 0, max: 3, step: .01, value: 1, format: v => v ? v.toFixed(2) + '×' : 'still' },
       { k: 'scale', label: 'Zoom', min: .5, max: 6, step: .05, value: 2, format: v => v.toFixed(2) + '×', tip: 'Higher shows more, smaller swirls.' },
-      { k: 'warp', label: 'Warp', min: 0, max: 6, step: .05, value: 3, format: v => v ? v.toFixed(2) : 'none', tip: 'How far the noise folds back on itself.' },
+      { k: 'warp', label: 'Warp', min: 0, max: 6, step: .05, value: 3, format: v => v ? v.toFixed(2) : 'off', tip: 'How far the noise folds back on itself.' },
       { k: 'detail', label: 'Detail', min: 1, max: 8, step: 1, value: 6, format: v => v + ' oct', lfo: false, tip: 'Layers of noise. Fewer is softer and faster.' },
       { k: 'follow', label: 'Follows the pointer', min: 0, max: 1, step: .01, value: .6, format: v => v ? Math.round(v * 100) + '%' : 'off' },
     ] },
@@ -29,7 +29,7 @@ const TABS = [
       { k: 'hue', label: 'Hue', min: 0, max: 360, step: 1, value: 0, format: v => Math.round(v) + '°' },
       { k: 'spread', label: 'Colour spread', min: 0, max: 3, step: .01, value: 1.4, format: v => v.toFixed(2) },
       { k: 'contrast', label: 'Contrast', min: 0, max: 2, step: .01, value: .9, format: v => v.toFixed(2) },
-      { k: 'vignette', label: 'Vignette', min: 0, max: 1, step: .01, value: .35, format: v => v ? Math.round(v * 100) + '%' : 'none' },
+      { k: 'vignette', label: 'Vignette', min: 0, max: 1, step: .01, value: .35, format: v => v ? Math.round(v * 100) + '%' : 'off' },
     ] },
   ] },
   { id: 'motion', name: 'Motion', groups: [] },
@@ -46,11 +46,12 @@ const PRESETS = [
 let paused = false, seed = 0, ripple = 0;
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 function newSeed() { seed = Math.random() * 100; }
-function surge() { ripple = 1; panel.trigger('surge'); }
+function surge(a, s) { ripple = Math.max(ripple, s == null || typeof s !== 'number' ? 1 : s); panel.trigger('surge'); }   // s: how strong (a sound hit: how loud)
 
 const panel = Confluence.createPanel({
   grid: true,                       // the kit adds Spectrogram's Grid repeater (its own tab, and Grid on the bar)
   chain: true,                      // the kit adds the effect chain (Glitch tab: drag Datamosh, Grid and Glitch into any order)
+  quiet: { hero: ['speed', 'scale', 'warp', 'hue', 'spread', 'contrast', 'vignette'], line: ['hue'], tint: gid => ({ scene: '#a3d2e3', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
   title: 'Plasma Drift', storageKey: 'plasma-drift-1', tempo: 90, tabs: TABS, presets: PRESETS, lfoTab: 'motion', areas: { pointer: ['follow'] },
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Surge', run: surge }, n: { label: 'New seed', run: newSeed } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',

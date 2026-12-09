@@ -944,7 +944,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 :root {
   --th-panel-top: #161719; --th-panel-bottom: #161719; --th-tabs: #161719; --th-card: #444444;
   --th-btn-ink: #ffffff; --th-sel: #c0c0c0; --th-sel-ink: #1d1d1f;
-  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #ffad66; --th-fill: #aaaaaa; --th-track: #444444;
+  --th-ink: #ffffff; --th-ink2: #969696; --th-dim: #ebebeb; --th-accent: #d9d9d9; --th-fill: #aaaaaa; --th-track: #444444;
   --th-lfo: #ffad66; --th-lfo-band: 100%; --th-lfo-ed: #222324; --th-lfo-scope: #1a1b1c; --th-lfo-handle: #5c5d62; --th-idle: 75%;
   --th-rail-top: #161719; --th-rail-bottom: #141415; --th-rail-icon: #b6b9bc; --th-rail-on: #ffffff;
   --th-bar: #1d1d1f; --th-bar-ink: #919191; --th-rec: #E2453A;
@@ -1303,6 +1303,24 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sfill { left: 0; width: var(--q, var(--p)); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-snow { left: var(--p); top: 2px; height: 14px; width: 2px; background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), #000 50%); }
 .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-lfoon .ctl-sband { top: 15px; height: 2px; opacity: .6; }
+/* [gallery] a trigger you can see. LFO = a solid line under the bar (its reach), trigger = a dashed line over it (how far a hit
+   throws it, from the set value), lit up on each hit and fading as the hit eases back. Circle: a dashed ring at the size a hit
+   reaches; line: a faint dashed line at the angle it reaches. The mark itself follows the live value either way */
+.ctl-strack .ctl-skick { display: none; }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-kickon .ctl-sfill { left: 0; width: var(--q, var(--p)); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-kickon .ctl-snow { display: block; left: var(--p); top: 2px; height: 14px; width: 2px; background: color-mix(in srgb, var(--qs-tint, var(--th-fill)), #000 50%); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-kickon .ctl-skick { display: block; top: 1px; height: 2px; border-radius: 0;
+  left: clamp(0%, calc(var(--p) + min(0%, var(--ka, 0%))), 100%); right: calc(100% - clamp(0%, calc(var(--p) + max(0%, var(--ka, 0%))), 100%));
+  background: repeating-linear-gradient(90deg, var(--th-ink) 0 3px, transparent 3px 5px); opacity: calc(.35 + .65 * var(--kf, 0)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { width: calc(6px + 40px * var(--lv, var(--pv, 0))); }
+.ctl-panel.qs .ctl-kickon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { transform: rotate(calc(var(--lv, var(--pv, 0)) * -90deg)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="circle"]:not(.ctl-slide)::before { content: ''; position: absolute; left: 50%; top: 26px; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
+  width: calc(6px + 40px * clamp(0, calc(var(--pv, 0) + var(--kan, 0)), 1)); transform: translate(-50%, -50%);
+  border: 1.5px dashed var(--th-ink); opacity: calc(.3 + .7 * var(--kf, 0)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="line"]:not(.ctl-slide)::before { content: ''; position: absolute; left: 50%; top: 26px; width: 34px; height: 0; margin-left: -17px; pointer-events: none;
+  border-top: 2px dashed var(--th-ink); transform: rotate(calc(clamp(0, calc(var(--pv, 0) + var(--kan, 0)), 1) * -90deg)); opacity: calc(.25 + .75 * var(--kf, 0)); }
+.ctl-panel.qs .ctl-kickon[data-glyph="value"]:not(.ctl-slide)::before { content: ''; position: absolute; left: 50%; top: 44px; width: 18px; height: 0; margin-left: -9px; pointer-events: none;
+  border-top: 2px dashed var(--th-ink); opacity: calc(.25 + .75 * var(--kf, 0)); }
 /* [quiet] the LFO editor: no card, a line in the LFO colour at its left. Choices first, as a value over its name (underlined:
    click to change); every number below as a name, a short bar and the value; the wave last */
 .ctl-panel.qs .ctl-lfo-ed { background: none; border: 0; border-left: 2px solid var(--th-lfo); border-radius: 0; padding: 6px 0 8px 14px; margin: 6px 0 14px; box-shadow: none; }
@@ -1559,3 +1577,195 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel .ctl-psave { align-items: stretch; }
 .ctl-panel .ctl-psave .ctl-field { box-sizing: border-box; height: 34px; margin: 0; padding: 0 10px; font-size: 13px; }
 .ctl-panel.qs .ctl-psave .ctl-field { height: 28px; border-radius: 4px; }   /* the quiet look's buttons are 28px with small corners */
+
+/* [project] the preset arrows by Built in; the tempo on the bar */
+.ctl-panel .ctl-kline.ctl-kline-nav { display: flex; align-items: center; justify-content: space-between; }
+.ctl-pnav { display: inline-flex; gap: 2px; margin: -6px -4px -6px 0; }
+.ctl-pnav button { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ctl-dim, #999); cursor: pointer; padding: 0; }
+.ctl-pnav button:hover { color: var(--ctl-ink, #fff); background: rgba(255,255,255,.08); }
+.ctl-bar button.ctl-bar-tempo { cursor: ew-resize; touch-action: none; }
+.ctl-bar .ctl-tempo-in { width: 44px; background: transparent; border: 0; color: inherit; font: inherit; text-align: center; padding: 0; outline: none; -moz-appearance: textfield; }
+.ctl-bar .ctl-tempo-in::-webkit-inner-spin-button { display: none; }
+
+/* [project] the project's panel (side: 'left'): the same block mirrored to the left edge, its rail on the card's right */
+@media (min-width: 820px) {
+  .ctl-panel.cfx-left { left: 0; right: auto; }
+  .ctl-panel.cfx-left.ctl-hidden { transform: translateX(-100%); }
+  .ctl-panel.cfx-left .cs-rail { left: auto; right: -56px; box-shadow: inset 1px 0 0 rgba(255,255,255,.06); }
+  .ctl-panel.cfx-left.cs-wide .cs-rail { left: auto; right: -150px; }
+}
+
+/* [quiet] 2026-12-07: no orange highlights. Inside a section (and on its tab) a highlight takes that section's pastel
+   (--qs-tint, set by qsSubs); elsewhere the light grey of --th-accent. LFOs keep their own colour (--th-lfo). */
+.ctl-panel.qs .ctl-group[style*="--qs-tint"], .ctl-panel.qs .ctl-tab[style*="--qs-tint"] { --th-accent: var(--qs-tint); }
+.ctl-panel.qs, .ctl-panel.qs .ctl-group, .ctl-panel.qs .ctl-tab { --cs-accent: var(--th-accent);
+  --cs-tint: color-mix(in srgb, var(--th-accent) 14%, transparent); --cs-aline: color-mix(in srgb, var(--th-accent) 45%, transparent);
+  --ctl-band: color-mix(in srgb, var(--th-accent) 14%, transparent); }
+.ctl-panel.qs .cs-switch[aria-checked="true"] i, .ctl-panel.qs .ctl-ktog:not(.ctl-lfo-ed *) .ctl-knob.ctl-on::after { background: #1d1d1f; }
+/* [quiet] 2026-12-07: flat groups (no accordion): no heading, always open; the line between groups stays as the separator */
+.ctl-panel .ctl-group.ctl-flat > .ctl-ghead { display: none; }
+.ctl-panel .ctl-group.ctl-flat { padding-top: 14px; }
+/* [quiet] 2026-12-08: the segmented picker. A choices row with seg: true, and every choices row in a pop-up (the bar's
+   Canvas and the like): the words side by side in one soft box, the chosen one filled */
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *), .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) { flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-segbox, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { flex: 0 1 auto; min-width: 0; max-width: 72%; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { display: flex !important; gap: 0 !important; padding: 2px; border-radius: 6px;
+  background: color-mix(in srgb, var(--th-ink) 7%, transparent); }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { flex: 1 1 auto; display: block; min-width: 44px; height: 24px; padding: 0 10px;
+  border: 0; border-radius: 4px; background: none; color: var(--th-ink2); font: 500 12.5px/24px var(--ctl-font); text-align: center; white-space: nowrap; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button::before, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button::before { content: none !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button:hover, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button:hover { color: var(--th-ink); }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"], .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--th-ink) 16%, transparent); color: var(--th-ink); }
+.ctl-panel.qs.ctl-qpop { background: var(--th-panel-bottom, #18191b); border-color: color-mix(in srgb, var(--th-ink) 10%, transparent); }
+.ctl-panel.qs.ctl-qpop .ctl-qhead { background: var(--th-panel-bottom, #18191b); }
+/* [project] 2026-12-08: the rail has a thin line on both long sides (it stands apart from the card and from what is beside it:
+   the picture, the project's timeline). The left panel's rail is pinned to the card's right edge, so widening it only grows its width */
+@media (min-width: 820px) {
+  .ctl-panel .cs-rail { box-shadow: inset -1px 0 0 rgba(255,255,255,.06), inset 1px 0 0 rgba(255,255,255,.06); }
+  .ctl-panel.cfx-left .cs-rail, .ctl-panel.cfx-left.cs-wide .cs-rail { left: 100%; right: auto; transition: width .18s ease; }
+}
+/* [quiet] 2026-12-08: the fold button (all open / all closed / one open) at the panel's top right */
+.ctl-panel.qs .qs-top .qs-fold { width: 28px; height: 28px; min-height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--th-ink2); cursor: pointer; }
+.ctl-panel.qs .qs-top .qs-fold:hover { color: var(--th-ink); background: color-mix(in srgb, var(--th-ink) 7%, transparent); }
+.ctl-panel.qs .qs-top .qs-fold svg { width: 16px; height: 16px; }
+.ctl-panel.qs .qs-top .qs-fold .cs-rl { display: none !important; }
+.ctl-panel.cfx-left.qs .qs-top .qs-name { visibility: hidden; }
+/* [quiet] 2026-12-08: preset lists (and list: true choices, like the projects) sit closer together */
+.ctl-panel.qs .ctl-plist { gap: 0; }
+.ctl-panel.qs .ctl-pitem { height: 28px; }
+.ctl-panel.qs .ctl-pitem[aria-pressed="true"] > b::before { top: 6px; }
+.ctl-panel .ctl-krow:has(> .ctl-klist) { display: block; }
+.ctl-panel .ctl-klist { margin: 0; width: 100%; }
+/* [project] 2026-12-08: shapes: true, a row of picture shapes (Aspect) */
+.ctl-panel .ctl-krow:has(> .ctl-shapes) { display: block; }
+.ctl-panel .ctl-shapes { display: grid; gap: 2px; margin: 4px 0 8px; width: 100%; }
+.ctl-panel .ctl-shape { appearance: none; -webkit-appearance: none; border: 0; background: none; box-shadow: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 6px 0 4px; margin: 0; min-width: 0; border-radius: 4px; color: var(--th-ink2, #999); font: 400 11px/1.2 var(--ctl-font); cursor: pointer; }
+.ctl-panel .ctl-shape:hover { background: color-mix(in srgb, var(--th-ink, #fff) 7%, transparent); color: var(--th-ink, #fff); }
+.ctl-panel .ctl-shape[aria-checked="true"] { color: var(--th-ink, #fff); }
+.ctl-panel .ctl-shape[aria-checked="true"] svg { color: var(--qs-tint, var(--th-accent)); }
+.ctl-panel .ctl-shape span { white-space: nowrap; }
+.ctl-panel .ctl-shape:focus-visible { outline: 2px solid var(--th-accent); outline-offset: -2px; }
+/* [quiet] 2026-12-08: the palette (a colours row with palette: true): presets as small gradient bars, the gradient as a strip, the swatches in one row */
+.ctl-panel .ctl-swatches.ctl-palette { display: block; margin: 4px 0 10px; }
+.ctl-panel .ctl-pals { display: flex; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 14px; }
+.ctl-panel .ctl-pal { position: relative; appearance: none; border: 0; background: none; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 56px; cursor: pointer; color: var(--th-ink2); font: 400 11px/1.2 var(--ctl-font); }
+.ctl-panel .ctl-pal i { display: block; width: 100%; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.ctl-panel .ctl-pal span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-panel .ctl-pal:hover { color: var(--th-ink); }
+.ctl-panel .ctl-pal[aria-pressed="true"] { color: var(--th-ink); }
+.ctl-panel .ctl-pal[aria-pressed="true"] i { box-shadow: 0 0 0 1.5px var(--th-ink); }
+.ctl-panel .ctl-pal em { position: absolute; top: -7px; right: -6px; width: 14px; height: 14px; border-radius: 50%; background: var(--th-panel-bottom, #161719); color: var(--th-ink2); font: normal 11px/14px var(--ctl-font); text-align: center; opacity: 0; }
+.ctl-panel .ctl-pal:hover em { opacity: 1; }
+.ctl-panel .ctl-pal.ctl-pal-act { justify-content: flex-end; width: auto; height: 30px; }
+.ctl-panel .ctl-pal.ctl-pal-act span { padding: 0 8px; height: 22px; line-height: 22px; border-radius: 4px; background: color-mix(in srgb, var(--th-ink) 7%, transparent); color: var(--th-ink); font-size: 11.5px; }
+.ctl-panel .ctl-pstrip { height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.ctl-panel .ctl-pswatches { display: flex; justify-content: space-between; gap: 4px; margin-top: 8px; }
+.ctl-panel .ctl-palette .ctl-swatch { flex: 0 0 auto; display: block; position: relative; width: 26px; height: 26px; gap: 0; }
+.ctl-panel .ctl-palette .ctl-swatch span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ctl-panel .ctl-palette .ctl-swatch input { width: 26px; height: 26px; }
+.ctl-panel .ctl-palacts { margin: 10px 0 0; gap: 8px; }
+.ctl-panel .ctl-pals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ctl-panel .ctl-pal { width: auto; }
+.ctl-panel .ctl-krow:has(> .ctl-shapes), .ctl-panel .ctl-krow:has(> .ctl-klist) { grid-column: 1 / -1; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { padding: 0 10px !important; margin: 0 !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-segbox, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { max-width: none; }
+/* [quiet] 2026-12-08b: the segmented picker in the panel's own type, a size smaller; beside its label when it fits,
+   else on its own line across the whole width; the options share the width evenly */
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *), .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) { flex-wrap: wrap; row-gap: 8px; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) > .ctl-klbl, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { flex: 0 0 auto !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-segbox, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { flex: 1 0 auto !important; max-width: 100% !important; order: 2; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button {
+  flex: 1 1 0 !important; min-width: 0; height: 22px; font-family: inherit !important; font-size: 12px !important; font-weight: 400 !important; line-height: 22px !important; letter-spacing: 0 !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button { display: block !important; flex: 1 0 auto !important; text-align: center !important; padding: 0 10px !important; }
+/* [quiet] 2026-12-08c: the segmented picker always sits under its label, across the whole width, the options sharing it
+   evenly, in one type size (the panel's small one) whatever the row */
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *), .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) { flex-wrap: wrap !important; row-gap: 6px; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) > .ctl-klbl, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) > .ctl-klbl { flex: 1 0 100% !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-segbox, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-segbox { flex: 1 0 100% !important; width: 100%; max-width: 100% !important; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg { width: 100%; box-sizing: border-box; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button, .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button {
+  flex: 1 1 0 !important; min-width: 0 !important; padding: 0 4px !important; font-size: 11.5px !important; overflow: hidden; text-overflow: ellipsis; }
+/* [project] 2026-12-08: a tab with hidden: true never shows (not even while searching) */
+.ctl-panel .ctl-pane[data-off] { display: none !important; }
+.ctl-panel .ctl-tab[hidden] { display: none !important; }
+.ctl-panel.qs .qs-top .qs-fold[hidden] { display: none !important; }   /* [project] */
+/* [quiet] 2026-12-08d: the segmented picker's chosen option takes the section's pastel, its label dark */
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"], .ctl-panel.qs.ctl-qpop .ctl-kseg2:not(.ctl-lfo-ed *) .ctl-seg button[aria-checked="true"] {
+  background: var(--qs-tint, color-mix(in srgb, var(--th-ink) 16%, transparent)) !important; color: #17181a !important; font-weight: 500; }
+.ctl-panel.qs .qs-seg:not(.ctl-lfo-ed *) .ctl-seg button.cs-glyph[aria-checked="true"] { color: #17181a !important; }
+/* [quiet] 2026-12-08d: going wide or narrow, the rail's names fade and slide instead of being cut: every rail button keeps
+   one layout (icon at the same spot, name after it), only the width and the names' opacity move */
+@media (min-width: 820px) {
+  .ctl-panel .cs-rail { align-items: flex-start !important; }
+  .ctl-panel .cs-rail .cs-rb:not([hidden]) { display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; padding: 0 11.5px !important;
+    overflow: hidden; transition: width .18s ease, background-color .12s; }
+  .ctl-panel .cs-rail .cs-rb.cs-tool:not([hidden]) { padding: 0 12px !important; }
+  .ctl-panel .cs-rail .cs-rb svg { flex: none; }
+  .ctl-panel .cs-rail .cs-rl { display: block !important; flex: none; white-space: nowrap; font-size: 12.5px; font-weight: 500; letter-spacing: 0;
+    opacity: 0; transform: translateX(-4px); transition: opacity .1s ease, transform .18s ease; pointer-events: none; }
+  .ctl-panel .cs-rail .cs-rb.cs-tool .cs-rl { font-size: 12px; font-weight: 400; }
+  .ctl-panel.cs-wide .cs-rail .cs-rl { opacity: 1; transform: none; transition: opacity .16s ease .06s, transform .18s ease; }
+}
+/* [project] 2026-12-08d: a list's line with small icons at its right (shown on hover) */
+.ctl-panel .ctl-lrow { position: relative; display: flex; align-items: center; gap: 2px; }
+.ctl-panel .ctl-lrow .ctl-pitem { flex: 1; min-width: 0; }
+.ctl-panel .ctl-lact { all: unset; box-sizing: border-box; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px;
+  color: var(--th-dim, #8d9195); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ctl-panel .ctl-lact svg { width: 14px; height: 14px; display: block; }
+.ctl-panel .ctl-lrow:hover .ctl-lact, .ctl-panel .ctl-lact:focus-visible { opacity: 1; }
+.ctl-panel .ctl-lact:hover { color: var(--th-ink, #e9eaeb); background: color-mix(in srgb, var(--th-ink, #fff) 8%, transparent); }
+/* [project] 2026-12-08d: a text row with title: true is a headline; the pencil shows on hover */
+.ctl-panel .ctl-row.ctl-ttl { position: relative; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.ctl-panel .ctl-row.ctl-ttl .ctl-field { flex: 1 1 auto !important; min-width: 0; height: auto; padding: 2px 0; margin: 0; border: 0 !important; border-bottom: 1px solid transparent !important;
+  border-radius: 0; background: transparent !important; box-shadow: none !important; font-size: 19px; font-weight: 500; letter-spacing: -.01em; color: var(--th-ink, #e9eaeb);
+  text-overflow: ellipsis; outline: none; }
+.ctl-panel .ctl-row.ctl-ttl .ctl-field:focus { border-bottom-color: color-mix(in srgb, var(--th-ink, #fff) 30%, transparent) !important; }
+.ctl-panel .ctl-ttlpen { all: unset; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--th-dim, #8d9195); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ctl-panel .ctl-row.ctl-ttl:hover .ctl-ttlpen, .ctl-panel .ctl-ttlpen:focus-visible { opacity: 1; }
+.ctl-panel .ctl-row.ctl-ttl .ctl-field:focus ~ .ctl-ttlpen { opacity: 0; }
+.ctl-panel .ctl-ttlpen:hover { color: var(--th-ink, #e9eaeb); }
+/* [gallery] 2026-12-08d: the Sound tab's file name with a bin on hover (audio.js) */
+.ctl-panel .snd-x { all: unset; flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-top: -2px; border-radius: 5px; color: var(--th-dim, #8d9195); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ctl-panel .snd-nrow:hover .snd-x, .ctl-panel .snd-x:focus-visible { opacity: 1; }
+.ctl-panel .snd-x:hover { color: var(--th-ink, #e9eaeb); background: color-mix(in srgb, var(--th-ink, #fff) 8%, transparent); }
+.ctl-panel.qs .qs-top .qs-clip[disabled] { opacity: .3; cursor: default; background: none; }   /* [project] */
+/* [project] 2026-12-08d: presets as a grid of pictures (the grid button by Built in) */
+.ctl-panel .ctl-pthumb { display: none; }
+.ctl-panel .ctl-pview { all: unset; display: grid; place-items: center; width: 24px; height: 24px; margin-left: 6px; border-radius: 5px; color: var(--th-dim, #8d9195); cursor: pointer; }
+.ctl-panel .ctl-pview:hover { color: var(--th-ink, #e9eaeb); background: color-mix(in srgb, var(--th-ink, #fff) 8%, transparent); }
+.ctl-panel .ctl-kline-nav { display: flex; align-items: center; }
+.ctl-panel .ctl-kline-nav > span:first-child { flex: 1; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-plist { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-plist > [hidden] { display: none !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem { display: flex !important; flex-direction: column; align-items: stretch; gap: 6px; height: auto !important; padding: 0 !important; background: none !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem::before, .ctl-panel.cs-pgrid .ctl-presets .ctl-pitem::after { display: none !important; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pthumb { display: block; position: relative; aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden;
+  background: color-mix(in srgb, var(--th-ink, #fff) 6%, transparent); outline: 1px solid transparent; outline-offset: 2px; transition: outline-color .12s; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pthumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pthumb img.ok { opacity: 1; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem:hover .ctl-pthumb { outline-color: color-mix(in srgb, var(--th-ink, #fff) 30%, transparent); }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem[aria-pressed="true"] .ctl-pthumb { outline-color: var(--qs-tint, var(--th-ink, #fff)); }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-pitem b { padding: 0 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-prow { position: relative; }
+.ctl-panel.cs-pgrid .ctl-presets .ctl-prow .ctl-pdel { position: absolute; top: 4px; right: 4px; z-index: 1; }
+/* [quiet] 2026-12-09 Reset to defaults: a group's (in its header, on hover, while something in it is changed), a tab's (at its foot) */
+.ctl-panel .ctl-greset { all: unset; box-sizing: border-box; position: absolute; top: 4px; right: 20px; width: 22px; height: 22px; border-radius: 4px;
+  display: none; place-items: center; color: var(--cs-faint, var(--ctl-dim)); cursor: pointer; z-index: 1; }
+.ctl-group.ctl-hasinfo > .ctl-greset { right: 46px; }
+.ctl-group.ctl-dirty:hover > .ctl-greset, .ctl-panel .ctl-greset:focus-visible { display: grid; }
+.ctl-panel .ctl-greset:hover { color: var(--th-ink, var(--ctl-ink)); background: color-mix(in srgb, var(--th-ink, #fff) 7%, transparent); }
+.ctl-panel .ctl-greset svg { width: 13px; height: 13px; }
+.ctl-panel.ctl-searching .ctl-greset, .ctl-group.ctl-flat > .ctl-greset { display: none !important; }
+.ctl-panel .ctl-tabfoot { margin: 18px 0 6px; padding-top: 12px; border-top: 1px solid var(--th-line, rgba(255,255,255,.08)); display: flex; justify-content: center; }
+.ctl-panel .ctl-treset { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 4px;
+  font-size: 11.5px; color: var(--th-ink2, var(--ctl-dim)); cursor: pointer; opacity: .45; }
+.ctl-panel .ctl-tabfoot.ctl-dirty .ctl-treset { opacity: 1; }
+.ctl-panel .ctl-treset:hover { color: var(--th-ink, var(--ctl-ink)); background: color-mix(in srgb, var(--th-ink, #fff) 7%, transparent); }
+.ctl-panel .ctl-treset:focus-visible { outline: 2px solid var(--ctl-accent); }
+.ctl-panel.ctl-searching .ctl-tabfoot { display: none; }
+/* [quiet] the header is 50px tall: the reset icon a little bigger, centred on the header's line, beside the chevron */
+.ctl-panel.qs .ctl-greset { top: 12px; right: 22px; width: 28px; height: 28px; border-radius: 5px; }
+.ctl-panel.qs .ctl-greset svg { width: 16px; height: 16px; }
+.ctl-panel.qs .ctl-group.ctl-hasinfo > .ctl-greset { right: 50px; }

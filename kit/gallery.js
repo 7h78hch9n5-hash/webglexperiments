@@ -30,11 +30,32 @@
   }
 
   var create = C.createPanel;
+  /* [quiet] 2026-12-07: dials on the shared tabs (Sound, Rhythm, Datamosh, Grid, the glitch families, Tracker, Render), as Voids II
+     draws its own: the main amounts as circles (c), times as tilting lines (l), counts as their number (v). Added to every page's quiet.hero. */
+  var KIT_LOOKS = {
+    c: 'snd_vel snd_k_thr snd_s_thr snd_h_thr snd_gain gx_chspeed gx_glbreak gx_glamt gx_glkicktail gx_glhold gx_glint ' +
+      'gx_dmfade gx_dmamt gx_dmgain gx_gramt gx_grgap gx_slshare gx_sldx gx_sldy gx_slsq gx_slsmear gx_slblur gx_sldrift gx_sltravel gx_slslide ' +
+      'gx_grshx gx_grshy gx_grsqueeze gx_grrshift gx_grrscale gx_grempty gx_grwlen gx_grwshift gx_grwsq gx_grwsize gx_grscspeed gx_grswamt gx_grswn gx_grswspeed gx_grbamt ' +
+      'gx_glrw gx_glrh gx_glcd gx_glpl gx_glpt gx_glxs gx_glxa gx_gljit gx_gledge gx_glsplit gx_glshift gx_glcrush gx_glneg ' +
+      'gx_glstretch gx_glbandw gx_glbarbright gx_glflick gx_glwarp gx_glwarpamt gx_glsmear gx_glghost gx_glcsplit gx_glhsl gx_glrb gx_glrbamt gx_glrbdark ' +
+      'gx_glstip gx_glblocks gx_glgrain gx_mzuneven gx_mzmos gx_mzcover gx_mzout gx_mzpan gx_mzneg gx_mzdim gx_mznet ' +
+      'tk_thr tk_size tk_lw tk_op tk_linkreach tk_linkop tk_blur tk_bwin gx_sdamt gx_sdscale',
+    l: 'gx_sddir gx_tap gx_dmlen gx_grin gx_grhold gx_grout2 gx_grbrate gx_grbglide gx_glmovet gx_mzmovet cfx_warm',
+    v: 'gx_chlen gx_glkickn gx_grcols gx_grrows gx_slrows gx_sln gx_glslices gx_glrbbands gx_mzcols gx_mzlk tk_count cfx_secs',
+  };
+  function kitLooks(opt) {
+    if (opt.quiet === false) return;
+    var q = Object.assign({}, opt.quiet && opt.quiet !== true ? opt.quiet : {}), L = function (k) { return KIT_LOOKS[k].split(' '); };
+    q.hero = (q.hero || []).concat(L('c'), L('l'), L('v')); q.line = (q.line || []).concat(L('l')); q.value = (q.value || []).concat(L('v'));
+    opt.quiet = q;
+  }
   function createPanel(opt) {
     opt = Object.assign({}, opt);
+    kitLooks(opt);
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
+    if (opt.storageKey && /[?&]project\b/.test(location.search)) opt.storageKey += '#project';   // inside a project: its own settings, so the page on its own is left as it was
     // [surface] the frame rate on the bar opens the Quality group, when the page has one and names no other
     if (!opt.statusGroup) {
       var hasQ = function (x) { return Array.isArray(x) && x.some(function (t) { return t && ((t.name === 'Quality' && t.rows) || hasQ(t.groups)); }); };
@@ -71,6 +92,7 @@
     var ver = document.createElement('button');
     ver.className = 'ctl-bar-ver'; ver.textContent = here ? 'v' + here : 'Latest'; ver.title = 'Versions'; ver.setAttribute('aria-haspopup', 'menu'); ver.setAttribute('aria-expanded', 'false');
     var sep = document.createElement('i');
+    if (/[?&]project\b/.test(location.search)) return;   // inside a project: the project has its own way back, and no versions to switch
     row.insertBefore(sep, row.firstChild); row.insertBefore(ver, sep); row.insertBefore(back, ver);
     // shown inside the gallery's viewer: let the gallery close it or switch version, so its address stays right
     var host = null;
@@ -122,18 +144,21 @@
       if (!g) return;
       if (!ui) {
         ui = document.createElement('div'); ui.setAttribute('aria-hidden', 'true');
-        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
+        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;overflow:hidden;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
         ui.innerHTML = '<div style="' + ring('solid') + '"></div><div style="' + ring('dashed') + '"></div><div style="' + lab + '"></div><div style="' + lab + '"></div>';
         document.body.appendChild(ui);
       }
       // over the picture: the main canvas as it shows on screen (scaled, when the Render tab gives it a fixed size)
       var cv = null, area = 0;
-      document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
-      var r = cv ? cv.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      try { cv = C.render && C.render.canvas && C.render.canvas(); } catch (e) {}   // the page's own canvas, not a full-window overlay
+      if (!cv) document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
+      // the canvas as it really shows (render.js tells the page it fills a window of its own size: that is the scale of fn's numbers)
+      var r = cv ? Element.prototype.getBoundingClientRect.call(cv) : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      var pw = cv ? cv.getBoundingClientRect().width : 0;
       var w = r.width, h = r.height, wide = document.documentElement.clientWidth >= 820, pr = panel.element.getBoundingClientRect();
       if (wide && panel.isOpen() && pr.left > r.left + 240 && pr.left < r.left + r.width) w = pr.left - r.left;   // what the panel leaves
       if (!wide) h = h * 0.42;                                                                                   // above the sheet on a phone
-      var k = r.width / Math.max(1, window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
+      var k = r.width / Math.max(1, pw && pw !== r.width ? pw : window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
       ui.style.left = r.left + 'px'; ui.style.top = r.top + 'px'; ui.style.width = w + 'px'; ui.style.height = h + 'px';
       c[0].style.width = c[0].style.height = Math.max(2, hi * 2) + 'px';
       c[1].style.width = c[1].style.height = Math.max(2, lo * 2) + 'px';

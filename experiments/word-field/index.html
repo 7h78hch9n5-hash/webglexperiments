@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word Field</title>
+<meta name="description" content="Words as a page that keeps cutting to a new look: scattered columns, highlights, big lines, spaced capitals, block fills.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../../kit/confluence.js"></script>
+<script>
+/* Word Field: a page of words that cuts to a new look on the beat, on hits, or by hand.
+   The engine (looks, words, colours, the panel's tabs) is the kit's (kit/words.js), shared with the Type layer in the effects stack. */
+const W = Confluence.words, LOOKS = W.LOOKS, PRE = W.PRE, only = W.only;
+const TABS = W.tabs({
+  show: (id) => eng && eng.showLook(id),
+  solo1: (p, id) => p.set('solo', id),
+  switched: (id, v) => eng && eng.lookSwitched(id, v),
+  all: (p, v) => eng && eng.allLooks(v),
+  solo: () => eng && eng.soloChanged(),
+});
+let eng = null;
+const PRESETS = [
+  { name: 'Word field', values: {} },
+  { name: 'Red notes', values: Object.assign(only('scatter', 'fill'), { sc_dens: .45, sc_hl: .4, sc_fade: .05, fl_fade: .1, c0: '#000000', c1: '#ffffff', c2: '#ff2a12', c3: '#ff5a1e', c4: '#9a9a9a', every: '0.5' }) },
+  { name: 'Highlighter', values: Object.assign(only('highlight'), { hi_hl: .3, c0: '#ffffff', c1: '#111111', c2: '#f6e21a', c3: '#ff2a12', c4: '#1d2cf2', size: 22, inv: 0 }) },
+  { name: 'Big lines', values: Object.assign(only('big', 'caps'), { c0: '#000000', c1: '#ffffff', c2: '#1d2cf2', c3: '#ff6a00', c4: '#ffffff', every: '2', appear: 'type' }) },
+  { name: 'Broken words', values: Object.assign(only('scatter', 'highlight'), { brk_words: .6, brk_letters: .3, hi_fade: .4, c0: '#000000', c1: '#ffffff', c2: '#1d2cf2', c3: '#ffffff', c4: '#8a8a8a', font: 'mono' }) },
+  { name: 'Blue mosaic', values: Object.assign(only('fill'), { fl_cols: 9, fl_words: .8, fl_fade: .6, c0: '#000000', c1: '#ffffff', c2: '#1d2cf2', c3: '#e0241a', c4: '#c8c8c8', churn: .4 }) },
+  { name: 'Moving columns', values: Object.assign(only('scatter'), { sc_speed: 40, sc_dir: 'opp', sc_var: .6, sc_net: .45, sc_netshape: 'curve', sc_netdash: 'dot', every: '4', sc_dens: .6, c0: '#000000', c1: '#ffffff', c2: '#ff2a12', c3: '#ff5a1e', c4: '#9a9a9a' }) },
+  { name: 'Drifting lines', values: Object.assign(only('big'), { bg_speed: 120, bg_dir: 'opp', bg_var: .5, every: '4', c0: '#1d2cf2', c1: '#ffffff', c2: '#000000', c3: '#ff2a12', c4: '#c9c9c9' }) },
+  { name: 'Live capitals', values: Object.assign(only('caps'), { cp_live: .12, cp_mjump: .35, cp_step: '0.5', every: '0', appear: 'cut', c0: '#000000', c1: '#ffffff', c2: '#ff2a12', c3: '#ff6a00', c4: '#9a9a9a' }) },
+  { name: 'All palettes', values: { palmode: 'pick', every: '0.5', irreg: .4 } },
+];
+
+// ---------------------------------------------------------------- actions
+let paused = false, frozen = false, ready = false;   // ready: the page is set up (panel changes before that do nothing)
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+function toggleFreeze() { frozen = !frozen; }
+function newLook() { eng.newLook(); }
+function shuffleWords() { eng.deal(); }
+const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,      // the effects stack is there, switched off at first: the type shows clean
+  quiet: { hero: ['sc_dens', 'sc_hl', 'sc_net', 'bg_net', 'cp_net', 'hi_hl', 'brk_words', 'cp_miss', 'cp_live', 'fl_blocks', 'fl_words'], value: ['sc_cols', 'fl_cols', 'bg_n', 'sc_netk', 'bg_netk', 'cp_netk'], line: ['sc_speed', 'bg_speed'],
+    tint: (gid) => ({ words: '#e6d3a8', looks: '#d8d8d8', scatter: '#cdb8ea', highlight: '#efe08a', big: '#a8c4f4', caps: '#f2c4a0', fill: '#a8e0d0',
+      timing: '#f0a8a0', colour: '#f2b8d2', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
+  title: 'Word Field', storageKey: 'word-field-1', tempo: 112, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, n: { label: 'New look', run: newLook }, w: { label: 'Deal the words again', run: shuffleWords }, f: { label: 'Hold this look', run: toggleFreeze } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+    { label: 'New look', run: newLook, key: 'N' }, { label: 'Deal again', run: shuffleWords, key: 'W' }, { label: 'Hold', run: toggleFreeze, key: 'F', on: () => frozen }],
+  events: [['look', 'A new look']],
+  reactions: [['newlook', 'New look', newLook], ['deal', 'Deal the words again', shuffleWords]],
+  isPaused: () => paused,
+  onChange: (k) => eng && eng.changed(k),
+});
+panel.on('tab', (id) => { if (ready && PRE[id] && eng.playing().includes(id) && (!eng.page || eng.page.id !== id)) eng.showLook(id); });
+const V = panel.values;
+
+
+// ---------------------------------------------------------------- canvas
+const canvas = document.getElementById('c');
+eng = W.engine({ canvas, get: (k) => V[k], set: (k, v) => panel.set(k, v), beats: () => (panel.beats ? panel.beats() : performance.now() / 500),
+  inset: () => panel.inset(), onLook: () => panel.trigger('look') });
+function resize() { const d = Math.min(devicePixelRatio, 3); canvas.width = Math.round(innerWidth * d); canvas.height = Math.round(innerHeight * d); eng.dpr(d); eng.resized(); }
+addEventListener('resize', resize);
+resize();
+
+// ---------------------------------------------------------------- loop
+let last = performance.now(), fps = 60;
+ready = true; eng.ready = true;
+eng.cut(false);
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1);
+  last = now;
+  fps += (1 / Math.max(dt, 1e-3) - fps) * .05;
+  panel.tick(dt);
+  eng.step(panel.beats ? panel.beats() : now / 500, dt, paused, frozen);
+  panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

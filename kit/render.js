@@ -35,13 +35,27 @@
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__render) return;
+  if (!C || C.__render || window.CFX_HOST) return;   // [project] the project page itself runs the kit only for its left panel
   var W = window, D = document;
   var here = D.currentScript && D.currentScript.src;
   var KIT_BASE = here ? here.replace(/[^/]*$/, '') : '../../kit/';
   var params = new URLSearchParams(location.search);
   var CLEAN = !!C.clean;
   var RENDER = params.get('render');
+  var PROJECT = /[?&]project\b/.test(location.search);
+  var SIM = null;                                          // [project] the page's own pause: SIM(true) runs, SIM(false) stops
+  var MUTE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';   // inside a project (project/): it reads each frame, or drives the clock
+  var DRIVE = RENDER === 'drive';                        // a project's render: the project steps this page's virtual clock
+  /* [gallery] rendering: every WebGL canvas keeps what it drew until it draws again. Otherwise the browser may show it and wipe it
+     between the frame and the moment the frame is copied into the video (a project's render waits for the GPU in between), and the
+     glitch overlay, which has no transparency, then comes out as a black frame over everything (seen: every other frame black at 4K). */
+  if (RENDER && W.HTMLCanvasElement) {
+    var realGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+      if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+      return realGetContext.call(this, type, attrs);
+    };
+  }
   var PATH = location.pathname.replace(/index\.html$/, '');
   var KEY_SIZE = 'cfx.size:' + PATH, KEY_EDITS = 'cfx.edits:' + PATH;
   var lsGet = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -93,14 +107,59 @@
     GPUQueue.prototype.submit = function () { lastQueue = this; return submit.apply(this, arguments); };
   }
 
+  /* [gallery] inside a project: after each frame of the page (its own, then the glitch and tracker layers, which wrap
+     requestAnimationFrame later, so their work runs inside this), the project is told, so it can take the picture */
+  var ticked = false;
+  /* [project] in a project the floating bar's buttons sit in the timeline's header (the bar stays here, unseen, at the foot of
+     the picture so what it opens appears there); History is the project's (its panel, on the left), and so are undo and redo */
+  if (PROJECT && !virtual) {
+    var pst = D.createElement('style');
+    pst.textContent = '.ctl-bar{opacity:0!important;pointer-events:none!important;top:auto!important;bottom:calc(var(--cfx-bh,0px) + 6px)!important;left:12px;transition:none!important}' +
+      '.ctl-dock{bottom:calc(var(--cfx-bh,0px) + 18px)!important}.ctl-qpop{margin-bottom:var(--cfx-bh,0px)}.cs-rb[data-sec="history"]{display:none!important}';
+    (D.head || D.documentElement).appendChild(pst);
+    W.addEventListener('keydown', function (e) {
+      var t = e.target; if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      var z = String(e.key).toLowerCase(), h = null; try { h = W.parent !== W && W.parent.__project; } catch (x) {}
+      if (!h || !h.undo || !(z === 'z' || (z === 'y' && e.ctrlKey))) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (z === 'y' || e.shiftKey) h.redo(); else h.undo();
+    }, true);
+  }
+  /* [gallery] a picture of the page as it is drawn (a preset's thumbnail): taken right after a frame, in the same task, so a
+     WebGL canvas still holds it. grab(w) → Promise<data URL> */
+  var GRABQ = [];
+  function doGrab() {
+    var q = GRABQ; GRABQ = [];
+    try {
+      var ls = C.render.layers(), c = ls[0]; if (!c) throw new Error('no canvas');
+      q.forEach(function (g) {
+        var w = g.w, h = Math.max(2, Math.round(w * c.height / Math.max(1, c.width))), o = D.createElement('canvas'); o.width = w; o.height = h;
+        var x = o.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+        ls.forEach(function (L) { try { x.drawImage(L, 0, 0, w, h); } catch (e) {} });
+        g.ok(o.toDataURL('image/jpeg', 0.8));
+      });
+    } catch (e) { q.forEach(function (g) { g.no(e); }); }
+  }
+  if (!virtual) {
+    W.requestAnimationFrame = function (cb) {
+      return realRAF(function (ts) {
+        var r = cb(ts);
+        if (ticked) { ticked = false; if (GRABQ.length) doGrab(); if (PROJECT) { try { if (W.parent !== W && W.parent.__cfxFrame) W.parent.__cfxFrame(W); } catch (e) {} } }
+        return r;
+      });
+    };
+  }
+
   /* ------------------------------------------------------------------- canvas size */
   var desc = function (o, k) { return Object.getOwnPropertyDescriptor(o, k) || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(o), k) || Object.getOwnPropertyDescriptor(Window.prototype, k); };
   var dIW = desc(W, 'innerWidth'), dIH = desc(W, 'innerHeight'), dDPR = desc(W, 'devicePixelRatio');
   var realIW = function () { return dIW.get.call(W); }, realIH = function () { return dIH.get.call(W); }, realDPR = function () { return dDPR.get.call(W); };
   var dOW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+  var presetFile = function (n) { return String(n).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'preset'; };
   var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
 
-  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0 };   // output pixels, pixel ratio, size the page is told
+  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0, bh: 0 };   // bh: [project] the strip at the foot the project's timeline covers   // output pixels, pixel ratio, size the page is told
   /* [dock] The panel and its rail are fixed to the right edge of the window, full height. With the canvas at Window size,
      the page is told the window is only what they leave (innerWidth = that width) and its canvas sits there, so nothing is
      drawn under the panel. On a phone (under 820 px) the panel is a sheet over the picture and the window is the window. */
@@ -145,7 +204,7 @@
   if (!CLEAN) {
     try {
       Object.defineProperty(W, 'innerWidth', { configurable: true, get: function () { return SIZE.on ? SIZE.lw : SIZE.dock ? SIZE.dw : realIW(); } });
-      Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH(); } });
+      Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH() - SIZE.bh; } });
       Object.defineProperty(W, 'devicePixelRatio', { configurable: true, get: function () { return SIZE.on ? SIZE.k : realDPR(); } });
     } catch (e) { console.warn('Render: cannot set the canvas size in this browser', e); }
     if (RENDER) {
@@ -180,7 +239,7 @@
       if (c === main || isKitUI(c) || !c.width || !c.height) return;
       var cs = getComputedStyle(c);
       if (cs.display === 'none' || (cs.position !== 'fixed' && cs.position !== 'absolute')) return;
-      var big = c.__cfxStyled || (c.clientWidth >= realIW() * 0.9 && c.clientHeight >= realIH() * 0.9);
+      var big = c.__cfxStyled || (c.clientWidth >= realIW() * 0.9 && c.clientHeight >= (realIH() - SIZE.bh) * 0.9);
       if (big) out.push(c);
     });
     return out;
@@ -206,11 +265,11 @@
     if (!want.length) return;
     var m = RENDER ? 0 : 24;
     var pw = RENDER ? 0 : dockW();
-    var aw = realIW() - pw - 2 * m, ah = realIH() - 2 * m;
+    var aw = realIW() - pw - 2 * m, ah = realIH() - SIZE.bh - 2 * m;
     var s = Math.min(aw / SIZE.lw, ah / SIZE.lh, 1);
     var x = m + (aw - SIZE.lw * s) / 2, y = m + (ah - SIZE.lh * s) / 2;
     var LW = SIZE.lw, LH = SIZE.lh;
-    if (!SIZE.on) { s = 1; x = 0; y = 0; LW = SIZE.dw; LH = realIH(); }   // [dock] the window beside the panel, as it is
+    if (!SIZE.on) { s = 1; x = 0; y = 0; LW = SIZE.dw; LH = realIH() - SIZE.bh; }   // [dock] the window beside the panel, as it is
     SIZE.x = x; SIZE.y = y; SIZE.s = s;
     want.forEach(function (el, i) {
       if (!el.__cfxStyled) { el.__cfxStyle = el.getAttribute('style'); el.__cfxStyled = true; }
@@ -328,12 +387,22 @@
   function createPanel(opt) {
     opt = Object.assign({}, opt);
     if (RENDER) { opt.start = 'closed'; if (opt.storageKey) opt.storageKey += ':render'; }
+    else if (PROJECT && realIW() >= 820) opt.start = 'open';   // in a project every copy keeps its panel open, so their pictures are the same size
     var actions = {}, labels = {}, actionNames = {};
     // actions people take: the bar's buttons and the panel's button rows, wrapped so a take can record them
     var wrap = function (id, fn, name) {
       actions[id] = fn; actionNames[id] = name || id;
       return function () { if (REC) REC.events.push([REC.t(), 'a', id]); return fn.apply(this, arguments); };
     };
+    // [project] inside a project the bar's Pause plays and stops the whole project (timeline, sound, every experiment);
+    // the page's own pause is kept for the project to call (C.render.sim)
+    var host = function () { try { return PROJECT && !RENDER && parent !== W && parent.__project; } catch (e) { return null; } };
+    if (PROJECT && !RENDER && Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
+      if (!it || it === '|' || typeof it.run !== 'function' || !(it.id === 'pause' || it.icon === 'pause')) return it;
+      var own = it.run, isP = opt.isPaused;
+      SIM = function (on) { var p = !!(isP && isP()); if (p === !!on) own(); };
+      return Object.assign({}, it, { noRecord: true, run: function () { var h = host(); if (h) h.togglePlay(); else own(); } });
+    });
     if (Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
       if (!it || typeof it !== 'object' || typeof it.run !== 'function' || it.noRecord) return it;
       return Object.assign({}, it, { run: wrap('bar:' + (it.id || it.label), it.run, it.label) });
@@ -366,7 +435,7 @@
           }) });
         }) });
       });
-      if (!CLEAN && !RENDER) opt.tabs.push(renderTab(actionNames));                // always the last tab
+      if (!CLEAN && !RENDER) opt.tabs.push(Object.assign(renderTab(actionNames), host() ? { hidden: true } : {}));   // always the last tab; in a project the project's left panel renders, so this one is hidden (its Canvas keys still follow the project's shape)
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     delete opt.presetTabName;                              // the design system: the first tab is always Presets
@@ -374,12 +443,21 @@
       // Record is a red dot right after Pause, as in a music program; Canvas (size and shape) is an icon at the end that
       // opens its controls by the bar
       var items = Array.isArray(opt.bar) ? opt.bar.slice() : [];
-      var rec = { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
+      var rec = host() ? { id: 'cfx-rec', label: 'Record into the scenes', icon: 'record', noRecord: true, on: function () { var h = host(); return !!(h && h.armed()); }, run: function () { var h = host(); if (h) h.toggleRec(); } }
+        : { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
       var pi = items.findIndex(function (a) { return a && a !== '|' && (a.id === 'pause' || a.icon === 'pause'); });
       if (pi >= 0) items.splice(pi + 1, 0, rec); else items.unshift(rec);
-      items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });
+      if (host()) items.splice(items.indexOf(rec) + 1, 0, { id: 'cfx-mute', label: 'Mute', icon: MUTE_ICON, noRecord: true,
+        on: function () { var h = host(); return !!(h && h.muted()); }, run: function () { var h = host(); if (h) h.toggleMute(); } });
+      if (!host()) items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });   // in a project the shape is set in the left panel's Render tab
       opt.bar = items;
     }
+    if (host()) {                                          // [project] the project keeps the macros: they are made and turned in its left panel
+      opt.scenesHidden = 'macros'; opt.scenesTabName = 'Macros';   // 2026-12-09: the experiment's own Macros tab (its knobs' ranges); scenes and setlist are the project's
+    }
+    // [gallery] preset pictures: the page's own are experiments/<slug>/presets/<name>.jpg (npm run preset-thumbs), yours are taken as you save
+    if (!opt.presetThumb) opt.presetThumb = function (name) { return 'presets/' + presetFile(name) + '.jpg'; };
+    if (!opt.snapPreset) opt.snapPreset = function () { return C.render.grab(360); };
     var userChange = opt.onChange;
     opt.onChange = function (k, v, def) {
       if (k.indexOf('cfx_') === 0) { if (panel) onCfx(k, v); return; }
@@ -415,9 +493,10 @@
     panel.tick = function () {
       var r = tick.apply(panel, arguments);
       if (REC || EDITS.on) watch(panel);
+      ticked = true;
       return r;
     };
-    if (RENDER) bootRender(panel);
+    if (RENDER && !DRIVE) bootRender(panel);
     else if (!CLEAN && tabs) initUI(panel);
     return panel;
   }
@@ -438,8 +517,7 @@
     return { id: 'render', name: 'Render', groups: [
       { name: 'Canvas', id: 'cfx-canvas', open: true, rows: [
         { type: 'note', text: 'Give the picture a fixed size to work at and to export. It is shown scaled to fit beside the panel.' },
-        { type: 'custom', build: function (el, p) { aspectIcons(el, p); } },
-        { k: 'cfx_aspect', type: 'chips', label: 'Aspect', value: savedSize.aspect || 'window',
+        { k: 'cfx_aspect', type: 'chips', shapes: true, label: 'Aspect', value: savedSize.aspect || 'window',
           options: [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']],
           tip: 'The shape of the picture. Window follows the window as it is; Free lets width and height be anything.' },
         { k: 'cfx_res', type: 'chips', label: 'Resolution', value: savedSize.res || '1080', options: [['1080', '1080p'], ['1440', '1440p'], ['2160', '4K'], ['custom', 'Custom']],
@@ -472,33 +550,7 @@
     ] };
   }
 
-  // Aspect as a row of shapes: each drawn in the knobs' thin line, the chosen one lit. It sets cfx_aspect,
-  // whose own selector row is hidden (it stays in the panel's values, so it is saved, undone and searchable).
-  var ASPECT_ICONS = [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']];
-  function aspectSvg(id) {
-    var r = ASPECTS[id], box = 22, w, h;
-    var svg = function (inner) { return '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'; };
-    if (r) {
-      if (r[0] >= r[1]) { w = box; h = box * r[1] / r[0]; } else { h = box; w = box * r[0] / r[1]; }
-      return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>');
-    }
-    if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
-    return svg('<path d="M4 9V4h5M19 4h5v5M24 19v5h-5M9 24H4v-5"/>');   // free: crop marks
-  }
-  function aspectIcons(el, p) {
-    el.className = 'cfx-aspects';
-    el.setAttribute('role', 'radiogroup'); el.setAttribute('aria-label', 'Aspect');
-    el.innerHTML = ASPECT_ICONS.map(function (a) {
-      return '<button type="button" class="cfx-aspect" data-a="' + a[0] + '" role="radio">' + aspectSvg(a[0]) + '<span>' + a[1] + '</span></button>';
-    }).join('');
-    var draw = function () {
-      var cur = p.values.cfx_aspect;
-      el.querySelectorAll('.cfx-aspect').forEach(function (b) { b.setAttribute('aria-checked', String(b.dataset.a === cur)); });
-    };
-    el.addEventListener('click', function (e) { var b = e.target.closest('.cfx-aspect'); if (b) p.set('cfx_aspect', b.dataset.a); });
-    p.on('change', function (k) { if (k === 'cfx_aspect') draw(); });
-    draw();
-  }
+  // Aspect: the kit draws it as a row of shapes (chips with shapes: true)
 
   var KEY_PICK = 'cfx.take:' + PATH;                    // the picked take survives a render's reload
   var takesEl = null, editsEl = null, noteEl = null, TAKES = [], SELECTED = lsGet(KEY_PICK);
@@ -793,7 +845,7 @@
     if (!W.VideoEncoder) { say('This browser cannot make videos. Use a recent Chrome or Safari.'); return; }
     var v = p.values, take = SELECTED ? TAKES.find(function (t) { return t.id === SELECTED; }) : null;
     var w, h, look = v.cfx_look;
-    if (v.cfx_aspect === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even(realIH() * dpr); look = 'same'; }
+    if (v.cfx_aspect === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even((realIH() - SIZE.bh) * dpr); look = 'same'; }
     else { w = v.cfx_w; h = v.cfx_h; }
     var start = take ? take.start : p.exportJson();
     if (EDITS.on) { // the live values are the export's now; the start keeps the ones from before
@@ -804,7 +856,7 @@
       start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
       name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
     var q = new URLSearchParams(location.search);          // keep the page's own settings (e.g. ?mosh), add the render's
-    var add = { render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
+    var add = { render: job.id, w: job.w, h: job.h, look: look, view: SIZE.on && SIZE.s ? +SIZE.s.toFixed(4) : 1, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
     Object.keys(add).forEach(function (k) { q.set(k, add[k]); });
     say('Starting the render…');
     idb('jobs', 'readwrite', function (s) { return s.put(job); }).then(function () {
@@ -1031,15 +1083,6 @@
     '.cfx-x{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:2px 6px;border-radius:6px;cursor:pointer}.cfx-x:hover{color:var(--ctl-ink);background:var(--ctl-section)}',
     '.cfx-link{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:4px 8px;text-align:left;cursor:pointer}.cfx-link:hover{color:var(--ctl-ink)}',
     '.cfx-empty{color:var(--ctl-dim);font-size:12px;padding:2px 8px}',
-    '.ctl-panel .ctl-row[data-k="cfx_aspect"]{display:none}',
-    '.ctl-panel .cfx-aspects{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;margin:4px 0 10px}',
-    '.ctl-panel .cfx-aspects .cfx-aspect{appearance:none;-webkit-appearance:none;border:0!important;background:none!important;box-shadow:none!important;height:auto!important;min-height:0!important;',
-    'display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 4px!important;margin:0;border-radius:var(--ctl-r-band,7px);',
-    'color:var(--ctl-dim);font:400 10px/1.2 var(--ctl-font)!important;letter-spacing:0;cursor:pointer;min-width:0;width:auto}',
-    '.ctl-panel .cfx-aspects .cfx-aspect:hover{background:var(--ctl-section)!important}',
-    '.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"]{color:var(--ctl-accent)}.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"] span{color:var(--ctl-ink)}',
-    '.ctl-panel .cfx-aspects .cfx-aspect:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:-2px}',
-    '.ctl-panel .cfx-aspects .cfx-aspect span{white-space:nowrap;color:var(--ctl-dim)}',
     '.cfx-msg{min-height:1em}',
     '.ctl-bar button.ctl-bicon.cfx-recording{width:auto;padding:0 9px 0 6px;gap:5px}',
     '.ctl-bar button.cfx-recording svg circle{animation:cfx-pulse 1s ease-in-out infinite}',
@@ -1058,6 +1101,7 @@
     '.cfx-primary{background:var(--ctl-accent);color:var(--ctl-on-accent)}.cfx-primary:hover{background:var(--ctl-accent)}',
   ].join('');
 
+  var layerList = null, layerN = 0;
   C.createPanel = createPanel;
   C.__render = true;
   C.render = {
@@ -1068,7 +1112,42 @@
     ignoreKeys: function (keys) { keys.forEach(function (k) { SHORTCUT_KEYS[String(k).toLowerCase()] = true; }); },
     get recording() { return !!REC; },
     sound: function (src) { SOUND = src; },                      // a layer's audio file: { state: () => ({ pos, playing, dur }), buffer: () => Promise<AudioBuffer>, ready, untaken: () => bool }
-    get time() { return RT; },                                   // rendering: the video's time in seconds
+    get time() { return RT; },
+    // [gallery] for a project: the picture's canvases as drawn (bottom first, hidden ones left out), and where they sit
+    layers: function () {
+      if (!layerList || ++layerN % 30 === 0 || !layerList[0] || !layerList[0].isConnected) { var c = findCanvas(); layerList = c ? stackOrder([c].concat(findLayers(c))) : []; }
+      return layerList.filter(function (L, i) { return !i || L.style.visibility !== 'hidden'; });
+    },
+    // [gallery] a project's recording: the same events a take records (values, LFOs, actions and pads, pointer, keys),
+    // without the take's UI; quiet() tells it a change came from the project (scene settings, a morph, a lane), not a person
+    sim: function (on) { if (SIM) SIM(on); },
+    // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
+    bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
+    canvas: function () { return mainCanvas || findCanvas(); },
+    grab: function (w) { return new Promise(function (ok, no) { GRABQ.push({ w: w || 360, ok: ok, no: no }); setTimeout(function () { var i = GRABQ.findIndex(function (g) { return g.ok === ok; }); if (i >= 0) { GRABQ.splice(i, 1); no(new Error('no frame')); } }, 3000); }); },
+    presetFile: function (n) { return presetFile(n); },
+    // How big one page pixel is on screen while the picture has a fixed size (scaled to fit). Overlays sized in screen
+    // pixels (the Tracker) divide by it so they keep their size whatever the canvas; a render uses the preview's value.
+    view: function () { var v = +params.get('view'); if (RENDER && v > 0) return v; return SIZE.on && SIZE.s > 0 ? SIZE.s : 1; },   // the page's main canvas (sizeGuide draws over it)
+    dockW: function () { return dockW(); },                // [project] the page's simulation runs (true) or stops
+    rec: {
+      start: function () {
+        if (REC || !panelRef) return false; var t0 = now(), p = panelRef;
+        REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()), start: null, beats: 0, btn: null, size: null, shown: '' };
+        return true;
+      },
+      stop: function () { var r = REC; REC = null; if (panelRef) recBar(panelRef, null); return r ? r.events : []; },
+      get on() { return !!REC; },
+      get events() { return REC ? REC.events : []; },
+      quiet: function (k, v) { if (REC) { if (k === null) REC.lfos = JSON.stringify(panelRef.lfos()); else REC.last[k] = v; } },
+      play: function (e) { if (panelRef) replay(panelRef, e, {}); },
+    },
+    // [gallery] a project's render (?render=drive): it steps this page's clock, frame by frame
+    drive: DRIVE ? {
+      started: function () { return rafQ.length > 0; },
+      idle: function (ms) { vt += ms; runTimers(); },             // while the page loads: time passes, no frames
+      step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }); },
+    } : null,                                   // rendering: the video's time in seconds
     soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time
   };
   W.createPanel = createPanel;

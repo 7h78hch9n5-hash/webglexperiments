@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project</title>
+<script>
+  // the project page runs the kit for its own panel (on the left); the song is kept per project
+  window.CFX_HOST = true;
+  (function () {
+    var q = new URLSearchParams(location.search), id = q.get('p');
+    if (!id && !q.has('new')) { try { id = (JSON.parse(localStorage.getItem('cfx-projects') || '[]')[0] || {}).id; } catch (e) {} if (id) { location.replace('?p=' + id); return; } }
+    window.CFX_SOUND_KEY = 'project:' + (id || '');
+  })();
+</script>
+<link rel="stylesheet" href="../kit/confluence.css">
+<script src="../kit/confluence.js"></script>
+<style>
+  :root {
+    /* the design system's tokens (kit/confluence.css, [surface] THEME HOOKS), so the timeline matches the panels */
+    --ink: var(--th-ink); --ink2: var(--th-ink2); --dim: #5c5d62; --line: color-mix(in srgb, var(--th-ink) 14%, transparent);
+    --card: color-mix(in srgb, var(--th-ink) 7%, transparent); --card2: color-mix(in srgb, var(--th-ink) 12%, transparent);
+    --ground: var(--th-panel-bottom); --accent: var(--th-accent); --rec: var(--th-rec);
+    --font: var(--ctl-font); --num: var(--th-num-font);
+    --tl: 240px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--ink); font: 13px/1.3 var(--font); overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  #stage { position: fixed; left: var(--lp, 0px); right: 0; top: 0; bottom: 0; background: #000; }   /* full height: each experiment's panel runs to the bottom, its picture stops above the timeline */
+  .snd-play { display: none !important; }      /* the song plays with the project (the floating bar) */
+  #stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; pointer-events: none; }
+  #stage iframe.on { pointer-events: auto; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink2); text-align: center; line-height: 1.6; }
+  #empty[hidden] { display: none; }
+
+  #tl { position: fixed; left: 0; right: var(--rp, 0px); bottom: 0; z-index: 5; height: var(--tl); background: var(--ground); border-top: 1px solid var(--line);
+        display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
+  .bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 44px; }
+  #top, #insp { overflow-x: auto; scrollbar-width: none; }
+  #insp > * { flex-shrink: 0; white-space: nowrap; }
+  #top::-webkit-scrollbar, #insp::-webkit-scrollbar { display: none; }
+  .bar .sp { flex: 1; }
+  .btn { background: var(--card); border: 0; border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--card2); }
+  .btn[aria-pressed="true"] { background: #c0c0c0; color: #1d1d1f; }
+  .btn.icon { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; }
+  .btn.icon svg { width: 16px; height: 16px; }
+  .btn:disabled { opacity: .35; cursor: default; }
+  .btn.arm { background: var(--rec); color: #fff; }
+  a.back { color: var(--ink2); text-decoration: none; display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 0; }
+  a.back:hover { color: var(--ink); }
+  a.back svg { width: 16px; height: 16px; }
+  .name { background: transparent; border: 0; border-bottom: 1px solid transparent; padding: 4px 2px; width: 200px; font-weight: 600; }
+  .name:hover, .name:focus { border-bottom-color: var(--dim); outline: none; }
+  .pos { font: 500 13px var(--num); font-variant-numeric: tabular-nums; color: var(--ink2); min-width: 92px; }
+  .lab { color: var(--ink2); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+  .num { width: 54px; background: var(--card); border: 0; border-radius: 8px; padding: 5px 6px; text-align: right; font-family: var(--num); }
+  .seg { display: inline-flex; background: var(--card); border-radius: 999px; padding: 2px; }
+  .seg button { white-space: nowrap; background: transparent; border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer; color: var(--ink2); }
+  .seg button[aria-pressed="true"] { background: #c0c0c0; color: #1d1d1f; }
+  .seg button:disabled { opacity: .3; cursor: default; }
+  .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+
+  #track { position: relative; flex: 1; overflow-x: auto; overflow-y: hidden; margin: 0 12px 10px; }
+  #lane { position: relative; height: 100%; min-width: 100%; }
+  #ruler { position: absolute; left: 0; right: 0; top: 0; height: 22px; cursor: pointer; }
+  #ruler i { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); font: 10px var(--num); color: var(--dim); padding-left: 3px; font-style: normal; }
+  #ruler i.b { border-left-color: #3a3b3f; color: var(--ink2); }
+  #blocks { position: absolute; left: 0; right: 0; top: 26px; bottom: 0; cursor: pointer; }
+  body.song #blocks { bottom: 34px; }
+  #wave { position: absolute; left: 0; bottom: 0; height: 30px; pointer-events: none; display: none; }
+  body.song #wave { display: block; }
+  .blk { position: absolute; top: 0; bottom: 0; background: var(--card); border-radius: 10px; overflow: hidden; border: 1.5px solid transparent; }
+  .blk.sel { border-color: var(--ink); }
+  .blk .t { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255,173,102,.18) 0 5px, transparent 5px 10px); border-right: 1px dashed rgba(255,173,102,.6); cursor: ew-resize; }
+  .blk .t.morph { background: repeating-linear-gradient(90deg, rgba(255,173,102,.16) 0 2px, transparent 2px 6px); }
+  .blk .tx { position: absolute; left: 8px; right: 12px; top: 8px; pointer-events: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .blk .tx b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .blk .tx small { color: var(--ink2); }
+  .blk .tx em { font-style: normal; color: var(--accent); font-size: 11px; }
+  .blk .r { position: absolute; right: 0; top: 0; bottom: 0; width: 10px; cursor: ew-resize; }
+  .blk .r:hover, .blk .r.drag { background: rgba(255,255,255,.12); }
+  #head { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--accent); pointer-events: none; z-index: 2; }
+  #head::before { content: ''; position: absolute; left: -6px; top: 0; border: 5px solid transparent; border-top: 7px solid var(--accent); }
+
+  .menu { position: fixed; z-index: 50; background: #1d1d1f; border: 1px solid var(--line); border-radius: 14px; padding: 6px; min-width: 220px;
+          max-height: 60vh; overflow: auto; box-shadow: 0 8px 40px rgba(0,0,0,.5); }
+  .menu button { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 7px 10px; cursor: pointer; }
+  .menu button:hover { background: var(--card); }
+  .menu button small { display: block; color: var(--ink2); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
+  .menu[hidden] { display: none; }
+  /* + Scene: a gallery of the experiments */
+  .menu.gal { width: min(640px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; padding: 4px 10px 12px; }
+  .menu.gal .galh { padding: 10px 4px 10px; font-weight: 600; font-size: 13px; }
+  .menu.gal .galg { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px 10px; }
+  .menu.gal .galg button { padding: 0 0 4px; border-radius: 8px; }
+  .menu.gal .galg button:hover { background: none; }
+  .menu.gal .galg button:hover .gi { box-shadow: 0 0 0 1.5px var(--ink); }
+  .menu.gal .gi { display: block; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--th-ink) 7%, transparent); margin-bottom: 7px; transition: box-shadow .15s; }
+  .menu.gal .gi img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .2s; }
+  .menu.gal .gi img.ok { opacity: 1; }
+  .menu.gal b { display: block; font-weight: 500; font-size: 12.5px; padding: 0 2px; }
+  .menu.gal small { display: block; padding: 0 2px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #toast { position: fixed; left: 50%; bottom: calc(var(--tl) + 14px); transform: translateX(-50%); background: #1d1d1f; padding: 7px 14px; border-radius: 999px;
+           color: var(--ink2); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
+  #toast.on { opacity: 1; }
+  /* a choice, as the kit draws one */
+  .pk { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 5px 2px; cursor: pointer; color: var(--ink); }
+  .pk:hover { border-bottom-color: var(--ink2); }
+  .pk svg { color: var(--ink2); }
+  .menu button.dot { position: relative; padding-left: 28px; }
+  .menu button.dot::before { content: ''; position: absolute; left: 10px; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-radius: 50%; border: 1.5px solid var(--dim); }
+  .menu button.dot.on::before { background: var(--ink); border-color: var(--ink); }
+  .reclab { color: var(--rec); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+  .reclab::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rec); margin-right: 6px; vertical-align: 1px; }
+  body.mini { --tl: 52px; }
+  #tl { overflow: hidden; }
+  body.mini #insp, body.mini #track { visibility: hidden; transition: visibility 0s .28s; }   /* still there while the timeline folds away */
+  #rendering { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.82); display: grid; place-items: center; text-align: center; }
+  #rendering[hidden] { display: none; }
+  #rendering .box { background: #1d1d1f; border-radius: 18px; padding: 22px 26px; min-width: 320px; }
+  #rendering .prog { height: 4px; background: var(--card); border-radius: 2px; margin: 14px 0; overflow: hidden; }
+  #rendering .prog i { display: block; height: 100%; width: 0; background: var(--accent); }
+  /* automation lanes (Automation on the timeline bar): names on the left, lanes under the scenes, both scroll together */
+  #auto { display: none; }
+  body.auto #track { flex: none; height: calc(26px + 64px); margin-left: 150px; margin-bottom: 6px; }
+  body.auto.song #track { height: calc(26px + 64px + 34px); }
+  body.auto #auto { display: flex; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 12px 10px; border-top: 1px solid var(--line); padding-top: 4px; }
+  #alab { width: 138px; flex: none; }
+  .alr { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px 4px 0; color: var(--ink2); font-size: 12px; }
+  .alr span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+  .alr span:hover { color: var(--ink); }
+  .ax { background: transparent; border: 0; color: var(--dim); cursor: pointer; padding: 2px 4px; border-radius: 6px; font-size: 13px; }
+  .ax:hover { color: var(--ink); background: var(--card); }
+  .ax.arm { color: #fff; background: var(--rec); font-size: 11px; }
+  #aview { flex: 1; position: relative; overflow: hidden; }
+  #ain { position: relative; min-width: 100%; }
+  .acv { position: absolute; display: block; }
+  .anote { color: var(--ink2); padding: 12px 4px; max-width: 620px; line-height: 1.5; }
+  #ahead { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--accent); pointer-events: none; opacity: .7; }
+  /* the project's panel stops above the timeline (the timeline runs under it); the experiment's panel runs to the bottom */
+  @media (min-width: 820px) { .ctl-panel.cfx-left { bottom: var(--tl) !important; height: auto !important; } }
+  .ctl-panel.cfx-left .qs-top { padding-top: 10px; padding-bottom: 0; }   /* no "Project" title over the panel (the rail says where you are); only the fold button, top right */
+  /* 2026-12-08: the timeline slides: folding, and following the panels as they open and close */
+  @property --rp { syntax: '<length>'; inherits: true; initial-value: 0px; }
+  @property --lp { syntax: '<length>'; inherits: true; initial-value: 0px; }
+  @property --tl { syntax: '<length>'; inherits: true; initial-value: 240px; }
+  body { transition: --lp .28s cubic-bezier(.2,.8,.2,1), --tl .28s cubic-bezier(.2,.8,.2,1); }   /* --rp follows the experiment's panel frame by frame (placeRight) */
+  @media (prefers-reduced-motion: reduce) { body { transition: none; } }
+  /* the experiment's floating bar, in the timeline's header */
+  #cbar { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+  #cbar .btn.icon { background: transparent; color: var(--ink2); }
+  #cbar .btn.icon:hover { background: var(--card); color: var(--ink); }
+  #cbar .btn.icon[aria-pressed="true"] { background: var(--card2); color: var(--ink); }
+  #cbar .btn.icon[aria-expanded="true"] { background: var(--card2); color: var(--ink); }
+  #cbar .btn.cbt { padding: 5px 10px; font-size: 12px; background: transparent; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--line); }
+  #cbar .btn.cbt[aria-pressed="true"] { background: #c0c0c0; color: #1d1d1f; box-shadow: none; }
+  .cbs { font: 500 12px var(--num); font-variant-numeric: tabular-nums; color: var(--ink2); padding: 4px 6px; white-space: nowrap; background: transparent; border: 0; border-radius: 8px; }
+  button.cbs { cursor: pointer; } button.cbs:hover { color: var(--ink); background: var(--card); }
+  .tempo { font: 500 12px var(--num); font-variant-numeric: tabular-nums; color: var(--ink); background: var(--card); border: 0; border-radius: 999px; padding: 6px 10px; cursor: ew-resize; touch-action: none; white-space: nowrap; }
+  .tempo input { width: 40px; background: transparent; border: 0; color: inherit; font: inherit; text-align: center; padding: 0; outline: none; -moz-appearance: textfield; }
+  .tempo input::-webkit-inner-spin-button { display: none; }
+  .btn.icon.on { background: var(--card2); }
+  .cfx-left .ctl-kseg2 + .ctl-kseg2, .cfx-left .ctl-kseg2 + .ctl-note, .cfx-left .ctl-note + .ctl-btns, .cfx-left .ctl-field + .ctl-note, .cfx-left .ctl-btns + .ctl-btns { margin-top: 12px; }
+  /* [quiet] the timeline's controls drawn as the panel's (2026-12-07): buttons are the quiet chips (28 px, small corners, no frame),
+     a pressed one takes the fill; choices are the kit's dots and words; number fields as the kit's fields */
+  .btn, #cbar .btn.cbt { height: 28px; padding: 0 11px; border-radius: 4px; font-size: 12.5px; background: var(--card); color: color-mix(in srgb, var(--ink) 72%, transparent); box-shadow: none; }
+  .btn:hover, #cbar .btn.cbt:hover { background: var(--card2); color: var(--ink); }
+  .btn[aria-pressed="true"], #cbar .btn.cbt[aria-pressed="true"] { background: var(--th-fill); color: var(--th-panel-bottom); }
+  .btn.icon { width: 28px; height: 28px; padding: 0; }
+  .tempo { border-radius: 4px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; }
+  button.cbs { border-radius: 4px; }
+  .num { height: 28px; border-radius: 4px; background: var(--card); }
+  .lab { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+  .seg { background: transparent; padding: 0; gap: 12px; border-radius: 0; }
+  .seg button { position: relative; padding: 4px 0 4px 13px; border-radius: 0; font-size: 12.5px; }
+  .seg button::before { content: ''; position: absolute; left: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+  .seg button[aria-pressed="true"] { background: transparent; color: var(--ink); }
+  .seg button[aria-pressed="true"]::before { background: var(--ink); }
+  .seg button:hover:not(:disabled) { color: var(--ink); }
+  .pk { border-bottom: 0; padding: 0 8px; height: 28px; border-radius: 4px; background: var(--card); }
+  .pk:hover { background: var(--card2); }
+  .menu { background: var(--th-card); border-color: var(--line); border-radius: 16px; box-shadow: 0 14px 40px rgba(0,0,0,.3); }
+  .menu button { border-radius: 4px; }
+  .menu button:hover { background: var(--card2); }
+  .menu button.dot::before { width: 5px; height: 5px; margin-top: -2.5px; border: 0; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+  .menu button.dot.on::before { background: var(--ink); }
+</style>
+</head>
+<body>
+<div id="stage"><div id="empty">Add a scene to start: <b>+ Scene</b> below picks an experiment.</div></div>
+
+<div id="tl">
+  <div class="bar" id="top"></div>
+  <div class="bar" id="insp" style="padding-top:0"></div>
+  <div id="track"><div id="lane"><div id="ruler"></div><div id="blocks"></div><canvas id="wave"></canvas><div id="head"></div></div></div>
+  <div id="auto"><div id="alab"></div><div id="aview"><div id="ain"></div></div></div>
+</div>
+<div class="menu" id="menu" hidden></div>
+<div id="toast"></div>
+<div id="rendering" hidden><div class="box"><div id="rmsg">Rendering…</div><div class="prog"><i id="rbar"></i></div><button class="btn" id="rstop">Stop</button></div></div>
+
+<script src="project.js"></script>
+</body>
+</html>

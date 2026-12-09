@@ -27,7 +27,9 @@
     'or none (a word button), `switch: true` means it shows on or off (the kit\'s `on`), `group` is what a right-click opens. ' +
     'The panel uses the quiet look: a knob\'s `look` (circle, line or number) puts its key in createPanel\'s quiet.hero (and quiet.line ' +
     'or quiet.value); a tab\'s `tint` is its colour, given by quiet.tint (tabs without one keep the kit\'s colour for their place). ' +
-    'The Presets, Tracker, Glitch and Render tabs are added by the kit and are not listed. Change the page\'s storageKey when keys are ' +
+    'A choice may carry `seg: true` (a segmented picker under its name), `shapes: true` (picture shapes as icons) or `list: true` (one ' +
+    'name per line, like the presets); a group with `flat: true` has no heading. ' +
+    'Presets, Sound, the FX tabs (Layers, Rhythm, Datamosh, Grid, the glitch families, Tracker), Glow and Render are added by the kit and are not listed. Change the page\'s storageKey when keys are ' +
     'renamed or removed. If `from` is empty, this is a new experiment: start from templates/experiment.html.';
 
   let spec = null, sel = null, mode = 'outline';
@@ -259,7 +261,7 @@
     bar.appendChild(bl); outline.appendChild(bar);
 
     /* the tabs */
-    const tabs = block('Tabs', 'Presets comes first and Tracker, Glitch and Render come last on every page. The kit adds those.');
+    const tabs = block('Tabs', 'Presets comes first; Sound, the FX tabs (Layers, Rhythm, Datamosh, Grid, the glitch effects, Tracker), Glow and Render are added on every page by the kit.');
     spec.tabs.forEach((t) => {
       const tb = document.createElement('div'); tb.className = 'tab';
       tb.appendChild(lineFor(t._id));
@@ -457,6 +459,7 @@
     } else if (kind === 'group') {
       F.text('Name', () => o.name, (v) => { o.name = v; }, { span: 4 });
       F.check('Open when the page loads', () => o.open, (v) => { o.open = v; });
+      F.check('No heading (always open, a line between it and the next)', () => !!o.flat, (v) => { if (v) o.flat = true; else delete o.flat; }, () => changed({ full: true }));
       F.note(o);
     } else if (kind === 'builtin') {
       F.info('The kit draws this group itself (' + esc(BUILTINS[o.builtIn] || o.builtIn) + '). Here you only choose where it sits: drag it, or move it up or down.');
@@ -505,8 +508,11 @@
         F.check('Has more than two options (a choice)', () => false, () => { o.options = o.options.concat([[uniqueOpt(o, 'other'), 'Other']]); }, () => changed({ full: true }));
       } else {
         optionsEditor(o, fields);
-        F.chips('Shows as', [['', 'Auto'], ['steps', 'Slider with steps'], ['words', 'Words']], () => o.steps === true ? 'steps' : o.steps === false ? 'words' : '',
-          (v) => { if (v) o.steps = v === 'steps'; else delete o.steps; }, 6, () => changed({ full: true }));
+        // how the kit draws a choice: on its own (dots, or squares for a scale), or as a segmented picker, picture shapes, a list
+        const SHOW = { seg: 'seg', shapes: 'shapes', list: 'list' };
+        F.chips('Shows as', [['', 'Auto'], ['steps', 'Slider with steps'], ['words', 'Words'], ['seg', 'Tabs'], ['shapes', 'Shapes'], ['list', 'List']],
+          () => o.seg ? 'seg' : o.shapes ? 'shapes' : o.list ? 'list' : o.steps === true ? 'steps' : o.steps === false ? 'words' : '',
+          (v) => { delete o.steps; delete o.seg; delete o.shapes; delete o.list; if (SHOW[v]) o[v] = true; else if (v) o.steps = v === 'steps'; }, 6, () => changed({ full: true }));
       }
       F.text('Tip', () => o.tip, (v) => { if (v) o.tip = v; else delete o.tip; }, { placeholder: 'One sentence a person sees when they click the name' });
       F.note(o);
@@ -816,7 +822,7 @@
     const s = {
       title: o.title || e.title, from: 'experiments/' + e.slug + '/index.html', notes: '',
       lfoTab: o.lfoTab,
-      tabs: (o.tabs || []).map((t) => ({ id: t.id, name: t.name, tint: tintOf(t), groups: (t.groups || []).map((g) => g.builtIn ? { builtIn: g.builtIn } : { name: g.name, open: !!g.open, rows: (g.rows || []).map(row) }) })),
+      tabs: (o.tabs || []).map((t) => ({ id: t.id, name: t.name, tint: tintOf(t), groups: (t.groups || []).map((g) => g.builtIn ? { builtIn: g.builtIn } : Object.assign({ name: g.name, open: !!g.open, rows: (g.rows || []).map(row) }, g.flat ? { flat: true } : {})) })),
       bar: (o.bar || []).map((b) => {
         if (b === '|') return '|';
         const x = { id: b.id, label: b.label };

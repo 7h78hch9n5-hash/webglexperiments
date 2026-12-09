@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build e8a63b637d). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 2d9c1bdc2c). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -175,6 +175,7 @@ function createPanel(spec) {
   /* ---------------------------------------------------------- state ---- */
   const values = {}, base = {}, last = {}, freePhase = {}, outNow = {}, rows = {}, defs = {}, defaults = {};
   const groups = [], panes = {}, tabIds = [];
+  const HIDE_TAB = new Set();                              // [project] tabs with hidden: true: their keys live on, nothing shows them
   const G = {}, I = {}, gOrder = [], iOrder = [], owned = new WeakMap(), fOwner = new WeakMap(), ORIG = { tabs: [], names: {} };
   let lfos = {}, openState = {}, curTab = null, beats = 0, uiClock = 0, userPresets = [], activePreset = null;
   let layout = null, camViews = [];
@@ -282,6 +283,7 @@ function createPanel(spec) {
     if (opt.onChange) opt.onChange(k, v, defs[k]);
     emit('change', k, v);
     if (SC.mac && k in SC.mac) macroFire(k, v);            // a macro turns its knobs
+    if (!footQ) footQ = requestAnimationFrame(() => { footQ = 0; footDirty(); });   // [quiet] Reset this tab lights up
     if ((whenAll || WHEN_KEYS.has(k)) && !whenQ) whenQ = requestAnimationFrame(() => applyWhen());   // [surface] rows that depend on it
   }
 
@@ -323,8 +325,14 @@ function createPanel(spec) {
      each tab takes a pastel of this list in turn */
   const QS = opt.quiet === false ? null : Object.assign({ hero: [], line: [], value: [] }, opt.quiet && opt.quiet !== true ? opt.quiet : {});
   const QPAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
-  if (QS && !QS.tint) QS.tint = gid => { const i = tabIds.filter(t => t !== 'presets').indexOf(String(gid).split('/')[0]); return i < 0 ? null : QPAL[i % QPAL.length]; };
-  if (QS) root.classList.add('qs');                     // [surface] what scrolls (the whole column), and the rail's hooks
+  /* [quiet] 2026-12-07: the gallery's shared tabs keep one colour on every page; a page's own tint() comes first, then these, then the list in turn */
+  const KIT_TINT = { audio: '#f0a8a0', sound: '#f0a8a0', tracker: '#9fd8b8', render: '#cdb89a', events: '#f0a8a0', pointer: '#9fd8b8', camera: '#abb9e6' };
+  if (QS) { const own = QS.tint, tabOf = gid => String(gid).split('/')[0];
+    QS.tint = (gid, v) => { const c = own && own(gid, v); if (c) return c; const t = tabOf(gid);
+      if (KIT_TINT[t]) return KIT_TINT[t]; if (/^cfx-(gl|glitch|grid|layers|rhythm|mosh)/.test(t)) return '#9fc5e8';
+      if (own) return null; const i = tabIds.filter(x => x !== 'presets' && !KIT_TINT[x] && !/^cfx-/.test(x)).indexOf(t); return i < 0 ? null : QPAL[i % QPAL.length]; }; }
+  if (QS) root.classList.add('qs');
+  if (opt.side === 'left') root.classList.add('cfx-left');   // [project] the project's own panel: the same block, mirrored to the left edge                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
@@ -337,8 +345,13 @@ function createPanel(spec) {
         && !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && c.querySelector('.ctl-strack') && !c.closest('.cs-when-off'));
       const kinds = kindStore(), kOf = c => { const r = c.closest('.ctl-krow'); return r && r.dataset.k ? kinds[r.dataset.k] : null; };
       const auto = cs.filter(c => !kOf(c));                 // a dial or slider chosen in edit mode stays; the rest follow the rule
+      /* [quiet] 2026-12-08: a dial alone in its section (between two section lines) is a slider: one dial on its own wastes the row */
+      const lines = [...inner.querySelectorAll('.ctl-kline')].filter(l => l.closest('.ctl-inner') === inner);
+      const secOf = c => lines.filter(l => l.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING).length;
+      const heroN = {}; if (QS) cs.forEach(c => { if (c.dataset.hero && !(c.closest('.ctl-krow') || {}).hidden) { const i = secOf(c); c.dataset.hsec = i; heroN[i] = (heroN[i] || 0) + 1; } });
+      const lone = c => QS && c.dataset.hero && heroN[c.dataset.hsec] === 1;
       cs.forEach(c => { const want = kOf(c); const n = auto.indexOf(c);
-        c.classList.toggle('ctl-slide', want ? want === 'slider' : QS ? !c.dataset.hero : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
+        c.classList.toggle('ctl-slide', want ? want === 'slider' : QS ? (!c.dataset.hero || lone(c)) : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
         c.classList.toggle('cs-kind-set', !!want); });
     });
     if (QS) body.querySelectorAll('.ctl-lfo-ed .ctl-kcell').forEach(c => {   // [quiet] in the LFO editor every number is a name and a short bar
@@ -425,6 +438,7 @@ function createPanel(spec) {
     closeTip(); closeEd();
     scrollBox.scrollTop = 0;
     if (CS.tab) CS.tab(id);                                  // [surface]
+    footDirty();                                             // [quiet] Reset this tab
     persist(); if (opt.onTab) opt.onTab(id); emit('tab', id);
   }
 
@@ -440,10 +454,50 @@ function createPanel(spec) {
       const on = !sec.classList.contains('ctl-open'); setOpen(sec, name, on);
       if (on && CS.oneOpen && CS.oneOpen()) [...pane.children].forEach(o => { if (o !== sec && o.__name && o.classList.contains('ctl-open')) setOpen(o, o.__name, false); });   // [surface] one at a time
     });
+    const rb = el('button', 'ctl-greset', ICON_RESET);                       // [quiet] 2026-12-09 back to defaults, in the header
+    rb.title = 'Reset ' + name + ' to defaults'; rb.setAttribute('aria-label', rb.title);
+    rb.addEventListener('click', e => { e.stopPropagation(); resetKeys(keysIn(sec), sec.__name); markDirty(sec); });
+    sec.addEventListener('pointerenter', () => markDirty(sec));
+    sec.appendChild(rb);
     pane.appendChild(sec); sec.__name = name;
     groups.push({ sec, name, tab: pane.dataset.tab });
     return sec.querySelector('.ctl-inner');
   }
+  /* [quiet] 2026-12-09 RESET TO DEFAULTS: a group (a button in its header, shown on hover while something in it is changed),
+     a tab (a button at its foot), a rail section (FX / Post: top right, by Copy and Paste). Its LFOs and kicks go too; one undo step */
+  const ICON_RESET = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>';
+  function keysIn(node) {
+    const ks = new Set();
+    node.querySelectorAll('[data-k],[data-rk]').forEach(n => (n.dataset.k ? [n.dataset.k] : n.dataset.rk.split(',')).forEach(k => k && ks.add(k)));
+    return [...ks].filter(k => k in defaults && !k.startsWith('__'));
+  }
+  const keyDirty = k => String(k in base ? base[k] : values[k]) !== String(defaults[k]) || !!lfos[k];
+  function markDirty(node) { const d = keysIn(node).some(keyDirty); node.classList.toggle('ctl-dirty', d); return d; }
+  function resetKeys(ks, label) {
+    const ch = ks.filter(keyDirty);
+    if (!ch.length) { flash(label + ': already at the defaults'); return 0; }
+    histHint('Reset ' + label);
+    SC.mute++;
+    try { ch.forEach(k => { delete lfos[k]; if (values[k] !== defaults[k] || base[k] !== defaults[k]) { values[k] = base[k] = defaults[k]; fire(k, defaults[k]); } }); }
+    finally { SC.mute--; }
+    activePreset = null; syncAll(); renderLfoList(); persist(); refreshPresetChips(); applyWhen(); footDirty();
+    flash(label + ' back to the defaults (' + ch.length + ')');
+    return ch.length;
+  }
+  function footOf(id) {                                     // a tab's foot: Reset this tab, kept last in its pane
+    const pane = panes[id]; if (!pane || opt.side === 'left') return null;
+    let f = pane.querySelector(':scope > .ctl-tabfoot');
+    if (!f) {
+      if (!keysIn(pane).length) return null;
+      f = el('div', 'ctl-tabfoot'); const b = el('button', 'ctl-treset', ICON_RESET + '<span>Reset this tab</span>');
+      b.addEventListener('click', () => { const t = tabBar.querySelector('.ctl-tab[data-tab="' + CSS.escape(id) + '"]'); resetKeys(keysIn(pane), (t && t.title) || 'This tab'); });
+      f.appendChild(b);
+    }
+    if (pane.lastElementChild !== f) pane.appendChild(f);
+    return f;
+  }
+  let footQ = 0;
+  function footDirty() { const f = curTab && footOf(curTab); if (f) f.classList.toggle('ctl-dirty', keysIn(panes[curTab]).some(keyDirty)); }
   /* a group's description sits behind an (i) at the right of its header, not in the group itself */
   function addInfo(sec, text) {
     if (!sec || !text || sec.querySelector(':scope > .ctl-ginfo')) return;
@@ -460,6 +514,7 @@ function createPanel(spec) {
     sec.appendChild(b); sec.classList.add('ctl-hasinfo');
   }
   function setOpen(sec, name, on) {
+    if (sec.classList.contains('ctl-flat')) on = true;                     // [quiet] a flat group never closes
     sec.classList.toggle('ctl-open', on);
     sec.querySelector('.ctl-ghead').setAttribute('aria-expanded', on);
     openState[name] = on; persist();
@@ -528,7 +583,7 @@ function createPanel(spec) {
         '<input type="range" aria-label="' + name + '" min="' + o.min + '" max="' + o.max + '" step="' + st + '">' +
       '</div>' + klabel(o) +
       (o.lfo ? '<button class="ctl-sbadge" title="LFO: click to edit, right-click to turn on or off" aria-label="LFO for ' + name + '">' + WAVE_SM + '<span></span></button>' : '') +
-      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
+      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-skick"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
     const knob = cell.querySelector('.ctl-knob'), inp = cell.querySelector('input'), out = cell.querySelector('.ctl-kval'), fill = cell.querySelector('.ctl-kfill');
     /* the arc shows the value you set (an LFO's movement is the amber stroke). A knob with a neutral point draws from there outward;
        an endless knob shows only a short stroke, pointing the way of the angle */
@@ -629,6 +684,7 @@ function createPanel(spec) {
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
     const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10;   // [surface] a list of up to ten words is a row of choices that scrolls sideways
+    if ((segd || (o.seg && !o.inEd && n === 1)) && o.seg) { const r = makeSeg(o, name); r.cell.classList.add('qs-seg'); return r; }   // [project] a segmented picker even with one option (its list grows)
     if (segd && QS && stepsOf(o)) return makeSteps(o, name);   // [quiet] an ordered scale: a slider with a notch for each step
     if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
@@ -787,7 +843,8 @@ function createPanel(spec) {
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
-    if (QS && QS.hero.includes(k)) { kn.cell.dataset.hero = '1'; kn.cell.dataset.glyph = QS.line.includes(k) ? 'line' : QS.value.includes(k) ? 'value' : 'circle'; }   // [quiet]
+    if (QS && (QS.hero.includes(k) || /^(circle|line|value)$/.test(def.look || ''))) { kn.cell.dataset.hero = '1';   // [quiet]; a row's own look: 'circle' | 'line' | 'value' (2026-12-07)
+      kn.cell.dataset.glyph = QS.line.includes(k) || def.look === 'line' ? 'line' : QS.value.includes(k) || def.look === 'value' ? 'value' : 'circle'; }
     if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); kn.lbl.addEventListener('click', () => toggleTip(kn.lbl, tip, kn.cell)); }
     const rec = { type: 'slider', def, inp: kn.inp, out: kn.out, fmt, row, cell: kn.cell, paint: kn.paint, markD: kn.markD, mark: kn.mark, lbtn: kn.seg, ed: null };
     rows[k] = rec;
@@ -803,24 +860,108 @@ function createPanel(spec) {
       });
     }
   }
+  function chipSel(def, opts) {
+    const k = def.k;
+    if (def.list) return makeList(def, opts);   // [project] 2026-12-08
+    if (def.shapes) return makeShapes(def, opts);
+    return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps, seg: def.seg,   // [quiet] seg: true = the segmented picker (as in pop-ups)
+      get: () => values[k],
+      set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
+  }
+  /* [project] 2026-12-08: list: true draws a choice as the preset list (one name per line, the chosen one lit), for lists of
+     things like projects. Options may carry a third item, a line of description shown on hover */
+  function makeList(def, opts) {
+    const k = def.k, cell = el('div', 'ctl-plist ctl-klist'); cell.setAttribute('role', 'listbox'); cell.setAttribute('aria-label', def.label || k);
+    const items = opts.map(p => { const b = presetItem(String(p[1]), p[2], () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); b.dataset.v = String(p[0]);
+      // [project] 2026-12-08d: actions: [{ label, icon (svg), run(value) }] = small icons at the line's right, shown on hover
+      if (Array.isArray(def.actions) && def.actions.length) { const r = el('div', 'ctl-prow ctl-lrow'); r.appendChild(b);
+        def.actions.forEach(a => { const x = el('button', 'ctl-lact', a.icon || esc(a.label)); x.type = 'button'; x.title = a.label; x.setAttribute('aria-label', a.label + ': ' + p[1]);
+          x.addEventListener('click', e => { e.stopPropagation(); a.run(p[0]); }); r.appendChild(x); });
+        cell.appendChild(r); } else cell.appendChild(b);
+      return b; });
+    const paint = () => items.forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(values[k]) ? 'true' : 'false'));
+    paint();
+    const list = el('div', 'ctl-opts'); list.hidden = true;
+    return { cell, list, wrap: list, lbl: null, paint };
+  }
+  /* [project] 2026-12-08: shapes: true draws a choice of picture shapes (values '16:9', '9:16'…, 'window', 'free') as a row of
+     the shapes themselves in the knobs' thin line, the name under each (the Canvas's Aspect, the project's video) */
+  function shapeSvg(id) {
+    const m = String(id).match(/^(\d+):(\d+)$/), box = 22, svg = inner => '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+    if (m) { const a = +m[1], b = +m[2], w = a >= b ? box : box * a / b, h = a >= b ? box * b / a : box; return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>'); }
+    if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
+    return svg('<path d="M4 9V4h5M19 4h5v5M24 19v5h-5M9 24H4v-5"/>');   // free: crop marks
+  }
+  function makeShapes(def, opts) {
+    const k = def.k, cell = el('div', 'ctl-shapes'); cell.setAttribute('role', 'radiogroup'); cell.setAttribute('aria-label', def.label || k);
+    cell.style.gridTemplateColumns = 'repeat(' + opts.length + ', minmax(0, 1fr))';
+    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0]) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
+      b.addEventListener('click', () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); cell.appendChild(b); return b; });
+    const paint = () => btns.forEach(b => b.setAttribute('aria-checked', b.dataset.v === String(values[k]) ? 'true' : 'false'));
+    paint();
+    const list = el('div', 'ctl-opts'); list.hidden = true;
+    return { cell, list, wrap: list, lbl: null, paint };
+  }
   function addChips(parent, def) {
     const k = def.k, tid = 'ctlt_' + k;
     const grid = gridOf(parent), row = el('div', 'ctl-row ctl-krow'); row.dataset.k = k;
     const opts = def.options.map(o => (Array.isArray(o) ? o.slice() : [o, o]));
-    const sel = makeSel({ label: def.label || k, tipId: def.tip && tid, opts, steps: def.steps,
-      get: () => values[k],
-      set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
+    const sel = chipSel(def, opts);
     row.appendChild(sel.cell); grid.appendChild(row);
-    if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, tip, sel.cell)); }
+    let tip = null;
+    if (def.tip && sel.lbl) { tip = tipEl(def, tid); grid.appendChild(tip); sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, tip, sel.cell)); }
     grid.appendChild(sel.list);
-    rows[k] = { type: 'chips', def, wrap: sel.wrap, row, cell: sel.cell, paint: sel.paint, opts, optNames: opts.map(p => String(p[1])) };
+    rows[k] = { type: 'chips', def, wrap: sel.wrap, row, cell: sel.cell, paint: sel.paint, list: sel.list, tip, opts, optNames: opts.map(p => String(p[1])) };
+  }
+  /* [project] 2026-12-07: a choice whose options change while the page runs (a list of projects, of recipes): the row is made again in place */
+  function setOptions(k, list) {
+    const r = rows[k]; if (!r || r.type !== 'chips') return;
+    const opts = list.map(o => (Array.isArray(o) ? o.slice() : [o, o]));
+    if (JSON.stringify(opts) === JSON.stringify(r.opts)) return;
+    r.def.options = list;
+    const sel = chipSel(r.def, opts);
+    r.row.replaceChild(sel.cell, r.cell);
+    if (r.list && r.list.parentNode) r.list.parentNode.replaceChild(sel.list, r.list); else r.row.after(sel.list);
+    if (r.tip && sel.lbl) sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, r.tip, sel.cell));
+    Object.assign(r, { wrap: sel.wrap, cell: sel.cell, paint: sel.paint, list: sel.list, opts, optNames: opts.map(p => String(p[1])) });
+    r.paint();
   }
   function syncChips(k) {
     const r = rows[k]; if (r && r.type === 'chips') r.paint();
   }
+  /* [quiet] 2026-12-08: a palette, def.palette on a colours row ({ colors: [...], palette: true | { presets, loop } }): presets as
+     small gradient bars (the kit's own, the page's, and yours: Save keeps the current one, shared by every page, Shuffle makes one),
+     the gradient itself as a strip (loop: back to the first colour), and the swatches in one row under it */
+  const PAL_KIT = [
+    ['Sunset', '#0b0420 #3a0f5c #8e2a8a #e0457b #ff8a5b #ffc46b #fff1c1 #1a0838'], ['Ice', '#02060f #0b2340 #135c8c #2fa4d4 #8fe0f5 #e8fbff #4a7fb0 #0a1528'],
+    ['Neon', '#05010a #2b00ff #00e5ff #00ff8c #f9ff3b #ff2bd6 #8a00ff #120022'], ['Mono', '#000000 #1c1c1c #3a3a3a #6b6b6b #a8a8a8 #e6e6e6 #ffffff #101010'],
+    ['Forest', '#030a06 #0d2b1a #1f5c35 #4c8f3f #a7c957 #f2e8cf #6a994e #0b1d12'], ['Candy', '#1b0b2e #ff6fb5 #ffd36e #8ef0c9 #7aa7ff #c58bff #ff9ec7 #241040'],
+    ['Lava', '#080202 #3b0606 #8a1002 #e2360b #ff7a12 #ffc93c #5a0a05 #120303'], ['Ocean', '#01040a #04203d #075a7a #11a3a6 #7de2c3 #f4f1de #2a6f97 #021024'],
+  ].map(([name, c]) => ({ name, colors: c.split(' ') }));
+  const PAL_KEY = 'cfx-palettes';
+  const hex2 = h => { const n = parseInt(String(h).replace('#', '').padEnd(6, '0').slice(0, 6), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const rgb2hex = c => '#' + c.map(x => clamp(Math.round(x), 0, 255).toString(16).padStart(2, '0')).join('');
+  function palFit(cols, n, loop) {                       // a palette of any length to n colours, read along it as a gradient
+    if (cols.length === n) return cols.slice();
+    const m = cols.length, out = [];
+    for (let i = 0; i < n; i++) { const t = loop ? i * m / n : i * (m - 1) / Math.max(1, n - 1), a = Math.floor(t) % m, b = (a + 1) % m, f = t - Math.floor(t);
+      const A = hex2(cols[a]), B = hex2(cols[loop ? b : Math.min(m - 1, a + 1)]); out.push(rgb2hex(A.map((x, j) => x + (B[j] - x) * f))); }
+    return out;
+  }
+  function palShuffle(n) {                               // one base hue, its neighbours and a contrast, dark to light and back
+    const h0 = Math.random() * 360, spread = 30 + Math.random() * 90, out = [];
+    const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360 / 360; const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+      const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+      return rgb2hex([f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255]); };
+    for (let i = 0; i < n; i++) { const t = i / n, wave = Math.sin(t * Math.PI);   // dark at the start and end, light in the middle
+      out.push(hsl(h0 + (i % 3 === 2 ? 180 : 0) + spread * (t - .5), .55 + .4 * Math.random(), .06 + .78 * wave * (.75 + .25 * Math.random()))); }
+    return out;
+  }
   function addColor(parent, def) {
+    if (def.palette && def.colors) return addPalette(parent, def);
     const row = el('div', 'ctl-swatches');
     const list = def.colors || [{ k: def.k, label: def.label }];
+    row.dataset.rk = list.map(c => c.k).join(',');                       // [quiet] its keys, for Reset
     list.forEach(c => {
       const w = el('div', 'ctl-swatch', '<input type="color" aria-label="' + esc(c.label || c.k) + '"><span>' + esc(c.label || c.k) + '</span>');
       const inp = w.querySelector('input');
@@ -834,6 +975,45 @@ function createPanel(spec) {
     });
     parent.appendChild(row);
   }
+  function addPalette(parent, def) {
+    const P_ = def.palette === true ? {} : def.palette, loop = P_.loop !== false, list = def.colors, n = list.length;
+    const box = el('div', 'ctl-swatches ctl-palette');
+    const pres = el('div', 'ctl-pals'), strip = el('div', 'ctl-pstrip'), sw = el('div', 'ctl-pswatches'), acts = el('div', 'ctl-btns ctl-palacts');
+    box.append(pres, strip, sw, acts);
+    box.dataset.rk = list.map(c => c.k).join(',');                       // [quiet] its keys, for Reset
+    const cur = () => list.map(c => values[c.k]);
+    const grad = cols => 'linear-gradient(90deg, ' + (loop ? cols.concat(cols[0]) : cols).join(', ') + ')';
+    const paintStrip = () => { strip.style.background = grad(cur()); };
+    const inps = list.map(c => {
+      const w = el('label', 'ctl-swatch', '<input type="color" aria-label="' + esc(c.label || c.k) + '"><span>' + esc(c.label || c.k) + '</span>');
+      const inp = w.querySelector('input'); inp.value = values[c.k]; w.title = c.label || c.k;
+      inp.addEventListener('input', () => { values[c.k] = base[c.k] = inp.value; activePreset = null; refreshPresetChips(); persist(); fire(c.k, inp.value); paintStrip(); markPal(); });
+      rows[c.k] = { type: 'color', def: c, inp, onset: () => { paintStrip(); markPal(); } };
+      sw.appendChild(w); return inp;
+    });
+    const mine = () => { try { return JSON.parse(localStorage.getItem(PAL_KEY) || '[]'); } catch (e) { return []; } };
+    const putMine = l => { try { localStorage.setItem(PAL_KEY, JSON.stringify(l)); } catch (e) {} };
+    const apply = cols => { cols = palFit(cols, n, loop); list.forEach((c, i) => { const v = cols[i]; if (values[c.k] === v) return; values[c.k] = base[c.k] = v; inps[i].value = v; fire(c.k, v); });
+      activePreset = null; refreshPresetChips(); persist(); paintStrip(); markPal(); };
+    let chips = [];
+    function markPal() { const now = cur().join(); chips.forEach(b => b.setAttribute('aria-pressed', b.__cols && palFit(b.__cols, n, loop).join() === now ? 'true' : 'false')); }
+    function drawPres() {
+      pres.innerHTML = ''; chips = [];
+      const add = (p, own, i) => { const b = el('button', 'ctl-pal', '<i></i><span>' + esc(p.name) + '</span>' + (own ? '<em title="Remove" aria-label="Remove ' + esc(p.name) + '">\u00d7</em>' : ''));
+        b.type = 'button'; b.__cols = p.colors; b.querySelector('i').style.background = grad(p.colors); b.title = p.name;
+        b.addEventListener('click', e => { if (own && e.target.tagName === 'EM') { const l = mine(); l.splice(i, 1); putMine(l); drawPres(); return; } apply(p.colors); });
+        pres.appendChild(b); chips.push(b); };
+      (P_.presets || []).concat(PAL_KIT).forEach(p => add(p, false));
+      mine().forEach((p, i) => add(p, true, i));
+      const save = el('button', null, 'Save palette'); save.type = 'button'; save.title = 'Keep this palette (for every page)';
+      save.addEventListener('click', () => { const l = mine(), name = 'Mine ' + (l.length + 1); l.push({ name, colors: cur() }); putMine(l); drawPres(); flash('Palette saved as ' + name); });
+      const shuf = el('button', null, 'Shuffle'); shuf.type = 'button'; shuf.title = 'A new palette, made up';
+      shuf.addEventListener('click', () => apply(palShuffle(n)));
+      acts.innerHTML = ''; acts.append(shuf, save); markPal();
+    }
+    drawPres(); paintStrip();
+    parent.appendChild(box);
+  }
   function addText(parent, def) {
     const k = def.k, tid = 'ctlt_' + k;
     const row = el('div', 'ctl-row'); row.dataset.k = k;
@@ -844,6 +1024,13 @@ function createPanel(spec) {
         : '<input class="ctl-field" type="text" maxlength="' + (def.maxLength || 120) + '" autocomplete="off" spellcheck="false" style="flex:0 0 100%">');
     parent.appendChild(row);
     const inp = row.querySelector('.ctl-field'), lbl = row.querySelector('.ctl-lbl');
+    if (def.title) {   // [project] 2026-12-08d: title: true = a name drawn as a headline, edited in place (a pencil on hover)
+      row.classList.add('ctl-ttl');
+      const pen = el('button', 'ctl-ttlpen', '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>');
+      pen.type = 'button'; pen.title = 'Rename'; pen.setAttribute('aria-label', 'Rename');
+      pen.addEventListener('click', () => { inp.focus(); inp.select(); }); row.appendChild(pen);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); inp.blur(); } });
+    }
     if (def.placeholder) inp.placeholder = def.placeholder;
     inp.value = values[k];
     if (def.tip && lbl) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
@@ -888,24 +1075,27 @@ function createPanel(spec) {
   function kickEnv(k, c, dt) {
     const st = kst(k);
     st.age += dt;
-    while (st.pend.length && st.pend[0] <= clock) { st.pend.shift(); st.age = 0; }
+    while (st.pend.length && st.pend[0][0] <= clock) { st.amp = st.pend.shift()[1]; st.age = 0; }
     const x = Math.max(0, 1 - st.age / Math.max(.02, c.ktime || .4));
-    return x * x;
+    return x * x * (st.amp == null ? 1 : st.amp);   // [gallery] a kick is as strong as its hit (a sound hit: how loud it was)
   }
   const paused = () => !!(opt.isPaused && opt.isPaused());
-  function trigger(ev) {
+  /* [gallery] strength 0..1: how big the event was (a sound hit: how loud). Kicks jump that share of their amount; a
+     reaction gets it as its second argument (and api.strength while it runs). Leave it out: 1 */
+  function trigger(ev, strength) {
     if (paused()) return;
+    const sg = strength == null || !isFinite(strength) ? 1 : Math.max(0, Math.min(1, +strength));
     for (const k in lfos) {
       const c = lfos[k]; if (c.kev !== ev) continue;
       const st = kst(k);
       if (++st.n % Math.max(1, Math.round(c.kevery || 1))) continue;
-      if (c.kdelay > 0) st.pend.push(clock + c.kdelay); else st.age = 0;
+      if (c.kdelay > 0) st.pend.push([clock + c.kdelay, sg]); else { st.age = 0; st.amp = sg; }
     }
     rules.forEach(r => {
       if (r.ev !== ev) return;
       const n = (RN.get(r) || 0) + 1; RN.set(r, n);
       if (n % Math.max(1, Math.round(r.every || 1)) || due.length > 200) return;
-      due.push({ t: clock + (r.delay || 0), r });
+      due.push({ t: clock + (r.delay || 0), r, s: sg });
     });
   }
   /* triggers act from here, a frame after their event at the soonest, so one can never call itself in a circle;
@@ -917,7 +1107,7 @@ function createPanel(spec) {
     now.forEach(d => {
       const a = REACTS.find(x => x[0] === d.r.act);
       if (!a || !rules.includes(d.r) || clock - (RT.has(d.r) ? RT.get(d.r) : -1) < .06) return;
-      RT.set(d.r, clock); hMute++; try { a[2](api); } finally { hMute--; }   // a trigger's change is not a step of yours
+      RT.set(d.r, clock); hMute++; api.strength = d.s; try { a[2](api, d.s); } finally { hMute--; api.strength = 1; }   // a trigger's change is not a step of yours
     });
   }
   const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];
@@ -992,26 +1182,37 @@ function createPanel(spec) {
     if (on) { const t = r.fmt(outNow[k]); if (r.out.textContent !== t) r.out.textContent = t; r.qsLv = 1; }
     else if (r.qsLv) { r.qsLv = 0; if (r.paint) r.paint(); }
   }
+  /* [gallery] a trigger (kick) on a knob: how far a hit throws it (a share of the range), and how lit it is now (its last hit fading) */
+  function kickShow(k, c) {
+    const st = KS[k], amt = c.kamt == null ? .25 : c.kamt;
+    const x = st ? Math.max(0, 1 - st.age / Math.max(.02, c.ktime || .4)) : 0;
+    return { amt, lit: x * x * (st && st.amp != null ? st.amp : 1) };
+  }
   function drawMarks() {
     for (const k in rows) {
       const r = rows[k];
       if (!r.mark) continue;
+      const kc = lfos[k] && lfos[k].kev && defs[k] ? lfos[k] : null;   // [gallery] a trigger moves it
+      if (r.cell) {
+        r.cell.classList.toggle('ctl-kickon', !!kc);
+        if (kc) { const ks = kickShow(k, kc); r.cell.style.setProperty('--ka', (ks.amt * 100).toFixed(2) + '%'); r.cell.style.setProperty('--kan', ks.amt.toFixed(4)); r.cell.style.setProperty('--kf', ks.lit.toFixed(3)); }
+      }
       if (r.cell && r.cell.classList.contains('ctl-slide')) {               // [surface] a slider shows the LFO's reach as a band
         const c = lfos[k], d = defs[k], on = lfoOn(k) && c && c.on && d, sp = d ? d.max - d.min : 1;
         r.cell.classList.toggle('ctl-lfoon', !!on);
-        if (QS) qsLive(r, k, !!on && k in outNow);
+        if (QS) qsLive(r, k, !!(on || kc) && k in outNow);
+        if ((on || kc) && k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
         if (on) {
           const pol = c.pol || 'bi', m = c.depth * 100;
           r.cell.style.setProperty('--m0', (pol === 'up' ? 0 : -m) + '%'); r.cell.style.setProperty('--m1', (pol === 'down' ? 0 : m) + '%');
-          if (k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
           const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
           const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
         }
-      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO
-        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow);
+      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO (and a trigger: [gallery])
+        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow), live = on || !!(kc && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
-        if (on) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
-        qsLive(r, k, on);
+        if (live) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        qsLive(r, k, live);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));
@@ -1234,15 +1435,19 @@ function createPanel(spec) {
     flash(n);
     return true;
   }
-  let presetArrows = null;                                   // [dock] the bar's preset arrows
+  let presetArrows = null, presetNav = null;               // [dock] the preset arrows ([project] in the Presets tab, by Built in)
   function syncPresetArrows() { if (presetArrows) { const n = (opt.presets || []).length + userPresets.length; presetArrows.forEach(b => { b.hidden = n < 2; }); } }
   function refreshPresetChips() {
     syncPresetArrows();
     [presetChips, userWrap].forEach(w => { if (w) w.querySelectorAll('.ctl-pitem').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false')); });
   }
   /* one preset in the list: its name and nothing else. A description, if the page gave one, is the row's tooltip */
-  function presetItem(name, desc, run) {
-    const b = el('button', 'ctl-pitem', '<b>' + esc(name) + '</b>');
+  /* [project] 2026-12-08d: a preset's picture, shown when the presets are a grid (opt.presetThumb(name) for the page's own,
+     u.thumb for one a person saved, taken when it was saved: opt.snapPreset() → a data URL) */
+  function presetItem(name, desc, run, thumb) {
+    const b = el('button', 'ctl-pitem', '<span class="ctl-pthumb"></span><b>' + esc(name) + '</b>');
+    const src = thumb || (opt.presetThumb ? opt.presetThumb(name) : null);
+    if (src) { const im = new Image(); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.onload = () => im.classList.add('ok'); im.onerror = () => im.remove(); im.src = src; b.firstChild.appendChild(im); }
     b.dataset.name = name; b.setAttribute('aria-pressed', 'false');
     if (desc) b.title = desc;
     b.addEventListener('click', run);
@@ -1256,7 +1461,7 @@ function createPanel(spec) {
       const x = el('button', 'ctl-pdel', '\u00d7');
       x.setAttribute('aria-label', 'Delete ' + u.name); x.title = 'Delete';
       x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
-      row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }), x);
+      row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }, u.thumb), x);
       userWrap.appendChild(row);
     });
     refreshPresetChips();
@@ -1364,20 +1569,37 @@ function createPanel(spec) {
   const builtInAt = {};                                  // { builtIn: 'lfo' } in a tab: where that group goes
   (opt.tabs || []).forEach(t => {
     const pane = addTab(t.id, t.name);
+    if (t.hidden) { HIDE_TAB.add(t.id); pane.dataset.off = '1'; const tb = tabBar.lastElementChild; if (tb) tb.hidden = true; }   // [project]
     ORIG.tabs.push(t.id); ORIG.names['t:' + t.id] = t.name;
     (t.groups || []).forEach((g, gi) => {
       if (g.builtIn) { const ph = el('div'); ph.hidden = true; pane.appendChild(ph); builtInAt[g.builtIn] = ph; return; }
       const count = (g.rows || []).filter(r => r.k && !r.type).length;
-      const open = g.name in openState ? openState[g.name] === true : !!g.open;   // collapsed unless the group says open: true; then as the viewer left it
+      /* [quiet] 2026-12-07: a flat group has no accordion: no heading, always open, a line between it and the next.
+         g.flat, or the only group of its tab */
+      const flat = !!g.flat || (t.groups.length === 1 && !t.noFlat);
+      const open = flat || (g.name in openState ? openState[g.name] === true : !!g.open);   // collapsed unless the group says open: true; then as the viewer left it
       const inner = addGroup(pane, g.name, count, open);
+      if (flat) inner.closest('.ctl-group').classList.add('ctl-flat');
       let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
-      if (r0 && r0.type === 'note') { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
+      if (r0 && r0.type === 'note' && !flat) { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
     });
   });
 
+  /* [project] 2026-12-08d: the presets as a list or as a grid of pictures (one choice for every page: 'cfx-preset-view') */
+  const PV = 'cfx-preset-view';
+  function gridBtn() {
+    const S = d => '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+    const b = el('button', 'ctl-pview'); b.type = 'button';
+    const sync = () => { const g = root.classList.contains('cs-pgrid'); b.innerHTML = g ? S('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>') : S('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>');
+      b.title = g ? 'Show the presets as a list' : 'Show the presets as pictures'; b.setAttribute('aria-label', b.title); };
+    let on = false; try { on = localStorage.getItem(PV) === 'grid'; } catch (e) {}
+    root.classList.toggle('cs-pgrid', on); sync();
+    b.addEventListener('click', () => { const g = !root.classList.contains('cs-pgrid'); root.classList.toggle('cs-pgrid', g); try { localStorage.setItem(PV, g ? 'grid' : 'list'); } catch (e) {} sync(); });
+    return b;
+  }
   /* presets: their own tab, first */
   if (opt.presets !== false) {
     const pane = addTab('presets', opt.presetTabName || 'Presets');
@@ -1388,7 +1610,9 @@ function createPanel(spec) {
     const builtIn = (opt.presets || []).length > 0;
     const inner = el('div', 'ctl-inner ctl-presets'); pane.appendChild(inner);
     if (builtIn) {
-      inner.appendChild(el('div', 'ctl-kline', 'Built in'));      // [surface] a heading like Yours
+      presetNav = el('span', 'ctl-pnav');                                    // [project] the preset arrows sit at the right of this heading
+      const hd = el('div', 'ctl-kline ctl-kline-nav', '<span>Built in</span>'); hd.appendChild(presetNav); inner.appendChild(hd);   // [surface] a heading like Yours
+      hd.appendChild(gridBtn());
       presetChips = el('div', 'ctl-plist');
       opt.presets.forEach(p => presetChips.appendChild(presetItem(p.name, p.desc, () => applyPreset(p.name))));
       inner.appendChild(presetChips);
@@ -1411,6 +1635,7 @@ function createPanel(spec) {
       const i = userPresets.findIndex(u => u.name === name);
       if (i >= 0) userPresets[i].values = vals; else userPresets.push({ name, values: vals });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+      if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
     saveRow.append(nameField, saveBtn);
     inner.appendChild(saveRow);
@@ -1431,6 +1656,7 @@ function createPanel(spec) {
     const at = panes.presets ? 1 : 0;
     tabBar.insertBefore(tabBar.lastChild, tabBar.children[at]); body.insertBefore(pane, body.children[at]);
     tabIds.pop(); tabIds.splice(at, 0, '__scenes');
+    if (opt.scenesHidden === true) { HIDE_TAB.add('__scenes'); pane.dataset.off = '1'; const tb = tabBar.querySelector('.ctl-tab[data-tab="__scenes"]'); if (tb) tb.hidden = true; }   // [project] a project keeps the macros (the left panel)
     const pct = v => Math.round(v * 100) + '%';
     /* macros: eight knobs, shown as they are made */
     const mi = SC.macIn = addGroup(pane, 'Macros', 0, openState['Macros'] !== false);
@@ -1463,6 +1689,7 @@ function createPanel(spec) {
     lb.append(SC.addStepBtn, SC.playBtn); li.appendChild(lb);
     EVENTS.push(['scene', 'A scene is reached']);
     REACTS.push(['scene:next', 'Next step of the setlist', () => slNext()], ['scene:play', 'Play or stop the setlist', () => slToggle()]);
+    if (opt.scenesHidden === 'macros') [si, li].forEach(i => { const g = i.closest('.ctl-group'); g.style.display = 'none'; g.dataset.off = '1'; });   // [project] 2026-12-09 the tab holds only the macros (their ranges are this experiment's)
   }
   SC.react0 = REACTS.length;                                 // what follows in REACTS is made from the scenes and views
 
@@ -1742,12 +1969,30 @@ function createPanel(spec) {
     }, { passive: false });
     barStatus = el(opt.statusGroup ? 'button' : 'span', 'ctl-bar-status', '\u2013'); barRow.appendChild(barStatus);
     if (opt.statusGroup) { barStatus.title = opt.statusGroup; barStatus.setAttribute('aria-haspopup', 'dialog'); barStatus.setAttribute('aria-expanded', 'false'); }
+    /* [project] the tempo, on the bar only: drag sideways to change it, click to type it */
+    if (opt.lfo !== false) {
+      const tb = el('button', 'ctl-bar-status ctl-bar-tempo'); tb.title = 'Tempo: drag sideways, or click to type'; barRow.appendChild(tb);
+      const show = () => { const t = Math.round(values.__tempo || 0) + ' BPM'; if (tb.firstChild && tb.firstChild.nodeType === 3 && tb.textContent === t) return; if (!tb.querySelector('input')) tb.textContent = t; };
+      const put = v => { v = Math.max(20, Math.min(300, Math.round(+v))); if (isFinite(v) && v !== values.__tempo) api.set('__tempo', v); show(); };
+      let d0 = null, moved = false;
+      tb.addEventListener('pointerdown', e => { if (tb.querySelector('input')) return; d0 = [e.clientX, values.__tempo || 120]; moved = false; tb.setPointerCapture(e.pointerId); });
+      tb.addEventListener('pointermove', e => { if (!d0) return; const dx = e.clientX - d0[0]; if (Math.abs(dx) > 3) moved = true; if (moved) put(d0[1] + dx / 3); });
+      tb.addEventListener('pointerup', () => {
+        const was = d0; d0 = null; if (!was || moved) return;
+        const i = el('input'); i.type = 'number'; i.min = 20; i.max = 300; i.value = Math.round(values.__tempo || 120); i.className = 'ctl-tempo-in';
+        tb.textContent = ''; tb.appendChild(i); i.focus(); i.select();
+        const done = ok => { if (!i.isConnected) return; const v = i.value; i.remove(); if (ok) put(v); show(); };
+        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+        i.addEventListener('blur', () => done(true));
+      });
+      show(); setInterval(show, 300);
+    }
     /* [dock] previous / next preset, as the arrow keys; shown while there are two or more presets */
     presetArrows = [[-1, 'Previous preset', '<path d="M14.5 6 8.5 12l6 6"/>'], [1, 'Next preset', '<path d="M9.5 6l6 6-6 6"/>']].map(([d, label, path]) => {
       const b = el('button', 'ctl-bicon ctl-bpreset', '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>');
       b.setAttribute('aria-label', label); b.title = label + (d < 0 ? ' (\u2191)' : ' (\u2193)'); b.dataset.set = 'main';
       b.addEventListener('click', () => stepPreset(d));
-      barRow.appendChild(b); return b;
+      if (presetNav) presetNav.appendChild(b); return b;
     });
     syncPresetArrows();
     const camItems = opt.camera ? (opt.bar || []).filter(a => a !== '|' && a.camera) : [];
@@ -2152,7 +2397,7 @@ function createPanel(spec) {
     closeTip(); closeEd();
     const M = curM, ok = x => toks.every(t => x.includes(t));
     let n = 0;
-    M.tabs.forEach(t => M.groups[t].forEach(gid => {
+    M.tabs.filter(t => !HIDE_TAB.has(t)).forEach(t => M.groups[t].forEach(gid => {
       const g = G[gid], gn = norm(gName(gid));
       let any = false;
       if (g.fixed) {
@@ -2829,7 +3074,8 @@ function createPanel(spec) {
     closeTip(); closeEd(); if (editing) setEditing(false);
     qG = G[gid];
     if (!qpop) {
-      qpop = el('div', 'ctl-panel ctl-qpop', '<div class="ctl-qhead"><b></b><button class="ctl-icon" aria-label="Close">' + ICON_HIDE + '</button></div>');
+      qpop = el('div', 'ctl-panel ctl-qpop' + (QS ? ' qs' : ''),   // [quiet] pop-ups take the quiet look too
+         '<div class="ctl-qhead"><b></b><button class="ctl-icon" aria-label="Close">' + ICON_HIDE + '</button></div>');
       qpop.setAttribute('role', 'dialog');
       qpop.querySelector('.ctl-icon').addEventListener('click', qClose);
       ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => qpop.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
@@ -2854,9 +3100,11 @@ function createPanel(spec) {
   }
   function qPlace() {                                         // centred on the bar, on the side with more room
     if (!qpop || qpop.hidden) return;
-    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? qBtn.closest('.ctl-float') || dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2));
+    // the real window (innerWidth/innerHeight are the canvas's size when the Render tab gives it a fixed one)
+    const VW = document.documentElement.clientWidth, VH = document.documentElement.clientHeight;
+    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? qBtn.closest('.ctl-float') || dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(VW - w - 12, b.left + b.width / 2 - w / 2));
     qpop.style.left = x + 'px';
-    if (b.top > window.innerHeight / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (window.innerHeight - b.top + 8) + 'px'; }
+    if (b.top > VH / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (VH - b.top + 8) + 'px'; }
     else { qpop.style.bottom = 'auto'; qpop.style.top = (b.bottom + 8) + 'px'; }
   }
   if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));
@@ -2943,7 +3191,7 @@ function createPanel(spec) {
     if (on && ms) macLit[slot] = setTimeout(() => { if (macOpen !== slot) litMacro(slot, false); }, ms);
   }
   let macOpen = 0;
-  function macrosChanged() { writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); emit('macros', SC.macros.map(m => JSON.parse(JSON.stringify(m)))); }
+  function macrosChanged(quiet) { writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); if (!quiet) emit('macros', SC.macros.map(m => JSON.parse(JSON.stringify(m)))); }
   function renderMacros() {
     if (!SC.macIn) return;
     for (let i = 1; i <= 8; i++) {
@@ -3003,7 +3251,7 @@ function createPanel(spec) {
     /* the head: the name, typed straight into, then delete (twice) and close */
     const head = el('div', 'ctl-mehead');
     const nf = el('input', 'ctl-mename'); nf.type = 'text'; nf.maxLength = 30; nf.value = m.name; nf.setAttribute('aria-label', 'Name of the macro'); nf.title = 'Rename';
-    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); } });
+    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); emit('macros', SC.macros.map(q => JSON.parse(JSON.stringify(q)))); } });
     nf.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') nf.blur(); else if (e.key === 'Escape') closeMacEd(); });
     const del = el('button', 'ctl-vicon ctl-vdel', ICON_TRASH); del.title = 'Delete macro'; del.setAttribute('aria-label', 'Delete ' + m.name);
     del.addEventListener('click', () => {
@@ -3025,7 +3273,7 @@ function createPanel(spec) {
       nm.title = (path ? path + ' › ' : '') + kName(p.k);
       row.appendChild(nm);
       const fmt = (rows[p.k] && rows[p.k].fmt) || (v => (+v).toFixed(2));
-      const apply = () => { const v = +values['__mac' + slot] || 0; setLive(p.k, p.from + (p.to - p.from) * v); writeStore(); syncMacroMarks(); litMacro(slot, true); };
+      const apply = () => { const v = +values['__mac' + slot] || 0; setLive(p.k, p.from + (p.to - p.from) * v); writeStore(); syncMacroMarks(); litMacro(slot, true); emit('macros', SC.macros.map(q => JSON.parse(JSON.stringify(q)))); };   // [project] emit: a host keeps the ranges
       ['from', 'to'].forEach(w => {
         const kn = makeKnob({ label: kName(p.k) + (w === 'from' ? ' at 0%' : ' at 100%'), min: d.min, max: d.max, step: d.step, wrap: d.wrap, neutral: d.neutral, lfo: false, fmt,
           get: () => p[w], set: v => { p[w] = v; apply(); } });
@@ -3290,7 +3538,7 @@ function createPanel(spec) {
       const k = '__mac' + m.slot;
       const kn = makeKnob({ label: m.name, min: 0, max: 1, step: .001, lfo: false, fmt: v => Math.round(v * 100) + '%',
         get: () => uiValue(k), set: v => { values[k] = base[k] = v; persist(); fire(k, v); paintRow(k); } });
-      kn.lbl.addEventListener('click', () => { setHidden(false); showTab('__scenes'); if (macOpen !== m.slot) toggleMacEd(m.slot); });
+      kn.lbl.addEventListener('click', () => { if (opt.onMacro) { opt.onMacro(m.slot); return; } setHidden(false); showTab('__scenes'); if (macOpen !== m.slot) toggleMacEd(m.slot); });   // [project] onMacro
       SC.stripPaint[k] = kn.paint; sp.appendChild(kn.cell);
       kn.cell.addEventListener('pointerenter', () => litMacro(m.slot, true)); kn.cell.addEventListener('pointerleave', () => { if (macOpen !== m.slot) litMacro(m.slot, false); });
     });
@@ -3337,7 +3585,7 @@ function createPanel(spec) {
     if (r) {
       if (r.type === 'slider') { r.inp.value = v; r.paint(); }
       else if (r.type === 'chips') syncChips(k);
-      else if (r.type === 'color' || r.type === 'text') r.inp.value = v;
+      else if (r.type === 'color' || r.type === 'text') { r.inp.value = v; if (r.onset) r.onset(); }
     }
     persist();
     if (!silent) fire(k, v);
@@ -3384,12 +3632,14 @@ function createPanel(spec) {
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const NAMES = Object.assign({ search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
+    Object.assign(IC, opt.railIcons || {});
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';
+      if (HIDE_TAB.has(id)) return '';                             // [project] a hidden tab belongs to no section
       if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
-      if (id === '__scenes') return 'macro';
+      if (id === '__scenes' || (opt.side === 'left' && id === 'macro')) return 'macro';   // [project] the project's Macro tab
       if (id === 'render') return 'render';
       if (id === 'pointer' || id === 'events') return id;
       const n = (id + ' ' + ((ORIG.names && ORIG.names['t:' + id]) || (tabBtnOf(id) || {}).textContent || '')).toLowerCase();
@@ -3409,7 +3659,8 @@ function createPanel(spec) {
     /* no header: More, Expand and the panel's own open/close live at the foot of the rail. Closed, the rail stays */
     const PANEL_IC = S('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>');
     const hideB = root.querySelector('.ctl-hide');
-    [root.querySelector('.ctl-keys'), root.querySelector('.ctl-fold'), hideB].forEach(b => { if (b) { b.classList.add('cs-rb', 'cs-tool'); rail.appendChild(b); } });
+    { const k = root.querySelector('.ctl-keys'); if (k) { k.hidden = true; k.style.display = 'none'; } }   // [project] no More: the panel builder outside the page does that now
+    [QS ? null : root.querySelector('.ctl-fold'), hideB].forEach(b => { if (b) { b.classList.add('cs-rb', 'cs-tool'); rail.appendChild(b); } });   // [quiet] 2026-12-08: the fold button sits at the panel's top right instead
     hideB.innerHTML = PANEL_IC + '<span class="cs-rl">Panel</span>';
     /* the rail can be wider, with each icon's name beside it (kept for every experiment) */
     { const WIDE = 'cs-rail-wide', wb = el('button', 'cs-rb cs-tool cs-widen');
@@ -3417,8 +3668,9 @@ function createPanel(spec) {
       const sync = () => { const w = wide(); root.classList.toggle('cs-wide', w); wb.innerHTML = S(w ? '<path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/>' : '<path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/>') + '<span class="cs-rl">' + (w ? 'Narrow' : 'Wide') + '</span>';
         wb.title = w ? 'Hide the names' : 'Show the names'; wb.setAttribute('aria-label', wb.title); wb.setAttribute('aria-pressed', w ? 'true' : 'false'); };
       wb.addEventListener('click', () => { try { localStorage.setItem(WIDE, wide() ? '0' : '1'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); });
-      rail.insertBefore(wb, hideB); sync(); }
-    { const k = rail.querySelector('.ctl-keys'); if (k) k.insertAdjacentHTML('beforeend', '<span class="cs-rl">More</span>'); }
+      rail.insertBefore(wb, hideB); sync();
+      CS.wide = v => { if (v === undefined) return root.classList.contains('cs-wide'); if (!!v !== root.classList.contains('cs-wide')) { try { localStorage.setItem(WIDE, v ? '1' : '0'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); } return !!v; };   // [project]
+    }
     const syncHide = () => { const h = root.classList.contains('ctl-hidden'); hideB.setAttribute('aria-label', h ? 'Show panel' : 'Hide panel'); hideB.title = h ? 'Show panel (H)' : 'Hide panel (H)'; hideB.setAttribute('aria-pressed', h ? 'false' : 'true'); };
     new MutationObserver(syncHide).observe(root, { attributes: true, attributeFilter: ['class'] }); syncHide();
     rail.addEventListener('click', e => { const b = e.target.closest('.cs-rb'); if (b && b !== hideB && root.classList.contains('ctl-hidden')) setHidden(false); }, true);
@@ -3467,7 +3719,7 @@ function createPanel(spec) {
       let k = 0;
       tabBar.querySelectorAll('.ctl-tab').forEach(b => { const on = secOf(b.dataset.tab) === sec; b.classList.toggle('cs-off', !on); if (on) k++; });
       root.classList.toggle('cs-onetab', k <= 1);
-      CS.sub();
+      CS.sub(); if (CS.clip) CS.clip();
     }
     const leave = () => {
       quiet = true;
@@ -3506,13 +3758,41 @@ function createPanel(spec) {
       const tempoC = el('button', 'qs-chip'), fpsC = el('button', 'qs-chip');
       tempoC.title = 'Tempo: open Tempo & LFOs'; fpsC.title = 'Frame rate: open Quality';
       tempoC.addEventListener('click', () => openGroup(/^tempo/i)); fpsC.addEventListener('click', () => openGroup(/quality/i));
-      if (opt.lfo !== false) chips.appendChild(tempoC);
-      chips.appendChild(fpsC);
+      // [project] the tempo and the frame rate are on the floating bar only
       const upd = () => {
         const t = 'Tempo \u2192 ' + Math.round(values.__tempo || 0); if (tempoC.textContent !== t) tempoC.textContent = t;
         const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
       };
       upd(); setInterval(upd, 500);
+      /* [project] 2026-12-08d: in FX and in Post, Copy and Paste (top right) carry that section's settings and LFOs from one
+         experiment to another (or one scene to the next) through localStorage 'cfx-clip-fx' / 'cfx-clip-post'. What the other
+         experiment has too is set (every FX setting and Glow are shared; a page's own Finish only reaches the same page) */
+      if (opt.side !== 'left') {
+        const CI = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+        const cb = el('button', 'qs-fold qs-clip', CI + '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>');
+        const pb = el('button', 'qs-fold qs-clip', CI + '<path d="M9 4h6v3H9z"/><path d="M15 5.5h2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h2"/></svg>');
+        const NM = { fx: 'FX', post: 'Post' }, ck = s => 'cfx-clip-' + s;
+        const keysOf = s => [...new Set(tabIds.filter(t => secOf(t) === s && panes[t]).flatMap(t => keysIn(panes[t])))];   // colours too (2026-12-09)
+        const read = s => { try { return JSON.parse(localStorage.getItem(ck(s)) || 'null'); } catch (e) { return null; } };
+        const rb = el('button', 'qs-fold qs-clip qs-reset', ICON_RESET);       // [quiet] 2026-12-09 every FX (or Post) setting back to its default
+        rb.addEventListener('click', () => { resetKeys(keysOf(sec), 'All ' + NM[sec]); CS.clip(); });
+        CS.clip = () => { const on = sec === 'fx' || sec === 'post'; cb.hidden = pb.hidden = rb.hidden = !on; if (!on) return;
+          rb.title = 'Reset every ' + NM[sec] + ' setting to its default'; rb.setAttribute('aria-label', rb.title);
+          const c = read(sec), n = NM[sec]; cb.title = 'Copy the ' + n + ' settings'; cb.setAttribute('aria-label', cb.title);
+          pb.disabled = !c; pb.title = c ? 'Paste the ' + n + ' settings from ' + (c.from || 'another page') : 'Paste ' + n + ': copy them somewhere first'; pb.setAttribute('aria-label', pb.title); };
+        cb.addEventListener('click', () => { const s = sec, ks = keysOf(s), v = {}, l = {};
+          ks.forEach(k => { v[k] = values[k]; if (lfos[k]) l[k] = JSON.parse(JSON.stringify(lfos[k])); });
+          try { localStorage.setItem(ck(s), JSON.stringify({ v, l, from: String(opt.title || '').replace(/^Confluence\s+/, ''), at: Date.now() })); } catch (e) {}
+          flash(NM[s] + ' settings copied (' + ks.length + ')'); CS.clip(); });
+        pb.addEventListener('click', () => { const s = sec, c = read(s); if (!c) return; const ks = keysOf(s); let n = 0;
+          histHint('Paste ' + NM[s]);
+          ks.forEach(k => { if (k in c.v && k in values) { if (values[k] !== c.v[k]) { values[k] = base[k] = c.v[k]; fire(k, c.v[k]); } n++; }
+            if (lfos[k] && !(c.l || {})[k]) delete lfos[k]; if ((c.l || {})[k]) lfos[k] = Object.assign(lfoDefault(), c.l[k]); });
+          activePreset = null; syncAll(); renderLfoList(); persist(); refreshPresetChips(); applyWhen();
+          flash(n ? NM[s] + ' settings pasted from ' + (c.from || 'another page') + ' (' + n + ')' : 'Nothing here matches those ' + NM[s] + ' settings'); });
+        chips.append(rb, cb, pb);
+      }
+      { const f = root.querySelector('.ctl-fold'); if (f) { f.classList.add('qs-fold'); chips.appendChild(f); if (opt.side === 'left') f.hidden = true; } }   // [project] not on the project's own panel   // [quiet] all open / all closed / one open, top right
       sc.insertBefore(top, sc.firstChild);
     }
     const t0 = tabIds.includes(curTab) ? curTab : tabIds[0];
@@ -3607,6 +3887,11 @@ function createPanel(spec) {
       shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) hide.add(n); });
       done();
     });
+    if (QS.tint) tabBar.querySelectorAll('.ctl-tab').forEach(b => {          // [quiet] 2026-12-07: a tab's underline takes its colour
+      const pn = panes[b.dataset.tab]; let c = QS.tint(b.dataset.tab, WV || values) || '';
+      if (!c && pn) { const s = [...pn.children].find(x => x.style && x.style.getPropertyValue('--qs-tint')); if (s) c = s.style.getPropertyValue('--qs-tint').trim(); }
+      if (b.style.getPropertyValue('--qs-tint') !== c) { if (c) b.style.setProperty('--qs-tint', c); else b.style.removeProperty('--qs-tint'); }
+    });
   }
   /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a
      group becomes the only one, it opens. Closing it by hand is kept until that changes. */
@@ -3630,7 +3915,11 @@ function createPanel(spec) {
   }
   const api = {
     values, element: root, fab,
-    tick, sync: syncAll, set: setValue,
+    tick, sync: syncAll, set: setValue, options: setOptions,   // [project] options(k, list)
+    // [project] a row's name changed while the page runs (the project's macros), and the `when` rows looked at again
+    label(k, text) { const d = defs[k]; if (d) d.label = text; const r = root.querySelector('[data-k="' + k + '"]'), l = r && r.querySelector('.ctl-klbl, .ctl-lbl');
+      if (l) { const t = [...l.childNodes].find(n => n.nodeType === 3 && n.nodeValue.trim()); if (t) t.nodeValue = text; else l.textContent = text; } return api; },
+    refresh() { applyWhen(); return api; },
     get: k => values[k],
     base: k => (k in base ? base[k] : values[k]),
     snapshot,
@@ -3661,6 +3950,12 @@ function createPanel(spec) {
     isOpen: () => !root.classList.contains('ctl-hidden'),
     showTab, exportJson, importJson,
     macros: () => SC.macros.map(m => JSON.parse(JSON.stringify(m))), newMacro, addToMacro, removeMacro,
+    // [project] the whole list at once (a project's macros with this experiment's knobs in them); no 'macros' event
+    reactions() { return REACTS.map(r => [r[0], r[1]]); },   // [project] 2026-12-09 what a trigger here can do, and run one from outside (the project's Events)
+    react(id, sg) { const a = REACTS.find(x => x[0] === id); if (!a) return false; const s = sg == null ? 1 : sg; hMute++; api.strength = s; try { a[2](api, s); } finally { hMute--; api.strength = 1; } return true; },
+    editMacro(slot) { if (!SC.on || !macOf(+slot) || HIDE_TAB.has('__scenes')) return false; setHidden(false); showTab('__scenes'); if (macOpen !== +slot) toggleMacEd(+slot); return true; },   // [project] 2026-12-09 open a macro's ranges
+    setMacros(list) { if (!SC.on) return api; SC.macros = (list || []).filter(m => m && m.slot >= 1 && m.slot <= 8 && Array.isArray(m.maps)).map(m => JSON.parse(JSON.stringify(m)));
+      SC.macros.sort((a, b) => a.slot - b.slot); closeMacEd(); macrosChanged(true); return api; },
     scenes: () => SC.scenes.map(s => ({ id: s.id, name: s.name })), saveScene, goScene,
     setlist: () => SC.steps.map(st => Object.assign({}, st)), playSetlist: slPlay, stopSetlist: slStop, nextStep: slNext,
     camera(on) { if (on === undefined) return camActive(); setCamera(on); return api; },
@@ -3668,6 +3963,17 @@ function createPanel(spec) {
     find(text) { openFind(); if (text != null) { findIn.value = text; runFind(); } }, closeFind,
     edit(on) { setEditing(on == null ? !editing : !!on); },
     layout: layoutReport, resetLayout() { useLayout(null); },
+    // [project] what a control is, for the project's automation lanes: its name, range and options, and its value as the panel writes it
+    spec(k) { const d = defs[k]; if (!d) return null; const o = d.options ? d.options.map(x => (Array.isArray(x) ? [x[0], String(x[1])] : [x, String(x)])) : null;
+      return { label: nameOf(k), min: d.min, max: d.max, step: d.step, options: o, color: !!(d.type === 'color' || /^#[0-9a-f]{3,8}$/i.test(String(values[k]))) }; },
+    valText,
+    // [project] a project keeps these for all its experiments: the rail wide or narrow, and the dock (Macros, Pads, where they sit)
+    wide(v) { return CS.wide ? CS.wide(v) : false; },
+    dockState(o) {
+      if (o === undefined) return JSON.parse(JSON.stringify({ macros: !!dock.macros, pads: !!dock.pads, lay: dock.lay || {} }));
+      dock.macros = !!o.macros; dock.pads = !!o.pads; dock.lay = JSON.parse(JSON.stringify(o.lay || {}));
+      writeStore(); Object.keys(floats).forEach(fitFloat); syncDock(); syncBarToggles(); return api;
+    },
     on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
   };
 
@@ -3718,11 +4024,32 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   var create = C.createPanel;
+  /* [quiet] 2026-12-07: dials on the shared tabs (Sound, Rhythm, Datamosh, Grid, the glitch families, Tracker, Render), as Voids II
+     draws its own: the main amounts as circles (c), times as tilting lines (l), counts as their number (v). Added to every page's quiet.hero. */
+  var KIT_LOOKS = {
+    c: 'snd_vel snd_k_thr snd_s_thr snd_h_thr snd_gain gx_chspeed gx_glbreak gx_glamt gx_glkicktail gx_glhold gx_glint ' +
+      'gx_dmfade gx_dmamt gx_dmgain gx_gramt gx_grgap gx_slshare gx_sldx gx_sldy gx_slsq gx_slsmear gx_slblur gx_sldrift gx_sltravel gx_slslide ' +
+      'gx_grshx gx_grshy gx_grsqueeze gx_grrshift gx_grrscale gx_grempty gx_grwlen gx_grwshift gx_grwsq gx_grwsize gx_grscspeed gx_grswamt gx_grswn gx_grswspeed gx_grbamt ' +
+      'gx_glrw gx_glrh gx_glcd gx_glpl gx_glpt gx_glxs gx_glxa gx_gljit gx_gledge gx_glsplit gx_glshift gx_glcrush gx_glneg ' +
+      'gx_glstretch gx_glbandw gx_glbarbright gx_glflick gx_glwarp gx_glwarpamt gx_glsmear gx_glghost gx_glcsplit gx_glhsl gx_glrb gx_glrbamt gx_glrbdark ' +
+      'gx_glstip gx_glblocks gx_glgrain gx_mzuneven gx_mzmos gx_mzcover gx_mzout gx_mzpan gx_mzneg gx_mzdim gx_mznet ' +
+      'tk_thr tk_size tk_lw tk_op tk_linkreach tk_linkop tk_blur tk_bwin gx_sdamt gx_sdscale',
+    l: 'gx_sddir gx_tap gx_dmlen gx_grin gx_grhold gx_grout2 gx_grbrate gx_grbglide gx_glmovet gx_mzmovet cfx_warm',
+    v: 'gx_chlen gx_glkickn gx_grcols gx_grrows gx_slrows gx_sln gx_glslices gx_glrbbands gx_mzcols gx_mzlk tk_count cfx_secs',
+  };
+  function kitLooks(opt) {
+    if (opt.quiet === false) return;
+    var q = Object.assign({}, opt.quiet && opt.quiet !== true ? opt.quiet : {}), L = function (k) { return KIT_LOOKS[k].split(' '); };
+    q.hero = (q.hero || []).concat(L('c'), L('l'), L('v')); q.line = (q.line || []).concat(L('l')); q.value = (q.value || []).concat(L('v'));
+    opt.quiet = q;
+  }
   function createPanel(opt) {
     opt = Object.assign({}, opt);
+    kitLooks(opt);
     // The design system: below 820px the panel is a bottom sheet and starts closed.
     if (clean || (!opt.start && innerWidth < 820)) opt.start = 'closed';
     if (opt.storageKey) opt.storageKey = opt.storageKey + '@' + location.pathname.replace(/index\.html$/, '');
+    if (opt.storageKey && /[?&]project\b/.test(location.search)) opt.storageKey += '#project';   // inside a project: its own settings, so the page on its own is left as it was
     // [surface] the frame rate on the bar opens the Quality group, when the page has one and names no other
     if (!opt.statusGroup) {
       var hasQ = function (x) { return Array.isArray(x) && x.some(function (t) { return t && ((t.name === 'Quality' && t.rows) || hasQ(t.groups)); }); };
@@ -3759,6 +4086,7 @@ window.Confluence = { createPanel: window.createPanel };
     var ver = document.createElement('button');
     ver.className = 'ctl-bar-ver'; ver.textContent = here ? 'v' + here : 'Latest'; ver.title = 'Versions'; ver.setAttribute('aria-haspopup', 'menu'); ver.setAttribute('aria-expanded', 'false');
     var sep = document.createElement('i');
+    if (/[?&]project\b/.test(location.search)) return;   // inside a project: the project has its own way back, and no versions to switch
     row.insertBefore(sep, row.firstChild); row.insertBefore(ver, sep); row.insertBefore(back, ver);
     // shown inside the gallery's viewer: let the gallery close it or switch version, so its address stays right
     var host = null;
@@ -3810,18 +4138,21 @@ window.Confluence = { createPanel: window.createPanel };
       if (!g) return;
       if (!ui) {
         ui = document.createElement('div'); ui.setAttribute('aria-hidden', 'true');
-        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
+        ui.style.cssText = 'position:fixed;z-index:8;pointer-events:none;overflow:hidden;font:600 11px/1.2 -apple-system,system-ui,sans-serif;color:#fff;letter-spacing:.02em;text-shadow:0 0 4px #000,0 0 2px #000';
         ui.innerHTML = '<div style="' + ring('solid') + '"></div><div style="' + ring('dashed') + '"></div><div style="' + lab + '"></div><div style="' + lab + '"></div>';
         document.body.appendChild(ui);
       }
       // over the picture: the main canvas as it shows on screen (scaled, when the Render tab gives it a fixed size)
       var cv = null, area = 0;
-      document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
-      var r = cv ? cv.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      try { cv = C.render && C.render.canvas && C.render.canvas(); } catch (e) {}   // the page's own canvas, not a full-window overlay
+      if (!cv) document.querySelectorAll('canvas').forEach(function (c) { if (c.closest && c.closest('.ctl-panel, .ctl-bar')) return; var a = c.width * c.height; if (a > area) { area = a; cv = c; } });
+      // the canvas as it really shows (render.js tells the page it fills a window of its own size: that is the scale of fn's numbers)
+      var r = cv ? Element.prototype.getBoundingClientRect.call(cv) : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+      var pw = cv ? cv.getBoundingClientRect().width : 0;
       var w = r.width, h = r.height, wide = document.documentElement.clientWidth >= 820, pr = panel.element.getBoundingClientRect();
       if (wide && panel.isOpen() && pr.left > r.left + 240 && pr.left < r.left + r.width) w = pr.left - r.left;   // what the panel leaves
       if (!wide) h = h * 0.42;                                                                                   // above the sheet on a phone
-      var k = r.width / Math.max(1, window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
+      var k = r.width / Math.max(1, pw && pw !== r.width ? pw : window.innerWidth), hi = Math.max(g.hi, g.lo) * k, lo = Math.min(g.hi, g.lo) * k, c = ui.children;
       ui.style.left = r.left + 'px'; ui.style.top = r.top + 'px'; ui.style.width = w + 'px'; ui.style.height = h + 'px';
       c[0].style.width = c[0].style.height = Math.max(2, hi * 2) + 'px';
       c[1].style.width = c[1].style.height = Math.max(2, lo * 2) + 'px';
@@ -3881,13 +4212,27 @@ window.Confluence = { createPanel: window.createPanel };
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__render) return;
+  if (!C || C.__render || window.CFX_HOST) return;   // [project] the project page itself runs the kit only for its left panel
   var W = window, D = document;
   var here = D.currentScript && D.currentScript.src;
   var KIT_BASE = here ? here.replace(/[^/]*$/, '') : '../../kit/';
   var params = new URLSearchParams(location.search);
   var CLEAN = !!C.clean;
   var RENDER = params.get('render');
+  var PROJECT = /[?&]project\b/.test(location.search);
+  var SIM = null;                                          // [project] the page's own pause: SIM(true) runs, SIM(false) stops
+  var MUTE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';   // inside a project (project/): it reads each frame, or drives the clock
+  var DRIVE = RENDER === 'drive';                        // a project's render: the project steps this page's virtual clock
+  /* [gallery] rendering: every WebGL canvas keeps what it drew until it draws again. Otherwise the browser may show it and wipe it
+     between the frame and the moment the frame is copied into the video (a project's render waits for the GPU in between), and the
+     glitch overlay, which has no transparency, then comes out as a black frame over everything (seen: every other frame black at 4K). */
+  if (RENDER && W.HTMLCanvasElement) {
+    var realGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+      if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') attrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
+      return realGetContext.call(this, type, attrs);
+    };
+  }
   var PATH = location.pathname.replace(/index\.html$/, '');
   var KEY_SIZE = 'cfx.size:' + PATH, KEY_EDITS = 'cfx.edits:' + PATH;
   var lsGet = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -3939,14 +4284,59 @@ window.Confluence = { createPanel: window.createPanel };
     GPUQueue.prototype.submit = function () { lastQueue = this; return submit.apply(this, arguments); };
   }
 
+  /* [gallery] inside a project: after each frame of the page (its own, then the glitch and tracker layers, which wrap
+     requestAnimationFrame later, so their work runs inside this), the project is told, so it can take the picture */
+  var ticked = false;
+  /* [project] in a project the floating bar's buttons sit in the timeline's header (the bar stays here, unseen, at the foot of
+     the picture so what it opens appears there); History is the project's (its panel, on the left), and so are undo and redo */
+  if (PROJECT && !virtual) {
+    var pst = D.createElement('style');
+    pst.textContent = '.ctl-bar{opacity:0!important;pointer-events:none!important;top:auto!important;bottom:calc(var(--cfx-bh,0px) + 6px)!important;left:12px;transition:none!important}' +
+      '.ctl-dock{bottom:calc(var(--cfx-bh,0px) + 18px)!important}.ctl-qpop{margin-bottom:var(--cfx-bh,0px)}.cs-rb[data-sec="history"]{display:none!important}';
+    (D.head || D.documentElement).appendChild(pst);
+    W.addEventListener('keydown', function (e) {
+      var t = e.target; if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      var z = String(e.key).toLowerCase(), h = null; try { h = W.parent !== W && W.parent.__project; } catch (x) {}
+      if (!h || !h.undo || !(z === 'z' || (z === 'y' && e.ctrlKey))) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (z === 'y' || e.shiftKey) h.redo(); else h.undo();
+    }, true);
+  }
+  /* [gallery] a picture of the page as it is drawn (a preset's thumbnail): taken right after a frame, in the same task, so a
+     WebGL canvas still holds it. grab(w) → Promise<data URL> */
+  var GRABQ = [];
+  function doGrab() {
+    var q = GRABQ; GRABQ = [];
+    try {
+      var ls = C.render.layers(), c = ls[0]; if (!c) throw new Error('no canvas');
+      q.forEach(function (g) {
+        var w = g.w, h = Math.max(2, Math.round(w * c.height / Math.max(1, c.width))), o = D.createElement('canvas'); o.width = w; o.height = h;
+        var x = o.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+        ls.forEach(function (L) { try { x.drawImage(L, 0, 0, w, h); } catch (e) {} });
+        g.ok(o.toDataURL('image/jpeg', 0.8));
+      });
+    } catch (e) { q.forEach(function (g) { g.no(e); }); }
+  }
+  if (!virtual) {
+    W.requestAnimationFrame = function (cb) {
+      return realRAF(function (ts) {
+        var r = cb(ts);
+        if (ticked) { ticked = false; if (GRABQ.length) doGrab(); if (PROJECT) { try { if (W.parent !== W && W.parent.__cfxFrame) W.parent.__cfxFrame(W); } catch (e) {} } }
+        return r;
+      });
+    };
+  }
+
   /* ------------------------------------------------------------------- canvas size */
   var desc = function (o, k) { return Object.getOwnPropertyDescriptor(o, k) || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(o), k) || Object.getOwnPropertyDescriptor(Window.prototype, k); };
   var dIW = desc(W, 'innerWidth'), dIH = desc(W, 'innerHeight'), dDPR = desc(W, 'devicePixelRatio');
   var realIW = function () { return dIW.get.call(W); }, realIH = function () { return dIH.get.call(W); }, realDPR = function () { return dDPR.get.call(W); };
   var dOW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+  var presetFile = function (n) { return String(n).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'preset'; };
   var even = function (n) { return Math.max(2, Math.round(n / 2) * 2); };
 
-  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0 };   // output pixels, pixel ratio, size the page is told
+  var SIZE = { on: false, w: 0, h: 0, k: 1, lw: 0, lh: 0, dock: false, dw: 0, bh: 0 };   // bh: [project] the strip at the foot the project's timeline covers   // output pixels, pixel ratio, size the page is told
   /* [dock] The panel and its rail are fixed to the right edge of the window, full height. With the canvas at Window size,
      the page is told the window is only what they leave (innerWidth = that width) and its canvas sits there, so nothing is
      drawn under the panel. On a phone (under 820 px) the panel is a sheet over the picture and the window is the window. */
@@ -3991,7 +4381,7 @@ window.Confluence = { createPanel: window.createPanel };
   if (!CLEAN) {
     try {
       Object.defineProperty(W, 'innerWidth', { configurable: true, get: function () { return SIZE.on ? SIZE.lw : SIZE.dock ? SIZE.dw : realIW(); } });
-      Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH(); } });
+      Object.defineProperty(W, 'innerHeight', { configurable: true, get: function () { return SIZE.on ? SIZE.lh : realIH() - SIZE.bh; } });
       Object.defineProperty(W, 'devicePixelRatio', { configurable: true, get: function () { return SIZE.on ? SIZE.k : realDPR(); } });
     } catch (e) { console.warn('Render: cannot set the canvas size in this browser', e); }
     if (RENDER) {
@@ -4026,7 +4416,7 @@ window.Confluence = { createPanel: window.createPanel };
       if (c === main || isKitUI(c) || !c.width || !c.height) return;
       var cs = getComputedStyle(c);
       if (cs.display === 'none' || (cs.position !== 'fixed' && cs.position !== 'absolute')) return;
-      var big = c.__cfxStyled || (c.clientWidth >= realIW() * 0.9 && c.clientHeight >= realIH() * 0.9);
+      var big = c.__cfxStyled || (c.clientWidth >= realIW() * 0.9 && c.clientHeight >= (realIH() - SIZE.bh) * 0.9);
       if (big) out.push(c);
     });
     return out;
@@ -4052,11 +4442,11 @@ window.Confluence = { createPanel: window.createPanel };
     if (!want.length) return;
     var m = RENDER ? 0 : 24;
     var pw = RENDER ? 0 : dockW();
-    var aw = realIW() - pw - 2 * m, ah = realIH() - 2 * m;
+    var aw = realIW() - pw - 2 * m, ah = realIH() - SIZE.bh - 2 * m;
     var s = Math.min(aw / SIZE.lw, ah / SIZE.lh, 1);
     var x = m + (aw - SIZE.lw * s) / 2, y = m + (ah - SIZE.lh * s) / 2;
     var LW = SIZE.lw, LH = SIZE.lh;
-    if (!SIZE.on) { s = 1; x = 0; y = 0; LW = SIZE.dw; LH = realIH(); }   // [dock] the window beside the panel, as it is
+    if (!SIZE.on) { s = 1; x = 0; y = 0; LW = SIZE.dw; LH = realIH() - SIZE.bh; }   // [dock] the window beside the panel, as it is
     SIZE.x = x; SIZE.y = y; SIZE.s = s;
     want.forEach(function (el, i) {
       if (!el.__cfxStyled) { el.__cfxStyle = el.getAttribute('style'); el.__cfxStyled = true; }
@@ -4174,12 +4564,22 @@ window.Confluence = { createPanel: window.createPanel };
   function createPanel(opt) {
     opt = Object.assign({}, opt);
     if (RENDER) { opt.start = 'closed'; if (opt.storageKey) opt.storageKey += ':render'; }
+    else if (PROJECT && realIW() >= 820) opt.start = 'open';   // in a project every copy keeps its panel open, so their pictures are the same size
     var actions = {}, labels = {}, actionNames = {};
     // actions people take: the bar's buttons and the panel's button rows, wrapped so a take can record them
     var wrap = function (id, fn, name) {
       actions[id] = fn; actionNames[id] = name || id;
       return function () { if (REC) REC.events.push([REC.t(), 'a', id]); return fn.apply(this, arguments); };
     };
+    // [project] inside a project the bar's Pause plays and stops the whole project (timeline, sound, every experiment);
+    // the page's own pause is kept for the project to call (C.render.sim)
+    var host = function () { try { return PROJECT && !RENDER && parent !== W && parent.__project; } catch (e) { return null; } };
+    if (PROJECT && !RENDER && Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
+      if (!it || it === '|' || typeof it.run !== 'function' || !(it.id === 'pause' || it.icon === 'pause')) return it;
+      var own = it.run, isP = opt.isPaused;
+      SIM = function (on) { var p = !!(isP && isP()); if (p === !!on) own(); };
+      return Object.assign({}, it, { noRecord: true, run: function () { var h = host(); if (h) h.togglePlay(); else own(); } });
+    });
     if (Array.isArray(opt.bar)) opt.bar = opt.bar.map(function (it) {
       if (!it || typeof it !== 'object' || typeof it.run !== 'function' || it.noRecord) return it;
       return Object.assign({}, it, { run: wrap('bar:' + (it.id || it.label), it.run, it.label) });
@@ -4212,7 +4612,7 @@ window.Confluence = { createPanel: window.createPanel };
           }) });
         }) });
       });
-      if (!CLEAN && !RENDER) opt.tabs.push(renderTab(actionNames));                // always the last tab
+      if (!CLEAN && !RENDER) opt.tabs.push(Object.assign(renderTab(actionNames), host() ? { hidden: true } : {}));   // always the last tab; in a project the project's left panel renders, so this one is hidden (its Canvas keys still follow the project's shape)
     }
     opt.keep = (opt.keep || []).concat(CFX_KEYS);
     delete opt.presetTabName;                              // the design system: the first tab is always Presets
@@ -4220,12 +4620,21 @@ window.Confluence = { createPanel: window.createPanel };
       // Record is a red dot right after Pause, as in a music program; Canvas (size and shape) is an icon at the end that
       // opens its controls by the bar
       var items = Array.isArray(opt.bar) ? opt.bar.slice() : [];
-      var rec = { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
+      var rec = host() ? { id: 'cfx-rec', label: 'Record into the scenes', icon: 'record', noRecord: true, on: function () { var h = host(); return !!(h && h.armed()); }, run: function () { var h = host(); if (h) h.toggleRec(); } }
+        : { id: 'cfx-rec', label: 'Record', icon: 'record', run: function () { toggleTake(panelRef); } };
       var pi = items.findIndex(function (a) { return a && a !== '|' && (a.id === 'pause' || a.icon === 'pause'); });
       if (pi >= 0) items.splice(pi + 1, 0, rec); else items.unshift(rec);
-      items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });
+      if (host()) items.splice(items.indexOf(rec) + 1, 0, { id: 'cfx-mute', label: 'Mute', icon: MUTE_ICON, noRecord: true,
+        on: function () { var h = host(); return !!(h && h.muted()); }, run: function () { var h = host(); if (h) h.toggleMute(); } });
+      if (!host()) items.push('|', { id: 'cfx-canvas', label: 'Canvas', icon: CANVAS_ICON, pop: 'Canvas' });   // in a project the shape is set in the left panel's Render tab
       opt.bar = items;
     }
+    if (host()) {                                          // [project] the project keeps the macros: they are made and turned in its left panel
+      opt.scenesHidden = 'macros'; opt.scenesTabName = 'Macros';   // 2026-12-09: the experiment's own Macros tab (its knobs' ranges); scenes and setlist are the project's
+    }
+    // [gallery] preset pictures: the page's own are experiments/<slug>/presets/<name>.jpg (npm run preset-thumbs), yours are taken as you save
+    if (!opt.presetThumb) opt.presetThumb = function (name) { return 'presets/' + presetFile(name) + '.jpg'; };
+    if (!opt.snapPreset) opt.snapPreset = function () { return C.render.grab(360); };
     var userChange = opt.onChange;
     opt.onChange = function (k, v, def) {
       if (k.indexOf('cfx_') === 0) { if (panel) onCfx(k, v); return; }
@@ -4261,9 +4670,10 @@ window.Confluence = { createPanel: window.createPanel };
     panel.tick = function () {
       var r = tick.apply(panel, arguments);
       if (REC || EDITS.on) watch(panel);
+      ticked = true;
       return r;
     };
-    if (RENDER) bootRender(panel);
+    if (RENDER && !DRIVE) bootRender(panel);
     else if (!CLEAN && tabs) initUI(panel);
     return panel;
   }
@@ -4284,8 +4694,7 @@ window.Confluence = { createPanel: window.createPanel };
     return { id: 'render', name: 'Render', groups: [
       { name: 'Canvas', id: 'cfx-canvas', open: true, rows: [
         { type: 'note', text: 'Give the picture a fixed size to work at and to export. It is shown scaled to fit beside the panel.' },
-        { type: 'custom', build: function (el, p) { aspectIcons(el, p); } },
-        { k: 'cfx_aspect', type: 'chips', label: 'Aspect', value: savedSize.aspect || 'window',
+        { k: 'cfx_aspect', type: 'chips', shapes: true, label: 'Aspect', value: savedSize.aspect || 'window',
           options: [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']],
           tip: 'The shape of the picture. Window follows the window as it is; Free lets width and height be anything.' },
         { k: 'cfx_res', type: 'chips', label: 'Resolution', value: savedSize.res || '1080', options: [['1080', '1080p'], ['1440', '1440p'], ['2160', '4K'], ['custom', 'Custom']],
@@ -4318,33 +4727,7 @@ window.Confluence = { createPanel: window.createPanel };
     ] };
   }
 
-  // Aspect as a row of shapes: each drawn in the knobs' thin line, the chosen one lit. It sets cfx_aspect,
-  // whose own selector row is hidden (it stays in the panel's values, so it is saved, undone and searchable).
-  var ASPECT_ICONS = [['window', 'Window'], ['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1'], ['4:5', '4:5'], ['4:3', '4:3'], ['21:9', '21:9'], ['free', 'Free']];
-  function aspectSvg(id) {
-    var r = ASPECTS[id], box = 22, w, h;
-    var svg = function (inner) { return '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'; };
-    if (r) {
-      if (r[0] >= r[1]) { w = box; h = box * r[1] / r[0]; } else { h = box; w = box * r[0] / r[1]; }
-      return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>');
-    }
-    if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
-    return svg('<path d="M4 9V4h5M19 4h5v5M24 19v5h-5M9 24H4v-5"/>');   // free: crop marks
-  }
-  function aspectIcons(el, p) {
-    el.className = 'cfx-aspects';
-    el.setAttribute('role', 'radiogroup'); el.setAttribute('aria-label', 'Aspect');
-    el.innerHTML = ASPECT_ICONS.map(function (a) {
-      return '<button type="button" class="cfx-aspect" data-a="' + a[0] + '" role="radio">' + aspectSvg(a[0]) + '<span>' + a[1] + '</span></button>';
-    }).join('');
-    var draw = function () {
-      var cur = p.values.cfx_aspect;
-      el.querySelectorAll('.cfx-aspect').forEach(function (b) { b.setAttribute('aria-checked', String(b.dataset.a === cur)); });
-    };
-    el.addEventListener('click', function (e) { var b = e.target.closest('.cfx-aspect'); if (b) p.set('cfx_aspect', b.dataset.a); });
-    p.on('change', function (k) { if (k === 'cfx_aspect') draw(); });
-    draw();
-  }
+  // Aspect: the kit draws it as a row of shapes (chips with shapes: true)
 
   var KEY_PICK = 'cfx.take:' + PATH;                    // the picked take survives a render's reload
   var takesEl = null, editsEl = null, noteEl = null, TAKES = [], SELECTED = lsGet(KEY_PICK);
@@ -4639,7 +5022,7 @@ window.Confluence = { createPanel: window.createPanel };
     if (!W.VideoEncoder) { say('This browser cannot make videos. Use a recent Chrome or Safari.'); return; }
     var v = p.values, take = SELECTED ? TAKES.find(function (t) { return t.id === SELECTED; }) : null;
     var w, h, look = v.cfx_look;
-    if (v.cfx_aspect === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even(realIH() * dpr); look = 'same'; }
+    if (v.cfx_aspect === 'window') { var dpr = Math.min(realDPR(), 2); w = even(realIW() * dpr); h = even((realIH() - SIZE.bh) * dpr); look = 'same'; }
     else { w = v.cfx_w; h = v.cfx_h; }
     var start = take ? take.start : p.exportJson();
     if (EDITS.on) { // the live values are the export's now; the start keeps the ones from before
@@ -4650,7 +5033,7 @@ window.Confluence = { createPanel: window.createPanel };
       start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
       name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
     var q = new URLSearchParams(location.search);          // keep the page's own settings (e.g. ?mosh), add the render's
-    var add = { render: job.id, w: job.w, h: job.h, look: look, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
+    var add = { render: job.id, w: job.w, h: job.h, look: look, view: SIZE.on && SIZE.s ? +SIZE.s.toFixed(4) : 1, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
     Object.keys(add).forEach(function (k) { q.set(k, add[k]); });
     say('Starting the render…');
     idb('jobs', 'readwrite', function (s) { return s.put(job); }).then(function () {
@@ -4877,15 +5260,6 @@ window.Confluence = { createPanel: window.createPanel };
     '.cfx-x{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:2px 6px;border-radius:6px;cursor:pointer}.cfx-x:hover{color:var(--ctl-ink);background:var(--ctl-section)}',
     '.cfx-link{appearance:none;border:0;background:none;color:var(--ctl-dim);font:12px var(--ctl-font);padding:4px 8px;text-align:left;cursor:pointer}.cfx-link:hover{color:var(--ctl-ink)}',
     '.cfx-empty{color:var(--ctl-dim);font-size:12px;padding:2px 8px}',
-    '.ctl-panel .ctl-row[data-k="cfx_aspect"]{display:none}',
-    '.ctl-panel .cfx-aspects{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;margin:4px 0 10px}',
-    '.ctl-panel .cfx-aspects .cfx-aspect{appearance:none;-webkit-appearance:none;border:0!important;background:none!important;box-shadow:none!important;height:auto!important;min-height:0!important;',
-    'display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 4px!important;margin:0;border-radius:var(--ctl-r-band,7px);',
-    'color:var(--ctl-dim);font:400 10px/1.2 var(--ctl-font)!important;letter-spacing:0;cursor:pointer;min-width:0;width:auto}',
-    '.ctl-panel .cfx-aspects .cfx-aspect:hover{background:var(--ctl-section)!important}',
-    '.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"]{color:var(--ctl-accent)}.ctl-panel .cfx-aspects .cfx-aspect[aria-checked="true"] span{color:var(--ctl-ink)}',
-    '.ctl-panel .cfx-aspects .cfx-aspect:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:-2px}',
-    '.ctl-panel .cfx-aspects .cfx-aspect span{white-space:nowrap;color:var(--ctl-dim)}',
     '.cfx-msg{min-height:1em}',
     '.ctl-bar button.ctl-bicon.cfx-recording{width:auto;padding:0 9px 0 6px;gap:5px}',
     '.ctl-bar button.cfx-recording svg circle{animation:cfx-pulse 1s ease-in-out infinite}',
@@ -4904,6 +5278,7 @@ window.Confluence = { createPanel: window.createPanel };
     '.cfx-primary{background:var(--ctl-accent);color:var(--ctl-on-accent)}.cfx-primary:hover{background:var(--ctl-accent)}',
   ].join('');
 
+  var layerList = null, layerN = 0;
   C.createPanel = createPanel;
   C.__render = true;
   C.render = {
@@ -4914,10 +5289,730 @@ window.Confluence = { createPanel: window.createPanel };
     ignoreKeys: function (keys) { keys.forEach(function (k) { SHORTCUT_KEYS[String(k).toLowerCase()] = true; }); },
     get recording() { return !!REC; },
     sound: function (src) { SOUND = src; },                      // a layer's audio file: { state: () => ({ pos, playing, dur }), buffer: () => Promise<AudioBuffer>, ready, untaken: () => bool }
-    get time() { return RT; },                                   // rendering: the video's time in seconds
+    get time() { return RT; },
+    // [gallery] for a project: the picture's canvases as drawn (bottom first, hidden ones left out), and where they sit
+    layers: function () {
+      if (!layerList || ++layerN % 30 === 0 || !layerList[0] || !layerList[0].isConnected) { var c = findCanvas(); layerList = c ? stackOrder([c].concat(findLayers(c))) : []; }
+      return layerList.filter(function (L, i) { return !i || L.style.visibility !== 'hidden'; });
+    },
+    // [gallery] a project's recording: the same events a take records (values, LFOs, actions and pads, pointer, keys),
+    // without the take's UI; quiet() tells it a change came from the project (scene settings, a morph, a lane), not a person
+    sim: function (on) { if (SIM) SIM(on); },
+    // [project] the timeline covers this much of the window's foot: the picture stops above it, the panel goes on to the bottom
+    bottom: function (px) { px = Math.max(0, Math.round(+px || 0)); if (px === SIZE.bh) return; SIZE.bh = px; D.documentElement.style.setProperty('--cfx-bh', px + 'px'); layout(); W.dispatchEvent(new Event('resize')); },
+    canvas: function () { return mainCanvas || findCanvas(); },
+    grab: function (w) { return new Promise(function (ok, no) { GRABQ.push({ w: w || 360, ok: ok, no: no }); setTimeout(function () { var i = GRABQ.findIndex(function (g) { return g.ok === ok; }); if (i >= 0) { GRABQ.splice(i, 1); no(new Error('no frame')); } }, 3000); }); },
+    presetFile: function (n) { return presetFile(n); },
+    // How big one page pixel is on screen while the picture has a fixed size (scaled to fit). Overlays sized in screen
+    // pixels (the Tracker) divide by it so they keep their size whatever the canvas; a render uses the preview's value.
+    view: function () { var v = +params.get('view'); if (RENDER && v > 0) return v; return SIZE.on && SIZE.s > 0 ? SIZE.s : 1; },   // the page's main canvas (sizeGuide draws over it)
+    dockW: function () { return dockW(); },                // [project] the page's simulation runs (true) or stops
+    rec: {
+      start: function () {
+        if (REC || !panelRef) return false; var t0 = now(), p = panelRef;
+        REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()), start: null, beats: 0, btn: null, size: null, shown: '' };
+        return true;
+      },
+      stop: function () { var r = REC; REC = null; if (panelRef) recBar(panelRef, null); return r ? r.events : []; },
+      get on() { return !!REC; },
+      get events() { return REC ? REC.events : []; },
+      quiet: function (k, v) { if (REC) { if (k === null) REC.lfos = JSON.stringify(panelRef.lfos()); else REC.last[k] = v; } },
+      play: function (e) { if (panelRef) replay(panelRef, e, {}); },
+    },
+    // [gallery] a project's render (?render=drive): it steps this page's clock, frame by frame
+    drive: DRIVE ? {
+      started: function () { return rafQ.length > 0; },
+      idle: function (ms) { vt += ms; runTimers(); },             // while the page loads: time passes, no frames
+      step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }); },
+    } : null,                                   // rendering: the video's time in seconds
     soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time
   };
   W.createPanel = createPanel;
+})();
+
+;
+/* kit/words.js: the Word Field engine, shared (2026-12-09). Word Field (experiments/word-field) runs it on its own canvas; the
+   glitch overlay's Type layer (glitch.template.js, 'ltype') runs it on a see-through canvas over any experiment.
+   Confluence.words.tabs(H) = Word Field's tabs (H: what its buttons do), Confluence.words.engine(o) = one page of words:
+     o.canvas, o.get(k) (a setting by Word Field's own key), o.set(k, v), o.beats(), o.inset() (css px the panel covers),
+     o.onLook() (a new look was cut), o.clear() (true: no background, for a layer)
+   prefixRows(groups, pre) renames every key (k, colours, when) for the layer's copy of the controls. */
+(function () {
+  'use strict';
+  const C = window.Confluence; if (!C) return;
+  // ---------------------------------------------------------------- words (single words only: the page never reads as a passage)
+  const WORDS = ('box thing picture inside outside nothing always never something anything everything perhaps only same other ' +
+    'place word name sign mark line edge room wall door window floor light shadow surface depth image copy form shape ' +
+    'colour white black blue red grey silence noise voice sound echo mirror glass water stone paper ink letter page ' +
+    'empty full open closed near far here there now then before after again still almost enough more less most ' +
+    'what which whether where when why how who whose whatever whenever somewhere nowhere elsewhere ' +
+    'see look show seem appear describe explain imagine suppose believe know doubt think say mean call ' +
+    'find lose keep hold give take make use carry turn move stay wait return repeat change exchange divide ' +
+    'own private public common shared hidden visible certain possible impossible true false real false ' +
+    'question answer reason rule game move step part whole piece fragment remainder trace sample example ' +
+    'case kind sort order chance pattern logic language meaning sense grammar sentence statement claim ' +
+    'body pain feeling memory dream sleep morning evening night day year moment instant second minute ' +
+    'map ground field grid frame cell square circle point corner centre middle side surface layer level ' +
+    'one two three first last next every each either neither both several many few none ' +
+    'is was were be being been has have had do does did can could might must should would ' +
+    'not no yes and or but if so as like than though because unless until while ' +
+    'quite rather really simply merely entirely partly nearly hardly perhaps indeed ' +
+    'beetle beetles boxes pictures things names signs rooms lines words images ' +
+    'contain describe divide cancel replace remove reduce fold unfold collect scatter gather return ' +
+    'measure compare count check confirm deny allow refuse accept follow lead ' +
+    'outline contour index archive record notice signal symbol figure ground').split(/\s+/).filter(Boolean);
+  const GLYPHS = '#%&@/\\|<>*+=~^_[]{}0123456789?!▮◆✕◻◼●○△';
+  const FONTS = { sans: '"Helvetica Neue", Helvetica, Arial, sans-serif', mono: 'Menlo, Monaco, "Courier New", monospace', serif: 'Georgia, "Times New Roman", serif' };
+  const LOOKS = [     // id, name, what it is, key prefix, its size × the Words tab's (null: always its own size)
+    ['scatter', 'Scatter', 'Single words in loose columns, most of the page left empty. Columns can travel up or down, and a network can join the words.', 'sc', 1],
+    ['highlight', 'Highlight', 'Running lines of words, some on a block of colour; a few blocks keep no word.', 'hi', 1.2],
+    ['big', 'Big lines', 'A few huge lines, repeated down the page and cut by its edges. Lines can travel sideways.', 'bg', null],
+    ['caps', 'Spaced capitals', 'Capitals on a grid of letter cells across the width, some missing, some in boxes, some rows on a band. Letters and marks can keep changing.', 'cp', null],
+    ['fill', 'Block fill', 'The column grid covered in blocks of colour, words showing through, many dimmed.', 'fl', 1],
+  ];
+  const PRE = Object.fromEntries(LOOKS.map((l) => [l[0], l[3]]));
+  // palettes: background, ink, then three marks (the video's pairs, and a few more)
+  const PALS = [
+    { name: 'Red notes', colors: ['#000000', '#ffffff', '#ff2a12', '#ff5a1e', '#9a9a9a'] },
+    { name: 'Blue field', colors: ['#000000', '#ffffff', '#1d2cf2', '#e0241a', '#c8c8c8'] },
+    { name: 'Paper blue', colors: ['#ffffff', '#111111', '#1d2cf2', '#9ab0ff', '#000000'] },
+    { name: 'Highlighter', colors: ['#ffffff', '#111111', '#f6e21a', '#ff2a12', '#1d2cf2'] },
+    { name: 'Cyan proof', colors: ['#ffffff', '#111111', '#22d8f0', '#111111', '#b8b8b8'] },
+    { name: 'Blue page', colors: ['#1d2cf2', '#ffffff', '#c9c9c9', '#000000', '#ff2a12'] },
+    { name: 'Signal', colors: ['#000000', '#ffffff', '#ff6a00', '#1d2cf2', '#ffffff'] },
+  ];
+
+  // ---------------------------------------------------------------- controls
+  const pct = (v) => Math.round(v * 100) + '%', offPct = (v) => (v ? pct(v) : 'off');
+  const px = (v) => Math.round(v) + ' px';
+  const pxs = (v) => (Math.round(v) ? Math.round(v) + ' px/s' : 'still');
+  const onoff = (k, label, value, tip) => ({ k, label, options: [['off', 'Off'], ['on', 'On']], value, tip });
+  const xf = (v) => v.toFixed(2) + '×';
+  const lead = (k, value, label) => ({ k, label: label || 'Line spacing', min: .7, max: 2.4, step: .01, value, format: xf });
+  const crop = (k) => ({ k, label: 'Runs off the edge', min: 0, max: 1, step: .01, value: .6, format: offPct, tip: 'How far lines start off the left edge, so the page looks cropped.' });
+  const amt = (k, label, value, tip) => ({ k, label, min: 0, max: 1, step: .01, value, format: offPct, tip });
+  // travel: a speed (minus = the other way), whether lanes share the way, and how much their speeds differ
+  const travelRows = (pre, what, neg, pos) => [
+    { k: pre + '_speed', label: 'Travel speed', min: -400, max: 400, step: 1, value: 0, format: pxs, tip: 'Screen pixels a second. Above 0: ' + pos + '; below 0: ' + neg + '. 0: still.' },
+    { k: pre + '_dir', label: 'Each ' + what, options: [['same', 'Same way'], ['opp', 'Every other back'], ['rand', 'Random']], value: 'opp', seg: true, when: (v) => v[pre + '_speed'] !== 0 },
+    amt(pre + '_var', 'Speed varies', .4, 'Each ' + what + ' a little faster or slower: at 100% from still to twice the speed.'),
+  ];
+  // a look's network: a share of its words joined to their nearest joined words (0 = nothing drawn)
+  const netRows = (pre, value, across) => {
+    const on = (v) => v[pre + '_net'] > 0;
+    return [
+      amt(pre + '_net', 'Joined words', value, 'The share of words in the network. Off: no lines at all.'),
+      { k: pre + '_netk', label: 'Links per word', min: 1, max: 4, step: 1, value: 2, format: (v) => Math.round(v) + '', lfo: false, when: on, tip: 'Each joined word links to this many of its nearest joined words.' },
+      { k: pre + '_netreach', label: 'Reach', min: .05, max: 1, step: .01, value: .35, format: (v) => pct(v) + ' of the width', when: on, tip: 'Words further apart than this are never joined.' },
+      { k: pre + '_netacross', label: 'Joins', options: [['across', across], ['any', 'Any word']], value: 'across', seg: true, when: on, tip: across + ': lines always cross over to another one.' },
+      { k: pre + '_netshape', label: 'Lines', options: [['line', 'Straight'], ['curve', 'Curved']], value: 'line', seg: true, when: on },
+      { k: pre + '_netdash', label: 'Drawn', options: [['solid', 'Solid'], ['dot', 'Dotted']], value: 'solid', seg: true, when: on },
+      { k: pre + '_netw', label: 'Line width', min: .5, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: on },
+      { k: pre + '_netcol', label: 'Line colour', options: [['ink', 'Ink'], ['dim', 'Grey'], ['mark', 'Mark 1']], value: 'ink', seg: true, when: on },
+      { k: pre + '_netdots', label: 'Ends', options: [['none', 'Plain'], ['dot', 'Dots'], ['square', 'Squares']], value: 'square', seg: true, when: on, tip: 'A small mark where a line meets its word.' },
+    ];
+  };
+  // a look's tab: its switch, how often, how words appear, its size (its own or the Words tab's), then its own groups
+  function lookTab(id, groups) {
+    const [, name, tip, pre, mult] = LOOKS.find((l) => l[0] === id);
+    const size = mult == null ? [] : [
+      { k: pre + '_sz', label: 'Type size', options: [['page', 'As Words'], ['own', 'Its own']], value: 'page', seg: true, tip: 'As Words: the Words tab’s size' + (mult !== 1 ? ' × ' + mult : '') + '.' },
+      { k: pre + '_size', label: 'Its size', min: 8, max: 160, step: 1, value: Math.round(17 * mult), format: px, when: { [pre + '_sz']: 'own' } },
+    ];
+    return { id, name, groups: [
+      { name: 'This look', open: true, rows: [
+        { type: 'note', text: tip + ' Switch it on or off in the Looks tab.' },
+        { type: 'buttons', buttons: [{ label: 'Show it now', onClick: () => H.show(id) }, { label: 'Show only this', onClick: (p) => H.solo1(p, id) }] },
+        { k: pre + '_w', label: 'How often', min: 0, max: 1, step: .01, value: .5, format: pct, tip: 'Its chance of being picked, against the other looks that are on.' },
+        { k: pre + '_ap', label: 'Words appear', options: [['page', 'As Timing'], ['cut', 'At once'], ['flicker', 'Flicker'], ['type', 'Type on']], value: 'page', seg: true },
+      ].concat(size) },
+    ].concat(groups) };
+  }
+  function tabs(H) {
+    return [
+      { id: 'words', name: 'Words', groups: [
+        { name: 'Words', open: true, rows: [
+          { k: 'src', label: 'Words from', options: [['built', 'Built-in'], ['mine', 'Yours'], ['both', 'Both']], value: 'built', seg: true, tip: 'Built-in: a list of plain, abstract words. Yours: the words in the box below (anything you paste is cut into single words).' },
+          { k: 'mine', type: 'text', label: 'Your words', multiline: true, maxLength: 6000, value: '', placeholder: 'Paste words or any text. It is cut into single words and shuffled.', when: (v) => v.src !== 'built' },
+          { k: 'frag', label: 'Fragments', min: 0, max: 1, step: .01, value: .25, format: offPct, tip: 'The chance a place gets two or three words in a row instead of one.' },
+          { k: 'case', label: 'Case', options: [['as', 'As written'], ['lower', 'lower'], ['upper', 'UPPER'], ['mixed', 'Mixed']], value: 'as', seg: true, tip: 'Mixed: each look picks. Spaced capitals are always upper case.' },
+        ] },
+        { name: 'Type', open: true, rows: [
+          { k: 'font', label: 'Font', options: [['sans', 'Sans'], ['mono', 'Mono'], ['serif', 'Serif'], ['mix', 'Mixed']], value: 'sans', seg: true, tip: 'Mixed: each look picks one. The computer’s own fonts: they look a little different on another computer.' },
+          { k: 'size', label: 'Type size', min: 8, max: 72, step: 1, value: 17, format: px, tip: 'In screen pixels. Looks whose size is “As Words” use it (Highlight a little bigger).' },
+          amt('outl', 'Outlined', 0, 'In every look, the share of words (or capitals) drawn as an outline instead of filled. 100%: all of them.'),
+          { k: 'ol_w', label: 'Outline width', min: .3, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: (v) => v.outl > 0, tip: 'In screen pixels, whatever the type size.' },
+        ] },
+        { name: 'Broken letters', open: true, rows: [
+          amt('brk_words', 'Broken words', 0, 'In every look, the share of words that break.'),
+          amt('brk_letters', 'Letters broken', .3, 'In a broken word, the share of its letters that change.'),
+          { k: 'brk_how', label: 'Letters become', options: [['gap', 'Gaps'], ['sign', 'Signs'], ['case', 'Case flips'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Mixed: half gaps, some signs, a few flipped between upper and lower case.' },
+        ] },
+      ] },
+      { id: 'looks', name: 'Looks', groups: [
+        { name: 'Looks', open: true, flat: true, rows: [
+          { type: 'note', text: 'Which looks play. Switching one on shows it at once. With every look off the page is empty. Opening a look’s tab shows that look, if it is on.' },
+        ].concat(LOOKS.map(([id, name, tip]) => Object.assign(onoff('lk_' + id, name, 'on', tip), { onChange: (v) => H.switched(id, v) })), [
+          { type: 'buttons', buttons: [{ label: 'All on', onClick: (p) => H.all(p, 'on') }, { label: 'All off', onClick: (p) => H.all(p, 'off') }] },
+          { k: 'solo', label: 'Show only', options: [['none', 'Off']].concat(LOOKS.map((l) => [l[0], l[1]])), value: 'none', onChange: () => H.solo(),
+            tip: 'While set, only this look plays, whatever is switched on: handy for dialling one look in.' },
+        ]) },
+      ] },
+      lookTab('scatter', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'sc_cols', label: 'Columns', min: 2, max: 14, step: 1, value: 6, format: (v) => Math.round(v) + '', lfo: false },
+          lead('sc_lead', 1.12),
+          amt('sc_dens', 'Words shown', .5, 'How much of the grid has a word.'),
+          { k: 'sc_run', label: 'Run length', min: 1, max: 16, step: 1, value: 5, format: (v) => Math.round(v) + '', tip: 'In words: about how many words stack down a column before a gap (gaps are a little shorter).' },
+          amt('sc_off', 'Off their column edge', .3, 'The share of words nudged right inside their column.'),
+        ] },
+        { name: 'Travel', open: true, rows: travelRows('sc', 'column', 'up', 'down') },
+        { name: 'Network', open: true, rows: netRows('sc', .25, 'Other columns') },
+        { name: 'Marks', open: true, rows: [
+          amt('sc_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
+          amt('sc_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
+          amt('sc_fade', 'Faded', .15, 'The share of words dimmed to grey.'),
+        ] },
+      ]),
+      lookTab('highlight', [
+        { name: 'Layout', open: true, rows: [
+          lead('hi_lead', 1.12),
+          { k: 'hi_wsp', label: 'Word spacing', min: .1, max: 3, step: .01, value: .4, format: xf, tip: '× the type size. Words never overlap, however long.' },
+          crop('hi_crop'),
+        ] },
+        { name: 'Marks', open: true, rows: [
+          amt('hi_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
+          { k: 'hi_bh', label: 'Block height', min: .3, max: 2, step: .01, value: 1.15, format: (v) => pct(v) + ' of the type', tip: 'Against the type size, so line spacing never changes it (it stops at the line, so blocks never overlap). Low: a thin band through the word.' },
+          amt('hi_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
+          amt('hi_fade', 'Faded', .09, 'The share of words dimmed to grey.'),
+        ] },
+      ]),
+      lookTab('big', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'bg_size', label: 'Size', min: 24, max: 400, step: 1, value: 71, format: px },
+          { k: 'bg_weight', label: 'Weight', options: [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['700', 'Bold']], value: '500', seg: true },
+          { k: 'bg_n', label: 'Different lines', min: 1, max: 8, step: 1, value: 3, format: (v) => Math.round(v) + '', lfo: false, tip: 'How many lines are made; they repeat down the page.' },
+          lead('bg_lead', .95),
+          { k: 'bg_side', label: 'Lines start', options: [['left', 'Left'], ['right', 'Right'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Right: lines end at the right edge and run off the left. Mixed: each page picks.' },
+          crop('bg_crop'),
+        ] },
+        { name: 'Travel', open: true, rows: travelRows('bg', 'line', 'left', 'right') },
+        { name: 'Network', open: true, rows: netRows('bg', 0, 'Other lines') },
+        { name: 'Marks', open: true, rows: [amt('bg_hl', 'Highlighted', .26, 'The share of words on a block of colour.')] },
+      ]),
+      lookTab('caps', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'cp_size', label: 'Size', min: 16, max: 240, step: 1, value: 50, format: px },
+          { k: 'cp_sp', label: 'Letter spacing', min: .6, max: 2.5, step: .01, value: .95, format: xf, tip: 'The width of a letter cell, × the size.' },
+          { k: 'cp_rowsp', label: 'Row spacing', min: .9, max: 3, step: .01, value: 1.25, format: xf },
+        ] },
+        { name: 'Letters', open: true, rows: [
+          amt('cp_miss', 'Missing letters', .3, 'The share of letters gone (most leave a gap, some become a sign).'),
+          amt('cp_boxed', 'Letters in boxes', .15, 'The share of letters with a box round them.'),
+          amt('cp_filled', 'Filled letters', .06, 'The share of letters on a solid square.'),
+          amt('cp_band', 'Colour bands', .27, 'The chance a row lies on a band of colour across the width.'),
+        ] },
+        { name: 'Keeps changing', open: true, rows: [
+          { k: 'cp_step', label: 'Every', options: [['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats']], value: '0.5', tip: 'How often letters and marks change while the look is on show.' },
+          amt('cp_live', 'Letters change', 0, 'Each time, the share of cells that take a new letter (or a gap, or a sign). Off: letters settle.'),
+          { k: 'cp_flick', label: 'A new letter', options: [['0', 'Cuts in'], ['1', 'Flickers once'], ['2', 'Twice'], ['mix', 'Once or twice']], value: 'mix', seg: true, when: (v) => v.cp_live > 0 },
+          amt('cp_mjump', 'Marks move', 0, 'Each time, the share of boxes, filled squares and bands that cut to another place.'),
+        ] },
+        { name: 'Network', open: true, rows: netRows('cp', 0, 'Other rows') },
+      ]),
+      lookTab('fill', [
+        { name: 'Layout', open: true, rows: [
+          { k: 'fl_cols', label: 'Columns', min: 2, max: 14, step: 1, value: 6, format: (v) => Math.round(v) + '', lfo: false },
+          lead('fl_lead', 1.12, 'Row height'),
+          { k: 'fl_gap', label: 'Gap between blocks', min: 0, max: 40, step: 1, value: 4, format: px, tip: 'Between rows it stops at 40% of the row, so blocks keep their height.' },
+        ] },
+        { name: 'Blocks', open: true, rows: [
+          amt('fl_blocks', 'Blocks', .7, 'The share of the grid covered by a block.'),
+          amt('fl_mix', 'Mixed colours', .2, 'Off: every block in one mark colour. Higher: more blocks in the other marks.'),
+          amt('fl_words', 'Words', .5, 'The share of cells with a word.'),
+          amt('fl_fade', 'Faded', .3, 'The share of words dimmed to grey.'),
+        ] },
+      ]),
+      { id: 'timing', name: 'Timing', groups: [
+        { name: 'Changes', open: true, rows: [
+          { k: 'every', label: 'New look every', options: [['0', 'Only on hits'], ['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar'], ['8', '2 bars']], value: '1', tip: 'On the tempo. Hits (a sound, the page’s events) can bring a new look too: set them in Triggers. Only on hits: no clock.' },
+          { k: 'irreg', label: 'Irregular', min: 0, max: 1, step: .01, value: .25, format: offPct, tip: 'Some changes are skipped and some come half way, so the cuts don’t tick like a clock.' },
+          { k: 'same', label: 'Same look again', min: 0, max: 1, step: .01, value: .35, format: offPct, tip: 'The chance a cut keeps the look and only deals the page again.' },
+        ] },
+        { name: 'Between cuts', open: true, rows: [
+          { k: 'appear', label: 'Words appear', options: [['cut', 'At once'], ['flicker', 'Flicker'], ['type', 'Type on']], value: 'flicker', seg: true, tip: 'For the looks set to “As Timing”.' },
+          { k: 'stag', label: 'Spread over', min: 0, max: 4, step: .01, value: .4, format: (v) => (v ? v.toFixed(2) + ' beats' : 'all at once'), tip: 'Words come in one after another over this long.' },
+          { k: 'tspeed', label: 'Typing speed', min: 4, max: 120, step: 1, value: 40, format: (v) => Math.round(v) + ' letters/beat' },
+          { k: 'churn', label: 'Churn', min: 0, max: 1, step: .01, value: .15, format: offPct, tip: 'On each sixteenth, this share of the words changes: a block comes or goes, a word is swapped for one that fits its place.' },
+        ] },
+      ] },
+      { id: 'colour', name: 'Colour', groups: [
+        { name: 'Colours', open: true, flat: true, rows: [
+          { colors: ['Background', 'Ink', 'Mark 1', 'Mark 2', 'Mark 3'].map((label, i) => ({ k: 'c' + i, label, value: PALS[0].colors[i] })), palette: { presets: PALS } },
+          { k: 'palmode', label: 'Each cut', options: [['mine', 'Keeps these'], ['pick', 'Picks a palette']], value: 'mine', seg: true, tip: 'Picks a palette: each cut takes one of the palettes above at random.' },
+          { k: 'base', label: 'Base', options: [['pal', 'As the colours'], ['dark', 'Dark'], ['light', 'Light']], value: 'pal', seg: true, tip: 'Dark: the darker of Background and Ink is always the background. Light: the lighter one.' },
+          { k: 'invmode', label: 'Swapped pages', options: [['chance', 'By chance'], ['alt', 'Every other cut']], value: 'chance', seg: true },
+          { k: 'inv', label: 'Light and dark swap', min: 0, max: 1, step: .01, value: .2, format: offPct, tip: 'The chance a cut swaps to the other page.', when: { invmode: 'chance' } },
+          { k: 'swapc', label: 'A swapped page', options: [['flip', 'Flips the two'], ['own', 'Has its own colours']], value: 'flip', seg: true, tip: 'Flips the two: background and ink change places. Its own colours: the two below.' },
+          { colors: [{ k: 'c5', label: 'Swapped background', value: '#1d2cf2' }, { k: 'c6', label: 'Swapped ink', value: '#ffffff' }], when: { swapc: 'own' } },
+        ] },
+      ] },
+      { id: 'motion', name: 'Motion', groups: [] },
+    ];
+  }
+  const only = (...ids) => Object.fromEntries(LOOKS.map((l) => ['lk_' + l[0], ids.includes(l[0]) ? 'on' : 'off']));
+
+  function engine(o) {
+    const V = new Proxy({}, { get: (_, k) => o.get(k) });
+    const canvas = o.canvas, ctx = canvas.getContext('2d');
+    let dpr = 1;
+    // ---------------------------------------------------------------- the page
+    // a seeded random for building a page: the same seed lays the same page out again, so a setting can change without reshuffling
+    let rs = 1;
+    const srand = (x) => { rs = (x >>> 0) || 1; };
+    const R = () => { rs = (rs + 0x6D2B79F5) | 0; let t = rs; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const pick = (a) => a[Math.floor(R() * a.length)];
+    // a hash 0..1 of (seed, i, k): draws that must not move the rest of the page when their own setting changes (breaks, lanes, network)
+    function hr(s, i, k) {
+      let h = (s ^ Math.imul(i + 1, 0x9E3779B1) ^ Math.imul(k + 1, 0x85EBCA77)) >>> 0;
+      h = Math.imul(h ^ (h >>> 16), 0x7feb352d); h = Math.imul(h ^ (h >>> 15), 0x846ca68b); h ^= h >>> 16;
+      return (h >>> 0) / 4294967296;
+    }
+    const mod = (a, n) => ((a % n) + n) % n;
+    let mineSrc = null, mineList = [];
+    function wordList() {
+      if (V.src === 'built') return WORDS;
+      if (V.mine !== mineSrc) { mineSrc = V.mine; mineList = String(V.mine || '').split(/[^\p{L}\p{N}'’-]+/u).filter((w) => w && w.length < 30); }
+      if (!mineList.length) return WORDS;
+      return V.src === 'mine' ? mineList : WORDS.concat(mineList);
+    }
+    let CASE = 'as', SEED = 1, WI = 0;
+    function cased(w) { return CASE === 'lower' ? w.toLowerCase() : CASE === 'upper' ? w.toUpperCase() : w; }
+    function word() { const L = wordList(); let w = pick(L); if (R() < V.frag * 0.6) { w += ' ' + pick(L); if (R() < 0.35) w += ' ' + pick(L); } return broken(cased(w)); }
+    function oneWord() { return broken(cased(pick(wordList()))); }
+    // Words › Broken letters, for every look: decided by a hash of the word's number, so changing it never deals other words
+    function broken(w) {
+      const n = ++WI;
+      if (!V.brk_words || hr(SEED, n, 7) >= V.brk_words) return w;
+      let s = '', j = 0;
+      for (const ch of w) {
+        j++;
+        if (ch === ' ' || hr(SEED, n * 97 + j, 8) >= V.brk_letters) { s += ch; continue; }
+        const r = hr(SEED, n * 97 + j, 9), m = V.brk_how === 'mix' ? (r < 0.5 ? 'gap' : r < 0.8 ? 'sign' : 'case') : V.brk_how;
+        s += m === 'gap' ? ' ' : m === 'sign' ? GLYPHS[Math.floor(hr(SEED, n * 97 + j, 10) * GLYPHS.length)] : (ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase());
+      }
+      return s;
+    }
+
+    let page = null, lastLook = '', beatAt = null, slotAt = null, cuts = 0;
+    const lum = (h) => { const p = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0); return p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11; };
+    function palette(n) {
+      let c = [V.c0, V.c1, V.c2, V.c3, V.c4];
+      const pk = R(), sw = R();
+      if (V.palmode === 'pick') c = PALS[Math.floor(pk * PALS.length)].colors.slice();
+      if ((V.base === 'dark' && lum(c[0]) > lum(c[1])) || (V.base === 'light' && lum(c[0]) < lum(c[1]))) c = [c[1], c[0]].concat(c.slice(2));
+      const swap = V.invmode === 'alt' ? n % 2 === 1 : sw < V.inv;
+      if (swap) c = V.swapc === 'own' ? [V.c5, V.c6].concat(c.slice(2)) : [c[1], c[0]].concat(c.slice(2));
+      return { bg: c[0], ink: c[1], m: c.slice(2), dim: mixHex(c[1], c[0], 0.6) };
+    }
+    function mixHex(a, b, t) {
+      const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0), A = p(a), B = p(b);
+      return 'rgb(' + A.map((x, i) => Math.round(x + (B[i] - x) * t)).join(',') + ')';
+    }
+    // an item: x, y (top), w, h, t (text), fs (font px), ink, fill (block), fpx (block height px, else from h), box, d (delay, beats),
+    // lane (travel: which column or line it rides), slot (the widest word that fits its place, for churn)
+    function item(o) { return Object.assign({ fill: null, box: null, d: 0 }, o); }
+    function setFont(fs, fam, weight) { ctx.font = (weight || '') + ' ' + Math.round(fs) + 'px ' + fam; }
+
+    // a look's type size, in canvas px: its own, or the Words tab's × its scale
+    function lookFs(id) { const l = LOOKS.find((x) => x[0] === id), pre = l[3]; return (V[pre + '_sz'] === 'own' ? V[pre + '_size'] : V.size * l[4]) * dpr; }
+    // running lines of words, from off the left edge, to the bottom; each word has room for itself only (slot), so nothing overlaps
+    function runLines(fs, fam, ld, wsp, cr, deco) {
+      const W = canvas.width, H = canvas.height, lh = fs * ld, sp = fs * wsp, its = [];
+      setFont(fs, fam);
+      for (let y = -fs * 0.2 * R(); y < H; y += lh) {
+        let x = -R() * cr * fs * 10;
+        while (x < W) {
+          const t = oneWord(), w = ctx.measureText(t).width;
+          const it = item({ x, y, w, h: lh, t, fs, fam, slot: w, pad: Math.min(fs * 0.12, sp * 0.45) });   // a block never reaches the next word
+          deco(it); its.push(it);
+          x += w + sp;
+        }
+      }
+      return its;
+    }
+    const BUILD = {
+      scatter(P, fam) {          // single words in columns, in runs down each column; each column a lane that can travel up or down
+        const fs = lookFs('scatter'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh) + 1, its = [], ra = Math.max(1, V.sc_run);
+        setFont(fs, fam);
+        for (let c = 0; c < C; c++) {
+          let on = false, run = 0;
+          for (let r = 0; r < rows; r++) {
+            if (run-- <= 0) { on = R() < V.sc_dens; run = Math.floor(R() * (on ? 2 * ra - 1 : 1.4 * ra)); }
+            if (!on) continue;
+            let t = word(), w = ctx.measureText(t).width;
+            if (w > cw * 0.92) { t = oneWord(); w = ctx.measureText(t).width; }         // a word keeps to its column
+            const x = c * cw + (R() < V.sc_off ? R() * Math.max(0, cw * 0.92 - w) * 0.8 : 0);
+            const it = item({ x, y: r * lh, w, h: lh, t, fs, fam, ink: P.ink, lane: c, slot: c * cw + cw * 0.92 - x, fpx: fs * 1.15 });
+            if (R() < V.sc_hl) { it.fill = pick(P.m); it.ink = R() < 0.5 ? P.bg : P.ink; if (R() < V.sc_hollow) it.t = ''; }
+            else if (R() < V.sc_fade) it.ink = P.dim;
+            its.push(it);
+          }
+        }
+        its.lanes = { axis: 'y', n: C, span: Array(C).fill(rows * lh), pad: Array(C).fill(lh), pre: 'sc' };
+        return its;
+      },
+      highlight(P, fam) {
+        const fs = lookFs('highlight');
+        return runLines(fs, fam, V.hi_lead, V.hi_wsp, V.hi_crop, (it) => {
+          it.ink = P.ink; it.fpx = fs * V.hi_bh;
+          if (R() < V.hi_hl) { it.fill = pick(P.m); it.ink = R() < 0.6 ? P.ink : P.bg; if (R() < V.hi_hollow) it.t = ''; }
+          else if (R() < V.hi_fade) it.ink = P.dim;
+        });
+      },
+      big(P, fam) {              // a few big lines, repeated down the page; each row a loop of words that can travel sideways
+        const W = canvas.width, H = canvas.height, bfs = V.bg_size * dpr, wt = V.bg_weight, lh = bfs * V.bg_lead, n = Math.max(1, Math.round(V.bg_n)), its = [];
+        setFont(bfs, fam, wt);
+        const lines = [], sp = bfs * 0.28, side = V.bg_side;
+        for (let i = 0; i < n; i++) {     // each line runs past the width, cut by its edges, and is long enough to loop unseen
+          const ws = [], widths = [], want = W * (1 + R() * 0.6); let tw = 0, mx = 0;
+          while ((tw < want || tw < W + 2 * (mx + sp)) && ws.length < 60) { const w = oneWord(), ww = ctx.measureText(w).width; ws.push(w); widths.push(ww); mx = Math.max(mx, ww); tw += ww + sp; }
+          lines.push({ ws, widths, tot: tw - sp, pad: mx + sp, right: side === 'right' || (side === 'mix' && R() < 0.5), shift: R() * V.bg_crop * bfs * 3 });
+        }
+        if (side === 'mix' && R() < 0.5) { const r = R() < 0.5; lines.forEach((l) => { l.right = r; }); }   // some pages all one way
+        let li = Math.floor(R() * n), row = 0;
+        const span = [], pad = [], start = [];
+        for (let y = -lh * R() * 0.5; y < H; y += lh, li = (li + 1) % n, row++) {
+          const L = lines[li];
+          span.push(L.tot + sp); pad.push(L.pad); start.push(L.right ? W - L.tot + L.shift : -L.shift);
+          let x = 0;
+          L.ws.forEach((t, k) => {
+            const it = item({ x, y, w: L.widths[k], h: lh, t, fs: bfs, fam, ink: P.ink, weight: wt, lane: row });
+            if (R() < V.bg_hl) { it.fill = pick(P.m); if (R() < 0.5) it.ink = P.bg; }
+            its.push(it); x += L.widths[k] + sp;
+          });
+        }
+        its.lanes = { axis: 'x', n: row, span, pad, start, pre: 'bg' };
+        return its;
+      },
+      caps(P, fam) {             // capitals on a grid of letter cells (every cell is an item, so letters can come and go)
+        const W = canvas.width - o.inset() * dpr, H = canvas.height, cfs = V.cp_size * dpr, cw = cfs * V.cp_sp, ch = cfs * V.cp_rowsp, C = Math.max(2, Math.floor(W / cw)), rows = Math.ceil(H / ch), its = [];
+        const cx = (W - C * cw) / 2;
+        let stream = '';
+        while (stream.length < C * rows * 1.1) stream += oneWord().toUpperCase() + ' ';
+        let k = 0;
+        const bands = [];
+        for (let r = 0; r < rows; r++) {
+          bands.push(R() < V.cp_band ? pick(P.m) : null);
+          for (let c = 0; c < C; c++, k++) {
+            let t = stream[k] || ' ';
+            if (t !== ' ' && R() < V.cp_miss) t = R() < 0.75 ? ' ' : pick(GLYPHS);
+            const it = item({ x: cx + c * cw, y: r * ch, w: cw, h: ch, t: t === ' ' ? '' : t, fs: cfs, fam, center: true, cap: true, r, binv: R() < 0.5 });
+            it.box = R() < V.cp_boxed;
+            if (R() < V.cp_filled) it.fill = R() < 0.5 ? P.ink : pick(P.m);
+            its.push(it);
+          }
+        }
+        its.bands = bands; its.capH = cfs * 1.12; its.ch = ch;
+        return its;
+      },
+      fill(P, fam) {             // the column grid covered in blocks
+        const fs = lookFs('fill'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.fl_cols), cw = W / C, lh = fs * V.fl_lead, rows = Math.ceil(H / lh), gap = V.fl_gap * dpr, vg = Math.min(gap, lh * 0.4), its = [];   // rows keep most of their height
+        setFont(fs, fam);
+        const bg = pick(P.m);
+        for (let c = 0; c < C; c++) for (let r = 0; r < rows; r++) {
+          const it = item({ x: c * cw, y: r * lh, w: Math.max(1, cw - gap), h: lh, t: '', fs, fam, ink: P.ink, fr: [c * cw, r * lh + vg / 2, Math.max(1, cw - gap), lh - vg] });
+          if (R() < V.fl_blocks) it.fill = R() < V.fl_mix ? pick(P.m) : bg;
+          if (R() < V.fl_words) { it.t = word(); it.ink = R() < V.fl_fade ? P.dim : P.ink; it.wfit = true; }
+          if (it.fill || it.t) its.push(it);
+        }
+        its.flc = bg;
+        return its;
+      },
+    };
+    function weighted(list) {    // a look by its How often
+      const ws = list.map((id) => Math.max(0, +V[PRE[id] + '_w'] || 0)), tot = ws.reduce((a, b) => a + b, 0);
+      if (!tot) return pick(list);
+      let r = R() * tot;
+      for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r < 0) return list[i]; }
+      return list[list.length - 1];
+    }
+    function fontOf() { return FONTS[V.font === 'mix' ? pick(['sans', 'sans', 'mono', 'serif']) : V.font] || FONTS.sans; }
+    function playing() {            // the looks that may be picked: the solo one, else those switched on
+      if (V.solo && V.solo !== 'none' && PRE[V.solo]) return [V.solo];
+      return LOOKS.map((l) => l[0]).filter((id) => V['lk_' + id] === 'on');
+    }
+    function cut(sameLook, force) {
+      const list = playing();
+      if (!force && !list.length) { page = null; lastLook = ''; return; }   // nothing on: an empty page
+      let id = force || lastLook;
+      if (!force) {
+        if (!sameLook && !(list.includes(id) && R() < V.same)) { const others = list.length > 1 ? list.filter((x) => x !== lastLook) : list; id = weighted(others); }
+        if (!list.includes(id)) id = weighted(list);
+      }
+      cuts++;
+      build(id, Math.floor(Math.random() * 4294967296), beatsNow(), cuts);
+      lastLook = id;
+      if (!sameLook && o.onLook) o.onLook();
+    }
+    function build(id, seed, t0, n) {  // lay the page out (again) from its seed
+      const prev = page;
+      srand(seed); SEED = seed; WI = 0;
+      CASE = V.case === 'mixed' ? pick(['as', 'lower', 'upper', 'as']) : V.case;
+      const P = palette(n), fam = fontOf(), ap = V[PRE[id] + '_ap'];
+      const its = BUILD[id](P, fam);
+      its.forEach((it) => { it.d = R() * V.stag; it.seed = R(); });
+      const L = its.lanes || null;
+      if (L) {    // where each lane has travelled to: kept when the same page is laid out again
+        L.off = prev && prev.seed === seed && prev.lanes && prev.lanes.n === L.n ? prev.lanes.off : (L.start || []).concat(Array(L.n).fill(0)).slice(0, L.n);
+      }
+      page = { id, P, its, t0, fam, seed, n, lanes: L, bands: its.bands, appear: !ap || ap === 'page' ? V.appear : ap };
+    }
+    function showLook(id) { cut(false, id); }
+    function lookSwitched(id, v) {
+      if (!api.ready) return;
+      if (v === 'on') showLook(id);
+      else if (!page || page.id === id) cut(false);
+    }
+    function allLooks(v) { LOOKS.forEach((l) => o.set('lk_' + l[0], v)); o.set('solo', 'none'); cut(false); }
+    function soloChanged() { if (api.ready) cut(false); }
+    // a setting changed: the page on show is laid out again from its seed (same words, same places), so the change is all you see.
+    // How words appear / Spread over / Typing speed play the page's way in again. Travel and network settings work live.
+    const WORDKEYS = ['src', 'mine', 'frag', 'case', 'font', 'size', 'brk_words', 'brk_letters', 'brk_how', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'palmode', 'inv', 'invmode', 'base', 'swapc'], REPLAY = ['appear', 'stag', 'tspeed'];
+    const LIVE = /^(sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|(sc|bg|cp)_net.*|outl|ol_w|cp_step|cp_live|cp_flick|cp_mjump)$/;
+    let redo = 0;
+    function changed(k) {
+      if (!api.ready || !page || LIVE.test(k)) return;
+      const pre = PRE[page.id] + '_';
+      if (k === pre + 'w' || !(k.startsWith(pre) || WORDKEYS.includes(k) || REPLAY.includes(k))) return;
+      redo = Math.max(redo, k === pre + 'ap' || REPLAY.includes(k) ? 2 : 1);
+    }
+    const beatsNow = () => o.beats();
+    // ---------------------------------------------------------------- between cuts
+    // the look's own shares, so churn keeps them (0 highlighted: a block never comes; 0 faded: no word turns grey)
+    const MARKS = { scatter: ['sc_hl', 'sc_hollow', 'sc_fade', 0.5], highlight: ['hi_hl', 'hi_hollow', 'hi_fade', 0.4], fill: ['fl_blocks', null, 'fl_fade', 0] };
+    function churn(P) {          // a share of the words change: a block comes or goes, a word is swapped for one that fits its place
+      if (!page || !V.churn) return;
+      const m = MARKS[page.id];
+      page.its.forEach((it) => {
+        if (R() >= V.churn * 0.5 || it.center || it.weight) return;
+        const r = R();
+        if (r < 0.4) {                                   // the block: drawn again at the look's share
+          if (!m) return;
+          const on = R() < V[m[0]];
+          if (on && !it.fill) {
+            it.fill = page.id === 'fill' && page.its.flc && R() >= V.fl_mix ? page.its.flc : pick(P.m);
+            if (page.id !== 'fill') { it.ink = R() < m[3] ? P.bg : P.ink; if (m[1] && R() < V[m[1]]) it.t = ''; }
+          } else if (!on && it.fill) {
+            it.fill = null;
+            if (page.id !== 'fill') { it.ink = P.ink; if (!it.t) it.t = fitWord(it) || ''; }
+          }
+        }
+        else if (r < 0.8 && it.t && !it.wfit) { const t = fitWord(it); if (t) { it.t = t; it.w = ctx.measureText(t).width; } }
+        else if (m && !it.fill) it.ink = R() < V[m[2]] ? P.dim : P.ink;   // grey again at the look's share
+      });
+    }
+    function fitWord(it) {       // a new word no wider than its place (a few tries, else none)
+      setFont(it.fs, it.fam, it.weight);
+      for (let i = 0; i < 8; i++) { const t = oneWord(); if (!it.slot || ctx.measureText(t).width <= it.slot) return t; }
+      return null;
+    }
+    // Spaced capitals › Keeps changing: on each step some cells take a new letter (flickering in), and some marks cut elsewhere
+    function capsStep() {
+      const its = page.its, P = page.P, now = performance.now();
+      if (V.cp_live > 0) for (const it of its) {
+        if (R() >= V.cp_live) continue;
+        let t = pick(oneWord().toUpperCase().replace(/ /g, '') || 'A');
+        if (R() < V.cp_miss) t = R() < 0.75 ? '' : pick(GLYPHS);
+        if (t === it.t) continue;
+        it.t = t;
+        const f = V.cp_flick; it.fln = f === 'mix' ? (R() < 0.5 ? 1 : 2) : +f; it.fl = now;
+      }
+      if (V.cp_mjump > 0) {
+        for (const it of its) {
+          if (it.box && R() < V.cp_mjump) { const o = pick(its); if (!o.box) { o.box = true; it.box = false; } }
+          if (it.fill && R() < V.cp_mjump) { const o = pick(its); if (!o.fill) { o.fill = it.fill; it.fill = null; } }
+        }
+        const B = page.bands;
+        for (let r = 0; r < B.length; r++) if (B[r] && R() < V.cp_mjump) { const to = Math.floor(R() * B.length); if (!B[to]) { B[to] = B[r]; B[r] = null; } }
+      }
+    }
+    // a lane's speed now (canvas px/s): live from the panel, its way and its own variation from the page's seed
+    function laneSpeed(L, i) {
+      const pre = L.pre, d = V[pre + '_dir'];
+      const way = d === 'same' ? 1 : d === 'opp' ? (i % 2 ? -1 : 1) : (hr(page.seed, i, 3) < 0.5 ? -1 : 1);
+      return V[pre + '_speed'] * dpr * way * (1 + V[pre + '_var'] * (2 * hr(page.seed, i, 4) - 1));
+    }
+    function travel(dt) {
+      const L = page && page.lanes;
+      if (!L || !V[L.pre + '_speed']) return;
+      for (let i = 0; i < L.n; i++) L.off[i] = mod(L.off[i] + laneSpeed(L, i) * dt, L.span[i] * 1e3);
+    }
+    // where an item is drawn: its lane's travel, looping round the lane (it leaves one edge and comes back in at the other)
+    function posOf(it) {
+      const L = page.lanes;
+      if (!L || it.lane == null) return [it.x, it.y];
+      const i = it.lane, s = L.span[i], p = L.pad[i];
+      if (L.axis === 'y') return [it.x, mod(it.y + L.off[i] + p, s) - p];
+      return [mod(it.x + L.off[i] + p, s) - p, it.y];
+    }
+
+    // ---------------------------------------------------------------- drawing
+    function shown(it, age, mode, flickT) {   // its way in: not yet, flickering, or typed so far (returns the text to draw, or null)
+      const a = age - it.d;
+      if (a < 0) return null;
+      if (mode === 'flicker' && a < 0.35 && ((it.seed * 997 + flickT) % 3) < 1.4) return null;
+      if (mode === 'type' && it.t) { const n = Math.floor(a * V.tspeed); if (n <= 0 && !it.fill) return null; return it.t.slice(0, Math.max(0, n)); }
+      return it.t;
+    }
+    // a look's Network: joined words linked to their nearest joined words (Scatter: other columns, Big lines: other lines, Spaced capitals: other rows)
+    const NET = { scatter: 'sc', big: 'bg', caps: 'cp' };
+    function drawNet(age, mode, flickT) {
+      const pre = NET[page.id], amt = pre && V[pre + '_net'];
+      if (!(amt > 0)) return;
+      const P = page.P, pts = [], g = (k) => V[pre + '_net' + k];
+      for (const it of page.its) {
+        if ((it.cap && !it.t) || hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
+        const [x, y] = posOf(it);
+        if (y < -it.h || y > canvas.height || x > canvas.width + it.w || x + it.w < -it.w) continue;
+        if (it.cap) pts.push([x + it.w / 2, y + it.h / 2, it.r]);          // a letter: its cell's middle (lines run under the letters)
+        else pts.push([x - it.fs * (it.weight ? 0.14 : 0.3), y + it.h / 2, it.lane]);   // a word: just before it
+      }
+      const across = g('across') !== 'any', reach = g('reach') * canvas.width, K = Math.round(g('k')), seen = new Set(), lw = g('w') * dpr;
+      ctx.strokeStyle = ctx.fillStyle = g('col') === 'dim' ? P.dim : g('col') === 'mark' ? P.m[0] : P.ink;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.setLineDash(g('dash') === 'dot' ? [0.01, lw * 2 + 4 * dpr] : []);
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const near = [];
+        for (let j = 0; j < pts.length; j++) {
+          if (j === i || (across && pts[j][2] === pts[i][2])) continue;
+          const d = Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
+          if (d <= reach && d > 0) near.push([d, j]);
+        }
+        near.sort((a, b) => a[0] - b[0]);
+        for (const [d, j] of near.slice(0, K)) {
+          const key = i < j ? i + ',' + j : j + ',' + i;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const [x1, y1] = pts[i], [x2, y2] = pts[j];
+          ctx.moveTo(x1, y1);
+          if (g('shape') === 'curve') {
+            const s = (i + j) % 2 ? 0.3 : -0.3;
+            ctx.quadraticCurveTo((x1 + x2) / 2 - (y2 - y1) * s, (y1 + y2) / 2 + (x2 - x1) * s, x2, y2);
+          } else ctx.lineTo(x2, y2);
+        }
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (g('dots') !== 'none' && seen.size) {
+        const r = Math.max(1.5 * dpr, lw * 1.6);
+        for (const [x, y] of pts) {
+          if (g('dots') === 'dot') { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill(); }
+          else ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+      }
+    }
+    function draw(b) {
+      const W = canvas.width, H = canvas.height, P = page.P, age = b - page.t0, mode = page.appear, now = performance.now();
+      if (o.clear && o.clear()) ctx.clearRect(0, 0, W, H); else { ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H); }   // a layer over a picture: no background
+      ctx.textBaseline = 'middle';
+      const flickT = Math.floor(now / 45);
+      if (page.bands) {          // Spaced capitals' colour bands, under the letters
+        const ch = page.its.ch, bh = Math.min(ch, page.its.capH);
+        page.bands.forEach((c, r) => { if (c) { ctx.fillStyle = c; ctx.fillRect(0, r * ch + (ch - bh) / 2, W, bh); } });
+      }
+      drawNet(age, mode, flickT);
+      let font = '';
+      for (const it of page.its) {
+        let t = shown(it, age, mode, flickT);
+        if (t == null) continue;
+        if (it.fl != null) {     // a new capital flickering in: off, on (, off, on)
+          const k = Math.floor((now - it.fl) / 55);
+          if (k >= it.fln * 2) it.fl = null; else if (k % 2 === 0) t = '';
+        }
+        const [x, y] = posOf(it);
+        if (y > H || y + it.h < 0 || x > W || x + it.w < -it.fs) continue;
+        const f = (it.weight || '') + ' ' + Math.round(it.fs) + 'px ' + it.fam;
+        if (f !== font) { ctx.font = f; font = f; }
+        const pad = it.pad != null ? it.pad : it.fs * 0.12;
+        let ink = it.ink, box = it.box;
+        if (it.cap) {            // capitals take their colours from their row's band
+          const bc = page.bands[it.r];
+          ink = it.fill ? P.bg : bc && it.binv ? P.bg : P.ink;
+          box = it.box ? (bc ? P.bg : P.ink) : null;
+        }
+        if (it.fill) {
+          ctx.fillStyle = it.fill;
+          if (it.fr) ctx.fillRect(it.fr[0], it.fr[1], it.fr[2], it.fr[3]);
+          else if (it.cap) ctx.fillRect(x, y + it.h * 0.06, it.w, it.h * 0.88);
+          else { const fh = Math.min(it.fpx || it.h * 0.9, it.h);   // never taller than its line, so blocks don't overlap the next one
+            ctx.fillRect(x - pad, y + (it.h - fh) / 2, it.w + pad * 2, fh); }
+        }
+        if (box) { ctx.strokeStyle = box; ctx.lineWidth = Math.max(1, it.fs * 0.05); ctx.strokeRect(x + 1, y + it.h * 0.08, it.w - 2, it.h * 0.84); }
+        if (t) {
+          const ol = V.outl > 0 && hr(page.seed, Math.floor(it.seed * 1e6), 13) < V.outl;   // Words › Outlined: the same words stay outlined
+          const put = ol ? (s, a, b2) => ctx.strokeText(s, a, b2) : (s, a, b2) => ctx.fillText(s, a, b2);
+          if (ol) { ctx.strokeStyle = ink; ctx.lineWidth = V.ol_w * dpr; ctx.lineJoin = 'round'; } else ctx.fillStyle = ink;
+          if (it.center) { ctx.textAlign = 'center'; put(t, x + it.w / 2, y + it.h / 2); ctx.textAlign = 'left'; }
+          else if (it.wfit) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, it.w, it.h); ctx.clip(); put(t, x + pad, y + it.h / 2); ctx.restore(); }
+          else put(t, x, y + it.h / 2);
+        }
+      }
+    }
+
+    // one frame: the clock (a new look every N beats, some skipped, some half way), churn, Spaced capitals' changes, travel, then draw
+    let capAt = null;
+    function step(b, dt, paused, frozen) {
+      if (!paused) {
+        const ev = +V.every;
+        if (ev > 0 && !frozen) {
+          const half = ev / 2, slot = Math.floor(b / half);
+          if (slotAt == null) slotAt = slot;
+          if (slot !== slotAt) {
+            const onBeat = slot % 2 === 0;
+            if (onBeat ? R() >= V.irreg * 0.5 : R() < V.irreg * 0.3) cut(false);
+            slotAt = slot;
+          }
+        }
+        const st = Math.floor(b * 4);
+        if (beatAt != null && st !== beatAt && page) churn(page.P);
+        beatAt = st;
+        const cs = Math.floor(b / (+V.cp_step || 0.5));
+        if (capAt != null && cs !== capAt && page && page.id === 'caps') capsStep();
+        capAt = cs;
+        travel(dt);
+      }
+      if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0, page.n); redo = 0; }
+      if (page) draw(paused ? page.t0 + 99 : b);
+      else if (o.clear && o.clear()) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    }
+    const api = {
+      ready: false, step, cut, changed, playing, showLook, lookSwitched, allLooks, soloChanged,
+      get page() { return page; },
+      dpr(d) { if (d !== dpr) { dpr = d; if (page) redo = Math.max(redo, 1); } },
+      resized() { if (page) redo = Math.max(redo, 1); },
+      newLook() { cut(false); }, deal() { cut(true); },
+    };
+    return api;
+  }
+
+  // the controls again, every key renamed (the Type layer keeps its settings apart from the page's own)
+  function prefixRows(groups, pre) {
+    const un = (v) => new Proxy({}, { get: (_, k) => v[pre + String(k)] });
+    const row = (r) => {
+      const n = Object.assign({}, r);
+      if (r.k) n.k = pre + r.k;
+      if (r.colors) n.colors = r.colors.map((c) => Object.assign({}, c, { k: pre + c.k }));
+      if (r.when && typeof r.when === 'function') { const f = r.when; n.when = (v) => f(un(v)); }
+      else if (r.when) { n.when = {}; Object.keys(r.when).forEach((k) => { n.when[pre + k] = r.when[k]; }); }
+      return n;
+    };
+    return groups.map((g) => Object.assign({}, g, { rows: g.rows.map(row) }));
+  }
+  C.words = { WORDS, GLYPHS, FONTS, LOOKS, PRE, PALS, tabs, engine, only, prefixRows };
 })();
 
 ;
@@ -4952,7 +6047,7 @@ window.Confluence = { createPanel: window.createPanel };
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__glitch) return;
+  if (!C || C.__glitch || window.CFX_HOST) return;
   C.__glitch = true;
   if (C.clean) return;
   const W = window, D = document, RND = C.render || null;
@@ -4977,21 +6072,21 @@ window.Confluence = { createPanel: window.createPanel };
     ['white', 'White', { gx_glwwhite: 0 }, ['gx_glwwhite']],
     ['held', 'Held frame', { gx_glwheld: 0 }, ['gx_glwheld']],
     ['outline', 'Outline only', { gx_gloutline: 0 }, ['gx_gloutline']],
-    ['slices', 'Torn slices', { gx_glsplit: 0 }, ['gx_glsplit', 'gx_glslices', 'gx_glslicemode', 'gx_glslicedir']],
+    ['slices', 'Torn slices', { gx_glsplit: 0 }, ['gx_glsplit', 'gx_glslices', 'gx_glslicemode', 'gx_glslicedir', 'gx_glslicew', 'gx_glslicevar', 'gx_glsliceonly']],
     ['shift', 'Shifted copy', { gx_glshift: 0 }, ['gx_glshift']],
     ['bars', 'Stretch bars', { gx_glstretch: 0, gx_glwbars: 0 }, ['gx_glstretch', 'gx_glwbars', 'gx_glbandwhere', 'gx_glbandw', 'gx_glcolmin', 'gx_glcolmax', 'gx_glbarbright', 'gx_glbartint', 'gx_glflick', 'gx_glflickrate', 'gx_glstrobe', 'gx_glstroberate']],
     ['lines', 'Sideways lines', { gx_glhlines: 0 }, ['gx_glhlines']],
-    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild']],
-    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd']],
-    ['split', 'Colour split', { gx_glcsplit: 0 }, ['gx_glcsplit', 'gx_glcsplitpx']],
-    ['strips', 'Sideways strips', { gx_glhsl: 0 }, ['gx_glhsl', 'gx_glhslh', 'gx_glhslpx']],
-    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon']],
-    ['blocks', 'Blocks', { gx_glblocks: 0 }, ['gx_glblocks']],
-    ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip']],
-    ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain']],
+    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild', 'gx_glwarpwhere']],
+    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd', 'gx_glsmearwhere']],
+    ['split', 'Colour split', { gx_glcsplit: 0 }, ['gx_glcsplit', 'gx_glcsplitpx', 'gx_glcsplitwhere']],
+    ['strips', 'Sideways strips', { gx_glhsl: 0 }, ['gx_glhsl', 'gx_glhslh', 'gx_glhslpx', 'gx_glhslwhere']],
+    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon', 'gx_glrbwhere']],
+    ['blocks', 'Blocks', { gx_glblocks: 0 }, ['gx_glblocks', 'gx_glblockswhere']],
+    ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip', 'gx_glstipwhere']],
+    ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain', 'gx_glgrainwhere']],
     ['letterbox', 'Letterbox', { gx_glbox: 0 }, ['gx_glbox']],
-    ['mosaic', 'Mosaic', { gx_mzmos: 0 }, ['gx_mzmos', 'gx_mzcover', 'gx_mzsub', 'gx_mzdepth', 'gx_mzsplit', 'gx_mzsubdir', 'gx_mzout', 'gx_mzlift']],
-    ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim']],
+    ['mosaic', 'Mosaic', { gx_mzmos: 0 }, ['gx_mzmos', 'gx_mzcover', 'gx_mzsub', 'gx_mzdepth', 'gx_mzsplit', 'gx_mzsubdir', 'gx_mzout', 'gx_mzlift', 'gx_mzwhere', 'gx_mzlook', 'gx_mzldraw', 'gx_mzlstag', 'gx_mzlafter', 'gx_mzlhold', 'gx_mzlout', 'gx_mzlw', 'gx_mzlop']],
+    ['panels', 'Negative panels', { gx_mzpan: 0 }, ['gx_mzpan', 'gx_mzpn', 'gx_mzbias', 'gx_mzplen', 'gx_mzneg', 'gx_mzdim', 'gx_mzpanwhere', 'gx_mzmove', 'gx_mzmovet', 'gx_mzstagger', 'gx_mzmoveover', 'gx_mzdrift', 'gx_mzdriftvar', 'gx_mzdriftway']],
     ['pnet', 'Panel network', { gx_mznet: 0 }, ['gx_mznet', 'gx_mzlk', 'gx_mzoff']],
   ];
   const gfxKey = (id) => 'gx_fx_' + id;
@@ -5014,7 +6109,7 @@ window.Confluence = { createPanel: window.createPanel };
   const VS_TRI = '#version 300 es\nvoid main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }';
   const FS_GLITCH = `#version 300 es
   precision highp float;
-  uniform vec4 Q[32];
+  uniform vec4 Q[33];
   uniform sampler2D t0, t1;
   uniform vec2 uRes;
   out vec4 o;
@@ -5025,18 +6120,60 @@ window.Confluence = { createPanel: window.createPanel };
   vec3 hsv(float h){ return clamp(abs(fract(h+vec3(0.,2./3.,1./3.))*6.-3.)-1.,0.,1.); }
   vec2 gPx;
   float W(){ return Q[6].x; } float H(){ return Q[6].y; } float seed(){ return Q[4].z; } float now(){ return Q[10].w; }
-  vec3 tap(vec2 p){ float s=Q[16].y/W(); if(s<=0.) return S0(p); return vec3(S0(p+vec2(s,0.)).r,S0(p).g,S0(p-vec2(s,0.)).b); }
+  float gCs=1.;   // [gallery] the colour split here: Q[28].w inside the frame, Q[30].x outside
+  float sdB(vec2 p, vec2 b){ vec2 q=abs(p)-b; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.); }
+  // [gallery] the frame's shape, as a distance in pixels (< 0 inside). Q[27]: shape (0 rectangle, 1 circle, 2 pill across, 3 pill upright, 4 cross), turn, cross arm width, only the slices
+  // Q[28]: rectangle split into bars, gap, bars lying flat, -
+  float frameSd(vec2 iuv, vec2 ctr, vec2 hs){
+    vec2 PX=vec2(W(),H()), p=(iuv-ctr)*PX, b=hs*PX; float sh=Q[27].x;
+    if(sh<0.5){
+      float n=max(floor(Q[28].x+0.5),1.); if(n<1.5) return sdB(p,b);
+      bool up=Q[28].z<0.5; float L=up?b.x:b.y, f=((up?p.x:p.y)+L)/(2.*L);
+      float w=1./(n+(n-1.)*Q[28].y), per=w*(1.+Q[28].y), i=clamp(floor(f/per),0.,n-1.), d=1e9;
+      for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; if(mod(floor(Q[32].x/exp2(j)),2.)>0.5) continue; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
+      return d;
+    }
+    if(sh<1.5) return length(p)-min(b.x,b.y);
+    if(sh<2.5){ float r=min(b.x,b.y); return sdB(p,vec2(max(b.x,b.y)-r,0.))-r; }
+    if(sh<3.5){ float r=min(b.x,b.y); return sdB(p,vec2(0.,max(b.x,b.y)-r))-r; }
+    float a=Q[27].y, cs=cos(a), sn=sin(a); vec2 q=vec2(cs*p.x+sn*p.y,-sn*p.x+cs*p.y); float t=Q[27].z*min(b.x,b.y);
+    return min(sdB(q,vec2(b.x,t)),sdB(q,vec2(t,b.y)));
+  }
+  // [gallery] what the inside shows. Q[29]: mode (0 as it is, 1 zoomed, 2 whole picture, 3 mirrored, 4 upside down, 5 tiled, 6 from elsewhere), zoom, offset; Q[30].y tiles
+  vec2 inUV(vec2 uv, vec2 ctr, vec2 hs){
+    float m=Q[29].x; vec2 L=uv-ctr; float k=2.*max(max(hs.x,hs.y),1e-3);
+    if(m<0.5) return uv;
+    if(m<1.5) return ctr+L/max(Q[29].y,0.05);
+    if(m<2.5) return 0.5+L/k;
+    if(m<3.5) return ctr+vec2(-L.x,L.y);
+    if(m<4.5) return ctr+vec2(L.x,-L.y);
+    if(m<5.5) return fract(0.5+L/k*max(Q[30].y,1.));
+    return uv+Q[29].zw;
+  }
+  bool gIn=false;   // [gallery] this pixel is inside the frame's shape
+  float whr(int k){ const float P3[8]=float[8](1.,3.,9.,27.,81.,243.,729.,2187.); float d=mod(floor(Q[30].z/P3[k]+0.001),3.); return d<0.5?1.:(((d<1.5)==gIn)?1.:0.); }
+  // [gallery] what the outside shows. Q[31]: mode (0 as it is, 1 zoomed, 2 mirrored, 3 upside down, 4 tiled, 5 from elsewhere), zoom, offset; Q[30].w tiles
+  vec2 outUV(vec2 uv, vec2 ctr){
+    float m=Q[31].x; vec2 L=uv-ctr;
+    if(m<0.5) return uv;
+    if(m<1.5) return ctr+L/max(Q[31].y,0.05);
+    if(m<2.5) return ctr+vec2(-L.x,L.y);
+    if(m<3.5) return ctr+vec2(L.x,-L.y);
+    if(m<4.5) return fract(0.5+(uv-0.5)*max(Q[30].w,1.));
+    return uv+Q[31].zw;
+  }
+  vec3 tap(vec2 p){ float s=Q[16].y*gCs/W(); if(s<=0.) return S0(p); return vec3(S0(p+vec2(s,0.)).r,S0(p).g,S0(p-vec2(s,0.)).b); }
   vec3 SRC(vec2 p){
-    float sm=Q[15].z; vec3 c;
+    float sm=Q[15].z*whr(5); vec3 c;
     if(sm>0.5){ float ws=0.; c=vec3(0.); for(int i=-4;i<=4;i++){ float f=float(i)/4.; float w=1.-abs(f)*0.7; c+=tap(p+vec2(f*sm/W(),0.))*w; ws+=w; } c/=ws; }
     else c=tap(p);
-    if(Q[15].w>0.001) c=mix(c,max(c,tap(p-vec2(Q[16].x/W(),0.))),Q[15].w*0.6);
+    if(Q[15].w*whr(5)>0.001) c=mix(c,max(c,tap(p-vec2(Q[16].x/W(),0.))),Q[15].w*0.6);
     return c;
   }
   vec3 stip(vec3 c){
-    if(Q[2].y<0.001) return c;
+    float sa=Q[2].y*whr(3); if(sa<0.001) return c;
     float l=lum(c); float n=hh(gPx+vec2(seed()*17.,0.)); float d=step(n,pow(l,0.85)*1.15);
-    return mix(c,c/max(l,0.02)*d*min(l*1.6+0.25,1.),Q[2].y);
+    return mix(c,c/max(l,0.02)*d*min(l*1.6+0.25,1.),sa);
   }
   vec3 ramp(float v){
     vec3 deep=Q[8].rgb, blue=Q[9].rgb, ice=Q[10].rgb;
@@ -5084,14 +6221,15 @@ window.Confluence = { createPanel: window.createPanel };
     vec2 iuv=gl_FragCoord.xy/uRes;
     gPx=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);          // pixels from the top, as in the original
     vec2 uv=iuv; vec3 orig=S0(uv);
+    gIn=frameSd(iuv,Q[0].xy,Q[0].zw)<0.;                // [gallery] for each effect's Where
     float gm=0.;
     vec4 hs4=Q[16], hr=Q[17];
-    if(hs4.z>0.001){
+    if(hs4.z>0.001&&whr(0)>0.5){
       float rh=max(hr.x,1.)*(0.35+1.3*hh(vec2(floor(gPx.y/max(hr.x,1.)),seed()+3.)));
       float r=floor(gPx.y/rh);
       if(hh(vec2(r,seed()+11.))<hs4.z){ uv.x+=(hh(vec2(r,seed()+13.))-0.5)*2.*hs4.w/W(); gm=1.; }
     }
-    vec4 wp=Q[14], wq=Q[15];
+    vec4 wp=Q[14], wq=Q[15]; wp.x*=whr(1);
     if(wp.x>0.001&&Q[18].w>1.5){                          // wave: a band of rows bent side to side
       float yv=iuv.y, band=smoothstep(0.32,0.,abs(yv-wp.y));
       float fq=18.+40.*wp.w, sh=sin(yv*fq+now()*(2.+3.*wp.w))+0.45*sin(yv*fq*2.7-now()*5.);
@@ -5114,30 +6252,34 @@ window.Confluence = { createPanel: window.createPanel };
       uv.y+=wm*wq.x*0.12*(1.-pow((iuv.x-wp.z)*2.,2.))*wq.y;
       gm=max(gm,wm*1.6);
     }
-    if(Q[2].z>0.001){
+    if(Q[2].z>0.001&&whr(2)>0.5){
       vec2 bc=floor(gPx/18.);
       if(hh(bc+vec2(seed()*5.,3.))<Q[2].z*0.5){ uv=(bc*18.+9.)/vec2(W(),H()); uv.y=1.-uv.y; gm=max(gm,0.5); }
     }
     vec2 ctr=Q[0].xy, hs=Q[0].zw;
     vec2 dd=abs(iuv-ctr);
-    bool inside=dd.x<hs.x&&dd.y<hs.y;
-    vec2 uvI=uv-Q[7].xy;
+    float fsd=frameSd(iuv,ctr,hs);                       // [gallery] the frame's shape
+    bool inside=fsd<0.;
+    vec2 uvI=inUV(uv,ctr,hs)-Q[7].xy;
     int n=int(Q[7].z);
+    bool only=Q[27].w>0.5&&n>0, hit=false;              // [gallery] only the slices: the frame itself is gone
     if(inside){
       for(int i=0;i<8;i++){
         if(i>=n) break;
         vec4 s=Q[19+i];
         bool fl=s.z>3.5; float m=fl?s.z-4.:s.z, q=fl?iuv.y:iuv.x;   // [gallery] flat slices run across, spread up and down
         if(q>s.x&&q<s.y){
-          gm=1.;
-          if(m<0.5) inside=false;
+          gm=1.; hit=true;
+          if(m<0.5&&!only) inside=false;
           else if(m<1.5){ if(fl) uvI.y=s.w+(q-s.x); else uvI.x=s.w+(q-s.x); }
           else { if(fl) uvI.y+=s.w*0.5; else uvI.x+=s.w; }
           break;
         }
       }
     }
-    vec3 c=inside?look(Q[1].x,uvI):look(Q[1].y,uv);
+    if(only) inside=inside&&hit;
+    gCs=inside?Q[28].w:Q[30].x;
+    vec3 c=inside?look(Q[1].x,uvI):look(Q[1].y,outUV(uv,ctr));   // [gallery] Outside shows
     if(Q[1].x>6.5&&inside) gm=1.;
     if(Q[18].z>0.5&&inside) gm=1.;
     if(Q[1].y>6.5&&!inside) gm=1.;
@@ -5155,7 +6297,7 @@ window.Confluence = { createPanel: window.createPanel };
       float r=floor(gPx.y/2.);
       if(hh(vec2(r,seed()+9.))<0.16){ vec3 lc=S0(vec2(f.w,iuv.y))*2.5+vec3(0.12); c=max(c,lc*f.x*(0.5+0.5*hh(vec2(r,2.)))); gm=1.; }
     }
-    vec4 rb=Q[17];
+    vec4 rb=Q[17]; rb.y*=whr(6);
     if(rb.y>0.001&&gm>0.001){
       float l=lum(c);
       float dth=(sin(gPx.x*1.7+gPx.y*0.9)*0.5+hh(floor(gPx/vec2(3.,1.))+floor(now()*20.))-0.5)*rb.w;
@@ -5163,15 +6305,15 @@ window.Confluence = { createPanel: window.createPanel };
       rc=mix(rc,vec3(1.),smoothstep(0.82,1.,l));
       float dk=Q[18].y; c=mix(c,rc,rb.y*clamp(gm,0.,1.)*smoothstep(0.08*(1.-dk),0.35*(1.-0.8*dk)+0.01,l));
     }
-    if(Q[1].z>0.001){
-      vec2 p=(iuv-ctr)*vec2(W(),H()), b=hs*vec2(W(),H());
-      vec2 q=abs(p)-b; float sd=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.);
+    if(Q[1].z>0.001&&!only){
+      float sd=fsd;                                        // [gallery] the edge follows the shape
       c+=Q[12].rgb*(exp(-abs(sd)/max(Q[1].w,0.5))*0.9+exp(-abs(sd)/(Q[1].w*6.))*0.07)*Q[1].z;
     }
-    if(Q[2].w>0.001) c+=(hh(gPx+fract(now()*7.3)*311.)-0.5)*Q[2].w*0.25;
+    if(Q[2].w>0.001) c+=(hh(gPx+fract(now()*7.3)*311.)-0.5)*Q[2].w*0.25*whr(4);
     c=mix(c,vec3(1.),Q[6].w);
     if(gPx.y<Q[6].z) c=vec3(0.);
-    o=vec4(mix(orig,clamp(c,0.,1.),Q[2].x),1.);
+    float shw=Q[2].x; if(Q[32].y>0.5&&shw<0.999){ vec2 bc=floor(gl_FragCoord.xy/Q[32].y); shw=step(hh(bc+vec2(Q[32].z*7.13,Q[32].z*3.17)),shw); }   // [gallery] Show: whole blocks of glitch, not a fade
+      o=vec4(mix(orig,clamp(c,0.,1.),shw),1.);
   }`;
   // Datamosh (as Spectrogram's; the flow is stored as 0..1 here, where Spectrogram keeps signed floats)
   const HB = 'float hb(vec2 p){ vec3 p3=fract(vec3(p.x,p.y,p.x)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\n';
@@ -5301,7 +6443,8 @@ window.Confluence = { createPanel: window.createPanel };
     'uniform vec4 S2;   // shift sideways, shift up/down, squeeze, squeeze spread\n' +
     'uniform vec4 S3;   // smear, smear way (0 sideways, 1 up/down, 2 mixed), blur, lines\n' +
     'uniform vec4 S4;   // opacity, soft edges, blocks, clock\n' +
-    'uniform vec4 S5;   // mix, unfold\nout vec4 o;\n' + HB +
+    'uniform vec4 S5;   // mix, unfold, in and out (0 unfold, 1 grow, 2 whole), envelope\n' +
+    'uniform vec4 S6;   // slide (how far it has run), slide way (0 each its own, 1 rows take turns, 2 all together), travel (how far the cuts have run, picture widths)\nout vec4 o;\n' + HB +
     'vec2 mir(vec2 q){ return 1.-abs(1.-mod(q,2.)); }\n' +
     'vec3 tx(vec2 t){ vec2 q=mir(t); return texture(t0,vec2(q.x,1.-q.y)).rgb; }\n' +       // t: 0..1 from the top left
     'float edg(float i, float n, float j, float sd){ return i+((i>0.5&&i<n-0.5)?(hb(vec2(i,sd))-0.5)*j:0.); }\n' +
@@ -5312,7 +6455,11 @@ window.Confluence = { createPanel: window.createPanel };
     'float iwp(float v, float p){ float s=v*2.-1.; return 0.5+0.5*sign(s)*pow(abs(s),1./p); }\n' +
     'vec4 piece(vec2 t, vec2 id, vec2 lo, vec2 hi){\n' +
     '  float h1=hb(id+S0.z), h2=hb(id*1.7+S0.z+3.1), h3=hb(id*2.3+S0.z+7.7), h4=hb(id*3.1+S0.z+11.3);\n' +
-    '  float u=S5.y; vec2 sz=hi-lo, c=(lo+hi)*0.5, f=(t-lo)/sz;\n' +
+    '  vec2 sz=hi-lo, c=(lo+hi)*0.5, f=(t-lo)/sz;\n' +
+    // [gallery] in and out, slice by slice. Unfold: each slice grows out of the clean picture at its own moment. Grow: from the middle outward
+    '  float u=1.; if(S5.z<0.5) u=smoothstep(0.,1.,clamp(S5.w*1.7-hb(id+S0.z+31.)*0.7,0.,1.));\n' +
+    '  else if(S5.z<1.5){ float d=max(abs(c.x*2.-1.),abs(c.y*2.-1.)*0.6); u=smoothstep(d,d+0.2,S5.w*1.25); }\n' +
+    '  if(u<0.001) return vec4(0.);\n' +
     '  float side=abs(c.x*2.-1.);\n' +
     '  bool sw=S3.y<0.5||(S3.y>1.5&&h3<0.6);\n' +
     // smear: a pixel stretch. One line of the slice is held and repeated to the slice's edge (hard streaks), the rest stays sharp
@@ -5328,6 +6475,8 @@ window.Confluence = { createPanel: window.createPanel };
     '  vec2 q=vec2(c.x+(ts.x-c.x)*z, ts.y);\n' +
     '  q+=vec2((h1-0.5)*2.*S2.x, (h2-0.5)*2.*S2.y)*u;\n' +
     '  q+=vec2(S2.x, S2.y*0.5)*S1.w*u*sin(S4.w*(0.4+h3)+h4*6.283);\n' +
+    '  float sv=S6.y<0.5?(hb(id+S0.z+41.)-0.5)*2.:S6.y<1.5?(mod(id.y,2.)<0.5?1.:-1.)*(0.7+0.3*h4):1.;\n' +   // slide: the piece runs sideways through the picture
+    '  q.x+=S6.x*sv*u;\n' +
     '  vec3 col;\n' +
     '  if(S3.z>0.001){ vec2 bl=(sw?vec2(0.,sz.y):vec2(sz.x,0.))*S3.z*u*0.15; col=vec3(0.); for(int i=0;i<7;i++) col+=tx(q+bl*(float(i)/6.-0.5)); col/=7.; }\n' +
     '  else col=tx(q);\n' +
@@ -5340,8 +6489,11 @@ window.Confluence = { createPanel: window.createPanel };
     '  float R=max(S1.x,1.); vec3 rw=locate(t.y*R,R,S1.y*0.45,S0.z+17.);   // the row\n' +
     '  float r=rw.x, y0=rw.y/R, y1=rw.z/R;\n' +
     '  float n=max(S0.x,1.), P=1.+2.5*S1.z, ph=(hb(vec2(r,5.)+S0.z)-0.5)*0.9*step(1.5,R);\n' +
-    '  float gx=wp(t.x,P)*n+ph; vec3 sl=locate(gx,n+1.,S0.y*0.45,S0.z+r*13.);\n' +   // each row its own slices
-    '  float c=sl.x, a=sl.y, b=sl.z;\n' +
+    '  float gx=wp(t.x,P)*n+ph;\n' +
+    // [gallery] Travel: the cut lines run sideways, each row its own speed and way, round and round (the picture stays put)
+    '  float tv=S6.z*n*(hb(vec2(r,61.)+S0.z)-0.5)*2.; float gw=mod(gx-tv,n+1.), gd=gx-gw;\n' +
+    '  vec3 sl=locate(gw,n+1.,S0.y*0.45,S0.z+r*13.);\n' +   // each row its own slices
+    '  float c=sl.x, a=sl.y+gd, b=sl.z+gd;\n' +
     '  float k=1.; if(hb(vec2(c,r)+S0.z+2.)<S0.y*0.5) k=2.+floor(hb(vec2(c,r)+S0.z+3.)*3.);   // some slices split into slivers\n' +
     '  float sub=clamp(floor((gx-a)/(b-a)*k),0.,k-1.); float a2=a+(b-a)*sub/k, b2=a+(b-a)*(sub+1.)/k;\n' +
     '  float x0=iwp(clamp((a2-ph)/n,0.,1.),P), x1=iwp(clamp((b2-ph)/n,0.,1.),P);\n' +
@@ -5353,7 +6505,7 @@ window.Confluence = { createPanel: window.createPanel };
     '    if(all(greaterThan(t,lo2))&&all(lessThan(t,hi2))){ vec4 p=piece(t,vec2(40.+float(bk),7.),lo2,hi2); col=mix(col,p.rgb,p.a); }\n' +
     '  }\n' +
     '  float ln=hb(vec2(floor(gl_FragCoord.y),S0.z))-0.5;   // fine streak lines, row by row\n' +
-    '  col*=1.+ln*S3.w*0.35*S5.y;\n' +
+    '  col*=1.+ln*S3.w*0.35*S5.w;\n' +
     '  o=vec4(mix(orig,col,S5.x),1.);\n' +
     '}';
   const FS_MZ = `#version 300 es
@@ -5370,6 +6522,9 @@ window.Confluence = { createPanel: window.createPanel };
   uniform vec4 uNd[24];
   uniform vec4 uN2;  // nodes
   uniform vec3 uTc; uniform vec3 uIce;
+  uniform vec4 uF[3];   // [gallery] the glitch frame as drawn: centre, half size; shape, turn, arm width; bars, gap, flat
+  uniform vec4 uW;      // [gallery] where: mosaic, panels (0 everywhere, 1 in the frame, 2 outside)
+    uniform vec4 uO, uO2, uO3;   // [gallery] outlines: on, age, draw, stagger (beats); after (0 erase, 1 hold, 2 fade), hold, out, width px; opacity
   out vec4 o;
   float h1(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yzx+33.33); return fract((p.x+p.y)*p.z); }
   // the mean of the picture over a rectangle (uv), from the picture's own smaller copies
@@ -5381,6 +6536,27 @@ window.Confluence = { createPanel: window.createPanel };
   }
   float lumOf(vec2 a,vec2 b){ vec2 sz=(b-a)*uRes; return dot(textureLod(uTex,(a+b)*0.5,max(0.,log2(max(sz.x,sz.y)))).rgb,vec3(0.3,0.6,0.1)); }
   float edgePx(vec2 uv,vec2 a,vec2 b){ vec2 d=min(uv-a,b-uv)*uRes; return min(d.x,d.y); }
+  float sdB(vec2 p, vec2 b){ vec2 q=abs(p)-b; return length(max(q,vec2(0.)))+min(max(q.x,q.y),0.); }
+  // [gallery] the frame's shape, as a distance in pixels (< 0 inside). uF[1]: shape (0 rectangle, 1 circle, 2 pill across, 3 pill upright, 4 cross), turn, cross arm width, only the slices
+  // uF[2]: rectangle split into bars, gap, bars lying flat, -
+  float frameSd(vec2 iuv, vec2 ctr, vec2 hs){
+  vec2 PX=vec2(uRes.x,uRes.y), p=(iuv-ctr)*PX, b=hs*PX; float sh=uF[1].x;
+  if(sh<0.5){
+    float n=max(floor(uF[2].x+0.5),1.); if(n<1.5) return sdB(p,b);
+    bool up=uF[2].z<0.5; float L=up?b.x:b.y, f=((up?p.x:p.y)+L)/(2.*L);
+    float w=1./(n+(n-1.)*uF[2].y), per=w*(1.+uF[2].y), i=clamp(floor(f/per),0.,n-1.), d=1e9;
+    for(int k=0;k<2;k++){ float j=min(i+float(k),n-1.), cc=(-1.+(j*per+w*0.5)*2.)*L; if(mod(floor(uF[2].w/exp2(j)),2.)>0.5) continue; d=min(d,up?sdB(p-vec2(cc,0.),vec2(w*L,b.y)):sdB(p-vec2(0.,cc),vec2(b.x,w*L))); }
+    return d;
+  }
+  if(sh<1.5) return length(p)-min(b.x,b.y);
+  if(sh<2.5){ float r=min(b.x,b.y); return sdB(p,vec2(max(b.x,b.y)-r,0.))-r; }
+  if(sh<3.5){ float r=min(b.x,b.y); return sdB(p,vec2(0.,max(b.x,b.y)-r))-r; }
+  float a=uF[1].y, cs=cos(a), sn=sin(a); vec2 q=vec2(cs*p.x+sn*p.y,-sn*p.x+cs*p.y); float t=uF[1].z*min(b.x,b.y);
+  return min(sdB(q,vec2(b.x,t)),sdB(q,vec2(t,b.y)));
+  }
+  bool inFrame(vec2 uv){ return uF[0].z>0.&&uF[0].w>0.&&frameSd(uv,uF[0].xy,uF[0].zw)<0.; }
+  bool inR(vec2 p, vec4 r){ return p.x>=r.x&&p.y>=r.y&&p.x<r.z&&p.y<r.w; }
+    float whereOk(float m, bool fin){ return m<0.5?1.:((m<1.5)==fin?1.:0.); }
   void main(){
     vec2 uv=gl_FragCoord.xy/uRes, px=gl_FragCoord.xy;
     vec3 col=texture(uTex,uv).rgb;
@@ -5389,7 +6565,8 @@ window.Confluence = { createPanel: window.createPanel };
     for(int j=1;j<48;j++){ if(j>=R) break; if(uv.y>=uGY[j]) rj=j; }
     vec2 a=vec2(uGX[ci],uGY[rj]), b=vec2(uGX[ci+1],uGY[rj+1]);
     float gridLine=1.-smoothstep(0.4,1.3,edgePx(uv,a,b));
-    if(uM.x>0.5){
+    bool fin=inFrame(uv);
+    if(uM.x>0.5&&whereOk(uW.x,fin)>0.5){
       float id=float(ci)*57.+float(rj)*131.+1.;
       float l0=lumOf(a,b), w0=mix(1.,2.*smoothstep(0.02,0.3,l0),uA.w);
       if(uM.y>0.995||h1(vec3(id,91.,uA.z))<uM.y*w0){
@@ -5408,18 +6585,29 @@ window.Confluence = { createPanel: window.createPanel };
           else  { float t=(uv.y-ca.y)/(cb.y-ca.y), k=min(floor(t*n),n-1.), y0=ca.y, y1=cb.y; ca.y=mix(y0,y1,k/n); cb.y=mix(y0,y1,(k+1.)/n); id=id*1.3+k+float(l)*23.7+5.; }
           sub+=1.;
         }
-        vec3 mc=avg(ca,cb)*uM2.w;
+        if(uO.x>0.5){                                                  // [gallery] Outlines: the cell's edge, drawn round from a corner
+            vec2 q=(uv-ca)*uRes, S=max((cb-ca)*uRes,vec2(1.)); float dl=q.x, dr=S.x-q.x, db=q.y, dt=S.y-q.y, e=min(min(dl,dr),min(db,dt));
+            float aa=1.-smoothstep(uO2.w*0.5,uO2.w*0.5+1.,e);
+            if(aa>0.){
+              float Pm=2.*(S.x+S.y), sp=e==db?q.x:e==dr?S.x+q.y:e==dt?S.x+S.y+(S.x-q.x):2.*S.x+S.y+(S.y-q.y);
+              float u=fract(sp/Pm+h1(vec3(id,5.,uA.z))); if(h1(vec3(id,6.,uA.z))<0.5) u=1.-u;
+              float t0=uO.y-uO.w*h1(vec3(id,8.,uA.z)), k=clamp(t0/max(uO.z,1e-3),0.,1.), g=clamp((t0-uO.z-uO2.y)/max(uO2.z,1e-3),0.,1.);
+              aa*=step(u,k)*(uO2.x<0.5?step(g,u)*step(g,0.999):uO2.x>1.5?1.-g:1.);
+              col=mix(col,uTc,aa*uO3.x);
+            }
+          } else {
+          vec3 mc=avg(ca,cb)*uM2.w;
         float ol=1.-smoothstep(0.3,1.1,edgePx(uv,ca,cb));
         float show=sub>0.5?1.:step(h1(vec3(id,3.,uA.z)),0.3);
         mc+=(0.07+0.8*mc)*ol*show*uM2.z*1.6;
-        col=mc;
+        col=mc; }
       }
     }
     col+=vec3(0.22)*gridLine*uP.w;
     int np=int(uP.x+0.5);
-    if(np>0){
+    if(np>0&&whereOk(uW.y,fin)>0.5){
       float inP=0.;
-      for(int k=0;k<24;k++){ if(k>=np) break; vec4 r=uPan[k]; if(uv.x>=r.x&&uv.y>=r.y&&uv.x<r.z&&uv.y<r.w) inP=1.; }
+      for(int k=0;k<24;k++){ if(k>=np) break; vec4 r=uPan[k]; if(inR(uv,r)||(uW.z>0.5&&(inR(uv+vec2(1.,0.),r)||inR(uv+vec2(0.,1.),r)))) inP=1.; }
       vec3 neg=(1.-clamp(col,0.,1.))*mix(vec3(1.),uIce,0.3);
       col=inP>0.5?mix(col,neg,uP.y):col*(1.-uP.z);
     }
@@ -5495,8 +6683,8 @@ window.Confluence = { createPanel: window.createPanel };
     const p = G.presses[key]; if (!p) return;
     delete G.presses[key];
     if (by === 'hand' && RND) RND.note('gx:up', { key });
-    if (G.now() - p.t < 220) { if (p.feat !== 'mosh') G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000); }   // a tap: a burst of "A tap lasts"
-    else if (p.feat === 'mosh') DM.release = true;
+    if (p.feat === 'mosh') DM.release = true;                    // [gallery] let go: the mosh runs out (a tap too: it was held from the press, so it never ended)
+    else if (G.now() - p.t < 220) G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000);   // a tap: a burst of "A tap lasts"
     if (!Object.keys(G.presses).length && G.now() >= G.until) G.feat = null;
   }
   if (RND) {
@@ -5510,7 +6698,7 @@ window.Confluence = { createPanel: window.createPanel };
 
   /* ------------------------------------------------ from Spectrogram: the cut engine */
   const Glitch = (() => {
-    const S = { burst: 0, lastStep: -9, restOn: false, idx: null, t: 0, cut: null, force: false, lastFlash: -9, clock: 0, u: new Float32Array(128), b0: null, beats: 0, I: 1, jump: false };
+    const S = { burst: 0, lastStep: -9, restOn: false, idx: null, t: 0, cut: null, force: false, lastFlash: -9, clock: 0, u: new Float32Array(132), b0: null, beats: 0, I: 1, jump: false };
     /* BUILD: intensity 0..1 unlocks the layers in stages, so a set can start with just the frame and climb to everything.
        Each layer opens at its threshold at about a third of its chance and reaches its full chance at the peak. */
     const STAGES = [[0, 'Frame'], [0.15, 'Negative and blue'], [0.3, 'Slices'], [0.45, 'Bars'], [0.6, 'Smear and split'], [0.75, 'Warp and rainbow'], [0.85, 'White']];
@@ -5544,7 +6732,11 @@ window.Confluence = { createPanel: window.createPanel };
     const pick = (ws) => { let s = 0; ws.forEach((w) => { s += Math.max(0, w[1]); }); if (s <= 0) return ws[0][0]; let r = R() * s; for (const w of ws) { r -= Math.max(0, w[1]); if (r <= 0) return w[0]; } return ws[ws.length - 1][0]; };
     const lit = (m) => m === 2 || m === 5;                          // treatments that light a field: negative, white
     const bright = (c) => !!c && (lit(c.out) || (lit(c.in) && c.hw * c.hh * 4 > 0.3));
+    const BREAK = [['gx_glwarpamt', 1.5], ['gx_glwarpwob', 2], ['gx_glwarpbend', 1.5], ['gx_glsmearpx', 200], ['gx_glghostd', 320], ['gx_glcsplitpx', 60],
+        ['gx_glhslpx', 600], ['gx_glrbamt', 1.5], ['gx_gljit', 2], ['gx_gledge', 6], ['gx_glslices', 8], ['gx_glstip', 1.5], ['gx_glgrain', 2], ['gx_glbandw', 1], ['gx_glcolmax', 80]];   // [gallery] what Break turns up or down, and how far it may go
+      let altN = 0, FSZ = [1920, 1080, 1];   // [gallery] the picture in device pixels and its pixel ratio, for sizes in px                                                  // [gallery] cuts so far: Alternate goes frame, outside, frame...
     function make(P) {
+      altN++;
       const W = [[0, P.gx_glwsrc], [1, P.gx_glwcrush], [2, P.gx_glwneg], [3, P.gx_glwblue], [4, P.gx_glwblack], [5, P.gx_glwwhite], [6, P.gx_glwheld], [7, P.gx_glwbars]];
       const c = {}, j = P.gx_gljit;
       if (R() < P.gx_gloutline) { c.in = 4; c.out = 4; c.edge = 1.5; }   // everything black but the frame's own edge
@@ -5563,16 +6755,17 @@ window.Confluence = { createPanel: window.createPanel };
       if (R() < P.gx_glhlines) { const y0 = 0.08 + 0.35 * R(); c.lines = [0.7 + 0.6 * R(), y0, y0 + 0.15 + 0.25 * R(), 0.25 + 0.45 * R()]; } else c.lines = [0, 0, 0, 0];
       c.slices = []; c.smode = 0;
       if (R() < P.gx_glsplit) {                                         // torn slices, up to the panel's count, one kind per cut
-        const n = 1 + Math.floor(R() * Math.max(1, P.gx_glslices));
+        const n0 = 1 + Math.floor(R() * Math.max(1, P.gx_glslices)), n = P.gx_glslices < 0.5 ? 0 : n0;   // [gallery] up to 0: none
         c.smode = P.gx_glslicemode === 'mix' ? pick([[0, 0.4], [1, 0.35], [2, 0.25]]) : ({ through: 0, same: 1, elsewhere: 2 }[P.gx_glslicemode] || 0);
-        const wSame = 0.015 + 0.06 * R(), crop = R() * (1 - wSame);
+        const sw = Math.max(0.002, +P.gx_glslicew || 0.047), sv = P.gx_glslicevar == null ? 0.75 : +P.gx_glslicevar, sw1 = (r) => sw * (1 + (r - 0.5) * 2 * sv);   // [gallery] Slice width, Width variety
+          const wSame = sw1(R()), crop = R() * (1 - wSame);
         for (let i = 0; i < n; i++) {
-          const w = c.smode === 1 ? wSame : 0.012 + 0.07 * R(), r = R();
+          const w = c.smode === 1 ? wSame : sw1(R()), r = R();
           // [gallery] Slices run: upright (as Spectrogram), lying flat (as thick in pixels, spread over the frame's height) or mixed
           const flat = P.gx_glslicedir === 'flat' || (P.gx_glslicedir === 'mix' && rng() < 0.5);
           if (!flat) { const a = c.cx - c.hw + r * Math.max(0, 2 * c.hw - w); c.slices.push([a, a + w, c.smode, c.smode === 1 ? crop : (R() - 0.5) * 0.5]); }
           else {
-            const asp = Math.max(0.3, Math.min(3, (W.innerWidth || 1) / (W.innerHeight || 1))), wf = Math.min(w * asp, 2 * c.hh), a = c.cy - c.hh + r * Math.max(0, 2 * c.hh - wf);
+            const asp = Math.max(0.3, Math.min(3, (globalThis.innerWidth || 1) / (globalThis.innerHeight || 1))), wf = Math.min(w * asp, 2 * c.hh), a = c.cy - c.hh + r * Math.max(0, 2 * c.hh - wf);
             c.slices.push([a, a + wf, c.smode + 4, c.smode === 1 ? Math.min(crop, 1 - wf) : (R() - 0.5) * 0.5]);
           }
         }
@@ -5587,10 +6780,56 @@ window.Confluence = { createPanel: window.createPanel };
       c.hsl = R() < P.gx_glhsl ? [0.15 + 0.45 * R(), P.gx_glhslh * (0.5 + R()), P.gx_glhslpx * (0.4 + 0.6 * R())] : [0, 8, 0];
       c.rb = R() < P.gx_glrb ? P.gx_glrbamt : 0;
       c.seed = R() * 97; c.grab = c.in === 6 || c.out === 6;
+      // [gallery] Frame: its shape, what the inside shows, where the colour split lands (drawn last, so the draws above stay as they were)
+      const SH = { rect: 0, circle: 1, pillx: 2, pilly: 3, cross: 4 };
+      c.shape = P.gx_glshape === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]]) : (SH[P.gx_glshape] || 0);
+        {                                                               // [gallery] each shape its own size, in pixels (Jitter's spread kept)
+          const sz = (k, v) => (P[k] == null || isNaN(+P[k]) ? v : +P[k]), X = (v) => v * FSZ[2] / FSZ[0] / 2, Y = (v) => v * FSZ[2] / FSZ[1] / 2;
+          const jx = c.hw / Math.max(1e-4, (P.gx_glw == null ? 0.7 : P.gx_glw) / 2), jy = c.hh / Math.max(1e-4, (P.gx_glh == null ? 0.67 : P.gx_glh) / 2);
+          const n = Math.round(+P.gx_glbarsn || 1), bw = Math.max(1, sz('gx_glbarw', 80)), g = Math.max(0, sz('gx_glbargap', 60)), tot = n * bw + (n - 1) * g;
+          let a = sz('gx_glrw', 960), b = sz('gx_glrh', 600); c.gapr = g / bw; c.armr = 0.34;
+          if (c.shape === 0 && n > 1) { if (P.gx_glbarsdir === 'flat') b = tot; else a = tot; }
+          else if (c.shape === 1) a = b = sz('gx_glcd', 560);
+          else if (c.shape === 2) { a = sz('gx_glpl', 900); b = sz('gx_glpt', 240); }
+          else if (c.shape === 3) { b = sz('gx_glpl', 900); a = sz('gx_glpt', 240); }
+          else if (c.shape === 4) { a = b = sz('gx_glxs', 640); c.armr = Math.min(1, sz('gx_glxa', 200) / Math.max(1, a)); }
+          c.hw = X(a) * jx; c.hh = Y(b) * jy;
+        }
+      c.turn = ((+P.gx_glturn || 0) + (R() - 0.5) * 90 * (+P.gx_glturnrnd || 0)) * Math.PI / 180;
+      const IN = { as: 0, zoom: 1, whole: 2, mirror: 3, flip: 4, tile: 5, away: 6 };
+      c.inside = P.gx_glinside === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1]]) : (IN[P.gx_glinside] || 0);
+      c.away = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
+      const OUT = { as: 0, zoom: 1, mirror: 2, flip: 3, tile: 4, away: 5 };   // [gallery] Outside shows
+      c.outside = P.gx_gloutside === 'mix' ? pick([[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1]]) : (OUT[P.gx_gloutside] || 0);
+      c.oaway = [(R() - 0.5) * 0.7, (R() - 0.5) * 0.5];
+      if (R() < (+P.gx_glnoframe || 0)) { c.hw = 0; c.hh = 0; c.edge = 0; c.slices = []; c.noframe = true; }   // [gallery] No frame
+      const cw = P.gx_glcsplitwhere || 'both';
+      c.cs = cw === 'inside' ? [1, 0] : cw === 'outside' ? [0, 1] : cw === 'swap' ? (altN % 2 ? [1, 0] : [0, 1]) : cw === 'alt' ? (R() < 0.5 ? [1, 0] : [0, 1]) : [1, 1];
+      const WH = (k) => { const v = P[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (altN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };   // [gallery] Where
+      c.wh = ['gx_glhslwhere', 'gx_glwarpwhere', 'gx_glblockswhere', 'gx_glstipwhere', 'gx_glgrainwhere', 'gx_glsmearwhere', 'gx_glrbwhere'].reduce((n, k, i) => n + WH(k) * Math.pow(3, i), 0);
+      const MVF = { cut: 0, slide: 1, land: 2, fly: 3 };                // [gallery] how the frame gets to its place (drawn last: older cuts keep their draws)
+      c.mvk = P.gx_glmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVF[P.gx_glmove] || 0);
+      c.mvs = Math.floor(R() * 4);
       return c;
     }
+    // [gallery] the frame on its way: from the last frame shown (Slide), from bigger (Land) or from off the picture (Fly in), eased over Move time
+    function frEase(k, ov) { if (ov <= 0) return 1 - Math.pow(1 - k, 3); const s = ov * 2.5, q = k - 1; return 1 + (s + 1) * q * q * q + s * q * q; }
+    function frameAt(c, P) {
+      const to = [c.cx, c.cy, c.hw, c.hh, c.turn || 0];
+      const T = Math.max(0.02, +P.gx_glmovet || 0.3), k = (S.clock - (c.t0 || 0)) / T;
+      if (!c.mvk || c.noframe || k >= 1) return to;
+      const e = frEase(Math.max(0, k), +P.gx_glmoveover || 0);
+      let f;
+      if (c.mvk === 1) f = c.from && c.from[2] > 0 ? c.from : [c.cx, c.cy, 0, 0, to[4]];
+      else if (c.mvk === 2) f = [c.cx, c.cy, c.hw * 1.9, c.hh * 1.9, to[4] + 0.35];
+      else { const sd = c.mvs || 0; f = [sd === 0 ? -c.hw - 0.02 : sd === 1 ? 1 + c.hw + 0.02 : c.cx, sd === 2 ? -c.hh - 0.02 : sd === 3 ? 1 + c.hh + 0.02 : c.cy, c.hw, c.hh, to[4]]; }
+      return to.map((v, i) => f[i] + (v - f[i]) * e);
+    }
     function frame(P, rawDt, beats, w, h, PR, paused) {
+        FSZ = [w || 1920, h || 1080, PR || 1];
+        { const bk = P.gx_glbreak == null ? 1 : +P.gx_glbreak; if (bk !== 1) { const Q = Object.create(P); BREAK.forEach(([k, mx]) => { if (P[k] != null) Q[k] = Math.min(Math.max(mx, +P[k]), +P[k] * bk); }); P = Q; } }   // [gallery] Break
       P = gfxMask(P);
+      S.fr = null;                                                      // [gallery] the frame as drawn this frame (Mosaic's Where reads it)
       if (P.gx_glon !== 'on' && !G.active()) { S.idx = null; return null; }   // [gallery] or while a pad, key or burst plays
       const dt = paused ? 0 : Math.min(rawDt, 0.25); S.clock += dt; S.beats = beats;
       const I = S.I = intensity(P, beats), PI = scaled(P, I);
@@ -5621,12 +6860,14 @@ window.Confluence = { createPanel: window.createPanel };
           if (!was && bright(c)) S.lastFlash = S.clock;
         }
         S.cut = c; grab = c.grab; S.force = false; G.cutMade();
+        c.t0 = S.clock; c.from = S.last ? S.last.slice(0, 5) : null;   // [gallery] where its move starts
       }
       if (!S.cut) return null;                                         // [gallery] nothing cut yet
       const c = S.cut, u = S.u, deep = hexRGB(P.gx_gldeep), blue = hexRGB(P.gx_glblue), ice = hexRGB(P.gx_glice), ec = hexRGB(P.gx_gledgecol);
       const safe = P.gx_glsafe === 'on' || reduceMotion;
+      const FR = frameAt(c, P);                                         // [gallery] the frame where it is now
       u.fill(0);
-      u.set([c.cx, c.cy, c.hw, c.hh, c.in, c.out, P.gx_gledge * c.edge, Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
+      u.set([FR[0], FR[1], FR[2], FR[3], c.in, c.out, (P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
         c.b0[0], c.b0[1], c.row, c.where, Math.max(1, P.gx_glcolmin * PR), Math.max(P.gx_glcolmin + 1, P.gx_glcolmax) * PR, c.seed, P.gx_glbarbright,
         ...c.lines, w, h, P.gx_glbox * h, 0, c.shift[0], c.shift[1], c.slices.length, 0,
         deep[0], deep[1], deep[2], P.gx_glcrush, blue[0], blue[1], blue[2], P.gx_glneg, ice[0], ice[1], ice[2], S.clock,
@@ -5634,7 +6875,31 @@ window.Confluence = { createPanel: window.createPanel };
         P.gx_glflick, P.gx_glflickrate, P.gx_glstrobe, safe ? Math.min(P.gx_glstroberate, 3) : P.gx_glstroberate,
         c.warp[0], c.warp[1], c.warp[2], c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR, c.smear[1],
         c.smear[2] * PR, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb, P.gx_glrbbands, P.gx_glrbdither, P.gx_glrbspeed, P.gx_glrbdark, P.gx_glrbon === 'inside' ? 1 : 0, c.wmode || 0]);
-      c.slices.forEach((sl, i) => u.set(sl, (19 + i) * 4));
+      const dX = FR[0] - c.cx, dY = FR[1] - c.cy;                       // [gallery] torn slices travel with the frame
+      c.slices.forEach((sl, i) => u.set(dX || dY ? [sl[0] + (sl[2] >= 4 ? dY : dX), sl[1] + (sl[2] >= 4 ? dY : dX), sl[2], sl[3]] : sl, (19 + i) * 4));
+      const cs = c.cs || [1, 1];                                        // [gallery] Frame: shape, bars, inside, colour split
+      u.set([c.shape || 0, FR[4], c.armr == null ? 0.34 : c.armr, P.gx_glsliceonly === 'only' ? 1 : 0,
+        (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, c.gapr == null ? +P.gx_glbarsgap || 0 : c.gapr, P.gx_glbarsdir === 'flat' ? 1 : 0, cs[0],
+        c.inside || 0, +P.gx_glzoom || 2, ...(c.inside === 6 ? c.away : [0, 0]),
+        cs[1], Math.round(+P.gx_gltiles || 3), c.wh || 0, Math.round(+P.gx_glouttiles || 3),
+        c.outside || 0, +P.gx_gloutzoom || 2, ...(c.outside === 5 ? c.oaway : [0, 0])], 27 * 4);
+        {                                                               // [gallery] bars blinking: which are off this step (one bit each)
+          const bn = (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, amt = +P.gx_glbarblink || 0; let bm = 0;
+          if (bn > 1 && amt > 0) {
+            const st = Math.floor(beats / Math.max(0.0625, +P.gx_glbarblinkr || 1)), way = P.gx_glbarblinkway || 'rnd', sd = (c.seed || 1) % 997;
+            for (let j = 0; j < bn; j++) {
+              let off;
+              if (way === 'chase') { const on = Math.max(1, Math.round((1 - amt) * bn)); off = ((j - st) % bn + bn) % bn >= on; }
+              else if (way === 'alt') off = (j + st) % 2 === 1;
+              else { const x = Math.sin(sd * 12.9898 + j * 78.233 + st * 37.719) * 43758.5453; off = x - Math.floor(x) < amt; }
+              if (off) bm += 1 << j;
+            }
+            if (bm === (1 << bn) - 1) bm -= 1 << (((st % bn) + bn) % bn);   // never all of them off
+          }
+          c.bm = bm; u[128] = bm;
+          u[129] = P.gx_glshowhow === 'fade' ? 0 : Math.max(1, (+P.gx_gldisspx || 6) * PR); u[130] = ((c.seed || 1) * 0.137 + Math.floor(beats * 4) * 0.611) % 97;   // [gallery] Show: blocks, a new scatter each sixteenth
+        }
+      S.fr = S.last = [...FR, c.shape || 0, c.armr == null ? 0.34 : c.armr, (c.shape || 0) === 0 ? Math.round(+P.gx_glbarsn || 1) : 1, c.gapr == null ? +P.gx_glbarsgap || 0 : c.gapr, P.gx_glbarsdir === 'flat' ? 1 : 0, c.bm || 0];
       return { u, grab };
     }
     return { frame, fire() { S.force = true; if (S.restOn) { S.restOn = false; S.lastStep = S.clock; } }, state: S,
@@ -5644,27 +6909,28 @@ window.Confluence = { createPanel: window.createPanel };
   })();
 
   /* ------------------------------------------------ Datamosh (Spectrogram's timing) */
-  const DM = { active: false, t: 0, start: false, epoch: 0, kickN: 0, release: false, held: false };
+  const DM = { s: 1, active: false, t: 0, start: false, epoch: 0, kickN: 0, release: false, held: false };
   function dmStart(epoch, held) { DM.active = true; DM.t = 0; DM.start = true; DM.epoch = epoch; DM.held = !!held; DM.release = false; }
-  function dmTrigger(byHand) {
+  function dmTrigger(byHand, sg) {
     if (!byHand && P.gx_dmon !== 'on') return;
+    DM.s = sg == null ? 1 : sg;                                  // [gallery] as strong as the hit that started it
     if (G.replaying()) return;                                   // in a render of a take, moshes come from the take
     const epoch = Math.random() * 100, held = !!byHand && Object.keys(G.presses).some((k) => G.presses[k].feat === 'mosh');
     dmStart(epoch, held);
     if (RND && RND.recording) RND.note('gl:mosh', { epoch, held });
   }
-  function dmKick() { if (P.gx_dmon !== 'on' || P.gx_dmwhen !== 'kick') return; DM.kickN++; if (DM.kickN % Math.max(1, Math.round(P.gx_dmevery)) === 0) dmTrigger(); }
-  function glitchKick() {                                         // what a kick does: a burst of cuts, and maybe a mosh
+  function dmKick(sg) { if (P.gx_dmon !== 'on' || P.gx_dmwhen !== 'kick') return; DM.kickN++; if (DM.kickN % Math.max(1, Math.round(P.gx_dmevery)) === 0) dmTrigger(false, sg); }
+  function glitchKick(sg) {                                         // what a kick does: a burst of cuts, and maybe a mosh
     Glitch.kick(P);
     const per = 1 / Math.min(Math.max(+P.gx_glrate || 11, 0.5), 60);
     G.until = Math.max(G.until, G.now() + (Math.max(1, Math.round(+P.gx_glkickn || 3)) + 1 + (+P.gx_glkicktail || 0) * 8) * per * 1000);
-    dmKick();
-    if (GRID) { GS.kAge = 0; gridKick(); }
+    dmKick(sg);
+    if (GRID) { GS.kAge = 0; GS.kS = sg == null ? 1 : sg; gridKick(); }
   }
 
   /* ------------------------------------------------ from Spectrogram: the grid repeater */
   let GRID = false;
-  const GS = { kAge: 99 };                                         // the grid's clocks, and the age of the last kick
+  const GS = { kAge: 99, kS: 1 };                                         // the grid's clocks, and the age of the last kick
   const GR = { tg: null, seed: 3.7 };
   function gridReshuffle() { GR.seed = Math.random() * 97; }
   function gridKick() { if (P.gx_gron !== 'on') return; if (P.gx_grwhen === 'kick') { GR.kickN++; if (GR.kickN % Math.max(1, Math.round(P.gx_grevery)) === 0 && Math.random() < P.gx_grchance) gridIn(); } if (P.gx_grshuffle === 'on') gridReshuffle(); if (P.gx_grbmode === 'kick') gridBreathNew(); }
@@ -5700,7 +6966,7 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function gridClocks(dt) {                                       // as Spectrogram's, on a steady clock
     GS.kAge += dt;
-    const eL = GS.kAge < 0.03 ? GS.kAge / 0.03 : Math.exp(-(GS.kAge - 0.03) / 0.35);   // the kick surge
+    const eL = (GS.kAge < 0.03 ? GS.kAge / 0.03 : Math.exp(-(GS.kAge - 0.03) / 0.35)) * (GS.kS == null ? 1 : GS.kS);   // the kick surge, as strong as its hit
     GS.grT = (GS.grT || 0) + dt * P.gx_grspeed * (1 + P.gx_grkick * eL) * 3;
     GS.grWT = (GS.grWT || 0) + dt * P.gx_grwspeed * (P.gx_grwkick > 0 ? 1 + P.gx_grwkick * eL : 1);
     const sck = dt * P.gx_grscspeed * (1 + P.gx_grsckick * eL);
@@ -5708,6 +6974,15 @@ window.Confluence = { createPanel: window.createPanel };
     if (P.gx_grscroll === 'cols' || P.gx_grscroll === 'both') GS.grSC = (GS.grSC || 0) + sck * 0.7;
     GS.grBT = (GS.grBT || 0) + dt * P.gx_grbrate;
     GS.grSW = (GS.grSW || 0) + dt * P.gx_grswspeed * (1 + P.gx_grswkick * eL);
+    GS.slX = ((GS.slX || 0) + dt * (+P.gx_slslide || 0) * 0.4 * (1 + P.gx_grkick * eL)) % 1000;   // [gallery] Slices › Slide, picture widths a second at 100%
+    GS.slT = (GS.slT || 0) + dt * (+P.gx_sltravel || 0) * 0.25 * (1 + P.gx_grkick * eL);   // [gallery] Slices › Travel, picture widths a second at 100% (the fastest row)
+  }
+  // [gallery] the chain's Grid (Always, or on lit steps) eases in over In and out over Out, as a hit does
+  function gridHold(dt) {
+    if (P.gx_grwhen !== 'hold') { GR.henv = 0; return; }
+    const tin = Math.max(0.001, P.gx_grin), tout = Math.max(0.001, P.gx_grout2);
+    GR.henv = GR.want ? Math.min(1, (GR.henv || 0) + dt / tin) : Math.max(0, (GR.henv || 0) - dt / tout);
+    GR.env = Math.max(GR.env, GR.henv);
   }
   function gridPass(eg, src, out) {                        // [gallery] this layer's textures
     const gl = eg.gl, w = eg.w, h = eg.h;
@@ -5753,9 +7028,10 @@ window.Confluence = { createPanel: window.createPanel };
     gl.uniform4f(p.u.S0, Math.round(P.gx_sln), P.gx_slvar, GR.seed, P.gx_slshare);
     gl.uniform4f(p.u.S1, Math.round(P.gx_slrows), P.gx_slrowvar, P.gx_slsides, P.gx_sldrift);
     gl.uniform4f(p.u.S2, P.gx_sldx, P.gx_sldy, P.gx_slsq, P.gx_slsqspread);
-    gl.uniform4f(p.u.S3, P.gx_slsmear, { side: 0, up: 1, mixed: 2 }[P.gx_sldir] || 0, P.gx_slblur, P.gx_sllines);
-    gl.uniform4f(p.u.S4, P.gx_slalpha, P.gx_slsoft, Math.round(P.gx_slblocks), GS.grT || 0);
-    gl.uniform4f(p.u.S5, mixA, u, 0, 0);
+    gl.uniform4f(p.u.S3, P.gx_slsmear, { side: 0, up: 1, mixed: 2 }[P.gx_sldir] || 0, P.gx_slblur, 0);   // [gallery] Lines removed (2026-12-05)
+    gl.uniform4f(p.u.S4, P.gx_slalpha, P.gx_slsoft, 0, GS.grT || 0);
+    gl.uniform4f(p.u.S5, mixA, u, tr === 'grow' ? 1 : tr === 'unfold' ? 0 : 2, tr === 'fade' || tr === 'cut' ? 1 : e);
+    gl.uniform4f(p.u.S6, GS.slX || 0, { own: 0, rows: 1, same: 2 }[P.gx_slslideway] || 0, GS.slT || 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return out;
   }
@@ -5791,8 +7067,276 @@ window.Confluence = { createPanel: window.createPanel };
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud'), tkb: prog(FS_TKB, 'tkb'), tkm: prog(FS_TKM, 'tkm'), lay: prog(FS_LAY, 'lay'), gwpre: prog(FS_GWPRE, 'gwpre'), gwdown: prog(FS_GWDOWN, 'gwdown'), gwup: prog(FS_GWUP, 'gwup'), gwmix: prog(FS_GWMIX, 'gwmix'), sd: prog(FS_SD, 'sd'), ggo: prog(FS_GGO, 'ggo') } };
   }
+  // [gallery] the tracker's boxes laid into the picture (its canvas comes in premultiplied), so the layers after it glitch them too
+  const FS_HUD = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p); o=vec4(texture(uA,p).rgb*(1.-b.a)+b.rgb,1.); }';
+  // [gallery] Tracker › Outside the boxes: the picture blurred (and darkened) everywhere but the tracker's boxes
+  const FS_TKB = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes, uDir;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec3 c=vec3(0.); float s=0.; for(int i=-6;i<=6;i++){ float f=float(i)/6.; float w=exp(-2.*f*f); c+=w*texture(uTex,p+uDir*float(i)).rgb; s+=w; } o=vec4(c/s,1.); }';
+  const FS_TKM = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform vec4 uBox[64];\nuniform int uN;\nuniform vec4 uK;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes, y=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); float m=0.; for(int k=0;k<64;k++){ if(k>=uN) break; vec4 b=uBox[k]; vec2 d=abs(y-b.xy)-b.zw; float sd=length(max(d,0.))+min(max(d.x,d.y),0.); m=max(m,1.-smoothstep(0.,uK.x,sd)); } vec3 sharp=texture(uA,p).rgb, soft=texture(uB,p).rgb; soft=uK.y<0.?soft*(1.+uK.y):soft+(1.-soft)*uK.y; o=vec4(mix(soft,sharp,m),1.); }';
+  /* [gallery] Rainbow and Colour flip as layers of their own (2026-12-07): over the whole picture, on their own Plays, no cut needed.
+     uA: look (0 rainbow, 1 crushed dark, 2 negative, 3 blue, 4 black, 5 white), amount, time, seed; uB: bands, dither, drift, into the darks;
+     uC/uD/uE: the Colour group's deep / blue / ice (and crush, negative); uF.x: flip block size in px (0 = the whole picture at once) */
+  const FS_LAY = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes;\nuniform vec4 uA, uB, uC, uD, uE, uF;\nout vec4 o;\n' +
+    'float hh(vec2 p){ vec3 p3=fract(vec3(p.x,p.y,p.x)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\n' +
+    'float lum(vec3 c){ return dot(c,vec3(0.2126,0.7152,0.0722)); }\n' +
+    'vec3 hsv(float h){ return clamp(abs(fract(h+vec3(0.,2./3.,1./3.))*6.-3.)-1.,0.,1.); }\n' +
+    'void main(){ vec2 uv=gl_FragCoord.xy/uRes, px=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); vec3 c=clamp(texture(uTex,uv).rgb,0.,1.); float l=lum(c), m=uA.x; vec3 r;\n' +
+    '  if(m<0.5){ float dth=(sin(px.x*1.7+px.y*0.9)*0.5+hh(floor(px/vec2(3.,1.))+floor(uA.z*20.))-0.5)*uB.y;\n' +
+    '    vec3 rc=hsv(l*uB.x+dth*0.35+uA.z*uB.z*0.1)*(0.3+0.95*l); rc=mix(rc,vec3(1.),smoothstep(0.82,1.,l));\n' +
+    '    float dk=uB.w; o=vec4(mix(c,rc,clamp(uA.y,0.,1.)*smoothstep(0.08*(1.-dk),0.35*(1.-0.8*dk)+0.01,l)),1.); return; }\n' +
+    '  if(m<1.5){ float k=smoothstep(0.18+0.5*uC.w,1.,l); r=c*k*0.9+uC.rgb*0.12; }\n' +
+    '  else if(m<2.5){ float n=1.-clamp(l*(1.4+uD.w),0.,1.); r=vec3(n)*mix(vec3(1.),uE.rgb,0.18); }\n' +
+    '  else if(m<3.5) r=mix(uD.rgb*0.82,uE.rgb,smoothstep(0.08,0.85,l))*(0.85+0.15*smoothstep(0.,0.2,l));\n' +
+    '  else if(m<4.5) r=uC.rgb*0.18;\n' +
+    '  else r=vec3(0.97,0.975,1.)-vec3(l*0.35);\n' +
+    '  float k=uA.y; if(uF.x>0.5) k=step(hh(floor(gl_FragCoord.xy/uF.x)+vec2(uA.w*7.13,uA.w*3.17)),uA.y);\n' +
+    '  o=vec4(mix(c,clamp(r,0.,1.),k),1.); }';
+  const LAY = { rainbow: 0, flip: 0, glow: 0, disp: 0, gg: 0, look: 1, seed: 0, rk: null };
+  const LAYERS = ['lrb', 'lflip', 'ldisp', 'ltype', 'lgg', 'lglow'];  // [gallery] Rainbow, Colour flip, Self displacement and Glow as layers of their own, always in the stack (like Datamosh, Grid)
+  const LAYK = { lrb: 'rainbow', lflip: 'flip', ldisp: 'disp', ltype: 'type', lgg: 'gg', lglow: 'glow' };
+  /* [gallery] Grid lines (2026-12-08): a graphic grid over the picture, like a drawing's guides. Drawn with the 2D canvas (lines, dotted
+     lines, dots or crosses at the crossings, a frame, ticks and numbers along the edges) into GG.cv, then laid over the picture (FS_GGO:
+     over, or Invert = the difference, so it shows on any colour). Full picture or inset by a margin. Moves: it drifts (Drift, Direction),
+     and on each of its hits (its steps or hits in Rhythm; Always or without the chain: each beat) the cell size can jump and the
+     style or inset/full can switch. GG.n counts the hits (chainTick), GG.seen the last one acted on. */
+  const FS_GGO = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform float uM, uO;\nout vec4 o;\n' +
+    'void main(){ vec2 p=gl_FragCoord.xy/uRes; vec3 a=texture(uA,p).rgb; vec4 b=texture(uB,p)*uO; vec3 c=b.a>0.?b.rgb/b.a:vec3(0.);\n' +
+    '  o=vec4(uM<0.5?a*(1.-b.a)+b.rgb:mix(a,abs(a-c),b.a),1.); }';
+  const GG = { n: 0, seen: -1, hc: 0, mult: 1, style: null, st0: null, area: null, ar0: null, ox: 0, oy: 0, t: null, cv: null };
+  const GG_STYLES = ['lines', 'dotted', 'dots', 'crosses'];
+  function ggDraw(w, h, PR) {
+    const cv = GG.cv || (GG.cv = document.createElement('canvas'));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const g = cv.getContext('2d'), sw = P.gx_ggswitch || 'off';
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
+    if (!CHAIN) GG.n = Math.floor(panel && panel.beats ? panel.beats() : performance.now() / 500);
+    if (P.gx_ggstyle !== GG.st0) { GG.st0 = P.gx_ggstyle; GG.style = GG.st0; }        // a choice made in the panel always wins
+    if (P.gx_ggarea !== GG.ar0) { GG.ar0 = P.gx_ggarea; GG.area = GG.ar0; }
+    if (GG.n !== GG.seen) {                                                            // a hit: the size jumps, the look switches
+      const ev = Math.max(1, +P.gx_ggevery || 1), ch = P.gx_ggchance == null ? 1 : +P.gx_ggchance;   // Changes: every Nth hit, at a chance
+      if (GG.seen !== -1 && ++GG.hc % ev === 0 && Math.random() < ch) {
+        const j = gwv('gx_ggjump', 0); GG.mult = j > 0 ? Math.max(0.25, 1 - 0.5 * j + Math.random() * 1.5 * j) : 1;
+        if (sw === 'style' || sw === 'both') { const o = GG_STYLES.filter((x) => x !== GG.style); GG.style = o[Math.floor(Math.random() * o.length)]; }
+        if (sw === 'area' || sw === 'both') GG.area = GG.area === 'inset' ? 'full' : 'inset';
+      }
+      GG.seen = GG.n;
+    }
+    if (!(gwv('gx_ggjump', 0) > 0)) GG.mult = 1;
+    const style = sw === 'style' || sw === 'both' ? GG.style : P.gx_ggstyle || 'lines', area = sw === 'area' || sw === 'both' ? GG.area : P.gx_ggarea || 'full';
+    const now = performance.now() / 1000, dt = GG.t == null || isPaused() ? 0 : Math.min(0.1, now - GG.t); GG.t = now;
+    const sp = gwv('gx_ggdrift', 0) * PR, an = gwv('gx_ggdir', 0) * Math.PI / 180;
+    GG.ox += Math.cos(an) * sp * dt; GG.oy += Math.sin(an) * sp * dt;
+    const ins = area === 'inset' ? gwv('gx_gginset', 48) * PR : 0, ax = ins, ay = ins, aw = w - 2 * ins, ah = h - 2 * ins;
+    if (aw < 4 || ah < 4) return cv;
+    const cs = Math.max(4, gwv('gx_ggsize', 80) * PR * GG.mult);
+    let cx = cs, cy = cs;
+    if (P.gx_ggfit === 'fit') { cx = aw / Math.max(1, Math.round(aw / cs)); cy = ah / Math.max(1, Math.round(ah / cs)); }
+    const md = (a, n) => ((a % n) + n) % n, bx = ax + md(aw, cx) / 2, by = ay + md(ah, cy) / 2;   // the grid centred in its area
+    const x0 = ax + md(bx - ax + GG.ox, cx), y0 = ay + md(by - ay + GG.oy, cy), xs = [], ys = [];
+    for (let x = x0; x <= ax + aw + 0.5; x += cx) xs.push(x);
+    for (let y = y0; y <= ay + ah + 0.5; y += cy) ys.push(y);
+    const col = P.gx_ggcol || '#ffffff', lw = Math.max(0.5, gwv('gx_gglw', 1) * PR), mk = Math.max(0.5, gwv('gx_ggdot', 2.5) * PR);
+    g.globalAlpha = Math.max(0, Math.min(1, gwv('gx_ggop', 0.6) * LAY.gg));
+    g.strokeStyle = g.fillStyle = col; g.lineWidth = lw; g.lineCap = 'butt';
+    g.save(); g.beginPath(); g.rect(ax, ay, aw, ah); g.clip();
+    if (style === 'lines' || style === 'dotted') {
+      if (style === 'dotted') { g.setLineDash([0.01, gwv('gx_gggap', 6) * PR + lw]); g.lineCap = 'round'; }
+      g.beginPath();
+      xs.forEach((x) => { g.moveTo(x, ay); g.lineTo(x, ay + ah); });
+      ys.forEach((y) => { g.moveTo(ax, y); g.lineTo(ax + aw, y); });
+      g.stroke(); g.setLineDash([]); g.lineCap = 'butt';
+    } else if (style === 'dots') {
+      g.beginPath();
+      xs.forEach((x) => ys.forEach((y) => { g.moveTo(x + mk, y); g.arc(x, y, mk, 0, 6.2832); }));
+      g.fill();
+    } else {
+      const a = mk * 2.5; g.beginPath();
+      xs.forEach((x) => ys.forEach((y) => { g.moveTo(x - a, y); g.lineTo(x + a, y); g.moveTo(x, y - a); g.lineTo(x, y + a); }));
+      g.stroke();
+    }
+    g.restore();
+    if (P.gx_ggframe === 'on') { const f = Math.max(lw, 1); g.lineWidth = f; g.strokeRect(ax + f / 2, ay + f / 2, aw - f, ah - f); g.lineWidth = lw; }
+    const tk = P.gx_ggticks || 'none';
+    if (tk !== 'none') {                                     // ticks and numbers along the edges: outside an inset grid, inside a full one
+      const tl = 6 * PR, out = ins > 0 ? -1 : 1, fs = gwv('gx_ggnum', 10) * PR;
+      const ix = (x) => Math.round((x - bx - GG.ox) / cx), iy = (y) => Math.round((y - by - GG.oy) / cy), lab = (k) => String(((k % 100) + 100) % 100).padStart(2, '0');
+      if (tk === 'ticks' || tk === 'both') {
+        g.beginPath();
+        xs.forEach((x) => { g.moveTo(x, ay); g.lineTo(x, ay + out * tl); g.moveTo(x, ay + ah); g.lineTo(x, ay + ah - out * tl); });
+        ys.forEach((y) => { g.moveTo(ax, y); g.lineTo(ax + out * tl, y); g.moveTo(ax + aw, y); g.lineTo(ax + aw - out * tl, y); });
+        g.stroke();
+      }
+      if (tk === 'numbers' || tk === 'both') {
+        g.font = Math.round(fs) + 'px Menlo, Monaco, "Courier New", monospace';
+        const gap = (tk === 'both' ? tl : 0) + 3 * PR;
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        xs.forEach((x) => { if (x > ax + fs && x < ax + aw - fs) g.fillText(lab(ix(x)), x, ay + out * (gap + fs * 0.6)); });
+        g.textAlign = out < 0 ? 'right' : 'left';
+        ys.forEach((y) => { if (y > ay + fs && y < ay + ah - fs) g.fillText(lab(iy(y)), ax + out * gap, y); });
+      }
+    }
+    g.globalAlpha = 1;
+    return cv;
+  }
+  function ggPass(src, to, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h, cv = ggDraw(w, h, PR);
+    if (!e.ggT) { e.ggT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, e.ggT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+    gl.bindTexture(gl.TEXTURE_2D, e.ggT);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    pass(e, e.P.ggo, to, w, h, (T, u) => { T('uA', src); T('uB', e.ggT); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uM, P.gx_ggblend === 'invert' ? 1 : 0); gl.uniform1f(u.uO, 1); });
+  }
+  /* [gallery] Type layer (2026-12-09): Word Field's words (kit/words.js) on a see-through canvas, laid into the picture at its place in
+     the Layers order (first, under everything, until moved: so Datamosh, Grid and Glitch work on the words too). Its settings are Word
+     Field's, renamed gx_ty_<key>; its hits (TY.n: lit steps / hits, or each beat when Always) bring a new look every gx_tyevery hits. */
+  const TY = { eng: null, cv: null, n: 0, seen: -1, hc: 0, t: 0, def: null };
+  const tyGet = (k) => { const v = P['gx_ty_' + k]; return v === undefined ? (TY.def || {})[k] : v; };
+  function tyDraw(w, h, PR) {
+    const WD = C.words; if (!WD) return null;
+    const cv = TY.cv || (TY.cv = D.createElement('canvas'));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; if (TY.eng) TY.eng.resized(); }
+    if (!TY.eng) {
+      TY.eng = WD.engine({ canvas: cv, get: tyGet, set: (k, v) => panel.set('gx_ty_' + k, v), beats: () => (panel.beats ? panel.beats() : performance.now() / 500),
+        inset: () => 0, clear: () => P.gx_tybg !== 'page' });
+      TY.eng.dpr(PR); TY.eng.ready = true; TY.eng.cut(false); TY.seen = TY.n;
+    }
+    TY.eng.dpr(PR);
+    if (!CHAIN) TY.n = Math.floor(panel && panel.beats ? panel.beats() : performance.now() / 500);
+    if (TY.n !== TY.seen) { if (++TY.hc % Math.max(1, +P.gx_tyevery || 4) === 0) TY.eng.cut(false); TY.seen = TY.n; }
+    const now = performance.now(), dt = TY.t ? Math.min(0.1, (now - TY.t) / 1000) : 0; TY.t = now;
+    TY.eng.step(panel.beats ? panel.beats() : now / 500, dt, isPaused(), false);
+    return cv;
+  }
+  function tyPass(src, to, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h, cv = tyDraw(w, h, PR);
+    if (!cv) { if (to) blit(src, to); return; }
+    if (!e.tyT) { e.tyT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, e.tyT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+    gl.bindTexture(gl.TEXTURE_2D, e.tyT);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const op = Math.max(0, Math.min(1, (P.gx_tyop == null ? 1 : +P.gx_tyop) * LAY.type));
+    pass(e, e.P.ggo, to, w, h, (T, u) => { T('uA', src); T('uB', e.tyT); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uM, P.gx_tyblend === 'invert' ? 1 : 0); gl.uniform1f(u.uO, op); });
+  }
+  /* [gallery] Self displacement (2026-12-08): the picture pushes itself around by its own brightness.
+     Brightness: each pixel is taken from a spot moved along Direction by how bright it is round there (Scale), bright one way, dark the other;
+     Twist turns the direction with the brightness. Melt: the last frame drawn, pushed a little along Direction (brighter parts faster) and
+     laid over the new one (Trail), so it runs and drips. Glass: moved along the slope of the brightness, like looking through ribbed glass.
+     Fringe splits red and blue along the move. uA: mode, amount px, direction rad, scale px; uB: -, twist, trail, fringe. */
+  const FS_SD = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex, uPrev;\nuniform vec2 uRes;\nuniform vec4 uA, uB;\nout vec4 o;\n' +
+    'float L(sampler2D t, vec2 p){ return dot(texture(t,p).rgb,vec3(0.2126,0.7152,0.0722)); }\n' +
+    'float Ls(sampler2D t, vec2 p, vec2 s){ return (L(t,p)*2.+L(t,p+vec2(s.x,0.))+L(t,p-vec2(s.x,0.))+L(t,p+vec2(0.,s.y))+L(t,p-vec2(0.,s.y)))/6.; }\n' +
+    'vec3 fr(sampler2D t, vec2 p, vec2 d, float f){ return vec3(texture(t,p-d*(1.+f)).r,texture(t,p-d).g,texture(t,p-d*(1.-f)).b); }\n' +
+    'vec2 dv(float a){ return vec2(cos(a),-sin(a)); }\n' +
+    'void main(){ vec2 uv=gl_FragCoord.xy/uRes, px=1./uRes, s=px*max(uA.w,1.); float m=uA.x;\n' +
+    '  if(m<0.5){ float l=Ls(uTex,uv,s); vec2 d=dv(uA.z+uB.y*6.2832*l)*(l-0.5)*2.*uA.y*px; o=vec4(fr(uTex,uv,d,uB.w),1.); return; }\n' +
+    '  if(m<1.5){ float l=Ls(uPrev,uv,s); vec2 d=dv(uA.z+uB.y*6.2832*l)*(0.15+l)*uA.y*0.06*px; o=vec4(mix(texture(uTex,uv).rgb,fr(uPrev,uv,d,uB.w),uB.z),1.); return; }\n' +
+    '  vec2 g=vec2(Ls(uTex,uv+vec2(s.x,0.),s)-Ls(uTex,uv-vec2(s.x,0.),s),Ls(uTex,uv+vec2(0.,s.y),s)-Ls(uTex,uv-vec2(0.,s.y),s));\n' +
+    '  o=vec4(fr(uTex,uv,g*uA.y*2.*px,uB.w),1.); }';
+  /* [gallery] Mosaic › Outlines: a line grid lives on after its cut, until it has drawn, held and gone (Hold: until a new grid comes) */
+  const mzBeats = () => (panel && panel.beats ? panel.beats() : performance.now() / 500);
+  function mzLinesLive() {
+    const c = typeof MZ !== 'undefined' && MZ.c; if (!c || !c.ln || !c.mos) return false;
+    if (P.gx_mzlook !== 'lines' || P[gfxKey('mosaic')] === 'off') return false;
+    if (CHAIN) { const s = cst(); if (s.off.includes('glitch')) return false; } else if (P.gx_glon !== 'on') return false;
+    return c.ln.after === 'hold' || mzBeats() - c.ln.b0 < c.ln.life;
+  }
+  let sdUsed = false;
+  function sdPass(src, PR) {               // into its own pair of textures (Melt reads the one it drew last frame); returns what it drew
+    const e = eng, gl = e.gl, w = e.w, h = e.h;
+    if (!e.sdA || e.sdA.w !== w || e.sdA.h !== h) { ['sdA', 'sdB'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } }); e.sdA = tex(gl, w, h); e.sdB = tex(gl, w, h); e.sdLive = false; }
+    const m = { melt: 1, glass: 2 }[P.gx_sdmode] || 0, to = e.sdA, prev = e.sdB;
+    if (m === 1 && !e.sdLive) blit(src, prev);
+    const dir = (gwv('gx_sddir', 90) + performance.now() / 1000 * gwv('gx_sdspeed', 0)) * Math.PI / 180;
+    pass(e, e.P.sd, to, w, h, (T, u) => { T('uTex', src); T('uPrev', prev); gl.uniform2f(u.uRes, w, h);
+      gl.uniform4f(u.uA, m, gwv('gx_sdamt', 24) * PR * LAY.disp, dir, gwv('gx_sdscale', 6) * PR);
+      gl.uniform4f(u.uB, 0, gwv('gx_sdtwist', 0), Math.min(0.995, gwv('gx_sdfeed', 0.9)), gwv('gx_sdfringe', 0)); });
+    e.sdA = prev; e.sdB = to; sdUsed = true;
+    return to;
+  }
+  /* [gallery] Glow (2026-12-08): a bloom over the picture as it is at its place in the stack (on top of everything until moved).
+     The parts brighter than Threshold (a soft knee of Softness) are taken at half size, halved six more times (dual Kawase, weighted
+     against single bright pixels), then added back up, each size weighted round the Radius; the sum is added to the picture,
+     times Amount and Tint. Half-float textures where the browser can draw into them. */
+  const GW_N = 7, GW_HEAD = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes, uPx;\nuniform vec4 uK;\nout vec4 o;\n';
+  const FS_GWPRE = GW_HEAD + 'vec3 thr(vec3 c){ float b=max(c.r,max(c.g,c.b)); float s=clamp(b-uK.x+uK.y,0.,2.*uK.y); s=s*s/(4.*uK.y+1e-4); return c*max(s,b-uK.x)/max(b,1e-4); }\n' +
+    'vec3 tap(vec2 p, float k, inout float n){ vec3 c=thr(texture(uTex,p).rgb); float w=k/(1.+max(c.r,max(c.g,c.b))); n+=w; return c*w; }\n' +
+    'void main(){ vec2 p=gl_FragCoord.xy/uRes, h=uPx; float n=0.; vec3 s=tap(p,4.,n)+tap(p-h,1.,n)+tap(p+h,1.,n)+tap(p+vec2(h.x,-h.y),1.,n)+tap(p+vec2(-h.x,h.y),1.,n); o=vec4(s/n,1.); }';
+  const FS_GWDOWN = GW_HEAD + 'void main(){ vec2 p=gl_FragCoord.xy/uRes, h=uPx; o=vec4((texture(uTex,p).rgb*4.+texture(uTex,p-h).rgb+texture(uTex,p+h).rgb+texture(uTex,p+vec2(h.x,-h.y)).rgb+texture(uTex,p+vec2(-h.x,h.y)).rgb)/8.,1.); }';
+  const GW_UP = 'vec3 up(vec2 p, vec2 h){ return (texture(uTex,p+vec2(-2.*h.x,0.)).rgb+texture(uTex,p+vec2(2.*h.x,0.)).rgb+texture(uTex,p+vec2(0.,-2.*h.y)).rgb+texture(uTex,p+vec2(0.,2.*h.y)).rgb+' +
+    '2.*(texture(uTex,p+h).rgb+texture(uTex,p-h).rgb+texture(uTex,p+vec2(h.x,-h.y)).rgb+texture(uTex,p+vec2(-h.x,h.y)).rgb))/12.; }\n';
+  // uK.x: this size's weight, uK.y: 1 to add the smaller sizes' sum (0 for the smallest)
+  const FS_GWUP = GW_HEAD + 'uniform sampler2D uB;\n' + GW_UP + 'void main(){ vec2 p=gl_FragCoord.xy/uRes; o=vec4(up(p,uPx*0.5)*uK.y+texture(uB,p).rgb*uK.x,1.); }';
+  // uTex: the glow (half size), uB: the picture; uK.x amount, uC: tint
+  const FS_GWMIX = GW_HEAD + 'uniform sampler2D uB;\nuniform vec3 uC;\n' + GW_UP + 'void main(){ vec2 p=gl_FragCoord.xy/uRes; o=vec4(texture(uB,p).rgb+up(p,uPx*0.5)*uC*uK.x,1.); }';
+  function gwAlloc(e) {                    // the glow's sizes, made the first time it draws (and again when the picture's size changes)
+    const gl = e.gl;
+    if (e.gw) e.gw.d.concat(e.gw.u).forEach((t) => { gl.deleteFramebuffer(t.fb); gl.deleteTexture(t); });
+    if (e.gwF == null) e.gwF = !!gl.getExtension('EXT_color_buffer_float');
+    const mk = (w, h) => {
+      if (e.gwF) {
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        t.fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) { t.w = w; t.h = h; return t; }
+        gl.deleteFramebuffer(t.fb); gl.deleteTexture(t); e.gwF = false;
+      }
+      return tex(gl, w, h);
+    };
+    const d = [], u = [];
+    for (let i = 0; i < GW_N; i++) { const w = Math.max(1, Math.ceil(e.w / Math.pow(2, i + 1))), h = Math.max(1, Math.ceil(e.h / Math.pow(2, i + 1))); d.push(mk(w, h)); u.push(mk(w, h)); }
+    e.gw = { d, u, w: e.w, h: e.h };
+  }
+  const gwv = (k, d) => { const v = +P[k]; return isFinite(v) && P[k] !== '' && P[k] != null ? v : d; };
+  function gwPass(src, to, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h;
+    if (!e.gw || e.gw.w !== w || e.gw.h !== h) gwAlloc(e);
+    const D2 = e.gw.d, U2 = e.gw.u, thr = gwv('gx_gwthr', 0.75), knee = Math.max(0.002, gwv('gx_gwknee', 0.5) * 0.5);
+    const R = Math.max(1, gwv('gx_gwrad', 24) * PR), c = Math.log2(R) - 1;            // the size whose blur is about the Radius
+    let wsum = 0; const wt = D2.map((_, i) => { const x = Math.exp(-0.5 * (i - c) * (i - c)); wsum += x; return x; });
+    pass(e, e.P.gwpre, D2[0], D2[0].w, D2[0].h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, D2[0].w, D2[0].h); gl.uniform2f(u.uPx, 1 / w, 1 / h); gl.uniform4f(u.uK, thr, knee, 0, 0); });
+    for (let i = 1; i < GW_N; i++) { const a = D2[i - 1], b = D2[i];
+      pass(e, e.P.gwdown, b, b.w, b.h, (T, u) => { T('uTex', a); gl.uniform2f(u.uRes, b.w, b.h); gl.uniform2f(u.uPx, 1 / a.w, 1 / a.h); }); }
+    for (let i = GW_N - 1; i >= 0; i--) { const a = i === GW_N - 1 ? D2[i] : U2[i + 1], b = U2[i], k = wt[i] / wsum;
+      pass(e, e.P.gwup, b, b.w, b.h, (T, u) => { T('uTex', a); T('uB', D2[i]); gl.uniform2f(u.uRes, b.w, b.h); gl.uniform2f(u.uPx, 1 / a.w, 1 / a.h); gl.uniform4f(u.uK, k, i === GW_N - 1 ? 0 : 1, 0, 0); }); }
+    const tint = hexRGB(P.gx_gwtint || '#ffffff'), amt = gwv('gx_gwamt', 0.5) * LAY.glow;
+    pass(e, e.P.gwmix, to, w, h, (T, u) => { T('uTex', U2[0]); T('uB', src); gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uPx, 1 / U2[0].w, 1 / U2[0].h); gl.uniform4f(u.uK, amt, 0, 0, 0); gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); });
+  }
+  function layPass(src, to, id, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h, deep = hexRGB(P.gx_gldeep), blue = hexRGB(P.gx_glblue), ice = hexRGB(P.gx_glice);
+    id = LAYK[id] || id;
+    pass(e, e.P.lay, to, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h);
+      gl.uniform4f(u.uA, id === 'rainbow' ? 0 : LAY.look, id === 'rainbow' ? LAY.rainbow * (+P.gx_glrbamt || DEFV.gx_glrbamt || 0.8) : LAY.flip, performance.now() / 1000, LAY.seed);
+      gl.uniform4f(u.uB, +P.gx_glrbbands || 3, +P.gx_glrbdither || 0, +P.gx_glrbspeed || 0, +P.gx_glrbdark || 0);
+      gl.uniform4f(u.uC, deep[0], deep[1], deep[2], +P.gx_glcrush || 0); gl.uniform4f(u.uD, blue[0], blue[1], blue[2], +P.gx_glneg || 0); gl.uniform4f(u.uE, ice[0], ice[1], ice[2], 1);
+      gl.uniform4f(u.uF, LAY.flip >= 0.999 ? 0 : Math.max(8, Math.round(Math.min(w, h) / 6)), 0, 0, 0); });
+  }
+  const TKB = new Float32Array(256);
+  function tkBlurPass(src, to, TB, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h, R = TB.px * PR;
+    let bl = src;
+    if (R > 0.5) {                         // blurred small: half size, or a quarter for big blurs, then 13 taps each way
+      const down = (a, b) => pass(e, e.P.copy, b, b.w, b.h, (T, u) => { T('uTex', a); gl.uniform2f(u.uRes, b.w, b.h); });
+      const q = R >= 12, s = q ? 4 : 2; down(src, e.h1);
+      let a = e.h1, b = e.h2;
+      if (q) { down(e.h1, e.q1); a = e.q1; b = e.q2; }
+      const r = R / s / 6;
+      pass(e, e.P.tkb, b, b.w, b.h, (T, u) => { T('uTex', a); gl.uniform2f(u.uRes, b.w, b.h); gl.uniform2f(u.uDir, r / a.w, 0); });
+      pass(e, e.P.tkb, a, a.w, a.h, (T, u) => { T('uTex', b); gl.uniform2f(u.uRes, a.w, a.h); gl.uniform2f(u.uDir, 0, r / b.h); });
+      bl = a;
+    }
+    const n = Math.min(64, TB.boxes.length); TKB.fill(0);
+    for (let i = 0; i < n; i++) { const b = TB.boxes[i]; TKB.set([b[0], b[1], b[2] * TB.win, b[3] * TB.win], i * 4); }
+    pass(e, e.P.tkm, to, w, h, (T, u) => { T('uA', src); T('uB', bl); gl.uniform2f(u.uRes, w, h); gl.uniform4fv(u.uBox, TKB); gl.uniform1i(u.uN, n); gl.uniform4f(u.uK, Math.max(0.5, TB.soft * PR), TB.light, 0, 0); });
+  }
+  let HUD = null;                          // the tracker's own canvas (the kit's, or one a page hands over: Spectrogram's)
+  const hudCanvas = () => { if (!HUD || !HUD.isConnected) HUD = Array.prototype.find.call(D.querySelectorAll('canvas'), (c) => c.__tk) || (HUD && HUD.isConnected ? HUD : null); return HUD; };
+  function hudShow(on) { const h = hudCanvas(); if (h && h.__gxHid !== !on) { h.__gxHid = !on; h.style.visibility = on ? '' : 'hidden'; } }
   function tex(gl, w, h, nearest) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -5805,9 +7349,10 @@ window.Confluence = { createPanel: window.createPanel };
   }
   function alloc(e, w, h, B) {
     const gl = e.gl;
-    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'gtx', 'mzo', 'lc', 'lp', 'fl'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
+    ['cur', 'prev', 'mA', 'mB', 'disp', 'hold', 'grd', 'gtx', 'mzo', 'lc', 'lp', 'fl', 'h1', 'h2', 'q1', 'q2'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } });
     const bw = Math.ceil(w / B), bh = Math.ceil(h / B);
     e.cur = tex(gl, w, h); e.prev = tex(gl, w, h); e.mA = tex(gl, w, h, true); e.mB = tex(gl, w, h, true); e.disp = tex(gl, w, h); e.hold = tex(gl, w, h); e.grd = GRID ? tex(gl, w, h) : null; e.gtx = CHAIN ? tex(gl, w, h) : null; e.gtx2 = CHAIN ? tex(gl, w, h) : null; e.mzo = tex(gl, w, h);
+    e.h1 = tex(gl, Math.ceil(w / 2), Math.ceil(h / 2)); e.h2 = tex(gl, e.h1.w, e.h1.h); e.q1 = tex(gl, Math.ceil(w / 4), Math.ceil(h / 4)); e.q2 = tex(gl, e.q1.w, e.q1.h);
     e.lc = tex(gl, bw, bh, true); e.lp = tex(gl, bw, bh, true); e.fl = tex(gl, bw, bh, true);
     e.w = w; e.h = h; e.B = B; e.cv.width = w; e.cv.height = h; e.prevLive = false; holdLive = false;
   }
@@ -5846,7 +7391,7 @@ window.Confluence = { createPanel: window.createPanel };
         });
         [e.mA, e.mB] = [e.mB, e.mA];
         const fade = always ? 0 : Math.max(0.001, P.gx_dmfade) * len;
-        const k = P.gx_dmamt * (always ? 1 : 1 - Math.min(1, Math.max(0, (DM.t - (len - fade)) / fade)));
+        const k = P.gx_dmamt * (always ? 1 : DM.s) * (always ? 1 : 1 - Math.min(1, Math.max(0, (DM.t - (len - fade)) / fade)));
         pass(e, e.P.mix, e.disp, w, h, (T, u) => { T('uA', inp); T('uB', e.mA); gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uK, k * k * (3 - 2 * k)); });
         out = e.disp;
       }
@@ -5879,8 +7424,33 @@ window.Confluence = { createPanel: window.createPanel };
     for (let i = 0; i < MZL * MZL; i++) MZ.lum[i] /= mx;
     MZ.lumAt = (performance.now() / 1000);
   }
+  let mzN = 0;                                                  // [gallery] mosaic cuts so far, for Alternate
+  function mvEase(k, ov) { if (ov <= 0) return 1 - Math.pow(1 - k, 3); const s = ov * 2.5, q = k - 1; return 1 + (s + 1) * q * q * q + s * q * q; }
+  /* [gallery] a negative panel on its way in: m = [how (1 wipes open, 2 lands, 3 flies in), which end, its turn 0-1]; k = 0..1 of its move */
+  function panAt(r, m, k, ov, cw, chh) {
+    if (!m || !m[0] || k >= 1) return r;
+    if (k <= 0) return [0, 0, 0, 0];
+    const e = mvEase(k, ov), [x0, y0, x1, y1] = r, up = (y1 - y0) * chh >= (x1 - x0) * cw;
+    if (m[0] === 1) {
+      if (up) return m[1] > 0 ? [x0, y0, x1, y0 + (y1 - y0) * e] : [x0, y1 - (y1 - y0) * e, x1, y1];
+      return m[1] > 0 ? [x0, y0, x0 + (x1 - x0) * e, y1] : [x1 - (x1 - x0) * e, y0, x1, y1];
+    }
+    if (m[0] === 2) { const s = 1 + (1 - e) * 0.9, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = (x1 - x0) / 2 * s, hy = (y1 - y0) / 2 * s; return [cx - hx, cy - hy, cx + hx, cy + hy]; }
+    const d = (1 - e) * (up ? (m[1] > 0 ? 1.02 - y0 : -y1 - 0.02) : (m[1] > 0 ? 1.02 - x0 : -x1 - 0.02));
+    return up ? [x0, y0 + d, x1, y1 + d] : [x0 + d, y0, x1 + d, y1];
+  }
+  /* [gallery] the network drawn between the panels where they are now (nodes ride their panels; a panel not in yet has none) */
+    function mzNet(c, cur, w, h) {
+      if (!c.nf || !c.link) return { seg: c.seg, nd: c.nd };
+      const on = cur.map((r) => r[2] - r[0] > 1e-5 && r[3] - r[1] > 1e-5), fr = (v) => v - Math.floor(v);
+      const nodes = cur.map((r, i) => [fr(r[0] + (r[2] - r[0]) * c.nf[i][0]) * w, fr(r[1] + (r[3] - r[1]) * c.nf[i][1]) * h]);
+      const seg = [], nd = [];
+      c.link.forEach((l) => { if (!on[l[0]]) return; const a = nodes[l[0]]; if (l[1] < 0) seg.push([a[0], a[1], a[0] + l[2], l[3]]); else if (on[l[1]]) seg.push([a[0], a[1], nodes[l[1]][0], nodes[l[1]][1]]); });
+      if (c.nd.length) nodes.forEach((a, i) => { if (on[i]) nd.push([a[0], a[1], c.ndz, 0]); });
+      return { seg, nd };
+    }
   function mzMake(Q, w, h, px) {
-    const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [] };
+    const R = Math.random, c = { seed: R() * 97, pan: [], seg: [], nd: [], link: [] };
     const C = c.C = Math.max(2, Math.min(48, Math.round(Q.gx_mzcols))), Rw = c.R = Math.max(2, Math.min(48, Math.round(C * h / w)));
     const edges = (arr, n) => {                                  // uneven: some columns are slabs, some slivers
       const ws = []; let s = 0;
@@ -5914,21 +7484,36 @@ window.Confluence = { createPanel: window.createPanel };
       }
     }
     if (c.pan.length > 1 && R() < Q.gx_mznet) {                      // lines between the panels, as the tracking network joins its targets
-      const nodes = c.pan.map((r) => [(r[0] + (r[2] - r[0]) * (0.2 + 0.6 * R())) * w, (r[1] + (r[3] - r[1]) * (0.2 + 0.6 * R())) * h]);
+      const nf = c.nf = c.pan.map(() => [0.2 + 0.6 * R(), 0.2 + 0.6 * R()]), nodes = c.pan.map((r, i) => [(r[0] + (r[2] - r[0]) * nf[i][0]) * w, (r[1] + (r[3] - r[1]) * nf[i][1]) * h]);   // [gallery] where on its panel each node sits
       const seen = new Set(), k = Math.max(1, Math.round(Q.gx_mzlk));
       nodes.forEach((a, ai) => {
         const near = nodes.map((b, bi) => [Math.hypot(a[0] - b[0], a[1] - b[1]), bi]).filter((x) => x[1] !== ai).sort((x, y) => x[0] - y[0]).slice(0, k);
-        near.forEach(([, bi]) => { const key = Math.min(ai, bi) + ':' + Math.max(ai, bi); if (!seen.has(key) && c.seg.length < 40) { seen.add(key); c.seg.push([a[0], a[1], nodes[bi][0], nodes[bi][1]]); } });
+        near.forEach(([, bi]) => { const key = Math.min(ai, bi) + ':' + Math.max(ai, bi); if (!seen.has(key) && c.seg.length < 40) { seen.add(key); c.seg.push([a[0], a[1], nodes[bi][0], nodes[bi][1]]); c.link.push([ai, bi]); } });
       });
-      nodes.forEach((a) => { if (R() < Q.gx_mzoff && c.seg.length < 40) c.seg.push([a[0], a[1], a[0] + (R() - 0.5) * w * 0.35, R() < 0.7 ? -20 : h + 20]); });
-      c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]);
+      nodes.forEach((a, ai) => { if (R() < Q.gx_mzoff && c.seg.length < 40) { const dx = (R() - 0.5) * w * 0.35, ey = R() < 0.7 ? -20 : h + 20; c.seg.push([a[0], a[1], a[0] + dx, ey]); c.link.push([ai, -1, dx, ey]); } });
+      c.nd = nodes.map((a) => [a[0], a[1], 2.2 * px, 0]); c.ndz = 2.2 * px;
     }
+    if (Q.gx_mzlook === 'lines') {                                 // [gallery] Outlines: how it draws and goes, kept with the grid (it outlives its cut)
+        const n = (k, d0) => { const v = +Q[k]; return isFinite(v) && Q[k] !== '' && Q[k] != null ? v : d0; };
+        const L = c.ln = { after: Q.gx_mzlafter || 'erase', draw: n('gx_mzldraw', 1), stag: n('gx_mzlstag', 0.5), hold: n('gx_mzlhold', 1), out: n('gx_mzlout', 1), b0: mzBeats() };
+        L.life = L.stag + L.draw + L.hold + (L.after === 'hold' ? 0 : L.out);
+        c.q = {}; for (const k in Q) if (k.startsWith('gx_mz')) c.q[k] = Q[k];
+      }
+      mzN++;                                                       // [gallery] Where and moves (drawn last: the draws above stay as they were)
+    const WHm = (k) => { const v = Q[k] || 'all'; return v === 'inside' ? 1 : v === 'outside' ? 2 : v === 'swap' ? 2 - (mzN % 2) : v === 'alt' ? (R() < 0.5 ? 1 : 2) : 0; };
+    c.wm = WHm('gx_mzwhere'); c.wp = WHm('gx_mzpanwhere');
+    const MVP = { cut: 0, wipe: 1, land: 2, fly: 3 };
+    const dSign = R() < 0.5 ? -1 : 1, dv = +Q.gx_mzdriftvar || 0;   // [gallery] Panels drift: along its length, picture sizes a second
+      c.dr = c.pan.map((r) => { const up = (r[3] - r[1]) * h >= (r[2] - r[0]) * w, sp = (+Q.gx_mzdrift || 0) * 0.15 * (1 - dv * R()), sg = Q.gx_mzdriftway === 'same' ? dSign : (R() < 0.5 ? -1 : 1); return [sp * sg, up ? 1 : 0]; });
+      c.mv = c.pan.map(() => [Q.gx_mzmove === 'mix' ? 1 + Math.floor(R() * 3) : (MVP[Q.gx_mzmove] || 0), R() < 0.5 ? -1 : 1, R()]);
     return c;
   }
   function mzPass(eg, src, out) {                         // [gallery] this layer's textures
     const gl = eg.gl;
     let Q = gfxMask(P);
-    if (!(Q.gx_mzmos > 0 || Q.gx_mzpan > 0)) { MZ.c = null; MZ.cut = null; return src; }
+    const LL = mzLinesLive(), between = !Glitch.state.cut || !LIVE.glitch;   // [gallery] an outline grid still drawing, holding or going; no cut showing now
+    if (LL && (between || !(Q.gx_mzmos > 0 || Q.gx_mzpan > 0) || mzBeats() - MZ.c.ln.b0 < MZ.c.ln.life - (MZ.c.ln.after === 'hold' ? 0 : MZ.c.ln.out))) Q = Object.assign(Object.create(Q), MZ.c.q, { keep: 1 });   // it goes on as it was made
+    else if (!(Q.gx_mzmos > 0 || Q.gx_mzpan > 0)) { MZ.c = null; MZ.cut = null; return src; }
     const I = Glitch.state.I;                                       // the build opens these in stages, like the other layers
     if (I < 0.9999) { const g = (t) => (I < t - 1e-4 ? 0 : Math.min(1, 0.35 + 0.65 * (I - t) / Math.max(1 - t, 0.01))), Q2 = Object.create(Q); Q2.mzpan = Q.gx_mzpan * g(0.3); Q2.mzmos = Q.gx_mzmos * g(0.6); Q = Q2; }
     const cw = eg.w, chh = eg.h, px = cw / Math.max(1, eg.src.clientWidth || W.innerWidth);
@@ -5936,10 +7521,10 @@ window.Confluence = { createPanel: window.createPanel };
     const mip = () => { if (mipped) return; mipped = true; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); };
     const unmip = () => { if (!mipped) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); };
     const cut = Glitch.state.cut;
-    if (cut !== MZ.cut || !MZ.c) {
+    if ((cut !== MZ.cut && !Q.keep) || !MZ.c) {
       MZ.cut = cut;
       if (Q.gx_mzfollow > 0 && Q.gx_mzpan > 0 && (performance.now() / 1000) - MZ.lumAt > 0.14) { mip(); mzLum(src); }
-      MZ.c = mzMake(Q, cw, chh, px);
+      MZ.c = mzMake(Q, cw, chh, px); MZ.c.t0 = performance.now() / 1000;
     }
     const c = MZ.c;
     if (!c.mos && !c.pan.length) { unmip(); return src; }
@@ -5949,15 +7534,31 @@ window.Confluence = { createPanel: window.createPanel };
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src); gl.uniform1i(pr.u.uTex, 0);
     gl.uniform2f(pr.u.uRes, cw, chh);
     gl.uniform1fv(pr.u.uGX, MZ.gx); gl.uniform1fv(pr.u.uGY, MZ.gy);
-    gl.uniform4f(pr.u.uA, c.C, c.R, c.seed, Q.gx_mzfollow);
+    gl.uniform4f(pr.u.uA, c.C, c.R, c.seed, c.ln ? 0 : Q.gx_mzfollow);   // [gallery] outlines keep their layout: not read from the moving picture
+      const ln = c.ln, lw = Math.max(1, (+Q.gx_mzlw || 1) * px);
+      gl.uniform4f(pr.u.uO, ln ? 1 : 0, ln ? mzBeats() - ln.b0 : 0, ln ? Math.max(0.01, ln.draw) : 1, ln ? ln.stag : 0);
+      gl.uniform4f(pr.u.uO2, ln ? { erase: 0, hold: 1, fade: 2 }[ln.after] || 0 : 0, ln ? ln.hold : 0, ln ? Math.max(0.01, ln.out) : 1, lw);
+      gl.uniform4f(pr.u.uO3, Q.gx_mzlop == null ? 0.9 : +Q.gx_mzlop, 0, 0, 0);
     gl.uniform4f(pr.u.uM, c.mos ? 1 : 0, Q.gx_mzcover, Q.gx_mzsub, Q.gx_mzdepth);
     gl.uniform4f(pr.u.uM2, Q.gx_mzsplit, Q.gx_mzsubdir === 'vertical' ? 1 : Q.gx_mzsubdir === 'horizontal' ? 2 : 0, Q.gx_mzout, Q.gx_mzlift);
-    gl.uniform4f(pr.u.uP, c.pan.length, Q.gx_mzneg, Q.gx_mzdim, Q.gx_mzgrid);
-    MZ.pan.fill(0); c.pan.forEach((r, i) => MZ.pan.set(r, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
-    MZ.seg.fill(0); c.seg.forEach((r, i) => MZ.seg.set(r, i * 4)); gl.uniform4fv(pr.u.uSeg, MZ.seg);
-    MZ.nd.fill(0); c.nd.forEach((r, i) => MZ.nd.set(r, i * 4)); gl.uniform4fv(pr.u.uNd, MZ.nd);
-    gl.uniform4f(pr.u.uN, c.seg.length, Math.max(1, (P.tk_linkw == null ? 1 : P.tk_linkw) * px), P.tk_linkop == null ? 0.75 : P.tk_linkop, P.tk_dash === 'dashed' ? 1 : P.tk_dash === 'dotted' ? 2 : 0);   // [gallery] the Tracker tab's lines
-    gl.uniform4f(pr.u.uN2, c.nd.length, 0, 0, 0);
+    gl.uniform4f(pr.u.uP, between ? 0 : c.pan.length, Q.gx_mzneg, Q.gx_mzdim, Q.gx_mzgrid);   // [gallery] between cuts only the outlines stay
+    MZ.pan.fill(0);                                              // [gallery] panels move in, one after another with Stagger
+    const mT = Math.max(0.02, +Q.gx_mzmovet || 0.35), mAge = performance.now() / 1000 - (c.t0 || 0), mSt = +Q.gx_mzstagger || 0;
+    const cur = c.pan.map((r, i) => {                            // [gallery] its move in, then its drift (round and round the picture)
+      const k = (mAge - mSt * mT * 2 * (c.mv && c.mv[i] ? c.mv[i][2] : 0)) / mT, q = panAt(r, c.mv && c.mv[i], k, +Q.gx_mzmoveover || 0, cw, chh).slice(), d = c.dr && c.dr[i];
+      if (d && d[0] && q[2] > q[0]) { const a = d[1] ? 1 : 0; let o = d[0] * mAge; q[a] += o; q[a + 2] += o; if (k >= 1) { o = Math.floor(q[a]); q[a] -= o; q[a + 2] -= o; } }
+      return q;
+    });
+    cur.forEach((q, i) => MZ.pan.set(q, i * 4)); gl.uniform4fv(pr.u.uPan, MZ.pan);
+    const net = mzNet(c, cur, cw, chh);
+    const F = Glitch.state.fr;                                   // [gallery] Where: the glitch frame as drawn
+    gl.uniform4fv(pr.u.uF, F ? [F[0], F[1], F[2], F[3], F[5], F[4], F[6], 0, F[7], F[8], F[9], F[10] || 0] : new Float32Array(12));
+    gl.uniform4f(pr.u.uW, between && !F ? 0 : c.wm || 0, c.wp || 0, c.dr && c.dr.some((d) => d[0]) ? 1 : 0, 0);
+    MZ.seg.fill(0); net.seg.forEach((r, i) => MZ.seg.set(r, i * 4)); gl.uniform4fv(pr.u.uSeg, MZ.seg);
+    MZ.nd.fill(0); net.nd.forEach((r, i) => MZ.nd.set(r, i * 4)); gl.uniform4fv(pr.u.uNd, MZ.nd);
+    if (between) { net.seg = []; net.nd = []; }
+      gl.uniform4f(pr.u.uN, net.seg.length, Math.max(1, (P.tk_linkw == null ? 1 : P.tk_linkw) * px), P.tk_linkop == null ? 0.75 : P.tk_linkop, P.tk_dash === 'dashed' ? 1 : P.tk_dash === 'dotted' ? 2 : 0);   // [gallery] the Tracker tab's lines
+    gl.uniform4f(pr.u.uN2, net.nd.length, 0, 0, 0);
     gl.uniform3fv(pr.u.uTc, hexRGB(P.tk_col || '#ffffff')); gl.uniform3fv(pr.u.uIce, hexRGB(P.gx_glice));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     unmip();
@@ -5990,9 +7591,12 @@ window.Confluence = { createPanel: window.createPanel };
     const beats = panel.beats ? panel.beats() : t / 500;
     const GQ = Glitch.frame(P, rawDt, beats, src0.width, src0.height, PR, paused);
     let GRon = false;
-    if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
+    if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); gridHold(dt); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
     LIVE.mosh = DM.active; LIVE.grid = GRon; LIVE.glitch = !!GQ;
-    if (!GQ && !DM.active && !GRon) { if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; } return; }
+    const TB = C.tracker && C.tracker.blur ? C.tracker.blur() : null;   // [gallery] Tracker › Outside the boxes
+    if (!CHAIN) { LAY.glow = P.gx_gwon === 'on' ? 1 : 0; LAY.disp = P.gx_sdon === 'on' ? 1 : 0; LAY.gg = P.gx_ggon === 'on' ? 1 : 0; LAY.type = P.gx_tyon === 'on' ? 1 : 0; }   // [gallery] Glow, Self displacement: without the chain, their own switches
+    const LAYon = (CHAIN && (LAY.rainbow > 0 || LAY.flip > 0)) || LAY.glow > 0 || LAY.disp > 0 || LAY.gg > 0 || LAY.type > 0;
+    if (!GQ && !DM.active && !GRon && !TB && !LAYon && !mzLinesLive()) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; eng.sdLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
     const gl = eng.gl, B = +P.gx_dmblock || 16;
@@ -6002,18 +7606,59 @@ window.Confluence = { createPanel: window.createPanel };
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src0);
     // [gallery] the effects in the chain's order (Spectrogram's: mosh, grid, glitch); the last one draws straight to the screen
-    const order = CHAIN ? chainOrder() : CHAIN_DEF.filter((x) => GRID || x !== 'grid');
+    let order = CHAIN ? chainOrder() : ['ltype'].concat(CHAIN_DEF.filter((x) => GRID || x !== 'grid'));   // [gallery] without the chain, Type goes under everything
+    // [gallery] the Tracker layer: laid into the picture only when a layer after it draws this frame; else its canvas stays on top
+    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'lrb' ? LAY.rainbow > 0 : x === 'lflip' ? LAY.flip > 0 : x === 'lglow' ? LAY.glow > 0 : x === 'ldisp' ? LAY.disp > 0 : x === 'lgg' ? LAY.gg > 0 : x === 'ltype' ? LAY.type > 0 : x === 'glitch' ? !!GQ || mzLinesLive() : !!GQ);
+    const under = tki >= 0 && !!hudCanvas() && order.slice(tki + 1).some(act);
+    if (tki >= 0) order = order.slice(0, tki).concat(TB ? ['tkblur'] : [], under ? ['tracker'] : [], order.slice(tki + 1));   // the blur goes where the Tracker sits, under its boxes
+    else if (TB) order = order.concat(['tkblur']);
+    if (!CHAIN) order = order.concat(['ldisp', 'lgg', 'lglow']);                        // [gallery] without the chain, Self displacement then Glow are drawn last
+    hudShow(!under);
     const solo = order.filter((x) => x.startsWith('fx:')).map((x) => x.slice(3)), nextT = (x) => (x === eng.gtx ? eng.gtx2 : eng.gtx);
-    let src = eng.cur, drawn = false;
+    let src = eng.cur, drawn = false; sdUsed = false;
     order.forEach((fx, i) => {
       const last = i === order.length - 1;
       if (fx === 'mosh') src = dmPass(paused ? 0 : rawDt, src);
-      else if (fx === 'grid') { if (GRon) src = P.gx_grstyle === 'slices' ? slicesPass(eng, src, eng.grd) : gridPass(eng, src, eng.grd); }
+      else if (fx === 'tkblur') { const to = last ? null : nextT(src); tkBlurPass(src, to, TB, PR); if (to) src = to; else drawn = true; }
+      else if (fx === 'tracker') {
+        const hc = hudCanvas(), to = nextT(src);
+        if (!eng.hud) { eng.hud = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, eng.hud); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+        gl.bindTexture(gl.TEXTURE_2D, eng.hud);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, hc);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        const s0 = src; pass(eng, eng.P.over, to, w, h, (T, u) => { T('uA', s0); T('uB', eng.hud); gl.uniform2f(u.uRes, w, h); });
+        src = to;
+      }
+      else if (fx === 'grid') { if (GRon) { if (P.gx_grstyle === 'slices') src = slicesPass(eng, src, eng.grd); else {
+        const p0 = P; P = Object.create(p0); P.gx_grrot = 0; P.gx_grwrot = 0; P.gx_grrand = 0;   // [gallery] rotation and random motion are gone from the grid
+        try { src = gridPass(eng, src, eng.grd); } finally { P = p0; } } } }
       else if (fx === 'glitch' && GQ) {
         src = mzPass(eng, src, eng.mzo);                                       // mosaic, negative panels and their network, before the cut tears the picture
         if (GQ.grab || !holdLive) { blit(src, eng.hold); holdLive = true; }      // a frame to hold for the cut
         const to = last || !eng.gtx ? null : nextT(src), s0 = src, U = solo.length ? soloU(GQ.u, solo, null) : GQ.u;
         pass(eng, eng.P.glitch, to, w, h, (T, u) => { T('t0', s0); T('t1', eng.hold); gl.uniform2f(u.uRes, w, h); gl.uniform4fv(u.Q, U); });
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'glitch' && mzLinesLive()) {                       // [gallery] no cut now, but the mosaic's outlines are still drawing or going
+        src = mzPass(eng, src, eng.mzo);
+      } else if (fx === 'ldisp') {                                             // [gallery] Self displacement over the picture so far
+        if (!(LAY.disp > 0)) return;
+        src = sdPass(src, PR);
+      } else if (fx === 'ltype') {                                             // [gallery] Type: the words over the picture so far
+        if (!(LAY.type > 0)) return;
+        const to = last || !eng.gtx ? null : nextT(src); tyPass(src, to, PR);
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'lgg') {                                               // [gallery] Grid lines over the picture so far
+        if (!(LAY.gg > 0)) return;
+        const to = last || !eng.gtx ? null : nextT(src); ggPass(src, to, PR);
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'lglow') {                                             // [gallery] Glow: a bloom over the picture so far
+        if (!(LAY.glow > 0)) return;
+        const to = last || !eng.gtx ? null : nextT(src); gwPass(src, to, PR);
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'lrb' || fx === 'lflip') {                            // [gallery] a layer: over the whole picture, cut or no cut
+        const id = fx; if (!(LAY[LAYK[id]] > 0)) return;
+        const to = last ? null : nextT(src); layPass(src, to, id, PR);
         if (to) src = to; else drawn = true;
       } else if (fx.startsWith('fx:') && GQ) {                                 // [gallery] a glitch effect in a box of its own: the same cut, only that effect
         const to = last ? null : nextT(src), s0 = src, U = soloU(GQ.u, solo, fx.slice(3));
@@ -6022,6 +7667,7 @@ window.Confluence = { createPanel: window.createPanel };
       }
     });
     if (!drawn) pass(eng, eng.P.copy, null, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h); });
+    eng.sdLive = sdUsed;
     eng.cv.style.visibility = 'visible';
   }
 
@@ -6043,138 +7689,312 @@ window.Confluence = { createPanel: window.createPanel };
      shown while its steps are lit). What a level means is each effect's own (LV). Pads, keys and kicks still play on top. */
   const NSTEP = 16, LVF = [0, 0.35, 0.65, 1];
   const LV = {   // c: chance = level; one: chance 1 while lit; s: the user's value scaled by the level
-    edge: { s: ['gx_gledge'], h: 'glow' }, letterbox: { s: ['gx_glbox'], h: 'size' }, held: { s: ['gx_glwheld'], h: 'how often' },
-    crush: { s: ['gx_glwcrush', 'gx_glcrush'], h: 'how dark' }, neg: { s: ['gx_glwneg', 'gx_glneg'], h: 'strength' },
-    black: { s: ['gx_glwblack'], h: 'how often' }, blue: { s: ['gx_glwblue'], h: 'how often' }, white: { s: ['gx_glwwhite'], h: 'how often' },
-    outline: { c: ['gx_gloutline'], h: 'how often' },
+    edge: { s: ['gx_gledge'], h: 'glow' }, letterbox: { s: ['gx_glbox'], h: 'size' },
     slices: { one: ['gx_glsplit'], s: ['gx_glslices'], h: 'how many' }, shift: { c: ['gx_glshift'], h: 'how often' },
     strips: { one: ['gx_glhsl'], s: ['gx_glhslpx'], h: 'shift' }, lines: { c: ['gx_glhlines'], h: 'how often' },
-    bars: { one: ['gx_glstretch'], s: ['gx_glbandw'], h: 'width' },   // the bands over the picture (not the Bars treatment, which fills a side)
+    bars: { one: ['gx_glstretch'], s: ['gx_glbandw'], h: 'width' },   // the bands over the picture (not the Bars look, which fills a side)
     warp: { one: ['gx_glwarp'], s: ['gx_glwarpamt'], h: 'depth' }, smear: { one: ['gx_glsmear'], s: ['gx_glsmearpx'], h: 'length' },
     split: { one: ['gx_glcsplit'], s: ['gx_glcsplitpx'], h: 'distance' }, rainbow: { one: ['gx_glrb'], s: ['gx_glrbamt'], h: 'strength' },
     blocks: { c: ['gx_glblocks'], h: 'how often' }, stipple: { s: ['gx_glstip'], h: 'amount' }, grain: { s: ['gx_glgrain'], h: 'amount' },
     mosaic: { one: ['gx_mzmos'], s: ['gx_mzcover'], h: 'coverage' }, panels: { one: ['gx_mzpan'], s: ['gx_mzpn'], h: 'how many' },
-    pnet: { c: ['gx_mznet'], h: 'how often' },
+    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' }, lrb: { h: 'strength' }, lflip: { h: 'how much is flipped' }, ldisp: { h: 'amount' }, lgg: { h: 'how strong' }, ltype: { h: 'how strong' }, lglow: { h: 'amount' },
     mosh: { s: ['gx_dmamt'], h: 'amount' }, grid: { s: ['gx_gramt'], h: 'mix' },
   };
-  const FAMS = [['Picture', ['mosh', 'grid']], ['Frame', ['edge', 'letterbox', 'held']], ['Colour', ['crush', 'neg', 'black', 'blue', 'white', 'outline']],
-    ['Tear', ['slices', 'shift', 'strips', 'lines']], ['Bars', ['bars']], ['Warp', ['warp', 'smear', 'split']], ['Rainbow', ['rainbow']],
+  /* [gallery] Colour flip: Spectrogram's treatments (each cut picks a look for the inside and the outside of the frame) as one effect.
+     Its looks are chips; when it plays, each cut draws one of the lit looks, with equal odds. Its level: how much of the picture flips. */
+  const FLIP_LOOKS = [['crush', 'Crushed dark', 'gx_glwcrush'], ['neg', 'Negative', 'gx_glwneg'], ['blue', 'Blue', 'gx_glwblue'], ['black', 'Black', 'gx_glwblack'],
+    ['white', 'White', 'gx_glwwhite'], ['held', 'Held frame', 'gx_glwheld'], ['outline', 'Outline only', 'gx_gloutline']];
+  const FLIP_IDS = FLIP_LOOKS.map((x) => x[0]), FLIP_DEF = ['crush', 'neg', 'blue', 'black'];
+  // [gallery] the glitch's effects by family: each family is a tab of its own (its settings), and a row of chips under the Glitch layer
+  const FAMS = [['Frame', ['edge', 'letterbox', 'slices', 'shift']], ['Colour flip', ['flip']],
+    ['Bars', ['bars', 'lines']], ['Warp', ['warp', 'smear', 'split', 'strips']], ['Rainbow', ['rainbow']],
     ['Texture', ['blocks', 'stipple', 'grain']], ['Mosaic', ['mosaic', 'panels', 'pnet']]];
+  const famTab = (fam) => 'cfx-gl-' + fam.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const famOf = (id) => (FAMS.find((f) => f[1].includes(id)) || ['Frame'])[0];
   const GFX_IDS = GFX.map((g) => g[0]);
-  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : (GFX.find((g) => g[0] === id) || [, id])[1]);
-  const CH_DEF = { fx: ['bars', 'rainbow', 'slices'], p: { mosh: '0000000000000000', grid: '0000000033330000', bars: '3000002000003000', rainbow: '0000300000000020', slices: '0010000010001000' }, off: [] };
+  const CHIP_IDS = GFX_IDS.map((x) => (FLIP_IDS.includes(x) ? 'flip' : x)).filter((x, i, a) => a.indexOf(x) === i);   // the effects as chips: the looks are one
+  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'lrb' ? 'Rainbow' : id === 'lflip' ? 'Colour flip' : id === 'lglow' ? 'Glow' : id === 'ldisp' ? 'Self displacement' : id === 'lgg' ? 'Grid lines' : id === 'ltype' ? 'Type' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
+  /* [gallery] how each effect plays: Off, Always (at its level), Steps (its one-bar pattern) or Hits (for a while after each of its hits:
+     a sound hit, one of the page's own events, the beat or the bar). The one rule for Datamosh, Grid and every glitch effect. */
+  const MODES = [['off', 'Off'], ['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']];
+  let HITS = [['beat', 'Beat'], ['bar', 'Bar']];                 // filled in by createPanel: the page's own events and the sound's
+  const defHit = () => (['snd-kick', 'kick', 'beat'].find((e) => HITS.some((h) => h[0] === e)) || 'beat');
+  const CH_DEF = { fx: ['bars', 'rainbow', 'slices'], m: { mosh: 'off', grid: 'steps', bars: 'steps', rainbow: 'steps', slices: 'steps' }, lv: {}, src: {}, draw: FLIP_DEF,
+    p: { mosh: '0000000000000000', grid: '0000000033330000', bars: '3000002000003000', rainbow: '0000300000000020', slices: '0010000010001000' }, off: [] };
   const DEFV = {};                                   // each control's default, for a level when the control itself is at 0
-  let chainSt = null, chainRaw = null, chainStep = -1, chainHits = {}, chainLast = { lit: [], at: -99 };
-  const chainClk = { ph: 0, b: null, t: 0, bs: 0 };       // bs: where the build started (Restart build)
-  function cst() {                                   // the chain's state, read from gx_pat (and kept tidy)
+  let chainSt = null, chainRaw = null, chainOrd = null, chainStep = -1, chainHits = {}, chainQ = null;
+  const chainClk = { ph: 0, b: null, t: 0, bs: 0, bt: null, br: null, rk: null, sig: '' };       // bs: where the build started (Restart build)
+  const pat = (s, id) => { const v = String(s.p[id] || ''); return Array.from({ length: NSTEP }, (_, i) => Math.max(0, Math.min(3, +v[i] || 0))); };
+  const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {}), arr = (a) => (Array.isArray(a) ? a : []);
+  function cst() {                                   // the chain's state, read from gx_pat (and kept tidy; older states brought up to date)
     const raw = P.gx_pat;
-    if (raw === chainRaw && chainSt) return chainSt;
+    if (raw === chainRaw && chainSt && chainOrd === P.gx_chain) return chainSt;
     let s = null; try { s = JSON.parse(raw); } catch (e) {}
     if (!s || typeof s !== 'object') s = JSON.parse(JSON.stringify(CH_DEF));
-    s.fx = (Array.isArray(s.fx) ? s.fx : []).filter((x, i, a) => GFX_IDS.includes(x) && a.indexOf(x) === i).sort((a, b) => GFX_IDS.indexOf(a) - GFX_IDS.indexOf(b));
-    s.p = s.p && typeof s.p === 'object' ? s.p : {}; s.off = Array.isArray(s.off) ? s.off : [];
-    s.solo = (Array.isArray(s.solo) ? s.solo : []).filter((x, i, a) => SOLO[x] && s.fx.includes(x) && a.indexOf(x) === i);
-    chainRaw = raw; chainSt = s; return s;
+    s.p = obj(s.p); s.off = arr(s.off); s.lv = obj(s.lv); s.src = obj(s.src); s.was = obj(s.was);
+    const fresh = !s.m || typeof s.m !== 'object'; s.m = obj(s.m);
+    let fx = arr(s.fx).filter((x) => !s.off.includes(x));
+    // the colour treatments were effects of their own: now they are the looks of one Colour flip, its pattern all of theirs
+    const tr = fx.filter((x) => FLIP_IDS.includes(x));
+    if (tr.length) {
+      if (!Array.isArray(s.draw)) s.draw = tr;
+      const p = pat(s, 'flip'); tr.forEach((x) => pat(s, x).forEach((v, i) => { p[i] = Math.max(p[i], v); })); s.p.flip = p.join('');
+      tr.forEach((x) => { delete s.p[x]; if (!s.m.flip && s.m[x]) s.m.flip = s.m[x]; delete s.m[x]; });
+      fx = fx.filter((x) => !FLIP_IDS.includes(x)).concat(['flip']);
+    }
+    s.fx = fx.filter((x, i, a) => CHIP_IDS.includes(x) && a.indexOf(x) === i).sort((a, b) => CHIP_IDS.indexOf(a) - CHIP_IDS.indexOf(b));
+    s.draw = arr(s.draw).filter((x, i, a) => FLIP_IDS.includes(x) && a.indexOf(x) === i);
+    if (fresh) {                                     // before Plays: a layer in the order played its steps; Datamosh and Grid had switches of their own
+      const o = String(P.gx_chain || '').split(',');
+      ['mosh', 'grid'].forEach((st) => { s.m[st] = o.includes(st) && !s.off.includes(st) ? 'steps' : 'off'; });
+      if (s.m.grid === 'off' && P.gx_gron === 'on' && P.gx_grwhen === 'always') s.m.grid = 'always';
+      if (s.m.mosh === 'off' && P.gx_dmon === 'on') s.m.mosh = P.gx_dmwhen === 'always' ? 'always' : P.gx_dmwhen === 'kick' ? 'hits' : 'off';
+      if (P.gx_chain && !o.includes('glitch') && !s.off.includes('glitch')) s.off.push('glitch');
+    }
+    s.fx.forEach((x) => { if (!/^(always|steps|hits)$/.test(s.m[x])) s.m[x] = 'steps'; });
+    // [gallery] a Rainbow or Colour flip that was its own layer (the 'Own layer' step, 2026-12-07) is that layer now
+    arr(s.solo).forEach((x) => { const L = x === 'rainbow' ? 'lrb' : x === 'flip' ? 'lflip' : null; if (!L) return;
+      s.m[L] = s.m[x] || 'steps'; if (s.p[x]) s.p[L] = s.p[x]; if (s.lv[x]) s.lv[L] = s.lv[x]; if (s.src[x]) s.src[L] = s.src[x];
+      s.fx = s.fx.filter((y) => y !== x); s.solo = s.solo.filter((y) => y !== x); });
+    ['mosh', 'grid'].concat(LAYERS).forEach((x) => { if (!/^(off|always|steps|hits)$/.test(s.m[x])) s.m[x] = 'off'; });
+    s.off = s.off.filter((x, i, a) => x === 'glitch' && a.indexOf(x) === i);
+    s.solo = arr(s.solo).filter((x, i, a) => SOLO[x] && s.fx.includes(x) && a.indexOf(x) === i);
+    chainRaw = raw; chainOrd = P.gx_chain; chainSt = s; return s;
   }
-  function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, p: s.p, off: s.off, solo: s.solo || [] })); }
-  function chainOrder() {
-    if (!CHAIN) return CHAIN_DEF.filter((x) => GRID || x !== 'grid');
-    const s = cst(), known = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).concat(s.solo.map((x) => 'fx:' + x));
-    const o = String(P.gx_chain || '').split(',').filter((x, i, a) => known.includes(x) && a.indexOf(x) === i);
+  function cset(s) { chainSt = null; panel.set('gx_pat', JSON.stringify({ fx: s.fx, m: s.m, lv: s.lv, src: s.src, draw: s.draw, p: s.p, off: s.off, solo: s.solo || [], was: s.was || {} })); }
+  const mode = (s, id) => (id === 'mosh' || id === 'grid' || LAYERS.includes(id) ? s.m[id] || 'off' : s.fx.includes(id) ? s.m[id] || 'steps' : 'off');
+  const level = (s, id) => Math.max(1, Math.min(3, Math.round(+s.lv[id] || 2)));
+  const srcOf = (s, id) => (Array.isArray(s.src[id]) ? s.src[id] : [defHit()]);
+  /* [gallery] the layers: Datamosh, Grid, Glitch and the Tracker (when the page has one), and the glitch effects in a box of their own.
+     gx_chain holds their order (all of them; one missing sits at the end). A layer draws whenever it is playing: by its own Plays, or by hand
+     (pads, keys, the page's own moshes); Off only means the layers never start it. The Tracker's switch is the tracker's own. */
+  const STAGES = ['mosh', 'grid', 'glitch'];
+  let TRK = null;                                    // the tracker's on/off key: tk_on (the kit's), trk (Spectrogram's own), or none
+  function chainAll() {
+    const s = cst(), known = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).concat(LAYERS, TRK ? ['tracker'] : []).concat(s.solo.map((x) => 'fx:' + x));
+    const o = String(P.gx_chain || '').split(',').map((x) => (x === 'fx:rainbow' ? 'lrb' : x === 'fx:flip' ? 'lflip' : x)).filter((x, i, a) => known.includes(x) && a.indexOf(x) === i);
+    const LAY2 = LAYERS.filter((x) => x !== 'lglow' && x !== 'lgg' && x !== 'ltype');
+    LAY2.forEach((x) => { if (!o.includes(x)) { const g = Math.max(o.indexOf('glitch'), ...LAY2.map((y) => o.indexOf(y))); o.splice(g < 0 ? o.length : g + 1, 0, x); } });   // [gallery] the layers sit after Glitch until moved
     s.solo.forEach((x) => { if (!o.includes('fx:' + x)) { const g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + x); } });   // a box of its own sits after the Glitch box
+    STAGES.forEach((x) => { if (known.includes(x) && !o.includes(x)) o.push(x); });
+    if (TRK && !o.includes('tracker')) o.push('tracker');
+    if (!o.includes('lgg')) { const gi = o.indexOf('lglow'); o.splice(gi < 0 ? o.length : gi, 0, 'lgg'); }   // [gallery] Grid lines on top too, under Glow
+    if (!o.includes('lglow')) o.push('lglow');           // [gallery] Glow sits on top of everything until moved
+    if (!o.includes('ltype')) o.unshift('ltype');        // [gallery] Type goes under everything until moved: the other layers work on the words
     return o;
   }
-  const pat = (s, id) => { const v = String(s.p[id] || ''); return Array.from({ length: NSTEP }, (_, i) => Math.max(0, Math.min(3, +v[i] || 0))); };
-  const inChain = (s, id) => (id === 'mosh' || id === 'grid' ? chainOrder().includes(id) : s.fx.includes(id) && chainOrder().includes(s.solo.includes(id) ? 'fx:' + id : 'glitch'));
-  const lvl = (s, id, i) => (inChain(s, id) && !s.off.includes(id) ? pat(s, id)[i] : 0);
-  const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
+  function stageOn(st) {                             // how the layer is shown: on (it may play) or off
+    const s = cst();
+    if (st === 'tracker') return !!TRK && P[TRK] === 'on';
+    if (st === 'glitch' || st.startsWith('fx:')) return !s.off.includes('glitch');
+    return mode(s, st) !== 'off';
+  }
+  function chainOrder() {                            // what the overlay goes through: every layer (each draws only while it plays), the Tracker while it is on
+    if (!CHAIN) return CHAIN_DEF.filter((x) => GRID || x !== 'grid');
+    return chainAll().filter((x) => x !== 'tracker' || stageOn(x));
+  }
+  function writeOrder(o) { panel.set('gx_chain', o.join(',')); }
+  // hits: the panel's events (a sound hit, the page's own) as they come, the beat and the bar from the step clock
+  const hitQ = [], hitAt = {}, hitL = {}, hitS = {};               // hitS: how strong the hit was (a sound hit: how loud), 0..1
+  function hitEv(ev, sg) { if (CHAIN && panel && !isPaused() && hitQ.length < 64) hitQ.push([ev, sg == null || !isFinite(sg) ? 1 : Math.max(0, Math.min(1, +sg))]); }
+  const withQ = (fn) => { const p0 = P; if (CHAIN && chainQ) P = chainQ; try { return fn(); } finally { P = p0; } };
   // every frame: the step, the hits, and the values the layer draws with this frame (the panel's own, with the chain's on top)
   function chainTick(P0) {
     const s = cst(), beats = panel.beats ? panel.beats() : performance.now() / 500, t = performance.now() / 1000;
     if (chainClk.b == null) { chainClk.ph = beats * 4 * (+P0.gx_chspeed || 1); chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; chainClk.b = beats; chainClk.t = t; }
     const dt = Math.max(0, Math.min(0.25, t - chainClk.t)), db = Math.max(0, beats - chainClk.b); chainClk.t = t; chainClk.b = beats;
     if (!isPaused()) chainClk.ph += P0.gx_chsync === 'free' ? dt * (+P0.gx_chrate || 6) : db * 4 * (+P0.gx_chspeed || 1);
-    const i = ((Math.floor(chainClk.ph) % NSTEP) + NSTEP) % NSTEP, newStep = i !== chainStep; chainStep = i;
+    const ph = chainClk.ph, abs = Math.floor(ph), i = ((abs % NSTEP) + NSTEP) % NSTEP, newStep = i !== chainStep; chainStep = i;
     const Q = Object.create(P0), set = (k, v) => { Q[k] = v; };
     GFX.forEach(([id, , zero]) => { set(gfxKey(id), 'on'); Object.assign(Q, zero); });
     // Rhythm › Build: over that many patterns the effects come in one by one (in the Glitch box's order) and grow, then it starts again
-    const bl = Math.round(+P0.gx_chbuild || 0), abs = Math.floor(chainClk.ph);
-    let bf = 1; if (bl > 0) { const k = Math.floor((chainClk.ph - chainClk.bs) / NSTEP); bf = ((((k % bl) + bl) % bl) + 1) / bl; }
-    const gate = s.fx.filter((id) => !s.off.includes(id)), nIn = Math.max(1, Math.ceil(bf * gate.length)), grow = 0.4 + 0.6 * bf;
-    // this step's lit effects; a hit lasts A hit lasts steps (an empty step inside that keeps the last hit on screen)
-    const now = [];
-    s.fx.forEach((id) => { const l = lvl(s, id, i); if (l && gate.indexOf(id) < nIn) now.push([id, l]); });
-    if (newStep && now.length) chainLast = { lit: now, at: abs };
-    const lit = now.length ? now : abs < chainLast.at + Math.max(1, Math.round(+P0.gx_chlen || 1)) ? chainLast.lit : [];   // the length applies at once
-    const pads = G.active(), glit = lit.map((x) => x[0]);
+    const bl = Math.round(+P0.gx_chbuild || 0);
+    let bf = 1; if (bl > 0) { const k = Math.floor((ph - chainClk.bs) / NSTEP); bf = ((((k % bl) + bl) % bl) + 1) / bl; }
+    const nIn = Math.max(1, Math.ceil(bf * s.fx.length)), grow = 0.4 + 0.6 * bf, len = Math.max(1, Math.round(+P0.gx_chlen || 1));
+    // this frame's hits: the events since the last frame, and the beat and bar
+    const bt = Math.floor(ph / 4), br = Math.floor(ph / NSTEP);
+    if (chainClk.bt != null && bt !== chainClk.bt) hitQ.push(['beat', 1]);
+    if (chainClk.br != null && br !== chainClk.br) hitQ.push(['bar', 1]);
+    const newBeat = chainClk.bt != null && bt !== chainClk.bt;
+    chainClk.bt = bt; chainClk.br = br;
+    const evs = hitQ.splice(0), fresh = {};
+    ['mosh'].concat(GRID ? ['grid'] : [], LAYERS, s.fx).forEach((id) => {
+      const m = mode(s, id);
+      if (m === 'steps' && newStep) { const l = pat(s, id)[i]; if (l) { hitAt[id] = abs; hitL[id] = l; hitS[id] = 1; fresh[id] = 1; } }
+      if (m === 'hits' && evs.length) { const src = srcOf(s, id), my = evs.filter((e) => src.includes(e[0])); if (my.length) { hitAt[id] = ph; hitL[id] = level(s, id); hitS[id] = Math.max(...my.map((e) => e[1])); fresh[id] = 1; } }
+    });
+    // what plays now, at what level: Always all the time; Steps and Hits for Hit lasts steps after each lit step or hit
+    const liveS = (id) => (mode(s, id) === 'always' ? 1 : hitS[id] == null ? 1 : hitS[id]);   // the strength of what lit it
+    const live = (id) => { const m = mode(s, id); if (m === 'always') return level(s, id); if ((m === 'steps' || m === 'hits') && hitAt[id] != null && ph < hitAt[id] + len && ph >= hitAt[id]) return hitL[id] || 0; return 0; };
+    const gOn = !s.off.includes('glitch'), lit = [];
+    s.fx.forEach((id, k) => { if (!gOn || k >= nIn) return; const l = live(id); if (l) lit.push([id, l]); });
+    // [gallery] Rainbow and Colour flip as their own layers: no cut, their level is how strong (rainbow) or how much flips; a new look on each step or hit
+    LAY.rainbow = 0; LAY.flip = 0; LAY.glow = 0; LAY.disp = 0; LAY.gg = 0; LAY.type = 0;
+    if (fresh.lgg || (mode(s, 'lgg') === 'always' && newBeat)) GG.n++;            // [gallery] Grid lines: its hits
+    if (fresh.ltype || (mode(s, 'ltype') === 'always' && newBeat)) TY.n++;        // [gallery] Type: its hits
+    LAYERS.forEach((L) => {
+      const l = live(L); if (!l) return; const id = LAYK[L];
+      LAY[id] = LVF[l] * grow * liveS(L);
+      if (id === 'flip') {
+        const rr2 = P0.gx_chreroll || 'beat', k2 = rr2 === 'never' ? 0 : Math.floor(ph / (rr2 === 'step' ? 1 : rr2 === 'bar' ? NSTEP : 4));
+        if (fresh.lflip || LAY.rk == null || (mode(s, 'lflip') === 'always' && k2 !== LAY.rk)) {
+          const looks = (s.draw.length ? s.draw : FLIP_DEF).map((x) => ({ crush: 1, neg: 2, blue: 3, black: 4, white: 5 })[x]).filter(Boolean);
+          LAY.look = looks.length ? looks[Math.floor(Math.random() * looks.length)] : 2; LAY.seed = Math.floor(Math.random() * 997);
+        }
+        LAY.rk = k2;
+      }
+    });
+    const pads = G.active();
     if (!pads) lit.forEach(([id, l]) => {
-      const f = LVF[l] * grow, L = LV[id] || {};
+      const f = LVF[l] * grow * liveS(id), L = LV[id] || {};
+      if (id === 'flip') {                             // Colour flip: the lit looks, equal odds; the picture as it is less often as the level grows
+        const looks = s.draw.length ? s.draw : FLIP_DEF, n = looks.filter((x) => x !== 'outline').length;
+        looks.forEach((x) => { const k = FLIP_LOOKS.find((y) => y[0] === x)[2]; set(k, x === 'outline' ? Math.min(1, f / looks.length) : 1); });
+        set('gx_glwsrc', n * 0.5 * (1 - f) / Math.max(f, 0.05));
+        return;
+      }
       (L.one || []).forEach((k) => set(k, 1)); (L.c || []).forEach((k) => set(k, f)); (L.s || []).forEach((k) => set(k, f * def(k)));
     });
-    // pads, keys and bursts: the glitch as it is without the chain (the Effects switches aren't in a chain's panel: their defaults), cutting on the steps
-    if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), P0[gfxKey(id)] || (/^(mosaic|panels|pnet)$/.test(id) ? 'off' : 'on')); Object.keys(zero).forEach((k) => set(k, P0[k])); });
-    set('gx_glhold', 1); set('gx_glfreeze', 'off');           // cuts come only on the steps (Rhythm), never by the Cuts settings
+    // pads, keys and bursts play everything: every glitch effect on, at its own settings (or its default where that is off), cutting on the steps
+    if (pads) GFX.forEach(([id, , zero]) => { set(gfxKey(id), 'on'); Object.keys(zero).forEach((k) => set(k, P0[k] > 0 ? P0[k] : DEFV[k] || 0)); });
+    set('gx_glhold', 1); set('gx_glfreeze', 'off');           // cuts come only from the layers (or pads), never by the Cuts settings
     set('gx_glbuild', 'full');                                 // the levels (and Rhythm › Build) are the intensity
-    set('gx_glon', glit.length || pads ? 'on' : 'off');
-    const ml = lvl(s, 'mosh', i), gl = lvl(s, 'grid', i);
-    set('gx_dmon', inChain(s, 'mosh') ? 'on' : P0.gx_dmon); if (inChain(s, 'mosh')) { set('gx_dmwhen', 'hand'); if (ml) set('gx_dmamt', LVF[ml] * grow * def('gx_dmamt')); }
-    if (gl) { set('gx_gron', 'on'); set('gx_grwhen', 'always'); set('gx_gramt', LVF[gl] * grow * def('gx_gramt')); }
-    if (newStep) {
-      chainHits = {};
-      if ((now.length && !pads) || pads) { const prevP = P; P = Q; Glitch.fire(); P = prevP; now.forEach(([id]) => { chainHits[id] = 1; }); }
-      if (ml && !DM.active) { const prevP = P; P = Q; dmTrigger(); P = prevP; chainHits.mosh = 1; }
-      if (gl) chainHits.grid = 1;
+    set('gx_glon', lit.length || pads ? 'on' : 'off');
+    // a new cut: an effect lit by a step or a hit, the playing set changing, or (Always ones) Rhythm › Always-on changes
+    const sig = lit.map((x) => x.join('')).join(','), rr = P0.gx_chreroll || 'beat';
+    const rk = rr === 'never' ? 0 : Math.floor(ph / (rr === 'step' ? 1 : rr === 'bar' ? NSTEP : 4));
+    const cut = pads ? newStep : lit.length > 0 && (lit.some(([id]) => fresh[id]) || sig !== chainClk.sig || (rk !== chainClk.rk && lit.some(([id]) => mode(s, id) === 'always')));
+    chainClk.sig = sig; chainClk.rk = rk;
+    // Datamosh: Always never clears; Steps and Hits start a mosh, which runs for its own Length. By hand (pads, M) it moshes whatever its Plays says
+    const mm = mode(s, 'mosh');
+    set('gx_dmon', 'on'); set('gx_dmwhen', mm === 'always' ? 'always' : 'hand');
+    if (mm === 'always') hitL.mosh = level(s, 'mosh');
+    if (hitL.mosh) set('gx_dmamt', LVF[hitL.mosh] * grow * def('gx_dmamt'));   // a mosh started by a hit is as strong as the hit (DM.s)
+    // Grid: Always and lit steps hold it in; a hit brings it in and out (its In, Hold and Out)
+    let gl = 0;
+    if (GRID) {
+      const gm = mode(s, 'grid'); gl = live('grid');
+      set('gx_gron', 'on'); set('gx_grwhen', 'hold'); GR.want = (gm === 'always' || gm === 'steps') && gl > 0;
+      if (hitL.grid || gl) chainClk.grA = LVF[gl || hitL.grid] * grow * liveS('grid');
+      if (hitL.grid || gl || GR.env > 0.002) set('gx_gramt', chainClk.grA || 1);   // its Level is its mix (Mix is hidden here); going out at the level it had
     }
+    chainQ = Q;
+    const prevP = P; P = Q;
+    try {
+      if (cut) Glitch.fire();
+      if (fresh.mosh && !DM.active) dmTrigger(false, liveS('mosh'));
+      if (GRID && fresh.grid && mode(s, 'grid') === 'hits' && GR.env <= 0.002) gridIn();
+      // the grid's 'kicks' (Hit surge, Reshuffle on hits, Breathing on hits): its lit steps and hits, or every beat when it plays Always
+      if (GRID && (fresh.grid || (mode(s, 'grid') === 'always' && newStep && abs % 4 === 0))) { GS.kAge = 0; GS.kS = fresh.grid ? liveS('grid') : 1; gridKick(); }   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
+    } finally { P = prevP; }
+    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1; if (LAY.rainbow > 0) hits.lrb = 1; if (LAY.flip > 0) hits.lflip = 1; if (LAY.glow > 0) hits.lglow = 1; if (LAY.disp > 0) hits.ldisp = 1; if (LAY.gg > 0) hits.lgg = 1; if (LAY.type > 0) hits.ltype = 1;
+    chainHits = hits;
     return Q;
   }
 
-  let chainEl = null, chainDrawn = '', chainNow = -1, libOpen = false;
-  function chainSig() { const s = cst(); return chainOrder().join(',') + '|' + JSON.stringify(s) + '|' + libOpen + '|' + saving + '|' + delAsk; }
+  const def = (k) => (P[k] > 0 ? P[k] : DEFV[k] || 0);
+
+  /* [gallery] the chain's three views, drawn with the kit's own pieces (dots and words, the small switch, square steps):
+     Layers (chainEl): the order, and what is in it. Rhythm › Sequencer (seqEl): how each thing in the layers plays.
+     Colour flip › Looks (looksEl): which looks a Colour flip cut picks from. */
+  // [gallery] the Glitch layer folded (its effects hidden), kept for every page
+  const glFold = () => { try { return localStorage.getItem('cfx-glitch-fold') === '1'; } catch (e) { return false; } };
+  let chainEl = null, seqEl = null, looksEl = null, chainDrawn = '', chainNow = -1, chainHitSig = '';
+  const views = () => [chainEl, seqEl, looksEl].filter((v) => v && v.isConnected);
+  function chainSig() { const s = cst(); return chainAll().map((x) => x + (stageOn(x) ? '+' : '-')).join(',') + '|' + JSON.stringify(s) + '|' + saving + '|' + delAsk; }
   function updateChain() {
-    if (!chainEl || !chainEl.isConnected || chainEl.dataset.drag || chainEl.dataset.edit || (saving && D.activeElement && D.activeElement.classList.contains('gx-rname'))) return;
+    const vs = views(); if (!vs.length) return;
+    if (vs.some((v) => v.dataset.drag || v.dataset.edit) || (saving && D.activeElement && D.activeElement.classList.contains('gx-rname'))) return;
     const sig = chainSig();
     if (sig !== chainDrawn) drawChain();
     if (chainStep !== chainNow) {
       chainNow = chainStep;
-      chainEl.querySelectorAll('.gx-st.gx-now').forEach((b) => b.classList.remove('gx-now'));
-      chainEl.querySelectorAll('.gx-st[data-s="' + chainNow + '"]').forEach((b) => b.classList.add('gx-now'));
-      chainEl.querySelectorAll('.gx-leaf').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.id]));
+      vs.forEach((v) => { v.querySelectorAll('.gx-st.gx-now').forEach((b) => b.classList.remove('gx-now')); v.querySelectorAll('.gx-st[data-s="' + chainNow + '"]').forEach((b) => b.classList.add('gx-now')); });
     }
+    const hs = Object.keys(chainHits).join();                  // what plays now, lit
+    if (hs !== chainHitSig) { chainHitSig = hs; vs.forEach((v) => v.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit]))); }
   }
   const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  function leafHtml(s, id, own) {
-    const p = pat(s, id), off = s.off.includes(id);
-    const mv = !SOLO[id] ? '' : own ? '<button type="button" class="gx-b" data-act="unsolo" title="Back into the Glitch box, drawn with the others">Into Glitch</button>'
-      : '<button type="button" class="gx-b" data-act="solo" title="A box of its own, so you can drag it before or after the others">Own box</button>';
-    return '<div class="gx-leaf' + (off ? ' gx-off' : '') + '" data-id="' + id + '">' +
-      '<div class="gx-lh"><span class="gx-name">' + esc2(fxName(id)) + '</span><span class="gx-hint">level: ' + (LV[id] ? LV[id].h : '') + '</span>' +
-      mv + '<button type="button" class="gx-b" data-act="deal" title="Deal a new pattern for ' + esc2(fxName(id)) + '">Deal</button>' +
-      '<button type="button" class="gx-sw" data-act="sw" aria-pressed="' + (off ? 'false' : 'true') + '" aria-label="' + esc2(fxName(id)) + ' on"></button>' +
-      '<button type="button" class="gx-x" data-act="rm" aria-label="Remove ' + esc2(fxName(id)) + '"></button></div>' +
-      '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div></div>';
-  }
-  function drawChain() {
-    const s = cst(), order = chainOrder();
-    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="dealall">Deal all</button><button type="button" class="gx-b" data-act="recipe">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button></div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
-    order.forEach((st) => {
-      h += '<div class="gx-wire"></div>';
-      if (st === 'glitch') {
-        h += '<div class="gx-node gx-group" data-stage="glitch"><div class="gx-ghead"><span class="gx-grip"></span><span class="gx-name">Glitch</span><span class="gx-hint">' +
-          (s.fx.length ? 'drawn in one go, in this order' : 'add effects below') + '</span><button type="button" class="gx-x" data-act="rmstage" aria-label="Remove the glitch"></button></div>' +
-          s.fx.filter((id) => !s.solo.includes(id)).map((id) => leafHtml(s, id)).join('') + '</div>';
-      } else if (st.startsWith('fx:')) h += '<div class="gx-node" data-stage="' + st + '"><span class="gx-grip gx-sgrip"></span>' + leafHtml(s, st.slice(3), true) + '</div>';
-      else h += '<div class="gx-node" data-stage="' + st + '"><span class="gx-grip gx-sgrip"></span>' + leafHtml(s, st) + '</div>';
+  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker', lrb: 'Rainbow', lflip: 'Colour flip', ldisp: 'Self displacement', lgg: 'Grid lines', ltype: 'Type', lglow: 'Glow' };
+  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null, lrb: famTab('Rainbow'), lflip: famTab('Colour flip'), ldisp: 'cfx-gl-disp', lgg: 'cfx-gl-gg', ltype: 'cfx-gl-type', lglow: 'post-glow' };
+  const LV_NAME = ['', 'Low', 'Mid', 'Full'];
+  const stepsHtml = (p) => '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div>';
+  const tabLink = (tab, name, title) => (tab ? '<button type="button" class="gx-name gx-go" data-act="tab" data-tab="' + tab + '" title="' + esc2(title || 'Open the ' + name + ' settings') + '">' + esc2(name) + '</button>' : '<span class="gx-name">' + esc2(name) + '</span>');
+  // the kit's small switch
+  const swHtml = (act, id, on, name) => '<span class="ctl-kcell ctl-ktog gx-tg"><button type="button" class="ctl-knob' + (on ? ' ctl-on' : '') + '" data-act="' + act + '" data-id="' + id + '" role="switch" aria-checked="' + on + '" aria-label="' + esc2(name) + '" title="' + esc2(name) + (on ? ': on' : ': off') + '"></button></span>';
+  // the kit's choice: dots and words, the lit ones coloured. few: on the name's line; many: a list of two columns under it
+  // items: [act, value attribute, name, lit, title]
+  const dotsHtml = (label, id, items, many, multi) => '<div class="ctl-kcell ctl-ksel ctl-kseg2 gx-dots ' + (many ? 'qs-many' : 'qs-few') + '">' + (label ? '<span class="ctl-klbl">' + label + '</span>' : '') +
+    '<div class="ctl-segbox"><div class="ctl-seg" role="' + (multi ? 'group' : 'radiogroup') + '">' + items.map(([act, attr, n, lit, tip]) =>
+      '<button type="button" role="' + (multi ? 'checkbox' : 'radio') + '" data-act="' + act + '" data-id="' + id + '" ' + attr + ' aria-checked="' + !!lit + '"' + (tip ? ' title="' + esc2(tip) + '"' : '') + '>' + esc2(n) + '</button>').join('') + '</div></div></div>';
+  // the kit's slider with steps, for a level
+  const lvHtml = (s, id) => { const v = level(s, id); return '<div class="ctl-kcell ctl-ksteps gx-lv" data-id="' + id + '"><span class="ctl-klbl">Level</span><div class="ctl-stp" role="slider" tabindex="0" aria-label="Level" aria-valuemin="1" aria-valuemax="3" aria-valuenow="' + v + '" title="' + esc2(LV[id] ? 'What a level scales: ' + LV[id].h : 'How strong') + '">' +
+    [1, 2, 3].map((k) => '<b style="--si:' + (k - 1) / 2 + '" class="' + (k <= v ? 'ctl-on' : '') + (k === v ? ' ctl-at' : '') + '"></b>').join('') + '</div><span class="ctl-kval">' + LV_NAME[v] + '</span></div>'; };
+  const MODE_TIP = { always: 'On all the time, at its level', steps: 'Plays its one-bar pattern', hits: 'Comes in on the hits you pick, for Hit lasts steps' };
+
+  // Layers: Picture, the layers in order (drag to move), Screen. Each with its switch; the Glitch layer lists its effects to light
+  function layersHtml() {
+    const s = cst(), all = chainAll(), fold = glFold();
+    let h = '<div class="gx-ctop"><button type="button" class="gx-b" data-act="recipe" title="A few effects and patterns at random, in a new order">New recipe</button><button type="button" class="gx-b" data-act="save">Save recipe</button>' + (recipes().length ? '' : recipesIo()) + '</div>' + recipesHtml() + '<div class="gx-end">Picture</div>';
+    const lastOn = all.filter(stageOn).pop();
+    all.forEach((st) => {
+      const on = stageOn(st), own = st.startsWith('fx:'), id = own ? st.slice(3) : st;
+      h += '<div class="gx-node' + (on ? '' : ' gx-off') + (st === 'glitch' ? ' gx-group' : '') + '" data-stage="' + st + '"><div class="gx-ghead" data-hit="' + id + '"><span class="gx-grip"></span>';
+      if (own) {
+        h += tabLink(famTab(famOf(id)), fxName(id), 'Open the ' + famOf(id) + ' settings') + '<span class="gx-hint">its own layer</span><button type="button" class="gx-b" data-act="unsolo" data-id="' + id + '" title="Back into the Glitch layer, drawn with the others">Into Glitch</button></div></div>';
+        return;
+      }
+      const name = STAGE_NAME[st], tab = st === 'tracker' ? (TRK === 'trk' ? 'track' : 'tracker') : STAGE_TAB[st];
+      const hint = st === 'tracker' ? (!on ? '' : st === lastOn ? 'on top: nothing glitches it' : 'the layers under it glitch it too')
+        : st === 'glitch' ? (fold ? (s.fx.length ? s.fx.map(fxName).join(', ') : 'no effects lit') : !on ? 'off: only pads and keys play it' : s.fx.length ? s.fx.length + (s.fx.length > 1 ? ' effects, drawn in one go' : ' effect') : 'light an effect below')
+        : on ? { always: 'always', steps: 'on its steps', hits: 'on hits' }[mode(s, st)] + (LAYERS.includes(st) ? ', over the whole picture' : '') : LAYERS.includes(st) ? 'over the whole picture, no cut needed' : '';
+      h += tabLink(tab, name) + (st === 'glitch' ? '<button type="button" class="gx-fold" data-act="fold" aria-expanded="' + !fold + '" title="' + (fold ? 'Show the effects' : 'Fold the effects away, to move layers past Glitch more easily') + '"></button>' : '') +
+        '<span class="gx-hint">' + esc2(hint) + '</span>' + swHtml(st === 'mosh' || st === 'grid' || LAYERS.includes(st) ? 'onoff' : 'stage', st, on, name) + '</div>';
+      if (st === 'glitch' && !fold) {
+        h += '<div class="gx-fxlist">' + FAMS.map(([fam, ids]) => {
+          ids = ids.filter((x) => CHIP_IDS.includes(x));
+          return ids.length ? dotsHtml(tabLink(famTab(fam), fam, 'Open the ' + fam + ' settings'), '', ids.map((x) => ['chip', 'data-fx="' + x + '" data-hit="' + x + '"', fxName(x), s.fx.includes(x)]), true, true) : '';
+        }).join('');
+        const can = s.fx.filter((x) => SOLO[x]);
+        if (can.length) h += dotsHtml('<span class="gx-name">Own layer</span>', '', can.map((x) => ['soloT', 'data-fx="' + x + '"', fxName(x), s.solo.includes(x), 'Draw ' + fxName(x) + ' as a layer of its own, to drag it before or after the others']), true, true);
+        h += '</div>';
+      }
+      h += '</div>';
     });
-    h += '<div class="gx-wire"></div><div class="gx-end">Screen</div><button type="button" class="gx-add" data-act="lib" aria-expanded="' + libOpen + '">' + (libOpen ? 'Close' : 'Add effect') + '</button>';
-    if (libOpen) {
-      const have = (id) => inChain(s, id);
-      h += '<div class="gx-lib">' + FAMS.map(([fam, ids]) => {
-        ids = ids.filter((id) => (id !== 'grid' || GRID) && (id === 'mosh' || id === 'grid' || GFX_IDS.includes(id)));
-        return ids.length ? '<div class="gx-fam"><span>' + fam + '</span>' + ids.map((id) => '<button type="button" class="gx-b" data-act="add" data-id="' + id + '"' + (have(id) ? ' disabled' : '') + '>' + esc2(fxName(id)) + '</button>').join('') + '</div>' : '';
-      }).join('') + '</div>';
-    }
-    chainEl.innerHTML = h;
-    chainDrawn = chainSig(); chainNow = -1;
+    return h + '<div class="gx-end">Screen</div>';
+  }
+  // Rhythm › Sequencer: everything that is in the layers, in their order, each with how it plays
+  function seqItems() {
+    const s = cst(), out = [];
+    chainAll().forEach((st) => {
+      if (st === 'mosh' || st === 'grid' || LAYERS.includes(st)) { if (mode(s, st) !== 'off') out.push([st, true]); }
+      else if (st === 'glitch') s.fx.filter((x) => !s.solo.includes(x)).forEach((x) => out.push([x, !s.off.includes('glitch')]));
+      else if (st.startsWith('fx:')) out.push([st.slice(3), !s.off.includes('glitch')]);
+    });
+    return out;
+  }
+  function seqHtml() {
+    const s = cst(), items = seqItems();
+    if (!items.length) return '<div class="gx-empty">Nothing is in the layers yet. Turn on Datamosh or Grid, or light a Glitch effect, in the Layers tab.</div>';
+    let h = '<div class="gx-ctop"><span class="gx-hint">' + items.length + (items.length > 1 ? ' things play' : ' thing plays') + ', in the layers’ order</span><button type="button" class="gx-b" data-act="dealall" title="New patterns for everything on Steps">Deal all</button></div>';
+    items.forEach(([id, on]) => {
+      const m = mode(s, id), name = tabLink(id === 'mosh' ? 'cfx-mosh' : id === 'grid' ? 'cfx-grid' : id === 'lrb' ? famTab('Rainbow') : LAYERS.includes(id) ? STAGE_TAB[id] : famTab(famOf(id)), fxName(id));
+      h += '<div class="gx-leaf' + (on ? '' : ' gx-off') + '" data-id="' + id + '" data-hit="' + id + '">' +
+        dotsHtml(name, id, [['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']].map(([v, n]) => ['mode', 'data-m="' + v + '"', n, m === v, MODE_TIP[v]]), false, false);
+      if (m === 'steps') h += '<div class="gx-patrow">' + stepsHtml(pat(s, id)) + '<button type="button" class="gx-b" data-act="deal" data-id="' + id + '" title="Deal a new pattern">Deal</button></div>';
+      else if (m === 'hits') { const src = srcOf(s, id); h += dotsHtml('On', id, HITS.map(([e, n]) => ['src', 'data-ev="' + esc2(e) + '"', n, src.includes(e)]), true, true) + lvHtml(s, id); }
+      else h += lvHtml(s, id);
+      h += '</div>';
+    });
+    return h;
+  }
+  // Colour flip › Looks
+  const looksHtml = () => { const s = cst(); return dotsHtml('Looks in the draw', 'flip', FLIP_LOOKS.map(([x, n]) => ['look', 'data-look="' + x + '"', n, s.draw.includes(x)]), true, true); };
+  function drawChain() {
+    if (chainEl && chainEl.isConnected) chainEl.innerHTML = layersHtml();
+    if (seqEl && seqEl.isConnected) seqEl.innerHTML = seqHtml();
+    if (looksEl && looksEl.isConnected) looksEl.innerHTML = looksHtml();
+    chainDrawn = chainSig(); chainNow = -1; chainHitSig = '';
   }
   // a new pattern: glitch effects hit here and there (more on the beats), the grid holds runs, a mosh now and then
   function dealPat(id) {
@@ -6190,14 +8010,18 @@ window.Confluence = { createPanel: window.createPanel };
   let RKEYS = [], saving = false, delAsk = -1, delT = 0, rMsg = '', rMsgT = 0;
   const recipes = () => { try { const r = JSON.parse(localStorage.getItem(RKEY) || '[]'); return Array.isArray(r) ? r.filter((x) => x && x.name && x.v) : []; } catch (e) { return []; } };
   const putRecipes = (r) => { try { localStorage.setItem(RKEY, JSON.stringify(r)); } catch (e) { console.warn('Recipes could not be saved', e); } };
+  // Export / Import (and what they just did): under the recipes, or on the top line when there are none yet
+  function recipesIo() {
+    const r = recipes();
+    return '<span class="gx-rio">' + (r.length ? '<button type="button" class="gx-b" data-act="rexport" title="Save every recipe to a file, to keep or to open on another device">Export</button>' : '') +
+      '<button type="button" class="gx-b" data-act="rimport" title="Add the recipes from an exported file (a recipe with the same name is replaced)">Import' + (r.length ? '' : ' recipes') + '</button>' +
+      (rMsg && performance.now() - rMsgT < 4000 ? '<span class="gx-hint">' + esc2(rMsg) + '</span>' : '') + '</span>';
+  }
   function recipesHtml() {
     const r = recipes();
     let h = '';
     if (saving) h += '<div class="gx-save"><input type="text" class="gx-rname" maxlength="40" aria-label="Recipe name" value="' + esc2('Recipe ' + (r.length + 1)) + '"><button type="button" class="gx-b" data-act="savego">Save</button><button type="button" class="gx-b" data-act="savecancel">Cancel</button></div>';
-    const io = '<span class="gx-rio">' + (r.length ? '<button type="button" class="gx-b" data-act="rexport" title="Save every recipe to a file, to keep or to open on another device">Export</button>' : '') +
-      '<button type="button" class="gx-b" data-act="rimport" title="Add the recipes from an exported file (a recipe with the same name is replaced)">Import' + (r.length ? '' : ' recipes') + '</button>' +
-      (rMsg && performance.now() - rMsgT < 4000 ? '<span class="gx-hint">' + esc2(rMsg) + '</span>' : '') + '</span>';
-    if (!r.length) h += '<div class="gx-recipes">' + io + '</div>';
+    const io = recipesIo();
     if (r.length) h += '<div class="gx-recipes"><span class="gx-hint">Recipes</span>' + r.map((x, i) => '<span class="gx-rc"><button type="button" class="gx-b" data-act="load" data-i="' + i + '" title="Load ' + esc2(x.name) + (x.page ? ', saved on ' + esc2(x.page) : '') + '">' + esc2(x.name) + '</button>' +
       (delAsk === i ? '<button type="button" class="gx-b gx-del" data-act="del" data-i="' + i + '">Delete?</button>' : '<button type="button" class="gx-x" data-act="del" data-i="' + i + '" aria-label="Delete ' + esc2(x.name) + '"></button>') + '</span>').join('') + io + '</div>';
     return h;
@@ -6245,55 +8069,89 @@ window.Confluence = { createPanel: window.createPanel };
       if (at >= 0) r[at] = rec; else r.push(rec);
       putRecipes(r); saving = false; drawChain(); return;
     }
-    if (act === 'load' && r[i]) { const v = r[i].v; Object.keys(v).forEach((k) => { if (k in panel.values && panel.values[k] !== v[k]) panel.set(k, v[k]); }); chainSt = null; chainLast = { lit: [], at: -99 }; drawChain(); return; }
+    if (act === 'load' && r[i]) { const v = r[i].v; Object.keys(v).forEach((k) => { if (k in panel.values && panel.values[k] !== v[k]) panel.set(k, v[k]); }); chainSt = null; Object.keys(hitAt).forEach((k) => { delete hitAt[k]; }); drawChain(); return; }
     if (act === 'del') {
       if (delAsk === +i && performance.now() - delT < 4000) { r.splice(+i, 1); putRecipes(r); delAsk = -1; }
       else { delAsk = +i; delT = performance.now(); setTimeout(() => { if (delAsk === +i) { delAsk = -1; if (chainEl && !chainEl.dataset.edit) drawChain(); } }, 4000); }
       drawChain();
     }
   }
-  function chainAct(act, id, i) {
+  // Datamosh and Grid: on brings back how they last played (Grid: Always the first time; Datamosh: on a hit, or its steps)
+  function onOff(s, id) {
+    if (mode(s, id) !== 'off') { s.was[id] = mode(s, id); s.m[id] = 'off'; return; }
+    if ((id === 'lglow' || id === 'ldisp' || id === 'lgg' || id === 'ltype') && !s.lv[id]) s.lv[id] = 3;  // [gallery] Glow comes in at full: its Amount is what shows
+    const m = s.was[id] || (id === 'grid' || id === 'lglow' || id === 'ldisp' || id === 'lgg' || id === 'ltype' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
+    s.m[id] = m;
+    if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+    if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
+  }
+  function gridToggle() {                            // the bar's Grid switch and B
+    if (!CHAIN) return P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn());
+    const s = JSON.parse(JSON.stringify(cst())); onOff(s, 'grid'); cset(s); drawChain();
+  }
+  function chainAct(act, id, i, btn) {
     if (/^(save|savego|savecancel|load|del|rexport|rimport)$/.test(act)) return recipeAct(act, i);
-    const s = JSON.parse(JSON.stringify(cst())), order = chainOrder();
-    if (act === 'lib') { libOpen = !libOpen; drawChain(); return; }
+    if (act === 'fold') { try { localStorage.setItem('cfx-glitch-fold', glFold() ? '0' : '1'); } catch (e) {} drawChain(); return; }
+    if (act === 'tab') { const t = btn && btn.dataset.tab; if (t) panel.showTab(t); return; }
     if (act === 'restart') { chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; return; }
-    if (act === 'deal') s.p[id] = dealPat(id);
-    else if (act === 'dealall') { order.forEach((st) => { if (st !== 'glitch') s.p[st] = dealPat(st); }); s.fx.forEach((x) => { s.p[x] = dealPat(x); }); }
-    else if (act === 'sw') s.off = s.off.includes(id) ? s.off.filter((x) => x !== id) : s.off.concat([id]);
-    else if (act === 'rm') {
-      if (id === 'mosh' || id === 'grid') panel.set('gx_chain', order.filter((x) => x !== id).join(','));
-      else { s.fx = s.fx.filter((x) => x !== id); s.solo = s.solo.filter((x) => x !== id); panel.set('gx_chain', order.filter((x) => x !== 'fx:' + id).join(',')); }
-    } else if (act === 'rmstage') { panel.set('gx_chain', order.filter((x) => x !== 'glitch').join(',')); s.fx = s.fx.filter((x) => s.solo.includes(x)); }
-    else if (act === 'solo') { s.solo.push(id); const o = order.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); panel.set('gx_chain', o.join(',')); }
-    else if (act === 'unsolo') {
-      s.solo = s.solo.filter((x) => x !== id); let o = order.filter((x) => x !== 'fx:' + id);
-      if (!o.includes('glitch')) o = o.concat(['glitch']);
-      panel.set('gx_chain', o.join(','));
-    }
-    else if (act === 'add') {
-      if (id === 'mosh' || id === 'grid') panel.set('gx_chain', order.concat([id]).join(','));
-      else { s.fx.push(id); if (!order.includes('glitch')) panel.set('gx_chain', order.concat(['glitch']).join(',')); }
-      if (!pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
-    } else if (act === 'recipe') {                       // a few effects from different families, in a new order, with new patterns
-      const fams = FAMS.slice(1).map((f) => f[1].filter((x) => GFX_IDS.includes(x))).sort(() => Math.random() - 0.5);
+    const s = JSON.parse(JSON.stringify(cst())), all = chainAll();
+    if (act === 'stage') {
+      if (id === 'tracker') { if (TRK) panel.set(TRK, P[TRK] === 'on' ? 'off' : 'on'); return; }
+      if (id === 'glitch') s.off = s.off.includes('glitch') ? [] : ['glitch'];
+    } else if (act === 'onoff') onOff(s, id);
+    else if (act === 'soloT') {
+      if (s.solo.includes(id)) { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id)); }
+      else { s.solo.push(id); const o = all.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); writeOrder(o); }
+    } else if (act === 'mode') {
+      const m = btn && btn.dataset.m; if (!m) return;
+      s.m[id] = m;
+      if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+      if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
+    } else if (act === 'lv') s.lv[id] = +btn.dataset.v;
+    else if (act === 'src') { const e = btn.dataset.ev, a = srcOf(s, id).slice(), k = a.indexOf(e); if (k >= 0) a.splice(k, 1); else a.push(e); s.src[id] = a; }
+    else if (act === 'look') { const x = btn.dataset.look, k = s.draw.indexOf(x); if (k >= 0) s.draw.splice(k, 1); else s.draw.push(x); if (!s.draw.length) s.draw = [x]; }
+    else if (act === 'deal') s.p[id] = dealPat(id);
+    else if (act === 'dealall') ['mosh', 'grid'].concat(LAYERS, s.fx).forEach((x) => { if (mode(s, x) === 'steps') s.p[x] = dealPat(x); });
+    else if (act === 'chip') {
+      if (s.fx.includes(id)) { s.fx = s.fx.filter((x) => x !== id); if (s.solo.includes(id)) { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id)); } }
+      else {
+        s.fx.push(id); s.fx.sort((a, b) => CHIP_IDS.indexOf(a) - CHIP_IDS.indexOf(b));
+        if (!s.m[id] || s.m[id] === 'off') s.m[id] = 'steps';
+        if (s.m[id] === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
+        s.off = [];                                    // lighting an effect turns the Glitch layer on
+      }
+    } else if (act === 'solo') { s.solo.push(id); const o = all.slice(), g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + id); writeOrder(o); }
+    else if (act === 'unsolo') { s.solo = s.solo.filter((x) => x !== id); writeOrder(all.filter((x) => x !== 'fx:' + id)); }
+    else if (act === 'recipe') {                       // a few effects from different families, mostly on steps, in a new order
+      const fams = FAMS.map((f) => f[1].filter((x) => CHIP_IDS.includes(x))).filter((f) => f.length).sort(() => Math.random() - 0.5);
       s.fx = fams.slice(0, 2 + Math.floor(Math.random() * 3)).map((f) => f[Math.floor(Math.random() * f.length)]);
-      s.off = []; s.solo = []; s.p = {}; s.fx.forEach((x) => { s.p[x] = dealPat(x); });
-      const st = ['glitch'].concat(Math.random() < 0.5 && GRID ? ['grid'] : []).concat(Math.random() < 0.35 ? ['mosh'] : []).sort(() => Math.random() - 0.5);
-      st.forEach((x) => { if (x !== 'glitch') s.p[x] = dealPat(x); });
-      panel.set('gx_chain', st.join(','));
+      const gw = { m: s.m.lglow, lv: s.lv.lglow, p: s.p.lglow }, sd = { m: s.m.ldisp, lv: s.lv.ldisp, p: s.p.ldisp }, gg = { m: s.m.lgg, lv: s.lv.lgg, p: s.p.lgg }, ty = { m: s.m.ltype, lv: s.lv.ltype, p: s.p.ltype };   // [gallery] Glow is a finish, not part of the recipe's dice: it stays as it was
+      s.off = []; s.solo = []; s.p = {}; s.m = {}; s.lv = {};
+      s.fx.forEach((x) => { s.m[x] = 'steps'; s.p[x] = dealPat(x); });
+      if (Math.random() < 0.4) { const x = s.fx[Math.floor(Math.random() * s.fx.length)]; s.m[x] = 'always'; s.lv[x] = 1; }
+      if (s.fx.includes('flip')) s.draw = FLIP_IDS.filter((x) => x !== 'outline' && Math.random() < 0.55).concat(Math.random() < 0.2 ? ['outline'] : []);
+      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off'; s.m.lrb = 'off'; s.m.lflip = 'off'; if (gw.m) s.m.lglow = gw.m; if (gw.lv) s.lv.lglow = gw.lv; if (gw.p) s.p.lglow = gw.p; if (sd.m) s.m.ldisp = sd.m; if (sd.lv) s.lv.ldisp = sd.lv; if (sd.p) s.p.ldisp = sd.p; if (gg.m) s.m.lgg = gg.m; if (gg.lv) s.lv.lgg = gg.lv; if (gg.p) s.p.lgg = gg.p; if (ty.m) s.m.ltype = ty.m; if (ty.lv) s.lv.ltype = ty.lv; if (ty.p) s.p.ltype = ty.p;
+      ['mosh', 'grid'].forEach((x) => { if (s.m[x] === 'steps') s.p[x] = dealPat(x); });
+      const st = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).sort(() => Math.random() - 0.5);
+      const tk = all.indexOf('tracker');                  // the Tracker keeps its place (on top, or under some of them)
+      if (tk >= 0) st.splice(Math.min(st.length, tk), 0, 'tracker');
+      writeOrder(st);
     }
     cset(s); drawChain();
   }
-  function buildChain(el) {
-    chainEl = el; el.className = 'gx-chain';
-    drawChain();
+  // clicks and step drawing, the same in every view
+  function wire(el) {
     el.addEventListener('click', (e) => {
+      const lv = e.target.closest('.gx-lv .ctl-stp');
+      if (lv) { const r = lv.getBoundingClientRect(), v = 1 + Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))) * 2); chainAct('lv', lv.parentNode.dataset.id, null, { dataset: { v } }); return; }
       const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
       const leaf = b.closest('.gx-leaf');
-      chainAct(b.dataset.act, b.dataset.id || (leaf && leaf.dataset.id), b.dataset.i);
+      chainAct(b.dataset.act, b.dataset.fx || b.dataset.id || (leaf && leaf.dataset.id), b.dataset.i, b);
     });
-    el.addEventListener('keydown', (e) => {                    // the recipe name: Return saves, Escape cancels, other keys stay out of the page's shortcuts
-      if (!e.target.classList.contains('gx-rname')) return;
+    el.addEventListener('keydown', (e) => {
+      const lv = e.target.closest && e.target.closest('.gx-lv .ctl-stp');
+      if (lv) { const d = /Right|Up/.test(e.key) ? 1 : /Left|Down/.test(e.key) ? -1 : 0; if (d) { e.preventDefault(); e.stopPropagation(); const id = lv.parentNode.dataset.id; chainAct('lv', id, null, { dataset: { v: Math.max(1, Math.min(3, level(cst(), id) + d)) } }); const n = el.querySelector('.gx-lv[data-id="' + id + '"] .ctl-stp'); if (n) n.focus(); } return; }
+      if (!e.target.classList.contains('gx-rname')) return;      // the recipe name: Return saves, Escape cancels, other keys stay out of the page's shortcuts
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); recipeAct('savego'); } else if (e.key === 'Escape') { e.preventDefault(); recipeAct('savecancel'); }
     });
@@ -6327,11 +8185,18 @@ window.Confluence = { createPanel: window.createPanel };
       };
       row.addEventListener('pointermove', move); row.addEventListener('pointerup', up); row.addEventListener('pointercancel', up);
     });
-    // stages: drag a box by its grip (or its name) to a new place; a line shows where it lands
+  }
+  function buildSeq(el) { seqEl = el; el.className = 'gx-chain gx-seq'; wire(el); drawChain(); }
+  function buildLooks(el) { looksEl = el; el.className = 'gx-chain gx-looks'; wire(el); drawChain(); }
+  function buildChain(el) {
+    chainEl = el; el.className = 'gx-chain gx-layers';
+    wire(el); drawChain();
+    const flat = () => { const g = el.closest('.ctl-group'); if (!g) return false; g.classList.add('gx-flat', 'ctl-open'); const hd = g.querySelector('.ctl-ghead'); if (hd) hd.setAttribute('aria-expanded', 'true'); return true; };
+    if (!flat()) requestAnimationFrame(flat);
+    // layers: drag one by its grip (or its name line) to a new place; a line shows where it lands
     el.addEventListener('pointerdown', (e) => {
       const node = e.target.closest('.gx-node'); if (!node || e.button) return;
-      if (!e.target.closest('.gx-grip, .gx-ghead, .gx-lh') || e.target.closest('button')) return;
-      if (e.target.closest('.gx-group .gx-leaf')) return;          // a glitch effect keeps its place in the Glitch box
+      if (!e.target.closest('.gx-ghead') || e.target.closest('button')) return;
       e.preventDefault();
       const nodes = [...el.querySelectorAll('.gx-node')], from = nodes.indexOf(node), y0 = e.clientY;
       let to = from, moved = false;
@@ -6347,7 +8212,7 @@ window.Confluence = { createPanel: window.createPanel };
       const up = () => {
         node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', up); node.removeEventListener('pointercancel', up);
         nodes.forEach((n) => { n.classList.remove('gx-dropline', 'gx-dropbelow'); }); node.style.transform = ''; node.classList.remove('gx-drag'); delete el.dataset.drag;
-        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.stage); o.splice(to, 0, o.splice(from, 1)[0]); panel.set('gx_chain', o.join(',')); }
+        if (moved && to !== from) { const o = nodes.map((n) => n.dataset.stage); o.splice(to, 0, o.splice(from, 1)[0]); writeOrder(o); }
         drawChain();
       };
       node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', up);
@@ -6387,55 +8252,96 @@ window.Confluence = { createPanel: window.createPanel };
     '.ctl-panel .gx-pads .gx-pad:hover{background:var(--ctl-section)!important}',
     '.ctl-panel .gx-pads .gx-pad[aria-pressed="true"]{background:var(--ctl-band)!important;border-color:var(--ctl-accent)!important}',
     '.ctl-panel .gx-pads .gx-pad:focus-visible{outline:2px solid var(--ctl-accent);outline-offset:1px}',
-    '.ctl-panel .gx-chain{display:flex;flex-direction:column;align-items:stretch;margin:4px 0 12px;-webkit-user-select:none;user-select:none}',
-    '.ctl-panel .gx-chain .gx-ctop{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px}',
+    // [gallery] the chain's views, in the quiet look's own terms: hairlines, dots and words, the small switch, square steps
+    '.ctl-panel .gx-chain{--gx-line:color-mix(in srgb,var(--th-ink,#fff) 10%,transparent);--gx-dim:var(--qs-dim,var(--ctl-dim));display:flex;flex-direction:column;align-items:stretch;margin:2px 0 12px;-webkit-user-select:none;user-select:none}',
+    '.ctl-panel .gx-chain .gx-ctop{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-bottom:10px}',
+    '.ctl-panel .gx-chain .gx-ctop .gx-hint{margin-right:auto}',
     '.ctl-panel .gx-chain .gx-save{display:flex;gap:6px;margin-bottom:8px}',
-    '.ctl-panel .gx-chain .gx-rname{flex:1;min-width:0;background:none;border:1px solid var(--ctl-line);border-radius:4px;color:var(--ctl-ink);font:400 12px/1 var(--ctl-font);padding:5px 7px}',
-    '.ctl-panel .gx-chain .gx-recipes{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-bottom:10px}',
-    '.ctl-panel .gx-chain .gx-rc{display:inline-flex;align-items:center;gap:2px}',
-    '.ctl-panel .gx-chain .gx-rio{display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:10px}',
+    '.ctl-panel .gx-chain .gx-rname{flex:1;min-width:0;height:28px;box-sizing:border-box;background:color-mix(in srgb,var(--th-ink) 7%,transparent);border:0;border-radius:4px;color:var(--th-ink);font:400 12.5px/1 var(--ctl-font);padding:0 9px}',
+    '.ctl-panel .gx-chain .gx-recipes{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}',
+    '.ctl-panel .gx-chain .gx-rc{display:inline-flex;align-items:center;gap:0}',
+    '.ctl-panel .gx-chain .gx-rio{display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:6px}',
     '.ctl-panel .gx-chain .gx-recipes>.gx-hint{flex:0 0 auto;margin-right:4px}',
     '.ctl-panel .gx-chain .gx-rio .gx-hint{order:-1;margin-right:auto}',
-    '.ctl-panel .gx-chain .gx-del{color:#ff8a7a}',
-    '.ctl-panel .gx-chain .gx-end{align-self:center;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);letter-spacing:.04em;text-transform:uppercase;padding:2px 0}',
-    '.ctl-panel .gx-chain .gx-wire{align-self:center;width:1px;height:12px;background:var(--ctl-line);position:relative;flex:none}',
-    '.ctl-panel .gx-chain .gx-wire:after{content:"";position:absolute;left:-3px;bottom:-1px;border:3.5px solid transparent;border-top:4px solid var(--ctl-line);border-bottom:0}',
-    '.ctl-panel .gx-chain .gx-node{position:relative;border:1px solid var(--ctl-line);border-radius:var(--ctl-r-band,7px);padding:8px 8px 9px 20px;background:none}',
-    '.ctl-panel .gx-chain .gx-node.gx-drag{z-index:2;background:var(--ctl-band);box-shadow:0 6px 18px rgba(0,0,0,.35)}',
-    '.ctl-panel .gx-chain .gx-node.gx-dropline:before{content:"";position:absolute;left:0;right:0;top:-8px;height:2px;background:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-node.gx-dropbelow:before{top:auto;bottom:-8px}',
-    '.ctl-panel .gx-chain .gx-grip{width:6px;height:12px;flex:none;opacity:.5;cursor:grab;touch-action:none;background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/3px 4px}',
-    '.ctl-panel .gx-chain .gx-sgrip{position:absolute;left:7px;top:12px}',
-    '.ctl-panel .gx-chain .gx-ghead{display:flex;align-items:center;gap:8px;margin:0 0 4px -12px;cursor:grab;touch-action:none}',
-    '.ctl-panel .gx-chain .gx-group .gx-leaf{padding:7px 0 0;border-top:1px solid var(--ctl-line);margin-top:7px}',
-    '.ctl-panel .gx-chain .gx-lh{display:flex;align-items:center;gap:6px;min-height:24px;font:500 12.5px/1 var(--ctl-font);color:var(--ctl-ink)}',
-    '.ctl-panel .gx-chain .gx-node:not(.gx-group) .gx-lh{cursor:grab;touch-action:none}',
-    '.ctl-panel .gx-chain .gx-ghead .gx-name{font:500 12.5px/1 var(--ctl-font);color:var(--ctl-ink)}',
-    '.ctl-panel .gx-chain .gx-name{flex:none}',
-    '.ctl-panel .gx-chain .gx-hint{flex:1;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.ctl-panel .gx-chain .gx-off .gx-name,.ctl-panel .gx-chain .gx-off .gx-steps{opacity:.4}',
-    '.ctl-panel .gx-chain .gx-hit .gx-name{color:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain button.gx-b{min-height:0!important;height:22px!important;padding:0 8px!important;font:400 11px/1 var(--ctl-font)!important;color:var(--ctl-dim)!important;background:none!important;border:1px solid var(--ctl-line)!important;border-radius:11px!important;box-shadow:none!important;cursor:pointer}',
-    '.ctl-panel .gx-chain button.gx-b:hover{color:var(--ctl-ink)!important}',
-    '.ctl-panel .gx-chain button.gx-b:disabled{opacity:.35;cursor:default}',
-    '.ctl-panel .gx-chain .gx-sw,.ctl-panel .gx-chain .gx-x{appearance:none;-webkit-appearance:none;width:22px!important;height:22px!important;min-height:0!important;padding:0!important;margin:0;flex:none;border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;position:relative}',
-    '.ctl-panel .gx-chain .gx-sw:after{content:"";position:absolute;left:6px;top:6px;width:9px;height:9px;border-radius:50%;border:1px solid var(--ctl-dim);box-sizing:border-box}',
-    '.ctl-panel .gx-chain .gx-sw[aria-pressed="true"]:after{background:var(--ctl-accent);border-color:var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-x:before,.ctl-panel .gx-chain .gx-x:after{content:"";position:absolute;left:6px;top:10.5px;width:10px;height:1px;background:var(--ctl-dim);transform:rotate(45deg)}',
+    '.ctl-panel .gx-chain .gx-ctop .gx-rio{flex-basis:auto;display:contents}',
+    '.ctl-panel .gx-chain .gx-del{color:#ff8a7a!important}',
+    '.ctl-panel .gx-chain .gx-hint{flex:1;min-width:0;font:400 12px/1.2 var(--ctl-font);color:var(--gx-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.ctl-panel .gx-chain .gx-empty{font:400 12.5px/1.45 var(--ctl-font);color:var(--gx-dim);padding:6px 0}',
+    // the kit's soft buttons
+    '.ctl-panel .gx-chain button.gx-b{appearance:none;-webkit-appearance:none;flex:none;height:26px!important;min-height:0!important;padding:0 10px!important;margin:0;border:0!important;border-radius:4px!important;box-shadow:none!important;font:400 12px/1 var(--ctl-font)!important;background:color-mix(in srgb,var(--th-ink) 7%,transparent)!important;color:color-mix(in srgb,var(--th-ink) 72%,transparent)!important;cursor:pointer}',
+    '.ctl-panel .gx-chain button.gx-b:hover{background:color-mix(in srgb,var(--th-ink) 12%,transparent)!important;color:var(--th-ink)!important}',
+    '.ctl-panel .gx-chain .gx-x{appearance:none;-webkit-appearance:none;width:22px!important;height:22px!important;min-height:0!important;padding:0!important;margin:0;flex:none;border:0!important;background:none!important;box-shadow:none!important;cursor:pointer;position:relative}',
+    '.ctl-panel .gx-chain .gx-x:before,.ctl-panel .gx-chain .gx-x:after{content:"";position:absolute;left:6px;top:10.5px;width:9px;height:1px;background:var(--gx-dim);transform:rotate(45deg)}',
     '.ctl-panel .gx-chain .gx-x:after{transform:rotate(-45deg)}',
-    '.ctl-panel .gx-chain .gx-x:hover:before,.ctl-panel .gx-chain .gx-x:hover:after{background:var(--ctl-ink)}',
-    '.ctl-panel .gx-chain .gx-steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:34px;margin-top:6px;touch-action:none;cursor:crosshair}',
-    '.ctl-panel .gx-chain .gx-st{position:relative;display:block;border-radius:2px;background:rgba(255,255,255,.07);cursor:crosshair;touch-action:none}',
-    '.ctl-panel .gx-chain .gx-st:nth-child(4n+1){background:rgba(255,255,255,.13)}',
-    '.ctl-panel .gx-chain .gx-st i{position:absolute;left:0;right:0;bottom:0;border-radius:2px;background:var(--ctl-ink);opacity:.85}',
-    '.ctl-panel .gx-chain .gx-st.gx-now{box-shadow:inset 0 0 0 1px var(--ctl-accent)}',
-    '.ctl-panel .gx-chain .gx-st.gx-now i{background:var(--ctl-accent);opacity:1}',
-    '.ctl-panel .gx-chain button.gx-add{align-self:center;margin-top:10px;min-height:0!important;height:28px!important;padding:0 14px!important;font:500 12px/1 var(--ctl-font)!important;border-radius:14px!important;border:1px dashed var(--ctl-line)!important;background:none!important;box-shadow:none!important;color:var(--ctl-ink);cursor:pointer}',
-    '.ctl-panel .gx-chain .gx-lib{display:flex;flex-direction:column;gap:8px;margin-top:10px}',
-    '.ctl-panel .gx-chain .gx-fam{display:flex;flex-wrap:wrap;gap:5px;align-items:center}',
-    '.ctl-panel .gx-chain .gx-fam span{width:100%;font:400 11px/1 var(--ctl-font);color:var(--ctl-dim);letter-spacing:.04em;text-transform:uppercase;margin-bottom:1px}',
+    '.ctl-panel .gx-chain .gx-x:hover:before,.ctl-panel .gx-chain .gx-x:hover:after{background:var(--th-ink)}',
+    // names: a link to their tab, lit while they play
+    '.ctl-panel .gx-chain button.gx-go{appearance:none;-webkit-appearance:none;min-height:0!important;height:auto!important;padding:0!important;margin:0;border:0!important;background:none!important;box-shadow:none!important;font:inherit!important;color:inherit;cursor:pointer;text-align:left}',
+    '.ctl-panel .gx-chain button.gx-go:hover{text-decoration:underline;text-underline-offset:3px}',
+    '.ctl-panel .gx-chain .gx-name{flex:none;font:400 13.5px/1.2 var(--ctl-font);color:var(--th-ink)}',
+    '.ctl-panel .gx-chain .gx-hit>.ctl-kseg2>.ctl-klbl .gx-name,.ctl-panel .gx-chain .gx-ghead.gx-hit>.gx-name{color:var(--qs-tint,var(--th-accent))}',
+    // Layers: Picture, the layers, Screen; a hairline between them
+    '.ctl-panel .gx-chain .gx-end{font:400 11px/1 var(--ctl-font);color:var(--gx-dim);letter-spacing:.06em;text-transform:uppercase;padding:4px 0 8px}',
+    '.ctl-panel .gx-chain .gx-end:last-child{padding:10px 0 0;border-top:1px solid var(--gx-line)}',
+    '.ctl-panel .gx-chain .gx-node{position:relative;border-top:1px solid var(--gx-line);padding:9px 0 9px;background:var(--th-panel-bottom,transparent)}',
+    '.ctl-panel .gx-chain .gx-node.gx-drag{z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.35)}',
+    '.ctl-panel .gx-chain .gx-node.gx-dropline:before{content:"";position:absolute;left:0;right:0;top:-1px;height:2px;background:var(--qs-tint,var(--th-accent))}',
+    '.ctl-panel .gx-chain .gx-node.gx-dropbelow:before{top:auto;bottom:-1px}',
+    '.ctl-panel .gx-chain .gx-ghead{display:flex;align-items:center;gap:10px;min-height:22px;cursor:grab;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-grip{width:6px;height:12px;flex:none;color:var(--gx-dim);background:radial-gradient(circle,currentColor 1px,transparent 1.5px) 0 0/3px 4px}',
+    '.ctl-panel .gx-chain .gx-off>.gx-ghead>.gx-name,.ctl-panel .gx-chain .gx-off .gx-fxlist{opacity:.45}',
+    '.ctl-panel .gx-chain .gx-tg{display:inline-flex!important;flex:none;width:auto!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;background:none!important}',
+    '.ctl-panel .gx-chain .gx-tg button.ctl-knob{appearance:none;-webkit-appearance:none;display:block;min-height:0!important;padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;font-size:0}',
+    '.ctl-panel .gx-chain .gx-fxlist{padding:4px 0 0 16px}',
+    // [gallery] the Glitch layer's fold, a small chevron after its name
+    '.ctl-panel .gx-chain .gx-fold{all:unset;cursor:pointer;flex:none;width:18px;height:18px;margin-left:-6px;display:grid;place-items:center;color:var(--gx-dim)}',
+    '.ctl-panel .gx-chain .gx-fold:hover{color:var(--th-ink)}',
+    '.ctl-panel .gx-chain .gx-fold:before{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-1px,-1px);transition:transform .15s}',
+    '.ctl-panel .gx-chain .gx-fold[aria-expanded=false]:before{transform:rotate(-45deg)}',
+    '.ctl-panel .gx-chain .gx-ghead .gx-hint{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    // [gallery] the Layers tab is only the stack: its group has no head to fold, and is always open
+    '.ctl-panel .ctl-group.gx-flat>.ctl-ghead{display:none}',
+    '.ctl-panel .ctl-group.gx-flat>.ctl-ginfo{left:-5px;right:auto;top:4px}',
+    '.ctl-panel .ctl-group.gx-flat .ctl-ginfo-text{text-indent:24px;margin-top:6px}',   // its (i) at the start of the recipe buttons' line
+    // the kit's dot lists, laid out for these views
+    '.ctl-panel .gx-chain .gx-dots{grid-column:auto;width:auto;min-height:0;border:0!important;margin:0;background:none}',
+    '.ctl-panel .gx-chain .gx-dots.qs-many{padding:8px 0 4px}',
+    '.ctl-panel .gx-chain .gx-dots.qs-many>.ctl-klbl .gx-name{font-size:12.5px;color:var(--gx-dim)}',
+    '.ctl-panel .gx-chain .gx-dots .ctl-seg button.gx-hit{color:var(--qs-tint,var(--th-accent))!important}',
+    '.ctl-panel .gx-chain.gx-looks .gx-dots{padding-top:2px}',
+    '.ctl-panel.qs .gx-chain .gx-dots .ctl-seg button[aria-checked="true"]::before{background:var(--qs-tint,var(--th-accent))!important}',
+    '.ctl-panel.qs .gx-chain.gx-seq .gx-dots.qs-many>.ctl-klbl{color:var(--gx-dim)!important;font-size:12.5px!important;margin:0 0 6px!important}',
+    // Rhythm › Sequencer: a row for each thing, its Plays on the name's line, under it its steps, or its level (and its hits)
+    '.ctl-panel .gx-chain.gx-seq .gx-leaf{border-top:1px solid var(--gx-line);padding:6px 0 10px}',
+    '.ctl-panel .gx-chain.gx-seq .gx-leaf.gx-off{opacity:.45}',
+    '.ctl-panel .gx-chain .gx-patrow{display:flex;align-items:center;gap:10px;margin-top:4px}',
+    '.ctl-panel .gx-chain .gx-steps{flex:1;display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:30px;touch-action:none;cursor:crosshair}',
+    '.ctl-panel .gx-chain .gx-st{position:relative;display:block;background:color-mix(in srgb,var(--th-track,#444) 55%,transparent);cursor:crosshair;touch-action:none}',
+    '.ctl-panel .gx-chain .gx-st:nth-child(4n+1){background:var(--th-track,#444)}',
+    '.ctl-panel .gx-chain .gx-st i{position:absolute;left:0;right:0;bottom:0;background:var(--qs-tint,var(--th-fill))}',
+    '.ctl-panel .gx-chain .gx-st.gx-now{outline:1px solid var(--th-ink);outline-offset:-1px}',
+    '.ctl-panel .gx-chain .gx-st.gx-now i{background:var(--th-ink)}',
+    '.ctl-panel .gx-chain .gx-lv{padding:2px 0 0;min-height:26px}',
+    '.ctl-panel .gx-chain .gx-lv>.ctl-klbl{color:var(--gx-dim)!important;font-size:12.5px!important}',
+    // the glitch's many tabs: one strip that scrolls sideways (wheel or drag), faded on the side that has more
+    '.ctl-panel[data-sec="fx"] .ctl-tabs{flex-wrap:nowrap;-webkit-mask-image:none;mask-image:none;scroll-behavior:smooth}',
+    '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tr{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}',
+    '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tl{-webkit-mask-image:linear-gradient(90deg,transparent,#000 36px);mask-image:linear-gradient(90deg,transparent,#000 36px)}',
+    '.ctl-panel[data-sec="fx"] .ctl-tabs.gx-tl.gx-tr{-webkit-mask-image:linear-gradient(90deg,transparent,#000 36px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,transparent,#000 36px,#000 calc(100% - 36px),transparent)}',
+    '.ctl-panel[data-sec="fx"] .ctl-tab{flex:none!important}',
     '.ctl-panel .gx-pads .gx-key{position:absolute;top:6px;right:8px;font:400 10px/1 var(--ctl-font);color:var(--ctl-dim);font-variant-numeric:tabular-nums}',
   ].join('');
+  // [gallery] the FX tab strip: the wheel scrolls it sideways, the chosen tab is brought into view, fades show there is more
+  if (!window.__gxTabs) {
+    window.__gxTabs = 1;
+    const strip = (t) => t && t.closest && t.closest('.ctl-panel[data-sec="fx"] .ctl-tabs');
+    const fade = (el) => { if (!el) return; const m = el.scrollWidth - el.clientWidth; el.classList.toggle('gx-tl', el.scrollLeft > 2); el.classList.toggle('gx-tr', m > 2 && el.scrollLeft < m - 2); };
+    const all = () => document.querySelectorAll('.ctl-panel .ctl-tabs').forEach((el) => { el.classList.remove('gx-tl', 'gx-tr'); if (el.closest('.ctl-panel[data-sec="fx"]')) { fade(el); const a = el.querySelector('.ctl-tab[aria-selected="true"]'); if (a && (a.offsetLeft < el.scrollLeft || a.offsetLeft + a.offsetWidth > el.scrollLeft + el.clientWidth)) el.scrollLeft = a.offsetLeft - 24; } });
+    document.addEventListener('wheel', (e) => { const el = strip(e.target); if (!el || el.scrollWidth <= el.clientWidth) return; const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (!d) return; e.preventDefault(); el.style.scrollBehavior = 'auto'; el.scrollLeft += d; el.style.scrollBehavior = ''; }, { passive: false, capture: true });
+    document.addEventListener('scroll', (e) => { if (strip(e.target) === e.target) fade(e.target); }, true);
+    document.addEventListener('click', () => setTimeout(all, 0), true);
+    window.addEventListener('resize', all);
+    new MutationObserver(() => all()).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['data-sec', 'aria-selected'] });
+  }
 
   /* ------------------------------------------------ from Spectrogram: the controls */
   const DM_GROUP = { name: 'Datamosh', rows: [
@@ -6453,13 +8359,18 @@ window.Confluence = { createPanel: window.createPanel };
     ch('gx_dmblock', 'Block size', 16, [[8, '8 px'], [16, '16 px'], [32, '32 px']], 'The size of the squares motion is found in. Bigger: chunkier, cheaper.'),
   ] };
   const glReset = (p) => GLITCH_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k && r.k !== 'gx_tap') p.set(r.k, r.value); if (r.colors) r.colors.forEach((c) => p.set(c.k, c.value)); }));
+  const pxf = (v) => Math.round(v) + ' px', isSh = (v, s) => v.gx_glshape === s || v.gx_glshape === 'mix';   // [gallery] frame sizes
+  const beatsF = (v) => (v < 0.995 ? v.toFixed(2) : v.toFixed(v % 1 ? 2 : 0)) + (Math.abs(v - 1) < 0.005 ? ' beat' : ' beats');   // [gallery] outline times
   const GLITCH_TAB = { id: 'cfx-glitch', name: 'Glitch', groups: [
       GFX_GROUP,
       DM_GROUP,
       { name: 'Cuts', rows: [
         { type: 'note', text: 'A frame splits the picture into inside and outside, and every cut gives each side a new treatment, with stretched bars of the picture laid over it. Flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy: Safe flashing keeps big bright cuts to three a second, and it slows right down if your system is set to reduce motion.' },
         { type: 'buttons', buttons: [{ label: 'Glitch defaults', onClick: (p) => glReset(p) }] },
-        ch('gx_glon', 'Glitch', 'off', [['off', 'Off'], ['on', 'On']]), sl('gx_glamt', 'Amount', 0, 1, 0.01, 1, pct, 'How much of the glitch is laid over the picture.'),
+        ch('gx_glon', 'Glitch', 'off', [['off', 'Off'], ['on', 'On']]), sl('gx_glbreak', 'Break', 0, 2, 0.01, 1, (v) => '×' + v.toFixed(2), 'How hard every effect hits: warp depth, smear and split distances, strip shifts, how many slices, jitter, edge glow. ×1: as each is set. Nothing fades.'),
+          sl('gx_glamt', 'Show', 0, 1, 0.01, 1, pct, 'How much of the glitch shows. Below full it breaks through in blocks, sharp, a new scatter every sixteenth.'),
+          Object.assign(ch('gx_glshowhow', 'Shows as', 'blocks', [['blocks', 'Blocks'], ['fade', 'Fade']], 'Blocks: pieces of glitch, the rest of the picture clean. Fade: the glitch see-through, as before.'), { when: (v) => v.gx_glamt < 1 }),
+          Object.assign(sl('gx_gldisspx', 'Block size', 1, 64, 1, 6, (v) => Math.round(v) + ' px'), { when: (v) => v.gx_glamt < 1 && v.gx_glshowhow !== 'fade' }),
         ch('gx_glsync', 'Cuts come', 'free', [['free', 'At a rate'], ['beat', 'On the beat'], ['kick', 'On kicks']], 'On kicks: each kick releases a burst of cuts at the Rate. Kicks come from Time & motion (or K by hand).'), sl('gx_glrate', 'Rate', 0.5, 30, 0.1, 11, (v) => v.toFixed(1) + ' /s', 'Cuts a second. The recording runs at about 12.'),
         sl('gx_glkickn', 'Cuts per kick', 1, 16, 1, 3, (v) => v.toFixed(0), 'How many cuts each kick releases, one after another at the Rate.'),
         ch('gx_glkickrest', 'Between kicks', 'clean', [['clean', 'Clean picture'], ['hold', 'Hold the last cut']]),
@@ -6478,15 +8389,49 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_glcalm', 'Calm slowdown', 0, 3, 0.05, 1.5, (v) => v < 0.01 ? 'off' : '÷' + Math.pow(2, v).toFixed(1), 'How much slower cuts come at the bottom of the build. At the peak they run at the full rate.'),
         { type: 'buttons', when: { gx_glon: 'on' }, buttons: [{ label: 'Restart build', onClick: () => Glitch.restart() }, { label: 'Jump to peak', onClick: () => Glitch.peak() }] }] },
       { name: 'Frame', rows: [
-        sl('gx_glw', 'Width', 0.1, 1, 0.01, 0.7, pct), sl('gx_glh', 'Height', 0.1, 1, 0.01, 0.67, pct),
+        Object.assign(sl('gx_glw', 'Width', 0.1, 1, 0.01, 0.7, pct), { when: () => false }), Object.assign(sl('gx_glh', 'Height', 0.1, 1, 0.01, 0.67, pct), { when: () => false }),
         sl('gx_glx', 'Across', 0, 1, 0.01, 0.52, pct), sl('gx_gly', 'Up', 0, 1, 0.01, 0.49, pct),
+          /* [gallery] the frame's shape */
+          ch('gx_glshape', 'Shape', 'rect', [['rect', 'Rectangle'], ['circle', 'Circle'], ['pillx', 'Pill across'], ['pilly', 'Pill upright'], ['cross', 'Cross shape'], ['mix', 'Mixed']], 'The frame\'s shape. Each shape keeps its own size. Pills: round ends. Cross: two bars with square corners. Mixed: each cut picks one, at its own size.'),
+          Object.assign(sl('gx_glrw', 'Width', 20, 2400, 1, 960, pxf, 'The rectangle\'s width.'), { when: (v) => isSh(v, 'rect') && !(v.gx_glbarsn > 1.5 && v.gx_glbarsdir !== 'flat') }),
+          Object.assign(sl('gx_glrh', 'Height', 20, 1600, 1, 600, pxf, 'The rectangle\'s height.'), { when: (v) => isSh(v, 'rect') && !(v.gx_glbarsn > 1.5 && v.gx_glbarsdir === 'flat') }),
+          Object.assign(sl('gx_glcd', 'Diameter', 20, 1600, 1, 560, pxf, 'The circle\'s size.'), { when: (v) => isSh(v, 'circle') }),
+          Object.assign(sl('gx_glpl', 'Pill length', 40, 2400, 1, 900, pxf, 'Both pills, end to end.'), { when: (v) => isSh(v, 'pillx') || isSh(v, 'pilly') }),
+          Object.assign(sl('gx_glpt', 'Pill thickness', 10, 800, 1, 240, pxf), { when: (v) => isSh(v, 'pillx') || isSh(v, 'pilly') }),
+          Object.assign(sl('gx_glxs', 'Cross size', 40, 1600, 1, 640, pxf, 'The cross, arm tip to arm tip.'), { when: (v) => isSh(v, 'cross') }),
+          Object.assign(sl('gx_glxa', 'Arm width', 10, 800, 1, 200, pxf, 'How thick the cross\'s arms are.'), { when: (v) => isSh(v, 'cross') }),
+          Object.assign(sl('gx_glbarsn', 'Split into', 1, 12, 1, 1, (v) => (v < 1.5 ? 'Whole' : Math.round(v) + ' bars'), 'The rectangle as a row of bars: each Bar width wide, Gap apart. Their length is the rectangle\'s Height (Width when lying flat).'), { when: (v) => v.gx_glshape === 'rect' || v.gx_glshape === 'mix' }),
+          Object.assign(ch('gx_glbarsdir', 'Bars run', 'up', [['up', 'Upright'], ['flat', 'Lying flat']]), { when: (v) => (v.gx_glshape === 'rect' || v.gx_glshape === 'mix') && v.gx_glbarsn > 1.5 }),
+          Object.assign(sl('gx_glbarsgap', 'Gap', 0, 2, 0.01, 0.5, pct), { when: () => false }),
+          Object.assign(sl('gx_glbarw', 'Bar width', 4, 600, 1, 80, pxf), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+          Object.assign(sl('gx_glbargap', 'Gap', 0, 600, 1, 60, pxf, 'The space between bars. The bars keep their width: the gap spreads them apart.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+          Object.assign(sl('gx_glbarblink', 'Bars blink', 0, 0.9, 0.01, 0, offOr(pct), 'Bars switch off and on by themselves, on the beat. How many are off at a time.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 }),
+          Object.assign(ch('gx_glbarblinkr', 'Blink every', '0.5', [['0.25', '¼ beat'], ['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar']]), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 && v.gx_glbarblink > 0 }),
+          Object.assign(ch('gx_glbarblinkway', 'Blink way', 'rnd', [['rnd', 'Each its own'], ['chase', 'Chase'], ['alt', 'Odd and even']], 'Each its own: every bar on its own random rhythm. Chase: the lit bars walk along the row. Odd and even: they take turns.'), { when: (v) => isSh(v, 'rect') && v.gx_glbarsn > 1.5 && v.gx_glbarblink > 0 }),
+          Object.assign(sl('gx_glcrossw', 'Arm width', 0.05, 1, 0.01, 0.34, pct), { when: () => false }),
+          Object.assign(sl('gx_glturn', 'Turn', 0, 90, 1, 0, (v) => Math.round(v) + '°', 'The cross turned.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
+          Object.assign(sl('gx_glturnrnd', 'Random turn', 0, 1, 0.01, 0, offOr(pct), 'Each cut turns the cross a little more or less, up to 45° either way.'), { when: (v) => v.gx_glshape === 'cross' || v.gx_glshape === 'mix' }),
+          sl('gx_glnoframe', 'No frame', 0, 1, 0.01, 0, offOr(pct), 'The chance a cut has no frame at all: the whole picture is the outside, with the outside\'s look and what is set to Outside the frame. No edge, no torn slices.'),   /* [gallery] */
+          /* [gallery] what the inside shows */
+          ch('gx_glinside', 'Inside shows', 'as', [['as', 'As it is'], ['zoom', 'Zoomed in'], ['whole', 'The whole picture'], ['mirror', 'Mirrored'], ['flip', 'Upside down'], ['tile', 'Tiled'], ['away', 'From elsewhere'], ['mix', 'Mixed']], 'What the picture inside the frame is, before its treatment. The whole picture: shrunk to fill the frame. Tiled: the whole picture repeated. From elsewhere: another part of the picture, a new one each cut. Mixed: each cut picks one.'),
+          Object.assign(sl('gx_glzoom', 'Zoom', 1.2, 8, 0.1, 2, (v) => v.toFixed(1) + '×'), { when: (v) => v.gx_glinside === 'zoom' || v.gx_glinside === 'mix' }),
+          Object.assign(sl('gx_gltiles', 'Tiles across', 2, 8, 1, 3, (v) => String(Math.round(v))), { when: (v) => v.gx_glinside === 'tile' || v.gx_glinside === 'mix' }),
+          ch('gx_gloutside', 'Outside shows', 'as', [['as', 'As it is'], ['zoom', 'Zoomed in'], ['mirror', 'Mirrored'], ['flip', 'Upside down'], ['tile', 'Tiled'], ['away', 'From elsewhere'], ['mix', 'Mixed']], 'What the picture outside the frame is, before its treatment. Zoomed in: around the frame. Tiled: the whole picture repeated. From elsewhere: shifted, a new way each cut. Mixed: each cut picks one.'),   /* [gallery] */
+          Object.assign(sl('gx_gloutzoom', 'Outside zoom', 1.2, 8, 0.1, 2, (v) => v.toFixed(1) + '×'), { when: (v) => v.gx_gloutside === 'zoom' || v.gx_gloutside === 'mix' }),
+          Object.assign(sl('gx_glouttiles', 'Outside tiles', 2, 8, 1, 3, (v) => String(Math.round(v))), { when: (v) => v.gx_gloutside === 'tile' || v.gx_gloutside === 'mix' }),
         sl('gx_gljit', 'Jitter', 0, 1, 0.01, 0.3, offOr(pct), 'Each cut nudges the frame a little sideways and changes its size.'),
-        sl('gx_gledge', 'Edge glow', 0, 3, 0.01, 0.45, offOr(times)), sl('gx_gledgew', 'Edge width', 0.5, 6, 0.1, 1.2, (v) => v.toFixed(1) + ' px'),
+          ch('gx_glmove', 'Moves', 'cut', [['cut', 'Jumps'], ['slide', 'Slides'], ['land', 'Lands'], ['fly', 'Flies in'], ['mix', 'Mixed']], 'How a new frame gets to its place. Jumps: it is just there, as before. Slides: from where the last frame was. Lands: drops in from bigger. Flies in: from off the picture, a side each cut. Mixed: each cut picks.'),   /* [gallery] */
+          Object.assign(sl('gx_glmovet', 'Move time', 0.05, 1.5, 0.01, 0.3, (v) => v.toFixed(2) + ' s', 'How long the move takes. When cuts come faster than this, each one starts from where the frame is.'), { when: (v) => v.gx_glmove !== 'cut' }),
+          Object.assign(sl('gx_glmoveover', 'Overshoot', 0, 1, 0.01, 0.3, offOr(pct), 'Goes a little past its place and settles back. Off: eases in smoothly.'), { when: (v) => v.gx_glmove !== 'cut' }),
+        sl('gx_gledge', 'Edge glow', 0, 3, 0.01, 0.45, offOr(times)), sl('gx_gledgew', 'Edge width', 0, 6, 0.1, 1.2, (v) => (v < 0.05 ? 'off' : v.toFixed(1) + ' px')),
         sl('gx_glbox', 'Letterbox', 0, 0.12, 0.001, 0.025, offOr(pct), 'A black bar across the top.'),
         sl('gx_glsplit', 'Torn slices', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut tears narrow slices out of the frame.'),
-        sl('gx_glslices', 'Up to', 1, 8, 1, 5, (v) => v.toFixed(0) + (v > 1 ? ' slices' : ' slice'), 'Each cut tears between one and this many slices.'),
+        sl('gx_glslices', 'Slices, up to', 0, 8, 1, 5, (v) => (v < 0.5 ? 'None' : v.toFixed(0)), 'Each cut tears between one and this many slices.'),
         ch('gx_glslicemode', 'Slices show', 'mix', [['mix', 'Mixed'], ['through', 'The outside'], ['same', 'One crop, repeated'], ['elsewhere', 'Crops from elsewhere']], 'Mixed: each cut picks one. One crop, repeated: every slice is a copy of the same strip of the picture.'),
         ch('gx_glslicedir', 'Slices run', 'up', [['up', 'Upright'], ['flat', 'Lying flat'], ['mix', 'Mixed']], 'Upright: tall strips spread across the frame. Lying flat: wide strips spread up and down it. Mixed: some of each, in the same cut.'),   /* [gallery] */
+        sl('gx_glslicew', 'Slice width', 0.003, 0.2, 0.001, 0.047, (v) => (v * 100).toFixed(1) + '%', 'How wide a slice is, against the picture\'s width.'),   /* [gallery] */
+        sl('gx_glslicevar', 'Width variety', 0, 1, 0.01, 0.75, (v) => (v < 0.005 ? 'All the same' : pct(v)), 'All the same: every slice exactly Slice width. Up: some narrower, some wider.'),   /* [gallery] */
+        ch('gx_glsliceonly', 'Frame with slices', 'stays', [['stays', 'Stays'], ['only', 'Only the slices']], 'Only the slices: when a cut tears slices, the frame itself disappears and just the slices show, with the inside\'s look.'),   /* [gallery] */
         sl('gx_glshift', 'Shifted copy', 0, 1, 0.01, 0.2, offOr(pct), 'The chance the picture inside the frame is shifted against the outside.')] },
       { name: 'Treatments', rows: [
         { type: 'note', text: 'How often each treatment is picked for the inside and the outside of the frame.', when: { gx_glon: 'on' } },
@@ -6512,21 +8457,29 @@ window.Confluence = { createPanel: window.createPanel };
         ch('gx_glwarpshape', 'Warp shape', 'mix', [['mix', 'Mixed'], ['rows', 'Rows pulled sideways'], ['pinch', 'Pinch / bulge'], ['wave', 'Wave']], 'Rows pulled sideways: the Pixel sort warp, subtle on a land already made of horizontal lines. Pinch / bulge: the picture sucked in or blown out round a point. Wave: a band of rows bent side to side. Mixed: each cut picks one.'),
         ch('gx_glwarpbuild', 'Warp comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']]),
         sl('gx_glwarpamt', 'Warp depth', 0, 1, 0.01, 0.7, pct), sl('gx_glwarpwob', 'Warp wobble', 0, 1.5, 0.01, 0.6, offOr(times)), sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),
+          ch('gx_glwarpwhere', 'Warp where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the warp shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sl('gx_glsmear', 'Smear', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut blurs the picture along its lines, with a ghost copy beside it.'),
         sl('gx_glsmearpx', 'Smear length', 2, 80, 1, 30, (v) => v.toFixed(0) + ' px'), sl('gx_glghost', 'Ghost', 0, 1, 0.01, 0.6, offOr(pct)), sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),
+          ch('gx_glsmearwhere', 'Smear where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the smear and its ghost shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sl('gx_glcsplit', 'Colour split', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut pulls red and blue apart.'), sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),
+          ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the colour split shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sl('gx_glhsl', 'Sideways slices', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut pushes strips of rows left and right.'),
-        sl('gx_glhslh', 'Strip height', 2, 80, 1, 18, (v) => v.toFixed(0) + ' px'), sl('gx_glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px')] },
+        sl('gx_glhslh', 'Strip height', 2, 80, 1, 18, (v) => v.toFixed(0) + ' px'), sl('gx_glhslpx', 'Strip shift', 0, 300, 1, 90, (v) => v.toFixed(0) + ' px'),
+          ch('gx_glhslwhere', 'Strips where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the sideways strips shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.')] },
       { name: 'Rainbow', rows: [
         { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.', when: { gx_glon: 'on' } },
         sl('gx_glrb', 'Rainbow', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut turns its glitched parts to spectrum.'), sl('gx_glrbamt', 'Strength', 0, 1, 0.01, 0.8, pct),
-        ch('gx_glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
+        ch('gx_glrbwhere', 'Rainbow where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the rainbow shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
+          ch('gx_glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
         ch('gx_glrbbuild', 'Rainbow comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']], 'Near the peak: as in Confluence Glitch, it only opens in the top quarter of the build.'),
         sl('gx_glrbdark', 'Into the darks', 0, 1, 0.01, 0.6, pct, 'Lets the spectrum reach darker parts of the picture. The land is mostly dark, so the rainbow needs this to show.'),
         sl('gx_glrbbands', 'Bands', 0.5, 12, 0.1, 3, (v) => v.toFixed(1)), sl('gx_glrbdither', 'Dither', 0, 1, 0.01, 0.5, pct), sl('gx_glrbspeed', 'Drift', -5, 5, 0.05, 1, (v) => v.toFixed(2))] },
       { name: 'Texture', rows: [
         sl('gx_glstip', 'Stipple', 0, 1, 0.01, 0.35, offOr(pct), 'Breaks the picture into specks, like a point scan.'), sl('gx_glblocks', 'Blocks', 0, 1, 0.01, 0.15, offOr(pct), 'The chance a cut breaks parts of the picture into stuck blocks, like a damaged stream.'),
-        sl('gx_glgrain', 'Grain', 0, 1, 0.01, 0.15, offOr(pct))] },
+        sl('gx_glgrain', 'Grain', 0, 1, 0.01, 0.15, offOr(pct)),
+          ch('gx_glstipwhere', 'Stipple where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the stipple shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),
+          ch('gx_glblockswhere', 'Blocks where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the blocks shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),
+          ch('gx_glgrainwhere', 'Grain where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the grain shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.')] },
       { name: 'Mosaic & panels', rows: [
         { type: 'note', text: 'Three effects on one uneven grid, rolled again on every cut. Switch each on or off in Effects above.', when: { gx_glon: 'on' } },
         sub('Grid'),
@@ -6536,13 +8489,22 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_mzfollow', 'Follows the picture', 0, 1, 0.01, 0.5, pct, 'At 0% panels and finely divided cells land anywhere. At 100% they go where the picture is brightest: loud ridges, spray, columns.'),
         sub('Mosaic'),
         sl('gx_mzmos', 'Mosaic', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut turns the picture into blocks, each filled with the average colour of the picture under it.'),
+          Object.assign(ch('gx_mzlook', 'Looks like', 'blocks', [['blocks', 'Blocks'], ['lines', 'Outlines']], 'Blocks: each cell filled with the colour under it. Outlines: only the cells\' edges, a fine grid over the picture that draws itself in.'), { seg: true }),   /* [gallery] */
         sl('gx_mzcover', 'Coverage', 0, 1, 0.01, 1, pct, 'The share of the grid that becomes mosaic. Below 100% the rest of the picture shows through.'),
         sl('gx_mzsub', 'Cells that subdivide', 0, 1, 0.01, 0.3, offOr(pct), 'The share of cells that split into smaller ones. The rest stay giant, and the contrast is the look.'),
         sl('gx_mzdepth', 'Depth', 1, 4, 1, 2, (v) => Math.round(v) + (v > 1 ? ' levels' : ' level'), 'How many times a cell can split again. Each level multiplies the count.', { lfo: false }),
         sl('gx_mzsplit', 'Splits up to', 2, 32, 1, 10, (v) => Math.round(v) + '', 'A splitting cell is cut into between 2 and this many strips. High numbers with Depth give bundles of hairlines.', { lfo: false }),
         ch('gx_mzsubdir', 'Strips run', 'mixed', [['mixed', 'Mixed'], ['vertical', 'Upright'], ['horizontal', 'Flat']]),
-        sl('gx_mzout', 'Outlines', 0, 1, 0.01, 0.4, offOr(pct), 'A thin light edge on the subdivided cells and on some of the big ones.'),
-        sl('gx_mzlift', 'Brightness', 0.5, 5, 0.01, 1.8, times, 'An average of mostly dark picture is dark. This lifts the blocks.'),
+        Object.assign(sl('gx_mzout', 'Outlines', 0, 1, 0.01, 0.4, offOr(pct), 'A thin light edge on the subdivided cells and on some of the big ones.'), { when: (v) => v.gx_mzlook !== 'lines' }),
+        Object.assign(sl('gx_mzlift', 'Brightness', 0.5, 5, 0.01, 1.8, times, 'An average of mostly dark picture is dark. This lifts the blocks.'), { when: (v) => v.gx_mzlook !== 'lines' }),
+          ch('gx_mzwhere', 'Mosaic where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the mosaic shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
+          Object.assign(sl('gx_mzldraw', 'Draw time', 0.05, 8, 0.01, 1, beatsF, 'How long each outline takes to draw itself round.'), { when: (v) => v.gx_mzlook === 'lines' }),
+          Object.assign(sl('gx_mzlstag', 'Stagger', 0, 8, 0.01, 0.5, (v) => (v < 0.005 ? 'all at once' : beatsF(v)), 'The cells start one after another over this long, not all together.'), { when: (v) => v.gx_mzlook === 'lines' }),
+          Object.assign(ch('gx_mzlafter', 'After drawing', 'erase', [['erase', 'Erase'], ['hold', 'Hold'], ['fade', 'Fade']], 'Erase: the lines run off the way they came. Hold: they stay until the next grid. Fade: they fade away.'), { when: (v) => v.gx_mzlook === 'lines' }),
+          Object.assign(sl('gx_mzlhold', 'Hold', 0, 16, 0.01, 1, beatsF, 'How long the drawn grid stays before it goes (Hold: before a new one may replace it).'), { when: (v) => v.gx_mzlook === 'lines' }),
+          Object.assign(sl('gx_mzlout', 'Out time', 0.05, 8, 0.01, 1, beatsF, 'How long it takes to erase or fade.'), { when: (v) => v.gx_mzlook === 'lines' && v.gx_mzlafter !== 'hold' }),
+          Object.assign(sl('gx_mzlw', 'Line width', 0.5, 6, 0.1, 1, (v) => v.toFixed(1) + ' px', 'In screen pixels. The colour is the Tracker tab\'s.'), { when: (v) => v.gx_mzlook === 'lines' }),
+          Object.assign(sl('gx_mzlop', 'Line opacity', 0.05, 1, 0.01, 0.9, pct), { when: (v) => v.gx_mzlook === 'lines' }),
         sub('Negative panels'),
         sl('gx_mzpan', 'Negative panels', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut shows slabs of the grid in negative.'),
         sl('gx_mzpn', 'How many', 1, 24, 1, 9, (v) => 'about ' + Math.round(v), '', { lfo: false }),
@@ -6550,6 +8512,14 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_mzplen', 'Up to', 1, 12, 1, 4, (v) => Math.round(v) + (v > 1 ? ' cells long' : ' cell long'), '', { lfo: false }),
         sl('gx_mzneg', 'Negative strength', 0, 1, 0.01, 1, pct),
         sl('gx_mzdim', 'Dim the rest', 0, 1, 0.01, 0.35, offOr(pct), 'How much the picture outside the panels is darkened.'),
+          ch('gx_mzpanwhere', 'Panels where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the negative panels (and the dimming) shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
+          ch('gx_mzmove', 'Panels move', 'cut', [['cut', 'Jump'], ['wipe', 'Wipe open'], ['land', 'Land'], ['fly', 'Fly in'], ['mix', 'Mixed']], 'How each panel arrives. Jump: just there, as before. Wipe open: grows along its length. Land: drops in from bigger. Fly in: from off the picture, along its length. Mixed: each panel picks.'),
+          Object.assign(sl('gx_mzmovet', 'Panel move time', 0.05, 1.5, 0.01, 0.35, (v) => v.toFixed(2) + ' s'), { when: (v) => v.gx_mzmove !== 'cut' }),
+          Object.assign(sl('gx_mzstagger', 'Stagger', 0, 1, 0.01, 0.5, offOr(pct), 'Panels arrive one after another instead of all together.'), { when: (v) => v.gx_mzmove !== 'cut' }),
+          Object.assign(sl('gx_mzmoveover', 'Panel overshoot', 0, 1, 0.01, 0.3, offOr(pct)), { when: (v) => v.gx_mzmove !== 'cut' }),
+          sl('gx_mzdrift', 'Panels drift', 0, 2, 0.01, 0, offOr(times), 'Panels keep moving along their length, upright ones up or down, flat ones sideways, and come round the other side. The network moves with them.'),   /* [gallery] */
+          Object.assign(sl('gx_mzdriftvar', 'Drift variety', 0, 1, 0.01, 0.6, offOr(pct), 'How different their speeds are. Off: all the same speed.'), { when: (v) => v.gx_mzdrift > 0 }),
+          Object.assign(ch('gx_mzdriftway', 'Drift way', 'own', [['own', 'Each its own'], ['same', 'All one way']], 'Each its own: up or down (left or right) per panel. All one way: the same way for all, a new way each cut.'), { when: (v) => v.gx_mzdrift > 0 }),
         sub('Panel network'),
         sl('gx_mznet', 'Network', 0, 1, 0.01, 0.8, offOr(pct), 'The chance that a cut with panels also joins them with lines. Colour, width, opacity and line style come from the Tracker tab\'s lines, so they match.'),
         sl('gx_mzlk', 'Links each', 1, 4, 1, 2, (v) => Math.round(v) + '', 'Each panel is joined to this many of its nearest.', { lfo: false }),
@@ -6722,6 +8692,7 @@ window.Confluence = { createPanel: window.createPanel };
     const rows0 = GRID_TAB.groups[0].rows, at = rows0.findIndex((r) => r.k === 'gx_gron') + 1;
     rows0.splice(at, 0, ch('gx_grstyle', 'Style', 'cells', [['cells', 'Cells'], ['slices', 'Slices']], 'Cells: the picture cut into a grid, each cell shifted, squeezed or turned (Spectrogram\'s grid). Slices: a few rows, each cut into vertical slices, fine at the sides and wide in the middle; each slice a crisp piece of the picture, nudged and squeezed, so it stutters and repeats.'));
     ['gx_grcols', 'gx_grrowsmode', 'gx_grcellar', 'gx_grrows', 'gx_grstagger', 'gx_grgap'].forEach((k) => { const r = rows0.find((x) => x.k === k); if (r) r.when = Object.assign({}, r.when, Cc); });
+    rows0.forEach((r) => { if (r.k === 'gx_grcellar') r.when = Object.assign({}, r.when, { gx_grrowsmode: 'square' }); if (r.k === 'gx_grrows') r.when = Object.assign({}, r.when, { gx_grrowsmode: 'set' }); });   // [gallery] one Cells down at a time
     GRID_TAB.groups.forEach((g, i) => { if (i > 0) g.rows.forEach((r) => { r.when = Object.assign({}, r.when, Cc); }); });
     const pc = (v) => Math.round(v * 100) + '%', sh = (v) => (v * 100).toFixed(1) + '%', W = { when: S };
     GRID_TAB.groups.splice(1, 0, { name: 'Slices', rows: [
@@ -6742,12 +8713,27 @@ window.Confluence = { createPanel: window.createPanel };
       sl('gx_slblur', 'Blur', 0, 1, 0.01, 0, offOr(pc), 'Softens the streaks a little across their direction.', W),
       sl('gx_slalpha', 'Opacity', 0, 1, 0.01, 1, pc, 'Below 100%: slices are see-through over the picture, each a little different.', W),
       sl('gx_slsoft', 'Soft edges', 0, 1, 0.01, 0, offOr(pc), 'Fades each slice in from its edges instead of a hard cut.', W),
-      sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: S, lfo: false }),
-      sl('gx_sllines', 'Lines', 0, 1, 0.01, 0, offOr(pc), 'Fine streak lines across the whole effect, row by row.', W),
+      sl('gx_slblocks', 'Blocks', 0, 8, 1, 0, (v) => (Math.round(v) ? Math.round(v) + '' : 'None'), 'Loose rectangles of different sizes laid on top, treated the same way.', { when: () => false, lfo: false }),
+      sl('gx_sllines', 'Lines', 0, 1, 0.01, 0, offOr(pc), 'Fine streak lines across the whole effect, row by row.', { when: () => false }),
       sl('gx_sldrift', 'Drift', 0, 1, 0.01, 0.05, offOr(pc), 'The pieces slowly slide around their place, at the Motion speed.', W),
+      sl('gx_sltravel', 'Travel', 0, 1, 0.01, 0, offOr(pc), 'The slices themselves run sideways, each row at its own speed and way, round and round; the picture stays put under them. Kicks and hits speed it up for a moment, as they do Slide.', W),
+      sl('gx_slslide', 'Slide', 0, 1, 0.01, 0, offOr(pc), 'The pieces run sideways through their slices, like moving strips. Up: faster. Kicks speed it up with the Motion kick.', W),
+      Object.assign(ch('gx_slslideway', 'Slide way', 'own', [['own', 'Each its own'], ['rows', 'Rows take turns'], ['same', 'All together']], 'Each its own: every slice its own speed, some left, some right. Rows take turns: one row left, the next right. All together: everything runs one way.'), { when: (v) => v.gx_grstyle === 'slices' && v.gx_slslide > 0.005 }),
     ] });
+    GRID_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k === 'gx_grtrans') r.tip = 'Unfold: the clean picture splits and every shift, squeeze and slide grows out of nothing (Slices: slice by slice), then folds back. Grow: Cells go from one big cell to the full grid; Slices spread from the middle outward. Fade: it fades over the picture. Cut: on and off, no transition.'; }));
     const mo = GRID_TAB.groups.find((g) => g.name === 'Motion');
-    if (mo) mo.rows.forEach((r) => { if (r.k === 'gx_grspeed') r.when = {}; });   // Drift runs on it, so Speed shows in both styles
+    // [gallery] trimmed: no rotation, no random motion. Motion's Speed and surge only move Slices now (Drift, Slide), so they live there
+    const NO = () => false;
+    GRID_TAB.groups.forEach((g) => g.rows.forEach((r) => { if (['gx_grrot', 'gx_grrotmode', 'gx_grwrot', 'gx_grrand'].includes(r.k)) r.when = NO; }));
+    if (mo) {
+      const sp = mo.rows.find((r) => r.k === 'gx_grspeed'), kk = mo.rows.find((r) => r.k === 'gx_grkick');
+      GRID_TAB.groups.splice(GRID_TAB.groups.indexOf(mo), 1);
+      const slg = GRID_TAB.groups.find((g) => g.name === 'Slices');
+      if (sp) slg.rows.push(Object.assign({}, sp, { label: 'Motion speed', tip: 'How fast Drift moves.', when: S }));
+      if (kk) slg.rows.push(Object.assign({}, kk, { tip: 'Each kick speeds Drift, Slide and Travel up for a moment.', when: S }));
+    }
+    const rnd = GRID_TAB.groups.find((g) => g.name === 'Randomness');   // reshuffling deals new slices too
+    if (rnd) rnd.rows.forEach((r) => { if ((r.k === 'gx_grshuffle' || r.type === 'buttons') && r.when) { r.when = Object.assign({}, r.when); delete r.when.gx_grstyle; } });
   }
 
   /* ------------------------------------------------ the panel */
@@ -6767,53 +8753,186 @@ window.Confluence = { createPanel: window.createPanel };
     GLITCH_TAB.groups.unshift(PADS);
     GRID = opt.grid === true;
     CHAIN = opt.chain === true;
+    if (CHAIN && opt.chainQuiet) { CH_DEF.off = ['glitch']; CH_DEF.m.grid = 'off'; }   // [gallery] a page whose own picture should show clean at first: Glitch's layer starts switched off, Grid too (their patterns stay)
+    // [gallery] Glow: a bloom laid over the finished picture (with the chain: a layer, on top until moved; without: drawn last)
+    const GLOW_G = { name: 'Glow', id: 'gx-glow', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'A soft glow round the bright parts, added over the picture as it is at Glow\u2019s place in the Layers tab (on top of everything until you move it). Switch it on in Layers; Rhythm says when it plays (Always, at its level, is the usual).' : 'A soft glow round the bright parts, added over everything, the glitch included.' },
+      ch('gx_gwon', 'Glow', 'off', [['off', 'Off'], ['on', 'On']], 'A bloom over the finished picture, drawn after the glitch.'),
+      sl('gx_gwamt', 'Amount', 0, 4, 0.01, 0.5, pct, 'How bright the glow is. Over 100%: brighter than the parts it comes from.', { look: 'circle' }),
+      sl('gx_gwrad', 'Radius', 2, 300, 1, 24, (v) => Math.round(v) + ' px', 'How far the glow spreads from the bright parts.', { look: 'circle' }),
+      sl('gx_gwthr', 'Threshold', 0, 1, 0.01, 0.75, pct, 'How bright a part must be to glow. 0%: everything glows, a soft haze over the whole picture.', { look: 'circle' }),
+      sl('gx_gwknee', 'Softness', 0, 1, 0.01, 0.5, pct, 'How gently the glow starts around the Threshold. 0%: a hard line, only what is over it glows.'),
+      { type: 'color', colors: [{ k: 'gx_gwtint', label: 'Tint', value: '#ffffff' }] },
+    ] };
+    // [gallery] Self displacement: the picture moved by its own brightness (a layer with the chain; else its own switch, drawn before Glow)
+    const SD_G = { name: 'Self displacement', id: 'gx-sd', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'The picture pushes itself around by its own brightness, at its place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'The picture pushes itself around by its own brightness, drawn over everything (before Glow).' },
+      ch('gx_sdon', 'Self displacement', 'off', [['off', 'Off'], ['on', 'On']], 'The picture moved by its own brightness, drawn after the glitch.'),
+      Object.assign(ch('gx_sdmode', 'Mode', 'bright', [['bright', 'Brightness'], ['melt', 'Melt'], ['glass', 'Glass']], 'Brightness: bright parts push one way, dark parts the other. Melt: each frame runs on from the last, so the picture drips and smears. Glass: bent along its own edges, like looking through ribbed glass.'), { seg: true }),
+      sl('gx_sdamt', 'Amount', 0, 200, 1, 24, (v) => Math.round(v) + ' px', 'How far the picture is pushed. Melt: how fast it runs.', { look: 'circle' }),
+      Object.assign(sl('gx_sddir', 'Direction', 0, 360, 1, 90, (v) => Math.round(v) + '\u00b0', 'Which way it is pushed. 90\u00b0: down.', { look: 'line' }), { when: { gx_sdmode: ['bright', 'melt'] } }),
+      sl('gx_sdscale', 'Scale', 1, 64, 1, 6, (v) => Math.round(v) + ' px', 'How far round each spot the brightness is read. Small: fine, grainy detail; large: broad, smooth bends.', { look: 'circle' }),
+      Object.assign(sl('gx_sdtwist', 'Twist', 0, 1, 0.01, 0, pct, 'Turns the direction with the brightness, so the push swirls instead of going one way.'), { when: { gx_sdmode: ['bright', 'melt'] } }),
+      Object.assign(sl('gx_sdspeed', 'Turning', -180, 180, 1, 0, (v) => Math.round(v) + '\u00b0/s', 'Turns the direction by itself, this many degrees a second.'), { when: { gx_sdmode: ['bright', 'melt'] } }),
+      Object.assign(sl('gx_sdfeed', 'Trail', 0.5, 0.99, 0.01, 0.9, pct, 'How much of the last frame stays. Higher: longer drips and smears.'), { when: { gx_sdmode: 'melt' } }),
+      sl('gx_sdfringe', 'Fringe', 0, 1, 0.01, 0, pct, 'Splits red and blue along the push, a colour edge where the picture moves.'),
+    ] };
+    // [gallery] Grid lines: a graphic grid over the picture (a layer with the chain; else its own switch, drawn after Self displacement)
+    const GG_G = { name: 'Grid lines', id: 'gx-gg', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'A grid drawn over the picture, like a drawing’s guides, at its place in the Layers tab. Switch it on in Layers; Rhythm says when it plays, and its hits jump and switch it.' : 'A grid drawn over the picture, like a drawing’s guides. Each beat can jump or switch it.' },
+      ch('gx_ggon', 'Grid lines', 'off', [['off', 'Off'], ['on', 'On']], 'A grid over the finished picture.'),
+      Object.assign(ch('gx_ggstyle', 'Drawn as', 'lines', [['lines', 'Lines'], ['dotted', 'Dotted lines'], ['dots', 'Dots'], ['crosses', 'Crosses']], 'Dots and Crosses: a mark where the lines cross, no lines.'), { seg: true }),
+      sl('gx_ggsize', 'Cell size', 8, 400, 1, 80, (v) => Math.round(v) + ' px', 'The distance between lines.', { look: 'circle' }),
+      Object.assign(ch('gx_ggfit', 'Cells', 'square', [['square', 'Square'], ['fit', 'Fill evenly']], 'Fill evenly: whole cells, stretched a little so lines run along the edges.'), { seg: true }),
+      Object.assign(sl('gx_gglw', 'Line width', 0.5, 8, 0.1, 1, (v) => v.toFixed(1) + ' px', ''), { when: { gx_ggstyle: ['lines', 'dotted', 'crosses'] } }),
+      Object.assign(sl('gx_gggap', 'Dot spacing', 1, 40, 1, 6, (v) => Math.round(v) + ' px', 'The gap between the dots of a dotted line.'), { when: { gx_ggstyle: 'dotted' } }),
+      Object.assign(sl('gx_ggdot', 'Mark size', 0.5, 20, 0.1, 2.5, (v) => v.toFixed(1) + ' px', 'Dots: their radius. Crosses: their arms are 2.5× this.'), { when: { gx_ggstyle: ['dots', 'crosses'] } }),
+      { type: 'color', colors: [{ k: 'gx_ggcol', label: 'Colour', value: '#ffffff' }] },
+      sl('gx_ggop', 'Opacity', 0, 1, 0.01, 0.6, pct, ''),
+      Object.assign(ch('gx_ggblend', 'Blend', 'over', [['over', 'Over'], ['invert', 'Invert']], 'Invert: the lines turn the picture under them to its opposite colour, so they show on light and dark parts alike.'), { seg: true }),
+      Object.assign(ch('gx_ggarea', 'Area', 'full', [['full', 'Full'], ['inset', 'Inset']], 'Inset: the grid stops short of the edges by Margin.'), { seg: true }),
+      Object.assign(sl('gx_gginset', 'Margin', 0, 400, 1, 48, (v) => Math.round(v) + ' px', ''), { when: (v) => v.gx_ggarea === 'inset' || /area|both/.test(v.gx_ggswitch) }),
+      Object.assign(ch('gx_ggframe', 'Frame', 'off', [['off', 'Off'], ['on', 'On']], 'A line round the grid’s area.'), { seg: true }),
+      Object.assign(ch('gx_ggticks', 'Edges', 'none', [['none', 'Plain'], ['ticks', 'Ticks'], ['numbers', 'Numbers'], ['both', 'Both']], 'Ticks and numbers at each line, along the edges: outside an inset grid, inside a full one.'), { seg: true }),
+      Object.assign(sl('gx_ggnum', 'Number size', 6, 32, 1, 10, (v) => Math.round(v) + ' px', ''), { when: { gx_ggticks: ['numbers', 'both'] } }),
+      sl('gx_ggdrift', 'Drift', 0, 300, 1, 0, (v) => (Math.round(v) ? Math.round(v) + ' px/s' : 'still'), 'The grid slides along by itself.'),
+      Object.assign(sl('gx_ggdir', 'Direction', 0, 360, 1, 0, (v) => Math.round(v) + '°', '0°: to the right, 90°: down.', { look: 'line' }), { when: (v) => v.gx_ggdrift > 0 }),
+      sl('gx_ggjump', 'Size jumps', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'On a change the cell size jumps to a new size (up to half as big, or twice as big at 100%) and holds until the next.'),
+      Object.assign(ch('gx_ggswitch', 'On a change', 'off', [['off', 'Stays'], ['style', 'Switches style'], ['area', 'Inset and full'], ['both', 'Both']], 'Switches style: to another of Lines, Dotted lines, Dots, Crosses. Inset and full: between the two.'), { seg: true }),
+      Object.assign(ch('gx_ggevery', 'Changes every', '1', [['1', 'Hit'], ['2', '2 hits'], ['4', '4 hits'], ['8', '8 hits'], ['16', '16 hits']], 'How often the size jumps and the look switches. Playing Always, a hit is a beat: 4 hits = once a bar.'), { when: (v) => v.gx_ggjump > 0 || v.gx_ggswitch !== 'off' }),
+      Object.assign(sl('gx_ggchance', 'Chance', 0, 1, 0.01, 1, (v) => pct(v), 'Of those, the share that really change: lower and the grid changes now and then.'), { when: (v) => v.gx_ggjump > 0 || v.gx_ggswitch !== 'off' }),
+    ] };
+    // its own tab, id post-glow: the rail puts it in the Post section (after the page's own Post tab), not with the glitch
+    // [gallery] Type (2026-12-09): the layer's own settings, then Word Field's tabs as one group each (its first group's rows, then a
+    // section line per further group), every key renamed gx_ty_<key> (C.words.prefixRows); TY.def = their defaults by Word Field's key
+    const TYL_G = { name: 'Type', id: 'gx-ty', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'Words over the picture, the looks of the Word Field experiment. Switch it on in Layers; Rhythm says when it plays, and its hits bring a new look. It sits under the other layers until moved, so Datamosh, Grid and the glitch work on the words.' : 'Words over the picture, the looks of the Word Field experiment, under the glitch so the glitch works on the words.' },
+      ch('gx_tyon', 'Type', 'off', [['off', 'Off'], ['on', 'On']], 'Words over the picture.'),
+      Object.assign(ch('gx_tybg', 'Background', 'none', [['none', 'None'], ['page', 'Page colour']], 'None: only the words and their blocks, the picture shows round them. Page colour: the page\u2019s background covers the picture.'), { seg: true }),
+      Object.assign(ch('gx_tyblend', 'Blend', 'over', [['over', 'Over'], ['invert', 'Invert']], 'Invert: the words flip the colours under them.'), { seg: true }),
+      sl('gx_tyop', 'Opacity', 0, 1, 0.01, 1, pct, ''),
+      Object.assign(ch('gx_tyevery', 'New look every', '4', [['1', 'Hit'], ['2', '2 hits'], ['4', '4 hits'], ['8', '8 hits'], ['16', '16 hits']], 'Its hits: its lit steps and hits in Rhythm, or each beat when it plays Always (4 hits = once a bar). Timing below can bring new looks on its own clock too.'), { when: () => CHAIN }),
+    ] };
+    const TY_GROUPS = (() => {
+      const WD = C.words; if (!WD) return [];
+      const H = { show: (id) => TY.eng && TY.eng.showLook(id), solo1: (p, id) => p.set('gx_ty_solo', id), switched: (id, v) => TY.eng && TY.eng.lookSwitched(id, v),
+        all: (p, v) => TY.eng && TY.eng.allLooks(v), solo: () => TY.eng && TY.eng.soloChanged() };
+      const gs = WD.tabs(H).filter((t) => t.groups.length).map((t) => ({ name: t.id === 'words' ? 'Words' : t.name, id: 'gx-ty-' + t.id, open: false,
+        rows: t.groups.reduce((a, g, i) => a.concat(i ? [{ type: 'sub', text: g.name }] : [], g.rows), []) }));
+      const def = {};
+      gs.forEach((g) => g.rows.forEach((r) => { if (r.k) def[r.k] = r.value; (r.colors || []).forEach((c) => { def[c.k] = c.value; }); }));
+      def.every = '0';                                 // the layer's new looks come with its hits (Timing can add a clock)
+      TY.def = def;
+      return WD.prefixRows(gs, 'gx_ty_').map((g) => Object.assign(g, { rows: g.rows.map((r) => (r.k === 'gx_ty_every' ? Object.assign({}, r, { value: '0' }) : r)) }));
+    })();
+    const TY_TAB = { id: 'cfx-gl-type', name: 'Type', groups: [TYL_G].concat(TY_GROUPS) };
+    let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, TY_TAB, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }]);
     if (CHAIN) {
-      GLITCH_TAB.groups = GLITCH_TAB.groups.filter((g) => g !== GFX_GROUP);      // the chain says which effects are in
-      GLITCH_TAB.groups.unshift({ name: 'Chain', id: 'gx-chain', open: true, rows: [
-        { type: 'note', text: 'The picture goes through these boxes from top to bottom. Add effects from the library; each plays its own one-bar pattern: click a step for its level, or press and draw across the row (higher is stronger; Alt or right-drag rubs out). Drag the boxes to change their order; Warp, Smear, Colour split and Strips can have a box of their own (Own box). Save recipe keeps the whole glitch look under a name, for any page; Export and Import carry recipes to another device.' },
+      /* [gallery] the chain's pages: a tab for each part. Layers (the order, the switches and the patterns), Rhythm (when hits come, and the
+         pads), Datamosh, Grid, a tab per family of glitch effects, and the Tracker. */
+      const tabs0 = opt.tabs || [];
+      TRK = tabs0.some((t) => t && t.id === 'track') ? 'trk' : tabs0.some((t) => t && t.id === 'tracker') ? 'tk_on' : null;
+      const byName = (n) => GLITCH_TAB.groups.find((g) => g.name === n) || { rows: [] };
+      const CHAIN_G = { name: 'Layers', id: 'gx-chain', open: true, rows: [
+        { type: 'note', text: 'The picture goes through these layers from top to bottom, so a layer changes everything above it. Drag a layer by its name line to move it; its name opens its settings. Its switch turns it on or off; in Glitch, light the effects you want. When each one plays is set in the Rhythm tab. Save recipe keeps the whole glitch look under a name, for any page.' },
         { type: 'custom', build: (el) => buildChain(el) },
-        { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.join(','), when: { gx_chain: '\u0000' } },
+        { k: 'gx_chain', type: 'text', label: 'Order', value: CHAIN_DEF.concat(TRK ? ['tracker'] : []).join(','), when: { gx_chain: '\u0000' } },
         { k: 'gx_pat', type: 'text', label: 'Patterns', value: JSON.stringify(CH_DEF), maxLength: 6000, when: { gx_chain: '\u0000' } },
-      ] });
+      ] };
       // Rhythm takes the place of Cuts and Build: the steps say when a cut comes. Their settings stay (hidden), for pages without the chain's values.
-      const HIDE = { gx_chain: '\u0000' }, byName = (n) => GLITCH_TAB.groups.find((g) => g.name === n) || { rows: [] };
+      const HIDE = { gx_chain: '\u0000' };
       const old = byName('Cuts').rows.concat(byName('Build').rows).filter((r) => r.k);
       const safe = old.find((r) => r.k === 'gx_glsafe');
-      const amt = old.find((r) => r.k === 'gx_glamt');
-      GLITCH_TAB.groups = GLITCH_TAB.groups.filter((g) => g.name !== 'Cuts' && g.name !== 'Build');
-      const at = GLITCH_TAB.groups.findIndex((g) => g.id === 'gx-chain') + 1;
-      GLITCH_TAB.groups.splice(at, 0, { name: 'Rhythm', id: 'gx-rhythm', open: true, rows: [
-        { type: 'note', text: 'Each lit step makes a new cut with that step\'s effects. It stays for Steps a hit lasts, then the clean picture comes back until the next lit step. Pads cut on every step while they play.' },
+      const amts = old.filter((r) => /^gx_gl(break|amt|showhow|disspx)$/.test(r.k)), amt = amts[0];   // Break, Show and how it shows
+      const SEQ_G = { name: 'Sequencer', id: 'gx-seq', open: true, rows: [
+        { type: 'note', text: 'Everything on in the Layers tab, in their order. Each plays one way. Always: all the time, at its level. Steps: its one-bar pattern (click a step for its height, or press and draw across the row; Alt or right-drag rubs out). Hits: when something happens: a sound hit (set in the Sound tab), the page\u2019s own events, the beat or the bar.' },
+        { type: 'custom', build: (el) => buildSeq(el) },
+      ] };
+      const RHYTHM_G = { name: 'Timing', id: 'gx-rhythm', open: true, rows: [
+        { type: 'note', text: 'The clock the steps play to, and how long a step or a hit stays on screen. Each lit step or hit makes a new cut with what plays then; Always effects change on their own beat.' },
         ch('gx_chsync', 'Steps follow', 'tempo', [['tempo', 'Tempo'], ['free', 'Free']], 'Tempo: a step is a sixteenth note, times Speed. Free: steps come at their own rate, so you can push it up and down by hand, with a macro or an LFO.'),
         Object.assign(sl('gx_chspeed', 'Speed', 0.25, 8, 0.01, 1, (v) => '×' + (v < 1 ? v.toFixed(2) : v.toFixed(1)), 'How fast the patterns play against the tempo. ×1: one bar per pattern.'), { when: { gx_chsync: 'tempo' } }),
         Object.assign(sl('gx_chrate', 'Rate', 0.5, 40, 0.1, 6, (v) => v.toFixed(1) + ' steps/s', 'Steps a second.'), { when: { gx_chsync: 'free' } }),
-        sl('gx_chlen', 'Steps a hit lasts', 1, 16, 1, 1, (v) => String(Math.round(v)), 'How many steps a cut stays on screen. Longer: hits run into each other and the picture is glitched more of the time.'),
-        sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: every step plays at its level. On: it starts quiet with only the first effect in the Glitch box, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
+        sl('gx_chlen', 'Hit lasts', 1, 16, 1, 1, (v) => Math.round(v) + (v > 1.5 ? ' steps' : ' step'), 'How long a lit step or a hit stays on screen. Longer: hits run into each other and the picture is glitched more of the time.'),
+        ch('gx_chreroll', 'Always changes', 'beat', [['step', 'Every step'], ['beat', 'Every beat'], ['bar', 'Every bar'], ['never', 'Never']], 'How often effects set to Always get a new cut (a new place and shape). Never: they hold still until something else cuts.'),
+        sl('gx_chbuild', 'Build over', 0, 32, 1, 0, (v) => (v < 0.5 ? 'off' : Math.round(v) + (v > 1.5 ? ' bars' : ' bar')), 'Off: everything plays at its level. On: it starts quiet with only the first Glitch effect, the others come in one by one and everything grows, over this many bars (patterns); then it starts again.', { lfo: false }),
         { type: 'buttons', when: { gx_chbuild: '>0' }, buttons: [{ label: 'Restart build', onClick: () => chainAct('restart') }] },
-      ].concat(amt ? [amt] : [], safe ? [safe] : [], old.filter((r) => r !== safe && r !== amt).map((r) => Object.assign({}, r, { when: HIDE }))) });
-      PADS.rows[0] = { type: 'note', text: 'Tap a pad for a burst of cuts, hold it to keep them coming: a cut on every step (Rhythm). Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
-    }
-    if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat(GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]);
+      ].concat(amts, safe ? [safe] : [], old.filter((r) => r !== safe && !amts.includes(r)).map((r) => Object.assign({}, r, { when: HIDE }))) };
+      PADS.rows[0] = { type: 'note', text: 'Pads play every glitch effect, lit in Layers or not. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
+      // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
+      // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show
+      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars', 'gx_gwon', 'gx_sdon', 'gx_ggon', 'gx_tyon']);
+      const free = (g) => Object.assign({}, g, { rows: g.rows.map((r) => {
+        if (r.k && GONE.includes(r.k)) return Object.assign({}, r, { when: HIDE });
+        if (!r.when || !Object.keys(r.when).some((k) => GONE.includes(k))) return r;
+        const w = Object.assign({}, r.when); GONE.forEach((k) => { delete w[k]; }); const r2 = Object.assign({}, r); if (Object.keys(w).length) r2.when = w; else delete r2.when; return r2; }).filter((r) => !(r.type === 'note' && /Kicks come from|switched off; its own settings|How often each treatment/.test(r.text || ''))) });
+      const FAM_GROUPS = { Frame: ['Frame'], 'Colour flip': ['Treatments', 'Colour'], Bars: ['Stretch bars'], Warp: ['Warp and smear'], Rainbow: ['Rainbow'], Texture: ['Texture'], Mosaic: ['Mosaic & panels'] };
+      const placed = new Set(['Pads', 'Cuts', 'Build', 'Datamosh', 'Effects', 'Glow', 'Self displacement', 'Grid lines']);
+      const famTabs = FAMS.map(([fam]) => ({ id: famTab(fam), name: fam, groups: (FAM_GROUPS[fam] || []).map((n) => { placed.add(n); return byName(n); }).filter((g) => g.rows.length).map(free) }));
+      famTabs.forEach((t) => { t.groups = t.groups.map((g) => (g.name === 'Treatments' ? Object.assign({}, g, { name: 'Colour flip', open: true, rows: [{ type: 'note', text: 'Colour flip turns the inside or the outside of the frame into one of its looks at each cut, picked at random from the looks lit here. Its level (in Rhythm): how much of the picture flips.' }, { type: 'custom', build: (el) => buildLooks(el) }].concat(g.rows) }) : g)); });
+      const rest = GLITCH_TAB.groups.filter((g) => !placed.has(g.name) && g !== GFX_GROUP && g !== PADS);
+      if (rest.length) famTabs[0].groups = famTabs[0].groups.concat(rest.map(free));         // anything new in Spectrogram's glitch lands somewhere
+      HITS = [['beat', 'Beat'], ['bar', 'Bar']].concat((opt.events || []).filter((e) => Array.isArray(e) && e[0] !== 'gx-hit').map((e) => [e[0], e[1]]));
+      const LAYERS_TAB = { id: 'cfx-layers', name: 'Layers', groups: [CHAIN_G] };
+      const RHYTHM_TAB = { id: 'cfx-rhythm', name: 'Rhythm', groups: [SEQ_G, RHYTHM_G, PADS] };
+      const MOSH_TAB = { id: 'cfx-mosh', name: 'Datamosh', groups: [free(DM_GROUP)] };
+      MOSH_TAB.groups[0].rows.unshift({ type: 'note', text: 'The picture behaves like a video file with its keyframes torn out: the old picture sticks and gets dragged along by the new motion. Best with motion. It is switched on in Layers and when it plays is set in Rhythm; the Datamosh pad (8) moshes by hand.' });
+      const whenSimple = (w, WV) => Object.keys(w).every((k) => {     // the kit's own test of a 'when' object (bundle.js whenOk)
+        const want = w[k], v = WV[k], vs = String(v);
+        if (Array.isArray(want)) return want.some((x) => String(x) === vs);
+        if (typeof want === 'boolean') { const on = v === true || v === 'on' || v === 'yes' || (typeof v === 'number' && v !== 0) || vs === '1'; return want ? on : !on; }
+        if (typeof want === 'string' && want[0] === '!') return vs !== want.slice(1);
+        if (typeof want === 'string' && want[0] === '>') return Number(v) > Number(want.slice(1));
+        if (typeof want === 'string' && want[0] === '<') return Number(v) < Number(want.slice(1));
+        return String(want) === vs; });
+      const gm = (v) => { try { const m = JSON.parse(v.gx_pat).m; return (m && m.grid) || 'steps'; } catch (e) { return 'steps'; } };
+      const GRID_TAB2 = Object.assign({}, GRID_TAB, { groups: GRID_TAB.groups.map(free).map((g) => Object.assign({}, g, { rows: g.rows.map((r) => {
+        const w0 = r.when, w = (f) => (v) => (typeof w0 === 'function' ? w0(v) : !w0 || whenSimple(w0, v)) && f(v);
+        if (r.k === 'gx_gramt') return Object.assign({}, r, { when: HIDE });                          // the Level in Rhythm is its mix
+        if (r.k === 'gx_grhold' || r.k === 'gx_grholdvar') return Object.assign({}, r, { when: w((v) => gm(v) === 'hits'), tip: r.k === 'gx_grhold' ? 'How long each hit stays fully in. Steps last Rhythm › Hit lasts.' : r.tip });
+        if (r.k === 'gx_grreshuf') return Object.assign({}, r, { when: w((v) => gm(v) !== 'always') });
+        if (r.label === 'Kick surge') return Object.assign({}, r, { label: 'Hit surge', tip: (r.tip || 'Speeds it up for a moment').replace(/Each kick/, 'Each hit') + ' Hits: its lit steps and hits in Rhythm, or every beat when it plays Always.' });
+        if (r.k === 'gx_grshuffle') return Object.assign({}, r, { label: 'Reshuffle on hits', tip: 'Each of its lit steps or hits (Always: each beat) deals out a new random layout.' });
+        if (r.k === 'gx_grbmode') return Object.assign({}, r, { options: r.options.map((o) => (o[0] === 'kick' ? [o[0], 'New size on hits'] : o)) });
+        return r; }) })) });
+      const GLOW_TAB = { id: 'post-glow', name: 'Glow', groups: [free(GLOW_G)] };
+      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, Object.assign({}, TY_TAB, { groups: [free(TYL_G)].concat(TY_GROUPS) }), { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, GLOW_TAB]);
+      // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
+      const tkTab = TRK ? tabs0.find((t) => t && t.id === (TRK === 'trk' ? 'track' : 'tracker')) : null;
+      if (Array.isArray(opt.tabs)) opt.tabs = tabs0.filter((t) => t !== tkTab).concat(FXTABS, tkTab ? [tkTab] : []);
+    } else if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat(FXTABS);
     const KEYS = ['gx_tap'];
     [GLITCH_TAB, DM_GROUP].concat(GRID ? [GRID_TAB] : []).forEach((t) => (t.groups || [t]).forEach((g) => (g.rows || []).forEach((r) => { if (r.k && typeof r.value === 'number') DEFV[r.k] = r.value; })));
-    (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).forEach((tb) => tb.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); })));
+    const seenK = {};
+    FXTABS.forEach((tb) => tb.groups.forEach((g) => g.rows.forEach((r) => { if (r.k && !seenK[r.k]) { seenK[r.k] = 1; KEYS.push(r.k); } if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); })));
     opt.keep = (opt.keep || []).concat(KEYS);
     RKEYS = KEYS.filter((k) => k !== 'gx_tap');             // presets leave the glitch settings alone
     opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'gx', label: 'Glitch', group: 'Pads', key: MIX_KEY.toUpperCase(), noRecord: true,
       run: () => { press('bar', 'cut', 'hand'); lift('bar', 'hand'); } }]);
+    // the most played looks as pads on the canvas too (the panel's Rhythm › Pads has all eight); tap = a burst, hold = cuts keep coming
+    const CANVAS_FEATS = ['slices', 'split', 'neg', 'mosh'], cvHeld = {};
+    CANVAS_FEATS.forEach((f) => { const i = FEATS.findIndex((x) => x[0] === f);
+      if (opt.bar.some((x) => x && x.label === FEATS[i][1])) return;   // the page has its own (Spectrogram's Datamosh)
+      opt.bar.push({ id: 'gx-f-' + f, label: FEATS[i][1], group: 'Pads', key: String(i + 1), noRecord: true, pad: true,
+        run: () => { if (cvHeld[f]) { cvHeld[f] = false; return; } press('cv' + f, f, 'hand'); lift('cv' + f, 'hand'); } }); });
     if (GRID) {
       const gk = used.b ? '' : 'B';
-      opt.bar = opt.bar.concat([{ id: 'gx-grid', label: 'Grid', group: 'Grid', key: gk || undefined, on: () => P.gx_gron === 'on',
-        run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) }]);
-      if (gk) opt.shortcuts = Object.assign({}, opt.shortcuts, { b: { label: 'Grid on / off', run: () => (P.gx_gron === 'on' ? panel.set('gx_gron', 'off') : (panel.set('gx_gron', 'on'), gridIn())) } });
+      opt.bar = opt.bar.concat([{ id: 'gx-grid', label: 'Grid', group: 'Grid', key: gk || undefined, on: () => (CHAIN ? mode(cst(), 'grid') !== 'off' : P.gx_gron === 'on'),
+        run: () => gridToggle() }]);
+      if (gk) opt.shortcuts = Object.assign({}, opt.shortcuts, { b: { label: 'Grid on / off', run: () => gridToggle() } });
     }
     opt.events = (opt.events || []).concat([['gx-hit', 'A glitch cut']]);
     opt.reactions = (opt.reactions || []).concat([
       ['gx-cut', 'Glitch cut', () => { G.feat = 'cut'; G.until = Math.max(G.until, G.now() + Math.max(0.05, +P.gx_tap || 0.5) * 1000); Glitch.fire(); }],
-      ['gx-kick', 'Glitch kick', () => glitchKick()],
-      ['gx-mosh', 'Datamosh', () => dmTrigger(true)],
-    ].concat(GRID ? [['gx-gridin', 'Grid in', () => gridIn()], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
+      ['gx-kick', 'Glitch kick', (a, sg) => glitchKick(sg)],
+      ['gx-mosh', 'Datamosh', (a, sg) => dmTrigger(true, sg)],
+    ].concat(GRID ? [['gx-gridin', 'Grid in', (a, sg) => { GS.kS = sg == null ? 1 : sg; withQ(() => gridIn()); }], ['gx-gridshuffle', 'Grid reshuffle', () => gridReshuffle()]] : []));
     panel = create(opt); P = panel.values;
+    panel.on('change', (k) => { if (TY.eng && String(k).startsWith('gx_ty_')) TY.eng.changed(String(k).slice(6)); });   // [gallery] Type: a setting lays its page out again
+    D.querySelectorAll('.ctl-pad').forEach((btn) => { const id = CANVAS_FEATS.find((f) => btn.title === FEATS.find((x) => x[0] === f)[1] + ' (' + (FEATS.findIndex((x) => x[0] === f) + 1) + ')'); if (!id) return;
+      btn.addEventListener('pointerdown', (e) => { if (e.button) return; cvHeld[id] = true; press('cv' + id, id, 'hand'); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => btn.addEventListener(t, () => lift('cv' + id, 'hand'))); });
+    if (CHAIN) { const tr = panel.trigger; panel.trigger = function (ev, sg) { hitEv(ev, sg); return tr.apply(this, arguments); }; }   // the panel's events are hits too
     if (!(RND && RND.rendering)) { const st = D.createElement('style'); st.textContent = CSS; D.head.appendChild(st); }
     const tick = panel.tick;
     panel.tick = function () { ticked = true; return tick.apply(panel, arguments); };
@@ -6833,7 +8952,13 @@ window.Confluence = { createPanel: window.createPanel };
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.glitch = { cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active }), feats: FEATS.map((f) => f[0]) };   // for tests
+  C.glitch = { hud: (cv) => { HUD = cv || null; }, order: () => chainOrder(), cut: () => press('test', 'cut', 'trigger') || lift('test', 'trigger'), hold: (on) => (on ? press('proj', 'cut', 'trigger') : lift('proj', 'trigger')),   // [gallery] a project's glitch cut: cuts keep coming while held
+    state: () => ({ active: G.active(), cut: !!Glitch.state.cut, mosh: DM.active, live: Object.assign({}, LIVE), hits: Object.keys(chainHits), gridMix: chainQ && chainQ.gx_gramt, strength: Object.assign({}, hitS) }), pat: () => cst(), feats: FEATS.map((f) => f[0]),   // for tests
+    // for pages with kicks of their own (Spectrogram). With the chain, its steps say when cuts come: a kick only moshes and kicks the grid, as their settings say
+    // with the chain a kick is a hit like any other (the page triggers its event); here it only surges the grid's motion
+    kick: (sg) => { if (!panel) return; const k = sg == null ? 1 : sg; if (CHAIN) { GS.kAge = 0; GS.kS = k; if (GRID) withQ(() => gridKick()); } else if (P.gx_glon !== 'on') { dmKick(k); if (GRID) { GS.kAge = 0; GS.kS = k; gridKick(); } } else glitchKick(k); },
+    chain: () => CHAIN,
+    mosh: () => { if (panel) dmTrigger(true); } };
 })();
 
 ;
@@ -6848,7 +8973,7 @@ window.Confluence = { createPanel: window.createPanel };
 (function () {
   'use strict';
   var C = window.Confluence;
-  if (!C || C.__tracker) return;
+  if (!C || C.__tracker || window.CFX_HOST) return;
   C.__tracker = true;
   if (C.clean) return;
   const W = window, D = document;
@@ -6888,6 +9013,12 @@ window.Confluence = { createPanel: window.createPanel };
       sl('tk_linkreach', 'Reach', 30, 2000, 5, 420, (v) => Math.round(v) + ' px', 'Targets further apart than this on screen are not joined.'),
       ch('tk_dash', 'Line style', 'solid', [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]),
       sl('tk_linkw', 'Line width', 0.2, 3, 0.05, 1, times), sl('tk_linkop', 'Line opacity', 0.05, 1, 0.01, 0.75, pct),
+    ] },
+    { name: 'Outside the boxes', rows: [   /* [gallery] 2026-12-06: drawn by the glitch overlay (kit/glitch.js tkBlurPass) */
+      sl('tk_blur', 'Blur', 0, 60, 0.5, 0, offOr((v) => Math.round(v) + ' px'), 'Everything outside the boxes goes out of focus; what is tracked stays sharp.'),
+      sl('tk_blight', 'Light', -1, 1, 0.01, 0, (v) => (Math.abs(v) < 0.005 ? 'as is' : (v > 0 ? 'brighter ' : 'darker ') + Math.round(Math.abs(v) * 100) + '%'), 'Everything outside the boxes gets brighter (right) or darker (left).', { neutral: 0 }),
+      Object.assign(sl('tk_bwin', 'Clear area', 0.5, 3, 0.01, 1, times, 'How big the sharp window is around each box: 1× = the box itself.'), { when: (v) => v.tk_blur > 0 || Math.abs(v.tk_blight) > 0.005 }),
+      Object.assign(sl('tk_bsoft', 'Soft edge', 0, 120, 1, 0, offOr((v) => Math.round(v) + ' px'), 'Off: a hard edge right on the box. Higher: the sharp window fades into the blur.'), { when: (v) => v.tk_blur > 0 || Math.abs(v.tk_blight) > 0.005 }),
     ] },
   ] };
 
@@ -7037,7 +9168,7 @@ window.Confluence = { createPanel: window.createPanel };
     if (!ensure()) return;
     TR.shown = true; frameN++; TR.real += dtR;
     if (hud.width !== src.width || hud.height !== src.height) { hud.width = src.width; hud.height = src.height; }
-    const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth);
+    const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth) / (C.render && C.render.view ? C.render.view() : 1);   // [gallery] sizes are on-screen px, also at a fixed canvas size
     if (frameN % 2 === 0 || !TR.cand.length) look();     // every other frame: reading back costs
     const margin = 0.04 * Math.min(Wd, Hd);
     const pts = TR.cand.filter((q) => q.x > margin && q.x < Wd - margin && q.y > margin && q.y < Hd - margin).map((q) => Object.assign({}, q, { used: false }));
@@ -7070,7 +9201,7 @@ window.Confluence = { createPanel: window.createPanel };
     hctx.strokeStyle = rgb; hctx.fillStyle = rgb; hctx.lineWidth = P.tk_lw * dpr; hctx.lineCap = 'square';
     hctx.font = Math.round(9.5 * dpr) + 'px ui-monospace, Menlo, monospace'; hctx.textBaseline = 'bottom';
     const k = 1 - Math.exp(-dtR * P.tk_follow);
-    let locked = 0;
+    let locked = 0; TR.boxes = [];
     const labels = [], vis = [];
     for (const t of TR.tracks) {
       t.x += (t.tx - t.x) * k; t.y += (t.ty - t.y) * k;
@@ -7081,6 +9212,7 @@ window.Confluence = { createPanel: window.createPanel };
       let w = P.tk_size * dpr * grow, h = w;
       if (t.ar > 1) { if (t.tall) h = w * t.ar; else w = w * t.ar; }
       const x0 = t.x - w / 2, y0 = t.y - h / 2, onlyLabel = P.tk_style === 'labels';
+      TR.boxes.push([t.x, t.y, w / 2, h / 2]);           // [gallery] the sharp windows for Outside the boxes
       vis.push({ t, w: onlyLabel ? 6 * dpr : w, h: onlyLabel ? 6 * dpr : h, alpha });
       hctx.globalAlpha = alpha;
       hctx.beginPath();
@@ -7179,7 +9311,11 @@ window.Confluence = { createPanel: window.createPanel };
   };
 
   C.createPanel = createPanel; W.createPanel = createPanel;
-  C.tracker = { state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
+  C.tracker = { blur: () => {                            // [gallery] for the glitch overlay: null unless Outside the boxes is in use
+    if (!P || P.tk_on !== 'on' || !TR.shown) return null;
+    const vw = C.render && C.render.view ? C.render.view() : 1, px = (+P.tk_blur || 0) / vw, light = +P.tk_blight || 0;
+    return px > 0.001 || Math.abs(light) > 0.005 ? { boxes: TR.boxes || [], px, light, win: +P.tk_bwin || 1, soft: (+P.tk_bsoft || 0) / vw } : null;
+  }, state: () => ({ on: !!P && P.tk_on === 'on', looks, cand: TR.cand.length, tracks: TR.tracks.length, gpu: !!GR.data, gpuFail: GR.fail }) };   // for tests
 })();
 
 ;
@@ -7207,6 +9343,10 @@ window.Confluence = { createPanel: window.createPanel };
   if (C.clean) return;
   const W = window, D = document;
   const RENDERING = /[?&]render=/.test(location.search);
+  /* [project] the project page (CFX_HOST) holds one song for the whole project: it follows the timeline, and its hits and
+     levels reach every scene. An experiment inside a project (?project) has no Sound of its own: it hears the project's. */
+  const HOST = !!W.CFX_HOST, INPROJ = !HOST && /[?&]project\b/.test(location.search);
+  const hostSound = () => { try { return W.parent !== W && W.parent.Confluence && W.parent.Confluence.sound; } catch (e) { return null; } };
 
   const pct = (v) => Math.round(v * 100) + '%';
   const times = (v) => v.toFixed(2) + '×';
@@ -7226,16 +9366,16 @@ window.Confluence = { createPanel: window.createPanel };
     ['hat', 'Hi-hat', 'snd_h', 7000, 15000, 0.9],
   ];
   const band = (h) => { const b = HB.find((x) => x[0] === h); let lo = hz(+P[b[2] + '_lo']), hi = hz(+P[b[2] + '_hi']); if (hi < lo) [lo, hi] = [hi, lo]; return { lo, hi, thr: +P[b[2] + '_thr'] }; };
-  const GAP = { kick: 0.2, snare: 0.14, hat: 0.08, loud: 2.0 };   // seconds a hit waits before it can fire again
+  const GAP = { kick: 0, snare: 0.14, hat: 0.08, loud: 2.0 };   // seconds a hit waits before it can fire again (Bass hit: none, it only has to fall back under its threshold first)
 
   /* ------------------------------------------------ the sound */
   const S = {
     name: '', url: '', el: null, ctx: null, src: null, gain: null, an: null, buf: null,
     want: false,                                         // the person pressed Play (pause of the page stops it for a while)
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
-    peak: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
+    peak: {}, top: {}, pend: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, str: {}, solo: '', dragSolo: '', slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
   };
-  const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
+  const playing = () => !!S.off || !!(S.el && !S.el.paused && !S.el.ended);   // S.off: an offline pass (analyse) is listening
   let panel = null, P = null, isPaused = () => false;
 
   function ensureCtx() {
@@ -7254,7 +9394,8 @@ window.Confluence = { createPanel: window.createPanel };
       const flt = S.ctx.createBiquadFilter(), lp = S.ctx.createBiquadFilter();
       flt.type = 'highpass'; lp.type = 'lowpass'; flt.Q.value = lp.Q.value = 0.7;
       const an = S.ctx.createAnalyser(); an.fftSize = 8192; flt.connect(lp); lp.connect(an);
-      S.hb[h] = { flt, lp, an, buf: new Float32Array(an.fftSize), lo: 0, hi: 0 };
+      const out = S.ctx.createGain(); out.gain.value = 0; lp.connect(out); out.connect(S.ctx.destination);   // Hear: the band alone, as the hit hears it
+      S.hb[h] = { flt, lp, an, out, buf: new Float32Array(an.fftSize), lo: 0, hi: 0 };
     });
     return S.ctx;
   }
@@ -7264,7 +9405,7 @@ window.Confluence = { createPanel: window.createPanel };
     S.name = file.name || 'Audio file';
     S.url = URL.createObjectURL(file);
     if (!S.el) {
-      S.el = new Audio(); S.el.loop = true; S.el.crossOrigin = 'anonymous';
+      S.el = new Audio(); S.el.loop = !HOST; S.el.crossOrigin = 'anonymous';
       S.el.addEventListener('play', ui); S.el.addEventListener('pause', ui); S.el.addEventListener('ended', ui);
       S.el.addEventListener('playing', () => storeOn(true));
     }
@@ -7278,7 +9419,7 @@ window.Confluence = { createPanel: window.createPanel };
     const name = S.name;
     file.arrayBuffer().then((ab) => new Promise((ok, no) => { const r = new OC(1, 1, 44100).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); })).then((buf) => {
       if (S.name !== name) return;
-      const n = 400, out = new Float32Array(n), chs = [];
+      const n = HOST ? 4000 : 400, out = new Float32Array(n), chs = [];
       for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
       const per = Math.max(1, Math.floor(buf.length / n));
       for (let i = 0; i < n; i++) {
@@ -7289,6 +9430,15 @@ window.Confluence = { createPanel: window.createPanel };
       let top = 0; out.forEach((v) => { if (v > top) top = v; });
       S.wave = out.map((v) => (top ? Math.sqrt(v / top) : 0)); ui();
     }).catch(() => {});
+  }
+  /* Hear: the whole sound, or one hit band alone (picked below the frequency view, or while dragging a band) */
+  const soloNow = () => S.dragSolo || S.solo || '';
+  function hear() {
+    if (!S.ctx || !S.gain || S.ctx.state === "closed") return;
+    const so = soloNow(), vol = +P.snd_vol, t = S.ctx.currentTime;
+    const to = (g, v) => { if (Math.abs(g.value - v) > 1e-4) g.setTargetAtTime(v, t, 0.012); };
+    to(S.gain.gain, so || S.muted ? 0 : vol);
+    for (const h in S.hb) to(S.hb[h].out.gain, h === so && !S.muted ? vol * 1.6 : 0);   // a band alone is quieter than the whole: a little louder
   }
   function connect() {
     if (!ensureCtx()) return false;
@@ -7301,7 +9451,7 @@ window.Confluence = { createPanel: window.createPanel };
     S.want = true;
     if (!connect()) return;
     S.ctx.resume().catch(() => {});
-    S.el.play().then(() => { S.blocked = false; ui(); }, () => { S.blocked = true; ui(); });   // blocked: the next click or key starts it
+    S.el.play().then(() => { S.blocked = false; ui(); }, (e) => { if (e && e.name === 'AbortError') return; S.blocked = true; ui(); });   // blocked: the next click or key starts it (a pause before it started is not a block)
   }
   /* any click or key on the page counts as permission to play: start a blocked sound then */
   ['pointerdown', 'keydown'].forEach((ev) => W.addEventListener(ev, () => {
@@ -7309,17 +9459,27 @@ window.Confluence = { createPanel: window.createPanel };
     if (S.blocked && S.want && S.el && !playing() && !isPaused()) play();
   }, true));
   function stop() { if (S.want) storeOn(false); S.want = false; S.blocked = false; if (S.el) S.el.pause(); ui(); }
-  function seek(f) { if (S.el && isFinite(S.el.duration)) { S.el.currentTime = Math.max(0, Math.min(1, f)) * S.el.duration; S.at = -1; ui(); } }
+  function seek(f) {
+    if (!(S.el && isFinite(S.el.duration))) return;
+    const t = Math.max(0, Math.min(1, f)) * S.el.duration;
+    if (HOST && C.sound && typeof C.sound.onseek === 'function') { try { C.sound.onseek(t); } catch (e) {} }   // [project] the song follows the timeline: move that
+    S.el.currentTime = t; S.at = -1; ui();
+  }
   function toggle() { if (playing()) stop(); else play(); }
   function pick() {
-    const i = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*';
-    i.addEventListener('change', () => { const f = i.files && i.files[0]; if (f) take(f, true); });
+    if (S.pick) S.pick.remove();
+    const i = S.pick = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.aif,.aiff,.webm';
+    i.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
+    D.body.appendChild(i);                               // kept in the page until a file comes (a lone input can be lost before it reports one)
+    let done = false;
+    const got = () => { if (done) return; const f = i.files && i.files[0]; if (!f) return; done = true; if (!take(f, true)) S.bad = f.name, ui(); };
+    i.addEventListener('change', got); i.addEventListener('input', got);
     i.click();
   }
   function take(f, start) {
     if (!f || !/^audio\//.test(f.type || '') && !/\.(mp3|wav|ogg|m4a|aac|flac|aiff?|webm)$/i.test(f.name || '')) return false;
-    attach(f); store(f);
-    if (start) play();
+    S.bad = ''; attach(f); store(f);
+    if (start && !HOST) play();                         // [project] the song waits for the project's play
     return true;
   }
   function remove() {
@@ -7333,7 +9493,7 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   /* the file is kept (one for each page) so it is still there next time */
-  const DB = 'cfx-audio', STORE = 'files', KEY = location.pathname.replace(/index\.html$/, '');
+  const DB = 'cfx-audio', STORE = 'files', KEY = W.CFX_SOUND_KEY || location.pathname.replace(/index\.html$/, '');
   function db() {
     return new Promise((ok, no) => {
       if (!W.indexedDB) return no(new Error('no indexedDB'));
@@ -7382,12 +9542,13 @@ window.Confluence = { createPanel: window.createPanel };
       S.peak[id] = Math.max(dbv, pk - dt * 3);           // sinks 3 dB a second
       top = Math.max(S.peak[id], -70); floor = top - (range || 40);
     }
+    S.top[id] = top;
     const x = (dbv - floor) / (top - floor);
     return Math.max(0, Math.min(1, x * +P.snd_gain));
   }
   function listen(dt) {
     if (S.replay) return;                                // a render: the levels come from the take
-    if (!playing() || !S.an) { decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
+    if (!playing() || !S.an) { S.pend = {}; decay(dt); Object.keys(S.hv).forEach((h) => { S.hv[h] *= Math.exp(-dt / 0.15); }); return; }
     S.an.getFloatFrequencyData(S.buf);
     ['bass', 'mid', 'high', 'level'].forEach((b) => { S.lv[b] = norm(b, bandDb(BANDS[b][0], BANDS[b][1]), dt); });
     hits();
@@ -7416,23 +9577,71 @@ window.Confluence = { createPanel: window.createPanel };
       let shown = 0;
       for (let k = 0; k < nb; k++) {
         let e = 0; for (let i = start + k * B, end = i + B; i < end; i++) e += hb.buf[i] * hb.buf[i];
-        const v = norm('h_' + h, 10 * Math.log10(e / B + 1e-12), 0.01, 24);
+        const dbv = 10 * Math.log10(e / B + 1e-12), v = norm('h_' + h, dbv, 0.01, 24);
         const tk = hc0 + (k + 1) * 0.01;
         const pv = S.prev[h] || [v, v, v]; S.prev[h] = [v, pv[0], pv[1]];
         if (v < thr - 0.1) S.arm[h] = true;
-        if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; fire(h, tk); }
+        const pd = S.pend[h];
+        if (pd) {                                        // a hit found: follow it up to its peak (30 ms at most), then fire, as strong as that peak
+          pd.n++;
+          if (dbv >= pd.db && pd.n < 3) pd.db = dbv; else { delete S.pend[h]; fire(h, pd.t, strength(h, pd.db)); }
+        } else if (S.arm[h] !== false && v >= thr && v - Math.min(pv[0], pv[1], pv[2]) > 0.06 && tk - (S.last[h] || -9) > GAP[h]) { S.arm[h] = false; S.last[h] = tk; S.pend[h] = { t: tk, db: dbv, n: 0 }; }
         if (v > shown) shown = v;
       }
       S.hv[h] = shown;
     }
   }
+  /* a hit's strength: how far its peak is under the band's loudest lately. Hit strength 100%: 12 dB under is the weakest
+     (10%), 200%: 6 dB; 0: every hit full */
+  function strength(h, db) {
+    const amt = P.snd_vel == null ? 1 : +P.snd_vel, top = S.top['h_' + h];
+    if (!(amt > 0) || top == null) return 1;
+    return Math.max(0.1, Math.min(1, 1 - Math.max(0, top - db) * amt / 12));
+  }
   function decay(dt) { const k = Math.exp(-dt / 0.15); Object.keys(S.lv).forEach((b) => { S.lv[b] *= k; if (S.lv[b] < 1e-3) S.lv[b] = 0; }); }
   let clock = 0; const now = () => clock;
-  function fire(h, t) {
-    S.last[h] = t == null ? now() : t; S.hit[h] = 1; S.count[h] = (S.count[h] || 0) + 1;
+  function fire(h, t, sg) {
+    sg = sg == null ? 1 : Math.round(sg * 100) / 100;
+    S.last[h] = t == null ? now() : t; S.hit[h] = Math.max(0.25, sg); S.count[h] = (S.count[h] || 0) + 1; S.str[h] = sg;
     const ev = h === 'kick' ? 'snd-kick' : h === 'snare' ? 'snd-snare' : h === 'hat' ? 'snd-hat' : 'snd-loud';
-    if (C.render && C.render.recording) C.render.note('snd-hit', ev);
-    try { panel.trigger(ev); } catch (e) {}
+    if (S.cap) { S.cap.push([ev, sg]); return; }        // analyse(): kept for the render, not fired now
+    if (C.render && C.render.recording) C.render.note('snd-hit', sg < 1 ? [ev, sg] : ev);
+    try { panel.trigger(ev, sg); } catch (e) {}
+  }
+
+  /* [project] 2026-12-09 a render of the project: the song heard offline, frame by frame, by the same listening as live (the same
+     filters, levels and hit rules: listen()), so the video's picture reacts as it does while playing. An OfflineAudioContext with a
+     copy of the live graph is paused at each frame's time; the listening state is swapped in for that moment and out again.
+     Returns [{ lv: [bass, mid, high, level], h: [[event, strength]] }] a frame, or null without a song */
+  async function analyse(fps, dur) {
+    const buf = await storedBuffer(); if (!buf) return null;
+    const OC = W.OfflineAudioContext || W.webkitOfflineAudioContext; if (!OC) return null;
+    const sr = buf.sampleRate, n = Math.max(128, Math.min(buf.length, Math.ceil(dur * sr))), oc = new OC(1, n, sr);
+    const sink = oc.createGain(); sink.gain.value = 0; sink.connect(oc.destination);
+    const an = oc.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.35; an.minDecibels = -100; an.maxDecibels = -10; an.connect(sink);
+    const hb = {};
+    HB.forEach(([h]) => { const flt = oc.createBiquadFilter(), lp = oc.createBiquadFilter(); flt.type = 'highpass'; lp.type = 'lowpass'; flt.Q.value = lp.Q.value = 0.7;
+      const a = oc.createAnalyser(); a.fftSize = 8192; flt.connect(lp); lp.connect(a); a.connect(sink); hb[h] = { flt, lp, an: a, out: sink, buf: new Float32Array(a.fftSize), lo: 0, hi: 0 }; });
+    const src = oc.createBufferSource(); src.buffer = buf; src.connect(an); Object.values(hb).forEach((b) => src.connect(b.flt)); src.start(0);
+    const KEYS = ['lv', 'peak', 'top', 'pend', 'prev', 'arm', 'last', 'at', 'hc', 'slow', 'hit', 'count', 'str', 'hv', 'ctx', 'an', 'buf', 'hb'];
+    const O = { lv: { bass: 0, mid: 0, high: 0, level: 0 }, peak: {}, top: {}, pend: {}, prev: {}, arm: {}, last: {}, at: -1, hc: 0, slow: 0, hit: {}, count: {}, str: {}, hv: { kick: 0, snare: 0, hat: 0 },
+      ctx: oc, an, buf: new Float32Array(an.frequencyBinCount), hb };
+    let oclock = 0;
+    const swap = () => { KEYS.forEach((k) => { const v = S[k]; S[k] = O[k]; O[k] = v; }); const c = clock; clock = oclock; oclock = c; };
+    const frames = Math.floor((n / sr) * fps), out = [];
+    for (let f = 0; f < frames; f++) {
+      const t = (f + 1) / fps;
+      if (t * sr >= n - 128) break;
+      oc.suspend(t).then(() => {
+        const rp = S.replay; swap(); S.off = true; S.replay = false; S.cap = [];
+        try { clock += 1 / fps; listen(1 / fps); out[f] = { lv: [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level], h: S.cap }; }
+        finally { S.cap = null; S.off = false; S.replay = rp; swap(); }
+        oc.resume();
+      });
+    }
+    await oc.startRendering();
+    for (let f = 0; f < Math.ceil(dur * fps); f++) if (!out[f]) out[f] = { lv: [0, 0, 0, 0], h: [] };
+    return { frames: out, buffer: buf };
   }
 
   /* ------------------------------------------------ the panel */
@@ -7450,12 +9659,15 @@ window.Confluence = { createPanel: window.createPanel };
   };
   function fileRow(d) {
     d.className = 'snd-file';
-    d.innerHTML = '<div class="ctl-note snd-name"></div>' +
+    // the file's name; once there is one, a bin on hover removes it (Load file and Remove are then gone: drop another file to replace it)
+    d.innerHTML = '<div class="ctl-note snd-nrow" style="display:flex;align-items:flex-start;gap:6px"><span class="snd-name" style="flex:1;min-width:0"></span>' +
+      '<button type="button" class="snd-x" title="Remove the file" aria-label="Remove the file"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button></div>' +
       '<div class="snd-scrub" style="position:relative;margin:2px 0 4px;touch-action:none;cursor:pointer">' +
       '<canvas style="display:block;width:100%;height:34px"></canvas>' +
       '<div class="snd-time" style="display:flex;justify-content:space-between;font-size:10.5px;opacity:.6;font-variant-numeric:tabular-nums;margin-top:3px"><span></span><span></span></div></div>' +
       '<div class="ctl-btns"><button class="snd-load">Load file</button><button class="snd-play">Play</button><button class="snd-del">Remove</button></div>';
-    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del');
+    const name = d.querySelector('.snd-name'), pb = d.querySelector('.snd-play'), del = d.querySelector('.snd-del'), bx = d.querySelector('.snd-x'), lb = d.querySelector('.snd-load'), btns = lb.parentNode;
+    bx.addEventListener('click', remove);
     const scrub = d.querySelector('.snd-scrub'), cv = scrub.querySelector('canvas'), tm = scrub.querySelectorAll('.snd-time span');
     d.querySelector('.snd-load').addEventListener('click', pick);
     pb.addEventListener('click', toggle);
@@ -7489,10 +9701,13 @@ window.Confluence = { createPanel: window.createPanel };
     };
     S.ui = () => {
       name.textContent = RENDERING ? 'Rendering: the levels and hits come from the take.'
-        : !S.name ? 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.'
+        : !S.name && S.bad ? S.bad + ' isn\u2019t a sound file this browser can play. Try an mp3, wav or m4a.'
+        : !S.name ? (HOST ? 'No song yet. Drop one anywhere on the page, or Load file. It plays with the project, from its start.' : 'No file yet. Drop one anywhere on the page, or Load file. It plays out loud and loops.')
         : S.blocked ? S.name + ': click anywhere or press a key to start it (the browser waits for one before it plays sound).'
-        : S.name + (playing() ? ', playing' : ', stopped');
+        : S.name + (playing() ? ', playing' : HOST ? ', plays with the project' : ', stopped');
       pb.textContent = playing() ? 'Stop' : 'Play'; pb.disabled = !S.name || RENDERING; del.disabled = !S.name;
+      const has = !!S.name && !RENDERING; lb.style.display = del.style.display = has ? 'none' : ''; bx.style.display = has ? '' : 'none';
+      btns.style.display = has && getComputedStyle(pb).display === 'none' ? 'none' : '';
       S.drawScrub();
     };
     S.ui();
@@ -7505,8 +9720,20 @@ window.Confluence = { createPanel: window.createPanel };
   function specRow(d) {
     d.className = 'snd-spec';
     d.innerHTML = '<canvas style="display:block;width:100%;height:150px;margin:4px 0 2px;touch-action:none"></canvas>' +
-      '<div class="snd-read" style="font-size:10.5px;opacity:.7;min-height:14px;font-variant-numeric:tabular-nums"></div>';
-    const cv = d.querySelector('canvas'), read = d.querySelector('.snd-read');
+      '<div class="snd-read" style="font-size:10.5px;opacity:.7;min-height:14px;font-variant-numeric:tabular-nums"></div>' +
+      '<div class="snd-hear" role="radiogroup" aria-label="Hear" style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:8px 0 4px;font-size:13px">' +
+      '<span style="opacity:.6">Hear</span>' + [['', 'All']].concat(HB.map((b) => [b[0], b[1]])).map(([h, n]) =>
+        '<button type="button" role="radio" data-h="' + h + '" style="all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:7px">' +
+        '<i style="width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.35"></i>' + n + '</button>').join('') + '</div>';
+    const cv = d.querySelector('canvas'), read = d.querySelector('.snd-read'), hearEl = d.querySelector('.snd-hear');
+    const hearUi = () => hearEl.querySelectorAll('button').forEach((b) => {
+      const on = (b.dataset.h || '') === (S.solo || ''), lit = (b.dataset.h || '') === soloNow();
+      b.setAttribute('aria-checked', on); b.style.opacity = lit ? 1 : 0.55;
+      const dot = b.querySelector('i'); dot.style.opacity = lit ? 1 : 0.35; dot.style.background = lit ? 'var(--qs-tint, var(--th-fill, currentColor))' : 'currentColor';
+    });
+    hearEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.solo = b.dataset.h || ''; hearUi(); if (S.ctx && S.gain) hear(); });
+    hearEl.title = 'Hear one hit band alone, as its hit hears it, to place it. Dragging a band plays it alone while you drag.';
+    hearUi(); S.hearUi = hearUi;
     const TOP = 16, BOT = 14;                            // room for the band names above and the Hz marks below
     const xOf = (f, w) => pos(f) * w, fOf = (x, w) => hz(x / w);
     const yOf = (v, h) => TOP + (1 - v) * (h - TOP - BOT), vOf = (y, h) => 1 - (y - TOP) / (h - TOP - BOT);
@@ -7535,8 +9762,10 @@ window.Confluence = { createPanel: window.createPanel };
       else { let dv = (x - drag.x0) / r.width; dv = Math.max(-drag.lo, Math.min(1 - drag.hi, dv)); panel.set(k + '_lo', drag.lo + dv); panel.set(k + '_hi', drag.hi + dv); }
       say(drag.b);
     });
-    cv.addEventListener('pointerdown', (e) => { const g = grab(e); if (!g) return; drag = g; cv.setPointerCapture(e.pointerId); if (g.part === 'move') cv.style.cursor = 'grabbing'; e.preventDefault(); });
-    cv.addEventListener('pointerup', () => { drag = null; cv.style.cursor = cursor(hover); });
+    cv.addEventListener('pointerdown', (e) => { const g = grab(e); if (!g) return; drag = g; S.dragSolo = g.b[0]; hearUi(); if (S.ctx && S.gain) hear(); cv.setPointerCapture(e.pointerId); if (g.part === 'move') cv.style.cursor = 'grabbing'; e.preventDefault(); });
+    const letGo = () => { drag = null; if (S.dragSolo) { S.dragSolo = ''; hearUi(); if (S.ctx && S.gain) hear(); } };
+    cv.addEventListener('pointerup', () => { letGo(); cv.style.cursor = cursor(hover); });
+    cv.addEventListener('pointercancel', letGo);
     cv.addEventListener('pointerleave', () => { if (!drag) { hover = null; say(null); } });
     S.drawSpec = (dt) => {
       if (!cv.isConnected || !cv.offsetParent) return;
@@ -7621,11 +9850,11 @@ window.Confluence = { createPanel: window.createPanel };
     ] },
     { name: 'Hits', open: true, rows: [
       { type: 'custom', build: specRow },
-    ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [
-      { type: 'sub', text: name },
-      sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false }),
-      sl(k + '_hi', 'To', 0, 1, 0.001, Math.round(pos(hi) * 1000) / 1000, fmtHz, 'The highest frequency this hit listens to.', { lfo: false }),
-      sl(k + '_thr', 'Threshold', 0.05, 1, 0.01, thr, pct, 'How loud the band must get, against its loudest lately, to count as a hit. Lower: more hits.', { lfo: false }),
+      sl('snd_vel', 'Hit strength', 0, 2, 0.01, 1, (v) => (v < 0.005 ? 'All full' : pct(v)), 'How much a hit\u2019s loudness sets how strongly it plays: kicks on knobs, triggers, and the glitch layers on Hits. All full: every hit the same. 100%: a hit 12 dB under the loudest lately plays at a tenth. 200%: 6 dB, so small differences show more.', { lfo: false }),
+    ].concat(...HB.map(([h, name, k, lo, hi, thr]) => [   // each band's From / To / Threshold: set by dragging in the frequency view, rows kept hidden
+      sl(k + '_lo', 'From', 0, 1, 0.001, Math.round(pos(lo) * 1000) / 1000, fmtHz, 'The lowest frequency this hit listens to.', { lfo: false, when: () => false }),
+      sl(k + '_hi', 'To', 0, 1, 0.001, Math.round(pos(hi) * 1000) / 1000, fmtHz, 'The highest frequency this hit listens to.', { lfo: false, when: () => false }),
+      sl(k + '_thr', 'Threshold', 0.05, 1, 0.01, thr, pct, 'How loud the band must get, against its loudest lately, to count as a hit. Lower: more hits.', { lfo: false, when: () => false }),
     ])).concat([
       { type: 'note', text: 'A hit fires when its band\u2019s level rises across the line. In Events, a trigger can start on a Bass hit, Snare hit, Hi-hat or Loud moment.' },
     ]) },
@@ -7637,26 +9866,65 @@ window.Confluence = { createPanel: window.createPanel };
     ] },
   ] };
 
+  if (HOST) TAB.groups.forEach((g) => { g.flat = true; });   // [project] the project's Sound tab: separators, no accordions
   const create = C.createPanel;
   function createPanel(opt) {
     opt = Object.assign({}, opt);
     const own = (opt.tabs || []).some((t) => t && (t.id === 'sound' || t.id === 'audio'));   // Spectrogram: its own sound
     if (own) return create(opt);
+    if (INPROJ) {                                        // [project] the project's song: its levels here, its hits sent in by the project
+      opt.events = (opt.events || []).concat(EVENTS);
+      const pn = create(opt);
+      C.sound = { level: (b) => { const h = hostSound(); return h ? h.level(b) : 0; }, playing: () => { const h = hostSound(); return !!(h && h.playing()); }, get name() { const h = hostSound(); return h ? h.name : ''; }, hits: () => ({}), strength: () => ({}), load() {}, play() {}, stop() {} };
+      return pn;
+    }
     if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([TAB]);
     const KEYS = []; TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); }));
     opt.keep = (opt.keep || []).concat(KEYS);            // presets leave the sound alone
     opt.events = (opt.events || []).concat(EVENTS);
-    opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
+    if (!HOST) opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
     if (opt.isPaused) isPaused = opt.isPaused;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), load: (f) => take(f, true), play, stop };
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop,
+      // [project] the project page: the song follows the timeline (t seconds; on: playing), Mute, the waveform for the timeline
+      /* The song is the clock while it plays. A hitched frame (the timeline caps a frame at 0.1 s) used to leave the timeline
+         behind, and the song was jumped back to it every few seconds: that was the choppy sound. Now the song is only moved
+         when the playhead itself jumps (a click on the ruler, a restart: t moved unlike a frame's step); otherwise the drift
+         is returned as where the timeline should be (eased 15% a frame, at once when far off), and the caller follows the
+         song. Returns null when there is nothing to follow. */
+      follow(t, on) {
+        if (!S.el) return null;
+        const lastT = S.flT; S.flT = null;
+        if (!on) { S.want = false; if (playing()) S.el.pause(); return null; }
+        if (!connect()) return null;
+        const d = S.el.duration;
+        if (isFinite(d) && t >= d - 0.02) { S.want = false; if (playing()) S.el.pause(); return null; }   // past its end: silent (want off, or the frame loop would start it again)
+        S.want = true;
+        const cur = S.el.currentTime, off = t - cur;
+        if (!playing()) {
+          if (Math.abs(off) > 0.03) { S.el.currentTime = Math.max(0, t); S.at = -1; }
+          S.ctx.resume().catch(() => {}); S.el.play().then(() => { if (S.blocked) { S.blocked = false; ui(); } }, (e) => { if (e && e.name === 'AbortError') return; S.blocked = true; ui(); });
+          return null;
+        }
+        const jumped = lastT == null || t - lastT < -0.05 || t - lastT > 0.25;   // a frame moves the playhead 0.1 s at most
+        if (jumped) { if (Math.abs(off) > 0.03) { S.el.currentTime = Math.max(0, t); S.at = -1; } S.flT = t; return null; }
+        if (S.el.seeking || S.el.readyState < 3) { S.flT = t; return null; }
+        const st = Math.abs(off) > 0.35 ? cur : Math.abs(off) > 0.005 ? t - off * 0.15 : t;
+        S.flT = st;
+        return st === t ? null : st;
+      },
+      onseek: null,                                      // [project] the host sets it: the scrub bar moves the timeline (seconds)
+      time: () => (S.el ? S.el.currentTime : 0), duration: () => (S.el && isFinite(S.el.duration) ? S.el.duration : 0), has: () => !!S.el,
+      wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer,
+      analyse, replay(fr) { S.replay = true; if (!fr) return; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = fr.lv; (fr.h || []).forEach(([ev, sg]) => { const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} }); },
+      replayEnd() { S.replay = false; } };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
     if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });
     if (C.render && C.render.action) {                   // a render plays back what the take heard
       C.render.action('snd', (p, a) => { if (!Array.isArray(a)) return; S.replay = true; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = a; });
-      C.render.action('snd-hit', (p, ev) => { S.replay = true; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = 1; try { panel.trigger(ev); } catch (e) {} });
+      C.render.action('snd-hit', (p, ev) => { S.replay = true; let sg = 1; if (Array.isArray(ev)) [ev, sg] = ev; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} });
     }
     if (!RENDERING) {
       restore();
@@ -7677,19 +9945,20 @@ window.Confluence = { createPanel: window.createPanel };
       const first = ts !== prevT;                        // many callbacks share a frame: listen once a frame
       const dt = prevT && first ? Math.min(0.1, Math.max(0, (ts - prevT) / 1000)) : first ? 1 / 60 : 0;
       if (first) prevT = ts;
+      if (HOST && first) lastDt = dt || 1 / 60;         // [project] the host has no experiment ticking the panel: its views draw every frame
       if (P && first) {
         try {
           clock += dt;
           const hold = isPaused();                       // the page paused: the sound waits too
           if (S.el && S.want) { if (hold && playing()) S.el.pause(); else if (!hold && !playing() && S.ctx) S.el.play().catch(() => {}); }
-          if (S.gain) S.gain.gain.value = +P.snd_vol;
+          if (S.gain) hear();
           listen(dt);
           Object.keys(S.hit).forEach((k) => { S.hit[k] = Math.max(0, S.hit[k] - dt * 4); });   // a hit's flash fades
         } catch (e) { console.error(e); }
       }
       ticked = false;
       const r = cb(ts);
-      if (ticked) { ticked = false; try { if (S.drawMeter) S.drawMeter(lastDt); if (S.drawSpec) S.drawSpec(lastDt); if (S.drawScrub) S.drawScrub(); } catch (e) { console.error(e); } }
+      if (ticked || (HOST && first && P)) { ticked = false; try { if (S.drawMeter) S.drawMeter(lastDt); if (S.drawSpec) S.drawSpec(lastDt); if (S.drawScrub) S.drawScrub(); } catch (e) { console.error(e); } }
       return r;
     });
   };
@@ -7712,7 +9981,7 @@ window.Confluence = { createPanel: window.createPanel };
     ['Panel', [['th-panel-top', 'Top', '#161719'], ['th-panel-bottom', 'Bottom', '#161719'], ['th-tabs', 'Tab strip', '#161719']]],
     ['Text', [['th-ink', 'Main', '#ffffff'], ['th-ink2', 'Second', '#969696'], ['th-dim', 'Faint', '#ebebeb']]],
     ['Buttons', [['th-card', 'Ground', '#444444'], ['th-btn-ink', 'Text', '#ffffff'], ['th-sel', 'Chosen ground', '#c0c0c0'], ['th-sel-ink', 'Chosen text', '#1d1d1f']]],
-    ['Controls', [['th-accent', 'Accent', '#ffad66'], ['th-fill', 'Fill', '#aaaaaa'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
+    ['Controls', [['th-accent', 'Accent', '#d9d9d9'], ['th-fill', 'Fill', '#aaaaaa'], ['th-track', 'Track', '#444444'], ['th-rec', 'Record', '#e2453a']]],
     ['LFO', [['th-lfo', 'Colour', '#ffad66'], ['th-lfo-ed', 'Editor ground', '#222324'], ['th-lfo-scope', 'Wave box', '#1a1b1c'], ['th-lfo-handle', 'Dial handle', '#5c5d62']]],
     ['Black bar', [['th-rail-top', 'Top', '#161719'], ['th-rail-bottom', 'Bottom', '#141415'], ['th-rail-icon', 'Icons', '#b6b9bc'], ['th-rail-on', 'Icon on', '#ffffff']]],
     ['Floating bar', [['th-bar', 'Ground', '#1d1d1f'], ['th-bar-ink', 'Text', '#919191']]]

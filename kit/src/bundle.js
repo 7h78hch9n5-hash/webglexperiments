@@ -174,6 +174,7 @@ function createPanel(spec) {
   /* ---------------------------------------------------------- state ---- */
   const values = {}, base = {}, last = {}, freePhase = {}, outNow = {}, rows = {}, defs = {}, defaults = {};
   const groups = [], panes = {}, tabIds = [];
+  const HIDE_TAB = new Set();                              // [project] tabs with hidden: true: their keys live on, nothing shows them
   const G = {}, I = {}, gOrder = [], iOrder = [], owned = new WeakMap(), fOwner = new WeakMap(), ORIG = { tabs: [], names: {} };
   let lfos = {}, openState = {}, curTab = null, beats = 0, uiClock = 0, userPresets = [], activePreset = null;
   let layout = null, camViews = [];
@@ -281,6 +282,7 @@ function createPanel(spec) {
     if (opt.onChange) opt.onChange(k, v, defs[k]);
     emit('change', k, v);
     if (SC.mac && k in SC.mac) macroFire(k, v);            // a macro turns its knobs
+    if (!footQ) footQ = requestAnimationFrame(() => { footQ = 0; footDirty(); });   // [quiet] Reset this tab lights up
     if ((whenAll || WHEN_KEYS.has(k)) && !whenQ) whenQ = requestAnimationFrame(() => applyWhen());   // [surface] rows that depend on it
   }
 
@@ -322,8 +324,14 @@ function createPanel(spec) {
      each tab takes a pastel of this list in turn */
   const QS = opt.quiet === false ? null : Object.assign({ hero: [], line: [], value: [] }, opt.quiet && opt.quiet !== true ? opt.quiet : {});
   const QPAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
-  if (QS && !QS.tint) QS.tint = gid => { const i = tabIds.filter(t => t !== 'presets').indexOf(String(gid).split('/')[0]); return i < 0 ? null : QPAL[i % QPAL.length]; };
-  if (QS) root.classList.add('qs');                     // [surface] what scrolls (the whole column), and the rail's hooks
+  /* [quiet] 2026-12-07: the gallery's shared tabs keep one colour on every page; a page's own tint() comes first, then these, then the list in turn */
+  const KIT_TINT = { audio: '#f0a8a0', sound: '#f0a8a0', tracker: '#9fd8b8', render: '#cdb89a', events: '#f0a8a0', pointer: '#9fd8b8', camera: '#abb9e6' };
+  if (QS) { const own = QS.tint, tabOf = gid => String(gid).split('/')[0];
+    QS.tint = (gid, v) => { const c = own && own(gid, v); if (c) return c; const t = tabOf(gid);
+      if (KIT_TINT[t]) return KIT_TINT[t]; if (/^cfx-(gl|glitch|grid|layers|rhythm|mosh)/.test(t)) return '#9fc5e8';
+      if (own) return null; const i = tabIds.filter(x => x !== 'presets' && !KIT_TINT[x] && !/^cfx-/.test(x)).indexOf(t); return i < 0 ? null : QPAL[i % QPAL.length]; }; }
+  if (QS) root.classList.add('qs');
+  if (opt.side === 'left') root.classList.add('cfx-left');   // [project] the project's own panel: the same block, mirrored to the left edge                     // [surface] what scrolls (the whole column), and the rail's hooks
   const statusEl = root.querySelector('.ctl-status'), toastEl = root.querySelector('.ctl-toast');
   const subEl = root.querySelector('.ctl-htitle small');                               // [surface]
   root.querySelector('.ctl-htitle b').textContent = String(opt.title || '').replace(/^Confluence\s+/, '').replace(/\s*\(.*\)\s*$/, '');
@@ -336,8 +344,13 @@ function createPanel(spec) {
         && !c.classList.contains('ctl-ksel') && !c.classList.contains('ctl-kstep') && c.querySelector('.ctl-strack') && !c.closest('.cs-when-off'));
       const kinds = kindStore(), kOf = c => { const r = c.closest('.ctl-krow'); return r && r.dataset.k ? kinds[r.dataset.k] : null; };
       const auto = cs.filter(c => !kOf(c));                 // a dial or slider chosen in edit mode stays; the rest follow the rule
+      /* [quiet] 2026-12-08: a dial alone in its section (between two section lines) is a slider: one dial on its own wastes the row */
+      const lines = [...inner.querySelectorAll('.ctl-kline')].filter(l => l.closest('.ctl-inner') === inner);
+      const secOf = c => lines.filter(l => l.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING).length;
+      const heroN = {}; if (QS) cs.forEach(c => { if (c.dataset.hero && !(c.closest('.ctl-krow') || {}).hidden) { const i = secOf(c); c.dataset.hsec = i; heroN[i] = (heroN[i] || 0) + 1; } });
+      const lone = c => QS && c.dataset.hero && heroN[c.dataset.hsec] === 1;
       cs.forEach(c => { const want = kOf(c); const n = auto.indexOf(c);
-        c.classList.toggle('ctl-slide', want ? want === 'slider' : QS ? !c.dataset.hero : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
+        c.classList.toggle('ctl-slide', want ? want === 'slider' : QS ? (!c.dataset.hero || lone(c)) : (auto.length === 1 || n >= 8));     // a knob on its own is a slider
         c.classList.toggle('cs-kind-set', !!want); });
     });
     if (QS) body.querySelectorAll('.ctl-lfo-ed .ctl-kcell').forEach(c => {   // [quiet] in the LFO editor every number is a name and a short bar
@@ -424,6 +437,7 @@ function createPanel(spec) {
     closeTip(); closeEd();
     scrollBox.scrollTop = 0;
     if (CS.tab) CS.tab(id);                                  // [surface]
+    footDirty();                                             // [quiet] Reset this tab
     persist(); if (opt.onTab) opt.onTab(id); emit('tab', id);
   }
 
@@ -439,10 +453,50 @@ function createPanel(spec) {
       const on = !sec.classList.contains('ctl-open'); setOpen(sec, name, on);
       if (on && CS.oneOpen && CS.oneOpen()) [...pane.children].forEach(o => { if (o !== sec && o.__name && o.classList.contains('ctl-open')) setOpen(o, o.__name, false); });   // [surface] one at a time
     });
+    const rb = el('button', 'ctl-greset', ICON_RESET);                       // [quiet] 2026-12-09 back to defaults, in the header
+    rb.title = 'Reset ' + name + ' to defaults'; rb.setAttribute('aria-label', rb.title);
+    rb.addEventListener('click', e => { e.stopPropagation(); resetKeys(keysIn(sec), sec.__name); markDirty(sec); });
+    sec.addEventListener('pointerenter', () => markDirty(sec));
+    sec.appendChild(rb);
     pane.appendChild(sec); sec.__name = name;
     groups.push({ sec, name, tab: pane.dataset.tab });
     return sec.querySelector('.ctl-inner');
   }
+  /* [quiet] 2026-12-09 RESET TO DEFAULTS: a group (a button in its header, shown on hover while something in it is changed),
+     a tab (a button at its foot), a rail section (FX / Post: top right, by Copy and Paste). Its LFOs and kicks go too; one undo step */
+  const ICON_RESET = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>';
+  function keysIn(node) {
+    const ks = new Set();
+    node.querySelectorAll('[data-k],[data-rk]').forEach(n => (n.dataset.k ? [n.dataset.k] : n.dataset.rk.split(',')).forEach(k => k && ks.add(k)));
+    return [...ks].filter(k => k in defaults && !k.startsWith('__'));
+  }
+  const keyDirty = k => String(k in base ? base[k] : values[k]) !== String(defaults[k]) || !!lfos[k];
+  function markDirty(node) { const d = keysIn(node).some(keyDirty); node.classList.toggle('ctl-dirty', d); return d; }
+  function resetKeys(ks, label) {
+    const ch = ks.filter(keyDirty);
+    if (!ch.length) { flash(label + ': already at the defaults'); return 0; }
+    histHint('Reset ' + label);
+    SC.mute++;
+    try { ch.forEach(k => { delete lfos[k]; if (values[k] !== defaults[k] || base[k] !== defaults[k]) { values[k] = base[k] = defaults[k]; fire(k, defaults[k]); } }); }
+    finally { SC.mute--; }
+    activePreset = null; syncAll(); renderLfoList(); persist(); refreshPresetChips(); applyWhen(); footDirty();
+    flash(label + ' back to the defaults (' + ch.length + ')');
+    return ch.length;
+  }
+  function footOf(id) {                                     // a tab's foot: Reset this tab, kept last in its pane
+    const pane = panes[id]; if (!pane || opt.side === 'left') return null;
+    let f = pane.querySelector(':scope > .ctl-tabfoot');
+    if (!f) {
+      if (!keysIn(pane).length) return null;
+      f = el('div', 'ctl-tabfoot'); const b = el('button', 'ctl-treset', ICON_RESET + '<span>Reset this tab</span>');
+      b.addEventListener('click', () => { const t = tabBar.querySelector('.ctl-tab[data-tab="' + CSS.escape(id) + '"]'); resetKeys(keysIn(pane), (t && t.title) || 'This tab'); });
+      f.appendChild(b);
+    }
+    if (pane.lastElementChild !== f) pane.appendChild(f);
+    return f;
+  }
+  let footQ = 0;
+  function footDirty() { const f = curTab && footOf(curTab); if (f) f.classList.toggle('ctl-dirty', keysIn(panes[curTab]).some(keyDirty)); }
   /* a group's description sits behind an (i) at the right of its header, not in the group itself */
   function addInfo(sec, text) {
     if (!sec || !text || sec.querySelector(':scope > .ctl-ginfo')) return;
@@ -459,6 +513,7 @@ function createPanel(spec) {
     sec.appendChild(b); sec.classList.add('ctl-hasinfo');
   }
   function setOpen(sec, name, on) {
+    if (sec.classList.contains('ctl-flat')) on = true;                     // [quiet] a flat group never closes
     sec.classList.toggle('ctl-open', on);
     sec.querySelector('.ctl-ghead').setAttribute('aria-expanded', on);
     openState[name] = on; persist();
@@ -527,7 +582,7 @@ function createPanel(spec) {
         '<input type="range" aria-label="' + name + '" min="' + o.min + '" max="' + o.max + '" step="' + st + '">' +
       '</div>' + klabel(o) +
       (o.lfo ? '<button class="ctl-sbadge" title="LFO: click to edit, right-click to turn on or off" aria-label="LFO for ' + name + '">' + WAVE_SM + '<span></span></button>' : '') +
-      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
+      '<span class="ctl-strack"><i class="ctl-srail"></i><i class="ctl-sband"></i><i class="ctl-sfill"></i><i class="ctl-snow"></i><i class="ctl-skick"></i><i class="ctl-sthumb"></i></span>';   // [surface] drawn when it is a slider
     const knob = cell.querySelector('.ctl-knob'), inp = cell.querySelector('input'), out = cell.querySelector('.ctl-kval'), fill = cell.querySelector('.ctl-kfill');
     /* the arc shows the value you set (an LFO's movement is the amber stroke). A knob with a neutral point draws from there outward;
        an endless knob shows only a short stroke, pointing the way of the angle */
@@ -628,6 +683,7 @@ function createPanel(spec) {
     const sw = n === 2 && onAt >= 0 && names.includes(names[onAt] === 'on' ? 'off' : 'no');
     const chars = o.opts.reduce((a, p) => a + String(p[1]).length + 3, 0);   // two cells hold about 20 characters of options, four about 44
     const segd = !sw && !o.inEd && !o.ring && n >= 2 && n <= 10;   // [surface] a list of up to ten words is a row of choices that scrolls sideways
+    if ((segd || (o.seg && !o.inEd && n === 1)) && o.seg) { const r = makeSeg(o, name); r.cell.classList.add('qs-seg'); return r; }   // [project] a segmented picker even with one option (its list grows)
     if (segd && QS && stepsOf(o)) return makeSteps(o, name);   // [quiet] an ordered scale: a slider with a notch for each step
     if (segd) return makeSeg(o, name);
     const wide = !sw && (o.wide || (!o.opts.some(p => p[2]) && o.opts.some(p => String(p[1]).length > 8)));
@@ -786,7 +842,8 @@ function createPanel(spec) {
       get: () => uiValue(k),
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
     row.appendChild(kn.cell); grid.appendChild(row);
-    if (QS && QS.hero.includes(k)) { kn.cell.dataset.hero = '1'; kn.cell.dataset.glyph = QS.line.includes(k) ? 'line' : QS.value.includes(k) ? 'value' : 'circle'; }   // [quiet]
+    if (QS && (QS.hero.includes(k) || /^(circle|line|value)$/.test(def.look || ''))) { kn.cell.dataset.hero = '1';   // [quiet]; a row's own look: 'circle' | 'line' | 'value' (2026-12-07)
+      kn.cell.dataset.glyph = QS.line.includes(k) || def.look === 'line' ? 'line' : QS.value.includes(k) || def.look === 'value' ? 'value' : 'circle'; }
     if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); kn.lbl.addEventListener('click', () => toggleTip(kn.lbl, tip, kn.cell)); }
     const rec = { type: 'slider', def, inp: kn.inp, out: kn.out, fmt, row, cell: kn.cell, paint: kn.paint, markD: kn.markD, mark: kn.mark, lbtn: kn.seg, ed: null };
     rows[k] = rec;
@@ -802,24 +859,108 @@ function createPanel(spec) {
       });
     }
   }
+  function chipSel(def, opts) {
+    const k = def.k;
+    if (def.list) return makeList(def, opts);   // [project] 2026-12-08
+    if (def.shapes) return makeShapes(def, opts);
+    return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps, seg: def.seg,   // [quiet] seg: true = the segmented picker (as in pop-ups)
+      get: () => values[k],
+      set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
+  }
+  /* [project] 2026-12-08: list: true draws a choice as the preset list (one name per line, the chosen one lit), for lists of
+     things like projects. Options may carry a third item, a line of description shown on hover */
+  function makeList(def, opts) {
+    const k = def.k, cell = el('div', 'ctl-plist ctl-klist'); cell.setAttribute('role', 'listbox'); cell.setAttribute('aria-label', def.label || k);
+    const items = opts.map(p => { const b = presetItem(String(p[1]), p[2], () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); b.dataset.v = String(p[0]);
+      // [project] 2026-12-08d: actions: [{ label, icon (svg), run(value) }] = small icons at the line's right, shown on hover
+      if (Array.isArray(def.actions) && def.actions.length) { const r = el('div', 'ctl-prow ctl-lrow'); r.appendChild(b);
+        def.actions.forEach(a => { const x = el('button', 'ctl-lact', a.icon || esc(a.label)); x.type = 'button'; x.title = a.label; x.setAttribute('aria-label', a.label + ': ' + p[1]);
+          x.addEventListener('click', e => { e.stopPropagation(); a.run(p[0]); }); r.appendChild(x); });
+        cell.appendChild(r); } else cell.appendChild(b);
+      return b; });
+    const paint = () => items.forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(values[k]) ? 'true' : 'false'));
+    paint();
+    const list = el('div', 'ctl-opts'); list.hidden = true;
+    return { cell, list, wrap: list, lbl: null, paint };
+  }
+  /* [project] 2026-12-08: shapes: true draws a choice of picture shapes (values '16:9', '9:16'…, 'window', 'free') as a row of
+     the shapes themselves in the knobs' thin line, the name under each (the Canvas's Aspect, the project's video) */
+  function shapeSvg(id) {
+    const m = String(id).match(/^(\d+):(\d+)$/), box = 22, svg = inner => '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+    if (m) { const a = +m[1], b = +m[2], w = a >= b ? box : box * a / b, h = a >= b ? box * b / a : box; return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>'); }
+    if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
+    return svg('<path d="M4 9V4h5M19 4h5v5M24 19v5h-5M9 24H4v-5"/>');   // free: crop marks
+  }
+  function makeShapes(def, opts) {
+    const k = def.k, cell = el('div', 'ctl-shapes'); cell.setAttribute('role', 'radiogroup'); cell.setAttribute('aria-label', def.label || k);
+    cell.style.gridTemplateColumns = 'repeat(' + opts.length + ', minmax(0, 1fr))';
+    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0]) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
+      b.addEventListener('click', () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); cell.appendChild(b); return b; });
+    const paint = () => btns.forEach(b => b.setAttribute('aria-checked', b.dataset.v === String(values[k]) ? 'true' : 'false'));
+    paint();
+    const list = el('div', 'ctl-opts'); list.hidden = true;
+    return { cell, list, wrap: list, lbl: null, paint };
+  }
   function addChips(parent, def) {
     const k = def.k, tid = 'ctlt_' + k;
     const grid = gridOf(parent), row = el('div', 'ctl-row ctl-krow'); row.dataset.k = k;
     const opts = def.options.map(o => (Array.isArray(o) ? o.slice() : [o, o]));
-    const sel = makeSel({ label: def.label || k, tipId: def.tip && tid, opts, steps: def.steps,
-      get: () => values[k],
-      set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
+    const sel = chipSel(def, opts);
     row.appendChild(sel.cell); grid.appendChild(row);
-    if (def.tip) { const tip = tipEl(def, tid); grid.appendChild(tip); sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, tip, sel.cell)); }
+    let tip = null;
+    if (def.tip && sel.lbl) { tip = tipEl(def, tid); grid.appendChild(tip); sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, tip, sel.cell)); }
     grid.appendChild(sel.list);
-    rows[k] = { type: 'chips', def, wrap: sel.wrap, row, cell: sel.cell, paint: sel.paint, opts, optNames: opts.map(p => String(p[1])) };
+    rows[k] = { type: 'chips', def, wrap: sel.wrap, row, cell: sel.cell, paint: sel.paint, list: sel.list, tip, opts, optNames: opts.map(p => String(p[1])) };
+  }
+  /* [project] 2026-12-07: a choice whose options change while the page runs (a list of projects, of recipes): the row is made again in place */
+  function setOptions(k, list) {
+    const r = rows[k]; if (!r || r.type !== 'chips') return;
+    const opts = list.map(o => (Array.isArray(o) ? o.slice() : [o, o]));
+    if (JSON.stringify(opts) === JSON.stringify(r.opts)) return;
+    r.def.options = list;
+    const sel = chipSel(r.def, opts);
+    r.row.replaceChild(sel.cell, r.cell);
+    if (r.list && r.list.parentNode) r.list.parentNode.replaceChild(sel.list, r.list); else r.row.after(sel.list);
+    if (r.tip && sel.lbl) sel.lbl.addEventListener('click', () => toggleTip(sel.lbl, r.tip, sel.cell));
+    Object.assign(r, { wrap: sel.wrap, cell: sel.cell, paint: sel.paint, list: sel.list, opts, optNames: opts.map(p => String(p[1])) });
+    r.paint();
   }
   function syncChips(k) {
     const r = rows[k]; if (r && r.type === 'chips') r.paint();
   }
+  /* [quiet] 2026-12-08: a palette, def.palette on a colours row ({ colors: [...], palette: true | { presets, loop } }): presets as
+     small gradient bars (the kit's own, the page's, and yours: Save keeps the current one, shared by every page, Shuffle makes one),
+     the gradient itself as a strip (loop: back to the first colour), and the swatches in one row under it */
+  const PAL_KIT = [
+    ['Sunset', '#0b0420 #3a0f5c #8e2a8a #e0457b #ff8a5b #ffc46b #fff1c1 #1a0838'], ['Ice', '#02060f #0b2340 #135c8c #2fa4d4 #8fe0f5 #e8fbff #4a7fb0 #0a1528'],
+    ['Neon', '#05010a #2b00ff #00e5ff #00ff8c #f9ff3b #ff2bd6 #8a00ff #120022'], ['Mono', '#000000 #1c1c1c #3a3a3a #6b6b6b #a8a8a8 #e6e6e6 #ffffff #101010'],
+    ['Forest', '#030a06 #0d2b1a #1f5c35 #4c8f3f #a7c957 #f2e8cf #6a994e #0b1d12'], ['Candy', '#1b0b2e #ff6fb5 #ffd36e #8ef0c9 #7aa7ff #c58bff #ff9ec7 #241040'],
+    ['Lava', '#080202 #3b0606 #8a1002 #e2360b #ff7a12 #ffc93c #5a0a05 #120303'], ['Ocean', '#01040a #04203d #075a7a #11a3a6 #7de2c3 #f4f1de #2a6f97 #021024'],
+  ].map(([name, c]) => ({ name, colors: c.split(' ') }));
+  const PAL_KEY = 'cfx-palettes';
+  const hex2 = h => { const n = parseInt(String(h).replace('#', '').padEnd(6, '0').slice(0, 6), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const rgb2hex = c => '#' + c.map(x => clamp(Math.round(x), 0, 255).toString(16).padStart(2, '0')).join('');
+  function palFit(cols, n, loop) {                       // a palette of any length to n colours, read along it as a gradient
+    if (cols.length === n) return cols.slice();
+    const m = cols.length, out = [];
+    for (let i = 0; i < n; i++) { const t = loop ? i * m / n : i * (m - 1) / Math.max(1, n - 1), a = Math.floor(t) % m, b = (a + 1) % m, f = t - Math.floor(t);
+      const A = hex2(cols[a]), B = hex2(cols[loop ? b : Math.min(m - 1, a + 1)]); out.push(rgb2hex(A.map((x, j) => x + (B[j] - x) * f))); }
+    return out;
+  }
+  function palShuffle(n) {                               // one base hue, its neighbours and a contrast, dark to light and back
+    const h0 = Math.random() * 360, spread = 30 + Math.random() * 90, out = [];
+    const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360 / 360; const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+      const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+      return rgb2hex([f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255]); };
+    for (let i = 0; i < n; i++) { const t = i / n, wave = Math.sin(t * Math.PI);   // dark at the start and end, light in the middle
+      out.push(hsl(h0 + (i % 3 === 2 ? 180 : 0) + spread * (t - .5), .55 + .4 * Math.random(), .06 + .78 * wave * (.75 + .25 * Math.random()))); }
+    return out;
+  }
   function addColor(parent, def) {
+    if (def.palette && def.colors) return addPalette(parent, def);
     const row = el('div', 'ctl-swatches');
     const list = def.colors || [{ k: def.k, label: def.label }];
+    row.dataset.rk = list.map(c => c.k).join(',');                       // [quiet] its keys, for Reset
     list.forEach(c => {
       const w = el('div', 'ctl-swatch', '<input type="color" aria-label="' + esc(c.label || c.k) + '"><span>' + esc(c.label || c.k) + '</span>');
       const inp = w.querySelector('input');
@@ -833,6 +974,45 @@ function createPanel(spec) {
     });
     parent.appendChild(row);
   }
+  function addPalette(parent, def) {
+    const P_ = def.palette === true ? {} : def.palette, loop = P_.loop !== false, list = def.colors, n = list.length;
+    const box = el('div', 'ctl-swatches ctl-palette');
+    const pres = el('div', 'ctl-pals'), strip = el('div', 'ctl-pstrip'), sw = el('div', 'ctl-pswatches'), acts = el('div', 'ctl-btns ctl-palacts');
+    box.append(pres, strip, sw, acts);
+    box.dataset.rk = list.map(c => c.k).join(',');                       // [quiet] its keys, for Reset
+    const cur = () => list.map(c => values[c.k]);
+    const grad = cols => 'linear-gradient(90deg, ' + (loop ? cols.concat(cols[0]) : cols).join(', ') + ')';
+    const paintStrip = () => { strip.style.background = grad(cur()); };
+    const inps = list.map(c => {
+      const w = el('label', 'ctl-swatch', '<input type="color" aria-label="' + esc(c.label || c.k) + '"><span>' + esc(c.label || c.k) + '</span>');
+      const inp = w.querySelector('input'); inp.value = values[c.k]; w.title = c.label || c.k;
+      inp.addEventListener('input', () => { values[c.k] = base[c.k] = inp.value; activePreset = null; refreshPresetChips(); persist(); fire(c.k, inp.value); paintStrip(); markPal(); });
+      rows[c.k] = { type: 'color', def: c, inp, onset: () => { paintStrip(); markPal(); } };
+      sw.appendChild(w); return inp;
+    });
+    const mine = () => { try { return JSON.parse(localStorage.getItem(PAL_KEY) || '[]'); } catch (e) { return []; } };
+    const putMine = l => { try { localStorage.setItem(PAL_KEY, JSON.stringify(l)); } catch (e) {} };
+    const apply = cols => { cols = palFit(cols, n, loop); list.forEach((c, i) => { const v = cols[i]; if (values[c.k] === v) return; values[c.k] = base[c.k] = v; inps[i].value = v; fire(c.k, v); });
+      activePreset = null; refreshPresetChips(); persist(); paintStrip(); markPal(); };
+    let chips = [];
+    function markPal() { const now = cur().join(); chips.forEach(b => b.setAttribute('aria-pressed', b.__cols && palFit(b.__cols, n, loop).join() === now ? 'true' : 'false')); }
+    function drawPres() {
+      pres.innerHTML = ''; chips = [];
+      const add = (p, own, i) => { const b = el('button', 'ctl-pal', '<i></i><span>' + esc(p.name) + '</span>' + (own ? '<em title="Remove" aria-label="Remove ' + esc(p.name) + '">\u00d7</em>' : ''));
+        b.type = 'button'; b.__cols = p.colors; b.querySelector('i').style.background = grad(p.colors); b.title = p.name;
+        b.addEventListener('click', e => { if (own && e.target.tagName === 'EM') { const l = mine(); l.splice(i, 1); putMine(l); drawPres(); return; } apply(p.colors); });
+        pres.appendChild(b); chips.push(b); };
+      (P_.presets || []).concat(PAL_KIT).forEach(p => add(p, false));
+      mine().forEach((p, i) => add(p, true, i));
+      const save = el('button', null, 'Save palette'); save.type = 'button'; save.title = 'Keep this palette (for every page)';
+      save.addEventListener('click', () => { const l = mine(), name = 'Mine ' + (l.length + 1); l.push({ name, colors: cur() }); putMine(l); drawPres(); flash('Palette saved as ' + name); });
+      const shuf = el('button', null, 'Shuffle'); shuf.type = 'button'; shuf.title = 'A new palette, made up';
+      shuf.addEventListener('click', () => apply(palShuffle(n)));
+      acts.innerHTML = ''; acts.append(shuf, save); markPal();
+    }
+    drawPres(); paintStrip();
+    parent.appendChild(box);
+  }
   function addText(parent, def) {
     const k = def.k, tid = 'ctlt_' + k;
     const row = el('div', 'ctl-row'); row.dataset.k = k;
@@ -843,6 +1023,13 @@ function createPanel(spec) {
         : '<input class="ctl-field" type="text" maxlength="' + (def.maxLength || 120) + '" autocomplete="off" spellcheck="false" style="flex:0 0 100%">');
     parent.appendChild(row);
     const inp = row.querySelector('.ctl-field'), lbl = row.querySelector('.ctl-lbl');
+    if (def.title) {   // [project] 2026-12-08d: title: true = a name drawn as a headline, edited in place (a pencil on hover)
+      row.classList.add('ctl-ttl');
+      const pen = el('button', 'ctl-ttlpen', '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>');
+      pen.type = 'button'; pen.title = 'Rename'; pen.setAttribute('aria-label', 'Rename');
+      pen.addEventListener('click', () => { inp.focus(); inp.select(); }); row.appendChild(pen);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); inp.blur(); } });
+    }
     if (def.placeholder) inp.placeholder = def.placeholder;
     inp.value = values[k];
     if (def.tip && lbl) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
@@ -887,24 +1074,27 @@ function createPanel(spec) {
   function kickEnv(k, c, dt) {
     const st = kst(k);
     st.age += dt;
-    while (st.pend.length && st.pend[0] <= clock) { st.pend.shift(); st.age = 0; }
+    while (st.pend.length && st.pend[0][0] <= clock) { st.amp = st.pend.shift()[1]; st.age = 0; }
     const x = Math.max(0, 1 - st.age / Math.max(.02, c.ktime || .4));
-    return x * x;
+    return x * x * (st.amp == null ? 1 : st.amp);   // [gallery] a kick is as strong as its hit (a sound hit: how loud it was)
   }
   const paused = () => !!(opt.isPaused && opt.isPaused());
-  function trigger(ev) {
+  /* [gallery] strength 0..1: how big the event was (a sound hit: how loud). Kicks jump that share of their amount; a
+     reaction gets it as its second argument (and api.strength while it runs). Leave it out: 1 */
+  function trigger(ev, strength) {
     if (paused()) return;
+    const sg = strength == null || !isFinite(strength) ? 1 : Math.max(0, Math.min(1, +strength));
     for (const k in lfos) {
       const c = lfos[k]; if (c.kev !== ev) continue;
       const st = kst(k);
       if (++st.n % Math.max(1, Math.round(c.kevery || 1))) continue;
-      if (c.kdelay > 0) st.pend.push(clock + c.kdelay); else st.age = 0;
+      if (c.kdelay > 0) st.pend.push([clock + c.kdelay, sg]); else { st.age = 0; st.amp = sg; }
     }
     rules.forEach(r => {
       if (r.ev !== ev) return;
       const n = (RN.get(r) || 0) + 1; RN.set(r, n);
       if (n % Math.max(1, Math.round(r.every || 1)) || due.length > 200) return;
-      due.push({ t: clock + (r.delay || 0), r });
+      due.push({ t: clock + (r.delay || 0), r, s: sg });
     });
   }
   /* triggers act from here, a frame after their event at the soonest, so one can never call itself in a circle;
@@ -916,7 +1106,7 @@ function createPanel(spec) {
     now.forEach(d => {
       const a = REACTS.find(x => x[0] === d.r.act);
       if (!a || !rules.includes(d.r) || clock - (RT.has(d.r) ? RT.get(d.r) : -1) < .06) return;
-      RT.set(d.r, clock); hMute++; try { a[2](api); } finally { hMute--; }   // a trigger's change is not a step of yours
+      RT.set(d.r, clock); hMute++; api.strength = d.s; try { a[2](api, d.s); } finally { hMute--; api.strength = 1; }   // a trigger's change is not a step of yours
     });
   }
   const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];
@@ -991,26 +1181,37 @@ function createPanel(spec) {
     if (on) { const t = r.fmt(outNow[k]); if (r.out.textContent !== t) r.out.textContent = t; r.qsLv = 1; }
     else if (r.qsLv) { r.qsLv = 0; if (r.paint) r.paint(); }
   }
+  /* [gallery] a trigger (kick) on a knob: how far a hit throws it (a share of the range), and how lit it is now (its last hit fading) */
+  function kickShow(k, c) {
+    const st = KS[k], amt = c.kamt == null ? .25 : c.kamt;
+    const x = st ? Math.max(0, 1 - st.age / Math.max(.02, c.ktime || .4)) : 0;
+    return { amt, lit: x * x * (st && st.amp != null ? st.amp : 1) };
+  }
   function drawMarks() {
     for (const k in rows) {
       const r = rows[k];
       if (!r.mark) continue;
+      const kc = lfos[k] && lfos[k].kev && defs[k] ? lfos[k] : null;   // [gallery] a trigger moves it
+      if (r.cell) {
+        r.cell.classList.toggle('ctl-kickon', !!kc);
+        if (kc) { const ks = kickShow(k, kc); r.cell.style.setProperty('--ka', (ks.amt * 100).toFixed(2) + '%'); r.cell.style.setProperty('--kan', ks.amt.toFixed(4)); r.cell.style.setProperty('--kf', ks.lit.toFixed(3)); }
+      }
       if (r.cell && r.cell.classList.contains('ctl-slide')) {               // [surface] a slider shows the LFO's reach as a band
         const c = lfos[k], d = defs[k], on = lfoOn(k) && c && c.on && d, sp = d ? d.max - d.min : 1;
         r.cell.classList.toggle('ctl-lfoon', !!on);
-        if (QS) qsLive(r, k, !!on && k in outNow);
+        if (QS) qsLive(r, k, !!(on || kc) && k in outNow);
+        if ((on || kc) && k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
         if (on) {
           const pol = c.pol || 'bi', m = c.depth * 100;
           r.cell.style.setProperty('--m0', (pol === 'up' ? 0 : -m) + '%'); r.cell.style.setProperty('--m1', (pol === 'down' ? 0 : m) + '%');
-          if (k in outNow) r.cell.style.setProperty('--q', clamp((outNow[k] - d.min) / sp, 0, 1) * 100 + '%');
           const amt = c.depth * sp, t = (pol === 'bi' ? '\u00b1' : pol === 'up' ? '+' : '\u2212') + (amt >= 10 ? Math.round(amt) : amt.toFixed(2));
           const bs = r.cell.querySelector('.ctl-sbadge span'); if (bs && bs.textContent !== t) bs.textContent = t;
         }
-      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO
-        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow);
+      } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO (and a trigger: [gallery])
+        const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow), live = on || !!(kc && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
-        if (on) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
-        qsLive(r, k, on);
+        if (live) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        qsLive(r, k, live);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
       r.mark.style.display = ''; r.mark.setAttribute('d', r.markD(outNow[k]));
@@ -1233,15 +1434,19 @@ function createPanel(spec) {
     flash(n);
     return true;
   }
-  let presetArrows = null;                                   // [dock] the bar's preset arrows
+  let presetArrows = null, presetNav = null;               // [dock] the preset arrows ([project] in the Presets tab, by Built in)
   function syncPresetArrows() { if (presetArrows) { const n = (opt.presets || []).length + userPresets.length; presetArrows.forEach(b => { b.hidden = n < 2; }); } }
   function refreshPresetChips() {
     syncPresetArrows();
     [presetChips, userWrap].forEach(w => { if (w) w.querySelectorAll('.ctl-pitem').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false')); });
   }
   /* one preset in the list: its name and nothing else. A description, if the page gave one, is the row's tooltip */
-  function presetItem(name, desc, run) {
-    const b = el('button', 'ctl-pitem', '<b>' + esc(name) + '</b>');
+  /* [project] 2026-12-08d: a preset's picture, shown when the presets are a grid (opt.presetThumb(name) for the page's own,
+     u.thumb for one a person saved, taken when it was saved: opt.snapPreset() → a data URL) */
+  function presetItem(name, desc, run, thumb) {
+    const b = el('button', 'ctl-pitem', '<span class="ctl-pthumb"></span><b>' + esc(name) + '</b>');
+    const src = thumb || (opt.presetThumb ? opt.presetThumb(name) : null);
+    if (src) { const im = new Image(); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.onload = () => im.classList.add('ok'); im.onerror = () => im.remove(); im.src = src; b.firstChild.appendChild(im); }
     b.dataset.name = name; b.setAttribute('aria-pressed', 'false');
     if (desc) b.title = desc;
     b.addEventListener('click', run);
@@ -1255,7 +1460,7 @@ function createPanel(spec) {
       const x = el('button', 'ctl-pdel', '\u00d7');
       x.setAttribute('aria-label', 'Delete ' + u.name); x.title = 'Delete';
       x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
-      row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }), x);
+      row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }, u.thumb), x);
       userWrap.appendChild(row);
     });
     refreshPresetChips();
@@ -1363,20 +1568,37 @@ function createPanel(spec) {
   const builtInAt = {};                                  // { builtIn: 'lfo' } in a tab: where that group goes
   (opt.tabs || []).forEach(t => {
     const pane = addTab(t.id, t.name);
+    if (t.hidden) { HIDE_TAB.add(t.id); pane.dataset.off = '1'; const tb = tabBar.lastElementChild; if (tb) tb.hidden = true; }   // [project]
     ORIG.tabs.push(t.id); ORIG.names['t:' + t.id] = t.name;
     (t.groups || []).forEach((g, gi) => {
       if (g.builtIn) { const ph = el('div'); ph.hidden = true; pane.appendChild(ph); builtInAt[g.builtIn] = ph; return; }
       const count = (g.rows || []).filter(r => r.k && !r.type).length;
-      const open = g.name in openState ? openState[g.name] === true : !!g.open;   // collapsed unless the group says open: true; then as the viewer left it
+      /* [quiet] 2026-12-07: a flat group has no accordion: no heading, always open, a line between it and the next.
+         g.flat, or the only group of its tab */
+      const flat = !!g.flat || (t.groups.length === 1 && !t.noFlat);
+      const open = flat || (g.name in openState ? openState[g.name] === true : !!g.open);   // collapsed unless the group says open: true; then as the viewer left it
       const inner = addGroup(pane, g.name, count, open);
+      if (flat) inner.closest('.ctl-group').classList.add('ctl-flat');
       let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
-      if (r0 && r0.type === 'note') { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
+      if (r0 && r0.type === 'note' && !flat) { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
     });
   });
 
+  /* [project] 2026-12-08d: the presets as a list or as a grid of pictures (one choice for every page: 'cfx-preset-view') */
+  const PV = 'cfx-preset-view';
+  function gridBtn() {
+    const S = d => '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+    const b = el('button', 'ctl-pview'); b.type = 'button';
+    const sync = () => { const g = root.classList.contains('cs-pgrid'); b.innerHTML = g ? S('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>') : S('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>');
+      b.title = g ? 'Show the presets as a list' : 'Show the presets as pictures'; b.setAttribute('aria-label', b.title); };
+    let on = false; try { on = localStorage.getItem(PV) === 'grid'; } catch (e) {}
+    root.classList.toggle('cs-pgrid', on); sync();
+    b.addEventListener('click', () => { const g = !root.classList.contains('cs-pgrid'); root.classList.toggle('cs-pgrid', g); try { localStorage.setItem(PV, g ? 'grid' : 'list'); } catch (e) {} sync(); });
+    return b;
+  }
   /* presets: their own tab, first */
   if (opt.presets !== false) {
     const pane = addTab('presets', opt.presetTabName || 'Presets');
@@ -1387,7 +1609,9 @@ function createPanel(spec) {
     const builtIn = (opt.presets || []).length > 0;
     const inner = el('div', 'ctl-inner ctl-presets'); pane.appendChild(inner);
     if (builtIn) {
-      inner.appendChild(el('div', 'ctl-kline', 'Built in'));      // [surface] a heading like Yours
+      presetNav = el('span', 'ctl-pnav');                                    // [project] the preset arrows sit at the right of this heading
+      const hd = el('div', 'ctl-kline ctl-kline-nav', '<span>Built in</span>'); hd.appendChild(presetNav); inner.appendChild(hd);   // [surface] a heading like Yours
+      hd.appendChild(gridBtn());
       presetChips = el('div', 'ctl-plist');
       opt.presets.forEach(p => presetChips.appendChild(presetItem(p.name, p.desc, () => applyPreset(p.name))));
       inner.appendChild(presetChips);
@@ -1410,6 +1634,7 @@ function createPanel(spec) {
       const i = userPresets.findIndex(u => u.name === name);
       if (i >= 0) userPresets[i].values = vals; else userPresets.push({ name, values: vals });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+      if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
     saveRow.append(nameField, saveBtn);
     inner.appendChild(saveRow);
@@ -1430,6 +1655,7 @@ function createPanel(spec) {
     const at = panes.presets ? 1 : 0;
     tabBar.insertBefore(tabBar.lastChild, tabBar.children[at]); body.insertBefore(pane, body.children[at]);
     tabIds.pop(); tabIds.splice(at, 0, '__scenes');
+    if (opt.scenesHidden === true) { HIDE_TAB.add('__scenes'); pane.dataset.off = '1'; const tb = tabBar.querySelector('.ctl-tab[data-tab="__scenes"]'); if (tb) tb.hidden = true; }   // [project] a project keeps the macros (the left panel)
     const pct = v => Math.round(v * 100) + '%';
     /* macros: eight knobs, shown as they are made */
     const mi = SC.macIn = addGroup(pane, 'Macros', 0, openState['Macros'] !== false);
@@ -1462,6 +1688,7 @@ function createPanel(spec) {
     lb.append(SC.addStepBtn, SC.playBtn); li.appendChild(lb);
     EVENTS.push(['scene', 'A scene is reached']);
     REACTS.push(['scene:next', 'Next step of the setlist', () => slNext()], ['scene:play', 'Play or stop the setlist', () => slToggle()]);
+    if (opt.scenesHidden === 'macros') [si, li].forEach(i => { const g = i.closest('.ctl-group'); g.style.display = 'none'; g.dataset.off = '1'; });   // [project] 2026-12-09 the tab holds only the macros (their ranges are this experiment's)
   }
   SC.react0 = REACTS.length;                                 // what follows in REACTS is made from the scenes and views
 
@@ -1741,12 +1968,30 @@ function createPanel(spec) {
     }, { passive: false });
     barStatus = el(opt.statusGroup ? 'button' : 'span', 'ctl-bar-status', '\u2013'); barRow.appendChild(barStatus);
     if (opt.statusGroup) { barStatus.title = opt.statusGroup; barStatus.setAttribute('aria-haspopup', 'dialog'); barStatus.setAttribute('aria-expanded', 'false'); }
+    /* [project] the tempo, on the bar only: drag sideways to change it, click to type it */
+    if (opt.lfo !== false) {
+      const tb = el('button', 'ctl-bar-status ctl-bar-tempo'); tb.title = 'Tempo: drag sideways, or click to type'; barRow.appendChild(tb);
+      const show = () => { const t = Math.round(values.__tempo || 0) + ' BPM'; if (tb.firstChild && tb.firstChild.nodeType === 3 && tb.textContent === t) return; if (!tb.querySelector('input')) tb.textContent = t; };
+      const put = v => { v = Math.max(20, Math.min(300, Math.round(+v))); if (isFinite(v) && v !== values.__tempo) api.set('__tempo', v); show(); };
+      let d0 = null, moved = false;
+      tb.addEventListener('pointerdown', e => { if (tb.querySelector('input')) return; d0 = [e.clientX, values.__tempo || 120]; moved = false; tb.setPointerCapture(e.pointerId); });
+      tb.addEventListener('pointermove', e => { if (!d0) return; const dx = e.clientX - d0[0]; if (Math.abs(dx) > 3) moved = true; if (moved) put(d0[1] + dx / 3); });
+      tb.addEventListener('pointerup', () => {
+        const was = d0; d0 = null; if (!was || moved) return;
+        const i = el('input'); i.type = 'number'; i.min = 20; i.max = 300; i.value = Math.round(values.__tempo || 120); i.className = 'ctl-tempo-in';
+        tb.textContent = ''; tb.appendChild(i); i.focus(); i.select();
+        const done = ok => { if (!i.isConnected) return; const v = i.value; i.remove(); if (ok) put(v); show(); };
+        i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+        i.addEventListener('blur', () => done(true));
+      });
+      show(); setInterval(show, 300);
+    }
     /* [dock] previous / next preset, as the arrow keys; shown while there are two or more presets */
     presetArrows = [[-1, 'Previous preset', '<path d="M14.5 6 8.5 12l6 6"/>'], [1, 'Next preset', '<path d="M9.5 6l6 6-6 6"/>']].map(([d, label, path]) => {
       const b = el('button', 'ctl-bicon ctl-bpreset', '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>');
       b.setAttribute('aria-label', label); b.title = label + (d < 0 ? ' (\u2191)' : ' (\u2193)'); b.dataset.set = 'main';
       b.addEventListener('click', () => stepPreset(d));
-      barRow.appendChild(b); return b;
+      if (presetNav) presetNav.appendChild(b); return b;
     });
     syncPresetArrows();
     const camItems = opt.camera ? (opt.bar || []).filter(a => a !== '|' && a.camera) : [];
@@ -2151,7 +2396,7 @@ function createPanel(spec) {
     closeTip(); closeEd();
     const M = curM, ok = x => toks.every(t => x.includes(t));
     let n = 0;
-    M.tabs.forEach(t => M.groups[t].forEach(gid => {
+    M.tabs.filter(t => !HIDE_TAB.has(t)).forEach(t => M.groups[t].forEach(gid => {
       const g = G[gid], gn = norm(gName(gid));
       let any = false;
       if (g.fixed) {
@@ -2828,7 +3073,8 @@ function createPanel(spec) {
     closeTip(); closeEd(); if (editing) setEditing(false);
     qG = G[gid];
     if (!qpop) {
-      qpop = el('div', 'ctl-panel ctl-qpop', '<div class="ctl-qhead"><b></b><button class="ctl-icon" aria-label="Close">' + ICON_HIDE + '</button></div>');
+      qpop = el('div', 'ctl-panel ctl-qpop' + (QS ? ' qs' : ''),   // [quiet] pop-ups take the quiet look too
+         '<div class="ctl-qhead"><b></b><button class="ctl-icon" aria-label="Close">' + ICON_HIDE + '</button></div>');
       qpop.setAttribute('role', 'dialog');
       qpop.querySelector('.ctl-icon').addEventListener('click', qClose);
       ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => qpop.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
@@ -2853,9 +3099,11 @@ function createPanel(spec) {
   }
   function qPlace() {                                         // centred on the bar, on the side with more room
     if (!qpop || qpop.hidden) return;
-    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? qBtn.closest('.ctl-float') || dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2));
+    // the real window (innerWidth/innerHeight are the canvas's size when the Render tab gives it a fixed one)
+    const VW = document.documentElement.clientWidth, VH = document.documentElement.clientHeight;
+    const b = (qBtn && dockEl && dockEl.contains(qBtn) ? qBtn.closest('.ctl-float') || dockEl : barEl).getBoundingClientRect(), w = qpop.offsetWidth, x = Math.max(12, Math.min(VW - w - 12, b.left + b.width / 2 - w / 2));
     qpop.style.left = x + 'px';
-    if (b.top > window.innerHeight / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (window.innerHeight - b.top + 8) + 'px'; }
+    if (b.top > VH / 2) { qpop.style.top = 'auto'; qpop.style.bottom = (VH - b.top + 8) + 'px'; }
     else { qpop.style.bottom = 'auto'; qpop.style.top = (b.bottom + 8) + 'px'; }
   }
   if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));
@@ -2942,7 +3190,7 @@ function createPanel(spec) {
     if (on && ms) macLit[slot] = setTimeout(() => { if (macOpen !== slot) litMacro(slot, false); }, ms);
   }
   let macOpen = 0;
-  function macrosChanged() { writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); emit('macros', SC.macros.map(m => JSON.parse(JSON.stringify(m)))); }
+  function macrosChanged(quiet) { writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); if (!quiet) emit('macros', SC.macros.map(m => JSON.parse(JSON.stringify(m)))); }
   function renderMacros() {
     if (!SC.macIn) return;
     for (let i = 1; i <= 8; i++) {
@@ -3002,7 +3250,7 @@ function createPanel(spec) {
     /* the head: the name, typed straight into, then delete (twice) and close */
     const head = el('div', 'ctl-mehead');
     const nf = el('input', 'ctl-mename'); nf.type = 'text'; nf.maxLength = 30; nf.value = m.name; nf.setAttribute('aria-label', 'Name of the macro'); nf.title = 'Rename';
-    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); } });
+    nf.addEventListener('input', () => { const n = nf.value.trim(); if (n) { m.name = n; writeStore(); renderMacros(); renderStrip(); syncMacroMarks(); emit('macros', SC.macros.map(q => JSON.parse(JSON.stringify(q)))); } });
     nf.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') nf.blur(); else if (e.key === 'Escape') closeMacEd(); });
     const del = el('button', 'ctl-vicon ctl-vdel', ICON_TRASH); del.title = 'Delete macro'; del.setAttribute('aria-label', 'Delete ' + m.name);
     del.addEventListener('click', () => {
@@ -3024,7 +3272,7 @@ function createPanel(spec) {
       nm.title = (path ? path + ' › ' : '') + kName(p.k);
       row.appendChild(nm);
       const fmt = (rows[p.k] && rows[p.k].fmt) || (v => (+v).toFixed(2));
-      const apply = () => { const v = +values['__mac' + slot] || 0; setLive(p.k, p.from + (p.to - p.from) * v); writeStore(); syncMacroMarks(); litMacro(slot, true); };
+      const apply = () => { const v = +values['__mac' + slot] || 0; setLive(p.k, p.from + (p.to - p.from) * v); writeStore(); syncMacroMarks(); litMacro(slot, true); emit('macros', SC.macros.map(q => JSON.parse(JSON.stringify(q)))); };   // [project] emit: a host keeps the ranges
       ['from', 'to'].forEach(w => {
         const kn = makeKnob({ label: kName(p.k) + (w === 'from' ? ' at 0%' : ' at 100%'), min: d.min, max: d.max, step: d.step, wrap: d.wrap, neutral: d.neutral, lfo: false, fmt,
           get: () => p[w], set: v => { p[w] = v; apply(); } });
@@ -3289,7 +3537,7 @@ function createPanel(spec) {
       const k = '__mac' + m.slot;
       const kn = makeKnob({ label: m.name, min: 0, max: 1, step: .001, lfo: false, fmt: v => Math.round(v * 100) + '%',
         get: () => uiValue(k), set: v => { values[k] = base[k] = v; persist(); fire(k, v); paintRow(k); } });
-      kn.lbl.addEventListener('click', () => { setHidden(false); showTab('__scenes'); if (macOpen !== m.slot) toggleMacEd(m.slot); });
+      kn.lbl.addEventListener('click', () => { if (opt.onMacro) { opt.onMacro(m.slot); return; } setHidden(false); showTab('__scenes'); if (macOpen !== m.slot) toggleMacEd(m.slot); });   // [project] onMacro
       SC.stripPaint[k] = kn.paint; sp.appendChild(kn.cell);
       kn.cell.addEventListener('pointerenter', () => litMacro(m.slot, true)); kn.cell.addEventListener('pointerleave', () => { if (macOpen !== m.slot) litMacro(m.slot, false); });
     });
@@ -3336,7 +3584,7 @@ function createPanel(spec) {
     if (r) {
       if (r.type === 'slider') { r.inp.value = v; r.paint(); }
       else if (r.type === 'chips') syncChips(k);
-      else if (r.type === 'color' || r.type === 'text') r.inp.value = v;
+      else if (r.type === 'color' || r.type === 'text') { r.inp.value = v; if (r.onset) r.onset(); }
     }
     persist();
     if (!silent) fire(k, v);
@@ -3383,12 +3631,14 @@ function createPanel(spec) {
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' };
+    const NAMES = Object.assign({ search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
+    Object.assign(IC, opt.railIcons || {});
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';
+      if (HIDE_TAB.has(id)) return '';                             // [project] a hidden tab belongs to no section
       if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
-      if (id === '__scenes') return 'macro';
+      if (id === '__scenes' || (opt.side === 'left' && id === 'macro')) return 'macro';   // [project] the project's Macro tab
       if (id === 'render') return 'render';
       if (id === 'pointer' || id === 'events') return id;
       const n = (id + ' ' + ((ORIG.names && ORIG.names['t:' + id]) || (tabBtnOf(id) || {}).textContent || '')).toLowerCase();
@@ -3408,7 +3658,8 @@ function createPanel(spec) {
     /* no header: More, Expand and the panel's own open/close live at the foot of the rail. Closed, the rail stays */
     const PANEL_IC = S('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>');
     const hideB = root.querySelector('.ctl-hide');
-    [root.querySelector('.ctl-keys'), root.querySelector('.ctl-fold'), hideB].forEach(b => { if (b) { b.classList.add('cs-rb', 'cs-tool'); rail.appendChild(b); } });
+    { const k = root.querySelector('.ctl-keys'); if (k) { k.hidden = true; k.style.display = 'none'; } }   // [project] no More: the panel builder outside the page does that now
+    [QS ? null : root.querySelector('.ctl-fold'), hideB].forEach(b => { if (b) { b.classList.add('cs-rb', 'cs-tool'); rail.appendChild(b); } });   // [quiet] 2026-12-08: the fold button sits at the panel's top right instead
     hideB.innerHTML = PANEL_IC + '<span class="cs-rl">Panel</span>';
     /* the rail can be wider, with each icon's name beside it (kept for every experiment) */
     { const WIDE = 'cs-rail-wide', wb = el('button', 'cs-rb cs-tool cs-widen');
@@ -3416,8 +3667,9 @@ function createPanel(spec) {
       const sync = () => { const w = wide(); root.classList.toggle('cs-wide', w); wb.innerHTML = S(w ? '<path d="M14 7l-5 5 5 5"/><path d="M19 7l-5 5 5 5"/>' : '<path d="M10 7l5 5-5 5"/><path d="M5 7l5 5-5 5"/>') + '<span class="cs-rl">' + (w ? 'Narrow' : 'Wide') + '</span>';
         wb.title = w ? 'Hide the names' : 'Show the names'; wb.setAttribute('aria-label', wb.title); wb.setAttribute('aria-pressed', w ? 'true' : 'false'); };
       wb.addEventListener('click', () => { try { localStorage.setItem(WIDE, wide() ? '0' : '1'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); });
-      rail.insertBefore(wb, hideB); sync(); }
-    { const k = rail.querySelector('.ctl-keys'); if (k) k.insertAdjacentHTML('beforeend', '<span class="cs-rl">More</span>'); }
+      rail.insertBefore(wb, hideB); sync();
+      CS.wide = v => { if (v === undefined) return root.classList.contains('cs-wide'); if (!!v !== root.classList.contains('cs-wide')) { try { localStorage.setItem(WIDE, v ? '1' : '0'); } catch (e) {} sync(); requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); } return !!v; };   // [project]
+    }
     const syncHide = () => { const h = root.classList.contains('ctl-hidden'); hideB.setAttribute('aria-label', h ? 'Show panel' : 'Hide panel'); hideB.title = h ? 'Show panel (H)' : 'Hide panel (H)'; hideB.setAttribute('aria-pressed', h ? 'false' : 'true'); };
     new MutationObserver(syncHide).observe(root, { attributes: true, attributeFilter: ['class'] }); syncHide();
     rail.addEventListener('click', e => { const b = e.target.closest('.cs-rb'); if (b && b !== hideB && root.classList.contains('ctl-hidden')) setHidden(false); }, true);
@@ -3466,7 +3718,7 @@ function createPanel(spec) {
       let k = 0;
       tabBar.querySelectorAll('.ctl-tab').forEach(b => { const on = secOf(b.dataset.tab) === sec; b.classList.toggle('cs-off', !on); if (on) k++; });
       root.classList.toggle('cs-onetab', k <= 1);
-      CS.sub();
+      CS.sub(); if (CS.clip) CS.clip();
     }
     const leave = () => {
       quiet = true;
@@ -3505,13 +3757,41 @@ function createPanel(spec) {
       const tempoC = el('button', 'qs-chip'), fpsC = el('button', 'qs-chip');
       tempoC.title = 'Tempo: open Tempo & LFOs'; fpsC.title = 'Frame rate: open Quality';
       tempoC.addEventListener('click', () => openGroup(/^tempo/i)); fpsC.addEventListener('click', () => openGroup(/quality/i));
-      if (opt.lfo !== false) chips.appendChild(tempoC);
-      chips.appendChild(fpsC);
+      // [project] the tempo and the frame rate are on the floating bar only
       const upd = () => {
         const t = 'Tempo \u2192 ' + Math.round(values.__tempo || 0); if (tempoC.textContent !== t) tempoC.textContent = t;
         const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
       };
       upd(); setInterval(upd, 500);
+      /* [project] 2026-12-08d: in FX and in Post, Copy and Paste (top right) carry that section's settings and LFOs from one
+         experiment to another (or one scene to the next) through localStorage 'cfx-clip-fx' / 'cfx-clip-post'. What the other
+         experiment has too is set (every FX setting and Glow are shared; a page's own Finish only reaches the same page) */
+      if (opt.side !== 'left') {
+        const CI = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+        const cb = el('button', 'qs-fold qs-clip', CI + '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>');
+        const pb = el('button', 'qs-fold qs-clip', CI + '<path d="M9 4h6v3H9z"/><path d="M15 5.5h2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h2"/></svg>');
+        const NM = { fx: 'FX', post: 'Post' }, ck = s => 'cfx-clip-' + s;
+        const keysOf = s => [...new Set(tabIds.filter(t => secOf(t) === s && panes[t]).flatMap(t => keysIn(panes[t])))];   // colours too (2026-12-09)
+        const read = s => { try { return JSON.parse(localStorage.getItem(ck(s)) || 'null'); } catch (e) { return null; } };
+        const rb = el('button', 'qs-fold qs-clip qs-reset', ICON_RESET);       // [quiet] 2026-12-09 every FX (or Post) setting back to its default
+        rb.addEventListener('click', () => { resetKeys(keysOf(sec), 'All ' + NM[sec]); CS.clip(); });
+        CS.clip = () => { const on = sec === 'fx' || sec === 'post'; cb.hidden = pb.hidden = rb.hidden = !on; if (!on) return;
+          rb.title = 'Reset every ' + NM[sec] + ' setting to its default'; rb.setAttribute('aria-label', rb.title);
+          const c = read(sec), n = NM[sec]; cb.title = 'Copy the ' + n + ' settings'; cb.setAttribute('aria-label', cb.title);
+          pb.disabled = !c; pb.title = c ? 'Paste the ' + n + ' settings from ' + (c.from || 'another page') : 'Paste ' + n + ': copy them somewhere first'; pb.setAttribute('aria-label', pb.title); };
+        cb.addEventListener('click', () => { const s = sec, ks = keysOf(s), v = {}, l = {};
+          ks.forEach(k => { v[k] = values[k]; if (lfos[k]) l[k] = JSON.parse(JSON.stringify(lfos[k])); });
+          try { localStorage.setItem(ck(s), JSON.stringify({ v, l, from: String(opt.title || '').replace(/^Confluence\s+/, ''), at: Date.now() })); } catch (e) {}
+          flash(NM[s] + ' settings copied (' + ks.length + ')'); CS.clip(); });
+        pb.addEventListener('click', () => { const s = sec, c = read(s); if (!c) return; const ks = keysOf(s); let n = 0;
+          histHint('Paste ' + NM[s]);
+          ks.forEach(k => { if (k in c.v && k in values) { if (values[k] !== c.v[k]) { values[k] = base[k] = c.v[k]; fire(k, c.v[k]); } n++; }
+            if (lfos[k] && !(c.l || {})[k]) delete lfos[k]; if ((c.l || {})[k]) lfos[k] = Object.assign(lfoDefault(), c.l[k]); });
+          activePreset = null; syncAll(); renderLfoList(); persist(); refreshPresetChips(); applyWhen();
+          flash(n ? NM[s] + ' settings pasted from ' + (c.from || 'another page') + ' (' + n + ')' : 'Nothing here matches those ' + NM[s] + ' settings'); });
+        chips.append(rb, cb, pb);
+      }
+      { const f = root.querySelector('.ctl-fold'); if (f) { f.classList.add('qs-fold'); chips.appendChild(f); if (opt.side === 'left') f.hidden = true; } }   // [project] not on the project's own panel   // [quiet] all open / all closed / one open, top right
       sc.insertBefore(top, sc.firstChild);
     }
     const t0 = tabIds.includes(curTab) ? curTab : tabIds[0];
@@ -3606,6 +3886,11 @@ function createPanel(spec) {
       shown[pick].nodes.forEach(n => { if (n.classList.contains('ctl-kline')) hide.add(n); });
       done();
     });
+    if (QS.tint) tabBar.querySelectorAll('.ctl-tab').forEach(b => {          // [quiet] 2026-12-07: a tab's underline takes its colour
+      const pn = panes[b.dataset.tab]; let c = QS.tint(b.dataset.tab, WV || values) || '';
+      if (!c && pn) { const s = [...pn.children].find(x => x.style && x.style.getPropertyValue('--qs-tint')); if (s) c = s.style.getPropertyValue('--qs-tint').trim(); }
+      if (b.style.getPropertyValue('--qs-tint') !== c) { if (c) b.style.setProperty('--qs-tint', c); else b.style.removeProperty('--qs-tint'); }
+    });
   }
   /* [surface] a tab with one group showing (the others hidden by `when`, or none to begin with) has it open: each time a
      group becomes the only one, it opens. Closing it by hand is kept until that changes. */
@@ -3629,7 +3914,11 @@ function createPanel(spec) {
   }
   const api = {
     values, element: root, fab,
-    tick, sync: syncAll, set: setValue,
+    tick, sync: syncAll, set: setValue, options: setOptions,   // [project] options(k, list)
+    // [project] a row's name changed while the page runs (the project's macros), and the `when` rows looked at again
+    label(k, text) { const d = defs[k]; if (d) d.label = text; const r = root.querySelector('[data-k="' + k + '"]'), l = r && r.querySelector('.ctl-klbl, .ctl-lbl');
+      if (l) { const t = [...l.childNodes].find(n => n.nodeType === 3 && n.nodeValue.trim()); if (t) t.nodeValue = text; else l.textContent = text; } return api; },
+    refresh() { applyWhen(); return api; },
     get: k => values[k],
     base: k => (k in base ? base[k] : values[k]),
     snapshot,
@@ -3660,6 +3949,12 @@ function createPanel(spec) {
     isOpen: () => !root.classList.contains('ctl-hidden'),
     showTab, exportJson, importJson,
     macros: () => SC.macros.map(m => JSON.parse(JSON.stringify(m))), newMacro, addToMacro, removeMacro,
+    // [project] the whole list at once (a project's macros with this experiment's knobs in them); no 'macros' event
+    reactions() { return REACTS.map(r => [r[0], r[1]]); },   // [project] 2026-12-09 what a trigger here can do, and run one from outside (the project's Events)
+    react(id, sg) { const a = REACTS.find(x => x[0] === id); if (!a) return false; const s = sg == null ? 1 : sg; hMute++; api.strength = s; try { a[2](api, s); } finally { hMute--; api.strength = 1; } return true; },
+    editMacro(slot) { if (!SC.on || !macOf(+slot) || HIDE_TAB.has('__scenes')) return false; setHidden(false); showTab('__scenes'); if (macOpen !== +slot) toggleMacEd(+slot); return true; },   // [project] 2026-12-09 open a macro's ranges
+    setMacros(list) { if (!SC.on) return api; SC.macros = (list || []).filter(m => m && m.slot >= 1 && m.slot <= 8 && Array.isArray(m.maps)).map(m => JSON.parse(JSON.stringify(m)));
+      SC.macros.sort((a, b) => a.slot - b.slot); closeMacEd(); macrosChanged(true); return api; },
     scenes: () => SC.scenes.map(s => ({ id: s.id, name: s.name })), saveScene, goScene,
     setlist: () => SC.steps.map(st => Object.assign({}, st)), playSetlist: slPlay, stopSetlist: slStop, nextStep: slNext,
     camera(on) { if (on === undefined) return camActive(); setCamera(on); return api; },
@@ -3667,6 +3962,17 @@ function createPanel(spec) {
     find(text) { openFind(); if (text != null) { findIn.value = text; runFind(); } }, closeFind,
     edit(on) { setEditing(on == null ? !editing : !!on); },
     layout: layoutReport, resetLayout() { useLayout(null); },
+    // [project] what a control is, for the project's automation lanes: its name, range and options, and its value as the panel writes it
+    spec(k) { const d = defs[k]; if (!d) return null; const o = d.options ? d.options.map(x => (Array.isArray(x) ? [x[0], String(x[1])] : [x, String(x)])) : null;
+      return { label: nameOf(k), min: d.min, max: d.max, step: d.step, options: o, color: !!(d.type === 'color' || /^#[0-9a-f]{3,8}$/i.test(String(values[k]))) }; },
+    valText,
+    // [project] a project keeps these for all its experiments: the rail wide or narrow, and the dock (Macros, Pads, where they sit)
+    wide(v) { return CS.wide ? CS.wide(v) : false; },
+    dockState(o) {
+      if (o === undefined) return JSON.parse(JSON.stringify({ macros: !!dock.macros, pads: !!dock.pads, lay: dock.lay || {} }));
+      dock.macros = !!o.macros; dock.pads = !!o.pads; dock.lay = JSON.parse(JSON.stringify(o.lay || {}));
+      writeStore(); Object.keys(floats).forEach(fitFloat); syncDock(); syncBarToggles(); return api;
+    },
     on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
   };
 

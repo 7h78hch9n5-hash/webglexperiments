@@ -540,7 +540,7 @@ const homeCut = () => { CAMCUT.from = camShotNow(); CAMCUT.to = Object.assign({}
 /* everything a person can do to the scene, once: the bar, the keys and the triggers all use these */
 const ACTIONS = {
   pause: ['Pause', togglePause], jump: ['Jump', () => voidJump(true)], clear: ['Clear', () => clearAll()],
-  kick: ['Kick', () => fireKick()], shock: ['Shockwave', () => fireShock()], burst: ['Burst', () => fireBurst()], ripple: ['Ripple', () => fireRipple()], bolt: ['Lightning', () => fireBolt()],
+  kick: ['Kick', (a, s) => fireKick(s)], shock: ['Shockwave', (a, s) => fireShock(null, s)], burst: ['Burst', (a, s) => fireBurst(null, s)], ripple: ['Ripple', (a, s) => fireRipple(null, s)], bolt: ['Lightning', (a, s) => fireBolt(null, s)],
   cut: ['Cut now', () => camCut()], home: ['Back home', homeCut], reset: ['Reset camera', () => resetCamera()], lights: ['Shuffle lights', () => shuffleLights()],
 };
 const act = id => ({ id, label: ACTIONS[id][0], run: ACTIONS[id][1] });
@@ -2078,7 +2078,7 @@ function camCutKick(kind) {
 }
 const camDirOf = (az, ce) => [Math.sin(az) * Math.cos(ce), Math.sin(ce), Math.cos(az) * Math.cos(ce)];
 const lensK = fov => Math.tan(Math.max(6, Math.min(120, fov)) * Math.PI / 360);
-let camGuard = false, camReady = false;
+var camGuard = false, camReady = false;   // var: a project sets camera keys before this line runs
 /* the Position sliders: typing one moves Orbit, Height and Zoom so the camera stands there, still looking at the target */
 function camFromPos(k, v) {
   if (camGuard || !camReady) return;
@@ -2291,9 +2291,9 @@ const evPlace = from => {
 };
 const addWave = w => { while (waves.length >= MAXW) waves.shift(); waves.push(w); };
 function fireShock(at, pow) { trig('shock'); addWave({ pos: evPlace(at || V.shfrom), r: 0, speed: +V.shrsp, width: +V.shwidth, str: (pow == null ? 1 : pow) * +V.shpow, type: 0, life: 1.6 / Math.max(.1, +V.shrsp), age: 0, glow: +V.shglow, greach: +V.shglowr, col: V.shCol }); }
-function fireBurst(at) { trig('burst'); addWave({ pos: evPlace(at || V.bufrom), r: 0, speed: 0, width: +V.busize, str: +V.bpow * 2.2, type: 0, life: .3, age: 0, glow: +V.buglow, greach: +V.buglowr, col: V.buCol }); }
-function fireRipple(at) { trig('ripple'); addWave({ pos: evPlace(at || V.rfrom), r: 0, speed: +V.rspeed, width: +V.rlen, str: +V.rh, type: 1, life: 1.7 / Math.max(.05, +V.rspeed), age: 0, glow: +V.rglow, greach: +V.rglowr, col: V.rCol }); }
-function fireKick() { trig('kick'); kick.env = 1; kick.dir = unit(rnd3()); if (V.shfire === 'kick') fireShock(); }
+function fireBurst(at, s) { trig('burst'); addWave({ pos: evPlace(at || V.bufrom), r: 0, speed: 0, width: +V.busize, str: (s == null ? 1 : s) * +V.bpow * 2.2, type: 0, life: .3, age: 0, glow: +V.buglow, greach: +V.buglowr, col: V.buCol }); }
+function fireRipple(at, s) { trig('ripple'); addWave({ pos: evPlace(at || V.rfrom), r: 0, speed: +V.rspeed, width: +V.rlen, str: (s == null ? 1 : s) * +V.rh, type: 1, life: 1.7 / Math.max(.05, +V.rspeed), age: 0, glow: +V.rglow, greach: +V.rglowr, col: V.rCol }); }
+function fireKick(s) { trig('kick'); kick.env = s == null ? 1 : s; kick.dir = unit(rnd3()); if (V.shfire === 'kick') fireShock(null, s); }   // s: how strong (a sound hit: how loud)
 /* a bolt: from one place to another, broken again and again at its middle, each break half as wild as the last */
 function boltPath(a, b) {
   let pts = [a, b]; let amp = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * .22 * +V.bjag;
@@ -2308,7 +2308,7 @@ function boltPath(a, b) {
   }
   return pts.slice(0, NBOLT);
 }
-function fireBolt(at) { trig('bolt');
+function fireBolt(at, s) { trig('bolt'); bolt.s = s == null ? 1 : s;
   let a, b;
   const open = voids.filter(v => v.pos && v.r > .01);
   if (V.bplace === 'light' && lights.length && lights[0].pos) { a = lights[Math.floor(Math.random() * lights.length)].pos.slice(); b = evPlace(open.length ? 'void' : 'any'); }
@@ -2319,7 +2319,7 @@ function fireBolt(at) { trig('bolt');
   bolt.lead = +V.bspread * (.8 + .4 * Math.random());         // it runs out, strikes, and restrikes up to three times (Emitters II's timings)
   bolt.re = []; for (let i = Math.floor(Math.random() * 3.3); i > 0; i--) bolt.re.push({ t: bolt.lead + .07 + Math.random() * .4, a: .45 + .5 * Math.random() });
   bolt.end = bolt.lead + .8;
-  if (+V.bjolt > 0) addWave({ pos: [0, 1, 2].map(k => (a[k] + b[k]) / 2), r: 0, speed: 1.2, width: .06, str: +V.bjolt * .6, type: 0, life: .9, age: 0, glow: .5 * +V.bglow, greach: 1, col: V.boltCol });   // the strike throws a small shockwave out from its middle
+  if (+V.bjolt > 0) addWave({ pos: [0, 1, 2].map(k => (a[k] + b[k]) / 2), r: 0, speed: 1.2, width: .06, str: bolt.s * +V.bjolt * .6, type: 0, life: .9, age: 0, glow: .5 * +V.bglow, greach: 1, col: V.boltCol });   // the strike throws a small shockwave out from its middle
 }
 const evDue = (key, mode, rate, beats, sdt) => {
   if (mode === 'rand') return Math.random() < rate * sdt;
@@ -2352,7 +2352,7 @@ function updateEvents(sdt, beats) {
     const t = bolt.t, ld = bolt.lead, sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
     let e = .45;
     if (t >= ld) { e = Math.exp(-(t - ld) * 16) + .12 * Math.exp(-(t - ld) * 4); bolt.re.forEach(q => { if (t >= q.t) e += q.a * Math.exp(-(t - q.t) * 20); }); e *= 1 - sm((t - bolt.end + .25) / .25); }
-    bolt.I = +V.bbright * e; bolt.prog = ld > .001 ? Math.min(1, t / ld) : 1;
+    bolt.I = +V.bbright * e * (bolt.s == null ? 1 : bolt.s); bolt.prog = ld > .001 ? Math.min(1, t / ld) : 1;
     const af = +V.bafter;
     bolt.after = af > .005 && t >= ld ? Math.max(0, 1 - (t - ld) / af) : 0;
     if (t > bolt.end && bolt.after <= 0) { bolt.I = 0; bolt.pts = null; }
