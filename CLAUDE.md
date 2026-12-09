@@ -456,9 +456,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Smoke 3D is already inside Particles 3D (only Freshness and its Tone group are missing); Smoke (flat) and Wave add nothing; Spiral = an older
   Emitters II. Left out on purpose: Foam flow (Spiral), Free Dust, Lens, Nacre, Voids, Iris, Bean, Glitch, Terrain, Dust, Tunnel, the 2D fluid
   pieces. The owner thinks Terrain + Tunnel could become one page of their own, later.
-- **Next, in order:** (1) waiting on the owner's yes: pass `chain: true, grid: true` to createPanel (every other page has the full effect chain;
-  this one shows the old Glitch tab) and remove the Post tab's Frame split, Feedback and Stripes groups (the kit covers them); keep Bloom,
-  Depth of field, Lens, exposure, film tone (they need the scene's depth and HDR). (2) Move Particles 3D's air and smoke in. (3) Old looks
+- **Done 2026-12-09:** createPanel gets `chain: true, grid: true` (full effect chain); the Post tab's Feedback and Stripes groups and the
+  Frame split rows (fsplit, fsplitrad, fsplitang) are gone, their code paths fixed at off. Kept: Split from motion (fsplitmo, needs the scene's
+  camera and bursts) and the stripes a break event flashes (ek, at the old default width/bend). Panel checked in the sandbox (no errors,
+  desktop and phone); the picture not seen yet on a real GPU.
+- **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
 - **Presets, learnt the hard way:**

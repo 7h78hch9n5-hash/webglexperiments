@@ -5711,11 +5711,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       const asp = env.aspect, un = S.lnUnit || Tracer.ZK * R, clk = S.lnClock || 0, cl = (v, m) => Math.max(-m, Math.min(m, v)), linC = (h) => hexRGB(h).map((v) => Math.pow(v, 2.2));
       const br = P.bradius * 2, w1 = Math.min(1.2, br * 0.6), w2 = Math.min(1.6, Math.max(0, br - 0.5) * 0.8), bn = 1 / (1 + w1 * (1 + w2));
       const f = new Float32Array(76), bg = hexRGB(P.bgCol), hc = linC(P.fhalCol), sc = linC(P.fstreakCol), lc = linC(P.fleakCol);
-      const sm = P.fsplitmo, sa = P.fsplitang * Math.PI / 180, dirAmt = P.fsplit * 0.006 * (1 - P.fsplitrad), C = S.camV || { vy: 0, vp: 0, vd: 0 };
+      const sm = P.fsplitmo, sa = 0, dirAmt = 0;   /* the frame split itself is the kit's Colour split now */
+      const C = S.camV || { vy: 0, vp: 0, vd: 0 };
       const wv = P.fweave * env.PR, t = clk, Wd = env.W * env.PR, Hd = env.H * env.PR;
       const wx = (Math.sin(t * 5.3) + Math.sin(t * 8.7 + 1) * 0.7 + Math.sin(t * 13.1 + 2) * 0.4) / 2.1, wy = (Math.sin(t * 4.1 + 3) + Math.sin(t * 9.9 + 0.5) * 0.7 + Math.sin(t * 15.7 + 4) * 0.4) / 2.1;
       f.set([P.expo, P.bloom * bn * 1.6, P.vignette, P.film, clk, asp, P.fhal * bn, P.fhalthr, bg[0], bg[1], bg[2], Math.max(-3, Math.min(3, P.flens + (reduceMotion ? 0 : lensEnv(P)) * P.klens * 2.4)), hc[0], hc[1], hc[2], 0,
-        sc[0], sc[1], sc[2], P.fstreak > 0 ? P.fstreak * 1.2 : 0, Math.cos(sa) * dirAmt / asp, Math.sin(sa) * dirAmt, P.fsplit * 0.008 * P.fsplitrad, sm,
+        sc[0], sc[1], sc[2], P.fstreak > 0 ? P.fstreak * 1.2 : 0, Math.cos(sa) * dirAmt / asp, Math.sin(sa) * dirAmt, 0, sm,
         cl(-C.vy * 0.02 * sm, 0.03) / asp, cl(C.vp * 0.02 * sm, 0.03), cl(-C.vd * 0.012 * sm, 0.02), 0, -9, -9, 0.01, 0, 0, 0, wx * wv / Wd, wy * wv / Hd]);
       const vp = M4.mul(S.proj, M4.mul(S.view, S.modelE)), scaleAt = (w) => 1 / Math.tan(fov / 2) / (2 * Math.max(w / un, 0.2));
       const uvOf = (q) => { const w = vp[3] * q[0] + vp[7] * q[1] + vp[11] * q[2] + vp[15]; return [(vp[0] * q[0] + vp[4] * q[1] + vp[8] * q[2] + vp[12]) / w * 0.5 + 0.5, (vp[1] * q[0] + vp[5] * q[1] + vp[9] * q[2] + vp[13]) / w * 0.5 + 0.5, w]; };
@@ -7569,11 +7570,6 @@ const Net = (() => {
     { id: 'lens', name: 'Lens', groups: [
       { name: 'Glow', rows: [
         sl('bloom', 'Bloom', 0, 3, 0.01, 0.5, offOr(times)), ch('glowstyle', 'Bloom from', 'threshold', [['threshold', 'Bright parts'], ['natural', 'Everything']], 'Everything: every light glows a little in proportion to its brightness, as through real glass. Bright parts: only what passes the threshold glows.'), sl('bthresh', 'Threshold', 0, 3, 0.01, 1.5, f2, 'How bright something must be to glow.'), sl('bradius', 'Spread', 0, 1, 0.01, 0.6, pct)] },
-      { name: 'Feedback', rows: [
-        sl('fb', 'Feedback', 0, 0.98, 0.01, 0, offOr(pct), 'Each frame is laid back over the next, moved and faded, so everything leaves echoing trails.'),
-        ch('fbmode', 'Blend', 0, [[0, 'Lighten'], [1, 'Add'], [2, 'Screen'], [3, 'Echo']], 'Lighten keeps the brighter of the two. Add stacks them into a glowing build-up. Echo fades toward the ground colour and never piles up.'),
-        sl('fbzoom', 'Zoom', -2, 2, 0.01, 0.4, f2), sl('fbrot', 'Rotate', -2, 2, 0.01, 0, f2), sl('fbx', 'Drift across', -1, 1, 0.01, 0, f2), sl('fby', 'Drift up', -1, 1, 0.01, 0, f2),
-        sl('fbhue', 'Colour drift', -1, 1, 0.01, 0, f2), sl('fbspread', 'Echo colour spread', 0, 1, 0.01, 0, offOr(pct))] },
       { name: 'Lens', rows: [
         sl('expo', 'Exposure', 0.2, 3, 0.01, 1, times),
         sub('Aberration'), sl('aberr', 'Lens aberration', 0, 2, 0.01, 0.3, offOr(times), 'Colour fringing as a real lens makes it: none at the centre, growing toward the corners.'),
@@ -7585,14 +7581,10 @@ const Net = (() => {
         sub('Halation'), sl('fhal', 'Halation', 0, 2, 0.01, 0, offOr(f2), 'The brightest light bleeds into the film base in its own colour.'), sl('fhalthr', 'Halation threshold', 0, 2, 0.01, 0.45, f2), { type: 'color', colors: [{ k: 'fhalCol', label: 'Halation', value: '#ff3d1a' }] },
         sub('Anamorphic streaks'), sl('fstreak', 'Streaks', 0, 3, 0.01, 0, offOr(f2)), sl('fstreakthr', 'Streak threshold', 0, 3, 0.01, 0.6, f2), sl('fstreaklen', 'Streak length', 0.2, 3, 0.01, 1, times), sl('fstreakang', 'Streak angle', -90, 90, 1, 0, deg),
         { type: 'color', colors: [{ k: 'fstreakCol', label: 'Streaks', value: '#4f86ff' }] },
-        sub('Colour split'), sl('fsplit', 'Frame split', 0, 3, 0.01, 0, offOr(f2), 'The whole frame\u2019s colours pulled apart, one way across it or out from the centre.'), sl('fsplitrad', 'Radial share', 0, 1, 0.01, 0.8, pct, 'At 0 the split runs one way across the frame; at 1 it grows out from the centre like a lens.'), sl('fsplitang', 'Split angle', -180, 180, 1, 0, deg),
-        sl('fsplitmo', 'Split from motion', 0, 3, 0.01, 0, offOr(f2), 'The camera’s movement, the fronts of bursts and ripples, and the pointer’s void pull the colours apart as they pass.'),
+        sub('Colour split'), sl('fsplitmo', 'Split from motion', 0, 3, 0.01, 0, offOr(f2), 'The camera’s movement, the fronts of bursts and ripples, and the pointer’s void pull the colours apart as they pass.'),
         sub('Lens & gate'), sl('fweave', 'Gate weave', 0, 4, 0.01, 0, offOr(f2), 'The whole frame floats a pixel or two, as film does in its gate.'),
         sub('Light leak'), sl('fleak', 'Leak on bursts', 0, 3, 0.01, 0, offOr(f2), 'Warm light floods in from the side a burst fired on, and fades with it.'), sl('fleakbase', 'Constant leak', 0, 1.5, 0.01, 0, offOr(f2)), sl('fleakang', 'Leak angle', -180, 180, 1, 25, deg),
         { type: 'color', colors: [{ k: 'fleakCol', label: 'Leak', value: '#ff5a1f' }] }] },
-      { name: 'Stripes', rows: [
-        sl('stripes', 'Stripes', 0, 1, 0.01, 0, offOr(pct), 'Fine vertical stripes laid over the picture, like a scan or an old screen.'), sl('stperiod', 'Stripe width', 1.5, 12, 0.1, 3.2, (v) => v.toFixed(1) + ' px'),
-        sl('moire', 'Moiré', 0, 1, 0.01, 0.5, offOr(pct)), sl('stbend', 'Bend', 0, 1, 0.01, 0.35, offOr(pct)), sl('stpatch', 'Patches', 0, 1, 0.01, 0.6, offOr(pct)), sl('stspeed', 'Stripe drift', -3, 3, 0.01, 0.4, offOr(f2))] },
     ] },
     { id: 'view', name: 'View', groups: [
       { name: 'Camera', rows: [
@@ -7683,7 +7675,7 @@ const Net = (() => {
       { id: 'view', name: 'Camera', groups: [G('Camera', 'view/Camera'), G('Performance', 'view/Performance')] },
       { id: 'lens', name: 'Post', groups: [G('Bloom', 'lens/Glow'), G('Depth of field', 'look/Depth:Depth of field', 'look/Depth:Aperture'), G('Lens', 'lens/Lens:', 'look/Depth:Distortion', 'look/Depth:Eye'),
         G('Colour split', 'lens/Lens:Aberration', 'lens/Film:Colour split', 'lens/Lens:Refraction'),
-        G('Film', 'lens/Film:', 'lens/Film:Halation', 'lens/Film:Anamorphic streaks', 'lens/Film:Lens & gate', 'lens/Film:Light leak'), G('Feedback', 'lens/Feedback'), G('Stripes', 'lens/Stripes')] },
+        G('Film', 'lens/Film:', 'lens/Film:Halation', 'lens/Film:Anamorphic streaks', 'lens/Film:Lens & gate', 'lens/Film:Light leak')] },
       { id: 'time', name: 'Time', groups: [G('Master', 'play/Master'), G('Sequencer', 'play/Sequencer')] },
       { id: 'quick', name: 'Quick', groups: [
         { name: 'Fire', rows: [
@@ -7809,6 +7801,8 @@ const Net = (() => {
       { label: 'Burst', run: act('burst'), key: 'B' }, { label: 'Kick', run: act('kick'), key: 'K' }, { label: 'Shockwave', run: act('shockwave'), key: 'W' },
       { label: 'New flow', run: () => Field.reseed() }, { label: 'Reset', run: (p) => p.reset() }],
     isPaused: () => paused,
+    grid: true,                       // the kit adds the Grid repeater (its own tab, and Grid on the bar)
+    chain: true,                      // the kit adds the effect chain (Layers, Rhythm, Datamosh, Grid, the glitch tabs)
   });
   const P = panel.values;
   if (+P.nlaycore === 11) panel.set('nlaycore', 0);
@@ -7927,8 +7921,6 @@ const Net = (() => {
       [K('fogstart fogend'), () => (P.fog > 0.001 || (P.nlfogmode === 'own' && P.nlfog > 0.001) ? null : 'Fog is off.')], [K('nlfog'), () => (P.nlfogmode === 'own' ? null : 'Links follow the scene\u2019s fog.')],
       [K('focus fband nldof fauto'), () => (P.dof > 0.001 || Math.round(P.lnmotes) > 0 ? null : 'Depth of field is off (Post → Depth of field).')], [K('focus'), () => (P.fauto === 'on' ? 'Focus is set to follow the subject.' : null)],
       [K('bthresh bradius'), off('bloom', 'Bloom')], [K('cafringe'), () => (P.aberr > 0.001 && P.bloom > 0.001 ? null : 'Needs both Lens aberration and Bloom.')],
-      [K('fbmode fbzoom fbrot fbx fby fbhue fbspread'), off('fb', 'Feedback')], [K('fbx fby fbhue'), () => (+P.fbmode !== 3 ? null : 'The Echo blend does not use this.')], [K('fbspread'), () => (+P.fbmode === 3 ? null : 'Only the Echo blend uses this.')],
-      [K('stperiod moire stbend stpatch stspeed'), off('stripes', 'Stripes')],
       [K('lsevery lsrate lsrand lsduty lsdepth lsalt'), () => (P.lstrobe !== 'off' ? null : 'The strobe is off.')], [K('lsevery'), () => (P.lstrobe === 'tempo' ? null : 'Only the Tempo strobe uses this.')], [K('lsrate'), () => (P.lstrobe === 'free' ? null : 'Only the Free strobe uses this.')],
       [K('rimw rimmode rimang rimelev'), off('rim', 'Rim')], [K('rimang rimelev'), () => (P.rimmode === 'own' ? null : 'The rim follows the key light.')], [K('terminator'), off('daynight', 'Day and night')],
       [K('plifrom plicore'), () => (P.pltype === 'impact' ? null : 'Only Impact pulses use this.')], [K('plicore'), () => (P.plifrom === 'core' ? null : 'Only impacts from the core use this.')],
@@ -7938,7 +7930,7 @@ const Net = (() => {
       [K('shevery'), () => (P.shfire === 'beat' ? null : 'Shockwaves are not set to the beat.')], [K('blastdir'), off('blast', 'Blast on kick')],
       [K('gtype ghold'), () => null],
       [K('bthresh'), () => (P.tone === 'film' ? 'The film glow takes all the light, with no threshold.' : null)],
-      [K('fhalthr'), off('fhal', 'Halation')], [K('fstreakthr fstreaklen fstreakang'), off('fstreak', 'Streaks')], [K('fsplitrad fsplitang'), off('fsplit', 'Split')], [K('fleakang'), off('fleakbase', 'Constant leak')],
+      [K('fhalthr'), off('fhal', 'Halation')], [K('fstreakthr fstreaklen fstreakang'), off('fstreak', 'Streaks')], [K('fleakang'), off('fleakbase', 'Constant leak')],
       [K('lnfog lnintro'), (s) => (s.ln ? null : 'This only acts on particles riding lines: set this emitter’s Mode to Lines (Particles).')],
       [K('cmping cmorbit cmelev cmzoom'), off('cmove', 'Scripted move')],
       [K('bw bh bd'), (s) => (s.sh === 2 ? null : 'Only the Box shape has box sizes.')], [K('insize inmove inspeed'), () => (+P.inner > 0 ? null : 'Nothing is inside: pick a Sphere or a Box.')], [K('inspeed'), () => (P.inmove !== 'still' ? null : 'The inner shape is still.')],
@@ -8348,15 +8340,7 @@ const Net = (() => {
     const calm = out.calm, bg = hexRGB(P.bgCol), ek = out.brk || 0;
     if (!paused) filmT += rawDt;
     let fb = null, fb2 = null;
-    if (P.fb * calm > 0.001 && !reduceMotion) {
-      if (+P.fbmode === 3) {
-        const k = paused ? 0 : Math.min(rawDt, 0.05) * 60 * P.mspeed;
-        fb = [paused ? 1 : Math.pow(0.6 + 0.395 * P.fb * calm, k), P.fbzoom * 0.02 * k, P.fbrot * 0.02 * k, 3]; fb2 = [0, 0, 0, P.fbspread * 0.012 * k];
-      } else {
-        const k = Math.min(rawDt, 0.1) * 60;        // per frame, scaled to the frame time so it feels the same at any frame rate
-        fb = [Math.min(0.995, Math.pow(P.fb, k)), Math.pow(1 + P.fbzoom * 0.02, k), P.fbrot * 0.004 * k, +P.fbmode]; fb2 = [P.fbhue * 0.05 * k, P.fbx * 0.003 * k, P.fby * 0.003 * k, 0];
-      }
-    }
+    /* feedback and stripes as settings moved to the kit's effect chain; a break still flashes its stripes */
     /* eye adaptation: the exposure eases toward what makes the lit part of the frame read as mid-grey */
     let adaptK = 1;
     if (P.adapt > 0.001 && engine.adapt.lum > 0) {
@@ -8374,8 +8358,8 @@ const Net = (() => {
       fin: [P.bloom > 0.001 ? P.bloom * (P.glowstyle === 'natural' ? 0.35 : 1) : 0, w / h, P.aberr * 0.07 + ek * 0.125, P.aberr > 0.001 && P.bloom > 0.001 ? P.cafringe : 0,
         0, 0, out.splitRad, P.expo * adaptK,
         reduceMotion ? P.film * 0.5 : P.film + ek * 0.4, P.vignette, reduceMotion ? 0 : filmT, 0.8,
-        Math.min(1, P.stripes * calm + ek * 0.8), P.stperiod, Math.min(1, P.moire * calm + ek * 0.5), P.stbend * calm + ek * 0.8,
-        P.stspeed, P.stpatch, reduceMotion ? 0 : out.stT, PR,
+        Math.min(1, ek * 0.8), 3.2, Math.min(1, 0.5 * calm + ek * 0.5), 0.35 * calm + ek * 0.8,
+        0.4, 0.6, reduceMotion ? 0 : out.stT, PR,
         bg[0], bg[1], bg[2], ek,
         out.kick[0], out.kick[1], out.kick[2], out.brkSeed || 0],
     });
