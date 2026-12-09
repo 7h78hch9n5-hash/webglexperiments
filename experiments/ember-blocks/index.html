@@ -1,0 +1,1044 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ember Blocks</title>
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --page-bg:#130e1c;
+  --page-ink:#f3e4dc;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --page-bg:#130e1c; --page-ink:#f3e4dc; } }
+:root[data-theme="dark"]{ --page-bg:#130e1c; --page-ink:#f3e4dc; }
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--page-bg);overflow:hidden;color:var(--page-ink);
+  font-family:"Instrument Sans",-apple-system,system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:50;
+  background:rgba(19,14,28,.72);color:var(--page-ink);font-size:22px;border:2px dashed rgba(255,255,255,.5)}
+#drop.on{display:flex}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 16px);transform:translateX(-50%);z-index:60;
+  background:rgba(10,10,11,.88);color:#f2f2f0;padding:8px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+</style>
+<link rel="stylesheet" href="../../kit/confluence.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="toast" role="status"></div>
+<div id="drop">Drop an image to sample it</div>
+<input type="file" id="file" accept="image/*" hidden>
+
+<script src="../../kit/confluence.js"></script>
+<script>
+(() => {
+// ---------- parameters: every control lives in one createPanel schema ----------
+const EASES = ['Linear','Sine in-out','Cubic in-out','Quint in-out','Expo in-out','Cubic out','Expo out','Back out','Cubic in','Expo in','Back in'];
+const EASE_FNS = [
+  t => t,
+  t => .5-.5*Math.cos(Math.PI*t),
+  t => t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2,
+  t => t<.5 ? 16*Math.pow(t,5) : 1-Math.pow(-2*t+2,5)/2,
+  t => t<=0?0:t>=1?1: t<.5 ? Math.pow(2,20*t-10)/2 : (2-Math.pow(2,-20*t+10))/2,
+  t => 1-Math.pow(1-t,3),
+  t => t>=1?1:1-Math.pow(2,-10*t),
+  t => { const c1=1.70158,c3=c1+1,u=t-1; return 1+c3*u*u*u+c1*u*u; },
+  t => t*t*t,
+  t => t<=0?0:Math.pow(2,10*t-10),
+  t => { const c1=1.70158,c3=c1+1; return c3*t*t*t-c1*t*t; },
+];
+const easeFn = (t, m) => (EASE_FNS[Math.round(m)] || EASE_FNS[0])(Math.min(1, Math.max(0, t)));
+const EASE_OPTS = EASES.map((n,i) => [i, n]);
+
+const F = {
+  pct:  v => v <= 0.0005 ? 'off' : Math.round(v*100) + '%',
+  pctA: v => Math.round(v*100) + '%',
+  s:    v => (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' s',
+  sOff: v => v <= 0.0005 ? 'off' : F.s(v),
+  px:   v => v <= 0.0005 ? 'off' : (v < 10 ? v.toFixed(1) : v.toFixed(0)) + ' px',
+  hz:   v => v <= 0.0005 ? 'off' : v.toFixed(2) + ' Hz',
+  per:  v => v <= 0.0005 ? 'off' : v.toFixed(2) + ' /s',
+  int:  v => Math.round(v).toString(),
+  x:    v => v.toFixed(2) + '×',
+  n:    v => v.toFixed(2),
+  scr:  v => Math.round(v*100) + '% up',
+};
+
+const PALETTES = [
+  {n:'Ember', bg:'#130e1c', c0:'#3b0b10', c1:'#d8231a', c2:'#ee6a17', c3:'#fcc332'},
+  {n:'Infrared', bg:'#0d0612', c0:'#2a0636', c1:'#8a0f5c', c2:'#ff2a2a', c3:'#ffd23f'},
+  {n:'Magenta dusk', bg:'#12091a', c0:'#2e0b33', c1:'#b0147a', c2:'#ff4fa0', c3:'#ffc2d9'},
+  {n:'Ultraviolet', bg:'#0a0718', c0:'#1b0e40', c1:'#5b2bd6', c2:'#a44dff', c3:'#ffb3f5'},
+  {n:'Cobalt', bg:'#070b1a', c0:'#0b1640', c1:'#1f3fd1', c2:'#3d8bff', c3:'#bfe3ff'},
+  {n:'Sea glass', bg:'#06121a', c0:'#0b2e33', c1:'#138a8a', c2:'#39c9b0', c3:'#c8f7e6'},
+  {n:'Acid', bg:'#0b0f0a', c0:'#132a0e', c1:'#3fa21a', c2:'#9be21c', c3:'#efff6a'},
+  {n:'Toxic', bg:'#0a0a06', c0:'#1f1a05', c1:'#b8a000', c2:'#e8ff00', c3:'#ff3d7f'},
+  {n:'Brass', bg:'#100d08', c0:'#2e2210', c1:'#8a5a1a', c2:'#c9922e', c3:'#f4dc9a'},
+  {n:'Candy', bg:'#140a14', c0:'#3a1030', c1:'#ff5e7e', c2:'#ffb347', c3:'#7ef0ff'},
+  {n:'Ice', bg:'#0a0e14', c0:'#1a2433', c1:'#5b7fa6', c2:'#a9cbe8', c3:'#ffffff'},
+  {n:'Mono', bg:'#0c0c0e', c0:'#1e1e22', c1:'#5a5a62', c2:'#a8a8b0', c3:'#f2f2f4'},
+];
+const PAL_KEYS = ['bg','c0','c1','c2','c3'];
+const pal = name => { const p = PALETTES.find(x => x.n === name); const o = {}; PAL_KEYS.forEach(k => o[k] = p[k]); return o; };
+
+let paused = false, panel = null, glReady = false;
+const toast = msg => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1400); };
+const setMany = o => Object.keys(o).forEach(k => panel.set(k, o[k]));
+// image helpers are defined further down, after WebGL is ready
+const imageApi = {};
+
+// the Image tab's preview: made here, so it exists before the panel builds its rows
+const thumbImg = document.createElement('img');
+thumbImg.id = 'thumb'; thumbImg.alt = 'Current source image';
+thumbImg.style.cssText = 'display:none;width:100%;max-height:120px;object-fit:contain;border-radius:8px;margin:2px 0 10px;background:rgba(255,255,255,.04)';
+
+const TABS = [
+  { id:'look', name:'Look', groups:[
+    { name:'Layout', rows:[
+      { k:'seed', label:'Seed', min:0, max:999, step:1, value:42, lfo:false, format:F.int, tip:'Picks a different random arrangement. Same seed, same layout.' },
+      { k:'cols', label:'Columns', min:1, max:8, step:1, value:3, format:F.int, tip:'How many vertical columns the stack is split into.' },
+      { k:'width', label:'Width', min:0.1, max:2.5, step:0.01, value:0.55, format:F.n, tip:'Width of the whole stack, relative to the short side of the screen.' },
+      { k:'colSpread', label:'Col variety', min:0, max:0.9, step:0.01, value:0.45, format:F.pct, tip:'How different the column widths are. Off makes every column equal.' },
+      { k:'topY', label:'Top', min:0.2, max:1.1, step:0.01, value:0.9, format:F.scr, tip:'Where the stack can reach, as a share of screen height from the bottom. Above 100% it runs off the top.' },
+      { k:'bottomY', label:'Bottom', min:-0.4, max:0.5, step:0.01, value:-0.05, format:F.scr, tip:'Where the stack starts. Below 0% it bleeds off the bottom edge, as in the recording.' },
+      { k:'minTop', label:'Skyline', min:0, max:1, step:0.01, value:0.45, format:F.pct, tip:'How ragged the tops of the columns are. Off keeps them level; high lets some columns be much shorter.' },
+    ]},
+    { name:'Subdivision', rows:[
+      { k:'depth', label:'Depth', min:1, max:9, step:1, value:5, format:F.int, tip:'How many times each column is split into smaller rectangles. More depth, smaller cells.' },
+      { k:'hBias', label:'Horizontal', min:0, max:1, step:0.01, value:0.58, format:F.pctA, tip:'Preference for horizontal cuts (stacked slabs) over vertical cuts (side-by-side cells).' },
+      { k:'jitter', label:'Cut jitter', min:0, max:1, step:0.01, value:0.8, format:F.pct, tip:'How far cuts wander from the middle. Off splits every cell exactly in half.' },
+      { k:'stop', label:'Early stop', min:0, max:0.8, step:0.01, value:0.28, format:F.pct, tip:'Chance a cell stops splitting early, leaving some large calm blocks among the small ones.' },
+      { k:'minCell', label:'Min cell', min:1, max:40, step:1, value:5, format:F.px, tip:'Cells smaller than this are never split further.' },
+    ]},
+    { name:'Cells', rows:[
+      { k:'empty', label:'Dark cells', min:0, max:1, step:0.01, value:0.24, format:F.pct, tip:'Share of cells drawn in the darkest palette colour instead of bright ones.' },
+      { k:'stripe', label:'Stripes', min:0, max:1, step:0.01, value:0.16, format:F.pct, tip:'Share of cells filled with barcode-like horizontal stripes.' },
+      { k:'stripeNarrow', label:'In narrow', min:0, max:1, step:0.01, value:0.8, format:F.pct, tip:'How strongly stripes prefer thin cells. Off spreads them evenly.' },
+      { k:'pitch', label:'Stripe pitch', min:1, max:16, step:0.5, value:3, format:F.px, tip:'Spacing between stripe lines.' },
+      { k:'border', label:'Outline', min:0, max:6, step:0.1, value:1.2, format:F.px, tip:'Thickness of the dark line around every cell.' },
+      { k:'borderDark', label:'Outline ink', min:0, max:1, step:0.01, value:0.5, format:F.pct, tip:'How dark the outlines are. Off hides them.' },
+      { k:'texture', label:'Scanlines', min:0, max:0.6, step:0.01, value:0.12, format:F.pct, tip:'Fine horizontal noise inside cells, like a video capture.' },
+      { k:'shade', label:'Gradient', min:0, max:0.6, step:0.01, value:0.15, format:F.pct, tip:'Soft light-to-dark shading inside each cell.' },
+      { k:'lowDim', label:'Dim bottom', min:0, max:1, step:0.01, value:0.55, format:F.pct, tip:'Darkens the lower part of each column so the stack glows from the top.' },
+    ]},
+    { name:'Colour', rows:[
+      { type:'custom', build(box, p){
+          const wrap = document.createElement('div'); wrap.className = 'ctl-chips';
+          PALETTES.forEach(pr => {
+            const b = document.createElement('button'); b.className = 'ctl-chip'; b.dataset.pal = pr.n;
+            b.innerHTML = '<span aria-hidden="true" style="display:inline-block;width:26px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:linear-gradient(90deg,'+pr.c0+','+pr.c1+','+pr.c2+','+pr.c3+')"></span>' + pr.n;
+            b.addEventListener('click', () => { setMany(pal(pr.n)); markPalettes(); });
+            wrap.appendChild(b);
+          });
+          box.appendChild(wrap);
+      }},
+      { type:'color', colors:[ { k:'bg', label:'Ground', value:'#130e1c' }, { k:'c0', label:'Dark', value:'#3b0b10' }, { k:'c1', label:'Low', value:'#d8231a' } ]},
+      { type:'color', colors:[ { k:'c2', label:'Mid', value:'#ee6a17' }, { k:'c3', label:'High', value:'#fcc332' } ]},
+      { k:'palBias', label:'Warmth', min:0.3, max:4, step:0.01, value:2.1, format:F.x, tip:'Balance between the Low and High colours. Higher keeps most cells near Low; lower lets High take over.' },
+      { k:'brightVar', label:'Bright var', min:0, max:1, step:0.01, value:0.35, format:F.pct, tip:'How much brightness varies from cell to cell.' },
+    ]},
+    { name:'Glow & finish', rows:[
+      { k:'bloom', label:'Glow', min:0, max:3, step:0.01, value:0.9, format:F.pct, tip:'Strength of the soft halo around bright blocks.' },
+      { k:'bloomRadius', label:'Glow size', min:0.2, max:4, step:0.01, value:1.5, format:F.x, tip:'How far the halo spreads.' },
+      { k:'grain', label:'Grain', min:0, max:0.2, step:0.001, value:0.035, format:F.pct, tip:'Film-like noise over everything.' },
+      { k:'vignette', label:'Vignette', min:0, max:1.5, step:0.01, value:0.35, format:F.pct, tip:'Darkens the corners of the screen.' },
+      { k:'exposure', label:'Exposure', min:0.3, max:2.5, step:0.01, value:1, format:F.x, tip:'Overall brightness of the blocks and glow.' },
+      { k:'scale', label:'Resolution', min:0.2, max:1, step:0.01, value:0.65, lfo:false, format:F.pctA, tip:'Render resolution. Lower is softer and faster, like the recording; 100% is sharp but heavier on the GPU. Presets never change this.' },
+    ]},
+  ]},
+
+  { id:'motion', name:'Motion', groups:[
+    { name:'Block motion', rows:[
+      { k:'motion', type:'chips', label:'Mode', value:2, options:[[0,'Still'],[1,'Drop-in'],[2,'Flow']],
+        tip:'Still: blocks stay put and only flicker. Drop-in: whole columns fill block by block, then leave. Flow: single blocks come and go all the time.' },
+      { k:'arriveEase', type:'chips', label:'Arrive ease', value:6, options:EASE_OPTS, tip:'Curve used when a block comes in. Out curves rush in and settle softly; Back out overshoots a little.' },
+      { k:'leaveEase', type:'chips', label:'Leave ease', value:8, options:EASE_OPTS, tip:'Curve used when a block leaves. In curves start slow and accelerate away; Back in pulls back before shooting off.' },
+      { k:'bounce', label:'Bounce', min:0, max:1, step:0.01, value:0.3, format:F.pct, tip:'Small bounce when a block lands.' },
+      { k:'moveFlicker', label:'Move flicker', min:0, max:1, step:0.01, value:0.2, format:F.pct, tip:'How much a block keeps re-rolling while it travels. Off holds its look until it lands.' },
+    ]},
+    { name:'Flow', rows:[
+      { k:'flowRate', label:'Leaving', min:0, max:4, step:0.01, value:0.6, format:F.per, tip:'Blocks leaving per second, in each column. Off freezes the flow.' },
+      { k:'leaveTime', label:'Leave time', min:0.05, max:2, step:0.01, value:0.3, format:F.s, tip:'How long a block takes to leave the screen. Short is a quick snap.' },
+      { k:'arriveTime', label:'Arrive time', min:0.1, max:3, step:0.01, value:0.7, format:F.s, tip:'How long a replacement takes to travel into place.' },
+      { k:'refillDelay', label:'Refill wait', min:0, max:3, step:0.01, value:0.4, format:F.sOff, tip:'Pause between a block leaving and its replacement setting off.' },
+      { k:'closeGap', label:'Close gaps', min:0, max:1, step:0.01, value:0.5, format:F.pctA, tip:'Odds that the column slides together after a block leaves. 0% always leaves a hole for the replacement; 100% always closes up.' },
+      { k:'closeTime', label:'Close time', min:0.05, max:3, step:0.01, value:0.5, format:F.s, tip:'How long the column takes to slide together.' },
+      { k:'closeEase', type:'chips', label:'Close ease', value:2, options:EASE_OPTS, tip:'Curve used when the column slides together or gets pushed along.' },
+      { k:'innerChance', label:'Inner leave', min:0, max:1, step:0.01, value:0.2, format:F.pct, tip:'Chance the leaving block comes from the middle of the column (passing behind the others) instead of an end.' },
+      { k:'blockSize', label:'Block size', min:0.03, max:0.5, step:0.005, value:0.14, format:F.pctA, tip:'Typical block height, as a share of the stack.' },
+    ]},
+    { name:'Drop-in', rows:[
+      { k:'dir', type:'chips', label:'Direction', value:0, options:[[0,'Down'],[1,'Up'],[2,'Alternate'],[3,'Random']], tip:'Down enters from the top and stacks from the bottom; Up is the mirror. Alternate flips per column; Random re-rolls each cycle.' },
+      { k:'blocks', label:'Blocks', min:2, max:12, step:1, value:6, format:F.int, tip:'Blocks in each column per cycle.' },
+      { k:'dropInterval', label:'Between', min:0.05, max:2, step:0.01, value:0.35, format:F.s, tip:'Time between one block setting off and the next.' },
+      { k:'fallTime', label:'Travel', min:0.1, max:3, step:0.01, value:0.6, format:F.s, tip:'How long each block takes to travel in.' },
+      { k:'hold', label:'Hold', min:0, max:10, step:0.1, value:2.5, format:F.sOff, tip:'How long a full column stays before leaving.' },
+      { k:'exitTime', label:'Exit', min:0.2, max:4, step:0.05, value:1, format:F.s, tip:'How long the full column takes to leave.' },
+      { k:'exitMode', type:'chips', label:'Exit way', value:0, options:[[0,'Keep going'],[1,'Way they came']], tip:'Keep going carries on off the far edge; Way they came reverses back out.' },
+      { k:'stagger', label:'Stagger', min:0, max:1, step:0.01, value:0.6, format:F.pct, tip:'How far out of step the columns are. Off makes every column fill and leave together.' },
+    ]},
+    { name:'Flicker & trails', rows:[
+      { k:'speed', label:'Speed', min:0, max:3, step:0.01, value:1, format:F.x, tip:'Master speed for everything that moves.' },
+      { k:'rate', label:'Re-rolls', min:0, max:12, step:0.1, value:2.2, format:F.per, tip:'How often cells change their split and colour. Off holds them still.' },
+      { k:'layoutRate', label:'Reshuffle', min:0, max:3, step:0.01, value:0.35, format:F.per, tip:'How often column widths change. Still mode only.' },
+      { k:'desync', label:'Desync', min:0, max:1, step:0.01, value:1, format:F.pct, tip:'Off makes all cells change at once; high lets each keep its own clock.' },
+      { k:'glitch', label:'Row glitch', min:0, max:0.5, step:0.01, value:0.06, format:F.pct, tip:'Share of thin rows that jump sideways for a moment.' },
+      { k:'glitchShift', label:'Glitch shift', min:0, max:0.2, step:0.005, value:0.04, format:F.n, tip:'How far glitched rows jump.' },
+      { k:'persist', label:'Trails', min:0, max:0.97, step:0.01, value:0.55, format:F.pct, tip:'How long old frames linger. High values leave long ghosts behind moving blocks.' },
+      { k:'smear', label:'Trail drift', min:-4, max:4, step:0.1, value:1, format:v => (v === 0 ? 'off' : v.toFixed(1) + ' px'), tip:'Moves the trails up (positive) or down (negative) each frame, so ghosts drip.' },
+    ]},
+  ]},
+
+  { id:'stretch', name:'Stretch', groups:[
+    { name:'Stretch', rows:[
+      { k:'stretchDir', type:'chips', label:'Direction', value:1, options:[[0,'Rows'],[1,'Columns']], tip:'Rows pull colours sideways into horizontal bars; Columns pull them up and down.' },
+      { k:'stretch', label:'Amount', min:0, max:0.6, step:0.01, value:0.08, format:F.pct, tip:'Share of bands that stretch at any moment. Off turns stretching off.' },
+      { k:'stretchLen', label:'Length', min:0, max:1, step:0.01, value:0.55, format:F.pct, tip:'How far colours are pulled out.' },
+      { k:'stretchFade', label:'Fade', min:0, max:1, step:0.01, value:0.45, format:F.pct, tip:'How quickly bars fade with distance. Off lets them run to the screen edge.' },
+      { k:'stretchBand', label:'Thickness', min:1, max:40, step:1, value:3, format:F.px, tip:'Thickness of each stretched band.' },
+      { k:'barRate', label:'New bars', min:0, max:12, step:0.05, value:1.2, format:F.per, tip:'How often each band rolls a new bar. Lower means longer-lived bars, so their motion reads better.' },
+      { k:'hSmear', label:'Side smear', min:0, max:80, step:1, value:10, format:F.px, tip:'Drags colours off to the right, brightest colours winning.' },
+    ]},
+    { name:'Bar motion', rows:[
+      { k:'slide', label:'Slide', min:0, max:1, step:0.01, value:0.3, format:F.pct, tip:'How far a bar travels along its band.' },
+      { k:'slideMode', type:'chips', label:'Slide style', value:0, options:[[0,'Once per bar'],[1,'Back and forth']], tip:'Once per bar travels one way across the bar\u2019s life. Back and forth swings at the speed below.' },
+      { k:'slideSpeed', label:'Swing speed', min:0, max:4, step:0.01, value:0.6, format:F.hz, tip:'Speed of the back-and-forth swing.' },
+      { k:'grow', label:'Grow', min:0, max:1, step:0.01, value:0.6, format:F.pct, tip:'How much bars extend and retract.' },
+      { k:'growSpeed', label:'Grow speed', min:0, max:4, step:0.01, value:0, format:v => v <= 0.0005 ? 'per bar' : v.toFixed(2) + ' Hz', tip:'At zero, each bar grows and shrinks once over its life. Above zero, it pulses at this rate.' },
+    ]},
+    { name:'Rainbow', rows:[
+      { k:'rb', label:'Rainbow', min:0, max:1, step:0.01, value:0.85, format:F.pct, tip:'Turns brightness into bands of spectrum, broken up by a jittery dither.' },
+      { k:'rbWhere', type:'chips', label:'Where', value:1, options:[[0,'Everywhere'],[1,'Stretch & smear']], tip:'Stretch & smear keeps the rainbow on stretched bars, smears and trails only.' },
+      { k:'rbTrail', label:'On trails', min:0, max:1, step:0.01, value:0.7, format:F.pct, tip:'How much the ghost trails of changing cells count as smears.' },
+      { k:'rbFreq', label:'Bands', min:0.5, max:12, step:0.1, value:3, format:F.n, tip:'How many times the spectrum repeats from dark to bright.' },
+      { k:'rbDither', label:'Dither', min:0, max:1, step:0.01, value:0.5, format:F.pct, tip:'Fine jittery pattern that breaks up the bands.' },
+      { k:'rbSpeed', label:'Drift', min:-5, max:5, step:0.05, value:0.8, format:v => v === 0 ? 'off' : v.toFixed(2), tip:'Cycles the colours over time. Negative runs the other way.' },
+    ]},
+  ]},
+
+  { id:'image', name:'Image', groups:[
+    { name:'Source', rows:[
+      { type:'custom', build(box){
+          box.appendChild(thumbImg);
+      }},
+      { type:'buttons', buttons:[
+        { label:'Choose image', onClick: () => imageApi.pick() },
+        { label:'Sample scene', onClick: () => imageApi.sample() },
+      ]},
+      { type:'buttons', buttons:[
+        { label:'Fit stack', onClick: () => imageApi.fit() },
+        { label:'Palette', onClick: () => imageApi.palette() },
+        { label:'Remove', onClick: () => imageApi.remove() },
+      ]},
+      { type:'note', text:'You can also drop or paste an image anywhere on the page. Fit stack shapes the stack to the picture; Palette pulls five colours from it.' },
+    ]},
+    { name:'Sampling', rows:[
+      { k:'imgMix', label:'Image colour', min:0, max:1, step:0.01, value:1, format:F.pct, tip:'Blend between the image\u2019s own colours and the palette. Off ignores the image colours.' },
+      { k:'remap', label:'Recolour', min:0, max:1, step:0.01, value:0.35, format:F.pct, tip:'Keeps the image\u2019s light and dark but paints it with the palette.' },
+      { k:'detail', label:'Detail splits', min:0, max:1, step:0.01, value:0.45, format:F.pct, tip:'How strongly busy parts of the image get more, smaller cells. Off ignores the image when splitting.' },
+      { k:'inside', label:'Inside cells', min:0, max:1, step:0.01, value:0, format:F.pct, tip:'Shows the actual picture inside each cell instead of one flat colour.' },
+      { k:'mask', label:'Drop dark', min:0, max:0.6, step:0.01, value:0.04, format:F.pct, tip:'Cells over image areas darker than this become background, which makes silhouettes.' },
+    ]},
+  ]},
+];
+
+// looks that differ in structure and motion as well as colour
+const PRESETS = [
+  { name:'Recording', desc:'Closest to the original clip: still ember blocks flickering in three columns.',
+    values:{ ...pal('Ember'), motion:0, imgMix:0, stretch:0.04, rb:0.4 } },
+  { name:'Conveyor', desc:'Cobalt blocks that always close up, so each column moves like a belt.',
+    values:{ ...pal('Cobalt'), imgMix:0, motion:2, closeGap:1, flowRate:1.2, closeTime:0.45, closeEase:3, arriveEase:6, leaveEase:9, innerChance:0 } },
+  { name:'Holes', desc:'Gaps stay open and inner blocks slip out, so the stack is full of windows.',
+    values:{ ...pal('Ultraviolet'), imgMix:0, motion:2, closeGap:0, innerChance:0.6, refillDelay:1.2, blockSize:0.08, flowRate:1, lowDim:0.2 } },
+  { name:'Rain', desc:'Sea-glass columns drop in fast from the top with a bounce, under sliding vertical bars.',
+    values:{ ...pal('Sea glass'), imgMix:0, motion:1, dir:0, dropInterval:0.12, fallTime:0.35, bounce:0.7, hold:1.2, stretchDir:1, stretch:0.15, slide:0.6, barRate:0.8 } },
+  { name:'Rising tower', desc:'One tall infrared column that rises from below and leaves the way it came.',
+    values:{ ...pal('Infrared'), imgMix:0, motion:1, dir:1, cols:1, width:0.35, depth:7, exitMode:1, arriveEase:3, leaveEase:3, blocks:8, minTop:0.1 } },
+  { name:'Spectrum', desc:'Grey blocks with rainbow everywhere and heavy sideways smears.',
+    values:{ ...pal('Mono'), imgMix:0, motion:2, rb:1, rbWhere:0, rbFreq:5, stretch:0.2, stretchDir:0, hSmear:34, persist:0.7 } },
+  { name:'Glitch storm', desc:'Fast re-rolls, jumping rows and long stretch bars in toxic yellow.',
+    values:{ ...pal('Toxic'), imgMix:0, motion:0, rate:8, glitch:0.3, glitchShift:0.12, stretch:0.35, stretchLen:0.8, barRate:4, persist:0.3, depth:7 } },
+  { name:'Slow brass', desc:'Calm, glowing brass blocks drifting in and out on long, soft curves.',
+    values:{ ...pal('Brass'), imgMix:0, motion:2, flowRate:0.2, leaveTime:1.4, arriveTime:2.2, closeTime:1.6, arriveEase:3, leaveEase:3, closeEase:3, rate:0.6, bloom:1.6, grain:0.06, stretch:0.02, bounce:0 } },
+  { name:'Picture', desc:'Lets the loaded image read through: fine detail splits, few dark cells, gentle flow.',
+    values:{ imgMix:1, remap:0.15, detail:0.7, depth:8, stop:0.12, empty:0.05, lowDim:0, minTop:0.1, motion:2, flowRate:0.3, width:0.75, topY:0.93, bottomY:0.07, stretch:0.03 } },
+];
+
+// every slider, so Randomize can walk them
+const SLIDERS = [];
+TABS.forEach(t => t.groups.forEach(g => g.rows.forEach(r => { if (r.k && !r.type) SLIDERS.push(r); })));
+
+panel = Confluence.createPanel({
+  title: 'Ember blocks',
+  storageKey: 'ember-blocks-panel',
+  hotkey: 'h',
+  shortcuts: {
+    ' ': { label: 'Pause / play', run: () => setPaused(!paused) },
+    n: { label: 'New seed', run: p => p.set('seed', Math.floor(Math.random()*1000)) },
+    r: { label: 'Randomize', run: () => randomize() },
+    '1': { label: 'Still mode', run: p => p.set('motion', 0) },
+    '2': { label: 'Drop-in mode', run: p => p.set('motion', 1) },
+    '3': { label: 'Flow mode', run: p => p.set('motion', 2) },
+  },
+  keep: ['scale'],
+  lfoTab: 'motion',
+  presets: PRESETS,
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => setPaused(!paused), key: 'Space' }, '|',
+        { label: 'New seed', run: () => panel.set('seed', Math.floor(Math.random()*1000)), key: 'N' },
+        { label: 'Randomize', run: () => randomize(), key: 'R' }],
+  reactions: [['seed', 'New seed', () => panel.set('seed', Math.floor(Math.random()*1000))], ['randomize', 'Randomize', () => randomize()]],
+  isPaused: () => paused,
+  tabs: TABS,
+  onChange(k) { if (k === 'scale' && glReady) resize(); if (PAL_KEYS.includes(k)) markPalettes(); },
+  onPreset() { markPalettes(); },
+});
+const P = panel.values;
+
+function markPalettes(){
+  panel.element.querySelectorAll('[data-pal]').forEach(b => {
+    const pr = PALETTES.find(x => x.n === b.dataset.pal);
+    b.setAttribute('aria-pressed', PAL_KEYS.every(k => String(P[k]).toLowerCase() === pr[k]) ? 'true' : 'false');
+  });
+}
+markPalettes(); setTimeout(markPalettes, 0);   // the palette chips are built just after the panel
+
+// bring settings over from the previous hand-built panel, once
+try {
+  if (!localStorage.getItem('ctl.ember-blocks-panel.migrated')) {
+    const old = JSON.parse(localStorage.getItem('ember-blocks') || 'null');
+    if (old) { panel.load(old); markPalettes(); }
+    localStorage.setItem('ctl.ember-blocks-panel.migrated', '1');
+  }
+} catch(e){}
+
+function setPaused(v){ paused = v; panel.barLabel('pause', v ? 'Play' : 'Pause'); }
+function randomize(){
+  const skip = new Set(['scale','speed','exposure','seed','width','topY','bottomY']);
+  SLIDERS.forEach(d => {
+    if (skip.has(d.k)) return;
+    const lo = d.min + (d.max-d.min)*0.1, hi = d.min + (d.max-d.min)*0.75;
+    const v = Math.round((lo + Math.random()*(hi-lo))/d.step)*d.step;
+    panel.set(d.k, +v.toFixed(4));
+  });
+  toast('Randomized');
+}
+
+// ---------- WebGL ----------
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', {antialias:false, alpha:false, premultipliedAlpha:false});
+if (!gl) { document.body.insertAdjacentHTML('beforeend','<p style="position:fixed;left:20px;top:60px;color:#f3e4dc">This page needs WebGL2. Try a current version of Chrome, Firefox or Safari.</p>'); return; }
+const floatOK = !!gl.getExtension('EXT_color_buffer_float');
+const IF = floatOK ? gl.RGBA16F : gl.RGBA8, TY = floatOK ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+const VS = `#version 300 es
+in vec2 p; out vec2 vUv; void main(){ vUv = p*.5+.5; gl_Position = vec4(p,0.,1.); }`;
+
+const HASH = `
+uint hu(uint x){ x^=x>>16; x*=0x7feb352dU; x^=x>>15; x*=0x846ca68bU; x^=x>>16; return x; }
+float hash(vec3 p){ uvec3 u = floatBitsToUint(p); return float(hu(u.x ^ hu(u.y ^ hu(u.z)))) / 4294967295.0; }`;
+
+const SCENE = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes; uniform float uTime, uSeed;
+uniform float uCols, uWidth, uColSpread, uTopY, uBottomY, uMinTop;
+uniform float uDepth, uHBias, uJitter, uStop, uMinCell;
+uniform float uStripeNarrow;
+uniform sampler2D uFlow;
+uniform float uArriveEase, uLeaveEase;
+uniform float uMotion, uDir, uBlocks, uDropInterval, uFallTime, uBounce, uHold, uExitTime, uExitMode, uStagger, uMoveFlicker;
+uniform float uEmpty, uStripe, uPitch, uBorder, uBorderDark, uTexture, uShade, uLowDim;
+uniform float uRate, uLayoutRate, uDesync, uGlitch, uGlitchShift, uPersist, uSmear;
+uniform float uPalBias, uBrightVar;
+uniform vec3 uC0, uC1, uC2, uC3;
+uniform sampler2D uPrev;
+uniform sampler2D uImg; uniform vec2 uImgSize; uniform float uHasImg, uImgMix, uRemap, uDetail, uInside, uMask, uOffX;
+${HASH}
+float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
+float ease(float t, float m){
+  t = clamp(t, 0., 1.);
+  if(m < .5) return t;
+  if(m < 1.5) return .5 - .5*cos(3.14159265*t);
+  if(m < 2.5) return t < .5 ? 4.*t*t*t : 1. - pow(-2.*t+2., 3.)/2.;
+  if(m < 3.5) return t < .5 ? 16.*pow(t,5.) : 1. - pow(-2.*t+2., 5.)/2.;
+  if(m < 4.5) return t <= 0. ? 0. : t >= 1. ? 1. : t < .5 ? pow(2., 20.*t-10.)/2. : (2. - pow(2., -20.*t+10.))/2.;
+  if(m < 5.5) return 1. - pow(1.-t, 3.);
+  if(m < 6.5) return t >= 1. ? 1. : 1. - pow(2., -10.*t);
+  if(m < 7.5){ float c1 = 1.70158, c3 = c1+1., u = t-1.; return 1. + c3*u*u*u + c1*u*u; }
+  if(m < 8.5) return t*t*t;
+  if(m < 9.5) return t <= 0. ? 0. : pow(2., 10.*t-10.);
+  float c1 = 1.70158, c3 = c1+1.; return c3*t*t*t - c1*t*t;
+}
+float imgVar(vec2 lo, vec2 hi){
+  vec2 s = hi-lo; vec2 ps = s*uImgSize*.5;
+  float l = log2(max(max(ps.x,ps.y),1.));
+  vec3 a = textureLod(uImg, lo+s*vec2(.25,.25), l).rgb, b = textureLod(uImg, lo+s*vec2(.75,.25), l).rgb;
+  vec3 c = textureLod(uImg, lo+s*vec2(.25,.75), l).rgb, d = textureLod(uImg, lo+s*vec2(.75,.75), l).rgb;
+  vec3 m = (a+b+c+d)*.25;
+  return (dot(a-m,a-m)+dot(b-m,b-m)+dot(c-m,c-m)+dot(d-m,d-m))*.25;
+}
+vec3 pal(float v){
+  v = clamp(v,0.,1.)*3.;
+  if(v<1.) return mix(uC0,uC1,v);
+  if(v<2.) return mix(uC1,uC2,v-1.);
+  return mix(uC2,uC3,v-2.);
+}
+void main(){
+  float m = min(uRes.x,uRes.y);
+  vec2 uv = (gl_FragCoord.xy - .5*uRes)/m;
+  float px = 1./m;
+  float hh = .5*uRes.y/m;
+  uv.x += uOffX;
+
+  // row glitches: fine and coarse bands slide sideways for one tick
+  float ge = floor(uTime*uRate*1.7);
+  float rf = floor(uv.y*160.), rc = floor(uv.y*22.);
+  if(hash(vec3(rf,ge,uSeed+5.)) < uGlitch) uv.x += (hash(vec3(rf,ge,uSeed+6.))-.5)*uGlitchShift;
+  if(hash(vec3(rc,ge,uSeed+7.)) < uGlitch*.5) uv.x += (hash(vec3(rc,ge,uSeed+8.))-.5)*uGlitchShift*1.5;
+
+  vec2 bmin = vec2(-uWidth*.5, -hh + uBottomY*2.*hh);
+  vec2 bmax = vec2( uWidth*.5, -hh + uTopY*2.*hh);
+  vec2 bsz = bmax-bmin;
+  vec2 q = (uv-bmin)/bsz;
+
+  vec3 col = vec3(0.);
+  bool drop = uMotion > .5 && uMotion < 1.5;
+  bool flw = uMotion > 1.5;
+  float qTop = (hh - bmin.y)/bsz.y, qBot = (-hh - bmin.y)/bsz.y;   // screen edges in stack space
+  bool inside = q.x>=0. && q.x<1. && (drop || flw || (q.y>=0. && q.y<1.));
+
+  if(inside){
+    // columns
+    float le = (drop || flw) ? 0. : floor(uTime*uLayoutRate);
+    int N = int(uCols);
+    float ws[8]; float sum = 0.;
+    for(int i=0;i<8;i++){
+      ws[i] = 0.;
+      if(i<N){ ws[i] = max(.15, 1. + (hash(vec3(float(i),le,uSeed))-.5)*2.*uColSpread); sum += ws[i]; }
+    }
+    float acc = 0., x0 = 0., x1 = 1.; int c = 0;
+    for(int i=0;i<8;i++){
+      if(i>=N) break;
+      float a = acc/sum, b = (acc+ws[i])/sum;
+      if(q.x>=a && q.x<b){ c=i; x0=a; x1=b; }
+      acc += ws[i];
+    }
+    float fc = float(c);
+    bool hit = false, moving = false;
+    vec2 lo = vec2(0.), hi = vec2(1.), qr = q;
+    float id = fc*37. + 1.;
+    if(flw){
+      // flow: block positions come from the JS simulation, one texel per block (y, height, id, moving)
+      bool found = false; vec4 A = vec4(0.);
+      for(int i=0;i<32;i++){
+        vec4 a = texelFetch(uFlow, ivec2(i, c), 0);
+        if(a.g <= 0.) continue;
+        if(q.y >= a.r && q.y < a.r + a.g){
+          if(a.a < .5){ A = a; found = true; break; }   // resting blocks draw in front
+          if(!found){ A = a; found = true; }            // moving ones pass behind
+        }
+      }
+      if(found){ hit = true; lo = vec2(x0, A.r); hi = vec2(x1, A.r + A.g); id = A.b*3. + 1.; moving = A.a > .5; }
+    } else if(!drop){
+      float ce = floor(uTime*uRate*.35 + hash(vec3(fc,3.,uSeed))*uDesync*5.);
+      float top = mix(1.-uMinTop, 1., hash(vec3(fc,ce,uSeed+3.)));
+      if(q.y < top){ hit = true; lo = vec2(x0,0.); hi = vec2(x1,top); }
+    } else {
+      // drop-in: each column fills block by block, holds, leaves, then restacks with a new layout
+      int S = int(uBlocks);
+      float T = float(S)*uDropInterval + uFallTime + uHold + uExitTime;
+      float ph = hash(vec3(fc,5.,uSeed))*uStagger*T;
+      float cyc = floor((uTime+ph)/T), lt = mod(uTime+ph, T);
+      float dir = uDir < .5 ? 1. : uDir < 1.5 ? -1. : uDir < 2.5 ? (mod(fc,2.) < .5 ? 1. : -1.)
+                : (hash(vec3(fc,cyc,uSeed+61.)) < .5 ? 1. : -1.);          // 1 = falls down, -1 = rises up
+      float top = mix(1.-uMinTop, 1., hash(vec3(fc,cyc,uSeed+3.)));
+      float hs[12]; float hsum = 0.;
+      for(int i=0;i<12;i++){ hs[i] = 0.; if(i<S){ hs[i] = .35 + hash(vec3(fc, cyc*13.+float(i), uSeed+63.)); hsum += hs[i]; } }
+      float exitStart = float(S-1)*uDropInterval + uFallTime + uHold;
+      float exP = clamp((lt-exitStart)/uExitTime, 0., 1.);
+      float exitOff = (uExitMode < .5 ? -dir : dir) * (qTop-qBot+1.2) * ease(exP, uLeaveEase);
+      float acc2 = 0.;
+      for(int i=0;i<12;i++){
+        if(i>=S) break;
+        float h = hs[i]/hsum*top;
+        float y0 = dir > 0. ? acc2 : 1.-acc2-h, y1 = y0 + h;
+        acc2 += h;
+        float st = float(i)*uDropInterval;
+        if(lt < st) break;
+        float pr = clamp((lt-st)/uFallTime, 0., 1.);
+        float D = max(0., dir > 0. ? qTop - y0 + .02 : y1 - qBot + .02);
+        float rem = 1. - ease(pr, uArriveEase);
+        float tl = lt - st - uFallTime;
+        float bnc = tl > 0. ? uBounce*.05*exp(-tl*6.)*abs(sin(tl*14.)) : 0.;
+        float off = dir*(D*rem + bnc) + exitOff;
+        float yy = q.y - off;
+        if(yy >= y0 && yy < y1){
+          hit = true; lo = vec2(x0,y0); hi = vec2(x1,y1); qr = vec2(q.x, yy);
+          id = (fc*16. + float(i))*7. + 3. + mod(cyc,13.)*1000.;
+          moving = pr < 1. || exP > 0.;
+          break;
+        }
+      }
+    }
+    float tt = moving ? uTime*uMoveFlicker : uTime;
+
+    if(hit){
+      for(int d=0; d<9; d++){
+        if(float(d) >= uDepth) break;
+        vec2 sz = (hi-lo)*bsz;
+        float e = floor(tt*uRate + hash(vec3(id,1.,uSeed))*uDesync*8.);
+        float r1 = hash(vec3(id,e,uSeed+11.)), r2 = hash(vec3(id,e,uSeed+13.)), r3 = hash(vec3(id,e,uSeed+17.));
+        if(uHasImg>.5 && uDetail>0.){
+          float vr = imgVar(lo,hi), thr = uDetail*uDetail*.004;
+          if(d>2 && (vr < thr || (r3 < uStop && vr < thr*4.))) break;
+        } else if(d>0 && r3 < uStop) break;
+        float ph = clamp(uHBias + (sz.y/max(sz.x,1e-4) - 1.)*.2, .05, .95);
+        float s = clamp(.5 + (r2-.5)*uJitter, .08, .92);
+        if(r1 < ph){
+          if(sz.y*s < uMinCell*px || sz.y*(1.-s) < uMinCell*px) break;
+          float mid = mix(lo.y,hi.y,s);
+          if(qr.y<mid){ hi.y=mid; id=id*2.+1.; } else { lo.y=mid; id=id*2.+2.; }
+        } else {
+          if(sz.x*s < uMinCell*px || sz.x*(1.-s) < uMinCell*px) break;
+          float mid = mix(lo.x,hi.x,s);
+          if(qr.x<mid){ hi.x=mid; id=id*2.+1.; } else { lo.x=mid; id=id*2.+2.; }
+        }
+      }
+      // leaf
+      float ee = floor(tt*uRate*1.3 + hash(vec3(id,2.,uSeed))*uDesync*8.);
+      float k1 = hash(vec3(id,ee,uSeed+21.)), k2 = hash(vec3(id,ee,uSeed+23.));
+      float k3 = hash(vec3(id,ee,uSeed+29.)), k4 = hash(vec3(id,ee,uSeed+31.));
+      vec2 cl = (qr-lo)/(hi-lo);
+      vec2 csz = (hi-lo)*bsz;
+      float v = mix(.36, 1., pow(k2, uPalBias));
+      vec3 base = pal(v) * mix(1., .55 + .45*k4, uBrightVar);
+      bool masked = false;
+      if(uHasImg>.5){
+        vec2 sp = mix((lo+hi)*.5, qr, uInside);
+        vec2 isz = (hi-lo)*uImgSize;
+        float l = mix(log2(max(max(isz.x,isz.y),1.)), 0., uInside);
+        vec3 ic = textureLod(uImg, sp, l).rgb;
+        float L = lum(ic);
+        vec3 icm = mix(ic, pal(mix(.15,1.,L)), uRemap) * mix(1., .8 + .4*k4, uBrightVar);
+        base = mix(base, icm, uImgMix);
+        masked = L < uMask;
+      }
+      if(k1 < uEmpty) base = mix(uC0 * (.35 + .65*k4), base*.3, uHasImg*uImgMix);
+      col = base;
+      float narrow = smoothstep(.1, .025, min(csz.x, csz.y*2.));
+      float sp = uStripe*mix(1., mix(.25, 2., narrow), uStripeNarrow);
+      if(k3 < sp){
+        float row = floor(qr.y*bsz.y/(px*uPitch));
+        float sh = hash(vec3(id,row,ee+uSeed));
+        vec3 sc = sh < .45 ? uC0*.5 : (sh < .88 ? base*.85 : base*1.12);
+        float gap = step(.72, fract(qr.y*bsz.y/(px*uPitch)));
+        col = mix(sc, uC0*.3, gap*.6);
+      }
+      // texture + gradient
+      col *= 1. + (hash(vec3(floor(qr.y*bsz.y/px), id, 0.))-.5)*uTexture;
+      col *= 1. - uShade*(.5 - cl.y) - uShade*.4*abs(cl.x-.5);
+      // outlines
+      float dpx = min(min(cl.x,1.-cl.x)*csz.x, min(cl.y,1.-cl.y)*csz.y)/px;
+      float edge = 1. - smoothstep(uBorder-.5, uBorder+.5, dpx);
+      col *= 1. - edge*uBorderDark;
+      if(masked) col = vec3(0.);
+      // dim lower part of stack
+      col *= mix(1.-uLowDim, 1., smoothstep(0., .6, qr.y));
+    }
+  }
+  vec2 tuv = (gl_FragCoord.xy + vec2(0., uSmear))/uRes;
+  vec3 prev = texture(uPrev, tuv).rgb;
+  // never let an invalid value live on in the trail buffer
+  if(any(isnan(prev)) || any(isinf(prev))) prev = vec3(0.);
+  if(any(isnan(col)) || any(isinf(col))) col = vec3(0.);
+  prev = clamp(prev, 0., 4.);
+  float trail = smoothstep(.03, .3, length(prev-col)) * step(.001, uPersist);
+  o = vec4(mix(col, prev, uPersist), trail);
+}`;
+
+// Stretch rows sideways, smear along the line, then rainbow where colors stretch and smear.
+const FX = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uTex; uniform vec2 uSize; uniform float uTime, uSeed;
+uniform float uStretchFade; uniform int uStretchDir;
+uniform float uSlide, uSlideMode, uSlideSpeed, uGrow, uGrowSpeed;
+uniform float uStretch, uStretchLen, uStretchBand, uStretchRate, uHSmear;
+uniform float uRb, uRbTrail, uRbFreq, uRbDither, uRbSpeed; uniform int uRbWhere;
+${HASH}
+vec3 hsv(float h){ return clamp(abs(fract(h+vec3(0.,2./3.,1./3.))*6.-3.)-1.,0.,1.); }
+float lum(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
+void main(){
+  vec2 px = vUv*uSize;
+  vec2 uv = vUv;
+  // row stretch: in chosen rows, each line is magnified sideways from a random seam, so colors pull into long bars
+  bool vert = uStretchDir==1;
+  float band = floor((vert ? px.x : px.y)/uStretchBand);
+  float bph = hash(vec3(band, 1., uSeed+40.));
+  float et = uTime*uStretchRate + bph;       // each band keeps its own clock
+  float e = floor(et), life = fract(et);
+  float sm = 0., fade = 1.;
+  if(hash(vec3(band, e, uSeed+41.)) < uStretch){
+    float seam = .3 + .4*hash(vec3(band, e, uSeed+43.));
+    // slide: the bar's centre travels along its band
+    float sdir = hash(vec3(band, e, uSeed+49.)) < .5 ? -1. : 1.;
+    float sl = uSlideMode < .5 ? (life-.5)*2. : sin(uTime*uSlideSpeed*6.2832 + bph*6.2832);
+    float seamVis = seam + sdir*uSlide*.5*sl;
+    // grow and shrink: once over the bar's life, or pulsing at a set rate
+    float g = uGrowSpeed > 0. ? .5 - .5*cos(uTime*uGrowSpeed*6.2832 + bph*6.2832) : sin(3.14159*life);
+    float lenF = mix(1., g, uGrow);
+    float L = uStretchLen*lenF;
+    float k = 1./(1. + L*L*40.*(.4 + .6*hash(vec3(band, e, uSeed+47.))));
+    if(vert){ uv.y = seam + (vUv.y-seamVis)*k; fade = exp(-abs(vUv.y-seamVis)*uStretchFade*uStretchFade*14.); }
+    else    { uv.x = seam + (vUv.x-seamVis)*k; fade = exp(-abs(vUv.x-seamVis)*uStretchFade*uStretchFade*14.); }
+    fade = mix(1., fade, lenF);
+    sm = lenF;
+  }
+  vec4 base = texture(uTex, uv);
+  vec3 c = base.rgb*fade;
+  // sideways smear: one-sided trail to the right, brightest colors win
+  float smearMask = 0.;
+  if(uHSmear > 0.){
+    vec3 acc = c; float ws = 1.;
+    for(int i=1;i<=10;i++){
+      float f = float(i)/10.;
+      vec3 sc = texture(uTex, uv - vec2(f*uHSmear/uSize.x, 0.)).rgb;
+      float w = (1.-f)*(1.-f);
+      acc += max(sc, c*.9)*w; ws += w;
+    }
+    vec3 smeared = acc/ws;
+    smearMask = smoothstep(.02, .2, length(smeared-c));
+    c = smeared;
+  }
+  // rainbow: brightness turned into spectrum bands, broken up by a fine jittery dither
+  float mask = clamp(max(max(sm, smearMask), base.a*uRbTrail), 0., 1.);
+  float rw = uRb*(uRbWhere==1 ? mask : 1.);
+  if(rw > 0.){
+    float l = lum(c);
+    float dth = (sin(px.x*1.7+px.y*.9)*.5 + hash(vec3(floor(px/vec2(3.,1.)), floor(uTime*20.))) - .5)*uRbDither;
+    vec3 rb = hsv(l*uRbFreq + dth*.35 + uTime*uRbSpeed*.1)*(.3+.95*l);
+    rb = mix(rb, vec3(1.), smoothstep(.82, 1., l));
+    c = mix(c, rb, rw*smoothstep(.08, .35, l));
+  }
+  if(any(isnan(c)) || any(isinf(c))) c = vec3(0.);
+  o = vec4(c, 1.);
+}`;
+
+const BLUR = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uTex; uniform vec2 uDir;
+void main(){
+  float w[7] = float[7](.1964,.1747,.1209,.0651,.0272,.0088,.0022);
+  vec3 c = texture(uTex,vUv).rgb*w[0];
+  for(int i=1;i<7;i++){
+    vec2 off = uDir*float(i);
+    c += (texture(uTex,vUv+off).rgb + texture(uTex,vUv-off).rgb)*w[i];
+  }
+  o = vec4(c,1.);
+}`;
+
+const COMP = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uScene, uBloom;
+uniform vec3 uBg; uniform float uBloomAmt, uGrain, uVig, uExposure, uFrame;
+uniform vec2 uRes;
+${HASH}
+void main(){
+  vec3 s = texture(uScene,vUv).rgb;
+  vec3 b = texture(uBloom,vUv).rgb;
+  vec3 c = (1. - (1.-s)*(1.-clamp(b*uBloomAmt,0.,1.)))*uExposure;
+  c = c/(1.+max(vec3(0.), c-.85)*.6);
+  vec2 d = vUv-.5;
+  c = uBg + c;
+  c *= 1. - uVig*dot(d,d)*1.6;
+  c += (hash(vec3(gl_FragCoord.xy, uFrame)) - .5)*uGrain;
+  o = vec4(c,1.);
+}`;
+
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+function prog(fs){ const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER,VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER,fs));
+  gl.bindAttribLocation(p,0,'p'); gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+  for(let i=0;i<n;i++){ const info = gl.getActiveUniform(p,i); u[info.name.replace('[0]','')] = gl.getUniformLocation(p,info.name); }
+  return {p,u}; }
+const pScene = prog(SCENE), pBlur = prog(BLUR), pComp = prog(COMP), pFx = prog(FX);
+
+const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+
+function target(w,h){
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,IF,w,h,0,gl.RGBA,TY,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+  return {t,f,w,h};
+}
+let RT = [], BL = [], FXT = null, W = 1, H = 1, SW = 1, SH = 1;
+function resize(){
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  W = Math.max(1, Math.round(innerWidth*dpr)); H = Math.max(1, Math.round(innerHeight*dpr));
+  canvas.width = W; canvas.height = H;
+  SW = Math.max(16, Math.round(W*P.scale)); SH = Math.max(16, Math.round(H*P.scale));
+  [...RT,...BL,...(FXT?[FXT]:[])].forEach(r => { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.f); });
+  RT = [target(SW,SH), target(SW,SH)];
+  FXT = target(SW,SH);
+  const bw = Math.max(8, SW>>2), bh = Math.max(8, SH>>2);
+  BL = [target(bw,bh), target(bw,bh)];
+}
+addEventListener('resize', resize); resize(); glReady = true;
+
+// ---------- flow simulation (individual blocks) ----------
+const MAXB = 32, MAXC = 8, MINH = .045;
+const flowData = new Float32Array(MAXB*MAXC*4);
+const flowTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, flowTex);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,MAXB,MAXC,0,gl.RGBA,gl.FLOAT,flowData);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+let flow = null, flowSeed = null, blockCounter = 0;
+const rnd = () => Math.random();
+const needDraw = () => -Math.log(1-rnd()*.999);
+const newH = () => Math.min(.5, Math.max(MINH, P.blockSize*(.4 + 1.2*rnd())));
+const colTarget = () => Math.max(.3, 1 - P.minTop*.8*rnd());
+const mkBlock = h => { blockCounter = (blockCounter+1) % 1900; return {id:blockCounter+1, h, y:0, state:'rest', t0:0, from:0, landT:-1, edge:0, bo:0, goal:null, tFrom:0, tt0:-1e9}; };
+const slotH = sl => sl.kind === 'gap' ? sl.h : sl.b.h;
+
+function flowInit(now){
+  flow = []; flowSeed = P.seed;
+  for (let c=0;c<MAXC;c++){
+    const col = {stack:[], flying:[], pending:[], acc: 0, need: needDraw()*rnd()*2, target: colTarget()};
+    let y = 0;
+    while (y < col.target - .02 && col.stack.length < MAXB-10){
+      let h = newH(); if (y + h > col.target) h = Math.max(MINH, col.target - y);
+      const b = mkBlock(h); b.y = y; col.stack.push({kind:'block', b, target:y}); y += h;
+    }
+    flow.push(col);
+  }
+}
+function flowDepart(col, now, qTop, qBot){
+  const n = col.stack.length;
+  if (col.stack.length + col.flying.length >= MAXB-2) return false;
+  const isRest = i => col.stack[i] && col.stack[i].kind === 'block' && col.stack[i].b.state === 'rest';
+  const edges = [...new Set([0, n-1])].filter(isRest);
+  const inner = []; for (let i=1;i<n-1;i++) if (isRest(i)) inner.push(i);
+  if (edges.length + inner.length < 2) return false;
+  let idx, dir;
+  if (inner.length && rnd() < P.innerChance){ idx = inner[Math.floor(rnd()*inner.length)]; dir = rnd() < .5 ? 1 : -1; }
+  else if (edges.length){ idx = edges[Math.floor(rnd()*edges.length)]; dir = idx === n-1 ? 1 : -1; }
+  else return false;
+  const b = col.stack[idx].b;
+  const y = b.y + b.bo;
+  const dist = dir > 0 ? Math.max(.05, qTop - y + .05) : Math.max(.05, y + b.h - qBot + .05);
+  b.state = 'out';
+  col.flying.push({b, from:y, dir, dist, t0:now});
+  if (rnd() < P.closeGap){
+    col.stack.splice(idx,1);
+    col.pending.push({at: now + P.refillDelay, mode:'close'});
+  } else {
+    const gap = {kind:'gap', h:b.h, target: col.stack[idx].target};
+    col.stack[idx] = gap;
+    col.pending.push({at: now + P.refillDelay, mode:'gap', slot:gap});
+  }
+  return true;
+}
+function flowArrive(col, pd, now, qTop, qBot){
+  const fromTop = rnd() < .5;
+  if (pd.mode === 'gap'){
+    const i = col.stack.indexOf(pd.slot); if (i < 0) return;
+    const b = mkBlock(pd.slot.h);
+    b.state = 'in'; b.t0 = now; b.edge = fromTop ? 1 : -1;
+    b.from = b.y = fromTop ? qTop + .02 : qBot - b.h - .02;
+    col.stack[i] = {kind:'block', b, target: pd.slot.target};
+    return;
+  }
+  if (rnd() < .15) col.target = colTarget();          // let the skyline wander
+  const total = col.stack.reduce((a,sl) => a + slotH(sl), 0);
+  const room = col.target - total;
+  if (room <= .03) return;
+  if (col.stack.length + col.flying.length >= MAXB-1){ pd.at = now + .25; col.pending.push(pd); return; }
+  const h = Math.max(MINH, Math.min(room, newH()*1.3));
+  if (room - h > .05) col.pending.push({at: now + P.refillDelay*.5 + .05, mode:'close'});
+  const b = mkBlock(h);
+  b.state = 'in'; b.t0 = now; b.edge = fromTop ? 1 : -1;
+  b.from = b.y = fromTop ? qTop + .02 : qBot - h - .02;
+  const sl = {kind:'block', b, target:0};
+  if (fromTop) col.stack.push(sl); else col.stack.unshift(sl);
+}
+function flowStep(now, dt){
+  const span = Math.max(.01, P.topY - P.bottomY);
+  const qTop = (1 - P.bottomY)/span, qBot = -P.bottomY/span;
+  for (const col of flow){
+    let y = 0; for (const sl of col.stack){ sl.target = y; y += slotH(sl); }
+    // departures: a random clock that follows the rate slider immediately and retries until a block can leave
+    col.acc += dt*P.flowRate;
+    if (col.acc >= col.need && flowDepart(col, now, qTop, qBot)){ col.acc = 0; col.need = needDraw(); }
+    // watchdog: if the column is short and nothing is on its way, send a block
+    const committed = col.stack.reduce((a,sl) => a + slotH(sl), 0);
+    if (committed < col.target - .05 && !col.pending.some(pd => pd.mode === 'close'))
+      col.pending.push({at: now + P.refillDelay, mode:'close'});
+    for (let i = col.pending.length-1; i >= 0; i--){
+      if (now >= col.pending[i].at){ const pd = col.pending.splice(i,1)[0]; flowArrive(col, pd, now, qTop, qBot); }
+    }
+    for (const sl of col.stack){
+      if (sl.kind !== 'block') continue;
+      const b = sl.b;
+      if (b.state === 'in'){
+        const pr = (now - b.t0)/Math.max(P.arriveTime,.01);
+        if (pr >= 1){ b.state = 'rest'; b.landT = now; b.y = sl.target; b.goal = sl.target; b.tt0 = -1e9; }
+        else b.y = b.from + (sl.target - b.from)*easeFn(pr, P.arriveEase);
+      } else {
+        // closing gaps and conveyor pushes: tween to the new slot with the chosen easing
+        if (b.goal === null){ b.goal = sl.target; b.y = sl.target; }
+        if (Math.abs(sl.target - b.goal) > 1e-6){ b.tFrom = b.y; b.goal = sl.target; b.tt0 = now; }
+        const pr = (now - b.tt0)/Math.max(P.closeTime,.01);
+        b.y = pr >= 1 ? b.goal : b.tFrom + (b.goal - b.tFrom)*easeFn(pr, P.closeEase);
+      }
+      if (b.landT >= 0){
+        const tl = now - b.landT;
+        if (tl < 1.5) b.bo = P.bounce*.04*Math.exp(-tl*6)*Math.abs(Math.sin(tl*14))*b.edge;
+        else { b.bo = 0; b.landT = -1; }
+      }
+    }
+    col.flying = col.flying.filter(f => {
+      const pr = (now - f.t0)/Math.max(P.leaveTime,.01);
+      f.b.y = f.from + f.dir*f.dist*easeFn(pr, P.leaveEase);
+      return pr < 1;
+    });
+  }
+}
+function flowUpload(){
+  flowData.fill(0);
+  flow.forEach((col,c) => {
+    let i = 0;
+    const put = (b, mv) => { if (i >= MAXB) return; const o = (c*MAXB + i)*4;
+      flowData[o] = b.y + b.bo; flowData[o+1] = b.h; flowData[o+2] = b.id; flowData[o+3] = mv ? 1 : 0; i++; };
+    for (const sl of col.stack) if (sl.kind === 'block') put(sl.b, sl.b.state !== 'rest');
+    for (const f of col.flying) put(f.b, true);
+  });
+  gl.bindTexture(gl.TEXTURE_2D, flowTex);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,MAXB,MAXC,gl.RGBA,gl.FLOAT,flowData);
+}
+
+// ---------- source image ----------
+const imgTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, imgTex);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
+let hasImg = false, imgW = 1, imgH = 1, imgCanvas = null;
+const thumb = thumbImg;
+const wideMQ = matchMedia('(min-width:820px)');
+// on wide screens the panel sits on the right (336 px + 16 px margin): centre the stack in what's left
+const panelOffset = () => (panel.isOpen() && wideMQ.matches) ? 176*Math.min(devicePixelRatio||1,2) : 0;
+
+function useCanvas(cv, fromUser){
+  imgCanvas = cv; imgW = cv.width; imgH = cv.height;
+  gl.bindTexture(gl.TEXTURE_2D, imgTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  hasImg = true;
+  const url = cv.toDataURL('image/jpeg', .85);
+  thumb.src = url; thumb.style.display = 'block';
+  try { localStorage.setItem('ember-blocks-img', url); } catch(e){}
+  if (fromUser) {
+    // a starting point that lets the picture read through the blocks
+    setMany({lowDim:0.1, empty:0.08, minTop:0.15, depth:7, stop:0.12, persist:0.45, stripe:0.1});
+    fitToImage(true);
+  }
+}
+function loadSrc(src, fromUser){
+  const im = new Image();
+  im.onload = () => {
+    const k = Math.min(1, 1024/Math.max(im.naturalWidth, im.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(im.naturalWidth*k)); cv.height = Math.max(1, Math.round(im.naturalHeight*k));
+    cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+    useCanvas(cv, fromUser);
+    if (fromUser) toast('Image loaded');
+  };
+  im.onerror = () => toast('That file could not be read as an image');
+  im.src = src;
+}
+function loadFile(f){
+  if (!f || !f.type.startsWith('image/')) { toast('Choose an image file (JPG, PNG, WebP, GIF)'); return; }
+  const url = URL.createObjectURL(f);
+  loadSrc(url, true);
+}
+function removeImage(){
+  hasImg = false; thumb.style.display = 'none';
+  try { localStorage.removeItem('ember-blocks-img'); } catch(e){}
+  toast('Image removed');
+}
+function fitToImage(quiet){
+  if (!hasImg) { toast('Load an image first'); return; }
+  const m = Math.min(W,H), scrW = (W - 2*panelOffset())/m, scrH = H/m, asp = imgW/imgH;
+  let h = scrH*.86, w = h*asp;
+  if (w > scrW*.9) { w = scrW*.9; h = w/asp; }
+  const span = h/scrH;
+  setMany({ width: +w.toFixed(3), bottomY: +(.5-span/2).toFixed(3), topY: +(.5+span/2).toFixed(3) });
+  if (quiet !== true) toast('Stack fitted to image');
+}
+function paletteFromImage(){
+  if (!hasImg) { toast('Load an image first'); return; }
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
+  const cx = cv.getContext('2d'); cx.drawImage(imgCanvas,0,0,64,64);
+  const d = cx.getImageData(0,0,64,64).data, px = [];
+  for (let i=0;i<d.length;i+=4) px.push([d[i],d[i+1],d[i+2], .2126*d[i]+.7152*d[i+1]+.0722*d[i+2]]);
+  px.sort((a,b) => a[3]-b[3]);
+  const pick = (a,b) => { const s = px.slice(Math.floor(a*px.length), Math.max(Math.floor(a*px.length)+1, Math.floor(b*px.length)));
+    const c = [0,1,2].map(j => Math.round(s.reduce((t,p) => t+p[j],0)/s.length));
+    return '#'+c.map(v => v.toString(16).padStart(2,'0')).join(''); };
+  const got = { bg: pick(0,.04), c0: pick(.12,.3), c1: pick(.45,.6), c2: pick(.7,.82), c3: pick(.93,1) };
+  // keep the background dark so the glow reads
+  const n = parseInt(got.bg.slice(1),16), k = .45;
+  got.bg = '#'+[n>>16&255,n>>8&255,n&255].map(v => Math.round(v*k).toString(16).padStart(2,'0')).join('');
+  setMany(got); toast('Palette taken from image');
+}
+function sampleScene(){
+  const w = 800, h = 1000, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c = cv.getContext('2d');
+  const sky = c.createLinearGradient(0,0,0,h*.62);
+  sky.addColorStop(0,'#140c26'); sky.addColorStop(.45,'#4a1330'); sky.addColorStop(.8,'#c2361c'); sky.addColorStop(1,'#f6a12a');
+  c.fillStyle = sky; c.fillRect(0,0,w,h*.62);
+  const glow = c.createRadialGradient(w*.56,h*.5,0,w*.56,h*.5,w*.45);
+  glow.addColorStop(0,'rgba(255,214,90,.9)'); glow.addColorStop(.25,'rgba(255,140,40,.45)'); glow.addColorStop(1,'rgba(255,80,20,0)');
+  c.fillStyle = glow; c.fillRect(0,0,w,h);
+  c.fillStyle = '#ffe07a'; c.beginPath(); c.arc(w*.56,h*.5,w*.11,0,Math.PI*2); c.fill();
+  const ridge = (base, amp, col, seed) => { c.fillStyle = col; c.beginPath(); c.moveTo(0,h);
+    for (let x=0;x<=w;x+=8){ const y = base - amp*(Math.sin(x*.011+seed)*.5 + Math.sin(x*.027+seed*2)*.3 + Math.sin(x*.063+seed)*.2); c.lineTo(x,y); }
+    c.lineTo(w,h); c.fill(); };
+  ridge(h*.6, h*.09, '#5a1422', 1.3);
+  ridge(h*.64, h*.07, '#2a0a16', 4.1);
+  const sea = c.createLinearGradient(0,h*.66,0,h);
+  sea.addColorStop(0,'#3a0e18'); sea.addColorStop(1,'#0e0814');
+  c.fillStyle = sea; c.fillRect(0,h*.66,w,h*.34);
+  for (let y=h*.67;y<h;y+=6){ const t = (y-h*.67)/(h*.33), half = w*(.05+.12*t)*(.6+.4*Math.sin(y*.3));
+    c.fillStyle = `rgba(255,${150-80*t|0},40,${.75*(1-t)})`; c.fillRect(w*.56-half, y, half*2, 3); }
+  useCanvas(cv, true);
+  toast('Sample scene loaded');
+}
+const fileIn = document.getElementById('file');
+fileIn.onchange = () => { loadFile(fileIn.files[0]); fileIn.value = ''; };
+Object.assign(imageApi, { pick: () => fileIn.click(), sample: sampleScene, fit: fitToImage, palette: paletteFromImage, remove: removeImage });
+const dropEl = document.getElementById('drop');
+addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('on'); });
+addEventListener('dragleave', e => { if (e.target === dropEl) dropEl.classList.remove('on'); });
+addEventListener('drop', e => { e.preventDefault(); dropEl.classList.remove('on'); loadFile(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const it = [...(e.clipboardData?.items||[])].find(i => i.type.startsWith('image/')); if (it) loadFile(it.getAsFile()); });
+
+let savedImg = null;
+try { savedImg = localStorage.getItem('ember-blocks-img'); } catch(e){}
+if (savedImg) loadSrc(savedImg, false); else sampleScene();
+
+
+const hex = h => { const n = parseInt(h.slice(1),16); return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255].map(c => Math.pow(c,2.2)); };
+const lin2srgbBg = h => { const n = parseInt(h.slice(1),16); return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]; };
+// palette colors are mixed in linear light then shown directly; convert back so hex picks look right
+const toDisp = a => a.map(c => Math.pow(c,1/2.2));
+const pc = h => toDisp(hex(h));
+
+let t = 0, last = performance.now(), frame = 0, ping = 0;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduce && !localStorage.getItem('ctl.ember-blocks-panel.reduced')) { panel.set('speed', 0.35); try { localStorage.setItem('ctl.ember-blocks-panel.reduced','1'); } catch(e){} }
+
+// a quick tap on the background toggles the panel
+let down = null;
+canvas.addEventListener('pointerdown', e => down = { x: e.clientX, y: e.clientY, t: performance.now() });
+canvas.addEventListener('pointerup', e => {
+  if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && performance.now() - down.t < 260) panel.toggle();
+  down = null;
+});
+let fpsN = 0, fpsT = 0;
+
+function draw(now){
+  const dt = Math.min(.1,(now-last)/1000); last = now;
+  panel.tick(paused ? 0 : dt);              // drives the LFOs
+  fpsN++; fpsT += dt; if (fpsT > .5){ panel.status(Math.round(fpsN/fpsT) + ' fps'); fpsN = 0; fpsT = 0; }
+  const sdt = paused ? 0 : dt*P.speed;
+  t += sdt;
+  if (P.motion === 2){
+    if (!flow || flowSeed !== P.seed) flowInit(t);
+    flowStep(t, sdt); flowUpload();
+  } else flow = null;
+  frame++;
+
+  // scene with feedback
+  const src = RT[ping], dst = RT[1-ping];
+  gl.bindFramebuffer(gl.FRAMEBUFFER,dst.f); gl.viewport(0,0,SW,SH);
+  gl.useProgram(pScene.p); const u = pScene.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,src.t); gl.uniform1i(u.uPrev,0);
+  gl.uniform2f(u.uRes,SW,SH); gl.uniform1f(u.uTime,t); gl.uniform1f(u.uSeed,P.seed);
+  const f = (n,v) => u[n] && gl.uniform1f(u[n],v);
+  f('uCols',P.cols); f('uWidth',P.width); f('uColSpread',P.colSpread); f('uTopY',P.topY); f('uBottomY',P.bottomY); f('uMinTop',P.minTop);
+  f('uDepth',P.depth); f('uHBias',P.hBias); f('uJitter',P.jitter); f('uStop',P.stop); f('uMinCell',P.minCell*P.scale);
+  f('uMotion',P.motion); f('uDir',P.dir); f('uBlocks',P.blocks); f('uDropInterval',P.dropInterval); f('uFallTime',P.fallTime);
+  f('uArriveEase',P.arriveEase); f('uLeaveEase',P.leaveEase); f('uBounce',P.bounce); f('uHold',P.hold); f('uExitTime',P.exitTime); f('uExitMode',P.exitMode);
+  f('uStagger',P.stagger); f('uMoveFlicker',P.moveFlicker);
+  f('uEmpty',P.empty); f('uStripeNarrow',P.stripeNarrow); f('uStripe',P.stripe); f('uPitch',Math.max(1,P.pitch*P.scale)); f('uBorder',P.border*P.scale); f('uBorderDark',P.borderDark);
+  f('uTexture',P.texture); f('uShade',P.shade); f('uLowDim',P.lowDim);
+  f('uRate',P.rate); f('uLayoutRate',P.layoutRate); f('uDesync',P.desync); f('uGlitch',P.glitch); f('uGlitchShift',P.glitchShift);
+  f('uPersist',P.persist); f('uSmear',P.smear*P.scale); f('uPalBias',P.palBias); f('uBrightVar',P.brightVar);
+  gl.uniform3fv(u.uC0,pc(P.c0)); gl.uniform3fv(u.uC1,pc(P.c1)); gl.uniform3fv(u.uC2,pc(P.c2)); gl.uniform3fv(u.uC3,pc(P.c3));
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,imgTex); gl.uniform1i(u.uImg,1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,flowTex); gl.uniform1i(u.uFlow,2); gl.activeTexture(gl.TEXTURE0);
+  gl.uniform2f(u.uImgSize,imgW,imgH); f('uHasImg',hasImg?1:0); f('uImgMix',P.imgMix); f('uRemap',P.remap);
+  f('uDetail',P.detail); f('uInside',P.inside); f('uMask',P.mask); f('uOffX',panelOffset()/Math.min(W,H));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  ping = 1-ping;
+
+  // stretch, smear, rainbow
+  gl.bindFramebuffer(gl.FRAMEBUFFER,FXT.f); gl.viewport(0,0,SW,SH);
+  gl.useProgram(pFx.p); const x = pFx.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,dst.t); gl.uniform1i(x.uTex,0);
+  gl.uniform2f(x.uSize,SW,SH); gl.uniform1f(x.uTime,t); gl.uniform1f(x.uSeed,P.seed);
+  const fx = (n,v) => x[n] && gl.uniform1f(x[n],v);
+  fx('uStretch',P.stretch); fx('uSlide',P.slide); fx('uSlideMode',P.slideMode); fx('uSlideSpeed',P.slideSpeed); fx('uGrow',P.grow); fx('uGrowSpeed',P.growSpeed); fx('uStretchFade',P.stretchFade); fx('uStretchLen',P.stretchLen); fx('uStretchBand',Math.max(1,P.stretchBand*P.scale)); fx('uStretchRate',P.barRate);
+  fx('uHSmear',P.hSmear*P.scale); fx('uRb',P.rb); fx('uRbTrail',P.rbTrail); fx('uRbFreq',P.rbFreq); fx('uRbDither',P.rbDither); fx('uRbSpeed',P.rbSpeed);
+  gl.uniform1i(x.uRbWhere,P.rbWhere); gl.uniform1i(x.uStretchDir,P.stretchDir);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // bloom: downsample+H blur, then V blur
+  gl.useProgram(pBlur.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,BL[0].f); gl.viewport(0,0,BL[0].w,BL[0].h);
+  gl.bindTexture(gl.TEXTURE_2D,FXT.t); gl.uniform1i(pBlur.u.uTex,0);
+  gl.uniform2f(pBlur.u.uDir,P.bloomRadius/BL[0].w,0); gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,BL[1].f);
+  gl.bindTexture(gl.TEXTURE_2D,BL[0].t);
+  gl.uniform2f(pBlur.u.uDir,0,P.bloomRadius/BL[0].h); gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // composite
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,W,H);
+  gl.useProgram(pComp.p); const c = pComp.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,FXT.t); gl.uniform1i(c.uScene,0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,BL[1].t); gl.uniform1i(c.uBloom,1);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform3fv(c.uBg,lin2srgbBg(P.bg)); gl.uniform1f(c.uBloomAmt,P.bloom); gl.uniform1f(c.uGrain,P.grain);
+  gl.uniform1f(c.uVig,P.vignette); gl.uniform1f(c.uExposure,P.exposure); gl.uniform1f(c.uFrame,frame%997);
+  gl.uniform2f(c.uRes,W,H);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
