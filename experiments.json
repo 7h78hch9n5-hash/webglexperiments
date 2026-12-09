@@ -9,12 +9,17 @@
       "generative",
       "sound"
     ],
-    "description": "A jagged vein network in a warm, swirling fog that charges and strikes: a blue leader runs up the trunk, everything flashes white-hot, then cools back to dark veins. On the beat, at random, or on sound hits.",
+    "description": "A fractal cloud whose dark cracks charge and strike: a blue leader runs up a channel, the cracks flash white-hot from below, then the fog glows orange and the veins go dark again. On the beat, at random, or on sound hits.",
     "versions": [
       {
         "v": 1,
         "date": "2026-12-09",
         "note": "First version"
+      },
+      {
+        "v": 2,
+        "date": "2026-12-09",
+        "note": "Rebuilt as one fractal shader: the cracks between clouds are the veins, dark between strikes, lit by the leader and the flash"
       }
     ]
   },
