@@ -414,6 +414,13 @@ The README explains the project for humans; this file is the working context.
   so 0 Highlighted never gets a block. Words › Outlined (outl share by hr(…,13), ol_w px): strokeText instead of fillText, every look.
   Highlight blocks: side pad ≤ 45% of the word gap, height ≤ the line (never overlap).
   Fonts are system fonts. chain + grid + chainQuiet.
+  Reacts to sound (2026-12-09, Words tab group, keys rs_, all LIVE: no rebuild): each part listens to a band (kick/snare/hat/loud =
+  snd-* hits and C.sound.level bass/mid/high/level). Highlights rs_hl (hits: a share lights per hit, it.lt, fades rs_hlfade; or with the
+  level by rank hr(…,17)); which: marked (it.fill, caps fills, bands page.blt) or any word (mark colour by hr(…,21)); unlit blocks hidden.
+  Spacing rs_lead / rs_wide spread positions from the page middle × the band's envelope (SND.env, settles rs_spset; network follows).
+  Size pulse rs_size × SND.pz on rs_szshare of the words (new set per hit). Switches: rs_ol outline flips per hit, rs_inv flash/toggle
+  swaps bg/ink. Hits reach the engine through eng.hit(ev, sg): Word Field wraps panel.trigger, the Type layer too (glitch template).
+  Checked with a made-up beat file in Chrome (Word Field and the Type layer on Plasma Drift); not in an MP4 render, not Safari.
   Since 2026-12-09 the engine is the kit's: kit/words.js (Confluence.words: tabs(H), engine({canvas, get, set, beats, inset, onLook, clear}),
   prefixRows, LOOKS, PALS, only), built into confluence.js before glitch.js. Word Field's page only holds its presets, bar and loop.
   v1/v2 keep their own inline engine. Edit the looks in kit/words.js.

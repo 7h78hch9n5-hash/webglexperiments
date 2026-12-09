@@ -95,6 +95,41 @@
       ].concat(size) },
     ].concat(groups) };
   }
+  /* 2026-12-09 Reacts to sound: what the page does with the sound while it stands (nothing is laid out again). Each part listens
+     to one band: Bass (the bass hits, the bass level), Snare (snare hits, the middle), Hi-hat (hi-hats, the highs) or Loud (loud
+     moments, the overall level). The sound is the page's Sound tab file, or a project's song. */
+  const BAND = [['kick', 'Bass'], ['snare', 'Snare'], ['hat', 'Hi-hat'], ['loud', 'Loud']];
+  const secs = (v) => (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s');
+  const plus = (v) => (v ? '+' + Math.round(v * 100) + '%' : 'off');
+  const band = (k, when) => ({ k, label: 'Listens to', options: BAND, value: 'kick', seg: true, lfo: false, when });
+  function soundRows() {
+    return [
+      { type: 'note', text: 'The page moves with the sound playing: a file in the Sound tab, or a project\u2019s song. With no sound, nothing here does anything (and highlights from sound stay hidden).' },
+      { type: 'sub', text: 'Highlights' },
+      amt('rs_hl', 'Highlights from sound', 0, 'Highlight blocks show only when the sound says so. On hits: this share of the words lights up on each hit (more on a stronger hit) and fades. With the level: the louder, the more are lit.'),
+      band('rs_hlband', (v) => v.rs_hl > 0),
+      { k: 'rs_hlhow', label: 'Lit by', options: [['hits', 'Hits'], ['level', 'The level']], value: 'hits', seg: true, lfo: false, when: (v) => v.rs_hl > 0 },
+      { k: 'rs_hlwho', label: 'Which words', options: [['marked', 'Highlighted ones'], ['any', 'Any word']], value: 'marked', seg: true, lfo: false, when: (v) => v.rs_hl > 0,
+        tip: 'Highlighted ones: only the words the look gives a block (its Highlighted share; Spaced capitals: filled letters and colour bands). Any word: every word can light up, on a mark colour.' },
+      { k: 'rs_hlpick', label: 'Each hit', options: [['new', 'New words'], ['same', 'The same words']], value: 'new', seg: true, lfo: false, when: (v) => v.rs_hl > 0 && v.rs_hlhow === 'hits' },
+      { k: 'rs_hlfade', label: 'Fades over', min: .05, max: 3, step: .01, value: .45, format: secs, when: (v) => v.rs_hl > 0 && v.rs_hlhow === 'hits' },
+      { type: 'sub', text: 'Spacing' },
+      { k: 'rs_lead', label: 'Line spacing', min: 0, max: 1.5, step: .01, value: 0, format: plus, tip: 'Rows spread apart from the middle of the page as the sound gets louder, and close in again. The words don\u2019t reflow.' },
+      { k: 'rs_wide', label: 'Spacing across', min: 0, max: 1.5, step: .01, value: 0, format: plus, tip: 'Words (Spaced capitals: letters) spread sideways from the middle as the sound gets louder.' },
+      band('rs_spband', (v) => v.rs_lead > 0 || v.rs_wide > 0),
+      { k: 'rs_spset', label: 'Settles over', min: .03, max: 2, step: .01, value: .25, format: secs, when: (v) => v.rs_lead > 0 || v.rs_wide > 0, tip: 'How slowly the spacing comes back when the sound drops.' },
+      { type: 'sub', text: 'Size' },
+      { k: 'rs_size', label: 'Size pulse', min: 0, max: 1, step: .01, value: 0, format: plus, tip: 'On each hit words grow by up to this much (less on a softer hit), then settle back.' },
+      amt('rs_szshare', 'Words that pulse', 1, 'The share of words that grow on a hit: a new set each hit.'),
+      band('rs_szband', (v) => v.rs_size > 0),
+      { k: 'rs_szfade', label: 'Settles over', min: .05, max: 2, step: .01, value: .3, format: secs, when: (v) => v.rs_size > 0 },
+      { type: 'sub', text: 'Switches' },
+      amt('rs_ol', 'Outline flips', 0, 'On each hit this share of the words flips between filled and outlined (a new set each hit), until the next hit.'),
+      { k: 'rs_inv', label: 'Colours on a hit', options: [['off', 'Stay'], ['flash', 'Flash swapped'], ['toggle', 'Swap each hit']], value: 'off', seg: true, lfo: false, tip: 'Background and ink change places: for a moment on each hit, or back and forth hit by hit.' },
+      band('rs_swband', (v) => v.rs_ol > 0 || v.rs_inv !== 'off'),
+      { k: 'rs_invhold', label: 'Flash lasts', min: .03, max: 1, step: .01, value: .12, format: secs, when: { rs_inv: 'flash' } },
+    ];
+  }
   function tabs(H) {
     return [
       { id: 'words', name: 'Words', groups: [
@@ -115,6 +150,7 @@
           amt('brk_letters', 'Letters broken', .3, 'In a broken word, the share of its letters that change.'),
           { k: 'brk_how', label: 'Letters become', options: [['gap', 'Gaps'], ['sign', 'Signs'], ['case', 'Case flips'], ['mix', 'Mixed']], value: 'mix', seg: true, tip: 'Mixed: half gaps, some signs, a few flipped between upper and lower case.' },
         ] },
+        { name: 'Reacts to sound', rows: soundRows() },
       ] },
       { id: 'looks', name: 'Looks', groups: [
         { name: 'Looks', open: true, flat: true, rows: [
@@ -446,7 +482,7 @@
     // a setting changed: the page on show is laid out again from its seed (same words, same places), so the change is all you see.
     // How words appear / Spread over / Typing speed play the page's way in again. Travel and network settings work live.
     const WORDKEYS = ['src', 'mine', 'frag', 'case', 'font', 'size', 'brk_words', 'brk_letters', 'brk_how', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'palmode', 'inv', 'invmode', 'base', 'swapc'], REPLAY = ['appear', 'stag', 'tspeed'];
-    const LIVE = /^(sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|(sc|bg|cp)_net.*|outl|ol_w|cp_step|cp_live|cp_flick|cp_mjump)$/;
+    const LIVE = /^(rs_.*|sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|(sc|bg|cp)_net.*|outl|ol_w|cp_step|cp_live|cp_flick|cp_mjump)$/;
     let redo = 0;
     function changed(k) {
       if (!api.ready || !page || LIVE.test(k)) return;
@@ -534,13 +570,14 @@
     }
     // a look's Network: joined words linked to their nearest joined words (Scatter: other columns, Big lines: other lines, Spaced capitals: other rows)
     const NET = { scatter: 'sc', big: 'bg', caps: 'cp' };
-    function drawNet(age, mode, flickT) {
+    function drawNet(age, mode, flickT, P, xf) {
       const pre = NET[page.id], amt = pre && V[pre + '_net'];
       if (!(amt > 0)) return;
-      const P = page.P, pts = [], g = (k) => V[pre + '_net' + k];
+      const pts = [], g = (k) => V[pre + '_net' + k];
       for (const it of page.its) {
         if ((it.cap && !it.t) || hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
-        const [x, y] = posOf(it);
+        let [x, y] = posOf(it);
+        if (xf) [x, y] = xf(x, y, it.w, it.h);
         if (y < -it.h || y > canvas.height || x > canvas.width + it.w || x + it.w < -it.w) continue;
         if (it.cap) pts.push([x + it.w / 2, y + it.h / 2, it.r]);          // a letter: its cell's middle (lines run under the letters)
         else pts.push([x - it.fs * (it.weight ? 0.14 : 0.3), y + it.h / 2, it.lane]);   // a word: just before it
@@ -582,51 +619,117 @@
       }
     }
     function draw(b) {
-      const W = canvas.width, H = canvas.height, P = page.P, age = b - page.t0, mode = page.appear, now = performance.now();
+      const W = canvas.width, H = canvas.height, P0 = page.P, age = b - page.t0, mode = page.appear, now = performance.now();
+      // Reacts to sound, for this frame: colours swapped, spacing spread, the size pulse, outline flips, highlights lit
+      const inv = V.rs_inv === 'toggle' ? SND.inv : V.rs_inv === 'flash' && SND.t - SND.invT < V.rs_invhold;
+      const sw = (c) => (c === P0.bg ? P0.ink : c === P0.ink ? P0.bg : c);
+      const P = inv ? Object.assign({}, P0, { bg: P0.ink, ink: P0.bg }) : P0;
+      const ky = V.rs_lead * SND.env[V.rs_spband], kx = V.rs_wide * SND.env[V.rs_spband], cx = (W - o.inset() * dpr) / 2, cy = H / 2;
+      const spread = ky > 1e-3 || kx > 1e-3;
+      const at = (x, y, w, h) => [cx + (x + w / 2 - cx) * (1 + kx) - w / 2, cy + (y + h / 2 - cy) * (1 + ky) - h / 2];
+      const pulse = V.rs_size > 0 && SND.pz > 0.004 ? V.rs_size * SND.pz : 0;
+      const HL = V.rs_hl > 0;
+      const mk = (i) => P.m[Math.floor(hr(page.seed, i, 21) * P.m.length)];
       if (o.clear && o.clear()) ctx.clearRect(0, 0, W, H); else { ctx.fillStyle = P.bg; ctx.fillRect(0, 0, W, H); }   // a layer over a picture: no background
       ctx.textBaseline = 'middle';
       const flickT = Math.floor(now / 45);
       if (page.bands) {          // Spaced capitals' colour bands, under the letters
         const ch = page.its.ch, bh = Math.min(ch, page.its.capH);
-        page.bands.forEach((c, r) => { if (c) { ctx.fillStyle = c; ctx.fillRect(0, r * ch + (ch - bh) / 2, W, bh); } });
+        page.bands.forEach((c, r) => {
+          const a = HL ? litA(page.blt && page.blt[r], r, 18) : 1;
+          if (c && a > 0) { ctx.globalAlpha = a; ctx.fillStyle = inv ? sw(c) : c; const yy = spread ? at(0, r * ch, W, ch)[1] : r * ch; ctx.fillRect(0, yy + (ch - bh) / 2, W, bh); ctx.globalAlpha = 1; }
+        });
       }
-      drawNet(age, mode, flickT);
+      drawNet(age, mode, flickT, P, spread ? at : null);
       let font = '';
-      for (const it of page.its) {
+      for (let i = 0; i < page.its.length; i++) {
+        const it = page.its[i];
         let t = shown(it, age, mode, flickT);
         if (t == null) continue;
         if (it.fl != null) {     // a new capital flickering in: off, on (, off, on)
           const k = Math.floor((now - it.fl) / 55);
           if (k >= it.fln * 2) it.fl = null; else if (k % 2 === 0) t = '';
         }
-        const [x, y] = posOf(it);
+        let [x, y] = posOf(it);
+        if (spread) [x, y] = at(x, y, it.w, it.h);
         if (y > H || y + it.h < 0 || x > W || x + it.w < -it.fs) continue;
+        // highlights from sound: its block only while lit (fading); a word whose ink was the block's turns plain ink when unlit
+        let fill = it.fill, ia = 1;
+        if (HL) {
+          ia = hlCand(it) ? litA(it.lt, i, 17) : 0;
+          if (!fill && ia > 0) fill = mk(i);
+          if (ia <= 0) fill = null;
+          if (!fill && !t && !it.cap) continue;
+        }
+        const sc = pulse && hr(page.seed, i, 31 + SND.pzN % 64) < V.rs_szshare ? 1 + pulse : 1;
+        if (sc !== 1) { ctx.save(); const mx = x + it.w / 2, my = y + it.h / 2; ctx.translate(mx, my); ctx.scale(sc, sc); ctx.translate(-mx, -my); }
         const f = (it.weight || '') + ' ' + Math.round(it.fs) + 'px ' + it.fam;
         if (f !== font) { ctx.font = f; font = f; }
         const pad = it.pad != null ? it.pad : it.fs * 0.12;
-        let ink = it.ink, box = it.box;
+        let ink = inv ? sw(it.ink) : it.ink, box = it.box;
+        if (HL && it.fill && ia < 0.5 && it.ink === P0.bg) ink = P.ink;      // its block is gone: plain ink
         if (it.cap) {            // capitals take their colours from their row's band
-          const bc = page.bands[it.r];
-          ink = it.fill ? P.bg : bc && it.binv ? P.bg : P.ink;
+          const bc = page.bands[it.r] && (!HL || litA(page.blt && page.blt[it.r], it.r, 18) > 0.5);
+          ink = fill && ia >= 0.5 ? P.bg : bc && it.binv ? P.bg : P.ink;
           box = it.box ? (bc ? P.bg : P.ink) : null;
         }
-        if (it.fill) {
-          ctx.fillStyle = it.fill;
-          if (it.fr) ctx.fillRect(it.fr[0], it.fr[1], it.fr[2], it.fr[3]);
+        if (fill) {
+          ctx.fillStyle = inv ? sw(fill) : fill;
+          if (ia < 1) ctx.globalAlpha = ia;
+          if (it.fr) { const fx = spread ? at(it.fr[0], it.fr[1], it.fr[2], it.fr[3]) : it.fr; ctx.fillRect(fx[0], fx[1], it.fr[2], it.fr[3]); }
           else if (it.cap) ctx.fillRect(x, y + it.h * 0.06, it.w, it.h * 0.88);
           else { const fh = Math.min(it.fpx || it.h * 0.9, it.h);   // never taller than its line, so blocks don't overlap the next one
             ctx.fillRect(x - pad, y + (it.h - fh) / 2, it.w + pad * 2, fh); }
+          ctx.globalAlpha = 1;
         }
         if (box) { ctx.strokeStyle = box; ctx.lineWidth = Math.max(1, it.fs * 0.05); ctx.strokeRect(x + 1, y + it.h * 0.08, it.w - 2, it.h * 0.84); }
         if (t) {
-          const ol = V.outl > 0 && hr(page.seed, Math.floor(it.seed * 1e6), 13) < V.outl;   // Words › Outlined: the same words stay outlined
+          let ol = V.outl > 0 && hr(page.seed, Math.floor(it.seed * 1e6), 13) < V.outl;   // Words › Outlined: the same words stay outlined
+          if (V.rs_ol > 0 && SND.olN && hr(page.seed, i, 40 + SND.olN % 64) < V.rs_ol * SND.olS) ol = !ol;   // flipped by the last hit
           const put = ol ? (s, a, b2) => ctx.strokeText(s, a, b2) : (s, a, b2) => ctx.fillText(s, a, b2);
           if (ol) { ctx.strokeStyle = ink; ctx.lineWidth = V.ol_w * dpr; ctx.lineJoin = 'round'; } else ctx.fillStyle = ink;
           if (it.center) { ctx.textAlign = 'center'; put(t, x + it.w / 2, y + it.h / 2); ctx.textAlign = 'left'; }
           else if (it.wfit) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, it.w, it.h); ctx.clip(); put(t, x + pad, y + it.h / 2); ctx.restore(); }
           else put(t, x, y + it.h / 2);
         }
+        if (sc !== 1) ctx.restore();
       }
+    }
+
+    // ---------------------------------------------------------------- Reacts to sound
+    const LV = { kick: 'bass', snare: 'mid', hat: 'high', loud: 'level' }, EVB = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' };
+    const SND = { q: [], env: { kick: 0, snare: 0, hat: 0, loud: 0 }, pz: 0, pzN: 0, olN: 0, olS: 0, inv: false, invT: -9, t: 0 };
+    const level = (b) => { const s = o.sound ? o.sound() : C.sound; try { return s && s.level ? +s.level(LV[b]) || 0 : 0; } catch (e) { return 0; } };
+    function hit(ev, sg) { const b = EVB[ev]; if (b && SND.q.length < 64) SND.q.push([b, sg == null ? 1 : +sg]); }   // (a layer not drawn for a while keeps only a few)
+    function soundStep(dt) {
+      SND.t += dt;
+      for (const b in SND.env) {           // each band's level, rising at once and settling over Settles over
+        const L = level(b), e = SND.env[b];
+        SND.env[b] = L > e ? e + (L - e) * (1 - Math.exp(-dt / 0.03)) : e + (L - e) * (1 - Math.exp(-dt / Math.max(0.03, V.rs_spset)));
+      }
+      SND.pz *= Math.exp(-dt / Math.max(0.03, V.rs_szfade) * 2.3);
+      const q = SND.q.splice(0);
+      if (!page) return;
+      for (const [b, sg] of q) {
+        if (V.rs_hl > 0 && V.rs_hlhow === 'hits' && b === V.rs_hlband) lightUp(sg);
+        if (V.rs_size > 0 && b === V.rs_szband) { SND.pz = Math.max(SND.pz, sg); SND.pzN++; }
+        if (b === V.rs_swband) {
+          if (V.rs_ol > 0) { SND.olN++; SND.olS = sg; }
+          if (V.rs_inv === 'toggle') SND.inv = !SND.inv; else if (V.rs_inv === 'flash') SND.invT = SND.t;
+        }
+      }
+    }
+    const hlCand = (it) => !!(it.fill || (V.rs_hlwho === 'any' && (it.t || it.fr)));
+    function lightUp(sg) {                 // a hit: a share of the candidates lights (and the rows of Spaced capitals' bands)
+      const share = V.rs_hl * sg, same = V.rs_hlpick === 'same';
+      page.its.forEach((it, i) => { if (hlCand(it) && (same ? hr(page.seed, i, 17) : R()) < share) it.lt = SND.t; });
+      if (page.bands) { page.blt = page.blt || []; page.bands.forEach((c, r) => { if ((same ? hr(page.seed, r, 18) : R()) < share) page.blt[r] = SND.t; }); }
+    }
+    function litA(lt, i, k) {              // how lit (0..1): by its last hit, or by the level
+      if (V.rs_hlhow === 'level') { const sh = V.rs_hl * Math.min(1, SND.env[V.rs_hlband] * 1.15); return Math.max(0, Math.min(1, (sh - hr(page.seed, i, k)) * 25)); }
+      if (lt == null) return 0;
+      const a = SND.t - lt, f = Math.max(0.05, V.rs_hlfade);
+      return a < f * 0.25 ? 1 : Math.max(0, 1 - (a - f * 0.25) / (f * 0.75));
     }
 
     // one frame: the clock (a new look every N beats, some skipped, some half way), churn, Spaced capitals' changes, travel, then draw
@@ -651,13 +754,14 @@
         capAt = cs;
         travel(dt);
       }
+      soundStep(paused ? 0 : dt);
       if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0, page.n); redo = 0; }
       if (page) draw(paused ? page.t0 + 99 : b);
       else if (o.clear && o.clear()) ctx.clearRect(0, 0, canvas.width, canvas.height);
       else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, canvas.width, canvas.height); }
     }
     const api = {
-      ready: false, step, cut, changed, playing, showLook, lookSwitched, allLooks, soloChanged,
+      ready: false, step, cut, changed, hit, playing, showLook, lookSwitched, allLooks, soloChanged,
       get page() { return page; },
       dpr(d) { if (d !== dpr) { dpr = d; if (page) redo = Math.max(redo, 1); } },
       resized() { if (page) redo = Math.max(redo, 1); },

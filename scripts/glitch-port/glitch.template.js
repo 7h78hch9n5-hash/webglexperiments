@@ -1691,6 +1691,7 @@
       btn.addEventListener('pointerdown', (e) => { if (e.button) return; cvHeld[id] = true; press('cv' + id, id, 'hand'); });
       ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => btn.addEventListener(t, () => lift('cv' + id, 'hand'))); });
     if (CHAIN) { const tr = panel.trigger; panel.trigger = function (ev, sg) { hitEv(ev, sg); return tr.apply(this, arguments); }; }   // the panel's events are hits too
+    { const tr = panel.trigger; panel.trigger = function (ev, sg) { if (TY.eng && /^snd-/.test(ev)) TY.eng.hit(ev, sg); return tr.apply(this, arguments); }; }   // [gallery] Type: Reacts to sound hears the sound's hits
     if (!(RND && RND.rendering)) { const st = D.createElement('style'); st.textContent = CSS; D.head.appendChild(st); }
     const tick = panel.tick;
     panel.tick = function () { ticked = true; return tick.apply(panel, arguments); };
