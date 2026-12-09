@@ -1,5 +1,24 @@
 [
   {
+    "slug": "charge",
+    "title": "Charge",
+    "date": "2026-12-08",
+    "tags": [
+      "webgl",
+      "light",
+      "generative",
+      "sound"
+    ],
+    "description": "A jagged vein network in a warm, swirling fog that charges and strikes: a blue leader runs up the trunk, everything flashes white-hot, then cools back to dark veins. On the beat, at random, or on sound hits.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "word-field",
     "title": "Word Field",
     "date": "2026-12-08",

@@ -417,6 +417,15 @@ The README explains the project for humans; this file is the working context.
   Since 2026-12-09 the engine is the kit's: kit/words.js (Confluence.words: tabs(H), engine({canvas, get, set, beats, inset, onLook, clear}),
   prefixRows, LOOKS, PALS, only), built into confluence.js before glitch.js. Word Field's page only holds its presets, bar and loop.
   v1/v2 keep their own inline engine. Edit the looks in kit/words.js.
+- `experiments/charge/` (2026-12-08, branch `charge`, from the owner's screen recording of veins of light strobing in a warm fog): WebGL2.
+  The vein network is grown on the CPU per seed (grow(): a grid of cells with random resistance, fine grain × broad channels, cheaper round
+  the swirl; Dijkstra from the root(s) on the bottom row gives a tree; a vein's width = log of how many cells its path serves; cells nudged
+  off the grid so veins zigzag) and drawn into a 2D canvas → texture: r/g arrival (path length from the root, 16 bit), b thickness, a line;
+  mipmapped for glow and bloom. Shader: fog (fbm, swirl warp uVPos/uVSize/uVTwist/uVTurn), faint cell crackle, a strike envelope per strike
+  (S[0], S[1]: leader along the thick channels (lwidth), flash running out by arrival (spreadt), afterglow lights the fog while veins go dark).
+  Strikes: mode beat/random/hand, every, irreg, renew; events strike/flash; reactions strike/flash/network; bar pads Strike S, Flash F,
+  New network N. chain + grid + chainQuiet. Earlier growth tries (random walks, space colonisation) looked like fans; the cheapest-path tree
+  is what reads as a discharge.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
