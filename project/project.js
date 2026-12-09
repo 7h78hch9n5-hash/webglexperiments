@@ -807,7 +807,7 @@
     drawLeft();
     if (C.sound) C.sound.onseek = (t) => { if (!playing) { showAt(t / spb()); drawHead(); } };   // the song's scrub bar moves the playhead too
     const tr = LP.trigger;                       // the song's hits reach every experiment
-    LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) { INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); if (playing) evFire(ev, sg); } return r; };
+    LP.trigger = function (ev, sg) { const r = tr.apply(this, arguments); if (/^snd-/.test(ev)) { INST.forEach((x) => { const p = x.ready && panelOf(x); if (p) { try { p.trigger(ev, sg); } catch (e) {} } }); if (playing || RND) evFire(ev, sg); } return r; };
   }
   function leftW() {
     if (!LPEL || innerWidth < 820) return 0;
@@ -1361,11 +1361,35 @@
   let stopR = false;
   function rshow(t, frac) { $('rmsg').textContent = t; if (frac != null) $('rbar').style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(1) + '%'; }
   function endRender(msg) {
+    { const S_ = song(); if (S_ && S_.replayEnd) S_.replayEnd(); }   // the song listens live again
     RND = null; $('rendering').hidden = true;
     INST.forEach((x) => kill(x)); INST.clear(); front(null); setUI(null); shown = null; pend = null; M = null; GL = null;
     showAt(0); drawAll(); if (msg) say(msg);
   }
   $('rstop').addEventListener('click', () => { stopR = true; });
+  // the song's sound for the video file (as kit/render.js does for an experiment): AAC, else Opus; from the timeline's start, as long as the video
+  async function soundCodecP(sr, chs) {
+    if (!window.AudioEncoder) return null;
+    for (const t of [{ codec: 'mp4a.40.2', mux: 'aac', bitrate: 256000 }, { codec: 'opus', mux: 'opus', bitrate: 192000 }]) {
+      const c = { codec: t.codec, sampleRate: sr, numberOfChannels: chs, bitrate: t.bitrate };
+      try { const r = await AudioEncoder.isConfigSupported(c); if (r.supported) return { enc: c, mux: t.mux }; } catch (e) {}
+    }
+    return null;
+  }
+  async function soundEncodeP(muxer, cfg, buf, dur) {
+    let err = null; const ae = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (e) => { err = e; } });
+    ae.configure(cfg.enc);
+    const sr = buf.sampleRate, chs = cfg.enc.numberOfChannels, n = Math.min(buf.length, Math.round(dur * sr)), F = Math.round(sr * 0.01);
+    const data = []; for (let c = 0; c < chs; c++) data.push(buf.getChannelData(Math.min(c, buf.numberOfChannels - 1)));
+    for (let a = 0; a < n; a += 4096) {
+      const len = Math.min(4096, n - a), planar = new Float32Array(len * chs);
+      for (let c = 0; c < chs; c++) { planar.set(data[c].subarray(a, a + len), c * len); if (a + len >= n) for (let j = 0; j < len; j++) planar[c * len + j] *= Math.min(1, (n - a - j) / F); }   // a short fade at the end
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: len, numberOfChannels: chs, timestamp: Math.round(a * 1e6 / sr), data: planar });
+      ae.encode(ad); ad.close(); if (err) throw err;
+      while (ae.encodeQueueSize > 20) await nap(2);
+    }
+    await ae.flush(); ae.close(); if (err) throw err;
+  }
   async function renderProject(o) {
     keep(); save(true); if (playing) { playing = false; drawTop(); }
     const [W_, H_] = vidSize(o), fps = +o.fps || 30;
@@ -1382,7 +1406,17 @@
     for (const t of tries) { const probe = { codec: t.codec, width: W_, height: H_, bitrate, framerate: fps, latencyMode: 'quality' }; if (t.mux === 'avc') probe.avc = { format: 'avc' };
       try { const sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) { cfg = { enc: probe, mux: t.mux }; break; } } catch (e) {} }
     if (!cfg) throw new Error('this browser cannot encode a ' + W_ + ' × ' + H_ + ' video');
-    const muxer = new Mp4Muxer.Muxer({ target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: cfg.mux, width: W_, height: H_, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+    // 2026-12-09 the song: heard offline first (levels and hits a frame, by the song player's own listening), then its sound into the file
+    const S_ = song(), dur = total() * spb();
+    let SA = null, acfg = null;
+    if (S_ && S_.analyse && S_.has && S_.has()) {
+      rshow('Listening to the song…', 0);
+      try { SA = await S_.analyse(fps, dur); } catch (e) { console.error(e); SA = null; }
+      if (SA && SA.buffer) acfg = await soundCodecP(SA.buffer.sampleRate, Math.min(2, SA.buffer.numberOfChannels));
+    }
+    const mx = { target: new Mp4Muxer.ArrayBufferTarget(), video: { codec: cfg.mux, width: W_, height: H_, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' };
+    if (acfg) mx.audio = { codec: acfg.mux, sampleRate: acfg.enc.sampleRate, numberOfChannels: acfg.enc.numberOfChannels };
+    const muxer = new Mp4Muxer.Muxer(mx);
     let encErr = null;
     const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { encErr = e; } });
     enc.configure(cfg.enc);
@@ -1407,6 +1441,7 @@
         rshow('Loading ' + (shown ? expTitle(shown.slug) : '') + '…', f / N);
         await nap(30);
       }
+      if (SA) S_.replay(SA.frames[f]);                  // the song's levels and hits at this frame, to every copy (and the project's Events)
       for (const x of INST.values()) { const d = x.ready && driveOf(x); if (!d) continue; if (d.started()) await d.step(dt); else d.idle(dt); }
       comp.draw(layersOf(FRONT), W_, H_);
       const frame = new VideoFrame(out, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
@@ -1420,6 +1455,7 @@
     }
     rshow('Finishing the file…', 1);
     await enc.flush(); if (encErr) throw encErr;
+    if (acfg) await soundEncodeP(muxer, acfg, SA.buffer, dur);
     muxer.finalize();
     const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' }), name = P.name.replace(/[^\w\- ]+/g, '').trim() + ' ' + W_ + 'x' + H_ + '.mp4';
     window.__lastRender = { size: blob.size, frames: N, w: W_, h: H_ };

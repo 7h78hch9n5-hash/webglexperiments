@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build abaf392350). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 2d9c1bdc2c). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -9375,7 +9375,7 @@ window.Confluence = { createPanel: window.createPanel };
     lv: { bass: 0, mid: 0, high: 0, level: 0 }, hit: { kick: 0, snare: 0, hat: 0, loud: 0 },
     peak: {}, top: {}, pend: {}, prev: {}, arm: {}, hv: { kick: 0, snare: 0, hat: 0 }, str: {}, solo: '', dragSolo: '', slow: 0, last: {}, count: {}, ui: null, replay: false, blocked: false, wave: null,
   };
-  const playing = () => !!(S.el && !S.el.paused && !S.el.ended);
+  const playing = () => !!S.off || !!(S.el && !S.el.paused && !S.el.ended);   // S.off: an offline pass (analyse) is listening
   let panel = null, P = null, isPaused = () => false;
 
   function ensureCtx() {
@@ -9604,8 +9604,44 @@ window.Confluence = { createPanel: window.createPanel };
     sg = sg == null ? 1 : Math.round(sg * 100) / 100;
     S.last[h] = t == null ? now() : t; S.hit[h] = Math.max(0.25, sg); S.count[h] = (S.count[h] || 0) + 1; S.str[h] = sg;
     const ev = h === 'kick' ? 'snd-kick' : h === 'snare' ? 'snd-snare' : h === 'hat' ? 'snd-hat' : 'snd-loud';
+    if (S.cap) { S.cap.push([ev, sg]); return; }        // analyse(): kept for the render, not fired now
     if (C.render && C.render.recording) C.render.note('snd-hit', sg < 1 ? [ev, sg] : ev);
     try { panel.trigger(ev, sg); } catch (e) {}
+  }
+
+  /* [project] 2026-12-09 a render of the project: the song heard offline, frame by frame, by the same listening as live (the same
+     filters, levels and hit rules: listen()), so the video's picture reacts as it does while playing. An OfflineAudioContext with a
+     copy of the live graph is paused at each frame's time; the listening state is swapped in for that moment and out again.
+     Returns [{ lv: [bass, mid, high, level], h: [[event, strength]] }] a frame, or null without a song */
+  async function analyse(fps, dur) {
+    const buf = await storedBuffer(); if (!buf) return null;
+    const OC = W.OfflineAudioContext || W.webkitOfflineAudioContext; if (!OC) return null;
+    const sr = buf.sampleRate, n = Math.max(128, Math.min(buf.length, Math.ceil(dur * sr))), oc = new OC(1, n, sr);
+    const sink = oc.createGain(); sink.gain.value = 0; sink.connect(oc.destination);
+    const an = oc.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.35; an.minDecibels = -100; an.maxDecibels = -10; an.connect(sink);
+    const hb = {};
+    HB.forEach(([h]) => { const flt = oc.createBiquadFilter(), lp = oc.createBiquadFilter(); flt.type = 'highpass'; lp.type = 'lowpass'; flt.Q.value = lp.Q.value = 0.7;
+      const a = oc.createAnalyser(); a.fftSize = 8192; flt.connect(lp); lp.connect(a); a.connect(sink); hb[h] = { flt, lp, an: a, out: sink, buf: new Float32Array(a.fftSize), lo: 0, hi: 0 }; });
+    const src = oc.createBufferSource(); src.buffer = buf; src.connect(an); Object.values(hb).forEach((b) => src.connect(b.flt)); src.start(0);
+    const KEYS = ['lv', 'peak', 'top', 'pend', 'prev', 'arm', 'last', 'at', 'hc', 'slow', 'hit', 'count', 'str', 'hv', 'ctx', 'an', 'buf', 'hb'];
+    const O = { lv: { bass: 0, mid: 0, high: 0, level: 0 }, peak: {}, top: {}, pend: {}, prev: {}, arm: {}, last: {}, at: -1, hc: 0, slow: 0, hit: {}, count: {}, str: {}, hv: { kick: 0, snare: 0, hat: 0 },
+      ctx: oc, an, buf: new Float32Array(an.frequencyBinCount), hb };
+    let oclock = 0;
+    const swap = () => { KEYS.forEach((k) => { const v = S[k]; S[k] = O[k]; O[k] = v; }); const c = clock; clock = oclock; oclock = c; };
+    const frames = Math.floor((n / sr) * fps), out = [];
+    for (let f = 0; f < frames; f++) {
+      const t = (f + 1) / fps;
+      if (t * sr >= n - 128) break;
+      oc.suspend(t).then(() => {
+        const rp = S.replay; swap(); S.off = true; S.replay = false; S.cap = [];
+        try { clock += 1 / fps; listen(1 / fps); out[f] = { lv: [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level], h: S.cap }; }
+        finally { S.cap = null; S.off = false; S.replay = rp; swap(); }
+        oc.resume();
+      });
+    }
+    await oc.startRendering();
+    for (let f = 0; f < Math.ceil(dur * fps); f++) if (!out[f]) out[f] = { lv: [0, 0, 0, 0], h: [] };
+    return { frames: out, buffer: buf };
   }
 
   /* ------------------------------------------------ the panel */
@@ -9880,7 +9916,9 @@ window.Confluence = { createPanel: window.createPanel };
       },
       onseek: null,                                      // [project] the host sets it: the scrub bar moves the timeline (seconds)
       time: () => (S.el ? S.el.currentTime : 0), duration: () => (S.el && isFinite(S.el.duration) ? S.el.duration : 0), has: () => !!S.el,
-      wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer };
+      wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer,
+      analyse, replay(fr) { S.replay = true; if (!fr) return; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = fr.lv; (fr.h || []).forEach(([ev, sg]) => { const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} }); },
+      replayEnd() { S.replay = false; } };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
     if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });

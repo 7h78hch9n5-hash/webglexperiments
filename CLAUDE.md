@@ -375,7 +375,14 @@ The README explains the project for humans; this file is the working context.
   measured each frame from where the copy's panel and rail really are (placeRight), so it follows the panel as it slides. The left
   panel's rail is pinned at left: 100% (widening grows it to the right). The song is the clock while it plays (audio.js follow
   returns the time, songFollow takes it), its scrub bar moves the playhead when stopped (C.sound.onseek).
-  Still to build: project-level Macros/Events, a song during MP4 render, Safari checks.
+  2026-12-09: macro ranges: copies get opt.scenesHidden 'macros' (render.js; the kit's Scenes tab named Macros, only its Macros group),
+  so each experiment's ranges are edited with the kit's own editor; the left panel's macro list has a Ranges action (macRanges: UI copy's
+  panel.editMacro(slot)); the kit emits 'macros' on range edits and renames (macFrom keeps names). Events (left panel › Events, P.events
+  [{w, d}] x6): when snd-kick/snare/hat/loud, beat, bar, scene → panel.react(d) on FRONT ([project] api.react / api.reactions in
+  bundle.js); reactions offered = every copy's seen so far (REACT_SEEN). Song in the MP4 render: audio.js analyse(fps, dur) hears the
+  song offline (OfflineAudioContext + the live graph's copy, suspended each frame, listen() with the state swapped in), the render
+  replays each frame's levels and hits (C.sound.replay → copies' triggers, Events), and the song is encoded (AAC, else Opus) from 0.
+  Checked with a made-up beat file in Chrome. Still to do: Safari checks.
 - Kit additions 2026-12-08d (still to sync into the design system): the segmented picker's chosen option takes the section pastel
   (--qs-tint) with a dark label; the rail's names fade and slide on Wide/Narrow (one layout, no cut-off); chips seg: true works with one
   option; list rows take `actions` (icons on hover); text rows `title: true`; tabs `hidden: true` (HIDE_TAB); panel.label(k, text),
