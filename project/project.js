@@ -1188,7 +1188,7 @@
     const j = sel + d; if (j < 0 || j >= P.scenes.length) return;
     keep(); const [s] = P.scenes.splice(sel, 1); P.scenes.splice(j, 0, s); save(); select(j);
   }
-  function drawAll(quick) { layout(); drawRuler(); drawBlocks(); if (!quick) { drawTop(); drawInsp(); } drawAuto(); drawHead(); }
+  function drawAll(quick) { if (!P) return; layout(); drawRuler(); drawBlocks(); if (!quick) { drawTop(); drawInsp(); } drawAuto(); drawHead(); }
   addEventListener('resize', () => drawAll(true));
 
   /* ------------------------------------------------ menus */
