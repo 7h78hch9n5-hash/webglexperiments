@@ -1085,7 +1085,7 @@
   const FS_GGO = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nuniform float uM;\nout vec4 o;\n' +
     'void main(){ vec2 p=gl_FragCoord.xy/uRes; vec3 a=texture(uA,p).rgb; vec4 b=texture(uB,p); vec3 c=b.a>0.?b.rgb/b.a:vec3(0.);\n' +
     '  o=vec4(uM<0.5?a*(1.-b.a)+b.rgb:mix(a,abs(a-c),b.a),1.); }';
-  const GG = { n: 0, seen: -1, mult: 1, style: null, st0: null, area: null, ar0: null, ox: 0, oy: 0, t: null, cv: null };
+  const GG = { n: 0, seen: -1, hc: 0, mult: 1, style: null, st0: null, area: null, ar0: null, ox: 0, oy: 0, t: null, cv: null };
   const GG_STYLES = ['lines', 'dotted', 'dots', 'crosses'];
   function ggDraw(w, h, PR) {
     const cv = GG.cv || (GG.cv = document.createElement('canvas'));
@@ -1096,7 +1096,8 @@
     if (P.gx_ggstyle !== GG.st0) { GG.st0 = P.gx_ggstyle; GG.style = GG.st0; }        // a choice made in the panel always wins
     if (P.gx_ggarea !== GG.ar0) { GG.ar0 = P.gx_ggarea; GG.area = GG.ar0; }
     if (GG.n !== GG.seen) {                                                            // a hit: the size jumps, the look switches
-      if (GG.seen !== -1) {
+      const ev = Math.max(1, +P.gx_ggevery || 1), ch = P.gx_ggchance == null ? 1 : +P.gx_ggchance;   // Changes: every Nth hit, at a chance
+      if (GG.seen !== -1 && ++GG.hc % ev === 0 && Math.random() < ch) {
         const j = gwv('gx_ggjump', 0); GG.mult = j > 0 ? Math.max(0.25, 1 - 0.5 * j + Math.random() * 1.5 * j) : 1;
         if (sw === 'style' || sw === 'both') { const o = GG_STYLES.filter((x) => x !== GG.style); GG.style = o[Math.floor(Math.random() * o.length)]; }
         if (sw === 'area' || sw === 'both') GG.area = GG.area === 'inset' ? 'full' : 'inset';
@@ -2740,8 +2741,10 @@
       Object.assign(sl('gx_ggnum', 'Number size', 6, 32, 1, 10, (v) => Math.round(v) + ' px', ''), { when: { gx_ggticks: ['numbers', 'both'] } }),
       sl('gx_ggdrift', 'Drift', 0, 300, 1, 0, (v) => (Math.round(v) ? Math.round(v) + ' px/s' : 'still'), 'The grid slides along by itself.'),
       Object.assign(sl('gx_ggdir', 'Direction', 0, 360, 1, 0, (v) => Math.round(v) + '°', '0°: to the right, 90°: down.', { look: 'line' }), { when: (v) => v.gx_ggdrift > 0 }),
-      sl('gx_ggjump', 'Size jumps', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'On each hit the cell size jumps to a new size (up to half as big, or twice as big at 100%) and holds until the next.'),
-      Object.assign(ch('gx_ggswitch', 'On each hit', 'off', [['off', 'Stays'], ['style', 'Switches style'], ['area', 'Inset and full'], ['both', 'Both']], 'Switches style: to another of Lines, Dotted lines, Dots, Crosses. Inset and full: between the two.'), { seg: true }),
+      sl('gx_ggjump', 'Size jumps', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'On a change the cell size jumps to a new size (up to half as big, or twice as big at 100%) and holds until the next.'),
+      Object.assign(ch('gx_ggswitch', 'On a change', 'off', [['off', 'Stays'], ['style', 'Switches style'], ['area', 'Inset and full'], ['both', 'Both']], 'Switches style: to another of Lines, Dotted lines, Dots, Crosses. Inset and full: between the two.'), { seg: true }),
+      Object.assign(ch('gx_ggevery', 'Changes every', '1', [['1', 'Hit'], ['2', '2 hits'], ['4', '4 hits'], ['8', '8 hits'], ['16', '16 hits']], 'How often the size jumps and the look switches. Playing Always, a hit is a beat: 4 hits = once a bar.'), { when: (v) => v.gx_ggjump > 0 || v.gx_ggswitch !== 'off' }),
+      Object.assign(sl('gx_ggchance', 'Chance', 0, 1, 0.01, 1, (v) => pct(v), 'Of those, the share that really change: lower and the grid changes now and then.'), { when: (v) => v.gx_ggjump > 0 || v.gx_ggswitch !== 'off' }),
     ] };
     // its own tab, id post-glow: the rail puts it in the Post section (after the page's own Post tab), not with the glitch
     let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }]);

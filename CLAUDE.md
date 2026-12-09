@@ -175,7 +175,7 @@ The README explains the project for humans; this file is the working context.
     ggDraw draws a 2D canvas (GG.cv): gx_ggstyle lines/dotted/dots/crosses, gx_ggsize px, gx_ggfit square/fit, gx_gglw, gx_gggap, gx_ggdot,
     gx_ggcol, gx_ggop × level, gx_ggarea full/inset (gx_gginset px), gx_ggframe, gx_ggticks none/ticks/numbers/both (gx_ggnum px; outside an
     inset grid, inside a full one), gx_ggdrift px/s + gx_ggdir; laid over by FS_GGO (gx_ggblend over/invert = difference). Its hits (GG.n:
-    fresh steps/hits in chainTick, or each beat when Always / no chain): gx_ggjump (cell size jumps, holds), gx_ggswitch off/style/area/both.
+    fresh steps/hits in chainTick, or each beat when Always / no chain): gx_ggjump (cell size jumps, holds), gx_ggswitch off/style/area/both. Changes every gx_ggevery (1..16 hits, GG.hc) at gx_ggchance.
     Mosaic › Looks like (gx_mzlook blocks/lines, port.py 2026-12-08 block): Outlines = only the cells' edges (subdivided grid, Tracker colour
     tk_col, gx_mzlw px, gx_mzlop); each outline draws round from a random corner over gx_mzldraw beats, cells staggered over gx_mzlstag,
     then gx_mzlafter erase/hold/fade after gx_mzlhold over gx_mzlout. The grid (c.ln, c.q = its gx_mz values) outlives its cut: later cuts
