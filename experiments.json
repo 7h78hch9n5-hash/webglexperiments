@@ -1,5 +1,24 @@
 [
   {
+    "slug": "emitters",
+    "title": "Confluence Emitters III",
+    "date": "2026-12-09",
+    "tags": [
+      "particles",
+      "smoke",
+      "light",
+      "webgpu"
+    ],
+    "description": "Emitters II and Particles 3D being merged into one: shaped emitters, cubes, the cursor light, and (coming) simulated air and smoke.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "word-field",
     "title": "Word Field",
     "date": "2026-12-08",
