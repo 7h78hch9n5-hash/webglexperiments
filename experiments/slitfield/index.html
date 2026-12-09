@@ -4,56 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Slitfield</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../kit/confluence.css">
 <style>
-  :root{--ink:#e9e6df;--ink-2:#8e939b;--ink-3:#4c5158;--glass:rgba(9,11,15,.84);--line:rgba(233,230,223,.09);--slit:#6fb3e0;--lfo:#d9a066;--rec:#d96a66;--panel-w:308px}
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:#000;overflow:hidden}
-  body{font-family:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);font-size:13px;line-height:1.4}
   canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
-  .panel{position:fixed;top:16px;right:16px;bottom:16px;width:var(--panel-w);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;overflow:hidden;transition:transform .32s cubic-bezier(.2,.7,.2,1),opacity .32s}
-  .panel.hidden{transform:translateX(calc(var(--panel-w) + 24px));opacity:0;pointer-events:none}
-  .panel header{padding:14px 18px 10px;border-bottom:1px solid var(--line)}
-  .panel h1{margin:0;font-size:17px;font-weight:500;letter-spacing:-.01em}
-  .panel header p{margin:4px 0 0;color:var(--ink-2)}
-  .actions{display:flex;gap:6px;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-  button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer;flex:1;transition:border-color .15s,background .15s;white-space:nowrap}
-  button:hover{border-color:rgba(233,230,223,.3)}
-  button:focus-visible,input:focus-visible{outline:2px solid var(--slit);outline-offset:2px}
-  button[aria-pressed="true"]{background:rgba(111,179,224,.14);border-color:var(--slit)}
-  button.rec[aria-pressed="true"]{background:rgba(217,106,102,.16);border-color:var(--rec)}
-  .scroll{overflow-y:auto;padding:6px 0 16px;flex:1;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
-  .group{padding:12px 18px 4px}.group+.group{border-top:1px solid var(--line)}
-  .group h2{margin:0 0 6px;font-size:13px;font-weight:500;color:var(--ink)}
-  .group .grid+h2,.group .row+h2{margin-top:8px}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 8px}
-  .grid.c3{grid-template-columns:1fr 1fr 1fr}.grid.c4{grid-template-columns:repeat(4,1fr)}.grid.c5{grid-template-columns:repeat(5,1fr)}
-  .grid button{padding:7px 6px}
-  .row{padding:5px 0}.row .head{display:flex;align-items:center;gap:8px}
-  .row .lbl{color:var(--ink-2);cursor:help;flex:1;background:none;border:0;padding:0;text-align:left;font:inherit;border-radius:0}
-  .row .lbl:hover,.row .lbl[aria-expanded="true"]{color:var(--ink)}
-  .row .val{color:var(--ink);font-variant-numeric:tabular-nums;min-width:44px;text-align:right}.row .val.live{color:var(--lfo)}
-  .row .lfo{flex:0;padding:0 6px;line-height:16px;font-size:12px;color:var(--ink-2);border-color:transparent}
-  .row .lfo[aria-pressed="true"]{color:var(--lfo);background:rgba(217,160,102,.12);border-color:rgba(217,160,102,.4)}
-  .row input[type=range]{width:100%;margin:2px 0 0;display:block}
-  .row .tip{display:none;color:var(--ink-2);margin:6px 0 2px;padding:8px 10px;border-left:2px solid var(--slit);background:rgba(111,179,224,.05)}.row .tip.open{display:block}
-  .row .lfoctl{display:none;grid-template-columns:auto 1fr 1fr;gap:10px;margin:6px 0 2px;padding:6px 8px;border-left:2px solid var(--lfo);background:rgba(217,160,102,.05)}.row .lfoctl.open{display:grid}
-  .row .lfoctl .shape{display:flex;align-items:flex-end}.row .lfoctl .shp{padding:2px 7px;font-size:12px;color:var(--lfo);border-color:rgba(217,160,102,.4);min-width:52px}
-  .row .lfoctl label{display:flex;justify-content:space-between;color:var(--ink-2);font-size:12px}.row .lfoctl label span:last-child{color:var(--ink);font-variant-numeric:tabular-nums}
-  .row .lfoctl input[type=range]{margin-top:2px}.row .lfoctl input[type=range]::-webkit-slider-thumb{background:var(--lfo)}.row .lfoctl input[type=range]::-moz-range-thumb{background:var(--lfo)}
-  input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:16px}
-  input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--ink-3)}
-  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:3px;height:16px;margin-top:-7.5px;background:var(--slit);border:0;border-radius:0;cursor:ew-resize}
-  input[type=range]::-moz-range-track{height:1px;background:var(--ink-3)}input[type=range]::-moz-range-thumb{width:3px;height:16px;background:var(--slit);border:0;border-radius:0;cursor:ew-resize}
-  .scenes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.scenes button{flex:0 0 auto;min-width:36px;padding:5px 8px}.scenes button.cur{border-color:var(--slit)}
-  .hint{color:var(--ink-2);font-size:12px;margin:0 0 6px}
-  .footer{padding:10px 18px;border-top:1px solid var(--line);color:var(--ink-2);display:flex;justify-content:space-between;align-items:center;gap:8px}.footer .stat{font-variant-numeric:tabular-nums;white-space:nowrap}
-  kbd{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:0 5px}
-  .peek{position:fixed;top:16px;right:16px;opacity:0;pointer-events:none;transition:opacity .25s}.peek.show{opacity:1;pointer-events:auto}.peek button{background:var(--glass);backdrop-filter:blur(10px)}
-  .nogl{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--ink-2)}
-  @media (max-width:640px){:root{--panel-w:calc(100vw - 24px)}.panel{top:auto;left:12px;right:12px;bottom:12px;max-height:56vh}.panel.hidden{transform:translateY(120%)}}
-  @media (prefers-reduced-motion:reduce){.panel{transition:none}}
+  .nogl{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:#8e939b;font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
 </style>
 </head>
 <body>
@@ -61,19 +17,6 @@
 <video id="cam" playsinline muted style="display:none"></video>
 <input id="imgfile" type="file" accept="image/*" style="display:none">
 <div class="nogl" id="nogl"><p>WebGL isn't available in this browser, so the field can't render. Try a current Chrome, Firefox or Safari.</p></div>
-
-<aside class="panel" id="panel" aria-label="Parameters">
-  <header><h1>Slitfield</h1><p>Every band is its own object. Click a name for what it does; <span style="color:var(--lfo)">~</span> puts an oscillator on it.</p></header>
-  <div class="actions">
-    <button id="shuffle" title="Re-cut the slits and respawn every step (R)">Shuffle</button>
-    <button id="pause" aria-pressed="false" title="Freeze time (space)">Pause</button>
-    <button id="save" title="Download the current frame as PNG">Save</button>
-    <button id="record" class="rec" aria-pressed="false" title="Record a loop to WebM">Record</button>
-  </div>
-  <div class="scroll" id="controls"></div>
-  <div class="footer"><span><kbd>H</kbd> panel <kbd>1</kbd>–<kbd>8</kbd> presets</span><span class="stat" id="stat"></span></div>
-</aside>
-<div class="peek" id="peek"><button id="show" title="Show panel (H)">Panel</button></div>
 
 <script id="vs_band" type="x-shader/x-vertex">
 attribute vec2 aPos; attribute vec2 aUV; attribute vec3 aColA; attribute vec3 aColB; attribute vec4 aP;
@@ -214,6 +157,7 @@ void main(){
 }
 </script>
 
+<script src="../../kit/confluence.js"></script>
 <script>
 (() => {
   // ═══════════════ parameters ═══════════════
@@ -364,30 +308,74 @@ void main(){
     ['Lantern',   {orbm_mode:'grid', field_mode:'hidden', orbSize:.09, orbGap:.1, orbIor:.7, orbDisp:.5, orbRim:.6, lifem_mode:'persist', layout_mode:'stacked', light_mode:'wipe', cols:8, density:18, hMin:.01, hMax:.12, softY:.4, speed:.02, coherence:.8, wobble:.1, breath:.4, litShare:.55, intensity:.9, maxLights:3, lightSpd:.6, glow:.9, glowSize:3}, 55.5],
   ];
 
-  const state = {}, defaults = {};
-  SPEC.forEach(([, ps]) => ps.forEach(([k,,,,, d]) => { state[k] = d; defaults[k] = d; }));
-  for (const m in MODES) { state[m + '_mode'] = MODES[m][1][0][0]; defaults[m + '_mode'] = MODES[m][1][0][0]; }
+  // ═══════════════ panel (the shared Confluence kit) ═══════════════
+  SPEC.splice(0, 2);   // Tempo and Scenes were this page's own: the kit has the tempo, LFOs, scenes and recording now
+  delete MODES.sync;   // (its Sync choice stays, as Light › Sync, below)
+  const dec = st => Math.max(0, -Math.floor(Math.log10(st)));
+  const DEG = new Set(['kRot', 'tileRot', 'prismAng']), INT = new Set(['cols', 'density', 'maxLights', 'orbCount', 'kaleido']);
+  const knob = ([k, label, min, max, step, value, tip]) => ({ k, label, min, max, step, value, tip, lfo: !NO_LFO.has(k),
+    format: DEG.has(k) ? v => Math.round(v) + '°' : INT.has(k) ? v => String(Math.round(v)) : v => Number(v).toFixed(dec(step)) });
+  const rows = name => SPEC.find(g => g[0] === name)[1].map(knob);
+  const mode = (m, label) => ({ k: m + '_mode', type: 'chips', label: label || MODES[m][0], value: MODES[m][1][0][0], options: MODES[m][1].map(o => [o[0], o[1]]),
+    tip: MODES[m][1].map(o => o[1] + ': ' + o[2]).join(' ') });
+  const TABS = [
+    { id: 'slits', name: 'Slits', groups: [
+      { name: 'Layout', rows: [mode('orient'), mode('extent'), mode('smove')].concat(rows('Slits')) },
+    ] },
+    { id: 'steps', name: 'Steps', groups: [
+      { name: 'Steps', rows: [mode('layout'), mode('lifem'), mode('shape')].concat(rows('Steps')) },
+      { name: 'Motion', rows: rows('Motion') },
+    ] },
+    { id: 'light', name: 'Light', groups: [
+      { name: 'Lights', rows: [mode('light'),
+        { k: 'sync_mode', type: 'chips', label: 'Follows tempo', value: 'off', options: [['off', 'Off'], ['on', 'On']], tip: 'On: runner, chase and wipe steps, extent and slit motion rates land on beat divisions of the Tempo.' }].concat(rows('Light')) },
+      { name: 'Colour', rows: rows('Colour') },
+    ] },
+    { id: 'pointer', name: 'Pointer', groups: [
+      { name: 'Cursor', rows: [mode('cursor')].concat(rows('Cursor')) },
+    ] },
+    { id: 'orb', name: 'Orb', groups: [
+      { name: 'Glass orb', rows: [mode('orbm', 'Orbs'), mode('field', 'Field')].concat(rows('Orb')) },
+    ] },
+    { id: 'image', name: 'Image', groups: [
+      { name: 'Image source', rows: [
+        { type: 'note', text: 'A picture or the webcam can colour the steps (Light › Colour › Image source) and push the picture around (Finish › Warp › Image displace).' },
+        { type: 'buttons', buttons: [{ label: 'Load image', onClick: () => fileIn.click() }, { label: 'Webcam on / off', onClick: () => webcam() }] },
+        { type: 'buttons', buttons: [{ label: 'Save PNG', onClick: () => savePng() }] },
+      ] },
+    ] },
+    { id: 'finish', name: 'Finish', groups: [
+      { name: 'Warp', rows: rows('Warp') },
+      { name: 'Optics', rows: rows('Optics') },
+      { name: 'Film', rows: rows('Film') },
+    ] },
+  ];
+  const SEEDS = {}; PRESETS.forEach(([name, , sd]) => { SEEDS[name] = sd; });
+  let ready = false;
+  const panel = Confluence.createPanel({
+    title: 'Slitfield', storageKey: 'slitfield-1', tempo: 110, tabs: TABS, lfoTab: 'slits',
+    quiet: { hero: ['cols', 'density', 'speed', 'intensity', 'hue', 'orbSize', 'kRot', 'tileRot', 'prismAng'], line: ['kRot', 'tileRot', 'prismAng'] },
+    presets: PRESETS.map(([name, values]) => ({ name, values })),
+    shortcuts: { ' ': { label: 'Pause / play', run: () => setPaused(!paused) }, r: { label: 'Shuffle', run: () => shuffle() } },
+    bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => setPaused(!paused), key: 'Space' }, '|',
+          { label: 'Shuffle', run: () => shuffle(), key: 'R' }, { label: 'Burst', run: () => burst() }],
+    reactions: [['shuffle', 'Shuffle', () => shuffle()], ['burst', 'Burst', () => burst()]],
+    isPaused: () => paused,
+    onChange(k) { if (!ready) return; if (REBUILD.has(k)) { tick(time); build(); } if (k === 'orbm_mode') orbs.length = 0; },
+    onPreset(name) { if (!ready) return; if (name in SEEDS) seed = SEEDS[name]; orbs.length = 0; tick(time); build(); },
+  });
+  const state = panel.values;      // live values, LFOs included
   const RANGE = {}; SPEC.forEach(([, ps]) => ps.forEach(([k,, mn, mx]) => { RANGE[k] = [mn, mx]; }));
-  const SHAPES = ['sine', 'tri', 'square', 'saw', 's&h', 'drift'];
-  const lfo = {}; Object.keys(RANGE).forEach((k, i) => { lfo[k] = { on: false, rate: .1, div: 4, depth: .5, phase: i * 1.37, shape: 0, salt: i * 7.31 }; });
   const h1 = x => { x = Math.sin(x * 12.9898) * 43758.5453; return x - Math.floor(x); };
   const ease = t => t * t * (3 - 2 * t);
   const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-  const beatHz = () => state.bpm / 60;
-  const lfoHz = l => state.sync_mode === 'on' ? beatHz() / DIVS[l.div][1] : l.rate;
-  function wave(l, t) {
-    const ph = t * lfoHz(l) + l.phase / 6.2832, f = ph - Math.floor(ph), c = Math.floor(ph);
-    switch (SHAPES[l.shape]) {
-      case 'sine': return Math.sin(ph * 6.2832); case 'tri': return 1 - 4 * Math.abs(f - .5);
-      case 'square': return f < .5 ? 1 : -1; case 'saw': return 1 - 2 * f;
-      case 's&h': return h1(c + l.salt) * 2 - 1; case 'drift': return lerp(h1(c + l.salt), h1(c + 1 + l.salt), ease(f)) * 2 - 1;
-    }
-  }
+  const beatHz = () => (state.__tempo || 110) / 60;
   const P = {};   // effective parameters this frame
   function tick(t) {
-    for (const k in RANGE) { const l = lfo[k], [mn, mx] = RANGE[k]; P[k] = l.on ? clamp(state[k] + wave(l, t) * l.depth * (mx - mn) * .5, mn, mx) : state[k]; }
+    for (const k in RANGE) P[k] = state[k];
     for (const m in MODES) P[m] = state[m + '_mode'];
+    P.sync = state.sync_mode;
     P.persist = P.lifem === 'persist'; P.H = P.orient === 'h'; P.R = P.orient === 'r'; P.C = P.orient === 'c'; P.eqRateQ = P.synced ? beatHz() / Math.pow(2, Math.round(Math.log2(beatHz() / P.eqRate))) : P.eqRate; P.smRate = P.synced ? beatHz() / Math.pow(2, Math.round(Math.log2(beatHz() / P.slitRate))) : P.slitRate; P.synced = P.sync === 'on';
     P.hopHz = P.synced ? beatHz() * Math.pow(2, Math.round(Math.log2(P.lightSpd))) : P.lightSpd * 5;   // hops per second
   }
@@ -617,7 +605,7 @@ void main(){
   // ═══════════════ gl ═══════════════
   const canvas = document.getElementById('gl');
   const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: false });
-  if (!gl) { document.getElementById('nogl').style.display = 'grid'; document.getElementById('panel').hidden = true; return; }
+  if (!gl) { document.getElementById('nogl').style.display = 'grid'; return; }
   const sh = id => document.getElementById(id).textContent;
   const mk = (vs, fs) => { const Pg = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
     if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); gl.attachShader(Pg, o); } gl.linkProgram(Pg); return Pg; };
@@ -785,128 +773,18 @@ void main(){
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  // ═══════════════ scenes: snapshot, morph, loop ═══════════════
-  const scenes = []; let morphing = null, loopOn = false, loopIdx = -1, loopT = 0, curScene = -1;
-  const snapshot = () => ({ state: JSON.parse(JSON.stringify(state)), lfo: JSON.parse(JSON.stringify(lfo)), seed });
-  const applySnap = s => { Object.assign(state, s.state); for (const k in s.lfo) Object.assign(lfo[k], s.lfo[k]); seed = s.seed; };
-  function morphTo(idx) {
-    const target = scenes[idx]; if (!target) return; curScene = idx; unpreset();
-    if (state.morph <= 0) { applySnap(target); build(); sync(); return; }
-    morphing = { from: snapshot(), to: target, t: 0, dur: state.morph, mid: false }; renderScenes();
-  }
-  function updateMorph(dt) {
-    if (!morphing) return; const m = morphing; m.t += dt; const u = ease(clamp(m.t / m.dur, 0, 1));
-    for (const k in RANGE) { if (REBUILD.has(k) || k === 'orbCount') continue; state[k] = lerp(m.from.state[k], m.to.state[k], u); }
-    for (const k in lfo) { lfo[k].rate = lerp(m.from.lfo[k].rate, m.to.lfo[k].rate, u); lfo[k].depth = lerp(m.from.lfo[k].depth, m.to.lfo[k].depth, u); }
-    if (u >= .5 && !m.mid) { m.mid = true;
-      for (const mk in MODES) state[mk + '_mode'] = m.to.state[mk + '_mode'];
-      for (const k of REBUILD) state[k] = m.to.state[k]; state.orbCount = m.to.state.orbCount;
-      for (const k in lfo) { lfo[k].on = m.to.lfo[k].on; lfo[k].shape = m.to.lfo[k].shape; lfo[k].div = m.to.lfo[k].div; }
-      seed = m.to.seed; build(); }
-    if (m.t >= m.dur) { applySnap(m.to); morphing = null; sync(); }
-  }
-  function updateLoop(dt) {
-    if (!loopOn || scenes.length < 2 || morphing) return;
-    loopT += dt; if (loopT >= state.hold) { loopT = 0; loopIdx = (loopIdx + 1) % scenes.length; morphTo(loopIdx); }
-  }
-
-  // ═══════════════ recording ═══════════════
-  let recorder = null, recTimer = null; const recBtn = document.getElementById('record');
-  function record() {
-    if (recorder) { recorder.stop(); return; }
-    if (!('MediaRecorder' in window) || !canvas.captureStream) { recBtn.textContent = 'No recorder'; return; }
-    const secs = P.synced ? state.recLen * 4 * 60 / state.bpm : state.recLen;
-    const stream = canvas.captureStream(60), chunks = [];
-    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 12e6 } : undefined);
-    recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
-    recorder.onstop = () => { clearInterval(recTimer); recorder = null; recBtn.setAttribute('aria-pressed', 'false'); recBtn.textContent = 'Record';
-      const blob = new Blob(chunks, { type: 'video/webm' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `slitfield-loop-${Math.round(seed * 1000)}.webm`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
-    recorder.start(200); recBtn.setAttribute('aria-pressed', 'true');
-    const t0 = performance.now(); recTimer = setInterval(() => { const left = secs - (performance.now() - t0) / 1000; recBtn.textContent = `● ${Math.max(0, left).toFixed(1)}s`; if (left <= 0 && recorder) recorder.stop(); }, 100);
-  }
-  recBtn.onclick = record;
-
-  // ═══════════════ ui ═══════════════
-  const root = document.getElementById('controls'), inputs = {}, live = [], modeBtns = {}, presetBtns = [];
-  const sync = () => { for (const k in inputs) inputs[k].sync(); for (const m in modeBtns) modeBtns[m].forEach(b => b.setAttribute('aria-pressed', b.dataset.l === state[m + '_mode'])); renderScenes(); };
-  const showTip = tip => { const tp = document.getElementById('modeTip'); tp.textContent = tip; tp.classList.add('open'); };
-  const unpreset = () => presetBtns.forEach(b => b.setAttribute('aria-pressed', 'false'));
-  const section = (title, html) => { const g = document.createElement('section'); g.className = 'group'; g.innerHTML = (title ? `<h2>${title}</h2>` : '') + html; root.appendChild(g); return g; };
-
-  const pg = section('Presets', '<div class="grid"></div>');
-  const applyPreset = i => { const [, vals, sd] = PRESETS[i]; Object.assign(state, defaults, vals); seed = sd;
-    for (const k in lfo) lfo[k].on = false; morphing = null; tick(0); build(); presetBtns.forEach((b, j) => b.setAttribute('aria-pressed', j === i)); sync(); };
-  PRESETS.forEach(([name], i) => { const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', 'false'); b.onclick = () => applyPreset(i); pg.querySelector('.grid').appendChild(b); presetBtns.push(b); });
-
-  section('Scenes', '<p class="hint">Snapshot the current look; click a scene to morph to it, shift-click to delete. Loop cycles through them.</p><div class="grid c3"><button id="snap">Snapshot</button><button id="loop" aria-pressed="false">Loop</button><button id="clearScenes">Clear</button></div><div class="scenes" id="sceneList"></div>');
-  const renderScenes = () => { const l = document.getElementById('sceneList'); l.innerHTML = ''; scenes.forEach((s, i) => { const b = document.createElement('button'); b.textContent = i + 1; b.title = `Scene ${i + 1} — click to morph, shift-click to delete`; if (i === curScene) b.classList.add('cur');
-    b.onclick = e => { if (e.shiftKey) { scenes.splice(i, 1); if (curScene >= scenes.length) curScene = -1; renderScenes(); } else morphTo(i); }; l.appendChild(b); }); };
-  document.getElementById('snap').onclick = () => { scenes.push(snapshot()); curScene = scenes.length - 1; renderScenes(); };
-  document.getElementById('loop').onclick = e => { loopOn = !loopOn; e.currentTarget.setAttribute('aria-pressed', loopOn); loopT = 0; loopIdx = Math.max(curScene, 0); };
-  document.getElementById('clearScenes').onclick = () => { scenes.length = 0; curScene = -1; loopOn = false; document.getElementById('loop').setAttribute('aria-pressed', 'false'); renderScenes(); };
-
-  const mg = section('Modes', '');
-  for (const m in MODES) { const [title, opts] = MODES[m]; if (title) { const h = document.createElement('h2'); h.textContent = title; mg.appendChild(h); }
-    const grid = document.createElement('div'); grid.className = 'grid' + (opts.length === 3 ? ' c3' : opts.length === 4 ? ' c4' : opts.length === 5 ? ' c5' : '');
-    modeBtns[m] = opts.map(([l, name, tip]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.l = l; b.title = tip;
-      b.onclick = () => { state[m + '_mode'] = l; unpreset(); if (m === 'orbm') orbs.length = 0; sync(); showTip(tip); }; grid.appendChild(b); return b; });
-    mg.appendChild(grid); }
-  const srcH = document.createElement('h2'); srcH.textContent = 'Image source'; mg.appendChild(srcH);
-  const srcRow = document.createElement('div'); srcRow.className = 'grid'; srcRow.innerHTML = '<button id="loadImg">Load image…</button><button id="webcam" aria-pressed="false">Webcam</button>'; mg.appendChild(srcRow);
-  const tipRow = document.createElement('div'); tipRow.className = 'row'; tipRow.innerHTML = '<div class="tip" id="modeTip"></div>'; mg.appendChild(tipRow);
-  const fileIn = document.getElementById('imgfile');
-  document.getElementById('loadImg').onclick = () => fileIn.click();
-  fileIn.onchange = () => { const f = fileIn.files[0]; if (!f) return; const im = new Image(); im.onload = () => { grab(im); src.live = false; if (state.imgMix === 0) { state.imgMix = 1; sync(); } URL.revokeObjectURL(im.src); }; im.src = URL.createObjectURL(f); };
-  document.getElementById('webcam').onclick = async e => { const b = e.currentTarget;
-    if (src.live) { src.video.srcObject.getTracks().forEach(t => t.stop()); src.live = false; b.setAttribute('aria-pressed', 'false'); return; }
-    try { src.video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } }); await src.video.play(); src.live = true; b.setAttribute('aria-pressed', 'true'); if (state.imgMix === 0) { state.imgMix = 1; sync(); } }
-    catch (err) { b.textContent = 'Webcam blocked'; } };
-
-  SPEC.forEach(([name, ps]) => {
-    const g = section(name, '');
-    ps.forEach(([k, label, min, max, step, , tip]) => {
-      const row = document.createElement('div'); row.className = 'row'; const id = 'c_' + k, noL = NO_LFO.has(k);
-      row.innerHTML = `<div class="head"><button class="lbl" type="button" aria-expanded="false" aria-controls="${id}_tip">${label}</button>${noL ? '' : `<button class="lfo" type="button" aria-pressed="false" title="Oscillate ${label}">~</button>`}<span class="val" id="${id}_v"></span></div>
-        <input id="${id}" type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}"><div class="tip" id="${id}_tip">${tip}</div>
-        ${noL ? '' : `<div class="lfoctl"><div class="shape"><button type="button" class="shp" title="Oscillator shape">sine</button></div>
-          <div><label><span class="rl">Rate</span><span class="rv"></span></label><input class="rate" type="range" min=".01" max="3" step=".01" aria-label="${label} oscillator rate"></div>
-          <div><label><span>Depth</span><span class="dv"></span></label><input class="depth" type="range" min="0" max="1" step=".01" aria-label="${label} oscillator depth"></div></div>`}`;
-      g.appendChild(row);
-      const inp = row.querySelector('input[type=range]'), val = row.querySelector('.val'), dec = Math.max(0, -Math.floor(Math.log10(step)));
-      const lbl = row.querySelector('.lbl'), tipEl = row.querySelector('.tip');
-      lbl.onclick = () => { const o = tipEl.classList.toggle('open'); lbl.setAttribute('aria-expanded', o); };
-      const showBase = () => { val.textContent = Number(state[k]).toFixed(dec); val.classList.remove('live'); };
-      inp.addEventListener('input', () => { state[k] = +inp.value; showBase(); unpreset(); if (REBUILD.has(k)) build(); });
-      const rec = { inp, sync: () => { inp.value = state[k]; showBase(); } };
-      if (!noL) {
-        const lb = row.querySelector('.lfo'), ctl = row.querySelector('.lfoctl'), rate = ctl.querySelector('.rate'), depth = ctl.querySelector('.depth'), rv = ctl.querySelector('.rv'), dv = ctl.querySelector('.dv'), rl = ctl.querySelector('.rl'), shp = ctl.querySelector('.shp');
-        const showL = () => { const L = lfo[k], S = state.sync_mode === 'on'; shp.textContent = SHAPES[L.shape]; rl.textContent = S ? 'Division' : 'Rate';
-          if (S) { rate.min = 0; rate.max = DIVS.length - 1; rate.step = 1; rate.value = L.div; rv.textContent = DIVS[L.div][0]; } else { rate.min = .01; rate.max = 3; rate.step = .01; rate.value = L.rate; rv.textContent = L.rate.toFixed(2) + ' Hz'; }
-          dv.textContent = Math.round(L.depth * 100) + '%'; depth.value = L.depth; lb.setAttribute('aria-pressed', L.on); ctl.classList.toggle('open', L.on); };
-        shp.onclick = () => { lfo[k].shape = (lfo[k].shape + 1) % SHAPES.length; showL(); };
-        lb.onclick = () => { lfo[k].on = !lfo[k].on; showL(); if (!lfo[k].on) showBase(); unpreset(); };
-        rate.addEventListener('input', () => { if (state.sync_mode === 'on') lfo[k].div = +rate.value; else lfo[k].rate = +rate.value; showL(); });
-        depth.addEventListener('input', () => { lfo[k].depth = +depth.value; showL(); });
-        live.push(() => { if (lfo[k].on) { val.textContent = P[k].toFixed(dec); val.classList.add('live'); } });
-        rec.sync = () => { inp.value = state[k]; showBase(); showL(); };
-      }
-      inputs[k] = rec;
-    });
-  });
-
-  const pauseBtn = document.getElementById('pause'); let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const setPaused = v => { paused = v; pauseBtn.setAttribute('aria-pressed', v); pauseBtn.textContent = v ? 'Play' : 'Pause'; };
+  // ═══════════════ actions ═══════════════
+  let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const setPaused = v => { paused = v; panel.barLabel('pause', v ? 'Play' : 'Pause'); };
   const shuffle = () => { seed = Math.random() * 100; build(); };
-  document.getElementById('shuffle').onclick = shuffle; pauseBtn.onclick = () => setPaused(!paused);
-  document.getElementById('save').onclick = () => { draw(time); canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `slitfield-${Math.round(seed * 1000)}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }); };
-  const panel = document.getElementById('panel'), peek = document.getElementById('peek');
-  const togglePanel = () => { const h = panel.classList.toggle('hidden'); peek.classList.toggle('show', h); };
-  document.getElementById('show').onclick = togglePanel;
-  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.key === ' ') return;
-    if (e.key === 'h' || e.key === 'H') togglePanel(); else if (e.key === ' ') { e.preventDefault(); setPaused(!paused); }
-    else if (e.key === 'r' || e.key === 'R') shuffle(); else if (/^[1-9]$/.test(e.key) && PRESETS[e.key - 1]) applyPreset(e.key - 1); });
-  const stat = document.getElementById('stat');
+  const savePng = () => { draw(time); canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `slitfield-${Math.round(seed * 1000)}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }); };
+  const fileIn = document.getElementById('imgfile');
+  fileIn.onchange = () => { const f = fileIn.files[0]; if (!f) return; const im = new Image(); im.onload = () => { grab(im); src.live = false; if (state.imgMix === 0) panel.set('imgMix', 1); URL.revokeObjectURL(im.src); }; im.src = URL.createObjectURL(f); };
+  async function webcam() {
+    if (src.live) { src.video.srcObject.getTracks().forEach(t => t.stop()); src.live = false; return; }
+    try { src.video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } }); await src.video.play(); src.live = true; if (state.imgMix === 0) panel.set('imgMix', 1); }
+    catch (err) { panel.status('Webcam blocked'); }
+  }
 
   // cursor: screen coords for orbs; model coords for slits (swapped when horizontal)
   const setCursor = (cx, cy) => { const nsx = cx / innerWidth, nsy = 1 - cy / innerHeight; cursor.vx = cursor.vx * .5 + (nsx - cursor.sx) * 20; cursor.vy = cursor.vy * .5 + (nsy - cursor.sy) * 20;
@@ -923,19 +801,20 @@ void main(){
   canvas.addEventListener('pointerup', () => { if (cursor.grab) { cursor.grab.held = false; cursor.grab = null; } if (matchMedia('(hover: none)').matches) cursor.in = false; });
 
   // ═══════════════ loop ═══════════════
-  applyPreset(0); setPaused(paused);
-  let time = 0, last = performance.now(), statT = 0;
+  let time = 0, last = performance.now(), statT = 0, fpsN = 0;
+  tick(0); build(); setPaused(paused); ready = true;
   function frame(now) {
     const dt = clamp((now - last) / 1000, 0, .1); last = now;
+    panel.tick(dt); resize();
     if (!paused) {
-      time += dt; updateMorph(dt); updateLoop(dt); tick(time); turbT += dt * P.turbSpeed; gmapPos = (gmapPos + dt * P.gmapFlow * .25) % 1;
+      time += dt; tick(time); turbT += dt * P.turbSpeed; gmapPos = (gmapPos + dt * P.gmapFlow * .25) % 1;
       cursor.active = lerp(cursor.active, cursor.in ? 1 : 0, 1 - Math.pow(.01, dt)); cursor.vx *= 1 - dt * 3; cursor.vy *= 1 - dt * 3;
       if (src.live && now - src.lastGrab > 66) { src.lastGrab = now; grab(src.video); }
       moveSlits(time, dt); for (const sl of slits) sl.update(dt, time); if (P.light === 'chase') updateChase(dt, time);
       updateOrbs(dt);
-    }
+    } else tick(time);   // paused: settings still take effect
     draw(time);
-    if ((statT += dt) > .12) { statT = 0; stat.textContent = `${stepCount} steps · ${lightCount} lights${morphing ? ' · morphing' : loopOn ? ' · loop' : ''}`; live.forEach(f => f()); if (morphing) sync(); }
+    fpsN++; if ((statT += dt) > .5) { panel.status(Math.round(fpsN / statT) + ' fps'); statT = 0; fpsN = 0; }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
