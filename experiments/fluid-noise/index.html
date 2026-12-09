@@ -1,59 +1,17 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Fluid noise</title>
+<title>Fluid Noise</title>
+<link rel="stylesheet" href="../../kit/confluence.css">
 <style>
   :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none;
-    font: 13px/1.4 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #e8e8e8; }
-  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  #c { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
 
-  #toggle { position: fixed; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top));
-    height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,.25);
-    background: rgba(0,0,0,.55); color: #fff; font-size: 13px; backdrop-filter: blur(10px); cursor: pointer; z-index: 3; }
-
-  #panel { position: fixed; left: 0; right: 0; bottom: 0; max-height: 62vh; display: flex; flex-direction: column; z-index: 2;
-    background: rgba(8,8,8,.86); backdrop-filter: blur(16px); border-top: 1px solid rgba(255,255,255,.12);
-    border-radius: 16px 16px 0 0; transform: translateY(100%); transition: transform .28s ease; }
-  #panel.open { transform: translateY(0); }
-  #panel header { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; }
-  #panel header strong { font-weight: 600; margin-right: auto; }
-  .btn { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid rgba(255,255,255,.2);
-    background: rgba(255,255,255,.06); color: #fff; font-size: 12px; cursor: pointer; }
-  .btn:active { background: rgba(255,255,255,.18); }
-
-  #tabs { display: flex; gap: 6px; padding: 4px 12px 8px; overflow-x: auto; scrollbar-width: none; }
-  #tabs::-webkit-scrollbar { display: none; }
-  #tabs button { flex: 0 0 auto; height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid transparent;
-    background: rgba(255,255,255,.07); color: #bbb; font-size: 13px; cursor: pointer; }
-  #tabs button.on { background: #fff; color: #000; }
-
-  #body { overflow-y: auto; padding: 4px 12px calc(12px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
-  .group { display: none; } .group.on { display: block; }
-  .row { padding: 8px 0; }
-  .row .lab { display: flex; justify-content: space-between; margin-bottom: 4px; }
-  .row .lab span:last-child { color: #999; font-variant-numeric: tabular-nums; }
-  .row .hint { color: #777; font-size: 11px; margin-top: 2px; }
-  input[type=range] { -webkit-appearance: none; width: 100%; height: 34px; background: transparent; margin: 0; }
-  input[type=range]::-webkit-slider-runnable-track { height: 3px; background: rgba(255,255,255,.22); border-radius: 2px; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%;
-    background: #fff; margin-top: -11.5px; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
-  input[type=range]::-moz-range-track { height: 3px; background: rgba(255,255,255,.22); border-radius: 2px; }
-  input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; }
-  .colors { display: flex; gap: 12px; padding: 8px 0; }
-  .colors label { flex: 1; display: flex; flex-direction: column; gap: 6px; }
-  input[type=color] { width: 100%; height: 40px; border: 1px solid rgba(255,255,255,.2); border-radius: 10px; background: none; padding: 2px; }
-  .check { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
-  .check input { width: 22px; height: 22px; }
-  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 0; }
-  .presets button { height: 44px; border-radius: 10px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.06); color: #fff; font-size: 13px; cursor: pointer; }
-  .presets button:active { background: rgba(255,255,255,.18); }
-  .note { color: #888; font-size: 12px; padding: 6px 0 10px; }
-
-  /* HUD overlay in the spirit of an instrument readout */
-  #hud { position: fixed; inset: 0; pointer-events: none; font: 10px/1.2 ui-monospace, Menlo, Consolas, monospace;
+  /* HUD overlay in the spirit of an instrument readout (Look › Instrument HUD) */
+  #hud { position: fixed; left: 0; top: 0; height: 100%; width: 100%; pointer-events: none; font: 10px/1.2 ui-monospace, Menlo, Consolas, monospace;
     color: rgba(255,255,255,.55); letter-spacing: .04em; display: none; z-index: 1; }
   #hud.on { display: block; }
   #hud .tl { position: absolute; left: 6%; top: 12%; white-space: pre; }
@@ -61,24 +19,6 @@
   #hud .bl { position: absolute; left: 6%; bottom: 10%; }
   #hud .tick { position: absolute; left: 50%; width: 44px; height: 3px; background: rgba(255,255,255,.7); transform: translateX(-50%); }
   #hud .tick.t { top: 9%; } #hud .tick.b { bottom: 7%; }
-
-  #toast { position: fixed; left: 50%; top: 60px; transform: translateX(-50%); background: #fff; color: #000; z-index: 4;
-    padding: 6px 12px; border-radius: 14px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; }
-
-  @media (min-width: 768px) and (hover: hover) {
-    #panel { left: auto; top: 0; bottom: 0; width: 340px; max-height: none;
-      border-top: 0; border-left: 1px solid rgba(255,255,255,.12); border-radius: 0; transform: translateX(100%); }
-    #panel.open { transform: translateX(0); }
-    #panel header { padding-top: 16px; flex-wrap: wrap; }
-    #panel header strong { flex-basis: 100%; margin-bottom: 4px; font-size: 15px; }
-    #tabs { flex-wrap: wrap; }
-    #body { flex: 1; padding-bottom: 20px; }
-    input[type=range] { height: 28px; }
-    input[type=range]::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -6.5px; }
-    input[type=range]::-moz-range-thumb { width: 16px; height: 16px; }
-    .row { padding: 6px 0; }
-    #toggle.shift { right: 352px; }
-  }
 </style>
 </head>
 <body>
@@ -88,20 +28,6 @@
   <div class="tl" id="hud-tl">0.000</div>
   <div class="br" id="hud-br">realtime field<br>fluid-noise</div>
   <div class="bl" id="hud-bl">0.00, 0.00</div>
-</div>
-<button id="toggle">Controls</button>
-<div id="toast">Copied</div>
-
-<div id="panel">
-  <header>
-    <strong>Fluid noise</strong>
-    <button class="btn" id="pause">Pause</button>
-    <button class="btn" id="random">Randomize</button>
-    <button class="btn" id="reset">Reset</button>
-    <button class="btn" id="copy">Copy</button>
-  </header>
-  <div id="tabs"></div>
-  <div id="body"></div>
 </div>
 
 <!-- ================= shaders ================= -->
@@ -352,6 +278,7 @@ void main() {
 }
 </script>
 
+<script src="../../kit/confluence.js"></script>
 <script>
 // ================= parameters =================
 const GROUPS = ['Presets', 'Motion', 'Source', 'Filaments', 'Look', 'Touch', 'Performance'];
@@ -414,75 +341,64 @@ const PRESETS = {
   'Ink':        { dark:'#f2efe8', light:'#101010', bloom:0, gamma:1.1, grain:0.02, veinAmt:1.4, persist:0.8 },
 };
 
-const state = { hud:false, auto:true, seedX:0, seedY:0 };
-for (const p of P) state[p.k] = p.d;
-for (const c of COLORS) state[c.k] = c.d;
 
-// ================= UI =================
-const tabs = document.getElementById('tabs'), body = document.getElementById('body');
-const inputs = {};
-function fmt(v) { return Number.isInteger(v) ? v : (Math.abs(v) < 1 ? v.toFixed(3) : v.toFixed(2)); }
-for (const g of GROUPS) {
-  const tb = document.createElement('button'); tb.textContent = g; tabs.appendChild(tb);
-  const gd = document.createElement('div'); gd.className = 'group'; body.appendChild(gd);
-  tb.onclick = () => { tabs.querySelectorAll('button').forEach(b => b.classList.remove('on')); tb.classList.add('on');
-    body.querySelectorAll('.group').forEach(x => x.classList.remove('on')); gd.classList.add('on'); body.scrollTop = 0; };
-  if (g === 'Presets') {
-    gd.innerHTML = '<div class="note">Starting points. Each one changes only the parameters that define it, so you can layer them.</div>';
-    const grid = document.createElement('div'); grid.className = 'presets';
-    for (const name in PRESETS) { const b = document.createElement('button'); b.textContent = name;
-      b.onclick = () => { if (name === 'Reference') { for (const p of P) state[p.k] = p.d; for (const c of COLORS) state[c.k] = c.d; }
-        Object.assign(state, PRESETS[name]); syncUI(); resize(); }; grid.appendChild(b); }
-    gd.appendChild(grid);
-  }
-  if (g === 'Performance') {
-    const ck = document.createElement('label'); ck.className = 'check'; ck.innerHTML = '<input type="checkbox" checked><span>Auto quality (lowers resolution when frames get slow)</span>';
-    const ci = ck.querySelector('input'); ci.onchange = () => { state.auto = ci.checked; if (!state.auto) { quality = 1.0; } resize(); };
-    inputs.auto = { inp: ci }; gd.appendChild(ck);
-  }
-  if (g === 'Touch') gd.innerHTML = '<div class="note">Drag on the picture to stir the flow. Strokes spin a vortex that the strands wrap around, then recover.</div>';
-  for (const p of P.filter(p => p.g === g)) {
-    const row = document.createElement('div'); row.className = 'row';
-    row.innerHTML = `<div class="lab"><span>${p.l}</span><span></span></div><input type="range" min="${p.min}" max="${p.max}" step="${p.st}"><div class="hint">${p.h}</div>`;
-    const inp = row.querySelector('input'), val = row.querySelector('.lab span:last-child');
-    inp.value = p.d; val.textContent = fmt(p.d);
-    inp.oninput = () => { state[p.k] = parseFloat(inp.value); val.textContent = fmt(state[p.k]); if (p.k === 'resScale') resize(); };
-    inputs[p.k] = { inp, val }; gd.appendChild(row);
-  }
-  if (g === 'Look') {
-    const cw = document.createElement('div'); cw.className = 'colors';
-    for (const c of COLORS) { const lab = document.createElement('label'); lab.innerHTML = `<span>${c.l}</span><input type="color" value="${c.d}">`;
-      const inp = lab.querySelector('input'); inp.oninput = () => state[c.k] = inp.value; inputs[c.k] = { inp }; cw.appendChild(lab); }
-    gd.appendChild(cw);
-    const ck = document.createElement('label'); ck.className = 'check'; ck.innerHTML = '<input type="checkbox"><span>Instrument HUD overlay</span>';
-    const ci = ck.querySelector('input'); ci.onchange = () => { state.hud = ci.checked; document.getElementById('hud').classList.toggle('on', state.hud); };
-    inputs.hud = { inp: ci }; gd.appendChild(ck);
-  }
-}
-tabs.children[1].click();
-function syncUI() {
-  for (const p of P) { inputs[p.k].inp.value = state[p.k]; inputs[p.k].val.textContent = fmt(state[p.k]); }
-  for (const c of COLORS) inputs[c.k].inp.value = state[c.k];
-  inputs.hud.inp.checked = state.hud; inputs.auto.inp.checked = state.auto; document.getElementById('hud').classList.toggle('on', state.hud);
-}
-const panel = document.getElementById('panel'), toggleBtn = document.getElementById('toggle');
-toggleBtn.onclick = () => { panel.classList.toggle('open'); toggleBtn.classList.toggle('shift', panel.classList.contains('open')); };
-let paused = false;
-document.getElementById('pause').onclick = e => { paused = !paused; e.target.textContent = paused ? 'Play' : 'Pause'; };
-document.getElementById('reset').onclick = () => { for (const p of P) state[p.k] = p.d; for (const c of COLORS) state[c.k] = c.d; state.seedX = state.seedY = 0; syncUI(); resize(); };
-document.getElementById('random').onclick = () => {
-  state.seedX = Math.random() * 100; state.seedY = Math.random() * 100;
+// ================= panel (the shared Confluence kit) =================
+function fmt(v) { return Number.isInteger(v) ? String(v) : (Math.abs(v) < 1 ? v.toFixed(3) : v.toFixed(2)); }
+const UNIT = { angle: v => Math.round(v) + '°', octaves: v => String(Math.round(v)), resScale: v => v.toFixed(2) + '×' };
+const knob = p => ({ k: p.k, label: p.l, min: p.min, max: p.max, step: p.st, value: p.d, tip: p.h, format: UNIT[p.k] || fmt, lfo: p.k !== 'resScale' && p.k !== 'octaves' });
+const rowsOf = g => P.filter(p => p.g === g).map(knob);
+const onOff = (k, label, value, tip) => ({ k, type: 'chips', label, value, options: [['off', 'Off'], ['on', 'On']], tip });
+const TABS = [
+  { id: 'motion', name: 'Motion', groups: [{ name: 'Motion', rows: rowsOf('Motion') }] },
+  { id: 'source', name: 'Source', groups: [{ name: 'Source', rows: rowsOf('Source') }] },
+  { id: 'filaments', name: 'Filaments', groups: [{ name: 'Filaments', rows: rowsOf('Filaments') }] },
+  { id: 'look', name: 'Look', groups: [
+    { name: 'Tone', rows: rowsOf('Look') },
+    { name: 'Colour', rows: [
+      { type: 'color', colors: COLORS.map(c => ({ k: c.k, label: c.l, value: c.d })) },
+      onOff('hud', 'Instrument HUD', 'off', 'Small readouts over the picture, like an instrument display.'),
+    ] },
+  ] },
+  { id: 'touch', name: 'Touch', groups: [{ name: 'Touch', rows: [
+    { type: 'note', text: 'Drag on the picture to stir the flow. Strokes spin a vortex that the strands wrap around, then recover.' },
+  ].concat(rowsOf('Touch')) }] },
+  { id: 'quality', name: 'Quality', groups: [{ name: 'Quality', rows: rowsOf('Performance').concat([
+    onOff('auto', 'Auto quality', 'on', 'Lowers the resolution when frames get slow, and raises it again when there is room.'),
+  ]) }] },
+];
+const seed = { x: 0, y: 0 };
+let paused = false, ready = false;
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+function randomize() {
+  seed.x = Math.random() * 100; seed.y = Math.random() * 100;
   const r = (a, b) => a + Math.random() * (b - a);
-  Object.assign(state, { delay: r(0.8, 4), zscale: r(0.6, 1.8), warp: r(1.5, 5.5), evolve: r(0.3, 1.8), scale: r(0.6, 1.6), core: r(0.7, 2.2),
+  const v = { delay: r(0.8, 4), zscale: r(0.6, 1.8), warp: r(1.5, 5.5), evolve: r(0.3, 1.8), scale: r(0.6, 1.6), core: r(0.7, 2.2),
     coreWidth: r(0.02, 0.35), ragged: r(0.1, 0.7), body: r(0.2, 0.8), stretch: r(2, 10), veinPow: r(2, 5), veinAmt: r(0.6, 1.8), hairAmt: r(0.1, 1),
-    swirl: r(0.2, 2), swirlScale: r(0.6, 2.5), fray: r(0.2, 2), hotspots: r(0.1, 1), wander: r(0, 0.6), depth: r(0, 1) });
-  syncUI();
-};
-document.getElementById('copy').onclick = async () => {
-  const out = {}; for (const k in state) out[k] = typeof state[k] === 'number' ? +state[k].toFixed(4) : state[k];
-  try { await navigator.clipboard.writeText(JSON.stringify(out, null, 2)); } catch (e) { prompt('Settings', JSON.stringify(out)); }
-  const t = document.getElementById('toast'); t.style.opacity = 1; setTimeout(() => t.style.opacity = 0, 1200);
-};
+    swirl: r(0.2, 2), swirlScale: r(0.6, 2.5), fray: r(0.2, 2), hotspots: r(0.1, 1), wander: r(0, 0.6), depth: r(0, 1) };
+  for (const k in v) panel.set(k, +v[k].toFixed(3));
+}
+function newSeed() { seed.x = Math.random() * 100; seed.y = Math.random() * 100; }
+const hudEl = document.getElementById('hud');
+function applySide(k) {
+  hudEl.classList.toggle('on', state.hud === 'on');
+  if (!ready) return;
+  if (k === 'auto' && state.auto !== 'on') quality = 1.0;
+  if (k === 'resScale' || k === 'auto' || k == null) resize();
+}
+const panel = Confluence.createPanel({
+  title: 'Fluid Noise', storageKey: 'fluid-noise-1', tempo: 90, tabs: TABS, lfoTab: 'motion', keep: ['resScale', 'auto'],
+  quiet: { hero: ['speed', 'warp', 'swirl', 'angle', 'scale', 'stretch', 'exposure'], line: ['angle'] },
+  presets: Object.keys(PRESETS).map(name => ({ name, values: PRESETS[name] })),
+  shortcuts: { ' ': { label: 'Pause / play', run: togglePause }, r: { label: 'Randomize', run: randomize }, n: { label: 'New seed', run: newSeed } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+        { label: 'Randomize', run: randomize, key: 'R' }, { label: 'New seed', run: newSeed, key: 'N' }],
+  reactions: [['randomize', 'Randomize', randomize], ['seed', 'New seed', newSeed]],
+  isPaused: () => paused,
+  onChange(k) { applySide(k); },
+  onPreset() { applySide(null); },
+});
+const state = panel.values;          // live values, LFOs included
+hudEl.classList.toggle('on', state.hud === 'on');
 
 // ================= WebGL =================
 const canvas = document.getElementById('c');
@@ -517,10 +433,12 @@ function makeTarget(w, h) {
   return { f, t, w, h };
 }
 let W = 0, H = 0, RW = 0, RH = 0, AW = 0, AH = 0, BW = 0, BH = 0, tAux, tFb = [], fbCur = 0, tBloomA, tBloomB, targets = [];
+let lastIW = 0, lastIH = 0;
 let quality = 1.0;   // automatic multiplier on top of the Resolution slider
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   W = canvas.width = Math.max(1, Math.floor(innerWidth * dpr)); H = canvas.height = Math.max(1, Math.floor(innerHeight * dpr));
+  lastIW = innerWidth; lastIH = innerHeight;
   const rs = state.resScale * quality;
   RW = Math.max(1, Math.floor(W * rs)); RH = Math.max(1, Math.floor(H * rs));
   AW = Math.max(1, RW >> 2); AH = Math.max(1, RH >> 2);
@@ -528,10 +446,8 @@ function resize() {
   for (const t of targets) { gl.deleteFramebuffer(t.f); gl.deleteTexture(t.t); }
   tAux = makeTarget(AW, AH); tFb = [makeTarget(RW, RH), makeTarget(RW, RH)]; tBloomA = makeTarget(BW, BH); tBloomB = makeTarget(BW, BH);
   targets = [tAux, ...tFb, tBloomA, tBloomB];
-  const hint = inputs.resScale && inputs.resScale.inp.parentNode.querySelector('.hint');
-  if (hint) hint.textContent = 'Render scale (lower if it stutters). Now ' + RW + '×' + RH + (state.auto ? ', auto-adjusting' : '');
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); resize(); ready = true;
 
 function use(pr, target) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.f : null);
@@ -560,7 +476,7 @@ canvas.addEventListener('pointermove', e => {
   lastPt = p; lastPtT = now;
 });
 const endStroke = () => lastPt = null; canvas.addEventListener('pointerup', endStroke); canvas.addEventListener('pointercancel', endStroke);
-canvas.addEventListener('pointermove', e => { if (state.hud) { const p = toScene(e.clientX, e.clientY); document.getElementById('hud-bl').textContent = p[0].toFixed(2) + ', ' + p[1].toFixed(2); } });
+canvas.addEventListener('pointermove', e => { if (state.hud === 'on') { const p = toScene(e.clientX, e.clientY); document.getElementById('hud-bl').textContent = p[0].toFixed(2) + ', ' + p[1].toFixed(2); } });
 
 // ================= frame =================
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -569,15 +485,18 @@ const FIELD_KEYS = ['delay','zscale','warp','evolve','scale','swirl','swirlScale
   'stretch','veinPow','veinAmt','hairAmt','hairFine','octaves','edges','edgeWidth','exposure'];
 function setCommon(pr) {
   const s = state;
-  gl.uniform2f(pr.u.u_res, W, H); gl.uniform1f(pr.u.u_time, simTime); gl.uniform2f(pr.u.u_seed, s.seedX, s.seedY);
+  gl.uniform2f(pr.u.u_res, W, H); gl.uniform1f(pr.u.u_time, simTime); gl.uniform2f(pr.u.u_seed, seed.x, seed.y);
   gl.uniform1f(pr.u.u_angle, s.angle * Math.PI / 180);
   for (const k of FIELD_KEYS) { const loc = pr.u['u_' + k]; if (loc) gl.uniform1f(loc, s[k]); }
 }
+let fpsN = 0, fpsAcc = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
+  panel.tick(dt);
+  if (innerWidth !== lastIW || innerHeight !== lastIH) resize();   // the panel opening or closing changes the picture's room
   // auto quality: keep frame time near budget by scaling the internal resolution
   if (frameN > 30) { ftAvg = ftAvg * 0.9 + (now - last) * 0.1; }
-  if (state.auto && now - lastAdjust > 1500 && frameN > 60) {
+  if (state.auto === 'on' && now - lastAdjust > 1500 && frameN > 60) {
     if (ftAvg > 24 && quality > 0.35) { quality = Math.max(0.35, quality - 0.1); resize(); lastAdjust = now; }
     else if (ftAvg < 13 && quality < 1.0) { quality = Math.min(1.0, quality + 0.1); resize(); lastAdjust = now; }
   }
@@ -614,7 +533,8 @@ function frame(now) {
   gl.uniform3fv(pr.u.u_dark, hex(s.dark)); gl.uniform3fv(pr.u.u_light, hex(s.light));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-  if (s.hud && (frameN & 7) === 0) document.getElementById('hud-tl').textContent = simTime.toFixed(3) + '\n' + String(frameN).padStart(6, '0') + '\n' + ftAvg.toFixed(1) + ' ms';
+  fpsN++; fpsAcc += dt; if (fpsAcc > 0.5) { panel.status(Math.round(fpsN / fpsAcc) + ' fps'); fpsN = 0; fpsAcc = 0; hudEl.style.width = innerWidth + 'px'; hudEl.style.height = innerHeight + 'px'; }
+  if (s.hud === 'on' && (frameN & 7) === 0) document.getElementById('hud-tl').textContent = simTime.toFixed(3) + '\n' + String(frameN).padStart(6, '0') + '\n' + ftAvg.toFixed(1) + ' ms';
   frameN++;
   requestAnimationFrame(frame);
 }
