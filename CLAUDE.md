@@ -385,6 +385,11 @@ The README explains the project for humans; this file is the working context.
   presets/<C.render.presetFile(name)>.jpg next to the page) or u.thumb (taken on Save by opt.snapPreset = C.render.grab(360): drawn
   right after a frame from C.render.layers()). `npm run preset-thumbs` (scripts/preset-thumbs.js, real GPU, visible window) makes the
   built-in ones: each preset applied in turn, waits 3.5 s (2 s more before the first), 480 px JPEGs; --all, --delay, slugs.
+- Reset to defaults (2026-12-09, [quiet] in bundle.js/.css, still to sync into the design system): a group's header has a reset icon
+  (.ctl-greset, on hover, only while something in it differs from its default), every tab ends with "Reset this tab" (.ctl-tabfoot,
+  footOf/footDirty, not on the project's left panel), and in FX / Post the panel's top right has a reset by Copy / Paste (.qs-reset,
+  keysOf(sec): includes the Layers stack gx_chain/gx_pat). resetKeys(ks, label): values to defaults, their LFOs/kicks removed, one undo
+  step. Keys found in the DOM: [data-k] rows and [data-rk] colour rows (keysIn). Copy/Paste now carry colours too.
 - `experiments/word-field/` (2026-12-08, from the owner's screen recording of a type piece): a 2D canvas of words only (an original
   word list, or the owner's own in Words › Your words), rebuilt as a new 'page' each cut. Looks, each its own tab (LOOKS [id, name,
   tip, key prefix, size × Words]): Scatter sc_, Highlight hi_, Big lines bg_, Spaced capitals cp_, Block fill fl_ (Redact and Broken

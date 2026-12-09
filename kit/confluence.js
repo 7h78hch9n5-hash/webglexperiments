@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 26f21c257d). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 750212c6a5). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -283,6 +283,7 @@ function createPanel(spec) {
     if (opt.onChange) opt.onChange(k, v, defs[k]);
     emit('change', k, v);
     if (SC.mac && k in SC.mac) macroFire(k, v);            // a macro turns its knobs
+    if (!footQ) footQ = requestAnimationFrame(() => { footQ = 0; footDirty(); });   // [quiet] Reset this tab lights up
     if ((whenAll || WHEN_KEYS.has(k)) && !whenQ) whenQ = requestAnimationFrame(() => applyWhen());   // [surface] rows that depend on it
   }
 
@@ -437,6 +438,7 @@ function createPanel(spec) {
     closeTip(); closeEd();
     scrollBox.scrollTop = 0;
     if (CS.tab) CS.tab(id);                                  // [surface]
+    footDirty();                                             // [quiet] Reset this tab
     persist(); if (opt.onTab) opt.onTab(id); emit('tab', id);
   }
 
@@ -452,10 +454,50 @@ function createPanel(spec) {
       const on = !sec.classList.contains('ctl-open'); setOpen(sec, name, on);
       if (on && CS.oneOpen && CS.oneOpen()) [...pane.children].forEach(o => { if (o !== sec && o.__name && o.classList.contains('ctl-open')) setOpen(o, o.__name, false); });   // [surface] one at a time
     });
+    const rb = el('button', 'ctl-greset', ICON_RESET);                       // [quiet] 2026-12-09 back to defaults, in the header
+    rb.title = 'Reset ' + name + ' to defaults'; rb.setAttribute('aria-label', rb.title);
+    rb.addEventListener('click', e => { e.stopPropagation(); resetKeys(keysIn(sec), sec.__name); markDirty(sec); });
+    sec.addEventListener('pointerenter', () => markDirty(sec));
+    sec.appendChild(rb);
     pane.appendChild(sec); sec.__name = name;
     groups.push({ sec, name, tab: pane.dataset.tab });
     return sec.querySelector('.ctl-inner');
   }
+  /* [quiet] 2026-12-09 RESET TO DEFAULTS: a group (a button in its header, shown on hover while something in it is changed),
+     a tab (a button at its foot), a rail section (FX / Post: top right, by Copy and Paste). Its LFOs and kicks go too; one undo step */
+  const ICON_RESET = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>';
+  function keysIn(node) {
+    const ks = new Set();
+    node.querySelectorAll('[data-k],[data-rk]').forEach(n => (n.dataset.k ? [n.dataset.k] : n.dataset.rk.split(',')).forEach(k => k && ks.add(k)));
+    return [...ks].filter(k => k in defaults && !k.startsWith('__'));
+  }
+  const keyDirty = k => String(k in base ? base[k] : values[k]) !== String(defaults[k]) || !!lfos[k];
+  function markDirty(node) { const d = keysIn(node).some(keyDirty); node.classList.toggle('ctl-dirty', d); return d; }
+  function resetKeys(ks, label) {
+    const ch = ks.filter(keyDirty);
+    if (!ch.length) { flash(label + ': already at the defaults'); return 0; }
+    histHint('Reset ' + label);
+    SC.mute++;
+    try { ch.forEach(k => { delete lfos[k]; if (values[k] !== defaults[k] || base[k] !== defaults[k]) { values[k] = base[k] = defaults[k]; fire(k, defaults[k]); } }); }
+    finally { SC.mute--; }
+    activePreset = null; syncAll(); renderLfoList(); persist(); refreshPresetChips(); applyWhen(); footDirty();
+    flash(label + ' back to the defaults (' + ch.length + ')');
+    return ch.length;
+  }
+  function footOf(id) {                                     // a tab's foot: Reset this tab, kept last in its pane
+    const pane = panes[id]; if (!pane || opt.side === 'left') return null;
+    let f = pane.querySelector(':scope > .ctl-tabfoot');
+    if (!f) {
+      if (!keysIn(pane).length) return null;
+      f = el('div', 'ctl-tabfoot'); const b = el('button', 'ctl-treset', ICON_RESET + '<span>Reset this tab</span>');
+      b.addEventListener('click', () => { const t = tabBar.querySelector('.ctl-tab[data-tab="' + CSS.escape(id) + '"]'); resetKeys(keysIn(pane), (t && t.title) || 'This tab'); });
+      f.appendChild(b);
+    }
+    if (pane.lastElementChild !== f) pane.appendChild(f);
+    return f;
+  }
+  let footQ = 0;
+  function footDirty() { const f = curTab && footOf(curTab); if (f) f.classList.toggle('ctl-dirty', keysIn(panes[curTab]).some(keyDirty)); }
   /* a group's description sits behind an (i) at the right of its header, not in the group itself */
   function addInfo(sec, text) {
     if (!sec || !text || sec.querySelector(':scope > .ctl-ginfo')) return;
@@ -919,6 +961,7 @@ function createPanel(spec) {
     if (def.palette && def.colors) return addPalette(parent, def);
     const row = el('div', 'ctl-swatches');
     const list = def.colors || [{ k: def.k, label: def.label }];
+    row.dataset.rk = list.map(c => c.k).join(',');                       // [quiet] its keys, for Reset
     list.forEach(c => {
       const w = el('div', 'ctl-swatch', '<input type="color" aria-label="' + esc(c.label || c.k) + '"><span>' + esc(c.label || c.k) + '</span>');
       const inp = w.querySelector('input');
@@ -937,6 +980,7 @@ function createPanel(spec) {
     const box = el('div', 'ctl-swatches ctl-palette');
     const pres = el('div', 'ctl-pals'), strip = el('div', 'ctl-pstrip'), sw = el('div', 'ctl-pswatches'), acts = el('div', 'ctl-btns ctl-palacts');
     box.append(pres, strip, sw, acts);
+    box.dataset.rk = list.map(c => c.k).join(',');                       // [quiet] its keys, for Reset
     const cur = () => list.map(c => values[c.k]);
     const grad = cols => 'linear-gradient(90deg, ' + (loop ? cols.concat(cols[0]) : cols).join(', ') + ')';
     const paintStrip = () => { strip.style.background = grad(cur()); };
@@ -3727,9 +3771,12 @@ function createPanel(spec) {
         const cb = el('button', 'qs-fold qs-clip', CI + '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>');
         const pb = el('button', 'qs-fold qs-clip', CI + '<path d="M9 4h6v3H9z"/><path d="M15 5.5h2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h2"/></svg>');
         const NM = { fx: 'FX', post: 'Post' }, ck = s => 'cfx-clip-' + s;
-        const keysOf = s => Object.keys(rows).filter(k => { if (k.startsWith('__')) return false; const n = root.querySelector('.ctl-pane [data-k="' + CSS.escape(k) + '"]'), pn = n && n.closest('.ctl-pane'); return !!pn && secOf(pn.dataset.tab) === s; });
+        const keysOf = s => [...new Set(tabIds.filter(t => secOf(t) === s && panes[t]).flatMap(t => keysIn(panes[t])))];   // colours too (2026-12-09)
         const read = s => { try { return JSON.parse(localStorage.getItem(ck(s)) || 'null'); } catch (e) { return null; } };
-        CS.clip = () => { const on = sec === 'fx' || sec === 'post'; cb.hidden = pb.hidden = !on; if (!on) return;
+        const rb = el('button', 'qs-fold qs-clip qs-reset', ICON_RESET);       // [quiet] 2026-12-09 every FX (or Post) setting back to its default
+        rb.addEventListener('click', () => { resetKeys(keysOf(sec), 'All ' + NM[sec]); CS.clip(); });
+        CS.clip = () => { const on = sec === 'fx' || sec === 'post'; cb.hidden = pb.hidden = rb.hidden = !on; if (!on) return;
+          rb.title = 'Reset every ' + NM[sec] + ' setting to its default'; rb.setAttribute('aria-label', rb.title);
           const c = read(sec), n = NM[sec]; cb.title = 'Copy the ' + n + ' settings'; cb.setAttribute('aria-label', cb.title);
           pb.disabled = !c; pb.title = c ? 'Paste the ' + n + ' settings from ' + (c.from || 'another page') : 'Paste ' + n + ': copy them somewhere first'; pb.setAttribute('aria-label', pb.title); };
         cb.addEventListener('click', () => { const s = sec, ks = keysOf(s), v = {}, l = {};
@@ -3742,7 +3789,7 @@ function createPanel(spec) {
             if (lfos[k] && !(c.l || {})[k]) delete lfos[k]; if ((c.l || {})[k]) lfos[k] = Object.assign(lfoDefault(), c.l[k]); });
           activePreset = null; syncAll(); renderLfoList(); persist(); refreshPresetChips(); applyWhen();
           flash(n ? NM[s] + ' settings pasted from ' + (c.from || 'another page') + ' (' + n + ')' : 'Nothing here matches those ' + NM[s] + ' settings'); });
-        chips.append(cb, pb);
+        chips.append(rb, cb, pb);
       }
       { const f = root.querySelector('.ctl-fold'); if (f) { f.classList.add('qs-fold'); chips.appendChild(f); if (opt.side === 'left') f.hidden = true; } }   // [project] not on the project's own panel   // [quiet] all open / all closed / one open, top right
       sc.insertBefore(top, sc.firstChild);
