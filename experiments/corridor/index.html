@@ -4,136 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Corridor</title>
+<link rel="stylesheet" href="../../kit/confluence.css">
 <style>
-  :root{
-    --ink:#e8e8e8; --dim:#767676; --line:rgba(255,255,255,.18);
-    --panel:rgba(0,0,0,.66); --track:rgba(255,255,255,.22);
-  }
-  body.invert{
-    --ink:#141414; --dim:#6a6a6a; --line:rgba(0,0,0,.22);
-    --panel:rgba(255,255,255,.7); --track:rgba(0,0,0,.25);
-  }
-  *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;
-    font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;color:var(--ink);
-    -webkit-font-smoothing:antialiased}
-  canvas{position:fixed;inset:0;display:block;width:100%;height:100%}
-
-  .btn{appearance:none;background:transparent;color:var(--dim);
-    border:1px solid var(--line);padding:6px 9px;font:inherit;font-size:10px;
-    letter-spacing:.05em;cursor:pointer;white-space:nowrap;
-    transition:color .18s,border-color .18s,background .18s}
-  .btn:hover{color:var(--ink);border-color:var(--ink)}
-  .btn:focus-visible{outline:1px solid currentColor;outline-offset:2px}
-  .btn.on{background:var(--ink);border-color:var(--ink);color:#000}
-  body.invert .btn.on{color:#fff}
-
-  #ui{position:fixed;left:20px;bottom:20px;z-index:10;font-size:11px;
-    letter-spacing:.03em;line-height:1.5;transition:opacity .35s ease;
-    max-width:min(340px,calc(100vw - 40px))}
-  #ui.hidden{opacity:0;pointer-events:none}
-  #name{margin-bottom:10px;letter-spacing:.24em;font-size:10px}
-  #name b{font-weight:400}
-  #name i{font-style:normal;color:var(--dim);letter-spacing:.06em;margin-left:10px}
-  .row{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
-  #meter{display:flex;align-items:flex-end;gap:2px;height:16px;margin-bottom:9px}
-  #meter span{width:3px;background:var(--ink);height:1px}
-  #hint{color:var(--dim);font-size:10px;letter-spacing:.04em}
-  #hint kbd{font:inherit;border:1px solid var(--line);padding:0 3px;margin:0 1px}
-
-  #panel{position:fixed;right:20px;top:20px;z-index:11;width:274px;
-    max-height:calc(100vh - 40px);display:flex;flex-direction:column;
-    background:var(--panel);border:1px solid var(--line);
-    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
-    font-size:10px;letter-spacing:.03em;transition:opacity .35s ease}
-  #panel.hidden{opacity:0;pointer-events:none}
-  #panel.folded #panelBody{display:none}
-  #panelHead{display:flex;align-items:center;justify-content:space-between;
-    padding:11px 12px;border-bottom:1px solid var(--line);cursor:pointer;
-    letter-spacing:.2em;font-size:10px;user-select:none}
-  #panelHead span:last-child{color:var(--dim);letter-spacing:0;font-size:12px}
-  #panelBody{overflow-y:auto;overscroll-behavior:contain;padding:2px 0 10px}
-  #panelBody::-webkit-scrollbar{width:6px}
-  #panelBody::-webkit-scrollbar-thumb{background:var(--track)}
-  #fps{position:fixed;right:20px;bottom:20px;z-index:10;color:var(--dim);
-    font-size:10px;letter-spacing:.08em;transition:opacity .35s}
-  #fps.hidden{opacity:0}
-
-  details{border-bottom:1px solid var(--line)}
-  details:last-of-type{border-bottom:0}
-  summary{padding:9px 12px;cursor:pointer;color:var(--ink);letter-spacing:.14em;
-    list-style:none;display:flex;justify-content:space-between;align-items:center}
-  summary::-webkit-details-marker{display:none}
-  summary::after{content:"+";color:var(--dim)}
-  details[open] summary::after{content:"\2013"}
-  .fields{padding:2px 12px 12px}
-
-  .ctl{display:grid;grid-template-columns:82px 1fr 32px;align-items:center;
-    gap:8px;padding:3px 0;color:var(--dim)}
-  .ctl:hover{color:var(--ink)}
-  .ctl b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ctl var{font-style:normal;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
-
-  input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:12px;
-    background:transparent;cursor:pointer;margin:0}
-  input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--track)}
-  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:7px;height:11px;
-    background:var(--ink);margin-top:-5px;border:0;border-radius:0}
-  input[type=range]::-moz-range-track{height:1px;background:var(--track)}
-  input[type=range]::-moz-range-thumb{width:7px;height:11px;background:var(--ink);
-    border:0;border-radius:0}
-  input[type=range]:focus-visible{outline:1px solid var(--ink);outline-offset:3px}
-  input[type=color]{-webkit-appearance:none;appearance:none;width:100%;height:13px;
-    border:1px solid var(--line);background:transparent;padding:0;cursor:pointer}
-  input[type=color]::-webkit-color-swatch-wrapper{padding:1px}
-  input[type=color]::-webkit-color-swatch{border:0}
-  .ctl b{cursor:help}
-  .ctl b:hover{text-decoration:underline dotted}
-  .tip{color:var(--dim);font-size:9.5px;line-height:1.5;padding:1px 0 7px;
-    border-left:1px solid var(--line);padding-left:7px;margin:0 0 4px}
-
-  #drop{position:fixed;inset:0;z-index:20;display:none;place-items:center;
-    background:rgba(0,0,0,.72);border:1px dashed rgba(255,255,255,.4);
-    font-size:12px;letter-spacing:.1em;color:#fff}
-  #drop.show{display:grid}
-
-  @media (max-width:760px){
-    #ui{left:14px;top:14px;bottom:auto}
-    #fps{display:none}
-    #panel{right:0;left:0;bottom:0;top:auto;width:100%;max-height:54vh;
-      border-left:0;border-right:0;border-bottom:0}
-  }
-  @media (prefers-reduced-motion:reduce){ .btn,#panel,#ui{transition:none} }
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;display:block;width:100%;height:100%}
+  body.invert{background:#fff}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 
-<div id="ui">
-  <div id="name"><b>Corridor</b><i>hallway of blocks</i></div>
-  <div id="meter"></div>
-  <div class="row">
-    <button class="btn" id="bSynth">Play generated track</button>
-    <button class="btn" id="bMic">Microphone</button>
-    <label class="btn" for="file" tabindex="0">Load file</label>
-    <input id="file" type="file" accept="audio/*" hidden>
-  </div>
-  <div id="hint">Drop a track anywhere. <kbd>h</kbd> hide all · <kbd>c</kbd> panel · <kbd>space</kbd> pause</div>
-</div>
-
-<div id="panel">
-  <div id="panelHead"><span>Controls</span><span id="fold">&#8211;</span></div>
-  <div id="panelBody"></div>
-</div>
-<div id="fps"></div>
-<div id="drop">Release to play</div>
-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="../../kit/confluence.js"></script>
 <script>
 (function(){
 'use strict';
 if (typeof THREE === 'undefined') {
-  document.getElementById('hint').textContent = "Couldn't load the 3D library. Reload to try again.";
+  document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;inset:0;display:grid;place-items:center;color:#ccc;font:14px system-ui,sans-serif">Couldn\u2019t load the 3D library. Reload to try again.</p>');
   return;
 }
 const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
@@ -482,8 +369,9 @@ const fadeMat = new THREE.MeshBasicMaterial({color:0x000000, transparent:true,
 const fadeScene = new THREE.Scene();
 fadeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), fadeMat));
 
+let lastW = 0, lastH = 0;
 function resize(){
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = window.innerWidth, h = window.innerHeight; lastW = w; lastH = h;
   renderer.setSize(w, h, false);
   camera.aspect = w/h; camera.updateProjectionMatrix();
   makeTargets(Math.floor(w*DPR), Math.floor(h*DPR));
@@ -1439,7 +1327,6 @@ function ensureCtx(){
 function disconnectSource(){
   stopSynth();
   if (source){ try{ source.disconnect(); }catch(e){} source=null; }
-  if (mediaEl){ mediaEl.pause(); mediaEl.src=''; mediaEl=null; }
   if (micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream=null; }
 }
 function band(loHz, hiHz){
@@ -1544,22 +1431,9 @@ async function useMic(){
     setMode('mic');
   } catch(err){
     micStream = null;
-    say('Microphone unavailable here. Load a file or play the generated track instead.');
+    say('Microphone unavailable');
   }
 }
-function useFile(f){
-  if (!f) return;
-  ensureCtx(); ctx.resume();
-  disconnectSource();
-  mediaEl = new Audio(URL.createObjectURL(f));
-  mediaEl.loop = true; mediaEl.crossOrigin = 'anonymous';
-  source = ctx.createMediaElementSource(mediaEl);
-  source.connect(master);
-  mediaEl.play().catch(()=> say('Tap once to start playback.'));
-  setMode('file');
-  say(f.name.length > 32 ? f.name.slice(0,31)+'\u2026' : f.name);
-}
-
 /* ================= reactive state ================= */
 const S = {bass:0, low:0, mid:0, high:0, energy:0, flash:0, boost:0,
            roll:0, rollVel:0, avgBass:0, lastBeat:-1, beats:0, fov:P.fov, pulseZ:999};
@@ -1575,6 +1449,13 @@ function readAudio(dt){
       S.mid=lerp(S.mid,m,0.3);   S.high=lerp(S.high,h,0.3);
       afterBands(dt); return;
     }
+  }
+  const snd = window.Confluence && Confluence.sound;       // a file playing in the kit's Sound tab
+  if (snd && snd.playing()){
+    b = clamp(snd.level('bass')*P.sens,0,1); m = clamp(snd.level('mid')*P.sens,0,1); h = clamp(snd.level('high')*P.sens,0,1); l = (b+m)/2;
+    S.bass=lerp(S.bass,b,0.45); S.low=lerp(S.low,l,0.4);
+    S.mid=lerp(S.mid,m,0.3);   S.high=lerp(S.high,h,0.3);
+    afterBands(dt); return;
   }
   const ph = (t*108/60) % 1;
   b = Math.pow(1-ph, 3.2)*0.85*P.sens;
@@ -1602,11 +1483,12 @@ function beat(){
 /* ================= loop ================= */
 const clock = new THREE.Clock();
 let fpsAcc = 0, fpsN = 0;
-const fpsEl = document.getElementById('fps');
 
 function frame(){
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
+  panel.tick(dt); syncFromPanel();
+  if (window.innerWidth !== lastW || window.innerHeight !== lastH) resize();
   if (!P.paused) t += dt;
 
   readAudio(dt);
@@ -1830,9 +1712,8 @@ function frame(){
     pass(compMat, null);
   }
 
-  drawMeter();
   fpsAcc += dt; fpsN++;
-  if (fpsAcc > 0.5){ fpsEl.textContent = Math.round(fpsN/fpsAcc)+' fps'; fpsAcc=0; fpsN=0; }
+  if (fpsAcc > 0.5){ if (!sayHold) panel.status(Math.round(fpsN/fpsAcc)+' fps'); fpsAcc=0; fpsN=0; }
 }
 
 /* ================= control panel ================= */
@@ -2007,7 +1888,7 @@ const GROUPS = [
     {k:'fovPulse',   l:'Lens pulse',  min:0, max:40,   s:1},
     {k:'fog',        l:'Fog',         min:0.002, max:0.04, s:0.001},
     {k:'trailLen',   l:'Trail length',min:0, max:1,    s:0.05}
-  ], toggles:[{k:'trails', l:'Trails'}, {k:'invert', l:'Invert'}, {k:'paused', l:'Pause'}]},
+  ], toggles:[{k:'trails', l:'Trails'}, {k:'invert', l:'Invert'}]},
   {name:'Audio', items:[
     {k:'sens',      l:'Sensitivity',   min:0.2, max:3, s:0.05},
     {k:'threshold', l:'Beat threshold',min:1.05, max:2, s:0.01},
@@ -2151,26 +2032,67 @@ const TIPS = {
   bpm:"Tempo of the built-in generated track."
 };
 const TOG_REBUILD = {organic:1, flCells:1, flEdges:1, verts:1};
-const inputs = {}, toggleEls = {}, choiceEls = {};
-const body = document.getElementById('panelBody');
 function fmt(v, s){
   if (s >= 1) return String(Math.round(v));
   if (s >= 0.05) return (Math.round(v*100)/100).toString();
   return v.toFixed(3);
 }
+
+/* ---- the shared Confluence kit: its rows are made from GROUPS above ---- */
+const KIND = {}, NEEDS = {};                     // per key: 'num' | 'col' | 'tog' | 'pick', and whether a change rebuilds the hallway
+const DEG = {streakAngle:1, starAngle:1, fov:1, twist:1};
+function rowsOf(name){
+  const g = GROUPS.find(x => x.name === name), rows = [];
+  if (g.toggles) for (const tg of g.toggles){ KIND[tg.k] = 'tog'; NEEDS[tg.k] = !!(g.rebuild || TOG_REBUILD[tg.k]);
+    rows.push({k:tg.k, type:'chips', label:tg.l, value:DEFAULTS[tg.k] ? 'on' : 'off', options:[['off','Off'],['on','On']], tip:TIPS[tg.k]}); }
+  if (g.choices) for (const ch of g.choices){ KIND[ch.k] = 'pick'; NEEDS[ch.k] = false;
+    rows.push({k:ch.k, type:'chips', label:ch.l, value:'o'+DEFAULTS[ch.k], options:ch.opts.map((o,i)=>['o'+i, o]), tip:TIPS[ch.k]}); }
+  let cols = [];
+  const flush = ()=>{ if (cols.length){ rows.push({type:'color', colors:cols}); cols = []; } };
+  if (g.items) for (const it of g.items){ NEEDS[it.k] = !!(it.rebuild || g.rebuild);
+    if (it.type === 'color'){ KIND[it.k] = 'col'; cols.push({k:it.k, label:it.l, value:DEFAULTS[it.k]}); if (cols.length === 3) flush(); continue; }
+    flush(); KIND[it.k] = 'num';
+    rows.push({k:it.k, label:it.l, min:it.min, max:it.max, step:it.s, value:DEFAULTS[it.k], tip:TIPS[it.k],
+               format: DEG[it.k] ? (v=> Math.round(v)+'°') : (v=> fmt(v, it.s)), lfo: !NEEDS[it.k] && it.k !== 'bpm' && it.k !== 'volume'}); }
+  flush();
+  return rows;
+}
+const grp = (name, as) => ({name: as || name, rows: rowsOf(name)});
+const TABS = [
+  {id:'motion', name:'Motion', groups:[grp('Motion'), grp('Block movement')]},
+  {id:'hallway', name:'Hallway', groups:[grp('Hallway'), grp('Hallway shape', 'Shape')]},
+  {id:'edges', name:'Edges', groups:[grp('Edges'), grp('Edge dots'), grp('Links'), grp('Neon run')]},
+  {id:'faces', name:'Faces', groups:[grp('Face flashes'), grp('Wall colours')]},
+  {id:'lens', name:'Lens', groups:[grp('Lens'), grp('Flare'), grp('Feedback')]},
+  {id:'listen', name:'Listen', groups:[{name:'Listening', rows:[
+    {type:'note', text:'The hallway moves with sound: a file playing in the Sound tab, the generated track, or the microphone. With none of them it keeps a quiet pulse of its own.'},
+    {type:'buttons', buttons:[{label:'Generated track', onClick:()=> useSynth()}, {label:'Microphone', onClick:()=> useMic()}]}
+  ].concat(rowsOf('Audio'))}]}
+];
+const enc = (k, v) => KIND[k] === 'tog' ? (v ? 'on' : 'off') : KIND[k] === 'pick' ? 'o'+v : v;
+const dec = (k, v) => KIND[k] === 'tog' ? (v === 'on' ? 1 : 0) : KIND[k] === 'pick' ? +String(v).slice(1) : v;
+const STEP = {}; GROUPS.forEach(g => (g.items||[]).forEach(it => { if (it.s) STEP[it.k] = it; }));
+/* write a value the way a person would: through the panel */
+function setP(k, v){
+  if (!(k in KIND)){ P[k] = v; return; }
+  if (KIND[k] === 'num'){ const it = STEP[k]; v = clamp(Math.round(v/it.s)*it.s, it.min, it.max); v = +v.toFixed(4); }
+  P[k] = v; panel.set(k, enc(k, v));
+}
+function syncFromPanel(){ const v = panel.values; for (const k in KIND){ const x = v[k]; if (x !== undefined) P[k] = dec(k, x); } }
+let inPalette = false, ready = false;
 function onChange(k, needsRebuild){
   if (k === 'smooth' && analyser) analyser.smoothingTimeConstant = P.smooth;
   if (k === 'volume' && master) master.gain.value = P.volume;
   if (k === 'bpm' && delayNode) delayNode.delayTime.value = 60/P.bpm*0.75;
   if (k === 'invert') document.body.classList.toggle('invert', !!P.invert);
-  if (k === 'palette' && PALETTES[P.palette]){
-    Object.assign(P, PALETTES[P.palette]);
-    if (P.wallMix < 0.05) P.wallMix = 0.75;
-    syncAll();
+  if (k === 'palette' && PALETTES[P.palette] && !inPalette){
+    inPalette = true;
+    const pal = PALETTES[P.palette]; for (const c in pal) setP(c, pal[c]);
+    if (P.wallMix < 0.05) setP('wallMix', 0.75);
+    inPalette = false;
   }
-  if (k === 'colL' || k === 'colR' || k === 'colF' || k === 'colC'){
-    P.palette = 0;                       // hand-picked colours leave the palette
-    if (choiceEls.palette) choiceEls.palette.forEach((e,i)=> e.classList.toggle('on', i === 0));
+  if ((k === 'colL' || k === 'colR' || k === 'colF' || k === 'colC') && !inPalette && P.palette !== 0){
+    inPalette = true; setP('palette', 0); inPalette = false;   // hand-picked colours leave the palette
   }
   if (k === 'eFrame' || k === 'eDepth' || k === 'eBack' || k === 'wire' || k === 'verts')
     applyEdgeVisibility();
@@ -2179,217 +2101,60 @@ function onChange(k, needsRebuild){
 }
 let rbTimer = null;
 function queueRebuild(){ clearTimeout(rbTimer); rbTimer = setTimeout(rebuild, 110); }
-
-const presWrap = document.createElement('div');
-presWrap.className = 'fields'; presWrap.style.paddingTop = '10px';
-const presRow = document.createElement('div'); presRow.className = 'row';
-for (const nm of Object.keys(PRESETS)){
-  const b = document.createElement('button'); b.className='btn'; b.textContent = nm;
-  b.onclick = ()=>{ Object.assign(P, DEFAULTS, PRESETS[nm]); syncAll(); rebuild(); };
-  presRow.appendChild(b);
-}
-const bReset = document.createElement('button');
-bReset.className='btn'; bReset.textContent='Reset';
-bReset.onclick = ()=>{ Object.assign(P, DEFAULTS); syncAll(); rebuild(); };
-presRow.appendChild(bReset);
-presWrap.appendChild(presRow);
-body.appendChild(presWrap);
-
-for (const g of GROUPS){
-  const d = document.createElement('details'); d.open = true;
-  const sm = document.createElement('summary'); sm.innerHTML = '<span>'+g.name+'</span>';
-  d.appendChild(sm);
-  const f = document.createElement('div'); f.className = 'fields';
-
-  if (g.choices) for (const ch of g.choices){
-    const r = document.createElement('div'); r.className='row'; r.style.marginBottom='8px';
-    const els = [];
-    ch.opts.forEach((o, i)=>{
-      const b = document.createElement('button');
-      b.className = 'btn' + (P[ch.k] === i ? ' on' : '');
-      b.textContent = o;
-      b.onclick = ()=>{ P[ch.k] = i; els.forEach((e,j)=> e.classList.toggle('on', j===i)); onChange(ch.k); };
-      els.push(b); r.appendChild(b);
-    });
-    choiceEls[ch.k] = els;
-    f.appendChild(r);
-  }
-
-  if (g.items) for (const it of g.items){
-    const row = document.createElement('div'); row.className = 'ctl';
-    const lab = document.createElement('b'); lab.textContent = it.l;
-    const inp = document.createElement('input');
-    const val = document.createElement('var');
-    const colour = it.type === 'color';
-
-    if (colour){
-      inp.type = 'color'; inp.value = P[it.k]; val.textContent = '';
-      inp.addEventListener('input', ()=>{ P[it.k] = inp.value; onChange(it.k, it.rebuild || g.rebuild); });
-    } else {
-      inp.type='range'; inp.min=it.min; inp.max=it.max; inp.step=it.s; inp.value=P[it.k];
-      val.textContent = fmt(P[it.k], it.s);
-      inp.addEventListener('input', ()=>{
-        P[it.k] = parseFloat(inp.value);
-        val.textContent = fmt(P[it.k], it.s);
-        onChange(it.k, it.rebuild || g.rebuild);
-      });
-    }
-    inputs[it.k] = {inp, val, s:it.s, colour};
-
-    let tipEl = null;
-    lab.addEventListener('click', ()=>{
-      if (tipEl){ tipEl.remove(); tipEl = null; return; }
-      tipEl = document.createElement('div');
-      tipEl.className = 'tip';
-      tipEl.textContent = TIPS[it.k] || 'No description yet.';
-      row.after(tipEl);
-    });
-    row.append(lab, inp, val); f.appendChild(row);
-  }
-
-  if (g.toggles){
-    const r = document.createElement('div'); r.className='row'; r.style.marginTop='8px';
-    for (const tg of g.toggles){
-      const b = document.createElement('button');
-      b.className = 'btn' + (P[tg.k] ? ' on' : '');
-      b.textContent = tg.l;
-      if (TIPS[tg.k]) b.title = TIPS[tg.k];
-      b.onclick = ()=>{ P[tg.k] = P[tg.k]?0:1; b.classList.toggle('on', !!P[tg.k]);
-                        onChange(tg.k, g.rebuild || TOG_REBUILD[tg.k]); };
-      toggleEls[tg.k] = b; r.appendChild(b);
-    }
-    f.appendChild(r);
-  }
-  if (g.buttons){
-    const r = document.createElement('div'); r.className='row'; r.style.marginTop='6px';
-    for (const bt of g.buttons){
-      const b = document.createElement('button'); b.className='btn'; b.id = bt.id;
-      b.textContent = bt.l; r.appendChild(b);
-    }
-    f.appendChild(r);
-  }
-  d.appendChild(f); body.appendChild(d);
-}
-
 function syncAll(){
-  for (const k in inputs){
-    inputs[k].inp.value = P[k];
-    if (!inputs[k].colour) inputs[k].val.textContent = fmt(P[k], inputs[k].s);
-  }
-  for (const k in toggleEls) toggleEls[k].classList.toggle('on', !!P[k]);
-  for (const k in choiceEls) choiceEls[k].forEach((e,i)=> e.classList.toggle('on', P[k]===i));
+  syncFromPanel();
   document.body.classList.toggle('invert', !!P.invert);
   applyEdgeVisibility();
   if (analyser) analyser.smoothingTimeConstant = P.smooth;
   if (master) master.gain.value = P.volume;
   if (delayNode) delayNode.delayTime.value = 60/P.bpm*0.75;
 }
-
-document.getElementById('bRebuild').onclick = rebuild;
-document.getElementById('bRandom').onclick = ()=>{
-  P.width = rnd(8,36); P.height = rnd(6,26);
-  P.blockLen = rnd(6,30); P.lenVar = rnd(0,0.8);
-  P.bands = Math.round(rnd(1,6)); P.step = rnd(0,4);
-  P.thickness = rnd(3,20); P.splitChance = rnd(0,0.9);
-  P.wallC = Math.random() < 0.8 ? 1 : 0;
-  P.fog = rnd(0.006,0.026); P.eye = rnd(-0.5,0.4);
-  P.moveMode = Math.floor(rnd(0,5)); P.moveAmp = Math.random()<0.5 ? 0 : rnd(0.3,2.4);
-  P.flMode = Math.floor(rnd(0,4)); P.flWhere = Math.floor(rnd(0,3));
-  P.flHue2 = Math.random(); P.flMix = rnd(0,0.6);
-  P.wireCell = rnd(1,6); P.scatter = rnd(0,0.9); P.dotMode = Math.floor(rnd(0,4));
-  P.bend = Math.random()<0.5 ? 0 : rnd(3,12); P.rise = Math.random()<0.6 ? 0 : rnd(2,6);
-  P.bendPeriod = rnd(80,300); P.twist = Math.random()<0.6 ? 0 : rnd(-60,60);
-  P.flare = Math.random()<0.6 ? 0 : rnd(0.1,0.35); P.flarePeriod = rnd(40,200);
-  P.openings = Math.random()<0.7 ? 0 : rnd(0.05,0.3);
-  P.balance = rnd(-0.4,0.4); P.stepChance = rnd(0.2,1);
-  P.merge = rnd(0,0.9); P.heightVar = rnd(0,1); P.bandsVar = Math.round(rnd(0,3));
-  P.minH = rnd(0.4,4); P.seamDrift = rnd(0,6); P.recut = rnd(0,0.5); P.linkDensity = rnd(0.05,1); P.linkPair = Math.floor(rnd(0,4)); P.linkSkew = rnd(0,45);
+function togglePause(){ P.paused = P.paused ? 0 : 1; panel.barLabel('pause', P.paused ? 'Play' : 'Pause'); }
+function randomise(){
+  const R = {};
+  R.width = rnd(8,36); R.height = rnd(6,26);
+  R.blockLen = rnd(6,30); R.lenVar = rnd(0,0.8);
+  R.bands = Math.round(rnd(1,6)); R.step = rnd(0,4);
+  R.thickness = rnd(3,20); R.splitChance = rnd(0,0.9);
+  R.wallC = Math.random() < 0.8 ? 1 : 0;
+  R.fog = rnd(0.006,0.026); R.eye = rnd(-0.5,0.4);
+  R.moveMode = Math.floor(rnd(0,5)); R.moveAmp = Math.random()<0.5 ? 0 : rnd(0.3,2.4);
+  R.flMode = Math.floor(rnd(0,4)); R.flWhere = Math.floor(rnd(0,3));
+  R.flMix = rnd(0,0.6);
+  R.wireCell = rnd(1,6); R.scatter = rnd(0,0.9); R.dotMode = Math.floor(rnd(0,4));
+  R.bend = Math.random()<0.5 ? 0 : rnd(3,12); R.rise = Math.random()<0.6 ? 0 : rnd(2,6);
+  R.bendPeriod = rnd(80,300); R.twist = Math.random()<0.6 ? 0 : rnd(-60,60);
+  R.flare = Math.random()<0.6 ? 0 : rnd(0.1,0.35); R.flarePeriod = rnd(40,200);
+  R.openings = Math.random()<0.7 ? 0 : rnd(0.05,0.3);
+  R.balance = rnd(-0.4,0.4); R.stepChance = rnd(0.2,1);
+  R.merge = rnd(0,0.9); R.heightVar = rnd(0,1); R.bandsVar = Math.round(rnd(0,3));
+  R.minH = rnd(0.4,4); R.seamDrift = rnd(0,6); R.recut = rnd(0,0.5); R.linkDensity = rnd(0.05,1); R.linkPair = Math.floor(rnd(0,4)); R.linkSkew = rnd(0,45);
+  inPalette = true; for (const k in R) setP(k, R[k]); inPalette = false;
   syncAll(); rebuild();
-};
+}
+const presetVals = o => { const out = {}; for (const k in o) out[k] = enc(k, o[k]); return out; };
+const panel = Confluence.createPanel({
+  title:'Corridor', storageKey:'corridor-1', tempo:122, tabs:TABS, lfoTab:'motion',
+  quiet:{ hero:['speed','width','height','edge','edgeHue','fov','glow','feedback','streakAngle','starAngle'], line:['streakAngle','starAngle'] },
+  presets: Object.keys(PRESETS).map(name => ({name, values: presetVals(PRESETS[name])})),
+  shortcuts:{ ' ':{label:'Pause / play', run:()=> togglePause()}, r:{label:'Rebuild the hallway', run:()=> rebuild()} },
+  bar:[{id:'pause', label:'Pause', icon:'pause', run:()=> togglePause(), key:'Space'}, '|',
+       {label:'Rebuild', run:()=> rebuild(), key:'R'}, {label:'Randomise', run:()=> randomise()}],
+  reactions:[['rebuild','Rebuild', ()=> rebuild()], ['randomise','Randomise', ()=> randomise()]],
+  isPaused:()=> !!P.paused,
+  onChange(k){ if (!ready || !(k in KIND)) return; P[k] = dec(k, panel.values[k]); onChange(k, NEEDS[k]); },
+  onPreset(){ if (!ready) return; syncAll(); rebuild(); }
+});
 
-/* ================= source panel + keys ================= */
-const ui = document.getElementById('ui');
-const panel = document.getElementById('panel');
-const bSynth = document.getElementById('bSynth');
-const bMic   = document.getElementById('bMic');
-const fileIn = document.getElementById('file');
-const hint   = document.getElementById('hint');
-const drop   = document.getElementById('drop');
-const defaultHint = hint.innerHTML;
-let sayTimer = null;
-function say(msg){
-  hint.textContent = msg;
-  clearTimeout(sayTimer);
-  sayTimer = setTimeout(()=>{ hint.innerHTML = defaultHint; }, 4200);
-}
-function setMode(m){
-  mode = m;
-  bSynth.classList.toggle('on', m==='synth');
-  bMic.classList.toggle('on', m==='mic');
-}
-const bars = [];
-const meter = document.getElementById('meter');
-for (let i=0;i<28;i++){ const s=document.createElement('span'); meter.appendChild(s); bars.push(s); }
-let meterFrame = 0;
-function drawMeter(){
-  if ((meterFrame++ % 2) !== 0) return;
-  const n = bars.length;
-  for (let i=0;i<n;i++){
-    let v;
-    if (analyser && mode!=='idle'){
-      const idx = Math.floor(Math.pow(i/n, 1.9) * (freq.length*0.45));
-      v = freq[idx]/255;
-    } else {
-      v = [S.bass,S.low,S.mid,S.high][i%4] * (0.5 + 0.5*Math.sin(t*3 + i));
-    }
-    bars[i].style.height = (1 + v*15).toFixed(1)+'px';
-    bars[i].style.opacity = (0.35 + v*0.65).toFixed(2);
-  }
-}
-bSynth.addEventListener('click', useSynth);
-bMic.addEventListener('click', useMic);
-fileIn.addEventListener('change', e=> useFile(e.target.files[0]));
-document.querySelector('label[for=file]').addEventListener('keydown', e=>{
-  if (e.key==='Enter'||e.key===' '){ e.preventDefault(); fileIn.click(); }
-});
-const head = document.getElementById('panelHead');
-head.addEventListener('click', ()=>{
-  panel.classList.toggle('folded');
-  document.getElementById('fold').textContent = panel.classList.contains('folded') ? '+' : '\u2013';
-});
-window.addEventListener('keydown', e=>{
-  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
-  const k = e.key.toLowerCase();
-  if (k === 'h'){
-    ui.classList.toggle('hidden'); panel.classList.toggle('hidden'); fpsEl.classList.toggle('hidden');
-  }
-  else if (k === 'c'){ panel.classList.toggle('hidden'); }
-  else if (k === 'r'){ rebuild(); }
-  else if (k === 't'){ P.trails = P.trails?0:1; syncAll(); }
-  else if (k === ' '){ e.preventDefault(); P.paused = P.paused?0:1; syncAll(); }
-});
-window.addEventListener('dragover', e=>{ e.preventDefault(); drop.classList.add('show'); });
-window.addEventListener('dragleave', e=>{ if (e.relatedTarget===null) drop.classList.remove('show'); });
-window.addEventListener('drop', e=>{
-  e.preventDefault(); drop.classList.remove('show');
-  const f = e.dataTransfer.files && e.dataTransfer.files[0];
-  if (f && f.type.startsWith('audio')) useFile(f);
-  else if (f) say('That file is not audio.');
-});
-let idleTimer = null;
-function nudge(){
-  ui.classList.remove('hidden');
-  clearTimeout(idleTimer);
-  idleTimer = setTimeout(()=> ui.classList.add('hidden'), 7000);
-}
-window.addEventListener('mousemove', nudge);
-window.addEventListener('touchstart', nudge, {passive:true});
-panel.addEventListener('mouseenter', ()=> clearTimeout(idleTimer));
+/* ---- small notices (microphone refused, and so on) go to the bar's readout ---- */
+let sayHold = 0, sayTimer = null;
+function say(msg){ sayHold = 1; panel.status(msg); clearTimeout(sayTimer); sayTimer = setTimeout(()=>{ sayHold = 0; }, 4200); }
+function setMode(m){ mode = m; }
 
+syncAll();
 resize();
 rebuild();
-syncAll();
-nudge();
+ready = true;
 requestAnimationFrame(frame);
 
 })();
