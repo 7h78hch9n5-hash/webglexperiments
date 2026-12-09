@@ -39,6 +39,9 @@ const TABS = [
       sl('detail', 'Detail', 2, 8, 1, 7, (v) => Math.round(v) + ' layers', 'Layers of ever finer creases. Fewer is softer and faster.', { lfo: false }),
       sl('warp', 'Warp', 0, 6, .05, 4, (v) => (v ? v.toFixed(2) : 'off'), 'How far the noise folds back on itself (as in Plasma Drift).'),
       sl('fold', 'Bands', 0, 1, .01, .55, pct, 'How many glowing bands run through the plasma (as its colour bands in Embers).'),
+      sl('spots', 'Dark spots', 0, 1, .01, .4, pct, 'How much of the plasma is dark spots: the parts that light up on a strike.'),
+      sl('stretch', 'Long', 0, 1, .01, .45, offPct, 'Draws the plasma out, so its dark spots become long streaks.'),
+      sl('sang', 'Long way', 0, 180, 1, 70, (v) => Math.round(v) + '°', 'Which way the streaks run: 90° upright.'),
       sl('lines', 'Vein width', .1, 3, .01, 1, xf, 'How wide the creases read, dark or lit.'),
       sl('puff', 'Clouds', 0, 2, .01, 1, xf, 'How much the blobs between the veins stand out.'),
       sl('evolve', 'Flow', 0, 1, .01, .15, offPct, 'The pattern flows and changes shape, like Plasma Drift.'),
@@ -85,14 +88,6 @@ const TABS = [
       sl('ly', 'Light height', 0, 1, .01, .8, pct),
       sl('lsize', 'Light size', .05, 1.5, .01, .4, pct),
     ] },
-    { name: 'Swirl', open: true, rows: [
-      sl('vx', 'Across', 0, 1, .01, .56, pct),
-      sl('vy', 'Height', 0, 1.2, .01, .85, pct),
-      sl('vsize', 'Size', .05, .8, .005, .2, pct),
-      sl('vtwist', 'Twist', 0, 8, .01, .6, (v) => (v ? v.toFixed(1) : 'off')),
-      sl('vstretch', 'Streaks', 0, 1, .01, 0, offPct, 'The pattern is drawn out into streaks round the swirl.'),
-      sl('vturn', 'Turns', -2, 2, .01, .05, (v) => (v ? v.toFixed(2) + ' /s' : 'still'), 'How fast the swirl turns; below 0 the other way.'),
-    ] },
   ] },
   { id: 'colour', name: 'Colour', groups: [
     { name: 'Colours', open: true, flat: true, rows: [
@@ -114,9 +109,9 @@ const TABS = [
 ];
 const PRESETS = [
   { name: 'Charge', values: {} },
-  { name: 'Slow storm', values: { mode: 'random', rate: .35, lead: .3, after: 2.2, flen: .2, spreadt: .25, evolve: .2, vturn: .08, amb: .6 } },
+  { name: 'Slow storm', values: { mode: 'random', rate: .35, lead: .3, after: 2.2, flen: .2, spreadt: .25, evolve: .2, amb: .6 } },
   { name: 'Root fire', values: { lead: .45, lwidth: .2, fpow: .3, bloom: .5, lift: .3, after: .8, every: '1', lpow: 2.2, reach: .4 } },
-  { name: 'Cold', values: { cShadow: '#03030a', cFog: '#4b3aa6', cHot: '#f1ecff', cLead: '#7ff0ff', cVein: '#000000', after: .7, vtwist: 4 } },
+  { name: 'Cold', values: { cShadow: '#03030a', cFog: '#4b3aa6', cHot: '#f1ecff', cLead: '#7ff0ff', cVein: '#000000', after: .7 } },
   { name: 'Static', values: { lead: 0, fpow: .7, bloom: .3, flen: .04, after: .12, every: '0.25', irreg: .6, wander: 1, reach: .5, detail: 8, fold: .8 } },
   { name: 'Strobe', values: { every: '0.25', irreg: 0, lead: .05, flen: .05, after: .18, shake: .3 } },
   { name: 'Shifting', values: { renew: '1', every: '1', after: .9, evolve: .3 } },
@@ -145,7 +140,7 @@ const flashNow = (a, sg) => strike(a, sg, true);
 
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,      // the effects stack is there, off at first: the picture shows clean
-  quiet: { hero: ['scale', 'fold', 'after', 'vtwist'],
+  quiet: { hero: ['scale', 'spots', 'after', 'stretch'],
     tint: (gid) => ({ veins: '#cdb8ea', strikes: '#f0a8a0', sky: '#a8c4f4', colour: '#f2b8d2', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
   title: 'Charge', storageKey: 'charge-2', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Strike', run: strike }, f: { label: 'Flash', run: flashNow }, n: { label: 'New pattern', run: newPattern } },
@@ -171,6 +166,7 @@ uniform float uTime, uSeed, uZoom;
 uniform vec4 uS0, uS1;            // a strike: seconds since it began, leader seconds, reach, strength
 uniform vec4 uP0, uP1;            // its start (x, y in picture units), the leader's angle, a bend seed
 uniform float uLW, uLBend, uSpreadT, uFlen, uAfter, uFpow, uBloom, uLift, uLpow, uDark;
+uniform float uStretch, uSAng, uSpots;
 uniform float uScale, uWarp, uFold, uLines, uPuff, uEvolve, uDrift; uniform int uOct;
 uniform float uAmb; uniform vec2 uLPos; uniform float uLSize;
 uniform vec2 uVPos; uniform float uVSize, uVTwist, uVStretch, uVTurn;
@@ -238,7 +234,9 @@ void main() {
   float asp = uRes.x / uRes.y;
   vec2 p = vec2(c.x * asp, c.y);                               // picture units: height 1
   // the pattern
-  vec2 q = swirl(p);
+  float sa = radians(uSAng), cs = cos(sa), sn = sin(sa);
+  vec2 q = mat2(cs, -sn, sn, cs) * p;                         // along the streaks: x
+  q.y *= 1.0 + uStretch * 3.0;                                 // squeezed across them: long streaks
   // Plasma Drift's field, as it is: noise folded back into itself twice (domain warping)
   vec2 sp0 = q * 2.6 / uScale / min(asp, 1.0) + vec2(uSeed * 3.17, uSeed * 1.91 - uTime * uDrift * 0.2);
   float tt = uTime * 0.08 * uEvolve * 4.0;
@@ -254,7 +252,13 @@ void main() {
   float dg = fwidth(g) * 2.0 + 1e-6, dpx = band / dg;          // distance to a band, about in pixels
   float vein = 1.0 - smoothstep(0.5 * uLines, 1.8 * uLines, dpx);
   float litG = 0.06 * uLines / (band + 0.02); litG = litG * litG * 1.5;
-  float puff = smoothstep(0.0, 0.5, band) * (0.3 + 0.9 * cloud);
+  // the long dark spots: where the plasma is lowest. Dark between strikes, they light up from their middle out
+  float th = mix(0.28, 0.5, uSpots);
+  float D = smoothstep(th + 0.015, th - 0.02, f);              // in a dark spot
+  float core = smoothstep(th - 0.01, th - 0.16, f);                   // deeper in
+  vein = max(vein * (1.0 - D), D);
+  float spotG = D * (0.6 + 5.0 * core * core * core);       // glows from the spot's middle out
+  float puff = smoothstep(0.0, 0.5, band) * (0.3 + 0.9 * cloud) * (1.0 - D);
   // light behind the fog
   float lr = length(p - uLPos);
   float back = uAmb * (0.08 + 1.8 * exp(-lr * lr / (uLSize * uLSize))) * (0.25 + 1.2 * cloud * cloud);
@@ -275,11 +279,12 @@ void main() {
   col += cFog * (1.0 - uPuff * 0.5) * back * 0.35;
   // afterglow: the fog glows warm round where the strike was, the veins stay dark
   col += cFog * A * uLift * (0.4 + 1.2 * puff) * (0.6 + cloud);
-  float darkK = uDark * (1.0 - min(1.0, E * 2.5 + L * 2.0));
+  float darkK = uDark * (1.0 - min(1.0, E * 4.0 + L * 2.0));
   col *= 1.0 - darkK * 0.35 * min(1.0, litG * 0.04);          // a soft shadow round the veins
   col = mix(col, cVein, vein * darkK);
   // the flash: every crease white-hot, the glare at its start, the fog lit
   col += cHot * E * uFpow * lit * 2.6;
+  col += cHot * E * min(1.0, E * 2.0) * uFpow * spotG * 0.9;   // the dark spots blaze, then go dark fast (no grey left)
   col += cHot * E * uBloom * 2.0 * exp(-dn * dn / (rN * rN * 0.12)) * (0.3 + 0.7 * puff) * (0.4 + 0.6 * cloud);
   col += cFog * E * uLift * puff * 1.1 + cHot * E * uLift * puff * puff * 0.4 * exp(-dn * dn / (rN * rN * 0.2));
   // the leader: blue-white creases in its channel, a cold glow round it
@@ -356,7 +361,7 @@ function frame(now) {
   gl.uniform1f(U.uScale, V.scale); gl.uniform1f(U.uWarp, V.warp); gl.uniform1f(U.uFold, V.fold); gl.uniform1f(U.uLines, V.lines);
   gl.uniform1f(U.uPuff, V.puff); gl.uniform1f(U.uEvolve, V.evolve); gl.uniform1f(U.uDrift, V.drift); gl.uniform1i(U.uOct, Math.round(V.detail));
   gl.uniform1f(U.uAmb, V.amb); gl.uniform2f(U.uLPos, V.lx * asp, V.ly); gl.uniform1f(U.uLSize, V.lsize);
-  gl.uniform2f(U.uVPos, V.vx * asp, V.vy); gl.uniform1f(U.uVSize, V.vsize); gl.uniform1f(U.uVTwist, V.vtwist); gl.uniform1f(U.uVStretch, V.vstretch); gl.uniform1f(U.uVTurn, V.vturn);
+  gl.uniform2f(U.uVPos, V.lx * asp, V.ly); gl.uniform1f(U.uStretch, V.stretch); gl.uniform1f(U.uSAng, V.sang); gl.uniform1f(U.uSpots, V.spots);   // leaders head for the light
   ['cShadow', 'cFog', 'cHot', 'cLead', 'cVein'].forEach((k) => gl.uniform3fv(U[k], hex(V[k])));
   gl.uniform1f(U.uExpo, V.expo); gl.uniform1f(U.uContrast, V.contrast); gl.uniform1f(U.uGrain, V.grain); gl.uniform1f(U.uVig, V.vig);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
