@@ -441,6 +441,43 @@ The README explains the project for humans; this file is the working context.
 - Preview locally with `npm run serve` (http://localhost:8080). Opening the files directly
   won't work, because of `fetch` and the relative kit paths.
 
+## Emitters III: one particle page (branch `emitters-merge`, started 2026-12-09)
+
+The owner wants their Confluence particle experiments folded into one page instead of many. `experiments/emitters/` is that page.
+Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-merge/experiments/emitters/
+
+- **What it is now:** the artifact "Confluence Emitters II" (v1.html, untouched) on the shared kit, with a floating bar and 13 built-in presets.
+  Nothing from the other files is in it yet. "Emitters III" is a placeholder name.
+- **Decided with the owner (after an audit of every file):** build on Emitters II, and move in from the artifact "Confluence Particles 3D"
+  (claude.ai artifact slug 651dd0f3-35b1-4e91-b647-5f73d5292202) its simulated air (3D grid, pressure solve), puffs, the particles-to-smoke
+  blend, touch, light shapes, lit air, particle shadows (count grid) and camera cuts. Bring only simulation and scene controls: none of its
+  own glitch, export or panel code (the kit has those). Where both have a system, keep Emitters II's (camera, floating lights, key light,
+  haze, film, core light, network) and add what only Particles 3D has (camera Cuts, lights' Roams and Swirl axis, Film › Contrast, mark sparkle).
+  Smoke 3D is already inside Particles 3D (only Freshness and its Tone group are missing); Smoke (flat) and Wave add nothing; Spiral = an older
+  Emitters II. Left out on purpose: Foam flow (Spiral), Free Dust, Lens, Nacre, Voids, Iris, Bean, Glitch, Terrain, Dust, Tunnel, the 2D fluid
+  pieces. The owner thinks Terrain + Tunnel could become one page of their own, later.
+- **Next, in order:** (1) waiting on the owner's yes: pass `chain: true, grid: true` to createPanel (every other page has the full effect chain;
+  this one shows the old Glitch tab) and remove the Post tab's Frame split, Feedback and Stripes groups (the kit covers them); keep Bloom,
+  Depth of field, Lens, exposure, film tone (they need the scene's depth and HDR). (2) Move Particles 3D's air and smoke in. (3) Old looks
+  as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
+  when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
+- **Presets, learnt the hard way:**
+  - `keep` (createPanel) stops presets setting `lcount`, `e2_lcount`…, `pmode`, `pstr`, `prad`, `rscale`, `mspeed`. The looks depend on count
+    (a swarm of strokes needs 32k, smoke 1M), so `onPreset` sets them afterwards from its `after` map, for built-in names only. Counts are
+    written for a desktop (index 6 = 524k) and capped at one step over the device's default.
+  - Loading a preset also sets the default `cposx/y/z`, whose onChange (`camFromPos`) rewrites orbit, height and zoom. `onPreset` sets the
+    whole view again, last. Saved presets of the owner's own are not handled (untested).
+  - Colour keys return null from `panel.spec(k)`; test `k in panel.snapshot()` instead.
+  - Lines → Traced flow came out nearly black with voids; the presets use Bent lanes. The Fountain's root sits below the target: frame it
+    with `cty` -0.55 and zoom, not `epy`.
+  - Emitters II's "Smoke" is a way particles drift (best on Shape → Cloud), not the simulated smoke of Smoke 3D.
+- **Seeing it:** this page is WebGPU. In the cloud sandbox SwiftShader builds the panel (flags `--enable-unsafe-webgpu --enable-features=Vulkan
+  --use-vulkan=swiftshader --use-webgpu-adapter=swiftshader`), but screenshots and `C.render.grab` are black and a frame takes seconds at real
+  counts. The presets were tuned on the Mac: open the preview with `?clean`, drive `Confluence.render.panel` (`applyPreset`, `set`, `snapshot`)
+  and take screenshots. GitHub Pages serves a page for up to 10 minutes after a deploy (a new query string does not get past it).
+- **Deploys:** `actions/deploy-pages` sometimes fails with "No artifacts named github-pages" seconds after a successful upload (three times on
+  2026-12-09). Re-running the same run fails again; `gh workflow run pages.yml --ref main` works.
+
 ## Testing
 
 - Use Playwright (`require('playwright')`) against `npm run serve` or `scripts/lib/server.js`:
