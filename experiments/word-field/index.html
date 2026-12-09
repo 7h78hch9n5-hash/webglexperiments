@@ -76,6 +76,21 @@ const travelRows = (pre, what, neg, pos) => [
   { k: pre + '_dir', label: 'Each ' + what, options: [['same', 'Same way'], ['opp', 'Every other back'], ['rand', 'Random']], value: 'opp', seg: true, when: (v) => v[pre + '_speed'] !== 0 },
   amt(pre + '_var', 'Speed varies', .4, 'Each ' + what + ' a little faster or slower: at 100% from still to twice the speed.'),
 ];
+// a look's network: a share of its words joined to their nearest joined words (0 = nothing drawn)
+const netRows = (pre, value, across) => {
+  const on = (v) => v[pre + '_net'] > 0;
+  return [
+    amt(pre + '_net', 'Joined words', value, 'The share of words in the network. Off: no lines at all.'),
+    { k: pre + '_netk', label: 'Links per word', min: 1, max: 4, step: 1, value: 2, format: (v) => Math.round(v) + '', lfo: false, when: on, tip: 'Each joined word links to this many of its nearest joined words.' },
+    { k: pre + '_netreach', label: 'Reach', min: .05, max: 1, step: .01, value: .35, format: (v) => pct(v) + ' of the width', when: on, tip: 'Words further apart than this are never joined.' },
+    { k: pre + '_netacross', label: 'Joins', options: [['across', across], ['any', 'Any word']], value: 'across', seg: true, when: on, tip: across + ': lines always cross over to another one.' },
+    { k: pre + '_netshape', label: 'Lines', options: [['line', 'Straight'], ['curve', 'Curved']], value: 'line', seg: true, when: on },
+    { k: pre + '_netdash', label: 'Drawn', options: [['solid', 'Solid'], ['dot', 'Dotted']], value: 'solid', seg: true, when: on },
+    { k: pre + '_netw', label: 'Line width', min: .5, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: on },
+    { k: pre + '_netcol', label: 'Line colour', options: [['ink', 'Ink'], ['dim', 'Grey'], ['mark', 'Mark 1']], value: 'ink', seg: true, when: on },
+    { k: pre + '_netdots', label: 'Ends', options: [['none', 'Plain'], ['dot', 'Dots'], ['square', 'Squares']], value: 'square', seg: true, when: on, tip: 'A small mark where a line meets its word.' },
+  ];
+};
 // a look's tab: its switch, how often, how words appear, its size (its own or the Words tab's), then its own groups
 function lookTab(id, groups) {
   const [, name, tip, pre, mult] = LOOKS.find((l) => l[0] === id);
@@ -103,6 +118,8 @@ const TABS = [
     { name: 'Type', open: true, rows: [
       { k: 'font', label: 'Font', options: [['sans', 'Sans'], ['mono', 'Mono'], ['serif', 'Serif'], ['mix', 'Mixed']], value: 'sans', seg: true, tip: 'Mixed: each look picks one. The computer’s own fonts: they look a little different on another computer.' },
       { k: 'size', label: 'Type size', min: 8, max: 72, step: 1, value: 17, format: px, tip: 'In screen pixels. Looks whose size is “As Words” use it (Highlight a little bigger).' },
+      amt('outl', 'Outlined', 0, 'In every look, the share of words (or capitals) drawn as an outline instead of filled. 100%: all of them.'),
+      { k: 'ol_w', label: 'Outline width', min: .3, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: (v) => v.outl > 0, tip: 'In screen pixels, whatever the type size.' },
     ] },
     { name: 'Broken letters', open: true, rows: [
       amt('brk_words', 'Broken words', 0, 'In every look, the share of words that break.'),
@@ -128,17 +145,7 @@ const TABS = [
       amt('sc_off', 'Off their column edge', .3, 'The share of words nudged right inside their column.'),
     ] },
     { name: 'Travel', open: true, rows: travelRows('sc', 'column', 'up', 'down') },
-    { name: 'Network', open: true, rows: [
-      amt('sc_net', 'Joined words', .25, 'The share of words in the network. Off: no lines at all.'),
-      { k: 'sc_netk', label: 'Links per word', min: 1, max: 4, step: 1, value: 2, format: (v) => Math.round(v) + '', lfo: false, when: (v) => v.sc_net > 0, tip: 'Each joined word links to this many of its nearest joined words.' },
-      { k: 'sc_netreach', label: 'Reach', min: .05, max: 1, step: .01, value: .35, format: (v) => pct(v) + ' of the width', when: (v) => v.sc_net > 0, tip: 'Words further apart than this are never joined.' },
-      { k: 'sc_netacross', label: 'Joins', options: [['across', 'Other columns'], ['any', 'Any word']], value: 'across', seg: true, when: (v) => v.sc_net > 0, tip: 'Other columns: lines always cross between columns.' },
-      { k: 'sc_netshape', label: 'Lines', options: [['line', 'Straight'], ['curve', 'Curved']], value: 'line', seg: true, when: (v) => v.sc_net > 0 },
-      { k: 'sc_netdash', label: 'Drawn', options: [['solid', 'Solid'], ['dot', 'Dotted']], value: 'solid', seg: true, when: (v) => v.sc_net > 0 },
-      { k: 'sc_netw', label: 'Line width', min: .5, max: 6, step: .1, value: 1, format: (v) => v.toFixed(1) + ' px', when: (v) => v.sc_net > 0 },
-      { k: 'sc_netcol', label: 'Line colour', options: [['ink', 'Ink'], ['dim', 'Grey'], ['mark', 'Mark 1']], value: 'ink', seg: true, when: (v) => v.sc_net > 0 },
-      { k: 'sc_netdots', label: 'Ends', options: [['none', 'Plain'], ['dot', 'Dots'], ['square', 'Squares']], value: 'square', seg: true, when: (v) => v.sc_net > 0, tip: 'A small mark where a line meets its word.' },
-    ] },
+    { name: 'Network', open: true, rows: netRows('sc', .25, 'Other columns') },
     { name: 'Marks', open: true, rows: [
       amt('sc_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
       amt('sc_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
@@ -153,7 +160,7 @@ const TABS = [
     ] },
     { name: 'Marks', open: true, rows: [
       amt('hi_hl', 'Highlighted', .22, 'The share of words on a block of colour.'),
-      { k: 'hi_bh', label: 'Block height', min: .3, max: 2, step: .01, value: 1.15, format: (v) => pct(v) + ' of the type', tip: 'Against the type size, so line spacing never changes it. Low: a thin band through the word.' },
+      { k: 'hi_bh', label: 'Block height', min: .3, max: 2, step: .01, value: 1.15, format: (v) => pct(v) + ' of the type', tip: 'Against the type size, so line spacing never changes it (it stops at the line, so blocks never overlap). Low: a thin band through the word.' },
       amt('hi_hollow', 'Empty blocks', .25, 'Of the highlighted words, the share whose word is gone and only the block stays.'),
       amt('hi_fade', 'Faded', .09, 'The share of words dimmed to grey.'),
     ] },
@@ -168,6 +175,7 @@ const TABS = [
       crop('bg_crop'),
     ] },
     { name: 'Travel', open: true, rows: travelRows('bg', 'line', 'left', 'right') },
+    { name: 'Network', open: true, rows: netRows('bg', 0, 'Other lines') },
     { name: 'Marks', open: true, rows: [amt('bg_hl', 'Highlighted', .26, 'The share of words on a block of colour.')] },
   ]),
   lookTab('caps', [
@@ -188,6 +196,7 @@ const TABS = [
       { k: 'cp_flick', label: 'A new letter', options: [['0', 'Cuts in'], ['1', 'Flickers once'], ['2', 'Twice'], ['mix', 'Once or twice']], value: 'mix', seg: true, when: (v) => v.cp_live > 0 },
       amt('cp_mjump', 'Marks move', 0, 'Each time, the share of boxes, filled squares and bands that cut to another place.'),
     ] },
+    { name: 'Network', open: true, rows: netRows('cp', 0, 'Other rows') },
   ]),
   lookTab('fill', [
     { name: 'Layout', open: true, rows: [
@@ -250,7 +259,7 @@ function newLook() { cut(false); }
 function shuffleWords() { cut(true); }
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,      // the effects stack is there, switched off at first: the type shows clean
-  quiet: { hero: ['sc_dens', 'sc_hl', 'sc_net', 'hi_hl', 'brk_words', 'cp_miss', 'cp_live', 'fl_blocks', 'fl_words'], value: ['sc_cols', 'fl_cols', 'bg_n', 'sc_netk'], line: ['sc_speed', 'bg_speed'],
+  quiet: { hero: ['sc_dens', 'sc_hl', 'sc_net', 'bg_net', 'cp_net', 'hi_hl', 'brk_words', 'cp_miss', 'cp_live', 'fl_blocks', 'fl_words'], value: ['sc_cols', 'fl_cols', 'bg_n', 'sc_netk', 'bg_netk', 'cp_netk'], line: ['sc_speed', 'bg_speed'],
     tint: (gid) => ({ words: '#e6d3a8', looks: '#d8d8d8', scatter: '#cdb8ea', highlight: '#efe08a', big: '#a8c4f4', caps: '#f2c4a0', fill: '#a8e0d0',
       timing: '#f0a8a0', colour: '#f2b8d2', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
   title: 'Word Field', storageKey: 'word-field-1', tempo: 112, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
@@ -341,7 +350,7 @@ function runLines(fs, fam, ld, wsp, cr, deco) {
     let x = -R() * cr * fs * 10;
     while (x < W) {
       const t = oneWord(), w = ctx.measureText(t).width;
-      const it = item({ x, y, w, h: lh, t, fs, fam, slot: w });
+      const it = item({ x, y, w, h: lh, t, fs, fam, slot: w, pad: Math.min(fs * 0.12, sp * 0.45) });   // a block never reaches the next word
       deco(it); its.push(it);
       x += w + sp;
     }
@@ -433,6 +442,7 @@ const BUILD = {
       if (R() < V.fl_words) { it.t = word(); it.ink = R() < V.fl_fade ? P.dim : P.ink; it.wfit = true; }
       if (it.fill || it.t) its.push(it);
     }
+    its.flc = bg;
     return its;
   },
 };
@@ -485,7 +495,7 @@ function soloChanged() { if (ready) cut(false); }
 // a setting changed: the page on show is laid out again from its seed (same words, same places), so the change is all you see.
 // How words appear / Spread over / Typing speed play the page's way in again. Travel and network settings work live.
 const WORDKEYS = ['src', 'mine', 'frag', 'case', 'font', 'size', 'brk_words', 'brk_letters', 'brk_how', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'palmode', 'inv', 'invmode', 'base', 'swapc'], REPLAY = ['appear', 'stag', 'tspeed'];
-const LIVE = /^(sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|sc_net.*|cp_step|cp_live|cp_flick|cp_mjump)$/;
+const LIVE = /^(sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|(sc|bg|cp)_net.*|outl|ol_w|cp_step|cp_live|cp_flick|cp_mjump)$/;
 let redo = 0;
 function changed(k) {
   if (!ready || !page || LIVE.test(k)) return;
@@ -496,14 +506,27 @@ function changed(k) {
 const beatsNow = () => (panel.beats ? panel.beats() : performance.now() / 500);
 
 // ---------------------------------------------------------------- between cuts
+// the look's own shares, so churn keeps them (0 highlighted: a block never comes; 0 faded: no word turns grey)
+const MARKS = { scatter: ['sc_hl', 'sc_hollow', 'sc_fade', 0.5], highlight: ['hi_hl', 'hi_hollow', 'hi_fade', 0.4], fill: ['fl_blocks', null, 'fl_fade', 0] };
 function churn(P) {          // a share of the words change: a block comes or goes, a word is swapped for one that fits its place
   if (!page || !V.churn) return;
+  const m = MARKS[page.id];
   page.its.forEach((it) => {
     if (R() >= V.churn * 0.5 || it.center || it.weight) return;
     const r = R();
-    if (r < 0.4) { if (it.fill) { it.fill = null; it.ink = P.ink; if (!it.t) it.t = fitWord(it) || ''; } else { it.fill = pick(P.m); } }
+    if (r < 0.4) {                                   // the block: drawn again at the look's share
+      if (!m) return;
+      const on = R() < V[m[0]];
+      if (on && !it.fill) {
+        it.fill = page.id === 'fill' && page.its.flc && R() >= V.fl_mix ? page.its.flc : pick(P.m);
+        if (page.id !== 'fill') { it.ink = R() < m[3] ? P.bg : P.ink; if (m[1] && R() < V[m[1]]) it.t = ''; }
+      } else if (!on && it.fill) {
+        it.fill = null;
+        if (page.id !== 'fill') { it.ink = P.ink; if (!it.t) it.t = fitWord(it) || ''; }
+      }
+    }
     else if (r < 0.8 && it.t && !it.wfit) { const t = fitWord(it); if (t) { it.t = t; it.w = ctx.measureText(t).width; } }
-    else it.ink = it.ink === P.dim ? P.ink : P.dim;
+    else if (m && !it.fill) it.ink = R() < V[m[2]] ? P.dim : P.ink;   // grey again at the look's share
   });
 }
 function fitWord(it) {       // a new word no wider than its place (a few tries, else none)
@@ -559,21 +582,24 @@ function shown(it, age, mode, flickT) {   // its way in: not yet, flickering, or
   if (mode === 'type' && it.t) { const n = Math.floor(a * V.tspeed); if (n <= 0 && !it.fill) return null; return it.t.slice(0, Math.max(0, n)); }
   return it.t;
 }
-function drawNet(age, mode, flickT) {     // Scatter › Network: joined words linked to their nearest joined words
-  const amt = V.sc_net;
+// a look's Network: joined words linked to their nearest joined words (Scatter: other columns, Big lines: other lines, Spaced capitals: other rows)
+const NET = { scatter: 'sc', big: 'bg', caps: 'cp' };
+function drawNet(age, mode, flickT) {
+  const pre = NET[page.id], amt = pre && V[pre + '_net'];
   if (!(amt > 0)) return;
-  const P = page.P, pts = [];
+  const P = page.P, pts = [], g = (k) => V[pre + '_net' + k];
   for (const it of page.its) {
-    if (hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
+    if ((it.cap && !it.t) || hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
     const [x, y] = posOf(it);
-    if (y < -it.h || y > canvas.height) continue;
-    pts.push([x - it.fs * 0.3, y + it.h / 2, it.lane]);
+    if (y < -it.h || y > canvas.height || x > canvas.width + it.w || x + it.w < -it.w) continue;
+    if (it.cap) pts.push([x + it.w / 2, y + it.h / 2, it.r]);          // a letter: its cell's middle (lines run under the letters)
+    else pts.push([x - it.fs * (it.weight ? 0.14 : 0.3), y + it.h / 2, it.lane]);   // a word: just before it
   }
-  const across = V.sc_netacross !== 'any', reach = V.sc_netreach * canvas.width, K = Math.round(V.sc_netk), seen = new Set(), lw = V.sc_netw * dpr;
-  ctx.strokeStyle = ctx.fillStyle = V.sc_netcol === 'dim' ? P.dim : V.sc_netcol === 'mark' ? P.m[0] : P.ink;
+  const across = g('across') !== 'any', reach = g('reach') * canvas.width, K = Math.round(g('k')), seen = new Set(), lw = g('w') * dpr;
+  ctx.strokeStyle = ctx.fillStyle = g('col') === 'dim' ? P.dim : g('col') === 'mark' ? P.m[0] : P.ink;
   ctx.lineWidth = lw;
   ctx.lineCap = 'round';
-  ctx.setLineDash(V.sc_netdash === 'dot' ? [0.01, lw * 2 + 4 * dpr] : []);
+  ctx.setLineDash(g('dash') === 'dot' ? [0.01, lw * 2 + 4 * dpr] : []);
   ctx.beginPath();
   for (let i = 0; i < pts.length; i++) {
     const near = [];
@@ -589,7 +615,7 @@ function drawNet(age, mode, flickT) {     // Scatter › Network: joined words l
       seen.add(key);
       const [x1, y1] = pts[i], [x2, y2] = pts[j];
       ctx.moveTo(x1, y1);
-      if (V.sc_netshape === 'curve') {
+      if (g('shape') === 'curve') {
         const s = (i + j) % 2 ? 0.3 : -0.3;
         ctx.quadraticCurveTo((x1 + x2) / 2 - (y2 - y1) * s, (y1 + y2) / 2 + (x2 - x1) * s, x2, y2);
       } else ctx.lineTo(x2, y2);
@@ -597,10 +623,10 @@ function drawNet(age, mode, flickT) {     // Scatter › Network: joined words l
   }
   ctx.stroke();
   ctx.setLineDash([]);
-  if (V.sc_netdots !== 'none' && seen.size) {
+  if (g('dots') !== 'none' && seen.size) {
     const r = Math.max(1.5 * dpr, lw * 1.6);
     for (const [x, y] of pts) {
-      if (V.sc_netdots === 'dot') { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill(); }
+      if (g('dots') === 'dot') { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill(); }
       else ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
   }
@@ -614,7 +640,7 @@ function draw(b) {
     const ch = page.its.ch, bh = Math.min(ch, page.its.capH);
     page.bands.forEach((c, r) => { if (c) { ctx.fillStyle = c; ctx.fillRect(0, r * ch + (ch - bh) / 2, W, bh); } });
   }
-  if (page.id === 'scatter') drawNet(age, mode, flickT);
+  drawNet(age, mode, flickT);
   let font = '';
   for (const it of page.its) {
     let t = shown(it, age, mode, flickT);
@@ -627,7 +653,7 @@ function draw(b) {
     if (y > H || y + it.h < 0 || x > W || x + it.w < -it.fs) continue;
     const f = (it.weight || '') + ' ' + Math.round(it.fs) + 'px ' + it.fam;
     if (f !== font) { ctx.font = f; font = f; }
-    const pad = it.fs * 0.12;
+    const pad = it.pad != null ? it.pad : it.fs * 0.12;
     let ink = it.ink, box = it.box;
     if (it.cap) {            // capitals take their colours from their row's band
       const bc = page.bands[it.r];
@@ -638,14 +664,17 @@ function draw(b) {
       ctx.fillStyle = it.fill;
       if (it.fr) ctx.fillRect(it.fr[0], it.fr[1], it.fr[2], it.fr[3]);
       else if (it.cap) ctx.fillRect(x, y + it.h * 0.06, it.w, it.h * 0.88);
-      else { const fh = it.fpx || it.h * 0.9; ctx.fillRect(x - pad, y + (it.h - fh) / 2, it.w + pad * 2, fh); }
+      else { const fh = Math.min(it.fpx || it.h * 0.9, it.h);   // never taller than its line, so blocks don't overlap the next one
+        ctx.fillRect(x - pad, y + (it.h - fh) / 2, it.w + pad * 2, fh); }
     }
     if (box) { ctx.strokeStyle = box; ctx.lineWidth = Math.max(1, it.fs * 0.05); ctx.strokeRect(x + 1, y + it.h * 0.08, it.w - 2, it.h * 0.84); }
     if (t) {
-      ctx.fillStyle = ink;
-      if (it.center) { ctx.textAlign = 'center'; ctx.fillText(t, x + it.w / 2, y + it.h / 2); ctx.textAlign = 'left'; }
-      else if (it.wfit) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, it.w, it.h); ctx.clip(); ctx.fillText(t, x + pad, y + it.h / 2); ctx.restore(); }
-      else ctx.fillText(t, x, y + it.h / 2);
+      const ol = V.outl > 0 && hr(page.seed, Math.floor(it.seed * 1e6), 13) < V.outl;   // Words › Outlined: the same words stay outlined
+      const put = ol ? (s, a, b2) => ctx.strokeText(s, a, b2) : (s, a, b2) => ctx.fillText(s, a, b2);
+      if (ol) { ctx.strokeStyle = ink; ctx.lineWidth = V.ol_w * dpr; ctx.lineJoin = 'round'; } else ctx.fillStyle = ink;
+      if (it.center) { ctx.textAlign = 'center'; put(t, x + it.w / 2, y + it.h / 2); ctx.textAlign = 'left'; }
+      else if (it.wfit) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, it.w, it.h); ctx.clip(); put(t, x + pad, y + it.h / 2); ctx.restore(); }
+      else put(t, x, y + it.h / 2);
     }
   }
 }

@@ -398,6 +398,10 @@ The README explains the project for humans; this file is the working context.
   Highlight: word spacing hi_wsp, block height hi_bh × type size (fpx), churn swaps only words that fit (it.slot), so no overlaps.
   Spaced capitals Keeps changing (capsStep every cp_step beats): cp_live letters change (flicker once/twice, it.fl), cp_mjump boxes, fills
   and bands (page.bands per row) cut elsewhere. Colour: base pal/dark/light, invmode chance/alt (every other cut, page.n), swapc flip/own (c5, c6).
+  Network (drawNet, NET {scatter sc, big bg, caps cp}, rows netRows(pre, default, across)): Big lines joins other lines, Spaced capitals
+  other rows (cell middles, under the letters); bg_/cp_net default 0. Churn keeps each look's shares (MARKS: Highlighted / Empty / Faded),
+  so 0 Highlighted never gets a block. Words › Outlined (outl share by hr(…,13), ol_w px): strokeText instead of fillText, every look.
+  Highlight blocks: side pad ≤ 45% of the word gap, height ≤ the line (never overlap).
   Fonts are system fonts. chain + grid + chainQuiet. Step 2 still to build: the same engine as a Type layer in the effects stack.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
