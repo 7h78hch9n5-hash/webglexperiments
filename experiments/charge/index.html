@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Charge</title>
-<meta name="description" content="A fractal cloud whose dark creases charge and strike: a blue leader runs up a channel, the creases flash white-hot from below, then the fog glows orange and the veins go dark again.">
+<meta name="description" content="A flow field of fine strands that charge and strike: a blue leader runs up a channel, the creases flash white-hot from below, then the fog glows orange and the veins go dark again.">
 <link rel="stylesheet" href="../../kit/confluence.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
@@ -15,10 +15,10 @@
 <canvas id="c"></canvas>
 <script src="../../kit/confluence.js"></script>
 <script>
-/* Charge: one fractal pattern, all in the shader. Turbulence (layers of noise, each folded at zero) gives puffy clouds with
-   sharp dark creases between them at every scale: those creases are the veins. Between strikes they are dark against a
-   back-lit fog; a strike flips them: a blue leader lights the creases along a channel, then the flash lights every crease
-   white-hot outward from where it starts, and the afterglow leaves the fog glowing orange while the creases go dark again. */
+/* Charge: a flow field of fine strands (particles carried by curl noise, leaving fading trails, as in Fluid filaments).
+   The strands are the veins. Between strikes they are dark against a back-lit fog made from their own blurred trails;
+   a strike flips them: a blue leader lights the strands along a channel, then the flash lights every strand white-hot
+   outward from where it starts, and the afterglow leaves the fog glowing orange while the strands go dark again. */
 
 // ---------------------------------------------------------------- controls
 const pct = (v) => Math.round(v * 100) + '%', offPct = (v) => (v ? pct(v) : 'off');
@@ -34,18 +34,34 @@ const PALS = [
 ];
 const TABS = [
   { id: 'veins', name: 'Veins', groups: [
-    { name: 'Pattern', open: true, rows: [
-      sl('scale', 'Size', .3, 3, .01, 1, xf, 'How big the clouds and their creases are. Higher: bigger.'),
-      sl('detail', 'Detail', 2, 8, 1, 7, (v) => Math.round(v) + ' layers', 'Layers of ever finer creases. Fewer is softer and faster.', { lfo: false }),
-      sl('warp', 'Warp', 0, 6, .05, 4, (v) => (v ? v.toFixed(2) : 'off'), 'How far the noise folds back on itself (as in Plasma Drift).'),
-      sl('fold', 'Bands', 0, 1, .01, .55, pct, 'How many glowing bands run through the plasma (as its colour bands in Embers).'),
-      sl('spots', 'Dark spots', 0, 1, .01, .4, pct, 'How much of the plasma is dark spots: the parts that light up on a strike.'),
-      sl('stretch', 'Long', 0, 1, .01, .45, offPct, 'Draws the plasma out, so its dark spots become long streaks.'),
-      sl('sang', 'Long way', 0, 180, 1, 70, (v) => Math.round(v) + '°', 'Which way the streaks run: 90° upright.'),
-      sl('lines', 'Vein width', .1, 3, .01, 1, xf, 'How wide the creases read, dark or lit.'),
-      sl('puff', 'Clouds', 0, 2, .01, 1, xf, 'How much the blobs between the veins stand out.'),
-      sl('evolve', 'Flow', 0, 1, .01, .15, offPct, 'The pattern flows and changes shape, like Plasma Drift.'),
-      sl('drift', 'Drift', 0, 1, .01, .05, offPct, 'The pattern slowly moves upward.'),
+    { name: 'Flow', open: true, rows: [
+      sl('count', 'Strands', 2000, 60000, 1000, 24000, (v) => Math.round(v / 1000) + 'k', 'How many particles draw the strands. The biggest cost.', { lfo: false }),
+      sl('speed', 'Speed', 0, 3, .01, 1, (v) => (v ? xf(v) : 'still'), 'How fast the strands flow out from where they start.'),
+      sl('accel', 'Speeds up', 0, 3, .01, 1.1, xf, 'Faster the further they get from their start.'),
+      sl('swirl', 'Turbulence', 0, 3, .01, 1, xf, 'How much the flow curls.'),
+      sl('eddy', 'Eddies', .3, 5, .01, 1.6, xf, 'Higher: smaller, more eddies.'),
+      sl('fine', 'Fine eddies', 0, 1.5, .01, .5, offPct, 'A second, smaller layer of curls.'),
+      sl('calm', 'Calm far out', 0, 1, .01, .55, offPct, 'The curls ease off away from the start, so the strands straighten.'),
+      sl('evolve', 'Flow changes', 0, 3, .01, 1, (v) => (v ? xf(v) : 'never'), 'How fast the flow itself changes shape.'),
+    ] },
+    { name: 'Strands', open: true, rows: [
+      sl('trail', 'Trails', 0, 1, .01, .85, pct, 'How long the strands linger.'),
+      sl('deposit', 'Brightness', .1, 3, .01, 1, xf, 'How much each particle adds to its strand.'),
+      sl('size', 'Strand width', .5, 4, .05, 1.1, (v) => v.toFixed(1) + ' px'),
+      sl('vari', 'Variation', 0, 1, .01, .6, offPct, 'Some strands brighter than others.'),
+      sl('life', 'Length', .2, 3, .01, 1, xf, 'How long a particle lives before it starts again.'),
+      sl('lines', 'Veins stand out', .1, 3, .01, 1, xf, 'How sharply the strands stand out from the fog, dark or lit.'),
+      sl('puff', 'Fog', 0, 2, .01, 1, xf, 'How much the fog the strands make stands out.'),
+    ] },
+    { name: 'Comes from', open: true, rows: [
+      { k: 'shape', label: 'Shape', options: [['line', 'Line'], ['arc', 'Arc'], ['s', 'S curve'], ['point', 'Point']], value: 'line', seg: true, lfo: false },
+      sl('sx', 'Across', 0, 1, .01, .5, pct),
+      sl('sy', 'Height', 0, 1, .01, .5, pct),
+      sl('sang', 'Angle', 0, 180, 1, 0, (v) => Math.round(v) + '°'),
+      sl('slen', 'Length', .1, 2, .01, 1.05, xf, '', { when: { shape: ['line', 'arc', 's'] } }),
+      sl('curve', 'Bend', -1, 1, .01, .5, (v) => v.toFixed(2), '', { when: { shape: ['arc', 's'] } }),
+      sl('core', 'Width', .005, .4, .005, .06, (v) => v.toFixed(3), 'How wide the band the strands start in is.'),
+      sl('cluster', 'Clumps', 0, 1, .01, .65, offPct, 'Thick and thin stretches along where they start.'),
       { type: 'buttons', buttons: [{ label: 'New pattern', onClick: () => newPattern() }] },
     ] },
   ] },
@@ -109,12 +125,12 @@ const TABS = [
 ];
 const PRESETS = [
   { name: 'Charge', values: {} },
-  { name: 'Slow storm', values: { mode: 'random', rate: .35, lead: .3, after: 2.2, flen: .2, spreadt: .25, evolve: .2, amb: .6 } },
+  { name: 'Slow storm', values: { mode: 'random', rate: .35, lead: .3, after: 2.2, flen: .2, spreadt: .25, amb: .6, trail: .9 } },
   { name: 'Root fire', values: { lead: .45, lwidth: .2, fpow: .3, bloom: .5, lift: .3, after: .8, every: '1', lpow: 2.2, reach: .4 } },
   { name: 'Cold', values: { cShadow: '#03030a', cFog: '#4b3aa6', cHot: '#f1ecff', cLead: '#7ff0ff', cVein: '#000000', after: .7 } },
-  { name: 'Static', values: { lead: 0, fpow: .7, bloom: .3, flen: .04, after: .12, every: '0.25', irreg: .6, wander: 1, reach: .5, detail: 8, fold: .8 } },
+  { name: 'Static', values: { lead: 0, fpow: .7, bloom: .3, flen: .04, after: .12, every: '0.25', irreg: .6, wander: 1, reach: .5, swirl: 1.6, fine: 1 } },
   { name: 'Strobe', values: { every: '0.25', irreg: 0, lead: .05, flen: .05, after: .18, shake: .3 } },
-  { name: 'Shifting', values: { renew: '1', every: '1', after: .9, evolve: .3 } },
+  { name: 'Shifting', values: { renew: '1', every: '1', after: .9, evolve: 2.5 } },
 ];
 
 // ---------------------------------------------------------------- strikes
@@ -122,7 +138,7 @@ let paused = false, seed = 1 + Math.floor(Math.random() * 1e4);
 const S = [];                    // strikes: { t (s since it began), lead (s), reach, s (strength), x, y (start), ang (leader's way), flashed }
 let strikes = 0, shakeA = 0;
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
-function newPattern() { seed = 1 + Math.floor(Math.random() * 1e4); }
+function newPattern() { seed = 1 + Math.floor(Math.random() * 1e4); if (typeof respawnAll === 'function') { reseed(); respawnAll(); } }
 function strike(a, sg, flashOnly, at) {
   const s = typeof sg === 'number' ? sg : 1;
   strikes++;
@@ -140,9 +156,9 @@ const flashNow = (a, sg) => strike(a, sg, true);
 
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,      // the effects stack is there, off at first: the picture shows clean
-  quiet: { hero: ['scale', 'spots', 'after', 'stretch'],
+  quiet: { hero: ['swirl', 'trail', 'after', 'eddy'], value: ['count'],
     tint: (gid) => ({ veins: '#cdb8ea', strikes: '#f0a8a0', sky: '#a8c4f4', colour: '#f2b8d2', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
-  title: 'Charge', storageKey: 'charge-2', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
+  title: 'Charge', storageKey: 'charge-3', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Strike', run: strike }, f: { label: 'Flash', run: flashNow }, n: { label: 'New pattern', run: newPattern } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
     { label: 'Strike', run: strike, key: 'S' }, { label: 'Flash', run: flashNow, key: 'F' }, { label: 'New pattern', run: newPattern, key: 'N' }],
@@ -166,10 +182,9 @@ uniform float uTime, uSeed, uZoom;
 uniform vec4 uS0, uS1;            // a strike: seconds since it began, leader seconds, reach, strength
 uniform vec4 uP0, uP1;            // its start (x, y in picture units), the leader's angle, a bend seed
 uniform float uLW, uLBend, uSpreadT, uFlen, uAfter, uFpow, uBloom, uLift, uLpow, uDark;
-uniform float uStretch, uSAng, uSpots;
-uniform float uScale, uWarp, uFold, uLines, uPuff, uEvolve, uDrift; uniform int uOct;
+uniform sampler2D uTrail; uniform float uLines, uPuff;
 uniform float uAmb; uniform vec2 uLPos; uniform float uLSize;
-uniform vec2 uVPos; uniform float uVSize, uVTwist, uVStretch, uVTurn;
+uniform vec2 uVPos;
 uniform vec3 cShadow, cFog, cHot, cLead, cVein;
 uniform float uExpo, uContrast, uGrain, uVig;
 
@@ -181,32 +196,6 @@ float gnoise(vec2 p) {            // gradient noise, about -1..1
 }
 const mat2 RT = mat2(0.8, 0.6, -0.6, 0.8);
 float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * gnoise(p); p = RT * p * 2.03 + 1.3; a *= 0.5; } return v; }
-// ridged layers: each layer of noise folded into a sharp ridge, and each finer layer only shows where the layer above
-// it is on a ridge, so the veins branch: big veins sprout smaller ones, those sprout twigs. 1 on a vein, falling off.
-float vhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(vhash(i), vhash(i + vec2(1, 0)), u.x), mix(vhash(i + vec2(0, 1)), vhash(i + vec2(1, 1)), u.x), u.y); }
-float vfbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 8; i++) { if (i >= uOct) break; v += a * vnoise(p); p = RT * p * 2.0; a *= 0.5; } return v; }   // Plasma Drift's fbm
-float fbmN(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 8; i++) { if (i >= uOct) break; v += a * gnoise(p); p = RT * p * 2.03 + 1.3; a *= 0.5; } return v; }
-float ridged(vec2 p) {
-  float sum = 0.0, a = 0.5, prev = 1.0, norm = 0.0, sh = mix(2.0, 9.0, uFold);
-  for (int i = 0; i < 8; i++) {
-    if (i >= uOct) break;
-    float n = pow(clamp(1.0 - abs(gnoise(p)), 0.0, 1.0), sh);
-    sum += a * n * mix(1.0, prev, 0.6); norm += a;
-    prev = n; p = RT * p * 2.05 + vec2(1.7, -0.9); a *= 0.55;
-  }
-  return sum / norm;
-}
-vec2 swirl(vec2 p) {              // turn round the swirl, and draw the pattern out along its circles
-  vec2 d = p - uVPos; float r = length(d), k = exp(-r * r / (uVSize * uVSize));
-  float an = (uVTwist + uTime * uVTurn * 6.2832) * k;
-  float c = cos(an), s = sin(an); d = mat2(c, s, -s, c) * d;
-  vec2 rad = r > 1e-4 ? d / r : vec2(1, 0), tan2 = vec2(-rad.y, rad.x);
-  float kr = exp(-r * r / (uVSize * uVSize * 1.5));
-  float dr = dot(d, rad), dt = dot(d, tan2) / (1.0 + uVStretch * 3.0 * kr);   // squeezed along the circle: streaks
-  return uVPos + rad * dr * (1.0 + uVStretch * 1.5 * kr) + tan2 * dt;
-}
 float env(vec4 S, float dd, out float A, out float L, float lead) {   // a strike's flash, afterglow and leader at distance dd from its start
   A = 0.0; L = 0.0;
   if (S.w <= 0.0) return 0.0;
@@ -233,38 +222,19 @@ void main() {
   vec2 c = vec2(0.5) + (tuv - 0.5) / uZoom + uShake;
   float asp = uRes.x / uRes.y;
   vec2 p = vec2(c.x * asp, c.y);                               // picture units: height 1
-  // the pattern
-  float sa = radians(uSAng), cs = cos(sa), sn = sin(sa);
-  vec2 q = mat2(cs, -sn, sn, cs) * p;                         // along the streaks: x
-  q.y *= 1.0 + uStretch * 3.0;                                 // squeezed across them: long streaks
-  // Plasma Drift's field, as it is: noise folded back into itself twice (domain warping)
-  vec2 sp0 = q * 2.6 / uScale / min(asp, 1.0) + vec2(uSeed * 3.17, uSeed * 1.91 - uTime * uDrift * 0.2);
-  float tt = uTime * 0.08 * uEvolve * 4.0;
-  vec2 wq = vec2(vfbm(sp0 + tt), vfbm(sp0 - tt + 5.2));
-  vec2 wr = vec2(vfbm(sp0 + uWarp * wq + vec2(1.7, 9.2) + tt * 1.5), vfbm(sp0 + uWarp * wq + vec2(8.3, 2.8) - tt));
-  vec2 pq = sp0 + uWarp * wr;
-  float f = vfbm(pq);
-  float cloud = clamp(f * f * 1.8, 0.0, 1.0);                // the plasma itself: where the fog is thick
-  // the veins: Plasma's colour bands (as in its Embers preset), pinched thin. Wherever the field passes a band's value
-  // there is a thin line; between strikes they are dark, a strike makes them glow
-  float g = f * 2.2 * uFold * 2.0 + length(wq) * 0.6 + tt;
-  float band = abs(fract(g) - 0.5) * 2.0;                     // 0 on a band
-  float dg = fwidth(g) * 2.0 + 1e-6, dpx = band / dg;          // distance to a band, about in pixels
-  float vein = 1.0 - smoothstep(0.5 * uLines, 1.8 * uLines, dpx);
-  float litG = 0.06 * uLines / (band + 0.02); litG = litG * litG * 1.5;
-  // the long dark spots: where the plasma is lowest. Dark between strikes, they light up from their middle out
-  float th = mix(0.28, 0.5, uSpots);
-  float D = smoothstep(th + 0.015, th - 0.02, f);              // in a dark spot
-  float core = smoothstep(th - 0.01, th - 0.16, f);                   // deeper in
-  vein = max(vein * (1.0 - D), D);
-  float spotG = D * (0.6 + 5.0 * core * core * core);       // glows from the spot's middle out
-  float puff = smoothstep(0.0, 0.5, band) * (0.3 + 0.9 * cloud) * (1.0 - D);
+  // the strands: the flow field's trails. Fine = the strands themselves; blurred copies = the fog they make
+  vec2 tc = clamp(c, 0.0, 1.0);
+  float dF = texture(uTrail, tc).r, dB = textureLod(uTrail, tc, 3.0).r, dH = textureLod(uTrail, tc, 5.5).r;
+  float strand = 1.0 - exp(-dF * 1.8);
+  float cloud = 1.0 - exp(-dB * 1.6), haze = 1.0 - exp(-dH * 2.0);
+  float vein = clamp((dF - dB * 0.7) * uLines * 4.0, 0.0, 1.0);   // strands that stand out from their fog
+  float puff = cloud;
   // light behind the fog
   float lr = length(p - uLPos);
-  float back = uAmb * (0.08 + 1.8 * exp(-lr * lr / (uLSize * uLSize))) * (0.25 + 1.2 * cloud * cloud);
+  float back = uAmb * (0.08 + 1.8 * exp(-lr * lr / (uLSize * uLSize))) * (0.45 + 0.9 * haze);
   // strikes
   float A0, L0, A1, L1;
-  float rag = 0.55 + 0.9 * cloud + 0.25 * fbm(pq * 0.5 - 5.0);    // the flash spreads raggedly, along the clouds
+  float rag = 0.55 + 0.9 * (1.0 - cloud) + 0.25 * fbm(p * 3.0 - 5.0);    // the flash spreads raggedly, along the clouds
   float d0 = length(p - uP0.xy) * rag, d1 = length(p - uP1.xy) * rag;
   float f0 = uS0.y > 0.0 ? clamp(uS0.x / uS0.y, 0.0, 1.0) * length(uVPos - uP0.xy) * 1.1 : 0.0;
   float f1 = uS1.y > 0.0 ? clamp(uS1.x / uS1.y, 0.0, 1.0) * length(uVPos - uP1.xy) * 1.1 : 0.0;
@@ -272,23 +242,20 @@ void main() {
   float E0 = env(uS0, d0, A0, L0, ch0), E1 = env(uS1, d1, A1, L1, ch1);
   float E = max(E0, E1), A = max(A0 * uS0.w, A1 * uS1.w), L = max(L0 * uS0.w, L1 * uS1.w);
   float dn = E0 >= E1 ? d0 : d1, rN = E0 >= E1 ? uS0.z : uS1.z;
-  // a lit crease: bright in its middle, a glow that falls off into the puffs
-  float lit = litG * 0.35;
-  // colour: the fog, lit from behind; dark veins
-  vec3 col = cShadow + cFog * puff * uPuff * back;
-  col += cFog * (1.0 - uPuff * 0.5) * back * 0.35;
-  // afterglow: the fog glows warm round where the strike was, the veins stay dark
-  col += cFog * A * uLift * (0.4 + 1.2 * puff) * (0.6 + cloud);
+  float lit = strand * (0.4 + uLines * 0.6);
+  // colour: the fog, lit from behind; dark strands
+  vec3 col = cShadow + cFog * back * (0.35 + uPuff * puff * 0.8);
+  // afterglow: the fog glows warm round where the strike was, the strands cool through orange
+  col += cFog * A * uLift * (0.3 + 1.2 * puff) * (0.5 + haze);
+  col += mix(cFog, cHot, 0.25) * A * A * lit * uFpow * 0.5;
   float darkK = uDark * (1.0 - min(1.0, E * 4.0 + L * 2.0));
-  col *= 1.0 - darkK * 0.35 * min(1.0, litG * 0.04);          // a soft shadow round the veins
   col = mix(col, cVein, vein * darkK);
-  // the flash: every crease white-hot, the glare at its start, the fog lit
-  col += cHot * E * uFpow * lit * 2.6;
-  col += cHot * E * min(1.0, E * 2.0) * uFpow * spotG * 0.9;   // the dark spots blaze, then go dark fast (no grey left)
-  col += cHot * E * uBloom * 2.0 * exp(-dn * dn / (rN * rN * 0.12)) * (0.3 + 0.7 * puff) * (0.4 + 0.6 * cloud);
+  // the flash: every strand white-hot, the glare at its start, the fog lit
+  col += cHot * E * uFpow * lit * 3.2;
+  col += cHot * E * uBloom * 1.2 * exp(-dn * dn / (rN * rN * 0.05)) * (0.15 + 0.85 * puff);
   col += cFog * E * uLift * puff * 1.1 + cHot * E * uLift * puff * puff * 0.4 * exp(-dn * dn / (rN * rN * 0.2));
-  // the leader: blue-white creases in its channel, a cold glow round it
-  col += L * uLpow * (cLead * lit * 1.6 + vec3(1.0) * lit * lit * 0.15 + cLead * 0.12 * (0.3 + puff));
+  // the leader: blue-white strands in its channel, a cold glow round it
+  col += L * uLpow * (cLead * lit * 1.8 + vec3(1.0) * lit * lit * 0.3 + cLead * 0.12 * (0.3 + puff));
   // finish
   col = vec3(1.0) - exp(-col * uExpo * 1.4);
   col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
@@ -307,11 +274,13 @@ gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, frag));
 gl.linkProgram(prog);
 if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
 gl.useProgram(prog);
-gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+const mainVao = gl.createVertexArray(); gl.bindVertexArray(mainVao);
+const quadBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 const loc = gl.getAttribLocation(prog, 'p');
 gl.enableVertexAttribArray(loc);
 gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(null);
 const U = new Proxy({}, { get: (m, n) => (n in m ? m[n] : (m[n] = gl.getUniformLocation(prog, n))) });
 const hex = (h) => { h = String(h || '#000000'); return [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) || 0) / 255); };
 
@@ -327,6 +296,174 @@ canvas.addEventListener('pointerdown', (e) => {
   const r = canvas.getBoundingClientRect(), w = Math.max(1, r.width - panel.inset()), y = 1 - (e.clientY - r.top) / r.height;
   strike(null, 1, false, [Math.min(1, (e.clientX - r.left) / w), y]);
 });
+
+// ---------------------------------------------------------------- the flow field (from Fluid filaments)
+// Particles start along a line (or arc, S curve, point), drift outward from it and are carried by curl noise; each frame
+// they add a soft dot to a trail picture that slowly fades. Those trails are the strands the shader lights.
+const perm = new Uint8Array(512);
+const grad3 = [[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]];
+function reseed() {
+  const q = new Uint8Array(256); for (let i = 0; i < 256; i++) q[i] = i;
+  let s = seed || 1; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 255; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
+  for (let i = 0; i < 512; i++) perm[i] = q[i & 255];
+}
+function snoise(x, y, z) {
+  const F3 = 1 / 3, G3 = 1 / 6, s = (x + y + z) * F3;
+  const i = Math.floor(x + s), j = Math.floor(y + s), k = Math.floor(z + s), t = (i + j + k) * G3;
+  const x0 = x - (i - t), y0 = y - (j - t), z0 = z - (k - t);
+  let i1, j1, k1, i2, j2, k2;
+  if (x0 >= y0) { if (y0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 1; k2 = 0; } else if (x0 >= z0) { i1 = 1; j1 = 0; k1 = 0; i2 = 1; j2 = 0; k2 = 1; } else { i1 = 0; j1 = 0; k1 = 1; i2 = 1; j2 = 0; k2 = 1; } }
+  else { if (y0 < z0) { i1 = 0; j1 = 0; k1 = 1; i2 = 0; j2 = 1; k2 = 1; } else if (x0 < z0) { i1 = 0; j1 = 1; k1 = 0; i2 = 0; j2 = 1; k2 = 1; } else { i1 = 0; j1 = 1; k1 = 0; i2 = 1; j2 = 1; k2 = 0; } }
+  const x1 = x0 - i1 + G3, y1 = y0 - j1 + G3, z1 = z0 - k1 + G3, x2 = x0 - i2 + 2 * G3, y2 = y0 - j2 + 2 * G3, z2 = z0 - k2 + 2 * G3;
+  const x3 = x0 - 1 + 3 * G3, y3 = y0 - 1 + 3 * G3, z3 = z0 - 1 + 3 * G3, ii = i & 255, jj = j & 255, kk = k & 255;
+  let n = 0, tt, g;
+  tt = .6 - x0 * x0 - y0 * y0 - z0 * z0; if (tt > 0) { g = grad3[perm[ii + perm[jj + perm[kk]]] % 12]; tt *= tt; n += tt * tt * (g[0] * x0 + g[1] * y0 + g[2] * z0); }
+  tt = .6 - x1 * x1 - y1 * y1 - z1 * z1; if (tt > 0) { g = grad3[perm[ii + i1 + perm[jj + j1 + perm[kk + k1]]] % 12]; tt *= tt; n += tt * tt * (g[0] * x1 + g[1] * y1 + g[2] * z1); }
+  tt = .6 - x2 * x2 - y2 * y2 - z2 * z2; if (tt > 0) { g = grad3[perm[ii + i2 + perm[jj + j2 + perm[kk + k2]]] % 12]; tt *= tt; n += tt * tt * (g[0] * x2 + g[1] * y2 + g[2] * z2); }
+  tt = .6 - x3 * x3 - y3 * y3 - z3 * z3; if (tt > 0) { g = grad3[perm[ii + 1 + perm[jj + 1 + perm[kk + 1]]] % 12]; tt *= tt; n += tt * tt * (g[0] * x3 + g[1] * y3 + g[2] * z3); }
+  return 32 * n;
+}
+reseed();
+
+const GW = 48, GH = 72, field = new Float32Array(GW * GH * 2);
+let flowN = 0, clusterT = 0, fAsp = 1;
+function buildField(time, asp) {          // curl of the noise on a coarse grid, read back smoothly by sampleField
+  const e = .01, ns = V.eddy, o2 = V.fine, sw = .0022 * V.swirl;
+  for (let gy = 0; gy < GH; gy++) {
+    const y = (gy / (GH - 1)) * 2 - 1;
+    for (let gx = 0; gx < GW; gx++) {
+      const x = ((gx / (GW - 1)) * 2 - 1) * asp, nx = x * ns, ny = y * ns;
+      let dx = snoise(nx + e, ny, time) - snoise(nx - e, ny, time), dy = snoise(nx, ny + e, time) - snoise(nx, ny - e, time);
+      if (o2 > 0) {
+        dx += o2 * (snoise(nx * 2.3 + e, ny * 2.3, time * 1.4 + 9) - snoise(nx * 2.3 - e, ny * 2.3, time * 1.4 + 9));
+        dy += o2 * (snoise(nx * 2.3, ny * 2.3 + e, time * 1.4 + 9) - snoise(nx * 2.3, ny * 2.3 - e, time * 1.4 + 9));
+      }
+      const id = (gy * GW + gx) * 2; field[id] = dy / (2 * e) * sw; field[id + 1] = -dx / (2 * e) * sw * .8;
+    }
+  }
+}
+const tmp = [0, 0];
+function sampleField(x, y) {
+  let fx = ((x / fAsp) + 1) * .5 * (GW - 1), fy = (y + 1) * .5 * (GH - 1);
+  fx = Math.max(0, Math.min(GW - 1.001, fx)); fy = Math.max(0, Math.min(GH - 1.001, fy));
+  const x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, a = (y0 * GW + x0) * 2, b = a + 2, c = a + GW * 2, d = c + 2;
+  tmp[0] = (field[a] * (1 - tx) + field[b] * tx) * (1 - ty) + (field[c] * (1 - tx) + field[d] * tx) * ty;
+  tmp[1] = (field[a + 1] * (1 - tx) + field[b + 1] * tx) * (1 - ty) + (field[c + 1] * (1 - tx) + field[d + 1] * tx) * ty;
+}
+const sp = [0, 0, 0, 0];
+function srcPoint(t) {                    // where along its source (t -1..1) a particle starts: [x, y, normal x, normal y]
+  const L = V.slen, cv = V.curve; let px, py, tx, ty;
+  if (V.shape === 'point') { const a = t * Math.PI; sp[2] = Math.cos(a); sp[3] = Math.sin(a); px = sp[2] * .02; py = sp[3] * .02; }
+  else {
+    if (V.shape === 'arc') { px = t * L; py = cv * L * .5 * (1 - t * t); tx = L; ty = -cv * L * t; }
+    else if (V.shape === 's') { px = t * L; py = cv * L * .5 * Math.sin(Math.PI * t); tx = L; ty = cv * L * .5 * Math.PI * Math.cos(Math.PI * t); }
+    else { px = t * L; py = 0; tx = 1; ty = 0; }
+    const l = Math.hypot(tx, ty) || 1; sp[2] = -ty / l; sp[3] = tx / l;
+  }
+  const a = V.sang * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), nx = sp[2], ny = sp[3];
+  sp[0] = (V.sx * 2 - 1) * fAsp + ca * px - sa * py; sp[1] = V.sy * 2 - 1 + sa * px + ca * py;
+  sp[2] = ca * nx - sa * ny; sp[3] = sa * nx + ca * ny;
+  return sp;
+}
+const MAXP = 60000;
+const pos = new Float32Array(MAXP * 2), org = new Float32Array(MAXP * 2), nrm = new Float32Array(MAXP * 2);
+const age = new Float32Array(MAXP), life = new Float32Array(MAXP), bright = new Float32Array(MAXP);
+const vtx = new Float32Array(MAXP * 3);   // x, y, brightness now: what the trail pass draws
+let COUNT = 0;
+function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function spawn(i, randomAge) {
+  let t, tries = 0;
+  do { t = Math.random() * 2 - 1; tries++; } while (tries < 8 && Math.random() > (1 - V.cluster) + V.cluster * (.5 + .5 * snoise(t * 2.6, clusterT, 3.7)));
+  const p = srcPoint(t), side = V.shape === 'point' ? 1 : (Math.random() < .5 ? -1 : 1), off = gauss() * V.core;
+  pos[i * 2] = p[0] + p[2] * off; pos[i * 2 + 1] = p[1] + p[3] * off;
+  org[i * 2] = p[0]; org[i * 2 + 1] = p[1];
+  nrm[i * 2] = p[2] * side; nrm[i * 2 + 1] = p[3] * side;
+  life[i] = (220 + Math.random() * 480) * V.life;
+  age[i] = randomAge ? Math.random() * life[i] : 0;
+  bright[i] = 1 - V.vari * .6 + Math.random() * V.vari * 1.2;
+}
+function respawnAll() { for (let i = 0; i < COUNT; i++) spawn(i, true); clearTrails(); }
+function stepFlow(asp) {
+  fAsp = asp;
+  const target = Math.min(MAXP, Math.round(V.count));
+  for (let i = COUNT; i < target; i++) spawn(i, true);
+  COUNT = target;
+  clusterT += .001;
+  buildField(flowN * .00025 * V.evolve, asp);
+  const calmK = V.calm, sp0 = .0016 * V.speed, acc = V.accel;
+  for (let i = 0; i < COUNT; i++) {
+    let x = pos[i * 2], y = pos[i * 2 + 1];
+    sampleField(x, y);
+    const dx = x - org[i * 2], dy = y - org[i * 2 + 1], dist = Math.sqrt(dx * dx + dy * dy);
+    const calm = 1 - calmK * Math.min(1, dist * 1.2), drift = sp0 * (.4 + dist * acc);
+    x += tmp[0] * calm + nrm[i * 2] * drift; y += tmp[1] * calm + nrm[i * 2 + 1] * drift;
+    age[i]++;
+    if (age[i] > life[i] || Math.abs(y) > 1.3 || Math.abs(x) > asp * 1.3) { spawn(i, false); x = pos[i * 2]; y = pos[i * 2 + 1]; }
+    pos[i * 2] = x; pos[i * 2 + 1] = y;
+    const a = age[i] / life[i], fade = Math.min(1, a / .12, (1 - a) / .12);
+    vtx[i * 3] = x; vtx[i * 3 + 1] = y; vtx[i * 3 + 2] = bright[i] * Math.max(0, fade);
+  }
+  flowN++;
+}
+
+// the trail pictures (two, drawn back and forth): each frame the last one faded, then this frame's dots added
+const HALF = !!gl.getExtension('EXT_color_buffer_float');
+const TR = { w: 0, h: 0, t: [], cur: 0 };
+function trailTex(w, h) {
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1 + Math.floor(Math.log2(Math.max(w, h))), HALF ? gl.RGBA16F : gl.RGBA8, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb };
+}
+function clearTrails() { for (const t of TR.t) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+function mkProg(vs, fs) {
+  const pr = gl.createProgram(); gl.attachShader(pr, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, compile(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+  const u = new Proxy({}, { get: (m, n) => (n in m ? m[n] : (m[n] = gl.getUniformLocation(pr, n))) });
+  return { p: pr, u };
+}
+const fadeP = mkProg(vert, `#version 300 es
+precision highp float; out vec4 o; uniform sampler2D uT; uniform vec2 uTx; uniform float uDecay, uFloor;
+void main() { vec2 uv = gl_FragCoord.xy * uTx;
+  float c = texture(uT, uv).r * 0.85 + 0.0375 * (texture(uT, uv + vec2(uTx.x, 0)).r + texture(uT, uv - vec2(uTx.x, 0)).r + texture(uT, uv + vec2(0, uTx.y)).r + texture(uT, uv - vec2(0, uTx.y)).r);
+  o = vec4(max(0.0, c * uDecay - uFloor), 0.0, 0.0, 1.0); }`);
+const dotP = mkProg(`#version 300 es
+in vec3 a; uniform float uAsp, uSize; out float b;
+void main() { gl_Position = vec4(a.x / uAsp, a.y, 0.0, 1.0); gl_PointSize = uSize; b = a.z; }`, `#version 300 es
+precision highp float; in float b; out vec4 o; uniform float uAlpha;
+void main() { float f = smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5)); o = vec4(uAlpha * b * f, 0.0, 0.0, 1.0); }`);
+const fadeVao = gl.createVertexArray(); gl.bindVertexArray(fadeVao);
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); const fLoc = gl.getAttribLocation(fadeP.p, 'p');
+gl.enableVertexAttribArray(fLoc); gl.vertexAttribPointer(fLoc, 2, gl.FLOAT, false, 0, 0);
+const dotVao = gl.createVertexArray(); gl.bindVertexArray(dotVao);
+const dotBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dotBuf); gl.bufferData(gl.ARRAY_BUFFER, vtx.byteLength, gl.DYNAMIC_DRAW);
+const aLoc = gl.getAttribLocation(dotP.p, 'a'); gl.enableVertexAttribArray(aLoc); gl.vertexAttribPointer(aLoc, 3, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(null);
+function drawTrails(w, h, asp, advance) {
+  if (w !== TR.w || h !== TR.h) {
+    TR.t.forEach((t) => { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); });
+    TR.w = w; TR.h = h; TR.t = [trailTex(w, h), trailTex(w, h)]; TR.cur = 0; clearTrails();
+  }
+  if (!advance) return;
+  const src = TR.t[TR.cur], dst = TR.t[1 - TR.cur];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, w, h);
+  gl.useProgram(fadeP.p); gl.bindVertexArray(fadeVao);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(fadeP.u.uT, 0);
+  gl.uniform2f(fadeP.u.uTx, 1 / w, 1 / h); gl.uniform1f(fadeP.u.uDecay, .9 + .098 * V.trail); gl.uniform1f(fadeP.u.uFloor, HALF ? .0005 : 1.5 / 255);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.useProgram(dotP.p); gl.bindVertexArray(dotVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, dotBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, vtx, 0, COUNT * 3);
+  gl.uniform1f(dotP.u.uAsp, asp); gl.uniform1f(dotP.u.uSize, Math.max(1, V.size * dpr)); gl.uniform1f(dotP.u.uAlpha, .1 * V.deposit);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.drawArrays(gl.POINTS, 0, COUNT);
+  gl.disable(gl.BLEND);
+  gl.bindTexture(gl.TEXTURE_2D, dst.tex); gl.generateMipmap(gl.TEXTURE_2D);
+  TR.cur = 1 - TR.cur;
+}
 
 // ---------------------------------------------------------------- loop
 let last = performance.now(), time = 0, fps = 60, slotAt = null, nextRand = 0;
@@ -348,7 +485,12 @@ function frame(now) {
   }
   // the picture's area is what the panel leaves (the canvas is the full window; the panel covers the right)
   const inset = Math.round(panel.inset() * dpr), w = Math.max(16, canvas.width - inset), h = canvas.height, asp = w / h;
+  if (!paused) { const n = dt > 1 / 40 ? 2 : 1; for (let k = 0; k < n; k++) stepFlow(asp); }
+  drawTrails(w, h, asp, !paused);
+  gl.useProgram(prog); gl.bindVertexArray(mainVao);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TR.t[TR.cur].tex); gl.uniform1i(U.uTrail, 0);
   gl.uniform2f(U.uRes, w, h);
   const sh = shakeA * 0.012;
   gl.uniform2f(U.uShake, (Math.random() - .5) * sh, (Math.random() - .5) * sh);
@@ -358,10 +500,9 @@ function frame(now) {
   gl.uniform4fv(U.uS0, sv(S[0])); gl.uniform4fv(U.uS1, sv(S[1])); gl.uniform4fv(U.uP0, pv(S[0])); gl.uniform4fv(U.uP1, pv(S[1]));
   gl.uniform1f(U.uLW, V.lwidth); gl.uniform1f(U.uLBend, V.lbend); gl.uniform1f(U.uSpreadT, V.spreadt); gl.uniform1f(U.uFlen, V.flen); gl.uniform1f(U.uAfter, V.after);
   gl.uniform1f(U.uFpow, V.fpow); gl.uniform1f(U.uBloom, V.bloom); gl.uniform1f(U.uLift, V.lift); gl.uniform1f(U.uLpow, V.lpow); gl.uniform1f(U.uDark, V.dark);
-  gl.uniform1f(U.uScale, V.scale); gl.uniform1f(U.uWarp, V.warp); gl.uniform1f(U.uFold, V.fold); gl.uniform1f(U.uLines, V.lines);
-  gl.uniform1f(U.uPuff, V.puff); gl.uniform1f(U.uEvolve, V.evolve); gl.uniform1f(U.uDrift, V.drift); gl.uniform1i(U.uOct, Math.round(V.detail));
+  gl.uniform1f(U.uLines, V.lines); gl.uniform1f(U.uPuff, V.puff);
   gl.uniform1f(U.uAmb, V.amb); gl.uniform2f(U.uLPos, V.lx * asp, V.ly); gl.uniform1f(U.uLSize, V.lsize);
-  gl.uniform2f(U.uVPos, V.lx * asp, V.ly); gl.uniform1f(U.uStretch, V.stretch); gl.uniform1f(U.uSAng, V.sang); gl.uniform1f(U.uSpots, V.spots);   // leaders head for the light
+  gl.uniform2f(U.uVPos, V.lx * asp, V.ly);   // leaders head for the light
   ['cShadow', 'cFog', 'cHot', 'cLead', 'cVein'].forEach((k) => gl.uniform3fv(U[k], hex(V[k])));
   gl.uniform1f(U.uExpo, V.expo); gl.uniform1f(U.uContrast, V.contrast); gl.uniform1f(U.uGrain, V.grain); gl.uniform1f(U.uVig, V.vig);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
