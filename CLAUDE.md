@@ -246,7 +246,7 @@ The README explains the project for humans; this file is the working context.
     not for particle sizes.
   - The **quiet look** is every panel's look since 2026-12-02 (merged from the `quiet` branch, which came from
     `control-surface`; edits marked [surface]/[quiet] in bundle.js/.css). The design system artifact has had the quiet look
-    since 2026-12-02 (bundle, guide, tokens, previews); bundle.js/.css last synced from kit/src on 2026-12-05 (version 43: hit strength, kicks shown on knobs; before that version 41,
+    since 2026-12-02 (bundle, guide, tokens, previews); bundle.js/.css last synced from kit/src on 2026-12-09 (version 46: everything marked [quiet]/[project] up to then, resets, presets grid, Copy/Paste, react/reactions, macros mode; README and index.d.ts updated too. Before that version 43: hit strength, kicks shown on knobs; before that version 41,
     with README notes on the top-left bar, pads, docked panel). The classic look is archived in it under `archived/classic-2026-11-30/`
     and in git as the tag `classic-look` (e6fbee1).
     `quiet: false` brings back the control-surface look. `quiet: { hero, line, value, tint }`: hero keys are drawn as
@@ -265,7 +265,7 @@ The README explains the project for humans; this file is the working context.
     is drawn as the slider row with a square per step, lit up to the chosen one (makeSteps); `steps: true/false` on the row forces it either way.
   - Segmented pickers (seg: true, and choices in pop-ups) always sit under their label across the whole width, options sharing it
     evenly, all at 11.5 px (2026-12-08c).
-  - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project], still to sync into the design system):
+  - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project] (synced, version 46):
     a dial alone in its section (between two section lines) is drawn as a slider (shape(), counted by data-hsec);
     chips rows take `seg: true` (the segmented picker, qs-seg), `list: true` (drawn as the preset list, for projects) and
     `shapes: true` (picture shapes '16:9'… 'window' 'free' as icons: the Render tab's Aspect and the project's video);
@@ -348,8 +348,7 @@ The README explains the project for humans; this file is the working context.
   The timeline's bars take the kit's tokens (--th-*) and quiet look (28 px chips, dots for choices) via project/index.html CSS.
   Strobe is a way in (trb beats, rate down to 1/32 beat, flips with the previous scene). Lengths snap to a beat (Shift: ¼ beat).
   Rainbow and Colour flip layers are 'lrb' / 'lflip' in gx_chain (always listed in Layers; old fx:rainbow/fx:flip migrate).
-  bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side, wide(), dockState()) still need
-  syncing back into the design system.
+  bundle.js/.css [project] edits (preset arrows in Built in, tempo on the bar, no More/header chips, left side, wide(), dockState()) are in the design system (version 46).
   Automation (2026-12-07, timeline bar › Automation, body.auto, localStorage 'cfx-tl-auto'): the picked scene's lanes as rows under
   the blocks (names in #alab, canvases in #ain under the block's span, scrolled with #track). A row per recorded value (v:key; its
   name/range from panel.spec(k), [project] in bundle.js, with panel.valText) drawn as a stepped line: numbers, choices (one level
@@ -383,7 +382,7 @@ The README explains the project for humans; this file is the working context.
   song offline (OfflineAudioContext + the live graph's copy, suspended each frame, listen() with the state swapped in), the render
   replays each frame's levels and hits (C.sound.replay → copies' triggers, Events), and the song is encoded (AAC, else Opus) from 0.
   Checked with a made-up beat file in Chrome. Still to do: Safari checks.
-- Kit additions 2026-12-08d (still to sync into the design system): the segmented picker's chosen option takes the section pastel
+- Kit additions 2026-12-08d (synced, version 46): the segmented picker's chosen option takes the section pastel
   (--qs-tint) with a dark label; the rail's names fade and slide on Wide/Narrow (one layout, no cut-off); chips seg: true works with one
   option; list rows take `actions` (icons on hover); text rows `title: true`; tabs `hidden: true` (HIDE_TAB); panel.label(k, text),
   panel.refresh(), panel.setMacros(list), opt.onMacro, opt.scenesHidden. Copy / Paste icons at the panel's top right while in FX or Post:
@@ -392,7 +391,7 @@ The README explains the project for humans; this file is the working context.
   presets/<C.render.presetFile(name)>.jpg next to the page) or u.thumb (taken on Save by opt.snapPreset = C.render.grab(360): drawn
   right after a frame from C.render.layers()). `npm run preset-thumbs` (scripts/preset-thumbs.js, real GPU, visible window) makes the
   built-in ones: each preset applied in turn, waits 3.5 s (2 s more before the first), 480 px JPEGs; --all, --delay, slugs.
-- Reset to defaults (2026-12-09, [quiet] in bundle.js/.css, still to sync into the design system): a group's header has a reset icon
+- Reset to defaults (2026-12-09, [quiet] in bundle.js/.css (synced, version 46): a group's header has a reset icon
   (.ctl-greset, on hover, only while something in it differs from its default), every tab ends with "Reset this tab" (.ctl-tabfoot,
   footOf/footDirty, not on the project's left panel), and in FX / Post the panel's top right has a reset by Copy / Paste (.qs-reset,
   keysOf(sec): includes the Layers stack gx_chain/gx_pat). resetKeys(ks, label): values to defaults, their LFOs/kicks removed, one undo
