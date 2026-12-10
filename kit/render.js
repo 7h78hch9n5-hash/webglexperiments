@@ -298,6 +298,8 @@
   var REC = null;                                       // the take being recorded
   var EXTRA = {};                                       // actions other layers register for takes (C.render.action)
   var SOUND = null;                                     // the audio file a layer plays: { state(), buffer(), untaken }
+  var GATES = [];                                       // rendering: things to wait for before each frame is drawn (a video seeking to its place)
+  function gates() { var ps = []; GATES.forEach(function (g) { try { var r = g(RT); if (r && r.then) ps.push(r); } catch (e) { console.error(e); } }); return ps.length ? Promise.all(ps) : null; }
   var RT = null, MARKS = null;                          // rendering: the video's time (s; below 0 while warming up) and the take's sound marks
   var SHORTCUT_KEYS = { '/': true, escape: true };      // keys the panel answers itself: recorded as actions, not as keys
   var POINTER = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'wheel', 'mousedown', 'mousemove', 'mouseup'];
@@ -962,6 +964,7 @@
     if (!warmFrames) pressFirst();
     for (var i = 0; i < warmFrames && !cancelled; i++) {
       RT = (i - warmFrames) / fps;
+      var gw = gates(); if (gw) await gw;
       var pw = step(dt); if (pw) await pw;
       if (lastQueue) await lastQueue.onSubmittedWorkDone();
       if (i % 10 === 0) { show('Warming up · ' + Math.round(i / fps) + ' s of ' + Math.round(warm) + ' s', 0); await sleep(0); }
@@ -1016,6 +1019,7 @@
       if (encErr) throw encErr;
       var tSec = f / fps; RT = tSec;
       while (ei < events.length && events[ei][0] <= tSec) { replay(panel, events[ei], edits); ei++; }
+      var gr = gates(); if (gr) await gr;
       var pr = step(dt); if (pr) await pr;
       canvas = canvas && canvas.isConnected ? canvas : findCanvas();
       if (!canvas) throw new Error('no canvas to record');
@@ -1148,6 +1152,7 @@
       idle: function (ms) { vt += ms; runTimers(); },             // while the page loads: time passes, no frames
       step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }); },
     } : null,                                   // rendering: the video's time in seconds
+    gate: function (fn) { GATES.push(fn); },             // rendering: fn(t) runs before each frame; a promise it returns is waited for
     soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time
   };
   W.createPanel = createPanel;

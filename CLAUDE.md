@@ -504,8 +504,26 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
 - **Network + labels:** a 2D canvas (drawNet) uploaded as a texture and blended on top, so the kit's effect layers see it. K nearest
   within reach; Straight / Right angles / Curved; lines erased under blocks; a new line draws itself in.
 - With no video a moving test card with a frame counter plays (also what the thumbnail shows).
-- **Not done / not checked:** MP4 render of a video (an offline render cannot step a `<video>`; it renders the test card), Safari, real
-  footage with sound, long or 4K files. Checked in the sandbox with the test card and a small made-up webm (Chrome, software GL).
+- **Second pass (2026-12-10, working copy only; v1 is the first build; storageKey time-blocks-2):**
+  - After the hold (Timing › Resume): weights wcatch / wlag / wrev / wloop / wstut (pickThen) replace resume + lagshare. rev: one frame
+    back per frame (delay += 2) for revlen, then catch-up; loop: delay += L after every L frames, loopn times or until the memory ends,
+    then catch-up; stut: each frame stays stutlen frames, stutn jerks, then catch-up.
+  - Lands (lands any/motion/bright): each remembered frame is also drawn 32x18 and read back (A.lum, A.mot); hotSpot() picks a cell by
+    weight cubed inside the visible part. Only read while Lands is not Anywhere.
+  - Shapes: circle (shader discards outside, b.circ), band (full visible width), strip (full height), any. rectOf(b) = where a block is
+    now: drift (b.dx/dy along b.ux/uy, bounces at the video's edge; carry = it shows the piece it started on) and grow (while held).
+  - Late look in FS_BLOCK: uLook bw/tint/neg x uAmt (lamt, lby = scaled by lateness up to 2 s), lzoom, lmirror (through the UV rect).
+  - Cascade: queue [{at, r, d, left}], runQueue(): the same rect shifted one size along d every casct, until off the picture.
+  - Draw on the picture (draw): pointerdown makes a manual block (held while down, released on up); a click = spawn(at).
+  - Network: nfade (by the two blocks' delay difference, gone at 2 s), pulses (b.pulse = clock on stop and resume; a dot runs along
+    each of its lines over nptime; at(t) per line style).
+  - **MP4 render with the video:** render.js `C.render.gate(fn)`: fn(t) before every frame (warm-up too), a returned promise is awaited.
+    audio.js (RENDERING && VID): makes a muted `<video>` from the kept file (S.rel, given by C.sound.el()) and its gate seeks it to
+    `C.render.soundAt().pos` (mod duration) and waits for `seeked`. `untaken: () => VID`: with no take the file plays from its start.
+    The page uses currentTime changes (not requestVideoFrameCallback) while rendering. A replayed snd-hit now also counts in
+    C.sound.hits(). Checked: a 2 s render of a made-up webm, frames advance, blocks and network in the MP4 (Chrome, software GL).
+    Without a take there are no sound hits in a render (hits come from a take). Seeking every frame is slow on long GOP files (untested).
+- **Not checked:** Safari, real footage with sound, long or 4K files, the feel of any of the motion (sandbox runs at ~20 fps).
 
 ## Testing
 

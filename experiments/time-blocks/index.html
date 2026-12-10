@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="../../kit/confluence.css">
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { display: block; width: 100vw; height: 100vh; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
 </style>
 </head>
 <body>
@@ -16,19 +16,21 @@
 <script src="../../kit/confluence.js"></script>
 <script>
 /* Time Blocks
-   A video plays. Blocks of it stop (hold one frame) while the rest goes on; after the hold a block either runs fast
-   until it has caught up, or plays on at normal speed and stays behind for good. A network of lines joins the blocks.
+   A video plays. Blocks of it stop (hold one frame) while the rest goes on; after the hold a block runs fast until it has
+   caught up, stays behind for good, plays backwards, loops or stutters. A network of lines joins the blocks.
 
    How: every new video frame is copied into a ring of the last N frames (a WebGL2 array texture). The live picture is
    the video itself; a block is a piece of one remembered frame: the held one, or the one `delay` frames ago. */
 
 // ---------------------------------------------------------------- controls
 const pct = v => Math.round(v * 100) + '%';
+const offPct = v => (v ? pct(v) : 'off');
 const px = v => (v ? (v % 1 ? v.toFixed(1) : v) + ' px' : 'off');
 const sec = v => (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s');
 const sl = (k, label, min, max, step, value, format, tip) => ({ k, label, min, max, step, value, format, tip });
 const ch = (k, label, value, options, tip, extra) => Object.assign({ k, type: 'chips', label, value, options, tip }, extra || {});
 const sw = (k, label, value, tip) => ch(k, label, value, [['off', 'Off'], ['on', 'On']], tip);
+const sub = text => ({ type: 'sub', text });
 
 const TABS = [
   { id: 'video', name: 'Video', groups: [
@@ -47,18 +49,32 @@ const TABS = [
     { name: 'Placement', open: true, rows: [
       ch('place', 'Placed', 'free', [['free', 'Free'], ['grid', 'On a grid']], 'Free: anywhere, any size, overlapping. On a grid: blocks snap to an unseen grid, so their edges line up.', { seg: true }),
       sl('cols', 'Grid columns', 2, 40, 1, 12, v => Math.round(v) + ''),
-      ch('shape', 'Shape', 'both', [['square', 'Squares'], ['rect', 'Rectangles'], ['both', 'Both']]),
-      sl('smin', 'Smallest', 0.02, 1, 0.01, 0.08, pct, 'Of the picture’s short side.'),
-      sl('smax', 'Largest', 0.02, 1, 0.01, 0.35, pct, 'Of the picture’s short side.'),
+      ch('lands', 'Lands', 'any', [['any', 'Anywhere'], ['motion', 'Where it moves'], ['bright', 'On bright spots']], 'Where it moves: blocks land on the parts of the picture that are changing. On bright spots: on the lightest parts.'),
+      ch('shape', 'Shape', 'both', [['square', 'Squares'], ['rect', 'Rectangles'], ['both', 'Both'], ['circle', 'Circles'], ['band', 'Bands'], ['strip', 'Strips'], ['any', 'All of them']], 'Bands run across the whole picture, strips from top to bottom: many thin ones, each a little late, give a slit-scan look.'),
+      sl('smin', 'Smallest', 0.01, 1, 0.01, 0.08, pct, 'Of the picture’s short side. For bands and strips: how thick.'),
+      sl('smax', 'Largest', 0.01, 1, 0.01, 0.35, pct, 'Of the picture’s short side. For bands and strips: how thick.'),
       sl('stretch', 'Stretch', 1, 6, 0.1, 2.5, v => v.toFixed(1) + '×', 'How long a rectangle can be for its width (or the other way round).'),
       sl('maxn', 'At most', 1, 120, 1, 40, v => Math.round(v) + ' blocks', 'When there are more, the oldest block that stayed behind catches up and goes.'),
+    ] },
+    { name: 'Motion', rows: [
+      sl('drift', 'Drift', 0, 0.6, 0.005, 0, v => (v ? pct(v) + ' /s' : 'off'), 'Blocks slide slowly, each its own way (along the grid when placed on one), and turn back at the picture’s edge. Of the short side, each second.'),
+      sw('carry', 'Carries its picture', 'off', 'Off: a drifting block is a window sliding over the past. On: it takes its piece of the picture along.'),
+      sl('grow', 'Grows', 0, 1, 0.01, 0, offPct, 'A block starts smaller and grows to its size while it holds.'),
     ] },
     { name: 'Look', rows: [
       sl('ow', 'Outline', 0, 8, 0.5, 1, px),
       ch('oshow', 'Outline shows', 'held', [['held', 'While held'], ['always', 'Always']]),
       sl('oop', 'Outline strength', 0, 1, 0.01, 0.9, pct),
       { type: 'color', colors: [{ k: 'ocol', label: 'Outline', value: '#ffffff' }] },
-      sl('flash', 'Flash', 0, 1, 0.01, 0.25, v => (v ? pct(v) : 'off'), 'A block lights up for a moment as it stops.'),
+      sl('flash', 'Flash', 0, 1, 0.01, 0.25, offPct, 'A block lights up for a moment as it stops.'),
+    ] },
+    { name: 'Late look', rows: [
+      ch('llook', 'Late blocks are', 'none', [['none', 'As the rest'], ['bw', 'Black and white'], ['tint', 'Tinted'], ['neg', 'Negative']], 'A different look inside the blocks, so the past reads at a glance.'),
+      sl('lamt', 'Strength', 0, 1, 0.01, 1, pct),
+      sl('lby', 'Follows how late', 0, 1, 0.01, 0, offPct, 'At 100% a block that is only just behind looks almost normal, and one two seconds behind gets the full look.'),
+      { type: 'color', colors: [{ k: 'ltint', label: 'Tint', value: '#ff8a5c' }] },
+      sl('lzoom', 'Zoom', 1, 3, 0.01, 1, v => v.toFixed(2) + '×', 'Blocks show their piece of the picture a little closer.'),
+      sw('lmirror', 'Mirrored', 'off'),
     ] },
   ] },
   { id: 'timing', name: 'Timing', groups: [
@@ -66,20 +82,40 @@ const TABS = [
       sl('rate', 'On their own', 0, 12, 0.05, 1.2, v => (v ? v.toFixed(2) + ' /s' : 'off'), 'Blocks that stop by themselves, this many each second, at random moments.'),
       ch('beat', 'On the beat', 'off', [['off', 'Off'], ['bar', 'Bar'], ['beat', 'Beat'], ['half', '½ beat'], ['quarter', '¼ beat']], 'Blocks land on the tempo.', { steps: false }),
       sl('bchance', 'Beat chance', 0, 1, 0.01, 1, pct, 'How many of those beats really make blocks.'),
-      { type: 'sub', text: 'Sound hits' },
+      sub('Sound hits'),
       sw('hkick', 'Bass hit', 'off'), sw('hsnare', 'Snare hit', 'off'), sw('hhat', 'Hi-hat', 'off'),
-      { type: 'sub', text: 'Each time' },
+      sub('Each time'),
       sl('per', 'Blocks each time', 1, 12, 1, 1, v => Math.round(v) + ''),
+      sub('By hand'),
+      sw('draw', 'Draw on the picture', 'on', 'Drag on the picture to draw a block: it holds for as long as you keep the pointer down. A click makes one block there.'),
+    ] },
+    { name: 'Cascade', rows: [
+      sl('casc', 'Neighbours follow', 0, 16, 1, 0, v => (v ? Math.round(v) + '' : 'off'), 'A new block sets off the one next to it, which sets off the next, like dominoes in a line.'),
+      sl('cascchance', 'Cascade chance', 0, 1, 0.01, 1, pct, 'How many new blocks start a cascade.'),
+      sl('casct', 'Step time', 0.02, 0.6, 0.01, 0.08, sec, 'The wait between one block and the next in the line.'),
     ] },
     { name: 'Hold', rows: [
       sl('hold', 'Hold', 0.05, 8, 0.01, 0.8, sec, 'How long a block stays stopped. Never longer than Video › Memory › Remembers.'),
       sl('holdvar', 'Hold variety', 0, 1, 0.01, 0.5, pct, 'At 0 every hold is the same length.'),
     ] },
     { name: 'Resume', rows: [
-      ch('resume', 'Then it', 'mixed', [['catch', 'Catches up'], ['lag', 'Stays behind'], ['mixed', 'Either']], 'Catches up: the block runs fast until it shows the same as the rest, then it is gone. Stays behind: it plays on at normal speed, late, until other blocks cover it.', { seg: true }),
-      sl('lagshare', 'Share staying behind', 0, 1, 0.01, 0.5, pct),
+      { type: 'note', text: 'What a block does when its hold ends. Each slider is how often that happens next to the others; at 0 it never does.' },
+      sl('wcatch', 'Catches up', 0, 1, 0.01, 1, offPct, 'It runs fast until it shows the same as the rest, then it is gone.'),
+      sl('wlag', 'Stays behind', 0, 1, 0.01, 1, offPct, 'It plays on at normal speed, late, until other blocks cover it.'),
+      sl('wrev', 'Rewinds', 0, 1, 0.01, 0, offPct, 'It plays backwards for a moment, then runs forward and catches up.'),
+      sl('wloop', 'Loops', 0, 1, 0.01, 0, offPct, 'It plays the same short stretch over and over, then catches up.'),
+      sl('wstut', 'Stutters', 0, 1, 0.01, 0, offPct, 'It moves on in jerks, each frame repeated a few times, then catches up.'),
+      sub('Catching up'),
       sl('catchf', 'Catch up over', 2, 120, 1, 18, v => Math.round(v) + ' frames', 'How many frames the fast run takes.'),
-      sl('ease', 'Ease', 0, 1, 0.01, 0.8, v => (v ? pct(v) : 'off'), 'A block starts moving again gently instead of at once, and a fast run speeds up, then slows down as it reaches the rest of the picture. Off: it starts and arrives abruptly.'),
+      sl('ease', 'Ease', 0, 1, 0.01, 0.8, offPct, 'A block starts moving again gently instead of at once, and a fast run speeds up, then slows down as it reaches the rest of the picture. Off: it starts and arrives abruptly.'),
+      sub('Rewind'),
+      sl('revlen', 'Rewinds for', 0.1, 2, 0.01, 0.5, sec),
+      sub('Loop'),
+      sl('looplen', 'Loop length', 0.05, 2, 0.01, 0.4, sec),
+      sl('loopn', 'Times round', 1, 16, 1, 4, v => Math.round(v) + '×', 'Fewer when the memory runs out first.'),
+      sub('Stutter'),
+      sl('stutlen', 'Each frame stays', 2, 16, 1, 4, v => Math.round(v) + ' frames'),
+      sl('stutn', 'Jerks', 1, 40, 1, 8, v => Math.round(v) + ''),
     ] },
   ] },
   { id: 'network', name: 'Network', groups: [
@@ -90,9 +126,14 @@ const TABS = [
       ch('nstyle', 'Lines run', 'elbow', [['straight', 'Straight'], ['elbow', 'Right angles'], ['curve', 'Curved']], null, { seg: true }),
       sl('nw', 'Line width', 0.5, 6, 0.5, 1, px),
       sl('nop', 'Line strength', 0, 1, 0.01, 0.85, pct),
+      sl('nfade', 'Fades apart in time', 0, 1, 0.01, 0, offPct, 'A line gets fainter the further apart in time its two blocks are (gone at two seconds apart, at 100%).'),
       { type: 'color', colors: [{ k: 'ncol', label: 'Lines', value: '#ffffff' }] },
       ch('nends', 'Ends', 'dots', [['none', 'None'], ['dots', 'Dots'], ['squares', 'Squares']]),
       sl('nsize', 'End size', 1, 14, 0.5, 4, px),
+    ] },
+    { name: 'Pulses', rows: [
+      sl('npulse', 'Pulses', 0, 12, 0.5, 3, px, 'A small light runs along a block’s lines each time it stops and each time it starts again.'),
+      sl('nptime', 'Pulse takes', 0.1, 2, 0.01, 0.45, sec),
     ] },
     { name: 'Labels', rows: [
       ch('nlab', 'Labels', 'delay', [['none', 'None'], ['delay', 'How late'], ['frame', 'Frame number']], 'A small label on every block: how far behind the video it is, or which frame it shows.'),
@@ -101,27 +142,33 @@ const TABS = [
   ] },
 ];
 
+const only = k => Object.assign({ wcatch: 0, wlag: 0, wrev: 0, wloop: 0, wstut: 0 }, k);
 const PRESETS = [
   { name: 'Default', values: {} },
-  { name: 'Stutter', desc: 'Short stops on the quarter beat that snap back quickly.', values: { rate: 0, beat: 'quarter', bchance: 0.7, per: 2, hold: 0.25, holdvar: 0.3, resume: 'catch', catchf: 6, smin: 0.1, smax: 0.5, net: 0, nlab: 'none', flash: 0.4 } },
-  { name: 'Memory wall', desc: 'A grid of blocks that stay behind, each at its own delay.', values: { place: 'grid', cols: 10, shape: 'square', smin: 0.1, smax: 0.3, rate: 3, hold: 1.2, holdvar: 0.8, resume: 'lag', maxn: 90, ow: 0, net: 0, nlab: 'delay', flash: 0 } },
-  { name: 'Wires', desc: 'Few blocks, many lines.', values: { rate: 0.8, hold: 1.5, resume: 'mixed', smin: 0.06, smax: 0.2, net: 4, reach: 1.1, nstyle: 'elbow', nends: 'squares', maxn: 24, ow: 1.5, oshow: 'always' } },
-  { name: 'Slow windows', desc: 'Large rectangles held for a long time, then a slow run back.', values: { shape: 'rect', smin: 0.3, smax: 0.8, stretch: 3, rate: 0.35, hold: 2.5, holdvar: 0.3, resume: 'catch', catchf: 60, net: 1, nstyle: 'curve', maxn: 8 } },
+  { name: 'Stutter', desc: 'Short stops on the quarter beat that snap back quickly.', values: only({ wcatch: 1, rate: 0, beat: 'quarter', bchance: 0.7, per: 2, hold: 0.25, holdvar: 0.3, catchf: 6, smin: 0.1, smax: 0.5, net: 0, nlab: 'none', flash: 0.4 }) },
+  { name: 'Memory wall', desc: 'A grid of blocks that stay behind, each at its own delay.', values: only({ wlag: 1, place: 'grid', cols: 10, shape: 'square', smin: 0.1, smax: 0.3, rate: 3, hold: 1.2, holdvar: 0.8, maxn: 90, ow: 0, net: 0, nlab: 'delay', flash: 0 }) },
+  { name: 'Wires', desc: 'Few blocks, many lines.', values: { rate: 0.8, hold: 1.5, smin: 0.06, smax: 0.2, net: 4, reach: 1.1, nstyle: 'elbow', nends: 'squares', maxn: 24, ow: 1.5, oshow: 'always', npulse: 4 } },
+  { name: 'Slow windows', desc: 'Large rectangles held for a long time, then a slow run back.', values: only({ wcatch: 1, shape: 'rect', smin: 0.3, smax: 0.8, stretch: 3, rate: 0.35, hold: 2.5, holdvar: 0.3, catchf: 60, net: 1, nstyle: 'curve', maxn: 8 }) },
+  { name: 'Slit scan', desc: 'Thin bands across the picture, each a little late.', values: only({ wlag: 1, shape: 'band', smin: 0.02, smax: 0.07, rate: 7, hold: 0.5, holdvar: 0.9, maxn: 100, ow: 0, flash: 0, net: 0, nlab: 'none' }) },
+  { name: 'Dominoes', desc: 'One block stops and its neighbours follow down the line.', values: only({ wcatch: 1, place: 'grid', cols: 14, shape: 'square', smin: 0.1, smax: 0.1, rate: 0.7, casc: 9, casct: 0.06, hold: 0.5, holdvar: 0, catchf: 14, net: 0, nlab: 'none', flash: 0.5 }) },
+  { name: 'Rewind', desc: 'Black and white windows that run backwards before they catch up.', values: only({ wrev: 1, revlen: 0.6, hold: 0.3, smin: 0.2, smax: 0.5, rate: 0.9, catchf: 24, llook: 'bw', maxn: 12, net: 1 }) },
+  { name: 'Loops', desc: 'Tinted circles that repeat a moment.', values: only({ wloop: 1, looplen: 0.35, loopn: 5, shape: 'circle', smin: 0.12, smax: 0.4, hold: 0.4, rate: 0.8, llook: 'tint', lamt: 0.7, net: 2, nstyle: 'straight' }) },
+  { name: 'Follow', desc: 'Small blocks that land where the picture moves and drift off with their piece of it.', values: { lands: 'motion', smin: 0.05, smax: 0.16, rate: 4, hold: 0.6, drift: 0.08, carry: 'on', grow: 0.6, net: 3, reach: 0.5, nfade: 0.6, npulse: 4, maxn: 50 } },
 ];
 
 // ---------------------------------------------------------------- actions
 let paused = false;
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
-function freezeNow(a, s) { want += Math.round(V.per); }
-function catchAll() { blocks.forEach(b => { if (b.state === 'hold') release(b, 'catch'); else if (b.state === 'lag') toCatch(b); }); }
-function clearAll() { blocks.length = 0; }
+function freezeNow() { want += Math.round(V.per); }
+function catchAll() { blocks.forEach(b => { if (b.state === 'hold') { b.manual = false; release(b, 'catch'); } else if (b.state !== 'catch') toCatch(b); }); queue.length = 0; }
+function clearAll() { blocks.length = 0; queue.length = 0; }
 
 const panel = Confluence.createPanel({
   grid: true, chain: true, chainQuiet: true,   // the kit's effect layers, all off until switched on
   video: true,                                  // the Sound tab takes a video, and plays it in a <video> this page draws
   quiet: { hero: ['hold', 'rate', 'catchf'], tint: gid => ({ video: '#a3d2e3', blocks: '#c9b8e8', timing: '#f0b3a6', network: '#e6d3a8' })[gid.split('/')[0]] || null },
-  title: 'Time Blocks', storageKey: 'time-blocks-1', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'timing',
-  keep: ['hq', 'hs', 'fit'],
+  title: 'Time Blocks', storageKey: 'time-blocks-2', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'timing',
+  keep: ['hq', 'hs', 'fit', 'draw'],
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, f: { label: 'Freeze', run: freezeNow }, c: { label: 'Catch up', run: catchAll }, x: { label: 'Clear', run: clearAll } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
         { label: 'Freeze', run: freezeNow, key: 'F', group: 'Timing › When' }, { label: 'Catch up', run: catchAll, key: 'C', group: 'Timing › Resume' }, { label: 'Clear', run: clearAll, key: 'X' }],
@@ -131,6 +178,7 @@ const panel = Confluence.createPanel({
 });
 const V = panel.values;
 const memNote = [...panel.element.querySelectorAll('.ctl-note')].find(e => e.textContent.startsWith('Memory:'));
+const RENDERING = !!(Confluence.render && Confluence.render.rendering);
 
 // ---------------------------------------------------------------- WebGL
 const canvas = document.getElementById('c');
@@ -143,11 +191,16 @@ precision highp float; uniform sampler2D uT; in vec2 v; out vec4 o;
 void main() { o = texture(uT, v); }`;
 const FS_BLOCK = `#version 300 es
 precision highp float; precision highp sampler2DArray;
-uniform sampler2DArray uH; uniform float uL, uOW, uFlash; uniform vec2 uSize; uniform vec4 uOC;
+uniform sampler2DArray uH; uniform float uL, uOW, uFlash, uCirc, uAmt; uniform int uLook; uniform vec2 uSize; uniform vec4 uOC; uniform vec3 uTint;
 in vec2 v, q; out vec4 o;
 void main() {
+  /* pixels to the nearest edge: of the rectangle, or of the circle inside it */
+  float d = min(min(q.x, 1. - q.x) * uSize.x, min(q.y, 1. - q.y) * uSize.y);
+  if (uCirc > .5) { d = min(uSize.x, uSize.y) * .5 - length((q - .5) * uSize); if (d < 0.) discard; }
   vec3 c = texture(uH, vec3(v, uL)).rgb;
-  float d = min(min(q.x, 1. - q.x) * uSize.x, min(q.y, 1. - q.y) * uSize.y);     // pixels to the nearest edge
+  float l = dot(c, vec3(.299, .587, .114));
+  vec3 k = uLook == 1 ? vec3(l) : uLook == 2 ? l * uTint * 1.6 : uLook == 3 ? 1. - c : c;
+  c = mix(c, k, uAmt);
   float e = uOW > 0. ? clamp(uOW - d + .5, 0., 1.) * uOC.a : 0.;
   o = vec4(mix(c, uOC.rgb, e) + uFlash, 1.);
 }`;
@@ -158,13 +211,16 @@ function program(fs) {
   const U = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const nm = gl.getActiveUniform(p, i).name; U[nm] = gl.getUniformLocation(p, nm); }
   return { p, U };
 }
-let PC, PB, quad, srcTex, netTex, hist = null, fbo;
+const AW = 32, AH = 18;                                // the small copy the picture is read from (where it moves, where it is bright)
+let PC, PB, quad, srcTex, netTex, fbo, aTex, aFbo;
 if (gl) {
   PC = program(FS_COPY); PB = program(FS_BLOCK);
   quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const tex2 = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
   srcTex = tex2(); netTex = tex2(); fbo = gl.createFramebuffer();
+  aTex = tex2(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, AW, AH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  aFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, aFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, aTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
 }
 let dpr = 1;
@@ -186,21 +242,22 @@ function drawDemo(t) {
     g.fillStyle = cols[i]; g.beginPath(); g.arc(x, y, 34 + i * 9, 0, 7); g.fill();
   }
   g.fillStyle = '#fff'; g.fillRect(((t * 0.25) % 1) * W - 3, 0, 6, H);
-  const f = Math.floor(t * 30), two = n => String(n).padStart(2, '0');
+  const f = Math.floor(t * 30), two = n => String(n).padStart(2, '0'), txt = two(Math.floor(f / 1800) % 60) + ':' + two(Math.floor(f / 30) % 60) + ':' + two(f % 30);
   g.font = '700 150px ui-monospace, SFMono-Regular, Menlo, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillText(two(Math.floor(f / 1800) % 60) + ':' + two(Math.floor(f / 30) % 60) + ':' + two(f % 30), W / 2 + 4, H / 2 + 4);
-  g.fillStyle = '#fff'; g.fillText(two(Math.floor(f / 1800) % 60) + ':' + two(Math.floor(f / 30) % 60) + ':' + two(f % 30), W / 2, H / 2);
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillText(txt, W / 2 + 4, H / 2 + 4);
+  g.fillStyle = '#fff'; g.fillText(txt, W / 2, H / 2);
   g.font = '500 26px system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,.7)'; g.fillText('Drop a video on the page', W / 2, H - 60);
 }
 let vfNew = false, vfEl = null, lastCT = -1, demoT = 0, demoAcc = 1;
 function videoEl() { const e = Confluence.sound && Confluence.sound.el && Confluence.sound.el(); return e && e.videoWidth > 0 && e.readyState >= 2 ? e : null; }
+const useVfc = el => !RENDERING && !!el.requestVideoFrameCallback;   // a render moves the video itself, frame by frame
 function watch(el) {                                   // a callback each time the video shows a new frame, where the browser has one
   if (vfEl === el) return; vfEl = el; vfNew = true;
-  if (el && el.requestVideoFrameCallback) { const cb = () => { vfNew = true; if (vfEl === el) el.requestVideoFrameCallback(cb); }; el.requestVideoFrameCallback(cb); }
+  if (el && useVfc(el)) { const cb = () => { vfNew = true; if (vfEl === el) el.requestVideoFrameCallback(cb); }; el.requestVideoFrameCallback(cb); }
 }
 
 // ---------------------------------------------------------------- the remembered frames
-const H = { tex: null, w: 0, h: 0, n: 0, head: 0, key: '', vw: 0, vh: 0, rate: 30, last: 0 };
+const H = { tex: null, w: 0, h: 0, n: 0, head: 0, vw: 0, vh: 0, rate: 30, last: 0 };
 function allocHistory(vw, vh) {
   const q = +V.hq, s = Math.min(1, q / Math.min(vw, vh));
   const w = Math.max(2, Math.round(vw * s / 2) * 2), h = Math.max(2, Math.round(vh * s / 2) * 2);
@@ -212,91 +269,173 @@ function allocHistory(vw, vh) {
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, w, h, n);
   [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v));
   Object.assign(H, { w, h, n, head: 0, vw, vh });
-  blocks.length = 0;
+  blocks.length = 0; queue.length = 0; A.ok = false;
   if (memNote) memNote.textContent = 'Memory: the last ' + (n / 30).toFixed(1) + ' s at ' + w + ' × ' + h + ' (about ' + Math.round(w * h * 4 * n / 1048576) + ' MB of graphics memory).' + (n < Math.round(+V.hs * 30) ? ' Shortened to fit: choose a lower Block sharpness for longer.' : '');
 }
+const A = { px: new Uint8Array(AW * AH * 4), lum: new Float32Array(AW * AH), mot: new Float32Array(AW * AH), ok: false };
 function capture(src, now) {
   gl.bindTexture(gl.TEXTURE_2D, srcTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
   if (now - H.last < 1 / 32) return false;              // remembered at 30 a second at most (the live picture still shows every frame)
   if (now - H.last < 0.2) H.rate += (1 / (now - H.last) - H.rate) * 0.05;
   H.last = now;
+  gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+  gl.useProgram(PC.p); gl.uniform4f(PC.U.uR, -1, -1, 2, 2); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1); gl.uniform1i(PC.U.uT, 0);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, H.tex, 0, H.head % H.n);
-  gl.viewport(0, 0, H.w, H.h); gl.disable(gl.BLEND);
-  gl.useProgram(PC.p); gl.uniform4f(PC.U.uR, -1, -1, 2, 2); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1); gl.uniform1i(PC.U.uT, 0);
+  gl.viewport(0, 0, H.w, H.h);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (V.lands !== 'any') {                              // a tiny copy, read back: how bright each part is, and how much it changed
+    gl.bindFramebuffer(gl.FRAMEBUFFER, aFbo); gl.viewport(0, 0, AW, AH); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, AW, AH, gl.RGBA, gl.UNSIGNED_BYTE, A.px);
+    for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
+      const i = ((AH - 1 - y) * AW + x) * 4, j = y * AW + x, l = (A.px[i] * 0.299 + A.px[i + 1] * 0.587 + A.px[i + 2] * 0.114) / 255;
+      A.mot[j] = A.ok ? A.mot[j] * 0.6 + Math.abs(l - A.lum[j]) : 0; A.lum[j] = l;
+    }
+    A.ok = true;
+  } else A.ok = false;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   H.head++;
   return true;
 }
+function hotSpot(vis) {                                // a place to land, by where the picture moves or is bright: [x, y] as shares of the video
+  if (!A.ok) return null;
+  const src = V.lands === 'motion' ? A.mot : A.lum, x0 = Math.floor(vis[0] * AW), x1 = Math.min(AW, Math.ceil(vis[2] * AW)), y0 = Math.floor(vis[1] * AH), y1 = Math.min(AH, Math.ceil(vis[3] * AH));
+  let sum = 0, top = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const w = src[y * AW + x]; if (w > top) top = w; }
+  if (top < 0.02) return null;
+  const wt = w => { const k = w / top; return k * k * k; };
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) sum += wt(src[y * AW + x]);
+  let r = Math.random() * sum;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { r -= wt(src[y * AW + x]); if (r <= 0) return [(x + Math.random()) / AW, (y + Math.random()) / AH]; }
+  return null;
+}
 
 // ---------------------------------------------------------------- blocks
-/* a block: x, y, w, h as shares of the video (from its top left); state hold | catch | lag;
-   f0 the held frame's number; left: frames of hold to go; delay: frames behind (after the hold); step: frames won back each frame */
-const blocks = [];
+/* a block: x, y, w, h as shares of the video (from its top left), dx, dy how far it has drifted;
+   state hold | catch | lag | rev | loop | stut; f0 the held frame's number; left: frames of hold to go;
+   delay: frames behind the newest (after the hold) */
+const blocks = [], queue = [];
 let want = 0, uid = 0;
-const newest = () => H.head - 1, oldest = () => Math.max(0, H.head - H.n + 2);
+const newest = () => H.head - 1, oldest = () => Math.max(0, H.head - H.n + 2), cap = () => H.n - 3;
 const delayOf = b => (b.state === 'hold' ? newest() - b.f0 : b.delay);
+function rectOf(b) {                                   // where it is now, and which piece of the picture it shows
+  let g = 1;
+  if (b.grow > 0 && b.state === 'hold') { const p = b.manual ? 1 : 1 - Math.max(0, b.left) / b.left0; g = 1 - b.grow * (1 - p) * (1 - p); }
+  const w = b.w * g, h = b.h * g, x = b.x + b.dx + (b.w - w) / 2, y = b.y + b.dy + (b.h - h) / 2;
+  return { x, y, w, h, sx: V.carry === 'on' ? x - b.dx : x, sy: V.carry === 'on' ? y - b.dy : y };
+}
+function pickThen() {
+  const ws = [['catch', V.wcatch], ['lag', V.wlag], ['rev', V.wrev], ['loop', V.wloop], ['stut', V.wstut]];
+  let sum = 0; ws.forEach(w => { sum += Math.max(0, w[1]); });
+  if (!(sum > 0)) return 'catch';
+  let r = Math.random() * sum; for (const [k, w] of ws) { r -= Math.max(0, w); if (r <= 0) return k; }
+  return 'catch';
+}
 function release(b, mode) {
-  b.delay = Math.min(newest() - b.f0, H.n - 3);
-  b.rampN = b.ramp = Math.round(V.ease * 8);            // frames it takes to get moving again
-  if ((mode || b.then) === 'lag') b.state = 'lag'; else toCatch(b);
+  const then = mode || b.then;
+  b.delay = Math.min(newest() - b.f0, cap());
+  b.ramp = b.rampN = 0; b.pulse = clock;
+  if (then === 'rev') { b.state = 'rev'; b.k = Math.max(2, Math.round(V.revlen * H.rate)); }
+  else if (then === 'loop') { b.state = 'loop'; b.k = 0; b.L = Math.max(2, Math.round(V.looplen * H.rate)); b.reps = Math.round(V.loopn); }
+  else if (then === 'stut') { b.state = 'stut'; b.k = 0; b.S = Math.max(2, Math.round(V.stutlen)); b.reps = Math.round(V.stutn); }
+  else { b.rampN = b.ramp = Math.round(V.ease * 8); if (then === 'lag') b.state = 'lag'; else toCatch(b); }   // ramp: frames it takes to get moving again
   fired.resume = true;
 }
 function toCatch(b) { b.state = 'catch'; b.d0 = null; b.k = 0; b.cx = Math.max(2, Math.round(V.catchf)); }
 function stepBlocks() {                                // once for every remembered frame
+  const short = Math.min(H.vw, H.vh), dv = V.drift * short / H.rate;
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i];
-    if (b.state === 'hold') { b.left--; if (b.left <= 0 || b.f0 <= oldest()) release(b); }
-    else if (b.ramp > 0) { b.delay = Math.min(H.n - 3, b.delay + b.ramp / (b.rampN + 1)); b.ramp--; }   // from standing still up to normal speed
+    if (dv > 0 && !b.manual) {                          // drift, turning back at the picture's edge
+      b.dx += b.ux * dv / H.vw; b.dy += b.uy * dv / H.vh;
+      if (b.x + b.dx < 0 || b.x + b.dx + b.w > 1) { b.ux = -b.ux; b.dx = Math.max(-b.x, Math.min(1 - b.x - b.w, b.dx)); }
+      if (b.y + b.dy < 0 || b.y + b.dy + b.h > 1) { b.uy = -b.uy; b.dy = Math.max(-b.y, Math.min(1 - b.y - b.h, b.dy)); }
+    }
+    if (b.state === 'hold') { if (!b.manual) b.left--; if (b.left <= 0 || b.f0 <= oldest()) { b.manual = false; release(b); } }
+    else if (b.ramp > 0) { b.delay = Math.min(cap(), b.delay + b.ramp / (b.rampN + 1)); b.ramp--; }   // from standing still up to normal speed
     else if (b.state === 'catch') {                      // the fast run: eased, so it speeds up, then slows into place
       if (b.d0 == null) b.d0 = b.delay;
       const q = ++b.k / b.cx, e = q * q * (3 - 2 * q);
       b.delay = b.d0 * (1 - (q + (e - q) * V.ease));
       if (q >= 1) blocks.splice(i, 1);
     }
-    else if (b.delay > H.n - 3) b.delay = H.n - 3;
+    else if (b.state === 'rev') { b.delay = Math.min(cap(), b.delay + 2); if (--b.k <= 0 || b.delay >= cap()) toCatch(b); }   // one frame back for each frame forward
+    else if (b.state === 'loop') { if (++b.k >= b.L) { b.k = 0; if (--b.reps <= 0 || b.delay + b.L > cap()) toCatch(b); else b.delay += b.L; } }
+    else if (b.state === 'stut') { b.k++; if (b.k % b.S === 0) { b.delay -= b.S - 1; if (--b.reps <= 0) toCatch(b); } else b.delay = Math.min(cap(), b.delay + 1); }
+    else if (b.delay > cap()) b.delay = cap();
   }
 }
 function visible() {                                   // the part of the video on show: [x0, y0, x1, y1] as shares of it
   const r = picRect();
   return [Math.max(0, -r.x / r.w), Math.max(0, -r.y / r.h), Math.min(1, (r.cw - r.x) / r.w), Math.min(1, (canvas.height - r.y) / r.h)];
 }
-function spawn() {
-  if (H.head < 2) return;
+function makeRect(at) {                                // a new block's place, in video pixels turned to shares; at: its middle, if given
   const vis = visible(), vw = H.vw, vh = H.vh, vx = (vis[2] - vis[0]) * vw, vy = (vis[3] - vis[1]) * vh, short = Math.min(vx, vy);
-  if (!(short > 4)) return;
+  if (!(short > 4)) return null;
   const lo = Math.min(V.smin, V.smax), hi = Math.max(V.smin, V.smax);
-  let s = (lo + (hi - lo) * Math.pow(Math.random(), 1.5)) * short, w = s, h = s;
-  const rectangle = V.shape === 'rect' || (V.shape === 'both' && Math.random() < 0.5);
-  if (rectangle) { const r = Math.sqrt(1 + Math.random() * (V.stretch - 1)); if (Math.random() < 0.5) { w = s * r; h = s / r; } else { w = s / r; h = s * r; } }
+  let kind = V.shape; if (kind === 'any') kind = ['square', 'rect', 'circle', 'band', 'strip'][Math.floor(Math.random() * 5)]; else if (kind === 'both') kind = Math.random() < 0.5 ? 'square' : 'rect';
+  const s = (lo + (hi - lo) * Math.pow(Math.random(), 1.5)) * short; let w = s, h = s;
+  if (kind === 'rect') { const r = Math.sqrt(1 + Math.random() * (V.stretch - 1)); if (Math.random() < 0.5) { w = s * r; h = s / r; } else { w = s / r; h = s * r; } }
+  if (kind === 'band') w = vx; if (kind === 'strip') h = vy;
+  if (!at && V.lands !== 'any') at = hotSpot(vis);
   let x, y;
   if (V.place === 'grid') {
     const cw = vw / Math.round(V.cols), chh = vh / Math.max(1, Math.round(vh / cw));
     w = Math.max(1, Math.round(w / cw)) * cw; h = Math.max(1, Math.round(h / chh)) * chh;
     w = Math.min(w, Math.max(cw, Math.floor(vx / cw) * cw)); h = Math.min(h, Math.max(chh, Math.floor(vy / chh) * chh));
-    const x0 = Math.ceil(vis[0] * vw / cw - 1e-6), x1 = Math.floor((vis[2] * vw - w) / cw + 1e-6), y0 = Math.ceil(vis[1] * vh / chh - 1e-6), y1 = Math.floor((vis[3] * vh - h) / chh + 1e-6);
-    x = (x0 + Math.floor(Math.random() * (Math.max(x0, x1) - x0 + 1))) * cw; y = (y0 + Math.floor(Math.random() * (Math.max(y0, y1) - y0 + 1))) * chh;
+    const x0 = Math.ceil(vis[0] * vw / cw - 1e-6), x1 = Math.max(x0, Math.floor((vis[2] * vw - w) / cw + 1e-6)), y0 = Math.ceil(vis[1] * vh / chh - 1e-6), y1 = Math.max(y0, Math.floor((vis[3] * vh - h) / chh + 1e-6));
+    x = (at ? Math.max(x0, Math.min(x1, Math.round((at[0] * vw - w / 2) / cw))) : x0 + Math.floor(Math.random() * (x1 - x0 + 1))) * cw;
+    y = (at ? Math.max(y0, Math.min(y1, Math.round((at[1] * vh - h / 2) / chh))) : y0 + Math.floor(Math.random() * (y1 - y0 + 1))) * chh;
   } else {
     w = Math.min(w, vx); h = Math.min(h, vy);
-    x = vis[0] * vw + Math.random() * (vx - w); y = vis[1] * vh + Math.random() * (vy - h);
+    const xa = vis[0] * vw, ya = vis[1] * vh;
+    x = at ? Math.max(xa, Math.min(xa + vx - w, at[0] * vw - w / 2)) : xa + Math.random() * (vx - w);
+    y = at ? Math.max(ya, Math.min(ya + vy - h, at[1] * vh - h / 2)) : ya + Math.random() * (vy - h);
   }
-  const b = { id: ++uid, x: x / vw, y: y / vh, w: w / vw, h: h / vh, state: 'hold', born: clock, delay: 0, step: 0 };
+  return { x: x / vw, y: y / vh, w: w / vw, h: h / vh, circ: kind === 'circle', kind };
+}
+function addBlock(r, o) {
+  o = o || {};
+  const b = { id: ++uid, x: r.x, y: r.y, w: r.w, h: r.h, circ: !!r.circ, kind: r.kind, dx: 0, dy: 0, state: 'hold', born: clock, pulse: clock, delay: 0, ramp: 0, manual: !!o.manual, grow: o.manual ? 0 : V.grow };
+  /* which way it drifts: any way, or along the grid; bands only up and down, strips only sideways */
+  let ang = Math.random() * 6.2832; if (V.place === 'grid') ang = Math.floor(Math.random() * 4) * 1.5708;
+  b.ux = Math.cos(ang); b.uy = Math.sin(ang);
+  if (r.kind === 'band') { b.ux = 0; b.uy = Math.random() < 0.5 ? 1 : -1; } else if (r.kind === 'strip') { b.uy = 0; b.ux = Math.random() < 0.5 ? 1 : -1; }
   /* it stops what is showing there: under a block that is behind, the new one starts that far behind too */
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   let under = 0;
-  for (let i = blocks.length - 1; i >= 0; i--) { const o = blocks[i]; if (cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h) { under = delayOf(o); break; } }
+  for (let i = blocks.length - 1; i >= 0; i--) { const q = rectOf(blocks[i]); if (cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h) { under = delayOf(blocks[i]); break; } }
   b.f0 = Math.max(oldest() + 1, newest() - Math.round(under));
-  const hold = V.hold * (1 - V.holdvar * Math.random());
-  b.left = Math.max(1, Math.round(hold * H.rate));
-  b.then = V.resume === 'mixed' ? (Math.random() < V.lagshare ? 'lag' : 'catch') : V.resume;
+  b.left0 = b.left = Math.max(1, Math.round(V.hold * (1 - V.holdvar * Math.random()) * H.rate));
+  b.then = pickThen();
   /* a block that stayed behind and is now wholly covered is gone */
-  for (let i = blocks.length - 1; i >= 0; i--) { const o = blocks[i]; if (o.state === 'lag' && o.x >= b.x - 1e-6 && o.y >= b.y - 1e-6 && o.x + o.w <= b.x + b.w + 1e-6 && o.y + o.h <= b.y + b.h + 1e-6) blocks.splice(i, 1); }
+  if (!b.circ) for (let i = blocks.length - 1; i >= 0; i--) { const k = blocks[i]; if (k.state !== 'lag') continue; const q = rectOf(k); if (q.x >= b.x - 1e-6 && q.y >= b.y - 1e-6 && q.x + q.w <= b.x + b.w + 1e-6 && q.y + q.h <= b.y + b.h + 1e-6) blocks.splice(i, 1); }
   blocks.push(b);
-  const cap = Math.round(V.maxn);
-  if (blocks.length > cap) { const o = blocks.find(k => k.state === 'lag'); if (o) toCatch(o); else if (blocks.length > cap * 1.5 + 4) blocks.shift(); }
+  const most = Math.round(V.maxn);
+  if (blocks.length > most) { const k = blocks.find(z => z.state === 'lag'); if (k) toCatch(k); else if (blocks.length > most * 1.5 + 4) blocks.shift(); }
   fired.freeze = true;
+  return b;
+}
+function spawn(at) {
+  if (H.head < 2) return;
+  const r = makeRect(at); if (!r) return;
+  addBlock(r);
+  /* a cascade: the neighbour in one direction follows, then its neighbour, ... */
+  if (Math.round(V.casc) > 0 && Math.random() < V.cascchance) {
+    let d = [[1, 0], [-1, 0], [0, 1], [0, -1]][Math.floor(Math.random() * 4)];
+    if (r.kind === 'band') d = [0, Math.random() < 0.5 ? 1 : -1]; else if (r.kind === 'strip') d = [Math.random() < 0.5 ? 1 : -1, 0];
+    queue.push({ at: clock + V.casct, r, d, left: Math.round(V.casc) });
+  }
+}
+function runQueue() {
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const q = queue[i]; if (clock < q.at) continue;
+    queue.splice(i, 1);
+    const r = Object.assign({}, q.r, { x: q.r.x + q.d[0] * q.r.w, y: q.r.y + q.d[1] * q.r.h }), vis = visible(), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    if (cx < vis[0] || cx > vis[2] || cy < vis[1] || cy > vis[3]) continue;   // off the picture: the line ends
+    addBlock(r);
+    if (q.left > 1) queue.push({ at: q.at + V.casct, r, d: q.d, left: q.left - 1 });
+  }
 }
 
 // ---------------------------------------------------------------- where the picture sits
@@ -308,58 +447,101 @@ function picRect() {                                   // in canvas pixels, from
 }
 const hexRGB = h => { const n = parseInt(String(h).replace('#', ''), 16) || 0; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 
+// ---------------------------------------------------------------- drawing a block by hand
+let drawing = null;
+function toVideo(e) { const r = canvas.getBoundingClientRect(), R = picRect(); return [((e.clientX - r.left) / r.width * canvas.width - R.x) / R.w, ((e.clientY - r.top) / r.height * canvas.height - R.y) / R.h]; }
+canvas.addEventListener('pointerdown', e => {
+  if (V.draw !== 'on' || e.button !== 0 || paused || H.head < 2) return;
+  const p = toVideo(e); if (p[0] < 0 || p[0] > 1 || p[1] < 0 || p[1] > 1) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
+  drawing = { id: e.pointerId, p, b: addBlock({ x: p[0], y: p[1], w: 0.0005, h: 0.0005, kind: 'rect' }, { manual: true }), sx: e.clientX, sy: e.clientY, far: false };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drawing || e.pointerId !== drawing.id) return;
+  const p = toVideo(e).map(v => Math.max(0, Math.min(1, v))), b = drawing.b, a = drawing.p;
+  if (Math.hypot(e.clientX - drawing.sx, e.clientY - drawing.sy) > 6) drawing.far = true;
+  b.x = Math.min(a[0], p[0]); b.y = Math.min(a[1], p[1]); b.w = Math.max(0.0005, Math.abs(p[0] - a[0])); b.h = Math.max(0.0005, Math.abs(p[1] - a[1]));
+});
+function drawEnd(e) {
+  if (!drawing || e.pointerId !== drawing.id) return;
+  const d = drawing; drawing = null;
+  if (d.far) { d.b.manual = false; d.b.left = 0; return; }   // let go: its hold is over
+  const i = blocks.indexOf(d.b); if (i >= 0) blocks.splice(i, 1);
+  spawn(d.p);                                          // a click: one block there, with the usual hold
+}
+canvas.addEventListener('pointerup', drawEnd); canvas.addEventListener('pointercancel', drawEnd);
+
 // ---------------------------------------------------------------- the network and labels (a 2D canvas laid over the picture)
 const net = document.createElement('canvas'), nctx = net.getContext('2d');
 function exitPoint(r, tx, ty) {                        // where the line from r's middle toward (tx, ty) leaves r
   const dx = tx - r.cx, dy = ty - r.cy; if (!dx && !dy) return [r.cx, r.cy];
+  if (r.b.circ) { const k = Math.min(r.w, r.h) / 2 / Math.hypot(dx, dy); return [r.cx + dx * Math.min(1, k), r.cy + dy * Math.min(1, k)]; }
   const k = Math.min(dx ? (r.w / 2) / Math.abs(dx) : Infinity, dy ? (r.h / 2) / Math.abs(dy) : Infinity);
   return [r.cx + dx * Math.min(1, k), r.cy + dy * Math.min(1, k)];
 }
+const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+function alongPoly(pts, t) {                           // the point a share t of the way along a bent line
+  let tot = 0; const ls = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); ls.push(l); tot += l; }
+  let d = t * tot; for (let i = 0; i < ls.length; i++) { if (d <= ls[i] || i === ls.length - 1) return lerp2(pts[i], pts[i + 1], ls[i] ? Math.min(1, d / ls[i]) : 0); d -= ls[i]; }
+  return pts[0];
+}
+function bez(p, t) { const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t; return [a * p[0][0] + b * p[1][0] + c * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + c * p[2][1] + d * p[3][1]]; }
 function drawNet(R) {
   const g = nctx, K = Math.round(V.net), lab = V.nlab;
   if (net.width !== canvas.width || net.height !== canvas.height) { net.width = canvas.width; net.height = canvas.height; }
   g.clearRect(0, 0, net.width, net.height);
-  const rs = blocks.map(b => { const x = R.x + b.x * R.w, y = R.y + b.y * R.h, w = b.w * R.w, h = b.h * R.h; return { b, x, y, w, h, cx: x + w / 2, cy: y + h / 2 }; });
+  const rs = blocks.map(b => { const q = rectOf(b), x = R.x + q.x * R.w, y = R.y + q.y * R.h, w = q.w * R.w, h = q.h * R.h; return { b, x, y, w, h, cx: x + w / 2, cy: y + h / 2 }; });
   if (!rs.length) return false;
   g.save(); g.beginPath(); g.rect(Math.max(0, R.x), Math.max(0, R.y), Math.min(R.cw, R.w), Math.min(net.height, R.h)); g.clip();
-  const col = V.ncol, marks = [];
+  const col = V.ncol, marks = [], pulses = [];
   if (K > 0) {
     const ns = V.njoin === 'held' ? rs.filter(r => r.b.state === 'hold') : rs;
-    const reach = V.reach * Math.min(R.w, R.h, R.cw / 1, net.height), seen = new Set();
-    g.strokeStyle = col; g.lineWidth = V.nw * dpr; g.lineJoin = 'round'; g.globalAlpha = V.nop;
+    const reach = V.reach * Math.min(R.w, R.h, R.cw, net.height), seen = new Set();
+    g.strokeStyle = col; g.lineWidth = V.nw * dpr; g.lineJoin = 'round';
     ns.forEach((a) => {
       ns.map(o => [Math.hypot(o.cx - a.cx, o.cy - a.cy), o]).filter(e => e[1] !== a && e[0] <= reach).sort((p, q2) => p[0] - q2[0]).slice(0, K).forEach(([d, o]) => {
         const key = a.b.id < o.b.id ? a.b.id + '-' + o.b.id : o.b.id + '-' + a.b.id; if (seen.has(key)) return; seen.add(key);
+        const apart = Math.abs(delayOf(a.b) - delayOf(o.b)) / (2 * H.rate), al = V.nop * (1 - V.nfade * Math.min(1, apart));
+        if (al <= 0.004) return;
         const grow = Math.min(1, (clock - Math.max(a.b.born, o.b.born)) / 0.3);   // a new line draws itself in
-        let p0, p1, len; g.beginPath();
+        let p0, p1, len, at; g.beginPath();
         if (V.nstyle === 'straight') {
           p0 = exitPoint(a, o.cx, o.cy); p1 = exitPoint(o, a.cx, a.cy); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+          at = t => lerp2(p0, p1, t);
         } else {
           const side = Math.abs(o.cx - a.cx) - (a.w + o.w) / 2 >= Math.abs(o.cy - a.cy) - (a.h + o.h) / 2;   // leave by the sides, or by top and bottom
           if (side) { const sg = o.cx > a.cx ? 1 : -1; p0 = [a.cx + sg * a.w / 2, a.cy]; p1 = [o.cx - sg * o.w / 2, o.cy]; }
           else { const sg = o.cy > a.cy ? 1 : -1; p0 = [a.cx, a.cy + sg * a.h / 2]; p1 = [o.cx, o.cy - sg * o.h / 2]; }
-          const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+          const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, c1 = side ? [mx, p0[1]] : [p0[0], my], c2 = side ? [mx, p1[1]] : [p1[0], my], pts = [p0, c1, c2, p1];
           g.moveTo(p0[0], p0[1]);
-          if (V.nstyle === 'elbow') { if (side) { g.lineTo(mx, p0[1]); g.lineTo(mx, p1[1]); } else { g.lineTo(p0[0], my); g.lineTo(p1[0], my); } g.lineTo(p1[0], p1[1]); }
-          else if (side) g.bezierCurveTo(mx, p0[1], mx, p1[1], p1[0], p1[1]); else g.bezierCurveTo(p0[0], my, p1[0], my, p1[0], p1[1]);
+          if (V.nstyle === 'elbow') { g.lineTo(c1[0], c1[1]); g.lineTo(c2[0], c2[1]); g.lineTo(p1[0], p1[1]); at = t => alongPoly(pts, t); }
+          else { g.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], p1[0], p1[1]); at = t => bez(pts, t); }
           len = Math.abs(p1[0] - p0[0]) + Math.abs(p1[1] - p0[1]);
         }
-        g.setLineDash(grow < 1 ? [len * grow, 1e5] : []); g.stroke();
+        g.globalAlpha = al; g.setLineDash(grow < 1 ? [len * grow, 1e5] : []); g.stroke();
         [p0, grow >= 1 ? p1 : null].forEach(m => { if (m && !rs.some(r => m[0] > r.x + 1 && m[0] < r.x + r.w - 1 && m[1] > r.y + 1 && m[1] < r.y + r.h - 1)) marks.push(m); });   // no end marks under another block
+        if (V.npulse > 0) {                              // a light runs out along the line from a block that has just stopped or started again
+          const ta = (clock - a.b.pulse) / V.nptime, to = (clock - o.b.pulse) / V.nptime;
+          if (ta >= 0 && ta < 1) pulses.push([at(ta), 1 - ta]); if (to >= 0 && to < 1) pulses.push([at(1 - to), 1 - to]);
+        }
       });
     });
     g.setLineDash([]);
     /* lines pass behind the blocks */
-    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1; rs.forEach(r => g.fillRect(r.x, r.y, r.w, r.h)); g.globalCompositeOperation = 'source-over';
+    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1;
+    rs.forEach(r => { if (r.b.circ) { g.beginPath(); g.arc(r.cx, r.cy, Math.min(r.w, r.h) / 2, 0, 7); g.fill(); } else g.fillRect(r.x, r.y, r.w, r.h); });
+    g.globalCompositeOperation = 'source-over';
     if (V.nends !== 'none') { g.fillStyle = col; g.globalAlpha = Math.min(1, V.nop * 1.2); const s = V.nsize * dpr; marks.forEach(p => { if (V.nends === 'dots') { g.beginPath(); g.arc(p[0], p[1], s / 2, 0, 7); g.fill(); } else g.fillRect(p[0] - s / 2, p[1] - s / 2, s, s); }); }
+    g.fillStyle = col; pulses.forEach(([p, f]) => { const s = V.npulse * dpr; g.globalAlpha = 0.25 * f; g.beginPath(); g.arc(p[0], p[1], s * 1.8, 0, 7); g.fill(); g.globalAlpha = Math.min(1, 0.4 + f); g.beginPath(); g.arc(p[0], p[1], s / 2, 0, 7); g.fill(); });
   }
   if (lab !== 'none') {
     const fs = V.ntxt * dpr; g.font = '500 ' + fs + 'px ui-monospace, SFMono-Regular, Menlo, monospace'; g.textBaseline = 'top'; g.textAlign = 'left'; g.globalAlpha = 1;
+    const tag = { hold: 'HOLD ', rev: 'REW ', loop: 'LOOP ', stut: 'STUT ' };
     rs.forEach(r => {
-      const d = delayOf(r.b), t = lab === 'delay' ? (r.b.state === 'hold' ? 'HOLD ' : '') + '-' + (d / H.rate).toFixed(2) + ' s' : 'F ' + String(Math.max(0, Math.round(newest() - d))).padStart(5, '0');
-      if (r.w < fs * 3) return;
-      const tw = g.measureText(t).width + fs * 0.6;
-      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(r.x, r.y, tw, fs * 1.5); g.fillStyle = col; g.fillText(t, r.x + fs * 0.3, r.y + fs * 0.28);
+      const d = delayOf(r.b), t = lab === 'delay' ? (tag[r.b.state] || '') + '-' + (d / H.rate).toFixed(2) + ' s' : 'F ' + String(Math.max(0, Math.round(newest() - d))).padStart(5, '0');
+      if (r.w < fs * 3 || r.h < fs * 1.5) return;
+      const tw = g.measureText(t).width + fs * 0.6, lx = r.b.circ ? r.cx - tw / 2 : r.x, ly = r.b.circ ? r.cy - fs * 0.75 : r.y;
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(lx, ly, tw, fs * 1.5); g.fillStyle = col; g.fillText(t, lx + fs * 0.3, ly + fs * 0.28);
     });
   }
   g.restore();
@@ -379,7 +561,7 @@ function frame(now) {
 
   /* the source, and a new frame of it */
   const vid = videoEl(); let src = vid, fresh = false;
-  if (vid) { watch(vid); if (vid.requestVideoFrameCallback) { fresh = vfNew; vfNew = false; } else { fresh = vid.currentTime !== lastCT; lastCT = vid.currentTime; } }
+  if (vid) { watch(vid); if (useVfc(vid)) { fresh = vfNew; vfNew = false; } else { fresh = vid.currentTime !== lastCT; lastCT = vid.currentTime; } }
   else { watch(null); src = demo; if (!paused) { demoT += dt; demoAcc += dt * 30; } if (demoAcc >= 1) { demoAcc = Math.min(demoAcc - 1, 1); drawDemo(demoT); fresh = true; } }
   const sw2 = vid ? vid.videoWidth : demo.width, sh2 = vid ? vid.videoHeight : demo.height;
   const key = sw2 + 'x' + sh2 + ':' + V.hq + ':' + V.hs + ':' + (vid ? 'v' : 'd');
@@ -387,7 +569,7 @@ function frame(now) {
   gl.activeTexture(gl.TEXTURE0);
   if (fresh && !paused && capture(src, now / 1000)) stepBlocks();
 
-  /* new blocks: on their own, on the beat, on sound hits, from the bar */
+  /* new blocks: on their own, on the beat, on sound hits, from the bar, down a cascade */
   if (!paused) {
     rateAcc += V.rate * dt; while (rateAcc >= 1) { rateAcc -= 1; want += Math.round(V.per); }
     if (V.beat !== 'off') { const div = { bar: 4, beat: 1, half: 0.5, quarter: 0.25 }[V.beat], n = Math.floor(panel.beats() / div); if (beatAt !== null && n !== beatAt && Math.random() < V.bchance) want += Math.round(V.per); beatAt = n; } else beatAt = null;
@@ -395,6 +577,7 @@ function frame(now) {
     if (hitsWere) [['kick', 'hkick'], ['snare', 'hsnare'], ['hat', 'hhat']].forEach(([h, k]) => { if (V[k] === 'on' && (hs[h] || 0) > (hitsWere[h] || 0)) want += Math.round(V.per); });
     hitsWere = hs;
     want = Math.min(want, 24); while (want > 0) { want--; spawn(); }
+    runQueue();
   } else want = 0;
 
   /* draw: the live picture, the blocks over it in the order they came, the network on top */
@@ -408,12 +591,17 @@ function frame(now) {
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   if (blocks.length && H.head > 0) {
     gl.useProgram(PB.p); gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex); gl.uniform1i(PB.U.uH, 0);
-    const oc = hexRGB(V.ocol);
+    const oc = hexRGB(V.ocol), tint = hexRGB(V.ltint), look = { none: 0, bw: 1, tint: 2, neg: 3 }[V.llook] || 0, zoom = Math.max(1, V.lzoom);
+    gl.uniform1i(PB.U.uLook, look); gl.uniform3f(PB.U.uTint, tint[0], tint[1], tint[2]);
     for (const b of blocks) {
-      const fi = Math.max(oldest(), Math.min(newest(), b.state === 'hold' ? b.f0 : newest() - Math.round(b.delay)));
-      const w = b.w * R.w, h = b.h * R.h;
-      gl.uniform4f(PB.U.uR, ...clip(R.x + b.x * R.w, R.y + b.y * R.h, w, h)); gl.uniform4f(PB.U.uUV, b.x, 1 - b.y - b.h, b.w, b.h);
-      gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h);
+      const d = delayOf(b), fi = Math.max(oldest(), Math.min(newest(), b.state === 'hold' ? b.f0 : newest() - Math.round(d)));
+      const q = rectOf(b), w = q.w * R.w, h = q.h * R.h;
+      /* the piece of the picture it shows: its own place (or where it came from), closer when zoomed, flipped when mirrored */
+      let uw = q.w / zoom, uh = q.h / zoom, ux = q.sx + (q.w - uw) / 2, uy = q.sy + (q.h - uh) / 2;
+      if (V.lmirror === 'on') { ux += uw; uw = -uw; }
+      gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w, R.y + q.y * R.h, w, h)); gl.uniform4f(PB.U.uUV, ux, 1 - uy - uh, uw, uh);
+      gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h); gl.uniform1f(PB.U.uCirc, b.circ ? 1 : 0);
+      gl.uniform1f(PB.U.uAmt, look ? V.lamt * (1 - V.lby + V.lby * Math.min(1, d / (2 * H.rate))) : 0);
       gl.uniform1f(PB.U.uOW, V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
       gl.uniform1f(PB.U.uFlash, V.flash * Math.max(0, 1 - (clock - b.born) / 0.18));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -436,7 +624,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__tb = { blocks, H };                            // for tests
+window.__tb = { blocks, H, queue };                     // for tests
 </script>
 </body>
 </html>

@@ -568,7 +568,7 @@
     VID = !!opt.video;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop, pick, el: () => S.el,
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop, pick, el: () => S.el || S.rel || null,
       // [project] the project page: the song follows the timeline (t seconds; on: playing), Mute, the waveform for the timeline
       /* The song is the clock while it plays. A hitched frame (the timeline caps a frame at 0.1 s) used to leave the timeline
          behind, and the song was jumped back to it every few seconds: that was the choppy sound. Now the song is only moved
@@ -599,14 +599,29 @@
       onseek: null,                                      // [project] the host sets it: the scrub bar moves the timeline (seconds)
       time: () => (S.el ? S.el.currentTime : 0), duration: () => (S.el && isFinite(S.el.duration) ? S.el.duration : 0), has: () => !!S.el,
       wave: () => S.wave, mute(on) { S.muted = !!on; hear(); }, buffer: storedBuffer,
-      analyse, replay(fr) { S.replay = true; if (!fr) return; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = fr.lv; (fr.h || []).forEach(([ev, sg]) => { const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} }); },
+      analyse, replay(fr) { S.replay = true; if (!fr) return; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = fr.lv; (fr.h || []).forEach(([ev, sg]) => { const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) { S.hit[h] = Math.max(0.25, sg); S.count[h] = (S.count[h] || 0) + 1; } try { panel.trigger(ev, sg); } catch (e) {} }); },
       replayEnd() { S.replay = false; } };
     const tick = panel.tick;
     panel.tick = function (dt) { ticked = true; lastDt = Math.min(0.25, Math.max(0, +dt || 0)); return tick.apply(panel, arguments); };
-    if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer });
+    if (C.render && C.render.sound) C.render.sound({ state: () => (S.el ? { pos: S.el.currentTime, playing: playing(), dur: S.el.duration } : null), buffer: storedBuffer, untaken: () => VID });   // a video page: with no take, a render plays the file from its start
     if (C.render && C.render.action) {                   // a render plays back what the take heard
       C.render.action('snd', (p, a) => { if (!Array.isArray(a)) return; S.replay = true; [S.lv.bass, S.lv.mid, S.lv.high, S.lv.level] = a; });
-      C.render.action('snd-hit', (p, ev) => { S.replay = true; let sg = 1; if (Array.isArray(ev)) [ev, sg] = ev; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) S.hit[h] = Math.max(0.25, sg); try { panel.trigger(ev, sg); } catch (e) {} });
+      C.render.action('snd-hit', (p, ev) => { S.replay = true; let sg = 1; if (Array.isArray(ev)) [ev, sg] = ev; const h = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' }[ev]; if (h) { S.hit[h] = Math.max(0.25, sg); S.count[h] = (S.count[h] || 0) + 1; } try { panel.trigger(ev, sg); } catch (e) {} });
+    }
+    if (RENDERING && VID && C.render && C.render.gate) {  // a render of a video page: the kept video, moved to its place before each frame
+      const got = db().then((d) => new Promise((ok) => { const r = d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); })).then((v) => {
+        if (!(v && v.blob)) return null;
+        const el = Object.assign(D.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
+        el.src = URL.createObjectURL(v.blob);
+        return new Promise((ok) => { el.addEventListener('loadeddata', () => { S.rel = el; ok(el); }, { once: true }); el.addEventListener('error', () => ok(null), { once: true }); setTimeout(() => ok(S.rel || null), 15000); });
+      }).catch(() => null);
+      C.render.gate(() => got.then((el) => {
+        if (!el) return;
+        const at = C.render.soundAt(), d = el.duration;
+        let t = at && at.pos > 0 ? at.pos : 0; if (isFinite(d) && d > 0) t = Math.min(t % d, Math.max(0, d - 0.04));
+        if (Math.abs(el.currentTime - t) < 1e-4 && !el.seeking) return;
+        return new Promise((ok) => { let done = false; const fin = () => { if (!done) { done = true; ok(); } }; el.addEventListener('seeked', fin, { once: true }); setTimeout(fin, 3000); el.currentTime = t; });
+      }));
     }
     if (!RENDERING) {
       restore();
