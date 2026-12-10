@@ -1286,6 +1286,7 @@
   const glitchNow = () => force(chooseType() || 'flicker');
   const newTerrain = () => { setVal('shape.seed', 1 + Math.floor(Math.random() * 999)); regenTerrain(); };
   const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
     title: 'Threshold',
     storageKey: 'threshold',
     hotkey: 'h',

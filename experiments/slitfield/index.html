@@ -353,6 +353,7 @@ void main(){
   const SEEDS = {}; PRESETS.forEach(([name, , sd]) => { SEEDS[name] = sd; });
   let ready = false;
   const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
     title: 'Slitfield', storageKey: 'slitfield-1', tempo: 110, tabs: TABS, lfoTab: 'slits',
     quiet: { hero: ['cols', 'density', 'speed', 'intensity', 'hue', 'orbSize', 'kRot', 'tileRot', 'prismAng'], line: ['kRot', 'tileRot', 'prismAng'] },
     presets: PRESETS.map(([name, values]) => ({ name, values })),
