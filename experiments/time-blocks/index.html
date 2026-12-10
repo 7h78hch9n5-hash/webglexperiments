@@ -39,6 +39,10 @@ const TABS = [
       { type: 'buttons', buttons: [{ label: 'Load video', onClick: () => Confluence.sound && Confluence.sound.pick && Confluence.sound.pick() }] },
       ch('fit', 'Fits', 'fill', [['fill', 'Fill'], ['fit', 'Whole picture']], 'Fill covers the window and crops what does not fit. Whole picture shows all of it, with black at the sides.', { seg: true }),
     ] },
+    { name: 'Behind the blocks', rows: [
+      sl('bgamt', 'Video behind', 0, 1, 0.01, 1, offPct, 'How much of the playing video shows behind the blocks. Off: only the blocks are seen, on the plain colour below.'),
+      { type: 'color', colors: [{ k: 'bgcol', label: 'Ground', value: '#000000' }] },
+    ] },
     { name: 'Memory', rows: [
       { type: 'note', text: 'Memory: waiting for the first frame.' },
       ch('hq', 'Block sharpness', 720, [[540, '540p'], [720, '720p'], [1080, '1080p']], 'How sharp the remembered frames are. The live picture is always full quality; sharper blocks take more memory.', { steps: false }),
@@ -153,6 +157,7 @@ const PRESETS = [
   { name: 'Dominoes', desc: 'One block stops and its neighbours follow down the line.', values: only({ wcatch: 1, place: 'grid', cols: 14, shape: 'square', smin: 0.1, smax: 0.1, rate: 0.7, casc: 9, casct: 0.06, hold: 0.5, holdvar: 0, catchf: 14, net: 0, nlab: 'none', flash: 0.5 }) },
   { name: 'Rewind', desc: 'Black and white windows that run backwards before they catch up.', values: only({ wrev: 1, revlen: 0.6, hold: 0.3, smin: 0.2, smax: 0.5, rate: 0.9, catchf: 24, llook: 'bw', maxn: 12, net: 1 }) },
   { name: 'Loops', desc: 'Tinted circles that repeat a moment.', values: only({ wloop: 1, looplen: 0.35, loopn: 5, shape: 'circle', smin: 0.12, smax: 0.4, hold: 0.4, rate: 0.8, llook: 'tint', lamt: 0.7, net: 2, nstyle: 'straight' }) },
+  { name: 'Only blocks', desc: 'No video behind: only the stopped and late pieces show, on black.', values: { bgamt: 0, rate: 5, hold: 0.7, wlag: 1, wcatch: 0.4, smin: 0.08, smax: 0.3, maxn: 60, ow: 0, flash: 0, net: 2, nlab: 'none' } },
   { name: 'Follow', desc: 'Small blocks that land where the picture moves and drift off with their piece of it.', values: { lands: 'motion', smin: 0.05, smax: 0.16, rate: 4, hold: 0.6, drift: 0.08, carry: 'on', grow: 0.6, net: 3, reach: 0.5, nfade: 0.6, npulse: 4, maxn: 50 } },
 ];
 
@@ -608,9 +613,14 @@ function frame(now) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, CW, CH); gl.disable(gl.BLEND);
   gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH);   // nothing under the panel's side
-  gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, srcTex); gl.uniform1i(PC.U.uT, 0);
-  gl.uniform4f(PC.U.uR, ...clip(R.x, R.y, R.w, R.h)); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
-  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const ground = hexRGB(V.bgcol), behind = Math.max(0, Math.min(1, V.bgamt));
+  if (behind < 1) { gl.scissor(Math.max(0, Math.round(R.x)), Math.max(0, Math.round(CH - R.y - R.h)), Math.round(Math.min(R.cw, R.w)), Math.round(Math.min(CH, R.h))); gl.clearColor(ground[0], ground[1], ground[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH); }
+  if (behind > 0) {                                    // the playing video, as far as it shows behind the blocks
+    gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, srcTex); gl.uniform1i(PC.U.uT, 0);
+    gl.uniform4f(PC.U.uR, ...clip(R.x, R.y, R.w, R.h)); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
+    if (behind < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, behind); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND);
+  }
   if (blocks.length && H.head > 0) {
     gl.useProgram(PB.p); gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex); gl.uniform1i(PB.U.uH, 0);
     const oc = hexRGB(V.ocol), tint = hexRGB(V.ltint), look = { none: 0, bw: 1, tint: 2, neg: 3 }[V.llook] || 0, zoom = Math.max(1, V.lzoom);

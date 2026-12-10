@@ -527,6 +527,7 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
   else the size halves; else no block and the oldest late block catches up to make room; a cascade stops at a taken place). Drift can
   still slide grid blocks over each other. Mirrored is a share of the blocks (`lmir`, each block's b.mh). storageKey is time-blocks-1
   again with `migrate` (resume/lagshare -> the weights, lmirror -> lmir), so settings and own presets saved on the first build come back.
+- Video › Behind the blocks (2026-12-10): `bgamt` (the live video's strength, 0 = only blocks) over the colour `bgcol`; preset Only blocks.
 - **Not checked:** Safari, real footage with sound, long or 4K files, the feel of any of the motion (sandbox runs at ~20 fps).
 
 ## Testing
