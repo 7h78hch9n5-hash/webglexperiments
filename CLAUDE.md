@@ -469,6 +469,15 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Frame split rows (fsplit, fsplitrad, fsplitang) are gone, their code paths fixed at off. Kept: Split from motion (fsplitmo, needs the scene's
   camera and bursts) and the stripes a break event flashes (ek, at the old default width/bend). Panel checked in the sandbox (no errors,
   desktop and phone); the picture not seen yet on a real GPU.
+- **Controls pass 2026-12-10** (the owner: overwhelming, unclear between modes). Each Emitter tab went from 30 groups to 15, in the order
+  of the questions: Emitter (on, Mode, Where, count, placement) / Motion (sections per Mode: Emit, Flow, Rim current, Rolling, Smoke, Swarm,
+  Walls, Home spring, Arrangement, Weight & air, On the beat) / Lines, Lines travel, Lines look (Mode Lines only; were "Currents") / Shape
+  (+ Details, Cloud) / Deform / Relief / Look (particle look, Colour, Streaks, Glints, Iridescence, Sparkle, Depth motes) / Solids / Embers /
+  Columns / Second kind (+ Clusters) / Birth & death / Feels. Layout = the EG table ('Name=piece' adds a section line; piecesOf). No key changed.
+  Hiding: MOOT (the page's rules for "does nothing right now") now feeds the kit: every row has `when: () => !WHY.map[key]` and MOOT calls
+  `panel.refresh()`, so the kit drops rows, section words and groups itself (before, the page toggled classes the quiet look didn't know:
+  empty section words showed, and the Show all button sat in the hidden header). MOOT also runs 30 ms after any change (works paused).
+  Show all = Quick › Panel › Show unused controls. Not done yet: Forces, Events, Network, Light tabs (same idea would apply).
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
