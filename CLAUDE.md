@@ -171,6 +171,11 @@ The README explains the project for humans; this file is the working context.
     no chain: gx_sdon, drawn before Glow. sdPass/FS_SD into its own ping-pong pair (e.sdA/sdB; Melt reads last frame's, e.sdLive).
     gx_sdmode bright (pushed along gx_sddir by brightness round gx_sdscale px, gx_sdtwist turns it, gx_sdspeed deg/s) / melt (last frame
     pushed and kept × gx_sdfeed Trail) / glass (along the brightness slope); gx_sdamt px × level; gx_sdfringe splits red/blue. Kept by New recipe like Glow.
+    Pixel sort layer (2026-12-10): 'lsort' in LAYERS (LAYK sort, LAY.sort), after Glitch until moved; tab 'cfx-gl-sort'; no chain: gx_pson,
+    drawn after Self displacement (its own texture e.psT). psPass/FS_PS, one pass: along gx_psdir each line is cut into runs of at most 33
+    lattice cells (gx_pslen px × level; per line a random start and length, gx_psvar, lines gx_psrw px thick, gx_psrows share of them);
+    a pixel walks its run while the mask holds (gx_psmode bright/dark/all against gx_psthr), ranks the samples (brightness, or hue: gx_psby)
+    and takes the one at its own place, mixed between neighbours; gx_psamt. Kept by New recipe. Checked on Time Blocks and Plasma Drift v2 (Chrome, software GL).
     Grid lines layer (2026-12-08): 'lgg' in LAYERS (LAYK gg, LAY.gg), on top under Glow until moved; tab 'cfx-gl-gg'; no chain: gx_ggon.
     ggDraw draws a 2D canvas (GG.cv): gx_ggstyle lines/dotted/dots/crosses, gx_ggsize px, gx_ggfit square/fit, gx_gglw, gx_gggap, gx_ggdot,
     gx_ggcol, gx_ggop × level, gx_ggarea full/inset (gx_gginset px), gx_ggframe, gx_ggticks none/ticks/numbers/both (gx_ggnum px; outside an
@@ -533,6 +538,11 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
   alpha: true; the frame draws the blocks + network first on nothing, copies them (drawImage) into the 2D canvas `#top` (fixed, z-index 1,
   after the glitch overlay in the page, so above it; under the Tracker's canvas), then draws the video alone into `#c`, which the kit's
   layers read. So Glow, Tracker targets and every other layer see only the video then. render.js takes `#top` as a layer (fixed size, MP4).
+- Placement (2026-12-10): `place` free / grid / grow / split. Grow (on the grid's cells, never overlapping): the free cell touching a
+  block nearest the middle (or the hot spot; `sprawl` adds chance) is the anchor, its distance scales the size (`gfall`: smaller or larger
+  outward), and the block must hold that cell. Split: cutUp(vis) cuts the part on show in halves/thirds (`sodd`) down to Smallest..Largest,
+  finer toward the middle (`sfocus`); a block takes a whole free piece; a new cut when the settings or window change or all blocks are gone.
+  Presets Sprawl and Cut up.
 - **Not checked:** Safari, real footage with sound, long or 4K files, the feel of any of the motion (sandbox runs at ~20 fps).
 
 ## Testing

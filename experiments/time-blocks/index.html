@@ -56,8 +56,12 @@ const TABS = [
   ] },
   { id: 'blocks', name: 'Blocks', groups: [
     { name: 'Placement', open: true, rows: [
-      ch('place', 'Placed', 'free', [['free', 'Free'], ['grid', 'On a grid']], 'Free: anywhere, any size, overlapping. On a grid: blocks snap to an unseen grid, so their edges line up.', { seg: true }),
-      sl('cols', 'Grid columns', 2, 40, 1, 12, v => Math.round(v) + ''),
+      ch('place', 'Placed', 'free', [['free', 'Free'], ['grid', 'Grid'], ['grow', 'Grow'], ['split', 'Split']], 'Free: anywhere, any size, overlapping. Grid: blocks snap to an unseen grid, so their edges line up. Grow: the first block lands in the middle and each new one joins the edge of one already there, so they spread outward like a town plan. Split: the picture is cut into halves and thirds again and again, and blocks fill the pieces, so they always fit together.', { seg: true }),
+      Object.assign(sl('cols', 'Grid columns', 2, 40, 1, 12, v => Math.round(v) + ''), { when: { place: ['grid', 'grow'] } }),
+      Object.assign(sl('sprawl', 'Sprawl', 0, 1, 0.01, 0.35, pct, 'Low: a tight clump round the middle. High: loose arms reaching out.'), { when: { place: 'grow' } }),
+      Object.assign(sl('gfall', 'Size outward', -1, 1, 0.01, 0.5, v => (Math.abs(v) < 0.005 ? 'Even' : v > 0 ? 'Smaller ' + Math.round(v * 100) + '%' : 'Larger ' + Math.round(-v * 100) + '%'), 'How the blocks change away from the middle: smaller toward the edges, the same everywhere, or larger toward the edges.'), { when: { place: 'grow' } }),
+      Object.assign(sl('sfocus', 'Finer in the middle', 0, 1, 0.01, 0.6, pct, 'Split: how much smaller the pieces get toward the middle. Off: the same everywhere.'), { when: { place: 'split' } }),
+      Object.assign(sl('sodd', 'Uneven cuts', 0, 1, 0.01, 0.35, pct, 'Split: how often a piece is cut in thirds instead of in half.'), { when: { place: 'split' } }),
       ch('lands', 'Lands', 'any', [['any', 'Anywhere'], ['motion', 'Where it moves'], ['bright', 'On bright spots']], 'Where it moves: blocks land on the parts of the picture that are changing. On bright spots: on the lightest parts.'),
       ch('shape', 'Shape', 'both', [['square', 'Squares'], ['rect', 'Rectangles'], ['both', 'Both'], ['circle', 'Circles'], ['band', 'Bands'], ['strip', 'Strips'], ['any', 'All of them']], 'Bands run across the whole picture, strips from top to bottom: many thin ones, each a little late, give a slit-scan look.'),
       sl('smin', 'Smallest', 0.01, 1, 0.01, 0.08, pct, 'Of the picture’s short side. For bands and strips: how thick.'),
@@ -164,6 +168,8 @@ const PRESETS = [
   { name: 'Loops', desc: 'Tinted circles that repeat a moment.', values: only({ wloop: 1, looplen: 0.35, loopn: 5, shape: 'circle', smin: 0.12, smax: 0.4, hold: 0.4, rate: 0.8, llook: 'tint', lamt: 0.7, net: 2, nstyle: 'straight' }) },
   { name: 'Only blocks', desc: 'No video behind: only the stopped and late pieces show, on black.', values: { bgamt: 0, rate: 5, hold: 0.7, wlag: 1, wcatch: 0.4, smin: 0.08, smax: 0.3, maxn: 60, ow: 0, flash: 0, net: 2, nlab: 'none' } },
   { name: 'Follow', desc: 'Small blocks that land where the picture moves and drift off with their piece of it.', values: { lands: 'motion', smin: 0.05, smax: 0.16, rate: 4, hold: 0.6, drift: 0.08, carry: 'on', grow: 0.6, net: 3, reach: 0.5, nfade: 0.6, npulse: 4, maxn: 50 } },
+  { name: 'Sprawl', desc: 'Blocks grow outward from the middle, each joined to the last, smaller toward the edges.', values: { place: 'grow', cols: 24, sprawl: 0.45, gfall: 0.7, shape: 'both', smin: 0.06, smax: 0.4, stretch: 2.2, rate: 5, hold: 1.2, wlag: 1, wcatch: 0.5, maxn: 70, net: 2, reach: 0.3, nstyle: 'elbow', oshow: 'always', ow: 1 } },
+  { name: 'Cut up', desc: 'The picture split into pieces that fit together, finer in the middle; pieces stop and fall behind.', values: { place: 'split', smin: 0.06, smax: 0.45, sfocus: 0.85, sodd: 0.4, rate: 4, hold: 1, wlag: 1, wcatch: 0.6, wloop: 0.3, maxn: 60, net: 0, oshow: 'always', ow: 1 } },
 ];
 
 // ---------------------------------------------------------------- actions
@@ -386,6 +392,29 @@ function visible() {                                   // the part of the video 
   const r = picRect();
   return [Math.max(0, -r.x / r.w), Math.max(0, -r.y / r.h), Math.min(1, (r.cw - r.x) / r.w), Math.min(1, (canvas.height - r.y) / r.h)];
 }
+/* Split: the part on show cut in two (or three) again and again, down to pieces between Smallest and Largest; nearer the middle the
+   cutting goes further. Kept until the settings or the window change, or every block has gone (then a new cut). */
+const SP = { key: '', list: [], used: false };
+function cutUp(vis) {
+  const key = vis.map(v => v.toFixed(4)).join() + ':' + H.vw + 'x' + H.vh + ':' + V.smin + ':' + V.smax + ':' + V.sfocus + ':' + V.sodd;
+  if (SP.key === key && SP.list.length && !(SP.used && !blocks.length)) { SP.used = SP.used || blocks.length > 0; return SP.list; }
+  SP.key = key; SP.used = false; SP.list = [];
+  const vw = H.vw, vh = H.vh, X = vis[0] * vw, Y = vis[1] * vh, W = (vis[2] - vis[0]) * vw, Hh = (vis[3] - vis[1]) * vh, short = Math.min(W, Hh), far = Math.hypot(W, Hh) / 2;
+  const lo = Math.max(4, Math.min(V.smin, V.smax) * short), hi = Math.max(lo * 1.5, Math.max(V.smin, V.smax) * short);
+  const cut = (x, y, w, h, n) => {
+    const big = Math.max(w, h), mx = X + W / 2, my = Y + Hh / 2, t = 1 - Math.min(1, Math.hypot(Math.max(x - mx, 0, mx - x - w), Math.max(y - my, 0, my - y - h)) / far * 1.6);   // by its nearest point to the middle
+    const can = big / 2 >= lo && n < 12, must = big > hi;
+    /* the wanted size here: Largest at the edge, toward Smallest in the middle */
+    const want = hi - (hi - lo) * V.sfocus * Math.pow(t, 1.5) * 0.9;
+    if (!can || (!must && (big <= want || Math.random() < 0.1))) { SP.list.push({ x: x / vw, y: y / vh, w: w / vw, h: h / vh }); return; }
+    const wide = w > h * 1.15 ? true : h > w * 1.15 ? false : Math.random() < 0.5, len = wide ? w : h;
+    let parts = [0.5, 0.5];
+    if (Math.random() < V.sodd && len / 3 >= lo) parts = [[1 / 3, 2 / 3], [2 / 3, 1 / 3], [1 / 3, 1 / 3, 1 / 3]][Math.floor(Math.random() * 3)];
+    let o = 0; parts.forEach(f => { if (wide) cut(x + o * w, y, w * f, h, n + 1); else cut(x, y + o * h, w, h * f, n + 1); o += f; });
+  };
+  cut(X, Y, W, Hh, 0);
+  return SP.list;
+}
 function makeRect(at) {                                // a new block's place, in video pixels turned to shares; at: its middle, if given
   const vis = visible(), vw = H.vw, vh = H.vh, vx = (vis[2] - vis[0]) * vw, vy = (vis[3] - vis[1]) * vh, short = Math.min(vx, vy);
   if (!(short > 4)) return null;
@@ -396,8 +425,38 @@ function makeRect(at) {                                // a new block's place, i
   if (kind === 'band') w = vx; if (kind === 'strip') h = vy;
   if (!at && V.lands !== 'any') at = hotSpot(vis);
   let x, y;
-  if (V.place === 'grid') {
-    const cw = vw / Math.round(V.cols), chh = vh / Math.max(1, Math.round(vh / cw));
+  if (V.place === 'split') {
+    /* the picture cut into pieces (cutUp): a block takes a whole free piece, the one at the hot spot or any */
+    const L = cutUp(vis), e = 1e-5, taken = blocks.map(rectOf);
+    const ok = L.filter(c => !taken.some(q => c.x < q.x + q.w - e && c.x + c.w > q.x + e && c.y < q.y + q.h - e && c.y + c.h > q.y + e));
+    if (!ok.length) { const k = blocks.find(z => z.state === 'lag'); if (k) toCatch(k); return null; }
+    let c = ok[Math.floor(Math.random() * ok.length)];
+    if (at) c = ok.slice().sort((p, q) => Math.hypot(p.x + p.w / 2 - at[0], p.y + p.h / 2 - at[1]) - Math.hypot(q.x + q.w / 2 - at[0], q.y + q.h / 2 - at[1]))[0];
+    return { x: c.x, y: c.y, w: c.w, h: c.h, circ: V.shape === 'circle', kind: 'rect' };
+  }
+  if (V.place === 'grid' || V.place === 'grow') {
+    const cw = vw / Math.round(V.cols), chh = vh / Math.max(1, Math.round(vh / cw)), grow = V.place === 'grow';
+    const gx0 = Math.ceil(vis[0] * vw / cw - 1e-6), gy0 = Math.ceil(vis[1] * vh / chh - 1e-6), gtaken = blocks.map(rectOf), ge = 1e-5;
+    let anchor = null;
+    if (grow) {
+      /* grows from the middle: the free cell that touches a block and lies nearest the middle (Sprawl loosens that) is where the new
+         block goes; how far out it is sets its size */
+      const X1 = Math.max(gx0, Math.floor(vis[2] * vw / cw + 1e-6) - 1), Y1 = Math.max(gy0, Math.floor(vis[3] * vh / chh + 1e-6) - 1);
+      const mx = at ? at[0] * vw : (vis[0] + vis[2]) / 2 * vw, my = at ? at[1] * vh : (vis[1] + vis[3]) / 2 * vh, far = Math.hypot(vx, vy) / 2;
+      const aw = cw / vw, ah = chh / vh; let best = Infinity, any = null, anyD = Infinity;
+      for (let iy = gy0; iy <= Y1; iy++) for (let ix = gx0; ix <= X1; ix++) {
+        const ax = ix * aw, ay = iy * ah; let hit = false, touch = false;
+        for (const q of gtaken) { const ox = Math.min(ax + aw, q.x + q.w) - Math.max(ax, q.x), oy = Math.min(ay + ah, q.y + q.h) - Math.max(ay, q.y); if (ox > ge && oy > ge) { hit = true; break; } if ((ox > ge && oy > -ge) || (oy > ge && ox > -ge)) touch = true; }
+        if (hit) continue;
+        const d = Math.hypot((ix + 0.5) * cw - mx, (iy + 0.5) * chh - my) / far, sc = d + Math.random() * V.sprawl * 0.7;
+        if (sc < anyD) { anyD = sc; any = [ix, iy, d]; }
+        if ((touch || !gtaken.length) && sc < best) { best = sc; anchor = [ix, iy, d]; }
+      }
+      anchor = anchor || any;
+      if (!anchor) { const k = blocks.find(z => z.state === 'lag'); if (k) toCatch(k); return null; }
+      const t = Math.min(1, anchor[2]), k = V.gfall >= 0 ? 1 - V.gfall * 0.85 * t : 1 + V.gfall * 0.85 * (1 - t);
+      if (kind !== 'band') w *= k; if (kind !== 'strip') h *= k;
+    }
     w = Math.max(1, Math.round(w / cw)) * cw; h = Math.max(1, Math.round(h / chh)) * chh;
     w = Math.min(w, Math.max(cw, Math.floor(vx / cw) * cw)); h = Math.min(h, Math.max(chh, Math.floor(vy / chh) * chh));
     const x0 = Math.ceil(vis[0] * vw / cw - 1e-6), y0 = Math.ceil(vis[1] * vh / chh - 1e-6);
@@ -407,9 +466,10 @@ function makeRect(at) {                                // a new block's place, i
     let found = null;
     for (let tries = 0; tries < 12 && !found; tries++) {
       const x1 = Math.max(x0, Math.floor((vis[2] * vw - w) / cw + 1e-6)), y1 = Math.max(y0, Math.floor((vis[3] * vh - h) / chh + 1e-6)), ok = [];
-      for (let iy = y0; iy <= y1; iy++) for (let ix = x0; ix <= x1; ix++) if (free(ix * cw, iy * chh, w, h)) ok.push([ix, iy]);
+      const nw = Math.round(w / cw), nh = Math.round(h / chh);   // growing: only places that hold the chosen cell
+      for (let iy = anchor ? Math.max(y0, anchor[1] - nh + 1) : y0; iy <= (anchor ? Math.min(y1, anchor[1]) : y1); iy++) for (let ix = anchor ? Math.max(x0, anchor[0] - nw + 1) : x0; ix <= (anchor ? Math.min(x1, anchor[0]) : x1); ix++) if (free(ix * cw, iy * chh, w, h)) ok.push([ix, iy]);
       if (ok.length) {
-        if (at) { const tx = (at[0] * vw - w / 2) / cw, ty = (at[1] * vh - h / 2) / chh; ok.sort((p, q) => Math.hypot(p[0] - tx, p[1] - ty) - Math.hypot(q[0] - tx, q[1] - ty)); found = ok[0]; }
+        if (at && !anchor) { const tx = (at[0] * vw - w / 2) / cw, ty = (at[1] * vh - h / 2) / chh; ok.sort((p, q) => Math.hypot(p[0] - tx, p[1] - ty) - Math.hypot(q[0] - tx, q[1] - ty)); found = ok[0]; }
         else found = ok[Math.floor(Math.random() * ok.length)];
       } else {
         const sw_ = kind !== 'band' && w > cw + 1e-6, sh_ = kind !== 'strip' && h > chh + 1e-6;
@@ -431,7 +491,7 @@ function addBlock(r, o) {
   o = o || {};
   const b = { id: ++uid, x: r.x, y: r.y, w: r.w, h: r.h, circ: !!r.circ, kind: r.kind, dx: 0, dy: 0, state: 'hold', born: clock, pulse: clock, delay: 0, ramp: 0, manual: !!o.manual, grow: o.manual ? 0 : V.grow, mh: Math.random() };   // mh: mirrored when under the Mirrored share
   /* which way it drifts: any way, or along the grid; bands only up and down, strips only sideways */
-  let ang = Math.random() * 6.2832; if (V.place === 'grid') ang = Math.floor(Math.random() * 4) * 1.5708;
+  let ang = Math.random() * 6.2832; if (V.place !== 'free') ang = Math.floor(Math.random() * 4) * 1.5708;
   b.ux = Math.cos(ang); b.uy = Math.sin(ang);
   if (r.kind === 'band') { b.ux = 0; b.uy = Math.random() < 0.5 ? 1 : -1; } else if (r.kind === 'strip') { b.uy = 0; b.ux = Math.random() < 0.5 ? 1 : -1; }
   /* it stops what is showing there: under a block that is behind, the new one starts that far behind too */
@@ -466,7 +526,7 @@ function runQueue() {
     queue.splice(i, 1);
     const r = Object.assign({}, q.r, { x: q.r.x + q.d[0] * q.r.w, y: q.r.y + q.d[1] * q.r.h }), vis = visible(), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     if (cx < vis[0] || cx > vis[2] || cy < vis[1] || cy > vis[3]) continue;   // off the picture: the line ends
-    if (V.place === 'grid' && blocks.some(k => { const z = rectOf(k); return r.x < z.x + z.w - 1e-5 && r.x + r.w > z.x + 1e-5 && r.y < z.y + z.h - 1e-5 && r.y + r.h > z.y + 1e-5; })) continue;   // on a grid: a taken place ends it too
+    if (V.place !== 'free' && blocks.some(k => { const z = rectOf(k); return r.x < z.x + z.w - 1e-5 && r.x + r.w > z.x + 1e-5 && r.y < z.y + z.h - 1e-5 && r.y + r.h > z.y + 1e-5; })) continue;   // on a grid: a taken place ends it too
     addBlock(r);
     if (q.left > 1) queue.push({ at: q.at + V.casct, r, d: q.d, left: q.left - 1 });
   }
