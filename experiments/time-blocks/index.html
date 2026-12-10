@@ -184,6 +184,7 @@ const panel = Confluence.createPanel({
         { label: 'Freeze', run: freezeNow, key: 'F', group: 'Timing › When' }, { label: 'Catch up', run: catchAll, key: 'C', group: 'Timing › Resume' }, { label: 'Clear', run: clearAll, key: 'X' }],
   events: [['freeze', 'A block stops'], ['resume', 'A block resumes']],
   reactions: [['freeze', 'Freeze blocks', freezeNow], ['catchup', 'All catch up', catchAll], ['clear', 'Clear blocks', clearAll]],
+  onPreset: () => { clearAll(); want = 0; rateAcc = 0; beatAt = null; },   // a preset starts from a clean picture
   isPaused: () => paused,
 });
 const V = panel.values;
