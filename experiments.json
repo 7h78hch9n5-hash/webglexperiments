@@ -18,6 +18,90 @@
     ]
   },
   {
+    "slug": "corridor",
+    "title": "Corridor",
+    "date": "2026-12-09",
+    "tags": ["3d", "audio", "three.js"],
+    "description": "An endless wireframe hallway flown through at speed, with lights and wall panels that follow the sound. Built with three.js.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "ember-blocks",
+    "title": "Ember Blocks",
+    "date": "2026-12-09",
+    "tags": ["shader", "blocks", "glitch"],
+    "description": "A glowing mass of stacked colour blocks that smears and tears into thin lines, like a heat map breaking up. Takes its own palettes or an image.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "eternal-recurrence",
+    "title": "Eternal Recurrence",
+    "date": "2026-12-09",
+    "tags": ["circles", "packing", "webgl2"],
+    "description": "Thousands of small circles packed along a moving field (noise, cells, reaction-diffusion, orbs, text or an image), joined by thin threads and repeated in shifted tiles.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "fluid-noise",
+    "title": "Fluid Noise",
+    "date": "2026-12-09",
+    "tags": ["shader", "noise", "fluid"],
+    "description": "A slow grey fluid of fine filaments, curling and folding like smoke or marble, that the pointer can stir.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "slitfield",
+    "title": "Slitfield",
+    "date": "2026-12-09",
+    "tags": ["shader", "slit-scan", "light"],
+    "description": "Vertical slits of glowing light that step and smear across the picture, with a glass orb that bends them. Works on its own colours, an image or the webcam.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "threshold",
+    "title": "Threshold",
+    "date": "2026-12-09",
+    "tags": ["landscape", "light", "three.js"],
+    "description": "A dark mountain landscape at night with a glowing white doorway of light on the horizon, which now and then glitches. Built with three.js.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "word-field",
     "title": "Word Field",
     "date": "2026-12-08",
