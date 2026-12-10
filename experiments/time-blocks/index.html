@@ -74,6 +74,15 @@ const TABS = [
       sw('carry', 'Carries its picture', 'off', 'Off: a drifting block is a window sliding over the past. On: it takes its piece of the picture along.'),
       sl('grow', 'Grows', 0, 1, 0.01, 0, offPct, 'A block starts smaller and grows to its size while it holds.'),
     ] },
+    { name: 'Shatter', rows: [
+      sl('shat', 'Cuts while held', 0, 12, 1, 0, v => (Math.round(v) ? Math.round(v) + '' : 'off'), 'A stopped block is cut in two, then again and again while it holds, each piece showing a slightly different moment. When it plays on, the pieces close up again. Not for circles.'),
+      sl('shatoff', 'Pieces apart', 0, 1, 0.01, 0.15, sec, 'How far apart in time the pieces of a cut block are.'),
+    ] },
+    { name: 'Echo', rows: [
+      sl('echo', 'Echoes', 0, 6, 1, 0, v => (Math.round(v) ? Math.round(v) + '' : 'off'), 'Faint copies of earlier moments laid over each block, a trail in time.'),
+      sl('echogap', 'Apart', 1, 20, 1, 4, v => Math.round(v) + ' frames', 'How many remembered frames lie between one echo and the next.'),
+      sl('echoop', 'Strength', 0, 1, 0.01, 0.5, pct, 'How strongly the echoes show. Each one is fainter than the one before.'),
+    ] },
     { name: 'Look', rows: [
       sl('ow', 'Outline', 0, 8, 0.5, 1, px),
       ch('oshow', 'Outline shows', 'held', [['held', 'While held'], ['always', 'Always']]),
@@ -110,6 +119,8 @@ const TABS = [
     { name: 'Hold', rows: [
       sl('hold', 'Hold', 0.05, 8, 0.01, 0.8, sec, 'How long a block stays stopped. Never longer than Video › Memory › Remembers.'),
       sl('holdvar', 'Hold variety', 0, 1, 0.01, 0.5, pct, 'At 0 every hold is the same length.'),
+      sl('past', 'From the past', 0, 1, 0.01, 0, offPct, 'The share of blocks that stop on an earlier moment instead of the one showing now, so the picture becomes a collage of its own past.'),
+      sl('pastlen', 'Up to', 0.1, 8, 0.05, 2, sec, 'How far back such a block can reach. Never further than Video › Memory › Remembers.'),
     ] },
     { name: 'Resume', rows: [
       { type: 'note', text: 'What a block does when its hold ends. Each slider is how often that happens next to the others; at 0 it never does.' },
@@ -170,6 +181,9 @@ const PRESETS = [
   { name: 'Follow', desc: 'Small blocks that land where the picture moves and drift off with their piece of it.', values: { lands: 'motion', smin: 0.05, smax: 0.16, rate: 4, hold: 0.6, drift: 0.08, carry: 'on', grow: 0.6, net: 3, reach: 0.5, nfade: 0.6, npulse: 4, maxn: 50 } },
   { name: 'Sprawl', desc: 'Blocks grow outward from the middle, each joined to the last, smaller toward the edges.', values: { place: 'grow', cols: 24, sprawl: 0.45, gfall: 0.7, shape: 'both', smin: 0.06, smax: 0.4, stretch: 2.2, rate: 5, hold: 1.2, wlag: 1, wcatch: 0.5, maxn: 70, net: 2, reach: 0.3, nstyle: 'elbow', oshow: 'always', ow: 1 } },
   { name: 'Cut up', desc: 'The picture split into pieces that fit together, finer in the middle; pieces stop and fall behind.', values: { place: 'split', smin: 0.06, smax: 0.45, sfocus: 0.85, sodd: 0.4, rate: 4, hold: 1, wlag: 1, wcatch: 0.6, wloop: 0.3, maxn: 60, net: 0, oshow: 'always', ow: 1 } },
+  { name: 'Shatter', desc: 'Pieces of a cut-up picture stop and break into smaller pieces while they hold, then close up again.', values: { place: 'split', smin: 0.12, smax: 0.5, sfocus: 0.5, shat: 7, shatoff: 0.25, rate: 2.5, hold: 2.2, holdvar: 0.3, wcatch: 1, wlag: 0.3, maxn: 30, net: 0, oshow: 'always', ow: 1 } },
+  { name: 'Collage', desc: 'Blocks stop on moments from the last few seconds, so the picture is patched together from its own past.', values: { place: 'grow', cols: 16, sprawl: 0.6, gfall: 0.3, past: 0.85, pastlen: 3, rate: 3, hold: 2.5, wlag: 1, wcatch: 0.3, smin: 0.1, smax: 0.4, maxn: 40, net: 0 } },
+  { name: 'Echoes', desc: 'A few large blocks, each trailing faint copies of the moments before.', values: { echo: 5, echogap: 5, echoop: 0.6, smin: 0.2, smax: 0.5, rate: 1.2, hold: 1.5, wlag: 1, wcatch: 0.5, maxn: 12, net: 2 } },
 ];
 
 // ---------------------------------------------------------------- actions
@@ -213,7 +227,7 @@ precision highp float; uniform sampler2D uT; in vec2 v; out vec4 o;
 void main() { o = texture(uT, v); }`;
 const FS_BLOCK = `#version 300 es
 precision highp float; precision highp sampler2DArray;
-uniform sampler2DArray uH; uniform float uL, uOW, uFlash, uCirc, uAmt, uPad; uniform int uLook; uniform vec2 uSize; uniform vec4 uOC; uniform vec3 uTint;
+uniform sampler2DArray uH; uniform float uL, uOW, uFlash, uCirc, uAmt, uPad, uA; uniform int uLook; uniform vec2 uSize; uniform vec4 uOC; uniform vec3 uTint;
 in vec2 v, q; out vec4 o;
 void main() {
   /* pixels to the nearest edge: of the rectangle, or of the circle inside it */
@@ -229,7 +243,7 @@ void main() {
   c = mix(c, k, uAmt);
   float e = uOW > 0. ? clamp(uOW * .5 - abs(d) + .5, 0., 1.) * uOC.a : 0.;
   if (d < 0. && e <= 0.) discard;
-  o = vec4(mix(c, uOC.rgb, e) + uFlash, 1.);
+  o = vec4(mix(c, uOC.rgb, e) + uFlash, uA);
 }`;
 function program(fs) {
   const p = gl.createProgram();
@@ -363,6 +377,7 @@ function release(b, mode) {
   const then = mode || b.then;
   b.delay = Math.min(newest() - b.f0, cap());
   b.ramp = b.rampN = 0; b.pulse = clock;
+  b.healN = b.heal = Math.max(2, Math.round(0.45 * H.rate));   // a shattered block closes up over this many frames
   if (then === 'rev') { b.state = 'rev'; b.k = Math.max(2, Math.round(V.revlen * H.rate)); }
   else if (then === 'loop') { b.state = 'loop'; b.k = 0; b.L = Math.max(2, Math.round(V.looplen * H.rate)); b.reps = Math.round(V.loopn); }
   else if (then === 'stut') { b.state = 'stut'; b.k = 0; b.S = Math.max(2, Math.round(V.stutlen)); b.reps = Math.round(V.stutn); }
@@ -379,7 +394,8 @@ function stepBlocks() {                                // once for every remembe
       if (b.x + b.dx < 0 || b.x + b.dx + b.w > 1) { b.ux = -b.ux; b.dx = Math.max(-b.x, Math.min(1 - b.x - b.w, b.dx)); }
       if (b.y + b.dy < 0 || b.y + b.dy + b.h > 1) { b.uy = -b.uy; b.dy = Math.max(-b.y, Math.min(1 - b.y - b.h, b.dy)); }
     }
-    if (b.state === 'hold') { if (!b.manual) b.left--; if (b.left <= 0 || b.f0 <= oldest()) { b.manual = false; release(b); } }
+    if (b.state !== 'hold' && b.heal > 0) b.heal--;
+    if (b.state === 'hold') { if (b.stages) { const n = b.stages.length - 1, pr = b.manual ? (clock - b.born) / 1.5 : 1 - b.left / b.left0; b.shk = Math.max(b.shk, Math.min(n, Math.floor(pr * 1.3 * (n + 1)))); } if (!b.manual) b.left--; if (b.left <= 0 || b.f0 <= oldest()) { b.manual = false; release(b); } }
     else if (b.ramp > 0) { b.delay = Math.min(cap(), b.delay + b.ramp / (b.rampN + 1)); b.ramp--; }   // from standing still up to normal speed
     else if (b.state === 'catch') {                      // the fast run: eased, so it speeds up, then slows into place
       if (b.d0 == null) b.d0 = b.delay;
@@ -505,7 +521,19 @@ function addBlock(r, o) {
   for (let i = blocks.length - 1; i >= 0; i--) { const q = rectOf(blocks[i]); if (cx >= q.x && cx <= q.x + q.w && cy >= q.y && cy <= q.y + q.h) { under = delayOf(blocks[i]); break; } }
   b.f0 = Math.max(oldest() + 1, newest() - Math.round(under));
   b.left0 = b.left = Math.max(1, Math.round(V.hold * (1 - V.holdvar * Math.random()) * H.rate));
+  if (!o.manual && Math.random() < V.past) b.f0 = Math.max(Math.min(newest(), oldest() + 1 + b.left), newest() - Math.round(Math.random() * V.pastlen * H.rate));   // from another moment
   b.then = pickThen();
+  /* Shatter: the cuts it will get while it holds, one more piece each time; every piece a little off in time */
+  const nc = Math.round(V.shat);
+  if (nc > 0 && !b.circ) {
+    let leaves = [[0, 0, 1, 1, 0]]; b.stages = [leaves]; b.shk = 0;
+    for (let i = 0; i < nc; i++) {
+      let bi = 0; leaves.forEach((l, j) => { if (l[2] * l[3] > leaves[bi][2] * leaves[bi][3] * (0.7 + Math.random() * 0.6)) bi = j; });
+      const l = leaves[bi], wide = l[2] * b.w * H.vw > l[3] * b.h * H.vh, f = [0.5, 0.5, 1 / 3, 2 / 3][Math.floor(Math.random() * 4)], t = () => l[4] + Math.random() * 2 - 1;
+      const two = wide ? [[l[0], l[1], l[2] * f, l[3], t()], [l[0] + l[2] * f, l[1], l[2] * (1 - f), l[3], t()]] : [[l[0], l[1], l[2], l[3] * f, t()], [l[0], l[1] + l[3] * f, l[2], l[3] * (1 - f), t()]];
+      leaves = leaves.slice(0, bi).concat(two, leaves.slice(bi + 1)); b.stages.push(leaves);
+    }
+  }
   /* a block that stayed behind and is now wholly covered is gone */
   if (!b.circ) for (let i = blocks.length - 1; i >= 0; i--) { const k = blocks[i]; if (k.state !== 'lag') continue; const q = rectOf(k); if (q.x >= b.x - 1e-6 && q.y >= b.y - 1e-6 && q.x + q.w <= b.x + b.w + 1e-6 && q.y + q.h <= b.y + b.h + 1e-6) blocks.splice(i, 1); }
   blocks.push(b);
@@ -708,13 +736,31 @@ function frame(now) {
         /* the piece of the picture it shows: its own place (or where it came from), closer when zoomed, flipped when mirrored */
         let uw = q.w / zoom, uh = q.h / zoom, ux = q.sx + (q.w - uw) / 2, uy = q.sy + (q.h - uh) / 2;
         if (b.mh < V.lmir) { ux += uw; uw = -uw; }
-        const ow = V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0, pad = ow / 2, kx = pad / w, ky = pad / h;
-      gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w - pad, R.y + q.y * R.h - pad, w + 2 * pad, h + 2 * pad)); gl.uniform4f(PB.U.uUV, ux - uw * kx, 1 - uy - uh - uh * ky, uw * (1 + 2 * kx), uh * (1 + 2 * ky)); gl.uniform1f(PB.U.uPad, pad);
-        gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h); gl.uniform1f(PB.U.uCirc, b.circ ? 1 : 0);
+        const ow = V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0;
+        gl.uniform1f(PB.U.uCirc, b.circ ? 1 : 0); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
         gl.uniform1f(PB.U.uAmt, look ? V.lamt * (1 - V.lby + V.lby * Math.min(1, d / (2 * H.rate))) : 0);
-        gl.uniform1f(PB.U.uOW, ow); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
-        gl.uniform1f(PB.U.uFlash, V.flash * Math.max(0, 1 - (clock - b.born) / 0.18));
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const flash = V.flash * Math.max(0, 1 - (clock - b.born) / 0.18);
+        /* one piece of the block (sub: its share of it), showing remembered frame f */
+        const piece = (sub, f, lw, alpha, fl) => {
+          const pw = w * sub[2], ph = h * sub[3], pad = lw / 2, kx = pad / pw, ky = pad / ph, sx = ux + uw * sub[0], sw2 = uw * sub[2], sy = uy + uh * sub[1], sh3 = uh * sub[3];
+          gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w + w * sub[0] - pad, R.y + q.y * R.h + h * sub[1] - pad, pw + 2 * pad, ph + 2 * pad));
+          gl.uniform4f(PB.U.uUV, sx - sw2 * kx, 1 - sy - sh3 - sh3 * ky, sw2 * (1 + 2 * kx), sh3 * (1 + 2 * ky)); gl.uniform1f(PB.U.uPad, pad);
+          gl.uniform1f(PB.U.uL, ((f % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, pw, ph);
+          gl.uniform1f(PB.U.uOW, lw); gl.uniform1f(PB.U.uFlash, fl); gl.uniform1f(PB.U.uA, alpha);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        };
+        /* Shatter: as many cuts as it has got so far; after the hold they close up again */
+        const heal = b.state === 'hold' ? 1 : b.healN ? b.heal / b.healN : 0;
+        const parts = b.stages && b.shk > 0 && heal > 0 ? b.stages[Math.min(b.stages.length - 1, Math.ceil(b.shk * heal))] : [[0, 0, 1, 1, 0]];
+        const fOf = l => Math.max(oldest(), Math.min(newest(), fi - Math.round(l[4] * V.shatoff * H.rate * heal)));
+        parts.forEach(l => piece(l, fOf(l), ow, 1, flash));
+        /* Echo: earlier moments laid over it, each fainter */
+        const ne = Math.round(V.echo);
+        if (ne > 0 && V.echoop > 0) {
+          gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          for (let k = 1; k <= ne; k++) parts.forEach(l => { const f = fOf(l) - k * Math.round(V.echogap); if (f > oldest()) piece(l, f, 0, V.echoop * (1 - (k - 1) / ne) * 0.6, 0); });
+          gl.disable(gl.BLEND);
+        }
       }
     }
     gl.disable(gl.SCISSOR_TEST);

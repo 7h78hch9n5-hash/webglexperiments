@@ -489,7 +489,7 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
 
 The owner's idea: a video plays; random squares/rectangles of it stop while the rest goes on; after a hold a block either runs fast
 for X frames until it has caught up (then it is gone) or plays on at normal speed and stays behind for good; a network joins the blocks.
-Name and slug are placeholders. v1 saved as built (not yet seen by the owner on a real video).
+Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with everything below.
 
 - **Video = the kit's Sound file.** audio.js takes `video: true` from createPanel (VID): its player is a `<video>` (not in the page),
   video files are accepted (drop, Load), `C.sound.el()` gives the element and `C.sound.pick()` opens the file picker. So the Sound tab's
@@ -544,6 +544,14 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
   finer toward the middle (`sfocus`); a block takes a whole free piece; a new cut when the settings or window change or all blocks are gone.
   Presets Sprawl and Cut up.
 - Outlines sit on the block's edge, half in and half out (quad widened by uPad = half the width), so touching blocks share one line.
+- **v2 saved 2026-12-10** (everything above). Added just before it:
+  - From the past (`past` share, `pastlen` s): such a block's f0 is a random earlier remembered frame (kept at least its hold above the oldest).
+  - Shatter (`shat` cuts, `shatoff` s; not circles): addBlock builds b.stages (stage k = k cuts; leaves [x, y, w, h, off] in shares of the
+    block, off = time offset in units of shatoff); while held b.shk grows with the hold; drawn as that stage's leaves, each its own frame;
+    after release b.heal counts down (0.45 s) and the stage and offsets shrink back to one piece. The block stays one block for layout and network.
+  - Echo (`echo` count, `echogap` frames, `echoop`): each block (each shattered piece) drawn again from k × gap frames earlier, blended, fainter.
+    FS_BLOCK has uA (alpha); the draw goes through piece(sub, frame, outline, alpha, flash).
+  - Presets Shatter, Collage, Echoes.
 - **Not checked:** Safari, real footage with sound, long or 4K files, the feel of any of the motion (sandbox runs at ~20 fps).
 
 ## Testing
