@@ -79,6 +79,7 @@ const TABS = [
       ch('resume', 'Then it', 'mixed', [['catch', 'Catches up'], ['lag', 'Stays behind'], ['mixed', 'Either']], 'Catches up: the block runs fast until it shows the same as the rest, then it is gone. Stays behind: it plays on at normal speed, late, until other blocks cover it.', { seg: true }),
       sl('lagshare', 'Share staying behind', 0, 1, 0.01, 0.5, pct),
       sl('catchf', 'Catch up over', 2, 120, 1, 18, v => Math.round(v) + ' frames', 'How many frames the fast run takes.'),
+      sl('ease', 'Ease', 0, 1, 0.01, 0.8, v => (v ? pct(v) : 'off'), 'A block starts moving again gently instead of at once, and a fast run speeds up, then slows down as it reaches the rest of the picture. Off: it starts and arrives abruptly.'),
     ] },
   ] },
   { id: 'network', name: 'Network', groups: [
@@ -239,15 +240,22 @@ const newest = () => H.head - 1, oldest = () => Math.max(0, H.head - H.n + 2);
 const delayOf = b => (b.state === 'hold' ? newest() - b.f0 : b.delay);
 function release(b, mode) {
   b.delay = Math.min(newest() - b.f0, H.n - 3);
+  b.rampN = b.ramp = Math.round(V.ease * 8);            // frames it takes to get moving again
   if ((mode || b.then) === 'lag') b.state = 'lag'; else toCatch(b);
   fired.resume = true;
 }
-function toCatch(b) { b.state = 'catch'; b.step = Math.max(b.delay, 1) / Math.max(2, Math.round(V.catchf)); }
+function toCatch(b) { b.state = 'catch'; b.d0 = null; b.k = 0; b.cx = Math.max(2, Math.round(V.catchf)); }
 function stepBlocks() {                                // once for every remembered frame
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i];
     if (b.state === 'hold') { b.left--; if (b.left <= 0 || b.f0 <= oldest()) release(b); }
-    else if (b.state === 'catch') { b.delay -= b.step; if (b.delay < 0.5) blocks.splice(i, 1); }
+    else if (b.ramp > 0) { b.delay = Math.min(H.n - 3, b.delay + b.ramp / (b.rampN + 1)); b.ramp--; }   // from standing still up to normal speed
+    else if (b.state === 'catch') {                      // the fast run: eased, so it speeds up, then slows into place
+      if (b.d0 == null) b.d0 = b.delay;
+      const q = ++b.k / b.cx, e = q * q * (3 - 2 * q);
+      b.delay = b.d0 * (1 - (q + (e - q) * V.ease));
+      if (q >= 1) blocks.splice(i, 1);
+    }
     else if (b.delay > H.n - 3) b.delay = H.n - 3;
   }
 }

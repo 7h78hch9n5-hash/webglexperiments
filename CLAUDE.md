@@ -497,6 +497,8 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
   counts in remembered frames (stepBlocks), so Pause stops it all. A new block stops what is showing at its middle (under a late block it
   starts that late: delays pile up, up to the memory). A late block wholly covered by a new one is removed; over "At most", the oldest
   late block catches up.
+- **Ease** (Timing › Resume, `ease`, 2026-12-10): on release a block ramps from still to normal speed over round(ease × 8) frames (its delay
+  grows a little: b.ramp), and a catch-up follows a smoothstep (b.d0, b.k, b.cx) mixed with the straight line by `ease`. 0 = as v1.
 - **When:** On their own (rate), On the beat (panel.beats()), Sound hits switches (read from `C.sound.hits()` counts, no Triggers rule
   needed), bar Freeze (F) / Catch up (C) / Clear (X); events freeze, resume; reactions freeze, catchup, clear.
 - **Network + labels:** a 2D canvas (drawNet) uploaded as a texture and blended on top, so the kit's effect layers see it. K nearest
