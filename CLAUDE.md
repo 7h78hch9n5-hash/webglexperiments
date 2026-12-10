@@ -108,6 +108,10 @@ The README explains the project for humans; this file is the working context.
     Break / Show (2026-12-06, Rhythm on chain pages, Cuts otherwise): gx_glbreak ×0..2 scales the strength keys in BREAK (port.py, capped)
     at the start of frame(); gx_glamt is now Show: below 1 the glitch comes through in blocks (gx_gldisspx, Q[32].y = px×PR, Q[32].z a scatter
     seed per cut and sixteenth), or gx_glshowhow 'fade' = the old see-through mix.
+    [gallery] Moving instead of only cutting (2026-12-10, port.py's last block): gx_glwarpin / gx_glsmearin / gx_glrbin = seconds over which a
+    cut's warp, smear + ghost, rainbow grow from nothing (ease out, on S.clock - c.t0); gx_glwarpmove / gx_glsmearmove = after that the warp
+    sways (depth, line, centre) and the smear swells while the ghost keeps drifting away. Only the numbers packed for the shader change (AN in
+    frame()); all default 0 = as before. Checked that a cut grows in on Plasma Drift v2 (software GL); the feel not judged on a real GPU.
     Pads on chain pages play every glitch effect (all GFX switches on; a chance at 0 takes its default).
     No frame gx_glnoframe: the chance a cut has no frame (make() zeroes hw, hh, edge, slices; the whole picture is the outside).
     Frame Moves (gx_glmove cut/slide/land/fly/mix, gx_glmovet, gx_glmoveover): frameAt() eases cx, cy, hw, hh, turn from S.last (Slide), x1.9 (Land)

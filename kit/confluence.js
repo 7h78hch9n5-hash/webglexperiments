@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build a5cf6caf42). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 4c557d2c93). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -6081,11 +6081,11 @@ window.Confluence = { createPanel: window.createPanel };
     ['shift', 'Shifted copy', { gx_glshift: 0 }, ['gx_glshift']],
     ['bars', 'Stretch bars', { gx_glstretch: 0, gx_glwbars: 0 }, ['gx_glstretch', 'gx_glwbars', 'gx_glbandwhere', 'gx_glbandw', 'gx_glcolmin', 'gx_glcolmax', 'gx_glbarbright', 'gx_glbartint', 'gx_glflick', 'gx_glflickrate', 'gx_glstrobe', 'gx_glstroberate']],
     ['lines', 'Sideways lines', { gx_glhlines: 0 }, ['gx_glhlines']],
-    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild', 'gx_glwarpwhere']],
-    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd', 'gx_glsmearwhere']],
+    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild', 'gx_glwarpwhere', 'gx_glwarpin', 'gx_glwarpmove']],
+    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd', 'gx_glsmearwhere', 'gx_glsmearin', 'gx_glsmearmove']],
     ['split', 'Colour split', { gx_glcsplit: 0 }, ['gx_glcsplit', 'gx_glcsplitpx', 'gx_glcsplitwhere']],
     ['strips', 'Sideways strips', { gx_glhsl: 0 }, ['gx_glhsl', 'gx_glhslh', 'gx_glhslpx', 'gx_glhslwhere']],
-    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon', 'gx_glrbwhere']],
+    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon', 'gx_glrbwhere', 'gx_glrbin']],
     ['blocks', 'Blocks', { gx_glblocks: 0 }, ['gx_glblocks', 'gx_glblockswhere']],
     ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip', 'gx_glstipwhere']],
     ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain', 'gx_glgrainwhere']],
@@ -6872,14 +6872,21 @@ window.Confluence = { createPanel: window.createPanel };
       const safe = P.gx_glsafe === 'on' || reduceMotion;
       const FR = frameAt(c, P);                                         // [gallery] the frame where it is now
       u.fill(0);
-      u.set([FR[0], FR[1], FR[2], FR[3], c.in, c.out, (P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
+      const AN = (() => {
+          const a = Math.max(0, S.clock - (c.t0 || 0)), ph = (c.seed || 0) * 6.2832, wm = +P.gx_glwarpmove || 0, sm = +P.gx_glsmearmove || 0;
+          const g = (k) => { const T = +P[k] || 0; if (!(T > 0) || reduceMotion) return 1; const q = Math.min(1, a / T); return 1 - Math.pow(1 - q, 3); };
+          const gw = g('gx_glwarpin'), gs = g('gx_glsmearin');
+          return { w: gw * (1 + 0.35 * wm * Math.sin(a * 5.1 + ph)), wy: wm * 0.12 * Math.sin(a * 2.3 + ph), wx: wm * 0.1 * Math.sin(a * 1.7 + ph * 1.7),
+            s: gs * (1 + 0.5 * sm * Math.sin(a * 6.3 + ph)), g: gs, gd: gs * (1 + sm * a * 1.5), r: g('gx_glrbin') };
+        })();
+        u.set([FR[0], FR[1], FR[2], FR[3], c.in, c.out, (P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
         c.b0[0], c.b0[1], c.row, c.where, Math.max(1, P.gx_glcolmin * PR), Math.max(P.gx_glcolmin + 1, P.gx_glcolmax) * PR, c.seed, P.gx_glbarbright,
         ...c.lines, w, h, P.gx_glbox * h, 0, c.shift[0], c.shift[1], c.slices.length, 0,
         deep[0], deep[1], deep[2], P.gx_glcrush, blue[0], blue[1], blue[2], P.gx_glneg, ice[0], ice[1], ice[2], S.clock,
         c.b1[0], c.b1[1], P.gx_glbartint, 0, ec[0], ec[1], ec[2], 1,
         P.gx_glflick, P.gx_glflickrate, P.gx_glstrobe, safe ? Math.min(P.gx_glstroberate, 3) : P.gx_glstroberate,
-        c.warp[0], c.warp[1], c.warp[2], c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR, c.smear[1],
-        c.smear[2] * PR, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb, P.gx_glrbbands, P.gx_glrbdither, P.gx_glrbspeed, P.gx_glrbdark, P.gx_glrbon === 'inside' ? 1 : 0, c.wmode || 0]);
+        c.warp[0] * AN.w, c.warp[1] + AN.wy, c.warp[2] + AN.wx, c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR * AN.s, c.smear[1] * AN.g,
+        c.smear[2] * PR * AN.gd, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb * AN.r, P.gx_glrbbands, P.gx_glrbdither, P.gx_glrbspeed, P.gx_glrbdark, P.gx_glrbon === 'inside' ? 1 : 0, c.wmode || 0]);
       const dX = FR[0] - c.cx, dY = FR[1] - c.cy;                       // [gallery] torn slices travel with the frame
       c.slices.forEach((sl, i) => u.set(dX || dY ? [sl[0] + (sl[2] >= 4 ? dY : dX), sl[1] + (sl[2] >= 4 ? dY : dX), sl[2], sl[3]] : sl, (19 + i) * 4));
       const cs = c.cs || [1, 1];                                        // [gallery] Frame: shape, bars, inside, colour split
@@ -8500,10 +8507,14 @@ window.Confluence = { createPanel: window.createPanel };
         sl('gx_glwarp', 'Warp', 0, 1, 0.01, 0.4, offOr(pct), 'The chance a cut pulls rows out sideways from a centre, past a line, harder the further they go.'),
         ch('gx_glwarpshape', 'Warp shape', 'mix', [['mix', 'Mixed'], ['rows', 'Rows pulled sideways'], ['pinch', 'Pinch / bulge'], ['wave', 'Wave']], 'Rows pulled sideways: the Pixel sort warp, subtle on a land already made of horizontal lines. Pinch / bulge: the picture sucked in or blown out round a point. Wave: a band of rows bent side to side. Mixed: each cut picks one.'),
         ch('gx_glwarpbuild', 'Warp comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']]),
-        sl('gx_glwarpamt', 'Warp depth', 0, 1, 0.01, 0.7, pct), sl('gx_glwarpwob', 'Warp wobble', 0, 1.5, 0.01, 0.6, offOr(times)), sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),
+        sl('gx_glwarpamt', 'Warp depth', 0, 1, 0.01, 0.7, pct), sl('gx_glwarpwob', 'Warp wobble', 0, 1.5, 0.01, 0.6, offOr(times)), sl('gx_glwarpin', 'Warp grows in', 0, 2, 0.01, 0, (v) => (v > 0 ? (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s') : 'off'), 'Each cut starts with no warp and you see it stretch to its depth over this time: quickly at first, then settling. Off: it is there at once, as before.'),   /* [gallery] */
+          sl('gx_glwarpmove', 'Warp keeps moving', 0, 1, 0.01, 0, offOr(pct), 'After it has grown the warp goes on swaying: its depth breathes and its line and centre wander.'),
+          sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),
           ch('gx_glwarpwhere', 'Warp where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the warp shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sl('gx_glsmear', 'Smear', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut blurs the picture along its lines, with a ghost copy beside it.'),
         sl('gx_glsmearpx', 'Smear length', 2, 80, 1, 30, (v) => v.toFixed(0) + ' px'), sl('gx_glghost', 'Ghost', 0, 1, 0.01, 0.6, offOr(pct)), sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),
+          sl('gx_glsmearin', 'Smear grows in', 0, 2, 0.01, 0, (v) => (v > 0 ? (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s') : 'off'), 'Each cut starts sharp: the smear stretches out and the ghost slides away from the picture over this time. Off: they are there at once, as before.'),   /* [gallery] */
+          sl('gx_glsmearmove', 'Smear keeps moving', 0, 1, 0.01, 0, offOr(pct), 'After that the smear goes on swelling and shrinking, and the ghost keeps drifting further away.'),
           ch('gx_glsmearwhere', 'Smear where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the smear and its ghost shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sl('gx_glcsplit', 'Colour split', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut pulls red and blue apart.'), sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),
           ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the colour split shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
@@ -8514,6 +8525,7 @@ window.Confluence = { createPanel: window.createPanel };
         { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.', when: { gx_glon: 'on' } },
         sl('gx_glrb', 'Rainbow', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut turns its glitched parts to spectrum.'), sl('gx_glrbamt', 'Strength', 0, 1, 0.01, 0.8, pct),
         ch('gx_glrbwhere', 'Rainbow where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the rainbow shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
+          sl('gx_glrbin', 'Rainbow grows in', 0, 2, 0.01, 0, (v) => (v > 0 ? (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s') : 'off'), 'Each cut starts without the rainbow and it floods in over this time. Off: it is there at once, as before.'),   /* [gallery] */
           ch('gx_glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
         ch('gx_glrbbuild', 'Rainbow comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']], 'Near the peak: as in Confluence Glitch, it only opens in the top quarter of the build.'),
         sl('gx_glrbdark', 'Into the darks', 0, 1, 0.01, 0.6, pct, 'Lets the spectrum reach darker parts of the picture. The land is mostly dark, so the rainbow needs this to show.'),
