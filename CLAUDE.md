@@ -529,6 +529,10 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
   again with `migrate` (resume/lagshare -> the weights, lmirror -> lmir), so settings and own presets saved on the first build come back.
 - Video › Behind the blocks (2026-12-10): `bgamt` (the live video's strength, 0 = only blocks) over the colour `bgcol`; preset Only blocks.
 - A preset clears every block and cascade first (onPreset); the video keeps playing where it is.
+- Video › Effects › Effects reach (`fxon` all/video, 2026-12-10): Only the video = blocks and network stay clean. The engine context is
+  alpha: true; the frame draws the blocks + network first on nothing, copies them (drawImage) into the 2D canvas `#top` (fixed, z-index 1,
+  after the glitch overlay in the page, so above it; under the Tracker's canvas), then draws the video alone into `#c`, which the kit's
+  layers read. So Glow, Tracker targets and every other layer see only the video then. render.js takes `#top` as a layer (fixed size, MP4).
 - **Not checked:** Safari, real footage with sound, long or 4K files, the feel of any of the motion (sandbox runs at ~20 fps).
 
 ## Testing

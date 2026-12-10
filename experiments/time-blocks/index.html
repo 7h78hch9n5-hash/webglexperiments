@@ -9,10 +9,12 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #top { position: fixed; inset: 0; z-index: 1; pointer-events: none; }   /* blocks kept clear of the effect layers */
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<canvas id="top" aria-hidden="true"></canvas>
 <script src="../../kit/confluence.js"></script>
 <script>
 /* Time Blocks
@@ -42,6 +44,9 @@ const TABS = [
     { name: 'Behind the blocks', rows: [
       sl('bgamt', 'Video behind', 0, 1, 0.01, 1, offPct, 'How much of the playing video shows behind the blocks. Off: only the blocks are seen, on the plain colour below.'),
       { type: 'color', colors: [{ k: 'bgcol', label: 'Ground', value: '#000000' }] },
+    ] },
+    { name: 'Effects', rows: [
+      ch('fxon', 'Effects reach', 'all', [['all', 'Everything'], ['video', 'Only the video']], 'What the Glitch, Grid, Datamosh and other effect layers work on. Only the video: the blocks and their network stay clean on top, the effects play on the video behind them.', { seg: true }),
     ] },
     { name: 'Memory', rows: [
       { type: 'note', text: 'Memory: waiting for the first frame.' },
@@ -193,7 +198,7 @@ const RENDERING = !!(Confluence.render && Confluence.render.rendering);
 
 // ---------------------------------------------------------------- WebGL
 const canvas = document.getElementById('c');
-const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, powerPreference: 'high-performance' });
 const VS = `#version 300 es
 in vec2 a; uniform vec4 uR, uUV; out vec2 v, q;
 void main() { q = a; v = uUV.xy + a * uUV.zw; gl_Position = vec4(uR.xy + a * uR.zw, 0., 1.); }`;
@@ -223,6 +228,7 @@ function program(fs) {
   return { p, U };
 }
 const AW = 32, AH = 18;                                // the small copy the picture is read from (where it moves, where it is bright)
+const over = document.getElementById('top'), tctx = over.getContext('2d'); let topHas = false;
 let PC, PB, quad, srcTex, netTex, fbo, aTex, aFbo;
 if (gl) {
   PC = program(FS_COPY); PB = program(FS_BLOCK);
@@ -612,44 +618,60 @@ function frame(now) {
   const R = picRect(), CW = canvas.width, CH = canvas.height;
   const clip = (x, y, w, h) => [x / CW * 2 - 1, 1 - (y + h) / CH * 2, w / CW * 2, h / CH * 2];
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, CW, CH); gl.disable(gl.BLEND);
-  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH);   // nothing under the panel's side
-  const ground = hexRGB(V.bgcol), behind = Math.max(0, Math.min(1, V.bgamt));
-  if (behind < 1) { gl.scissor(Math.max(0, Math.round(R.x)), Math.max(0, Math.round(CH - R.y - R.h)), Math.round(Math.min(R.cw, R.w)), Math.round(Math.min(CH, R.h))); gl.clearColor(ground[0], ground[1], ground[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH); }
-  if (behind > 0) {                                    // the playing video, as far as it shows behind the blocks
-    gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, srcTex); gl.uniform1i(PC.U.uT, 0);
-    gl.uniform4f(PC.U.uR, ...clip(R.x, R.y, R.w, R.h)); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
-    if (behind < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, behind); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND);
-  }
-  if (blocks.length && H.head > 0) {
-    gl.useProgram(PB.p); gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex); gl.uniform1i(PB.U.uH, 0);
-    const oc = hexRGB(V.ocol), tint = hexRGB(V.ltint), look = { none: 0, bw: 1, tint: 2, neg: 3 }[V.llook] || 0, zoom = Math.max(1, V.lzoom);
-    gl.uniform1i(PB.U.uLook, look); gl.uniform3f(PB.U.uTint, tint[0], tint[1], tint[2]);
-    for (const b of blocks) {
-      const d = delayOf(b), fi = Math.max(oldest(), Math.min(newest(), b.state === 'hold' ? b.f0 : newest() - Math.round(d)));
-      const q = rectOf(b), w = q.w * R.w, h = q.h * R.h;
-      /* the piece of the picture it shows: its own place (or where it came from), closer when zoomed, flipped when mirrored */
-      let uw = q.w / zoom, uh = q.h / zoom, ux = q.sx + (q.w - uw) / 2, uy = q.sy + (q.h - uh) / 2;
-      if (b.mh < V.lmir) { ux += uw; uw = -uw; }
-      gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w, R.y + q.y * R.h, w, h)); gl.uniform4f(PB.U.uUV, ux, 1 - uy - uh, uw, uh);
-      gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h); gl.uniform1f(PB.U.uCirc, b.circ ? 1 : 0);
-      gl.uniform1f(PB.U.uAmt, look ? V.lamt * (1 - V.lby + V.lby * Math.min(1, d / (2 * H.rate))) : 0);
-      gl.uniform1f(PB.U.uOW, V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
-      gl.uniform1f(PB.U.uFlash, V.flash * Math.max(0, 1 - (clock - b.born) / 0.18));
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const back = () => {
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH);   // nothing under the panel's side
+    const ground = hexRGB(V.bgcol), behind = Math.max(0, Math.min(1, V.bgamt));
+    if (behind < 1) { gl.scissor(Math.max(0, Math.round(R.x)), Math.max(0, Math.round(CH - R.y - R.h)), Math.round(Math.min(R.cw, R.w)), Math.round(Math.min(CH, R.h))); gl.clearColor(ground[0], ground[1], ground[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH); }
+    if (behind > 0) {                                    // the playing video, as far as it shows behind the blocks
+      gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, srcTex); gl.uniform1i(PC.U.uT, 0);
+      gl.uniform4f(PC.U.uR, ...clip(R.x, R.y, R.w, R.h)); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
+      if (behind < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, behind); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND);
     }
-  }
-  gl.disable(gl.SCISSOR_TEST);
-  if ((Math.round(V.net) > 0 || V.nlab !== 'none') && drawNet(R)) {
-    gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, netTex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, net);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform4f(PC.U.uR, -1, -1, 2, 2); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND);
-  }
+    gl.disable(gl.SCISSOR_TEST);
+  };
+  const front = () => {
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH);
+    if (blocks.length && H.head > 0) {
+      gl.useProgram(PB.p); gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex); gl.uniform1i(PB.U.uH, 0);
+      const oc = hexRGB(V.ocol), tint = hexRGB(V.ltint), look = { none: 0, bw: 1, tint: 2, neg: 3 }[V.llook] || 0, zoom = Math.max(1, V.lzoom);
+      gl.uniform1i(PB.U.uLook, look); gl.uniform3f(PB.U.uTint, tint[0], tint[1], tint[2]);
+      for (const b of blocks) {
+        const d = delayOf(b), fi = Math.max(oldest(), Math.min(newest(), b.state === 'hold' ? b.f0 : newest() - Math.round(d)));
+        const q = rectOf(b), w = q.w * R.w, h = q.h * R.h;
+        /* the piece of the picture it shows: its own place (or where it came from), closer when zoomed, flipped when mirrored */
+        let uw = q.w / zoom, uh = q.h / zoom, ux = q.sx + (q.w - uw) / 2, uy = q.sy + (q.h - uh) / 2;
+        if (b.mh < V.lmir) { ux += uw; uw = -uw; }
+        gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w, R.y + q.y * R.h, w, h)); gl.uniform4f(PB.U.uUV, ux, 1 - uy - uh, uw, uh);
+        gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h); gl.uniform1f(PB.U.uCirc, b.circ ? 1 : 0);
+        gl.uniform1f(PB.U.uAmt, look ? V.lamt * (1 - V.lby + V.lby * Math.min(1, d / (2 * H.rate))) : 0);
+        gl.uniform1f(PB.U.uOW, V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
+        gl.uniform1f(PB.U.uFlash, V.flash * Math.max(0, 1 - (clock - b.born) / 0.18));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+    }
+    gl.disable(gl.SCISSOR_TEST);
+    if ((Math.round(V.net) > 0 || V.nlab !== 'none') && drawNet(R)) {
+      gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, netTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, net);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform4f(PC.U.uR, -1, -1, 2, 2); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND);
+    }
+
+  };
+  /* Effects reach only the video: the blocks and network are drawn first, on nothing, and handed to the canvas on top
+     (above the kit's effect layers); the main canvas, which those layers read, then gets the video alone */
+  const apart = V.fxon === 'video';
+  if (over.width !== CW || over.height !== CH) { over.width = CW; over.height = CH; topHas = false; }
+  if (apart) {
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); front();
+    tctx.clearRect(0, 0, CW, CH); tctx.drawImage(canvas, 0, 0); topHas = true;
+    back();
+  } else { if (topHas) { tctx.clearRect(0, 0, CW, CH); topHas = false; } back(); front(); }
 
   if (fired.freeze) { fired.freeze = false; panel.trigger('freeze'); }
   if (fired.resume) { fired.resume = false; panel.trigger('resume'); }
