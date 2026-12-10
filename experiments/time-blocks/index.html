@@ -213,17 +213,22 @@ precision highp float; uniform sampler2D uT; in vec2 v; out vec4 o;
 void main() { o = texture(uT, v); }`;
 const FS_BLOCK = `#version 300 es
 precision highp float; precision highp sampler2DArray;
-uniform sampler2DArray uH; uniform float uL, uOW, uFlash, uCirc, uAmt; uniform int uLook; uniform vec2 uSize; uniform vec4 uOC; uniform vec3 uTint;
+uniform sampler2DArray uH; uniform float uL, uOW, uFlash, uCirc, uAmt, uPad; uniform int uLook; uniform vec2 uSize; uniform vec4 uOC; uniform vec3 uTint;
 in vec2 v, q; out vec4 o;
 void main() {
   /* pixels to the nearest edge: of the rectangle, or of the circle inside it */
-  float d = min(min(q.x, 1. - q.x) * uSize.x, min(q.y, 1. - q.y) * uSize.y);
-  if (uCirc > .5) { d = min(uSize.x, uSize.y) * .5 - length((q - .5) * uSize); if (d < 0.) discard; }
+  /* the outline sits on the edge, half inside and half outside (the quad is uPad wider all round), so where two blocks touch
+     their outlines fall on each other instead of side by side */
+  vec2 pp = q * (uSize + 2. * uPad) - uPad;
+  float d = min(min(pp.x, uSize.x - pp.x), min(pp.y, uSize.y - pp.y));
+  if (uCirc > .5) d = min(uSize.x, uSize.y) * .5 - length(pp - .5 * uSize);
+  if (d < -uPad) discard;
   vec3 c = texture(uH, vec3(v, uL)).rgb;
   float l = dot(c, vec3(.299, .587, .114));
   vec3 k = uLook == 1 ? vec3(l) : uLook == 2 ? l * uTint * 1.6 : uLook == 3 ? 1. - c : c;
   c = mix(c, k, uAmt);
-  float e = uOW > 0. ? clamp(uOW - d + .5, 0., 1.) * uOC.a : 0.;
+  float e = uOW > 0. ? clamp(uOW * .5 - abs(d) + .5, 0., 1.) * uOC.a : 0.;
+  if (d < 0. && e <= 0.) discard;
   o = vec4(mix(c, uOC.rgb, e) + uFlash, 1.);
 }`;
 function program(fs) {
@@ -703,10 +708,11 @@ function frame(now) {
         /* the piece of the picture it shows: its own place (or where it came from), closer when zoomed, flipped when mirrored */
         let uw = q.w / zoom, uh = q.h / zoom, ux = q.sx + (q.w - uw) / 2, uy = q.sy + (q.h - uh) / 2;
         if (b.mh < V.lmir) { ux += uw; uw = -uw; }
-        gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w, R.y + q.y * R.h, w, h)); gl.uniform4f(PB.U.uUV, ux, 1 - uy - uh, uw, uh);
+        const ow = V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0, pad = ow / 2, kx = pad / w, ky = pad / h;
+      gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w - pad, R.y + q.y * R.h - pad, w + 2 * pad, h + 2 * pad)); gl.uniform4f(PB.U.uUV, ux - uw * kx, 1 - uy - uh - uh * ky, uw * (1 + 2 * kx), uh * (1 + 2 * ky)); gl.uniform1f(PB.U.uPad, pad);
         gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h); gl.uniform1f(PB.U.uCirc, b.circ ? 1 : 0);
         gl.uniform1f(PB.U.uAmt, look ? V.lamt * (1 - V.lby + V.lby * Math.min(1, d / (2 * H.rate))) : 0);
-        gl.uniform1f(PB.U.uOW, V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
+        gl.uniform1f(PB.U.uOW, ow); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
         gl.uniform1f(PB.U.uFlash, V.flash * Math.max(0, 1 - (clock - b.born) / 0.18));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }

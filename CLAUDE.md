@@ -543,6 +543,7 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
   outward), and the block must hold that cell. Split: cutUp(vis) cuts the part on show in halves/thirds (`sodd`) down to Smallest..Largest,
   finer toward the middle (`sfocus`); a block takes a whole free piece; a new cut when the settings or window change or all blocks are gone.
   Presets Sprawl and Cut up.
+- Outlines sit on the block's edge, half in and half out (quad widened by uPad = half the width), so touching blocks share one line.
 - **Not checked:** Safari, real footage with sound, long or 4K files, the feel of any of the motion (sandbox runs at ~20 fps).
 
 ## Testing
