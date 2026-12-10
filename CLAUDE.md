@@ -477,7 +477,10 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Hiding: MOOT (the page's rules for "does nothing right now") now feeds the kit: every row has `when: () => !WHY.map[key]` and MOOT calls
   `panel.refresh()`, so the kit drops rows, section words and groups itself (before, the page toggled classes the quiet look didn't know:
   empty section words showed, and the Show all button sat in the hidden header). MOOT also runs 30 ms after any change (works paused).
-  Show all = Quick › Panel › Show unused controls. Not done yet: Forces, Events, Network, Light tabs (same idea would apply).
+  Show all = Quick › Panel › Show unused controls (saved as 'emitters3-showall'; the old 'confluence-showall' is shared with v1 on the
+  same site and made everything show, which is probably how the owner saw Swarm under Flowing). Colours, notes and buttons hide with
+  their section's and group's controls (all tabs). Where = Inside it with Mode Flowing or Lines is set to Smoke (the engine ran it as
+  smoke anyway). Other tabs: the same hiding applies; their grouping is untouched (Events shows 74 rows by default: every event is always playable).
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

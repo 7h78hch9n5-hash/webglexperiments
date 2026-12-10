@@ -7719,12 +7719,14 @@ const Net = (() => {
     tabs.forEach((t) => t.groups.forEach((g) => {
       let run = [], runs = [run];
       g.rows.forEach((r) => { if (r.type === 'sub') { run = []; runs.push(run); } else run.push(r); });
-      runs.forEach((rs) => { const ks = []; rs.forEach((r) => { if (r.k) ks.push(r.k); else if (r.colors) r.colors.forEach((c) => ks.push(c.k)); });
+      const gk = g.rows.filter((r) => r.k).map((r) => r.k), live = (ks) => !ks.length || ks.some((k) => !WHY.map[k]);
+      runs.forEach((rs) => { const ks = rs.filter((r) => r.k).map((r) => r.k);
         rs.forEach((r) => {
           if (r.when) return;
           if (r.k) { const k = r.k; r.when = () => SHOWALL.on || !WHY.map[k]; }
-          else if (r.colors) { const cs = r.colors.map((c) => c.k); r.when = () => SHOWALL.on || !cs.every((k) => WHY.map[k]); }
-          else if (ks.length) r.when = () => SHOWALL.on || ks.some((k) => !WHY.map[k]);   // notes and buttons go with their section's controls
+          // colours, notes and buttons go with the controls around them: their section's, and their group's
+          else if (r.colors) { const cs = r.colors.map((c) => c.k); r.when = () => SHOWALL.on || (!cs.every((k) => WHY.map[k]) && live(ks) && live(gk)); }
+          else if (gk.length) r.when = () => SHOWALL.on || (live(ks) && live(gk));
         }); });
     }));
     return tabs;
@@ -8066,7 +8068,14 @@ const Net = (() => {
     };
   })();
   let mootAt = 0, mootQ = 0;
-  panel.on('change', () => { if (!mootQ) mootQ = setTimeout(() => { mootQ = 0; MOOT(); }, 30); });   // [controls pass] a changed Mode re-sorts the panel at once, also while paused
+  panel.on('change', (k) => {
+    /* [controls pass] inside a shape there is no surface to flow over or comb lines across: such particles drift as smoke
+       (the engine always treated them so). The Mode now says so, so the panel shows what is really running. */
+    for (let e = 1; e <= NE; e++) if (k === ek(e, 'ewhere') || k === ek(e, 'lmode')) {
+      const V = panel.values, m = V[ek(e, 'lmode')];
+      if (V[ek(e, 'ewhere')] === 'inside' && (m === 'flowing' || m === 'lines')) { panel.set(ek(e, 'lmode'), 'smoke'); panel.status('Inside a shape, particles drift as Smoke or Swarm'); }
+    }
+    if (!mootQ) mootQ = setTimeout(() => { mootQ = 0; MOOT(); }, 30); });   // [controls pass] a changed Mode re-sorts the panel at once, also while paused
   window.__moot = MOOT;
   { /* Show all: controls that can do nothing right now are hidden; this brings them back, greyed, with the reason on hover */
     const head = panel.element.querySelector('.ctl-head'), keys = head && head.querySelector('.ctl-keys');
@@ -8074,8 +8083,8 @@ const Net = (() => {
       const b = document.createElement('button'); b.className = 'ctl-icon ctl-showall'; b.title = 'Show all controls, including those that can do nothing right now';
       b.setAttribute('aria-label', 'Show all controls');
       b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-      let on = false; try { on = localStorage.getItem('confluence-showall') === '1'; } catch (e) {}
-      const set = (v) => { on = v; SHOWALL.on = v; panel.refresh(); panel.element.classList.toggle('show-all', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); try { localStorage.setItem('confluence-showall', on ? '1' : '0'); } catch (e) {} };
+      let on = false; try { on = localStorage.getItem('emitters3-showall') === '1'; } catch (e) {}
+      const set = (v) => { on = v; SHOWALL.on = v; panel.refresh(); panel.element.classList.toggle('show-all', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); try { localStorage.setItem('emitters3-showall', on ? '1' : '0'); } catch (e) {} };
       b.addEventListener('click', () => set(!on)); set(on);
       head.insertBefore(b, keys || null);
     }
