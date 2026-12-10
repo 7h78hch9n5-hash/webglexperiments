@@ -435,6 +435,9 @@ The README explains the project for humans; this file is the working context.
     setP writes back; picks are stored as 'o'+index); its file loader is gone, it listens to the kit's Sound tab (generated track and
     microphone kept as buttons in Listen). Eternal Recurrence: the owner asked to leave out the type/headline features, so the Type tab
     (the headline over the picture, P.hlOn pinned false) and the autopilot are gone; letter-shaped circles and the Text & image field stay.
+  - All seven (these six and Aperture) pass `chain: true, grid: true, chainQuiet: true` since 2026-12-10: the owner wants the FX panel
+    (Layers, Rhythm sequencer, Grid, glitch tabs) the same on every experiment. New experiments should always pass chain + grid.
+    Aperture still has its own Grid FX tab beside the shared Grid (its B key stays its own "Grid in").
   - Threshold and Corridor load three.js r128 from cdnjs.cloudflare.com (blocked in the sandbox: tests route it to a local copy).
   - Checked in the sandbox (Chrome, software rendering, desktop and phone size, v1 beside the working copy); not on a real GPU,
     not Safari, not with real music.

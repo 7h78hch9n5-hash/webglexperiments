@@ -274,6 +274,7 @@ const SLIDERS = [];
 TABS.forEach(t => t.groups.forEach(g => g.rows.forEach(r => { if (r.k && !r.type) SLIDERS.push(r); })));
 
 panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
   title: 'Ember blocks',
   storageKey: 'ember-blocks-panel',
   hotkey: 'h',

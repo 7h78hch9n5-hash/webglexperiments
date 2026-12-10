@@ -2134,6 +2134,7 @@ function randomise(){
 }
 const presetVals = o => { const out = {}; for (const k in o) out[k] = enc(k, o[k]); return out; };
 const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
   title:'Corridor', storageKey:'corridor-1', tempo:122, tabs:TABS, lfoTab:'motion',
   quiet:{ hero:['speed','width','height','edge','edgeHue','fov','glow','feedback','streakAngle','starAngle'], line:['streakAngle','starAngle'] },
   presets: Object.keys(PRESETS).map(name => ({name, values: presetVals(PRESETS[name])})),
