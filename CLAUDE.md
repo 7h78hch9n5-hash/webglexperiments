@@ -480,6 +480,31 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
 - **Deploys:** `actions/deploy-pages` sometimes fails with "No artifacts named github-pages" seconds after a successful upload (three times on
   2026-12-09). Re-running the same run fails again; `gh workflow run pages.yml --ref main` works.
 
+## Time Blocks: video with stopped blocks (`experiments/time-blocks/`, 2026-12-10, on branch `emitters-merge`)
+
+The owner's idea: a video plays; random squares/rectangles of it stop while the rest goes on; after a hold a block either runs fast
+for X frames until it has caught up (then it is gone) or plays on at normal speed and stays behind for good; a network joins the blocks.
+Name and slug are placeholders. v1 saved as built (not yet seen by the owner on a real video).
+
+- **Video = the kit's Sound file.** audio.js takes `video: true` from createPanel (VID): its player is a `<video>` (not in the page),
+  video files are accepted (drop, Load), `C.sound.el()` gives the element and `C.sound.pick()` opens the file picker. So the Sound tab's
+  scrub bar, volume, hits and IndexedDB keeping all work on the video; the bar's Sound switch = the video playing. Videos over 400 MB get
+  no waveform. Other pages are unchanged.
+- **Engine (WebGL2):** each new frame (requestVideoFrameCallback, else currentTime changing; 30 a second at most) is drawn into a ring of
+  the last N frames (array texture H; size from Video › Memory: Block sharpness 540/720/1080 short side, Remembers 2/4/8 s, capped at
+  900 MB, 280 MB on small devices; the note there says what it got). The live picture is the video texture at full size. A block
+  {x, y, w, h as shares of the video, state hold|catch|lag, f0, left, delay, step} draws a piece of one remembered frame; everything
+  counts in remembered frames (stepBlocks), so Pause stops it all. A new block stops what is showing at its middle (under a late block it
+  starts that late: delays pile up, up to the memory). A late block wholly covered by a new one is removed; over "At most", the oldest
+  late block catches up.
+- **When:** On their own (rate), On the beat (panel.beats()), Sound hits switches (read from `C.sound.hits()` counts, no Triggers rule
+  needed), bar Freeze (F) / Catch up (C) / Clear (X); events freeze, resume; reactions freeze, catchup, clear.
+- **Network + labels:** a 2D canvas (drawNet) uploaded as a texture and blended on top, so the kit's effect layers see it. K nearest
+  within reach; Straight / Right angles / Curved; lines erased under blocks; a new line draws itself in.
+- With no video a moving test card with a frame counter plays (also what the thumbnail shows).
+- **Not done / not checked:** MP4 render of a video (an offline render cannot step a `<video>`; it renders the test card), Safari, real
+  footage with sound, long or 4K files. Checked in the sandbox with the test card and a small made-up webm (Chrome, software GL).
+
 ## Testing
 
 - Use Playwright (`require('playwright')`) against `npm run serve` or `scripts/lib/server.js`:

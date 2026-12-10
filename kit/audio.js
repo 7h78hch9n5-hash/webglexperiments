@@ -56,6 +56,7 @@
   };
   const playing = () => !!S.off || !!(S.el && !S.el.paused && !S.el.ended);   // S.off: an offline pass (analyse) is listening
   let panel = null, P = null, isPaused = () => false;
+  let VID = false;                                       // a page that passes video: true: the file may be a video, played by a <video> the page draws (C.sound.el())
 
   function ensureCtx() {
     if (S.ctx) return S.ctx;
@@ -84,7 +85,7 @@
     S.name = file.name || 'Audio file';
     S.url = URL.createObjectURL(file);
     if (!S.el) {
-      S.el = new Audio(); S.el.loop = !HOST; S.el.crossOrigin = 'anonymous';
+      S.el = VID ? Object.assign(D.createElement('video'), { playsInline: true, preload: 'auto' }) : new Audio(); S.el.loop = !HOST; S.el.crossOrigin = 'anonymous';
       S.el.addEventListener('play', ui); S.el.addEventListener('pause', ui); S.el.addEventListener('ended', ui);
       S.el.addEventListener('playing', () => storeOn(true));
     }
@@ -95,6 +96,7 @@
   /* the scrub bar's waveform: the loudest point in each of 400 slices of the file */
   function wave(file) {
     const OC = W.OfflineAudioContext || W.webkitOfflineAudioContext; if (!OC || !file.arrayBuffer) return;
+    if (VID && file.size > 4e8) return;                  // a long video: no waveform (decoding all its sound at once would take too much memory)
     const name = S.name;
     file.arrayBuffer().then((ab) => new Promise((ok, no) => { const r = new OC(1, 1, 44100).decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); })).then((buf) => {
       if (S.name !== name) return;
@@ -147,7 +149,7 @@
   function toggle() { if (playing()) stop(); else play(); }
   function pick() {
     if (S.pick) S.pick.remove();
-    const i = S.pick = D.createElement('input'); i.type = 'file'; i.accept = 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.aif,.aiff,.webm';
+    const i = S.pick = D.createElement('input'); i.type = 'file'; i.accept = (VID ? 'video/*,.mp4,.mov,.m4v,.mkv,' : '') + 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.aif,.aiff,.webm';
     i.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
     D.body.appendChild(i);                               // kept in the page until a file comes (a lone input can be lost before it reports one)
     let done = false;
@@ -156,7 +158,7 @@
     i.click();
   }
   function take(f, start) {
-    if (!f || !/^audio\//.test(f.type || '') && !/\.(mp3|wav|ogg|m4a|aac|flac|aiff?|webm)$/i.test(f.name || '')) return false;
+    if (!f || !/^audio\//.test(f.type || '') && !/\.(mp3|wav|ogg|m4a|aac|flac|aiff?|webm)$/i.test(f.name || '') && !(VID && (/^video\//.test(f.type || '') || /\.(mp4|mov|m4v|mkv)$/i.test(f.name || '')))) return false;
     S.bad = ''; attach(f); store(f);
     if (start && !HOST) play();                         // [project] the song waits for the project's play
     return true;
@@ -563,9 +565,10 @@
     opt.events = (opt.events || []).concat(EVENTS);
     if (!HOST) opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'snd', label: 'Sound', group: 'Sound › Source', on: () => playing(), run: toggle }]);
     if (opt.isPaused) isPaused = opt.isPaused;
+    VID = !!opt.video;
     panel = create(opt);
     P = panel.values;
-    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop,
+    C.sound = { level: (b) => S.lv[b] || 0, playing: () => playing() || S.replay, get name() { return S.name; }, hits: () => Object.assign({}, S.count), strength: () => Object.assign({}, S.str), load: (f) => take(f, true), play, stop, pick, el: () => S.el,
       // [project] the project page: the song follows the timeline (t seconds; on: playing), Mute, the waveform for the timeline
       /* The song is the clock while it plays. A hitched frame (the timeline caps a frame at 0.1 s) used to leave the timeline
          behind, and the song was jumped back to it every few seconds: that was the choppy sound. Now the song is only moved

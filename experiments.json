@@ -1,5 +1,23 @@
 [
   {
+    "slug": "time-blocks",
+    "title": "Time Blocks",
+    "date": "2026-12-10",
+    "tags": [
+      "video",
+      "time",
+      "network"
+    ],
+    "description": "Drop a video: squares and rectangles of it stop while the rest plays on, then catch up fast or stay behind, joined by a network of lines.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-10",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "emitters",
     "title": "Confluence Emitters III",
     "date": "2026-12-09",

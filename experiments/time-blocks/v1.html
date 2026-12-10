@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time Blocks</title>
+<meta name="description" content="A video where squares and rectangles stop while the rest plays on, then catch up fast or stay behind, joined by a network of lines.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../../kit/confluence.js"></script>
+<script>
+/* Time Blocks
+   A video plays. Blocks of it stop (hold one frame) while the rest goes on; after the hold a block either runs fast
+   until it has caught up, or plays on at normal speed and stays behind for good. A network of lines joins the blocks.
+
+   How: every new video frame is copied into a ring of the last N frames (a WebGL2 array texture). The live picture is
+   the video itself; a block is a piece of one remembered frame: the held one, or the one `delay` frames ago. */
+
+// ---------------------------------------------------------------- controls
+const pct = v => Math.round(v * 100) + '%';
+const px = v => (v ? (v % 1 ? v.toFixed(1) : v) + ' px' : 'off');
+const sec = v => (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s');
+const sl = (k, label, min, max, step, value, format, tip) => ({ k, label, min, max, step, value, format, tip });
+const ch = (k, label, value, options, tip, extra) => Object.assign({ k, type: 'chips', label, value, options, tip }, extra || {});
+const sw = (k, label, value, tip) => ch(k, label, value, [['off', 'Off'], ['on', 'On']], tip);
+
+const TABS = [
+  { id: 'video', name: 'Video', groups: [
+    { name: 'Source', open: true, rows: [
+      { type: 'note', text: 'Drop a video anywhere on the page, or Load video. It plays from the Sound tab (scrub bar, volume), and its sound makes the hits.' },
+      { type: 'buttons', buttons: [{ label: 'Load video', onClick: () => Confluence.sound && Confluence.sound.pick && Confluence.sound.pick() }] },
+      ch('fit', 'Fits', 'fill', [['fill', 'Fill'], ['fit', 'Whole picture']], 'Fill covers the window and crops what does not fit. Whole picture shows all of it, with black at the sides.', { seg: true }),
+    ] },
+    { name: 'Memory', rows: [
+      { type: 'note', text: 'Memory: waiting for the first frame.' },
+      ch('hq', 'Block sharpness', 720, [[540, '540p'], [720, '720p'], [1080, '1080p']], 'How sharp the remembered frames are. The live picture is always full quality; sharper blocks take more memory.', { steps: false }),
+      ch('hs', 'Remembers', 4, [[2, '2 s'], [4, '4 s'], [8, '8 s']], 'How far back a block can be. A hold, and the delay of a block that stays behind, can never be longer than this.', { steps: false }),
+    ] },
+  ] },
+  { id: 'blocks', name: 'Blocks', groups: [
+    { name: 'Placement', open: true, rows: [
+      ch('place', 'Placed', 'free', [['free', 'Free'], ['grid', 'On a grid']], 'Free: anywhere, any size, overlapping. On a grid: blocks snap to an unseen grid, so their edges line up.', { seg: true }),
+      sl('cols', 'Grid columns', 2, 40, 1, 12, v => Math.round(v) + ''),
+      ch('shape', 'Shape', 'both', [['square', 'Squares'], ['rect', 'Rectangles'], ['both', 'Both']]),
+      sl('smin', 'Smallest', 0.02, 1, 0.01, 0.08, pct, 'Of the picture’s short side.'),
+      sl('smax', 'Largest', 0.02, 1, 0.01, 0.35, pct, 'Of the picture’s short side.'),
+      sl('stretch', 'Stretch', 1, 6, 0.1, 2.5, v => v.toFixed(1) + '×', 'How long a rectangle can be for its width (or the other way round).'),
+      sl('maxn', 'At most', 1, 120, 1, 40, v => Math.round(v) + ' blocks', 'When there are more, the oldest block that stayed behind catches up and goes.'),
+    ] },
+    { name: 'Look', rows: [
+      sl('ow', 'Outline', 0, 8, 0.5, 1, px),
+      ch('oshow', 'Outline shows', 'held', [['held', 'While held'], ['always', 'Always']]),
+      sl('oop', 'Outline strength', 0, 1, 0.01, 0.9, pct),
+      { type: 'color', colors: [{ k: 'ocol', label: 'Outline', value: '#ffffff' }] },
+      sl('flash', 'Flash', 0, 1, 0.01, 0.25, v => (v ? pct(v) : 'off'), 'A block lights up for a moment as it stops.'),
+    ] },
+  ] },
+  { id: 'timing', name: 'Timing', groups: [
+    { name: 'When', open: true, rows: [
+      sl('rate', 'On their own', 0, 12, 0.05, 1.2, v => (v ? v.toFixed(2) + ' /s' : 'off'), 'Blocks that stop by themselves, this many each second, at random moments.'),
+      ch('beat', 'On the beat', 'off', [['off', 'Off'], ['bar', 'Bar'], ['beat', 'Beat'], ['half', '½ beat'], ['quarter', '¼ beat']], 'Blocks land on the tempo.', { steps: false }),
+      sl('bchance', 'Beat chance', 0, 1, 0.01, 1, pct, 'How many of those beats really make blocks.'),
+      { type: 'sub', text: 'Sound hits' },
+      sw('hkick', 'Bass hit', 'off'), sw('hsnare', 'Snare hit', 'off'), sw('hhat', 'Hi-hat', 'off'),
+      { type: 'sub', text: 'Each time' },
+      sl('per', 'Blocks each time', 1, 12, 1, 1, v => Math.round(v) + ''),
+    ] },
+    { name: 'Hold', rows: [
+      sl('hold', 'Hold', 0.05, 8, 0.01, 0.8, sec, 'How long a block stays stopped. Never longer than Video › Memory › Remembers.'),
+      sl('holdvar', 'Hold variety', 0, 1, 0.01, 0.5, pct, 'At 0 every hold is the same length.'),
+    ] },
+    { name: 'Resume', rows: [
+      ch('resume', 'Then it', 'mixed', [['catch', 'Catches up'], ['lag', 'Stays behind'], ['mixed', 'Either']], 'Catches up: the block runs fast until it shows the same as the rest, then it is gone. Stays behind: it plays on at normal speed, late, until other blocks cover it.', { seg: true }),
+      sl('lagshare', 'Share staying behind', 0, 1, 0.01, 0.5, pct),
+      sl('catchf', 'Catch up over', 2, 120, 1, 18, v => Math.round(v) + ' frames', 'How many frames the fast run takes.'),
+    ] },
+  ] },
+  { id: 'network', name: 'Network', groups: [
+    { name: 'Lines', open: true, rows: [
+      sl('net', 'Links per block', 0, 6, 1, 2, v => (v ? Math.round(v) + '' : 'off'), 'Each block is joined to this many of its nearest neighbours.'),
+      ch('njoin', 'Joins', 'all', [['all', 'All blocks'], ['held', 'Held only']]),
+      sl('reach', 'Reach', 0.05, 1.5, 0.01, 0.6, pct, 'How far apart two blocks can be and still be joined, of the picture’s short side.'),
+      ch('nstyle', 'Lines run', 'elbow', [['straight', 'Straight'], ['elbow', 'Right angles'], ['curve', 'Curved']], null, { seg: true }),
+      sl('nw', 'Line width', 0.5, 6, 0.5, 1, px),
+      sl('nop', 'Line strength', 0, 1, 0.01, 0.85, pct),
+      { type: 'color', colors: [{ k: 'ncol', label: 'Lines', value: '#ffffff' }] },
+      ch('nends', 'Ends', 'dots', [['none', 'None'], ['dots', 'Dots'], ['squares', 'Squares']]),
+      sl('nsize', 'End size', 1, 14, 0.5, 4, px),
+    ] },
+    { name: 'Labels', rows: [
+      ch('nlab', 'Labels', 'delay', [['none', 'None'], ['delay', 'How late'], ['frame', 'Frame number']], 'A small label on every block: how far behind the video it is, or which frame it shows.'),
+      sl('ntxt', 'Label size', 7, 24, 1, 10, px),
+    ] },
+  ] },
+];
+
+const PRESETS = [
+  { name: 'Default', values: {} },
+  { name: 'Stutter', desc: 'Short stops on the quarter beat that snap back quickly.', values: { rate: 0, beat: 'quarter', bchance: 0.7, per: 2, hold: 0.25, holdvar: 0.3, resume: 'catch', catchf: 6, smin: 0.1, smax: 0.5, net: 0, nlab: 'none', flash: 0.4 } },
+  { name: 'Memory wall', desc: 'A grid of blocks that stay behind, each at its own delay.', values: { place: 'grid', cols: 10, shape: 'square', smin: 0.1, smax: 0.3, rate: 3, hold: 1.2, holdvar: 0.8, resume: 'lag', maxn: 90, ow: 0, net: 0, nlab: 'delay', flash: 0 } },
+  { name: 'Wires', desc: 'Few blocks, many lines.', values: { rate: 0.8, hold: 1.5, resume: 'mixed', smin: 0.06, smax: 0.2, net: 4, reach: 1.1, nstyle: 'elbow', nends: 'squares', maxn: 24, ow: 1.5, oshow: 'always' } },
+  { name: 'Slow windows', desc: 'Large rectangles held for a long time, then a slow run back.', values: { shape: 'rect', smin: 0.3, smax: 0.8, stretch: 3, rate: 0.35, hold: 2.5, holdvar: 0.3, resume: 'catch', catchf: 60, net: 1, nstyle: 'curve', maxn: 8 } },
+];
+
+// ---------------------------------------------------------------- actions
+let paused = false;
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+function freezeNow(a, s) { want += Math.round(V.per); }
+function catchAll() { blocks.forEach(b => { if (b.state === 'hold') release(b, 'catch'); else if (b.state === 'lag') toCatch(b); }); }
+function clearAll() { blocks.length = 0; }
+
+const panel = Confluence.createPanel({
+  grid: true, chain: true, chainQuiet: true,   // the kit's effect layers, all off until switched on
+  video: true,                                  // the Sound tab takes a video, and plays it in a <video> this page draws
+  quiet: { hero: ['hold', 'rate', 'catchf'], tint: gid => ({ video: '#a3d2e3', blocks: '#c9b8e8', timing: '#f0b3a6', network: '#e6d3a8' })[gid.split('/')[0]] || null },
+  title: 'Time Blocks', storageKey: 'time-blocks-1', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'timing',
+  keep: ['hq', 'hs', 'fit'],
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, f: { label: 'Freeze', run: freezeNow }, c: { label: 'Catch up', run: catchAll }, x: { label: 'Clear', run: clearAll } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+        { label: 'Freeze', run: freezeNow, key: 'F', group: 'Timing › When' }, { label: 'Catch up', run: catchAll, key: 'C', group: 'Timing › Resume' }, { label: 'Clear', run: clearAll, key: 'X' }],
+  events: [['freeze', 'A block stops'], ['resume', 'A block resumes']],
+  reactions: [['freeze', 'Freeze blocks', freezeNow], ['catchup', 'All catch up', catchAll], ['clear', 'Clear blocks', clearAll]],
+  isPaused: () => paused,
+});
+const V = panel.values;
+const memNote = [...panel.element.querySelectorAll('.ctl-note')].find(e => e.textContent.startsWith('Memory:'));
+
+// ---------------------------------------------------------------- WebGL
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+const VS = `#version 300 es
+in vec2 a; uniform vec4 uR, uUV; out vec2 v, q;
+void main() { q = a; v = uUV.xy + a * uUV.zw; gl_Position = vec4(uR.xy + a * uR.zw, 0., 1.); }`;
+const FS_COPY = `#version 300 es
+precision highp float; uniform sampler2D uT; in vec2 v; out vec4 o;
+void main() { o = texture(uT, v); }`;
+const FS_BLOCK = `#version 300 es
+precision highp float; precision highp sampler2DArray;
+uniform sampler2DArray uH; uniform float uL, uOW, uFlash; uniform vec2 uSize; uniform vec4 uOC;
+in vec2 v, q; out vec4 o;
+void main() {
+  vec3 c = texture(uH, vec3(v, uL)).rgb;
+  float d = min(min(q.x, 1. - q.x) * uSize.x, min(q.y, 1. - q.y) * uSize.y);     // pixels to the nearest edge
+  float e = uOW > 0. ? clamp(uOW - d + .5, 0., 1.) * uOC.a : 0.;
+  o = vec4(mix(c, uOC.rgb, e) + uFlash, 1.);
+}`;
+function program(fs) {
+  const p = gl.createProgram();
+  [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]].forEach(([t, src]) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); });
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+  const U = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const nm = gl.getActiveUniform(p, i).name; U[nm] = gl.getUniformLocation(p, nm); }
+  return { p, U };
+}
+let PC, PB, quad, srcTex, netTex, hist = null, fbo;
+if (gl) {
+  PC = program(FS_COPY); PB = program(FS_BLOCK);
+  quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const tex2 = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  srcTex = tex2(); netTex = tex2(); fbo = gl.createFramebuffer();
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+}
+let dpr = 1;
+function resize() { dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.max(2, Math.round(innerWidth * dpr)); canvas.height = Math.max(2, Math.round(innerHeight * dpr)); }
+addEventListener('resize', resize); resize();
+
+// ---------------------------------------------------------------- the picture's source: the video, or a moving test card until there is one
+const demo = document.createElement('canvas'); demo.width = 1280; demo.height = 720;
+const dctx = demo.getContext('2d');
+function drawDemo(t) {
+  const g = dctx, W = demo.width, H = demo.height;
+  const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#10131c'); bg.addColorStop(1, '#2a1a2e'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.save(); g.globalAlpha = 0.16; g.fillStyle = '#9fc4ff';
+  for (let i = -8; i < 24; i++) { const x = ((i * 90 + t * 120) % (W + 720)) - 360; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 40, 0); g.lineTo(x + 40 - 360, H); g.lineTo(x - 360, H); g.fill(); }
+  g.restore();
+  const cols = ['#ff7a59', '#ffd166', '#7fd8be', '#8ab4ff', '#d6a2ff'];
+  for (let i = 0; i < 5; i++) {
+    const a = t * (0.5 + i * 0.17) + i * 1.3, x = W / 2 + Math.cos(a) * (W * 0.36 - i * 30), y = H / 2 + Math.sin(a * 1.31 + i) * (H * 0.34);
+    g.fillStyle = cols[i]; g.beginPath(); g.arc(x, y, 34 + i * 9, 0, 7); g.fill();
+  }
+  g.fillStyle = '#fff'; g.fillRect(((t * 0.25) % 1) * W - 3, 0, 6, H);
+  const f = Math.floor(t * 30), two = n => String(n).padStart(2, '0');
+  g.font = '700 150px ui-monospace, SFMono-Regular, Menlo, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillText(two(Math.floor(f / 1800) % 60) + ':' + two(Math.floor(f / 30) % 60) + ':' + two(f % 30), W / 2 + 4, H / 2 + 4);
+  g.fillStyle = '#fff'; g.fillText(two(Math.floor(f / 1800) % 60) + ':' + two(Math.floor(f / 30) % 60) + ':' + two(f % 30), W / 2, H / 2);
+  g.font = '500 26px system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,.7)'; g.fillText('Drop a video on the page', W / 2, H - 60);
+}
+let vfNew = false, vfEl = null, lastCT = -1, demoT = 0, demoAcc = 1;
+function videoEl() { const e = Confluence.sound && Confluence.sound.el && Confluence.sound.el(); return e && e.videoWidth > 0 && e.readyState >= 2 ? e : null; }
+function watch(el) {                                   // a callback each time the video shows a new frame, where the browser has one
+  if (vfEl === el) return; vfEl = el; vfNew = true;
+  if (el && el.requestVideoFrameCallback) { const cb = () => { vfNew = true; if (vfEl === el) el.requestVideoFrameCallback(cb); }; el.requestVideoFrameCallback(cb); }
+}
+
+// ---------------------------------------------------------------- the remembered frames
+const H = { tex: null, w: 0, h: 0, n: 0, head: 0, key: '', vw: 0, vh: 0, rate: 30, last: 0 };
+function allocHistory(vw, vh) {
+  const q = +V.hq, s = Math.min(1, q / Math.min(vw, vh));
+  const w = Math.max(2, Math.round(vw * s / 2) * 2), h = Math.max(2, Math.round(vh * s / 2) * 2);
+  const small = Math.min(screen.width, screen.height) < 700 || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  const budget = (small ? 280 : 900) * 1048576;
+  const n = Math.max(8, Math.min(Math.round(+V.hs * 30), Math.floor(budget / (w * h * 4)), gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS)));
+  if (H.tex) gl.deleteTexture(H.tex);
+  H.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, w, h, n);
+  [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v));
+  Object.assign(H, { w, h, n, head: 0, vw, vh });
+  blocks.length = 0;
+  if (memNote) memNote.textContent = 'Memory: the last ' + (n / 30).toFixed(1) + ' s at ' + w + ' × ' + h + ' (about ' + Math.round(w * h * 4 * n / 1048576) + ' MB of graphics memory).' + (n < Math.round(+V.hs * 30) ? ' Shortened to fit: choose a lower Block sharpness for longer.' : '');
+}
+function capture(src, now) {
+  gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+  if (now - H.last < 1 / 32) return false;              // remembered at 30 a second at most (the live picture still shows every frame)
+  if (now - H.last < 0.2) H.rate += (1 / (now - H.last) - H.rate) * 0.05;
+  H.last = now;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, H.tex, 0, H.head % H.n);
+  gl.viewport(0, 0, H.w, H.h); gl.disable(gl.BLEND);
+  gl.useProgram(PC.p); gl.uniform4f(PC.U.uR, -1, -1, 2, 2); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1); gl.uniform1i(PC.U.uT, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  H.head++;
+  return true;
+}
+
+// ---------------------------------------------------------------- blocks
+/* a block: x, y, w, h as shares of the video (from its top left); state hold | catch | lag;
+   f0 the held frame's number; left: frames of hold to go; delay: frames behind (after the hold); step: frames won back each frame */
+const blocks = [];
+let want = 0, uid = 0;
+const newest = () => H.head - 1, oldest = () => Math.max(0, H.head - H.n + 2);
+const delayOf = b => (b.state === 'hold' ? newest() - b.f0 : b.delay);
+function release(b, mode) {
+  b.delay = Math.min(newest() - b.f0, H.n - 3);
+  if ((mode || b.then) === 'lag') b.state = 'lag'; else toCatch(b);
+  fired.resume = true;
+}
+function toCatch(b) { b.state = 'catch'; b.step = Math.max(b.delay, 1) / Math.max(2, Math.round(V.catchf)); }
+function stepBlocks() {                                // once for every remembered frame
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i];
+    if (b.state === 'hold') { b.left--; if (b.left <= 0 || b.f0 <= oldest()) release(b); }
+    else if (b.state === 'catch') { b.delay -= b.step; if (b.delay < 0.5) blocks.splice(i, 1); }
+    else if (b.delay > H.n - 3) b.delay = H.n - 3;
+  }
+}
+function visible() {                                   // the part of the video on show: [x0, y0, x1, y1] as shares of it
+  const r = picRect();
+  return [Math.max(0, -r.x / r.w), Math.max(0, -r.y / r.h), Math.min(1, (r.cw - r.x) / r.w), Math.min(1, (canvas.height - r.y) / r.h)];
+}
+function spawn() {
+  if (H.head < 2) return;
+  const vis = visible(), vw = H.vw, vh = H.vh, vx = (vis[2] - vis[0]) * vw, vy = (vis[3] - vis[1]) * vh, short = Math.min(vx, vy);
+  if (!(short > 4)) return;
+  const lo = Math.min(V.smin, V.smax), hi = Math.max(V.smin, V.smax);
+  let s = (lo + (hi - lo) * Math.pow(Math.random(), 1.5)) * short, w = s, h = s;
+  const rectangle = V.shape === 'rect' || (V.shape === 'both' && Math.random() < 0.5);
+  if (rectangle) { const r = Math.sqrt(1 + Math.random() * (V.stretch - 1)); if (Math.random() < 0.5) { w = s * r; h = s / r; } else { w = s / r; h = s * r; } }
+  let x, y;
+  if (V.place === 'grid') {
+    const cw = vw / Math.round(V.cols), chh = vh / Math.max(1, Math.round(vh / cw));
+    w = Math.max(1, Math.round(w / cw)) * cw; h = Math.max(1, Math.round(h / chh)) * chh;
+    w = Math.min(w, Math.max(cw, Math.floor(vx / cw) * cw)); h = Math.min(h, Math.max(chh, Math.floor(vy / chh) * chh));
+    const x0 = Math.ceil(vis[0] * vw / cw - 1e-6), x1 = Math.floor((vis[2] * vw - w) / cw + 1e-6), y0 = Math.ceil(vis[1] * vh / chh - 1e-6), y1 = Math.floor((vis[3] * vh - h) / chh + 1e-6);
+    x = (x0 + Math.floor(Math.random() * (Math.max(x0, x1) - x0 + 1))) * cw; y = (y0 + Math.floor(Math.random() * (Math.max(y0, y1) - y0 + 1))) * chh;
+  } else {
+    w = Math.min(w, vx); h = Math.min(h, vy);
+    x = vis[0] * vw + Math.random() * (vx - w); y = vis[1] * vh + Math.random() * (vy - h);
+  }
+  const b = { id: ++uid, x: x / vw, y: y / vh, w: w / vw, h: h / vh, state: 'hold', born: clock, delay: 0, step: 0 };
+  /* it stops what is showing there: under a block that is behind, the new one starts that far behind too */
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  let under = 0;
+  for (let i = blocks.length - 1; i >= 0; i--) { const o = blocks[i]; if (cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h) { under = delayOf(o); break; } }
+  b.f0 = Math.max(oldest() + 1, newest() - Math.round(under));
+  const hold = V.hold * (1 - V.holdvar * Math.random());
+  b.left = Math.max(1, Math.round(hold * H.rate));
+  b.then = V.resume === 'mixed' ? (Math.random() < V.lagshare ? 'lag' : 'catch') : V.resume;
+  /* a block that stayed behind and is now wholly covered is gone */
+  for (let i = blocks.length - 1; i >= 0; i--) { const o = blocks[i]; if (o.state === 'lag' && o.x >= b.x - 1e-6 && o.y >= b.y - 1e-6 && o.x + o.w <= b.x + b.w + 1e-6 && o.y + o.h <= b.y + b.h + 1e-6) blocks.splice(i, 1); }
+  blocks.push(b);
+  const cap = Math.round(V.maxn);
+  if (blocks.length > cap) { const o = blocks.find(k => k.state === 'lag'); if (o) toCatch(o); else if (blocks.length > cap * 1.5 + 4) blocks.shift(); }
+  fired.freeze = true;
+}
+
+// ---------------------------------------------------------------- where the picture sits
+function picRect() {                                   // in canvas pixels, from the top left
+  const cw = canvas.width - panel.inset() * dpr, chh = canvas.height, vw = H.vw || 16, vh = H.vh || 9;
+  const s = V.fit === 'fit' ? Math.min(cw / vw, chh / vh) : Math.max(cw / vw, chh / vh);
+  const w = vw * s, h = vh * s;
+  return { x: (cw - w) / 2, y: (chh - h) / 2, w, h, cw };
+}
+const hexRGB = h => { const n = parseInt(String(h).replace('#', ''), 16) || 0; return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+
+// ---------------------------------------------------------------- the network and labels (a 2D canvas laid over the picture)
+const net = document.createElement('canvas'), nctx = net.getContext('2d');
+function exitPoint(r, tx, ty) {                        // where the line from r's middle toward (tx, ty) leaves r
+  const dx = tx - r.cx, dy = ty - r.cy; if (!dx && !dy) return [r.cx, r.cy];
+  const k = Math.min(dx ? (r.w / 2) / Math.abs(dx) : Infinity, dy ? (r.h / 2) / Math.abs(dy) : Infinity);
+  return [r.cx + dx * Math.min(1, k), r.cy + dy * Math.min(1, k)];
+}
+function drawNet(R) {
+  const g = nctx, K = Math.round(V.net), lab = V.nlab;
+  if (net.width !== canvas.width || net.height !== canvas.height) { net.width = canvas.width; net.height = canvas.height; }
+  g.clearRect(0, 0, net.width, net.height);
+  const rs = blocks.map(b => { const x = R.x + b.x * R.w, y = R.y + b.y * R.h, w = b.w * R.w, h = b.h * R.h; return { b, x, y, w, h, cx: x + w / 2, cy: y + h / 2 }; });
+  if (!rs.length) return false;
+  g.save(); g.beginPath(); g.rect(Math.max(0, R.x), Math.max(0, R.y), Math.min(R.cw, R.w), Math.min(net.height, R.h)); g.clip();
+  const col = V.ncol, marks = [];
+  if (K > 0) {
+    const ns = V.njoin === 'held' ? rs.filter(r => r.b.state === 'hold') : rs;
+    const reach = V.reach * Math.min(R.w, R.h, R.cw / 1, net.height), seen = new Set();
+    g.strokeStyle = col; g.lineWidth = V.nw * dpr; g.lineJoin = 'round'; g.globalAlpha = V.nop;
+    ns.forEach((a) => {
+      ns.map(o => [Math.hypot(o.cx - a.cx, o.cy - a.cy), o]).filter(e => e[1] !== a && e[0] <= reach).sort((p, q2) => p[0] - q2[0]).slice(0, K).forEach(([d, o]) => {
+        const key = a.b.id < o.b.id ? a.b.id + '-' + o.b.id : o.b.id + '-' + a.b.id; if (seen.has(key)) return; seen.add(key);
+        const grow = Math.min(1, (clock - Math.max(a.b.born, o.b.born)) / 0.3);   // a new line draws itself in
+        let p0, p1, len; g.beginPath();
+        if (V.nstyle === 'straight') {
+          p0 = exitPoint(a, o.cx, o.cy); p1 = exitPoint(o, a.cx, a.cy); g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]); len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+        } else {
+          const side = Math.abs(o.cx - a.cx) - (a.w + o.w) / 2 >= Math.abs(o.cy - a.cy) - (a.h + o.h) / 2;   // leave by the sides, or by top and bottom
+          if (side) { const sg = o.cx > a.cx ? 1 : -1; p0 = [a.cx + sg * a.w / 2, a.cy]; p1 = [o.cx - sg * o.w / 2, o.cy]; }
+          else { const sg = o.cy > a.cy ? 1 : -1; p0 = [a.cx, a.cy + sg * a.h / 2]; p1 = [o.cx, o.cy - sg * o.h / 2]; }
+          const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+          g.moveTo(p0[0], p0[1]);
+          if (V.nstyle === 'elbow') { if (side) { g.lineTo(mx, p0[1]); g.lineTo(mx, p1[1]); } else { g.lineTo(p0[0], my); g.lineTo(p1[0], my); } g.lineTo(p1[0], p1[1]); }
+          else if (side) g.bezierCurveTo(mx, p0[1], mx, p1[1], p1[0], p1[1]); else g.bezierCurveTo(p0[0], my, p1[0], my, p1[0], p1[1]);
+          len = Math.abs(p1[0] - p0[0]) + Math.abs(p1[1] - p0[1]);
+        }
+        g.setLineDash(grow < 1 ? [len * grow, 1e5] : []); g.stroke();
+        [p0, grow >= 1 ? p1 : null].forEach(m => { if (m && !rs.some(r => m[0] > r.x + 1 && m[0] < r.x + r.w - 1 && m[1] > r.y + 1 && m[1] < r.y + r.h - 1)) marks.push(m); });   // no end marks under another block
+      });
+    });
+    g.setLineDash([]);
+    /* lines pass behind the blocks */
+    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1; rs.forEach(r => g.fillRect(r.x, r.y, r.w, r.h)); g.globalCompositeOperation = 'source-over';
+    if (V.nends !== 'none') { g.fillStyle = col; g.globalAlpha = Math.min(1, V.nop * 1.2); const s = V.nsize * dpr; marks.forEach(p => { if (V.nends === 'dots') { g.beginPath(); g.arc(p[0], p[1], s / 2, 0, 7); g.fill(); } else g.fillRect(p[0] - s / 2, p[1] - s / 2, s, s); }); }
+  }
+  if (lab !== 'none') {
+    const fs = V.ntxt * dpr; g.font = '500 ' + fs + 'px ui-monospace, SFMono-Regular, Menlo, monospace'; g.textBaseline = 'top'; g.textAlign = 'left'; g.globalAlpha = 1;
+    rs.forEach(r => {
+      const d = delayOf(r.b), t = lab === 'delay' ? (r.b.state === 'hold' ? 'HOLD ' : '') + '-' + (d / H.rate).toFixed(2) + ' s' : 'F ' + String(Math.max(0, Math.round(newest() - d))).padStart(5, '0');
+      if (r.w < fs * 3) return;
+      const tw = g.measureText(t).width + fs * 0.6;
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(r.x, r.y, tw, fs * 1.5); g.fillStyle = col; g.fillText(t, r.x + fs * 0.3, r.y + fs * 0.28);
+    });
+  }
+  g.restore();
+  return true;
+}
+
+// ---------------------------------------------------------------- loop
+let last = performance.now(), clock = 0, fps = 60, rateAcc = 0, beatAt = null, hitsWere = null, histKey = '';
+const fired = { freeze: false, resume: false };
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
+  panel.tick(dt);
+  if (!gl) { panel.status('This browser has no WebGL 2'); return; }
+  if (!paused) clock += dt;
+
+  /* the source, and a new frame of it */
+  const vid = videoEl(); let src = vid, fresh = false;
+  if (vid) { watch(vid); if (vid.requestVideoFrameCallback) { fresh = vfNew; vfNew = false; } else { fresh = vid.currentTime !== lastCT; lastCT = vid.currentTime; } }
+  else { watch(null); src = demo; if (!paused) { demoT += dt; demoAcc += dt * 30; } if (demoAcc >= 1) { demoAcc = Math.min(demoAcc - 1, 1); drawDemo(demoT); fresh = true; } }
+  const sw2 = vid ? vid.videoWidth : demo.width, sh2 = vid ? vid.videoHeight : demo.height;
+  const key = sw2 + 'x' + sh2 + ':' + V.hq + ':' + V.hs + ':' + (vid ? 'v' : 'd');
+  if (key !== histKey) { histKey = key; allocHistory(sw2, sh2); fresh = true; }
+  gl.activeTexture(gl.TEXTURE0);
+  if (fresh && !paused && capture(src, now / 1000)) stepBlocks();
+
+  /* new blocks: on their own, on the beat, on sound hits, from the bar */
+  if (!paused) {
+    rateAcc += V.rate * dt; while (rateAcc >= 1) { rateAcc -= 1; want += Math.round(V.per); }
+    if (V.beat !== 'off') { const div = { bar: 4, beat: 1, half: 0.5, quarter: 0.25 }[V.beat], n = Math.floor(panel.beats() / div); if (beatAt !== null && n !== beatAt && Math.random() < V.bchance) want += Math.round(V.per); beatAt = n; } else beatAt = null;
+    const hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
+    if (hitsWere) [['kick', 'hkick'], ['snare', 'hsnare'], ['hat', 'hhat']].forEach(([h, k]) => { if (V[k] === 'on' && (hs[h] || 0) > (hitsWere[h] || 0)) want += Math.round(V.per); });
+    hitsWere = hs;
+    want = Math.min(want, 24); while (want > 0) { want--; spawn(); }
+  } else want = 0;
+
+  /* draw: the live picture, the blocks over it in the order they came, the network on top */
+  const R = picRect(), CW = canvas.width, CH = canvas.height;
+  const clip = (x, y, w, h) => [x / CW * 2 - 1, 1 - (y + h) / CH * 2, w / CW * 2, h / CH * 2];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, CW, CH); gl.disable(gl.BLEND);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.max(0, Math.round(R.x)), 0, Math.round(Math.min(R.cw, R.w)), CH);   // nothing under the panel's side
+  gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, srcTex); gl.uniform1i(PC.U.uT, 0);
+  gl.uniform4f(PC.U.uR, ...clip(R.x, R.y, R.w, R.h)); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (blocks.length && H.head > 0) {
+    gl.useProgram(PB.p); gl.bindTexture(gl.TEXTURE_2D_ARRAY, H.tex); gl.uniform1i(PB.U.uH, 0);
+    const oc = hexRGB(V.ocol);
+    for (const b of blocks) {
+      const fi = Math.max(oldest(), Math.min(newest(), b.state === 'hold' ? b.f0 : newest() - Math.round(b.delay)));
+      const w = b.w * R.w, h = b.h * R.h;
+      gl.uniform4f(PB.U.uR, ...clip(R.x + b.x * R.w, R.y + b.y * R.h, w, h)); gl.uniform4f(PB.U.uUV, b.x, 1 - b.y - b.h, b.w, b.h);
+      gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h);
+      gl.uniform1f(PB.U.uOW, V.oshow === 'always' || b.state === 'hold' ? V.ow * dpr : 0); gl.uniform4f(PB.U.uOC, oc[0], oc[1], oc[2], V.oop);
+      gl.uniform1f(PB.U.uFlash, V.flash * Math.max(0, 1 - (clock - b.born) / 0.18));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  }
+  gl.disable(gl.SCISSOR_TEST);
+  if ((Math.round(V.net) > 0 || V.nlab !== 'none') && drawNet(R)) {
+    gl.useProgram(PC.p); gl.bindTexture(gl.TEXTURE_2D, netTex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, net);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform4f(PC.U.uR, -1, -1, 2, 2); gl.uniform4f(PC.U.uUV, 0, 0, 1, 1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.BLEND);
+  }
+
+  if (fired.freeze) { fired.freeze = false; panel.trigger('freeze'); }
+  if (fired.resume) { fired.resume = false; panel.trigger('resume'); }
+  panel.status(paused ? 'Paused' : Math.round(fps) + ' fps · ' + blocks.length + ' blocks');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__tb = { blocks, H };                            // for tests
+</script>
+</body>
+</html>
