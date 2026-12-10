@@ -74,7 +74,7 @@ const TABS = [
       sl('lby', 'Follows how late', 0, 1, 0.01, 0, offPct, 'At 100% a block that is only just behind looks almost normal, and one two seconds behind gets the full look.'),
       { type: 'color', colors: [{ k: 'ltint', label: 'Tint', value: '#ff8a5c' }] },
       sl('lzoom', 'Zoom', 1, 3, 0.01, 1, v => v.toFixed(2) + '×', 'Blocks show their piece of the picture a little closer.'),
-      sw('lmirror', 'Mirrored', 'off'),
+      sl('lmir', 'Mirrored', 0, 1, 0.01, 0, offPct, 'This share of the blocks show their piece of the picture flipped left to right.'),
     ] },
   ] },
   { id: 'timing', name: 'Timing', groups: [
@@ -167,7 +167,12 @@ const panel = Confluence.createPanel({
   grid: true, chain: true, chainQuiet: true,   // the kit's effect layers, all off until switched on
   video: true,                                  // the Sound tab takes a video, and plays it in a <video> this page draws
   quiet: { hero: ['hold', 'rate', 'catchf'], tint: gid => ({ video: '#a3d2e3', blocks: '#c9b8e8', timing: '#f0b3a6', network: '#e6d3a8' })[gid.split('/')[0]] || null },
-  title: 'Time Blocks', storageKey: 'time-blocks-2', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'timing',
+  title: 'Time Blocks', storageKey: 'time-blocks-1',
+  migrate: v => {                               // settings and presets saved by the first build
+    if ('resume' in v) { const r = v.resume, ls = 'lagshare' in v ? +v.lagshare : 0.5; Object.assign(v, { wrev: 0, wloop: 0, wstut: 0, wcatch: r === 'lag' ? 0 : r === 'mixed' ? 1 - ls : 1, wlag: r === 'catch' ? 0 : r === 'mixed' ? ls : 1 }); delete v.resume; delete v.lagshare; }
+    if ('lmirror' in v) { v.lmir = v.lmirror === 'on' ? 1 : 0; delete v.lmirror; }
+    return v;
+  }, tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'timing',
   keep: ['hq', 'hs', 'fit', 'draw'],
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, f: { label: 'Freeze', run: freezeNow }, c: { label: 'Catch up', run: catchAll }, x: { label: 'Clear', run: clearAll } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
@@ -383,9 +388,25 @@ function makeRect(at) {                                // a new block's place, i
     const cw = vw / Math.round(V.cols), chh = vh / Math.max(1, Math.round(vh / cw));
     w = Math.max(1, Math.round(w / cw)) * cw; h = Math.max(1, Math.round(h / chh)) * chh;
     w = Math.min(w, Math.max(cw, Math.floor(vx / cw) * cw)); h = Math.min(h, Math.max(chh, Math.floor(vy / chh) * chh));
-    const x0 = Math.ceil(vis[0] * vw / cw - 1e-6), x1 = Math.max(x0, Math.floor((vis[2] * vw - w) / cw + 1e-6)), y0 = Math.ceil(vis[1] * vh / chh - 1e-6), y1 = Math.max(y0, Math.floor((vis[3] * vh - h) / chh + 1e-6));
-    x = (at ? Math.max(x0, Math.min(x1, Math.round((at[0] * vw - w / 2) / cw))) : x0 + Math.floor(Math.random() * (x1 - x0 + 1))) * cw;
-    y = (at ? Math.max(y0, Math.min(y1, Math.round((at[1] * vh - h / 2) / chh))) : y0 + Math.floor(Math.random() * (y1 - y0 + 1))) * chh;
+    const x0 = Math.ceil(vis[0] * vw / cw - 1e-6), y0 = Math.ceil(vis[1] * vh / chh - 1e-6);
+    /* on a grid blocks never overlap: a free place for this size, else a smaller size, else none */
+    const taken = blocks.map(rectOf), e = 1e-5;
+    const free = (px, py, pw, ph) => !taken.some(q => px / vw < q.x + q.w - e && px / vw + pw / vw > q.x + e && py / vh < q.y + q.h - e && py / vh + ph / vh > q.y + e);
+    let found = null;
+    for (let tries = 0; tries < 12 && !found; tries++) {
+      const x1 = Math.max(x0, Math.floor((vis[2] * vw - w) / cw + 1e-6)), y1 = Math.max(y0, Math.floor((vis[3] * vh - h) / chh + 1e-6)), ok = [];
+      for (let iy = y0; iy <= y1; iy++) for (let ix = x0; ix <= x1; ix++) if (free(ix * cw, iy * chh, w, h)) ok.push([ix, iy]);
+      if (ok.length) {
+        if (at) { const tx = (at[0] * vw - w / 2) / cw, ty = (at[1] * vh - h / 2) / chh; ok.sort((p, q) => Math.hypot(p[0] - tx, p[1] - ty) - Math.hypot(q[0] - tx, q[1] - ty)); found = ok[0]; }
+        else found = ok[Math.floor(Math.random() * ok.length)];
+      } else {
+        const sw_ = kind !== 'band' && w > cw + 1e-6, sh_ = kind !== 'strip' && h > chh + 1e-6;
+        if (!sw_ && !sh_) break;
+        if (sw_ && (!sh_ || w >= h)) w = Math.max(cw, Math.round(w / cw / 2) * cw); else h = Math.max(chh, Math.round(h / chh / 2) * chh);
+      }
+    }
+    if (!found) { const k = blocks.find(z => z.state === 'lag'); if (k) toCatch(k); return null; }   // full: the oldest late block makes room
+    x = found[0] * cw; y = found[1] * chh;
   } else {
     w = Math.min(w, vx); h = Math.min(h, vy);
     const xa = vis[0] * vw, ya = vis[1] * vh;
@@ -396,7 +417,7 @@ function makeRect(at) {                                // a new block's place, i
 }
 function addBlock(r, o) {
   o = o || {};
-  const b = { id: ++uid, x: r.x, y: r.y, w: r.w, h: r.h, circ: !!r.circ, kind: r.kind, dx: 0, dy: 0, state: 'hold', born: clock, pulse: clock, delay: 0, ramp: 0, manual: !!o.manual, grow: o.manual ? 0 : V.grow };
+  const b = { id: ++uid, x: r.x, y: r.y, w: r.w, h: r.h, circ: !!r.circ, kind: r.kind, dx: 0, dy: 0, state: 'hold', born: clock, pulse: clock, delay: 0, ramp: 0, manual: !!o.manual, grow: o.manual ? 0 : V.grow, mh: Math.random() };   // mh: mirrored when under the Mirrored share
   /* which way it drifts: any way, or along the grid; bands only up and down, strips only sideways */
   let ang = Math.random() * 6.2832; if (V.place === 'grid') ang = Math.floor(Math.random() * 4) * 1.5708;
   b.ux = Math.cos(ang); b.uy = Math.sin(ang);
@@ -433,6 +454,7 @@ function runQueue() {
     queue.splice(i, 1);
     const r = Object.assign({}, q.r, { x: q.r.x + q.d[0] * q.r.w, y: q.r.y + q.d[1] * q.r.h }), vis = visible(), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     if (cx < vis[0] || cx > vis[2] || cy < vis[1] || cy > vis[3]) continue;   // off the picture: the line ends
+    if (V.place === 'grid' && blocks.some(k => { const z = rectOf(k); return r.x < z.x + z.w - 1e-5 && r.x + r.w > z.x + 1e-5 && r.y < z.y + z.h - 1e-5 && r.y + r.h > z.y + 1e-5; })) continue;   // on a grid: a taken place ends it too
     addBlock(r);
     if (q.left > 1) queue.push({ at: q.at + V.casct, r, d: q.d, left: q.left - 1 });
   }
@@ -598,7 +620,7 @@ function frame(now) {
       const q = rectOf(b), w = q.w * R.w, h = q.h * R.h;
       /* the piece of the picture it shows: its own place (or where it came from), closer when zoomed, flipped when mirrored */
       let uw = q.w / zoom, uh = q.h / zoom, ux = q.sx + (q.w - uw) / 2, uy = q.sy + (q.h - uh) / 2;
-      if (V.lmirror === 'on') { ux += uw; uw = -uw; }
+      if (b.mh < V.lmir) { ux += uw; uw = -uw; }
       gl.uniform4f(PB.U.uR, ...clip(R.x + q.x * R.w, R.y + q.y * R.h, w, h)); gl.uniform4f(PB.U.uUV, ux, 1 - uy - uh, uw, uh);
       gl.uniform1f(PB.U.uL, ((fi % H.n) + H.n) % H.n); gl.uniform2f(PB.U.uSize, w, h); gl.uniform1f(PB.U.uCirc, b.circ ? 1 : 0);
       gl.uniform1f(PB.U.uAmt, look ? V.lamt * (1 - V.lby + V.lby * Math.min(1, d / (2 * H.rate))) : 0);

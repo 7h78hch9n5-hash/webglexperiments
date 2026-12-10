@@ -523,6 +523,10 @@ Name and slug are placeholders. v1 saved as built (not yet seen by the owner on 
     The page uses currentTime changes (not requestVideoFrameCallback) while rendering. A replayed snd-hit now also counts in
     C.sound.hits(). Checked: a 2 s render of a made-up webm, frames advance, blocks and network in the MP4 (Chrome, software GL).
     Without a take there are no sound hits in a render (hits come from a take). Seeking every frame is slow on long GOP files (untested).
+- **Third pass (2026-12-10):** on a grid blocks never overlap (makeRect: the free places for the size, nearest to the hot spot if any;
+  else the size halves; else no block and the oldest late block catches up to make room; a cascade stops at a taken place). Drift can
+  still slide grid blocks over each other. Mirrored is a share of the blocks (`lmir`, each block's b.mh). storageKey is time-blocks-1
+  again with `migrate` (resume/lagshare -> the weights, lmirror -> lmir), so settings and own presets saved on the first build come back.
 - **Not checked:** Safari, real footage with sound, long or 4K files, the feel of any of the motion (sandbox runs at ~20 fps).
 
 ## Testing
