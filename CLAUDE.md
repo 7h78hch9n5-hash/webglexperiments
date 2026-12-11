@@ -481,6 +481,22 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   same site and made everything show, which is probably how the owner saw Swarm under Flowing). Colours, notes and buttons hide with
   their section's and group's controls (all tabs). Where = Inside it with Mode Flowing or Lines is set to Smoke (the engine ran it as
   smoke anyway). Modes Smoke and Swarm hide Flow and Rim current (the kernel's FREE branch reads only vSmoke / vSwarm). Other tabs: the same hiding applies; their grouping is untouched (Events shows 74 rows by default: every event is always playable).
+- **Audit 2026-12-11** (owner: find every control that shows but does nothing because of another choice). Five read-only passes traced
+  each key into the kernel / shade code; the confirmed cases are a block of rules at the top of MOOT's R ("[audit 2026-12-11]", helpers
+  cloud/emit/inside/shell/mode/free/unlit/allLines/solFlow/nullLights). Main ones: Emit reads only its own settings (no Flow, weight, air,
+  heat, Lifetime); Lines have no weight/air but do use Home spring; Cloud drifts by Flow speed/Turbulence/Swirl whatever the Mode (Smoke and
+  Swarm sections do nothing there; depth, Emit, Arrangement, Around-it form dead); relief and columns do nothing Inside or for smoke/swarm
+  Around; lines that glow by themselves (Lit by the scene 0) skip the whole lit Look (shape, colour by, glints, iridescence, sparkle,
+  embers, lifecycle); Fountain / Flow field read only part of the Lines settings; Feels switches hide when their target is off; colour rows
+  hide with their feature. Un-hidden because they do act: gradient knobs outside Lines, Crust/Tendrils when they grow on Emitter 2/3,
+  Link mode + Reach in every Join mode, lines between force-carried lights.
+  Rules on shared keys (Forces, Events, Network, Light, Post) are still judged against Emitter 1 only (`put` records them on the e = 1 pass):
+  key-light keys hide when Emitter 1 is unlit lines even if Emitter 2 is lit; wind's sub-keys hide when Emitter 1's Feels › Wind is off.
+  Reported, not changed (engine, not panel): Emitter 1's Feels › Wind off stops the wind for all emitters (sWind is global); e2/e3 streak,
+  pnear, ssize, fastat read Emitter 1's; Cloud + Mode Lines runs no kernel branch; Feels switches don't mask Vortex/Jet; airdust needs
+  lgOn; threads under Flow field join bent lanes nobody rides; embwhere/swhere/npmorder still offer layer options from the one-shape model.
+  Not yet ruled: Vortex with nothing that can feel it, fnvflare/fnvlift, force ignored by every emitter, keysoft, lgshadow, flspeed on
+  beat darts, fleak without lines, nbrco/nbroo/nlabeln/focus exceptions, lndir on Disc with Traced flow, lnlag under a swaying Fountain.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
