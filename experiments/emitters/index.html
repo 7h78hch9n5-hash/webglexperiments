@@ -5508,8 +5508,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
           if (surf) {
             const nn = normalAt(pos);
             if (ty === 'vortex' && nVo < 8) { const sp2 = P.fnvspin, sgn = sp2 === 'cw' ? -1 : sp2 === 'ccw' ? 1 : sp2 === 'alt' ? (nVo & 1 ? -1 : 1) : cp.X.sign;
-              U.a4('sVort', nVo, pos[0], pos[1], pos[2], str * sgn * g('spin')); U.a4('sVortD', nVo, g('draw'), 0, 0, 0); U.a4('sVortN', nVo, nn[0], nn[1], nn[2], size); nVo++; }
-            else if (ty === 'jet' && nJe < 4) { U.a4('vJet', nJe, pos[0], pos[1], pos[2], str); U.a4('vJetD', nJe, -nn[0], -nn[1], -nn[2], size); nJe++; }
+              U.a4('sVort', nVo, pos[0], pos[1], pos[2], str * sgn * g('spin')); U.a4('sVortD', nVo, g('draw'), 0, 0, 0); U.a4('sVortN', nVo, nn[0], nn[1], nn[2], size); if (!env.master && globalThis.__IIvj) globalThis.__IIvj.v[nVo] = j; nVo++; }
+            else if (ty === 'jet' && nJe < 4) { U.a4('vJet', nJe, pos[0], pos[1], pos[2], str); U.a4('vJetD', nJe, -nn[0], -nn[1], -nn[2], size); if (!env.master && globalThis.__IIvj) globalThis.__IIvj.j[nJe] = j; nJe++; }
           } else {
             const flat2 = (ty === 'void' || ty === 'lens' || ty === 'pull') && g('plane') === 'surface', fp = flat2 ? project(pos.slice()) : pos;   // (on the surface: held on the skin)
             U.a4('fnP', k, fp[0], fp[1], fp[2], size); U.a4('fnA', k, NULL_KIND[ty] || 0, str, { smooth: 0, linear: 1, hard: 2, long: 3 }[g('fall')] || 0, g('breakup'));
@@ -6762,6 +6762,7 @@ const Net = (() => {
     D.__elit = fe('efl') ? 1 : 0; D.__ecore = fe('efcore') ? 1 : 0; D.__ecast = fe('ecast'); D.__erecv = fe('erecv') ? 1 : 0;
     if (!fe('efwind')) D.wind = 0;
     let m = D.lmode, w = D.ewhere;
+    if (m === 'lines' && +D.shape === 13) { m = 'flowing'; D.lmode = 'flowing'; }   // a cloud has no surface to draw lines on: its particles drift
     D.femit = m === 'emit' ? 1 : 0; if (m === 'emit') { m = 'flowing'; D.lmode = 'flowing'; w = 'surface'; }   // emit: born on its surface
     D.imode = 'off'; D.omode = 'off'; D.incoat = 'none'; D.inner = 0;
     if (w === 'inside') { D.imode = m === 'pinned' || m === 'swarm' ? m : 'smoke'; D.icount = D.lcount; D.lmode = 'off'; }
@@ -8037,7 +8038,7 @@ const Net = (() => {
       [K('warpsize warpspeed'), off('warp', 'Warp')], [K('brfreq brspeed'), off('breath', 'Swell')], [K('hollowsoft'), off('hollow', 'Hollow core')],
       [K('mbcount'), (s) => (s.sh === 4 ? null : 'Only the Blobs shape uses this.')], [K('vrspin'), (s) => (s.sh === 7 ? null : 'Only the Smoke ring shape uses this.')], [K('dthick'), (s) => (s.sh === 3 ? null : 'Only the Donut shape uses this.')],
       [K('shspeed'), (s) => (s.sh === 4 || s.sh === 7 ? null : 'Only the living shapes, Blobs and Smoke ring, move by themselves.')],
-      [K('winddir windpeel windtail windgust'), off('wind', 'Wind')],
+      [K('winddir windpeel windtail windgust'), () => (+panel.values.wind > 0.001 ? ([1, 2, 3].some((q) => q <= NE && eOn(panel.values, q) && panel.values[ek(q, 'efwind')] !== 'off') ? null : 'No emitter feels the wind (Emitter → Feels → Wind).') : 'Wind is off: raise Wind first.')],
        [K('vflare vlift'), off('vheight', 'Height')], 
       
       [K('flplace flmove flspeed flint flreach fldepth flsize flvar flcolmode flflicker fldrift'), off('flcount', 'Lights')], [K('flline fllineglow fllinepull fllinereach fllinew fllnear'), () => (Math.round(P.flcount) + [1, 2, 3, 4].reduce((a, j) => a + (P['fn' + j + 'type'] !== 'off' && P['fn' + j + 'light'] > 0.001 ? Math.round(P['fn' + j + 'copies']) : 0), 0) > 1 ? null : 'Needs two or more point lights: floating lights, or forces carrying a light.')],
@@ -8165,9 +8166,10 @@ const Net = (() => {
   panel.on('change', (k) => {
     /* [controls pass] inside a shape there is no surface to flow over or comb lines across: such particles drift as smoke
        (the engine always treated them so). The Mode now says so, so the panel shows what is really running. */
-    for (let e = 1; e <= NE; e++) if (k === ek(e, 'ewhere') || k === ek(e, 'lmode')) {
+    for (let e = 1; e <= NE; e++) if (k === ek(e, 'ewhere') || k === ek(e, 'lmode') || k === ek(e, 'shape')) {
       const V = panel.values, m = V[ek(e, 'lmode')];
       if (V[ek(e, 'ewhere')] === 'inside' && (m === 'flowing' || m === 'lines')) { panel.set(ek(e, 'lmode'), 'smoke'); panel.status('Inside a shape, particles drift as Smoke or Swarm'); }
+      else if (m === 'lines' && +V[ek(e, 'shape')] === 13 && V[ek(e, 'eform')] !== 'parent') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('A cloud has no surface for lines: its particles drift'); }
       else if (V[ek(e, 'ewhere')] === 'shell' && m === 'lines') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('Around a shape there are no lines to ride: they flow'); }
     }
     if (!mootQ) mootQ = setTimeout(() => { mootQ = 0; MOOT(); }, 30); });   // [controls pass] a changed Mode re-sorts the panel at once, also while paused
@@ -8279,6 +8281,8 @@ const Net = (() => {
     'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'tAtmoK', 'vFast', 'vFastP', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
     'sObs', 'sObsP', 'bBolt', 'bBound', 'bBolt2', 'bBound2', 'bEmit', 'bCol', 'bPull', 'bMisc', 'sRay', 'sRayD'];   // what every emitter shares: worked out by Emitter 1
   const GSPANS = GLOBALS.map((n) => UNI.span(n));
+  const OWN = [['sWind', 0], ['sWind', 1], ['sWind', 2], ['sWind', 3], ['sWindP', 0], ['sWindP', 1], ['sWindP', 2], ['motion', 0], ['motion', 1], ['motion', 3], ['tAtmoK', 1], ['tAtmoK', 2], ['vFastP', 0]];   // [fix 2026-12-11] parts of the shared values that are each emitter's own
+  const VJ = globalThis.__IIvj = { v: [], j: [] };   // which force (1-4) each vortex and jet slot is, noted by Emitter 1
   let layer = null, layerN = 0, autoScale = 1, slow = 0, fast = 0, panelRect = null, panelRectAt = 0, shLevel = 1, shSlow = 0, shFast = 0, shPat = 6, shClimbed = false;
   let last = performance.now(), fpsAcc = 0, fpsN = 0, filmT = 0, frameMs = 16;
   let simN = 0, adaptCur = 1;
@@ -8395,7 +8399,11 @@ const Net = (() => {
           for (let q = 1; q <= NE; q++) { const Q = EM[q]; const w = occ / Q.nEff * Math.pow(Math.min(1, Q.extE / Math.max(ext, 1e-3)), Q.dim); Q.lgK = Math.max(1, Math.min(65535, Math.round(256 * w / g))); Q.lgStride = Math.max(1, Math.round(Q.nEff / 131072)); }
           UNI.set1('lgBox', 1, g / 256); UNI.set1('lgP', 1, g * 2);   // (density counts in 256ths; bounce light is already weighted by k / 256)
           gsnap = GSPANS.map(([o, l]) => UNI.data.slice(o, o + l)); opR = UNI.get('sLook2', 1); }
-        else { GSPANS.forEach(([o], q) => UNI.data.set(gsnap[q], o)); UNI.set1('sLook2', 1, opR); }   // the shared values stay Emitter 1's
+        else { const own = OWN.map(([n, c]) => UNI.get(n, c));   // the shared values stay Emitter 1's, but for what each emitter sets itself (its wind switch, streaks, sizes)
+          GSPANS.forEach(([o], q) => UNI.data.set(gsnap[q], o)); UNI.set1('sLook2', 1, opR); OWN.forEach(([n, c], q) => UNI.set1(n, c, own[q])); }
+        { const mk = PFe.__emask, nv = UNI.get('sVortP', 0), nj = UNI.get('vJetP', 0);   // vortices and jets leave an emitter alone when its Feels switch for that force is off, as every other force does
+          for (let q = 0; q < nv; q++) if (VJ.v[q] && !((mk >> VJ.v[q]) & 1)) { UNI.set1('sVort', q * 4 + 3, 0); UNI.set1('sVortN', q * 4 + 3, 1e-4); }
+          for (let q = 0; q < nj; q++) if (VJ.j[q] && !((mk >> VJ.j[q]) & 1)) UNI.set1('vJet', q * 4 + 3, 0); }
         { const pw = parentWallU(P, e, OFFS);            // its parent's wall, if it has one
           if (pw) { UNI.v4('ePar', pw.at[0], pw.at[1], pw.at[2], 1); UNI.v4('ePar2', pw.shape, pw.R, pw.side, 0.3); UNI.v4('ePar3', pw.box[0], pw.box[1], pw.box[2], pw.donut); }
           else { UNI.v4('ePar', 0, 0, 0, 0); UNI.v4('ePar2', 0, 1, 0, 0); UNI.v4('ePar3', 1, 1, 1, 0.28); } }

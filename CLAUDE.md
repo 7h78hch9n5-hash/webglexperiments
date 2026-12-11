@@ -495,6 +495,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Reported, not changed (engine, not panel): Emitter 1's Feels › Wind off stops the wind for all emitters (sWind is global); e2/e3 streak,
   pnear, ssize, fastat read Emitter 1's; Cloud + Mode Lines runs no kernel branch; Feels switches don't mask Vortex/Jet; airdust needs
   lgOn; threads under Flow field join bent lanes nobody rides; embwhere/swhere/npmorder still offer layer options from the one-shape model.
+  Four of those fixed 2026-12-11 (frame loop, after the shared values are put back for Emitters 2-3): OWN = the parts of the shared
+  uniforms each emitter keeps as its own (sWind/sWindP: its own Feels › Wind; motion x/y/w: streaks, motion split; tAtmoK y/z: close-up and
+  sparkle size; vFastP.x: Fast means); VJ notes which force each vortex/jet slot is, and a slot is zeroed for an emitter whose Feels switch
+  for that force is off; Cloud + Mode Lines becomes Flowing (change handler + emitterValues). The wind's own rows now hide only when no
+  emitter feels it. Sandbox: panel checks pass, two frames ran without errors; the picture itself not seen (needs the Mac).
   Not yet ruled: Vortex with nothing that can feel it, fnvflare/fnvlift, force ignored by every emitter, keysoft, lgshadow, flspeed on
   beat darts, fleak without lines, nbrco/nbroo/nlabeln/focus exceptions, lndir on Disc with Traced flow, lnlag under a swaying Fountain.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
