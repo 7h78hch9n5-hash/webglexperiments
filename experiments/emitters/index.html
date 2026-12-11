@@ -7900,7 +7900,8 @@ const Net = (() => {
       [K('flfsize'), () => (Math.round(P.flcount) < 1 ? 'Lights is off: raise Lights first.' : P.flforce !== 'off' || P.flshield > 0.001 ? null : 'Neither a force nor a shield rides the lights.')],
       [K('airglow'), () => (P.airhaze < 0.001 ? 'Haze is off.' : [1, 2, 3].some((e) => (+panel.values[ek(e, 'solcount')] || 0) >= 1 && +panel.values[ek(e, 'solglow')] > 0.001 && +panel.values[ek(e, 'solgcast')] > 0.001) ? null : 'No solids glow and cast light (Solids → Glow).')],
       [K('flshield'), () => (Math.round(P.flcount) < 1 ? 'Lights is off: raise Lights first.' : P.flforce === 'part' ? 'A Part force is a shield already.' : null)],
-      [K('ftmode ftevery ftamt ftjtravel ftjtime ftjease ftjseed ftjvary ftjrest ftjsteps'), () => (['flowing', 'smoke', 'swarm'].some((m) => [P.lmode, P.omode, P.imode].includes(m)) ? null : 'Nothing is flowing, drifting as smoke or swarming.')], [K('fstyle fdetail fpitch fwander speed turb scale cling momentum life depth sheen windpeel windtail'), (s) => (s.flow ? null : 'This only acts on flowing particles: set this emitter’s Mode to Flowing (Emitter).')],
+      [K('ftmode ftevery ftamt ftjtravel ftjtime ftjease ftjseed ftjvary ftjrest ftjsteps'), () => (['flowing', 'smoke', 'swarm'].some((m) => [P.lmode, P.omode, P.imode].includes(m)) ? null : 'Nothing is flowing, drifting as smoke or swarming.')], [K('fstyle fdetail fpitch fwander speed turb scale cling momentum currim curspeed curw'), () => { const m = P.omode && P.omode !== 'off' ? P.omode : P.lmode; return m === 'smoke' || m === 'swarm' ? (m === 'smoke' ? 'Smoke' : 'A swarm') + ' moves by its own settings: these only act on flowing particles.' : null; }],   // [controls pass] the kernel's FREE branch (smoke, swarm over a shape) never reads the flow's settings
+      [K('fstyle fdetail fpitch fwander speed turb scale cling momentum life depth sheen windpeel windtail'), (s) => (s.flow ? null : 'This only acts on flowing particles: set this emitter’s Mode to Flowing (Emitter).')],
       [K('lspace light elev lightInt ambient wrap formsh shadow sheen glass lstrobe lsevery lsrate lsduty lsdepth lsalt'), () => (P.lines > 0.999 && P.pin < 0.001 && P.lnlit < 0.001 ? 'Every particle is on a line, and lines glow by themselves: raise Lit by the scene (Lines look) to put them under the key light.' : null)],
       [K('fdetail'), () => (+P.fstyle === 1 || +P.fstyle === 4 ? null : 'Only the Bands and Cells flow styles use this.')],
       [K('fpitch'), () => (+P.fstyle === 2 ? null : 'Only the Spiral flow style uses this.')],
@@ -8074,6 +8075,7 @@ const Net = (() => {
     for (let e = 1; e <= NE; e++) if (k === ek(e, 'ewhere') || k === ek(e, 'lmode')) {
       const V = panel.values, m = V[ek(e, 'lmode')];
       if (V[ek(e, 'ewhere')] === 'inside' && (m === 'flowing' || m === 'lines')) { panel.set(ek(e, 'lmode'), 'smoke'); panel.status('Inside a shape, particles drift as Smoke or Swarm'); }
+      else if (V[ek(e, 'ewhere')] === 'shell' && m === 'lines') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('Around a shape there are no lines to ride: they flow'); }
     }
     if (!mootQ) mootQ = setTimeout(() => { mootQ = 0; MOOT(); }, 30); });   // [controls pass] a changed Mode re-sorts the panel at once, also while paused
   window.__moot = MOOT;

@@ -480,7 +480,7 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Show all = Quick › Panel › Show unused controls (saved as 'emitters3-showall'; the old 'confluence-showall' is shared with v1 on the
   same site and made everything show, which is probably how the owner saw Swarm under Flowing). Colours, notes and buttons hide with
   their section's and group's controls (all tabs). Where = Inside it with Mode Flowing or Lines is set to Smoke (the engine ran it as
-  smoke anyway). Other tabs: the same hiding applies; their grouping is untouched (Events shows 74 rows by default: every event is always playable).
+  smoke anyway). Modes Smoke and Swarm hide Flow and Rim current (the kernel's FREE branch reads only vSmoke / vSwarm). Other tabs: the same hiding applies; their grouping is untouched (Events shows 74 rows by default: every event is always playable).
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
