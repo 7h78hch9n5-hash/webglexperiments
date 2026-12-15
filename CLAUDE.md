@@ -506,6 +506,9 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
 - **Presets, learnt the hard way:**
+  - Base presets (2026-12-15, after The Light, named "Shape · Mode": Sphere Flowing/Still/Lines/Emit/Swarm, Plane, Disc, Donut Flowing,
+    Box Still, Cloud Drifting): only Mode, Where and Shape set, the rest defaults. Not seen on a GPU; no thumbnails yet.
+    The Mode auto-switch (Inside/Cloud/Around) now waits a tick, since a preset sets Mode, Where and Shape one after another.
   - `keep` (createPanel) stops presets setting `lcount`, `e2_lcount`…, `pmode`, `pstr`, `prad`, `rscale`, `mspeed`. The looks depend on count
     (a swarm of strokes needs 32k, smoke 1M), so `onPreset` sets them afterwards from its `after` map, for built-in names only. Counts are
     written for a desktop (index 6 = 524k) and capped at one step over the device's default.

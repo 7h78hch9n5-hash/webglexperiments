@@ -7768,6 +7768,27 @@ const Net = (() => {
       values: { shape: 13, lmode: 'pinned', air: 1, airdrag: 3.1, airdrift: 0.045, weight: 0.85, sizemix: 0.85, pvary: 1, glint: 2.5, glintsharp: 300, glintspin: 0.8, glintdark: 0.65,
         solcount: 3500, solshape: 'cubes', solmat: 'mixed', solbig: 0.01, solweight: 1, pmode: 6, pstr: 1, prad: 0.5, shember: 1, shglow: 3, shswirl: 1.25, shwake: 1,
         corefollow: 'pointer', coreI: 2.5, coreCol: '#fff0dc', dof: 1, fauto: 'on', clddeep: 0.13, cldsharp: 8 } },
+      /* [base 2026-12-15] plain starting points: one shape, one Mode, the rest at its default */
+      { name: "Sphere · Flowing", desc: "Start here: a plain sphere of particles flowing over its surface. Everything else at its default.",
+        values: {"lmode": "flowing", "shape": 0} },
+      { name: "Sphere · Still", desc: "A plain sphere, every particle held in its place.",
+        values: {"lmode": "pinned", "shape": 0} },
+      { name: "Sphere · Lines", desc: "A plain sphere drawn as lines running over it.",
+        values: {"lmode": "lines", "shape": 0} },
+      { name: "Sphere · Emit", desc: "A plain sphere whose particles are born on the surface and fly off.",
+        values: {"lmode": "emit", "shape": 0} },
+      { name: "Sphere · Swarm", desc: "A swarm flying inside a sphere.",
+        values: {"lmode": "swarm", "ewhere": "inside", "shape": 0} },
+      { name: "Plane · Flowing", desc: "A flat sheet of flowing particles.",
+        values: {"lmode": "flowing", "shape": 1} },
+      { name: "Disc · Flowing", desc: "A flat disc of flowing particles.",
+        values: {"lmode": "flowing", "shape": 5} },
+      { name: "Donut · Flowing", desc: "A ring of flowing particles.",
+        values: {"lmode": "flowing", "shape": 3} },
+      { name: "Box · Still", desc: "A box of particles held in place.",
+        values: {"lmode": "pinned", "shape": 2} },
+      { name: "Cloud · Drifting", desc: "No surface: an open cloud of particles drifting.",
+        values: {"lmode": "flowing", "shape": 13} },
       { name: "Smoke", desc: "Slow grey smoke in veils, lit from behind. The pointer stirs it.",
         values: {"lmode": "smoke", "shape": 13, "psize": 3.4, "pedge": 1, "popac": 0.35, "smkwisp": 2.5, "smkspeed": 1.2, "smklift": 0.5, "rgbsplit": 0, "scatter": 0.6, "lgshadow": 1.5, "light": 200, "elev": 35, "lightInt": 1.0, "airhaze": 0.3, "shaftkey": 0.6, "spin": 0.2, "bloom": 0.3, "partCol": "#a39d96", "expo": 0.85} },
       { name: "Terrain", desc: "A drifting landscape of ridges in fog, coloured by height, with thin columns of light on the peaks.",
@@ -7798,7 +7819,7 @@ const Net = (() => {
          - its particle count and hover tool. Presets leave those alone (keep), but these looks depend on them: a swarm of strokes needs few particles, smoke many.
            Counts are written for a desktop (6 = 524k) and never go more than one step above this device's own default, so a phone is not handed a million.
          Your own saved presets are left alone. */
-      const after = ({"The Light": {"lcount": 6}, "Smoke": {"lcount": 7, "pmode": 3, "pstr": 1, "prad": 0.45}, "Terrain": {"corbit": 15, "celev": 22, "zoom": 1.5, "lcount": 7, "pmode": 0, "pstr": 1, "prad": 0.45}, "Currents": {"celev": 55, "zoom": 1.2, "lcount": 6, "pmode": 0, "pstr": 1, "prad": 0.45}, "Fountain": {"zoom": 2.2, "cty": -0.55, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Cubes": {"zoom": 0.9, "lcount": 2, "pmode": 1, "pstr": 1, "prad": 0.45}, "Constellation": {"lcount": 3, "pmode": 0, "pstr": 1, "prad": 0.45}, "Galaxy": {"celev": 38, "lcount": 7, "pmode": 4, "pstr": 1, "prad": 0.45}, "Storm": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Pearl": {"zoom": 1.25, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Ember": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Charcoal": {"lcount": 2, "pmode": 5, "pstr": 1, "prad": 0.45}, "Orbit": {"celev": 14, "zoom": 1, "lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45, "e2_lcount": 3, "e3_lcount": 3}})[name];
+      const after = ({"The Light": {"lcount": 6}, "Sphere · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Still": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Lines": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Emit": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Swarm": {"lcount": 4, "pmode": 1, "pstr": 1, "prad": 0.45}, "Plane · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Disc · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Donut · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Box · Still": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Cloud · Drifting": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Smoke": {"lcount": 7, "pmode": 3, "pstr": 1, "prad": 0.45}, "Terrain": {"corbit": 15, "celev": 22, "zoom": 1.5, "lcount": 7, "pmode": 0, "pstr": 1, "prad": 0.45}, "Currents": {"celev": 55, "zoom": 1.2, "lcount": 6, "pmode": 0, "pstr": 1, "prad": 0.45}, "Fountain": {"zoom": 2.2, "cty": -0.55, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Cubes": {"zoom": 0.9, "lcount": 2, "pmode": 1, "pstr": 1, "prad": 0.45}, "Constellation": {"lcount": 3, "pmode": 0, "pstr": 1, "prad": 0.45}, "Galaxy": {"celev": 38, "lcount": 7, "pmode": 4, "pstr": 1, "prad": 0.45}, "Storm": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Pearl": {"zoom": 1.25, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Ember": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Charcoal": {"lcount": 2, "pmode": 5, "pstr": 1, "prad": 0.45}, "Orbit": {"celev": 14, "zoom": 1, "lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45, "e2_lcount": 3, "e3_lcount": 3}})[name];
       if (after) { const v = Object.assign({ ctx: 0, cty: 0, ctz: 0, corbit: 0, celev: 10, zoom: 1 }, after), dflt = Math.min(LC.length - 1, lcAt(narrow ? 262144 : 524288));
         if (name === 'The Light') { delete v.pmode; v.lcount = dflt; }
         ['lcount', 'e2_lcount', 'e3_lcount'].forEach((k) => { if (k in v) v[k] = Math.max(0, Math.min(v[k] + (dflt - 6), dflt + 1, LC.length - 1)); });
@@ -8166,12 +8187,12 @@ const Net = (() => {
   panel.on('change', (k) => {
     /* [controls pass] inside a shape there is no surface to flow over or comb lines across: such particles drift as smoke
        (the engine always treated them so). The Mode now says so, so the panel shows what is really running. */
-    for (let e = 1; e <= NE; e++) if (k === ek(e, 'ewhere') || k === ek(e, 'lmode') || k === ek(e, 'shape')) {
+    for (let e = 1; e <= NE; e++) if (k === ek(e, 'ewhere') || k === ek(e, 'lmode') || k === ek(e, 'shape')) setTimeout(() => {   // (a moment later: a preset sets Mode, Where and Shape one after another, and only the end state counts)
       const V = panel.values, m = V[ek(e, 'lmode')];
       if (V[ek(e, 'ewhere')] === 'inside' && (m === 'flowing' || m === 'lines')) { panel.set(ek(e, 'lmode'), 'smoke'); panel.status('Inside a shape, particles drift as Smoke or Swarm'); }
       else if (m === 'lines' && +V[ek(e, 'shape')] === 13 && V[ek(e, 'eform')] !== 'parent') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('A cloud has no surface for lines: its particles drift'); }
       else if (V[ek(e, 'ewhere')] === 'shell' && m === 'lines') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('Around a shape there are no lines to ride: they flow'); }
-    }
+    }, 0);
     if (!mootQ) mootQ = setTimeout(() => { mootQ = 0; MOOT(); }, 30); });   // [controls pass] a changed Mode re-sorts the panel at once, also while paused
   window.__moot = MOOT;
   { /* Show all: controls that can do nothing right now are hidden; this brings them back, greyed, with the reason on hover */
