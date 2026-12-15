@@ -525,6 +525,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Around it was lit flat on purpose in the old layered model (shade: formK = 0 for the outer layer). Now formK is 1 (0.55 for smoke
   and swarms round the shape, shade flag `ofree`), and the kernel hands the shell's own facing as the shading normal (nS: sphere, box
   faces, ring and column radial; "Its own shape" keeps the surface's). Not seen on a GPU.
+- **Network between emitters, 2026-12-15** (owner could not find it): it existed (Network › Join › Marks from = All emitters, the
+  default: marks shared out by particle count into one node set) but in the old layer words, with between-emitter links at a quarter
+  brightness and links inside Emitter 2/3 counted as "outer". Now: Join › Links run (`nacross` all/within/between, packed in `eNet.x`
+  1/2/3; the link shader drops the others), and over several emitters a link is kind 0 inside any one emitter (brightness `nbrcc`
+  "Inside an emitter") or kind 1 between two (`nbrco` "Between emitters", default 0.3, was 0.1; these always show under While close).
+  `nbroo` "Around a shape" only for a single emitter living Around it. Kind's options renamed to emitter words. Not seen on a GPU.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
