@@ -3035,7 +3035,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let lay = select(U.nLay.x, U.nLay.y, rb.w < U.nNode.y);
     if (lay > 0.5) {                                             // an arrangement: Fibonacci, rings, meridians, a box's edges... wrapped onto the shape
       let stA = max(u32(U.nBr.w), 1u); let jA = i / stA; var kk = f32(i); var mm = U.count.x;
-      if (U.nLay.w > 0.5 && i % stA == 0u && f32(jA) < U.nNode.x) { let t = LN[${TABLE_LAYOUT}u + jA]; if (t.w > 0.5) { kk = t.x; mm = t.y; } }   // marks: exactly, by their rank
+      if (U.nLay.w > 1.5) { if (i % stA == 0u && f32(jA) < U.nNode.x) { kk = f32(jA); mm = U.nNode.x; } }   // [hubs 2026-12-15] another emitter's marks: all one layer, so a mark's rank is its number
+      else if (U.nLay.w > 0.5 && i % stA == 0u && f32(jA) < U.nNode.x) { let t = LN[${TABLE_LAYOUT}u + jA]; if (t.w > 0.5) { kk = t.x; mm = t.y; } }   // marks: exactly, by their rank
       hp = layoutDir(lay, kk, max(mm, 1.0), U.nLay.z, i) * R * 1.6;
       for (var k = 0; k < 4; k++) { hp -= sdfN(hp) * sdf(hp); }
     }
@@ -3830,7 +3831,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         if (ag < fly && outerN) { let t = ag / fly; ps = mix(ps * 2.5, ps, t * t * (3.0 - 2.0 * t)); }   // the outer layer flies back in from far out
       }
     }
-    if (isMk && U.nForce.x > 0.5) { ps += LN[${TABLE_NODE}u + jn].xyz; }   // the force layout's offset, for the first marks
+    if (isMk && U.nForce.x > 0.5 && U.nLay.w < 1.5) { ps += LN[${TABLE_NODE}u + jn].xyz; }   // the force layout's offset, for the first marks
   }
   let isLn = cls == 3;
   GS[i] = GRec(vec4f(ps, select(f, lnPu, isLn)), vec4f(nS, colK), vec4f(n, select(hg, lnB, isLn)), vec4f(select(crust, lnT, isLn), rip, f32(cls) + select(0.0, 0.5, isB) + 0.24 * (1.0 - clamp(nodeFade, 0.0, 1.0)), min(heat, 3.99) + 4.0 * (round(clamp(gPaint, 0.0, 1.0) * 255.0) + 256.0 * gPaintK)));
@@ -4507,7 +4508,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     vR *= U.nNode2.z * (1.0 + pa * 0.6 * sin(U.nForce2.w * psp * 2.0 + ra.w * 6.2832));     // a node's size can breathe, each on its own phase
     alpha = max(alpha, U.nNode2.w * (1.0 - fog) * nearF * fade * lnA);
     { let lu = dot(col, vec3f(0.299, 0.587, 0.114)); col = mix(col, U.nPointCol.rgb * lu * 2.0, U.nPointCol.w); }   // a tint keeps the light, the sparkle and the heat: only the hue changes
-    if (U.nForce.y > 0.5 && LN[${TABLE_NODE}u + i / max(u32(U.nBr.w), 1u)].w > 0.5) { hubRing = 1.0; }
+    if (U.nForce.y > 0.5 && U.nLay.w < 1.5 && LN[${TABLE_NODE}u + i / max(u32(U.nBr.w), 1u)].w > 0.5) { hubRing = 1.0; }
   }
   if (U.tDof.y > 0.001) {                                     // depth of field: out of focus, a point opens into a wider, fainter disc
     let offF = abs(depth - U.tDof.x) - U.tDof.z;
@@ -8524,9 +8525,10 @@ const Net = (() => {
         UNI.v4('eLg', E.lgK || 256, E.lgStride || 1, 0, 0);            // its weight in the shared light grid
         if (e > 1) {                                   // its shell, arrangement, clusters and lifecycle (Emitter 1's are set by the network, after)
           const Q = PFe; st.cluA = (st.cluA || 0) + (paused ? 0 : Math.min(rawDt, 0.25)) * (+Q.ncorbit || 0);
-          UNI.set1('mk', 1, +Q.pshape || 0); UNI.v4('nBr', Q.nbrcc, Q.nbrco, Q.nbroo, 1);
-          UNI.v4('nNode', 0, Q.nouter, 0, 0); UNI.v4('nNode2', Q.nomin, Math.max(Q.nomin, Q.nomax), Q.npsize, Q.npop); UNI.v4('nOuter', { same: 0, sphere: 1, box: 2, ring: 3, column: 4 }[Q.noshape] || 0, 0, 0, 0);
-          UNI.v4('nLay', +Q.nlaycore, +Q.nlayouter, Math.max(1, Math.round(Q.nlaydiv)), 0); UNI.v4('nClu', Math.round(Q.nclusters), +Q.ncluslay, Q.ncspread, st.cluA);
+          const mk = st.mk || null;                  // [hubs 2026-12-15] its share of the marks (last frame's count): they hold their place, are drawn as marks, and take its arrangement exactly, as Emitter 1's do
+          UNI.set1('mk', 1, +Q.pshape || 0); UNI.v4('nBr', Q.nbrcc, Q.nbrco, Q.nbroo, mk ? mk.stride : 1);
+          UNI.v4('nNode', mk ? mk.count : 0, Q.nouter, 0, 0); UNI.v4('nNode2', Q.nomin, Math.max(Q.nomin, Q.nomax), Q.npsize, Q.npop); UNI.v4('nOuter', { same: 0, sphere: 1, box: 2, ring: 3, column: 4 }[Q.noshape] || 0, 0, 0, 0);
+          UNI.v4('nLay', +Q.nlaycore, +Q.nlayouter, Math.max(1, Math.round(Q.nlaydiv)), mk ? 2 : 0); UNI.v4('nClu', Math.round(Q.nclusters), +Q.ncluslay, Q.ncspread, st.cluA);
           UNI.v4('nOff', Q.noffscreen === 'on' && Q.npmode !== 'on' ? 1 : 0, Q.noffmargin, 0, 0); UNI.v4('nLife', Q.npmode === 'on' ? 1 : 0, Q.npmcycle, Q.npmfade, Q.npmgap); UNI.v4('nLife2', Q.npmfly, +Q.npmorder, 0, 0);
         }
         if (!E.on || !st.cur.sim || !st.cur.shade) continue;   // off, or its first kernels still compiling
@@ -8559,13 +8561,14 @@ const Net = (() => {
     const net = Net.update(envN);
     /* over several emitters: the marks shared out by how many particles each has, gathered into one node set (Emitter 1's first) */
     let nodes = null;
+    for (let e = 2; e <= NE; e++) if (ES[e]) ES[e].mk = null;
     if (net.on && multi) {
       const KN = Math.round(UNI.get('lkN', 0)), K = Math.max(1, Math.min(Math.round(UNI.get('nNode', 0)), KN > 0 ? KN : 1e9)), tot =   // (nearest links take only so many marks: share out those)
         onE.reduce((a, e) => a + ES[e].layer.n, 0), NS = engine.getNodeSet(NET_MAX_NODES);
       let start = 0; const starts = [0, 0, 0, 0, 0]; nodes = [];
       onE.forEach((e, q) => { const n = ES[e].layer.n; let ke = q === onE.length - 1 ? K - start : Math.round(K * n / tot); ke = Math.max(0, Math.min(ke, n, NS.n - start));
         let sd = Math.max(1, Math.floor(n / Math.max(ke, 1))) | 1; if (sd * ke > n) sd = Math.max(1, sd - 2);
-        starts[e] = start; nodes.push({ layer: ES[e].layer, start, count: ke, stride: sd, off: EM[e].off, e, group: q }); start += ke; });
+        starts[e] = start; nodes.push({ layer: ES[e].layer, start, count: ke, stride: sd, off: EM[e].off, e, group: q }); if (e > 1) ES[e].mk = { count: ke, stride: sd }; start += ke; });
       { const prime = start % 65521 ? 65521 : 65519; nodes.forEach((x) => { x.prime = prime; x.total = start; }); }   // (scattered through the set)
       for (let e = NE; e >= 2; e--) if (!onE.includes(e)) starts[e] = e < NE ? starts[e + 1] || start : start;   // (an emitter that is off starts where the next does)
       linkLayer.bind(NS);

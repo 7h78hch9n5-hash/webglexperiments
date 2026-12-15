@@ -534,6 +534,13 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
 - **Fewer particles, 2026-12-15:** `lcount` (an index into LC, 0 = 8k) now goes down to LCMIN = -6: each step below 0 halves again
   (4k … 128; `lcN`), so saved looks and the presets' `after` counts keep their meaning. Drawn as a slider bar (`stepper: false`,
   `neutral: LCMIN`; it was the kit's plus/minus stepper). Panel checked at 128 and 1k in the sandbox; the picture at tiny counts not seen.
+- **Marks on Emitters 2-3 take their arrangement, 2026-12-15** (owner compared with "engine 72", the one-shape build: rays converging
+  on a few dozen hubs of the outer layer; the new build drew a lattice of thousands of points with scattered rays). Cause: only
+  Emitter 1 knew which of its particles are marks, so another emitter's marks sat anywhere on the fine all-particles pattern. Now, with
+  marks from all emitters, the frame keeps each emitter's share (`ES[e].mk` {count, stride}, last frame's) and its kernel gets
+  nNode.x / nBr.w / nLay.w = 2: its marks rank by their number (all one layer), take the arrangement exactly, hold their place and are
+  drawn as marks. Force layout and hub rings stay Emitter 1's (guarded by nLay.w < 1.5). Old one-shape JSON still loads through
+  `toEmitters` (outer layer → Emitter 3, Around it). Not seen on a GPU.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
