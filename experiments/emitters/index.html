@@ -317,7 +317,8 @@ const UNI = defineBlock([
   ['vSwarm2', 'vec4'],       // x wall margin, y speed variety, z most turn (rad/s)
   ['vSwarm3', 'vec4'],       // x at the wall (0 turn smoothly, 1 bounce), y how hard it turns away
   ['vPop', 'vec4'],          // second kind: x share, y relation (0 ignore, 1 avoid, 2 hunted by the first, 3 mix), z speed, w size
-  ['vPopCol', 'vec4'],       // rgb, w strength of the relation
+  ['vPopCol', 'vec4'],
+  ['vPop2', 'vec4'],         // [second kind light 2026-12-15] x glow (it shines in its own colour), y the light it casts on the rest       // rgb, w strength of the relation
   ['vHeat', 'vec4'],         // x warmth from lights, y cooling, z buoyancy, w glow
   ['vHeat2', 'vec4'],        // x warmth from pulses, y tint
   ['vHotCol', 'vec4'],
@@ -4186,6 +4187,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     }
   }`)}
   var emb = 0.0;
+  if (U.vPop.x > 0.001 && (U.vPop2.x > 0.001 || U.vPop2.y > 0.001)) {   // the second kind can shine by itself and light the others (a soft wash, as the embers' light is)
+    if (isB) { let g = U.vPop2.x * (0.7 + 0.6 * aRand); col += U.vPopCol.rgb * g; emb = max(emb, min(g, 1.0)); }
+    else { col += albedo * U.vPopCol.rgb * sqrt(U.vPop.x) * U.vPop2.x * U.vPop2.y * 0.9; }
+  }
   ${on(F.embers, `{                                          // EMBERS: some particles burn by themselves, and light what is round them
     let er = rnd4(i + 0x51ed270bu); let wh = U.sEmb2.x;
     let isOut = U.nNode.y > 0.0 && !isVol && rnd4(i + 0x68bc21ebu).w < U.nNode.y;
@@ -5230,7 +5235,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     U.v4('vSmoke', P.smkspeed, P.smkfollow, P.smkeven, P.smklift); U.v4('vSmoke2', P.smkscale, P.smkturb, P.smkwisp, S.volT);
     U.v4('vSwarm', P.fkspeed, P.fkalign, P.fkgather, P.fkwander); U.v4('vSwarm2', 0.3, P.fkvary, 0.3 + 9.7 * P.fkagile * P.fkagile); U.v4('vSwarm3', P.fkwall === 'bounce' ? 1 : 0, P.fkwallk ?? 1, 0, 0);
     U.v4('vAct', P.inmode === 'swarm' ? 1 : 0, (P.popact === 'same' ? P.inmode : P.popact) === 'swarm' ? 1 : 0, 0, 0);
-    U.v4('vPop', P.popb, { ignore: 0, avoid: 1, hunt: 2, mix: 3 }[P.poprel] || 0, P.popspeed, P.popb > 0.001 ? P.popsize : 1); U.v3('vPopCol', hexRGB(P.popCol), P.poprelk);
+    U.v4('vPop', P.popb, { ignore: 0, avoid: 1, hunt: 2, mix: 3 }[P.poprel] || 0, P.popspeed, P.popb > 0.001 ? P.popsize : 1); U.v3('vPopCol', hexRGB(P.popCol), P.poprelk); U.v4('vPop2', P.popb > 0.001 ? +P.popglow || 0 : 0, +P.popcast || 0, 0, 0);
     U.v4('vHeat', P.heat, P.heatcool, P.heatlift, P.heatglow); U.v4('vHeat2', P.heatpulse, P.heattint); U.v3('vHotCol', hexRGB(P.embHot));
     U.v3('vFast', [1, 1, 1], 0); U.v4('vFastP', Math.max(0.02, P.fastat * R));
     U.v3('vShake', S.shakeDir, P.glowthru);
@@ -7084,7 +7089,7 @@ const Net = (() => {
         { type: 'color', colors: [{ k: 'colCol', label: 'Columns', value: '#f2f2f2' }] }] },
       { name: 'Population', rows: [
         { type: 'note', text: 'Population: …' },
-        ch('eon', 'Emitter', 'on', [['off', 'Off'], ['on', 'On']], 'Each emitter is a population of its own: a shape, how its particles live, and how they move. Lighting, forces, the network and the finish are shared by all of them.'),
+        ch('eon', 'Active', 'on', [['off', 'Off'], ['on', 'On']], 'Each emitter is a population of its own: a shape, how its particles live, and how they move. Lighting, forces, the network and the finish are shared by all of them.'),
         ch('lmode', 'Mode', 'flowing', [['pinned', 'Pinned'], ['flowing', 'Flowing'], ['smoke', 'Smoke'], ['swarm', 'Swarm'], ['lines', 'Lines'], ['emit', 'Emit']], 'How its particles live. Pinned: each holds a place and springs back when knocked. Flowing: they roam over the surface in a current. Smoke and Swarm: they drift or school. Lines: they ride lanes combed across it. Emit: they are born on it and thrown off, then fade and are born again.'),
         ch('ewhere', 'Where', 'surface', [['surface', 'On it'], ['inside', 'Inside it'], ['shell', 'Around it']], 'On its surface; filling its volume, with the surface for a wall (Smoke, Swarm or Pinned all through); or on a far shell around it.'),
         sl('lcount', 'Particles', 0, LC.length - 1, 1, Math.min(LC.length - 1, lcAt(narrow ? 262144 : 524288)), fmtLC, 'How many particles this emitter has. Every emitter has its own; together they are the total, and the cost.', { lfo: false }),
@@ -7127,7 +7132,9 @@ const Net = (() => {
         sl('popb', 'Second kind', 0, 1, 0.005, 0, offOr(pct), null, { lfo: false }), ch('poprel', 'They', 'ignore', [['ignore', 'Ignore'], ['avoid', 'Avoid'], ['hunt', 'Are hunted'], ['mix', 'Mix']], 'Wherever they live: inside, on the surface, around it, pinned or in the cloud. Ignore: each goes its own way. Avoid: they refuse to share space. Are hunted: the first kind chases the second, which flees. Mix: one fluid in two colours.'),
         ch('popact', 'Acts as', 'same', [['same', 'Same as the rest'], ['smoke', 'Smoke'], ['swarm', 'Swarm']], 'The second kind can move differently from the first, inside the shape or on a flowing surface and around it: a swarm moving through smoke, for instance.'),
         sl('poprelk', 'How strongly', 0, 4, 0.01, 2, f2), sl('popspeed', 'Speed', 0.2, 3, 0.01, 1, times), sl('popsize', 'Size', 0.3, 4, 0.01, 1, times),
-        { type: 'color', colors: [{ k: 'popCol', label: 'Second kind', value: '#ff5a3c' }] }] },
+        { type: 'color', colors: [{ k: 'popCol', label: 'Second kind', value: '#ff5a3c' }] },
+        sub('Glow'), sl('popglow', 'Glow', 0, 4, 0.01, 0, offOr(times), 'The second kind shines by itself in its own colour, whatever the lights do. With Post → Bloom it blooms.'),
+        sl('popcast', 'Light it casts', 0, 3, 0.01, 1, offOr(times), 'How much that glow lights the other particles of this emitter: a soft wash in the second kind’s colour, stronger the more of them there are.')] },
       { name: 'Birth & death', rows: [
         { type: 'note', text: 'Flowing particles live a while and are reborn somewhere else. Lifecycle makes every particle die and return in a set order. Bursts of short-lived particles: Emitters, below.' },
         sl('life', 'Lifetime', 0.2, 3.05, 0.01, 1, (v) => (v > 3.0 ? 'forever' : v.toFixed(2) + '×'), 'How long flowing particles live before they are reborn. At the top they live forever: what forces carve, cut, bead or paint into them stays.'),
@@ -7659,12 +7666,12 @@ const Net = (() => {
     /* [controls pass 2026-12-10] An emitter's tab in the order of the questions: what and where (Emitter), how it moves
        (Motion: only the chosen Mode's parts show), its lines (Mode Lines), its shape, how the particles look, the extras, what it
        feels. 'Name=piece' puts the piece under a section line of that name. Keys are unchanged. */
-    const EG = [['Emitter', 'form/Population:', 'form/Population:Around it', 'form/Population:Inside it', 'form/Population:Parent', 'form/Population:Position', 'form/Population:Rotation', 'form/Population:Spin'],
+    const EG = [['Emitter'],   // (built by emitterRows below)
       ['Motion', 'Emit=form/Population:Emit', 'Flow=motion/Flow:', 'motion/Flow:Rim current', 'Rolling=motion/Flow:Depth', 'Smoke=motion/Inside:', 'motion/Inside:Smoke', 'Swarm=motion/Inside:Swarm', 'Walls=motion/Inside:Walls', 'Home spring=motion/Home spring', 'Arrangement=form/Arrangement', 'Weight & air=motion/Weight & air', 'On the beat=motion/Flow:On the beat'],
       ['Lines', 'lines/Lines'], ['Lines travel', 'lines/Line travel'], ['Lines look', 'lines/Lines look:', 'lines/Lines look:Waves down the lines', 'lines/Lines look:Threads'],
-      ['Shape', 'form/Shape', 'Details=form/Shape details', 'Cloud=form/Cloud'], ['Deform', 'form/Deform'], ['Relief', 'form/Relief'],
-      ['Look', 'look/Particles', 'Colour=look/Colour', 'Streaks=look/Motion smear:', 'look/Motion smear:Motion split', 'Glints=look/Glints', 'Iridescence=look/Iridescence', 'Sparkle=look/Sparkle', 'lines/Lines look:Depth motes'],
-      ['Solids', 'form/Solids'], ['Embers', 'light/Embers'], ['Columns', 'form/Growths:Columns'], ['Second kind', 'form/Second kind', 'Clusters=form/Clusters'], ['Birth & death', 'form/Birth & death'], ['Feels', 'form/Feels']];
+      ['Deform', 'form/Deform'], ['Relief', 'form/Relief'],
+      ['Look', 'look/Particles', 'Colour=look/Colour', 'Streaks=look/Motion smear:', 'look/Motion smear:Motion split', 'Glints=look/Glints', 'Iridescence=look/Iridescence', 'Sparkle=look/Sparkle', 'lines/Lines look:Depth motes', 'Embers=light/Embers'],
+      ['Solids', 'form/Solids'], ['Columns', 'form/Growths:Columns'], ['Second kind', 'form/Second kind', 'Clusters=form/Clusters'], ['Birth & death', 'form/Birth & death'], ['Feels', 'form/Feels']];
     const RIM = ['currim', 'curspeed', 'curw'];           // the rim current's own three rows; the rest under its old heading belong to Flow
     const piecesOf = (name, paths, get) => {
       let rows = [];
@@ -7678,10 +7685,33 @@ const Net = (() => {
         rows = rows.slice(0, ri).concat(rest, [rows[ri]], rim, rows.slice(end)); }
       return rows;
     };
-    const emitterTab = (e) => { const groups = EG.map(([name, ...paths]) => {
-      if (e === 1) return { name, open: name === 'Emitter', rows: piecesOf(name, paths, take) };
-      return { name, open: name === 'Emitter', rows: piecesOf(name, paths, (p) => seg.get(p) || []).map((r) => cloneRow(r, e)) };
-    }); return { id: 'e' + e, name: 'Emitter ' + e, groups }; };
+    /* [layout 2026-12-15] The Emitter group: Active always on top (pin), then Setup (shape, size, mode, where with the Around / Inside
+       settings right under it, count), the shape's own settings, Cloud, Parent, and one Placement section (position, rotation, spin). */
+    const SHAPE_IC = { 0: '<circle cx="14" cy="14" r="9"/><path d="M5 14c0 2 4 3.5 9 3.5s9-1.5 9-3.5"/>', 1: '<path d="M3 19l6-10h16l-6 10z"/>', 2: '<path d="M5 9l9-4 9 4v10l-9 4-9-4z"/><path d="M5 9l9 4 9-4M14 13v10"/>',
+      3: '<ellipse cx="14" cy="14" rx="10" ry="6"/><ellipse cx="14" cy="13.5" rx="4" ry="1.8"/>', 5: '<ellipse cx="14" cy="14" rx="10" ry="4.5"/><path d="M14 14h.01"/>', 4: '<circle cx="10.5" cy="15.5" r="5.5"/><circle cx="18.5" cy="11" r="4"/>',
+      13: '<path d="M7 16h.01M11 11h.01M12 17h.01M16 13h.01M17 19h.01M20 9h.01M21 15h.01M9 8h.01M14 7h.01M5 12h.01M23 12h.01" stroke-width="2"/>' };
+    const WHERE_IC = { surface: '<circle cx="14" cy="14" r="8.5" opacity=".3"/><circle cx="14" cy="14" r="8.5" stroke-width="2.2" stroke-dasharray="0.01 4.45"/>',
+      inside: '<circle cx="14" cy="14" r="9.5" opacity=".4"/><path d="M11 11h.01M16 10h.01M14 14h.01M10 16h.01M17 16h.01M13 18.500h.01" stroke-width="2.2"/>',
+      shell: '<circle cx="14" cy="14" r="4" opacity=".4"/><circle cx="14" cy="14" r="10.5" stroke-width="2.2" stroke-dasharray="0.01 4.7"/>' };
+    const emitterRows = (get, e) => {
+      const pop = get('form/Population:'), shp = get('form/Shape'), k = (rows, key) => rows.find((r) => r.k === key), body = (path) => get(path).filter((r) => r.type !== 'sub');
+      return [k(pop, 'eon'), sub('Setup'), Object.assign(k(shp, 'shape'), { icons: SHAPE_IC }), k(shp, 'size'), k(shp, 'morph'), k(pop, 'lmode'), Object.assign(k(pop, 'ewhere'), { icons: WHERE_IC }),
+        ...body('form/Population:Around it'), ...body('form/Population:Inside it'), k(pop, 'lcount'), k(pop, 'depth'),
+        ...piecesOf('Emitter', ['Shape details=form/Shape details'], get), ...piecesOf('Emitter', ['Cloud=form/Cloud', 'form/Population:Parent'], get),
+        sub('Placement'), { type: 'buttons', __move: true, buttons: [{ label: 'Move on the picture', onClick: () => window.__emMove && window.__emMove(e) }] },
+        ...body('form/Population:Position'), ...body('form/Population:Rotation'), ...body('form/Population:Spin')].filter(Boolean);
+    };
+    const EMBSUB = { Patches: 'Ember patches', Flicker: 'Ember flicker', Light: 'Ember light' };
+    const emitterTab = (e) => { const get = e === 1 ? take : (p) => seg.get(p) || [];
+      const groups = EG.map(([name, ...paths]) => {
+        let rows = name === 'Emitter' ? emitterRows(get, e) : piecesOf(name, paths, get);
+        if (name === 'Look') rows = rows.filter((r) => !(r.type === 'sub' && EMBSUB[r.text]));   // the embers' own parts stay under the one word Embers
+        if (e > 1) rows = rows.map((r) => (r.__move ? r : cloneRow(r, e)));
+        return Object.assign({ name, open: name === 'Emitter', rows }, name === 'Emitter' ? { pin: true } : null);
+      });
+      { const mo = groups.find((g) => g.name === 'Motion'), lk = groups.find((g) => g.name === 'Look'), key = ek(e, 'sizemix'), i = mo.rows.findIndex((r) => r.k === key);   // Size mix is about sizes: beside Size variation
+        if (i >= 0) { const [r] = mo.rows.splice(i, 1), at = lk.rows.findIndex((x) => x.k === ek(e, 'pvary')); lk.rows.splice(at + 1, 0, r); } }
+      return { id: 'e' + e, name: 'Emitter ' + e, groups }; };
     const tabs = [
       ...[1, 2, 3].map(emitterTab),
       { id: 'forces', name: 'Forces', groups: [G('Wind', 'motion/Wind'), G('Forces', 'motion/Forces:', 'motion/Forces:Paint'), G('Force A', 'motion/Force A'), G('Force B', 'motion/Force B'), G('Force C', 'motion/Force C'), G('Force D', 'motion/Force D'),
@@ -7944,7 +7974,7 @@ const Net = (() => {
       [K('nlaycore'), () => (shell() ? 'Around it, the outer-layer pattern places them.' : null)],
       [K('dinflow dswirl fswirl'), (s) => (s.pinned || s.ln ? null : 'Only pinned particles and lines follow the spiral.')],
       [K('cldveil cldsharp cldscale cldwarp cldfloor cldseed'), (s) => (!cloud() && ((s.ln && !s.pinned) || (inside() && mode() !== 'pinned')) ? 'Veils only place pinned and flowing particles.' : null)],
-      [K('femscale'), off('femturb', 'Turbulence')], [K('smkscale smkturb smkwisp'), off('smkspeed', 'Current')], [K('curw'), off('curspeed', 'Current speed')], [K('hvary'), off('home', 'Pull home')], [K('hvary grid'), (s) => (s.pinned ? null : 'This only acts on pinned particles.')],
+      [K('femscale'), off('femturb', 'Turbulence')], [K('smkscale smkturb smkwisp'), off('smkspeed', 'Current')], [K('curw'), () => (Math.abs(P.curspeed) > 0.001 ? null : 'Current speed is 0.')], [K('hvary'), off('home', 'Pull home')], [K('hvary grid'), (s) => (s.pinned ? null : 'This only acts on pinned particles.')],
       // lines: what each source of lines reads
       [K('lnorder lnwidth lnlen lnbundle'), () => (P.lnfrom === 'fountain' ? 'A Fountain draws its own plumes: these shape Bent lanes and Traced flow.' : null)],
       [K('lndir'), () => ((P.lnfrom === 'fountain' || P.lnfrom === 'flow') && !(Math.round(P.lnmotes) > 0) ? 'Only Bent lanes and Traced flow have a direction.' : null)],
@@ -7969,7 +7999,8 @@ const Net = (() => {
       [K('heat heatpulse heatcool heatlift heattint heatglow poprel poprelk'), () => (emit() && !cloud() ? 'Emitted particles do not take this.' : null)],
       [K('columns colride colhvar colh colsp colpeak colpatch colpatchsize colbright grow growspeed together stream colbeat colbease scols colCol'), () => (inside() ? 'Columns rise from the surface: nothing inside grows them.' : shell() && free() ? 'Smoke and swarms round the shape grow no columns.' : null)],
       [K('colride colhvar colh colsp colpatch colpatchsize colbright grow growspeed together stream colbeat colbease scols'), (s) => (s.sh === 13 ? CLOUD : null)],
-      [K('popCol'), off('popb', 'Second kind')], [K('popspeed'), (s) => (s.ins ? null : 'Only a second kind living Inside it has its own speed.')],
+      [K('popCol popglow'), off('popb', 'Second kind')], [K('popcast'), () => (P.popb > 0.001 && P.popglow > 0.001 ? null : 'The second kind does not glow.')],
+      [K('embwhere embregion embsoft embpatch embpsize embdrift embflick embflsp embcast embreach embkick'), () => (P.embers > 0.001 ? null : 'No particles are embers: raise Embers first.')], [K('popspeed'), (s) => (s.ins ? null : 'Only a second kind living Inside it has its own speed.')],
       [K('nclusters ncluslay ncspread ncorbit'), () => (P.nouter > 0.999 ? 'Clusters split the shape itself, not what lives around it.' : null)],
       [K('life'), () => (free() && !cloud() ? 'Smoke and swarms live on.' : emit() && !cloud() ? 'Emitted particles have their own Lifetime (Emit).' : null)],
       [K('immeven immstray'), (s) => (s.flow && !emit() && !(free() && !cloud()) ? null : 'Only particles flowing over the shape use this.')],
@@ -8245,6 +8276,45 @@ const Net = (() => {
   }
   const pointer = { ndc: [0, 0], hover: false, dragging: false };
   const pts = new Map();
+  /* [move 2026-12-15] Move on the picture (Emitter → Placement): while it is on, a drag on the picture moves that emitter across
+     the view, Shift-drag brings it nearer or farther, Alt-drag turns it. A ring marks its centre. Esc or the button again ends it;
+     the right button, the wheel and the middle button keep working the camera. */
+  const MOVE = { e: 0, hud: null, ring: null, raf: 0 };
+  const moveWorld = (e) => M4.dir(M4.rotY((Field.state && Field.state.rotY) || 0), eOffset(panel.values, e));
+  const moveDrag = (dx, dy, ev) => {
+    const e = MOVE.e, Vv = panel.values, num = (k) => +Vv[ek(e, k)] || 0;
+    if (ev.altKey) { const wrap = (a) => ((a + 180) % 360 + 360) % 360 - 180; panel.set(ek(e, 'ery'), wrap(num('ery') + dx * 0.4)); panel.set(ek(e, 'erx'), wrap(num('erx') + dy * 0.4)); return; }
+    const c = camPose(), wp = moveWorld(e), dist = Math.max(0.2, Math.hypot(c.pos[0] - wp[0], c.pos[1] - wp[1], c.pos[2] - wp[2]));
+    const k = dist * 2 * Math.tan(((Field.state && Field.state.camFov) || 0.6) / 2) / Math.max(1, canvas.clientHeight);
+    const wd = ev.shiftKey ? [c.dir[0] * dy * k * 2, c.dir[1] * dy * k * 2, c.dir[2] * dy * k * 2]
+      : [c.right[0] * dx * k - c.up[0] * dy * k, c.right[1] * dx * k - c.up[1] * dy * k, c.right[2] * dx * k - c.up[2] * dy * k];
+    const ld = M4.dirT(M4.rotY((Field.state && Field.state.rotY) || 0), wd);
+    ['epx', 'epy', 'epz'].forEach((key, i) => panel.set(ek(e, key), clampN(num(key) + ld[i], -8, 8)));
+  };
+  const moveShow = () => {
+    MOVE.raf = 0; if (!MOVE.e) return;
+    const S0 = Field.state, r = canvas.getBoundingClientRect();
+    if (S0 && S0.view && S0.proj) { const c = M4.clip(M4.mul(S0.proj, S0.view), moveWorld(MOVE.e)), ok = c[3] > 0.05;
+      MOVE.ring.style.display = ok ? '' : 'none';
+      if (ok) { MOVE.ring.style.left = (r.left + (c[0] / c[3] * 0.5 + 0.5) * r.width) + 'px'; MOVE.ring.style.top = (r.top + (0.5 - c[1] / c[3] * 0.5) * r.height) + 'px'; } }
+    MOVE.hud.style.left = (r.left + r.width / 2) + 'px'; MOVE.hud.style.top = (r.top + 56) + 'px';
+    MOVE.raf = requestAnimationFrame(moveShow);
+  };
+  window.__emMove = (e) => {
+    MOVE.e = MOVE.e === e || !e ? 0 : e;
+    if (!MOVE.hud) {
+      const h = MOVE.hud = document.createElement('div'), g = MOVE.ring = document.createElement('div');
+      h.style.cssText = 'position:fixed;z-index:9;transform:translateX(-50%);pointer-events:none;white-space:nowrap;font:400 12px/1.3 var(--ctl-font, system-ui, sans-serif);color:#fff;background:rgba(18,18,20,.78);padding:7px 12px;border-radius:6px';
+      g.style.cssText = 'position:fixed;z-index:9;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.55);pointer-events:none';
+      document.body.appendChild(h); document.body.appendChild(g);
+      addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && MOVE.e) window.__emMove(0); });
+    }
+    MOVE.hud.style.display = MOVE.ring.style.display = MOVE.e ? '' : 'none';
+    MOVE.hud.textContent = 'Moving Emitter ' + MOVE.e + ' · drag: move · Shift-drag: nearer or farther · Alt-drag: turn · Esc: done';
+    canvas.style.cursor = MOVE.e ? 'move' : '';
+    panel.element.querySelectorAll('.ctl-btns button').forEach((b) => { if (/^(Move on the picture|Done moving)$/.test(b.textContent)) b.textContent = MOVE.e && b.closest('.ctl-pane') && b.closest('.ctl-pane').dataset.tab === 'e' + MOVE.e ? 'Done moving' : 'Move on the picture'; });
+    if (MOVE.e && !MOVE.raf) moveShow();
+  };
   let lastX = 0, lastY = 0, pinch = 0, down = null, velO = 0, velE = 0;
   const setNDC = (e) => { const r = canvas.getBoundingClientRect(); pointer.ndc = [((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1]; };
   const orbitBy = (dO, dE) => { let o = P.corbit + dO; o = ((o + 180) % 360 + 360) % 360 - 180; panel.set('corbit', o); panel.set('celev', clampN(P.celev + dE, -89, 89)); };
@@ -8253,7 +8323,7 @@ const Net = (() => {
   canvas.addEventListener('pointerdown', (e) => {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId);
     lastX = e.clientX; lastY = e.clientY; setNDC(e); pointer.dragging = true; velO = velE = 0;
-    down = { x: e.clientX, y: e.clientY, t: performance.now(), pan: e.shiftKey || e.button === 2, zoom: e.button === 1 && (e.ctrlKey || e.metaKey) };   // (Blender: middle orbits, Shift+middle pans, Ctrl+middle zooms)
+    down = { x: e.clientX, y: e.clientY, t: performance.now(), btn: e.button, pan: e.shiftKey || e.button === 2, zoom: e.button === 1 && (e.ctrlKey || e.metaKey) };   // (Blender: middle orbits, Shift+middle pans, Ctrl+middle zooms)
     if (e.button === 1) e.preventDefault();
     if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
   });
@@ -8264,6 +8334,7 @@ const Net = (() => {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch > 0) panel.set('zoom', clampN(P.zoom * d / pinch, 0.3, 6)); pinch = d; return; }
     const dx = e.clientX - lastX, dy = e.clientY - lastY; lastX = e.clientX; lastY = e.clientY;
+    if (MOVE.e && down && down.btn === 0 && !down.zoom) { moveDrag(dx, dy, e); return; }   // [move 2026-12-15] moving an emitter on the picture
     if (down && down.zoom) { panel.set('zoom', clampN(P.zoom * Math.exp(-dy * 0.006), 0.3, 6)); }
     else if (down && down.pan) {                      // panning moves the target, so the camera then orbits round what it is looking at
       const c = camPose(), k = c.d * 2 * Math.tan(((Field.state && Field.state.camFov) || 0.6) / 2) / Math.max(1, canvas.clientHeight);
@@ -8273,7 +8344,7 @@ const Net = (() => {
   });
   const endPointer = (e) => {
     const tap = down && pts.size === 1 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 350;
-    if (tap) { setNDC(e); Field.tap(pointer.ndc); velO = velE = 0; }
+    if (tap && !MOVE.e) { setNDC(e); Field.tap(pointer.ndc); velO = velE = 0; }
     pts.delete(e.pointerId); pinch = 0; down = null;
     if (pts.size === 0) pointer.dragging = false;
     if (pts.size === 1) { const p = [...pts.values()][0]; lastX = p.x; lastY = p.y; }

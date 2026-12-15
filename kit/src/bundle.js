@@ -862,7 +862,7 @@ function createPanel(spec) {
   function chipSel(def, opts) {
     const k = def.k;
     if (def.list) return makeList(def, opts);   // [project] 2026-12-08
-    if (def.shapes) return makeShapes(def, opts);
+    if (def.shapes || def.icons) return makeShapes(def, opts);
     return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps, seg: def.seg,   // [quiet] seg: true = the segmented picker (as in pop-ups)
       get: () => values[k],
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
@@ -885,7 +885,8 @@ function createPanel(spec) {
   }
   /* [project] 2026-12-08: shapes: true draws a choice of picture shapes (values '16:9', '9:16'…, 'window', 'free') as a row of
      the shapes themselves in the knobs' thin line, the name under each (the Canvas's Aspect, the project's video) */
-  function shapeSvg(id) {
+  function shapeSvg(id, icons) {
+    if (icons && icons[id] != null) return '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[id] + '</svg>';   // [quiet] 2026-12-15: icons: { value: svg paths } = the page's own pictures
     const m = String(id).match(/^(\d+):(\d+)$/), box = 22, svg = inner => '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
     if (m) { const a = +m[1], b = +m[2], w = a >= b ? box : box * a / b, h = a >= b ? box * b / a : box; return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>'); }
     if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
@@ -894,7 +895,8 @@ function createPanel(spec) {
   function makeShapes(def, opts) {
     const k = def.k, cell = el('div', 'ctl-shapes'); cell.setAttribute('role', 'radiogroup'); cell.setAttribute('aria-label', def.label || k);
     cell.style.gridTemplateColumns = 'repeat(' + opts.length + ', minmax(0, 1fr))';
-    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0]) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
+    if (def.icons && def.label) cell.dataset.label = def.label;
+    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0], def.icons) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
       b.addEventListener('click', () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); cell.appendChild(b); return b; });
     const paint = () => btns.forEach(b => b.setAttribute('aria-checked', b.dataset.v === String(values[k]) ? 'true' : 'false'));
     paint();
@@ -1581,6 +1583,7 @@ function createPanel(spec) {
       if (flat) inner.closest('.ctl-group').classList.add('ctl-flat');
       let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
+      if (g.pin) inner.closest('.ctl-group').classList.add('qs-pinned');   // [quiet] 2026-12-15: pin: true = the rows before the first section line always show, above the section words
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
       if (r0 && r0.type === 'note' && !flat) { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
@@ -3864,8 +3867,9 @@ function createPanel(spec) {
           if (mate) c = QS.tint(mate, WV || values); }
         if (g.sec.style.getPropertyValue('--qs-tint') !== c) { if (c) g.sec.style.setProperty('--qs-tint', c); else g.sec.style.removeProperty('--qs-tint'); } }
       if (g.fixed || !g.inner) return;                                         // the kit's own groups: a colour, no section words
-      const inner = g.inner, kids = [...inner.children];
+      const pin = g.sec.classList.contains('qs-pinned');                       // [quiet] 2026-12-15
       let bar = g.sec.querySelector(':scope .qs-subs');
+      const inner = g.inner, kids = [...inner.children].filter(c => c !== bar);
       const hide = new Set(), done = () => kids.forEach(c => c.classList.toggle('qs-hide', hide.has(c)));   // only what changes, so a click is never lost
       const lines = kids.filter(c => c.classList.contains('ctl-kline') && !c.classList.contains('cs-when-off'));
       if (all || !lines.length) { if (bar) bar.hidden = true; done(); return; }
@@ -3873,10 +3877,11 @@ function createPanel(spec) {
       kids.forEach(c => { if (lines.includes(c)) segs.push({ name: c.textContent, nodes: [c] }); else segs[segs.length - 1].nodes.push(c); });
       const has = sg => sg.nodes.some(n => !n.classList.contains('ctl-kline') && !n.classList.contains('ctl-gdesc') && !n.classList.contains('cs-when-off') && !n.hidden
         && (!n.classList.contains('ctl-knobs') || [...n.children].some(r => !r.classList.contains('cs-when-off') && !r.hidden && !r.classList.contains('ctl-tip') && !r.classList.contains('ctl-lfo-ed'))));
-      const shown = segs.filter((sg, i) => i === 0 ? has(sg) : true);
-      if (shown.length < 2) { if (bar) bar.hidden = true; done(); return; }
+      const shown = segs.filter((sg, i) => i === 0 ? !pin && has(sg) : true);
+      if (shown.length < (pin ? 1 : 2)) { if (bar) bar.hidden = true; done(); return; }
       let pick = Math.min(qsPick[gid] || 0, shown.length - 1);
       if (!bar) { bar = el('div', 'qs-subs'); inner.parentElement.insertBefore(bar, inner); }
+      if (pin) { const at = kids.find(c => c.classList.contains('ctl-kline')); if (at && bar.nextSibling !== at) inner.insertBefore(bar, at); }   // after the pinned rows
       bar.hidden = false;
       const names = shown.map(sg => sg.name).join('\u0001');                  // the words are made again only when they change
       if (bar.dataset.names !== names) { bar.dataset.names = names; bar.replaceChildren();

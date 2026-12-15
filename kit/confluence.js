@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 4c557d2c93). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 6aaeb7b93e). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -863,7 +863,7 @@ function createPanel(spec) {
   function chipSel(def, opts) {
     const k = def.k;
     if (def.list) return makeList(def, opts);   // [project] 2026-12-08
-    if (def.shapes) return makeShapes(def, opts);
+    if (def.shapes || def.icons) return makeShapes(def, opts);
     return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps, seg: def.seg,   // [quiet] seg: true = the segmented picker (as in pop-ups)
       get: () => values[k],
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
@@ -886,7 +886,8 @@ function createPanel(spec) {
   }
   /* [project] 2026-12-08: shapes: true draws a choice of picture shapes (values '16:9', '9:16'…, 'window', 'free') as a row of
      the shapes themselves in the knobs' thin line, the name under each (the Canvas's Aspect, the project's video) */
-  function shapeSvg(id) {
+  function shapeSvg(id, icons) {
+    if (icons && icons[id] != null) return '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[id] + '</svg>';   // [quiet] 2026-12-15: icons: { value: svg paths } = the page's own pictures
     const m = String(id).match(/^(\d+):(\d+)$/), box = 22, svg = inner => '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
     if (m) { const a = +m[1], b = +m[2], w = a >= b ? box : box * a / b, h = a >= b ? box * b / a : box; return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>'); }
     if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
@@ -895,7 +896,8 @@ function createPanel(spec) {
   function makeShapes(def, opts) {
     const k = def.k, cell = el('div', 'ctl-shapes'); cell.setAttribute('role', 'radiogroup'); cell.setAttribute('aria-label', def.label || k);
     cell.style.gridTemplateColumns = 'repeat(' + opts.length + ', minmax(0, 1fr))';
-    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0]) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
+    if (def.icons && def.label) cell.dataset.label = def.label;
+    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0], def.icons) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
       b.addEventListener('click', () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); cell.appendChild(b); return b; });
     const paint = () => btns.forEach(b => b.setAttribute('aria-checked', b.dataset.v === String(values[k]) ? 'true' : 'false'));
     paint();
@@ -1582,6 +1584,7 @@ function createPanel(spec) {
       if (flat) inner.closest('.ctl-group').classList.add('ctl-flat');
       let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
+      if (g.pin) inner.closest('.ctl-group').classList.add('qs-pinned');   // [quiet] 2026-12-15: pin: true = the rows before the first section line always show, above the section words
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
       if (r0 && r0.type === 'note' && !flat) { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
@@ -3865,8 +3868,9 @@ function createPanel(spec) {
           if (mate) c = QS.tint(mate, WV || values); }
         if (g.sec.style.getPropertyValue('--qs-tint') !== c) { if (c) g.sec.style.setProperty('--qs-tint', c); else g.sec.style.removeProperty('--qs-tint'); } }
       if (g.fixed || !g.inner) return;                                         // the kit's own groups: a colour, no section words
-      const inner = g.inner, kids = [...inner.children];
+      const pin = g.sec.classList.contains('qs-pinned');                       // [quiet] 2026-12-15
       let bar = g.sec.querySelector(':scope .qs-subs');
+      const inner = g.inner, kids = [...inner.children].filter(c => c !== bar);
       const hide = new Set(), done = () => kids.forEach(c => c.classList.toggle('qs-hide', hide.has(c)));   // only what changes, so a click is never lost
       const lines = kids.filter(c => c.classList.contains('ctl-kline') && !c.classList.contains('cs-when-off'));
       if (all || !lines.length) { if (bar) bar.hidden = true; done(); return; }
@@ -3874,10 +3878,11 @@ function createPanel(spec) {
       kids.forEach(c => { if (lines.includes(c)) segs.push({ name: c.textContent, nodes: [c] }); else segs[segs.length - 1].nodes.push(c); });
       const has = sg => sg.nodes.some(n => !n.classList.contains('ctl-kline') && !n.classList.contains('ctl-gdesc') && !n.classList.contains('cs-when-off') && !n.hidden
         && (!n.classList.contains('ctl-knobs') || [...n.children].some(r => !r.classList.contains('cs-when-off') && !r.hidden && !r.classList.contains('ctl-tip') && !r.classList.contains('ctl-lfo-ed'))));
-      const shown = segs.filter((sg, i) => i === 0 ? has(sg) : true);
-      if (shown.length < 2) { if (bar) bar.hidden = true; done(); return; }
+      const shown = segs.filter((sg, i) => i === 0 ? !pin && has(sg) : true);
+      if (shown.length < (pin ? 1 : 2)) { if (bar) bar.hidden = true; done(); return; }
       let pick = Math.min(qsPick[gid] || 0, shown.length - 1);
       if (!bar) { bar = el('div', 'qs-subs'); inner.parentElement.insertBefore(bar, inner); }
+      if (pin) { const at = kids.find(c => c.classList.contains('ctl-kline')); if (at && bar.nextSibling !== at) inner.insertBefore(bar, at); }   // after the pinned rows
       bar.hidden = false;
       const names = shown.map(sg => sg.name).join('\u0001');                  // the words are made again only when they change
       if (bar.dataset.names !== names) { bar.dataset.names = names; bar.replaceChildren();
@@ -7951,7 +7956,8 @@ window.Confluence = { createPanel: window.createPanel };
   // [gallery] the Glitch layer folded (its effects hidden), kept for every page
   const glFold = () => { try { return localStorage.getItem('cfx-glitch-fold') === '1'; } catch (e) { return false; } };
   let chainEl = null, seqEl = null, looksEl = null, chainDrawn = '', chainNow = -1, chainHitSig = '';
-  const views = () => [chainEl, seqEl, looksEl].filter((v) => v && v.isConnected);
+  const playEls = [];                                 // [gallery] 2026-12-15: each FX tab's own switch, Plays and steps (buildPlay)
+  const views = () => [chainEl, seqEl, looksEl].concat(playEls).filter((v) => v && v.isConnected);
   function chainSig() { const s = cst(); return chainAll().map((x) => x + (stageOn(x) ? '+' : '-')).join(',') + '|' + JSON.stringify(s) + '|' + saving + '|' + delAsk; }
   function updateChain() {
     const vs = views(); if (!vs.length) return;
@@ -8041,7 +8047,24 @@ window.Confluence = { createPanel: window.createPanel };
   }
   // Colour flip › Looks
   const looksHtml = () => { const s = cst(); return dotsHtml('Looks in the draw', 'flip', FLIP_LOOKS.map(([x, n]) => ['look', 'data-look="' + x + '"', n, s.draw.includes(x)]), true, true); };
+  /* [gallery] 2026-12-15: at the top of every FX tab, what that tab holds: a switch for each effect or layer, how it plays
+     (Always / Steps / Hits) and its steps, so it can be set in place. Levels and hit sources stay in Rhythm. */
+  function playHtml(ids) {
+    const s = cst(), gOff = s.off.includes('glitch');
+    return ids.map((id) => {
+      const lay = id === 'mosh' || id === 'grid' || LAYERS.includes(id), on = lay ? mode(s, id) !== 'off' : s.fx.includes(id) && !gOff, m = mode(s, id), name = lay ? STAGE_NAME[id] + (id === 'lrb' || id === 'lflip' ? ', whole picture' : '') : fxName(id);
+      let h = '<div class="gx-leaf' + (on ? '' : ' gx-off') + '" data-id="' + id + '" data-hit="' + id + '"><div class="gx-phead"><span class="gx-name">' + esc2(name) + '</span>' +
+        '<span class="gx-hint">' + (on ? '' : !lay && s.fx.includes(id) ? 'the Glitch layer is off' : 'off') + '</span>' + swHtml(lay ? 'onoff' : 'fxon', id, on, name) + '</div>';
+      if (on) {
+        h += dotsHtml('Plays', id, [['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']].map(([v, n]) => ['mode', 'data-m="' + v + '"', n, m === v, MODE_TIP[v]]), false, false);
+        if (m === 'steps') h += '<div class="gx-patrow">' + stepsHtml(pat(s, id)) + '<button type="button" class="gx-b" data-act="deal" data-id="' + id + '" title="Deal a new pattern">Deal</button></div>';
+      }
+      return h + '</div>';
+    }).join('');
+  }
+  function buildPlay(el, ids) { el._ids = ids; el.className = 'gx-chain gx-seq gx-play'; playEls.push(el); wire(el); drawChain(); }
   function drawChain() {
+    playEls.forEach((el) => { if (el.isConnected) el.innerHTML = playHtml(el._ids); });
     if (chainEl && chainEl.isConnected) chainEl.innerHTML = layersHtml();
     if (seqEl && seqEl.isConnected) seqEl.innerHTML = seqHtml();
     if (looksEl && looksEl.isConnected) looksEl.innerHTML = looksHtml();
@@ -8145,6 +8168,7 @@ window.Confluence = { createPanel: window.createPanel };
     if (act === 'fold') { try { localStorage.setItem('cfx-glitch-fold', glFold() ? '0' : '1'); } catch (e) {} drawChain(); return; }
     if (act === 'tab') { const t = btn && btn.dataset.tab; if (t) panel.showTab(t); return; }
     if (act === 'restart') { chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; return; }
+    if (act === 'fxon') { const c = cst(); if (c.fx.includes(id) && c.off.includes('glitch')) { act = 'stage'; id = 'glitch'; } else act = 'chip'; }   // a tab's own switch: lights the effect, and the Glitch layer with it
     const s = JSON.parse(JSON.stringify(cst())), all = chainAll();
     if (act === 'stage') {
       if (id === 'tracker') { if (TRK) panel.set(TRK, P[TRK] === 'on' ? 'off' : 'on'); return; }
@@ -8364,6 +8388,12 @@ window.Confluence = { createPanel: window.createPanel };
     // Rhythm › Sequencer: a row for each thing, its Plays on the name's line, under it its steps, or its level (and its hits)
     '.ctl-panel .gx-chain.gx-seq .gx-leaf{border-top:1px solid var(--gx-line);padding:6px 0 10px}',
     '.ctl-panel .gx-chain.gx-seq .gx-leaf.gx-off{opacity:.45}',
+    '.ctl-panel .gx-chain .gx-phead{display:flex;align-items:center;gap:10px;min-height:24px}',
+    '.ctl-panel .gx-chain .gx-phead .gx-name{font-size:14px;color:var(--th-ink,#fff)}',
+    '.ctl-panel .gx-chain .gx-phead .gx-hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.ctl-panel .gx-chain.gx-play .gx-leaf:first-child{border-top:0;padding-top:0}',
+    '.ctl-panel .gx-chain.gx-play .gx-leaf.gx-off{opacity:1}',
+    '.ctl-panel .gx-chain.gx-play .gx-leaf.gx-off .gx-name{opacity:.5}',
     '.ctl-panel .gx-chain .gx-patrow{display:flex;align-items:center;gap:10px;margin-top:4px}',
     '.ctl-panel .gx-chain .gx-steps{flex:1;display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:30px;touch-action:none;cursor:crosshair}',
     '.ctl-panel .gx-chain .gx-st{position:relative;display:block;background:color-mix(in srgb,var(--th-track,#444) 55%,transparent);cursor:crosshair;touch-action:none}',
@@ -8967,6 +8997,10 @@ window.Confluence = { createPanel: window.createPanel };
         return r; }) })) });
       const GLOW_TAB = { id: 'post-glow', name: 'Glow', groups: [free(GLOW_G)] };
       FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, { id: 'cfx-gl-sort', name: 'Pixel sort', groups: [free(PS_G)] }, Object.assign({}, TY_TAB, { groups: [free(TYL_G)].concat(TY_GROUPS) }), { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, GLOW_TAB]);
+      { const playG = (ids) => ({ name: 'Plays', flat: true, open: true, rows: [{ type: 'custom', build: (el) => buildPlay(el, ids) }] });   // [gallery] 2026-12-15
+        const own = { 'cfx-mosh': ['mosh'], 'cfx-grid': ['grid'], 'cfx-gl-disp': ['ldisp'], 'cfx-gl-sort': ['lsort'], 'cfx-gl-type': ['ltype'], 'cfx-gl-gg': ['lgg'], 'post-glow': ['lglow'] };
+        FAMS.forEach(([fam, ids]) => { own[famTab(fam)] = ids.filter((x) => CHIP_IDS.includes(x)).concat(fam === 'Rainbow' ? ['lrb'] : fam === 'Colour flip' ? ['lflip'] : []); });
+        FXTABS.forEach((t) => { const ids = (own[t.id] || []).filter((x) => x !== 'grid' || GRID); if (ids.length) t.groups = [playG(ids)].concat(t.groups); }); }
       // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
       const tkTab = TRK ? tabs0.find((t) => t && t.id === (TRK === 'trk' ? 'track' : 'tracker')) : null;
       if (Array.isArray(opt.tabs)) opt.tabs = tabs0.filter((t) => t !== tkTab).concat(FXTABS, tkTab ? [tkTab] : []);

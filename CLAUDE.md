@@ -272,6 +272,12 @@ The README explains the project for humans; this file is the working context.
     always open, the line between groups as separator (the project's left panel, the project's Sound tab).
     A choice that is a scale (3+ options, numeric values going up, names like ¼ beat/Bar, Low/Mid/High, 2×, 16 px, 520k)
     is drawn as the slider row with a square per step, lit up to the chosen one (makeSteps); `steps: true/false` on the row forces it either way.
+  - Kit additions 2026-12-15 (bundle.js/.css, marked [quiet] 2026-12-15, NOT yet in the design system): a group with `pin: true`
+    keeps the rows before its first section line always on show, above the section words (the first section then needs a line of its
+    own); a chips row with `icons: { value: '<svg paths in a 28 box>' }` is drawn as the shapes row with those pictures and its label.
+    glitch.template.js: every FX tab on chain pages starts with a flat "Plays" group (buildPlay / playHtml / playEls): per effect or
+    layer of that tab a switch (glitch effects: act 'fxon' = light it, and the Glitch layer with it), Always / Steps / Hits, and its
+    steps. Levels and hit sources stay in Rhythm. Checked on Plasma Drift (Chrome).
   - Segmented pickers (seg: true, and choices in pop-ups) always sit under their label across the whole width, options sharing it
     evenly, all at 11.5 px (2026-12-08c).
   - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project] (synced, version 46):
@@ -502,6 +508,16 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   emitter feels it. Sandbox: panel checks pass, two frames ran without errors; the picture itself not seen (needs the Mac).
   Not yet ruled: Vortex with nothing that can feel it, fnvflare/fnvlift, force ignored by every emitter, keysoft, lgshadow, flspeed on
   beat darts, fleak without lines, nbrco/nbroo/nlabeln/focus exceptions, lndir on Disc with Traced flow, lnlag under a swaying Fountain.
+- **Layout pass 2026-12-15** (owner's list): the Emitter group is built by `emitterRows`: Active (eon, was "Emitter") pinned above the
+  section words (kit group `pin: true`), then Setup (shape as icons, size, morph, mode, where as icons with the Around / Inside rows right
+  under it, count, depth), Shape details (+ Box, Disc, Funnel), Cloud, Parent, Placement (position + rotation + spin in one, with
+  "Move on the picture": MOVE / `window.__emMove(e)`: drag moves the emitter across the view, Shift-drag nearer/farther, Alt-drag turns,
+  a ring marks its centre, Esc ends; right button, wheel and middle button still work the camera). The Shape group is gone (inside
+  Emitter); Embers is a section of Look (one word; its rows hide while Embers is 0); Size mix sits after Size variation in Look.
+  Current width no longer hides with a negative Current speed. Second kind › Glow: popglow (it shines in its own colour) and popcast
+  (a soft wash of that colour on the emitter's other particles, like the embers' light; uniform vPop2). Not seen on a GPU.
+  Owner asked why the flow Styles look alike: they only change the large pattern of motion (base flow), and Turbulence's swirls ride
+  on top at about the same strength; suggested Turbulence ~0.2 + Streaks to see them. No engine change yet.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
