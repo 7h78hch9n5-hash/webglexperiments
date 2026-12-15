@@ -14,11 +14,6 @@ permissions:
   id-token: write
   actions: write
 
-# Only one deployment at a time; let an in-progress one finish.
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   # A push to another branch can't deploy itself (GitHub Pages only deploys from main),
   # so it asks main to deploy again, which picks the branch up.
@@ -33,6 +28,11 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Only one publish at a time; let an in-progress one finish. (Only this job waits: the check below takes
+    # many minutes and must not hold up the next publish.)
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -78,6 +78,10 @@ jobs:
   check:
     needs: deploy
     runs-on: ubuntu-latest
+    # A newer publish makes an older check pointless: it is stopped and the new one runs.
+    concurrency:
+      group: pages-check
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
