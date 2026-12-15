@@ -5366,7 +5366,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     else { const lc = M4.dir(view, Ld); rimDir = M4.dirT(view, [-lc[0] * 0.9, -lc[1] * 0.3 + 0.25, -0.8]); }    // behind, opposite the key
     rimDir = V.norm(rimDir);
     // the shadow map is this emitter's own, fitted round it (its shape, its cloud or its shell), wherever it sits
-    const shExt = S.fieldOn ? Math.max(...S.fieldB) * 1.05 : 1.55 * R * (1 + Math.max(0, +P.stretch || 0)) * Math.max(1, ...(S.box || [1, 1, 1])) * (P.ewhere === 'shell' ? Math.max(1, (+P.nomax || 1) / 1.4) : 1);
+    const shExt = S.fieldOn ? Math.max(...S.fieldB) * 1.05 : 1.55 * R * (1 + Math.max(0, +P.stretch || 0)) * Math.max(1, ...(S.box || [1, 1, 1])) * (P.ewhere === 'shell' ? Math.max(1, (1.1 + (+P.nomax || 1)) / 1.55) : 1);   // [lit 2026-12-15] the shell reaches to 1 + Farthest shape sizes: the map now holds all of it, so its far side falls in its own shadow
     const half = Math.max(0.4, shExt * 1.15), SHQ = globalThis.__IIsh || { S: 1024, N: 8, taps: 8 };
     const lx = V.norm(V.cross(Math.abs(Ld[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0], Ld)), ly = V.cross(Ld, lx);
     U.v3('sLightX', V.mul(lx, 1 / half)); U.v3('sLightY', V.mul(ly, 1 / half));
