@@ -438,6 +438,12 @@ The README explains the project for humans; this file is the working context.
   - Threshold and Corridor load three.js r128 from cdnjs.cloudflare.com (blocked in the sandbox: tests route it to a local copy).
   - Checked in the sandbox (Chrome, software rendering, desktop and phone size, v1 beside the working copy); not on a real GPU,
     not Safari, not with real music.
+- `experiments/threshold/` (three.js r128 from cdnjs; working copy on branch `threshold-orbit`, 2026-12-15): Camera › Still | Orbit
+  (camera.mode; orbitSpeed deg/s, orbitDist, angle) circles LOOK_BASE (8, -150), angle 0 = the still view. The terrain mesh is a fan
+  in front of the camera, turned by uGridO/uGridF (gridXZ in TERRAIN_COMMON); the sky plane follows; the camera is kept above heightAt.
+  Haze (air.vol, volHeight, shafts, forward, patchy, volDrift, volQuality): HAZE_GLSL hazeAlong, marched in the terrain and sky shaders
+  (equi-angular samples round the light, height falloff, drifting noise, ridge shadows via baseHN, Henyey-Greenstein). Checked in
+  headless Chrome on the Mac's GPU (Metal), not Safari, not a phone.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear

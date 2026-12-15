@@ -57,8 +57,9 @@
     shading: { direct: 4.4, fill: 0.22, spec: 0.8, sparkle: 1, shadow: 1, ambient: 1, cavity: 1 },
     surface: { detail: 15, rough: 0.56, erosion: 1, ripples: 1, quality: lowPower ? 'low' : 'high' },
     shape:   { seed: 921, massif: 1, peak: 1, crests: 1, far: 1, foreground: 1 },
-    air:     { fog: 0.0028, scatter: 1, haze: 0.12, sky: 1 },
-    camera:  { fov: 38, height: 30, drift: 1 },
+    air:     { fog: 0.0028, scatter: 1, haze: 0.12, sky: 1,
+               vol: 0.4, volHeight: 40, shafts: 1, forward: 0.55, patchy: 0.5, volDrift: 1, volQuality: lowPower ? 'low' : 'medium' },
+    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0 },
     image:   { exposure: 1.35, contrast: 1.12, bloom: 1, threshold: 1, vignette: 0.85, grain: 1, grainSize: 1.5,
                grainMoves: true, scale: Math.min(window.devicePixelRatio || 1, 1.5), saturation: 1 },
     motion:  { mode: 'glide', duration: 0.8, ease: 'smooth', glitchToo: false, auto: false, every: 6 },
@@ -243,12 +244,18 @@
     uScanCount: { value: 1 }, uScanGap: { value: 6 }, uScanFade: { value: 0.75 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailAll: { value: 0 },
     uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanPos: { value: 0 }, uScanDir: { value: -1 }, uScanWidth: { value: 0.35 },
     uScanTrail: { value: 12 }, uScanCol: { value: new THREE.Vector3(1, 1, 1) },
+    uVol: { value: 0 }, uVolH: { value: 40 }, uShafts: { value: 1 }, uVolG: { value: 0.55 }, uPatchy: { value: 0.5 },
+    uVolT: { value: 0 }, uVolSteps: { value: 18 }, uVolJ: { value: 0 },
+    uGridO: { value: new THREE.Vector2(8, 70) }, uGridF: { value: new THREE.Vector2(0, -1) },
   };
 
   const TERRAIN_COMMON = /* glsl */`
     precision highp float;
     uniform sampler2D uHeight; uniform vec2 uGrid; uniform vec2 uHRange; uniform float uPacked; uniform vec4 uTerr;
     uniform vec2 uSeedOff; uniform float uDetail, uRough, uErosion;
+    // The mesh is a fan laid out in front of the camera; it is turned to wherever the camera looks
+    uniform vec2 uGridO, uGridF;
+    vec2 gridXZ(vec3 q){ return uGridO + uGridF * (70.0 - q.z) + vec2(-uGridF.y, uGridF.x) * (q.x - 8.0); }
     float baseH(vec2 xz){
       vec2 uv = clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0);
       vec2 g = uv * (uGrid - 1.0); vec2 f = fract(g); vec2 i0 = floor(g);
@@ -350,6 +357,61 @@
     }
   `;
 
+  // Haze: mist that the light really shines through. Marched along each view ray, with more samples
+  // near the light; ridges between a sample and the light shadow it, which makes the shafts.
+  const HAZE_GLSL = /* glsl */`
+    uniform float uVol, uVolH, uShafts, uVolG, uPatchy, uVolT, uVolSteps, uVolJ;
+    float baseHN(vec2 xz){
+      float h = texture2D(uHeight, clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0)).r;
+      return uPacked > 0.5 ? mix(uHRange.x, uHRange.y, h) : h;
+    }
+    // rgb: light scattered toward the eye (before the light's colour and strength), a: how much of what lies behind gets through
+    vec4 hazeAlong(vec3 ro, vec3 rd, float L, vec2 fc){
+      if (uVol <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+      float Lm = min(L, 700.0);
+      vec3 toC = uRectC - ro;
+      float tc = dot(toC, rd);
+      float D = max(length(toC - rd * tc), 18.0);
+      float a0 = atan(-tc / D), a1 = atan((Lm - tc) / D);
+      float n = uVolSteps;
+      float j = hash12(fc + fract(uVolJ) * 61.0);
+      float T = 1.0, glow = 0.0, tPrev = 0.0;
+      float sigma = uVol * 0.0024, g = uVolG, g2 = g * g;
+      for (int i = 0; i < 40; i++){
+        if (float(i) >= n) break;
+        float a = mix(a0, a1, (float(i) + j) / n);
+        float t = tc + D * tan(a);
+        vec3 s = ro + rd * t;
+        float dens = exp(-max(s.y - 2.0, 0.0) / uVolH);
+        if (uPatchy > 0.0) {
+          float nz = noised(s.xz * 0.011 + vec2(uVolT, uVolT * 0.6)).x * 0.65
+                   + noised(s.xz * 0.029 + vec2(s.y * 0.03 - uVolT * 1.7, uVolT)).x * 0.35;
+          dens *= max(1.0 + uPatchy * 1.5 * nz, 0.0);
+        }
+        dens *= sigma;
+        T *= exp(-dens * (t - tPrev)); tPrev = t;
+        vec3 lp = vec3(clamp(s.x, uRectC.x - uRectH.x, uRectC.x + uRectH.x),
+                       clamp(s.y, uRectC.y - uRectH.y, uRectC.y + uRectH.y), uRectC.z);
+        vec3 Lv = lp - s; float d = max(length(Lv), 0.5); vec3 Ld = Lv / d;
+        float emit = uSide == 0.0 ? 1.0 : clamp(-Ld.z * uSide * 1.1 + 0.05, 0.0, 1.0);
+        float att = emit / (1.0 + d * d * 0.0003);
+        float sh = 1.0;
+        if (uShafts > 0.0 && att > 0.003) {
+          vec3 c = mix(lp, uRectC, 0.35) - s;
+          for (int k = 0; k < 6; k++){
+            vec3 q = s + c * (0.04 + 0.16 * (float(k) + j));
+            sh = min(sh, clamp((q.y - baseHN(q.xz)) / 5.0 + 0.6, 0.0, 1.0));
+          }
+          sh = mix(1.0, sh, uShafts);
+        }
+        float ph = (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * dot(rd, Ld), 1.5);
+        float w = (a1 - a0) * (D * D + (t - tc) * (t - tc)) / (D * n);
+        glow += T * dens * att * sh * ph * w;
+      }
+      return vec4(vec3(glow), T);
+    }
+  `;
+
   const terrainMat = new THREE.ShaderMaterial({
     extensions: { derivatives: true },
     uniforms: U,
@@ -358,14 +420,15 @@
       varying vec3 vPos; varying vec2 vGrid;
       void main(){
         vGrid = grid;
-        vec3 p = position;
+        vec3 p = position; p.xz = gridXZ(position);
         p.y = baseH(p.xz) + detailH(p.xz, 0.0, 5);
         vPos = p;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: TERRAIN_COMMON + BEAM_GLSL + /* glsl */`
-      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uShapeK; uniform vec3 uLightCol;
-      uniform float uRipple, uDirect, uFill, uSpec, uSparkle, uShadowK, uAmbient, uCavity, uFog, uScatter, uHaze, uSide;
+      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uShapeK; uniform vec3 uLightCol; uniform float uSide;
+` + HAZE_GLSL + /* glsl */`
+      uniform float uRipple, uDirect, uFill, uSpec, uSparkle, uShadowK, uAmbient, uCavity, uFog, uScatter, uHaze;
       uniform float uWireLines, uWireDots, uWireOpacity, uDotSize, uMeshStep, uLineWidth; uniform vec3 uMeshCol;
       uniform float uContour, uContourStep, uContourWidth, uContourLit, uContourScan;
       uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanWidth, uScanTrail, uScanCount, uScanGap, uScanFade, uScanBehind, uScanGlow, uScanTrailAll;
@@ -468,6 +531,9 @@
         float haze = exp(-max(p.y - 4.0, 0.0) * 0.08) * exp(-length(p.xz - uRectC.xz) * 0.015) * uHaze * min(uLight, 1.0);
         col = mix(col, fogCol, clamp(fog + haze, 0.0, 1.0));
         float clear = 1.0 - clamp(fog, 0.0, 1.0) * 0.75;
+        vec4 hz = hazeAlong(cameraPosition, ray, dist, gl_FragCoord.xy);
+        col = col * hz.a + hz.rgb * 2.2 * uLight * uShapeK * uLightCol + vec3(0.012) * (1.0 - hz.a);
+        clear *= hz.a;
 
         // Lasers: bright spot and a little light where each beam meets the ground, then the beams themselves
         if (uBeamInt > 0.0) {
@@ -576,7 +642,7 @@
     }
     varying float vFade, vReveal;
     void main(){
-      vec3 p = position;
+      vec3 p = position; p.xz = gridXZ(position);
       p.y = baseH(p.xz) + detailH(p.xz, 0.0, 5) + 0.35;
       vFade = 1.0 - (1.0 - exp(-length(p - cameraPosition) * uFog)) * 0.75;
       // Same trail as the topographic lines: measured from the lead line only, and exactly zero
@@ -635,13 +701,18 @@
   const skyMat = new THREE.ShaderMaterial({
     uniforms: U, depthWrite: false,
     vertexShader: `varying vec3 vPos; void main(){ vPos=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.0);} `,
-    fragmentShader: SHAPE_GLSL + BEAM_GLSL + /* glsl */`
+    fragmentShader: TERRAIN_COMMON + SHAPE_GLSL + BEAM_GLSL + /* glsl */`
       uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uHalo, uHaloSize, uSky, uSkyTint, uSide, uShapeK; uniform vec3 uLightCol; varying vec3 vPos;
+` + HAZE_GLSL + /* glsl */`
       void main(){
         vec3 ro = cameraPosition, rd = normalize(vPos - cameraPosition);
         float t = (uRectC.z - ro.z) / rd.z;
         vec2 hit = (ro + rd * t).xy - uRectC.xy;
         float sd = max(sdShape(hit, uRectH), 0.0) / uHaloSize;
+        // Seen from the side the panel is a sliver and its glow thins out; from behind a one-sided light barely glows
+        vec3 toP = normalize(uRectC - ro);
+        float seen = (t > 0.0 ? 1.0 : 0.0) * smoothstep(0.0, 0.5, abs(toP.z));
+        if (uSide != 0.0) seen *= mix(0.12, 1.0, smoothstep(-0.15, 0.15, -toP.z * uSide));
         float gNear = exp(-sd/8.0)*0.35;
         float gWide = exp(-sd/30.0)*0.28 + exp(-sd/100.0)*0.14 + exp(-sd/320.0)*0.045;
         // Back-facing light: brighter rim, spilling past the panel's edges
@@ -649,7 +720,10 @@
         float horizon = exp(-max(vPos.y, 0.0) * 0.004) * 0.018 * uSky;
         vec3 halo = gNear * uLightCol + gWide * mix(vec3(1.0), uLightCol, uSkyTint);
         vec3 beams = beamsAlong(ro, rd, length(vPos - ro));
-        gl_FragColor = vec4(vec3(0.004 * uSky + horizon) + halo * uLight * uHalo * uShapeK + beams, 1.0);
+        vec3 col = vec3(0.004 * uSky + horizon) + halo * seen * uLight * uHalo * uShapeK;
+        vec4 hz = hazeAlong(ro, rd, 700.0, gl_FragCoord.xy);
+        col = col * hz.a + hz.rgb * 2.2 * uLight * uShapeK * uLightCol + vec3(0.012) * (1.0 - hz.a);
+        gl_FragColor = vec4(col + beams, 1.0);
       }`,
   });
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(6000, 3000), skyMat);
@@ -1228,6 +1302,17 @@
     'air.scatter': 'How much light glows in the fog when you look toward the light.',
     'air.haze': 'Low mist pooled in the valleys near the light.',
     'air.sky': 'Brightness of the sky away from the glow.',
+    'air.vol': 'Mist in the air that the light really shines through. It glows around the light, dims what is far away, and ridges cast shadows into it.',
+    'air.volHeight': 'How high the mist reaches above the valley floor before it thins out.',
+    'air.shafts': 'How strongly ridges block the light in the mist, which makes shafts of light and shadow.',
+    'air.forward': 'Low: the mist glows evenly from every side. High: it glows most when you look toward the light.',
+    'air.patchy': 'Uneven banks of mist instead of an even layer.',
+    'air.volDrift': 'How fast the banks of mist drift.',
+    'air.volQuality': 'Smoother haze costs frame rate. Low is a little grainier.',
+    'camera.mode': 'Still keeps the original view. Orbit circles the camera around the middle of the terrain, always looking at it.',
+    'camera.orbitSpeed': 'How fast the camera circles. Negative goes the other way, 0 holds it where it is.',
+    'camera.orbitDist': 'How far the camera stays from the middle while it circles.',
+    'camera.angle': 'Turns the camera around the middle by hand, on top of the circling. 0 is the front, 180 is behind the light.',
     'camera.fov': 'Field of view. Lower is a telephoto look; higher is wide angle.',
     'camera.height': 'How high the camera sits above the terrain.',
     'camera.drift': 'Slow idle sway of the camera when you are not moving.',
@@ -1290,7 +1375,7 @@
     storageKey: 'threshold',
     hotkey: 'h',
     start: lowPower ? 'closed' : 'open',
-    keep: [KEY['surface.quality'], KEY['image.scale'], KEY['session.paused']],
+    keep: [KEY['surface.quality'], KEY['image.scale'], KEY['session.paused'], KEY['air.volQuality']],
     shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
           { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
@@ -1506,10 +1591,23 @@
         { name: 'Atmosphere', open: true, rows: [
           sl('air.fog', 'Fog density', 0, 0.01, 0.0001, { format: v => v.toFixed(4) }),
           sl('air.scatter', 'Light in the fog', 0, 4, 0.05, { zero: true }),
-          sl('air.haze', 'Valley haze', 0, 1, 0.01, { zero: true }),
+          sl('air.haze', 'Mist by the light', 0, 1, 0.01, { zero: true }),
           sl('air.sky', 'Sky brightness', 0, 6, 0.05, { zero: true }),
         ]},
+        { name: 'Haze', open: true, rows: [
+          sl('air.vol', 'Haze', 0, 2, 0.01, { zero: true }),
+          sl('air.volHeight', 'Height', 5, 150, 1),
+          sl('air.shafts', 'Light shafts', 0, 1, 0.01, { zero: true }),
+          sl('air.forward', 'Glow toward the light', 0, 0.85, 0.01),
+          sl('air.patchy', 'Patchiness', 0, 1, 0.01, { zero: true }),
+          sl('air.volDrift', 'Drift', 0, 5, 0.05, { zero: true }),
+          chips('air.volQuality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]),
+        ]},
         { name: 'Camera', rows: [
+          chips('camera.mode', 'Camera', [['still', 'Still'], ['orbit', 'Orbit']]),
+          sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }),
+          sl('camera.orbitDist', 'Orbit distance', 90, 420, 1),
+          sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }),
           sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
           sl('camera.height', 'Height', 8, 80, 0.5),
           sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
@@ -1597,6 +1695,8 @@
   const tmpMeshCol = new THREE.Color();
   let fpsFrames = 0, fpsT0 = performance.now();
   const tmpLook = new THREE.Vector3();
+  const HAZE_STEPS = { low: 10, medium: 18, high: 30 };
+  let orbitTurn = 0, camFloor = null;
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
     fpsFrames++;
@@ -1616,6 +1716,10 @@
     U.uShadowK.value = S.shadow; U.uAmbient.value = S.ambient; U.uCavity.value = S.cavity;
     U.uDetail.value = F.detail; U.uRough.value = F.rough; U.uErosion.value = F.erosion; U.uRipple.value = F.ripples;
     U.uFog.value = A.fog; U.uScatter.value = A.scatter; U.uHaze.value = A.haze; U.uSky.value = A.sky;
+    U.uVol.value = A.vol; U.uVolH.value = A.volHeight; U.uShafts.value = A.shafts; U.uVolG.value = A.forward; U.uPatchy.value = A.patchy;
+    U.uVolSteps.value = HAZE_STEPS[A.volQuality] || 18;
+    if (!P.session.paused) U.uVolT.value += dt * A.volDrift * 0.03;
+    U.uVolJ.value = I.grainMoves && !P.session.paused ? (U.uVolJ.value + 0.618034) % 1 : 0;
     U.uHalo.value = P.light.halo; U.uHaloSize.value = P.light.haloSize;
     brightMat.uniforms.uThresh.value = I.threshold;
     const cu = compMat.uniforms;
@@ -1647,9 +1751,29 @@
     const C = P.camera;
     if (camera.fov !== C.fov) { camera.fov = C.fov; camera.updateProjectionMatrix(); }
     const bx = Math.sin(t * 0.13) * 0.6 * C.drift, by = Math.sin(t * 0.17 + 1.3) * 0.3 * C.drift;
-    camera.position.set(CAM_BASE.x + bx, C.height + by, CAM_BASE.z);
     tmpLook.set(LOOK_BASE.x, LOOK_BASE.y + (C.height - 30) * 0.35, LOOK_BASE.z);
+    if (C.mode === 'orbit') {
+      // Circle the middle of the terrain; angle 0 is the still view's side
+      if (!P.session.paused) orbitTurn = (orbitTurn + dt * C.orbitSpeed) % 360;
+      const a = THREE.MathUtils.degToRad(orbitTurn + C.angle), sa = Math.sin(a), ca = Math.cos(a);
+      const px = LOOK_BASE.x + sa * C.orbitDist + ca * bx, pz = LOOK_BASE.z + ca * C.orbitDist - sa * bx;
+      // Never sink into a ridge: stay clear of the ground under and just around the camera
+      let g = heightAt(px, pz);
+      for (let i = 0; i < 6; i++) g = Math.max(g, heightAt(px + Math.cos(i * 1.0472) * 14, pz + Math.sin(i * 1.0472) * 14));
+      const floor = g + 14 + 0.5 * P.surface.detail;
+      camFloor = camFloor === null ? floor : camFloor + (floor - camFloor) * Math.min(1, dt * 2.5);
+      camera.position.set(px, Math.max(C.height, camFloor) + by, pz);
+      U.uGridO.value.set(px, pz); U.uGridF.value.set(-sa, -ca);
+    } else {
+      camFloor = null;
+      camera.position.set(CAM_BASE.x + bx, C.height + by, CAM_BASE.z);
+      U.uGridO.value.set(8, 70); U.uGridF.value.set(0, -1);
+    }
     camera.lookAt(tmpLook);
+    // The sky is a backdrop that stays behind whatever the camera faces
+    const gf = U.uGridF.value;
+    sky.position.set(camera.position.x + gf.x * 630, 400, camera.position.z + gf.y * 630);
+    sky.rotation.y = Math.atan2(-gf.x, -gf.y);
 
     renderer.setRenderTarget(rtScene);
     renderer.render(scene, camera);
