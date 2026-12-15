@@ -126,7 +126,17 @@
   // =====================================================================
   // Macro terrain shape
   // =====================================================================
-  const T = { w: 1500, d: 660, segX: 959, segZ: 421, z0: -560 };
+  const T = { w: 1500, d: 660, segX: 959, segZ: 421, x0: -750, z0: -560 };
+  // Orbit mode lays the land out in rings round the middle the camera circles: the inner relief, a clear valley
+  // the camera travels in (so it keeps one height), and the far peaks outside it. ORB is what the baked terrain has.
+  const ORB = { on: false, R: 220, cx: 8, cz: -150 };
+  function layoutTerrain() {
+    ORB.on = P.camera.mode === 'orbit'; ORB.R = P.camera.orbitDist;
+    if (ORB.on) {
+      const side = 2 * (ORB.R + 330), seg = Math.min(1023, Math.round(side / 1.56));
+      T.w = T.d = side; T.segX = T.segZ = seg; T.x0 = ORB.cx - side / 2; T.z0 = ORB.cz - side / 2;
+    } else { T.w = 1500; T.d = 660; T.segX = 959; T.segZ = 421; T.x0 = -750; T.z0 = -560; }
+  }
   const ss = (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
   function heightAt(x, z) {
     const S = P.shape;
@@ -139,13 +149,23 @@
     h += 20 * S.peak * Math.exp(-((x + 100) ** 2 / (2 * 36 * 36) + (z + 150) ** 2 / (2 * 30 * 30)));
     // Far range behind the light
     const far = Math.exp(-Math.pow((z + 330) / 80, 2));
-    h += far * (22 + 26 * fbm(x * 0.006, z * 0.006, 4)) * S.far;
+    if (!ORB.on) h += far * (22 + 26 * fbm(x * 0.006, z * 0.006, 4)) * S.far;
     // Dark foreground ridge
     const fz = z - 2 + 10 * fbm(x * 0.008, 3.1, 3);
     const fore = Math.exp(-Math.pow(fz / 24, 2));
     h += fore * (4 + 7 * fbm(x * 0.012, 7.7, 4) + 4 * (x / 300)) * S.foreground;
     // Wind-carved crests
-    h += ridged(x * 0.011, z * 0.011, 5) * (5 + 11 * rise + 5 * fore) * S.crests;
+    const crest = ridged(x * 0.011, z * 0.011, 5);
+    h += crest * (5 + 11 * rise + 5 * fore) * S.crests;
+    if (ORB.on) {
+      const r = Math.hypot(x - ORB.cx, z - ORB.cz), R = ORB.R, floor = -10;
+      // Inner relief only inside the camera's circle
+      h = floor + (h - floor) * (1 - ss(R - 105, R - 45, r));
+      // Far peaks all the way round, outside it
+      const o = r - (R + 170), ring = Math.exp(-Math.pow(o / (o < 0 ? 85 : 150), 2));
+      h += ring * ((24 + 30 * fbm(x * 0.006, z * 0.006, 4)) * S.far + crest * 9 * S.crests);
+      h += crest * 2.5 * S.crests * (1 - ring);
+    }
     return h;
   }
 
@@ -166,23 +186,29 @@
   const LOOK_BASE = new THREE.Vector3(8, 14, -150);
 
   // ---------- Height texture ----------
-  const hw = T.segX + 1, hd = T.segZ + 1;
-  const hData = new Float32Array(hw * hd);
+  let hw = 0, hd = 0, hData, heightTex = null, texBuf;
+  let terrainReady = false;
   const useFloatTex = isGL2 || renderer.extensions.has('OES_texture_float');
-  let heightTex, texBuf;
-  if (useFloatTex && isGL2) { texBuf = hData; heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RedFormat, THREE.FloatType); }
-  else if (useFloatTex) { texBuf = new Float32Array(hw * hd * 4); heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RGBAFormat, THREE.FloatType); }
-  else { texBuf = new Uint8Array(hw * hd * 4); heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RGBAFormat); }
-  heightTex.magFilter = heightTex.minFilter = THREE.NearestFilter;
   const hRange = new THREE.Vector2();
+  function allocHeights() {
+    if (hw === T.segX + 1 && hd === T.segZ + 1) return;
+    hw = T.segX + 1; hd = T.segZ + 1;
+    hData = new Float32Array(hw * hd);
+    if (heightTex) heightTex.dispose();
+    if (useFloatTex && isGL2) { texBuf = hData; heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RedFormat, THREE.FloatType); }
+    else if (useFloatTex) { texBuf = new Float32Array(hw * hd * 4); heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RGBAFormat, THREE.FloatType); }
+    else { texBuf = new Uint8Array(hw * hd * 4); heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RGBAFormat); }
+    heightTex.magFilter = heightTex.minFilter = THREE.NearestFilter;
+  }
 
   function bakeHeights() {
+    layoutTerrain(); allocHeights();
     reseed(P.shape.seed);
     let lo = Infinity, hi = -Infinity;
     for (let v = 0; v < hd; v++) {
       const z = T.z0 + (v / T.segZ) * T.d;
       for (let u = 0; u < hw; u++) {
-        const y = heightAt(-T.w / 2 + (u / T.segX) * T.w, z);
+        const y = heightAt(T.x0 + (u / T.segX) * T.w, z);
         hData[v * hw + u] = y; if (y < lo) lo = y; if (y > hi) hi = y;
       }
     }
@@ -192,6 +218,11 @@
     }
     hRange.set(lo, hi);
     heightTex.needsUpdate = true;
+    if (terrainReady) pushTerrain();
+  }
+  function pushTerrain() {
+    U.uHeight.value = heightTex; U.uGrid.value.set(hw, hd); U.uTerr.value.set(T.x0, T.z0, T.w, T.d);
+    U.uCarve.value.set(ORB.cx, ORB.cz, ORB.R, ORB.on ? 1 : 0);
   }
   bakeHeights();
 
@@ -230,7 +261,8 @@
     uBeamCore: { value: 0.5 }, uBeamHaze: { value: 0 }, uBeamHazeW: { value: 30 },
     uRectC: { value: new THREE.Vector3() }, uRectH: { value: new THREE.Vector2() }, uLight: { value: 1 },
     uHeight: { value: heightTex }, uHRange: { value: hRange }, uGrid: { value: new THREE.Vector2(hw, hd) },
-    uPacked: { value: useFloatTex ? 0 : 1 }, uTerr: { value: new THREE.Vector4(-T.w / 2, T.z0, T.w, T.d) },
+    uPacked: { value: useFloatTex ? 0 : 1 }, uTerr: { value: new THREE.Vector4(T.x0, T.z0, T.w, T.d) },
+    uCarve: { value: new THREE.Vector4(8, -150, 220, 0) }, uGridS: { value: 1 },
     uSeedOff: { value: new THREE.Vector2() },
     uDetail: { value: 15 }, uRough: { value: 0.56 }, uErosion: { value: 1 }, uRipple: { value: 1 },
     uDirect: { value: 4.4 }, uFill: { value: 0.22 }, uSpec: { value: 0.8 }, uSparkle: { value: 1 },
@@ -249,13 +281,15 @@
     uGridO: { value: new THREE.Vector2(8, 70) }, uGridF: { value: new THREE.Vector2(0, -1) },
   };
 
+  terrainReady = true;
+
   const TERRAIN_COMMON = /* glsl */`
     precision highp float;
     uniform sampler2D uHeight; uniform vec2 uGrid; uniform vec2 uHRange; uniform float uPacked; uniform vec4 uTerr;
     uniform vec2 uSeedOff; uniform float uDetail, uRough, uErosion;
     // The mesh is a fan laid out in front of the camera; it is turned to wherever the camera looks
-    uniform vec2 uGridO, uGridF;
-    vec2 gridXZ(vec3 q){ return uGridO + uGridF * (70.0 - q.z) + vec2(-uGridF.y, uGridF.x) * (q.x - 8.0); }
+    uniform vec2 uGridO, uGridF; uniform float uGridS; uniform vec4 uCarve;
+    vec2 gridXZ(vec3 q){ return uGridO + (uGridF * (70.0 - q.z) + vec2(-uGridF.y, uGridF.x) * (q.x - 8.0)) * uGridS; }
     float baseH(vec2 xz){
       vec2 uv = clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0);
       vec2 g = uv * (uGrid - 1.0); vec2 f = fract(g); vec2 i0 = floor(g);
@@ -283,11 +317,14 @@
         if (i >= oct) break;
         vec3 n = noised(x);
         d += n.yz;
+        if (f * fp >= 0.5) break;                       // finer than a pixel: this octave and all after it add nothing
         float w = 1.0 - smoothstep(0.2, 0.5, f * fp);
         a += b * w * n.x / (1.0 + uErosion * dot(d, d));
         b *= uRough; x = M2 * x; f *= 2.0;
       }
-      return a * uDetail;
+      // Orbit mode: the small relief is calmed along the camera's path so the path stays clear
+      float k = uCarve.w > 0.5 ? mix(0.22, 1.0, smoothstep(40.0, 100.0, abs(length(xz - uCarve.xy) - uCarve.z))) : 1.0;
+      return a * uDetail * k;
     }
   `;
 
@@ -390,6 +427,7 @@
         }
         dens *= sigma;
         T *= exp(-dens * (t - tPrev)); tPrev = t;
+        if (dens < sigma * 0.004) continue;              // above the mist: nothing to light
         vec3 lp = vec3(clamp(s.x, uRectC.x - uRectH.x, uRectC.x + uRectH.x),
                        clamp(s.y, uRectC.y - uRectH.y, uRectC.y + uRectH.y), uRectC.z);
         vec3 Lv = lp - s; float d = max(length(Lv), 0.5); vec3 Ld = Lv / d;
@@ -401,6 +439,7 @@
           for (int k = 0; k < 6; k++){
             vec3 q = s + c * (0.04 + 0.16 * (float(k) + j));
             sh = min(sh, clamp((q.y - baseHN(q.xz)) / 5.0 + 0.6, 0.0, 1.0));
+            if (sh <= 0.0) break;
           }
           sh = mix(1.0, sh, uShafts);
         }
@@ -485,20 +524,28 @@
         vec3 sTarget = mix(lp, uRectC, 0.35);
         vec3 Ls = normalize(sTarget - p); float ds = length(sTarget - p);
 
+        // One-sided panels emit from one face only, with a soft cosine falloff toward the edge-on angle
+        float emit = uSide == 0.0 ? 1.0 : sqrt(clamp(-L.z * uSide, 0.0, 1.0));
+        float att = uLight * uShapeK * emit / (1.0 + d*d*0.00012);
+        float wrapL = max(dot(N, L) * 0.5 + 0.5, 0.0);
+
+        // Shadows are the costly part: only march them where the light reaches at all, and stop once fully shadowed
         float sh = 1.0;
-        if (uLight > 0.001) {
+        if (att * wrapL > 0.0004) {
           float t = 0.25;
           for (int i = 0; i < 12; i++){
             vec3 s = p + Ls * t;
             float hh = baseH(s.xz) + detailH(s.xz, max(fp, t * 0.02), 7);
             sh = min(sh, 9.0 * uShadowK * (s.y - hh + 0.06) / t);
+            if (sh <= 0.0) break;
             t *= 1.6;
           }
           t = 28.0;
-          for (int i = 0; i < 36; i++){
+          if (sh > 0.0) for (int i = 0; i < 36; i++){
             if (t > ds) break;
             vec3 s = p + Ls * t;
             sh = min(sh, 5.0 * uShadowK * (s.y - baseH(s.xz) + 1.5) / t);
+            if (sh <= 0.0) break;
             t += max(1.5, t * 0.08);
           }
           sh = clamp(sh, 0.0, 1.0); sh = sh * sh * (3.0 - 2.0 * sh);
@@ -506,11 +553,7 @@
 
         float cav = clamp(1.0 + (d0 - detailH(xz, fp, 3)) * 0.12 * uCavity, 0.2, 1.0);
         float ndl = max(dot(N, L), 0.0);
-        // One-sided panels emit from one face only, with a soft cosine falloff toward the edge-on angle
-        float emit = uSide == 0.0 ? 1.0 : sqrt(clamp(-L.z * uSide, 0.0, 1.0));
-        float att = uLight * uShapeK * emit / (1.0 + d*d*0.00012);
         float direct = pow(ndl, 1.3) * att * sh * uDirect;
-        float wrapL = max(dot(N, L) * 0.5 + 0.5, 0.0);
         float fill = wrapL * wrapL * att * uFill * (0.4 + 0.6 * sh);
         vec3 V = normalize(cameraPosition - p);
         vec3 H = normalize(L + V);
@@ -1309,9 +1352,9 @@
     'air.patchy': 'Uneven banks of mist instead of an even layer.',
     'air.volDrift': 'How fast the banks of mist drift.',
     'air.volQuality': 'Smoother haze costs frame rate. Low is a little grainier.',
-    'camera.mode': 'Still keeps the original view. Orbit circles the camera around the middle of the terrain, always looking at it.',
+    'camera.mode': 'Still keeps the original view. Orbit reshapes the land in rings (relief in the middle, a clear valley, far peaks all round) and circles the camera through the valley at one steady height.',
     'camera.orbitSpeed': 'How fast the camera circles. Negative goes the other way, 0 holds it where it is.',
-    'camera.orbitDist': 'How far the camera stays from the middle while it circles.',
+    'camera.orbitDist': 'How far the camera stays from the middle while it circles. The valley and the far peaks move out with it, so the terrain is rebuilt.',
     'camera.angle': 'Turns the camera around the middle by hand, on top of the circling. 0 is the front, 180 is behind the light.',
     'camera.fov': 'Field of view. Lower is a telephoto look; higher is wide angle.',
     'camera.height': 'How high the camera sits above the terrain.',
@@ -1606,7 +1649,7 @@
         { name: 'Camera', rows: [
           chips('camera.mode', 'Camera', [['still', 'Still'], ['orbit', 'Orbit']]),
           sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }),
-          sl('camera.orbitDist', 'Orbit distance', 90, 420, 1),
+          sl('camera.orbitDist', 'Orbit distance', 150, 420, 1, { lfo: false }),
           sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }),
           sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
           sl('camera.height', 'Height', 8, 80, 0.5),
@@ -1650,7 +1693,7 @@
       if (k === KEY['surface.quality']) later(rebuildMesh);
       else if (k === KEY['image.scale']) later(applyScale);
       else if (k === KEY['overlay.meshStep']) later(rebuildOverlay);
-      else if (p && p[0] === 'shape') later(regenTerrain);
+      else if ((p && p[0] === 'shape') || k === KEY['camera.mode'] || k === KEY['camera.orbitDist']) later(regenTerrain);
     },
     onPreset() {
       // A preset can move the seed, the mesh density and the resolution all at once
@@ -1679,7 +1722,7 @@
   if (P.surface.quality !== DEFAULTS.surface.quality) rebuildMesh();
   if (P.image.scale !== DEFAULTS.image.scale) applyScale();
   if (P.overlay.meshStep !== DEFAULTS.overlay.meshStep) rebuildOverlay();
-  if (JSON.stringify(P.shape) !== JSON.stringify(DEFAULTS.shape)) regenTerrain();
+  if (JSON.stringify(P.shape) !== JSON.stringify(DEFAULTS.shape) || P.camera.mode !== 'still') regenTerrain();
 
   window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1696,7 +1739,7 @@
   let fpsFrames = 0, fpsT0 = performance.now();
   const tmpLook = new THREE.Vector3();
   const HAZE_STEPS = { low: 10, medium: 18, high: 30 };
-  let orbitTurn = 0, camFloor = null;
+  let orbitTurn = 0;
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
     fpsFrames++;
@@ -1752,20 +1795,16 @@
     if (camera.fov !== C.fov) { camera.fov = C.fov; camera.updateProjectionMatrix(); }
     const bx = Math.sin(t * 0.13) * 0.6 * C.drift, by = Math.sin(t * 0.17 + 1.3) * 0.3 * C.drift;
     tmpLook.set(LOOK_BASE.x, LOOK_BASE.y + (C.height - 30) * 0.35, LOOK_BASE.z);
-    if (C.mode === 'orbit') {
-      // Circle the middle of the terrain; angle 0 is the still view's side
+    if (ORB.on) {
+      // Circle the middle of the terrain, in the valley carved for it; angle 0 is the still view's side
       if (!P.session.paused) orbitTurn = (orbitTurn + dt * C.orbitSpeed) % 360;
       const a = THREE.MathUtils.degToRad(orbitTurn + C.angle), sa = Math.sin(a), ca = Math.cos(a);
-      const px = LOOK_BASE.x + sa * C.orbitDist + ca * bx, pz = LOOK_BASE.z + ca * C.orbitDist - sa * bx;
-      // Never sink into a ridge: stay clear of the ground under and just around the camera
-      let g = heightAt(px, pz);
-      for (let i = 0; i < 6; i++) g = Math.max(g, heightAt(px + Math.cos(i * 1.0472) * 14, pz + Math.sin(i * 1.0472) * 14));
-      const floor = g + 14 + 0.5 * P.surface.detail;
-      camFloor = camFloor === null ? floor : camFloor + (floor - camFloor) * Math.min(1, dt * 2.5);
-      camera.position.set(px, Math.max(C.height, camFloor) + by, pz);
+      const px = ORB.cx + sa * ORB.R + ca * bx, pz = ORB.cz + ca * ORB.R - sa * bx;
+      camera.position.set(px, C.height + by, pz);
       U.uGridO.value.set(px, pz); U.uGridF.value.set(-sa, -ca);
+      U.uGridS.value = Math.max(1, (2 * ORB.R + 360) / 640);   // the mesh reaches the far peaks across the circle
     } else {
-      camFloor = null;
+      U.uGridS.value = 1;
       camera.position.set(CAM_BASE.x + bx, C.height + by, CAM_BASE.z);
       U.uGridO.value.set(8, 70); U.uGridF.value.set(0, -1);
     }

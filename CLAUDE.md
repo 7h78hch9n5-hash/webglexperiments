@@ -444,6 +444,11 @@ The README explains the project for humans; this file is the working context.
   Haze (air.vol, volHeight, shafts, forward, patchy, volDrift, volQuality): HAZE_GLSL hazeAlong, marched in the terrain and sky shaders
   (equi-angular samples round the light, height falloff, drifting noise, ridge shadows via baseHN, Henyey-Greenstein). Checked in
   headless Chrome on the Mac's GPU (Metal), not Safari, not a phone.
+  Orbit terrain (2026-12-15): in Orbit the land is re-baked in rings round ORB (cx, cz, R = orbitDist): inner relief (the still terrain,
+  faded out by R-45), a clear valley the camera circles in at one height (detailH calmed there via uCarve), far peaks at R+170 all round.
+  T / the height texture are re-made per mode (layoutTerrain, allocHeights, pushTerrain); the mesh fan is scaled by uGridS to reach across.
+  Speed: measure with readPixels per frame and glitches off (rAF counts alone lie in headless). Costs at 1440x810: shadows and haze, ~6 ms
+  each; polygons barely matter. Shadow marches stop once fully shadowed and are skipped where no light reaches; detailH stops at sub-pixel octaves.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
