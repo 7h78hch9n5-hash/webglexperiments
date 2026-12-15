@@ -2455,7 +2455,7 @@ fn surfFlow(p: vec3f, n: vec3f, T: f32) -> vec3f {
     : F.style === 3 ? `for (var k = 0; k < 6; k++) { let Sp = U.sFlowPts[k]; var d = p - Sp.xyz; d -= n * dot(d, n); base += d * Sp.w / (dot(d, d) + 0.04 * R * R); }
       base *= 0.35 * R; { let bl = length(base); if (bl > 2.0) { base *= 2.0 / bl; } }`
     : `{ let cn = snoiseG(q * 0.47 * U.sFlow3.x + vec3f(0.0, 0.0, T * 0.03)); base = -sign(cn.n) * (cn.g - n * dot(cn.g, n)) * 1.6; }`}
-    flow = base + cross(n, gt) * 1.3;
+    flow = base * 1.3 + cross(n, gt) * 0.5;   // [styles 2026-12-15] the pattern leads; the swirls on top are calmer than in Swirl, so Bands, Spiral, Sources and Cells read (was base + swirls * 1.3)
   }`)}
   return flow;
 }
@@ -3194,7 +3194,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       : F.style === 3 ? `for (var k = 0; k < 6; k++) { let Sp = U.sFlowPts[k]; var d = p - Sp.xyz; d -= n * dot(d, n); base += d * Sp.w / (dot(d, d) + 0.04 * R * R); }
         base *= 0.35 * R; { let bl = length(base); if (bl > 2.0) { base *= 2.0 / bl; } }`
       : `{ let cn = snoiseG(q * 0.47 * U.sFlow3.x + vec3f(0.0, 0.0, flowT * 0.03)); base = -sign(cn.n) * (cn.g - n * dot(cn.g, n)) * 1.6; }`}
-      flow = base + cross(n, gt) * 1.3;
+      flow = base * 1.3 + cross(n, gt) * 0.5;   // [styles 2026-12-15] the pattern leads; the swirls on top are calmer than in Swirl, so Bands, Spiral, Sources and Cells read (was base + swirls * 1.3)
     }`)}
     ${on(F.cling, `{                                             // low cling blends in the free 3D flow, so particles lift off and churn
       let cl = U.sFlow.w * (1.0 - 0.85 * U.sFlow2.x);

@@ -517,7 +517,7 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Current width no longer hides with a negative Current speed. Second kind › Glow: popglow (it shines in its own colour) and popcast
   (a soft wash of that colour on the emitter's other particles, like the embers' light; uniform vPop2). Not seen on a GPU.
   Owner asked why the flow Styles look alike: they only change the large pattern of motion (base flow), and Turbulence's swirls ride
-  on top at about the same strength; suggested Turbulence ~0.2 + Streaks to see them. No engine change yet.
+  on top at about the same strength; the owner then asked for stronger styles: in Bands/Spiral/Sources/Cells the flow is now base × 1.3 + swirls × 0.5 (was base + swirls × 1.3), in both the kernel and the lines' traced flow. Not seen on a GPU; looks saved with those styles move a little differently.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
