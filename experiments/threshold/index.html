@@ -162,8 +162,10 @@
       // Inner relief only inside the camera's circle
       h = floor + (h - floor) * (1 - ss(R - 105, R - 45, r));
       // Far peaks all the way round, outside it
-      const o = r - (R + 170), ring = Math.exp(-Math.pow(o / (o < 0 ? 85 : 150), 2));
-      h += ring * ((24 + 30 * fbm(x * 0.006, z * 0.006, 4)) * S.far + crest * 9 * S.crests);
+      // They stand farther from the camera than the still view's far range did (right across the circle),
+      // so they are made taller by as much, to stand as high on the horizon
+      const o = r - (R + 140), ring = Math.exp(-Math.pow(o / (o < 0 ? 60 : 150), 2)), tall = (2 * R + 140) / 400;
+      h += ring * ((24 + 30 * fbm(x * 0.006, z * 0.006, 4)) * S.far * tall + crest * 9 * S.crests);
       h += crest * 2.5 * S.crests * (1 - ring);
     }
     return h;
@@ -1758,7 +1760,8 @@
     U.uDirect.value = S.direct; U.uFill.value = S.fill; U.uSpec.value = S.spec; U.uSparkle.value = S.sparkle;
     U.uShadowK.value = S.shadow; U.uAmbient.value = S.ambient; U.uCavity.value = S.cavity;
     U.uDetail.value = F.detail; U.uRough.value = F.rough; U.uErosion.value = F.erosion; U.uRipple.value = F.ripples;
-    U.uFog.value = A.fog; U.uScatter.value = A.scatter; U.uHaze.value = A.haze; U.uSky.value = A.sky;
+    // Orbit: the far peaks are farther off than in the still view; thin the fog by as much so they read the same
+    U.uFog.value = A.fog * (ORB.on ? 400 / (2 * ORB.R + 140) : 1); U.uScatter.value = A.scatter; U.uHaze.value = A.haze; U.uSky.value = A.sky;
     U.uVol.value = A.vol; U.uVolH.value = A.volHeight; U.uShafts.value = A.shafts; U.uVolG.value = A.forward; U.uPatchy.value = A.patchy;
     U.uVolSteps.value = HAZE_STEPS[A.volQuality] || 18;
     if (!P.session.paused) U.uVolT.value += dt * A.volDrift * 0.03;
