@@ -518,6 +518,13 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   (a soft wash of that colour on the emitter's other particles, like the embers' light; uniform vPop2). Not seen on a GPU.
   Owner asked why the flow Styles look alike: they only change the large pattern of motion (base flow), and Turbulence's swirls ride
   on top at about the same strength; the owner then asked for stronger styles: in Bands/Spiral/Sources/Cells the flow is now base × 1.3 + swirls × 0.5 (was base + swirls × 1.3), in both the kernel and the lines' traced flow. Not seen on a GPU; looks saved with those styles move a little differently.
+- **Cloud + Around-it light, 2026-12-15:** on a Cloud (shape 13, also when taken from a parent: `isCloudE`) the Mode row offers only
+  Pinned / Drifting (`MODES_CLOUD`, swapped in MOOT with `panel.options`), Where is hidden, and `fixMode(e)` (on load and after a change)
+  sets Where to On it and any other Mode to Flowing: every free particle there ran the same drift anyway. This also closes the one
+  odd combination Cloud + Inside + Smoke/Swarm (it ran the inside smoke in a ball; never seen on a GPU): say so if the owner misses it.
+  Around it was lit flat on purpose in the old layered model (shade: formK = 0 for the outer layer). Now formK is 1 (0.55 for smoke
+  and swarms round the shape, shade flag `ofree`), and the kernel hands the shell's own facing as the shading normal (nS: sphere, box
+  faces, ring and column radial; "Its own shape" keeps the surface's). Not seen on a GPU.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

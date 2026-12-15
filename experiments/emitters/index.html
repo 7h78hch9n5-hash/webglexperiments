@@ -3782,12 +3782,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       let dO = R * select(mix(U.nNode2.x, U.nNode2.y, ra.w), mix(U.nNode2.x, U.nNode2.y, 0.5), U.nLay.y > 0.5 && cls == 1);
       let ot = U.nOuter.x; let dir = normalize(ps + vec3f(1e-5, 2e-5, 3e-5));
       if (ot < 0.5) { ps += n * dO; }                                                             // the shape's own form, further out
-      else if (ot < 1.5) { ps = dir * (R + dO); }                                                 // a sphere
-      else if (ot < 2.5) { ps = dir / max(max(abs(dir.x), abs(dir.y)), abs(dir.z)) * (0.8 * R + dO); }   // a box
+      else if (ot < 1.5) { ps = dir * (R + dO); nS = dir; }                                       // a sphere   [lit 2026-12-15] each shell hands the light its own facing
+      else if (ot < 2.5) { ps = dir / max(max(abs(dir.x), abs(dir.y)), abs(dir.z)) * (0.8 * R + dO);   // a box
+        let ad = abs(dir); let mx = max(ad.x, max(ad.y, ad.z)); nS = normalize(sign(dir) * step(vec3f(mx - 1e-4), ad)); }
       else if (ot < 3.5) { let h = vec2f(dir.x, dir.z); let hl = max(length(h), 1e-3);            // a flat ring round the middle, like a planet's
-        ps = vec3f(h.x / hl, 0.0, h.y / hl) * (R + dO * (0.3 + 0.7 * fract(ra.w * 7.13))) + vec3f(0.0, (ra.y - 0.5) * 0.08 * R, 0.0); }
+        ps = vec3f(h.x / hl, 0.0, h.y / hl) * (R + dO * (0.3 + 0.7 * fract(ra.w * 7.13))) + vec3f(0.0, (ra.y - 0.5) * 0.08 * R, 0.0); nS = vec3f(h.x / hl, 0.0, h.y / hl); }
       else { let h = vec2f(dir.x, dir.z); let hl = max(length(h), 1e-3);                          // an upright column round it
-        ps = vec3f(h.x / hl * (0.8 * R + dO), dir.y * R * 1.7, h.y / hl * (0.8 * R + dO)); }
+        ps = vec3f(h.x / hl * (0.8 * R + dO), dir.y * R * 1.7, h.y / hl * (0.8 * R + dO)); nS = vec3f(h.x / hl, 0.0, h.y / hl); }
     }
     if (!outerN && U.nClu.x > 1.5) {                             // clusters: the form split into several knots
       let C = u32(U.nClu.x); let c = select(u32(rc.z * f32(C)) % C, jn % C, isMk); let hc = rnd4(c * 7919u + 101u); var b = vec3f(0.0);
@@ -4068,7 +4069,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let p = ge.a.xyz; let hgt = ge.a.w; var nObj = ge.b.xyz; let colK = ge.b.w; let nBase = ge.c.xyz; let hg = ge.c.w;
   let crust = ge.d.x; let rip = ge.d.y; let hd = max(ge.d.w, 0.0); let heat = hd % 4.0; let pq = floor(hd / 4.0); let paint = (pq % 256.0) / 255.0; let paintK = i32(min(floor(pq / 256.0), 15.0)); let vel = st.b.xyz;
   var formK = select(1.0, clamp(length(nObj), 0.0, 1.0) * U.vFill.w, isVol);   // a cloud is only shaded where its density has a slope
-  if (U.nNode.y > 0.0 && !isVol && rnd4(i + 0x68bc21ebu).w < U.nNode.y) { formK = 0.0; }
+  if (U.nNode.y > 0.0 && !isVol && rnd4(i + 0x68bc21ebu).w < U.nNode.y) { formK = ${F.ofree ? '0.55' : '1.0'}; }   // [lit 2026-12-15] Around it: shaded by the shell they sit on (was flat: lit the same from every side); smoke and swarms a little softer
   ${on(F.field, `if (U.cld.x > 0.5) {                          // the Cloud: each particle takes the face of the veil it sits on, so key and rim model the veils
     let cn = cloudN(p / Rs); let cl = length(cn);
     if (cl > 1e-4) { nObj = cn / cl; formK = mix(0.3, 0.85, cloudSheet(p / Rs)); } else { formK = 0.0; }
@@ -4884,7 +4885,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       cloud: fld, veil: !fld && P.cldveil > 0.001, wt: P.weight > 0.001, air: P.air > 0.001, shield: +P.pmode === 6, shem: II_shem(P, FTs),
       jump: P.ftmode === 'jump' && !reduceMotion, pwall: !!P.__pwall, emitM: flow && !fld && P.femit === 1, flow3d: flow && !fld ? ((P.f3roll > 0.001 ? 1 : 0) | (Math.abs(P.f3shear) > 0.001 ? 2 : 0)) : 0,
     };
-    const shade = { sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && P.lgbounce > 0.001, scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spark: P.sparkle > 0.001,
+    const shade = { ofree: P.nouter > 0.001 && P.outmode !== 'flow', sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && P.lgbounce > 0.001, scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spark: P.sparkle > 0.001,
       motion: P.rgbsplit > 0.001 || P.streak > 0.001 || live(S.G.brk) ? 1 : 0, hollow: P.hollow > 0.001 };
     return { sim, shade };
   }
@@ -6783,6 +6784,8 @@ const Net = (() => {
     for (let q = p, n = 0; q && n < NE; n++) { if (q === e) return 0; q = q === 1 ? 0 : Math.round(+V[ek(q, 'epar')] || 0); if (q === p) break; }
     return p;
   }
+  const MODES_ALL = [['pinned', 'Pinned'], ['flowing', 'Flowing'], ['smoke', 'Smoke'], ['swarm', 'Swarm'], ['lines', 'Lines'], ['emit', 'Emit']], MODES_CLOUD = [['pinned', 'Pinned'], ['flowing', 'Drifting']];
+  const isCloudE = (V, e) => +emitterValues(V, e).shape === 13;
   const FORMK = new Set();                         // the form settings a child can take from its parent (filled with EK)
   const deriveE = (V, e) => derive(emitterValues(V, e));
   let eClock = 0;                                  // the emitters' own clock, for orbits
@@ -7948,6 +7951,7 @@ const Net = (() => {
     const nullLights = (Q) => [1, 2, 3, 4].reduce((n, j) => n + (Q['fn' + j + 'type'] && Q['fn' + j + 'type'] !== 'off' && Q['fn' + j + 'light'] > 0.001 ? Math.round(Q['fn' + j + 'copies'] || 1) : 0), 0);   // lights carried by forces
     const CLOUD = 'The Cloud has no surface: its particles drift through the field, so this has nothing to act on.';
     const R = [
+      [K('ewhere'), () => (cloud() ? 'A Cloud has no surface to be on, inside or around: its particles fill its box.' : null)],   // [cloud 2026-12-15]
       [K('warp twist bend stretch taper melt hollow breath brpulse warpsize warpspeed brfreq brspeed hollowsoft lheight rise columns fstyle fdetail fpitch fwander currim curspeed curw cling f3roll f3shear f3size windpeel windtail lnfrom immeven immstray'), (s) => (s.sh === 13 ? CLOUD : null)],
       /* ---- [audit 2026-12-11] controls that show but that the engine never reads in this state. Each was traced in the kernel /
          shade code (line numbers of that day in CLAUDE.md's audit note). P = this emitter as the engine sees it; panel.values for
@@ -8211,19 +8215,27 @@ const Net = (() => {
       for (const k in rowsEl) { const r = rowsEl[k], m = why[k];
         r.classList.toggle('is-moot', !!m);
         if (m) r.title = 'No effect right now. ' + m; else r.removeAttribute('title'); }
+      for (let e = 1; e <= NE; e++) panel.options(ek(e, 'lmode'), isCloudE(panel.values, e) ? MODES_CLOUD : MODES_ALL);   // [cloud 2026-12-15] a Cloud only offers the Modes that differ there
       WHY.map = why; panel.refresh();               // the kit hides them, with their section words and groups
     };
   })();
   let mootAt = 0, mootQ = 0;
+  /* [controls pass] inside a shape there is no surface to flow over or comb lines across: such particles drift as smoke
+     (the engine always treated them so). The Mode now says so, so the panel shows what is really running.
+     [cloud 2026-12-15] a Cloud has no surface at all: its particles either drift through it (whatever Flowing, Smoke, Swarm, Lines
+     or Emit was picked) or hold their place, and Where means nothing. So there the Mode is only Drifting or Pinned. */
+  function fixMode(e) {
+    const V = panel.values, m = V[ek(e, 'lmode')];
+    if (isCloudE(V, e)) {
+      if (V[ek(e, 'ewhere')] !== 'surface') panel.set(ek(e, 'ewhere'), 'surface');
+      if (m !== 'pinned' && m !== 'flowing') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('In a Cloud, particles drift or hold their place'); }
+    }
+    else if (V[ek(e, 'ewhere')] === 'inside' && (m === 'flowing' || m === 'lines')) { panel.set(ek(e, 'lmode'), 'smoke'); panel.status('Inside a shape, particles drift as Smoke or Swarm'); }
+    else if (V[ek(e, 'ewhere')] === 'shell' && m === 'lines') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('Around a shape there are no lines to ride: they flow'); }
+  }
+  setTimeout(() => { for (let e = 1; e <= NE; e++) fixMode(e); }, 0);
   panel.on('change', (k) => {
-    /* [controls pass] inside a shape there is no surface to flow over or comb lines across: such particles drift as smoke
-       (the engine always treated them so). The Mode now says so, so the panel shows what is really running. */
-    for (let e = 1; e <= NE; e++) if (k === ek(e, 'ewhere') || k === ek(e, 'lmode') || k === ek(e, 'shape')) setTimeout(() => {   // (a moment later: a preset sets Mode, Where and Shape one after another, and only the end state counts)
-      const V = panel.values, m = V[ek(e, 'lmode')];
-      if (V[ek(e, 'ewhere')] === 'inside' && (m === 'flowing' || m === 'lines')) { panel.set(ek(e, 'lmode'), 'smoke'); panel.status('Inside a shape, particles drift as Smoke or Swarm'); }
-      else if (m === 'lines' && +V[ek(e, 'shape')] === 13 && V[ek(e, 'eform')] !== 'parent') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('A cloud has no surface for lines: its particles drift'); }
-      else if (V[ek(e, 'ewhere')] === 'shell' && m === 'lines') { panel.set(ek(e, 'lmode'), 'flowing'); panel.status('Around a shape there are no lines to ride: they flow'); }
-    }, 0);
+    if (/(ewhere|lmode|shape|eform|epar)$/.test(k)) setTimeout(() => { for (let e = 1; e <= NE; e++) fixMode(e); }, 0);   // (a moment later: a preset sets Mode, Where and Shape one after another, and only the end state counts)
     if (!mootQ) mootQ = setTimeout(() => { mootQ = 0; MOOT(); }, 30); });   // [controls pass] a changed Mode re-sorts the panel at once, also while paused
   window.__moot = MOOT;
   { /* Show all: controls that can do nothing right now are hidden; this brings them back, greyed, with the reason on hover */
