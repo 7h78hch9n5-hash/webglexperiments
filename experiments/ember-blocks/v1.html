@@ -1,0 +1,2083 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ember blocks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --page-bg:#130e1c;
+  --page-ink:#f3e4dc;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --page-bg:#130e1c; --page-ink:#f3e4dc; } }
+:root[data-theme="dark"]{ --page-bg:#130e1c; --page-ink:#f3e4dc; }
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--page-bg);overflow:hidden;color:var(--page-ink);
+  font-family:"Instrument Sans",-apple-system,system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:50;
+  background:rgba(19,14,28,.72);color:var(--page-ink);font-size:22px;border:2px dashed rgba(255,255,255,.5)}
+#drop.on{display:flex}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 16px);transform:translateX(-50%);z-index:60;
+  background:rgba(10,10,11,.88);color:#f2f2f0;padding:8px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+</style>
+<style>
+/* ---- control panel kit: panel.css ---- */
+/* ============================================================== panel.css
+   Drop-in styles for panel.js. Everything is scoped under .ctl-panel and
+   .ctl-fab, so it won't touch the rest of your page.
+   Theme by overriding the variables in .ctl-panel.
+   ====================================================================== */
+.ctl-panel, .ctl-fab {
+  --ctl-ink: #f2f2f0;
+  --ctl-dim: #8b8b88;
+  --ctl-line: rgba(255,255,255,.14);
+  --ctl-sheet: rgba(10,10,11,.84);
+  --ctl-accent: #e8e6df;
+  --ctl-on-accent: #0b0b0c;
+  --ctl-mark: #ffffff;      /* the panel stays monochrome: only colour swatches show colour */
+  --ctl-radius: 14px;
+  --ctl-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-family: var(--ctl-font);
+  color: var(--ctl-ink);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+.ctl-panel *, .ctl-panel *::before, .ctl-panel *::after { box-sizing: inherit; }
+
+/* ---- shell: bottom sheet on phones, side panel on wide screens ---- */
+.ctl-panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; flex-direction: column;
+  max-height: min(62vh, 560px);
+  background: var(--ctl-sheet);
+  -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+  border-top: 1px solid var(--ctl-line);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition: transform .32s cubic-bezier(.4,.9,.2,1);
+  touch-action: auto;
+}
+.ctl-panel.ctl-hidden { transform: translateY(calc(100% + env(safe-area-inset-bottom, 0px))); }
+@media (min-width: 820px) {
+  .ctl-panel { left: auto; right: 16px; bottom: 16px; top: 16px; width: 336px; max-height: none;
+               border: 1px solid var(--ctl-line); border-radius: var(--ctl-radius); }
+  .ctl-panel.ctl-hidden { transform: translateX(calc(100% + 24px)); }
+}
+.ctl-grip { display: flex; justify-content: center; padding: 9px 0 3px; cursor: pointer; flex-shrink: 0; }
+.ctl-grip i { display: block; width: 38px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.28); }
+@media (min-width: 820px) { .ctl-grip { display: none; } }
+
+.ctl-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px 12px; border-bottom: 1px solid var(--ctl-line); flex-shrink: 0; }
+.ctl-head h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 0; flex: 1; }
+.ctl-status { font-size: 12px; color: var(--ctl-dim); font-weight: 400; margin-left: 6px; }
+
+.ctl-panel button, .ctl-fab {
+  font: inherit; font-size: 12.5px; font-weight: 500; color: var(--ctl-ink);
+  background: rgba(255,255,255,.07); border: 1px solid var(--ctl-line);
+  border-radius: 8px; padding: 8px 11px; min-height: 36px; cursor: pointer;
+  touch-action: manipulation; transition: background .15s;
+}
+.ctl-panel button:active { background: rgba(255,255,255,.18); }
+.ctl-panel button:focus-visible, .ctl-fab:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: 2px; }
+
+/* ---- tabs ---- */
+.ctl-tabs { flex-shrink: 0; display: flex; gap: 4px; padding: 8px 12px 10px; border-bottom: 1px solid var(--ctl-line); overflow-x: auto; scrollbar-width: none; }
+.ctl-tabs::-webkit-scrollbar { display: none; }
+.ctl-panel .ctl-tab { flex: 1 0 auto; min-height: 34px; padding: 6px 10px; border-radius: 9px; font-size: 12.5px;
+           background: transparent; border: 1px solid transparent; color: var(--ctl-dim); }
+.ctl-panel .ctl-tab[aria-selected="true"] { background: rgba(255,255,255,.1); border-color: var(--ctl-line); color: var(--ctl-ink); }
+
+.ctl-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 16px 18px; overscroll-behavior: contain; }
+.ctl-pane[hidden] { display: none; }
+.ctl-bulk { display: none; }
+.ctl-panel .ctl-bulk button { min-height: 30px; padding: 5px 9px; font-size: 12px; color: var(--ctl-dim); }
+
+/* ---- collapsible groups ---- */
+.ctl-group { border-bottom: 1px solid rgba(255,255,255,.08); }
+.ctl-group:last-of-type { border-bottom: none; }
+.ctl-panel .ctl-ghead { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 10px;
+             padding: 11px 0; min-height: 42px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ctl-ink); touch-action: manipulation; }
+.ctl-panel .ctl-ghead:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: -2px; border-radius: 6px; }
+.ctl-panel .ctl-ghead .ctl-count { font-weight: 400; color: var(--ctl-dim); font-size: 12px; margin-left: auto; }
+.ctl-panel .ctl-ghead svg { width: 14px; height: 14px; flex: none; color: var(--ctl-dim); transition: transform .22s ease; }
+.ctl-panel .ctl-group.ctl-open .ctl-ghead svg { transform: rotate(90deg); }
+.ctl-gbody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s ease; }
+.ctl-group.ctl-open .ctl-gbody { grid-template-rows: 1fr; }
+.ctl-gbody > div { overflow: hidden; }
+.ctl-inner { padding: 0 0 8px; }
+
+/* ---- rows ---- */
+.ctl-row { margin: 0 0 6px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ctl-row > .ctl-tip, .ctl-row > .ctl-lfo-ed { flex: 0 0 100%; }
+/* one pill per parameter: label, handle and value share it */
+.ctl-pill { position: relative; flex: 1 1 auto; min-width: 0; height: 34px; border-radius: 17px; isolation: isolate;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.07); }
+.ctl-pill:focus-within { border-color: rgba(255,255,255,.2); }
+.ctl-rng { position: absolute; inset: 0; }
+.ctl-pill input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ctl-panel .ctl-pill .ctl-lbl { position: absolute; left: 12px; top: 0; height: 100%; max-width: 56%; gap: 6px;
+  pointer-events: none; mix-blend-mode: difference; color: #fff; opacity: .75; z-index: 2; }
+.ctl-panel .ctl-pill .ctl-lbl i { pointer-events: auto; border-color: rgba(255,255,255,.5); color: #fff; }
+.ctl-panel .ctl-pill .ctl-val { position: absolute; right: 12px; top: 0; height: 100%; display: flex; align-items: center;
+  justify-content: flex-end; mix-blend-mode: difference; color: #fff; opacity: 1; z-index: 2; }
+.ctl-panel .ctl-pill .ctl-num { position: absolute; right: 8px; top: 4px; z-index: 3; }
+.ctl-pill .ctl-mark { z-index: 1; }
+.ctl-lfo-gap { flex: 0 0 26px; height: 26px; }
+.ctl-panel .ctl-lbl { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px;
+           font-size: 12px; cursor: pointer; padding: 2px 0; min-height: 28px; touch-action: manipulation;
+           flex: 0 0 auto; max-width: 44%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-panel .ctl-lbl i { font-style: normal; width: 16px; height: 16px; border-radius: 50%; flex: none;
+             border: 1px solid rgba(255,255,255,.28); color: var(--ctl-dim); font-size: 10px; font-weight: 600;
+             display: inline-grid; place-items: center; line-height: 1; }
+.ctl-panel .ctl-lbl[aria-expanded="true"] i { background: var(--ctl-accent); color: var(--ctl-on-accent); border-color: var(--ctl-accent); }
+.ctl-panel .ctl-lbl:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: 3px; border-radius: 4px; }
+.ctl-row output { font-size: 12.5px; color: var(--ctl-dim); font-variant-numeric: tabular-nums; }
+.ctl-sub { flex: 0 0 100%; font-size: 11.5px; font-weight: 600; color: var(--ctl-dim); margin: 14px 0 8px; letter-spacing: .02em; }
+.ctl-note { flex: 0 0 100%; font-size: 12.5px; line-height: 1.5; color: var(--ctl-dim); margin: 0 0 14px; }
+
+.ctl-tip { position: relative; margin: 4px 0 8px; padding: 10px 12px; border-radius: 9px;
+           background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.12);
+           font-size: 12.5px; line-height: 1.5; color: #d9d8d3; animation: ctl-tip-in .18s ease; }
+.ctl-tip::before { content: ""; position: absolute; top: -6px; left: 14px; width: 10px; height: 10px;
+                   background: #232324; border-left: inherit; border-top: inherit; transform: rotate(45deg); }
+.ctl-tip[hidden] { display: none; }
+@keyframes ctl-tip-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+/* ---- sliders ---- */
+.ctl-panel input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px;
+  background: transparent; margin: 0; display: block; touch-action: pan-y; }
+.ctl-panel input[type=range]::-webkit-slider-runnable-track { height: 34px; background: transparent; border-radius: 17px; }
+.ctl-panel input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 26px; border-radius: 13px;
+  background: var(--ctl-accent); margin-top: 4px; border: none; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+.ctl-panel input[type=range]::-moz-range-track { height: 34px; background: transparent; border-radius: 17px; }
+.ctl-panel input[type=range]::-moz-range-thumb { width: 44px; height: 26px; border-radius: 13px; background: var(--ctl-accent); border: none; }
+.ctl-panel input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(255,255,255,.35); }
+
+/* ---- chips ---- */
+.ctl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.ctl-panel .ctl-chip { min-height: 34px; padding: 6px 11px; border-radius: 17px; font-size: 12.5px; font-weight: 500; color: var(--ctl-ink); }
+.ctl-panel .ctl-chip[aria-pressed="true"] { background: var(--ctl-accent); color: var(--ctl-on-accent); border-color: var(--ctl-accent); }
+
+/* ---- colour, text, buttons ---- */
+.ctl-swatches { display: flex; gap: 10px; margin: 2px 0 12px; }
+.ctl-swatch { flex: 1; display: flex; align-items: center; gap: 9px; font-size: 13px; }
+.ctl-panel input[type=color] { -webkit-appearance: none; appearance: none; width: 34px; height: 34px; padding: 0;
+  border: 1px solid var(--ctl-line); border-radius: 8px; background: none; cursor: pointer; }
+.ctl-panel input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+.ctl-panel input[type=color]::-webkit-color-swatch { border: none; border-radius: 6px; }
+.ctl-field { width: 100%; font: inherit; font-size: 16px; color: var(--ctl-ink); background: rgba(255,255,255,.06);
+  border: 1px solid var(--ctl-line); border-radius: 8px; padding: 9px 11px; margin: 0 0 12px; outline: none; }
+.ctl-field:focus { border-color: rgba(255,255,255,.4); }
+textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-family: inherit; }
+.ctl-btns { display: flex; gap: 8px; margin: 0 0 14px; }
+.ctl-btns button { flex: 1; }
+.ctl-actions { display: flex; gap: 8px; padding: 12px 0 2px; }
+.ctl-actions button { flex: 1; }
+
+/* ---- floating show button ---- */
+.ctl-fab { position: fixed; z-index: 11; right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: 48px; height: 48px; padding: 0; border-radius: 24px;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(12,12,13,.72); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.ctl-fab.ctl-on { display: flex; }
+.ctl-fab svg { width: 19px; height: 19px; }
+
+/* ---- LFO ---- */
+.ctl-row .ctl-lfo-btn { all: unset; box-sizing: border-box; flex: 0 0 auto; min-width: 26px; height: 26px;
+  padding: 0 5px; border-radius: 13px; font-size: 13px; line-height: 26px; text-align: center; color: var(--ctl-dim);
+  border: 1px solid transparent; cursor: pointer; touch-action: manipulation; }
+.ctl-row .ctl-lfo-btn:hover { color: var(--ctl-ink); background: rgba(255,255,255,.08); }
+.ctl-row .ctl-lfo-btn[data-on="1"] { color: var(--ctl-on-accent); background: var(--ctl-accent); border-color: var(--ctl-accent); }
+.ctl-row .ctl-lfo-btn[aria-expanded="true"] { box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
+.ctl-mark { position: absolute; top: 50%; width: 3px; height: 14px; margin: -7px 0 0 -1.5px; border-radius: 2px;
+  background: var(--ctl-mark); pointer-events: none; display: none; box-shadow: 0 0 6px rgba(255,255,255,.55); }
+.ctl-lfo-ed { margin: 6px 0 10px; padding: 10px 12px 4px; border-radius: 10px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+.ctl-lfo-ed [hidden] { display: none !important; }
+.ctl-lfo-ed .ctl-chips { margin-bottom: 8px; }
+.ctl-panel .ctl-lfo-ed .ctl-chip { min-height: 30px; padding: 4px 9px; font-size: 12px; }
+.ctl-mini { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.ctl-mini span { font-size: 12px; color: var(--ctl-dim); min-width: 58px; }
+.ctl-mini output { font-size: 12px; color: var(--ctl-dim); min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+.ctl-mini input { flex: 1; }
+.ctl-panel .ctl-lfo-list .ctl-chip b { font-weight: 500; margin-left: 6px; opacity: .6; }
+.ctl-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---- typed values ---- */
+.ctl-panel .ctl-val { all: unset; box-sizing: border-box; flex: 0 0 auto; font-size: 12px; color: #fff; opacity: .75;
+  font-variant-numeric: tabular-nums; cursor: text; padding: 3px 6px; border-radius: 6px;
+  border: 1px solid transparent; flex-basis: 62px; width: 62px; text-align: right; touch-action: manipulation;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl-panel .ctl-val:hover { border-color: rgba(255,255,255,.18); }
+.ctl-panel .ctl-val:focus-visible { outline: 2px solid var(--ctl-accent); outline-offset: 1px; }
+.ctl-panel .ctl-num { width: 92px; font: inherit; font-size: 13px; color: var(--ctl-ink); text-align: right;
+  background: rgba(255,255,255,.1); border: 1px solid var(--ctl-accent); border-radius: 6px; padding: 3px 6px;
+  font-variant-numeric: tabular-nums; outline: none; -moz-appearance: textfield; }
+.ctl-panel .ctl-num::-webkit-outer-spin-button, .ctl-panel .ctl-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* ---- LFO shape glyphs and scope ---- */
+.ctl-panel .ctl-chip.ctl-wave { display: inline-flex; align-items: center; justify-content: center; gap: 0; padding: 6px 10px; }
+.ctl-panel .ctl-chip.ctl-wave svg { width: 28px; height: 13px; flex: none; opacity: .85; }
+.ctl-panel .ctl-chip.ctl-wave[aria-pressed="true"] svg { opacity: 1; }
+/* host pages often style `canvas` globally (position:fixed and so on): override all of it */
+.ctl-panel .ctl-scope { position: static; inset: auto; float: none; transform: none; pointer-events: none;
+  width: 100%; height: 58px; max-width: none; min-width: 0; display: block; margin: 0 0 10px; padding: 0;
+  border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+
+/* ---- top action bar, above the tabs ---- */
+.ctl-toolbar { flex-shrink: 0; display: flex; gap: 6px; padding: 12px 12px 10px; flex-wrap: wrap; }
+.ctl-panel .ctl-toolbar button { flex: 1 1 auto; min-height: 32px; padding: 6px 9px; font-size: 12px; }
+.ctl-panel .ctl-bulk button { flex: 0 0 auto; }
+
+/* ---- header icon buttons ---- */
+.ctl-panel .ctl-icon { flex: 0 0 auto; width: 34px; height: 34px; min-height: 34px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; color: var(--ctl-dim); }
+.ctl-panel .ctl-icon svg { width: 17px; height: 17px; }
+.ctl-panel .ctl-icon:hover { color: var(--ctl-ink); }
+.ctl-lfo-gap { flex: 0 0 26px; height: 26px; }
+
+
+/* ---- shortcut reminder ---- */
+.ctl-keys-pop { flex-shrink: 0; margin: 0 12px 10px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(255,255,255,.06); border: 1px solid var(--ctl-line); }
+.ctl-keys-pop[hidden] { display: none; }
+.ctl-keys-pop dl { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 5px 10px; margin: 0; font-size: 12.5px; align-items: center; }
+.ctl-keys-pop dt { font-size: 11px; font-weight: 600; color: var(--ctl-ink); background: rgba(255,255,255,.1);
+  border: 1px solid var(--ctl-line); border-radius: 5px; padding: 2px 6px; text-align: center; min-width: 22px; }
+.ctl-keys-pop dd { margin: 0; color: var(--ctl-dim); }
+
+.ctl-panel, .ctl-fab { --ctl-font: "Instrument Sans", -apple-system, system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="toast" role="status"></div>
+<div id="drop">Drop an image to sample it</div>
+<input type="file" id="file" accept="image/*" hidden>
+
+<script>
+/* ---- control panel kit: panel.js ---- */
+/* =============================================================== panel.js
+   A schema-driven control panel: tabs, collapsible groups, tooltips,
+   sliders with LFOs (free or tempo-synced, including sample & hold),
+   chips, colour pickers, text fields, buttons, and presets.
+
+   No dependencies. Works as a plain <script> (window.createPanel) or as a
+   module if you add an export line.
+
+   Quick start:
+     const panel = createPanel({ storageKey:'myapp', title:'Controls', tabs:[...] });
+     function frame(now){ panel.tick(dt); draw(panel.values); requestAnimationFrame(frame); }
+
+   panel.values is a live object of current values, including any LFO
+   movement. Read it every frame; never write to it directly (use panel.set).
+   ====================================================================== */
+(function (global) {
+'use strict';
+
+const CHEVRON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>';
+const ICON_EXPAND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l4 4 4-4M8 15l4 4 4-4"/></svg>';
+const ICON_COLLAPSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13l4-4 4 4M8 19l4-4 4 4"/></svg>';
+const ICON_KEYS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 9.5h.01M10 9.5h.01M13.5 9.5h.01M17 9.5h.01M6.5 14.5h11"/></svg>';
+const ICON_HIDE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 7l12 12M18 7L6 19"/></svg>';
+const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M4 12h14M20 12h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+
+/* deterministic 0..1 hash, so sample & hold repeats for the same step */
+function hash(x, y, s) {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function keyHash(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return h | 0; }
+
+const LFO_SHAPES = [['sine', 'Sine'], ['tri', 'Triangle'], ['sawup', 'Saw ↑'], ['sawdown', 'Saw ↓'], ['square', 'Square'], ['sh', 'S&H']];
+/* little monochrome pictures of each wave, for the chips */
+const WAVE_PATHS = {
+  sine: 'M1 6c1.6-5.5 3.4-5.5 5 0s3.4 5.5 5 0 3.4-5.5 5 0 3.4 5.5 5 0',
+  tri: 'M1 10l3-8 3 8 3-8 3 8 3-8 3 8',
+  sawup: 'M1 10l5-8v8l5-8v8l5-8v8l4-6',
+  sawdown: 'M1 2l5 8V2l5 8V2l5 8V2l4 6',
+  square: 'M1 10h3V2h4v8h4V2h4v8h3V2h2',
+  sh: 'M1 8h4V4h4v6h4V3h4v6h4',
+};
+const waveSvg = k => '<svg viewBox="0 0 26 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' + WAVE_PATHS[k] + '"/></svg>';
+/* slowest to fastest, so a slider can step through them */
+const LFO_DIVS = [[32, '8 bars'], [16, '4 bars'], [8, '2 bars'], [4, '1 bar'], [2, '1/2'], [1, '1/4'], [2 / 3, '1/4T'], [0.5, '1/8'], [1 / 3, '1/8T'], [0.25, '1/16']];
+const divIndex = v => { let best = 0, d = 1e9; LFO_DIVS.forEach((x, i) => { const e = Math.abs(x[0] - v); if (e < d) { d = e; best = i; } }); return best; };
+const hzFromPos = v => 0.01 * Math.pow(800, v / 1000);
+const posFromHz = hz => Math.round(Math.log(hz / 0.01) / Math.log(800) * 1000);
+const fmtHz = hz => hz >= 1 ? hz.toFixed(2) + ' Hz' : (1 / hz).toFixed(hz < 0.1 ? 0 : 1) + ' s';
+
+function createPanel(spec) {
+  const opt = Object.assign({
+    title: 'Controls', mount: document.body, storageKey: null, start: 'open',
+    lfo: true, tempo: 120, presets: null, keep: [], onChange: null, onPreset: null, onTab: null,
+  }, spec);
+
+  /* ---------------------------------------------------------- state ---- */
+  const values = {}, base = {}, last = {}, freePhase = {}, outNow = {}, rows = {}, defs = {}, defaults = {};
+  const groups = [], panes = {}, tabIds = [], customBuilds = [];
+  let lfos = {}, openState = {}, curTab = null, beats = 0, uiClock = 0, userPresets = [], activePreset = null;
+  const keep = new Set(opt.keep);
+  const listeners = { change: [], preset: [], tab: [] };
+  const store = {
+    read() { if (!opt.storageKey) return null; try { return JSON.parse(localStorage.getItem('ctl.' + opt.storageKey) || 'null'); } catch (e) { return null; } },
+    write(o) { if (!opt.storageKey) return; try { localStorage.setItem('ctl.' + opt.storageKey, JSON.stringify(o)); } catch (e) {} },
+  };
+  const saved = store.read() || {};
+  function persist() {
+    store.write({ values: snapshot(), lfos, open: openState, tab: curTab, user: userPresets, tempo: values.__tempo });
+  }
+  /* values as the user set them: LFO movement is left out */
+  function snapshot() {
+    const o = {};
+    for (const k in values) o[k] = (lfoOn(k) && k in base) ? base[k] : values[k];
+    return o;
+  }
+  function emit(name, a, b2) { listeners[name].forEach(fn => fn(a, b2)); }
+  function fire(k, v) {
+    if (defs[k] && defs[k].onChange) defs[k].onChange(v, k);
+    if (opt.onChange) opt.onChange(k, v, defs[k]);
+    emit('change', k, v);
+  }
+
+  /* ------------------------------------------------------------ shell -- */
+  const root = el('section', 'ctl-panel');
+  root.setAttribute('aria-label', opt.title);
+  root.innerHTML =
+    '<div class="ctl-grip" role="button" tabindex="0" aria-label="Collapse panel"><i></i></div>' +
+    '<div class="ctl-head"><h2>' + esc(opt.title) + '<span class="ctl-status"></span></h2>' +
+    '<button class="ctl-icon ctl-keys" aria-label="Keyboard shortcuts" aria-expanded="false">' + ICON_KEYS + '</button>' +
+    '<button class="ctl-icon ctl-fold" aria-label="Expand all groups">' + ICON_EXPAND + '</button>' +
+    '<button class="ctl-icon ctl-hide" aria-label="Hide panel">' + ICON_HIDE + '</button></div>' +
+    '<div class="ctl-tabs" role="tablist"></div><div class="ctl-keys-pop" role="dialog" aria-label="Keyboard shortcuts" hidden></div><div class="ctl-body"></div>';
+  const tabBar = root.querySelector('.ctl-tabs'), body = root.querySelector('.ctl-body');
+  const statusEl = root.querySelector('.ctl-status');
+  const fab = el('button', 'ctl-fab', GEAR);
+  fab.setAttribute('aria-label', 'Show ' + opt.title);
+  (opt.mount || document.body).appendChild(root);
+  (opt.mount || document.body).appendChild(fab);
+
+  /* ------------------------------------------------------- tooltips ---- */
+  let openTip = null, openEd = null;
+  function closeTip() { if (!openTip) return; openTip.el.hidden = true; openTip.btn.setAttribute('aria-expanded', 'false'); openTip = null; }
+  function closeEd() { if (!openEd) return; openEd.ed.hidden = true; openEd.btn.setAttribute('aria-expanded', 'false'); openEd = null; }
+  function toggleTip(btn, tip) {
+    const same = openTip && openTip.el === tip;
+    closeTip(); closeEd();
+    if (same) return;
+    tip.hidden = false; btn.setAttribute('aria-expanded', 'true'); openTip = { btn, el: tip };
+    keepInView(tip);
+  }
+  function keepInView(node) {
+    const r = node.getBoundingClientRect(), b = body.getBoundingClientRect();
+    if (r.bottom > b.bottom - 8) body.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
+  }
+  document.addEventListener('pointerdown', e => {
+    if (openTip && !openTip.el.contains(e.target) && !openTip.btn.contains(e.target)) closeTip();
+  }, true);
+
+  /* ----------------------------------------------------------- tabs ---- */
+  function addTab(id, name) {
+    const b = el('button', 'ctl-tab', esc(name));
+    b.dataset.tab = id; b.setAttribute('role', 'tab');
+    b.addEventListener('click', () => showTab(id));
+    tabBar.appendChild(b);
+    const pane = el('div', 'ctl-pane'); pane.dataset.tab = id; pane.setAttribute('role', 'tabpanel');
+    body.appendChild(pane);
+    panes[id] = pane; tabIds.push(id);
+    return pane;
+  }
+  function showTab(id) {
+    if (!panes[id]) return;
+    curTab = id;
+    tabBar.querySelectorAll('.ctl-tab').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'));
+    tabIds.forEach(t => panes[t].hidden = t !== id);
+    closeTip(); closeEd();
+    body.scrollTop = 0;
+    persist(); if (opt.onTab) opt.onTab(id); emit('tab', id);
+  }
+
+  /* --------------------------------------------------------- groups ---- */
+  function addGroup(pane, name, count, open) {
+    const sec = el('div', 'ctl-group' + (open ? ' ctl-open' : ''));
+    const gid = 'ctlg_' + Math.random().toString(36).slice(2, 8);
+    sec.innerHTML =
+      '<button class="ctl-ghead" aria-expanded="' + !!open + '" aria-controls="' + gid + '">' + CHEVRON +
+      '<span>' + esc(name) + '</span>' + (count ? '<span class="ctl-count">' + count + '</span>' : '') + '</button>' +
+      '<div class="ctl-gbody" id="' + gid + '"><div><div class="ctl-inner"></div></div></div>';
+    sec.querySelector('.ctl-ghead').addEventListener('click', () => setOpen(sec, name, !sec.classList.contains('ctl-open')));
+    pane.appendChild(sec);
+    groups.push({ sec, name, tab: pane.dataset.tab });
+    return sec.querySelector('.ctl-inner');
+  }
+  function setOpen(sec, name, on) {
+    sec.classList.toggle('ctl-open', on);
+    sec.querySelector('.ctl-ghead').setAttribute('aria-expanded', on);
+    openState[name] = on; persist();
+    if (typeof syncFold === 'function') syncFold();
+    if (!on && openTip && sec.contains(openTip.btn)) closeTip();
+    if (!on && openEd && sec.contains(openEd.btn)) closeEd();
+  }
+
+  /* ----------------------------------------------------------- rows ---- */
+  function labelHtml(def, tid) {
+    return '<button class="ctl-lbl" aria-expanded="false"' + (def.tip ? ' aria-controls="' + tid + '"' : '') + '>' +
+      esc(def.label || def.k) + (def.tip ? '<i aria-hidden="true">i</i>' : '') + '</button>';
+  }
+  /* a slider spanning a neutral value (0 in a -x..+x range) settles on it while dragging */
+  function neutralOf(def){ return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  function snapNeutral(def, v){
+    const n = neutralOf(def);
+    if (n == null) return v;
+    const w = Math.max(def.step || 0.01, (def.max - def.min) * 0.02);    // about 6 px of travel
+    return Math.abs(v - n) <= w ? n : v;
+  }
+  function addSlider(parent, def) {
+    const k = def.k, fmt = def.format || (v => (Math.abs(v) >= 100 || def.step >= 1 ? v.toFixed(0) : v.toFixed(2)));
+    const tid = 'ctlt_' + k, canLfo = opt.lfo !== false && def.lfo !== false;
+    const row = el('div', 'ctl-row');
+    row.innerHTML =
+      '<div class="ctl-pill">' +
+        labelHtml(def, tid) +
+        '<div class="ctl-rng"><input type="range" aria-label="' + esc(def.label || k) + '" min="' + def.min + '" max="' + def.max + '" step="' + (def.step || 0.01) + '">' +
+        (canLfo ? '<i class="ctl-mark" aria-hidden="true"></i>' : '') + '</div>' +
+        '<button class="ctl-val" title="Tap to type a value"></button>' +
+      '</div>' +
+      (canLfo ? '<button class="ctl-lfo-btn" data-on="0" aria-expanded="false" aria-label="LFO for ' + esc(def.label || k) + '">∿</button>'
+               : '<span class="ctl-lfo-gap" aria-hidden="true"></span>') +   // outside the pill, so it never blocks the track
+      (def.tip ? '<div class="ctl-tip" id="' + tid + '" role="note" hidden>' + esc(def.tip) + '</div>' : '') +
+      (canLfo ? '<div class="ctl-lfo-ed" hidden></div>' : '');
+    parent.appendChild(row);
+    const inp = row.querySelector('input'), out = row.querySelector('.ctl-val'), lbl = row.querySelector('.ctl-lbl');
+    if (def.tip) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
+    inp.value = values[k]; out.textContent = fmt(values[k]);
+    inp.addEventListener('input', () => {
+      const v = snapNeutral(def, parseFloat(inp.value));
+      if (v !== parseFloat(inp.value)) inp.value = v;
+      values[k] = v; base[k] = v; out.textContent = fmt(v);
+      activePreset = null; refreshPresetChips();
+      persist(); fire(k, v);
+    });
+    /* tap the readout to type an exact number */
+    out.title = 'Click to set, double-click to type';
+    let lastTap = 0, beforeTap = null;
+    out.addEventListener('click', e => {
+      const now = performance.now(), quick = now - lastTap < 400;
+      lastTap = now;
+      if (!quick) {
+        // single click behaves like clicking the track underneath: jump there
+        const r = inp.getBoundingClientRect(), span = Math.max(r.width - 44, 1);
+        const pct = clamp((e.clientX - r.left - 22) / span, 0, 1);
+        const st = def.step || 0.01;
+        const v = snapNeutral(def, Math.round((def.min + pct * (def.max - def.min)) / st) * st);
+        beforeTap = values[k];
+        values[k] = base[k] = v; inp.value = v; out.textContent = fmt(v);
+        activePreset = null; refreshPresetChips(); persist(); fire(k, v);
+        return;
+      }
+      if (beforeTap != null) { values[k] = base[k] = beforeTap; inp.value = beforeTap; persist(); fire(k, beforeTap); }
+      if (row.querySelector('.ctl-num')) return;
+      const field = el('input', 'ctl-num');
+      field.type = 'number'; field.step = def.step || 'any'; field.min = def.min; field.max = def.max;
+      field.value = String(+(uiValue(k)).toFixed(6));
+      field.setAttribute('aria-label', (def.label || k) + ' value');
+      out.replaceWith(field); field.focus(); field.select();
+      let finished = false;
+      const done = commit => {
+        if (finished) return;
+        finished = true;
+        if (commit) {
+          const v = parseFloat(field.value);
+          if (isFinite(v)) {
+            const nv = clamp(v, def.min, def.max);
+            values[k] = base[k] = nv; inp.value = nv;
+            activePreset = null; refreshPresetChips(); persist(); fire(k, nv);
+          }
+        }
+        out.textContent = fmt(uiValue(k));
+        field.replaceWith(out);
+      };
+      field.addEventListener('keydown', e => {
+        e.stopPropagation();                       // don't let the panel hotkey fire while typing
+        if (e.key === 'Enter') { e.preventDefault(); done(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      });
+      field.addEventListener('blur', () => done(true));
+    });
+    const rec = { type: 'slider', def, inp, out, fmt, row, mark: row.querySelector('.ctl-mark'), lbtn: row.querySelector('.ctl-lfo-btn') };
+    rows[k] = rec;
+    if (canLfo) rec.lbtn.addEventListener('click', () => toggleLfoEd(k, rec.lbtn, row.querySelector('.ctl-lfo-ed')));
+  }
+  function addChips(parent, def) {
+    const k = def.k, tid = 'ctlt_' + k;
+    const row = el('div', 'ctl-row');
+    row.innerHTML = (def.label ? labelHtml(def, tid) : '') +
+      (def.tip ? '<div class="ctl-tip" id="' + tid + '" role="note" hidden>' + esc(def.tip) + '</div>' : '') +
+      '<div class="ctl-chips" role="group" aria-label="' + esc(def.label || k) + '" style="flex:0 0 100%"></div>';
+    const wrap = row.querySelector('.ctl-chips');
+    def.options.forEach(o => {
+      const [v, t] = Array.isArray(o) ? o : [o, o];
+      const b = el('button', 'ctl-chip', esc(t));
+      b.dataset.v = String(v);
+      b.addEventListener('click', () => {
+        values[k] = typeof def.options[0][0] === 'number' ? parseFloat(b.dataset.v) : (b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v);
+        base[k] = values[k];
+        syncChips(k); activePreset = null; refreshPresetChips(); persist(); fire(k, values[k]);
+      });
+      wrap.appendChild(b);
+    });
+    parent.appendChild(row);
+    const lbl = row.querySelector('.ctl-lbl');
+    if (def.tip && lbl) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
+    rows[k] = { type: 'chips', def, wrap, row };
+    syncChips(k);
+  }
+  function syncChips(k) {
+    const r = rows[k]; if (!r || r.type !== 'chips') return;
+    r.wrap.querySelectorAll('.ctl-chip').forEach(b => b.setAttribute('aria-pressed', String(values[k]) === b.dataset.v ? 'true' : 'false'));
+  }
+  function addColor(parent, def) {
+    const row = el('div', 'ctl-swatches');
+    const list = def.colors || [{ k: def.k, label: def.label }];
+    list.forEach(c => {
+      const w = el('div', 'ctl-swatch', '<input type="color" aria-label="' + esc(c.label || c.k) + '"><span>' + esc(c.label || c.k) + '</span>');
+      const inp = w.querySelector('input');
+      inp.value = values[c.k];
+      inp.addEventListener('input', () => {
+        values[c.k] = base[c.k] = inp.value;
+        activePreset = null; refreshPresetChips(); persist(); fire(c.k, inp.value);
+      });
+      rows[c.k] = { type: 'color', def: c, inp };
+      row.appendChild(w);
+    });
+    parent.appendChild(row);
+  }
+  function addText(parent, def) {
+    const k = def.k, tid = 'ctlt_' + k;
+    const row = el('div', 'ctl-row');
+    row.innerHTML = (def.label ? labelHtml(def, tid) : '') +
+      (def.tip ? '<div class="ctl-tip" id="' + tid + '" role="note" hidden>' + esc(def.tip) + '</div>' : '') +
+      (def.multiline
+        ? '<textarea class="ctl-field" rows="2" maxlength="' + (def.maxLength || 200) + '" spellcheck="false" style="flex:0 0 100%"></textarea>'
+        : '<input class="ctl-field" type="text" maxlength="' + (def.maxLength || 120) + '" autocomplete="off" spellcheck="false" style="flex:0 0 100%">');
+    parent.appendChild(row);
+    const inp = row.querySelector('.ctl-field'), lbl = row.querySelector('.ctl-lbl');
+    if (def.placeholder) inp.placeholder = def.placeholder;
+    inp.value = values[k];
+    if (def.tip && lbl) lbl.addEventListener('click', () => toggleTip(lbl, row.querySelector('.ctl-tip')));
+    inp.addEventListener('input', () => { values[k] = base[k] = inp.value; persist(); fire(k, inp.value); });
+    rows[k] = { type: 'text', def, inp };
+  }
+  function addButtons(parent, def) {
+    const list = def.buttons || [def];
+    const row = el('div', 'ctl-btns');
+    list.forEach(b => {
+      const btn = el('button', null, esc(b.label));
+      btn.addEventListener('click', () => b.onClick && b.onClick(api));
+      row.appendChild(btn);
+    });
+    parent.appendChild(row);
+  }
+  function addRow(parent, def) {
+    if (def.type === 'sub') { const d = el('div', 'ctl-sub', esc(def.text)); parent.appendChild(d); return; }
+    if (def.type === 'note') { const d = el('div', 'ctl-note', esc(def.text)); parent.appendChild(d); return; }
+    if (def.type === 'custom') { const d = el('div'); parent.appendChild(d); customBuilds.push(() => def.build(d, api)); return; }   /* patched: build after api exists */
+    if (def.type === 'button' || def.type === 'buttons') { addButtons(parent, def); return; }
+    if (def.k) defs[def.k] = def;
+    if (def.type === 'chips' || def.options) { seed(def.k, def.value); addChips(parent, def); return; }
+    if (def.type === 'color' || def.colors) { (def.colors || [def]).forEach(c => seed(c.k, c.value)); addColor(parent, def); return; }
+    if (def.type === 'text') { seed(def.k, def.value != null ? def.value : ''); addText(parent, def); return; }
+    seed(def.k, def.value);                           // slider by default
+    addSlider(parent, def);
+  }
+  function seed(k, v) {
+    if (k == null) return;
+    defaults[k] = v;
+    values[k] = (saved.values && k in saved.values) ? saved.values[k] : v;
+    base[k] = values[k];
+  }
+
+  /* ------------------------------------------------------------ LFOs --- */
+  const lfoOn = k => !!(lfos[k] && lfos[k].on);
+  const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];
+  const lfoDefault = () => ({ on: true, shape: 'sine', sync: true, div: 4, hz: 0.25, depth: 0.25, pol: 'bi', phase: 0, glide: 0.3 });
+  const KH = {};
+  function lfoWave(c, ph, k) {
+    const f = ph - Math.floor(ph);
+    switch (c.shape) {
+      case 'tri': return 1 - 4 * Math.abs(f - 0.5);
+      case 'sawup': return 2 * f - 1;
+      case 'sawdown': return 1 - 2 * f;
+      case 'square': return f < 0.5 ? 1 : -1;
+      case 'sh': {
+        const h = KH[k] || (KH[k] = keyHash(k)), n = Math.floor(ph);
+        const cur = hash(n, h, 3) * 2 - 1;
+        if (c.glide <= 0.001) return cur;
+        const prev = hash(n - 1, h, 3) * 2 - 1, t = Math.min(f / c.glide, 1);
+        return prev + (cur - prev) * t * t * (3 - 2 * t);
+      }
+      default: return Math.sin(f * 6.2831853);
+    }
+  }
+  const lfoRate = c => c.sync ? (values.__tempo / 60) / c.div : c.hz;
+  /* Call every frame with the seconds since the last one.
+     loopLen (optional) snaps every LFO to whole cycles of a loop of that length. */
+  const lastLoop = { t: 0, len: 0 };
+  function tick(dt, loopT, loopLen) {
+    lastLoop.t = loopT || 0; lastLoop.len = loopLen || 0;
+    dt = Math.min(Math.max(dt || 0, 0), 0.25);
+    beats += dt * values.__tempo / 60;
+    for (const k in base) if (!lfoOn(k) && k in last) { if (values[k] === last[k]) values[k] = base[k]; delete last[k]; delete outNow[k]; }
+    for (const k in lfos) {
+      const c = lfos[k], def = defs[k];
+      if (!c.on || !def || def.min == null) continue;
+      if (!(k in base) || values[k] !== last[k]) base[k] = values[k];    // something else set it: new base
+      const rate = lfoRate(c);
+      let ph;
+      if (loopLen) { const cyc = rate > 0 ? Math.max(1, Math.round(rate * loopLen)) : 0; ph = cyc * (loopT || 0) / loopLen; }
+      else if (c.sync) ph = beats / c.div;
+      else { freePhase[k] = (freePhase[k] || 0) + dt * rate; ph = freePhase[k]; }
+      let w = lfoWave(c, ph + c.phase / 360, k);
+      if (c.pol === 'up') w = (w + 1) * 0.5; else if (c.pol === 'down') w = -(w + 1) * 0.5;
+      let v = clamp(base[k] + c.depth * (def.max - def.min) * w, def.min, def.max);
+      if (def.step >= 1) v = Math.round(v);
+      if (v !== values[k]) { values[k] = v; fire(k, v); }
+      last[k] = v; outNow[k] = v;
+    }
+    uiClock += dt;
+    if (uiClock > 0.05 && !root.classList.contains('ctl-hidden')) { uiClock = 0; drawMarks(); drawScope(); }
+  }
+  function drawMarks() {
+    for (const k in rows) {
+      const r = rows[k];
+      if (!r.mark) continue;
+      if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
+      const w = r.inp.clientWidth || 1, pct = (outNow[k] - r.def.min) / (r.def.max - r.def.min);
+      r.mark.style.display = 'block';
+      r.mark.style.left = (11 + pct * (w - 22)) + 'px';     // the thumb is inset by half its width
+    }
+  }
+  function toggleLfoEd(k, btn, ed) {
+    const same = openEd && openEd.ed === ed;
+    closeEd(); closeTip();
+    if (same) return;
+    if (!lfos[k]) { lfos[k] = lfoDefault(); persist(); renderLfoList(); }
+    ed.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.dataset.on = lfoOn(k) ? '1' : '0';
+    openEd = { ed, btn, k };
+    buildLfoEd(k, ed);                             // sized now that it's on screen
+    requestAnimationFrame(drawScope);
+    keepInView(ed);
+  }
+  function buildLfoEd(k, ed) {
+    const c = lfos[k];
+    const chips = (key, opts) => '<div class="ctl-chips" data-key="' + key + '">' +
+      opts.map(([v, t]) => '<button class="ctl-chip" data-v="' + v + '">' + t + '</button>').join('') + '</div>';
+    const shapeChips = '<div class="ctl-chips" data-key="shape">' + LFO_SHAPES.map(([v, t]) =>
+      '<button class="ctl-chip ctl-wave" data-v="' + v + '" title="' + t + '" aria-label="' + t + '">' + waveSvg(v) + '</button>').join('') + '</div>';
+    ed.innerHTML =
+      chips('on', [[true, 'LFO on'], [false, 'Off']]) +
+      '<canvas class="ctl-scope"></canvas>' +
+      shapeChips +
+      '<div class="ctl-mini ctl-glide"><span>Glide</span><input type="range" min="0" max="1" step="0.01" data-k="glide" aria-label="Sample and hold glide"><output></output></div>' +
+      chips('sync', [[true, 'Sync to tempo'], [false, 'Free']]) +
+      '<div class="ctl-mini ctl-divs"><span>Division</span><input type="range" min="0" max="' + (LFO_DIVS.length - 1) + '" step="1" data-k="divIdx" aria-label="LFO note division"><output></output></div>' +
+      '<div class="ctl-mini ctl-hz"><span>Rate</span><input type="range" min="0" max="1000" step="1" data-k="hz" aria-label="LFO rate"><output></output></div>' +
+      '<div class="ctl-mini"><span>Depth</span><input type="range" min="0" max="1" step="0.005" data-k="depth" aria-label="LFO depth"><output></output></div>' +
+      chips('pol', [['bi', 'Around value'], ['up', 'Upward'], ['down', 'Downward']]) +
+      '<div class="ctl-mini"><span>Phase</span><input type="range" min="0" max="360" step="1" data-k="phase" aria-label="LFO phase"><output></output></div>';
+    const refresh = () => {
+      ed.querySelectorAll('.ctl-chips').forEach(g => g.querySelectorAll('.ctl-chip').forEach(b =>
+        b.setAttribute('aria-pressed', String(c[g.dataset.key]) === String(b.dataset.v) ? 'true' : 'false')));
+      ed.querySelector('.ctl-glide').hidden = c.shape !== 'sh';
+      ed.querySelector('.ctl-divs').hidden = !c.sync;
+      ed.querySelector('.ctl-hz').hidden = c.sync;
+      ed.querySelectorAll('input[data-k]').forEach(inp => {
+        const key = inp.dataset.k, out = inp.nextElementSibling;
+        if (document.activeElement !== inp) inp.value = key === 'hz' ? posFromHz(c.hz) : key === 'divIdx' ? divIndex(c.div) : c[key];
+        out.textContent = key === 'hz' ? fmtHz(c.hz) : key === 'divIdx' ? LFO_DIVS[divIndex(c.div)][1]
+          : key === 'depth' ? Math.round(c.depth * 100) + '%' : key === 'phase' ? c.phase + '°' : c.glide.toFixed(2);
+      });
+      const r = rows[k]; if (r && r.lbtn) r.lbtn.dataset.on = c.on ? '1' : '0';
+    };
+    ed.querySelectorAll('.ctl-chips').forEach(g => g.addEventListener('click', e => {
+      const b = e.target.closest('.ctl-chip'); if (!b) return;
+      const key = g.dataset.key, raw = b.dataset.v;
+      c[key] = raw === 'true' ? true : raw === 'false' ? false : (key === 'div' ? parseFloat(raw) : raw);
+      persist(); refresh(); renderLfoList(); drawScope();
+    }));
+    ed.querySelectorAll('input[data-k]').forEach(inp => inp.addEventListener('input', () => {
+      const key = inp.dataset.k, v = parseFloat(inp.value);
+      if (key === 'divIdx') c.div = LFO_DIVS[clamp(Math.round(v), 0, LFO_DIVS.length - 1)][0];
+      else c[key] = key === 'hz' ? hzFromPos(v) : v;
+      persist(); refresh(); drawScope(); renderLfoList();
+    }));
+    refresh();
+    ed._scope = ed.querySelector('.ctl-scope');
+    drawScope();
+  }
+  /* live picture of the wave, with a playhead running along it */
+  function drawScope(){
+    if (!openEd || !openEd.ed._scope) return;
+    const k = openEd.k, c = lfos[k], cv = openEd.ed._scope;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;                          // not laid out yet
+    if (cv.width !== Math.round(w * ratio) || cv.height !== Math.round(h * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio); }
+    const g = cv.getContext('2d');
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const pad = 6, top = pad, bot = h - pad, mid = (top + bot) / 2;
+    const val = v => { let x = v; if (c.pol === 'up') x = (x + 1) * .5; else if (c.pol === 'down') x = -(x + 1) * .5; return mid - x * (bot - top) * .5; };
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();              // centre line
+    const CYCLES = 2, phase = lfoPhase(k, c);
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.6;
+    g.beginPath();
+    for (let i = 0; i <= w; i++) {
+      const ph = phase + (i / w) * CYCLES;                                      // the wave scrolls past
+      const y = val(lfoWave(c, ph, k));
+      i ? g.lineTo(i, y) : g.moveTo(i, y);
+    }
+    g.stroke();
+    const y0 = val(lfoWave(c, phase, k));
+    g.strokeStyle = 'rgba(255,255,255,.35)';
+    g.beginPath(); g.moveTo(0, top); g.lineTo(0, bot); g.stroke();
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(0, y0, 3.2, 0, 6.2832); g.fill();                      // playhead
+    const def = defs[k];
+    if (def && k in outNow) {
+      g.font = '11px ' + (getComputedStyle(root).getPropertyValue('--ctl-font') || 'sans-serif');
+      g.fillStyle = 'rgba(255,255,255,.55)'; g.textAlign = 'right';
+      g.fillText((rows[k] ? rows[k].fmt(outNow[k]) : outNow[k].toFixed(2)), w - 6, top + 11);
+    }
+  }
+  function lfoPhase(k, c){
+    const rate = lfoRate(c);
+    if (lastLoop.len) { const cyc = rate > 0 ? Math.max(1, Math.round(rate * lastLoop.len)) : 0; return cyc * lastLoop.t / lastLoop.len + c.phase / 360; }
+    return (c.sync ? beats / c.div : (freePhase[k] || 0)) + c.phase / 360;
+  }
+  let lfoListEl = null;
+  function renderLfoList() {
+    if (!lfoListEl) return;
+    const keys = Object.keys(lfos).filter(k => lfos[k].on && defs[k]);
+    lfoListEl.innerHTML = keys.length ? '' : '<div class="ctl-note" style="margin:0">No LFOs yet. Tap ∿ next to any slider.</div>';
+    keys.forEach(k => {
+      const c = lfos[k], b = el('button', 'ctl-chip');
+      const g = rows[k] && groups.find(x => x.sec.contains(rows[k].row));
+      b.innerHTML = (g ? esc(g.name) + ' · ' : '') + esc(defs[k].label || k) +
+        '<b>' + (c.shape === 'sh' ? 'S&amp;H' : LFO_SHAPES.find(s => s[0] === c.shape)[1]) + ' · ' +
+        (c.sync ? LFO_DIVS.find(d => Math.abs(d[0] - c.div) < 1e-6)[1] : fmtHz(c.hz)) + '</b>';
+      b.addEventListener('click', () => {
+        const r = rows[k]; if (!r) return;
+        const gr = groups.find(x => x.sec.contains(r.row));
+        if (gr) { showTab(gr.tab); setOpen(gr.sec, gr.name, true); }
+        setTimeout(() => { r.row.scrollIntoView({ block: 'center', behavior: 'smooth' }); toggleLfoEd(k, r.lbtn, r.row.querySelector('.ctl-lfo-ed')); }, 60);
+      });
+      lfoListEl.appendChild(b);
+    });
+  }
+  let taps = [];
+  function tapTempo() {
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+    taps.push(now); if (taps.length > 5) taps.shift();
+    if (taps.length >= 2) {
+      const iv = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+      setValue('__tempo', clamp(Math.round(60000 / iv), 40, 220));
+      beats = 0;
+    }
+  }
+
+  /* --------------------------------------------------------- presets --- */
+  let presetChips = null, presetDesc = null, userWrap = null, nameField = null;
+  function applyValues(vals, markName) {
+    Object.keys(vals).forEach(k => {
+      if (!(k in values) || keep.has(k)) return;
+      values[k] = base[k] = vals[k];
+      fire(k, vals[k]);
+    });
+    activePreset = markName || null;
+    syncAll(); persist(); refreshPresetChips();
+    if (opt.onPreset) opt.onPreset(markName, vals);
+    emit('preset', markName, vals);
+  }
+  function applyPreset(name) {
+    const p = (opt.presets || []).find(x => x.name === name) || userPresets.find(x => x.name === name);
+    if (!p) return;
+    const full = Object.assign({}, defaults, p.values);       // a preset starts from the defaults
+    applyValues(full, name);
+    if (presetDesc) presetDesc.textContent = p.desc || '';
+  }
+  function refreshPresetChips() {
+    if (presetChips) presetChips.querySelectorAll('.ctl-chip').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false'));
+    if (userWrap) userWrap.querySelectorAll('.ctl-chip[data-name]').forEach(b => b.setAttribute('aria-pressed', b.dataset.name === activePreset ? 'true' : 'false'));
+  }
+  function renderUser() {
+    if (!userWrap) return;
+    userWrap.innerHTML = userPresets.length ? '' : '<div class="ctl-note" style="margin:0">Nothing saved yet.</div>';
+    userPresets.forEach((u, i) => {
+      const wrap = el('span'); wrap.style.cssText = 'display:inline-flex;gap:2px';
+      const b = el('button', 'ctl-chip', esc(u.name));
+      b.dataset.name = u.name;
+      b.style.borderTopRightRadius = b.style.borderBottomRightRadius = '4px';
+      b.addEventListener('click', () => { applyValues(Object.assign({}, defaults, u.values), u.name); });
+      const x = el('button', 'ctl-chip', '×');
+      x.setAttribute('aria-label', 'Delete ' + u.name);
+      x.style.cssText = 'padding:6px 10px;border-top-left-radius:4px;border-bottom-left-radius:4px';
+      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
+      wrap.append(b, x); userWrap.appendChild(wrap);
+    });
+    refreshPresetChips();
+  }
+
+  /* ------------------------------------------------------- build it ---- */
+  openState = saved.open || {};
+  lfos = saved.lfos || {};
+  userPresets = saved.user || [];
+  seed('__tempo', opt.tempo);
+  defs.__tempo = { k: '__tempo', label: 'Tempo', min: 40, max: 220, step: 1, lfo: false, format: v => v.toFixed(0) + ' BPM' };
+
+  (opt.tabs || []).forEach(t => {
+    const pane = addTab(t.id, t.name);
+    (t.groups || []).forEach(g => {
+      const count = (g.rows || []).filter(r => r.k && !r.type).length;
+      const open = openState[g.name] === true;                 // everything starts collapsed
+      const inner = addGroup(pane, g.name, count, open);
+      (g.rows || []).forEach(r => addRow(inner, r));
+    });
+  });
+
+  /* presets: their own tab, first */
+  if (opt.presets !== false) {
+    const pane = addTab('presets', opt.presetTabName || 'Presets');
+    tabBar.insertBefore(tabBar.lastChild, tabBar.firstChild);            // move the tab button to the front
+    body.insertBefore(pane, body.firstChild);
+    tabIds.pop(); tabIds.unshift('presets');
+    const inner = addGroup(pane, 'Presets', 0, openState['Presets'] === true);
+    presetChips = el('div', 'ctl-chips');
+    (opt.presets || []).forEach(p => {
+      const b = el('button', 'ctl-chip', esc(p.name));
+      b.dataset.name = p.name;
+      b.addEventListener('click', () => applyPreset(p.name));
+      presetChips.appendChild(b);
+    });
+    inner.appendChild(presetChips);
+    presetDesc = el('div', 'ctl-note', '');
+    inner.appendChild(presetDesc);
+    inner.appendChild(el('div', 'ctl-sub', 'Yours'));
+    userWrap = el('div', 'ctl-chips'); inner.appendChild(userWrap);
+    const saveRow = el('div', 'ctl-btns');
+    nameField = el('input', 'ctl-field'); nameField.type = 'text'; nameField.placeholder = 'Name this look';
+    nameField.style.cssText = 'margin:0;flex:2';
+    const saveBtn = el('button', null, 'Save'); saveBtn.style.flex = '1';
+    saveBtn.addEventListener('click', () => {
+      const name = (nameField.value || '').trim() || ('Look ' + (userPresets.length + 1));
+      const vals = snapshot(); keep.forEach(k => delete vals[k]);
+      const i = userPresets.findIndex(u => u.name === name);
+      if (i >= 0) userPresets[i].values = vals; else userPresets.push({ name, values: vals });
+      nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+    });
+    saveRow.append(nameField, saveBtn);
+    inner.appendChild(saveRow);
+    renderUser();
+
+    /* export / import everything as JSON */
+    const io = addGroup(pane, 'Export & import', 0, openState['Export & import'] === true);
+    const ioBtns = el('div', 'ctl-btns');
+    const expBtn = el('button', null, 'Export JSON'), impBtn = el('button', null, 'Import JSON');
+    const file = el('input', 'ctl-vh'); file.type = 'file'; file.accept = 'application/json,.json';
+    expBtn.addEventListener('click', () => exportJson());
+    impBtn.addEventListener('click', () => file.click());
+    file.addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { try { importJson(JSON.parse(r.result)); ioNote.textContent = 'Imported ' + f.name + '.'; }
+                         catch (err) { ioNote.textContent = "That file didn't read as settings JSON."; } };
+      r.readAsText(f);
+      e.target.value = '';
+    });
+    ioBtns.append(expBtn, impBtn, file);
+    io.appendChild(ioBtns);
+    const ioNote = el('div', 'ctl-note', 'Export writes every value, your LFOs and your saved looks to a file. Import applies them again, here or on another device.');
+    io.appendChild(ioNote);
+  }
+
+  /* tempo + LFO group, at the end of the last tab */
+  if (opt.lfo !== false && tabIds.length) {
+    const pane = panes[opt.lfoTab || tabIds[tabIds.length - 1]];
+    const open = openState['Tempo & LFOs'] === true;
+    const inner = addGroup(pane, 'Tempo & LFOs', 1, open);
+    addSlider(inner, defs.__tempo);
+    const btns = el('div', 'ctl-btns');
+    const tap = el('button', null, 'Tap tempo'), retrig = el('button', null, 'Restart LFOs');
+    tap.addEventListener('click', tapTempo);
+    retrig.addEventListener('click', () => { beats = 0; for (const k in freePhase) freePhase[k] = 0; });
+    btns.append(tap, retrig); inner.appendChild(btns);
+    inner.appendChild(el('div', 'ctl-sub', 'Running LFOs'));
+    lfoListEl = el('div', 'ctl-chips ctl-lfo-list'); inner.appendChild(lfoListEl);
+    const clear = el('div', 'ctl-btns', '');
+    const cb = el('button', null, 'Remove all LFOs');
+    cb.addEventListener('click', () => { lfos = {}; persist(); syncAll(); renderLfoList(); closeEd(); });
+    clear.appendChild(cb); inner.appendChild(clear);
+    renderLfoList();
+  }
+
+  /* a reminder of the keys, in the header */
+  const keysBtn = root.querySelector('.ctl-keys'), keysPop = root.querySelector('.ctl-keys-pop');
+  function buildKeys(){
+    const rows = [['H', 'Hide panel'], ['E', 'Expand / collapse'], ['Esc', 'Close popovers']];
+    Object.keys(opt.shortcuts || {}).forEach(key => {
+      const v = opt.shortcuts[key];
+      rows.push([key === ' ' ? 'Space' : key.toUpperCase(), (v && v.label) || 'Custom']);
+    });
+    keysPop.innerHTML = '<div class="ctl-sub">Shortcuts</div><dl>' +
+      rows.map(([k, t]) => '<dt>' + esc(k) + '</dt><dd>' + esc(t) + '</dd>').join('') + '</dl>';
+  }
+  function toggleKeys(show){
+    const on = show != null ? show : keysPop.hidden;
+    if (on) buildKeys();
+    keysPop.hidden = !on;
+    keysBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  keysBtn.addEventListener('click', () => toggleKeys());
+
+  /* one fold toggle for every group in every tab */
+  const foldBtn = root.querySelector('.ctl-fold');
+  function anyOpen(){ return groups.some(g => g.sec.classList.contains('ctl-open')); }
+  function syncFold(){
+    const open = anyOpen();
+    foldBtn.innerHTML = open ? ICON_COLLAPSE : ICON_EXPAND;
+    foldBtn.setAttribute('aria-label', open ? 'Collapse all groups' : 'Expand all groups');
+  }
+  foldBtn.addEventListener('click', () => { const open = anyOpen(); groups.forEach(g => setOpen(g.sec, g.name, !open)); syncFold(); });
+
+  if (opt.actions && opt.actions.length) {
+    const bar = el('div', 'ctl-toolbar');
+    opt.actions.forEach(a => { const b = el('button', null, esc(a.label)); b.addEventListener('click', () => a.onClick(api)); bar.appendChild(b); });
+    root.insertBefore(bar, tabBar);                 // right at the top, above the tabs
+  }
+
+  /* ------------------------------------------------------ show/hide ---- */
+  function setHidden(h) { root.classList.toggle('ctl-hidden', h); fab.classList.toggle('ctl-on', h); if (h) { closeTip(); closeEd(); } }
+  function toggle() { setHidden(!root.classList.contains('ctl-hidden')); }
+  root.querySelector('.ctl-hide').addEventListener('click', toggle);
+  root.querySelector('.ctl-grip').addEventListener('click', toggle);
+  root.querySelector('.ctl-grip').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  fab.addEventListener('click', toggle);
+  ['pointerdown', 'touchstart', 'touchmove'].forEach(ev => {
+    root.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+    fab.addEventListener(ev, e => e.stopPropagation(), { passive: true });
+  });
+  /* keyboard: H hides, E folds, Escape closes a popover, plus opt.shortcuts */
+  window.addEventListener('keydown', e => {
+    const t = e.target;
+    if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape') { if (!keysPop.hidden) { toggleKeys(false); return; } if (openTip || openEd) { closeTip(); closeEd(); } else toggle(); return; }
+    if (e.key === '?') { toggleKeys(); return; }
+    const k = e.key.toLowerCase();
+    if (k === (opt.hotkey || 'h')) { toggle(); return; }
+    if (k === 'e') { foldBtn.click(); return; }
+    const entry = opt.shortcuts && (opt.shortcuts[k] || opt.shortcuts[e.key] || (e.code === 'Space' ? opt.shortcuts[' '] : null));
+    const fn = typeof entry === 'function' ? entry : (entry && entry.run);
+    if (fn) { e.preventDefault(); fn(api); }
+  });
+
+  /* ------------------------------------------------------------ api ---- */
+  function syncAll() {
+    for (const k in rows) {
+      const r = rows[k], v = uiValue(k);
+      if (r.type === 'slider') { r.inp.value = v; if (r.out.isConnected) r.out.textContent = r.fmt(v); if (r.lbtn) r.lbtn.dataset.on = lfoOn(k) ? '1' : '0'; }
+      else if (r.type === 'chips') syncChips(k);
+      else if (r.type === 'color') r.inp.value = v;
+      else if (r.type === 'text' && document.activeElement !== r.inp) r.inp.value = v;
+    }
+  }
+  function setValue(k, v, silent) {
+    if (!(k in values)) return;
+    values[k] = base[k] = v;
+    const r = rows[k];
+    if (r) {
+      if (r.type === 'slider') { r.inp.value = v; if (r.out.isConnected) r.out.textContent = r.fmt(v); }
+      else if (r.type === 'chips') syncChips(k);
+      else if (r.type === 'color' || r.type === 'text') r.inp.value = v;
+    }
+    persist();
+    if (!silent) fire(k, v);
+  }
+  function exportJson(name){
+    const data = { format: 'ctl-panel', version: 1, saved: new Date().toISOString(),
+                   storageKey: opt.storageKey, values: snapshot(), lfos, user: userPresets };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (name || opt.storageKey || 'settings') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return data;
+  }
+  function importJson(data){
+    if (!data || typeof data !== 'object') return false;
+    const vals = data.values || data;                       // accept a bare values object too
+    applyValues(Object.assign({}, defaults, vals), null);
+    if (data.lfos) { lfos = data.lfos; renderLfoList(); }
+    if (Array.isArray(data.user)) { userPresets = data.user; renderUser(); }
+    persist(); syncAll();
+    return true;
+  }
+
+  const api = {
+    values, element: root, fab,
+    tick, sync: syncAll, set: setValue,
+    get: k => values[k],
+    base: k => (k in base ? base[k] : values[k]),
+    snapshot,
+    load(o) { applyValues(Object.assign({}, defaults, o || {})); },
+    reset() { applyValues(Object.assign({}, defaults)); lfos = {}; renderLfoList(); },
+    applyPreset,
+    addPresetChips: refreshPresetChips,
+    lfos: () => lfos,
+    setLfo(k, cfg) { lfos[k] = Object.assign(lfoDefault(), cfg); persist(); renderLfoList(); syncAll(); },
+    clearLfo(k) { delete lfos[k]; persist(); renderLfoList(); syncAll(); },
+    status(text) { statusEl.textContent = text || ''; },
+    show: () => setHidden(false), hide: () => setHidden(true), toggle,
+    isOpen: () => !root.classList.contains('ctl-hidden'),
+    showTab, exportJson, importJson,
+    on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
+  };
+
+  customBuilds.forEach(fn => fn());
+  syncFold();
+  showTab(saved.tab && panes[saved.tab] ? saved.tab : tabIds[0]);
+  syncAll();
+  if (opt.start === 'closed') setHidden(true);
+  return api;
+}
+
+global.createPanel = createPanel;
+if (typeof module !== 'undefined' && module.exports) module.exports = createPanel;
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
+(() => {
+// ---------- parameters: every control lives in one createPanel schema ----------
+const EASES = ['Linear','Sine in-out','Cubic in-out','Quint in-out','Expo in-out','Cubic out','Expo out','Back out','Cubic in','Expo in','Back in'];
+const EASE_FNS = [
+  t => t,
+  t => .5-.5*Math.cos(Math.PI*t),
+  t => t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2,
+  t => t<.5 ? 16*Math.pow(t,5) : 1-Math.pow(-2*t+2,5)/2,
+  t => t<=0?0:t>=1?1: t<.5 ? Math.pow(2,20*t-10)/2 : (2-Math.pow(2,-20*t+10))/2,
+  t => 1-Math.pow(1-t,3),
+  t => t>=1?1:1-Math.pow(2,-10*t),
+  t => { const c1=1.70158,c3=c1+1,u=t-1; return 1+c3*u*u*u+c1*u*u; },
+  t => t*t*t,
+  t => t<=0?0:Math.pow(2,10*t-10),
+  t => { const c1=1.70158,c3=c1+1; return c3*t*t*t-c1*t*t; },
+];
+const easeFn = (t, m) => (EASE_FNS[Math.round(m)] || EASE_FNS[0])(Math.min(1, Math.max(0, t)));
+const EASE_OPTS = EASES.map((n,i) => [i, n]);
+
+const F = {
+  pct:  v => v <= 0.0005 ? 'off' : Math.round(v*100) + '%',
+  pctA: v => Math.round(v*100) + '%',
+  s:    v => (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' s',
+  sOff: v => v <= 0.0005 ? 'off' : F.s(v),
+  px:   v => v <= 0.0005 ? 'off' : (v < 10 ? v.toFixed(1) : v.toFixed(0)) + ' px',
+  hz:   v => v <= 0.0005 ? 'off' : v.toFixed(2) + ' Hz',
+  per:  v => v <= 0.0005 ? 'off' : v.toFixed(2) + ' /s',
+  int:  v => Math.round(v).toString(),
+  x:    v => v.toFixed(2) + '×',
+  n:    v => v.toFixed(2),
+  scr:  v => Math.round(v*100) + '% up',
+};
+
+const PALETTES = [
+  {n:'Ember', bg:'#130e1c', c0:'#3b0b10', c1:'#d8231a', c2:'#ee6a17', c3:'#fcc332'},
+  {n:'Infrared', bg:'#0d0612', c0:'#2a0636', c1:'#8a0f5c', c2:'#ff2a2a', c3:'#ffd23f'},
+  {n:'Magenta dusk', bg:'#12091a', c0:'#2e0b33', c1:'#b0147a', c2:'#ff4fa0', c3:'#ffc2d9'},
+  {n:'Ultraviolet', bg:'#0a0718', c0:'#1b0e40', c1:'#5b2bd6', c2:'#a44dff', c3:'#ffb3f5'},
+  {n:'Cobalt', bg:'#070b1a', c0:'#0b1640', c1:'#1f3fd1', c2:'#3d8bff', c3:'#bfe3ff'},
+  {n:'Sea glass', bg:'#06121a', c0:'#0b2e33', c1:'#138a8a', c2:'#39c9b0', c3:'#c8f7e6'},
+  {n:'Acid', bg:'#0b0f0a', c0:'#132a0e', c1:'#3fa21a', c2:'#9be21c', c3:'#efff6a'},
+  {n:'Toxic', bg:'#0a0a06', c0:'#1f1a05', c1:'#b8a000', c2:'#e8ff00', c3:'#ff3d7f'},
+  {n:'Brass', bg:'#100d08', c0:'#2e2210', c1:'#8a5a1a', c2:'#c9922e', c3:'#f4dc9a'},
+  {n:'Candy', bg:'#140a14', c0:'#3a1030', c1:'#ff5e7e', c2:'#ffb347', c3:'#7ef0ff'},
+  {n:'Ice', bg:'#0a0e14', c0:'#1a2433', c1:'#5b7fa6', c2:'#a9cbe8', c3:'#ffffff'},
+  {n:'Mono', bg:'#0c0c0e', c0:'#1e1e22', c1:'#5a5a62', c2:'#a8a8b0', c3:'#f2f2f4'},
+];
+const PAL_KEYS = ['bg','c0','c1','c2','c3'];
+const pal = name => { const p = PALETTES.find(x => x.n === name); const o = {}; PAL_KEYS.forEach(k => o[k] = p[k]); return o; };
+
+let paused = false, panel = null, glReady = false;
+const toast = msg => { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1400); };
+const setMany = o => Object.keys(o).forEach(k => panel.set(k, o[k]));
+// image helpers are defined further down, after WebGL is ready
+const imageApi = {};
+
+const TABS = [
+  { id:'look', name:'Look', groups:[
+    { name:'Layout', rows:[
+      { k:'seed', label:'Seed', min:0, max:999, step:1, value:42, lfo:false, format:F.int, tip:'Picks a different random arrangement. Same seed, same layout.' },
+      { k:'cols', label:'Columns', min:1, max:8, step:1, value:3, format:F.int, tip:'How many vertical columns the stack is split into.' },
+      { k:'width', label:'Width', min:0.1, max:2.5, step:0.01, value:0.55, format:F.n, tip:'Width of the whole stack, relative to the short side of the screen.' },
+      { k:'colSpread', label:'Col variety', min:0, max:0.9, step:0.01, value:0.45, format:F.pct, tip:'How different the column widths are. Off makes every column equal.' },
+      { k:'topY', label:'Top', min:0.2, max:1.1, step:0.01, value:0.9, format:F.scr, tip:'Where the stack can reach, as a share of screen height from the bottom. Above 100% it runs off the top.' },
+      { k:'bottomY', label:'Bottom', min:-0.4, max:0.5, step:0.01, value:-0.05, format:F.scr, tip:'Where the stack starts. Below 0% it bleeds off the bottom edge, as in the recording.' },
+      { k:'minTop', label:'Skyline', min:0, max:1, step:0.01, value:0.45, format:F.pct, tip:'How ragged the tops of the columns are. Off keeps them level; high lets some columns be much shorter.' },
+    ]},
+    { name:'Subdivision', rows:[
+      { k:'depth', label:'Depth', min:1, max:9, step:1, value:5, format:F.int, tip:'How many times each column is split into smaller rectangles. More depth, smaller cells.' },
+      { k:'hBias', label:'Horizontal', min:0, max:1, step:0.01, value:0.58, format:F.pctA, tip:'Preference for horizontal cuts (stacked slabs) over vertical cuts (side-by-side cells).' },
+      { k:'jitter', label:'Cut jitter', min:0, max:1, step:0.01, value:0.8, format:F.pct, tip:'How far cuts wander from the middle. Off splits every cell exactly in half.' },
+      { k:'stop', label:'Early stop', min:0, max:0.8, step:0.01, value:0.28, format:F.pct, tip:'Chance a cell stops splitting early, leaving some large calm blocks among the small ones.' },
+      { k:'minCell', label:'Min cell', min:1, max:40, step:1, value:5, format:F.px, tip:'Cells smaller than this are never split further.' },
+    ]},
+    { name:'Cells', rows:[
+      { k:'empty', label:'Dark cells', min:0, max:1, step:0.01, value:0.24, format:F.pct, tip:'Share of cells drawn in the darkest palette colour instead of bright ones.' },
+      { k:'stripe', label:'Stripes', min:0, max:1, step:0.01, value:0.16, format:F.pct, tip:'Share of cells filled with barcode-like horizontal stripes.' },
+      { k:'stripeNarrow', label:'In narrow', min:0, max:1, step:0.01, value:0.8, format:F.pct, tip:'How strongly stripes prefer thin cells. Off spreads them evenly.' },
+      { k:'pitch', label:'Stripe pitch', min:1, max:16, step:0.5, value:3, format:F.px, tip:'Spacing between stripe lines.' },
+      { k:'border', label:'Outline', min:0, max:6, step:0.1, value:1.2, format:F.px, tip:'Thickness of the dark line around every cell.' },
+      { k:'borderDark', label:'Outline ink', min:0, max:1, step:0.01, value:0.5, format:F.pct, tip:'How dark the outlines are. Off hides them.' },
+      { k:'texture', label:'Scanlines', min:0, max:0.6, step:0.01, value:0.12, format:F.pct, tip:'Fine horizontal noise inside cells, like a video capture.' },
+      { k:'shade', label:'Gradient', min:0, max:0.6, step:0.01, value:0.15, format:F.pct, tip:'Soft light-to-dark shading inside each cell.' },
+      { k:'lowDim', label:'Dim bottom', min:0, max:1, step:0.01, value:0.55, format:F.pct, tip:'Darkens the lower part of each column so the stack glows from the top.' },
+    ]},
+    { name:'Colour', rows:[
+      { type:'custom', build(box, p){
+          const wrap = document.createElement('div'); wrap.className = 'ctl-chips';
+          PALETTES.forEach(pr => {
+            const b = document.createElement('button'); b.className = 'ctl-chip'; b.dataset.pal = pr.n;
+            b.innerHTML = '<span aria-hidden="true" style="display:inline-block;width:26px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:linear-gradient(90deg,'+pr.c0+','+pr.c1+','+pr.c2+','+pr.c3+')"></span>' + pr.n;
+            b.addEventListener('click', () => { setMany(pal(pr.n)); markPalettes(); });
+            wrap.appendChild(b);
+          });
+          box.appendChild(wrap);
+      }},
+      { type:'color', colors:[ { k:'bg', label:'Ground', value:'#130e1c' }, { k:'c0', label:'Dark', value:'#3b0b10' }, { k:'c1', label:'Low', value:'#d8231a' } ]},
+      { type:'color', colors:[ { k:'c2', label:'Mid', value:'#ee6a17' }, { k:'c3', label:'High', value:'#fcc332' } ]},
+      { k:'palBias', label:'Warmth', min:0.3, max:4, step:0.01, value:2.1, format:F.x, tip:'Balance between the Low and High colours. Higher keeps most cells near Low; lower lets High take over.' },
+      { k:'brightVar', label:'Bright var', min:0, max:1, step:0.01, value:0.35, format:F.pct, tip:'How much brightness varies from cell to cell.' },
+    ]},
+    { name:'Glow & finish', rows:[
+      { k:'bloom', label:'Glow', min:0, max:3, step:0.01, value:0.9, format:F.pct, tip:'Strength of the soft halo around bright blocks.' },
+      { k:'bloomRadius', label:'Glow size', min:0.2, max:4, step:0.01, value:1.5, format:F.x, tip:'How far the halo spreads.' },
+      { k:'grain', label:'Grain', min:0, max:0.2, step:0.001, value:0.035, format:F.pct, tip:'Film-like noise over everything.' },
+      { k:'vignette', label:'Vignette', min:0, max:1.5, step:0.01, value:0.35, format:F.pct, tip:'Darkens the corners of the screen.' },
+      { k:'exposure', label:'Exposure', min:0.3, max:2.5, step:0.01, value:1, format:F.x, tip:'Overall brightness of the blocks and glow.' },
+      { k:'scale', label:'Resolution', min:0.2, max:1, step:0.01, value:0.65, lfo:false, format:F.pctA, tip:'Render resolution. Lower is softer and faster, like the recording; 100% is sharp but heavier on the GPU. Presets never change this.' },
+    ]},
+  ]},
+
+  { id:'motion', name:'Motion', groups:[
+    { name:'Block motion', rows:[
+      { k:'motion', type:'chips', label:'Mode', value:2, options:[[0,'Still'],[1,'Drop-in'],[2,'Flow']],
+        tip:'Still: blocks stay put and only flicker. Drop-in: whole columns fill block by block, then leave. Flow: single blocks come and go all the time.' },
+      { k:'arriveEase', type:'chips', label:'Arrive ease', value:6, options:EASE_OPTS, tip:'Curve used when a block comes in. Out curves rush in and settle softly; Back out overshoots a little.' },
+      { k:'leaveEase', type:'chips', label:'Leave ease', value:8, options:EASE_OPTS, tip:'Curve used when a block leaves. In curves start slow and accelerate away; Back in pulls back before shooting off.' },
+      { k:'bounce', label:'Bounce', min:0, max:1, step:0.01, value:0.3, format:F.pct, tip:'Small bounce when a block lands.' },
+      { k:'moveFlicker', label:'Move flicker', min:0, max:1, step:0.01, value:0.2, format:F.pct, tip:'How much a block keeps re-rolling while it travels. Off holds its look until it lands.' },
+    ]},
+    { name:'Flow', rows:[
+      { k:'flowRate', label:'Leaving', min:0, max:4, step:0.01, value:0.6, format:F.per, tip:'Blocks leaving per second, in each column. Off freezes the flow.' },
+      { k:'leaveTime', label:'Leave time', min:0.05, max:2, step:0.01, value:0.3, format:F.s, tip:'How long a block takes to leave the screen. Short is a quick snap.' },
+      { k:'arriveTime', label:'Arrive time', min:0.1, max:3, step:0.01, value:0.7, format:F.s, tip:'How long a replacement takes to travel into place.' },
+      { k:'refillDelay', label:'Refill wait', min:0, max:3, step:0.01, value:0.4, format:F.sOff, tip:'Pause between a block leaving and its replacement setting off.' },
+      { k:'closeGap', label:'Close gaps', min:0, max:1, step:0.01, value:0.5, format:F.pctA, tip:'Odds that the column slides together after a block leaves. 0% always leaves a hole for the replacement; 100% always closes up.' },
+      { k:'closeTime', label:'Close time', min:0.05, max:3, step:0.01, value:0.5, format:F.s, tip:'How long the column takes to slide together.' },
+      { k:'closeEase', type:'chips', label:'Close ease', value:2, options:EASE_OPTS, tip:'Curve used when the column slides together or gets pushed along.' },
+      { k:'innerChance', label:'Inner leave', min:0, max:1, step:0.01, value:0.2, format:F.pct, tip:'Chance the leaving block comes from the middle of the column (passing behind the others) instead of an end.' },
+      { k:'blockSize', label:'Block size', min:0.03, max:0.5, step:0.005, value:0.14, format:F.pctA, tip:'Typical block height, as a share of the stack.' },
+    ]},
+    { name:'Drop-in', rows:[
+      { k:'dir', type:'chips', label:'Direction', value:0, options:[[0,'Down'],[1,'Up'],[2,'Alternate'],[3,'Random']], tip:'Down enters from the top and stacks from the bottom; Up is the mirror. Alternate flips per column; Random re-rolls each cycle.' },
+      { k:'blocks', label:'Blocks', min:2, max:12, step:1, value:6, format:F.int, tip:'Blocks in each column per cycle.' },
+      { k:'dropInterval', label:'Between', min:0.05, max:2, step:0.01, value:0.35, format:F.s, tip:'Time between one block setting off and the next.' },
+      { k:'fallTime', label:'Travel', min:0.1, max:3, step:0.01, value:0.6, format:F.s, tip:'How long each block takes to travel in.' },
+      { k:'hold', label:'Hold', min:0, max:10, step:0.1, value:2.5, format:F.sOff, tip:'How long a full column stays before leaving.' },
+      { k:'exitTime', label:'Exit', min:0.2, max:4, step:0.05, value:1, format:F.s, tip:'How long the full column takes to leave.' },
+      { k:'exitMode', type:'chips', label:'Exit way', value:0, options:[[0,'Keep going'],[1,'Way they came']], tip:'Keep going carries on off the far edge; Way they came reverses back out.' },
+      { k:'stagger', label:'Stagger', min:0, max:1, step:0.01, value:0.6, format:F.pct, tip:'How far out of step the columns are. Off makes every column fill and leave together.' },
+    ]},
+    { name:'Flicker & trails', rows:[
+      { k:'speed', label:'Speed', min:0, max:3, step:0.01, value:1, format:F.x, tip:'Master speed for everything that moves.' },
+      { k:'rate', label:'Re-rolls', min:0, max:12, step:0.1, value:2.2, format:F.per, tip:'How often cells change their split and colour. Off holds them still.' },
+      { k:'layoutRate', label:'Reshuffle', min:0, max:3, step:0.01, value:0.35, format:F.per, tip:'How often column widths change. Still mode only.' },
+      { k:'desync', label:'Desync', min:0, max:1, step:0.01, value:1, format:F.pct, tip:'Off makes all cells change at once; high lets each keep its own clock.' },
+      { k:'glitch', label:'Row glitch', min:0, max:0.5, step:0.01, value:0.06, format:F.pct, tip:'Share of thin rows that jump sideways for a moment.' },
+      { k:'glitchShift', label:'Glitch shift', min:0, max:0.2, step:0.005, value:0.04, format:F.n, tip:'How far glitched rows jump.' },
+      { k:'persist', label:'Trails', min:0, max:0.97, step:0.01, value:0.55, format:F.pct, tip:'How long old frames linger. High values leave long ghosts behind moving blocks.' },
+      { k:'smear', label:'Trail drift', min:-4, max:4, step:0.1, value:1, format:v => (v === 0 ? 'off' : v.toFixed(1) + ' px'), tip:'Moves the trails up (positive) or down (negative) each frame, so ghosts drip.' },
+    ]},
+  ]},
+
+  { id:'stretch', name:'Stretch', groups:[
+    { name:'Stretch', rows:[
+      { k:'stretchDir', type:'chips', label:'Direction', value:1, options:[[0,'Rows'],[1,'Columns']], tip:'Rows pull colours sideways into horizontal bars; Columns pull them up and down.' },
+      { k:'stretch', label:'Amount', min:0, max:0.6, step:0.01, value:0.08, format:F.pct, tip:'Share of bands that stretch at any moment. Off turns stretching off.' },
+      { k:'stretchLen', label:'Length', min:0, max:1, step:0.01, value:0.55, format:F.pct, tip:'How far colours are pulled out.' },
+      { k:'stretchFade', label:'Fade', min:0, max:1, step:0.01, value:0.45, format:F.pct, tip:'How quickly bars fade with distance. Off lets them run to the screen edge.' },
+      { k:'stretchBand', label:'Thickness', min:1, max:40, step:1, value:3, format:F.px, tip:'Thickness of each stretched band.' },
+      { k:'barRate', label:'New bars', min:0, max:12, step:0.05, value:1.2, format:F.per, tip:'How often each band rolls a new bar. Lower means longer-lived bars, so their motion reads better.' },
+      { k:'hSmear', label:'Side smear', min:0, max:80, step:1, value:10, format:F.px, tip:'Drags colours off to the right, brightest colours winning.' },
+    ]},
+    { name:'Bar motion', rows:[
+      { k:'slide', label:'Slide', min:0, max:1, step:0.01, value:0.3, format:F.pct, tip:'How far a bar travels along its band.' },
+      { k:'slideMode', type:'chips', label:'Slide style', value:0, options:[[0,'Once per bar'],[1,'Back and forth']], tip:'Once per bar travels one way across the bar\u2019s life. Back and forth swings at the speed below.' },
+      { k:'slideSpeed', label:'Swing speed', min:0, max:4, step:0.01, value:0.6, format:F.hz, tip:'Speed of the back-and-forth swing.' },
+      { k:'grow', label:'Grow', min:0, max:1, step:0.01, value:0.6, format:F.pct, tip:'How much bars extend and retract.' },
+      { k:'growSpeed', label:'Grow speed', min:0, max:4, step:0.01, value:0, format:v => v <= 0.0005 ? 'per bar' : v.toFixed(2) + ' Hz', tip:'At zero, each bar grows and shrinks once over its life. Above zero, it pulses at this rate.' },
+    ]},
+    { name:'Rainbow', rows:[
+      { k:'rb', label:'Rainbow', min:0, max:1, step:0.01, value:0.85, format:F.pct, tip:'Turns brightness into bands of spectrum, broken up by a jittery dither.' },
+      { k:'rbWhere', type:'chips', label:'Where', value:1, options:[[0,'Everywhere'],[1,'Stretch & smear']], tip:'Stretch & smear keeps the rainbow on stretched bars, smears and trails only.' },
+      { k:'rbTrail', label:'On trails', min:0, max:1, step:0.01, value:0.7, format:F.pct, tip:'How much the ghost trails of changing cells count as smears.' },
+      { k:'rbFreq', label:'Bands', min:0.5, max:12, step:0.1, value:3, format:F.n, tip:'How many times the spectrum repeats from dark to bright.' },
+      { k:'rbDither', label:'Dither', min:0, max:1, step:0.01, value:0.5, format:F.pct, tip:'Fine jittery pattern that breaks up the bands.' },
+      { k:'rbSpeed', label:'Drift', min:-5, max:5, step:0.05, value:0.8, format:v => v === 0 ? 'off' : v.toFixed(2), tip:'Cycles the colours over time. Negative runs the other way.' },
+    ]},
+  ]},
+
+  { id:'image', name:'Image', groups:[
+    { name:'Source', rows:[
+      { type:'custom', build(box){
+          const img = document.createElement('img');
+          img.id = 'thumb'; img.alt = 'Current source image';
+          img.style.cssText = 'display:none;width:100%;max-height:120px;object-fit:contain;border-radius:8px;margin:2px 0 10px;background:rgba(255,255,255,.04)';
+          box.appendChild(img);
+      }},
+      { type:'buttons', buttons:[
+        { label:'Choose image', onClick: () => imageApi.pick() },
+        { label:'Sample scene', onClick: () => imageApi.sample() },
+      ]},
+      { type:'buttons', buttons:[
+        { label:'Fit stack', onClick: () => imageApi.fit() },
+        { label:'Palette', onClick: () => imageApi.palette() },
+        { label:'Remove', onClick: () => imageApi.remove() },
+      ]},
+      { type:'note', text:'You can also drop or paste an image anywhere on the page. Fit stack shapes the stack to the picture; Palette pulls five colours from it.' },
+    ]},
+    { name:'Sampling', rows:[
+      { k:'imgMix', label:'Image colour', min:0, max:1, step:0.01, value:1, format:F.pct, tip:'Blend between the image\u2019s own colours and the palette. Off ignores the image colours.' },
+      { k:'remap', label:'Recolour', min:0, max:1, step:0.01, value:0.35, format:F.pct, tip:'Keeps the image\u2019s light and dark but paints it with the palette.' },
+      { k:'detail', label:'Detail splits', min:0, max:1, step:0.01, value:0.45, format:F.pct, tip:'How strongly busy parts of the image get more, smaller cells. Off ignores the image when splitting.' },
+      { k:'inside', label:'Inside cells', min:0, max:1, step:0.01, value:0, format:F.pct, tip:'Shows the actual picture inside each cell instead of one flat colour.' },
+      { k:'mask', label:'Drop dark', min:0, max:0.6, step:0.01, value:0.04, format:F.pct, tip:'Cells over image areas darker than this become background, which makes silhouettes.' },
+    ]},
+  ]},
+];
+
+// looks that differ in structure and motion as well as colour
+const PRESETS = [
+  { name:'Recording', desc:'Closest to the original clip: still ember blocks flickering in three columns.',
+    values:{ ...pal('Ember'), motion:0, imgMix:0, stretch:0.04, rb:0.4 } },
+  { name:'Conveyor', desc:'Cobalt blocks that always close up, so each column moves like a belt.',
+    values:{ ...pal('Cobalt'), imgMix:0, motion:2, closeGap:1, flowRate:1.2, closeTime:0.45, closeEase:3, arriveEase:6, leaveEase:9, innerChance:0 } },
+  { name:'Holes', desc:'Gaps stay open and inner blocks slip out, so the stack is full of windows.',
+    values:{ ...pal('Ultraviolet'), imgMix:0, motion:2, closeGap:0, innerChance:0.6, refillDelay:1.2, blockSize:0.08, flowRate:1, lowDim:0.2 } },
+  { name:'Rain', desc:'Sea-glass columns drop in fast from the top with a bounce, under sliding vertical bars.',
+    values:{ ...pal('Sea glass'), imgMix:0, motion:1, dir:0, dropInterval:0.12, fallTime:0.35, bounce:0.7, hold:1.2, stretchDir:1, stretch:0.15, slide:0.6, barRate:0.8 } },
+  { name:'Rising tower', desc:'One tall infrared column that rises from below and leaves the way it came.',
+    values:{ ...pal('Infrared'), imgMix:0, motion:1, dir:1, cols:1, width:0.35, depth:7, exitMode:1, arriveEase:3, leaveEase:3, blocks:8, minTop:0.1 } },
+  { name:'Spectrum', desc:'Grey blocks with rainbow everywhere and heavy sideways smears.',
+    values:{ ...pal('Mono'), imgMix:0, motion:2, rb:1, rbWhere:0, rbFreq:5, stretch:0.2, stretchDir:0, hSmear:34, persist:0.7 } },
+  { name:'Glitch storm', desc:'Fast re-rolls, jumping rows and long stretch bars in toxic yellow.',
+    values:{ ...pal('Toxic'), imgMix:0, motion:0, rate:8, glitch:0.3, glitchShift:0.12, stretch:0.35, stretchLen:0.8, barRate:4, persist:0.3, depth:7 } },
+  { name:'Slow brass', desc:'Calm, glowing brass blocks drifting in and out on long, soft curves.',
+    values:{ ...pal('Brass'), imgMix:0, motion:2, flowRate:0.2, leaveTime:1.4, arriveTime:2.2, closeTime:1.6, arriveEase:3, leaveEase:3, closeEase:3, rate:0.6, bloom:1.6, grain:0.06, stretch:0.02, bounce:0 } },
+  { name:'Picture', desc:'Lets the loaded image read through: fine detail splits, few dark cells, gentle flow.',
+    values:{ imgMix:1, remap:0.15, detail:0.7, depth:8, stop:0.12, empty:0.05, lowDim:0, minTop:0.1, motion:2, flowRate:0.3, width:0.75, topY:0.93, bottomY:0.07, stretch:0.03 } },
+];
+
+// every slider, so Randomize can walk them
+const SLIDERS = [];
+TABS.forEach(t => t.groups.forEach(g => g.rows.forEach(r => { if (r.k && !r.type) SLIDERS.push(r); })));
+
+panel = createPanel({
+  title: 'Ember blocks',
+  storageKey: 'ember-blocks-panel',
+  hotkey: 'h',
+  shortcuts: {
+    ' ': { label: 'Pause / play', run: () => setPaused(!paused) },
+    n: { label: 'New seed', run: p => p.set('seed', Math.floor(Math.random()*1000)) },
+    r: { label: 'Randomize', run: () => randomize() },
+    '1': { label: 'Still mode', run: p => p.set('motion', 0) },
+    '2': { label: 'Drop-in mode', run: p => p.set('motion', 1) },
+    '3': { label: 'Flow mode', run: p => p.set('motion', 2) },
+  },
+  keep: ['scale'],
+  lfoTab: 'motion',
+  presets: PRESETS,
+  actions: [
+    { label: 'Pause', onClick: () => setPaused(!paused) },
+    { label: 'New seed', onClick: p => p.set('seed', Math.floor(Math.random()*1000)) },
+    { label: 'Randomize', onClick: () => randomize() },
+    { label: 'Reset', onClick: p => { p.reset(); toast('Settings reset'); } },
+  ],
+  tabs: TABS,
+  onChange(k) { if (k === 'scale' && glReady) resize(); if (PAL_KEYS.includes(k)) markPalettes(); },
+  onPreset() { markPalettes(); },
+});
+const P = panel.values;
+
+function markPalettes(){
+  panel.element.querySelectorAll('[data-pal]').forEach(b => {
+    const pr = PALETTES.find(x => x.n === b.dataset.pal);
+    b.setAttribute('aria-pressed', PAL_KEYS.every(k => String(P[k]).toLowerCase() === pr[k]) ? 'true' : 'false');
+  });
+}
+markPalettes();
+
+// bring settings over from the previous hand-built panel, once
+try {
+  if (!localStorage.getItem('ctl.ember-blocks-panel.migrated')) {
+    const old = JSON.parse(localStorage.getItem('ember-blocks') || 'null');
+    if (old) { panel.load(old); markPalettes(); }
+    localStorage.setItem('ctl.ember-blocks-panel.migrated', '1');
+  }
+} catch(e){}
+
+const pauseBtn = () => [...panel.element.querySelectorAll('.ctl-toolbar button')].find(b => b.textContent === 'Pause' || b.textContent === 'Play');
+function setPaused(v){ paused = v; const b = pauseBtn(); if (b) b.textContent = v ? 'Play' : 'Pause'; }
+function randomize(){
+  const skip = new Set(['scale','speed','exposure','seed','width','topY','bottomY']);
+  SLIDERS.forEach(d => {
+    if (skip.has(d.k)) return;
+    const lo = d.min + (d.max-d.min)*0.1, hi = d.min + (d.max-d.min)*0.75;
+    const v = Math.round((lo + Math.random()*(hi-lo))/d.step)*d.step;
+    panel.set(d.k, +v.toFixed(4));
+  });
+  toast('Randomized');
+}
+
+// ---------- WebGL ----------
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', {antialias:false, alpha:false, premultipliedAlpha:false});
+if (!gl) { document.body.insertAdjacentHTML('beforeend','<p style="position:fixed;left:20px;top:60px;color:#f3e4dc">This page needs WebGL2. Try a current version of Chrome, Firefox or Safari.</p>'); return; }
+const floatOK = !!gl.getExtension('EXT_color_buffer_float');
+const IF = floatOK ? gl.RGBA16F : gl.RGBA8, TY = floatOK ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+const VS = `#version 300 es
+in vec2 p; out vec2 vUv; void main(){ vUv = p*.5+.5; gl_Position = vec4(p,0.,1.); }`;
+
+const HASH = `
+uint hu(uint x){ x^=x>>16; x*=0x7feb352dU; x^=x>>15; x*=0x846ca68bU; x^=x>>16; return x; }
+float hash(vec3 p){ uvec3 u = floatBitsToUint(p); return float(hu(u.x ^ hu(u.y ^ hu(u.z)))) / 4294967295.0; }`;
+
+const SCENE = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform vec2 uRes; uniform float uTime, uSeed;
+uniform float uCols, uWidth, uColSpread, uTopY, uBottomY, uMinTop;
+uniform float uDepth, uHBias, uJitter, uStop, uMinCell;
+uniform float uStripeNarrow;
+uniform sampler2D uFlow;
+uniform float uArriveEase, uLeaveEase;
+uniform float uMotion, uDir, uBlocks, uDropInterval, uFallTime, uBounce, uHold, uExitTime, uExitMode, uStagger, uMoveFlicker;
+uniform float uEmpty, uStripe, uPitch, uBorder, uBorderDark, uTexture, uShade, uLowDim;
+uniform float uRate, uLayoutRate, uDesync, uGlitch, uGlitchShift, uPersist, uSmear;
+uniform float uPalBias, uBrightVar;
+uniform vec3 uC0, uC1, uC2, uC3;
+uniform sampler2D uPrev;
+uniform sampler2D uImg; uniform vec2 uImgSize; uniform float uHasImg, uImgMix, uRemap, uDetail, uInside, uMask, uOffX;
+${HASH}
+float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
+float ease(float t, float m){
+  t = clamp(t, 0., 1.);
+  if(m < .5) return t;
+  if(m < 1.5) return .5 - .5*cos(3.14159265*t);
+  if(m < 2.5) return t < .5 ? 4.*t*t*t : 1. - pow(-2.*t+2., 3.)/2.;
+  if(m < 3.5) return t < .5 ? 16.*pow(t,5.) : 1. - pow(-2.*t+2., 5.)/2.;
+  if(m < 4.5) return t <= 0. ? 0. : t >= 1. ? 1. : t < .5 ? pow(2., 20.*t-10.)/2. : (2. - pow(2., -20.*t+10.))/2.;
+  if(m < 5.5) return 1. - pow(1.-t, 3.);
+  if(m < 6.5) return t >= 1. ? 1. : 1. - pow(2., -10.*t);
+  if(m < 7.5){ float c1 = 1.70158, c3 = c1+1., u = t-1.; return 1. + c3*u*u*u + c1*u*u; }
+  if(m < 8.5) return t*t*t;
+  if(m < 9.5) return t <= 0. ? 0. : pow(2., 10.*t-10.);
+  float c1 = 1.70158, c3 = c1+1.; return c3*t*t*t - c1*t*t;
+}
+float imgVar(vec2 lo, vec2 hi){
+  vec2 s = hi-lo; vec2 ps = s*uImgSize*.5;
+  float l = log2(max(max(ps.x,ps.y),1.));
+  vec3 a = textureLod(uImg, lo+s*vec2(.25,.25), l).rgb, b = textureLod(uImg, lo+s*vec2(.75,.25), l).rgb;
+  vec3 c = textureLod(uImg, lo+s*vec2(.25,.75), l).rgb, d = textureLod(uImg, lo+s*vec2(.75,.75), l).rgb;
+  vec3 m = (a+b+c+d)*.25;
+  return (dot(a-m,a-m)+dot(b-m,b-m)+dot(c-m,c-m)+dot(d-m,d-m))*.25;
+}
+vec3 pal(float v){
+  v = clamp(v,0.,1.)*3.;
+  if(v<1.) return mix(uC0,uC1,v);
+  if(v<2.) return mix(uC1,uC2,v-1.);
+  return mix(uC2,uC3,v-2.);
+}
+void main(){
+  float m = min(uRes.x,uRes.y);
+  vec2 uv = (gl_FragCoord.xy - .5*uRes)/m;
+  float px = 1./m;
+  float hh = .5*uRes.y/m;
+  uv.x += uOffX;
+
+  // row glitches: fine and coarse bands slide sideways for one tick
+  float ge = floor(uTime*uRate*1.7);
+  float rf = floor(uv.y*160.), rc = floor(uv.y*22.);
+  if(hash(vec3(rf,ge,uSeed+5.)) < uGlitch) uv.x += (hash(vec3(rf,ge,uSeed+6.))-.5)*uGlitchShift;
+  if(hash(vec3(rc,ge,uSeed+7.)) < uGlitch*.5) uv.x += (hash(vec3(rc,ge,uSeed+8.))-.5)*uGlitchShift*1.5;
+
+  vec2 bmin = vec2(-uWidth*.5, -hh + uBottomY*2.*hh);
+  vec2 bmax = vec2( uWidth*.5, -hh + uTopY*2.*hh);
+  vec2 bsz = bmax-bmin;
+  vec2 q = (uv-bmin)/bsz;
+
+  vec3 col = vec3(0.);
+  bool drop = uMotion > .5 && uMotion < 1.5;
+  bool flw = uMotion > 1.5;
+  float qTop = (hh - bmin.y)/bsz.y, qBot = (-hh - bmin.y)/bsz.y;   // screen edges in stack space
+  bool inside = q.x>=0. && q.x<1. && (drop || flw || (q.y>=0. && q.y<1.));
+
+  if(inside){
+    // columns
+    float le = (drop || flw) ? 0. : floor(uTime*uLayoutRate);
+    int N = int(uCols);
+    float ws[8]; float sum = 0.;
+    for(int i=0;i<8;i++){
+      ws[i] = 0.;
+      if(i<N){ ws[i] = max(.15, 1. + (hash(vec3(float(i),le,uSeed))-.5)*2.*uColSpread); sum += ws[i]; }
+    }
+    float acc = 0., x0 = 0., x1 = 1.; int c = 0;
+    for(int i=0;i<8;i++){
+      if(i>=N) break;
+      float a = acc/sum, b = (acc+ws[i])/sum;
+      if(q.x>=a && q.x<b){ c=i; x0=a; x1=b; }
+      acc += ws[i];
+    }
+    float fc = float(c);
+    bool hit = false, moving = false;
+    vec2 lo = vec2(0.), hi = vec2(1.), qr = q;
+    float id = fc*37. + 1.;
+    if(flw){
+      // flow: block positions come from the JS simulation, one texel per block (y, height, id, moving)
+      bool found = false; vec4 A = vec4(0.);
+      for(int i=0;i<32;i++){
+        vec4 a = texelFetch(uFlow, ivec2(i, c), 0);
+        if(a.g <= 0.) continue;
+        if(q.y >= a.r && q.y < a.r + a.g){
+          if(a.a < .5){ A = a; found = true; break; }   // resting blocks draw in front
+          if(!found){ A = a; found = true; }            // moving ones pass behind
+        }
+      }
+      if(found){ hit = true; lo = vec2(x0, A.r); hi = vec2(x1, A.r + A.g); id = A.b*3. + 1.; moving = A.a > .5; }
+    } else if(!drop){
+      float ce = floor(uTime*uRate*.35 + hash(vec3(fc,3.,uSeed))*uDesync*5.);
+      float top = mix(1.-uMinTop, 1., hash(vec3(fc,ce,uSeed+3.)));
+      if(q.y < top){ hit = true; lo = vec2(x0,0.); hi = vec2(x1,top); }
+    } else {
+      // drop-in: each column fills block by block, holds, leaves, then restacks with a new layout
+      int S = int(uBlocks);
+      float T = float(S)*uDropInterval + uFallTime + uHold + uExitTime;
+      float ph = hash(vec3(fc,5.,uSeed))*uStagger*T;
+      float cyc = floor((uTime+ph)/T), lt = mod(uTime+ph, T);
+      float dir = uDir < .5 ? 1. : uDir < 1.5 ? -1. : uDir < 2.5 ? (mod(fc,2.) < .5 ? 1. : -1.)
+                : (hash(vec3(fc,cyc,uSeed+61.)) < .5 ? 1. : -1.);          // 1 = falls down, -1 = rises up
+      float top = mix(1.-uMinTop, 1., hash(vec3(fc,cyc,uSeed+3.)));
+      float hs[12]; float hsum = 0.;
+      for(int i=0;i<12;i++){ hs[i] = 0.; if(i<S){ hs[i] = .35 + hash(vec3(fc, cyc*13.+float(i), uSeed+63.)); hsum += hs[i]; } }
+      float exitStart = float(S-1)*uDropInterval + uFallTime + uHold;
+      float exP = clamp((lt-exitStart)/uExitTime, 0., 1.);
+      float exitOff = (uExitMode < .5 ? -dir : dir) * (qTop-qBot+1.2) * ease(exP, uLeaveEase);
+      float acc2 = 0.;
+      for(int i=0;i<12;i++){
+        if(i>=S) break;
+        float h = hs[i]/hsum*top;
+        float y0 = dir > 0. ? acc2 : 1.-acc2-h, y1 = y0 + h;
+        acc2 += h;
+        float st = float(i)*uDropInterval;
+        if(lt < st) break;
+        float pr = clamp((lt-st)/uFallTime, 0., 1.);
+        float D = max(0., dir > 0. ? qTop - y0 + .02 : y1 - qBot + .02);
+        float rem = 1. - ease(pr, uArriveEase);
+        float tl = lt - st - uFallTime;
+        float bnc = tl > 0. ? uBounce*.05*exp(-tl*6.)*abs(sin(tl*14.)) : 0.;
+        float off = dir*(D*rem + bnc) + exitOff;
+        float yy = q.y - off;
+        if(yy >= y0 && yy < y1){
+          hit = true; lo = vec2(x0,y0); hi = vec2(x1,y1); qr = vec2(q.x, yy);
+          id = (fc*16. + float(i))*7. + 3. + mod(cyc,13.)*1000.;
+          moving = pr < 1. || exP > 0.;
+          break;
+        }
+      }
+    }
+    float tt = moving ? uTime*uMoveFlicker : uTime;
+
+    if(hit){
+      for(int d=0; d<9; d++){
+        if(float(d) >= uDepth) break;
+        vec2 sz = (hi-lo)*bsz;
+        float e = floor(tt*uRate + hash(vec3(id,1.,uSeed))*uDesync*8.);
+        float r1 = hash(vec3(id,e,uSeed+11.)), r2 = hash(vec3(id,e,uSeed+13.)), r3 = hash(vec3(id,e,uSeed+17.));
+        if(uHasImg>.5 && uDetail>0.){
+          float vr = imgVar(lo,hi), thr = uDetail*uDetail*.004;
+          if(d>2 && (vr < thr || (r3 < uStop && vr < thr*4.))) break;
+        } else if(d>0 && r3 < uStop) break;
+        float ph = clamp(uHBias + (sz.y/max(sz.x,1e-4) - 1.)*.2, .05, .95);
+        float s = clamp(.5 + (r2-.5)*uJitter, .08, .92);
+        if(r1 < ph){
+          if(sz.y*s < uMinCell*px || sz.y*(1.-s) < uMinCell*px) break;
+          float mid = mix(lo.y,hi.y,s);
+          if(qr.y<mid){ hi.y=mid; id=id*2.+1.; } else { lo.y=mid; id=id*2.+2.; }
+        } else {
+          if(sz.x*s < uMinCell*px || sz.x*(1.-s) < uMinCell*px) break;
+          float mid = mix(lo.x,hi.x,s);
+          if(qr.x<mid){ hi.x=mid; id=id*2.+1.; } else { lo.x=mid; id=id*2.+2.; }
+        }
+      }
+      // leaf
+      float ee = floor(tt*uRate*1.3 + hash(vec3(id,2.,uSeed))*uDesync*8.);
+      float k1 = hash(vec3(id,ee,uSeed+21.)), k2 = hash(vec3(id,ee,uSeed+23.));
+      float k3 = hash(vec3(id,ee,uSeed+29.)), k4 = hash(vec3(id,ee,uSeed+31.));
+      vec2 cl = (qr-lo)/(hi-lo);
+      vec2 csz = (hi-lo)*bsz;
+      float v = mix(.36, 1., pow(k2, uPalBias));
+      vec3 base = pal(v) * mix(1., .55 + .45*k4, uBrightVar);
+      bool masked = false;
+      if(uHasImg>.5){
+        vec2 sp = mix((lo+hi)*.5, qr, uInside);
+        vec2 isz = (hi-lo)*uImgSize;
+        float l = mix(log2(max(max(isz.x,isz.y),1.)), 0., uInside);
+        vec3 ic = textureLod(uImg, sp, l).rgb;
+        float L = lum(ic);
+        vec3 icm = mix(ic, pal(mix(.15,1.,L)), uRemap) * mix(1., .8 + .4*k4, uBrightVar);
+        base = mix(base, icm, uImgMix);
+        masked = L < uMask;
+      }
+      if(k1 < uEmpty) base = mix(uC0 * (.35 + .65*k4), base*.3, uHasImg*uImgMix);
+      col = base;
+      float narrow = smoothstep(.1, .025, min(csz.x, csz.y*2.));
+      float sp = uStripe*mix(1., mix(.25, 2., narrow), uStripeNarrow);
+      if(k3 < sp){
+        float row = floor(qr.y*bsz.y/(px*uPitch));
+        float sh = hash(vec3(id,row,ee+uSeed));
+        vec3 sc = sh < .45 ? uC0*.5 : (sh < .88 ? base*.85 : base*1.12);
+        float gap = step(.72, fract(qr.y*bsz.y/(px*uPitch)));
+        col = mix(sc, uC0*.3, gap*.6);
+      }
+      // texture + gradient
+      col *= 1. + (hash(vec3(floor(qr.y*bsz.y/px), id, 0.))-.5)*uTexture;
+      col *= 1. - uShade*(.5 - cl.y) - uShade*.4*abs(cl.x-.5);
+      // outlines
+      float dpx = min(min(cl.x,1.-cl.x)*csz.x, min(cl.y,1.-cl.y)*csz.y)/px;
+      float edge = 1. - smoothstep(uBorder-.5, uBorder+.5, dpx);
+      col *= 1. - edge*uBorderDark;
+      if(masked) col = vec3(0.);
+      // dim lower part of stack
+      col *= mix(1.-uLowDim, 1., smoothstep(0., .6, qr.y));
+    }
+  }
+  vec2 tuv = (gl_FragCoord.xy + vec2(0., uSmear))/uRes;
+  vec3 prev = texture(uPrev, tuv).rgb;
+  // never let an invalid value live on in the trail buffer
+  if(any(isnan(prev)) || any(isinf(prev))) prev = vec3(0.);
+  if(any(isnan(col)) || any(isinf(col))) col = vec3(0.);
+  prev = clamp(prev, 0., 4.);
+  float trail = smoothstep(.03, .3, length(prev-col)) * step(.001, uPersist);
+  o = vec4(mix(col, prev, uPersist), trail);
+}`;
+
+// Stretch rows sideways, smear along the line, then rainbow where colors stretch and smear.
+const FX = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uTex; uniform vec2 uSize; uniform float uTime, uSeed;
+uniform float uStretchFade; uniform int uStretchDir;
+uniform float uSlide, uSlideMode, uSlideSpeed, uGrow, uGrowSpeed;
+uniform float uStretch, uStretchLen, uStretchBand, uStretchRate, uHSmear;
+uniform float uRb, uRbTrail, uRbFreq, uRbDither, uRbSpeed; uniform int uRbWhere;
+${HASH}
+vec3 hsv(float h){ return clamp(abs(fract(h+vec3(0.,2./3.,1./3.))*6.-3.)-1.,0.,1.); }
+float lum(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
+void main(){
+  vec2 px = vUv*uSize;
+  vec2 uv = vUv;
+  // row stretch: in chosen rows, each line is magnified sideways from a random seam, so colors pull into long bars
+  bool vert = uStretchDir==1;
+  float band = floor((vert ? px.x : px.y)/uStretchBand);
+  float bph = hash(vec3(band, 1., uSeed+40.));
+  float et = uTime*uStretchRate + bph;       // each band keeps its own clock
+  float e = floor(et), life = fract(et);
+  float sm = 0., fade = 1.;
+  if(hash(vec3(band, e, uSeed+41.)) < uStretch){
+    float seam = .3 + .4*hash(vec3(band, e, uSeed+43.));
+    // slide: the bar's centre travels along its band
+    float sdir = hash(vec3(band, e, uSeed+49.)) < .5 ? -1. : 1.;
+    float sl = uSlideMode < .5 ? (life-.5)*2. : sin(uTime*uSlideSpeed*6.2832 + bph*6.2832);
+    float seamVis = seam + sdir*uSlide*.5*sl;
+    // grow and shrink: once over the bar's life, or pulsing at a set rate
+    float g = uGrowSpeed > 0. ? .5 - .5*cos(uTime*uGrowSpeed*6.2832 + bph*6.2832) : sin(3.14159*life);
+    float lenF = mix(1., g, uGrow);
+    float L = uStretchLen*lenF;
+    float k = 1./(1. + L*L*40.*(.4 + .6*hash(vec3(band, e, uSeed+47.))));
+    if(vert){ uv.y = seam + (vUv.y-seamVis)*k; fade = exp(-abs(vUv.y-seamVis)*uStretchFade*uStretchFade*14.); }
+    else    { uv.x = seam + (vUv.x-seamVis)*k; fade = exp(-abs(vUv.x-seamVis)*uStretchFade*uStretchFade*14.); }
+    fade = mix(1., fade, lenF);
+    sm = lenF;
+  }
+  vec4 base = texture(uTex, uv);
+  vec3 c = base.rgb*fade;
+  // sideways smear: one-sided trail to the right, brightest colors win
+  float smearMask = 0.;
+  if(uHSmear > 0.){
+    vec3 acc = c; float ws = 1.;
+    for(int i=1;i<=10;i++){
+      float f = float(i)/10.;
+      vec3 sc = texture(uTex, uv - vec2(f*uHSmear/uSize.x, 0.)).rgb;
+      float w = (1.-f)*(1.-f);
+      acc += max(sc, c*.9)*w; ws += w;
+    }
+    vec3 smeared = acc/ws;
+    smearMask = smoothstep(.02, .2, length(smeared-c));
+    c = smeared;
+  }
+  // rainbow: brightness turned into spectrum bands, broken up by a fine jittery dither
+  float mask = clamp(max(max(sm, smearMask), base.a*uRbTrail), 0., 1.);
+  float rw = uRb*(uRbWhere==1 ? mask : 1.);
+  if(rw > 0.){
+    float l = lum(c);
+    float dth = (sin(px.x*1.7+px.y*.9)*.5 + hash(vec3(floor(px/vec2(3.,1.)), floor(uTime*20.))) - .5)*uRbDither;
+    vec3 rb = hsv(l*uRbFreq + dth*.35 + uTime*uRbSpeed*.1)*(.3+.95*l);
+    rb = mix(rb, vec3(1.), smoothstep(.82, 1., l));
+    c = mix(c, rb, rw*smoothstep(.08, .35, l));
+  }
+  if(any(isnan(c)) || any(isinf(c))) c = vec3(0.);
+  o = vec4(c, 1.);
+}`;
+
+const BLUR = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uTex; uniform vec2 uDir;
+void main(){
+  float w[7] = float[7](.1964,.1747,.1209,.0651,.0272,.0088,.0022);
+  vec3 c = texture(uTex,vUv).rgb*w[0];
+  for(int i=1;i<7;i++){
+    vec2 off = uDir*float(i);
+    c += (texture(uTex,vUv+off).rgb + texture(uTex,vUv-off).rgb)*w[i];
+  }
+  o = vec4(c,1.);
+}`;
+
+const COMP = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uScene, uBloom;
+uniform vec3 uBg; uniform float uBloomAmt, uGrain, uVig, uExposure, uFrame;
+uniform vec2 uRes;
+${HASH}
+void main(){
+  vec3 s = texture(uScene,vUv).rgb;
+  vec3 b = texture(uBloom,vUv).rgb;
+  vec3 c = (1. - (1.-s)*(1.-clamp(b*uBloomAmt,0.,1.)))*uExposure;
+  c = c/(1.+max(vec3(0.), c-.85)*.6);
+  vec2 d = vUv-.5;
+  c = uBg + c;
+  c *= 1. - uVig*dot(d,d)*1.6;
+  c += (hash(vec3(gl_FragCoord.xy, uFrame)) - .5)*uGrain;
+  o = vec4(c,1.);
+}`;
+
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+function prog(fs){ const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER,VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER,fs));
+  gl.bindAttribLocation(p,0,'p'); gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+  for(let i=0;i<n;i++){ const info = gl.getActiveUniform(p,i); u[info.name.replace('[0]','')] = gl.getUniformLocation(p,info.name); }
+  return {p,u}; }
+const pScene = prog(SCENE), pBlur = prog(BLUR), pComp = prog(COMP), pFx = prog(FX);
+
+const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,vb);
+gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+
+function target(w,h){
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,IF,w,h,0,gl.RGBA,TY,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+  gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+  return {t,f,w,h};
+}
+let RT = [], BL = [], FXT = null, W = 1, H = 1, SW = 1, SH = 1;
+function resize(){
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  W = Math.max(1, Math.round(innerWidth*dpr)); H = Math.max(1, Math.round(innerHeight*dpr));
+  canvas.width = W; canvas.height = H;
+  SW = Math.max(16, Math.round(W*P.scale)); SH = Math.max(16, Math.round(H*P.scale));
+  [...RT,...BL,...(FXT?[FXT]:[])].forEach(r => { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.f); });
+  RT = [target(SW,SH), target(SW,SH)];
+  FXT = target(SW,SH);
+  const bw = Math.max(8, SW>>2), bh = Math.max(8, SH>>2);
+  BL = [target(bw,bh), target(bw,bh)];
+}
+addEventListener('resize', resize); resize(); glReady = true;
+
+// ---------- flow simulation (individual blocks) ----------
+const MAXB = 32, MAXC = 8, MINH = .045;
+const flowData = new Float32Array(MAXB*MAXC*4);
+const flowTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, flowTex);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,MAXB,MAXC,0,gl.RGBA,gl.FLOAT,flowData);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+let flow = null, flowSeed = null, blockCounter = 0;
+const rnd = () => Math.random();
+const needDraw = () => -Math.log(1-rnd()*.999);
+const newH = () => Math.min(.5, Math.max(MINH, P.blockSize*(.4 + 1.2*rnd())));
+const colTarget = () => Math.max(.3, 1 - P.minTop*.8*rnd());
+const mkBlock = h => { blockCounter = (blockCounter+1) % 1900; return {id:blockCounter+1, h, y:0, state:'rest', t0:0, from:0, landT:-1, edge:0, bo:0, goal:null, tFrom:0, tt0:-1e9}; };
+const slotH = sl => sl.kind === 'gap' ? sl.h : sl.b.h;
+
+function flowInit(now){
+  flow = []; flowSeed = P.seed;
+  for (let c=0;c<MAXC;c++){
+    const col = {stack:[], flying:[], pending:[], acc: 0, need: needDraw()*rnd()*2, target: colTarget()};
+    let y = 0;
+    while (y < col.target - .02 && col.stack.length < MAXB-10){
+      let h = newH(); if (y + h > col.target) h = Math.max(MINH, col.target - y);
+      const b = mkBlock(h); b.y = y; col.stack.push({kind:'block', b, target:y}); y += h;
+    }
+    flow.push(col);
+  }
+}
+function flowDepart(col, now, qTop, qBot){
+  const n = col.stack.length;
+  if (col.stack.length + col.flying.length >= MAXB-2) return false;
+  const isRest = i => col.stack[i] && col.stack[i].kind === 'block' && col.stack[i].b.state === 'rest';
+  const edges = [...new Set([0, n-1])].filter(isRest);
+  const inner = []; for (let i=1;i<n-1;i++) if (isRest(i)) inner.push(i);
+  if (edges.length + inner.length < 2) return false;
+  let idx, dir;
+  if (inner.length && rnd() < P.innerChance){ idx = inner[Math.floor(rnd()*inner.length)]; dir = rnd() < .5 ? 1 : -1; }
+  else if (edges.length){ idx = edges[Math.floor(rnd()*edges.length)]; dir = idx === n-1 ? 1 : -1; }
+  else return false;
+  const b = col.stack[idx].b;
+  const y = b.y + b.bo;
+  const dist = dir > 0 ? Math.max(.05, qTop - y + .05) : Math.max(.05, y + b.h - qBot + .05);
+  b.state = 'out';
+  col.flying.push({b, from:y, dir, dist, t0:now});
+  if (rnd() < P.closeGap){
+    col.stack.splice(idx,1);
+    col.pending.push({at: now + P.refillDelay, mode:'close'});
+  } else {
+    const gap = {kind:'gap', h:b.h, target: col.stack[idx].target};
+    col.stack[idx] = gap;
+    col.pending.push({at: now + P.refillDelay, mode:'gap', slot:gap});
+  }
+  return true;
+}
+function flowArrive(col, pd, now, qTop, qBot){
+  const fromTop = rnd() < .5;
+  if (pd.mode === 'gap'){
+    const i = col.stack.indexOf(pd.slot); if (i < 0) return;
+    const b = mkBlock(pd.slot.h);
+    b.state = 'in'; b.t0 = now; b.edge = fromTop ? 1 : -1;
+    b.from = b.y = fromTop ? qTop + .02 : qBot - b.h - .02;
+    col.stack[i] = {kind:'block', b, target: pd.slot.target};
+    return;
+  }
+  if (rnd() < .15) col.target = colTarget();          // let the skyline wander
+  const total = col.stack.reduce((a,sl) => a + slotH(sl), 0);
+  const room = col.target - total;
+  if (room <= .03) return;
+  if (col.stack.length + col.flying.length >= MAXB-1){ pd.at = now + .25; col.pending.push(pd); return; }
+  const h = Math.max(MINH, Math.min(room, newH()*1.3));
+  if (room - h > .05) col.pending.push({at: now + P.refillDelay*.5 + .05, mode:'close'});
+  const b = mkBlock(h);
+  b.state = 'in'; b.t0 = now; b.edge = fromTop ? 1 : -1;
+  b.from = b.y = fromTop ? qTop + .02 : qBot - h - .02;
+  const sl = {kind:'block', b, target:0};
+  if (fromTop) col.stack.push(sl); else col.stack.unshift(sl);
+}
+function flowStep(now, dt){
+  const span = Math.max(.01, P.topY - P.bottomY);
+  const qTop = (1 - P.bottomY)/span, qBot = -P.bottomY/span;
+  for (const col of flow){
+    let y = 0; for (const sl of col.stack){ sl.target = y; y += slotH(sl); }
+    // departures: a random clock that follows the rate slider immediately and retries until a block can leave
+    col.acc += dt*P.flowRate;
+    if (col.acc >= col.need && flowDepart(col, now, qTop, qBot)){ col.acc = 0; col.need = needDraw(); }
+    // watchdog: if the column is short and nothing is on its way, send a block
+    const committed = col.stack.reduce((a,sl) => a + slotH(sl), 0);
+    if (committed < col.target - .05 && !col.pending.some(pd => pd.mode === 'close'))
+      col.pending.push({at: now + P.refillDelay, mode:'close'});
+    for (let i = col.pending.length-1; i >= 0; i--){
+      if (now >= col.pending[i].at){ const pd = col.pending.splice(i,1)[0]; flowArrive(col, pd, now, qTop, qBot); }
+    }
+    for (const sl of col.stack){
+      if (sl.kind !== 'block') continue;
+      const b = sl.b;
+      if (b.state === 'in'){
+        const pr = (now - b.t0)/Math.max(P.arriveTime,.01);
+        if (pr >= 1){ b.state = 'rest'; b.landT = now; b.y = sl.target; b.goal = sl.target; b.tt0 = -1e9; }
+        else b.y = b.from + (sl.target - b.from)*easeFn(pr, P.arriveEase);
+      } else {
+        // closing gaps and conveyor pushes: tween to the new slot with the chosen easing
+        if (b.goal === null){ b.goal = sl.target; b.y = sl.target; }
+        if (Math.abs(sl.target - b.goal) > 1e-6){ b.tFrom = b.y; b.goal = sl.target; b.tt0 = now; }
+        const pr = (now - b.tt0)/Math.max(P.closeTime,.01);
+        b.y = pr >= 1 ? b.goal : b.tFrom + (b.goal - b.tFrom)*easeFn(pr, P.closeEase);
+      }
+      if (b.landT >= 0){
+        const tl = now - b.landT;
+        if (tl < 1.5) b.bo = P.bounce*.04*Math.exp(-tl*6)*Math.abs(Math.sin(tl*14))*b.edge;
+        else { b.bo = 0; b.landT = -1; }
+      }
+    }
+    col.flying = col.flying.filter(f => {
+      const pr = (now - f.t0)/Math.max(P.leaveTime,.01);
+      f.b.y = f.from + f.dir*f.dist*easeFn(pr, P.leaveEase);
+      return pr < 1;
+    });
+  }
+}
+function flowUpload(){
+  flowData.fill(0);
+  flow.forEach((col,c) => {
+    let i = 0;
+    const put = (b, mv) => { if (i >= MAXB) return; const o = (c*MAXB + i)*4;
+      flowData[o] = b.y + b.bo; flowData[o+1] = b.h; flowData[o+2] = b.id; flowData[o+3] = mv ? 1 : 0; i++; };
+    for (const sl of col.stack) if (sl.kind === 'block') put(sl.b, sl.b.state !== 'rest');
+    for (const f of col.flying) put(f.b, true);
+  });
+  gl.bindTexture(gl.TEXTURE_2D, flowTex);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,MAXB,MAXC,gl.RGBA,gl.FLOAT,flowData);
+}
+
+// ---------- source image ----------
+const imgTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, imgTex);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
+let hasImg = false, imgW = 1, imgH = 1, imgCanvas = null;
+const thumb = document.getElementById('thumb');
+const wideMQ = matchMedia('(min-width:820px)');
+// on wide screens the panel sits on the right (336 px + 16 px margin): centre the stack in what's left
+const panelOffset = () => (panel.isOpen() && wideMQ.matches) ? 176*Math.min(devicePixelRatio||1,2) : 0;
+
+function useCanvas(cv, fromUser){
+  imgCanvas = cv; imgW = cv.width; imgH = cv.height;
+  gl.bindTexture(gl.TEXTURE_2D, imgTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  hasImg = true;
+  const url = cv.toDataURL('image/jpeg', .85);
+  thumb.src = url; thumb.style.display = 'block';
+  try { localStorage.setItem('ember-blocks-img', url); } catch(e){}
+  if (fromUser) {
+    // a starting point that lets the picture read through the blocks
+    setMany({lowDim:0.1, empty:0.08, minTop:0.15, depth:7, stop:0.12, persist:0.45, stripe:0.1});
+    fitToImage(true);
+  }
+}
+function loadSrc(src, fromUser){
+  const im = new Image();
+  im.onload = () => {
+    const k = Math.min(1, 1024/Math.max(im.naturalWidth, im.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(im.naturalWidth*k)); cv.height = Math.max(1, Math.round(im.naturalHeight*k));
+    cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+    useCanvas(cv, fromUser);
+    if (fromUser) toast('Image loaded');
+  };
+  im.onerror = () => toast('That file could not be read as an image');
+  im.src = src;
+}
+function loadFile(f){
+  if (!f || !f.type.startsWith('image/')) { toast('Choose an image file (JPG, PNG, WebP, GIF)'); return; }
+  const url = URL.createObjectURL(f);
+  loadSrc(url, true);
+}
+function removeImage(){
+  hasImg = false; thumb.style.display = 'none';
+  try { localStorage.removeItem('ember-blocks-img'); } catch(e){}
+  toast('Image removed');
+}
+function fitToImage(quiet){
+  if (!hasImg) { toast('Load an image first'); return; }
+  const m = Math.min(W,H), scrW = (W - 2*panelOffset())/m, scrH = H/m, asp = imgW/imgH;
+  let h = scrH*.86, w = h*asp;
+  if (w > scrW*.9) { w = scrW*.9; h = w/asp; }
+  const span = h/scrH;
+  setMany({ width: +w.toFixed(3), bottomY: +(.5-span/2).toFixed(3), topY: +(.5+span/2).toFixed(3) });
+  if (quiet !== true) toast('Stack fitted to image');
+}
+function paletteFromImage(){
+  if (!hasImg) { toast('Load an image first'); return; }
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
+  const cx = cv.getContext('2d'); cx.drawImage(imgCanvas,0,0,64,64);
+  const d = cx.getImageData(0,0,64,64).data, px = [];
+  for (let i=0;i<d.length;i+=4) px.push([d[i],d[i+1],d[i+2], .2126*d[i]+.7152*d[i+1]+.0722*d[i+2]]);
+  px.sort((a,b) => a[3]-b[3]);
+  const pick = (a,b) => { const s = px.slice(Math.floor(a*px.length), Math.max(Math.floor(a*px.length)+1, Math.floor(b*px.length)));
+    const c = [0,1,2].map(j => Math.round(s.reduce((t,p) => t+p[j],0)/s.length));
+    return '#'+c.map(v => v.toString(16).padStart(2,'0')).join(''); };
+  const got = { bg: pick(0,.04), c0: pick(.12,.3), c1: pick(.45,.6), c2: pick(.7,.82), c3: pick(.93,1) };
+  // keep the background dark so the glow reads
+  const n = parseInt(got.bg.slice(1),16), k = .45;
+  got.bg = '#'+[n>>16&255,n>>8&255,n&255].map(v => Math.round(v*k).toString(16).padStart(2,'0')).join('');
+  setMany(got); toast('Palette taken from image');
+}
+function sampleScene(){
+  const w = 800, h = 1000, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c = cv.getContext('2d');
+  const sky = c.createLinearGradient(0,0,0,h*.62);
+  sky.addColorStop(0,'#140c26'); sky.addColorStop(.45,'#4a1330'); sky.addColorStop(.8,'#c2361c'); sky.addColorStop(1,'#f6a12a');
+  c.fillStyle = sky; c.fillRect(0,0,w,h*.62);
+  const glow = c.createRadialGradient(w*.56,h*.5,0,w*.56,h*.5,w*.45);
+  glow.addColorStop(0,'rgba(255,214,90,.9)'); glow.addColorStop(.25,'rgba(255,140,40,.45)'); glow.addColorStop(1,'rgba(255,80,20,0)');
+  c.fillStyle = glow; c.fillRect(0,0,w,h);
+  c.fillStyle = '#ffe07a'; c.beginPath(); c.arc(w*.56,h*.5,w*.11,0,Math.PI*2); c.fill();
+  const ridge = (base, amp, col, seed) => { c.fillStyle = col; c.beginPath(); c.moveTo(0,h);
+    for (let x=0;x<=w;x+=8){ const y = base - amp*(Math.sin(x*.011+seed)*.5 + Math.sin(x*.027+seed*2)*.3 + Math.sin(x*.063+seed)*.2); c.lineTo(x,y); }
+    c.lineTo(w,h); c.fill(); };
+  ridge(h*.6, h*.09, '#5a1422', 1.3);
+  ridge(h*.64, h*.07, '#2a0a16', 4.1);
+  const sea = c.createLinearGradient(0,h*.66,0,h);
+  sea.addColorStop(0,'#3a0e18'); sea.addColorStop(1,'#0e0814');
+  c.fillStyle = sea; c.fillRect(0,h*.66,w,h*.34);
+  for (let y=h*.67;y<h;y+=6){ const t = (y-h*.67)/(h*.33), half = w*(.05+.12*t)*(.6+.4*Math.sin(y*.3));
+    c.fillStyle = `rgba(255,${150-80*t|0},40,${.75*(1-t)})`; c.fillRect(w*.56-half, y, half*2, 3); }
+  useCanvas(cv, true);
+  toast('Sample scene loaded');
+}
+const fileIn = document.getElementById('file');
+fileIn.onchange = () => { loadFile(fileIn.files[0]); fileIn.value = ''; };
+Object.assign(imageApi, { pick: () => fileIn.click(), sample: sampleScene, fit: fitToImage, palette: paletteFromImage, remove: removeImage });
+const dropEl = document.getElementById('drop');
+addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('on'); });
+addEventListener('dragleave', e => { if (e.target === dropEl) dropEl.classList.remove('on'); });
+addEventListener('drop', e => { e.preventDefault(); dropEl.classList.remove('on'); loadFile(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const it = [...(e.clipboardData?.items||[])].find(i => i.type.startsWith('image/')); if (it) loadFile(it.getAsFile()); });
+
+let savedImg = null;
+try { savedImg = localStorage.getItem('ember-blocks-img'); } catch(e){}
+if (savedImg) loadSrc(savedImg, false); else sampleScene();
+
+
+const hex = h => { const n = parseInt(h.slice(1),16); return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255].map(c => Math.pow(c,2.2)); };
+const lin2srgbBg = h => { const n = parseInt(h.slice(1),16); return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]; };
+// palette colors are mixed in linear light then shown directly; convert back so hex picks look right
+const toDisp = a => a.map(c => Math.pow(c,1/2.2));
+const pc = h => toDisp(hex(h));
+
+let t = 0, last = performance.now(), frame = 0, ping = 0;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (reduce && !localStorage.getItem('ctl.ember-blocks-panel.reduced')) { panel.set('speed', 0.35); try { localStorage.setItem('ctl.ember-blocks-panel.reduced','1'); } catch(e){} }
+
+// a quick tap on the background toggles the panel
+let down = null;
+canvas.addEventListener('pointerdown', e => down = { x: e.clientX, y: e.clientY, t: performance.now() });
+canvas.addEventListener('pointerup', e => {
+  if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && performance.now() - down.t < 260) panel.toggle();
+  down = null;
+});
+let fpsN = 0, fpsT = 0;
+
+function draw(now){
+  const dt = Math.min(.1,(now-last)/1000); last = now;
+  panel.tick(paused ? 0 : dt);              // drives the LFOs
+  fpsN++; fpsT += dt; if (fpsT > .5){ panel.status(Math.round(fpsN/fpsT) + ' fps'); fpsN = 0; fpsT = 0; }
+  const sdt = paused ? 0 : dt*P.speed;
+  t += sdt;
+  if (P.motion === 2){
+    if (!flow || flowSeed !== P.seed) flowInit(t);
+    flowStep(t, sdt); flowUpload();
+  } else flow = null;
+  frame++;
+
+  // scene with feedback
+  const src = RT[ping], dst = RT[1-ping];
+  gl.bindFramebuffer(gl.FRAMEBUFFER,dst.f); gl.viewport(0,0,SW,SH);
+  gl.useProgram(pScene.p); const u = pScene.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,src.t); gl.uniform1i(u.uPrev,0);
+  gl.uniform2f(u.uRes,SW,SH); gl.uniform1f(u.uTime,t); gl.uniform1f(u.uSeed,P.seed);
+  const f = (n,v) => u[n] && gl.uniform1f(u[n],v);
+  f('uCols',P.cols); f('uWidth',P.width); f('uColSpread',P.colSpread); f('uTopY',P.topY); f('uBottomY',P.bottomY); f('uMinTop',P.minTop);
+  f('uDepth',P.depth); f('uHBias',P.hBias); f('uJitter',P.jitter); f('uStop',P.stop); f('uMinCell',P.minCell*P.scale);
+  f('uMotion',P.motion); f('uDir',P.dir); f('uBlocks',P.blocks); f('uDropInterval',P.dropInterval); f('uFallTime',P.fallTime);
+  f('uArriveEase',P.arriveEase); f('uLeaveEase',P.leaveEase); f('uBounce',P.bounce); f('uHold',P.hold); f('uExitTime',P.exitTime); f('uExitMode',P.exitMode);
+  f('uStagger',P.stagger); f('uMoveFlicker',P.moveFlicker);
+  f('uEmpty',P.empty); f('uStripeNarrow',P.stripeNarrow); f('uStripe',P.stripe); f('uPitch',Math.max(1,P.pitch*P.scale)); f('uBorder',P.border*P.scale); f('uBorderDark',P.borderDark);
+  f('uTexture',P.texture); f('uShade',P.shade); f('uLowDim',P.lowDim);
+  f('uRate',P.rate); f('uLayoutRate',P.layoutRate); f('uDesync',P.desync); f('uGlitch',P.glitch); f('uGlitchShift',P.glitchShift);
+  f('uPersist',P.persist); f('uSmear',P.smear*P.scale); f('uPalBias',P.palBias); f('uBrightVar',P.brightVar);
+  gl.uniform3fv(u.uC0,pc(P.c0)); gl.uniform3fv(u.uC1,pc(P.c1)); gl.uniform3fv(u.uC2,pc(P.c2)); gl.uniform3fv(u.uC3,pc(P.c3));
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,imgTex); gl.uniform1i(u.uImg,1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,flowTex); gl.uniform1i(u.uFlow,2); gl.activeTexture(gl.TEXTURE0);
+  gl.uniform2f(u.uImgSize,imgW,imgH); f('uHasImg',hasImg?1:0); f('uImgMix',P.imgMix); f('uRemap',P.remap);
+  f('uDetail',P.detail); f('uInside',P.inside); f('uMask',P.mask); f('uOffX',panelOffset()/Math.min(W,H));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  ping = 1-ping;
+
+  // stretch, smear, rainbow
+  gl.bindFramebuffer(gl.FRAMEBUFFER,FXT.f); gl.viewport(0,0,SW,SH);
+  gl.useProgram(pFx.p); const x = pFx.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,dst.t); gl.uniform1i(x.uTex,0);
+  gl.uniform2f(x.uSize,SW,SH); gl.uniform1f(x.uTime,t); gl.uniform1f(x.uSeed,P.seed);
+  const fx = (n,v) => x[n] && gl.uniform1f(x[n],v);
+  fx('uStretch',P.stretch); fx('uSlide',P.slide); fx('uSlideMode',P.slideMode); fx('uSlideSpeed',P.slideSpeed); fx('uGrow',P.grow); fx('uGrowSpeed',P.growSpeed); fx('uStretchFade',P.stretchFade); fx('uStretchLen',P.stretchLen); fx('uStretchBand',Math.max(1,P.stretchBand*P.scale)); fx('uStretchRate',P.barRate);
+  fx('uHSmear',P.hSmear*P.scale); fx('uRb',P.rb); fx('uRbTrail',P.rbTrail); fx('uRbFreq',P.rbFreq); fx('uRbDither',P.rbDither); fx('uRbSpeed',P.rbSpeed);
+  gl.uniform1i(x.uRbWhere,P.rbWhere); gl.uniform1i(x.uStretchDir,P.stretchDir);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // bloom: downsample+H blur, then V blur
+  gl.useProgram(pBlur.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,BL[0].f); gl.viewport(0,0,BL[0].w,BL[0].h);
+  gl.bindTexture(gl.TEXTURE_2D,FXT.t); gl.uniform1i(pBlur.u.uTex,0);
+  gl.uniform2f(pBlur.u.uDir,P.bloomRadius/BL[0].w,0); gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,BL[1].f);
+  gl.bindTexture(gl.TEXTURE_2D,BL[0].t);
+  gl.uniform2f(pBlur.u.uDir,0,P.bloomRadius/BL[0].h); gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // composite
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,W,H);
+  gl.useProgram(pComp.p); const c = pComp.u;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,FXT.t); gl.uniform1i(c.uScene,0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,BL[1].t); gl.uniform1i(c.uBloom,1);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform3fv(c.uBg,lin2srgbBg(P.bg)); gl.uniform1f(c.uBloomAmt,P.bloom); gl.uniform1f(c.uGrain,P.grain);
+  gl.uniform1f(c.uVig,P.vignette); gl.uniform1f(c.uExposure,P.exposure); gl.uniform1f(c.uFrame,frame%997);
+  gl.uniform2f(c.uRes,W,H);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

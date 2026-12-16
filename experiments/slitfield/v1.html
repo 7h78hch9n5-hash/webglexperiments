@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slitfield</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+  :root{--ink:#e9e6df;--ink-2:#8e939b;--ink-3:#4c5158;--glass:rgba(9,11,15,.84);--line:rgba(233,230,223,.09);--slit:#6fb3e0;--lfo:#d9a066;--rec:#d96a66;--panel-w:308px}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  body{font-family:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);font-size:13px;line-height:1.4}
+  canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+  .panel{position:fixed;top:16px;right:16px;bottom:16px;width:var(--panel-w);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;overflow:hidden;transition:transform .32s cubic-bezier(.2,.7,.2,1),opacity .32s}
+  .panel.hidden{transform:translateX(calc(var(--panel-w) + 24px));opacity:0;pointer-events:none}
+  .panel header{padding:14px 18px 10px;border-bottom:1px solid var(--line)}
+  .panel h1{margin:0;font-size:17px;font-weight:500;letter-spacing:-.01em}
+  .panel header p{margin:4px 0 0;color:var(--ink-2)}
+  .actions{display:flex;gap:6px;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer;flex:1;transition:border-color .15s,background .15s;white-space:nowrap}
+  button:hover{border-color:rgba(233,230,223,.3)}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--slit);outline-offset:2px}
+  button[aria-pressed="true"]{background:rgba(111,179,224,.14);border-color:var(--slit)}
+  button.rec[aria-pressed="true"]{background:rgba(217,106,102,.16);border-color:var(--rec)}
+  .scroll{overflow-y:auto;padding:6px 0 16px;flex:1;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
+  .group{padding:12px 18px 4px}.group+.group{border-top:1px solid var(--line)}
+  .group h2{margin:0 0 6px;font-size:13px;font-weight:500;color:var(--ink)}
+  .group .grid+h2,.group .row+h2{margin-top:8px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 8px}
+  .grid.c3{grid-template-columns:1fr 1fr 1fr}.grid.c4{grid-template-columns:repeat(4,1fr)}.grid.c5{grid-template-columns:repeat(5,1fr)}
+  .grid button{padding:7px 6px}
+  .row{padding:5px 0}.row .head{display:flex;align-items:center;gap:8px}
+  .row .lbl{color:var(--ink-2);cursor:help;flex:1;background:none;border:0;padding:0;text-align:left;font:inherit;border-radius:0}
+  .row .lbl:hover,.row .lbl[aria-expanded="true"]{color:var(--ink)}
+  .row .val{color:var(--ink);font-variant-numeric:tabular-nums;min-width:44px;text-align:right}.row .val.live{color:var(--lfo)}
+  .row .lfo{flex:0;padding:0 6px;line-height:16px;font-size:12px;color:var(--ink-2);border-color:transparent}
+  .row .lfo[aria-pressed="true"]{color:var(--lfo);background:rgba(217,160,102,.12);border-color:rgba(217,160,102,.4)}
+  .row input[type=range]{width:100%;margin:2px 0 0;display:block}
+  .row .tip{display:none;color:var(--ink-2);margin:6px 0 2px;padding:8px 10px;border-left:2px solid var(--slit);background:rgba(111,179,224,.05)}.row .tip.open{display:block}
+  .row .lfoctl{display:none;grid-template-columns:auto 1fr 1fr;gap:10px;margin:6px 0 2px;padding:6px 8px;border-left:2px solid var(--lfo);background:rgba(217,160,102,.05)}.row .lfoctl.open{display:grid}
+  .row .lfoctl .shape{display:flex;align-items:flex-end}.row .lfoctl .shp{padding:2px 7px;font-size:12px;color:var(--lfo);border-color:rgba(217,160,102,.4);min-width:52px}
+  .row .lfoctl label{display:flex;justify-content:space-between;color:var(--ink-2);font-size:12px}.row .lfoctl label span:last-child{color:var(--ink);font-variant-numeric:tabular-nums}
+  .row .lfoctl input[type=range]{margin-top:2px}.row .lfoctl input[type=range]::-webkit-slider-thumb{background:var(--lfo)}.row .lfoctl input[type=range]::-moz-range-thumb{background:var(--lfo)}
+  input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:16px}
+  input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--ink-3)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:3px;height:16px;margin-top:-7.5px;background:var(--slit);border:0;border-radius:0;cursor:ew-resize}
+  input[type=range]::-moz-range-track{height:1px;background:var(--ink-3)}input[type=range]::-moz-range-thumb{width:3px;height:16px;background:var(--slit);border:0;border-radius:0;cursor:ew-resize}
+  .scenes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.scenes button{flex:0 0 auto;min-width:36px;padding:5px 8px}.scenes button.cur{border-color:var(--slit)}
+  .hint{color:var(--ink-2);font-size:12px;margin:0 0 6px}
+  .footer{padding:10px 18px;border-top:1px solid var(--line);color:var(--ink-2);display:flex;justify-content:space-between;align-items:center;gap:8px}.footer .stat{font-variant-numeric:tabular-nums;white-space:nowrap}
+  kbd{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:0 5px}
+  .peek{position:fixed;top:16px;right:16px;opacity:0;pointer-events:none;transition:opacity .25s}.peek.show{opacity:1;pointer-events:auto}.peek button{background:var(--glass);backdrop-filter:blur(10px)}
+  .nogl{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--ink-2)}
+  @media (max-width:640px){:root{--panel-w:calc(100vw - 24px)}.panel{top:auto;left:12px;right:12px;bottom:12px;max-height:56vh}.panel.hidden{transform:translateY(120%)}}
+  @media (prefers-reduced-motion:reduce){.panel{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<video id="cam" playsinline muted style="display:none"></video>
+<input id="imgfile" type="file" accept="image/*" style="display:none">
+<div class="nogl" id="nogl"><p>WebGL isn't available in this browser, so the field can't render. Try a current Chrome, Firefox or Safari.</p></div>
+
+<aside class="panel" id="panel" aria-label="Parameters">
+  <header><h1>Slitfield</h1><p>Every band is its own object. Click a name for what it does; <span style="color:var(--lfo)">~</span> puts an oscillator on it.</p></header>
+  <div class="actions">
+    <button id="shuffle" title="Re-cut the slits and respawn every step (R)">Shuffle</button>
+    <button id="pause" aria-pressed="false" title="Freeze time (space)">Pause</button>
+    <button id="save" title="Download the current frame as PNG">Save</button>
+    <button id="record" class="rec" aria-pressed="false" title="Record a loop to WebM">Record</button>
+  </div>
+  <div class="scroll" id="controls"></div>
+  <div class="footer"><span><kbd>H</kbd> panel <kbd>1</kbd>–<kbd>8</kbd> presets</span><span class="stat" id="stat"></span></div>
+</aside>
+<div class="peek" id="peek"><button id="show" title="Show panel (H)">Panel</button></div>
+
+<script id="vs_band" type="x-shader/x-vertex">
+attribute vec2 aPos; attribute vec2 aUV; attribute vec3 aColA; attribute vec3 aColB; attribute vec4 aP;
+varying vec2 vUV; varying vec3 vA; varying vec3 vB; varying vec4 vP;
+void main(){ vUV=aUV; vA=aColA; vB=aColB; vP=aP; gl_Position=vec4(aPos,0.,1.); }
+</script>
+<script id="fs_band" type="x-shader/x-fragment">
+precision mediump float;
+varying vec2 vUV; varying vec3 vA; varying vec3 vB; varying vec4 vP;   // P: intensity, softY, softX, kind (0 step, 1 glow, 2 shadow)
+uniform float uOccl, uCapR, uCapBlur;
+void main(){
+  float sy=max(vP.y,.002), sx=max(vP.z,.002);
+  float fy=smoothstep(0.,sy,vUV.y)*smoothstep(0.,sy,1.-vUV.y), fx=smoothstep(0.,sx,vUV.x)*smoothstep(0.,sx,1.-vUV.x);
+  float k=vP.w; vec3 c=mix(vA,vB,vUV.y)*vP.x;
+  if(k>.001 && k<.5){   // capsule: k encodes the step's width/height ratio
+    float ratio=tan(k/.49*1.5707); vec2 p=(vUV-.5)*vec2(ratio,1.); vec2 h=vec2(ratio*.5,.5);
+    float r=min(h.x,h.y)*uCapR; vec2 q=abs(p)-h+r; float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r;
+    float feather=max(uCapBlur*min(h.x,h.y)*1.6, .01);
+    float a=1.-smoothstep(-feather,0.,d); a*=a;
+    gl_FragColor=vec4(c*a, uOccl*a); return;
+  }
+  if(k>1.5){ gl_FragColor=vec4(0.,0.,0.,vP.x*fy*fx); return; }                 // shadow: covers what is behind
+  if(k>.5){ vec2 d=(vUV-.5)*2.; float r=length(d*vec2(.6,1.)); fy=exp(-r*r*3.)*(1.-smoothstep(.6,1.,abs(d.x))); gl_FragColor=vec4(c*fy,0.); return; }  // glow: additive
+  gl_FragColor=vec4(c*fy*fx, uOccl*fy*fx);                                       // step: premultiplied over (additive when occlusion is 0)
+}
+</script>
+<script id="vs_q" type="x-shader/x-vertex">attribute vec2 p; varying vec2 v; void main(){ v=p*.5+.5; gl_Position=vec4(p,0.,1.); }</script>
+<script id="fs_fb" type="x-shader/x-fragment">
+precision mediump float; uniform sampler2D uNew, uPrev; uniform float uFb; uniform vec2 uShift; varying vec2 v;
+void main(){ vec3 a=texture2D(uNew,v).rgb; vec3 p=texture2D(uPrev,v+uShift).rgb; gl_FragColor=vec4(max(a, p*uFb),1.); }
+</script>
+<script id="fs_copy" type="x-shader/x-fragment">
+precision mediump float; uniform sampler2D uSrc; varying vec2 v; void main(){ gl_FragColor=vec4(texture2D(uSrc,v).rgb,1.); }
+</script>
+<script id="fs_post" type="x-shader/x-fragment">
+precision mediump float;
+uniform sampler2D uTex; uniform vec2 uRes; uniform float uTime, uChroma, uGrain, uVignette, uExposure, uHot; uniform vec2 uChromaDir;
+uniform float uOrb, uOrbIor, uOrbDisp, uOrbRim, uOrbGrid, uOrbGap, uOrbR, uHide, uNumOrbs;
+uniform vec4 uOrbs[16];
+uniform float uPrism, uBloom, uBloomThr, uBloomR; uniform vec2 uPrismDir;
+uniform float uGmap, uGmapScale, uGmapPos, uGmapDark, uGmapHue, uHue, uSat; uniform vec3 uRamp[7];
+uniform float uArch, uNSlits; uniform vec2 uSlits[64];
+uniform float uBarrel, uTurb, uTurbScale, uTurbT, uKal, uKRot, uTile, uTileRot, uTW, uHead, uSmear, uSmearThr, uImgDisp, uOrientId;
+uniform sampler2D uHist, uImg;
+float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); float a=hash(i), b=hash(i+vec2(1.,0.)), c=hash(i+vec2(0.,1.)), d=hash(i+vec2(1.,1.)); return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }
+vec2 fbm2(vec2 p){ vec2 o=vec2(0.); float a=.5; for(int i=0;i<3;i++){ o+=a*(vec2(vn(p),vn(p+vec2(31.7,17.3)))-.5); p=p*2.1+vec2(5.2,1.3); a*=.5; } return o; }
+vec2 rot(vec2 p,float a){ float c=cos(a),s=sin(a); return vec2(c*p.x-s*p.y,s*p.x+c*p.y); }
+// past frames: 8×4 atlas of downscaled frames, uHead is the newest slot
+vec3 hist(vec2 uv, float delay){
+  float idx=mod(uHead-floor(delay*31.)+32.,32.); float col=mod(idx,8.), row=floor(idx/8.);
+  vec2 a=(vec2(col,row)+clamp(uv,.002,.998))/vec2(8.,4.); return texture2D(uHist,a).rgb;
+}
+// direction along the slit at this point (for smear)
+vec2 alongSlit(vec2 uv, float aspect){
+  if(uOrientId<.5) return vec2(0.,1.); if(uOrientId<1.5) return vec2(1.,0.);
+  vec2 d=(uv-.5)*vec2(aspect,1.); d=normalize(d+vec2(1e-5)); if(uOrientId<2.5) return d/vec2(aspect,1.); return vec2(-d.y,d.x)/vec2(aspect,1.);
+}
+varying vec2 v;
+vec3 ramp(float t){ t=fract(t+uHue)*7.; int i=int(floor(t)); float f=smoothstep(0.,1.,fract(t)); vec3 a=uRamp[0], b=uRamp[1];
+  for(int k=0;k<7;k++){ if(k==i){ a=uRamp[k]; b=k==6?uRamp[0]:uRamp[k+1]; } }
+  if(i==6) b=uRamp[0];
+  vec3 c=mix(a,b,f); float l=dot(c,vec3(.3,.59,.11)); return mix(vec3(l),c,uSat); }
+vec3 gmap(vec3 c){ if(uGmap<=0.) return c; float l=dot(c,vec3(.3,.59,.11));
+  float i=.596*c.r-.274*c.g-.322*c.b, q=.211*c.r-.523*c.g+.312*c.b; float chroma=length(vec2(i,q));
+  float hue=sin(atan(q,i))*.5*smoothstep(.0,.12,chroma/max(l,.02));   // the shape's own hue as a map offset; grey and near-black pixels get none
+  vec3 g=ramp(l*uGmapScale+uGmapPos+hue*uGmapHue)*smoothstep(0.,.05+uGmapDark*.2,l); return mix(c,g*(.5+.5*min(l*1.4,1.)),uGmap); }
+vec3 raw(vec2 uv){
+  if(uTW<=0.) return texture2D(uTex,uv).rgb;
+  float coord = uOrientId<.5 ? uv.x : uOrientId<1.5 ? uv.y : length((uv-.5)*vec2(uRes.x/uRes.y,1.))*1.3;
+  return hist(uv, uTW*fract(coord));
+}
+vec3 tapM(vec2 uv){ return gmap(raw(uv)); }
+vec3 tap(vec2 uv){ vec2 ca=uChromaDir*uChroma; if(uChroma<=0.) return tapM(uv); return vec3(tapM(uv+ca).r, tapM(uv).g, tapM(uv-ca).b); }
+vec3 spectrum(float t){ return clamp(vec3(1.5-abs(t*4.-1.), 1.5-abs(t*4.-2.), 1.5-abs(t*4.-3.)),0.,1.); }
+vec3 look(vec2 uv){
+  if(uPrism<=0.) return tap(uv);
+  vec3 acc=vec3(0.), wsum=vec3(0.);
+  for(int i=0;i<7;i++){ float t=float(i)/6.; vec3 w=spectrum(t); acc+=tap(uv+uPrismDir*uPrism*.06*(t-.5))*w; wsum+=w; }
+  return acc/max(wsum,vec3(.001));
+}
+vec2 warp(vec2 uv, float aspect){
+  vec2 c=vec2(.5); vec2 d=(uv-c)*vec2(aspect,1.);
+  if(uBarrel!=0.){ float r2=dot(d,d); d*=1.+uBarrel*.8*(r2-.3); }
+  if(uTurb>0.) d+=fbm2(d*uTurbScale+vec2(uTurbT*.7,uTurbT*.4))*uTurb*.35;
+  if(uKal>1.5){ float seg=6.28318/uKal; float a=atan(d.y,d.x)-uKRot; float r=length(d); a=mod(a,seg); if(a>seg*.5) a=seg-a; a+=uKRot; d=vec2(cos(a),sin(a))*r; }
+  if(uTile>1.001){ d=rot(d,uTileRot)*uTile; d=abs(fract(d*.5+.5)*2.-1.)*2.-1.; d=rot(d,-uTileRot)*.5; }   // mirror-repeat, seamless
+  uv=d/vec2(aspect,1.)+c;
+  if(uArch>0. && uOrientId<1.5){   // arch: within each slit, push the sample along the slit by a dome profile across its width
+    float ax = uOrientId<.5 ? uv.x : uv.y;
+    for(int i=0;i<64;i++){ if(float(i)>=uNSlits) break; vec2 sl=uSlits[i];
+      if(ax>=sl.x && ax<sl.x+sl.y){ float t=(ax-sl.x)/sl.y*2.-1.; float hw = uOrientId<.5 ? sl.y*aspect*.5 : sl.y/aspect*.5;
+        float shift=uArch*hw*(1.-sqrt(max(0.,1.-t*t))); if(uOrientId<.5) uv.y+=shift; else uv.x+=shift; break; } }
+  }
+  if(uImgDisp>0.){ float e=.01; vec2 iu=vec2(uv.x,1.-uv.y); float gx=dot(texture2D(uImg,iu+vec2(e,0.)).rgb,vec3(.33))-dot(texture2D(uImg,iu-vec2(e,0.)).rgb,vec3(.33));
+    float gy=dot(texture2D(uImg,iu+vec2(0.,e)).rgb,vec3(.33))-dot(texture2D(uImg,iu-vec2(0.,e)).rgb,vec3(.33)); uv+=vec2(gx,-gy)*uImgDisp*.6; }
+  return uv;
+}
+vec3 smeared(vec2 uv, float aspect){
+  vec3 c=look(uv); if(uSmear<=0.) return c;
+  vec2 dir=alongSlit(uv,aspect)*uSmear*.35; vec3 best=c; float bl=dot(c,vec3(.3,.59,.11));
+  for(int i=1;i<=14;i++){ vec3 s=look(uv-dir*float(i)/14.); float l=dot(s,vec3(.3,.59,.11)); if(l>uSmearThr && l>bl){ best=s; bl=l; } }
+  return best;
+}
+void main(){
+  float aspect=uRes.x/uRes.y;
+  vec2 wuv=warp(v,aspect);
+  vec3 c=smeared(wuv,aspect)*(1.-uHide*uOrb);
+  if(uOrb>0.){
+    vec2 q=vec2(0.); float R=uOrbR; bool inside=false;
+    if(uOrbGrid>.5){ float cell=uOrbR*(2.+uOrbGap); vec2 w=v*vec2(aspect,1.); q=w-(floor(w/cell)+.5)*cell; inside=length(q)<R; }
+    else { for(int i=0;i<16;i++){ if(float(i)>=uNumOrbs) break; vec2 qq=(v-uOrbs[i].xy)*vec2(aspect,1.); if(length(qq)<uOrbs[i].z){ q=qq; R=uOrbs[i].z; inside=true; break; } } }
+    if(inside){
+      float d=length(q)/R; float z=sqrt(max(0.,1.-d*d)); vec2 dir=q/max(length(q),1e-5);
+      float base=(1.-z)*R*uOrbIor; vec2 asp=vec2(aspect,1.);
+      vec3 r=vec3(look(wuv-dir*base*(1.-uOrbDisp*.35)/asp).r, look(wuv-dir*base/asp).g, look(wuv-dir*base*(1.+uOrbDisp*.35)/asp).b);
+      float fres=pow(1.-z,3.);
+      vec3 refl=look(wuv+dir*(1.-z)*R*1.4/asp);
+      vec3 fringe=vec3(.55,.75,1.)*pow(1.-z,6.)*uOrbDisp*.6;
+      vec3 o=mix(r,refl,fres*uOrbRim)+fringe*uOrbRim;
+      c=mix(c,o,uOrb*(1.-smoothstep(.985,1.,d)));
+    }
+  }
+  if(uBloom>0.){
+    vec3 b=vec3(0.);
+    vec2 P[12]; P[0]=vec2(-.33,-.94);P[1]=vec2(.85,-.52);P[2]=vec2(-.6,.8);P[3]=vec2(.2,.98);P[4]=vec2(-.95,-.3);P[5]=vec2(.5,.3);
+    P[6]=vec2(-.15,.45);P[7]=vec2(.65,-.1);P[8]=vec2(-.7,-.6);P[9]=vec2(.1,-.4);P[10]=vec2(-.4,.15);P[11]=vec2(.9,.7);
+    for(int i=0;i<12;i++){ b+=max(tap(wuv+P[i]*uBloomR*vec2(1./aspect,1.))-uBloomThr,0.); }
+    c+=b/12.*uBloom*2.5;
+  }
+  c*=uExposure;
+  float l=dot(c,vec3(.3,.59,.11));
+  c=mix(c,vec3(1.,.97,.9)*l,smoothstep(1.-uHot*.9,1.4,l));
+  c+=(hash(gl_FragCoord.xy+fract(uTime*7.1)*100.)-.5)*uGrain;
+  c*=1.-uVignette*smoothstep(.35,.95,distance(v,vec2(.5)));
+  c=c/(1.+c*.2);
+  gl_FragColor=vec4(pow(max(c,0.),vec3(1./1.05)),1.);
+}
+</script>
+
+<script>
+(() => {
+  // ═══════════════ parameters ═══════════════
+  const SPEC = [
+    ['Tempo', [
+      ['bpm',      'BPM',             40,  200, 1,    110, 'Global tempo. With Sync on, oscillator rates and light speeds snap to beat divisions of this.'],
+    ]],
+    ['Scenes', [
+      ['morph',    'Morph time',      0,   20,  .1,   3,   'Seconds a transition between scenes takes. Numeric values glide; modes and layout switch halfway.'],
+      ['hold',     'Loop hold',       .5,  60,  .5,   6,   'Seconds each scene is held before the loop morphs to the next.'],
+      ['recLen',   'Record length',   1,   60,  .5,   8,   'Length of a recorded loop, in seconds (or in bars when Sync is on).'],
+    ]],
+    ['Slits', [
+      ['cols',     'Count',           3,   40,  1,    7,   'How many slits the frame is cut into. Re-cuts the layout.'],
+      ['widthVar', 'Width variation', 0,   1,   .01,  .8,  'Zero gives equal slits; one gives a mix of very narrow and very wide ones. Re-cuts the layout.'],
+      ['subdiv',   'Subdivision',     0,   1,   .01,  .25, 'Chance that a slit is split into two to four sub-slits, each with its own steps — the thin slivers inside wide columns. Re-cuts the layout.'],
+      ['slitMove', 'Slit motion',     0,   1,   .01,  0,   'Amount of slit movement, in the style chosen under Modes › Slit motion. Steps stretch and travel with their slit.'],
+      ['slitRate', 'Slit motion rate',.02, 3,   .01,  .3,  'Speed of the slit motion. Snaps to beat divisions when Sync is on.'],
+      ['eqMax',    'Extent reach',    .05, 1,   .01,  .7,  'Equalizer extents: how far a slit can grow from the middle, as a fraction of the half-frame.'],
+      ['eqRate',   'Extent rate',     .1,  8,   .05,  1.5, 'How often each slit picks a new random height. Snaps to beat divisions when Sync is on.'],
+      ['eqEase',   'Extent ease',     0,   1,   .01,  .5,  'Zero snaps to the new height instantly; one drifts there slowly.'],
+      ['litShare', 'Lit share',       0,   1,   .01,  .5,  'Fraction of slits that are lit at any moment. Unlit slits fall to the "Unlit glow" level.'],
+      ['breath',   'Breathing',       0,   3,   .05,  .6,  'How fast slits fade between lit and unlit. Zero freezes the current arrangement.'],
+      ['edgeX',    'Edge softness',   0,   .5,  .005, .04, 'Feather across each step\'s width, as a fraction of the slit width.'],
+      ['ambient',  'Unlit glow',      0,   .5,  .005, .06, 'Brightness of steps inside an unlit slit.'],
+    ]],
+    ['Steps', [
+      ['density',  'Steps per slit',  1,   60,  1,    26,  'Target number of live steps in each slit. Slits top themselves up as steps die.'],
+      ['hMin',     'Min height',      .003,.3,  .001, .005,'Thinnest step, as a fraction of the frame.'],
+      ['hMax',     'Max height',      .01, .8,  .005, .16, 'Tallest step. A quarter of steps roll a bonus and go taller than this.'],
+      ['softY',    'Edge softness',   0,   1,   .01,  .35, 'Feather on the top and bottom edge of every step.'],
+      ['life',     'Lifetime',        .3,  12,  .1,   4,   'Seconds a step lives, before its own ±50% variation.'],
+      ['attack',   'Attack',          .02, 1,   .01,  .35, 'How much of the lifetime a step spends fading in.'],
+      ['release',  'Release',         .02, 1,   .01,  .55, 'How much of the lifetime a step spends fading out.'],
+      ['arch',     'Arch',            0,   1.5, .01,  0,   'Bends every band in a slit into a dome: the slit\'s edges lag its centre by this fraction of half the slit width. One gives perfect semicircles, so a stream of soft bands becomes nested arches.'],
+      ['capR',     'Cap roundness',   0,   1,   .01,  1,   'Capsule shape: how round the ends are. One is a full semicircle (radius = half the slit width); zero is square.'],
+      ['capBlur',  'Capsule blur',    0,   1,   .01,  .5,  'Capsule shape: how far the colour fades inward from the edge. One blurs almost to the core.'],
+      ['occl',     'Occlusion',       0,   1,   .01,  0,   'Steps get a depth order. Zero: they add light where they overlap. One: the front step covers what is behind it.'],
+      ['shadow',   'Cast shadow',     0,   1,   .01,  .5,  'With occlusion on, a step drops a soft shadow onto the steps behind it.'],
+    ]],
+    ['Motion', [
+      ['speed',    'Drift speed',     0,   3,   .01,  .08, 'Speed of steps along the slit, in frame heights per second.'],
+      ['bias',     'Direction',      -1,   1,   .05,  .2,  'Push every step one way (negative) or the other (positive) on top of its own motion.'],
+      ['coherence','Slit coherence',  0,   1,   .01,  .7,  'Zero: every step drifts its own way. One: all steps in a slit stream together in that slit\'s direction.'],
+      ['wobble',   'Wobble',          0,   1,   .01,  .15, 'A slow sine on each step\'s position, with its own rate and phase.'],
+    ]],
+    ['Light', [
+      ['intensity','Intensity',       0,   3,   .05,  .9,  'Overall brightness of every step.'],
+      ['flare',    'Flare chance',    0,   1,   .01,  .18, 'Probability that a step is a light (Flare and Propagate modes).'],
+      ['maxLights','Lights at once',  0,   60,  1,    8,   'Cap on simultaneous lights: flaring steps, running slits, chasers or wiping slits, depending on the mode.'],
+      ['lightSpd', 'Light speed',     .25, 12,  .05,  1,   'Time multiplier for lights: envelope speed for flares, hop rate for runners and chasers, sweep speed for wipes. Snaps to beat divisions when Sync is on.'],
+      ['afterglow','Afterglow',       0,   8,   .05,  1.8, 'Seconds a light lingers in its own colour after the white flash, before releasing.'],
+      ['propSpd',  'Propagation',     .1,  6,   .05,  1.2, 'Propagate mode: how fast a flash ripples to neighbouring steps, in frame heights per second.'],
+      ['hot',      'Burn-out',        0,   1,   .01,  .5,  'How readily the brightest pixels clip to warm white.'],
+      ['glow',     'Glow',            0,   2,   .05,  .5,  'Soft halo drawn behind each step in a lit slit.'],
+      ['glowSize', 'Glow size',       1,   6,   .1,   2.4, 'Halo height relative to the step height.'],
+    ]],
+    ['Cursor', [
+      ['curRadius','Reach',           .02, .6,  .01,  .14, 'Radius of the cursor\'s influence, as a fraction of the frame.'],
+      ['curLight', 'Light',           0,   3,   .05,  1.2, 'How much the slit under the cursor lights up, and how much nearby steps brighten.'],
+      ['curPull',  'Force',           0,   3,   .05,  .8,  'Strength of the cursor\'s effect on step motion — pull, push or braking, depending on the cursor mode.'],
+    ]],
+    ['Colour', [
+      ['hue',      'Hue shift',       0,   1,   .005, 0,   'Rotates the whole palette (navy · blue · teal · cream · salmon · rose · lavender).'],
+      ['hueSpread','Hue spread',      0,   .5,  .01,  .12, 'How far each step\'s hue may wander from its slit\'s base hue. Applies to steps as they are created.'],
+      ['sat',      'Saturation',      0,   1.6, .01,  1.1, 'Below one drains colour toward grey; above one exaggerates it.'],
+      ['exposure', 'Exposure',        .2,  3,   .02,  1.2, 'Final brightness multiplier before tone-mapping.'],
+      ['gmap',     'Gradient map',    0,   1,   .01,  0,   'Re-colours the picture by its brightness through the palette, like a gradient map on a greyscale render. Soft shapes turn into nested colour bands; overlaps land on new stops.'],
+      ['gmapScale','Map repeats',     .25, 4,   .05,  1,   'How many times the palette repeats across the brightness range. Higher gives more, thinner bands inside each shape.'],
+      ['gmapFlow', 'Map flow',       -1,   1,   .01,  .06, 'Scrolls the map through the shapes over time, so colour moves through the pills without the pills moving. Negative flows the other way.'],
+      ['gmapOff',  'Map offset',      0,   1,   .005, 0,   'Where on the palette black starts. Oscillate for a slow colour tide.'],
+      ['gmapHue',  'Map by hue',      0,   1,   .01,  .5,  'Each shape\'s own hue shifts where it lands on the map, so pills differ from each other instead of all sharing one ramp.'],
+      ['gmapDark', 'Map floor',       0,   1,   .01,  .7,  'How much the darkest brightness stays black rather than taking the palette\'s first colour.'],
+      ['imgMix',   'Image source',    0,   1,   .01,  0,   'Blend from the palette toward colours sampled from a loaded image or the webcam at each step\'s position — a slit-scan of something real. Load one under Modes.'],
+    ]],
+    ['Orb', [
+      ['orb',      'Glass orb',       0,   1,   .01,  1,   'Opacity of the glass over the picture. Zero removes it.'],
+      ['orbSize',  'Size',            .05, .6,  .005, .22, 'Radius of the orb(s), as a fraction of the frame height.'],
+      ['orbIor',   'Refraction',      0,   1.5, .01,  .55, 'How strongly the sphere bends the picture behind it.'],
+      ['orbDisp',  'Dispersion',      0,   1,   .01,  .35, 'Red, green and blue refract by different amounts, splitting colour toward the rim like a prism.'],
+      ['orbRim',   'Reflection',      0,   1,   .01,  .5,  'How much the surface mirrors its surroundings toward the edge.'],
+      ['orbGap',   'Grid gap',        0,   1,   .01,  .15, 'Space between orbs in grid mode, as a fraction of the radius.'],
+      ['orbDrift', 'Drift',           0,   1,   .01,  .15, 'Single mode: how fast the orb floats. Physics mode: how lively the orbs are.'],
+      ['orbCount', 'Orb count',       1,   16,  1,    5,   'Physics mode: how many orbs bounce around. Drag one to throw it.'],
+    ]],
+    ['Warp', [
+      ['barrel',   'Lens',           -1,   1,   .01,  0,   'Barrel (positive) or pincushion (negative) lens distortion about the centre.'],
+      ['turb',     'Turbulence',      0,   1,   .01,  0,   'Noise displacement of the whole picture — hot air, water, wobble. Oscillate the phase for a heat haze.'],
+      ['turbScale','Turbulence scale',.5,  12,  .1,   3,   'Size of the turbulence cells: low is broad swells, high is fine shimmer.'],
+      ['turbSpeed','Turbulence drift',0,   3,   .01,  .4,  'How fast the turbulence pattern moves.'],
+      ['kaleido',  'Kaleidoscope',    1,   12,  1,    1,   'Number of mirrored segments about the centre. 1 is off, 2 is a single mirror, 6 and up are the classic kaleidoscope. Pairs well with Radial and Rings.'],
+      ['kRot',     'Kaleido angle',   0,   360, 1,    0,   'Rotation of the mirror axes, in degrees. Oscillate it to spin the kaleidoscope.'],
+      ['tile',     'Tile',            1,   4,   .05,  1,   'Zoom-repeat: the frame is scaled down and mirror-tiled across the viewport. 1 is off.'],
+      ['tileRot',  'Tile angle',      0,   360, 1,    0,   'Rotation of the tiling grid, in degrees.'],
+      ['timeWarp', 'Time warp',       0,   1,   .01,  0,   'Slit-scan in time: each position across the slits is drawn from a different past frame, shearing motion through time. One spans about half a second.'],
+      ['smear',    'Pixel smear',     0,   1,   .01,  0,   'Bright pixels streak along the slit, the way sorted pixels drag in datamoshed video. Length of the streak.'],
+      ['smearThr', 'Smear threshold', 0,   1,   .01,  .55, 'Only pixels brighter than this start a streak.'],
+      ['imgDisp',  'Image displace',  0,   1,   .01,  0,   'The loaded image or webcam, as a height map, pushes the picture around by its brightness gradient.'],
+    ]],
+    ['Optics', [
+      ['prism',    'Prism',           0,   1,   .01,  0,   'A wedge across the whole frame smears the picture into a spectrum along the prism angle.'],
+      ['prismAng', 'Prism angle',     0,   360, 1,    90,  'Direction of the spectral smear, in degrees.'],
+      ['bloom',    'Bloom',           0,   2,   .05,  0,   'Light above the threshold bleeds outward.'],
+      ['bloomThr', 'Bloom threshold', 0,   1.5, .01,  .6,  'Only pixels brighter than this bloom.'],
+      ['bloomR',   'Bloom radius',    .005,.15, .005, .04, 'How far the bloom spreads, as a fraction of the frame.'],
+      ['feedback', 'Feedback',        0,   .98, .01,  0,   'A fraction of the previous frame is kept, so light smears into trails. Near one, everything burns in.'],
+      ['fbDrift',  'Feedback drift',  -1,  1,   .01,  0,   'The kept frame slides along the slits a little each frame, dragging trails with it.'],
+    ]],
+    ['Film', [
+      ['chroma',   'Chroma split',    0,   .02, .0005,.0025,'Offset between the red and blue channels, across the bands.'],
+      ['grain',    'Grain',           0,   .3,  .005, .06, 'Per-pixel noise, refreshed every frame.'],
+      ['vignette', 'Vignette',        0,   1,   .01,  .45, 'Darkening toward the corners.'],
+    ]],
+  ];
+  const NO_LFO = new Set(['cols', 'widthVar', 'subdiv', 'bpm', 'morph', 'hold', 'recLen', 'orbCount']);
+  const REBUILD = new Set(['cols', 'widthVar', 'subdiv']);
+  const MODES = {
+    layout: ['Layout', [['free','Free','Steps overlap freely.'],['stacked','Stacked','Steps push each other apart so none overlap; gaps are allowed.'],['packed','Packed','Steps sit edge to edge as one continuous stack that scrolls; a dying step is replaced in its slot.']]],
+    lifem: ['Life', [['cycle','Cycling','Steps are born, fade, die and are replaced on their own clocks.'],['persist','Persistent','Slits and steps are created once and never die. Only the lighting changes.']]],
+    light: ['Lights', [['flare','Flare','Lights are steps that surge to white at the peak of their envelope, anywhere in the frame.'],
+                       ['runner','Runner','One light per slit climbs or falls through the stack one step at a time, at the slit\'s own pace and direction.'],
+                       ['chase','Chase','Lights jump sideways from slit to slit, flashing the step nearest their height on each landing.'],
+                       ['propagate','Propagate','Flares as usual, but each flash ripples outward to the steps above and below it — and faintly into the neighbouring slits — at the propagation speed.'],
+                       ['wipe','Wipe','A slit lights all its steps in one sweep, end to end, then hands over to another slit.']]],
+    cursor: ['Cursor', [['lamp','Lamp','The cursor is a light: it lights the slit it hovers and pulls nearby steps toward its height. Click for a burst.'],['repel','Repel','Pushes steps away from its height and dims the hovered slit. Click to scatter.'],['freeze','Freeze','Steps within reach slow to a stop and hold their light. Click to release.'],['ignite','Ignite','Every step the cursor sweeps across becomes a light. Click to ignite the whole slit.']]],
+    orient: ['Orientation', [['v','Vertical','Slits are columns, steps are horizontal bands.'],['h','Horizontal','The whole system turned 90°: slits are rows, steps are vertical bands.'],['r','Radial','Slits are sectors around the centre and steps are rings. Drift moves steps in and out; slit motion Slide spins the whole wheel.'],['c','Rings','Slits are concentric rings and steps are arcs travelling around them. Drift orbits the steps; slit motion Slide pushes the rings outward.']]],
+    shape: ['Shape', [['rect','Rectangle','Steps are sharp-cornered bands.'],['capsule','Capsule','Steps are pills: rounded ends and a soft, blurred body — scrolling gradient capsules.']]],
+    extent: ['Extent', [['full','Full','Slits span the whole frame.'],['eq','Equalizer','Each slit grows from the middle up and down to its own random heights, re-rolled on the extent rate — like a bouncing spectrum display.'],['eqm','Equalizer, mirrored','As Equalizer, but each slit’s upper and lower halves are the same height.']]],
+    smove: ['Slit motion', [['breathe','Breathe','Each slit swells and shrinks on its own slow sine; neighbours make room.'],
+                            ['wave','Wave','A width wave travels across the slits, so a bulge rolls through the field.'],
+                            ['slide','Slide','The whole layout scrolls sideways and wraps around the edge (spins, in radial).'],
+                            ['shuffle','Shuffle','Every beat or so two slits swap places, easing past each other.'],
+                            ['jitter','Jitter','Widths are re-rolled at random on each period and eased toward, sample-and-hold style.']]],
+    orbm: ['Orb', [['single','Single','One glass orb floating slowly around the frame.'],['grid','Grid','A fixed lattice of orbs tiling the whole viewport. No drift.'],['physics','Physics','Orbs bounce off the walls and each other, keep clear of the cursor, and can be grabbed and thrown.']]],
+    field: ['', [['shown','Field shown','The slits are visible behind and around the orbs.'],['hidden','Field hidden','The slits are not drawn; the orbs still refract and reflect them.']]],
+    sync: ['Sync', [['off','Free','Oscillator rates in Hz, light speed as a plain multiplier.'],['on','Tempo sync','Oscillator rates become beat divisions of the BPM, and runner, chase and wipe steps land on beat divisions.']]],
+  };
+  const DIVS = [['4 bars',16],['2 bars',8],['1 bar',4],['1/2',2],['1/4',1],['1/8',.5],['1/16',.25],['1/32',.125]];
+
+  const PRESETS = [
+    ['Reference', {}, 41.2],
+    ['Arches',    {orb:0, lifem_mode:'persist', arch:1, cols:10, widthVar:.6, subdiv:.2, litShare:.8, breath:.25, ambient:.15, edgeX:0, density:8, hMin:.05, hMax:.32, softY:1, speed:.09, bias:.8, coherence:1, wobble:.03, intensity:.85, flare:.08, maxLights:4, lightSpd:.4, afterglow:4, hot:0, glow:.3, glowSize:1.5, hue:.5, hueSpread:.45, sat:1.4, exposure:1, gmap:1, gmapScale:1.25, gmapFlow:.04, gmapHue:.6, gmapDark:.75, feedback:.4, fbDrift:-.1, bloom:.25, bloomThr:.55, bloomR:.06, chroma:.002, grain:.03, vignette:.45}, 12.5],
+    ['Glass',     {orb:1, turb:.25, turbScale:2, turbSpeed:.3, orbm_mode:'single', orbSize:.32, orbIor:.8, orbDisp:.6, orbRim:.7, orbDrift:.1, cols:5, widthVar:.5, subdiv:0, litShare:.8, breath:.2, density:8, hMin:.05, hMax:.5, softY:1, life:9, attack:.8, release:.9, speed:.03, bias:.1, coherence:.9, wobble:.05, intensity:.9, flare:.1, maxLights:3, lightSpd:.5, afterglow:4, hot:.3, glow:1.2, glowSize:3.5, sat:.8, exposure:1.3, chroma:.001, grain:.02, vignette:.55}, 12.5],
+    ['Neon rain', {orb:0, smear:.5, smearThr:.6, cols:18, widthVar:.9, litShare:.6, breath:1, density:18, hMin:.004, hMax:.05, softY:.05, life:2, attack:.05, release:.5, speed:.5, bias:-.9, coherence:.95, wobble:.02, intensity:1.6, flare:.25, maxLights:20, lightSpd:4, hot:.2, glow:.8, glowSize:2, hue:.42, sat:1.5, chroma:.004, grain:.05, vignette:.6, bloom:.8, bloomThr:.7}, 3.3],
+    ['Ember',     {orb:0, light_mode:'propagate', cols:11, widthVar:.85, litShare:.4, breath:.5, density:14, hMin:.02, hMax:.2, softY:.5, life:6, attack:.6, release:.3, speed:.05, bias:-.5, coherence:.6, wobble:.2, intensity:1.5, flare:.2, maxLights:4, lightSpd:.7, afterglow:2.5, propSpd:.8, hot:.8, glow:1.4, glowSize:4, hue:.55, sat:1.3, grain:.09, vignette:.7, occl:.6, shadow:.7}, 66.1],
+    ['Equalizer', {orb:0, extent_mode:'eq', cols:24, widthVar:.3, subdiv:0, eqMax:.9, eqRate:2, eqEase:.35, layout_mode:'packed', lifem_mode:'persist', density:30, hMin:.004, hMax:.05, softY:.2, speed:.15, coherence:1, light_mode:'wipe', maxLights:8, lightSpd:2, glow:.5, bloom:.6, bloomThr:.7, vignette:.4}, 21.2],
+    ['Conveyor',  {orb:0, layout_mode:'packed', lifem_mode:'persist', light_mode:'runner', cols:9, widthVar:.7, litShare:.6, breath:.4, density:30, hMin:.004, hMax:.12, softY:.15, speed:.12, bias:.3, coherence:1, wobble:0, intensity:1, maxLights:6, lightSpd:1, hot:.5, glow:.4, glowSize:2}, 28.9],
+    ['Lantern',   {orbm_mode:'grid', field_mode:'hidden', orbSize:.09, orbGap:.1, orbIor:.7, orbDisp:.5, orbRim:.6, lifem_mode:'persist', layout_mode:'stacked', light_mode:'wipe', cols:8, density:18, hMin:.01, hMax:.12, softY:.4, speed:.02, coherence:.8, wobble:.1, breath:.4, litShare:.55, intensity:.9, maxLights:3, lightSpd:.6, glow:.9, glowSize:3}, 55.5],
+  ];
+
+  const state = {}, defaults = {};
+  SPEC.forEach(([, ps]) => ps.forEach(([k,,,,, d]) => { state[k] = d; defaults[k] = d; }));
+  for (const m in MODES) { state[m + '_mode'] = MODES[m][1][0][0]; defaults[m + '_mode'] = MODES[m][1][0][0]; }
+  const RANGE = {}; SPEC.forEach(([, ps]) => ps.forEach(([k,, mn, mx]) => { RANGE[k] = [mn, mx]; }));
+  const SHAPES = ['sine', 'tri', 'square', 'saw', 's&h', 'drift'];
+  const lfo = {}; Object.keys(RANGE).forEach((k, i) => { lfo[k] = { on: false, rate: .1, div: 4, depth: .5, phase: i * 1.37, shape: 0, salt: i * 7.31 }; });
+  const h1 = x => { x = Math.sin(x * 12.9898) * 43758.5453; return x - Math.floor(x); };
+  const ease = t => t * t * (3 - 2 * t);
+  const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const beatHz = () => state.bpm / 60;
+  const lfoHz = l => state.sync_mode === 'on' ? beatHz() / DIVS[l.div][1] : l.rate;
+  function wave(l, t) {
+    const ph = t * lfoHz(l) + l.phase / 6.2832, f = ph - Math.floor(ph), c = Math.floor(ph);
+    switch (SHAPES[l.shape]) {
+      case 'sine': return Math.sin(ph * 6.2832); case 'tri': return 1 - 4 * Math.abs(f - .5);
+      case 'square': return f < .5 ? 1 : -1; case 'saw': return 1 - 2 * f;
+      case 's&h': return h1(c + l.salt) * 2 - 1; case 'drift': return lerp(h1(c + l.salt), h1(c + 1 + l.salt), ease(f)) * 2 - 1;
+    }
+  }
+  const P = {};   // effective parameters this frame
+  function tick(t) {
+    for (const k in RANGE) { const l = lfo[k], [mn, mx] = RANGE[k]; P[k] = l.on ? clamp(state[k] + wave(l, t) * l.depth * (mx - mn) * .5, mn, mx) : state[k]; }
+    for (const m in MODES) P[m] = state[m + '_mode'];
+    P.persist = P.lifem === 'persist'; P.H = P.orient === 'h'; P.R = P.orient === 'r'; P.C = P.orient === 'c'; P.eqRateQ = P.synced ? beatHz() / Math.pow(2, Math.round(Math.log2(beatHz() / P.eqRate))) : P.eqRate; P.smRate = P.synced ? beatHz() / Math.pow(2, Math.round(Math.log2(beatHz() / P.slitRate))) : P.slitRate; P.synced = P.sync === 'on';
+    P.hopHz = P.synced ? beatHz() * Math.pow(2, Math.round(Math.log2(P.lightSpd))) : P.lightSpd * 5;   // hops per second
+  }
+
+  // ═══════════════ helpers ═══════════════
+  let seed = 41.2, rng;
+  const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const rnd = (a, b) => a + (b - a) * rng();
+  const RAMP = [[.05,.13,.26],[.18,.5,.78],[.42,.8,.76],[.97,.92,.84],[.92,.55,.44],[.86,.36,.5],[.56,.56,.86]];
+  const pal = t => { t = ((t + P.hue) % 1 + 1) % 1 * RAMP.length; const i = Math.floor(t), f = t - i, a = RAMP[i], b = RAMP[(i + 1) % RAMP.length];
+    const c = [lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f)];
+    const l = c[0] * .3 + c[1] * .59 + c[2] * .11; return [lerp(l, c[0], P.sat), lerp(l, c[1], P.sat), lerp(l, c[2], P.sat)]; };
+
+  // image / webcam source, sampled at 128×128
+  const src = { data: null, W: 128, H: 128, cvs: document.createElement('canvas'), video: document.getElementById('cam'), live: false, lastGrab: 0 };
+  src.cvs.width = src.W; src.cvs.height = src.H; src.ctx = src.cvs.getContext('2d', { willReadFrequently: true });
+  const grab = el => { try { src.ctx.drawImage(el, 0, 0, src.W, src.H); src.data = src.ctx.getImageData(0, 0, src.W, src.H).data; imgDirty = true; } catch (e) {} };
+  const imgColor = (u, v) => { const d = src.data; const x = clamp(Math.floor(u * src.W), 0, src.W - 1), y = clamp(Math.floor((1 - v) * src.H), 0, src.H - 1), o = (y * src.W + x) * 4; return [d[o] / 255, d[o + 1] / 255, d[o + 2] / 255]; };
+  const stepColor = (hue, mx, my) => { let c = pal(hue);
+    if (P.imgMix > 0 && src.data) { const ic = imgColor(P.H ? my : mx, P.H ? mx : my); c = [lerp(c[0], ic[0] * 1.15, P.imgMix), lerp(c[1], ic[1] * 1.15, P.imgMix), lerp(c[2], ic[2] * 1.15, P.imgMix)]; } return c; };
+
+  const cursor = { x: -9, y: -9, sx: -9, sy: -9, active: 0, in: false, grab: null, vx: 0, vy: 0 };
+
+  // ═══════════════ scene model ═══════════════
+  class Step {
+    constructor(slit, initial, y) {
+      this.slit = slit; this.hF = rng() * (rng() < .25 ? rnd(1, 2.2) : 1);
+      this.y = y !== undefined ? y : initial ? rnd(-.1, 1.1) : (rng() < .5 ? rnd(-.1, 1.1) : (P.bias * slit.dir > 0 ? -.15 : 1.15));
+      this.lifeF = rnd(.5, 1.5); this.age = initial ? rng() * P.life * this.lifeF : 0;
+      this.attackF = rnd(.6, 1.4); this.releaseF = rnd(.6, 1.4);
+      this.own = (rng() - .5) * 2; this.velF = rnd(.4, 1.6);
+      this.wobF = rnd(.3, 1.4); this.wobP = rnd(0, 6.28);
+      this.hueA = slit.hueBase + rnd(-1, 1) * P.hueSpread; this.hueB = this.hueA + rnd(-.08, .08) * (1 + P.hueSpread * 4);
+      this.peak = rnd(.35, 1); this.flareRoll = rng(); this.prio = rng(); this.softF = rnd(.5, 1.5); this.z = rng();
+      this.lit = false; this.forceLight = false; this.t = 0; this.hitT = -1e9; this.hitAmp = 1; this.emitted = false; this.dead = false;
+    }
+    get h()       { return lerp(P.hMin, P.hMax, Math.min(this.hF, 1)) * Math.max(this.hF, 1); }
+    get wantsLight() { return this.forceLight || (this.flareRoll < P.flare && (!P.persist || this.pulse > .08)); }
+    get pulse()   { return .5 + .5 * Math.sin(this.t * P.lightSpd * 1.6 + this.wobP * 3); }
+    get life()    { return P.life * this.lifeF / (this.lit && P.light === 'flare' ? P.lightSpd : 1) + (this.lit ? P.afterglow * 3 : 0); }
+    get attack()  { return P.attack * this.life * this.attackF; }
+    get release() { return P.release * this.life * this.releaseF; }
+    get softY()   { return P.softY * this.softF; }
+    get vy()      { return P.speed * (lerp(this.own, this.slit.dir, P.coherence) + P.bias * .6) * this.velF; }
+    update(dt, t) {
+      this.t = t; let adt = dt;
+      const dx = this.slit.cx - cursor.x, dy = cursor.y - this.y, near = cursor.active > 0 ? Math.exp(-(dx * dx + dy * dy) / (P.curRadius * P.curRadius)) * cursor.active : 0;
+      if (P.cursor === 'freeze') adt *= 1 - Math.min(1, near * P.curPull);
+      if (!P.persist) { this.age += adt; if (this.age > this.life) { this.dead = true; return; } }
+      if (P.layout === 'packed') return;
+      let vy = this.vy + Math.sin(t * this.wobF * 2 + this.wobP) * P.wobble * .35;
+      if (near > 0) {
+        if (P.cursor === 'lamp') vy += dy * P.curPull * near * 2.5;
+        else if (P.cursor === 'repel') vy -= Math.sign(dy) * P.curPull * near * .06 / (Math.abs(dy) + .05);
+        else if (P.cursor === 'freeze') vy *= 1 - Math.min(1, near * P.curPull);
+        else if (P.cursor === 'ignite' && near > .35 && Math.abs(dx) < this.slit.w / 2 + .01) { if (!this.forceLight) this.hit(t, 1); this.forceLight = true; this.ignT = t; }
+      }
+      if (this.forceLight && this.ignT !== undefined && t - this.ignT > P.afterglow + .6) this.forceLight = false;
+      this.y += vy * dt;
+      if (P.C) { this.y = ((this.y % 1) + 1) % 1; }
+      else if (P.persist) { if (this.y < -.4) this.y += 1.8; else if (this.y > 1.4) this.y -= 1.8; }
+      else if (this.y < -.4 || this.y > 1.4) this.dead = true;
+    }
+    envelope() {
+      if (P.persist) return this.peak * (this.lit && P.light === 'flare' ? Math.pow(this.pulse, 2) : 1);
+      return sstep(0, this.attack, this.age) * sstep(0, this.release, this.life - this.age) * this.peak;
+    }
+    hit(t, amp) { this.hitT = t; this.hitAmp = amp; }
+  }
+  class Slit {
+    constructor(x, w, i) {
+      this.x0 = x; this.w0 = w; this.x = x; this.w = w; this.i = i;
+      this.dir = rng() < .5 ? -1 : 1; this.hueBase = rng(); this.phase = rnd(0, 100); this.mvF = rnd(.5, 1.5);
+      this.litv = 0; this.steps = []; this.scroll = 0; this.tx = x; this.tw = w; this.jw = w; this.jSlot = -1;
+      this.ext = { up: .5, dn: .5, tu: .5, td: .5, slot: -1, rF: rnd(.6, 1.5) };
+      this.run = { dir: rng() < .5 ? -1 : 1, speedF: rnd(.35, 1.5), acc: 0, prio: rng(), cur: null, flipT: rnd(4, 14) };
+      this.wipe = { y: -.3, dir: 1, prio: rng(), speedF: rnd(.6, 1.4), rest: 0 };
+      this.running = false;
+    }
+    get cx() { return this.x + this.w / 2; }
+    get speedQ() { return P.synced ? Math.pow(2, Math.round(Math.log2(this.run.speedF))) : this.run.speedF; }
+    update(dt, t) {
+      const n = .5 + .5 * Math.sin(t * .35 * P.breath + this.phase) * .7 + .3 * Math.sin(t * .9 * P.breath + this.phase * 1.7) * .5;
+      const target = sstep(1 - P.litShare - .15, 1 - P.litShare + .15, n);
+      this.litv = lerp(this.litv, target, 1 - Math.pow(.02, dt));
+      for (const s of this.steps) s.update(dt, t);
+      const want = Math.round(P.density * lerp(.8, 1.2, .5 + .5 * Math.sin(this.phase)));
+      if (P.layout === 'packed') this.updatePacked(dt, want);
+      else {
+        this.steps = this.steps.filter(s => !s.dead);
+        if (P.persist) { while (this.steps.length < want) this.steps.push(new Step(this, true)); if (this.steps.length > want) this.steps.length = want; }
+        else { const spawnP = clamp(dt * (want - this.steps.length) * 1.5, 0, 1);
+          if (this.steps.length < want && rng() < spawnP) this.steps.push(new Step(this, false));
+          while (this.steps.length < want * .4) this.steps.push(new Step(this, false)); }
+        if (P.layout === 'stacked') this.separate();
+      }
+      if (P.extent !== 'full') {
+        const e = this.ext, slot = Math.floor(t * P.eqRateQ * e.rF);
+        if (e.slot !== slot) { e.slot = slot; e.tu = P.eqMax * .5 * h1(slot * 2.3 + this.i * 5.1 + seed); e.td = P.extent === 'eqm' ? e.tu : P.eqMax * .5 * h1(slot * 4.7 + this.i * 3.3 + seed + 9); if (h1(slot + this.i * 11.3) < .25) { e.tu *= .15; e.td *= .15; } }
+        const k = 1 - Math.pow(.001 + P.eqEase * .3, dt * 4);
+        e.up = lerp(e.up, e.tu, k); e.dn = lerp(e.dn, e.td, k);
+      } else { this.ext.up = this.ext.dn = 1; }
+      if (P.light === 'runner' && this.running) this.advance(dt, t);
+      if (P.light === 'wipe' && this.running) this.sweep(dt, t);
+    }
+    sorted() { return this.steps.filter(s => !s.dead).sort((a, b) => a.y - b.y); }
+    advance(dt, t) {
+      const r = this.run; r.acc += dt * P.hopHz * this.speedQ;
+      if ((r.flipT -= dt) < 0) { r.flipT = rnd(4, 14); if (rng() < .5) r.dir = -r.dir; }
+      if (r.acc < 1) return;
+      const st = this.sorted(); if (!st.length) { r.acc = 0; return; }
+      let i = st.indexOf(r.cur); if (i < 0) i = Math.floor(rng() * st.length);
+      while (r.acc >= 1) { r.acc -= 1; i = (i + r.dir + st.length) % st.length; }
+      r.cur = st[i]; r.cur.hit(t, 1);
+    }
+    sweep(dt, t) {   // wipe: one pass end to end, then hand over to another slit
+      const w = this.wipe;
+      if (w.rest > 0) { w.rest -= dt; return; }
+      const y0 = w.y; w.y += w.dir * dt * P.hopHz * .12 * w.speedF;
+      for (const s of this.steps) if (!s.dead && (s.y - y0) * (s.y - w.y) <= 0) s.hit(t, 1);
+      if (w.y > 1.3 || w.y < -.3) { w.dir = -w.dir; w.prio = rng(); w.rest = .4; }
+    }
+    separate() { const st = this.sorted(); for (let p = 0; p < 2; p++) for (let i = 0; i + 1 < st.length; i++) { const a = st[i], b = st[i + 1], g = (b.y - b.h / 2) - (a.y + a.h / 2); if (g < 0) { a.y += g / 2; b.y -= g / 2; } } }
+    updatePacked(dt, want) {
+      this.steps = this.steps.map(s => { if (!s.dead) return s; const r = new Step(this, false); r.hF = s.hF; return r; });
+      const COVER = 1.7; let total = 0; for (const s of this.steps) total += s.h;
+      while (this.steps.length < want || total < COVER) { const s = new Step(this, false); this.steps.push(s); total += s.h; }
+      while (this.steps.length > want && total - this.steps[this.steps.length - 1].h > COVER) total -= this.steps.pop().h;
+      this.scroll += P.speed * (this.dir * P.coherence + P.bias * .6) * dt;
+      let cum = ((this.scroll % total) + total) % total;
+      for (const s of this.steps) { let y = cum + s.h / 2; if (y >= total) y -= total; s.y = y - (COVER - 1) / 2; cum += s.h; if (cum >= total) cum -= total; }
+    }
+  }
+  let slits = [], chasers = [];
+  function build() {
+    rng = mulberry(Math.floor(seed * 1000)); slits = [];
+    const ws = []; let sum = 0;
+    for (let i = 0; i < state.cols; i++) { const w = lerp(1 - state.widthVar, 1 + state.widthVar * 2.2, rng()); ws.push(w); sum += w; }
+    const place = (x0, w, depth) => {   // hierarchy: a slit may split into slivers, each a full slit of its own
+      if (depth < 2 && rng() < state.subdiv) { const k = 2 + Math.floor(rng() * 3), parts = []; let ps = 0;
+        for (let j = 0; j < k; j++) { const pw = rnd(.3, 1.8); parts.push(pw); ps += pw; }
+        let px = x0; parts.forEach(pw => { place(px, w * pw / ps, depth + 1); px += w * pw / ps; }); return; }
+      const s = new Slit(x0, w, slits.length); s.litv = rng() < P.litShare ? 1 : 0;
+      for (let k = 0; k < P.density; k++) s.steps.push(new Step(s, true)); slits.push(s);
+    };
+    let x = 0; ws.forEach(w => { place(x / sum, w / sum, 0); x += w; });
+    chasers = []; orbs.length = 0;
+  }
+  let shufT = 0, shufPair = null, slideOff = 0;
+  function moveSlits(t, dt) {   // slit motion, several styles; widths are renormalised so slits stay contiguous
+    const a = P.slitMove, r = P.smRate;
+    if (a <= 0) { for (const s of slits) { s.x = s.x0; s.w = s.w0; } slideOff = 0; return; }
+    const m = P.smove;
+    if (m === 'breathe' || m === 'wave' || m === 'jitter') {
+      if (m === 'jitter') { const slot = Math.floor(t * r); for (const s of slits) if (s.jSlot !== slot) { s.jSlot = slot; s.jw = s.w0 * lerp(1 - a * .8, 1 + a * 1.6, h1(slot * 3.1 + s.i * 7.7 + seed)); } }
+      let sum = 0;
+      for (const s of slits) {
+        if (m === 'breathe') s.w = s.w0 * (1 + a * .7 * Math.sin(t * r * 1.5 * s.mvF + s.phase));
+        else if (m === 'wave') s.w = s.w0 * (1 + a * .9 * Math.sin(t * r * 3 - (s.x0 + s.w0 / 2) * 8));
+        else s.w = lerp(s.w, s.jw, 1 - Math.pow(.05, dt * Math.max(r, .2) * 2));
+        sum += s.w; }
+      let x = 0; for (const s of slits) { s.w /= sum; s.x = x; x += s.w; }
+    } else if (m === 'slide') {
+      slideOff = (slideOff + dt * r * .12 * a) % 1;
+      for (const s of slits) { s.w = s.w0; s.x = (s.x0 + slideOff) % 1; }
+    } else if (m === 'shuffle') {
+      shufT += dt * r;
+      if (shufT >= 1 && slits.length > 1) { shufT = 0; const i = Math.floor(Math.random() * slits.length); let j = Math.floor(Math.random() * (slits.length - 1)); if (j >= i) j++;
+        const A = slits[i], B = slits[j]; [A.x0, B.x0] = [B.x0, A.x0]; [A.w0, B.w0] = [B.w0, A.w0]; }
+      const k = 1 - Math.pow(.02, dt * Math.max(r, .3) * 1.5 / a);
+      for (const s of slits) { s.x = lerp(s.x, s.x0, k); s.w = lerp(s.w, s.w0, k); }
+    }
+  }
+  function updateChase(dt, t) {   // lights hop sideways across slits
+    while (chasers.length < P.maxLights) chasers.push({ i: Math.floor(rng() * slits.length), y: rng(), dir: rng() < .5 ? -1 : 1, acc: rng(), sp: rnd(.5, 1.5), flip: rnd(3, 9) });
+    if (chasers.length > P.maxLights) chasers.length = P.maxLights;
+    for (const c of chasers) {
+      c.acc += dt * P.hopHz * (P.synced ? Math.pow(2, Math.round(Math.log2(c.sp))) : c.sp) * .6;
+      if ((c.flip -= dt) < 0) { c.flip = rnd(3, 9); c.dir = -c.dir; }
+      if (c.acc < 1) continue; c.acc -= 1;
+      c.i = (c.i + c.dir + slits.length) % slits.length;
+      const st = slits[c.i].sorted(); if (!st.length) continue;
+      let best = st[0], bd = 9; for (const s of st) { const d = Math.abs(s.y - c.y); if (d < bd) { bd = d; best = s; } }
+      best.hit(t, 1); c.y = best.y + rnd(-.03, .03);
+    }
+  }
+  function emit(st, t) {   // propagate: a flash at its peak ripples to neighbours, faintly into adjacent slits
+    const si = st.slit.i;
+    for (const sl of slits) { const dsl = Math.abs(sl.i - si); if (dsl > 1) continue;
+      for (const o of sl.steps) { if (o === st || o.dead) continue; const dist = Math.abs(o.y - st.y) + dsl * .18; if (dist > 1.2) continue;
+        const amp = Math.exp(-dist * 2.2) * (dsl ? .55 : 1); if (amp < .04) continue;
+        const at = t + dist / P.propSpd; if (o.hitT > t - .05 && o.hitAmp >= amp) continue; o.hitT = at; o.hitAmp = amp; } }
+  }
+  function burst() {
+    const sl = slits.find(s => (cursor.x >= s.x && cursor.x < s.x + s.w) || (cursor.x + 1 >= s.x && cursor.x + 1 < s.x + s.w)); if (!sl) return;
+    if (P.cursor === 'lamp') { for (let k = 0; k < 4; k++) { const s = new Step(sl, false, cursor.y + rnd(-.06, .06)); s.forceLight = true; s.peak = 1; s.hit(time, 1); sl.steps.push(s); } }
+    else if (P.cursor === 'repel') { if (P.layout !== 'packed') for (const s of sl.steps) s.y += Math.sign(s.y - cursor.y) * rnd(.05, .25) * Math.exp(-Math.abs(s.y - cursor.y) * 3); }
+    else if (P.cursor === 'freeze') { for (const s of sl.steps) { s.age = Math.min(s.age, s.life * .3); s.forceLight = false; } }
+    else if (P.cursor === 'ignite') { for (const s of sl.steps) { s.forceLight = true; s.ignT = time; s.hit(time, 1); } }
+  }
+
+  // ═══════════════ orbs ═══════════════
+  const orbs = []; const orb1 = { ph: 0 };
+  function updateOrbs(dt) {
+    const aspect = canvas.width / canvas.height;
+    if (P.orbm === 'single') { orb1.ph += dt * P.orbDrift; orbs.length = 1; orbs[0] = { x: .5 + .34 * Math.sin(orb1.ph * .61 + .4), y: .5 + .3 * Math.sin(orb1.ph * .43 + 2.1), r: P.orbSize }; return; }
+    if (P.orbm !== 'physics') return;
+    while (orbs.length < state.orbCount) orbs.push({ x: .1 + Math.random() * .8, y: .1 + Math.random() * .8, vx: (Math.random() - .5) * .3, vy: (Math.random() - .5) * .3, rf: .6 + Math.random() * .6, held: false });
+    if (orbs.length > state.orbCount) orbs.length = state.orbCount;
+    const k = .3 + P.orbDrift * 2;
+    for (const o of orbs) {
+      o.r = P.orbSize * o.rf;
+      if (o.held) { o.vx = cursor.vx; o.vy = cursor.vy; o.x = cursor.sx; o.y = cursor.sy; continue; }
+      let ax = 0, ay = 0;
+      for (const p of orbs) { if (p === o) continue; const dx = (o.x - p.x) * aspect, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1e-4, min = o.r + p.r;
+        if (d < min) { const f = (min - d) * 8; ax += dx / d * f / aspect; ay += dy / d * f; } }
+      if (cursor.active > 0) { const dx = (o.x - cursor.sx) * aspect, dy = o.y - cursor.sy, d = Math.hypot(dx, dy) || 1e-4; if (d < o.r + .12) { const f = (o.r + .12 - d) * 5 * cursor.active; ax += dx / d * f / aspect; ay += dy / d * f; } }
+      o.vx += ax * dt * k * 3; o.vy += ay * dt * k * 3; const damp = 1 - dt * .12; o.vx *= damp; o.vy *= damp;
+      const idle = Math.hypot(o.vx, o.vy); if (idle < .02 * k) { o.vx += (Math.random() - .5) * dt * .3 * k; o.vy += (Math.random() - .5) * dt * .3 * k; }
+      o.x += o.vx * dt; o.y += o.vy * dt;
+      const rx = o.r / aspect;
+      if (o.x < rx) { o.x = rx; o.vx = Math.abs(o.vx); } if (o.x > 1 - rx) { o.x = 1 - rx; o.vx = -Math.abs(o.vx); }
+      if (o.y < o.r) { o.y = o.r; o.vy = Math.abs(o.vy); } if (o.y > 1 - o.r) { o.y = 1 - o.r; o.vy = -Math.abs(o.vy); }
+    }
+  }
+
+  // ═══════════════ gl ═══════════════
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: false });
+  if (!gl) { document.getElementById('nogl').style.display = 'grid'; document.getElementById('panel').hidden = true; return; }
+  const sh = id => document.getElementById(id).textContent;
+  const mk = (vs, fs) => { const Pg = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); gl.attachShader(Pg, o); } gl.linkProgram(Pg); return Pg; };
+  const bandP = mk(sh('vs_band'), sh('fs_band')), fbP = mk(sh('vs_q'), sh('fs_fb')), postP = mk(sh('vs_q'), sh('fs_post')), copyP = mk(sh('vs_q'), sh('fs_copy'));
+  const U = (pr, nm) => gl.getUniformLocation(pr, nm);
+  const aPos = gl.getAttribLocation(bandP, 'aPos'), aUV = gl.getAttribLocation(bandP, 'aUV'), aColA = gl.getAttribLocation(bandP, 'aColA'), aColB = gl.getAttribLocation(bandP, 'aColB'), aP = gl.getAttribLocation(bandP, 'aP');
+  const STRIDE = 14, vbo = gl.createBuffer(); let verts = new Float32Array(STRIDE * 6 * 4096);
+  const quadBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const mkTex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  // float render targets remove 8-bit banding, which the gradient map would otherwise amplify
+  const extHF = gl.getExtension('OES_texture_half_float'), extHFL = gl.getExtension('OES_texture_half_float_linear'), extCB = gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('WEBGL_color_buffer_float');
+  let texType = gl.UNSIGNED_BYTE;
+  if (extHF && extHFL) { const t = gl.createTexture(), f = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, extHF.HALF_FLOAT_OES, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) texType = extHF.HALF_FLOAT_OES; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteTexture(t); gl.deleteFramebuffer(f); }
+  const tex = [mkTex(), mkTex(), mkTex()], fbo = [gl.createFramebuffer(), gl.createFramebuffer(), gl.createFramebuffer()]; let ping = 0;
+  const histTex = mkTex(), histFbo = gl.createFramebuffer(); let slotW = 0, slotH = 0, head = 0;   // 8×4 atlas of past frames
+  const imgTex = mkTex(); let imgDirty = false;
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.floor(innerWidth * dpr), h = Math.floor(innerHeight * dpr);
+    if (canvas.width === w && canvas.height === h) return; canvas.width = w; canvas.height = h;
+    for (let i = 0; i < 3; i++) { gl.bindTexture(gl.TEXTURE_2D, tex[i]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, texType, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[i]); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex[i], 0); }
+    slotW = Math.min(480, Math.floor(w / 4)); slotH = Math.floor(slotW * h / w);
+    gl.bindTexture(gl.TEXTURE_2D, histTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, slotW * 8, slotH * 4, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, histFbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, histTex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  addEventListener('resize', resize); resize();
+
+  let n = 0;
+  const RMAX = .78;   // radial: model y=1 maps to this radius (in frame heights)
+  function quad(x0, y0, x1, y1, ca, cb, alpha, sy, sx, kind) {   // model space (x across slits, y along them) → screen
+    const need = P.R || P.C ? 6 * 48 : 12;
+    if ((n + need) * STRIDE > verts.length) { const v2 = new Float32Array(verts.length * 2); v2.set(verts); verts = v2; }
+    const putRaw = (X, Y, u, v) => { const o = n * STRIDE;
+      verts[o] = X; verts[o+1] = Y; verts[o+2] = u; verts[o+3] = v; verts[o+4] = ca[0]; verts[o+5] = ca[1]; verts[o+6] = ca[2]; verts[o+7] = cb[0]; verts[o+8] = cb[1]; verts[o+9] = cb[2];
+      verts[o+10] = alpha; verts[o+11] = sy; verts[o+12] = sx; verts[o+13] = kind; n++; };
+    if (P.C) {   // ring: x → radius, y → angle (wraps); tessellated into arc segments
+      const aspect = canvas.width / canvas.height, r0 = Math.max(0, x0) * RMAX, r1 = Math.max(0, x1) * RMAX; if (r1 <= 0) return;
+      const segs = Math.max(2, Math.min(48, Math.ceil((y1 - y0) * 6.2832 * r1 * 40)));
+      const pt = (a, r) => [.5 + Math.cos(a) * r / aspect, .5 + Math.sin(a) * r];
+      for (let i = 0; i < segs; i++) {
+        const v0 = i / segs, v1 = (i + 1) / segs, a0 = (y0 + (y1 - y0) * v0) * 6.2832, a1 = (y0 + (y1 - y0) * v1) * 6.2832;
+        const A = pt(a0, r0), B = pt(a0, r1), C = pt(a1, r1), D = pt(a1, r0);
+        const V = (p, u, v) => putRaw(p[0] * 2 - 1, p[1] * 2 - 1, u, v);
+        V(A, 0, v0); V(B, 1, v0); V(C, 1, v1); V(A, 0, v0); V(C, 1, v1); V(D, 0, v1);
+      }
+      return;
+    }
+    if (P.R) {   // sector: x → angle, y → radius; tessellated into arc segments
+      const aspect = canvas.width / canvas.height, r0 = Math.max(0, y0) * RMAX, r1 = Math.max(0, y1) * RMAX; if (r1 <= 0) return;
+      const segs = Math.max(2, Math.min(24, Math.ceil((x1 - x0) * 6.2832 * r1 * 40)));
+      const pt = (a, r) => [.5 + Math.cos(a) * r / aspect, .5 + Math.sin(a) * r];
+      for (let i = 0; i < segs; i++) {
+        const u0 = i / segs, u1 = (i + 1) / segs, a0 = (x0 + (x1 - x0) * u0) * 6.2832, a1 = (x0 + (x1 - x0) * u1) * 6.2832;
+        const A = pt(a0, r0), B = pt(a1, r0), C = pt(a1, r1), D = pt(a0, r1);
+        const V = (p, u, v) => putRaw(p[0] * 2 - 1, p[1] * 2 - 1, u, v);
+        V(A, u0, 0); V(B, u1, 0); V(C, u1, 1); V(A, u0, 0); V(C, u1, 1); V(D, u0, 1);
+      }
+      return;
+    }
+    const put = (mx, my, u, v) => putRaw((P.H ? my : mx) * 2 - 1, (P.H ? mx : my) * 2 - 1, u, v);
+    const draw1 = (ox) => { put(x0 + ox, y0, 0, 0); put(x1 + ox, y0, 1, 0); put(x1 + ox, y1, 1, 1); put(x0 + ox, y0, 0, 0); put(x1 + ox, y1, 1, 1); put(x0 + ox, y1, 0, 1); };
+    draw1(0); if (x1 > 1) draw1(-1);   // wrap for sliding layouts
+  }
+  let stepCount = 0, lightCount = 0, turbT = 0, gmapPos = 0; const slitArr = new Float32Array(128); const rampFlat = new Float32Array(RAMP.flat());
+  const flareLike = () => P.light === 'flare' || P.light === 'propagate';
+  function allocateLights(t) {
+    if (flareLike()) {
+      const cand = []; for (const sl of slits) for (const st of sl.steps) { if (st.wantsLight) cand.push(st); else st.lit = false; }
+      cand.sort((a, b) => (b.lit - a.lit) || (a.prio - b.prio)); cand.forEach((st, i) => { st.lit = i < P.maxLights; });
+      if (P.light === 'propagate') for (const st of cand) { if (!st.lit) continue; const since = P.persist ? (st.pulse > .97 ? 0 : -1) : st.age - st.attack;
+        if (since >= 0 && !st.emitted) { st.emitted = true; emit(st, t); } if (since < 0) st.emitted = false; }
+    } else {
+      if (P.light === 'runner' || P.light === 'wipe') { const key = P.light === 'runner' ? s => s.run.prio : s => s.wipe.prio;
+        slits.slice().sort((a, b) => key(a) - key(b)).forEach((sl, i) => { sl.running = i < P.maxLights; }); }
+      for (const sl of slits) for (const st of sl.steps) st.lit = false;
+    }
+  }
+  function draw(t) {
+    n = 0; stepCount = 0; lightCount = 0;
+    allocateLights(t);
+    const r2 = P.curRadius * P.curRadius, occl = P.occl, hitWin = Math.max(6 / (P.hopHz * .8), P.afterglow * 4);
+    for (const sl of slits) {
+      const dxs = Math.max(0, Math.abs(cursor.x - sl.cx) - sl.w / 2), curSlit = Math.exp(-dxs * dxs / r2 * 4) * cursor.active * P.curLight;
+      const litMul = P.cursor === 'repel' ? lerp(P.ambient, 1, sl.litv) * (1 - Math.min(.9, curSlit)) : lerp(P.ambient, 1, Math.min(1, sl.litv + curSlit));
+      const steps = occl > 0 ? sl.steps.slice().sort((a, b) => a.z - b.z) : sl.steps;
+      for (const st of steps) {
+        const e = st.envelope(); if (e < .002) continue; stepCount++;
+        let I = e * P.intensity, lm = litMul, f = 0, g = 0, isLight = false;
+        const since = t - st.hitT;   // hit-based light: runner, chase, wipe, ripple, ignite
+        if (since >= 0 && since < hitWin) { const dec = P.hopHz * .8 * (P.light === 'runner' ? sl.speedQ : 1);
+          f = st.hitAmp * Math.exp(-since * dec); g = st.hitAmp * Math.exp(-since / Math.max(P.afterglow, .05)); isLight = f > .02 || g > .02; }
+        if (st.lit && flareLike()) {   // envelope-based light
+          let ff, gg; const ag = Math.max(P.afterglow, .05);
+          if (P.persist) { ff = Math.pow(st.pulse, 3); gg = Math.pow(st.pulse, .4); }
+          else { const s2 = st.age - st.attack; ff = s2 < 0 ? Math.pow(e / st.peak, 3) : Math.exp(-s2 * 5); gg = s2 < 0 ? ff : Math.exp(-s2 / ag); I = Math.max(e, st.peak * gg) * P.intensity; }
+          f = Math.max(f, ff); g = Math.max(g, gg); isLight = true;
+        }
+        if (isLight) lightCount++;
+        let ca = stepColor(st.hueA, sl.cx, st.y - st.h / 2), cb = stepColor(st.hueB, sl.cx, st.y + st.h / 2);
+        if (isLight) { const w = f * .8; ca = [lerp(ca[0],1,w), lerp(ca[1],1,w), lerp(ca[2],1,w)]; cb = [lerp(cb[0],1,w), lerp(cb[1],1,w), lerp(cb[2],1,w)]; I *= 1 + f * 1.6; lm = lerp(litMul, 1, Math.max(f, g)); }
+        I *= lm;
+        if (cursor.active > 0 && P.cursor === 'lamp') { const dy = st.y - cursor.y, dx = sl.cx - cursor.x; I *= 1 + Math.exp(-(dx * dx + dy * dy) / r2) * cursor.active * P.curLight * 1.5; }
+        let y0 = st.y - st.h / 2, y1 = st.y + st.h / 2;
+        if (P.extent !== 'full') { y0 = Math.max(y0, .5 - sl.ext.dn); y1 = Math.min(y1, .5 + sl.ext.up); if (y1 - y0 <= .0005) continue; }
+        if (occl > 0 && P.shadow > 0) quad(sl.x, y0 - st.h * .35 - .004, sl.x + sl.w, y1 - st.h * .35 + .004, ca, cb, P.shadow * occl * .8, Math.max(st.softY, .3), P.edgeX, 2);
+        let kind = 0;
+        if (P.shape === 'capsule') { const aspect = canvas.width / canvas.height, pw = P.H ? sl.w : sl.w * aspect, ph = P.H ? (y1 - y0) * aspect : (y1 - y0); kind = Math.atan(pw / Math.max(ph, 1e-4)) / 1.5707 * .49; }
+        quad(sl.x, y0, sl.x + sl.w, y1, ca, cb, I, st.softY, P.edgeX, kind);
+        if (P.glow > 0 && lm > P.ambient + .05) { const gh = st.h * P.glowSize + .02, gw = sl.w * .12; let g0 = st.y - gh / 2, g1 = st.y + gh / 2;
+          if (P.extent !== 'full') { g0 = Math.max(g0, .5 - sl.ext.dn - .01); g1 = Math.min(g1, .5 + sl.ext.up + .01); }
+          if (g1 > g0) quad(sl.x - gw, g0, sl.x + sl.w + gw, g1, ca, cb, I * P.glow * .35 * (lm - P.ambient), 1, 1, 1); }
+      }
+    }
+    // pass 1: bands → tex0
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[0]); gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(bandP); gl.uniform1f(U(bandP, 'uOccl'), occl); gl.uniform1f(U(bandP, 'uCapR'), P.capR); gl.uniform1f(U(bandP, 'uCapBlur'), P.capBlur);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, verts.subarray(0, n * STRIDE), gl.DYNAMIC_DRAW);
+    const B = STRIDE * 4; for (const [loc, size, off] of [[aPos,2,0],[aUV,2,8],[aColA,3,16],[aColB,3,28],[aP,4,40]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, B, off); }
+    gl.drawArrays(gl.TRIANGLES, 0, n);
+    gl.disable(gl.BLEND); for (const loc of [aUV, aColA, aColB, aP]) gl.disableVertexAttribArray(loc);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    // pass 2: feedback → ping-pong
+    const cur = 1 + ping, prev = 1 + (ping ^ 1); ping ^= 1;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[cur]); gl.useProgram(fbP);
+    let lp = gl.getAttribLocation(fbP, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[0]); gl.uniform1i(U(fbP, 'uNew'), 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex[prev]); gl.uniform1i(U(fbP, 'uPrev'), 1);
+    gl.uniform1f(U(fbP, 'uFb'), P.feedback); gl.uniform2f(U(fbP, 'uShift'), P.R || P.C ? 0 : P.H ? P.fbDrift * .004 : 0, P.R || P.C ? 0 : P.H ? 0 : P.fbDrift * .004);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // pass 2b: downscale this frame into the history atlas (only when time warp is in use)
+    if (P.timeWarp > 0) {
+      head = (head + 1) % 32; gl.bindFramebuffer(gl.FRAMEBUFFER, histFbo); gl.useProgram(copyP);
+      lp = gl.getAttribLocation(copyP, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+      gl.viewport((head % 8) * slotW, Math.floor(head / 8) * slotH, slotW, slotH);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[cur]); gl.uniform1i(U(copyP, 'uSrc'), 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    if (imgDirty && src.data) { imgDirty = false; gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, imgTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, src.W, src.H, 0, gl.RGBA, gl.UNSIGNED_BYTE, src.data); }
+    // pass 3: post → screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(postP);
+    lp = gl.getAttribLocation(postP, 'p'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[cur]); gl.uniform1i(U(postP, 'uTex'), 0);
+    const u1 = (k, v) => gl.uniform1f(U(postP, k), v);
+    gl.uniform2f(U(postP, 'uRes'), canvas.width, canvas.height); u1('uTime', t); u1('uChroma', P.chroma); gl.uniform2f(U(postP, 'uChromaDir'), P.H ? 1 : 0, P.H ? 0 : 1);
+    u1('uGrain', P.grain); u1('uVignette', P.vignette); u1('uExposure', P.exposure); u1('uHot', P.hot);
+    u1('uOrb', P.orb); u1('uOrbIor', P.orbIor); u1('uOrbDisp', P.orbDisp); u1('uOrbRim', P.orbRim); u1('uOrbGrid', P.orbm === 'grid' ? 1 : 0); u1('uOrbGap', P.orbGap); u1('uOrbR', P.orbSize); u1('uHide', P.field === 'hidden' ? 1 : 0);
+    const arr = new Float32Array(64); orbs.slice(0, 16).forEach((o, i) => { arr[i*4] = o.x; arr[i*4+1] = o.y; arr[i*4+2] = o.r; arr[i*4+3] = 1; });
+    gl.uniform4fv(U(postP, 'uOrbs'), arr); u1('uNumOrbs', Math.min(orbs.length, 16));
+    u1('uPrism', P.prism); const ang = P.prismAng * Math.PI / 180; gl.uniform2f(U(postP, 'uPrismDir'), Math.cos(ang), Math.sin(ang));
+    u1('uBloom', P.bloom); u1('uBloomThr', P.bloomThr); u1('uBloomR', P.bloomR);
+    u1('uGmap', P.gmap); u1('uGmapScale', P.gmapScale); u1('uGmapPos', gmapPos + P.gmapOff); u1('uGmapDark', P.gmapDark); u1('uGmapHue', P.gmapHue); u1('uHue', P.hue); u1('uSat', P.sat); gl.uniform3fv(U(postP, 'uRamp'), rampFlat);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, histTex); gl.uniform1i(U(postP, 'uHist'), 2);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, imgTex); gl.uniform1i(U(postP, 'uImg'), 3);
+    u1('uBarrel', P.barrel); u1('uTurb', P.turb); u1('uTurbScale', P.turbScale); u1('uTurbT', turbT); u1('uKal', P.kaleido); u1('uKRot', P.kRot * Math.PI / 180);
+    u1('uTile', P.tile); u1('uTileRot', P.tileRot * Math.PI / 180); u1('uTW', P.timeWarp); u1('uHead', head); u1('uSmear', P.smear); u1('uSmearThr', P.smearThr);
+    u1('uImgDisp', src.data ? P.imgDisp : 0); u1('uArch', P.arch); u1('uNSlits', Math.min(slits.length, 64)); slits.slice(0, 64).forEach((sl, i) => { slitArr[i*2] = sl.x; slitArr[i*2+1] = sl.w; }); gl.uniform2fv(U(postP, 'uSlits'), slitArr); u1('uOrientId', P.C ? 3 : P.R ? 2 : P.H ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ═══════════════ scenes: snapshot, morph, loop ═══════════════
+  const scenes = []; let morphing = null, loopOn = false, loopIdx = -1, loopT = 0, curScene = -1;
+  const snapshot = () => ({ state: JSON.parse(JSON.stringify(state)), lfo: JSON.parse(JSON.stringify(lfo)), seed });
+  const applySnap = s => { Object.assign(state, s.state); for (const k in s.lfo) Object.assign(lfo[k], s.lfo[k]); seed = s.seed; };
+  function morphTo(idx) {
+    const target = scenes[idx]; if (!target) return; curScene = idx; unpreset();
+    if (state.morph <= 0) { applySnap(target); build(); sync(); return; }
+    morphing = { from: snapshot(), to: target, t: 0, dur: state.morph, mid: false }; renderScenes();
+  }
+  function updateMorph(dt) {
+    if (!morphing) return; const m = morphing; m.t += dt; const u = ease(clamp(m.t / m.dur, 0, 1));
+    for (const k in RANGE) { if (REBUILD.has(k) || k === 'orbCount') continue; state[k] = lerp(m.from.state[k], m.to.state[k], u); }
+    for (const k in lfo) { lfo[k].rate = lerp(m.from.lfo[k].rate, m.to.lfo[k].rate, u); lfo[k].depth = lerp(m.from.lfo[k].depth, m.to.lfo[k].depth, u); }
+    if (u >= .5 && !m.mid) { m.mid = true;
+      for (const mk in MODES) state[mk + '_mode'] = m.to.state[mk + '_mode'];
+      for (const k of REBUILD) state[k] = m.to.state[k]; state.orbCount = m.to.state.orbCount;
+      for (const k in lfo) { lfo[k].on = m.to.lfo[k].on; lfo[k].shape = m.to.lfo[k].shape; lfo[k].div = m.to.lfo[k].div; }
+      seed = m.to.seed; build(); }
+    if (m.t >= m.dur) { applySnap(m.to); morphing = null; sync(); }
+  }
+  function updateLoop(dt) {
+    if (!loopOn || scenes.length < 2 || morphing) return;
+    loopT += dt; if (loopT >= state.hold) { loopT = 0; loopIdx = (loopIdx + 1) % scenes.length; morphTo(loopIdx); }
+  }
+
+  // ═══════════════ recording ═══════════════
+  let recorder = null, recTimer = null; const recBtn = document.getElementById('record');
+  function record() {
+    if (recorder) { recorder.stop(); return; }
+    if (!('MediaRecorder' in window) || !canvas.captureStream) { recBtn.textContent = 'No recorder'; return; }
+    const secs = P.synced ? state.recLen * 4 * 60 / state.bpm : state.recLen;
+    const stream = canvas.captureStream(60), chunks = [];
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 12e6 } : undefined);
+    recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+    recorder.onstop = () => { clearInterval(recTimer); recorder = null; recBtn.setAttribute('aria-pressed', 'false'); recBtn.textContent = 'Record';
+      const blob = new Blob(chunks, { type: 'video/webm' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `slitfield-loop-${Math.round(seed * 1000)}.webm`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+    recorder.start(200); recBtn.setAttribute('aria-pressed', 'true');
+    const t0 = performance.now(); recTimer = setInterval(() => { const left = secs - (performance.now() - t0) / 1000; recBtn.textContent = `● ${Math.max(0, left).toFixed(1)}s`; if (left <= 0 && recorder) recorder.stop(); }, 100);
+  }
+  recBtn.onclick = record;
+
+  // ═══════════════ ui ═══════════════
+  const root = document.getElementById('controls'), inputs = {}, live = [], modeBtns = {}, presetBtns = [];
+  const sync = () => { for (const k in inputs) inputs[k].sync(); for (const m in modeBtns) modeBtns[m].forEach(b => b.setAttribute('aria-pressed', b.dataset.l === state[m + '_mode'])); renderScenes(); };
+  const showTip = tip => { const tp = document.getElementById('modeTip'); tp.textContent = tip; tp.classList.add('open'); };
+  const unpreset = () => presetBtns.forEach(b => b.setAttribute('aria-pressed', 'false'));
+  const section = (title, html) => { const g = document.createElement('section'); g.className = 'group'; g.innerHTML = (title ? `<h2>${title}</h2>` : '') + html; root.appendChild(g); return g; };
+
+  const pg = section('Presets', '<div class="grid"></div>');
+  const applyPreset = i => { const [, vals, sd] = PRESETS[i]; Object.assign(state, defaults, vals); seed = sd;
+    for (const k in lfo) lfo[k].on = false; morphing = null; tick(0); build(); presetBtns.forEach((b, j) => b.setAttribute('aria-pressed', j === i)); sync(); };
+  PRESETS.forEach(([name], i) => { const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', 'false'); b.onclick = () => applyPreset(i); pg.querySelector('.grid').appendChild(b); presetBtns.push(b); });
+
+  section('Scenes', '<p class="hint">Snapshot the current look; click a scene to morph to it, shift-click to delete. Loop cycles through them.</p><div class="grid c3"><button id="snap">Snapshot</button><button id="loop" aria-pressed="false">Loop</button><button id="clearScenes">Clear</button></div><div class="scenes" id="sceneList"></div>');
+  const renderScenes = () => { const l = document.getElementById('sceneList'); l.innerHTML = ''; scenes.forEach((s, i) => { const b = document.createElement('button'); b.textContent = i + 1; b.title = `Scene ${i + 1} — click to morph, shift-click to delete`; if (i === curScene) b.classList.add('cur');
+    b.onclick = e => { if (e.shiftKey) { scenes.splice(i, 1); if (curScene >= scenes.length) curScene = -1; renderScenes(); } else morphTo(i); }; l.appendChild(b); }); };
+  document.getElementById('snap').onclick = () => { scenes.push(snapshot()); curScene = scenes.length - 1; renderScenes(); };
+  document.getElementById('loop').onclick = e => { loopOn = !loopOn; e.currentTarget.setAttribute('aria-pressed', loopOn); loopT = 0; loopIdx = Math.max(curScene, 0); };
+  document.getElementById('clearScenes').onclick = () => { scenes.length = 0; curScene = -1; loopOn = false; document.getElementById('loop').setAttribute('aria-pressed', 'false'); renderScenes(); };
+
+  const mg = section('Modes', '');
+  for (const m in MODES) { const [title, opts] = MODES[m]; if (title) { const h = document.createElement('h2'); h.textContent = title; mg.appendChild(h); }
+    const grid = document.createElement('div'); grid.className = 'grid' + (opts.length === 3 ? ' c3' : opts.length === 4 ? ' c4' : opts.length === 5 ? ' c5' : '');
+    modeBtns[m] = opts.map(([l, name, tip]) => { const b = document.createElement('button'); b.textContent = name; b.dataset.l = l; b.title = tip;
+      b.onclick = () => { state[m + '_mode'] = l; unpreset(); if (m === 'orbm') orbs.length = 0; sync(); showTip(tip); }; grid.appendChild(b); return b; });
+    mg.appendChild(grid); }
+  const srcH = document.createElement('h2'); srcH.textContent = 'Image source'; mg.appendChild(srcH);
+  const srcRow = document.createElement('div'); srcRow.className = 'grid'; srcRow.innerHTML = '<button id="loadImg">Load image…</button><button id="webcam" aria-pressed="false">Webcam</button>'; mg.appendChild(srcRow);
+  const tipRow = document.createElement('div'); tipRow.className = 'row'; tipRow.innerHTML = '<div class="tip" id="modeTip"></div>'; mg.appendChild(tipRow);
+  const fileIn = document.getElementById('imgfile');
+  document.getElementById('loadImg').onclick = () => fileIn.click();
+  fileIn.onchange = () => { const f = fileIn.files[0]; if (!f) return; const im = new Image(); im.onload = () => { grab(im); src.live = false; if (state.imgMix === 0) { state.imgMix = 1; sync(); } URL.revokeObjectURL(im.src); }; im.src = URL.createObjectURL(f); };
+  document.getElementById('webcam').onclick = async e => { const b = e.currentTarget;
+    if (src.live) { src.video.srcObject.getTracks().forEach(t => t.stop()); src.live = false; b.setAttribute('aria-pressed', 'false'); return; }
+    try { src.video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 } }); await src.video.play(); src.live = true; b.setAttribute('aria-pressed', 'true'); if (state.imgMix === 0) { state.imgMix = 1; sync(); } }
+    catch (err) { b.textContent = 'Webcam blocked'; } };
+
+  SPEC.forEach(([name, ps]) => {
+    const g = section(name, '');
+    ps.forEach(([k, label, min, max, step, , tip]) => {
+      const row = document.createElement('div'); row.className = 'row'; const id = 'c_' + k, noL = NO_LFO.has(k);
+      row.innerHTML = `<div class="head"><button class="lbl" type="button" aria-expanded="false" aria-controls="${id}_tip">${label}</button>${noL ? '' : `<button class="lfo" type="button" aria-pressed="false" title="Oscillate ${label}">~</button>`}<span class="val" id="${id}_v"></span></div>
+        <input id="${id}" type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}"><div class="tip" id="${id}_tip">${tip}</div>
+        ${noL ? '' : `<div class="lfoctl"><div class="shape"><button type="button" class="shp" title="Oscillator shape">sine</button></div>
+          <div><label><span class="rl">Rate</span><span class="rv"></span></label><input class="rate" type="range" min=".01" max="3" step=".01" aria-label="${label} oscillator rate"></div>
+          <div><label><span>Depth</span><span class="dv"></span></label><input class="depth" type="range" min="0" max="1" step=".01" aria-label="${label} oscillator depth"></div></div>`}`;
+      g.appendChild(row);
+      const inp = row.querySelector('input[type=range]'), val = row.querySelector('.val'), dec = Math.max(0, -Math.floor(Math.log10(step)));
+      const lbl = row.querySelector('.lbl'), tipEl = row.querySelector('.tip');
+      lbl.onclick = () => { const o = tipEl.classList.toggle('open'); lbl.setAttribute('aria-expanded', o); };
+      const showBase = () => { val.textContent = Number(state[k]).toFixed(dec); val.classList.remove('live'); };
+      inp.addEventListener('input', () => { state[k] = +inp.value; showBase(); unpreset(); if (REBUILD.has(k)) build(); });
+      const rec = { inp, sync: () => { inp.value = state[k]; showBase(); } };
+      if (!noL) {
+        const lb = row.querySelector('.lfo'), ctl = row.querySelector('.lfoctl'), rate = ctl.querySelector('.rate'), depth = ctl.querySelector('.depth'), rv = ctl.querySelector('.rv'), dv = ctl.querySelector('.dv'), rl = ctl.querySelector('.rl'), shp = ctl.querySelector('.shp');
+        const showL = () => { const L = lfo[k], S = state.sync_mode === 'on'; shp.textContent = SHAPES[L.shape]; rl.textContent = S ? 'Division' : 'Rate';
+          if (S) { rate.min = 0; rate.max = DIVS.length - 1; rate.step = 1; rate.value = L.div; rv.textContent = DIVS[L.div][0]; } else { rate.min = .01; rate.max = 3; rate.step = .01; rate.value = L.rate; rv.textContent = L.rate.toFixed(2) + ' Hz'; }
+          dv.textContent = Math.round(L.depth * 100) + '%'; depth.value = L.depth; lb.setAttribute('aria-pressed', L.on); ctl.classList.toggle('open', L.on); };
+        shp.onclick = () => { lfo[k].shape = (lfo[k].shape + 1) % SHAPES.length; showL(); };
+        lb.onclick = () => { lfo[k].on = !lfo[k].on; showL(); if (!lfo[k].on) showBase(); unpreset(); };
+        rate.addEventListener('input', () => { if (state.sync_mode === 'on') lfo[k].div = +rate.value; else lfo[k].rate = +rate.value; showL(); });
+        depth.addEventListener('input', () => { lfo[k].depth = +depth.value; showL(); });
+        live.push(() => { if (lfo[k].on) { val.textContent = P[k].toFixed(dec); val.classList.add('live'); } });
+        rec.sync = () => { inp.value = state[k]; showBase(); showL(); };
+      }
+      inputs[k] = rec;
+    });
+  });
+
+  const pauseBtn = document.getElementById('pause'); let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const setPaused = v => { paused = v; pauseBtn.setAttribute('aria-pressed', v); pauseBtn.textContent = v ? 'Play' : 'Pause'; };
+  const shuffle = () => { seed = Math.random() * 100; build(); };
+  document.getElementById('shuffle').onclick = shuffle; pauseBtn.onclick = () => setPaused(!paused);
+  document.getElementById('save').onclick = () => { draw(time); canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `slitfield-${Math.round(seed * 1000)}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }); };
+  const panel = document.getElementById('panel'), peek = document.getElementById('peek');
+  const togglePanel = () => { const h = panel.classList.toggle('hidden'); peek.classList.toggle('show', h); };
+  document.getElementById('show').onclick = togglePanel;
+  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.key === ' ') return;
+    if (e.key === 'h' || e.key === 'H') togglePanel(); else if (e.key === ' ') { e.preventDefault(); setPaused(!paused); }
+    else if (e.key === 'r' || e.key === 'R') shuffle(); else if (/^[1-9]$/.test(e.key) && PRESETS[e.key - 1]) applyPreset(e.key - 1); });
+  const stat = document.getElementById('stat');
+
+  // cursor: screen coords for orbs; model coords for slits (swapped when horizontal)
+  const setCursor = (cx, cy) => { const nsx = cx / innerWidth, nsy = 1 - cy / innerHeight; cursor.vx = cursor.vx * .5 + (nsx - cursor.sx) * 20; cursor.vy = cursor.vy * .5 + (nsy - cursor.sy) * 20;
+    cursor.sx = nsx; cursor.sy = nsy;
+    if (P.R || P.C) { const aspect = canvas.width / canvas.height, dx = (nsx - .5) * aspect, dy = nsy - .5, ang = ((Math.atan2(dy, dx) / 6.2832) % 1 + 1) % 1, rad = Math.hypot(dx, dy) / RMAX;
+      if (P.R) { cursor.x = ang; cursor.y = rad; } else { cursor.x = rad; cursor.y = ang; } }
+    else { cursor.x = P.H ? nsy : nsx; cursor.y = P.H ? nsx : nsy; } };
+  canvas.addEventListener('pointermove', e => setCursor(e.clientX, e.clientY));
+  canvas.addEventListener('pointerenter', e => { cursor.sx = e.clientX / innerWidth; cursor.sy = 1 - e.clientY / innerHeight; setCursor(e.clientX, e.clientY); cursor.in = true; });
+  canvas.addEventListener('pointerleave', () => { cursor.in = false; if (cursor.grab) { cursor.grab.held = false; cursor.grab = null; } });
+  canvas.addEventListener('pointerdown', e => { setCursor(e.clientX, e.clientY); cursor.in = true;
+    if (P.orbm === 'physics' && P.orb > 0) { const aspect = canvas.width / canvas.height; const o = orbs.find(o => Math.hypot((o.x - cursor.sx) * aspect, o.y - cursor.sy) < o.r); if (o) { o.held = true; cursor.grab = o; return; } }
+    burst(); });
+  canvas.addEventListener('pointerup', () => { if (cursor.grab) { cursor.grab.held = false; cursor.grab = null; } if (matchMedia('(hover: none)').matches) cursor.in = false; });
+
+  // ═══════════════ loop ═══════════════
+  applyPreset(0); setPaused(paused);
+  let time = 0, last = performance.now(), statT = 0;
+  function frame(now) {
+    const dt = clamp((now - last) / 1000, 0, .1); last = now;
+    if (!paused) {
+      time += dt; updateMorph(dt); updateLoop(dt); tick(time); turbT += dt * P.turbSpeed; gmapPos = (gmapPos + dt * P.gmapFlow * .25) % 1;
+      cursor.active = lerp(cursor.active, cursor.in ? 1 : 0, 1 - Math.pow(.01, dt)); cursor.vx *= 1 - dt * 3; cursor.vy *= 1 - dt * 3;
+      if (src.live && now - src.lastGrab > 66) { src.lastGrab = now; grab(src.video); }
+      moveSlits(time, dt); for (const sl of slits) sl.update(dt, time); if (P.light === 'chase') updateChase(dt, time);
+      updateOrbs(dt);
+    }
+    draw(time);
+    if ((statT += dt) > .12) { statT = 0; stat.textContent = `${stepCount} steps · ${lightCount} lights${morphing ? ' · morphing' : loopOn ? ' · loop' : ''}`; live.forEach(f => f()); if (morphing) sync(); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

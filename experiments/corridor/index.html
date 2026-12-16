@@ -1,0 +1,2163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Corridor</title>
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #c{position:fixed;inset:0;display:block;width:100%;height:100%}
+  body.invert{background:#fff}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="../../kit/confluence.js"></script>
+<script>
+(function(){
+'use strict';
+if (typeof THREE === 'undefined') {
+  document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;inset:0;display:grid;place-items:center;color:#ccc;font:14px system-ui,sans-serif">Couldn\u2019t load the 3D library. Reload to try again.</p>');
+  return;
+}
+const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
+const lerp  = (a,b,t)=> a+(b-a)*t;
+const rnd   = (a,b)=> a+Math.random()*(b-a);
+
+/* ================= parameters ================= */
+const DEFAULTS = {
+  // motion
+  speed:12, audioSpeed:0, beatSurge:0, sway:0, roll:0, eye:0,
+  // hallway
+  width:15, height:11, blockLen:16, lenVar:0.45, bands:3,
+  step:2.1, thickness:9, splitChance:0.4, gap:0,
+  stepChance:0.55, openings:0, balance:0, organic:1, merge:0.45,
+  bandsVar:1, heightVar:0.45, minH:1.4, seamDrift:3, recut:0.15, scatter:0.45,
+  links:1, linkDensity:0.35, linkRate:2.2, linkAmt:0.25, linkHold:0.12,
+  linkBase:0.03, linkPair:3, lkBeat:0, linkSkew:14,
+  bend:0, rise:0, bendPeriod:140, twist:0, flare:0, flarePeriod:90, follow:1,
+  wallL:1, wallR:1, wallF:1, wallC:1,
+  // block movement
+  moveMode:1, moveAmp:0.8, moveSpeed:0.5, moveSet:0.3,
+  moveAtk:0.25, moveDec:0.35, moveStag:0.55, moveBias:0,
+  // edges
+  edge:0.34, edgeAudio:0.36, shimmer:0.15, flash:0.16,
+  edgeHue:0.58, edgeSat:0, edgeFall:1,
+  pulse:0.5, pulseW:26,
+  eFrame:1, eDepth:1, eBack:1,
+  // face flashes
+  flRate:1.6, flAmt:0.1, flHold:0.16, flBright:0.9, flBeat:0,
+  flMode:0, flWhere:0, flWidth:16,
+  flCol1:'#ffffff', flCol2:'#ffb066', flMix:0.25, flCells:0,
+  colL:'#ffffff', colR:'#ffffff', colF:'#ffffff', colC:'#ffffff', wallMix:0, palette:0,
+  sheen:0, gloss:0, sheenTint:1, corner:0.35,
+  flEdges:0, flColE:'#4de1ff', flEdgeBright:1,
+  dotMode:3, dotSpeedVar:0.5, dotCol:'#ffffff',
+  neon:1, neonWhere:0, neonDrop:2.2, neonSpread:0, neonWidth:0.35, neonBright:0.85,
+  neonCol:'#ff3b6b', neonAudio:0.5,
+  dots:1, dotDensity:0.25, dotSpeed:0.35, dotSize:2.2, dotBright:0.9, dotBounce:1,
+  eStyle:0, eDash:1.6, verts:0, vxSize:2.4, vxBright:0.9, glowDepth:0, dotFade:0.35,
+  // subdivision grid
+  wire:1, wireCell:3, wireAmt:0.28,
+  // feedback
+  feedback:0, fbZoom:1.02, fbRot:0,
+  // lens
+  fov:72, fovPulse:0, fog:0.0115, trailLen:0.5, trails:1, invert:0,
+  glow:0.75, glowThresh:0.28, glowRadius:2.2,
+  halation:0.5, halHue:0.03, chroma:0.5, chromaMotion:1,
+  streak:0, streakLen:2.5, streakAngle:0, streakCol:'#6ba8ff',
+  star:0, starLen:2.5, starArms:1, starAngle:0,
+  ghosts:0, ghostCount:3, ghostSpread:0.5, veil:0,
+  distort:0.12, vignette:0.35,
+  // audio
+  sens:1, threshold:1.32, smooth:0.78, volume:0.5, bpm:122,
+  paused:0
+};
+const P = Object.assign({}, DEFAULTS);
+
+const PRESETS = {
+  'Cathedral':{width:34,height:26,blockLen:24,bands:2,step:3.4,thickness:16,fog:0.008,
+               speed:14,fov:80,trailLen:0.6,eye:-0.4,glow:0.9,halation:0.7,moveAmp:0},
+  'Duct':     {width:8,height:7,blockLen:9,bands:4,step:1.1,thickness:5,fog:0.022,
+               speed:28,fov:92,lenVar:0.6,splitChance:0.6,distort:0.22,moveAmp:0.6,moveMode:3},
+  'Rush':     {speed:46,audioSpeed:74,beatSurge:34,trailLen:0.18,fov:94,fovPulse:26,
+               blockLen:11,sway:2.6,roll:0.3,edge:0.22,edgeAudio:0.6,chroma:1.1,
+               chromaMotion:1.6,glow:1.1,flRate:5,flAmt:0.2},
+  'Organ':    {moveMode:2,moveAmp:2.6,moveSpeed:1.1,width:18,height:13,bands:5,
+               blockLen:9,step:1.4,thickness:11,speed:16,glow:0.9,flAmt:0.16,flBeat:1},
+  'Ledge':    {wallC:0,height:16,width:22,eye:-0.55,step:4,blockLen:20,fog:0.01,speed:24},
+  'Serpent':  {bend:9,rise:3,bendPeriod:150,width:17,height:12,blockLen:12,
+               speed:26,fog:0.013,step:1.6,glow:0.9},
+  'Helix':    {twist:52,width:16,height:16,bands:4,blockLen:9,step:1.2,thickness:8,
+               speed:22,follow:0.35,glow:0.9,wireAmt:0.35},
+  'Lungs':    {flare:0.32,flarePeriod:70,width:18,height:13,blockLen:8,bands:3,
+               openings:0.15,speed:24,halation:0.8},
+  'Vortex':   {feedback:0.62,fbZoom:1.035,fbRot:0.004,trailLen:0.15,glow:1.1,halation:0.9,
+               chroma:1.2,distort:0.28,speed:30,flAmt:0.18,flMode:2,wireAmt:0.4}
+};
+
+/* ready-made wall palettes: left, right, floor, ceiling */
+const PALETTES = [
+  null,                                                    // Custom
+  {colL:'#ff71ce', colR:'#01cdfe', colF:'#b967ff', colC:'#05ffa1'},  // Vapour
+  {colL:'#ff4d9d', colR:'#21e6ff', colF:'#7a3cff', colC:'#ffb03a'},  // Miami
+  {colL:'#ff2d2d', colR:'#39ff5b', colF:'#2f6bff', colC:'#ffe23a'},  // Arcade
+  {colL:'#33ff66', colR:'#1f8f4a', colF:'#0d3b1e', colC:'#9dffb8'},  // Phosphor
+  {colL:'#ff6b35', colR:'#ffd166', colF:'#7a2e5e', colC:'#ef476f'}   // Sunset
+];
+
+/* ================= renderer ================= */
+const canvas   = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+const DPR = Math.min(window.devicePixelRatio||1, 2);
+renderer.setPixelRatio(DPR);
+renderer.setClearColor(0x000000, 1);
+renderer.autoClear = false;
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(P.fov, 1, 0.1, 700);
+
+/* ---- render targets ---- */
+let rtScene, rtBright, rtA, rtB, rtHA, rtHB, wantDepth = false;
+let rtS1, rtS2, rtFl, rtV1, rtV2;
+const RT_OPT = {minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter,
+                format:THREE.RGBAFormat, type:THREE.UnsignedByteType,
+                wrapS:THREE.ClampToEdgeWrapping, wrapT:THREE.ClampToEdgeWrapping};
+function makeTargets(w, h){
+  [rtScene,rtBright,rtA,rtB,rtHA,rtHB,rtS1,rtS2,rtFl,rtV1,rtV2]
+    .forEach(rt=> rt && rt.dispose());
+  const h2 = Math.max(2, w>>1), v2 = Math.max(2, h>>1);
+  const h8 = Math.max(2, w>>3), v8 = Math.max(2, h>>3);
+  const sceneOpt = Object.assign({depthBuffer:true, stencilBuffer:false}, RT_OPT);
+  wantDepth = P.glowDepth > 0.001;
+  if (wantDepth){
+    // a depth texture costs us multisampling, but lets the glow fall off with distance
+    rtScene = new THREE.WebGLRenderTarget(w, h, sceneOpt);
+    rtScene.depthTexture = new THREE.DepthTexture(w, h);
+    rtScene.depthTexture.type = THREE.UnsignedShortType;
+  } else if (renderer.capabilities.isWebGL2 && THREE.WebGLMultisampleRenderTarget){
+    try {
+      rtScene = new THREE.WebGLMultisampleRenderTarget(w, h, sceneOpt);
+      rtScene.samples = 4;
+    } catch(e){ rtScene = new THREE.WebGLRenderTarget(w, h, sceneOpt); }
+  } else {
+    rtScene = new THREE.WebGLRenderTarget(w, h, sceneOpt);
+  }
+  rtBright = new THREE.WebGLRenderTarget(h2, v2, RT_OPT);
+  rtA      = new THREE.WebGLRenderTarget(h2, v2, RT_OPT);
+  rtB      = new THREE.WebGLRenderTarget(h2, v2, RT_OPT);
+  rtHA     = new THREE.WebGLRenderTarget(h8, v8, RT_OPT);
+  rtHB     = new THREE.WebGLRenderTarget(h8, v8, RT_OPT);
+  rtS1     = new THREE.WebGLRenderTarget(h2, v2, RT_OPT);   // anamorphic streaks
+  rtS2     = new THREE.WebGLRenderTarget(h2, v2, RT_OPT);
+  rtFl     = new THREE.WebGLRenderTarget(h8, v8, RT_OPT);   // starburst + ghosts
+  rtV1     = new THREE.WebGLRenderTarget(h8, v8, RT_OPT);   // veiling glare
+  rtV2     = new THREE.WebGLRenderTarget(h8, v8, RT_OPT);
+}
+
+/* ---- fullscreen quad plumbing ---- */
+const quadScene = new THREE.Scene();
+const quadCam   = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+const quadGeo   = new THREE.PlaneGeometry(2,2);
+const quadMesh  = new THREE.Mesh(quadGeo, null);
+quadScene.add(quadMesh);
+function pass(mat, target){
+  quadMesh.material = mat;
+  renderer.setRenderTarget(target || null);
+  renderer.setClearColor(0x000000, 1);
+  renderer.clear();
+  renderer.render(quadScene, quadCam);
+}
+const QUAD_VS = `
+varying vec2 vUv;
+void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+const brightMat = new THREE.ShaderMaterial({
+  uniforms:{tDiffuse:{value:null}, tDepth:{value:null}, uThresh:{value:0.28},
+            uBg:{value:new THREE.Color(0,0,0)}, uGlowDepth:{value:0},
+            uNear:{value:0.1}, uFar:{value:700}, uFogD:{value:0.012}},
+  vertexShader:QUAD_VS,
+  fragmentShader:`
+    uniform sampler2D tDiffuse, tDepth;
+    uniform float uThresh, uGlowDepth, uNear, uFar, uFogD;
+    uniform vec3 uBg;
+    varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 d = abs(c - uBg);
+      float l = max(max(d.r, d.g), d.b);
+      float f = smoothstep(uThresh, uThresh + 0.25, l);
+      if (uGlowDepth > 0.001){
+        // read the scene depth so distant sources bloom less than near ones
+        float dz = texture2D(tDepth, vUv).x;
+        float z = (2.0*uNear*uFar) / (uFar + uNear - (dz*2.0 - 1.0)*(uFar - uNear));
+        float att = exp(-pow(z*uFogD, 2.0));
+        f *= mix(1.0, att, uGlowDepth);
+      }
+      gl_FragColor = vec4(d * f, 1.0);
+    }`
+});
+
+const blurMat = new THREE.ShaderMaterial({
+  uniforms:{tDiffuse:{value:null}, uDir:{value:new THREE.Vector2(1,0)}},
+  vertexShader:QUAD_VS,
+  fragmentShader:`
+    uniform sampler2D tDiffuse; uniform vec2 uDir;
+    varying vec2 vUv;
+    void main(){
+      vec3 s = texture2D(tDiffuse, vUv).rgb * 0.227027;
+      s += texture2D(tDiffuse, vUv + uDir*1.3846).rgb * 0.316216;
+      s += texture2D(tDiffuse, vUv - uDir*1.3846).rgb * 0.316216;
+      s += texture2D(tDiffuse, vUv + uDir*3.2308).rgb * 0.070270;
+      s += texture2D(tDiffuse, vUv - uDir*3.2308).rgb * 0.070270;
+      gl_FragColor = vec4(s, 1.0);
+    }`
+});
+
+/* aperture spikes radiating from bright points, and the chain of ghost
+   reflections marching through the frame centre */
+const flareMat = new THREE.ShaderMaterial({
+  uniforms:{
+    tBright:{value:null}, tSoft:{value:null},
+    uStar:{value:0}, uStarLen:{value:0.025}, uStarAngle:{value:0}, uStarLines:{value:3},
+    uGhost:{value:0}, uGhostCount:{value:3}, uGhostSpread:{value:0.5}
+  },
+  vertexShader:QUAD_VS,
+  fragmentShader:`
+    uniform sampler2D tBright, tSoft;
+    uniform float uStar, uStarLen, uStarAngle, uStarLines;
+    uniform float uGhost, uGhostCount, uGhostSpread;
+    varying vec2 vUv;
+    void main(){
+      vec3 star = vec3(0.0);
+      if (uStar > 0.001){
+        for (int i = 0; i < 4; i++){
+          if (float(i) >= uStarLines) break;
+          float a = uStarAngle + 3.14159 * float(i) / max(uStarLines, 1.0);
+          vec2 d = vec2(cos(a), sin(a)) * uStarLen;
+          for (int k = 1; k <= 10; k++){
+            float t = float(k)/10.0;
+            float w = pow(1.0 - t, 2.0);
+            star += (texture2D(tBright, vUv + d*t).rgb
+                   + texture2D(tBright, vUv - d*t).rgb) * w;
+          }
+        }
+        star /= 9.0;
+      }
+      vec3 gh = vec3(0.0);
+      if (uGhost > 0.001){
+        vec2 c = vUv - 0.5;
+        for (int i = 1; i <= 6; i++){
+          if (float(i) > uGhostCount) break;
+          float sc = -1.0 + float(i)*uGhostSpread*0.6;
+          vec2 uv = c*sc + 0.5;
+          float m = 1.0 - clamp(length(uv - 0.5)*1.7, 0.0, 1.0);
+          vec3 tint = 0.5 + 0.5*cos(6.2831*(float(i)*0.18 + vec3(0.0, 0.33, 0.67)));
+          gh += texture2D(tSoft, uv).rgb * m * tint / float(i);
+        }
+      }
+      gl_FragColor = vec4(star*uStar + gh*uGhost, 1.0);
+    }`
+});
+
+const compMat = new THREE.ShaderMaterial({
+  uniforms:{
+    tScene:{value:null}, tGlow:{value:null}, tHal:{value:null}, tFeed:{value:null},
+    tStreak:{value:null}, tFlare:{value:null}, tVeil:{value:null},
+    uStreak:{value:0}, uStreakCol:{value:new THREE.Color(0x6ba8ff)}, uVeil:{value:0},
+    uFbAmt:{value:0}, uFbZoom:{value:1.02}, uFbRot:{value:0},
+    uGlow:{value:0.75}, uHal:{value:0.5}, uHalColor:{value:new THREE.Color(1,0.4,0.2)},
+    uChroma:{value:0.5}, uDistort:{value:0.12}, uVig:{value:0.35},
+    uBg:{value:new THREE.Color(0,0,0)}, uPol:{value:1}
+  },
+  vertexShader:QUAD_VS,
+  fragmentShader:`
+    uniform sampler2D tScene, tGlow, tHal;
+    uniform sampler2D tFeed, tStreak, tFlare, tVeil;
+    uniform float uStreak, uVeil;
+    uniform vec3 uStreakCol;
+    uniform float uGlow, uHal, uChroma, uDistort, uVig, uPol;
+    uniform float uFbAmt, uFbZoom, uFbRot;
+    uniform vec3 uHalColor, uBg;
+    varying vec2 vUv;
+    vec2 warp(vec2 uv, float k){
+      vec2 p = uv * 2.0 - 1.0;
+      float r2 = dot(p, p);
+      p *= 1.0 + k*r2 + k*k*0.7*r2*r2;
+      return p * 0.5 + 0.5;
+    }
+    bool outside(vec2 uv){
+      return uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0;
+    }
+    /* scene, glow and halation are combined FIRST; the RGB split then samples
+       that finished image per channel, so the split lands on the glow too */
+    vec3 combined(vec2 uv){
+      if (outside(uv)) return uBg;
+      vec3 c = texture2D(tScene, uv).rgb;
+      vec3 g = texture2D(tGlow, uv).rgb;
+      vec3 h = texture2D(tHal, uv).rgb;
+      vec3 st = texture2D(tStreak, uv).rgb;
+      vec3 fl = texture2D(tFlare, uv).rgb;
+      vec3 vg = texture2D(tVeil, uv).rgb;
+      return c + uPol * (g*uGlow + h*uHal*uHalColor
+                       + st*uStreak*uStreakCol + fl + vg*uVeil);
+    }
+    void main(){
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p);
+      vec2 dir = r > 0.0001 ? p / r : vec2(0.0);
+      vec2 off = dir * uChroma * (0.0012 + r * 0.010);
+      vec2 uvG = warp(vUv, uDistort);
+      vec3 col;
+      if (uChroma < 0.001){
+        col = combined(uvG);
+      } else {
+        vec2 uvR = warp(vUv + off, uDistort);
+        vec2 uvB = warp(vUv - off, uDistort);
+        col = vec3(combined(uvR).r, combined(uvG).g, combined(uvB).b);
+      }
+      /* feedback: last frame, scaled and spun about the centre, mixed back in */
+      if (uFbAmt > 0.001){
+        vec2 q = vUv - 0.5;
+        float cs = cos(uFbRot), sn = sin(uFbRot);
+        q = mat2(cs, -sn, sn, cs) * q / max(uFbZoom, 0.01);
+        vec2 fuv = q + 0.5;
+        if (!outside(fuv)) col += uFbAmt * (texture2D(tFeed, fuv).rgb - uBg);
+      }
+      float vig = mix(1.0, smoothstep(1.55, 0.25, r), uVig);
+      col = mix(uBg, col, vig);
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+
+const copyMat = new THREE.ShaderMaterial({
+  uniforms:{tDiffuse:{value:null}},
+  vertexShader:QUAD_VS,
+  fragmentShader:`
+    uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb, 1.0); }`
+});
+
+/* ping-pong buffers holding the last composited frame, built on demand */
+let fbA = null, fbB = null, fbW = 0, fbH = 0;
+function ensureFeedback(w, h){
+  if (fbA && fbW === w && fbH === h) return;
+  if (fbA) fbA.dispose();
+  if (fbB) fbB.dispose();
+  fbA = new THREE.WebGLRenderTarget(w, h, RT_OPT);
+  fbB = new THREE.WebGLRenderTarget(w, h, RT_OPT);
+  fbW = w; fbH = h;
+}
+
+/* the flare layer is added at full strength, so when it is off we clear it once */
+let flareDirty = true;
+function flareBlank(){
+  if (!flareDirty) return;
+  renderer.setRenderTarget(rtFl);
+  renderer.setClearColor(0x000000, 1);
+  renderer.clear();
+  renderer.setRenderTarget(null);
+  flareDirty = false;
+}
+
+/* trail fade quad (drawn into the scene target, not the screen) */
+const fadeMat = new THREE.MeshBasicMaterial({color:0x000000, transparent:true,
+  opacity:0.4, depthTest:false, depthWrite:false});
+const fadeScene = new THREE.Scene();
+fadeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), fadeMat));
+
+let lastW = 0, lastH = 0;
+function resize(){
+  const w = window.innerWidth, h = window.innerHeight; lastW = w; lastH = h;
+  renderer.setSize(w, h, false);
+  camera.aspect = w/h; camera.updateProjectionMatrix();
+  makeTargets(Math.floor(w*DPR), Math.floor(h*DPR));
+}
+window.addEventListener('resize', resize);
+
+/* ================= shared uniforms ================= */
+const U = {
+  uTime:{value:0}, uMode:{value:1}, uAmp:{value:0}, uMSpeed:{value:0.6}, uBeat:{value:0},
+  uColor:{value:new THREE.Color(0xffffff)}, uBg:{value:new THREE.Color(0x000000)},
+  uOpacity:{value:0.5}, uFog:{value:0.0115}, uFall:{value:1},
+  uPulseZ:{value:999}, uPulseW:{value:26}, uPulseAmt:{value:0.5},
+  uFlRate:{value:1.6}, uFlAmt:{value:0.1}, uFlHold:{value:0.16},
+  uFlBright:{value:0.9}, uFlBeat:{value:0}, uBeatT:{value:9},
+  uFlMode:{value:0}, uFlWhere:{value:0}, uFlMix:{value:0.25},
+  uSweep:{value:-999}, uSweepW:{value:16},
+  uFlColA:{value:new THREE.Color(0xffffff)}, uFlColB:{value:new THREE.Color(0xffc48a)},
+  uMoveSet:{value:0.3},
+  uAtk:{value:0.25}, uDec:{value:0.35}, uStag:{value:0.55}, uBias:{value:0},
+  uWallCol0:{value:new THREE.Color(0xffffff)}, uWallCol1:{value:new THREE.Color(0xffffff)},
+  uWallCol2:{value:new THREE.Color(0xffffff)}, uWallCol3:{value:new THREE.Color(0xffffff)},
+  uWallMix:{value:0}, uSheen:{value:0}, uGloss:{value:0}, uPolar:{value:1},
+  uSheenTint:{value:1},
+  uNeonCol:{value:new THREE.Color(0xff3b6b)}, uNeonBright:{value:0.85},
+  uDotSpeed:{value:0.35}, uDotSize:{value:2.2}, uDotBright:{value:0.9}, uDotBounce:{value:1},
+  uDotVar:{value:0.5}, uDotCol:{value:new THREE.Color(0xffffff)},
+  uEStyle:{value:0}, uDash:{value:1.6}, uDotFade:{value:0.35},
+  uVxSize:{value:2.4}, uVxBright:{value:0.9},
+  uFlEdgeCol:{value:new THREE.Color(0x4de1ff)},
+  uLkRate:{value:2.2}, uLkAmt:{value:0.25}, uLkHold:{value:0.12},
+  uLkBase:{value:0.03}, uLkBeat:{value:0}
+};
+
+const MOTION = `
+attribute float aSeed;
+attribute vec3  aAxis;
+attribute float aWall;
+uniform float uTime, uMode, uAmp, uMSpeed, uBeat, uBeatT, uMoveSet;
+uniform float uAtk, uDec, uStag, uBias;
+uniform vec3  uWallCol0, uWallCol1, uWallCol2, uWallCol3;
+uniform float uWallMix;
+float hsh(float x){ return fract(sin(x*127.1)*43758.5453123); }
+vec3 tintFor(vec3 base){
+  vec3 wc = uWallCol0;
+  if (aWall > 2.5) wc = uWallCol3;
+  else if (aWall > 1.5) wc = uWallCol2;
+  else if (aWall > 0.5) wc = uWallCol1;
+  return mix(base, wc, uWallMix);
+}
+float envAD(float g){                       /* attack ramp, then decay */
+  float a = max(uAtk, 0.001), d = max(uDec, 0.001);
+  return g < a ? g/a : exp(-(g - a)/d);
+}
+vec3 moved(vec3 wp){
+  if (uAmp <= 0.0 || uMode < 0.5) return wp;
+  float s = aSeed;
+  float o = 0.0;
+  if (uMode < 1.5)      o = sin(uTime*uMSpeed + s*6.2831);
+  else if (uMode < 2.5) o = sin(uTime*uMSpeed*1.4 - wp.z*0.055 + s*2.0);
+  else if (uMode < 3.5) o = sin(uTime*uMSpeed*2.3 + s*17.0)*0.6 + sin(uTime*uMSpeed*5.9 + s*41.0)*0.4;
+  else if (uMode < 4.5) o = (hsh(floor(uBeat) + s*31.0)*2.0 - 1.0)
+                            * step(hsh(floor(uBeat)*1.7 + s*23.0), uMoveSet)
+                            * envAD(clamp(uBeatT*uMSpeed, 0.0, 1.0));
+  else {
+    /* relay: a share of the blocks hold the turn, then it passes to another set */
+    float sp = uTime*uMSpeed*0.5;
+    float slot = floor(sp), f = fract(sp);
+    float on = step(hsh(slot*3.71 + s*19.3), uMoveSet);
+    float dly = (uMode > 5.5) ? hsh(slot*5.3 + s*11.7)*uStag : 0.0;
+    float g = clamp((f - dly)/max(0.0001, 1.0 - dly), 0.0, 1.0);
+    o = on * envAD(g) * (hsh(s*7.1 + slot*2.3)*2.0 - 1.0);
+  }
+  o = mix(o, abs(o)*sign(uBias), abs(uBias));
+  return wp + aAxis*(o*uAmp);
+}`;
+
+/* the flash envelope, shared by the faces, the edge flash and the solid fill */
+const FLASH_FN = `
+    attribute float aFlash;
+    uniform float uFlRate, uFlAmt, uFlHold, uFlBeat;
+    uniform float uFlMode, uFlWhere, uSweep, uSweepW;
+    float flashAt(vec3 wp, out float slot){
+      float side = step(0.5, abs(aAxis.x));
+      float allow = 1.0;
+      if (uFlWhere > 1.5) allow = 1.0 - side;
+      else if (uFlWhere > 0.5) allow = side;
+
+      float env = 0.0;
+      slot = 0.0;
+      if (uFlMode > 1.5){
+        slot = floor(uTime * uFlRate * 0.3);
+        float d = wp.z - uSweep;
+        env = exp(-(d*d) / max(uSweepW*uSweepW, 0.001));
+      } else if (uFlBeat > 0.5){
+        slot = floor(uBeat);
+        float delay = (uFlMode > 0.5) ? aFlash*0.3 : 0.0;
+        float tt = uBeatT - delay;
+        env = tt < 0.0 ? 0.0 : exp(-tt / max(uFlHold, 0.01));
+      } else {
+        float phase = (uFlMode > 0.5) ? aFlash : 0.0;
+        float sp = uTime * uFlRate - phase;
+        slot = floor(sp);
+        env = exp(-(fract(sp) / max(uFlRate, 0.0001)) / max(uFlHold, 0.01));
+      }
+      return step(hsh(slot*13.37 + aFlash*57.3), uFlAmt) * env * allow;
+    }`;
+
+const EDGE_VS = MOTION + `
+  attribute float aLen;
+  uniform vec3 uColor;
+  varying float vZ; varying float vD; varying vec3 vC; varying float vL;
+  void main(){
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    wp.xyz = moved(wp.xyz);
+    vZ = wp.z;
+    vC = tintFor(uColor);
+    vL = aLen;
+    vec4 mv = viewMatrix * wp;
+    vD = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }`;
+const EDGE_FS = `
+  uniform float uOpacity, uFog, uFall, uPulseZ, uPulseW, uPulseAmt;
+  uniform float uEStyle, uDash, uTime;
+  varying float vZ; varying float vD; varying vec3 vC; varying float vL;
+  void main(){
+    float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
+    f = pow(f, uFall);
+    float band = exp(-pow((vZ - uPulseZ)/max(uPulseW, 0.001), 2.0));
+    float a = clamp(uOpacity + band*uPulseAmt, 0.0, 1.0) * f;
+
+    if (uEStyle > 0.5){
+      float d = max(uDash, 0.05);
+      if (uEStyle < 1.5){                      // dashed
+        if (fract(vL/d) > 0.55) discard;
+      } else if (uEStyle < 2.5){               // dotted
+        if (fract(vL/d) > 0.22) discard;
+      } else if (uEStyle < 3.5){               // comet: a ramp along each run
+        a *= 1.0 - fract(vL/d);
+      } else {                                 // runner: a pulse sliding along
+        float g = fract(vL/d - uTime*0.5);
+        a *= exp(-g*5.0) + 0.06;
+      }
+    }
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(vC, a);
+  }`;
+
+const lineMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false,
+  vertexShader:EDGE_VS, fragmentShader:EDGE_FS
+});
+/* the subdivision grid reuses the edge shader with its own opacity */
+const UW = Object.assign({}, U);
+UW.uOpacity  = {value:0.15};
+UW.uPulseAmt = {value:0.1};
+const wireMat = new THREE.ShaderMaterial({
+  uniforms:UW, transparent:true, depthWrite:false,
+  vertexShader:EDGE_VS, fragmentShader:EDGE_FS
+});
+
+/* solid faces. flat by default; sheen and gloss give them a polished surface,
+   and a flashing block carries that highlight in the flash colour. */
+const fillMat = new THREE.ShaderMaterial({
+  uniforms:U,
+  vertexShader: MOTION + FLASH_FN + `
+    attribute vec3 aNorm;
+    uniform vec3 uFlEdgeCol;
+    varying vec3 vN; varying vec3 vV; varying vec3 vC; varying vec3 vH;
+    varying float vFl;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      wp.xyz = moved(wp.xyz);
+      vN = aNorm;
+      vV = wp.xyz - cameraPosition;
+      vC = tintFor(vec3(1.0));
+      vH = tintFor(uFlEdgeCol);
+      float slot;
+      vFl = flashAt(wp.xyz, slot);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader:`
+    uniform vec3 uBg; uniform float uSheen, uGloss, uPolar, uFog, uSheenTint;
+    varying vec3 vN; varying vec3 vV; varying vec3 vC; varying vec3 vH;
+    varying float vFl;
+    void main(){
+      vec3 N = normalize(vN), V = normalize(vV);
+      float ndv = abs(dot(N, V));
+      float rim = pow(1.0 - ndv, 3.0);
+      float gls = pow(ndv, 10.0);
+      float fog = exp(-pow(length(vV)*uFog, 2.0));
+      float hit = vFl * uSheenTint;
+      vec3  col = mix(vC, vH, hit);
+      float amt = (rim*uSheen + gls*uGloss) * (1.0 + hit*2.5);
+      gl_FragColor = vec4(uBg + uPolar*col*amt*fog, 1.0);
+    }`,
+  side:THREE.DoubleSide,
+  polygonOffset:true, polygonOffsetFactor:1.4, polygonOffsetUnits:1.4
+});
+
+/* flashing surfaces: whole inner faces, or one cell of the grid at a time */
+const FLASH_VS = colExpr => MOTION + FLASH_FN + `
+    uniform float uFlMix;
+    uniform vec3 uFlColA, uFlColB, uFlEdgeCol;
+    varying float vF; varying float vD; varying vec3 vCol;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      wp.xyz = moved(wp.xyz);
+      vec4 mv = viewMatrix * wp;
+      vD = -mv.z;
+      gl_Position = projectionMatrix * mv;
+      float slot;
+      vF = flashAt(wp.xyz, slot);
+      vCol = tintFor(${colExpr});
+    }`;
+const FLASH_FS = `
+    uniform float uFlBright, uFog;
+    varying float vF; varying float vD; varying vec3 vCol;
+    void main(){
+      float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
+      float a = vF * uFlBright * f;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vCol, a);
+    }`;
+const faceMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false, side:THREE.DoubleSide,
+  vertexShader:FLASH_VS('hsh(aFlash*91.7 + slot*3.1) < uFlMix ? uFlColB : uFlColA'),
+  fragmentShader:FLASH_FS
+});
+/* the same flash, drawn on the block's edges in its own colour */
+const UE = Object.assign({}, U);
+UE.uFlBright = {value:1};
+const flashEdgeMat = new THREE.ShaderMaterial({
+  uniforms:UE, transparent:true, depthWrite:false,
+  vertexShader:FLASH_VS('uFlEdgeCol'), fragmentShader:FLASH_FS
+});
+
+/* dots running along the edges */
+const dotMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false,
+  vertexShader: MOTION + `
+    attribute vec3 aP1, aP2, aP3;      // with position, the four corners of a circuit
+    attribute float aPhase;
+    uniform vec3 uDotCol;
+    uniform float uDotSpeed, uDotSize, uDotBounce, uDotVar;
+    varying float vD; varying vec3 vC; varying float vRel;
+    void main(){
+      float rel = 1.0 + uDotVar*(aPhase*2.0 - 1.0);
+      vRel = rel;
+      float spd = uDotSpeed * rel;
+      float sp = uTime*spd*0.25 + aPhase*9.17;
+      float t = fract(sp);
+      if (uDotBounce > 0.5) t = abs(fract(sp*0.5)*2.0 - 1.0);
+      t *= 4.0;                                  // four edges, one after the next
+      float leg = floor(t), k = fract(t);
+      vec3 A, B;
+      if (leg < 0.5)      { A = position; B = aP1; }
+      else if (leg < 1.5) { A = aP1;      B = aP2; }
+      else if (leg < 2.5) { A = aP2;      B = aP3; }
+      else                { A = aP3;      B = position; }
+      vec3 p = mix(A, B, k);
+      vec4 wp = modelMatrix * vec4(p, 1.0);
+      wp.xyz = moved(wp.xyz);
+      vC = tintFor(uDotCol);
+      vec4 mv = viewMatrix * wp;
+      vD = -mv.z;
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = uDotSize * (260.0 / max(1.0, -mv.z));
+    }`,
+  fragmentShader:`
+    uniform float uDotBright, uFog, uDotFade;
+    varying float vD; varying vec3 vC; varying float vRel;
+    void main(){
+      vec2 q = gl_PointCoord - 0.5;
+      float r = dot(q, q);
+      if (r > 0.25) discard;
+      float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
+      // a faster dot covers more ground per frame, so it reads fainter
+      float fade = mix(1.0, 1.0/max(0.25, vRel), uDotFade);
+      float a = smoothstep(0.25, 0.02, r) * uDotBright * f * fade;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vC, a);
+    }`
+});
+
+/* a point at every corner of every block */
+const vertMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false,
+  vertexShader: MOTION + `
+    uniform vec3 uColor; uniform float uVxSize;
+    varying float vD; varying vec3 vC;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      wp.xyz = moved(wp.xyz);
+      vC = tintFor(uColor);
+      vec4 mv = viewMatrix * wp;
+      vD = -mv.z;
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = uVxSize * (260.0 / max(1.0, -mv.z));
+    }`,
+  fragmentShader:`
+    uniform float uVxBright, uFog;
+    varying float vD; varying vec3 vC;
+    void main(){
+      vec2 q = gl_PointCoord - 0.5;
+      float r = dot(q, q);
+      if (r > 0.25) discard;
+      float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
+      float a = smoothstep(0.25, 0.03, r) * uVxBright * f;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vC, a);
+    }`
+});
+
+/* a continuous line running the length of the hallway, like a neon tube */
+const neonMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false, side:THREE.DoubleSide,
+  vertexShader:`
+    attribute float aU;
+    varying float vD; varying float vU;
+    void main(){
+      vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
+      vD = -mv.z; vU = aU;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader:`
+    uniform vec3 uNeonCol; uniform float uNeonBright, uFog;
+    varying float vD; varying float vU;
+    void main(){
+      float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
+      float a = uNeonBright * f;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(uNeonCol, min(a, 1.0));
+    }`
+});
+
+/* lines tying a vertex on one wall to the facing vertex opposite */
+const linkMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false,
+  vertexShader: MOTION + `
+    attribute float aLink;
+    uniform float uLkRate, uLkAmt, uLkHold, uLkBase, uLkBeat;
+    uniform vec3 uFlColA;
+    varying float vA; varying float vD; varying vec3 vC;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      wp.xyz = moved(wp.xyz);
+      vec4 mv = viewMatrix * wp;
+      vD = -mv.z;
+      gl_Position = projectionMatrix * mv;
+      float slot, since;
+      if (uLkBeat > 0.5){ slot = floor(uBeat); since = uBeatT; }
+      else {
+        float sp = uTime * uLkRate;
+        slot = floor(sp);
+        since = fract(sp) / max(uLkRate, 0.0001);
+      }
+      float env = step(hsh(slot*7.13 + aLink*53.1), uLkAmt) * exp(-since / max(uLkHold, 0.01));
+      vA = uLkBase + env;
+      vC = tintFor(uFlColA);
+    }`,
+  fragmentShader:`
+    uniform float uFog;
+    varying float vA; varying float vD; varying vec3 vC;
+    void main(){
+      float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
+      float a = min(vA, 1.0) * f;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vC, a);
+    }`
+});
+
+/* ================= hallway geometry ================= */
+const KILL_Z = 12, FAR_Z = -270;
+
+/* ---- the shape of the hallway along its length ----
+   Everything below is a pure function of the path coordinate, so all four
+   walls agree on the cross-section at any point and can never intersect. */
+let travelled = 0;
+function shapeAt(z){
+  const kb = Math.PI*2 / Math.max(10, P.bendPeriod);
+  const kf = Math.PI*2 / Math.max(10, P.flarePeriod);
+  return {
+    cx : P.bend * Math.sin(z*kb),
+    cy : P.rise * Math.sin(z*kb*0.73 + 1.3),
+    s  : 1 + P.flare * Math.sin(z*kf),
+    rot: P.twist * z * Math.PI / 18000
+  };
+}
+/* cross-section coordinates -> hallway coordinates */
+function place(x, y, zLocal, zBase){
+  const sh = shapeAt(zLocal + zBase);
+  const c = Math.cos(sh.rot), sn = Math.sin(sh.rot);
+  const X = x*sh.s, Y = y*sh.s;
+  return [X*c - Y*sn + sh.cx, X*sn + Y*c + sh.cy, zLocal];
+}
+
+const WALLS = [
+  {axis:'x', sign:-1, key:'wallL', chunks:[], lanes:[], verts:[], open:null},
+  {axis:'x', sign: 1, key:'wallR', chunks:[], lanes:[], verts:[], open:null},
+  {axis:'y', sign:-1, key:'wallF', chunks:[], lanes:[], verts:[], open:null},
+  {axis:'y', sign: 1, key:'wallC', chunks:[], lanes:[], verts:[], open:null}
+];
+const CHUNK = 44;                       // path length batched into one draw call
+
+function newS(){
+  const g = ()=>({P:[],S:[],A:[],W:[]});
+  const gf = ()=>{ const x = g(); x.F = []; return x; };   // carries flash timing
+  const gl = ()=>{ const x = g(); x.L = []; return x; };   // carries distance along the run
+  const f = g(); f.N = []; f.F = [];
+  return {fill:f, inn:gl(), bk:gl(), dp:gl(), wr:gl(),
+          fc:gf(), cell:gf(), fe:gf(), vx:g(),
+          dot:{P:[],P1:[],P2:[],P3:[],S:[],A:[],W:[],Ph:[]}};
+}
+function geom(g){
+  const b = new THREE.BufferGeometry();
+  b.setAttribute('position', new THREE.Float32BufferAttribute(g.P, 3));
+  b.setAttribute('aSeed',    new THREE.Float32BufferAttribute(g.S, 1));
+  b.setAttribute('aAxis',    new THREE.Float32BufferAttribute(g.A, 3));
+  b.setAttribute('aWall',    new THREE.Float32BufferAttribute(g.W, 1));
+  if (g.N)  b.setAttribute('aNorm',  new THREE.Float32BufferAttribute(g.N, 3));
+  if (g.P1){
+    b.setAttribute('aP1', new THREE.Float32BufferAttribute(g.P1, 3));
+    b.setAttribute('aP2', new THREE.Float32BufferAttribute(g.P2, 3));
+    b.setAttribute('aP3', new THREE.Float32BufferAttribute(g.P3, 3));
+  }
+  if (g.F)  b.setAttribute('aFlash', new THREE.Float32BufferAttribute(g.F, 1));
+  if (g.L)  b.setAttribute('aLen',   new THREE.Float32BufferAttribute(g.L, 1));
+  if (g.Ph) b.setAttribute('aPhase', new THREE.Float32BufferAttribute(g.Ph, 1));
+  return b;
+}
+function laneSpan(w){
+  const HW = P.width/2, HH = P.height/2;
+  // how much of the side walls' inward reach the floor and ceiling keep clear
+  const margin = (P.step + P.moveAmp) * P.corner;
+  const bTop = HH*(1 + P.balance), bBot = HH*(1 - P.balance);
+  return w.axis === 'x' ? [-bBot, bTop]
+                        : [-Math.max(1, HW - margin), Math.max(1, HW - margin)];
+}
+/* cut the wall into lanes of deliberately uneven height:
+   random weights, scaled to the span, then a minimum enforced by taking the
+   shortfall back from whichever lanes have height to spare */
+function cutLanes(w, pz){
+  const sp = laneSpan(w), total = sp[1] - sp[0];
+  const minH = Math.min(Math.max(0.2, P.minH), total);
+  let n = Math.max(1, Math.round(P.bands + rnd(-P.bandsVar, P.bandsVar)));
+  n = Math.max(1, Math.min(n, Math.floor(total / minH) || 1));
+
+  let hs = [];
+  for (let i=0;i<n;i++) hs.push(lerp(1, rnd(0.12, 2.2), P.heightVar));
+  const sum = hs.reduce((a,b)=>a+b, 0) || 1;
+  hs = hs.map(v => v/sum*total);
+
+  for (let k=0;k<4;k++){
+    let deficit = 0;
+    hs = hs.map(h => { if (h < minH){ deficit += minH - h; return minH; } return h; });
+    if (deficit <= 1e-9) break;
+    const spare = hs.reduce((a,h)=> a + Math.max(0, h - minH), 0);
+    if (spare <= 1e-9) break;
+    const take = Math.min(deficit, spare);
+    hs = hs.map(h => h - Math.max(0, h - minH)/spare*take);
+  }
+
+  w.lanes = [];
+  let y = sp[0];
+  for (let i=0;i<n;i++){
+    const b = (i === n-1) ? sp[1] : y + hs[i];
+    w.lanes.push({a:y, b:b, pz:pz});
+    y = b;
+  }
+}
+const lanesNear = w => w.lanes.reduce((m,l)=> Math.max(m, l.pz), -Infinity);
+const lanesFar  = w => w.lanes.reduce((m,l)=> Math.min(m, l.pz),  Infinity);
+
+/* one block: two parallel quads, plus its edges, grid, flash faces and dots */
+function emitBlock(S, Q0, Q1, axis, seed, wi){
+  const pv = (g,p,fl)=>{ g.P.push(p[0],p[1],p[2]); g.S.push(seed);
+                         g.A.push(axis[0],axis[1],axis[2]); g.W.push(wi);
+                         if (g.F) g.F.push(fl === undefined ? seed : fl); };
+  const sub = (p,q)=>[p[0]-q[0], p[1]-q[1], p[2]-q[2]];
+  const nrm = (A,B,D)=>{
+    const u = sub(B,A), v = sub(D,A);
+    const n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+    const L = Math.hypot(n[0],n[1],n[2]) || 1;
+    return [n[0]/L, n[1]/L, n[2]/L];
+  };
+  const quad = (A,B,C,D)=>{
+    const n = nrm(A,B,D);
+    for (const p of [A,B,C, A,C,D]){ pv(S.fill,p); S.fill.N.push(n[0],n[1],n[2]); }
+  };
+  quad(Q0[0],Q0[1],Q0[2],Q0[3]);
+  quad(Q1[3],Q1[2],Q1[1],Q1[0]);
+  for (let i=0;i<4;i++){ const j=(i+1)%4; quad(Q0[i],Q0[j],Q1[j],Q1[i]); }
+
+  const ed = (g,A,B)=>{
+    const d = Math.hypot(B[0]-A[0], B[1]-A[1], B[2]-A[2]);
+    pv(g,A); g.L.push(0);
+    pv(g,B); g.L.push(d);
+  };
+  if (P.verts) for (const q of Q0.concat(Q1)) pv(S.vx, q);
+
+  for (let i=0;i<4;i++){
+    const j=(i+1)%4;
+    ed(S.inn, Q0[i], Q0[j]);
+    ed(S.bk,  Q1[i], Q1[j]);
+    ed(S.dp,  Q0[i], Q1[i]);
+    if (P.flEdges){                      // all twelve edges, not just the front frame
+      pv(S.fe, Q0[i]); pv(S.fe, Q0[j]);
+      pv(S.fe, Q1[i]); pv(S.fe, Q1[j]);
+      pv(S.fe, Q0[i]); pv(S.fe, Q1[i]);
+    }
+  }
+
+  /* dots run a closed circuit of four edges, turning at every corner.
+     Each circuit is one face of the block, so between them the dots cover
+     the front frame, the back frame and the depth lines. */
+  const circuits = [];
+  const sides = [];
+  for (let i=0;i<4;i++){ const j=(i+1)%4; sides.push([Q0[i], Q0[j], Q1[j], Q1[i]]); }
+  if (P.dotMode === 0 || P.dotMode === 2 || P.dotMode === 3) circuits.push(Q0);
+  if (P.dotMode === 2) circuits.push(Q1);
+  if (P.dotMode !== 0) for (const q of sides) circuits.push(q);
+  for (const c of circuits){
+    // above 1 the density carries several dots round the same circuit
+    let n = Math.min(50, Math.floor(P.dotDensity));
+    if (Math.random() < P.dotDensity - Math.floor(P.dotDensity)) n++;
+    for (let d=0; d<n; d++){
+      S.dot.P.push (c[0][0],c[0][1],c[0][2]);
+      S.dot.P1.push(c[1][0],c[1][1],c[1][2]);
+      S.dot.P2.push(c[2][0],c[2][1],c[2][2]);
+      S.dot.P3.push(c[3][0],c[3][1],c[3][2]);
+      S.dot.S.push(seed);
+      S.dot.Ph.push((d/Math.max(1,n) + Math.random()*0.35/Math.max(1,n)) % 1);
+      S.dot.A.push(axis[0],axis[1],axis[2]);
+      S.dot.W.push(wi);
+    }
+  }
+
+  const mixp = (p,q,k)=>[p[0]+(q[0]-p[0])*k, p[1]+(q[1]-p[1])*k, p[2]+(q[2]-p[2])*k];
+  const cell = Math.max(0.4, P.wireCell);
+  const gq = (A,B,C,D)=>{
+    const lu = Math.hypot(...sub(B,A)), lv = Math.hypot(...sub(D,A));
+    const nu = clamp(Math.round(lu/cell), 1, 8), nv = clamp(Math.round(lv/cell), 1, 8);
+    const pt = (u,v)=> mixp(mixp(A,B,u), mixp(D,C,u), v);
+    for (let i=1;i<nu;i++) ed(S.wr, pt(i/nu,0), pt(i/nu,1));
+    for (let j=1;j<nv;j++) ed(S.wr, pt(0,j/nv), pt(1,j/nv));
+    return [nu, nv, pt];
+  };
+
+  // inner face, nudged a hair into the hallway so it never z-fights the fill
+  const e = 0.02;
+  const F = Q0.map(q => [q[0]-axis[0]*e, q[1]-axis[1]*e, q[2]-axis[2]*e]);
+  for (const q of [F[0],F[1],F[2], F[0],F[2],F[3]]) pv(S.fc, q);
+
+  const g0 = gq(F[0],F[1],F[2],F[3]);
+  for (let i=0;i<4;i++){ const j=(i+1)%4; gq(Q0[i],Q0[j],Q1[j],Q1[i]); }
+
+  // the same grid again as separate quads, so single cells can flash
+  if (!P.flCells) return;
+  const nu = g0[0], nv = g0[1], pt = g0[2];
+  for (let i=0;i<nu;i++) for (let j=0;j<nv;j++){
+    const A = pt(i/nu, j/nv),     B = pt((i+1)/nu, j/nv);
+    const C = pt((i+1)/nu,(j+1)/nv), D = pt(i/nu, (j+1)/nv);
+    const cs = (seed + i*0.137 + j*0.311) % 1;
+    for (const q of [A,B,C, A,C,D]) pv(S.cell, q, cs);
+  }
+}
+
+/* one block, spanning lanes [i0..i1] of the wall, from pzNear back to pzFar */
+function addBlock(w, i0, i1, pzNear, pzFar){
+  const o = w.open;
+  const a = w.lanes[i0].a + P.gap*0.5, b = w.lanes[i1].b - P.gap*0.5;
+  const z0 = (pzNear - o.basePz) - P.gap*0.5;
+  const z1 = (pzFar  - o.basePz) + P.gap*0.5;
+  if (b - a < 0.15 || z0 - z1 < 0.15) return;
+  o.minZ = Math.min(o.minZ, z1);
+  emitRegion(w, a, b, z0, z1, 0);
+}
+
+/* break a wall region into irregular pieces that still tile it exactly */
+function emitRegion(w, a, b, z0, z1, depth){
+  const minT = Math.max(0.5, P.minH*0.55), minZ = 2.0;
+  const wide = (b - a) > minT*2.2, long = (z0 - z1) > minZ*2.2;
+  if (depth < 3 && P.scatter > 0 && Math.random() < P.scatter && (wide || long)){
+    const cutT = wide && (!long || Math.random() < 0.5);
+    if (cutT){
+      const m = lerp(a + minT, b - minT, rnd(0.2, 0.8));
+      emitRegion(w, a, m, z0, z1, depth+1);
+      emitRegion(w, m, b, z0, z1, depth+1);
+    } else {
+      const m = lerp(z0 - minZ, z1 + minZ, rnd(0.2, 0.8));
+      emitRegion(w, a, b, z0, m, depth+1);
+      emitRegion(w, a, b, m, z1, depth+1);
+    }
+    return;
+  }
+  emitPiece(w, a, b, z0, z1);
+}
+
+function emitPiece(w, a, b, z0, z1){
+  const o = w.open;
+  const isX = w.axis === 'x', s = w.sign;
+  const HW = P.width/2, HH = P.height/2;
+  const base = isX ? HW : (s > 0 ? HH*(1 + P.balance) : HH*(1 - P.balance));
+
+  const protr = Math.random() < P.stepChance ? rnd(0, P.step) : 0;
+  const out   = P.thickness * (0.5 + Math.random());
+  const ci = s*(base - protr), co = s*(base + out);
+
+  const shm = shapeAt((z0+z1)*0.5 + o.basePz);
+  const cc = Math.cos(shm.rot), ss = Math.sin(shm.rot);
+  const axis = isX ? [s*cc*shm.s, s*ss*shm.s, 0] : [-s*ss*shm.s, s*cc*shm.s, 0];
+  const seed = Math.random();
+  const wi = WALLS.indexOf(w);
+
+  const pl = (u,v,z)=> place(u, v, z, o.basePz);
+  let Q0, Q1;
+  if (isX){
+    Q0 = [pl(ci,a,z0), pl(ci,b,z0), pl(ci,b,z1), pl(ci,a,z1)];
+    Q1 = [pl(co,a,z0), pl(co,b,z0), pl(co,b,z1), pl(co,a,z1)];
+  } else {
+    Q0 = [pl(a,ci,z0), pl(b,ci,z0), pl(b,ci,z1), pl(a,ci,z1)];
+    Q1 = [pl(a,co,z0), pl(b,co,z0), pl(b,co,z1), pl(a,co,z1)];
+  }
+  emitBlock(o.S, Q0, Q1, axis, seed, wi);
+
+  const pzN = z0 + o.basePz, pzF = z1 + o.basePz;
+  const rec = (u,v,pz)=> w.verts.push({u, v, pz, seed, ax:axis, wi});
+  if (isX){ rec(ci,a,pzN); rec(ci,b,pzN); rec(ci,b,pzF); rec(ci,a,pzF); }
+  else    { rec(a,ci,pzN); rec(b,ci,pzN); rec(b,ci,pzF); rec(a,ci,pzF); }
+}
+
+function openChunk(w, basePz){ w.open = {basePz, S:newS(), minZ:0}; }
+function closeChunk(w){
+  const o = w.open; w.open = null;
+  if (!o || !o.S.fill.P.length) return;
+  const S = o.S;
+  const gFill = geom(S.fill), gIn = geom(S.inn), gBk = geom(S.bk), gDp = geom(S.dp);
+  const gFc = geom(S.fc), gWr = geom(S.wr), gCl = geom(S.cell), gDt = geom(S.dot);
+  const gFe = geom(S.fe), gVx = geom(S.vx);
+  const group = new THREE.Group();
+  const mIn = new THREE.LineSegments(gIn, lineMat);
+  const mBk = new THREE.LineSegments(gBk, lineMat);
+  const mDp = new THREE.LineSegments(gDp, lineMat);
+  const mWr = new THREE.LineSegments(gWr, wireMat);
+  const mFc = new THREE.Mesh(gFc, faceMat);
+  const mCl = new THREE.Mesh(gCl, faceMat);
+  const mDt = new THREE.Points(gDt, dotMat);
+  const mFe = new THREE.LineSegments(gFe, flashEdgeMat);
+  const mVx = new THREE.Points(gVx, vertMat);
+  mIn.visible = !!P.eFrame; mBk.visible = !!P.eBack;
+  mDp.visible = !!P.eDepth; mWr.visible = !!P.wire;
+  mFc.visible = !P.flCells; mCl.visible = !!P.flCells;
+  mDt.visible = !!P.dots;   mFe.visible = !!P.flEdges;  mVx.visible = !!P.verts;
+  group.add(new THREE.Mesh(gFill, fillMat), mIn, mBk, mDp, mFc, mCl, mWr, mDt, mFe, mVx);
+  group.position.z = o.basePz + travelled;
+  scene.add(group);
+  w.chunks.push({group, basePz:o.basePz, span:-o.minZ,
+                 geos:[gFill,gIn,gBk,gDp,gFc,gWr,gCl,gDt,gFe,gVx],
+                 edges:{f:mIn, b:mBk, d:mDp, w:mWr, fc:mFc, cl:mCl, dt:mDt, fe:mFe, vx:mVx}});
+}
+
+/* one generation step: a row across every lane, or a single staggered block */
+function stepWall(w){
+  const depth = ()=> Math.max(1.5, P.blockLen * (1 + rnd(-P.lenVar, P.lenVar)));
+
+  if (!P.organic){
+    const pz = lanesNear(w), d = depth();
+    cutLanes(w, pz);
+    if (Math.random() >= P.openings){
+      for (let i=0;i<w.lanes.length;i++){
+        if (Math.random() < P.splitChance){
+          const m = pz - d*rnd(0.3, 0.7);
+          addBlock(w, i, i, pz, m); addBlock(w, i, i, m, pz - d);
+        } else addBlock(w, i, i, pz, pz - d);
+      }
+    }
+    for (const l of w.lanes) l.pz = pz - d;
+    return;
+  }
+
+  // when every lane meets on one plane, the whole wall can be re-cut for free
+  if (P.recut > 0 && w.lanes.length > 0){
+    const p0 = w.lanes[0].pz;
+    let flush = true;
+    for (const l of w.lanes) if (Math.abs(l.pz - p0) > 1e-6){ flush = false; break; }
+    if (flush && Math.random() < P.recut) cutLanes(w, p0);
+  }
+
+  // extend whichever lane is furthest forward, on its own
+  let i0 = 0, best = -Infinity;
+  for (let i=0;i<w.lanes.length;i++){
+    const v = w.lanes[i].pz + Math.random()*0.001;
+    if (v > best){ best = v; i0 = i; }
+  }
+  const pz = w.lanes[i0].pz;
+  let i1 = i0;
+  while (i1 + 1 < w.lanes.length && Math.abs(w.lanes[i1+1].pz - pz) < 1e-6
+         && Math.random() < P.merge) i1++;
+  while (i0 - 1 >= 0 && Math.abs(w.lanes[i0-1].pz - pz) < 1e-6
+         && Math.random() < P.merge) i0--;
+
+  const d = depth();
+  const end = pz - d;
+  if (Math.random() >= P.openings) addBlock(w, i0, i1, pz, end);
+  for (let i=i0;i<=i1;i++) w.lanes[i].pz = end;
+
+  // draw a neighbouring lane down to the same back plane so lanes re-align
+  for (const j of [i0-1, i1+1]){
+    if (j < 0 || j >= w.lanes.length) continue;
+    if (w.lanes[j].pz <= end + 1.0) continue;
+    if (Math.random() > P.merge*0.9 + 0.15) continue;
+    if (Math.random() >= P.openings) addBlock(w, j, j, w.lanes[j].pz, end);
+    w.lanes[j].pz = end;
+  }
+
+  if (w.lanes.length > 1 && P.seamDrift > 0 && Math.random() < 0.4){
+    const k = Math.floor(rnd(0, w.lanes.length-1));
+    if (Math.abs(w.lanes[k].pz - w.lanes[k+1].pz) < 1e-6){
+      const lo = w.lanes[k].a, hi = w.lanes[k+1].b, minW = Math.max(0.2, P.minH);
+      if (hi - lo > minW*2.2){
+        const nb = clamp(w.lanes[k].b + rnd(-P.seamDrift, P.seamDrift), lo + minW, hi - minW);
+        w.lanes[k].b = nb; w.lanes[k+1].a = nb;
+      }
+    }
+  }
+}
+
+function fillWall(w){
+  const target = FAR_Z - CHUNK - travelled;
+  let guard = 0;
+  while (lanesFar(w) > target && guard++ < 3000){
+    if (!w.open) openChunk(w, lanesNear(w));
+    stepWall(w);
+    if (w.open.basePz - lanesFar(w) > CHUNK) closeChunk(w);
+  }
+}
+
+/* ---- links: flashing lines tying opposite walls together ---- */
+const LINKS = {chunks:[], open:null, pz:0};
+/* pick a corner near this depth, chosen at random from the nearest handful so
+   consecutive links don't keep landing on the same geometry */
+function pickVert(w, pz){
+  const v = w.verts;
+  if (!v.length) return null;
+  let lo = 0, hi = v.length - 1;                 // roughly sorted by decreasing pz
+  while (lo < hi){
+    const m = (lo + hi) >> 1;
+    if (v[m].pz > pz) lo = m + 1; else hi = m;
+  }
+  const cands = [];
+  for (let i = Math.max(0, lo-20); i <= Math.min(v.length-1, lo+20); i++){
+    const d = Math.abs(v[i].pz - pz);
+    if (d < 34) cands.push([d, v[i]]);
+  }
+  if (!cands.length) return null;
+  cands.sort((a,b)=> a[0] - b[0]);
+  return cands[Math.floor(Math.random() * Math.min(cands.length, 6))][1];
+}
+function addLink(pz){
+  const o = LINKS.open;
+  let pair;
+  if (P.linkPair === 0) pair = [WALLS[0], WALLS[1]];
+  else if (P.linkPair === 1) pair = [WALLS[2], WALLS[3]];
+  else if (P.linkPair === 2) pair = Math.random() < 0.5 ? [WALLS[0], WALLS[1]] : [WALLS[2], WALLS[3]];
+  else {
+    const live = WALLS.filter(w => P[w.key] && w.verts.length);
+    if (!live.length) return;
+    pair = [live[Math.floor(Math.random()*live.length)],
+            live[Math.floor(Math.random()*live.length)]];
+  }
+  if (!P[pair[0].key] || !P[pair[1].key]) return;
+
+  // the far end sits at its own depth, so links run diagonally down the hallway
+  const A = pickVert(pair[0], pz);
+  const B = pickVert(pair[1], pz + rnd(-P.linkSkew, P.linkSkew));
+  if (!A || !B || A === B) return;
+  const pa = place(A.u, A.v, A.pz - o.basePz, o.basePz);
+  const pb = place(B.u, B.v, B.pz - o.basePz, o.basePz);
+  const dx = pa[0]-pb[0], dy = pa[1]-pb[1], dz = pa[2]-pb[2];
+  if (dx*dx + dy*dy + dz*dz < 4) return;          // skip near-zero-length links
+
+  // some links share a flash group, so they fire together
+  const k = (LINKS.lastK !== undefined && Math.random() < 0.4) ? LINKS.lastK : Math.random();
+  LINKS.lastK = k;
+  for (const v of [A, B]){
+    const p = place(v.u, v.v, v.pz - o.basePz, o.basePz);
+    o.P.push(p[0], p[1], p[2]);
+    o.D.push(v.seed);
+    o.A.push(v.ax[0], v.ax[1], v.ax[2]);
+    o.W.push(v.wi);
+    o.K.push(k);
+    o.minZ = Math.min(o.minZ, p[2]);
+  }
+}
+function closeLinkChunk(){
+  const o = LINKS.open; LINKS.open = null;
+  if (!o || !o.P.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(o.P, 3));
+  g.setAttribute('aSeed',    new THREE.Float32BufferAttribute(o.D, 1));
+  g.setAttribute('aAxis',    new THREE.Float32BufferAttribute(o.A, 3));
+  g.setAttribute('aWall',    new THREE.Float32BufferAttribute(o.W, 1));
+  g.setAttribute('aLink',    new THREE.Float32BufferAttribute(o.K, 1));
+  const m = new THREE.LineSegments(g, linkMat);
+  m.position.z = o.basePz + travelled;
+  scene.add(m);
+  LINKS.chunks.push({group:m, basePz:o.basePz, span:-o.minZ, geos:[g]});
+}
+function growLinks(){
+  if (!P.links) return;
+  const target = FAR_Z - CHUNK - travelled;
+  let guard = 0;
+  while (LINKS.pz > target && guard++ < 1500){
+    if (!LINKS.open) LINKS.open = {basePz:LINKS.pz, P:[], D:[], A:[], W:[], K:[], minZ:0};
+    const gap = Math.max(1.5, 9 / Math.max(0.05, P.linkDensity));
+    LINKS.pz -= gap * (Math.random() < 0.28 ? rnd(0.04, 0.22) : rnd(0.5, 2.1));
+    addLink(LINKS.pz);
+    if (LINKS.open.basePz - LINKS.pz > CHUNK) closeLinkChunk();
+  }
+}
+
+/* ---- neon: one continuous run following the path ---- */
+const NEON = {chunks:[], open:null, pz:0};
+function neonLines(){
+  const HH = P.height/2, ys = [];
+  if (P.neonWhere !== 1) ys.push( HH*(1 + P.balance) - P.neonDrop);
+  if (P.neonWhere !== 0) ys.push(-HH*(1 - P.balance) + P.neonDrop);
+  const xs = P.neonSpread > 0.01 ? [-P.neonSpread, P.neonSpread] : [0];
+  const out = [];
+  for (const y of ys) for (const x of xs) out.push([x, y]);
+  return out;
+}
+function growNeon(){
+  const target = FAR_Z - CHUNK - travelled;
+  let guard = 0;
+  while (NEON.pz > target && guard++ < 2000){
+    if (!NEON.open) NEON.open = {basePz:NEON.pz, P:[], U:[], minZ:0};
+    const o = NEON.open;
+    const p0 = NEON.pz, p1 = NEON.pz - 2.5;
+    const hw = Math.max(0.02, P.neonWidth)*0.5;
+    for (const L of neonLines()){
+      const A0 = place(L[0]-hw, L[1], p0 - o.basePz, o.basePz);
+      const A1 = place(L[0]+hw, L[1], p0 - o.basePz, o.basePz);
+      const B0 = place(L[0]-hw, L[1], p1 - o.basePz, o.basePz);
+      const B1 = place(L[0]+hw, L[1], p1 - o.basePz, o.basePz);
+      for (const q of [A0,A1,B1, A0,B1,B0]) o.P.push(q[0],q[1],q[2]);
+      o.U.push(0,1,1, 0,1,0);
+    }
+    o.minZ = Math.min(o.minZ, p1 - o.basePz);
+    NEON.pz = p1;
+    if (o.basePz - NEON.pz > CHUNK) closeNeonChunk();
+  }
+}
+function closeNeonChunk(){
+  const o = NEON.open; NEON.open = null;
+  if (!o || !o.P.length) return;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(o.P, 3));
+  g.setAttribute('aU',       new THREE.Float32BufferAttribute(o.U, 1));
+  const m = new THREE.Mesh(g, neonMat);
+  m.position.z = o.basePz + travelled;
+  scene.add(m);
+  NEON.chunks.push({group:m, basePz:o.basePz, span:-o.minZ, geos:[g]});
+}
+
+/* ---- lifecycle ---- */
+function dropChunk(c){ scene.remove(c.group); c.geos.forEach(g=>g.dispose()); }
+function clearAll(){
+  for (const w of WALLS){
+    w.chunks.forEach(dropChunk); w.chunks.length = 0;
+    w.verts.length = 0; w.open = null;
+    cutLanes(w, KILL_Z - travelled);
+  }
+  LINKS.chunks.forEach(dropChunk); LINKS.chunks.length = 0;
+  LINKS.open = null; LINKS.pz = KILL_Z - travelled;
+  NEON.chunks.forEach(dropChunk); NEON.chunks.length = 0;
+  NEON.open = null; NEON.pz = KILL_Z - travelled;
+}
+function rebuild(){
+  clearAll();
+  for (const w of WALLS) if (P[w.key]) fillWall(w);
+  for (const w of WALLS) if (P[w.key] && w.open) closeChunk(w);
+  growLinks();
+  if (P.neon) growNeon();
+}
+function applyEdgeVisibility(){
+  for (const w of WALLS) for (const c of w.chunks){
+    c.edges.f.visible = !!P.eFrame; c.edges.b.visible = !!P.eBack;
+    c.edges.d.visible = !!P.eDepth; c.edges.w.visible = !!P.wire;
+    c.edges.fc.visible = !P.flCells; c.edges.cl.visible = !!P.flCells;
+    c.edges.dt.visible = !!P.dots; c.edges.fe.visible = !!P.flEdges;
+    c.edges.vx.visible = !!P.verts;
+  }
+}
+function advance(dz){
+  travelled += dz;
+  for (const w of WALLS){
+    if (!P[w.key]){
+      if (w.chunks.length){ w.chunks.forEach(dropChunk); w.chunks.length = 0; }
+      w.verts.length = 0; w.open = null;
+      cutLanes(w, KILL_Z - travelled);
+      continue;
+    }
+    for (const c of w.chunks) c.group.position.z = c.basePz + travelled;
+    while (w.chunks.length && w.chunks[0].basePz + travelled - w.chunks[0].span > KILL_Z){
+      dropChunk(w.chunks.shift());
+    }
+    fillWall(w);
+    let stale = 0;
+    while (stale < w.verts.length && w.verts[stale].pz > KILL_Z + 14 - travelled) stale++;
+    if (stale > 150) w.verts.splice(0, stale);
+  }
+  for (const c of LINKS.chunks) c.group.position.z = c.basePz + travelled;
+  while (LINKS.chunks.length && LINKS.chunks[0].basePz + travelled - LINKS.chunks[0].span > KILL_Z){
+    dropChunk(LINKS.chunks.shift());
+  }
+  for (const c of NEON.chunks) c.group.position.z = c.basePz + travelled;
+  while (NEON.chunks.length && NEON.chunks[0].basePz + travelled - NEON.chunks[0].span > KILL_Z){
+    dropChunk(NEON.chunks.shift());
+  }
+  if (P.neon) growNeon();
+  else {
+    if (NEON.chunks.length){ NEON.chunks.forEach(dropChunk); NEON.chunks.length = 0; }
+    NEON.open = null; NEON.pz = KILL_Z - travelled;
+  }
+
+  if (P.links) growLinks();
+  else {
+    if (LINKS.chunks.length){ LINKS.chunks.forEach(dropChunk); LINKS.chunks.length = 0; }
+    LINKS.open = null;
+    LINKS.pz = KILL_Z - travelled;
+  }
+}
+
+/* ================= audio ================= */
+let ctx=null, analyser=null, freq=null, master=null;
+let source=null, mediaEl=null, micStream=null, mode='idle';
+
+function ensureCtx(){
+  if (ctx) return ctx;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = P.smooth;
+  freq = new Uint8Array(analyser.frequencyBinCount);
+  master = ctx.createGain();
+  master.gain.value = P.volume;
+  master.connect(analyser);
+  analyser.connect(ctx.destination);
+  return ctx;
+}
+function disconnectSource(){
+  stopSynth();
+  if (source){ try{ source.disconnect(); }catch(e){} source=null; }
+  if (micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream=null; }
+}
+function band(loHz, hiHz){
+  if (!analyser) return 0;
+  const nyq = ctx.sampleRate/2, n = freq.length;
+  const lo = Math.max(0, Math.floor(loHz/nyq*n));
+  const hi = Math.min(n-1, Math.ceil(hiHz/nyq*n));
+  let s=0; for (let i=lo;i<=hi;i++) s+=freq[i];
+  return clamp(s/((hi-lo+1)*255) * P.sens, 0, 1);
+}
+
+let synthOn=false, synthTimer=null, nextTime=0, step=0;
+const NOTES = [110, 130.81, 146.83, 164.81, 196.00, 220];
+const BASSLINE = [0,0,3,0, 2,0,0,4, 0,0,3,0, 5,4,2,0];
+let delayNode=null, noiseBuf=null;
+function noiseBuffer(){
+  const b = ctx.createBuffer(1, ctx.sampleRate*0.3, ctx.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+  return b;
+}
+function kick(t){
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.type='sine';
+  o.frequency.setValueAtTime(150,t);
+  o.frequency.exponentialRampToValueAtTime(44,t+0.13);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(1.0,t+0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.34);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t+0.4);
+}
+function hat(t,v){
+  const s=ctx.createBufferSource(), f=ctx.createBiquadFilter(), g=ctx.createGain();
+  s.buffer=noiseBuf; f.type='highpass'; f.frequency.value=7000;
+  g.gain.setValueAtTime(v,t);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t+0.06);
+}
+function bassNote(t,f0){
+  const o=ctx.createOscillator(), lp=ctx.createBiquadFilter(), g=ctx.createGain();
+  o.type='sawtooth'; o.frequency.value=f0;
+  lp.type='lowpass'; lp.frequency.setValueAtTime(900,t);
+  lp.frequency.exponentialRampToValueAtTime(180,t+0.22);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(0.32,t+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.26);
+  o.connect(lp); lp.connect(g); g.connect(master); o.start(t); o.stop(t+0.3);
+}
+function pluck(t,f0){
+  const o=ctx.createOscillator(), g=ctx.createGain();
+  o.type='triangle'; o.frequency.value=f0*4;
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(0.12,t+0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.22);
+  o.connect(g); g.connect(master); g.connect(delayNode); o.start(t); o.stop(t+0.25);
+}
+function playStep(i,t){
+  if (i%4===0) kick(t);
+  if (i%2===1) hat(t, i%4===3 ? 0.10 : 0.05);
+  const b = BASSLINE[i%16];
+  if (i%2===0) bassNote(t, NOTES[b]);
+  if (i%16===6 || i%16===11 || i%32===27) pluck(t, NOTES[(b+2)%NOTES.length]);
+}
+function startSynth(){
+  ensureCtx(); ctx.resume();
+  if (!noiseBuf) noiseBuf = noiseBuffer();
+  if (!delayNode){
+    delayNode = ctx.createDelay(1.0);
+    delayNode.delayTime.value = 60/P.bpm*0.75;
+    const fb = ctx.createGain(); fb.gain.value = 0.33;
+    const wet = ctx.createGain(); wet.gain.value = 0.45;
+    delayNode.connect(fb); fb.connect(delayNode);
+    delayNode.connect(wet); wet.connect(master);
+  }
+  synthOn = true; step = 0; nextTime = ctx.currentTime + 0.08;
+  tickSynth();
+}
+function tickSynth(){
+  if (!synthOn) return;
+  const spb = 60/P.bpm/4;
+  while (nextTime < ctx.currentTime + 0.25){
+    playStep(step, nextTime); nextTime += spb; step = (step+1)%64;
+  }
+  synthTimer = setTimeout(tickSynth, 40);
+}
+function stopSynth(){ synthOn=false; if (synthTimer){ clearTimeout(synthTimer); synthTimer=null; } }
+
+function useSynth(){
+  if (mode === 'synth'){ disconnectSource(); setMode('idle'); return; }
+  disconnectSource(); startSynth(); setMode('synth');
+}
+async function useMic(){
+  if (mode === 'mic'){ disconnectSource(); setMode('idle'); return; }
+  try {
+    ensureCtx(); await ctx.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({audio:{
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+    disconnectSource();
+    micStream = stream;
+    source = ctx.createMediaStreamSource(micStream);
+    source.connect(analyser);
+    setMode('mic');
+  } catch(err){
+    micStream = null;
+    say('Microphone unavailable');
+  }
+}
+/* ================= reactive state ================= */
+const S = {bass:0, low:0, mid:0, high:0, energy:0, flash:0, boost:0,
+           roll:0, rollVel:0, avgBass:0, lastBeat:-1, beats:0, fov:P.fov, pulseZ:999};
+let t = 0;
+
+function readAudio(dt){
+  let b,l,m,h;
+  if (analyser && mode!=='idle'){
+    analyser.getByteFrequencyData(freq);
+    b = band(28,110); l = band(110,320); m = band(320,2000); h = band(2000,9000);
+    if (b+l+m+h >= 0.01){
+      S.bass=lerp(S.bass,b,0.45); S.low=lerp(S.low,l,0.4);
+      S.mid=lerp(S.mid,m,0.3);   S.high=lerp(S.high,h,0.3);
+      afterBands(dt); return;
+    }
+  }
+  const snd = window.Confluence && Confluence.sound;       // a file playing in the kit's Sound tab
+  if (snd && snd.playing()){
+    b = clamp(snd.level('bass')*P.sens,0,1); m = clamp(snd.level('mid')*P.sens,0,1); h = clamp(snd.level('high')*P.sens,0,1); l = (b+m)/2;
+    S.bass=lerp(S.bass,b,0.45); S.low=lerp(S.low,l,0.4);
+    S.mid=lerp(S.mid,m,0.3);   S.high=lerp(S.high,h,0.3);
+    afterBands(dt); return;
+  }
+  const ph = (t*108/60) % 1;
+  b = Math.pow(1-ph, 3.2)*0.85*P.sens;
+  l = (0.30 + 0.16*Math.sin(t*0.9))*P.sens;
+  m = (0.26 + 0.12*Math.sin(t*1.7+1.1))*P.sens;
+  h = (0.18 + 0.10*Math.sin(t*2.6+2.3))*P.sens;
+  S.bass=lerp(S.bass,b,0.4); S.low=lerp(S.low,l,0.2);
+  S.mid=lerp(S.mid,m,0.2);   S.high=lerp(S.high,h,0.2);
+  afterBands(dt);
+}
+function afterBands(dt){
+  S.energy = clamp(S.bass*0.45 + S.low*0.3 + S.mid*0.2 + S.high*0.15, 0, 1);
+  S.avgBass = lerp(S.avgBass, S.bass, 0.04);
+  if (S.bass > S.avgBass*P.threshold + 0.06 && t - S.lastBeat > 0.19) beat();
+  S.flash = Math.max(0, S.flash - dt*3.2);
+  S.boost *= Math.pow(0.16, dt);
+}
+function beat(){
+  S.lastBeat = t; S.beats++; S.flash = 1;
+  S.boost += P.beatSurge * (1 + S.bass);
+  S.rollVel += rnd(-0.5, 0.5);
+  S.pulseZ = FAR_Z + 30;
+}
+
+/* ================= loop ================= */
+const clock = new THREE.Clock();
+let fpsAcc = 0, fpsN = 0;
+
+function frame(){
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  panel.tick(dt); syncFromPanel();
+  if (window.innerWidth !== lastW || window.innerHeight !== lastH) resize();
+  if (!P.paused) t += dt;
+
+  readAudio(dt);
+  const travel = P.paused ? 0 : (P.speed + S.energy*P.audioSpeed + S.boost);
+  advance(travel*dt);
+  S.pulseZ += (travel*1.4 + 130) * dt;
+  if (S.pulseZ > 60) S.pulseZ = 999;
+
+  /* camera */
+  const HW = P.width/2, HH = P.height/2, margin = P.step + P.moveAmp;
+  const camSh   = shapeAt(-travelled);
+  const aheadSh = shapeAt(-travelled - 26);
+  const sc = Math.max(0.2, camSh.s);
+  const swayX = Math.min(P.sway, Math.max(0, HW*sc - margin - 1.5));
+  const swayY = Math.min(P.sway*0.5, Math.max(0, HH*sc - margin - 1.2));
+
+  // eye point in cross-section coordinates, then carried onto the path
+  const ex = Math.sin(t*0.31)*swayX*0.8 + Math.sin(t*0.13)*swayX*0.4;
+  const ey = HH*P.balance + P.eye*Math.max(0, HH - margin - 1) + Math.cos(t*0.24)*swayY;
+  const cc = Math.cos(camSh.rot), ss = Math.sin(camSh.rot);
+  const wx = ex*camSh.s*cc - ey*camSh.s*ss + camSh.cx;
+  const wy = ex*camSh.s*ss + ey*camSh.s*cc + camSh.cy;
+  camera.position.set(lerp(ex, wx, P.follow), lerp(ey, wy, P.follow), 0);
+
+  const tc = Math.cos(aheadSh.rot), ts = Math.sin(aheadSh.rot);
+  const ty0 = HH*P.balance;
+  const tx = -ty0*aheadSh.s*ts + aheadSh.cx;
+  const ty =  ty0*aheadSh.s*tc + aheadSh.cy;
+  camera.up.set(0,1,0);
+  camera.lookAt(lerp(0, tx, P.follow), lerp(ty0, ty, P.follow), -26);
+  camera.rotateY(Math.sin(t*0.19)*0.05);
+  camera.rotateX(Math.sin(t*0.27)*0.025);
+  S.rollVel += (-S.roll*2.4 - S.rollVel*2.0)*dt;
+  S.roll += S.rollVel*dt;
+  camera.rotateZ(S.roll*P.roll + Math.sin(t*0.12)*P.roll*0.28 + P.follow*camSh.rot);
+  S.fov = lerp(S.fov, P.fov + S.bass*P.fovPulse, 1-Math.pow(0.01, dt));
+  camera.fov = S.fov; camera.updateProjectionMatrix();
+
+  /* uniforms */
+  const dark = !P.invert;
+  U.uTime.value = t;
+  U.uMode.value = P.moveMode;
+  U.uAmp.value = P.moveAmp;
+  U.uMSpeed.value = P.moveSpeed;
+  U.uMoveSet.value = P.moveSet;
+  U.uBeat.value = S.beats;
+  U.uBeatT.value = t - S.lastBeat;
+  U.uFog.value = P.fog;
+  U.uFall.value = P.edgeFall;
+  U.uOpacity.value = clamp(P.edge + S.energy*P.edgeAudio + S.flash*P.flash, 0, 1);
+  U.uPulseZ.value = S.pulseZ;
+  U.uPulseW.value = P.pulseW;
+  U.uPulseAmt.value = P.pulse;
+  U.uFlRate.value = P.flRate;
+  U.uFlAmt.value = P.flAmt;
+  U.uFlHold.value = P.flHold;
+  U.uFlBright.value = P.flBright;
+  U.uFlBeat.value = P.flBeat;
+  const shim = 1 - P.shimmer + P.shimmer*Math.sin(t*1.9);
+  U.uOpacity.value = clamp(U.uOpacity.value*shim, 0.01, 1);
+  const L = dark ? 0.5 + 0.5*(1-P.edgeSat) : 0.5*P.edgeSat;
+  U.uColor.value.setHSL(P.edgeHue, P.edgeSat, clamp(L, 0, 1));
+  U.uBg.value.setHex(dark ? 0x000000 : 0xffffff);
+
+  U.uFlMode.value  = P.flMode;
+  U.uFlWhere.value = P.flWhere;
+  U.uFlMix.value   = P.flMix;
+  U.uSweepW.value  = P.flWidth;
+  const sweep = (t * P.flRate * 0.3) % 1;
+  U.uSweep.value = (P.flMode === 3) ? lerp(FAR_Z, KILL_Z, sweep) : lerp(KILL_Z, FAR_Z, sweep);
+  U.uFlColA.value.set(P.flCol1);
+  U.uFlColB.value.set(P.flCol2);
+  U.uWallCol0.value.set(P.colL); U.uWallCol1.value.set(P.colR);
+  U.uWallCol2.value.set(P.colF); U.uWallCol3.value.set(P.colC);
+  U.uWallMix.value = P.wallMix;
+  U.uSheen.value = P.sheen; U.uGloss.value = P.gloss;
+  U.uSheenTint.value = P.sheenTint;
+  U.uPolar.value = dark ? 1 : -1;
+  U.uAtk.value = P.moveAtk; U.uDec.value = P.moveDec;
+  U.uStag.value = P.moveStag; U.uBias.value = P.moveBias;
+  U.uNeonCol.value.set(P.neonCol);
+  U.uNeonBright.value = P.neonBright * (1 + S.energy*P.neonAudio);
+  U.uDotSpeed.value = P.dotSpeed; U.uDotSize.value = P.dotSize;
+  U.uDotBright.value = P.dotBright; U.uDotBounce.value = P.dotBounce;
+  U.uDotVar.value = P.dotSpeedVar; U.uDotCol.value.set(P.dotCol);
+  U.uEStyle.value = P.eStyle; U.uDash.value = P.eDash;
+  U.uDotFade.value = P.dotFade;
+  U.uVxSize.value = P.vxSize; U.uVxBright.value = P.vxBright;
+  U.uFlEdgeCol.value.set(P.flColE);
+  UE.uFlBright.value = P.flEdgeBright;
+  U.uLkRate.value = P.linkRate;
+  U.uLkAmt.value  = P.linkAmt;
+  U.uLkHold.value = P.linkHold;
+  U.uLkBase.value = P.linkBase;
+  U.uLkBeat.value = P.lkBeat;
+  UW.uOpacity.value  = U.uOpacity.value * P.wireAmt;
+  UW.uPulseAmt.value = P.pulse * P.wireAmt;
+
+  /* ---- render scene into a target ---- */
+  renderer.setRenderTarget(rtScene);
+  if (P.trails){
+    fadeMat.color.copy(U.uBg.value);
+    fadeMat.opacity = clamp((1 - P.trailLen*0.92) * lerp(1, 0.6, S.energy), 0.04, 1);
+    renderer.clearDepth();
+    renderer.render(fadeScene, quadCam);
+    renderer.clearDepth();
+  } else {
+    renderer.setClearColor(U.uBg.value, 1);
+    renderer.clear();
+  }
+  renderer.render(scene, camera);
+
+  /* ---- glow ---- */
+  brightMat.uniforms.tDiffuse.value = rtScene.texture;
+  brightMat.uniforms.tDepth.value = rtScene.depthTexture || rtHB.texture;
+  brightMat.uniforms.uThresh.value = P.glowThresh;
+  brightMat.uniforms.uGlowDepth.value = rtScene.depthTexture ? P.glowDepth : 0;
+  brightMat.uniforms.uFogD.value = P.fog * 1.25;
+  brightMat.uniforms.uBg.value.copy(U.uBg.value);
+  pass(brightMat, rtBright);
+
+  const rw = 1/rtBright.width, rh = 1/rtBright.height, R = P.glowRadius;
+  blurMat.uniforms.tDiffuse.value = rtBright.texture;
+  blurMat.uniforms.uDir.value.set(rw*R, 0); pass(blurMat, rtA);
+  blurMat.uniforms.tDiffuse.value = rtA.texture;
+  blurMat.uniforms.uDir.value.set(0, rh*R); pass(blurMat, rtB);
+  blurMat.uniforms.tDiffuse.value = rtB.texture;
+  blurMat.uniforms.uDir.value.set(rw*R*2.5, 0); pass(blurMat, rtA);
+  blurMat.uniforms.tDiffuse.value = rtA.texture;
+  blurMat.uniforms.uDir.value.set(0, rh*R*2.5); pass(blurMat, rtB);
+
+  /* ---- halation: much wider, tinted, low res ---- */
+  const hw = 1/rtHA.width, hh = 1/rtHA.height;
+  blurMat.uniforms.tDiffuse.value = rtB.texture;
+  blurMat.uniforms.uDir.value.set(hw*3, 0); pass(blurMat, rtHA);
+  blurMat.uniforms.tDiffuse.value = rtHA.texture;
+  blurMat.uniforms.uDir.value.set(0, hh*3); pass(blurMat, rtHB);
+  blurMat.uniforms.tDiffuse.value = rtHB.texture;
+  blurMat.uniforms.uDir.value.set(hw*6, 0); pass(blurMat, rtHA);
+  blurMat.uniforms.tDiffuse.value = rtHA.texture;
+  blurMat.uniforms.uDir.value.set(0, hh*6); pass(blurMat, rtHB);
+
+  /* ---- anamorphic streaks: one axis only, widening each pass ---- */
+  const doStreak = P.streak > 0.001;
+  if (doStreak){
+    const ang = P.streakAngle * Math.PI/180;
+    const dx = Math.cos(ang)*rw, dy = Math.sin(ang)*rh;
+    const L = P.streakLen;
+    blurMat.uniforms.tDiffuse.value = rtBright.texture;
+    blurMat.uniforms.uDir.value.set(dx*L, dy*L);        pass(blurMat, rtS1);
+    blurMat.uniforms.tDiffuse.value = rtS1.texture;
+    blurMat.uniforms.uDir.value.set(dx*L*3.5, dy*L*3.5); pass(blurMat, rtS2);
+    blurMat.uniforms.tDiffuse.value = rtS2.texture;
+    blurMat.uniforms.uDir.value.set(dx*L*12, dy*L*12);   pass(blurMat, rtS1);
+  }
+
+  /* ---- starburst spikes and ghost reflections ---- */
+  const doFlare = P.star > 0.001 || P.ghosts > 0.001;
+  if (doFlare){
+    const fu = flareMat.uniforms;
+    fu.tBright.value = rtBright.texture;
+    fu.tSoft.value   = rtB.texture;
+    fu.uStar.value   = P.star;
+    fu.uStarLen.value = P.starLen * 0.012;
+    fu.uStarAngle.value = P.starAngle * Math.PI/180;
+    fu.uStarLines.value = [2,3,4][P.starArms] || 3;
+    fu.uGhost.value  = P.ghosts;
+    fu.uGhostCount.value = P.ghostCount;
+    fu.uGhostSpread.value = P.ghostSpread;
+    pass(flareMat, rtFl);
+    flareDirty = true;
+  }
+
+  /* ---- veiling glare: the halation buffer taken much wider and flatter ---- */
+  const doVeil = P.veil > 0.001;
+  if (doVeil){
+    blurMat.uniforms.tDiffuse.value = rtHB.texture;
+    blurMat.uniforms.uDir.value.set(hw*14, 0);  pass(blurMat, rtV1);
+    blurMat.uniforms.tDiffuse.value = rtV1.texture;
+    blurMat.uniforms.uDir.value.set(0, hh*14);  pass(blurMat, rtV2);
+    blurMat.uniforms.tDiffuse.value = rtV2.texture;
+    blurMat.uniforms.uDir.value.set(hw*26, 0);  pass(blurMat, rtV1);
+    blurMat.uniforms.tDiffuse.value = rtV1.texture;
+    blurMat.uniforms.uDir.value.set(0, hh*26);  pass(blurMat, rtV2);
+  }
+
+  /* ---- composite ---- */
+  const cu = compMat.uniforms;
+  cu.tStreak.value = doStreak ? rtS1.texture : rtHB.texture;
+  cu.tFlare.value  = doFlare  ? rtFl.texture : rtHB.texture;
+  cu.tVeil.value   = doVeil   ? rtV2.texture : rtHB.texture;
+  cu.uStreak.value = doStreak ? P.streak : 0;
+  cu.uVeil.value   = doVeil   ? P.veil : 0;
+  cu.uStreakCol.value.set(P.streakCol);
+  if (!doFlare){ cu.tFlare.value = rtFl.texture; flareBlank(); }
+  cu.tScene.value = rtScene.texture;
+  cu.tGlow.value  = rtB.texture;
+  cu.tHal.value   = rtHB.texture;
+  cu.uGlow.value  = P.glow;
+  cu.uHal.value   = P.halation;
+  cu.uHalColor.value.setHSL(P.halHue, 0.85, 0.55);
+  cu.uChroma.value = P.chroma * (0.35 + P.chromaMotion*(travel/90) + S.flash*0.45);
+  cu.uDistort.value = P.distort;
+  cu.uVig.value = P.vignette;
+  cu.uBg.value.copy(U.uBg.value);
+  cu.uPol.value = dark ? 1 : -1;
+  cu.uFbZoom.value = P.fbZoom;
+  cu.uFbRot.value  = P.fbRot;
+
+  if (P.feedback > 0.001){
+    ensureFeedback(rtScene.width, rtScene.height);
+    cu.tFeed.value  = fbA.texture;
+    cu.uFbAmt.value = P.feedback;
+    pass(compMat, fbB);
+    copyMat.uniforms.tDiffuse.value = fbB.texture;
+    pass(copyMat, null);
+    const sw = fbA; fbA = fbB; fbB = sw;
+  } else {
+    cu.tFeed.value  = rtHB.texture;   // never sampled, just needs to be bound
+    cu.uFbAmt.value = 0;
+    pass(compMat, null);
+  }
+
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5){ if (!sayHold) panel.status(Math.round(fpsN/fpsAcc)+' fps'); fpsAcc=0; fpsN=0; }
+}
+
+/* ================= control panel ================= */
+const GROUPS = [
+  {name:'Motion', items:[
+    {k:'speed',      l:'Base speed',  min:0, max:90, s:1},
+    {k:'audioSpeed', l:'Audio speed', min:0, max:90, s:1},
+    {k:'beatSurge',  l:'Beat surge',  min:0, max:60, s:1},
+    {k:'sway',       l:'Sway',        min:0, max:5,  s:0.1},
+    {k:'roll',       l:'Roll',        min:0, max:0.6,s:0.01},
+    {k:'eye',        l:'Eye level',   min:-0.8, max:0.8, s:0.05}
+  ]},
+  {name:'Hallway', rebuild:true, items:[
+    {k:'width',      l:'Width',        min:6, max:44, s:0.5, rebuild:true},
+    {k:'height',     l:'Height',       min:5, max:34, s:0.5, rebuild:true},
+    {k:'blockLen',   l:'Block length', min:4, max:40, s:0.5},
+    {k:'lenVar',     l:'Length varies',min:0, max:0.9,s:0.05},
+    {k:'bands',      l:'Blocks across',min:1, max:9,  s:1},
+    {k:'bandsVar',   l:'Count varies', min:0, max:3,  s:1},
+    {k:'heightVar',  l:'Height spread',min:0, max:1,  s:0.05},
+    {k:'minH',       l:'Min height',   min:0.3, max:8, s:0.1},
+    {k:'seamDrift',  l:'Seam drift',   min:0, max:8,  s:0.25},
+    {k:'recut',      l:'Re-cut',       min:0, max:1,  s:0.05},
+    {k:'scatter',    l:'Break up',     min:0, max:0.95, s:0.05},
+    {k:'step',       l:'Step inward',  min:0, max:6,  s:0.1},
+    {k:'thickness',  l:'Block depth',  min:2, max:24, s:0.5},
+    {k:'splitChance',l:'Extra cuts',   min:0, max:1,  s:0.05},
+    {k:'gap',        l:'Joint gap',    min:0, max:1.2,s:0.05},
+    {k:'stepChance', l:'Step chance', min:0, max:1, s:0.05},
+    {k:'openings',   l:'Openings',    min:0, max:0.5, s:0.02, rebuild:true},
+    {k:'balance',    l:'Floor/ceiling', min:-0.6, max:0.6, s:0.05},
+    {k:'corner',     l:'Corner gap',  min:0, max:1, s:0.05},
+    {k:'merge',      l:'Wide blocks', min:0, max:0.95, s:0.05}
+  ], toggles:[
+    {k:'organic', l:'Organic'},
+    {k:'wallL', l:'Left'}, {k:'wallR', l:'Right'},
+    {k:'wallF', l:'Floor'}, {k:'wallC', l:'Ceiling'}
+  ], buttons:[{id:'bRebuild', l:'Rebuild now'}, {id:'bRandom', l:'Randomise'}]},
+  {name:'Hallway shape', rebuild:true, items:[
+    {k:'bend',       l:'Bend',        min:0, max:16,  s:0.5, rebuild:true},
+    {k:'rise',       l:'Rise',        min:0, max:10,  s:0.5, rebuild:true},
+    {k:'bendPeriod', l:'Bend length', min:40, max:400, s:5,  rebuild:true},
+    {k:'twist',      l:'Twist',       min:-90, max:90, s:1,  rebuild:true},
+    {k:'flare',      l:'Flare',       min:0, max:0.45, s:0.01, rebuild:true},
+    {k:'flarePeriod',l:'Flare length',min:20, max:300, s:5,  rebuild:true},
+    {k:'follow',     l:'Camera follow',min:0, max:1,  s:0.05}
+  ]},
+  {name:'Block movement', choices:[
+    {k:'moveMode', l:'Mode',
+     opts:['Off','Ambient','Wave','Chaos','Instant','Relay','Cascade']}
+  ], items:[
+    {k:'moveAmp',   l:'Range', min:0, max:5, s:0.1, rebuild:true},
+    {k:'moveSpeed', l:'Rate',  min:0.05, max:4, s:0.05},
+    {k:'moveSet',   l:'How many move', min:0.02, max:1, s:0.02},
+    {k:'moveAtk',   l:'Attack',  min:0.01, max:0.9, s:0.01},
+    {k:'moveDec',   l:'Decay',   min:0.02, max:1.5, s:0.02},
+    {k:'moveStag',  l:'Stagger', min:0, max:0.95, s:0.05},
+    {k:'moveBias',  l:'Bias',    min:-1, max:1, s:0.05}
+  ]},
+  {name:'Edges', items:[
+    {k:'edge',      l:'Brightness',  min:0, max:1,   s:0.02},
+    {k:'sheen',     l:'Face sheen',  min:0, max:1,   s:0.02},
+    {k:'gloss',     l:'Face gloss',  min:0, max:1,   s:0.02},
+    {k:'sheenTint', l:'Flash on faces', min:0, max:1, s:0.05},
+    {k:'edgeAudio', l:'On audio',    min:0, max:1,   s:0.02},
+    {k:'shimmer',   l:'Shimmer',     min:0, max:0.6, s:0.02},
+    {k:'flash',     l:'Beat lift',   min:0, max:0.6, s:0.02},
+    {k:'edgeHue',   l:'Hue',         min:0, max:1,   s:0.01},
+    {k:'edgeSat',   l:'Saturation',  min:0, max:1,   s:0.02},
+    {k:'edgeFall',  l:'Depth falloff',min:0.2, max:3, s:0.05},
+    {k:'pulse',     l:'Beat pulse',  min:0, max:1,   s:0.05},
+    {k:'pulseW',    l:'Pulse width', min:4, max:90,  s:1},
+    {k:'wireAmt',   l:'Grid opacity',min:0, max:1,   s:0.02},
+    {k:'wireCell',  l:'Grid size',   min:0.5, max:8, s:0.25, rebuild:true},
+    {k:'eDash',     l:'Dash size',   min:0.1, max:12, s:0.1},
+    {k:'vxSize',    l:'Corner size', min:0.2, max:10, s:0.1},
+    {k:'vxBright',  l:'Corner glow', min:0, max:1.5, s:0.05}
+  ], choices:[
+    {k:'eStyle', l:'Style', opts:['Solid','Dashed','Dotted','Comet','Runner']}
+  ], toggles:[
+    {k:'eFrame', l:'Front frame'}, {k:'eDepth', l:'Depth lines'},
+    {k:'eBack', l:'Back frame'}, {k:'wire', l:'Grid'}, {k:'verts', l:'Corners'}
+  ]},
+  {name:'Face flashes', choices:[
+    {k:'flMode',  l:'Mode',  opts:['Random','Staggered','Front to back','Back to front']},
+    {k:'flWhere', l:'Where', opts:['All walls','Sides','Floor & ceiling']}
+  ], items:[
+    {k:'flAmt',    l:'How many',   min:0, max:1,    s:0.01},
+    {k:'flRate',   l:'Frequency',  min:0.1, max:12, s:0.1},
+    {k:'flHold',   l:'Hold',       min:0.02, max:1, s:0.02},
+    {k:'flWidth',  l:'Sweep width',min:3, max:70,   s:1},
+    {k:'flBright', l:'Brightness', min:0, max:1.5,  s:0.05},
+    {k:'flCol1',   l:'Main colour',   type:'color'},
+    {k:'flCol2',   l:'Second colour', type:'color'},
+    {k:'flMix',    l:'Second share',  min:0, max:1, s:0.02},
+    {k:'flColE',      l:'Edge colour',   type:'color'},
+    {k:'flEdgeBright',l:'Edge brightness', min:0, max:1.5, s:0.05}
+  ], toggles:[{k:'flBeat', l:'On beat'}, {k:'flCells', l:'Grid cells'},
+              {k:'flEdges', l:'Edge flash'}]},
+  {name:'Wall colours', choices:[
+    {k:'palette', l:'Theme', opts:['Custom','Vapour','Miami','Arcade','Phosphor','Sunset']}
+  ], items:[
+    {k:'wallMix', l:'Tint amount', min:0, max:1, s:0.02},
+    {k:'colL', l:'Left',    type:'color'},
+    {k:'colR', l:'Right',   type:'color'},
+    {k:'colF', l:'Floor',   type:'color'},
+    {k:'colC', l:'Ceiling', type:'color'}
+  ]},
+  {name:'Neon run', choices:[
+    {k:'neonWhere', l:'Where', opts:['Ceiling','Floor','Both']}
+  ], items:[
+    {k:'neonDrop',   l:'Offset',     min:0, max:8, s:0.1, rebuild:true},
+    {k:'neonSpread', l:'Split',      min:0, max:14, s:0.5, rebuild:true},
+    {k:'neonWidth',  l:'Width',      min:0.05, max:4, s:0.05, rebuild:true},
+    {k:'neonBright', l:'Brightness', min:0, max:1.5, s:0.05},
+    {k:'neonAudio',  l:'On audio',   min:0, max:3, s:0.05},
+    {k:'neonCol',    l:'Colour',     type:'color'}
+  ], toggles:[{k:'neon', l:'Neon'}]},
+  {name:'Edge dots', choices:[
+    {k:'dotMode', l:'Circuit', opts:['Front frame','Side faces','All faces','Mixed']}
+  ], items:[
+    {k:'dotDensity', l:'How many',   min:0, max:50, s:0.25, rebuild:true},
+    {k:'dotSpeed',   l:'Speed',      min:0.02, max:2, s:0.02},
+    {k:'dotSpeedVar',l:'Speed spread', min:0, max:1, s:0.02},
+    {k:'dotFade',    l:'Speed fade',  min:0, max:1, s:0.05},
+    {k:'dotCol',     l:'Colour',     type:'color'},
+    {k:'dotSize',    l:'Size',       min:0.1, max:8, s:0.1},
+    {k:'dotBright',  l:'Brightness', min:0, max:1.5, s:0.05}
+  ], toggles:[{k:'dots', l:'Dots'}, {k:'dotBounce', l:'Bounce'}]},
+  {name:'Links', choices:[
+    {k:'linkPair', l:'Between', opts:['Sides','Floor & ceiling','Both','Any']}
+  ], items:[
+    {k:'linkDensity', l:'How many', min:0.02, max:1.5, s:0.02, rebuild:true},
+    {k:'linkSkew',    l:'Skew',     min:0, max:60, s:1, rebuild:true},
+    {k:'linkAmt',     l:'Lit at once', min:0, max:1, s:0.02},
+    {k:'linkRate',    l:'Frequency',  min:0.1, max:10, s:0.1},
+    {k:'linkHold',    l:'Hold',       min:0.02, max:1, s:0.02},
+    {k:'linkBase',    l:'Resting',    min:0, max:0.5, s:0.01}
+  ], toggles:[{k:'links', l:'Links'}, {k:'lkBeat', l:'On beat'}]},
+  {name:'Flare', choices:[
+    {k:'starArms', l:'Spikes', opts:['4','6','8']}
+  ], items:[
+    {k:'streak',      l:'Streaks',      min:0, max:2, s:0.05},
+    {k:'streakLen',   l:'Streak length',min:0.5, max:10, s:0.1},
+    {k:'streakAngle', l:'Streak angle', min:0, max:180, s:1},
+    {k:'streakCol',   l:'Streak colour', type:'color'},
+    {k:'star',        l:'Starburst',    min:0, max:2, s:0.05},
+    {k:'starLen',     l:'Spike length', min:0.5, max:10, s:0.1},
+    {k:'starAngle',   l:'Spike angle',  min:0, max:90, s:1},
+    {k:'ghosts',      l:'Ghosts',       min:0, max:2, s:0.05},
+    {k:'ghostCount',  l:'Ghost count',  min:1, max:6, s:1},
+    {k:'ghostSpread', l:'Ghost spread', min:0.1, max:1.2, s:0.05},
+    {k:'veil',        l:'Veiling glare',min:0, max:1.5, s:0.05}
+  ]},
+  {name:'Feedback', items:[
+    {k:'feedback', l:'Amount', min:0, max:0.96, s:0.02},
+    {k:'fbZoom',   l:'Zoom',   min:0.92, max:1.1, s:0.005},
+    {k:'fbRot',    l:'Spin',   min:-0.03, max:0.03, s:0.001}
+  ]},
+  {name:'Lens', items:[
+    {k:'glow',       l:'Glow',        min:0, max:2,    s:0.05},
+    {k:'glowThresh', l:'Glow gate',   min:0, max:0.8,  s:0.02},
+    {k:'glowRadius', l:'Glow spread', min:0.5, max:6,  s:0.1},
+    {k:'glowDepth',  l:'Glow by depth', min:0, max:1, s:0.05},
+    {k:'halation',   l:'Halation',    min:0, max:2,    s:0.05},
+    {k:'halHue',     l:'Halation hue',min:0, max:1,    s:0.01},
+    {k:'chroma',     l:'RGB split',   min:0, max:3,    s:0.05},
+    {k:'chromaMotion',l:'Split from speed', min:0, max:3, s:0.05},
+    {k:'distort',    l:'Lens warp',   min:-0.4, max:0.6, s:0.01},
+    {k:'vignette',   l:'Vignette',    min:0, max:1,    s:0.05},
+    {k:'fov',        l:'Field of view',min:40, max:115, s:1},
+    {k:'fovPulse',   l:'Lens pulse',  min:0, max:40,   s:1},
+    {k:'fog',        l:'Fog',         min:0.002, max:0.04, s:0.001},
+    {k:'trailLen',   l:'Trail length',min:0, max:1,    s:0.05}
+  ], toggles:[{k:'trails', l:'Trails'}, {k:'invert', l:'Invert'}]},
+  {name:'Audio', items:[
+    {k:'sens',      l:'Sensitivity',   min:0.2, max:3, s:0.05},
+    {k:'threshold', l:'Beat threshold',min:1.05, max:2, s:0.01},
+    {k:'smooth',    l:'Smoothing',     min:0.3, max:0.95, s:0.01},
+    {k:'volume',    l:'Volume',        min:0, max:1, s:0.02},
+    {k:'bpm',       l:'Track tempo',   min:70, max:170, s:1}
+  ]}
+];
+
+const TIPS = {
+  speed:"Constant forward travel, in units per second.",
+  audioSpeed:"Extra speed added in proportion to the overall loudness.",
+  beatSurge:"A kick of speed on every detected beat, decaying quickly.",
+  sway:"How far the camera drifts side to side. Clamped so you can't hit a wall.",
+  roll:"How much the camera tilts around its own axis, plus a jolt on each beat.",
+  eye:"Height in the corridor: -0.8 skims the floor, 0.8 rides the ceiling.",
+  width:"Clear width of the hallway between the side walls.",
+  height:"Clear height between floor and ceiling.",
+  blockLen:"Average depth of a block along the corridor.",
+  lenVar:"How much block depth varies around that average.",
+  bands:"How many lanes each wall is divided into across its face.",
+  bandsVar:"Lets each wall pick its own lane count, so walls differ.",
+  heightVar:"Unevenness of lane heights. 0 makes every lane equal.",
+  minH:"Smallest allowed lane height. Raise it for a few big plates.",
+  seamDrift:"How far a boundary between two lanes wanders as you travel.",
+  recut:"Chance the wall is re-divided from scratch when its lanes line up.",
+  scatter:"Chance a block is split into irregular pieces. The main cure for a grid look.",
+  step:"How far a block can step into the hallway from the wall plane.",
+  thickness:"How deep blocks extend back into the dark behind the wall.",
+  splitChance:"In grid mode, chance a row is cut in two along its depth.",
+  gap:"Shrinks every block slightly so the joints open up.",
+  stepChance:"Fraction of blocks that step inward at all.",
+  openings:"Chance a block is skipped entirely, leaving an alcove.",
+  balance:"Shifts the corridor axis up or down without changing its height.",
+  merge:"Chance a block spans several lanes at once, making wide slabs.",
+  organic:"Staggered lanes with independent lengths. Off returns to aligned rows.",
+  bend:"Sideways swing of the corridor's centre line.",
+  rise:"Vertical swing of the centre line.",
+  bendPeriod:"Distance covered by one full bend cycle.",
+  twist:"Rotation of the cross-section, in degrees per 100 units travelled.",
+  flare:"How much the whole section scales up and down along its length.",
+  flarePeriod:"Distance covered by one flare cycle.",
+  follow:"Whether the camera rides the path or holds straight while it swings past.",
+  moveAmp:"How far blocks slide along their wall normal.",
+  moveSpeed:"Rate of the movement, and the length of each turn in relay modes.",
+  moveSet:"Share of blocks holding the turn at once, in relay and cascade.",
+  moveAtk:"Fraction of the turn spent moving out.",
+  moveDec:"How quickly a block settles back after its peak.",
+  moveStag:"In cascade, how much each block's start is delayed within the turn.",
+  moveBias:"Pushes movement outward or inward instead of both ways.",
+  edge:"Base opacity of the block edges.",
+  sheen:"Rim light on the solid faces at grazing angles. Reads as polished.",
+  gloss:"Highlight on faces pointing straight at you.",
+  edgeAudio:"Extra edge brightness in proportion to loudness.",
+  shimmer:"Slow breathing of the edge brightness.",
+  flash:"Extra edge brightness on each beat.",
+  edgeHue:"Hue of the edges. Only visible once saturation is up.",
+  edgeSat:"0 keeps edges white; 1 gives full colour.",
+  edgeFall:"How fast edges fade with distance, on top of fog.",
+  pulse:"Brightness of the band of light that races up the hallway on a beat.",
+  pulseW:"Length of that band.",
+  wireAmt:"Opacity of the subdivision grid, relative to the edges.",
+  wireCell:"Size of one grid cell in world units. Also sets the flashing cells.",
+  flAmt:"Share of faces lit at any one time.",
+  flRate:"How often the flashing re-picks, or how fast the sweep moves.",
+  flHold:"How long each flash takes to fade.",
+  flWidth:"Thickness of the sweeping plane in the front-to-back modes.",
+  flBright:"Peak brightness of a flash.",
+  flCol1:"Colour most flashes take.",
+  flCol2:"Colour the rest take.",
+  flMix:"What share of flashes use the second colour.",
+  flCells:"Flash single grid cells instead of whole block faces.",
+  corner:"How much room the floor and ceiling leave at the corners. 0 closes the seam; at 1 blocks can never intersect.",
+  sheenTint:"How much a flashing block carries the flash through its solid faces: the sheen and gloss turn the edge-flash colour and brighten, on that block alone.",
+  palette:"Ready-made retro palettes. Picking one fills the four colours below and turns the tint up.",
+  wallMix:"How strongly each wall's own colour replaces the edge colour.",
+  colL:"Colour for the left wall.", colR:"Colour for the right wall.",
+  colF:"Colour for the floor.",     colC:"Colour for the ceiling.",
+  neonDrop:"Distance of the neon run from the surface it hangs on.",
+  neonSpread:"Splits the run into two lines, this far either side of centre.",
+  neonBright:"Brightness of the neon. Above ~0.6 it starts to bloom.",
+  neonAudio:"How much the neon brightens with the music.",
+  neonCol:"Colour of the neon run.",
+  dotDensity:"Share of edges that carry a travelling dot.",
+  dotSpeed:"How fast dots run along their edge.",
+  dotSpeedVar:"Spread of speeds between dots, so they drift apart.",
+  eStyle:"How edges are drawn: solid, dashed, dotted, a fading comet, or a pulse that slides along.",
+  eDash:"Length of one dash, dot or comet in world units.",
+  verts:"A point at every corner of every block.",
+  vxSize:"Size of the corner points.",
+  vxBright:"Brightness of the corner points.",
+  glowDepth:"Makes distant sources bloom less than near ones, using the real scene depth. Costs multisampling, so edges get slightly harder.",
+  dotCol:"Colour of the dots.",
+  dotFade:"Dims the faster dots and lifts the slower ones, the way a moving point smears.",
+  dotMode:"Which loop each dot circles: the front frame, a side face, any face, or a mix.",
+  flColE:"Colour of the edge flash, separate from the face colours.",
+  flEdgeBright:"Brightness of the edge flash.",
+  flEdges:"Flash the block's front frame along with its face, in its own colour.",
+  neonWidth:"Thickness of the neon ribbon. It has a soft falloff across its width.",
+  dotSize:"Dot size in pixels at close range.",
+  dotBright:"Dot brightness.",
+  dotBounce:"Dots bounce back and forth instead of looping one way.",
+  linkDensity:"How many links are placed along the corridor.",
+  linkSkew:"How far apart in depth the two ends of a link can sit.",
+  linkAmt:"Share of links lit at once.",
+  linkRate:"How often the link flashing re-picks.",
+  linkHold:"How long a lit link takes to fade.",
+  linkBase:"Opacity of links between flashes. 0 hides them until they fire.",
+  feedback:"How much of the last frame is mixed back in.",
+  fbZoom:"Scale applied to the fed-back frame. Above 1 pushes echoes outward.",
+  fbRot:"Rotation applied to the fed-back frame each frame.",
+  glow:"Strength of the bloom around bright pixels.",
+  glowThresh:"How bright a pixel must be before it blooms.",
+  glowRadius:"How far the bloom spreads.",
+  halation:"A much wider, tinted bleed around highlights, like film.",
+  streak:"Anamorphic streaks: the bar of light stretching out of every bright source along one axis.",
+  streakLen:"How far the streaks reach.",
+  streakAngle:"Which way the streaks lie. 0 is horizontal, like an anamorphic lens.",
+  streakCol:"Tint of the streaks. Anamorphic streaks are usually blue.",
+  star:"Starburst: the spokes an aperture throws from a point of light.",
+  starLen:"How far the spikes reach.",
+  starArms:"Number of spikes, following the number of aperture blades.",
+  starAngle:"Rotates the whole star.",
+  ghosts:"The chain of faint reflections that marches through the frame centre, opposite each bright source.",
+  ghostCount:"How many ghosts are in the chain.",
+  ghostSpread:"How far apart the ghosts sit along that line.",
+  veil:"Veiling glare: a broad low-contrast wash that lifts the blacks around bright areas.",
+  halHue:"Colour of that bleed.",
+  chroma:"Red and blue channel separation, applied after the glow.",
+  chromaMotion:"How much the separation opens up with speed.",
+  distort:"Lens curvature: negative pinches, positive bulges.",
+  vignette:"Darkening toward the corners.",
+  fov:"Field of view. Wider exaggerates the speed.",
+  fovPulse:"How much the field of view opens on low end.",
+  fog:"How quickly everything fades into the distance.",
+  trailLen:"How long the previous frames linger.",
+  sens:"Gain on the incoming audio bands.",
+  threshold:"How much louder than average the bass must be to count as a beat.",
+  smooth:"Smoothing on the spectrum. Higher is calmer.",
+  volume:"Output level.",
+  bpm:"Tempo of the built-in generated track."
+};
+const TOG_REBUILD = {organic:1, flCells:1, flEdges:1, verts:1};
+function fmt(v, s){
+  if (s >= 1) return String(Math.round(v));
+  if (s >= 0.05) return (Math.round(v*100)/100).toString();
+  return v.toFixed(3);
+}
+
+/* ---- the shared Confluence kit: its rows are made from GROUPS above ---- */
+const KIND = {}, NEEDS = {};                     // per key: 'num' | 'col' | 'tog' | 'pick', and whether a change rebuilds the hallway
+const DEG = {streakAngle:1, starAngle:1, fov:1, twist:1};
+function rowsOf(name){
+  const g = GROUPS.find(x => x.name === name), rows = [];
+  if (g.toggles) for (const tg of g.toggles){ KIND[tg.k] = 'tog'; NEEDS[tg.k] = !!(g.rebuild || TOG_REBUILD[tg.k]);
+    rows.push({k:tg.k, type:'chips', label:tg.l, value:DEFAULTS[tg.k] ? 'on' : 'off', options:[['off','Off'],['on','On']], tip:TIPS[tg.k]}); }
+  if (g.choices) for (const ch of g.choices){ KIND[ch.k] = 'pick'; NEEDS[ch.k] = false;
+    rows.push({k:ch.k, type:'chips', label:ch.l, value:'o'+DEFAULTS[ch.k], options:ch.opts.map((o,i)=>['o'+i, o]), tip:TIPS[ch.k]}); }
+  let cols = [];
+  const flush = ()=>{ if (cols.length){ rows.push({type:'color', colors:cols}); cols = []; } };
+  if (g.items) for (const it of g.items){ NEEDS[it.k] = !!(it.rebuild || g.rebuild);
+    if (it.type === 'color'){ KIND[it.k] = 'col'; cols.push({k:it.k, label:it.l, value:DEFAULTS[it.k]}); if (cols.length === 3) flush(); continue; }
+    flush(); KIND[it.k] = 'num';
+    rows.push({k:it.k, label:it.l, min:it.min, max:it.max, step:it.s, value:DEFAULTS[it.k], tip:TIPS[it.k],
+               format: DEG[it.k] ? (v=> Math.round(v)+'°') : (v=> fmt(v, it.s)), lfo: !NEEDS[it.k] && it.k !== 'bpm' && it.k !== 'volume'}); }
+  flush();
+  return rows;
+}
+const grp = (name, as) => ({name: as || name, rows: rowsOf(name)});
+const TABS = [
+  {id:'motion', name:'Motion', groups:[grp('Motion'), grp('Block movement')]},
+  {id:'hallway', name:'Hallway', groups:[grp('Hallway'), grp('Hallway shape', 'Shape')]},
+  {id:'edges', name:'Edges', groups:[grp('Edges'), grp('Edge dots'), grp('Links'), grp('Neon run')]},
+  {id:'faces', name:'Faces', groups:[grp('Face flashes'), grp('Wall colours')]},
+  {id:'lens', name:'Lens', groups:[grp('Lens'), grp('Flare'), grp('Feedback')]},
+  {id:'listen', name:'Listen', groups:[{name:'Listening', rows:[
+    {type:'note', text:'The hallway moves with sound: a file playing in the Sound tab, the generated track, or the microphone. With none of them it keeps a quiet pulse of its own.'},
+    {type:'buttons', buttons:[{label:'Generated track', onClick:()=> useSynth()}, {label:'Microphone', onClick:()=> useMic()}]}
+  ].concat(rowsOf('Audio'))}]}
+];
+const enc = (k, v) => KIND[k] === 'tog' ? (v ? 'on' : 'off') : KIND[k] === 'pick' ? 'o'+v : v;
+const dec = (k, v) => KIND[k] === 'tog' ? (v === 'on' ? 1 : 0) : KIND[k] === 'pick' ? +String(v).slice(1) : v;
+const STEP = {}; GROUPS.forEach(g => (g.items||[]).forEach(it => { if (it.s) STEP[it.k] = it; }));
+/* write a value the way a person would: through the panel */
+function setP(k, v){
+  if (!(k in KIND)){ P[k] = v; return; }
+  if (KIND[k] === 'num'){ const it = STEP[k]; v = clamp(Math.round(v/it.s)*it.s, it.min, it.max); v = +v.toFixed(4); }
+  P[k] = v; panel.set(k, enc(k, v));
+}
+function syncFromPanel(){ const v = panel.values; for (const k in KIND){ const x = v[k]; if (x !== undefined) P[k] = dec(k, x); } }
+let inPalette = false, ready = false;
+function onChange(k, needsRebuild){
+  if (k === 'smooth' && analyser) analyser.smoothingTimeConstant = P.smooth;
+  if (k === 'volume' && master) master.gain.value = P.volume;
+  if (k === 'bpm' && delayNode) delayNode.delayTime.value = 60/P.bpm*0.75;
+  if (k === 'invert') document.body.classList.toggle('invert', !!P.invert);
+  if (k === 'palette' && PALETTES[P.palette] && !inPalette){
+    inPalette = true;
+    const pal = PALETTES[P.palette]; for (const c in pal) setP(c, pal[c]);
+    if (P.wallMix < 0.05) setP('wallMix', 0.75);
+    inPalette = false;
+  }
+  if ((k === 'colL' || k === 'colR' || k === 'colF' || k === 'colC') && !inPalette && P.palette !== 0){
+    inPalette = true; setP('palette', 0); inPalette = false;   // hand-picked colours leave the palette
+  }
+  if (k === 'eFrame' || k === 'eDepth' || k === 'eBack' || k === 'wire' || k === 'verts')
+    applyEdgeVisibility();
+  if (k === 'glowDepth' && (P.glowDepth > 0.001) !== wantDepth) resize();
+  if (needsRebuild) queueRebuild();
+}
+let rbTimer = null;
+function queueRebuild(){ clearTimeout(rbTimer); rbTimer = setTimeout(rebuild, 110); }
+function syncAll(){
+  syncFromPanel();
+  document.body.classList.toggle('invert', !!P.invert);
+  applyEdgeVisibility();
+  if (analyser) analyser.smoothingTimeConstant = P.smooth;
+  if (master) master.gain.value = P.volume;
+  if (delayNode) delayNode.delayTime.value = 60/P.bpm*0.75;
+}
+function togglePause(){ P.paused = P.paused ? 0 : 1; panel.barLabel('pause', P.paused ? 'Play' : 'Pause'); }
+function randomise(){
+  const R = {};
+  R.width = rnd(8,36); R.height = rnd(6,26);
+  R.blockLen = rnd(6,30); R.lenVar = rnd(0,0.8);
+  R.bands = Math.round(rnd(1,6)); R.step = rnd(0,4);
+  R.thickness = rnd(3,20); R.splitChance = rnd(0,0.9);
+  R.wallC = Math.random() < 0.8 ? 1 : 0;
+  R.fog = rnd(0.006,0.026); R.eye = rnd(-0.5,0.4);
+  R.moveMode = Math.floor(rnd(0,5)); R.moveAmp = Math.random()<0.5 ? 0 : rnd(0.3,2.4);
+  R.flMode = Math.floor(rnd(0,4)); R.flWhere = Math.floor(rnd(0,3));
+  R.flMix = rnd(0,0.6);
+  R.wireCell = rnd(1,6); R.scatter = rnd(0,0.9); R.dotMode = Math.floor(rnd(0,4));
+  R.bend = Math.random()<0.5 ? 0 : rnd(3,12); R.rise = Math.random()<0.6 ? 0 : rnd(2,6);
+  R.bendPeriod = rnd(80,300); R.twist = Math.random()<0.6 ? 0 : rnd(-60,60);
+  R.flare = Math.random()<0.6 ? 0 : rnd(0.1,0.35); R.flarePeriod = rnd(40,200);
+  R.openings = Math.random()<0.7 ? 0 : rnd(0.05,0.3);
+  R.balance = rnd(-0.4,0.4); R.stepChance = rnd(0.2,1);
+  R.merge = rnd(0,0.9); R.heightVar = rnd(0,1); R.bandsVar = Math.round(rnd(0,3));
+  R.minH = rnd(0.4,4); R.seamDrift = rnd(0,6); R.recut = rnd(0,0.5); R.linkDensity = rnd(0.05,1); R.linkPair = Math.floor(rnd(0,4)); R.linkSkew = rnd(0,45);
+  inPalette = true; for (const k in R) setP(k, R[k]); inPalette = false;
+  syncAll(); rebuild();
+}
+const presetVals = o => { const out = {}; for (const k in o) out[k] = enc(k, o[k]); return out; };
+const panel = Confluence.createPanel({
+  title:'Corridor', storageKey:'corridor-1', tempo:122, tabs:TABS, lfoTab:'motion',
+  quiet:{ hero:['speed','width','height','edge','edgeHue','fov','glow','feedback','streakAngle','starAngle'], line:['streakAngle','starAngle'] },
+  presets: Object.keys(PRESETS).map(name => ({name, values: presetVals(PRESETS[name])})),
+  shortcuts:{ ' ':{label:'Pause / play', run:()=> togglePause()}, r:{label:'Rebuild the hallway', run:()=> rebuild()} },
+  bar:[{id:'pause', label:'Pause', icon:'pause', run:()=> togglePause(), key:'Space'}, '|',
+       {label:'Rebuild', run:()=> rebuild(), key:'R'}, {label:'Randomise', run:()=> randomise()}],
+  reactions:[['rebuild','Rebuild', ()=> rebuild()], ['randomise','Randomise', ()=> randomise()]],
+  isPaused:()=> !!P.paused,
+  onChange(k){ if (!ready || !(k in KIND)) return; P[k] = dec(k, panel.values[k]); onChange(k, NEEDS[k]); },
+  onPreset(){ if (!ready) return; syncAll(); rebuild(); }
+});
+
+/* ---- small notices (microphone refused, and so on) go to the bar's readout ---- */
+let sayHold = 0, sayTimer = null;
+function say(msg){ sayHold = 1; panel.status(msg); clearTimeout(sayTimer); sayTimer = setTimeout(()=>{ sayHold = 0; }, 4200); }
+function setMode(m){ mode = m; }
+
+syncAll();
+resize();
+rebuild();
+ready = true;
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

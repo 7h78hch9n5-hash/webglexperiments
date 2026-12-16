@@ -437,6 +437,27 @@ The README explains the project for humans; this file is the working context.
   Since 2026-12-09 the engine is the kit's: kit/words.js (Confluence.words: tabs(H), engine({canvas, get, set, beats, inset, onLook, clear}),
   prefixRows, LOOKS, PALS, only), built into confluence.js before glitch.js. Word Field's page only holds its presets, bar and loop.
   v1/v2 keep their own inline engine. Edit the looks in kit/words.js.
+- `experiments/aperture/` (2026-12-09, migrated from the owner's artifact "Aperture — floating-panel light box",
+  https://claude.ai/artifact/2YCEGRxVbYj1sTVrCHraHk): a WebGL2 room of light. v1 = the artifact as it was (early kit inline, own
+  audio loader, Export/Paste JSON toolbar). The working copy uses the shared kit: bar = Pause, Randomize (R), Grid in (B); its
+  Render tab is now Quality (id `quality`, the kit owns `render`); Pulse › Sound reads `Confluence.sound` (bass, level) instead of
+  its own track loader; Export/Paste JSON and Reset dropped (the kit's Presets › Settings and reset buttons). It keeps its own
+  Grid FX tab (gron, gr… keys; no `grid`/`chain` passed to the kit). Heavy shader: software rendering manages ~12 fps, so test at
+  a small window. Checked in the sandbox (Chrome, desktop and phone size), not on a real GPU, not Safari, not with real music.
+  No v2 saved yet (offered).
+- Six more migrated on 2026-12-09 (v1 = each file as it arrived; working copies on the shared kit; no v2 saved yet, offered):
+  - `threshold` (artifact 1JhSorBesSFziv2E6X7NXM) and `ember-blocks`: carried the early kit inline, so `npm run use-kit` + a bar.
+    Threshold: Pause / Light glitch (X) / New terrain (N). Ember Blocks: Pause / New seed (N) / Randomize (R).
+  - `fluid-noise`, `slitfield`, `corridor`, `eternal-recurrence` (artifact E25d8bypcUj1UKstb3FSM9) had their own panels: the engine is kept,
+    the panel is rebuilt as kit tabs from each page's own parameter table. Dropped everywhere, since the kit has them: own LFOs/tempo,
+    scenes/morph/loop, WebM recorders, export/import, keyboard handlers, user presets. Their built-in presets became kit presets.
+    Slitfield: "Follows tempo" reads the kit's tempo. Corridor: values live in its `P`, copied from the panel each frame (syncFromPanel,
+    setP writes back; picks are stored as 'o'+index); its file loader is gone, it listens to the kit's Sound tab (generated track and
+    microphone kept as buttons in Listen). Eternal Recurrence: the owner asked to leave out the type/headline features, so the Type tab
+    (the headline over the picture, P.hlOn pinned false) and the autopilot are gone; letter-shaped circles and the Text & image field stay.
+  - Threshold and Corridor load three.js r128 from cdnjs.cloudflare.com (blocked in the sandbox: tests route it to a local copy).
+  - Checked in the sandbox (Chrome, software rendering, desktop and phone size, v1 beside the working copy); not on a real GPU,
+    not Safari, not with real music.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear

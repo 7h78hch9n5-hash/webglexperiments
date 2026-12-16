@@ -1,0 +1,1696 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Threshold</title>
+<style>
+  :root {
+    --ink: #000000;
+    --panel: rgba(10, 10, 10, 0.78);
+    --line: rgba(255, 255, 255, 0.12);
+    --text: #d6d6d6;
+    --text-dim: #8a8a8a;
+    --white: #f4f4f4;
+    box-sizing: border-box;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ink: #000000; } }
+  :root[data-theme="dark"] { --ink: #000000; }
+  *, *::before, *::after { box-sizing: inherit; }
+  html, body { height: 100%; margin: 0; background: var(--ink); overflow: hidden; }
+  /* scoped to the scene canvas so it cannot leak into the panel */
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .fallback { position: fixed; inset: 0; display: grid; place-items: center; color: var(--text);
+    font: 16px/1.5 Georgia, serif; padding: 24px; text-align: center; }
+  .busy {
+    position: fixed; z-index: 3; padding: 7px 12px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line); color: var(--white);
+    font: 500 13px/1.2 "Archivo Narrow", "Arial Narrow", system-ui, sans-serif;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); pointer-events: none;
+  }
+  .busy { left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; opacity: 0; transition: opacity .15s; }
+  .busy.show { opacity: 1; }
+</style>
+<link rel="stylesheet" href="../../kit/confluence.css">
+</head>
+<body>
+<div class="busy" id="busy" role="status" aria-live="polite"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="../../kit/confluence.js"></script>
+<script>
+(() => {
+  if (!window.THREE) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="fallback">The 3D library could not load. Check your connection and reload the page.</div>');
+    return;
+  }
+
+  // =====================================================================
+  // Settings
+  // =====================================================================
+  const lowPower = matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DEFAULTS = {
+    light:   { size: 44, shape: 'rect', ringWidth: 0.18, xWidth: 0.14, lineCount: 9, lineWidth: 0.12, side: 'front', width: 66, height: 33, x: 30, bottom: 16.5, dist: 170, brightness: 1, halo: 1, haloSize: 1 },
+    glitch:  { enabled: true, rate: 1, tear: 1, hum: 1, keepShape: 0.35,
+               wFlicker: 0.24, wBlackout: 0.16, wJump: 0.26, wStutter: 0.16, wScan: 0.10, wBrown: 0.08 },
+    shading: { direct: 4.4, fill: 0.22, spec: 0.8, sparkle: 1, shadow: 1, ambient: 1, cavity: 1 },
+    surface: { detail: 15, rough: 0.56, erosion: 1, ripples: 1, quality: lowPower ? 'low' : 'high' },
+    shape:   { seed: 921, massif: 1, peak: 1, crests: 1, far: 1, foreground: 1 },
+    air:     { fog: 0.0028, scatter: 1, haze: 0.12, sky: 1 },
+    camera:  { fov: 38, height: 30, drift: 1 },
+    image:   { exposure: 1.35, contrast: 1.12, bloom: 1, threshold: 1, vignette: 0.85, grain: 1, grainSize: 1.5,
+               grainMoves: true, scale: Math.min(window.devicePixelRatio || 1, 1.5), saturation: 1 },
+    motion:  { mode: 'glide', duration: 0.8, ease: 'smooth', glitchToo: false, auto: false, every: 6 },
+    color:   { skyTint: false, hue: 200, sat: 0, wash: 0, animate: 'off', speed: 20, chance: 0.5 },
+    overlay: { dotsMode: 'off', wiresMode: 'off', meshStep: 16, meshColor: '#ffffff', dotSize: 5, dotPerspective: true, meshOpacity: 0.8,
+               meshScanStrength: 1.5, meshScanGrow: 1.5,
+               contourMode: 'off', contourStep: 2.5, contourWidth: 1, contourOpacity: 0.5, contourLit: 0.6, contourScanStrength: 1 },
+    laser:   { enabled: false, count: 9, layout: 'row', x: 20, spread: 260, depth: 150, seed: 7,
+               jitter: 0, widthVar: 0, brightVar: 0, endVar: 0, core: 0.5, haze: 0, hazeWidth: 30,
+               motion: 'static', speed: 1, width: 0.04, glow: 1, intensity: 1.5, heightFade: 0.25, ground: 1,
+               hue: 185, sat: 0.9, useLightColor: false },
+    lens:    { motionSplit: 0, splitSensitivity: 1, splitLinger: 0.6, splitMode: 'horizontal', splitTarget: 'glow', splitGlitch: 4,
+               streak: 0, streakLength: 1, streakDir: 'h', streakColor: 'natural', streakThreshold: 1.5 },
+    scan:    { enabled: false, axis: 'z', motion: 'loop', speed: 40, from: 0.05, to: 0.75, width: 0.35,
+               glow: 1, count: 1, gap: 6, fade: 0.75, intensity: 1.5, trail: 12, trailMode: 'behind', trailAll: false, hue: 185, sat: 0.9, useLightColor: false },
+    session: { paused: false },
+  };
+  const clone = o => JSON.parse(JSON.stringify(o));
+  // The control panel owns the live values and persists them; P mirrors them for the renderer
+  const P = clone(DEFAULTS);
+  const getP = path => { const [s, k] = path.split('.'); return P[s][k]; };
+  const setP = (path, v) => { const [s, k] = path.split('.'); P[s][k] = v; };
+
+  // =====================================================================
+  // Seeded noise (CPU, for the macro heightfield)
+  // =====================================================================
+  const perm = new Uint8Array(512);
+  function reseed(seed) {
+    let s = (20260921 + (Math.floor(seed) - 921) * 7919) % 2147483647; if (s <= 0) s += 2147483646;
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [p[i], p[j]] = [p[j], p[i]]; }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  }
+  const G = [[1,1],[-1,1],[1,-1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
+  const F2 = 0.5 * (Math.sqrt(3) - 1), G2 = (3 - Math.sqrt(3)) / 6;
+  function noise(x, y) {
+    const s = (x + y) * F2, i = Math.floor(x + s), j = Math.floor(y + s);
+    const t = (i + j) * G2, x0 = x - (i - t), y0 = y - (j - t);
+    const i1 = x0 > y0 ? 1 : 0, j1 = 1 - i1;
+    const x1 = x0 - i1 + G2, y1 = y0 - j1 + G2, x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2;
+    const ii = i & 255, jj = j & 255;
+    let n = 0, tt, g;
+    tt = 0.5 - x0*x0 - y0*y0; if (tt > 0) { g = G[perm[ii + perm[jj]] & 7]; tt *= tt; n += tt*tt*(g[0]*x0 + g[1]*y0); }
+    tt = 0.5 - x1*x1 - y1*y1; if (tt > 0) { g = G[perm[ii + i1 + perm[jj + j1]] & 7]; tt *= tt; n += tt*tt*(g[0]*x1 + g[1]*y1); }
+    tt = 0.5 - x2*x2 - y2*y2; if (tt > 0) { g = G[perm[ii + 1 + perm[jj + 1]] & 7]; tt *= tt; n += tt*tt*(g[0]*x2 + g[1]*y2); }
+    return 70 * n;
+  }
+  function fbm(x, y, oct = 5) {
+    let s = 0, a = 0.5, f = 1;
+    for (let i = 0; i < oct; i++) { s += a * noise(x * f, y * f); a *= 0.5; f *= 2.02; }
+    return s;
+  }
+  function ridged(x, y, oct = 7) {
+    let s = 0, a = 0.5, f = 1, w = 1;
+    for (let i = 0; i < oct; i++) {
+      let n = 1 - Math.abs(noise(x * f + i * 17.3, y * f - i * 9.1));
+      n *= n; n *= w; w = Math.min(Math.max(n * 1.6, 0), 1);
+      s += n * a; a *= 0.52; f *= 2.07;
+    }
+    return s;
+  }
+
+  // =====================================================================
+  // Macro terrain shape
+  // =====================================================================
+  const T = { w: 1500, d: 660, segX: 959, segZ: 421, z0: -560 };
+  const ss = (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+  function heightAt(x, z) {
+    const S = P.shape;
+    let h = -10;
+    // A long slope rising toward the light, higher on the left, falling away behind it
+    const rise = ss(-25, -175, z) * (1 - ss(-185, -250, z));
+    const leftRise = 1 / (1 + Math.exp((x + 22 + 0.25 * (z + 150)) / 26));
+    h += rise * (8 + 32 * leftRise) * S.massif;
+    // Sharper peak on the left
+    h += 20 * S.peak * Math.exp(-((x + 100) ** 2 / (2 * 36 * 36) + (z + 150) ** 2 / (2 * 30 * 30)));
+    // Far range behind the light
+    const far = Math.exp(-Math.pow((z + 330) / 80, 2));
+    h += far * (22 + 26 * fbm(x * 0.006, z * 0.006, 4)) * S.far;
+    // Dark foreground ridge
+    const fz = z - 2 + 10 * fbm(x * 0.008, 3.1, 3);
+    const fore = Math.exp(-Math.pow(fz / 24, 2));
+    h += fore * (4 + 7 * fbm(x * 0.012, 7.7, 4) + 4 * (x / 300)) * S.foreground;
+    // Wind-carved crests
+    h += ridged(x * 0.011, z * 0.011, 5) * (5 + 11 * rise + 5 * fore) * S.crests;
+    return h;
+  }
+
+  // =====================================================================
+  // Renderer, scene, camera
+  // =====================================================================
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(P.image.scale);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.domElement.id = 'scene';
+  document.body.insertBefore(renderer.domElement, document.body.firstChild);
+  const isGL2 = renderer.capabilities.isWebGL2;
+  const rtType = (isGL2 || renderer.extensions.has('OES_texture_half_float')) ? THREE.HalfFloatType : THREE.UnsignedByteType;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(P.camera.fov, window.innerWidth / window.innerHeight, 0.5, 3000);
+  const CAM_BASE = new THREE.Vector3(-4, 30, 70);
+  const LOOK_BASE = new THREE.Vector3(8, 14, -150);
+
+  // ---------- Height texture ----------
+  const hw = T.segX + 1, hd = T.segZ + 1;
+  const hData = new Float32Array(hw * hd);
+  const useFloatTex = isGL2 || renderer.extensions.has('OES_texture_float');
+  let heightTex, texBuf;
+  if (useFloatTex && isGL2) { texBuf = hData; heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RedFormat, THREE.FloatType); }
+  else if (useFloatTex) { texBuf = new Float32Array(hw * hd * 4); heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RGBAFormat, THREE.FloatType); }
+  else { texBuf = new Uint8Array(hw * hd * 4); heightTex = new THREE.DataTexture(texBuf, hw, hd, THREE.RGBAFormat); }
+  heightTex.magFilter = heightTex.minFilter = THREE.NearestFilter;
+  const hRange = new THREE.Vector2();
+
+  function bakeHeights() {
+    reseed(P.shape.seed);
+    let lo = Infinity, hi = -Infinity;
+    for (let v = 0; v < hd; v++) {
+      const z = T.z0 + (v / T.segZ) * T.d;
+      for (let u = 0; u < hw; u++) {
+        const y = heightAt(-T.w / 2 + (u / T.segX) * T.w, z);
+        hData[v * hw + u] = y; if (y < lo) lo = y; if (y > hi) hi = y;
+      }
+    }
+    if (texBuf !== hData) {
+      const packed = !useFloatTex, span = Math.max(hi - lo, 1e-3);
+      for (let i = 0; i < hw * hd; i++) texBuf[i * 4] = packed ? Math.round((hData[i] - lo) / span * 255) : hData[i];
+    }
+    hRange.set(lo, hi);
+    heightTex.needsUpdate = true;
+  }
+  bakeHeights();
+
+  // ---------- View-adapted grid ----------
+  const QUALITY = { low: 420, medium: 700, high: 960, ultra: 1300 };
+  function buildGrid(n) {
+    const COLS = n, ROWS = n, D0 = 10, D1 = 640, ZC = 70;
+    const verts = new Float32Array((COLS + 1) * (ROWS + 1) * 3);
+    const grid = new Float32Array((COLS + 1) * (ROWS + 1) * 2);
+    for (let r = 0, k2 = 0; r <= ROWS; r++) for (let c = 0; c <= COLS; c++, k2 += 2) { grid[k2] = c; grid[k2 + 1] = r; }
+    for (let r = 0, k = 0; r <= ROWS; r++) {
+      const D = D0 * Math.pow(D1 / D0, r / ROWS);
+      const z = ZC - D, half = 55 + D * 1.05;
+      for (let c = 0; c <= COLS; c++, k += 3) { verts[k] = 8 + (c / COLS * 2 - 1) * half; verts[k + 2] = z; }
+    }
+    const idx = new Uint32Array(COLS * ROWS * 6);
+    for (let r = 0, k = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const a = r * (COLS + 1) + c, b = a + 1, d = a + COLS + 1, e = d + 1;
+      idx[k++] = a; idx[k++] = b; idx[k++] = d; idx[k++] = b; idx[k++] = e; idx[k++] = d;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    g.setAttribute('grid', new THREE.BufferAttribute(grid, 2));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    return g;
+  }
+
+  // ---------- Shared uniforms ----------
+  const MAX_BEAMS = 48;
+  const U = {
+    uShape: { value: 0 }, uRingW: { value: 0.18 }, uXW: { value: 0.14 }, uLineN: { value: 9 }, uLineW: { value: 0.12 }, uShapeK: { value: 1 },
+    uBeams: { value: Array.from({ length: MAX_BEAMS }, () => new THREE.Vector4()) }, uBeamCount: { value: 0 },
+    uBeamWidth: { value: 0.04 }, uBeamGlow: { value: 1 }, uBeamInt: { value: 0 }, uBeamHFade: { value: 0.25 }, uBeamGround: { value: 1 },
+    uBeamCol: { value: new THREE.Vector3(1, 1, 1) }, uPxAngle: { value: 0.001 },
+    uBeamsB: { value: Array.from({ length: MAX_BEAMS }, () => new THREE.Vector4(1, 1, 0, 0)) },
+    uBeamCore: { value: 0.5 }, uBeamHaze: { value: 0 }, uBeamHazeW: { value: 30 },
+    uRectC: { value: new THREE.Vector3() }, uRectH: { value: new THREE.Vector2() }, uLight: { value: 1 },
+    uHeight: { value: heightTex }, uHRange: { value: hRange }, uGrid: { value: new THREE.Vector2(hw, hd) },
+    uPacked: { value: useFloatTex ? 0 : 1 }, uTerr: { value: new THREE.Vector4(-T.w / 2, T.z0, T.w, T.d) },
+    uSeedOff: { value: new THREE.Vector2() },
+    uDetail: { value: 15 }, uRough: { value: 0.56 }, uErosion: { value: 1 }, uRipple: { value: 1 },
+    uDirect: { value: 4.4 }, uFill: { value: 0.22 }, uSpec: { value: 0.8 }, uSparkle: { value: 1 },
+    uShadowK: { value: 1 }, uAmbient: { value: 1 }, uCavity: { value: 1 },
+    uFog: { value: 0.0028 }, uScatter: { value: 1 }, uHaze: { value: 0.12 },
+    uHalo: { value: 1 }, uHaloSize: { value: 1 }, uSky: { value: 1 },
+    uLightCol: { value: new THREE.Vector3(1, 1, 1) }, uCore: { value: 0 }, uSkyTint: { value: 0 }, uSide: { value: 1 },
+    uWireLines: { value: 0 }, uWireDots: { value: 0 }, uWireOpacity: { value: 0.8 }, uDotSize: { value: 3 },
+    uMeshStep: { value: 16 }, uLineWidth: { value: 1 }, uMeshCol: { value: new THREE.Vector3(1, 1, 1) },
+    uContour: { value: 0 }, uContourStep: { value: 2.5 }, uContourWidth: { value: 1 }, uContourLit: { value: 0.6 }, uContourScan: { value: 0 },
+    uScanCount: { value: 1 }, uScanGap: { value: 6 }, uScanFade: { value: 0.75 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailAll: { value: 0 },
+    uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanPos: { value: 0 }, uScanDir: { value: -1 }, uScanWidth: { value: 0.35 },
+    uScanTrail: { value: 12 }, uScanCol: { value: new THREE.Vector3(1, 1, 1) },
+  };
+
+  const TERRAIN_COMMON = /* glsl */`
+    precision highp float;
+    uniform sampler2D uHeight; uniform vec2 uGrid; uniform vec2 uHRange; uniform float uPacked; uniform vec4 uTerr;
+    uniform vec2 uSeedOff; uniform float uDetail, uRough, uErosion;
+    float baseH(vec2 xz){
+      vec2 uv = clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0);
+      vec2 g = uv * (uGrid - 1.0); vec2 f = fract(g); vec2 i0 = floor(g);
+      vec2 b = (i0 + 0.5) / uGrid; vec2 e = 1.0 / uGrid;
+      float h00 = texture2D(uHeight, b).r, h10 = texture2D(uHeight, b + vec2(e.x, 0.0)).r;
+      float h01 = texture2D(uHeight, b + vec2(0.0, e.y)).r, h11 = texture2D(uHeight, b + e).r;
+      float h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+      return uPacked > 0.5 ? mix(uHRange.x, uHRange.y, h) : h;
+    }
+    float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    vec3 noised(vec2 x){
+      vec2 p = floor(x), f = fract(x);
+      vec2 u = f*f*f*(f*(f*6.0 - 15.0) + 10.0);
+      vec2 du = 30.0*f*f*(f*(f - 2.0) + 1.0);
+      float a = hash12(p), b = hash12(p + vec2(1,0)), c = hash12(p + vec2(0,1)), d = hash12(p + vec2(1,1));
+      float k1 = b - a, k2 = c - a, k4 = a - b - c + d;
+      return vec3(-1.0 + 2.0*(a + k1*u.x + k2*u.y + k4*u.x*u.y), 2.0*du*vec2(k1 + k4*u.y, k2 + k4*u.x));
+    }
+    const mat2 M2 = mat2(1.6, 1.2, -1.2, 1.6);
+    // Erosion-style fbm; octaves finer than the pixel footprint fade out
+    float detailH(vec2 xz, float fp, int oct){
+      vec2 x = xz * 0.03 + uSeedOff;
+      float a = 0.0, b = 0.5, f = 0.03; vec2 d = vec2(0.0);
+      for (int i = 0; i < 12; i++){
+        if (i >= oct) break;
+        vec3 n = noised(x);
+        d += n.yz;
+        float w = 1.0 - smoothstep(0.2, 0.5, f * fp);
+        a += b * w * n.x / (1.0 + uErosion * dot(d, d));
+        b *= uRough; x = M2 * x; f *= 2.0;
+      }
+      return a * uDetail;
+    }
+  `;
+
+  // Signed distance to the light's shape, in world units, centred on the panel
+  const SHAPE_GLSL = /* glsl */`
+    uniform float uShape, uRingW, uXW, uLineN, uLineW;
+    float sdBox2(vec2 p, vec2 b){ vec2 d = abs(p) - b; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+    float sdEllipse(vec2 p, vec2 b){
+      float k0 = length(p / b), k1 = length(p / (b * b));
+      return k0 < 1e-4 ? -min(b.x, b.y) : k0 * (k0 - 1.0) / k1;
+    }
+    float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+    float sdShape(vec2 p, vec2 b){
+      float m = min(b.x, b.y);
+      if (uShape < 0.5) return sdBox2(p, b);
+      if (uShape < 1.5) return sdEllipse(p, b);
+      if (uShape < 2.5) { float t = max(uRingW * m, 0.02); return abs(sdEllipse(p, max(b - t * 0.5, vec2(0.01)))) - t * 0.5; }
+      if (uShape < 3.5) {
+        // Two straight diagonal bars cut off by the square's edges: sharp, hard corners, no rounded ends
+        float t = max(uXW * m, 0.01);
+        float d1 = abs(p.x - p.y) * 0.70710678 - t * 0.5;
+        float d2 = abs(p.x + p.y) * 0.70710678 - t * 0.5;
+        return max(min(d1, d2), sdBox2(p, b));
+      }
+      // Stack of thin horizontal lines spanning the panel
+      float n = max(uLineN, 1.0);
+      float sp = n > 1.0 ? 2.0 * b.y / (n - 1.0) : 0.0;
+      float yy = n > 1.0 ? clamp(floor((p.y + b.y) / sp + 0.5), 0.0, n - 1.0) * sp - b.y : 0.0;
+      return length(vec2(max(abs(p.x) - b.x, 0.0), abs(p.y - yy))) - uLineW * 0.5;
+    }
+  `;
+  // Vertical laser beams, integrated along a view ray (closest approach to each beam's axis)
+  const BEAM_GLSL = /* glsl */`
+    uniform vec4 uBeams[${MAX_BEAMS}];     // x, z, bottom height, strength
+    uniform vec4 uBeamsB[${MAX_BEAMS}];    // thickness multiplier, touches ground (1/0)
+    uniform float uBeamCount, uBeamWidth, uBeamGlow, uBeamInt, uBeamHFade, uBeamGround, uPxAngle, uBeamCore, uBeamHaze, uBeamHazeW;
+    uniform vec3 uBeamCol;
+    vec3 beamsAlong(vec3 ro, vec3 rd, float L){
+      vec3 acc3 = vec3(0.0);
+      if (uBeamInt <= 0.0) return acc3;
+      float acc = 0.0, coreSum = 0.0;
+      float dd = max(dot(rd.xz, rd.xz), 1e-6);
+      for (int i = 0; i < ${MAX_BEAMS}; i++){
+        if (float(i) >= uBeamCount) break;
+        vec4 B = uBeams[i];
+        if (B.w <= 0.001) continue;
+        float t = clamp(dot(B.xy - ro.xz, rd.xz) / dd, 0.0, L);
+        vec3 c = ro + rd * t;
+        float h = c.y - B.z;
+        if (h < -0.5) continue;
+        float endSoft = smoothstep(-0.5, 0.5, h);               // clean end where a beam stops in mid-air
+        float dist = length(c.xz - B.xy);
+        float bw = uBeamWidth * uBeamsB[i].x;
+        // Never thinner than ~a third of a pixel, so hairline beams stay crisp instead of vanishing
+        float w = max(bw, t * uPxAngle * 0.35);
+        float core = exp(-dist * dist / (w * w)) * pow(bw / w, 0.15);
+        float halo = exp(-dist / (w * 4.0 + 1.2)) * 0.05 * uBeamGlow;
+        float haze = exp(-dist / max(uBeamHazeW, 0.5)) * 0.004 * uBeamHaze;   // wide atmospheric glow
+        float fade = exp(-max(h, 0.0) * uBeamHFade * 0.01) * exp(-t * 0.0012) * endSoft * B.w;
+        coreSum += core * (0.3 + 0.3 * uBeamGlow) * fade;
+        acc += (halo + haze) * fade;
+      }
+      // Hot white core, coloured halo and haze
+      float mx = max(uBeamCol.r, max(uBeamCol.g, uBeamCol.b));
+      vec3 coreCol = mix(uBeamCol / max(mx, 1e-4), vec3(1.0), uBeamCore) * mx;
+      return (acc * uBeamCol + coreSum * coreCol) * uBeamInt * 4.0;
+    }
+  `;
+
+  const terrainMat = new THREE.ShaderMaterial({
+    extensions: { derivatives: true },
+    uniforms: U,
+    vertexShader: TERRAIN_COMMON + /* glsl */`
+      attribute vec2 grid;
+      varying vec3 vPos; varying vec2 vGrid;
+      void main(){
+        vGrid = grid;
+        vec3 p = position;
+        p.y = baseH(p.xz) + detailH(p.xz, 0.0, 5);
+        vPos = p;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: TERRAIN_COMMON + BEAM_GLSL + /* glsl */`
+      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uShapeK; uniform vec3 uLightCol;
+      uniform float uRipple, uDirect, uFill, uSpec, uSparkle, uShadowK, uAmbient, uCavity, uFog, uScatter, uHaze, uSide;
+      uniform float uWireLines, uWireDots, uWireOpacity, uDotSize, uMeshStep, uLineWidth; uniform vec3 uMeshCol;
+      uniform float uContour, uContourStep, uContourWidth, uContourLit, uContourScan;
+      uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanWidth, uScanTrail, uScanCount, uScanGap, uScanFade, uScanBehind, uScanGlow, uScanTrailAll;
+      uniform vec3 uScanCol;
+      varying vec3 vPos; varying vec2 vGrid;
+      float scanTrailFrom(float behind){
+      // Trail of the lead line, or of every line in the pack when "trail on every line" is on.
+      // Each line's trail fades to exactly zero three trail lengths behind that line.
+      float tr = 0.0;
+      float n = uScanTrailAll > 0.5 ? uScanCount : 1.0;
+      for (int i = 0; i < 16; i++) {
+        if (float(i) >= n) break;
+        float bi = behind - float(i) * uScanGap;
+        float x = uScanBehind > 0.5 ? bi : abs(bi);
+        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
+        tr = max(tr, tv * pow(uScanFade, float(i)));
+      }
+      return tr;
+    }
+      // Anti-aliased line: 1 on a line of value v at integer crossings, width in pixels
+      float isoLine(float v, float widthPx){
+        float fw = max(fwidth(v), 1e-5);
+        float dist = abs(fract(v - 0.5) - 0.5) / fw;
+        return (1.0 - smoothstep(widthPx * 0.5, widthPx * 0.5 + 1.0, dist)) * (1.0 - smoothstep(0.25, 0.6, fw));
+      }
+      void main(){
+        vec2 xz = vPos.xz;
+        float fp = max(length(fwidth(xz)), 1e-3);
+
+        float be = uTerr.z / (uGrid.x - 1.0);
+        vec2 gB = vec2(baseH(xz + vec2(be, 0.0)) - baseH(xz - vec2(be, 0.0)),
+                       baseH(xz + vec2(0.0, be)) - baseH(xz - vec2(0.0, be))) / (2.0 * be);
+        float e = clamp(fp * 0.5, 0.02, 1.5);
+        float d0 = detailH(xz, fp, 12);
+        vec2 gD = vec2(detailH(xz + vec2(e, 0.0), fp, 12) - d0, detailH(xz + vec2(0.0, e), fp, 12) - d0) / e;
+
+        // Wind ripples
+        vec2 wd = normalize(vec2(0.82, 0.57));
+        float warp = noised(xz * 0.045).x * 7.0 + noised(xz * 0.17 + 3.0).x * 2.0;
+        float freq = 1.9;
+        float ph = dot(xz, wd) * freq + warp;
+        float gentle = 1.0 - smoothstep(0.35, 0.9, length(gB + gD));
+        float rw = (1.0 - smoothstep(0.12, 0.35, freq / 6.283 * fp)) * gentle;
+        float breakup = smoothstep(-0.3, 0.6, noised(xz * 0.09 + 11.0).x);
+        vec2 gR = wd * cos(ph) * freq * 0.045 * rw * breakup * uRipple;
+
+        vec3 N = normalize(vec3(-(gB.x + gD.x + gR.x), 1.0, -(gB.y + gD.y + gR.y)));
+        float hFull = baseH(xz) + d0;
+        vec3 p = vec3(xz.x, hFull, xz.y);
+
+        vec3 lp = vec3(clamp(p.x, uRectC.x-uRectH.x, uRectC.x+uRectH.x),
+                       clamp(p.y, uRectC.y-uRectH.y, uRectC.y+uRectH.y), uRectC.z);
+        vec3 Lv = lp - p; float d = length(Lv); vec3 L = Lv / d;
+        vec3 sTarget = mix(lp, uRectC, 0.35);
+        vec3 Ls = normalize(sTarget - p); float ds = length(sTarget - p);
+
+        float sh = 1.0;
+        if (uLight > 0.001) {
+          float t = 0.25;
+          for (int i = 0; i < 12; i++){
+            vec3 s = p + Ls * t;
+            float hh = baseH(s.xz) + detailH(s.xz, max(fp, t * 0.02), 7);
+            sh = min(sh, 9.0 * uShadowK * (s.y - hh + 0.06) / t);
+            t *= 1.6;
+          }
+          t = 28.0;
+          for (int i = 0; i < 36; i++){
+            if (t > ds) break;
+            vec3 s = p + Ls * t;
+            sh = min(sh, 5.0 * uShadowK * (s.y - baseH(s.xz) + 1.5) / t);
+            t += max(1.5, t * 0.08);
+          }
+          sh = clamp(sh, 0.0, 1.0); sh = sh * sh * (3.0 - 2.0 * sh);
+        }
+
+        float cav = clamp(1.0 + (d0 - detailH(xz, fp, 3)) * 0.12 * uCavity, 0.2, 1.0);
+        float ndl = max(dot(N, L), 0.0);
+        // One-sided panels emit from one face only, with a soft cosine falloff toward the edge-on angle
+        float emit = uSide == 0.0 ? 1.0 : sqrt(clamp(-L.z * uSide, 0.0, 1.0));
+        float att = uLight * uShapeK * emit / (1.0 + d*d*0.00012);
+        float direct = pow(ndl, 1.3) * att * sh * uDirect;
+        float wrapL = max(dot(N, L) * 0.5 + 0.5, 0.0);
+        float fill = wrapL * wrapL * att * uFill * (0.4 + 0.6 * sh);
+        vec3 V = normalize(cameraPosition - p);
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 48.0) * att * sh * uSpec;
+        float glint = step(0.9965, hash12(floor(xz * 6.0))) * pow(max(dot(N, H), 0.0), 8.0) * att * sh * 3.0
+                      * (1.0 - smoothstep(0.05, 0.2, fp)) * uSparkle;
+        float amb = (0.008 + 0.022 * max(N.y, 0.0)) * cav * uAmbient;
+        float albedo = 0.91 + 0.09 * noised(xz * 0.05).x;
+        vec3 col = albedo * (direct * mix(0.75, 1.0, cav) + fill * cav) * uLightCol + vec3(albedo * amb) + (spec + glint) * uLightCol;
+
+        vec3 ray = normalize(p - cameraPosition);
+        vec3 toL = normalize(uRectC - cameraPosition);
+        float cosA = max(dot(ray, toL), 0.0);
+        float dist = length(p - cameraPosition);
+        float fog = 1.0 - exp(-dist * uFog);
+        float scatter = (pow(cosA, 80.0) * 0.32 + pow(cosA, 14.0) * 0.08 + pow(cosA, 3.0) * 0.015) * uLight * uShapeK * uScatter * (uSide < 0.0 ? 0.45 : 1.0);
+        vec3 fogCol = vec3(0.012) + scatter * uLightCol;
+        float haze = exp(-max(p.y - 4.0, 0.0) * 0.08) * exp(-length(p.xz - uRectC.xz) * 0.015) * uHaze * min(uLight, 1.0);
+        col = mix(col, fogCol, clamp(fog + haze, 0.0, 1.0));
+        float clear = 1.0 - clamp(fog, 0.0, 1.0) * 0.75;
+
+        // Lasers: bright spot and a little light where each beam meets the ground, then the beams themselves
+        if (uBeamInt > 0.0) {
+          vec3 gl = vec3(0.0);
+          for (int i = 0; i < ${MAX_BEAMS}; i++){
+            if (float(i) >= uBeamCount) break;
+            vec4 B = uBeams[i];
+            if (B.w <= 0.001) continue;
+            vec2 dv = p.xz - B.xy; float d2 = dot(dv, dv);
+            float spot = exp(-d2 / (0.5 + uBeamWidth * uBeamWidth * 40.0));
+            vec3 toB = normalize(vec3(B.x, p.y + 4.0, B.y) - p);
+            float lamp = max(dot(N, toB), 0.0) / (1.0 + d2 * 0.04);
+            gl += (spot * 1.2 * uBeamsB[i].y + lamp * 0.25) * B.w;
+          }
+          col += gl * uBeamCol * uBeamInt * uBeamGround * clear;
+          vec3 rdv = p - cameraPosition; float Lr = length(rdv);
+          col += beamsAlong(cameraPosition, rdv / Lr, Lr);
+        }
+
+        // Scanner: razor-thin sheets of light sweeping along X or Z; extra lines follow the lead one
+        float scanReveal = 0.0;
+        if (uScanInt > 0.0) {
+          float coord = uScanAxis < 0.5 ? p.x : (uScanAxis < 1.5 ? p.z : p.y);
+          float fwc = max(fwidth(coord), 1e-4);
+          // Lines thinner than a pixel stay visible as hairlines and dim gently instead of vanishing
+          float wdt = max(uScanWidth, fwc * 0.3);
+          float thin = pow(uScanWidth / wdt, 0.15);
+          float behind = -(coord - uScanPos) * uScanDir;           // > 0 where the scanner has already passed
+          float ahead = uScanBehind > 0.5 ? step(-wdt * 1.5, behind) : 1.0;
+          float lines = 0.0;
+          for (int i = 0; i < 16; i++) {
+            if (float(i) >= uScanCount) break;
+            float dd = coord - (uScanPos - uScanDir * float(i) * uScanGap);
+            float g = dd * dd / (wdt * wdt);
+            float halo = exp(-g / 16.0) * 0.12 * uScanGlow;
+            // In "behind only" mode the soft halo never spills ahead of its line
+            if (uScanBehind > 0.5) halo *= step(0.0, -dd * uScanDir);
+            // Glow also sets how far the core overdrives into bloom; at 0 the line stays a crisp, unbloomed stroke
+            lines += (exp(-g) * thin * (0.25 + 0.25 * uScanGlow) + halo) * pow(uScanFade, float(i));
+          }
+          lines *= ahead;
+          float trail = 0.0;
+          if (uScanTrail > 0.0) trail = scanTrailFrom(behind);
+          scanReveal = trail;
+          float facing = 0.55 + 0.45 * abs(uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : N.y)) + 0.2 * N.y;
+          col += uScanCol * (lines * 6.0 + trail * 0.16 * facing) * uScanInt * clear;
+        }
+
+        // Topographic lines: everywhere, and/or glowing inside the scanner's trail
+        if (uContour > 0.0 || (uContourScan > 0.0 && scanReveal > 0.0)) {
+          float cl = isoLine(vPos.y / uContourStep, uContourWidth);
+          if (uContour > 0.0) {
+            float litK = clamp((direct + fill * 3.0) * 1.5, 0.0, 1.0);
+            col = mix(col, vec3(0.85), cl * uContour * mix(1.0, 0.15 + 0.85 * litK, uContourLit) * clear);
+          }
+          col += uScanCol * cl * scanReveal * uContourScan * uScanInt * 1.4 * clear;
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  let terrain = new THREE.Mesh(buildGrid(QUALITY[P.surface.quality] || 960), terrainMat);
+  terrain.frustumCulled = false;
+  scene.add(terrain);
+
+  // ---------- Simplified mesh overlay: real points and straight edges on a subset of the vertices ----------
+  function buildOverlayGeo(n, step) {
+    const D0 = 10, D1 = 640, ZC = 70;
+    const cols = Math.floor(n / step), rows = Math.floor(n / step);
+    const pos = new Float32Array((cols + 1) * (rows + 1) * 3);
+    for (let rr = 0, k = 0; rr <= rows; rr++) {
+      const D = D0 * Math.pow(D1 / D0, (rr * step) / n);
+      const z = ZC - D, half = 55 + D * 1.05;
+      for (let cc = 0; cc <= cols; cc++, k += 3) { pos[k] = 8 + ((cc * step) / n * 2 - 1) * half; pos[k + 2] = z; }
+    }
+    const lines = [];
+    const at = (cc, rr) => rr * (cols + 1) + cc;
+    for (let rr = 0; rr <= rows; rr++) for (let cc = 0; cc <= cols; cc++) {
+      if (cc < cols) lines.push(at(cc, rr), at(cc + 1, rr));
+      if (rr < rows) lines.push(at(cc, rr), at(cc, rr + 1));
+      if (cc < cols && rr < rows) lines.push(at(cc + 1, rr), at(cc, rr + 1));   // same diagonal as the terrain triangles
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(lines), 1));
+    return g;
+  }
+  U.uPR = { value: renderer.getPixelRatio() }; U.uDotPersp = { value: 1 };
+  Object.assign(U, { uDotsBase: { value: 0 }, uWiresBase: { value: 0 }, uDotsScan: { value: 0 }, uWiresScan: { value: 0 }, uMeshScanGrow: { value: 1.5 } });
+  const OVERLAY_VS = TERRAIN_COMMON + /* glsl */`
+    uniform float uDotSize, uPR, uFog, uDotPersp, uMeshScanGrow, uDotsScan;
+    uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanTrail, uScanCount, uScanGap, uScanBehind, uScanFade, uScanTrailAll;
+    float scanTrailFrom(float behind){
+      // Trail of the lead line, or of every line in the pack when "trail on every line" is on.
+      // Each line's trail fades to exactly zero three trail lengths behind that line.
+      float tr = 0.0;
+      float n = uScanTrailAll > 0.5 ? uScanCount : 1.0;
+      for (int i = 0; i < 16; i++) {
+        if (float(i) >= n) break;
+        float bi = behind - float(i) * uScanGap;
+        float x = uScanBehind > 0.5 ? bi : abs(bi);
+        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
+        tr = max(tr, tv * pow(uScanFade, float(i)));
+      }
+      return tr;
+    }
+    varying float vFade, vReveal;
+    void main(){
+      vec3 p = position;
+      p.y = baseH(p.xz) + detailH(p.xz, 0.0, 5) + 0.35;
+      vFade = 1.0 - (1.0 - exp(-length(p - cameraPosition) * uFog)) * 0.75;
+      // Same trail as the topographic lines: measured from the lead line only, and exactly zero
+      // three trail lengths behind it, so revealed vertices always clear out after the scan passes
+      vReveal = 0.0;
+      if (uScanInt > 0.0 && uScanTrail > 0.0) {
+        float coord = uScanAxis < 0.5 ? p.x : (uScanAxis < 1.5 ? p.z : p.y);
+        float behind = -(coord - uScanPos) * uScanDir;
+        vReveal = scanTrailFrom(behind);
+      }
+      vec4 mv = viewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      // With perspective on, the size slider is the size at 120 units from the camera
+      float scale = uDotPersp > 0.5 ? 120.0 / max(-mv.z, 1.0) : 1.0;
+      gl_PointSize = clamp(uDotSize * uPR * scale * (1.0 + (uMeshScanGrow - 1.0) * vReveal * step(0.5, uDotsScan)), 0.5, 96.0);
+    }`;
+  const pointMat = new THREE.ShaderMaterial({
+    uniforms: U, transparent: true, depthWrite: false, vertexShader: OVERLAY_VS,
+    fragmentShader: `uniform vec3 uMeshCol, uScanCol; uniform float uWireOpacity, uDotsBase, uDotsScan, uScanInt; varying float vFade, vReveal;
+      void main(){
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float a = 1.0 - smoothstep(0.75, 1.0, d);
+        if (a <= 0.0) discard;
+        float base = uDotsBase * uWireOpacity, rev = vReveal * step(0.001, uDotsScan) * min(uScanInt, 1.0);
+        float tot = base + rev;
+        if (tot <= 0.002) discard;
+        // Opacity follows the trail fade; the brightness slider only changes how hot the colour is
+        vec3 col = (uMeshCol * base + uScanCol * uDotsScan * rev) / tot;
+        gl_FragColor = vec4(col, a * min(tot, 1.0) * vFade);
+      }`,
+  });
+  const lineMat = new THREE.ShaderMaterial({
+    uniforms: U, transparent: true, depthWrite: false, vertexShader: OVERLAY_VS,
+    fragmentShader: `uniform vec3 uMeshCol, uScanCol; uniform float uWireOpacity, uWiresBase, uWiresScan, uScanInt; varying float vFade, vReveal;
+      void main(){
+        float base = uWiresBase * uWireOpacity * 0.6, rev = vReveal * step(0.001, uWiresScan) * min(uScanInt, 1.0) * 0.8;
+        float tot = base + rev;
+        if (tot <= 0.002) discard;
+        vec3 col = (uMeshCol * base + uScanCol * uWiresScan * rev) / tot;
+        gl_FragColor = vec4(col, min(tot, 1.0) * vFade);
+      }`,
+  });
+  let overlayGeo = buildOverlayGeo(QUALITY[P.surface.quality] || 960, P.overlay.meshStep);
+  const meshPoints = new THREE.Points(overlayGeo, pointMat);
+  const meshLines = new THREE.LineSegments(overlayGeo, lineMat);
+  meshPoints.frustumCulled = meshLines.frustumCulled = false;
+  meshPoints.renderOrder = meshLines.renderOrder = 2;
+  scene.add(meshLines, meshPoints);
+  function rebuildOverlay() {
+    const old = overlayGeo;
+    overlayGeo = buildOverlayGeo(QUALITY[P.surface.quality] || 960, Math.max(1, Math.round(P.overlay.meshStep)));
+    meshPoints.geometry = overlayGeo; meshLines.geometry = overlayGeo; old.dispose();
+  }
+
+  // ---------- Sky + halo ----------
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: U, depthWrite: false,
+    vertexShader: `varying vec3 vPos; void main(){ vPos=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.0);} `,
+    fragmentShader: SHAPE_GLSL + BEAM_GLSL + /* glsl */`
+      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uHalo, uHaloSize, uSky, uSkyTint, uSide, uShapeK; uniform vec3 uLightCol; varying vec3 vPos;
+      void main(){
+        vec3 ro = cameraPosition, rd = normalize(vPos - cameraPosition);
+        float t = (uRectC.z - ro.z) / rd.z;
+        vec2 hit = (ro + rd * t).xy - uRectC.xy;
+        float sd = max(sdShape(hit, uRectH), 0.0) / uHaloSize;
+        float gNear = exp(-sd/8.0)*0.35;
+        float gWide = exp(-sd/30.0)*0.28 + exp(-sd/100.0)*0.14 + exp(-sd/320.0)*0.045;
+        // Back-facing light: brighter rim, spilling past the panel's edges
+        if (uSide < 0.0) { gNear *= 1.5; gWide *= 0.8; }
+        float horizon = exp(-max(vPos.y, 0.0) * 0.004) * 0.018 * uSky;
+        vec3 halo = gNear * uLightCol + gWide * mix(vec3(1.0), uLightCol, uSkyTint);
+        vec3 beams = beamsAlong(ro, rd, length(vPos - ro));
+        gl_FragColor = vec4(vec3(0.004 * uSky + horizon) + halo * uLight * uHalo * uShapeK + beams, 1.0);
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.PlaneGeometry(6000, 3000), skyMat);
+  sky.position.set(0, 400, -560);
+  scene.add(sky);
+
+  // ---------- The light ----------
+  const rectMat = new THREE.ShaderMaterial({
+    uniforms: U,
+    extensions: { derivatives: true },
+    transparent: true, depthWrite: false,
+    vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vW=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.0);} `,
+    side: THREE.DoubleSide,
+    fragmentShader: SHAPE_GLSL + BEAM_GLSL + `uniform float uLight, uCore, uSide; uniform vec2 uRectH; uniform vec3 uLightCol; varying vec2 vUv; varying vec3 vW;
+    void main(){
+      vec2 p = (vUv - 0.5) * 2.0 * uRectH;
+      float d = sdShape(p, uRectH);
+      float px = max(length(fwidth(p)), 1e-5);
+      // Coverage-based edge: shapes thinner than a pixel still draw as a hairline
+      float mask = clamp(0.5 - d / px, 0.0, 1.0);
+      if (mask <= 0.0) discard;
+      vec3 rdv = vW - cameraPosition; float L = length(rdv);
+      vec3 beams = beamsAlong(cameraPosition, rdv / L, L);
+      bool emits = uSide == 0.0 || (uSide > 0.0 ? gl_FrontFacing : !gl_FrontFacing);
+      if (!emits) { gl_FragColor = vec4(vec3(0.0015) + beams, mask); return; }
+      float mx = max(uLightCol.r, max(uLightCol.g, uLightCol.b));
+      vec3 hueCol = uLightCol / max(mx, 1e-4);          // full-strength version of the colour
+      vec3 tint = mix(hueCol, vec3(1.0), uCore);
+      gl_FragColor = vec4(tint * 6.0 * uLight + beams, mask); }`,
+  });
+  const rect = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), rectMat);
+  scene.add(rect);
+
+  // =====================================================================
+  // Post: bloom, monochrome grade, grain, vignette, signal tear
+  // =====================================================================
+  const mkRT = (w, h, depth) => new THREE.WebGLRenderTarget(Math.max(w, 1), Math.max(h, 1), {
+    type: rtType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+    depthBuffer: depth, stencilBuffer: false,
+  });
+  let W, H, rtScene, bloomA1, bloomB1, bloomA2, bloomB2, streakSrc, streakH, streakV, prevA, prevB;
+  function allocTargets() {
+    const s = renderer.getPixelRatio();
+    W = Math.floor(window.innerWidth * s); H = Math.floor(window.innerHeight * s);
+    [rtScene, bloomA1, bloomB1, bloomA2, bloomB2, streakSrc, streakH, streakV, prevA, prevB].forEach(r => r && r.dispose());
+    rtScene = mkRT(W, H, true);
+    bloomA1 = mkRT(W >> 2, H >> 2, false); bloomB1 = mkRT(W >> 2, H >> 2, false);
+    bloomA2 = mkRT(W >> 3, H >> 3, false); bloomB2 = mkRT(W >> 3, H >> 3, false);
+    prevA = mkRT(W >> 2, H >> 2, false); prevB = mkRT(W >> 2, H >> 2, false);
+    streakSrc = mkRT(W >> 1, H >> 1, false); streakH = mkRT(W >> 1, H >> 1, false); streakV = mkRT(W >> 1, H >> 1, false);
+  }
+  allocTargets();
+
+  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quadScene = new THREE.Scene();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  quadScene.add(quad);
+  const vsQuad = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0);} `;
+  const brightMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: null }, uThresh: { value: 1 }, uCompress: { value: 0 } }, vertexShader: vsQuad,
+    fragmentShader: `uniform sampler2D tSrc; uniform float uThresh, uCompress; varying vec2 vUv;
+      void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = dot(c, vec3(0.333));
+        c *= smoothstep(uThresh, uThresh * 5.0, l);
+        // For streaks: squash very bright values so a large light gives a soft band, not a solid slab
+        if (uCompress > 0.0) c /= 1.0 + dot(c, vec3(0.333)) * uCompress;
+        gl_FragColor = vec4(c, 1.0); }`,
+  });
+  const blurMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } }, vertexShader: vsQuad,
+    fragmentShader: `uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
+      void main(){
+        vec3 s = texture2D(tSrc, vUv).rgb * 0.2270270;
+        s += texture2D(tSrc, vUv + uDir*1.3846).rgb * 0.3162162;
+        s += texture2D(tSrc, vUv - uDir*1.3846).rgb * 0.3162162;
+        s += texture2D(tSrc, vUv + uDir*3.2308).rgb * 0.0702703;
+        s += texture2D(tSrc, vUv - uDir*3.2308).rgb * 0.0702703;
+        gl_FragColor = vec4(s, 1.0); }`,
+  });
+  // Anamorphic streak: a long one-directional smear with a sharp core and an exponential tail
+  const streakMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } }, vertexShader: vsQuad,
+    fragmentShader: `uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
+      void main(){
+        vec3 s = vec3(0.0); float ws = 0.0;
+        for (int i = 1; i <= 32; i++) {
+          float w = exp(-float(i) / 7.0);
+          vec2 o = uDir * float(i);
+          s += (texture2D(tSrc, vUv + o).rgb + texture2D(tSrc, vUv - o).rgb) * w; ws += 2.0 * w;
+        }
+        gl_FragColor = vec4(s / ws, 1.0); }`,
+  });
+  // Running average of recent frames; comparing against it tells us what is moving
+  const historyMat = new THREE.ShaderMaterial({
+    uniforms: { tCur: { value: null }, tOld: { value: null }, uKeep: { value: 0.6 } }, vertexShader: vsQuad,
+    fragmentShader: `uniform sampler2D tCur, tOld; uniform float uKeep; varying vec2 vUv;
+      void main(){ gl_FragColor = vec4(mix(texture2D(tCur, vUv).rgb, texture2D(tOld, vUv).rgb, uKeep), 1.0); }`,
+  });
+  const clearMat = new THREE.ShaderMaterial({ vertexShader: vsQuad, fragmentShader: `void main(){ gl_FragColor = vec4(0.0); }` });
+  const compMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tScene: { value: null }, tB1: { value: null }, tB2: { value: null }, tSH: { value: null }, tSV: { value: null },
+      uSplit: { value: 0 }, uSplitRadial: { value: 0 }, uSplitAll: { value: 0 }, uSplitGlitch: { value: 4 },
+      tPrev: { value: null }, uSplitSens: { value: 1 },
+      uStreak: { value: 0 }, uStreakBlue: { value: 0 },
+      uTime: { value: 0 }, uRes: { value: new THREE.Vector2() }, uTear: { value: 0 }, uSeed: { value: 0 },
+      uBloom: { value: 1 }, uExposure: { value: 1.35 }, uGamma: { value: 1.12 }, uVignette: { value: 0.85 },
+      uGrain: { value: 1 }, uGrainSize: { value: 1.5 }, uSat: { value: 1 }, uBurn: { value: 0.6 }, uBloomTint: { value: 0 },
+    },
+    vertexShader: vsQuad,
+    fragmentShader: /* glsl */`
+      uniform sampler2D tScene, tB1, tB2, tSH, tSV, tPrev; uniform float uSplitSens;
+      uniform float uSplit, uSplitRadial, uSplitAll, uSplitGlitch, uStreak, uStreakBlue;
+      uniform float uTime, uTear, uSeed, uBloom, uExposure, uGamma, uVignette, uGrain, uGrainSize, uSat, uBurn, uBloomTint;
+      uniform vec2 uRes; varying vec2 vUv;
+      float hash(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+      vec3 glowAt(vec2 uv){
+        vec3 b1 = texture2D(tB1, uv).rgb * 0.18 * uBloom, b2 = texture2D(tB2, uv).rgb * 0.28 * uBloom;
+        vec3 g = b1 + mix(vec3(dot(b2, vec3(0.2126, 0.7152, 0.0722))), b2, uBloomTint);
+        if (uStreak > 0.0) {
+          vec3 st = (texture2D(tSH, uv).rgb + texture2D(tSV, uv).rgb) * uStreak;
+          // Classic anamorphic flare: the streak turns an icy blue whatever its source colour
+          st = mix(st, dot(st, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.45, 0.75, 1.6), uStreakBlue);
+          g += st;
+        }
+        return g;
+      }
+      void main(){
+        vec2 uv = vUv;
+        if (uTear > 0.0) {
+          float band = floor(uv.y * 48.0 + uSeed * 7.0);
+          float hb = fract(sin(band * 91.37 + uSeed * 13.1) * 43758.5453);
+          if (hb > 0.8) uv.x += (fract(hb * 17.13) - 0.5) * 0.05 * uTear;
+        }
+        // RGB split: red and blue sampled a few pixels apart, horizontally or outward from the centre;
+        // glitches kick it wider for a moment
+        // Motion-based: split only where the image is changing (compared with the recent-frame average)
+        float motion = 0.0;
+        if (uSplit > 0.0) {
+          float a = log(1.0 + dot(texture2D(tScene, uv).rgb, vec3(0.333)) * 4.0);
+          float b = log(1.0 + dot(texture2D(tPrev, uv).rgb, vec3(0.333)) * 4.0);
+          motion = smoothstep(0.015, 0.3, abs(a - b) * uSplitSens);
+        }
+        float splitPx = uSplit * motion + uTear * uSplitGlitch;
+        vec2 sdir = uSplitRadial > 0.5 ? (uv - 0.5) * 2.0 : vec2(1.0, 0.0);
+        vec2 so = sdir * splitPx / uRes;
+        vec3 c;
+        if (splitPx > 0.01 && uSplitAll > 0.5)
+          c = vec3(texture2D(tScene, uv + so).r, texture2D(tScene, uv).g, texture2D(tScene, uv - so).b);
+        else c = texture2D(tScene, uv).rgb;
+        if (splitPx > 0.01) c += vec3(glowAt(uv + so).r, glowAt(uv).g, glowAt(uv - so).b);
+        else c += glowAt(uv);
+        // Colour only comes from the light; the grade can pull it back toward monochrome
+        float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(lum), c, uSat);
+        // Hue-preserving tone curve: compress luminance, keep the colour ratio,
+        // and let only the very brightest values burn toward white
+        // Tone curve on the brightest channel: saturated colours stay vivid instead of clipping,
+        // and greys behave exactly as in the black-and-white version
+        float mx = max(c.r, max(c.g, c.b));
+        float tm = pow(1.0 - exp(-mx * uExposure), uGamma);
+        c = c * (tm / max(mx, 1e-5));
+        c = mix(c, vec3(tm), smoothstep(3.0, 12.0, mx * uExposure) * uBurn * 0.5);
+        vec2 v = vUv - 0.5; v.x *= uRes.x / uRes.y;
+        c *= 1.0 - smoothstep(0.35, 1.05, length(v)) * uVignette;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec2 px = floor(vUv * uRes / uGrainSize);
+        float g = hash(vec3(px, floor(uTime * 24.0))) - 0.5;
+        c += g * (0.035 + 0.06 * l * (1.0 - l)) * uGrain;
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+      }`,
+  });
+  function pass(mat, target) { quad.material = mat; renderer.setRenderTarget(target); renderer.render(quadScene, quadCam); }
+  function blur(src, tmp, w, h, spread) {
+    blurMat.uniforms.tSrc.value = src.texture; blurMat.uniforms.uDir.value.set(spread / w, 0); pass(blurMat, tmp);
+    blurMat.uniforms.tSrc.value = tmp.texture; blurMat.uniforms.uDir.value.set(0, spread / h); pass(blurMat, src);
+  }
+
+  // =====================================================================
+  // Glitching light
+  // =====================================================================
+  const SHAPES = [[66, 33], [84, 26], [104, 18], [46, 44], [34, 50], [120, 10], [58, 38], [76, 30]];
+  const TYPES = ['flicker', 'blackout', 'jump', 'stutter', 'scan', 'brown'];
+  const WEIGHT_KEY = { flicker: 'wFlicker', blackout: 'wBlackout', jump: 'wJump', stutter: 'wStutter', scan: 'wScan', brown: 'wBrown' };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  let steps = [], stepEnd = 0, idleUntil = 2.2;
+
+  function chooseType() {
+    const total = TYPES.reduce((s, k) => s + P.glitch[WEIGHT_KEY[k]], 0);
+    if (total <= 0) return null;
+    let r = Math.random() * total;
+    for (const k of TYPES) { r -= P.glitch[WEIGHT_KEY[k]]; if (r <= 0) return k; }
+    return TYPES[TYPES.length - 1];
+  }
+
+  function planEvent(type) {
+    const out = [];
+    const hold = (ms, s = {}) => out.push({ d: ms / 1000, glitch: true, ...s });
+    const L = P.light;
+    const colorOn = P.color.animate === 'random' && P.color.sat > 0.01;
+    const maybeHue = () => (colorOn && Math.random() < P.color.chance) ? rnd(0, 360) : undefined;
+    if (!type) {
+      if (reduceMotion) { const [w, h] = pick(SHAPES); adoptShape(w, h); hold(10); return out; }
+      type = chooseType();
+      if (!type) { hold(10); return out; }
+    }
+    if (type === 'flicker') {
+      const n = 2 + Math.floor(rnd(0, 5));
+      for (let i = 0; i < n; i++) { hold(rnd(50, 130), { on: 0, cut: true }); hold(rnd(40, 160), { on: rnd(0.5, 1.1), hue: maybeHue(), cut: true }); }
+    } else if (type === 'blackout') {
+      hold(rnd(350, 1600), { on: 0, cut: true });
+      hold(70, { on: 0.8, tear: 1 }); hold(rnd(90, 220), { on: 0 });
+      if (Math.random() < 0.5) { hold(50, { on: 1 }); hold(120, { on: 0 }); }
+      hold(60, { tear: 0.6 });
+    } else if (type === 'jump') {
+      const [w, h] = pick(SHAPES), hue = maybeHue();
+      hold(90, { w, h, hue, tear: 1, dx: rnd(-4, 4) });
+      hold(rnd(500, 2600), { w, h, hue });
+      if (Math.random() < P.glitch.keepShape) out.push({ d: 0, adopt: [w, h], adoptHue: hue }); else hold(70, { tear: 0.7 });
+    } else if (type === 'stutter') {
+      const [w, h] = pick(SHAPES), n = 4 + Math.floor(rnd(0, 6));
+      const hue = maybeHue();
+      for (let i = 0; i < n; i++) hold(rnd(40, 100), i % 2 ? { tear: 0.5, cut: true } : { w, h, hue, dx: rnd(-6, 6), tear: 1, cut: true });
+    } else if (type === 'scan') {
+      hold(rnd(80, 180), { w: L.width * rnd(1.1, 1.6), h: rnd(0.8, 2.2), center: true, tear: 0.8, cut: true });
+      hold(rnd(60, 200), { on: 0, cut: true });
+      hold(rnd(60, 120), { w: L.width * 1.2, h: 1.2, center: true, cut: true });
+    } else if (type === 'brown') {
+      hold(rnd(400, 1100), { on: rnd(0.25, 0.45) });
+      hold(60, { on: 0 });
+    }
+    return out;
+  }
+  function force(type) { steps = planEvent(type); steps.forced = true; stepEnd = simTime + steps[0].d; }
+  function adoptShape(w, h) { setVal('light.width', w); setVal('light.height', h); }
+
+  // ---------- Transitions ----------
+  const EASE = {
+    smooth: k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2,
+    snap:   k => k >= 1 ? 1 : 1 - Math.pow(2, -10 * k),
+    spring: k => k <= 0 ? 0 : k >= 1 ? 1 : Math.pow(2, -10 * k) * Math.sin((k * 10 - 0.75) * (2 * Math.PI / 3)) + 1,
+    linear: k => k,
+    steps:  k => k >= 1 ? 1 : Math.floor(k * 6) / 6,
+  };
+  const easeOut = k => 1 - Math.pow(1 - k, 3);
+  const makeTween = () => ({ cur: null, from: null, to: null, t0: 0, dur: 0, ease: EASE.smooth });
+  // Moves `tw` toward `target`. A new target starts a fresh transition from wherever the value is now.
+  function drive(tw, target, t, instant) {
+    if (!tw.cur) { tw.cur = target.slice(); tw.to = target.slice(); return tw.cur; }
+    const changed = target.some((v, i) => Math.abs(v - tw.to[i]) > 1e-4);
+    if (changed) {
+      if (instant || P.motion.duration <= 0.001) { tw.cur = target.slice(); tw.to = target.slice(); tw.dur = 0; }
+      else {
+        const midway = tw.dur > 0 && t < tw.t0 + tw.dur;
+        tw.from = tw.cur.slice(); tw.to = target.slice(); tw.t0 = t; tw.dur = P.motion.duration;
+        // Retargeting mid-flight eases out only, so dragging a slider doesn't stall
+        tw.ease = midway && P.motion.ease !== 'steps' ? easeOut : (EASE[P.motion.ease] || EASE.smooth);
+      }
+    }
+    if (tw.dur > 0) {
+      const k = Math.min((t - tw.t0) / tw.dur, 1), e = tw.ease(k);
+      tw.cur = tw.from.map((f, i) => f + (tw.to[i] - f) * e);
+      if (k >= 1) { tw.dur = 0; tw.cur = tw.to.slice(); }
+    }
+    return tw.cur;
+  }
+  const shapeTw = makeTween(), colorTw = makeTween();
+  let prevFromGlitch = false, nextAuto = 0;
+  const tmpCol = new THREE.Color();
+  function hueToRGB(hue, sat) {
+    tmpCol.setHSL(((hue % 360) + 360) % 360 / 360, sat, 0.5);
+    const avg = (tmpCol.r + tmpCol.g + tmpCol.b) / 3 || 1;   // keep overall brightness steady across hues
+    return [tmpCol.r / avg, tmpCol.g / avg, tmpCol.b / avg];
+  }
+  function shouldCut(fromGlitch, step) {
+    const m = P.motion.mode;
+    if (m === 'cut' || step.cut) return true;
+    if (fromGlitch && !P.motion.glitchToo) return true;
+    if (m === 'random') return Math.random() < 0.5;
+    return false;
+  }
+
+  // ---------- Scanner ----------
+  const SCAN_RANGE = { x: [-340, 340], z: [60, -430], y: [110, -20] };
+  let scanPhase = 0, scanPrev = null;
+  function updateScanner(dt) {
+    const S = P.scan;
+    U.uScanInt.value = S.enabled ? S.intensity : 0;
+    if (!S.enabled) return;
+    const [a, b] = SCAN_RANGE[S.axis];
+    const p0 = a + (b - a) * S.from, p1 = a + (b - a) * S.to;
+    const span = Math.max(Math.abs(p1 - p0), 1);
+    scanPhase += dt * S.speed / span;
+    let k;
+    if (S.motion === 'bounce') { const m = scanPhase % 2; k = m < 1 ? m : 2 - m; }
+    else k = scanPhase % 1;
+    const pos = p0 + (p1 - p0) * k;
+    const moving = scanPrev === null ? Math.sign(p1 - p0) : Math.sign(pos - scanPrev) || U.uScanDir.value;
+    // A wrap-around jump would flip the trail for one frame; keep the travel direction instead
+    U.uScanDir.value = (S.motion === 'loop') ? Math.sign(p1 - p0) || 1 : moving;
+    scanPrev = pos;
+    U.uScanPos.value = pos;
+    U.uScanAxis.value = S.axis === 'x' ? 0 : S.axis === 'y' ? 2 : 1;
+    U.uScanWidth.value = S.width; U.uScanTrail.value = S.trail;
+    U.uScanCount.value = S.count; U.uScanGap.value = S.gap; U.uScanFade.value = S.fade;
+    U.uScanBehind.value = S.trailMode === 'behind' ? 1 : 0; U.uScanTrailAll.value = S.trailAll ? 1 : 0; U.uScanGlow.value = S.glow;
+    if (S.useLightColor) U.uScanCol.value.copy(U.uLightCol.value);
+    else { const c = hueToRGB(S.hue, S.sat); U.uScanCol.value.set(c[0], c[1], c[2]); }
+  }
+
+  // ---------- Lasers ----------
+  const beamRand = (i, k) => { const x = Math.sin((i + 1) * 127.1 + k * 311.7 + P.laser.seed * 74.7) * 43758.5453; return x - Math.floor(x); };
+  const beamBase = [], beamTouch = [];
+  let beamKey = '';
+  function updateLasers(t) {
+    const Z = P.laser;
+    U.uBeamInt.value = Z.enabled ? Z.intensity : 0;
+    if (!Z.enabled) return;
+    const n = Math.max(1, Math.min(MAX_BEAMS, Math.round(Z.count)));
+    U.uBeamCount.value = n;
+    const sweep = Z.motion === 'sweep' ? Math.sin(t * Z.speed * 0.6) * Z.spread * 0.3 : 0;
+    const key = [n, Z.layout, Z.x, Z.spread, Z.depth, Z.seed, Z.jitter, Z.endVar, P.shape.seed, sweep.toFixed(1)].join('|');
+    const recompute = key !== beamKey; beamKey = key;
+    for (let i = 0; i < n; i++) {
+      let x, z;
+      if (Z.layout === 'row') {
+        // Irregular spacing: each beam nudged within its slot, so the band reads as uneven strands
+        const slot = n > 1 ? Z.spread / (n - 1) : 0;
+        x = Z.x + (n > 1 ? i / (n - 1) - 0.5 : 0) * Z.spread + (beamRand(i, 5) - 0.5) * slot * 1.6 * Z.jitter;
+        z = -Z.depth + (beamRand(i, 6) - 0.5) * 12 * Z.jitter;
+      }
+      else { x = Z.x + (beamRand(i, 1) - 0.5) * Z.spread; z = -Z.depth + (beamRand(i, 2) - 0.5) * Math.min(Z.spread, 160); }
+      x += sweep;
+      if (recompute || beamBase[i] === undefined) {
+        const ground = heightAt(x, z);
+        // Some beams stop short in mid-air when end variation is up
+        const lift = Z.endVar > 0 && beamRand(i, 7) < 0.55 ? beamRand(i, 8) * Z.endVar : 0;
+        beamBase[i] = lift > 0 ? ground + lift : ground - 4;
+        beamTouch[i] = lift > 0 ? 0 : 1;
+      }
+      let w = 1;
+      if (Z.motion === 'chase') w = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * Z.speed * 0.5 - i / n)), 6);
+      else if (Z.motion === 'flicker') w = beamRand(i, Math.floor(t * Z.speed * 8)) > 0.45 ? 1 : 0;
+      else if (Z.motion === 'pulse') w = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * Z.speed * 3), 2);
+      w *= 1 - Z.brightVar * beamRand(i, 9);
+      U.uBeams.value[i].set(x, z, beamBase[i], w);
+      U.uBeamsB.value[i].set(1 + Z.widthVar * (Math.pow(beamRand(i, 10), 2) * 5 - 0.6), beamTouch[i] ?? 1, 0, 0);
+    }
+    U.uBeamCore.value = Z.core; U.uBeamHaze.value = Z.haze; U.uBeamHazeW.value = Z.hazeWidth;
+    U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground;
+    if (Z.useLightColor) U.uBeamCol.value.copy(U.uLightCol.value);
+    else { const c = hueToRGB(Z.hue, Z.sat); U.uBeamCol.value.set(c[0], c[1], c[2]); }
+  }
+
+  function updateLight(t) {
+    if (!P.glitch.enabled && !steps.forced) steps = [];
+    if (steps.length) {
+      while (steps.length && t >= stepEnd) {
+        const done = steps.shift();
+        if (done.adopt) adoptShape(done.adopt[0], done.adopt[1]);
+        if (done.adoptHue !== undefined) setVal('color.hue', Math.round(done.adoptHue));
+        if (steps.length) stepEnd += steps[0].d;
+        else idleUntil = t + (reduceMotion ? rnd(6, 12) : rnd(0.8, 4.2)) / Math.max(P.glitch.rate, 0.05);
+      }
+    } else if (P.glitch.enabled && t >= idleUntil) {
+      steps = planEvent(); stepEnd = t + steps[0].d;
+    }
+
+    // Automatic shape changes (these always use the transition settings)
+    if (P.motion.auto) {
+      if (!nextAuto || nextAuto - t > P.motion.every) nextAuto = t + P.motion.every;
+      if (t >= nextAuto) {
+        let sh; do { sh = pick(SHAPES); } while (sh[0] === P.light.width && sh[1] === P.light.height);
+        adoptShape(sh[0], sh[1]);
+        if (P.color.animate === 'random' && P.color.sat > 0.01) setVal('color.hue', Math.round(rnd(0, 360)));
+        nextAuto = t + P.motion.every;
+      }
+    } else nextAuto = 0;
+
+    const s = steps[0] || {};
+    const fromGlitch = !!s.glitch || prevFromGlitch;
+    prevFromGlitch = !!s.glitch;
+    const L = P.light;
+
+    // Shape: [width, height, centre x, centre y]
+    const tw = s.w ?? L.width, th = s.h ?? L.height;
+    const tcy = s.center ? L.bottom + L.height / 2 : L.bottom + th / 2;
+    const tcx = L.x + (s.dx ?? 0);
+    const [w, h, cx, cy] = drive(shapeTw, [tw, th, tcx, tcy], t, shouldCut(fromGlitch, s));
+    let ww = Math.max(w, 0.2), hh = Math.max(h, 0.2);
+    const z = -L.dist;
+    // Circle, ring and X always stay square. Their size comes from the Size slider; glitch size jumps
+    // still scale them by the same amount they would scale the panel's area.
+    const squareShape = L.shape === 'circle' || L.shape === 'ring' || L.shape === 'x';
+    let sqCy = cy;
+    if (squareShape) {
+      const k = Math.sqrt((ww * hh) / Math.max(L.width * L.height, 0.01));
+      ww = hh = Math.max(L.size * k, 0.2);
+      sqCy = cy - h / 2 + hh / 2;     // keep the bottom edge planted
+    }
+
+    // Colour
+    const C = P.color;
+    let baseHue = C.hue;
+    if (C.animate === 'cycle') baseHue += t * C.speed;
+    const target = hueToRGB(s.hue ?? baseHue, C.sat);
+    const smallStep = colorTw.to && Math.abs(target[0] - colorTw.to[0]) + Math.abs(target[1] - colorTw.to[1]) + Math.abs(target[2] - colorTw.to[2]) < 0.06;
+    // Small, continuous changes (cycling, dragging) track directly; bigger jumps follow the transition settings
+    const col = drive(colorTw, target, t, smallStep || shouldCut(fromGlitch, s));
+    U.uLightCol.value.set(Math.max(col[0], 0), Math.max(col[1], 0), Math.max(col[2], 0));
+    U.uCore.value = C.wash;
+
+    const hum = 1 - 0.025 * P.glitch.hum * Math.max(0, Math.sin(t * 43.0) * Math.sin(t * 7.3));
+    const on = (s.on ?? 1) * hum * L.brightness;
+    U.uRectC.value.set(cx, sqCy, z);
+    U.uRectH.value.set(ww / 2, hh / 2);
+    const SHAPE_ID = { rect: 0, circle: 1, ring: 2, x: 3, lines: 4 };
+    U.uShape.value = SHAPE_ID[L.shape] ?? 0;
+    U.uRingW.value = L.ringWidth; U.uXW.value = L.xWidth; U.uLineN.value = L.lineCount; U.uLineW.value = L.lineWidth;
+    // Thinner shapes give off less light; the 0.4 power keeps them from going too dim
+    const bx = ww / 2, by = hh / 2, m = Math.min(bx, by);
+    let frac = 1;
+    if (L.shape === 'circle') frac = Math.PI / 4;
+    else if (L.shape === 'ring') { const t = Math.min(L.ringWidth, 1); frac = Math.PI / 4 * (1 - (1 - t) * (1 - t)); }
+    else if (L.shape === 'x') frac = Math.min(1, 2 * L.xWidth * m * 2 * Math.hypot(bx, by) / (4 * bx * by));
+    else if (L.shape === 'lines') frac = Math.min(1, L.lineCount * L.lineWidth / Math.max(2 * by, 0.01));
+    U.uShapeK.value = Math.pow(Math.max(frac, 0.004), 0.4);
+    U.uLight.value = Math.max(on, 0);
+    rect.scale.set(ww, hh, 1);
+    rect.position.set(cx, sqCy, z);
+    rect.visible = on > 0.01;
+    compMat.uniforms.uTear.value = (s.tear ?? 0) * P.glitch.tear;
+    compMat.uniforms.uSeed.value = Math.floor(t * 30) % 97;
+  }
+
+  // =====================================================================
+  // Heavy rebuilds (run after a short "working" message so it paints first)
+  // =====================================================================
+  const busy = document.getElementById('busy');
+  function heavy(label, fn) {
+    busy.textContent = label; busy.classList.add('show');
+    requestAnimationFrame(() => requestAnimationFrame(() => { fn(); busy.classList.remove('show'); }));
+  }
+  function applySeedOffset() {
+    const s = P.shape.seed;
+    const o = s - 921;
+    U.uSeedOff.value.set(13.1 + ((o * 12.9898) % 97), 7.7 + ((o * 78.233) % 89));
+  }
+  applySeedOffset();
+  const regenTerrain = () => heavy('Rebuilding terrain', () => { bakeHeights(); applySeedOffset(); });
+  const rebuildMesh = () => heavy('Rebuilding mesh', () => {
+    const old = terrain.geometry; terrain.geometry = buildGrid(QUALITY[P.surface.quality] || 960); old.dispose();
+    rebuildOverlay();
+  });
+  const applyScale = () => { renderer.setPixelRatio(P.image.scale); renderer.setSize(window.innerWidth, window.innerHeight); allocTargets(); };
+
+  // =====================================================================
+  // Control panel (built with the panel kit)
+  // =====================================================================
+  const TIPS = {
+    'light.shape': 'The outline of the main light. Its glow in the sky, the light it casts and the glitches all follow the shape.',
+    'light.ringWidth': 'How thick the ring is, as a fraction of its radius.',
+    'light.xWidth': 'How thick each bar of the X is, as a fraction of its size. The ends are cut square by the edges of the shape.',
+    'light.size': 'Width and height of the circle, ring or X. These shapes always stay square.',
+    'light.lineCount': 'How many thin horizontal lines are stacked from the bottom edge of the light to the top.',
+    'light.lineWidth': 'Thickness of each line. Below a pixel wide they stay visible as hairlines.',
+    'laser.enabled': 'Thin vertical beams rising from the ground into the sky.',
+    'laser.count': 'How many beams there are.',
+    'laser.layout': 'Row lines the beams up side by side at one distance. Scattered places them randomly across an area.',
+    'laser.x': 'Moves the whole group of beams left or right.',
+    'laser.spread': 'How wide an area the beams cover.',
+    'laser.depth': 'How far from the camera the beams stand.',
+    'laser.motion': 'Sweep slides the beams side to side. Chase lights them one after another. Flicker switches them randomly. Pulse breathes them together.',
+    'laser.speed': 'How fast the beam motion runs.',
+    'laser.width': 'Thickness of each beam. Very low values give a hairline laser.',
+    'laser.jitter': 'Breaks up the even spacing so the row reads as irregular strands rather than a comb.',
+    'laser.widthVar': 'Mixes thin hairlines with a few thicker beams.',
+    'laser.brightVar': 'Makes some beams dimmer than others.',
+    'laser.endVar': 'Lets some beams stop short above the ground at different heights instead of all reaching it.',
+    'laser.core': 'Turns the center of each beam white-hot while the glow around it keeps the color.',
+    'laser.haze': 'A wide, soft glow the beams throw into the air around them. Many beams together light up a whole band of sky.',
+    'laser.hazeWidth': 'How far the haze spreads from each beam.',
+    'laser.glow': 'Soft haze around each beam. At 0 the beams are crisp and do not bloom much.',
+    'laser.intensity': 'Brightness of the beams and their ground glow.',
+    'laser.heightFade': 'How quickly the beams fade as they rise. 0 keeps them bright all the way up.',
+    'laser.ground': 'The bright spot and small pool of light where each beam meets the terrain.',
+    'laser.useLightColor': 'Uses the main light color instead of the lasers\' own.',
+    'laser.hue': 'Color of the beams.',
+    'laser.sat': 'Color strength of the beams. 0 is white.',
+    'light.side': 'Which face of the panel gives off light. Front faces the camera. Back lights the far side, so you see a dark panel with light spilling around its edges. Both sides lights everything.',
+    'scan.enabled': 'A second, razor-thin light that sweeps across the terrain like a scanner.',
+    'scan.axis': 'Z sweeps toward or away from the camera. X sweeps side to side. Y sweeps a horizontal sheet from the top down, tracing the terrain at each height.',
+    'scan.motion': 'Loop restarts from the beginning each pass. Back and forth reverses at each end.',
+    'scan.speed': 'How fast the scan line travels, in scene units per second.',
+    'scan.from': 'Where each pass starts, as a fraction of the terrain along the chosen axis.',
+    'scan.to': 'Where each pass ends, as a fraction of the terrain along the chosen axis.',
+    'scan.glow': 'Soft glow and bloom around the scan line. Turn it to 0 for the thinnest, crispest possible line; bloom is what makes a line look thick.',
+    'scan.width': 'Thickness of the scan line. Very low values give a laser-sharp hairline; below one pixel wide it stays a hairline and just gets fainter.',
+    'scan.intensity': 'Brightness of the scan line and its trail.',
+    'scan.trail': 'How far the fading afterglow reaches behind the line. 0 turns it off.',
+    'scan.trailAll': 'Gives each following line its own trail, not just the lead one. Topographic lines, vertices and wires revealed in the trail follow every line too. Each trail dims along with its line.',
+    'scan.trailMode': 'Behind only shows the trail and glow strictly where the scanner has already passed, with nothing ahead of the lead line. Both sides spreads the glow evenly around the line.',
+    'scan.useLightColor': 'Uses the main light color instead of the scanner\'s own.',
+    'scan.hue': 'Color of the scan line.',
+    'scan.sat': 'Color strength of the scan line. 0 is white.',
+    'overlay.dotsMode': 'Always shows the simplified mesh vertices everywhere. Scanner trail shows them only where the scanner has just passed, in its color, and they fade away with the trail.',
+    'overlay.wiresMode': 'Always shows the simplified mesh edges everywhere. Scanner trail shows them only inside the scanner trail, fading away behind it.',
+    'overlay.contourMode': 'Always draws topographic lines everywhere. Scanner trail makes them glow only inside the trail. Both does the two at once.',
+    'overlay.meshStep': 'The real mesh is far too dense to read, so this builds a simplified version from every Nth vertex of it, with straight edges between them. Higher is sparser. Applies when you let go.',
+    'overlay.meshColor': 'Color of the vertex dots and wires.',
+    'overlay.contourScanStrength': 'How bright the lines are inside the scanner trail.',
+    'overlay.meshScanStrength': 'How bright the vertices and wires are inside the scanner trail. Brightness only; they still fade out with the trail.',
+    'overlay.meshScanGrow': 'How much bigger vertices get while the scanner reveals them. 1 keeps them the same size.',
+    'scan.count': 'How many parallel lines sweep together. Extra lines follow behind the first.',
+    'scan.gap': 'Distance between one line and the next, in scene units.',
+    'scan.fade': 'How much dimmer each following line is than the one ahead. 1 keeps them all equally bright.',
+    'overlay.meshOpacity': 'How visible the mesh overlay is.',
+    'overlay.dotSize': 'Diameter of each vertex dot in pixels. With perspective on, this is the size at a middle distance: nearer dots grow and farther ones shrink.',
+    'overlay.dotPerspective': 'On, dots shrink with distance like real objects. Off, every dot is the same size on screen.',
+    'overlay.contourStep': 'Height difference between neighboring lines. Smaller packs them closer.',
+    'overlay.contourWidth': 'Thickness of the contour lines, in pixels.',
+    'overlay.contourOpacity': 'How visible the contour lines are.',
+    'overlay.contourLit': 'At 0 the lines show everywhere. At 1 they only appear where the light reaches.',
+    'light.width': 'How wide the glowing rectangle is, in scene units. Glitch shape jumps return to this.',
+    'light.height': 'How tall the rectangle is. The bottom edge stays planted as it grows.',
+    'light.x': 'Slides the light left or right behind the ridges.',
+    'light.bottom': 'Height of the bottom edge. Lower buries more of the light behind the terrain.',
+    'light.dist': 'How far behind the ridges the light stands. Farther means smaller and more fogged in.',
+    'light.brightness': 'Overall power of the light, including what it casts on the terrain.',
+    'light.halo': 'Strength of the glow around the light in the sky.',
+    'light.haloSize': 'How far the glow spreads out from the edges.',
+    'glitch.enabled': 'Turns random glitching on or off. The trigger buttons still work when it is off.',
+    'glitch.rate': 'How often glitches happen. Higher means shorter calm spells between them.',
+    'glitch.tear': 'How far horizontal bands of the image slip sideways during a glitch.',
+    'glitch.hum': 'A faint electrical flutter in brightness while the light is steady.',
+    'glitch.keepShape': 'After a shape jump, the chance the light keeps its new shape instead of snapping back.',
+    'glitch.wFlicker': 'How likely a quick burst of on/off cuts is, relative to the other types.',
+    'glitch.wBlackout': 'How likely the light is to go fully dark, then stutter back on.',
+    'glitch.wJump': 'How likely the light is to jump to a new shape for a moment.',
+    'glitch.wStutter': 'How likely the light is to jitter rapidly between two sizes.',
+    'glitch.wScan': 'How likely the light is to collapse into a thin horizontal line.',
+    'glitch.wBrown': 'How likely the light is to dim briefly, like a power sag.',
+    'motion.mode': 'Cut snaps to a new size instantly. Glide animates the change. Mixed picks one at random each time.',
+    'motion.duration': 'How long a glide takes, in seconds.',
+    'motion.ease': 'The feel of a glide. Snap starts fast and settles; Spring overshoots a little; Steps moves in six hard increments.',
+    'motion.glitchToo': 'When on, glitch shape jumps glide too. Flickers, stutters and scanlines always cut.',
+    'motion.auto': 'Moves the light to a new shape on a timer, using the glide settings above.',
+    'motion.every': 'Seconds between automatic shape changes.',
+    'color.hue': 'The color of the light. Needs some saturation to show.',
+    'color.sat': 'How strong the color is. At 0 the light is pure white and the scene stays black and white.',
+    'color.skyTint': 'Off keeps the sky and the glow around the light neutral while the terrain and fog take the color. On lets the color spill into the sky too.',
+    'color.wash': 'Fades the face of the panel evenly toward white, like an overexposed light. The light it casts keeps its full color.',
+    'color.animate': 'Cycle drifts the hue continuously. Random gives glitches and automatic shape changes a new color.',
+    'color.speed': 'How fast the hue drifts in Cycle mode.',
+    'color.chance': 'In Random mode, how often a glitch changes the color.',
+    'image.saturation': 'How much color survives in the final image. 0 forces black and white.',
+    'shading.direct': 'How strongly the light illuminates the slopes that face it.',
+    'shading.fill': 'Soft light from the wide halo, which shows shape outside the direct beam.',
+    'shading.spec': 'Shiny highlights where the snow reflects the light toward you.',
+    'shading.sparkle': 'Tiny glinting snow crystals on lit surfaces close to the camera.',
+    'shading.shadow': 'Higher makes shadow edges crisp; lower makes them soft and diffuse.',
+    'shading.ambient': 'Faint light everywhere, so fully shadowed areas are not pure black.',
+    'shading.cavity': 'Darkens gullies and cracks to add depth to the surface.',
+    'surface.detail': 'Depth of the small-scale terrain detail: gullies, spurs and bumps.',
+    'surface.rough': 'How much of the detail is in the finest features. Higher looks more jagged.',
+    'surface.erosion': 'Carves detail along slopes into gullies. 0 gives plain rolling noise.',
+    'surface.ripples': 'Wind-blown ripples in the snow on gentle slopes.',
+    'surface.quality': 'Density of the terrain mesh. Higher shows finer silhouettes but costs frame rate.',
+    'shape.seed': 'Picks a different random landscape. Seed 921 is the original.',
+    'shape.massif': 'Height of the big slope rising toward the light.',
+    'shape.peak': 'Height of the sharper peak on the left.',
+    'shape.crests': 'Strength of the ridged, wind-carved crests.',
+    'shape.far': 'Height of the hazy range behind the light.',
+    'shape.foreground': 'Height of the dark ridge closest to the camera.',
+    'air.fog': 'How quickly distant terrain fades into the dark.',
+    'air.scatter': 'How much light glows in the fog when you look toward the light.',
+    'air.haze': 'Low mist pooled in the valleys near the light.',
+    'air.sky': 'Brightness of the sky away from the glow.',
+    'camera.fov': 'Field of view. Lower is a telephoto look; higher is wide angle.',
+    'camera.height': 'How high the camera sits above the terrain.',
+    'camera.drift': 'Slow idle sway of the camera when you are not moving.',
+    'image.exposure': 'Overall brightness of the image.',
+    'lens.motionSplit': 'Separates the red, green and blue channels, but only where something is moving: glitches, glides, the scanner, lasers. Still areas stay clean. This is the largest split, in pixels. 0 turns it off.',
+    'lens.splitSensitivity': 'How little movement it takes to trigger the split. Higher reacts to subtler changes.',
+    'lens.splitLinger': 'How long the split hangs on after movement stops. 0 reacts instantly; higher leaves a fading echo.',
+    'lens.splitMode': 'Horizontal shifts the channels sideways. Outward pushes them away from the center, stronger toward the edges.',
+    'lens.splitTarget': 'Glow only fringes the bloom and streaks around bright areas. Whole image fringes everything, including the terrain.',
+    'lens.splitGlitch': 'Extra split that kicks in during glitches with signal tear, then snaps back.',
+    'lens.streak': 'Long lens streaks from the brightest areas, like an anamorphic lens. 0 turns them off.',
+    'lens.streakLength': 'How far the streaks reach.',
+    'lens.streakDir': 'Which way the streaks run. Cross draws both, like a star filter.',
+    'lens.streakColor': 'From the light keeps the source color. Anamorphic blue gives the classic cinema-lens blue streak.',
+    'lens.streakThreshold': 'How bright something has to be to throw a streak. Higher leaves only the light itself.',
+    'image.contrast': 'Higher crushes the shadows and deepens the blacks.',
+    'image.bloom': 'Strength of the soft glow that bright areas spill over their surroundings.',
+    'image.threshold': 'How bright something must be before it starts to bloom.',
+    'image.vignette': 'Darkening toward the corners of the frame.',
+    'image.grain': 'Amount of film grain.',
+    'image.grainSize': 'Size of each grain speck, in pixels.',
+    'image.grainMoves': 'Animates the grain like film. Off freezes it in place.',
+    'image.scale': 'Rendering resolution relative to your screen. Lower is faster; higher is sharper.',
+    'session.paused': 'Freezes glitches, color cycling, the scanner, lasers and camera drift.'
+  };
+  // Panel keys mirror the settings tree: light.width becomes lightWidth
+  const KEY = {}, PATH = {};
+  for (const sec in DEFAULTS) for (const k in DEFAULTS[sec]) {
+    const pk = sec + k[0].toUpperCase() + k.slice(1);
+    KEY[sec + '.' + k] = pk; PATH[pk] = [sec, k];
+  }
+  const D = path => { const [sec, k] = path.split('.'); return DEFAULTS[sec][k]; };
+  const dec = step => (String(step).split('.')[1] || '').length;
+  function sl(path, label, min, max, step, o) {
+    o = o || {};
+    const d = dec(step), unit = o.unit || '';
+    const row = {
+      k: KEY[path], label, min, max, step, value: D(path), tip: TIPS[path],
+      format: o.format || (v => (o.zero && Math.abs(v) < step / 2) ? 'off' : v.toFixed(d) + unit),
+    };
+    if (o.lfo === false) row.lfo = false;
+    return row;
+  }
+  const chips = (path, label, options) => ({ k: KEY[path], type: 'chips', label, value: D(path), options, tip: TIPS[path] });
+  const onOff = (path, label) => chips(path, label, [[true, 'On'], [false, 'Off']]);
+  const pv = obj => { const o = {}; for (const p in obj) o[KEY[p]] = obj[p]; return o; };
+
+  const HUE = { format: v => v.toFixed(0) + '\u00b0' };
+  const SEC = { unit: ' s' };
+  const PX = { unit: ' px' };
+
+  let rebuildTimer = 0;
+  const later = fn => { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(fn, 250); };
+
+  const togglePause = () => { setVal('session.paused', !P.session.paused); panel.barLabel('pause', P.session.paused ? 'Play' : 'Pause'); };
+  const glitchNow = () => force(chooseType() || 'flicker');
+  const newTerrain = () => { setVal('shape.seed', 1 + Math.floor(Math.random() * 999)); regenTerrain(); };
+  const panel = Confluence.createPanel({
+    title: 'Threshold',
+    storageKey: 'threshold',
+    hotkey: 'h',
+    start: lowPower ? 'closed' : 'open',
+    keep: [KEY['surface.quality'], KEY['image.scale'], KEY['session.paused']],
+    shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() } },
+    bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
+          { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
+    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()]],
+    isPaused: () => P.session.paused,
+    presets: [
+      { name: 'Monolith', desc: 'The original: a white panel glitching over dark snow.',
+        values: pv({ 'light.shape': 'rect', 'light.width': 66, 'light.height': 33, 'color.sat': 0, 'glitch.enabled': true,
+                     'scan.enabled': false, 'laser.enabled': false, 'overlay.dotsMode': 'off', 'overlay.wiresMode': 'off',
+                     'overlay.contourMode': 'off', 'lens.streak': 0, 'lens.motionSplit': 0 }) },
+      { name: 'Blood signal', desc: 'A deep red panel, heavy glitching and torn signal.',
+        values: pv({ 'light.shape': 'rect', 'color.hue': 355, 'color.sat': 1, 'color.wash': 0, 'glitch.enabled': true,
+                     'glitch.rate': 2.2, 'glitch.tear': 1.6, 'lens.motionSplit': 12, 'lens.streak': 0.4,
+                     'scan.enabled': false, 'laser.enabled': false }) },
+      { name: 'Ring gate', desc: 'A cold ring standing over the ridge, barely moving.',
+        values: pv({ 'light.shape': 'ring', 'light.size': 52, 'light.ringWidth': 0.14, 'color.hue': 196, 'color.sat': 0.7,
+                     'glitch.rate': 0.35, 'glitch.tear': 0.4, 'lens.streak': 0.5, 'lens.streakColor': 'blue',
+                     'air.haze': 0.3, 'scan.enabled': false, 'laser.enabled': false }) },
+      { name: 'Survey', desc: 'A scanner sweeping the valley, revealing contours and vertices.',
+        values: pv({ 'light.brightness': 0.5, 'glitch.enabled': false, 'scan.enabled': true, 'scan.axis': 'z', 'scan.speed': 55,
+                     'scan.count': 3, 'scan.gap': 14, 'scan.width': 0.02, 'scan.glow': 0.6, 'scan.trail': 14, 'scan.trailAll': true,
+                     'scan.hue': 176, 'scan.sat': 1, 'overlay.contourMode': 'trail', 'overlay.dotsMode': 'trail',
+                     'overlay.meshStep': 8, 'laser.enabled': false }) },
+      { name: 'Wireframe', desc: 'The terrain as a low-poly mesh, lit by a dim panel.',
+        values: pv({ 'light.brightness': 0.7, 'glitch.enabled': false, 'overlay.dotsMode': 'always', 'overlay.wiresMode': 'always',
+                     'overlay.meshStep': 20, 'overlay.meshOpacity': 0.55, 'overlay.meshColor': '#9fe8ff', 'overlay.contourMode': 'off',
+                     'shading.direct': 2.2, 'scan.enabled': false, 'laser.enabled': false }) },
+      { name: 'Light curtain', desc: 'A band of uneven orange beams burning into the haze.',
+        values: pv({ 'light.brightness': 0, 'laser.enabled': true, 'laser.count': 22, 'laser.layout': 'row', 'laser.spread': 70,
+                     'laser.depth': 120, 'laser.jitter': 0.85, 'laser.width': 0.05, 'laser.widthVar': 0.8, 'laser.brightVar': 0.55,
+                     'laser.endVar': 30, 'laser.core': 0.75, 'laser.glow': 1.1, 'laser.haze': 1.1, 'laser.hazeWidth': 40,
+                     'laser.intensity': 1.6, 'laser.heightFade': 0.08, 'laser.hue': 24, 'laser.sat': 1, 'laser.motion': 'static',
+                     'scan.enabled': false, 'overlay.dotsMode': 'off', 'overlay.contourMode': 'off' }) },
+      { name: 'Laser show', desc: 'Scattered beams chasing each other in the dark.',
+        values: pv({ 'light.brightness': 0.2, 'laser.enabled': true, 'laser.count': 14, 'laser.layout': 'scatter', 'laser.spread': 320,
+                     'laser.depth': 180, 'laser.motion': 'chase', 'laser.speed': 1.4, 'laser.width': 0.03, 'laser.glow': 1.4,
+                     'laser.haze': 0.5, 'laser.intensity': 2, 'laser.hue': 285, 'laser.sat': 0.95, 'glitch.enabled': false,
+                     'scan.enabled': false }) },
+      { name: 'Broken transmission', desc: 'Stacked scan lines, tearing and colour splitting.',
+        values: pv({ 'light.shape': 'lines', 'light.lineCount': 14, 'light.lineWidth': 0.08, 'light.width': 90, 'light.height': 40,
+                     'color.hue': 30, 'color.sat': 0.85, 'glitch.enabled': true, 'glitch.rate': 2.6, 'glitch.tear': 2,
+                     'lens.motionSplit': 18, 'lens.splitSensitivity': 2, 'lens.streak': 0.8, 'image.grain': 1.8,
+                     'scan.enabled': false, 'laser.enabled': false }) },
+    ],
+    tabs: [
+      { id: 'light', name: 'Light', groups: [
+        { name: 'Shape', open: true, rows: [
+          chips('light.shape', 'Shape', [['rect', 'Panel'], ['circle', 'Circle'], ['ring', 'Ring'], ['x', 'X'], ['lines', 'Lines']]),
+          sl('light.size', 'Size (round shapes)', 2, 120, 0.5),
+          sl('light.width', 'Width', 2, 180, 1),
+          sl('light.height', 'Height', 1, 90, 0.5),
+          sl('light.ringWidth', 'Ring thickness', 0.01, 1, 0.01),
+          sl('light.xWidth', 'X thickness', 0.01, 0.9, 0.005),
+          sl('light.lineCount', 'Number of lines', 1, 64, 1),
+          sl('light.lineWidth', 'Line thickness', 0.005, 4, 0.005),
+          chips('light.side', 'Shines toward', [['front', 'Front'], ['both', 'Both'], ['back', 'Back']]),
+        ]},
+        { name: 'Placement', rows: [
+          sl('light.x', 'Left and right', -100, 140, 1),
+          sl('light.bottom', 'Base height', -15, 70, 0.5),
+          sl('light.dist', 'Distance', 110, 320, 1),
+        ]},
+        { name: 'Brightness and glow', rows: [
+          sl('light.brightness', 'Brightness', 0, 3, 0.01, { zero: true }),
+          sl('light.halo', 'Glow strength', 0, 3, 0.01, { zero: true }),
+          sl('light.haloSize', 'Glow size', 0.2, 3, 0.01),
+        ]},
+        { name: 'Colour', rows: [
+          sl('color.hue', 'Hue', 0, 360, 1, HUE),
+          sl('color.sat', 'Saturation', 0, 1, 0.01, { zero: true }),
+          sl('color.wash', 'Wash toward white', 0, 1, 0.01, { zero: true }),
+          onOff('color.skyTint', 'Tint the sky'),
+          sl('image.saturation', 'Colour in final image', 0, 1.5, 0.01, { zero: true }),
+        ]},
+      ]},
+      { id: 'anim', name: 'Animation', groups: [
+        { name: 'Glitches', open: true, rows: [
+          onOff('glitch.enabled', 'Glitching'),
+          sl('glitch.rate', 'How often', 0.1, 4, 0.05),
+          sl('glitch.tear', 'Signal tear', 0, 3, 0.05, { zero: true }),
+          sl('glitch.hum', 'Hum', 0, 4, 0.05, { zero: true }),
+          sl('glitch.keepShape', 'Chance a new shape sticks', 0, 1, 0.01),
+        ]},
+        { name: 'Glitch mix', rows: [
+          sl('glitch.wFlicker', 'Flicker', 0, 1, 0.01, { zero: true }),
+          sl('glitch.wBlackout', 'Blackout', 0, 1, 0.01, { zero: true }),
+          sl('glitch.wJump', 'Shape jump', 0, 1, 0.01, { zero: true }),
+          sl('glitch.wStutter', 'Stutter', 0, 1, 0.01, { zero: true }),
+          sl('glitch.wScan', 'Scanline', 0, 1, 0.01, { zero: true }),
+          sl('glitch.wBrown', 'Brownout', 0, 1, 0.01, { zero: true }),
+          { type: 'sub', text: 'Trigger one now' },
+          { type: 'buttons', buttons: [{ label: 'Flicker', onClick: () => force('flicker') }, { label: 'Blackout', onClick: () => force('blackout') }, { label: 'Shape jump', onClick: () => force('jump') }] },
+          { type: 'buttons', buttons: [{ label: 'Stutter', onClick: () => force('stutter') }, { label: 'Scanline', onClick: () => force('scan') }, { label: 'Brownout', onClick: () => force('brown') }] },
+          { type: 'buttons', buttons: [{ label: 'Restore original shape', onClick: () => adoptShape(DEFAULTS.light.width, DEFAULTS.light.height) }] },
+        ]},
+        { name: 'Size transitions', rows: [
+          chips('motion.mode', 'Size changes', [['cut', 'Cut'], ['glide', 'Glide'], ['random', 'Mixed']]),
+          sl('motion.duration', 'Glide time', 0.05, 4, 0.05, SEC),
+          chips('motion.ease', 'Glide style', [['smooth', 'Smooth'], ['snap', 'Snap'], ['spring', 'Spring'], ['linear', 'Linear'], ['steps', 'Steps']]),
+          onOff('motion.glitchToo', 'Glide glitch shape jumps'),
+          onOff('motion.auto', 'Change shape on its own'),
+          sl('motion.every', 'Change every', 1, 30, 0.5, SEC),
+        ]},
+        { name: 'Colour changes', rows: [
+          chips('color.animate', 'Colour changes', [['off', 'Off'], ['cycle', 'Cycle'], ['random', 'Random']]),
+          sl('color.speed', 'Cycle speed', 1, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
+          sl('color.chance', 'Chance a glitch recolours', 0, 1, 0.01),
+        ]},
+      ]},
+      { id: 'scan', name: 'Scan', groups: [
+        { name: 'Sweep', open: true, rows: [
+          onOff('scan.enabled', 'Scanning light'),
+          chips('scan.axis', 'Sweeps along', [['z', 'Z depth'], ['x', 'X sideways'], ['y', 'Y top down']]),
+          chips('scan.motion', 'Motion', [['loop', 'Loop'], ['bounce', 'Back and forth']]),
+          sl('scan.speed', 'Speed', 1, 300, 1),
+          sl('scan.from', 'Start', 0, 1, 0.01),
+          sl('scan.to', 'End', 0, 1, 0.01),
+        ]},
+        { name: 'Lines', rows: [
+          sl('scan.count', 'Number of lines', 1, 16, 1),
+          sl('scan.gap', 'Gap between lines', 0.5, 60, 0.5),
+          sl('scan.fade', 'Following lines fade', 0.2, 1, 0.01),
+          sl('scan.width', 'Line thickness', 0.001, 4, 0.001),
+          sl('scan.glow', 'Line glow', 0, 3, 0.01, { zero: true }),
+          sl('scan.intensity', 'Brightness', 0, 6, 0.05, { zero: true }),
+        ]},
+        { name: 'Trail', rows: [
+          sl('scan.trail', 'Trail length', 0, 80, 0.5, { zero: true }),
+          chips('scan.trailMode', 'Trail shows', [['behind', 'Behind only'], ['around', 'Both sides']]),
+          onOff('scan.trailAll', 'Trail on every line'),
+          { type: 'note', text: 'Vertices, wires and topographic lines can be revealed in the trail: set them to Scanner trail on the Terrain tab.' },
+        ]},
+        { name: 'Scanner colour', rows: [
+          onOff('scan.useLightColor', 'Match main light colour'),
+          sl('scan.hue', 'Hue', 0, 360, 1, HUE),
+          sl('scan.sat', 'Saturation', 0, 1, 0.01, { zero: true }),
+        ]},
+        { name: 'Lasers', rows: [
+          { type: 'buttons', buttons: [{ label: 'Light curtain preset', onClick: () => applyLaserPreset() }, { label: 'Shuffle beams', onClick: () => setVal('laser.seed', Math.floor(Math.random() * 1000)) }] },
+          onOff('laser.enabled', 'Vertical lasers'),
+          sl('laser.count', 'Number of beams', 1, 48, 1),
+          chips('laser.layout', 'Layout', [['row', 'Row'], ['scatter', 'Scattered']]),
+          sl('laser.x', 'Left and right', -250, 250, 1),
+          sl('laser.spread', 'Spread', 0, 600, 1),
+          sl('laser.depth', 'Distance', 30, 420, 1),
+          sl('laser.jitter', 'Uneven spacing', 0, 1, 0.01, { zero: true }),
+          chips('laser.motion', 'Motion', [['static', 'Still'], ['sweep', 'Sweep'], ['chase', 'Chase'], ['flicker', 'Flicker'], ['pulse', 'Pulse']]),
+          sl('laser.speed', 'Speed', 0.05, 5, 0.05),
+        ]},
+        { name: 'Laser look', rows: [
+          sl('laser.width', 'Beam thickness', 0.002, 2, 0.002),
+          sl('laser.widthVar', 'Thickness variation', 0, 1, 0.01, { zero: true }),
+          sl('laser.brightVar', 'Brightness variation', 0, 1, 0.01, { zero: true }),
+          sl('laser.endVar', 'Uneven bottom ends', 0, 80, 0.5, { zero: true }),
+          sl('laser.core', 'White-hot core', 0, 1, 0.01, { zero: true }),
+          sl('laser.glow', 'Beam glow', 0, 3, 0.01, { zero: true }),
+          sl('laser.haze', 'Haze around the beams', 0, 3, 0.01, { zero: true }),
+          sl('laser.hazeWidth', 'Haze width', 2, 120, 1),
+          sl('laser.intensity', 'Brightness', 0, 6, 0.05, { zero: true }),
+          sl('laser.heightFade', 'Fade with height', 0, 3, 0.01, { zero: true }),
+          sl('laser.ground', 'Glow on the ground', 0, 3, 0.05, { zero: true }),
+          onOff('laser.useLightColor', 'Match main light colour'),
+          sl('laser.hue', 'Hue', 0, 360, 1, HUE),
+          sl('laser.sat', 'Saturation', 0, 1, 0.01, { zero: true }),
+        ]},
+      ]},
+      { id: 'terrain', name: 'Terrain', groups: [
+        { name: 'Shape', open: true, rows: [
+          { type: 'note', text: 'These rebuild the terrain, which takes a moment.' },
+          sl('shape.seed', 'Seed', 1, 999, 1, { lfo: false }),
+          sl('shape.massif', 'Main slope', 0, 2.2, 0.01, { lfo: false }),
+          sl('shape.peak', 'Left peak', 0, 3, 0.01, { lfo: false }),
+          sl('shape.crests', 'Crests', 0, 2.5, 0.01, { lfo: false }),
+          sl('shape.far', 'Far range', 0, 2.5, 0.01, { lfo: false }),
+          sl('shape.foreground', 'Foreground ridge', 0, 3, 0.01, { lfo: false }),
+        ]},
+        { name: 'Surface', rows: [
+          sl('surface.detail', 'Detail depth', 0, 40, 0.5),
+          sl('surface.rough', 'Roughness', 0.3, 0.72, 0.01),
+          sl('surface.erosion', 'Erosion', 0, 4, 0.05, { zero: true }),
+          sl('surface.ripples', 'Wind ripples', 0, 4, 0.05, { zero: true }),
+        ]},
+        { name: 'Shading', rows: [
+          sl('shading.direct', 'Direct light', 0, 14, 0.1),
+          sl('shading.fill', 'Soft fill', 0, 1.5, 0.01),
+          sl('shading.spec', 'Highlights', 0, 4, 0.05),
+          sl('shading.sparkle', 'Snow sparkle', 0, 6, 0.1, { zero: true }),
+          sl('shading.shadow', 'Shadow hardness', 0.15, 4, 0.05),
+          sl('shading.ambient', 'Ambient', 0, 6, 0.05),
+          sl('shading.cavity', 'Crevice darkening', 0, 3, 0.05),
+        ]},
+        { name: 'Mesh overlay', rows: [
+          chips('overlay.dotsMode', 'Vertices', [['off', 'Off'], ['always', 'Always'], ['trail', 'Scanner trail']]),
+          chips('overlay.wiresMode', 'Wires', [['off', 'Off'], ['always', 'Always'], ['trail', 'Scanner trail']]),
+          sl('overlay.meshStep', 'Show every Nth vertex', 1, 64, 1, { lfo: false }),
+          sl('overlay.dotSize', 'Vertex size', 0.5, 14, 0.5, PX),
+          onOff('overlay.dotPerspective', 'Size follows perspective'),
+          { type: 'color', colors: [{ k: KEY['overlay.meshColor'], label: 'Mesh', value: D('overlay.meshColor') }] },
+          sl('overlay.meshOpacity', 'Mesh opacity', 0, 1, 0.01),
+          sl('overlay.meshScanStrength', 'Brightness in the trail', 0, 4, 0.05),
+          sl('overlay.meshScanGrow', 'Vertex size in the trail', 0.5, 4, 0.05),
+        ]},
+        { name: 'Topographic lines', rows: [
+          chips('overlay.contourMode', 'Topographic lines', [['off', 'Off'], ['always', 'Always'], ['trail', 'Scanner trail'], ['both', 'Both']]),
+          sl('overlay.contourStep', 'Line spacing', 0.5, 15, 0.1),
+          sl('overlay.contourWidth', 'Line thickness', 0.3, 4, 0.05, PX),
+          sl('overlay.contourOpacity', 'Line opacity', 0, 1, 0.01),
+          sl('overlay.contourLit', 'Only where lit', 0, 1, 0.01),
+          sl('overlay.contourScanStrength', 'Brightness in the trail', 0, 4, 0.05),
+        ]},
+      ]},
+      { id: 'image', name: 'Image', groups: [
+        { name: 'Atmosphere', open: true, rows: [
+          sl('air.fog', 'Fog density', 0, 0.01, 0.0001, { format: v => v.toFixed(4) }),
+          sl('air.scatter', 'Light in the fog', 0, 4, 0.05, { zero: true }),
+          sl('air.haze', 'Valley haze', 0, 1, 0.01, { zero: true }),
+          sl('air.sky', 'Sky brightness', 0, 6, 0.05, { zero: true }),
+        ]},
+        { name: 'Camera', rows: [
+          sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
+          sl('camera.height', 'Height', 8, 80, 0.5),
+          sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
+        ]},
+        { name: 'Tone', rows: [
+          sl('image.exposure', 'Exposure', 0.3, 4, 0.01),
+          sl('image.contrast', 'Contrast', 0.6, 2.2, 0.01),
+          sl('image.vignette', 'Vignette', 0, 1, 0.01, { zero: true }),
+        ]},
+        { name: 'Bloom and streaks', rows: [
+          sl('image.bloom', 'Bloom', 0, 5, 0.05, { zero: true }),
+          sl('image.threshold', 'Bloom threshold', 0.2, 4, 0.05),
+          sl('lens.streak', 'Streaks', 0, 3, 0.01, { zero: true }),
+          sl('lens.streakLength', 'Streak length', 0.2, 4, 0.05),
+          chips('lens.streakDir', 'Streak direction', [['h', 'Horizontal'], ['v', 'Vertical'], ['cross', 'Cross']]),
+          chips('lens.streakColor', 'Streak colour', [['natural', 'From the light'], ['blue', 'Anamorphic blue']]),
+          sl('lens.streakThreshold', 'Streak threshold', 0.3, 6, 0.05),
+        ]},
+        { name: 'Split and grain', rows: [
+          sl('lens.motionSplit', 'RGB split on motion', 0, 30, 0.5, Object.assign({ zero: true }, PX)),
+          sl('lens.splitSensitivity', 'Motion sensitivity', 0.2, 5, 0.05),
+          sl('lens.splitLinger', 'Linger', 0, 0.95, 0.01, { zero: true }),
+          chips('lens.splitMode', 'Split direction', [['horizontal', 'Horizontal'], ['radial', 'Outward']]),
+          chips('lens.splitTarget', 'Split applies to', [['glow', 'Glow only'], ['all', 'Whole image']]),
+          sl('lens.splitGlitch', 'Extra split during glitches', 0, 40, 0.5, Object.assign({ zero: true }, PX)),
+          sl('image.grain', 'Grain', 0, 4, 0.05, { zero: true }),
+          sl('image.grainSize', 'Grain size', 1, 5, 0.1, PX),
+          onOff('image.grainMoves', 'Moving grain'),
+        ]},
+        { name: 'Performance', rows: [
+          chips('surface.quality', 'Mesh quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']]),
+          sl('image.scale', 'Render resolution', 0.5, 2, 0.05, { lfo: false, format: v => v.toFixed(2) + '\u00d7' }),
+          onOff('session.paused', 'Pause time'),
+        ]},
+      ]},
+    ],
+    onChange(k, v) {
+      const p = PATH[k];
+      if (p) P[p[0]][p[1]] = v;
+      if (k === KEY['surface.quality']) later(rebuildMesh);
+      else if (k === KEY['image.scale']) later(applyScale);
+      else if (k === KEY['overlay.meshStep']) later(rebuildOverlay);
+      else if (p && p[0] === 'shape') later(regenTerrain);
+    },
+    onPreset() {
+      // A preset can move the seed, the mesh density and the resolution all at once
+      syncFromPanel(); later(() => { regenTerrain(); rebuildOverlay(); });
+    },
+  });
+
+  // The renderer reads P; the panel owns the values, so copy them across each frame
+  function syncFromPanel() {
+    const v = panel.values;
+    for (const pk in PATH) { const val = v[pk]; if (val !== undefined) { const p = PATH[pk]; P[p[0]][p[1]] = val; } }
+  }
+  function setVal(path, v) {
+    const pk = KEY[path];
+    if (pk !== undefined && pk in panel.values) panel.set(pk, v);
+    setP(path, v);
+  }
+  function ensureSat() { if (P.color.animate !== 'off' && P.color.sat < 0.05) setVal('color.sat', 0.85); }
+  function applyLaserPreset() {
+    const v = { enabled: true, count: 22, layout: 'row', spread: 70, depth: 120, jitter: 0.85, width: 0.05, widthVar: 0.8,
+                brightVar: 0.55, endVar: 30, core: 0.75, glow: 1.1, haze: 1.1, hazeWidth: 40, intensity: 1.6,
+                heightFade: 0.08, ground: 1.2, motion: 'static', useLightColor: false, hue: 24, sat: 1 };
+    for (const k in v) setVal('laser.' + k, v[k]);
+  }
+  syncFromPanel();
+  if (P.surface.quality !== DEFAULTS.surface.quality) rebuildMesh();
+  if (P.image.scale !== DEFAULTS.image.scale) applyScale();
+  if (P.overlay.meshStep !== DEFAULTS.overlay.meshStep) rebuildOverlay();
+  if (JSON.stringify(P.shape) !== JSON.stringify(DEFAULTS.shape)) regenTerrain();
+
+  window.addEventListener('resize', () => {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    allocTargets();
+  });
+
+  // =====================================================================
+  // Loop
+  // =====================================================================
+  let simTime = 0, last = performance.now();
+  const tmpMeshCol = new THREE.Color();
+  let fpsFrames = 0, fpsT0 = performance.now();
+  const tmpLook = new THREE.Vector3();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.1); last = now;
+    fpsFrames++;
+    if (now - fpsT0 >= 500) {
+      const fps = fpsFrames * 1000 / (now - fpsT0);
+      panel.status(Math.round(fps) + ' fps');
+      fpsFrames = 0; fpsT0 = now;
+    }
+    panel.tick(dt);
+    syncFromPanel();
+    if (!P.session.paused) simTime += dt;
+    const t = simTime;
+
+    // Push settings into uniforms
+    const S = P.shading, F = P.surface, A = P.air, I = P.image;
+    U.uDirect.value = S.direct; U.uFill.value = S.fill; U.uSpec.value = S.spec; U.uSparkle.value = S.sparkle;
+    U.uShadowK.value = S.shadow; U.uAmbient.value = S.ambient; U.uCavity.value = S.cavity;
+    U.uDetail.value = F.detail; U.uRough.value = F.rough; U.uErosion.value = F.erosion; U.uRipple.value = F.ripples;
+    U.uFog.value = A.fog; U.uScatter.value = A.scatter; U.uHaze.value = A.haze; U.uSky.value = A.sky;
+    U.uHalo.value = P.light.halo; U.uHaloSize.value = P.light.haloSize;
+    brightMat.uniforms.uThresh.value = I.threshold;
+    const cu = compMat.uniforms;
+    cu.uBloom.value = I.bloom; cu.uExposure.value = I.exposure; cu.uGamma.value = I.contrast;
+    cu.uVignette.value = I.vignette; cu.uGrain.value = I.grain; cu.uGrainSize.value = I.grainSize; cu.uSat.value = I.saturation; cu.uBurn.value = P.color.wash;
+    U.uSkyTint.value = P.color.skyTint ? 1 : 0; cu.uBloomTint.value = P.color.skyTint ? 1 : 0;
+    U.uSide.value = P.light.side === 'both' ? 0 : P.light.side === 'back' ? -1 : 1;
+    const O = P.overlay;
+    U.uWireOpacity.value = O.meshOpacity; U.uDotSize.value = O.dotSize; U.uPR.value = renderer.getPixelRatio(); U.uDotPersp.value = O.dotPerspective ? 1 : 0;
+    const scanOn = P.scan.enabled;
+    const dotsOn = O.dotsMode === 'always', wiresOn = O.wiresMode === 'always';
+    const dotsTrail = O.dotsMode === 'trail' && scanOn, wiresTrail = O.wiresMode === 'trail' && scanOn;
+    U.uDotsBase.value = dotsOn ? 1 : 0; U.uWiresBase.value = wiresOn ? 1 : 0;
+    U.uDotsScan.value = dotsTrail ? O.meshScanStrength : 0;
+    U.uWiresScan.value = wiresTrail ? O.meshScanStrength : 0;
+    U.uMeshScanGrow.value = O.meshScanGrow;
+    meshPoints.visible = dotsOn || dotsTrail; meshLines.visible = wiresOn || wiresTrail;
+    tmpMeshCol.set(O.meshColor); U.uMeshCol.value.set(tmpMeshCol.r, tmpMeshCol.g, tmpMeshCol.b);
+    U.uContour.value = ['always', 'both'].includes(O.contourMode) ? O.contourOpacity : 0; U.uContourStep.value = O.contourStep;
+    U.uContourWidth.value = O.contourWidth; U.uContourLit.value = O.contourLit;
+    U.uContourScan.value = ['trail', 'both'].includes(O.contourMode) ? O.contourScanStrength : 0;
+
+    updateLight(t);
+    updateScanner(P.session.paused ? 0 : dt);
+    updateLasers(t);
+    U.uPxAngle.value = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.max(H, 1);
+
+    // Camera
+    const C = P.camera;
+    if (camera.fov !== C.fov) { camera.fov = C.fov; camera.updateProjectionMatrix(); }
+    const bx = Math.sin(t * 0.13) * 0.6 * C.drift, by = Math.sin(t * 0.17 + 1.3) * 0.3 * C.drift;
+    camera.position.set(CAM_BASE.x + bx, C.height + by, CAM_BASE.z);
+    tmpLook.set(LOOK_BASE.x, LOOK_BASE.y + (C.height - 30) * 0.35, LOOK_BASE.z);
+    camera.lookAt(tmpLook);
+
+    renderer.setRenderTarget(rtScene);
+    renderer.render(scene, camera);
+    brightMat.uniforms.tSrc.value = rtScene.texture; pass(brightMat, bloomA1);
+    blur(bloomA1, bloomB1, W >> 2, H >> 2, 1.0);
+    blur(bloomA1, bloomB1, W >> 2, H >> 2, 2.0);
+    blurMat.uniforms.tSrc.value = bloomA1.texture; blurMat.uniforms.uDir.value.set(0, 0); pass(blurMat, bloomA2);
+    blur(bloomA2, bloomB2, W >> 3, H >> 3, 1.5);
+    blur(bloomA2, bloomB2, W >> 3, H >> 3, 3.0);
+    const Ln = P.lens;
+    if (Ln.streak > 0) {
+      brightMat.uniforms.uThresh.value = Ln.streakThreshold;
+      brightMat.uniforms.uCompress.value = 1.5;
+      brightMat.uniforms.tSrc.value = rtScene.texture; pass(brightMat, streakSrc);
+      brightMat.uniforms.uThresh.value = I.threshold; brightMat.uniforms.uCompress.value = 0;
+      const sw = W >> 1, sh = H >> 1, len = 90 * Ln.streakLength / 32;   // tail length in half-res pixels
+      streakMat.uniforms.tSrc.value = streakSrc.texture;
+      if (Ln.streakDir !== 'v') { streakMat.uniforms.uDir.value.set(len / sw, 0); pass(streakMat, streakH); } else pass(clearMat, streakH);
+      if (Ln.streakDir !== 'h') { streakMat.uniforms.uDir.value.set(0, len / sh); pass(streakMat, streakV); } else pass(clearMat, streakV);
+      // Feather the horizontal streak's top and bottom edges (streakSrc is free to reuse now)
+      blurMat.uniforms.tSrc.value = streakH.texture; blurMat.uniforms.uDir.value.set(0, 3.0 / sh); pass(blurMat, streakSrc);
+      blurMat.uniforms.tSrc.value = streakSrc.texture; blurMat.uniforms.uDir.value.set(0, 6.0 / sh); pass(blurMat, streakH);
+    }
+    cu.tSH.value = streakH.texture; cu.tSV.value = streakV.texture;
+    cu.uStreak.value = Ln.streak * 0.9; cu.uStreakBlue.value = Ln.streakColor === 'blue' ? 1 : 0;
+    cu.uSplit.value = Ln.motionSplit; cu.uSplitSens.value = Ln.splitSensitivity; cu.tPrev.value = prevA.texture; cu.uSplitRadial.value = Ln.splitMode === 'radial' ? 1 : 0;
+    cu.uSplitAll.value = Ln.splitTarget === 'all' ? 1 : 0; cu.uSplitGlitch.value = Ln.splitGlitch;
+    cu.tScene.value = rtScene.texture; cu.tB1.value = bloomA1.texture; cu.tB2.value = bloomA2.texture;
+    cu.uTime.value = I.grainMoves ? now / 1000 : 0;
+    cu.uRes.value.set(W, H);
+    pass(compMat, null);
+    if (Ln.motionSplit > 0) {
+      historyMat.uniforms.tCur.value = rtScene.texture; historyMat.uniforms.tOld.value = prevA.texture;
+      historyMat.uniforms.uKeep.value = Ln.splitLinger;
+      pass(historyMat, prevB);
+      const tmp = prevA; prevA = prevB; prevB = tmp;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
