@@ -1,5 +1,23 @@
 [
   {
+    "slug": "ribbon-light",
+    "title": "Ribbon Light",
+    "date": "2026-12-16",
+    "tags": [
+      "gradient",
+      "shader",
+      "light"
+    ],
+    "description": "One soft shape of light on a dark ground: a twisting leaf, a crescent, pools, a wave or a fan, with a thin rim of a second colour and a white-hot core. It breathes very slowly.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-16",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "time-blocks",
     "title": "Time Blocks",
     "date": "2026-12-10",
@@ -23,6 +41,24 @@
     ]
   },
   {
+    "slug": "aperture",
+    "title": "Aperture",
+    "date": "2026-12-09",
+    "tags": [
+      "light",
+      "room",
+      "shader"
+    ],
+    "description": "A room of light: a floating panel at the end of a box, lit from the gap behind it, with shapes of light that pop and chase on the beat.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "emitters",
     "title": "Confluence Emitters III",
     "date": "2026-12-09",
@@ -33,24 +69,6 @@
       "webgpu"
     ],
     "description": "Emitters II and Particles 3D being merged into one: shaped emitters, cubes, the cursor light, and (coming) simulated air and smoke.",
-    "versions": [
-      {
-        "v": 1,
-        "date": "2026-12-09",
-        "note": "First version"
-      }
-    ]
-  },
-  {
-    "slug": "aperture",
-    "title": "Aperture",
-    "date": "2026-12-09",
-    "tags": [
-      "light",
-      "room",
-      "shader"
-    ],
-    "description": "A room of light: a floating panel at the end of a box, lit from the gap behind it, with shapes of light that pop and chase on the beat.",
     "versions": [
       {
         "v": 1,

@@ -501,6 +501,24 @@ The README explains the project for humans; this file is the working context.
 - Preview locally with `npm run serve` (http://localhost:8080). Opening the files directly
   won't work, because of `fetch` and the relative kit paths.
 
+## Ribbon Light and the shared Grain layer (2026-12-16, branch `claude/project-thread-jc409y`)
+
+- `experiments/ribbon-light/`: one soft shape of light on a dark ground, after the owner's reference recording "Gradients made from code"
+  (a red leaf-shaped band, thin blue rim, white pinch, heavy grain; its poster's five styles each had two controls). Our own five:
+  Style leaf / crescent / pools / wave / fan, each with two keys of its own (lf_width, lf_twist; cr_curve, cr_glow; po_streak, po_pools;
+  wv_thick, wv_wave; fn_spread, fn_reach; table OWN, sent as uA / uB). One fragment shader, plain WebGL 1 (phones): every style gives
+  body, rim (a line of rimw px on one edge, rimside) and hot (the white core); colours c_bg, c_body, c_deep, c_rim, c_hot (a light
+  ground lays the light on as ink). Bar: Pause, Pulse (S), Next style (N), Variation (V). chain + grid + chainQuiet + chainOn.
+  It draws NO grain of its own (only half a step of dither against banding).
+- Grain layer (glitch.template.js): 'lgrain' in LAYERS (LAYK grain, LAY.grain), the very last layer (over Glow) until moved; tab
+  'post-grain' in the rail's Post section; no chain: gx_gnon, drawn last. gnPass / FS_GN, one pass: gx_gnamt (x level), gx_gnsize px
+  (x PR; over 1 px the grains are soft), gx_gndark (how much shows in the dark parts), gx_gncol grey/colour, gx_gnmove frame/film/still.
+  Off by default everywhere, kept by New recipe like Glow. `chainOn: ['lgrain']` (createPanel, with chain) = layers a page starts with
+  on, Always at full. It is meant as the one grain: eleven older pages still draw their own in their shaders (not touched yet; folding
+  them into this layer is open). `?clean` (thumbnails) skips the effects overlay, so thumbnails show no grain.
+- Checked in the sandbox (Chrome, software GL, desktop and 390x844; Grain also on Plasma Drift with and without the chain). Not on a
+  real GPU or phone, not Safari, and the slow movement not judged (the sandbox runs at ~25 fps).
+
 ## Emitters III: one particle page (branch `emitters-merge`, started 2026-12-09)
 
 The owner wants their Confluence particle experiments folded into one page instead of many. `experiments/emitters/` is that page.
