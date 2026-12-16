@@ -74,7 +74,7 @@
     lens:    { motionSplit: 0, splitSensitivity: 1, splitLinger: 0.6, splitMode: 'horizontal', splitTarget: 'glow', splitGlitch: 4,
                streak: 0, streakLength: 1, streakDir: 'h', streakColor: 'natural', streakThreshold: 1.5 },
     scan:    { enabled: false, axis: 'z', motion: 'loop', speed: 40, from: 0.05, to: 0.75, width: 0.35,
-               glow: 1, count: 1, gap: 6, fade: 0.75, intensity: 1.5, trail: 12, trailMode: 'behind', trailAll: false, hue: 185, sat: 0.9, useLightColor: false },
+               glow: 1, count: 1, gap: 6, fade: 0.75, intensity: 1.5, haze: 0.6, hazeWidth: 14, ground: 1, trail: 12, trailMode: 'behind', trailAll: false, hue: 185, sat: 0.9, useLightColor: false },
     session: { paused: false },
   };
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -188,7 +188,7 @@
   const LOOK_BASE = new THREE.Vector3(8, 14, -150);
 
   // ---------- Height texture ----------
-  let hw = 0, hd = 0, hData, heightTex = null, texBuf;
+  let hw = 0, hd = 0, hData, heightTex = null, texBuf, terrainVer = 0;
   let terrainReady = false;
   const useFloatTex = isGL2 || renderer.extensions.has('OES_texture_float');
   const hRange = new THREE.Vector2();
@@ -220,6 +220,7 @@
     }
     hRange.set(lo, hi);
     heightTex.needsUpdate = true;
+    terrainVer++;                                   // lasers re-measure the ground from this terrain
     if (terrainReady) pushTerrain();
   }
   function pushTerrain() {
@@ -278,6 +279,7 @@
     uScanCount: { value: 1 }, uScanGap: { value: 6 }, uScanFade: { value: 0.75 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailAll: { value: 0 },
     uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanPos: { value: 0 }, uScanDir: { value: -1 }, uScanWidth: { value: 0.35 },
     uScanTrail: { value: 12 }, uScanCol: { value: new THREE.Vector3(1, 1, 1) },
+    uScanHaze: { value: 0 }, uScanHazeW: { value: 14 }, uScanGround: { value: 1 },
     uVol: { value: 0 }, uVolH: { value: 40 }, uShafts: { value: 1 }, uVolG: { value: 0.55 }, uPatchy: { value: 0.5 },
     uVolT: { value: 0 }, uVolSteps: { value: 18 }, uVolJ: { value: 0 },
     uGridO: { value: new THREE.Vector2(8, 70) }, uGridF: { value: new THREE.Vector2(0, -1) },
@@ -453,6 +455,34 @@
     }
   `;
 
+  // The scanner's sheets of light glowing in the mist, summed along a view ray (as the lasers' beams are)
+  const SCAN_DECL = `uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanCount, uScanGap, uScanFade; uniform vec3 uScanCol;`;
+  const SCAN_GLSL = /* glsl */`
+    uniform float uScanHaze, uScanHazeW, uScanGround;
+    vec3 scanAlong(vec3 ro, vec3 rd, float L){
+      if (uScanInt <= 0.0 || uScanHaze <= 0.0) return vec3(0.0);
+      float c0 = uScanAxis < 0.5 ? ro.x : (uScanAxis < 1.5 ? ro.z : ro.y);
+      float dc = uScanAxis < 0.5 ? rd.x : (uScanAxis < 1.5 ? rd.z : rd.y);
+      float W = max(uScanHazeW, 0.5), acc = 0.0, Le = min(L, 600.0) / 5.0;
+      for (int i = 0; i < 16; i++){
+        if (float(i) >= uScanCount) break;
+        float pos = uScanPos - uScanDir * float(i) * uScanGap;
+        float u0 = c0 - pos, line = 0.0;
+        // The ray in five stretches: exp(-distance to the sheet / W) added up exactly along each,
+        // weighed by the mist and the distance at its middle (so nothing jumps as a ray turns past the sheet)
+        for (int k = 0; k < 5; k++){
+          float ua = u0 + dc * Le * float(k), ub = ua + dc * Le;
+          float g = abs(dc) < 1e-3 ? Le * exp(-abs(ua) / W)
+                  : W / abs(dc) * abs(sign(ub) * (1.0 - exp(-abs(ub) / W)) - sign(ua) * (1.0 - exp(-abs(ua) / W)));
+          float tm = Le * (float(k) + 0.5);
+          line += g * exp(-max(ro.y + rd.y * tm - 2.0, 0.0) / uVolH) * exp(-tm * 0.0025);
+        }
+        acc += min(line, 90.0) * pow(uScanFade, float(i));
+      }
+      return uScanCol * acc * 0.003 * uScanHaze * uScanInt;
+    }
+  `;
+
   const terrainMat = new THREE.ShaderMaterial({
     extensions: { derivatives: true },
     uniforms: U,
@@ -474,6 +504,7 @@
       uniform float uContour, uContourStep, uContourWidth, uContourLit, uContourScan;
       uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanWidth, uScanTrail, uScanCount, uScanGap, uScanFade, uScanBehind, uScanGlow, uScanTrailAll;
       uniform vec3 uScanCol;
+` + SCAN_GLSL + /* glsl */`
       varying vec3 vPos; varying vec2 vGrid;
       float scanTrailFrom(float behind){
       // Trail of the lead line, or of every line in the pack when "trail on every line" is on.
@@ -608,10 +639,13 @@
           float thin = pow(uScanWidth / wdt, 0.15);
           float behind = -(coord - uScanPos) * uScanDir;           // > 0 where the scanner has already passed
           float ahead = uScanBehind > 0.5 ? step(-wdt * 1.5, behind) : 1.0;
-          float lines = 0.0;
+          float lines = 0.0, lampS = 0.0;
+          float nAx = uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : N.y);
           for (int i = 0; i < 16; i++) {
             if (float(i) >= uScanCount) break;
             float dd = coord - (uScanPos - uScanDir * float(i) * uScanGap);
+            // Each sheet also lights the ground near it, on the slopes that face it
+            lampS += max(-sign(dd) * nAx * 0.75 + 0.25, 0.0) / (1.0 + dd * dd * 0.02) * pow(uScanFade, float(i));
             float g = dd * dd / (wdt * wdt);
             float halo = exp(-g / 16.0) * 0.12 * uScanGlow;
             // In "behind only" mode the soft halo never spills ahead of its line
@@ -624,7 +658,8 @@
           if (uScanTrail > 0.0) trail = scanTrailFrom(behind);
           scanReveal = trail;
           float facing = 0.55 + 0.45 * abs(uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : N.y)) + 0.2 * N.y;
-          col += uScanCol * (lines * 6.0 + trail * 0.16 * facing) * uScanInt * clear;
+          col += uScanCol * (lines * 6.0 + trail * 0.16 * facing + lampS * 0.3 * uScanGround) * uScanInt * clear;
+          col += scanAlong(cameraPosition, ray, dist);
         }
 
         // Topographic lines: everywhere, and/or glowing inside the scanner's trail
@@ -748,7 +783,7 @@
     vertexShader: `varying vec3 vPos; void main(){ vPos=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.0);} `,
     fragmentShader: TERRAIN_COMMON + SHAPE_GLSL + BEAM_GLSL + /* glsl */`
       uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uHalo, uHaloSize, uSky, uSkyTint, uSide, uShapeK; uniform vec3 uLightCol; varying vec3 vPos;
-` + HAZE_GLSL + /* glsl */`
+` + HAZE_GLSL + SCAN_DECL + SCAN_GLSL + /* glsl */`
       void main(){
         vec3 ro = cameraPosition, rd = normalize(vPos - cameraPosition);
         float t = (uRectC.z - ro.z) / rd.z;
@@ -768,7 +803,7 @@
         vec3 col = vec3(0.004 * uSky + horizon) + halo * seen * uLight * uHalo * uShapeK;
         vec4 hz = hazeAlong(ro, rd, 700.0, gl_FragCoord.xy);
         col = col * hz.a + hz.rgb * 2.2 * uLight * uShapeK * uLightCol + vec3(0.012) * (1.0 - hz.a);
-        gl_FragColor = vec4(col + beams, 1.0);
+        gl_FragColor = vec4(col + beams + scanAlong(ro, rd, 700.0), 1.0);
       }`,
   });
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(6000, 3000), skyMat);
@@ -1058,7 +1093,9 @@
     const S = P.scan;
     U.uScanInt.value = S.enabled ? S.intensity : 0;
     if (!S.enabled) return;
-    const [a, b] = SCAN_RANGE[S.axis];
+    // Orbit: sweep across the whole ring, centred on its middle
+    const [a, b] = !ORB.on || S.axis === 'y' ? SCAN_RANGE[S.axis]
+      : S.axis === 'x' ? [ORB.cx - ORB.R - 120, ORB.cx + ORB.R + 120] : [ORB.cz + ORB.R + 120, ORB.cz - ORB.R - 120];
     const p0 = a + (b - a) * S.from, p1 = a + (b - a) * S.to;
     const span = Math.max(Math.abs(p1 - p0), 1);
     scanPhase += dt * S.speed / span;
@@ -1075,6 +1112,7 @@
     U.uScanWidth.value = S.width; U.uScanTrail.value = S.trail;
     U.uScanCount.value = S.count; U.uScanGap.value = S.gap; U.uScanFade.value = S.fade;
     U.uScanBehind.value = S.trailMode === 'behind' ? 1 : 0; U.uScanTrailAll.value = S.trailAll ? 1 : 0; U.uScanGlow.value = S.glow;
+    U.uScanHaze.value = S.haze; U.uScanHazeW.value = S.hazeWidth; U.uScanGround.value = S.ground;
     if (S.useLightColor) U.uScanCol.value.copy(U.uLightCol.value);
     else { const c = hueToRGB(S.hue, S.sat); U.uScanCol.value.set(c[0], c[1], c[2]); }
   }
@@ -1090,7 +1128,7 @@
     const n = Math.max(1, Math.min(MAX_BEAMS, Math.round(Z.count)));
     U.uBeamCount.value = n;
     const sweep = Z.motion === 'sweep' ? Math.sin(t * Z.speed * 0.6) * Z.spread * 0.3 : 0;
-    const key = [n, Z.layout, Z.x, Z.spread, Z.depth, Z.seed, Z.jitter, Z.endVar, P.shape.seed, sweep.toFixed(1)].join('|');
+    const key = [n, Z.layout, Z.x, Z.spread, Z.depth, Z.seed, Z.jitter, Z.endVar, terrainVer, P.surface.detail, sweep.toFixed(1)].join('|');
     const recompute = key !== beamKey; beamKey = key;
     for (let i = 0; i < n; i++) {
       let x, z;
@@ -1106,7 +1144,8 @@
         const ground = heightAt(x, z);
         // Some beams stop short in mid-air when end variation is up
         const lift = Z.endVar > 0 && beamRand(i, 7) < 0.55 ? beamRand(i, 8) * Z.endVar : 0;
-        beamBase[i] = lift > 0 ? ground + lift : ground - 4;
+        // Beams that touch down start below the surface (its fine relief is not in heightAt), so none hang in the air
+        beamBase[i] = lift > 0 ? ground + lift : ground - 4 - 0.6 * P.surface.detail;
         beamTouch[i] = lift > 0 ? 0 : 1;
       }
       let w = 1;
@@ -1265,6 +1304,9 @@
     'scan.speed': 'How fast the scan line travels, in scene units per second.',
     'scan.from': 'Where each pass starts, as a fraction of the terrain along the chosen axis.',
     'scan.to': 'Where each pass ends, as a fraction of the terrain along the chosen axis.',
+    'scan.haze': 'A soft glow each scan line throws into the mist around it, as the laser beams do.',
+    'scan.hazeWidth': 'How far that glow spreads from the line.',
+    'scan.ground': 'Light the scan line casts on the terrain near it, on the slopes facing it.',
     'scan.glow': 'Soft glow and bloom around the scan line. Turn it to 0 for the thinnest, crispest possible line; bloom is what makes a line look thick.',
     'scan.width': 'Thickness of the scan line. Very low values give a laser-sharp hairline; below one pixel wide it stays a hairline and just gets fainter.',
     'scan.intensity': 'Brightness of the scan line and its trail.',
@@ -1546,6 +1588,9 @@
           sl('scan.width', 'Line thickness', 0.001, 4, 0.001),
           sl('scan.glow', 'Line glow', 0, 3, 0.01, { zero: true }),
           sl('scan.intensity', 'Brightness', 0, 6, 0.05, { zero: true }),
+          sl('scan.haze', 'Glow in the haze', 0, 3, 0.01, { zero: true }),
+          sl('scan.hazeWidth', 'Haze width', 2, 120, 1),
+          sl('scan.ground', 'Glow on the ground', 0, 3, 0.05, { zero: true }),
         ]},
         { name: 'Trail', rows: [
           sl('scan.trail', 'Trail length', 0, 80, 0.5, { zero: true }),

@@ -449,6 +449,9 @@ The README explains the project for humans; this file is the working context.
   T / the height texture are re-made per mode (layoutTerrain, allocHeights, pushTerrain); the mesh fan is scaled by uGridS to reach across.
   Speed: measure with readPixels per frame and glitches off (rAF counts alone lie in headless). Costs at 1440x810: shadows and haze, ~6 ms
   each; polygons barely matter. Shadow marches stop once fully shadowed and are skipped where no light reaches; detailH stops at sub-pixel octaves.
+  Scanner (2026-12-15): scan.haze / hazeWidth / ground, as the lasers' (SCAN_GLSL scanAlong in terrain and sky: each sheet's glow added up
+  analytically along the ray in five stretches; lampS lights the slopes facing a sheet). In Orbit the X/Z sweep spans the ring.
+  Lasers re-measure the ground on terrainVer (bumped by every bakeHeights), not on the seed: the seed changes before the terrain is rebuilt.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
