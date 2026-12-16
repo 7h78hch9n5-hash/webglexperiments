@@ -573,6 +573,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   comes back as `lgHere.rgb` on what is near, on every emitter; the even wash is gone. A glowing second kind sets glowAny (so
   `__IIglow` keeps the grid on, and Air › glow shows it in the haze) and the shade flag `bounce` (popCast). The grid is 48 cells
   across the scene, blurred over 3: that is how local it gets. Shader compiles in the sandbox; the look not seen on a GPU.
+- **Published to main 2026-12-16** (owner's OK: "Publish everything now"): main = emitters-merge at 75d4f44 (kit work since 12-09, Time
+  Blocks, Emitters III in the gallery as it is). Work goes on in `emitters-merge`; still ask before each further push to main.
+  Unpublished branches left: threshold-orbit, charge, claude/focused-davinci-owowrt (Cross Nebula), claude/project-thread-a47n1o (shared
+  FX panel on the seven migrated pages), word-sound, spectrogram-chain. Already in main or old trials (delete with the owner's OK): quiet,
+  panel-layers, effect-chain, projects, claude/bold-maxwell-2vryml, control-surface, new-look, glitch-test, render-tab.
 - **Deploys since 2026-12-15:** pages.yml no longer queues publishes behind the slow site check (deploy: concurrency group `pages`;
   check: its own group `pages-check`, a newer one cancels an older). A publish takes about a minute; the check runs on its own after.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
