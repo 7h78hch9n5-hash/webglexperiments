@@ -278,6 +278,11 @@ The README explains the project for humans; this file is the working context.
     glitch.template.js: every FX tab on chain pages starts with a flat "Plays" group (buildPlay / playHtml / playEls): per effect or
     layer of that tab a switch (glitch effects: act 'fxon' = light it, and the Glitch layer with it), Always / Steps / Hits, and its
     steps. Levels and hit sources stay in Rhythm. Checked on Plasma Drift (Chrome).
+  - Kit additions 2026-12-16 (bundle.js, marked [quiet] 2026-12-16, NOT yet in the design system): a preset removes every LFO and kick
+    except those on `keep` keys (presetLfos) and brings back the ones saved with it (Save preset stores `lfos` beside `values`; presets
+    saved earlier have none); built-in presets may carry `lfos` too. A file loaded with Import sets `keep` keys as well (counts, Sound,
+    Tracker, effects, canvas: importJson(data, true) → applyValues(…, all)) and replaces all LFOs, also when the file has none.
+    `panel.importJson(data)` without the flag (render jobs) is unchanged. Checked on Plasma Drift, Word Field, Time Blocks, Emitters.
   - Segmented pickers (seg: true, and choices in pop-ups) always sit under their label across the whole width, options sharing it
     evenly, all at 11.5 px (2026-12-08c).
   - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project] (synced, version 46):
@@ -541,6 +546,8 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   nNode.x / nBr.w / nLay.w = 2: its marks rank by their number (all one layer), take the arrangement exactly, hold their place and are
   drawn as marks. Force layout and hub rings stay Emitter 1's (guarded by nLay.w < 1.5). Old one-shape JSON still loads through
   `toEmitters` (outer layer → Emitter 3, Around it). Not seen on a GPU.
+- **Deploys since 2026-12-15:** pages.yml no longer queues publishes behind the slow site check (deploy: concurrency group `pages`;
+  check: its own group `pages-check`, a newer one cancels an older). A publish takes about a minute; the check runs on its own after.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

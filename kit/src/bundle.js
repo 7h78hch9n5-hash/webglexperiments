@@ -1403,12 +1403,12 @@ function createPanel(spec) {
 
   /* --------------------------------------------------------- presets --- */
   let presetChips = null, userWrap = null, nameField = null;
-  function applyValues(vals, markName) {
+  function applyValues(vals, markName, all) {              // [quiet] 2026-12-16: all = a settings file: it also sets what presets leave alone
     vals = mig(vals);
     SC.mute++;                                               // the preset says where the macros' knobs go
     try {
       Object.keys(vals).forEach(k => {
-        if (!(k in values) || keep.has(k)) return;
+        if (!(k in values) || (keep.has(k) && !all)) return;
         values[k] = base[k] = vals[k];
         fire(k, vals[k]);
       });
@@ -1418,11 +1418,21 @@ function createPanel(spec) {
     if (opt.onPreset) opt.onPreset(markName, vals);
     emit('preset', markName, vals);
   }
+  /* [quiet] 2026-12-16: a preset is the whole look, so the LFOs and kicks on what it sets go with it: those running are
+     removed, and the ones saved with the preset (a saved preset keeps them; a page's preset may carry `lfos`) come back.
+     LFOs on what presets leave alone (opt.keep: sound, effects, tracker, canvas) stay as they are. */
+  function presetLfos(pl) {
+    pl = pl || {};
+    Object.keys(lfos).forEach(k => { if (!keep.has(k)) delete lfos[k]; });
+    Object.keys(pl).forEach(k => { if (k in values && !keep.has(k)) lfos[k] = Object.assign(lfoDefault(), JSON.parse(JSON.stringify(pl[k]))); });
+    closeEd(); renderLfoList();
+  }
   function applyPreset(name) {
     const p = (opt.presets || []).find(x => x.name === name) || userPresets.find(x => x.name === name);
     if (!p) return;
     histHint('Preset ' + name);
     const full = Object.assign({}, defaults, p.values);       // a preset starts from the defaults
+    presetLfos(p.lfos);
     applyValues(full, name);
   }
   /* the up and down arrow keys step through the presets: the page's, then the viewer's own, round and round */
@@ -1506,7 +1516,7 @@ function createPanel(spec) {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
       const r = new FileReader();
-      r.onload = () => { try { if (!importJson(JSON.parse(r.result))) throw 0; flash('Imported ' + f.name); } catch (err) { flash('Not a settings file'); } };
+      r.onload = () => { try { if (!importJson(JSON.parse(r.result), true)) throw 0; flash('Imported ' + f.name); } catch (err) { flash('Not a settings file'); } };
       r.readAsText(f);
       e.target.value = '';
     });
@@ -1634,8 +1644,9 @@ function createPanel(spec) {
     saveBtn.addEventListener('click', () => {
       const name = (nameField.value || '').trim() || ('Preset ' + (userPresets.length + 1));
       const vals = snapshot(); keep.forEach(k => delete vals[k]);
+      const pl = {}; Object.keys(lfos).forEach(k => { if (!keep.has(k) && (lfos[k].on || lfos[k].kev)) pl[k] = JSON.parse(JSON.stringify(lfos[k])); });   // [quiet] 2026-12-16: with its LFOs and kicks
       const i = userPresets.findIndex(u => u.name === name);
-      if (i >= 0) userPresets[i].values = vals; else userPresets.push({ name, values: vals });
+      if (i >= 0) { userPresets[i].values = vals; userPresets[i].lfos = pl; } else userPresets.push({ name, values: vals, lfos: pl });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
       if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
@@ -3601,7 +3612,7 @@ function createPanel(spec) {
 
     return data;
   }
-  function importJson(data){
+  function importJson(data, all){                          // [quiet] 2026-12-16: all (a file a person loads) = everything in the file, and no LFO left running from before
     if (!data || typeof data !== 'object') return false;
     if (data.format === 'ctl-layout') { useLayout(data.layout); flash('Layout imported'); return true; }
     if (data.layout) useLayout(data.layout);
@@ -3609,8 +3620,8 @@ function createPanel(spec) {
     scenesImport(data);
     histHint('Imported settings');
     const vals = data.values || data;                       // accept a bare values object too
-    applyValues(Object.assign({}, defaults, vals), null);
-    if (data.lfos) { lfos = data.lfos; renderLfoList(); }
+    applyValues(Object.assign({}, defaults, vals), null, all);
+    if (data.lfos || all) { lfos = data.lfos || {}; closeEd(); renderLfoList(); }
     if (Array.isArray(data.rules)) { rules = data.rules; renderRules(); }
     if (Array.isArray(data.user)) { userPresets = data.user; renderUser(); }
     persist(); syncAll();
