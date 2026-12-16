@@ -51,7 +51,8 @@
   const lowPower = matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600;
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DEFAULTS = {
-    light:   { size: 44, shape: 'rect', ringWidth: 0.18, xWidth: 0.14, lineCount: 9, lineWidth: 0.12, side: 'front', width: 66, height: 33, x: 30, bottom: 16.5, dist: 170, brightness: 1, halo: 1, haloSize: 1 },
+    light:   { size: 44, shape: 'rect', ringWidth: 0.18, xWidth: 0.14, lineCount: 9, lineWidth: 0.12, side: 'front', width: 66, height: 33, x: 30, bottom: 16.5, dist: 170, brightness: 1, halo: 1, haloSize: 1,
+               spin: 0, spinSpeed: 0, turn: 0, turnSpeed: 0 },
     glitch:  { enabled: true, rate: 1, tear: 1, hum: 1, keepShape: 0.35,
                wFlicker: 0.24, wBlackout: 0.16, wJump: 0.26, wStutter: 0.16, wScan: 0.10, wBrown: 0.08 },
     shading: { direct: 4.4, fill: 0.22, spec: 0.8, sparkle: 1, shadow: 1, ambient: 1, cavity: 1 },
@@ -59,17 +60,18 @@
     shape:   { seed: 921, massif: 1, peak: 1, crests: 1, far: 1, foreground: 1 },
     air:     { fog: 0.0028, scatter: 1, haze: 0.12, sky: 1,
                vol: 0.4, volHeight: 40, shafts: 1, forward: 0.55, patchy: 0.5, volDrift: 1, volQuality: lowPower ? 'low' : 'medium' },
-    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0 },
+    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0, tilt: 0 },
     image:   { exposure: 1.35, contrast: 1.12, bloom: 1, threshold: 1, vignette: 0.85, grain: 1, grainSize: 1.5,
-               grainMoves: true, scale: Math.min(window.devicePixelRatio || 1, 1.5), saturation: 1 },
+               grainMoves: true, scale: Math.min(window.devicePixelRatio || 1, 1.5), saturation: 1,
+               dof: 0, focusOn: 'light', focus: 220, bokeh: 1 },
     motion:  { mode: 'glide', duration: 0.8, ease: 'smooth', glitchToo: false, auto: false, every: 6 },
     color:   { skyTint: false, hue: 200, sat: 0, wash: 0, animate: 'off', speed: 20, chance: 0.5 },
     overlay: { dotsMode: 'off', wiresMode: 'off', meshStep: 16, meshColor: '#ffffff', dotSize: 5, dotPerspective: true, meshOpacity: 0.8,
                meshScanStrength: 1.5, meshScanGrow: 1.5,
                contourMode: 'off', contourStep: 2.5, contourWidth: 1, contourOpacity: 0.5, contourLit: 0.6, contourScanStrength: 1 },
     laser:   { enabled: false, count: 9, layout: 'row', x: 20, spread: 260, depth: 150, seed: 7,
-               jitter: 0, widthVar: 0, brightVar: 0, endVar: 0, core: 0.5, haze: 0, hazeWidth: 30,
-               motion: 'static', speed: 1, width: 0.04, glow: 1, intensity: 1.5, heightFade: 0.25, ground: 1,
+               jitter: 0, widthVar: 0, brightVar: 0, endVar: 0, core: 0.5, haze: 0.6, hazeWidth: 30,
+               motion: 'static', speed: 1, width: 0.04, glow: 1, intensity: 1.5, heightFade: 0.25, ground: 1, cast: 1, reach: 1,
                hue: 185, sat: 0.9, useLightColor: false },
     lens:    { motionSplit: 0, splitSensitivity: 1, splitLinger: 0.6, splitMode: 'horizontal', splitTarget: 'glow', splitGlitch: 4,
                streak: 0, streakLength: 1, streakDir: 'h', streakColor: 'natural', streakThreshold: 1.5 },
@@ -279,6 +281,7 @@
     uScanCount: { value: 1 }, uScanGap: { value: 6 }, uScanFade: { value: 0.75 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailAll: { value: 0 },
     uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanPos: { value: 0 }, uScanDir: { value: -1 }, uScanWidth: { value: 0.35 },
     uScanTrail: { value: 12 }, uScanCol: { value: new THREE.Vector3(1, 1, 1) },
+    uRectM: { value: new THREE.Matrix3() }, uBeamCast: { value: 1 }, uBeamReach: { value: 1 },
     uScanHaze: { value: 0 }, uScanHazeW: { value: 14 }, uScanGround: { value: 1 },
     uVol: { value: 0 }, uVolH: { value: 40 }, uShafts: { value: 1 }, uVolG: { value: 0.55 }, uPatchy: { value: 0.5 },
     uVolT: { value: 0 }, uVolSteps: { value: 18 }, uVolJ: { value: 0 },
@@ -364,7 +367,7 @@
   const BEAM_GLSL = /* glsl */`
     uniform vec4 uBeams[${MAX_BEAMS}];     // x, z, bottom height, strength
     uniform vec4 uBeamsB[${MAX_BEAMS}];    // thickness multiplier, touches ground (1/0)
-    uniform float uBeamCount, uBeamWidth, uBeamGlow, uBeamInt, uBeamHFade, uBeamGround, uPxAngle, uBeamCore, uBeamHaze, uBeamHazeW;
+    uniform float uBeamCount, uBeamWidth, uBeamGlow, uBeamInt, uBeamHFade, uBeamGround, uPxAngle, uBeamCore, uBeamHaze, uBeamHazeW, uBeamCast, uBeamReach;
     uniform vec3 uBeamCol;
     vec3 beamsAlong(vec3 ro, vec3 rd, float L){
       vec3 acc3 = vec3(0.0);
@@ -432,10 +435,10 @@
         dens *= sigma;
         T *= exp(-dens * (t - tPrev)); tPrev = t;
         if (dens < sigma * 0.004) continue;              // above the mist: nothing to light
-        vec3 lp = vec3(clamp(s.x, uRectC.x - uRectH.x, uRectC.x + uRectH.x),
-                       clamp(s.y, uRectC.y - uRectH.y, uRectC.y + uRectH.y), uRectC.z);
+        vec3 ql = (s - uRectC) * uRectM;
+        vec3 lp = uRectC + uRectM * vec3(clamp(ql.xy, -uRectH, uRectH), 0.0);
         vec3 Lv = lp - s; float d = max(length(Lv), 0.5); vec3 Ld = Lv / d;
-        float emit = uSide == 0.0 ? 1.0 : clamp(-Ld.z * uSide * 1.1 + 0.05, 0.0, 1.0);
+        float emit = uSide == 0.0 ? 1.0 : clamp(-dot(Ld, uRectM[2]) * uSide * 1.1 + 0.05, 0.0, 1.0);
         float att = emit / (1.0 + d * d * 0.0003);
         float sh = 1.0;
         if (uShafts > 0.0 && att > 0.003) {
@@ -497,7 +500,7 @@
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: TERRAIN_COMMON + BEAM_GLSL + /* glsl */`
-      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uShapeK; uniform vec3 uLightCol; uniform float uSide;
+      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uShapeK; uniform vec3 uLightCol; uniform float uSide; uniform mat3 uRectM;
 ` + HAZE_GLSL + /* glsl */`
       uniform float uRipple, uDirect, uFill, uSpec, uSparkle, uShadowK, uAmbient, uCavity, uFog, uScatter, uHaze;
       uniform float uWireLines, uWireDots, uWireOpacity, uDotSize, uMeshStep, uLineWidth; uniform vec3 uMeshCol;
@@ -551,14 +554,15 @@
         float hFull = baseH(xz) + d0;
         vec3 p = vec3(xz.x, hFull, xz.y);
 
-        vec3 lp = vec3(clamp(p.x, uRectC.x-uRectH.x, uRectC.x+uRectH.x),
-                       clamp(p.y, uRectC.y-uRectH.y, uRectC.y+uRectH.y), uRectC.z);
+        // Nearest point of the light, found in the light's own frame (it can be spun and turned)
+        vec3 ql = (p - uRectC) * uRectM;
+        vec3 lp = uRectC + uRectM * vec3(clamp(ql.xy, -uRectH, uRectH), 0.0);
         vec3 Lv = lp - p; float d = length(Lv); vec3 L = Lv / d;
         vec3 sTarget = mix(lp, uRectC, 0.35);
         vec3 Ls = normalize(sTarget - p); float ds = length(sTarget - p);
 
         // One-sided panels emit from one face only, with a soft cosine falloff toward the edge-on angle
-        float emit = uSide == 0.0 ? 1.0 : sqrt(clamp(-L.z * uSide, 0.0, 1.0));
+        float emit = uSide == 0.0 ? 1.0 : sqrt(clamp(-dot(L, uRectM[2]) * uSide, 0.0, 1.0));
         float att = uLight * uShapeK * emit / (1.0 + d*d*0.00012);
         float wrapL = max(dot(N, L) * 0.5 + 0.5, 0.0);
 
@@ -620,11 +624,24 @@
             if (B.w <= 0.001) continue;
             vec2 dv = p.xz - B.xy; float d2 = dot(dv, dv);
             float spot = exp(-d2 / (0.5 + uBeamWidth * uBeamWidth * 40.0));
-            vec3 toB = normalize(vec3(B.x, p.y + 4.0, B.y) - p);
-            float lamp = max(dot(N, toB), 0.0) / (1.0 + d2 * 0.04);
-            gl += (spot * 1.2 * uBeamsB[i].y + lamp * 0.25) * B.w;
+            gl += spot * 1.2 * uBeamsB[i].y * B.w * uBeamGround;
+            // Each beam is a standing line of light: it lights the slopes facing it, far across the land,
+            // and ridges in between block it
+            float by = max(p.y + 3.0, B.z);
+            vec3 tb = vec3(B.x, by, B.y) - p; float db = length(tb); tb /= db;
+            float fall = 1.0 / (1.0 + db * 0.07 / uBeamReach + db * db * 0.0012 / (uBeamReach * uBeamReach));
+            if (fall * B.w * uBeamCast > 0.004) {
+              float lit = pow(max(dot(N, tb), 0.0), 1.2) + 0.12 * max(dot(N, tb) * 0.5 + 0.5, 0.0);
+              float occ = 1.0;
+              for (int k = 1; k < 4; k++){
+                vec3 q = p + tb * db * (0.22 * float(k));
+                occ = min(occ, clamp((q.y - baseHN(q.xz)) / 3.0 + 0.7, 0.0, 1.0));
+              }
+              // strong beams fade out as they rise
+              gl += lit * fall * occ * B.w * 0.9 * uBeamCast * exp(-max(by - B.z, 0.0) * uBeamHFade * 0.01);
+            }
           }
-          col += gl * uBeamCol * uBeamInt * uBeamGround * clear;
+          col += albedo * gl * uBeamCol * uBeamInt * clear;
           vec3 rdv = p - cameraPosition; float Lr = length(rdv);
           col += beamsAlong(cameraPosition, rdv / Lr, Lr);
         }
@@ -782,22 +799,24 @@
     uniforms: U, depthWrite: false,
     vertexShader: `varying vec3 vPos; void main(){ vPos=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.0);} `,
     fragmentShader: TERRAIN_COMMON + SHAPE_GLSL + BEAM_GLSL + /* glsl */`
-      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uHalo, uHaloSize, uSky, uSkyTint, uSide, uShapeK; uniform vec3 uLightCol; varying vec3 vPos;
+      uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uHalo, uHaloSize, uSky, uSkyTint, uSide, uShapeK; uniform vec3 uLightCol; uniform mat3 uRectM; varying vec3 vPos;
 ` + HAZE_GLSL + SCAN_DECL + SCAN_GLSL + /* glsl */`
       void main(){
         vec3 ro = cameraPosition, rd = normalize(vPos - cameraPosition);
-        float t = (uRectC.z - ro.z) / rd.z;
-        vec2 hit = (ro + rd * t).xy - uRectC.xy;
+        vec3 rol = (ro - uRectC) * uRectM, rdl = rd * uRectM;      // the view ray in the light's own frame
+        float t = -rol.z / rdl.z;
+        vec2 hit = (rol + rdl * t).xy;
         float sd = max(sdShape(hit, uRectH), 0.0) / uHaloSize;
         // Seen from the side the panel is a sliver and its glow thins out; from behind a one-sided light barely glows
         vec3 toP = normalize(uRectC - ro);
-        float seen = (t > 0.0 ? 1.0 : 0.0) * smoothstep(0.0, 0.5, abs(toP.z));
-        if (uSide != 0.0) seen *= mix(0.12, 1.0, smoothstep(-0.15, 0.15, -toP.z * uSide));
+        float tz = dot(toP, uRectM[2]);
+        float seen = (t > 0.0 ? 1.0 : 0.0) * smoothstep(0.0, 0.5, abs(tz));
+        if (uSide != 0.0) seen *= mix(0.12, 1.0, smoothstep(-0.15, 0.15, -tz * uSide));
         float gNear = exp(-sd/8.0)*0.35;
         float gWide = exp(-sd/30.0)*0.28 + exp(-sd/100.0)*0.14 + exp(-sd/320.0)*0.045;
         // Back-facing light: brighter rim, spilling past the panel's edges
         if (uSide < 0.0) { gNear *= 1.5; gWide *= 0.8; }
-        float horizon = exp(-max(vPos.y, 0.0) * 0.004) * 0.018 * uSky;
+        float horizon = exp(-max(vPos.y, 0.0) / uGridS * 0.004) * 0.018 * uSky;   // the backdrop stands farther off in Orbit
         vec3 halo = gNear * uLightCol + gWide * mix(vec3(1.0), uLightCol, uSkyTint);
         vec3 beams = beamsAlong(ro, rd, length(vPos - ro));
         vec3 col = vec3(0.004 * uSky + horizon) + halo * seen * uLight * uHalo * uShapeK;
@@ -814,7 +833,7 @@
   const rectMat = new THREE.ShaderMaterial({
     uniforms: U,
     extensions: { derivatives: true },
-    transparent: true, depthWrite: false,
+    transparent: true, depthWrite: true,
     vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vW=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.0);} `,
     side: THREE.DoubleSide,
     fragmentShader: SHAPE_GLSL + BEAM_GLSL + `uniform float uLight, uCore, uSide; uniform vec2 uRectH; uniform vec3 uLightCol; varying vec2 vUv; varying vec3 vW;
@@ -835,6 +854,7 @@
       gl_FragColor = vec4(tint * 6.0 * uLight + beams, mask); }`,
   });
   const rect = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), rectMat);
+  rect.rotation.order = 'YXZ';                    // turned about the upright axis, then spun in its own plane
   scene.add(rect);
 
   // =====================================================================
@@ -844,12 +864,15 @@
     type: rtType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
     depthBuffer: depth, stencilBuffer: false,
   });
-  let W, H, rtScene, bloomA1, bloomB1, bloomA2, bloomB2, streakSrc, streakH, streakV, prevA, prevB;
+  let W, H, rtScene, rtDof, bloomA1, bloomB1, bloomA2, bloomB2, streakSrc, streakH, streakV, prevA, prevB;
   function allocTargets() {
     const s = renderer.getPixelRatio();
     W = Math.floor(window.innerWidth * s); H = Math.floor(window.innerHeight * s);
-    [rtScene, bloomA1, bloomB1, bloomA2, bloomB2, streakSrc, streakH, streakV, prevA, prevB].forEach(r => r && r.dispose());
+    if (rtScene && rtScene.depthTexture) rtScene.depthTexture.dispose();
+    [rtScene, rtDof, bloomA1, bloomB1, bloomA2, bloomB2, streakSrc, streakH, streakV, prevA, prevB].forEach(r => r && r.dispose());
     rtScene = mkRT(W, H, true);
+    if (isGL2) { rtScene.depthTexture = new THREE.DepthTexture(W, H); rtScene.depthTexture.type = THREE.UnsignedIntType; }
+    rtDof = mkRT(W, H, false);
     bloomA1 = mkRT(W >> 2, H >> 2, false); bloomB1 = mkRT(W >> 2, H >> 2, false);
     bloomA2 = mkRT(W >> 3, H >> 3, false); bloomB2 = mkRT(W >> 3, H >> 3, false);
     prevA = mkRT(W >> 2, H >> 2, false); prevB = mkRT(W >> 2, H >> 2, false);
@@ -896,6 +919,40 @@
         gl_FragColor = vec4(s / ws, 1.0); }`,
   });
   // Running average of recent frames; comparing against it tells us what is moving
+  // Depth of field, as a lens does it: each pixel gathers the picture from a disc whose size grows with how far
+  // that spot is from the focus distance, so bright points open into discs and the far land melts
+  const dofMat = new THREE.ShaderMaterial({
+    uniforms: { tSrc: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2() }, uNF: { value: new THREE.Vector2(0.5, 3000) },
+                uFocus: { value: 220 }, uAmt: { value: 0 }, uMax: { value: 16 }, uHi: { value: 1 }, uJit: { value: 0 } },
+    vertexShader: vsQuad,
+    fragmentShader: /* glsl */`
+      precision highp float;
+      uniform sampler2D tSrc, tDepth; uniform vec2 uRes, uNF; uniform float uFocus, uAmt, uMax, uHi, uJit; varying vec2 vUv;
+      float dist(vec2 uv){ float d = texture2D(tDepth, uv).r * 2.0 - 1.0; return 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - d * (uNF.y - uNF.x)); }
+      float coc(float z){ return min(abs(z - uFocus) / z * uAmt, uMax); }       // blur disc radius in pixels
+      float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      void main(){
+        float zc = dist(vUv), cc = coc(zc);
+        vec3 c0 = texture2D(tSrc, vUv).rgb;
+        float w0 = 1.0 + uHi * dot(c0, vec3(0.3333));
+        vec3 sum = c0 * w0; float tot = w0;
+        float a = h12(gl_FragCoord.xy + uJit * 61.0) * 6.2831853;
+        // 64 taps on a golden-angle spiral out to the largest disc; a tap counts if its own disc reaches this pixel
+        for (int i = 1; i <= 64; i++){
+          float r = sqrt(float(i) / 64.0) * uMax;
+          a += 2.3999632;
+          vec2 uv = vUv + vec2(cos(a), sin(a)) * r / uRes;
+          float zs = dist(uv), cs = coc(zs);
+          if (zs > zc) cs = min(cs, cc * 2.0);                    // what lies behind never smears over a sharp edge in front
+          float m = smoothstep(r - 1.0, r + 1.0, cs);
+          vec3 c = texture2D(tSrc, uv).rgb;
+          float w = m * (1.0 + uHi * dot(c, vec3(0.3333)));        // bright points keep their weight: they open into discs
+          sum += c * w; tot += w;
+        }
+        gl_FragColor = vec4(sum / tot, 1.0);
+      }`,
+  });
+
   const historyMat = new THREE.ShaderMaterial({
     uniforms: { tCur: { value: null }, tOld: { value: null }, uKeep: { value: 0.6 } }, vertexShader: vsQuad,
     fragmentShader: `uniform sampler2D tCur, tOld; uniform float uKeep; varying vec2 vUv;
@@ -1157,11 +1214,13 @@
       U.uBeamsB.value[i].set(1 + Z.widthVar * (Math.pow(beamRand(i, 10), 2) * 5 - 0.6), beamTouch[i] ?? 1, 0, 0);
     }
     U.uBeamCore.value = Z.core; U.uBeamHaze.value = Z.haze; U.uBeamHazeW.value = Z.hazeWidth;
-    U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground;
+    U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground; U.uBeamCast.value = Z.cast; U.uBeamReach.value = Math.max(Z.reach, 0.05);
     if (Z.useLightColor) U.uBeamCol.value.copy(U.uLightCol.value);
     else { const c = hueToRGB(Z.hue, Z.sat); U.uBeamCol.value.set(c[0], c[1], c[2]); }
   }
 
+  let spinGo = 0, turnGo = 0, lightDt = 0;
+  const rectRot = new THREE.Matrix4();
   function updateLight(t) {
     if (!P.glitch.enabled && !steps.forced) steps = [];
     if (steps.length) {
@@ -1238,6 +1297,11 @@
     U.uLight.value = Math.max(on, 0);
     rect.scale.set(ww, hh, 1);
     rect.position.set(cx, sqCy, z);
+    // Spin (in its own plane) and turn (about the upright axis), each an angle plus a steady speed
+    if (!P.session.paused) { spinGo = (spinGo + lightDt * L.spinSpeed) % 360; turnGo = (turnGo + lightDt * L.turnSpeed) % 360; }
+    rect.rotation.set(0, THREE.MathUtils.degToRad(L.turn + turnGo), THREE.MathUtils.degToRad(L.spin + spinGo));
+    rect.updateMatrix();
+    U.uRectM.value.setFromMatrix4(rectRot.makeRotationFromEuler(rect.rotation));
     rect.visible = on > 0.01;
     compMat.uniforms.uTear.value = (s.tear ?? 0) * P.glitch.tear;
     compMat.uniforms.uSeed.value = Math.floor(t * 30) % 97;
@@ -1293,7 +1357,9 @@
     'laser.glow': 'Soft haze around each beam. At 0 the beams are crisp and do not bloom much.',
     'laser.intensity': 'Brightness of the beams and their ground glow.',
     'laser.heightFade': 'How quickly the beams fade as they rise. 0 keeps them bright all the way up.',
-    'laser.ground': 'The bright spot and small pool of light where each beam meets the terrain.',
+    'laser.ground': 'The bright spot where each beam meets the terrain.',
+    'laser.cast': 'How strongly the beams light the land around them, as the main light does: slopes facing a beam catch it, ridges in between block it.',
+    'laser.reach': 'How far a beam\u2019s light carries across the land.',
     'laser.useLightColor': 'Uses the main light color instead of the lasers\' own.',
     'laser.hue': 'Color of the beams.',
     'laser.sat': 'Color strength of the beams. 0 is white.',
@@ -1338,6 +1404,10 @@
     'light.height': 'How tall the rectangle is. The bottom edge stays planted as it grows.',
     'light.x': 'Slides the light left or right behind the ridges.',
     'light.bottom': 'Height of the bottom edge. Lower buries more of the light behind the terrain.',
+    'light.spin': 'Rotates the shape in its own plane, like a wheel seen from the front.',
+    'light.spinSpeed': 'Keeps it spinning. Negative spins the other way, 0 holds it at the Spin angle.',
+    'light.turn': 'Turns the shape about its upright axis, like a revolving door. Its light sweeps round with it.',
+    'light.turnSpeed': 'Keeps it turning. Negative turns the other way, 0 holds it at the Turn angle.',
     'light.dist': 'How far behind the ridges the light stands. Farther means smaller and more fogged in.',
     'light.brightness': 'Overall power of the light, including what it casts on the terrain.',
     'light.halo': 'Strength of the glow around the light in the sky.',
@@ -1400,6 +1470,7 @@
     'camera.orbitSpeed': 'How fast the camera circles. Negative goes the other way, 0 holds it where it is.',
     'camera.orbitDist': 'How far the camera stays from the middle while it circles. The valley and the far peaks move out with it, so the terrain is rebuilt.',
     'camera.angle': 'Turns the camera around the middle by hand, on top of the circling. 0 is the front, 180 is behind the light.',
+    'camera.tilt': 'In Orbit, tips the camera up (positive) or down (negative).',
     'camera.fov': 'Field of view. Lower is a telephoto look; higher is wide angle.',
     'camera.height': 'How high the camera sits above the terrain.',
     'camera.drift': 'Slow idle sway of the camera when you are not moving.',
@@ -1416,6 +1487,10 @@
     'lens.streakColor': 'From the light keeps the source color. Anamorphic blue gives the classic cinema-lens blue streak.',
     'lens.streakThreshold': 'How bright something has to be to throw a streak. Higher leaves only the light itself.',
     'image.contrast': 'Higher crushes the shadows and deepens the blacks.',
+    'image.dof': 'A lens that is sharp at one distance only. Nearer and farther land blurs, and bright points open into soft discs. 0 turns it off; it costs some frame rate.',
+    'image.focusOn': 'The light keeps the light sharp wherever the camera goes. A distance lets you set the sharp distance yourself.',
+    'image.focus': 'How far from the camera the picture is sharp, when Focus on is set to A distance.',
+    'image.bokeh': 'How much bright points stand out as discs when they are out of focus.',
     'image.bloom': 'Strength of the soft glow that bright areas spill over their surroundings.',
     'image.threshold': 'How bright something must be before it starts to bloom.',
     'image.vignette': 'Darkening toward the corners of the frame.',
@@ -1519,6 +1594,12 @@
           sl('light.lineCount', 'Number of lines', 1, 64, 1),
           sl('light.lineWidth', 'Line thickness', 0.005, 4, 0.005),
           chips('light.side', 'Shines toward', [['front', 'Front'], ['both', 'Both'], ['back', 'Back']]),
+        ]},
+        { name: 'Rotation', rows: [
+          sl('light.spin', 'Spin', 0, 360, 1, HUE),
+          sl('light.spinSpeed', 'Spin speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
+          sl('light.turn', 'Turn', 0, 360, 1, HUE),
+          sl('light.turnSpeed', 'Turn speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
         ]},
         { name: 'Placement', rows: [
           sl('light.x', 'Left and right', -100, 140, 1),
@@ -1626,7 +1707,9 @@
           sl('laser.hazeWidth', 'Haze width', 2, 120, 1),
           sl('laser.intensity', 'Brightness', 0, 6, 0.05, { zero: true }),
           sl('laser.heightFade', 'Fade with height', 0, 3, 0.01, { zero: true }),
-          sl('laser.ground', 'Glow on the ground', 0, 3, 0.05, { zero: true }),
+          sl('laser.ground', 'Spot on the ground', 0, 3, 0.05, { zero: true }),
+          sl('laser.cast', 'Light on the terrain', 0, 4, 0.05, { zero: true }),
+          sl('laser.reach', 'Reach', 0.2, 4, 0.05),
           onOff('laser.useLightColor', 'Match main light colour'),
           sl('laser.hue', 'Hue', 0, 360, 1, HUE),
           sl('laser.sat', 'Saturation', 0, 1, 0.01, { zero: true }),
@@ -1698,6 +1781,7 @@
           sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }),
           sl('camera.orbitDist', 'Orbit distance', 150, 420, 1, { lfo: false }),
           sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }),
+          sl('camera.tilt', 'Tilt', -35, 35, 0.5, { format: v => (v > 0 ? '+' : '') + v.toFixed(1) + '\u00b0' }),
           sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
           sl('camera.height', 'Height', 8, 80, 0.5),
           sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
@@ -1706,6 +1790,12 @@
           sl('image.exposure', 'Exposure', 0.3, 4, 0.01),
           sl('image.contrast', 'Contrast', 0.6, 2.2, 0.01),
           sl('image.vignette', 'Vignette', 0, 1, 0.01, { zero: true }),
+        ]},
+        { name: 'Depth of field', rows: [
+          sl('image.dof', 'Depth of field', 0, 2, 0.01, { zero: true }),
+          chips('image.focusOn', 'Focus on', [['light', 'The light'], ['dist', 'A distance']]),
+          sl('image.focus', 'Focus distance', 10, 800, 1),
+          sl('image.bokeh', 'Bright discs', 0, 3, 0.05, { zero: true }),
         ]},
         { name: 'Bloom and streaks', rows: [
           sl('image.bloom', 'Bloom', 0, 5, 0.05, { zero: true }),
@@ -1771,12 +1861,18 @@
   if (P.overlay.meshStep !== DEFAULTS.overlay.meshStep) rebuildOverlay();
   if (JSON.stringify(P.shape) !== JSON.stringify(DEFAULTS.shape) || P.camera.mode !== 'still') regenTerrain();
 
-  window.addEventListener('resize', () => {
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    camera.aspect = window.innerWidth / window.innerHeight;
+  // The picture is sized to the space it really has. That space changes without a resize event when the
+  // panel opens, closes or widens, so it is checked every frame (else the picture is drawn for one shape
+  // and shown squeezed into another).
+  let viewW = 0, viewH = 0;                       // 0: the first frame fits it (the panel has taken its space by then)
+  function fitView() {
+    viewW = window.innerWidth; viewH = window.innerHeight;
+    renderer.setSize(viewW, viewH);
+    camera.aspect = viewW / viewH;
     camera.updateProjectionMatrix();
     allocTargets();
-  });
+  }
+  window.addEventListener('resize', fitView);
 
   // =====================================================================
   // Loop
@@ -1795,6 +1891,7 @@
       panel.status(Math.round(fps) + ' fps');
       fpsFrames = 0; fpsT0 = now;
     }
+    if (window.innerWidth !== viewW || window.innerHeight !== viewH) fitView();
     panel.tick(dt);
     syncFromPanel();
     if (!P.session.paused) simTime += dt;
@@ -1833,6 +1930,7 @@
     U.uContourWidth.value = O.contourWidth; U.uContourLit.value = O.contourLit;
     U.uContourScan.value = ['trail', 'both'].includes(O.contourMode) ? O.contourScanStrength : 0;
 
+    lightDt = dt;
     updateLight(t);
     updateScanner(P.session.paused ? 0 : dt);
     updateLasers(t);
@@ -1850,7 +1948,8 @@
       const px = ORB.cx + sa * ORB.R + ca * bx, pz = ORB.cz + ca * ORB.R - sa * bx;
       camera.position.set(px, C.height + by, pz);
       U.uGridO.value.set(px, pz); U.uGridF.value.set(-sa, -ca);
-      U.uGridS.value = Math.max(1, (2 * ORB.R + 360) / 640);   // the mesh reaches the far peaks across the circle
+      U.uGridS.value = Math.max(1, (2 * ORB.R + 520) / 640);   // the mesh reaches past the far peaks across the circle
+      tmpLook.y += Math.tan(THREE.MathUtils.degToRad(C.tilt)) * ORB.R;
     } else {
       U.uGridS.value = 1;
       camera.position.set(CAM_BASE.x + bx, C.height + by, CAM_BASE.z);
@@ -1859,12 +1958,27 @@
     camera.lookAt(tmpLook);
     // The sky is a backdrop that stays behind whatever the camera faces
     const gf = U.uGridF.value;
-    sky.position.set(camera.position.x + gf.x * 630, 400, camera.position.z + gf.y * 630);
+    // ...and behind the farthest land: in Orbit the mesh reaches farther, so the backdrop moves out with it
+    const gs = U.uGridS.value;
+    sky.scale.setScalar(gs);
+    sky.position.set(camera.position.x + gf.x * 650 * gs, 400 * gs, camera.position.z + gf.y * 650 * gs);
     sky.rotation.y = Math.atan2(-gf.x, -gf.y);
 
     renderer.setRenderTarget(rtScene);
     renderer.render(scene, camera);
-    brightMat.uniforms.tSrc.value = rtScene.texture; pass(brightMat, bloomA1);
+    // Depth of field (only when it is on, and where depth can be read)
+    let sceneTex = rtScene.texture;
+    if (I.dof > 0.001 && rtScene.depthTexture) {
+      const du = dofMat.uniforms;
+      du.tSrc.value = rtScene.texture; du.tDepth.value = rtScene.depthTexture; du.uRes.value.set(W, H);
+      du.uNF.value.set(camera.near, camera.far);
+      du.uFocus.value = I.focusOn === 'light' ? Math.max(camera.position.distanceTo(U.uRectC.value), 5) : I.focus;
+      du.uAmt.value = I.dof * H * 0.03; du.uMax.value = Math.max(2, H * 0.022 * Math.min(I.dof, 1.5) + 2);
+      du.uHi.value = I.bokeh * 2; du.uJit.value = U.uVolJ.value;
+      pass(dofMat, rtDof);
+      sceneTex = rtDof.texture;
+    }
+    brightMat.uniforms.tSrc.value = sceneTex; pass(brightMat, bloomA1);
     blur(bloomA1, bloomB1, W >> 2, H >> 2, 1.0);
     blur(bloomA1, bloomB1, W >> 2, H >> 2, 2.0);
     blurMat.uniforms.tSrc.value = bloomA1.texture; blurMat.uniforms.uDir.value.set(0, 0); pass(blurMat, bloomA2);
@@ -1874,7 +1988,7 @@
     if (Ln.streak > 0) {
       brightMat.uniforms.uThresh.value = Ln.streakThreshold;
       brightMat.uniforms.uCompress.value = 1.5;
-      brightMat.uniforms.tSrc.value = rtScene.texture; pass(brightMat, streakSrc);
+      brightMat.uniforms.tSrc.value = sceneTex; pass(brightMat, streakSrc);
       brightMat.uniforms.uThresh.value = I.threshold; brightMat.uniforms.uCompress.value = 0;
       const sw = W >> 1, sh = H >> 1, len = 90 * Ln.streakLength / 32;   // tail length in half-res pixels
       streakMat.uniforms.tSrc.value = streakSrc.texture;
@@ -1888,12 +2002,12 @@
     cu.uStreak.value = Ln.streak * 0.9; cu.uStreakBlue.value = Ln.streakColor === 'blue' ? 1 : 0;
     cu.uSplit.value = Ln.motionSplit; cu.uSplitSens.value = Ln.splitSensitivity; cu.tPrev.value = prevA.texture; cu.uSplitRadial.value = Ln.splitMode === 'radial' ? 1 : 0;
     cu.uSplitAll.value = Ln.splitTarget === 'all' ? 1 : 0; cu.uSplitGlitch.value = Ln.splitGlitch;
-    cu.tScene.value = rtScene.texture; cu.tB1.value = bloomA1.texture; cu.tB2.value = bloomA2.texture;
+    cu.tScene.value = sceneTex; cu.tB1.value = bloomA1.texture; cu.tB2.value = bloomA2.texture;
     cu.uTime.value = I.grainMoves ? now / 1000 : 0;
     cu.uRes.value.set(W, H);
     pass(compMat, null);
     if (Ln.motionSplit > 0) {
-      historyMat.uniforms.tCur.value = rtScene.texture; historyMat.uniforms.tOld.value = prevA.texture;
+      historyMat.uniforms.tCur.value = sceneTex; historyMat.uniforms.tOld.value = prevA.texture;
       historyMat.uniforms.uKeep.value = Ln.splitLinger;
       pass(historyMat, prevB);
       const tmp = prevA; prevA = prevB; prevB = tmp;

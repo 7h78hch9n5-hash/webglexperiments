@@ -452,6 +452,11 @@ The README explains the project for humans; this file is the working context.
   Scanner (2026-12-15): scan.haze / hazeWidth / ground, as the lasers' (SCAN_GLSL scanAlong in terrain and sky: each sheet's glow added up
   analytically along the ray in five stretches; lampS lights the slopes facing a sheet). In Orbit the X/Z sweep spans the ring.
   Lasers re-measure the ground on terrainVer (bumped by every bakeHeights), not on the seed: the seed changes before the terrain is rebuilt.
+  Later the same day: the light can spin and turn (light.spin/spinSpeed, turn/turnSpeed; uRectM = its frame, used by the terrain, haze and
+  sky halo); lasers light the land as line lights with 3-sample ridge blocking (laser.cast, reach; haze default 0.6); camera.tilt in Orbit;
+  depth of field (image.dof, focusOn light/dist, focus, bokeh): dofMat, a 64-tap spiral gather on rtScene's DepthTexture into rtDof (WebGL2
+  only; the rect now writes depth). The picture is fitted to innerWidth/Height every frame (fitView): the panel changes them without a
+  resize event, which squeezed the picture on load. Orbit's sky backdrop is scaled out by uGridS (it used to cut far peaks beyond 630).
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
