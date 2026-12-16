@@ -4188,13 +4188,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       }
     }
   }`)}
-  var emb = 0.0; var popG = 0.0;
+  var emb = 0.0; var popG = 0.0; var popE = vec3f(0.0);
   if (U.vPop.x > 0.001 && (U.vPop2.x > 0.001 || U.vPop2.y > 0.001)) {   // the second kind can shine by itself and light the others (a soft wash, as the embers' light is)
     if (isB) {                                                // [emissive 2026-12-16] a lamp, not a lit thing: its own shading fades out, the colour goes well past white-level so Bloom and Glow catch it, a hot core at high glow
       let g = U.vPop2.x * (0.7 + 0.6 * aRand); popG = g;
-      col = col * (1.0 - 0.7 * min(g, 1.0)) + U.vPopCol.rgb * g * 2.4 + vec3f(g * g * 0.12);
-    }
-    else { col += albedo * U.vPopCol.rgb * sqrt(U.vPop.x) * U.vPop2.x * U.vPop2.y * 0.9; }
+      popE = U.vPopCol.rgb * g * 2.4 + vec3f(g * g * 0.12);
+      col = col * (1.0 - 0.7 * min(g, 1.0)) + popE;
+    }                                                         // (the light it casts goes into the light grid below, so it falls on what is near it)
   }
   ${on(F.embers, `{                                          // EMBERS: some particles burn by themselves, and light what is round them
     let er = rnd4(i + 0x51ed270bu); let wh = U.sEmb2.x;
@@ -4551,7 +4551,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   ${on(F.bounce, `if (i % u32(max(U.eLg.y, 1.0)) == 0u && !outerP) {                // gather this particle's light for the next frame's bounce (every few particles, weighted up)
     let c = vec3i(floor((toScene(pO) / U.lgBox.x * 0.5 + 0.5) * ${LG}.0));
     if (all(c >= vec3i(0)) && all(c < vec3i(${LG}))) {
-      let gi = u32((c.z * ${LG} + c.y) * ${LG} + c.x) * 4u; let e = vec3i(min(col * min(alpha * 4.0, 1.0), vec3f(16.0)) * 256.0 * U.lgP.x * U.eLg.y * max(U.eLg.x, 1.0) / 256.0);
+      let gi = u32((c.z * ${LG} + c.y) * ${LG} + c.x) * 4u; let e = vec3i((min(max(col - popE, vec3f(0.0)) * min(alpha * 4.0, 1.0), vec3f(16.0)) * U.lgP.x + popE * U.vPop2.y * 0.8) * 256.0 * U.eLg.y * max(U.eLg.x, 1.0) / 256.0);   // (a glowing second kind gives its light whatever Bounce is)
       atomicAdd(&LACC[gi], e.x); atomicAdd(&LACC[gi + 1u], e.y); atomicAdd(&LACC[gi + 2u], e.z);
     }
   }`)}
@@ -4854,6 +4854,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   const nullsOn = (P) => [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] && P['fn' + j + 'type'] !== 'off' && (!['vortex', 'jet'].includes(P['fn' + j + 'type']) || P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce && P.flforce !== 'off' && Math.round(P.flcount) > 0) || fnShield(P);
   const nullLights = (P) => [1, 2, 3, 4].reduce((a, j) => a + (P['fn' + j + 'type'] && P['fn' + j + 'type'] !== 'off' && P['fn' + j + 'light'] > 0.001 ? Math.round(P['fn' + j + 'copies'] || 1) : 0), 0);
   const forceLights = [];                             // the lights the forces carry, this frame (for lines and shafts)
+  const popCast = (P) => P.popb > 0.001 && P.popglow > 0.001 && P.popcast > 0.001;   // a glowing second kind that lights its neighbours (through the light grid)
   const lgOn = (P) => P.lgshadow > 0.001 || P.lgao > 0.001 || P.lgbounce > 0.001 || !!globalThis.__IIglow;   // (glowing solids need the grid too)
   /* ------------------------------------------------------------ feature keys ------------- */
   const fnShield = (P) => [1, 2, 3, 4].some((j) => !['off', 'part', 'vortex', 'jet', undefined].includes(P['fn' + j + 'type']) && P['fn' + j + 'shield'] > 0.001) || (Math.round(P.flcount) > 0 && P.flshield > 0.001 && P.flforce !== 'part');
@@ -4890,7 +4891,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       cloud: fld, veil: !fld && P.cldveil > 0.001, wt: P.weight > 0.001, air: P.air > 0.001, shield: +P.pmode === 6, shem: II_shem(P, FTs),
       jump: P.ftmode === 'jump' && !reduceMotion, pwall: !!P.__pwall, emitM: flow && !fld && P.femit === 1, flow3d: flow && !fld ? ((P.f3roll > 0.001 ? 1 : 0) | (Math.abs(P.f3shear) > 0.001 ? 2 : 0)) : 0,
     };
-    const shade = { ofree: P.nouter > 0.001 && P.outmode !== 'flow', sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && P.lgbounce > 0.001, scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spark: P.sparkle > 0.001,
+    const shade = { ofree: P.nouter > 0.001 && P.outmode !== 'flow', sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && (P.lgbounce > 0.001 || popCast(P)), scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spark: P.sparkle > 0.001,
       motion: P.rgbsplit > 0.001 || P.streak > 0.001 || live(S.G.brk) ? 1 : 0, hollow: P.hollow > 0.001 };
     return { sim, shade };
   }
@@ -7147,7 +7148,7 @@ const Net = (() => {
         sl('poprelk', 'How strongly', 0, 4, 0.01, 2, f2), sl('popspeed', 'Speed', 0.2, 3, 0.01, 1, times), sl('popsize', 'Size', 0.3, 4, 0.01, 1, times),
         { type: 'color', colors: [{ k: 'popCol', label: 'Second kind', value: '#ff5a3c' }] },
         sub('Glow'), sl('popglow', 'Glow', 0, 4, 0.01, 0, offOr(times), 'The second kind shines by itself in its own colour, whatever the lights do. With Post → Bloom it blooms.'),
-        sl('popcast', 'Light it casts', 0, 3, 0.01, 1, offOr(times), 'How much that glow lights the other particles of this emitter: a soft wash in the second kind’s colour, stronger the more of them there are.')] },
+        sl('popcast', 'Light it casts', 0, 3, 0.01, 1, offOr(times), 'How much that glow lights the particles near it, in the second kind’s colour: brightest right beside a glowing one, fading with distance.')] },
       { name: 'Birth & death', rows: [
         { type: 'note', text: 'Flowing particles live a while and are reborn somewhere else. Lifecycle makes every particle die and return in a set order. Bursts of short-lived particles: Emitters, below.' },
         sl('life', 'Lifetime', 0.2, 3.05, 0.01, 1, (v) => (v > 3.0 ? 'forever' : v.toFixed(2) + '×'), 'How long flowing particles live before they are reborn. At the top they live forever: what forces carve, cut, bead or paint into them stays.'),
@@ -8505,6 +8506,7 @@ const Net = (() => {
         if (st.layer) { st.layer.solN = st.cur.sol ? sN : 0; st.layer.solK = st.cur.sol || null; st.layer.solR = solRanges(PFe.solshape, sN);
           st.layer.solGlow = sN > 0 && PFe.solglow > 0.001 && PFe.solgcast > 0.001; if (st.layer.solGlow) glowAny = true; if (st.layer.solN > 0) solAny = true; } }
       st.feats = feats;
+      if (PFe.popb > 0.001 && PFe.popglow > 0.001 && PFe.popcast > 0.001) glowAny = true;   // a glowing second kind lights its neighbours through the light grid, so the grid stays on for every emitter
       UNI.v4('count', m, gw, gh, 0);
       let oe = null;
       for (let rep = 0, reps = engine.DBG.reps || 1; rep < reps; rep++) {     // (a headless test can run several sim frames per drawn frame)
