@@ -458,6 +458,25 @@ The README explains the project for humans; this file is the working context.
   - Threshold and Corridor load three.js r128 from cdnjs.cloudflare.com (blocked in the sandbox: tests route it to a local copy).
   - Checked in the sandbox (Chrome, software rendering, desktop and phone size, v1 beside the working copy); not on a real GPU,
     not Safari, not with real music.
+- `experiments/threshold/` (three.js r128 from cdnjs; working copy on branch `threshold-orbit`, 2026-12-15): Camera › Still | Orbit
+  (camera.mode; orbitSpeed deg/s, orbitDist, angle) circles LOOK_BASE (8, -150), angle 0 = the still view. The terrain mesh is a fan
+  in front of the camera, turned by uGridO/uGridF (gridXZ in TERRAIN_COMMON); the sky plane follows; the camera is kept above heightAt.
+  Haze (air.vol, volHeight, shafts, forward, patchy, volDrift, volQuality): HAZE_GLSL hazeAlong, marched in the terrain and sky shaders
+  (equi-angular samples round the light, height falloff, drifting noise, ridge shadows via baseHN, Henyey-Greenstein). Checked in
+  headless Chrome on the Mac's GPU (Metal), not Safari, not a phone.
+  Orbit terrain (2026-12-15): in Orbit the land is re-baked in rings round ORB (cx, cz, R = orbitDist): inner relief (the still terrain,
+  faded out by R-45), a clear valley the camera circles in at one height (detailH calmed there via uCarve), far peaks at R+170 all round.
+  T / the height texture are re-made per mode (layoutTerrain, allocHeights, pushTerrain); the mesh fan is scaled by uGridS to reach across.
+  Speed: measure with readPixels per frame and glitches off (rAF counts alone lie in headless). Costs at 1440x810: shadows and haze, ~6 ms
+  each; polygons barely matter. Shadow marches stop once fully shadowed and are skipped where no light reaches; detailH stops at sub-pixel octaves.
+  Scanner (2026-12-15): scan.haze / hazeWidth / ground, as the lasers' (SCAN_GLSL scanAlong in terrain and sky: each sheet's glow added up
+  analytically along the ray in five stretches; lampS lights the slopes facing a sheet). In Orbit the X/Z sweep spans the ring.
+  Lasers re-measure the ground on terrainVer (bumped by every bakeHeights), not on the seed: the seed changes before the terrain is rebuilt.
+  Later the same day: the light can spin and turn (light.spin/spinSpeed, turn/turnSpeed; uRectM = its frame, used by the terrain, haze and
+  sky halo); lasers light the land as line lights with 3-sample ridge blocking (laser.cast, reach; haze default 0.6); camera.tilt in Orbit;
+  depth of field (image.dof, focusOn light/dist, focus, bokeh): dofMat, a 64-tap spiral gather on rtScene's DepthTexture into rtDof (WebGL2
+  only; the rect now writes depth). The picture is fitted to innerWidth/Height every frame (fitView): the panel changes them without a
+  resize event, which squeezed the picture on load. Orbit's sky backdrop is scaled out by uGridS (it used to cut far peaks beyond 630).
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
