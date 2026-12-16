@@ -597,6 +597,10 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Unpublished branches left: threshold-orbit, charge, claude/focused-davinci-owowrt (Cross Nebula), claude/project-thread-a47n1o (shared
   FX panel on the seven migrated pages), word-sound, spectrogram-chain. Already in main or old trials (delete with the owner's OK): quiet,
   panel-layers, effect-chain, projects, claude/bold-maxwell-2vryml, control-surface, new-look, glitch-test, render-tab.
+- **Site check and Emitters, 2026-12-16:** the first publish with Emitters failed the check twice over: no `experiments/emitters/thumb.jpg`
+  (now a TEMPORARY one cropped from the owner's own screenshot of a red sphere; replace with `npm run thumbs -- --gpu` on the Mac), and
+  "the panel did not appear" (Emitters builds nothing until it has a WebGPU adapter and shows a message instead). check-site.js now
+  notes such a page (its on-screen text matches EXPECTED) instead of failing it. threshold-orbit was merged and published the same day.
 - **Deploys since 2026-12-15:** pages.yml no longer queues publishes behind the slow site check (deploy: concurrency group `pages`;
   check: its own group `pages-check`, a newer one cancels an older). A publish takes about a minute; the check runs on its own after.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks

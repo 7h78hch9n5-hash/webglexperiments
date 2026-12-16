@@ -37,7 +37,7 @@ const EXPECTED = /webgpu|navigator\.gpu|requestAdapter|GPUDevice|device (was )?l
     (e.versions || []).forEach((v) => pages.push({ name: e.slug + ' v' + v.v, url: 'experiments/' + e.slug + '/v' + v.v + '.html' }));
   });
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const failed = [], slow = [];
+  const failed = [], slow = [], nogpu = [];
   for (const pg of pages) {
     const problems = [];
     const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
@@ -49,7 +49,11 @@ const EXPECTED = /webgpu|navigator\.gpu|requestAdapter|GPUDevice|device (was )?l
       const r = await page.goto(base + pg.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
       if (!r || r.status() >= 400) problems.push('page ' + (r ? r.status() : 'did not load'));
       await page.waitForTimeout(2500);
-      if (pg.panel && !(await page.$('.ctl-panel'))) problems.push('the panel did not appear');
+      if (pg.panel && !(await page.$('.ctl-panel'))) {
+        // A page that needs a graphics card before it builds anything (Emitters) says so on screen: noted, not failed.
+        const said = await page.evaluate(() => document.body.innerText).catch(() => '');
+        if (EXPECTED.test(said)) nogpu.push(pg.name); else problems.push('the panel did not appear');
+      }
       if (pg.shot) await page.screenshot({ path: path.join(OUT, pg.name.replace(/\W+/g, '-') + '.png'), timeout: 20000 }).catch(() => slow.push(pg.name));
     } catch (e) { problems.push('could not open: ' + e.message.split('\n')[0]); }
     page.off('pageerror', onErr); page.off('console', onLog); page.off('response', onRes);
@@ -60,6 +64,7 @@ const EXPECTED = /webgpu|navigator\.gpu|requestAdapter|GPUDevice|device (was )?l
   }
   await browser.close(); if (server) server.close();
   if (slow.length) console.log('\nToo slow to screenshot without a graphics card (not counted): ' + slow.join(', '));
+  if (nogpu.length) console.log('\nNeed a graphics card to start, so only their message was seen (not counted): ' + nogpu.join(', '));
   console.log('\n' + (pages.length - failed.length) + ' of ' + pages.length + ' pages fine' + (failed.length ? '; problems on: ' + failed.join(', ') : '.'));
   process.exit(failed.length ? 1 : 0);
 })();
