@@ -4188,9 +4188,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       }
     }
   }`)}
-  var emb = 0.0;
+  var emb = 0.0; var popG = 0.0;
   if (U.vPop.x > 0.001 && (U.vPop2.x > 0.001 || U.vPop2.y > 0.001)) {   // the second kind can shine by itself and light the others (a soft wash, as the embers' light is)
-    if (isB) { let g = U.vPop2.x * (0.7 + 0.6 * aRand); col += U.vPopCol.rgb * g; emb = max(emb, min(g, 1.0)); }
+    if (isB) {                                                // [emissive 2026-12-16] a lamp, not a lit thing: its own shading fades out, the colour goes well past white-level so Bloom and Glow catch it, a hot core at high glow
+      let g = U.vPop2.x * (0.7 + 0.6 * aRand); popG = g;
+      col = col * (1.0 - 0.7 * min(g, 1.0)) + U.vPopCol.rgb * g * 2.4 + vec3f(g * g * 0.12);
+    }
     else { col += albedo * U.vPopCol.rgb * sqrt(U.vPop.x) * U.vPop2.x * U.vPop2.y * 0.9; }
   }
   ${on(F.embers, `{                                          // EMBERS: some particles burn by themselves, and light what is round them
@@ -4495,7 +4498,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (isLine) { szv = mix(1.0, 0.35 + 1.5 * ra.z * ra.z, U.size.z) * (1.0 + 0.35 * clamp(hgt, 0.0, 1.0)); }   // on a line most are small and a few large, and a pulse swells them
   var sz = U.size.x * PR * szv * 4.0 / depth * select(1.0, U.vPop.w, isB);
   var alpha = min(1.0, U.size.y * (1.0 + 1.2 * pulseA)) * U.motion.z * min(1.0, sz) * (1.0 - fog) * nearF * fade * lnA * select(1.0, colK, colK > 0.0);
-  alpha = min(1.0, alpha + emb * 0.35);                       // embers read more solid
+  if (popG > 0.0) { sz *= 1.0 + 0.3 * min(popG, 2.0); }       // a glowing second kind is a little larger and solid, so dark particles in front don't dull it
+  alpha = min(1.0, alpha + emb * 0.35 + min(popG, 1.5) * 0.6);   // embers read more solid
   sz = clamp(sz, 1.0, max(U.size.x * PR * U.tAtmoK.y, 1.0));
   // a sparkling point can stand out: a little bigger and much more solid for the length of its flash
   if (sparkF > 0.001 && U.tAtmoK.z > 0.001) { let sb = sparkF * U.tAtmoK.z; sz *= 1.0 + 0.8 * min(sb, 1.5); alpha = min(1.0, alpha * (1.0 + 5.0 * sb) + 0.25 * min(sb, 1.0)); }

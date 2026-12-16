@@ -546,6 +546,10 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   nNode.x / nBr.w / nLay.w = 2: its marks rank by their number (all one layer), take the arrangement exactly, hold their place and are
   drawn as marks. Force layout and hub rings stay Emitter 1's (guarded by nLay.w < 1.5). Old one-shape JSON still loads through
   `toEmitters` (outer layer → Emitter 3, Around it). Not seen on a GPU.
+- **Second kind glow reads as a light, 2026-12-16** (owner: "doesn't truly feel emissive"): in shade a glowing second-kind particle loses up
+  to 70% of its lit shading, adds its colour × glow × 2.4 plus a white core (glow² × 0.12), is up to 60% larger and nearly solid (popG).
+  The light it casts is still an even wash over the emitter (no particle knows its neighbours); a local version would feed the light grid.
+  Shader compiles in the sandbox; the look not seen on a GPU.
 - **Deploys since 2026-12-15:** pages.yml no longer queues publishes behind the slow site check (deploy: concurrency group `pages`;
   check: its own group `pages-check`, a newer one cancels an older). A publish takes about a minute; the check runs on its own after.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
