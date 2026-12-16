@@ -603,6 +603,14 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   notes such a page (its on-screen text matches EXPECTED) instead of failing it. threshold-orbit was merged and published the same day.
 - **Deploys since 2026-12-15:** pages.yml no longer queues publishes behind the slow site check (deploy: concurrency group `pages`;
   check: its own group `pages-check`, a newer one cancels an older). A publish takes about a minute; the check runs on its own after.
+- **Silk motion, 2026-12-16** (owner's reference: a black-and-white particle film with real motion blur; measured from its frames:
+  median speed 0.32 picture-widths/s, the currents at one spot unrelated after ~0.3 s, surges every ~0.5 s, streaks 2-4.5% of the width
+  growing with speed). Motion › Flow: Flow change (`fchange`, default 1: multiplies how fast flowT runs, so the currents themselves move on;
+  before, the pattern took tens of seconds to change) and Flow speed now goes to 8. Look › Motion smear: Longest streak (`streakmax` px,
+  default 26 = the old fixed cap; uniform vPop2.z). Preset "Silk" (after Sphere · Flowing): those plus low Momentum, less Turbulence,
+  Rolling and Depth shear, and its gusts are the kit's own S&H LFO on Flow speed (preset `lfos`), not a control of the page's.
+  Owner's rule the same day: everything ends up in main together, so no page-level copy of anything the kit can do.
+  Panel and shaders checked in the sandbox (no errors); the look and the feel NOT seen on a GPU, values are first guesses to tune on the Mac.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
