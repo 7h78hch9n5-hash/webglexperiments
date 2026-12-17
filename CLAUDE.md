@@ -645,6 +645,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   taken that much nearer the light, so grains just under the surface are not darkened by their neighbours. Silk: 1 sample, shgap 0.7,
   Size 1. Seen on the Studio: a smooth solid body, soft cast shadow, streaked spray; 2M at about 36 fps (1936x1536; not profiled).
   A preset's count is capped one step over the device default, so Silk loads with 1M there; 2M was set by hand for the stills.
+  Evening (owner: "lets keep going"): Light › Light reaches in (`shthru` 0..1: the opacity map's darkness x 0.04^v, uniform sLook.z):
+  the key fades over a depth instead of stopping at the first layer, so thick parts darken gradually and thin sheets glow through.
+  Silk: shthru 0.35, Curve Filmic (whites roll off; it existed), Form shading 0.6 with Form from the mass 1 and Wrap 0.6 (with form
+  shading 0 the lit side was one flat white), and `__over: 2` in its `after` entry lets it load 2M on a desktop (cap was default + 1).
+  Seen on the Studio. Not done: shadow map fitted to the mass by a GPU bounds read, 16 depth layers (no banding seen so far).
   How to see a change without publishing: in the pane, open `…/experiments/emitters/thumb.jpg` on the preview site (same origin, no CSP),
   fetch the deployed index.html, splice the changed lines in (scripts in /tmp are gone; diff by line), put it in an iframe from a Blob with
   a <base href>, drive `Confluence.render.panel` in the iframe; screenshots of a moving WebGPU canvas tear, so copy a frame with
