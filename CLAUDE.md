@@ -658,6 +658,13 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   only with True depth, so old Pinned looks keep their shadow sharpness. Seen on the Studio (same frame three ways). Also seen there, on
   main too, NOT fixed: in a window 820-1270 px wide with the panel open the picture is under 820 wide, the page takes it for a phone and
   frames the shape at the top.
+  2026-12-17 morning (owner: lighting still flat, and the grabbing and turning "almost like a cloth" not there): two causes found on the
+  Studio. (1) Silk's light was soft all round (Rim at its default 1, Wrap 0.6, Source size 1, Bounce 0.5): now one hard side light (light 90,
+  elev 12, wrap 0.1, keysoft 0.3, rim 0, ambient 0, bounce 0, shthru 0.1, Form shading 1, long streaks 1.5 / 160 px). (2) New force kind
+  Grab (NULL_KIND 24, Forces A-D only): what is inside relaxes toward the force's own velocity (fnH) plus a rigid turn round its axis
+  (Spin speed x 2.5 rad/s), so a region moves as one body and the sheet folds at its edge. Silk: Grab wandering with a tumbling axis,
+  home 0.2 with Variation 0, no weight / size mix (per-particle differences shred the sheet into a loose cloud within 20 s). Stills on the
+  Studio look like folded cloth and swirled veils; the motion itself NOT seen. Also added (untuned, old soft light): preset Silk · Cloud.
   How to see a change without publishing: in the pane, open `…/experiments/emitters/thumb.jpg` on the preview site (same origin, no CSP),
   fetch the deployed index.html, splice the changed lines in (scripts in /tmp are gone; diff by line), put it in an iframe from a Blob with
   a <base href>, drive `Confluence.render.panel` in the iframe; screenshots of a moving WebGPU canvas tear, so copy a frame with
