@@ -1646,9 +1646,9 @@ async function createEngine(canvas) {
   const blendAdd = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
   const drawMod = await module(WGSL_DRAW, 'draw');
   const DEPTH = 'depth24plus';
-  const mkDraw = (blend) => device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vs' },
+  const mkDraw = (blend, cmp) => device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vs' },
     fragment: { module: drawMod, entryPoint: 'fs', targets: [{ format: HDR, blend }] }, primitive: { topology: 'triangle-strip' },
-    depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less-equal' } });
+    depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: cmp || 'less-equal' } });
   /* the solids: one pipeline, a mesh per kind */
   const solMod = await module(WGSL_SOLID, 'solids');
   const solidPipe = device.createRenderPipeline({ layout: layoutOf(solBGL),
@@ -1664,7 +1664,7 @@ async function createEngine(canvas) {
     fragment: { module: solShMod, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } }] }, primitive: { topology: 'triangle-strip' } });
   const solLightPipe = await device.createComputePipelineAsync({ layout: layoutOf(solLtBGL), compute: { module: await module(WGSL_SOLID_LIGHT, 'solid glow'), entryPoint: 'main' } });
   const solMesh = solidMeshes().map((a) => { const b = device.createBuffer({ label: 'solid mesh', size: a.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(b, 0, a); return { buf: b, n: a.length / 8 }; });
-  const drawPipe = { over: mkDraw(blendOver), add: mkDraw(blendAdd) };
+  const drawPipe = { over: mkDraw(blendOver), add: mkDraw(blendAdd), behind: mkDraw(blendOver, 'greater') };
   /* [true depth 2026-12-17] solid dots that write depth; the frame is the average of several samples (see vsT) */
   const truePipe = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsT' },
     fragment: { module: drawMod, entryPoint: 'fsT', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-strip' },
@@ -1968,10 +1968,16 @@ async function createEngine(canvas) {
         p.setPipeline(solidPipe); p.setBindGroup(0, L.solBG);
         for (const [kind, start, cnt] of L.solR) if (cnt > 0) { p.setVertexBuffer(0, solMesh[kind].buf); p.draw(solMesh[kind].n, cnt, 0, start); }
       }
-      if (!DBG.noDraw) for (const x of o.layers) { p.setPipeline(o.trueDepth && SN > 1 && x.blend === 'over' ? truePipe : drawPipe[x.blend]); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
-      if (!DBG.noDraw && o.trueDepth && SN === 1) {      // one sample: mark the front skin, then lay the particles in it over the rest
+      /* [true depth, one sample] each particle is still drawn once (so lights and glows behind show through exactly as when Blended):
+         the front skin is marked first, then what lies behind it is drawn, then what lies in it, on top. With solids in the scene the
+         depth already holds them, so there the particles are all drawn and the skin's are drawn once more over them. */
+      const skin1 = !DBG.noDraw && o.trueDepth && SN === 1, once = skin1 && !o.layers.some((x) => x.layer.solN > 0);
+      if (!DBG.noDraw) for (const x of o.layers) { if (once && x.blend === 'over') continue;
+        p.setPipeline(o.trueDepth && SN > 1 && x.blend === 'over' ? truePipe : drawPipe[x.blend]); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+      if (skin1) {
         const ov = o.layers.filter((x) => x.blend === 'over');
         for (const x of ov) { p.setPipeline(skinPipe); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+        if (once) for (const x of ov) { p.setPipeline(drawPipe.behind); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
         for (const x of ov) { p.setPipeline(drawPipe.over); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
       }
       if (o.links && o.links.layer.pipe && o.links.layer.bg) { p.setPipeline(drawPipe[o.links.blend]); p.setBindGroup(0, o.links.layer.drawBG); p.draw(4, o.links.layer.n); }
@@ -5460,7 +5466,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     rimDir = V.norm(rimDir);
     // the shadow map is this emitter's own, fitted round it (its shape, its cloud or its shell), wherever it sits
     const shExt = S.fieldOn ? Math.max(...S.fieldB) * 1.05 : 1.55 * R * (1 + Math.max(0, +P.stretch || 0)) * Math.max(1, ...(S.box || [1, 1, 1])) * (P.ewhere === 'shell' ? Math.max(1, (1.1 + (+P.nomax || 1)) / 1.55) : 1);   // [lit 2026-12-15] the shell reaches to 1 + Farthest shape sizes: the map now holds all of it, so its far side falls in its own shadow
-    const half = Math.max(0.4, shExt * 1.15, P.lmode === 'pinned' && P.ewhere !== 'shell' && !S.fieldOn ? R * (1 + Math.min(+P.maxd || 0, 2)) * 1.05 : 0), SHQ = globalThis.__IIsh || { S: 1024, N: 8, taps: 8 };
+    const half = Math.max(0.4, shExt * 1.15, P.rdepth === 'true' && P.lmode === 'pinned' && P.ewhere !== 'shell' && !S.fieldOn ? R * (1 + Math.min(+P.maxd || 0, 2)) * 1.05 : 0), SHQ = globalThis.__IIsh || { S: 1024, N: 8, taps: 8 };
     const lx = V.norm(V.cross(Math.abs(Ld[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0], Ld)), ly = V.cross(Ld, lx);
     U.v3('sLightX', V.mul(lx, 1 / half)); U.v3('sLightY', V.mul(ly, 1 / half));
     U.v4('shC', S.model[12], S.model[13], S.model[14], half);

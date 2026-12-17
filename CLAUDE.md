@@ -650,6 +650,14 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Silk: shthru 0.35, Curve Filmic (whites roll off; it existed), Form shading 0.6 with Form from the mass 1 and Wrap 0.6 (with form
   shading 0 the lit side was one flat white), and `__over: 2` in its `after` entry lets it load 2M on a desktop (cap was default + 1).
   Seen on the Studio. Not done: shadow map fitted to the mass by a GPU bounds read, 16 depth layers (no banding seen so far).
+  Night (owner: floating lights look different, is the haze affected?): the haze code and its inputs are the same as v1 and main (it never
+  reads the shadow map); main and the branch side by side on the Studio look alike at default settings. What differed: True depth at 1 sample
+  drew the skin's particles a second time, so a floating light behind the surface was covered twice (dull, no core). Now each particle is
+  drawn once: skin depth first, then what is behind it (`drawPipe.behind`, depth 'greater'), then what is in it; additive layers go first.
+  With solids in the scene (their depth is in the buffer) the old double draw stays. The wider shadow area of a Pinned emitter now applies
+  only with True depth, so old Pinned looks keep their shadow sharpness. Seen on the Studio (same frame three ways). Also seen there, on
+  main too, NOT fixed: in a window 820-1270 px wide with the panel open the picture is under 820 wide, the page takes it for a phone and
+  frames the shape at the top.
   How to see a change without publishing: in the pane, open `…/experiments/emitters/thumb.jpg` on the preview site (same origin, no CSP),
   fetch the deployed index.html, splice the changed lines in (scripts in /tmp are gone; diff by line), put it in an iframe from a Blob with
   a <base href>, drive `Confluence.render.panel` in the iframe; screenshots of a moving WebGPU canvas tear, so copy a frame with
