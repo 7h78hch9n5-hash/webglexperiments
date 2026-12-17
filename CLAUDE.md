@@ -488,6 +488,15 @@ The README explains the project for humans; this file is the working context.
   only rows that enter; uScroll), the shader's detail and surface noise slide with it by offsets kept inside the hash's 10000-cell
   period (uDetOff per octave, uTrv). Dots/wires overlay stays put while the land moves under it. Checked in the sandbox (software GL,
   stills only: no seams after a full wrap); the motion itself, a real GPU, Safari and a phone not checked.
+  Same day, the owner's "do all your suggestions": scan.axis 'r' = rings out from the light (scanCoord/scanFacing in SCAN_DECL, uScanO;
+  no glow in the haze for rings; Y top down already gives contour lines). scan.motion 'hits' (scan.hitOn kick/snare/hat from
+  Confluence.sound.hits(), beat/bar from panel.beats(), or only the Send a line button; reaction 'scanline'; fireScan, scanShots).
+  Row of lights: light.copies up to 8 (copyGap/copyShift/copyRise), uCopies[8] xyz + brightness; one rect and one slab mesh per light
+  (rects/slabs, each material its own uW); the first lights the land in full, the others by a simple term with a 4-sample ridge check
+  and no haze shafts; sky halo haloOf() summed over all. light.hollow + light.edge: Edges only (box = sdFrame, other shapes = the two
+  face outlines as wires). Travel: light.rides 'pass' + light.every (lights planted in the land come by; fade in far off, out behind
+  the camera; they keep to the valley floor), camera.bends (path width, rebuilds), camera.ride (camera slides with the floor and looks
+  into the bend), camera.steer, camera.surge off/bass/level/beat × camera.surgeAmt on the travel speed. Stills checked in the sandbox only.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
