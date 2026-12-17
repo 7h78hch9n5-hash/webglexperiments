@@ -669,6 +669,16 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   fetch the deployed index.html, splice the changed lines in (scripts in /tmp are gone; diff by line), put it in an iframe from a Blob with
   a <base href>, drive `Confluence.render.panel` in the iframe; screenshots of a moving WebGPU canvas tear, so copy a frame with
   canvas.toDataURL inside requestAnimationFrame into an <img> on top and screenshot that. The sandbox loses the WebGPU device after one frame.
+  Motion measured, 2026-12-17 afternoon (owner: "do you have a way to look at the motion more precisely?"). Method: the film's frames and
+  ours as 280 px grey squares at 60 fps through one block-matching flow (scratch, not in the repo); ours recorded on the Studio with
+  `?render=drive&clean` (the pane was hidden, so real time ran at 1 fps): `Confluence.render.drive.step(1000/60)`, and a
+  requestAnimationFrame callback registered just before each step copies `C.render.canvas()` (after the step returns it is black).
+  Reference: speed 1.29 body-sizes/s (median of what moves), moving together 0.56 at 0.17 body-sizes apart, turning 32 deg/s,
+  direction kept 0.32 after 0.2 s, picture changing 17% a frame. Old Silk (home 0.2, one wandering hand): 0.09, 0.21, 3, 0.85, 5%.
+  A faster / stronger / rougher hand changed nothing: with so weak a pull home the sheet is pushed aside and stays, so there is nothing
+  left to grab. Silk now: home 2, bounce 0.5, maxd 3, three Grab hands (copies 3, variety 0.5) that Dart (speed 3, move time 0.2),
+  size 1.8, strength 3, spin 2.5: 0.43, 0.38, 27, 0.46, 6.5% over 9 s. Still a third of the film's speed (Speed is at its max of 3),
+  and our smooth white body shows less of its motion than the film's grain. Short runs (3 s) vary a lot; measure 9 s or more.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
