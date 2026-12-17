@@ -679,6 +679,13 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   left to grab. Silk now: home 2, bounce 0.5, maxd 3, three Grab hands (copies 3, variety 0.5) that Dart (speed 3, move time 0.2),
   size 1.8, strength 3, spin 2.5: 0.43, 0.38, 27, 0.46, 6.5% over 9 s. Still a third of the film's speed (Speed is at its max of 3),
   and our smooth white body shows less of its motion than the film's grain. Short runs (3 s) vary a lot; measure 9 s or more.
+  Preset "Sand", 2026-12-17 evening (owner's second reference: an offline render captioned "23 million particles, something between sand,
+  dust…": a filled ball of grains kneaded into thick lobes, soft top light, grey backdrop, shallow focus, close-up cuts). Existing controls
+  only: Pinned + Where Inside (filled all through, pinspread 0.25), home 3 / maxd 1 (lumps, not spray), two slow darting Grab hands, no
+  streaks, psize 0.9, light 130 / elev 45 / keysoft 0.6, lgao 2, ambient 0.1, bgCol #3c3c3c + vignette 0.6, aberr / cafringe 0 (they
+  coloured the grains), dof 0.25 on the subject, zoom 2. Stills seen on the Studio (drive mode; an <img> overlay of the grabbed frame,
+  then a pane screenshot, works while the pane is hidden). Not done: finer shadow depth steps, camera cuts, grains that push each other
+  (crowding pressure: the real gap to the reference's sliding slabs). Motion not seen.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
