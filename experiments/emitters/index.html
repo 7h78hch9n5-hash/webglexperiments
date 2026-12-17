@@ -7818,10 +7818,12 @@ const Net = (() => {
       /* [base 2026-12-15] plain starting points: one shape, one Mode, the rest at its default */
       { name: "Sphere · Flowing", desc: "Start here: a plain sphere of particles flowing over its surface. Everything else at its default.",
         values: {"lmode": "flowing", "shape": 0} },
-      { name: "Silk", desc: "Gusty, changing currents on a deep coat of fine grey dust, streaked along its motion like a long camera shutter. Tuned from measurements of a reference film, not yet by eye.",
-        values: {"lmode": "flowing", "shape": 0, "speed": 3, "turb": 0.3, "scale": 0.7, "momentum": 0.05, "fchange": 10, "cling": 0.6, "depth": 0.45, "f3roll": 0.4, "f3shear": 0.5,
-          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 1.4, "pvary": 0.7, "sizemix": 0.6, "partCol": "#e6e6e6", "bgCol": "#000000"},
-        lfos: {"speed": {"on": true, "shape": "sh", "sync": false, "hz": 1.8, "depth": 0.075, "pol": "bi", "glide": 0.25}} },   // gusts: the kit's own LFO on Flow speed (about 0.8 to 1.25 times, a new aim every 0.55 s)
+      { name: "Silk", desc: "A deep coat of fine grey dust dragged about by a force that darts through it, lagging and trailing behind, streaked like a long camera shutter and shadowed by its own mass. Tuned from measurements of a reference film, not yet by eye.",
+        values: {"lmode": "flowing", "shape": 0, "speed": 2, "turb": 0.3, "scale": 0.7, "momentum": 0.25, "fchange": 6, "cling": 0.35, "depth": 0.45, "f3roll": 0.4, "f3shear": 0.5,
+          "fn1type": "wake", "fn1plane": "ball", "fn1size": 1.4, "fn1str": 2, "fn1fall": "smooth", "fn1where": "any", "fn1move": "dart", "fn1dart": "random", "fn1speed": 1.5, "fn1range": 0.9, "fn1etime": 0.3, "fn1ease": "out", "fn1glide": 0.25,   // the drag: the kit page's own Wake force, darting
+          "weight": 0.6, "sizemix": 0.6, "formsh": 0.15, "shadow": 1, "shq": "high",   // lit by the mass's own shadow, not by the sphere it started on
+          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 1.4, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"},
+        lfos: {"speed": {"on": true, "shape": "sh", "sync": false, "hz": 1.8, "depth": 0.075, "pol": "bi", "glide": 0.25}} },   // gusts: the kit's own LFO on Flow speed (a new aim every 0.55 s)
       { name: "Sphere · Still", desc: "A plain sphere, every particle held in its place.",
         values: {"lmode": "pinned", "shape": 0} },
       { name: "Sphere · Lines", desc: "A plain sphere drawn as lines running over it.",

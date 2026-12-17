@@ -611,6 +611,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Rolling and Depth shear, and its gusts are the kit's own S&H LFO on Flow speed (preset `lfos`), not a control of the page's.
   Owner's rule the same day: everything ends up in main together, so no page-level copy of anything the kit can do.
   Panel and shaders checked in the sandbox (no errors); the look and the feel NOT seen on a GPU, values are first guesses to tune on the Mac.
+  Second pass the same day (owner: "particles seem to react to a force that drags them", and the shadow "truly reacting to the shape"):
+  preset only. The drag = Force A as a Wake (ball, Size 1.4, Strength 2) that Darts at random (Speed 1.5: a dart every 0.2-0.9 s, Move time
+  0.3 s), with Weight 0.6 + Size mix so particles lag by size, Momentum 0.25, Cling 0.35. Shadows: Form shading 0.15 (at 1 every particle is
+  darkened by the facing of the SPHERE it started on, whatever the mass has become), Shadow 1, Shadow quality High, so the opacity map (the
+  mass's real self-shadow) does the modelling. If that is still not enough, the next step is a shading normal from the mass's own density
+  (the light grid's crowding), an engine change. The shadow map only reaches 1.78 x the shape's size: what is dragged further is unshadowed.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
