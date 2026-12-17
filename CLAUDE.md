@@ -625,6 +625,22 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   how steep it is against the crowding there; Silk has it at 1 with Form shading 0.9, Occlusion 1.2, Bounce 0.5. Needs the light grid on
   (Occlusion, Bounce or Cloud shadows above 0). The grid is 48 cells over 3.1 x the shape's size, so it models folds down to about a 15th of
   the shape, not single strands. The shade shader compiles in the sandbox (checked that a deliberate error there is caught); look not seen.
+- **Light and shadow rebuild, 2026-12-17** (owner: "rethink the lighting/shadow engine… like realistic renders in Houdini"). Step 1-2 done:
+  Light › Depth (`rdepth` blend | true) and Samples a frame (`rsamp` 1..32). True = `truePipe` (WGSL_DRAW `vsT`/`fsT`): each particle a solid
+  dot that writes depth; the frame is the average of SN draws of the scene pass (T.scene added into T.acc by `accPipe` with a blend constant,
+  then copied back, so everything after is unchanged). Per sample (group 1 uniform SMP: sample, count, frame seed; smpBGs): a moment of the
+  streak (so streaks are real motion blur, the shade kernel's energy factor undone), a sub-pixel offset, and a stratified threshold against
+  alpha (a 50% particle is in half the samples). Additive layers, links and sprites keep the old pipelines inside each sample.
+  The shadow map of a Pinned emitter now reaches its Max distance. Silk uses it: True, 4 samples, Form shading 0 and Form from the mass 0
+  (the form comes only from the mass's own shadow, as tiny grains render), Soft key 1, Opacity 1, Size 0.8, 2M particles.
+  SEEN on the Mac Studio's GPU (Metal, through the Claude desktop app's browser pane): the mass reads as a solid lit body with cast shadows.
+  2M x 4 samples about 35-60 fps at 1936x1536. Still wrong: close up, lit areas are salt-and-pepper (grains just under the surface are
+  shadowed by their neighbours, each by a different amount), highlights clip, 8 shadow layers. Next: a bias / filtered depth for the
+  surface, more shadow layers fitted to the mass (GPU bounds), light inside the mass, film response.
+  How to see a change without publishing: in the pane, open `…/experiments/emitters/thumb.jpg` on the preview site (same origin, no CSP),
+  fetch the deployed index.html, splice the changed lines in (scripts in /tmp are gone; diff by line), put it in an iframe from a Blob with
+  a <base href>, drive `Confluence.render.panel` in the iframe; screenshots of a moving WebGPU canvas tear, so copy a frame with
+  canvas.toDataURL inside requestAnimationFrame into an <img> on top and screenshot that. The sandbox loses the WebGPU device after one frame.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

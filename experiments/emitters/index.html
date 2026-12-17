@@ -732,6 +732,9 @@ struct DRec { a: vec4f, b: vec4f, c: vec4f }
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var<storage, read> DS: array<DRec>;
 @group(0) @binding(2) var<storage, read> DZ: array<f32>;                 // depths (one zero for sprites and links: always in front)
+@group(1) @binding(0) var<uniform> SMP: vec4f;                            // [true depth 2026-12-17] x which sample of this frame, y how many, z a seed that changes every frame
+fn pcgD(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+fn rndD(a: u32, b: u32) -> vec2f { let h = pcgD(a ^ pcgD(b + 0x9e3779b9u)); let g = pcgD(h + 1u); return vec2f(f32(h >> 8u), f32(g >> 8u)) / 16777216.0; }
 struct VO {
   @builtin(position) pos: vec4f,
   @location(0) q: vec2f,
@@ -753,6 +756,36 @@ struct VO {
   return o;
 }
 fn disc(q: vec2f, R: f32, edge: f32) -> f32 { return 1.0 - smoothstep(R * (1.0 - edge), R, length(q)); }
+/* [true depth 2026-12-17] the particle as a camera with a shutter sees it: each sample of the frame draws it as a solid dot at one moment
+   of its motion (so a streak is the average of many moments, not a drawn capsule), a hair off-centre (smooth edges), and it writes
+   its depth, so what is in front hides what is behind whatever the order. How see-through it is decides how many samples it is in. */
+@vertex fn vsT(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  let d = DS[ii];
+  let corner = vec2f(f32(vi & 1u), f32((vi >> 1u) & 1u)) * 2.0 - 1.0;
+  var o: VO;
+  let R = d.a.z;
+  if (R <= 0.0 || d.b.a <= 0.002) { o.pos = vec4f(2.0, 2.0, 2.0, 1.0); return o; }
+  let si = u32(SMP.x) + u32(SMP.z) * 131u;
+  let r1 = rndD(ii, si); let r2 = rndD(ii + 0x51ed27u, si);
+  let streak = max(d.c.z, 0.0);
+  // one moment of the shutter: spread evenly over the samples (each particle starting somewhere else), so few samples already cover the streak
+  let tm = (fract((SMP.x + r1.x) / max(SMP.y, 1.0) + r1.y) * 2.0 - 1.0) * streak;
+  let ctr = d.c.xy * tm + (r2 - 0.5) * select(0.0, 1.0, SMP.y > 1.5);
+  let q = corner * (R + 1.0);
+  o.pos = vec4f(d.a.xy + (ctr + q) * 2.0 / U.viewport.xy, select(0.0, clamp(DZ[ii], 0.0, 1.0), ii < arrayLength(&DZ)), 1.0);
+  o.q = q; o.col = vec4f(d.b.rgb, min(1.0, d.b.a * (2.0 * R + 1.1 * streak) / (2.0 * R))); o.geo = vec4f(R, d.a.w, r1.y, r2.x);
+  return o;
+}
+@fragment fn fsT(in: VO) -> @location(0) vec4f {
+  let R = in.geo.x; var edge = in.geo.y; if (edge > 1.5) { edge = 0.35; }
+  let a = disc(in.q, R, edge) * in.col.a;
+  // its threshold steps evenly through the samples (each particle from its own start), so a half see-through particle is in exactly
+  // half of them; a little per-pixel noise inside each step keeps soft edges from banding
+  let ign = fract(52.9829189 * fract(dot(in.pos.xy + vec2f(SMP.z * 3.1, SMP.z * 1.7), vec2f(0.06711056, 0.00583715))));
+  let n = fract(in.geo.z + (SMP.x + ign) / max(SMP.y, 1.0));
+  if (a <= 0.002 || a < n) { discard; }
+  return vec4f(in.col.rgb, 1.0);
+}
 @fragment fn fs(in: VO) -> @location(0) vec4f {
   var q = in.q;
   let R = in.geo.x; let edge = in.geo.y; let streak = in.geo.z; let split = in.geo.w;
@@ -1521,6 +1554,7 @@ async function createEngine(canvas) {
     { binding: 9, visibility: C, buffer: { type: 'storage' } },
     { binding: 10, visibility: C, buffer: { type: 'storage' } },
     { binding: 11, visibility: C, texture: { sampleType: 'float' } }, { binding: 12, visibility: C, texture: { sampleType: 'depth' } }, { binding: 13, visibility: C, sampler: { type: 'comparison' } }] });
+  const smpBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX | FR, buffer: { type: 'uniform' } }] });   // [true depth] which sample of the frame is being drawn
   const drawBGL = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: VX | FR, buffer: { type: 'uniform' } },
     { binding: 1, visibility: VX, buffer: { type: 'read-only-storage' } },
@@ -1552,7 +1586,7 @@ async function createEngine(canvas) {
     { binding: 0, visibility: FR, buffer: { type: 'uniform' } }, { binding: 1, visibility: FR, sampler: { type: 'filtering' } },
     { binding: 2, visibility: FR, texture: { sampleType: 'float' } }, { binding: 3, visibility: FR, texture: { sampleType: 'float' } }, { binding: 4, visibility: FR, texture: { sampleType: 'float' } }] });
   const layoutOf = (bgl) => device.createPipelineLayout({ bindGroupLayouts: [bgl] });
-  const simPL = layoutOf(simBGL), shadePL = layoutOf(shadeBGL), drawPL = layoutOf(drawBGL), shadowPL = layoutOf(shadowBGL), postPL = layoutOf(postBGL);
+  const simPL = layoutOf(simBGL), shadePL = layoutOf(shadeBGL), drawPL = device.createPipelineLayout({ bindGroupLayouts: [drawBGL, smpBGL] }), shadowPL = layoutOf(shadowBGL), postPL = layoutOf(postBGL);
 
   const laneBuf = device.createBuffer({ label: 'traced lines', size: TABLE_END * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const mkUni = () => device.createBuffer({ size: UNI.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -1613,6 +1647,14 @@ async function createEngine(canvas) {
   const solLightPipe = await device.createComputePipelineAsync({ layout: layoutOf(solLtBGL), compute: { module: await module(WGSL_SOLID_LIGHT, 'solid glow'), entryPoint: 'main' } });
   const solMesh = solidMeshes().map((a) => { const b = device.createBuffer({ label: 'solid mesh', size: a.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(b, 0, a); return { buf: b, n: a.length / 8 }; });
   const drawPipe = { over: mkDraw(blendOver), add: mkDraw(blendAdd) };
+  /* [true depth 2026-12-17] solid dots that write depth; the frame is the average of several samples (see vsT) */
+  const truePipe = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsT' },
+    fragment: { module: drawMod, entryPoint: 'fsT', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-strip' },
+    depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
+  const SMP_MAX = 64, smpBufs = [], smpBGs = [];
+  for (let k = 0; k < SMP_MAX; k++) { const b = device.createBuffer({ label: 'sample', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); smpBufs.push(b);
+    smpBGs.push(device.createBindGroup({ layout: smpBGL, entries: [{ binding: 0, resource: { buffer: b } }] })); }
+  let smpSeed = 0;
   const gridPipe = await device.createComputePipelineAsync({ layout: layoutOf(gridBGL), compute: { module: await module(WGSL_GRID, 'grid'), entryPoint: 'main' } });
   const shadowMod = await module(WGSL_SHADOW, 'shadow');
   const shadowPipe = device.createRenderPipeline({ layout: shadowPL, vertex: { module: shadowMod, entryPoint: 'vs' },
@@ -1661,6 +1703,8 @@ async function createEngine(canvas) {
   /* eye adaptation: the lit part of the frame averaged into one pixel, read back now and then, eased into the exposure */
   const adaptRT = device.createTexture({ size: [1, 1], format: HDR, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
   const adaptBuf = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  const accPipe = await (async () => { const m = await module(WGSL_POST_HEAD + '@fragment fn fs(in: VO) -> @location(0) vec4f { return vec4f(S0(in.uv), 1.0); }', 'samples');   // adds one sample to the frame's average
+    return device.createRenderPipeline({ layout: postPL, vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: HDR, blend: { color: { srcFactor: 'constant', dstFactor: 'one' }, alpha: { srcFactor: 'constant', dstFactor: 'one' } } }] }, primitive: { topology: 'triangle-list' } }); })();
   const adaptPipe = await mkPost(WGSL_ADAPT, 'adapt', HDR); const adapt = { busy: false, lum: -1, at: 0 };
   const lgSplat = await device.createComputePipelineAsync({ layout: lgPL, compute: { module: lgMod, entryPoint: 'splat' } });
   const lgResolve = await device.createComputePipelineAsync({ layout: lgPL, compute: { module: lgMod, entryPoint: 'resolve' } });
@@ -1668,9 +1712,9 @@ async function createEngine(canvas) {
   let T = null;                                       // size-dependent targets
   function resize(w, h) {
     if (T && T.w === w && T.h === h) return;
-    if (T) { [T.scene, T.aux, T.shaft, T.air, T.fb[0], T.fb[1], ...T.down, ...T.up, ...T.fl].forEach((t) => t.tex.destroy()); T.depth.destroy(); }
+    if (T) { [T.acc, T.scene, T.aux, T.shaft, T.air, T.fb[0], T.fb[1], ...T.down, ...T.up, ...T.fl].forEach((t) => t.tex.destroy()); T.depth.destroy(); }
     canvas.width = w; canvas.height = h;
-    T = { w, h, scene: tex(w, h, 'scene'), aux: tex(w, h, 'aux'), shaft: tex(w >> 1, h >> 1, 'shaft'), air: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'air'), fb: [tex(w, h, 'fbA'), tex(w, h, 'fbB')], down: [], up: [], fbIdx: 0, fbLive: false };
+    T = { w, h, acc: tex(w, h, 'samples'), scene: tex(w, h, 'scene'), aux: tex(w, h, 'aux'), shaft: tex(w >> 1, h >> 1, 'shaft'), air: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'air'), fb: [tex(w, h, 'fbA'), tex(w, h, 'fbB')], down: [], up: [], fbIdx: 0, fbLive: false };
     T.depth = device.createTexture({ label: 'depth', size: [w, h], format: DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT }); T.depthV = T.depth.createView();
     const lv = (k, n) => tex(Math.max(2, w >> k), Math.max(2, h >> k), n);
     T.fl = [lv(1, 'l1'), lv(2, 'l2'), lv(3, 'l3'), lv(4, 'l4'), lv(2, 'sa'), lv(2, 'sb')];      // the film glow chain and the streak pair
@@ -1890,9 +1934,12 @@ async function createEngine(canvas) {
       if (o.links && o.links.layer.pipe && o.links.layer.bg) { p.setPipeline(o.links.layer.pipe); p.setBindGroup(0, o.links.layer.bg); p.dispatchWorkgroups(Math.ceil(o.links.layer.n / WG)); }
       p.end();
     }
-    {
+    const SN = Math.max(1, Math.min(SMP_MAX, o.trueDepth ? Math.round(o.samples || 1) : 1)); smpSeed = (smpSeed + 1) % 4096;
+    for (let k = 0; k < SN; k++) device.queue.writeBuffer(smpBufs[k], 0, new Float32Array([k, SN, o.still ? 0 : smpSeed, 0]));
+    for (let sk = 0; sk < SN; sk++) {
       const p = enc.beginRenderPass({ colorAttachments: [{ view: T.scene.view, loadOp: 'clear', storeOp: 'store', clearValue: [o.bg[0], o.bg[1], o.bg[2], 1] }],
-        depthStencilAttachment: { view: T.depthV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: stamp('draw', true, true) });
+        depthStencilAttachment: { view: T.depthV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: sk === 0 ? stamp('draw', true, true) : undefined });
+      p.setBindGroup(1, smpBGs[sk]);
       const nb = Math.min(sprites.nBack || 0, sprites.n);
       if (nb) { p.setPipeline(drawPipe.add); p.setBindGroup(0, sprites.bg); p.draw(4, nb); }
       if (!DBG.noDraw) for (const x of o.layers) {           // the solids first: they write the depth every particle is tested against
@@ -1900,10 +1947,18 @@ async function createEngine(canvas) {
         p.setPipeline(solidPipe); p.setBindGroup(0, L.solBG);
         for (const [kind, start, cnt] of L.solR) if (cnt > 0) { p.setVertexBuffer(0, solMesh[kind].buf); p.draw(solMesh[kind].n, cnt, 0, start); }
       }
-      if (!DBG.noDraw) for (const x of o.layers) { p.setPipeline(drawPipe[x.blend]); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+      if (!DBG.noDraw) for (const x of o.layers) { p.setPipeline(o.trueDepth && x.blend === 'over' ? truePipe : drawPipe[x.blend]); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
       if (o.links && o.links.layer.pipe && o.links.layer.bg) { p.setPipeline(drawPipe[o.links.blend]); p.setBindGroup(0, o.links.layer.drawBG); p.draw(4, o.links.layer.n); }
       if (sprites.n > nb) { p.setPipeline(drawPipe.add); p.setBindGroup(0, sprites.bg); p.draw(4, sprites.n - nb, 0, nb); }
       p.end();
+      if (SN > 1) {                                     // this sample into the frame's average; after the last, the average becomes the scene
+        const u = postBuf('acc'); u.data.fill(0); device.queue.writeBuffer(u.buf, 0, u.data);
+        const mk = (src) => device.createBindGroup({ layout: postBGL, entries: [{ binding: 0, resource: { buffer: u.buf } }, { binding: 1, resource: linear }, { binding: 2, resource: src }, { binding: 3, resource: blackRT.view }] });
+        const pa = enc.beginRenderPass({ colorAttachments: [{ view: T.acc.view, loadOp: sk === 0 ? 'clear' : 'load', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+        pa.setPipeline(accPipe); pa.setBlendConstant([1 / SN, 1 / SN, 1 / SN, 1 / SN]); pa.setBindGroup(0, mk(T.scene.view)); pa.draw(3); pa.end();
+        if (sk === SN - 1) { const pb = enc.beginRenderPass({ colorAttachments: [{ view: T.scene.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+          pb.setPipeline(accPipe); pb.setBlendConstant([1, 1, 1, 1]); pb.setBindGroup(0, mk(T.acc.view)); pb.draw(3); pb.end(); }
+      }
     }
     if (o.air && o.layers[0]) {                         // light in the air: worked out at half size (it is soft), then added over everything
       const pa = enc.beginRenderPass({ colorAttachments: [{ view: T.air.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
@@ -5379,7 +5434,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     rimDir = V.norm(rimDir);
     // the shadow map is this emitter's own, fitted round it (its shape, its cloud or its shell), wherever it sits
     const shExt = S.fieldOn ? Math.max(...S.fieldB) * 1.05 : 1.55 * R * (1 + Math.max(0, +P.stretch || 0)) * Math.max(1, ...(S.box || [1, 1, 1])) * (P.ewhere === 'shell' ? Math.max(1, (1.1 + (+P.nomax || 1)) / 1.55) : 1);   // [lit 2026-12-15] the shell reaches to 1 + Farthest shape sizes: the map now holds all of it, so its far side falls in its own shadow
-    const half = Math.max(0.4, shExt * 1.15), SHQ = globalThis.__IIsh || { S: 1024, N: 8, taps: 8 };
+    const half = Math.max(0.4, shExt * 1.15, P.lmode === 'pinned' && P.ewhere !== 'shell' && !S.fieldOn ? R * (1 + Math.min(+P.maxd || 0, 2)) * 1.05 : 0), SHQ = globalThis.__IIsh || { S: 1024, N: 8, taps: 8 };
     const lx = V.norm(V.cross(Math.abs(Ld[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0], Ld)), ly = V.cross(Ld, lx);
     U.v3('sLightX', V.mul(lx, 1 / half)); U.v3('sLightY', V.mul(ly, 1 / half));
     U.v4('shC', S.model[12], S.model[13], S.model[14], half);
@@ -7445,6 +7500,8 @@ const Net = (() => {
         sl('wrap', 'Wrap round', 0, 1, 0.01, 0.5, pct, 'How far the light wraps round the form into its shadow side.'), sl('formsh', 'Form shading', 0, 1, 0.01, 1, pct, 'How much faces turned from the light go dark, which is what shows the form.'),
         sl('formmass', 'Form from the mass', 0, 1, 0.01, 0, offOr(pct), 'Off: each particle is lit as the side of the shape it belongs to, wherever it has been pushed. Raised: it is lit by where the particles round it really are, so a tongue dragged out of the shape gets its own light side and dark side. Needs Occlusion, Bounce or Cloud shadows above 0.'),
         sl('shadow', 'Shadow', 0, 1, 0.01, 0.85, offOr(pct), 'How much the particles shadow each other, through the depth of the form.'), sl('sheen', 'Sheen', 0, 3, 0.01, 1, offOr(times), 'The silky highlight along each flowing particle’s direction of travel.'),
+        ch('rdepth', 'Depth', 'blend', [['blend', 'Blended'], ['true', 'True']], 'Blended: particles are laid over each other in no particular order (quick; a dark one behind can show through a bright one in front). True: every particle is a solid dot that hides what is behind it, and each frame is the average of several samples, so streaks are real motion blur and edges are smooth.'),
+        ch('rsamp', 'Samples a frame', '4', [['1', '1'], ['2', '2'], ['4', '4'], ['8', '8'], ['16', '16'], ['32', '32']], 'With True depth: how many times the particles are drawn for one frame. More is smoother and slower; few show as fine grain.'),
         ch('shq', 'Shadow quality', 'auto', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], 'How sharp the key light\u2019s shadows are. Each emitter has its own shadow map fitted round it. Low: 512 pixels, 4 depth layers. Medium: 1024, 8 layers. High: 2048, 8 layers, and the solids\u2019 shadow edges filtered more finely. Auto starts at Medium, steps down when the frame rate drops and tries a step up after a calm stretch; the status line shows where it is.'),
         { type: 'color', colors: [{ k: 'lightCol', label: 'Light', value: '#ffffff' }, { k: 'lightCol2', label: 'Strobe B', value: '#ff3b6b' }] },
         sub('Strobe'), ch('lstrobe', 'Strobe', 'off', [['off', 'Off'], ['tempo', 'On the beat'], ['free', 'Random']], 'Flashes the main light. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy. It stays off if your system is set to reduce motion.'),
@@ -7828,8 +7885,8 @@ const Net = (() => {
       { name: "Silk", desc: "Fine grey dust on a sphere, dragged about by a force that darts through it. What the force lets go of slows and comes to rest where it is; the mass is lit and shadowed by its own shape. Tuned from measurements of a reference film, not yet by eye.",
         values: {"lmode": "pinned", "shape": 0, "home": 0.12, "bounce": 0.1, "hvary": 0.5, "maxd": 1.5,   // hardly any pull home: a knocked particle glides to a stop, and drifts back over ten seconds or more
           "fn1type": "wake", "fn1plane": "ball", "fn1size": 1.4, "fn1str": 2, "fn1fall": "smooth", "fn1where": "any", "fn1move": "dart", "fn1dart": "random", "fn1speed": 1.5, "fn1range": 0.9, "fn1etime": 0.3, "fn1ease": "out", "fn1glide": 0.25,   // the drag: the page's own Wake force, darting
-          "weight": 0.6, "sizemix": 0.6, "formsh": 0.9, "formmass": 1, "shadow": 1, "shq": "high", "lgao": 1.2, "lgbounce": 0.5,   // lit by the mass as it is now, not by the sphere it started on
-          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 1.4, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"} },
+          "weight": 0.6, "sizemix": 0.6, "formsh": 0, "formmass": 0, "rdepth": "true", "rsamp": "4", "keysoft": 1, "popac": 1, "pedge": 0.1, "expo": 0.8, "shadow": 1, "shq": "high", "lgao": 1.2, "lgbounce": 0.5,   // lit by the mass as it is now, not by the sphere it started on
+          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 0.8, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"} },
       { name: "Sphere · Still", desc: "A plain sphere, every particle held in its place.",
         values: {"lmode": "pinned", "shape": 0} },
       { name: "Sphere · Lines", desc: "A plain sphere drawn as lines running over it.",
@@ -7878,7 +7935,7 @@ const Net = (() => {
          - its particle count and hover tool. Presets leave those alone (keep), but these looks depend on them: a swarm of strokes needs few particles, smoke many.
            Counts are written for a desktop (6 = 524k) and never go more than one step above this device's own default, so a phone is not handed a million.
          Your own saved presets are left alone. */
-      const after = ({"The Light": {"lcount": 6}, "Sphere · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Silk": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Still": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Lines": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Emit": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Swarm": {"lcount": 4, "pmode": 1, "pstr": 1, "prad": 0.45}, "Plane · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Disc · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Donut · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Box · Still": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Cloud · Drifting": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Smoke": {"lcount": 7, "pmode": 3, "pstr": 1, "prad": 0.45}, "Terrain": {"corbit": 15, "celev": 22, "zoom": 1.5, "lcount": 7, "pmode": 0, "pstr": 1, "prad": 0.45}, "Currents": {"celev": 55, "zoom": 1.2, "lcount": 6, "pmode": 0, "pstr": 1, "prad": 0.45}, "Fountain": {"zoom": 2.2, "cty": -0.55, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Cubes": {"zoom": 0.9, "lcount": 2, "pmode": 1, "pstr": 1, "prad": 0.45}, "Constellation": {"lcount": 3, "pmode": 0, "pstr": 1, "prad": 0.45}, "Galaxy": {"celev": 38, "lcount": 7, "pmode": 4, "pstr": 1, "prad": 0.45}, "Storm": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Pearl": {"zoom": 1.25, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Ember": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Charcoal": {"lcount": 2, "pmode": 5, "pstr": 1, "prad": 0.45}, "Orbit": {"celev": 14, "zoom": 1, "lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45, "e2_lcount": 3, "e3_lcount": 3}})[name];
+      const after = ({"The Light": {"lcount": 6}, "Sphere · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Silk": {"lcount": 8, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Still": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Lines": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Emit": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Sphere · Swarm": {"lcount": 4, "pmode": 1, "pstr": 1, "prad": 0.45}, "Plane · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Disc · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Donut · Flowing": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Box · Still": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Cloud · Drifting": {"lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45}, "Smoke": {"lcount": 7, "pmode": 3, "pstr": 1, "prad": 0.45}, "Terrain": {"corbit": 15, "celev": 22, "zoom": 1.5, "lcount": 7, "pmode": 0, "pstr": 1, "prad": 0.45}, "Currents": {"celev": 55, "zoom": 1.2, "lcount": 6, "pmode": 0, "pstr": 1, "prad": 0.45}, "Fountain": {"zoom": 2.2, "cty": -0.55, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Cubes": {"zoom": 0.9, "lcount": 2, "pmode": 1, "pstr": 1, "prad": 0.45}, "Constellation": {"lcount": 3, "pmode": 0, "pstr": 1, "prad": 0.45}, "Galaxy": {"celev": 38, "lcount": 7, "pmode": 4, "pstr": 1, "prad": 0.45}, "Storm": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Pearl": {"zoom": 1.25, "lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Ember": {"lcount": 7, "pmode": 1, "pstr": 1, "prad": 0.45}, "Charcoal": {"lcount": 2, "pmode": 5, "pstr": 1, "prad": 0.45}, "Orbit": {"celev": 14, "zoom": 1, "lcount": 6, "pmode": 1, "pstr": 1, "prad": 0.45, "e2_lcount": 3, "e3_lcount": 3}})[name];
       if (after) { const v = Object.assign({ ctx: 0, cty: 0, ctz: 0, corbit: 0, celev: 10, zoom: 1 }, after), dflt = Math.min(LC.length - 1, lcAt(narrow ? 262144 : 524288));
         if (name === 'The Light') { delete v.pmode; v.lcount = dflt; }
         ['lcount', 'e2_lcount', 'e3_lcount'].forEach((k) => { if (k in v) v[k] = Math.max(0, Math.min(v[k] + (dflt - 6), dflt + 1, LC.length - 1)); });
@@ -8084,6 +8141,7 @@ const Net = (() => {
       [K('lspace light elev lightInt ambient wrap formsh shadow sheen glass lstrobe lsevery lsrate lsduty lsdepth lsalt'), () => (P.lines > 0.999 && P.pin < 0.001 && P.lnlit < 0.001 ? 'Every particle is on a line, and lines glow by themselves: raise Lit by the scene (Lines look) to put them under the key light.' : null)],
       [K('fdetail'), () => (+P.fstyle === 1 || +P.fstyle === 4 ? null : 'Only the Bands and Cells flow styles use this.')],
       [K('streakmax'), off('streak', 'Streaks')],
+      [K('rsamp'), () => (P.rdepth === 'true' ? null : 'Only with Depth set to True.')],
       [K('fpitch'), () => (+P.fstyle === 2 ? null : 'Only the Spiral flow style uses this.')],
       [K('fwander'), () => (+P.fstyle === 3 ? null : 'Only the Sources flow style uses this.')],
       [K('f3size'), off('f3roll', 'Rolling')], [K('f3roll f3shear f3size'), () => (P.lmode === 'flowing' || P.omode === 'flowing' || P.incoat === 'flowing' ? null : 'Only flowing particles have a coat to move through.')], [K('ftevery ftamt'), () => (P.ftmode !== 'off' ? null : 'Tempo is off: pick Reverse, Surge, Freeze or Jump first.')], [K('ftjtravel ftjtime ftjease ftjseed ftjvary ftjrest ftjsteps'), () => (P.ftmode === 'jump' ? null : 'Only the Jump tempo uses this.')], [K('ftamt'), () => (P.ftmode !== 'jump' ? null : 'Jump uses Travel instead.')],
@@ -8628,6 +8686,7 @@ const Net = (() => {
     const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
     engine.render({
       shadowSize: (globalThis.__IIsh || { S: 1024 }).S, solidShadows: !!globalThis.__IIsolids && !!out.shadow,
+      trueDepth: P.rdepth === 'true', samples: +P.rsamp || 1,
       layers: drawn, nodes, bg, fb, fb2, shafts: out.shafts || null, links: net.on ? { layer: linkLayer, blend: net.blend, near: net.near } : null,
       film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
       bloom: P.bloom > 0.001 ? { thresh: P.bthresh, clamp: 64, spread: 0.55 + P.bradius * 0.9 } : null,
