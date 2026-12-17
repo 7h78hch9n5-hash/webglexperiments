@@ -523,6 +523,19 @@ The README explains the project for humans; this file is the working context.
   Off by default everywhere, kept by New recipe like Glow. `chainOn: ['lgrain']` (createPanel, with chain) = layers a page starts with
   on, Always at full. It is meant as the one grain: eleven older pages still draw their own in their shaders (not touched yet; folding
   them into this layer is open). `?clean` (thumbnails) skips the effects overlay, so thumbnails show no grain.
+- Spectrum pass (2026-12-17, the owner's picks): one shared spectrum function, `Confluence.glsl.spectrum` (kit/gallery.js: a GLSL
+  string `vec3 spectrum(float t)`, the one Slitfield has inline), pasted into shaders that need it. Slitfield and Aperture still carry
+  their own copies (not touched; folding them in is open). Ribbon Light: Light › Rim › Rim spectrum (`rimspec`: the rim line splits
+  into the spectrum across its width, rimc()), Light › Body › Dispersion (`disp`: spectral fringes spill off the edges, spill() /
+  fringe()), Colour › Colour along the shape (`along`: the light runs from Rim colour to Second light along the arc / the sheet, sAt).
+  All default 0 = as before. Presets Prism edge, Glass rings, Spectrum tide, Two-tone silk, and four that carry `lfos` (helpers FOLLOW
+  = an LFO that follows a sound band, KICK = a hit on snd-kick / snd-hat...): Sound · Corona / Rings / Tide / Curtains; they do
+  nothing until a file plays in the Sound tab.
+- Prism layer (glitch.template.js): 'lprism' in LAYERS (LAYK prism, LAY.prism), under Glow and Grain until moved; tab 'post-prism'
+  (Post section, before Glow); no chain: gx_pron 'on'/'off'. prPass / FS_PR, one pass: 7 taps weighted by the shared spectrum, gx_pramt
+  px (x PR x level), gx_prway line (gx_prdir deg) / out (from the middle), gx_predge (more at the edges). Off by default, kept by New
+  recipe. Checked on Ribbon Light, Plasma Drift (chain) and its v2 (no chain) in the sandbox; not on a GPU, not Safari, the sound
+  presets not with real music.
 - Checked in the sandbox (Chrome, software GL, desktop and 390x844; Grain also on Plasma Drift with and without the chain). Not on a
   real GPU or phone, not Safari, and the slow movement not judged (the sandbox runs at ~25 fps).
 

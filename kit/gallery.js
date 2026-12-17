@@ -176,6 +176,9 @@
     panel.on('change', function (k) { if (want[k] && (held || performance.now() - lastIn < 400)) show(); });
   }
 
-  window.Confluence = { createPanel: createPanel, clean: clean, __gallery: true };
+  /* GLSL shared by pages and the effect layers (2026-12-17), so each exists once. spectrum(t): the colours of light, t 0 (red) .. 1 (violet),
+     as Slitfield's Prism wrote it; the three channels overlap, so seven taps weighted by it add back up to white. */
+  var glsl = { spectrum: 'vec3 spectrum(float t){ return clamp(vec3(1.5-abs(t*4.-1.), 1.5-abs(t*4.-2.), 1.5-abs(t*4.-3.)),0.,1.); }' };
+  window.Confluence = { createPanel: createPanel, clean: clean, glsl: glsl, __gallery: true };
   window.createPanel = createPanel;
 })();
