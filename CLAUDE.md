@@ -503,13 +503,20 @@ The README explains the project for humans; this file is the working context.
 
 ## Ribbon Light and the shared Grain layer (2026-12-16, branch `claude/project-thread-jc409y`)
 
-- `experiments/ribbon-light/`: one soft shape of light on a dark ground, after the owner's reference recording "Gradients made from code"
-  (a red leaf-shaped band, thin blue rim, white pinch, heavy grain; its poster's five styles each had two controls). Our own five:
-  Style leaf / crescent / pools / wave / fan, each with two keys of its own (lf_width, lf_twist; cr_curve, cr_glow; po_streak, po_pools;
-  wv_thick, wv_wave; fn_spread, fn_reach; table OWN, sent as uA / uB). One fragment shader, plain WebGL 1 (phones): every style gives
-  body, rim (a line of rimw px on one edge, rimside) and hot (the white core); colours c_bg, c_body, c_deep, c_rim, c_hot (a light
-  ground lays the light on as ink). Bar: Pause, Pulse (S), Next style (N), Variation (V). chain + grid + chainQuiet + chainOn.
-  It draws NO grain of its own (only half a step of dither against banding).
+- `experiments/ribbon-light/`: soft light on a dark ground, after the owner's reference recording "Gradients made from code" (a red
+  band, thin blue rim, white pinch, heavy grain). v1 = the first build with five styles (leaf, crescent, pools, wave, fan). The owner
+  (2026-12-17): a good beginning, push it much further, keep only Crescent and Wave. Working copy since then (storageKey ribbon-light-2):
+  Style crescent / wave, one fragment shader, plain WebGL 1 (phones). Each style adds up over its rings or layers: body, rim (a line of
+  rimw px), hot (white core) and alt (the share of the body that takes c_alt "Second light", x tint). Its controls go as uA / uB / uC.
+  Crescent (cr_): curve, glow, span (Arc; 4 on a small disc = a full ring), inner; at + orbit (deg/s, summed in JS), flare; corona
+  (Streamers: the glow's reach by angular noise) + rays; echo (Rings 1..5, fractional = fading in), gap, lag.
+  Wave (wv_): thick, wave, scale, fold, ripple, flow (Drift, a phase summed in JS); fibre (Curtain: strands by noise along x) + fine;
+  layers 1..6 drawn back to front, spread, cover (a front sheet hides those behind), depth.
+  Panel: the Style group is `pin: true` with the Style choice above the section words. A section line's `when` also gates every row
+  after it (kit applyWhen: secOk), so each style's rows start with their own section line ('Edge'); without it Wave's first rows hid.
+  Colours c_bg, c_body, c_deep, c_rim, c_hot, c_alt (a light ground lays the light on as ink). Bar: Pause, Pulse (S), Other style (N),
+  Variation (V). chain + grid + chainQuiet + chainOn. It draws NO grain of its own (only half a step of dither against banding).
+  No v2 saved yet (offered).
 - Grain layer (glitch.template.js): 'lgrain' in LAYERS (LAYK grain, LAY.grain), the very last layer (over Glow) until moved; tab
   'post-grain' in the rail's Post section; no chain: gx_gnon, drawn last. gnPass / FS_GN, one pass: gx_gnamt (x level), gx_gnsize px
   (x PR; over 1 px the grains are soft), gx_gndark (how much shows in the dark parts), gx_gncol grey/colour, gx_gnmove frame/film/still.
