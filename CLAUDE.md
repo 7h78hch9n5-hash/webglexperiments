@@ -497,6 +497,16 @@ The README explains the project for humans; this file is the working context.
   face outlines as wires). Travel: light.rides 'pass' + light.every (lights planted in the land come by; fade in far off, out behind
   the camera; they keep to the valley floor), camera.bends (path width, rebuilds), camera.ride (camera slides with the floor and looks
   into the bend), camera.steer, camera.surge off/bass/level/beat × camera.surgeAmt on the travel speed. Stills checked in the sandbox only.
+  Round 3 the same day (from a reference reel the owner showed: hard cuts on the beat, vertical light streaks, colour bursts):
+  Animation › Cuts on the beat (cut.on off/bar/beat/half/quarter/kick/snare/hat via the shared hitWatcher(), also used by the scanner;
+  cut.camera, cut.roll, cut.shape, cut.colour = how far each jumps). jumpCut() fills JUMP (fov, height, look, side, orbit angle, roll,
+  light size/turn/tilt, hue) and the frame applies it as a hard cut (JUMP.fresh); plainView() / cut.on off = back to the set view.
+  Bar pad Cut (C), reaction 'jumpcut'. The streaks are NOT Threshold's: a shared layer Light trails ('ltrail' in LAYERS, LAYK trail,
+  glitch.template.js trPass / FS_TR / FS_TRO, textures e.trA/trB/trO; tab 'cfx-gl-trail' "Trails"; no chain: gx_tron, drawn after Pixel
+  sort): each frame the old streaks are spread gx_trlen px along gx_trdir (33 jittered taps, gx_trway both/one) and dimmed over
+  gx_trlast s, the picture's bright parts (gx_trthr) laid in, then max'ed over the picture × gx_tramt with gx_trfringe (red/blue apart).
+  Kept by New recipe. Checked on Threshold as stills at 1 fps (software GL): cuts, bursts and streaks show; the feel, a real GPU,
+  Safari, sound hits with real music not checked. Remember `?clean` switches the whole glitch kit off: test layers without it.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear

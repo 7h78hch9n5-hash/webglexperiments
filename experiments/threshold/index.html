@@ -79,6 +79,7 @@
                streak: 0, streakLength: 1, streakDir: 'h', streakColor: 'natural', streakThreshold: 1.5 },
     scan:    { enabled: false, axis: 'z', motion: 'loop', speed: 40, from: 0.05, to: 0.75, edge: 40, hitOn: 'kick', width: 0.35,
                glow: 1, count: 1, gap: 6, fade: 0.75, intensity: 1.5, haze: 0.6, hazeWidth: 14, ground: 1, trail: 12, trailMode: 'behind', trailAll: false, hue: 185, sat: 0.9, useLightColor: false },
+    cut:     { on: 'off', camera: 0.6, shape: 0.6, roll: 0.3, colour: 0.5 },
     session: { paused: false },
   };
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -1296,18 +1297,47 @@
     return false;
   }
 
+  // ---------- Cuts on the beat ----------
+  // A cut throws the camera and the light to a new snapshot at once: another lens, height and side, another size
+  // and angle of the light, sometimes another colour. JUMP is laid over the panel's values; the knobs stay as set.
+  const JUMP0 = { fov: 1, h: 0, lx: 0, cx: 0, roll: 0, ang: 0, w: 1, hh: 1, turn: 0, tilt: 0, hue: null, fresh: false };
+  const JUMP = Object.assign({}, JUMP0);
+  const cutWatch = hitWatcher();
+  function jumpCut() {
+    const Q = P.cut, r = a => (Math.random() * 2 - 1) * a;
+    JUMP.fov = Math.pow(1.7, r(Q.camera)); JUMP.h = r(16 * Q.camera) + 5 * Q.camera; JUMP.lx = r(26 * Q.camera);
+    JUMP.cx = r(34 * Q.camera); JUMP.ang = r(70 * Q.camera); JUMP.roll = r(16 * Q.roll);
+    JUMP.w = Math.pow(2.2, r(Q.shape)); JUMP.hh = Math.pow(2.2, r(Q.shape)); JUMP.turn = r(55 * Q.shape); JUMP.tilt = r(25 * Q.shape);
+    JUMP.hue = Math.random() < Q.colour ? Math.random() * 360 : null;
+    JUMP.fresh = true;
+  }
+  const plainView = () => { Object.assign(JUMP, JUMP0, { fresh: true }); };
+
   // ---------- Scanner ----------
   const SCAN_RANGE = { x: [-340, 340], z: [60, -430], y: [110, -20], r: [0, 520] };
   // Flow: On hits. Every hit (a sound hit, the beat, the bar's Scan line) sends one line off from Start.
-  let scanShots = [], scanHitsWere = null, scanBeatWas = null;
+  // Watches one source of hits: a sound hit of the Sound tab (kick / snare / hat) or a division of the tempo.
+  // Call it once a frame; it answers true on the frames a hit lands.
+  const BEAT_DIV = { bar: 4, beat: 1, half: 0.5, quarter: 0.25 };
+  function hitWatcher() {
+    let were = null, beatWas = null;
+    return src => {
+      if (src === null) { were = null; beatWas = null; return false; }      // not listening: forget, so nothing fires on coming back
+      const hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
+      let hit = !!were && (hs[src] || 0) > (were[src] || 0);
+      were = hs;
+      const div = BEAT_DIV[src], b = div ? Math.floor(panel.beats() / div) : null;
+      if (div && beatWas !== null && b !== beatWas) hit = true;
+      beatWas = b;
+      return hit;
+    };
+  }
+  let scanShots = [];
+  const scanWatch = hitWatcher();
   const fireScan = () => { scanShots.push(0); if (scanShots.length > 16) scanShots.shift(); };
   function scanHits(dt, span) {
-    const S = P.scan, hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
-    if (scanHitsWere && (hs[S.hitOn] || 0) > (scanHitsWere[S.hitOn] || 0)) fireScan();
-    scanHitsWere = hs;
-    const div = S.hitOn === 'bar' ? 4 : S.hitOn === 'beat' ? 1 : 0, b = div ? Math.floor(panel.beats() / div) : null;
-    if (div && scanBeatWas !== null && b !== scanBeatWas) fireScan();
-    scanBeatWas = b;
+    const S = P.scan;
+    if (scanWatch(S.hitOn)) fireScan();
     scanShots = scanShots.map(d => d + dt * S.speed).filter(d => d <= span);
   }
   let scanDist = 0;                               // how far the lines have travelled, in scene units
@@ -1326,7 +1356,7 @@
     const E = Math.min(S.edge, span / 2);
     const edge = d => d < 0 || d > span ? 0 : E <= 0 ? 1 : ss(0, E, d) * ss(0, E, span - d);
     const flow = S.motion === 'flow', hits = S.motion === 'hits';
-    if (hits) scanHits(dt, span); else { scanHitsWere = null; scanBeatWas = null; }
+    if (hits) scanHits(dt, span); else scanWatch(null);
     // Constant flow: lines keep coming one Gap apart for good (16 at once at most: the gap widens to fit)
     const gap = flow ? Math.max(S.gap, span / 16) : S.gap;
     const n = hits ? scanShots.length : flow ? Math.min(16, Math.ceil(span / gap)) : S.count;
@@ -1432,10 +1462,10 @@
     const L = P.light;
 
     // Shape: [width, height, centre x, centre y]
-    const tw = s.w ?? L.width, th = s.h ?? L.height;
+    const tw = s.w ?? L.width * JUMP.w, th = s.h ?? L.height * JUMP.hh;
     const tcy = s.center ? L.bottom + L.height / 2 : L.bottom + th / 2;
     const tcx = L.x + (s.dx ?? 0);
-    const [w, h, cx, cy] = drive(shapeTw, [tw, th, tcx, tcy], t, shouldCut(fromGlitch, s));
+    const [w, h, cx, cy] = drive(shapeTw, [tw, th, tcx, tcy], t, JUMP.fresh || shouldCut(fromGlitch, s));
     let ww = Math.max(w, 0.2), hh = Math.max(h, 0.2);
     const z = -L.dist;
     // Circle, ring and X always stay square. Their size comes from the Size slider; glitch size jumps
@@ -1452,10 +1482,11 @@
     const C = P.color;
     let baseHue = C.hue;
     if (C.animate === 'cycle') baseHue += t * C.speed;
-    const target = hueToRGB(s.hue ?? baseHue, C.sat);
+    const burst = s.hue === undefined && JUMP.hue !== null;       // a cut's colour shows even when the light is set to white
+    const target = hueToRGB(s.hue ?? JUMP.hue ?? baseHue, burst ? Math.max(C.sat, 0.9) : C.sat);
     const smallStep = colorTw.to && Math.abs(target[0] - colorTw.to[0]) + Math.abs(target[1] - colorTw.to[1]) + Math.abs(target[2] - colorTw.to[2]) < 0.06;
     // Small, continuous changes (cycling, dragging) track directly; bigger jumps follow the transition settings
-    const col = drive(colorTw, target, t, smallStep || shouldCut(fromGlitch, s));
+    const col = drive(colorTw, target, t, smallStep || JUMP.fresh || shouldCut(fromGlitch, s));
     U.uLightCol.value.set(Math.max(col[0], 0), Math.max(col[1], 0), Math.max(col[2], 0));
     U.uCore.value = C.wash;
 
@@ -1495,7 +1526,7 @@
       spinGo = (spinGo + lightDt * L.spinSpeed) % 360; turnGo = (turnGo + lightDt * L.turnSpeed) % 360; tiltGo = (tiltGo + lightDt * L.tiltSpeed) % 360;
     }
     const rad = THREE.MathUtils.degToRad;
-    rect.rotation.set(rad(L.tilt + tiltGo), rad(L.turn + turnGo), rad(L.spin + spinGo));
+    rect.rotation.set(rad(L.tilt + tiltGo + JUMP.tilt), rad(L.turn + turnGo + JUMP.turn), rad(L.spin + spinGo));
     U.uRectM.value.setFromMatrix4(rectRot.makeRotationFromEuler(rect.rotation));
     // Depth: the flat panel gives way to the solid
     const deep = L.depth > 0.01, hollow = deep && L.hollow ? Math.max(L.edge, 0.05) : 0;
@@ -1513,6 +1544,7 @@
     }
     compMat.uniforms.uTear.value = (s.tear ?? 0) * P.glitch.tear;
     compMat.uniforms.uSeed.value = Math.floor(t * 30) % 97;
+    JUMP.fresh = false;
   }
 
   // =====================================================================
@@ -1633,6 +1665,11 @@
     'camera.ride': 'How closely the camera follows the valley as it winds, sliding with the floor and looking into the bend ahead. 0 flies dead straight.',
     'camera.steer': 'Slides the camera to the left or right of its path.',
     'scan.hitOn': 'What sends a line off. The sound hits come from the Sound tab; Beat and Bar from the tempo. The Send a line button, and the Send a scan line reaction in Events, always work.',
+    'cut.on': 'Throws the picture to a new snapshot on each of these: a division of the tempo, or a sound hit from the Sound tab. The Cut pad (C) does it by hand at any time.',
+    'cut.camera': 'How far a cut may move the camera: lens, height, side to side and where it looks (in Orbit: round the circle).',
+    'cut.roll': 'How far a cut may lean the camera over to one side.',
+    'cut.shape': 'How far a cut may change the light: its width and height, and the way it is turned.',
+    'cut.colour': 'The chance that a cut gives the light a new colour. The colour shows even when the light is set to white.',
     'light.turnSpeed': 'Keeps it turning. Negative turns the other way, 0 holds it at the Turn angle.',
     'light.dist': 'How far behind the ridges the light stands. Farther means smaller and more fogged in.',
     'light.brightness': 'Overall power of the light, including what it casts on the terrain.',
@@ -1765,10 +1802,10 @@
     hotkey: 'h',
     start: lowPower ? 'closed' : 'open',
     keep: [KEY['surface.quality'], KEY['image.scale'], KEY['session.paused'], KEY['air.volQuality']],
-    shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() } },
+    shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() }, c: { label: 'Cut to a new view', run: () => jumpCut() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
-          { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
-    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['scanline', 'Send a scan line', () => fireScan()]],
+          { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'Cut', run: () => jumpCut(), key: 'C' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
+    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['scanline', 'Send a scan line', () => fireScan()], ['jumpcut', 'Cut to a new view', () => jumpCut()]],
     isPaused: () => P.session.paused,
     presets: [
       { name: 'Monolith', desc: 'The original: a white panel glitching over dark snow.',
@@ -1861,6 +1898,14 @@
         ]},
       ]},
       { id: 'anim', name: 'Animation', groups: [
+        { name: 'Cuts on the beat', rows: [
+          chips('cut.on', 'Cuts on each', [['off', 'Off'], ['bar', 'Bar'], ['beat', 'Beat'], ['half', '\u00bd beat'], ['quarter', '\u00bc beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']]),
+          sl('cut.camera', 'Camera jumps', 0, 1, 0.01, { zero: true }),
+          sl('cut.roll', 'Camera leans', 0, 1, 0.01, { zero: true }),
+          sl('cut.shape', 'Light jumps', 0, 1, 0.01, { zero: true }),
+          sl('cut.colour', 'Colour bursts', 0, 1, 0.01, { zero: true, format: v => Math.round(v * 100) + '%' }),
+          { type: 'buttons', buttons: [{ label: 'Cut now', onClick: () => jumpCut() }, { label: 'Back to the plain view', onClick: () => plainView() }] },
+        ]},
         { name: 'Glitches', open: true, rows: [
           onOff('glitch.enabled', 'Glitching'),
           sl('glitch.rate', 'How often', 0.1, 4, 0.05),
@@ -2081,6 +2126,7 @@
       else if (k === KEY['image.scale']) later(applyScale);
       else if (k === KEY['overlay.meshStep']) later(rebuildOverlay);
       else if ((p && p[0] === 'shape') || k === KEY['camera.mode'] || k === KEY['camera.orbitDist'] || k === KEY['camera.bends']) later(regenTerrain);
+      if (k === KEY['cut.on'] && v === 'off') plainView();
     },
     onPreset() {
       // A preset can move the seed, the mesh density and the resolution all at once
@@ -2180,6 +2226,7 @@
     U.uContourWidth.value = O.contourWidth; U.uContourLit.value = O.contourLit;
     U.uContourScan.value = ['trail', 'both'].includes(O.contourMode) ? O.contourScanStrength : 0;
 
+    if (P.cut.on === 'off') cutWatch(null); else if (cutWatch(P.cut.on) && !P.session.paused) jumpCut();
     travelStep(P.session.paused ? 0 : dt);
     lightDt = dt;
     updateLight(t);
@@ -2189,27 +2236,30 @@
 
     // Camera
     const C = P.camera;
-    if (camera.fov !== C.fov) { camera.fov = C.fov; camera.updateProjectionMatrix(); }
+    const fovNow = Math.min(Math.max(C.fov * JUMP.fov, 12), 85), camH = Math.max(C.height + JUMP.h, 8);
+    if (camera.fov !== fovNow) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
     const bx = Math.sin(t * 0.13) * 0.6 * C.drift, by = Math.sin(t * 0.17 + 1.3) * 0.3 * C.drift;
     tmpLook.set(LOOK_BASE.x, LOOK_BASE.y + (C.height - 30) * 0.35, LOOK_BASE.z);
     if (ORB.on) {
       // Circle the middle of the terrain, in the valley carved for it; angle 0 is the still view's side
       if (!P.session.paused) orbitTurn = (orbitTurn + dt * C.orbitSpeed) % 360;
-      const a = THREE.MathUtils.degToRad(orbitTurn + C.angle), sa = Math.sin(a), ca = Math.cos(a);
+      const a = THREE.MathUtils.degToRad(orbitTurn + C.angle + JUMP.ang), sa = Math.sin(a), ca = Math.cos(a);
       const px = ORB.cx + sa * ORB.R + ca * bx, pz = ORB.cz + ca * ORB.R - sa * bx;
-      camera.position.set(px, C.height + by, pz);
+      camera.position.set(px, camH + by, pz);
       U.uGridO.value.set(px, pz); U.uGridF.value.set(-sa, -ca);
       U.uGridS.value = Math.max(1, (2 * ORB.R + 520) / 640);   // the mesh reaches past the far peaks across the circle
       tmpLook.y += Math.tan(THREE.MathUtils.degToRad(C.tilt)) * ORB.R;
     } else {
       U.uGridS.value = 1;
       // Travel: the camera can ride the valley's bends (it slides to where the floor is and looks into the bend ahead) and be steered sideways
-      const side = TRV.on ? C.ride * (travelRow(CAM_BASE.z - TRV.dist).path - 2) + C.steer : 0;
+      const side = (TRV.on ? C.ride * (travelRow(CAM_BASE.z - TRV.dist).path - 2) + C.steer : 0) + JUMP.cx;
+      tmpLook.x += JUMP.lx;
       if (TRV.on) tmpLook.x += C.ride * (travelRow(-110 - TRV.dist).path - 2) + C.steer * 0.6;
-      camera.position.set(CAM_BASE.x + bx + side, C.height + by, CAM_BASE.z);
+      camera.position.set(CAM_BASE.x + bx + side, camH + by, CAM_BASE.z);
       U.uGridO.value.set(8 + side, 70); U.uGridF.value.set(0, -1);
     }
     camera.lookAt(tmpLook);
+    if (JUMP.roll) camera.rotateZ(THREE.MathUtils.degToRad(JUMP.roll));
     // The sky is a backdrop that stays behind whatever the camera faces
     const gf = U.uGridF.value;
     // ...and behind the farthest land: in Orbit the mesh reaches farther, so the backdrop moves out with it
