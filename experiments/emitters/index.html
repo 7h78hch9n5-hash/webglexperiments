@@ -741,7 +741,7 @@ struct VO {
   @location(1) @interpolate(flat) col: vec4f,
   @location(2) @interpolate(flat) geo: vec4f,     // radius, edge, streak, split
 }
-@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+fn vsMain(vi: u32, ii: u32) -> VO {
   let d = DS[ii];
   let corner = vec2f(f32(vi & 1u), f32((vi >> 1u) & 1u)) * 2.0 - 1.0;
   var o: VO;
@@ -755,6 +755,7 @@ struct VO {
   o.q = q; o.col = d.b; o.geo = vec4f(R, d.a.w, d.c.z, d.c.w);
   return o;
 }
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return vsMain(vi, ii); }
 fn disc(q: vec2f, R: f32, edge: f32) -> f32 { return 1.0 - smoothstep(R * (1.0 - edge), R, length(q)); }
 /* [true depth 2026-12-17] the particle as a camera with a shutter sees it: each sample of the frame draws it as a solid dot at one moment
    of its motion (so a streak is the average of many moments, not a drawn capsule), a hair off-centre (smooth edges), and it writes
@@ -775,6 +776,23 @@ fn disc(q: vec2f, R: f32, edge: f32) -> f32 { return 1.0 - smoothstep(R * (1.0 -
   o.pos = vec4f(d.a.xy + (ctr + q) * 2.0 / U.viewport.xy, select(0.0, clamp(DZ[ii], 0.0, 1.0), ii < arrayLength(&DZ)), 1.0);
   o.q = q; o.col = vec4f(d.b.rgb, min(1.0, d.b.a * (2.0 * R + 1.1 * streak) / (2.0 * R))); o.geo = vec4f(R, d.a.w, r1.y, r2.x);
   return o;
+}
+/* [true depth, one sample] the quick way, without grain: first everything as before (no order), then this pass marks how deep the front
+   of the mass is at each pixel (pushed back by a thin skin, SMP.w), then the particles are drawn again and only those in that skin land,
+   over the rest. So the front is always on top, and soft edges, tiny grains and streaks keep their smooth see-through drawing. */
+@vertex fn vsP(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o = vsMain(vi, ii);
+  let z = o.pos.z; o.pos.z = min(z + (1.0 - z) * (1.0 - z) * SMP.w, 0.99999);
+  o.geo.w = f32(ii % 1024u) / 1024.0;
+  return o;
+}
+@fragment fn fsP(in: VO) -> @location(0) vec4f {
+  var q = in.q; let R = in.geo.x; var edge = in.geo.y; if (edge > 1.5) { edge = 0.35; }
+  if (in.geo.z > 0.05) { q.x -= clamp(q.x, -in.geo.z, in.geo.z); }
+  let a = disc(q, R, edge) * in.col.a;
+  let n = fract(52.9829189 * fract(dot(in.pos.xy, vec2f(0.06711056, 0.00583715))) + in.geo.w);   // the more see-through, the less often it counts as the front
+  if (a <= 0.02 || a < n * 0.9 + 0.05) { discard; }
+  return vec4f(0.0);
 }
 @fragment fn fsT(in: VO) -> @location(0) vec4f {
   let R = in.geo.x; var edge = in.geo.y; if (edge > 1.5) { edge = 0.35; }
@@ -1651,6 +1669,9 @@ async function createEngine(canvas) {
   const truePipe = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsT' },
     fragment: { module: drawMod, entryPoint: 'fsT', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-strip' },
     depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
+  const skinPipe = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsP' },
+    fragment: { module: drawMod, entryPoint: 'fsP', targets: [{ format: HDR, writeMask: 0 }] }, primitive: { topology: 'triangle-strip' },
+    depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
   const SMP_MAX = 64, smpBufs = [], smpBGs = [];
   for (let k = 0; k < SMP_MAX; k++) { const b = device.createBuffer({ label: 'sample', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); smpBufs.push(b);
     smpBGs.push(device.createBindGroup({ layout: smpBGL, entries: [{ binding: 0, resource: { buffer: b } }] })); }
@@ -1935,7 +1956,7 @@ async function createEngine(canvas) {
       p.end();
     }
     const SN = Math.max(1, Math.min(SMP_MAX, o.trueDepth ? Math.round(o.samples || 1) : 1)); smpSeed = (smpSeed + 1) % 4096;
-    for (let k = 0; k < SN; k++) device.queue.writeBuffer(smpBufs[k], 0, new Float32Array([k, SN, o.still ? 0 : smpSeed, 0]));
+    for (let k = 0; k < SN; k++) device.queue.writeBuffer(smpBufs[k], 0, new Float32Array([k, SN, o.still ? 0 : smpSeed, (o.skin == null ? 0.04 : o.skin) / 0.05]));
     for (let sk = 0; sk < SN; sk++) {
       const p = enc.beginRenderPass({ colorAttachments: [{ view: T.scene.view, loadOp: 'clear', storeOp: 'store', clearValue: [o.bg[0], o.bg[1], o.bg[2], 1] }],
         depthStencilAttachment: { view: T.depthV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: sk === 0 ? stamp('draw', true, true) : undefined });
@@ -1947,7 +1968,12 @@ async function createEngine(canvas) {
         p.setPipeline(solidPipe); p.setBindGroup(0, L.solBG);
         for (const [kind, start, cnt] of L.solR) if (cnt > 0) { p.setVertexBuffer(0, solMesh[kind].buf); p.draw(solMesh[kind].n, cnt, 0, start); }
       }
-      if (!DBG.noDraw) for (const x of o.layers) { p.setPipeline(o.trueDepth && x.blend === 'over' ? truePipe : drawPipe[x.blend]); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+      if (!DBG.noDraw) for (const x of o.layers) { p.setPipeline(o.trueDepth && SN > 1 && x.blend === 'over' ? truePipe : drawPipe[x.blend]); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+      if (!DBG.noDraw && o.trueDepth && SN === 1) {      // one sample: mark the front skin, then lay the particles in it over the rest
+        const ov = o.layers.filter((x) => x.blend === 'over');
+        for (const x of ov) { p.setPipeline(skinPipe); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+        for (const x of ov) { p.setPipeline(drawPipe.over); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+      }
       if (o.links && o.links.layer.pipe && o.links.layer.bg) { p.setPipeline(drawPipe[o.links.blend]); p.setBindGroup(0, o.links.layer.drawBG); p.draw(4, o.links.layer.n); }
       if (sprites.n > nb) { p.setPipeline(drawPipe.add); p.setBindGroup(0, sprites.bg); p.draw(4, sprites.n - nb, 0, nb); }
       p.end();
@@ -4153,10 +4179,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   ${on(F.shadow, `{
     let wc = wp - U.shC.xyz; let dl = -dot(wc, L);              // (this emitter's own map, centred on it)
     let suv = vec2f(dot(wc, U.sLightX.xyz) * 0.5 + 0.5, 0.5 - dot(wc, U.sLightY.xyz) * 0.5);
-    var od = opAt(suv, dl);
+    var od = opAt(suv, dl - U.shZ.z);
     if (U.lScat.z > 0.01) {                                   // a soft key light: its shadow edges blur, as from a bigger source
       let r = U.lScat.z * 0.025 * clamp(U.shZ.y * 512.0, 0.35, 1.0);
-      od = (od + opAt(suv + vec2f(r, 0.0), dl) + opAt(suv - vec2f(r, 0.0), dl) + opAt(suv + vec2f(0.0, r), dl) + opAt(suv - vec2f(0.0, r), dl)) / 5.0;
+      let dg = dl - U.shZ.z; od = (od + opAt(suv + vec2f(r, 0.0), dg) + opAt(suv - vec2f(r, 0.0), dg) + opAt(suv + vec2f(0.0, r), dg) + opAt(suv - vec2f(0.0, r), dg)) / 5.0;
     }
     // beyond the map (as the outer layer is) nothing shadows it; the shadow fades out softly towards the map's edges so nothing pops as it crosses
     let edge = min(min(suv.x, 1.0 - suv.x), min(suv.y, 1.0 - suv.y));
@@ -5439,7 +5465,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     U.v3('sLightX', V.mul(lx, 1 / half)); U.v3('sLightY', V.mul(ly, 1 / half));
     U.v4('shC', S.model[12], S.model[13], S.model[14], half);
     const shRw = 1.5 * Math.sqrt(SHQ.S / 256) * 2 * half / SHQ.S;   // a particle's splat in the map: in world units, so its darkness is the same in every emitter's map
-    U.v4('shQ', shRw, SHQ.N, SHQ.taps, globalThis.__IIsolids ? 1 : 0); U.v4('shZ', half * 1.6, 1 / SHQ.S, 0, 0);
+    U.v4('shQ', shRw, SHQ.N, SHQ.taps, globalThis.__IIsolids ? 1 : 0); U.v4('shZ', half * 1.6, 1 / SHQ.S, (+P.shgap || 0) * 1.6 * 0.85 * half / SHQ.N, 0);   // z [light 2026-12-17] how far under the surface a grain's shadow starts (in depth layers)
     let I = P.lightInt, kc = P.keyK > 999 ? kelvinRGB(P.keyK) : hexRGB(P.lightCol);
     if (P.lstrobe !== 'off' && P.lstarget !== 'lights' && !reduceMotion) {
       let ph; if (P.lstrobe === 'tempo') ph = beats / +P.lsevery; else { if (!env.paused) S.strobeT += Math.min(rawDt, 0.25) * P.lsrate; ph = S.strobeT; }
@@ -7500,8 +7526,10 @@ const Net = (() => {
         sl('wrap', 'Wrap round', 0, 1, 0.01, 0.5, pct, 'How far the light wraps round the form into its shadow side.'), sl('formsh', 'Form shading', 0, 1, 0.01, 1, pct, 'How much faces turned from the light go dark, which is what shows the form.'),
         sl('formmass', 'Form from the mass', 0, 1, 0.01, 0, offOr(pct), 'Off: each particle is lit as the side of the shape it belongs to, wherever it has been pushed. Raised: it is lit by where the particles round it really are, so a tongue dragged out of the shape gets its own light side and dark side. Needs Occlusion, Bounce or Cloud shadows above 0.'),
         sl('shadow', 'Shadow', 0, 1, 0.01, 0.85, offOr(pct), 'How much the particles shadow each other, through the depth of the form.'), sl('sheen', 'Sheen', 0, 3, 0.01, 1, offOr(times), 'The silky highlight along each flowing particle’s direction of travel.'),
+        sl('shgap', 'Shadow starts', 0, 2, 0.01, 0, (v) => (v < 0.005 ? 'at once' : f2(v)), 'How far under the surface a particle has to sit before its neighbours shadow it. At once: every grain just under the surface is darkened by a different amount, which reads as salt and pepper. Raised: the lit surface is even, and shadows are still cast across gaps and folds. Too high and thin sheets let light through.'),
         ch('rdepth', 'Depth', 'blend', [['blend', 'Blended'], ['true', 'True']], 'Blended: particles are laid over each other in no particular order (quick; a dark one behind can show through a bright one in front). True: every particle is a solid dot that hides what is behind it, and each frame is the average of several samples, so streaks are real motion blur and edges are smooth.'),
-        ch('rsamp', 'Samples a frame', '4', [['1', '1'], ['2', '2'], ['4', '4'], ['8', '8'], ['16', '16'], ['32', '32']], 'With True depth: how many times the particles are drawn for one frame. More is smoother and slower; few show as fine grain.'),
+        sl('rskin', 'Front skin', 0.005, 0.3, 0.005, 0.04, f2, 'With True depth and 1 sample: how thick the front layer is that gets drawn over everything behind, as a share of the shape\u2019s size. Thin: the cleanest front, but sparse spray can look hard. Thick: softer, nearer to Blended.'),
+        ch('rsamp', 'Samples a frame', '1', [['1', '1'], ['2', '2'], ['4', '4'], ['8', '8'], ['16', '16'], ['32', '32']], 'With True depth. 1: quick and smooth, streaks drawn as before. More: each frame is the average of that many draws of solid grains, so streaks are true motion blur; made for final renders, since few samples show as grain.'),
         ch('shq', 'Shadow quality', 'auto', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], 'How sharp the key light\u2019s shadows are. Each emitter has its own shadow map fitted round it. Low: 512 pixels, 4 depth layers. Medium: 1024, 8 layers. High: 2048, 8 layers, and the solids\u2019 shadow edges filtered more finely. Auto starts at Medium, steps down when the frame rate drops and tries a step up after a calm stretch; the status line shows where it is.'),
         { type: 'color', colors: [{ k: 'lightCol', label: 'Light', value: '#ffffff' }, { k: 'lightCol2', label: 'Strobe B', value: '#ff3b6b' }] },
         sub('Strobe'), ch('lstrobe', 'Strobe', 'off', [['off', 'Off'], ['tempo', 'On the beat'], ['free', 'Random']], 'Flashes the main light. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy. It stays off if your system is set to reduce motion.'),
@@ -7885,8 +7913,8 @@ const Net = (() => {
       { name: "Silk", desc: "Fine grey dust on a sphere, dragged about by a force that darts through it. What the force lets go of slows and comes to rest where it is; the mass is lit and shadowed by its own shape. Tuned from measurements of a reference film, not yet by eye.",
         values: {"lmode": "pinned", "shape": 0, "home": 0.12, "bounce": 0.1, "hvary": 0.5, "maxd": 1.5,   // hardly any pull home: a knocked particle glides to a stop, and drifts back over ten seconds or more
           "fn1type": "wake", "fn1plane": "ball", "fn1size": 1.4, "fn1str": 2, "fn1fall": "smooth", "fn1where": "any", "fn1move": "dart", "fn1dart": "random", "fn1speed": 1.5, "fn1range": 0.9, "fn1etime": 0.3, "fn1ease": "out", "fn1glide": 0.25,   // the drag: the page's own Wake force, darting
-          "weight": 0.6, "sizemix": 0.6, "formsh": 0, "formmass": 0, "rdepth": "true", "rsamp": "4", "keysoft": 1, "popac": 1, "pedge": 0.1, "expo": 0.8, "shadow": 1, "shq": "high", "lgao": 1.2, "lgbounce": 0.5,   // lit by the mass as it is now, not by the sphere it started on
-          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 0.8, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"} },
+          "weight": 0.6, "sizemix": 0.6, "formsh": 0, "formmass": 0, "rdepth": "true", "rsamp": "1", "keysoft": 1, "popac": 1, "pedge": 0.1, "expo": 0.8, "shadow": 1, "shgap": 0.7, "shq": "high", "lgao": 1.2, "lgbounce": 0.5,   // lit by the mass as it is now, not by the sphere it started on
+          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 1, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"} },
       { name: "Sphere · Still", desc: "A plain sphere, every particle held in its place.",
         values: {"lmode": "pinned", "shape": 0} },
       { name: "Sphere · Lines", desc: "A plain sphere drawn as lines running over it.",
@@ -8141,7 +8169,7 @@ const Net = (() => {
       [K('lspace light elev lightInt ambient wrap formsh shadow sheen glass lstrobe lsevery lsrate lsduty lsdepth lsalt'), () => (P.lines > 0.999 && P.pin < 0.001 && P.lnlit < 0.001 ? 'Every particle is on a line, and lines glow by themselves: raise Lit by the scene (Lines look) to put them under the key light.' : null)],
       [K('fdetail'), () => (+P.fstyle === 1 || +P.fstyle === 4 ? null : 'Only the Bands and Cells flow styles use this.')],
       [K('streakmax'), off('streak', 'Streaks')],
-      [K('rsamp'), () => (P.rdepth === 'true' ? null : 'Only with Depth set to True.')],
+      [K('rsamp rskin'), () => (P.rdepth === 'true' ? null : 'Only with Depth set to True.')], [K('rskin'), () => (+P.rsamp > 1 ? 'Only with 1 sample a frame.' : null)],
       [K('fpitch'), () => (+P.fstyle === 2 ? null : 'Only the Spiral flow style uses this.')],
       [K('fwander'), () => (+P.fstyle === 3 ? null : 'Only the Sources flow style uses this.')],
       [K('f3size'), off('f3roll', 'Rolling')], [K('f3roll f3shear f3size'), () => (P.lmode === 'flowing' || P.omode === 'flowing' || P.incoat === 'flowing' ? null : 'Only flowing particles have a coat to move through.')], [K('ftevery ftamt'), () => (P.ftmode !== 'off' ? null : 'Tempo is off: pick Reverse, Surge, Freeze or Jump first.')], [K('ftjtravel ftjtime ftjease ftjseed ftjvary ftjrest ftjsteps'), () => (P.ftmode === 'jump' ? null : 'Only the Jump tempo uses this.')], [K('ftamt'), () => (P.ftmode !== 'jump' ? null : 'Jump uses Travel instead.')],
@@ -8686,7 +8714,7 @@ const Net = (() => {
     const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
     engine.render({
       shadowSize: (globalThis.__IIsh || { S: 1024 }).S, solidShadows: !!globalThis.__IIsolids && !!out.shadow,
-      trueDepth: P.rdepth === 'true', samples: +P.rsamp || 1,
+      trueDepth: P.rdepth === 'true', samples: +P.rsamp || 1, skin: (+P.rskin || 0) * (+P.size || 1),
       layers: drawn, nodes, bg, fb, fb2, shafts: out.shafts || null, links: net.on ? { layer: linkLayer, blend: net.blend, near: net.near } : null,
       film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
       bloom: P.bloom > 0.001 ? { thresh: P.bthresh, clamp: 64, spread: 0.55 + P.bradius * 0.9 } : null,

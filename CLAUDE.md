@@ -637,6 +637,14 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   2M x 4 samples about 35-60 fps at 1936x1536. Still wrong: close up, lit areas are salt-and-pepper (grains just under the surface are
   shadowed by their neighbours, each by a different amount), highlights clip, 8 shadow layers. Next: a bias / filtered depth for the
   surface, more shadow layers fitted to the mass (GPU bounds), light inside the mass, film response.
+  Later the same day: the salt-and-pepper was mostly NOT shadow noise but (a) 4-level see-through at 4 samples and (b) real gaps between
+  grains. So True depth at 1 sample (the default now) is a different, grain-free path: everything drawn as before, then `skinPipe`
+  (vsP/fsP: depth only, pushed back by Light › Front skin `rskin` x size, via SMP.w = skin / near 0.05; z + (1-z)^2 k) marks the front,
+  then the over-blended particles are drawn again and only those in that skin land. Streaks stay the drawn capsules. Samples > 1 keeps
+  the averaged solid-dot path (final renders). Light › Shadow starts (`shgap`, in depth layers, uniform shZ.z): the shadow lookup is
+  taken that much nearer the light, so grains just under the surface are not darkened by their neighbours. Silk: 1 sample, shgap 0.7,
+  Size 1. Seen on the Studio: a smooth solid body, soft cast shadow, streaked spray; 2M at about 36 fps (1936x1536; not profiled).
+  A preset's count is capped one step over the device default, so Silk loads with 1M there; 2M was set by hand for the stills.
   How to see a change without publishing: in the pane, open `…/experiments/emitters/thumb.jpg` on the preview site (same origin, no CSP),
   fetch the deployed index.html, splice the changed lines in (scripts in /tmp are gone; diff by line), put it in an iframe from a Blob with
   a <base href>, drive `Confluence.render.panel` in the iframe; screenshots of a moving WebGPU canvas tear, so copy a frame with
