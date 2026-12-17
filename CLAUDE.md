@@ -617,6 +617,14 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   darkened by the facing of the SPHERE it started on, whatever the mass has become), Shadow 1, Shadow quality High, so the opacity map (the
   mass's real self-shadow) does the modelling. If that is still not enough, the next step is a shading normal from the mass's own density
   (the light grid's crowding), an engine change. The shadow map only reaches 1.78 x the shape's size: what is dragged further is unshadowed.
+  Third pass 2026-12-17 (owner: untouched particles "come at a rest versus being pulled home", and the shadow "still seems fake"):
+  Silk is now Mode Pinned with Pull home 0.12, Bounce 0.1, Max distance 1.5: a knocked particle glides to a stop (damping ~1.6/s) and only
+  drifts home over ten seconds or more (a flowing particle is always sprung back to the surface and carried by the flow). So Silk no longer
+  uses Flow change or the speed LFO; those controls stay. Engine: Light › Form from the mass (`formmass`, default 0, uniform vPop2.w, shade
+  under F.lgrid): the shading normal turns toward minus the gradient of the light grid's crowding (6 taps, 1.5 cells apart), weighted by
+  how steep it is against the crowding there; Silk has it at 1 with Form shading 0.9, Occlusion 1.2, Bounce 0.5. Needs the light grid on
+  (Occlusion, Bounce or Cloud shadows above 0). The grid is 48 cells over 3.1 x the shape's size, so it models folds down to about a 15th of
+  the shape, not single strands. The shade shader compiles in the sandbox (checked that a deliberate error there is caught); look not seen.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

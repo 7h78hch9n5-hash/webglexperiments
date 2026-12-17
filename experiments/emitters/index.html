@@ -318,7 +318,7 @@ const UNI = defineBlock([
   ['vSwarm3', 'vec4'],       // x at the wall (0 turn smoothly, 1 bounce), y how hard it turns away
   ['vPop', 'vec4'],          // second kind: x share, y relation (0 ignore, 1 avoid, 2 hunted by the first, 3 mix), z speed, w size
   ['vPopCol', 'vec4'],
-  ['vPop2', 'vec4'],         // [second kind light 2026-12-15] x glow (it shines in its own colour), y the light it casts on the rest, z the longest streak in px       // rgb, w strength of the relation
+  ['vPop2', 'vec4'],         // [second kind light 2026-12-15] x glow (it shines in its own colour), y the light it casts on the rest, z the longest streak in px, w form from the mass       // rgb, w strength of the relation
   ['vHeat', 'vec4'],         // x warmth from lights, y cooling, z buoyancy, w glow
   ['vHeat2', 'vec4'],        // x warmth from pulses, y tint
   ['vHotCol', 'vec4'],
@@ -4110,6 +4110,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     ${on(F.sdepth, `if (U.shQ.w > 0.5) { lit *= mix(1.0, solidVis(wp, suv, vec2f(f32(i % 4096u), f32(i / 4096u))), U.sLook.y); }   // the solids' real shadows`)}
     lit = mix(1.0, lit, U.eMask.w);                             // (an emitter can be set not to take the shadow map's shadows)
   }`)}
+  ${on(F.lgrid, `if (U.vPop2.w > 0.001) {                    // [silk 2026-12-17] form from the mass: the particle faces the way the crowd round it thins out
+    let h = U.lgBox.x * 2.0 / ${LG}.0 * 1.5; let c0 = lgAt(p).w;   // (the light grid's crowding, a cell and a half to each side), whatever shape it started on
+    let g = vec3f(lgAt(p + vec3f(h, 0.0, 0.0)).w - lgAt(p - vec3f(h, 0.0, 0.0)).w, lgAt(p + vec3f(0.0, h, 0.0)).w - lgAt(p - vec3f(0.0, h, 0.0)).w, lgAt(p + vec3f(0.0, 0.0, h)).w - lgAt(p - vec3f(0.0, 0.0, h)).w);
+    let gl = length(g);
+    if (gl > 1e-6) { N = normalize(mix(N, normalize(m3 * (-g / gl)), U.vPop2.w * smoothstep(0.08, 0.5, gl / (c0 + 0.15)))); }   // (deep inside, where it is as crowded all round, it keeps its own)
+  }`)}
   var facing = clamp((dot(N, L) + U.sLook.x) / (1.0 + U.sLook.x), 0.0, 1.0);
   facing *= facing;
   let TL = dot(T, L);
@@ -5242,7 +5248,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     U.v4('vSmoke', P.smkspeed, P.smkfollow, P.smkeven, P.smklift); U.v4('vSmoke2', P.smkscale, P.smkturb, P.smkwisp, S.volT);
     U.v4('vSwarm', P.fkspeed, P.fkalign, P.fkgather, P.fkwander); U.v4('vSwarm2', 0.3, P.fkvary, 0.3 + 9.7 * P.fkagile * P.fkagile); U.v4('vSwarm3', P.fkwall === 'bounce' ? 1 : 0, P.fkwallk ?? 1, 0, 0);
     U.v4('vAct', P.inmode === 'swarm' ? 1 : 0, (P.popact === 'same' ? P.inmode : P.popact) === 'swarm' ? 1 : 0, 0, 0);
-    U.v4('vPop', P.popb, { ignore: 0, avoid: 1, hunt: 2, mix: 3 }[P.poprel] || 0, P.popspeed, P.popb > 0.001 ? P.popsize : 1); U.v3('vPopCol', hexRGB(P.popCol), P.poprelk); U.v4('vPop2', P.popb > 0.001 ? +P.popglow || 0 : 0, +P.popcast || 0, P.streakmax == null ? 26 : +P.streakmax, 0);
+    U.v4('vPop', P.popb, { ignore: 0, avoid: 1, hunt: 2, mix: 3 }[P.poprel] || 0, P.popspeed, P.popb > 0.001 ? P.popsize : 1); U.v3('vPopCol', hexRGB(P.popCol), P.poprelk); U.v4('vPop2', P.popb > 0.001 ? +P.popglow || 0 : 0, +P.popcast || 0, P.streakmax == null ? 26 : +P.streakmax, +P.formmass || 0);
     U.v4('vHeat', P.heat, P.heatcool, P.heatlift, P.heatglow); U.v4('vHeat2', P.heatpulse, P.heattint); U.v3('vHotCol', hexRGB(P.embHot));
     U.v3('vFast', [1, 1, 1], 0); U.v4('vFastP', Math.max(0.02, P.fastat * R));
     U.v3('vShake', S.shakeDir, P.glowthru);
@@ -7437,6 +7443,7 @@ const Net = (() => {
         sl('kldist', 'Distance', 0.5, 15, 0.01, 4, times, 'How far the spotlight stands from the centre, in shape sizes.'), sl('klcone', 'Cone', 3, 90, 0.1, 30, deg, 'How wide its beam is.'), sl('kledge', 'Edge softness', 0, 1, 0.01, 0.4, pct, 'From a hard-edged pool of light to a soft fade.'), sl('klfall', 'Falloff', 0, 3, 0.01, 1, offOr(f2), 'How fast it dims with distance: 1 as a real light (near parts brighter, far parts darker), 0 none.'),
         sl('lightInt', 'Intensity', 0, 3, 0.01, 1, offOr(times)), sl('keyK', 'Temperature', 999, 12000, 50, 999, (v) => (v < 1000 ? 'off' : Math.round(v) + ' K'), 'Colours the key light as a real source would be: 1900 K a candle, 3200 K a tungsten lamp, 5600 K daylight, 9000 K a blue sky. Off uses the colour below.'), sl('keysoft', 'Source size', 0, 1, 0.01, 0, offOr(pct), 'A bigger light: softer shadow edges and a broader sheen.'), sl('ambient', 'Ambient', 0, 1, 0.005, 0.05, offOr((v) => v.toFixed(3)), 'Fill on the shadow side. 0 lets it fall to black.'),
         sl('wrap', 'Wrap round', 0, 1, 0.01, 0.5, pct, 'How far the light wraps round the form into its shadow side.'), sl('formsh', 'Form shading', 0, 1, 0.01, 1, pct, 'How much faces turned from the light go dark, which is what shows the form.'),
+        sl('formmass', 'Form from the mass', 0, 1, 0.01, 0, offOr(pct), 'Off: each particle is lit as the side of the shape it belongs to, wherever it has been pushed. Raised: it is lit by where the particles round it really are, so a tongue dragged out of the shape gets its own light side and dark side. Needs Occlusion, Bounce or Cloud shadows above 0.'),
         sl('shadow', 'Shadow', 0, 1, 0.01, 0.85, offOr(pct), 'How much the particles shadow each other, through the depth of the form.'), sl('sheen', 'Sheen', 0, 3, 0.01, 1, offOr(times), 'The silky highlight along each flowing particle’s direction of travel.'),
         ch('shq', 'Shadow quality', 'auto', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], 'How sharp the key light\u2019s shadows are. Each emitter has its own shadow map fitted round it. Low: 512 pixels, 4 depth layers. Medium: 1024, 8 layers. High: 2048, 8 layers, and the solids\u2019 shadow edges filtered more finely. Auto starts at Medium, steps down when the frame rate drops and tries a step up after a calm stretch; the status line shows where it is.'),
         { type: 'color', colors: [{ k: 'lightCol', label: 'Light', value: '#ffffff' }, { k: 'lightCol2', label: 'Strobe B', value: '#ff3b6b' }] },
@@ -7818,12 +7825,11 @@ const Net = (() => {
       /* [base 2026-12-15] plain starting points: one shape, one Mode, the rest at its default */
       { name: "Sphere · Flowing", desc: "Start here: a plain sphere of particles flowing over its surface. Everything else at its default.",
         values: {"lmode": "flowing", "shape": 0} },
-      { name: "Silk", desc: "A deep coat of fine grey dust dragged about by a force that darts through it, lagging and trailing behind, streaked like a long camera shutter and shadowed by its own mass. Tuned from measurements of a reference film, not yet by eye.",
-        values: {"lmode": "flowing", "shape": 0, "speed": 2, "turb": 0.3, "scale": 0.7, "momentum": 0.25, "fchange": 6, "cling": 0.35, "depth": 0.45, "f3roll": 0.4, "f3shear": 0.5,
-          "fn1type": "wake", "fn1plane": "ball", "fn1size": 1.4, "fn1str": 2, "fn1fall": "smooth", "fn1where": "any", "fn1move": "dart", "fn1dart": "random", "fn1speed": 1.5, "fn1range": 0.9, "fn1etime": 0.3, "fn1ease": "out", "fn1glide": 0.25,   // the drag: the kit page's own Wake force, darting
-          "weight": 0.6, "sizemix": 0.6, "formsh": 0.15, "shadow": 1, "shq": "high",   // lit by the mass's own shadow, not by the sphere it started on
-          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 1.4, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"},
-        lfos: {"speed": {"on": true, "shape": "sh", "sync": false, "hz": 1.8, "depth": 0.075, "pol": "bi", "glide": 0.25}} },   // gusts: the kit's own LFO on Flow speed (a new aim every 0.55 s)
+      { name: "Silk", desc: "Fine grey dust on a sphere, dragged about by a force that darts through it. What the force lets go of slows and comes to rest where it is; the mass is lit and shadowed by its own shape. Tuned from measurements of a reference film, not yet by eye.",
+        values: {"lmode": "pinned", "shape": 0, "home": 0.12, "bounce": 0.1, "hvary": 0.5, "maxd": 1.5,   // hardly any pull home: a knocked particle glides to a stop, and drifts back over ten seconds or more
+          "fn1type": "wake", "fn1plane": "ball", "fn1size": 1.4, "fn1str": 2, "fn1fall": "smooth", "fn1where": "any", "fn1move": "dart", "fn1dart": "random", "fn1speed": 1.5, "fn1range": 0.9, "fn1etime": 0.3, "fn1ease": "out", "fn1glide": 0.25,   // the drag: the page's own Wake force, darting
+          "weight": 0.6, "sizemix": 0.6, "formsh": 0.9, "formmass": 1, "shadow": 1, "shq": "high", "lgao": 1.2, "lgbounce": 0.5,   // lit by the mass as it is now, not by the sphere it started on
+          "streak": 0.3, "streakmax": 100, "rgbsplit": 0, "psize": 1.4, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"} },
       { name: "Sphere · Still", desc: "A plain sphere, every particle held in its place.",
         values: {"lmode": "pinned", "shape": 0} },
       { name: "Sphere · Lines", desc: "A plain sphere drawn as lines running over it.",
