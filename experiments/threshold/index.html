@@ -52,7 +52,7 @@
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DEFAULTS = {
     light:   { size: 44, shape: 'rect', ringWidth: 0.18, xWidth: 0.14, lineCount: 9, lineWidth: 0.12, side: 'front', width: 66, height: 33, x: 30, bottom: 16.5, dist: 170, brightness: 1, halo: 1, haloSize: 1,
-               spin: 0, spinSpeed: 0, turn: 0, turnSpeed: 0 },
+               spin: 0, spinSpeed: 0, turn: 0, turnSpeed: 0, tilt: 0, tiltSpeed: 0, depth: 0 },
     glitch:  { enabled: true, rate: 1, tear: 1, hum: 1, keepShape: 0.35,
                wFlicker: 0.24, wBlackout: 0.16, wJump: 0.26, wStutter: 0.16, wScan: 0.10, wBrown: 0.08 },
     shading: { direct: 4.4, fill: 0.22, spec: 0.8, sparkle: 1, shadow: 1, ambient: 1, cavity: 1 },
@@ -60,7 +60,7 @@
     shape:   { seed: 921, massif: 1, peak: 1, crests: 1, far: 1, foreground: 1 },
     air:     { fog: 0.0028, scatter: 1, haze: 0.12, sky: 1,
                vol: 0.4, volHeight: 40, shafts: 1, forward: 0.55, patchy: 0.5, volDrift: 1, volQuality: lowPower ? 'low' : 'medium' },
-    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0, tilt: 0 },
+    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0, tilt: 0, travelSpeed: 25 },
     image:   { exposure: 1.35, contrast: 1.12, bloom: 1, threshold: 1, vignette: 0.85, grain: 1, grainSize: 1.5,
                grainMoves: true, scale: Math.min(window.devicePixelRatio || 1, 1.5), saturation: 1,
                dof: 0, focusOn: 'light', focus: 220, bokeh: 1 },
@@ -75,7 +75,7 @@
                hue: 185, sat: 0.9, useLightColor: false },
     lens:    { motionSplit: 0, splitSensitivity: 1, splitLinger: 0.6, splitMode: 'horizontal', splitTarget: 'glow', splitGlitch: 4,
                streak: 0, streakLength: 1, streakDir: 'h', streakColor: 'natural', streakThreshold: 1.5 },
-    scan:    { enabled: false, axis: 'z', motion: 'loop', speed: 40, from: 0.05, to: 0.75, width: 0.35,
+    scan:    { enabled: false, axis: 'z', motion: 'loop', speed: 40, from: 0.05, to: 0.75, edge: 40, width: 0.35,
                glow: 1, count: 1, gap: 6, fade: 0.75, intensity: 1.5, haze: 0.6, hazeWidth: 14, ground: 1, trail: 12, trailMode: 'behind', trailAll: false, hue: 185, sat: 0.9, useLightColor: false },
     session: { paused: false },
   };
@@ -132,15 +132,34 @@
   // Orbit mode lays the land out in rings round the middle the camera circles: the inner relief, a clear valley
   // the camera travels in (so it keeps one height), and the far peaks outside it. ORB is what the baked terrain has.
   const ORB = { on: false, R: 220, cx: 8, cz: -150 };
+  // Travel mode: the camera and the light stay where they are and an endless land streams toward the camera.
+  // dist = how far it has come; row = the farthest row of land the height texture holds right now.
+  const TRV = { on: false, dist: 0, row: 0 };
+  const pmod = (x, m) => ((x % m) + m) % m;
   function layoutTerrain() {
-    ORB.on = P.camera.mode === 'orbit'; ORB.R = P.camera.orbitDist;
+    ORB.on = P.camera.mode === 'orbit'; ORB.R = P.camera.orbitDist; TRV.on = P.camera.mode === 'travel';
     if (ORB.on) {
       const side = 2 * (ORB.R + 330), seg = Math.min(1023, Math.round(side / 1.56));
       T.w = T.d = side; T.segX = T.segZ = seg; T.x0 = ORB.cx - side / 2; T.z0 = ORB.cz - side / 2;
     } else { T.w = 1500; T.d = 660; T.segX = 959; T.segZ = 421; T.x0 = -750; T.z0 = -560; }
   }
   const ss = (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+  // The endless land of Travel: a valley that wanders a little, walls rising on both sides, now and then a low
+  // ridge across it. zw is a place in that land (the picture's z, less the distance travelled).
+  function travelH(x, zw, row) {
+    const S = P.shape;
+    const off = Math.abs(x - row.path), side = ss(34, 230, off);
+    const crest = ridged(x * 0.011, zw * 0.011, 5);
+    let h = -10 + side * (16 + 46 * (0.5 + fbm(x * 0.006, zw * 0.006, 4))) * S.massif;
+    h += side * 60 * S.peak * Math.pow(Math.max(fbm(x * 0.004 + 9.3, zw * 0.004, 3), 0), 2);
+    h += row.cross * (0.6 + 0.4 * side) * (1 + 0.8 * fbm(x * 0.01, zw * 0.01 + 31.7, 3)) * S.far;
+    h += (1 - side) * 5 * fbm(x * 0.012, zw * 0.012 + 7.7, 3) * S.foreground;
+    return h + crest * (5 + 11 * side) * S.crests;
+  }
+  // What a whole row across the land shares: where the valley floor is, and how high a ridge crosses there
+  const travelRow = zw => ({ path: 2 + 46 * fbm(zw * 0.0035, 4.2, 2), cross: 16 * ss(0.12, 0.42, fbm(zw * 0.0045, 1.7, 2)) });
   function heightAt(x, z) {
+    if (TRV.on) { const zw = z - TRV.dist; return travelH(x, zw, travelRow(zw)); }
     const S = P.shape;
     let h = -10;
     // A long slope rising toward the light, higher on the left, falling away behind it
@@ -205,9 +224,49 @@
     heightTex.magFilter = heightTex.minFilter = THREE.NearestFilter;
   }
 
+  // Travel: the texture is a belt. Row r of the endless land sits in slot r mod (rows held), so as the land
+  // comes on only the rows that newly enter are made, each over the one that just left.
+  const TRV_LO = -40, TRV_HI = 140;
+  function bakeRow(r) {
+    const slot = pmod(r, hd) * hw, zw = T.z0 + r * (T.d / T.segZ), row = travelRow(zw), packed = !useFloatTex;
+    for (let u = 0; u < hw; u++) {
+      const y = hData[slot + u] = travelH(T.x0 + (u / T.segX) * T.w, zw, row);
+      if (texBuf !== hData) texBuf[(slot + u) * 4] = packed ? Math.round(Math.min(Math.max((y - TRV_LO) / (TRV_HI - TRV_LO), 0), 1) * 255) : y;
+    }
+  }
+  const DET_OFF = Array.from({ length: 12 }, () => new THREE.Vector2()), TRV_OFF = [0, 0, 0, 0, 0, 0];
+  function travelStep(dt) {
+    const dz = T.d / T.segZ;
+    if (TRV.on) {
+      TRV.dist += dt * P.camera.travelSpeed;
+      const row = Math.floor(-TRV.dist / dz);
+      if (row !== TRV.row) {
+        for (let r = row; r < row + hd; r++) if (r < TRV.row || r >= TRV.row + hd) bakeRow(r);
+        TRV.row = row; heightTex.needsUpdate = true; terrainVer++;
+      }
+    }
+    const D = TRV.on ? TRV.dist : 0;
+    U.uScroll.value.set(TRV.on ? pmod(-D / dz, hd) : 0, TRV.on ? 1 : 0);
+    // The shader's fine relief and surface patterns slide with the land. Their noise repeats every 10000 cells,
+    // so each shift is kept inside that (worked out here, where numbers stay exact however far the land has come).
+    let ox = 0, oy = -0.03 * D;
+    for (let i = 0; i < 12; i++) { DET_OFF[i].set(pmod(ox, 1e4), pmod(oy, 1e4)); const nx = 1.6 * ox - 1.2 * oy; oy = 1.2 * ox + 1.6 * oy; ox = nx; }
+    [0.045, 0.17, 0.09, 6, 0.05].forEach((f, i) => { TRV_OFF[i] = pmod(-D * f, 1e4); });
+    TRV_OFF[5] = pmod(-D * 0.57 / Math.hypot(0.82, 0.57) * 1.9, 2 * Math.PI);
+  }
+
   function bakeHeights() {
     layoutTerrain(); allocHeights();
+
     reseed(P.shape.seed);
+    if (TRV.on) {
+      TRV.row = Math.floor(-TRV.dist / (T.d / T.segZ));
+      for (let r = TRV.row; r < TRV.row + hd; r++) bakeRow(r);
+      hRange.set(TRV_LO, TRV_HI);
+      heightTex.needsUpdate = true; terrainVer++;
+      if (terrainReady) pushTerrain();
+      return;
+    }
     let lo = Infinity, hi = -Infinity;
     for (let v = 0; v < hd; v++) {
       const z = T.z0 + (v / T.segZ) * T.d;
@@ -268,7 +327,7 @@
     uHeight: { value: heightTex }, uHRange: { value: hRange }, uGrid: { value: new THREE.Vector2(hw, hd) },
     uPacked: { value: useFloatTex ? 0 : 1 }, uTerr: { value: new THREE.Vector4(T.x0, T.z0, T.w, T.d) },
     uCarve: { value: new THREE.Vector4(8, -150, 220, 0) }, uGridS: { value: 1 },
-    uSeedOff: { value: new THREE.Vector2() },
+    uSeedOff: { value: new THREE.Vector2() }, uScroll: { value: new THREE.Vector2() }, uDetOff: { value: DET_OFF }, uTrv: { value: TRV_OFF },
     uDetail: { value: 15 }, uRough: { value: 0.56 }, uErosion: { value: 1 }, uRipple: { value: 1 },
     uDirect: { value: 4.4 }, uFill: { value: 0.22 }, uSpec: { value: 0.8 }, uSparkle: { value: 1 },
     uShadowK: { value: 1 }, uAmbient: { value: 1 }, uCavity: { value: 1 },
@@ -278,10 +337,11 @@
     uWireLines: { value: 0 }, uWireDots: { value: 0 }, uWireOpacity: { value: 0.8 }, uDotSize: { value: 3 },
     uMeshStep: { value: 16 }, uLineWidth: { value: 1 }, uMeshCol: { value: new THREE.Vector3(1, 1, 1) },
     uContour: { value: 0 }, uContourStep: { value: 2.5 }, uContourWidth: { value: 1 }, uContourLit: { value: 0.6 }, uContourScan: { value: 0 },
-    uScanCount: { value: 1 }, uScanGap: { value: 6 }, uScanFade: { value: 0.75 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailAll: { value: 0 },
-    uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanPos: { value: 0 }, uScanDir: { value: -1 }, uScanWidth: { value: 0.35 },
+    uScanCount: { value: 1 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailN: { value: 1 },
+    uScanL: { value: Array.from({ length: 16 }, () => new THREE.Vector3()) },   // each line: where it is, how bright, which way it travels
+    uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanWidth: { value: 0.35 },
     uScanTrail: { value: 12 }, uScanCol: { value: new THREE.Vector3(1, 1, 1) },
-    uRectM: { value: new THREE.Matrix3() }, uBeamCast: { value: 1 }, uBeamReach: { value: 1 },
+    uRectM: { value: new THREE.Matrix3() }, uRectD: { value: 0 }, uRectK: { value: 0 }, uProjM: { value: camera.projectionMatrix }, uBeamCast: { value: 1 }, uBeamReach: { value: 1 },
     uScanHaze: { value: 0 }, uScanHazeW: { value: 14 }, uScanGround: { value: 1 },
     uVol: { value: 0 }, uVolH: { value: 40 }, uShafts: { value: 1 }, uVolG: { value: 0.55 }, uPatchy: { value: 0.5 },
     uVolT: { value: 0 }, uVolSteps: { value: 18 }, uVolJ: { value: 0 },
@@ -297,12 +357,19 @@
     // The mesh is a fan laid out in front of the camera; it is turned to wherever the camera looks
     uniform vec2 uGridO, uGridF; uniform float uGridS; uniform vec4 uCarve;
     vec2 gridXZ(vec3 q){ return uGridO + (uGridF * (70.0 - q.z) + vec2(-uGridF.y, uGridF.x) * (q.x - 8.0)) * uGridS; }
+    // Travel mode: the height texture is a belt of rows that the land scrolls through (x: rows scrolled, y: 1 when on),
+    // and the fine relief and the surface patterns slide along with it (uDetOff per octave, uTrv per pattern)
+    uniform vec2 uScroll; uniform vec2 uDetOff[12]; uniform float uTrv[6];
+    vec2 heightCell(vec2 xz){
+      vec2 g = clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0) * (uGrid - 1.0);
+      g.y = min(g.y, uGrid.y - 1.0 - uScroll.y) + uScroll.x;
+      return g;
+    }
+    float heightTexel(vec2 cell){ return texture2D(uHeight, (vec2(cell.x, mod(cell.y, uGrid.y)) + 0.5) / uGrid).r; }
     float baseH(vec2 xz){
-      vec2 uv = clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0);
-      vec2 g = uv * (uGrid - 1.0); vec2 f = fract(g); vec2 i0 = floor(g);
-      vec2 b = (i0 + 0.5) / uGrid; vec2 e = 1.0 / uGrid;
-      float h00 = texture2D(uHeight, b).r, h10 = texture2D(uHeight, b + vec2(e.x, 0.0)).r;
-      float h01 = texture2D(uHeight, b + vec2(0.0, e.y)).r, h11 = texture2D(uHeight, b + e).r;
+      vec2 g = heightCell(xz); vec2 f = fract(g); vec2 i0 = floor(g);
+      float h00 = heightTexel(i0), h10 = heightTexel(i0 + vec2(1.0, 0.0));
+      float h01 = heightTexel(i0 + vec2(0.0, 1.0)), h11 = heightTexel(i0 + vec2(1.0, 1.0));
       float h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
       return uPacked > 0.5 ? mix(uHRange.x, uHRange.y, h) : h;
     }
@@ -322,7 +389,7 @@
       float a = 0.0, b = 0.5, f = 0.03; vec2 d = vec2(0.0);
       for (int i = 0; i < 12; i++){
         if (i >= oct) break;
-        vec3 n = noised(x);
+        vec3 n = noised(x + uDetOff[i]);
         d += n.yz;
         if (f * fp >= 0.5) break;                       // finer than a pixel: this octave and all after it add nothing
         float w = 1.0 - smoothstep(0.2, 0.5, f * fp);
@@ -405,8 +472,9 @@
   // near the light; ridges between a sample and the light shadow it, which makes the shafts.
   const HAZE_GLSL = /* glsl */`
     uniform float uVol, uVolH, uShafts, uVolG, uPatchy, uVolT, uVolSteps, uVolJ;
+    uniform float uRectD, uRectK;                   // the light's half depth, and how far it is a solid (0 flat .. 1)
     float baseHN(vec2 xz){
-      float h = texture2D(uHeight, clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0)).r;
+      float h = heightTexel(floor(heightCell(xz) + 0.5));
       return uPacked > 0.5 ? mix(uHRange.x, uHRange.y, h) : h;
     }
     // rgb: light scattered toward the eye (before the light's colour and strength), a: how much of what lies behind gets through
@@ -436,9 +504,9 @@
         T *= exp(-dens * (t - tPrev)); tPrev = t;
         if (dens < sigma * 0.004) continue;              // above the mist: nothing to light
         vec3 ql = (s - uRectC) * uRectM;
-        vec3 lp = uRectC + uRectM * vec3(clamp(ql.xy, -uRectH, uRectH), 0.0);
+        vec3 lp = uRectC + uRectM * clamp(ql, -vec3(uRectH, uRectD), vec3(uRectH, uRectD));
         vec3 Lv = lp - s; float d = max(length(Lv), 0.5); vec3 Ld = Lv / d;
-        float emit = uSide == 0.0 ? 1.0 : clamp(-dot(Ld, uRectM[2]) * uSide * 1.1 + 0.05, 0.0, 1.0);
+        float emit = uSide == 0.0 ? 1.0 : mix(clamp(-dot(Ld, uRectM[2]) * uSide * 1.1 + 0.05, 0.0, 1.0), 1.0, uRectK);
         float att = emit / (1.0 + d * d * 0.0003);
         float sh = 1.0;
         if (uShafts > 0.0 && att > 0.003) {
@@ -459,7 +527,24 @@
   `;
 
   // The scanner's sheets of light glowing in the mist, summed along a view ray (as the lasers' beams are)
-  const SCAN_DECL = `uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanCount, uScanGap, uScanFade; uniform vec3 uScanCol;`;
+  const SCAN_DECL = `uniform float uScanInt, uScanAxis, uScanCount; uniform vec3 uScanCol; uniform vec3 uScanL[16];`;
+  // The glow left behind the lines: of the lead line, or of every line ("trail on every line", constant flow).
+  // Each line's trail fades to exactly zero three trail lengths behind that line, and fades with its line.
+  const SCAN_TRAIL = /* glsl */`
+    uniform float uScanTrail, uScanBehind, uScanTrailN;
+    float scanTrailAt(float coord){
+      float tr = 0.0;
+      for (int i = 0; i < 16; i++) {
+        if (float(i) >= uScanTrailN) break;
+        vec3 l = uScanL[i];
+        float bi = -(coord - l.x) * l.z;                           // > 0 where this line has already passed
+        float x = uScanBehind > 0.5 ? bi : abs(bi);
+        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
+        tr = max(tr, tv * l.y);
+      }
+      return tr;
+    }
+  `;
   const SCAN_GLSL = /* glsl */`
     uniform float uScanHaze, uScanHazeW, uScanGround;
     vec3 scanAlong(vec3 ro, vec3 rd, float L){
@@ -469,8 +554,9 @@
       float W = max(uScanHazeW, 0.5), acc = 0.0, Le = min(L, 600.0) / 5.0;
       for (int i = 0; i < 16; i++){
         if (float(i) >= uScanCount) break;
-        float pos = uScanPos - uScanDir * float(i) * uScanGap;
-        float u0 = c0 - pos, line = 0.0;
+        vec3 sl = uScanL[i];
+        if (sl.y <= 0.0) continue;
+        float u0 = c0 - sl.x, line = 0.0;
         // The ray in five stretches: exp(-distance to the sheet / W) added up exactly along each,
         // weighed by the mist and the distance at its middle (so nothing jumps as a ray turns past the sheet)
         for (int k = 0; k < 5; k++){
@@ -480,7 +566,7 @@
           float tm = Le * (float(k) + 0.5);
           line += g * exp(-max(ro.y + rd.y * tm - 2.0, 0.0) / uVolH) * exp(-tm * 0.0025);
         }
-        acc += min(line, 90.0) * pow(uScanFade, float(i));
+        acc += min(line, 90.0) * sl.y;
       }
       return uScanCol * acc * 0.003 * uScanHaze * uScanInt;
     }
@@ -505,24 +591,9 @@
       uniform float uRipple, uDirect, uFill, uSpec, uSparkle, uShadowK, uAmbient, uCavity, uFog, uScatter, uHaze;
       uniform float uWireLines, uWireDots, uWireOpacity, uDotSize, uMeshStep, uLineWidth; uniform vec3 uMeshCol;
       uniform float uContour, uContourStep, uContourWidth, uContourLit, uContourScan;
-      uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanWidth, uScanTrail, uScanCount, uScanGap, uScanFade, uScanBehind, uScanGlow, uScanTrailAll;
-      uniform vec3 uScanCol;
-` + SCAN_GLSL + /* glsl */`
+      uniform float uScanWidth, uScanGlow;
+` + SCAN_DECL + SCAN_GLSL + SCAN_TRAIL + /* glsl */`
       varying vec3 vPos; varying vec2 vGrid;
-      float scanTrailFrom(float behind){
-      // Trail of the lead line, or of every line in the pack when "trail on every line" is on.
-      // Each line's trail fades to exactly zero three trail lengths behind that line.
-      float tr = 0.0;
-      float n = uScanTrailAll > 0.5 ? uScanCount : 1.0;
-      for (int i = 0; i < 16; i++) {
-        if (float(i) >= n) break;
-        float bi = behind - float(i) * uScanGap;
-        float x = uScanBehind > 0.5 ? bi : abs(bi);
-        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
-        tr = max(tr, tv * pow(uScanFade, float(i)));
-      }
-      return tr;
-    }
       // Anti-aliased line: 1 on a line of value v at integer crossings, width in pixels
       float isoLine(float v, float widthPx){
         float fw = max(fwidth(v), 1e-5);
@@ -542,12 +613,12 @@
 
         // Wind ripples
         vec2 wd = normalize(vec2(0.82, 0.57));
-        float warp = noised(xz * 0.045).x * 7.0 + noised(xz * 0.17 + 3.0).x * 2.0;
+        float warp = noised(xz * 0.045 + vec2(0.0, uTrv[0])).x * 7.0 + noised(xz * 0.17 + vec2(3.0, 3.0 + uTrv[1])).x * 2.0;
         float freq = 1.9;
-        float ph = dot(xz, wd) * freq + warp;
+        float ph = dot(xz, wd) * freq + warp + uTrv[5];
         float gentle = 1.0 - smoothstep(0.35, 0.9, length(gB + gD));
         float rw = (1.0 - smoothstep(0.12, 0.35, freq / 6.283 * fp)) * gentle;
-        float breakup = smoothstep(-0.3, 0.6, noised(xz * 0.09 + 11.0).x);
+        float breakup = smoothstep(-0.3, 0.6, noised(xz * 0.09 + vec2(11.0, 11.0 + uTrv[2])).x);
         vec2 gR = wd * cos(ph) * freq * 0.045 * rw * breakup * uRipple;
 
         vec3 N = normalize(vec3(-(gB.x + gD.x + gR.x), 1.0, -(gB.y + gD.y + gR.y)));
@@ -556,13 +627,13 @@
 
         // Nearest point of the light, found in the light's own frame (it can be spun and turned)
         vec3 ql = (p - uRectC) * uRectM;
-        vec3 lp = uRectC + uRectM * vec3(clamp(ql.xy, -uRectH, uRectH), 0.0);
+        vec3 lp = uRectC + uRectM * clamp(ql, -vec3(uRectH, uRectD), vec3(uRectH, uRectD));
         vec3 Lv = lp - p; float d = length(Lv); vec3 L = Lv / d;
         vec3 sTarget = mix(lp, uRectC, 0.35);
         vec3 Ls = normalize(sTarget - p); float ds = length(sTarget - p);
 
         // One-sided panels emit from one face only, with a soft cosine falloff toward the edge-on angle
-        float emit = uSide == 0.0 ? 1.0 : sqrt(clamp(-dot(L, uRectM[2]) * uSide, 0.0, 1.0));
+        float emit = uSide == 0.0 ? 1.0 : mix(sqrt(clamp(-dot(L, uRectM[2]) * uSide, 0.0, 1.0)), 1.0, uRectK);   // a solid also shines from its sides
         float att = uLight * uShapeK * emit / (1.0 + d*d*0.00012);
         float wrapL = max(dot(N, L) * 0.5 + 0.5, 0.0);
 
@@ -595,10 +666,10 @@
         vec3 V = normalize(cameraPosition - p);
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), 48.0) * att * sh * uSpec;
-        float glint = step(0.9965, hash12(floor(xz * 6.0))) * pow(max(dot(N, H), 0.0), 8.0) * att * sh * 3.0
+        float glint = step(0.9965, hash12(floor(xz * 6.0 + vec2(0.0, uTrv[3])))) * pow(max(dot(N, H), 0.0), 8.0) * att * sh * 3.0
                       * (1.0 - smoothstep(0.05, 0.2, fp)) * uSparkle;
         float amb = (0.008 + 0.022 * max(N.y, 0.0)) * cav * uAmbient;
-        float albedo = 0.91 + 0.09 * noised(xz * 0.05).x;
+        float albedo = 0.91 + 0.09 * noised(xz * 0.05 + vec2(0.0, uTrv[4])).x;
         vec3 col = albedo * (direct * mix(0.75, 1.0, cav) + fill * cav) * uLightCol + vec3(albedo * amb) + (spec + glint) * uLightCol;
 
         vec3 ray = normalize(p - cameraPosition);
@@ -654,25 +725,24 @@
           // Lines thinner than a pixel stay visible as hairlines and dim gently instead of vanishing
           float wdt = max(uScanWidth, fwc * 0.3);
           float thin = pow(uScanWidth / wdt, 0.15);
-          float behind = -(coord - uScanPos) * uScanDir;           // > 0 where the scanner has already passed
-          float ahead = uScanBehind > 0.5 ? step(-wdt * 1.5, behind) : 1.0;
           float lines = 0.0, lampS = 0.0;
           float nAx = uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : N.y);
           for (int i = 0; i < 16; i++) {
             if (float(i) >= uScanCount) break;
-            float dd = coord - (uScanPos - uScanDir * float(i) * uScanGap);
+            vec3 sl = uScanL[i];
+            if (sl.y <= 0.0) continue;
+            float dd = coord - sl.x;
             // Each sheet also lights the ground near it, on the slopes that face it
-            lampS += max(-sign(dd) * nAx * 0.75 + 0.25, 0.0) / (1.0 + dd * dd * 0.02) * pow(uScanFade, float(i));
+            lampS += max(-sign(dd) * nAx * 0.75 + 0.25, 0.0) / (1.0 + dd * dd * 0.02) * sl.y;
             float g = dd * dd / (wdt * wdt);
             float halo = exp(-g / 16.0) * 0.12 * uScanGlow;
             // In "behind only" mode the soft halo never spills ahead of its line
-            if (uScanBehind > 0.5) halo *= step(0.0, -dd * uScanDir);
+            if (uScanBehind > 0.5) halo *= step(0.0, -dd * sl.z);
             // Glow also sets how far the core overdrives into bloom; at 0 the line stays a crisp, unbloomed stroke
-            lines += (exp(-g) * thin * (0.25 + 0.25 * uScanGlow) + halo) * pow(uScanFade, float(i));
+            lines += (exp(-g) * thin * (0.25 + 0.25 * uScanGlow) + halo) * sl.y;
           }
-          lines *= ahead;
           float trail = 0.0;
-          if (uScanTrail > 0.0) trail = scanTrailFrom(behind);
+          if (uScanTrail > 0.0) trail = scanTrailAt(coord);
           scanReveal = trail;
           float facing = 0.55 + 0.45 * abs(uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : N.y)) + 0.2 * N.y;
           col += uScanCol * (lines * 6.0 + trail * 0.16 * facing + lampS * 0.3 * uScanGround) * uScanInt * clear;
@@ -722,33 +792,17 @@
   Object.assign(U, { uDotsBase: { value: 0 }, uWiresBase: { value: 0 }, uDotsScan: { value: 0 }, uWiresScan: { value: 0 }, uMeshScanGrow: { value: 1.5 } });
   const OVERLAY_VS = TERRAIN_COMMON + /* glsl */`
     uniform float uDotSize, uPR, uFog, uDotPersp, uMeshScanGrow, uDotsScan;
-    uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanTrail, uScanCount, uScanGap, uScanBehind, uScanFade, uScanTrailAll;
-    float scanTrailFrom(float behind){
-      // Trail of the lead line, or of every line in the pack when "trail on every line" is on.
-      // Each line's trail fades to exactly zero three trail lengths behind that line.
-      float tr = 0.0;
-      float n = uScanTrailAll > 0.5 ? uScanCount : 1.0;
-      for (int i = 0; i < 16; i++) {
-        if (float(i) >= n) break;
-        float bi = behind - float(i) * uScanGap;
-        float x = uScanBehind > 0.5 ? bi : abs(bi);
-        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
-        tr = max(tr, tv * pow(uScanFade, float(i)));
-      }
-      return tr;
-    }
+    ` + SCAN_DECL + SCAN_TRAIL + /* glsl */`
     varying float vFade, vReveal;
     void main(){
       vec3 p = position; p.xz = gridXZ(position);
       p.y = baseH(p.xz) + detailH(p.xz, 0.0, 5) + 0.35;
       vFade = 1.0 - (1.0 - exp(-length(p - cameraPosition) * uFog)) * 0.75;
-      // Same trail as the topographic lines: measured from the lead line only, and exactly zero
-      // three trail lengths behind it, so revealed vertices always clear out after the scan passes
+      // Same trail as the topographic lines, so revealed vertices always clear out after the scan passes
       vReveal = 0.0;
       if (uScanInt > 0.0 && uScanTrail > 0.0) {
         float coord = uScanAxis < 0.5 ? p.x : (uScanAxis < 1.5 ? p.z : p.y);
-        float behind = -(coord - uScanPos) * uScanDir;
-        vReveal = scanTrailFrom(behind);
+        vReveal = scanTrailAt(coord);
       }
       vec4 mv = viewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
@@ -812,6 +866,12 @@
         float tz = dot(toP, uRectM[2]);
         float seen = (t > 0.0 ? 1.0 : 0.0) * smoothstep(0.0, 0.5, abs(tz));
         if (uSide != 0.0) seen *= mix(0.12, 1.0, smoothstep(-0.15, 0.15, -tz * uSide));
+        // A light with depth glows from every side: measure from the solid instead of from the flat panel
+        if (uRectK > 0.0) {
+          float tb = -dot(rol, rdl);
+          float sdB = length(max(abs(rol + rdl * max(tb, 0.0)) - vec3(uRectH, uRectD), 0.0)) / uHaloSize;
+          sd = mix(sd, sdB, uRectK); seen = mix(seen, tb > 0.0 ? 1.0 : 0.0, uRectK);
+        }
         float gNear = exp(-sd/8.0)*0.35;
         float gWide = exp(-sd/30.0)*0.28 + exp(-sd/100.0)*0.14 + exp(-sd/320.0)*0.045;
         // Back-facing light: brighter rim, spilling past the panel's edges
@@ -854,8 +914,47 @@
       gl_FragColor = vec4(tint * 6.0 * uLight + beams, mask); }`,
   });
   const rect = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), rectMat);
-  rect.rotation.order = 'YXZ';                    // turned about the upright axis, then spun in its own plane
+  rect.rotation.order = 'YXZ';                    // turned about the upright axis, tilted, then spun in its own plane
   scene.add(rect);
+  // With depth the shape is a solid (a panel becomes a box, a circle a drum, a ring a tube). Its box is drawn
+  // and the shape found inside it by stepping along each view ray. Faces shine as "Shines toward" says; the
+  // walls between them glow dimmer, so the solid reads as one.
+  const slabMat = new THREE.ShaderMaterial({
+    uniforms: U,
+    extensions: { fragDepth: true },
+    vertexShader: `varying vec3 vW; void main(){ vW=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.0);} `,
+    fragmentShader: SHAPE_GLSL + BEAM_GLSL + /* glsl */`
+    uniform float uLight, uCore, uSide, uRectD; uniform vec2 uRectH; uniform vec3 uLightCol, uRectC; uniform mat3 uRectM; uniform mat4 uProjM; varying vec3 vW;
+    float sdSolid(vec3 q){ vec2 w = vec2(sdShape(q.xy, uRectH), abs(q.z) - uRectD); return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)); }
+    void main(){
+      vec3 rdW = normalize(vW - cameraPosition);
+      vec3 ro = (vW - uRectC) * uRectM, rd = rdW * uRectM;
+      float eps = 0.004 * length(vW - cameraPosition) * 0.1 + 0.01, tMax = 2.0 * length(vec3(uRectH, uRectD)) + 1.0, t = 0.0;
+      bool hit = false;
+      for (int i = 0; i < 72; i++){
+        float d = sdSolid(ro + rd * t);
+        if (d < eps) { hit = true; break; }
+        t += d * 0.85;
+        if (t > tMax) break;
+      }
+      if (!hit) discard;
+      vec3 q = ro + rd * t;
+      vec3 hw = uRectC + uRectM * q;
+      vec4 clip = uProjM * viewMatrix * vec4(hw, 1.0);
+      gl_FragDepthEXT = clip.z / clip.w * 0.5 + 0.5;
+      float L = length(hw - cameraPosition);
+      vec3 beams = beamsAlong(cameraPosition, rdW, L);
+      bool face = abs(q.z) - uRectD > sdShape(q.xy, uRectH);
+      float k = face ? ((uSide == 0.0 || q.z * uSide > 0.0) ? 1.0 : 0.0) : 0.16;
+      float mx = max(uLightCol.r, max(uLightCol.g, uLightCol.b));
+      vec3 hueCol = uLightCol / max(mx, 1e-4);
+      vec3 tint = mix(hueCol, vec3(1.0), uCore * (face ? 1.0 : 0.3));
+      gl_FragColor = vec4(vec3(0.0015) + tint * 6.0 * uLight * k + beams, 1.0); }`,
+  });
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), slabMat);
+  slab.rotation.order = 'YXZ';
+  slab.visible = false;
+  scene.add(slab);
 
   // =====================================================================
   // Post: bloom, monochrome grade, grain, vignette, signal tear
@@ -1145,7 +1244,7 @@
 
   // ---------- Scanner ----------
   const SCAN_RANGE = { x: [-340, 340], z: [60, -430], y: [110, -20] };
-  let scanPhase = 0, scanPrev = null;
+  let scanDist = 0;                               // how far the lines have travelled, in scene units
   function updateScanner(dt) {
     const S = P.scan;
     U.uScanInt.value = S.enabled ? S.intensity : 0;
@@ -1154,21 +1253,33 @@
     const [a, b] = !ORB.on || S.axis === 'y' ? SCAN_RANGE[S.axis]
       : S.axis === 'x' ? [ORB.cx - ORB.R - 120, ORB.cx + ORB.R + 120] : [ORB.cz + ORB.R + 120, ORB.cz - ORB.R - 120];
     const p0 = a + (b - a) * S.from, p1 = a + (b - a) * S.to;
-    const span = Math.max(Math.abs(p1 - p0), 1);
-    scanPhase += dt * S.speed / span;
-    let k;
-    if (S.motion === 'bounce') { const m = scanPhase % 2; k = m < 1 ? m : 2 - m; }
-    else k = scanPhase % 1;
-    const pos = p0 + (p1 - p0) * k;
-    const moving = scanPrev === null ? Math.sign(p1 - p0) : Math.sign(pos - scanPrev) || U.uScanDir.value;
-    // A wrap-around jump would flip the trail for one frame; keep the travel direction instead
-    U.uScanDir.value = (S.motion === 'loop') ? Math.sign(p1 - p0) || 1 : moving;
-    scanPrev = pos;
-    U.uScanPos.value = pos;
+    const span = Math.max(Math.abs(p1 - p0), 1), dir = Math.sign(p1 - p0) || 1;
+    scanDist += dt * S.speed;
+    // Every line is on its own: it fades in over the first stretch of the sweep and out over the last,
+    // so a pack enters and leaves line by line instead of all at once
+    const E = Math.min(S.edge, span / 2);
+    const edge = d => d < 0 || d > span ? 0 : E <= 0 ? 1 : ss(0, E, d) * ss(0, E, span - d);
+    const flow = S.motion === 'flow';
+    // Constant flow: lines keep coming one Gap apart for good (16 at once at most: the gap widens to fit)
+    const gap = flow ? Math.max(S.gap, span / 16) : S.gap;
+    const n = flow ? Math.min(16, Math.ceil(span / gap)) : S.count;
+    const cycle = flow ? n * gap : span + (n - 1) * gap;          // in groups: the lead waits for the last line to leave
+    const Ls = U.uScanL.value;
+    for (let i = 0; i < n; i++) {
+      let d, w, way = dir;
+      if (S.motion === 'bounce') {                                 // each line turns round where the lead did
+        const m = pmod(scanDist - i * gap, 2 * span);
+        d = m < span ? m : 2 * span - m; if (m >= span) way = -dir;
+        w = Math.pow(S.fade, i);
+      } else if (flow) { d = pmod(scanDist - i * gap, cycle); w = edge(d); }
+      else { d = pmod(scanDist, cycle) - i * gap; w = edge(d) * Math.pow(S.fade, i); }
+      Ls[i].set(p0 + dir * d, w, way);
+    }
+    U.uScanCount.value = n;
+    U.uScanTrailN.value = flow || S.trailAll ? n : 1;
     U.uScanAxis.value = S.axis === 'x' ? 0 : S.axis === 'y' ? 2 : 1;
     U.uScanWidth.value = S.width; U.uScanTrail.value = S.trail;
-    U.uScanCount.value = S.count; U.uScanGap.value = S.gap; U.uScanFade.value = S.fade;
-    U.uScanBehind.value = S.trailMode === 'behind' ? 1 : 0; U.uScanTrailAll.value = S.trailAll ? 1 : 0; U.uScanGlow.value = S.glow;
+    U.uScanBehind.value = S.trailMode === 'behind' ? 1 : 0; U.uScanGlow.value = S.glow;
     U.uScanHaze.value = S.haze; U.uScanHazeW.value = S.hazeWidth; U.uScanGround.value = S.ground;
     if (S.useLightColor) U.uScanCol.value.copy(U.uLightCol.value);
     else { const c = hueToRGB(S.hue, S.sat); U.uScanCol.value.set(c[0], c[1], c[2]); }
@@ -1219,7 +1330,7 @@
     else { const c = hueToRGB(Z.hue, Z.sat); U.uBeamCol.value.set(c[0], c[1], c[2]); }
   }
 
-  let spinGo = 0, turnGo = 0, lightDt = 0;
+  let spinGo = 0, turnGo = 0, tiltGo = 0, lightDt = 0;
   const rectRot = new THREE.Matrix4();
   function updateLight(t) {
     if (!P.glitch.enabled && !steps.forced) steps = [];
@@ -1298,11 +1409,20 @@
     rect.scale.set(ww, hh, 1);
     rect.position.set(cx, sqCy, z);
     // Spin (in its own plane) and turn (about the upright axis), each an angle plus a steady speed
-    if (!P.session.paused) { spinGo = (spinGo + lightDt * L.spinSpeed) % 360; turnGo = (turnGo + lightDt * L.turnSpeed) % 360; }
-    rect.rotation.set(0, THREE.MathUtils.degToRad(L.turn + turnGo), THREE.MathUtils.degToRad(L.spin + spinGo));
+    if (!P.session.paused) {
+      spinGo = (spinGo + lightDt * L.spinSpeed) % 360; turnGo = (turnGo + lightDt * L.turnSpeed) % 360; tiltGo = (tiltGo + lightDt * L.tiltSpeed) % 360;
+    }
+    const rad = THREE.MathUtils.degToRad;
+    rect.rotation.set(rad(L.tilt + tiltGo), rad(L.turn + turnGo), rad(L.spin + spinGo));
     rect.updateMatrix();
     U.uRectM.value.setFromMatrix4(rectRot.makeRotationFromEuler(rect.rotation));
-    rect.visible = on > 0.01;
+    // Depth: the flat panel gives way to the solid
+    const deep = L.depth > 0.01;
+    U.uRectD.value = deep ? L.depth / 2 : 0;
+    U.uRectK.value = deep ? Math.min(L.depth / (0.35 * Math.max(ww, hh)), 1) : 0;
+    rect.visible = on > 0.01 && !deep;
+    slab.visible = on > 0.01 && deep;
+    slab.scale.set(ww, hh, Math.max(L.depth, 0.01)); slab.position.copy(rect.position); slab.rotation.copy(rect.rotation);
     compMat.uniforms.uTear.value = (s.tear ?? 0) * P.glitch.tear;
     compMat.uniforms.uSeed.value = Math.floor(t * 30) % 97;
   }
@@ -1366,7 +1486,8 @@
     'light.side': 'Which face of the panel gives off light. Front faces the camera. Back lights the far side, so you see a dark panel with light spilling around its edges. Both sides lights everything.',
     'scan.enabled': 'A second, razor-thin light that sweeps across the terrain like a scanner.',
     'scan.axis': 'Z sweeps toward or away from the camera. X sweeps side to side. Y sweeps a horizontal sheet from the top down, tracing the terrain at each height.',
-    'scan.motion': 'Loop restarts from the beginning each pass. Back and forth reverses at each end.',
+    'scan.motion': 'In groups: a pack of lines crosses, and the next pack starts when the last line has left. Constant: lines keep coming one Gap apart, with no waiting. Back and forth: the lines turn round at each end.',
+    'scan.edge': 'How far a line travels while it fades in at the start of the sweep, and fades out before the end. Each line fades by itself. 0 switches lines on and off sharply.',
     'scan.speed': 'How fast the scan line travels, in scene units per second.',
     'scan.from': 'Where each pass starts, as a fraction of the terrain along the chosen axis.',
     'scan.to': 'Where each pass ends, as a fraction of the terrain along the chosen axis.',
@@ -1407,6 +1528,9 @@
     'light.spin': 'Rotates the shape in its own plane, like a wheel seen from the front.',
     'light.spinSpeed': 'Keeps it spinning. Negative spins the other way, 0 holds it at the Spin angle.',
     'light.turn': 'Turns the shape about its upright axis, like a revolving door. Its light sweeps round with it.',
+    'light.tilt': 'Tips the shape forward or back, like a lid. With Turn and Spin it can face any way.',
+    'light.tiltSpeed': 'Keeps it tipping over. Negative goes the other way, 0 holds it at the Tilt angle.',
+    'light.depth': 'Gives the shape thickness: a panel becomes a box, a circle a drum, a ring a tube. The front and back shine as Shines toward says, the walls glow dimmer.',
     'light.turnSpeed': 'Keeps it turning. Negative turns the other way, 0 holds it at the Turn angle.',
     'light.dist': 'How far behind the ridges the light stands. Farther means smaller and more fogged in.',
     'light.brightness': 'Overall power of the light, including what it casts on the terrain.',
@@ -1466,7 +1590,8 @@
     'air.patchy': 'Uneven banks of mist instead of an even layer.',
     'air.volDrift': 'How fast the banks of mist drift.',
     'air.volQuality': 'Smoother haze costs frame rate. Low is a little grainier.',
-    'camera.mode': 'Still keeps the original view. Orbit reshapes the land in rings (relief in the middle, a clear valley, far peaks all round) and circles the camera through the valley at one steady height.',
+    'camera.travelSpeed': 'How fast the land comes toward the camera, in scene units a second. Negative backs away, 0 stands still.',
+    'camera.mode': 'Travel flies forward for ever over an endless valley: the light keeps its place ahead while the land streams past. Still keeps the original view. Orbit reshapes the land in rings (relief in the middle, a clear valley, far peaks all round) and circles the camera through the valley at one steady height.',
     'camera.orbitSpeed': 'How fast the camera circles. Negative goes the other way, 0 holds it where it is.',
     'camera.orbitDist': 'How far the camera stays from the middle while it circles. The valley and the far peaks move out with it, so the terrain is rebuilt.',
     'camera.angle': 'Turns the camera around the middle by hand, on top of the circling. 0 is the front, 180 is behind the light.',
@@ -1593,18 +1718,21 @@
           sl('light.xWidth', 'X thickness', 0.01, 0.9, 0.005),
           sl('light.lineCount', 'Number of lines', 1, 64, 1),
           sl('light.lineWidth', 'Line thickness', 0.005, 4, 0.005),
+          sl('light.depth', 'Depth', 0, 120, 0.5, { format: v => v < 0.01 ? 'flat' : v.toFixed(1) }),
           chips('light.side', 'Shines toward', [['front', 'Front'], ['both', 'Both'], ['back', 'Back']]),
-        ]},
-        { name: 'Rotation', rows: [
-          sl('light.spin', 'Spin', 0, 360, 1, HUE),
-          sl('light.spinSpeed', 'Spin speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
-          sl('light.turn', 'Turn', 0, 360, 1, HUE),
-          sl('light.turnSpeed', 'Turn speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
         ]},
         { name: 'Placement', rows: [
           sl('light.x', 'Left and right', -100, 140, 1),
           sl('light.bottom', 'Base height', -15, 70, 0.5),
           sl('light.dist', 'Distance', 110, 320, 1),
+          { type: 'sub', text: 'Rotation' },
+          sl('light.turn', 'Turn', 0, 360, 1, HUE),
+          sl('light.tilt', 'Tilt', 0, 360, 1, HUE),
+          sl('light.spin', 'Spin', 0, 360, 1, HUE),
+          { type: 'sub', text: 'Keeps rotating' },
+          sl('light.turnSpeed', 'Turn speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
+          sl('light.tiltSpeed', 'Tilt speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
+          sl('light.spinSpeed', 'Spin speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
         ]},
         { name: 'Brightness and glow', rows: [
           sl('light.brightness', 'Brightness', 0, 3, 0.01, { zero: true }),
@@ -1657,15 +1785,16 @@
         { name: 'Sweep', open: true, rows: [
           onOff('scan.enabled', 'Scanning light'),
           chips('scan.axis', 'Sweeps along', [['z', 'Z depth'], ['x', 'X sideways'], ['y', 'Y top down']]),
-          chips('scan.motion', 'Motion', [['loop', 'Loop'], ['bounce', 'Back and forth']]),
+          chips('scan.motion', 'Flow', [['loop', 'In groups'], ['flow', 'Constant'], ['bounce', 'Back and forth']]),
           sl('scan.speed', 'Speed', 1, 300, 1),
           sl('scan.from', 'Start', 0, 1, 0.01),
           sl('scan.to', 'End', 0, 1, 0.01),
+          { ...sl('scan.edge', 'Fade in and out', 0, 150, 1, { zero: true }), when: { [KEY['scan.motion']]: ['loop', 'flow'] } },
         ]},
         { name: 'Lines', rows: [
-          sl('scan.count', 'Number of lines', 1, 16, 1),
+          { ...sl('scan.count', 'Number of lines', 1, 16, 1), when: { [KEY['scan.motion']]: ['loop', 'bounce'] } },
           sl('scan.gap', 'Gap between lines', 0.5, 60, 0.5),
-          sl('scan.fade', 'Following lines fade', 0.2, 1, 0.01),
+          { ...sl('scan.fade', 'Following lines fade', 0.2, 1, 0.01), when: { [KEY['scan.motion']]: ['loop', 'bounce'] } },
           sl('scan.width', 'Line thickness', 0.001, 4, 0.001),
           sl('scan.glow', 'Line glow', 0, 3, 0.01, { zero: true }),
           sl('scan.intensity', 'Brightness', 0, 6, 0.05, { zero: true }),
@@ -1676,7 +1805,7 @@
         { name: 'Trail', rows: [
           sl('scan.trail', 'Trail length', 0, 80, 0.5, { zero: true }),
           chips('scan.trailMode', 'Trail shows', [['behind', 'Behind only'], ['around', 'Both sides']]),
-          onOff('scan.trailAll', 'Trail on every line'),
+          { ...onOff('scan.trailAll', 'Trail on every line'), when: { [KEY['scan.motion']]: ['loop', 'bounce'] } },
           { type: 'note', text: 'Vertices, wires and topographic lines can be revealed in the trail: set them to Scanner trail on the Terrain tab.' },
         ]},
         { name: 'Scanner colour', rows: [
@@ -1777,11 +1906,12 @@
           chips('air.volQuality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]),
         ]},
         { name: 'Camera', rows: [
-          chips('camera.mode', 'Camera', [['still', 'Still'], ['orbit', 'Orbit']]),
-          sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }),
-          sl('camera.orbitDist', 'Orbit distance', 150, 420, 1, { lfo: false }),
-          sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }),
-          sl('camera.tilt', 'Tilt', -35, 35, 0.5, { format: v => (v > 0 ? '+' : '') + v.toFixed(1) + '\u00b0' }),
+          chips('camera.mode', 'Camera', [['still', 'Still'], ['orbit', 'Orbit'], ['travel', 'Travel']]),
+          { ...sl('camera.travelSpeed', 'Travel speed', -60, 150, 1), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }), when: { [KEY['camera.mode']]: 'orbit' } },
+          { ...sl('camera.orbitDist', 'Orbit distance', 150, 420, 1, { lfo: false }), when: { [KEY['camera.mode']]: 'orbit' } },
+          { ...sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }), when: { [KEY['camera.mode']]: 'orbit' } },
+          { ...sl('camera.tilt', 'Tilt', -35, 35, 0.5, { format: v => (v > 0 ? '+' : '') + v.toFixed(1) + '\u00b0' }), when: { [KEY['camera.mode']]: 'orbit' } },
           sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
           sl('camera.height', 'Height', 8, 80, 0.5),
           sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
@@ -1930,6 +2060,7 @@
     U.uContourWidth.value = O.contourWidth; U.uContourLit.value = O.contourLit;
     U.uContourScan.value = ['trail', 'both'].includes(O.contourMode) ? O.contourScanStrength : 0;
 
+    travelStep(P.session.paused ? 0 : dt);
     lightDt = dt;
     updateLight(t);
     updateScanner(P.session.paused ? 0 : dt);

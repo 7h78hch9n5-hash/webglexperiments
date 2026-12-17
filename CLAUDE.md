@@ -477,6 +477,17 @@ The README explains the project for humans; this file is the working context.
   depth of field (image.dof, focusOn light/dist, focus, bokeh): dofMat, a 64-tap spiral gather on rtScene's DepthTexture into rtDof (WebGL2
   only; the rect now writes depth). The picture is fitted to innerWidth/Height every frame (fitView): the panel changes them without a
   resize event, which squeezed the picture on load. Orbit's sky backdrop is scaled out by uGridS (it used to cut far peaks beyond 630).
+  2026-12-17 (branch `claude/project-thread-xxfn6z`): what the owner calls Threshold's "lasers" here is the Scan tab's lines. Each line is
+  now its own (uniform uScanL[16]: place, brightness, way; SCAN_TRAIL scanTrailAt shared by terrain and dots): scan.edge = the stretch
+  over which a line fades in after Start and out before End, line by line; scan.motion loop ("In groups": the next pack starts when the
+  last line has left) / flow ("Constant": lines one Gap apart for good, 16 at most) / bounce (each line turns where the lead did).
+  Light: Placement and Rotation are one group; light.tilt/tiltSpeed (order YXZ: turn, tilt, spin); light.depth makes it a solid (slab
+  mesh: the box is drawn and the extruded shape found by stepping along the view ray, gl_FragDepth; uRectD half depth, uRectK 0..1 =
+  how far the land's light, haze and sky halo treat it as a solid). Camera › Travel (camera.travelSpeed): camera and light stay, an
+  endless valley (travelH/travelRow) streams toward the camera; the height texture is a belt (row r in slot r mod rows, bakeRow makes
+  only rows that enter; uScroll), the shader's detail and surface noise slide with it by offsets kept inside the hash's 10000-cell
+  period (uDetOff per octave, uTrv). Dots/wires overlay stays put while the land moves under it. Checked in the sandbox (software GL,
+  stills only: no seams after a full wrap); the motion itself, a real GPU, Safari and a phone not checked.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
