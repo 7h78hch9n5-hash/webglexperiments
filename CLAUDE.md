@@ -505,7 +505,15 @@ The README explains the project for humans; this file is the working context.
   base, w, wd}; each lights up at once and fades (env), planted in the land; laser.flashOn auto (flashRate a second) / bar / beat /
   kick / snare / hat (flashBurst each time), flashLen, flashRange (depth of the stretch round laser.depth; spread = width), Flash now
   button, reaction 'laserflash'. Count, Layout, Uneven spacing, Motion and Speed hide in Travel; Still and Orbit use updateBeams as
-  before. Checked as stills in the sandbox (flashes at different spots, rows hide and show); the feel and real sound hits not. Note `?clean` switches the whole
+  before. Checked as stills in the sandbox (flashes at different spots, rows hide and show); the feel and real sound hits not.
+  Portals (same day, owner: the lights in Travel should behave like the lasers, "almost like portals"; he disliked the passing row):
+  light.rides 'portal' replaces 'pass' (an old 'pass' runs as portals; light.every is unused). updatePortals keeps `portals[8]`, one per
+  light slot (lowest free; slot 0 lights the land in full): {x, y, zw, age, open, hold, close, size}; hitCounter() (shared with the
+  flashes) for light.portalOn auto (portalRate) / bar / beat / kick / snare / hat (portalBurst); portalMax at once; portalWay wide /
+  tall / grow / fade (PSC[i] = each portal's drawn size, the mesh is scaled; brightness in uCopies.w); portalOpen / Hold / Close s,
+  portalVar (timing), portalSizeVar, portalSpread, portalRange, portalRise; button and reaction 'portal'. They spawn no nearer than
+  z -40 and dim out from z -60 to 20 so none fills the view. The row controls (copies…) hide while portals are on (function `when`
+  on P, not TRV.on, which is set later). Checked as stills (flat, ring, solid); the motion and real sound hits not. Note `?clean` switches the whole
   glitch kit off: test shared layers without it.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)

@@ -53,7 +53,9 @@
   const DEFAULTS = {
     light:   { size: 44, shape: 'rect', ringWidth: 0.18, xWidth: 0.14, lineCount: 9, lineWidth: 0.12, side: 'front', width: 66, height: 33, x: 30, bottom: 16.5, dist: 170, brightness: 1, halo: 1, haloSize: 1,
                spin: 0, spinSpeed: 0, turn: 0, turnSpeed: 0, tilt: 0, tiltSpeed: 0, depth: 0, hollow: false, edge: 1.2,
-               copies: 1, copyGap: 90, copyShift: 0, copyRise: 0, rides: 'ahead', every: 650 },
+               copies: 1, copyGap: 90, copyShift: 0, copyRise: 0, rides: 'ahead', every: 650,
+               portalOn: 'auto', portalRate: 0.6, portalBurst: 1, portalMax: 4, portalOpen: 0.4, portalHold: 2, portalClose: 0.7, portalVar: 0.4,
+               portalWay: 'wide', portalSpread: 220, portalRange: 260, portalRise: 10, portalSizeVar: 0.3 },
     glitch:  { enabled: true, rate: 1, tear: 1, hum: 1, keepShape: 0.35,
                wFlicker: 0.24, wBlackout: 0.16, wJump: 0.26, wStutter: 0.16, wScan: 0.10, wBrown: 0.08 },
     shading: { direct: 4.4, fill: 0.22, spec: 0.8, sparkle: 1, shadow: 1, ambient: 1, cavity: 1 },
@@ -1367,18 +1369,28 @@
   let beamKey = '';
   // Travel: every laser is a flash of its own. It lights up once at a spot in the land ahead, fades and is gone,
   // while new ones keep coming elsewhere; lit, it stays planted in the land and passes by with it.
-  let flashes = [], flashDue = 0, flashHitsWere = null, flashBeatWas = null, flashN = 0;
+  // How many times `on` (bar / beat / kick / snare / hat) struck since the last call: shared by the flashes and the portals
+  function hitCounter() {
+    let hitsWere = null, beatWas = null;
+    const f = (on) => {
+      const hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
+      let n = hitsWere && (hs[on] || 0) > (hitsWere[on] || 0) ? 1 : 0;
+      hitsWere = hs;
+      const div = on === 'bar' ? 4 : on === 'beat' ? 1 : 0, b = div ? Math.floor(panel.beats() / div) : null;
+      if (div && beatWas !== null && b !== beatWas) n++;
+      beatWas = b;
+      return n;
+    };
+    f.reset = () => { hitsWere = null; beatWas = null; };
+    return f;
+  }
+  let flashes = [], flashDue = 0, flashN = 0;
+  const flashHits = hitCounter();
   const fireFlash = (n = 1) => { flashDue += n; };
   function updateFlashes(dt) {
-    const Z = P.laser, hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
-    if (Z.flashOn === 'auto') flashDue += dt * Z.flashRate;
-    else {
-      if (flashHitsWere && (hs[Z.flashOn] || 0) > (flashHitsWere[Z.flashOn] || 0)) flashDue += Z.flashBurst;
-      const div = Z.flashOn === 'bar' ? 4 : Z.flashOn === 'beat' ? 1 : 0, b = div ? Math.floor(panel.beats() / div) : null;
-      if (div && flashBeatWas !== null && b !== flashBeatWas) flashDue += Z.flashBurst;
-      flashBeatWas = b;
-    }
-    flashHitsWere = hs;
+    const Z = P.laser;
+    if (Z.flashOn === 'auto') { flashDue += dt * Z.flashRate; flashHits.reset(); }
+    else flashDue += flashHits(Z.flashOn) * Z.flashBurst;
     flashDue = Math.min(flashDue, MAX_BEAMS);
     while (flashDue >= 1) {
       flashDue -= 1;
@@ -1404,7 +1416,7 @@
     U.uBeamInt.value = Z.enabled ? Z.intensity : 0;
     if (!Z.enabled) return;
     if (TRV.on) updateFlashes(P.session.paused ? 0 : lightDt);
-    else { flashes = []; flashDue = 0; flashHitsWere = null; flashBeatWas = null; }
+    else { flashes = []; flashDue = 0; flashHits.reset(); }
     if (!TRV.on) updateBeams(t);
     U.uBeamCore.value = Z.core; U.uBeamHaze.value = Z.haze; U.uBeamHazeW.value = Z.hazeWidth;
     U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground; U.uBeamCast.value = Z.cast; U.uBeamReach.value = Math.max(Z.reach, 0.05);
@@ -1446,6 +1458,46 @@
     }
   }
 
+  // Travel › Portals: lights that open at a random spot in the land ahead, stay open a while and close again,
+  // each in one of the eight light slots (the lowest free one: slot 0 is the light that lights the land in full)
+  const portals = new Array(8).fill(null), portalHits = hitCounter();
+  let portalDue = 0;
+  const firePortal = (n = 1) => { portalDue += n; };
+  const portalsOn = () => TRV.on && P.light.rides !== 'ahead';
+  function updatePortals(dt, cx, cy, ww, hh) {
+    const L = P.light, max = Math.max(1, Math.min(8, Math.round(L.portalMax)));
+    if (L.portalOn === 'auto') { portalDue += dt * L.portalRate; portalHits.reset(); }
+    else portalDue += portalHits(L.portalOn) * L.portalBurst;
+    portalDue = Math.min(portalDue, 8);
+    const vary = (v) => v * (1 + L.portalVar * (Math.random() * 2 - 1));
+    while (portalDue >= 1) {
+      portalDue -= 1;
+      const slot = portals.findIndex(q => !q);
+      if (slot < 0 || portals.filter(Boolean).length >= max) break;       // full: this one is skipped, the rest wait
+      const z = Math.max(-500, Math.min(-40, -L.dist + (Math.random() - 0.5) * L.portalRange)), zw = z - TRV.dist;
+      portals[slot] = { x: cx + (Math.random() - 0.5) * L.portalSpread + travelRow(zw).path - 2, y: cy + Math.random() * L.portalRise, zw,
+        age: 0, open: vary(L.portalOpen), hold: vary(L.portalHold), close: vary(L.portalClose),
+        size: 1 + L.portalSizeVar * (Math.random() * 1.6 - 0.6) };
+    }
+    if (portalDue >= 1) portalDue = Math.min(portalDue, 1);
+    const CP = U.uCopies.value, way = L.portalWay;
+    let top = 0;
+    for (let i = 0; i < 8; i++) {
+      const q = portals[i];
+      if (q && ((q.age += dt) >= q.open + q.hold + q.close || q.zw + TRV.dist > 20)) portals[i] = null;
+      const o = portals[i];
+      if (!o) { CP[i].set(0, 0, -200, 0); PSC[i].set(0, 0); continue; }
+      const k = o.age < o.open ? 1 - Math.pow(1 - o.age / o.open, 3) : o.age < o.open + o.hold ? 1 : Math.pow(1 - (o.age - o.open - o.hold) / o.close, 2);
+      const z = o.zw + TRV.dist, near = 1 - ss(-60, 20, z);      // one that comes right up to the camera dims out before it fills the view
+      // how it opens: Sideways from a slit, Upward from a line on the ground side, Grows from a point, or only Fades
+      const sx = way === 'wide' || way === 'grow' ? k : 1, sy = way === 'tall' || way === 'grow' ? k : 1;
+      PSC[i].set(Math.max(ww * o.size * sx, 0.05), Math.max(hh * o.size * sy, 0.05));
+      CP[i].set(o.x, o.y + (hh * o.size - PSC[i].y) / 2 * (way === 'tall' ? -1 : 0), z, (way === 'fade' ? k : Math.min(k * 4, 1) * (0.25 + 0.75 * sx * sy)) * near);
+      top = i + 1;
+    }
+    return top;
+  }
+  const PSC = Array.from({ length: 8 }, () => new THREE.Vector2());   // each portal's size as drawn
   let spinGo = 0, turnGo = 0, tiltGo = 0, lightDt = 0;
   const rectRot = new THREE.Matrix4();
   function updateLight(t) {
@@ -1522,17 +1574,13 @@
     U.uShapeK.value = Math.pow(Math.max(frac, 0.004), 0.4);
     // Where every light of the row stands. Travel › Passes by: they belong to the land, come toward the camera
     // with it, pass, and the next comes out of the distance (each fades in far off and out behind the camera).
-    const n = Math.max(1, Math.round(L.copies)), passing = TRV.on && L.rides === 'pass', period = Math.max(L.every, 100);
+    const portal = portalsOn();
+    let n = Math.max(1, Math.round(L.copies));
     const CP = U.uCopies.value;
-    for (let i = 0; i < 8; i++) {
-      let zi = z - i * L.copyGap, xi = cx + i * L.copyShift, w = i < n ? 1 : 0;
-      if (passing) {
-        const m = pmod(TRV.dist - i * L.copyGap + 520 - L.dist, period);
-        zi = -520 + m;
-        w *= m > 660 ? 0 : ss(-520, -430, zi) * (1 - ss(95, 135, zi));
-        xi += travelRow(zi - TRV.dist).path - 2;                  // it keeps to the valley floor as the valley bends
-      }
-      CP[i].set(xi, sqCy + i * L.copyRise, zi, w);
+    if (portal) n = Math.max(1, updatePortals(P.session.paused ? 0 : lightDt, cx, sqCy, ww, hh));
+    else {
+      portals.fill(null); portalDue = 0; portalHits.reset();
+      for (let i = 0; i < 8; i++) CP[i].set(cx + i * L.copyShift, sqCy + i * L.copyRise, z - i * L.copyGap, i < n ? 1 : 0);
     }
     U.uCopyN.value = n;
     U.uRectC.value.set(CP[0].x, CP[0].y, CP[0].z);
@@ -1554,9 +1602,10 @@
       const r = rects[i], sb = slabs[i], shown = on > 0.01 && CP[i].w > 0.003;
       r.visible = shown && !deep; sb.visible = shown && deep;
       r.material.uniforms.uW.value = CP[i].w;
-      r.position.set(CP[i].x, CP[i].y, CP[i].z); r.scale.set(ww, hh, 1); r.rotation.copy(rect.rotation);
+      const pw = portal ? PSC[i].x : ww, ph = portal ? PSC[i].y : hh;
+      r.position.set(CP[i].x, CP[i].y, CP[i].z); r.scale.set(pw, ph, 1); r.rotation.copy(rect.rotation);
       sb.position.copy(r.position); sb.rotation.copy(rect.rotation);
-      sb.scale.set(ww + 2 * hollow, hh + 2 * hollow, Math.max(L.depth, 0.01) + 2 * hollow);
+      sb.scale.set(pw + 2 * hollow, ph + 2 * hollow, Math.max(L.depth, 0.01) + 2 * hollow);
     }
     compMat.uniforms.uTear.value = (s.tear ?? 0) * P.glitch.tear;
     compMat.uniforms.uSeed.value = Math.floor(t * 30) % 97;
@@ -1677,8 +1726,20 @@
     'light.copyGap': 'How far each light stands behind the one before.',
     'light.copyShift': 'Moves each light sideways from the one before, so the row runs off at an angle.',
     'light.copyRise': 'Lifts each light above the one before, like a staircase.',
-    'light.rides': 'In Travel: Stays ahead keeps the light at its place in front of you. Passes by plants it in the land, so it comes toward you, goes past, and the next one rises out of the distance.',
-    'light.every': 'How far apart the passing lights are along the way. Beyond about 650 there are stretches with no light in sight.',
+    'light.rides': 'In Travel: Stays ahead keeps the light at its place in front of you. Portals: lights open at random spots in the land ahead, stay open a while and close again, and pass by with the land while they are open.',
+    'light.portalOn': 'On their own: portals keep opening at a steady rate. Or they open on each bar, beat or sound hit.',
+    'light.portalRate': 'How many portals open each second.',
+    'light.portalBurst': 'How many portals open on each bar, beat or hit.',
+    'light.portalMax': 'The most portals open at the same time (8 at most). When it is full, new ones wait.',
+    'light.portalWay': 'Sideways: from a thin upright slit. Upward: from a line at its foot. Grows: from a point. Fades in: full size at once, only its light comes up.',
+    'light.portalOpen': 'How long a portal takes to open.',
+    'light.portalHold': 'How long it stays fully open.',
+    'light.portalClose': 'How long it takes to close.',
+    'light.portalVar': 'How much opening, staying and closing differ from portal to portal.',
+    'light.portalSizeVar': 'How much the portals differ in size.',
+    'light.portalSpread': 'How wide the stretch of land is where portals open.',
+    'light.portalRange': 'How deep that stretch is, around the light\u2019s Distance.',
+    'light.portalRise': 'Lifts some portals higher above the ground than others.',
     'camera.surge': 'Lets the travel speed swell with the bass or loudness of the Sound tab, or pulse on each beat of the tempo.',
     'camera.surgeAmt': 'How much faster it goes at the top of a swell: 1 doubles the speed.',
     'camera.bends': 'How far the valley winds from side to side. 0 is a straight run. The land is rebuilt when this changes.',
@@ -1820,7 +1881,7 @@
     shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
           { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
-    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['scanline', 'Send a scan line', () => fireScan()], ['laserflash', 'Laser flash', () => fireFlash(P.laser.flashBurst)]],
+    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['scanline', 'Send a scan line', () => fireScan()], ['laserflash', 'Laser flash', () => fireFlash(P.laser.flashBurst)], ['portal', 'Open a portal', () => firePortal(P.light.portalBurst)]],
     isPaused: () => P.session.paused,
     presets: [
       { name: 'Monolith', desc: 'The original: a white panel glitching over dark snow.',
@@ -1891,13 +1952,27 @@
           sl('light.spinSpeed', 'Spin speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
         ]},
         { name: 'Row of lights', rows: [
-          sl('light.copies', 'Number of lights', 1, 8, 1),
-          { ...sl('light.copyGap', 'Gap', 10, 300, 1), when: { [KEY['light.copies']]: '>1' } },
-          { ...sl('light.copyShift', 'Step sideways', -80, 80, 1), when: { [KEY['light.copies']]: '>1' } },
-          { ...sl('light.copyRise', 'Step up', -30, 60, 0.5), when: { [KEY['light.copies']]: '>1' } },
+          { ...sl('light.copies', 'Number of lights', 1, 8, 1), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') },
+          { ...sl('light.copyGap', 'Gap', 10, 300, 1), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') && P.light.copies > 1 },
+          { ...sl('light.copyShift', 'Step sideways', -80, 80, 1), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') && P.light.copies > 1 },
+          { ...sl('light.copyRise', 'Step up', -30, 60, 0.5), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') && P.light.copies > 1 },
           { type: 'sub', text: 'In Travel' },
-          { ...chips('light.rides', 'The light', [['ahead', 'Stays ahead'], ['pass', 'Passes by']]), when: { [KEY['camera.mode']]: 'travel' } },
-          { ...sl('light.every', 'A light every', 150, 2000, 10), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: 'pass' } },
+          { ...chips('light.rides', 'The light', [['ahead', 'Stays ahead'], ['portal', 'Portals']]), when: { [KEY['camera.mode']]: 'travel' } },
+          { type: 'sub', text: 'Portals', when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...chips('light.portalOn', 'Portals open', [['auto', 'On their own'], ['bar', 'Bar'], ['beat', 'Beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']]), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalRate', 'Portals a second', 0.05, 4, 0.05), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'], [KEY['light.portalOn']]: 'auto' } },
+          { ...sl('light.portalBurst', 'Portals each time', 1, 8, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'], [KEY['light.portalOn']]: ['bar', 'beat', 'kick', 'snare', 'hat'] } },
+          { ...sl('light.portalMax', 'Open at once, at most', 1, 8, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { type: 'buttons', buttons: [{ label: 'Open a portal', onClick: () => firePortal(P.light.portalBurst) }], when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...chips('light.portalWay', 'Opens', [['wide', 'Sideways'], ['tall', 'Upward'], ['grow', 'Grows'], ['fade', 'Fades in']]), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalOpen', 'Opening takes', 0.02, 3, 0.01, SEC), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalHold', 'Stays open', 0, 12, 0.05, SEC), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalClose', 'Closing takes', 0.02, 3, 0.01, SEC), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalVar', 'Timing variation', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalSizeVar', 'Size variation', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalSpread', 'Left to right', 0, 500, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalRange', 'Near to far', 0, 480, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalRise', 'Height variation', 0, 80, 0.5, { zero: true }), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
         ]},
         { name: 'Brightness and glow', rows: [
           sl('light.brightness', 'Brightness', 0, 3, 0.01, { zero: true }),
