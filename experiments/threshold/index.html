@@ -1300,17 +1300,20 @@
   const SCAN_RANGE = { x: [-340, 340], z: [60, -430], y: [110, -20], r: [0, 520] };
   // Flow: On hits. Every hit (a sound hit, the beat, the bar's Scan line) sends one line off from Start.
   let scanShots = [], scanHitsWere = null, scanBeatWas = null;
-  const fireScan = () => { scanShots.push(0); if (scanShots.length > 16) scanShots.shift(); };
-  function scanHits(dt, span) {
+  const fireScan = () => { scanShots.push(-1); if (scanShots.length > 16) scanShots.shift(); };
+  function scanHits(dt, span, carry) {
     const S = P.scan, hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
     if (scanHitsWere && (hs[S.hitOn] || 0) > (scanHitsWere[S.hitOn] || 0)) fireScan();
     scanHitsWere = hs;
     const div = S.hitOn === 'bar' ? 4 : S.hitOn === 'beat' ? 1 : 0, b = div ? Math.floor(panel.beats() / div) : null;
     if (div && scanBeatWas !== null && b !== scanBeatWas) fireScan();
     scanBeatWas = b;
-    scanShots = scanShots.map(d => d + dt * S.speed).filter(d => d <= span);
+    // a new line (-1) starts at Start, or at End when the land carries the lines back faster than they run
+    const step = dt * S.speed + carry;
+    scanShots = scanShots.map(d => d < 0 ? (step < 0 ? span : 0) : d + step).filter(d => d >= 0 && d <= span);
   }
   let scanDist = 0;                               // how far the lines have travelled, in scene units
+  let scanTrvWas = null;                          // Travel: where the land was last frame
   function updateScanner(dt) {
     const S = P.scan;
     U.uScanInt.value = S.enabled ? S.intensity : 0;
@@ -1320,13 +1323,17 @@
       : S.axis === 'x' ? [ORB.cx - ORB.R - 120, ORB.cx + ORB.R + 120] : [ORB.cz + ORB.R + 120, ORB.cz - ORB.R - 120];
     const p0 = a + (b - a) * S.from, p1 = a + (b - a) * S.to;
     const span = Math.max(Math.abs(p1 - p0), 1), dir = Math.sign(p1 - p0) || 1;
-    scanDist += dt * S.speed;
+    // Travel: lines that run into the distance belong to the land, so the land carries them along as it streams by
+    // (they used to keep their place in front of the camera)
+    const carry = TRV.on && S.axis === 'z' && scanTrvWas !== null ? dir * (TRV.dist - scanTrvWas) : 0;
+    scanTrvWas = TRV.on ? TRV.dist : null;
+    scanDist += dt * S.speed + carry;
     // Every line is on its own: it fades in over the first stretch of the sweep and out over the last,
     // so a pack enters and leaves line by line instead of all at once
     const E = Math.min(S.edge, span / 2);
     const edge = d => d < 0 || d > span ? 0 : E <= 0 ? 1 : ss(0, E, d) * ss(0, E, span - d);
     const flow = S.motion === 'flow', hits = S.motion === 'hits';
-    if (hits) scanHits(dt, span); else { scanHitsWere = null; scanBeatWas = null; }
+    if (hits) scanHits(dt, span, carry); else { scanHitsWere = null; scanBeatWas = null; }
     // Constant flow: lines keep coming one Gap apart for good (16 at once at most: the gap widens to fit)
     const gap = flow ? Math.max(S.gap, span / 16) : S.gap;
     const n = hits ? scanShots.length : flow ? Math.min(16, Math.ceil(span / gap)) : S.count;
@@ -1377,7 +1384,14 @@
       }
       else { x = Z.x + (beamRand(i, 1) - 0.5) * Z.spread; z = -Z.depth + (beamRand(i, 2) - 0.5) * Math.min(Z.spread, 160); }
       x += sweep;
-      if (recompute || beamBase[i] === undefined) {
+      // Travel: the lasers are planted in the land. They come toward the camera with it, go past, and rise again far off
+      let ride = 1;
+      if (TRV.on) {
+        z = 90 - pmod(90 - (z + TRV.dist), 560);
+        x += travelRow(z - TRV.dist).path - 2;                    // they keep to the valley floor as the valley bends
+        ride = ss(-470, -400, z) * (1 - ss(62, 90, z));
+      }
+      if (recompute || TRV.on || beamBase[i] === undefined) {
         const ground = heightAt(x, z);
         // Some beams stop short in mid-air when end variation is up
         const lift = Z.endVar > 0 && beamRand(i, 7) < 0.55 ? beamRand(i, 8) * Z.endVar : 0;
@@ -1389,7 +1403,7 @@
       if (Z.motion === 'chase') w = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * Z.speed * 0.5 - i / n)), 6);
       else if (Z.motion === 'flicker') w = beamRand(i, Math.floor(t * Z.speed * 8)) > 0.45 ? 1 : 0;
       else if (Z.motion === 'pulse') w = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * Z.speed * 3), 2);
-      w *= 1 - Z.brightVar * beamRand(i, 9);
+      w *= (1 - Z.brightVar * beamRand(i, 9)) * ride;
       U.uBeams.value[i].set(x, z, beamBase[i], w);
       U.uBeamsB.value[i].set(1 + Z.widthVar * (Math.pow(beamRand(i, 10), 2) * 5 - 0.6), beamTouch[i] ?? 1, 0, 0);
     }

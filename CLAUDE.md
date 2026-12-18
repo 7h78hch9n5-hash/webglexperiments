@@ -497,6 +497,13 @@ The README explains the project for humans; this file is the working context.
   face outlines as wires). Travel: light.rides 'pass' + light.every (lights planted in the land come by; fade in far off, out behind
   the camera; they keep to the valley floor), camera.bends (path width, rebuilds), camera.ride (camera slides with the floor and looks
   into the bend), camera.steer, camera.surge off/bass/level/beat × camera.surgeAmt on the travel speed. Stills checked in the sandbox only.
+  2026-12-18: a round of beat cuts (cut.*, JUMP) and a shared Light trails layer ('ltrail', gx_tr…), made after a reference reel, was
+  built, published to the preview and removed again at the owner's wish (commit 317c250, reverted): don't bring it back unasked.
+  Lasers no longer ride with the camera in Travel: the Laser tab's beams are planted in the land (updateLasers: z + TRV.dist wrapped
+  over 560 units, x follows the valley path, fade in far off and out past the camera, ground re-measured each frame), and Scan lines
+  that run into the distance (axis z) are carried by the land (carry = dir × the land's step, added to scanDist and to hit lines).
+  Checked as stills in the sandbox (Travel: beams come nearer frame by frame; Still unchanged). Note `?clean` switches the whole
+  glitch kit off: test shared layers without it.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
