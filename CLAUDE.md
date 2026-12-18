@@ -692,6 +692,13 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   crowdPush, gridD x + y, capped). With it on, the grid reaches as far as Max distance (kb2). Sand has it at 3. Stills on the Studio:
   at 1.5 a compact rock-like lump, at 3 creases, pits and ridges; stable in both. Motion not seen. A changed feature recompiles the sim
   kernel, which needs real seconds: in drive mode the picture stays black ("sim compiling") until then, and setTimeout there is virtual.
+  Two fields, 2026-12-18 (owner's reading of the Silk film: a turning force that moves, changes axis, speeds up and slows down, with an
+  inner field that turns and an outer one slowly feeding particles into it). Grab now takes Draw in (`fnNdraw`, kernel case 24): outside
+  the hold, out to 2.6 x its size, particles are pulled in (x 2.5) and turned the same way (x 1.5), scaled by Strength; Grab is a `far`
+  kind for that, skipped past its size when Draw in is 0. Silk: Draw in 0.6, Spin 1.8 with the kit's S&H LFO on Spin speed (1.2 Hz,
+  depth 0.2, glide 0.4: 0.6 to 3). Measured on the Studio (9 s, drive mode; apply the preset only after the page's first kernels are
+  built, or it stays "compiling"): speed 0.47, together 0.36, turning 22 (p90 46), direction kept 0.46, busy 0.96. About the same as
+  before within one run's noise; the film rests a third of the time (busy 0.68), ours never does. Motion not seen by eye.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
