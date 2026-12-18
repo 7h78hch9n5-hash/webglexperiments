@@ -3,7 +3,7 @@
  * The safety net for engine work: a still of every built-in preset, made the same way each time, compared with the one
  * that was approved. Run it before and after a change under the hood: whatever it lists as changed, look at.
  *
- *   npm run preset-check -- emitters                  # compare with the approved stills (a real GPU, visible windows)
+ *   npm run preset-check -- emitters                  # compare with the approved stills (a a real GPU, one visible window)
  *   npm run preset-check -- emitters --approve        # what it draws now becomes the approved look, for every preset
  *   npm run preset-check -- emitters --approve --only "Silk,Sand"     # ... for these presets only
  *   npm run preset-check -- emitters --only "Silk"    # check just these
@@ -25,7 +25,7 @@ const { startServer } = require('./lib/server');
 const ROOT = path.join(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments.json'), 'utf8'));
 const argv = process.argv.slice(2);
-const opts = { software: false, approve: false, frames: 120, only: null, jobs: 3, slugs: [], w: 960, h: 600 };
+const opts = { software: false, approve: false, frames: 120, only: null, jobs: 1, slugs: [], w: 960, h: 600 };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--approve') opts.approve = true;
@@ -59,8 +59,9 @@ async function still(browser, url, slug, name, frames) {
     await page.goto(url + '/experiments/' + encodeURIComponent(slug) + '/?render=drive&clean&seed=1', { waitUntil: 'load', timeout: 30000 });
     // (asked from here every 200 ms: Playwright's own waiting runs on the page's frames and timers, which stand still while it is driven)
     let up = false;
+    const upAt = Date.now();
     for (let t = 0; t < 300 && !up; t++) {
-      up = await page.evaluate(() => !!(window.Confluence && Confluence.render && Confluence.render.drive && Confluence.render.panel && Confluence.render.drive.started()));
+      up = await page.evaluate(() => !!(window.Confluence && Confluence.render && Confluence.render.drive && Confluence.render.panel && Confluence.render.drive.started() && !(Confluence.render.busy && Confluence.render.busy())));   // (busy: the page says it is still starting, so no frame is stepped before its own loop runs)
       if (!up) await new Promise((r) => setTimeout(r, 200));
     }
     if (!up) return { error: 'the page never started' };

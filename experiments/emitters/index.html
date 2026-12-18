@@ -6855,10 +6855,12 @@ const Net = (() => {
    panel values -> Field.update() -> uniforms + a frame description -> engine.simStep / engine.render.
    ============================================================================================ */
 (async function () {
+  if (window.Confluence && Confluence.render) Confluence.render.busy = () => true;   // not started yet: a stepped clock (renders, checks) holds until the frame loop runs
   const canvas = $('c');
   let engine;
-  try { engine = await createEngine(canvas); } catch (e) { fail(e.message); return; }
-  if (window.Confluence && Confluence.render) Confluence.render.busy = () => !engine.lost && engine.pending > 0;   // renders and checks wait for shaders still compiling
+  try { engine = await createEngine(canvas); } catch (e) { if (window.Confluence && Confluence.render) Confluence.render.busy = null; fail(e.message); return; }
+  let looping = false;
+  if (window.Confluence && Confluence.render) Confluence.render.busy = () => !engine.lost && (!looping || engine.pending > 0);   // renders and checks wait for the start and for shaders still compiling
 
   const narrow = window.innerWidth < 820;
   const COUNTS = [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304].filter((n) => n <= engine.maxCount);
@@ -8790,7 +8792,7 @@ const Net = (() => {
     localStorage.setItem('confluence-quickopen', '1'); } } catch (e) {}
   quickShow();
   window.CONFLUENCE = { engine, panel, UNI, Field, get layer() { return layer; }, get links() { return linkLayer; }, get emitters() { return ES; }, PERF };                  // for the console
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame); looping = true;
 })();
 
 </script>
