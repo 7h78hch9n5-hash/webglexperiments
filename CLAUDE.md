@@ -704,6 +704,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   (not Grab): size 1, strength 2, spin 1.8 + the LFO, draw 0.2, dart speed 1.5 / move time 0.5 / ease smooth, home 3. Measured (5 s):
   speed 0.45, turning 17, direction kept 0.28 (film 0.32), busy 0.67 (film 0.68). With draw 0.6, size 1.3, home 2 it was faster (0.94,
   turning 42) but the whole sphere was wound into a small lump off-centre. Grab keeps its Draw in. Motion not seen by eye.
+  Light on a Cloud, 2026-12-18 (owner's JSON: Sand's light on a Cloud looked flat grey with dark blotches). Cause: on a Cloud formK is
+  only 0.3-0.85 from the veils of the cloud's own noise at the particle's place, and N is flipped toward the eye, so the key gave no
+  form from the front or the back; only shadow and occlusion showed. Now Form from the mass also raises formK toward 1 where the mass
+  gives the facing (wM in shade, any shape). Seen on the Studio with his settings: folds take light and shade. His look was also dim
+  because Key intensity was 0.34 and the camera sat on the far side from the key (orbit -175, light 45, world space).
+  Floating lights' colours (fl1, fl2) moved under Palette (they hid with the group's Force section).
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
