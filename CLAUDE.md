@@ -209,6 +209,12 @@ The README explains the project for humans; this file is the working context.
     Outside the boxes (2026-12-06): tk_blur px / tk_bdim darken, tk_bwin clear area (× box), tk_bsoft soft edge px (defaults: hard edge on the box, 1×). tracker.js only
     hands its boxes over (`C.tracker.blur()`); the glitch overlay draws it (template tkBlurPass: half/quarter-size 13-tap blur, FS_TKM
     masks up to 64 boxes) at the Tracker's place in the chain order, under its boxes. Checked on Plasma Drift and Gradient (Chrome).
+    A page's own things to track (2026-12-18, owner: track lights or peaks, not only brightness): createPanel takes
+    `track: [{ id, name, tip, points() }]`; each is added in front of Lock onto's options (tk_src). points() returns [{ x, y, w, id }]:
+    place as shares of the picture (0..1 from the top left), strength 0..1 (Only above applies), a steady number per thing. No
+    read-back of the picture then; asked every frame. Threshold offers Lights (light, copies, portals), Lasers (beams, flashes),
+    Scan lines (spots where each line crosses the land) and Peaks (findPeaks over the baked heights; tkSpot projects with the camera and
+    drops spots behind a ridge via landAt). Checked as stills on Threshold; Plasma Drift's tracker unchanged. Other pages offer none yet.
   - `kit/audio.js` adds a Sound tab (id `audio`, under the rail's Sound icon, NAMES.audio = 'Sound' since 2026-12-03) and a Sound switch on the bar to every panel
     except Spectrogram (which has its own). An audio file, dropped on the page or loaded there, plays and loops and is kept
     in IndexedDB (cfx-audio, one per page). Keys snd_. It adds the events snd-kick / snd-snare / snd-hat / snd-loud (Bass hit,
