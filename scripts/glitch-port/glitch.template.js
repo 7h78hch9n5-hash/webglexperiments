@@ -326,7 +326,7 @@
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud'), tkb: prog(FS_TKB, 'tkb'), tkm: prog(FS_TKM, 'tkm'), lay: prog(FS_LAY, 'lay'), gwpre: prog(FS_GWPRE, 'gwpre'), gwdown: prog(FS_GWDOWN, 'gwdown'), gwup: prog(FS_GWUP, 'gwup'), gwmix: prog(FS_GWMIX, 'gwmix'), sd: prog(FS_SD, 'sd'), ps: prog(FS_PS, 'ps'), tr: prog(FS_TR, 'tr'), tro: prog(FS_TRO, 'tro'), ggo: prog(FS_GGO, 'ggo') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud'), tkb: prog(FS_TKB, 'tkb'), tkm: prog(FS_TKM, 'tkm'), lay: prog(FS_LAY, 'lay'), gwpre: prog(FS_GWPRE, 'gwpre'), gwdown: prog(FS_GWDOWN, 'gwdown'), gwup: prog(FS_GWUP, 'gwup'), gwmix: prog(FS_GWMIX, 'gwmix'), sd: prog(FS_SD, 'sd'), ps: prog(FS_PS, 'ps'), ggo: prog(FS_GGO, 'ggo') } };
   }
   // [gallery] the tracker's boxes laid into the picture (its canvas comes in premultiplied), so the layers after it glitch them too
   const FS_HUD = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p); o=vec4(texture(uA,p).rgb*(1.-b.a)+b.rgb,1.); }';
@@ -351,9 +351,9 @@
     '  else r=vec3(0.97,0.975,1.)-vec3(l*0.35);\n' +
     '  float k=uA.y; if(uF.x>0.5) k=step(hh(floor(gl_FragCoord.xy/uF.x)+vec2(uA.w*7.13,uA.w*3.17)),uA.y);\n' +
     '  o=vec4(mix(c,clamp(r,0.,1.),k),1.); }';
-  const LAY = { rainbow: 0, flip: 0, glow: 0, disp: 0, sort: 0, trail: 0, gg: 0, look: 1, seed: 0, rk: null };
-  const LAYERS = ['lrb', 'lflip', 'ldisp', 'lsort', 'ltrail', 'ltype', 'lgg', 'lglow'];  // [gallery] Rainbow, Colour flip, Self displacement and Glow as layers of their own, always in the stack (like Datamosh, Grid)
-  const LAYK = { lrb: 'rainbow', lflip: 'flip', ldisp: 'disp', lsort: 'sort', ltrail: 'trail', ltype: 'type', lgg: 'gg', lglow: 'glow' };
+  const LAY = { rainbow: 0, flip: 0, glow: 0, disp: 0, sort: 0, gg: 0, look: 1, seed: 0, rk: null };
+  const LAYERS = ['lrb', 'lflip', 'ldisp', 'lsort', 'ltype', 'lgg', 'lglow'];  // [gallery] Rainbow, Colour flip, Self displacement and Glow as layers of their own, always in the stack (like Datamosh, Grid)
+  const LAYK = { lrb: 'rainbow', lflip: 'flip', ldisp: 'disp', lsort: 'sort', ltype: 'type', lgg: 'gg', lglow: 'glow' };
   /* [gallery] Grid lines (2026-12-08): a graphic grid over the picture, like a drawing's guides. Drawn with the 2D canvas (lines, dotted
      lines, dots or crosses at the crossings, a frame, ticks and numbers along the edges) into GG.cv, then laid over the picture (FS_GGO:
      over, or Invert = the difference, so it shows on any colour). Full picture or inset by a margin. Moves: it drifts (Drift, Direction),
@@ -501,32 +501,6 @@
     if (P.gx_mzlook !== 'lines' || P[gfxKey('mosaic')] === 'off') return false;
     if (CHAIN) { const s = cst(); if (s.off.includes('glitch')) return false; } else if (P.gx_glon !== 'on') return false;
     return c.ln.after === 'hold' || mzBeats() - c.ln.b0 < c.ln.life;
-  }
-  /* [gallery] Light trails (2026-12-17): what is bright leaves a streak along one line (up and down by default) that fades.
-     The streaks live in a pair of textures of their own: each frame the last streaks are spread a little further along the
-     line and dimmed, and the bright parts of the new picture are laid in; then they are added over the picture. */
-  const FS_TR = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex, uPrev;\nuniform vec2 uRes;\nuniform vec4 uA, uB;\nout vec4 o;\n' +
-    'void main(){ vec2 uv=gl_FragCoord.xy/uRes; vec3 c=texture(uTex,uv).rgb; float l=dot(c,vec3(0.2126,0.7152,0.0722));\n' +
-    '  vec3 t=vec3(0.); for(int i=-16;i<=16;i++){ if(uB.x>0.5&&i<0) continue; float f=(float(i)+(i==0?0.:uB.y*sign(float(i))))/16.; t=max(t,texture(uPrev,uv-uA.xy*f).rgb*(1.-abs(f)*0.3)); }\n' +
-    '  o=vec4(max(c*smoothstep(uA.w,uA.w+0.25,l),t*uA.z),1.); }';
-  const FS_TRO = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex, uTr;\nuniform vec2 uRes;\nuniform vec4 uA;\nout vec4 o;\n' +
-    'void main(){ vec2 uv=gl_FragCoord.xy/uRes; vec3 c=texture(uTex,uv).rgb;\n' +
-    '  vec3 t=vec3(texture(uTr,uv-uA.xy).r,texture(uTr,uv).g,texture(uTr,uv+uA.xy).b);\n' +
-    '  o=vec4(max(c,t*uA.z),1.); }';
-  let trUsed = false, trAt = 0, trN = 0;
-  function trPass(src, PR) {               // returns the picture with its trails (a texture of its own)
-    const e = eng, gl = e.gl, w = e.w, h = e.h;
-    if (!e.trA || e.trA.w !== w || e.trA.h !== h) { ['trA', 'trB', 'trO'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } }); e.trA = tex(gl, w, h); e.trB = tex(gl, w, h); e.trO = tex(gl, w, h); e.trLive = false; }
-    const to = e.trA, prev = e.trB, now = performance.now(), dt = Math.min(Math.max((now - trAt) / 1000, 0.001), 0.1); trAt = now;
-    if (!e.trLive) pass(e, e.P.tr, prev, w, h, (T, u) => { T('uTex', src); T('uPrev', src); gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uA, 0, 0, 0, 2); gl.uniform4f(u.uB, 0, 0, 0, 0); });   // start from no trails
-    const a = gwv('gx_trdir', 90) * Math.PI / 180, dx = Math.cos(a), dy = -Math.sin(a), reach = gwv('gx_trlen', 16) * PR * Math.min(dt * 60, 2);   // 16 taps each way, shifted a little every frame so they leave no gaps
-    pass(e, e.P.tr, to, w, h, (T, u) => { T('uTex', src); T('uPrev', prev); gl.uniform2f(u.uRes, w, h);
-      gl.uniform4f(u.uA, dx * reach / w, dy * reach / h, Math.exp(-dt / Math.max(gwv('gx_trlast', 0.5), 0.02)), gwv('gx_trthr', 0.35));
-      gl.uniform4f(u.uB, P.gx_trway === 'one' ? 1 : 0, (trN = (trN + 0.618034) % 1) - 0.5, 0, 0); });
-    const fr = gwv('gx_trfringe', 0) * 10 * PR;
-    pass(e, e.P.tro, e.trO, w, h, (T, u) => { T('uTex', src); T('uTr', to); gl.uniform2f(u.uRes, w, h); gl.uniform4f(u.uA, dx * fr / w, dy * fr / h, gwv('gx_tramt', 1) * LAY.trail, 0); });
-    e.trA = prev; e.trB = to; trUsed = true;
-    return e.trO;
   }
   let sdUsed = false;
   function sdPass(src, PR) {               // into its own pair of textures (Melt reads the one it drew last frame); returns what it drew
@@ -752,9 +726,9 @@
     if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); gridHold(dt); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
     LIVE.mosh = DM.active; LIVE.grid = GRon; LIVE.glitch = !!GQ;
     const TB = C.tracker && C.tracker.blur ? C.tracker.blur() : null;   // [gallery] Tracker › Outside the boxes
-    if (!CHAIN) { LAY.glow = P.gx_gwon === 'on' ? 1 : 0; LAY.disp = P.gx_sdon === 'on' ? 1 : 0; LAY.sort = P.gx_pson === 'on' ? 1 : 0; LAY.trail = P.gx_tron === 'on' ? 1 : 0; LAY.gg = P.gx_ggon === 'on' ? 1 : 0; LAY.type = P.gx_tyon === 'on' ? 1 : 0; }   // [gallery] Glow, Self displacement: without the chain, their own switches
-    const LAYon = (CHAIN && (LAY.rainbow > 0 || LAY.flip > 0)) || LAY.glow > 0 || LAY.disp > 0 || LAY.sort > 0 || LAY.trail > 0 || LAY.gg > 0 || LAY.type > 0;
-    if (!GQ && !DM.active && !GRon && !TB && !LAYon && !mzLinesLive()) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; eng.sdLive = false; eng.trLive = false; } return; }
+    if (!CHAIN) { LAY.glow = P.gx_gwon === 'on' ? 1 : 0; LAY.disp = P.gx_sdon === 'on' ? 1 : 0; LAY.sort = P.gx_pson === 'on' ? 1 : 0; LAY.gg = P.gx_ggon === 'on' ? 1 : 0; LAY.type = P.gx_tyon === 'on' ? 1 : 0; }   // [gallery] Glow, Self displacement: without the chain, their own switches
+    const LAYon = (CHAIN && (LAY.rainbow > 0 || LAY.flip > 0)) || LAY.glow > 0 || LAY.disp > 0 || LAY.sort > 0 || LAY.gg > 0 || LAY.type > 0;
+    if (!GQ && !DM.active && !GRon && !TB && !LAYon && !mzLinesLive()) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; eng.sdLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
     const gl = eng.gl, B = +P.gx_dmblock || 16;
@@ -766,14 +740,14 @@
     // [gallery] the effects in the chain's order (Spectrogram's: mosh, grid, glitch); the last one draws straight to the screen
     let order = CHAIN ? chainOrder() : ['ltype'].concat(CHAIN_DEF.filter((x) => GRID || x !== 'grid'));   // [gallery] without the chain, Type goes under everything
     // [gallery] the Tracker layer: laid into the picture only when a layer after it draws this frame; else its canvas stays on top
-    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'lrb' ? LAY.rainbow > 0 : x === 'lflip' ? LAY.flip > 0 : x === 'lglow' ? LAY.glow > 0 : x === 'ldisp' ? LAY.disp > 0 : x === 'lsort' ? LAY.sort > 0 : x === 'ltrail' ? LAY.trail > 0 : x === 'lgg' ? LAY.gg > 0 : x === 'ltype' ? LAY.type > 0 : x === 'glitch' ? !!GQ || mzLinesLive() : !!GQ);
+    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'lrb' ? LAY.rainbow > 0 : x === 'lflip' ? LAY.flip > 0 : x === 'lglow' ? LAY.glow > 0 : x === 'ldisp' ? LAY.disp > 0 : x === 'lsort' ? LAY.sort > 0 : x === 'lgg' ? LAY.gg > 0 : x === 'ltype' ? LAY.type > 0 : x === 'glitch' ? !!GQ || mzLinesLive() : !!GQ);
     const under = tki >= 0 && !!hudCanvas() && order.slice(tki + 1).some(act);
     if (tki >= 0) order = order.slice(0, tki).concat(TB ? ['tkblur'] : [], under ? ['tracker'] : [], order.slice(tki + 1));   // the blur goes where the Tracker sits, under its boxes
     else if (TB) order = order.concat(['tkblur']);
-    if (!CHAIN) order = order.concat(['ldisp', 'lsort', 'ltrail', 'lgg', 'lglow']);                        // [gallery] without the chain, Self displacement then Glow are drawn last
+    if (!CHAIN) order = order.concat(['ldisp', 'lsort', 'lgg', 'lglow']);                        // [gallery] without the chain, Self displacement then Glow are drawn last
     hudShow(!under);
     const solo = order.filter((x) => x.startsWith('fx:')).map((x) => x.slice(3)), nextT = (x) => (x === eng.gtx ? eng.gtx2 : eng.gtx);
-    let src = eng.cur, drawn = false; sdUsed = false; trUsed = false;
+    let src = eng.cur, drawn = false; sdUsed = false;
     order.forEach((fx, i) => {
       const last = i === order.length - 1;
       if (fx === 'mosh') src = dmPass(paused ? 0 : rawDt, src);
@@ -802,9 +776,6 @@
       } else if (fx === 'ldisp') {                                             // [gallery] Self displacement over the picture so far
         if (!(LAY.disp > 0)) return;
         src = sdPass(src, PR);
-      } else if (fx === 'ltrail') {                                            // [gallery] Light trails over the picture so far
-        if (!(LAY.trail > 0)) return;
-        src = trPass(src, PR);
       } else if (fx === 'lsort') {                                             // [gallery] Pixel sort over the picture so far
         if (!(LAY.sort > 0)) return;
         const to = last ? null : eng.gtx ? nextT(src) : psTex(); psPass(src, to, PR);
@@ -832,7 +803,7 @@
       }
     });
     if (!drawn) pass(eng, eng.P.copy, null, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h); });
-    eng.sdLive = sdUsed; eng.trLive = trUsed;
+    eng.sdLive = sdUsed;
     eng.cv.style.visibility = 'visible';
   }
 
@@ -862,7 +833,7 @@
     split: { one: ['gx_glcsplit'], s: ['gx_glcsplitpx'], h: 'distance' }, rainbow: { one: ['gx_glrb'], s: ['gx_glrbamt'], h: 'strength' },
     blocks: { c: ['gx_glblocks'], h: 'how often' }, stipple: { s: ['gx_glstip'], h: 'amount' }, grain: { s: ['gx_glgrain'], h: 'amount' },
     mosaic: { one: ['gx_mzmos'], s: ['gx_mzcover'], h: 'coverage' }, panels: { one: ['gx_mzpan'], s: ['gx_mzpn'], h: 'how many' },
-    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' }, lrb: { h: 'strength' }, lflip: { h: 'how much is flipped' }, ldisp: { h: 'amount' }, lsort: { h: 'how long the streaks' }, ltrail: { h: 'how strong' }, lgg: { h: 'how strong' }, ltype: { h: 'how strong' }, lglow: { h: 'amount' },
+    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' }, lrb: { h: 'strength' }, lflip: { h: 'how much is flipped' }, ldisp: { h: 'amount' }, lsort: { h: 'how long the streaks' }, lgg: { h: 'how strong' }, ltype: { h: 'how strong' }, lglow: { h: 'amount' },
     mosh: { s: ['gx_dmamt'], h: 'amount' }, grid: { s: ['gx_gramt'], h: 'mix' },
   };
   /* [gallery] Colour flip: Spectrogram's treatments (each cut picks a look for the inside and the outside of the frame) as one effect.
@@ -878,7 +849,7 @@
   const famOf = (id) => (FAMS.find((f) => f[1].includes(id)) || ['Frame'])[0];
   const GFX_IDS = GFX.map((g) => g[0]);
   const CHIP_IDS = GFX_IDS.map((x) => (FLIP_IDS.includes(x) ? 'flip' : x)).filter((x, i, a) => a.indexOf(x) === i);   // the effects as chips: the looks are one
-  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'lrb' ? 'Rainbow' : id === 'lflip' ? 'Colour flip' : id === 'lglow' ? 'Glow' : id === 'ldisp' ? 'Self displacement' : id === 'lsort' ? 'Pixel sort' : id === 'ltrail' ? 'Light trails' : id === 'lgg' ? 'Grid lines' : id === 'ltype' ? 'Type' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
+  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'lrb' ? 'Rainbow' : id === 'lflip' ? 'Colour flip' : id === 'lglow' ? 'Glow' : id === 'ldisp' ? 'Self displacement' : id === 'lsort' ? 'Pixel sort' : id === 'lgg' ? 'Grid lines' : id === 'ltype' ? 'Type' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
   /* [gallery] how each effect plays: Off, Always (at its level), Steps (its one-bar pattern) or Hits (for a while after each of its hits:
      a sound hit, one of the page's own events, the beat or the bar). The one rule for Datamosh, Grid and every glitch effect. */
   const MODES = [['off', 'Off'], ['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']];
@@ -994,7 +965,7 @@
     const gOn = !s.off.includes('glitch'), lit = [];
     s.fx.forEach((id, k) => { if (!gOn || k >= nIn) return; const l = live(id); if (l) lit.push([id, l]); });
     // [gallery] Rainbow and Colour flip as their own layers: no cut, their level is how strong (rainbow) or how much flips; a new look on each step or hit
-    LAY.rainbow = 0; LAY.flip = 0; LAY.glow = 0; LAY.disp = 0; LAY.sort = 0; LAY.trail = 0; LAY.gg = 0; LAY.type = 0;
+    LAY.rainbow = 0; LAY.flip = 0; LAY.glow = 0; LAY.disp = 0; LAY.sort = 0; LAY.gg = 0; LAY.type = 0;
     if (fresh.lgg || (mode(s, 'lgg') === 'always' && newBeat)) GG.n++;            // [gallery] Grid lines: its hits
     if (fresh.ltype || (mode(s, 'ltype') === 'always' && newBeat)) TY.n++;        // [gallery] Type: its hits
     LAYERS.forEach((L) => {
@@ -1052,7 +1023,7 @@
       // the grid's 'kicks' (Hit surge, Reshuffle on hits, Breathing on hits): its lit steps and hits, or every beat when it plays Always
       if (GRID && (fresh.grid || (mode(s, 'grid') === 'always' && newStep && abs % 4 === 0))) { GS.kAge = 0; GS.kS = fresh.grid ? liveS('grid') : 1; gridKick(); }   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
     } finally { P = prevP; }
-    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1; if (LAY.rainbow > 0) hits.lrb = 1; if (LAY.flip > 0) hits.lflip = 1; if (LAY.glow > 0) hits.lglow = 1; if (LAY.disp > 0) hits.ldisp = 1; if (LAY.sort > 0) hits.lsort = 1; if (LAY.trail > 0) hits.ltrail = 1; if (LAY.gg > 0) hits.lgg = 1; if (LAY.type > 0) hits.ltype = 1;
+    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1; if (LAY.rainbow > 0) hits.lrb = 1; if (LAY.flip > 0) hits.lflip = 1; if (LAY.glow > 0) hits.lglow = 1; if (LAY.disp > 0) hits.ldisp = 1; if (LAY.sort > 0) hits.lsort = 1; if (LAY.gg > 0) hits.lgg = 1; if (LAY.type > 0) hits.ltype = 1;
     chainHits = hits;
     return Q;
   }
@@ -1081,8 +1052,8 @@
     if (hs !== chainHitSig) { chainHitSig = hs; vs.forEach((v) => v.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit]))); }
   }
   const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker', lrb: 'Rainbow', lflip: 'Colour flip', ldisp: 'Self displacement', lsort: 'Pixel sort', ltrail: 'Light trails', lgg: 'Grid lines', ltype: 'Type', lglow: 'Glow' };
-  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null, lrb: famTab('Rainbow'), lflip: famTab('Colour flip'), ldisp: 'cfx-gl-disp', lsort: 'cfx-gl-sort', ltrail: 'cfx-gl-trail', lgg: 'cfx-gl-gg', ltype: 'cfx-gl-type', lglow: 'post-glow' };
+  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker', lrb: 'Rainbow', lflip: 'Colour flip', ldisp: 'Self displacement', lsort: 'Pixel sort', lgg: 'Grid lines', ltype: 'Type', lglow: 'Glow' };
+  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null, lrb: famTab('Rainbow'), lflip: famTab('Colour flip'), ldisp: 'cfx-gl-disp', lsort: 'cfx-gl-sort', lgg: 'cfx-gl-gg', ltype: 'cfx-gl-type', lglow: 'post-glow' };
   const LV_NAME = ['', 'Low', 'Mid', 'Full'];
   const stepsHtml = (p) => '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div>';
   const tabLink = (tab, name, title) => (tab ? '<button type="button" class="gx-name gx-go" data-act="tab" data-tab="' + tab + '" title="' + esc2(title || 'Open the ' + name + ' settings') + '">' + esc2(name) + '</button>' : '<span class="gx-name">' + esc2(name) + '</span>');
@@ -1262,8 +1233,8 @@
   // Datamosh and Grid: on brings back how they last played (Grid: Always the first time; Datamosh: on a hit, or its steps)
   function onOff(s, id) {
     if (mode(s, id) !== 'off') { s.was[id] = mode(s, id); s.m[id] = 'off'; return; }
-    if ((id === 'lglow' || id === 'ldisp' || id === 'lsort' || id === 'ltrail' || id === 'lgg' || id === 'ltype') && !s.lv[id]) s.lv[id] = 3;  // [gallery] Glow comes in at full: its Amount is what shows
-    const m = s.was[id] || (id === 'grid' || id === 'lglow' || id === 'ldisp' || id === 'lsort' || id === 'ltrail' || id === 'lgg' || id === 'ltype' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
+    if ((id === 'lglow' || id === 'ldisp' || id === 'lsort' || id === 'lgg' || id === 'ltype') && !s.lv[id]) s.lv[id] = 3;  // [gallery] Glow comes in at full: its Amount is what shows
+    const m = s.was[id] || (id === 'grid' || id === 'lglow' || id === 'ldisp' || id === 'lsort' || id === 'lgg' || id === 'ltype' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
     s.m[id] = m;
     if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
     if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
@@ -1309,12 +1280,12 @@
     else if (act === 'recipe') {                       // a few effects from different families, mostly on steps, in a new order
       const fams = FAMS.map((f) => f[1].filter((x) => CHIP_IDS.includes(x))).filter((f) => f.length).sort(() => Math.random() - 0.5);
       s.fx = fams.slice(0, 2 + Math.floor(Math.random() * 3)).map((f) => f[Math.floor(Math.random() * f.length)]);
-      const gw = { m: s.m.lglow, lv: s.lv.lglow, p: s.p.lglow }, sd = { m: s.m.ldisp, lv: s.lv.ldisp, p: s.p.ldisp }, pso = { m: s.m.lsort, lv: s.lv.lsort, p: s.p.lsort }, trl = { m: s.m.ltrail, lv: s.lv.ltrail, p: s.p.ltrail }, gg = { m: s.m.lgg, lv: s.lv.lgg, p: s.p.lgg }, ty = { m: s.m.ltype, lv: s.lv.ltype, p: s.p.ltype };   // [gallery] Glow is a finish, not part of the recipe's dice: it stays as it was
+      const gw = { m: s.m.lglow, lv: s.lv.lglow, p: s.p.lglow }, sd = { m: s.m.ldisp, lv: s.lv.ldisp, p: s.p.ldisp }, pso = { m: s.m.lsort, lv: s.lv.lsort, p: s.p.lsort }, gg = { m: s.m.lgg, lv: s.lv.lgg, p: s.p.lgg }, ty = { m: s.m.ltype, lv: s.lv.ltype, p: s.p.ltype };   // [gallery] Glow is a finish, not part of the recipe's dice: it stays as it was
       s.off = []; s.solo = []; s.p = {}; s.m = {}; s.lv = {};
       s.fx.forEach((x) => { s.m[x] = 'steps'; s.p[x] = dealPat(x); });
       if (Math.random() < 0.4) { const x = s.fx[Math.floor(Math.random() * s.fx.length)]; s.m[x] = 'always'; s.lv[x] = 1; }
       if (s.fx.includes('flip')) s.draw = FLIP_IDS.filter((x) => x !== 'outline' && Math.random() < 0.55).concat(Math.random() < 0.2 ? ['outline'] : []);
-      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off'; s.m.lrb = 'off'; s.m.lflip = 'off'; if (gw.m) s.m.lglow = gw.m; if (gw.lv) s.lv.lglow = gw.lv; if (gw.p) s.p.lglow = gw.p; if (sd.m) s.m.ldisp = sd.m; if (sd.lv) s.lv.ldisp = sd.lv; if (sd.p) s.p.ldisp = sd.p; if (pso.m) s.m.lsort = pso.m; if (pso.lv) s.lv.lsort = pso.lv; if (pso.p) s.p.lsort = pso.p; if (trl.m) s.m.ltrail = trl.m; if (trl.lv) s.lv.ltrail = trl.lv; if (trl.p) s.p.ltrail = trl.p; if (gg.m) s.m.lgg = gg.m; if (gg.lv) s.lv.lgg = gg.lv; if (gg.p) s.p.lgg = gg.p; if (ty.m) s.m.ltype = ty.m; if (ty.lv) s.lv.ltype = ty.lv; if (ty.p) s.p.ltype = ty.p;
+      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off'; s.m.lrb = 'off'; s.m.lflip = 'off'; if (gw.m) s.m.lglow = gw.m; if (gw.lv) s.lv.lglow = gw.lv; if (gw.p) s.p.lglow = gw.p; if (sd.m) s.m.ldisp = sd.m; if (sd.lv) s.lv.ldisp = sd.lv; if (sd.p) s.p.ldisp = sd.p; if (pso.m) s.m.lsort = pso.m; if (pso.lv) s.lv.lsort = pso.lv; if (pso.p) s.p.lsort = pso.p; if (gg.m) s.m.lgg = gg.m; if (gg.lv) s.lv.lgg = gg.lv; if (gg.p) s.p.lgg = gg.p; if (ty.m) s.m.ltype = ty.m; if (ty.lv) s.lv.ltype = ty.lv; if (ty.p) s.p.ltype = ty.p;
       ['mosh', 'grid'].forEach((x) => { if (s.m[x] === 'steps') s.p[x] = dealPat(x); });
       const st = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).sort(() => Math.random() - 0.5);
       const tk = all.indexOf('tracker');                  // the Tracker keeps its place (on top, or under some of them)
@@ -1629,18 +1600,6 @@
       sl('gx_sdfringe', 'Fringe', 0, 1, 0.01, 0, pct, 'Splits red and blue along the push, a colour edge where the picture moves.'),
     ] };
     // [gallery] Pixel sort: runs of the picture put in order of brightness (a layer with the chain; else its own switch, drawn after Self displacement)
-    // [gallery] Light trails (2026-12-17): bright parts leave fading streaks along one line (a layer with the chain; else its own switch, drawn after Pixel sort)
-    const TR_G = { name: 'Light trails', id: 'gx-tr', open: true, rows: [
-      { type: 'note', text: CHAIN ? 'Bright parts of the picture leave streaks that run up and down and fade, like a long exposure. It works at its place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'Bright parts of the picture leave streaks that run up and down and fade, like a long exposure. Drawn after the glitch.' },
-      ch('gx_tron', 'Light trails', 'off', [['off', 'Off'], ['on', 'On']], 'Fading streaks behind everything bright, drawn after the glitch.'),
-      sl('gx_tramt', 'Amount', 0, 2, 0.01, 1, pct, 'How bright the streaks are over the picture. A level in Layers scales it.', { look: 'circle' }),
-      sl('gx_trlen', 'Reach', 1, 48, 1, 16, (v) => Math.round(v) + ' px', 'How far a streak grows each frame along its line. Higher: long streaks from a short flash.', { look: 'circle' }),
-      sl('gx_trlast', 'Lasts', 0.05, 4, 0.01, 0.5, (v) => v.toFixed(2) + ' s', 'How long a streak takes to fade.', { look: 'circle' }),
-      sl('gx_trdir', 'Direction', 0, 360, 1, 90, (v) => Math.round(v) + '\u00b0', 'The line the streaks run along. 90\u00b0: up and down, 0\u00b0: sideways.', { look: 'line' }),
-      Object.assign(ch('gx_trway', 'Runs', 'both', [['both', 'Both ways'], ['one', 'One way']], 'Both ways: streaks grow out to both sides of what is bright. One way: only toward the Direction.'), { seg: true }),
-      sl('gx_trthr', 'Threshold', 0, 1, 0.01, 0.35, pct, 'How bright something must be to leave a streak. Lower: more of the picture streaks.'),
-      sl('gx_trfringe', 'Fringe', 0, 1, 0.01, 0, pct, 'Splits the streaks into red and blue along their line.'),
-    ] };
     const PS_G = { name: 'Pixel sort', id: 'gx-ps', open: true, rows: [
       { type: 'note', text: CHAIN ? 'Runs of pixels put in order, dark to bright, so the picture streaks. It works at its place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'Runs of pixels put in order, dark to bright, so the picture streaks. Drawn over everything (before Glow).' },
       ch('gx_pson', 'Pixel sort', 'off', [['off', 'Off'], ['on', 'On']], 'Runs of pixels put in order of brightness, drawn after the glitch.'),
@@ -1703,7 +1662,7 @@
       return WD.prefixRows(gs, 'gx_ty_').map((g) => Object.assign(g, { rows: g.rows.map((r) => (r.k === 'gx_ty_every' ? Object.assign({}, r, { value: '0' }) : r)) }));
     })();
     const TY_TAB = { id: 'cfx-gl-type', name: 'Type', groups: [TYL_G].concat(TY_GROUPS) };
-    let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, { id: 'cfx-gl-sort', name: 'Pixel sort', groups: [PS_G] }, { id: 'cfx-gl-trail', name: 'Trails', groups: [TR_G] }, TY_TAB, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }]);
+    let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, { id: 'cfx-gl-sort', name: 'Pixel sort', groups: [PS_G] }, TY_TAB, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }]);
     if (CHAIN) {
       /* [gallery] the chain's pages: a tab for each part. Layers (the order, the switches and the patterns), Rhythm (when hits come, and the
          pads), Datamosh, Grid, a tab per family of glitch effects, and the Tracker. */
@@ -1738,7 +1697,7 @@
       PADS.rows[0] = { type: 'note', text: 'Pads play every glitch effect, lit in Layers or not. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
       // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
       // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show
-      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars', 'gx_gwon', 'gx_sdon', 'gx_pson', 'gx_tron', 'gx_ggon', 'gx_tyon']);
+      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars', 'gx_gwon', 'gx_sdon', 'gx_pson', 'gx_ggon', 'gx_tyon']);
       const free = (g) => Object.assign({}, g, { rows: g.rows.map((r) => {
         if (r.k && GONE.includes(r.k)) return Object.assign({}, r, { when: HIDE });
         if (!r.when || !Object.keys(r.when).some((k) => GONE.includes(k))) return r;
@@ -1773,9 +1732,9 @@
         if (r.k === 'gx_grbmode') return Object.assign({}, r, { options: r.options.map((o) => (o[0] === 'kick' ? [o[0], 'New size on hits'] : o)) });
         return r; }) })) });
       const GLOW_TAB = { id: 'post-glow', name: 'Glow', groups: [free(GLOW_G)] };
-      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, { id: 'cfx-gl-sort', name: 'Pixel sort', groups: [free(PS_G)] }, { id: 'cfx-gl-trail', name: 'Trails', groups: [free(TR_G)] }, Object.assign({}, TY_TAB, { groups: [free(TYL_G)].concat(TY_GROUPS) }), { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, GLOW_TAB]);
+      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, { id: 'cfx-gl-sort', name: 'Pixel sort', groups: [free(PS_G)] }, Object.assign({}, TY_TAB, { groups: [free(TYL_G)].concat(TY_GROUPS) }), { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, GLOW_TAB]);
       { const playG = (ids) => ({ name: 'Plays', flat: true, open: true, rows: [{ type: 'custom', build: (el) => buildPlay(el, ids) }] });   // [gallery] 2026-12-15
-        const own = { 'cfx-mosh': ['mosh'], 'cfx-grid': ['grid'], 'cfx-gl-disp': ['ldisp'], 'cfx-gl-sort': ['lsort'], 'cfx-gl-trail': ['ltrail'], 'cfx-gl-type': ['ltype'], 'cfx-gl-gg': ['lgg'], 'post-glow': ['lglow'] };
+        const own = { 'cfx-mosh': ['mosh'], 'cfx-grid': ['grid'], 'cfx-gl-disp': ['ldisp'], 'cfx-gl-sort': ['lsort'], 'cfx-gl-type': ['ltype'], 'cfx-gl-gg': ['lgg'], 'post-glow': ['lglow'] };
         FAMS.forEach(([fam, ids]) => { own[famTab(fam)] = ids.filter((x) => CHIP_IDS.includes(x)).concat(fam === 'Rainbow' ? ['lrb'] : fam === 'Colour flip' ? ['lflip'] : []); });
         FXTABS.forEach((t) => { const ids = (own[t.id] || []).filter((x) => x !== 'grid' || GRID); if (ids.length) t.groups = [playG(ids)].concat(t.groups); }); }
       // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
