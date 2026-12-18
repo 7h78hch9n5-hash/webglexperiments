@@ -699,6 +699,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   depth 0.2, glide 0.4: 0.6 to 3). Measured on the Studio (9 s, drive mode; apply the preset only after the page's first kernels are
   built, or it stays "compiling"): speed 0.47, together 0.36, turning 22 (p90 46), direction kept 0.46, busy 0.96. About the same as
   before within one run's noise; the film rests a third of the time (busy 0.68), ours never does. Motion not seen by eye.
+  Same day, owner: "I dont think it's a grab force… rotation in the particles like a vortex, tornado or swirl". Swirl (case 3) got the
+  same outer Draw in field, shaped as a vortex (toward the axis x 3, turning x 2.5 / distance), and is a `far` kind too. Silk = ONE Swirl
+  (not Grab): size 1, strength 2, spin 1.8 + the LFO, draw 0.2, dart speed 1.5 / move time 0.5 / ease smooth, home 3. Measured (5 s):
+  speed 0.45, turning 17, direction kept 0.28 (film 0.32), busy 0.67 (film 0.68). With draw 0.6, size 1.3, home 2 it was faster (0.94,
+  turning 42) but the whole sphere was wound into a small lump off-centre. Grab keeps its Draw in. Motion not seen by eye.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
