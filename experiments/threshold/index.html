@@ -73,7 +73,7 @@
                contourMode: 'off', contourStep: 2.5, contourWidth: 1, contourOpacity: 0.5, contourLit: 0.6, contourScanStrength: 1 },
     laser:   { enabled: false, count: 9, layout: 'row', x: 20, spread: 260, depth: 150, seed: 7,
                jitter: 0, widthVar: 0, brightVar: 0, endVar: 0, core: 0.5, haze: 0.6, hazeWidth: 30,
-               motion: 'static', speed: 1, width: 0.04, glow: 1, intensity: 1.5, heightFade: 0.25, ground: 1, cast: 1, reach: 1,
+               motion: 'static', speed: 1, flashOn: 'auto', flashRate: 3, flashBurst: 3, flashLen: 0.6, flashRange: 260, width: 0.04, glow: 1, intensity: 1.5, heightFade: 0.25, ground: 1, cast: 1, reach: 1,
                hue: 185, sat: 0.9, useLightColor: false },
     lens:    { motionSplit: 0, splitSensitivity: 1, splitLinger: 0.6, splitMode: 'horizontal', splitTarget: 'glow', splitGlitch: 4,
                streak: 0, streakLength: 1, streakDir: 'h', streakColor: 'natural', streakThreshold: 1.5 },
@@ -1365,10 +1365,54 @@
   const beamRand = (i, k) => { const x = Math.sin((i + 1) * 127.1 + k * 311.7 + P.laser.seed * 74.7) * 43758.5453; return x - Math.floor(x); };
   const beamBase = [], beamTouch = [];
   let beamKey = '';
+  // Travel: every laser is a flash of its own. It lights up once at a spot in the land ahead, fades and is gone,
+  // while new ones keep coming elsewhere; lit, it stays planted in the land and passes by with it.
+  let flashes = [], flashDue = 0, flashHitsWere = null, flashBeatWas = null, flashN = 0;
+  const fireFlash = (n = 1) => { flashDue += n; };
+  function updateFlashes(dt) {
+    const Z = P.laser, hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
+    if (Z.flashOn === 'auto') flashDue += dt * Z.flashRate;
+    else {
+      if (flashHitsWere && (hs[Z.flashOn] || 0) > (flashHitsWere[Z.flashOn] || 0)) flashDue += Z.flashBurst;
+      const div = Z.flashOn === 'bar' ? 4 : Z.flashOn === 'beat' ? 1 : 0, b = div ? Math.floor(panel.beats() / div) : null;
+      if (div && flashBeatWas !== null && b !== flashBeatWas) flashDue += Z.flashBurst;
+      flashBeatWas = b;
+    }
+    flashHitsWere = hs;
+    flashDue = Math.min(flashDue, MAX_BEAMS);
+    while (flashDue >= 1) {
+      flashDue -= 1;
+      const k = ++flashN, r = j => beamRand(k, j);
+      const z = Math.max(-460, Math.min(40, -Z.depth + (r(2) - 0.5) * Z.flashRange));   // where it stands when it lights up
+      const zw = z - TRV.dist, x = Z.x + (r(1) - 0.5) * Z.spread + travelRow(zw).path - 2;
+      const ground = heightAt(x, z), lift = Z.endVar > 0 && r(7) < 0.55 ? r(8) * Z.endVar : 0;
+      flashes.push({ x, zw, age: 0, life: Z.flashLen * (0.7 + 0.6 * r(3)), touch: lift > 0 ? 0 : 1,
+        base: lift > 0 ? ground + lift : ground - 4 - 0.6 * P.surface.detail,
+        w: 1 - Z.brightVar * r(9), wd: 1 + Z.widthVar * (Math.pow(r(10), 2) * 5 - 0.6) });
+      if (flashes.length > MAX_BEAMS) flashes.shift();
+    }
+    flashes = flashes.filter(f => (f.age += dt) < f.life && f.zw + TRV.dist < 90);
+    flashes.forEach((f, i) => {
+      const k = f.age / f.life, env = Math.min(f.age / 0.03, 1) * Math.pow(1 - k, 2.2);   // on at once, then a long fade
+      U.uBeams.value[i].set(f.x, f.zw + TRV.dist, f.base, f.w * env);
+      U.uBeamsB.value[i].set(f.wd, f.touch, 0, 0);
+    });
+    U.uBeamCount.value = flashes.length;
+  }
   function updateLasers(t) {
     const Z = P.laser;
     U.uBeamInt.value = Z.enabled ? Z.intensity : 0;
     if (!Z.enabled) return;
+    if (TRV.on) updateFlashes(P.session.paused ? 0 : lightDt);
+    else { flashes = []; flashDue = 0; flashHitsWere = null; flashBeatWas = null; }
+    if (!TRV.on) updateBeams(t);
+    U.uBeamCore.value = Z.core; U.uBeamHaze.value = Z.haze; U.uBeamHazeW.value = Z.hazeWidth;
+    U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground; U.uBeamCast.value = Z.cast; U.uBeamReach.value = Math.max(Z.reach, 0.05);
+    if (Z.useLightColor) U.uBeamCol.value.copy(U.uLightCol.value);
+    else { const c = hueToRGB(Z.hue, Z.sat); U.uBeamCol.value.set(c[0], c[1], c[2]); }
+  }
+  function updateBeams(t) {
+    const Z = P.laser;
     const n = Math.max(1, Math.min(MAX_BEAMS, Math.round(Z.count)));
     U.uBeamCount.value = n;
     const sweep = Z.motion === 'sweep' ? Math.sin(t * Z.speed * 0.6) * Z.spread * 0.3 : 0;
@@ -1384,14 +1428,7 @@
       }
       else { x = Z.x + (beamRand(i, 1) - 0.5) * Z.spread; z = -Z.depth + (beamRand(i, 2) - 0.5) * Math.min(Z.spread, 160); }
       x += sweep;
-      // Travel: the lasers are planted in the land. They come toward the camera with it, go past, and rise again far off
-      let ride = 1;
-      if (TRV.on) {
-        z = 90 - pmod(90 - (z + TRV.dist), 560);
-        x += travelRow(z - TRV.dist).path - 2;                    // they keep to the valley floor as the valley bends
-        ride = ss(-470, -400, z) * (1 - ss(62, 90, z));
-      }
-      if (recompute || TRV.on || beamBase[i] === undefined) {
+      if (recompute || beamBase[i] === undefined) {
         const ground = heightAt(x, z);
         // Some beams stop short in mid-air when end variation is up
         const lift = Z.endVar > 0 && beamRand(i, 7) < 0.55 ? beamRand(i, 8) * Z.endVar : 0;
@@ -1403,14 +1440,10 @@
       if (Z.motion === 'chase') w = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (t * Z.speed * 0.5 - i / n)), 6);
       else if (Z.motion === 'flicker') w = beamRand(i, Math.floor(t * Z.speed * 8)) > 0.45 ? 1 : 0;
       else if (Z.motion === 'pulse') w = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * Z.speed * 3), 2);
-      w *= (1 - Z.brightVar * beamRand(i, 9)) * ride;
+      w *= 1 - Z.brightVar * beamRand(i, 9);
       U.uBeams.value[i].set(x, z, beamBase[i], w);
       U.uBeamsB.value[i].set(1 + Z.widthVar * (Math.pow(beamRand(i, 10), 2) * 5 - 0.6), beamTouch[i] ?? 1, 0, 0);
     }
-    U.uBeamCore.value = Z.core; U.uBeamHaze.value = Z.haze; U.uBeamHazeW.value = Z.hazeWidth;
-    U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground; U.uBeamCast.value = Z.cast; U.uBeamReach.value = Math.max(Z.reach, 0.05);
-    if (Z.useLightColor) U.uBeamCol.value.copy(U.uLightCol.value);
-    else { const c = hueToRGB(Z.hue, Z.sat); U.uBeamCol.value.set(c[0], c[1], c[2]); }
   }
 
   let spinGo = 0, turnGo = 0, tiltGo = 0, lightDt = 0;
@@ -1563,6 +1596,11 @@
     'laser.enabled': 'Thin vertical beams rising from the ground into the sky.',
     'laser.count': 'How many beams there are.',
     'laser.layout': 'Row lines the beams up side by side at one distance. Scattered places them randomly across an area.',
+    'laser.flashOn': 'In Travel every laser is one flash: it lights up at a spot in the land ahead, fades and is gone. On their own: a steady scatter. Or a handful on each bar, beat or sound hit.',
+    'laser.flashRate': 'How many lasers flash each second.',
+    'laser.flashBurst': 'How many lasers flash on each bar, beat or hit.',
+    'laser.flashLen': 'How long a flash takes to fade away.',
+    'laser.flashRange': 'How deep the stretch of land is where flashes land, around Distance. 0 puts them all at one distance.',
     'laser.x': 'Moves the whole group of beams left or right.',
     'laser.spread': 'How wide an area the beams cover.',
     'laser.depth': 'How far from the camera the beams stand.',
@@ -1782,7 +1820,7 @@
     shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
           { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
-    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['scanline', 'Send a scan line', () => fireScan()]],
+    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['scanline', 'Send a scan line', () => fireScan()], ['laserflash', 'Laser flash', () => fireFlash(P.laser.flashBurst)]],
     isPaused: () => P.session.paused,
     presets: [
       { name: 'Monolith', desc: 'The original: a white panel glitching over dark snow.',
@@ -1945,14 +1983,20 @@
         { name: 'Lasers', rows: [
           { type: 'buttons', buttons: [{ label: 'Light curtain preset', onClick: () => applyLaserPreset() }, { label: 'Shuffle beams', onClick: () => setVal('laser.seed', Math.floor(Math.random() * 1000)) }] },
           onOff('laser.enabled', 'Vertical lasers'),
-          sl('laser.count', 'Number of beams', 1, 48, 1),
-          chips('laser.layout', 'Layout', [['row', 'Row'], ['scatter', 'Scattered']]),
+          { ...sl('laser.count', 'Number of beams', 1, 48, 1), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...chips('laser.layout', 'Layout', [['row', 'Row'], ['scatter', 'Scattered']]), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...chips('laser.flashOn', 'Flashes come', [['auto', 'On their own'], ['bar', 'Bar'], ['beat', 'Beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']]), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('laser.flashRate', 'Flashes a second', 0.2, 20, 0.1), when: { [KEY['camera.mode']]: 'travel', [KEY['laser.flashOn']]: 'auto' } },
+          { ...sl('laser.flashBurst', 'Flashes each time', 1, 12, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['laser.flashOn']]: ['bar', 'beat', 'kick', 'snare', 'hat'] } },
+          { ...sl('laser.flashLen', 'A flash lasts', 0.05, 3, 0.01, { unit: ' s' }), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('laser.flashRange', 'Near to far', 0, 480, 1), when: { [KEY['camera.mode']]: 'travel' } },
+          { type: 'buttons', buttons: [{ label: 'Flash now', onClick: () => fireFlash(P.laser.flashBurst) }], when: { [KEY['camera.mode']]: 'travel' } },
           sl('laser.x', 'Left and right', -250, 250, 1),
           sl('laser.spread', 'Spread', 0, 600, 1),
           sl('laser.depth', 'Distance', 30, 420, 1),
-          sl('laser.jitter', 'Uneven spacing', 0, 1, 0.01, { zero: true }),
-          chips('laser.motion', 'Motion', [['static', 'Still'], ['sweep', 'Sweep'], ['chase', 'Chase'], ['flicker', 'Flicker'], ['pulse', 'Pulse']]),
-          sl('laser.speed', 'Speed', 0.05, 5, 0.05),
+          { ...sl('laser.jitter', 'Uneven spacing', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...chips('laser.motion', 'Motion', [['static', 'Still'], ['sweep', 'Sweep'], ['chase', 'Chase'], ['flicker', 'Flicker'], ['pulse', 'Pulse']]), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...sl('laser.speed', 'Speed', 0.05, 5, 0.05), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
         ]},
         { name: 'Laser look', rows: [
           sl('laser.width', 'Beam thickness', 0.002, 2, 0.002),
