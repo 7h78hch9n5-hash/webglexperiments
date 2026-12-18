@@ -63,7 +63,7 @@
     shape:   { seed: 921, massif: 1, peak: 1, crests: 1, far: 1, foreground: 1 },
     air:     { fog: 0.0028, scatter: 1, haze: 0.12, sky: 1,
                vol: 0.4, volHeight: 40, shafts: 1, forward: 0.55, patchy: 0.5, volDrift: 1, volQuality: lowPower ? 'low' : 'medium' },
-    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0, tilt: 0, travelSpeed: 25,
+    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0, tilt: 0, travelSpeed: 25, reach: 1100, roll: 0, rollSpeed: 0,
                bends: 1, ride: 0.5, steer: 0, surge: 'off', surgeAmt: 2 },
     image:   { exposure: 1.35, contrast: 1.12, bloom: 1, threshold: 1, vignette: 0.85, grain: 1, grainSize: 1.5,
                grainMoves: true, scale: Math.min(window.devicePixelRatio || 1, 1.5), saturation: 1,
@@ -145,8 +145,14 @@
     if (ORB.on) {
       const side = 2 * (ORB.R + 330), seg = Math.min(1023, Math.round(side / 1.56));
       T.w = T.d = side; T.segX = T.segZ = seg; T.x0 = ORB.cx - side / 2; T.z0 = ORB.cz - side / 2;
+    } else if (TRV.on) {
+      // Travel holds a deeper stretch of land (camera.reach), so the far mountains are lost in the air before the land ends
+      const far = Math.min(Math.max(P.camera.reach || 1100, 560), 1600);
+      T.d = far + 100; T.z0 = -far; T.segZ = Math.round(T.d / 1.5675);
+      T.w = 1500 + (far - 560) * 1.6; T.x0 = -T.w / 2; T.segX = Math.min(1023, Math.round(T.w / 1.565));
     } else { T.w = 1500; T.d = 660; T.segX = 959; T.segZ = 421; T.x0 = -750; T.z0 = -560; }
   }
+  const travelReach = () => (TRV.on ? (-T.z0 + 80) / 640 : 1);   // how much farther than the still view the mesh must reach
   const ss = (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
   // The endless land of Travel: a valley that wanders a little, walls rising on both sides, now and then a low
   // ridge across it. zw is a place in that land (the picture's z, less the distance travelled).
@@ -796,11 +802,23 @@
   scene.add(terrain);
 
   // ---------- Simplified mesh overlay: real points and straight edges on a subset of the vertices ----------
+  // In Travel the overlay is an even grid that belongs to the land: its rows slide toward the camera with it
+  // (OV.sz = one row's depth; the shader shifts the grid by the distance travelled, modulo that, so a row that
+  // passes the camera is the next one coming). Elsewhere it is every Nth vertex of the view-shaped mesh.
+  const OV = { sz: 0, far: 0, trv: false };
   function buildOverlayGeo(n, step) {
     const D0 = 10, D1 = 640, ZC = 70;
-    const cols = Math.floor(n / step), rows = Math.floor(n / step);
+    const trv = TRV.on, far = -T.z0;
+    let cols = Math.floor(n / step), rows = Math.floor(n / step), sz = 0, sx = 0;
+    if (trv) {
+      sz = Math.max(step * 0.45, (far + 90) / 420); rows = Math.ceil((far + 90) / sz);
+      sx = Math.max(sz * 1.5, T.w * 0.9 / 300); cols = Math.ceil(T.w * 0.9 / sx);
+    }
+    OV.sz = sz; OV.far = far; OV.trv = trv;
     const pos = new Float32Array((cols + 1) * (rows + 1) * 3);
-    for (let rr = 0, k = 0; rr <= rows; rr++) {
+    for (let rr = 0, k = 0; trv && rr <= rows; rr++)
+      for (let cc = 0; cc <= cols; cc++, k += 3) { pos[k] = 8 + (cc - cols / 2) * sx; pos[k + 2] = ZC + 2 * sz - rr * sz; }
+    for (let rr = 0, k = 0; !trv && rr <= rows; rr++) {
       const D = D0 * Math.pow(D1 / D0, (rr * step) / n);
       const z = ZC - D, half = 55 + D * 1.05;
       for (let cc = 0; cc <= cols; cc++, k += 3) { pos[k] = 8 + ((cc * step) / n * 2 - 1) * half; pos[k + 2] = z; }
@@ -817,16 +835,18 @@
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(lines), 1));
     return g;
   }
-  U.uPR = { value: renderer.getPixelRatio() }; U.uDotPersp = { value: 1 };
+  U.uPR = { value: renderer.getPixelRatio() }; U.uDotPersp = { value: 1 }; U.uOv = { value: new THREE.Vector3() };
   Object.assign(U, { uDotsBase: { value: 0 }, uWiresBase: { value: 0 }, uDotsScan: { value: 0 }, uWiresScan: { value: 0 }, uMeshScanGrow: { value: 1.5 } });
   const OVERLAY_VS = TERRAIN_COMMON + /* glsl */`
     uniform float uDotSize, uPR, uFog, uDotPersp, uMeshScanGrow, uDotsScan;
+    uniform vec3 uOv;                               // Travel: 1, how far the grid has slid, where the land ends
     ` + SCAN_DECL + SCAN_TRAIL + /* glsl */`
     varying float vFade, vReveal;
     void main(){
-      vec3 p = position; p.xz = gridXZ(position);
+      vec3 p = position; p.xz = uOv.x > 0.5 ? position.xz + vec2(0.0, uOv.y) : gridXZ(position);
       p.y = baseH(p.xz) + detailH(p.xz, 0.0, 5) + 0.35;
       vFade = 1.0 - (1.0 - exp(-length(p - cameraPosition) * uFog)) * 0.75;
+      if (uOv.x > 0.5) vFade *= smoothstep(-uOv.z, -uOv.z + 140.0, p.z);   // rows come out of the distance softly
       // Same trail as the topographic lines, so revealed vertices always clear out after the scan passes
       vReveal = 0.0;
       if (uScanInt > 0.0 && uScanTrail > 0.0) {
@@ -1490,9 +1510,11 @@
       const k = o.age < o.open ? 1 - Math.pow(1 - o.age / o.open, 3) : o.age < o.open + o.hold ? 1 : Math.pow(1 - (o.age - o.open - o.hold) / o.close, 2);
       const z = o.zw + TRV.dist, near = 1 - ss(-60, 20, z);      // one that comes right up to the camera dims out before it fills the view
       // how it opens: Sideways from a slit, Upward from a line on the ground side, Grows from a point, or only Fades
-      const sx = way === 'wide' || way === 'grow' ? k : 1, sy = way === 'tall' || way === 'grow' ? k : 1;
+      // (a circle, ring or X stays round: it grows evenly from its middle instead of being squeezed)
+      const round = L.shape === 'circle' || L.shape === 'ring' || L.shape === 'x', even = way === 'grow' || (round && way !== 'fade');
+      const sx = way === 'wide' || even ? k : 1, sy = way === 'tall' || even ? k : 1;
       PSC[i].set(Math.max(ww * o.size * sx, 0.05), Math.max(hh * o.size * sy, 0.05));
-      CP[i].set(o.x, o.y + (hh * o.size - PSC[i].y) / 2 * (way === 'tall' ? -1 : 0), z, (way === 'fade' ? k : Math.min(k * 4, 1) * (0.25 + 0.75 * sx * sy)) * near);
+      CP[i].set(o.x, o.y + (hh * o.size - PSC[i].y) / 2 * (way === 'tall' && !round ? -1 : 0), z, (way === 'fade' ? k : Math.min(k * 4, 1) * (0.25 + 0.75 * sx * sy)) * near);
       top = i + 1;
     }
     return top;
@@ -1625,7 +1647,7 @@
     U.uSeedOff.value.set(13.1 + ((o * 12.9898) % 97), 7.7 + ((o * 78.233) % 89));
   }
   applySeedOffset();
-  const regenTerrain = () => heavy('Rebuilding terrain', () => { bakeHeights(); applySeedOffset(); });
+  const regenTerrain = () => heavy('Rebuilding terrain', () => { bakeHeights(); applySeedOffset(); if (OV.trv !== TRV.on || (TRV.on && OV.far !== -T.z0)) rebuildOverlay(); });
   const rebuildMesh = () => heavy('Rebuilding mesh', () => {
     const old = terrain.geometry; terrain.geometry = buildGrid(QUALITY[P.surface.quality] || 960); old.dispose();
     rebuildOverlay();
@@ -1731,7 +1753,6 @@
     'light.portalRate': 'How many portals open each second.',
     'light.portalBurst': 'How many portals open on each bar, beat or hit.',
     'light.portalMax': 'The most portals open at the same time (8 at most). When it is full, new ones wait.',
-    'light.portalWay': 'Sideways: from a thin upright slit. Upward: from a line at its foot. Grows: from a point. Fades in: full size at once, only its light comes up.',
     'light.portalOpen': 'How long a portal takes to open.',
     'light.portalHold': 'How long it stays fully open.',
     'light.portalClose': 'How long it takes to close.',
@@ -1744,6 +1765,10 @@
     'camera.surgeAmt': 'How much faster it goes at the top of a swell: 1 doubles the speed.',
     'camera.bends': 'How far the valley winds from side to side. 0 is a straight run. The land is rebuilt when this changes.',
     'camera.ride': 'How closely the camera follows the valley as it winds, sliding with the floor and looking into the bend ahead. 0 flies dead straight.',
+    'camera.reach': 'How far into the distance the land goes on. Farther, and the last mountains are lost in the air before the land ends. The land is rebuilt when this changes.',
+    'camera.roll': 'Tips the whole picture round the line of sight, like tilting your head.',
+    'camera.rollSpeed': 'Keeps the picture turning round the line of sight, in degrees a second. Negative turns the other way. 0 holds still.',
+    'light.portalWay': 'Sideways: from a thin upright slit. Upward: from a line at its foot. Grows: from a point. Fades in: full size at once, only its light comes up. A circle, ring or X always grows evenly from its middle.',
     'camera.steer': 'Slides the camera to the left or right of its path.',
     'scan.hitOn': 'What sends a line off. The sound hits come from the Sound tab; Beat and Bar from the tempo. The Send a line button, and the Send a scan line reaction in Events, always work.',
     'light.turnSpeed': 'Keeps it turning. Negative turns the other way, 0 holds it at the Turn angle.',
@@ -2161,10 +2186,13 @@
           { ...sl('camera.bends', 'Valley bends', 0, 2, 0.01, { zero: true, lfo: false }), when: { [KEY['camera.mode']]: 'travel' } },
           { ...sl('camera.ride', 'Rides the bends', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: 'travel' } },
           { ...sl('camera.steer', 'Steer', -60, 60, 0.5), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('camera.reach', 'Land reaches', 560, 1600, 10, { lfo: false }), when: { [KEY['camera.mode']]: 'travel' } },
           { ...sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }), when: { [KEY['camera.mode']]: 'orbit' } },
           { ...sl('camera.orbitDist', 'Orbit distance', 150, 420, 1, { lfo: false }), when: { [KEY['camera.mode']]: 'orbit' } },
           { ...sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }), when: { [KEY['camera.mode']]: 'orbit' } },
           { ...sl('camera.tilt', 'Tilt', -35, 35, 0.5, { format: v => (v > 0 ? '+' : '') + v.toFixed(1) + '\u00b0' }), when: { [KEY['camera.mode']]: 'orbit' } },
+          sl('camera.roll', 'Roll', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0' }),
+          sl('camera.rollSpeed', 'Roll speed', -90, 90, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }),
           sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
           sl('camera.height', 'Height', 8, 80, 0.5),
           sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
@@ -2213,7 +2241,7 @@
       if (k === KEY['surface.quality']) later(rebuildMesh);
       else if (k === KEY['image.scale']) later(applyScale);
       else if (k === KEY['overlay.meshStep']) later(rebuildOverlay);
-      else if ((p && p[0] === 'shape') || k === KEY['camera.mode'] || k === KEY['camera.orbitDist'] || k === KEY['camera.bends']) later(regenTerrain);
+      else if ((p && p[0] === 'shape') || k === KEY['camera.mode'] || k === KEY['camera.orbitDist'] || k === KEY['camera.bends'] || k === KEY['camera.reach']) later(regenTerrain);
     },
     onPreset() {
       // A preset can move the seed, the mesh density and the resolution all at once
@@ -2265,7 +2293,7 @@
   let fpsFrames = 0, fpsT0 = performance.now();
   const tmpLook = new THREE.Vector3();
   const HAZE_STEPS = { low: 10, medium: 18, high: 30 };
-  let orbitTurn = 0;
+  let orbitTurn = 0, rollTurn = 0;
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
     fpsFrames++;
@@ -2314,6 +2342,7 @@
     U.uContourScan.value = ['trail', 'both'].includes(O.contourMode) ? O.contourScanStrength : 0;
 
     travelStep(P.session.paused ? 0 : dt);
+    U.uOv.value.set(TRV.on && OV.sz > 0 ? 1 : 0, OV.sz > 0 ? pmod(TRV.dist, OV.sz) : 0, OV.far);
     lightDt = dt;
     updateLight(t);
     updateScanner(P.session.paused ? 0 : dt);
@@ -2335,7 +2364,7 @@
       U.uGridS.value = Math.max(1, (2 * ORB.R + 520) / 640);   // the mesh reaches past the far peaks across the circle
       tmpLook.y += Math.tan(THREE.MathUtils.degToRad(C.tilt)) * ORB.R;
     } else {
-      U.uGridS.value = 1;
+      U.uGridS.value = travelReach();
       // Travel: the camera can ride the valley's bends (it slides to where the floor is and looks into the bend ahead) and be steered sideways
       const side = TRV.on ? C.ride * (travelRow(CAM_BASE.z - TRV.dist).path - 2) + C.steer : 0;
       if (TRV.on) tmpLook.x += C.ride * (travelRow(-110 - TRV.dist).path - 2) + C.steer * 0.6;
@@ -2343,6 +2372,9 @@
       U.uGridO.value.set(8 + side, 70); U.uGridF.value.set(0, -1);
     }
     camera.lookAt(tmpLook);
+    // Roll: the picture turns round the line of sight, by a set angle and at a steady speed
+    if (!P.session.paused) rollTurn = (rollTurn + dt * C.rollSpeed) % 360;
+    if (C.roll || rollTurn) camera.rotateZ(THREE.MathUtils.degToRad(C.roll + rollTurn));
     // The sky is a backdrop that stays behind whatever the camera faces
     const gf = U.uGridF.value;
     // ...and behind the farthest land: in Orbit the mesh reaches farther, so the backdrop moves out with it

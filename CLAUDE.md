@@ -515,6 +515,12 @@ The README explains the project for humans; this file is the working context.
   z -40 and dim out from z -60 to 20 so none fills the view. The row controls (copies…) hide while portals are on (function `when`
   on P, not TRV.on, which is set later). Checked as stills (flat, ring, solid); the motion and real sound hits not. Note `?clean` switches the whole
   glitch kit off: test shared layers without it.
+  Later 2026-12-18 (owner's list): in Travel the dots/wires overlay is an even grid that belongs to the land (buildOverlayGeo's Travel
+  branch, OV {sz, far, trv}; uOv slides it by TRV.dist mod one row; rebuilt by regenTerrain when the mode or reach changes). A round
+  portal (circle, ring, X) always opens and closes evenly from its middle. camera.roll / rollSpeed (all modes, camera.rotateZ after
+  lookAt). camera.reach (Travel, default 1100, was 560): layoutTerrain makes the belt deeper and wider, the mesh fan is scaled by
+  travelReach() through uGridS; fog unchanged, so the far end is lost in the air. Switching to Travel bakes about twice the land it
+  did. Stills only in the sandbox.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
