@@ -57,7 +57,13 @@ async function still(browser, url, slug, name, frames) {
   await page.exposeFunction('__wait', (ms) => new Promise((r) => setTimeout(r, ms)));
   try {
     await page.goto(url + '/experiments/' + encodeURIComponent(slug) + '/?render=drive&clean&seed=1', { waitUntil: 'load', timeout: 30000 });
-    await page.waitForFunction(() => window.Confluence && Confluence.render && Confluence.render.drive && Confluence.render.panel && Confluence.render.drive.started(), null, { timeout: 60000 });
+    // (asked from here every 200 ms: Playwright's own waiting runs on the page's frames and timers, which stand still while it is driven)
+    let up = false;
+    for (let t = 0; t < 300 && !up; t++) {
+      up = await page.evaluate(() => !!(window.Confluence && Confluence.render && Confluence.render.drive && Confluence.render.panel && Confluence.render.drive.started()));
+      if (!up) await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!up) return { error: 'the page never started' };
     if (await page.evaluate(READY + '(300)') < 0) return { error: 'the page never finished getting ready' };
     await page.evaluate(async () => { for (let i = 0; i < 15; i++) await Confluence.render.drive.step(1000 / 60); });
     await page.evaluate((nm) => Confluence.render.panel.applyPreset(nm), name);
