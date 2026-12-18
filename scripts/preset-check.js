@@ -77,7 +77,9 @@ async function still(browser, url, slug, name, frames) {
       return out;
     }, frames);
     if (!/^data:image\/jpeg;base64,/.test(shot || '')) return { error: 'no picture (' + String(shot).slice(0, 80) + ')' };
-    return { jpg: Buffer.from(shot.split(',')[1], 'base64'), errors };
+    const jpg = Buffer.from(shot.split(',')[1], 'base64');
+    if (jpg.length < 6000) return { error: 'the picture came out blank' };   // (a single flat colour at this size)
+    return { jpg, errors };
   } catch (err) { return { error: err.message.split('\n')[0] }; } finally { await ctx.close(); }
 }
 

@@ -922,6 +922,13 @@
     return pending.length ? Promise.all(pending).catch(function (e) { console.error(e); }) : null;
   }
 
+  // [gallery] a page that builds things in real time (shaders compiling) says so with C.render.busy = () => bool: a stepped clock
+  // waits for it after each frame, so a render or a check never runs on with half-built parts, and comes out the same every time
+  async function settle() {
+    var t0 = realNow();
+    while (C.render.busy && C.render.busy() && realNow() - t0 < 120000) await sleep(40);
+  }
+
   async function runRender(panel) {
     var job = await idb('jobs', 'readonly', function (s) { return s.get(RENDER); });
     if (!job) { done('This render was already made or has expired.', false); return; }
@@ -965,7 +972,7 @@
     for (var i = 0; i < warmFrames && !cancelled; i++) {
       RT = (i - warmFrames) / fps;
       var gw = gates(); if (gw) await gw;
-      var pw = step(dt); if (pw) await pw;
+      var pw = step(dt); if (pw) await pw; await settle();
       if (lastQueue) await lastQueue.onSubmittedWorkDone();
       if (i % 10 === 0) { show('Warming up · ' + Math.round(i / fps) + ' s of ' + Math.round(warm) + ' s', 0); await sleep(0); }
     }
@@ -1020,7 +1027,7 @@
       var tSec = f / fps; RT = tSec;
       while (ei < events.length && events[ei][0] <= tSec) { replay(panel, events[ei], edits); ei++; }
       var gr = gates(); if (gr) await gr;
-      var pr = step(dt); if (pr) await pr;
+      var pr = step(dt); if (pr) await pr; await settle();
       canvas = canvas && canvas.isConnected ? canvas : findCanvas();
       if (!canvas) throw new Error('no canvas to record');
       if (f % 15 === 0) layers = stackOrder([canvas].concat(findLayers(canvas)));
@@ -1150,8 +1157,9 @@
     drive: DRIVE ? {
       started: function () { return rafQ.length > 0; },
       idle: function (ms) { vt += ms; runTimers(); },             // while the page loads: time passes, no frames
-      step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }); },
+      step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }).then(settle); },
     } : null,                                   // rendering: the video's time in seconds
+    busy: null,                                 // a page sets this: () => true while it is still building something in real time (see settle)
     gate: function (fn) { GATES.push(fn); },             // rendering: fn(t) runs before each frame; a promise it returns is waited for
     soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time
   };
