@@ -320,6 +320,7 @@ const UNI = defineBlock([
   ['vPop', 'vec4'],          // second kind: x share, y relation (0 ignore, 1 avoid, 2 hunted by the first, 3 mix), z speed, w size
   ['vPopCol', 'vec4'],
   ['vPop2', 'vec4'],         // [second kind light 2026-12-15] x glow (it shines in its own colour), y the light it casts on the rest, z the longest streak in px, w form from the mass       // rgb, w strength of the relation
+  ['vThin', 'vec4'],         // [speed 2026-12-18] long faint streaks: x the most they are thinned (1 = never, 2 = every other drawn at twice the strength), y the opacity a thinned one is brought up to
   ['vHeat', 'vec4'],         // x warmth from lights, y cooling, z buoyancy, w glow
   ['vHeat2', 'vec4'],        // x warmth from pulses, y tint
   ['vHotCol', 'vec4'],
@@ -782,7 +783,7 @@ fn disc(q: vec2f, R: f32, edge: f32) -> f32 { return 1.0 - smoothstep(R * (1.0 -
    of the mass is at each pixel (pushed back by a thin skin, SMP.w), then the particles are drawn again and only those in that skin land,
    over the rest. So the front is always on top, and soft edges, tiny grains and streaks keep their smooth see-through drawing. */
 @vertex fn vsP(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
-  if (DS[ii].b.a < 0.05) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; }   // [speed 2026-12-18] too faint ever to count as the front (fsP's test): no pixels at all
+  if (DS[ii].b.a < 0.05 || (DS[ii].c.z > 4.0 && DS[ii].b.a < 0.085)) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; }   // [speed 2026-12-18] too faint ever to count as the front (fsP's test), or a faint streak (a thinned one was fainter still): no pixels at all
   var o = vsMain(vi, ii);
   let z = o.pos.z; o.pos.z = min(z + (1.0 - z) * (1.0 - z) * SMP.w, 0.99999);
   o.geo.w = f32(ii % 1024u) / 1024.0;
@@ -4660,10 +4661,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       streak = min(slen * U.motion.x * 0.9, max(U.vPop2.z, 4.0) * PR);   // [silk 2026-12-16] the longest streak is a control now (was always 26 px)
       if (split < 0.06) { split = 0.0; }
       alpha *= 2.0 * vR / (2.0 * vR + 1.1 * streak);
-      // [speed 2026-12-18] with 400k particles or more, long faint streaks are drawn one in up to four, each that much stronger:
+      // [speed 2026-12-18] with 400k particles or more, long faint streaks are drawn one in two (U.vThin), each twice as strong:
       // the same smear where they overlap (they do, at these counts), a fraction of the pixels to fill
-      if (U.count.x > 4.0e5 && streak > 6.0 * PR && alpha < 0.12) {
-        let keep = clamp(alpha / 0.12, 0.25, 1.0);
+      if (U.count.x > 4.0e5 && U.vThin.x > 1.01 && streak > 6.0 * PR && alpha < U.vThin.y) {
+        let keep = clamp(alpha / U.vThin.y, 1.0 / U.vThin.x, 1.0);
         if (f32(pcg(i + 0x3c6ef372u) >> 8u) / 16777216.0 >= keep) { alpha = 0.0; } else { alpha /= keep; }
       }
     }
@@ -5371,7 +5372,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     U.v4('vSmoke', P.smkspeed, P.smkfollow, P.smkeven, P.smklift); U.v4('vSmoke2', P.smkscale, P.smkturb, P.smkwisp, S.volT);
     U.v4('vSwarm', P.fkspeed, P.fkalign, P.fkgather, P.fkwander); U.v4('vSwarm2', 0.3, P.fkvary, 0.3 + 9.7 * P.fkagile * P.fkagile); U.v4('vSwarm3', P.fkwall === 'bounce' ? 1 : 0, P.fkwallk ?? 1, 0, 0);
     U.v4('vAct', P.inmode === 'swarm' ? 1 : 0, (P.popact === 'same' ? P.inmode : P.popact) === 'swarm' ? 1 : 0, 0, 0);
-    U.v4('vPop', P.popb, { ignore: 0, avoid: 1, hunt: 2, mix: 3 }[P.poprel] || 0, P.popspeed, P.popb > 0.001 ? P.popsize : 1); U.v3('vPopCol', hexRGB(P.popCol), P.poprelk); U.v4('vPop2', P.popb > 0.001 ? +P.popglow || 0 : 0, +P.popcast || 0, P.streakmax == null ? 26 : +P.streakmax, +P.formmass || 0);
+    U.v4('vPop', P.popb, { ignore: 0, avoid: 1, hunt: 2, mix: 3 }[P.poprel] || 0, P.popspeed, P.popb > 0.001 ? P.popsize : 1); U.v3('vPopCol', hexRGB(P.popCol), P.poprelk); U.v4('vPop2', P.popb > 0.001 ? +P.popglow || 0 : 0, +P.popcast || 0, P.streakmax == null ? 26 : +P.streakmax, +P.formmass || 0); { const th = globalThis.__IIthin || [2, 0.08]; U.v4('vThin', th[0], th[1], 0, 0); }   // (a test can set __IIthin = [1, 0] to compare)
     U.v4('vHeat', P.heat, P.heatcool, P.heatlift, P.heatglow); U.v4('vHeat2', P.heatpulse, P.heattint); U.v3('vHotCol', hexRGB(P.embHot));
     U.v3('vFast', [1, 1, 1], 0); U.v4('vFastP', Math.max(0.02, P.fastat * R));
     U.v3('vShake', S.shakeDir, P.glowthru);
