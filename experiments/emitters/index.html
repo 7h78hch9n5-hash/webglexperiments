@@ -310,6 +310,7 @@ const UNI = defineBlock([
   ['sparkW', 'vec4'],        // sparkle only on: x 0 all, 1 the shape, 2 the outer layer, 3 the inner shape
   ['vGrid2', 'vec4'],        // the free grid (surface and outer layer moving as smoke or a swarm): x half extent, y count -> density
   ['vFree', 'vec4'],         // the bands they move in, as distances from the surface: x,y the surface's, z,w the outer layer's
+  ['vCrowd', 'vec4'],        // crowding [2026-12-18]: x how hard packed grains push apart, y grid count -> crowding (1 = evenly filled)
   ['vGrid', 'vec4'],         // x half extent of the grid (shape space), y count -> density, z one cell in texture units
   ['vSmoke', 'vec4'],        // x current speed, y follow, z evenness, w lift
   ['vSmoke2', 'vec4'],       // x swirl scale, y detail, z wisps, w clock
@@ -2453,6 +2454,18 @@ fn kindSplat(p: vec3f, isB: bool) {
   let gc = vec3u(clamp((p / U.vGrid2.z * 0.5 + 0.5) * ${GRID_N}.0, vec3f(0.0), vec3f(${GRID_N - 0.001})));
   atomicAdd(&ACC[((gc.z * ${GRID_N}u + gc.y) * ${GRID_N}u + gc.x) * 16u + select(12u, 13u, isB)], 1);
 }`)}
+${on(F.crowd, `
+fn crowdAt(u: vec3f) -> f32 { let d = textureSampleLevel(gridD, gridSmp, u, 0.0).xy; return max((d.x + d.y) * U.vCrowd.y - 1.0, 0.0); }   // how much fuller than evenly filled
+fn crowdPush(p: vec3f) -> vec3f {   // crowding [2026-12-18]: grains leave where they are packed tighter than at rest, so a squeezed lump spreads and piles instead of passing through itself
+  let u = p / U.vGrid2.z * 0.5 + 0.5; let e = U.vGrid.z;
+  let g = vec3f(crowdAt(u + vec3f(e, 0.0, 0.0)) - crowdAt(u - vec3f(e, 0.0, 0.0)), crowdAt(u + vec3f(0.0, e, 0.0)) - crowdAt(u - vec3f(0.0, e, 0.0)), crowdAt(u + vec3f(0.0, 0.0, e)) - crowdAt(u - vec3f(0.0, 0.0, e)));
+  let v = -g * U.vCrowd.x; let l = length(v);
+  return select(v, v * 3.0 / l, l > 3.0);
+}
+fn crowdSplat(p: vec3f) {
+  let gc = vec3u(clamp((p / U.vGrid2.z * 0.5 + 0.5) * ${GRID_N}.0, vec3f(0.0), vec3f(${GRID_N - 0.001})));
+  atomicAdd(&ACC[((gc.z * ${GRID_N}u + gc.y) * ${GRID_N}u + gc.x) * 16u + 12u], 1);
+}`)}
 ${on(F.vol || F.free || F.even, `
 fn gradOf(t: texture_3d<f32>, uvw: vec3f) -> vec3f {   // which way the density of the grid rises
   let e = U.vGrid.z;
@@ -3150,6 +3163,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     vel -= off * U.tSpr.x * (1.0 + U.tSpr.z * (ra.y - 0.5) * 1.6) * dt / iw;
     vel = wtF(vel, forces(hp + off, n, vel, dt, rb), iw);
     ${on(F.popsx, `{ var kp = kindPush(hp + off, isB); if (!volIn) { kp -= n * dot(kp, n) * 0.7; } vel += kp * R * 6.0 * dt / iw; }   // the two kinds lean apart (or chase), held by their springs`)}
+    ${on(F.crowd, `vel += crowdPush(hp + off) * R * 6.0 * dt / iw;`)}
     ${on(F.shem, `heat = max(heat, min(gImpact * U.shld2.y * 0.12, 2.0));`)}
     ${on(F.wind, `vel += eRT(U.sWind.xyz) * U.sWind.w * (1.0 + U.sWindP.z * 1.5 * snoise(vec3f(hp.xz * 0.6, U.time.y * 0.4))) * dt * 3.0;   // wind bends pinned particles like grass`)}
     vel *= exp(-U.tSpr.y * dt / iw);
@@ -3164,6 +3178,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     PS[i] = PRec(vec4f(off, 1.0 + packHP(heat)), vec4f(vel, 0.5));
     p = hp + off;
     ${on(F.popsx, `kindSplat(p, isB);`)}
+    ${on(F.crowd && !F.popsx, `crowdSplat(p);`)}
   }`)}
   // FREE: the surface or the outer layer moving as smoke or a swarm instead of the flow (each picks its own)
   let fstE = ${F.free ? (F.bAct > 0 ? `select(select(${F.fsS}.0, ${F.fsO}.0, rb.w < U.nNode.y), ${F.bAct}.0, isB)` : `select(${F.fsS}.0, ${F.fsO}.0, rb.w < U.nNode.y)`) : '0.0'};
@@ -4976,6 +4991,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       free: flow && !fld && (P.surfmode !== 'flow' || (P.nouter > 0.001 && P.outmode !== 'flow') || (P.popb > 0.001 && P.popact !== 'same')),
       bAct: flow && !fld && P.popb > 0.001 ? ({ smoke: 1, swarm: 2 }[P.popact] || 0) : 0,
       popsx: P.popb > 0.001 && (P.poprel === 'avoid' || P.poprel === 'hunt') && (P.fill < 0.999 || P.pin > 0.001),
+      crowd: P.pin > 0.001 && +P.crowd > 0.001,
       even: flow && !fld && P.surfmode === 'flow' && P.life > 3.0 && P.immeven > 0.001,
       fsS: flow ? ({ flow: 0, smoke: 1, swarm: 2 }[P.surfmode] || 0) : 0, fsO: flow && P.nouter > 0.001 ? ({ flow: 0, smoke: 1, swarm: 2 }[P.outmode] || 0) : 0,
       vol, vmode: vol ? ((P.popb > 0.001 && P.popact !== 'same' && P.popact !== P.inmode) ? 2 : P.inmode === 'swarm' ? 1 : 0) : 0, pops: P.popb > 0.001, heat: P.heat > 0.001 || P.heatpulse > 0.001,
@@ -5328,7 +5344,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       const kb = Math.max(box1, S.fieldOn ? Math.max(...S.fieldB) * 1.03 : 0, 1.45 * R * (1 + Math.max(0, P.stretch)) * Math.max(1, S.box[0], S.box[1], S.box[2]) + (P.nouter > 0.001 ? oMid + oHw : 0.15 * R));
       const cK = 2 * kb / GRID_N, nK = Math.max(1, env.count * (1 - (P.pin < 0.999 ? P.fill * (1 - P.pin) : 0)) * (1 - P.lines));
       const vK = S.fieldOn ? 8 * S.fieldB[0] * S.fieldB[1] * S.fieldB[2] * 0.35 : area * Math.max(1.5 * cK, P.nouter > 0.001 ? oMid + oHw : 0.06 * R);
-      U.v4('vGrid2', box1, 1 / perCell, kb, 1 / Math.max(1e-3, nK / Math.max(1, vK / (cK * cK * cK))));
+      const crowdOn = P.pin > 0.001 && +P.crowd > 0.001, kb2 = crowdOn ? Math.max(kb, R * (1 + Math.min(+P.maxd || 0, 2)) * 1.05) : kb, cK2 = 2 * kb2 / GRID_N;   // (pushed grains travel up to Max distance: the grid reaches that far)
+      const wK = 1 / Math.max(1e-3, nK / Math.max(1, vK / (cK2 * cK2 * cK2)));
+      U.v4('vGrid2', box1, 1 / perCell, kb2, wK);
+      { const nP = Math.max(1, env.count * P.pin), vP = P.pinvol > 0.001 ? 4.19 * R * R * R : area * 1.5 * cK2;
+        U.v4('vCrowd', crowdOn ? +P.crowd : 0, 1 / (wK * Math.max(1e-3, nP / Math.max(1, vP / (cK2 * cK2 * cK2)))), 0, 0); }
     }
     if (P.fill > 0.001 && P.pin < 0.999) {            // which cells of the grid are inside the shape: all of them once, then an eighth a frame
       const N = GRID_N, all = S.maskAt < 0 || Math.abs(S.maskBox - box) > 1e-4, n0 = all ? 0 : S.maskAt, n1 = all ? N * N * N : n0 + N * N * N / 8, cell = 2 * box / N;
@@ -7365,7 +7385,7 @@ const Net = (() => {
       { name: 'Home spring', rows: [
         { type: 'note', text: 'How pinned particles return to their place after a kick, a shockwave, the pointer or the wind.' },
         sl('home', 'Pull home', 0, 20, 0.01, 6, (v) => (v < 0.01 ? 'none' : v.toFixed(2))), sl('bounce', 'Bounce', 0, 1, 0.01, 0.35, pct, 'Low: they glide back and settle. High: they overshoot and wobble.'),
-        sl('hvary', 'Variation', 0, 1, 0.01, 0.5, pct), sl('maxd', 'Max distance', 0.1, 6, 0.01, 2.5, f2)] },
+        sl('hvary', 'Variation', 0, 1, 0.01, 0.5, pct), sl('maxd', 'Max distance', 0.1, 6, 0.01, 2.5, f2), sl('crowd', 'Crowding', 0, 3, 0.01, 0, offOr(times), 'Packed grains push each other apart, so a squeezed lump spreads and piles up like sand instead of passing through itself. Works on a coarse grid: it shapes lumps, not single grains.')] },
       { name: 'Weight & air', rows: [
         sl('weight', 'Weight', 0, 1, 0.01, 0, offOr(pct), 'Each particle gets its own weight from its size: heavy ones answer the current, the spring and every push slowly, light ones at once. The cloud stops moving as one.'),
         sl('sizemix', 'Size mix', 0, 1, 0.01, 0, (v) => (v < 0.005 ? 'even' : pct(v)), 'Even: sizes spread evenly. Higher: almost all tiny with a few large, like dust. Sets weight too; to see it, turn up Look → Particles → Size variety.'),
@@ -8195,7 +8215,7 @@ const Net = (() => {
       [K('fpitch'), () => (+P.fstyle === 2 ? null : 'Only the Spiral flow style uses this.')],
       [K('fwander'), () => (+P.fstyle === 3 ? null : 'Only the Sources flow style uses this.')],
       [K('f3size'), off('f3roll', 'Rolling')], [K('f3roll f3shear f3size'), () => (P.lmode === 'flowing' || P.omode === 'flowing' || P.incoat === 'flowing' ? null : 'Only flowing particles have a coat to move through.')], [K('ftevery ftamt'), () => (P.ftmode !== 'off' ? null : 'Tempo is off: pick Reverse, Surge, Freeze or Jump first.')], [K('ftjtravel ftjtime ftjease ftjseed ftjvary ftjrest ftjsteps'), () => (P.ftmode === 'jump' ? null : 'Only the Jump tempo uses this.')], [K('ftamt'), () => (P.ftmode !== 'jump' ? null : 'Jump uses Travel instead.')],
-      [K('home bounce maxd'), (s) => (s.pinned || s.ln ? null : 'This only acts on pinned particles and on lines.')], [K('home bounce hvary maxd grid pinvol'), (s) => (s.pinned || s.ln ? null : 'This only acts on pinned particles: set this emitter’s Mode to Pinned (Emitter).')],
+      [K('home bounce maxd'), (s) => (s.pinned || s.ln ? null : 'This only acts on pinned particles and on lines.')], [K('home bounce hvary maxd crowd grid pinvol'), (s) => (s.pinned || s.ln ? null : 'This only acts on pinned particles: set this emitter’s Mode to Pinned (Emitter).')],
       [K('grid'), () => (+P.nlaycore === 0 ? null : 'Only the Grid is scattered.')],
       [K('inmode wallb wallgrip inform'), (s) => (s.ins ? null : 'This only acts on particles living inside: set this emitter’s Where to Inside it (Emitter).')],
       [K('smkspeed smkscale smkturb smkfollow smkwisp smkeven smklift'), (s) => (uses(s, 'smoke') ? null : 'This emitter does not move as Smoke (Emitter → Mode).')],
@@ -8622,7 +8642,7 @@ const Net = (() => {
       const feats = F.features(PFe);
       const kSim = engine.kernel('sim', F.keyOf(feats.sim), () => F.buildSim(feats.sim));
       const kShade = engine.kernel('shade', F.keyOf(feats.shade), () => F.buildShade(feats.shade));
-      if (kSim.pipeline) { st.cur.sim = kSim; st.cur.grid = feats.sim.vol || feats.sim.free || feats.sim.even || feats.sim.popsx; }
+      if (kSim.pipeline) { st.cur.sim = kSim; st.cur.grid = feats.sim.vol || feats.sim.free || feats.sim.even || feats.sim.popsx || feats.sim.crowd; }
       if (kShade.pipeline) st.cur.shade = kShade;
       { const sN = E.on ? Math.min(16384, Math.round(+PFe.solcount || 0)) : 0;          // its solids: their own entry point in the sim module
         if (sN > 0) { const kSol = engine.kernel('solid', F.keyOf(feats.sim), () => F.buildSolid(feats.sim)); if (kSol.pipeline) st.cur.sol = kSol; }
