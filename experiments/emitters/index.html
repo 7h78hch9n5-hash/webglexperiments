@@ -2858,9 +2858,9 @@ fn forces(p0: vec3f, n0: vec3f, v0: vec3f, dt: f32, r: vec4f) -> vec3f {
         let bn = snoise(d * 2.6 / rad + vec3f(B.w * 5.0, U.time.y * 0.35, B.w * 2.0 - U.time.y * 0.2));
         w *= mix(1.0, smoothstep(-0.15, 0.45, bn) * 1.6, A.w);
       }
-      let far = ty == 6 || ty == 7 || ty == 8 || ty == 19 || ty == 20 || ty == 23 || ty == 24;    // these reach past their size
+      let far = ty == 6 || ty == 7 || ty == 8 || ty == 19 || ty == 20 || ty == 23 || ty == 3 || ty == 24;    // these reach past their size
       if (w < 0.002 && !far) { continue; }
-      if ((ty == 8 && x > 5.0) || ((ty == 19 || ty == 20) && fallW(A.z, x * 0.5) < 0.002) || (ty == 6 && abs(x - fract(B.w)) > 0.42) || (ty == 7 && x > 1.65) || (ty == 23 && x > 4.0 + length(B.xyz) * dt / rad) || (ty == 24 && (x > 2.6 || (w < 0.002 && abs(U.fnD[k].y) < 0.001)))) { continue; }   // past what even the far-reaching kinds touch
+      if ((ty == 8 && x > 5.0) || ((ty == 19 || ty == 20) && fallW(A.z, x * 0.5) < 0.002) || (ty == 6 && abs(x - fract(B.w)) > 0.42) || (ty == 7 && x > 1.65) || (ty == 23 && x > 4.0 + length(B.xyz) * dt / rad) || ((ty == 3 || ty == 24) && (x > 2.6 || (w < 0.002 && abs(U.fnD[k].y) < 0.001)))) { continue; }   // past what even the far-reaching kinds touch
       let rd = d / dl; let s = A.y * R * dt; let ax = B.xyz; let D = U.fnD[k]; let spn = D.x; let drw = D.y; let vIn = v;
       switch ty {
         ${kc(F, [1], `case 1: { v += rd * w * s * 9.0; }                                                       // push: shoves outward`)}
@@ -2878,7 +2878,10 @@ fn forces(p0: vec3f, n0: vec3f, v0: vec3f, dt: f32, r: vec4f) -> vec3f {
             let tl = length(tg); if (abs(G.w) > 0.001 && tl > 1e-4) { v += tg / tl * G.w * (1.0 - near * 0.0) * (1.0 - smoothstep(th + rad * 0.3, th + rad * 0.8, el)) * rad * dt * 3.0; }   // drifting round it
           }
         }`)}
-        ${kc(F, [3], `case 3: { let tg = cross(ax, d); v += tg / rad * w * s * 9.0 * spn - (d - ax * dot(d, ax)) / rad * w * s * (1.5 + 6.0 * drw); }   // swirl round its axis`)}
+        ${kc(F, [3], `case 3: { let tg = cross(ax, d); v += tg / rad * w * s * 9.0 * spn - (d - ax * dot(d, ax)) / rad * w * s * (1.5 + 6.0 * drw);    // swirl round its axis
+          let ow = (1.0 - w) * (1.0 - smoothstep(1.2, 2.6, x)) * drw;   // [2026-12-18] Draw in: a second, wider field round the swirl (out to 2.6 x its size), as round a real vortex: what is near drifts in toward the axis, turning slower the farther out it is
+          if (abs(ow) > 0.001) { let pl = d - ax * dot(d, ax); let pr = length(pl) + 1e-5; let pu = pl / pr; v += (cross(ax, pu) * spn * 2.5 / max(pr / rad, 0.6) - pu * 3.0) * ow * s; }
+        }`)}
         ${kc(F, [4], `case 4: { v += curl(p * 1.8 / rad + vec3f(B.w * 7.0, B.w * 3.0, 0.0)) * w * s * 7.0; }  // scatter: churned apart`)}
         ${kc(F, [5], `case 5: { v += (-rd * (x - 0.55 + 0.4 * drw) * 14.0 + cross(ax, rd) * 7.0 * spn) * w * s; }              // orbit: gathered onto a shell, circling`)}
         ${kc(F, [6], `case 6: { let ring = fract(B.w); let g = (x - ring) / 0.12; v += rd * exp(-g * g) * (1.0 - ring) * s * 24.0; }   // pulses: rings of push sent out from it`)}
@@ -7945,7 +7948,7 @@ const Net = (() => {
         values: {"lmode": "flowing", "shape": 0} },
       { name: "Silk", desc: "A sheet of fine grey dust on a sphere that an unseen hand takes hold of, carries and turns, so it folds and swirls like cloth and settles back. One hard light from the side: a bright crest, deep shadow, long motion blur. Tuned from a reference film on stills only.",
         values: {"lmode": "pinned", "shape": 0, "home": 2, "bounce": 0.5, "hvary": 0, "maxd": 3,   // [measured 2026-12-17] a pull home strong enough that the sheet comes back for the next grab (at 0.2 it was pushed aside and stayed there: a tenth of the reference film's speed on screen)
-          "fn1type": "grab", "fn1plane": "ball", "fn1size": 1.8, "fn1str": 3, "fn1fall": "smooth", "fn1where": "any", "fn1move": "dart", "fn1dart": "random", "fn1speed": 3, "fn1range": 0.9, "fn1etime": 0.2, "fn1ease": "out", "fn1glide": 0, "fn1copies": 3, "fn1vary": 0.5,   // three hands: Grab forces that dart, hold and turn, carrying what they hold as one body
+          "fn1type": "swirl", "fn1plane": "ball", "fn1size": 1.3, "fn1str": 2, "fn1fall": "smooth", "fn1where": "any", "fn1move": "dart", "fn1dart": "random", "fn1speed": 1.5, "fn1range": 0.9, "fn1etime": 0.5, "fn1ease": "smooth", "fn1glide": 0, "fn1copies": 1, "fn1vary": 0.5,   // three hands: Grab forces that dart, hold and turn, carrying what they hold as one body
           "weight": 0, "sizemix": 0, "formsh": 1, "formmass": 1, "rdepth": "true", "rsamp": "1", "keysoft": 0.3, "popac": 1, "pedge": 0.1, "expo": 1.1, "shadow": 1, "shgap": 0.7, "shthru": 0.1, "tonecurve": "filmic", "wrap": 0.1, "shq": "high", "lgao": 1.5, "lgbounce": 0,   // lit by the mass as it is now, not by the sphere it started on
           "rim": 0, "ambient": 0, "elev": 12, "light": 90, "fn1spin": 1.8, "fn1draw": 0.6, "fn1axis": "tumble", "streak": 1.5, "streakmax": 160, "rgbsplit": 0, "psize": 1, "pvary": 0.7, "partCol": "#e6e6e6", "bgCol": "#000000"},
         lfos: {"fn1spin": {"on": true, "shape": "sh", "sync": false, "hz": 1.2, "depth": 0.2, "pol": "bi", "glide": 0.4}} },   // [2026-12-18] the turning speeds up and slows down (0.6 to 3): the kit's own LFO on Spin speed; Draw in 0.6 = the wider field feeding the hold
