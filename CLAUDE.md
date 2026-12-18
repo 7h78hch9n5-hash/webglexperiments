@@ -710,6 +710,30 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   gives the facing (wM in shade, any shape). Seen on the Studio with his settings: folds take light and shade. His look was also dim
   because Key intensity was 0.34 and the camera sat on the far side from the key (orbit -175, light 45, world space).
   Floating lights' colours (fl1, fl2) moved under Palette (they hid with the group's Force section).
+- **Engine clean-up, 2026-12-18** (owner asked whether the engine is built right, since things slowly break; plan he said yes to, in
+  order): (1) a safety net of preset stills, (2) one lighting model (light and shadow always read the mass as it is, no per-shape
+  special cases), (3) truly separate emitters (no OWN patching of shared uniforms), (4) split the 8,600-line file (simulation, light,
+  drawing, panel). Steps 2-3 change saved looks: show before / after. He also asked for speed along the way.
+  Safety net = `npm run preset-check -- emitters` (scripts/preset-check.js, real GPU, visible windows, three pages at a time): each
+  built-in preset on a fresh page in drive mode (`?render=drive&clean&seed=1`, 960x600), waits until nothing is compiling (real time,
+  through an exposed `__wait`, since the page's timers are stepped), 15 frames, the preset, waits again, 120 frames, then the canvas
+  copied inside a requestAnimationFrame registered before the last step. Compared (240 px grey: mean difference over 1.5 or more
+  than 2% of pixels over 24 apart = changed) with `experiments/<slug>/checks/<preset>.jpg`; `--approve` (with `--only "A,B"`) saves
+  those. Report with approved beside now: check-shots/preset-check/<slug>/report.html. `--software` for WebGL pages in the sandbox
+  (tried on Plasma Drift: twice the same = 0.00, a later frame = changed). Any page works, not only Emitters.
+  Speed, measured on the Studio (drive mode, 2048x1536, 2M particles, the Quality note's per-stage GPU times, which do work while the
+  pane is hidden): drawing the particles is the whole cost. Blended 10.7 ms, True depth 27.7 ms (three passes over every particle:
+  skin, behind, in the skin; size 2 costs the same, so it is the number of quads, not pixels). Streaks 1 added 11.6 ms Blended and
+  30 ms True; Streaks 3 with Longest 160: 52 ms Blended. That part is pixels: a streak is a quad up to 320 px long, 2M of them.
+  Done: from 400k particles a long (over 6 px) faint streak is drawn one in two at most, twice as strong (`vThin` x 2, y 0.08: kept
+  share = opacity / 0.08, at least half; `globalThis.__IIthin = [1, 0]` turns it off for a comparison), and the skin pass (vsP) drops
+  particles under 0.05 opacity (fsP could never pass them) and faint streaks. A first try at one in four was faster (Streaks 3
+  Blended 52 to 21.6 ms) but the streaks at the rim turned visibly coarser, so it was halved.
+  Measured after, same page, thinning off / on: True depth Streaks 1: 49.7 / 43.0 ms (57.8 before both changes); Blended Streaks 1:
+  22.5 / 20.3; Blended Streaks 3, Longest 160: 46.8 / 29.4. Two stills two frames apart, off and on, look alike. So a gain of a
+  tenth to a third, not a cure: True depth with streaks still costs 15 ms over True depth without.
+  Not done, candidates: True depth's three passes (one triangle a particle instead of a quad; the behind / in-skin choice made in the
+  vertex shader from a separate skin depth so each pass only bins its own half), streaks at half resolution.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
