@@ -449,7 +449,8 @@ const P3D = (() => {
       'fstreak', 'fhal', 'fn1str', 'nlpn', 'streak'].forEach((k) => { if (k in v0) out[k] = v0[k]; });
     if (v0.pMode === 1) { out.blend = 'add'; out.popac = r2(cl(0.5 / v.pSize, 0.15, 1) * out.popac); if (v.pSize > 1) out.lightInt = r2(out.lightInt * 0.5); }   // its glowing particles: light that adds up (large ones burnt white at full strength)
     if ('flint' in v0 && (v0.pMode === 1 || s > 0.5)) out.flint = r2(v0.flint * 0.5);         // inside a glowing cloud or smoke its lights burnt it white
-    if ('nbr' in v0) out.nbrcc = r2(cl(v0.nbr * 1.5, 0, 1.5));
+    if ('nbr' in v0) out.nbrcc = r2(cl(v0.nbr * 2, 0, 1.5));
+    if ('nmarks' in v0) Object.assign(out, { npsize: r2(cl((v0.nnodesize || 3) * 0.8, 1, 12)), npop: 0.6, nlinew: 1.3 });   // its marks stood out as bright nodes; here they showed as the dust does
     if ('flreach' in v0) out.flreach = r2(cl(v0.flreach * 0.4, 0.1, 4));      // its lights reached far further: Cinder web came out flooded red
     if (v0.fn1type) out.fn1type = v0.fn1type === 'tornado' ? 'vortex' : v0.fn1type;
     if ('fn1size' in v0) out.fn1size = r2(cl(v0.fn1size * BOX, 0.05, 3));     // sizes in its box -> in shape sizes
