@@ -354,7 +354,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       lens: FTs.includes('lens') || (P.flforce === 'lens' && Math.round(P.flcount) > 0), obst: flow && !fld && FTs.includes('void'), rimcur: flow && !fld && P.currim === 'on', emit: P.emcount > 0.005, bolt: boltOn,
       tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0,
       cloud: fld, veil: !fld && P.cldveil > 0.001, wt: P.weight > 0.001, air: P.air > 0.001 || (P.flair > 0.001 && P.efair !== 'off'), airsim: P.flair > 0.001 && P.efair !== 'off', shield: +P.pmode === 6, shem: II_shem(P, FTs),
-      jump: P.ftmode === 'jump' && !reduceMotion, pwall: !!P.__pwall, emitM: flow && !fld && P.femit === 1, flow3d: flow && !fld ? ((P.f3roll > 0.001 ? 1 : 0) | (Math.abs(P.f3shear) > 0.001 ? 2 : 0)) : 0,
+      jump: P.ftmode === 'jump' && !reduceMotion, pwall: !!P.__pwall, emitM: flow && !fld && P.femit === 1, emitAir: flow && !fld && P.femit === 1 && P.flair > 0.001 && P.efair !== 'off', emitPuff: flow && !fld && P.femit === 1 && P.fempuff === 'on' && (P.flair > 0.001 || P.smoke > 0.001), flow3d: flow && !fld ? ((P.f3roll > 0.001 ? 1 : 0) | (Math.abs(P.f3shear) > 0.001 ? 2 : 0)) : 0,
     };
     const shade = { ofree: P.nouter > 0.001 && P.outmode !== 'flow', sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && (P.lgbounce > 0.001 || popCast(P)), scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spark: P.sparkle > 0.001,
       motion: P.rgbsplit > 0.001 || P.streak > 0.001 || live(S.G.brk) ? 1 : 0, hollow: P.hollow > 0.001 };
@@ -1139,7 +1139,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
     U.v4('sFlow2', P.loosen, P.thick, 6 * Math.pow(0.05, P.momentum), P.life > 3.0 ? 0 : 1 / P.life);   // (forever: they never die)
     U.v4('sImm', P.immeven, P.life > 3.0 ? 1 : 0, P.immstray === 'respawn' ? 1 : 0, 0);
     U.v4('sFlow3D', P.f3roll || 0, P.f3size || 1, P.f3shear || 0, 0);
-    U.v4('sEmitM', P.femspeed ?? 1, P.femspread ?? 0.3, P.femgrav ?? 0, P.femdrag ?? 0); U.v4('sEmitM2', P.femturb ?? 0, P.femlife || 2, P.femscale || 1, P.femlifevar ?? 0); U.v4('sEmitM3', P.femfade ?? 0.12, P.femfadein ?? 0.03, 0, 0);   // (?? not ||: a 0 launch speed means none)
+    U.v4('sEmitM', P.femspeed ?? 1, P.femspread ?? 0.3, P.femgrav ?? 0, P.femdrag ?? 0); U.v4('sEmitM2', P.femturb ?? 0, P.femlife || 2, P.femscale || 1, P.femlifevar ?? 0); U.v4('sEmitM3', P.femfade ?? 0.12, P.femfadein ?? 0.03, P.fempuffrate ?? 3, 0);   // (?? not ||: a 0 launch speed means none)
     U.v4('sFlow3', P.fdetail, P.fpitch, P.vrspin * 0.35 * ringW, S.shp.b === 4 || S.shp.b === 7 || S.shp.b === 12 ? 1 : 0);
     U.v3('sSeed', S.seed, fw);
     { /* lightning */

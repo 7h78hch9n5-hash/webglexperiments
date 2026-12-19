@@ -1176,10 +1176,24 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         let jr = rnd4(i * 0x2545F491u + u32(U.time.y * 240.0));
         vel = normalize(n + (jr.xyz - 0.5) * 2.0 * Ep.y + vec3f(1e-5)) * Ep.x * R * (0.55 + 0.45 * jr.w);
         life = select(1.0, max(ra.w, 0.02), fresh); heat = 0.0;
+        ${on(F.emitPuff, `{                                       // born in puffs [2026-12-19]: inside a puff of air that is blowing now, thrown outward with it; with none, it waits unseen
+          var found = -1; let k0 = i32(jr.x * 6.0);
+          for (var kk = 0; kk < 6; kk++) { let k = (k0 + kk) % 6; if (U.flE1[k].w > 0.0) { found = k; break; } }
+          if (found < 0 || jr.y > U.sEmitM3.z * dt) { life = 0.0; p = st.a.xyz; vel = vec3f(0.0); }
+          else {
+            let e = U.flE0[found]; let ext = U.flBox.x;
+            let dir = normalize(vec3f(sz * cos(th), sz * sin(th), z) + vec3f(1e-5)); let rad = pow(rr.z, 0.5) * e.w * 2.0 * ext;
+            p = eRT((e.xyz * 2.0 - 1.0) * ext + dir * rad - U.eOff.xyz);
+            vel = eRT(dir * Ep.x * R * (0.55 + 0.45 * jr.w) * (0.3 + rr.z) + U.flE1[found].xyz * 2.0 * ext);
+            life = 1.0; n = sdfN(p);
+          }
+        }`)}
       } else {
         vel += curl(p * Eq.z / R + vec3f(0.0, U.time.y * 0.2, 0.0)) * Eq.x * R * dt * 2.0;
         vel.y -= Ep.z * R * dt;
         vel *= exp(-Ep.w * dt);
+        ${on(F.emitAir, `{ let av = eRT(textureSampleLevel(fluidT, gridSmp, toScene(p) / U.flBox.x * 0.5 + 0.5, 0.0).xyz) * (2.0 * U.flBox.x);   // carried by the simulated air [2026-12-19]
+          vel = mix(vel, av, 1.0 - exp(-U.eFl.x * 4.0 * dt)); }`)}
         vel = forces(p, n, vel, dt, rb);
         vel = gripApply(vel * clamp(gSpd, 0.0, 3.0), dt);
         let lv = rnd4(i * 0x7FEB352Du + 0x1234567u).x;            // its own lifetime: some live much shorter, some longer
