@@ -306,7 +306,7 @@ fn cloudHome(i: u32, salt: u32) -> vec4f {
   for (var k = 0u; k < 24u; k++) {
     let r = rnd4(h + k * 0x9E3779B9u); let r2 = rnd4(h + k * 0x85EBCA77u + 7u);
     let ang = r.x * 6.2831853; let rad = sqrt(r.y); x = cos(ang) * rad; y = sin(ang) * rad;
-    if (deep) { z = (1.2 + 2.6 * r.z) * select(-1.0, 1.0, r.w < 0.5) * B.z; }
+    if (deep) { z = (0.5 + 3.3 * (r.z + r2.z + r2.w) / 3.0) * select(-1.0, 1.0, r.w < 0.5) * B.z; }   // [cloud edge 2026-12-19] thickest round 2 x Depth, thinning out to nothing at 0.5 and 3.8: an even spread from 1.2 to 3.8 began and ended on flat planes, seen side-on as straight lines
     else { z = (r.z + r.w + r2.x - 1.5) / 1.5 * B.z; }
     let edge = sqrt(max(1.0 - rad * rad, 0.0));
     let dens = select(edge * (U.cld2.x + (1.0 - U.cld2.x) * cloudSheet(vec3f(x * B.x, y * B.y, z) / R)), edge, deep);
