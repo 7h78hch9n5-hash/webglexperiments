@@ -1755,6 +1755,23 @@ async function createEngine(canvas) {
   const lgSplat = await device.createComputePipelineAsync({ layout: lgPL, compute: { module: lgMod, entryPoint: 'splat' } });
   const lgResolve = await device.createComputePipelineAsync({ layout: lgPL, compute: { module: lgMod, entryPoint: 'resolve' } });
   const blackRT = tex(1, 1, 'black');
+  /* [shadow fit 2026-12-19] how far from its emitter's middle the mass really reaches: every sixth frame a quarter of each emitter's
+     particles are counted into 64 distance bins (0.05 to 12.8, each 9% further than the last), read back, and the page fits that
+     emitter's shadow map to it (update: S.shFit). While a reading is on its way E.reading > 0: a stepped render waits for it, so
+     the stills of the safety net stay exact. */
+  const reachBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 1, visibility: C, buffer: { type: 'storage' } }, { binding: 2, visibility: C, buffer: { type: 'uniform' } }] });
+  const reachPipe = await device.createComputePipelineAsync({ layout: layoutOf(reachBGL), compute: { module: await module(`
+struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
+@group(0) @binding(0) var<storage, read> G: array<GRec>;
+@group(0) @binding(1) var<storage, read_write> H: array<atomic<u32>, 64>;
+@group(0) @binding(2) var<uniform> Q: vec4f;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x * 4u; if (i >= u32(Q.x)) { return; }
+  let d = length(G[i].a.xyz);
+  if (!(d > 0.0)) { return; }
+  atomicAdd(&H[u32(clamp(floor(8.0 * log2(d / 0.05)) , 0.0, 63.0))], 1u);
+}`, 'reach'), entryPoint: 'main' } });
+  E.reading = 0;
   let T = null;                                       // size-dependent targets
   function resize(w, h) {
     if (T && T.w === w && T.h === h) return;
@@ -1789,6 +1806,10 @@ async function createEngine(canvas) {
     const mk = (bytes, label) => device.createBuffer({ label, size: n * bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const uniBuf = mkUni();
     const L = { n, U: uniBuf, P: mk(32, 'P'), G: mk(64, 'G'), D: mk(48, 'D'), SPK: mk(4, 'sparkle'), DZ: mk(4, 'depths'), solN: 0, solK: null, solR: [] };
+    L.reach = 0; L.reachBusy = false;
+    L.reachH = device.createBuffer({ label: 'reach bins', size: 256, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    L.reachR = device.createBuffer({ label: 'reach read', size: 256, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    L.reachQ = device.createBuffer({ label: 'reach count', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(L.reachQ, 0, new Float32Array([n, 0, 0, 0]));
     L.SOL = device.createBuffer({ label: 'solids', size: SOL_MAX * SOL_REC, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     const cells = GRID_N * GRID_N * GRID_N;
     L.acc = device.createBuffer({ label: 'grid counters', size: cells * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -1813,7 +1834,7 @@ async function createEngine(canvas) {
     ensureShadow(L, 512);
     L.solLtBG = device.createBindGroup({ layout: solLtBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.SOL } }, { binding: 2, resource: { buffer: LACC } }] });
     L.solShBG = device.createBindGroup({ layout: solShBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.SOL } }] });
-    L.destroy = () => { [L.shA, L.shB, L.shD].forEach((t) => t && t.destroy()); L.SOL.destroy(); L.DZ.destroy(); L.SPK.destroy(); L.U.destroy(); L.P.destroy(); L.G.destroy(); L.D.destroy(); L.acc.destroy(); L.mask.destroy(); L.gridA.destroy(); L.gridB.destroy(); L.gridC.destroy(); L.gridD.destroy(); };
+    L.destroy = () => { L.dead = true; L.reachH.destroy(); L.reachQ.destroy(); if (!L.reachBusy) L.reachR.destroy(); [L.shA, L.shB, L.shD].forEach((t) => t && t.destroy()); L.SOL.destroy(); L.DZ.destroy(); L.SPK.destroy(); L.U.destroy(); L.P.destroy(); L.G.destroy(); L.D.destroy(); L.acc.destroy(); L.mask.destroy(); L.gridA.destroy(); L.gridB.destroy(); L.gridC.destroy(); L.gridD.destroy(); };
     return L;
   }
   /* the network's links. Each link is cut into pieces; a piece is one draw record, placed by the link kernel,
@@ -2086,7 +2107,21 @@ async function createEngine(canvas) {
       enc.resolveQuerySet(timing.qs, 0, STAGES.length * 2, timing.resolve, 0);
       enc.copyBufferToBuffer(timing.resolve, 0, timing.read, 0, STAGES.length * 16);
     }
+    const reads = [];
+    if (E.frames % 6 === 0 && !DBG.noReach) for (const x of o.layers) { const L = x.layer;
+      if (L.reachBusy || !x.recv) continue;
+      if (!L.reachBG) L.reachBG = device.createBindGroup({ layout: reachBGL, entries: [{ binding: 0, resource: { buffer: L.G } }, { binding: 1, resource: { buffer: L.reachH } }, { binding: 2, resource: { buffer: L.reachQ } }] });
+      enc.clearBuffer(L.reachH);
+      const p = enc.beginComputePass(); p.setPipeline(reachPipe); p.setBindGroup(0, L.reachBG); p.dispatchWorkgroups(Math.ceil(L.n / 256)); p.end();
+      enc.copyBufferToBuffer(L.reachH, 0, L.reachR, 0, 256); reads.push(L); }
     device.queue.submit([enc.finish()]); E.frames++;
+    for (const L of reads) { L.reachBusy = true; E.reading++;
+      L.reachR.mapAsync(GPUMapMode.READ).then(() => {
+        const h = new Uint32Array(L.reachR.getMappedRange().slice(0)); L.reachR.unmap();
+        let tot = 0; for (let k = 0; k < 64; k++) tot += h[k];
+        let acc = 0, b = 0; for (; b < 63; b++) { acc += h[b]; if (acc >= tot * 0.995) break; }
+        L.reach = tot ? 0.05 * Math.pow(2, (b + 1) / 8) : 0;
+      }).catch(() => {}).then(() => { L.reachBusy = false; E.reading--; if (L.dead) L.reachR.destroy(); }); }
     if (adapt.go) { adapt.go = false; adapt.busy = true; adapt.at = performance.now();
       adaptBuf.mapAsync(GPUMapMode.READ, 0, 8).then(() => { const h = new Uint16Array(adaptBuf.getMappedRange(0, 8).slice(0)); adaptBuf.unmap(); adapt.lum = f16(h[0]); adapt.busy = false; }).catch(() => { adapt.busy = false; }); }
     if (DBG.offscreen) { E.busy = true; device.queue.onSubmittedWorkDone().then(() => { E.busy = false; }); }   // no swap chain to pace a headless test
@@ -5542,7 +5577,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     rimDir = V.norm(rimDir);
     // the shadow map is this emitter's own, fitted round it (its shape, its cloud or its shell), wherever it sits
     const shExt = S.fieldOn ? Math.max(...S.fieldB) * 1.05 : 1.55 * R * (1 + Math.max(0, +P.stretch || 0)) * Math.max(1, ...(S.box || [1, 1, 1])) * (P.ewhere === 'shell' ? Math.max(1, (1.1 + (+P.nomax || 1)) / 1.55) : 1);   // [lit 2026-12-15] the shell reaches to 1 + Farthest shape sizes: the map now holds all of it, so its far side falls in its own shadow
-    const half = Math.max(0.4, shExt * 1.15, P.rdepth === 'true' && P.lmode === 'pinned' && P.ewhere !== 'shell' && !S.fieldOn ? R * (1 + Math.min(+P.maxd || 0, 2)) * 1.05 : 0), SHQ = globalThis.__IIsh || { S: 1024, N: 8, taps: 8 };
+    /* [shadow fit 2026-12-19] the map holds the shape as the settings say (as before), and grows in steps of 15% to hold the mass
+       where it has really gone (env.reach: 99.5% of the particles, measured on the GPU), up to 4 x; it comes back a step at a
+       time once the mass is well inside again. (Before: a Pinned emitter with True depth took its Max distance, nothing else did.) */
+    const shBase = Math.max(0.4, shExt * 1.15), shWant = (env.reach || 0) * 1.12;
+    let shFit = Math.max(shBase, S.shFit || 0);
+    if (shWant > shFit) shFit = shBase * Math.pow(1.15, Math.ceil(Math.log(shWant / shBase) / Math.log(1.15) - 1e-6));
+    else if (shWant < shFit / 1.35) shFit = Math.max(shBase, shFit / 1.15);
+    S.shFit = shFit = Math.min(shFit, shBase * 4);
+    const half = shFit, SHQ = globalThis.__IIsh || { S: 1024, N: 8, taps: 8 };
     const lx = V.norm(V.cross(Math.abs(Ld[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0], Ld)), ly = V.cross(Ld, lx);
     U.v3('sLightX', V.mul(lx, 1 / half)); U.v3('sLightY', V.mul(ly, 1 / half));
     U.v4('shC', S.model[12], S.model[13], S.model[14], half);
@@ -6899,7 +6942,7 @@ const Net = (() => {
   let engine;
   try { engine = await createEngine(canvas); } catch (e) { if (window.Confluence && Confluence.render) Confluence.render.busy = null; fail(e.message); return; }
   let looping = false;
-  if (window.Confluence && Confluence.render) Confluence.render.busy = () => !engine.lost && (!looping || engine.pending > 0);   // renders and checks wait for the start and for shaders still compiling
+  if (window.Confluence && Confluence.render) Confluence.render.busy = () => !engine.lost && (!looping || engine.pending > 0 || engine.reading > 0);   // renders and checks wait for the start and for shaders still compiling
 
   const narrow = window.innerWidth < 820;
   const COUNTS = [65536, 131072, 262144, 524288, 1048576, 2097152, 4194304].filter((n) => n <= engine.maxCount);
@@ -8712,7 +8755,7 @@ const Net = (() => {
       for (let rep = 0, reps = engine.DBG.reps || 1; rep < reps; rep++) {     // (a headless test can run several sim frames per drawn frame)
         const tU0 = performance.now();
         oe = F.update({ P: PFe, dt, rawDt: reps > 1 ? dt : rawDt, paused, beats: panel.beats(), W, H, PR, aspect: w / h, viewX: view.x, viewY: view.y, viewZ: view.z,
-          ready: !!kSim.pipeline, pointer, count: m, shadowN: Math.floor(m * shK), shadowR, gridR, engine: e === 1 ? engine : ghostEngine, master: e === 1 ? null : Field.state, off: E.off, rot: E.rot, sceneR, sceneCount: sceneN });
+          ready: !!kSim.pipeline, pointer, count: m, shadowN: Math.floor(m * shK), reach: (st.layer && st.layer.reach) || 0, shadowR, gridR, engine: e === 1 ? engine : ghostEngine, master: e === 1 ? null : Field.state, off: E.off, rot: E.rot, sceneR, sceneCount: sceneN });
         PERF.upd[e] = (PERF.upd[e] || 0) * 0.9 + (performance.now() - tU0) * 0.1;
         if (e === 1) {                                 // the shared light grid: each emitter weighted so it counts as dense as it would on a grid of its own
           const ext = UNI.get('lgBox', 0), occ = 48 * 48 * 48 * 0.025, g = occ / Math.max(1, sceneN);
