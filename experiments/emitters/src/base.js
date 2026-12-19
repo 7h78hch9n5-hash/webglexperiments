@@ -448,7 +448,7 @@ const P3D = (() => {
       'flcount', 'flmove', 'flint', 'flforce', 'flfstr', 'flflicker', 'flstrobe', 'flsrand', 'flsize', 'flspeed', 'fl1', 'fl2',
       'fstreak', 'fhal', 'fn1str', 'nlpn', 'streak'].forEach((k) => { if (k in v0) out[k] = v0[k]; });
     if (v0.pMode === 1) { out.blend = 'add'; out.popac = r2(cl(0.5 / v.pSize, 0.15, 1) * out.popac); if (v.pSize > 1) out.lightInt = r2(out.lightInt * 0.5); }   // its glowing particles: light that adds up (large ones burnt white at full strength)
-    if ('flint' in v0 && v0.pMode === 1) out.flint = r2(v0.flint * 0.5);         // inside a glowing cloud its lights burnt it white
+    if ('flint' in v0 && (v0.pMode === 1 || s > 0.5)) out.flint = r2(v0.flint * 0.5);         // inside a glowing cloud or smoke its lights burnt it white
     if ('nbr' in v0) out.nbrcc = r2(cl(v0.nbr * 1.5, 0, 1.5));
     if ('flreach' in v0) out.flreach = r2(cl(v0.flreach * 0.4, 0.1, 4));      // its lights reached far further: Cinder web came out flooded red
     if (v0.fn1type) out.fn1type = v0.fn1type === 'tornado' ? 'vortex' : v0.fn1type;
