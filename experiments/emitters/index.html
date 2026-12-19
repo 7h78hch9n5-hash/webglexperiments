@@ -1767,6 +1767,8 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
 @group(0) @binding(2) var<uniform> Q: vec4f;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x * 4u; if (i >= u32(Q.x)) { return; }
+  if (Q.y > 0.5 && G[i].d.z < 0.5) { return; }                      // flying spray (Mode Emit) is not the body: it does not widen the shadow map
+  if (f32(i) >= Q.z && f32(i) < Q.w) { return; }                     // nor are the sparks thrown from it
   let d = length(G[i].a.xyz);
   if (!(d > 0.0)) { return; }
   atomicAdd(&H[u32(clamp(floor(8.0 * log2(d / 0.05)) , 0.0, 63.0))], 1u);
@@ -2111,7 +2113,7 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
     if (E.frames % 6 === 0 && !DBG.noReach) for (const x of o.layers) { const L = x.layer;
       if (L.reachBusy || !x.recv) continue;
       if (!L.reachBG) L.reachBG = device.createBindGroup({ layout: reachBGL, entries: [{ binding: 0, resource: { buffer: L.G } }, { binding: 1, resource: { buffer: L.reachH } }, { binding: 2, resource: { buffer: L.reachQ } }] });
-      enc.clearBuffer(L.reachH);
+      enc.clearBuffer(L.reachH); device.queue.writeBuffer(L.reachQ, 0, new Float32Array([L.n, x.spray ? x.spray[0] : 0, x.spray ? x.spray[1] : 0, x.spray ? x.spray[2] : 0]));
       const p = enc.beginComputePass(); p.setPipeline(reachPipe); p.setBindGroup(0, L.reachBG); p.dispatchWorkgroups(Math.ceil(L.n / 256)); p.end();
       enc.copyBufferToBuffer(L.reachH, 0, L.reachR, 0, 256); reads.push(L); }
     device.queue.submit([enc.finish()]); E.frames++;
@@ -5911,7 +5913,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         if (P.emfire === 'random' && Math.random() < P.emrate * sdt) emitBurst(P);
       }
       const end = env.count - motes, start = Math.max(0, end - per * 8);
-      U.v4('sEmR', start, P.emcount > 0.005 ? end : start, Em.clock, 0);
+      U.v4('sEmR', start, P.emcount > 0.005 ? end : start, Em.clock, 0); S.spark = [start, P.emcount > 0.005 ? end : start];
       Em.data.forEach((d, k) => { U.a4('sEm', k, d[0], d[1], d[2], d[3]); U.a4('sEmN', k, d[4], d[5], d[6], d[7]); });
       U.v4('sEmP', P.emspeed * R * 0.4, P.emspread, P.emgrav * R * 0.4, P.emdrag); U.v4('sEmP2', P.emlife, P.emsize, P.emturb, Math.max(1, per));
       const emK = P.emopac * 0.45 / Math.sqrt(Math.max(P.emcount, 0.05) / 0.3);
@@ -8743,7 +8745,7 @@ const Net = (() => {
       const kSim = engine.kernel('sim', F.keyOf(feats.sim), () => F.buildSim(feats.sim));
       const kShade = engine.kernel('shade', F.keyOf(feats.shade), () => F.buildShade(feats.shade));
       if (kSim.pipeline) { st.cur.sim = kSim; st.cur.grid = feats.sim.vol || feats.sim.free || feats.sim.even || feats.sim.popsx || feats.sim.crowd; }
-      if (kShade.pipeline) st.cur.shade = kShade;
+      if (kShade.pipeline) st.cur.shade = kShade; st.emitM = !!feats.sim.emitM;
       { const sN = E.on ? Math.min(16384, Math.round(+PFe.solcount || 0)) : 0;          // its solids: their own entry point in the sim module
         if (sN > 0) { const kSol = engine.kernel('solid', F.keyOf(feats.sim), () => F.buildSolid(feats.sim)); if (kSol.pipeline) st.cur.sol = kSol; }
         if (st.layer) { st.layer.solN = st.cur.sol ? sN : 0; st.layer.solK = st.cur.sol || null; st.layer.solR = solRanges(PFe.solshape, sN);
@@ -8853,7 +8855,7 @@ const Net = (() => {
     } else adaptCur = 1;
     if (out.film && out.film.fin) out.film.fin[0] *= adaptK;
     if (ES[1].layer) engine.upload(ES[1].layer);
-    const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
+    const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, spray: [st.emitM ? 1 : 0].concat((FE[e].state && FE[e].state.spark) || [0, 0]), shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
     engine.render({
       shadowSize: (globalThis.__IIsh || { S: 1024 }).S, solidShadows: !!globalThis.__IIsolids && !!out.shadow,
       trueDepth: P.rdepth === 'true', samples: +P.rsamp || 1, skin: (+P.rskin || 0) * (+P.size || 1),
