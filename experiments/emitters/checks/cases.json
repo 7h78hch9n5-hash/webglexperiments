@@ -66,5 +66,16 @@
    "flprate": 2,
    "smfade": 0.3
   }
+ },
+ {
+  "name": "Speed glow",
+  "preset": "Storm",
+  "set": {
+   "spdglow": 1.5,
+   "spdcast": 1.5,
+   "fastat": 0.3,
+   "iri": 0.8,
+   "spdiri": 1
+  }
  }
 ]

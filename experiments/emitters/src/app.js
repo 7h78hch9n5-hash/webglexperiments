@@ -916,6 +916,11 @@
       { name: 'Iridescence', rows: [
         sl('iri', 'Iridescence', 0, 1.5, 0.01, 0, offOr(pct), 'Soap-bubble colours that shift with the angle you see each particle from.'), sl('irithick', 'Film', 0, 1, 0.01, 0.4, pct),
         sl('iribands', 'Bands', 0.2, 6, 0.01, 1.6, f2), sl('irispeed', 'Drift', 0, 2, 0.01, 0.3, offOr(times)), sl('irilight', 'Follows light', 0, 1, 0.01, 0, pct)] },
+      { name: 'Speed glow', rows: [   // [speed glow 2026-12-19] fast particles shine, and light what is near them
+        sl('spdglow', 'Glow when fast', 0, 4, 0.01, 0, offOr(times), 'Particles moving faster than Fast means (Colour) shine by themselves in the colour below, more the faster they go. Like the second kind\u2019s glow, it is a light: it falls on the particles near them.'),
+        sl('spdcast', 'Light it casts', 0, 3, 0.01, 1, offOr(times), 'How much that glow lights the particles near a fast one: brightest right beside it, fading with distance.'),
+        sl('spdiri', 'Iridescent when fast', 0, 1, 0.01, 0, offOr(pct), 'Iridescence shows on fast particles only: at 100% slow ones have none, at 50% they keep half.'),
+        { type: 'color', colors: [{ k: 'spdCol', label: 'Fast glow', value: '#ffd9a8' }] }] },
       { name: 'Depth', rows: [
         { type: 'note', text: 'The air between you and the shape. Fog fades whatever is far into the ground colour: particles, currents and links alike (links can keep their own amount, Network → Appearance). Haze and dust catch the point lights; shafts stream from them.' },
         sl('fog', 'Fog', 0, 1, 0.01, 0, offOr(pct), 'Far particles, currents and links fade into the ground colour.'), sl('fogstart', 'Fog from', 0.5, 14, 0.01, 3.5, f2), sl('fogend', 'Fog to', 1, 20, 0.01, 8.5, f2),
@@ -975,7 +980,7 @@
     ] },
   ];
   // the per-emitter settings: everything in these groups
-  const EMIT_GROUPS = ['look/Particles', 'look/Colour', 'look/Motion smear', 'look/Glints', 'look/Iridescence', 'look/Sparkle', 'light/Embers', 'form/Solids', 'form/Cloud', 'motion/Weight & air', 'form/Feels', 'form/Shape', 'form/Shape details', 'form/Deform', 'form/Relief', 'form/Population', 'form/Arrangement', 'form/Clusters', 'form/Second kind', 'form/Birth & death',
+  const EMIT_GROUPS = ['look/Particles', 'look/Colour', 'look/Motion smear', 'look/Glints', 'look/Iridescence', 'look/Speed glow', 'look/Sparkle', 'light/Embers', 'form/Solids', 'form/Cloud', 'motion/Weight & air', 'form/Feels', 'form/Shape', 'form/Shape details', 'form/Deform', 'form/Relief', 'form/Population', 'form/Arrangement', 'form/Clusters', 'form/Second kind', 'form/Birth & death',
     'motion/Flow', 'motion/Inside', 'motion/Home spring', 'lines/Lines', 'lines/Line travel', 'lines/Lines look'];
   const COLK = new Set();                          // the columns' settings: each emitter has its own
   const rowKeys = (r) => (r.k ? [r.k] : r.colors ? r.colors.map((c) => c.k) : []);
@@ -1025,7 +1030,7 @@
       ['Motion', 'Emit=form/Population:Emit', 'Flow=motion/Flow:', 'motion/Flow:Rim current', 'Rolling=motion/Flow:Depth', 'Smoke=motion/Inside:', 'motion/Inside:Smoke', 'Swarm=motion/Inside:Swarm', 'Walls=motion/Inside:Walls', 'Home spring=motion/Home spring', 'Arrangement=form/Arrangement', 'Weight & air=motion/Weight & air', 'On the beat=motion/Flow:On the beat'],
       ['Lines', 'lines/Lines'], ['Lines travel', 'lines/Line travel'], ['Lines look', 'lines/Lines look:', 'lines/Lines look:Waves down the lines', 'lines/Lines look:Threads'],
       ['Deform', 'form/Deform'], ['Relief', 'form/Relief'],
-      ['Look', 'look/Particles', 'Colour=look/Colour', 'Streaks=look/Motion smear:', 'look/Motion smear:Motion split', 'Glints=look/Glints', 'Iridescence=look/Iridescence', 'Sparkle=look/Sparkle', 'lines/Lines look:Depth motes', 'Embers=light/Embers'],
+      ['Look', 'look/Particles', 'Colour=look/Colour', 'Streaks=look/Motion smear:', 'look/Motion smear:Motion split', 'Glints=look/Glints', 'Iridescence=look/Iridescence', 'Speed glow=look/Speed glow', 'Sparkle=look/Sparkle', 'lines/Lines look:Depth motes', 'Embers=light/Embers'],
       ['Solids', 'form/Solids'], ['Columns', 'form/Growths:Columns'], ['Second kind', 'form/Second kind', 'Clusters=form/Clusters'], ['Birth & death', 'form/Birth & death'], ['Feels', 'form/Feels']];
     const RIM = ['currim', 'curspeed', 'curw'];           // the rim current's own three rows; the rest under its old heading belong to Flow
     const piecesOf = (name, paths, get) => {
@@ -1371,9 +1376,9 @@
       [K('lvpush'), () => (P.lvmode === 'lens' && P.lnfrom !== 'traced' ? 'A Lens bends the lines by Lens strength.' : null)],
       [K('lnfog'), () => (P.lnlit > 0.001 && !(P.lnthread > 0.001) ? 'Lit lines take the scene’s own depth.' : null)],
       // look: lines that glow by themselves skip the whole lit path
-      [K('pshape partCol pcolmode fastat streak rgbsplit glint glintsharp glintspin glintdark iri irithick iribands irispeed irilight sparkle sdens srate slen sshade sglow ssize scols swhere sparkCol embers embglow embHot embCool embwhere embregion embsoft embpatch embpsize embdrift embflick embflsp embcast embreach embkick colCol colbright popsize popCol npmode npmorder npmcycle npmgap npmfade npmfly erecv efcore'),
+      [K('pshape partCol pcolmode fastat spdglow spdcast spdiri spdCol streak rgbsplit glint glintsharp glintspin glintdark iri irithick iribands irispeed irilight sparkle sdens srate slen sshade sglow ssize scols swhere sparkCol embers embglow embHot embCool embwhere embregion embsoft embpatch embpsize embdrift embflick embflsp embcast embreach embkick colCol colbright popsize popCol npmode npmorder npmcycle npmgap npmfade npmfly erecv efcore'),
         () => (unlit() ? 'Lines glow by themselves: raise Lit by the scene (Lines look) to give them this.' : null)],
-      [K('glint glintsharp glintspin glintdark pcolmode partCol fastat poprel poprelk heat heatpulse heatcool heatlift heattint heatglow'), () => (allLines() ? 'Particles on lines do not take this.' : null)],
+      [K('glint glintsharp glintspin glintdark pcolmode partCol fastat spdglow spdcast spdiri spdCol poprel poprelk heat heatpulse heatcool heatlift heattint heatglow'), () => (allLines() ? 'Particles on lines do not take this.' : null)],
       [K('glint glintsharp glintspin glintdark'), () => (P.fill > 0.999 && P.pin < 0.001 ? 'Smoke and swarms inside do not glint.' : null)],
       [K('partCol'), () => (+P.pcolmode > 0 ? 'Only Colour by One colour uses it.' : null)],
       [K('lnedge'), (s) => ((s.ln ? Math.round(P.lvcount) > 0 || P.lvptr > 0.001 || P.lnfrom === 'traced' : FT().includes('void')) ? null : 'Nothing squeezes them: it needs voids on the lines, or a Void force.')],
@@ -1490,7 +1495,7 @@
       [K('shq'), off('shadow', 'Shadows')],
       [K('shaftlen shaftcut'), (s) => ((P.shafts > 0.001 && s.nL > 0) || P.shaftkey > 0.001 ? null : 'Light shafts are off.')],
       [K('heatcool heatlift heattint heatglow'), () => (P.heat > 0.001 || P.heatpulse > 0.001 ? null : 'Heat is off: raise Warmth from lights or Warmth from pulses first.')],
-      [K('fastat'), () => (+P.pcolmode === 5 ? null : 'Only Colour by Speed uses this.')],
+      [K('fastat'), () => (+P.pcolmode === 5 || P.spdglow > 0.001 || (P.spdiri > 0.001 && P.iri > 0.001) ? null : 'Only Colour by Speed and Speed glow use this.')], [K('spdcast spdCol'), off('spdglow', 'Glow when fast')], [K('spdiri'), off('iri', 'Iridescence')],
       [K('sdens srate slen sshade sglow ssize scols slines slinks swhere'), off('sparkle', 'Sparkle')], [K('slines'), () => (P.slinks === 'no' ? 'Lines are set not to show sparkle.' : null)], [K('irithick iribands irispeed irilight'), off('iri', 'Iridescence')], [K('glintsharp glintspin glintdark'), off('glint', 'Glints')], [K('airdrift airscale airdrag'), off('air', 'Air')],
       [K('fogstart fogend'), () => (P.fog > 0.001 || (P.nlfogmode === 'own' && P.nlfog > 0.001) ? null : 'Fog is off.')], [K('nlfog'), () => (P.nlfogmode === 'own' ? null : 'Links follow the scene\u2019s fog.')],
       [K('focus fband nldof fauto'), () => (P.dof > 0.001 || Math.round(P.lnmotes) > 0 ? null : 'Depth of field is off (Post → Depth of field).')], [K('focus'), () => (P.fauto === 'on' ? 'Focus is set to follow the subject.' : null)],
@@ -1882,7 +1887,7 @@
         if (st.layer) { st.layer.solN = st.cur.sol ? sN : 0; st.layer.solK = st.cur.sol || null; st.layer.solR = solRanges(PFe.solshape, sN);
           st.layer.solGlow = sN > 0 && PFe.solglow > 0.001 && PFe.solgcast > 0.001; if (st.layer.solGlow) glowAny = true; if (st.layer.solN > 0) solAny = true; } }
       st.feats = feats;
-      if (PFe.popb > 0.001 && PFe.popglow > 0.001 && PFe.popcast > 0.001) glowAny = true;   // a glowing second kind lights its neighbours through the light grid, so the grid stays on for every emitter
+      if ((PFe.popb > 0.001 && PFe.popglow > 0.001 && PFe.popcast > 0.001) || (PFe.spdglow > 0.001 && PFe.spdcast > 0.001)) glowAny = true;   // a glowing second kind lights its neighbours through the light grid, so the grid stays on for every emitter
       UNI.v4('count', m, gw, gh, 0);
       let oe = null;
       for (let rep = 0, reps = engine.DBG.reps || 1; rep < reps; rep++) {     // (a headless test can run several sim frames per drawn frame)

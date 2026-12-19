@@ -364,7 +364,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       }
     }
   }`)}
-  var emb = 0.0; var popG = 0.0; var popE = vec3f(0.0);
+  var emb = 0.0; var popG = 0.0; var popE = vec3f(0.0); var spdE = vec3f(0.0);
+  ${on(F.spd, `let spdK = smoothstep(0.6, 1.6, vl / max(U.vFastP.x, 1e-4));   // [speed glow 2026-12-19] how far past Fast means this particle is`)}
   if (U.vPop.x > 0.001 && (U.vPop2.x > 0.001 || U.vPop2.y > 0.001)) {   // the second kind can shine by itself and light the others (a soft wash, as the embers' light is)
     if (isB) {                                                // [emissive 2026-12-16] a lamp, not a lit thing: its own shading fades out, the colour goes well past white-level so Bloom and Glow catch it, a hot core at high glow
       let g = U.vPop2.x * (0.7 + 0.6 * aRand); popG = g;
@@ -372,6 +373,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       col = col * (1.0 - 0.7 * min(g, 1.0)) + popE;
     }                                                         // (the light it casts goes into the light grid below, so it falls on what is near it)
   }
+  ${on(F.spd, `if (U.vFastP.y > 0.001 && !isLine) {         // a fast particle is a small lamp, as a glowing second kind is
+    let g = U.vFastP.y * spdK * (0.7 + 0.6 * aRand);
+    if (g > 0.0) { spdE = U.vFast.rgb * g * 2.4 + vec3f(g * g * 0.12); col = col * (1.0 - 0.6 * min(g, 1.0)) + spdE; popG = max(popG, g * 0.6); }
+  }`)}
   ${on(F.embers, `{                                          // EMBERS: some particles burn by themselves, and light what is round them
     let er = rnd4(i + 0x51ed270bu); let wh = U.sEmb2.x;
     let isOut = U.nNode.y > 0.0 && !isVol && rnd4(i + 0x68bc21ebu).w < U.nNode.y;
@@ -456,9 +461,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let ct = sqrt(1.0 - (1.0 - c * c) / 1.77);
     let th = U.sIriD.x + U.sIriD.y * sin(dot(p, vec3f(2.1, 1.3, -1.7)) * U.sIri.z + U.sIriD.z) * cos(dot(p, vec3f(-1.1, 2.4, 0.7)) * U.sIri.z * 0.8 - U.sIriD.z * 0.7);
     let film = 0.5 + 0.5 * cos(6.2831853 * 2.66 * th * ct / vec3f(650.0, 510.0, 475.0));
-    let wI = clamp(U.sIri.x * mix(0.35, 1.0, 1.0 - c), 0.0, 1.0);
+    let wI = clamp(U.sIri.x * mix(0.35, 1.0, 1.0 - c), 0.0, 1.0)${F.spd ? ' * mix(1.0, spdK, U.vFastP.w)' : ''};
     col *= mix(vec3f(1.0), film * 1.7, wI);
-    col += film * key * max(spec, 0.15 * (1.0 - fib) * pow(max(dot(N, H), 0.0), 24.0)) * 0.6 * U.sIri.x * lit * facing;
+    col += film * key * max(spec, 0.15 * (1.0 - fib) * pow(max(dot(N, H), 0.0), 24.0)) * 0.6 * U.sIri.x * lit * facing${F.spd ? ' * mix(1.0, spdK, U.vFastP.w)' : ''};
   }`)}
   if (U.sSpikeD.y > 0.001 && !isLine) { let sa = abs(crust); col += U.sSpikeCol.rgb * sa * sa * sa * U.sSpikeD.y * 3.0; }   // glowing crust tips
   var sparkF = 0.0;
@@ -733,7 +738,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   ${on(F.bounce, `if (i % u32(max(U.eLg.y, 1.0)) == 0u && !outerP) {                // gather this particle's light for the next frame's bounce (every few particles, weighted up)
     let c = vec3i(floor((toScene(pO) / U.lgBox.x * 0.5 + 0.5) * ${LG}.0));
     if (all(c >= vec3i(0)) && all(c < vec3i(${LG}))) {
-      let gi = u32((c.z * ${LG} + c.y) * ${LG} + c.x) * 4u; let e = vec3i((min(max(col - popE, vec3f(0.0)) * min(alpha * 4.0, 1.0), vec3f(16.0)) * U.lgP.x + popE * U.vPop2.y * 0.8) * 256.0 * U.eLg.y * max(U.eLg.x, 1.0) / 256.0);   // (a glowing second kind gives its light whatever Bounce is)
+      let gi = u32((c.z * ${LG} + c.y) * ${LG} + c.x) * 4u; let e = vec3i((min(max(col - popE - spdE, vec3f(0.0)) * min(alpha * 4.0, 1.0), vec3f(16.0)) * U.lgP.x + popE * U.vPop2.y * 0.8 + spdE * U.vFastP.z * 0.8) * 256.0 * U.eLg.y * max(U.eLg.x, 1.0) / 256.0);   // (a glowing second kind gives its light whatever Bounce is)
       atomicAdd(&LACC[gi], e.x); atomicAdd(&LACC[gi + 1u], e.y); atomicAdd(&LACC[gi + 2u], e.z);
     }
   }`)}

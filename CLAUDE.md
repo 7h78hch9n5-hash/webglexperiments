@@ -890,6 +890,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   units x 3.1 (femspeed, flpthrow x 0.5); puffs x1.3 and blast x1.5; zoom x1.3. A Particles 3D look clears the puffs and fires the first
   on the next step (onPreset: puffAcc 0.999). When Born in puffs switches on (its kernel running), the layer restarts (st.bornPuff) so
   everything flying waits for a puff. Smoke · Ember showed a faint large circle: not looked into yet.
+- **Speed glow, 2026-12-19** (owner: glow on particles past a speed, iridescence the same way, and the glow a real light): Look › Speed
+  glow, per emitter: spdglow (Glow when fast), spdcast (Light it casts), spdiri (Iridescent when fast, needs Iridescence), spdCol. Fast =
+  Colour › Fast means (fastat, now shown for these too). Shade feature `spd`: spdK = smoothstep(0.6, 1.6, speed / fast); a fast one is
+  lit like a glowing second kind (spdE added, own shading x 1 - 0.6g, a little larger), its glow goes into the light grid x spdcast
+  (popCast and glowAny include it), iridescence x mix(1, spdK, spdiri). Uniforms: vFast.rgb = colour (w stays 0), vFastP.yzw. Safety-net
+  case "Speed glow" (Storm). Sandbox: compiles (a deliberate mistake there is caught); not seen on a GPU.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
