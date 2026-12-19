@@ -749,3 +749,31 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 
 - A GitHub Actions check that opens the live site after each deploy and screenshots it.
 - Removing the personal email from the first commit (see above).
+
+## Light Leaks, and the shared Smear and Rays layers (2026-12-19, branch `claude/project-thread-x1s9h0`)
+
+- `experiments/light-leaks/` (placeholder name): a prototype after two reference reels the owner sent: pixel.flux "dive" (film light
+  leaks: plain bright shapes dragged out, huge bloom, white cores falling off to orange and red, prism fringes, stars, dust, grain) and
+  hassionking "From Paths to Light" (an After Effects breakdown: plain white circles and curves turned into a ring of light with blue
+  god-rays). The page draws ONLY the sources, in one fragment shader (plain WebGL 1): Style leak (lk_shape bars / block / frame /
+  streaks, lk_w, lk_h, lk_n, lk_gap, lk_t px, lk_edge, lk_lean) or paths (pa_n rings, pa_size, pa_scatter, pa_w px, pa_arc, pa_wob,
+  pa_drift, pa_spin), a halo, a hot core, flicker, stars and dust (specks()), five colours (c_bg, c_light, c_deep, c_hot, c_alt).
+  `seed` = the variation (bar Variation, key V; Motion › Cuts: cutevery beats, cutshape). Everything that makes it look like light is
+  the shared stack. Since presets leave gx_ keys alone, the page sets them itself: STYLE_FX[style] {on, off, v} is applied (applyFx:
+  panel.set on the gx_ keys, setLayers edits gx_pat's m / lv) when Style changes, on a built-in preset (plus its `fx` / `layers`), and
+  once on the very first visit (localStorage 'light-leaks-fx'). v1 = the first prototype.
+  Its thumbnail was taken by hand without `?clean` (bar hidden by CSS, the Paths preset), since `?clean` skips the effects overlay
+  and would show bare lines; `npm run thumbs -- --all` would replace it with the bare version.
+- Smear layer (glitch.template.js): 'lsmear' in LAYERS (LAYK smear, LAY.smear), just under Rays and Prism until moved; tab 'post-smear';
+  no chain: gx_smon. The bright parts (gx_smthr) dragged along a line and laid back over the picture as light (1-(1-c)·exp(-a)), so the
+  picture stays sharp underneath: gx_smamt (x level), gx_smlen px (x PR), gx_smdir deg (90 = up), gx_smway both / one, gx_smsoft
+  (how fast it fades along its length), gx_smtint.
+- Rays layer: 'lrays' (LAYK rays, LAY.rays), after Smear, under Prism; tab 'post-rays'; no chain: gx_ryon. God-rays: the bright parts
+  streaked away from a point: gx_ryamt, gx_rylen (share of the way to the point), gx_ryway out / in / both, gx_rytwist deg (the rays
+  curl round the point), gx_rycx / gx_rycy (-1..1), gx_rythr, gx_rytint.
+  Both: smPass / ryPass with FS_SM / FS_RY (shared head FS_LK), two passes each through a texture of their own (eng.lkT): 32 even
+  steps over the whole length, then that spread over one step with 12 jittered taps, so no steps or noise show. Off by default
+  everywhere, kept by New recipe like Glow.
+- Prism now takes 21 taps (was 7): on thin bright lines a wide spread showed the seven copies one by one.
+- Checked in the sandbox (Chrome, software GL, desktop and 390x844): Light Leaks, Plasma Drift with both layers on (chain), its v2
+  (no chain), Ribbon Light, the gallery. Not on a real GPU or phone, not Safari, the movement not judged (the sandbox runs at ~20 fps).
