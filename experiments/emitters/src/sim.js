@@ -307,8 +307,8 @@ fn cloudHome(i: u32, salt: u32) -> vec4f {
     let r = rnd4(h + k * 0x9E3779B9u); let r2 = rnd4(h + k * 0x85EBCA77u + 7u);
     let ang = r.x * 6.2831853; let rad = sqrt(r.y); x = cos(ang) * rad; y = sin(ang) * rad;
     if (deep) { z = (1.2 + 2.6 * r.z) * select(-1.0, 1.0, r.w < 0.5) * B.z; }
+    else { z = (r.z + r.w + r2.x - 1.5) / 1.5 * B.z; }
     let edge = sqrt(max(1.0 - rad * rad, 0.0));
-    if (!deep) { z = (r.z + r.w + r2.x - 1.5) / 1.5 * B.z * (0.2 + 0.8 * edge); }   // [cloud edge 2026-12-19] thinner toward its rim, a lens: an even slab showed flat, straight ends once Spin turned it side-on
     let dens = select(edge * (U.cld2.x + (1.0 - U.cld2.x) * cloudSheet(vec3f(x * B.x, y * B.y, z) / R)), edge, deep);
     if (r2.y < dens) { break; }
   }
