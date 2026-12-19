@@ -60,7 +60,7 @@ async function generateThumbnails({ slugs = [], all = false, delay = 3000, heade
   }
   if (!gpu) {
     // Software rendering can't run WebGPU: a screenshot would come out blank, so leave those for --gpu.
-    const isWebGPU = (e) => /navigator\.gpu/.test(fs.readFileSync(path.join(ROOT, 'experiments', e.slug, 'index.html'), 'utf8'));
+    const isWebGPU = (e) => /navigator\.gpu/.test(String(require('./save.js').whole(path.join(ROOT, 'experiments', e.slug)))   /* (with the page's own script files put back in) */);
     const skipped = todo.filter(isWebGPU);
     if (skipped.length) {
       console.warn(`Skipping ${skipped.map((e) => e.slug).join(', ')}: WebGPU needs a real GPU. Run with --gpu on a machine that has one.`);

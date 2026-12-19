@@ -791,6 +791,14 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Emitter 1 no longer decides alone, and does not vote while off if another is on); puts written straight in the loop are as before.
   Sandbox: no page errors, and the hidden sets were the same as before in the four states tried, so few rules were affected.
   Mac check after the first part: 26 presets + 3 cases identical (0.00).
+  Step 4, first cut, 2026-12-19 (the file split). `experiments/emitters/index.html` is now 39 lines; the code is seven plain
+  scripts in `experiments/emitters/src/`, loaded in order: base.js (helpers, uniform table), shaders.js (fixed WGSL), engine.js
+  (createEngine), field.js (makeField: one emitter's sim kernel, shade kernel, update; still 3,860 lines in one closure),
+  lines.js, network.js, app.js (panel, presets, MOOT, frame loop). Cut at the old section comments, nothing else moved: classic
+  scripts share one global scope, so it runs exactly as before ('use strict' heads each file). `npm run save` (save.js `whole(dir)`)
+  puts a page's own `src/*.js` back into one self-contained vN.html; thumbnails.js reads the page through `whole` too. A test
+  bench patch now has to fetch and patch the src file it touches. Not done: cutting field.js into simulation / light / update
+  (it is one closure sharing S and the feature flags), and update() into a scene part and an emitter part.
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the

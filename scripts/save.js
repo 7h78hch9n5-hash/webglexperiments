@@ -18,12 +18,25 @@ const ROOT = path.join(__dirname, '..');
 const MANIFEST = path.join(ROOT, 'experiments.json');
 const die = (m) => { console.error(`Error: ${m}`); process.exit(1); };
 
+// A page may keep its own code in files beside it (<script src="src/name.js">, as Emitters does). A saved version is one
+// self-contained file that never changes, so those are put back into the page here. Shared kit files (../../kit/...) stay links.
+function whole(dir) {
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  return Buffer.from(html.replace(/<script src="((?!\.\.\/|\/|[a-z]+:)[^"]+\.js)"><\/script>/g, (m, src) => {
+    const file = path.join(dir, src);
+    if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return m;
+    const code = fs.readFileSync(file, 'utf8');
+    if (/<\/script/i.test(code)) die(`${src} holds "</script", which cannot go inside a page`);
+    return '<script>\n' + code + '</script>';
+  }));
+}
+
 function saveVersion(slug, note, { quiet = false, force = false } = {}) {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
   const entry = manifest.find((e) => e.slug === slug);
   if (!entry) die(`No experiment "${slug}" in experiments.json`);
   const dir = path.join(ROOT, 'experiments', slug);
-  const current = fs.readFileSync(path.join(dir, 'index.html'));
+  const current = whole(dir);
 
   entry.versions = entry.versions || [];
   const latest = entry.versions[entry.versions.length - 1];
@@ -43,7 +56,7 @@ function saveVersion(slug, note, { quiet = false, force = false } = {}) {
   return record;
 }
 
-module.exports = { saveVersion };
+module.exports = { saveVersion, whole };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
