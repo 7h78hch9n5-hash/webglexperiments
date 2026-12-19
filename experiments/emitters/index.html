@@ -8793,6 +8793,7 @@ const Net = (() => {
   quickShow();
   window.CONFLUENCE = { engine, panel, UNI, Field, get layer() { return layer; }, get links() { return linkLayer; }, get emitters() { return ES; }, PERF };                  // for the console
   requestAnimationFrame(frame); looping = true;
+  globalThis.__IIstat = () => ({ frames: engine.frames, sim: simN, clock: +eClock.toFixed(4), pending: engine.pending, ptr: pointer.hover ? (pointer.ndc || []).map((v) => +(+v).toFixed(3)) : null, n: [1, 2, 3].map((e) => (ES[e] && ES[e].n) || 0) });   // for scripts/preset-check.js --stat
 })();
 
 </script>

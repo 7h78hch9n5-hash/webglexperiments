@@ -8,6 +8,7 @@
  *   npm run preset-check -- emitters --approve --only "Silk,Sand"     # ... for these presets only
  *   npm run preset-check -- emitters --only "Silk"    # check just these
  *   npm run preset-check -- emitters --frames 240     # how far each preset runs before its still (default 120 = 2 s)
+ *   npm run preset-check -- emitters --stat           # also print the page's own counters (frames, steps, clock) for each preset
  *   npm run preset-check -- plasma-drift --software   # no GPU: software drawing, no window (WebGL pages only; the cloud sandbox)
  *
  * Approved stills live in experiments/<slug>/checks/<preset>.jpg (commit them). What a run draws goes to
@@ -25,11 +26,12 @@ const { startServer } = require('./lib/server');
 const ROOT = path.join(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'experiments.json'), 'utf8'));
 const argv = process.argv.slice(2);
-const opts = { software: false, approve: false, frames: 120, only: null, jobs: 1, slugs: [], w: 960, h: 600 };
+const opts = { stat: false, software: false, approve: false, frames: 120, only: null, jobs: 1, slugs: [], w: 960, h: 600 };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--approve') opts.approve = true;
   else if (a === '--software') opts.software = true;
+  else if (a === '--stat') opts.stat = true;
   else if (a === '--frames') opts.frames = Number(argv[++i]);
   else if (a === '--only') opts.only = argv[++i].split(',').map((s) => s.trim().toLowerCase());
   else if (a === '--jobs') opts.jobs = Math.max(1, Number(argv[++i]));
@@ -55,6 +57,12 @@ async function still(browser, url, slug, name, frames) {
   page.on('pageerror', (e) => errors.push(e.message.split('\n')[0]));
   // the page's own timers are stepped by the kit while it is driven, so waiting in real time goes through here
   await page.exposeFunction('__wait', (ms) => new Promise((r) => setTimeout(r, ms)));
+  // nothing real reaches the page: the Mac's own pointer over the window, keys, focus changes (a page reacts to them, and they come when they come)
+  await page.addInitScript(() => {
+    for (const t of ['pointermove', 'pointerdown', 'pointerup', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'pointercancel', 'mousemove', 'mousedown', 'mouseup', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave',
+      'click', 'wheel', 'touchstart', 'touchmove', 'touchend', 'keydown', 'keyup', 'focus', 'blur', 'focusin', 'focusout'])
+      window.addEventListener(t, (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
+  });
   try {
     await page.goto(url + '/experiments/' + encodeURIComponent(slug) + '/?render=drive&clean&seed=1', { waitUntil: 'load', timeout: 30000 });
     // (asked from here every 200 ms: Playwright's own waiting runs on the page's frames and timers, which stand still while it is driven)
@@ -80,7 +88,8 @@ async function still(browser, url, slug, name, frames) {
     if (!/^data:image\/jpeg;base64,/.test(shot || '')) return { error: 'no picture (' + String(shot).slice(0, 80) + ')' };
     const jpg = Buffer.from(shot.split(',')[1], 'base64');
     if (jpg.length < 6000) return { error: 'the picture came out blank' };   // (a single flat colour at this size)
-    return { jpg, errors };
+    const stat = opts.stat ? await page.evaluate(() => (globalThis.__IIstat ? JSON.stringify(globalThis.__IIstat()) : '')) : '';
+    return { jpg, errors, stat };
   } catch (err) { return { error: err.message.split('\n')[0] }; } finally { await ctx.close(); }
 }
 
@@ -132,6 +141,7 @@ async function differ(page, a, b) {
           else {
             fs.writeFileSync(path.join(nowDir, file + '.jpg'), r.jpg);
             if (r.errors.length) row.note = 'page errors: ' + r.errors.slice(0, 2).join(' | ');
+            if (r.stat) row.note = (row.note ? row.note + '  ' : '') + r.stat;
             const okFile = path.join(okDir, file + '.jpg');
             if (opts.approve) { fs.mkdirSync(okDir, { recursive: true }); fs.writeFileSync(okFile, r.jpg); row.state = 'approved'; }
             else if (!fs.existsSync(okFile)) row.state = 'new';
