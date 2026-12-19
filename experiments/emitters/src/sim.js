@@ -1182,7 +1182,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
           if (found < 0 || jr.y > U.sEmitM3.z * dt) { life = 0.0; p = st.a.xyz; vel = vec3f(0.0); }
           else {
             let e = U.flE0[found]; let ext = U.flBox.x;
-            let dir = normalize(vec3f(sz * cos(th), sz * sin(th), z) + vec3f(1e-5)); let rad = pow(rr.z, 0.5) * e.w * 2.0 * ext;
+            let dir = normalize(vec3f(sz * cos(th), sz * sin(th), z) + vec3f(1e-5));
+            // [soft puffs 2026-12-19] no hard round edge: most near the middle, thinning out with a long tail, and lumpy round the outside (Ragged)
+            let lump = 1.0 + 0.45 * U.flQ.z * sin(dir.x * 3.1 + e.x * 17.0) * sin(dir.y * 2.7 + e.y * 13.0 + dir.z * 1.9);
+            let rad = sqrt(-log(1.0 - 0.97 * rr.z)) * 0.75 * e.w * 2.0 * ext * lump;
             p = eRT((e.xyz * 2.0 - 1.0) * ext + dir * rad - U.eOff.xyz);
             vel = eRT(dir * Ep.x * R * (0.55 + 0.45 * jr.w) * (0.3 + rr.z) + U.flE1[found].xyz * 2.0 * ext);
             life = 1.0; n = sdfN(p);
