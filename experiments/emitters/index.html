@@ -8431,6 +8431,7 @@ const Net = (() => {
     return () => {
       popShow(); quickShow();
       const why = {}, V = panel.values;
+      const votes = {}, anyOn = [1, 2, 3, 4].some((q) => q <= NE && eOn(V, q)); let voters = 0;   // [separate emitters 2026-12-19] a control every emitter shares (forces, light, events, post) hides only when no emitter that is on has a use for it
       for (let e = 1; e <= NE; e++) {                 // each emitter's controls answer to its own settings
         P = deriveE(V, e); const s = st(), on = eOn(V, e), wh = P.ewhere;
         const put = (k, m) => { const key = e === 1 ? k : EK.has(k) ? ek(e, k) : null; if (key && !(key in why)) why[key] = m; };
@@ -8465,8 +8466,10 @@ const Net = (() => {
             if (!shOn) ['shfirm', 'shcush', 'shcore', 'shswirl', 'shreach', 'shwake', 'shember', 'shglow'].forEach((k) => put(k, 'Only for the Shield hover tool, a Part force, or a force or light with a Shield.'));
             else { if (!(+V.shember > 0.001)) put('shglow', 'Embers are off.'); if (!(+V.shswirl > 0.001)) put('shreach', 'Swirl is off.'); }
             if (!(+V.coreI > 0.001)) put('corefollow', 'The core light is off.'); } }
-        for (const [keys, test] of R) { const m = test(s); if (m) for (const k of keys) put(k, m); }
+        { const counts = on || !anyOn; if (counts) voters++;
+          for (const [keys, test] of R) { const m = test(s); if (m) for (const k of keys) { if (EK.has(k)) put(k, m); else if (counts && !(k in why)) { const v = votes[k] || (votes[k] = { n: 0, m, by: 0 }); if (v.by !== e) { v.by = e; v.n++; } } } } }
       }
+      for (const k in votes) if (votes[k].n >= voters && !(k in why)) why[k] = votes[k].m;
       { const live = [1, 2, 3].filter((e) => e <= NE && eOn(V, e)).map((e) => deriveE(V, e));
         const feels = (Q) => +Q.shape === 13 || Q.pin > 0.001 || Q.lines > 0.001 || (Q.nouter > 0.001 && Q.noparts === 'pinned')
           || (Q.pin < 0.999 && Q.fill < 0.999 && Q.lines < 0.999 && (Q.surfmode === 'flow' || (Q.nouter > 0.001 && Q.outmode === 'flow')));

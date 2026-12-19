@@ -786,7 +786,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   the kernels skip one an emitter's Feels switch turns off (eMask.x), like every other force; the frame no longer zeroes slots and
   `globalThis.__IIvj` is gone. (Before, a switched-off vortex still drew lines in; now it is skipped whole.) Still shared by
   design: camera, lights, forces, air, as worked out by Emitter 1's update and copied to the others (GSPANS). Not done: Emitters
-  2-3 still compute those shared values and throw them away; shared-key hiding rules are still judged against Emitter 1.
+  2-3 still compute those shared values and throw them away (leave that for the file split, step 4: update() needs cutting into a
+  scene part and an emitter part). Hiding: a rule in MOOT's R on a shared key now needs every emitter that is on to agree (votes;
+  Emitter 1 no longer decides alone, and does not vote while off if another is on); puts written straight in the loop are as before.
+  Sandbox: no page errors, and the hidden sets were the same as before in the four states tried, so few rules were affected.
+  Mac check after the first part: 26 presets + 3 cases identical (0.00).
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
