@@ -813,6 +813,18 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
 - **Preset "Sand · Iridescent", 2026-12-19:** the owner's own look, pasted as a panel export ("Add this as a preset"): Sand at size 3 with
   Iridescence 1.5, Force A an Orbit (two darting copies), no depth of field, seen from further back (view in `after`). The name is a
   placeholder (he gave none). Loads with his values in the sandbox; its still for the safety net is not approved yet.
+- **Air and smoke from Particles 3D, started 2026-12-19** (owner's card: "Bring in air and smoke"). Its kernels are copied out in
+  `/mnt/project-files/migration/particles3d-air-kernels.txt` (curl, velocity, divergence, Jacobi pressure, gradient, smoke carry +
+  MacCormack, light walk, smoke ray march, defaults), so the 3,725-line artifact need not be read again; its JS frame loop (after its
+  line 2625) was not read. Plan told to the owner, in stages, each checked against the approved stills (all off by default, behind
+  feature flags, so kernels and stills stay byte-identical until a look uses it):
+  A. Air: one shared box of air for the scene (3D velocity texture, 64 cells, engine-level like the light grid): curl, carry + forces,
+     pressure solve; it feels the particles through a count grid and Forces A-D / wind; each emitter gets Feels › Air (how closely its
+     particles follow it: Particles 3D's Follow the air). Controls: an Air group (Curl, Turbulence, Comes to rest, Pressure solve, size).
+  B. Puffs: bursts that blast the air outward (and feed Mode Emit births): on their own / on events, through the kit's triggers.
+  C. Smoke: a density volume carried by the air, fed where particles are born (the Particles to Smoke blend per emitter), ray-marched
+     after the solid particles with their depth, lit by the key light's shadow walk and the light grid.
+  D. Its looks as presets (the "Smoke: …" ones need C). Not brought: its own panel, glitch, export, post, camera cuts (later, separately).
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
