@@ -765,6 +765,16 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Plane · Flowing (2.7) and Galaxy (3.1) moved over the limit, slightly (Disc, Donut, Pearl under it). Still open: the shadow map
   fitted to where the mass is (`half` in the frame's uniforms is worked out from settings; a real fit needs the particles' bounds from
   the GPU, held by `Confluence.render.busy` in drive mode so the stills stay exact, and stepped sizes so the shadow does not shimmer).
+  Shadow fit, 2026-12-19 (owner's card: "Approve and build the shadows"; all stills re-approved first, 119337d). Engine: `reachPipe`
+  every sixth frame counts a quarter of each receiving emitter's particles (layer.G, distance from the emitter's middle) into 64 bins
+  (0.05 to 12.8, 9% steps), read back into `layer.reach` = where 99.5% lie; `engine.reading` > 0 while a reading is on its way, and
+  the page's `Confluence.render.busy` waits for it, so stepped runs stay exact (two safety-net runs byte-identical). update(env):
+  the map's half width = the settings' size as before (shBase), grown in 15% steps to hold reach x 1.12, at most 4 x, back one step
+  a frame once reach is under it / 1.35 (S.shFit). The Pinned + True depth special case (Max distance) is gone. Moved: Sphere · Emit
+  (12: the spray counts, the map is wider, the core's shadow softer and lighter), Terrain 1.8, five under the limit. Seen: stills of
+  Emit before / after and one of a loose Silk sheet; NOT compared on a sheet pulled far out, not seen moving (a step change of the
+  map's size may show as a small jump in shadow softness). Not fitted yet: the light grid (48 cells over 3.1 x the shape) and the
+  sim grids still take their size from settings. `window.__CONF_DEBUG = { noReach: true }` turns the measuring off.
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
