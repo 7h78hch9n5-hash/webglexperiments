@@ -866,6 +866,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   the feed halved, the self-shadow's depth a third of what it was. Whether the smoke hides behind the front skin with True depth is
   NOT confirmed yet (compare Blended against True on the Mac). The "Puffs" case still was not the same file two commits running:
   check whether the air repeats exactly before approving any air / smoke still.
+  Mac, 789cdeb / 76a9e52: "Simulated air" repeats exactly and its still is approved (owner's card). "Puffs" repeats (127,102 bytes).
+  "Smoke" gave 114,141 bytes in six runs and 114,100 once (the first run after a pull; cause not found, could not be made to happen
+  again). Depth: with True depth the ball's grains stay crisp under the smoke, with Blended it lies over everything, so the cut works;
+  the grey over the front is smoke that really is in front. A hard upright edge in the Smoke still was the box's wall (Storm's
+  particles reach past it and fed smoke right up to it): the feed and the drawn smoke now fade to nothing over the last tenth of the
+  box. Smoke costs nothing measurable at 2M; Silk is slow by itself (80 ms a stepped frame at 2M), not from the air.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

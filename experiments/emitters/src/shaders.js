@@ -306,15 +306,15 @@ fn cnt(c0: vec3i) -> f32 { let c = clamp(c0, vec3i(0), vec3i(${FN - 1})); return
   let back = p - (textureSampleLevel(tV, smp, p, 0.0).xyz + vec3f(0.0, U.smP.z, 0.0)) * dt;
   let s = textureSampleLevel(tS, smp, back, 0.0) * inside(back);
   let edge = min(min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y)), min(p.z, 1.0 - p.z));
-  let keep = exp(-U.smP.y * dt) * mix(exp(-dt * 6.0), 1.0, smoothstep(0.0, 0.1, edge));   // it thins out, and is gone before it meets the box's wall
+  let ef = smoothstep(0.0, 0.1, edge); let keep = exp(-U.smP.y * dt) * mix(exp(-dt * 6.0), 1.0, ef);   // it thins out, and is gone before it meets the box's wall
   var d = s.r * keep; var h = s.g * keep * exp(-dt * 1.5);
   if (U.smP.w > 0.0) {                                  // the particles that give it off, read smoothly between the count's cells
     let f = p * ${FN}.0 - 0.5; let b = vec3i(floor(f)); let w = fract(f);
     let n = mix(mix(mix(cnt(b), cnt(b + vec3i(1, 0, 0)), w.x), mix(cnt(b + vec3i(0, 1, 0)), cnt(b + vec3i(1, 1, 0)), w.x), w.y),
                 mix(mix(cnt(b + vec3i(0, 0, 1)), cnt(b + vec3i(1, 0, 1)), w.x), mix(cnt(b + vec3i(0, 1, 1)), cnt(b + vec3i(1, 1, 1)), w.x), w.y), w.z);
-    let a = min(n / 16.0 * U.flQ.x, 4.0) * U.smP.w * dt * 0.5; d += a; h += a;
+    let a = min(n / 16.0 * U.flQ.x, 4.0) * U.smP.w * dt * 0.5 * ef; d += a; h += a;   // (none is given off at the box's wall: it would end there in a flat face)
   }
-  if (U.smL.w > 0.0) { for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { let a = U.smL.w * puff(k, p).y * dt * 6.0; d += a; h += a; } } }
+  if (U.smL.w > 0.0) { for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { let a = U.smL.w * puff(k, p).y * dt * 6.0 * ef; d += a; h += a; } } }
   if (!(d < 1e6)) { d = 0.0; h = 0.0; }
   textureStore(outT, i, vec4f(min(d, 12.0), min(h, 12.0), 0.0, 1.0));
 }
@@ -353,7 +353,7 @@ fn hg(c: f32, g: f32) -> f32 { return min((1.0 - g * g) / pow(max(1.0 + g * g - 
   var acc = vec3f(0.0); var tr = 1.0;
   for (var k = 0; k < n; k++) {
     let u = (o + d * (t0 + (f32(k) + jit) * st)) / ext * 0.5 + 0.5;
-    let s = textureSampleLevel(tS, smp, u, 0.0); if (s.r < 0.002) { continue; }
+    var s = textureSampleLevel(tS, smp, u, 0.0); let eg = min(min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), min(u.z, 1.0 - u.z)); s *= smoothstep(0.0, 0.08, eg); if (s.r < 0.002) { continue; }
     let a = 1.0 - exp(-s.r * U.smP.x * ds * 6.0);
     let through = textureSampleLevel(tL, smp, u, 0.0).x;
     let fresh = clamp(s.g / (s.r + 0.02), 0.0, 1.0);
