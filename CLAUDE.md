@@ -890,6 +890,14 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   units x 3.1 (femspeed, flpthrow x 0.5); puffs x1.3 and blast x1.5; zoom x1.3. A Particles 3D look clears the puffs and fires the first
   on the next step (onPreset: puffAcc 0.999). When Born in puffs switches on (its kernel running), the layer restarts (st.bornPuff) so
   everything flying waits for a puff. Smoke · Ember showed a faint large circle: not looked into yet.
+- **Cloud and drawing fixes, 2026-12-19 afternoon** (owner's Cloud JSON: a straight line, a black pocket, an arc). Straight line = the Cloud's
+  Deep field: deep grains were spread evenly from 1.2 to 3.8 x Depth, so an empty sheet and two flat planes, seen side-on (Spin) as lines;
+  now bell-shaped 0.5..3.8 (sim.js cloudHome). Also a Cloud no longer wraps at its box (reborn inside). Black pocket = True depth's half-size
+  skin: grains under 1.5 px left holes (skin pass now draws each at least 1.5 px round, vsP0), and grains whose nine skin spots disagree are
+  drawn in both passes and split per pixel by the skin (fsB / fsF, skinBGL visible to fragments). With that the one-pass drawing costs about
+  the same as the old three passes on the Mac (Silk 2M ~57 ms both): its speed gain is gone, correctness first. The arc at upper left goes only
+  with the owner's Force 1 (Grab) off: probably its reach, not looked into. Tried and undone: a lens-shaped cloud, flipping a grain's facing
+  toward the mass (both moved many stills, fixed nothing). Speed glow made ~4x gentler (Storm was burning out to white).
 - **Speed glow, 2026-12-19** (owner: glow on particles past a speed, iridescence the same way, and the glow a real light): Look › Speed
   glow, per emitter: spdglow (Glow when fast), spdcast (Light it casts), spdiri (Iridescent when fast, needs Iridescence), spdCol. Fast =
   Colour › Fast means (fastat, now shown for these too). Shade feature `spd`: spdK = smoothstep(0.6, 1.6, speed / fast); a fast one is
