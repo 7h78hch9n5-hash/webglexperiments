@@ -4217,6 +4217,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let p = ge.a.xyz; let hgt = ge.a.w; var nObj = ge.b.xyz; let colK = ge.b.w; let nBase = ge.c.xyz; let hg = ge.c.w;
   let crust = ge.d.x; let rip = ge.d.y; let hd = max(ge.d.w, 0.0); let heat = hd % 4.0; let pq = floor(hd / 4.0); let paint = (pq % 256.0) / 255.0; let paintK = i32(min(floor(pq / 256.0), 15.0)); let vel = st.b.xyz;
   var formK = select(1.0, clamp(length(nObj), 0.0, 1.0) * U.vFill.w, isVol);   // a cloud is only shaded where its density has a slope
+  if (!isVol && !isLine) { formK *= 1.0 - smoothstep(0.25, 0.7, abs(hgt) / max(Rs, 1e-4)); }   // [one light 2026-12-19] thrown or dragged far off its shape (a quarter of its size and more), it is no longer a side of that shape
   if (U.nNode.y > 0.0 && !isVol && rnd4(i + 0x68bc21ebu).w < U.nNode.y) { formK = ${F.ofree ? '0.55' : '1.0'}; }   // [lit 2026-12-15] Around it: shaded by the shell they sit on (was flat: lit the same from every side); smoke and swarms a little softer
   ${on(F.field, `if (U.cld.x > 0.5) {                          // the Cloud: each particle takes the face of the veil it sits on, so key and rim model the veils
     let cn = cloudN(p / Rs); let cl = length(cn);
