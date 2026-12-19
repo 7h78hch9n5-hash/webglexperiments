@@ -872,6 +872,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   the grey over the front is smoke that really is in front. A hard upright edge in the Smoke still was the box's wall (Storm's
   particles reach past it and fed smoke right up to it): the feed and the drawn smoke now fade to nothing over the last tenth of the
   box. Smoke costs nothing measurable at 2M; Silk is slow by itself (80 ms a stepped frame at 2M), not from the air.
+  (That edge was NOT the wall: it is the flat side of Storm's own speck field, which the smoke rising off it keeps. It turns with
+  the camera and mostly goes with Rises 0. The wall fade stays, harmless.)
+  Puffs / Smoke stills had two outcomes run to run: the kit's stepped clock started at the real load time, so sums of 1/60 s steps
+  rounded differently and a 0.3 s puff lived 18 or 19 frames (app.js puffStep). kit/render.js: the virtual clock starts at 1000 when
+  rendering or driven, and an MP4 render's warm-up ends on a whole ms. Approved stills did not move with a fixed start (Mac, start 0).
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

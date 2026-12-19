@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build ddb2d8c928). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f3c253ece9). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4260,7 +4260,8 @@ window.Confluence = { createPanel: window.createPanel };
   var realST = W.setTimeout.bind(W), realCT = W.clearTimeout.bind(W);
   var realRandom = Math.random;
   var virtual = !!RENDER;
-  var vt = realNow();                                   // virtual ms, used when rendering
+  var vt = RENDER ? 1000 : realNow();                   // virtual ms, used when rendering: a fixed start, so every run counts time alike
+                                                        // (from the real load time, sums of steps rounded differently run to run: a 0.3 s puff lived 18 or 19 frames)
   var now = function () { return virtual ? vt : realNow(); };
   var rafQ = [], rafSeq = 0, timers = [], timerSeq = 1e7;
   if (virtual) {
@@ -5140,6 +5141,7 @@ window.Confluence = { createPanel: window.createPanel };
       if (realNow() - t0 > 30000) throw new Error('the experiment did not start drawing');
       var a = realNow(); await sleep(16); vt += realNow() - a; runTimers();
     }
+    vt = Math.round(vt);                                // (whole ms from here on, for the same reason)
     if (SOUND && SOUND.ready) { show('Reading the sound…', 0); try { await SOUND.ready(); } catch (e) { console.error(e); } }   // a layer that reads the file itself (Spectrogram)
     // 2. the settings the take started from, then the export edits on top
     C.render.take = job.take ? job.take.events : null;  // other layers (glitch.js) replay from it
