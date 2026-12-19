@@ -1417,7 +1417,10 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     life -= dt * rate * U.sFlow2.w * (0.3 + abs(U.sFlow.x));
     if (life <= 0.0) { p = fieldSpawn(rb, rc); vel = dir0 * U.fieldP.w * R; life = 1.0; heat = 0.0; }
     else { vel = gripApply(vel * clamp(gSpd, 0.0, 3.0), dt); p += vel * dt; }
-    p = fieldWrap(p);
+    if (U.cld.x > 0.5) {                                         // [cloud edge 2026-12-19] a cloud has no wrap: what drifts out of its box is reborn where it is dense (a wrapped cloud piled up on the box's wall and showed it as a flat, straight side)
+      let Bc = vec3f(U.fieldB.xy, U.fieldB.z * 4.2);
+      if (any(abs(p) > Bc)) { p = fieldSpawn(rb, rc); vel = dir0 * U.fieldP.w * R; life = 1.0; heat = 0.0; }
+    } else { p = fieldWrap(p); }
     if (!(dot(p, p) < 1e6) || !(dot(vel, vel) < 1e6)) { p = vec3f(0.0); vel = vec3f(0.0); life = 0.0; }
     n = vec3f(0.0, 0.0, 1.0); f = 0.0;
     PS[i] = PRec(vec4f(p, packHP(heat)), vec4f(vel, life));

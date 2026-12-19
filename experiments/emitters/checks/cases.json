@@ -71,9 +71,9 @@
   "name": "Speed glow",
   "preset": "Storm",
   "set": {
-   "spdglow": 1.5,
+   "spdglow": 1,
    "spdcast": 1.5,
-   "fastat": 0.3,
+   "fastat": 0.8,
    "iri": 0.8,
    "spdiri": 1
   }

@@ -375,7 +375,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   ${on(F.spd, `if (U.vFastP.y > 0.001 && !isLine) {         // a fast particle is a small lamp, as a glowing second kind is
     let g = U.vFastP.y * spdK * (0.7 + 0.6 * aRand);
-    if (g > 0.0) { spdE = U.vFast.rgb * g * 2.4 + vec3f(g * g * 0.12); col = col * (1.0 - 0.6 * min(g, 1.0)) + spdE; popG = max(popG, g * 0.6); }
+    if (g > 0.0) { spdE = U.vFast.rgb * g * 0.6 + vec3f(g * g * 0.02); col = col * (1.0 - 0.4 * min(g, 1.0)) + spdE; popG = max(popG, g * 0.25); }   // gentler than the second kind's: here thousands may be fast at once
   }`)}
   ${on(F.embers, `{                                          // EMBERS: some particles burn by themselves, and light what is round them
     let er = rnd4(i + 0x51ed270bu); let wh = U.sEmb2.x;
@@ -738,7 +738,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   ${on(F.bounce, `if (i % u32(max(U.eLg.y, 1.0)) == 0u && !outerP) {                // gather this particle's light for the next frame's bounce (every few particles, weighted up)
     let c = vec3i(floor((toScene(pO) / U.lgBox.x * 0.5 + 0.5) * ${LG}.0));
     if (all(c >= vec3i(0)) && all(c < vec3i(${LG}))) {
-      let gi = u32((c.z * ${LG} + c.y) * ${LG} + c.x) * 4u; let e = vec3i((min(max(col - popE - spdE, vec3f(0.0)) * min(alpha * 4.0, 1.0), vec3f(16.0)) * U.lgP.x + popE * U.vPop2.y * 0.8 + spdE * U.vFastP.z * 0.8) * 256.0 * U.eLg.y * max(U.eLg.x, 1.0) / 256.0);   // (a glowing second kind gives its light whatever Bounce is)
+      let gi = u32((c.z * ${LG} + c.y) * ${LG} + c.x) * 4u; let e = vec3i((min(max(col - popE - spdE, vec3f(0.0)) * min(alpha * 4.0, 1.0), vec3f(16.0)) * U.lgP.x + popE * U.vPop2.y * 0.8 + spdE * U.vFastP.z * 3.0) * 256.0 * U.eLg.y * max(U.eLg.x, 1.0) / 256.0);   // (a glowing second kind gives its light whatever Bounce is)
       atomicAdd(&LACC[gi], e.x); atomicAdd(&LACC[gi + 1u], e.y); atomicAdd(&LACC[gi + 2u], e.z);
     }
   }`)}
