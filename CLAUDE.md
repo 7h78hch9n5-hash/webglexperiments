@@ -777,3 +777,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - Prism now takes 21 taps (was 7): on thin bright lines a wide spread showed the seven copies one by one.
 - Checked in the sandbox (Chrome, software GL, desktop and 390x844): Light Leaks, Plasma Drift with both layers on (chain), its v2
   (no chain), Ribbon Light, the gallery. Not on a real GPU or phone, not Safari, the movement not judged (the sandbox runs at ~20 fps).
+- Animation pass (2026-12-19, the owner after the first preview: the right idea, make it more animated; storageKey light-leaks-2, flag
+  'light-leaks-fx2'; v1 is the still first prototype). Page: Motion › Restless `live` (bars slide and stretch, streaks grow, shrink and
+  flicker one by one, block / frame stretch, rings swell), Sway stronger, Cuts › `cutevery` default 2 bars and Ignites `ignite` (uCut =
+  seconds since the variation began, cutT: it starts small and far too bright, then settles); Leak › Travels `lk_travel` (the shape
+  slides through the picture and wraps, uM.x); Paths › Dive `pa_dive` (rings fly outward: s = fract(c + phase) sets radius, scatter and
+  a fade in / out; uM.y, uM.z) and Draws in `pa_draw` (arcs grow round after each variation). Presets Sweep, Falling in.
+  Layers: Smear › Moves gx_smmove (direction sways, length breathes) and Rays › Moves gx_rymove (twist sways, length breathes, the point
+  wanders), both on performance.now, default 0. Checked as timed frame sequences in the sandbox; the feel not judged (11-20 fps there).

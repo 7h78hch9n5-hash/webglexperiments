@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build f18d6457b5). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 615731100b). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -7408,10 +7408,10 @@ window.Confluence = { createPanel: window.createPanel };
      and lay them back over it as light (a screen), so the picture itself stays sharp underneath. Under Prism, Glow and Grain until moved.
      Smear: the bright parts dragged along a line, like a long exposure or a light leak. gx_smlen px (x PR), gx_smdir deg (90 = up),
      gx_smway both / one (dragged one way only), gx_smamt (x level), gx_smthr (how bright a part must be), gx_smtint, gx_smsoft (how fast it fades
-     along its length).
+     along its length), gx_smmove (it sways and breathes on its own).
      Rays: the bright parts streaked away from a point, like light through dust (god-rays). gx_rylen (share of the way to the point),
      gx_ryway out / in / both, gx_rytwist deg (the streaks curl round the point), gx_rycx / gx_rycy (the point, -1..1, 0 = the middle),
-     gx_ryamt (x level), gx_rythr, gx_rytint. */
+     gx_ryamt (x level), gx_rythr, gx_rytint, gx_rymove (the twist, length and point move on their own). */
   const FS_LK = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex, uB;\nuniform vec2 uRes;\nuniform vec4 uK, uL;\nuniform vec3 uC;\nout vec4 o;\n' +
     'float hh(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715)))); }\n' +
     'vec3 br(vec2 q){ vec3 x=texture(uTex,q).rgb; float l=max(x.r,max(x.g,x.b)); return x*smoothstep(uL.x-0.12,uL.x+0.12,l+0.001); }\n' +
@@ -7431,19 +7431,21 @@ window.Confluence = { createPanel: window.createPanel };
     '  o=vec4(lay(texture(uTex,p).rgb,a/12.*uK.w*uC),1.); }';
   function lkTex() { const e = eng; if (!e.lkT || e.lkT.w !== e.w || e.lkT.h !== e.h) { if (e.lkT) { e.gl.deleteFramebuffer(e.lkT.fb); e.gl.deleteTexture(e.lkT); } e.lkT = tex(e.gl, e.w, e.h); } return e.lkT; }
   function smPass(src, to, PR) {
-    const e = eng, gl = e.gl, an = gwv('gx_smdir', 90) * Math.PI / 180, am = gwv('gx_smamt', 1) * LAY.smear, tint = hexRGB(P.gx_smtint || '#ffffff'), mid = lkTex();
+    const mv = gwv('gx_smmove', 0), tt = performance.now() / 1000;   // Moves: the direction sways and the length breathes, slowly
+    const e = eng, gl = e.gl, an = gwv('gx_smdir', 90) * Math.PI / 180 + mv * 0.3 * Math.sin(tt * 0.31), am = gwv('gx_smamt', 1) * LAY.smear, tint = hexRGB(P.gx_smtint || '#ffffff'), mid = lkTex();
     const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
-      gl.uniform4f(u.uK, gwv('gx_smlen', 240) * PR, Math.cos(an), Math.sin(an), am * am * 10);
+      gl.uniform4f(u.uK, gwv('gx_smlen', 240) * PR * (1 + mv * 0.45 * Math.sin(tt * 0.23 + 1)), Math.cos(an), Math.sin(an), am * am * 10);
       gl.uniform4f(u.uL, gwv('gx_smthr', 0.3), P.gx_smway === 'one' ? 1 : 0, 0.5 + gwv('gx_smsoft', 0.5) * 3, k);
       gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
     pass(e, e.P.sm, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });
     pass(e, e.P.sm, to, e.w, e.h, set(1));
   }
   function ryPass(src, to, PR) {
+    const mv = gwv('gx_rymove', 0), tt = performance.now() / 1000;   // Moves: the twist sways, the length breathes and the point wanders, slowly
     const e = eng, gl = e.gl, am = gwv('gx_ryamt', 1) * LAY.rays, tint = hexRGB(P.gx_rytint || '#ffffff'), way = P.gx_ryway || 'out', mid = lkTex();
     const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
-      gl.uniform4f(u.uK, gwv('gx_rylen', 0.5), 0.5 + gwv('gx_rycx', 0) * 0.5, 0.5 + gwv('gx_rycy', 0) * 0.5, am * am * 8);
-      gl.uniform4f(u.uL, gwv('gx_rythr', 0.3), way === 'both' ? 2 : way === 'in' ? 1 : 0, gwv('gx_rytwist', 0) * Math.PI / 180, k);
+      gl.uniform4f(u.uK, Math.min(1, gwv('gx_rylen', 0.5) * (1 + mv * 0.3 * Math.sin(tt * 0.27 + 2))), 0.5 + gwv('gx_rycx', 0) * 0.5 + mv * 0.05 * Math.sin(tt * 0.13), 0.5 + gwv('gx_rycy', 0) * 0.5 + mv * 0.05 * Math.cos(tt * 0.11), am * am * 8);
+      gl.uniform4f(u.uL, gwv('gx_rythr', 0.3), way === 'both' ? 2 : way === 'in' ? 1 : 0, gwv('gx_rytwist', 0) * Math.PI / 180 + mv * 0.8 * Math.sin(tt * 0.19), k);
       gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
     pass(e, e.P.ry, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });   // the first pass must not read the texture it writes
     pass(e, e.P.ry, to, e.w, e.h, set(1));
@@ -8967,6 +8969,7 @@ window.Confluence = { createPanel: window.createPanel };
       Object.assign(ch('gx_smway', 'Dragged', 'both', [['both', 'Both ways'], ['one', 'One way']], 'Both ways: a streak through each bright part. One way: a tail behind it.'), { seg: true }),
       sl('gx_smsoft', 'Fades', 0, 1, 0.01, 0.5, pct, 'Low: the streak keeps its strength to its end. High: it fades quickly away from its source.'),
       sl('gx_smthr', 'Only the bright', 0, 1, 0.01, 0.3, pct, 'How bright a part must be to be dragged. 0%: everything.'),
+      sl('gx_smmove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The streaks sway and grow and shrink slowly on their own.'),
       { type: 'color', colors: [{ k: 'gx_smtint', label: 'Tint', value: '#ffffff' }] },
     ] };
     const RAYS_G = { name: 'Rays', id: 'gx-rays', open: true, rows: [
@@ -8979,6 +8982,7 @@ window.Confluence = { createPanel: window.createPanel };
       sl('gx_rycx', 'Point across', -1, 1, 0.01, 0, f2, 'Where the rays come from, left to right. 0 is the middle.'),
       sl('gx_rycy', 'Point up', -1, 1, 0.01, 0, f2, 'Where the rays come from, down to up. 0 is the middle.'),
       sl('gx_rythr', 'Only the bright', 0, 1, 0.01, 0.3, pct, 'How bright a part must be to throw rays. 0%: everything.'),
+      sl('gx_rymove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The rays curl one way and the other, reach in and out, and their point wanders, slowly on their own.'),
       { type: 'color', colors: [{ k: 'gx_rytint', label: 'Tint', value: '#ffffff' }] },
     ] };
     // [gallery] Prism: the finished picture split into its colours (with the chain: a layer under Glow and Grain until moved; without: drawn before Glow)
