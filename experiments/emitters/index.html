@@ -328,7 +328,7 @@ const UNI = defineBlock([
   ['vFastP', 'vec4'],        // x the speed that counts as fast
   ['vJet', 'vec4', 4],       // xyz mouth (shape space), w strength
   ['vJetD', 'vec4', 4],      // xyz direction, w width
-  ['vJetP', 'vec4'],         // x count, y reach
+  ['vJetP', 'vec4'],         // x count, y reach, z which force (1-4) each jet is, three bits a jet
   ['vLine', 'vec4', 8],      // lines between lights: x light a, y light b, z strength
   ['vLineP', 'vec4'],        // x count, y pull, z light, w reach
   /* ---- on lines: particles riding fixed lanes over the shape, parting round voids; threads between lanes; depth motes ---- */
@@ -2739,6 +2739,7 @@ fn lanePoint(lane: f32, ph: f32, delay: f32) -> LP {
   ${on(F.vort, `if (!traced) {
     let nv = i32(U.sVortP.x);
     for (var k = 0; k < nv; k++) {                                         // vortices wind the lines round them; with pull they swallow them
+      { let grp = u32(U.sVortD[k].y + 0.5); if (grp > 0u && ((u32(U.eMask.x + 0.5) >> grp) & 1u) == 0u) { continue; } }   // (an emitter can ignore the force a vortex is)
       let Cv = U.sVort[k]; let A = U.sVortN[k];
       var d3 = toScene(hp) - Cv.xyz; let fall = exp(-dot(d3, d3) / (A.w * A.w));
       let ang = Cv.w * 1.5 * fall; let ca = cos(ang); let sa = sin(ang);
@@ -3128,6 +3129,7 @@ fn forces(p0: vec3f, n0: vec3f, v0: vec3f, dt: f32, r: vec4f) -> vec3f {
   ${on(F.jets, `{                                             // jets: a stream blown in from a mouth on the surface, widening as it goes
     let nj = i32(U.vJetP.x);
     for (var k = 0; k < nj; k++) {
+      { let grp = (u32(U.vJetP.z + 0.5) >> (3u * u32(k))) & 7u; if (grp > 0u && ((u32(U.eMask.x + 0.5) >> grp) & 1u) == 0u) { continue; } }
       let J = U.vJet[k]; let D = U.vJetD[k];
       let d = p - J.xyz; let al = dot(d, D.xyz);
       if (al > -0.1 * D.w && al < U.vJetP.y) {
@@ -3455,7 +3457,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     ${on(F.vort, `{                                              // vortices spin particles in the plane of the surface; with a height they are tornadoes
       let nv = i32(U.sVortP.x);
       for (var k = 0; k < nv; k++) {
-        let Cv = U.sVort[k]; let A = U.sVortN[k];
+        { let grp = u32(U.sVortD[k].y + 0.5); if (grp > 0u && ((u32(U.eMask.x + 0.5) >> grp) & 1u) == 0u) { continue; } }   // (an emitter can ignore the force a vortex is)
+      let Cv = U.sVort[k]; let A = U.sVortN[k];
         let d = toScene(p) - Cv.xyz; let hh = dot(d, A.xyz); let dt3 = d - A.xyz * hh; let r = A.w;
         let fall = exp(-dot(d, d) / (r * r));
         if (fall > 0.004) {
@@ -3761,7 +3764,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     ${on(F.vort, `{                                              // whirlpools: columns of spin reaching in from the wall
       let nv = i32(U.sVortP.x);
       for (var k = 0; k < nv; k++) {
-        let Cv = U.sVort[k]; let A = U.sVortN[k];
+        { let grp = u32(U.sVortD[k].y + 0.5); if (grp > 0u && ((u32(U.eMask.x + 0.5) >> grp) & 1u) == 0u) { continue; } }   // (an emitter can ignore the force a vortex is)
+      let Cv = U.sVort[k]; let A = U.sVortN[k];
         let d = toScene(p) - Cv.xyz; let dt3 = d - A.xyz * dot(d, A.xyz); let r = A.w;
         field += eRT(cross(A.xyz, dt3) / r * Cv.w * 1.1 - dt3 / r * (0.25 + U.sVortD[k].x) * abs(Cv.w) * 0.6 - A.xyz * U.sVortP.z * 0.3) * exp(-dot(dt3, dt3) / (r * r)) * R;
       }
@@ -5636,7 +5640,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       const keyLS = P.lstrobe !== 'off' && P.lstarget !== 'key';
       const NS = S.nullS || (S.nullS = [0, 1, 2, 3].map((j) => ({ t: j * 17.3, beat: null, dbeat: null, turn: 0, cp: [] })));
       const forcePos = []; S.forcePos = forcePos;
-      let k = 0, slot = nL, nVo = 0, nJe = 0, nRo = 0; forceLights.length = 0; const ease = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+      let k = 0, slot = nL, nVo = 0, nJe = 0, nRo = 0, jetG = 0; forceLights.length = 0; const ease = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
       const rot = (v, ax, ay) => { const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay); const y1 = v[1] * cx - v[2] * sx, z1 = v[1] * sx + v[2] * cx; return [v[0] * cy + z1 * sy, y1, -v[0] * sy + z1 * cy]; };
       const inBall = (rr) => { const a = Math.random() * 6.283, z = Math.random() * 2 - 1, q = Math.cbrt(Math.random()) * rr; return [Math.sqrt(1 - z * z) * Math.cos(a) * q, z * q, Math.sqrt(1 - z * z) * Math.sin(a) * q]; };
       const EZ = easeK;
@@ -5734,8 +5738,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
           if (surf) {
             const nn = normalAt(pos);
             if (ty === 'vortex' && nVo < 8) { const sp2 = P.fnvspin, sgn = sp2 === 'cw' ? -1 : sp2 === 'ccw' ? 1 : sp2 === 'alt' ? (nVo & 1 ? -1 : 1) : cp.X.sign;
-              U.a4('sVort', nVo, pos[0], pos[1], pos[2], str * sgn * g('spin')); U.a4('sVortD', nVo, g('draw'), 0, 0, 0); U.a4('sVortN', nVo, nn[0], nn[1], nn[2], size); if (!env.master && globalThis.__IIvj) globalThis.__IIvj.v[nVo] = j; nVo++; }
-            else if (ty === 'jet' && nJe < 4) { U.a4('vJet', nJe, pos[0], pos[1], pos[2], str); U.a4('vJetD', nJe, -nn[0], -nn[1], -nn[2], size); if (!env.master && globalThis.__IIvj) globalThis.__IIvj.j[nJe] = j; nJe++; }
+              U.a4('sVort', nVo, pos[0], pos[1], pos[2], str * sgn * g('spin')); U.a4('sVortD', nVo, g('draw'), j, 0, 0); U.a4('sVortN', nVo, nn[0], nn[1], nn[2], size); nVo++; }
+            else if (ty === 'jet' && nJe < 4) { U.a4('vJet', nJe, pos[0], pos[1], pos[2], str); U.a4('vJetD', nJe, -nn[0], -nn[1], -nn[2], size); jetG += j * Math.pow(8, nJe); nJe++; }
           } else {
             const flat2 = (ty === 'void' || ty === 'lens' || ty === 'pull') && g('plane') === 'surface', fp = flat2 ? project(pos.slice()) : pos;   // (on the surface: held on the skin)
             U.a4('fnP', k, fp[0], fp[1], fp[2], size); U.a4('fnA', k, NULL_KIND[ty] || 0, str, { smooth: 0, linear: 1, hard: 2, long: 3 }[g('fall')] || 0, g('breakup'));
@@ -5783,7 +5787,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
       }
       U.v4('fnN', k, 1 / Math.max(0.1, P.fnpaintfade), P.fnpaintglow, 0);
       U.v4('sVortP', nVo, 0, P.fnvheight * R, P.fnvflare); U.v4('sVortQ', P.fnvlift, P.hollow * R, P.hollowsoft, 0);
-      U.v4('vJetP', nJe, P.fnjreach * R); U.v4('sObsP', nRo, 0, 0, 0);
+      U.v4('vJetP', nJe, P.fnjreach * R, jetG); U.v4('sObsP', nRo, 0, 0, 0);
       if (slot > nL) U.v4('sFLP', slot, Math.max(P.flreach, 0.6) * R, 0, Math.max(0.1, P.flreach * R * 2.2));
       U.v4('pinV', P.pinvol, P.pinspread);
     }
@@ -8641,12 +8645,11 @@ const Net = (() => {
   };                                  // each emitter's particles and kernels
   const ghostEngine = Object.create(engine); ghostEngine.sprites = { data: new Float32Array((engine.SPR_MAX || 64) * 12), n: 0, nBack: 0 };   // (the others draw no light sprites: those are Emitter 1's)
   const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
-    'motion', 'sPtr', 'sPtrV', 'sPtrN', 'sVort', 'sVortN', 'sVortD', 'sVortP', 'sWind', 'sWindP', 'sLook', 'sFL', 'sFLC', 'sFLO', 'sFLP',
-    'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'tAtmoK', 'vFast', 'vFastP', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
+    'sPtr', 'sPtrV', 'sPtrN', 'sVort', 'sVortN', 'sVortD', 'sVortP', 'sLook', 'sFL', 'sFLC', 'sFLO', 'sFLP',
+    'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'vFast', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
     'sObs', 'sObsP', 'bBolt', 'bBound', 'bBolt2', 'bBound2', 'bEmit', 'bCol', 'bPull', 'bMisc', 'sRay', 'sRayD'];   // what every emitter shares: worked out by Emitter 1
   const GSPANS = GLOBALS.map((n) => UNI.span(n));
-  const OWN = [['sWind', 0], ['sWind', 1], ['sWind', 2], ['sWind', 3], ['sWindP', 0], ['sWindP', 1], ['sWindP', 2], ['motion', 0], ['motion', 1], ['motion', 3], ['tAtmoK', 1], ['tAtmoK', 2], ['vFastP', 0]];   // [fix 2026-12-11] parts of the shared values that are each emitter's own
-  const VJ = globalThis.__IIvj = { v: [], j: [] };   // which force (1-4) each vortex and jet slot is, noted by Emitter 1
+  // (what an emitter sets itself is not in that list: its wind (sWind, sWindP: its own Feels › Wind), streaks and motion split (motion), close-up and sparkle size (tAtmoK), Fast means (vFastP). [separate emitters 2026-12-19])
   let layer = null, layerN = 0, autoScale = 1, slow = 0, fast = 0, panelRect = null, panelRectAt = 0, shLevel = 1, shSlow = 0, shFast = 0, shPat = 6, shClimbed = false;
   let last = performance.now(), fpsAcc = 0, fpsN = 0, filmT = 0, frameMs = 16;
   let simN = 0, adaptCur = 1;
@@ -8764,11 +8767,7 @@ const Net = (() => {
           for (let q = 1; q <= NE; q++) { const Q = EM[q]; const w = occ / Q.nEff * Math.pow(Math.min(1, Q.extE / Math.max(ext, 1e-3)), Q.dim); Q.lgK = Math.max(1, Math.min(65535, Math.round(256 * w / g))); Q.lgStride = Math.max(1, Math.round(Q.nEff / 131072)); }
           UNI.set1('lgBox', 1, g / 256); UNI.set1('lgP', 1, g * 2);   // (density counts in 256ths; bounce light is already weighted by k / 256)
           gsnap = GSPANS.map(([o, l]) => UNI.data.slice(o, o + l)); opR = UNI.get('sLook2', 1); }
-        else { const own = OWN.map(([n, c]) => UNI.get(n, c));   // the shared values stay Emitter 1's, but for what each emitter sets itself (its wind switch, streaks, sizes)
-          GSPANS.forEach(([o], q) => UNI.data.set(gsnap[q], o)); UNI.set1('sLook2', 1, opR); OWN.forEach(([n, c], q) => UNI.set1(n, c, own[q])); }
-        { const mk = PFe.__emask, nv = UNI.get('sVortP', 0), nj = UNI.get('vJetP', 0);   // vortices and jets leave an emitter alone when its Feels switch for that force is off, as every other force does
-          for (let q = 0; q < nv; q++) if (VJ.v[q] && !((mk >> VJ.v[q]) & 1)) { UNI.set1('sVort', q * 4 + 3, 0); UNI.set1('sVortN', q * 4 + 3, 1e-4); }
-          for (let q = 0; q < nj; q++) if (VJ.j[q] && !((mk >> VJ.j[q]) & 1)) UNI.set1('vJet', q * 4 + 3, 0); }
+        else { GSPANS.forEach(([o], q) => UNI.data.set(gsnap[q], o)); UNI.set1('sLook2', 1, opR); }   // the shared values are Emitter 1's; what each emitter sets itself is not among them
         { const pw = parentWallU(P, e, OFFS);            // its parent's wall, if it has one
           if (pw) { UNI.v4('ePar', pw.at[0], pw.at[1], pw.at[2], 1); UNI.v4('ePar2', pw.shape, pw.R, pw.side, 0.3); UNI.v4('ePar3', pw.box[0], pw.box[1], pw.box[2], pw.donut); }
           else { UNI.v4('ePar', 0, 0, 0, 0); UNI.v4('ePar2', 0, 1, 0, 0); UNI.v4('ePar3', 1, 1, 1, 0.28); } }

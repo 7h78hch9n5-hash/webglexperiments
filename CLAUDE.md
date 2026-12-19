@@ -778,6 +778,15 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Owner's card the same day: "Spray should not widen shadows". The measure now skips Mode Emit's flying particles (class 0 when
   the sim feature emitM is on; `st.emitM`) and the sparks (index range `S.spark`), passed per reading in `L.reachQ` (drawn[].spray).
   Sphere · Emit is back to its approved still exactly (0.00); only Terrain moved (1.81, faint), re-approved with the faint ones.
+  Step 3, first part, 2026-12-19 (truly separate emitters). No built-in preset uses Emitters 2-3, so the safety net got cases:
+  `experiments/<slug>/checks/cases.json` [{ name, preset, set }] = settings on top of a preset, two frames after it (stills
+  `case-<name>.jpg`); Emitters has three (two emitters; own wind / streaks / sizes; three emitters in Storm with forces switched off).
+  The OWN patch is gone: sWind, sWindP, motion, tAtmoK, vFastP are simply not in GLOBALS (each emitter's update works them out from
+  its own settings; same numbers as before). Vortices and jets carry which force they are (sVortD.y; vJetP.z, three bits a jet) and
+  the kernels skip one an emitter's Feels switch turns off (eMask.x), like every other force; the frame no longer zeroes slots and
+  `globalThis.__IIvj` is gone. (Before, a switched-off vortex still drew lines in; now it is skipped whole.) Still shared by
+  design: camera, lights, forces, air, as worked out by Emitter 1's update and copied to the others (GSPANS). Not done: Emitters
+  2-3 still compute those shared values and throw them away; shared-key hiding rules are still judged against Emitter 1.
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
