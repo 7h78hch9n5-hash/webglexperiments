@@ -284,7 +284,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let h = U.lgBox.x * 2.0 / ${LG}.0 * 1.5; let c0 = lgAt(p).w;   // (the light grid's crowding, a cell and a half to each side), whatever shape it started on
     let g = vec3f(lgAt(p + vec3f(h, 0.0, 0.0)).w - lgAt(p - vec3f(h, 0.0, 0.0)).w, lgAt(p + vec3f(0.0, h, 0.0)).w - lgAt(p - vec3f(0.0, h, 0.0)).w, lgAt(p + vec3f(0.0, 0.0, h)).w - lgAt(p - vec3f(0.0, 0.0, h)).w);
     let gl = length(g);
-    if (gl > 1e-6) { let wM = massK * smoothstep(0.08, 0.5, gl / (c0 + 0.15)); N = normalize(mix(N, normalize(m3 * (-g / gl)), wM)); formK = mix(formK, 1.0, wM); }   // (deep inside, where it is as crowded all round, it keeps its own) [2026-12-18] and where the mass gives the facing, the light models it fully: a Cloud, or anything else lit flat, was left at its even grey
+    if (gl > 1e-6) { let wM = massK * smoothstep(0.08, 0.5, gl / (c0 + 0.15)); let Mn = normalize(m3 * (-g / gl)); N = normalize(mix(select(N, -N, dot(N, Mn) < 0.0), Mn, wM));   // [speckle 2026-12-19] a grain has no back: turned to the mass's side first, since half way between opposite facings is no facing at all (black and lit grains side by side)
+    formK = mix(formK, 1.0, wM); }   // (deep inside, where it is as crowded all round, it keeps its own) [2026-12-18] and where the mass gives the facing, the light models it fully: a Cloud, or anything else lit flat, was left at its even grey
   }`)}
   var facing = clamp((dot(N, L) + U.sLook.x) / (1.0 + U.sLook.x), 0.0, 1.0);
   facing *= facing;
