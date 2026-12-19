@@ -775,6 +775,9 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Emit before / after and one of a loose Silk sheet; NOT compared on a sheet pulled far out, not seen moving (a step change of the
   map's size may show as a small jump in shadow softness). Not fitted yet: the light grid (48 cells over 3.1 x the shape) and the
   sim grids still take their size from settings. `window.__CONF_DEBUG = { noReach: true }` turns the measuring off.
+  Owner's card the same day: "Spray should not widen shadows". The measure now skips Mode Emit's flying particles (class 0 when
+  the sim feature emitM is on; `st.emitM`) and the sparks (index range `S.spark`), passed per reading in `L.reachQ` (drawn[].spray).
+  Sphere · Emit is back to its approved still exactly (0.00); only Terrain moved (1.81, faint), re-approved with the faint ones.
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
