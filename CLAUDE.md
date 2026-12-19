@@ -801,7 +801,8 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Second cut the same day: the WGSL builders left makeField (they only read the flags F and globals): `src/sim.js` (shape, relief,
   columns, crust, buildSim; 1,850 lines) and `src/light.js` (solids, buildShade; 745), loaded before field.js (now 1,270 lines:
   state, the shape on the CPU, triggers, feature keys, update). Nine scripts. Sandbox: the first ten presets' kernels build to the
-  same total length as before. Not done: update() cut into a scene part and an emitter part.
+  same total length as before. Mac: 28 identical and Sand blank once (alone it then matched three times; the check now tries a
+  blank still a second time). Not done: update() cut into a scene part and an emitter part.
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the

@@ -131,7 +131,8 @@ async function differ(page, a, b) {
       const worker = async () => {
         while (next < names.length) {
           const [name, file, extra] = names[next++];
-          const r = await still(browser, url, slug, name, opts.frames, extra);
+          let r = await still(browser, url, slug, name, opts.frames, extra);
+          if (r.error && /blank/.test(r.error)) { console.log('  (' + name + ' came out blank once: trying it again)'); r = await still(browser, url, slug, name, opts.frames, extra); }   // seen once in about 250 stills (Sand, 2M particles)
           const row = { name, file };
           if (r.error) { row.state = 'failed'; row.note = r.error; }
           else {
