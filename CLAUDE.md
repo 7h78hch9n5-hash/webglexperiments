@@ -810,6 +810,9 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
   page in drive mode without a deploy. Time old against new in ONE page by a runtime switch, alternating: readings taken minutes
   apart can differ three-fold when the Mac is busy with something else. A first reading after a count change is also off.
+- **Preset "Sand · Iridescent", 2026-12-19:** the owner's own look, pasted as a panel export ("Add this as a preset"): Sand at size 3 with
+  Iridescence 1.5, Force A an Orbit (two darting copies), no depth of field, seen from further back (view in `after`). The name is a
+  placeholder (he gave none). Loads with his values in the sandbox; its still for the safety net is not approved yet.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
