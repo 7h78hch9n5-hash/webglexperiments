@@ -585,15 +585,16 @@ fn skinCut(in: VO) {
    whether it lies in the skin or behind it, and is only drawn in that pass. (Before, both passes drew every particle and the depth
    test threw half of each away pixel by pixel: on the Mac a particle that is drawn at all costs the same however few pixels land.) */
 @group(2) @binding(0) var SKIN: texture_depth_2d;
-fn inSkin(ii: u32) -> bool {
+fn inSkin(ii: u32) -> i32 {
   let d = DS[ii]; let sz = vec2f(textureDimensions(SKIN));
   let c = clamp(vec2i(vec2f(d.a.x * 0.5 + 0.5, 0.5 - d.a.y * 0.5) * sz), vec2i(0), vec2i(sz) - vec2i(1));
   let z = select(0.0, clamp(DZ[ii], 0.0, 1.0), ii < arrayLength(&DZ)); var n = 0;   // asked of the nine spots round its middle, the most of them deciding: the skin has pin holes
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { if (z <= textureLoad(SKIN, clamp(c + vec2i(x, y), vec2i(0), vec2i(sz) - vec2i(1)), 0)) { n++; } } }   // (where see-through particles did not count), and one spot alone let dark grains from behind through
-  return n >= 5;
+  return n;
 }
-@vertex fn vsB(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { if (inSkin(ii)) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; } return vsMain(vi, ii); }
-@vertex fn vsF(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { if (!inSkin(ii)) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; } return vsMain(vi, ii); }
+// all nine agree: drawn whole in one pass; otherwise in both, split pixel by pixel (geo.w pushed down by a million marks it; a link piece's split is negative, so a sign could not)
+@vertex fn vsB(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { let n = inSkin(ii); if (n == 9) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; } var o = vsMain(vi, ii); if (n > 0) { o.geo.w -= 1e6; } return o; }
+@vertex fn vsF(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { let n = inSkin(ii); if (n == 0) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; } var o = vsMain(vi, ii); if (n < 9) { o.geo.w -= 1e6; } return o; }
 @fragment fn fsT(in: VO) -> @location(0) vec4f {
   let R = in.geo.x; var edge = in.geo.y; if (edge > 1.5) { edge = 0.35; }
   let a = disc(in.q, R, edge) * in.col.a;
@@ -604,7 +605,7 @@ fn inSkin(ii: u32) -> bool {
   if (a <= 0.002 || a < n) { discard; }
   return vec4f(in.col.rgb, 1.0);
 }
-@fragment fn fs(in: VO) -> @location(0) vec4f {
+fn fsDraw(in: VO) -> vec4f {
   var q = in.q;
   let R = in.geo.x; let edge = in.geo.y; let streak = in.geo.z; let split = in.geo.w;
   if (edge > 4.5) {                                                      // a sprite shape: 5 ring, 6 cross, 7 diamond, 8 square, 9 star
@@ -676,6 +677,12 @@ fn inSkin(ii: u32) -> bool {
   if (a <= 0.002) { discard; }
   return vec4f(in.col.rgb * cov * in.col.a, a);                          // premultiplied
 }
+@fragment fn fs(in: VO) -> @location(0) vec4f { return fsDraw(in); }
+/* [skin edge 2026-12-19] a grain the skin's nine spots do not all agree on is drawn in both passes, and each of its pixels lands in only
+   one, by the skin at that pixel (as the old three passes did, pixel by pixel): a whole grain put on top by its middle alone left pockets */
+fn skinPix(in: VO) -> bool { let sz = vec2i(textureDimensions(SKIN)); return in.pos.z <= textureLoad(SKIN, clamp(vec2i(in.pos.xy / 2.0), vec2i(0), sz - vec2i(1)), 0); }
+@fragment fn fsB(in: VO) -> @location(0) vec4f { var v = in; if (v.geo.w < -5e5) { if (skinPix(v)) { discard; } v.geo.w += 1e6; } return fsDraw(v); }
+@fragment fn fsF(in: VO) -> @location(0) vec4f { var v = in; if (v.geo.w < -5e5) { if (!skinPix(v)) { discard; } v.geo.w += 1e6; } return fsDraw(v); }
 `;
 /* Opacity map: cumulative density in 4 slices along the light (volumetric self-shadow) */
 /* the network's node set, gathered from every emitter: each one's marks (every stride-th particle) copied into one run,

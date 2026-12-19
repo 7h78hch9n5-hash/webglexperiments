@@ -60,7 +60,7 @@ async function createEngine(canvas) {
     { binding: 10, visibility: C, buffer: { type: 'storage' } },
     { binding: 11, visibility: C, texture: { sampleType: 'float' } }, { binding: 12, visibility: C, texture: { sampleType: 'depth' } }, { binding: 13, visibility: C, sampler: { type: 'comparison' } }] });
   const smpBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX | FR, buffer: { type: 'uniform' } }] });   // [true depth] which sample of the frame is being drawn
-  const skinBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX, texture: { sampleType: 'depth' } }] });   // [speed 2026-12-19] the front skin's depth, read by each particle
+  const skinBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } }] });   // [speed 2026-12-19] the front skin's depth, read by each particle
   const drawBGL = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: VX | FR, buffer: { type: 'uniform' } },
     { binding: 1, visibility: VX, buffer: { type: 'read-only-storage' } },
@@ -164,7 +164,7 @@ async function createEngine(canvas) {
   const skinOnly = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsP0' }, fragment: { module: drawMod, entryPoint: 'fsP0', targets: [] },
     primitive: { topology: 'triangle-strip' }, depthStencil: { format: SKINF, depthWriteEnabled: true, depthCompare: 'less' } });
   const mkHalf = (entry) => device.createRenderPipeline({ layout: drawPL2, vertex: { module: drawMod, entryPoint: entry },
-    fragment: { module: drawMod, entryPoint: 'fs', targets: [{ format: HDR, blend: blendOver }] }, primitive: { topology: 'triangle-strip' },
+    fragment: { module: drawMod, entryPoint: entry === 'vsB' ? 'fsB' : 'fsF', targets: [{ format: HDR, blend: blendOver }] }, primitive: { topology: 'triangle-strip' },
     depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less-equal' } });
   const backPipe = mkHalf('vsB'), frontPipe = mkHalf('vsF');
   const SMP_MAX = 64, smpBufs = [], smpBGs = [];
