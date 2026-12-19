@@ -714,13 +714,23 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   order): (1) a safety net of preset stills, (2) one lighting model (light and shadow always read the mass as it is, no per-shape
   special cases), (3) truly separate emitters (no OWN patching of shared uniforms), (4) split the 8,600-line file (simulation, light,
   drawing, panel). Steps 2-3 change saved looks: show before / after. He also asked for speed along the way.
-  Safety net = `npm run preset-check -- emitters` (scripts/preset-check.js, real GPU, visible windows, three pages at a time): each
-  built-in preset on a fresh page in drive mode (`?render=drive&clean&seed=1`, 960x600), waits until nothing is compiling (real time,
-  through an exposed `__wait`, since the page's timers are stepped), 15 frames, the preset, waits again, 120 frames, then the canvas
-  copied inside a requestAnimationFrame registered before the last step. Compared (240 px grey: mean difference over 1.5 or more
-  than 2% of pixels over 24 apart = changed) with `experiments/<slug>/checks/<preset>.jpg`; `--approve` (with `--only "A,B"`) saves
-  those. Report with approved beside now: check-shots/preset-check/<slug>/report.html. `--software` for WebGL pages in the sandbox
-  (tried on Plasma Drift: twice the same = 0.00, a later frame = changed). Any page works, not only Emitters.
+  Safety net = `npm run preset-check -- emitters` (scripts/preset-check.js, real GPU, one visible window at a time): each built-in
+  preset on a fresh page in drive mode (`?render=drive&clean&seed=1`, 960x600): waits (from Node) until the page has started,
+  16 frames, the preset, 120 frames, then the canvas copied inside a requestAnimationFrame registered before the last step.
+  Compared (240 px grey: mean difference over 1.5 or more than 2% of pixels over 24 apart = changed) with
+  `experiments/<slug>/checks/<preset>.jpg`; `--approve` (with `--only "A,B"`) saves those; `--stat` prints the page's counters
+  (`__IIstat`: frames, sim steps, clock). Report with approved beside now: check-shots/preset-check/<slug>/report.html.
+  `--software` for WebGL pages in the sandbox. Any page works, not only Emitters.
+  On the Studio (2026-12-18, Playwright 1.65.1, Chromium 159): all 26 Emitters presets repeat EXACTLY (difference 0.00) in two
+  runs after approving; the stills are approved for that GPU and browser, another machine or a browser update may need a new
+  --approve. What it took, each a real trap: (1) Playwright's waitForFunction never re-checks on a driven page (its polling runs
+  on the stepped frames and timers): poll with page.evaluate from Node. (2) While a new shader compiles Emitters runs on with the
+  old one, so the swap came at a real-time moment: `Confluence.render.busy = () => bool` (kit/render.js `settle`, after every
+  stepped frame in drive mode and in MP4 renders) holds the clock; Emitters says busy until its own loop runs and while
+  engine.pending > 0. (3) Three windows at once gave blank stills (hidden windows): one at a time. (4) The script's old "ready?"
+  loop read Emitters' status line, which only refreshes every 500 ms, so a load sometimes ran 31 frames more: gone, every load
+  takes the same steps. (5) Real pointer, key and focus events are blocked in the checked page. The same sequence in the app's
+  browser pane gave the same picture hash on two loads.
   Speed, measured on the Studio (drive mode, 2048x1536, 2M particles, the Quality note's per-stage GPU times, which do work while the
   pane is hidden): drawing the particles is the whole cost. Blended 10.7 ms, True depth 27.7 ms (three passes over every particle:
   skin, behind, in the skin; size 2 costs the same, so it is the number of quads, not pixels). Streaks 1 added 11.6 ms Blended and
