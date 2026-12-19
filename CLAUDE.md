@@ -884,6 +884,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   to 30 s. Mac: builds, 33 checks 0.00, air carries Emit's particles (they stay one billowing mass). base.js `P3D`: the looks kept in
   Particles 3D's own names over its defaults (DEF: several are GUESSES, its light and colour defaults were not read), turned into
   this page's settings by one rule (`turn`), six so far: Dust · Ember / Backlit / Ash / Chalk, Smoke · Ember / Ink. Not seen yet.
+  Second try the same day (Mac stills: the old sphere stayed at the start, one puff every 5 s with the first at 5 s, small puffs, light
+  not readable): its real light and colour defaults read from its panel (DEF); light now maps exactly (View space, Direction = Comes from,
+  Height = atan(Faces us)); Light › Height goes down to -89 (below 0 = behind the form); aniso → Backlit glow (scatter x2); speeds in box
+  units x 3.1 (femspeed, flpthrow x 0.5); puffs x1.3 and blast x1.5; zoom x1.3. A Particles 3D look clears the puffs and fires the first
+  on the next step (onPreset: puffAcc 0.999). When Born in puffs switches on (its kernel running), the layer restarts (st.bornPuff) so
+  everything flying waits for a puff. Smoke · Ember showed a faint large circle: not looked into yet.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

@@ -763,7 +763,7 @@
     { id: 'light', name: 'Light', groups: [
       { name: 'Key light', rows: [
         ch('lspace', 'Light follows', 'view', [['view', 'View'], ['shape', 'Shape'], ['world', 'World']], 'View keeps the light fixed on screen as you orbit. Shape fixes it to the shape, so it turns with it. World fixes it in space: Direction is then a compass bearing and Height the angle above the horizon.'),
-        sl('light', 'Direction', 0, 360, 1, 135, deg), sl('lrot', 'Turning', -90, 90, 1, 0, (v) => (Math.abs(v) < 0.5 ? 'still' : (v > 0 ? '' : '−') + Math.abs(v) + '°/s'), 'Keeps the light going round, this many degrees a second, from wherever Direction puts it. Negative turns the other way.'), sl('elev', 'Height', 2, 89, 1, 28, deg, 'Low grazes across the form; high lights it from the front (or from above, in World).'),
+        sl('light', 'Direction', 0, 360, 1, 135, deg), sl('lrot', 'Turning', -90, 90, 1, 0, (v) => (Math.abs(v) < 0.5 ? 'still' : (v > 0 ? '' : '−') + Math.abs(v) + '°/s'), 'Keeps the light going round, this many degrees a second, from wherever Direction puts it. Negative turns the other way.'), sl('elev', 'Height', -89, 89, 1, 28, deg, 'Low grazes across the form; high lights it from the front (or from above, in World). Below 0 the light is behind the form (below the horizon, in World) and shines through its edges.'),
         ch('klmode', 'Key light', 'sun', [['sun', 'Sun'], ['spot', 'Spotlight']], 'Sun: from one direction, equally everywhere. Spotlight: it stands at a distance along its direction and shines a cone at the subject, fading at its edge and with distance. (Shadows still fall as from the sun.)'),
         sl('kldist', 'Distance', 0.5, 15, 0.01, 4, times, 'How far the spotlight stands from the centre, in shape sizes.'), sl('klcone', 'Cone', 3, 90, 0.1, 30, deg, 'How wide its beam is.'), sl('kledge', 'Edge softness', 0, 1, 0.01, 0.4, pct, 'From a hard-edged pool of light to a soft fade.'), sl('klfall', 'Falloff', 0, 3, 0.01, 1, offOr(f2), 'How fast it dims with distance: 1 as a real light (near parts brighter, far parts darker), 0 none.'),
         sl('lightInt', 'Intensity', 0, 3, 0.01, 1, offOr(times)), sl('keyK', 'Temperature', 999, 12000, 50, 999, (v) => (v < 1000 ? 'off' : Math.round(v) + ' K'), 'Colours the key light as a real source would be: 1900 K a candle, 3200 K a tungsten lamp, 5600 K daylight, 9000 K a blue sky. Off uses the colour below.'), sl('keysoft', 'Source size', 0, 1, 0.01, 0, offOr(pct), 'A bigger light: softer shadow edges and a broader sheen.'), sl('ambient', 'Ambient', 0, 1, 0.005, 0.05, offOr((v) => v.toFixed(3)), 'Fill on the shadow side. 0 lets it fall to black.'),
@@ -1231,7 +1231,9 @@
         if (name === 'The Light') { delete v.pmode; v.lcount = dflt; }
         const over = narrow ? 1 : v.__over || 1; delete v.__over;   // (a look made of fine grains may go two steps over the device's default on a desktop)
         ['lcount', 'e2_lcount', 'e3_lcount'].forEach((k) => { if (k in v) v[k] = Math.max(0, Math.min(v[k] + (dflt - 6), dflt + over, LC.length - 1)); });
-        for (const k in v) panel.set(k, v[k]); } }, presetTabName: 'Looks', tabs: TABS, lfoTab: 'time',
+        for (const k in v) panel.set(k, v[k]);
+        // (Particles 3D's looks: their first puff comes on the next step, not after a whole gap)
+        if (P3D.after[name]) { PUFFS.length = 0; puffAcc = 0.999; } } }, presetTabName: 'Looks', tabs: TABS, lfoTab: 'time',
     migrate: (v) => camToTarget(colsToEmitters(toEmitters(((v) => {   // a look saved before the layers (shares of one count) comes back as the layer modes it showed
       const OLD = ['pin', 'lines', 'fill', 'count', 'nouter', 'noparts', 'pinvol', 'surfmode', 'outmode', 'inmode'];
       if (!OLD.some((k) => k in v)) return v;
@@ -1871,6 +1873,8 @@
       const feats = F.features(PFe);
       const kSim = engine.kernel('sim', F.keyOf(feats.sim), () => F.buildSim(feats.sim));
       const kShade = engine.kernel('shade', F.keyOf(feats.shade), () => F.buildShade(feats.shade));
+      if (kSim.pipeline && st.layer) {                 // [2026-12-19] born in puffs just switched on (its kernel is running now): what was flying before goes, every particle waits for a puff
+        const bp = !!feats.sim.emitPuff; if (bp && !st.bornPuff) st.layer.fresh = true; st.bornPuff = bp; }
       if (kSim.pipeline) { st.cur.sim = kSim; st.cur.grid = feats.sim.vol || feats.sim.free || feats.sim.even || feats.sim.popsx || feats.sim.crowd; }
       if (kShade.pipeline) st.cur.shade = kShade; st.emitM = !!feats.sim.emitM;
       { const sN = E.on ? Math.min(16384, Math.round(+PFe.solcount || 0)) : 0;          // its solids: their own entry point in the sim module
