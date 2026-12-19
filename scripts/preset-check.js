@@ -9,6 +9,7 @@
  *   npm run preset-check -- emitters --only "Silk"    # check just these
  *   npm run preset-check -- emitters --frames 240     # how far each preset runs before its still (default 120 = 2 s)
  *   npm run preset-check -- emitters --stat           # also print the page's own counters (frames, steps, clock) for each preset
+ *   experiments/<slug>/checks/cases.json            # more looks to check: [{ "name", "preset", "set": { key: value } }] = settings on top of a preset
  *   npm run preset-check -- plasma-drift --software   # no GPU: software drawing, no window (WebGL pages only; the cloud sandbox)
  *
  * Approved stills live in experiments/<slug>/checks/<preset>.jpg (commit them). What a run draws goes to
@@ -42,7 +43,7 @@ for (let i = 0; i < argv.length; i++) {
 // share of pixels more than 24 apart. Two runs of one build on one GPU stay well under both.
 const LIMIT = { mean: 1.5, share: 0.02 };
 
-async function still(browser, url, slug, name, frames) {
+async function still(browser, url, slug, name, frames, extra) {
   const ctx = await browser.newContext({ viewport: { width: opts.w, height: opts.h }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
@@ -66,7 +67,10 @@ async function still(browser, url, slug, name, frames) {
     // every load takes exactly the same steps: 16 frames, the preset, then the frames asked for. A page that builds things in real
     // time (Emitters' shaders) holds each step until it is done (Confluence.render.busy), so nothing here watches the clock.
     await page.evaluate(async () => { for (let i = 0; i < 16; i++) await Confluence.render.drive.step(1000 / 60); });
-    await page.evaluate((nm) => Confluence.render.panel.applyPreset(nm), name);
+    await page.evaluate((nm) => Confluence.render.panel.applyPreset(nm), extra ? extra.preset : name);
+    if (extra && extra.set) {                         // a case: settings on top of the preset, two frames after it (a preset may finish its own changes a tick later)
+      await page.evaluate(async (set) => { const D = Confluence.render.drive, P = Confluence.render.panel; await D.step(1000 / 60); await D.step(1000 / 60); for (const k in set) P.set(k, set[k]); }, extra.set);
+    }
     const shot = await page.evaluate(async (n) => {
       const D = Confluence.render.drive;
       for (let i = 0; i < n; i++) await D.step(1000 / 60);
@@ -116,6 +120,8 @@ async function differ(page, a, b) {
         return l ? [...l.querySelectorAll('.ctl-pitem')].map((b) => [b.dataset.name, Confluence.render.presetFile(b.dataset.name)]) : [];
       });
       await list.goto('about:blank');
+      { const cf = path.join(ROOT, 'experiments', slug, 'checks', 'cases.json');   // more looks to keep an eye on: [{ name, preset, set: { key: value } }]
+        if (fs.existsSync(cf)) for (const c of JSON.parse(fs.readFileSync(cf, 'utf8'))) names.push([c.name, 'case-' + c.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), c]); }
       if (opts.only) names = names.filter(([n]) => opts.only.includes(n.toLowerCase()));
       if (!names.length) { console.log(slug + ': no presets' + (opts.only ? ' by those names' : '')); await list.close(); continue; }
       const okDir = path.join(ROOT, 'experiments', slug, 'checks'), nowDir = path.join(ROOT, 'check-shots', 'preset-check', slug);
@@ -124,8 +130,8 @@ async function differ(page, a, b) {
       const rows = []; let next = 0;
       const worker = async () => {
         while (next < names.length) {
-          const [name, file] = names[next++];
-          const r = await still(browser, url, slug, name, opts.frames);
+          const [name, file, extra] = names[next++];
+          const r = await still(browser, url, slug, name, opts.frames, extra);
           const row = { name, file };
           if (r.error) { row.state = 'failed'; row.note = r.error; }
           else {
