@@ -1,5 +1,5 @@
 /* Emitters · engine.js: createEngine: the GPU device, buffers, pipelines and the frame.
-   One of seven plain scripts loaded in order by index.html (base, shaders, engine, field, lines, network, app); they share one
+   One of nine plain scripts loaded in order by index.html (base, shaders, engine, sim, light, field, lines, network, app); they share one
    global scope, exactly as when they were one script. `npm run save` puts them back into one file for a saved version. */
 'use strict';
 /* ==================================================================== the engine =========== */

@@ -1,5 +1,5 @@
 /* Emitters · shaders.js: the fixed WGSL: shared kernel code, grids, drawing, shadow, post, film, solids.
-   One of seven plain scripts loaded in order by index.html (base, shaders, engine, field, lines, network, app); they share one
+   One of nine plain scripts loaded in order by index.html (base, shaders, engine, sim, light, field, lines, network, app); they share one
    global scope, exactly as when they were one script. `npm run save` puts them back into one file for a saved version. */
 'use strict';
 /* ------------------------------------------------------------------ WGSL shared by kernels */

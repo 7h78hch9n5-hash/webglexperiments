@@ -797,8 +797,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   lines.js, network.js, app.js (panel, presets, MOOT, frame loop). Cut at the old section comments, nothing else moved: classic
   scripts share one global scope, so it runs exactly as before ('use strict' heads each file). `npm run save` (save.js `whole(dir)`)
   puts a page's own `src/*.js` back into one self-contained vN.html; thumbnails.js reads the page through `whole` too. A test
-  bench patch now has to fetch and patch the src file it touches. Not done: cutting field.js into simulation / light / update
-  (it is one closure sharing S and the feature flags), and update() into a scene part and an emitter part.
+  bench patch now has to fetch and patch the src file it touches. Mac: 29 checks identical after this cut.
+  Second cut the same day: the WGSL builders left makeField (they only read the flags F and globals): `src/sim.js` (shape, relief,
+  columns, crust, buildSim; 1,850 lines) and `src/light.js` (solids, buildShade; 745), loaded before field.js (now 1,270 lines:
+  state, the shape on the CPU, triggers, feature keys, update). Nine scripts. Sandbox: the first ten presets' kernels build to the
+  same total length as before. Not done: update() cut into a scene part and an emitter part.
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
