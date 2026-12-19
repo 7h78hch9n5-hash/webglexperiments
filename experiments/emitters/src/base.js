@@ -409,6 +409,10 @@ const UNI = defineBlock([
   ['flQ', 'vec4'],           // x particle count -> crowding (about 1 inside the mass), y turbulence drift, z how ragged a puff is, w -
   ['flE0', 'vec4', 6],       // PUFFS in the air [2026-12-19], six at once: xyz centre (in the box, 0..1), w radius (box widths)
   ['flE1', 'vec4', 6],       // xyz the throw (box widths a second), w the blast right now (0 = no puff in this slot)
-  ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it)
+  ['scM', 'mat4'],           // the scene's own frame (world from scene space), for what is drawn straight from the scene's box
+  ['smP', 'vec4'],           // SMOKE [2026-12-19]: x thickness, y how fast it fades (per second), z how fast it rises (box widths a second), w how much particles give off
+  ['smQ', 'vec4'],           // rgb its colour, w the key light's share
+  ['smL', 'vec4'],           // x how much it shadows itself, y ambient light, z forward glow (g), w how much a puff gives off
+  ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it), y 1 = it gives off smoke, z 1 = it stirs the air
 ]);
 

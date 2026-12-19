@@ -462,7 +462,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       U.v4('fieldP', 0, 1, 0, 0);
       S.fieldCurl = 1;                                // (the wind itself is the one wind: set below, once the view is known)
       U.v4('cld', S.fieldOn ? 1 : 0, P.cldsharp, P.cldscale, P.cldwarp); U.v4('cld2', P.cldfloor, P.clddeep, 0, P.clddeepsz); U.v4('cld3', P.cldveil, P.cldseed, 0, 0);
-      U.v4('wt', P.weight, P.sizemix, 0, 0); U.v4('drift', P.air, P.airdrift, P.airscale, P.airdrag); U.v4('eFl', P.flair > 0.001 && P.efair !== 'off' ? P.flair : 0, 0, 0, 0);
+      U.v4('wt', P.weight, P.sizemix, 0, 0); U.v4('drift', P.air, P.airdrift, P.airscale, P.airdrag); U.v4('eFl', P.flair > 0.001 && P.efair !== 'off' ? P.flair : 0, P.smoke > 0.001 && P.efsmoke !== 'off' ? 1 : 0, P.efair !== 'off' && P.flstir > 0.001 ? 1 : 0, 0);
       U.v4('shld', P.shfirm, P.shcush, P.shcore, P.shswirl); U.v4('shld2', P.shwake, P.shember, P.shreach, P.shglow);
       U.v4('glint', P.glint, P.glintsharp, P.glintspin, P.glintdark);
       U.v4('sol', Math.min(16384, Math.round(+P.solcount || 0)), P.solsize, P.solspread, P.solbig);
@@ -1242,7 +1242,9 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       const stride = Math.max(1, Math.round(n / 131072));
       U.v4('lgBox', ext, occ / n, P.lgshadow * 14, P.lgao * 2.5);
       /* the simulated air [2026-12-19] lives in the same box; its step is this frame's, held down so a slow frame cannot throw it */
-      out.fluid = P.flair > 0.001 ? { iters: Math.max(2, Math.round(P.flsolve / 2) * 2) } : null;
+      out.smoke = P.smoke > 0.001;                      // (smoke needs the air to carry it, so it runs the air too, whether or not the particles ride it)
+      out.fluid = P.flair > 0.001 || out.smoke ? { iters: Math.max(2, Math.round(P.flsolve / 2) * 2) } : null;
+      U.m4('scM', S.model); U.v4('smP', P.smthick, P.smfade, P.smrise * 0.15, P.smoke); U.v4('smQ', ...hexRGB(P.smcol), P.smkey); U.v4('smL', P.smshadow, P.smamb, P.smg, P.smpuff);
       U.v4('flBox', ext, Math.min(Math.max(rawDt, 0), 1 / 20), S.shown.sim, P.flstir); U.v4('flP', P.flcurl, P.flrest, P.flturb, P.flturbscale);
       U.v4('flQ', FN * FN * FN * 0.025 / n, P.flturbspeed, P.flprag, 0);
       { const PU = globalThis.__IIpuffs || [];           // the puffs alive now (app.js keeps them), from scene space into the box

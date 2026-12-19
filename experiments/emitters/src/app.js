@@ -198,7 +198,7 @@
   /* puffs in the simulated air [2026-12-19]: at most six alive, each a spot, a size, a throw and a blast that fades over its time */
   const PUFFS = []; let puffAcc = 0; globalThis.__IIpuffs = PUFFS;
   function puffNow(strength) {
-    const V = panel.values; if (!(+V.flair > 0.001)) return;
+    const V = panel.values; if (!(+V.flair > 0.001 || +V.smoke > 0.001)) return;
     const R = +V.size || 1, rnd = () => Math.random() * 2 - 1, ball = () => { for (;;) { const a = [rnd(), rnd(), rnd()], l = Math.hypot(a[0], a[1], a[2]); if (l <= 1 && l > 1e-3) return a; } };
     const at = ball().map((x) => x * R * V.flpspread), d = ball(), dl = Math.hypot(d[0], d[1], d[2]);
     if (PUFFS.length >= 6) PUFFS.shift();
@@ -207,7 +207,7 @@
   function puffStep(dt) {
     for (let i = PUFFS.length - 1; i >= 0; i--) { PUFFS[i].t += dt; if (PUFFS[i].t >= PUFFS[i].len) PUFFS.splice(i, 1); }
     const V = panel.values;
-    if (+V.flair > 0.001 && +V.flprate > 0.001) { puffAcc += dt * V.flprate; while (puffAcc >= 1) { puffAcc -= 1; puffNow(1); } } else puffAcc = 0;
+    if ((+V.flair > 0.001 || +V.smoke > 0.001) && +V.flprate > 0.001) { puffAcc += dt * V.flprate; while (puffAcc >= 1) { puffAcc -= 1; puffNow(1); } } else puffAcc = 0;
   }
   const act = (id) => () => { FE.forEach((F, e) => { if (F && F.actions[id]) F.actions[id](deriveE(panel.values, e), engine); }); };
   let paused = false, panel = null;
@@ -428,7 +428,7 @@
         { type: 'note', text: 'What acts on this emitter. Forces and lights are shared by every emitter; here each one can ignore them.' },
         ch('ef1', 'Force A', 'on', [['off', 'Off'], ['on', 'On']]), ch('ef2', 'Force B', 'on', [['off', 'Off'], ['on', 'On']]), ch('ef3', 'Force C', 'on', [['off', 'Off'], ['on', 'On']]), ch('ef4', 'Force D', 'on', [['off', 'Off'], ['on', 'On']]),
         ch('efl', 'Floating lights', 'on', [['off', 'Off'], ['on', 'On']], 'Off: the floating lights neither light it nor push it with the force they carry.'),
-        ch('efcore', 'Core light', 'on', [['off', 'Off'], ['on', 'On']]), ch('efwind', 'Wind', 'on', [['off', 'Off'], ['on', 'On']]), ch('efair', 'Simulated air', 'on', [['off', 'Off'], ['on', 'On']], 'Off: this emitter neither rides the simulated air nor stirs it.'),
+        ch('efcore', 'Core light', 'on', [['off', 'Off'], ['on', 'On']]), ch('efwind', 'Wind', 'on', [['off', 'Off'], ['on', 'On']]), ch('efair', 'Simulated air', 'on', [['off', 'Off'], ['on', 'On']], 'Off: this emitter neither rides the simulated air nor stirs it.'), ch('efsmoke', 'Makes smoke', 'on', [['off', 'Off'], ['on', 'On']], 'Off: no smoke comes off this emitter\u2019s particles.'),
         ch('ecast', 'Casts shadows', 'on', [['off', 'Off'], ['on', 'On']], 'Off: it lets the key light through, so it shades nothing (itself included: its own depth then comes from occlusion alone). Handy for a halo or shell round a core.'),
         ch('erecv', 'Receives shadows', 'on', [['off', 'Off'], ['on', 'On']], 'Off: no shadow from the key light falls on it, whoever casts it.')] },
       { name: 'Arrangement', rows: [
@@ -594,6 +594,19 @@
         sl('flprag', 'Ragged', 0, 1, 0.01, 0.5, pct, 'Breaks the round blast into uneven lumps.'),
         sl('flplen', 'Lasts', 0.05, 2, 0.01, 0.3, (v) => v.toFixed(2) + ' s', 'How long a puff keeps pushing.'),
         { type: 'buttons', buttons: [{ label: 'Puff', onClick: () => puffNow(1) }] }] },
+      /* [2026-12-19] the smoke of the owner's Confluence Particles 3D: a real cloud in the simulated air, drawn and lit as a volume */
+      { name: 'Smoke', rows: [
+        sl('smoke', 'Smoke', 0, 3, 0.01, 0, offOr(times), 'Real smoke: a cloud that comes off the particles, is carried and curled by the simulated air, shadows itself and fades. Here: how much the particles give off. It hides behind the particles\u2019 front only with Light \u2192 Depth on True; otherwise it lies over everything.'),
+        sl('smpuff', 'Puffs make smoke', 0, 3, 0.01, 1, offOr(times), 'How much smoke each puff of air leaves behind.'),
+        sl('smthick', 'Thickness', 0.2, 8, 0.01, 3.2, f2, 'How quickly the smoke turns solid to the eye.'),
+        sl('smfade', 'Fades', 0, 4, 0.01, 0.6, f2, 'How fast it thins away. At 0 it stays until it drifts out of the scene.'),
+        sl('smrise', 'Rises', -1, 1, 0.01, 0.15, f2, 'Smoke drifts up by itself (or sinks, below 0).'),
+        sub('Light'),
+        sl('smkey', 'Key light', 0, 3, 0.01, 1, times, 'How brightly the key light shows in the smoke.'),
+        sl('smshadow', 'Shadows itself', 0, 3, 0.01, 1, times, 'How dark the side away from the light gets.'),
+        sl('smamb', 'Ambient', 0, 1, 0.01, 0.25, f2, 'Light the smoke has even in its own shadow.'),
+        sl('smg', 'Forward glow', 0, 0.9, 0.01, 0.4, f2, 'Looking toward the light through the smoke, it glows.'),
+        { type: 'color', colors: [{ k: 'smcol', label: 'Smoke', value: '#d9d9d9' }] }] },
       { name: 'Forces', rows: [
         { type: 'note', text: 'Every force that moves the particles lives here: four forces, each one or more invisible points that move through the shape and shove, carve, swing, drag, gather, flatten, bead, cut, warp, lure, scare off or paint what they pass, spin a vortex or blow a jet. Pinned particles spring back after a force passes (Drivers → Home spring); free ones keep what was done to them.' },
         ch('fnshow', 'Show forces', 'off', [['off', 'Hidden'], ['on', 'Show']], 'Rings showing where each force is and how far it reaches, for setting things up.'),
@@ -1054,7 +1067,7 @@
       return { id: 'e' + e, name: 'Emitter ' + e, groups }; };
     const tabs = [
       ...[1, 2, 3].map(emitterTab),
-      { id: 'forces', name: 'Forces', groups: [G('Wind', 'motion/Wind'), G('Simulated air', 'motion/Simulated air'), G('Forces', 'motion/Forces:', 'motion/Forces:Paint'), G('Force A', 'motion/Force A'), G('Force B', 'motion/Force B'), G('Force C', 'motion/Force C'), G('Force D', 'motion/Force D'),
+      { id: 'forces', name: 'Forces', groups: [G('Wind', 'motion/Wind'), G('Simulated air', 'motion/Simulated air'), G('Smoke', 'motion/Smoke'), G('Forces', 'motion/Forces:', 'motion/Forces:Paint'), G('Force A', 'motion/Force A'), G('Force B', 'motion/Force B'), G('Force C', 'motion/Force C'), G('Force D', 'motion/Force D'),
         G('Vortex & jet shape', 'motion/Forces:Vortex shape', 'motion/Forces:Jet shape'), G('Pointer', 'play/Pointer')] },
       { id: 'events', name: 'Events', groups: [...OLD_TABS.find((t) => t.id === 'events').groups.map((g) => G(g.name, 'events/' + g.name)), G('Growths', 'form/Growths:', 'form/Growths:Tendrils', 'form/Growths:Crust'), G('Sparks', 'form/Sparks')] },
       { id: 'net', name: 'Network', groups: [G('Join', 'net/Join'), G('Appearance', 'net/Appearance'), G('Marks', 'look/Marks'), G('Labels', 'look/Labels'), G('Tracking overlay', 'look/Tracking overlay'), G('Waves & flashes', 'net/Waves & flashes'), G('Growth & signal', 'net/Growth & signal'), G('Force layout', 'net/Force layout')] },
@@ -1373,7 +1386,7 @@
       [K('immeven immstray'), (s) => (s.flow && !emit() && !(free() && !cloud()) ? null : 'Only particles flowing over the shape use this.')],
       [K('ef1'), () => (P.fn1type !== 'off' ? null : 'Force A is off.')], [K('ef2'), () => (P.fn2type !== 'off' ? null : 'Force B is off.')], [K('ef3'), () => (P.fn3type !== 'off' ? null : 'Force C is off.')], [K('ef4'), () => (P.fn4type !== 'off' ? null : 'Force D is off.')],
       [K('efl'), () => (Math.round(P.flcount) + nullLights(P) > 0 ? null : 'There are no floating lights.')], [K('efcore'), () => (+panel.values.coreI > 0.001 ? null : 'The core light is off.')],
-      [K('efwind'), () => (+panel.values.wind > 0.001 ? null : 'The wind is at 0.')], [K('efair'), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off (Forces).')], [K('ecast erecv'), () => (+panel.values.shadow > 0.001 ? null : 'Shadow is off (Light → Key light).')],
+      [K('efwind'), () => (+panel.values.wind > 0.001 ? null : 'The wind is at 0.')], [K('efair'), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off (Forces).')], [K('efsmoke'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off (Forces).')], [K('ecast erecv'), () => (+panel.values.shadow > 0.001 ? null : 'Shadow is off (Light → Key light).')],
       [K('solCol'), () => (['glass', 'ceramic', 'velvet', 'all'].includes(P.solmat) ? null : 'This material has its own colour.')], [K('solspread'), () => (P.solinside > 0.999 ? 'They are all inside.' : null)],
       // forces, pointer, events (shared by the scene)
       ...[1, 2, 3, 4].flatMap((j) => { const f = 'fn' + j, T = () => P[f + 'type'];
@@ -1462,7 +1475,7 @@
       [K('warpsize warpspeed'), off('warp', 'Warp')], [K('brfreq brspeed'), off('breath', 'Swell')], [K('hollowsoft'), off('hollow', 'Hollow core')],
       [K('mbcount'), (s) => (s.sh === 4 ? null : 'Only the Blobs shape uses this.')], [K('vrspin'), (s) => (s.sh === 7 ? null : 'Only the Smoke ring shape uses this.')], [K('dthick'), (s) => (s.sh === 3 ? null : 'Only the Donut shape uses this.')],
       [K('shspeed'), (s) => (s.sh === 4 || s.sh === 7 ? null : 'Only the living shapes, Blobs and Smoke ring, move by themselves.')],
-      [K('flblast flpsize flpspread flpthrow flprag flplen'.replace('flblast', 'flpblast')), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off: raise it first.')], [K('flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
+      [K('flpblast flpsize flpspread flpthrow flprag flplen flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 || +panel.values.smoke > 0.001 ? null : 'Simulated air and Smoke are both off: raise one first.')], [K('smpuff smthick smfade smrise smkey smshadow smamb smg smcol'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
       [K('winddir windpeel windtail windgust'), () => (+panel.values.wind > 0.001 ? ([1, 2, 3].some((q) => q <= NE && eOn(panel.values, q) && panel.values[ek(q, 'efwind')] !== 'off') ? null : 'No emitter feels the wind (Emitter → Feels → Wind).') : 'Wind is off: raise Wind first.')],
        [K('vflare vlift'), off('vheight', 'Height')], 
       
@@ -1752,7 +1765,7 @@
     const r = []; let at = 0; for (let k = 0; k < 6; k++) { const c = k < 5 ? Math.floor(n / 6) : n - at; r.push([k, at, c]); at += c; } return r;
   };                                  // each emitter's particles and kernels
   const ghostEngine = Object.create(engine); ghostEngine.sprites = { data: new Float32Array((engine.SPR_MAX || 64) * 12), n: 0, nBack: 0 };   // (the others draw no light sprites: those are Emitter 1's)
-  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'flE0', 'flE1', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
+  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'flE0', 'flE1', 'scM', 'smP', 'smQ', 'smL', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
     'sPtr', 'sPtrV', 'sPtrN', 'sVort', 'sVortN', 'sVortD', 'sVortP', 'sLook', 'sFL', 'sFLC', 'sFLO', 'sFLP',
     'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'vFast', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
     'sObs', 'sObsP', 'bBolt', 'bBound', 'bBolt2', 'bBound2', 'bEmit', 'bCol', 'bPull', 'bMisc', 'sRay', 'sRayD'];   // what every emitter shares: worked out by Emitter 1
@@ -1963,12 +1976,12 @@
     } else adaptCur = 1;
     if (out.film && out.film.fin) out.film.fin[0] *= adaptK;
     if (ES[1].layer) engine.upload(ES[1].layer);
-    const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, stirs: EM[e].PF.efair !== 'off' && EM[e].PF.flstir > 0.001, spray: [st.emitM ? 1 : 0].concat((FE[e].state && FE[e].state.spark) || [0, 0]), shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
+    const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, stirs: EM[e].PF.efair !== 'off' && EM[e].PF.flstir > 0.001, smokes: EM[e].PF.smoke > 0.001 && EM[e].PF.efsmoke !== 'off', spray: [st.emitM ? 1 : 0].concat((FE[e].state && FE[e].state.spark) || [0, 0]), shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
     engine.render({
       shadowSize: (globalThis.__IIsh || { S: 1024 }).S, solidShadows: !!globalThis.__IIsolids && !!out.shadow,
       trueDepth: P.rdepth === 'true', samples: +P.rsamp || 1, skin: (+P.rskin || 0) * (+P.size || 1),
       layers: drawn, nodes, bg, fb, fb2, shafts: out.shafts || null, links: net.on ? { layer: linkLayer, blend: net.blend, near: net.near } : null,
-      film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, fluid: out.fluid || null, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
+      film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, fluid: out.fluid || null, smoke: !!out.smoke, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
       bloom: P.bloom > 0.001 ? { thresh: P.bthresh, clamp: 64, spread: 0.55 + P.bradius * 0.9 } : null,
       fin: [P.bloom > 0.001 ? P.bloom * (P.glowstyle === 'natural' ? 0.35 : 1) : 0, w / h, P.aberr * 0.07 + ek * 0.125, P.aberr > 0.001 && P.bloom > 0.001 ? P.cafringe : 0,
         0, 0, out.splitRad, P.expo * adaptK,

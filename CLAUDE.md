@@ -848,6 +848,18 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   The page now passes `reactions` to the kit (it had none, so Triggers could not fire anything here): Puff of air, Burst, Kick,
   Shockwave, Ripple, Pulse, Strike, Emit a burst. NOT brought: puffs giving birth to particles (Particles 3D's newborns); here a puff
   only moves the air. Safety-net case "Puffs" (Storm + air + 3 puffs a second). Sandbox: loads without errors, off and on.
+  Mac check of stage B (088ccdc): 30 approved at 0.00, cases "Simulated air" and "Puffs" new; puffs cost 0.6-0.8 ms; on Sand they
+  swell the ball from inside and blow it into arcs; nothing broken.
+  Stage C built 2026-12-19: smoke. shaders.js WGSL_SMOKE (`adv`: a 96-cell density texture SMK.a/b (r how much, g how fresh) carried
+  by the air + Rises, fading, fed by SMACC (a count of smoke-giving particles, written by the air's splat when eFl.y) and by puffs;
+  `light`: 48 cells, the key light's share through 12 steps of smoke), WGSL_SMOKE_DRAW (48 steps through the box at half size into
+  T.smk, stopping at the front skin's depth T.skin when True depth drew one, else over everything; premultiplied) and WGSL_SMOKE_UP
+  (laid over T.scene before the haze). Smoke runs the air even when Simulated air is 0 (the particles then stir it but do not ride it).
+  Uniforms scM (S.model, world from scene), smP, smQ, smL (shared), eFl.y / .z (this emitter gives smoke / stirs). Controls: Forces ›
+  Smoke (smoke, smpuff, smthick, smfade, smrise, smkey, smshadow, smamb, smg, smcol), Feels › Makes smoke (efsmoke). Left out of
+  Particles 3D's smoke for now: MacCormack sharpening, billow / grain, lifetime, soot / fresh colours, floating lights and the light
+  grid lighting it, the smoke shadowing the particles. Safety-net case "Smoke". Sandbox: loads off and on, and a deliberate mistake in
+  the smoke shader is caught there (the panel never appears).
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

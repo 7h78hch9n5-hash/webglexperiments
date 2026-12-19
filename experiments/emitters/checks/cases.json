@@ -57,5 +57,14 @@
    "flprate": 3,
    "flpthrow": 1
   }
+ },
+ {
+  "name": "Smoke",
+  "preset": "Storm",
+  "set": {
+   "smoke": 1.5,
+   "flprate": 2,
+   "smfade": 0.3
+  }
  }
 ]
