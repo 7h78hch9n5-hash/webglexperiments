@@ -877,6 +877,13 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Puffs / Smoke stills had two outcomes run to run: the kit's stepped clock started at the real load time, so sums of 1/60 s steps
   rounded differently and a 0.3 s puff lived 18 or 19 frames (app.js puffStep). kit/render.js: the virtual clock starts at 1000 when
   rendering or driven, and an MP4 render's warm-up ends on a whole ms. Approved stills did not move with a fixed start (Mac, start 0).
+  Stage D started 2026-12-19 (owner: "lets do it"). Particles 3D's 28 looks are all dust or smoke BORN INSIDE PUFFS and carried by
+  the air (notes: `/mnt/project-files/migration/particles3d-presets-notes.txt`: where its panel, defaults and PRESETS sit, its key
+  names). So Mode Emit got: Born in puffs (`fempuff` on, `fempuffrate`; sim feature emitPuff: a dead particle waits unseen with life 0
+  and is born inside a puff that is blowing, sEmitM3.z) and is carried by the simulated air (feature emitAir, eFl.x x 4 /s); Lifetime
+  to 30 s. Mac: builds, 33 checks 0.00, air carries Emit's particles (they stay one billowing mass). base.js `P3D`: the looks kept in
+  Particles 3D's own names over its defaults (DEF: several are GUESSES, its light and colour defaults were not read), turned into
+  this page's settings by one rule (`turn`), six so far: Dust · Ember / Backlit / Ash / Chalk, Smoke · Ember / Ink. Not seen yet.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

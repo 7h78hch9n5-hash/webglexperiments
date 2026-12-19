@@ -416,3 +416,41 @@ const UNI = defineBlock([
   ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it), y 1 = it gives off smoke, z 1 = it stirs the air, w smoke only from moving particles (0 all, 1 moving only)
 ]);
 
+
+/* Particles 3D's looks [2026-12-19]. That page was dust (or smoke) born inside puffs and carried by the air; here the same is
+   Mode Emit + Born in puffs + Simulated air + Puffs (+ Smoke). Each look is kept as that page wrote it (its own names and numbers,
+   over its own defaults) and turned into this page's settings by one rule, so the rule can be tuned in one place. */
+const P3D = (() => {
+  const DEF = { every: 5, burstT: 0.5, size: 0.07, amount: 0.2, blast: 1.4, kick: 0.7, ragged: 0.8, spread: 0.15, wander: 0.06,
+    smoke: 0, smThick: 3.2, pSize: 1.3, sizeVar: 0.5, pedge: 0.45, popac: 1, follow: 0.85, weight: 0, life: 9, lifeVar: 0.4, lifeSoft: 0.35,
+    turb: 0.5, rise: 0, lightAngle: 135, lightZ: 0.35, lightB: 2, ambient: 0.15, rim: 0.7, rgbsplit: 0.8, bloom: 0.3,
+    freshCol: '#fff1dc', oldCol: '#8a5a3c', bgCol: '#07080b' };
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v)), r2 = (v) => Math.round(v * 100) / 100;
+  const turn = (v0) => {
+    const v = Object.assign({}, DEF, v0), s = v.smoke, out = {};
+    Object.assign(out, { lmode: 'emit', shape: 0, size: 1, fempuff: 'on', flair: r2(cl(v.follow / 0.85, 0.1, 3)),
+      flprate: r2(cl(1 / v.every, 0.05, 6)), flplen: r2(cl(v.burstT, 0.05, 3)), flpsize: r2(cl(v.size * 3.1, 0.05, 1.5)), flpspread: r2(cl(v.wander * 3.1, 0, 2)),
+      flpblast: r2(v.blast), flpthrow: r2(v.kick), flprag: r2(v.ragged), flturb: r2(v.turb),
+      fempuffrate: r2(cl(v.amount / v.burstT * 1.5, 0.2, 20)), femlife: r2(cl(v.life, 0.2, 30)), femlifevar: r2(v.lifeVar * 0.5), femfade: r2(cl(v.lifeSoft, 0.03, 0.9)),
+      femspeed: r2(v.spread), femspread: 1.5, femturb: 0, femdrag: 0.5, femgrav: r2(v.weight * 2),
+      psize: r2(cl(v.pSize * 1.5, 0.2, 4)), pvary: r2(v.sizeVar), pedge: r2(v.pedge), popac: r2(v.popac * cl((1 - s) * 2, 0, 1)),
+      partCol: v.freshCol, emHot: v.freshCol, emCol: v.oldCol, bgCol: v.bgCol,
+      light: Math.round((Math.atan2(Math.cos(v.lightAngle * Math.PI / 180), v.lightZ) * 180 / Math.PI + 360) % 360),
+      elev: Math.round(cl(Math.asin(cl(Math.sin(v.lightAngle * Math.PI / 180) / Math.hypot(1, v.lightZ), -1, 1)) * 180 / Math.PI, 2, 89)),
+      lightInt: r2(cl(v.lightB / 2, 0.2, 3)), ambient: r2(cl(v.ambient, 0, 1)), rim: r2(v.rim), rgbsplit: r2(v.rgbsplit), bloom: r2(v.bloom), streak: 0 });
+    if (s > 0.005) Object.assign(out, { smoke: r2(cl(s * 2, 0, 1) * 1.5), smpuff: 2, smmove: 0, efsmoke: s > 0.6 ? 'off' : 'on', smthick: r2(v.smThick), smfade: r2(cl(2 / v.life, 0.05, 3)), smrise: r2(v.rise * 5), smcol: v.freshCol });
+    ['rimCol', 'lightCol', 'skyCol', 'vignette', 'aberr', 'dof', 'spin'].forEach((k) => { if (k in v0) out[k] = v0[k]; });
+    return out;
+  };
+  const LOOKS = [
+    ['Dust · Ember', 'Puffs of solid specks that swell into a lobed cloud with a lit side and a dark side.', {}, 5],
+    ['Dust · Backlit', 'The light is behind the cloud: dark cores with glowing edges.', { lightZ: -0.9, lightB: 3, ambient: 0.2, rim: 1.2, lightAngle: 70 }, 5],
+    ['Dust · Ash', 'No colour in the light or the particles: fine grey specks lit from behind.', { pSize: 0.2, rgbsplit: 2.33, lightAngle: 70, lightZ: -0.9, lightB: 3, ambient: 0.2, rim: 1.2, lightCol: '#ffffff', skyCol: '#ffffff', freshCol: '#ffffff', oldCol: '#7a7a7a', rimCol: '#a8a8a8', bgCol: '#050505' }, 7],
+    ['Dust · Chalk', 'A clap of chalk dust: one hard, short blast of white powder that hangs in the air and thins.', { pSize: 0.22, sizeVar: 0.5, amount: 0.3, every: 4, burstT: 0.15, size: 0.04, blast: 3.2, kick: 0.3, ragged: 1, spread: 0.5, follow: 0.8, life: 6, lifeVar: 0.6, lifeSoft: 0.6, lightAngle: 125, lightZ: 0.5, lightB: 2.2, freshCol: '#ffffff', oldCol: '#c9ccd2', rimCol: '#ffffff', skyCol: '#8ea0c0', ambient: 0.12, rgbsplit: 1.2, aberr: 0.2 }, 6],
+    ['Smoke · Ember', 'Pale puffs of smoke that swell into lobed clouds, lit from the upper left.', { smoke: 1, every: 6, turb: 0.4, life: 10, lifeSoft: 0.5, rim: 0.7, vignette: 0.4, amount: 0.0572 }, 5],
+    ['Smoke · Ink', 'Cold and slow: grey-blue smoke with no warmth, like ink let into water.', { smoke: 1, every: 7, turb: 0.3, life: 20, lifeSoft: 0.5, rim: 1.2, vignette: 0.4, blast: 1, kick: 0.5, rise: -0.03, lightB: 2.2, ambient: 0.3, freshCol: '#e8f0ff', oldCol: '#5a6f96', lightCol: '#eef4ff', skyCol: '#35508a', rimCol: '#9cc0ff', amount: 0.0572 }, 5],
+  ];
+  const presets = [], after = {};
+  LOOKS.forEach(([name, desc, v, lc]) => { presets.push({ name, desc, values: turn(v) }); after[name] = { lcount: lc, pmode: 1, pstr: 1, prad: 0.45, zoom: v.zoom || 1 }; });
+  return { presets, after, turn };
+})();
