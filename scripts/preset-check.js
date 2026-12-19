@@ -42,21 +42,11 @@ for (let i = 0; i < argv.length; i++) {
 // share of pixels more than 24 apart. Two runs of one build on one GPU stay well under both.
 const LIMIT = { mean: 1.5, share: 0.02 };
 
-/* in the page: wait until nothing is compiling (Emitters shows a line saying so; pages without one are ready at once) */
-const READY = `(async (max) => {
-  const busy = () => { const t = [...document.querySelectorAll('body > div')].map((d) => d.textContent).find((x) => /frames \\d/.test(x)); return !!t && /compiling|pending [1-9]/.test(t); };
-  const D = Confluence.render.drive;
-  for (let i = 0; i < max; i++) { await D.step(1000 / 60); if (!busy()) return i; await window.__wait(400); }
-  return -1;
-})`;
-
 async function still(browser, url, slug, name, frames) {
   const ctx = await browser.newContext({ viewport: { width: opts.w, height: opts.h }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message.split('\n')[0]));
-  // the page's own timers are stepped by the kit while it is driven, so waiting in real time goes through here
-  await page.exposeFunction('__wait', (ms) => new Promise((r) => setTimeout(r, ms)));
   // nothing real reaches the page: the Mac's own pointer over the window, keys, focus changes (a page reacts to them, and they come when they come)
   await page.addInitScript(() => {
     for (const t of ['pointermove', 'pointerdown', 'pointerup', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'pointercancel', 'mousemove', 'mousedown', 'mouseup', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave',
@@ -73,13 +63,13 @@ async function still(browser, url, slug, name, frames) {
       if (!up) await new Promise((r) => setTimeout(r, 200));
     }
     if (!up) return { error: 'the page never started' };
-    if (await page.evaluate(READY + '(300)') < 0) return { error: 'the page never finished getting ready' };
-    await page.evaluate(async () => { for (let i = 0; i < 15; i++) await Confluence.render.drive.step(1000 / 60); });
+    // every load takes exactly the same steps: 16 frames, the preset, then the frames asked for. A page that builds things in real
+    // time (Emitters' shaders) holds each step until it is done (Confluence.render.busy), so nothing here watches the clock.
+    await page.evaluate(async () => { for (let i = 0; i < 16; i++) await Confluence.render.drive.step(1000 / 60); });
     await page.evaluate((nm) => Confluence.render.panel.applyPreset(nm), name);
-    if (await page.evaluate(READY + '(300)') < 0) return { error: 'the preset never finished building' };
     const shot = await page.evaluate(async (n) => {
       const D = Confluence.render.drive;
-      for (let i = 0; i < n - 1; i++) await D.step(1000 / 60);
+      for (let i = 0; i < n; i++) await D.step(1000 / 60);
       let out = null;                               // the canvas holds its picture only right after its frame is drawn
       requestAnimationFrame(() => { try { out = Confluence.render.canvas().toDataURL('image/jpeg', 0.92); } catch (e) { out = 'ERR ' + e.message; } });
       await D.step(1000 / 60);
