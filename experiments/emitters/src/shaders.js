@@ -556,13 +556,14 @@ fn disc(q: vec2f, R: f32, edge: f32) -> f32 { return 1.0 - smoothstep(R * (1.0 -
 /* [true depth, one sample] the quick way, without grain: first everything as before (no order), then this pass marks how deep the front
    of the mass is at each pixel (pushed back by a thin skin, SMP.w), then the particles are drawn again and only those in that skin land,
    over the rest. So the front is always on top, and soft edges, tiny grains and streaks keep their smooth see-through drawing. */
-@vertex fn vsP(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+fn vsSkin(vi: u32, ii: u32) -> VO {
   if (DS[ii].b.a < 0.05 || (DS[ii].c.z > 4.0 && DS[ii].b.a < 0.085)) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; }   // [speed 2026-12-18] too faint ever to count as the front (fsP's test), or a faint streak (a thinned one was fainter still): no pixels at all
   var o = vsMain(vi, ii);
   let z = o.pos.z; o.pos.z = min(z + (1.0 - z) * (1.0 - z) * SMP.w, 0.99999);
   o.geo.w = f32(ii % 1024u) / 1024.0;
   return o;
 }
+@vertex fn vsP(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return vsSkin(vi, ii); }
 fn skinCut(in: VO) {
   var q = in.q; let R = in.geo.x; var edge = in.geo.y; if (edge > 1.5) { edge = 0.35; }
   if (in.geo.z > 0.05) { q.x -= clamp(q.x, -in.geo.z, in.geo.z); }
@@ -572,6 +573,14 @@ fn skinCut(in: VO) {
 }
 @fragment fn fsP(in: VO) -> @location(0) vec4f { skinCut(in); return vec4f(0.0); }
 @fragment fn fsP0(in: VO) { skinCut(in); }
+/* [skin holes 2026-12-19] the skin picture is half size: a grain under 1.5 px across covered no pixel of it, so where grains are fine the
+   skin had holes everywhere, every grain there counted as the front and was drawn over the rest in no order (dark grains from deep inside
+   lay on top: black pockets). In the skin pass alone, each is drawn at least 1.5 px round, so the skin is whole. */
+@vertex fn vsP0(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO {
+  var o = vsSkin(vi, ii); let R = o.geo.x;
+  if (R > 0.0 && R < 1.5) { let c = DS[ii].a.xy; o.pos = vec4f(c + (o.pos.xy - c) * (1.5 / R), o.pos.z, o.pos.w); }
+  return o;
+}
 /* [speed 2026-12-19] the front skin is drawn first, on its own, into a depth picture; each particle then looks up at its own middle
    whether it lies in the skin or behind it, and is only drawn in that pass. (Before, both passes drew every particle and the depth
    test threw half of each away pixel by pixel: on the Mac a particle that is drawn at all costs the same however few pixels land.) */

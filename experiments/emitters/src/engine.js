@@ -161,7 +161,7 @@ async function createEngine(canvas) {
     fragment: { module: drawMod, entryPoint: 'fsP', targets: [{ format: HDR, writeMask: 0 }] }, primitive: { topology: 'triangle-strip' },
     depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
   const SKIN_DIV = 2, SKINF = 'depth32float';
-  const skinOnly = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsP' }, fragment: { module: drawMod, entryPoint: 'fsP0', targets: [] },
+  const skinOnly = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsP0' }, fragment: { module: drawMod, entryPoint: 'fsP0', targets: [] },
     primitive: { topology: 'triangle-strip' }, depthStencil: { format: SKINF, depthWriteEnabled: true, depthCompare: 'less' } });
   const mkHalf = (entry) => device.createRenderPipeline({ layout: drawPL2, vertex: { module: drawMod, entryPoint: entry },
     fragment: { module: drawMod, entryPoint: 'fs', targets: [{ format: HDR, blend: blendOver }] }, primitive: { topology: 'triangle-strip' },
