@@ -414,7 +414,7 @@
         { type: 'note', text: 'What acts on this emitter. Forces and lights are shared by every emitter; here each one can ignore them.' },
         ch('ef1', 'Force A', 'on', [['off', 'Off'], ['on', 'On']]), ch('ef2', 'Force B', 'on', [['off', 'Off'], ['on', 'On']]), ch('ef3', 'Force C', 'on', [['off', 'Off'], ['on', 'On']]), ch('ef4', 'Force D', 'on', [['off', 'Off'], ['on', 'On']]),
         ch('efl', 'Floating lights', 'on', [['off', 'Off'], ['on', 'On']], 'Off: the floating lights neither light it nor push it with the force they carry.'),
-        ch('efcore', 'Core light', 'on', [['off', 'Off'], ['on', 'On']]), ch('efwind', 'Wind', 'on', [['off', 'Off'], ['on', 'On']]),
+        ch('efcore', 'Core light', 'on', [['off', 'Off'], ['on', 'On']]), ch('efwind', 'Wind', 'on', [['off', 'Off'], ['on', 'On']]), ch('efair', 'Simulated air', 'on', [['off', 'Off'], ['on', 'On']], 'Off: this emitter neither rides the simulated air nor stirs it.'),
         ch('ecast', 'Casts shadows', 'on', [['off', 'Off'], ['on', 'On']], 'Off: it lets the key light through, so it shades nothing (itself included: its own depth then comes from occlusion alone). Handy for a halo or shell round a core.'),
         ch('erecv', 'Receives shadows', 'on', [['off', 'Off'], ['on', 'On']], 'Off: no shadow from the key light falls on it, whoever casts it.')] },
       { name: 'Arrangement', rows: [
@@ -563,6 +563,14 @@
       { name: 'Wind', rows: [
         sl('wind', 'Wind', 0, 2.5, 0.01, 0, offOr(times), 'One wind for everything: on a shape, flowing particles stream downwind and peel off into a tail and pinned ones bend like grass.'), sl('winddir', 'Direction', 0, 360, 1, 180, deg),
         sl('windpeel', 'Peel', 0, 1, 0.01, 0.3, pct), sl('windtail', 'Tail length', 0.2, 2.5, 0.01, 1.2, f2), sl('windgust', 'Gusts', 0, 1, 0.01, 0.4, pct)] },
+      /* [2026-12-19] the simulated air of the owner's Confluence Particles 3D, under its names */
+      { name: 'Simulated air', rows: [
+        sl('flair', 'Simulated air', 0, 3, 0.01, 0, offOr(times), 'Real moving air round the particles, one body of it for the whole scene. Particles that move drag it along, it rolls on by itself in swirls, and it carries every particle it reaches: so a push spreads round, curls and dies away instead of stopping where the force ends. This is how strongly it carries them. Each particle is held back by its weight (Emitter \u2192 Motion \u2192 Weight & air: Air grip).'),
+        sl('flstir', 'Particles stir it', 0, 3, 0.01, 1, offOr(times), 'How hard moving particles drag the air with them. At 0 the air stays still and only slows them.'),
+        sl('flcurl', 'Curl', 0, 40, 0.1, 9, f2, 'Keeps small swirls in the air alive instead of letting them smear away.'),
+        sl('flrest', 'Comes to rest', 0, 4, 0.01, 1.1, f2, 'How quickly the air stops moving once nothing pushes it.'),
+        sl('flturb', 'Turbulence', 0, 4, 0.01, 0, offOr(f2), 'A slow shifting wind that stirs the air wherever there are particles.'), sl('flturbscale', 'Turbulence detail', 0.5, 14, 0.05, 6, f2), sl('flturbspeed', 'Turbulence drift', 0, 2, 0.01, 0.5, f2),
+        sl('flsolve', 'Pressure solve', 4, 60, 2, 20, (v) => String(Math.round(v)), 'More steps make a push spread further and rounder. Costs speed.', { lfo: false })] },
       { name: 'Forces', rows: [
         { type: 'note', text: 'Every force that moves the particles lives here: four forces, each one or more invisible points that move through the shape and shove, carve, swing, drag, gather, flatten, bead, cut, warp, lure, scare off or paint what they pass, spin a vortex or blow a jet. Pinned particles spring back after a force passes (Drivers → Home spring); free ones keep what was done to them.' },
         ch('fnshow', 'Show forces', 'off', [['off', 'Hidden'], ['on', 'Show']], 'Rings showing where each force is and how far it reaches, for setting things up.'),
@@ -1023,7 +1031,7 @@
       return { id: 'e' + e, name: 'Emitter ' + e, groups }; };
     const tabs = [
       ...[1, 2, 3].map(emitterTab),
-      { id: 'forces', name: 'Forces', groups: [G('Wind', 'motion/Wind'), G('Forces', 'motion/Forces:', 'motion/Forces:Paint'), G('Force A', 'motion/Force A'), G('Force B', 'motion/Force B'), G('Force C', 'motion/Force C'), G('Force D', 'motion/Force D'),
+      { id: 'forces', name: 'Forces', groups: [G('Wind', 'motion/Wind'), G('Simulated air', 'motion/Simulated air'), G('Forces', 'motion/Forces:', 'motion/Forces:Paint'), G('Force A', 'motion/Force A'), G('Force B', 'motion/Force B'), G('Force C', 'motion/Force C'), G('Force D', 'motion/Force D'),
         G('Vortex & jet shape', 'motion/Forces:Vortex shape', 'motion/Forces:Jet shape'), G('Pointer', 'play/Pointer')] },
       { id: 'events', name: 'Events', groups: [...OLD_TABS.find((t) => t.id === 'events').groups.map((g) => G(g.name, 'events/' + g.name)), G('Growths', 'form/Growths:', 'form/Growths:Tendrils', 'form/Growths:Crust'), G('Sparks', 'form/Sparks')] },
       { id: 'net', name: 'Network', groups: [G('Join', 'net/Join'), G('Appearance', 'net/Appearance'), G('Marks', 'look/Marks'), G('Labels', 'look/Labels'), G('Tracking overlay', 'look/Tracking overlay'), G('Waves & flashes', 'net/Waves & flashes'), G('Growth & signal', 'net/Growth & signal'), G('Force layout', 'net/Force layout')] },
@@ -1339,7 +1347,7 @@
       [K('immeven immstray'), (s) => (s.flow && !emit() && !(free() && !cloud()) ? null : 'Only particles flowing over the shape use this.')],
       [K('ef1'), () => (P.fn1type !== 'off' ? null : 'Force A is off.')], [K('ef2'), () => (P.fn2type !== 'off' ? null : 'Force B is off.')], [K('ef3'), () => (P.fn3type !== 'off' ? null : 'Force C is off.')], [K('ef4'), () => (P.fn4type !== 'off' ? null : 'Force D is off.')],
       [K('efl'), () => (Math.round(P.flcount) + nullLights(P) > 0 ? null : 'There are no floating lights.')], [K('efcore'), () => (+panel.values.coreI > 0.001 ? null : 'The core light is off.')],
-      [K('efwind'), () => (+panel.values.wind > 0.001 ? null : 'The wind is at 0.')], [K('ecast erecv'), () => (+panel.values.shadow > 0.001 ? null : 'Shadow is off (Light → Key light).')],
+      [K('efwind'), () => (+panel.values.wind > 0.001 ? null : 'The wind is at 0.')], [K('efair'), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off (Forces).')], [K('ecast erecv'), () => (+panel.values.shadow > 0.001 ? null : 'Shadow is off (Light → Key light).')],
       [K('solCol'), () => (['glass', 'ceramic', 'velvet', 'all'].includes(P.solmat) ? null : 'This material has its own colour.')], [K('solspread'), () => (P.solinside > 0.999 ? 'They are all inside.' : null)],
       // forces, pointer, events (shared by the scene)
       ...[1, 2, 3, 4].flatMap((j) => { const f = 'fn' + j, T = () => P[f + 'type'];
@@ -1428,6 +1436,7 @@
       [K('warpsize warpspeed'), off('warp', 'Warp')], [K('brfreq brspeed'), off('breath', 'Swell')], [K('hollowsoft'), off('hollow', 'Hollow core')],
       [K('mbcount'), (s) => (s.sh === 4 ? null : 'Only the Blobs shape uses this.')], [K('vrspin'), (s) => (s.sh === 7 ? null : 'Only the Smoke ring shape uses this.')], [K('dthick'), (s) => (s.sh === 3 ? null : 'Only the Donut shape uses this.')],
       [K('shspeed'), (s) => (s.sh === 4 || s.sh === 7 ? null : 'Only the living shapes, Blobs and Smoke ring, move by themselves.')],
+      [K('flstir flcurl flrest flturb flturbscale flturbspeed flsolve'), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
       [K('winddir windpeel windtail windgust'), () => (+panel.values.wind > 0.001 ? ([1, 2, 3].some((q) => q <= NE && eOn(panel.values, q) && panel.values[ek(q, 'efwind')] !== 'off') ? null : 'No emitter feels the wind (Emitter → Feels → Wind).') : 'Wind is off: raise Wind first.')],
        [K('vflare vlift'), off('vheight', 'Height')], 
       
@@ -1717,7 +1726,7 @@
     const r = []; let at = 0; for (let k = 0; k < 6; k++) { const c = k < 5 ? Math.floor(n / 6) : n - at; r.push([k, at, c]); at += c; } return r;
   };                                  // each emitter's particles and kernels
   const ghostEngine = Object.create(engine); ghostEngine.sprites = { data: new Float32Array((engine.SPR_MAX || 64) * 12), n: 0, nBack: 0 };   // (the others draw no light sprites: those are Emitter 1's)
-  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
+  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
     'sPtr', 'sPtrV', 'sPtrN', 'sVort', 'sVortN', 'sVortD', 'sVortP', 'sLook', 'sFL', 'sFLC', 'sFLO', 'sFLP',
     'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'vFast', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
     'sObs', 'sObsP', 'bBolt', 'bBound', 'bBolt2', 'bBound2', 'bEmit', 'bCol', 'bPull', 'bMisc', 'sRay', 'sRayD'];   // what every emitter shares: worked out by Emitter 1
@@ -1927,12 +1936,12 @@
     } else adaptCur = 1;
     if (out.film && out.film.fin) out.film.fin[0] *= adaptK;
     if (ES[1].layer) engine.upload(ES[1].layer);
-    const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, spray: [st.emitM ? 1 : 0].concat((FE[e].state && FE[e].state.spark) || [0, 0]), shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
+    const drawn = []; for (let e = 1; e <= NE; e++) { const st = ES[e]; if (EM[e].on && st && st.layer && st.cur.shade) drawn.push({ layer: st.layer, shade: st.cur.shade, stirs: EM[e].PF.efair !== 'off' && EM[e].PF.flstir > 0.001, spray: [st.emitM ? 1 : 0].concat((FE[e].state && FE[e].state.spark) || [0, 0]), shadow: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__ecast, recv: !!out.shadow && !engine.DBG.noShadow && !!EM[e].PF.__erecv, shadowN: Math.floor(st.layer.n * shK), blend: st.blend || out.blend }); }
     engine.render({
       shadowSize: (globalThis.__IIsh || { S: 1024 }).S, solidShadows: !!globalThis.__IIsolids && !!out.shadow,
       trueDepth: P.rdepth === 'true', samples: +P.rsamp || 1, skin: (+P.rskin || 0) * (+P.size || 1),
       layers: drawn, nodes, bg, fb, fb2, shafts: out.shafts || null, links: net.on ? { layer: linkLayer, blend: net.blend, near: net.near } : null,
-      film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
+      film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, fluid: out.fluid || null, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
       bloom: P.bloom > 0.001 ? { thresh: P.bthresh, clamp: 64, spread: 0.55 + P.bradius * 0.9 } : null,
       fin: [P.bloom > 0.001 ? P.bloom * (P.glowstyle === 'natural' ? 0.35 : 1) : 0, w / h, P.aberr * 0.07 + ek * 0.125, P.aberr > 0.001 && P.bloom > 0.001 ? P.cafringe : 0,
         0, 0, out.splitRad, P.expo * adaptK,

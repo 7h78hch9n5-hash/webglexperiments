@@ -353,7 +353,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       columns: !fld && P.columns > 0.001, colride: !fld && P.columns > 0.001 && (P.colride || 'flow') === 'flow' && P.lmode !== 'pinned', crust: !fld && P.spike > 0.001,
       lens: FTs.includes('lens') || (P.flforce === 'lens' && Math.round(P.flcount) > 0), obst: flow && !fld && FTs.includes('void'), rimcur: flow && !fld && P.currim === 'on', emit: P.emcount > 0.005, bolt: boltOn,
       tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0,
-      cloud: fld, veil: !fld && P.cldveil > 0.001, wt: P.weight > 0.001, air: P.air > 0.001, shield: +P.pmode === 6, shem: II_shem(P, FTs),
+      cloud: fld, veil: !fld && P.cldveil > 0.001, wt: P.weight > 0.001, air: P.air > 0.001 || (P.flair > 0.001 && P.efair !== 'off'), airsim: P.flair > 0.001 && P.efair !== 'off', shield: +P.pmode === 6, shem: II_shem(P, FTs),
       jump: P.ftmode === 'jump' && !reduceMotion, pwall: !!P.__pwall, emitM: flow && !fld && P.femit === 1, flow3d: flow && !fld ? ((P.f3roll > 0.001 ? 1 : 0) | (Math.abs(P.f3shear) > 0.001 ? 2 : 0)) : 0,
     };
     const shade = { ofree: P.nouter > 0.001 && P.outmode !== 'flow', sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && (P.lgbounce > 0.001 || popCast(P)), scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spark: P.sparkle > 0.001,
@@ -462,7 +462,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       U.v4('fieldP', 0, 1, 0, 0);
       S.fieldCurl = 1;                                // (the wind itself is the one wind: set below, once the view is known)
       U.v4('cld', S.fieldOn ? 1 : 0, P.cldsharp, P.cldscale, P.cldwarp); U.v4('cld2', P.cldfloor, P.clddeep, 0, P.clddeepsz); U.v4('cld3', P.cldveil, P.cldseed, 0, 0);
-      U.v4('wt', P.weight, P.sizemix, 0, 0); U.v4('drift', P.air, P.airdrift, P.airscale, P.airdrag);
+      U.v4('wt', P.weight, P.sizemix, 0, 0); U.v4('drift', P.air, P.airdrift, P.airscale, P.airdrag); U.v4('eFl', P.flair > 0.001 && P.efair !== 'off' ? P.flair : 0, 0, 0, 0);
       U.v4('shld', P.shfirm, P.shcush, P.shcore, P.shswirl); U.v4('shld2', P.shwake, P.shember, P.shreach, P.shglow);
       U.v4('glint', P.glint, P.glintsharp, P.glintspin, P.glintdark);
       U.v4('sol', Math.min(16384, Math.round(+P.solcount || 0)), P.solsize, P.solspread, P.solbig);
@@ -1241,6 +1241,10 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       const n = Math.max(1, (env.sceneCount || env.count) * (1 - Math.min(0.95, P.lines)) * (1 - 0.9 * Math.min(1, P.nouter) * (1 - Math.min(0.95, P.fill)))), occ = LG * LG * LG * 0.025;   // a surface fills about 2.5% of the grid's cells
       const stride = Math.max(1, Math.round(n / 131072));
       U.v4('lgBox', ext, occ / n, P.lgshadow * 14, P.lgao * 2.5);
+      /* the simulated air [2026-12-19] lives in the same box; its step is this frame's, held down so a slow frame cannot throw it */
+      out.fluid = P.flair > 0.001 ? { iters: Math.max(2, Math.round(P.flsolve / 2) * 2) } : null;
+      U.v4('flBox', ext, Math.min(Math.max(rawDt, 0), 1 / 20), S.shown.sim, P.flstir); U.v4('flP', P.flcurl, P.flrest, P.flturb, P.flturbscale);
+      U.v4('flQ', FN * FN * FN * 0.025 / n, P.flturbspeed, 0, 0);
       U.v4('lgP', P.lgbounce * 1.6, occ / n * 2.0, on && P.shadow < 0.001 && P.lgshadow > 0.001 ? 1 : 0, stride);
       U.v4('lScat', P.scatg, P.scatter, P.keysoft, 0);
       U.v4('skyTop', ...hexRGB(P.skyCol).map((v) => v * 0.6), P.skyamt); U.v3('skyBot', hexRGB(P.groundCol).map((v) => v * 0.6));

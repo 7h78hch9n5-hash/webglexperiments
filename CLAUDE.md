@@ -825,6 +825,15 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   C. Smoke: a density volume carried by the air, fed where particles are born (the Particles to Smoke blend per emitter), ray-marched
      after the solid particles with their depth, lit by the key light's shadow walk and the light grid.
   D. Its looks as presets (the "Smoke: …" ones need C). Not brought: its own panel, glitch, export, post, camera cuts (later, separately).
+  Stage A built 2026-12-19 (not yet seen on a GPU when written): `FN` = 64 cells over the light grid's box (`lgBox.x`). shaders.js
+  WGSL_FLUID_SPLAT (each stirring emitter's flowing / pinned / inside particles add their scene velocity, in box widths a second, and a
+  count to `FACC`) and WGSL_FLUID (curl, vel, div, jacobi, grad; textures FL.vA (always the current air), vB, curl, div, pA, pB),
+  run once a frame after the light grid (engine frame, `o.fluid = { iters }`, layers flagged `stirs`). The air is moved ONLY by the
+  particles (drag toward their mean velocity, x Particles stir it) plus Turbulence where they are; forces and wind reach it through
+  them. Particles ride it through the page's existing `airAt` (Weight & air: every Mode already reads it, held by Air grip and
+  weight): feature `airsim` adds the fluid sample (sim binding 11 `fluidT`), so with it off the kernels are as before. Uniforms flBox,
+  flP, flQ (shared, in GLOBALS), eFl (per emitter). Panel: Forces › Simulated air (flair, flstir, flcurl, flrest, flturb, flturbscale,
+  flturbspeed, flsolve), Emitter › Feels › Simulated air (efair). Safety-net case "Simulated air" (Storm + air). Sandbox: loads, no errors.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

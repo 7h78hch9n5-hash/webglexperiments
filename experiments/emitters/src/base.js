@@ -404,5 +404,9 @@ const UNI = defineBlock([
   ['sol5', 'vec4'],          // xyz glow colour, w light it casts into the scene
   ['sol7', 'vec4'],          // how they move: x 0 stay home, 1 ride the flow, 2 drifting homes, 3 own path; y speed, z range, w how closely they follow the flow
   ['sol6', 'vec4'],          // xyz solid colour (ceramic, velvet, glass), w -
+  ['flBox', 'vec4'],         // SIMULATED AIR [2026-12-19]: x the box's half extent (scene space), y this frame's step, z time, w how hard moving particles drag the air
+  ['flP', 'vec4'],           // x curl (swirls kept alive), y how fast it comes to rest, z turbulence, w turbulence detail
+  ['flQ', 'vec4'],           // x particle count -> crowding (about 1 inside the mass), y turbulence drift, z -, w -
+  ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it)
 ]);
 

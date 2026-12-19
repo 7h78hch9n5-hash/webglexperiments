@@ -605,7 +605,10 @@ fn curlP(p: vec3f) -> CP {
 fn airAt(p: vec3f) -> vec3f {
   let R = U.sShape.w; let dr = U.time.y * U.drift.y;
   let q = p / R * U.drift.z + vec3f(dr * 0.35, dr, dr * 0.7) + U.sSeed.xyz * 0.1;
-  return (curlP(q).c + curlP(q * 2.63 + vec3f(13.1, 7.7, 3.3)).c * 0.42) * U.drift.x * R * 0.22;
+  ${F.airsim ? `var a = vec3f(0.0);
+  if (U.drift.x > 0.0) { a = (curlP(q).c + curlP(q * 2.63 + vec3f(13.1, 7.7, 3.3)).c * 0.42) * U.drift.x * R * 0.22; }
+  // the simulated air [2026-12-19]: read where this particle is in the scene's box, turned into this emitter's own space
+  return a + eRT(textureSampleLevel(fluidT, gridSmp, toScene(p) / U.flBox.x * 0.5 + 0.5, 0.0).xyz) * (2.0 * U.flBox.x) * U.eFl.x;` : `return (curlP(q).c + curlP(q * 2.63 + vec3f(13.1, 7.7, 3.3)).c * 0.42) * U.drift.x * R * 0.22;`}
 }
 fn airBand(p: vec3f, n: vec3f) -> vec3f { let a = airAt(p); return a - n * dot(a, n) * 0.85; }   // the air along a surface, so what lives on it stays on it
 fn dirOf(po: f32, az: f32) -> vec3f { return vec3f(sin(po) * cos(az), cos(po), sin(po) * sin(az)); }

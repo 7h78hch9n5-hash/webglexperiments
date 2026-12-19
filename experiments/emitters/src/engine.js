@@ -34,6 +34,7 @@ async function createEngine(canvas) {
     { binding: 5, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } },
     { binding: 6, visibility: C, sampler: { type: 'filtering' } },
     { binding: 7, visibility: C, buffer: { type: 'read-only-storage' } },
+    { binding: 11, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } },
     { binding: 8, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } },
     { binding: 9, visibility: C, buffer: { type: 'storage' } },
     { binding: 10, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } }] });
@@ -211,6 +212,18 @@ async function createEngine(canvas) {
     { binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, buffer: { type: 'read-only-storage' } },
     { binding: 2, visibility: C, buffer: { type: 'storage' } }, { binding: 3, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' } }] });
   const lgMod = await module(WGSL_LGRID, 'light grid'), lgPL = layoutOf(lgBGL);
+  /* the simulated air [2026-12-19]: its velocity (vA is always the current one), its swirl, what piles up, the pressure */
+  const FACC = device.createBuffer({ label: 'air: particles counted in', size: FN * FN * FN * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const FL = {}; ['vA', 'vB', 'curl', 'div', 'pA', 'pB'].forEach((k) => { FL[k] = device.createTexture({ label: 'air ' + k, size: [FN, FN, FN], dimension: '3d', format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }).createView(); });
+  const flSplatBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 2, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 3, visibility: C, buffer: { type: 'storage' } }] });
+  const flBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } }, { binding: 2, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } },
+    { binding: 3, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' } }, { binding: 4, visibility: C, sampler: { type: 'filtering' } }, { binding: 5, visibility: C, buffer: { type: 'read-only-storage' } }] });
+  const flMod = await module(WGSL_FLUID, 'air'), flPL = layoutOf(flBGL), flPipe = {};
+  for (const k of ['curl', 'vel', 'div', 'jacobi', 'grad']) flPipe[k] = await device.createComputePipelineAsync({ layout: flPL, compute: { module: flMod, entryPoint: k } });
+  const flSplat = await device.createComputePipelineAsync({ layout: layoutOf(flSplatBGL), compute: { module: await module(WGSL_FLUID_SPLAT, 'air: particles'), entryPoint: 'splat' } });
+  /* one bind group a pass (which textures it reads and writes), on a layer's own uniforms */
+  const flGroups = (uniBuf) => { const mk = (a, b, out) => device.createBindGroup({ layout: flBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: FL[a] }, { binding: 2, resource: FL[b] }, { binding: 3, resource: FL[out] }, { binding: 4, resource: linear }, { binding: 5, resource: { buffer: FACC } }] });
+    return { curl: mk('vA', 'div', 'curl'), vel: mk('vA', 'curl', 'vB'), div: mk('vB', 'curl', 'div'), jacA: mk('pA', 'div', 'pB'), jacB: mk('pB', 'div', 'pA'), grad: mk('pA', 'vB', 'vA') }; };
   const airBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: FR, buffer: { type: 'uniform' } }, { binding: 1, visibility: FR, texture: { sampleType: 'float', viewDimension: '3d' } }, { binding: 2, visibility: FR, sampler: { type: 'filtering' } }, { binding: 3, visibility: FR, buffer: { type: 'read-only-storage' } }] });
   const hazeBuf = device.createBuffer({ label: 'flashing links in the haze', size: 16 + 96 * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const airMod = await module(WGSL_AIR, 'lit air');
@@ -289,7 +302,8 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
     L.gridA = g3('gridA'); L.gridB = g3('gridB'); L.gridC = g3('gridC'); L.gridD = g3('gridD');
     const vA = L.gridA.createView(), vB = L.gridB.createView(), vC = L.gridC.createView(), vD = L.gridD.createView();
     L.simBG = device.createBindGroup({ layout: simBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.P } }, { binding: 2, resource: { buffer: L.G } },
-      { binding: 3, resource: { buffer: L.acc } }, { binding: 4, resource: vA }, { binding: 5, resource: vB }, { binding: 6, resource: linear }, { binding: 7, resource: { buffer: laneBuf } }, { binding: 8, resource: vC }, { binding: 9, resource: { buffer: L.SOL } }, { binding: 10, resource: vD }] });
+      { binding: 3, resource: { buffer: L.acc } }, { binding: 4, resource: vA }, { binding: 5, resource: vB }, { binding: 6, resource: linear }, { binding: 7, resource: { buffer: laneBuf } }, { binding: 8, resource: vC }, { binding: 9, resource: { buffer: L.SOL } }, { binding: 10, resource: vD }, { binding: 11, resource: FL.vA }] });
+    L.fl = flGroups(uniBuf); L.flSplatBG = device.createBindGroup({ layout: flSplatBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.G } }, { binding: 2, resource: { buffer: L.P } }, { binding: 3, resource: { buffer: FACC } }] });
     L.gridBG = device.createBindGroup({ layout: gridBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.acc } }, { binding: 2, resource: vA }, { binding: 3, resource: vB }, { binding: 4, resource: { buffer: L.mask } }, { binding: 5, resource: vC }, { binding: 6, resource: vD }] });
     L.rebuildSh = () => { L.shadeBG = device.createBindGroup({ layout: shadeBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.P } }, { binding: 2, resource: { buffer: L.G } },
       { binding: 11, resource: L.shBv }, { binding: 12, resource: L.shDv }, { binding: 13, resource: cmpSmp },
@@ -457,6 +471,17 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
       for (const x of o.layers) if (x.layer.solN > 0 && x.layer.solGlow) { g.setBindGroup(0, x.layer.solLtBG); g.dispatchWorkgroups(Math.ceil(x.layer.solN / 64)); }
       g.setBindGroup(0, o.layers[0].layer.lgBG); g.setPipeline(lgResolve); g.dispatchWorkgroups(LG / 4, LG / 4, LG / 4); g.end();
       enc.clearBuffer(LACC);
+    }
+    if (o.fluid && o.layers[0] && !DBG.noSim) {         // the simulated air: particles counted in, then one step of the air (see WGSL_FLUID)
+      enc.clearBuffer(FACC);
+      const g = enc.beginComputePass(), B = o.layers[0].layer.fl, n = FN / 4;
+      g.setPipeline(flSplat);
+      for (const x of o.layers) if (x.stirs) { g.setBindGroup(0, x.layer.flSplatBG); g.dispatchWorkgroups(Math.ceil(x.layer.n / WG)); }
+      const run = (pipe, bg) => { g.setPipeline(flPipe[pipe]); g.setBindGroup(0, bg); g.dispatchWorkgroups(n, n, n); };
+      run('curl', B.curl); run('vel', B.vel); run('div', B.div);
+      for (let k = 0; k < o.fluid.iters; k++) run('jacobi', k % 2 ? B.jacB : B.jacA);
+      run('grad', B.grad);
+      g.end();
     }
     enc.clearBuffer(hazeBuf, 0, 16);                    // this frame's flashing links start from none
     if (!DBG.noShade) {

@@ -124,6 +124,7 @@ const WGSL_SIM_IO = `
 struct SRec { p: vec4f, v: vec4f, q: vec4f, w: vec4f, d: vec4f }          // a solid: place + ember | velocity + weight | orientation | spin + size | -, material pick, seed, alive
 @group(0) @binding(9) var<storage, read_write> SOL: array<SRec>;         // this emitter's solids
 @group(0) @binding(10) var gridD: texture_3d<f32>;                       // the two kinds on the surface, around it, pinned or drifting: x first, y second
+@group(0) @binding(11) var fluidT: texture_3d<f32>;                      // the simulated air: its velocity through the scene's box, in box widths a second
 `;
 /* Density grid: particles inside the shape add themselves to 32^3 cells as they move (sim kernel, atomics).
    This pass smooths the counts over the 27 neighbours and stores mean velocity + density in two 3D textures.
@@ -156,6 +157,101 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   textureStore(outB, vec3i(gid), vec4f(sB.xyz / (64.0 * max(sB.w, 1e-3)), sB.w * k));
   textureStore(outC, vec3i(gid), vec4f(sC.xyz / (64.0 * max(sC.w, 1e-3)), sC.w * U.vGrid2.y));
   textureStore(outD, vec3i(gid), vec4f(sD * U.vGrid2.w, 0.0, 0.0));
+}`;
+/* Simulated air [2026-12-19], from the owner's Confluence Particles 3D: one box of air for the whole scene (the light grid's box),
+   FN cells a side. Each frame: every emitter that stirs it counts its particles and their velocities in (splat); the air is carried
+   along by itself, comes to rest, keeps its swirls (curl + confinement), is dragged along by the particles, then a pressure solve
+   (div, jacobi, grad) takes out what would pile up, which is what makes a push spread round and roll. Velocities are in box
+   widths a second. The sim kernels read it in airAt (feature airsim). */
+const FN = 64;
+const WGSL_FLUID_SPLAT = `
+${UNI.wgsl}
+struct PRec { a: vec4f, b: vec4f }
+struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var<storage, read> GS: array<GRec>;
+@group(0) @binding(2) var<storage, read> PS: array<PRec>;
+@group(0) @binding(3) var<storage, read_write> FACC: array<atomic<i32>>;
+fn eR(v: vec3f) -> vec3f { return mat3x3f(U.eRot[0].xyz, U.eRot[1].xyz, U.eRot[2].xyz) * v; }
+@compute @workgroup_size(128)
+fn splat(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x; if (i >= u32(U.count.x)) { return; }
+  let g = GS[i]; if (g.d.z > 2.99 || fract(g.d.z) > 0.74) { return; }      // flowing, pinned and inside particles only: lines, threads, motes and faded ones stir nothing
+  let c = vec3i(floor(((eR(g.a.xyz) + U.eOff.xyz) / U.flBox.x * 0.5 + 0.5) * ${FN}.0));
+  if (any(c < vec3i(0)) || any(c >= vec3i(${FN}))) { return; }
+  let v = eR(PS[i].b.xyz) / (2.0 * U.flBox.x);
+  if (!(dot(v, v) < 1e6)) { return; }
+  let q = vec3i(clamp(v, vec3f(-8.0), vec3f(8.0)) * 256.0);
+  let k = u32((c.z * ${FN} + c.y) * ${FN} + c.x) * 4u;
+  atomicAdd(&FACC[k], q.x); atomicAdd(&FACC[k + 1u], q.y); atomicAdd(&FACC[k + 2u], q.z); atomicAdd(&FACC[k + 3u], 1);
+}`;
+const WGSL_FLUID = `
+${UNI.wgsl}
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var tA: texture_3d<f32>;
+@group(0) @binding(2) var tB: texture_3d<f32>;
+@group(0) @binding(3) var outT: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(4) var smp: sampler;
+@group(0) @binding(5) var<storage, read> FACC: array<i32>;
+fn LA(i: vec3i) -> vec4f { return textureLoad(tA, clamp(i, vec3i(0), vec3i(${FN - 1})), 0); }
+fn LB(i: vec3i) -> vec4f { return textureLoad(tB, clamp(i, vec3i(0), vec3i(${FN - 1})), 0); }
+fn PA(i: vec3i) -> f32 { if (any(i < vec3i(0)) || any(i >= vec3i(${FN}))) { return 0.0; } return textureLoad(tA, i, 0).x; }   // pressure outside the box is zero: the walls are open
+fn inside(p: vec3f) -> f32 { return f32(all(p >= vec3f(0.0)) && all(p <= vec3f(1.0))); }
+fn hash3(p: vec3f) -> f32 { var q = fract(p * vec3f(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.x + q.y) * q.z); }
+fn vnoise(p: vec3f) -> f32 {
+  let i = floor(p); let f = fract(p); let w = f * f * (3.0 - 2.0 * f); let e = vec2f(0.0, 1.0);
+  return mix(mix(mix(hash3(i + e.xxx), hash3(i + e.yxx), w.x), mix(hash3(i + e.xyx), hash3(i + e.yyx), w.x), w.y),
+             mix(mix(hash3(i + e.xxy), hash3(i + e.yxy), w.x), mix(hash3(i + e.xyy), hash3(i + e.yyy), w.x), w.y), w.z);
+}
+fn fbm(p0: vec3f) -> f32 { var p = p0; var a = 0.5; var s = 0.0; for (var i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + vec3f(17.1, 9.2, 4.7); a *= 0.5; } return s / 0.875; }
+const X = vec3i(1, 0, 0); const Y = vec3i(0, 1, 0); const Z = vec3i(0, 0, 1);
+/* the swirl of the air ---- tA air */
+@compute @workgroup_size(4, 4, 4) fn curl(@builtin(global_invocation_id) gid: vec3u) {
+  let i = vec3i(gid);
+  let dx = LA(i + X).xyz - LA(i - X).xyz; let dy = LA(i + Y).xyz - LA(i - Y).xyz; let dz = LA(i + Z).xyz - LA(i - Z).xyz;
+  textureStore(outT, i, vec4f(0.5 * vec3f(dy.z - dz.y, dz.x - dx.z, dx.y - dy.x) * ${FN / 64}, 1.0));
+}
+/* the air: carried along by itself, then pushed ---- tA air, tB swirl */
+@compute @workgroup_size(4, 4, 4) fn vel(@builtin(global_invocation_id) gid: vec3u) {
+  let i = vec3i(gid); let p = (vec3f(gid) + 0.5) / ${FN}.0; let dt = U.flBox.y;
+  let back = p - LA(i).xyz * dt;
+  var v = textureSampleLevel(tA, smp, back, 0.0).xyz * inside(back) * exp(-U.flP.y * dt);
+  let w = LB(i).xyz;
+  let eta = vec3f(length(LB(i + X).xyz) - length(LB(i - X).xyz), length(LB(i + Y).xyz) - length(LB(i - Y).xyz), length(LB(i + Z).xyz) - length(LB(i - Z).xyz));
+  v += cross(eta / (length(eta) + 1e-5), w) * U.flP.x * dt;
+  var s = vec4f(0.0);                                   // the particles here: their velocities added up, and how many (smoothed over the cells round this one)
+  for (var z = -1; z <= 1; z++) { for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let c = clamp(i + vec3i(x, y, z), vec3i(0), vec3i(${FN - 1}));
+    let k = u32((c.z * ${FN} + c.y) * ${FN} + c.x) * 4u;
+    s += vec4f(f32(FACC[k]), f32(FACC[k + 1u]), f32(FACC[k + 2u]), f32(FACC[k + 3u])) * (f32((2 - abs(x)) * (2 - abs(y)) * (2 - abs(z))) / 64.0);
+  } } }
+  if (s.w > 1e-3) {
+    let crowd = s.w * U.flQ.x;
+    v += (s.xyz / (256.0 * s.w) - v) * (1.0 - exp(-crowd * U.flBox.w * dt * 6.0));   // moving particles drag the air with them
+    if (U.flP.z > 0.0) {
+      let q = p * U.flP.w + vec3f(0.0, U.flBox.z * U.flQ.y, U.flBox.z * U.flQ.y * 0.6);
+      v += (vec3f(fbm(q), fbm(q + vec3f(31.4, 7.7, 13.1)), fbm(q + vec3f(5.3, 41.9, 23.6))) - 0.5) * U.flP.z * smoothstep(0.0, 0.25, crowd) * dt * 2.5;
+    }
+  }
+  if (!(dot(v, v) < 1e6)) { v = vec3f(0.0); }
+  textureStore(outT, i, vec4f(clamp(v, vec3f(-6.0), vec3f(6.0)), 1.0));
+}
+/* how much the air is piling up ---- tA air */
+@compute @workgroup_size(4, 4, 4) fn div(@builtin(global_invocation_id) gid: vec3u) {
+  let i = vec3i(gid);
+  textureStore(outT, i, vec4f(0.5 * (LA(i + X).x - LA(i - X).x + LA(i + Y).y - LA(i - Y).y + LA(i + Z).z - LA(i - Z).z), 0.0, 0.0, 1.0));
+}
+/* pressure, one relaxation step ---- tA pressure, tB the piling up */
+@compute @workgroup_size(4, 4, 4) fn jacobi(@builtin(global_invocation_id) gid: vec3u) {
+  let i = vec3i(gid);
+  let s = PA(i + X) + PA(i - X) + PA(i + Y) + PA(i - Y) + PA(i + Z) + PA(i - Z);
+  textureStore(outT, i, vec4f((s - textureLoad(tB, i, 0).x) / 6.0, 0.0, 0.0, 1.0));
+}
+/* take the pressure's slope out of the air ---- tA pressure, tB air */
+@compute @workgroup_size(4, 4, 4) fn grad(@builtin(global_invocation_id) gid: vec3u) {
+  let i = vec3i(gid);
+  let g = vec3f(PA(i + X) - PA(i - X), PA(i + Y) - PA(i - Y), PA(i + Z) - PA(i - Z));
+  textureStore(outT, i, vec4f(textureLoad(tB, i, 0).xyz - 0.5 * g, 1.0));
 }`;
 const LG = 48;
 const WGSL_LGRID = `
