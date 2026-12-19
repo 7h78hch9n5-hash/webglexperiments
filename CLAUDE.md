@@ -744,6 +744,26 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   tenth to a third, not a cure: True depth with streaks still costs 15 ms over True depth without.
   Not done, candidates: True depth's three passes (one triangle a particle instead of a quad; the behind / in-skin choice made in the
   vertex shader from a separate skin depth so each pass only bins its own half), streaks at half resolution.
+  Step 2, first part, 2026-12-19 (owner: "lets go"). Speed, measured on the Studio through a test bench in the app's browser pane
+  (below): a particle whose every corner is thrown off the picture costs next to nothing (2M: 1.4 ms), one that is drawn at all costs
+  about 6 ns whatever its size, however few of its pixels pass the depth test, and whether its quad is one triangle or two. So True
+  depth's cost was its three passes over every particle. Now (`half` in the frame): the skin goes first into its own half-size depth
+  picture (T.skin, pipeline skinOnly, fsP0), and the two colour passes (backPipe / frontPipe, vsB / vsF, layout drawPL2 with the skin
+  as group 2) each cull in the vertex shader what is not theirs: `inSkin` asks the nine skin spots round the particle's middle, most
+  of them deciding (one spot alone let dark grains through the skin's pin holes). 2M particles, 2048x1536, old / new in the same
+  page: True depth 31 / 20 ms, with Streaks 1: 47 / 31 (Blended: 13, with Streaks 1: 23). Silk lost a pepper speckle it had (the old
+  per-pixel test split a particle between the passes); Sand shows its dark grains whole instead of dithered. With solids in the scene
+  the old passes stay. `globalThis.__IIskin3 = 1` brings the three full passes back for a comparison.
+  One rule for what a particle faces (shade, "[one light 2026-12-19]", `massK`): its own surface as far as it has one (formK: 1 on a
+  shape, less on a Cloud's veils or round a shape, 0 emitted or in the open field), the rest from the mass round it (the light grid's
+  crowding slope, as Form from the mass, which still raises the mass's share on shapes). So a Cloud, emitted spray and free
+  particles are no longer lit the same from every side where they crowd. Needs the light grid (on by default). Not done in this
+  part: the shadow map fitted to where the mass really is, own-surface confidence falling for a pinned particle dragged off its shape.
+  Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
+  kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
+  in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
+  page in drive mode without a deploy. Time old against new in ONE page by a runtime switch, alternating: readings taken minutes
+  apart can differ three-fold when the Mac is busy with something else. A first reading after a count change is also off.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
