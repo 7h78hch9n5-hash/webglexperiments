@@ -834,6 +834,11 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   weight): feature `airsim` adds the fluid sample (sim binding 11 `fluidT`), so with it off the kernels are as before. Uniforms flBox,
   flP, flQ (shared, in GLOBALS), eFl (per emitter). Panel: Forces › Simulated air (flair, flstir, flcurl, flrest, flturb, flturbscale,
   flturbspeed, flsolve), Emitter › Feels › Simulated air (efair). Safety-net case "Simulated air" (Storm + air). Sandbox: loads, no errors.
+  Mac check of stage A: the air draws (Storm stirred into soft clumps; Sand torn looser), 2-4 ms a frame at 2M. Seven air-off stills
+  moved (Sand, Silk, Storm...): NOT the engine. The kit draws a random id per panel group (bundle.js makeGroup), so one new group
+  shifted every seeded draw after it. Fixed in kit/render.js: when the panel is made in a render / drive run, the seeded Math.random
+  is set to a fixed place (418 draws in = where Emitters' panel left it when the stills were approved), so panel changes on any page
+  no longer move seeded motion. Sandbox: the first draws after load are the old build's again.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

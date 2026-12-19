@@ -85,6 +85,10 @@
     W.setInterval = function (fn, ms) { return addTimer(fn, ms, [].slice.call(arguments, 2), true); };
     W.clearTimeout = W.clearInterval = function (id) { timers = timers.filter(function (t) { return t.id !== id; }); };
     var seed = (+params.get('seed') >>> 0) || 1;
+    /* [2026-12-19] the panel draws a random id for every group while it is built, so one more group moved every later
+       draw and a page's seeded motion with it. reseed() (called when the panel is made) starts the page's own draws at a
+       fixed place whatever the panel holds: 418 draws in, where Emitters' panel left it when its check stills were approved. */
+    var seed0 = seed, reseed = function () { seed = (seed0 + Math.imul(418, 0x6D2B79F5)) >>> 0; };
     Math.random = function () {                          // mulberry32: the same take renders the same way twice
       seed = (seed + 0x6D2B79F5) >>> 0; var t = seed;
       t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
@@ -500,6 +504,7 @@
     };
     if (RENDER && !DRIVE) bootRender(panel);
     else if (!CLEAN && tabs) initUI(panel);
+    if (virtual) reseed();
     return panel;
   }
 
