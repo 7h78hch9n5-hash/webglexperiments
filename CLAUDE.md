@@ -759,6 +759,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   crowding slope, as Form from the mass, which still raises the mass's share on shapes). So a Cloud, emitted spray and free
   particles are no longer lit the same from every side where they crowd. Needs the light grid (on by default). Not done in this
   part: the shadow map fitted to where the mass really is, own-surface confidence falling for a pinned particle dragged off its shape.
+  Owner chose "Keep the new lighting" (card, 2026-12-19); stills for The Light, Cloud · Drifting, Smoke, Storm re-approved (565dd08).
+  Second part, same day: a particle far off its shape is no longer a side of it (shade: formK x 1 - smoothstep(0.25, 0.7, |hgt| / Rs)
+  for surface particles; hgt = GS.a.w = sdf(p), the distance off the surface; the mass takes over through massK). Safety net: only
+  Plane · Flowing (2.7) and Galaxy (3.1) moved over the limit, slightly (Disc, Donut, Pearl under it). Still open: the shadow map
+  fitted to where the mass is (`half` in the frame's uniforms is worked out from settings; a real fit needs the particles' bounds from
+  the GPU, held by `Confluence.render.busy` in drive mode so the stills stay exact, and stepped sizes so the shadow does not shimmer).
   Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
   kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
   in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
