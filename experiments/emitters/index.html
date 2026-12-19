@@ -789,14 +789,26 @@ fn disc(q: vec2f, R: f32, edge: f32) -> f32 { return 1.0 - smoothstep(R * (1.0 -
   o.geo.w = f32(ii % 1024u) / 1024.0;
   return o;
 }
-@fragment fn fsP(in: VO) -> @location(0) vec4f {
+fn skinCut(in: VO) {
   var q = in.q; let R = in.geo.x; var edge = in.geo.y; if (edge > 1.5) { edge = 0.35; }
   if (in.geo.z > 0.05) { q.x -= clamp(q.x, -in.geo.z, in.geo.z); }
   let a = disc(q, R, edge) * in.col.a;
   let n = fract(52.9829189 * fract(dot(in.pos.xy, vec2f(0.06711056, 0.00583715))) + in.geo.w);   // the more see-through, the less often it counts as the front
   if (a <= 0.02 || a < n * 0.9 + 0.05) { discard; }
-  return vec4f(0.0);
 }
+@fragment fn fsP(in: VO) -> @location(0) vec4f { skinCut(in); return vec4f(0.0); }
+@fragment fn fsP0(in: VO) { skinCut(in); }
+/* [speed 2026-12-19] the front skin is drawn first, on its own, into a depth picture; each particle then looks up at its own middle
+   whether it lies in the skin or behind it, and is only drawn in that pass. (Before, both passes drew every particle and the depth
+   test threw half of each away pixel by pixel: on the Mac a particle that is drawn at all costs the same however few pixels land.) */
+@group(2) @binding(0) var SKIN: texture_depth_2d;
+fn inSkin(ii: u32) -> bool {
+  let d = DS[ii]; let sz = vec2f(textureDimensions(SKIN));
+  let c = clamp(vec2i(vec2f(d.a.x * 0.5 + 0.5, 0.5 - d.a.y * 0.5) * sz), vec2i(0), vec2i(sz) - vec2i(1));
+  return select(0.0, clamp(DZ[ii], 0.0, 1.0), ii < arrayLength(&DZ)) <= textureLoad(SKIN, c, 0);
+}
+@vertex fn vsB(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { if (inSkin(ii)) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; } return vsMain(vi, ii); }
+@vertex fn vsF(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { if (!inSkin(ii)) { var c: VO; c.pos = vec4f(2.0, 2.0, 2.0, 1.0); return c; } return vsMain(vi, ii); }
 @fragment fn fsT(in: VO) -> @location(0) vec4f {
   let R = in.geo.x; var edge = in.geo.y; if (edge > 1.5) { edge = 0.35; }
   let a = disc(in.q, R, edge) * in.col.a;
@@ -1576,6 +1588,7 @@ async function createEngine(canvas) {
     { binding: 10, visibility: C, buffer: { type: 'storage' } },
     { binding: 11, visibility: C, texture: { sampleType: 'float' } }, { binding: 12, visibility: C, texture: { sampleType: 'depth' } }, { binding: 13, visibility: C, sampler: { type: 'comparison' } }] });
   const smpBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX | FR, buffer: { type: 'uniform' } }] });   // [true depth] which sample of the frame is being drawn
+  const skinBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX, texture: { sampleType: 'depth' } }] });   // [speed 2026-12-19] the front skin's depth, read by each particle
   const drawBGL = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: VX | FR, buffer: { type: 'uniform' } },
     { binding: 1, visibility: VX, buffer: { type: 'read-only-storage' } },
@@ -1607,7 +1620,7 @@ async function createEngine(canvas) {
     { binding: 0, visibility: FR, buffer: { type: 'uniform' } }, { binding: 1, visibility: FR, sampler: { type: 'filtering' } },
     { binding: 2, visibility: FR, texture: { sampleType: 'float' } }, { binding: 3, visibility: FR, texture: { sampleType: 'float' } }, { binding: 4, visibility: FR, texture: { sampleType: 'float' } }] });
   const layoutOf = (bgl) => device.createPipelineLayout({ bindGroupLayouts: [bgl] });
-  const simPL = layoutOf(simBGL), shadePL = layoutOf(shadeBGL), drawPL = device.createPipelineLayout({ bindGroupLayouts: [drawBGL, smpBGL] }), shadowPL = layoutOf(shadowBGL), postPL = layoutOf(postBGL);
+  const simPL = layoutOf(simBGL), shadePL = layoutOf(shadeBGL), drawPL = device.createPipelineLayout({ bindGroupLayouts: [drawBGL, smpBGL] }), drawPL2 = device.createPipelineLayout({ bindGroupLayouts: [drawBGL, smpBGL, skinBGL] }), shadowPL = layoutOf(shadowBGL), postPL = layoutOf(postBGL);
 
   const laneBuf = device.createBuffer({ label: 'traced lines', size: TABLE_END * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
   const mkUni = () => device.createBuffer({ size: UNI.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -1675,6 +1688,13 @@ async function createEngine(canvas) {
   const skinPipe = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsP' },
     fragment: { module: drawMod, entryPoint: 'fsP', targets: [{ format: HDR, writeMask: 0 }] }, primitive: { topology: 'triangle-strip' },
     depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' } });
+  const SKIN_DIV = 1, SKINF = 'depth32float';
+  const skinOnly = device.createRenderPipeline({ layout: drawPL, vertex: { module: drawMod, entryPoint: 'vsP' }, fragment: { module: drawMod, entryPoint: 'fsP0', targets: [] },
+    primitive: { topology: 'triangle-strip' }, depthStencil: { format: SKINF, depthWriteEnabled: true, depthCompare: 'less' } });
+  const mkHalf = (entry) => device.createRenderPipeline({ layout: drawPL2, vertex: { module: drawMod, entryPoint: entry },
+    fragment: { module: drawMod, entryPoint: 'fs', targets: [{ format: HDR, blend: blendOver }] }, primitive: { topology: 'triangle-strip' },
+    depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less-equal' } });
+  const backPipe = mkHalf('vsB'), frontPipe = mkHalf('vsF');
   const SMP_MAX = 64, smpBufs = [], smpBGs = [];
   for (let k = 0; k < SMP_MAX; k++) { const b = device.createBuffer({ label: 'sample', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); smpBufs.push(b);
     smpBGs.push(device.createBindGroup({ layout: smpBGL, entries: [{ binding: 0, resource: { buffer: b } }] })); }
@@ -1736,10 +1756,12 @@ async function createEngine(canvas) {
   let T = null;                                       // size-dependent targets
   function resize(w, h) {
     if (T && T.w === w && T.h === h) return;
-    if (T) { [T.acc, T.scene, T.aux, T.shaft, T.air, T.fb[0], T.fb[1], ...T.down, ...T.up, ...T.fl].forEach((t) => t.tex.destroy()); T.depth.destroy(); }
+    if (T) { [T.acc, T.scene, T.aux, T.shaft, T.air, T.fb[0], T.fb[1], ...T.down, ...T.up, ...T.fl].forEach((t) => t.tex.destroy()); T.depth.destroy(); T.skin.destroy(); }
     canvas.width = w; canvas.height = h;
     T = { w, h, acc: tex(w, h, 'samples'), scene: tex(w, h, 'scene'), aux: tex(w, h, 'aux'), shaft: tex(w >> 1, h >> 1, 'shaft'), air: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'air'), fb: [tex(w, h, 'fbA'), tex(w, h, 'fbB')], down: [], up: [], fbIdx: 0, fbLive: false };
     T.depth = device.createTexture({ label: 'depth', size: [w, h], format: DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT }); T.depthV = T.depth.createView();
+    T.skin = device.createTexture({ label: 'skin', size: [Math.max(2, Math.ceil(w / SKIN_DIV)), Math.max(2, Math.ceil(h / SKIN_DIV))], format: SKINF, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+    T.skinV = T.skin.createView(); T.skinBG = device.createBindGroup({ layout: skinBGL, entries: [{ binding: 0, resource: T.skinV }] });
     const lv = (k, n) => tex(Math.max(2, w >> k), Math.max(2, h >> k), n);
     T.fl = [lv(1, 'l1'), lv(2, 'l2'), lv(3, 'l3'), lv(4, 'l4'), lv(2, 'sa'), lv(2, 'sb')];      // the film glow chain and the streak pair
     let bw = w, bh = h;
@@ -1960,9 +1982,17 @@ async function createEngine(canvas) {
     }
     const SN = Math.max(1, Math.min(SMP_MAX, o.trueDepth ? Math.round(o.samples || 1) : 1)); smpSeed = (smpSeed + 1) % 4096;
     for (let k = 0; k < SN; k++) device.queue.writeBuffer(smpBufs[k], 0, new Float32Array([k, SN, o.still ? 0 : smpSeed, (o.skin == null ? 0.04 : o.skin) / 0.05]));
+    const skin1 = !DBG.noDraw && o.trueDepth && SN === 1, once = skin1 && !o.layers.some((x) => x.layer.solN > 0), ov = o.layers.filter((x) => x.blend === 'over');
+    const half = once && !globalThis.__IIskin3;         // (__IIskin3 = the way before, every particle in all three passes: for a comparison)
+    if (half) {                                         // [speed 2026-12-19] the front skin first, into its own depth picture
+      const p = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: T.skinV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }, timestampWrites: stamp('draw', true, false) });
+      p.setBindGroup(1, smpBGs[0]); p.setPipeline(skinOnly);
+      for (const x of ov) { p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+      p.end();
+    }
     for (let sk = 0; sk < SN; sk++) {
       const p = enc.beginRenderPass({ colorAttachments: [{ view: T.scene.view, loadOp: 'clear', storeOp: 'store', clearValue: [o.bg[0], o.bg[1], o.bg[2], 1] }],
-        depthStencilAttachment: { view: T.depthV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: sk === 0 ? stamp('draw', true, true) : undefined });
+        depthStencilAttachment: { view: T.depthV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }, timestampWrites: sk === 0 ? stamp('draw', !half, true) : undefined });
       p.setBindGroup(1, smpBGs[sk]);
       const nb = Math.min(sprites.nBack || 0, sprites.n);
       if (nb) { p.setPipeline(drawPipe.add); p.setBindGroup(0, sprites.bg); p.draw(4, nb); }
@@ -1974,11 +2004,13 @@ async function createEngine(canvas) {
       /* [true depth, one sample] each particle is still drawn once (so lights and glows behind show through exactly as when Blended):
          the front skin is marked first, then what lies behind it is drawn, then what lies in it, on top. With solids in the scene the
          depth already holds them, so there the particles are all drawn and the skin's are drawn once more over them. */
-      const skin1 = !DBG.noDraw && o.trueDepth && SN === 1, once = skin1 && !o.layers.some((x) => x.layer.solN > 0);
       if (!DBG.noDraw) for (const x of o.layers) { if (once && x.blend === 'over') continue;
         p.setPipeline(o.trueDepth && SN > 1 && x.blend === 'over' ? truePipe : drawPipe[x.blend]); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
-      if (skin1) {
-        const ov = o.layers.filter((x) => x.blend === 'over');
+      if (half) {                                       // what lies behind the skin, then what lies in it: each particle in one of the two
+        p.setBindGroup(2, T.skinBG);
+        for (const x of ov) { p.setPipeline(backPipe); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+        for (const x of ov) { p.setPipeline(frontPipe); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
+      } else if (skin1) {
         for (const x of ov) { p.setPipeline(skinPipe); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
         if (once) for (const x of ov) { p.setPipeline(drawPipe.behind); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
         for (const x of ov) { p.setPipeline(drawPipe.over); p.setBindGroup(0, x.layer.drawBG); p.draw(4, x.layer.n); }
