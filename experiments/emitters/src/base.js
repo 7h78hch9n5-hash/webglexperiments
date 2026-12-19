@@ -413,6 +413,6 @@ const UNI = defineBlock([
   ['smP', 'vec4'],           // SMOKE [2026-12-19]: x thickness, y how fast it fades (per second), z how fast it rises (box widths a second), w how much particles give off
   ['smQ', 'vec4'],           // rgb its colour, w the key light's share
   ['smL', 'vec4'],           // x how much it shadows itself, y ambient light, z forward glow (g), w how much a puff gives off
-  ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it), y 1 = it gives off smoke, z 1 = it stirs the air
+  ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it), y 1 = it gives off smoke, z 1 = it stirs the air, w smoke only from moving particles (0 all, 1 moving only)
 ]);
 

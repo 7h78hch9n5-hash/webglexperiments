@@ -597,6 +597,7 @@
       /* [2026-12-19] the smoke of the owner's Confluence Particles 3D: a real cloud in the simulated air, drawn and lit as a volume */
       { name: 'Smoke', rows: [
         sl('smoke', 'Smoke', 0, 3, 0.01, 0, offOr(times), 'Real smoke: a cloud that comes off the particles, is carried and curled by the simulated air, shadows itself and fades. Here: how much the particles give off. It hides behind the particles\u2019 front only with Light \u2192 Depth on True; otherwise it lies over everything.'),
+        sl('smmove', 'Only when moving', 0, 1, 0.01, 1, pct, 'At 100% only particles that are moving give off smoke, so it trails behind what a force or a puff stirs up and a mass at rest stays clear. At 0 every particle smokes all the time.'),
         sl('smpuff', 'Puffs make smoke', 0, 3, 0.01, 1, offOr(times), 'How much smoke each puff of air leaves behind.'),
         sl('smthick', 'Thickness', 0.2, 8, 0.01, 3.2, f2, 'How quickly the smoke turns solid to the eye.'),
         sl('smfade', 'Fades', 0, 4, 0.01, 0.6, f2, 'How fast it thins away. At 0 it stays until it drifts out of the scene.'),
@@ -1475,7 +1476,7 @@
       [K('warpsize warpspeed'), off('warp', 'Warp')], [K('brfreq brspeed'), off('breath', 'Swell')], [K('hollowsoft'), off('hollow', 'Hollow core')],
       [K('mbcount'), (s) => (s.sh === 4 ? null : 'Only the Blobs shape uses this.')], [K('vrspin'), (s) => (s.sh === 7 ? null : 'Only the Smoke ring shape uses this.')], [K('dthick'), (s) => (s.sh === 3 ? null : 'Only the Donut shape uses this.')],
       [K('shspeed'), (s) => (s.sh === 4 || s.sh === 7 ? null : 'Only the living shapes, Blobs and Smoke ring, move by themselves.')],
-      [K('flpblast flpsize flpspread flpthrow flprag flplen flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 || +panel.values.smoke > 0.001 ? null : 'Simulated air and Smoke are both off: raise one first.')], [K('smpuff smthick smfade smrise smkey smshadow smamb smg smcol'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
+      [K('flpblast flpsize flpspread flpthrow flprag flplen flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 || +panel.values.smoke > 0.001 ? null : 'Simulated air and Smoke are both off: raise one first.')], [K('smmove smpuff smthick smfade smrise smkey smshadow smamb smg smcol'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
       [K('winddir windpeel windtail windgust'), () => (+panel.values.wind > 0.001 ? ([1, 2, 3].some((q) => q <= NE && eOn(panel.values, q) && panel.values[ek(q, 'efwind')] !== 'off') ? null : 'No emitter feels the wind (Emitter → Feels → Wind).') : 'Wind is off: raise Wind first.')],
        [K('vflare vlift'), off('vheight', 'Height')], 
       

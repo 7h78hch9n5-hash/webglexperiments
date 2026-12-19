@@ -860,6 +860,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Particles 3D's smoke for now: MacCormack sharpening, billow / grain, lifetime, soot / fresh colours, floating lights and the light
   grid lighting it, the smoke shadowing the particles. Safety-net case "Smoke". Sandbox: loads off and on, and a deliberate mistake in
   the smoke shader is caught there (the panel never appears).
+  Mac check of stage C (9e5341a): 30 approved at 0.00; smoke draws, no errors, about 1.3 ms; soft, no box edges, in the right place.
+  But every particle smoking wrapped a ball in an even grey veil (Sand lost its highlight; nearly all of it sat in its own shadow).
+  So: Smoke › Only when moving (`smmove`, default 1, eFl.w: a particle gives smoke by its speed, 0.02 to 0.25 box widths a second),
+  the feed halved, the self-shadow's depth a third of what it was. Whether the smoke hides behind the front skin with True depth is
+  NOT confirmed yet (compare Blended against True on the Mac). The "Puffs" case still was not the same file two commits running:
+  check whether the air repeats exactly before approving any air / smoke still.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

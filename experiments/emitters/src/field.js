@@ -462,7 +462,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       U.v4('fieldP', 0, 1, 0, 0);
       S.fieldCurl = 1;                                // (the wind itself is the one wind: set below, once the view is known)
       U.v4('cld', S.fieldOn ? 1 : 0, P.cldsharp, P.cldscale, P.cldwarp); U.v4('cld2', P.cldfloor, P.clddeep, 0, P.clddeepsz); U.v4('cld3', P.cldveil, P.cldseed, 0, 0);
-      U.v4('wt', P.weight, P.sizemix, 0, 0); U.v4('drift', P.air, P.airdrift, P.airscale, P.airdrag); U.v4('eFl', P.flair > 0.001 && P.efair !== 'off' ? P.flair : 0, P.smoke > 0.001 && P.efsmoke !== 'off' ? 1 : 0, P.efair !== 'off' && P.flstir > 0.001 ? 1 : 0, 0);
+      U.v4('wt', P.weight, P.sizemix, 0, 0); U.v4('drift', P.air, P.airdrift, P.airscale, P.airdrag); U.v4('eFl', P.flair > 0.001 && P.efair !== 'off' ? P.flair : 0, P.smoke > 0.001 && P.efsmoke !== 'off' ? 1 : 0, P.efair !== 'off' && P.flstir > 0.001 ? 1 : 0, P.smmove);
       U.v4('shld', P.shfirm, P.shcush, P.shcore, P.shswirl); U.v4('shld2', P.shwake, P.shember, P.shreach, P.shglow);
       U.v4('glint', P.glint, P.glintsharp, P.glintspin, P.glintdark);
       U.v4('sol', Math.min(16384, Math.round(+P.solcount || 0)), P.solsize, P.solspread, P.solbig);

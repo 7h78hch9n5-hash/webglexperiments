@@ -181,10 +181,10 @@ fn splat(@builtin(global_invocation_id) gid: vec3u) {
   let c = vec3i(floor(((eR(g.a.xyz) + U.eOff.xyz) / U.flBox.x * 0.5 + 0.5) * ${FN}.0));
   if (any(c < vec3i(0)) || any(c >= vec3i(${FN}))) { return; }
   let k = u32((c.z * ${FN} + c.y) * ${FN} + c.x) * 4u;
-  if (U.eFl.y > 0.5) { atomicAdd(&SMACC[k / 4u], 1); }
-  if (U.eFl.z < 0.5) { return; }
   let v = eR(PS[i].b.xyz) / (2.0 * U.flBox.x);
   if (!(dot(v, v) < 1e6)) { return; }
+  if (U.eFl.y > 0.5) { atomicAdd(&SMACC[k / 4u], i32(16.0 * mix(1.0, smoothstep(0.02, 0.25, length(v)), U.eFl.w))); }   // smoke, in sixteenths: all of it, or only as far as this particle is moving
+  if (U.eFl.z < 0.5) { return; }
   let q = vec3i(clamp(v, vec3f(-8.0), vec3f(8.0)) * 256.0);
   atomicAdd(&FACC[k], q.x); atomicAdd(&FACC[k + 1u], q.y); atomicAdd(&FACC[k + 2u], q.z); atomicAdd(&FACC[k + 3u], 1);
 }`;
@@ -312,7 +312,7 @@ fn cnt(c0: vec3i) -> f32 { let c = clamp(c0, vec3i(0), vec3i(${FN - 1})); return
     let f = p * ${FN}.0 - 0.5; let b = vec3i(floor(f)); let w = fract(f);
     let n = mix(mix(mix(cnt(b), cnt(b + vec3i(1, 0, 0)), w.x), mix(cnt(b + vec3i(0, 1, 0)), cnt(b + vec3i(1, 1, 0)), w.x), w.y),
                 mix(mix(cnt(b + vec3i(0, 0, 1)), cnt(b + vec3i(1, 0, 1)), w.x), mix(cnt(b + vec3i(0, 1, 1)), cnt(b + vec3i(1, 1, 1)), w.x), w.y), w.z);
-    let a = min(n * U.flQ.x, 4.0) * U.smP.w * dt; d += a; h += a;
+    let a = min(n / 16.0 * U.flQ.x, 4.0) * U.smP.w * dt * 0.5; d += a; h += a;
   }
   if (U.smL.w > 0.0) { for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { let a = U.smL.w * puff(k, p).y * dt * 6.0; d += a; h += a; } } }
   if (!(d < 1e6)) { d = 0.0; h = 0.0; }
@@ -325,7 +325,7 @@ fn cnt(c0: vec3i) -> f32 { let c = clamp(c0, vec3i(0), vec3i(${FN - 1})); return
   let n = 12; let reach = 0.6; let stp = normalize(transpose(m3) * U.lightDir.xyz) * reach / f32(n);
   var sum = 0.0;
   for (var k = 0; k < n; k++) { let q = p + stp * (f32(k) + 0.75); sum += textureSampleLevel(tS, smp, q, 0.0).r * inside(q); }
-  textureStore(outT, vec3i(gid), vec4f(exp(-sum / f32(n) * reach * U.smP.x * U.smL.x * 6.0)));
+  textureStore(outT, vec3i(gid), vec4f(exp(-sum / f32(n) * reach * U.smP.x * U.smL.x * 2.0)));
 }`;
 /* the smoke drawn: a ray through the box for each pixel (at half size), stopping at the front of the particles where their depth is known */
 const WGSL_SMOKE_DRAW = `
