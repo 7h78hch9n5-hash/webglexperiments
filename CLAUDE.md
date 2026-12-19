@@ -530,6 +530,15 @@ The README explains the project for humans; this file is the working context.
   lookAt). camera.reach (Travel, default 1100, was 560): layoutTerrain makes the belt deeper and wider, the mesh fan is scaled by
   travelReach() through uGridS; fog unchanged, so the far end is lost in the air. Switching to Travel bakes about twice the land it
   did. Stills only in the sandbox.
+  2026-12-18 evening (owner: simplify the glitches, rethink the panel): the light's glitches are only flicker, blackout, shape jump,
+  stutter now (Brownout, Scanline and Signal tear removed: uTear is pinned 0; old tear/wScan/wBrown keys stay unused in DEFAULTS).
+  Strobe as on Emitters (strobe.mode off/tempo/free, every, rate, rand, duty, depth, alt + hue2; strobeNow() scales the light's
+  brightness; off with reduced motion), plus waves: strobe.when 'wave' = a run of flashes (waveLen s, waveFade) set off by
+  strobe.waveOn bar/beat/kick/snare/hat (hitCounter), button and reaction 'strobewave'. New size: motion.changeOn off/time/bar/beat/
+  kick/snare/hat (+ changeEvery; an old motion.auto = 'time'), button and reaction 'sizechange'.
+  Tabs now: Light / Pulse (id anim: Strobe, Size changes, Glitches, Colour changes) / Scan / Lasers / Terrain / Camera (id view: Camera,
+  Depth of field) / Air (Atmosphere, Haze) / Finish (Tone, Bloom and streaks, Split and grain, Performance). No key changed.
+  A tab named "Glitch" would land in the rail's FX section with the shared tabs, hence "Pulse". Checked as stills in the sandbox.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear

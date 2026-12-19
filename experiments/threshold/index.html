@@ -68,7 +68,8 @@
     image:   { exposure: 1.35, contrast: 1.12, bloom: 1, threshold: 1, vignette: 0.85, grain: 1, grainSize: 1.5,
                grainMoves: true, scale: Math.min(window.devicePixelRatio || 1, 1.5), saturation: 1,
                dof: 0, focusOn: 'light', focus: 220, bokeh: 1 },
-    motion:  { mode: 'glide', duration: 0.8, ease: 'smooth', glitchToo: false, auto: false, every: 6 },
+    motion:  { mode: 'glide', duration: 0.8, ease: 'smooth', glitchToo: false, auto: false, every: 6, changeOn: 'off', changeEvery: 1 },
+    strobe:  { mode: 'off', every: 1, rate: 4, rand: 0, duty: 0.3, depth: 1, alt: 'one', hue2: 350, when: 'always', waveOn: 'bar', waveLen: 1.5, waveFade: 0.5 },
     color:   { skyTint: false, hue: 200, sat: 0, wash: 0, animate: 'off', speed: 20, chance: 0.5 },
     overlay: { dotsMode: 'off', wiresMode: 'off', meshStep: 16, meshColor: '#ffffff', dotSize: 5, dotPerspective: true, meshOpacity: 0.8,
                meshScanStrength: 1.5, meshScanGrow: 1.5,
@@ -1217,8 +1218,8 @@
   // Glitching light
   // =====================================================================
   const SHAPES = [[66, 33], [84, 26], [104, 18], [46, 44], [34, 50], [120, 10], [58, 38], [76, 30]];
-  const TYPES = ['flicker', 'blackout', 'jump', 'stutter', 'scan', 'brown'];
-  const WEIGHT_KEY = { flicker: 'wFlicker', blackout: 'wBlackout', jump: 'wJump', stutter: 'wStutter', scan: 'wScan', brown: 'wBrown' };
+  const TYPES = ['flicker', 'blackout', 'jump', 'stutter'];
+  const WEIGHT_KEY = { flicker: 'wFlicker', blackout: 'wBlackout', jump: 'wJump', stutter: 'wStutter' };
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = a => a[Math.floor(Math.random() * a.length)];
   let steps = [], stepEnd = 0, idleUntil = 2.2;
@@ -1259,17 +1260,33 @@
       const [w, h] = pick(SHAPES), n = 4 + Math.floor(rnd(0, 6));
       const hue = maybeHue();
       for (let i = 0; i < n; i++) hold(rnd(40, 100), i % 2 ? { tear: 0.5, cut: true } : { w, h, hue, dx: rnd(-6, 6), tear: 1, cut: true });
-    } else if (type === 'scan') {
-      hold(rnd(80, 180), { w: L.width * rnd(1.1, 1.6), h: rnd(0.8, 2.2), center: true, tear: 0.8, cut: true });
-      hold(rnd(60, 200), { on: 0, cut: true });
-      hold(rnd(60, 120), { w: L.width * 1.2, h: 1.2, center: true, cut: true });
-    } else if (type === 'brown') {
-      hold(rnd(400, 1100), { on: rnd(0.25, 0.45) });
-      hold(60, { on: 0 });
     }
     return out;
   }
-  function force(type) { steps = planEvent(type); steps.forced = true; stepEnd = simTime + steps[0].d; }
+  // ---------- Strobe (as on Emitters: on the beat or at random; here also as a wave set off by a beat or a hit) ----------
+  let strobeOddWas = false, strobeT = 0, waveAge = 1e9, waveDue = 0, sizeDue = 0, sizeN = 0;
+  const strobeWave = () => { waveDue++; }, sizeChange = () => { sizeDue++; };
+  function strobeNow() {
+    const B = P.strobe, dt = P.session.paused ? 0 : Math.min(lightDt, 0.25);
+    if (B.mode === 'off' || reduceMotion) { waveAge = 1e9; waveDue = 0; waveHits.reset(); return { k: 1, odd: false }; }
+    const wave = B.when === 'wave';
+    if (wave) { if (!P.session.paused) waveDue += waveHits(B.waveOn); } else waveHits.reset();
+    strobeT += dt * B.rate; waveAge += dt;
+    let ph = B.mode === 'tempo' ? panel.beats() / +B.every : strobeT;
+    if (waveDue > 0) { waveDue = 0; waveAge = 0; strobeWave.ph0 = Math.floor(ph) - 0.001 + (ph - Math.floor(ph)); }
+    let env = 1;
+    if (wave) {
+      if (waveAge >= B.waveLen) return { k: 1, odd: false };
+      ph -= strobeWave.ph0 || 0;                                   // the wave's first flash comes at once
+      const u = waveAge / Math.max(B.waveLen, 0.01);
+      env = 1 - B.waveFade * u;                                    // the flashes ease off toward the wave's end
+    }
+    const n = Math.floor(ph), fr = ph - n, rz = B.rand, h = k => { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+    // randomness: flashes come late, run long or short, vary in brightness, and some never come
+    const du = Math.min(0.95, B.duty * (1 + rz * (h(1) * 2 - 1) * 0.8)), off = rz * h(2) * (1 - du) * 0.8, on = h(3) >= rz * 0.45 && fr >= off && fr < off + du;
+    return { k: on ? 1 - rz * 0.6 * h(4) : 1 - B.depth * env, odd: on && B.alt === 'two' && (n & 1) === 1 };
+  }
+  function force(type) { if (!TYPES.includes(type)) type = 'flicker'; steps = planEvent(type); steps.forced = true; stepEnd = simTime + steps[0].d; }
   function adoptShape(w, h) { setVal('light.width', w); setVal('light.height', h); }
 
   // ---------- Transitions ----------
@@ -1404,6 +1421,7 @@
     f.reset = () => { hitsWere = null; beatWas = null; };
     return f;
   }
+  const waveHits = hitCounter(), sizeHits = hitCounter();
   let flashes = [], flashDue = 0, flashN = 0;
   const flashHits = hitCounter();
   const fireFlash = (n = 1) => { flashDue += n; };
@@ -1536,16 +1554,24 @@
       steps = planEvent(); stepEnd = t + steps[0].d;
     }
 
-    // Automatic shape changes (these always use the transition settings)
-    if (P.motion.auto) {
+    // Size changes (these always use the transition settings): on a timer, or on the beat, the bar or a sound hit
+    const sizeOn = P.motion.changeOn !== 'off' ? P.motion.changeOn : P.motion.auto ? 'time' : 'off';
+    if (sizeOn === 'time') {
       if (!nextAuto || nextAuto - t > P.motion.every) nextAuto = t + P.motion.every;
-      if (t >= nextAuto) {
-        let sh; do { sh = pick(SHAPES); } while (sh[0] === P.light.width && sh[1] === P.light.height);
-        adoptShape(sh[0], sh[1]);
-        if (P.color.animate === 'random' && P.color.sat > 0.01) setVal('color.hue', Math.round(rnd(0, 360)));
-        nextAuto = t + P.motion.every;
-      }
-    } else nextAuto = 0;
+      if (t >= nextAuto) { sizeDue++; nextAuto = t + P.motion.every; }
+      sizeHits.reset(); sizeN = 0;
+    } else {
+      nextAuto = 0;
+      if (sizeOn === 'off' || P.session.paused) sizeHits.reset();
+      else { sizeN += sizeHits(sizeOn); const ev = Math.max(1, Math.round(P.motion.changeEvery)); if (sizeN >= ev) { sizeN = 0; sizeDue++; } }
+    }
+    if (sizeDue > 0) {
+      sizeDue = 0;
+      let sh; do { sh = pick(SHAPES); } while (sh[0] === P.light.width && sh[1] === P.light.height);
+      adoptShape(sh[0], sh[1]);
+      if (P.color.animate === 'random' && P.color.sat > 0.01) setVal('color.hue', Math.round(rnd(0, 360)));
+    }
+    const strobe = strobeNow();
 
     const s = steps[0] || {};
     const fromGlitch = !!s.glitch || prevFromGlitch;
@@ -1573,15 +1599,16 @@
     const C = P.color;
     let baseHue = C.hue;
     if (C.animate === 'cycle') baseHue += t * C.speed;
-    const target = hueToRGB(s.hue ?? baseHue, C.sat);
+    const target = hueToRGB(strobe.odd ? P.strobe.hue2 : s.hue ?? baseHue, strobe.odd ? Math.max(C.sat, 0.6) : C.sat);
     const smallStep = colorTw.to && Math.abs(target[0] - colorTw.to[0]) + Math.abs(target[1] - colorTw.to[1]) + Math.abs(target[2] - colorTw.to[2]) < 0.06;
     // Small, continuous changes (cycling, dragging) track directly; bigger jumps follow the transition settings
-    const col = drive(colorTw, target, t, smallStep || shouldCut(fromGlitch, s));
+    const col = drive(colorTw, target, t, smallStep || strobe.odd !== strobeOddWas || shouldCut(fromGlitch, s));
+    strobeOddWas = strobe.odd;
     U.uLightCol.value.set(Math.max(col[0], 0), Math.max(col[1], 0), Math.max(col[2], 0));
     U.uCore.value = C.wash;
 
     const hum = 1 - 0.025 * P.glitch.hum * Math.max(0, Math.sin(t * 43.0) * Math.sin(t * 7.3));
-    const on = (s.on ?? 1) * hum * L.brightness;
+    const on = (s.on ?? 1) * hum * L.brightness * strobe.k;
     U.uRectH.value.set(ww / 2, hh / 2);
     const SHAPE_ID = { rect: 0, circle: 1, ring: 2, x: 3, lines: 4 };
     U.uShape.value = SHAPE_ID[L.shape] ?? 0;
@@ -1629,7 +1656,7 @@
       sb.position.copy(r.position); sb.rotation.copy(rect.rotation);
       sb.scale.set(pw + 2 * hollow, ph + 2 * hollow, Math.max(L.depth, 0.01) + 2 * hollow);
     }
-    compMat.uniforms.uTear.value = (s.tear ?? 0) * P.glitch.tear;
+    compMat.uniforms.uTear.value = 0;                // signal tears were taken out (2026-12-18)
     compMat.uniforms.uSeed.value = Math.floor(t * 30) % 97;
   }
 
@@ -1779,6 +1806,16 @@
     'glitch.enabled': 'Turns random glitching on or off. The trigger buttons still work when it is off.',
     'glitch.rate': 'How often glitches happen. Higher means shorter calm spells between them.',
     'glitch.tear': 'How far horizontal bands of the image slip sideways during a glitch.',
+    'strobe.mode': 'Flashes the light. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy. It stays off if your system is set to reduce motion.',
+    'strobe.when': 'All the time, or only in waves: a short run of flashes set off by the beat, the bar or a sound hit, with the light steady in between.',
+    'strobe.waveOn': 'What sets a wave off. Sound hits come from the Sound tab.',
+    'strobe.waveLen': 'How long one wave of flashes lasts.',
+    'strobe.waveFade': 'How much the flashes ease off toward the end of a wave. 0 keeps them at full depth.',
+    'strobe.rand': 'Makes the flashes irregular: some come late, some run longer or shorter, some are dimmer, and now and then one never comes.',
+    'strobe.depth': 'How dark the light goes between flashes. 100% is fully off.',
+    'strobe.alt': 'Alternate two: every other flash takes the second colour.',
+    'motion.changeOn': 'When the light takes a new size: never, on a timer, on the beat or bar of the tempo, or on a sound hit from the Sound tab. It uses the glide settings below.',
+    'motion.changeEvery': 'Only every so many beats or hits bring a new size.',
     'glitch.hum': 'A faint electrical flutter in brightness while the light is steady.',
     'glitch.keepShape': 'After a shape jump, the chance the light keeps its new shape instead of snapping back.',
     'glitch.wFlicker': 'How likely a quick burst of on/off cuts is, relative to the other types.',
@@ -1790,7 +1827,7 @@
     'motion.mode': 'Cut snaps to a new size instantly. Glide animates the change. Mixed picks one at random each time.',
     'motion.duration': 'How long a glide takes, in seconds.',
     'motion.ease': 'The feel of a glide. Snap starts fast and settles; Spring overshoots a little; Steps moves in six hard increments.',
-    'motion.glitchToo': 'When on, glitch shape jumps glide too. Flickers, stutters and scanlines always cut.',
+    'motion.glitchToo': 'When on, glitch shape jumps glide too. Flickers and stutters always cut.',
     'motion.auto': 'Moves the light to a new shape on a timer, using the glide settings above.',
     'motion.every': 'Seconds between automatic shape changes.',
     'color.hue': 'The color of the light. Needs some saturation to show.',
@@ -1889,6 +1926,7 @@
 
   const HUE = { format: v => v.toFixed(0) + '\u00b0' };
   const SEC = { unit: ' s' };
+  const BEATS = [['bar', 'Bar'], ['beat', 'Beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']];
   const PX = { unit: ' px' };
 
   let rebuildTimer = 0;
@@ -1992,20 +2030,20 @@
     shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
           { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
-    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['scanline', 'Send a scan line', () => fireScan()], ['laserflash', 'Laser flash', () => fireFlash(P.laser.flashBurst)], ['portal', 'Open a portal', () => firePortal(P.light.portalBurst)]],
+    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['strobewave', 'Strobe wave', () => strobeWave()], ['sizechange', 'New size', () => sizeChange()], ['scanline', 'Send a scan line', () => fireScan()], ['laserflash', 'Laser flash', () => fireFlash(P.laser.flashBurst)], ['portal', 'Open a portal', () => firePortal(P.light.portalBurst)]],
     isPaused: () => P.session.paused,
     presets: [
       { name: 'Monolith', desc: 'The original: a white panel glitching over dark snow.',
         values: pv({ 'light.shape': 'rect', 'light.width': 66, 'light.height': 33, 'color.sat': 0, 'glitch.enabled': true,
                      'scan.enabled': false, 'laser.enabled': false, 'overlay.dotsMode': 'off', 'overlay.wiresMode': 'off',
                      'overlay.contourMode': 'off', 'lens.streak': 0, 'lens.motionSplit': 0 }) },
-      { name: 'Blood signal', desc: 'A deep red panel, heavy glitching and torn signal.',
+      { name: 'Blood signal', desc: 'A deep red panel, heavy glitching and colour splitting.',
         values: pv({ 'light.shape': 'rect', 'color.hue': 355, 'color.sat': 1, 'color.wash': 0, 'glitch.enabled': true,
-                     'glitch.rate': 2.2, 'glitch.tear': 1.6, 'lens.motionSplit': 12, 'lens.streak': 0.4,
+                     'glitch.rate': 2.2, 'lens.motionSplit': 12, 'lens.streak': 0.4,
                      'scan.enabled': false, 'laser.enabled': false }) },
       { name: 'Ring gate', desc: 'A cold ring standing over the ridge, barely moving.',
         values: pv({ 'light.shape': 'ring', 'light.size': 52, 'light.ringWidth': 0.14, 'color.hue': 196, 'color.sat': 0.7,
-                     'glitch.rate': 0.35, 'glitch.tear': 0.4, 'lens.streak': 0.5, 'lens.streakColor': 'blue',
+                     'glitch.rate': 0.35, 'lens.streak': 0.5, 'lens.streakColor': 'blue',
                      'air.haze': 0.3, 'scan.enabled': false, 'laser.enabled': false }) },
       { name: 'Survey', desc: 'A scanner sweeping the valley, revealing contours and vertices.',
         values: pv({ 'light.brightness': 0.5, 'glitch.enabled': false, 'scan.enabled': true, 'scan.axis': 'z', 'scan.speed': 55,
@@ -2027,9 +2065,9 @@
                      'laser.depth': 180, 'laser.motion': 'chase', 'laser.speed': 1.4, 'laser.width': 0.03, 'laser.glow': 1.4,
                      'laser.haze': 0.5, 'laser.intensity': 2, 'laser.hue': 285, 'laser.sat': 0.95, 'glitch.enabled': false,
                      'scan.enabled': false }) },
-      { name: 'Broken transmission', desc: 'Stacked scan lines, tearing and colour splitting.',
+      { name: 'Broken transmission', desc: 'Stacked lines, glitching and colour splitting.',
         values: pv({ 'light.shape': 'lines', 'light.lineCount': 14, 'light.lineWidth': 0.08, 'light.width': 90, 'light.height': 40,
-                     'color.hue': 30, 'color.sat': 0.85, 'glitch.enabled': true, 'glitch.rate': 2.6, 'glitch.tear': 2,
+                     'color.hue': 30, 'color.sat': 0.85, 'glitch.enabled': true, 'glitch.rate': 2.6,
                      'lens.motionSplit': 18, 'lens.splitSensitivity': 2, 'lens.streak': 0.8, 'image.grain': 1.8,
                      'scan.enabled': false, 'laser.enabled': false }) },
     ],
@@ -2098,33 +2136,46 @@
           sl('image.saturation', 'Colour in final image', 0, 1.5, 0.01, { zero: true }),
         ]},
       ]},
-      { id: 'anim', name: 'Animation', groups: [
-        { name: 'Glitches', open: true, rows: [
+      { id: 'anim', name: 'Pulse', groups: [
+        { name: 'Strobe', open: true, rows: [
+          chips('strobe.mode', 'Strobe', [['off', 'Off'], ['tempo', 'On the beat'], ['free', 'Random']]),
+          { ...chips('strobe.every', 'Flash every', [[0.25, '\u00bc beat'], [0.5, '\u00bd beat'], [1, 'Beat'], [2, '2 beats'], [4, 'Bar']]), when: { [KEY['strobe.mode']]: 'tempo' } },
+          { ...sl('strobe.rate', 'Random rate', 0.2, 12, 0.1, { format: v => v.toFixed(1) + ' /s' }), when: { [KEY['strobe.mode']]: 'free' } },
+          { ...sl('strobe.rand', 'Randomness', 0, 1, 0.01, { zero: true }), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...sl('strobe.duty', 'Flash length', 0.03, 0.95, 0.01, { format: v => Math.round(v * 100) + '%' }), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...sl('strobe.depth', 'Depth', 0, 1, 0.01, { format: v => Math.round(v * 100) + '%' }), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...chips('strobe.alt', 'Colours', [['one', 'One'], ['two', 'Alternate two']]), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...sl('strobe.hue2', 'Second colour', 0, 360, 1, HUE), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.alt']]: 'two' } },
+          { type: 'sub', text: 'Waves', when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...chips('strobe.when', 'Strobes', [['always', 'All the time'], ['wave', 'In waves']]), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...chips('strobe.waveOn', 'A wave starts on', BEATS), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+          { ...sl('strobe.waveLen', 'A wave lasts', 0.1, 8, 0.05, SEC), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+          { ...sl('strobe.waveFade', 'Eases off', 0, 1, 0.01, { zero: true }), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+          { type: 'buttons', buttons: [{ label: 'Wave now', onClick: () => strobeWave() }], when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+        ]},
+        { name: 'Size changes', open: true, rows: [
+          chips('motion.changeOn', 'New size', [['off', 'Never'], ['time', 'On a timer']].concat(BEATS)),
+          { ...sl('motion.every', 'Change every', 1, 30, 0.5, SEC), when: { [KEY['motion.changeOn']]: 'time' } },
+          { ...sl('motion.changeEvery', 'Every', 1, 16, 1, { lfo: false, format: v => (Math.round(v) === 1 ? 'each one' : Math.round(v) + ' of them') }), when: { [KEY['motion.changeOn']]: ['bar', 'beat', 'kick', 'snare', 'hat'] } },
+          { type: 'buttons', buttons: [{ label: 'New size now', onClick: () => sizeChange() }, { label: 'Original size', onClick: () => adoptShape(DEFAULTS.light.width, DEFAULTS.light.height) }] },
+          { type: 'sub', text: 'How it changes' },
+          chips('motion.mode', 'Size changes', [['cut', 'Cut'], ['glide', 'Glide'], ['random', 'Mixed']]),
+          sl('motion.duration', 'Glide time', 0.05, 4, 0.05, SEC),
+          chips('motion.ease', 'Glide style', [['smooth', 'Smooth'], ['snap', 'Snap'], ['spring', 'Spring'], ['linear', 'Linear'], ['steps', 'Steps']]),
+        ]},
+        { name: 'Glitches', rows: [
           onOff('glitch.enabled', 'Glitching'),
           sl('glitch.rate', 'How often', 0.1, 4, 0.05),
-          sl('glitch.tear', 'Signal tear', 0, 3, 0.05, { zero: true }),
           sl('glitch.hum', 'Hum', 0, 4, 0.05, { zero: true }),
-          sl('glitch.keepShape', 'Chance a new shape sticks', 0, 1, 0.01),
-        ]},
-        { name: 'Glitch mix', rows: [
+          { type: 'sub', text: 'Mix' },
           sl('glitch.wFlicker', 'Flicker', 0, 1, 0.01, { zero: true }),
           sl('glitch.wBlackout', 'Blackout', 0, 1, 0.01, { zero: true }),
           sl('glitch.wJump', 'Shape jump', 0, 1, 0.01, { zero: true }),
           sl('glitch.wStutter', 'Stutter', 0, 1, 0.01, { zero: true }),
-          sl('glitch.wScan', 'Scanline', 0, 1, 0.01, { zero: true }),
-          sl('glitch.wBrown', 'Brownout', 0, 1, 0.01, { zero: true }),
-          { type: 'sub', text: 'Trigger one now' },
-          { type: 'buttons', buttons: [{ label: 'Flicker', onClick: () => force('flicker') }, { label: 'Blackout', onClick: () => force('blackout') }, { label: 'Shape jump', onClick: () => force('jump') }] },
-          { type: 'buttons', buttons: [{ label: 'Stutter', onClick: () => force('stutter') }, { label: 'Scanline', onClick: () => force('scan') }, { label: 'Brownout', onClick: () => force('brown') }] },
-          { type: 'buttons', buttons: [{ label: 'Restore original shape', onClick: () => adoptShape(DEFAULTS.light.width, DEFAULTS.light.height) }] },
-        ]},
-        { name: 'Size transitions', rows: [
-          chips('motion.mode', 'Size changes', [['cut', 'Cut'], ['glide', 'Glide'], ['random', 'Mixed']]),
-          sl('motion.duration', 'Glide time', 0.05, 4, 0.05, SEC),
-          chips('motion.ease', 'Glide style', [['smooth', 'Smooth'], ['snap', 'Snap'], ['spring', 'Spring'], ['linear', 'Linear'], ['steps', 'Steps']]),
-          onOff('motion.glitchToo', 'Glide glitch shape jumps'),
-          onOff('motion.auto', 'Change shape on its own'),
-          sl('motion.every', 'Change every', 1, 30, 0.5, SEC),
+          sl('glitch.keepShape', 'Chance a new shape sticks', 0, 1, 0.01),
+          onOff('motion.glitchToo', 'Shape jumps glide'),
+          { type: 'buttons', buttons: [{ label: 'Flicker', onClick: () => force('flicker') }, { label: 'Blackout', onClick: () => force('blackout') }] },
+          { type: 'buttons', buttons: [{ label: 'Shape jump', onClick: () => force('jump') }, { label: 'Stutter', onClick: () => force('stutter') }] },
         ]},
         { name: 'Colour changes', rows: [
           chips('color.animate', 'Colour changes', [['off', 'Off'], ['cycle', 'Cycle'], ['random', 'Random']]),
@@ -2166,7 +2217,9 @@
           sl('scan.hue', 'Hue', 0, 360, 1, HUE),
           sl('scan.sat', 'Saturation', 0, 1, 0.01, { zero: true }),
         ]},
-        { name: 'Lasers', rows: [
+      ]},
+      { id: 'lasers', name: 'Lasers', groups: [
+        { name: 'Lasers', open: true, rows: [
           { type: 'buttons', buttons: [{ label: 'Light curtain preset', onClick: () => applyLaserPreset() }, { label: 'Shuffle beams', onClick: () => setVal('laser.seed', Math.floor(Math.random() * 1000)) }] },
           onOff('laser.enabled', 'Vertical lasers'),
           { ...sl('laser.count', 'Number of beams', 1, 48, 1), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
@@ -2248,23 +2301,8 @@
           sl('overlay.contourScanStrength', 'Brightness in the trail', 0, 4, 0.05),
         ]},
       ]},
-      { id: 'image', name: 'Image', groups: [
-        { name: 'Atmosphere', open: true, rows: [
-          sl('air.fog', 'Fog density', 0, 0.01, 0.0001, { format: v => v.toFixed(4) }),
-          sl('air.scatter', 'Light in the fog', 0, 4, 0.05, { zero: true }),
-          sl('air.haze', 'Mist by the light', 0, 1, 0.01, { zero: true }),
-          sl('air.sky', 'Sky brightness', 0, 6, 0.05, { zero: true }),
-        ]},
-        { name: 'Haze', open: true, rows: [
-          sl('air.vol', 'Haze', 0, 2, 0.01, { zero: true }),
-          sl('air.volHeight', 'Height', 5, 150, 1),
-          sl('air.shafts', 'Light shafts', 0, 1, 0.01, { zero: true }),
-          sl('air.forward', 'Glow toward the light', 0, 0.85, 0.01),
-          sl('air.patchy', 'Patchiness', 0, 1, 0.01, { zero: true }),
-          sl('air.volDrift', 'Drift', 0, 5, 0.05, { zero: true }),
-          chips('air.volQuality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]),
-        ]},
-        { name: 'Camera', rows: [
+      { id: 'view', name: 'Camera', groups: [
+        { name: 'Camera', open: true, rows: [
           chips('camera.mode', 'Camera', [['still', 'Still'], ['orbit', 'Orbit'], ['travel', 'Travel']]),
           { ...sl('camera.travelSpeed', 'Travel speed', -60, 150, 1), when: { [KEY['camera.mode']]: 'travel' } },
           { ...chips('camera.surge', 'Speed swells with', [['off', 'Nothing'], ['bass', 'Bass'], ['level', 'Loudness'], ['beat', 'Beat']]), when: { [KEY['camera.mode']]: 'travel' } },
@@ -2283,16 +2321,35 @@
           sl('camera.height', 'Height', 8, 80, 0.5),
           sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
         ]},
-        { name: 'Tone', rows: [
-          sl('image.exposure', 'Exposure', 0.3, 4, 0.01),
-          sl('image.contrast', 'Contrast', 0.6, 2.2, 0.01),
-          sl('image.vignette', 'Vignette', 0, 1, 0.01, { zero: true }),
-        ]},
         { name: 'Depth of field', rows: [
           sl('image.dof', 'Depth of field', 0, 2, 0.01, { zero: true }),
           chips('image.focusOn', 'Focus on', [['light', 'The light'], ['dist', 'A distance']]),
           sl('image.focus', 'Focus distance', 10, 800, 1),
           sl('image.bokeh', 'Bright discs', 0, 3, 0.05, { zero: true }),
+        ]},
+      ]},
+      { id: 'air', name: 'Air', groups: [
+        { name: 'Atmosphere', open: true, rows: [
+          sl('air.fog', 'Fog density', 0, 0.01, 0.0001, { format: v => v.toFixed(4) }),
+          sl('air.scatter', 'Light in the fog', 0, 4, 0.05, { zero: true }),
+          sl('air.haze', 'Mist by the light', 0, 1, 0.01, { zero: true }),
+          sl('air.sky', 'Sky brightness', 0, 6, 0.05, { zero: true }),
+        ]},
+        { name: 'Haze', open: true, rows: [
+          sl('air.vol', 'Haze', 0, 2, 0.01, { zero: true }),
+          sl('air.volHeight', 'Height', 5, 150, 1),
+          sl('air.shafts', 'Light shafts', 0, 1, 0.01, { zero: true }),
+          sl('air.forward', 'Glow toward the light', 0, 0.85, 0.01),
+          sl('air.patchy', 'Patchiness', 0, 1, 0.01, { zero: true }),
+          sl('air.volDrift', 'Drift', 0, 5, 0.05, { zero: true }),
+          chips('air.volQuality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]),
+        ]},
+      ]},
+      { id: 'finish', name: 'Finish', groups: [
+        { name: 'Tone', open: true, rows: [
+          sl('image.exposure', 'Exposure', 0.3, 4, 0.01),
+          sl('image.contrast', 'Contrast', 0.6, 2.2, 0.01),
+          sl('image.vignette', 'Vignette', 0, 1, 0.01, { zero: true }),
         ]},
         { name: 'Bloom and streaks', rows: [
           sl('image.bloom', 'Bloom', 0, 5, 0.05, { zero: true }),
@@ -2309,7 +2366,6 @@
           sl('lens.splitLinger', 'Linger', 0, 0.95, 0.01, { zero: true }),
           chips('lens.splitMode', 'Split direction', [['horizontal', 'Horizontal'], ['radial', 'Outward']]),
           chips('lens.splitTarget', 'Split applies to', [['glow', 'Glow only'], ['all', 'Whole image']]),
-          sl('lens.splitGlitch', 'Extra split during glitches', 0, 40, 0.5, Object.assign({ zero: true }, PX)),
           sl('image.grain', 'Grain', 0, 4, 0.05, { zero: true }),
           sl('image.grainSize', 'Grain size', 1, 5, 0.1, PX),
           onOff('image.grainMoves', 'Moving grain'),
