@@ -205,6 +205,14 @@ fn vnoise(p: vec3f) -> f32 {
 }
 fn fbm(p0: vec3f) -> f32 { var p = p0; var a = 0.5; var s = 0.0; for (var i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + vec3f(17.1, 9.2, 4.7); a *= 0.5; } return s / 0.875; }
 const X = vec3i(1, 0, 0); const Y = vec3i(0, 1, 0); const Z = vec3i(0, 0, 1);
+/* a puff [2026-12-19]: x how far inside its round cloud this place is (1 at the middle), y the same broken up into ragged lumps */
+fn puff(k: i32, p: vec3f) -> vec2f {
+  let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w, 1e-4); let g = exp(-dot(d, d) / (r * r));
+  if (g < 0.002) { return vec2f(0.0); }
+  let seed = f32(k) * 7.3 + e.x * 31.0;
+  let n = fbm(d / r * 0.6 + vec3f(seed, seed * 1.7, -seed));
+  return vec2f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2));
+}
 /* the swirl of the air ---- tA air */
 @compute @workgroup_size(4, 4, 4) fn curl(@builtin(global_invocation_id) gid: vec3u) {
   let i = vec3i(gid);
@@ -233,13 +241,22 @@ const X = vec3i(1, 0, 0); const Y = vec3i(0, 1, 0); const Z = vec3i(0, 0, 1);
       v += (vec3f(fbm(q), fbm(q + vec3f(31.4, 7.7, 13.1)), fbm(q + vec3f(5.3, 41.9, 23.6))) - 0.5) * U.flP.z * smoothstep(0.0, 0.25, crowd) * dt * 2.5;
     }
   }
+  for (var k = 0; k < 6; k++) {                          // puffs: the air inside one is thrown outward, and along the puff's own throw
+    if (U.flE1[k].w <= 0.0) { continue; }
+    let pf = puff(k, p); if (pf.x < 0.002) { continue; }
+    let e = U.flE0[k]; let d = p - e.xyz;
+    let want = d * U.flE1[k].w / 3.0 * pf.y / max(pf.x, 1e-3) + U.flE1[k].xyz;
+    v += (want - v) * exp(-dot(d, d) / (e.w * e.w * 2.25)) * clamp(dt * 20.0, 0.0, 1.0);
+  }
   if (!(dot(v, v) < 1e6)) { v = vec3f(0.0); }
   textureStore(outT, i, vec4f(clamp(v, vec3f(-6.0), vec3f(6.0)), 1.0));
 }
 /* how much the air is piling up ---- tA air */
 @compute @workgroup_size(4, 4, 4) fn div(@builtin(global_invocation_id) gid: vec3u) {
-  let i = vec3i(gid);
-  textureStore(outT, i, vec4f(0.5 * (LA(i + X).x - LA(i - X).x + LA(i + Y).y - LA(i - Y).y + LA(i + Z).z - LA(i - Z).z), 0.0, 0.0, 1.0));
+  let i = vec3i(gid); let p = (vec3f(gid) + 0.5) / ${FN}.0;
+  var dv = 0.5 * (LA(i + X).x - LA(i - X).x + LA(i + Y).y - LA(i - Y).y + LA(i + Z).z - LA(i - Z).z);
+  for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { dv -= U.flE1[k].w * puff(k, p).y / ${FN}.0; } }   // a puff's blast: the air there swells
+  textureStore(outT, i, vec4f(dv, 0.0, 0.0, 1.0));
 }
 /* pressure, one relaxation step ---- tA pressure, tB the piling up */
 @compute @workgroup_size(4, 4, 4) fn jacobi(@builtin(global_invocation_id) gid: vec3u) {

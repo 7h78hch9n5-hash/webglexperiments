@@ -1244,7 +1244,12 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       /* the simulated air [2026-12-19] lives in the same box; its step is this frame's, held down so a slow frame cannot throw it */
       out.fluid = P.flair > 0.001 ? { iters: Math.max(2, Math.round(P.flsolve / 2) * 2) } : null;
       U.v4('flBox', ext, Math.min(Math.max(rawDt, 0), 1 / 20), S.shown.sim, P.flstir); U.v4('flP', P.flcurl, P.flrest, P.flturb, P.flturbscale);
-      U.v4('flQ', FN * FN * FN * 0.025 / n, P.flturbspeed, 0, 0);
+      U.v4('flQ', FN * FN * FN * 0.025 / n, P.flturbspeed, P.flprag, 0);
+      { const PU = globalThis.__IIpuffs || [];           // the puffs alive now (app.js keeps them), from scene space into the box
+        for (let k = 0; k < 6; k++) { const q = out.fluid ? PU[k] : null;
+          if (!q) { U.a4('flE0', k, 0, 0, 0, 0); U.a4('flE1', k, 0, 0, 0, 0); continue; }
+          U.a4('flE0', k, q.p[0] / ext * 0.5 + 0.5, q.p[1] / ext * 0.5 + 0.5, q.p[2] / ext * 0.5 + 0.5, q.r / (2 * ext));
+          U.a4('flE1', k, q.v[0] / (2 * ext), q.v[1] / (2 * ext), q.v[2] / (2 * ext), q.blast * Math.max(0, 1 - q.t / q.len)); } }
       U.v4('lgP', P.lgbounce * 1.6, occ / n * 2.0, on && P.shadow < 0.001 && P.lgshadow > 0.001 ? 1 : 0, stride);
       U.v4('lScat', P.scatg, P.scatter, P.keysoft, 0);
       U.v4('skyTop', ...hexRGB(P.skyCol).map((v) => v * 0.6), P.skyamt); U.v3('skyBot', hexRGB(P.groundCol).map((v) => v * 0.6));

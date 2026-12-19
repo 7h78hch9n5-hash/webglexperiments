@@ -406,7 +406,9 @@ const UNI = defineBlock([
   ['sol6', 'vec4'],          // xyz solid colour (ceramic, velvet, glass), w -
   ['flBox', 'vec4'],         // SIMULATED AIR [2026-12-19]: x the box's half extent (scene space), y this frame's step, z time, w how hard moving particles drag the air
   ['flP', 'vec4'],           // x curl (swirls kept alive), y how fast it comes to rest, z turbulence, w turbulence detail
-  ['flQ', 'vec4'],           // x particle count -> crowding (about 1 inside the mass), y turbulence drift, z -, w -
+  ['flQ', 'vec4'],           // x particle count -> crowding (about 1 inside the mass), y turbulence drift, z how ragged a puff is, w -
+  ['flE0', 'vec4', 6],       // PUFFS in the air [2026-12-19], six at once: xyz centre (in the box, 0..1), w radius (box widths)
+  ['flE1', 'vec4', 6],       // xyz the throw (box widths a second), w the blast right now (0 = no puff in this slot)
   ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it)
 ]);
 

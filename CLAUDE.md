@@ -839,6 +839,15 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   shifted every seeded draw after it. Fixed in kit/render.js: when the panel is made in a render / drive run, the seeded Math.random
   is set to a fixed place (418 draws in = where Emitters' panel left it when the stills were approved), so panel changes on any page
   no longer move seeded motion. Sandbox: the first draws after load are the old build's again.
+  Mac re-check after that fix (7b0edf5): 30 approved checks at 0.00, "Simulated air" new (not approved until the owner says).
+  Stage B built 2026-12-19: puffs. app.js PUFFS (six at most; puffNow(strength), puffStep on the sim's time; `globalThis.__IIpuffs`):
+  a spot within Where they land x Emitter 1's size, a size, a random throw, a blast fading over Lasts. field.js writes them into
+  uniforms flE0 / flE1 (box space; shared, in GLOBALS), flQ.z = Ragged; WGSL_FLUID `puff(k, p)`: in `vel` the air inside is set
+  outward and along the throw, in `div` the blast makes it swell (Particles 3D's two terms). Controls: Forces › Simulated air › Puffs
+  (flprate, flpblast, flpsize, flpspread, flpthrow, flprag, flplen, button Puff); random numbers are drawn only when a puff fires.
+  The page now passes `reactions` to the kit (it had none, so Triggers could not fire anything here): Puff of air, Burst, Kick,
+  Shockwave, Ripple, Pulse, Strike, Emit a burst. NOT brought: puffs giving birth to particles (Particles 3D's newborns); here a puff
+  only moves the air. Safety-net case "Puffs" (Storm + air + 3 puffs a second). Sandbox: loads without errors, off and on.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

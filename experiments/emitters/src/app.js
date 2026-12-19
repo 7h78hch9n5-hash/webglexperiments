@@ -195,6 +195,20 @@
       if (el.textContent !== t) el.textContent = t; });
   }
   const FE = [null];                                // the emitters' engines (filled once the first one exists)
+  /* puffs in the simulated air [2026-12-19]: at most six alive, each a spot, a size, a throw and a blast that fades over its time */
+  const PUFFS = []; let puffAcc = 0; globalThis.__IIpuffs = PUFFS;
+  function puffNow(strength) {
+    const V = panel.values; if (!(+V.flair > 0.001)) return;
+    const R = +V.size || 1, rnd = () => Math.random() * 2 - 1, ball = () => { for (;;) { const a = [rnd(), rnd(), rnd()], l = Math.hypot(a[0], a[1], a[2]); if (l <= 1 && l > 1e-3) return a; } };
+    const at = ball().map((x) => x * R * V.flpspread), d = ball(), dl = Math.hypot(d[0], d[1], d[2]);
+    if (PUFFS.length >= 6) PUFFS.shift();
+    PUFFS.push({ p: at, r: R * V.flpsize, v: d.map((x) => x / dl * R * V.flpthrow), blast: V.flpblast * (strength == null ? 1 : Math.max(0.1, +strength)), t: 0, len: Math.max(0.03, +V.flplen) });
+  }
+  function puffStep(dt) {
+    for (let i = PUFFS.length - 1; i >= 0; i--) { PUFFS[i].t += dt; if (PUFFS[i].t >= PUFFS[i].len) PUFFS.splice(i, 1); }
+    const V = panel.values;
+    if (+V.flair > 0.001 && +V.flprate > 0.001) { puffAcc += dt * V.flprate; while (puffAcc >= 1) { puffAcc -= 1; puffNow(1); } } else puffAcc = 0;
+  }
   const act = (id) => () => { FE.forEach((F, e) => { if (F && F.actions[id]) F.actions[id](deriveE(panel.values, e), engine); }); };
   let paused = false, panel = null;
   /* Nudge: the look and motion of what is on screen shifted a little, at random */
@@ -570,7 +584,16 @@
         sl('flcurl', 'Curl', 0, 40, 0.1, 9, f2, 'Keeps small swirls in the air alive instead of letting them smear away.'),
         sl('flrest', 'Comes to rest', 0, 4, 0.01, 1.1, f2, 'How quickly the air stops moving once nothing pushes it.'),
         sl('flturb', 'Turbulence', 0, 4, 0.01, 0, offOr(f2), 'A slow shifting wind that stirs the air wherever there are particles.'), sl('flturbscale', 'Turbulence detail', 0.5, 14, 0.05, 6, f2), sl('flturbspeed', 'Turbulence drift', 0, 2, 0.01, 0.5, f2),
-        sl('flsolve', 'Pressure solve', 4, 60, 2, 20, (v) => String(Math.round(v)), 'More steps make a push spread further and rounder. Costs speed.', { lfo: false })] },
+        sl('flsolve', 'Pressure solve', 4, 60, 2, 20, (v) => String(Math.round(v)), 'More steps make a push spread further and rounder. Costs speed.', { lfo: false }),
+        sub('Puffs'),
+        sl('flprate', 'Puffs a second', 0, 8, 0.05, 0, offOr(f2), 'Bursts of air that blast outward from a spot and throw the particles round them. Here: how many come by themselves. A puff can also be fired by hand (the button below) or by sound and the beat (Triggers: Puff of air).'),
+        sl('flpblast', 'Blast', 0, 4, 0.01, 1.4, f2, 'How hard a puff pushes the air outward.'),
+        sl('flpsize', 'Puff size', 0.05, 1.5, 0.01, 0.35, times, 'How wide a puff is, against the first emitter\u2019s size.'),
+        sl('flpspread', 'Where they land', 0, 1.5, 0.01, 0.6, times, '0: always the middle of the scene. Higher: anywhere within that share of the first emitter\u2019s size.'),
+        sl('flpthrow', 'Throw', 0, 3, 0.01, 0, offOr(f2), 'Each puff also throws its air one way (a random one), like a gust.'),
+        sl('flprag', 'Ragged', 0, 1, 0.01, 0.5, pct, 'Breaks the round blast into uneven lumps.'),
+        sl('flplen', 'Lasts', 0.05, 2, 0.01, 0.3, (v) => v.toFixed(2) + ' s', 'How long a puff keeps pushing.'),
+        { type: 'buttons', buttons: [{ label: 'Puff', onClick: () => puffNow(1) }] }] },
       { name: 'Forces', rows: [
         { type: 'note', text: 'Every force that moves the particles lives here: four forces, each one or more invisible points that move through the shape and shove, carve, swing, drag, gather, flatten, bead, cut, warp, lure, scare off or paint what they pass, spin a vortex or blow a jet. Pinned particles spring back after a force passes (Drivers → Home spring); free ones keep what was done to them.' },
         ch('fnshow', 'Show forces', 'off', [['off', 'Hidden'], ['on', 'Show']], 'Rings showing where each force is and how far it reaches, for setting things up.'),
@@ -1229,6 +1252,9 @@
       { label: 'Burst', run: act('burst'), key: 'B' }, { label: 'Kick', run: act('kick'), key: 'K' }, { label: 'Shockwave', run: act('shockwave'), key: 'W' },
       { label: 'New flow', run: () => Field.reseed() }, { label: 'Reset', run: (p) => p.reset() }],
     isPaused: () => paused,
+    /* [2026-12-19] what the kit's Triggers (beat, bar, sound hits) can fire here: the page's own events, and a puff of air */
+    reactions: [['puff', 'Puff of air', (a, s) => puffNow(s)], ['burst', 'Burst', () => act('burst')()], ['kick', 'Kick', () => act('kick')()], ['shockwave', 'Shockwave', () => act('shockwave')()],
+      ['ripple', 'Ripple', () => act('ripple')()], ['pulse', 'Pulse', () => act('pulse')()], ['strike', 'Strike', () => act('strike')()], ['emit', 'Emit a burst', () => act('emit')()]],
     grid: true,                       // the kit adds the Grid repeater (its own tab, and Grid on the bar)
     chain: true,                      // the kit adds the effect chain (Layers, Rhythm, Datamosh, Grid, the glitch tabs)
   });
@@ -1436,7 +1462,7 @@
       [K('warpsize warpspeed'), off('warp', 'Warp')], [K('brfreq brspeed'), off('breath', 'Swell')], [K('hollowsoft'), off('hollow', 'Hollow core')],
       [K('mbcount'), (s) => (s.sh === 4 ? null : 'Only the Blobs shape uses this.')], [K('vrspin'), (s) => (s.sh === 7 ? null : 'Only the Smoke ring shape uses this.')], [K('dthick'), (s) => (s.sh === 3 ? null : 'Only the Donut shape uses this.')],
       [K('shspeed'), (s) => (s.sh === 4 || s.sh === 7 ? null : 'Only the living shapes, Blobs and Smoke ring, move by themselves.')],
-      [K('flstir flcurl flrest flturb flturbscale flturbspeed flsolve'), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
+      [K('flblast flpsize flpspread flpthrow flprag flplen'.replace('flblast', 'flpblast')), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off: raise it first.')], [K('flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 ? null : 'Simulated air is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
       [K('winddir windpeel windtail windgust'), () => (+panel.values.wind > 0.001 ? ([1, 2, 3].some((q) => q <= NE && eOn(panel.values, q) && panel.values[ek(q, 'efwind')] !== 'off') ? null : 'No emitter feels the wind (Emitter → Feels → Wind).') : 'Wind is off: raise Wind first.')],
        [K('vflare vlift'), off('vheight', 'Height')], 
       
@@ -1726,7 +1752,7 @@
     const r = []; let at = 0; for (let k = 0; k < 6; k++) { const c = k < 5 ? Math.floor(n / 6) : n - at; r.push([k, at, c]); at += c; } return r;
   };                                  // each emitter's particles and kernels
   const ghostEngine = Object.create(engine); ghostEngine.sprites = { data: new Float32Array((engine.SPR_MAX || 64) * 12), n: 0, nBack: 0 };   // (the others draw no light sprites: those are Emitter 1's)
-  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
+  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'flE0', 'flE1', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
     'sPtr', 'sPtrV', 'sPtrN', 'sVort', 'sVortN', 'sVortD', 'sVortP', 'sLook', 'sFL', 'sFLC', 'sFLO', 'sFLP',
     'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'vFast', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
     'sObs', 'sObsP', 'bBolt', 'bBound', 'bBolt2', 'bBound2', 'bEmit', 'bCol', 'bPull', 'bMisc', 'sRay', 'sRayD'];   // what every emitter shares: worked out by Emitter 1
@@ -1793,6 +1819,7 @@
     /* THE EMITTERS. Emitter 1 runs first and also works out everything shared (camera, lights, forces, the finish); the
        others run after it, keep its shared values and add their own, each into its own particles. */
     if (!paused) eClock += Math.min(rawDt, 0.25) * P.mspeed;
+    if (!paused) puffStep(Math.min(rawDt, 0.25) * P.mspeed);
     globalThis.__IIglow = glowAny; glowAny = false;      // (any glowing solid last frame keeps the light grid on)
     globalThis.__IIsolids = solAny; solAny = false;      // (and any solid at all draws the solids' depth map)
     const EM = [], OFFS = []; let sceneR = 0, sceneN = 0;
