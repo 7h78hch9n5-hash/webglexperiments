@@ -703,6 +703,307 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   notes such a page (its on-screen text matches EXPECTED) instead of failing it. threshold-orbit was merged and published the same day.
 - **Deploys since 2026-12-15:** pages.yml no longer queues publishes behind the slow site check (deploy: concurrency group `pages`;
   check: its own group `pages-check`, a newer one cancels an older). A publish takes about a minute; the check runs on its own after.
+- **Silk motion, 2026-12-16** (owner's reference: a black-and-white particle film with real motion blur; measured from its frames:
+  median speed 0.32 picture-widths/s, the currents at one spot unrelated after ~0.3 s, surges every ~0.5 s, streaks 2-4.5% of the width
+  growing with speed). Motion › Flow: Flow change (`fchange`, default 1: multiplies how fast flowT runs, so the currents themselves move on;
+  before, the pattern took tens of seconds to change) and Flow speed now goes to 8. Look › Motion smear: Longest streak (`streakmax` px,
+  default 26 = the old fixed cap; uniform vPop2.z). Preset "Silk" (after Sphere · Flowing): those plus low Momentum, less Turbulence,
+  Rolling and Depth shear, and its gusts are the kit's own S&H LFO on Flow speed (preset `lfos`), not a control of the page's.
+  Owner's rule the same day: everything ends up in main together, so no page-level copy of anything the kit can do.
+  Panel and shaders checked in the sandbox (no errors); the look and the feel NOT seen on a GPU, values are first guesses to tune on the Mac.
+  Second pass the same day (owner: "particles seem to react to a force that drags them", and the shadow "truly reacting to the shape"):
+  preset only. The drag = Force A as a Wake (ball, Size 1.4, Strength 2) that Darts at random (Speed 1.5: a dart every 0.2-0.9 s, Move time
+  0.3 s), with Weight 0.6 + Size mix so particles lag by size, Momentum 0.25, Cling 0.35. Shadows: Form shading 0.15 (at 1 every particle is
+  darkened by the facing of the SPHERE it started on, whatever the mass has become), Shadow 1, Shadow quality High, so the opacity map (the
+  mass's real self-shadow) does the modelling. If that is still not enough, the next step is a shading normal from the mass's own density
+  (the light grid's crowding), an engine change. The shadow map only reaches 1.78 x the shape's size: what is dragged further is unshadowed.
+  Third pass 2026-12-17 (owner: untouched particles "come at a rest versus being pulled home", and the shadow "still seems fake"):
+  Silk is now Mode Pinned with Pull home 0.12, Bounce 0.1, Max distance 1.5: a knocked particle glides to a stop (damping ~1.6/s) and only
+  drifts home over ten seconds or more (a flowing particle is always sprung back to the surface and carried by the flow). So Silk no longer
+  uses Flow change or the speed LFO; those controls stay. Engine: Light › Form from the mass (`formmass`, default 0, uniform vPop2.w, shade
+  under F.lgrid): the shading normal turns toward minus the gradient of the light grid's crowding (6 taps, 1.5 cells apart), weighted by
+  how steep it is against the crowding there; Silk has it at 1 with Form shading 0.9, Occlusion 1.2, Bounce 0.5. Needs the light grid on
+  (Occlusion, Bounce or Cloud shadows above 0). The grid is 48 cells over 3.1 x the shape's size, so it models folds down to about a 15th of
+  the shape, not single strands. The shade shader compiles in the sandbox (checked that a deliberate error there is caught); look not seen.
+- **Light and shadow rebuild, 2026-12-17** (owner: "rethink the lighting/shadow engine… like realistic renders in Houdini"). Step 1-2 done:
+  Light › Depth (`rdepth` blend | true) and Samples a frame (`rsamp` 1..32). True = `truePipe` (WGSL_DRAW `vsT`/`fsT`): each particle a solid
+  dot that writes depth; the frame is the average of SN draws of the scene pass (T.scene added into T.acc by `accPipe` with a blend constant,
+  then copied back, so everything after is unchanged). Per sample (group 1 uniform SMP: sample, count, frame seed; smpBGs): a moment of the
+  streak (so streaks are real motion blur, the shade kernel's energy factor undone), a sub-pixel offset, and a stratified threshold against
+  alpha (a 50% particle is in half the samples). Additive layers, links and sprites keep the old pipelines inside each sample.
+  The shadow map of a Pinned emitter now reaches its Max distance. Silk uses it: True, 4 samples, Form shading 0 and Form from the mass 0
+  (the form comes only from the mass's own shadow, as tiny grains render), Soft key 1, Opacity 1, Size 0.8, 2M particles.
+  SEEN on the Mac Studio's GPU (Metal, through the Claude desktop app's browser pane): the mass reads as a solid lit body with cast shadows.
+  2M x 4 samples about 35-60 fps at 1936x1536. Still wrong: close up, lit areas are salt-and-pepper (grains just under the surface are
+  shadowed by their neighbours, each by a different amount), highlights clip, 8 shadow layers. Next: a bias / filtered depth for the
+  surface, more shadow layers fitted to the mass (GPU bounds), light inside the mass, film response.
+  Later the same day: the salt-and-pepper was mostly NOT shadow noise but (a) 4-level see-through at 4 samples and (b) real gaps between
+  grains. So True depth at 1 sample (the default now) is a different, grain-free path: everything drawn as before, then `skinPipe`
+  (vsP/fsP: depth only, pushed back by Light › Front skin `rskin` x size, via SMP.w = skin / near 0.05; z + (1-z)^2 k) marks the front,
+  then the over-blended particles are drawn again and only those in that skin land. Streaks stay the drawn capsules. Samples > 1 keeps
+  the averaged solid-dot path (final renders). Light › Shadow starts (`shgap`, in depth layers, uniform shZ.z): the shadow lookup is
+  taken that much nearer the light, so grains just under the surface are not darkened by their neighbours. Silk: 1 sample, shgap 0.7,
+  Size 1. Seen on the Studio: a smooth solid body, soft cast shadow, streaked spray; 2M at about 36 fps (1936x1536; not profiled).
+  A preset's count is capped one step over the device default, so Silk loads with 1M there; 2M was set by hand for the stills.
+  Evening (owner: "lets keep going"): Light › Light reaches in (`shthru` 0..1: the opacity map's darkness x 0.04^v, uniform sLook.z):
+  the key fades over a depth instead of stopping at the first layer, so thick parts darken gradually and thin sheets glow through.
+  Silk: shthru 0.35, Curve Filmic (whites roll off; it existed), Form shading 0.6 with Form from the mass 1 and Wrap 0.6 (with form
+  shading 0 the lit side was one flat white), and `__over: 2` in its `after` entry lets it load 2M on a desktop (cap was default + 1).
+  Seen on the Studio. Not done: shadow map fitted to the mass by a GPU bounds read, 16 depth layers (no banding seen so far).
+  Night (owner: floating lights look different, is the haze affected?): the haze code and its inputs are the same as v1 and main (it never
+  reads the shadow map); main and the branch side by side on the Studio look alike at default settings. What differed: True depth at 1 sample
+  drew the skin's particles a second time, so a floating light behind the surface was covered twice (dull, no core). Now each particle is
+  drawn once: skin depth first, then what is behind it (`drawPipe.behind`, depth 'greater'), then what is in it; additive layers go first.
+  With solids in the scene (their depth is in the buffer) the old double draw stays. The wider shadow area of a Pinned emitter now applies
+  only with True depth, so old Pinned looks keep their shadow sharpness. Seen on the Studio (same frame three ways). Also seen there, on
+  main too, NOT fixed: in a window 820-1270 px wide with the panel open the picture is under 820 wide, the page takes it for a phone and
+  frames the shape at the top.
+  2026-12-17 morning (owner: lighting still flat, and the grabbing and turning "almost like a cloth" not there): two causes found on the
+  Studio. (1) Silk's light was soft all round (Rim at its default 1, Wrap 0.6, Source size 1, Bounce 0.5): now one hard side light (light 90,
+  elev 12, wrap 0.1, keysoft 0.3, rim 0, ambient 0, bounce 0, shthru 0.1, Form shading 1, long streaks 1.5 / 160 px). (2) New force kind
+  Grab (NULL_KIND 24, Forces A-D only): what is inside relaxes toward the force's own velocity (fnH) plus a rigid turn round its axis
+  (Spin speed x 2.5 rad/s), so a region moves as one body and the sheet folds at its edge. Silk: Grab wandering with a tumbling axis,
+  home 0.2 with Variation 0, no weight / size mix (per-particle differences shred the sheet into a loose cloud within 20 s). Stills on the
+  Studio look like folded cloth and swirled veils; the motion itself NOT seen. Also added (untuned, old soft light): preset Silk · Cloud.
+  How to see a change without publishing: in the pane, open `…/experiments/emitters/thumb.jpg` on the preview site (same origin, no CSP),
+  fetch the deployed index.html, splice the changed lines in (scripts in /tmp are gone; diff by line), put it in an iframe from a Blob with
+  a <base href>, drive `Confluence.render.panel` in the iframe; screenshots of a moving WebGPU canvas tear, so copy a frame with
+  canvas.toDataURL inside requestAnimationFrame into an <img> on top and screenshot that. The sandbox loses the WebGPU device after one frame.
+  Motion measured, 2026-12-17 afternoon (owner: "do you have a way to look at the motion more precisely?"). Method: the film's frames and
+  ours as 280 px grey squares at 60 fps through one block-matching flow (scratch, not in the repo); ours recorded on the Studio with
+  `?render=drive&clean` (the pane was hidden, so real time ran at 1 fps): `Confluence.render.drive.step(1000/60)`, and a
+  requestAnimationFrame callback registered just before each step copies `C.render.canvas()` (after the step returns it is black).
+  Reference: speed 1.29 body-sizes/s (median of what moves), moving together 0.56 at 0.17 body-sizes apart, turning 32 deg/s,
+  direction kept 0.32 after 0.2 s, picture changing 17% a frame. Old Silk (home 0.2, one wandering hand): 0.09, 0.21, 3, 0.85, 5%.
+  A faster / stronger / rougher hand changed nothing: with so weak a pull home the sheet is pushed aside and stays, so there is nothing
+  left to grab. Silk now: home 2, bounce 0.5, maxd 3, three Grab hands (copies 3, variety 0.5) that Dart (speed 3, move time 0.2),
+  size 1.8, strength 3, spin 2.5: 0.43, 0.38, 27, 0.46, 6.5% over 9 s. Still a third of the film's speed (Speed is at its max of 3),
+  and our smooth white body shows less of its motion than the film's grain. Short runs (3 s) vary a lot; measure 9 s or more.
+  Preset "Sand", 2026-12-17 evening (owner's second reference: an offline render captioned "23 million particles, something between sand,
+  dust…": a filled ball of grains kneaded into thick lobes, soft top light, grey backdrop, shallow focus, close-up cuts). Existing controls
+  only: Pinned + Where Inside (filled all through, pinspread 0.25), home 3 / maxd 1 (lumps, not spray), two slow darting Grab hands, no
+  streaks, psize 0.9, light 130 / elev 45 / keysoft 0.6, lgao 2, ambient 0.1, bgCol #3c3c3c + vignette 0.6, aberr / cafringe 0 (they
+  coloured the grains), dof 0.25 on the subject, zoom 2. Stills seen on the Studio (drive mode; an <img> overlay of the grabbed frame,
+  then a pane screenshot, works while the pane is hidden). Not done: finer shadow depth steps, camera cuts, grains that push each other
+  (crowding pressure: the real gap to the reference's sliding slabs). Motion not seen.
+  Crowding, 2026-12-18 (owner: "on the right track"): Motion › Home spring › Crowding (`crowd` 0..5, pinned particles only; feature
+  `crowd`, uniform vCrowd). Pinned grains are counted into the sim's 32-cell grid (ACC channel 12, the second kind's slot: crowdSplat, or
+  kindSplat when the two kinds already use it) and pushed down the slope of how much fuller than evenly filled a cell is (crowdAt /
+  crowdPush, gridD x + y, capped). With it on, the grid reaches as far as Max distance (kb2). Sand has it at 3. Stills on the Studio:
+  at 1.5 a compact rock-like lump, at 3 creases, pits and ridges; stable in both. Motion not seen. A changed feature recompiles the sim
+  kernel, which needs real seconds: in drive mode the picture stays black ("sim compiling") until then, and setTimeout there is virtual.
+  Two fields, 2026-12-18 (owner's reading of the Silk film: a turning force that moves, changes axis, speeds up and slows down, with an
+  inner field that turns and an outer one slowly feeding particles into it). Grab now takes Draw in (`fnNdraw`, kernel case 24): outside
+  the hold, out to 2.6 x its size, particles are pulled in (x 2.5) and turned the same way (x 1.5), scaled by Strength; Grab is a `far`
+  kind for that, skipped past its size when Draw in is 0. Silk: Draw in 0.6, Spin 1.8 with the kit's S&H LFO on Spin speed (1.2 Hz,
+  depth 0.2, glide 0.4: 0.6 to 3). Measured on the Studio (9 s, drive mode; apply the preset only after the page's first kernels are
+  built, or it stays "compiling"): speed 0.47, together 0.36, turning 22 (p90 46), direction kept 0.46, busy 0.96. About the same as
+  before within one run's noise; the film rests a third of the time (busy 0.68), ours never does. Motion not seen by eye.
+  Same day, owner: "I dont think it's a grab force… rotation in the particles like a vortex, tornado or swirl". Swirl (case 3) got the
+  same outer Draw in field, shaped as a vortex (toward the axis x 3, turning x 2.5 / distance), and is a `far` kind too. Silk = ONE Swirl
+  (not Grab): size 1, strength 2, spin 1.8 + the LFO, draw 0.2, dart speed 1.5 / move time 0.5 / ease smooth, home 3. Measured (5 s):
+  speed 0.45, turning 17, direction kept 0.28 (film 0.32), busy 0.67 (film 0.68). With draw 0.6, size 1.3, home 2 it was faster (0.94,
+  turning 42) but the whole sphere was wound into a small lump off-centre. Grab keeps its Draw in. Motion not seen by eye.
+  Light on a Cloud, 2026-12-18 (owner's JSON: Sand's light on a Cloud looked flat grey with dark blotches). Cause: on a Cloud formK is
+  only 0.3-0.85 from the veils of the cloud's own noise at the particle's place, and N is flipped toward the eye, so the key gave no
+  form from the front or the back; only shadow and occlusion showed. Now Form from the mass also raises formK toward 1 where the mass
+  gives the facing (wM in shade, any shape). Seen on the Studio with his settings: folds take light and shade. His look was also dim
+  because Key intensity was 0.34 and the camera sat on the far side from the key (orbit -175, light 45, world space).
+  Floating lights' colours (fl1, fl2) moved under Palette (they hid with the group's Force section).
+- **Engine clean-up, 2026-12-18** (owner asked whether the engine is built right, since things slowly break; plan he said yes to, in
+  order): (1) a safety net of preset stills, (2) one lighting model (light and shadow always read the mass as it is, no per-shape
+  special cases), (3) truly separate emitters (no OWN patching of shared uniforms), (4) split the 8,600-line file (simulation, light,
+  drawing, panel). Steps 2-3 change saved looks: show before / after. He also asked for speed along the way.
+  Safety net = `npm run preset-check -- emitters` (scripts/preset-check.js, real GPU, one visible window at a time): each built-in
+  preset on a fresh page in drive mode (`?render=drive&clean&seed=1`, 960x600): waits (from Node) until the page has started,
+  16 frames, the preset, 120 frames, then the canvas copied inside a requestAnimationFrame registered before the last step.
+  Compared (240 px grey: mean difference over 1.5 or more than 2% of pixels over 24 apart = changed) with
+  `experiments/<slug>/checks/<preset>.jpg`; `--approve` (with `--only "A,B"`) saves those; `--stat` prints the page's counters
+  (`__IIstat`: frames, sim steps, clock). Report with approved beside now: check-shots/preset-check/<slug>/report.html.
+  `--software` for WebGL pages in the sandbox. Any page works, not only Emitters.
+  On the Studio (2026-12-18, Playwright 1.65.1, Chromium 159): all 26 Emitters presets repeat EXACTLY (difference 0.00) in two
+  runs after approving; the stills are approved for that GPU and browser, another machine or a browser update may need a new
+  --approve. What it took, each a real trap: (1) Playwright's waitForFunction never re-checks on a driven page (its polling runs
+  on the stepped frames and timers): poll with page.evaluate from Node. (2) While a new shader compiles Emitters runs on with the
+  old one, so the swap came at a real-time moment: `Confluence.render.busy = () => bool` (kit/render.js `settle`, after every
+  stepped frame in drive mode and in MP4 renders) holds the clock; Emitters says busy until its own loop runs and while
+  engine.pending > 0. (3) Three windows at once gave blank stills (hidden windows): one at a time. (4) The script's old "ready?"
+  loop read Emitters' status line, which only refreshes every 500 ms, so a load sometimes ran 31 frames more: gone, every load
+  takes the same steps. (5) Real pointer, key and focus events are blocked in the checked page. The same sequence in the app's
+  browser pane gave the same picture hash on two loads.
+  Speed, measured on the Studio (drive mode, 2048x1536, 2M particles, the Quality note's per-stage GPU times, which do work while the
+  pane is hidden): drawing the particles is the whole cost. Blended 10.7 ms, True depth 27.7 ms (three passes over every particle:
+  skin, behind, in the skin; size 2 costs the same, so it is the number of quads, not pixels). Streaks 1 added 11.6 ms Blended and
+  30 ms True; Streaks 3 with Longest 160: 52 ms Blended. That part is pixels: a streak is a quad up to 320 px long, 2M of them.
+  Done: from 400k particles a long (over 6 px) faint streak is drawn one in two at most, twice as strong (`vThin` x 2, y 0.08: kept
+  share = opacity / 0.08, at least half; `globalThis.__IIthin = [1, 0]` turns it off for a comparison), and the skin pass (vsP) drops
+  particles under 0.05 opacity (fsP could never pass them) and faint streaks. A first try at one in four was faster (Streaks 3
+  Blended 52 to 21.6 ms) but the streaks at the rim turned visibly coarser, so it was halved.
+  Measured after, same page, thinning off / on: True depth Streaks 1: 49.7 / 43.0 ms (57.8 before both changes); Blended Streaks 1:
+  22.5 / 20.3; Blended Streaks 3, Longest 160: 46.8 / 29.4. Two stills two frames apart, off and on, look alike. So a gain of a
+  tenth to a third, not a cure: True depth with streaks still costs 15 ms over True depth without.
+  Not done, candidates: True depth's three passes (one triangle a particle instead of a quad; the behind / in-skin choice made in the
+  vertex shader from a separate skin depth so each pass only bins its own half), streaks at half resolution.
+  Step 2, first part, 2026-12-19 (owner: "lets go"). Speed, measured on the Studio through a test bench in the app's browser pane
+  (below): a particle whose every corner is thrown off the picture costs next to nothing (2M: 1.4 ms), one that is drawn at all costs
+  about 6 ns whatever its size, however few of its pixels pass the depth test, and whether its quad is one triangle or two. So True
+  depth's cost was its three passes over every particle. Now (`half` in the frame): the skin goes first into its own half-size depth
+  picture (T.skin, pipeline skinOnly, fsP0), and the two colour passes (backPipe / frontPipe, vsB / vsF, layout drawPL2 with the skin
+  as group 2) each cull in the vertex shader what is not theirs: `inSkin` asks the nine skin spots round the particle's middle, most
+  of them deciding (one spot alone let dark grains through the skin's pin holes). 2M particles, 2048x1536, old / new in the same
+  page: True depth 31 / 20 ms, with Streaks 1: 47 / 31 (Blended: 13, with Streaks 1: 23). Silk lost a pepper speckle it had (the old
+  per-pixel test split a particle between the passes); Sand shows its dark grains whole instead of dithered. With solids in the scene
+  the old passes stay. `globalThis.__IIskin3 = 1` brings the three full passes back for a comparison.
+  One rule for what a particle faces (shade, "[one light 2026-12-19]", `massK`): its own surface as far as it has one (formK: 1 on a
+  shape, less on a Cloud's veils or round a shape, 0 emitted or in the open field), the rest from the mass round it (the light grid's
+  crowding slope, as Form from the mass, which still raises the mass's share on shapes). So a Cloud, emitted spray and free
+  particles are no longer lit the same from every side where they crowd. Needs the light grid (on by default). Not done in this
+  part: the shadow map fitted to where the mass really is, own-surface confidence falling for a pinned particle dragged off its shape.
+  Owner chose "Keep the new lighting" (card, 2026-12-19); stills for The Light, Cloud · Drifting, Smoke, Storm re-approved (565dd08).
+  Second part, same day: a particle far off its shape is no longer a side of it (shade: formK x 1 - smoothstep(0.25, 0.7, |hgt| / Rs)
+  for surface particles; hgt = GS.a.w = sdf(p), the distance off the surface; the mass takes over through massK). Safety net: only
+  Plane · Flowing (2.7) and Galaxy (3.1) moved over the limit, slightly (Disc, Donut, Pearl under it). Still open: the shadow map
+  fitted to where the mass is (`half` in the frame's uniforms is worked out from settings; a real fit needs the particles' bounds from
+  the GPU, held by `Confluence.render.busy` in drive mode so the stills stay exact, and stepped sizes so the shadow does not shimmer).
+  Shadow fit, 2026-12-19 (owner's card: "Approve and build the shadows"; all stills re-approved first, 119337d). Engine: `reachPipe`
+  every sixth frame counts a quarter of each receiving emitter's particles (layer.G, distance from the emitter's middle) into 64 bins
+  (0.05 to 12.8, 9% steps), read back into `layer.reach` = where 99.5% lie; `engine.reading` > 0 while a reading is on its way, and
+  the page's `Confluence.render.busy` waits for it, so stepped runs stay exact (two safety-net runs byte-identical). update(env):
+  the map's half width = the settings' size as before (shBase), grown in 15% steps to hold reach x 1.12, at most 4 x, back one step
+  a frame once reach is under it / 1.35 (S.shFit). The Pinned + True depth special case (Max distance) is gone. Moved: Sphere · Emit
+  (12: the spray counts, the map is wider, the core's shadow softer and lighter), Terrain 1.8, five under the limit. Seen: stills of
+  Emit before / after and one of a loose Silk sheet; NOT compared on a sheet pulled far out, not seen moving (a step change of the
+  map's size may show as a small jump in shadow softness). Not fitted yet: the light grid (48 cells over 3.1 x the shape) and the
+  sim grids still take their size from settings. `window.__CONF_DEBUG = { noReach: true }` turns the measuring off.
+  Owner's card the same day: "Spray should not widen shadows". The measure now skips Mode Emit's flying particles (class 0 when
+  the sim feature emitM is on; `st.emitM`) and the sparks (index range `S.spark`), passed per reading in `L.reachQ` (drawn[].spray).
+  Sphere · Emit is back to its approved still exactly (0.00); only Terrain moved (1.81, faint), re-approved with the faint ones.
+  Step 3, first part, 2026-12-19 (truly separate emitters). No built-in preset uses Emitters 2-3, so the safety net got cases:
+  `experiments/<slug>/checks/cases.json` [{ name, preset, set }] = settings on top of a preset, two frames after it (stills
+  `case-<name>.jpg`); Emitters has three (two emitters; own wind / streaks / sizes; three emitters in Storm with forces switched off).
+  The OWN patch is gone: sWind, sWindP, motion, tAtmoK, vFastP are simply not in GLOBALS (each emitter's update works them out from
+  its own settings; same numbers as before). Vortices and jets carry which force they are (sVortD.y; vJetP.z, three bits a jet) and
+  the kernels skip one an emitter's Feels switch turns off (eMask.x), like every other force; the frame no longer zeroes slots and
+  `globalThis.__IIvj` is gone. (Before, a switched-off vortex still drew lines in; now it is skipped whole.) Still shared by
+  design: camera, lights, forces, air, as worked out by Emitter 1's update and copied to the others (GSPANS). Not done: Emitters
+  2-3 still compute those shared values and throw them away (leave that for the file split, step 4: update() needs cutting into a
+  scene part and an emitter part). Hiding: a rule in MOOT's R on a shared key now needs every emitter that is on to agree (votes;
+  Emitter 1 no longer decides alone, and does not vote while off if another is on); puts written straight in the loop are as before.
+  Sandbox: no page errors, and the hidden sets were the same as before in the four states tried, so few rules were affected.
+  Mac check after the first part: 26 presets + 3 cases identical (0.00).
+  Step 4, first cut, 2026-12-19 (the file split). `experiments/emitters/index.html` is now 39 lines; the code is seven plain
+  scripts in `experiments/emitters/src/`, loaded in order: base.js (helpers, uniform table), shaders.js (fixed WGSL), engine.js
+  (createEngine), field.js (makeField: one emitter's sim kernel, shade kernel, update; still 3,860 lines in one closure),
+  lines.js, network.js, app.js (panel, presets, MOOT, frame loop). Cut at the old section comments, nothing else moved: classic
+  scripts share one global scope, so it runs exactly as before ('use strict' heads each file). `npm run save` (save.js `whole(dir)`)
+  puts a page's own `src/*.js` back into one self-contained vN.html; thumbnails.js reads the page through `whole` too. A test
+  bench patch now has to fetch and patch the src file it touches. Mac: 29 checks identical after this cut.
+  Second cut the same day: the WGSL builders left makeField (they only read the flags F and globals): `src/sim.js` (shape, relief,
+  columns, crust, buildSim; 1,850 lines) and `src/light.js` (solids, buildShade; 745), loaded before field.js (now 1,270 lines:
+  state, the shape on the CPU, triggers, feature keys, update). Nine scripts. Sandbox: the first ten presets' kernels build to the
+  same total length as before. Mac: 28 identical and Sand blank once (alone it then matched three times; the check now tries a
+  blank still a second time). Left as it is on purpose: update() is not cut into a scene part and an emitter part. Measured on
+  the Mac (normal mode, 1280x800, `CONFLUENCE.PERF`): an emitter's whole update is 0.23-0.36 ms of JavaScript, three emitters add
+  0.24 ms to a 2.6 ms frame, so the shared values Emitters 2-3 work out and drop cost next to nothing. The four clean-up steps are done.
+  Test bench (nothing in the repo): in the pane, on `…/experiments/emitters/thumb.jpg` of the preview site, fetch index.html and
+  kit/confluence.js, replace `window.top.location.search` by `""` and then every `location.search` by `"?render=drive&clean&seed=1"`
+  in the kit, inline it, add a <base href>, apply [find, replace] pairs to the page, load it in a Blob iframe: a patched copy of the
+  page in drive mode without a deploy. Time old against new in ONE page by a runtime switch, alternating: readings taken minutes
+  apart can differ three-fold when the Mac is busy with something else. A first reading after a count change is also off.
+- **Preset "Sand · Iridescent", 2026-12-19:** the owner's own look, pasted as a panel export ("Add this as a preset"): Sand at size 3 with
+  Iridescence 1.5, Force A an Orbit (two darting copies), no depth of field, seen from further back (view in `after`). The name is a
+  placeholder (he gave none). Loads with his values in the sandbox; its still for the safety net is not approved yet.
+- **Air and smoke from Particles 3D, started 2026-12-19** (owner's card: "Bring in air and smoke"). Its kernels are copied out in
+  `/mnt/project-files/migration/particles3d-air-kernels.txt` (curl, velocity, divergence, Jacobi pressure, gradient, smoke carry +
+  MacCormack, light walk, smoke ray march, defaults), so the 3,725-line artifact need not be read again; its JS frame loop (after its
+  line 2625) was not read. Plan told to the owner, in stages, each checked against the approved stills (all off by default, behind
+  feature flags, so kernels and stills stay byte-identical until a look uses it):
+  A. Air: one shared box of air for the scene (3D velocity texture, 64 cells, engine-level like the light grid): curl, carry + forces,
+     pressure solve; it feels the particles through a count grid and Forces A-D / wind; each emitter gets Feels › Air (how closely its
+     particles follow it: Particles 3D's Follow the air). Controls: an Air group (Curl, Turbulence, Comes to rest, Pressure solve, size).
+  B. Puffs: bursts that blast the air outward (and feed Mode Emit births): on their own / on events, through the kit's triggers.
+  C. Smoke: a density volume carried by the air, fed where particles are born (the Particles to Smoke blend per emitter), ray-marched
+     after the solid particles with their depth, lit by the key light's shadow walk and the light grid.
+  D. Its looks as presets (the "Smoke: …" ones need C). Not brought: its own panel, glitch, export, post, camera cuts (later, separately).
+  Stage A built 2026-12-19 (not yet seen on a GPU when written): `FN` = 64 cells over the light grid's box (`lgBox.x`). shaders.js
+  WGSL_FLUID_SPLAT (each stirring emitter's flowing / pinned / inside particles add their scene velocity, in box widths a second, and a
+  count to `FACC`) and WGSL_FLUID (curl, vel, div, jacobi, grad; textures FL.vA (always the current air), vB, curl, div, pA, pB),
+  run once a frame after the light grid (engine frame, `o.fluid = { iters }`, layers flagged `stirs`). The air is moved ONLY by the
+  particles (drag toward their mean velocity, x Particles stir it) plus Turbulence where they are; forces and wind reach it through
+  them. Particles ride it through the page's existing `airAt` (Weight & air: every Mode already reads it, held by Air grip and
+  weight): feature `airsim` adds the fluid sample (sim binding 11 `fluidT`), so with it off the kernels are as before. Uniforms flBox,
+  flP, flQ (shared, in GLOBALS), eFl (per emitter). Panel: Forces › Simulated air (flair, flstir, flcurl, flrest, flturb, flturbscale,
+  flturbspeed, flsolve), Emitter › Feels › Simulated air (efair). Safety-net case "Simulated air" (Storm + air). Sandbox: loads, no errors.
+  Mac check of stage A: the air draws (Storm stirred into soft clumps; Sand torn looser), 2-4 ms a frame at 2M. Seven air-off stills
+  moved (Sand, Silk, Storm...): NOT the engine. The kit draws a random id per panel group (bundle.js makeGroup), so one new group
+  shifted every seeded draw after it. Fixed in kit/render.js: when the panel is made in a render / drive run, the seeded Math.random
+  is set to a fixed place (418 draws in = where Emitters' panel left it when the stills were approved), so panel changes on any page
+  no longer move seeded motion. Sandbox: the first draws after load are the old build's again.
+  Mac re-check after that fix (7b0edf5): 30 approved checks at 0.00, "Simulated air" new (not approved until the owner says).
+  Stage B built 2026-12-19: puffs. app.js PUFFS (six at most; puffNow(strength), puffStep on the sim's time; `globalThis.__IIpuffs`):
+  a spot within Where they land x Emitter 1's size, a size, a random throw, a blast fading over Lasts. field.js writes them into
+  uniforms flE0 / flE1 (box space; shared, in GLOBALS), flQ.z = Ragged; WGSL_FLUID `puff(k, p)`: in `vel` the air inside is set
+  outward and along the throw, in `div` the blast makes it swell (Particles 3D's two terms). Controls: Forces › Simulated air › Puffs
+  (flprate, flpblast, flpsize, flpspread, flpthrow, flprag, flplen, button Puff); random numbers are drawn only when a puff fires.
+  The page now passes `reactions` to the kit (it had none, so Triggers could not fire anything here): Puff of air, Burst, Kick,
+  Shockwave, Ripple, Pulse, Strike, Emit a burst. NOT brought: puffs giving birth to particles (Particles 3D's newborns); here a puff
+  only moves the air. Safety-net case "Puffs" (Storm + air + 3 puffs a second). Sandbox: loads without errors, off and on.
+  Mac check of stage B (088ccdc): 30 approved at 0.00, cases "Simulated air" and "Puffs" new; puffs cost 0.6-0.8 ms; on Sand they
+  swell the ball from inside and blow it into arcs; nothing broken.
+  Stage C built 2026-12-19: smoke. shaders.js WGSL_SMOKE (`adv`: a 96-cell density texture SMK.a/b (r how much, g how fresh) carried
+  by the air + Rises, fading, fed by SMACC (a count of smoke-giving particles, written by the air's splat when eFl.y) and by puffs;
+  `light`: 48 cells, the key light's share through 12 steps of smoke), WGSL_SMOKE_DRAW (48 steps through the box at half size into
+  T.smk, stopping at the front skin's depth T.skin when True depth drew one, else over everything; premultiplied) and WGSL_SMOKE_UP
+  (laid over T.scene before the haze). Smoke runs the air even when Simulated air is 0 (the particles then stir it but do not ride it).
+  Uniforms scM (S.model, world from scene), smP, smQ, smL (shared), eFl.y / .z (this emitter gives smoke / stirs). Controls: Forces ›
+  Smoke (smoke, smpuff, smthick, smfade, smrise, smkey, smshadow, smamb, smg, smcol), Feels › Makes smoke (efsmoke). Left out of
+  Particles 3D's smoke for now: MacCormack sharpening, billow / grain, lifetime, soot / fresh colours, floating lights and the light
+  grid lighting it, the smoke shadowing the particles. Safety-net case "Smoke". Sandbox: loads off and on, and a deliberate mistake in
+  the smoke shader is caught there (the panel never appears).
+  Mac check of stage C (9e5341a): 30 approved at 0.00; smoke draws, no errors, about 1.3 ms; soft, no box edges, in the right place.
+  But every particle smoking wrapped a ball in an even grey veil (Sand lost its highlight; nearly all of it sat in its own shadow).
+  So: Smoke › Only when moving (`smmove`, default 1, eFl.w: a particle gives smoke by its speed, 0.02 to 0.25 box widths a second),
+  the feed halved, the self-shadow's depth a third of what it was. Whether the smoke hides behind the front skin with True depth is
+  NOT confirmed yet (compare Blended against True on the Mac). The "Puffs" case still was not the same file two commits running:
+  check whether the air repeats exactly before approving any air / smoke still.
+  Mac, 789cdeb / 76a9e52: "Simulated air" repeats exactly and its still is approved (owner's card). "Puffs" repeats (127,102 bytes).
+  "Smoke" gave 114,141 bytes in six runs and 114,100 once (the first run after a pull; cause not found, could not be made to happen
+  again). Depth: with True depth the ball's grains stay crisp under the smoke, with Blended it lies over everything, so the cut works;
+  the grey over the front is smoke that really is in front. A hard upright edge in the Smoke still was the box's wall (Storm's
+  particles reach past it and fed smoke right up to it): the feed and the drawn smoke now fade to nothing over the last tenth of the
+  box. Smoke costs nothing measurable at 2M; Silk is slow by itself (80 ms a stepped frame at 2M), not from the air.
+  (That edge was NOT the wall: it is the flat side of Storm's own speck field, which the smoke rising off it keeps. It turns with
+  the camera and mostly goes with Rises 0. The wall fade stays, harmless.)
+  Puffs / Smoke stills had two outcomes run to run: the kit's stepped clock started at the real load time, so sums of 1/60 s steps
+  rounded differently and a 0.3 s puff lived 18 or 19 frames (app.js puffStep). kit/render.js: the virtual clock starts at 1000 when
+  rendering or driven, and an MP4 render's warm-up ends on a whole ms. Approved stills did not move with a fixed start (Mac, start 0).
+  Stage D started 2026-12-19 (owner: "lets do it"). Particles 3D's 28 looks are all dust or smoke BORN INSIDE PUFFS and carried by
+  the air (notes: `/mnt/project-files/migration/particles3d-presets-notes.txt`: where its panel, defaults and PRESETS sit, its key
+  names). So Mode Emit got: Born in puffs (`fempuff` on, `fempuffrate`; sim feature emitPuff: a dead particle waits unseen with life 0
+  and is born inside a puff that is blowing, sEmitM3.z) and is carried by the simulated air (feature emitAir, eFl.x x 4 /s); Lifetime
+  to 30 s. Mac: builds, 33 checks 0.00, air carries Emit's particles (they stay one billowing mass). base.js `P3D`: the looks kept in
+  Particles 3D's own names over its defaults (DEF: several are GUESSES, its light and colour defaults were not read), turned into
+  this page's settings by one rule (`turn`), six so far: Dust · Ember / Backlit / Ash / Chalk, Smoke · Ember / Ink. Not seen yet.
+  Second try the same day (Mac stills: the old sphere stayed at the start, one puff every 5 s with the first at 5 s, small puffs, light
+  not readable): its real light and colour defaults read from its panel (DEF); light now maps exactly (View space, Direction = Comes from,
+  Height = atan(Faces us)); Light › Height goes down to -89 (below 0 = behind the form); aniso → Backlit glow (scatter x2); speeds in box
+  units x 3.1 (femspeed, flpthrow x 0.5); puffs x1.3 and blast x1.5; zoom x1.3. A Particles 3D look clears the puffs and fires the first
+  on the next step (onPreset: puffAcc 0.999). When Born in puffs switches on (its kernel running), the layer restarts (st.bornPuff) so
+  everything flying waits for a puff. Smoke · Ember showed a faint large circle: not looked into yet.
+- **Cloud and drawing fixes, 2026-12-19 afternoon** (owner's Cloud JSON: a straight line, a black pocket, an arc). Straight line = the Cloud's
+  Deep field: deep grains were spread evenly from 1.2 to 3.8 x Depth, so an empty sheet and two flat planes, seen side-on (Spin) as lines;
+  now bell-shaped 0.5..3.8 (sim.js cloudHome). Also a Cloud no longer wraps at its box (reborn inside). Black pocket = True depth's half-size
+  skin: grains under 1.5 px left holes (skin pass now draws each at least 1.5 px round, vsP0), and grains whose nine skin spots disagree are
+  drawn in both passes and split per pixel by the skin (fsB / fsF, skinBGL visible to fragments). With that the one-pass drawing costs about
+  the same as the old three passes on the Mac (Silk 2M ~57 ms both): its speed gain is gone, correctness first. The arc at upper left goes only
+  with the owner's Force 1 (Grab) off: probably its reach, not looked into. Tried and undone: a lens-shaped cloud, flipping a grain's facing
+  toward the mass (both moved many stills, fixed nothing). Speed glow made ~4x gentler (Storm was burning out to white).
+- **Speed glow, 2026-12-19** (owner: glow on particles past a speed, iridescence the same way, and the glow a real light): Look › Speed
+  glow, per emitter: spdglow (Glow when fast), spdcast (Light it casts), spdiri (Iridescent when fast, needs Iridescence), spdCol. Fast =
+  Colour › Fast means (fastat, now shown for these too). Shade feature `spd`: spdK = smoothstep(0.6, 1.6, speed / fast); a fast one is
+  lit like a glowing second kind (spdE added, own shading x 1 - 0.6g, a little larger), its glow goes into the light grid x spdcast
+  (popCast and glowAny include it), iridescence x mix(1, spdK, spdiri). Uniforms: vFast.rgb = colour (w stays 0), vFastP.yzw. Safety-net
+  case "Speed glow" (Storm). Sandbox: compiles (a deliberate mistake there is caught); not seen on a GPU.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).

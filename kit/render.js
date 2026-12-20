@@ -67,7 +67,8 @@
   var realST = W.setTimeout.bind(W), realCT = W.clearTimeout.bind(W);
   var realRandom = Math.random;
   var virtual = !!RENDER;
-  var vt = realNow();                                   // virtual ms, used when rendering
+  var vt = RENDER ? 1000 : realNow();                   // virtual ms, used when rendering: a fixed start, so every run counts time alike
+                                                        // (from the real load time, sums of steps rounded differently run to run: a 0.3 s puff lived 18 or 19 frames)
   var now = function () { return virtual ? vt : realNow(); };
   var rafQ = [], rafSeq = 0, timers = [], timerSeq = 1e7;
   if (virtual) {
@@ -85,6 +86,10 @@
     W.setInterval = function (fn, ms) { return addTimer(fn, ms, [].slice.call(arguments, 2), true); };
     W.clearTimeout = W.clearInterval = function (id) { timers = timers.filter(function (t) { return t.id !== id; }); };
     var seed = (+params.get('seed') >>> 0) || 1;
+    /* [2026-12-19] the panel draws a random id for every group while it is built, so one more group moved every later
+       draw and a page's seeded motion with it. reseed() (called when the panel is made) starts the page's own draws at a
+       fixed place whatever the panel holds: 418 draws in, where Emitters' panel left it when its check stills were approved. */
+    var seed0 = seed, reseed = function () { seed = (seed0 + Math.imul(418, 0x6D2B79F5)) >>> 0; };
     Math.random = function () {                          // mulberry32: the same take renders the same way twice
       seed = (seed + 0x6D2B79F5) >>> 0; var t = seed;
       t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
@@ -500,6 +505,7 @@
     };
     if (RENDER && !DRIVE) bootRender(panel);
     else if (!CLEAN && tabs) initUI(panel);
+    if (virtual) reseed();
     return panel;
   }
 
@@ -922,6 +928,13 @@
     return pending.length ? Promise.all(pending).catch(function (e) { console.error(e); }) : null;
   }
 
+  // [gallery] a page that builds things in real time (shaders compiling) says so with C.render.busy = () => bool: a stepped clock
+  // waits for it after each frame, so a render or a check never runs on with half-built parts, and comes out the same every time
+  async function settle() {
+    var t0 = realNow();
+    while (C.render.busy && C.render.busy() && realNow() - t0 < 120000) await sleep(40);
+  }
+
   async function runRender(panel) {
     var job = await idb('jobs', 'readonly', function (s) { return s.get(RENDER); });
     if (!job) { done('This render was already made or has expired.', false); return; }
@@ -935,6 +948,7 @@
       if (realNow() - t0 > 30000) throw new Error('the experiment did not start drawing');
       var a = realNow(); await sleep(16); vt += realNow() - a; runTimers();
     }
+    vt = Math.round(vt);                                // (whole ms from here on, for the same reason)
     if (SOUND && SOUND.ready) { show('Reading the sound…', 0); try { await SOUND.ready(); } catch (e) { console.error(e); } }   // a layer that reads the file itself (Spectrogram)
     // 2. the settings the take started from, then the export edits on top
     C.render.take = job.take ? job.take.events : null;  // other layers (glitch.js) replay from it
@@ -965,7 +979,7 @@
     for (var i = 0; i < warmFrames && !cancelled; i++) {
       RT = (i - warmFrames) / fps;
       var gw = gates(); if (gw) await gw;
-      var pw = step(dt); if (pw) await pw;
+      var pw = step(dt); if (pw) await pw; await settle();
       if (lastQueue) await lastQueue.onSubmittedWorkDone();
       if (i % 10 === 0) { show('Warming up · ' + Math.round(i / fps) + ' s of ' + Math.round(warm) + ' s', 0); await sleep(0); }
     }
@@ -1020,7 +1034,7 @@
       var tSec = f / fps; RT = tSec;
       while (ei < events.length && events[ei][0] <= tSec) { replay(panel, events[ei], edits); ei++; }
       var gr = gates(); if (gr) await gr;
-      var pr = step(dt); if (pr) await pr;
+      var pr = step(dt); if (pr) await pr; await settle();
       canvas = canvas && canvas.isConnected ? canvas : findCanvas();
       if (!canvas) throw new Error('no canvas to record');
       if (f % 15 === 0) layers = stackOrder([canvas].concat(findLayers(canvas)));
@@ -1150,8 +1164,9 @@
     drive: DRIVE ? {
       started: function () { return rafQ.length > 0; },
       idle: function (ms) { vt += ms; runTimers(); },             // while the page loads: time passes, no frames
-      step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }); },
+      step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }).then(settle); },
     } : null,                                   // rendering: the video's time in seconds
+    busy: null,                                 // a page sets this: () => true while it is still building something in real time (see settle)
     gate: function (fn) { GATES.push(fn); },             // rendering: fn(t) runs before each frame; a promise it returns is waited for
     soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time
   };
