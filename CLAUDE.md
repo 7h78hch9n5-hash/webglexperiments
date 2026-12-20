@@ -1180,7 +1180,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Scattered is as before apart from Pace. Presets Slow machine, By hand; Paths cuts every 4 bars. Checked as frame sequences in the
   sandbox (a variation change glides, Position drives the rings with Pace 0); the feel not judged.
 
-## Merge of 2026-12-20 (branch `claude/project-thread-bjnuqj`, waiting for the owner's OK to publish)
+## Merge of 2026-12-20 (branch `claude/project-thread-bjnuqj`, published to main the same day with the owner's OK)
 
 - main + `claude/project-thread-xxfn6z` (Threshold, shared FX panel on the seven migrated pages, Tracker's own targets) +
   `claude/project-thread-x3k732` (Emitters: air, puffs, smoke, Particles 3D looks, preset-check stills) + `claude/project-thread-x1s9h0`
