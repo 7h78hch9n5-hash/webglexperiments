@@ -104,15 +104,17 @@ const TABS = [
   ] },
   { id: 'motion', name: 'Motion', groups: [
     { name: 'Movement', open: true, rows: [
-      { k: 'speed', label: 'Speed', min: 0, max: 6, step: .01, value: 1, format: (v) => (v ? f2(v) + '×' : 'still') },
+      { k: 'speed', label: 'Speed', min: 0, max: 6, step: .01, value: 2, format: (v) => (v ? f2(v) + '×' : 'still') },
       { k: 'live', label: 'Restless', min: 0, max: 1, step: .01, value: .6, format: offOr(pct), tip: 'The parts move on their own: bars slide against each other, streaks grow, shrink and waver one by one, a block or frame stretches, rings swell.' },
       { k: 'sway', label: 'Sway', min: 0, max: 1, step: .01, value: .6, format: offOr(pct), tip: 'The shape slides, stretches and leans slowly on its own.' },
       { k: 'breath', label: 'Breathing', min: 0, max: 1, step: .01, value: .4, format: offOr(pct), tip: 'How much the light swells and dims in a slow rhythm.' },
+      { k: 'beat', label: 'Beats', min: 0, max: 1, step: .01, value: .6, format: offOr(pct), tip: 'The light pumps on every beat of the Tempo.' },
+      { k: 'jolt', label: 'Jolts', min: 0, max: 1, step: .01, value: .5, format: offOr(pct), tip: 'On every beat the shape snaps to a slightly different place and size (Leak), or the rings lurch forward (Paths).' },
       { k: 'follow', label: 'Leans to the pointer', min: 0, max: 1, step: .01, value: .2, format: offOr(pct) },
       { k: 'swell', label: 'Pulse size', min: 0, max: 1, step: .01, value: .5, format: pct, tip: 'How big a Pulse is (the bar, key S, or a trigger).' },
     ] },
     { name: 'Cuts', open: true, rows: [
-      { k: 'cutevery', label: 'New variation every', options: [['off', 'Off'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar'], ['8', '2 bars'], ['16', '4 bars']], value: '8', steps: false, tip: 'Cuts to a new variation in time with the Tempo, like an edit.' },
+      { k: 'cutevery', label: 'New variation every', options: [['off', 'Off'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar'], ['8', '2 bars'], ['16', '4 bars']], value: '4', steps: false, tip: 'Cuts to a new variation in time with the Tempo, like an edit.' },
       { k: 'cutshape', label: 'Also a new shape', options: [['off', 'Off'], ['on', 'On']], value: 'off', when: (v) => v.cutevery !== 'off' && v.style === 'leak', tip: 'Each cut also moves on to the next shape.' },
       { k: 'ignite', label: 'Ignites', min: 0, max: 1, step: .01, value: .6, format: offOr(pct), tip: 'Each new variation flares up: it starts small and far too bright, then settles.' },
     ] },
@@ -122,31 +124,31 @@ const TABS = [
 /* What each style asks of the shared Post layers: which are switched on, and their settings. A preset's `fx` is laid over its style's. */
 const STYLE_FX = {
   leak: { on: ['lsmear', 'lprism', 'lglow', 'lgrain'], off: ['lrays'], v: {
-    gx_smamt: 1.2, gx_smlen: 560, gx_smdir: 90, gx_smway: 'both', gx_smsoft: .65, gx_smthr: .35, gx_smtint: '#ff6a3a', gx_smmove: .6,
-    gx_pramt: 40, gx_prway: 'line', gx_prdir: 0, gx_predge: .4,
-    gx_gwamt: 1.5, gx_gwrad: 170, gx_gwthr: .3, gx_gwknee: .8, gx_gwtint: '#ffffff',
+    gx_smamt: 1.2, gx_smlen: 560, gx_smdir: 90, gx_smway: 'both', gx_smsoft: .65, gx_smthr: .35, gx_smtint: '#ff6a3a', gx_smmove: .6, gx_smkick: .6, gx_smjump: .6, gx_smevery: '1',
+    gx_pramt: 40, gx_prway: 'line', gx_prdir: 0, gx_predge: .4, gx_prmove: .5, gx_prkick: .7, gx_prjump: .6, gx_prevery: '1',
+    gx_gwamt: 1.5, gx_gwrad: 170, gx_gwthr: .3, gx_gwknee: .8, gx_gwtint: '#ffffff', gx_gwkick: .5, gx_gwjump: 0, gx_gwevery: '1',
     gx_gnamt: .22, gx_gnsize: 1.5, gx_gndark: .5 } },
   paths: { on: ['lrays', 'lprism', 'lglow', 'lgrain'], off: ['lsmear'], v: {
-    gx_ryamt: 1.5, gx_rylen: .7, gx_ryway: 'out', gx_rytwist: 50, gx_rycx: 0, gx_rycy: 0, gx_rythr: .2, gx_rytint: '#8fc0ff', gx_rymove: .6,
-    gx_pramt: 14, gx_prway: 'out', gx_predge: .6,
-    gx_gwamt: .8, gx_gwrad: 60, gx_gwthr: .5, gx_gwknee: .6, gx_gwtint: '#ffffff',
+    gx_ryamt: 1.5, gx_rylen: .7, gx_ryway: 'out', gx_rytwist: 50, gx_rycx: 0, gx_rycy: 0, gx_rythr: .2, gx_rytint: '#8fc0ff', gx_rymove: .6, gx_rykick: .6, gx_ryjump: .5, gx_ryevery: '2', gx_smkick: 0, gx_smjump: 0,
+    gx_pramt: 14, gx_prway: 'out', gx_predge: .6, gx_prmove: 0, gx_prkick: .8, gx_prjump: 0, gx_prevery: '1',
+    gx_gwamt: .8, gx_gwrad: 60, gx_gwthr: .5, gx_gwknee: .6, gx_gwtint: '#ffffff', gx_gwkick: .6, gx_gwjump: 0, gx_gwevery: '1',
     gx_gnamt: .2, gx_gnsize: 1.5, gx_gndark: .5 } },
 };
 const lk = (v, p, fx) => ({ values: Object.assign({ style: 'leak' }, p != null ? pal(PALS[p].colors) : {}, v), fx });
 const pa = (v, p, fx) => ({ values: Object.assign({ style: 'paths' }, pal(PALS[p == null ? 1 : p].colors), v), fx });
 const PRESETS = [
-  { name: 'Dive', desc: 'Two red bars dragged up and down, cutting to a new shape every two bars.', ...lk({ cutevery: '4', cutshape: 'on', ignite: .8 }) },
+  { name: 'Dive', desc: 'Two red bars dragged up and down, cutting to a new shape every two bars.', ...lk({ cutevery: '8', cutshape: 'on', ignite: .8 }) },
   { name: 'Sweep', desc: 'Bars travelling up through the picture, the light dragged behind them.', ...lk({ lk_shape: 'bars', lk_n: 3, lk_travel: .5, lk_gap: .3, cutevery: '16' }, 0, { gx_smway: 'one', gx_smdir: -90, gx_smlen: 700 }) },
   { name: 'Bars', ...lk({ lk_shape: 'bars', lk_n: 2, lk_w: .55 }) },
   { name: 'Flame', desc: 'One upright block of white heat.', ...lk({ lk_shape: 'block', lk_w: .16, lk_h: .7, lk_edge: .7, lk_lean: -.1, hot: 1.5 }, 0, { gx_smlen: 700, gx_pramt: 30 }) },
   { name: 'Doorway', desc: 'A lit frame, its edges split into colours.', ...lk({ lk_shape: 'frame', lk_w: .5, lk_h: .8, lk_t: 10, lk_lean: .05, halo: .5 }, 3, { gx_smlen: 200, gx_smamt: 1, gx_pramt: 90, gx_prdir: 20, gx_smtint: '#ffb060' }) },
-  { name: 'Streaks', desc: 'Thin upright lines in two colours.', ...lk({ lk_shape: 'streaks', lk_n: 9, lk_w: .9, lk_h: .8, lk_t: 5, tint: .7, live: 1, cutevery: '4' }, 2, { gx_smlen: 320, gx_smway: 'one', gx_pramt: 40, gx_smtint: '#ffffff' }) },
+  { name: 'Streaks', desc: 'Thin upright lines in two colours.', ...lk({ lk_shape: 'streaks', lk_n: 9, lk_w: .9, lk_h: .8, lk_t: 5, tint: .7, live: 1, cutevery: '8' }, 2, { gx_smlen: 320, gx_smway: 'one', gx_pramt: 40, gx_smtint: '#ffffff' }) },
   { name: 'Sideways', desc: 'The same light dragged across instead of up.', ...lk({ lk_shape: 'streaks', lk_n: 5, lk_w: .5, lk_h: .5, lk_t: 8, angle: 90 }, 4, { gx_smdir: 0, gx_prdir: 90, gx_smlen: 600, gx_smtint: '#9fc0ff' }) },
   { name: 'White block', ...lk({ lk_shape: 'block', lk_w: .45, lk_h: .6, lk_edge: .5, hot: .6 }, 1, { gx_pramt: 110, gx_smlen: 260, gx_smtint: '#ffffff' }) },
   { name: 'Paths', desc: 'Rings of fine white line, streaked into blue rays round the middle.', ...pa({}) },
   { name: 'Eclipse', desc: 'One ring, rays straight out.', ...pa({ pa_n: 1, pa_size: .5, pa_w: 3, pa_wob: .3, halo: .5, pa_dive: 0, live: 1 }, 1, { gx_rytwist: 0, gx_rylen: .5, gx_ryamt: 1.2 }) },
   { name: 'Whirlpool', desc: 'Open arcs turning, the rays curled round.', ...pa({ pa_n: 6, pa_arc: .45, pa_spin: 1, pa_scatter: .9, pa_size: .5, pa_dive: .5 }, 4, { gx_rytwist: 120, gx_rymove: 1, gx_rylen: .85, gx_rytint: '#9fb8ff' }) },
-  { name: 'Falling in', desc: 'Many rings flying past, cut on the beat.', ...pa({ pa_n: 8, pa_dive: 1.2, pa_scatter: .5, pa_size: .5, pa_draw: 0, cutevery: '2', ignite: 1 }, 2, { gx_rytint: '#ff9ab0', gx_rylen: .5, gx_rytwist: 20 }) },
+  { name: 'Falling in', desc: 'Many rings flying past, cut on the beat.', ...pa({ pa_n: 8, pa_dive: 1.2, pa_scatter: .5, pa_size: .5, pa_draw: 0, cutevery: '4', ignite: 1, jolt: 1 }, 2, { gx_rytint: '#ff9ab0', gx_rylen: .5, gx_rytwist: 20 }) },
   { name: 'Ember rings', ...pa({ pa_n: 5, pa_scatter: .7, pa_w: 2.4, tint: .8 }, 0, { gx_rytint: '#ffb070', gx_rytwist: -40, gx_ryway: 'both', gx_rylen: .4 }) },
   { name: 'Only the paths', desc: 'The bare lines, every Post layer off: what the light is made from.', ...pa({ pa_n: 6, pa_scatter: .8 }), layers: { off: ['lrays', 'lsmear', 'lprism', 'lglow', 'lgrain'] } },
 ];
@@ -165,10 +167,10 @@ function otherStyle() { panel.set('style', V.style === 'leak' ? 'paths' : 'leak'
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,                  // the shared effects stack, its glitch quiet at first …
   chainOn: ['lsmear', 'lprism', 'lglow', 'lgrain'],           // … and the layers that make the light switched on from the start
-  quiet: { hero: ['lk_w', 'lk_h', 'lk_gap', 'lk_edge', 'pa_size', 'pa_scatter', 'pa_arc', 'pa_wob', 'pa_drift', 'pa_draw', 'live', 'ignite', 'size', 'vary', 'bright', 'halo', 'hot', 'flick', 'stars', 'dust', 'twinkle', 'tint', 'speed', 'sway', 'breath', 'follow', 'swell'],
+  quiet: { hero: ['lk_w', 'lk_h', 'lk_gap', 'lk_edge', 'pa_size', 'pa_scatter', 'pa_arc', 'pa_wob', 'pa_drift', 'pa_draw', 'live', 'ignite', 'beat', 'jolt', 'size', 'vary', 'bright', 'halo', 'hot', 'flick', 'stars', 'dust', 'twinkle', 'tint', 'speed', 'sway', 'breath', 'follow', 'swell'],
     line: ['angle', 'lk_lean'], value: ['lk_n', 'pa_n'],
     tint: (gid) => ({ shape: '#c4b5ea', light: '#f0d88e', colour: '#e6b3c6', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
-  title: 'Light Leaks', storageKey: 'light-leaks-2', tempo: 60, tabs: TABS, presets: PRESETS, lfoTab: 'motion', areas: { pointer: ['follow'] },
+  title: 'Light Leaks', storageKey: 'light-leaks-3', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'motion', areas: { pointer: ['follow'] },
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: doPulse }, n: { label: 'Next shape', run: nextShape }, v: { label: 'New variation', run: newSeed } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
     { label: 'Pulse', run: doPulse, key: 'S', group: 'Movement' }, { label: 'Next shape', run: nextShape, key: 'N', group: 'Style' }, { label: 'Variation', run: newSeed, key: 'V', group: 'Placement' }],
@@ -197,7 +199,7 @@ let styleWas = V.style;
 panel.on('change', (k) => { if (k === 'style' && V.style !== styleWas) { styleWas = V.style; applyFx(V.style); } });
 panel.on('preset', (name) => { const p = PRESETS.find((x) => x.name === name); if (p) { styleWas = p.values.style; applyFx(p.values.style, p.fx, p.layers); newSeed(); } });
 try {   // the very first visit: the Leak style's Post settings (after that, whatever was left is kept)
-  if (!localStorage.getItem('light-leaks-fx2')) { localStorage.setItem('light-leaks-fx2', '1'); applyFx(V.style); }
+  if (!localStorage.getItem('light-leaks-fx3')) { localStorage.setItem('light-leaks-fx3', '1'); applyFx(V.style); }
 } catch (e) {}
 
 // ---------------------------------------------------------------- WebGL
@@ -213,6 +215,7 @@ precision mediump float;
 #endif
 uniform vec2 uCenter, uRot, uLean;
 uniform float uUnit, uT, uStyle, uSeed, uBright, uHalo, uHot, uBreath, uPulse, uFlick, uPx, uTint, uVary, uSway, uDpr, uLive, uIgn, uCut;
+uniform vec3 uJ;                    // this beat's jolt: across, up, size (each -1..1 x Jolts)
 uniform vec4 uA, uB, uM, uS;           // the style's own controls (see the frame loop); uM: how far the leak has travelled, the rings' dive (a phase), dive on, draws in (s); uS: stars, dust, twinkle, their drift (px)
 uniform vec3 cBg, cLight, cDeep, cHot, cAlt;
 
@@ -251,9 +254,9 @@ void main() {
 
   if (uStyle < 0.5) {
     // Leak. uA: shape (0 bars, 1 block, 2 frame, 3 streaks), width, height, how many. uB: spacing, lean, soft edge, thickness
-    vec2 q = p - vec2(v.x * 0.9 + sw.x * 0.22, v.y * 0.7 + sw.y * 0.16 + uM.x);
+    vec2 q = p - vec2(v.x * 0.9 + sw.x * 0.22 + uJ.x * 0.3, v.y * 0.7 + sw.y * 0.16 + uM.x + uJ.y * 0.22);
     q.x -= q.y * (uB.y + v.w * 0.8 + sw.y * 0.14);
-    float lv = uLive, grow = 1.0 - 0.55 * ig;
+    float lv = uLive, grow = (1.0 - 0.55 * ig) * (1.0 + uJ.z * 0.35);
     float W = uA.y * (1.0 + v.z * 0.8 + sw.x * 0.18) * grow, H = uA.z * (1.0 - v.z * 0.6 + sw.y * 0.18) * grow, T = uB.w;
     float edge = uB.z * 0.12;
     if (uA.x < 0.5) {
@@ -296,7 +299,7 @@ void main() {
       float a = h1(uSeed + k * 1.3 + 0.5), b = h1(uSeed + k * 2.9 + 7.0), c = h1(uSeed + k * 5.1 + 2.0);
       float s = i == 0 ? 0.41 : fract(c + uM.y), fade = i == 0 ? 1.0 : mix(1.0, smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(0.75, 1.0, s)), uM.z);   // s: how far out the ring has flown
       vec2 ctr = i == 0 ? vec2(0.0) : uA.z * (vec2(a, b) - 0.5) * 1.6 * mix(1.0, 0.25 + 1.5 * s, uM.z);
-      ctr += (0.03 + 0.1 * float(i > 0)) * vec2(sin(uB.z * (0.5 + c) + a * 6.0), cos(uB.z * (0.4 + a) + b * 6.0)) + v.xy * 0.2 * float(i == 0);
+      ctr += (0.03 + 0.1 * float(i > 0)) * vec2(sin(uB.z * (0.5 + c) + a * 6.0), cos(uB.z * (0.4 + a) + b * 6.0)) + v.xy * 0.2 * float(i == 0) + uJ.xy * 0.07 * (1.0 + k * 0.3);
       float r = uA.y * (0.3 + 1.7 * s) * (1.0 + uLive * 0.14 * sin(t * (0.5 + a) + b * 6.0)) * (1.0 - 0.4 * ig);
       vec2 q = p - ctr;
       float ang = atan(q.y, q.x), len = length(q);
@@ -360,6 +363,7 @@ addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- loop
+let beatN = -1, beatK = 0; const jolt = [0, 0, 0];
 let last = performance.now(), time = 0, fps = 60, drift = 0, spin = 0, sdrift = 0, cutAt = -1, travel = 0, dive = 0;   // drift, spin: how far the rings have wandered and their arcs turned
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .1);
@@ -370,6 +374,10 @@ function frame(now) {
   if (!paused) {
     const d = dt * V.speed;
     time += d; cutT += d; travel = V.lk_travel ? travel + d * V.lk_travel * .5 : 0; dive += d * V.pa_dive * .12; drift += d * V.pa_drift; spin += d * V.pa_spin; sdrift += d * V.sdrift; pulse = Math.max(0, pulse - dt * .9);
+    const bts = panel.beats(), bn = Math.floor(bts);
+    beatK = Math.exp(-(bts - bn) * 4.5);                                     // a kick on each beat, falling away
+    if (bn !== beatN) { beatN = bn; for (let i = 0; i < 3; i++) jolt[i] = Math.random() * 2 - 1; }
+    dive += d * V.pa_dive * .12 * V.jolt * beatK * 6;                       // the rings lurch forward on the beat
     if (V.cutevery !== 'off') {                      // cuts in time with the tempo
       const n = Math.floor(panel.beats() / +V.cutevery);
       if (cutAt >= 0 && n !== cutAt) { if (V.cutshape === 'on' && V.style === 'leak') nextShape(); newSeed(); }
@@ -413,7 +421,8 @@ function frame(now) {
   gl.uniform1f(U.uVary, V.vary);
   gl.uniform1f(U.uSway, V.sway);
   gl.uniform1f(U.uBreath, V.breath);
-  gl.uniform1f(U.uPulse, pulse * pulse * V.swell * 2);
+  gl.uniform1f(U.uPulse, pulse * pulse * V.swell * 2 + beatK * V.beat * .9);
+  gl.uniform3f(U.uJ, jolt[0] * V.jolt, jolt[1] * V.jolt, jolt[2] * V.jolt);
   COLS.forEach(([k], i) => gl.uniform3fv(U[['cBg', 'cLight', 'cDeep', 'cHot', 'cAlt'][i]], hex(V[k])));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 

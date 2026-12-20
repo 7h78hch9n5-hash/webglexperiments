@@ -785,3 +785,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   a fade in / out; uM.y, uM.z) and Draws in `pa_draw` (arcs grow round after each variation). Presets Sweep, Falling in.
   Layers: Smear › Moves gx_smmove (direction sways, length breathes) and Rays › Moves gx_rymove (twist sways, length breathes, the point
   wanders), both on performance.now, default 0. Checked as timed frame sequences in the sandbox; the feel not judged (11-20 fps there).
+- Beat pass (2026-12-20, the owner: faster, more beat driven, and the effects themselves should change: how far and wide the smear and
+  prism go). Layers (template, helper bt(pre) + beatRows): Smear, Rays, Prism and Glow each got an "On the beat" section: <pre>kick
+  (a kick each beat that falls away: smear length, prism spread, rays length, glow amount), <pre>jump (each beat its own random size
+  and direction, held), <pre>every (½ beat / beat / 2 beats / bar), keys gx_smkick… gx_prkick… gx_rykick… gx_gwkick…; all default 0.
+  Prism › Moves gx_prmove (spread and direction drift on their own); Smear / Rays Moves run 2.2x faster.
+  Page (storageKey light-leaks-3, flag 'light-leaks-fx3'): tempo 120, Speed 2x, a cut every bar; Motion › Beats `beat` (the light
+  pumps each beat, added to uPulse) and Jolts `jolt` (uJ: each beat a new random offset and size for the leak; the rings lurch forward).
+  STYLE_FX switches the layers' kicks and jumps on. Checked as frame sequences in the sandbox only; the timing against music not judged.

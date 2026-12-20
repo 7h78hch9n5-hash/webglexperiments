@@ -1317,6 +1317,19 @@
     e.gw = { d, u, w: e.w, h: e.h };
   }
   const gwv = (k, d) => { const v = +P[k]; return isFinite(v) && P[k] !== '' && P[k] != null ? v : d; };
+  /* [gallery] 2026-12-20 the finishing layers on the beat (Smear gx_sm, Rays gx_ry, Prism gx_pr, Glow gx_gw): <pre>kick = a kick at
+     each beat that falls away again, <pre>jump = each beat its own random size and direction, held till the next, <pre>every = beats
+     between them. bt(pre) gives { k: the kick now (0..Kicks), r(i): this beat's i-th random, -Jumps..Jumps }. Both default 0. */
+  const BEVERY = [['0.5', '\u00bd beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar']];
+  function bt(pre) {
+    const kk = gwv(pre + 'kick', 0), jj = gwv(pre + 'jump', 0); if (!kk && !jj) return { k: 0, r: () => 0 };
+    const b = (panel && panel.beats ? panel.beats() : performance.now() / 500) / (+P[pre + 'every'] || 1), n = Math.floor(b), f = b - n, s = pre.charCodeAt(3) * 7.1 + pre.charCodeAt(4) * 3.3;
+    return { k: kk * Math.exp(-f * 4.5), r: (i) => { const x = Math.sin(n * 127.1 + i * 311.7 + s) * 43758.5453; return jj * ((x - Math.floor(x)) * 2 - 1); } };
+  }
+  const beatRows = (pre, what) => [{ type: 'sub', text: 'On the beat' },
+    sl(pre + 'kick', 'Kicks', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'Each beat ' + what + ' shoots out and falls back.'),
+    sl(pre + 'jump', 'Jumps', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'Each beat ' + what + ' takes a new random size and direction and holds it till the next.'),
+    Object.assign(ch(pre + 'every', 'Every', '1', BEVERY, 'How often it kicks and jumps, in beats of the Tempo.'), { steps: false, when: (v) => +v[pre + 'kick'] > 0 || +v[pre + 'jump'] > 0 })];
   function gwPass(src, to, PR) {
     const e = eng, gl = e.gl, w = e.w, h = e.h;
     if (!e.gw || e.gw.w !== w || e.gw.h !== h) gwAlloc(e);
@@ -1328,7 +1341,7 @@
       pass(e, e.P.gwdown, b, b.w, b.h, (T, u) => { T('uTex', a); gl.uniform2f(u.uRes, b.w, b.h); gl.uniform2f(u.uPx, 1 / a.w, 1 / a.h); }); }
     for (let i = GW_N - 1; i >= 0; i--) { const a = i === GW_N - 1 ? D2[i] : U2[i + 1], b = U2[i], k = wt[i] / wsum;
       pass(e, e.P.gwup, b, b.w, b.h, (T, u) => { T('uTex', a); T('uB', D2[i]); gl.uniform2f(u.uRes, b.w, b.h); gl.uniform2f(u.uPx, 1 / a.w, 1 / a.h); gl.uniform4f(u.uK, k, i === GW_N - 1 ? 0 : 1, 0, 0); }); }
-    const tint = hexRGB(P.gx_gwtint || '#ffffff'), amt = gwv('gx_gwamt', 0.5) * LAY.glow;
+    const tint = hexRGB(P.gx_gwtint || '#ffffff'), gb = bt('gx_gw'), amt = gwv('gx_gwamt', 0.5) * LAY.glow * (1 + 1.5 * gb.k) * (1 + 0.5 * gb.r(0));
     pass(e, e.P.gwmix, to, w, h, (T, u) => { T('uTex', U2[0]); T('uB', src); gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uPx, 1 / U2[0].w, 1 / U2[0].h); gl.uniform4f(u.uK, amt, 0, 0, 0); gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); });
   }
   /* [gallery] Grain (2026-12-16): film grain over the finished picture, the one grain every page shares (pages keep none of their own
@@ -1358,9 +1371,9 @@
     '  vec3 a=vec3(0.), w=vec3(0.); for(int i=0;i<21;i++){ float t=float(i)/20.; vec3 s=spectrum(t); a+=texture(uTex,p+d*(t-0.5)).rgb*s; w+=s; }\n' +
     '  o=vec4(a/w,1.); }';
   function prPass(src, to, PR) {
-    const e = eng, gl = e.gl;
+    const e = eng, gl = e.gl, B = bt('gx_pr'), mv = gwv('gx_prmove', 0), tt = performance.now() / 1000;
     pass(e, e.P.pr, to, e.w, e.h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, e.w, e.h);
-      gl.uniform4f(u.uK, gwv('gx_pramt', 24) * PR * LAY.prism, P.gx_prway === 'out' ? 1 : 0, gwv('gx_prdir', 0) * Math.PI / 180, gwv('gx_predge', 0)); });
+      gl.uniform4f(u.uK, gwv('gx_pramt', 24) * PR * LAY.prism * (1 + 2.5 * B.k) * (1 + 0.9 * B.r(0)) * (1 + mv * 0.5 * Math.sin(tt * 0.9)), P.gx_prway === 'out' ? 1 : 0, gwv('gx_prdir', 0) * Math.PI / 180 + B.r(1) * 1.6 + mv * 0.8 * Math.sin(tt * 0.53), gwv('gx_predge', 0)); });
   }
   /* [gallery] Smear and Rays (2026-12-19, for Light Leaks; any page can use them). Both take only the bright parts of the picture so far
      and lay them back over it as light (a screen), so the picture itself stays sharp underneath. Under Prism, Glow and Grain until moved.
@@ -1389,21 +1402,21 @@
     '  o=vec4(lay(texture(uTex,p).rgb,a/12.*uK.w*uC),1.); }';
   function lkTex() { const e = eng; if (!e.lkT || e.lkT.w !== e.w || e.lkT.h !== e.h) { if (e.lkT) { e.gl.deleteFramebuffer(e.lkT.fb); e.gl.deleteTexture(e.lkT); } e.lkT = tex(e.gl, e.w, e.h); } return e.lkT; }
   function smPass(src, to, PR) {
-    const mv = gwv('gx_smmove', 0), tt = performance.now() / 1000;   // Moves: the direction sways and the length breathes, slowly
-    const e = eng, gl = e.gl, an = gwv('gx_smdir', 90) * Math.PI / 180 + mv * 0.3 * Math.sin(tt * 0.31), am = gwv('gx_smamt', 1) * LAY.smear, tint = hexRGB(P.gx_smtint || '#ffffff'), mid = lkTex();
+    const mv = gwv('gx_smmove', 0), tt = performance.now() / 1000 * 2.2, B = bt('gx_sm');   // Moves: the direction sways and the length breathes, slowly
+    const e = eng, gl = e.gl, an = gwv('gx_smdir', 90) * Math.PI / 180 + mv * 0.3 * Math.sin(tt * 0.31) + B.r(1) * 0.45, am = gwv('gx_smamt', 1) * LAY.smear * (1 + 0.4 * B.k), tint = hexRGB(P.gx_smtint || '#ffffff'), mid = lkTex();
     const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
-      gl.uniform4f(u.uK, gwv('gx_smlen', 240) * PR * (1 + mv * 0.45 * Math.sin(tt * 0.23 + 1)), Math.cos(an), Math.sin(an), am * am * 10);
+      gl.uniform4f(u.uK, gwv('gx_smlen', 240) * PR * (1 + mv * 0.45 * Math.sin(tt * 0.23 + 1)) * (1 + 1.6 * B.k) * (1 + 0.8 * B.r(0)), Math.cos(an), Math.sin(an), am * am * 10);
       gl.uniform4f(u.uL, gwv('gx_smthr', 0.3), P.gx_smway === 'one' ? 1 : 0, 0.5 + gwv('gx_smsoft', 0.5) * 3, k);
       gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
     pass(e, e.P.sm, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });
     pass(e, e.P.sm, to, e.w, e.h, set(1));
   }
   function ryPass(src, to, PR) {
-    const mv = gwv('gx_rymove', 0), tt = performance.now() / 1000;   // Moves: the twist sways, the length breathes and the point wanders, slowly
-    const e = eng, gl = e.gl, am = gwv('gx_ryamt', 1) * LAY.rays, tint = hexRGB(P.gx_rytint || '#ffffff'), way = P.gx_ryway || 'out', mid = lkTex();
+    const mv = gwv('gx_rymove', 0), tt = performance.now() / 1000 * 2.2, B = bt('gx_ry');   // Moves: the twist sways, the length breathes and the point wanders, slowly
+    const e = eng, gl = e.gl, am = gwv('gx_ryamt', 1) * LAY.rays * (1 + 0.5 * B.k), tint = hexRGB(P.gx_rytint || '#ffffff'), way = P.gx_ryway || 'out', mid = lkTex();
     const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
-      gl.uniform4f(u.uK, Math.min(1, gwv('gx_rylen', 0.5) * (1 + mv * 0.3 * Math.sin(tt * 0.27 + 2))), 0.5 + gwv('gx_rycx', 0) * 0.5 + mv * 0.05 * Math.sin(tt * 0.13), 0.5 + gwv('gx_rycy', 0) * 0.5 + mv * 0.05 * Math.cos(tt * 0.11), am * am * 8);
-      gl.uniform4f(u.uL, gwv('gx_rythr', 0.3), way === 'both' ? 2 : way === 'in' ? 1 : 0, gwv('gx_rytwist', 0) * Math.PI / 180 + mv * 0.8 * Math.sin(tt * 0.19), k);
+      gl.uniform4f(u.uK, Math.min(1, gwv('gx_rylen', 0.5) * (1 + mv * 0.3 * Math.sin(tt * 0.27 + 2)) * (1 + 0.7 * B.k) * (1 + 0.5 * B.r(0))), 0.5 + gwv('gx_rycx', 0) * 0.5 + mv * 0.05 * Math.sin(tt * 0.13), 0.5 + gwv('gx_rycy', 0) * 0.5 + mv * 0.05 * Math.cos(tt * 0.11), am * am * 8);
+      gl.uniform4f(u.uL, gwv('gx_rythr', 0.3), way === 'both' ? 2 : way === 'in' ? 1 : 0, gwv('gx_rytwist', 0) * Math.PI / 180 + mv * 0.8 * Math.sin(tt * 0.19) + B.r(1) * 1.1, k);
       gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
     pass(e, e.P.ry, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });   // the first pass must not read the texture it writes
     pass(e, e.P.ry, to, e.w, e.h, set(1));
@@ -2916,7 +2929,7 @@
       sl('gx_gwthr', 'Threshold', 0, 1, 0.01, 0.75, pct, 'How bright a part must be to glow. 0%: everything glows, a soft haze over the whole picture.', { look: 'circle' }),
       sl('gx_gwknee', 'Softness', 0, 1, 0.01, 0.5, pct, 'How gently the glow starts around the Threshold. 0%: a hard line, only what is over it glows.'),
       { type: 'color', colors: [{ k: 'gx_gwtint', label: 'Tint', value: '#ffffff' }] },
-    ] };
+    ].concat(beatRows('gx_gw', 'the glow')) };
     // [gallery] Smear and Rays: the bright parts dragged out as light (with the chain: layers just under Prism until moved; without: drawn before Prism)
     const SMEAR_G = { name: 'Smear', id: 'gx-smear', open: true, rows: [
       { type: 'note', text: CHAIN ? 'Drags the bright parts of the picture out along a line, like a long exposure or light leaking onto film. The picture stays sharp underneath. Switch it on in Layers; Rhythm says when it plays.' : 'Drags the bright parts of the picture out along a line, like a long exposure or light leaking onto film.' },
@@ -2929,7 +2942,7 @@
       sl('gx_smthr', 'Only the bright', 0, 1, 0.01, 0.3, pct, 'How bright a part must be to be dragged. 0%: everything.'),
       sl('gx_smmove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The streaks sway and grow and shrink slowly on their own.'),
       { type: 'color', colors: [{ k: 'gx_smtint', label: 'Tint', value: '#ffffff' }] },
-    ] };
+    ].concat(beatRows('gx_sm', 'the streak')) };
     const RAYS_G = { name: 'Rays', id: 'gx-rays', open: true, rows: [
       { type: 'note', text: CHAIN ? 'Streaks the bright parts away from one point, like light through dusty air. Thin bright lines turn into sheets and beams. Switch it on in Layers; Rhythm says when it plays.' : 'Streaks the bright parts away from one point, like light through dusty air.' },
       ch('gx_ryon', 'Rays', 'off', [['off', 'Off'], ['on', 'On']], 'Streaks the bright parts away from one point.'),
@@ -2942,7 +2955,7 @@
       sl('gx_rythr', 'Only the bright', 0, 1, 0.01, 0.3, pct, 'How bright a part must be to throw rays. 0%: everything.'),
       sl('gx_rymove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The rays curl one way and the other, reach in and out, and their point wanders, slowly on their own.'),
       { type: 'color', colors: [{ k: 'gx_rytint', label: 'Tint', value: '#ffffff' }] },
-    ] };
+    ].concat(beatRows('gx_ry', 'the rays')) };
     // [gallery] Prism: the finished picture split into its colours (with the chain: a layer under Glow and Grain until moved; without: drawn before Glow)
     const PRISM_G = { name: 'Prism', id: 'gx-prism', open: true, rows: [
       { type: 'note', text: CHAIN ? 'Splits the picture into its colours, like light through glass: edges fringe from red to violet. It works on the picture as it is at Prism\u2019s place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'Splits the finished picture into its colours, like light through glass.' },
@@ -2951,7 +2964,8 @@
       Object.assign(ch('gx_prway', 'Splits', 'line', [['line', 'Along a line'], ['out', 'Outward']], 'Along a line: every edge fringes the same way. Outward: away from the middle, like a lens.'), { seg: true }),
       Object.assign(sl('gx_prdir', 'Direction', -180, 180, 1, 0, (v) => Math.round(v) + '\u00b0', 'Which way the colours spread.', { look: 'line' }), { when: { gx_prway: 'line' } }),
       sl('gx_predge', 'More at the edges', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'Clean in the middle, splitting more toward the picture\u2019s edges, like a lens.'),
-    ] };
+      sl('gx_prmove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The spread widens and narrows and its direction swings, on its own.'),
+    ].concat(beatRows('gx_pr', 'the spread')) };
     // [gallery] Grain: film grain over the finished picture (with the chain: the last layer until moved; without: drawn last, after Glow)
     const GRAIN_G = { name: 'Grain', id: 'gx-grain', open: true, rows: [
       { type: 'note', text: CHAIN ? 'Film grain over the picture as it is at Grain\u2019s place in the Layers tab (over everything until you move it). Switch it on in Layers; Rhythm says when it plays.' : 'Film grain over the finished picture, drawn after everything else.' },
