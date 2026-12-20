@@ -1083,6 +1083,7 @@ const STORE = 'aperture-5';
 let firstRun = true; try { firstRun = !localStorage.getItem('ctl.' + STORE + '@' + location.pathname.replace(/index\.html$/, '')); } catch (e) {}   // the kit keeps settings per file
 function togglePause(){ paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
   title: 'Aperture', storageKey: STORE, tempo: BASE.__tempo || 96, presets: PRESETS, tabs: TABS, lfoTab: 'time',
   shortcuts: {
     r: { label: 'Randomize', run: () => randomize() },

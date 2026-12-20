@@ -209,6 +209,12 @@ The README explains the project for humans; this file is the working context.
     Outside the boxes (2026-12-06): tk_blur px / tk_bdim darken, tk_bwin clear area (× box), tk_bsoft soft edge px (defaults: hard edge on the box, 1×). tracker.js only
     hands its boxes over (`C.tracker.blur()`); the glitch overlay draws it (template tkBlurPass: half/quarter-size 13-tap blur, FS_TKM
     masks up to 64 boxes) at the Tracker's place in the chain order, under its boxes. Checked on Plasma Drift and Gradient (Chrome).
+    A page's own things to track (2026-12-18, owner: track lights or peaks, not only brightness): createPanel takes
+    `track: [{ id, name, tip, points() }]`; each is added in front of Lock onto's options (tk_src). points() returns [{ x, y, w, id }]:
+    place as shares of the picture (0..1 from the top left), strength 0..1 (Only above applies), a steady number per thing. No
+    read-back of the picture then; asked every frame. Threshold offers Lights (light, copies, portals), Lasers (beams, flashes),
+    Scan lines (spots where each line crosses the land) and Peaks (findPeaks over the baked heights; tkSpot projects with the camera and
+    drops spots behind a ridge via landAt). Checked as stills on Threshold; Plasma Drift's tracker unchanged. Other pages offer none yet.
   - `kit/audio.js` adds a Sound tab (id `audio`, under the rail's Sound icon, NAMES.audio = 'Sound' since 2026-12-03) and a Sound switch on the bar to every panel
     except Spectrogram (which has its own). An audio file, dropped on the page or loaded there, plays and loops and is kept
     in IndexedDB (cfx-audio, one per page). Keys snd_. It adds the events snd-kick / snd-snare / snd-hat / snd-loud (Bass hit,
@@ -455,6 +461,9 @@ The README explains the project for humans; this file is the working context.
     setP writes back; picks are stored as 'o'+index); its file loader is gone, it listens to the kit's Sound tab (generated track and
     microphone kept as buttons in Listen). Eternal Recurrence: the owner asked to leave out the type/headline features, so the Type tab
     (the headline over the picture, P.hlOn pinned false) and the autopilot are gone; letter-shaped circles and the Text & image field stay.
+  - All seven (these six and Aperture) pass `chain: true, grid: true, chainQuiet: true` since 2026-12-10: the owner wants the FX panel
+    (Layers, Rhythm sequencer, Grid, glitch tabs) the same on every experiment. New experiments should always pass chain + grid.
+    Aperture still has its own Grid FX tab beside the shared Grid (its B key stays its own "Grid in").
   - Threshold and Corridor load three.js r128 from cdnjs.cloudflare.com (blocked in the sandbox: tests route it to a local copy).
   - Checked in the sandbox (Chrome, software rendering, desktop and phone size, v1 beside the working copy); not on a real GPU,
     not Safari, not with real music.
@@ -477,6 +486,59 @@ The README explains the project for humans; this file is the working context.
   depth of field (image.dof, focusOn light/dist, focus, bokeh): dofMat, a 64-tap spiral gather on rtScene's DepthTexture into rtDof (WebGL2
   only; the rect now writes depth). The picture is fitted to innerWidth/Height every frame (fitView): the panel changes them without a
   resize event, which squeezed the picture on load. Orbit's sky backdrop is scaled out by uGridS (it used to cut far peaks beyond 630).
+  2026-12-17 (branch `claude/project-thread-xxfn6z`): what the owner calls Threshold's "lasers" here is the Scan tab's lines. Each line is
+  now its own (uniform uScanL[16]: place, brightness, way; SCAN_TRAIL scanTrailAt shared by terrain and dots): scan.edge = the stretch
+  over which a line fades in after Start and out before End, line by line; scan.motion loop ("In groups": the next pack starts when the
+  last line has left) / flow ("Constant": lines one Gap apart for good, 16 at most) / bounce (each line turns where the lead did).
+  Light: Placement and Rotation are one group; light.tilt/tiltSpeed (order YXZ: turn, tilt, spin); light.depth makes it a solid (slab
+  mesh: the box is drawn and the extruded shape found by stepping along the view ray, gl_FragDepth; uRectD half depth, uRectK 0..1 =
+  how far the land's light, haze and sky halo treat it as a solid). Camera › Travel (camera.travelSpeed): camera and light stay, an
+  endless valley (travelH/travelRow) streams toward the camera; the height texture is a belt (row r in slot r mod rows, bakeRow makes
+  only rows that enter; uScroll), the shader's detail and surface noise slide with it by offsets kept inside the hash's 10000-cell
+  period (uDetOff per octave, uTrv). Dots/wires overlay stays put while the land moves under it. Checked in the sandbox (software GL,
+  stills only: no seams after a full wrap); the motion itself, a real GPU, Safari and a phone not checked.
+  Same day, the owner's "do all your suggestions": scan.axis 'r' = rings out from the light (scanCoord/scanFacing in SCAN_DECL, uScanO;
+  no glow in the haze for rings; Y top down already gives contour lines). scan.motion 'hits' (scan.hitOn kick/snare/hat from
+  Confluence.sound.hits(), beat/bar from panel.beats(), or only the Send a line button; reaction 'scanline'; fireScan, scanShots).
+  Row of lights: light.copies up to 8 (copyGap/copyShift/copyRise), uCopies[8] xyz + brightness; one rect and one slab mesh per light
+  (rects/slabs, each material its own uW); the first lights the land in full, the others by a simple term with a 4-sample ridge check
+  and no haze shafts; sky halo haloOf() summed over all. light.hollow + light.edge: Edges only (box = sdFrame, other shapes = the two
+  face outlines as wires). Travel: light.rides 'pass' + light.every (lights planted in the land come by; fade in far off, out behind
+  the camera; they keep to the valley floor), camera.bends (path width, rebuilds), camera.ride (camera slides with the floor and looks
+  into the bend), camera.steer, camera.surge off/bass/level/beat × camera.surgeAmt on the travel speed. Stills checked in the sandbox only.
+  2026-12-18: a round of beat cuts (cut.*, JUMP) and a shared Light trails layer ('ltrail', gx_tr…), made after a reference reel, was
+  built, published to the preview and removed again at the owner's wish (commit 317c250, reverted): don't bring it back unasked.
+  Lasers no longer ride with the camera in Travel. Scan lines that run into the distance (axis z) are carried by the land (carry =
+  dir × the land's step, added to scanDist and to hit lines). The laser beams in Travel are single flashes (owner: "they blink one time
+  to emit light and then disappear", no wave to wait for): updateFlashes keeps a pool `flashes` {x, zw (place in the land), age, life,
+  base, w, wd}; each lights up at once and fades (env), planted in the land; laser.flashOn auto (flashRate a second) / bar / beat /
+  kick / snare / hat (flashBurst each time), flashLen, flashRange (depth of the stretch round laser.depth; spread = width), Flash now
+  button, reaction 'laserflash'. Count, Layout, Uneven spacing, Motion and Speed hide in Travel; Still and Orbit use updateBeams as
+  before. Checked as stills in the sandbox (flashes at different spots, rows hide and show); the feel and real sound hits not.
+  Portals (same day, owner: the lights in Travel should behave like the lasers, "almost like portals"; he disliked the passing row):
+  light.rides 'portal' replaces 'pass' (an old 'pass' runs as portals; light.every is unused). updatePortals keeps `portals[8]`, one per
+  light slot (lowest free; slot 0 lights the land in full): {x, y, zw, age, open, hold, close, size}; hitCounter() (shared with the
+  flashes) for light.portalOn auto (portalRate) / bar / beat / kick / snare / hat (portalBurst); portalMax at once; portalWay wide /
+  tall / grow / fade (PSC[i] = each portal's drawn size, the mesh is scaled; brightness in uCopies.w); portalOpen / Hold / Close s,
+  portalVar (timing), portalSizeVar, portalSpread, portalRange, portalRise; button and reaction 'portal'. They spawn no nearer than
+  z -40 and dim out from z -60 to 20 so none fills the view. The row controls (copies…) hide while portals are on (function `when`
+  on P, not TRV.on, which is set later). Checked as stills (flat, ring, solid); the motion and real sound hits not. Note `?clean` switches the whole
+  glitch kit off: test shared layers without it.
+  Later 2026-12-18 (owner's list): in Travel the dots/wires overlay is an even grid that belongs to the land (buildOverlayGeo's Travel
+  branch, OV {sz, far, trv}; uOv slides it by TRV.dist mod one row; rebuilt by regenTerrain when the mode or reach changes). A round
+  portal (circle, ring, X) always opens and closes evenly from its middle. camera.roll / rollSpeed (all modes, camera.rotateZ after
+  lookAt). camera.reach (Travel, default 1100, was 560): layoutTerrain makes the belt deeper and wider, the mesh fan is scaled by
+  travelReach() through uGridS; fog unchanged, so the far end is lost in the air. Switching to Travel bakes about twice the land it
+  did. Stills only in the sandbox.
+  2026-12-18 evening (owner: simplify the glitches, rethink the panel): the light's glitches are only flicker, blackout, shape jump,
+  stutter now (Brownout, Scanline and Signal tear removed: uTear is pinned 0; old tear/wScan/wBrown keys stay unused in DEFAULTS).
+  Strobe as on Emitters (strobe.mode off/tempo/free, every, rate, rand, duty, depth, alt + hue2; strobeNow() scales the light's
+  brightness; off with reduced motion), plus waves: strobe.when 'wave' = a run of flashes (waveLen s, waveFade) set off by
+  strobe.waveOn bar/beat/kick/snare/hat (hitCounter), button and reaction 'strobewave'. New size: motion.changeOn off/time/bar/beat/
+  kick/snare/hat (+ changeEvery; an old motion.auto = 'time'), button and reaction 'sizechange'.
+  Tabs now: Light / Pulse (id anim: Strobe, Size changes, Glitches, Colour changes) / Scan / Lasers / Terrain / Camera (id view: Camera,
+  Depth of field) / Air (Atmosphere, Haze) / Finish (Tone, Bloom and streaks, Split and grain, Performance). No key changed.
+  A tab named "Glitch" would land in the rail's FX section with the shared tabs, hence "Pulse". Checked as stills in the sandbox.
 - Type layer (2026-12-09, glitch.template.js): 'ltype' in LAYERS (LAYK type, LAY.type), first in the order (under everything) until
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear

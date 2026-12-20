@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build aa33bd5d93). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 5032adc8ee). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -9309,6 +9309,18 @@ window.Confluence = { createPanel: window.createPanel };
   }
   // candidates: local peaks of a score over a small copy of the picture, in the canvas's own pixels
   function look() {
+    const own = SRCS[P.tk_src];
+    if (own) {                                           // [gallery] the page's own things: it says where they are in the picture
+      let list = []; try { list = own.points() || []; } catch (e) { console.error(e); }
+      const thr = +P.tk_thr, out = [];
+      list.forEach((q, i) => {
+        const w = q.w === undefined ? 1 : Math.min(1, Math.max(0, +q.w));
+        if (w < thr || !(q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1)) return;
+        out.push({ x: q.x * src.width, y: q.y * src.height, w, l: q.l === undefined ? 1 : +q.l, r: Math.abs((Math.sin((q.id === undefined ? i : +q.id) * 78.233 + 1.7) * 43758.5453) % 1) });
+      });
+      TR.cand = out; looks++; prev = null;
+      return;
+    }
     const gh = Math.max(8, Math.round(GW * src.height / Math.max(1, src.width)));
     if (small.width !== GW || small.height !== gh) { small.width = GW; small.height = gh; prev = null; }
     let d;
@@ -9348,7 +9360,7 @@ window.Confluence = { createPanel: window.createPanel };
     TR.shown = true; frameN++; TR.real += dtR;
     if (hud.width !== src.width || hud.height !== src.height) { hud.width = src.width; hud.height = src.height; }
     const Wd = hud.width, Hd = hud.height, dpr = Wd / Math.max(1, W.innerWidth) / (C.render && C.render.view ? C.render.view() : 1);   // [gallery] sizes are on-screen px, also at a fixed canvas size
-    if (frameN % 2 === 0 || !TR.cand.length) look();     // every other frame: reading back costs
+    if (frameN % 2 === 0 || !TR.cand.length || SRCS[P.tk_src]) look();     // every other frame: reading back costs
     const margin = 0.04 * Math.min(Wd, Hd);
     const pts = TR.cand.filter((q) => q.x > margin && q.x < Wd - margin && q.y > margin && q.y < Hd - margin).map((q) => Object.assign({}, q, { used: false }));
     if (P.tk_pick === 'random') pts.sort((a, b) => b.r - a.r); else pts.sort((a, b) => b.w - a.w);
@@ -9462,7 +9474,19 @@ window.Confluence = { createPanel: window.createPanel };
     opt.bar = (Array.isArray(opt.bar) ? opt.bar : []).concat([{ id: 'tk', label: 'Tracker', key: hot ? hot.toUpperCase() : undefined, group: own ? 'Track › Targets' : 'Tracker › Targets',
       on: () => !!panel && panel.values[KEY] === 'on', run: flip }]);
     if (!own) {
-      if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([TAB]);
+      // [gallery] `track: [{ id, name, tip, points() }]`: things of its own a page offers under Lock onto, beside the
+      // picture's bright spots and movement. points() gives [{ x, y, w, id }]: place as shares of the picture (0..1 from
+      // its top left), strength 0..1 (Only above applies), and a steady number per thing if it has one.
+      SRCS = {};
+      let tab = TAB;
+      const mine = (Array.isArray(opt.track) ? opt.track : []).filter((s) => s && s.id && typeof s.points === 'function' && !/^(bright|move|dark|any)$/.test(s.id));
+      if (mine.length) {
+        mine.forEach((s) => { SRCS[s.id] = s; });
+        tab = Object.assign({}, TAB, { groups: TAB.groups.map((g) => Object.assign({}, g, { rows: g.rows.map((r) => (r.k !== 'tk_src' ? r : Object.assign({}, r, {
+          options: mine.map((s) => [s.id, s.name || s.id]).concat(r.options),
+          tip: mine.map((s) => (s.name || s.id) + ': ' + (s.tip || 'this page\u2019s own.')).join(' ') + ' ' + r.tip }))) })) });
+      }
+      if (Array.isArray(opt.tabs)) opt.tabs = opt.tabs.concat([tab]);
       const KEYS = [];
       TAB.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) KEYS.push(r.k); if (r.colors) r.colors.forEach((c) => KEYS.push(c.k)); }));
       opt.keep = (opt.keep || []).concat(KEYS);          // presets leave the tracker alone
@@ -9478,7 +9502,7 @@ window.Confluence = { createPanel: window.createPanel };
 
   // run straight after the experiment's frame (the frame callback that ticks the panel), in the same task, so the
   // picture can still be read
-  let ticked = false, lastDt = 1 / 60;
+  let ticked = false, lastDt = 1 / 60, SRCS = {};
   const rafPrev = W.requestAnimationFrame;
   W.requestAnimationFrame = function (cb) {
     return rafPrev.call(W, (ts) => {
