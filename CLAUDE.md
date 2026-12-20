@@ -805,3 +805,12 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   swirl size = Scale x 24 px), a steady pull along Direction and round the picture's own bright edges (Twist), softened a little each
   frame, kept x Trail; the new frame is laid in where brighter (max). Other modes unchanged. Known: stars get dragged into short dashes.
   Checked in the sandbox only (stills at 10-20 fps; the smoke's speed depends on the frame rate, so it will run faster on a real GPU).
+- Slow rings pass (2026-12-20, the owner: more control over the rings' motion, more slow motion; storageKey light-leaks-5, flag
+  'light-leaks-fx5'). Paths › Movement: Pace `pa_pace` (the rings' own clock = Speed x Pace, default 0.3; drives roll, dive, turn,
+  swell), Position `pa_pos` (by hand: adds to the roll and to the dive's phase; meant for an LFO, macro or sound), Roll (`pa_drift`,
+  renamed), In step `pa_same`, Turn `pa_turn`, Swell `pa_swell`, Change takes `pa_morph` (s), Soft jolts `pa_glide`. Nested and
+  Touching rings now keep state in JS (RS[i]: ang rolls on, at / off / rat / sol / w / br eased toward what the seed asks), so a new
+  variation glides there instead of jumping; uQ carries (bright side, solid, line weight, brightness) and the shader's hashes for
+  laid-out rings no longer follow the seed. With Change takes > 0 the rings don't redraw (Draws in) or shrink (Ignites) on a cut.
+  Scattered is as before apart from Pace. Presets Slow machine, By hand; Paths cuts every 4 bars. Checked as frame sequences in the
+  sandbox (a variation change glides, Position drives the rings with Pace 0); the feel not judged.

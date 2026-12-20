@@ -58,9 +58,16 @@ const PATHS = [
   P('pa_cres', 'Crescent', 0, 1, .7, offOr(pct), 'Each ring is lit from one side: heavy and bright there, thinning to almost nothing opposite. Nested and Touching: the bright side is where two rings meet.'),
   P('pa_glint', 'Glints', 0, 2, .7, offOr(f2), 'A hot point with a thin flare across it, on each ring\'s bright side.'),
   SUB('paths', 'Movement'),
+  P('pa_pace', 'Pace', 0, 2, .3, (v) => (v ? v.toFixed(2) + '\u00d7' : 'by hand'), 'How fast the rings move, on top of Speed. Low: slow motion. 0: they only move when Position is turned.'),
+  P('pa_pos', 'Position', 0, 1, 0, pct, 'Moves the rings by hand: turning it rolls them and sinks the view into them (when Dive is on). Put an LFO, a macro or the sound on it to drive the motion yourself.'),
   P('pa_dive', 'Dive', -2, 2, .25, (v) => (v ? f2(v) : 'still'), 'Scattered: the rings fly outward from the middle, each fading in small and out large, like falling into them (below 0: inward). Nested and Touching: the view sinks slowly into the rings and comes back out.'),
-  P('pa_draw', 'Draws in', 0, 6, 1.5, (v) => (v ? v.toFixed(1) + ' s' : 'at once'), 'After each new variation the rings draw themselves round, over this long.'),
-  P('pa_drift', 'Drift', 0, 2, .5, (v) => (v ? f2(v) : 'still'), 'The rings wander round their places (Nested: roll round inside each other), at Speed 1×.'),
+  P('pa_draw', 'Draws in', 0, 6, 1.5, (v) => (v ? v.toFixed(1) + ' s' : 'at once'), 'After each new variation the rings draw themselves round, over this long. (Nested and Touching: only when Change takes is a cut.)'),
+  P('pa_drift', 'Roll', 0, 2, .5, (v) => (v ? f2(v) : 'still'), 'The rings wander round their places (Nested: roll round inside each other), at Speed 1×.'),
+  P('pa_same', 'In step', 0, 1, .3, pct, 'How alike the rings roll. 0%: each its own speed and way. 100%: all together, like one machine.', { when: (v) => v.style === 'paths' && v.pa_lay !== 'scatter' }),
+  P('pa_turn', 'Turn', -2, 2, 0, (v) => (v ? f2(v) : 'still'), 'The whole arrangement turns slowly round.', { when: (v) => v.style === 'paths' && v.pa_lay !== 'scatter' }),
+  P('pa_swell', 'Swell', 0, 1, .3, offOr(pct), 'The rings slowly grow and shrink against each other.', { when: (v) => v.style === 'paths' && v.pa_lay !== 'scatter' }),
+  P('pa_morph', 'Change takes', 0, 8, 3, (v) => (v ? v.toFixed(1) + ' s' : 'a cut'), 'A new variation does not jump: the rings glide to their new sizes and places over this long. 0: a hard cut.', { step: .1, when: (v) => v.style === 'paths' && v.pa_lay !== 'scatter' }),
+  P('pa_glide', 'Soft jolts', 0, 1, .7, pct, 'How softly the rings take the beat\'s jolts (Motion \u203a Jolts). 0%: they snap.', { when: (v) => v.style === 'paths' && v.pa_lay !== 'scatter' }),
   P('pa_spin', 'Arcs turn', -2, 2, .4, (v) => (v ? f2(v) : 'still'), 'Open arcs turn round their rings.', { when: (v) => v.style === 'paths' && v.pa_arc < 1 }),
 ];
 const NIGHT = ['#020103', '#ff4a1c', '#7a0a14', '#fff4e6', '#2b6bff'];
@@ -153,7 +160,9 @@ const PRESETS = [
   { name: 'Streaks', desc: 'Thin upright lines in two colours.', ...lk({ lk_shape: 'streaks', lk_n: 9, lk_w: .9, lk_h: .8, lk_t: 5, tint: .7, live: 1, cutevery: '8' }, 2, { gx_smlen: 320, gx_smway: 'one', gx_pramt: 40, gx_smtint: '#ffffff' }) },
   { name: 'Sideways', desc: 'The same light dragged across instead of up.', ...lk({ lk_shape: 'streaks', lk_n: 5, lk_w: .5, lk_h: .5, lk_t: 8, angle: 90 }, 4, { gx_smdir: 0, gx_prdir: 90, gx_smlen: 600, gx_smtint: '#9fc0ff' }) },
   { name: 'White block', ...lk({ lk_shape: 'block', lk_w: .45, lk_h: .6, lk_edge: .5, hot: .6 }, 1, { gx_pramt: 110, gx_smlen: 260, gx_smtint: '#ffffff' }) },
-  { name: 'Paths', desc: 'Rings inside rings, touching and rolling, some of them dark discs; their light trails off as smoke and blue rays.', ...pa({}) },
+  { name: 'Paths', desc: 'Rings inside rings, touching and rolling, some of them dark discs; their light trails off as smoke and blue rays.', ...pa({ cutevery: '16', jolt: .3 }) },
+  { name: 'Slow machine', desc: 'Slow motion: the rings roll together like one mechanism, the whole thing turning, no cuts.', ...pa({ pa_n: 5, pa_pace: .12, pa_same: 1, pa_turn: .5, pa_swell: .5, pa_dive: .3, pa_drift: 1, cutevery: 'off', jolt: 0, beat: .2, live: .3 }, 1, { gx_rykick: 0, gx_ryjump: 0, gx_prkick: .2, gx_gwkick: .2, gx_rymove: .3, gx_sdamt: 50 }) },
+  { name: 'By hand', desc: 'Nothing moves by itself: turn Style \u203a Position (or put an LFO, a macro or the sound on it).', ...pa({ pa_n: 5, pa_pace: 0, pa_dive: .5, pa_drift: 1, pa_swell: 0, cutevery: 'off', jolt: 0, beat: 0, live: 0, sway: 0 }, 1, { gx_rykick: 0, gx_ryjump: 0, gx_prkick: 0, gx_gwkick: 0, gx_rymove: 0 }) },
   { name: 'Two moons', desc: 'Two discs, one resting on the other, lit where they meet.', ...pa({ pa_lay: 'chain', pa_n: 2, pa_size: .55, pa_scatter: 0, pa_solid: 1, pa_cres: .9, pa_glint: 1, pa_w: 2.2, pa_dive: .15, cutevery: 'off' }, 1, { gx_rytwist: 0, gx_rylen: .4, gx_sdamt: 50 }) },
   { name: 'Eclipse', desc: 'One dark disc with a burning edge, smoke running off it.', ...pa({ pa_lay: 'scatter', pa_n: 1, pa_size: .5, pa_w: 2.4, pa_wob: 0, pa_solid: 1, pa_cres: .6, pa_glint: 1.2, halo: .4, pa_dive: 0, live: .6, cutevery: 'off' }, 1, { gx_rytwist: 0, gx_rylen: .45, gx_ryamt: .5, gx_sdamt: 90, gx_sdfeed: .96 }) },
   { name: 'Inside the rings', desc: 'Sinking through ring after ring, only lines, no discs.', ...pa({ pa_n: 7, pa_solid: 0, pa_cres: .5, pa_dive: .6, pa_drift: 1, pa_wmix: 1 }, 1, { gx_rytwist: 80, gx_rylen: .6, gx_sdamt: 40 }) },
@@ -178,10 +187,10 @@ function otherStyle() { panel.set('style', V.style === 'leak' ? 'paths' : 'leak'
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,                  // the shared effects stack, its glitch quiet at first …
   chainOn: ['lsmear', 'lprism', 'lglow', 'lgrain'],           // … and the layers that make the light switched on from the start
-  quiet: { hero: ['lk_w', 'lk_h', 'lk_gap', 'lk_edge', 'pa_size', 'pa_scatter', 'pa_arc', 'pa_wob', 'pa_solid', 'pa_cres', 'pa_glint', 'pa_wmix', 'pa_drift', 'pa_draw', 'live', 'ignite', 'beat', 'jolt', 'size', 'vary', 'bright', 'halo', 'hot', 'flick', 'stars', 'dust', 'twinkle', 'tint', 'speed', 'sway', 'breath', 'follow', 'swell'],
+  quiet: { hero: ['lk_w', 'lk_h', 'lk_gap', 'lk_edge', 'pa_size', 'pa_scatter', 'pa_arc', 'pa_wob', 'pa_solid', 'pa_cres', 'pa_glint', 'pa_wmix', 'pa_pace', 'pa_pos', 'pa_same', 'pa_swell', 'pa_glide', 'pa_drift', 'pa_draw', 'live', 'ignite', 'beat', 'jolt', 'size', 'vary', 'bright', 'halo', 'hot', 'flick', 'stars', 'dust', 'twinkle', 'tint', 'speed', 'sway', 'breath', 'follow', 'swell'],
     line: ['angle', 'lk_lean'], value: ['lk_n', 'pa_n'],
     tint: (gid) => ({ shape: '#c4b5ea', light: '#f0d88e', colour: '#e6b3c6', motion: '#8fd3c1' })[gid.split('/')[0]] || null },
-  title: 'Light Leaks', storageKey: 'light-leaks-4', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'motion', areas: { pointer: ['follow'] },
+  title: 'Light Leaks', storageKey: 'light-leaks-5', tempo: 120, tabs: TABS, presets: PRESETS, lfoTab: 'motion', areas: { pointer: ['follow'] },
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: doPulse }, n: { label: 'Next shape', run: nextShape }, v: { label: 'New variation', run: newSeed } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
     { label: 'Pulse', run: doPulse, key: 'S', group: 'Movement' }, { label: 'Next shape', run: nextShape, key: 'N', group: 'Style' }, { label: 'Variation', run: newSeed, key: 'V', group: 'Placement' }],
@@ -210,7 +219,7 @@ let styleWas = V.style;
 panel.on('change', (k) => { if (k === 'style' && V.style !== styleWas) { styleWas = V.style; applyFx(V.style); } });
 panel.on('preset', (name) => { const p = PRESETS.find((x) => x.name === name); if (p) { styleWas = p.values.style; applyFx(p.values.style, p.fx, p.layers); newSeed(); } });
 try {   // the very first visit: the Leak style's Post settings (after that, whatever was left is kept)
-  if (!localStorage.getItem('light-leaks-fx4')) { localStorage.setItem('light-leaks-fx4', '1'); applyFx(V.style); }
+  if (!localStorage.getItem('light-leaks-fx5')) { localStorage.setItem('light-leaks-fx5', '1'); applyFx(V.style); }
 } catch (e) {}
 
 // ---------------------------------------------------------------- WebGL
@@ -227,7 +236,7 @@ precision mediump float;
 uniform vec2 uCenter, uRot, uLean;
 uniform float uUnit, uT, uStyle, uSeed, uBright, uHalo, uHot, uBreath, uPulse, uFlick, uPx, uTint, uVary, uSway, uDpr, uLive, uIgn, uCut;
 uniform vec3 uJ;                    // this beat's jolt: across, up, size (each -1..1 x Jolts)
-uniform vec4 uR[8], uQ[8], uC;     // Paths: each ring as laid out by the page (x, y, radius, how much it shows; uQ.x: the angle of its bright side). uC: laid out by the page (1) or here (0), solid discs, crescent, glints
+uniform vec4 uR[8], uQ[8], uC;     // Paths: each ring as laid out by the page (x, y, radius, how much it shows; uQ: the angle of its bright side, how solid a disc it is, its line's weight, its brightness). uC: laid out by the page (1) or here (0), solid discs, crescent, glints
 uniform float uWmix;
 uniform vec4 uA, uB, uM, uS;           // the style's own controls (see the frame loop); uM: how far the leak has travelled, the rings' dive (a phase), dive on, draws in (s); uS: stars, dust, twinkle, their drift (px)
 uniform vec3 cBg, cLight, cDeep, cHot, cAlt;
@@ -310,7 +319,8 @@ void main() {
     float arcNow = uB.x * (uM.w > 0.0 ? smoothstep(0.0, 1.0, uCut / uM.w) : 1.0);
     for (int i = 0; i < 8; i++) {
       float k = float(i); if (k >= uA.x) break;
-      float a = h1(uSeed + k * 1.3 + 0.5), b = h1(uSeed + k * 2.9 + 7.0), c = h1(uSeed + k * 5.1 + 2.0);
+      float sd = uC.x < 0.5 ? uSeed : 7.0;              // laid out by the page: a variation changes nothing here by itself, the page glides there
+      float a = h1(sd + k * 1.3 + 0.5), b = h1(sd + k * 2.9 + 7.0), c = h1(sd + k * 5.1 + 2.0);
       vec2 ctr; float r, fade, la;                     // la: the angle of the ring's bright side
       if (uC.x < 0.5) {
         float s = i == 0 ? 0.41 : fract(c + uM.y);     // s: how far out the ring has flown
@@ -321,20 +331,20 @@ void main() {
         la = a * 6.2832 + uB.z * (c - 0.5) * 0.8;
       } else {
         ctr = uR[i].xy; fade = uR[i].w; la = uQ[i].x;
-        r = uR[i].z * (1.0 + uLive * 0.05 * sin(t * (0.5 + a) + b * 6.0)) * (1.0 - 0.4 * ig);
+        r = uR[i].z * (1.0 + uLive * 0.05 * sin(t * (0.5 + a) + b * 6.0));
       }
       vec2 q = p - ctr;
       float ang = atan(q.y, q.x), len = length(q);
       r *= 1.0 + uB.y * 0.12 * (sin(ang * 2.0 + t * 0.3 + a * 6.0) + 0.5 * sin(ang * 5.0 - t * 0.2 + b * 6.0));
       // a solid disc hides what was drawn before it
-      float cov = step(h1(uSeed + k * 9.7 + 4.0), uC.y) * (1.0 - smoothstep(-uPx, uPx, len - r)) * fade;
+      float cov = (uC.x < 0.5 ? step(h1(uSeed + k * 9.7 + 4.0), uC.y) : uQ[i].y) * (1.0 - smoothstep(-uPx, uPx, len - r)) * fade;
       acc *= 1.0 - cov; alt *= 1.0 - cov; vis *= 1.0 - cov;
       float lit = 0.5 + 0.5 * cos(ang - la);
-      float w = uA.w * mix(1.0, 0.35 + 2.6 * b * b, uWmix) * (1.0 + uC.z * 2.5 * pow(lit, 6.0));
+      float w = uA.w * (uC.x < 0.5 ? mix(1.0, 0.35 + 2.6 * b * b, uWmix) : uQ[i].z) * (1.0 + uC.z * 2.5 * pow(lit, 6.0));
       float d = abs(len - r) - w;
       float open = cos(ang - a * 6.2832 - uB.w * (c - 0.3) * 2.0), lim = cos(3.14159 * arcNow);
       float m = arcNow >= 0.999 ? 1.0 : smoothstep(lim, lim + 0.05, open) * step(0.001, arcNow);
-      vec3 e = emit(d, uPx * 0.7, w) * m * (0.5 + 0.5 * a) * fade * mix(1.0, 0.05 + 1.5 * lit * lit * lit, uC.z);
+      vec3 e = emit(d, uPx * 0.7, w) * m * (uC.x < 0.5 ? 0.5 + 0.5 * a : uQ[i].w) * fade * mix(1.0, 0.05 + 1.5 * lit * lit * lit, uC.z);
       vec2 gq = q - r * vec2(cos(la), sin(la));           // the glint: a hot point and a thin flare across it
       float gli = uC.w * fade * m * (exp(-dot(gq, gq) / (r * r * 0.003 + uPx * uPx * 6.0)) + 0.5 * exp(-abs(gq.y) / (uPx * 1.5 + r * 0.004)) * exp(-abs(gq.x) / (r * 0.4 + 0.02)));
       e.xz += gli;
@@ -396,33 +406,54 @@ resize();
 /* Paths, Nested and Touching: where each ring lies, worked out here once a frame (x, y, radius, how much it shows; the angle of its bright side) */
 const hj = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 const RG = new Float32Array(32), RQ = new Float32Array(32);
-function layRings() {
+/* Each ring keeps its own state, eased toward what the variation asks (Change takes), so a new variation glides instead of jumping:
+   ang = where it touches (rolls on by itself), off = its place in a row, rat = its size, sol / w / br = disc, line weight, brightness */
+const RS = []; for (let i = 0; i < 8; i++) RS.push({ ang: i * 2.4, at: 0, off: 0, rat: .6, sol: 0, w: 1, br: 1, ph: 0, fresh: true });
+const JS = [0, 0, 0]; let turn = 0, swph = 0;
+function layRings(dt, rd) {                 // dt: real seconds, rd: the rings' own time (Speed x Pace)
   const n = Math.min(8, Math.round(V.pa_n)), nest = V.pa_lay === 'nest', C = [];
-  let x = 0, y = 0, r = V.pa_size * (nest ? 1.9 : .6), pr = r;
-  for (let i = 0; i < n; i++) {
-    const a = hj(seed + i * 1.3 + .5), b = hj(seed + i * 2.9 + 7), c = hj(seed + i * 5.1 + 2);
-    let ang = a * 6.2832 + drift * (.25 + .5 * b) * (c > .5 ? 1 : -1);          // Nested: where it touches the ring round it
-    if (i > 0) {
-      if (nest) { r = pr * (.5 + .28 * b); x += (pr - r) * Math.cos(ang); y += (pr - r) * Math.sin(ang); }
-      else {                                                                       // Touching: a row, upward on the whole, each link swinging a little
-        r = V.pa_size * (.3 + .6 * b);
-        const ca = Math.PI / 2 + (a - .5) * 2.4 * V.pa_scatter + .5 * Math.sin(drift * (.3 + .4 * b) + c * 6);
-        x += (pr + r) * Math.cos(ca); y += (pr + r) * Math.sin(ca); ang = ca + Math.PI;
-      }
+  const k = V.pa_morph > 0 ? 1 - Math.exp(-dt * 3 / V.pa_morph) : 1, hand = V.pa_pos * 6;
+  turn += rd * V.pa_turn * .5; swph += rd;
+  for (let i = 0; i < 3; i++) JS[i] += (jolt[i] * V.jolt - JS[i]) * (V.pa_glide > 0 ? 1 - Math.exp(-dt * 6 / V.pa_glide) : 1);
+  let x = 0, y = 0, pr = 0;
+  for (let i = 0; i < 8; i++) {
+    const a = hj(seed + i * 1.3 + .5), b = hj(seed + i * 2.9 + 7), c = hj(seed + i * 5.1 + 2), q = RS[i], e = q.fresh ? 1 : k;
+    const sp = (.25 + .5 * b) * (c > .5 ? 1 : -1), same = V.pa_same;
+    q.ang += rd * V.pa_drift * (sp * (1 - same) + .5 * same);                      // rolls on
+    q.at += ((a - .5) * 2.6 - q.at) * e;                                                // a new variation: each glides round to a new place
+    q.ph += rd * V.pa_drift * (.3 + .4 * b);
+    q.off += ((a - .5) * 2.4 - q.off) * e;
+    q.rat += (b - q.rat) * e;
+    q.sol += ((hj(seed + i * 9.7 + 4) < V.pa_solid ? 1 : 0) - q.sol) * e;
+    q.w += ((1 + (.35 + 2.6 * b * b - 1) * V.pa_wmix) - q.w) * e;
+    q.br += (.5 + .5 * a - q.br) * e;
+    q.fresh = false;
+    if (i >= n) continue;
+    const sw = 1 + V.pa_swell * .22 * Math.sin(swph * (.25 + .2 * hj(i * 3.7 + 1)) + i * 2.1);
+    let r, ang = q.ang + q.at + hand * (sp * (1 - same) + .5 * same);
+    if (i === 0) r = V.pa_size * (nest ? 1.9 : .6) * (nest ? 1 : sw);
+    else if (nest) { r = pr * Math.min(.9, (.5 + .28 * q.rat) * sw); x += (pr - r) * Math.cos(ang); y += (pr - r) * Math.sin(ang); }
+    else {                                                                         // Touching: a row, upward on the whole, each link swinging a little
+      r = V.pa_size * (.3 + .6 * q.rat) * sw;
+      const ca = Math.PI / 2 + q.off * V.pa_scatter + .5 * Math.sin(q.ph + hand * (.3 + .4 * b) + i * 2.3);
+      x += (pr + r) * Math.cos(ca); y += (pr + r) * Math.sin(ca); ang = ca + Math.PI;
     }
-    C.push([x, y, r, ang]); pr = r;
+    C.push([x, y, r, ang, q]); pr = r;
   }
   // Dive: the view sinks in toward the innermost ring (Nested) or the middle of the row, and comes back
-  const ph = V.pa_dive ? .5 - .5 * Math.cos(dive * 5) : 0, L = C[n - 1];
+  const ph = V.pa_dive ? .5 - .5 * Math.cos(dive * 5 + V.pa_pos * Math.PI) : 0, L = C[n - 1];
   let fx = 0, fy = 0, z = 1;
   if (nest) { z = Math.pow(Math.min(7, Math.max(1, C[0][2] / L[2] * .7)), ph); fx = L[0] * ph; fy = L[1] * ph; }
   else { C.forEach((q) => { fx += q[0] / n; fy += q[1] / n; }); z = Math.pow(1.9, ph); }
+  const ct = Math.cos(turn), st = Math.sin(turn);
   C.forEach((q, i) => {
-    RG[i * 4] = (q[0] - fx) * z + jolt[0] * V.jolt * .07 * (1 + i * .3); RG[i * 4 + 1] = (q[1] - fy) * z + jolt[1] * V.jolt * .07 * (1 + i * .3);
-    RG[i * 4 + 2] = q[2] * z; RG[i * 4 + 3] = 1; RQ[i * 4] = q[3];
+    const px = (q[0] - fx) * z, py = (q[1] - fy) * z, jk = .07 * (1 + i * .3);
+    RG[i * 4] = px * ct - py * st + JS[0] * jk; RG[i * 4 + 1] = px * st + py * ct + JS[1] * jk;
+    RG[i * 4 + 2] = q[2] * z * (1 + JS[2] * .05); RG[i * 4 + 3] = 1;
+    RQ[i * 4] = q[3] + turn; RQ[i * 4 + 1] = q[4].sol; RQ[i * 4 + 2] = q[4].w; RQ[i * 4 + 3] = q[4].br;
   });
 }
-let beatN = -1, beatK = 0; const jolt = [0, 0, 0];
+let ringD = 0, beatN = -1, beatK = 0; const jolt = [0, 0, 0];
 let last = performance.now(), time = 0, fps = 60, drift = 0, spin = 0, sdrift = 0, cutAt = -1, travel = 0, dive = 0;   // drift, spin: how far the rings have wandered and their arcs turned
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .1);
@@ -431,18 +462,19 @@ function frame(now) {
   panel.tick(dt);
   if (innerWidth !== vw || innerHeight !== vh || Math.min(devicePixelRatio, 2) !== dpr) resize();   // the panel changes the picture's space without a resize event
   if (!paused) {
-    const d = dt * V.speed;
-    time += d; cutT += d; travel = V.lk_travel ? travel + d * V.lk_travel * .5 : 0; dive += d * V.pa_dive * .12; drift += d * V.pa_drift; spin += d * V.pa_spin; sdrift += d * V.sdrift; pulse = Math.max(0, pulse - dt * .9);
+    const d = dt * V.speed, rd = d * V.pa_pace; ringD = rd;
+    time += d; cutT += d; travel = V.lk_travel ? travel + d * V.lk_travel * .5 : 0; dive += rd * V.pa_dive * .12; drift += rd * V.pa_drift; spin += d * V.pa_spin; sdrift += d * V.sdrift; pulse = Math.max(0, pulse - dt * .9);
     const bts = panel.beats(), bn = Math.floor(bts);
     beatK = Math.exp(-(bts - bn) * 4.5);                                     // a kick on each beat, falling away
     if (bn !== beatN) { beatN = bn; for (let i = 0; i < 3; i++) jolt[i] = Math.random() * 2 - 1; }
-    dive += d * V.pa_dive * .12 * V.jolt * beatK * 6;                       // the rings lurch forward on the beat
+    dive += rd * V.pa_dive * .12 * V.jolt * beatK * 6;                       // the rings lurch forward on the beat
     if (V.cutevery !== 'off') {                      // cuts in time with the tempo
       const n = Math.floor(panel.beats() / +V.cutevery);
       if (cutAt >= 0 && n !== cutAt) { if (V.cutshape === 'on' && V.style === 'leak') nextShape(); newSeed(); }
       cutAt = n;
     } else cutAt = -1;
   }
+  if (paused) ringD = 0;
   lean[0] += (-mouse[0] * V.follow * .5 - lean[0]) * .04;
   lean[1] += (-mouse[1] * V.follow * .5 - lean[1]) * .04;
 
@@ -462,7 +494,7 @@ function frame(now) {
     gl.uniform4f(U.uA, V.pa_n, V.pa_size, V.pa_scatter, V.pa_w * .5 * px);
     gl.uniform4f(U.uB, V.pa_arc, V.pa_wob, drift, spin);
     const laid = V.pa_lay !== 'scatter';
-    if (laid) { layRings(); gl.uniform4fv(U['uR[0]'], RG); gl.uniform4fv(U['uQ[0]'], RQ); }
+    if (laid) { layRings(paused ? 0 : dt, ringD); gl.uniform4fv(U['uR[0]'], RG); gl.uniform4fv(U['uQ[0]'], RQ); }
     gl.uniform4f(U.uC, laid ? 1 : 0, V.pa_solid, V.pa_cres, V.pa_glint);
     gl.uniform1f(U.uWmix, V.pa_wmix);
   } else {
@@ -471,7 +503,7 @@ function frame(now) {
     gl.uniform4f(U.uB, V.lk_gap, V.lk_lean, V.lk_edge, V.lk_t * .5 * px);
   }
   const span = Math.max(canvas.width - inset, canvas.height) / unit / 2 + .7;          // the leak comes back in once it is well off the picture
-  gl.uniform4f(U.uM, ((travel + span) % (2 * span) + 2 * span) % (2 * span) - span, dive, V.pa_dive ? 1 : 0, V.pa_draw);
+  gl.uniform4f(U.uM, ((travel + span) % (2 * span) + 2 * span) % (2 * span) - span, dive, V.pa_dive ? 1 : 0, V.style === 'paths' && V.pa_lay !== 'scatter' && V.pa_morph > 0 ? 0 : V.pa_draw);
   gl.uniform1f(U.uLive, V.live);
   gl.uniform1f(U.uIgn, V.ignite);
   gl.uniform1f(U.uCut, cutT);
