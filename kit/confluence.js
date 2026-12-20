@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 6e6039c1c0). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 4d6ffeff4a). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -7261,9 +7261,19 @@ window.Confluence = { createPanel: window.createPanel };
     'float Ls(sampler2D t, vec2 p, vec2 s){ return (L(t,p)*2.+L(t,p+vec2(s.x,0.))+L(t,p-vec2(s.x,0.))+L(t,p+vec2(0.,s.y))+L(t,p-vec2(0.,s.y)))/6.; }\n' +
     'vec3 fr(sampler2D t, vec2 p, vec2 d, float f){ return vec3(texture(t,p-d*(1.+f)).r,texture(t,p-d).g,texture(t,p-d*(1.-f)).b); }\n' +
     'vec2 dv(float a){ return vec2(cos(a),-sin(a)); }\n' +
+    'float hN(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\n' +
+    'float vN(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hN(i),hN(i+vec2(1.,0.)),f.x),mix(hN(i+vec2(0.,1.)),hN(i+1.),f.x),f.y); }\n' +
+    'float fN(vec2 p){ return vN(p)*.6+vN(p*2.1+7.)*.3+vN(p*4.3+3.)*.1; }\n' +
     'void main(){ vec2 uv=gl_FragCoord.xy/uRes, px=1./uRes, s=px*max(uA.w,1.); float m=uA.x;\n' +
     '  if(m<0.5){ float l=Ls(uTex,uv,s); vec2 d=dv(uA.z+uB.y*6.2832*l)*(l-0.5)*2.*uA.y*px; o=vec4(fr(uTex,uv,d,uB.w),1.); return; }\n' +
     '  if(m<1.5){ float l=Ls(uPrev,uv,s); vec2 d=dv(uA.z+uB.y*6.2832*l)*(0.15+l)*uA.y*0.06*px; o=vec4(mix(texture(uTex,uv).rgb,fr(uPrev,uv,d,uB.w),uB.z),1.); return; }\n' +
+    /* [gallery] Smoke (2026-12-20): the last frame carried along a slowly changing field of swirls (uB.x: its clock), a steady pull one way, and round the picture's own bright edges (Twist); the new frame is laid in where it is brighter, so light trails off like smoke */
+    '  if(m>2.5){ vec2 q=gl_FragCoord.xy/(max(uA.w,1.)*24.); float tt=uB.x*0.15, e=0.35, n0=fN(q+vec2(0.,tt));\n' +
+    '    vec2 cu=vec2(fN(q+vec2(0.,e+tt))-n0,n0-fN(q+vec2(e,tt)))/e;\n' +
+    '    vec2 gp=vec2(Ls(uPrev,uv+vec2(s.x,0.),s)-Ls(uPrev,uv-vec2(s.x,0.),s),Ls(uPrev,uv+vec2(0.,s.y),s)-Ls(uPrev,uv-vec2(0.,s.y),s));\n' +
+    '    vec2 d=(cu+dv(uA.z)*0.6+vec2(gp.y,-gp.x)*uB.y*8.)*uA.y*0.06*px;\n' +
+    '    vec2 b=px*1.5, c=uv-d; vec3 pv=(fr(uPrev,uv,d,uB.w)*2.+texture(uPrev,c+vec2(b.x,0.)).rgb+texture(uPrev,c-vec2(b.x,0.)).rgb+texture(uPrev,c+vec2(0.,b.y)).rgb+texture(uPrev,c-vec2(0.,b.y)).rgb)/6.;\n' +
+    '    o=vec4(max(texture(uTex,uv).rgb,pv*uB.z),1.); return; }\n' +
     '  vec2 g=vec2(Ls(uTex,uv+vec2(s.x,0.),s)-Ls(uTex,uv-vec2(s.x,0.),s),Ls(uTex,uv+vec2(0.,s.y),s)-Ls(uTex,uv-vec2(0.,s.y),s));\n' +
     '  o=vec4(fr(uTex,uv,g*uA.y*2.*px,uB.w),1.); }';
   /* [gallery] Mosaic › Outlines: a line grid lives on after its cut, until it has drawn, held and gone (Hold: until a new grid comes) */
@@ -7278,12 +7288,12 @@ window.Confluence = { createPanel: window.createPanel };
   function sdPass(src, PR) {               // into its own pair of textures (Melt reads the one it drew last frame); returns what it drew
     const e = eng, gl = e.gl, w = e.w, h = e.h;
     if (!e.sdA || e.sdA.w !== w || e.sdA.h !== h) { ['sdA', 'sdB'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } }); e.sdA = tex(gl, w, h); e.sdB = tex(gl, w, h); e.sdLive = false; }
-    const m = { melt: 1, glass: 2 }[P.gx_sdmode] || 0, to = e.sdA, prev = e.sdB;
-    if (m === 1 && !e.sdLive) blit(src, prev);
+    const m = { melt: 1, glass: 2, smoke: 3 }[P.gx_sdmode] || 0, to = e.sdA, prev = e.sdB;
+    if ((m === 1 || m === 3) && !e.sdLive) blit(src, prev);
     const dir = (gwv('gx_sddir', 90) + performance.now() / 1000 * gwv('gx_sdspeed', 0)) * Math.PI / 180;
     pass(e, e.P.sd, to, w, h, (T, u) => { T('uTex', src); T('uPrev', prev); gl.uniform2f(u.uRes, w, h);
       gl.uniform4f(u.uA, m, gwv('gx_sdamt', 24) * PR * LAY.disp, dir, gwv('gx_sdscale', 6) * PR);
-      gl.uniform4f(u.uB, 0, gwv('gx_sdtwist', 0), Math.min(0.995, gwv('gx_sdfeed', 0.9)), gwv('gx_sdfringe', 0)); });
+      gl.uniform4f(u.uB, performance.now() / 1000 % 3600, gwv('gx_sdtwist', 0), Math.min(0.995, gwv('gx_sdfeed', 0.9)), gwv('gx_sdfringe', 0)); });
     e.sdA = prev; e.sdB = to; sdUsed = true;
     return to;
   }
@@ -9022,13 +9032,13 @@ window.Confluence = { createPanel: window.createPanel };
     const SD_G = { name: 'Self displacement', id: 'gx-sd', open: true, rows: [
       { type: 'note', text: CHAIN ? 'The picture pushes itself around by its own brightness, at its place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'The picture pushes itself around by its own brightness, drawn over everything (before Glow).' },
       ch('gx_sdon', 'Self displacement', 'off', [['off', 'Off'], ['on', 'On']], 'The picture moved by its own brightness, drawn after the glitch.'),
-      Object.assign(ch('gx_sdmode', 'Mode', 'bright', [['bright', 'Brightness'], ['melt', 'Melt'], ['glass', 'Glass']], 'Brightness: bright parts push one way, dark parts the other. Melt: each frame runs on from the last, so the picture drips and smears. Glass: bent along its own edges, like looking through ribbed glass.'), { seg: true }),
+      Object.assign(ch('gx_sdmode', 'Mode', 'bright', [['bright', 'Brightness'], ['melt', 'Melt'], ['smoke', 'Smoke'], ['glass', 'Glass']], 'Brightness: bright parts push one way, dark parts the other. Melt: each frame runs on from the last, so the picture drips and smears. Smoke: the light trails off in slow swirls, like smoke or ink in water. Glass: bent along its own edges, like looking through ribbed glass.'), { seg: true }),
       sl('gx_sdamt', 'Amount', 0, 200, 1, 24, (v) => Math.round(v) + ' px', 'How far the picture is pushed. Melt: how fast it runs.', { look: 'circle' }),
-      Object.assign(sl('gx_sddir', 'Direction', 0, 360, 1, 90, (v) => Math.round(v) + '\u00b0', 'Which way it is pushed. 90\u00b0: down.', { look: 'line' }), { when: { gx_sdmode: ['bright', 'melt'] } }),
+      Object.assign(sl('gx_sddir', 'Direction', 0, 360, 1, 90, (v) => Math.round(v) + '\u00b0', 'Which way it is pushed. 90\u00b0: down.', { look: 'line' }), { when: { gx_sdmode: ['bright', 'melt', 'smoke'] } }),
       sl('gx_sdscale', 'Scale', 1, 64, 1, 6, (v) => Math.round(v) + ' px', 'How far round each spot the brightness is read. Small: fine, grainy detail; large: broad, smooth bends.', { look: 'circle' }),
-      Object.assign(sl('gx_sdtwist', 'Twist', 0, 1, 0.01, 0, pct, 'Turns the direction with the brightness, so the push swirls instead of going one way.'), { when: { gx_sdmode: ['bright', 'melt'] } }),
-      Object.assign(sl('gx_sdspeed', 'Turning', -180, 180, 1, 0, (v) => Math.round(v) + '\u00b0/s', 'Turns the direction by itself, this many degrees a second.'), { when: { gx_sdmode: ['bright', 'melt'] } }),
-      Object.assign(sl('gx_sdfeed', 'Trail', 0.5, 0.99, 0.01, 0.9, pct, 'How much of the last frame stays. Higher: longer drips and smears.'), { when: { gx_sdmode: 'melt' } }),
+      Object.assign(sl('gx_sdtwist', 'Twist', 0, 1, 0.01, 0, pct, 'Turns the direction with the brightness, so the push swirls instead of going one way.'), { when: { gx_sdmode: ['bright', 'melt', 'smoke'] } }),
+      Object.assign(sl('gx_sdspeed', 'Turning', -180, 180, 1, 0, (v) => Math.round(v) + '\u00b0/s', 'Turns the direction by itself, this many degrees a second.'), { when: { gx_sdmode: ['bright', 'melt', 'smoke'] } }),
+      Object.assign(sl('gx_sdfeed', 'Trail', 0.5, 0.99, 0.01, 0.9, pct, 'How much of the last frame stays. Higher: longer drips and smears.'), { when: { gx_sdmode: ['melt', 'smoke'] } }),
       sl('gx_sdfringe', 'Fringe', 0, 1, 0.01, 0, pct, 'Splits red and blue along the push, a colour edge where the picture moves.'),
     ] };
     // [gallery] Pixel sort: runs of the picture put in order of brightness (a layer with the chain; else its own switch, drawn after Self displacement)

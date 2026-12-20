@@ -793,3 +793,15 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Page (storageKey light-leaks-3, flag 'light-leaks-fx3'): tempo 120, Speed 2x, a cut every bar; Motion › Beats `beat` (the light
   pumps each beat, added to uPulse) and Jolts `jolt` (uJ: each beat a new random offset and size for the leak; the rings lurch forward).
   STYLE_FX switches the layers' kicks and jumps on. Checked as frame sequences in the sandbox only; the timing against music not judged.
+- Circles pass (2026-12-20, the owner: the circles reel is more complex than what we built; storageKey light-leaks-4, flag
+  'light-leaks-fx4'). Page, Paths: Laid out `pa_lay` nest (each ring inside the one before, touching it at one point, rolling round) /
+  chain ("Touching": a row, each touching the next from outside) / scatter (the first build's, laid out in the shader). Nested and
+  Touching are laid out in JS once a frame (layRings → uR[8] x, y, radius, show; uQ[8].x the bright side's angle); Dive there = the view
+  sinks toward the innermost ring and back. `pa_solid` (share of rings that are dark discs hiding what was drawn before them, and the
+  stars: vis), `pa_cres` (lit from one side: heavy there, thin opposite; the side is where two rings meet), `pa_glint` (a hot point and
+  a thin flare there), `pa_wmix` (thin and heavy lines). Presets Paths, Two moons, Eclipse, Inside the rings, Smoke; the older ones
+  carry SC (scatter, no discs). STYLE_FX.paths also switches on Self displacement ('ldisp') in its new Smoke mode.
+  Self displacement › Mode Smoke (gx_sdmode 'smoke', FS_SD m = 3): last frame carried along slow swirls (a noise field on performance.now,
+  swirl size = Scale x 24 px), a steady pull along Direction and round the picture's own bright edges (Twist), softened a little each
+  frame, kept x Trail; the new frame is laid in where brighter (max). Other modes unchanged. Known: stars get dragged into short dashes.
+  Checked in the sandbox only (stills at 10-20 fps; the smoke's speed depends on the frame rate, so it will run faster on a real GPU).
