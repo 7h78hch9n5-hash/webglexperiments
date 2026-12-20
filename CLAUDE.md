@@ -463,7 +463,9 @@ The README explains the project for humans; this file is the working context.
     (the headline over the picture, P.hlOn pinned false) and the autopilot are gone; letter-shaped circles and the Text & image field stay.
   - All seven (these six and Aperture) pass `chain: true, grid: true, chainQuiet: true` since 2026-12-10: the owner wants the FX panel
     (Layers, Rhythm sequencer, Grid, glitch tabs) the same on every experiment. New experiments should always pass chain + grid.
-    Aperture still has its own Grid FX tab beside the shared Grid (its B key stays its own "Grid in").
+    Aperture's own Grid FX tab, its "Grid in" bar button, B key and gridin reaction are gone since 2026-12-20 (the project rule: one shared
+    FX panel, no page keeps its own copy of an effect); its grid code stays in the file, pinned off (gridShowing = false). B is the shared Grid.
+    Looks of a page's own that the shared panel has no twin of stay (Eternal Recurrence's Tiles and Feedback, Corridor/Tunnel/Voids II Feedback).
   - Threshold and Corridor load three.js r128 from cdnjs.cloudflare.com (blocked in the sandbox: tests route it to a local copy).
   - Checked in the sandbox (Chrome, software rendering, desktop and phone size, v1 beside the working copy); not on a real GPU,
     not Safari, not with real music.
@@ -1177,3 +1179,13 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   laid-out rings no longer follow the seed. With Change takes > 0 the rings don't redraw (Draws in) or shrink (Ignites) on a cut.
   Scattered is as before apart from Pace. Presets Slow machine, By hand; Paths cuts every 4 bars. Checked as frame sequences in the
   sandbox (a variation change glides, Position drives the rings with Pace 0); the feel not judged.
+
+## Merge of 2026-12-20 (branch `claude/project-thread-bjnuqj`, waiting for the owner's OK to publish)
+
+- main + `claude/project-thread-xxfn6z` (Threshold, shared FX panel on the seven migrated pages, Tracker's own targets) +
+  `claude/project-thread-x3k732` (Emitters: air, puffs, smoke, Particles 3D looks, preset-check stills) + `claude/project-thread-x1s9h0`
+  (Light Leaks, shared Smear and Rays layers). Only the built kit files conflicted: settled by `python3 scripts/glitch-port/port.py` then
+  `npm run kit` (never by hand). Site check in the sandbox: all pages fine (Corridor, Threshold, Particle Field with three.js served locally).
+- Not run after the merge: `npm run preset-check -- emitters` (needs the Mac's GPU). Known open: a faint arc on the Cloud in Emitters.
+- Left out: `claude/project-thread-a47n1o` / PR 3 (the same change is in xxfn6z), `spectrogram-chain` (already in main another way),
+  Cross Nebula (`claude/focused-davinci-owowrt`), `charge`, `word-sound` (from before Word Field's engine moved into the kit): not judged finished.
