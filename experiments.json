@@ -1,5 +1,23 @@
 [
   {
+    "slug": "light-leaks",
+    "title": "Light Leaks",
+    "date": "2026-12-19",
+    "tags": [
+      "shader",
+      "light",
+      "film"
+    ],
+    "description": "Plain bright shapes on a dark, dusty ground (bars, a block, a frame, thin streaks, or rings of fine line) turned into light by the shared effects: dragged out, streaked into rays, split into colours, made to glow, under film grain.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-19",
+        "note": "First prototype"
+      }
+    ]
+  },
+  {
     "slug": "ribbon-light",
     "title": "Ribbon Light",
     "date": "2026-12-16",

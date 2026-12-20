@@ -1112,3 +1112,68 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 
 - A GitHub Actions check that opens the live site after each deploy and screenshots it.
 - Removing the personal email from the first commit (see above).
+
+## Light Leaks, and the shared Smear and Rays layers (2026-12-19, branch `claude/project-thread-x1s9h0`)
+
+- `experiments/light-leaks/` (placeholder name): a prototype after two reference reels the owner sent: pixel.flux "dive" (film light
+  leaks: plain bright shapes dragged out, huge bloom, white cores falling off to orange and red, prism fringes, stars, dust, grain) and
+  hassionking "From Paths to Light" (an After Effects breakdown: plain white circles and curves turned into a ring of light with blue
+  god-rays). The page draws ONLY the sources, in one fragment shader (plain WebGL 1): Style leak (lk_shape bars / block / frame /
+  streaks, lk_w, lk_h, lk_n, lk_gap, lk_t px, lk_edge, lk_lean) or paths (pa_n rings, pa_size, pa_scatter, pa_w px, pa_arc, pa_wob,
+  pa_drift, pa_spin), a halo, a hot core, flicker, stars and dust (specks()), five colours (c_bg, c_light, c_deep, c_hot, c_alt).
+  `seed` = the variation (bar Variation, key V; Motion › Cuts: cutevery beats, cutshape). Everything that makes it look like light is
+  the shared stack. Since presets leave gx_ keys alone, the page sets them itself: STYLE_FX[style] {on, off, v} is applied (applyFx:
+  panel.set on the gx_ keys, setLayers edits gx_pat's m / lv) when Style changes, on a built-in preset (plus its `fx` / `layers`), and
+  once on the very first visit (localStorage 'light-leaks-fx'). v1 = the first prototype.
+  Its thumbnail was taken by hand without `?clean` (bar hidden by CSS, the Paths preset), since `?clean` skips the effects overlay
+  and would show bare lines; `npm run thumbs -- --all` would replace it with the bare version.
+- Smear layer (glitch.template.js): 'lsmear' in LAYERS (LAYK smear, LAY.smear), just under Rays and Prism until moved; tab 'post-smear';
+  no chain: gx_smon. The bright parts (gx_smthr) dragged along a line and laid back over the picture as light (1-(1-c)·exp(-a)), so the
+  picture stays sharp underneath: gx_smamt (x level), gx_smlen px (x PR), gx_smdir deg (90 = up), gx_smway both / one, gx_smsoft
+  (how fast it fades along its length), gx_smtint.
+- Rays layer: 'lrays' (LAYK rays, LAY.rays), after Smear, under Prism; tab 'post-rays'; no chain: gx_ryon. God-rays: the bright parts
+  streaked away from a point: gx_ryamt, gx_rylen (share of the way to the point), gx_ryway out / in / both, gx_rytwist deg (the rays
+  curl round the point), gx_rycx / gx_rycy (-1..1), gx_rythr, gx_rytint.
+  Both: smPass / ryPass with FS_SM / FS_RY (shared head FS_LK), two passes each through a texture of their own (eng.lkT): 32 even
+  steps over the whole length, then that spread over one step with 12 jittered taps, so no steps or noise show. Off by default
+  everywhere, kept by New recipe like Glow.
+- Prism now takes 21 taps (was 7): on thin bright lines a wide spread showed the seven copies one by one.
+- Checked in the sandbox (Chrome, software GL, desktop and 390x844): Light Leaks, Plasma Drift with both layers on (chain), its v2
+  (no chain), Ribbon Light, the gallery. Not on a real GPU or phone, not Safari, the movement not judged (the sandbox runs at ~20 fps).
+- Animation pass (2026-12-19, the owner after the first preview: the right idea, make it more animated; storageKey light-leaks-2, flag
+  'light-leaks-fx2'; v1 is the still first prototype). Page: Motion › Restless `live` (bars slide and stretch, streaks grow, shrink and
+  flicker one by one, block / frame stretch, rings swell), Sway stronger, Cuts › `cutevery` default 2 bars and Ignites `ignite` (uCut =
+  seconds since the variation began, cutT: it starts small and far too bright, then settles); Leak › Travels `lk_travel` (the shape
+  slides through the picture and wraps, uM.x); Paths › Dive `pa_dive` (rings fly outward: s = fract(c + phase) sets radius, scatter and
+  a fade in / out; uM.y, uM.z) and Draws in `pa_draw` (arcs grow round after each variation). Presets Sweep, Falling in.
+  Layers: Smear › Moves gx_smmove (direction sways, length breathes) and Rays › Moves gx_rymove (twist sways, length breathes, the point
+  wanders), both on performance.now, default 0. Checked as timed frame sequences in the sandbox; the feel not judged (11-20 fps there).
+- Beat pass (2026-12-20, the owner: faster, more beat driven, and the effects themselves should change: how far and wide the smear and
+  prism go). Layers (template, helper bt(pre) + beatRows): Smear, Rays, Prism and Glow each got an "On the beat" section: <pre>kick
+  (a kick each beat that falls away: smear length, prism spread, rays length, glow amount), <pre>jump (each beat its own random size
+  and direction, held), <pre>every (½ beat / beat / 2 beats / bar), keys gx_smkick… gx_prkick… gx_rykick… gx_gwkick…; all default 0.
+  Prism › Moves gx_prmove (spread and direction drift on their own); Smear / Rays Moves run 2.2x faster.
+  Page (storageKey light-leaks-3, flag 'light-leaks-fx3'): tempo 120, Speed 2x, a cut every bar; Motion › Beats `beat` (the light
+  pumps each beat, added to uPulse) and Jolts `jolt` (uJ: each beat a new random offset and size for the leak; the rings lurch forward).
+  STYLE_FX switches the layers' kicks and jumps on. Checked as frame sequences in the sandbox only; the timing against music not judged.
+- Circles pass (2026-12-20, the owner: the circles reel is more complex than what we built; storageKey light-leaks-4, flag
+  'light-leaks-fx4'). Page, Paths: Laid out `pa_lay` nest (each ring inside the one before, touching it at one point, rolling round) /
+  chain ("Touching": a row, each touching the next from outside) / scatter (the first build's, laid out in the shader). Nested and
+  Touching are laid out in JS once a frame (layRings → uR[8] x, y, radius, show; uQ[8].x the bright side's angle); Dive there = the view
+  sinks toward the innermost ring and back. `pa_solid` (share of rings that are dark discs hiding what was drawn before them, and the
+  stars: vis), `pa_cres` (lit from one side: heavy there, thin opposite; the side is where two rings meet), `pa_glint` (a hot point and
+  a thin flare there), `pa_wmix` (thin and heavy lines). Presets Paths, Two moons, Eclipse, Inside the rings, Smoke; the older ones
+  carry SC (scatter, no discs). STYLE_FX.paths also switches on Self displacement ('ldisp') in its new Smoke mode.
+  Self displacement › Mode Smoke (gx_sdmode 'smoke', FS_SD m = 3): last frame carried along slow swirls (a noise field on performance.now,
+  swirl size = Scale x 24 px), a steady pull along Direction and round the picture's own bright edges (Twist), softened a little each
+  frame, kept x Trail; the new frame is laid in where brighter (max). Other modes unchanged. Known: stars get dragged into short dashes.
+  Checked in the sandbox only (stills at 10-20 fps; the smoke's speed depends on the frame rate, so it will run faster on a real GPU).
+- Slow rings pass (2026-12-20, the owner: more control over the rings' motion, more slow motion; storageKey light-leaks-5, flag
+  'light-leaks-fx5'). Paths › Movement: Pace `pa_pace` (the rings' own clock = Speed x Pace, default 0.3; drives roll, dive, turn,
+  swell), Position `pa_pos` (by hand: adds to the roll and to the dive's phase; meant for an LFO, macro or sound), Roll (`pa_drift`,
+  renamed), In step `pa_same`, Turn `pa_turn`, Swell `pa_swell`, Change takes `pa_morph` (s), Soft jolts `pa_glide`. Nested and
+  Touching rings now keep state in JS (RS[i]: ang rolls on, at / off / rat / sol / w / br eased toward what the seed asks), so a new
+  variation glides there instead of jumping; uQ carries (bright side, solid, line weight, brightness) and the shader's hashes for
+  laid-out rings no longer follow the seed. With Change takes > 0 the rings don't redraw (Draws in) or shrink (Ignites) on a cut.
+  Scattered is as before apart from Pace. Presets Slow machine, By hand; Paths cuts every 4 bars. Checked as frame sequences in the
+  sandbox (a variation change glides, Position drives the rings with Pace 0); the feel not judged.
