@@ -289,6 +289,14 @@ The README explains the project for humans; this file is the working context.
     saved earlier have none); built-in presets may carry `lfos` too. A file loaded with Import sets `keep` keys as well (counts, Sound,
     Tracker, effects, canvas: importJson(data, true) → applyValues(…, all)) and replaces all LFOs, also when the file has none.
     `panel.importJson(data)` without the flag (render jobs) is unchanged. Checked on Plasma Drift, Word Field, Time Blocks, Emitters.
+  - Two-way controls (2026-12-21, owner: "split the bar in half so it's clear it's bi directional"; [quiet] 2026-12-21 in bundle.js/.css,
+    NOT yet in the design system): a knob whose neutral point lies strictly inside its range (auto: 0 when min < 0 < max; or the row's
+    `neutral: <value>`; not endless 360° angles) gets class ctl-bi. Bar: the rail is split by a gap and a thin upright line at the neutral
+    point, the fill runs from there (also the live fill while an LFO or trigger moves it). Hero circle: grows with the distance from neutral
+    (--pa, live --la, biMark) and fills only the half on its side (ctl-bneg / ctl-lneg) over an upright line; hero line lies flat at neutral
+    (--zv). `neutral: false` on a row opts out (for a range like -50..150 % where 0 is not a middle, e.g. the studio's Across / Down).
+    Audit: about 25 pages' worth of such controls (every min < 0 < max row, shared and own) pick it up; Gradient's Exposure / Saturation
+    already pass neutral: 1. Checked on Plasma Drift (bars, circles, an LFO on each) in the sandbox; not Safari.
   - Segmented pickers (seg: true, and choices in pop-ups) always sit under their label across the whole width, options sharing it
     evenly, all at 11.5 px (2026-12-08c).
   - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project] (synced, version 46):

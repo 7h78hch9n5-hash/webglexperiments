@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 80de2cdff6). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 5e97d7d522). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -529,7 +529,16 @@ function createPanel(spec) {
       esc(def.label || def.k) + (def.tip ? '<i aria-hidden="true">i</i>' : '') + '</button>';
   }
   /* a slider spanning a neutral value (0 in a -x..+x range) settles on it while dragging */
-  function neutralOf(def){ return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  function neutralOf(def){ if (def.neutral === false) return null; return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  /* [quiet] 2026-12-21 a two-way control (its neutral point strictly inside the range, not an endless angle): the bar is split at
+     that point and fills from there; a circle grows with the distance from it, filling the half on its side. neutral: false opts out */
+  function biOf(def) { const n = neutralOf(def), wrap = def.wrap != null ? !!def.wrap : def.max - def.min === 360; return !wrap && n != null && n > def.min && n < def.max ? n : null; }
+  function biMark(cell, def, v, live) {                       // --pa (or --la while an LFO or kick moves it): 0..1 away from neutral; ctl-bneg (ctl-lneg) below it
+    const n = biOf(def); if (n == null) return;
+    const a = v >= n ? (v - n) / (def.max - n) : (n - v) / (n - def.min);
+    cell.style.setProperty(live ? '--la' : '--pa', clamp(a, 0, 1).toFixed(4));
+    cell.classList.toggle(live ? 'ctl-lneg' : 'ctl-bneg', v < n);
+  }
   function snapNeutral(def, v){
     const n = neutralOf(def);
     if (n == null) return v;
@@ -599,6 +608,7 @@ function createPanel(spec) {
       cell.style.setProperty('--pv', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)).toFixed(4));   // [quiet]
       cell.style.setProperty('--p', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)) * 100 + '%');   // [surface]
       { const n = neutralOf(o); cell.style.setProperty('--z', (n == null ? 0 : clamp((n - o.min) / span, 0, 1)) * 100 + '%'); }
+      { const b = biOf(o); cell.classList.toggle('ctl-bi', b != null); if (b != null) { cell.style.setProperty('--zv', ((b - o.min) / span).toFixed(4)); biMark(cell, o, v); } }   // [quiet] 2026-12-21
       out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7); out.classList.toggle('ctl-kmid', t.length > 5);   // [surface]
       knob.title = o.label + ': ' + t + '\nDrag up or down (Shift: fine).' + (o.edit === false ? '' : ' Double-click to type.');
     };
@@ -1213,7 +1223,7 @@ function createPanel(spec) {
       } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO (and a trigger: [gallery])
         const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow), live = on || !!(kc && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
-        if (live) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        if (live) { r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); biMark(r.cell, d, outNow[k], true); } else r.cell.style.removeProperty('--lv');
         qsLive(r, k, live);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
