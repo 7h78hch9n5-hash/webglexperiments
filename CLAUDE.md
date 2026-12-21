@@ -461,6 +461,30 @@ The README explains the project for humans; this file is the working context.
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
   background), composited by FS_GGO (now with uO opacity). Hits TY.n like Grid lines; no chain: drawn first, new look each 4 beats.
+- `studio/` is the **studio** (branch `studio`, from 2026-12-20): the new core, meant to grow into a motion-graphics-for-audio tool
+  and replace the gallery/project player over time. Plan (owner's answers 2026-12-20): both music videos and live use; layers are
+  elements of a composition (type, shapes, lights, an experiment as background); MIDI from Ableton (notes: pitch, velocity, length;
+  CC; its clock) live over the IAC bus (Chrome) and from .mid files for renders; experiments moved in one by one, Threshold first.
+  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound, 3 timeline + render, 4 more effects/experiments, 5 live mode.
+  One page, one WebGL2 context, one clock (core/clock.js), no iframes. core/engine.js: each layer draws into its own target
+  (premultiplied, half-float), runs its effects (ping-pong), is composited with _x _y (% of the frame), _scale, _rot, _op, _blend
+  (separable blend modes in FS_COMP), then master effects, then shown fitted between the panels. Colours are screen colour (not linear).
+  Sizes are px at 1080 high (f.unit = short side / 1080). Layer kinds (layers/*.js): { kind, name, ownsTransform?, blend?, load?(),
+  create(host) → { tabs (kit tabs), presets?, keep?, actions?, render(target, f), change?(k, v), resize?, preset?, dispose? } };
+  ownsTransform layers draw already moved (f.inv: target px → local px at 1080; f.xf) so type and shapes stay crisp. Effects
+  (effects/*.js): { kind, name, rows, create(host) → { render(src, dst, f, values), dispose } }. Composition JSON (core/comp.js) saved
+  in localStorage 'studio-comps' / 'studio-comp:<id>', export as 'confluence-studio'. UI: the bare kit (kit/src/bundle.js, not
+  confluence.js: none of render/glitch/tracker/audio.js), a left panel (side 'left', keys: false) with the layers list and File, and an
+  inspector rebuilt (panel.destroy()) for each selection: Layer tab (name, place, blend, effects list), the kind's tabs, one tab per
+  effect (keys '<fx id>.<key>'). Drag on the picture moves the selected layer. `window.__studio` for tests.
+  layers/threshold.js was generated once from experiments/threshold/index.html (scratch script; changes marked [studio]): three.js
+  r128 gets the studio's context (WebGLRenderer({canvas, context})), resetState() before and after, renders its last pass into rtOut,
+  copied into the layer's target; its panel spec became the inspector's tabs and presets; its reactions are `actions`. Edit Threshold's
+  studio version there from now on. Glow and Displace are ports of gwPass/sdPass that keep alpha.
+  Kit additions for it ([studio] in bundle.js, not yet in the design system): api.destroy() (window/document listeners on one
+  AbortController, KA(); timers KI; page elements KE), opt.keys: false (no keyboard handling), opt.foot: false (no Settings / Keyboard
+  block unless there is a Presets tab).
+  Tested headless on the Mac's GPU (--use-angle=metal works for WebGL2 + three.js); not Safari.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
