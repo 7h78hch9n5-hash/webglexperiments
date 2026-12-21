@@ -1,0 +1,16 @@
+/* What the effects share: the head of a one-pass shader, the spectrum, and the way light is laid over a picture that may have
+   see-through parts. Every picture holds premultiplied colour (rgb already times alpha). */
+export const HEAD = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes;\nout vec4 o;\n';
+// the colours of light, t 0 (red) .. 1 (violet), the gallery's one spectrum (kit/gallery.js Confluence.glsl.spectrum)
+export const SPECTRUM = 'vec3 spectrum(float t){ return clamp(vec3(1.5-abs(t*4.-1.), 1.5-abs(t*4.-2.), 1.5-abs(t*4.-3.)),0.,1.); }\n';
+// light a (already times strength) laid over c as a soft screen; where the picture was see-through it becomes as opaque as it is bright
+export const LAY = 'vec4 layLight(vec4 c, vec3 a){ vec3 l=1.-exp(-max(a,0.)); return vec4(c.rgb+l*(1.-clamp(c.rgb,0.,1.)), clamp(c.a+max(l.r,max(l.g,l.b)),0.,1.)); }\n';
+// a number 0..1 from a cell, the same every time
+export const HASH = 'float hh(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715)))); }\nfloat h1(float n){ return fract(sin(n*127.1+311.7)*43758.5453); }\n';
+export const pct = (v) => Math.round(v * 100) + '%';
+export const offOr = (f) => (v) => (v ? f(v) : 'off');
+export const px = (v) => (+v).toFixed(1) + ' px';
+export const deg = (v) => Math.round(v) + '°';
+export const f2 = (v) => (+v).toFixed(2);
+/* a slow, even sway for "Moves" (on the clock, so it repeats) */
+export const sway = (t, a, b) => Math.sin(t * a + b);

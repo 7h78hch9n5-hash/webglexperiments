@@ -75,7 +75,7 @@ export function defaultsOf(tabsOrRows) {
   const out = {};
   const row = (r) => {
     if (!r) return;
-    if (r.type === 'color' && Array.isArray(r.colors)) r.colors.forEach((c) => { if (c.k) out[c.k] = c.value; });
+    if (Array.isArray(r.colors)) r.colors.forEach((c) => { if (c.k) out[c.k] = c.value; });
     else if (r.k && r.value !== undefined) out[r.k] = r.value;
   };
   (tabsOrRows || []).forEach((t) => {

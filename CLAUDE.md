@@ -465,7 +465,7 @@ The README explains the project for humans; this file is the working context.
   and replace the gallery/project player over time. Plan (owner's answers 2026-12-20): both music videos and live use; layers are
   elements of a composition (type, shapes, lights, an experiment as background); MIDI from Ableton (notes: pitch, velocity, length;
   CC; its clock) live over the IAC bus (Chrome) and from .mid files for renders; experiments moved in one by one, Threshold first.
-  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound (built 2026-12-21), 3 timeline (with the layers list in it) + render (built 2026-12-21), 4 more effects/experiments, 5 live mode.
+  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound (built 2026-12-21), 3 timeline (with the layers list in it) + render (built 2026-12-21), 4 more effects/experiments (built 2026-12-21), 5 live mode.
   One page, one WebGL2 context, one clock (core/clock.js), no iframes. core/engine.js: each layer draws into its own target
   (premultiplied, half-float), runs its effects (ping-pong), is composited with _x _y (% of the frame), _scale, _rot, _op, _blend
   (separable blend modes in FS_COMP), then master effects, then shown fitted between the panels. Colours are screen colour (not linear).
@@ -570,6 +570,27 @@ The README explains the project for humans; this file is the working context.
   Tested in the sandbox (Playwright Chromium, software GL): keys from the menu and by changing a keyed knob glide as they should,
   a trimmed layer hides outside its stretch, markers, a 2-bar 320×180 render with a made-up beat file (H.264 + Opus there; AAC
   needs real Chrome) plays back with the picture. Not tried on the Mac's GPU, Safari, or with real music.
+  Phase 4 (2026-12-21, branch claude/project-thread-i1au8w, from `studio` after phase 3): more experiments as layers, more effects.
+  Layers: plasma.js (Plasma Drift), ribbon.js (Ribbon Light), leaks.js (Light Leaks; both taken from main, where the studio branch
+  doesn't have them: experiments/ribbon-light, experiments/light-leaks). Their panels and presets are the gallery's (rows given
+  type 'chips' / 'color', no `pin`; Ribbon's four Sound presets dropped: knob LFOs and reactions do that here); Ground Its colour /
+  See-through (only the light, premultiplied, for Add / Screen over other layers). layers/util.js: phase() (speed added up, set to
+  t × speed on a jump), follower() (Interact pointer, eased; snaps on a jump), hash1. Repeatability: Light Leaks' cuts take the
+  variation from the cut's number and each beat's jolt from the beat's number; its dive is added up as exact steps of its sum
+  (G: the beat kicks summed from the start); after a jump the Nested / Touching rings snap to their places (a glide still under
+  way, Change takes, is the one thing a jump can't reproduce). New variation / New seed take a seed from the clock's time.
+  A kind may have startFx(values) → [[effect kind, values]]: a new layer comes with those (Light Leaks: Smear, Prism, Glow, Grain,
+  as the gallery's STYLE_FX for Leak; switching Style later doesn't change them).
+  Effects (effects/*.js, `group` sorts the Add effect picker, a select in a kit custom row: Light, Colour, Distort, Time, Texture):
+  prism, smear + rays (streak.js; two passes through their own target), grain (ports of the gallery's layers, keeping alpha;
+  common.js layLight lays light over see-through parts), split (Colour split, Jitter), blur (Soft / Zoom / Motion), mirror (Left to
+  right / Top to bottom / Four ways / Kaleidoscope), echo (feedback trails with zoom / turn / drift; empty after a jump, like Displace's
+  melt), colour (exposure, contrast, saturation, hue turn, wash, negative, steps), pixelate (blocks / halftone / even dots), tear
+  (sliding bands, a new pattern N a second). Anything random or stepped reads the clock (floor(t × rate + 1e-4)), never Math.random.
+  gl.js: {v4: Float32Array} sets a vec4 array uniform. engine defaultsOf takes a colours row with or without type 'color'.
+  __studio.stepOnce for tests. Tested in the sandbox (Chromium, software GL): every new layer and effect draws without errors; jumping to
+  a moment twice gives identical frames, and playing into it gives the same frames as jumping there for all of them (Echo too on an
+  opaque layer); a 2 s MP4 of Light Leaks with its effects renders. Not seen on the Mac's GPU, not Safari, the motion not judged.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.

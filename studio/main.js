@@ -5,7 +5,7 @@ import { clock } from './core/clock.js';
 import { createEngine } from './core/engine.js';
 import { newComp, newLayer, newFx, findLayer, findFx, store, exportJSON, importJSON, BLENDS } from './core/comp.js';
 import { LAYERS } from './layers/index.js';
-import { EFFECTS } from './effects/index.js';
+import { EFFECTS, FX_GROUPS } from './effects/index.js';
 import { createMod, KNOB_EVENTS, KNOB_LOOP, evId } from './core/mod.js';
 import { createMidi } from './core/midi.js';
 import { createSound } from './core/sound.js';
@@ -141,6 +141,8 @@ function drawLeft() {
 function addLayer(kind) {
   const n = comp.layers.filter((l) => l.kind === kind).length;
   const l = newLayer(comp, kind, LAYERS[kind].name + (n ? ' ' + (n + 1) : ''));
+  // some kinds come with the effects that make their look (Light Leaks: smear, prism, glow, grain)
+  if (LAYERS[kind].startFx) (LAYERS[kind].startFx(l.values) || []).forEach(([k, v]) => { if (EFFECTS[k]) l.fx.push(newFx(comp, k, v)); });
   // a new layer goes above the one selected (or on top)
   const i = comp.layers.findIndex((x) => x.id === comp.sel);
   comp.layers.splice(i >= 0 ? i + 1 : comp.layers.length, 0, l);
@@ -232,8 +234,25 @@ function fxGroup(owner) {
         { label: 'Move down', icon: I.down, run: (id) => fxAct(owner, 'down', id) },
         { label: 'Remove', icon: I.del, run: (id) => fxAct(owner, 'del', id) },
       ] },
-    { type: 'buttons', buttons: Object.keys(EFFECTS).map((k) => ({ label: '+ ' + EFFECTS[k].name, onClick: () => fxAct(owner, 'add', k) })) },
+    addFxRow(owner),
   ] };
+}
+/* Add effect: a picker of every effect, sorted by what it does (a kit 'custom' row holding a select, as signals.js does) */
+function addFxRow(owner) {
+  return { type: 'custom', build(d) {
+    d.className = 'st-pick';
+    const lab = document.createElement('span'); lab.textContent = 'Add effect';
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Add effect');
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Choose…'; sel.appendChild(o0);
+    FX_GROUPS.forEach((g) => {
+      const ks = Object.keys(EFFECTS).filter((k) => (EFFECTS[k].group || 'Light') === g); if (!ks.length) return;
+      const og = document.createElement('optgroup'); og.label = g;
+      ks.forEach((k) => { const o = document.createElement('option'); o.value = k; o.textContent = EFFECTS[k].name; og.appendChild(o); });
+      sel.appendChild(og);
+    });
+    sel.addEventListener('change', () => { const k = sel.value; sel.value = ''; if (k) fxAct(owner, 'add', k); });
+    d.append(lab, sel);
+  } };
 }
 function fxAct(owner, a, id) {
   const i = owner.fx.findIndex((f) => f.id === id);
@@ -658,4 +677,4 @@ const endDrag = (e) => {
 };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
 
-window.__studio = { stageRect, setInteract, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };
+window.__studio = { stageRect, stepOnce, setInteract, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };

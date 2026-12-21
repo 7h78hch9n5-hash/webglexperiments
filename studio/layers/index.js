@@ -3,5 +3,8 @@ import text from './text.js';
 import shape from './shape.js';
 import light from './light.js';
 import threshold from './threshold.js';
+import plasma from './plasma.js';
+import ribbon from './ribbon.js';
+import leaks from './leaks.js';
 
-export const LAYERS = { threshold, text, shape, light };
+export const LAYERS = { threshold, plasma, ribbon, leaks, text, shape, light };
