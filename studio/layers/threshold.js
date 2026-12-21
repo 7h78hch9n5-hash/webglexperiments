@@ -1,4 +1,4 @@
-/* Threshold as a layer: the experiment's engine (experiments/threshold/index.html, branch threshold-orbit, 2026-12-15), moved
+/* Threshold as a layer: the experiment's engine (experiments/threshold/index.html, branch threshold-orbit, 2026-12-15; brought up to main's 2026-12-18 version on 2026-12-21), moved
    here whole. What changed for the studio is marked [studio]: three.js shares the studio's WebGL2 context and draws into its
    own targets, the size comes from the studio, the panel's tabs become the inspector's, and time comes from the studio's clock.
    Edit Threshold here from now on. */
@@ -26,7 +26,10 @@ export default {
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const DEFAULTS = {
     light:   { size: 44, shape: 'rect', ringWidth: 0.18, xWidth: 0.14, lineCount: 9, lineWidth: 0.12, side: 'front', width: 66, height: 33, x: 30, bottom: 16.5, dist: 170, brightness: 1, halo: 1, haloSize: 1,
-               spin: 0, spinSpeed: 0, turn: 0, turnSpeed: 0 },
+               spin: 0, spinSpeed: 0, turn: 0, turnSpeed: 0, tilt: 0, tiltSpeed: 0, depth: 0, hollow: false, edge: 1.2,
+               copies: 1, copyGap: 90, copyShift: 0, copyRise: 0, rides: 'ahead', every: 650,
+               portalOn: 'auto', portalRate: 0.6, portalBurst: 1, portalMax: 4, portalOpen: 0.4, portalHold: 2, portalClose: 0.7, portalVar: 0.4,
+               portalWay: 'wide', portalSpread: 220, portalRange: 260, portalRise: 10, portalSizeVar: 0.3 },
     glitch:  { enabled: true, rate: 1, tear: 1, hum: 1, keepShape: 0.35,
                wFlicker: 0.24, wBlackout: 0.16, wJump: 0.26, wStutter: 0.16, wScan: 0.10, wBrown: 0.08 },
     shading: { direct: 4.4, fill: 0.22, spec: 0.8, sparkle: 1, shadow: 1, ambient: 1, cavity: 1 },
@@ -34,22 +37,24 @@ export default {
     shape:   { seed: 921, massif: 1, peak: 1, crests: 1, far: 1, foreground: 1 },
     air:     { fog: 0.0028, scatter: 1, haze: 0.12, sky: 1,
                vol: 0.4, volHeight: 40, shafts: 1, forward: 0.55, patchy: 0.5, volDrift: 1, volQuality: lowPower ? 'low' : 'medium' },
-    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0, tilt: 0 },
+    camera:  { fov: 38, height: 30, drift: 1, mode: 'still', orbitSpeed: 4, orbitDist: 220, angle: 0, tilt: 0, travelSpeed: 25, reach: 1100, roll: 0, rollSpeed: 0,
+               bends: 1, ride: 0.5, steer: 0, surge: 'off', surgeAmt: 2 },
     image:   { exposure: 1.35, contrast: 1.12, bloom: 1, threshold: 1, vignette: 0.85, grain: 1, grainSize: 1.5,
                grainMoves: true, scale: 1, saturation: 1,
                dof: 0, focusOn: 'light', focus: 220, bokeh: 1 },
-    motion:  { mode: 'glide', duration: 0.8, ease: 'smooth', glitchToo: false, auto: false, every: 6 },
+    motion:  { mode: 'glide', duration: 0.8, ease: 'smooth', glitchToo: false, auto: false, every: 6, changeOn: 'off', changeEvery: 1 },
+    strobe:  { mode: 'off', every: 1, rate: 4, rand: 0, duty: 0.3, depth: 1, alt: 'one', hue2: 350, when: 'always', waveOn: 'bar', waveLen: 1.5, waveFade: 0.5 },
     color:   { skyTint: false, hue: 200, sat: 0, wash: 0, animate: 'off', speed: 20, chance: 0.5 },
     overlay: { dotsMode: 'off', wiresMode: 'off', meshStep: 16, meshColor: '#ffffff', dotSize: 5, dotPerspective: true, meshOpacity: 0.8,
                meshScanStrength: 1.5, meshScanGrow: 1.5,
                contourMode: 'off', contourStep: 2.5, contourWidth: 1, contourOpacity: 0.5, contourLit: 0.6, contourScanStrength: 1 },
     laser:   { enabled: false, count: 9, layout: 'row', x: 20, spread: 260, depth: 150, seed: 7,
                jitter: 0, widthVar: 0, brightVar: 0, endVar: 0, core: 0.5, haze: 0.6, hazeWidth: 30,
-               motion: 'static', speed: 1, width: 0.04, glow: 1, intensity: 1.5, heightFade: 0.25, ground: 1, cast: 1, reach: 1,
+               motion: 'static', speed: 1, flashOn: 'auto', flashRate: 3, flashBurst: 3, flashLen: 0.6, flashRange: 260, width: 0.04, glow: 1, intensity: 1.5, heightFade: 0.25, ground: 1, cast: 1, reach: 1,
                hue: 185, sat: 0.9, useLightColor: false },
     lens:    { motionSplit: 0, splitSensitivity: 1, splitLinger: 0.6, splitMode: 'horizontal', splitTarget: 'glow', splitGlitch: 4,
                streak: 0, streakLength: 1, streakDir: 'h', streakColor: 'natural', streakThreshold: 1.5 },
-    scan:    { enabled: false, axis: 'z', motion: 'loop', speed: 40, from: 0.05, to: 0.75, width: 0.35,
+    scan:    { enabled: false, axis: 'z', motion: 'loop', speed: 40, from: 0.05, to: 0.75, edge: 40, hitOn: 'kick', width: 0.35,
                glow: 1, count: 1, gap: 6, fade: 0.75, intensity: 1.5, haze: 0.6, hazeWidth: 14, ground: 1, trail: 12, trailMode: 'behind', trailAll: false, hue: 185, sat: 0.9, useLightColor: false },
     session: { paused: false },
   };
@@ -106,15 +111,40 @@ export default {
   // Orbit mode lays the land out in rings round the middle the camera circles: the inner relief, a clear valley
   // the camera travels in (so it keeps one height), and the far peaks outside it. ORB is what the baked terrain has.
   const ORB = { on: false, R: 220, cx: 8, cz: -150 };
+  // Travel mode: the camera and the light stay where they are and an endless land streams toward the camera.
+  // dist = how far it has come; row = the farthest row of land the height texture holds right now.
+  const TRV = { on: false, dist: 0, row: 0 };
+  const pmod = (x, m) => ((x % m) + m) % m;
   function layoutTerrain() {
-    ORB.on = P.camera.mode === 'orbit'; ORB.R = P.camera.orbitDist;
+    ORB.on = P.camera.mode === 'orbit'; ORB.R = P.camera.orbitDist; TRV.on = P.camera.mode === 'travel';
     if (ORB.on) {
       const side = 2 * (ORB.R + 330), seg = Math.min(1023, Math.round(side / 1.56));
       T.w = T.d = side; T.segX = T.segZ = seg; T.x0 = ORB.cx - side / 2; T.z0 = ORB.cz - side / 2;
+    } else if (TRV.on) {
+      // Travel holds a deeper stretch of land (camera.reach), so the far mountains are lost in the air before the land ends
+      const far = Math.min(Math.max(P.camera.reach || 1100, 560), 1600);
+      T.d = far + 100; T.z0 = -far; T.segZ = Math.round(T.d / 1.5675);
+      T.w = 1500 + (far - 560) * 1.6; T.x0 = -T.w / 2; T.segX = Math.min(1023, Math.round(T.w / 1.565));
     } else { T.w = 1500; T.d = 660; T.segX = 959; T.segZ = 421; T.x0 = -750; T.z0 = -560; }
   }
+  const travelReach = () => (TRV.on ? (-T.z0 + 80) / 640 : 1);   // how much farther than the still view the mesh must reach
   const ss = (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+  // The endless land of Travel: a valley that wanders a little, walls rising on both sides, now and then a low
+  // ridge across it. zw is a place in that land (the picture's z, less the distance travelled).
+  function travelH(x, zw, row) {
+    const S = P.shape;
+    const off = Math.abs(x - row.path), side = ss(34, 230, off);
+    const crest = ridged(x * 0.011, zw * 0.011, 5);
+    let h = -10 + side * (16 + 46 * (0.5 + fbm(x * 0.006, zw * 0.006, 4))) * S.massif;
+    h += side * 60 * S.peak * Math.pow(Math.max(fbm(x * 0.004 + 9.3, zw * 0.004, 3), 0), 2);
+    h += row.cross * (0.6 + 0.4 * side) * (1 + 0.8 * fbm(x * 0.01, zw * 0.01 + 31.7, 3)) * S.far;
+    h += (1 - side) * 5 * fbm(x * 0.012, zw * 0.012 + 7.7, 3) * S.foreground;
+    return h + crest * (5 + 11 * side) * S.crests;
+  }
+  // What a whole row across the land shares: where the valley floor is, and how high a ridge crosses there
+  const travelRow = zw => ({ path: 2 + 46 * P.camera.bends * fbm(zw * 0.0035, 4.2, 2), cross: 16 * ss(0.12, 0.42, fbm(zw * 0.0045, 1.7, 2)) });
   function heightAt(x, z) {
+    if (TRV.on) { const zw = z - TRV.dist; return travelH(x, zw, travelRow(zw)); }
     const S = P.shape;
     let h = -10;
     // A long slope rising toward the light, higher on the left, falling away behind it
@@ -178,9 +208,52 @@ export default {
     heightTex.magFilter = heightTex.minFilter = THREE.NearestFilter;
   }
 
+  // Travel: the texture is a belt. Row r of the endless land sits in slot r mod (rows held), so as the land
+  // comes on only the rows that newly enter are made, each over the one that just left.
+  const TRV_LO = -40, TRV_HI = 140;
+  function bakeRow(r) {
+    const slot = pmod(r, hd) * hw, zw = T.z0 + r * (T.d / T.segZ), row = travelRow(zw), packed = !useFloatTex;
+    for (let u = 0; u < hw; u++) {
+      const y = hData[slot + u] = travelH(T.x0 + (u / T.segX) * T.w, zw, row);
+      if (texBuf !== hData) texBuf[(slot + u) * 4] = packed ? Math.round(Math.min(Math.max((y - TRV_LO) / (TRV_HI - TRV_LO), 0), 1) * 255) : y;
+    }
+  }
+  const DET_OFF = Array.from({ length: 12 }, () => new THREE.Vector2()), TRV_OFF = [0, 0, 0, 0, 0, 0];
+  function travelStep(dt) {
+    const dz = T.d / T.segZ;
+    if (TRV.on) {
+      // The speed can swell with the sound or the beat
+      const C = P.camera, snd = Confluence.sound;
+      const sig = C.surge === 'beat' ? Math.exp(-5 * (panel.beats() % 1)) : C.surge !== 'off' && snd && snd.level ? snd.level(C.surge) : 0;
+      TRV.dist += dt * C.travelSpeed * (1 + C.surgeAmt * sig);
+      const row = Math.floor(-TRV.dist / dz);
+      if (row !== TRV.row) {
+        for (let r = row; r < row + hd; r++) if (r < TRV.row || r >= TRV.row + hd) bakeRow(r);
+        TRV.row = row; heightTex.needsUpdate = true; terrainVer++;
+      }
+    }
+    const D = TRV.on ? TRV.dist : 0;
+    U.uScroll.value.set(TRV.on ? pmod(-D / dz, hd) : 0, TRV.on ? 1 : 0);
+    // The shader's fine relief and surface patterns slide with the land. Their noise repeats every 10000 cells,
+    // so each shift is kept inside that (worked out here, where numbers stay exact however far the land has come).
+    let ox = 0, oy = -0.03 * D;
+    for (let i = 0; i < 12; i++) { DET_OFF[i].set(pmod(ox, 1e4), pmod(oy, 1e4)); const nx = 1.6 * ox - 1.2 * oy; oy = 1.2 * ox + 1.6 * oy; ox = nx; }
+    [0.045, 0.17, 0.09, 6, 0.05].forEach((f, i) => { TRV_OFF[i] = pmod(-D * f, 1e4); });
+    TRV_OFF[5] = pmod(-D * 0.57 / Math.hypot(0.82, 0.57) * 1.9, 2 * Math.PI);
+  }
+
   function bakeHeights() {
     layoutTerrain(); allocHeights();
+
     reseed(P.shape.seed);
+    if (TRV.on) {
+      TRV.row = Math.floor(-TRV.dist / (T.d / T.segZ));
+      for (let r = TRV.row; r < TRV.row + hd; r++) bakeRow(r);
+      hRange.set(TRV_LO, TRV_HI);
+      heightTex.needsUpdate = true; terrainVer++;
+      if (terrainReady) pushTerrain();
+      return;
+    }
     let lo = Infinity, hi = -Infinity;
     for (let v = 0; v < hd; v++) {
       const z = T.z0 + (v / T.segZ) * T.d;
@@ -241,7 +314,7 @@ export default {
     uHeight: { value: heightTex }, uHRange: { value: hRange }, uGrid: { value: new THREE.Vector2(hw, hd) },
     uPacked: { value: useFloatTex ? 0 : 1 }, uTerr: { value: new THREE.Vector4(T.x0, T.z0, T.w, T.d) },
     uCarve: { value: new THREE.Vector4(8, -150, 220, 0) }, uGridS: { value: 1 },
-    uSeedOff: { value: new THREE.Vector2() },
+    uSeedOff: { value: new THREE.Vector2() }, uScroll: { value: new THREE.Vector2() }, uDetOff: { value: DET_OFF }, uTrv: { value: TRV_OFF },
     uDetail: { value: 15 }, uRough: { value: 0.56 }, uErosion: { value: 1 }, uRipple: { value: 1 },
     uDirect: { value: 4.4 }, uFill: { value: 0.22 }, uSpec: { value: 0.8 }, uSparkle: { value: 1 },
     uShadowK: { value: 1 }, uAmbient: { value: 1 }, uCavity: { value: 1 },
@@ -251,10 +324,13 @@ export default {
     uWireLines: { value: 0 }, uWireDots: { value: 0 }, uWireOpacity: { value: 0.8 }, uDotSize: { value: 3 },
     uMeshStep: { value: 16 }, uLineWidth: { value: 1 }, uMeshCol: { value: new THREE.Vector3(1, 1, 1) },
     uContour: { value: 0 }, uContourStep: { value: 2.5 }, uContourWidth: { value: 1 }, uContourLit: { value: 0.6 }, uContourScan: { value: 0 },
-    uScanCount: { value: 1 }, uScanGap: { value: 6 }, uScanFade: { value: 0.75 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailAll: { value: 0 },
-    uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanPos: { value: 0 }, uScanDir: { value: -1 }, uScanWidth: { value: 0.35 },
+    uScanCount: { value: 1 }, uScanBehind: { value: 1 }, uScanGlow: { value: 1 }, uScanTrailN: { value: 1 },
+    uScanL: { value: Array.from({ length: 16 }, () => new THREE.Vector3()) },   // each line: where it is, how bright, which way it travels
+    uScanInt: { value: 0 }, uScanAxis: { value: 1 }, uScanWidth: { value: 0.35 },
     uScanTrail: { value: 12 }, uScanCol: { value: new THREE.Vector3(1, 1, 1) },
-    uRectM: { value: new THREE.Matrix3() }, uBeamCast: { value: 1 }, uBeamReach: { value: 1 },
+    uRectM: { value: new THREE.Matrix3() }, uRectD: { value: 0 }, uRectK: { value: 0 }, uHollow: { value: 0 }, uLightBase: { value: 1 }, uCopyN: { value: 1 },
+    uCopies: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },   // every light of the row: where it stands, how bright (0..1)
+    uScanO: { value: new THREE.Vector2() }, uProjM: { value: camera.projectionMatrix }, uBeamCast: { value: 1 }, uBeamReach: { value: 1 },
     uScanHaze: { value: 0 }, uScanHazeW: { value: 14 }, uScanGround: { value: 1 },
     uVol: { value: 0 }, uVolH: { value: 40 }, uShafts: { value: 1 }, uVolG: { value: 0.55 }, uPatchy: { value: 0.5 },
     uVolT: { value: 0 }, uVolSteps: { value: 18 }, uVolJ: { value: 0 },
@@ -270,12 +346,19 @@ export default {
     // The mesh is a fan laid out in front of the camera; it is turned to wherever the camera looks
     uniform vec2 uGridO, uGridF; uniform float uGridS; uniform vec4 uCarve;
     vec2 gridXZ(vec3 q){ return uGridO + (uGridF * (70.0 - q.z) + vec2(-uGridF.y, uGridF.x) * (q.x - 8.0)) * uGridS; }
+    // Travel mode: the height texture is a belt of rows that the land scrolls through (x: rows scrolled, y: 1 when on),
+    // and the fine relief and the surface patterns slide along with it (uDetOff per octave, uTrv per pattern)
+    uniform vec2 uScroll; uniform vec2 uDetOff[12]; uniform float uTrv[6];
+    vec2 heightCell(vec2 xz){
+      vec2 g = clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0) * (uGrid - 1.0);
+      g.y = min(g.y, uGrid.y - 1.0 - uScroll.y) + uScroll.x;
+      return g;
+    }
+    float heightTexel(vec2 cell){ return texture2D(uHeight, (vec2(cell.x, mod(cell.y, uGrid.y)) + 0.5) / uGrid).r; }
     float baseH(vec2 xz){
-      vec2 uv = clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0);
-      vec2 g = uv * (uGrid - 1.0); vec2 f = fract(g); vec2 i0 = floor(g);
-      vec2 b = (i0 + 0.5) / uGrid; vec2 e = 1.0 / uGrid;
-      float h00 = texture2D(uHeight, b).r, h10 = texture2D(uHeight, b + vec2(e.x, 0.0)).r;
-      float h01 = texture2D(uHeight, b + vec2(0.0, e.y)).r, h11 = texture2D(uHeight, b + e).r;
+      vec2 g = heightCell(xz); vec2 f = fract(g); vec2 i0 = floor(g);
+      float h00 = heightTexel(i0), h10 = heightTexel(i0 + vec2(1.0, 0.0));
+      float h01 = heightTexel(i0 + vec2(0.0, 1.0)), h11 = heightTexel(i0 + vec2(1.0, 1.0));
       float h = mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
       return uPacked > 0.5 ? mix(uHRange.x, uHRange.y, h) : h;
     }
@@ -295,7 +378,7 @@ export default {
       float a = 0.0, b = 0.5, f = 0.03; vec2 d = vec2(0.0);
       for (int i = 0; i < 12; i++){
         if (i >= oct) break;
-        vec3 n = noised(x);
+        vec3 n = noised(x + uDetOff[i]);
         d += n.yz;
         if (f * fp >= 0.5) break;                       // finer than a pixel: this octave and all after it add nothing
         float w = 1.0 - smoothstep(0.2, 0.5, f * fp);
@@ -378,8 +461,10 @@ export default {
   // near the light; ridges between a sample and the light shadow it, which makes the shafts.
   const HAZE_GLSL = /* glsl */`
     uniform float uVol, uVolH, uShafts, uVolG, uPatchy, uVolT, uVolSteps, uVolJ;
+    uniform float uRectD, uRectK;                   // the light's half depth, and how far it is a solid (0 flat .. 1)
+    uniform float uLightBase, uCopyN; uniform vec4 uCopies[8];
     float baseHN(vec2 xz){
-      float h = texture2D(uHeight, clamp((xz - uTerr.xy) / uTerr.zw, 0.0, 1.0)).r;
+      float h = heightTexel(floor(heightCell(xz) + 0.5));
       return uPacked > 0.5 ? mix(uHRange.x, uHRange.y, h) : h;
     }
     // rgb: light scattered toward the eye (before the light's colour and strength), a: how much of what lies behind gets through
@@ -409,9 +494,9 @@ export default {
         T *= exp(-dens * (t - tPrev)); tPrev = t;
         if (dens < sigma * 0.004) continue;              // above the mist: nothing to light
         vec3 ql = (s - uRectC) * uRectM;
-        vec3 lp = uRectC + uRectM * vec3(clamp(ql.xy, -uRectH, uRectH), 0.0);
+        vec3 lp = uRectC + uRectM * clamp(ql, -vec3(uRectH, uRectD), vec3(uRectH, uRectD));
         vec3 Lv = lp - s; float d = max(length(Lv), 0.5); vec3 Ld = Lv / d;
-        float emit = uSide == 0.0 ? 1.0 : clamp(-dot(Ld, uRectM[2]) * uSide * 1.1 + 0.05, 0.0, 1.0);
+        float emit = uSide == 0.0 ? 1.0 : mix(clamp(-dot(Ld, uRectM[2]) * uSide * 1.1 + 0.05, 0.0, 1.0), 1.0, uRectK);
         float att = emit / (1.0 + d * d * 0.0003);
         float sh = 1.0;
         if (uShafts > 0.0 && att > 0.003) {
@@ -432,18 +517,40 @@ export default {
   `;
 
   // The scanner's sheets of light glowing in the mist, summed along a view ray (as the lasers' beams are)
-  const SCAN_DECL = `uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanCount, uScanGap, uScanFade; uniform vec3 uScanCol;`;
+  const SCAN_DECL = /* glsl */`uniform float uScanInt, uScanAxis, uScanCount; uniform vec3 uScanCol; uniform vec3 uScanL[16]; uniform vec2 uScanO;
+    // Where a point is along the sweep: sideways, in depth, in height, or its distance from the light (rings spreading out)
+    float scanCoord(vec3 p){ return uScanAxis < 0.5 ? p.x : (uScanAxis < 1.5 ? p.z : (uScanAxis < 2.5 ? p.y : length(p.xz - uScanO))); }
+    float scanFacing(vec3 N, vec3 p){ return uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : (uScanAxis < 2.5 ? N.y : dot(N.xz, normalize(p.xz - uScanO + 1e-4)))); }
+  `;
+  // The glow left behind the lines: of the lead line, or of every line ("trail on every line", constant flow).
+  // Each line's trail fades to exactly zero three trail lengths behind that line, and fades with its line.
+  const SCAN_TRAIL = /* glsl */`
+    uniform float uScanTrail, uScanBehind, uScanTrailN;
+    float scanTrailAt(float coord){
+      float tr = 0.0;
+      for (int i = 0; i < 16; i++) {
+        if (float(i) >= uScanTrailN) break;
+        vec3 l = uScanL[i];
+        float bi = -(coord - l.x) * l.z;                           // > 0 where this line has already passed
+        float x = uScanBehind > 0.5 ? bi : abs(bi);
+        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
+        tr = max(tr, tv * l.y);
+      }
+      return tr;
+    }
+  `;
   const SCAN_GLSL = /* glsl */`
     uniform float uScanHaze, uScanHazeW, uScanGround;
     vec3 scanAlong(vec3 ro, vec3 rd, float L){
-      if (uScanInt <= 0.0 || uScanHaze <= 0.0) return vec3(0.0);
+      if (uScanInt <= 0.0 || uScanHaze <= 0.0 || uScanAxis > 2.5) return vec3(0.0);     // rings have no glow in the haze
       float c0 = uScanAxis < 0.5 ? ro.x : (uScanAxis < 1.5 ? ro.z : ro.y);
       float dc = uScanAxis < 0.5 ? rd.x : (uScanAxis < 1.5 ? rd.z : rd.y);
       float W = max(uScanHazeW, 0.5), acc = 0.0, Le = min(L, 600.0) / 5.0;
       for (int i = 0; i < 16; i++){
         if (float(i) >= uScanCount) break;
-        float pos = uScanPos - uScanDir * float(i) * uScanGap;
-        float u0 = c0 - pos, line = 0.0;
+        vec3 sl = uScanL[i];
+        if (sl.y <= 0.0) continue;
+        float u0 = c0 - sl.x, line = 0.0;
         // The ray in five stretches: exp(-distance to the sheet / W) added up exactly along each,
         // weighed by the mist and the distance at its middle (so nothing jumps as a ray turns past the sheet)
         for (int k = 0; k < 5; k++){
@@ -453,7 +560,7 @@ export default {
           float tm = Le * (float(k) + 0.5);
           line += g * exp(-max(ro.y + rd.y * tm - 2.0, 0.0) / uVolH) * exp(-tm * 0.0025);
         }
-        acc += min(line, 90.0) * pow(uScanFade, float(i));
+        acc += min(line, 90.0) * sl.y;
       }
       return uScanCol * acc * 0.003 * uScanHaze * uScanInt;
     }
@@ -478,24 +585,9 @@ export default {
       uniform float uRipple, uDirect, uFill, uSpec, uSparkle, uShadowK, uAmbient, uCavity, uFog, uScatter, uHaze;
       uniform float uWireLines, uWireDots, uWireOpacity, uDotSize, uMeshStep, uLineWidth; uniform vec3 uMeshCol;
       uniform float uContour, uContourStep, uContourWidth, uContourLit, uContourScan;
-      uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanWidth, uScanTrail, uScanCount, uScanGap, uScanFade, uScanBehind, uScanGlow, uScanTrailAll;
-      uniform vec3 uScanCol;
-` + SCAN_GLSL + /* glsl */`
+      uniform float uScanWidth, uScanGlow;
+` + SCAN_DECL + SCAN_GLSL + SCAN_TRAIL + /* glsl */`
       varying vec3 vPos; varying vec2 vGrid;
-      float scanTrailFrom(float behind){
-      // Trail of the lead line, or of every line in the pack when "trail on every line" is on.
-      // Each line's trail fades to exactly zero three trail lengths behind that line.
-      float tr = 0.0;
-      float n = uScanTrailAll > 0.5 ? uScanCount : 1.0;
-      for (int i = 0; i < 16; i++) {
-        if (float(i) >= n) break;
-        float bi = behind - float(i) * uScanGap;
-        float x = uScanBehind > 0.5 ? bi : abs(bi);
-        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
-        tr = max(tr, tv * pow(uScanFade, float(i)));
-      }
-      return tr;
-    }
       // Anti-aliased line: 1 on a line of value v at integer crossings, width in pixels
       float isoLine(float v, float widthPx){
         float fw = max(fwidth(v), 1e-5);
@@ -515,12 +607,12 @@ export default {
 
         // Wind ripples
         vec2 wd = normalize(vec2(0.82, 0.57));
-        float warp = noised(xz * 0.045).x * 7.0 + noised(xz * 0.17 + 3.0).x * 2.0;
+        float warp = noised(xz * 0.045 + vec2(0.0, uTrv[0])).x * 7.0 + noised(xz * 0.17 + vec2(3.0, 3.0 + uTrv[1])).x * 2.0;
         float freq = 1.9;
-        float ph = dot(xz, wd) * freq + warp;
+        float ph = dot(xz, wd) * freq + warp + uTrv[5];
         float gentle = 1.0 - smoothstep(0.35, 0.9, length(gB + gD));
         float rw = (1.0 - smoothstep(0.12, 0.35, freq / 6.283 * fp)) * gentle;
-        float breakup = smoothstep(-0.3, 0.6, noised(xz * 0.09 + 11.0).x);
+        float breakup = smoothstep(-0.3, 0.6, noised(xz * 0.09 + vec2(11.0, 11.0 + uTrv[2])).x);
         vec2 gR = wd * cos(ph) * freq * 0.045 * rw * breakup * uRipple;
 
         vec3 N = normalize(vec3(-(gB.x + gD.x + gR.x), 1.0, -(gB.y + gD.y + gR.y)));
@@ -529,13 +621,13 @@ export default {
 
         // Nearest point of the light, found in the light's own frame (it can be spun and turned)
         vec3 ql = (p - uRectC) * uRectM;
-        vec3 lp = uRectC + uRectM * vec3(clamp(ql.xy, -uRectH, uRectH), 0.0);
+        vec3 lp = uRectC + uRectM * clamp(ql, -vec3(uRectH, uRectD), vec3(uRectH, uRectD));
         vec3 Lv = lp - p; float d = length(Lv); vec3 L = Lv / d;
         vec3 sTarget = mix(lp, uRectC, 0.35);
         vec3 Ls = normalize(sTarget - p); float ds = length(sTarget - p);
 
         // One-sided panels emit from one face only, with a soft cosine falloff toward the edge-on angle
-        float emit = uSide == 0.0 ? 1.0 : sqrt(clamp(-dot(L, uRectM[2]) * uSide, 0.0, 1.0));
+        float emit = uSide == 0.0 ? 1.0 : mix(sqrt(clamp(-dot(L, uRectM[2]) * uSide, 0.0, 1.0)), 1.0, uRectK);   // a solid also shines from its sides
         float att = uLight * uShapeK * emit / (1.0 + d*d*0.00012);
         float wrapL = max(dot(N, L) * 0.5 + 0.5, 0.0);
 
@@ -564,14 +656,29 @@ export default {
         float cav = clamp(1.0 + (d0 - detailH(xz, fp, 3)) * 0.12 * uCavity, 0.2, 1.0);
         float ndl = max(dot(N, L), 0.0);
         float direct = pow(ndl, 1.3) * att * sh * uDirect;
+        // The other lights of a row light the land more simply: no fine shadows, only a coarse check for ridges in between
+        for (int i = 1; i < 8; i++){
+          if (float(i) >= uCopyN) break;
+          vec4 cp = uCopies[i];
+          if (cp.w <= 0.0) continue;
+          vec3 qc = (p - cp.xyz) * uRectM;
+          vec3 lc = cp.xyz + uRectM * clamp(qc, -vec3(uRectH, uRectD), vec3(uRectH, uRectD));
+          vec3 Lc = lc - p; float dc = length(Lc); Lc /= dc;
+          float ec = uSide == 0.0 ? 1.0 : mix(sqrt(clamp(-dot(Lc, uRectM[2]) * uSide, 0.0, 1.0)), 1.0, uRectK);
+          float ac = uLightBase * uShapeK * ec * cp.w / (1.0 + dc * dc * 0.00012);
+          if (ac < 0.002) continue;
+          float sc = 1.0;
+          for (int k = 1; k <= 4; k++){ vec3 q = p + (lc - p) * (float(k) / 5.0); sc = min(sc, clamp((q.y - baseHN(q.xz)) / 4.0 + 0.6, 0.0, 1.0)); }
+          direct += pow(max(dot(N, Lc), 0.0), 1.3) * ac * sc * uDirect;
+        }
         float fill = wrapL * wrapL * att * uFill * (0.4 + 0.6 * sh);
         vec3 V = normalize(cameraPosition - p);
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), 48.0) * att * sh * uSpec;
-        float glint = step(0.9965, hash12(floor(xz * 6.0))) * pow(max(dot(N, H), 0.0), 8.0) * att * sh * 3.0
+        float glint = step(0.9965, hash12(floor(xz * 6.0 + vec2(0.0, uTrv[3])))) * pow(max(dot(N, H), 0.0), 8.0) * att * sh * 3.0
                       * (1.0 - smoothstep(0.05, 0.2, fp)) * uSparkle;
         float amb = (0.008 + 0.022 * max(N.y, 0.0)) * cav * uAmbient;
-        float albedo = 0.91 + 0.09 * noised(xz * 0.05).x;
+        float albedo = 0.91 + 0.09 * noised(xz * 0.05 + vec2(0.0, uTrv[4])).x;
         vec3 col = albedo * (direct * mix(0.75, 1.0, cav) + fill * cav) * uLightCol + vec3(albedo * amb) + (spec + glint) * uLightCol;
 
         vec3 ray = normalize(p - cameraPosition);
@@ -622,32 +729,31 @@ export default {
         // Scanner: razor-thin sheets of light sweeping along X or Z; extra lines follow the lead one
         float scanReveal = 0.0;
         if (uScanInt > 0.0) {
-          float coord = uScanAxis < 0.5 ? p.x : (uScanAxis < 1.5 ? p.z : p.y);
+          float coord = scanCoord(p);
           float fwc = max(fwidth(coord), 1e-4);
           // Lines thinner than a pixel stay visible as hairlines and dim gently instead of vanishing
           float wdt = max(uScanWidth, fwc * 0.3);
           float thin = pow(uScanWidth / wdt, 0.15);
-          float behind = -(coord - uScanPos) * uScanDir;           // > 0 where the scanner has already passed
-          float ahead = uScanBehind > 0.5 ? step(-wdt * 1.5, behind) : 1.0;
           float lines = 0.0, lampS = 0.0;
-          float nAx = uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : N.y);
+          float nAx = scanFacing(N, p);
           for (int i = 0; i < 16; i++) {
             if (float(i) >= uScanCount) break;
-            float dd = coord - (uScanPos - uScanDir * float(i) * uScanGap);
+            vec3 sl = uScanL[i];
+            if (sl.y <= 0.0) continue;
+            float dd = coord - sl.x;
             // Each sheet also lights the ground near it, on the slopes that face it
-            lampS += max(-sign(dd) * nAx * 0.75 + 0.25, 0.0) / (1.0 + dd * dd * 0.02) * pow(uScanFade, float(i));
+            lampS += max(-sign(dd) * nAx * 0.75 + 0.25, 0.0) / (1.0 + dd * dd * 0.02) * sl.y;
             float g = dd * dd / (wdt * wdt);
             float halo = exp(-g / 16.0) * 0.12 * uScanGlow;
             // In "behind only" mode the soft halo never spills ahead of its line
-            if (uScanBehind > 0.5) halo *= step(0.0, -dd * uScanDir);
+            if (uScanBehind > 0.5) halo *= step(0.0, -dd * sl.z);
             // Glow also sets how far the core overdrives into bloom; at 0 the line stays a crisp, unbloomed stroke
-            lines += (exp(-g) * thin * (0.25 + 0.25 * uScanGlow) + halo) * pow(uScanFade, float(i));
+            lines += (exp(-g) * thin * (0.25 + 0.25 * uScanGlow) + halo) * sl.y;
           }
-          lines *= ahead;
           float trail = 0.0;
-          if (uScanTrail > 0.0) trail = scanTrailFrom(behind);
+          if (uScanTrail > 0.0) trail = scanTrailAt(coord);
           scanReveal = trail;
-          float facing = 0.55 + 0.45 * abs(uScanAxis < 0.5 ? N.x : (uScanAxis < 1.5 ? N.z : N.y)) + 0.2 * N.y;
+          float facing = 0.55 + 0.45 * abs(nAx) + 0.2 * N.y;
           col += uScanCol * (lines * 6.0 + trail * 0.16 * facing + lampS * 0.3 * uScanGround) * uScanInt * clear;
           col += scanAlong(cameraPosition, ray, dist);
         }
@@ -670,11 +776,23 @@ export default {
   scene.add(terrain);
 
   // ---------- Simplified mesh overlay: real points and straight edges on a subset of the vertices ----------
+  // In Travel the overlay is an even grid that belongs to the land: its rows slide toward the camera with it
+  // (OV.sz = one row's depth; the shader shifts the grid by the distance travelled, modulo that, so a row that
+  // passes the camera is the next one coming). Elsewhere it is every Nth vertex of the view-shaped mesh.
+  const OV = { sz: 0, far: 0, trv: false };
   function buildOverlayGeo(n, step) {
     const D0 = 10, D1 = 640, ZC = 70;
-    const cols = Math.floor(n / step), rows = Math.floor(n / step);
+    const trv = TRV.on, far = -T.z0;
+    let cols = Math.floor(n / step), rows = Math.floor(n / step), sz = 0, sx = 0;
+    if (trv) {
+      sz = Math.max(step * 0.45, (far + 90) / 420); rows = Math.ceil((far + 90) / sz);
+      sx = Math.max(sz * 1.5, T.w * 0.9 / 300); cols = Math.ceil(T.w * 0.9 / sx);
+    }
+    OV.sz = sz; OV.far = far; OV.trv = trv;
     const pos = new Float32Array((cols + 1) * (rows + 1) * 3);
-    for (let rr = 0, k = 0; rr <= rows; rr++) {
+    for (let rr = 0, k = 0; trv && rr <= rows; rr++)
+      for (let cc = 0; cc <= cols; cc++, k += 3) { pos[k] = 8 + (cc - cols / 2) * sx; pos[k + 2] = ZC + 2 * sz - rr * sz; }
+    for (let rr = 0, k = 0; !trv && rr <= rows; rr++) {
       const D = D0 * Math.pow(D1 / D0, (rr * step) / n);
       const z = ZC - D, half = 55 + D * 1.05;
       for (let cc = 0; cc <= cols; cc++, k += 3) { pos[k] = 8 + ((cc * step) / n * 2 - 1) * half; pos[k + 2] = z; }
@@ -691,37 +809,23 @@ export default {
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(lines), 1));
     return g;
   }
-  U.uPR = { value: 1 }; U.uDotPersp = { value: 1 };
+  U.uPR = { value: 1 }; U.uDotPersp = { value: 1 }; U.uOv = { value: new THREE.Vector3() };
   Object.assign(U, { uDotsBase: { value: 0 }, uWiresBase: { value: 0 }, uDotsScan: { value: 0 }, uWiresScan: { value: 0 }, uMeshScanGrow: { value: 1.5 } });
   const OVERLAY_VS = TERRAIN_COMMON + /* glsl */`
     uniform float uDotSize, uPR, uFog, uDotPersp, uMeshScanGrow, uDotsScan;
-    uniform float uScanInt, uScanAxis, uScanPos, uScanDir, uScanTrail, uScanCount, uScanGap, uScanBehind, uScanFade, uScanTrailAll;
-    float scanTrailFrom(float behind){
-      // Trail of the lead line, or of every line in the pack when "trail on every line" is on.
-      // Each line's trail fades to exactly zero three trail lengths behind that line.
-      float tr = 0.0;
-      float n = uScanTrailAll > 0.5 ? uScanCount : 1.0;
-      for (int i = 0; i < 16; i++) {
-        if (float(i) >= n) break;
-        float bi = behind - float(i) * uScanGap;
-        float x = uScanBehind > 0.5 ? bi : abs(bi);
-        float tv = (uScanBehind > 0.5 && bi <= 0.0) ? 0.0 : max((exp(-x / uScanTrail) - 0.05) / 0.95, 0.0);
-        tr = max(tr, tv * pow(uScanFade, float(i)));
-      }
-      return tr;
-    }
+    uniform vec3 uOv;                               // Travel: 1, how far the grid has slid, where the land ends
+    ` + SCAN_DECL + SCAN_TRAIL + /* glsl */`
     varying float vFade, vReveal;
     void main(){
-      vec3 p = position; p.xz = gridXZ(position);
+      vec3 p = position; p.xz = uOv.x > 0.5 ? position.xz + vec2(0.0, uOv.y) : gridXZ(position);
       p.y = baseH(p.xz) + detailH(p.xz, 0.0, 5) + 0.35;
       vFade = 1.0 - (1.0 - exp(-length(p - cameraPosition) * uFog)) * 0.75;
-      // Same trail as the topographic lines: measured from the lead line only, and exactly zero
-      // three trail lengths behind it, so revealed vertices always clear out after the scan passes
+      if (uOv.x > 0.5) vFade *= smoothstep(-uOv.z, -uOv.z + 140.0, p.z);   // rows come out of the distance softly
+      // Same trail as the topographic lines, so revealed vertices always clear out after the scan passes
       vReveal = 0.0;
       if (uScanInt > 0.0 && uScanTrail > 0.0) {
-        float coord = uScanAxis < 0.5 ? p.x : (uScanAxis < 1.5 ? p.z : p.y);
-        float behind = -(coord - uScanPos) * uScanDir;
-        vReveal = scanTrailFrom(behind);
+        float coord = scanCoord(p);
+        vReveal = scanTrailAt(coord);
       }
       vec4 mv = viewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
@@ -774,25 +878,41 @@ export default {
     fragmentShader: TERRAIN_COMMON + SHAPE_GLSL + BEAM_GLSL + /* glsl */`
       uniform vec3 uRectC; uniform vec2 uRectH; uniform float uLight, uHalo, uHaloSize, uSky, uSkyTint, uSide, uShapeK; uniform vec3 uLightCol; uniform mat3 uRectM; varying vec3 vPos;
 ` + HAZE_GLSL + SCAN_DECL + SCAN_GLSL + /* glsl */`
-      void main(){
-        vec3 ro = cameraPosition, rd = normalize(vPos - cameraPosition);
-        vec3 rol = (ro - uRectC) * uRectM, rdl = rd * uRectM;      // the view ray in the light's own frame
+      // The glow of one light in the sky: x close to it (in its colour), y the wide glow
+      vec2 haloOf(vec3 C, vec3 ro, vec3 rd){
+        vec3 rol = (ro - C) * uRectM, rdl = rd * uRectM;         // the view ray in the light's own frame
         float t = -rol.z / rdl.z;
         vec2 hit = (rol + rdl * t).xy;
         float sd = max(sdShape(hit, uRectH), 0.0) / uHaloSize;
         // Seen from the side the panel is a sliver and its glow thins out; from behind a one-sided light barely glows
-        vec3 toP = normalize(uRectC - ro);
+        vec3 toP = normalize(C - ro);
         float tz = dot(toP, uRectM[2]);
         float seen = (t > 0.0 ? 1.0 : 0.0) * smoothstep(0.0, 0.5, abs(tz));
         if (uSide != 0.0) seen *= mix(0.12, 1.0, smoothstep(-0.15, 0.15, -tz * uSide));
+        // A light with depth glows from every side: measure from the solid instead of from the flat panel
+        if (uRectK > 0.0) {
+          float tb = -dot(rol, rdl);
+          float sdB = length(max(abs(rol + rdl * max(tb, 0.0)) - vec3(uRectH, uRectD), 0.0)) / uHaloSize;
+          sd = mix(sd, sdB, uRectK); seen = mix(seen, tb > 0.0 ? 1.0 : 0.0, uRectK);
+        }
         float gNear = exp(-sd/8.0)*0.35;
         float gWide = exp(-sd/30.0)*0.28 + exp(-sd/100.0)*0.14 + exp(-sd/320.0)*0.045;
         // Back-facing light: brighter rim, spilling past the panel's edges
         if (uSide < 0.0) { gNear *= 1.5; gWide *= 0.8; }
+        return vec2(gNear, gWide) * seen;
+      }
+      void main(){
+        vec3 ro = cameraPosition, rd = normalize(vPos - cameraPosition);
+        vec2 hl = haloOf(uRectC, ro, rd) * uLight;
+        for (int i = 1; i < 8; i++){
+          if (float(i) >= uCopyN) break;
+          if (uCopies[i].w > 0.0) hl += haloOf(uCopies[i].xyz, ro, rd) * uLightBase * uCopies[i].w;
+        }
+        float gNear = hl.x, gWide = hl.y;
         float horizon = exp(-max(vPos.y, 0.0) / uGridS * 0.004) * 0.018 * uSky;   // the backdrop stands farther off in Orbit
         vec3 halo = gNear * uLightCol + gWide * mix(vec3(1.0), uLightCol, uSkyTint);
         vec3 beams = beamsAlong(ro, rd, length(vPos - ro));
-        vec3 col = vec3(0.004 * uSky + horizon) + halo * seen * uLight * uHalo * uShapeK;
+        vec3 col = vec3(0.004 * uSky + horizon) + halo * uHalo * uShapeK;
         vec4 hz = hazeAlong(ro, rd, 700.0, gl_FragCoord.xy);
         col = col * hz.a + hz.rgb * 2.2 * uLight * uShapeK * uLightCol + vec3(0.012) * (1.0 - hz.a);
         gl_FragColor = vec4(col + beams + scanAlong(ro, rd, 700.0), 1.0);
@@ -803,32 +923,88 @@ export default {
   scene.add(sky);
 
   // ---------- The light ----------
-  const rectMat = new THREE.ShaderMaterial({
-    uniforms: U,
-    extensions: { derivatives: true },
-    transparent: true, depthWrite: true,
-    vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vW=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.0);} `,
-    side: THREE.DoubleSide,
-    fragmentShader: SHAPE_GLSL + BEAM_GLSL + `uniform float uLight, uCore, uSide; uniform vec2 uRectH; uniform vec3 uLightCol; varying vec2 vUv; varying vec3 vW;
-    void main(){
-      vec2 p = (vUv - 0.5) * 2.0 * uRectH;
-      float d = sdShape(p, uRectH);
-      float px = max(length(fwidth(p)), 1e-5);
-      // Coverage-based edge: shapes thinner than a pixel still draw as a hairline
-      float mask = clamp(0.5 - d / px, 0.0, 1.0);
-      if (mask <= 0.0) discard;
-      vec3 rdv = vW - cameraPosition; float L = length(rdv);
-      vec3 beams = beamsAlong(cameraPosition, rdv / L, L);
-      bool emits = uSide == 0.0 || (uSide > 0.0 ? gl_FrontFacing : !gl_FrontFacing);
-      if (!emits) { gl_FragColor = vec4(vec3(0.0015) + beams, mask); return; }
-      float mx = max(uLightCol.r, max(uLightCol.g, uLightCol.b));
-      vec3 hueCol = uLightCol / max(mx, 1e-4);          // full-strength version of the colour
-      vec3 tint = mix(hueCol, vec3(1.0), uCore);
-      gl_FragColor = vec4(tint * 6.0 * uLight + beams, mask); }`,
-  });
-  const rect = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), rectMat);
-  rect.rotation.order = 'YXZ';                    // turned about the upright axis, then spun in its own plane
-  scene.add(rect);
+  // One flat panel and one solid for each light of a row (uW: that light's own brightness, 0..1)
+  const rects = [], slabs = [];
+  for (let i = 0; i < 8; i++) {
+    const uni = Object.assign({}, U, { uW: { value: 1 } });
+    const rectMat = new THREE.ShaderMaterial({
+      uniforms: uni,
+      extensions: { derivatives: true },
+      transparent: true, depthWrite: true,
+      vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vW=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.0);} `,
+      side: THREE.DoubleSide,
+      fragmentShader: SHAPE_GLSL + BEAM_GLSL + `uniform float uLightBase, uW, uCore, uSide; uniform vec2 uRectH; uniform vec3 uLightCol; varying vec2 vUv; varying vec3 vW;
+      void main(){
+        vec2 p = (vUv - 0.5) * 2.0 * uRectH;
+        float d = sdShape(p, uRectH);
+        float px = max(length(fwidth(p)), 1e-5);
+        // Coverage-based edge: shapes thinner than a pixel still draw as a hairline
+        float mask = clamp(0.5 - d / px, 0.0, 1.0);
+        if (mask <= 0.0) discard;
+        vec3 rdv = vW - cameraPosition; float L = length(rdv);
+        vec3 beams = beamsAlong(cameraPosition, rdv / L, L);
+        bool emits = uSide == 0.0 || (uSide > 0.0 ? gl_FrontFacing : !gl_FrontFacing);
+        if (!emits) { gl_FragColor = vec4(vec3(0.0015) + beams, mask); return; }
+        float mx = max(uLightCol.r, max(uLightCol.g, uLightCol.b));
+        vec3 hueCol = uLightCol / max(mx, 1e-4);          // full-strength version of the colour
+        vec3 tint = mix(hueCol, vec3(1.0), uCore);
+        gl_FragColor = vec4(tint * 6.0 * uLightBase * uW + beams, mask); }`,
+    });
+    const rect = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), rectMat);
+    rect.rotation.order = 'YXZ';                  // turned about the upright axis, tilted, then spun in its own plane
+    scene.add(rect); rects.push(rect);
+    // With depth the shape is a solid (a panel becomes a box, a circle a drum, a ring a tube). Its box is drawn
+    // and the shape found inside it by stepping along each view ray. Faces shine as "Shines toward" says; the
+    // walls between them glow dimmer, so the solid reads as one. Edges only: just its outlines, as glowing bars.
+    const slabMat = new THREE.ShaderMaterial({
+      uniforms: uni,
+      extensions: { fragDepth: true },
+      vertexShader: `varying vec3 vW, vC; void main(){ vW=(modelMatrix*vec4(position,1.0)).xyz; vC=(modelMatrix*vec4(0.0,0.0,0.0,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.0);} `,
+      fragmentShader: SHAPE_GLSL + BEAM_GLSL + /* glsl */`
+      uniform float uLightBase, uW, uCore, uSide, uRectD, uHollow; uniform vec2 uRectH; uniform vec3 uLightCol; uniform mat3 uRectM; uniform mat4 uProjM; varying vec3 vW, vC;
+      float sdFrame(vec3 p, vec3 b, float e){
+        p = abs(p) - b; vec3 q = abs(p + e) - e;
+        return min(min(length(max(vec3(p.x, q.y, q.z), 0.0)) + min(max(p.x, max(q.y, q.z)), 0.0),
+                       length(max(vec3(q.x, p.y, q.z), 0.0)) + min(max(q.x, max(p.y, q.z)), 0.0)),
+                       length(max(vec3(q.x, q.y, p.z), 0.0)) + min(max(q.x, max(q.y, p.z)), 0.0));
+      }
+      float sdSolid(vec3 q){
+        if (uHollow > 0.0) {
+          if (uShape < 0.5) return sdFrame(q, vec3(uRectH, uRectD), uHollow);
+          return length(vec2(sdShape(q.xy, uRectH), abs(q.z) - uRectD)) - uHollow * 0.5;     // the outline of each face, as a wire
+        }
+        vec2 w = vec2(sdShape(q.xy, uRectH), abs(q.z) - uRectD); return min(max(w.x, w.y), 0.0) + length(max(w, 0.0));
+      }
+      void main(){
+        vec3 rdW = normalize(vW - cameraPosition);
+        vec3 ro = (vW - vC) * uRectM, rd = rdW * uRectM;
+        float eps = 0.0004 * length(vW - cameraPosition) + 0.01, tMax = 2.0 * length(vec3(uRectH, uRectD)) + 4.0 * uHollow + 1.0, t = 0.0;
+        bool hit = false;
+        for (int i = 0; i < 72; i++){
+          float d = sdSolid(ro + rd * t);
+          if (d < eps) { hit = true; break; }
+          t += d * 0.85;
+          if (t > tMax) break;
+        }
+        if (!hit) discard;
+        vec3 q = ro + rd * t;
+        vec3 hw = vC + uRectM * q;
+        vec4 clip = uProjM * viewMatrix * vec4(hw, 1.0);
+        gl_FragDepthEXT = clip.z / clip.w * 0.5 + 0.5;
+        float L = length(hw - cameraPosition);
+        vec3 beams = beamsAlong(cameraPosition, rdW, L);
+        bool face = uHollow > 0.0 || abs(q.z) - uRectD > sdShape(q.xy, uRectH);
+        float k = uHollow > 0.0 ? 1.0 : face ? ((uSide == 0.0 || q.z * uSide > 0.0) ? 1.0 : 0.0) : 0.16;
+        float mx = max(uLightCol.r, max(uLightCol.g, uLightCol.b));
+        vec3 hueCol = uLightCol / max(mx, 1e-4);
+        vec3 tint = mix(hueCol, vec3(1.0), uCore * (face ? 1.0 : 0.3));
+        gl_FragColor = vec4(vec3(0.0015) + tint * 6.0 * uLightBase * uW * k + beams, 1.0); }`,
+    });
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), slabMat);
+    slab.rotation.order = 'YXZ'; slab.visible = false;
+    scene.add(slab); slabs.push(slab);
+  }
+  const rect = rects[0];
 
   // =====================================================================
   // Post: bloom, monochrome grade, grain, vignette, signal tear
@@ -1015,8 +1191,8 @@ export default {
   // Glitching light
   // =====================================================================
   const SHAPES = [[66, 33], [84, 26], [104, 18], [46, 44], [34, 50], [120, 10], [58, 38], [76, 30]];
-  const TYPES = ['flicker', 'blackout', 'jump', 'stutter', 'scan', 'brown'];
-  const WEIGHT_KEY = { flicker: 'wFlicker', blackout: 'wBlackout', jump: 'wJump', stutter: 'wStutter', scan: 'wScan', brown: 'wBrown' };
+  const TYPES = ['flicker', 'blackout', 'jump', 'stutter'];
+  const WEIGHT_KEY = { flicker: 'wFlicker', blackout: 'wBlackout', jump: 'wJump', stutter: 'wStutter' };
   // [studio] the light's glitches draw from a seeded random, started again from the time whenever the clock jumps (a scrub,
   // a loop, a render), so the same moment of the timeline always plays the same glitches
   let rngS = 1;
@@ -1062,17 +1238,33 @@ export default {
       const [w, h] = pick(SHAPES), n = 4 + Math.floor(rnd(0, 6));
       const hue = maybeHue();
       for (let i = 0; i < n; i++) hold(rnd(40, 100), i % 2 ? { tear: 0.5, cut: true } : { w, h, hue, dx: rnd(-6, 6), tear: 1, cut: true });
-    } else if (type === 'scan') {
-      hold(rnd(80, 180), { w: L.width * rnd(1.1, 1.6), h: rnd(0.8, 2.2), center: true, tear: 0.8, cut: true });
-      hold(rnd(60, 200), { on: 0, cut: true });
-      hold(rnd(60, 120), { w: L.width * 1.2, h: 1.2, center: true, cut: true });
-    } else if (type === 'brown') {
-      hold(rnd(400, 1100), { on: rnd(0.25, 0.45) });
-      hold(60, { on: 0 });
     }
     return out;
   }
-  function force(type) { steps = planEvent(type); steps.forced = true; stepEnd = simTime + steps[0].d; }
+  // ---------- Strobe (as on Emitters: on the beat or at random; here also as a wave set off by a beat or a hit) ----------
+  let strobeOddWas = false, strobeT = 0, waveAge = 1e9, waveDue = 0, sizeDue = 0, sizeN = 0;
+  const strobeWave = () => { waveDue++; }, sizeChange = () => { sizeDue++; };
+  function strobeNow() {
+    const B = P.strobe, dt = P.session.paused ? 0 : Math.min(lightDt, 0.25);
+    if (B.mode === 'off' || reduceMotion) { waveAge = 1e9; waveDue = 0; waveHits.reset(); return { k: 1, odd: false }; }
+    const wave = B.when === 'wave';
+    if (wave) { if (!P.session.paused) waveDue += waveHits(B.waveOn); } else waveHits.reset();
+    strobeT += dt * B.rate; waveAge += dt;
+    let ph = B.mode === 'tempo' ? panel.beats() / +B.every : strobeT;
+    if (waveDue > 0) { waveDue = 0; waveAge = 0; strobeWave.ph0 = Math.floor(ph) - 0.001 + (ph - Math.floor(ph)); }
+    let env = 1;
+    if (wave) {
+      if (waveAge >= B.waveLen) return { k: 1, odd: false };
+      ph -= strobeWave.ph0 || 0;                                   // the wave's first flash comes at once
+      const u = waveAge / Math.max(B.waveLen, 0.01);
+      env = 1 - B.waveFade * u;                                    // the flashes ease off toward the wave's end
+    }
+    const n = Math.floor(ph), fr = ph - n, rz = B.rand, h = k => { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+    // randomness: flashes come late, run long or short, vary in brightness, and some never come
+    const du = Math.min(0.95, B.duty * (1 + rz * (h(1) * 2 - 1) * 0.8)), off = rz * h(2) * (1 - du) * 0.8, on = h(3) >= rz * 0.45 && fr >= off && fr < off + du;
+    return { k: on ? 1 - rz * 0.6 * h(4) : 1 - B.depth * env, odd: on && B.alt === 'two' && (n & 1) === 1 };
+  }
+  function force(type) { if (!TYPES.includes(type)) type = 'flicker'; steps = planEvent(type); steps.forced = true; stepEnd = simTime + steps[0].d; }
   function adoptShape(w, h) { setVal('light.width', w); setVal('light.height', h); }
 
   // ---------- Transitions ----------
@@ -1122,31 +1314,66 @@ export default {
   }
 
   // ---------- Scanner ----------
-  const SCAN_RANGE = { x: [-340, 340], z: [60, -430], y: [110, -20] };
-  let scanPhase = 0, scanPrev = null;
+  const SCAN_RANGE = { x: [-340, 340], z: [60, -430], y: [110, -20], r: [0, 520] };
+  // Flow: On hits. Every hit (a sound hit, the beat, the bar's Scan line) sends one line off from Start.
+  let scanShots = [], scanHitsWere = null, scanBeatWas = null;
+  const fireScan = () => { scanShots.push(-1); if (scanShots.length > 16) scanShots.shift(); };
+  function scanHits(dt, span, carry) {
+    const S = P.scan, hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
+    if (scanHitsWere && (hs[S.hitOn] || 0) > (scanHitsWere[S.hitOn] || 0)) fireScan();
+    scanHitsWere = hs;
+    const div = S.hitOn === 'bar' ? 4 : S.hitOn === 'beat' ? 1 : 0, b = div ? Math.floor(panel.beats() / div) : null;
+    if (div && scanBeatWas !== null && b !== scanBeatWas) fireScan();
+    scanBeatWas = b;
+    // a new line (-1) starts at Start, or at End when the land carries the lines back faster than they run
+    const step = dt * S.speed + carry;
+    scanShots = scanShots.map(d => d < 0 ? (step < 0 ? span : 0) : d + step).filter(d => d >= 0 && d <= span);
+  }
+  let scanDist = 0;                               // how far the lines have travelled, in scene units
+  let scanTrvWas = null;                          // Travel: where the land was last frame
   function updateScanner(dt) {
     const S = P.scan;
     U.uScanInt.value = S.enabled ? S.intensity : 0;
     if (!S.enabled) return;
     // Orbit: sweep across the whole ring, centred on its middle
-    const [a, b] = !ORB.on || S.axis === 'y' ? SCAN_RANGE[S.axis]
+    const [a, b] = !ORB.on || S.axis === 'y' || S.axis === 'r' ? SCAN_RANGE[S.axis]
       : S.axis === 'x' ? [ORB.cx - ORB.R - 120, ORB.cx + ORB.R + 120] : [ORB.cz + ORB.R + 120, ORB.cz - ORB.R - 120];
     const p0 = a + (b - a) * S.from, p1 = a + (b - a) * S.to;
-    const span = Math.max(Math.abs(p1 - p0), 1);
-    if (scanSeek) { scanSeek = false; scanPhase = Math.max(0, simTime) * S.speed / span; } else scanPhase += dt * S.speed / span;
-    let k;
-    if (S.motion === 'bounce') { const m = scanPhase % 2; k = m < 1 ? m : 2 - m; }
-    else k = scanPhase % 1;
-    const pos = p0 + (p1 - p0) * k;
-    const moving = scanPrev === null ? Math.sign(p1 - p0) : Math.sign(pos - scanPrev) || U.uScanDir.value;
-    // A wrap-around jump would flip the trail for one frame; keep the travel direction instead
-    U.uScanDir.value = (S.motion === 'loop') ? Math.sign(p1 - p0) || 1 : moving;
-    scanPrev = pos;
-    U.uScanPos.value = pos;
-    U.uScanAxis.value = S.axis === 'x' ? 0 : S.axis === 'y' ? 2 : 1;
+    const span = Math.max(Math.abs(p1 - p0), 1), dir = Math.sign(p1 - p0) || 1;
+    // Travel: lines that run into the distance belong to the land, so the land carries them along as it streams by
+    // (they used to keep their place in front of the camera)
+    const carry = TRV.on && S.axis === 'z' && scanTrvWas !== null ? dir * (TRV.dist - scanTrvWas) : 0;
+    scanTrvWas = TRV.on ? TRV.dist : null;
+    // [studio] after a jump of the clock the lines stand where the time puts them
+    if (scanSeek) { scanSeek = false; scanDist = Math.max(0, simTime) * S.speed; } else scanDist += dt * S.speed + carry;
+    // Every line is on its own: it fades in over the first stretch of the sweep and out over the last,
+    // so a pack enters and leaves line by line instead of all at once
+    const E = Math.min(S.edge, span / 2);
+    const edge = d => d < 0 || d > span ? 0 : E <= 0 ? 1 : ss(0, E, d) * ss(0, E, span - d);
+    const flow = S.motion === 'flow', hits = S.motion === 'hits';
+    if (hits) scanHits(dt, span, carry); else { scanHitsWere = null; scanBeatWas = null; }
+    // Constant flow: lines keep coming one Gap apart for good (16 at once at most: the gap widens to fit)
+    const gap = flow ? Math.max(S.gap, span / 16) : S.gap;
+    const n = hits ? scanShots.length : flow ? Math.min(16, Math.ceil(span / gap)) : S.count;
+    const cycle = flow ? n * gap : span + (n - 1) * gap;          // in groups: the lead waits for the last line to leave
+    const Ls = U.uScanL.value;
+    for (let i = 0; i < n; i++) {
+      let d, w, way = dir;
+      if (S.motion === 'bounce') {                                 // each line turns round where the lead did
+        const m = pmod(scanDist - i * gap, 2 * span);
+        d = m < span ? m : 2 * span - m; if (m >= span) way = -dir;
+        w = Math.pow(S.fade, i);
+      } else if (hits) { d = scanShots[i]; w = edge(d); }
+      else if (flow) { d = pmod(scanDist - i * gap, cycle); w = edge(d); }
+      else { d = pmod(scanDist, cycle) - i * gap; w = edge(d) * Math.pow(S.fade, i); }
+      Ls[i].set(p0 + dir * d, w, way);
+    }
+    U.uScanCount.value = n;
+    U.uScanTrailN.value = flow || hits || S.trailAll ? n : 1;
+    U.uScanO.value.set(U.uRectC.value.x, U.uRectC.value.z);
+    U.uScanAxis.value = S.axis === 'x' ? 0 : S.axis === 'y' ? 2 : S.axis === 'r' ? 3 : 1;
     U.uScanWidth.value = S.width; U.uScanTrail.value = S.trail;
-    U.uScanCount.value = S.count; U.uScanGap.value = S.gap; U.uScanFade.value = S.fade;
-    U.uScanBehind.value = S.trailMode === 'behind' ? 1 : 0; U.uScanTrailAll.value = S.trailAll ? 1 : 0; U.uScanGlow.value = S.glow;
+    U.uScanBehind.value = S.trailMode === 'behind' ? 1 : 0; U.uScanGlow.value = S.glow;
     U.uScanHaze.value = S.haze; U.uScanHazeW.value = S.hazeWidth; U.uScanGround.value = S.ground;
     if (S.useLightColor) U.uScanCol.value.copy(U.uLightCol.value);
     else { const c = hueToRGB(S.hue, S.sat); U.uScanCol.value.set(c[0], c[1], c[2]); }
@@ -1156,10 +1383,65 @@ export default {
   const beamRand = (i, k) => { const x = Math.sin((i + 1) * 127.1 + k * 311.7 + P.laser.seed * 74.7) * 43758.5453; return x - Math.floor(x); };
   const beamBase = [], beamTouch = [];
   let beamKey = '';
+  // Travel: every laser is a flash of its own. It lights up once at a spot in the land ahead, fades and is gone,
+  // while new ones keep coming elsewhere; lit, it stays planted in the land and passes by with it.
+  // How many times `on` (bar / beat / kick / snare / hat) struck since the last call: shared by the flashes and the portals
+  function hitCounter() {
+    let hitsWere = null, beatWas = null;
+    const f = (on) => {
+      const hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
+      let n = hitsWere && (hs[on] || 0) > (hitsWere[on] || 0) ? 1 : 0;
+      hitsWere = hs;
+      const div = on === 'bar' ? 4 : on === 'beat' ? 1 : 0, b = div ? Math.floor(panel.beats() / div) : null;
+      if (div && beatWas !== null && b !== beatWas) n++;
+      beatWas = b;
+      return n;
+    };
+    f.reset = () => { hitsWere = null; beatWas = null; };
+    return f;
+  }
+  const waveHits = hitCounter(), sizeHits = hitCounter();
+  let flashes = [], flashDue = 0, flashN = 0;
+  const flashHits = hitCounter();
+  const fireFlash = (n = 1) => { flashDue += n; };
+  function updateFlashes(dt) {
+    const Z = P.laser;
+    if (Z.flashOn === 'auto') { flashDue += dt * Z.flashRate; flashHits.reset(); }
+    else flashDue += flashHits(Z.flashOn) * Z.flashBurst;
+    flashDue = Math.min(flashDue, MAX_BEAMS);
+    while (flashDue >= 1) {
+      flashDue -= 1;
+      const k = ++flashN, r = j => beamRand(k, j);
+      const z = Math.max(-460, Math.min(40, -Z.depth + (r(2) - 0.5) * Z.flashRange));   // where it stands when it lights up
+      const zw = z - TRV.dist, x = Z.x + (r(1) - 0.5) * Z.spread + travelRow(zw).path - 2;
+      const ground = heightAt(x, z), lift = Z.endVar > 0 && r(7) < 0.55 ? r(8) * Z.endVar : 0;
+      flashes.push({ x, zw, age: 0, life: Z.flashLen * (0.7 + 0.6 * r(3)), touch: lift > 0 ? 0 : 1,
+        base: lift > 0 ? ground + lift : ground - 4 - 0.6 * P.surface.detail,
+        w: 1 - Z.brightVar * r(9), wd: 1 + Z.widthVar * (Math.pow(r(10), 2) * 5 - 0.6) });
+      if (flashes.length > MAX_BEAMS) flashes.shift();
+    }
+    flashes = flashes.filter(f => (f.age += dt) < f.life && f.zw + TRV.dist < 90);
+    flashes.forEach((f, i) => {
+      const k = f.age / f.life, env = Math.min(f.age / 0.03, 1) * Math.pow(1 - k, 2.2);   // on at once, then a long fade
+      U.uBeams.value[i].set(f.x, f.zw + TRV.dist, f.base, f.w * env);
+      U.uBeamsB.value[i].set(f.wd, f.touch, 0, 0);
+    });
+    U.uBeamCount.value = flashes.length;
+  }
   function updateLasers(t) {
     const Z = P.laser;
     U.uBeamInt.value = Z.enabled ? Z.intensity : 0;
     if (!Z.enabled) return;
+    if (TRV.on) updateFlashes(P.session.paused ? 0 : lightDt);
+    else { flashes = []; flashDue = 0; flashHits.reset(); }
+    if (!TRV.on) updateBeams(t);
+    U.uBeamCore.value = Z.core; U.uBeamHaze.value = Z.haze; U.uBeamHazeW.value = Z.hazeWidth;
+    U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground; U.uBeamCast.value = Z.cast; U.uBeamReach.value = Math.max(Z.reach, 0.05);
+    if (Z.useLightColor) U.uBeamCol.value.copy(U.uLightCol.value);
+    else { const c = hueToRGB(Z.hue, Z.sat); U.uBeamCol.value.set(c[0], c[1], c[2]); }
+  }
+  function updateBeams(t) {
+    const Z = P.laser;
     const n = Math.max(1, Math.min(MAX_BEAMS, Math.round(Z.count)));
     U.uBeamCount.value = n;
     const sweep = Z.motion === 'sweep' ? Math.sin(t * Z.speed * 0.6) * Z.spread * 0.3 : 0;
@@ -1191,13 +1473,51 @@ export default {
       U.uBeams.value[i].set(x, z, beamBase[i], w);
       U.uBeamsB.value[i].set(1 + Z.widthVar * (Math.pow(beamRand(i, 10), 2) * 5 - 0.6), beamTouch[i] ?? 1, 0, 0);
     }
-    U.uBeamCore.value = Z.core; U.uBeamHaze.value = Z.haze; U.uBeamHazeW.value = Z.hazeWidth;
-    U.uBeamWidth.value = Z.width; U.uBeamGlow.value = Z.glow; U.uBeamHFade.value = Z.heightFade; U.uBeamGround.value = Z.ground; U.uBeamCast.value = Z.cast; U.uBeamReach.value = Math.max(Z.reach, 0.05);
-    if (Z.useLightColor) U.uBeamCol.value.copy(U.uLightCol.value);
-    else { const c = hueToRGB(Z.hue, Z.sat); U.uBeamCol.value.set(c[0], c[1], c[2]); }
   }
 
-  let spinGo = 0, turnGo = 0, lightDt = 0;
+  // Travel › Portals: lights that open at a random spot in the land ahead, stay open a while and close again,
+  // each in one of the eight light slots (the lowest free one: slot 0 is the light that lights the land in full)
+  const portals = new Array(8).fill(null), portalHits = hitCounter();
+  let portalDue = 0;
+  const firePortal = (n = 1) => { portalDue += n; };
+  const portalsOn = () => TRV.on && P.light.rides !== 'ahead';
+  function updatePortals(dt, cx, cy, ww, hh) {
+    const L = P.light, max = Math.max(1, Math.min(8, Math.round(L.portalMax)));
+    if (L.portalOn === 'auto') { portalDue += dt * L.portalRate; portalHits.reset(); }
+    else portalDue += portalHits(L.portalOn) * L.portalBurst;
+    portalDue = Math.min(portalDue, 8);
+    const vary = (v) => v * (1 + L.portalVar * (rng() * 2 - 1));   // [studio] seeded, as the glitches
+    while (portalDue >= 1) {
+      portalDue -= 1;
+      const slot = portals.findIndex(q => !q);
+      if (slot < 0 || portals.filter(Boolean).length >= max) break;       // full: this one is skipped, the rest wait
+      const z = Math.max(-500, Math.min(-40, -L.dist + (rng() - 0.5) * L.portalRange)), zw = z - TRV.dist;
+      portals[slot] = { x: cx + (rng() - 0.5) * L.portalSpread + travelRow(zw).path - 2, y: cy + rng() * L.portalRise, zw,
+        age: 0, open: vary(L.portalOpen), hold: vary(L.portalHold), close: vary(L.portalClose),
+        size: 1 + L.portalSizeVar * (rng() * 1.6 - 0.6) };
+    }
+    if (portalDue >= 1) portalDue = Math.min(portalDue, 1);
+    const CP = U.uCopies.value, way = L.portalWay;
+    let top = 0;
+    for (let i = 0; i < 8; i++) {
+      const q = portals[i];
+      if (q && ((q.age += dt) >= q.open + q.hold + q.close || q.zw + TRV.dist > 20)) portals[i] = null;
+      const o = portals[i];
+      if (!o) { CP[i].set(0, 0, -200, 0); PSC[i].set(0, 0); continue; }
+      const k = o.age < o.open ? 1 - Math.pow(1 - o.age / o.open, 3) : o.age < o.open + o.hold ? 1 : Math.pow(1 - (o.age - o.open - o.hold) / o.close, 2);
+      const z = o.zw + TRV.dist, near = 1 - ss(-60, 20, z);      // one that comes right up to the camera dims out before it fills the view
+      // how it opens: Sideways from a slit, Upward from a line on the ground side, Grows from a point, or only Fades
+      // (a circle, ring or X stays round: it grows evenly from its middle instead of being squeezed)
+      const round = L.shape === 'circle' || L.shape === 'ring' || L.shape === 'x', even = way === 'grow' || (round && way !== 'fade');
+      const sx = way === 'wide' || even ? k : 1, sy = way === 'tall' || even ? k : 1;
+      PSC[i].set(Math.max(ww * o.size * sx, 0.05), Math.max(hh * o.size * sy, 0.05));
+      CP[i].set(o.x, o.y + (hh * o.size - PSC[i].y) / 2 * (way === 'tall' && !round ? -1 : 0), z, (way === 'fade' ? k : Math.min(k * 4, 1) * (0.25 + 0.75 * sx * sy)) * near);
+      top = i + 1;
+    }
+    return top;
+  }
+  const PSC = Array.from({ length: 8 }, () => new THREE.Vector2());   // each portal's size as drawn
+  let spinGo = 0, turnGo = 0, tiltGo = 0, lightDt = 0;
   const rectRot = new THREE.Matrix4();
   function updateLight(t) {
     if (!P.glitch.enabled && !steps.forced) steps = [];
@@ -1213,16 +1533,24 @@ export default {
       steps = planEvent(); stepEnd = t + steps[0].d;
     }
 
-    // Automatic shape changes (these always use the transition settings)
-    if (P.motion.auto) {
+    // Size changes (these always use the transition settings): on a timer, or on the beat, the bar or a sound hit
+    const sizeOn = P.motion.changeOn !== 'off' ? P.motion.changeOn : P.motion.auto ? 'time' : 'off';
+    if (sizeOn === 'time') {
       if (!nextAuto || nextAuto - t > P.motion.every) nextAuto = t + P.motion.every;
-      if (t >= nextAuto) {
-        let sh; do { sh = pick(SHAPES); } while (sh[0] === P.light.width && sh[1] === P.light.height);
-        adoptShape(sh[0], sh[1]);
-        if (P.color.animate === 'random' && P.color.sat > 0.01) setVal('color.hue', Math.round(rnd(0, 360)));
-        nextAuto = t + P.motion.every;
-      }
-    } else nextAuto = 0;
+      if (t >= nextAuto) { sizeDue++; nextAuto = t + P.motion.every; }
+      sizeHits.reset(); sizeN = 0;
+    } else {
+      nextAuto = 0;
+      if (sizeOn === 'off' || P.session.paused) sizeHits.reset();
+      else { sizeN += sizeHits(sizeOn); const ev = Math.max(1, Math.round(P.motion.changeEvery)); if (sizeN >= ev) { sizeN = 0; sizeDue++; } }
+    }
+    if (sizeDue > 0) {
+      sizeDue = 0;
+      let sh; do { sh = pick(SHAPES); } while (sh[0] === P.light.width && sh[1] === P.light.height);
+      adoptShape(sh[0], sh[1]);
+      if (P.color.animate === 'random' && P.color.sat > 0.01) setVal('color.hue', Math.round(rnd(0, 360)));
+    }
+    const strobe = strobeNow();
 
     const s = steps[0] || {};
     const fromGlitch = !!s.glitch || prevFromGlitch;
@@ -1250,16 +1578,16 @@ export default {
     const C = P.color;
     let baseHue = C.hue;
     if (C.animate === 'cycle') baseHue += t * C.speed;
-    const target = hueToRGB(s.hue ?? baseHue, C.sat);
+    const target = hueToRGB(strobe.odd ? P.strobe.hue2 : s.hue ?? baseHue, strobe.odd ? Math.max(C.sat, 0.6) : C.sat);
     const smallStep = colorTw.to && Math.abs(target[0] - colorTw.to[0]) + Math.abs(target[1] - colorTw.to[1]) + Math.abs(target[2] - colorTw.to[2]) < 0.06;
     // Small, continuous changes (cycling, dragging) track directly; bigger jumps follow the transition settings
-    const col = drive(colorTw, target, t, smallStep || shouldCut(fromGlitch, s));
+    const col = drive(colorTw, target, t, smallStep || strobe.odd !== strobeOddWas || shouldCut(fromGlitch, s));
+    strobeOddWas = strobe.odd;
     U.uLightCol.value.set(Math.max(col[0], 0), Math.max(col[1], 0), Math.max(col[2], 0));
     U.uCore.value = C.wash;
 
     const hum = 1 - 0.025 * P.glitch.hum * Math.max(0, Math.sin(t * 43.0) * Math.sin(t * 7.3));
-    const on = (s.on ?? 1) * hum * L.brightness;
-    U.uRectC.value.set(cx, sqCy, z);
+    const on = (s.on ?? 1) * hum * L.brightness * strobe.k;
     U.uRectH.value.set(ww / 2, hh / 2);
     const SHAPE_ID = { rect: 0, circle: 1, ring: 2, x: 3, lines: 4 };
     U.uShape.value = SHAPE_ID[L.shape] ?? 0;
@@ -1272,16 +1600,42 @@ export default {
     else if (L.shape === 'x') frac = Math.min(1, 2 * L.xWidth * m * 2 * Math.hypot(bx, by) / (4 * bx * by));
     else if (L.shape === 'lines') frac = Math.min(1, L.lineCount * L.lineWidth / Math.max(2 * by, 0.01));
     U.uShapeK.value = Math.pow(Math.max(frac, 0.004), 0.4);
-    U.uLight.value = Math.max(on, 0);
-    rect.scale.set(ww, hh, 1);
-    rect.position.set(cx, sqCy, z);
-    // Spin (in its own plane) and turn (about the upright axis), each an angle plus a steady speed
-    if (!P.session.paused) { spinGo = (spinGo + lightDt * L.spinSpeed) % 360; turnGo = (turnGo + lightDt * L.turnSpeed) % 360; }
-    rect.rotation.set(0, THREE.MathUtils.degToRad(L.turn + turnGo), THREE.MathUtils.degToRad(L.spin + spinGo));
-    rect.updateMatrix();
+    // Where every light of the row stands. Travel › Passes by: they belong to the land, come toward the camera
+    // with it, pass, and the next comes out of the distance (each fades in far off and out behind the camera).
+    const portal = portalsOn();
+    let n = Math.max(1, Math.round(L.copies));
+    const CP = U.uCopies.value;
+    if (portal) n = Math.max(1, updatePortals(P.session.paused ? 0 : lightDt, cx, sqCy, ww, hh));
+    else {
+      portals.fill(null); portalDue = 0; portalHits.reset();
+      for (let i = 0; i < 8; i++) CP[i].set(cx + i * L.copyShift, sqCy + i * L.copyRise, z - i * L.copyGap, i < n ? 1 : 0);
+    }
+    U.uCopyN.value = n;
+    U.uRectC.value.set(CP[0].x, CP[0].y, CP[0].z);
+    U.uLightBase.value = Math.max(on, 0);
+    U.uLight.value = Math.max(on, 0) * CP[0].w;
+    if (!P.session.paused) {
+      spinGo = (spinGo + lightDt * L.spinSpeed) % 360; turnGo = (turnGo + lightDt * L.turnSpeed) % 360; tiltGo = (tiltGo + lightDt * L.tiltSpeed) % 360;
+    }
+    const rad = THREE.MathUtils.degToRad;
+    rect.rotation.set(rad(L.tilt + tiltGo), rad(L.turn + turnGo), rad(L.spin + spinGo));
     U.uRectM.value.setFromMatrix4(rectRot.makeRotationFromEuler(rect.rotation));
-    rect.visible = on > 0.01;
-    compMat.uniforms.uTear.value = (s.tear ?? 0) * P.glitch.tear;
+    // Depth: the flat panel gives way to the solid
+    const deep = L.depth > 0.01, hollow = deep && L.hollow ? Math.max(L.edge, 0.05) : 0;
+    U.uRectD.value = deep ? L.depth / 2 : 0;
+    U.uRectK.value = deep ? Math.min(L.depth / (0.35 * Math.max(ww, hh)), 1) : 0;
+    U.uHollow.value = hollow;
+    if (hollow) U.uShapeK.value *= 0.7;                            // bars give off less light than the full solid
+    for (let i = 0; i < 8; i++) {
+      const r = rects[i], sb = slabs[i], shown = on > 0.01 && CP[i].w > 0.003;
+      r.visible = shown && !deep; sb.visible = shown && deep;
+      r.material.uniforms.uW.value = CP[i].w;
+      const pw = portal ? PSC[i].x : ww, ph = portal ? PSC[i].y : hh;
+      r.position.set(CP[i].x, CP[i].y, CP[i].z); r.scale.set(pw, ph, 1); r.rotation.copy(rect.rotation);
+      sb.position.copy(r.position); sb.rotation.copy(rect.rotation);
+      sb.scale.set(pw + 2 * hollow, ph + 2 * hollow, Math.max(L.depth, 0.01) + 2 * hollow);
+    }
+    compMat.uniforms.uTear.value = 0;                // signal tears were taken out (2026-12-18)
     compMat.uniforms.uSeed.value = Math.floor(t * 30) % 97;
   }
 
@@ -1295,7 +1649,7 @@ export default {
     U.uSeedOff.value.set(13.1 + ((o * 12.9898) % 97), 7.7 + ((o * 78.233) % 89));
   }
   applySeedOffset();
-  const regenTerrain = () => heavy('Rebuilding terrain', () => { bakeHeights(); applySeedOffset(); });
+  const regenTerrain = () => heavy('Rebuilding terrain', () => { bakeHeights(); applySeedOffset(); if (OV.trv !== TRV.on || (TRV.on && OV.far !== -T.z0)) rebuildOverlay(); });
   const rebuildMesh = () => heavy('Rebuilding mesh', () => {
     const old = terrain.geometry; terrain.geometry = buildGrid(QUALITY[P.surface.quality] || 960); old.dispose();
     rebuildOverlay();
@@ -1315,6 +1669,11 @@ export default {
     'laser.enabled': 'Thin vertical beams rising from the ground into the sky.',
     'laser.count': 'How many beams there are.',
     'laser.layout': 'Row lines the beams up side by side at one distance. Scattered places them randomly across an area.',
+    'laser.flashOn': 'In Travel every laser is one flash: it lights up at a spot in the land ahead, fades and is gone. On their own: a steady scatter. Or a handful on each bar, beat or sound hit.',
+    'laser.flashRate': 'How many lasers flash each second.',
+    'laser.flashBurst': 'How many lasers flash on each bar, beat or hit.',
+    'laser.flashLen': 'How long a flash takes to fade away.',
+    'laser.flashRange': 'How deep the stretch of land is where flashes land, around Distance. 0 puts them all at one distance.',
     'laser.x': 'Moves the whole group of beams left or right.',
     'laser.spread': 'How wide an area the beams cover.',
     'laser.depth': 'How far from the camera the beams stand.',
@@ -1340,7 +1699,8 @@ export default {
     'light.side': 'Which face of the panel gives off light. Front faces the camera. Back lights the far side, so you see a dark panel with light spilling around its edges. Both sides lights everything.',
     'scan.enabled': 'A second, razor-thin light that sweeps across the terrain like a scanner.',
     'scan.axis': 'Z sweeps toward or away from the camera. X sweeps side to side. Y sweeps a horizontal sheet from the top down, tracing the terrain at each height.',
-    'scan.motion': 'Loop restarts from the beginning each pass. Back and forth reverses at each end.',
+    'scan.motion': 'In groups: a pack of lines crosses, and the next pack starts when the last line has left. Constant: lines keep coming one Gap apart, with no waiting. Back and forth: the lines turn round at each end.',
+    'scan.edge': 'How far a line travels while it fades in at the start of the sweep, and fades out before the end. Each line fades by itself. 0 switches lines on and off sharply.',
     'scan.speed': 'How fast the scan line travels, in scene units per second.',
     'scan.from': 'Where each pass starts, as a fraction of the terrain along the chosen axis.',
     'scan.to': 'Where each pass ends, as a fraction of the terrain along the chosen axis.',
@@ -1381,6 +1741,38 @@ export default {
     'light.spin': 'Rotates the shape in its own plane, like a wheel seen from the front.',
     'light.spinSpeed': 'Keeps it spinning. Negative spins the other way, 0 holds it at the Spin angle.',
     'light.turn': 'Turns the shape about its upright axis, like a revolving door. Its light sweeps round with it.',
+    'light.tilt': 'Tips the shape forward or back, like a lid. With Turn and Spin it can face any way.',
+    'light.tiltSpeed': 'Keeps it tipping over. Negative goes the other way, 0 holds it at the Tilt angle.',
+    'light.depth': 'Gives the shape thickness: a panel becomes a box, a circle a drum, a ring a tube. The front and back shine as Shines toward says, the walls glow dimmer.',
+    'light.hollow': 'Edges only keeps just the outlines of the solid, as glowing bars: a box becomes a wire frame, a drum two hoops.',
+    'light.edge': 'How thick the glowing bars are.',
+    'light.copies': 'More lights like the first, standing in a row behind it. The first lights the land in full; the others light it more simply and have no shafts in the haze.',
+    'light.copyGap': 'How far each light stands behind the one before.',
+    'light.copyShift': 'Moves each light sideways from the one before, so the row runs off at an angle.',
+    'light.copyRise': 'Lifts each light above the one before, like a staircase.',
+    'light.rides': 'In Travel: Stays ahead keeps the light at its place in front of you. Portals: lights open at random spots in the land ahead, stay open a while and close again, and pass by with the land while they are open.',
+    'light.portalOn': 'On their own: portals keep opening at a steady rate. Or they open on each bar, beat or sound hit.',
+    'light.portalRate': 'How many portals open each second.',
+    'light.portalBurst': 'How many portals open on each bar, beat or hit.',
+    'light.portalMax': 'The most portals open at the same time (8 at most). When it is full, new ones wait.',
+    'light.portalOpen': 'How long a portal takes to open.',
+    'light.portalHold': 'How long it stays fully open.',
+    'light.portalClose': 'How long it takes to close.',
+    'light.portalVar': 'How much opening, staying and closing differ from portal to portal.',
+    'light.portalSizeVar': 'How much the portals differ in size.',
+    'light.portalSpread': 'How wide the stretch of land is where portals open.',
+    'light.portalRange': 'How deep that stretch is, around the light\u2019s Distance.',
+    'light.portalRise': 'Lifts some portals higher above the ground than others.',
+    'camera.surge': 'Lets the travel speed swell with the bass or loudness of the Sound tab, or pulse on each beat of the tempo.',
+    'camera.surgeAmt': 'How much faster it goes at the top of a swell: 1 doubles the speed.',
+    'camera.bends': 'How far the valley winds from side to side. 0 is a straight run. The land is rebuilt when this changes.',
+    'camera.ride': 'How closely the camera follows the valley as it winds, sliding with the floor and looking into the bend ahead. 0 flies dead straight.',
+    'camera.reach': 'How far into the distance the land goes on. Farther, and the last mountains are lost in the air before the land ends. The land is rebuilt when this changes.',
+    'camera.roll': 'Tips the whole picture round the line of sight, like tilting your head.',
+    'camera.rollSpeed': 'Keeps the picture turning round the line of sight, in degrees a second. Negative turns the other way. 0 holds still.',
+    'light.portalWay': 'Sideways: from a thin upright slit. Upward: from a line at its foot. Grows: from a point. Fades in: full size at once, only its light comes up. A circle, ring or X always grows evenly from its middle.',
+    'camera.steer': 'Slides the camera to the left or right of its path.',
+    'scan.hitOn': 'What sends a line off. The sound hits come from the Sound tab; Beat and Bar from the tempo. The Send a line button, and the Send a scan line reaction in Events, always work.',
     'light.turnSpeed': 'Keeps it turning. Negative turns the other way, 0 holds it at the Turn angle.',
     'light.dist': 'How far behind the ridges the light stands. Farther means smaller and more fogged in.',
     'light.brightness': 'Overall power of the light, including what it casts on the terrain.',
@@ -1389,6 +1781,16 @@ export default {
     'glitch.enabled': 'Turns random glitching on or off. The trigger buttons still work when it is off.',
     'glitch.rate': 'How often glitches happen. Higher means shorter calm spells between them.',
     'glitch.tear': 'How far horizontal bands of the image slip sideways during a glitch.',
+    'strobe.mode': 'Flashes the light. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy. It stays off if your system is set to reduce motion.',
+    'strobe.when': 'All the time, or only in waves: a short run of flashes set off by the beat, the bar or a sound hit, with the light steady in between.',
+    'strobe.waveOn': 'What sets a wave off. Sound hits come from the Sound tab.',
+    'strobe.waveLen': 'How long one wave of flashes lasts.',
+    'strobe.waveFade': 'How much the flashes ease off toward the end of a wave. 0 keeps them at full depth.',
+    'strobe.rand': 'Makes the flashes irregular: some come late, some run longer or shorter, some are dimmer, and now and then one never comes.',
+    'strobe.depth': 'How dark the light goes between flashes. 100% is fully off.',
+    'strobe.alt': 'Alternate two: every other flash takes the second colour.',
+    'motion.changeOn': 'When the light takes a new size: never, on a timer, on the beat or bar of the tempo, or on a sound hit from the Sound tab. It uses the glide settings below.',
+    'motion.changeEvery': 'Only every so many beats or hits bring a new size.',
     'glitch.hum': 'A faint electrical flutter in brightness while the light is steady.',
     'glitch.keepShape': 'After a shape jump, the chance the light keeps its new shape instead of snapping back.',
     'glitch.wFlicker': 'How likely a quick burst of on/off cuts is, relative to the other types.',
@@ -1400,7 +1802,7 @@ export default {
     'motion.mode': 'Cut snaps to a new size instantly. Glide animates the change. Mixed picks one at random each time.',
     'motion.duration': 'How long a glide takes, in seconds.',
     'motion.ease': 'The feel of a glide. Snap starts fast and settles; Spring overshoots a little; Steps moves in six hard increments.',
-    'motion.glitchToo': 'When on, glitch shape jumps glide too. Flickers, stutters and scanlines always cut.',
+    'motion.glitchToo': 'When on, glitch shape jumps glide too. Flickers and stutters always cut.',
     'motion.auto': 'Moves the light to a new shape on a timer, using the glide settings above.',
     'motion.every': 'Seconds between automatic shape changes.',
     'color.hue': 'The color of the light. Needs some saturation to show.',
@@ -1440,7 +1842,8 @@ export default {
     'air.patchy': 'Uneven banks of mist instead of an even layer.',
     'air.volDrift': 'How fast the banks of mist drift.',
     'air.volQuality': 'Smoother haze costs frame rate. Low is a little grainier.',
-    'camera.mode': 'Still keeps the original view. Orbit reshapes the land in rings (relief in the middle, a clear valley, far peaks all round) and circles the camera through the valley at one steady height.',
+    'camera.travelSpeed': 'How fast the land comes toward the camera, in scene units a second. Negative backs away, 0 stands still.',
+    'camera.mode': 'Travel flies forward for ever over an endless valley: the light keeps its place ahead while the land streams past. Still keeps the original view. Orbit reshapes the land in rings (relief in the middle, a clear valley, far peaks all round) and circles the camera through the valley at one steady height.',
     'camera.orbitSpeed': 'How fast the camera circles. Negative goes the other way, 0 holds it where it is.',
     'camera.orbitDist': 'How far the camera stays from the middle while it circles. The valley and the far peaks move out with it, so the terrain is rebuilt.',
     'camera.angle': 'Turns the camera around the middle by hand, on top of the circling. 0 is the front, 180 is behind the light.',
@@ -1498,6 +1901,7 @@ export default {
 
   const HUE = { format: v => v.toFixed(0) + '\u00b0' };
   const SEC = { unit: ' s' };
+  const BEATS = [['bar', 'Bar'], ['beat', 'Beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']];
   const PX = { unit: ' px' };
 
   let rebuildTimer = 0;
@@ -1515,20 +1919,20 @@ export default {
     shortcuts: { ' ': { label: 'Pause / play', run: () => togglePause() }, n: { label: 'New terrain', run: () => newTerrain() }, x: { label: 'Glitch the light now', run: () => glitchNow() } },
     bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
           { label: 'Light glitch', run: () => glitchNow(), key: 'X' }, { label: 'New terrain', run: () => newTerrain(), key: 'N' }],
-    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()]],
+    reactions: [['lightglitch', 'Light glitch', () => glitchNow()], ['terrain', 'New terrain', () => newTerrain()], ['strobewave', 'Strobe wave', () => strobeWave()], ['sizechange', 'New size', () => sizeChange()], ['scanline', 'Send a scan line', () => fireScan()], ['laserflash', 'Laser flash', () => fireFlash(P.laser.flashBurst)], ['portal', 'Open a portal', () => firePortal(P.light.portalBurst)]],
     isPaused: () => P.session.paused,
     presets: [
       { name: 'Monolith', desc: 'The original: a white panel glitching over dark snow.',
         values: pv({ 'light.shape': 'rect', 'light.width': 66, 'light.height': 33, 'color.sat': 0, 'glitch.enabled': true,
                      'scan.enabled': false, 'laser.enabled': false, 'overlay.dotsMode': 'off', 'overlay.wiresMode': 'off',
                      'overlay.contourMode': 'off', 'lens.streak': 0, 'lens.motionSplit': 0 }) },
-      { name: 'Blood signal', desc: 'A deep red panel, heavy glitching and torn signal.',
+      { name: 'Blood signal', desc: 'A deep red panel, heavy glitching and colour splitting.',
         values: pv({ 'light.shape': 'rect', 'color.hue': 355, 'color.sat': 1, 'color.wash': 0, 'glitch.enabled': true,
-                     'glitch.rate': 2.2, 'glitch.tear': 1.6, 'lens.motionSplit': 12, 'lens.streak': 0.4,
+                     'glitch.rate': 2.2, 'lens.motionSplit': 12, 'lens.streak': 0.4,
                      'scan.enabled': false, 'laser.enabled': false }) },
       { name: 'Ring gate', desc: 'A cold ring standing over the ridge, barely moving.',
         values: pv({ 'light.shape': 'ring', 'light.size': 52, 'light.ringWidth': 0.14, 'color.hue': 196, 'color.sat': 0.7,
-                     'glitch.rate': 0.35, 'glitch.tear': 0.4, 'lens.streak': 0.5, 'lens.streakColor': 'blue',
+                     'glitch.rate': 0.35, 'lens.streak': 0.5, 'lens.streakColor': 'blue',
                      'air.haze': 0.3, 'scan.enabled': false, 'laser.enabled': false }) },
       { name: 'Survey', desc: 'A scanner sweeping the valley, revealing contours and vertices.',
         values: pv({ 'light.brightness': 0.5, 'glitch.enabled': false, 'scan.enabled': true, 'scan.axis': 'z', 'scan.speed': 55,
@@ -1550,9 +1954,9 @@ export default {
                      'laser.depth': 180, 'laser.motion': 'chase', 'laser.speed': 1.4, 'laser.width': 0.03, 'laser.glow': 1.4,
                      'laser.haze': 0.5, 'laser.intensity': 2, 'laser.hue': 285, 'laser.sat': 0.95, 'glitch.enabled': false,
                      'scan.enabled': false }) },
-      { name: 'Broken transmission', desc: 'Stacked scan lines, tearing and colour splitting.',
+      { name: 'Broken transmission', desc: 'Stacked lines, glitching and colour splitting.',
         values: pv({ 'light.shape': 'lines', 'light.lineCount': 14, 'light.lineWidth': 0.08, 'light.width': 90, 'light.height': 40,
-                     'color.hue': 30, 'color.sat': 0.85, 'glitch.enabled': true, 'glitch.rate': 2.6, 'glitch.tear': 2,
+                     'color.hue': 30, 'color.sat': 0.85, 'glitch.enabled': true, 'glitch.rate': 2.6,
                      'lens.motionSplit': 18, 'lens.splitSensitivity': 2, 'lens.streak': 0.8, 'image.grain': 1.8,
                      'scan.enabled': false, 'laser.enabled': false }) },
     ],
@@ -1567,18 +1971,46 @@ export default {
           sl('light.xWidth', 'X thickness', 0.01, 0.9, 0.005),
           sl('light.lineCount', 'Number of lines', 1, 64, 1),
           sl('light.lineWidth', 'Line thickness', 0.005, 4, 0.005),
+          sl('light.depth', 'Depth', 0, 120, 0.5, { format: v => v < 0.01 ? 'flat' : v.toFixed(1) }),
+          { ...chips('light.hollow', 'Body', [[false, 'Solid'], [true, 'Edges only']]), when: { [KEY['light.depth']]: '>0' } },
+          { ...sl('light.edge', 'Edge thickness', 0.1, 8, 0.1), when: { [KEY['light.depth']]: '>0', [KEY['light.hollow']]: true } },
           chips('light.side', 'Shines toward', [['front', 'Front'], ['both', 'Both'], ['back', 'Back']]),
-        ]},
-        { name: 'Rotation', rows: [
-          sl('light.spin', 'Spin', 0, 360, 1, HUE),
-          sl('light.spinSpeed', 'Spin speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
-          sl('light.turn', 'Turn', 0, 360, 1, HUE),
-          sl('light.turnSpeed', 'Turn speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
         ]},
         { name: 'Placement', rows: [
           sl('light.x', 'Left and right', -100, 140, 1),
           sl('light.bottom', 'Base height', -15, 70, 0.5),
           sl('light.dist', 'Distance', 110, 320, 1),
+          { type: 'sub', text: 'Rotation' },
+          sl('light.turn', 'Turn', 0, 360, 1, HUE),
+          sl('light.tilt', 'Tilt', 0, 360, 1, HUE),
+          sl('light.spin', 'Spin', 0, 360, 1, HUE),
+          { type: 'sub', text: 'Keeps rotating' },
+          sl('light.turnSpeed', 'Turn speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
+          sl('light.tiltSpeed', 'Tilt speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
+          sl('light.spinSpeed', 'Spin speed', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0/s' }),
+        ]},
+        { name: 'Row of lights', rows: [
+          { ...sl('light.copies', 'Number of lights', 1, 8, 1), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') },
+          { ...sl('light.copyGap', 'Gap', 10, 300, 1), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') && P.light.copies > 1 },
+          { ...sl('light.copyShift', 'Step sideways', -80, 80, 1), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') && P.light.copies > 1 },
+          { ...sl('light.copyRise', 'Step up', -30, 60, 0.5), when: () => !(P.camera.mode === 'travel' && P.light.rides !== 'ahead') && P.light.copies > 1 },
+          { type: 'sub', text: 'In Travel' },
+          { ...chips('light.rides', 'The light', [['ahead', 'Stays ahead'], ['portal', 'Portals']]), when: { [KEY['camera.mode']]: 'travel' } },
+          { type: 'sub', text: 'Portals', when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...chips('light.portalOn', 'Portals open', [['auto', 'On their own'], ['bar', 'Bar'], ['beat', 'Beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']]), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalRate', 'Portals a second', 0.05, 4, 0.05), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'], [KEY['light.portalOn']]: 'auto' } },
+          { ...sl('light.portalBurst', 'Portals each time', 1, 8, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'], [KEY['light.portalOn']]: ['bar', 'beat', 'kick', 'snare', 'hat'] } },
+          { ...sl('light.portalMax', 'Open at once, at most', 1, 8, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { type: 'buttons', buttons: [{ label: 'Open a portal', onClick: () => firePortal(P.light.portalBurst) }], when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...chips('light.portalWay', 'Opens', [['wide', 'Sideways'], ['tall', 'Upward'], ['grow', 'Grows'], ['fade', 'Fades in']]), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalOpen', 'Opening takes', 0.02, 3, 0.01, SEC), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalHold', 'Stays open', 0, 12, 0.05, SEC), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalClose', 'Closing takes', 0.02, 3, 0.01, SEC), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalVar', 'Timing variation', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalSizeVar', 'Size variation', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalSpread', 'Left to right', 0, 500, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalRange', 'Near to far', 0, 480, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
+          { ...sl('light.portalRise', 'Height variation', 0, 80, 0.5, { zero: true }), when: { [KEY['camera.mode']]: 'travel', [KEY['light.rides']]: ['pass', 'portal'] } },
         ]},
         { name: 'Brightness and glow', rows: [
           sl('light.brightness', 'Brightness', 0, 3, 0.01, { zero: true }),
@@ -1593,33 +2025,46 @@ export default {
           sl('image.saturation', 'Colour in final image', 0, 1.5, 0.01, { zero: true }),
         ]},
       ]},
-      { id: 'anim', name: 'Animation', groups: [
-        { name: 'Glitches', open: true, rows: [
+      { id: 'anim', name: 'Pulse', groups: [
+        { name: 'Strobe', open: true, rows: [
+          chips('strobe.mode', 'Strobe', [['off', 'Off'], ['tempo', 'On the beat'], ['free', 'Random']]),
+          { ...chips('strobe.every', 'Flash every', [[0.25, '\u00bc beat'], [0.5, '\u00bd beat'], [1, 'Beat'], [2, '2 beats'], [4, 'Bar']]), when: { [KEY['strobe.mode']]: 'tempo' } },
+          { ...sl('strobe.rate', 'Random rate', 0.2, 12, 0.1, { format: v => v.toFixed(1) + ' /s' }), when: { [KEY['strobe.mode']]: 'free' } },
+          { ...sl('strobe.rand', 'Randomness', 0, 1, 0.01, { zero: true }), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...sl('strobe.duty', 'Flash length', 0.03, 0.95, 0.01, { format: v => Math.round(v * 100) + '%' }), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...sl('strobe.depth', 'Depth', 0, 1, 0.01, { format: v => Math.round(v * 100) + '%' }), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...chips('strobe.alt', 'Colours', [['one', 'One'], ['two', 'Alternate two']]), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...sl('strobe.hue2', 'Second colour', 0, 360, 1, HUE), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.alt']]: 'two' } },
+          { type: 'sub', text: 'Waves', when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...chips('strobe.when', 'Strobes', [['always', 'All the time'], ['wave', 'In waves']]), when: { [KEY['strobe.mode']]: ['tempo', 'free'] } },
+          { ...chips('strobe.waveOn', 'A wave starts on', BEATS), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+          { ...sl('strobe.waveLen', 'A wave lasts', 0.1, 8, 0.05, SEC), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+          { ...sl('strobe.waveFade', 'Eases off', 0, 1, 0.01, { zero: true }), when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+          { type: 'buttons', buttons: [{ label: 'Wave now', onClick: () => strobeWave() }], when: { [KEY['strobe.mode']]: ['tempo', 'free'], [KEY['strobe.when']]: 'wave' } },
+        ]},
+        { name: 'Size changes', open: true, rows: [
+          chips('motion.changeOn', 'New size', [['off', 'Never'], ['time', 'On a timer']].concat(BEATS)),
+          { ...sl('motion.every', 'Change every', 1, 30, 0.5, SEC), when: { [KEY['motion.changeOn']]: 'time' } },
+          { ...sl('motion.changeEvery', 'Every', 1, 16, 1, { lfo: false, format: v => (Math.round(v) === 1 ? 'each one' : Math.round(v) + ' of them') }), when: { [KEY['motion.changeOn']]: ['bar', 'beat', 'kick', 'snare', 'hat'] } },
+          { type: 'buttons', buttons: [{ label: 'New size now', onClick: () => sizeChange() }, { label: 'Original size', onClick: () => adoptShape(DEFAULTS.light.width, DEFAULTS.light.height) }] },
+          { type: 'sub', text: 'How it changes' },
+          chips('motion.mode', 'Size changes', [['cut', 'Cut'], ['glide', 'Glide'], ['random', 'Mixed']]),
+          sl('motion.duration', 'Glide time', 0.05, 4, 0.05, SEC),
+          chips('motion.ease', 'Glide style', [['smooth', 'Smooth'], ['snap', 'Snap'], ['spring', 'Spring'], ['linear', 'Linear'], ['steps', 'Steps']]),
+        ]},
+        { name: 'Glitches', rows: [
           onOff('glitch.enabled', 'Glitching'),
           sl('glitch.rate', 'How often', 0.1, 4, 0.05),
-          sl('glitch.tear', 'Signal tear', 0, 3, 0.05, { zero: true }),
           sl('glitch.hum', 'Hum', 0, 4, 0.05, { zero: true }),
-          sl('glitch.keepShape', 'Chance a new shape sticks', 0, 1, 0.01),
-        ]},
-        { name: 'Glitch mix', rows: [
+          { type: 'sub', text: 'Mix' },
           sl('glitch.wFlicker', 'Flicker', 0, 1, 0.01, { zero: true }),
           sl('glitch.wBlackout', 'Blackout', 0, 1, 0.01, { zero: true }),
           sl('glitch.wJump', 'Shape jump', 0, 1, 0.01, { zero: true }),
           sl('glitch.wStutter', 'Stutter', 0, 1, 0.01, { zero: true }),
-          sl('glitch.wScan', 'Scanline', 0, 1, 0.01, { zero: true }),
-          sl('glitch.wBrown', 'Brownout', 0, 1, 0.01, { zero: true }),
-          { type: 'sub', text: 'Trigger one now' },
-          { type: 'buttons', buttons: [{ label: 'Flicker', onClick: () => force('flicker') }, { label: 'Blackout', onClick: () => force('blackout') }, { label: 'Shape jump', onClick: () => force('jump') }] },
-          { type: 'buttons', buttons: [{ label: 'Stutter', onClick: () => force('stutter') }, { label: 'Scanline', onClick: () => force('scan') }, { label: 'Brownout', onClick: () => force('brown') }] },
-          { type: 'buttons', buttons: [{ label: 'Restore original shape', onClick: () => adoptShape(DEFAULTS.light.width, DEFAULTS.light.height) }] },
-        ]},
-        { name: 'Size transitions', rows: [
-          chips('motion.mode', 'Size changes', [['cut', 'Cut'], ['glide', 'Glide'], ['random', 'Mixed']]),
-          sl('motion.duration', 'Glide time', 0.05, 4, 0.05, SEC),
-          chips('motion.ease', 'Glide style', [['smooth', 'Smooth'], ['snap', 'Snap'], ['spring', 'Spring'], ['linear', 'Linear'], ['steps', 'Steps']]),
-          onOff('motion.glitchToo', 'Glide glitch shape jumps'),
-          onOff('motion.auto', 'Change shape on its own'),
-          sl('motion.every', 'Change every', 1, 30, 0.5, SEC),
+          sl('glitch.keepShape', 'Chance a new shape sticks', 0, 1, 0.01),
+          onOff('motion.glitchToo', 'Shape jumps glide'),
+          { type: 'buttons', buttons: [{ label: 'Flicker', onClick: () => force('flicker') }, { label: 'Blackout', onClick: () => force('blackout') }] },
+          { type: 'buttons', buttons: [{ label: 'Shape jump', onClick: () => force('jump') }, { label: 'Stutter', onClick: () => force('stutter') }] },
         ]},
         { name: 'Colour changes', rows: [
           chips('color.animate', 'Colour changes', [['off', 'Off'], ['cycle', 'Cycle'], ['random', 'Random']]),
@@ -1630,16 +2075,19 @@ export default {
       { id: 'scan', name: 'Scan', groups: [
         { name: 'Sweep', open: true, rows: [
           onOff('scan.enabled', 'Scanning light'),
-          chips('scan.axis', 'Sweeps along', [['z', 'Z depth'], ['x', 'X sideways'], ['y', 'Y top down']]),
-          chips('scan.motion', 'Motion', [['loop', 'Loop'], ['bounce', 'Back and forth']]),
+          chips('scan.axis', 'Sweeps along', [['z', 'Z depth'], ['x', 'X sideways'], ['y', 'Y top down'], ['r', 'Out from the light']]),
+          chips('scan.motion', 'Flow', [['loop', 'In groups'], ['flow', 'Constant'], ['bounce', 'Back and forth'], ['hits', 'On hits']]),
+          { ...chips('scan.hitOn', 'A line on each', [['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat'], ['beat', 'Beat'], ['bar', 'Bar'], ['none', 'Button only']]), when: { [KEY['scan.motion']]: 'hits' } },
+          { type: 'buttons', buttons: [{ label: 'Send a line', onClick: () => fireScan() }], when: { [KEY['scan.motion']]: 'hits' } },
           sl('scan.speed', 'Speed', 1, 300, 1),
           sl('scan.from', 'Start', 0, 1, 0.01),
           sl('scan.to', 'End', 0, 1, 0.01),
+          { ...sl('scan.edge', 'Fade in and out', 0, 150, 1, { zero: true }), when: { [KEY['scan.motion']]: ['loop', 'flow', 'hits'] } },
         ]},
         { name: 'Lines', rows: [
-          sl('scan.count', 'Number of lines', 1, 16, 1),
-          sl('scan.gap', 'Gap between lines', 0.5, 60, 0.5),
-          sl('scan.fade', 'Following lines fade', 0.2, 1, 0.01),
+          { ...sl('scan.count', 'Number of lines', 1, 16, 1), when: { [KEY['scan.motion']]: ['loop', 'bounce'] } },
+          { ...sl('scan.gap', 'Gap between lines', 0.5, 60, 0.5), when: { [KEY['scan.motion']]: ['loop', 'flow', 'bounce'] } },
+          { ...sl('scan.fade', 'Following lines fade', 0.2, 1, 0.01), when: { [KEY['scan.motion']]: ['loop', 'bounce'] } },
           sl('scan.width', 'Line thickness', 0.001, 4, 0.001),
           sl('scan.glow', 'Line glow', 0, 3, 0.01, { zero: true }),
           sl('scan.intensity', 'Brightness', 0, 6, 0.05, { zero: true }),
@@ -1650,7 +2098,7 @@ export default {
         { name: 'Trail', rows: [
           sl('scan.trail', 'Trail length', 0, 80, 0.5, { zero: true }),
           chips('scan.trailMode', 'Trail shows', [['behind', 'Behind only'], ['around', 'Both sides']]),
-          onOff('scan.trailAll', 'Trail on every line'),
+          { ...onOff('scan.trailAll', 'Trail on every line'), when: { [KEY['scan.motion']]: ['loop', 'bounce'] } },
           { type: 'note', text: 'Vertices, wires and topographic lines can be revealed in the trail: set them to Scanner trail on the Terrain tab.' },
         ]},
         { name: 'Scanner colour', rows: [
@@ -1658,17 +2106,25 @@ export default {
           sl('scan.hue', 'Hue', 0, 360, 1, HUE),
           sl('scan.sat', 'Saturation', 0, 1, 0.01, { zero: true }),
         ]},
-        { name: 'Lasers', rows: [
+      ]},
+      { id: 'lasers', name: 'Lasers', groups: [
+        { name: 'Lasers', open: true, rows: [
           { type: 'buttons', buttons: [{ label: 'Light curtain preset', onClick: () => applyLaserPreset() }, { label: 'Shuffle beams', onClick: () => setVal('laser.seed', Math.floor(Math.random() * 1000)) }] },
           onOff('laser.enabled', 'Vertical lasers'),
-          sl('laser.count', 'Number of beams', 1, 48, 1),
-          chips('laser.layout', 'Layout', [['row', 'Row'], ['scatter', 'Scattered']]),
+          { ...sl('laser.count', 'Number of beams', 1, 48, 1), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...chips('laser.layout', 'Layout', [['row', 'Row'], ['scatter', 'Scattered']]), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...chips('laser.flashOn', 'Flashes come', [['auto', 'On their own'], ['bar', 'Bar'], ['beat', 'Beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']]), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('laser.flashRate', 'Flashes a second', 0.2, 20, 0.1), when: { [KEY['camera.mode']]: 'travel', [KEY['laser.flashOn']]: 'auto' } },
+          { ...sl('laser.flashBurst', 'Flashes each time', 1, 12, 1), when: { [KEY['camera.mode']]: 'travel', [KEY['laser.flashOn']]: ['bar', 'beat', 'kick', 'snare', 'hat'] } },
+          { ...sl('laser.flashLen', 'A flash lasts', 0.05, 3, 0.01, { unit: ' s' }), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('laser.flashRange', 'Near to far', 0, 480, 1), when: { [KEY['camera.mode']]: 'travel' } },
+          { type: 'buttons', buttons: [{ label: 'Flash now', onClick: () => fireFlash(P.laser.flashBurst) }], when: { [KEY['camera.mode']]: 'travel' } },
           sl('laser.x', 'Left and right', -250, 250, 1),
           sl('laser.spread', 'Spread', 0, 600, 1),
           sl('laser.depth', 'Distance', 30, 420, 1),
-          sl('laser.jitter', 'Uneven spacing', 0, 1, 0.01, { zero: true }),
-          chips('laser.motion', 'Motion', [['static', 'Still'], ['sweep', 'Sweep'], ['chase', 'Chase'], ['flicker', 'Flicker'], ['pulse', 'Pulse']]),
-          sl('laser.speed', 'Speed', 0.05, 5, 0.05),
+          { ...sl('laser.jitter', 'Uneven spacing', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...chips('laser.motion', 'Motion', [['static', 'Still'], ['sweep', 'Sweep'], ['chase', 'Chase'], ['flicker', 'Flicker'], ['pulse', 'Pulse']]), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
+          { ...sl('laser.speed', 'Speed', 0.05, 5, 0.05), when: { [KEY['camera.mode']]: ['still', 'orbit'] } },
         ]},
         { name: 'Laser look', rows: [
           sl('laser.width', 'Beam thickness', 0.002, 2, 0.002),
@@ -1734,7 +2190,34 @@ export default {
           sl('overlay.contourScanStrength', 'Brightness in the trail', 0, 4, 0.05),
         ]},
       ]},
-      { id: 'image', name: 'Image', groups: [
+      { id: 'view', name: 'Camera', groups: [
+        { name: 'Camera', open: true, rows: [
+          chips('camera.mode', 'Camera', [['still', 'Still'], ['orbit', 'Orbit'], ['travel', 'Travel']]),
+          { ...sl('camera.travelSpeed', 'Travel speed', -60, 150, 1), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...chips('camera.surge', 'Speed swells with', [['off', 'Nothing'], ['bass', 'Bass'], ['level', 'Loudness'], ['beat', 'Beat']]), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('camera.surgeAmt', 'Swell', 0, 6, 0.05, { zero: true }), when: { [KEY['camera.mode']]: 'travel', [KEY['camera.surge']]: ['bass', 'level', 'beat'] } },
+          { ...sl('camera.bends', 'Valley bends', 0, 2, 0.01, { zero: true, lfo: false }), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('camera.ride', 'Rides the bends', 0, 1, 0.01, { zero: true }), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('camera.steer', 'Steer', -60, 60, 0.5), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('camera.reach', 'Land reaches', 560, 1600, 10, { lfo: false }), when: { [KEY['camera.mode']]: 'travel' } },
+          { ...sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }), when: { [KEY['camera.mode']]: 'orbit' } },
+          { ...sl('camera.orbitDist', 'Orbit distance', 150, 420, 1, { lfo: false }), when: { [KEY['camera.mode']]: 'orbit' } },
+          { ...sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }), when: { [KEY['camera.mode']]: 'orbit' } },
+          { ...sl('camera.tilt', 'Tilt', -35, 35, 0.5, { format: v => (v > 0 ? '+' : '') + v.toFixed(1) + '\u00b0' }), when: { [KEY['camera.mode']]: 'orbit' } },
+          sl('camera.roll', 'Roll', -180, 180, 1, { format: v => v.toFixed(0) + '\u00b0' }),
+          sl('camera.rollSpeed', 'Roll speed', -90, 90, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }),
+          sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
+          sl('camera.height', 'Height', 8, 80, 0.5),
+          sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
+        ]},
+        { name: 'Depth of field', rows: [
+          sl('image.dof', 'Depth of field', 0, 2, 0.01, { zero: true }),
+          chips('image.focusOn', 'Focus on', [['light', 'The light'], ['dist', 'A distance']]),
+          sl('image.focus', 'Focus distance', 10, 800, 1),
+          sl('image.bokeh', 'Bright discs', 0, 3, 0.05, { zero: true }),
+        ]},
+      ]},
+      { id: 'air', name: 'Air', groups: [
         { name: 'Atmosphere', open: true, rows: [
           sl('air.fog', 'Fog density', 0, 0.01, 0.0001, { format: v => v.toFixed(4) }),
           sl('air.scatter', 'Light in the fog', 0, 4, 0.05, { zero: true }),
@@ -1750,26 +2233,12 @@ export default {
           sl('air.volDrift', 'Drift', 0, 5, 0.05, { zero: true }),
           chips('air.volQuality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]),
         ]},
-        { name: 'Camera', rows: [
-          chips('camera.mode', 'Camera', [['still', 'Still'], ['orbit', 'Orbit']]),
-          sl('camera.orbitSpeed', 'Orbit speed', -30, 30, 0.5, { format: v => v.toFixed(1) + '\u00b0/s' }),
-          sl('camera.orbitDist', 'Orbit distance', 150, 420, 1, { lfo: false }),
-          sl('camera.angle', 'Angle', 0, 360, 1, { format: v => v.toFixed(0) + '\u00b0' }),
-          sl('camera.tilt', 'Tilt', -35, 35, 0.5, { format: v => (v > 0 ? '+' : '') + v.toFixed(1) + '\u00b0' }),
-          sl('camera.fov', 'Field of view', 15, 75, 0.5, { format: v => v.toFixed(0) + '\u00b0' }),
-          sl('camera.height', 'Height', 8, 80, 0.5),
-          sl('camera.drift', 'Idle drift', 0, 5, 0.05, { zero: true }),
-        ]},
-        { name: 'Tone', rows: [
+      ]},
+      { id: 'finish', name: 'Finish', groups: [
+        { name: 'Tone', open: true, rows: [
           sl('image.exposure', 'Exposure', 0.3, 4, 0.01),
           sl('image.contrast', 'Contrast', 0.6, 2.2, 0.01),
           sl('image.vignette', 'Vignette', 0, 1, 0.01, { zero: true }),
-        ]},
-        { name: 'Depth of field', rows: [
-          sl('image.dof', 'Depth of field', 0, 2, 0.01, { zero: true }),
-          chips('image.focusOn', 'Focus on', [['light', 'The light'], ['dist', 'A distance']]),
-          sl('image.focus', 'Focus distance', 10, 800, 1),
-          sl('image.bokeh', 'Bright discs', 0, 3, 0.05, { zero: true }),
         ]},
         { name: 'Bloom and streaks', rows: [
           sl('image.bloom', 'Bloom', 0, 5, 0.05, { zero: true }),
@@ -1786,7 +2255,6 @@ export default {
           sl('lens.splitLinger', 'Linger', 0, 0.95, 0.01, { zero: true }),
           chips('lens.splitMode', 'Split direction', [['horizontal', 'Horizontal'], ['radial', 'Outward']]),
           chips('lens.splitTarget', 'Split applies to', [['glow', 'Glow only'], ['all', 'Whole image']]),
-          sl('lens.splitGlitch', 'Extra split during glitches', 0, 40, 0.5, Object.assign({ zero: true }, PX)),
           sl('image.grain', 'Grain', 0, 4, 0.05, { zero: true }),
           sl('image.grainSize', 'Grain size', 1, 5, 0.1, PX),
           onOff('image.grainMoves', 'Moving grain'),
@@ -1804,7 +2272,7 @@ export default {
       if (k === KEY['surface.quality']) later(rebuildMesh);
       else if (k === KEY['image.scale']) later(applyScale);
       else if (k === KEY['overlay.meshStep']) later(rebuildOverlay);
-      else if ((p && p[0] === 'shape') || k === KEY['camera.mode'] || k === KEY['camera.orbitDist']) later(regenTerrain);
+      else if ((p && p[0] === 'shape') || k === KEY['camera.mode'] || k === KEY['camera.orbitDist'] || k === KEY['camera.bends'] || k === KEY['camera.reach']) later(regenTerrain);
     },
     onPreset() {
       // A preset can move the seed, the mesh density and the resolution all at once
@@ -1813,7 +2281,8 @@ export default {
   });
 
   // [studio] the studio's inspector shows SPEC's tabs; the layer's values live in host.values
-  const panel = { values: host.values, set: (k, v) => host.set(k, v), status() {}, barLabel() {}, tick() {}, trigger: (ev) => host.trigger(ev) };
+  const panel = { values: host.values, set: (k, v) => host.set(k, v), status() {}, barLabel() {}, tick() {}, trigger: (ev) => host.trigger(ev),
+                  beats: () => beatsNow };   // [studio] beats from the studio's clock (set each frame)
 
   // The renderer reads P; the panel owns the values, so copy them across each frame
   function syncFromPanel() {
@@ -1847,11 +2316,11 @@ export default {
   // =====================================================================
   // Loop
   // =====================================================================
-  let simTime = 0;
+  let simTime = 0, beatsNow = 0;
   const tmpMeshCol = new THREE.Color();
   const tmpLook = new THREE.Vector3();
   const HAZE_STEPS = { low: 10, medium: 18, high: 30 };
-  let orbitTurn = 0;
+  let orbitTurn = 0, rollTurn = 0;
   const rtOut = mkRT(2, 2, false);   // [studio] what the layer hands the studio
   /* [studio] the clock jumped (a scrub, a loop, the start of a render): everything this layer has added up over time is set
      to where the studio's time is, so a moment always looks the same whichever way it was reached. Steady speeds land
@@ -1863,9 +2332,16 @@ export default {
     simTime = t;
     orbitTurn = ((t * C.orbitSpeed) % 360 + 360) % 360;
     spinGo = ((t * L.spinSpeed) % 360 + 360) % 360; turnGo = ((t * L.turnSpeed) % 360 + 360) % 360;
+    tiltGo = ((t * L.tiltSpeed) % 360 + 360) % 360; rollTurn = ((t * C.rollSpeed) % 360 + 360) % 360;
+    // Travel: the land is where its speed puts it (the belt bakes the rows that come into view on the next step)
+    if (TRV.on) TRV.dist = t * C.travelSpeed;
+    scanTrvWas = null; scanHitsWere = null; scanBeatWas = null; scanShots.length = 0;
+    strobeT = t * P.strobe.rate; waveAge = 1e9; waveDue = 0; sizeDue = 0;
+    flashes = []; flashDue = 0; portals.fill(null); portalDue = 0;
+    for (const h of [waveHits, sizeHits, flashHits, portalHits]) h.reset();
     U.uVolT.value = t * A.volDrift * 0.03;
     U.uVolJ.value = 0;
-    scanSeek = true; scanPrev = null;
+    scanSeek = true;
     reseedGlitch(t);
     steps = []; stepEnd = 0; idleUntil = t + 0.8 + rng() * 2; nextAuto = 0; prevFromGlitch = false;
     for (const tw of [shapeTw, colorTw]) { tw.cur = null; tw.from = null; tw.to = null; tw.dur = 0; }
@@ -1873,6 +2349,7 @@ export default {
   function frame(out, f) {
     const dt = f.dt, now = f.t * 1000;
     renderer.resetState();
+    beatsNow = f.beats || 0;
     if (f.jumped) seekTo(f.t);
     syncFromPanel();
     if (!P.session.paused) simTime += dt;
@@ -1911,6 +2388,8 @@ export default {
     U.uContourWidth.value = O.contourWidth; U.uContourLit.value = O.contourLit;
     U.uContourScan.value = ['trail', 'both'].includes(O.contourMode) ? O.contourScanStrength : 0;
 
+    travelStep(P.session.paused ? 0 : dt);
+    U.uOv.value.set(TRV.on && OV.sz > 0 ? 1 : 0, OV.sz > 0 ? pmod(TRV.dist, OV.sz) : 0, OV.far);
     lightDt = dt;
     updateLight(t);
     updateScanner(P.session.paused ? 0 : dt);
@@ -1932,11 +2411,17 @@ export default {
       U.uGridS.value = Math.max(1, (2 * ORB.R + 520) / 640);   // the mesh reaches past the far peaks across the circle
       tmpLook.y += Math.tan(THREE.MathUtils.degToRad(C.tilt)) * ORB.R;
     } else {
-      U.uGridS.value = 1;
-      camera.position.set(CAM_BASE.x + bx, C.height + by, CAM_BASE.z);
-      U.uGridO.value.set(8, 70); U.uGridF.value.set(0, -1);
+      U.uGridS.value = travelReach();
+      // Travel: the camera can ride the valley's bends (it slides to where the floor is and looks into the bend ahead) and be steered sideways
+      const side = TRV.on ? C.ride * (travelRow(CAM_BASE.z - TRV.dist).path - 2) + C.steer : 0;
+      if (TRV.on) tmpLook.x += C.ride * (travelRow(-110 - TRV.dist).path - 2) + C.steer * 0.6;
+      camera.position.set(CAM_BASE.x + bx + side, C.height + by, CAM_BASE.z);
+      U.uGridO.value.set(8 + side, 70); U.uGridF.value.set(0, -1);
     }
     camera.lookAt(tmpLook);
+    // Roll: the picture turns round the line of sight, by a set angle and at a steady speed
+    if (!P.session.paused) rollTurn = (rollTurn + dt * C.rollSpeed) % 360;
+    if (C.roll || rollTurn) camera.rotateZ(THREE.MathUtils.degToRad(C.roll + rollTurn));
     // The sky is a backdrop that stays behind whatever the camera faces
     const gf = U.uGridF.value;
     // ...and behind the farthest land: in Orbit the mesh reaches farther, so the backdrop moves out with it
@@ -1981,7 +2466,8 @@ export default {
     }
     cu.tSH.value = streakH.texture; cu.tSV.value = streakV.texture;
     cu.uStreak.value = Ln.streak * 0.9; cu.uStreakBlue.value = Ln.streakColor === 'blue' ? 1 : 0;
-    cu.uSplit.value = f.jumped ? 0 : Ln.motionSplit;   // [studio] after a jump the remembered frame is from somewhere else cu.uSplitSens.value = Ln.splitSensitivity; cu.tPrev.value = prevA.texture; cu.uSplitRadial.value = Ln.splitMode === 'radial' ? 1 : 0;
+    cu.uSplit.value = f.jumped ? 0 : Ln.motionSplit;   // [studio] after a jump the remembered frame is from somewhere else
+    cu.uSplitSens.value = Ln.splitSensitivity; cu.tPrev.value = prevA.texture; cu.uSplitRadial.value = Ln.splitMode === 'radial' ? 1 : 0;
     cu.uSplitAll.value = Ln.splitTarget === 'all' ? 1 : 0; cu.uSplitGlitch.value = Ln.splitGlitch;
     cu.tScene.value = sceneTex; cu.tB1.value = bloomA1.texture; cu.tB2.value = bloomA2.texture;
     cu.uTime.value = I.grainMoves ? now / 1000 : 0;

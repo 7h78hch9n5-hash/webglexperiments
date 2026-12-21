@@ -570,6 +570,17 @@ The README explains the project for humans; this file is the working context.
   Tested in the sandbox (Playwright Chromium, software GL): keys from the menu and by changing a keyed knob glide as they should,
   a trimmed layer hides outside its stretch, markers, a 2-bar 320×180 render with a made-up beat file (H.264 + Opus there; AAC
   needs real Chrome) plays back with the picture. Not tried on the Mac's GPU, Safari, or with real music.
+  Threshold caught up (2026-12-21, branch claude/project-thread-zixqf0): the studio's copy was made from threshold-orbit as of
+  2026-12-15 (06f8caf), so it lacked everything from 2026-12-17/18 (Travel, scan line fades / Constant / rings / hits, light tilt,
+  depth, edges only, row of lights, portals, laser flashes, strobe and waves, size changes on beats, simpler glitches, roll, reach,
+  the new tab layout). Brought in by a three-way merge (git merge-file: studio copy, base 06f8caf, main's experiments/threshold);
+  the five clashes settled by hand. [studio] additions: panel.beats() = f.beats; C.sound.hits() in main.js (counts of the bus's
+  hit events, a fresh copy each call) for the 'on a kick / snare / hat' choices; portals draw from the seeded rng; seekTo also
+  sets Travel's distance (t x speed; the belt bakes what comes into view), roll, tilt, strobe clock, and clears scan shots,
+  flashes, portals and hit counters. Left out: the Tracker's own targets (the studio has no Tracker). Also fixed: a [studio]
+  comment had swallowed the rest of its line, so motion split's sensitivity, last frame and radial mode were never set.
+  Checked in the sandbox (software GL): Still, Travel, laser flashes, ring scan lines, portals, a scrub in Travel; no errors.
+  Edit Threshold in both places for now: experiments/threshold/index.html and studio/layers/threshold.js.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.
