@@ -44,7 +44,7 @@
   .st-mode button[aria-checked="true"] { background: var(--th-ink, #fff); color: var(--th-panel-bottom, #161719); }
   .st-mode button:focus-visible { outline: 2px solid var(--th-accent, #ccc); outline-offset: 1px; }
   /* the timeline: layers, keys, markers, under the picture between the panels */
-  .st-tl { position: fixed; z-index: 15; bottom: 0; left: 0; display: flex; flex-direction: column; background: var(--th-panel-bottom, #161719);
+  .st-tl { position: fixed; z-index: 9; bottom: 0; left: 0; display: flex; flex-direction: column; background: var(--th-panel-bottom, #161719);
     border-top: 1px solid color-mix(in srgb, var(--th-ink, #fff) 10%, transparent); color: var(--th-ink, #fff); font: 12px/1.3 var(--ctl-font, system-ui, sans-serif); user-select: none; container-type: inline-size; }
   .st-tl[hidden] { display: none; }
   .st-tl .tl-grip { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: ns-resize; z-index: 2; }

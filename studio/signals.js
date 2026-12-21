@@ -610,6 +610,14 @@ export function inlineTabs(ctx, L, tabs, values) {
 
 /* ---- the menu a right-click (or a long press) on a control opens */
 let menu = null;
+/* where a row is on screen: quiet-look rows are display: contents (no box of their own), so take their children's */
+function boxOf(row) {
+  const r = row.getBoundingClientRect();
+  if (r.width || r.height) return r;
+  let l = 1e9, t = 1e9, rt = -1e9, b = -1e9;
+  for (const c of row.querySelectorAll('*')) { const q = c.getBoundingClientRect(); if (!q.width && !q.height) continue; l = Math.min(l, q.left); t = Math.min(t, q.top); rt = Math.max(rt, q.right); b = Math.max(b, q.bottom); }
+  return rt > l ? { left: l, top: t, right: rt, bottom: b, width: rt - l, height: b - t } : r;
+}
 function closeMenu() { if (menu) { menu.remove(); menu = null; } }
 export function attachMenu(ctx) {
   const insp = ctx.insp; if (!insp) return;
@@ -663,7 +671,7 @@ export function attachMenu(ctx) {
     });
     root.appendChild(menu);
     // under the control (above it near the bottom of the window), as wide as the control
-    const a = x.row.getBoundingClientRect(), hh = menu.offsetHeight, H = window.innerHeight;
+    const a = boxOf(x.row), hh = menu.offsetHeight, H = window.innerHeight;
     let top = a.bottom + 4; if (top + hh > H - 8) top = a.top - hh - 4;
     Object.assign(menu.style, { top: Math.max(8, top) + 'px', left: a.left + 'px', width: Math.max(220, a.width) + 'px', right: 'auto' });
     const f = menu.querySelector('.ctl-mitem'); if (f) f.focus();
