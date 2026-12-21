@@ -288,7 +288,9 @@ export function pageLayer(cfg) {
     let hasOver = false;
     let run = null, next = null, shown = false, idle = 0, real = performance.now(), key = '', per = 4;
     const seedOf = (n) => (Math.imul(Math.round(+host.values.g_seed || 0) + 1, 7919) + n * 104729) | 0;
-    const L = { get run() { return run; }, sync() { if (run && run.sync(pinned(host.values))) idle = 0; },
+    const L = { get run() { return run; }, synced: false,
+      // (the panel asks this for every row it has, hundreds at a time: once is enough)
+      sync() { if (!run || L.synced) return; L.synced = true; Promise.resolve().then(() => { L.synced = false; }); if (run.sync(pinned(host.values))) idle = 0; },
       act(fn) { for (const r of [run, next && next.run]) if (r) try { fn(r); } catch (e) { console.error(e); } idle = 0; } };
     const screen = (f) => [f.W / f.unit, f.H / f.unit, f.unit];
     /* a new run, on its way to time t */
