@@ -1,5 +1,64 @@
 [
   {
+    "slug": "light-leaks",
+    "title": "Light Leaks",
+    "date": "2026-12-19",
+    "tags": [
+      "shader",
+      "light",
+      "film"
+    ],
+    "description": "Plain bright shapes on a dark, dusty ground (bars, a block, a frame, thin streaks, or rings of fine line) turned into light by the shared effects: dragged out, streaked into rays, split into colours, made to glow, under film grain.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-19",
+        "note": "First prototype"
+      }
+    ]
+  },
+  {
+    "slug": "ribbon-light",
+    "title": "Ribbon Light",
+    "date": "2026-12-16",
+    "tags": [
+      "gradient",
+      "shader",
+      "light"
+    ],
+    "description": "Soft light on a dark ground, in two styles: a crescent (the lit edge of a dark disc, with rings, streamers and a travelling light) and a wave (sheets of light behind rolling edges, layered, folded or hanging like curtains). It breathes very slowly.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-16",
+        "note": "First version"
+      }
+    ]
+  },
+  {
+    "slug": "time-blocks",
+    "title": "Time Blocks",
+    "date": "2026-12-10",
+    "tags": [
+      "video",
+      "time",
+      "network"
+    ],
+    "description": "Drop a video: squares and rectangles of it stop while the rest plays on, then catch up fast or stay behind, joined by a network of lines.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-10",
+        "note": "First version"
+      },
+      {
+        "v": 2,
+        "date": "2026-12-10",
+        "note": "Layouts (Grow, Split), shatter, echoes, blocks from the past, clean blocks over effects"
+      }
+    ]
+  },
+  {
     "slug": "aperture",
     "title": "Aperture",
     "date": "2026-12-09",
@@ -18,10 +77,33 @@
     ]
   },
   {
+    "slug": "emitters",
+    "title": "Confluence Emitters III",
+    "date": "2026-12-09",
+    "tags": [
+      "particles",
+      "smoke",
+      "light",
+      "webgpu"
+    ],
+    "description": "Emitters II and Particles 3D being merged into one: shaped emitters, cubes, the cursor light, and (coming) simulated air and smoke.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-09",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "corridor",
     "title": "Corridor",
     "date": "2026-12-09",
-    "tags": ["3d", "audio", "three.js"],
+    "tags": [
+      "3d",
+      "audio",
+      "three.js"
+    ],
     "description": "An endless wireframe hallway flown through at speed, with lights and wall panels that follow the sound. Built with three.js.",
     "versions": [
       {
@@ -35,7 +117,11 @@
     "slug": "ember-blocks",
     "title": "Ember Blocks",
     "date": "2026-12-09",
-    "tags": ["shader", "blocks", "glitch"],
+    "tags": [
+      "shader",
+      "blocks",
+      "glitch"
+    ],
     "description": "A glowing mass of stacked colour blocks that smears and tears into thin lines, like a heat map breaking up. Takes its own palettes or an image.",
     "versions": [
       {
@@ -49,7 +135,11 @@
     "slug": "eternal-recurrence",
     "title": "Eternal Recurrence",
     "date": "2026-12-09",
-    "tags": ["circles", "packing", "webgl2"],
+    "tags": [
+      "circles",
+      "packing",
+      "webgl2"
+    ],
     "description": "Thousands of small circles packed along a moving field (noise, cells, reaction-diffusion, orbs, text or an image), joined by thin threads and repeated in shifted tiles.",
     "versions": [
       {
@@ -63,7 +153,11 @@
     "slug": "fluid-noise",
     "title": "Fluid Noise",
     "date": "2026-12-09",
-    "tags": ["shader", "noise", "fluid"],
+    "tags": [
+      "shader",
+      "noise",
+      "fluid"
+    ],
     "description": "A slow grey fluid of fine filaments, curling and folding like smoke or marble, that the pointer can stir.",
     "versions": [
       {
@@ -77,7 +171,11 @@
     "slug": "slitfield",
     "title": "Slitfield",
     "date": "2026-12-09",
-    "tags": ["shader", "slit-scan", "light"],
+    "tags": [
+      "shader",
+      "slit-scan",
+      "light"
+    ],
     "description": "Vertical slits of glowing light that step and smear across the picture, with a glass orb that bends them. Works on its own colours, an image or the webcam.",
     "versions": [
       {
@@ -91,7 +189,11 @@
     "slug": "threshold",
     "title": "Threshold",
     "date": "2026-12-09",
-    "tags": ["landscape", "light", "three.js"],
+    "tags": [
+      "landscape",
+      "light",
+      "three.js"
+    ],
     "description": "A dark mountain landscape at night with a glowing white doorway of light on the horizon, which now and then glitches. Built with three.js.",
     "versions": [
       {

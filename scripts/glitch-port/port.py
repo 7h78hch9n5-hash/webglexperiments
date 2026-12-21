@@ -603,6 +603,25 @@ tab = rep(tab, WH, WH + "\n        " + ",\n        ".join(LW(r) for r in [
   "sl('gx_mzlop', 'Line opacity', 0.05, 1, 0.01, 0.9, pct)"]) + ",")
 tab = rep(tab, "const GLITCH_TAB = {", "const beatsF = (v) => (v < 0.995 ? v.toFixed(2) : v.toFixed(v % 1 ? 2 : 0)) + (Math.abs(v - 1) < 0.005 ? ' beat' : ' beats');   // [gallery] outline times\nconst GLITCH_TAB = {")
 d['gfx'] = [l.replace("'gx_mzlift', 'gx_mzwhere']]", "'gx_mzlift', 'gx_mzwhere', 'gx_mzlook', 'gx_mzldraw', 'gx_mzlstag', 'gx_mzlafter', 'gx_mzlhold', 'gx_mzlout', 'gx_mzlw', 'gx_mzlop']]") for l in d['gfx']]
+# ---- [gallery] 2026-12-10: Warp, Smear & ghost and Rainbow move instead of only cutting in. Each cut starts them at nothing and they
+#      grow to their size over "grows in" seconds (ease out: fast at first, then settling); "keeps moving" then sways the warp (its
+#      depth, line and centre), swells the smear and lets the ghost go on drifting away. All in the numbers handed to the shader (AN);
+#      0 = as before.
+eng = rep(eng, "u.set([FR[0], FR[1],", """const AN = (() => {
+        const a = Math.max(0, S.clock - (c.t0 || 0)), ph = (c.seed || 0) * 6.2832, wm = +P.gx_glwarpmove || 0, sm = +P.gx_glsmearmove || 0;
+        const g = (k) => { const T = +P[k] || 0; if (!(T > 0) || reduceMotion) return 1; const q = Math.min(1, a / T); return 1 - Math.pow(1 - q, 3); };
+        const gw = g('gx_glwarpin'), gs = g('gx_glsmearin');
+        return { w: gw * (1 + 0.35 * wm * Math.sin(a * 5.1 + ph)), wy: wm * 0.12 * Math.sin(a * 2.3 + ph), wx: wm * 0.1 * Math.sin(a * 1.7 + ph * 1.7),
+          s: gs * (1 + 0.5 * sm * Math.sin(a * 6.3 + ph)), g: gs, gd: gs * (1 + sm * a * 1.5), r: g('gx_glrbin') };
+      })();
+      u.set([FR[0], FR[1],""")
+eng = rep(eng, "c.warp[0], c.warp[1], c.warp[2], c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR, c.smear[1],", "c.warp[0] * AN.w, c.warp[1] + AN.wy, c.warp[2] + AN.wx, c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR * AN.s, c.smear[1] * AN.g,")
+eng = rep(eng, "c.smear[2] * PR, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb,", "c.smear[2] * PR * AN.gd, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb * AN.r,")
+GROW = "(v) => (v > 0 ? (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s') : 'off')"
+tab = rep(tab, "sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),", "sl('gx_glwarpin', 'Warp grows in', 0, 2, 0.01, 0, " + GROW + ", 'Each cut starts with no warp and you see it stretch to its depth over this time: quickly at first, then settling. Off: it is there at once, as before.'),   /* [gallery] */\n        sl('gx_glwarpmove', 'Warp keeps moving', 0, 1, 0.01, 0, offOr(pct), 'After it has grown the warp goes on swaying: its depth breathes and its line and centre wander.'),\n        sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),")
+tab = rep(tab, "sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),", "sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),\n        sl('gx_glsmearin', 'Smear grows in', 0, 2, 0.01, 0, " + GROW + ", 'Each cut starts sharp: the smear stretches out and the ghost slides away from the picture over this time. Off: they are there at once, as before.'),   /* [gallery] */\n        sl('gx_glsmearmove', 'Smear keeps moving', 0, 1, 0.01, 0, offOr(pct), 'After that the smear goes on swelling and shrinking, and the ghost keeps drifting further away.'),")
+tab = rep(tab, "ch('gx_glrbon', 'Rainbow on',", "sl('gx_glrbin', 'Rainbow grows in', 0, 2, 0.01, 0, " + GROW + ", 'Each cut starts without the rainbow and it floods in over this time. Off: it is there at once, as before.'),   /* [gallery] */\n        ch('gx_glrbon', 'Rainbow on',")
+d['gfx'] = [l.replace("'gx_glwarpwhere']]", "'gx_glwarpwhere', 'gx_glwarpin', 'gx_glwarpmove']]").replace("'gx_glsmearwhere']]", "'gx_glsmearwhere', 'gx_glsmearin', 'gx_glsmearmove']]").replace("'gx_glrbwhere']]", "'gx_glrbwhere', 'gx_glrbin']]") for l in d['gfx']]
 for k, v in [('HELPERS', indent(d['helpers'])), ('GFX', '\n'.join('    ' + l.strip() for l in d['gfx'])), ('GFXMASK', indent(d['gfxmask'])), ('GFXSET', indent(d['gfxset'])),
              ('GFXGROUP', indent(gfxg)), ('FS_MZ', indent(fs_mz)), ('MZ', indent(mz)), ('FS_GLITCH', indent(d['fs_glitch'])), ('ENGINE', indent(eng)), ('DMGROUP', indent(dm)), ('TAB', indent(tab)),
              ('FS_GRID', indent(fs_grid)), ('GRIDTAB', indent(gtab)), ('GRIDLOGIC', indent(glog)), ('GRIDPASS', indent(gpass))]:

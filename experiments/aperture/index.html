@@ -1037,7 +1037,6 @@ const TABS = [
       sl('accum', 'Smoothing', 0, 0.97, 0.01, 0.85, offOr(pct), 'Each frame is blended into the ones before it, which smooths the blur and haze. Too much leaves trails when things move fast.'),
     ] },
   ] },
-  GRID_TAB,
   { id: 'film', name: 'Film', groups: [
     { name: 'Exposure', rows: [
       sl('exposure', 'Exposure', 0.2, 4, 0.01, 1.5, f2, 'Overall brightness of the image, like a camera’s exposure.'),
@@ -1083,16 +1082,15 @@ const STORE = 'aperture-5';
 let firstRun = true; try { firstRun = !localStorage.getItem('ctl.' + STORE + '@' + location.pathname.replace(/index\.html$/, '')); } catch (e) {}   // the kit keeps settings per file
 function togglePause(){ paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
   title: 'Aperture', storageKey: STORE, tempo: BASE.__tempo || 96, presets: PRESETS, tabs: TABS, lfoTab: 'time',
   shortcuts: {
     r: { label: 'Randomize', run: () => randomize() },
     ' ': { label: 'Pause / play', run: () => togglePause() },
-    b: { label: 'Bring the grid in', run: () => gridIn() },
   },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: () => togglePause(), key: 'Space' }, '|',
-        { label: 'Randomize', run: () => randomize(), key: 'R' },
-        { label: 'Grid in', run: () => gridIn(), key: 'B', group: 'Grid FX' }],
-  reactions: [['randomize', 'Randomize', () => randomize()], ['gridin', 'Bring the grid in', () => gridIn()]],
+        { label: 'Randomize', run: () => randomize(), key: 'R' }],   // the Grid pad (B) is the shared FX panel's
+  reactions: [['randomize', 'Randomize', () => randomize()]],
   isPaused: () => paused,
 });
 const P = panel.values;
@@ -1409,7 +1407,7 @@ function gridTick(dt, beats){
   else GR.bk += (GR.bt - GR.bk) * (1 - Math.exp(-dt * 4 / Math.max(0.05, P.grbglide)));
   if (P.grbmode === 'off'){ GR.bk = 0; GR.bt = 0; }
 }
-const gridShowing = () => P.gron === 'on' && (P.grwhen === 'always' || GR.env > 0.0005);
+const gridShowing = () => false;   // the page's own grid repeater is retired: the Grid is the shared FX panel's (kit) now
 function preTarget(){
   const key = canvas.width + 'x' + canvas.height;
   if (key !== preKey){ freeTarget(PRE); PRE = mkTarget(canvas.width, canvas.height); preKey = key; }

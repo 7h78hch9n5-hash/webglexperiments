@@ -2696,6 +2696,7 @@ function randomise(){
 }
 
 const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
   title: 'Eternal Recurrence', storageKey: 'eternal-recurrence-1', tempo: 120, tabs: TABS, lfoTab: 'field',
   keep: KEEP.filter(k => k in KIND),
   quiet: { hero: ['scale', 'warp', 'flat', 'seed', 'count', 'fill', 'glow', 'fbAmount', 'shapeAngle', 'fbRotate'], line: ['shapeAngle'] },

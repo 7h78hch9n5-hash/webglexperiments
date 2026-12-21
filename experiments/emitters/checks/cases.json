@@ -1,0 +1,81 @@
+[
+ {
+  "name": "Two emitters",
+  "preset": "Sphere · Flowing",
+  "set": {
+   "epx": -0.9,
+   "e2_eon": "on",
+   "e2_epx": 0.9,
+   "e2_size": 0.6
+  }
+ },
+ {
+  "name": "Two emitters, own wind and streaks",
+  "preset": "Sphere · Flowing",
+  "set": {
+   "epx": -0.9,
+   "e2_eon": "on",
+   "e2_epx": 0.9,
+   "wind": 1.2,
+   "e2_efwind": "off",
+   "streak": 1.5,
+   "e2_streak": 0,
+   "e2_pnear": 1.5,
+   "fastat": 0.2,
+   "e2_fastat": 2
+  }
+ },
+ {
+  "name": "Three emitters in a storm",
+  "preset": "Storm",
+  "set": {
+   "epx": -1.1,
+   "e2_eon": "on",
+   "e2_epx": 0.6,
+   "e2_ef1": "off",
+   "e2_ef2": "off",
+   "e3_eon": "on",
+   "e3_epx": 1.6,
+   "e3_epy": 0.8,
+   "e3_efwind": "off"
+  }
+ },
+ {
+  "name": "Simulated air",
+  "preset": "Storm",
+  "set": {
+   "flair": 1.5,
+   "flturb": 1,
+   "flstir": 1.5
+  }
+ },
+ {
+  "name": "Puffs",
+  "preset": "Storm",
+  "set": {
+   "flair": 1.5,
+   "flprate": 3,
+   "flpthrow": 1
+  }
+ },
+ {
+  "name": "Smoke",
+  "preset": "Storm",
+  "set": {
+   "smoke": 1.5,
+   "flprate": 2,
+   "smfade": 0.3
+  }
+ },
+ {
+  "name": "Speed glow",
+  "preset": "Storm",
+  "set": {
+   "spdglow": 1,
+   "spdcast": 1.5,
+   "fastat": 0.8,
+   "iri": 0.8,
+   "spdiri": 1
+  }
+ }
+]

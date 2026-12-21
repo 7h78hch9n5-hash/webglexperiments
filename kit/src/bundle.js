@@ -532,7 +532,16 @@ function createPanel(spec) {
       esc(def.label || def.k) + (def.tip ? '<i aria-hidden="true">i</i>' : '') + '</button>';
   }
   /* a slider spanning a neutral value (0 in a -x..+x range) settles on it while dragging */
-  function neutralOf(def){ return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  function neutralOf(def){ if (def.neutral === false) return null; return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  /* [quiet] 2026-12-21 a two-way control (its neutral point strictly inside the range, not an endless angle): the bar is split at
+     that point and fills from there; a circle grows with the distance from it, filling the half on its side. neutral: false opts out */
+  function biOf(def) { const n = neutralOf(def), wrap = def.wrap != null ? !!def.wrap : def.max - def.min === 360; return !wrap && n != null && n > def.min && n < def.max ? n : null; }
+  function biMark(cell, def, v, live) {                       // --pa (or --la while an LFO or kick moves it): 0..1 away from neutral; ctl-bneg (ctl-lneg) below it
+    const n = biOf(def); if (n == null) return;
+    const a = v >= n ? (v - n) / (def.max - n) : (n - v) / (n - def.min);
+    cell.style.setProperty(live ? '--la' : '--pa', clamp(a, 0, 1).toFixed(4));
+    cell.classList.toggle(live ? 'ctl-lneg' : 'ctl-bneg', v < n);
+  }
   function snapNeutral(def, v){
     const n = neutralOf(def);
     if (n == null) return v;
@@ -602,6 +611,7 @@ function createPanel(spec) {
       cell.style.setProperty('--pv', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)).toFixed(4));   // [quiet]
       cell.style.setProperty('--p', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)) * 100 + '%');   // [surface]
       { const n = neutralOf(o); cell.style.setProperty('--z', (n == null ? 0 : clamp((n - o.min) / span, 0, 1)) * 100 + '%'); }
+      { const b = biOf(o); cell.classList.toggle('ctl-bi', b != null); if (b != null) { cell.style.setProperty('--zv', ((b - o.min) / span).toFixed(4)); biMark(cell, o, v); } }   // [quiet] 2026-12-21
       out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7); out.classList.toggle('ctl-kmid', t.length > 5);   // [surface]
       knob.title = o.label + ': ' + t + '\nDrag up or down (Shift: fine).' + (o.edit === false ? '' : ' Double-click to type.');
     };
@@ -866,7 +876,7 @@ function createPanel(spec) {
   function chipSel(def, opts) {
     const k = def.k;
     if (def.list) return makeList(def, opts);   // [project] 2026-12-08
-    if (def.shapes) return makeShapes(def, opts);
+    if (def.shapes || def.icons) return makeShapes(def, opts);
     return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps, seg: def.seg,   // [quiet] seg: true = the segmented picker (as in pop-ups)
       get: () => values[k],
       set: v => { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } });
@@ -889,7 +899,8 @@ function createPanel(spec) {
   }
   /* [project] 2026-12-08: shapes: true draws a choice of picture shapes (values '16:9', '9:16'…, 'window', 'free') as a row of
      the shapes themselves in the knobs' thin line, the name under each (the Canvas's Aspect, the project's video) */
-  function shapeSvg(id) {
+  function shapeSvg(id, icons) {
+    if (icons && icons[id] != null) return '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[id] + '</svg>';   // [quiet] 2026-12-15: icons: { value: svg paths } = the page's own pictures
     const m = String(id).match(/^(\d+):(\d+)$/), box = 22, svg = inner => '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
     if (m) { const a = +m[1], b = +m[2], w = a >= b ? box : box * a / b, h = a >= b ? box * b / a : box; return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>'); }
     if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
@@ -898,7 +909,8 @@ function createPanel(spec) {
   function makeShapes(def, opts) {
     const k = def.k, cell = el('div', 'ctl-shapes'); cell.setAttribute('role', 'radiogroup'); cell.setAttribute('aria-label', def.label || k);
     cell.style.gridTemplateColumns = 'repeat(' + opts.length + ', minmax(0, 1fr))';
-    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0]) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
+    if (def.icons && def.label) cell.dataset.label = def.label;
+    const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0], def.icons) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
       b.addEventListener('click', () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); cell.appendChild(b); return b; });
     const paint = () => btns.forEach(b => b.setAttribute('aria-checked', b.dataset.v === String(values[k]) ? 'true' : 'false'));
     paint();
@@ -1214,7 +1226,7 @@ function createPanel(spec) {
       } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO (and a trigger: [gallery])
         const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow), live = on || !!(kc && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
-        if (live) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        if (live) { r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); biMark(r.cell, d, outNow[k], true); } else r.cell.style.removeProperty('--lv');
         qsLive(r, k, live);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
@@ -1405,12 +1417,12 @@ function createPanel(spec) {
 
   /* --------------------------------------------------------- presets --- */
   let presetChips = null, userWrap = null, nameField = null;
-  function applyValues(vals, markName) {
+  function applyValues(vals, markName, all) {              // [quiet] 2026-12-16: all = a settings file: it also sets what presets leave alone
     vals = mig(vals);
     SC.mute++;                                               // the preset says where the macros' knobs go
     try {
       Object.keys(vals).forEach(k => {
-        if (!(k in values) || keep.has(k)) return;
+        if (!(k in values) || (keep.has(k) && !all)) return;
         values[k] = base[k] = vals[k];
         fire(k, vals[k]);
       });
@@ -1420,11 +1432,21 @@ function createPanel(spec) {
     if (opt.onPreset) opt.onPreset(markName, vals);
     emit('preset', markName, vals);
   }
+  /* [quiet] 2026-12-16: a preset is the whole look, so the LFOs and kicks on what it sets go with it: those running are
+     removed, and the ones saved with the preset (a saved preset keeps them; a page's preset may carry `lfos`) come back.
+     LFOs on what presets leave alone (opt.keep: sound, effects, tracker, canvas) stay as they are. */
+  function presetLfos(pl) {
+    pl = pl || {};
+    Object.keys(lfos).forEach(k => { if (!keep.has(k)) delete lfos[k]; });
+    Object.keys(pl).forEach(k => { if (k in values && !keep.has(k)) lfos[k] = Object.assign(lfoDefault(), JSON.parse(JSON.stringify(pl[k]))); });
+    closeEd(); renderLfoList();
+  }
   function applyPreset(name) {
     const p = (opt.presets || []).find(x => x.name === name) || userPresets.find(x => x.name === name);
     if (!p) return;
     histHint('Preset ' + name);
     const full = Object.assign({}, defaults, p.values);       // a preset starts from the defaults
+    presetLfos(p.lfos);
     applyValues(full, name);
   }
   /* the up and down arrow keys step through the presets: the page's, then the viewer's own, round and round */
@@ -1508,7 +1530,7 @@ function createPanel(spec) {
       const f = e.target.files && e.target.files[0];
       if (!f) return;
       const r = new FileReader();
-      r.onload = () => { try { if (!importJson(JSON.parse(r.result))) throw 0; flash('Imported ' + f.name); } catch (err) { flash('Not a settings file'); } };
+      r.onload = () => { try { if (!importJson(JSON.parse(r.result), true)) throw 0; flash('Imported ' + f.name); } catch (err) { flash('Not a settings file'); } };
       r.readAsText(f);
       e.target.value = '';
     });
@@ -1585,6 +1607,7 @@ function createPanel(spec) {
       if (flat) inner.closest('.ctl-group').classList.add('ctl-flat');
       let gid = g.__gid || (t.id + '/' + (g.id || slug(g.name))); while (G[gid]) gid += '_';
       regGroup(gid, inner.closest('.ctl-group'), g.name, t.id, { key: g.name });
+      if (g.pin) inner.closest('.ctl-group').classList.add('qs-pinned');   // [quiet] 2026-12-15: pin: true = the rows before the first section line always show, above the section words
       (g.rows || []).forEach((r, ri) => { const was = nodesIn(inner); addRow(inner, r); claim(inner, was, ridOf(r, gid, ri), r, gid); });
       const r0 = (g.rows || [])[0];
       if (r0 && r0.type === 'note' && !flat) { const n = [...inner.children].find(c => c.classList.contains('ctl-note')); if (n) n.classList.add('ctl-gdesc'); addInfo(inner.closest('.ctl-group'), r0.text); }
@@ -1635,8 +1658,9 @@ function createPanel(spec) {
     saveBtn.addEventListener('click', () => {
       const name = (nameField.value || '').trim() || ('Preset ' + (userPresets.length + 1));
       const vals = snapshot(); keep.forEach(k => delete vals[k]);
+      const pl = {}; Object.keys(lfos).forEach(k => { if (!keep.has(k) && (lfos[k].on || lfos[k].kev)) pl[k] = JSON.parse(JSON.stringify(lfos[k])); });   // [quiet] 2026-12-16: with its LFOs and kicks
       const i = userPresets.findIndex(u => u.name === name);
-      if (i >= 0) userPresets[i].values = vals; else userPresets.push({ name, values: vals });
+      if (i >= 0) { userPresets[i].values = vals; userPresets[i].lfos = pl; } else userPresets.push({ name, values: vals, lfos: pl });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
       if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
@@ -3603,7 +3627,7 @@ function createPanel(spec) {
 
     return data;
   }
-  function importJson(data){
+  function importJson(data, all){                          // [quiet] 2026-12-16: all (a file a person loads) = everything in the file, and no LFO left running from before
     if (!data || typeof data !== 'object') return false;
     if (data.format === 'ctl-layout') { useLayout(data.layout); flash('Layout imported'); return true; }
     if (data.layout) useLayout(data.layout);
@@ -3611,8 +3635,8 @@ function createPanel(spec) {
     scenesImport(data);
     histHint('Imported settings');
     const vals = data.values || data;                       // accept a bare values object too
-    applyValues(Object.assign({}, defaults, vals), null);
-    if (data.lfos) { lfos = data.lfos; renderLfoList(); }
+    applyValues(Object.assign({}, defaults, vals), null, all);
+    if (data.lfos || all) { lfos = data.lfos || {}; closeEd(); renderLfoList(); }
     if (Array.isArray(data.rules)) { rules = data.rules; renderRules(); }
     if (Array.isArray(data.user)) { userPresets = data.user; renderUser(); }
     persist(); syncAll();
@@ -3870,8 +3894,9 @@ function createPanel(spec) {
           if (mate) c = QS.tint(mate, WV || values); }
         if (g.sec.style.getPropertyValue('--qs-tint') !== c) { if (c) g.sec.style.setProperty('--qs-tint', c); else g.sec.style.removeProperty('--qs-tint'); } }
       if (g.fixed || !g.inner) return;                                         // the kit's own groups: a colour, no section words
-      const inner = g.inner, kids = [...inner.children];
+      const pin = g.sec.classList.contains('qs-pinned');                       // [quiet] 2026-12-15
       let bar = g.sec.querySelector(':scope .qs-subs');
+      const inner = g.inner, kids = [...inner.children].filter(c => c !== bar);
       const hide = new Set(), done = () => kids.forEach(c => c.classList.toggle('qs-hide', hide.has(c)));   // only what changes, so a click is never lost
       const lines = kids.filter(c => c.classList.contains('ctl-kline') && !c.classList.contains('cs-when-off'));
       if (all || !lines.length) { if (bar) bar.hidden = true; done(); return; }
@@ -3879,10 +3904,11 @@ function createPanel(spec) {
       kids.forEach(c => { if (lines.includes(c)) segs.push({ name: c.textContent, nodes: [c] }); else segs[segs.length - 1].nodes.push(c); });
       const has = sg => sg.nodes.some(n => !n.classList.contains('ctl-kline') && !n.classList.contains('ctl-gdesc') && !n.classList.contains('cs-when-off') && !n.hidden
         && (!n.classList.contains('ctl-knobs') || [...n.children].some(r => !r.classList.contains('cs-when-off') && !r.hidden && !r.classList.contains('ctl-tip') && !r.classList.contains('ctl-lfo-ed'))));
-      const shown = segs.filter((sg, i) => i === 0 ? has(sg) : true);
-      if (shown.length < 2) { if (bar) bar.hidden = true; done(); return; }
+      const shown = segs.filter((sg, i) => i === 0 ? !pin && has(sg) : true);
+      if (shown.length < (pin ? 1 : 2)) { if (bar) bar.hidden = true; done(); return; }
       let pick = Math.min(qsPick[gid] || 0, shown.length - 1);
       if (!bar) { bar = el('div', 'qs-subs'); inner.parentElement.insertBefore(bar, inner); }
+      if (pin) { const at = kids.find(c => c.classList.contains('ctl-kline')); if (at && bar.nextSibling !== at) inner.insertBefore(bar, at); }   // after the pinned rows
       bar.hidden = false;
       const names = shown.map(sg => sg.name).join('\u0001');                  // the words are made again only when they change
       if (bar.dataset.names !== names) { bar.dataset.names = names; bar.replaceChildren();

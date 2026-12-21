@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 4f2527485d). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 496afa9b5a). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* ============================================================== panel.css
    Drop-in styles for panel.js. Everything is scoped under .ctl-panel,
    .ctl-fab and .ctl-bar, so it won't touch the rest of your page.
@@ -1322,6 +1322,31 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
   border-top: 2px dashed var(--th-ink); transform: rotate(calc(clamp(0, calc(var(--pv, 0) + var(--kan, 0)), 1) * -90deg)); opacity: calc(.25 + .75 * var(--kf, 0)); }
 .ctl-panel.qs .ctl-kickon[data-glyph="value"]:not(.ctl-slide)::before { content: ''; position: absolute; left: 50%; top: 44px; width: 18px; height: 0; margin-left: -9px; pointer-events: none;
   border-top: 2px dashed var(--th-ink); opacity: calc(.25 + .75 * var(--kf, 0)); }
+/* [quiet] 2026-12-21 two-way controls (-10..+10 round 0, or a page's own neutral): the bar is split in half at the neutral point,
+   a thin upright line marks it, and the fill runs from there to the value (also while an LFO or a trigger moves it).
+   A circle grows with the distance from neutral and fills only the half on the value's side, over a line through its middle;
+   a tilting line lies flat at neutral and tilts up or down */
+.ctl-kcell.ctl-slide.ctl-bi .ctl-strack::after { content: ''; position: absolute; left: var(--z); top: 3px; height: 9px; width: 1.5px; margin-left: -.75px; border-radius: 1px;
+  background: color-mix(in srgb, var(--th-ink, #000) 45%, transparent); pointer-events: none; }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-bi .ctl-strack .ctl-srail { background: linear-gradient(90deg, var(--th-track) calc(var(--z) - 1.5px), transparent calc(var(--z) - 1.5px) calc(var(--z) + 1.5px), var(--th-track) calc(var(--z) + 1.5px)); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-bi .ctl-strack::after { top: 1px; height: 16px; width: 1px; margin-left: -.5px; background: var(--qs-dim); }
+.ctl-panel.qs .ctl-kcell.ctl-slide.ctl-bi.ctl-lfoon .ctl-sfill, .ctl-panel.qs .ctl-kcell.ctl-slide.ctl-bi.ctl-kickon .ctl-sfill {
+  left: min(var(--q, var(--p)), var(--z)); width: calc(max(var(--q, var(--p)), var(--z)) - min(var(--q, var(--p)), var(--z))); }
+.ctl-panel.qs .ctl-bi[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { width: calc(6px + 40px * var(--pa, 0)); box-sizing: border-box;
+  border: 1.5px solid var(--qs-tint, var(--th-fill)); background: linear-gradient(90deg, transparent 50%, var(--qs-tint, var(--th-fill)) 50%); }
+.ctl-panel.qs .ctl-bi.ctl-bneg[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before { background: linear-gradient(90deg, var(--qs-tint, var(--th-fill)) 50%, transparent 50%); }
+.ctl-panel.qs .ctl-bi.ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before, .ctl-panel.qs .ctl-bi.ctl-kickon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before {
+  width: calc(6px + 40px * var(--la, var(--pa, 0))); background: linear-gradient(90deg, transparent 50%, var(--qs-tint, var(--th-fill)) 50%); }
+.ctl-panel.qs .ctl-bi.ctl-lneg.ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before, .ctl-panel.qs .ctl-bi.ctl-lneg.ctl-kickon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::before {
+  background: linear-gradient(90deg, var(--qs-tint, var(--th-fill)) 50%, transparent 50%); }
+.ctl-panel.qs .ctl-bi.ctl-lfoon[data-glyph="circle"]:not(.ctl-slide) .ctl-knob::after { width: calc(6px + 40px * var(--pa, 0)); }
+.ctl-panel.qs .ctl-bi.ctl-kickon[data-glyph="circle"]:not(.ctl-slide)::before { display: none; }
+.ctl-panel.qs .ctl-bi[data-glyph="circle"]:not(.ctl-slide)::after { content: ''; position: absolute; left: 50%; top: 26px; width: 1px; height: 48px; transform: translate(-50%, -50%);
+  background: var(--qs-faint); pointer-events: none; }
+.ctl-panel.qs .ctl-bi[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before { transform: rotate(calc((var(--pv, 0) - var(--zv, 0)) * -90deg)); }
+.ctl-panel.qs .ctl-bi.ctl-lfoon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before, .ctl-panel.qs .ctl-bi.ctl-kickon[data-glyph="line"]:not(.ctl-slide) .ctl-knob::before {
+  transform: rotate(calc((var(--lv, var(--pv, 0)) - var(--zv, 0)) * -90deg)); }
+.ctl-panel.qs .ctl-bi.ctl-kickon[data-glyph="line"]:not(.ctl-slide)::before { transform: rotate(calc((clamp(0, calc(var(--pv, 0) + var(--kan, 0)), 1) - var(--zv, 0)) * -90deg)); }
 /* [quiet] the LFO editor: no card, a line in the LFO colour at its left. Choices first, as a value over its name (underlined:
    click to change); every number below as a name, a short bar and the value; the wave last */
 .ctl-panel.qs .ctl-lfo-ed { background: none; border: 0; border-left: 2px solid var(--th-lfo); border-radius: 0; padding: 6px 0 8px 14px; margin: 6px 0 14px; box-shadow: none; }
@@ -1770,3 +1795,7 @@ textarea.ctl-field { resize: none; line-height: 1.35; min-height: 62px; font-fam
 .ctl-panel.qs .ctl-greset { top: 12px; right: 22px; width: 28px; height: 28px; border-radius: 5px; }
 .ctl-panel.qs .ctl-greset svg { width: 16px; height: 16px; }
 .ctl-panel.qs .ctl-group.ctl-hasinfo > .ctl-greset { right: 50px; }
+
+/* [quiet] 2026-12-15: a group with pin: true keeps its first rows above the section words; an icon row may carry its label */
+.ctl-panel .qs-pinned .ctl-group-body .qs-subs, .ctl-panel .qs-pinned .qs-subs { padding-top: 10px; }
+.ctl-panel .ctl-shapes[data-label]::before { content: attr(data-label); grid-column: 1 / -1; font: 400 14px/1.3 var(--ctl-font); color: var(--th-ink, #fff); padding: 2px 0 6px 2px; }

@@ -58,11 +58,11 @@
     ['shift', 'Shifted copy', { gx_glshift: 0 }, ['gx_glshift']],
     ['bars', 'Stretch bars', { gx_glstretch: 0, gx_glwbars: 0 }, ['gx_glstretch', 'gx_glwbars', 'gx_glbandwhere', 'gx_glbandw', 'gx_glcolmin', 'gx_glcolmax', 'gx_glbarbright', 'gx_glbartint', 'gx_glflick', 'gx_glflickrate', 'gx_glstrobe', 'gx_glstroberate']],
     ['lines', 'Sideways lines', { gx_glhlines: 0 }, ['gx_glhlines']],
-    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild', 'gx_glwarpwhere']],
-    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd', 'gx_glsmearwhere']],
+    ['warp', 'Warp', { gx_glwarp: 0 }, ['gx_glwarp', 'gx_glwarpamt', 'gx_glwarpwob', 'gx_glwarpbend', 'gx_glwarpshape', 'gx_glwarpbuild', 'gx_glwarpwhere', 'gx_glwarpin', 'gx_glwarpmove']],
+    ['smear', 'Smear & ghost', { gx_glsmear: 0 }, ['gx_glsmear', 'gx_glsmearpx', 'gx_glghost', 'gx_glghostd', 'gx_glsmearwhere', 'gx_glsmearin', 'gx_glsmearmove']],
     ['split', 'Colour split', { gx_glcsplit: 0 }, ['gx_glcsplit', 'gx_glcsplitpx', 'gx_glcsplitwhere']],
     ['strips', 'Sideways strips', { gx_glhsl: 0 }, ['gx_glhsl', 'gx_glhslh', 'gx_glhslpx', 'gx_glhslwhere']],
-    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon', 'gx_glrbwhere']],
+    ['rainbow', 'Rainbow', { gx_glrb: 0 }, ['gx_glrb', 'gx_glrbamt', 'gx_glrbbands', 'gx_glrbdither', 'gx_glrbspeed', 'gx_glrbbuild', 'gx_glrbdark', 'gx_glrbon', 'gx_glrbwhere', 'gx_glrbin']],
     ['blocks', 'Blocks', { gx_glblocks: 0 }, ['gx_glblocks', 'gx_glblockswhere']],
     ['stipple', 'Stipple', { gx_glstip: 0 }, ['gx_glstip', 'gx_glstipwhere']],
     ['grain', 'Grain', { gx_glgrain: 0 }, ['gx_glgrain', 'gx_glgrainwhere']],
@@ -849,14 +849,21 @@
       const safe = P.gx_glsafe === 'on' || reduceMotion;
       const FR = frameAt(c, P);                                         // [gallery] the frame where it is now
       u.fill(0);
-      u.set([FR[0], FR[1], FR[2], FR[3], c.in, c.out, (P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
+      const AN = (() => {
+          const a = Math.max(0, S.clock - (c.t0 || 0)), ph = (c.seed || 0) * 6.2832, wm = +P.gx_glwarpmove || 0, sm = +P.gx_glsmearmove || 0;
+          const g = (k) => { const T = +P[k] || 0; if (!(T > 0) || reduceMotion) return 1; const q = Math.min(1, a / T); return 1 - Math.pow(1 - q, 3); };
+          const gw = g('gx_glwarpin'), gs = g('gx_glsmearin');
+          return { w: gw * (1 + 0.35 * wm * Math.sin(a * 5.1 + ph)), wy: wm * 0.12 * Math.sin(a * 2.3 + ph), wx: wm * 0.1 * Math.sin(a * 1.7 + ph * 1.7),
+            s: gs * (1 + 0.5 * sm * Math.sin(a * 6.3 + ph)), g: gs, gd: gs * (1 + sm * a * 1.5), r: g('gx_glrbin') };
+        })();
+        u.set([FR[0], FR[1], FR[2], FR[3], c.in, c.out, (P.gx_gledgew < 0.05 ? 0 : P.gx_gledge * c.edge), Math.max(0.5, P.gx_gledgew * PR), P.gx_glamt, P.gx_glstip, c.blocks, P.gx_glgrain,
         c.b0[0], c.b0[1], c.row, c.where, Math.max(1, P.gx_glcolmin * PR), Math.max(P.gx_glcolmin + 1, P.gx_glcolmax) * PR, c.seed, P.gx_glbarbright,
         ...c.lines, w, h, P.gx_glbox * h, 0, c.shift[0], c.shift[1], c.slices.length, 0,
         deep[0], deep[1], deep[2], P.gx_glcrush, blue[0], blue[1], blue[2], P.gx_glneg, ice[0], ice[1], ice[2], S.clock,
         c.b1[0], c.b1[1], P.gx_glbartint, 0, ec[0], ec[1], ec[2], 1,
         P.gx_glflick, P.gx_glflickrate, P.gx_glstrobe, safe ? Math.min(P.gx_glstroberate, 3) : P.gx_glstroberate,
-        c.warp[0], c.warp[1], c.warp[2], c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR, c.smear[1],
-        c.smear[2] * PR, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb, P.gx_glrbbands, P.gx_glrbdither, P.gx_glrbspeed, P.gx_glrbdark, P.gx_glrbon === 'inside' ? 1 : 0, c.wmode || 0]);
+        c.warp[0] * AN.w, c.warp[1] + AN.wy, c.warp[2] + AN.wx, c.warp[3], c.warp[4], c.warp[5], c.smear[0] * PR * AN.s, c.smear[1] * AN.g,
+        c.smear[2] * PR * AN.gd, c.csplit * PR, c.hsl[0], c.hsl[2] * PR, c.hsl[1] * PR, c.rb * AN.r, P.gx_glrbbands, P.gx_glrbdither, P.gx_glrbspeed, P.gx_glrbdark, P.gx_glrbon === 'inside' ? 1 : 0, c.wmode || 0]);
       const dX = FR[0] - c.cx, dY = FR[1] - c.cy;                       // [gallery] torn slices travel with the frame
       c.slices.forEach((sl, i) => u.set(dX || dY ? [sl[0] + (sl[2] >= 4 ? dY : dX), sl[1] + (sl[2] >= 4 ? dY : dX), sl[2], sl[3]] : sl, (19 + i) * 4));
       const cs = c.cs || [1, 1];                                        // [gallery] Frame: shape, bars, inside, colour split
@@ -1049,7 +1056,7 @@
       return p;
     };
     return { gl, cv, src, w: 0, h: 0, vao: gl.createVertexArray(),
-      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud'), tkb: prog(FS_TKB, 'tkb'), tkm: prog(FS_TKM, 'tkm'), lay: prog(FS_LAY, 'lay'), gwpre: prog(FS_GWPRE, 'gwpre'), gwdown: prog(FS_GWDOWN, 'gwdown'), gwup: prog(FS_GWUP, 'gwup'), gwmix: prog(FS_GWMIX, 'gwmix'), sd: prog(FS_SD, 'sd'), ggo: prog(FS_GGO, 'ggo') } };
+      P: { grid: GRID ? prog(FS_GRID, 'grid') : null, slices: GRID ? prog(FS_SLICES, 'slices') : null, glitch: prog(FS_GLITCH, 'glitch'), mz: prog(FS_MZ, 'mz'), lum: prog(FS_LUMB, 'lum'), flow: prog(FS_FLOW, 'flow'), mosh: prog(FS_MOSH, 'mosh'), mix: prog(FS_MIXT, 'mix'), copy: prog(FS_COPY, 'copy'), over: prog(FS_HUD, 'hud'), tkb: prog(FS_TKB, 'tkb'), tkm: prog(FS_TKM, 'tkm'), lay: prog(FS_LAY, 'lay'), gwpre: prog(FS_GWPRE, 'gwpre'), gwdown: prog(FS_GWDOWN, 'gwdown'), gwup: prog(FS_GWUP, 'gwup'), gwmix: prog(FS_GWMIX, 'gwmix'), sd: prog(FS_SD, 'sd'), ps: prog(FS_PS, 'ps'), ggo: prog(FS_GGO, 'ggo'), gn: prog(FS_GN, 'gn'), pr: prog(FS_PR, 'pr'), sm: prog(FS_SM, 'sm'), ry: prog(FS_RY, 'ry') } };
   }
   // [gallery] the tracker's boxes laid into the picture (its canvas comes in premultiplied), so the layers after it glitch them too
   const FS_HUD = '#version 300 es\nprecision highp float;\nuniform sampler2D uA, uB;\nuniform vec2 uRes;\nout vec4 o;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p); o=vec4(texture(uA,p).rgb*(1.-b.a)+b.rgb,1.); }';
@@ -1074,9 +1081,9 @@
     '  else r=vec3(0.97,0.975,1.)-vec3(l*0.35);\n' +
     '  float k=uA.y; if(uF.x>0.5) k=step(hh(floor(gl_FragCoord.xy/uF.x)+vec2(uA.w*7.13,uA.w*3.17)),uA.y);\n' +
     '  o=vec4(mix(c,clamp(r,0.,1.),k),1.); }';
-  const LAY = { rainbow: 0, flip: 0, glow: 0, disp: 0, gg: 0, look: 1, seed: 0, rk: null };
-  const LAYERS = ['lrb', 'lflip', 'ldisp', 'ltype', 'lgg', 'lglow'];  // [gallery] Rainbow, Colour flip, Self displacement and Glow as layers of their own, always in the stack (like Datamosh, Grid)
-  const LAYK = { lrb: 'rainbow', lflip: 'flip', ldisp: 'disp', ltype: 'type', lgg: 'gg', lglow: 'glow' };
+  const LAY = { rainbow: 0, flip: 0, glow: 0, grain: 0, prism: 0, smear: 0, rays: 0, disp: 0, sort: 0, gg: 0, look: 1, seed: 0, rk: null };
+  const LAYERS = ['lrb', 'lflip', 'ldisp', 'lsort', 'ltype', 'lgg', 'lsmear', 'lrays', 'lprism', 'lglow', 'lgrain'];  // [gallery] Rainbow, Colour flip, Self displacement and Glow as layers of their own, always in the stack (like Datamosh, Grid)
+  const LAYK = { lrb: 'rainbow', lflip: 'flip', ldisp: 'disp', lsort: 'sort', ltype: 'type', lgg: 'gg', lglow: 'glow', lgrain: 'grain', lprism: 'prism', lsmear: 'smear', lrays: 'rays' };
   /* [gallery] Grid lines (2026-12-08): a graphic grid over the picture, like a drawing's guides. Drawn with the 2D canvas (lines, dotted
      lines, dots or crosses at the crossings, a frame, ticks and numbers along the edges) into GG.cv, then laid over the picture (FS_GGO:
      over, or Invert = the difference, so it shows on any colour). Full picture or inset by a margin. Moves: it drifts (Drift, Direction),
@@ -1212,9 +1219,19 @@
     'float Ls(sampler2D t, vec2 p, vec2 s){ return (L(t,p)*2.+L(t,p+vec2(s.x,0.))+L(t,p-vec2(s.x,0.))+L(t,p+vec2(0.,s.y))+L(t,p-vec2(0.,s.y)))/6.; }\n' +
     'vec3 fr(sampler2D t, vec2 p, vec2 d, float f){ return vec3(texture(t,p-d*(1.+f)).r,texture(t,p-d).g,texture(t,p-d*(1.-f)).b); }\n' +
     'vec2 dv(float a){ return vec2(cos(a),-sin(a)); }\n' +
+    'float hN(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\n' +
+    'float vN(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hN(i),hN(i+vec2(1.,0.)),f.x),mix(hN(i+vec2(0.,1.)),hN(i+1.),f.x),f.y); }\n' +
+    'float fN(vec2 p){ return vN(p)*.6+vN(p*2.1+7.)*.3+vN(p*4.3+3.)*.1; }\n' +
     'void main(){ vec2 uv=gl_FragCoord.xy/uRes, px=1./uRes, s=px*max(uA.w,1.); float m=uA.x;\n' +
     '  if(m<0.5){ float l=Ls(uTex,uv,s); vec2 d=dv(uA.z+uB.y*6.2832*l)*(l-0.5)*2.*uA.y*px; o=vec4(fr(uTex,uv,d,uB.w),1.); return; }\n' +
     '  if(m<1.5){ float l=Ls(uPrev,uv,s); vec2 d=dv(uA.z+uB.y*6.2832*l)*(0.15+l)*uA.y*0.06*px; o=vec4(mix(texture(uTex,uv).rgb,fr(uPrev,uv,d,uB.w),uB.z),1.); return; }\n' +
+    /* [gallery] Smoke (2026-12-20): the last frame carried along a slowly changing field of swirls (uB.x: its clock), a steady pull one way, and round the picture's own bright edges (Twist); the new frame is laid in where it is brighter, so light trails off like smoke */
+    '  if(m>2.5){ vec2 q=gl_FragCoord.xy/(max(uA.w,1.)*24.); float tt=uB.x*0.15, e=0.35, n0=fN(q+vec2(0.,tt));\n' +
+    '    vec2 cu=vec2(fN(q+vec2(0.,e+tt))-n0,n0-fN(q+vec2(e,tt)))/e;\n' +
+    '    vec2 gp=vec2(Ls(uPrev,uv+vec2(s.x,0.),s)-Ls(uPrev,uv-vec2(s.x,0.),s),Ls(uPrev,uv+vec2(0.,s.y),s)-Ls(uPrev,uv-vec2(0.,s.y),s));\n' +
+    '    vec2 d=(cu+dv(uA.z)*0.6+vec2(gp.y,-gp.x)*uB.y*8.)*uA.y*0.06*px;\n' +
+    '    vec2 b=px*1.5, c=uv-d; vec3 pv=(fr(uPrev,uv,d,uB.w)*2.+texture(uPrev,c+vec2(b.x,0.)).rgb+texture(uPrev,c-vec2(b.x,0.)).rgb+texture(uPrev,c+vec2(0.,b.y)).rgb+texture(uPrev,c-vec2(0.,b.y)).rgb)/6.;\n' +
+    '    o=vec4(max(texture(uTex,uv).rgb,pv*uB.z),1.); return; }\n' +
     '  vec2 g=vec2(Ls(uTex,uv+vec2(s.x,0.),s)-Ls(uTex,uv-vec2(s.x,0.),s),Ls(uTex,uv+vec2(0.,s.y),s)-Ls(uTex,uv-vec2(0.,s.y),s));\n' +
     '  o=vec4(fr(uTex,uv,g*uA.y*2.*px,uB.w),1.); }';
   /* [gallery] Mosaic › Outlines: a line grid lives on after its cut, until it has drawn, held and gone (Hold: until a new grid comes) */
@@ -1229,14 +1246,49 @@
   function sdPass(src, PR) {               // into its own pair of textures (Melt reads the one it drew last frame); returns what it drew
     const e = eng, gl = e.gl, w = e.w, h = e.h;
     if (!e.sdA || e.sdA.w !== w || e.sdA.h !== h) { ['sdA', 'sdB'].forEach((k) => { if (e[k]) { gl.deleteFramebuffer(e[k].fb); gl.deleteTexture(e[k]); } }); e.sdA = tex(gl, w, h); e.sdB = tex(gl, w, h); e.sdLive = false; }
-    const m = { melt: 1, glass: 2 }[P.gx_sdmode] || 0, to = e.sdA, prev = e.sdB;
-    if (m === 1 && !e.sdLive) blit(src, prev);
+    const m = { melt: 1, glass: 2, smoke: 3 }[P.gx_sdmode] || 0, to = e.sdA, prev = e.sdB;
+    if ((m === 1 || m === 3) && !e.sdLive) blit(src, prev);
     const dir = (gwv('gx_sddir', 90) + performance.now() / 1000 * gwv('gx_sdspeed', 0)) * Math.PI / 180;
     pass(e, e.P.sd, to, w, h, (T, u) => { T('uTex', src); T('uPrev', prev); gl.uniform2f(u.uRes, w, h);
       gl.uniform4f(u.uA, m, gwv('gx_sdamt', 24) * PR * LAY.disp, dir, gwv('gx_sdscale', 6) * PR);
-      gl.uniform4f(u.uB, 0, gwv('gx_sdtwist', 0), Math.min(0.995, gwv('gx_sdfeed', 0.9)), gwv('gx_sdfringe', 0)); });
+      gl.uniform4f(u.uB, performance.now() / 1000 % 3600, gwv('gx_sdtwist', 0), Math.min(0.995, gwv('gx_sdfeed', 0.9)), gwv('gx_sdfringe', 0)); });
     e.sdA = prev; e.sdB = to; sdUsed = true;
     return to;
+  }
+  /* [gallery] Pixel sort (2026-12-10): along one direction the picture is cut into runs (where it is brighter, or darker, than the
+     threshold; a run is at most Length long) and each run's pixels are put in order, dark to bright (or by hue), so it streaks.
+     One pass: a pixel finds its run on a lattice of 33 steps at most (so every pixel of a run agrees on it), ranks the run's samples
+     and takes the one whose rank is its own place in the run. uA: direction xy, step px, threshold; uB: mode (0 bright, 1 dark,
+     2 all), by (0 brightness, 1 hue), amount, share of lines; uC: line height px, length variation, seed, cells. */
+  const FS_PS = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes;\nuniform vec4 uA, uB, uC;\nout vec4 o;\n' +
+    'float hh(float n){ return fract(sin(n*91.345+uC.z*17.13)*43758.5453); }\n' +
+    'float lum(vec3 c){ return dot(c,vec3(0.2126,0.7152,0.0722)); }\n' +
+    'float key(vec3 c){ if(uB.y<0.5) return lum(c); float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b)), d=mx-mn; if(d<1e-4) return 0.;\n' +
+    '  return (mx==c.r ? mod((c.g-c.b)/d,6.) : mx==c.g ? (c.b-c.r)/d+2. : (c.r-c.g)/d+4.)/6.; }\n' +
+    'bool tk(vec2 p, out vec3 c){ c=vec3(0.); if(p.x<0.||p.y<0.||p.x>uRes.x||p.y>uRes.y) return false; c=texture(uTex,p/uRes).rgb; float l=lum(c);\n' +
+    '  return uB.x>1.5 ? true : uB.x<0.5 ? l>uA.w : l<uA.w; }\n' +
+    'void main(){ vec2 p=gl_FragCoord.xy, d=uA.xy, n=vec2(-d.y,d.x); float s=uA.z; vec3 own=texture(uTex,p/uRes).rgb; o=vec4(own,1.);\n' +
+    '  float row=floor(dot(p,n)/uC.x); vec3 c; if(hh(row)>uB.w||!tk(p,c)) return;\n' +
+    '  float L=max(2.,floor(uC.w*mix(1.-uC.y,1.,hh(row+7.7)))), u=dot(p,d)/s+floor(hh(row+3.1)*L), i0=floor(u), lo=floor(i0/L)*L;\n' +
+    '  vec2 b=p+d*((i0+0.5-u)*s); int at=int(i0-lo), a=at, e=at, top=int(L)-1; vec3 cs[33]; float ks[33];\n' +
+    '  if(!tk(b,c)) return; cs[at]=c;\n' +
+    '  for(int k=1;k<33;k++){ if(at-k<0||!tk(b-d*s*float(k),c)) break; cs[at-k]=c; a=at-k; }\n' +
+    '  for(int k=1;k<33;k++){ if(at+k>top||!tk(b+d*s*float(k),c)) break; cs[at+k]=c; e=at+k; }\n' +
+    '  if(e==a) return;\n' +
+    '  for(int i=0;i<33;i++){ ks[i]=(i<a||i>e)?0.:key(cs[i]); }\n' +
+    '  float r=clamp(u-lo-0.5-float(a),0.,float(e-a)); int k0=int(floor(r)), k1=min(k0+1,e-a); vec3 A=own, B=own;\n' +
+    '  for(int i=0;i<33;i++){ if(i<a||i>e) continue; int rk=0; float ki=ks[i];\n' +
+    '    for(int j=0;j<33;j++){ if(j<a||j>e) continue; if(ks[j]<ki||(ks[j]==ki&&j<i)) rk++; }\n' +
+    '    if(rk==k0) A=cs[i]; if(rk==k1) B=cs[i]; }\n' +
+    '  o=vec4(mix(own,mix(A,B,fract(r)),uB.z),1.); }';
+  function psTex() { const e = eng; if (!e.psT || e.psT.w !== e.w || e.psT.h !== e.h) { if (e.psT) { e.gl.deleteFramebuffer(e.psT.fb); e.gl.deleteTexture(e.psT); } e.psT = tex(e.gl, e.w, e.h); } return e.psT; }   // without the chain: a texture of its own
+  function psPass(src, to, PR) {
+    const e = eng, gl = e.gl, w = e.w, h = e.h;
+    const len = Math.max(2, gwv('gx_pslen', 160) * PR * Math.min(1.5, LAY.sort)), cells = Math.min(33, Math.round(len)), dir = gwv('gx_psdir', 90) * Math.PI / 180;
+    pass(e, e.P.ps, to, w, h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, w, h);
+      gl.uniform4f(u.uA, Math.cos(dir), -Math.sin(dir), len / cells, gwv('gx_psthr', 0.45));
+      gl.uniform4f(u.uB, { dark: 1, all: 2 }[P.gx_psmode] || 0, P.gx_psby === 'hue' ? 1 : 0, gwv('gx_psamt', 1), gwv('gx_psrows', 1));
+      gl.uniform4f(u.uC, Math.max(1, gwv('gx_psrw', 2) * PR), gwv('gx_psvar', 0.5), gwv('gx_psseed', 0), cells); });
   }
   /* [gallery] Glow (2026-12-08): a bloom over the picture as it is at its place in the stack (on top of everything until moved).
      The parts brighter than Threshold (a soft knee of Softness) are taken at half size, halved six more times (dual Kawase, weighted
@@ -1275,6 +1327,19 @@
     e.gw = { d, u, w: e.w, h: e.h };
   }
   const gwv = (k, d) => { const v = +P[k]; return isFinite(v) && P[k] !== '' && P[k] != null ? v : d; };
+  /* [gallery] 2026-12-20 the finishing layers on the beat (Smear gx_sm, Rays gx_ry, Prism gx_pr, Glow gx_gw): <pre>kick = a kick at
+     each beat that falls away again, <pre>jump = each beat its own random size and direction, held till the next, <pre>every = beats
+     between them. bt(pre) gives { k: the kick now (0..Kicks), r(i): this beat's i-th random, -Jumps..Jumps }. Both default 0. */
+  const BEVERY = [['0.5', '\u00bd beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar']];
+  function bt(pre) {
+    const kk = gwv(pre + 'kick', 0), jj = gwv(pre + 'jump', 0); if (!kk && !jj) return { k: 0, r: () => 0 };
+    const b = (panel && panel.beats ? panel.beats() : performance.now() / 500) / (+P[pre + 'every'] || 1), n = Math.floor(b), f = b - n, s = pre.charCodeAt(3) * 7.1 + pre.charCodeAt(4) * 3.3;
+    return { k: kk * Math.exp(-f * 4.5), r: (i) => { const x = Math.sin(n * 127.1 + i * 311.7 + s) * 43758.5453; return jj * ((x - Math.floor(x)) * 2 - 1); } };
+  }
+  const beatRows = (pre, what) => [{ type: 'sub', text: 'On the beat' },
+    sl(pre + 'kick', 'Kicks', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'Each beat ' + what + ' shoots out and falls back.'),
+    sl(pre + 'jump', 'Jumps', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'Each beat ' + what + ' takes a new random size and direction and holds it till the next.'),
+    Object.assign(ch(pre + 'every', 'Every', '1', BEVERY, 'How often it kicks and jumps, in beats of the Tempo.'), { steps: false, when: (v) => +v[pre + 'kick'] > 0 || +v[pre + 'jump'] > 0 })];
   function gwPass(src, to, PR) {
     const e = eng, gl = e.gl, w = e.w, h = e.h;
     if (!e.gw || e.gw.w !== w || e.gw.h !== h) gwAlloc(e);
@@ -1286,8 +1351,85 @@
       pass(e, e.P.gwdown, b, b.w, b.h, (T, u) => { T('uTex', a); gl.uniform2f(u.uRes, b.w, b.h); gl.uniform2f(u.uPx, 1 / a.w, 1 / a.h); }); }
     for (let i = GW_N - 1; i >= 0; i--) { const a = i === GW_N - 1 ? D2[i] : U2[i + 1], b = U2[i], k = wt[i] / wsum;
       pass(e, e.P.gwup, b, b.w, b.h, (T, u) => { T('uTex', a); T('uB', D2[i]); gl.uniform2f(u.uRes, b.w, b.h); gl.uniform2f(u.uPx, 1 / a.w, 1 / a.h); gl.uniform4f(u.uK, k, i === GW_N - 1 ? 0 : 1, 0, 0); }); }
-    const tint = hexRGB(P.gx_gwtint || '#ffffff'), amt = gwv('gx_gwamt', 0.5) * LAY.glow;
+    const tint = hexRGB(P.gx_gwtint || '#ffffff'), gb = bt('gx_gw'), amt = gwv('gx_gwamt', 0.5) * LAY.glow * (1 + 1.5 * gb.k) * (1 + 0.5 * gb.r(0));
     pass(e, e.P.gwmix, to, w, h, (T, u) => { T('uTex', U2[0]); T('uB', src); gl.uniform2f(u.uRes, w, h); gl.uniform2f(u.uPx, 1 / U2[0].w, 1 / U2[0].h); gl.uniform4f(u.uK, amt, 0, 0, 0); gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); });
+  }
+  /* [gallery] Grain (2026-12-16): film grain over the finished picture, the one grain every page shares (pages keep none of their own
+     from here on). The last layer, over Glow, until moved. Each grain is gx_gnsize px (x PR), soft between neighbours when larger than
+     a pixel; grey or coloured (gx_gncol); new every frame, 24 times a second, or still (gx_gnmove); gx_gndark = how much of it shows
+     in the dark parts (1: the same everywhere). Amount x the layer's level. */
+  const FS_GN = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes;\nuniform vec4 uK;\nuniform float uT;\nout vec4 o;\n' +
+    'vec3 h3(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yxz+33.33); return fract((q.xxy+q.yzz)*q.zyx); }\n' +
+    'vec3 gr(vec2 p){ p+=uT*vec2(37.,17.); if(uK.y<=1.) return h3(floor(p)); p/=uK.y; vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);\n' +
+    '  return mix(mix(h3(i),h3(i+vec2(1.,0.)),f.x),mix(h3(i+vec2(0.,1.)),h3(i+vec2(1.,1.)),f.x),f.y); }\n' +
+    'void main(){ vec3 c=texture(uTex,gl_FragCoord.xy/uRes).rgb; vec3 n=gr(gl_FragCoord.xy)+gr(gl_FragCoord.xy+vec2(71.,113.))-1.;\n' +
+    '  if(uK.z<0.5) n=vec3(n.x); if(uK.y>1.) n*=1.6; float l=dot(c,vec3(.299,.587,.114));\n' +
+    '  o=vec4(clamp(c+n*uK.x*mix(smoothstep(0.,.35,l),1.,uK.w),0.,1.),1.); }';
+  function gnPass(src, to, PR) {
+    const e = eng, gl = e.gl, mv = P.gx_gnmove || 'frame', now = performance.now() / 1000;
+    const t = mv === 'still' ? 0 : mv === 'film' ? Math.floor(now * 24) % 4096 : Math.floor(now * 240) % 4096;
+    pass(e, e.P.gn, to, e.w, e.h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, e.w, e.h);
+      gl.uniform4f(u.uK, gwv('gx_gnamt', 0.35) * 0.4 * LAY.grain, Math.max(1, gwv('gx_gnsize', 1.5) * PR), P.gx_gncol === 'colour' ? 1 : 0, gwv('gx_gndark', 0.5)); gl.uniform1f(u.uT, t); });
+  }
+  /* [gallery] Prism (2026-12-17): the finished picture split into its colours, as through glass: 21 copies along a line (seven until 2026-12-19: on thin lines a wide spread showed them one by one), each
+     weighted by the kit's one spectrum (C.glsl.spectrum, gallery.js), so edges fringe red to violet. Under Glow and Grain until moved.
+     gx_pramt px (x PR x level), gx_prway line (along gx_prdir) / out (outward from the middle), gx_predge (how much more toward the
+     picture's edges, like a lens). */
+  const FS_PR = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes;\nuniform vec4 uK;\nout vec4 o;\n' + C.glsl.spectrum + '\n' +
+    'void main(){ vec2 p=gl_FragCoord.xy/uRes, c=p-0.5; c.x*=uRes.x/uRes.y; float r=length(c);\n' +
+    '  vec2 d=uK.y>0.5?c/max(r,1e-4):vec2(cos(uK.z),sin(uK.z)); d*=uK.x*mix(1.,min(r*r*4.,2.),uK.w)/uRes;\n' +
+    '  vec3 a=vec3(0.), w=vec3(0.); for(int i=0;i<21;i++){ float t=float(i)/20.; vec3 s=spectrum(t); a+=texture(uTex,p+d*(t-0.5)).rgb*s; w+=s; }\n' +
+    '  o=vec4(a/w,1.); }';
+  function prPass(src, to, PR) {
+    const e = eng, gl = e.gl, B = bt('gx_pr'), mv = gwv('gx_prmove', 0), tt = performance.now() / 1000;
+    pass(e, e.P.pr, to, e.w, e.h, (T, u) => { T('uTex', src); gl.uniform2f(u.uRes, e.w, e.h);
+      gl.uniform4f(u.uK, gwv('gx_pramt', 24) * PR * LAY.prism * (1 + 2.5 * B.k) * (1 + 0.9 * B.r(0)) * (1 + mv * 0.5 * Math.sin(tt * 0.9)), P.gx_prway === 'out' ? 1 : 0, gwv('gx_prdir', 0) * Math.PI / 180 + B.r(1) * 1.6 + mv * 0.8 * Math.sin(tt * 0.53), gwv('gx_predge', 0)); });
+  }
+  /* [gallery] Smear and Rays (2026-12-19, for Light Leaks; any page can use them). Both take only the bright parts of the picture so far
+     and lay them back over it as light (a screen), so the picture itself stays sharp underneath. Under Prism, Glow and Grain until moved.
+     Smear: the bright parts dragged along a line, like a long exposure or a light leak. gx_smlen px (x PR), gx_smdir deg (90 = up),
+     gx_smway both / one (dragged one way only), gx_smamt (x level), gx_smthr (how bright a part must be), gx_smtint, gx_smsoft (how fast it fades
+     along its length), gx_smmove (it sways and breathes on its own).
+     Rays: the bright parts streaked away from a point, like light through dust (god-rays). gx_rylen (share of the way to the point),
+     gx_ryway out / in / both, gx_rytwist deg (the streaks curl round the point), gx_rycx / gx_rycy (the point, -1..1, 0 = the middle),
+     gx_ryamt (x level), gx_rythr, gx_rytint, gx_rymove (the twist, length and point move on their own). */
+  const FS_LK = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex, uB;\nuniform vec2 uRes;\nuniform vec4 uK, uL;\nuniform vec3 uC;\nout vec4 o;\n' +
+    'float hh(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715)))); }\n' +
+    'vec3 br(vec2 q){ vec3 x=texture(uTex,q).rgb; float l=max(x.r,max(x.g,x.b)); return x*smoothstep(uL.x-0.12,uL.x+0.12,l+0.001); }\n' +
+    'vec3 lay(vec3 c, vec3 a){ return 1.-(1.-c)*exp(-a); }\n';
+  // two passes each, so the steps never show: uL.w 0 = 32 even steps over the whole length (the bright parts only, into a texture of
+  // its own), uL.w 1 = that texture spread over one step (12 taps, each pixel at its own offset) and laid over the picture
+  const FS_SM = FS_LK +
+    'void main(){ vec2 p=gl_FragCoord.xy/uRes, d=uK.yz*uK.x/uRes; float one=step(0.5,uL.y); vec3 a=vec3(0.);\n' +
+    '  if(uL.w<0.5){ float ws=0.; for(int i=0;i<32;i++){ float t=(float(i)+0.5)/32., s=mix(t*2.-1.,t,one), w=pow(1.-abs(s),uL.z); a+=br(p-d*s)*w; ws+=w; } o=vec4(a/ws,1.); return; }\n' +
+    '  float j=hh(gl_FragCoord.xy), st=mix(2.,1.,one)/32.; for(int i=0;i<12;i++){ a+=texture(uB,p-d*st*((float(i)+j)/12.-0.5)).rgb; }\n' +
+    '  o=vec4(lay(texture(uTex,p).rgb,a/12.*uK.w*uC),1.); }';
+  const FS_RY = FS_LK +
+    'vec2 at(vec2 v, float s){ float an=uL.z*s, c=cos(an), n=sin(an); return vec2(v.x*c-v.y*n,v.x*n+v.y*c)*(1.-uK.x*s); }\n' +
+    'void main(){ vec2 p=gl_FragCoord.xy/uRes, as=vec2(uRes.x/uRes.y,1.), v=(p-uK.yz)*as; float way=uL.y; vec3 a=vec3(0.);\n' +
+    '  if(uL.w<0.5){ float ws=0.; for(int i=0;i<32;i++){ float t=(float(i)+0.5)/32., s=way>1.5?t*2.-1.:way>0.5?-t:t, w=1.-abs(s); w*=w; a+=br(uK.yz+at(v,s)/as)*w; ws+=w; } o=vec4(a/ws,1.); return; }\n' +
+    '  float j=hh(gl_FragCoord.xy), st=(way>1.5?2.:1.)/32.; for(int i=0;i<12;i++){ a+=texture(uB,uK.yz+at(v,st*((float(i)+j)/12.-0.5))/as).rgb; }\n' +
+    '  o=vec4(lay(texture(uTex,p).rgb,a/12.*uK.w*uC),1.); }';
+  function lkTex() { const e = eng; if (!e.lkT || e.lkT.w !== e.w || e.lkT.h !== e.h) { if (e.lkT) { e.gl.deleteFramebuffer(e.lkT.fb); e.gl.deleteTexture(e.lkT); } e.lkT = tex(e.gl, e.w, e.h); } return e.lkT; }
+  function smPass(src, to, PR) {
+    const mv = gwv('gx_smmove', 0), tt = performance.now() / 1000 * 2.2, B = bt('gx_sm');   // Moves: the direction sways and the length breathes, slowly
+    const e = eng, gl = e.gl, an = gwv('gx_smdir', 90) * Math.PI / 180 + mv * 0.3 * Math.sin(tt * 0.31) + B.r(1) * 0.45, am = gwv('gx_smamt', 1) * LAY.smear * (1 + 0.4 * B.k), tint = hexRGB(P.gx_smtint || '#ffffff'), mid = lkTex();
+    const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
+      gl.uniform4f(u.uK, gwv('gx_smlen', 240) * PR * (1 + mv * 0.45 * Math.sin(tt * 0.23 + 1)) * (1 + 1.6 * B.k) * (1 + 0.8 * B.r(0)), Math.cos(an), Math.sin(an), am * am * 10);
+      gl.uniform4f(u.uL, gwv('gx_smthr', 0.3), P.gx_smway === 'one' ? 1 : 0, 0.5 + gwv('gx_smsoft', 0.5) * 3, k);
+      gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
+    pass(e, e.P.sm, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });
+    pass(e, e.P.sm, to, e.w, e.h, set(1));
+  }
+  function ryPass(src, to, PR) {
+    const mv = gwv('gx_rymove', 0), tt = performance.now() / 1000 * 2.2, B = bt('gx_ry');   // Moves: the twist sways, the length breathes and the point wanders, slowly
+    const e = eng, gl = e.gl, am = gwv('gx_ryamt', 1) * LAY.rays * (1 + 0.5 * B.k), tint = hexRGB(P.gx_rytint || '#ffffff'), way = P.gx_ryway || 'out', mid = lkTex();
+    const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
+      gl.uniform4f(u.uK, Math.min(1, gwv('gx_rylen', 0.5) * (1 + mv * 0.3 * Math.sin(tt * 0.27 + 2)) * (1 + 0.7 * B.k) * (1 + 0.5 * B.r(0))), 0.5 + gwv('gx_rycx', 0) * 0.5 + mv * 0.05 * Math.sin(tt * 0.13), 0.5 + gwv('gx_rycy', 0) * 0.5 + mv * 0.05 * Math.cos(tt * 0.11), am * am * 8);
+      gl.uniform4f(u.uL, gwv('gx_rythr', 0.3), way === 'both' ? 2 : way === 'in' ? 1 : 0, gwv('gx_rytwist', 0) * Math.PI / 180 + mv * 0.8 * Math.sin(tt * 0.19) + B.r(1) * 1.1, k);
+      gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
+    pass(e, e.P.ry, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });   // the first pass must not read the texture it writes
+    pass(e, e.P.ry, to, e.w, e.h, set(1));
   }
   function layPass(src, to, id, PR) {
     const e = eng, gl = e.gl, w = e.w, h = e.h, deep = hexRGB(P.gx_gldeep), blue = hexRGB(P.gx_glblue), ice = hexRGB(P.gx_glice);
@@ -1576,8 +1718,8 @@
     if (GRID) { const dt = paused ? 0 : rawDt; gridClocks(dt); gridTick(dt, beats); gridHold(dt); GRon = P.gx_gron === 'on' && (P.gx_grwhen === 'always' || GR.env > 0.002); }
     LIVE.mosh = DM.active; LIVE.grid = GRon; LIVE.glitch = !!GQ;
     const TB = C.tracker && C.tracker.blur ? C.tracker.blur() : null;   // [gallery] Tracker › Outside the boxes
-    if (!CHAIN) { LAY.glow = P.gx_gwon === 'on' ? 1 : 0; LAY.disp = P.gx_sdon === 'on' ? 1 : 0; LAY.gg = P.gx_ggon === 'on' ? 1 : 0; LAY.type = P.gx_tyon === 'on' ? 1 : 0; }   // [gallery] Glow, Self displacement: without the chain, their own switches
-    const LAYon = (CHAIN && (LAY.rainbow > 0 || LAY.flip > 0)) || LAY.glow > 0 || LAY.disp > 0 || LAY.gg > 0 || LAY.type > 0;
+    if (!CHAIN) { LAY.glow = P.gx_gwon === 'on' ? 1 : 0; LAY.disp = P.gx_sdon === 'on' ? 1 : 0; LAY.sort = P.gx_pson === 'on' ? 1 : 0; LAY.gg = P.gx_ggon === 'on' ? 1 : 0; LAY.type = P.gx_tyon === 'on' ? 1 : 0; LAY.grain = P.gx_gnon === 'on' ? 1 : 0; LAY.prism = P.gx_pron === 'on' ? 1 : 0; LAY.smear = P.gx_smon === 'on' ? 1 : 0; LAY.rays = P.gx_ryon === 'on' ? 1 : 0; }   // [gallery] Glow, Self displacement: without the chain, their own switches
+    const LAYon = (CHAIN && (LAY.rainbow > 0 || LAY.flip > 0)) || LAY.glow > 0 || LAY.grain > 0 || LAY.prism > 0 || LAY.smear > 0 || LAY.rays > 0 || LAY.disp > 0 || LAY.sort > 0 || LAY.gg > 0 || LAY.type > 0;
     if (!GQ && !DM.active && !GRon && !TB && !LAYon && !mzLinesLive()) { hudShow(true); if (eng) { if (eng.cv.style.visibility !== 'hidden') eng.cv.style.visibility = 'hidden'; eng.prevLive = false; eng.sdLive = false; } return; }
     if (!eng) { if (failed) return; try { eng = engine(); } catch (e) { console.error(e); failed = true; } if (!eng) return; }
     eng.src = src0;
@@ -1590,11 +1732,11 @@
     // [gallery] the effects in the chain's order (Spectrogram's: mosh, grid, glitch); the last one draws straight to the screen
     let order = CHAIN ? chainOrder() : ['ltype'].concat(CHAIN_DEF.filter((x) => GRID || x !== 'grid'));   // [gallery] without the chain, Type goes under everything
     // [gallery] the Tracker layer: laid into the picture only when a layer after it draws this frame; else its canvas stays on top
-    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'lrb' ? LAY.rainbow > 0 : x === 'lflip' ? LAY.flip > 0 : x === 'lglow' ? LAY.glow > 0 : x === 'ldisp' ? LAY.disp > 0 : x === 'lgg' ? LAY.gg > 0 : x === 'ltype' ? LAY.type > 0 : x === 'glitch' ? !!GQ || mzLinesLive() : !!GQ);
+    const tki = order.indexOf('tracker'), act = (x) => (x === 'mosh' ? DM.active : x === 'grid' ? GRon : x === 'lrb' ? LAY.rainbow > 0 : x === 'lflip' ? LAY.flip > 0 : x === 'lglow' ? LAY.glow > 0 : x === 'lgrain' ? LAY.grain > 0 : x === 'lprism' ? LAY.prism > 0 : x === 'lsmear' ? LAY.smear > 0 : x === 'lrays' ? LAY.rays > 0 : x === 'ldisp' ? LAY.disp > 0 : x === 'lsort' ? LAY.sort > 0 : x === 'lgg' ? LAY.gg > 0 : x === 'ltype' ? LAY.type > 0 : x === 'glitch' ? !!GQ || mzLinesLive() : !!GQ);
     const under = tki >= 0 && !!hudCanvas() && order.slice(tki + 1).some(act);
     if (tki >= 0) order = order.slice(0, tki).concat(TB ? ['tkblur'] : [], under ? ['tracker'] : [], order.slice(tki + 1));   // the blur goes where the Tracker sits, under its boxes
     else if (TB) order = order.concat(['tkblur']);
-    if (!CHAIN) order = order.concat(['ldisp', 'lgg', 'lglow']);                        // [gallery] without the chain, Self displacement then Glow are drawn last
+    if (!CHAIN) order = order.concat(['ldisp', 'lsort', 'lgg', 'lsmear', 'lrays', 'lprism', 'lglow', 'lgrain']);                        // [gallery] without the chain, Self displacement then Glow are drawn last
     hudShow(!under);
     const solo = order.filter((x) => x.startsWith('fx:')).map((x) => x.slice(3)), nextT = (x) => (x === eng.gtx ? eng.gtx2 : eng.gtx);
     let src = eng.cur, drawn = false; sdUsed = false;
@@ -1626,6 +1768,10 @@
       } else if (fx === 'ldisp') {                                             // [gallery] Self displacement over the picture so far
         if (!(LAY.disp > 0)) return;
         src = sdPass(src, PR);
+      } else if (fx === 'lsort') {                                             // [gallery] Pixel sort over the picture so far
+        if (!(LAY.sort > 0)) return;
+        const to = last ? null : eng.gtx ? nextT(src) : psTex(); psPass(src, to, PR);
+        if (to) src = to; else drawn = true;
       } else if (fx === 'ltype') {                                             // [gallery] Type: the words over the picture so far
         if (!(LAY.type > 0)) return;
         const to = last || !eng.gtx ? null : nextT(src); tyPass(src, to, PR);
@@ -1637,6 +1783,18 @@
       } else if (fx === 'lglow') {                                             // [gallery] Glow: a bloom over the picture so far
         if (!(LAY.glow > 0)) return;
         const to = last || !eng.gtx ? null : nextT(src); gwPass(src, to, PR);
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'lsmear' || fx === 'lrays') {                        // [gallery] Smear, Rays: the bright parts of the picture so far, dragged out as light
+        const sm = fx === 'lsmear'; if (!((sm ? LAY.smear : LAY.rays) > 0)) return;
+        const to = last || !eng.gtx ? null : nextT(src); (sm ? smPass : ryPass)(src, to, PR);
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'lprism') {                                            // [gallery] Prism: the picture so far split into its colours
+        if (!(LAY.prism > 0)) return;
+        const to = last || !eng.gtx ? null : nextT(src); prPass(src, to, PR);
+        if (to) src = to; else drawn = true;
+      } else if (fx === 'lgrain') {                                            // [gallery] Grain: film grain over the picture so far
+        if (!(LAY.grain > 0)) return;
+        const to = last || !eng.gtx ? null : nextT(src); gnPass(src, to, PR);
         if (to) src = to; else drawn = true;
       } else if (fx === 'lrb' || fx === 'lflip') {                            // [gallery] a layer: over the whole picture, cut or no cut
         const id = fx; if (!(LAY[LAYK[id]] > 0)) return;
@@ -1679,7 +1837,7 @@
     split: { one: ['gx_glcsplit'], s: ['gx_glcsplitpx'], h: 'distance' }, rainbow: { one: ['gx_glrb'], s: ['gx_glrbamt'], h: 'strength' },
     blocks: { c: ['gx_glblocks'], h: 'how often' }, stipple: { s: ['gx_glstip'], h: 'amount' }, grain: { s: ['gx_glgrain'], h: 'amount' },
     mosaic: { one: ['gx_mzmos'], s: ['gx_mzcover'], h: 'coverage' }, panels: { one: ['gx_mzpan'], s: ['gx_mzpn'], h: 'how many' },
-    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' }, lrb: { h: 'strength' }, lflip: { h: 'how much is flipped' }, ldisp: { h: 'amount' }, lgg: { h: 'how strong' }, ltype: { h: 'how strong' }, lglow: { h: 'amount' },
+    pnet: { c: ['gx_mznet'], h: 'how often' }, flip: { h: 'how much is flipped' }, lrb: { h: 'strength' }, lflip: { h: 'how much is flipped' }, ldisp: { h: 'amount' }, lsort: { h: 'how long the streaks' }, lgg: { h: 'how strong' }, ltype: { h: 'how strong' }, lglow: { h: 'amount' }, lgrain: { h: 'amount' }, lprism: { h: 'how far apart' }, lsmear: { h: 'how strong' }, lrays: { h: 'how strong' },
     mosh: { s: ['gx_dmamt'], h: 'amount' }, grid: { s: ['gx_gramt'], h: 'mix' },
   };
   /* [gallery] Colour flip: Spectrogram's treatments (each cut picks a look for the inside and the outside of the frame) as one effect.
@@ -1695,7 +1853,7 @@
   const famOf = (id) => (FAMS.find((f) => f[1].includes(id)) || ['Frame'])[0];
   const GFX_IDS = GFX.map((g) => g[0]);
   const CHIP_IDS = GFX_IDS.map((x) => (FLIP_IDS.includes(x) ? 'flip' : x)).filter((x, i, a) => a.indexOf(x) === i);   // the effects as chips: the looks are one
-  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'lrb' ? 'Rainbow' : id === 'lflip' ? 'Colour flip' : id === 'lglow' ? 'Glow' : id === 'ldisp' ? 'Self displacement' : id === 'lgg' ? 'Grid lines' : id === 'ltype' ? 'Type' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
+  const fxName = (id) => (id === 'mosh' ? 'Datamosh' : id === 'grid' ? 'Grid' : id === 'lrb' ? 'Rainbow' : id === 'lflip' ? 'Colour flip' : id === 'lglow' ? 'Glow' : id === 'lgrain' ? 'Grain' : id === 'lprism' ? 'Prism' : id === 'lsmear' ? 'Smear' : id === 'lrays' ? 'Rays' : id === 'ldisp' ? 'Self displacement' : id === 'lsort' ? 'Pixel sort' : id === 'lgg' ? 'Grid lines' : id === 'ltype' ? 'Type' : id === 'flip' ? 'Colour flip' : (GFX.find((g) => g[0] === id) || [, id])[1]);
   /* [gallery] how each effect plays: Off, Always (at its level), Steps (its one-bar pattern) or Hits (for a while after each of its hits:
      a sound hit, one of the page's own events, the beat or the bar). The one rule for Datamosh, Grid and every glitch effect. */
   const MODES = [['off', 'Off'], ['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']];
@@ -1755,13 +1913,16 @@
   function chainAll() {
     const s = cst(), known = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).concat(LAYERS, TRK ? ['tracker'] : []).concat(s.solo.map((x) => 'fx:' + x));
     const o = String(P.gx_chain || '').split(',').map((x) => (x === 'fx:rainbow' ? 'lrb' : x === 'fx:flip' ? 'lflip' : x)).filter((x, i, a) => known.includes(x) && a.indexOf(x) === i);
-    const LAY2 = LAYERS.filter((x) => x !== 'lglow' && x !== 'lgg' && x !== 'ltype');
+    const LAY2 = LAYERS.filter((x) => x !== 'lglow' && x !== 'lgrain' && x !== 'lprism' && x !== 'lsmear' && x !== 'lrays' && x !== 'lgg' && x !== 'ltype');
     LAY2.forEach((x) => { if (!o.includes(x)) { const g = Math.max(o.indexOf('glitch'), ...LAY2.map((y) => o.indexOf(y))); o.splice(g < 0 ? o.length : g + 1, 0, x); } });   // [gallery] the layers sit after Glitch until moved
     s.solo.forEach((x) => { if (!o.includes('fx:' + x)) { const g = o.indexOf('glitch'); o.splice(g < 0 ? o.length : g + 1, 0, 'fx:' + x); } });   // a box of its own sits after the Glitch box
     STAGES.forEach((x) => { if (known.includes(x) && !o.includes(x)) o.push(x); });
     if (TRK && !o.includes('tracker')) o.push('tracker');
     if (!o.includes('lgg')) { const gi = o.indexOf('lglow'); o.splice(gi < 0 ? o.length : gi, 0, 'lgg'); }   // [gallery] Grid lines on top too, under Glow
-    if (!o.includes('lglow')) o.push('lglow');           // [gallery] Glow sits on top of everything until moved
+    if (!o.includes('lprism')) { const gi = Math.min(...['lglow', 'lgrain'].map((x) => (o.indexOf(x) < 0 ? o.length : o.indexOf(x)))); o.splice(gi, 0, 'lprism'); }   // [gallery] Prism on top too, under Glow and Grain
+    ['lsmear', 'lrays'].forEach((x) => { if (!o.includes(x)) o.splice(o.indexOf('lprism'), 0, x); });   // [gallery] Smear then Rays, just under Prism: the light is dragged out first, then split and made to glow
+    if (!o.includes('lglow')) { const gi = o.indexOf('lgrain'); o.splice(gi < 0 ? o.length : gi, 0, 'lglow'); }   // [gallery] Glow sits on top of everything (under Grain) until moved
+    if (!o.includes('lgrain')) o.push('lgrain');         // [gallery] Grain is the very last: it lies over the glow too
     if (!o.includes('ltype')) o.unshift('ltype');        // [gallery] Type goes under everything until moved: the other layers work on the words
     return o;
   }
@@ -1811,7 +1972,7 @@
     const gOn = !s.off.includes('glitch'), lit = [];
     s.fx.forEach((id, k) => { if (!gOn || k >= nIn) return; const l = live(id); if (l) lit.push([id, l]); });
     // [gallery] Rainbow and Colour flip as their own layers: no cut, their level is how strong (rainbow) or how much flips; a new look on each step or hit
-    LAY.rainbow = 0; LAY.flip = 0; LAY.glow = 0; LAY.disp = 0; LAY.gg = 0; LAY.type = 0;
+    LAY.rainbow = 0; LAY.flip = 0; LAY.glow = 0; LAY.grain = 0; LAY.prism = 0; LAY.smear = 0; LAY.rays = 0; LAY.disp = 0; LAY.sort = 0; LAY.gg = 0; LAY.type = 0;
     if (fresh.lgg || (mode(s, 'lgg') === 'always' && newBeat)) GG.n++;            // [gallery] Grid lines: its hits
     if (fresh.ltype || (mode(s, 'ltype') === 'always' && newBeat)) TY.n++;        // [gallery] Type: its hits
     LAYERS.forEach((L) => {
@@ -1869,7 +2030,7 @@
       // the grid's 'kicks' (Hit surge, Reshuffle on hits, Breathing on hits): its lit steps and hits, or every beat when it plays Always
       if (GRID && (fresh.grid || (mode(s, 'grid') === 'always' && newStep && abs % 4 === 0))) { GS.kAge = 0; GS.kS = fresh.grid ? liveS('grid') : 1; gridKick(); }   // each hit plays In, Hold and Out to the end: hits while it is in don't hold it longer, so it always goes
     } finally { P = prevP; }
-    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1; if (LAY.rainbow > 0) hits.lrb = 1; if (LAY.flip > 0) hits.lflip = 1; if (LAY.glow > 0) hits.lglow = 1; if (LAY.disp > 0) hits.ldisp = 1; if (LAY.gg > 0) hits.lgg = 1; if (LAY.type > 0) hits.ltype = 1;
+    const hits = {}; lit.forEach(([id]) => { hits[id] = 1; }); if (DM.active) hits.mosh = 1; if (GRID && (gl || GR.env > 0.002)) hits.grid = 1; if (LAY.rainbow > 0) hits.lrb = 1; if (LAY.flip > 0) hits.lflip = 1; if (LAY.glow > 0) hits.lglow = 1; if (LAY.grain > 0) hits.lgrain = 1; if (LAY.prism > 0) hits.lprism = 1; if (LAY.smear > 0) hits.lsmear = 1; if (LAY.rays > 0) hits.lrays = 1; if (LAY.disp > 0) hits.ldisp = 1; if (LAY.sort > 0) hits.lsort = 1; if (LAY.gg > 0) hits.lgg = 1; if (LAY.type > 0) hits.ltype = 1;
     chainHits = hits;
     return Q;
   }
@@ -1882,7 +2043,8 @@
   // [gallery] the Glitch layer folded (its effects hidden), kept for every page
   const glFold = () => { try { return localStorage.getItem('cfx-glitch-fold') === '1'; } catch (e) { return false; } };
   let chainEl = null, seqEl = null, looksEl = null, chainDrawn = '', chainNow = -1, chainHitSig = '';
-  const views = () => [chainEl, seqEl, looksEl].filter((v) => v && v.isConnected);
+  const playEls = [];                                 // [gallery] 2026-12-15: each FX tab's own switch, Plays and steps (buildPlay)
+  const views = () => [chainEl, seqEl, looksEl].concat(playEls).filter((v) => v && v.isConnected);
   function chainSig() { const s = cst(); return chainAll().map((x) => x + (stageOn(x) ? '+' : '-')).join(',') + '|' + JSON.stringify(s) + '|' + saving + '|' + delAsk; }
   function updateChain() {
     const vs = views(); if (!vs.length) return;
@@ -1897,8 +2059,8 @@
     if (hs !== chainHitSig) { chainHitSig = hs; vs.forEach((v) => v.querySelectorAll('[data-hit]').forEach((b) => b.classList.toggle('gx-hit', !!chainHits[b.dataset.hit]))); }
   }
   const esc2 = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker', lrb: 'Rainbow', lflip: 'Colour flip', ldisp: 'Self displacement', lgg: 'Grid lines', ltype: 'Type', lglow: 'Glow' };
-  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null, lrb: famTab('Rainbow'), lflip: famTab('Colour flip'), ldisp: 'cfx-gl-disp', lgg: 'cfx-gl-gg', ltype: 'cfx-gl-type', lglow: 'post-glow' };
+  const STAGE_NAME = { mosh: 'Datamosh', grid: 'Grid', glitch: 'Glitch', tracker: 'Tracker', lrb: 'Rainbow', lflip: 'Colour flip', ldisp: 'Self displacement', lsort: 'Pixel sort', lgg: 'Grid lines', ltype: 'Type', lglow: 'Glow', lgrain: 'Grain', lprism: 'Prism', lsmear: 'Smear', lrays: 'Rays' };
+  const STAGE_TAB = { mosh: 'cfx-mosh', grid: 'cfx-grid', glitch: famTab(FAMS[0][0]), tracker: null, lrb: famTab('Rainbow'), lflip: famTab('Colour flip'), ldisp: 'cfx-gl-disp', lsort: 'cfx-gl-sort', lgg: 'cfx-gl-gg', ltype: 'cfx-gl-type', lglow: 'post-glow', lgrain: 'post-grain', lprism: 'post-prism', lsmear: 'post-smear', lrays: 'post-rays' };
   const LV_NAME = ['', 'Low', 'Mid', 'Full'];
   const stepsHtml = (p) => '<div class="gx-steps">' + p.map((v, i) => '<b class="gx-st" data-s="' + i + '" data-v="' + v + '"><i style="height:' + Math.round(v / 3 * 100) + '%"></i></b>').join('') + '</div>';
   const tabLink = (tab, name, title) => (tab ? '<button type="button" class="gx-name gx-go" data-act="tab" data-tab="' + tab + '" title="' + esc2(title || 'Open the ' + name + ' settings') + '">' + esc2(name) + '</button>' : '<span class="gx-name">' + esc2(name) + '</span>');
@@ -1972,7 +2134,24 @@
   }
   // Colour flip › Looks
   const looksHtml = () => { const s = cst(); return dotsHtml('Looks in the draw', 'flip', FLIP_LOOKS.map(([x, n]) => ['look', 'data-look="' + x + '"', n, s.draw.includes(x)]), true, true); };
+  /* [gallery] 2026-12-15: at the top of every FX tab, what that tab holds: a switch for each effect or layer, how it plays
+     (Always / Steps / Hits) and its steps, so it can be set in place. Levels and hit sources stay in Rhythm. */
+  function playHtml(ids) {
+    const s = cst(), gOff = s.off.includes('glitch');
+    return ids.map((id) => {
+      const lay = id === 'mosh' || id === 'grid' || LAYERS.includes(id), on = lay ? mode(s, id) !== 'off' : s.fx.includes(id) && !gOff, m = mode(s, id), name = lay ? STAGE_NAME[id] + (id === 'lrb' || id === 'lflip' ? ', whole picture' : '') : fxName(id);
+      let h = '<div class="gx-leaf' + (on ? '' : ' gx-off') + '" data-id="' + id + '" data-hit="' + id + '"><div class="gx-phead"><span class="gx-name">' + esc2(name) + '</span>' +
+        '<span class="gx-hint">' + (on ? '' : !lay && s.fx.includes(id) ? 'the Glitch layer is off' : 'off') + '</span>' + swHtml(lay ? 'onoff' : 'fxon', id, on, name) + '</div>';
+      if (on) {
+        h += dotsHtml('Plays', id, [['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']].map(([v, n]) => ['mode', 'data-m="' + v + '"', n, m === v, MODE_TIP[v]]), false, false);
+        if (m === 'steps') h += '<div class="gx-patrow">' + stepsHtml(pat(s, id)) + '<button type="button" class="gx-b" data-act="deal" data-id="' + id + '" title="Deal a new pattern">Deal</button></div>';
+      }
+      return h + '</div>';
+    }).join('');
+  }
+  function buildPlay(el, ids) { el._ids = ids; el.className = 'gx-chain gx-seq gx-play'; playEls.push(el); wire(el); drawChain(); }
   function drawChain() {
+    playEls.forEach((el) => { if (el.isConnected) el.innerHTML = playHtml(el._ids); });
     if (chainEl && chainEl.isConnected) chainEl.innerHTML = layersHtml();
     if (seqEl && seqEl.isConnected) seqEl.innerHTML = seqHtml();
     if (looksEl && looksEl.isConnected) looksEl.innerHTML = looksHtml();
@@ -2061,8 +2240,8 @@
   // Datamosh and Grid: on brings back how they last played (Grid: Always the first time; Datamosh: on a hit, or its steps)
   function onOff(s, id) {
     if (mode(s, id) !== 'off') { s.was[id] = mode(s, id); s.m[id] = 'off'; return; }
-    if ((id === 'lglow' || id === 'ldisp' || id === 'lgg' || id === 'ltype') && !s.lv[id]) s.lv[id] = 3;  // [gallery] Glow comes in at full: its Amount is what shows
-    const m = s.was[id] || (id === 'grid' || id === 'lglow' || id === 'ldisp' || id === 'lgg' || id === 'ltype' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
+    if ((id === 'lglow' || id === 'lgrain' || id === 'lprism' || id === 'lsmear' || id === 'lrays' || id === 'ldisp' || id === 'lsort' || id === 'lgg' || id === 'ltype') && !s.lv[id]) s.lv[id] = 3;  // [gallery] Glow comes in at full: its Amount is what shows
+    const m = s.was[id] || (id === 'grid' || id === 'lglow' || id === 'lgrain' || id === 'lprism' || id === 'lsmear' || id === 'lrays' || id === 'ldisp' || id === 'lsort' || id === 'lgg' || id === 'ltype' ? 'always' : HITS.some((h) => /^snd-kick$|^kick$/.test(h[0])) ? 'hits' : 'steps');
     s.m[id] = m;
     if (m === 'steps' && !pat(s, id).some(Boolean)) s.p[id] = dealPat(id);
     if (m === 'hits' && !Array.isArray(s.src[id])) s.src[id] = [defHit()];
@@ -2076,6 +2255,7 @@
     if (act === 'fold') { try { localStorage.setItem('cfx-glitch-fold', glFold() ? '0' : '1'); } catch (e) {} drawChain(); return; }
     if (act === 'tab') { const t = btn && btn.dataset.tab; if (t) panel.showTab(t); return; }
     if (act === 'restart') { chainClk.bs = Math.floor(chainClk.ph / NSTEP) * NSTEP; return; }
+    if (act === 'fxon') { const c = cst(); if (c.fx.includes(id) && c.off.includes('glitch')) { act = 'stage'; id = 'glitch'; } else act = 'chip'; }   // a tab's own switch: lights the effect, and the Glitch layer with it
     const s = JSON.parse(JSON.stringify(cst())), all = chainAll();
     if (act === 'stage') {
       if (id === 'tracker') { if (TRK) panel.set(TRK, P[TRK] === 'on' ? 'off' : 'on'); return; }
@@ -2107,12 +2287,14 @@
     else if (act === 'recipe') {                       // a few effects from different families, mostly on steps, in a new order
       const fams = FAMS.map((f) => f[1].filter((x) => CHIP_IDS.includes(x))).filter((f) => f.length).sort(() => Math.random() - 0.5);
       s.fx = fams.slice(0, 2 + Math.floor(Math.random() * 3)).map((f) => f[Math.floor(Math.random() * f.length)]);
-      const gw = { m: s.m.lglow, lv: s.lv.lglow, p: s.p.lglow }, sd = { m: s.m.ldisp, lv: s.lv.ldisp, p: s.p.ldisp }, gg = { m: s.m.lgg, lv: s.lv.lgg, p: s.p.lgg }, ty = { m: s.m.ltype, lv: s.lv.ltype, p: s.p.ltype };   // [gallery] Glow is a finish, not part of the recipe's dice: it stays as it was
+      const kp2 = ['lsmear', 'lrays'].map((x) => [x, s.m[x], s.lv[x], s.p[x]]);   // [gallery] Smear and Rays are finishes too: they stay as they were
+      const gw = { m: s.m.lglow, lv: s.lv.lglow, p: s.p.lglow }, gn = { m: s.m.lgrain, lv: s.lv.lgrain, p: s.p.lgrain }, pz = { m: s.m.lprism, lv: s.lv.lprism, p: s.p.lprism }, sd = { m: s.m.ldisp, lv: s.lv.ldisp, p: s.p.ldisp }, pso = { m: s.m.lsort, lv: s.lv.lsort, p: s.p.lsort }, gg = { m: s.m.lgg, lv: s.lv.lgg, p: s.p.lgg }, ty = { m: s.m.ltype, lv: s.lv.ltype, p: s.p.ltype };   // [gallery] Glow is a finish, not part of the recipe's dice: it stays as it was
       s.off = []; s.solo = []; s.p = {}; s.m = {}; s.lv = {};
       s.fx.forEach((x) => { s.m[x] = 'steps'; s.p[x] = dealPat(x); });
       if (Math.random() < 0.4) { const x = s.fx[Math.floor(Math.random() * s.fx.length)]; s.m[x] = 'always'; s.lv[x] = 1; }
       if (s.fx.includes('flip')) s.draw = FLIP_IDS.filter((x) => x !== 'outline' && Math.random() < 0.55).concat(Math.random() < 0.2 ? ['outline'] : []);
-      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off'; s.m.lrb = 'off'; s.m.lflip = 'off'; if (gw.m) s.m.lglow = gw.m; if (gw.lv) s.lv.lglow = gw.lv; if (gw.p) s.p.lglow = gw.p; if (sd.m) s.m.ldisp = sd.m; if (sd.lv) s.lv.ldisp = sd.lv; if (sd.p) s.p.ldisp = sd.p; if (gg.m) s.m.lgg = gg.m; if (gg.lv) s.lv.lgg = gg.lv; if (gg.p) s.p.lgg = gg.p; if (ty.m) s.m.ltype = ty.m; if (ty.lv) s.lv.ltype = ty.lv; if (ty.p) s.p.ltype = ty.p;
+      s.m.mosh = Math.random() < 0.35 ? 'steps' : 'off'; s.m.grid = GRID && Math.random() < 0.5 ? 'steps' : 'off'; s.m.lrb = 'off'; s.m.lflip = 'off'; if (gw.m) s.m.lglow = gw.m; if (gw.lv) s.lv.lglow = gw.lv; if (gw.p) s.p.lglow = gw.p; if (gn.m) s.m.lgrain = gn.m; if (gn.lv) s.lv.lgrain = gn.lv; if (gn.p) s.p.lgrain = gn.p; if (pz.m) s.m.lprism = pz.m; if (pz.lv) s.lv.lprism = pz.lv; if (pz.p) s.p.lprism = pz.p; if (sd.m) s.m.ldisp = sd.m; if (sd.lv) s.lv.ldisp = sd.lv; if (sd.p) s.p.ldisp = sd.p; if (pso.m) s.m.lsort = pso.m; if (pso.lv) s.lv.lsort = pso.lv; if (pso.p) s.p.lsort = pso.p; if (gg.m) s.m.lgg = gg.m; if (gg.lv) s.lv.lgg = gg.lv; if (gg.p) s.p.lgg = gg.p; if (ty.m) s.m.ltype = ty.m; if (ty.lv) s.lv.ltype = ty.lv; if (ty.p) s.p.ltype = ty.p;
+      kp2.forEach(([x, m, lv, pp]) => { if (m) s.m[x] = m; if (lv) s.lv[x] = lv; if (pp) s.p[x] = pp; });
       ['mosh', 'grid'].forEach((x) => { if (s.m[x] === 'steps') s.p[x] = dealPat(x); });
       const st = ['mosh', 'glitch'].concat(GRID ? ['grid'] : []).sort(() => Math.random() - 0.5);
       const tk = all.indexOf('tracker');                  // the Tracker keeps its place (on top, or under some of them)
@@ -2295,6 +2477,12 @@
     // Rhythm › Sequencer: a row for each thing, its Plays on the name's line, under it its steps, or its level (and its hits)
     '.ctl-panel .gx-chain.gx-seq .gx-leaf{border-top:1px solid var(--gx-line);padding:6px 0 10px}',
     '.ctl-panel .gx-chain.gx-seq .gx-leaf.gx-off{opacity:.45}',
+    '.ctl-panel .gx-chain .gx-phead{display:flex;align-items:center;gap:10px;min-height:24px}',
+    '.ctl-panel .gx-chain .gx-phead .gx-name{font-size:14px;color:var(--th-ink,#fff)}',
+    '.ctl-panel .gx-chain .gx-phead .gx-hint{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.ctl-panel .gx-chain.gx-play .gx-leaf:first-child{border-top:0;padding-top:0}',
+    '.ctl-panel .gx-chain.gx-play .gx-leaf.gx-off{opacity:1}',
+    '.ctl-panel .gx-chain.gx-play .gx-leaf.gx-off .gx-name{opacity:.5}',
     '.ctl-panel .gx-chain .gx-patrow{display:flex;align-items:center;gap:10px;margin-top:4px}',
     '.ctl-panel .gx-chain .gx-steps{flex:1;display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;height:30px;touch-action:none;cursor:crosshair}',
     '.ctl-panel .gx-chain .gx-st{position:relative;display:block;background:color-mix(in srgb,var(--th-track,#444) 55%,transparent);cursor:crosshair;touch-action:none}',
@@ -2438,10 +2626,14 @@
         sl('gx_glwarp', 'Warp', 0, 1, 0.01, 0.4, offOr(pct), 'The chance a cut pulls rows out sideways from a centre, past a line, harder the further they go.'),
         ch('gx_glwarpshape', 'Warp shape', 'mix', [['mix', 'Mixed'], ['rows', 'Rows pulled sideways'], ['pinch', 'Pinch / bulge'], ['wave', 'Wave']], 'Rows pulled sideways: the Pixel sort warp, subtle on a land already made of horizontal lines. Pinch / bulge: the picture sucked in or blown out round a point. Wave: a band of rows bent side to side. Mixed: each cut picks one.'),
         ch('gx_glwarpbuild', 'Warp comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']]),
-        sl('gx_glwarpamt', 'Warp depth', 0, 1, 0.01, 0.7, pct), sl('gx_glwarpwob', 'Warp wobble', 0, 1.5, 0.01, 0.6, offOr(times)), sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),
+        sl('gx_glwarpamt', 'Warp depth', 0, 1, 0.01, 0.7, pct), sl('gx_glwarpwob', 'Warp wobble', 0, 1.5, 0.01, 0.6, offOr(times)), sl('gx_glwarpin', 'Warp grows in', 0, 2, 0.01, 0, (v) => (v > 0 ? (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s') : 'off'), 'Each cut starts with no warp and you see it stretch to its depth over this time: quickly at first, then settling. Off: it is there at once, as before.'),   /* [gallery] */
+          sl('gx_glwarpmove', 'Warp keeps moving', 0, 1, 0.01, 0, offOr(pct), 'After it has grown the warp goes on swaying: its depth breathes and its line and centre wander.'),
+          sl('gx_glwarpbend', 'Warp bend', 0, 1, 0.01, 0.5, offOr(pct)),
           ch('gx_glwarpwhere', 'Warp where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the warp shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sl('gx_glsmear', 'Smear', 0, 1, 0.01, 0.3, offOr(pct), 'The chance a cut blurs the picture along its lines, with a ghost copy beside it.'),
         sl('gx_glsmearpx', 'Smear length', 2, 80, 1, 30, (v) => v.toFixed(0) + ' px'), sl('gx_glghost', 'Ghost', 0, 1, 0.01, 0.6, offOr(pct)), sl('gx_glghostd', 'Ghost distance', 0, 160, 1, 40, (v) => v.toFixed(0) + ' px'),
+          sl('gx_glsmearin', 'Smear grows in', 0, 2, 0.01, 0, (v) => (v > 0 ? (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s') : 'off'), 'Each cut starts sharp: the smear stretches out and the ghost slides away from the picture over this time. Off: they are there at once, as before.'),   /* [gallery] */
+          sl('gx_glsmearmove', 'Smear keeps moving', 0, 1, 0.01, 0, offOr(pct), 'After that the smear goes on swelling and shrinking, and the ghost keeps drifting further away.'),
           ch('gx_glsmearwhere', 'Smear where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the smear and its ghost shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
         sl('gx_glcsplit', 'Colour split', 0, 1, 0.01, 0.35, offOr(pct), 'The chance a cut pulls red and blue apart.'), sl('gx_glcsplitpx', 'Split distance', 0, 30, 0.5, 8, (v) => v.toFixed(1) + ' px'),
           ch('gx_glcsplitwhere', 'Split where', 'both', [['both', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the colour split shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
@@ -2452,6 +2644,7 @@
         { type: 'note', text: 'Shows only where the picture is glitched: bars, warps, smears, slices and strips.', when: { gx_glon: 'on' } },
         sl('gx_glrb', 'Rainbow', 0, 1, 0.01, 0.45, offOr(pct), 'The chance a cut turns its glitched parts to spectrum.'), sl('gx_glrbamt', 'Strength', 0, 1, 0.01, 0.8, pct),
         ch('gx_glrbwhere', 'Rainbow where', 'all', [['all', 'Everywhere'], ['inside', 'In the frame'], ['outside', 'Outside the frame'], ['swap', 'Alternate'], ['alt', 'Each cut picks']], 'Where the rainbow shows. Alternate: the frame on one cut, the outside on the next. Each cut picks: the frame or the outside at random.'),   /* [gallery] */
+          sl('gx_glrbin', 'Rainbow grows in', 0, 2, 0.01, 0, (v) => (v > 0 ? (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s') : 'off'), 'Each cut starts without the rainbow and it floods in over this time. Off: it is there at once, as before.'),   /* [gallery] */
           ch('gx_glrbon', 'Rainbow on', 'glitched', [['glitched', 'Torn parts only'], ['inside', 'Inside the frame too']], 'Torn parts only: bars, warps, smears, slices and strips. Inside the frame too: the whole framed picture can turn to spectrum, even when nothing is torn.'),
         ch('gx_glrbbuild', 'Rainbow comes', 'always', [['always', 'Any time'], ['build', 'Near the peak of the build']], 'Near the peak: as in Confluence Glitch, it only opens in the top quarter of the build.'),
         sl('gx_glrbdark', 'Into the darks', 0, 1, 0.01, 0.6, pct, 'Lets the spectrum reach darker parts of the picture. The land is mostly dark, so the rainbow needs this to show.'),
@@ -2735,7 +2928,8 @@
     GLITCH_TAB.groups.unshift(PADS);
     GRID = opt.grid === true;
     CHAIN = opt.chain === true;
-    if (CHAIN && opt.chainQuiet) { CH_DEF.off = ['glitch']; CH_DEF.m.grid = 'off'; }   // [gallery] a page whose own picture should show clean at first: Glitch's layer starts switched off, Grid too (their patterns stay)
+    if (CHAIN && opt.chainQuiet) { CH_DEF.off = ['glitch']; CH_DEF.m.grid = 'off'; }
+    if (CHAIN && Array.isArray(opt.chainOn)) opt.chainOn.forEach((id) => { if (LAYERS.includes(id)) { CH_DEF.m[id] = 'always'; CH_DEF.lv[id] = 3; } });   // [gallery] layers a page starts with switched on (Ribbons: 'lgrain'), Always at full   // [gallery] a page whose own picture should show clean at first: Glitch's layer starts switched off, Grid too (their patterns stay)
     // [gallery] Glow: a bloom laid over the finished picture (with the chain: a layer, on top until moved; without: drawn last)
     const GLOW_G = { name: 'Glow', id: 'gx-glow', open: true, rows: [
       { type: 'note', text: CHAIN ? 'A soft glow round the bright parts, added over the picture as it is at Glow\u2019s place in the Layers tab (on top of everything until you move it). Switch it on in Layers; Rhythm says when it plays (Always, at its level, is the usual).' : 'A soft glow round the bright parts, added over everything, the glitch included.' },
@@ -2745,19 +2939,79 @@
       sl('gx_gwthr', 'Threshold', 0, 1, 0.01, 0.75, pct, 'How bright a part must be to glow. 0%: everything glows, a soft haze over the whole picture.', { look: 'circle' }),
       sl('gx_gwknee', 'Softness', 0, 1, 0.01, 0.5, pct, 'How gently the glow starts around the Threshold. 0%: a hard line, only what is over it glows.'),
       { type: 'color', colors: [{ k: 'gx_gwtint', label: 'Tint', value: '#ffffff' }] },
+    ].concat(beatRows('gx_gw', 'the glow')) };
+    // [gallery] Smear and Rays: the bright parts dragged out as light (with the chain: layers just under Prism until moved; without: drawn before Prism)
+    const SMEAR_G = { name: 'Smear', id: 'gx-smear', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'Drags the bright parts of the picture out along a line, like a long exposure or light leaking onto film. The picture stays sharp underneath. Switch it on in Layers; Rhythm says when it plays.' : 'Drags the bright parts of the picture out along a line, like a long exposure or light leaking onto film.' },
+      ch('gx_smon', 'Smear', 'off', [['off', 'Off'], ['on', 'On']], 'Drags the bright parts of the picture out along a line.'),
+      sl('gx_smamt', 'Strength', 0, 2, 0.01, 1, pct, 'How bright the dragged light is.', { look: 'circle' }),
+      sl('gx_smlen', 'Length', 0, 1600, 1, 240, (v) => Math.round(v) + ' px', 'How far the light is dragged.', { look: 'circle' }),
+      sl('gx_smdir', 'Direction', -180, 180, 1, 90, (v) => Math.round(v) + '\u00b0', 'Which way it is dragged. 90\u00b0 is straight up, 0\u00b0 to the right.', { look: 'line' }),
+      Object.assign(ch('gx_smway', 'Dragged', 'both', [['both', 'Both ways'], ['one', 'One way']], 'Both ways: a streak through each bright part. One way: a tail behind it.'), { seg: true }),
+      sl('gx_smsoft', 'Fades', 0, 1, 0.01, 0.5, pct, 'Low: the streak keeps its strength to its end. High: it fades quickly away from its source.'),
+      sl('gx_smthr', 'Only the bright', 0, 1, 0.01, 0.3, pct, 'How bright a part must be to be dragged. 0%: everything.'),
+      sl('gx_smmove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The streaks sway and grow and shrink slowly on their own.'),
+      { type: 'color', colors: [{ k: 'gx_smtint', label: 'Tint', value: '#ffffff' }] },
+    ].concat(beatRows('gx_sm', 'the streak')) };
+    const RAYS_G = { name: 'Rays', id: 'gx-rays', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'Streaks the bright parts away from one point, like light through dusty air. Thin bright lines turn into sheets and beams. Switch it on in Layers; Rhythm says when it plays.' : 'Streaks the bright parts away from one point, like light through dusty air.' },
+      ch('gx_ryon', 'Rays', 'off', [['off', 'Off'], ['on', 'On']], 'Streaks the bright parts away from one point.'),
+      sl('gx_ryamt', 'Strength', 0, 2, 0.01, 1, pct, 'How bright the rays are.', { look: 'circle' }),
+      sl('gx_rylen', 'Length', 0, 1, 0.01, 0.5, pct, 'How far the rays reach. 100%: all the way from the point.', { look: 'circle' }),
+      Object.assign(ch('gx_ryway', 'Rays go', 'out', [['out', 'Outward'], ['in', 'Inward'], ['both', 'Both']], 'Outward: away from the point, so the inside of a ring stays dark. Inward: toward it.'), { seg: true }),
+      sl('gx_rytwist', 'Twist', -180, 180, 1, 0, (v) => (v ? Math.round(v) + '\u00b0' : 'off'), 'Curls the rays round the point, like a whirlpool.', { look: 'line' }),
+      sl('gx_rycx', 'Point across', -1, 1, 0.01, 0, f2, 'Where the rays come from, left to right. 0 is the middle.'),
+      sl('gx_rycy', 'Point up', -1, 1, 0.01, 0, f2, 'Where the rays come from, down to up. 0 is the middle.'),
+      sl('gx_rythr', 'Only the bright', 0, 1, 0.01, 0.3, pct, 'How bright a part must be to throw rays. 0%: everything.'),
+      sl('gx_rymove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The rays curl one way and the other, reach in and out, and their point wanders, slowly on their own.'),
+      { type: 'color', colors: [{ k: 'gx_rytint', label: 'Tint', value: '#ffffff' }] },
+    ].concat(beatRows('gx_ry', 'the rays')) };
+    // [gallery] Prism: the finished picture split into its colours (with the chain: a layer under Glow and Grain until moved; without: drawn before Glow)
+    const PRISM_G = { name: 'Prism', id: 'gx-prism', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'Splits the picture into its colours, like light through glass: edges fringe from red to violet. It works on the picture as it is at Prism\u2019s place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'Splits the finished picture into its colours, like light through glass.' },
+      ch('gx_pron', 'Prism', 'off', [['off', 'Off'], ['on', 'On']], 'Splits the finished picture into its colours.'),
+      sl('gx_pramt', 'Spread', 0, 200, 1, 24, (v) => Math.round(v) + ' px', 'How far apart red and violet land.', { look: 'circle' }),
+      Object.assign(ch('gx_prway', 'Splits', 'line', [['line', 'Along a line'], ['out', 'Outward']], 'Along a line: every edge fringes the same way. Outward: away from the middle, like a lens.'), { seg: true }),
+      Object.assign(sl('gx_prdir', 'Direction', -180, 180, 1, 0, (v) => Math.round(v) + '\u00b0', 'Which way the colours spread.', { look: 'line' }), { when: { gx_prway: 'line' } }),
+      sl('gx_predge', 'More at the edges', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'Clean in the middle, splitting more toward the picture\u2019s edges, like a lens.'),
+      sl('gx_prmove', 'Moves', 0, 1, 0.01, 0, (v) => (v ? pct(v) : 'off'), 'The spread widens and narrows and its direction swings, on its own.'),
+    ].concat(beatRows('gx_pr', 'the spread')) };
+    // [gallery] Grain: film grain over the finished picture (with the chain: the last layer until moved; without: drawn last, after Glow)
+    const GRAIN_G = { name: 'Grain', id: 'gx-grain', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'Film grain over the picture as it is at Grain\u2019s place in the Layers tab (over everything until you move it). Switch it on in Layers; Rhythm says when it plays.' : 'Film grain over the finished picture, drawn after everything else.' },
+      ch('gx_gnon', 'Grain', 'off', [['off', 'Off'], ['on', 'On']], 'Film grain over the finished picture.'),
+      sl('gx_gnamt', 'Amount', 0, 1, 0.01, 0.35, pct, 'How strong the grain is.', { look: 'circle' }),
+      sl('gx_gnsize', 'Grain size', 1, 8, 0.1, 1.5, (v) => v.toFixed(1) + ' px', 'How big one grain is. Larger grains are softer.', { look: 'circle' }),
+      sl('gx_gndark', 'In the dark', 0, 1, 0.01, 0.5, pct, 'How much grain shows in the dark parts. 100%: the same everywhere, black too. 0%: black stays clean.'),
+      Object.assign(ch('gx_gncol', 'Grains are', 'grey', [['grey', 'Grey'], ['colour', 'Coloured']], 'Coloured: each grain shifts red, green and blue on its own, like colour film.'), { seg: true }),
+      Object.assign(ch('gx_gnmove', 'Changes', 'frame', [['frame', 'Every frame'], ['film', '24 a second'], ['still', 'Never']], 'How often the grain is dealt anew. Never: it sits still, like paper.'), { seg: true }),
     ] };
     // [gallery] Self displacement: the picture moved by its own brightness (a layer with the chain; else its own switch, drawn before Glow)
     const SD_G = { name: 'Self displacement', id: 'gx-sd', open: true, rows: [
       { type: 'note', text: CHAIN ? 'The picture pushes itself around by its own brightness, at its place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'The picture pushes itself around by its own brightness, drawn over everything (before Glow).' },
       ch('gx_sdon', 'Self displacement', 'off', [['off', 'Off'], ['on', 'On']], 'The picture moved by its own brightness, drawn after the glitch.'),
-      Object.assign(ch('gx_sdmode', 'Mode', 'bright', [['bright', 'Brightness'], ['melt', 'Melt'], ['glass', 'Glass']], 'Brightness: bright parts push one way, dark parts the other. Melt: each frame runs on from the last, so the picture drips and smears. Glass: bent along its own edges, like looking through ribbed glass.'), { seg: true }),
+      Object.assign(ch('gx_sdmode', 'Mode', 'bright', [['bright', 'Brightness'], ['melt', 'Melt'], ['smoke', 'Smoke'], ['glass', 'Glass']], 'Brightness: bright parts push one way, dark parts the other. Melt: each frame runs on from the last, so the picture drips and smears. Smoke: the light trails off in slow swirls, like smoke or ink in water. Glass: bent along its own edges, like looking through ribbed glass.'), { seg: true }),
       sl('gx_sdamt', 'Amount', 0, 200, 1, 24, (v) => Math.round(v) + ' px', 'How far the picture is pushed. Melt: how fast it runs.', { look: 'circle' }),
-      Object.assign(sl('gx_sddir', 'Direction', 0, 360, 1, 90, (v) => Math.round(v) + '\u00b0', 'Which way it is pushed. 90\u00b0: down.', { look: 'line' }), { when: { gx_sdmode: ['bright', 'melt'] } }),
+      Object.assign(sl('gx_sddir', 'Direction', 0, 360, 1, 90, (v) => Math.round(v) + '\u00b0', 'Which way it is pushed. 90\u00b0: down.', { look: 'line' }), { when: { gx_sdmode: ['bright', 'melt', 'smoke'] } }),
       sl('gx_sdscale', 'Scale', 1, 64, 1, 6, (v) => Math.round(v) + ' px', 'How far round each spot the brightness is read. Small: fine, grainy detail; large: broad, smooth bends.', { look: 'circle' }),
-      Object.assign(sl('gx_sdtwist', 'Twist', 0, 1, 0.01, 0, pct, 'Turns the direction with the brightness, so the push swirls instead of going one way.'), { when: { gx_sdmode: ['bright', 'melt'] } }),
-      Object.assign(sl('gx_sdspeed', 'Turning', -180, 180, 1, 0, (v) => Math.round(v) + '\u00b0/s', 'Turns the direction by itself, this many degrees a second.'), { when: { gx_sdmode: ['bright', 'melt'] } }),
-      Object.assign(sl('gx_sdfeed', 'Trail', 0.5, 0.99, 0.01, 0.9, pct, 'How much of the last frame stays. Higher: longer drips and smears.'), { when: { gx_sdmode: 'melt' } }),
+      Object.assign(sl('gx_sdtwist', 'Twist', 0, 1, 0.01, 0, pct, 'Turns the direction with the brightness, so the push swirls instead of going one way.'), { when: { gx_sdmode: ['bright', 'melt', 'smoke'] } }),
+      Object.assign(sl('gx_sdspeed', 'Turning', -180, 180, 1, 0, (v) => Math.round(v) + '\u00b0/s', 'Turns the direction by itself, this many degrees a second.'), { when: { gx_sdmode: ['bright', 'melt', 'smoke'] } }),
+      Object.assign(sl('gx_sdfeed', 'Trail', 0.5, 0.99, 0.01, 0.9, pct, 'How much of the last frame stays. Higher: longer drips and smears.'), { when: { gx_sdmode: ['melt', 'smoke'] } }),
       sl('gx_sdfringe', 'Fringe', 0, 1, 0.01, 0, pct, 'Splits red and blue along the push, a colour edge where the picture moves.'),
+    ] };
+    // [gallery] Pixel sort: runs of the picture put in order of brightness (a layer with the chain; else its own switch, drawn after Self displacement)
+    const PS_G = { name: 'Pixel sort', id: 'gx-ps', open: true, rows: [
+      { type: 'note', text: CHAIN ? 'Runs of pixels put in order, dark to bright, so the picture streaks. It works at its place in the Layers tab. Switch it on in Layers; Rhythm says when it plays.' : 'Runs of pixels put in order, dark to bright, so the picture streaks. Drawn over everything (before Glow).' },
+      ch('gx_pson', 'Pixel sort', 'off', [['off', 'Off'], ['on', 'On']], 'Runs of pixels put in order of brightness, drawn after the glitch.'),
+      Object.assign(ch('gx_psmode', 'Sorts', 'bright', [['bright', 'Bright parts'], ['dark', 'Dark parts'], ['all', 'Everything']], 'Which parts streak. Bright parts: everything brighter than the threshold. Dark parts: everything darker. Everything: the whole picture, in even runs.'), { seg: true }),
+      Object.assign(sl('gx_psthr', 'Threshold', 0, 1, 0.01, 0.45, pct, 'Where bright and dark part. Lower it for more of the picture when sorting bright parts, raise it when sorting dark parts.', { look: 'circle' }), { when: { gx_psmode: ['bright', 'dark'] } }),
+      sl('gx_pslen', 'Length', 8, 800, 1, 160, (v) => Math.round(v) + ' px', 'The longest a streak gets. A level in Layers scales it.', { look: 'circle' }),
+      sl('gx_psvar', 'Length varies', 0, 1, 0.01, 0.5, pct, 'How much the length differs from line to line.'),
+      sl('gx_psdir', 'Direction', 0, 360, 1, 90, (v) => Math.round(v) + '\u00b0', 'Which way the streaks run: the bright end points this way. 90\u00b0: down, 0\u00b0: right.', { look: 'line' }),
+      Object.assign(ch('gx_psby', 'In order of', 'bright', [['bright', 'Brightness'], ['hue', 'Colour']], 'Brightness: each streak runs from dark to bright. Colour: round the colour wheel, so streaks turn into little rainbows of the colours they hold.'), { seg: true }),
+      sl('gx_psrows', 'Lines sorted', 0, 1, 0.01, 1, pct, 'The share of lines that streak. Lower: some lines stay as they are.'),
+      sl('gx_psrw', 'Line height', 1, 64, 1, 2, (v) => Math.round(v) + ' px', 'How thick the lines are that share a length and a starting point. 1 px: every line differs; higher: bands.'),
+      sl('gx_psamt', 'Amount', 0, 1, 0.01, 1, pct, 'How much of the sorted picture is mixed in.'),
     ] };
     // [gallery] Grid lines: a graphic grid over the picture (a layer with the chain; else its own switch, drawn after Self displacement)
     const GG_G = { name: 'Grid lines', id: 'gx-gg', open: true, rows: [
@@ -2808,7 +3062,7 @@
       return WD.prefixRows(gs, 'gx_ty_').map((g) => Object.assign(g, { rows: g.rows.map((r) => (r.k === 'gx_ty_every' ? Object.assign({}, r, { value: '0' }) : r)) }));
     })();
     const TY_TAB = { id: 'cfx-gl-type', name: 'Type', groups: [TYL_G].concat(TY_GROUPS) };
-    let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, TY_TAB, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }]);
+    let FXTABS = (GRID ? [GRID_TAB, GLITCH_TAB] : [GLITCH_TAB]).concat([{ id: 'cfx-gl-disp', name: 'Displace', groups: [SD_G] }, { id: 'cfx-gl-sort', name: 'Pixel sort', groups: [PS_G] }, TY_TAB, { id: 'cfx-gl-gg', name: 'Grid lines', groups: [GG_G] }, { id: 'post-smear', name: 'Smear', groups: [SMEAR_G] }, { id: 'post-rays', name: 'Rays', groups: [RAYS_G] }, { id: 'post-prism', name: 'Prism', groups: [PRISM_G] }, { id: 'post-glow', name: 'Glow', groups: [GLOW_G] }, { id: 'post-grain', name: 'Grain', groups: [GRAIN_G] }]);
     if (CHAIN) {
       /* [gallery] the chain's pages: a tab for each part. Layers (the order, the switches and the patterns), Rhythm (when hits come, and the
          pads), Datamosh, Grid, a tab per family of glitch effects, and the Tracker. */
@@ -2843,13 +3097,13 @@
       PADS.rows[0] = { type: 'note', text: 'Pads play every glitch effect, lit in Layers or not. Tap for a burst of cuts, hold to keep them coming: a cut on every step. Each pad features one look; Cut is a plain cut. Keys 1–8, and ' + MIX_KEY.toUpperCase() + ' or Glitch on the bar for a cut.' };
       // the glitch's own settings shown whatever the old Glitch switch says (the layers say when it plays)
       // the old switches and 'when' settings are the layers' now: their rows hide, and rows that waited on them always show
-      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars', 'gx_gwon', 'gx_sdon', 'gx_ggon', 'gx_tyon']);
+      const GONE = ['gx_glon', 'gx_dmon', 'gx_dmwhen', 'gx_dmevery', 'gx_gron', 'gx_grwhen', 'gx_grchance', 'gx_grevery', 'gx_grrate'].concat(FLIP_LOOKS.map((x) => x[2]), ['gx_glwsrc', 'gx_glwbars', 'gx_gwon', 'gx_gnon', 'gx_pron', 'gx_smon', 'gx_ryon', 'gx_sdon', 'gx_pson', 'gx_ggon', 'gx_tyon']);
       const free = (g) => Object.assign({}, g, { rows: g.rows.map((r) => {
         if (r.k && GONE.includes(r.k)) return Object.assign({}, r, { when: HIDE });
         if (!r.when || !Object.keys(r.when).some((k) => GONE.includes(k))) return r;
         const w = Object.assign({}, r.when); GONE.forEach((k) => { delete w[k]; }); const r2 = Object.assign({}, r); if (Object.keys(w).length) r2.when = w; else delete r2.when; return r2; }).filter((r) => !(r.type === 'note' && /Kicks come from|switched off; its own settings|How often each treatment/.test(r.text || ''))) });
       const FAM_GROUPS = { Frame: ['Frame'], 'Colour flip': ['Treatments', 'Colour'], Bars: ['Stretch bars'], Warp: ['Warp and smear'], Rainbow: ['Rainbow'], Texture: ['Texture'], Mosaic: ['Mosaic & panels'] };
-      const placed = new Set(['Pads', 'Cuts', 'Build', 'Datamosh', 'Effects', 'Glow', 'Self displacement', 'Grid lines']);
+      const placed = new Set(['Pads', 'Cuts', 'Build', 'Datamosh', 'Effects', 'Glow', 'Grain', 'Prism', 'Self displacement', 'Grid lines']);
       const famTabs = FAMS.map(([fam]) => ({ id: famTab(fam), name: fam, groups: (FAM_GROUPS[fam] || []).map((n) => { placed.add(n); return byName(n); }).filter((g) => g.rows.length).map(free) }));
       famTabs.forEach((t) => { t.groups = t.groups.map((g) => (g.name === 'Treatments' ? Object.assign({}, g, { name: 'Colour flip', open: true, rows: [{ type: 'note', text: 'Colour flip turns the inside or the outside of the frame into one of its looks at each cut, picked at random from the looks lit here. Its level (in Rhythm): how much of the picture flips.' }, { type: 'custom', build: (el) => buildLooks(el) }].concat(g.rows) }) : g)); });
       const rest = GLITCH_TAB.groups.filter((g) => !placed.has(g.name) && g !== GFX_GROUP && g !== PADS);
@@ -2878,7 +3132,11 @@
         if (r.k === 'gx_grbmode') return Object.assign({}, r, { options: r.options.map((o) => (o[0] === 'kick' ? [o[0], 'New size on hits'] : o)) });
         return r; }) })) });
       const GLOW_TAB = { id: 'post-glow', name: 'Glow', groups: [free(GLOW_G)] };
-      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, Object.assign({}, TY_TAB, { groups: [free(TYL_G)].concat(TY_GROUPS) }), { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, GLOW_TAB]);
+      FXTABS = [LAYERS_TAB, RHYTHM_TAB, MOSH_TAB].concat(GRID ? [GRID_TAB2] : [], famTabs.filter((t) => t.groups.length), [{ id: 'cfx-gl-disp', name: 'Displace', groups: [free(SD_G)] }, { id: 'cfx-gl-sort', name: 'Pixel sort', groups: [free(PS_G)] }, Object.assign({}, TY_TAB, { groups: [free(TYL_G)].concat(TY_GROUPS) }), { id: 'cfx-gl-gg', name: 'Grid lines', groups: [free(GG_G)] }, { id: 'post-smear', name: 'Smear', groups: [free(SMEAR_G)] }, { id: 'post-rays', name: 'Rays', groups: [free(RAYS_G)] }, { id: 'post-prism', name: 'Prism', groups: [free(PRISM_G)] }, GLOW_TAB, { id: 'post-grain', name: 'Grain', groups: [free(GRAIN_G)] }]);
+      { const playG = (ids) => ({ name: 'Plays', flat: true, open: true, rows: [{ type: 'custom', build: (el) => buildPlay(el, ids) }] });   // [gallery] 2026-12-15
+        const own = { 'cfx-mosh': ['mosh'], 'cfx-grid': ['grid'], 'cfx-gl-disp': ['ldisp'], 'cfx-gl-sort': ['lsort'], 'cfx-gl-type': ['ltype'], 'cfx-gl-gg': ['lgg'], 'post-glow': ['lglow'], 'post-grain': ['lgrain'], 'post-prism': ['lprism'], 'post-smear': ['lsmear'], 'post-rays': ['lrays'] };
+        FAMS.forEach(([fam, ids]) => { own[famTab(fam)] = ids.filter((x) => CHIP_IDS.includes(x)).concat(fam === 'Rainbow' ? ['lrb'] : fam === 'Colour flip' ? ['lflip'] : []); });
+        FXTABS.forEach((t) => { const ids = (own[t.id] || []).filter((x) => x !== 'grid' || GRID); if (ids.length) t.groups = [playG(ids)].concat(t.groups); }); }
       // the Tracker's tab (the kit's, added by tracker.js before this, or the page's own) moves to the end of the glitch's tabs
       const tkTab = TRK ? tabs0.find((t) => t && t.id === (TRK === 'trk' ? 'track' : 'tracker')) : null;
       if (Array.isArray(opt.tabs)) opt.tabs = tabs0.filter((t) => t !== tkTab).concat(FXTABS, tkTab ? [tkTab] : []);

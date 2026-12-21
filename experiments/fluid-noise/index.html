@@ -386,6 +386,7 @@ function applySide(k) {
   if (k === 'resScale' || k === 'auto' || k == null) resize();
 }
 const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,   // the shared FX panel (Layers, Rhythm sequencer, Grid, glitch tabs), switched off at first
   title: 'Fluid Noise', storageKey: 'fluid-noise-1', tempo: 90, tabs: TABS, lfoTab: 'motion', keep: ['resScale', 'auto'],
   quiet: { hero: ['speed', 'warp', 'swirl', 'angle', 'scale', 'stretch', 'exposure'], line: ['angle'] },
   presets: Object.keys(PRESETS).map(name => ({ name, values: PRESETS[name] })),
