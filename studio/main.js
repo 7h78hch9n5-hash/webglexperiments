@@ -82,7 +82,11 @@ mod.spec = (id, k) => specOf(ctx, id, k);
 mod.actions = (id) => { const i = engine.layerInst(id); return (i && i.actions) || []; };
 midi.onstart = () => clock.seekBeats(0);
 // the kit's LFO editor can follow the sound (Follows: Sound) and show kicks on the knobs
-C.sound = { level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0 };
+// hits() = how many hits of each band so far: Threshold's "on a kick / snare / hi-hat" choices (scan lines, laser flashes,
+// portals, strobe waves, size changes) count them, as on the gallery's Sound tab
+const HITS = { kick: 0, snare: 0, hat: 0, loud: 0 };
+C.sound = { level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0, hits: () => ({ ...HITS }) };
+mod.listeners.add((ev) => { if (ev.type === 'hit' && ev.band in HITS) HITS[ev.band]++; });
 mod.listeners.add((ev) => { const id = evId(ev); if (id && id !== 'beat' && id !== 'bar' && insp) insp.trigger(id, ev.type === 'hit' ? ev.strength : ev.type === 'note' ? ev.vel : 1); });
 midi.onseek = (b) => clock.seekBeats(b);
 // Ableton's clock arrives: follow it (the switch is in Signals › Clock › Tempo from)
@@ -331,8 +335,8 @@ function buildInspector() {
     const layerTab = { id: 'layer', name: 'Layer', groups: [
       { name: 'Name', flat: true, rows: [{ k: '_name', type: 'text', title: true, value: L.name, placeholder: 'Layer name', maxLength: 60 }] },
       { name: 'Place', open: true, rows: [
-        { k: '_x', label: 'Across', min: -50, max: 150, step: 0.1, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'Where the layer\'s middle is, from the left edge (0%) to the right (100%).' },
-        { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'From the top (0%) to the bottom (100%).' },
+        { k: '_x', label: 'Across', min: -50, max: 150, step: 0.1, neutral: false, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'Where the layer\'s middle is, from the left edge (0%) to the right (100%).' },
+        { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, neutral: false, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'From the top (0%) to the bottom (100%).' },
         { k: '_scale', label: 'Size', min: 0.05, max: 6, step: 0.01, value: 1, format: (v) => Math.round(v * 100) + '%' },
         { k: '_rot', label: 'Turn', min: -360, max: 360, step: 0.5, value: 0, format: (v) => v.toFixed(1) + '°' },
       ] },
