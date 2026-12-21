@@ -78,6 +78,11 @@ const engine = createEngine(gl, {
   error(what, msg) { say((what && what.name ? what.name + ': ' : '') + msg); },
   ready(layer) { forgetSpecs(); if (booted && comp.sel === layer.id) buildInspector(); },
   trigger() {},
+  // a video layer hands its sound to Signals: it plays with the clock and gives the hits
+  useSound(file) {
+    comp.io.snd = 'file'; comp.io.sndName = file.name; save(); say('Taking the sound of ' + file.name + '…');
+    sound.loadFile(file, 'snd:' + comp.id).then(() => { drawLeft(); say('Its sound now plays with the clock (Signals › Sound).'); }).catch(() => say('That file has no sound this browser can read.'));
+  },
 });
 engine.sync(comp);
 
@@ -99,7 +104,7 @@ midi.onstart = () => clock.seekBeats(0);
 // hits() = how many hits of each band so far: Threshold's "on a kick / snare / hi-hat" choices (scan lines, laser flashes,
 // portals, strobe waves, size changes) count them, as on the gallery's Sound tab
 const HITS = { kick: 0, snare: 0, hat: 0, loud: 0 };
-C.sound = { level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0, hits: () => ({ ...HITS }) };
+C.sound = { on: () => sound.mode === 'input' || (sound.mode === 'file' && !!sound.buffer), level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0, hits: () => ({ ...HITS }) };
 mod.listeners.add((ev) => { if (ev.type === 'hit' && ev.band in HITS) HITS[ev.band]++; });
 mod.listeners.add((ev) => { const id = evId(ev); if (id && id !== 'beat' && id !== 'bar' && insp) insp.trigger(id, ev.type === 'hit' ? ev.strength : ev.type === 'note' ? ev.vel : 1); });
 midi.onseek = (b) => clock.seekBeats(b);
@@ -273,6 +278,15 @@ function addLayer(kind) {
   engine.sync(comp); select(l.id); save();
 }
 
+/* a video or a picture dropped anywhere becomes a layer (on a video layer that is selected and still empty: its file) */
+addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+addEventListener('drop', (e) => {
+  const f = e.dataTransfer && [...e.dataTransfer.files].find((x) => /^(video|image)\//.test(x.type)); if (!f) return;
+  e.preventDefault();
+  let L = findLayer(comp, comp.sel); if (!L || L.kind !== 'video' || valsNow(L).file) { addLayer('video'); L = findLayer(comp, comp.sel); }
+  const i = engine.layerInst(L.id); if (i) i.open(f);
+});
+
 function layerAct(a, id, dragging) {
   const i = comp.layers.findIndex((l) => l.id === id); if (i < 0) return;
   const L = comp.layers[i];
@@ -376,7 +390,22 @@ function fxTab(owner, fx) {
     if (r.when) o.when = () => r.when(Object.assign({ }, fxNow(owner, fx).values, { __play: playOf(fx).m }));
     return o;
   });
-  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)).concat(rows) }] };
+  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)).concat(kind.presets ? [startRow(fx, kind)] : [], rows) }] };
+}
+/* an effect with looks of its own (Time Blocks): a picker that sets its controls to one of them */
+function startRow(fx, kind) {
+  return { type: 'custom', build(d) {
+    d.className = 'st-pick';
+    const lab = document.createElement('span'); lab.textContent = 'Start from';
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Start from a ready-made look');
+    [{ name: '' }].concat(kind.presets).forEach((p) => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name || 'Choose…'; if (p.desc) o.title = p.desc; sel.appendChild(o); });
+    sel.addEventListener('change', () => {
+      const p = kind.presets.find((x) => x.name === sel.value); sel.value = ''; if (!p || !insp) return;
+      const v = Object.assign(defaultsOf(kind.rows), p.values);
+      for (const k in v) if (!(kind.keep || []).includes(k)) insp.set(fx.id + '.' + k, v[k]);
+    });
+    d.append(lab, sel);
+  } };
 }
 /* what an effect's Plays rows (steps.js) need of the studio */
 const playHost = {

@@ -121,6 +121,7 @@ export async function renderVideo(job, S, onProgress, stop) {
       if (stop()) return null;
       if (encErr) throw encErr;
       if (f === 0) { clock.dt = 0; clock.jumped = true; clock.frame++; } else { clock.jumped = false; clock.advance(1 / fps); }
+      await engine.prepare(comp, clock);
       S.step();
       draw(gl, prog, out, { uTex: { tex: engine.result.tex } });
       gl.bindFramebuffer(gl.FRAMEBUFFER, out.fb);

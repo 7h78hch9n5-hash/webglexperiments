@@ -194,6 +194,7 @@ export function createEngine(gl, hooks = {}) {
         own.values[k] = v; vals[k] = v; if (rec.seen) rec.seen[k] = v; if (hooks.onSet) hooks.onSet(layer, k, v);
       },
       busy(label, fn) { if (hooks.busy) hooks.busy(label, fn); else fn(); },
+      useSound(file) { if (hooks.useSound) hooks.useSound(file); },
       trigger(ev) { if (hooks.trigger) hooks.trigger(layer, ev); },
     };
   }
@@ -308,6 +309,12 @@ export function createEngine(gl, hooks = {}) {
   }
 
   /* draw the whole composition into E.result (W × H) */
+  /* before a rendered frame: layers that need a moment to get to it (a video) are waited for */
+  E.prepare = async (comp, clock) => {
+    const f = { t: clock.t, beats: clock.beats, tempo: clock.tempo, rendering: true }, all = [];
+    for (const layer of comp.layers) for (const id of [layer.id, ghostId(layer.id)]) { const r = E.inst.get(id); if (layer.on && r && r.inst && r.inst.prepare) all.push(r.inst.prepare(f)); }
+    if (all.length) await Promise.all(all);
+  };
   E.render = (comp, clock) => {
     const t0 = performance.now(), W = E.W, H = E.H; E.n++;
     const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, rendering: !!clock.rendering, jumped: !!clock.jumped, W, H, unit: E.unit };

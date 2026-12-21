@@ -11,7 +11,10 @@ import slitfield from './slitfield.js';
 import ember from './ember.js';
 import aperture from './aperture.js';
 import eternal from './eternal.js';
+import corridor from './corridor.js';
+import particles from './particles.js';
+import video from './video.js';
 import words from './words.js';
 import adjust from './adjust.js';
 
-export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, eternal, words, text, shape, light, adjust };
+export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, eternal, corridor, particles, words, video, text, shape, light, adjust };
