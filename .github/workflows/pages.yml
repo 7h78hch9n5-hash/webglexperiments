@@ -51,6 +51,8 @@ jobs:
             cp -r "$1/experiments" "$2/"
             if [ -d "$1/builder" ]; then cp -r "$1/builder" "$2/"; fi
             if [ -d "$1/project" ]; then cp -r "$1/project" "$2/"; fi
+            if [ -d "$1/studio" ]; then cp -r "$1/studio" "$2/"; fi
+            if [ -d "$1/kit/src" ]; then mkdir -p "$2/kit/src" && cp "$1/kit/src/bundle.js" "$1/kit/src/bundle.css" "$2/kit/src/"; fi
             cp "$1/kit/confluence.js" "$1/kit/confluence.css" "$2/kit/"
             if [ -d "$1/kit/lib" ]; then cp -r "$1/kit/lib" "$2/kit/"; fi
           }
