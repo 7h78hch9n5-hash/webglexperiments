@@ -1221,3 +1221,13 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
     its own block (aSeed2 / aAxis2). linkSkew is unused.
   - Checked in the sandbox only (software GL, desktop and 390x844, stills): no errors. The feel of the easing, the reverse travel,
     the network's timing and the depth of field on a real GPU are NOT judged.
+  - Later the same day (owner: a wet floor; and the haze should react to the flashes, "making lighting more realistic"):
+    Haze is lit by the picture's own bright things: compMat adds (glow + halation + veil blurs) x (0.3 + 0.7 x how much air lies
+    before the wall there, from the depth texture) x `haze` x `hazeLit`, so a flash colours the air round it; the veil blur runs
+    whenever that is on. `hazeAmb` = the old even glow in `hazeCol` (dofMat), default low.
+    Wet floor (Faces › Wet floor: `wet`, `wetRough` streaks, `wetRipple`, `wetPuddle`): the scene is drawn once more at half size
+    into rtRefl with the camera's matrix mirrored in the floor's plane under the camera (leaning with the twist; the floor wall's
+    chunks hidden for that draw, U.uRefl null so the picture being drawn is never bound), and fillMat adds it on the floor's
+    up-facing faces by screen position, rippled (noise on the floor's own place, wp.z - uTravel), smeared along the screen's up
+    (uUpS) and masked into puddles. Blocks that step up reflect as if at floor height (a small offset, hidden by the ripples).
+    Preset After rain. Stills only in the sandbox (desktop, phone, inverted, reverse with twist): no errors.
