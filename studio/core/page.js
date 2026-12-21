@@ -189,7 +189,7 @@ export function startPage(o) {
 
   return {
     set record(r) { ctl.record = r; }, get record() { return ctl.record; },
-    get panel() { return opt; }, ready, values, x: bag.__page, canvas: main, C,
+    get panel() { return opt; }, ready, values, x: bag.__page, canvas: main, over: body.querySelectorAll('canvas')[1] || null, C,
     get now() { return now; },
     get started() { return any; },
     get error() { const e = body.querySelector('#err, #error, .err, .error'); return e ? e.textContent.trim() : ''; },
@@ -214,14 +214,19 @@ export function startPage(o) {
 
 /* ------------------------------------------------------------------ a layer made of a page ------------------------------ */
 /* cfg: { slug, kind, name, patch, pin {key: value the page keeps}, drop [keys the studio has no use for], dropTabs, dropGroups (names or RegExp), hide(run, k) (a row that does
-   nothing now), names {tab id: name}, actions (else the page's own reactions or bar), warm (s played before a moment that is jumped to), rate (steps a second then) }
+   nothing now), names {tab id: name}, over(values) (its second canvas, labels over the picture, is in use), actions (else the page's own reactions or bar), warm (s played before a moment that is jumped to), rate (steps a second then) }
 
    A jump: the page starts again with its seed and plays up to the moment, unseen, in steps of 1 / rate. Moments are counted from marks SPAN seconds apart, so
    scrubbing within a stretch shows one and the same run; from a mark (and warm seconds before it) to the moment is all that has to be played. */
 const FS_GUEST = `#version 300 es
 precision highp float;
-uniform sampler2D uTex; uniform float uClear; in vec2 vUv; out vec4 o;
-void main() { vec3 c = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb; o = vec4(c, mix(1.0, clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0), uClear)); }`;
+uniform sampler2D uTex, uOver; uniform float uClear, uHas; in vec2 vUv; out vec4 o;
+void main() {
+  vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+  vec3 c = texture(uTex, uv).rgb;
+  o = vec4(c, mix(1.0, clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0), uClear));
+  if (uHas > 0.5) { vec4 h = texture(uOver, uv); o = o * (1.0 - h.a) + h; }       // what the page writes over its picture (labels)
+}`;
 const SPAN = 4;
 /* (a timer in a tab that is not showing sleeps for a second: a render goes on there, so short waits go by messages) */
 const chan = new MessageChannel(), due = [];
@@ -277,8 +282,10 @@ export function pageLayer(cfg) {
 
   function create(host) {
     const gl = host.gl, prog = program(gl, FS_GUEST, cfg.slug + '-copy');
-    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    const [tex, over] = [0, 1].map(() => { const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+    return tex; });
+    let hasOver = false;
     let run = null, next = null, shown = false, idle = 0, real = performance.now(), key = '', per = 4;
     const seedOf = (n) => (Math.imul(Math.round(+host.values.g_seed || 0) + 1, 7919) + n * 104729) | 0;
     const L = { get run() { return run; }, sync() { if (run && run.sync(pinned(host.values))) idle = 0; },
@@ -301,6 +308,8 @@ export function pageLayer(cfg) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      const c2 = run.over; hasOver = !!(cfg.over && c2 && c2.width && cfg.over(run.values));
+      if (hasOver) { gl.bindTexture(gl.TEXTURE_2D, over); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c2); }
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       shown = true;
     };
@@ -364,9 +373,9 @@ export function pageLayer(cfg) {
         }
         paint(target);
       },
-      dispose() { if (run) run.dispose(); if (next) next.run.dispose(); gl.deleteTexture(tex); },
+      dispose() { if (run) run.dispose(); if (next) next.run.dispose(); gl.deleteTexture(tex); gl.deleteTexture(over); },
     };
-    function paint(target) { if (!shown) { bindTarget(gl, target, [0, 0, 0, 0]); return; } draw(gl, prog, target, { uTex: { tex }, uClear: host.values.g_ground === 'clear' ? 1 : 0 }); }
+    function paint(target) { if (!shown) { bindTarget(gl, target, [0, 0, 0, 0]); return; } draw(gl, prog, target, { uTex: { tex }, uOver: { tex: over }, uHas: hasOver ? 1 : 0, uClear: host.values.g_ground === 'clear' ? 1 : 0 }); }
   }
   return { kind: cfg.kind, name: cfg.name, load, create };
 }
