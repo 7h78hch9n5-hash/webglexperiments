@@ -12,6 +12,7 @@ const FS = HEAD + 'uniform vec4 uK, uL;\n' + HASH +
 
 export default {
   kind: 'tear', name: 'Tear', group: 'Distort',
+  level: (v, x) => ({ amt: v.amt * x, split: v.split * x }),
   rows: [
     { k: 'amt', label: 'Amount', min: 0, max: 600, step: 1, value: 60, format: offOr(px), tip: 'How far the bands slide, in pixels at 1080 high.' },
     { k: 'bands', label: 'Bands', min: 2, max: 120, step: 1, value: 24, format: (v) => String(Math.round(v)) },

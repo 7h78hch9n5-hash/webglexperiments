@@ -18,6 +18,7 @@ const FS_MIX = HEAD + 'uniform sampler2D uB;\nuniform vec3 uC;\n' + UP +
 
 export default {
   kind: 'glow', name: 'Glow',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     { k: 'amt', label: 'Amount', min: 0, max: 4, step: 0.01, value: 0.8, format: (v) => v.toFixed(2) },
     { k: 'rad', label: 'Radius', min: 2, max: 400, step: 1, value: 40, format: (v) => Math.round(v) + ' px', tip: 'How far the glow spreads, in pixels at 1080 high.' },

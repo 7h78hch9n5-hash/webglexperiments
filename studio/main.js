@@ -14,7 +14,9 @@ import { createTimeline } from './timeline.js';
 import { renderVideo, canRender, fmtT } from './core/render.js';
 import { valueAt, keysOf, keyedOf, loopOf } from './core/keys.js';
 import { hasLooks, lookAt, lookValues, lookFx, setLookValue, setLookFx, setLook, addLook, fxState, hardKeys } from './core/looks.js';
-import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline } from './signals.js';
+import { playRows, playChange, tickSteps, redrawSteps } from './steps.js';
+import { ensurePlay, playOf } from './core/play.js';
+import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline, learnNote } from './signals.js';
 
 const C = window.Confluence;
 const $ = (id) => document.getElementById(id);
@@ -197,7 +199,7 @@ function followLooks() {
 function fillLook(L) {
   const v = valsNow(L);
   for (const k in v) if (insp.get(k) !== undefined && insp.get(k) !== v[k]) insp.set(k, v[k], true);
-  L.fx.forEach((f) => { const x = fxNow(L, f).values; for (const k in x) { const p = f.id + '.' + k; if (insp.get(p) !== undefined && insp.get(p) !== x[k]) insp.set(p, x[k], true); } });
+  L.fx.forEach((f) => { const x = fxNow(L, f).values; for (const k in x) { const p = f.id + '.' + k; if (insp.get(p) !== undefined && insp.get(p) !== x[k]) insp.set(p, x[k], true); } insp.set('p_' + f.id + '_m', fxNow(L, f).on ? playOf(f).m : 'off', true); });
   insp.refresh();
 }
 /* the inspector's buttons act on the instance that is on screen now (looks swap two), and what they set is meant */
@@ -263,7 +265,7 @@ function layerAct(a, id, dragging) {
   else if (a === 'dup' && !comp.keys) comp.keys = {};
   if (a === 'dup') {
     const c = JSON.parse(JSON.stringify(L)), d = newLayer(comp, L.kind, L.name + ' copy', c.values);
-    d.on = L.on; d.fx = c.fx.map((f) => { const x = newFx(comp, f.kind, f.values); x.on = f.on; return x; });
+    d.on = L.on; d.fx = c.fx.map((f) => { const x = newFx(comp, f.kind, f.values); x.on = f.on; if (f.play) x.play = f.play; return x; });
     if (c.looks) { d.looks = c.looks; d.looks.forEach((bl) => { comp.n++; bl.id = 'k' + comp.n; const fx = {}; c.fx.forEach((f, j) => { if (bl.fx && bl.fx[f.id]) fx[d.fx[j].id] = bl.fx[f.id]; }); bl.fx = fx; }); }
     if (c.lookFx === false) d.lookFx = false;
     comp.layers.splice(i + 1, 0, d); comp.sel = d.id;
@@ -351,11 +353,27 @@ function fxTab(owner, fx) {
     const o = Object.assign({}, r);
     if (r.k) o.k = fx.id + '.' + r.k;
     if (r.colors) o.colors = r.colors.map((c) => Object.assign({}, c, { k: fx.id + '.' + c.k }));
-    if (r.when) o.when = () => r.when(fxNow(owner, fx).values);
+    if (r.when) o.when = () => r.when(Object.assign({ }, fxNow(owner, fx).values, { __play: playOf(fx).m }));
     return o;
   });
-  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows }] };
+  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)).concat(rows) }] };
 }
+/* what an effect's Plays rows (steps.js) need of the studio */
+const playHost = {
+  clock,
+  say: (t) => say(t),
+  redraw: () => tl.redraw(),
+  setOn(fx, on) {
+    const o = findFx(comp, fx.id).owner; if (fxNow(o, fx).on === on) return;
+    if (lookNow(o) && o.lookFx !== false) setLookFx(o, fx, clock.beats, null, on); else fx.on = on;
+    if (insp) insp.set('_fxlist', '', true);
+  },
+  changed() { save(); tl.redraw(); if (insp) insp.refresh(); },
+  learnNote: (fn) => learnNote(ctx, fn),
+};
+const playSet = (k, v) => playChange(k, v, (id) => (findFx(comp, id) || {}).fx, playHost);
+/* the values those rows show */
+const playVals = (owner, f) => { const p = playOf(f), o = {}; ['every', 'lv', 'vel', 'slen', 'stay', 'in', 'out', 'burst', 'chance'].forEach((k) => { o['p_' + f.id + '_' + k] = k === 'every' || k === 'lv' ? String(p[k]) : p[k]; }); o['p_' + f.id + '_m'] = fxNow(owner, f).on ? p.m : 'off'; return o; };
 function fxGroup(owner) {
   return { name: 'Effects', open: true, rows: [
     { k: '_fxlist', type: 'chips', list: true, label: 'Effects', value: '', lfo: false,
@@ -388,7 +406,7 @@ function addFxRow(owner) {
 }
 function fxAct(owner, a, id) {
   const i = owner.fx.findIndex((f) => f.id === id);
-  if (a === 'add') { const f = newFx(comp, id); owner.fx.push(f); engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
+  if (a === 'add') { const f = newFx(comp, id); if (EFFECTS[id].play) ensurePlay(f, EFFECTS[id].play); owner.fx.push(f); engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
   else if (i < 0) return;
   else if (a === 'vis') { const f = owner.fx[i]; if (lookNow(owner) && owner.lookFx !== false) setLookFx(owner, f, clock.beats, null, !fxNow(owner, f).on); else f.on = !f.on; }
   else if (a === 'up' && i > 0) owner.fx.splice(i - 1, 2, owner.fx[i], owner.fx[i - 1]);
@@ -445,10 +463,10 @@ function buildInspector() {
     var mtc = motionTabs(ctx, null);
     tabs = tabs.concat(mtc.tabs);
     values = { c_aspect: aspectOf(comp), c_res: String(Math.min(comp.w, comp.h)), c_bg: comp.bg, c_tempo: comp.tempo || 120, c_preview: comp.preview || 'full' };
-    comp.master.fx.forEach((f) => { for (const k in f.values) values[f.id + '.' + k] = f.values[k]; });
+    comp.master.fx.forEach((f) => { for (const k in f.values) values[f.id + '.' + k] = f.values[k]; Object.assign(values, playVals(comp.master, f)); });
     Object.assign(values, mtc.values);
     onChange = (k, v) => {
-      if (mtc.change(k, v)) return;
+      if (mtc.change(k, v) || playSet(k, v)) return;
       if (k === '_fxlist') { if (v) insp.showTab('fx-' + v); return; }
       if (fxSet(k, v)) return;
       if (k === 'c_aspect' || k === 'c_res') setSize(insp.get('c_aspect'), insp.get('c_res'));
@@ -487,11 +505,11 @@ function buildInspector() {
     const mt = motionTabs(ctx, L);
     tabs = tabs.concat(mt.tabs);
     values = Object.assign({ _name: L.name, _lookfx: L.lookFx === false ? 'own' : 'with', _fxlist: '' }, valsNow(L), mt.values);
-    L.fx.forEach((f) => { const x = fxNow(L, f).values; for (const k in x) values[f.id + '.' + k] = x[k]; });
+    L.fx.forEach((f) => { const x = fxNow(L, f).values; for (const k in x) values[f.id + '.' + k] = x[k]; Object.assign(values, playVals(L, f)); });
     // a preset is the kind's own settings: it leaves the layer's place, its effects and what moves it alone
     { const own = inst ? defaultsOf(inst.tabs) : {}; for (const k in values) if (!(k in own)) keep.push(k); }
     onChange = (k, v) => {
-      if (mt.change(k, v)) return;
+      if (mt.change(k, v) || playSet(k, v)) return;
       if (k === '_fxlist') { if (v) insp.showTab('fx-' + v); return; }
       if (k === '_name') { L.name = v || L.kind; drawLeft(); save(); return; }
       if (fxSet(k, v)) return;
@@ -590,6 +608,8 @@ const tl = createTimeline({
     return (f ? fxName(f.owner, f.fx) + ' · ' : '') + (c ? c.label : k);
   },
   specOf: (id, k) => specOf(ctx, id, k),
+  fxName: (o, f) => fxName(o, f), stepsChanged: (f) => redrawSteps(f),
+  showFx(o, f) { select(o === comp.master ? 'comp' : o.id); if (insp) insp.showTab('fx-' + f.id); },
   keysChanged() { markKeyed(); },
   fxNames: (L) => L.fx.map((f) => fxName(L, f) + (f.on ? '' : ' (off)')).join(', '),
   split: (id, b) => splitLayer(id, b),
@@ -786,6 +806,7 @@ function frame(now) {
   engine.resize(pw, ph);
   // signals first: the sound and the .mid file as far as the clock has come, then reactions, then the live values
   stepOnce();
+  tickSteps();
   engine.show([R.x * dpr, R.y * dpr, R.w * dpr, R.h * dpr].map(Math.round), [0.043, 0.043, 0.047]);
   document.documentElement.style.setProperty('--cx', R.cx + 'px');
   document.documentElement.style.setProperty('--ptop', Math.max(8, R.y - 40) + 'px');
@@ -907,7 +928,7 @@ function histLabel(a, b) {
     }
     const ks = Object.keys(l.values).filter((k) => J(o.values[k]) !== J(l.values[k]));
     if (ks.length) { const sp = specOf(ctx, l.id, ks[0]); return l.name + ': ' + (sp ? sp.label : ks[0]) + (ks.length > 1 ? ' and ' + (ks.length - 1) + ' more' : ''); }
-    for (const f of l.fx) { const g = o.fx.find((x) => x.id === f.id); if (g && J(g.values) !== J(f.values)) return l.name + ': ' + (EFFECTS[f.kind] ? EFFECTS[f.kind].name : f.kind); }
+    for (const f of l.fx) { const g = o.fx.find((x) => x.id === f.id); if (g && (J(g.values) !== J(f.values) || J(g.play) !== J(f.play))) return l.name + ': ' + (EFFECTS[f.kind] ? EFFECTS[f.kind].name : f.kind) + (J(g.play) !== J(f.play) ? ' pattern' : ''); }
     return l.name;
   }
   if (J(a.keys) !== J(b.keys)) return 'Keyframes';
@@ -928,7 +949,7 @@ function histGo(i, tell) {
   hMute = true;
   const oldL = new Map(comp.layers.map((l) => [l.id, l])), oldF = new Map();
   [comp.master].concat(comp.layers).forEach((x) => x.fx.forEach((f) => oldF.set(f.id, f)));
-  const fixFx = (list) => list.map((f) => { const e = oldF.get(f.id); if (!e || e.kind !== f.kind) return f; e.on = f.on; fill(e.values, f.values); return e; });
+  const fixFx = (list) => list.map((f) => { const e = oldF.get(f.id); if (!e || e.kind !== f.kind) return f; e.on = f.on; if (f.play) e.play = f.play; else delete e.play; fill(e.values, f.values); return e; });
   const touched = [];
   const layers = o.layers.map((nl) => {
     const e = oldL.get(nl.id); if (!e || e.kind !== nl.kind) { nl.fx = fixFx(nl.fx); return nl; }

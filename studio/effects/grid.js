@@ -5,7 +5,7 @@
    picture. The layout comes from numbers, so it repeats. */
 import { program, draw } from '../core/gl.js';
 import { pct, offOr, sl, ch, seg, sub, px, times, secs } from './common.js';
-import { gate, gateRows, hash } from './when.js';
+import { gate, hash } from './when.js';
 import { phase } from '../layers/util.js';
 
 const FS_GRID = `#version 300 es
@@ -174,7 +174,7 @@ const grows = (a, b) => (v) => (Math.abs(v) < 0.005 ? 'Even' : (v > 0 ? a : b) +
 const on = (k) => (v) => v[k] !== 'off';
 
 export const grid = {
-  kind: 'grid', name: 'Grid', group: 'Glitch',
+  kind: 'grid', name: 'Grid', group: 'Glitch', timed: true,
   rows: [
     sl('cols', 'Cells across', 1, 64, 1, 12, (v) => String(Math.round(v))),
     seg('downm', 'Cells down', 'square', [['square', 'Follow the shape'], ['set', 'Set']]),
@@ -222,8 +222,8 @@ export const grid = {
     sl('brate', 'One breath', 0.01, 2, 0.01, 0.1, (v) => (1 / v).toFixed(1) + ' s', '', (v) => v.breath === 'free'),
     ch('bevery', 'New size every', '4', [['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar'], ['8', '2 bars'], ['16', '4 bars']], '', (v) => v.breath === 'beat'),
     sl('bglide', 'Glide', 0.05, 4, 0.01, 0.8, secs, 'How long it takes to ease to each new size.', (v) => v.breath === 'beat'),
-    sub('Comes and goes'),
-  ].concat(gateRows({ gin: 0.25, ghold: 0.6, gout: 0.4, every: '4' }), [transRow, NEW]),
+    sub('Comes and goes'), transRow, NEW,
+  ],
   create(host) {
     const gl = host.gl, prog = program(gl, FS_GRID, 'grid'), when = gate(), W = phase(), SC = phase(), SW = phase(), B = phase();
     return { render(src, dst, f, v) {
@@ -253,7 +253,7 @@ export const grid = {
 
 const share = (v) => (v * 100).toFixed(1) + '%';
 export const slices = {
-  kind: 'slices', name: 'Slices', group: 'Glitch',
+  kind: 'slices', name: 'Slices', group: 'Glitch', timed: true,
   rows: [
     sl('rows', 'Rows', 1, 8, 1, 4, (v) => String(Math.round(v)), 'How many bands the picture is cut into. Each has its own slices, so they don\'t line up.'),
     sl('rowvar', 'Row variety', 0, 1, 0.01, 0.6, offOr(pct), 'Off: rows of equal height. Up: some tall, some short.'),
@@ -278,8 +278,8 @@ export const slices = {
     sl('travel', 'Travel', 0, 1, 0.01, 0, offOr(pct), 'The slices themselves run sideways, each row at its own speed and way; the picture stays put under them.'),
     sl('slide', 'Slide', 0, 1, 0.01, 0, offOr(pct), 'The pieces run sideways through their slices, like moving strips.'),
     seg('way', 'Slide way', 'own', [['own', 'Each its own'], ['rows', 'Rows take turns'], ['same', 'All together']], '', (v) => v.slide > 0),
-    sub('Comes and goes'),
-  ].concat(gateRows({ gin: 0.15, ghold: 0.4, gout: 0.3, every: '4' }), [transRow, NEW]),
+    sub('Comes and goes'), transRow, NEW,
+  ],
   create(host) {
     const gl = host.gl, prog = program(gl, FS_SLICES, 'slices'), when = gate(), D = phase(), X = phase(), T = phase();
     return { render(src, dst, f, v) {

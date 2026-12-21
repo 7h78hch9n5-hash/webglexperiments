@@ -4,7 +4,7 @@
    takes the one whose rank is its own place in the run. */
 import { program, draw } from '../core/gl.js';
 import { pct, sl, seg, px0, deg } from './common.js';
-import { gate, gateRows } from './when.js';
+import { gate } from './when.js';
 
 const FS = `#version 300 es
 precision highp float;
@@ -34,7 +34,7 @@ void main(){ vec2 p=gl_FragCoord.xy, d=uA.xy, n=vec2(-d.y,d.x); float s=uA.z; ve
   o=mix(own,mix(A,B,fract(r)),uB.z); }`;
 
 export default {
-  kind: 'sort', name: 'Pixel sort', group: 'Distort',
+  kind: 'sort', name: 'Pixel sort', group: 'Distort', timed: true,
   rows: [
     seg('mode', 'Sorts', 'bright', [['bright', 'Bright parts'], ['dark', 'Dark parts'], ['all', 'Everything']], 'Which parts streak: what is brighter than the threshold, what is darker, or the whole picture in even runs.'),
     sl('thr', 'Threshold', 0, 1, 0.01, 0.45, pct, 'Where bright and dark part.', (v) => v.mode !== 'all'),
@@ -46,7 +46,7 @@ export default {
     sl('lw', 'Line height', 1, 64, 1, 2, px0, 'How thick the lines are that share a length and a starting point. Higher: bands.'),
     sl('rate', 'New streaks', 0, 24, 0.5, 0, (v) => (v ? v.toFixed(1) + ' /s' : 'held'), 'How often the lines get new lengths and starting points.'),
     sl('amt', 'Amount', 0, 1, 0.01, 1, pct),
-  ].concat(gateRows({ gin: 0.05, ghold: 0.2, gout: 0.3, every: '4' })),
+  ],
   create(host) {
     const gl = host.gl, prog = program(gl, FS, 'sort'), when = gate();
     return { render(src, dst, f, v) {

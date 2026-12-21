@@ -2,7 +2,7 @@
    The three warps of the gallery's Glitch, as an effect that holds still, so its controls can be moved. */
 import { program, draw } from '../core/gl.js';
 import { HEAD, pct, offOr, sl, ch, seg, times } from './common.js';
-import { gate, gateRows } from './when.js';
+import { gate } from './when.js';
 
 const FS = HEAD + 'uniform vec4 uA, uB, uC;\n' +      // uA: shape, depth, centre x, y (from the bottom) | uB: wobble, bend, way, clock | uC: soft, sway, size, px size
   'float hh(vec2 p){ vec3 p3=fract(vec3(p.x,p.y,p.x)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\n' +
@@ -18,7 +18,7 @@ const FS = HEAD + 'uniform vec4 uA, uB, uC;\n' +      // uA: shape, depth, centr
 const rows = (v) => v.shape === 'rows', pinch = (v) => v.shape === 'pinch';
 
 export default {
-  kind: 'warp', name: 'Warp', group: 'Distort',
+  kind: 'warp', name: 'Warp', group: 'Distort', timed: true,
   rows: [
     ch('shape', 'Shape', 'rows', [['rows', 'Rows pulled sideways'], ['pinch', 'Pinch and bulge'], ['wave', 'Wave']], 'Rows pulled sideways: past a line, the rows stretch out from the centre, harder the further they go. Pinch and bulge: sucked in or blown up round a point. Wave: a band of rows bent side to side.'),
     sl('amt', 'Depth', 0, 1, 0.01, 0.6, pct),
@@ -30,7 +30,7 @@ export default {
     sl('bend', 'Bend', -1, 1, 0.01, 0.3, (v) => v.toFixed(2), '', (v) => !pinch(v)),
     sl('move', 'Keeps moving', 0, 1, 0.01, 0.2, offOr(pct), 'Its depth breathes and its centre wanders by itself.'),
     seg('edge', 'Past the edge', 'mirror', [['mirror', 'Mirrored'], ['clear', 'Empty']]),
-  ].concat(gateRows({ gin: 0.15, ghold: 0.2, gout: 0.3, every: '4' })),
+  ],
   create(host) {
     const gl = host.gl, prog = program(gl, FS, 'warp'), when = gate();
     return { render(src, dst, f, v) {

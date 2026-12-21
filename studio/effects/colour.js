@@ -12,6 +12,7 @@ const FS = HEAD + 'uniform vec4 uA, uB;\nuniform vec3 uTint;\n' +
 
 export default {
   kind: 'colour', name: 'Colour', group: 'Colour',
+  level: (v, x) => ({ expo: v.expo * x, con: 1 + (v.con - 1) * x, sat: 1 + (v.sat - 1) * x, hue: v.hue * x, wash: v.wash * x, neg: v.neg * x }),
   rows: [
     { k: 'expo', label: 'Exposure', min: -4, max: 4, step: 0.05, value: 0, format: (v) => (v > 0 ? '+' : '') + v.toFixed(2) + ' stops' },
     { k: 'con', label: 'Contrast', min: 0, max: 3, step: 0.01, value: 1, format: f2 },

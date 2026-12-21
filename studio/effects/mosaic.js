@@ -106,7 +106,7 @@ const mos = (v) => v.mos > 0, blk = (v) => v.mos > 0 && v.look === 'blocks', lin
 const L = 24;
 
 export default {
-  kind: 'mosaic', name: 'Mosaic', group: 'Glitch',
+  kind: 'mosaic', name: 'Mosaic', group: 'Glitch', timed: true, cuts: true,
   rows: [
     ...cutRows({ sync: 'beat', every: '1', hold: 0 }),
     sl('seed', 'Variation', 0, 99, 1, 0, n0, 'Another run of layouts.'),
@@ -240,7 +240,7 @@ export default {
           P.forEach((a, i) => { if (on[i]) ND.set([a[0], a[1], 2.5 * u + v.nw * u * 0.5, 0], nn++ * 4); });
         }
         draw(gl, prog, dst, { uTex: { tex: mip.tex }, uRes: [w, h], uGX: { f1: GX }, uGY: { f1: GY }, uA: [c.C, c.R, c.seed, lines ? 0 : v.follow],
-          uM: [c.mos ? 1 : 0, v.cover, v.part, Math.round(v.depth)], uM2: [Math.round(v.strips), v.way === 'vertical' ? 1 : v.way === 'horizontal' ? 2 : 0, v.edge, v.lift],
+          uM: [c.mos ? 1 : 0, v.cover * cut.lv, v.part, Math.round(v.depth)], uM2: [Math.round(v.strips), v.way === 'vertical' ? 1 : v.way === 'horizontal' ? 2 : 0, v.edge, v.lift],
           uP: [c.pan.length, v.neg, v.dim, v.grid], uPan: { v4: PAN }, uN: [ns, Math.max(1, v.nw * u), v.nop, v.dash === 'dashed' ? 1 : v.dash === 'dotted' ? 2 : 0], uSeg: { v4: SEG }, uNd: { v4: ND }, uN2: [nn, 0, 0, 0],
           uTc: hexRGB(v.col), uIce: hexRGB(v.ice), uWrap: v.drift > 0 ? 1 : 0,
           uO: [lines ? 1 : 0, cut.beats, Math.max(0.01, v.ldraw), v.lstag], uO2: [{ erase: 0, hold: 1, fade: 2 }[v.lafter] || 0, v.lhold, Math.max(0.01, v.lout), Math.max(1, v.lw * u)], uO3: [v.lop, 0, 0, 0] });

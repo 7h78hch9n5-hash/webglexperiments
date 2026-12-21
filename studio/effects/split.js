@@ -11,6 +11,7 @@ const FS = HEAD + 'uniform vec4 uK;\n' + HASH +
 
 export default {
   kind: 'split', name: 'Colour split', group: 'Colour',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     { k: 'amt', label: 'Split', min: 0, max: 200, step: 0.5, value: 8, format: px },
     { k: 'way', type: 'chips', seg: true, label: 'Splits', value: 'line', options: [['line', 'Along a line'], ['out', 'Out from the middle']] },

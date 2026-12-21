@@ -93,6 +93,9 @@ void main() {
   if (uFlash > 0.0) o = vec4(o.rgb + vec3(uFlash), max(o.a, uFlash));
 }`;
 
+const FS_FADE = `#version 300 es
+precision highp float; uniform sampler2D uA, uB; uniform float uK; out vec4 o;
+void main(){ ivec2 p = ivec2(gl_FragCoord.xy); o = mix(texelFetch(uA, p, 0), texelFetch(uB, p, 0), uK); }`;
 const FS_COPY = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
@@ -154,6 +157,7 @@ function inverse(xf, k, cx, cy) {
 
 export function createEngine(gl, hooks = {}) {
   const P = { copy: program(gl, FS_COPY, 'copy'), comp: program(gl, FS_COMP, 'comp'), fill: program(gl, FS_FILL, 'fill'), show: program(gl, FS_SHOW, 'show'), bounds: program(gl, FS_BOUNDS, 'bounds') };
+  P.fade = program(gl, FS_FADE, 'fade');
   const BT = target(gl, 64, 36, {});            // the outline's small alpha picture (8-bit)
   const IDN = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const E = {
@@ -165,6 +169,7 @@ export function createEngine(gl, hooks = {}) {
     ghosts: new Map(),      // layer id → its second instance's layer (core/looks.js)
     tmp: [target(gl, 4, 4, { float: true }), target(gl, 4, 4, { float: true })],
     result: null,
+    n: 0,                   // frames drawn
     ms: 0,
     live: new Map(),        // layer or fx id → its live values (saved values + reactions + modulation; core/mod.js fills them)
   };
@@ -280,8 +285,22 @@ export function createEngine(gl, hooks = {}) {
       const lv = E.live.get(fx.id);
       if (lv && lv.__on != null ? !lv.__on : !fx.on) continue;
       const rec = E.fx.get(fx.id); if (!rec || !rec.inst) continue;
-      const dst = src === E.tmp[0] ? E.tmp[1] : E.tmp[0];
-      rec.inst.render(src, dst, f, lv || fx.values);
+      const dst = src === E.tmp[0] ? E.tmp[1] : E.tmp[0], p = lv && lv.__play;
+      let v = lv || fx.values, g = f;
+      // when it plays (core/play.js): an effect that times itself is told; any other is left out, or drawn as strong as it is
+      if (rec.kind.timed) g = Object.assign({}, f, { play: p || null });
+      else if (p) {
+        const m = E.fadeT || (E.fadeT = target(gl, src.w, src.h, { float: true })); m.resize(src.w, src.h);
+        // one that builds up over time (trails, locked-on boxes) goes on unseen, so it is there when its step comes
+        if (!(p.e > 0)) { rec.drew = -1; if (rec.kind.feeds) rec.inst.render(src, m, f, v); continue; }
+        if (!rec.kind.feeds && rec.drew !== E.n - 1 && rec.drew !== E.n) g = Object.assign({}, f, { jumped: true });     // back after a gap: it starts afresh
+        rec.drew = E.n;
+        if (p.e < 1 && rec.kind.level) v = Object.assign({}, v, rec.kind.level(v, p.e));
+        else if (p.e < 1) {
+          rec.inst.render(src, m, g, v); draw(gl, P.fade, dst, { uA: { tex: src.tex }, uB: { tex: m.tex }, uK: p.e }); src = dst; continue;
+        }
+      }
+      rec.inst.render(src, dst, g, v);
       src = dst;
     }
     return src;
@@ -289,7 +308,7 @@ export function createEngine(gl, hooks = {}) {
 
   /* draw the whole composition into E.result (W × H) */
   E.render = (comp, clock) => {
-    const t0 = performance.now(), W = E.W, H = E.H;
+    const t0 = performance.now(), W = E.W, H = E.H; E.n++;
     const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, jumped: !!clock.jumped, W, H, unit: E.unit };
     let a = E.acc[0], b = E.acc[1], spare = E.acc3;
     const bg = hexRGB(comp.bg);

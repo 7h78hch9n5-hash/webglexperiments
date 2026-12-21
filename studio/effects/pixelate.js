@@ -11,6 +11,7 @@ const FS = HEAD + 'uniform vec4 uK;\n' +
 
 export default {
   kind: 'pixelate', name: 'Pixelate', group: 'Texture',
+  level: (v, x) => ({ size: 1 + (v.size - 1) * x }),
   rows: [
     { k: 'look', type: 'chips', seg: true, label: 'Looks like', value: 'blocks', options: [['blocks', 'Blocks'], ['dots', 'Halftone'], ['even', 'Even dots']] },
     { k: 'size', label: 'Size', min: 2, max: 200, step: 0.5, value: 16, format: px, tip: 'One block, in pixels at 1080 high.' },

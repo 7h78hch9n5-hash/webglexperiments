@@ -27,6 +27,7 @@
 import { valueAt, loopOf } from './keys.js';
 import { applyTrans } from './trans.js';
 import { applyLooks, ghostId } from './looks.js';
+import { createPlayer } from './play.js';
 
 export const KNOB_EVENTS = [['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat'], ['loud', 'Loud moment'], ['note', 'A note']];
 export const evId = (ev) => ev.type === 'hit' ? ev.band : ev.type === 'beat' || ev.type === 'bar' ? ev.type : ev.type === 'note' && ev.on ? 'note' : null;
@@ -82,6 +83,7 @@ export function createMod({ engine, clock, midi, sound }) {
   const RT = new Map();        // reaction id → its state now
   const RS = new Map();        // route id → its smoothed value
   const KS = new Map();        // knob LFO 'insp|key' → { n, age, pend, amp, se } (kicks, the sound envelope)
+  const play = createPlayer(clock);   // when each effect plays: patterns and hits
   let comp = null, lastBeat = null;
 
   const rtOf = (r) => {
@@ -90,7 +92,7 @@ export function createMod({ engine, clock, midi, sound }) {
     return s;
   };
   M.envOf = (id) => { const s = RT.get(id); return s ? s.env * s.lvl : 0; };
-  M.reset = () => { RT.clear(); RS.clear(); KS.clear(); lastBeat = null; };
+  M.reset = () => { RT.clear(); RS.clear(); KS.clear(); play.reset(); lastBeat = null; };
   // reactions' chances and random values come from a seeded random, started again from the time when the clock jumps
   let rs = 7;
   const rand = () => { rs = (rs + 0x6D2B79F5) | 0; let x = Math.imul(rs ^ (rs >>> 15), 1 | rs); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
@@ -155,6 +157,7 @@ export function createMod({ engine, clock, midi, sound }) {
     if (ev.type !== 'beat' && ev.type !== 'bar') M.last = ev;
     if (comp) for (const r of comp.reacts || []) if (matches(r, ev) || (ev.type === 'note' && !ev.on && r.when === 'note')) fire(r, ev);
     kickKnobs(ev);
+    if (comp) play.hit(ev, [comp.master].concat(comp.layers).flatMap((o) => o.fx));
     for (const f of M.listeners) try { f(ev); } catch (e) { console.error(e); }
   };
 
@@ -212,6 +215,7 @@ export function createMod({ engine, clock, midi, sound }) {
     // looks: the preset a layer shows now, or the way from one to the next (its second instance, when there is one, gets values too)
     const crossing = applyLooks(c, clock.beats, vals, engine, M.spec);
     const both = (id) => { const g = ghostId(id), v = vals.get(id); return !v ? [] : vals.has(g) ? [v, vals.get(g)] : [v]; };
+    for (const o of all) if (o.fx === undefined) { const x = play.of(o); for (const v of both(o.id)) v.__play = x; }
     // keyframes take the place of the saved value; a layer outside its stretch of the timeline is not drawn
     const ks = c.keys || {}, b = clock.beats;
     for (const o of all) {

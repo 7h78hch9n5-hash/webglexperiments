@@ -396,7 +396,7 @@ function blink(P, c, beats) {
 }
 
 export default {
-  kind: 'glitch', name: 'Glitch cut', group: 'Glitch', rows,
+  kind: 'glitch', name: 'Glitch cut', group: 'Glitch', timed: true, cuts: true, rows,
   create(host) {
     const gl = host.gl, prog = program(gl, FS, 'glitch'), next = cutter(), U = new Float32Array(33 * 4);
     let held = null, heldAt = null;
@@ -405,7 +405,8 @@ export default {
         const cut = next(f, v);
         if (!cut || !(v.show > 0)) { heldAt = null; host.engine.blit(src, dst); return; }
         let P = v;
-        if (v.break !== 1) { P = Object.assign({}, v); BREAK.forEach((k) => { const x = v[k] * v.break; P[k] = CAP[k] ? Math.min(Math.max(CAP[k], v[k]), x) : x; }); }
+        const brk = v.break * cut.lv;
+        if (brk !== 1) { P = Object.assign({}, v); BREAK.forEach((k) => { const x = v[k] * brk; P[k] = CAP[k] ? Math.min(Math.max(CAP[k], v[k]), x) : x; }); }
         const W = src.w / f.unit, H = src.h / f.unit, safe = v.safe === 'on';
         // the first cut of each half second may light a field
         const half = (t) => Math.floor(t * 2 + 1e-3), flash = !safe || !cut.prev || half(cut.start) !== half(cut.prev.start);

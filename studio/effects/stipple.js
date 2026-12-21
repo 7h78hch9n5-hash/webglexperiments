@@ -9,6 +9,7 @@ const FS = HEAD + 'uniform vec4 uK;\n' +
 
 export default {
   kind: 'stipple', name: 'Stipple', group: 'Texture',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     sl('amt', 'Amount', 0, 1, 0.01, 0.8, pct),
     sl('size', 'Speck size', 1, 12, 0.1, 1.5, px),

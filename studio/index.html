@@ -16,6 +16,28 @@
     opacity: 0; transition: opacity .15s; white-space: nowrap; }
   #busy.show { opacity: 1; }
   /* signals: a control picker, readouts, the sound meter, and a mark on controls that something moves */
+  /* an effect's Plays: its pattern and what it plays on (steps.js) */
+  .st-steps, .st-srcs { flex: 0 0 100%; min-width: 0; margin: 4px 0 10px; }
+  .st-steps { display: flex; flex-direction: column; gap: 8px; }
+  .st-pats, .st-srcs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .st-srcs > span { flex: 0 0 100%; font-size: 12px; color: var(--th-ink2, #999); margin-bottom: 2px; }
+  .st-sb, .st-pat { all: unset; box-sizing: border-box; cursor: pointer; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 11.5px; line-height: 24px; color: var(--th-ink2, #bbb); text-align: center;
+    background: color-mix(in srgb, var(--th-ink, #fff) 6%, transparent); }
+  .st-sb[hidden] { display: none; }
+  .st-pat { min-width: 26px; padding: 0 6px; position: relative; }
+  .st-sb:hover, .st-pat:hover { color: var(--th-ink, #fff); }
+  .st-sb[aria-pressed="true"], .st-pat[aria-pressed="true"] { background: var(--qs-tint, #a3d2e3); color: #161719; }
+  .st-pat.now::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+  .st-sb:focus-visible, .st-pat:focus-visible, .st-grid button:focus-visible, .st-pats select:focus-visible { outline: 2px solid var(--qs-tint, var(--th-accent, #ccc)); outline-offset: 1px; }
+  .st-pats select { margin-left: auto; height: 24px; border-radius: 7px; border: 0; padding: 0 6px; font: inherit; font-size: 11.5px; color: var(--th-ink, #fff); background: color-mix(in srgb, var(--th-ink, #fff) 6%, transparent); }
+  .st-pats option { background: var(--th-panel-bottom, #161719); }
+  .st-grid { display: grid; grid-template-columns: repeat(16, 1fr); gap: 5px 2px; touch-action: none; }
+  .st-grid button { all: unset; box-sizing: border-box; cursor: pointer; height: 34px; border-radius: 3px; background: linear-gradient(to top, var(--qs-tint, #a3d2e3) var(--h, 0%), color-mix(in srgb, var(--th-ink, #fff) 7%, transparent) var(--h, 0%)); }
+  .st-grid button.q { background: linear-gradient(to top, var(--qs-tint, #a3d2e3) var(--h, 0%), color-mix(in srgb, var(--th-ink, #fff) 14%, transparent) var(--h, 0%)); }
+  .st-grid button[data-lv="1"] { --h: 34%; } .st-grid button[data-lv="2"] { --h: 67%; } .st-grid button[data-lv="3"] { --h: 100%; }
+  .st-grid button.now { box-shadow: 0 0 0 1.5px var(--th-ink, #fff); }
+  .st-tl button.tl-lane { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 4px 3px 50px; font-size: 11.5px; color: var(--th-ink2, #999); cursor: pointer; }
+  .st-tl button.tl-lane:hover, .st-tl button.tl-lane:focus-visible { color: var(--th-ink, #fff); }
   .st-pick { display: flex; align-items: center; gap: 10px; flex: 0 0 100%; margin: 2px 0 8px; }
   .st-pick > span { flex: 0 0 auto; min-width: 72px; font-size: 12px; color: var(--th-ink2, #999); }
   .st-pick select { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; font: inherit; font-size: 12.5px;

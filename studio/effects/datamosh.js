@@ -4,7 +4,7 @@
    It remembers frames, so a jump of the clock starts it clean; a render from the start matches playing from the start. Best with motion. */
 import { program, target, draw } from '../core/gl.js';
 import { HEAD, pct, offOr, sl, seg, times } from './common.js';
-import { hash, gate, gateRows } from './when.js';
+import { hash, gate } from './when.js';
 
 const FS_LUM = '#version 300 es\nprecision highp float;\nuniform sampler2D uSrc; uniform vec2 uSrcRes; uniform float uB; out vec4 o;\n' +
   'void main(){ vec2 base=floor(gl_FragCoord.xy)*uB; float s=0.;\n' +
@@ -34,9 +34,8 @@ const FS_MOSH = '#version 300 es\nprecision highp float;\nuniform sampler2D uCur
 const FS_MIX = HEAD + 'uniform sampler2D uB; uniform float uK;\nvoid main(){ vec2 p=gl_FragCoord.xy/uRes; o=mix(texture(uTex,p),texture(uB,p),uK); }';
 
 export default {
-  kind: 'datamosh', name: 'Datamosh', group: 'Glitch',
+  kind: 'datamosh', name: 'Datamosh', group: 'Glitch', timed: true, play: { m: 'hits', src: ['beat'], every: 8, stay: 1.6, out: 0.7 },
   rows: [
-    ...gateRows({ when: 'beat', every: '8', gin: 0, ghold: 1.6, gout: 0.7 }),
     sl('amt', 'Amount', 0, 1, 0.01, 1, pct),
     sl('gain', 'Push', 0, 4, 0.01, 1.5, times, 'How hard the stale picture is dragged by the motion. Above 1 it overshoots and smears.'),
     sl('bleed', 'Bleed', 0, 1, 0.01, 0.12, offOr(pct), 'How much of the real new picture leaks in each frame. Low: the old picture lingers.'),
@@ -55,10 +54,10 @@ export default {
         if (k !== key || !T) { drop(); key = k; const big = () => target(gl, w, h, { float: true }), sm = () => near(target(gl, bw, bh, { float: true })); T = { prev: big(), a: near(big()), b: near(big()), lc: sm(), lp: sm(), fl: sm() }; seen = false; was = null; }
         if (f.jumped) { seen = false; was = null; }
         if (!seen) { host.engine.blit(src, T.prev); seen = true; }
-        const g = when(f, v), on = g.e > 0 && v.amt > 0;
+        const g = when(f, v), on = g.e > 0 && v.amt > 0, run = g.run || g.n;
         if (!on) { was = null; host.engine.blit(src, dst); }
         else {
-          const first = was !== g.n; if (first) { host.engine.blit(T.prev, T.a); was = g.n; }                 // the keyframe is dropped: the last clean frame lives on
+          const first = was !== run; if (first) { host.engine.blit(T.prev, T.a); was = run; }                 // the keyframe is dropped: the last clean frame lives on
           if (step) {
             draw(gl, P.lum, T.lc, { uSrc: { tex: src.tex }, uSrcRes: [w, h], uB: B }); draw(gl, P.lum, T.lp, { uSrc: { tex: T.prev.tex }, uSrcRes: [w, h], uB: B });
             draw(gl, P.flow, T.fl, { uCurL: { tex: T.lc.tex }, uPrevL: { tex: T.lp.tex } });

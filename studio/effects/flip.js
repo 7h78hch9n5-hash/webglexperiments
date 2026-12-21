@@ -2,7 +2,7 @@
    the same names (kit/glitch.js FS_LAY). See-through parts stay see-through. */
 import { program, draw, hexRGB } from '../core/gl.js';
 import { HEAD, pct, offOr, sl, ch, seg } from './common.js';
-import { gate, gateRows, hash } from './when.js';
+import { gate, hash } from './when.js';
 
 const FS = HEAD + 'uniform vec4 uA, uB, uC, uD, uE;\n' +
   'float hh(vec2 p){ vec3 p3=fract(vec3(p.x,p.y,p.x)*0.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\n' +
@@ -24,7 +24,7 @@ const FS = HEAD + 'uniform vec4 uA, uB, uC, uD, uE;\n' +
 const LOOKS = ['crush', 'neg', 'blue', 'black', 'white'];
 
 export const flip = {
-  kind: 'flip', name: 'Colour flip', group: 'Colour',
+  kind: 'flip', name: 'Colour flip', group: 'Colour', timed: true,
   rows: [
     ch('look', 'Turns to', 'neg', [['crush', 'Crushed dark'], ['neg', 'Negative'], ['blue', 'Blue'], ['black', 'Black'], ['white', 'White'], ['mix', 'A new one each time']], 'Flashing between light and dark can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy: keep White and Negative to a few a second.'),
     sl('amt', 'Amount', 0, 1, 0.01, 1, pct, 'How much of the picture flips.'),
@@ -33,7 +33,7 @@ export const flip = {
     sl('crush', 'Crush depth', 0, 1, 0.01, 0.4, pct, '', (v) => v.look === 'crush' || v.look === 'mix'),
     sl('neg', 'Negative strength', 0, 1, 0.01, 0.3, pct, '', (v) => v.look === 'neg' || v.look === 'mix'),
     { type: 'color', colors: [{ k: 'deep', label: 'Deep', value: '#03050e' }, { k: 'blue', label: 'Blue', value: '#1d35f2' }, { k: 'ice', label: 'Ice', value: '#cfe2ff' }] },
-  ].concat(gateRows({ gin: 0, ghold: 0.12, gout: 0, every: '1' })),
+  ],
   create(host) {
     const gl = host.gl, prog = program(gl, FS, 'flip'), when = gate();
     return {
@@ -51,7 +51,7 @@ export const flip = {
 };
 
 export const rainbow = {
-  kind: 'rainbow', name: 'Rainbow', group: 'Colour',
+  kind: 'rainbow', name: 'Rainbow', group: 'Colour', timed: true,
   rows: [
     sl('amt', 'Strength', 0, 1, 0.01, 0.8, pct),
     sl('bands', 'Bands', 0.5, 12, 0.1, 3, (v) => v.toFixed(1), 'How many times the spectrum runs from dark to bright.'),
@@ -59,7 +59,7 @@ export const rainbow = {
     sl('dither', 'Dither', 0, 1, 0.01, 0.5, offOr(pct), 'Breaks the bands up into specks.'),
     sl('shift', 'Shift', 0, 1, 0.001, 0, pct, 'Turns the whole spectrum round. For an LFO or the sound.'),
     sl('speed', 'Drift', -5, 5, 0.05, 1, (v) => v.toFixed(2), 'The colours run by themselves.'),
-  ].concat(gateRows({ gin: 0, ghold: 0.2, gout: 0.2, every: '1' })),
+  ],
   create(host) {
     const gl = host.gl, prog = program(gl, FS, 'rainbow'), when = gate();
     return {

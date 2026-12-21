@@ -11,6 +11,7 @@ const FS = HEAD + 'uniform vec4 uK;\n' + SPECTRUM +
 
 export default {
   kind: 'prism', name: 'Prism', group: 'Light',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     { k: 'amt', label: 'Spread', min: 0, max: 300, step: 0.5, value: 24, format: px, tip: 'How far red and violet land apart, in pixels at 1080 high.' },
     { k: 'way', type: 'chips', seg: true, label: 'Splits', value: 'line', options: [['line', 'Along a line'], ['out', 'Out from the middle']] },

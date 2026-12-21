@@ -3,6 +3,7 @@
 import { LFO_SHAPES } from './core/mod.js';
 import { noteName } from './core/midi.js';
 import { defaultsOf } from './core/engine.js';
+import { upgradeFx } from './core/play.js';
 
 const RATES = [[0.25, '1/16'], [0.5, '1/8'], [1, '1 beat'], [2, '2 beats'], [4, '1 bar'], [8, '2 bars'], [16, '4 bars'], [32, '8 bars']];
 const LENS = [[0.125, '1/32'], [0.25, '1/16'], [0.5, '1/8'], [1, '1 beat'], [2, '2 beats'], [4, '1 bar'], [8, '2 bars']];
@@ -21,6 +22,7 @@ const TRANSFORM_ROWS = [
 ];
 
 export function ioDefaults(comp) {
+  [comp.master].concat(comp.layers).forEach((o) => o.fx.forEach(upgradeFx));
   comp.routes = comp.routes || [];
   comp.reacts = comp.reacts || [];
   comp.knobs = comp.knobs || {};
@@ -470,6 +472,8 @@ function change(ctx, k, v) {
   return true;
 }
 
+/* the next note that is played (an effect's Plays: Hits, Note) */
+export const learnNote = (ctx, fn) => learn(ctx, (ev) => { if (ev.type !== 'note') return false; fn(ev); return true; });
 function learn(ctx, fn) {
   const M = ctx.midi;
   if (!M.access) { ctx.say('Connect MIDI first: left panel › Signals › MIDI.'); return; }

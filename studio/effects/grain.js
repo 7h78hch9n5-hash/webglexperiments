@@ -13,6 +13,7 @@ const FS = HEAD + 'uniform vec4 uK;\nuniform float uT;\n' +
 
 export default {
   kind: 'grain', name: 'Grain', group: 'Texture',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     { k: 'amt', label: 'Amount', min: 0, max: 1, step: 0.01, value: 0.35, format: offOr(pct) },
     { k: 'size', label: 'Grain size', min: 1, max: 8, step: 0.1, value: 1.5, format: px, tip: 'Over 1 px the grains are soft.' },

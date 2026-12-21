@@ -13,10 +13,13 @@
    Time is in beats (the composition's tempo), so keys and markers stay on the music when the tempo changes. */
 import { valueAt, keysOf, setKey, removeKey, clearKeys, keyedOf, tidy, EASES, EASE_NAME, bzOf, easeAt, loopOf, setLoop, loopBeat } from './core/keys.js';
 import { hasLooks, lookAt, waySpan, addLook, setLook, removeLook } from './core/looks.js';
+import { patOf, placeAt, stepAt, setStep, setBars, addPat, removePat, placePat, joinPlaces, LEVELS } from './core/play.js';
+import { painter } from './steps.js';
 import { KINDS, KIND_NAME, DIRS, spanOf as trSpan, intoOf, outgoingFor } from './core/trans.js';
 
 const PAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
-const RH = { layer: 30, lane: 24, sound: 36, master: 30, looks: 26 };
+const RH = { layer: 30, lane: 24, sound: 36, master: 30, looks: 26, steps: 36 };
+const STRIP = 13;                    // a pattern row's upper part: which pattern plays
 const RULER = 34;
 const SNAPS = [[0, 'Off'], [0.25, '1/16'], [0.5, '1/8'], [1, 'Beat'], [4, 'Bar']];
 const ICON = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -103,22 +106,27 @@ export function createTimeline(T) {
     const c = C(), out = [];
     if (T.sound.buffer) out.push({ type: 'sound', h: RH.sound });
     const mk = (c.master.fx || []).flatMap((f) => { const o = (c.keys || {})[f.id]; return o ? Object.keys(o).map((k) => ({ id: f.id, k, list: o[k] })) : []; });
+    const pats = (o, L) => (o.fx || []).forEach((f) => { if (f.play && f.play.m === 'steps') out.push({ type: 'steps', h: RH.steps, L, owner: o, fx: f }); });
+    if (!mk.length && (c.master.fx || []).some((f) => f.play && f.play.m === 'steps')) out.push({ type: 'master', h: RH.master, keyed: [] });
     if (mk.length) { out.push({ type: 'master', h: RH.master, keyed: mk }); if (ui.exp.comp) mk.forEach((x) => out.push(Object.assign({ type: 'lane', h: RH.lane, L: null }, x))); }
+    pats(c.master, null);
     for (let i = c.layers.length - 1; i >= 0; i--) {
       const L = c.layers[i], keyed = keyedOf(c, L);
       out.push({ type: 'layer', h: RH.layer, L, keyed });
       if (hasLooks(L)) out.push({ type: 'looks', h: RH.looks, L });
+      pats(L, L);
       if (ui.exp[L.id] && keyed.length) keyed.forEach((x) => out.push(Object.assign({ type: 'lane', h: RH.lane, L }, x)));
     }
     let y = 0; out.forEach((r) => { r.y = y; y += r.h; });
     rows = out;
     return y;
   }
+  const stepped = (o) => (o.fx || []).filter((f) => f.play && f.play.m === 'steps').map((f) => T.fxName(o, f)).join(',');
   function signature() {
     const c = C();
     return [T.sound.buffer ? T.sound.name : '', c.sel, ui.open, JSON.stringify(ui.exp), JSON.stringify(c.kloop || {})].concat(
-      c.layers.map((L) => L.id + ':' + L.name + ':' + L.on + ':' + hasLooks(L) + ':' + keyedOf(c, L).map((x) => x.id + x.k).join(',')),
-      (c.master.fx || []).map((f) => f.id + Object.keys((c.keys || {})[f.id] || {}).join(','))).join('|');
+      c.layers.map((L) => L.id + ':' + L.name + ':' + L.on + ':' + hasLooks(L) + ':' + stepped(L) + ':' + keyedOf(c, L).map((x) => x.id + x.k).join(',')),
+      stepped(c.master), (c.master.fx || []).map((f) => f.id + Object.keys((c.keys || {})[f.id] || {}).join(','))).join('|');
   }
   function drawNames() {
     const total = build();
@@ -152,6 +160,10 @@ export function createTimeline(T) {
       } else if (r.type === 'looks') {
         d.innerHTML = '<span class="tl-nm tl-lane">Looks</span>' + `<button type="button" class="tl-mini" title="Add a look where the playhead is">${I.plus}</button>`;
         d.querySelector('.tl-mini').onclick = (e) => { const q = e.currentTarget.getBoundingClientRect(); lookMenu(r.L, q.left, q.top, snap(T.clock.beats)); };
+      } else if (r.type === 'steps') {
+        d.innerHTML = '<button type="button" class="tl-nm tl-lane"></button>' + `<button type="button" class="tl-mini" title="Which pattern plays from the playhead's bar">${I.plus}</button>`;
+        const nm = d.querySelector('.tl-nm'); nm.textContent = T.fxName(r.owner, r.fx); nm.title = 'Its pattern and settings'; nm.onclick = () => T.showFx(r.owner, r.fx);
+        d.querySelector('.tl-mini').onclick = (e) => { const q = e.currentTarget.getBoundingClientRect(); patMenu(r.fx, q.left, q.top, barOf(T.clock.beats)); };
       } else {
         const lp = loopOf(C(), r.id, r.k), lm = lp ? lp.m : 'off';
         d.innerHTML = '<span class="tl-nm tl-lane"></span><span class="tl-val"></span>' +
@@ -371,6 +383,7 @@ export function createTimeline(T) {
   rowsC.addEventListener('pointermove', (e) => {
     if (e.buttons) return;
     const p = local(e, rowsC), r = rowAt(p.y);
+    if (r && r.type === 'steps') { rowsC.style.cursor = p.y - r.y < STRIP ? (placeEdge(r.fx.play, p.x) ? 'ew-resize' : 'pointer') : view.ppb / 4 >= 3 ? 'cell' : 'pointer'; return; }
     if (r && r.type === 'looks') { const h = lookHit(r, p.x); rowsC.style.cursor = h && h.part === 'edge' ? 'ew-resize' : h && h.part === 'way' ? 'pointer' : h && h.i > 0 ? 'grab' : 'pointer'; return; }
     const th = r && !keyAt(r, p.x) && transAt(r, p.x);
     const part = r && !keyAt(r, p.x) && !th && clipPart(r, p.x);
@@ -379,6 +392,7 @@ export function createTimeline(T) {
   rowsC.addEventListener('pointerdown', (e) => {
     if (e.button === 2) return;
     const p = local(e, rowsC), r = rowAt(p.y); if (!r) return;
+    if (r.type === 'steps') { rowsC.focus({ preventScroll: true }); stepsDown(r, e, p); return; }
     rowsC.focus({ preventScroll: true });
     if (r.L && r.L.id !== C().sel && r.type === 'layer') T.select(r.L.id);
     const hit = keyAt(r, p.x);
@@ -423,7 +437,7 @@ export function createTimeline(T) {
     const part = clipPart(r, p.x);
     if (part) {
       const L = r.L, [a0, b0] = spanOf(L), keys = part === 'body' ? keyedOf(C(), L).flatMap((x) => x.list.map((key) => ({ key, b: key.b }))) : [];
-      const mk = markers().map((m) => ({ m, b: m.b })), lk = part === 'body' ? (L.looks || []).map((x) => ({ x, b: x.b })) : [];
+      const mk = markers().map((m) => ({ m, b: m.b })), lk = (part === 'body' ? L.looks || [] : []).concat(part === 'body' ? L.fx.flatMap((f) => (f.play && f.play.place ? f.play.place.slice(1) : [])) : []).map((x) => ({ x, b: x.b }));
       let moved = false;
       const mv = (ev) => {
         const q = local(ev, rowsC); if (!moved && Math.abs(q.x - x0) < 3) return; moved = true;
@@ -448,6 +462,7 @@ export function createTimeline(T) {
   });
   rowsC.addEventListener('dblclick', (e) => {
     const p = local(e, rowsC), r = rowAt(p.y);
+    if (r && r.type === 'steps') return;
     if (r && r.type === 'looks') { const h = lookHit(r, p.x); if (h) renameLook(r.L, r.L.looks[h.i], e.clientX, e.clientY); return; }
     if (!r || r.type !== 'lane' || keyAt(r, p.x)) return;
     const b = snap(bOf(p.x), e), v = valueAt(r.list, b);
@@ -456,6 +471,7 @@ export function createTimeline(T) {
   rowsC.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const p = local(e, rowsC), r = rowAt(p.y); if (!r) return;
+    if (r.type === 'steps') { patMenu(r.fx, e.clientX, e.clientY, barOf(bOf(p.x))); return; }
     const hit = keyAt(r, p.x);
     if (hit) {
       if (!hit.every((h) => sel.has(h.key))) { sel.clear(); hit.forEach((h) => sel.add(h.key)); }
@@ -813,6 +829,64 @@ export function createTimeline(T) {
     g.globalAlpha = 1;
   }
 
+  /* ---------------------------------------------------------------- patterns: when an effect plays (core/play.js) */
+  const barOf = (b) => Math.max(0, Math.floor(b / 4 + 1e-6) * 4);
+  const placeEdge = (p, x) => { for (let i = 1; i < p.place.length; i++) if (Math.abs(x - xOf(p.place[i].b)) < 5) return i; return 0; };
+  const patsDone = (fx) => { changed(); T.stepsChanged(fx); };
+  /* which pattern goes round from beat b on, and what can be done with it */
+  function patMenu(fx, x, y, b) {
+    const p = fx.play, i = placeAt(p, b), cur = p.place[i], pat = patOf(p, cur.p), go = (id) => { placePat(p, b, id); patsDone(fx); };
+    popMenu(x, y, [['From bar ' + (Math.floor(b / 4) + 1) + ' on']]
+      .concat(p.pats.map((q) => ['Pattern ' + q.id, () => go(q.id), q.id === cur.p]))
+      .concat([['Nothing', () => go(null), cur.p == null], ['A new pattern' + (pat ? ', from ' + pat.id : ''), () => go(addPat(p, pat).id)]])
+      .concat(pat ? [null, ['Pattern ' + pat.id + ' is']] : [], pat ? [[1, '1 bar'], [2, '2 bars'], [4, '4 bars']].map(([n, l]) => [l + ' long', () => { setBars(pat, n); patsDone(fx); }, pat.bars === n]) : [])
+      .concat(pat ? [['Clear its steps', () => { pat.s = '0'.repeat(pat.bars * 16); patsDone(fx); }]] : [])
+      .concat(pat && p.pats.length > 1 ? [['Delete pattern ' + pat.id, () => { removePat(p, pat.id); patsDone(fx); }]] : [])
+      .concat(i ? [null, ['Remove this change', () => { p.place.splice(i, 1); joinPlaces(p); patsDone(fx); }]] : []));
+  }
+  /* the strip: click for the menu, drag where a pattern starts. The steps: click and draw (steps.js painter); too small to hit, the
+     effect opens in the inspector instead */
+  function stepsDown(r, e, p) {
+    const fx = r.fx, q = fx.play, cx = e.clientX, cy = e.clientY;
+    if (p.y - r.y >= STRIP) { if (view.ppb / 4 < 3) T.showFx(r.owner, fx); return; }
+    const i = placeEdge(q, p.x), pl = q.place[i], b0 = pl.b, x0 = p.x, lo = i ? q.place[i - 1].b : 0; let moved = false;
+    rowsC.setPointerCapture(e.pointerId);
+    const mv = (ev) => {
+      const w = local(ev, rowsC); if (!i || (!moved && Math.abs(w.x - x0) < 3)) return; moved = true;
+      const s = ev.shiftKey ? 1 : 4, hi = q.place[i + 1] ? q.place[i + 1].b : 1e9; pl.b = Math.max(lo + s, Math.min(hi - s, Math.round((b0 + (w.x - x0) / view.ppb) / s) * s));
+    };
+    const up = (ev) => { mv(ev); rowsC.removeEventListener('pointermove', mv); rowsC.removeEventListener('pointerup', up); if (moved) { joinPlaces(q); patsDone(fx); } else patMenu(fx, cx, cy, barOf(bOf(p.x))); };
+    rowsC.addEventListener('pointermove', mv); rowsC.addEventListener('pointerup', up);
+  }
+  let paintFx = null;                                      // the effect whose steps are being drawn
+  const stepUnder = (e) => { const p = local(e, rowsC); return Math.floor(bOf(p.x) * 4 + 1e-4); };
+  painter(rowsC, (e) => {
+    if (!e.type || e.type === 'pointerdown') {
+      const p = local(e, rowsC), r = rowAt(p.y); paintFx = r && r.type === 'steps' && p.y - r.y >= STRIP && view.ppb / 4 >= 3 && e.button !== 2 ? r.fx : null;
+      if (!paintFx) return -1;
+    }
+    const k = stepUnder(e); return paintFx && k >= 0 && stepAt(paintFx.play, k).pat ? k : -1;
+  }, (k) => stepAt(paintFx.play, k).lv, (k, lv) => { const s = stepAt(paintFx.play, k); if (s.pat) setStep(s.pat, s.i, lv); }, () => { const f = paintFx; paintFx = null; if (f) patsDone(f); });
+  function drawSteps(g, r, y, h) {
+    const p = r.fx.play, F = col('--ctl-font', 'system-ui'), lv = T.engine.live.get(r.fx.id), on = (lv && lv.__on != null ? lv.__on : r.fx.on) && (!r.L || r.L.on), tint = r.L ? tintOf(r.L) : '#a3d2e3', end = len();
+    const [a, b] = r.L ? spanOf(r.L) : [0, end], step = view.ppb / 4, k1 = Math.floor(T.clock.beats * 4 + 1e-4), top = y + STRIP + 2, H = h - STRIP - 5;
+    p.place.forEach((q, i) => {
+      const x1 = xOf(q.b), x2 = xOf(p.place[i + 1] ? p.place[i + 1].b : end); if (x2 < 0 || x1 > W) return;
+      const pat = patOf(p, q.p);
+      g.globalAlpha = on ? (pat ? 0.22 : 0.07) : 0.07; g.fillStyle = tint; rr(g, x1 + 1, y + 2, Math.max(1, x2 - x1 - 2), STRIP - 3, 3); g.fill();
+      g.globalAlpha = on ? 0.9 : 0.4; g.font = '10px ' + F; g.textBaseline = 'middle'; g.fillStyle = INK;
+      // its letter where it starts, and a tick each time it comes round
+      if (pat) { g.fillText(pat.id, Math.max(x1, 0) + 6, y + STRIP / 2 + 0.5); const n = pat.bars * 4 * view.ppb; if (n > 14) { g.fillStyle = INK2; for (let x = x1 + n; x < x2 - 2 && x < W; x += n) if (x > 0) g.fillRect(Math.round(x), y + 4, 1, STRIP - 7); } }
+    });
+    const k0 = Math.max(0, Math.floor(bOf(0) * 4)), kn = Math.min(end * 4, Math.ceil(bOf(W) * 4));
+    for (let k = k0; k < kn; k++) {
+      const s = stepAt(p, k), x = xOf(k / 4), w = Math.max(1, step - (step > 5 ? 2 : step > 3 ? 1 : 0)), into = k / 4 >= a && k / 4 < b;
+      if (s.lv) { const hh = Math.max(3, H * [0, 0.38, 0.68, 1][s.lv]); g.globalAlpha = (on ? (k === k1 ? 1 : 0.35 + 0.45 * LEVELS[s.lv]) : 0.22) * (into ? 1 : 0.35); g.fillStyle = k === k1 && on ? INK : tint; g.fillRect(x + (step > 5 ? 1 : 0), top + H - hh, w, hh); }
+      else if (step > 5 && s.pat) { g.globalAlpha = into ? 0.10 : 0.05; g.fillStyle = INK; g.fillRect(x + 1, top + H - 2, w, 2); }
+    }
+    g.globalAlpha = 1;
+  }
+
   // Escape closes whichever pop-up is open, wherever the focus is; so does picking another layer
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (trPop || ease || menu)) { e.preventDefault(); e.stopImmediatePropagation(); closeTr(); closeEase(); closeMenu(); } }, true);   // (first: the panel would close on it)
   api.closePops = () => { closeTr(); closeEase(); closeMenu(); };
@@ -939,6 +1013,7 @@ export function createTimeline(T) {
         }
       }
       if (r.type === 'looks') { drawLooks(g, r, y, h); continue; }
+      if (r.type === 'steps') { drawSteps(g, r, y, h); continue; }
       if (r.type === 'lane') {
         // the control's value along time, as a line between its range
         const sp = T.specOf(r.id, r.k), list = r.list, lp = loopOf(c, r.id, r.k);

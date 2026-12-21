@@ -756,6 +756,16 @@ The README explains the project for humans; this file is the working context.
   the design system). A preset in the inspector no longer resets the layer's place or its effects. Escape closes a timeline pop-up before the panel sees it.
   Tested in the sandbox: every way on Plasma and Text, jumping twice gives identical frames and playing into a moment equals jumping there (except in and after a morph of a
   speed, as with keyed speeds); menus, dragging, renaming, undo, duplicate, split, saved looks with effects, a 2 s MP4, 390 wide. Not on the Mac's GPU, not Safari.
+  Part 2, effect steps (core/play.js, steps.js): every effect Plays Off / Always / Steps / Hits, the first rows of its tab (keys p_<fx id>_<field>). Saved as
+  fx.play { m, pats [{id A.., bars 1|2|4, s: a digit 0..3 a sixteenth}], place [{b, p}] (which pattern from which beat; p null = nothing), slen, src (kick snare hat loud
+  note beat), every, note, ch, stay, lv, vel, in, out, burst, chance }, outside the looks. mod.apply puts __play in each effect's live values (null = always): { e 0..1, n (a
+  new number per step or hit = a new cut), run (the same for steps that follow on), age, dur, burst, turn, prev }. engine.runFx: a kind with `timed: true` is handed it as f.play
+  (when.js gate / cutter); any other is skipped at e 0 (back after a gap = f.jumped) and below full uses the kind's `level(v, x)` (values scaled) or is mixed in; `feeds: true`
+  (Echo, Tracker) runs on unseen between steps. A new effect should have timed, level or neither; `play` = the way it starts (Datamosh: every 2 bars). It replaced the effects'
+  own Comes / In / Stays / Out rows (upgradeFx moves old values over). Timeline: a row per effect on Steps under its layer: the strip says which pattern plays from where (click:
+  menu, drag: moves the change), the steps are painted (steps.js painter: click = full, then middle, low, off; draw; Alt rubs out); zoomed out too far a click opens the effect.
+  Tested in the sandbox: levels, silence between steps and identical repeats for all 25 effects, hits, notes, undo, copies, a 2 s MP4, 390 wide. In headless screenshots 1440 wide the
+  canvas's top 250 rows come out black: the screenshot, not the picture.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.

@@ -13,7 +13,7 @@ const FS = HEAD + 'uniform sampler2D uPrev;\nuniform vec4 uK, uM;\n' +
   '  else o=s+b*(1.-s.a); }';
 
 export default {
-  kind: 'echo', name: 'Echo', group: 'Time',
+  kind: 'echo', name: 'Echo', feeds: true, group: 'Time',
   rows: [
     { k: 'keep', label: 'Lingers', min: 0, max: 0.995, step: 0.005, value: 0.85, format: pct, tip: 'How much of the last frame stays each frame. High: long trails.' },
     { k: 'how', type: 'chips', seg: true, label: 'Laid', value: 'under', options: [['under', 'Under'], ['bright', 'Brightest'], ['add', 'Added']] },

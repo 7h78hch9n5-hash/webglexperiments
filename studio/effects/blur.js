@@ -11,6 +11,7 @@ const FS = HEAD + 'uniform vec4 uK;\nuniform vec2 uD;\n' + HASH +
 
 export default {
   kind: 'blur', name: 'Blur', group: 'Distort',
+  level: (v, x) => ({ amt: v.amt * x, zoom: v.zoom * x }),
   rows: [
     { k: 'mode', type: 'chips', seg: true, label: 'Blur', value: 'soft', options: [['soft', 'Soft'], ['zoom', 'Zoom'], ['motion', 'Motion']] },
     { k: 'amt', label: 'Amount', min: 0, max: 200, step: 0.5, value: 12, format: px, when: (v) => v.mode !== 'zoom', tip: 'How far it spreads, in pixels at 1080 high.' },

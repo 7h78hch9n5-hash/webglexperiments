@@ -33,6 +33,7 @@ void main(){ vec2 uv=gl_FragCoord.xy/uRes, px=1./uRes, s=px*max(uA.w,1.); float 
 
 export default {
   kind: 'displace', name: 'Displace',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     { k: 'mode', type: 'chips', label: 'How', value: 'bright', options: [['bright', 'Brightness'], ['melt', 'Melt'], ['smoke', 'Smoke'], ['glass', 'Glass']] },
     { k: 'amt', label: 'Amount', min: 0, max: 200, step: 0.5, value: 24, format: (v) => v.toFixed(1) + ' px' },

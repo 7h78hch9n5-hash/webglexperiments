@@ -35,6 +35,7 @@ function twoPass(host, fs, name, uniforms) {
 
 export const smear = {
   kind: 'smear', name: 'Smear', group: 'Light',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     { k: 'amt', label: 'Amount', min: 0, max: 3, step: 0.01, value: 1, format: f2 },
     { k: 'len', label: 'Length', min: 0, max: 2000, step: 1, value: 240, format: px, tip: 'How far the bright parts are dragged, in pixels at 1080 high.' },
@@ -55,6 +56,7 @@ export const smear = {
 
 export const rays = {
   kind: 'rays', name: 'Rays', group: 'Light',
+  level: (v, x) => ({ amt: v.amt * x }),
   rows: [
     { k: 'amt', label: 'Amount', min: 0, max: 3, step: 0.01, value: 1, format: f2 },
     { k: 'len', label: 'Length', min: 0, max: 1, step: 0.01, value: 0.5, format: pct, tip: 'A share of the way to the point.' },

@@ -15,6 +15,7 @@ const changes = (v) => v.jump > 0 || v.sw !== 'off';
 
 export default {
   kind: 'gridlines', name: 'Grid lines', group: 'Graphics',
+  level: (v, x) => ({ op: v.op * x }),
   rows: [
     seg('style', 'Drawn as', 'lines', [['lines', 'Lines'], ['dotted', 'Dotted'], ['dots', 'Dots'], ['crosses', 'Crosses']]),
     sl('size', 'Cell size', 8, 400, 1, 80, px0, 'The distance between lines.'),
