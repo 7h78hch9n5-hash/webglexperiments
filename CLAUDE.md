@@ -729,6 +729,19 @@ The README explains the project for humans; this file is the working context.
   inst.change for changed keys, keeps the id counter n.
   Tested in the sandbox (Chromium, software GL): ping-pong and loop values, every transition kind runs, strobe alternates by steps,
   undo / redo of a delete, a 1 bar MP4 with a wipe, desktop and 390 wide. Not on the Mac's GPU, not Safari, the feel not judged.
+  The gallery's effects (2026-12-21, branch claude/project-thread-yo7568, owner: "migrate all the other great FX"): ports of
+  kit/glitch.js and kit/tracker.js as studio effects: flip.js (Colour flip, Rainbow), stipple.js, warp.js (rows / pinch / wave),
+  sort.js (Pixel sort), glitch.js (Glitch cut: the whole cut engine and FS_GLITCH), datamosh.js, grid.js (Grid, Slices),
+  mosaic.js (blocks, drawn outlines, negative panels, network), tracker.js, gridlines.js, and Displace's Smoke mode. Groups Glitch and
+  Graphics are new in FX_GROUPS. effects/when.js is the shared timing: gateRows / gate (Comes: Always, On the beat, Bass, Snare hit,
+  Hi-hat; in, stays, out) and cutRows / cutter (Cuts come on the beat, at a rate, on a hit). Beat timing is worked out from the clock,
+  sound hits are the only thing remembered; randomness is hash / rng from the cut's number. Effect steps should plug in there.
+  common.js has row helpers sl, ch, seg, sub; gl.js takes {f1: Float32Array}. Left out: Grid's rotation, random motion and hit surges, the
+  Tracker's page-own targets, Mosaic's "where" (it belonged to the glitch's frame). Glitch cut has Safe flashing on by default. With memory (playing into a moment
+  differs from jumping to it): Datamosh, Displace's melt and smoke, Tracker.
+  Tested in the sandbox (Chromium, software GL): each draws without errors, jumping to a moment twice gives identical frames, keeps
+  see-through parts, plays on an injected sound hit (Colour flip, Glitch cut, Grid), its panel, a 2 s MP4 with Glitch cut + Mosaic, 390
+  wide. Not on the Mac's GPU, not Safari, not with real music, the feel not judged.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.

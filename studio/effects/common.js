@@ -14,3 +14,11 @@ export const deg = (v) => Math.round(v) + '°';
 export const f2 = (v) => (+v).toFixed(2);
 /* a slow, even sway for "Moves" (on the clock, so it repeats) */
 export const sway = (t, a, b) => Math.sin(t * a + b);
+/* short forms for rows */
+export const sl = (k, label, min, max, step, value, format, tip, when) => { const r = { k, label, min, max, step, value, format }; if (tip) r.tip = tip; if (when) r.when = when; return r; };
+export const ch = (k, label, value, options, tip, when) => { const r = { k, type: 'chips', label, value, options }; if (tip) r.tip = tip; if (when) r.when = when; return r; };
+export const seg = (...a) => Object.assign(ch(...a), { seg: true });
+export const sub = (text) => ({ type: 'sub', text });
+export const secs = (v) => (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s');
+export const times = (v) => (+v).toFixed(2) + '×';
+export const px0 = (v) => Math.round(v) + ' px';

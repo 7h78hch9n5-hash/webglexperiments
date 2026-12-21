@@ -16,7 +16,7 @@ export default {
     { k: 'amt', label: 'Amount', min: 0, max: 600, step: 1, value: 60, format: offOr(px), tip: 'How far the bands slide, in pixels at 1080 high.' },
     { k: 'bands', label: 'Bands', min: 2, max: 120, step: 1, value: 24, format: (v) => String(Math.round(v)) },
     { k: 'share', label: 'Torn', min: 0, max: 1, step: 0.01, value: 0.35, format: pct, tip: 'The share of bands that slide.' },
-    { k: 'rate', label: 'New pattern', min: 0, max: 30, step: 0.5, value: 8, format: (v) => (v ? v.toFixed(1) + ' a second' : 'held') },
+    { k: 'rate', label: 'New pattern', min: 0, max: 30, step: 0.5, value: 8, format: (v) => (v ? v.toFixed(1) + ' /s' : 'held') },
     { k: 'split', label: 'Colour split', min: 0, max: 80, step: 0.5, value: 6, format: offOr(px) },
     { k: 'wrap', type: 'chips', seg: true, label: 'At the edge', value: 'wrap', options: [['wrap', 'Wraps round'], ['stop', 'Stops']] },
   ],

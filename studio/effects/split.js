@@ -16,7 +16,7 @@ export default {
     { k: 'way', type: 'chips', seg: true, label: 'Splits', value: 'line', options: [['line', 'Along a line'], ['out', 'Out from the middle']] },
     { k: 'dir', label: 'Direction', min: -180, max: 180, step: 1, value: 0, format: deg, when: (v) => v.way !== 'out' },
     { k: 'jit', label: 'Jitter', min: 0, max: 1, step: 0.01, value: 0, format: offOr(pct), tip: 'The split jumps to a new size and direction now and then.' },
-    { k: 'rate', label: 'Jumps', min: 0.5, max: 30, step: 0.5, value: 8, format: (v) => v.toFixed(1) + ' a second', when: (v) => v.jit > 0 },
+    { k: 'rate', label: 'Jumps', min: 0.5, max: 30, step: 0.5, value: 8, format: (v) => v.toFixed(1) + ' /s', when: (v) => v.jit > 0 },
   ],
   create(host) {
     const gl = host.gl, prog = program(gl, FS, 'split');

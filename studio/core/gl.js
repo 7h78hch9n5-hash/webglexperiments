@@ -36,7 +36,7 @@ function compile(gl, type, src, name) {
 }
 
 /* A program with a uniform setter that guesses the type from the value:
-   number → float, [x,y] → vec2 … , {i: n} → int, {iv: [x, y]} → ivec2, {v4: Float32Array} → vec4[], {tex, unit?} → sampler, Float32Array(9) → mat3, Float32Array(16) → mat4 */
+   number → float, [x,y] → vec2 … , {i: n} → int, {iv: [x, y]} → ivec2, {v4: Float32Array} → vec4[], {f1: Float32Array} → float[], {tex, unit?} → sampler, Float32Array(9) → mat3, Float32Array(16) → mat4 */
 export function program(gl, fs, name, vs = FULL_VS) {
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs, name));
@@ -55,6 +55,7 @@ export function program(gl, fs, name, vs = FULL_VS) {
       else if (v && v.i !== undefined) gl.uniform1i(l, v.i);
       else if (v && v.iv) gl.uniform2i(l, v.iv[0], v.iv[1]);            // {iv: [x, y]}: ivec2
       else if (v && v.v4) gl.uniform4fv(l, v.v4);           // {v4: Float32Array}: an array of vec4s
+      else if (v && v.f1) gl.uniform1fv(l, v.f1);           // {f1: Float32Array}: an array of floats
       else if (v instanceof Float32Array && v.length === 9) gl.uniformMatrix3fv(l, false, v);
       else if (v instanceof Float32Array && v.length === 16) gl.uniformMatrix4fv(l, false, v);
       else if (v && v.length === 2) gl.uniform2f(l, v[0], v[1]);
