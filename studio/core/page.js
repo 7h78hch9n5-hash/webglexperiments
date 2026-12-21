@@ -37,7 +37,7 @@ const keyOf = (d) => JSON.stringify(d, (k, v) => {
   if (v && typeof v === 'object' && Object.getPrototypeOf(v) !== Object.prototype && !Array.isArray(v)) return '#' + idOf(v);
   return k === 'label' ? undefined : v;
 });
-const KEPT = ['createShaderModule', 'createRenderPipeline', 'createComputePipeline', 'createBindGroupLayout', 'createPipelineLayout', 'createSampler'];
+const KEPT = ['createRenderPipeline', 'createComputePipeline', 'createBindGroupLayout', 'createPipelineLayout', 'createSampler'];
 
 function deviceFor(G, own) {
   const real = G.device;
@@ -49,6 +49,12 @@ function deviceFor(G, own) {
     createQuerySet(d) { const t = real.createQuerySet(d); own.res.add(t); return t; },
   };
   KEPT.forEach((m) => { over[m] = (d) => { const k = m + keyOf(d || {}); let o = map.get(k); if (!o || o.then) map.set(k, o = real[m](d || {})); return o; }; });
+  // (Chrome never answers when a shader is asked about itself twice at once: it is asked once)
+  over.createShaderModule = (d) => {
+    const k = 'module' + d.code; let o = map.get(k);
+    if (!o) { map.set(k, o = real.createShaderModule(d)); const ask = o.getCompilationInfo.bind(o); let p = null; o.getCompilationInfo = () => p || (p = ask()); }
+    return o;
+  };
   ['createRenderPipeline', 'createComputePipeline'].forEach((m) => {
     over[m + 'Async'] = (d) => {
       const k = m + keyOf(d), o = map.get(k); if (o) return Promise.resolve(o);      // (a promise while it is being made)
@@ -217,7 +223,10 @@ precision highp float;
 uniform sampler2D uTex; uniform float uClear; in vec2 vUv; out vec4 o;
 void main() { vec3 c = texture(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb; o = vec4(c, mix(1.0, clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0), uClear)); }`;
 const SPAN = 4;
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/* (a timer in a tab that is not showing sleeps for a second: a render goes on there, so short waits go by messages) */
+const chan = new MessageChannel(), due = [];
+chan.port1.onmessage = () => { const t = performance.now(); for (let i = due.length; i--;) if (due[i][0] <= t) due.splice(i, 1)[0][1](); if (due.length) chan.port2.postMessage(0); };
+const wait = (ms) => new Promise((r) => { if (!document.hidden) { setTimeout(r, ms); return; } due.push([performance.now() + ms, r]); if (due.length === 1) chan.port2.postMessage(0); });
 
 export function pageLayer(cfg) {
   const rate = cfg.rate || 30, warm = cfg.warm == null ? 2 : cfg.warm;
@@ -279,6 +288,7 @@ export function pageLayer(cfg) {
     const begin = (f) => {
       const mark = Math.floor(f.t / SPAN) * SPAN, from = Math.max(mark - warm, mark ? -1e9 : -warm), [width, height, ratio] = screen(f);
       if (next) next.run.dispose();
+      key = String(host.values.g_seed);
       const n = next = { mark, goal: f.t, at: from, run: null };
       n.run = open({ values: pinned(host.values), seed: seedOf(mark / SPAN), now: (from + 1000) * 1000, beats: 0, width, height, ratio,
         onSet: (k, v) => { if (run === n.run) host.set(k, v); }, onRefresh: () => { if (host.refresh) host.refresh(); } });
@@ -294,7 +304,7 @@ export function pageLayer(cfg) {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       shown = true;
     };
-    const again = () => key !== (key = String(host.values.g_seed)) && !!run;
+    const again = () => key !== String(host.values.g_seed);
 
     return {
       tabs: tabsFor(L).concat([{ id: 'g-layer', name: 'Ground', groups: [{ name: 'Ground', rows: [
