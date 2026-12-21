@@ -10,7 +10,7 @@ import { createMod } from './core/mod.js';
 import { createMidi } from './core/midi.js';
 import { createSound } from './core/sound.js';
 import { parseMidi, createFilePlayer } from './core/midifile.js';
-import { signalsTab, motionTabs, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals } from './signals.js';
+import { signalsTab, motionTabs, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline } from './signals.js';
 
 const C = window.Confluence;
 const $ = (id) => document.getElementById(id);
@@ -250,7 +250,25 @@ function setSize(aspect, res) {
 
 const shortcuts = { ' ': { label: 'Play / pause', run: () => { clock.playing = !clock.playing; } } };
 
+/* what the inspector looked like (open groups, where it was scrolled), so a rebuild of the same selection keeps it */
+function grabView() {
+  if (!insp) return null;
+  const el = insp.element, open = {};
+  el.querySelectorAll('.ctl-ghead').forEach((h) => { const n = h.textContent.trim(); open[n] = h.getAttribute('aria-expanded') === 'true'; });
+  const scroll = [];
+  el.querySelectorAll('*').forEach((n) => { if (n.scrollTop > 0) scroll.push([n.className, n.scrollTop]); });
+  return { open, scroll };
+}
+function putView(v) {
+  if (!v || !insp) return;
+  const el = insp.element;
+  el.querySelectorAll('.ctl-ghead').forEach((h) => { const n = h.textContent.trim(); if (n in v.open && (h.getAttribute('aria-expanded') === 'true') !== v.open[n]) h.click(); });
+  v.scroll.forEach(([cls, top]) => { const n = [...el.querySelectorAll('*')].find((x) => x.className === cls); if (n) n.scrollTop = top; });
+}
+
 function buildInspector() {
+  const view = insp && inspFor === comp.sel ? grabView() : null;
+  if (!view) ctx.open = null;                        // a new selection starts with every control closed
   if (insp) { insp.destroy(); insp = null; }
   const sel = comp.sel, L = sel === 'comp' ? null : findLayer(comp, sel);
   let tabs, values = {}, title, presets = null, keep = [], onChange, onPreset = null;
@@ -321,16 +339,20 @@ function buildInspector() {
     if (inst && inst.preset) onPreset = () => inst.preset();
   }
   inspFor = L ? L.id : 'comp';
+  tabs = inlineTabs(ctx, L, tabs, values);
+  const want = lastTab[inspFor];                       // read before the new panel opens its first tab (which reports itself)
   insp = C.createPanel({
     title, storageKey: null, start: 'open', lfo: false, scenes: false, foot: false, presets: presets || false, keep, shortcuts,
     tabs, onChange: (k, v) => onChange(k, v), onPreset: onPreset || undefined,
     onTab: (id) => { lastTab[inspFor] = id; },
   });
   insp.load(values);
-  const want = lastTab[inspFor];
   if (want) insp.showTab(want); else if (L) insp.showTab((tabs[1] || tabs[0]).id);   // a layer opens on its own controls
   insp.status(L ? (LAYERS[L.kind] ? LAYERS[L.kind].name : L.kind) : comp.w + ' × ' + comp.h);
   markModded(ctx);
+  attachMenu(ctx);
+  putView(view);
+  requestAnimationFrame(() => { putView(view); markInline(ctx); });
 }
 function fxSet(k, v) {
   const m = /^(f\d+)\.(.+)$/.exec(k); if (!m) return false;
@@ -380,6 +402,7 @@ function frame(now) {
   engine.render(comp, clock);
   engine.show([R.x * dpr, R.y * dpr, R.w * dpr, R.h * dpr].map(Math.round), [0.043, 0.043, 0.047]);
   document.documentElement.style.setProperty('--cx', R.cx + 'px');
+  document.documentElement.style.setProperty('--ptop', Math.max(8, R.y - 40) + 'px');
   fpsN++;
   if (now - fpsT > 500) { fpsText = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · ' + engine.ms.toFixed(1) + ' ms'; fpsN = 0; fpsT = now; LP.status(fpsText); }
   if (insp) insp.tick(clock.dt);
@@ -388,23 +411,65 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-/* drag the selected layer on the picture to move it (Shift: along one axis) */
+/* The picture takes the pointer in one of two ways (the switch over it, or I):
+   Select: a click picks the layer under it (or the Composition, where nothing is) and a drag moves it (Shift: along one axis).
+   Interact: the pointer belongs to the layers: those that follow the cursor get it (instance.pointer), and the Pointer
+   source of Modulation follows it. */
+const pointer = { x: 0.5, y: 0.5, down: false, inside: false };
+mod.pointer = pointer;
+const modeEl = document.createElement('div');
+modeEl.className = 'st-mode'; modeEl.setAttribute('role', 'radiogroup'); modeEl.setAttribute('aria-label', 'What the pointer does on the picture');
+modeEl.innerHTML = '<button type="button" data-m="select" role="radio" title="Click a layer to select it, drag to move it">Select</button>' +
+  '<button type="button" data-m="interact" role="radio" title="The pointer plays the layers that follow it (I)">Interact</button>';
+document.body.appendChild(modeEl);
+let interact = false;
+function setInteract(on) {
+  interact = !!on;
+  modeEl.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.m === 'interact') === interact)));
+  canvas.style.cursor = interact ? 'crosshair' : '';
+}
+modeEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setInteract(b.dataset.m === 'interact'); });
+addEventListener('keydown', (e) => {
+  if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) && !e.target.isContentEditable) setInteract(!interact);
+});
+setInteract(false);
+
+function picAt(e) { const R = stageRect(); return { R, u: (e.clientX - R.x) / R.w, v: (e.clientY - R.y) / R.h }; }
+function tellLayers(type, e, p) {
+  for (const L of comp.layers) { const i = engine.layerInst(L.id); if (i && i.pointer && L.on) try { i.pointer({ type, x: p.u, y: p.v, buttons: e.buttons, shift: e.shiftKey }); } catch (err) { console.error(err); } }
+}
 let drag = null;
 canvas.addEventListener('pointerdown', (e) => {
-  const L = findLayer(comp, comp.sel); if (!L || e.button) return;
-  const R = stageRect();
-  drag = { id: e.pointerId, L, x0: e.clientX, y0: e.clientY, vx: L.values._x, vy: L.values._y, R };
+  if (e.button) return;
+  const p = picAt(e);
+  if (interact) {
+    Object.assign(pointer, { x: p.u, y: p.v, down: true, inside: true });
+    canvas.setPointerCapture(e.pointerId); tellLayers('down', e, p); return;
+  }
+  const inside = p.u >= 0 && p.v >= 0 && p.u <= 1 && p.v <= 1;
+  const hit = inside ? engine.pick(comp, p.u, p.v) : null;
+  if (!hit) { if (comp.sel !== 'comp') select('comp'); return; }
+  if (hit !== comp.sel) select(hit);
+  const L = findLayer(comp, hit); if (!L) return;
+  drag = { id: e.pointerId, L, x0: e.clientX, y0: e.clientY, vx: L.values._x, vy: L.values._y, R: p.R, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
+  const p = picAt(e);
+  if (interact) { Object.assign(pointer, { x: p.u, y: p.v, inside: p.u >= 0 && p.v >= 0 && p.u <= 1 && p.v <= 1 }); tellLayers('move', e, p); return; }
   if (!drag || e.pointerId !== drag.id) return;
   let dx = (e.clientX - drag.x0) / drag.R.w * 100, dy = (e.clientY - drag.y0) / drag.R.h * 100;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 3) return;      // a click is not a move
+  drag.moved = true;
   if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
   const x = Math.round((drag.vx + dx) * 10) / 10, y = Math.round((drag.vy + dy) * 10) / 10;
-  drag.L.values._x = x; drag.L.values._y = y;
+  drag.L.values._x = x; drag.L.values._y = y; engine.poke(drag.L.id, '_x', x); engine.poke(drag.L.id, '_y', y);
   if (insp && inspFor === drag.L.id) { insp.set('_x', x, true); insp.set('_y', y, true); }
 });
-const endDrag = (e) => { if (drag && e.pointerId === drag.id) { drag = null; save(); } };
+const endDrag = (e) => {
+  if (interact) { pointer.down = false; tellLayers('up', e, picAt(e)); return; }
+  if (drag && e.pointerId === drag.id) { if (drag.moved) save(); drag = null; }
+};
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
 
-window.__studio = { get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP };
+window.__studio = { stageRect, setInteract, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP };

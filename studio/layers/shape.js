@@ -56,6 +56,8 @@ export default {
     const gl = host.gl, prog = program(gl, FS, 'shape');
     const is = (...s) => (v) => s.includes(v.shape);
     return {
+      /* the click test for selecting on the picture: inside the shape's box (layer pixels at 1080, round its middle) */
+      hit(x, y) { const v = host.values, pad = (+v.outline || 0) + (+v.soft || 0) + 8; return Math.abs(x) <= v.w / 2 + pad && Math.abs(y) <= v.h / 2 + pad; },
       tabs: [{ id: 'shape', name: 'Shape', groups: [
         { name: 'Shape', open: true, rows: [
           { k: 'shape', type: 'chips', label: 'Shape', value: 'rect', options: SHAPES },

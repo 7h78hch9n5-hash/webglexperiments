@@ -146,6 +146,7 @@ export function createMod({ engine, clock, midi, sound }) {
     if (r.src === 'sound') return sound ? sound.levels[r.band || 'bass'] || 0 : 0;
     if (r.src === 'cc') return midi ? midi.ccValue(r.ch || 0, r.cc || 1) : 0;
     if (r.src === 'react') return M.envOf(r.react);
+    if (r.src === 'pointer') { const p = M.pointer || { x: 0.5, y: 0.5 }; return Math.max(0, Math.min(1, r.axis === 'y' ? 1 - p.y : r.axis === 'down' ? (p.down ? 1 : 0) : p.x)); }
     return 0;
   }
   M.source = source;

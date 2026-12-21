@@ -285,47 +285,20 @@ export function motionTabs(ctx, L) {
   /* ---- Modulation */
   const addRoute = () => {
     if (!owners.length) return;
-    const r = { id: newId(comp, 'r'), on: true, to: owners[0], k: L ? firstControl(ctx, L) : (controlsOf(ctx, owners[0])[0] || {}).k,
-      src: 'lfo', shape: 'sine', sync: 'beats', rate: 4, hz: 0.5, phase: 0, band: 'bass', ch: 0, cc: 1, react: reacts[0] ? reacts[0].id : '',
-      amt: 0.25, centre: 'mid', smooth: 0 };
-    comp.routes.push(r); ctx.save(); ctx.rebuild();
+    newRoute(ctx, owners[0], L ? firstControl(ctx, L) : (controlsOf(ctx, owners[0])[0] || {}).k, 'lfo');
+    ctx.save(); ctx.rebuild();
   };
-  const allReacts = comp.reacts.map((e, i) => [e.id, (i + 1) + ' · ' + reactTitle(ctx, e)]);
-  const routeGroup = (r, n) => {
-    const P = '@' + r.id + '.', is = (s) => () => r.src === s;
-    Object.assign(values, { [P + 'src']: r.src, [P + 'shape']: r.shape, [P + 'sync']: r.sync, [P + 'rate']: r.rate, [P + 'hz']: r.hz, [P + 'phase']: r.phase,
-      [P + 'band']: r.band, [P + 'ch']: r.ch, [P + 'cc']: r.cc, [P + 'react']: r.react, [P + 'amt']: r.amt, [P + 'centre']: r.centre, [P + 'smooth']: r.smooth });
-    return { name: n + ' · ' + labelOf(ctx, r.to, r.k) + (r.on ? '' : ' (off)'), open: true, rows: [
-      pickRow(ctx, owners, 'Moves', r.to + '|' + r.k, (v) => { const [to, k] = v.split('|'); r.to = to; r.k = k; ctx.save(); ctx.rebuild(); }),
-      { k: P + 'src', type: 'chips', seg: true, label: 'Moved by', value: r.src, lfo: false, options: [['lfo', 'LFO'], ['sound', 'Sound'], ['cc', 'MIDI CC'], ['react', 'Reaction']] },
-      { k: P + 'shape', type: 'chips', label: 'Shape', value: r.shape, lfo: false, options: LFO_SHAPES, when: is('lfo') },
-      { k: P + 'sync', type: 'chips', seg: true, label: 'Speed', value: r.sync, lfo: false, options: [['beats', 'With the tempo'], ['free', 'Free']], when: is('lfo') },
-      { k: P + 'rate', type: 'chips', label: 'One cycle', value: r.rate, lfo: false, options: RATES, when: () => r.src === 'lfo' && r.sync !== 'free' },
-      { k: P + 'hz', label: 'Rate', min: 0.01, max: 20, step: 0.01, value: r.hz, lfo: false, format: (v) => v.toFixed(2) + ' Hz', when: () => r.src === 'lfo' && r.sync === 'free' },
-      { k: P + 'phase', label: 'Starts at', min: 0, max: 1, step: 0.01, value: r.phase, lfo: false, format: pct, when: is('lfo') },
-      { k: P + 'band', type: 'chips', seg: true, label: 'Band', value: r.band, lfo: false, options: [['bass', 'Bass'], ['mid', 'Middle'], ['high', 'Highs'], ['all', 'All']], when: is('sound') },
-      { k: P + 'ch', label: 'Channel', min: 0, max: 16, step: 1, value: r.ch, lfo: false, format: chName, when: is('cc') },
-      { k: P + 'cc', label: 'CC number', min: 0, max: 127, step: 1, value: r.cc, lfo: false, format: (v) => String(Math.round(v)), when: is('cc') },
-      { type: 'buttons', when: is('cc'), buttons: [{ label: 'Learn', onClick: () => learn(ctx, (ev) => {
-        if (ev.type !== 'cc') return false; r.ch = ev.ch; r.cc = ev.cc; ctx.save(); ctx.rebuild(); ctx.say('Now CC ' + ev.cc + ' on channel ' + ev.ch); return true; }) }] },
-      { k: P + 'react', type: 'chips', label: 'Reaction', value: r.react, lfo: false, options: allReacts.length ? allReacts : [['', 'No reactions yet']], when: is('react'),
-        tip: 'A reaction\'s fade in and out, as a value: 1 while it shows, falling back to 0.' },
-      { k: P + 'amt', label: 'Amount', min: -1, max: 1, step: 0.005, value: r.amt, lfo: false, format: (v) => (v > 0 ? '+' : '') + Math.round(v * 100) + '%',
-        tip: 'How far it moves the control, as a share of the control\'s whole range. Below 0 it moves the other way.' },
-      { k: P + 'centre', type: 'chips', seg: true, label: 'Moves', value: r.centre, lfo: false, options: [['up', 'Up from the value'], ['mid', 'Around the value']] },
-      { k: P + 'smooth', label: 'Smoothing', min: 0, max: 2, step: 0.01, value: r.smooth, lfo: false, format: secs },
-      { type: 'buttons', buttons: [
-        { label: r.on ? 'Switch off' : 'Switch on', onClick: () => { r.on = !r.on; ctx.save(); ctx.rebuild(); } },
-        { label: 'Remove', onClick: () => { comp.routes.splice(comp.routes.indexOf(r), 1); ctx.save(); ctx.rebuild(); } },
-      ] },
-    ] };
-  };
+  const routeGroup = (r, n) => ({ name: n + ' · ' + labelOf(ctx, r.to, r.k) + (r.on ? '' : ' (off)'), open: true, rows: [
+    pickRow(ctx, owners, 'Moves', r.to + '|' + r.k, (v) => { const [to, k] = v.split('|'); r.to = to; r.k = k; ctx.save(); ctx.rebuild(); }),
+  ].concat(routeRows(ctx, r, values, false)) });
+  const elsewhere = (name) => ({ name, rows: [{ type: 'note', text: 'Open under its control right now. Done there brings it back here.' }] });
+  const inl = (r) => ctx.open && ctx.open === r.to + '|' + r.k;
   tabs.push({ id: 'mod', name: 'Modulation', groups: [
     { name: 'Add modulation', flat: true, rows: owners.length ? [
       { type: 'note', text: 'An LFO, the sound, a MIDI knob or a reaction moves a control up and down from where you set it.' },
       { type: 'buttons', buttons: [{ label: '+ Modulation', onClick: addRoute }] },
     ] : [{ type: 'note', text: 'Add an effect to the whole picture first: its controls can then be moved.' }] },
-  ].concat(routes.map((r, i) => routeGroup(r, i + 1))) });
+  ].concat(routes.map((r, i) => (inl(r) ? elsewhere((i + 1) + ' · ' + labelOf(ctx, r.to, r.k)) : routeGroup(r, i + 1)))) });
 
   if (!L) return { tabs, values, change: (k, v) => change(ctx, k, v) };
 
@@ -409,8 +382,67 @@ export function motionTabs(ctx, L) {
       { type: 'note', text: 'A note, a sound hit, a beat or a MIDI control shows this layer, sets its controls, or makes it do something. A new one starts as: a note shows it, its pitch sets where it is across, its velocity how bright.' },
       { type: 'buttons', buttons: [{ label: '+ Reaction', onClick: addReact }] },
     ] },
-  ].concat(reacts.map((e, i) => reactGroup(e, i + 1))) });
+  ].concat(reacts.map((e, i) => ((e.sets || []).some((st) => st && st.k && ctx.open === (st.to || e.layer) + '|' + st.k)
+    ? elsewhere((i + 1) + ' · ' + reactTitle(ctx, e)) : reactGroup(e, i + 1)))) });
   return { tabs, values, change: (k, v) => change(ctx, k, v) };
+}
+
+
+/* a modulation route's own rows (in the Modulation tab, or right under the control it moves: inline) */
+function routeRows(ctx, r, values, inline) {
+  const comp = ctx.comp, P = '@' + r.id + '.', is = (src) => () => r.src === src;
+  const allReacts = comp.reacts.map((e, i) => [e.id, (i + 1) + ' · ' + reactTitle(ctx, e)]);
+  Object.assign(values, { [P + 'src']: r.src, [P + 'shape']: r.shape, [P + 'sync']: r.sync, [P + 'rate']: r.rate, [P + 'hz']: r.hz, [P + 'phase']: r.phase,
+    [P + 'band']: r.band, [P + 'ch']: r.ch, [P + 'cc']: r.cc, [P + 'react']: r.react, [P + 'amt']: r.amt, [P + 'centre']: r.centre, [P + 'smooth']: r.smooth, [P + 'axis']: r.axis || 'x' });
+  const rows = [
+    { k: P + 'src', type: 'chips', seg: true, label: 'Moved by', value: r.src, lfo: false, options: [['lfo', 'LFO'], ['sound', 'Sound'], ['cc', 'MIDI CC'], ['react', 'Reaction'], ['pointer', 'Pointer']] },
+    { k: P + 'axis', type: 'chips', seg: true, label: 'Follows', value: r.axis || 'x', lfo: false, options: [['x', 'Across'], ['y', 'Up'], ['down', 'Pressed']], when: is('pointer'),
+      tip: 'The pointer over the picture in Interact mode (I): how far across, how far up, or whether it is pressed.' },
+    { k: P + 'shape', type: 'chips', label: 'Shape', value: r.shape, lfo: false, options: LFO_SHAPES, when: is('lfo') },
+    { k: P + 'sync', type: 'chips', seg: true, label: 'Speed', value: r.sync, lfo: false, options: [['beats', 'With the tempo'], ['free', 'Free']], when: is('lfo') },
+    { k: P + 'rate', type: 'chips', label: 'One cycle', value: r.rate, lfo: false, options: RATES, when: () => r.src === 'lfo' && r.sync !== 'free' },
+    { k: P + 'hz', label: 'Rate', min: 0.01, max: 20, step: 0.01, value: r.hz, lfo: false, format: (v) => v.toFixed(2) + ' Hz', when: () => r.src === 'lfo' && r.sync === 'free' },
+    { k: P + 'phase', label: 'Starts at', min: 0, max: 1, step: 0.01, value: r.phase, lfo: false, format: pct, when: is('lfo') },
+    { k: P + 'band', type: 'chips', seg: true, label: 'Band', value: r.band, lfo: false, options: [['bass', 'Bass'], ['mid', 'Middle'], ['high', 'Highs'], ['all', 'All']], when: is('sound') },
+    { k: P + 'ch', label: 'Channel', min: 0, max: 16, step: 1, value: r.ch, lfo: false, format: chName, when: is('cc') },
+    { k: P + 'cc', label: 'CC number', min: 0, max: 127, step: 1, value: r.cc, lfo: false, format: (v) => String(Math.round(v)), when: is('cc') },
+    { type: 'buttons', when: is('cc'), buttons: [{ label: 'Learn', onClick: () => learnCC(ctx, r) }] },
+    { k: P + 'react', type: 'chips', label: 'Reaction', value: r.react, lfo: false, options: allReacts.length ? allReacts : [['', 'No reactions yet']], when: is('react'),
+      tip: 'A reaction\'s fade in and out, as a value: 1 while it shows, falling back to 0.' },
+    { k: P + 'amt', label: 'Amount', min: -1, max: 1, step: 0.005, value: r.amt, lfo: false, format: (v) => (v > 0 ? '+' : '') + Math.round(v * 100) + '%',
+      tip: 'How far it moves the control, as a share of the control\'s whole range. Below 0 it moves the other way.' },
+    { k: P + 'centre', type: 'chips', seg: true, label: 'Moves', value: r.centre, lfo: false, options: [['up', 'Up from the value'], ['mid', 'Around the value']] },
+    { k: P + 'smooth', label: 'Smoothing', min: 0, max: 2, step: 0.01, value: r.smooth, lfo: false, format: secs },
+  ];
+  const off = { label: r.on ? 'Switch off' : 'Switch on', run: () => { r.on = !r.on; ctx.save(); ctx.rebuild(); } };
+  const del = { label: 'Remove', run: () => { comp.routes.splice(comp.routes.indexOf(r), 1); ctx.save(); ctx.rebuild(); } };
+  if (inline) return [headRow(srcName(ctx, r) + (r.on ? '' : ' (off)'))].concat(rows, [footRow(ctx, [off, del])]);
+  return rows.concat([{ type: 'buttons', buttons: [off, del].map((b) => ({ label: b.label, onClick: b.run })) }]);
+}
+const learnCC = (ctx, r) => learn(ctx, (ev) => {
+  if (ev.type !== 'cc') return false; r.ch = ev.ch; r.cc = ev.cc; ctx.save(); ctx.rebuild(); ctx.say('Now CC ' + ev.cc + ' on channel ' + ev.ch); return true; });
+function srcName(ctx, r) {
+  if (r.src === 'lfo') return 'LFO · ' + ((LFO_SHAPES.find((x) => x[0] === r.shape) || ['', 'Sine'])[1]);
+  if (r.src === 'sound') return 'Sound · ' + ({ bass: 'Bass', mid: 'Middle', high: 'Highs', all: 'All' }[r.band] || 'Bass');
+  if (r.src === 'cc') return 'MIDI CC ' + r.cc;
+  if (r.src === 'pointer') return 'Pointer · ' + ({ x: 'Across', y: 'Up', down: 'Pressed' }[r.axis || 'x']);
+  const e = ctx.comp.reacts.find((x) => x.id === r.react);
+  return 'Reaction' + (e ? ' · ' + reactTitle(ctx, e) : '');
+}
+/* the first and last rows of an inline editor: a name, and Done with the rest */
+function headRow(text) {
+  return { type: 'custom', build(d) { d.className = 'st-inl-head'; d.textContent = text; } };
+}
+function footRow(ctx, btns) {
+  return {
+    type: 'custom',
+    build(d) {
+      d.className = 'ctl-btns st-inl-foot';
+      [{ label: 'Done', run: () => { ctx.open = null; ctx.rebuild(); } }].concat(btns).forEach((b) => {
+        const el = document.createElement('button'); el.type = 'button'; el.textContent = b.label; el.addEventListener('click', b.run); d.appendChild(el);
+      });
+    },
+  };
 }
 
 function reactTitle(ctx, e) {
@@ -474,3 +506,187 @@ export function markModded(ctx) {
 }
 
 export { defaultsOf };
+
+/* ------------------------------------------------------------------ inline: right on each control ---------------------- */
+export function newRoute(ctx, to, k, src) {
+  const comp = ctx.comp;
+  const r = { id: newId(comp, 'r'), on: true, to, k, src: src || 'lfo', shape: 'sine', sync: 'beats', rate: 4, hz: 0.5, phase: 0, band: 'bass', ch: 0, cc: 1,
+    react: '', amt: src === 'sound' ? 0.4 : 0.25, centre: src === 'lfo' ? 'mid' : 'up', smooth: src === 'sound' ? 0.05 : 0 };
+  comp.routes.push(r);
+  return r;
+}
+/* a reaction on the layer that sets this one control: from a note (pitch or velocity) or a sound hit (a kick that falls back) */
+function newSetter(ctx, layerId, to, k, how) {
+  const comp = ctx.comp, c = specOf(ctx, to, k), span = c ? c.max - c.min : 1, v = valueOf(ctx, to, k);
+  const posLike = /^_(x|y|rot)$/.test(k);
+  const e = { id: newId(comp, 'e'), on: true, layer: layerId, when: how === 'hit' ? 'hit' : 'note', from: 'any', ch: 0, lo: 36, hi: 84, band: 'kick', every: 1, cc: 1,
+    chance: 1, show: 'none', len: 0.25, att: 0, rel: how === 'hit' ? 0.35 : 0.15, vamt: 0, glide: 0, back: how === 'hit', act: '',
+    sets: [{ to, k, by: how === 'hit' ? 'vel' : posLike ? 'pitch' : 'vel',
+      lo: posLike ? (k === '_rot' ? -45 : 15) : v, hi: posLike ? (k === '_rot' ? 45 : 85) : Math.min(c ? c.max : v + 1, v + span * 0.35) }] };
+  comp.reacts.push(e);
+  return e;
+}
+function valueOf(ctx, to, k) {
+  const L = ctx.findLayer(ctx.comp, to); if (L) return L.values[k];
+  const f = ctx.findFx(ctx.comp, to); return f ? f.fx.values[k] : 0;
+}
+/* everything that moves or sets one control */
+function onKey(ctx, to, k) {
+  const comp = ctx.comp;
+  return {
+    routes: comp.routes.filter((r) => r.to === to && r.k === k),
+    sets: comp.reacts.flatMap((e) => (e.sets || []).map((st, i) => ({ e, st, i })).filter((x) => x.st.k === k && (x.st.to || x.e.layer) === to)),
+  };
+}
+
+/* a reaction's rows when opened under a control it sets: when it fires and how it sets this control */
+function setterRows(ctx, e, i, values) {
+  const P = '@' + e.id + '.', st = e.sets[i], sp = specOf(ctx, st.to || e.layer, st.k), w = (...x) => () => x.includes(e.when);
+  Object.assign(values, { [P + 'when']: e.when, [P + 'from']: e.from, [P + 'ch']: e.ch, [P + 'lo']: e.lo, [P + 'hi']: e.hi, [P + 'band']: e.band,
+    [P + 'every']: e.every, [P + 'cc']: e.cc, [P + 'rel']: e.rel, [P + 'back']: e.back, [P + 'glide']: e.glide,
+    [P + 's' + i + 'by']: st.by, [P + 's' + i + 'lo']: st.lo, [P + 's' + i + 'hi']: st.hi });
+  const row = { min: sp ? sp.min : 0, max: sp ? sp.max : 1, step: (sp && sp.step) || 0.01, format: sp && sp.format, lfo: false };
+  const strength = e.when === 'note' ? 'Velocity' : 'Strength';
+  const off = { label: e.on ? 'Switch off' : 'Switch on', run: () => { e.on = !e.on; ctx.save(); ctx.rebuild(); } };
+  const del = { label: 'Remove', run: () => {
+    e.sets.splice(i, 1);
+    const left = e.sets.some((x) => x && x.k) || e.show !== 'none' || e.act;
+    if (!left) ctx.comp.reacts.splice(ctx.comp.reacts.indexOf(e), 1);
+    ctx.save(); ctx.rebuild(); } };
+  const more = { label: 'All its settings', run: () => { ctx.open = null; ctx.rebuild(); if (ctx.insp) ctx.insp.showTab('react'); } };
+  return [
+    headRow('Reaction · ' + reactTitle(ctx, e) + (e.on ? '' : ' (off)')),
+    { k: P + 'when', type: 'chips', seg: true, label: 'When', value: e.when, lfo: false, options: [['note', 'A note'], ['hit', 'A sound hit'], ['beat', 'A beat'], ['bar', 'A bar'], ['cc', 'A MIDI CC']] },
+    { k: P + 'lo', label: 'Lowest note', min: 0, max: 127, step: 1, value: e.lo, lfo: false, format: (v) => noteName(Math.round(v)), when: w('note') },
+    { k: P + 'hi', label: 'Highest note', min: 0, max: 127, step: 1, value: e.hi, lfo: false, format: (v) => noteName(Math.round(v)), when: w('note') },
+    { k: P + 'band', type: 'chips', seg: true, label: 'Hit', value: e.band, lfo: false, options: HITS, when: w('hit') },
+    { k: P + 'every', label: 'Every', min: 1, max: 16, step: 1, value: e.every, lfo: false, format: (v) => (Math.round(v) === 1 ? 'each one' : String(Math.round(v))), when: w('beat', 'bar') },
+    { k: P + 'cc', label: 'CC number', min: 0, max: 127, step: 1, value: e.cc, lfo: false, format: (v) => String(Math.round(v)), when: w('cc') },
+    { k: P + 's' + i + 'by', type: 'chips', seg: true, label: 'Comes from', value: st.by, lfo: false, options: [['pitch', 'Pitch'], ['vel', strength], ['rand', 'Random'], ['fixed', 'Value']] },
+    Object.assign({ k: P + 's' + i + 'lo', label: st.by === 'fixed' ? 'Value' : 'From', value: st.lo }, row),
+    Object.assign({ k: P + 's' + i + 'hi', label: 'To', value: st.hi, when: () => e.sets[i] && e.sets[i].by !== 'fixed' }, row),
+    { k: P + 'back', type: 'chips', seg: true, label: 'Afterwards', value: e.back, lfo: false, options: [[false, 'Keep the value'], [true, 'Fall back']] },
+    { k: P + 'rel', label: 'Falls back over', min: 0, max: 8, step: 0.01, value: e.rel, lfo: false, format: secs, when: () => !!e.back },
+    { k: P + 'glide', label: 'Glide', min: 0, max: 2, step: 0.01, value: e.glide, lfo: false, format: secs },
+    { type: 'custom', build(d) {
+      d.className = 'ctl-btns st-inl-tools';
+      const add = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', fn); d.appendChild(b); };
+      if (e.when === 'note' || e.when === 'cc') add('Learn', () => learn(ctx, (ev) => {
+        if (e.when === 'cc' ? ev.type !== 'cc' : ev.type !== 'note') return false;
+        if (ev.type === 'cc') { e.cc = ev.cc; e.ch = ev.ch; } else { e.lo = e.hi = ev.note; e.ch = ev.ch; }
+        ctx.save(); ctx.rebuild(); return true; }));
+      add('Try it', () => tryIt(ctx, e));
+    } },
+    footRow(ctx, [more, off, del]),
+  ];
+}
+
+/* The inspector's tabs with the open control's editors put right under it. key → 'owner id|key'. */
+export function inlineTabs(ctx, L, tabs, values) {
+  ctx.inlineIds = new Set();
+  const open = ctx.open; if (!open) return tabs;
+  const sel = L ? L.id : null;
+  const keyOf = (k) => { const m = /^(f\d+)\.(.+)$/.exec(k); return m ? m[1] + '|' + m[2] : sel ? sel + '|' + k : null; };
+  let found = false;
+  const out = tabs.map((t) => ({ ...t, groups: (t.groups || []).map((g) => {
+    if (!(g.rows || []).some((r) => r && r.k && keyOf(r.k) === open)) return g;
+    const rows = [];
+    g.rows.forEach((r) => {
+      rows.push(r);
+      if (!r || !r.k || keyOf(r.k) !== open) return;
+      found = true;
+      const [to, k] = open.split('|'), on = onKey(ctx, to, k);
+      on.routes.forEach((x) => ctx.inlineIds.add('@' + x.id + '.'));
+      on.sets.forEach((x) => ctx.inlineIds.add('@' + x.e.id + '.'));
+      on.routes.forEach((x) => rows.push(...routeRows(ctx, x, values, true)));
+      on.sets.forEach((x) => rows.push(...setterRows(ctx, x.e, x.i, values)));
+    });
+    return { ...g, rows, open: true };
+  }) }));
+  if (!found) ctx.open = null;
+  return out;
+}
+
+/* ---- the menu a right-click (or a long press) on a control opens */
+let menu = null;
+function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+export function attachMenu(ctx) {
+  const insp = ctx.insp; if (!insp) return;
+  const root = insp.element, sel = ctx.comp.sel;
+  const target = (t) => {
+    const row = t.closest && t.closest('[data-k]'); if (!row || !root.contains(row)) return null;
+    const k = row.dataset.k; if (k[0] === '@') return null;
+    const m = /^(f\d+)\.(.+)$/.exec(k), to = m ? m[1] : sel, key = m ? m[2] : k;
+    if (!to || to === 'comp' || !specOf(ctx, to, key)) return null;
+    return { row, to, k: key };
+  };
+  const open = (x) => {
+    closeMenu();
+    const layerId = ctx.findLayer(ctx.comp, x.to) ? x.to : (ctx.findFx(ctx.comp, x.to) || {}).owner && ctx.findFx(ctx.comp, x.to).owner.id;
+    const isLayer = !!ctx.findLayer(ctx.comp, layerId || '');
+    menu = document.createElement('div'); menu.className = 'ctl-cmenu st-menu'; menu.setAttribute('role', 'menu');
+    const h = document.createElement('div'); h.className = 'ctl-sub'; h.textContent = labelOf(ctx, x.to, x.k); menu.appendChild(h);
+    const item = (label, fn, hint) => {
+      const b = document.createElement('button'); b.className = 'ctl-mitem'; b.setAttribute('role', 'menuitem');
+      const sp = document.createElement('span'); sp.textContent = label; b.appendChild(sp);
+      if (hint) { const kb = document.createElement('kbd'); kb.textContent = hint; b.appendChild(kb); }
+      b.addEventListener('click', () => { closeMenu(); fn(); }); menu.appendChild(b);
+    };
+    const show = () => { ctx.open = x.to + '|' + x.k; ctx.save(); ctx.rebuild(); };
+    const on = onKey(ctx, x.to, x.k);
+    on.routes.forEach((r) => item(srcName(ctx, r), show, (r.amt > 0 ? '+' : '') + Math.round(r.amt * 100) + '%'));
+    on.sets.forEach(({ e }) => item('Reaction · ' + reactTitle(ctx, e), show));
+    if (on.routes.length || on.sets.length) { const hr = document.createElement('div'); hr.className = 'st-menu-line'; menu.appendChild(hr); }
+    item('LFO', () => { newRoute(ctx, x.to, x.k, 'lfo'); show(); }, 'moves it');
+    item('Sound', () => { newRoute(ctx, x.to, x.k, 'sound'); show(); }, 'moves it');
+    item('Pointer', () => { const r = newRoute(ctx, x.to, x.k, 'pointer'); r.axis = x.k === '_y' ? 'y' : 'x'; r.centre = 'mid'; r.amt = 0.5; r.smooth = 0.08; show(); }, 'moves it');
+    item('MIDI knob', () => { const r = newRoute(ctx, x.to, x.k, 'cc'); r.amt = 1; r.centre = 'up'; show(); if (ctx.midi.access) learnCC(ctx, r); }, 'moves it');
+    if (isLayer) {
+      item('A note', () => { newSetter(ctx, layerId, x.to, x.k, 'note'); show(); }, 'sets it');
+      item('A sound hit', () => { newSetter(ctx, layerId, x.to, x.k, 'hit'); show(); }, 'kicks it');
+    }
+    if (on.routes.length || on.sets.length) item('Remove all', () => {
+      const comp = ctx.comp;
+      comp.routes = comp.routes.filter((r) => !on.routes.includes(r));
+      on.sets.forEach(({ e, st }) => { e.sets.splice(e.sets.indexOf(st), 1); if (!e.sets.some((y) => y && y.k) && e.show === 'none' && !e.act) comp.reacts.splice(comp.reacts.indexOf(e), 1); });
+      ctx.open = null; ctx.save(); ctx.rebuild();
+    });
+    root.appendChild(menu);
+    // under the control (above it near the bottom of the window), as wide as the control
+    const a = x.row.getBoundingClientRect(), hh = menu.offsetHeight, H = window.innerHeight;
+    let top = a.bottom + 4; if (top + hh > H - 8) top = a.top - hh - 4;
+    Object.assign(menu.style, { top: Math.max(8, top) + 'px', left: a.left + 'px', width: Math.max(220, a.width) + 'px', right: 'auto' });
+    const f = menu.querySelector('.ctl-mitem'); if (f) f.focus();
+    menu.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeMenu(); }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        const it = [...menu.querySelectorAll('.ctl-mitem')], i = it.indexOf(document.activeElement);
+        ev.preventDefault(); const n = it[(i + (ev.key === 'ArrowDown' ? 1 : -1) + it.length) % it.length]; if (n) n.focus();
+      }
+    });
+  };
+  root.addEventListener('contextmenu', (ev) => { const x = target(ev.target); if (!x) return; ev.preventDefault(); ev.stopPropagation(); open(x); }, true);
+  // touch: a long press
+  let lp = null;
+  root.addEventListener('pointerdown', (ev) => {
+    if (menu && !menu.contains(ev.target)) closeMenu();
+    if (ev.pointerType === 'mouse') return;
+    const x = target(ev.target); if (!x) return;
+    lp = { x: ev.clientX, y: ev.clientY, id: ev.pointerId, t: setTimeout(() => { lp = null; open(x); if (navigator.vibrate) navigator.vibrate(8); }, 550) };
+  }, true);
+  const end = (ev) => { if (lp && ev.pointerId === lp.id) { clearTimeout(lp.t); lp = null; } };
+  root.addEventListener('pointermove', (ev) => { if (lp && ev.pointerId === lp.id && Math.hypot(ev.clientX - lp.x, ev.clientY - lp.y) > 8) end(ev); }, true);
+  root.addEventListener('pointerup', end, true); root.addEventListener('pointercancel', end, true);
+}
+document.addEventListener('pointerdown', (ev) => { if (menu && !menu.contains(ev.target) && !(menu.parentNode && menu.parentNode.contains(ev.target))) closeMenu(); }, true);
+
+/* inline editor rows get a line down their left side, and the control they belong to its mark */
+export function markInline(ctx) {
+  const insp = ctx.insp; if (!insp) return;
+  requestAnimationFrame(() => {
+    const ids = [...(ctx.inlineIds || [])];
+    insp.element.querySelectorAll('[data-k^="@"]').forEach((row) => { if (ids.some((p) => row.dataset.k.startsWith(p))) row.classList.add('st-inl'); });
+    const head = insp.element.querySelector('.st-inl-head');
+    if (head) head.scrollIntoView({ block: 'nearest' });
+  });
+}

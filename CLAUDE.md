@@ -465,7 +465,7 @@ The README explains the project for humans; this file is the working context.
   and replace the gallery/project player over time. Plan (owner's answers 2026-12-20): both music videos and live use; layers are
   elements of a composition (type, shapes, lights, an experiment as background); MIDI from Ableton (notes: pitch, velocity, length;
   CC; its clock) live over the IAC bus (Chrome) and from .mid files for renders; experiments moved in one by one, Threshold first.
-  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound, 3 timeline + render, 4 more effects/experiments, 5 live mode.
+  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound (built 2026-12-21), 3 timeline (with the layers list in it) + render, 4 more effects/experiments, 5 live mode.
   One page, one WebGL2 context, one clock (core/clock.js), no iframes. core/engine.js: each layer draws into its own target
   (premultiplied, half-float), runs its effects (ping-pong), is composited with _x _y (% of the frame), _scale, _rot, _op, _blend
   (separable blend modes in FS_COMP), then master effects, then shown fitted between the panels. Colours are screen colour (not linear).
@@ -512,6 +512,22 @@ The README explains the project for humans; this file is the working context.
   Tested in the sandbox (Chrome, software GL): a note shows the light at the pitch's place and the velocity's brightness and hides it
   on note off; an LFO moves Level; a made-up .mid plays its 8 notes in time and loops; a made-up beat file gives its kicks and hats
   at the right times; 200 fake clock pulses at 125 bpm read as 125.0 and Stop pauses. NOT tried with real Ableton, IAC or music.
+  Inline, 2026-12-21 (owner: modulation must be reachable in the flow, from each control): right-click or long-press any number
+  control in the inspector (signals.js attachMenu; its own .ctl-cmenu, position fixed under the row) → LFO / Sound / Pointer / MIDI
+  knob (moves it: a route), A note (sets it: a reaction with show 'none', pitch for _x/_y/_rot, else velocity) / A sound hit (kicks it:
+  a reaction that falls back, back: true), the ones already on it (open them), Remove all. ctx.open = 'owner id|key': inlineTabs()
+  puts that control's route and reaction-set editors right under its row (routeRows(…, inline) / setterRows; head .st-inl-head, foot
+  with Done), and the Modulation / Reactions tabs show those as "Open under its control" (no key twice in one panel). Rebuilds keep the
+  tab (lastTab read before createPanel, which reports its first tab), the open groups and the scroll (grabView / putView).
+  Picture (2026-12-21): Select / Interact pill over the picture (key I). Select: a click picks the topmost layer under it
+  (engine.pick: inst.hit(x, y) in layer px at 1080 for Text and Shape, else the alpha the layer drew last frame, read back; nothing =
+  Composition) and a drag moves it. Interact: the pointer goes to layers with inst.pointer({type, x, y, buttons}) (none have one yet)
+  and to Modulation's Pointer source (axis x / y / down). Checked in the sandbox (clicks, drag, pointer route).
+  Phase 3 direction (owner, 2026-12-21): the layers list should live in the timeline (one row per layer, its clips / keyframes on it),
+  not in a separate left-panel list. Build the timeline that way.
+  Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
+  Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
+  track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

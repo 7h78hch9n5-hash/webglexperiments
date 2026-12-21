@@ -201,6 +201,7 @@ export function createEngine(gl, hooks = {}) {
       const own = !!rec.kind.ownsTransform;
       const xf = { px: v._x / 100 * W, py: v._y / 100 * H, s: Math.max(1e-4, v._scale), r: v._rot, k: Math.max(1e-4, v._scale) * E.unit };
       const f = Object.assign({ xf, inv: inverse(xf, xf.k, 0, 0) }, base);
+      rec.inv = f.inv;                                     // kept for E.pick
       bindTarget(gl, rec.rt, true);
       try { rec.inst.render(rec.rt, f); } catch (e) { console.error(e); rec.inst = null; rec.error = e.message; if (hooks.error) hooks.error(layer, rec.error); continue; }
       const src = runFx(layer.fx, rec.rt, f);
@@ -214,6 +215,39 @@ export function createEngine(gl, hooks = {}) {
     E.result = out;
     E.ms = performance.now() - t0;
     return out;
+  };
+
+  /* which layer is under a point of the picture (u, v: 0..1 from the top left)? The topmost one that is visible there,
+     read from what each layer drew last frame. Returns its id, or null. */
+  E.pick = (comp, u, v, minAlpha = 0.12) => {
+    const W = E.W, H = E.H; if (!W) return null;
+    const px = u * W, py = v * H, f32 = new Float32Array(4), u8 = new Uint8Array(4);
+    for (let i = comp.layers.length - 1; i >= 0; i--) {
+      const layer = comp.layers[i], rec = E.inst.get(layer.id);
+      if (!layer.on || !rec || !rec.inst) continue;
+      const lv = E.live.get(layer.id) || layer.values;
+      if (lv.__hide || !(lv._op > 0.02)) continue;
+      let x = px, y = py;
+      if (rec.inst.hit && rec.inv) {                       // the layer knows its own shape (type, shapes): ask it
+        const m = rec.inv, lx = m[0] * px + m[3] * py + m[6], ly = m[1] * px + m[4] * py + m[7];
+        if (rec.inst.hit(lx, ly)) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); return layer.id; }
+        continue;
+      }
+      if (!rec.kind.ownsTransform) {
+        const xf = { px: lv._x / 100 * W, py: lv._y / 100 * H, s: Math.max(1e-4, lv._scale), r: lv._rot };
+        const m = inverse(xf, xf.s, W / 2, H / 2);
+        x = m[0] * px + m[3] * py + m[6]; y = m[1] * px + m[4] * py + m[7];
+      }
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      const t = rec.rt;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+      let a;
+      if (t.float) { gl.readPixels(Math.floor(x), Math.floor(H - 1 - y), 1, 1, gl.RGBA, gl.FLOAT, f32); a = f32[3]; }
+      else { gl.readPixels(Math.floor(x), Math.floor(H - 1 - y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, u8); a = u8[3] / 255; }
+      if (a * Math.min(1, lv._op) >= minAlpha) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); return layer.id; }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return null;
   };
 
   /* put the result on screen, fitted into rect [x, y, w, h] (device pixels, top-left origin) */

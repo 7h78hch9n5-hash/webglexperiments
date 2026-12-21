@@ -19,8 +19,10 @@ export default {
   create(host) {
     const gl = host.gl, cv = document.createElement('canvas'), ctx = cv.getContext('2d');
     const tex = gl.createTexture();
-    let key = '';
+    let key = '', box = { w: 0, h: 0 };
     const inst = {
+      /* the click test for selecting on the picture: inside the block of text (layer pixels at 1080, round its middle) */
+      hit(x, y) { return Math.abs(x) <= box.w / 2 + 12 && Math.abs(y) <= box.h / 2 + 12; },
       tabs: [{ id: 'text', name: 'Text', groups: [
         { name: 'Words', flat: true, rows: [
           { k: 'text', type: 'text', label: 'Text', value: 'SIGNAL', multiline: true, maxLength: 400, tip: 'What the layer says. A new line in the box is a new line on screen.' },
@@ -63,6 +65,7 @@ export default {
           // left and right aligned blocks still sit round the layer's position: measured, then shifted by half the widest line
           let wMax = 0; lines.forEach((l) => { wMax = Math.max(wMax, ctx.measureText(l).width); });
           const x = v.align === 'left' ? -wMax / 2 : v.align === 'right' ? wMax / 2 : 0;
+          box = { w: wMax, h: lines.length * lh };
           ctx.lineJoin = 'round';
           lines.forEach((l, i) => {
             const y = y0 + i * lh;
