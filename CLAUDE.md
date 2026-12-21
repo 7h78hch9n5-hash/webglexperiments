@@ -782,6 +782,13 @@ The README explains the project for humans; this file is the working context.
   (src 'tnote' / 'thit' + play.track, play.note), the right-click menu. io.follow 'live' = Ableton's tempo and play through it. Meters are not in a render. Two tracks of one name: the first.
   Tested with a made-up Live (fake song, real server and feed code): on the beat within a frame, loops, a stopped clip, a render, 390 wide. NOT tried in real Live: the Live API calls are written from its
   documentation. Chrome asks once to allow a connection to this computer; Safari is likely to refuse ws:// from an https page. The sound itself by track still needs BlackHole.
+  Gallery pages as layers, first batch (2026-12-21): layers/fluid.js (Fluid Noise), words.js (Word Field), slitfield.js, ember.js (Ember Blocks), aperture.js. Edit the studio's copies there; the gallery pages stay
+  as they are. Words uses the shared engine: kit/words.js got `view()` (a page size of its own) and `at(m)` (the page worked out from the beat alone; `step()` for the gallery is unchanged), and `npm run kit` also
+  writes studio/lib/words.js (generated, don't edit; the preview deploy doesn't copy kit/words.js). Layers that keep history (Fluid, Slitfield, Ember, Aperture) run a short stretch first after a jump; util.js
+  watch() makes them redraw when a setting changes while stopped. gl.js takes {v3: Float32Array}. Left out: loading a picture or webcam (Slitfield, Ember Blocks), their own grain, Randomize, Aperture's old Grid FX.
+  Aperture has no see-through ground. Slitfield and Aperture differ slightly between playing into a moment and jumping there.
+  Tested in the sandbox (software GL): every preset draws, jumping twice is identical, panels, 390 wide, edits while stopped, morph and fade between looks, a 2 s MP4 each; the gallery's Word Field and the Type layer
+  still work. Not on the Mac's GPU, not Safari. Next batch: Eternal Recurrence, Corridor, Particle Field, Time Blocks, Spectrogram; then the WebGPU ones.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

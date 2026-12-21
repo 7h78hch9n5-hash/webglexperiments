@@ -24,3 +24,10 @@ export function phase() {
   let p = 0;
   return { step(f, speed) { if (f.jumped) p = f.t * speed; else p += (f.dt || 0) * speed; return p; }, get v() { return p; } };
 }
+
+/* has any setting changed since the last frame? A layer that keeps its last frames stands still while the clock does; with this it
+   notices a setting changed meanwhile and makes its picture again */
+export function watch() {
+  let was = '';
+  return (values) => { let k = ''; for (const n in values) if (n[0] !== '_') k += values[n] + ';'; const c = k !== was; was = k; return c; };
+}
