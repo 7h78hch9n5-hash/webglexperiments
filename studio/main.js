@@ -78,6 +78,7 @@ const engine = createEngine(gl, {
   error(what, msg) { say((what && what.name ? what.name + ': ' : '') + msg); },
   ready(layer) { forgetSpecs(); if (booted && comp.sel === layer.id) buildInspector(); },
   trigger() {},
+  refresh(layer) { if (insp && inspFor === layer.id.replace('~', '')) insp.refresh(); },
   // a video layer hands its sound to Signals: it plays with the clock and gives the hits
   useSound(file) {
     comp.io.snd = 'file'; comp.io.sndName = file.name; save(); say('Taking the sound of ' + file.name + '…');
