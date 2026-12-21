@@ -5,6 +5,8 @@
      instance = { tabs: [kit tabs], presets?, render(target, f), change?(k, v), resize?(W, H), dispose?() }
      ownsTransform: the layer draws itself moved and turned (crisp type and shapes); otherwise its whole picture is moved here.
    An effect kind (studio/effects/*.js) is { kind, name, rows: [kit rows], create(host) → { render(src, dst, f, v), dispose?() } }
+   f.jumped: the clock jumped this frame (a scrub, a loop, a render's first frame): a layer or effect that adds things up over
+   time sets them to where f.t is, so the timeline and renders always show the same moment the same way.
    Values: a layer's own keys and _x _y _scale _rot _op _blend in layer.values; an effect's in fx.values. */
 
 import { program, target, draw, bindTarget, hexRGB } from './gl.js';
@@ -189,7 +191,7 @@ export function createEngine(gl, hooks = {}) {
   /* draw the whole composition into E.result (W × H) */
   E.render = (comp, clock) => {
     const t0 = performance.now(), W = E.W, H = E.H;
-    const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, W, H, unit: E.unit };
+    const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, jumped: !!clock.jumped, W, H, unit: E.unit };
     let a = E.acc[0], b = E.acc[1];
     const bg = hexRGB(comp.bg);
     draw(gl, P.fill, a, { uC: [bg[0], bg[1], bg[2], 1] });

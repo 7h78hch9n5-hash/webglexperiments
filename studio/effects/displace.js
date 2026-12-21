@@ -39,6 +39,7 @@ export default {
       render(src, dst, f, v) {
         const m = v.mode === 'melt' ? 1 : v.mode === 'glass' ? 2 : 0;
         if (!A || A.w !== src.w || A.h !== src.h) { [A, B].forEach((t) => t && t.dispose()); A = target(gl, src.w, src.h, { float: true }); B = target(gl, src.w, src.h, { float: true }); live = false; }
+        if (f.jumped) live = false;                       // a scrub or a render starts the trail afresh
         if (m === 1 && !live) host.engine.blit(src, B);
         const dir = (v.dir + f.t * v.spin) * Math.PI / 180;
         draw(gl, prog, A, { uTex: { tex: src.tex }, uPrev: { tex: B.tex }, uRes: [src.w, src.h],

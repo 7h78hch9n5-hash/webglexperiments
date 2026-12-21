@@ -89,6 +89,10 @@ export function createMod({ engine, clock, midi, sound }) {
   };
   M.envOf = (id) => { const s = RT.get(id); return s ? s.env * s.lvl : 0; };
   M.reset = () => { RT.clear(); RS.clear(); KS.clear(); lastBeat = null; };
+  // reactions' chances and random values come from a seeded random, started again from the time when the clock jumps
+  let rs = 7;
+  const rand = () => { rs = (rs + 0x6D2B79F5) | 0; let x = Math.imul(rs ^ (rs >>> 15), 1 | rs); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  M.reseed = (t) => { rs = (Math.imul(Math.round(t * 1000) + 7, 2246822519) ^ 0x27d4eb2f) | 0; };
   const kst = (id) => { let s = KS.get(id); if (!s) { s = { n: 0, age: 1e9, pend: [], amp: 1, se: 0 }; KS.set(id, s); } return s; };
   function kickKnobs(ev) {
     const id = evId(ev); if (!id || !comp || !comp.knobs) return;
@@ -121,7 +125,7 @@ export function createMod({ engine, clock, midi, sound }) {
     const instant = ev.type !== 'note';
     // a note off only closes what it opened
     if (ev.type === 'note' && !ev.on) { s.held.delete(ev.src + ':' + ev.ch + ':' + ev.note); return; }
-    if (r.chance != null && r.chance < 1 && Math.random() >= r.chance) return;
+    if (r.chance != null && r.chance < 1 && rand() >= r.chance) return;
     s.vel = strength;
     s.lvl = 1 - (r.vamt || 0) * (1 - strength);
     if (r.show === 'toggle') s.vis = !s.vis;
@@ -135,7 +139,7 @@ export function createMod({ engine, clock, midi, sound }) {
       let u;
       if (st.by === 'pitch') u = ev.type === 'note' ? (r.hi === r.lo ? 0 : (ev.note - Math.min(r.lo, r.hi)) / Math.abs(r.hi - r.lo)) : 0;
       else if (st.by === 'vel') u = strength;
-      else if (st.by === 'rand') u = Math.random();
+      else if (st.by === 'rand') u = rand();
       else u = 0;
       const v = st.lo + (st.hi - st.lo) * u;
       const key = (st.to || r.layer) + '|' + st.k, o = s.over[key];

@@ -108,6 +108,10 @@ export async function renderVideo(job, S, onProgress, stop) {
 
   // the clock is the render's now: stepped exactly, no MIDI clock, no sound file leading
   const was = { beats: clock.beats, playing: clock.playing, sync: clock.sync, follow: clock.follow };
+  // a layer may change its own settings as it plays (Threshold's light keeps a shape a glitch jumped to): put them back after,
+  // so the piece is the same before and after, and the next render starts from the same place
+  const owners = comp.layers.concat([comp.master], ...comp.layers.map((l) => l.fx), comp.master.fx);
+  const kept = owners.map((o) => o.values ? JSON.stringify(o.values) : null);
   clock.sync = null; clock.follow = null; clock.rendering = true; clock.playing = true; clock.tempo = tempo;
   const started = performance.now();
   try {
@@ -141,6 +145,8 @@ export async function renderVideo(job, S, onProgress, stop) {
     try { enc.close(); } catch (e) {}
     out.dispose();
     gl.deleteProgram(prog.p);
+    owners.forEach((o, i) => { if (kept[i] == null) return; const v = JSON.parse(kept[i]); for (const k in o.values) if (!(k in v)) delete o.values[k]; Object.assign(o.values, v); });
+    if (S.restored) S.restored();
     clock.rendering = false; clock.sync = was.sync; clock.follow = was.follow;
     clock.seekBeats(was.beats); clock.playing = false;
   }

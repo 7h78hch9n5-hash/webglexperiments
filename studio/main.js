@@ -495,7 +495,7 @@ async function startRender() {
   const prev = busyEl.textContent;
   try {
     const res = await renderVideo({ from: a, to: b, fps: +r.fps, quality: r.quality },
-      { gl, engine, clock, sound, comp, kitBase: '../kit/', step: stepOnce },
+      { gl, engine, clock, sound, comp, kitBase: '../kit/', step: stepOnce, restored() { comp.layers.forEach((l) => { const i = engine.layerInst(l.id); for (const k in l.values) { engine.poke(l.id, k, l.values[k]); if (i && i.change && k[0] !== '_') try { i.change(k, l.values[k]); } catch (e) {} } }); buildInspector(); save(); } },
       (text, share) => { infoRender('Rendering · ' + text); busyEl.textContent = 'Rendering ' + Math.round(share * 100) + '%'; busyEl.classList.add('show'); },
       () => rendering.stop);
     if (!res) { infoRender('Cancelled.'); return; }
@@ -512,6 +512,8 @@ async function startRender() {
 }
 /* one picture at the clock as it is now (the live loop and the render both use it) */
 function stepOnce() {
+  // a jump (scrub, loop, a render's first frame) starts reactions and kicks afresh, with the random seeded from the time
+  if (clock.jumped && !clock.sync) { mod.reset(); mod.reseed(clock.t); }
   sound.update(clock, emit);
   if (comp.io.midOn && comp.io.mid) filePlayer.step(comp.io.mid, clock, { loop: comp.io.midLoop });
   mod.frame(comp);

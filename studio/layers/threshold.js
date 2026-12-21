@@ -1017,14 +1017,19 @@ export default {
   const SHAPES = [[66, 33], [84, 26], [104, 18], [46, 44], [34, 50], [120, 10], [58, 38], [76, 30]];
   const TYPES = ['flicker', 'blackout', 'jump', 'stutter', 'scan', 'brown'];
   const WEIGHT_KEY = { flicker: 'wFlicker', blackout: 'wBlackout', jump: 'wJump', stutter: 'wStutter', scan: 'wScan', brown: 'wBrown' };
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  const pick = a => a[Math.floor(Math.random() * a.length)];
+  // [studio] the light's glitches draw from a seeded random, started again from the time whenever the clock jumps (a scrub,
+  // a loop, a render), so the same moment of the timeline always plays the same glitches
+  let rngS = 1;
+  const rng = () => { rngS = (rngS + 0x6D2B79F5) | 0; let x = Math.imul(rngS ^ (rngS >>> 15), 1 | rngS); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const reseedGlitch = (t) => { rngS = (Math.imul(Math.round(t * 1000) + 1, 2654435761) ^ 0x5bd1e995) | 0; };
+  const rnd = (a, b) => a + rng() * (b - a);
+  const pick = a => a[Math.floor(rng() * a.length)];
   let steps = [], stepEnd = 0, idleUntil = 2.2;
 
   function chooseType() {
     const total = TYPES.reduce((s, k) => s + P.glitch[WEIGHT_KEY[k]], 0);
     if (total <= 0) return null;
-    let r = Math.random() * total;
+    let r = rng() * total;
     for (const k of TYPES) { r -= P.glitch[WEIGHT_KEY[k]]; if (r <= 0) return k; }
     return TYPES[TYPES.length - 1];
   }
@@ -1034,7 +1039,7 @@ export default {
     const hold = (ms, s = {}) => out.push({ d: ms / 1000, glitch: true, ...s });
     const L = P.light;
     const colorOn = P.color.animate === 'random' && P.color.sat > 0.01;
-    const maybeHue = () => (colorOn && Math.random() < P.color.chance) ? rnd(0, 360) : undefined;
+    const maybeHue = () => (colorOn && rng() < P.color.chance) ? rnd(0, 360) : undefined;
     if (!type) {
       if (reduceMotion) { const [w, h] = pick(SHAPES); adoptShape(w, h); hold(10); return out; }
       type = chooseType();
@@ -1046,13 +1051,13 @@ export default {
     } else if (type === 'blackout') {
       hold(rnd(350, 1600), { on: 0, cut: true });
       hold(70, { on: 0.8, tear: 1 }); hold(rnd(90, 220), { on: 0 });
-      if (Math.random() < 0.5) { hold(50, { on: 1 }); hold(120, { on: 0 }); }
+      if (rng() < 0.5) { hold(50, { on: 1 }); hold(120, { on: 0 }); }
       hold(60, { tear: 0.6 });
     } else if (type === 'jump') {
       const [w, h] = pick(SHAPES), hue = maybeHue();
       hold(90, { w, h, hue, tear: 1, dx: rnd(-4, 4) });
       hold(rnd(500, 2600), { w, h, hue });
-      if (Math.random() < P.glitch.keepShape) out.push({ d: 0, adopt: [w, h], adoptHue: hue }); else hold(70, { tear: 0.7 });
+      if (rng() < P.glitch.keepShape) out.push({ d: 0, adopt: [w, h], adoptHue: hue }); else hold(70, { tear: 0.7 });
     } else if (type === 'stutter') {
       const [w, h] = pick(SHAPES), n = 4 + Math.floor(rnd(0, 6));
       const hue = maybeHue();
@@ -1112,7 +1117,7 @@ export default {
     const m = P.motion.mode;
     if (m === 'cut' || step.cut) return true;
     if (fromGlitch && !P.motion.glitchToo) return true;
-    if (m === 'random') return Math.random() < 0.5;
+    if (m === 'random') return rng() < 0.5;
     return false;
   }
 
@@ -1128,7 +1133,7 @@ export default {
       : S.axis === 'x' ? [ORB.cx - ORB.R - 120, ORB.cx + ORB.R + 120] : [ORB.cz + ORB.R + 120, ORB.cz - ORB.R - 120];
     const p0 = a + (b - a) * S.from, p1 = a + (b - a) * S.to;
     const span = Math.max(Math.abs(p1 - p0), 1);
-    scanPhase += dt * S.speed / span;
+    if (scanSeek) { scanSeek = false; scanPhase = Math.max(0, simTime) * S.speed / span; } else scanPhase += dt * S.speed / span;
     let k;
     if (S.motion === 'bounce') { const m = scanPhase % 2; k = m < 1 ? m : 2 - m; }
     else k = scanPhase % 1;
@@ -1848,9 +1853,27 @@ export default {
   const HAZE_STEPS = { low: 10, medium: 18, high: 30 };
   let orbitTurn = 0;
   const rtOut = mkRT(2, 2, false);   // [studio] what the layer hands the studio
+  /* [studio] the clock jumped (a scrub, a loop, the start of a render): everything this layer has added up over time is set
+     to where the studio's time is, so a moment always looks the same whichever way it was reached. Steady speeds land
+     exactly; a speed that was itself moving on the way there is taken as it is now. */
+  let scanSeek = false;
+  function seekTo(t) {
+    syncFromPanel();
+    const C = P.camera, L = P.light, A = P.air;
+    simTime = t;
+    orbitTurn = ((t * C.orbitSpeed) % 360 + 360) % 360;
+    spinGo = ((t * L.spinSpeed) % 360 + 360) % 360; turnGo = ((t * L.turnSpeed) % 360 + 360) % 360;
+    U.uVolT.value = t * A.volDrift * 0.03;
+    U.uVolJ.value = 0;
+    scanSeek = true; scanPrev = null;
+    reseedGlitch(t);
+    steps = []; stepEnd = 0; idleUntil = t + 0.8 + rng() * 2; nextAuto = 0; prevFromGlitch = false;
+    for (const tw of [shapeTw, colorTw]) { tw.cur = null; tw.from = null; tw.to = null; tw.dur = 0; }
+  }
   function frame(out, f) {
     const dt = f.dt, now = f.t * 1000;
     renderer.resetState();
+    if (f.jumped) seekTo(f.t);
     syncFromPanel();
     if (!P.session.paused) simTime += dt;
     const t = simTime;
@@ -1958,7 +1981,7 @@ export default {
     }
     cu.tSH.value = streakH.texture; cu.tSV.value = streakV.texture;
     cu.uStreak.value = Ln.streak * 0.9; cu.uStreakBlue.value = Ln.streakColor === 'blue' ? 1 : 0;
-    cu.uSplit.value = Ln.motionSplit; cu.uSplitSens.value = Ln.splitSensitivity; cu.tPrev.value = prevA.texture; cu.uSplitRadial.value = Ln.splitMode === 'radial' ? 1 : 0;
+    cu.uSplit.value = f.jumped ? 0 : Ln.motionSplit;   // [studio] after a jump the remembered frame is from somewhere else cu.uSplitSens.value = Ln.splitSensitivity; cu.tPrev.value = prevA.texture; cu.uSplitRadial.value = Ln.splitMode === 'radial' ? 1 : 0;
     cu.uSplitAll.value = Ln.splitTarget === 'all' ? 1 : 0; cu.uSplitGlitch.value = Ln.splitGlitch;
     cu.tScene.value = sceneTex; cu.tB1.value = bloomA1.texture; cu.tB2.value = bloomA2.texture;
     cu.uTime.value = I.grainMoves ? now / 1000 : 0;
@@ -1967,7 +1990,7 @@ export default {
     pass(compMat, rtOut);
     if (Ln.motionSplit > 0) {
       historyMat.uniforms.tCur.value = sceneTex; historyMat.uniforms.tOld.value = prevA.texture;
-      historyMat.uniforms.uKeep.value = Ln.splitLinger;
+      historyMat.uniforms.uKeep.value = f.jumped ? 0 : Ln.splitLinger;
       pass(historyMat, prevB);
       const tmp = prevA; prevA = prevB; prevB = tmp;
     }

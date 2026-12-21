@@ -554,8 +554,13 @@ The README explains the project for humans; this file is the working context.
   and follow the playhead (followKeys, not while a pointer is down in the inspector). comp.len (beats; a sound file sets it until
   lenSet), comp.loop (at the end: round again, else stop), comp.snap, comp.markers [{id, b, name}] (M, drag, double-click renames,
   right-click). Keys: Space play, Home start, M marker, Delete picked keys (main.js keydown; the inspector no longer binds Space).
-  Scrubbing moves the clock: keys, clips, the .mid file and the sound follow, but a layer's own simulation (Threshold's) does not
-  rewind; it just carries on from where it was.
+  Rewind (2026-12-21, owner: "lets go"): a jump of the clock (scrub, loop, a render's first frame) reaches layers as f.jumped
+  (engine base). Threshold's seekTo(t) sets everything it adds up over time from t (simTime, orbit, spin / turn, scan phase,
+  haze drift and jitter, glitch schedule and tweens; motion split forgets its frame) and its light glitches draw from a seeded
+  random (rng / reseedGlitch(t)); speeds that were themselves moving on the way are taken as they are now. Displace's melt trail
+  restarts. stepOnce resets mod (reactions, kicks) and reseeds its random (mod.reseed) on a jump, unless Ableton leads.
+  A render puts every layer's and effect's values back afterwards (Threshold's glitches adopt shapes by setting them) and calls
+  S.restored. Two renders of the same stretch with glitches, Orbit, scan and spin on gave identical frames (sandbox).
   Render (studio/core/render.js, left panel › Render): range Whole piece / Between markers (r_from / r_to), 24/30/60 fps, quality;
   comp.render keeps them. renderVideo steps the studio clock (no MIDI clock, no sound leading, clock.rendering) frame by frame at
   comp.w × comp.h through stepOnce() (the live frame's own sound / .mid / mod / engine steps), draws engine.result flipped into an
