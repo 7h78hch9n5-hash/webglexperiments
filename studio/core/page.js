@@ -139,7 +139,7 @@ export function startPage(o) {
       return { canvas: c, configure: (d) => x.configure(Object.assign({}, d, { device: o.gpu.device })), unconfigure: () => x.unconfigure(), getCurrentTexture: () => x.getCurrentTexture() };
     };
   });
-  const adapter = { features: o.gpu.adapter.features, limits: o.gpu.adapter.limits, info: o.gpu.adapter.info, isFallbackAdapter: false, requestDevice: () => Promise.resolve(device || (device = deviceFor(o.gpu, own))) };
+  const adapter = { features: o.gpu.device.features, limits: o.gpu.device.limits, info: o.gpu.adapter.info, isFallbackAdapter: false, requestDevice: () => Promise.resolve(device || (device = deviceFor(o.gpu, own))) };
   const nav = new Proxy(navigator, { get(t, k) {
     if (k === 'gpu') return { requestAdapter: () => Promise.resolve(adapter), getPreferredCanvasFormat: () => o.gpu.format, wgslLanguageFeatures: navigator.gpu.wgslLanguageFeatures };
     const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; } });
