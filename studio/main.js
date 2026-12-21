@@ -6,6 +6,11 @@ import { createEngine } from './core/engine.js';
 import { newComp, newLayer, newFx, findLayer, findFx, store, exportJSON, importJSON, BLENDS } from './core/comp.js';
 import { LAYERS } from './layers/index.js';
 import { EFFECTS } from './effects/index.js';
+import { createMod } from './core/mod.js';
+import { createMidi } from './core/midi.js';
+import { createSound } from './core/sound.js';
+import { parseMidi, createFilePlayer } from './core/midifile.js';
+import { signalsTab, motionTabs, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals } from './signals.js';
 
 const C = window.Confluence;
 const $ = (id) => document.getElementById(id);
@@ -24,6 +29,8 @@ const I = {
   dup: ICON('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
   del: ICON('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
   layers: ICON('<path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12 12 17l9.5-5"/><path d="M2.5 16 12 21l9.5-5"/>'),
+  file: ICON('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
+  signals: ICON('<path d="M3 12h3l3-7 4 14 3-7h5"/>'),
 };
 
 /* ------------------------------------------------------------------ the composition ------------------------------------- */
@@ -39,6 +46,7 @@ function starter() {
 }
 let comp = (() => { const id = store.current(); const c = id && store.load(id); return c && Array.isArray(c.layers) ? c : starter(); })();
 clock.tempo = comp.tempo || 120;
+ioDefaults(comp);
 
 let saveT = 0;
 function save() { clearTimeout(saveT); saveT = setTimeout(() => store.save(comp), 400); }
@@ -54,12 +62,31 @@ const engine = createEngine(gl, {
     requestAnimationFrame(() => requestAnimationFrame(() => { try { fn(); } finally { busyEl.classList.remove('show'); } }));
   },
   error(what, msg) { say((what && what.name ? what.name + ': ' : '') + msg); },
-  ready(layer) { if (booted && comp.sel === layer.id) buildInspector(); },
+  ready(layer) { forgetSpecs(); if (booted && comp.sel === layer.id) buildInspector(); },
   trigger() {},
 });
 engine.sync(comp);
 
+/* ------------------------------------------------------------------ signals: MIDI, a .mid file, sound, and what they move -- */
+let mod = null;
+const emit = (ev) => { if (mod) mod.emit(ev); };
+const midi = createMidi(emit);
+const sound = createSound();
+const filePlayer = createFilePlayer(emit);
+mod = createMod({ engine, clock, midi, sound });
+mod.spec = (id, k) => specOf(ctx, id, k);
+mod.actions = (id) => { const i = engine.layerInst(id); return (i && i.actions) || []; };
+midi.onstart = () => clock.seekBeats(0);
+midi.onseek = (b) => clock.seekBeats(b);
+
 function say(text) { busyEl.textContent = text; busyEl.classList.add('show'); clearTimeout(say.t); say.t = setTimeout(() => busyEl.classList.remove('show'), 2600); }
+
+/* everything signals.js needs from here */
+const ctx = {
+  get comp() { return comp; }, engine, clock, midi, sound, filePlayer, parseMidi, save, say, emit,
+  get insp() { return insp; }, get LP() { return LP; },
+  rebuild: () => buildInspector(), get fxName() { return fxName; }, LAYERS, EFFECTS, findLayer, findFx,
+};
 
 /* ------------------------------------------------------------------ the left panel: layers and file --------------------- */
 const layerOpts = () => [['comp', 'Composition']].concat(comp.layers.slice().reverse().map((l) => [l.id, l.on ? l.name : l.name + ' (hidden)']));
@@ -68,7 +95,7 @@ const addBtn = (kind) => ({ label: LAYERS[kind].name, onClick: () => addLayer(ki
 
 const LP = C.createPanel({
   title: 'Studio', side: 'left', presets: false, lfo: false, scenes: false, storageKey: 'studio-left', start: 'open', keys: false, foot: false,
-  railNames: { layers: 'Layers', file: 'File' }, railIcons: { layers: I.layers },
+  railNames: { layers: 'Layers', file: 'File', signals: 'Signals' }, railIcons: { layers: I.layers, file: I.file, signals: I.signals },
   tabs: [
     { id: 'layers', name: 'Layers', groups: [
       { name: 'Layers', flat: true, rows: [
@@ -97,8 +124,10 @@ const LP = C.createPanel({
         { k: 'st_comps', type: 'chips', list: true, label: 'Compositions', value: comp.id, options: compOpts(), lfo: false,
           actions: [{ label: 'Delete', icon: I.del, run: (id) => fileAct('del', id) }] }] },
     ] },
+    signalsTab(ctx),
   ],
   onChange(k, v) {
+    if (ctx.onLeft && ctx.onLeft(k, v)) return;
     if (k === 'st_layers') { if (v && v !== comp.sel) select(v); }
     else if (k === 'st_name') { comp.name = v || 'Untitled'; save(); setTimeout(drawLeft, 450); }
     else if (k === 'st_comps') { if (v && v !== comp.id) openComp(store.load(v)); }
@@ -141,7 +170,9 @@ function layerAct(a, id) {
 function openComp(c) {
   if (!c) return;
   comp = c; clock.tempo = comp.tempo || 120;
+  ioDefaults(comp); mod.reset(); filePlayer.reset(); forgetSpecs();
   engine.sync(comp); drawLeft(); buildInspector(); store.save(comp);
+  if (ctx.compOpened) ctx.compOpened();
 }
 
 function fileAct(a, id) {
@@ -237,9 +268,13 @@ function buildInspector() {
       ] },
       fxGroup(comp.master),
     ] }].concat(comp.master.fx.map((f) => fxTab(comp.master, f)).filter(Boolean));
+    var mtc = motionTabs(ctx, null);
+    tabs = tabs.concat(mtc.tabs);
     values = { c_aspect: aspectOf(comp), c_res: String(Math.min(comp.w, comp.h)), c_bg: comp.bg, c_tempo: comp.tempo || 120, c_preview: comp.preview || 'full' };
     comp.master.fx.forEach((f) => { for (const k in f.values) values[f.id + '.' + k] = f.values[k]; });
+    Object.assign(values, mtc.values);
     onChange = (k, v) => {
+      if (mtc.change(k, v)) return;
       if (k === '_fxlist') { if (v) insp.showTab('fx-' + v); return; }
       if (fxSet(k, v)) return;
       if (k === 'c_aspect' || k === 'c_res') setSize(insp.get('c_aspect'), insp.get('c_res'));
@@ -269,14 +304,17 @@ function buildInspector() {
     if (inst) { tabs = tabs.concat(inst.tabs || []); presets = inst.presets || null; keep = inst.keep || []; }
     else tabs.push({ id: 'wait', name: 'Loading', groups: [{ name: 'Loading', flat: true, rows: [{ type: 'note', text: rec && rec.error ? 'This layer could not start: ' + rec.error : 'Starting the layer…' }] }] });
     tabs = tabs.concat(L.fx.map((f) => fxTab(L, f)).filter(Boolean));
-    values = Object.assign({ _name: L.name }, L.values);
+    const mt = motionTabs(ctx, L);
+    tabs = tabs.concat(mt.tabs);
+    values = Object.assign({ _name: L.name }, L.values, mt.values);
     L.fx.forEach((f) => { for (const k in f.values) values[f.id + '.' + k] = f.values[k]; });
     onChange = (k, v) => {
+      if (mt.change(k, v)) return;
       if (k === '_fxlist') { if (v) insp.showTab('fx-' + v); return; }
       if (k === '_name') { L.name = v || L.kind; drawLeft(); save(); return; }
       if (fxSet(k, v)) return;
       if (L.values[k] === v) return;            // only what really changed reaches the layer (opening the panel changes nothing)
-      L.values[k] = v;
+      L.values[k] = v; engine.poke(L.id, k, v);
       if (inst && inst.change && k[0] !== '_') inst.change(k, v);
       save();
     };
@@ -292,10 +330,11 @@ function buildInspector() {
   const want = lastTab[inspFor];
   if (want) insp.showTab(want); else if (L) insp.showTab((tabs[1] || tabs[0]).id);   // a layer opens on its own controls
   insp.status(L ? (LAYERS[L.kind] ? LAYERS[L.kind].name : L.kind) : comp.w + ' × ' + comp.h);
+  markModded(ctx);
 }
 function fxSet(k, v) {
   const m = /^(f\d+)\.(.+)$/.exec(k); if (!m) return false;
-  const r = findFx(comp, m[1]); if (r && r.fx.values[m[2]] !== v) { r.fx.values[m[2]] = v; save(); }
+  const r = findFx(comp, m[1]); if (r && r.fx.values[m[2]] !== v) { r.fx.values[m[2]] = v; engine.poke(m[1], m[2], v); save(); }
   return true;
 }
 
@@ -322,7 +361,10 @@ function stageRect() {
 
 let fpsN = 0, fpsT = performance.now(), fpsText = '';
 function frame(now) {
+  clock.sync = comp.io.follow === 'midi' && midi.access ? midi.sync : null;
+  clock.follow = comp.io.snd === 'file' && sound.buffer ? sound.position : null;
   clock.tick(now);
+  if (!clock.sync && comp.tempo && clock.tempo !== comp.tempo) clock.tempo = comp.tempo;
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const cw = Math.round(innerWidth * dpr), ch = Math.round(innerHeight * dpr);
   if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
@@ -330,12 +372,18 @@ function frame(now) {
   // drawn at the size it shows on screen (never more than the composition itself)
   const pw = Math.min(comp.w, R.w * dpr * q), ph = pw * comp.h / comp.w;
   engine.resize(pw, ph);
+  // signals first: the sound and the .mid file as far as the clock has come, then reactions, then the live values
+  sound.update(clock, emit);
+  if (comp.io.midOn && comp.io.mid) filePlayer.step(comp.io.mid, clock, { loop: comp.io.midLoop });
+  mod.frame(comp);
+  mod.apply(comp);
   engine.render(comp, clock);
   engine.show([R.x * dpr, R.y * dpr, R.w * dpr, R.h * dpr].map(Math.round), [0.043, 0.043, 0.047]);
   document.documentElement.style.setProperty('--cx', R.cx + 'px');
   fpsN++;
   if (now - fpsT > 500) { fpsText = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · ' + engine.ms.toFixed(1) + ' ms'; fpsN = 0; fpsT = now; LP.status(fpsText); }
   if (insp) insp.tick(clock.dt);
+  tickSignals(ctx, now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -359,4 +407,4 @@ canvas.addEventListener('pointermove', (e) => {
 const endDrag = (e) => { if (drag && e.pointerId === drag.id) { drag = null; save(); } };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
 
-window.__studio = { get comp() { return comp; }, engine, clock, select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP };
+window.__studio = { get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP };

@@ -100,14 +100,19 @@ export function createEngine(gl, hooks = {}) {
     tmp: [target(gl, 4, 4, { float: true }), target(gl, 4, 4, { float: true })],
     result: null,
     ms: 0,
+    live: new Map(),        // layer or fx id → its live values (saved values + reactions + modulation; core/mod.js fills them)
   };
+  /* the object a layer or effect reads its values from: the same object for its whole life, refreshed each frame */
+  E.liveOf = (o) => { let v = E.live.get(o.id); if (!v) { v = Object.assign({}, o.values); E.live.set(o.id, v); } return v; };
+  E.poke = (id, k, val) => { const v = E.live.get(id); if (v) v[k] = val; };
 
   function hostFor(layer) {
     return {
       gl, engine: E, layer,
       get W() { return E.W; }, get H() { return E.H; }, get unit() { return E.unit; },
-      values: layer.values,
-      set(k, v) { layer.values[k] = v; if (hooks.onSet) hooks.onSet(layer, k, v); },
+      values: E.liveOf(layer),
+      saved: layer.values,
+      set(k, v) { layer.values[k] = v; E.poke(layer.id, k, v); if (hooks.onSet) hooks.onSet(layer, k, v); },
       busy(label, fn) { if (hooks.busy) hooks.busy(label, fn); else fn(); },
       trigger(ev) { if (hooks.trigger) hooks.trigger(layer, ev); },
     };
@@ -124,6 +129,7 @@ export function createEngine(gl, hooks = {}) {
         rec.inst = kind.create(hostFor(layer));
         const d = Object.assign({}, TRANSFORM, kind.blend ? { _blend: kind.blend } : {}, defaultsOf(rec.inst.tabs));
         for (const k in d) if (!(k in layer.values)) layer.values[k] = d[k];
+        Object.assign(E.liveOf(layer), layer.values);
         if (rec.inst.resize && E.W) rec.inst.resize(E.W, E.H);
       } catch (e) { rec.error = e.message || String(e); console.error(e); if (hooks.error) hooks.error(layer, rec.error); }
       rec.pending = false;
@@ -141,6 +147,7 @@ export function createEngine(gl, hooks = {}) {
     if (!kind) return rec;
     const d = defaultsOf(kind.rows);
     for (const k in d) if (!(k in fx.values)) fx.values[k] = d[k];
+    Object.assign(E.liveOf(fx), fx.values);
     try { rec.inst = kind.create({ gl, engine: E }); } catch (e) { console.error(e); if (hooks.error) hooks.error(fx, e.message); }
     return rec;
   }
@@ -149,10 +156,10 @@ export function createEngine(gl, hooks = {}) {
   E.sync = (comp) => {
     const live = new Set();
     comp.layers.forEach((l) => { live.add(l.id); if (!E.inst.has(l.id)) makeLayer(l); });
-    for (const [id, rec] of E.inst) if (!live.has(id)) { try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} rec.rt.dispose(); E.inst.delete(id); }
+    for (const [id, rec] of E.inst) if (!live.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} rec.rt.dispose(); E.inst.delete(id); }
     const liveFx = new Set();
     [comp.master].concat(comp.layers).forEach((o) => o.fx.forEach((f) => { liveFx.add(f.id); if (!E.fx.has(f.id)) makeFx(f); }));
-    for (const [id, rec] of E.fx) if (!liveFx.has(id)) { try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} E.fx.delete(id); }
+    for (const [id, rec] of E.fx) if (!liveFx.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} E.fx.delete(id); }
   };
   /* copy a texture (or a target's) into a target */
   E.blit = (tex, to) => draw(gl, P.copy, to, { uTex: { tex: tex.tex || tex } });
@@ -173,7 +180,7 @@ export function createEngine(gl, hooks = {}) {
       if (!fx.on) continue;
       const rec = E.fx.get(fx.id); if (!rec || !rec.inst) continue;
       const dst = src === E.tmp[0] ? E.tmp[1] : E.tmp[0];
-      rec.inst.render(src, dst, f, fx.values);
+      rec.inst.render(src, dst, f, E.live.get(fx.id) || fx.values);
       src = dst;
     }
     return src;
@@ -189,7 +196,9 @@ export function createEngine(gl, hooks = {}) {
     for (const layer of comp.layers) {
       const rec = E.inst.get(layer.id);
       if (!layer.on || !rec || !rec.inst) continue;
-      const v = layer.values, own = !!rec.kind.ownsTransform;
+      const v = E.live.get(layer.id) || layer.values;
+      if (v.__hide) continue;
+      const own = !!rec.kind.ownsTransform;
       const xf = { px: v._x / 100 * W, py: v._y / 100 * H, s: Math.max(1e-4, v._scale), r: v._rot, k: Math.max(1e-4, v._scale) * E.unit };
       const f = Object.assign({ xf, inv: inverse(xf, xf.k, 0, 0) }, base);
       bindTarget(gl, rec.rt, true);

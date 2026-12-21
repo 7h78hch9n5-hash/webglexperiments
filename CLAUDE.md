@@ -485,6 +485,33 @@ The README explains the project for humans; this file is the working context.
   AbortController, KA(); timers KI; page elements KE), opt.keys: false (no keyboard handling), opt.foot: false (no Settings / Keyboard
   block unless there is a Presets tab).
   Tested headless on the Mac's GPU (--use-angle=metal works for WebGL2 + three.js); not Safari.
+  Phase 2 (2026-12-21, branch claude/project-thread-i3l5bx, from `studio`): modulation, reactions, MIDI, .mid files, sound.
+  Live values: the engine draws from engine.liveOf(layer or fx) (one object per id for its whole life; host.values IS that object,
+  host.saved = layer.values), refilled each frame by core/mod.js apply(): saved values, then reactions' sets, then routes. Nothing
+  modulated is ever saved. engine.poke(id, k, v) writes a change straight into the live object. A layer with a showing reaction is
+  drawn only while its envelope is open (_op × envelope; __hide skips it).
+  comp.routes [{ id 'rN', on, to (layer/fx id), k, src lfo|sound|cc|react, shape/sync/rate/hz/phase, band, ch/cc, react, amt (share
+  of the control's range), centre up|mid, smooth }]; comp.reacts [{ id 'eN', on, layer, when note|hit|beat|bar|cc, from any|live|file,
+  ch, lo, hi, band, every, cc, chance, show hold|flash|toggle|none, len (beats), att, rel, vamt, sets [{to, k, by pitch|vel|rand|fixed,
+  lo, hi}] x3, glide, back, act (one of the layer's actions) }]; comp.io { midiIn, follow own|midi, latency, mid (parsed .mid: notes
+  [start, length, ch, note, vel] in beats, len, tempo, name), midOn, midLoop, snd off|file|input, sndName, vol, device, sens }.
+  Bus events: note {on, ch, note, vel, src live|file}, cc {ch, cc, value}, hit {band kick|snare|hat|loud, strength}, beat {n}, bar {n}.
+  core/midi.js: Web MIDI (Chrome/Edge), clock 0xF8 → tempo by a line fitted to the last 48 pulses; Start/Stop/Continue/Song position;
+  clock.sync = midi.sync when Tempo from = Ableton (clock.tick then takes beats and tempo from it, never stepping back). midi.receive(msg)
+  feeds a message by hand (tests). Learn: midi.learn = fn(ev) once. Notes named as Ableton does (60 = C3).
+  core/midifile.js parseMidi (SMF 0/1, PPQ only) + createFilePlayer (notes in beats, so they follow the tempo; loops; a jump restarts).
+  core/dsp.js: the listener (bass two 120 Hz low-passes, middle a 1 kHz band-pass, highs two 7 kHz high-passes, plus the whole) in
+  10 ms slices: level (top 30 dB under the band's loudest lately) and rise (dB over its ~0.25 s average). A sound file is heard whole
+  on load (listenAll), so hits are the same every play (and for phase 3's render); live input runs the same code in an AudioWorklet
+  (core/sound-worklet.js). core/sound.js finds hits from the slices as the clock passes them (rise crossing 3..12 dB by Hits
+  sensitivity, level > 0.2, a shortest gap per band), plays the file with the clock (clock.follow = its position), keeps it in
+  IndexedDB 'studio-media' under 'snd:' + comp id.
+  UI (studio/signals.js): left panel › Signals (Clock: position, play, back to start, Tempo from, Latency; MIDI; MIDI file; Sound with
+  a level meter; Hits sensitivity), inspector › Modulation and Reactions tabs (a layer and its effects; the Composition's for master
+  effects), a control picker = a kit 'custom' row holding a <select> by group. Controls something moves get a dot (.st-mod).
+  Tested in the sandbox (Chrome, software GL): a note shows the light at the pitch's place and the velocity's brightness and hides it
+  on note off; an LFO moves Level; a made-up .mid plays its 8 notes in time and loops; a made-up beat file gives its kicks and hats
+  at the right times; 200 fake clock pulses at 125 bpm read as 125.0 and Stop pauses. NOT tried with real Ableton, IAC or music.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

@@ -15,6 +15,19 @@
     background: color-mix(in srgb, var(--th-panel-bottom, #161719) 85%, transparent); color: var(--th-ink, #fff); pointer-events: none;
     opacity: 0; transition: opacity .15s; white-space: nowrap; }
   #busy.show { opacity: 1; }
+  /* signals: a control picker, readouts, the sound meter, and a mark on controls that something moves */
+  .st-pick { display: flex; align-items: center; gap: 10px; flex: 0 0 100%; margin: 2px 0 8px; }
+  .st-pick > span { flex: 0 0 auto; min-width: 72px; font-size: 12px; color: var(--th-ink2, #999); }
+  .st-pick select { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 8px; border-radius: 7px; font: inherit; font-size: 12.5px;
+    color: var(--th-ink, #fff); background: transparent; border: 1px solid color-mix(in srgb, var(--th-ink, #fff) 18%, transparent); }
+  .st-pick option, .st-pick optgroup { background: var(--th-panel-bottom, #161719); color: var(--th-ink, #fff); }
+  .st-pick select:focus-visible { outline: 2px solid var(--qs-tint, var(--th-accent, #ccc)); outline-offset: 1px; }
+  .st-read { flex: 0 0 100%; font-size: 12px; line-height: 1.45; color: var(--th-ink2, #999); margin: 0 0 8px; min-height: 1.45em; }
+  .st-read.st-big { font-size: 13px; color: var(--th-ink, #fff); font-variant-numeric: tabular-nums; }
+  .st-meter { flex: 0 0 100%; margin: 4px 0 10px; color: var(--th-ink, #fff); }
+  .st-meter canvas { width: 100%; height: 48px; display: block; }
+  .st-mod .ctl-klbl::after, .st-mod .ctl-lbl::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 6px; border-radius: 50%;
+    vertical-align: 2px; background: var(--qs-tint, var(--th-accent, #ccc)); }
   .fallback { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--th-ink2, #999); }
 </style>
 </head>

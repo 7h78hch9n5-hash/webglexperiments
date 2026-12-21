@@ -1,0 +1,190 @@
+/* Modulation and reactions: what makes the picture move with the music.
+
+   Every frame the engine draws from each layer's (and effect's) LIVE values, not its saved ones: the saved values, then what
+   reactions have set, then every modulation route on top. Nothing here changes the saved composition.
+
+   A route    { id, on, to: layer or effect id, k, src: 'lfo' | 'sound' | 'cc' | 'react',
+                shape, rate (beats a cycle), sync ('beats' | 'free'), hz, phase,     (lfo)
+                band ('bass' | 'mid' | 'high' | 'all'),                               (sound)
+                ch (0 = any), cc,                                                     (cc)
+                react (a reaction's id: its envelope),                                (react)
+                amt (−1..1, a share of the control's range), centre ('up' | 'mid'), smooth (s) }
+   A reaction { id, on, layer, when: 'note' | 'hit' | 'beat' | 'bar' | 'cc',
+                from ('any' | 'live' | 'file'), ch (0 = any), lo, hi (notes),          (note)
+                band ('kick' | 'snare' | 'hat' | 'loud'),                             (hit)
+                every (beats or bars), cc, ch,                                        (beat, bar, cc: crossing the middle)
+                chance (0..1),
+                show ('none' | 'hold' | 'flash' | 'toggle'), len (beats), att, rel (s), vamt (how much velocity sets the level),
+                sets: [{ to, k, by: 'pitch' | 'vel' | 'rand' | 'fixed', lo, hi }], glide (s), back (sets undo as it fades),
+                act (one of the layer's actions) }
+   Events on the bus: { type: 'note', on, ch, note, vel, src } · { type: 'cc', ch, cc, value } · { type: 'hit', band, strength }
+                      { type: 'beat', n } · { type: 'bar', n } */
+
+const TAU = Math.PI * 2;
+const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+const smooth = (t) => t * t * (3 - 2 * t);
+
+export const LFO_SHAPES = [['sine', 'Sine'], ['tri', 'Triangle'], ['up', 'Ramp up'], ['down', 'Ramp down'], ['square', 'Pulse'], ['steps', 'Random steps'], ['drift', 'Smooth random']];
+
+function lfo(shape, p, seed) {
+  const f = p - Math.floor(p), n = Math.floor(p);
+  switch (shape) {
+    case 'tri': return f < 0.5 ? f * 2 : 2 - f * 2;
+    case 'up': return f;
+    case 'down': return 1 - f;
+    case 'square': return f < 0.5 ? 1 : 0;
+    case 'steps': return hash(n, seed);
+    case 'drift': return hash(n, seed) + (hash(n + 1, seed) - hash(n, seed)) * smooth(f);
+    default: return 0.5 - 0.5 * Math.cos(f * TAU);
+  }
+}
+
+export function createMod({ engine, clock, midi, sound }) {
+  const M = {
+    spec: () => null,          // (owner id, key) → { min, max, step } of that control; set by the studio
+    actions: () => [],         // (layer id) → [[id, name, fn]]
+    listeners: new Set(),
+    last: null,                // the last event, for the panel
+  };
+  const RT = new Map();        // reaction id → its state now
+  const RS = new Map();        // route id → its smoothed value
+  let comp = null, lastBeat = null;
+
+  const rtOf = (r) => {
+    let s = RT.get(r.id);
+    if (!s) { s = { env: 0, held: new Set(), until: -1, vis: false, vel: 1, over: {}, kick: false }; RT.set(r.id, s); }
+    return s;
+  };
+  M.envOf = (id) => { const s = RT.get(id); return s ? s.env * s.lvl : 0; };
+  M.reset = () => { RT.clear(); RS.clear(); lastBeat = null; };
+
+  /* ---- events */
+  function matches(r, ev) {
+    if (!r.on) return false;
+    if (r.when === 'note') {
+      if (ev.type !== 'note') return false;
+      if (r.from && r.from !== 'any' && r.from !== ev.src) return false;
+      if (r.ch && r.ch !== ev.ch) return false;
+      return ev.note >= Math.min(r.lo, r.hi) && ev.note <= Math.max(r.lo, r.hi);
+    }
+    if (r.when === 'hit') return ev.type === 'hit' && ev.band === (r.band || 'kick');
+    if (r.when === 'beat' || r.when === 'bar') return ev.type === r.when && ev.n % Math.max(1, Math.round(r.every || 1)) === 0;
+    if (r.when === 'cc') return ev.type === 'cc' && ev.cc === r.cc && (!r.ch || r.ch === ev.ch) && ev.cross;
+    return false;
+  }
+  function fire(r, ev) {
+    const s = rtOf(r);
+    const strength = ev.type === 'note' ? ev.vel : ev.type === 'hit' ? ev.strength : 1;
+    const instant = ev.type !== 'note';
+    // a note off only closes what it opened
+    if (ev.type === 'note' && !ev.on) { s.held.delete(ev.src + ':' + ev.ch + ':' + ev.note); return; }
+    if (r.chance != null && r.chance < 1 && Math.random() >= r.chance) return;
+    s.vel = strength;
+    s.lvl = 1 - (r.vamt || 0) * (1 - strength);
+    if (r.show === 'toggle') s.vis = !s.vis;
+    else if (r.show === 'flash' || (r.show === 'hold' && instant)) s.until = clock.beats + Math.max(0.01, r.len || 0.25);
+    else if (r.show === 'hold') s.held.add(ev.src + ':' + ev.ch + ':' + ev.note);
+    s.kick = true;
+    if (!(r.att > 0)) s.env = r.show === 'toggle' ? (s.vis ? 1 : s.env) : 1;
+    // set controls from the event
+    for (const st of r.sets || []) {
+      if (!st || !st.k) continue;
+      let u;
+      if (st.by === 'pitch') u = ev.type === 'note' ? (r.hi === r.lo ? 0 : (ev.note - Math.min(r.lo, r.hi)) / Math.abs(r.hi - r.lo)) : 0;
+      else if (st.by === 'vel') u = strength;
+      else if (st.by === 'rand') u = Math.random();
+      else u = 0;
+      const v = st.lo + (st.hi - st.lo) * u;
+      const key = (st.to || r.layer) + '|' + st.k, o = s.over[key];
+      if (o && r.glide > 0) o.goal = v; else s.over[key] = { to: st.to || r.layer, k: st.k, v, goal: v };
+    }
+    if (r.act) { const a = (M.actions(r.layer) || []).find((x) => x[0] === r.act); if (a) try { a[2](strength); } catch (e) { console.error(e); } }
+  }
+  const ccPrev = new Map();
+  M.emit = (ev) => {
+    if (ev.type === 'cc') { const k = ev.ch * 128 + ev.cc, p = ccPrev.get(k) || 0; ev.cross = p < 0.5 && ev.value >= 0.5; ccPrev.set(k, ev.value); }
+    if (ev.type !== 'beat' && ev.type !== 'bar') M.last = ev;
+    if (comp) for (const r of comp.reacts || []) if (matches(r, ev) || (ev.type === 'note' && !ev.on && r.when === 'note')) fire(r, ev);
+    for (const f of M.listeners) try { f(ev); } catch (e) { console.error(e); }
+  };
+
+  /* ---- once a frame, before drawing */
+  M.frame = (c) => {
+    comp = c;
+    const dt = clock.dt;
+    // beats and bars as events
+    const b = Math.floor(clock.beats + 1e-6);
+    if (clock.jumped) lastBeat = b - 1;
+    if (clock.playing && lastBeat !== null && b > lastBeat) {
+      for (let n = Math.max(lastBeat + 1, b - 4); n <= b; n++) { M.emit({ type: 'beat', n }); if (n % 4 === 0) M.emit({ type: 'bar', n: n / 4 }); }
+    }
+    lastBeat = b;
+    // envelopes
+    const live = new Set();
+    for (const r of c.reacts || []) {
+      live.add(r.id);
+      const s = rtOf(r);
+      let want = 0;
+      if (!r.on || r.show === 'none') want = s.kick || s.held.size || clock.beats < s.until ? 1 : 0;
+      else if (r.show === 'toggle') want = s.vis ? 1 : 0;
+      else want = s.held.size || clock.beats < s.until || s.kick ? 1 : 0;
+      s.kick = false;
+      const step = (T) => (T > 0 ? (dt || 1 / 60) / T : 1);
+      s.env = want > s.env ? Math.min(want, s.env + step(r.att)) : Math.max(want, s.env - step(r.rel));
+      if (s.lvl == null) s.lvl = 1;
+      for (const key in s.over) { const o = s.over[key]; o.v += (o.goal - o.v) * (r.glide > 0 ? 1 - Math.exp(-(dt || 1 / 60) / r.glide) : 1); }
+    }
+    for (const id of RT.keys()) if (!live.has(id)) RT.delete(id);
+  };
+
+  /* ---- a source's value now, 0..1 */
+  function source(r) {
+    if (r.src === 'lfo') {
+      const p = r.sync === 'free' ? clock.t * (r.hz || 1) : clock.beats / Math.max(1 / 64, r.rate || 1);
+      return lfo(r.shape || 'sine', p + (r.phase || 0), (parseInt(String(r.id).slice(1), 10) || 1) * 7.3);
+    }
+    if (r.src === 'sound') return sound ? sound.levels[r.band || 'bass'] || 0 : 0;
+    if (r.src === 'cc') return midi ? midi.ccValue(r.ch || 0, r.cc || 1) : 0;
+    if (r.src === 'react') return M.envOf(r.react);
+    return 0;
+  }
+  M.source = source;
+
+  /* ---- the live values of every layer and effect */
+  M.apply = (c) => {
+    const owners = [c.master].concat(c.layers);
+    const all = [];
+    for (const L of c.layers) { all.push(L); for (const f of L.fx) all.push(f); }
+    for (const f of c.master.fx) all.push(f);
+    const vals = new Map();
+    for (const o of all) { const v = engine.liveOf(o); Object.assign(v, o.values); v.__hide = false; vals.set(o.id, v); }
+    // what reactions set, and whether they show their layer
+    const gate = new Map();
+    for (const r of c.reacts || []) {
+      const s = RT.get(r.id); if (!s) continue;
+      if (r.on && r.show && r.show !== 'none') gate.set(r.layer, Math.max(gate.get(r.layer) || 0, s.env * (s.lvl == null ? 1 : s.lvl)));
+      const w = r.back ? s.env : 1;
+      for (const key in s.over) {
+        const o = s.over[key], v = vals.get(o.to); if (!v || !(o.k in v) || typeof v[o.k] !== 'number') continue;
+        v[o.k] = v[o.k] + (o.v - v[o.k]) * w;
+      }
+    }
+    for (const [id, g] of gate) { const v = vals.get(id); if (v) { v._op = (v._op ?? 1) * g; if (g <= 0.0005) v.__hide = true; } }
+    // routes on top
+    const dt = clock.dt || 1 / 60;
+    for (const r of c.routes || []) {
+      if (!r.on || !r.k) continue;
+      const v = vals.get(r.to); if (!v || typeof v[r.k] !== 'number') continue;
+      let s = source(r);
+      if (r.smooth > 0) { const p = RS.has(r.id) ? RS.get(r.id) : s; s = p + (s - p) * (1 - Math.exp(-dt / r.smooth)); }
+      RS.set(r.id, s);
+      const sp = M.spec(r.to, r.k) || { min: 0, max: 1 };
+      const u = r.centre === 'mid' ? s * 2 - 1 : s;
+      let x = v[r.k] + (r.amt || 0) * u * (sp.max - sp.min);
+      if (sp.max > sp.min) x = Math.max(sp.min, Math.min(sp.max, x));
+      v[r.k] = x;
+    }
+    void owners;
+  };
+  return M;
+}
