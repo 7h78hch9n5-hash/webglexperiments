@@ -742,6 +742,20 @@ The README explains the project for humans; this file is the working context.
   Tested in the sandbox (Chromium, software GL): each draws without errors, jumping to a moment twice gives identical frames, keeps
   see-through parts, plays on an injected sound hit (Colour flip, Glitch cut, Grid), its panel, a 2 s MP4 with Glitch cut + Mosaic, 390
   wide. Not on the Mac's GPU, not Safari, not with real music, the feel not judged.
+  Sequencer (2026-12-21, plan agreed by the owner: https://claude.ai/artifact/HmqYJW6s39sFBhnDjvfpW2; build order: looks, effect steps, live scenes with
+  MIDI launch and Record, Ableton tracks). Looks include the effects, scenes don't set the tempo, 16 steps a bar.
+  Part 1, looks (core/looks.js; layer.looks = blocks {id, b, name, values, fx, src, edited, way}): a layer goes from preset to preset along its own Looks
+  row (timeline.js drawLooks / dragLook / lookMenu / openWay). Way in: cut, morph (eased, own curve; choices and heavy keys switch at `sw`) or any
+  kind of core/trans.js (applyOne, `same` = two looks of one layer; fade, blocks, wipe mix the picture without either look and with it: __mix in FS_COMP, uPrev).
+  What shows is worked out from the beat: base values, then the look, then keys, reactions, LFOs, routes. A change in the inspector or on the picture goes into the look
+  under the playhead (main.js setVal / setLookFx; valsNow, fxNow read it). Drawn ways and cuts between looks that must rebuild use a second instance, the ghost ('<id>~',
+  engine.ghost), kept ready with the next look, and the two swap (engine.swap): never hold on to engine.layerInst(id), it changes; the inspector's buttons go through
+  liveButtons. host.set on a layer with looks holds until the look changes (rec.over) unless engine.byHand. A layer kind may give heavyKeys, heavy(k), settle(keys)
+  (Threshold: terrain, mesh). Engine: a layer that was not drawn for over a second, or that cut to another look, gets f.jumped; shorter gaps are caught up in f.dt.
+  Saved looks: localStorage 'studio-looks' (kind, name, values, effects), the same list as the inspector's Presets › Yours (kit opt.user / opt.onUser, [studio], not in
+  the design system). A preset in the inspector no longer resets the layer's place or its effects. Escape closes a timeline pop-up before the panel sees it.
+  Tested in the sandbox: every way on Plasma and Text, jumping twice gives identical frames and playing into a moment equals jumping there (except in and after a morph of a
+  speed, as with keyed speeds); menus, dragging, renaming, undo, duplicate, split, saved looks with effects, a 2 s MP4, 390 wide. Not on the Mac's GPU, not Safari.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.

@@ -7,10 +7,13 @@
    An effect kind (studio/effects/*.js) is { kind, name, rows: [kit rows], create(host) → { render(src, dst, f, v), dispose?() } }
    f.jumped: the clock jumped this frame (a scrub, a loop, a render's first frame): a layer or effect that adds things up over
    time sets them to where f.t is, so the timeline and renders always show the same moment the same way.
+     Optional, for looks (core/looks.js): heavyKeys [keys the layer rebuilds for: they switch instead of gliding], heavy(k),
+     settle(keys) (rebuild now for these changed keys, before the next frame; without it change() is called for each).
    Values: a layer's own keys and _x _y _scale _rot _op _blend in layer.values; an effect's in fx.values. */
 
 import { program, target, draw, bindTarget, hexRGB } from './gl.js';
 import { TRANSFORM } from './comp.js';
+import { ghostId } from './looks.js';
 import { LAYERS } from '../layers/index.js';
 import { EFFECTS } from '../effects/index.js';
 
@@ -18,7 +21,8 @@ const BLEND_ID = { normal: 0, add: 1, screen: 2, multiply: 3, overlay: 4, differ
 
 const FS_COMP = `#version 300 es
 precision highp float;
-uniform sampler2D uBase, uLayer;
+uniform sampler2D uBase, uLayer, uPrev;
+uniform vec4 uMix;       // two looks of one layer crossing over: kind (1 fade, 2 blocks, 3 wipe), amount, seed, way; uPrev has the old look
 uniform mat3 uInv;
 uniform vec2 uRes;
 uniform float uOp, uFlash;
@@ -74,6 +78,17 @@ void main() {
   else {
     vec3 cs = L.a > 1e-5 ? L.rgb / L.a : vec3(0.0), cb = B.a > 1e-5 ? B.rgb / B.a : vec3(0.0);
     o = vec4(L.rgb * (1.0 - B.a) + B.rgb * (1.0 - L.a) + L.a * B.a * bl(cb, cs), L.a + B.a * (1.0 - L.a));
+  }
+  int mk = int(uMix.x + 0.5);
+  if (mk > 0) {
+    float m = uMix.y;
+    if (mk == 2) { vec2 cell = floor(su * vec2(16.0, 9.0)); m = step(h2(cell.x + cell.y * 31.0, 9.0 + mod(uMix.z, 97.0)), uMix.y * 1.001); }
+    else if (mk == 3) {
+      int w = int(uMix.w + 0.5);
+      float e = w == 1 ? 1.0 - su.x : w == 2 ? 1.0 - su.y : w == 3 ? su.y : su.x;
+      m = 1.0 - smoothstep(uMix.y * 1.12 - 0.12, uMix.y * 1.12, e);
+    }
+    o = mix(texture(uPrev, vUv), o, m);
   }
   if (uFlash > 0.0) o = vec4(o.rgb + vec3(uFlash), max(o.a, uFlash));
 }`;
@@ -146,6 +161,8 @@ export function createEngine(gl, hooks = {}) {
     inst: new Map(),        // layer id → { kind, inst, rt, pending, error }
     fx: new Map(),          // fx id → { kind, inst }
     acc: [target(gl, 4, 4, { float: true }), target(gl, 4, 4, { float: true })],
+    acc3: null,             // a third one, made when two looks cross over
+    ghosts: new Map(),      // layer id → its second instance's layer (core/looks.js)
     tmp: [target(gl, 4, 4, { float: true }), target(gl, 4, 4, { float: true })],
     result: null,
     ms: 0,
@@ -155,13 +172,21 @@ export function createEngine(gl, hooks = {}) {
   E.liveOf = (o) => { let v = E.live.get(o.id); if (!v) { v = Object.assign({}, o.values); E.live.set(o.id, v); } return v; };
   E.poke = (id, k, val) => { const v = E.live.get(id); if (v) v[k] = val; };
 
-  function hostFor(layer) {
+  function hostFor(layer, rec) {
+    const vals = E.liveOf(layer);
     return {
       gl, engine: E, layer,
       get W() { return E.W; }, get H() { return E.H; }, get unit() { return E.unit; },
-      values: E.liveOf(layer),
+      values: vals,
       saved: layer.values,
-      set(k, v) { layer.values[k] = v; E.poke(layer.id, k, v); if (hooks.onSet) hooks.onSet(layer, k, v); },
+      // the layer changes a value itself. On a layer with looks that holds until the look changes (it is not saved), unless a
+      // person asked for it (a button in the inspector: E.byHand)
+      set(k, v) {
+        if (rec.over) { vals[k] = v; if (E.byHand && hooks.onSet) hooks.onSet(layer, k, v); else rec.over[k] = v; return; }
+        // (after a swap this instance may stand for the layer whose ghost it was made as)
+        const id = layer.id.replace('~', ''), own = (E.comp && E.comp.layers.find((l) => l.id === id)) || layer;
+        own.values[k] = v; vals[k] = v; if (rec.seen) rec.seen[k] = v; if (hooks.onSet) hooks.onSet(layer, k, v);
+      },
       busy(label, fn) { if (hooks.busy) hooks.busy(label, fn); else fn(); },
       trigger(ev) { if (hooks.trigger) hooks.trigger(layer, ev); },
     };
@@ -169,16 +194,17 @@ export function createEngine(gl, hooks = {}) {
 
   function makeLayer(layer) {
     const kind = LAYERS[layer.kind];
-    const rec = { kind, inst: null, rt: target(gl, E.W || 4, E.H || 4, { float: true }), pending: true, error: null };
+    const rec = { kind, inst: null, rt: target(gl, E.W || 4, E.H || 4, { float: true }), pending: true, error: null, seen: null, look: null, over: null, lag: 0 };
     E.inst.set(layer.id, rec);
     if (!kind) { rec.error = 'Unknown layer kind ' + layer.kind; rec.pending = false; return rec; }
     const go = () => {
       if (E.inst.get(layer.id) !== rec) return;
       try {
-        rec.inst = kind.create(hostFor(layer));
+        rec.inst = kind.create(hostFor(layer, rec));
         const d = Object.assign({}, TRANSFORM, kind.blend ? { _blend: kind.blend } : {}, defaultsOf(rec.inst.tabs));
         for (const k in d) if (!(k in layer.values)) layer.values[k] = d[k];
         Object.assign(E.liveOf(layer), layer.values);
+        rec.seen = Object.assign({}, layer.values);          // what it was built with (core/looks.js settle)
         if (rec.inst.resize && E.W) rec.inst.resize(E.W, E.H);
       } catch (e) { rec.error = e.message || String(e); console.error(e); if (hooks.error) hooks.error(layer, rec.error); }
       rec.pending = false;
@@ -203,13 +229,38 @@ export function createEngine(gl, hooks = {}) {
 
   /* make what the composition has and drop what it no longer has */
   E.sync = (comp) => {
+    E.comp = comp;
     const live = new Set();
     comp.layers.forEach((l) => { live.add(l.id); if (!E.inst.has(l.id)) makeLayer(l); });
+    for (const [id, g] of E.ghosts) { const l = comp.layers.find((x) => x.id === id); if (!l) { E.ghosts.delete(id); continue; } live.add(g.id); g.fx = ghostFx(l); }
     for (const [id, rec] of E.inst) if (!live.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} rec.rt.dispose(); E.inst.delete(id); }
     const liveFx = new Set();
     [comp.master].concat(comp.layers).forEach((o) => o.fx.forEach((f) => { liveFx.add(f.id); if (!E.fx.has(f.id)) makeFx(f); }));
+    for (const g of E.ghosts.values()) g.fx.forEach((f) => { liveFx.add(f.id); if (!E.fx.has(f.id)) makeFx(f); });
     for (const [id, rec] of E.fx) if (!liveFx.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} E.fx.delete(id); }
   };
+  /* a layer's second instance (core/looks.js): made or let go, and swapped with the first */
+  const ghostFx = (l) => l.fx.map((f) => ({ id: ghostId(f.id), kind: f.kind, on: f.on, values: f.values }));
+  const drop = (map, id) => { const rec = map.get(id); if (!rec) return; E.live.delete(id); map.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} if (rec.rt) rec.rt.dispose(); };
+  E.ghost = (l, want) => {
+    let g = E.ghosts.get(l.id);
+    if (!want) { if (g) { E.ghosts.delete(l.id); drop(E.inst, g.id); g.fx.forEach((f) => drop(E.fx, f.id)); } return null; }
+    if (!g) {
+      g = { id: ghostId(l.id), kind: l.kind, name: l.name, on: true, values: Object.assign({}, l.values), fx: ghostFx(l) };
+      E.ghosts.set(l.id, g); makeLayer(g);
+    }
+    if (g.fx.length !== l.fx.length || g.fx.some((f, i) => f.id !== ghostId(l.fx[i].id))) { const old = g.fx; g.fx = ghostFx(l); old.forEach((f) => { if (!g.fx.some((x) => x.id === f.id)) drop(E.fx, f.id); }); }
+    g.fx.forEach((f) => { if (!E.fx.has(f.id)) makeFx(f); });
+    return E.inst.get(g.id);
+  };
+  E.swap = (l) => {
+    const sw = (map, a) => { const b = ghostId(a), x = map.get(a), y = map.get(b); if (x && y) { map.set(a, y); map.set(b, x); } };
+    sw(E.inst, l.id); sw(E.live, l.id);
+    l.fx.forEach((f) => { sw(E.fx, f.id); sw(E.live, f.id); });
+  };
+  E.kindOf = (l) => LAYERS[l.kind];
+  /* a value was changed by hand: tell the instance (what it is told is kept, so looks know what it was built with) */
+  E.changed = (id, k, v) => { const rec = E.inst.get(id); if (!rec || !rec.inst || k[0] === '_') return; if (rec.seen) rec.seen[k] = v; if (rec.inst.change) rec.inst.change(k, v); };
   /* copy a texture (or a target's) into a target */
   E.blit = (tex, to) => draw(gl, P.copy, to, { uTex: { tex: tex.tex || tex } });
   E.layerInst = (id) => { const r = E.inst.get(id); return r && r.inst; };
@@ -220,16 +271,17 @@ export function createEngine(gl, hooks = {}) {
     W = Math.max(2, Math.round(W)); H = Math.max(2, Math.round(H));
     if (W === E.W && H === E.H) return;
     E.W = W; E.H = H; E.unit = Math.min(W, H) / 1080;
-    E.acc.concat(E.tmp).forEach((t) => t.resize(W, H));
+    E.acc.concat(E.tmp, E.acc3 || []).forEach((t) => t.resize(W, H));
     for (const rec of E.inst.values()) { rec.rt.resize(W, H); if (rec.inst && rec.inst.resize) rec.inst.resize(W, H); }
   };
 
   function runFx(list, src, f) {
     for (const fx of list) {
-      if (!fx.on) continue;
+      const lv = E.live.get(fx.id);
+      if (lv && lv.__on != null ? !lv.__on : !fx.on) continue;
       const rec = E.fx.get(fx.id); if (!rec || !rec.inst) continue;
       const dst = src === E.tmp[0] ? E.tmp[1] : E.tmp[0];
-      rec.inst.render(src, dst, f, E.live.get(fx.id) || fx.values);
+      rec.inst.render(src, dst, f, lv || fx.values);
       src = dst;
     }
     return src;
@@ -239,39 +291,63 @@ export function createEngine(gl, hooks = {}) {
   E.render = (comp, clock) => {
     const t0 = performance.now(), W = E.W, H = E.H;
     const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, jumped: !!clock.jumped, W, H, unit: E.unit };
-    let a = E.acc[0], b = E.acc[1];
+    let a = E.acc[0], b = E.acc[1], spare = E.acc3;
     const bg = hexRGB(comp.bg);
     draw(gl, P.fill, a, { uC: [bg[0], bg[1], bg[2], 1] });
     for (const layer of comp.layers) {
       const rec = E.inst.get(layer.id);
       if (!layer.on || !rec || !rec.inst) continue;
       const v = E.live.get(layer.id) || layer.values;
-      if (v.__hide) continue;
+      // the look going out, under the one coming in (core/looks.js)
+      const gh = E.ghosts.get(layer.id), gr = gh && E.inst.get(gh.id), gv = gh && E.live.get(gh.id);
+      const base0 = a; let crossed = false;
+      if (gr && gr.inst && gv && !gv.__hide) { if (one(gh, gr, gv, a, b)) { [a, b] = [b, a]; crossed = true; } }
+      else if (gr && gr.inst) {
+        gr.lag = base.jumped ? 0 : gr.lag + base.dt;
+        // drawn once, unseen, as soon as it has its look: shaders and pictures are ready before the change, not at it
+        if (gr.look && gr.warm !== gr.look && gv) { gr.warm = gr.look; gr.jump = true; one(gh, gr, gv, a, b); gr.jump = true; }
+      }
+      if (v.__hide) { if (!base.jumped) rec.lag += base.dt; else rec.lag = 0; continue; }
       const tr = v.__tr || [0, 0, 0, 0], flash = v.__flash || 0;
       if (rec.kind.adjust) {
         // an effects layer: its effects work on everything under it, laid back over with its opacity and blend
         const f = Object.assign({ xf: null, inv: null }, base);
+        if (rec.jump) { f.jumped = true; rec.jump = false; }
         const src = runFx(layer.fx, a, f);
         if (src === a) continue;
-        draw(gl, P.comp, b, { uBase: { tex: a.tex }, uLayer: { tex: src.tex }, uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)),
+        draw(gl, P.comp, b, { uBase: { tex: a.tex }, uLayer: { tex: src.tex }, uPrev: { tex: a.tex }, uMix: [0, 0, 0, 0], uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)),
           uMode: { i: BLEND_ID[v._blend] || 0 }, uInv: IDN, uTr: tr, uFlash: flash });
         [a, b] = [b, a];
         continue;
       }
+      if (crossed && v.__mix) {
+        // the new look over what was there before either, mixed with the old one's picture
+        const c = spare || (E.acc3 = target(gl, W, H, { float: true })); if (c.w !== W || c.h !== H) c.resize(W, H);
+        if (one(layer, rec, v, base0, c, a)) { spare = base0; [a, b] = [c, a]; } else spare = c;
+        continue;
+      }
+      if (one(layer, rec, v, a, b)) [a, b] = [b, a];
+    }
+    /* draw one layer over `from` into `to`; prev: the old look's picture, to cross over from */
+    function one(layer, rec, v, from, to, prev) {
+      const tr = v.__tr || [0, 0, 0, 0], flash = v.__flash || 0;
       const own = !!rec.kind.ownsTransform;
       const xf = { px: v._x / 100 * W, py: v._y / 100 * H, s: Math.max(1e-4, v._scale), r: v._rot, k: Math.max(1e-4, v._scale) * E.unit };
       const f = Object.assign({ xf, inv: inverse(xf, xf.k, 0, 0) }, base);
+      // time it was not drawn: caught up when short, else it starts from where the clock is, as after a jump
+      if (rec.jump || rec.lag > 1) f.jumped = true; else if (!f.jumped) f.dt += rec.lag;
+      rec.jump = false; rec.lag = 0;
       rec.inv = f.inv;                                     // kept for E.pick
       rec.cinv = own ? null : inverse(xf, xf.s, W / 2, H / 2);   // and for the outline
       bindTarget(gl, rec.rt, true);
-      try { rec.inst.render(rec.rt, f); } catch (e) { console.error(e); rec.inst = null; rec.error = e.message; if (hooks.error) hooks.error(layer, rec.error); continue; }
+      try { rec.inst.render(rec.rt, f); } catch (e) { console.error(e); rec.inst = null; rec.error = e.message; if (hooks.error) hooks.error(layer, rec.error); return false; }
       const src = runFx(layer.fx, rec.rt, f);
       if (E.wantBounds === layer.id) { E.wantBounds = null; rec.bnd = measure(rec, src); }
-      draw(gl, P.comp, b, {
-        uBase: { tex: a.tex }, uLayer: { tex: src.tex }, uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)), uMode: { i: BLEND_ID[v._blend] || 0 },
+      draw(gl, P.comp, to, {
+        uBase: { tex: from.tex }, uLayer: { tex: src.tex }, uPrev: { tex: (prev || from).tex }, uMix: prev ? v.__mix : [0, 0, 0, 0], uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)), uMode: { i: BLEND_ID[v._blend] || 0 },
         uInv: own ? IDN : rec.cinv, uTr: tr, uFlash: flash,
       });
-      [a, b] = [b, a];
+      return true;
     }
     const out = runFx(comp.master.fx, a, base);
     E.result = out;

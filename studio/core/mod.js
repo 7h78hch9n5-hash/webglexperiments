@@ -26,6 +26,7 @@
    'fN.key' belong to that effect. Their wave is placed by T = beats × 60 / tempo, which the inspector's tick is given too. */
 import { valueAt, loopOf } from './keys.js';
 import { applyTrans } from './trans.js';
+import { applyLooks, ghostId } from './looks.js';
 
 export const KNOB_EVENTS = [['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat'], ['loud', 'Loud moment'], ['note', 'A note']];
 export const evId = (ev) => ev.type === 'hit' ? ev.band : ev.type === 'beat' || ev.type === 'bar' ? ev.type : ev.type === 'note' && ev.on ? 'note' : null;
@@ -207,16 +208,20 @@ export function createMod({ engine, clock, midi, sound }) {
     for (const L of c.layers) { all.push(L); for (const f of L.fx) all.push(f); }
     for (const f of c.master.fx) all.push(f);
     const vals = new Map();
-    for (const o of all) { const v = engine.liveOf(o); Object.assign(v, o.values); v.__hide = false; v.__tr = null; v.__flash = 0; vals.set(o.id, v); }
+    for (const o of all) { const v = engine.liveOf(o); Object.assign(v, o.values); v.__hide = false; v.__tr = null; v.__mix = null; v.__flash = 0; v.__on = o.on; vals.set(o.id, v); }
+    // looks: the preset a layer shows now, or the way from one to the next (its second instance, when there is one, gets values too)
+    const crossing = applyLooks(c, clock.beats, vals, engine, M.spec);
+    const both = (id) => { const g = ghostId(id), v = vals.get(id); return !v ? [] : vals.has(g) ? [v, vals.get(g)] : [v]; };
     // keyframes take the place of the saved value; a layer outside its stretch of the timeline is not drawn
     const ks = c.keys || {}, b = clock.beats;
     for (const o of all) {
-      const kk = ks[o.id], v = vals.get(o.id);
-      if (kk) for (const k in kk) { const x = valueAt(kk[k], b, loopOf(c, o.id, k)); if (x !== undefined) v[k] = x; }
+      const kk = ks[o.id];
+      if (kk) for (const k in kk) { const x = valueAt(kk[k], b, loopOf(c, o.id, k)); if (x !== undefined) for (const v of both(o.id)) v[k] = x; }
     }
     for (const L of c.layers) if ((L.in > 0 && b < L.in) || (L.out != null && b >= L.out)) vals.get(L.id).__hide = true;
     // transitions: both layers draw through the hand-over, each its share of it
     applyTrans(c, b, vals);
+    crossing.forEach((fn) => fn());
     // what reactions set, and whether they show their layer
     const gate = new Map();
     for (const r of c.reacts || []) {
@@ -224,8 +229,8 @@ export function createMod({ engine, clock, midi, sound }) {
       if (r.on && r.show && r.show !== 'none') gate.set(r.layer, Math.max(gate.get(r.layer) || 0, s.env * (s.lvl == null ? 1 : s.lvl)));
       const w = r.back ? s.env : 1;
       for (const key in s.over) {
-        const o = s.over[key], v = vals.get(o.to); if (!v || !(o.k in v) || typeof v[o.k] !== 'number') continue;
-        v[o.k] = v[o.k] + (o.v - v[o.k]) * w;
+        const o = s.over[key];
+        for (const v of both(o.to)) if (typeof v[o.k] === 'number') v[o.k] = v[o.k] + (o.v - v[o.k]) * w;
       }
     }
     // knob LFOs (the kit's editor)
@@ -257,11 +262,14 @@ export function createMod({ engine, clock, midi, sound }) {
         const x = Math.max(0, 1 - st.age / Math.max(0.02, kc.ktime || 0.4));
         off += x * x * (st.amp == null ? 1 : st.amp) * (kc.kamt == null ? 0.25 : kc.kamt) * span;
       }
-      let x = Math.max(sp.min, Math.min(sp.max, v[k] + off));
-      if (sp.step >= 1) x = Math.round(x);
-      v[k] = x;
+      for (const w of both(to)) {
+        if (typeof w[k] !== 'number') continue;
+        let x = Math.max(sp.min, Math.min(sp.max, w[k] + off));
+        if (sp.step >= 1) x = Math.round(x);
+        w[k] = x;
+      }
     }
-    for (const [id, g] of gate) { const v = vals.get(id); if (v) { v._op = (v._op ?? 1) * g; if (g <= 0.0005) v.__hide = true; } }
+    for (const [id, g] of gate) for (const v of both(id)) { if (v) { v._op = (v._op ?? 1) * g; if (g <= 0.0005) v.__hide = true; } }
     // routes on top
     const dt = clock.dt || 1 / 60;
     for (const r of c.routes || []) {
@@ -272,9 +280,12 @@ export function createMod({ engine, clock, midi, sound }) {
       RS.set(r.id, s);
       const sp = M.spec(r.to, r.k) || { min: 0, max: 1 };
       const u = r.centre === 'mid' ? s * 2 - 1 : s;
-      let x = v[r.k] + (r.amt || 0) * u * (sp.max - sp.min);
-      if (sp.max > sp.min) x = Math.max(sp.min, Math.min(sp.max, x));
-      v[r.k] = x;
+      for (const w of both(r.to)) {
+        if (typeof w[r.k] !== 'number') continue;
+        let x = w[r.k] + (r.amt || 0) * u * (sp.max - sp.min);
+        if (sp.max > sp.min) x = Math.max(sp.min, Math.min(sp.max, x));
+        w[r.k] = x;
+      }
     }
     void owners;
   };

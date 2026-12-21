@@ -1642,7 +1642,8 @@ export default {
   // =====================================================================
   // Heavy rebuilds (run after a short "working" message so it paints first)
   // =====================================================================
-  const heavy = (label, fn) => host.busy(label, fn);   // [studio] the studio says what is happening, then runs it
+  let atOnce = false;
+  const heavy = (label, fn) => (atOnce ? fn() : host.busy(label, fn));   // [studio] the studio says what is happening, then runs it
   function applySeedOffset() {
     const s = P.shape.seed;
     const o = s - 921;
@@ -2486,12 +2487,26 @@ export default {
     host.engine.blit(glTex, out);
   }
 
+  const HEAVY = Object.keys(PATH).filter((k) => PATH[k][0] === 'shape' || ['surface.quality', 'image.scale', 'overlay.meshStep', 'camera.mode', 'camera.orbitDist', 'camera.bends', 'camera.reach'].some((p) => KEY[p] === k));
   return {
     tabs: SPEC.tabs, presets: SPEC.presets, keep: SPEC.keep,
     actions: SPEC.reactions,
     render: frame,
     resize() { fitView(); },
     change(k, v) { SPEC.onChange(k, v); },
+    /* for looks: what the terrain, the mesh or the pictures are built from switches instead of gliding, and is rebuilt at once */
+    heavyKeys: HEAVY, heavy: (k) => HEAVY.includes(k),
+    settle(keys) {
+      syncFromPanel();
+      const has = (...p) => p.some((x) => keys.includes(KEY[x]));
+      atOnce = true; clearTimeout(rebuildTimer);
+      try {
+        if (has('image.scale')) applyScale();
+        if (has('surface.quality')) rebuildMesh();
+        if (keys.some((k) => PATH[k] && PATH[k][0] === 'shape') || has('camera.mode', 'camera.orbitDist', 'camera.bends', 'camera.reach')) regenTerrain();
+        if (has('overlay.meshStep')) rebuildOverlay();
+      } finally { atOnce = false; }
+    },
     preset() { SPEC.onPreset(); },
     dispose() {
       [rtScene, rtDof, bloomA1, bloomB1, bloomA2, bloomB2, streakSrc, streakH, streakV, prevA, prevB, rtOut].forEach((t) => t && t.dispose && t.dispose());

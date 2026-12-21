@@ -46,52 +46,59 @@ export function outgoingFor(comp, L) {
 export function applyTrans(comp, beats, vals) {
   const order = new Map(comp.layers.map((l, i) => [l.id, i]));
   for (const t of comp.trans || []) {
-    const [s, e] = spanOf(t);
-    if (!(t.len > 0) || beats < s || beats >= e) continue;
     const vb = vals.get(t.b), va = t.a ? vals.get(t.a) : null;
-    if (!vb) continue;
-    const p = (beats - s) / t.len, ep = smooth(p), rate = Math.max(1 / 64, t.rate || 0.25);
-    const step = Math.floor((beats - s) / rate + 1e-6), seed = idNum(t) * 101;
-    vb.__hide = false; if (va) va.__hide = false;
-    const bTop = !va || (order.get(t.b) ?? 0) > (order.get(t.a) ?? 0);
-    const tr = (v, k, q, d) => { if (v) v.__tr = [SHADER_KIND[k] || 0, q, step + seed, d || 0]; };
-    switch (t.kind) {
-      case 'strobe': {
-        // alternate, the new layer on odd steps; the last step always the new one
-        const last = Math.floor((t.len - 1e-6) / rate), showB = step % 2 === 1 || step >= last;
-        if (va) { if (showB) va.__hide = true; else vb.__hide = true; }
-        else if (!showB) vb.__hide = true;
-        break;
-      }
-      case 'glitch': {
-        const amt = Math.sin(Math.PI * p), showB = hash(step, seed) < p;
-        if (va) { if (showB) va.__hide = true; else vb.__hide = true; } else if (!showB) vb._op *= 0.25 + 0.75 * p;
-        tr(vb, 'glitch', amt); tr(va, 'glitch', amt);
-        break;
-      }
-      case 'blocks': tr(vb, 'blocks', p); break;
-      case 'wipe': tr(vb, 'wipe', ep, ['left', 'right', 'up', 'down'].indexOf(t.dir || 'left')); break;
-      case 'flash': {
-        if (bTop) vb._op *= p < 0.5 ? 0 : 1; else if (va) va._op *= p < 0.5 ? 1 : 0;
-        if (p >= 0.5 && va && bTop) va.__hide = true;
-        if (p < 0.5 && va && !bTop) vb.__hide = true;
-        vb.__flash = Math.pow(1 - Math.abs(2 * p - 1), 2.2);
-        break;
-      }
-      case 'zoom': {
-        vb._scale *= 1 + 0.5 * (1 - ep) * (1 - ep);
-        if (va) va._scale *= 1 + 0.25 * ep;
-        if (bTop) vb._op *= Math.min(1, p * 2.5); else if (va) va._op *= Math.min(1, (1 - p) * 2.5);
-        break;
-      }
-      case 'push': {
-        const d = t.dir || 'left', ax = d === 'left' || d === 'right' ? '_x' : '_y', sg = d === 'left' || d === 'down' ? -1 : 1;
-        vb[ax] += sg * (1 - ep) * 100; if (va) va[ax] -= sg * ep * 100;
-        break;
-      }
-      default: {                                      // fade
-        if (bTop) vb._op *= ep; else if (va) va._op *= 1 - ep;
-      }
+    if (vb) applyOne(t, beats, vb, va, !va || (order.get(t.b) ?? 0) > (order.get(t.a) ?? 0), false);
+  }
+}
+/* one transition on two sets of live values. bTop: the incoming one is drawn over the outgoing. same: they are two looks of one
+   layer (core/looks.js), which cross over within the layer's own place in the stack: fade, wipe and blocks then mix the picture
+   without either look and with it (__mix), so a see-through layer hands over cleanly too */
+export function applyOne(t, beats, vb, va, bTop, same) {
+  const [s, e] = spanOf(t);
+  if (!(t.len > 0) || beats < s || beats >= e) return;
+  const p = (beats - s) / t.len, ep = smooth(p), rate = Math.max(1 / 64, t.rate || 0.25);
+  const step = Math.floor((beats - s) / rate + 1e-6), seed = idNum(t) * 101;
+  vb.__hide = false; if (va) va.__hide = false;
+  const way = ['left', 'right', 'up', 'down'].indexOf(t.dir || 'left');
+  const tr = (v, k, q, d) => { if (v) v.__tr = [SHADER_KIND[k] || 0, q, step + seed, d || 0]; };
+  if (same && (t.kind === 'fade' || t.kind === 'wipe' || t.kind === 'blocks')) { vb.__mix = [{ fade: 1, blocks: 2, wipe: 3 }[t.kind], t.kind === 'blocks' ? p : ep, seed, way]; return; }
+  switch (t.kind) {
+    case 'strobe': {
+      // alternate, the new layer on odd steps; the last step always the new one
+      const last = Math.floor((t.len - 1e-6) / rate), showB = step % 2 === 1 || step >= last;
+      if (va) { if (showB) va.__hide = true; else vb.__hide = true; }
+      else if (!showB) vb.__hide = true;
+      break;
+    }
+    case 'glitch': {
+      const amt = Math.sin(Math.PI * p), showB = hash(step, seed) < p;
+      if (va) { if (showB) va.__hide = true; else vb.__hide = true; } else if (!showB) vb._op *= 0.25 + 0.75 * p;
+      tr(vb, 'glitch', amt); tr(va, 'glitch', amt);
+      break;
+    }
+    case 'blocks': tr(vb, 'blocks', p); break;
+    case 'wipe': tr(vb, 'wipe', ep, way); break;
+    case 'flash': {
+      if (bTop) vb._op *= p < 0.5 ? 0 : 1; else if (va) va._op *= p < 0.5 ? 1 : 0;
+      if (p >= 0.5 && va && bTop) va.__hide = true;
+      if (p < 0.5 && va && !bTop) vb.__hide = true;
+      vb.__flash = Math.pow(1 - Math.abs(2 * p - 1), 2.2);
+      break;
+    }
+    case 'zoom': {
+      vb._scale *= 1 + 0.5 * (1 - ep) * (1 - ep);
+      if (va) va._scale *= 1 + 0.25 * ep;
+      if (bTop) vb._op *= Math.min(1, p * 2.5); else if (va) va._op *= Math.min(1, (1 - p) * 2.5);
+      if (same && va) va._op *= Math.min(1, (1 - p) * 2.5);                 // (it is gone by the end, also behind a see-through look)
+      break;
+    }
+    case 'push': {
+      const d = t.dir || 'left', ax = d === 'left' || d === 'right' ? '_x' : '_y', sg = d === 'left' || d === 'down' ? -1 : 1;
+      vb[ax] += sg * (1 - ep) * 100; if (va) va[ax] -= sg * ep * 100;
+      break;
+    }
+    default: {                                      // fade
+      if (bTop) vb._op *= ep; else if (va) va._op *= 1 - ep;
     }
   }
 }

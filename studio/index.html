@@ -107,6 +107,16 @@
   @container (max-width: 620px) { .st-tl [data-a=zin], .st-tl [data-a=zout], .st-tl [data-a=fit], .st-tl .tl-sep { display: none; } }
   @container (max-width: 520px) { .st-tl .tl-lab { display: none; } }
   @media (max-width: 819px) { .st-tl .tl-main, .st-tl .tl-scroll { grid-template-columns: 130px 1fr; } .st-tl .tl-lab, .st-tl .tl-sep { display: none; } .st-tl .tl-pos { min-width: 0; } }
+  /* looks: which one the inspector is changing */
+  .st-look { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 24px; margin: -4px 20px 4px; font-size: 11.5px; color: #f0d88e; }
+  .st-look .st-look-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st-look button { all: unset; cursor: pointer; padding: 2px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, #f0d88e 50%, transparent); }
+  .st-look button[hidden] { display: none; }
+  .st-look button:focus-visible { outline: 2px solid var(--th-accent, #ccc); outline-offset: 1px; }
+  .tl-pop input[type=range] { flex: 0 1 110px; min-width: 0; accent-color: #f0d88e; }
+  .tl-pop .tl-swv { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .st-tl .tl-n-looks .tl-lane { flex: 1 1 auto; }
+  .tl-menu { max-height: 62vh; overflow-y: auto; }
   /* one history: the left panel's (the inspector's own is hidden; Cmd/Ctrl-Z goes to the composition's) */
   .ctl-panel:not(.cfx-left) .cs-rb[data-sec="history"], .ctl-panel:not(.cfx-left) .ctl-histbtn { display: none !important; }
   /* the selected layer's outline over the picture */

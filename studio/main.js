@@ -2,7 +2,7 @@
    Render on the left, the selected layer's controls on the right (both the design system's own panels). See studio/core/engine.js for how the picture is made. */
 import { createGL } from './core/gl.js';
 import { clock } from './core/clock.js';
-import { createEngine } from './core/engine.js';
+import { createEngine, defaultsOf } from './core/engine.js';
 import { newComp, newLayer, newFx, findLayer, findFx, store, exportJSON, importJSON, BLENDS } from './core/comp.js';
 import { LAYERS } from './layers/index.js';
 import { EFFECTS, FX_GROUPS } from './effects/index.js';
@@ -13,6 +13,7 @@ import { parseMidi, createFilePlayer } from './core/midifile.js';
 import { createTimeline } from './timeline.js';
 import { renderVideo, canRender, fmtT } from './core/render.js';
 import { valueAt, keysOf, keyedOf, loopOf } from './core/keys.js';
+import { hasLooks, lookAt, lookValues, lookFx, setLookValue, setLookFx, setLook, addLook, fxState, hardKeys } from './core/looks.js';
 import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline } from './signals.js';
 
 const C = window.Confluence;
@@ -60,7 +61,11 @@ let insp = null, inspFor = null, booted = false;   // the inspector (right panel
 const lastTab = {};
 const busyEl = $('busy');
 const engine = createEngine(gl, {
-  onSet(layer, k, v) { if (insp && inspFor === layer.id) insp.set(k, v, true); save(); },
+  onSet(layer, k, v) {
+    const id = layer.id.replace('~', ''), L = findLayer(comp, id);
+    if (hasLooks(L)) { setVal(L, k, v); return; }              // a button in the inspector (a layer with looks keeps its own changes to itself)
+    if (insp && inspFor === id) insp.set(k, v, true); save();
+  },
   busy(label, fn) {
     busyEl.textContent = label; busyEl.classList.add('show');
     requestAnimationFrame(() => requestAnimationFrame(() => { try { fn(); } finally { busyEl.classList.remove('show'); } }));
@@ -104,10 +109,106 @@ const ctx = {
   get comp() { return comp; }, engine, clock, midi, sound, filePlayer, parseMidi, save, say, emit,
   get inspFor() { return inspFor; },
   get insp() { return insp; }, get LP() { return LP; },
-  rebuild: () => buildInspector(), get fxName() { return fxName; }, LAYERS, EFFECTS, findLayer, findFx,
+  rebuild: () => buildInspector(),
+  valueNow(id, k) { const l = findLayer(comp, id); if (l) return valsNow(l)[k]; const f = findFx(comp, id); return f ? fxNow(f.owner, f.fx).values[k] : undefined; }, get fxName() { return fxName; }, LAYERS, EFFECTS, findLayer, findFx,
 };
 
 /* ------------------------------------------------------------------ the left panel: layers and file --------------------- */
+/* ------------------------------------------------------------------ looks: a layer's presets on the timeline ------------- */
+/* a value of a layer (or of one of its effects) as it stands at the playhead: in the look there, else the layer's own */
+const lookNow = (L) => (hasLooks(L) ? L.looks[lookAt(L, clock.beats)] : null);
+const valsNow = (L) => { const bl = lookNow(L); return bl ? lookValues(L, bl) : L.values; };
+const fxNow = (L, f) => { const bl = L && L.id && lookNow(L); return bl ? lookFx(L, bl, f) : f; };
+function setVal(L, k, v) {
+  if (hasLooks(L)) { setLookValue(L, clock.beats, k, v); engine.poke(L.id, k, v); tl.redraw(); lookBar(); }
+  else { L.values[k] = v; engine.poke(L.id, k, v); engine.changed(L.id, k, v); }
+  if (insp && inspFor === L.id && insp.get(k) !== v) insp.set(k, v, true);
+  save();
+}
+/* the looks saved in this browser: { id, kind, name, values, fx: [{ kind, on, values }] } */
+const LIB = 'studio-looks';
+const lib = () => { try { return JSON.parse(localStorage.getItem(LIB) || '[]'); } catch (e) { return []; } };
+const libPut = (l) => { try { localStorage.setItem(LIB, JSON.stringify(l)); } catch (e) { say('This browser has no room to save the look.'); } };
+const libOf = (kind) => lib().filter((x) => x.kind === kind);
+/* the keys a preset sets on a layer: its kind's own, without the ones presets leave alone */
+function presetBase(L) {
+  const inst = engine.layerInst(L.id); if (!inst) return null;
+  const d = defaultsOf(inst.tabs); (inst.keep || []).forEach((k) => delete d[k]); return d;
+}
+function saveLook(L, name, bl) {
+  const b = presetBase(L); if (!b) return null;
+  const at = bl || lookNow(L), v = at ? lookValues(L, at) : L.values, vals = {};
+  for (const k in b) if (k in v) vals[k] = v[k];
+  const fx = L.fx.map((f) => { const x = at ? lookFx(L, at, f) : f; return { kind: f.kind, on: x.on, values: JSON.parse(JSON.stringify(x.values)) }; });
+  const all = lib(), old = all.find((x) => x.kind === L.kind && x.name === name);
+  const o = { id: old ? old.id : 'u' + Date.now().toString(36), kind: L.kind, name, values: vals, fx };
+  if (old) all[all.indexOf(old)] = o; else all.push(o);
+  libPut(all);
+  if (at) { at.name = name; at.src = 'u:' + o.id; delete at.edited; tl.redraw(); lookBar(); save(); }
+  return o;
+}
+const looksFor = (L) => { const inst = engine.layerInst(L.id); return { built: ((inst && inst.presets) || []).map((p) => ['p:' + p.name, p.name]), yours: libOf(L.kind).map((u) => ['u:' + u.id, u.name]) }; };
+/* what a preset or a saved look sets: { name, src, values, fx } (an effect the layer hasn't got yet is added, off in its other looks) */
+function lookPart(L, src) {
+  if (!src) return { name: 'Look ' + ((L.looks || [0]).length + 1) };
+  const b = presetBase(L); if (!b) { say('The layer is still starting.'); return null; }
+  const id = src.slice(2);
+  if (src[0] === 'p') { const p = engine.layerInst(L.id).presets.find((x) => x.name === id); if (!p) return null;
+    const v = Object.assign(b, p.values); (engine.layerInst(L.id).keep || []).forEach((k) => delete v[k]); return { name: p.name, src, values: v }; }
+  const u = lib().find((x) => x.id === id); if (!u) return null;
+  return { name: u.name, src, values: Object.assign(b, u.values), fx: L.lookFx === false ? null : fxPart(L, u) };
+}
+function fxPart(L, u) {
+  if (!hasLooks(L)) addLook(comp, L, L.in || 0, { name: 'Start' });      // the other looks keep the effects as they are
+  const out = {}, left = L.fx.slice();
+  (u.fx || []).forEach((x) => {
+    if (!EFFECTS[x.kind]) return;
+    let f = left.find((q) => q.kind === x.kind);
+    if (f) left.splice(left.indexOf(f), 1);
+    else { f = newFx(comp, x.kind, x.values); f.on = false; L.fx.push(f); L.looks.forEach((bl) => { (bl.fx = bl.fx || {})[f.id] = { on: false, values: {} }; }); }
+    out[f.id] = { on: x.on, values: JSON.parse(JSON.stringify(x.values)) };
+  });
+  left.forEach((f) => { out[f.id] = { on: false, values: {} }; });
+  engine.sync(comp);
+  return out;
+}
+/* the line under the inspector's title: which look is being changed */
+let lookEl = null, lookKey = '';
+function lookBar() {
+  const L = inspFor && inspFor !== 'comp' ? findLayer(comp, inspFor) : null, bl = L && lookNow(L);
+  if (!insp || !bl) { if (lookEl) { lookEl.remove(); lookEl = null; } return; }
+  if (!lookEl || !insp.element.contains(lookEl)) {
+    lookEl = document.createElement('div'); lookEl.className = 'st-look';
+    lookEl.innerHTML = '<span class="st-look-n"></span><button type="button" title="Save these settings back into the saved look">Update</button>';
+    lookEl.querySelector('button').onclick = () => { const X = findLayer(comp, inspFor), y = X && lookNow(X); if (y) saveLook(X, y.name, y); };
+    const head = insp.element.querySelector('.ctl-head'); if (!head) return; head.after(lookEl);
+  }
+  const mine = bl.src && bl.src[0] === 'u' && lib().some((x) => x.id === bl.src.slice(2));
+  lookEl.querySelector('.st-look-n').textContent = 'Look: ' + bl.name + (bl.edited ? ' (changed)' : '');
+  lookEl.querySelector('button').hidden = !(mine && bl.edited);
+}
+/* the inspector shows the look under the playhead: when that becomes another one, its controls take that look's values */
+function followLooks() {
+  const L = insp && inspFor !== 'comp' ? findLayer(comp, inspFor) : null, bl = L && lookNow(L), key = bl ? bl.id : '';
+  if (key === lookKey) return;
+  const was = lookKey; lookKey = key; if (!bl && !was) return;
+  lookBar(); if (L) fillLook(L);
+}
+function fillLook(L) {
+  const v = valsNow(L);
+  for (const k in v) if (insp.get(k) !== undefined && insp.get(k) !== v[k]) insp.set(k, v[k], true);
+  L.fx.forEach((f) => { const x = fxNow(L, f).values; for (const k in x) { const p = f.id + '.' + k; if (insp.get(p) !== undefined && insp.get(p) !== x[k]) insp.set(p, x[k], true); } });
+  insp.refresh();
+}
+/* the inspector's buttons act on the instance that is on screen now (looks swap two), and what they set is meant */
+function liveButtons(id, tabs) {
+  return tabs.map((t, ti) => Object.assign({}, t, { groups: (t.groups || []).map((g, gi) => !g.rows ? g : Object.assign({}, g, { rows: g.rows.map((r, ri) => !r || r.type !== 'buttons' ? r :
+    Object.assign({}, r, { buttons: r.buttons.map((b, bi) => Object.assign({}, b, { onClick: (...a) => {
+      const inst = engine.layerInst(id); let fn = b.onClick; try { fn = inst.tabs[ti].groups[gi].rows[ri].buttons[bi].onClick; } catch (e) {}
+      engine.byHand = true; try { fn(...a); } finally { engine.byHand = false; }
+    } })) })) })) }));
+}
+
 const compOpts = () => { const l = store.list(); return l.length ? l.map((x) => [x.id, x.name || 'Untitled']) : [['', 'Nothing saved yet']]; };
 
 const LP = C.createPanel({
@@ -162,7 +263,9 @@ function layerAct(a, id, dragging) {
   else if (a === 'dup' && !comp.keys) comp.keys = {};
   if (a === 'dup') {
     const c = JSON.parse(JSON.stringify(L)), d = newLayer(comp, L.kind, L.name + ' copy', c.values);
-    d.on = L.on; d.fx = c.fx.map((f) => newFx(comp, f.kind, f.values));
+    d.on = L.on; d.fx = c.fx.map((f) => { const x = newFx(comp, f.kind, f.values); x.on = f.on; return x; });
+    if (c.looks) { d.looks = c.looks; d.looks.forEach((bl) => { comp.n++; bl.id = 'k' + comp.n; const fx = {}; c.fx.forEach((f, j) => { if (bl.fx && bl.fx[f.id]) fx[d.fx[j].id] = bl.fx[f.id]; }); bl.fx = fx; }); }
+    if (c.lookFx === false) d.lookFx = false;
     comp.layers.splice(i + 1, 0, d); comp.sel = d.id;
   } else if (a === 'del') {
     comp.layers.splice(i, 1);
@@ -195,6 +298,10 @@ function splitLayer(id, b) {
   const d = comp.layers[i + 1];
   d.name = L.name + ' (2)'; d.in = b; d.out = end; L.out = b;
   (comp.trans || []).forEach((t) => { if (t.a === L.id) t.a = d.id; });
+  if (hasLooks(L)) {                                 // each part keeps the looks that show in it
+    d.looks.splice(0, lookAt(d, b)); delete d.looks[0].way; d.looks[0].b = b;
+    L.looks = L.looks.filter((x, j) => !j || x.b < b - 1e-6);
+  }
   engine.sync(comp); save(); buildInspector(); tl.redraw();
 }
 
@@ -244,7 +351,7 @@ function fxTab(owner, fx) {
     const o = Object.assign({}, r);
     if (r.k) o.k = fx.id + '.' + r.k;
     if (r.colors) o.colors = r.colors.map((c) => Object.assign({}, c, { k: fx.id + '.' + c.k }));
-    if (r.when) o.when = () => r.when(fx.values);
+    if (r.when) o.when = () => r.when(fxNow(owner, fx).values);
     return o;
   });
   return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows }] };
@@ -252,7 +359,7 @@ function fxTab(owner, fx) {
 function fxGroup(owner) {
   return { name: 'Effects', open: true, rows: [
     { k: '_fxlist', type: 'chips', list: true, label: 'Effects', value: '', lfo: false,
-      options: owner.fx.length ? owner.fx.map((f) => [f.id, fxName(owner, f) + (f.on ? '' : ' (off)')]) : [['', 'No effects yet']],
+      options: owner.fx.length ? owner.fx.map((f) => [f.id, fxName(owner, f) + (fxNow(owner, f).on ? '' : ' (off)')]) : [['', 'No effects yet']],
       actions: [
         { label: 'On or off', icon: I.eye, run: (id) => fxAct(owner, 'vis', id) },
         { label: 'Move up', icon: I.up, run: (id) => fxAct(owner, 'up', id) },
@@ -283,10 +390,10 @@ function fxAct(owner, a, id) {
   const i = owner.fx.findIndex((f) => f.id === id);
   if (a === 'add') { const f = newFx(comp, id); owner.fx.push(f); engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
   else if (i < 0) return;
-  else if (a === 'vis') owner.fx[i].on = !owner.fx[i].on;
+  else if (a === 'vis') { const f = owner.fx[i]; if (lookNow(owner) && owner.lookFx !== false) setLookFx(owner, f, clock.beats, null, !fxNow(owner, f).on); else f.on = !f.on; }
   else if (a === 'up' && i > 0) owner.fx.splice(i - 1, 2, owner.fx[i], owner.fx[i - 1]);
   else if (a === 'down' && i < owner.fx.length - 1) owner.fx.splice(i, 2, owner.fx[i + 1], owner.fx[i]);
-  else if (a === 'del') { owner.fx.splice(i, 1); engine.sync(comp); }
+  else if (a === 'del') { owner.fx.splice(i, 1); (owner.looks || []).forEach((bl) => { if (bl.fx) delete bl.fx[id]; }); engine.sync(comp); }
   save(); buildInspector();
 }
 
@@ -368,27 +475,48 @@ function buildInspector() {
         { k: '_blend', type: 'chips', label: 'Blend', value: 'normal', options: BLENDS },
       ] },
       fxGroup(L),
+      { name: 'Looks', open: true, rows: [
+        { type: 'note', text: hasLooks(L) ? 'What you change here belongs to the look under the playhead.' : 'A look is a preset at a place on the timeline. Add one where the playhead is, then pick how the layer gets there.' },
+        { type: 'buttons', buttons: [{ label: '+ Look', onClick: (e) => { const r = insp.element.getBoundingClientRect(); tl.lookMenu(L.id, r.left + 20, innerHeight / 2, clock.beats); } }] },
+      ].concat(hasLooks(L) ? [{ k: '_lookfx', type: 'chips', seg: true, label: 'Effects', value: 'with', options: [['with', 'Change with the look'], ['own', 'Stay the same']], lfo: false }] : []) },
     ].filter(Boolean) };
     tabs = [layerTab];
-    if (inst) { tabs = tabs.concat(inst.tabs || []); presets = inst.presets || null; keep = inst.keep || []; }
+    if (inst) { tabs = tabs.concat(liveButtons(L.id, inst.tabs || [])); presets = inst.presets || (adj ? null : []); keep = (inst.keep || []).slice(); }
     else tabs.push({ id: 'wait', name: 'Loading', groups: [{ name: 'Loading', flat: true, rows: [{ type: 'note', text: rec && rec.error ? 'This layer could not start: ' + rec.error : 'Starting the layer…' }] }] });
     tabs = tabs.concat(L.fx.map((f) => fxTab(L, f)).filter(Boolean));
     const mt = motionTabs(ctx, L);
     tabs = tabs.concat(mt.tabs);
-    values = Object.assign({ _name: L.name }, L.values, mt.values);
-    L.fx.forEach((f) => { for (const k in f.values) values[f.id + '.' + k] = f.values[k]; });
+    values = Object.assign({ _name: L.name, _lookfx: L.lookFx === false ? 'own' : 'with', _fxlist: '' }, valsNow(L), mt.values);
+    L.fx.forEach((f) => { const x = fxNow(L, f).values; for (const k in x) values[f.id + '.' + k] = x[k]; });
+    // a preset is the kind's own settings: it leaves the layer's place, its effects and what moves it alone
+    { const own = inst ? defaultsOf(inst.tabs) : {}; for (const k in values) if (!(k in own)) keep.push(k); }
     onChange = (k, v) => {
       if (mt.change(k, v)) return;
       if (k === '_fxlist') { if (v) insp.showTab('fx-' + v); return; }
       if (k === '_name') { L.name = v || L.kind; drawLeft(); save(); return; }
       if (fxSet(k, v)) return;
       if (keysOf(comp, L.id, k)) { tl.setKeyAt(L.id, k, v); engine.poke(L.id, k, v); return; }   // a keyed control: a key where the playhead is
-      if (L.values[k] === v) return;            // only what really changed reaches the layer (opening the panel changes nothing)
-      L.values[k] = v; engine.poke(L.id, k, v);
-      if (inst && inst.change && k[0] !== '_') inst.change(k, v);
-      save();
+      if (k === '_lookfx') { if (v === 'own') L.lookFx = false; else delete L.lookFx; save(); buildInspector(); return; }
+      if (valsNow(L)[k] === v) return;          // only what really changed reaches the layer (opening the panel changes nothing)
+      setVal(L, k, v);
     };
-    if (inst && inst.preset) onPreset = () => inst.preset();
+    onPreset = (name) => {
+      if (!name) return;                          // (opening the panel loads the values the same way)
+      const bl = lookNow(L), u = libOf(L.kind).find((x) => x.name === name), built = inst && (inst.presets || []).some((p) => p.name === name);
+      if (bl) { bl.name = name; bl.src = (built ? 'p:' : 'u:') + (built ? name : (u || {}).id); delete bl.edited; if (u && !built && L.lookFx !== false) setLook(bl, { name, src: bl.src, fx: fxPart(L, u) }); }
+      else {
+        knobsT = 0; keepKnobs(performance.now());      // (its LFOs went with the kit's preset; a look on the timeline keeps them)
+        const i2 = engine.layerInst(L.id); if (i2 && i2.preset) i2.preset();
+        if (u && !built) {                     // a saved look on a layer without a timeline of them: its effects take the place of the layer's
+          const left = L.fx.slice();
+          (u.fx || []).forEach((x) => { let f = left.find((q) => q.kind === x.kind); if (f) left.splice(left.indexOf(f), 1); else if (EFFECTS[x.kind]) { f = newFx(comp, x.kind, {}); L.fx.push(f); } if (f) { f.on = x.on; Object.assign(f.values, JSON.parse(JSON.stringify(x.values))); } });
+          left.forEach((f) => { f.on = false; });
+          engine.sync(comp);
+        }
+      }
+      tl.redraw(); save();
+      setTimeout(() => { if (inspFor === L.id) buildInspector(); }, 0);
+    };
   }
   inspFor = L ? L.id : 'comp';
   tabs = inlineTabs(ctx, L, tabs, values);
@@ -401,7 +529,9 @@ function buildInspector() {
   tabs = tabs.concat([{ id: 'st-lfos', name: 'LFOs', hidden: true, groups: [] }]);
   insp = C.createPanel({
     title, storageKey: null, start: 'open', lfo: true, lfoTab: 'st-lfos', areas: false, events: KNOB_EVENTS, scenes: false, foot: false,
-    presets: presets || false, keep, shortcuts, tabs, onPreset: onPreset || undefined,
+    presets: presets || false, user: L ? libOf(L.kind).map((u) => ({ name: u.name, values: u.values })) : [], keep,
+    onUser: (a, name) => { if (!L) return; if (a === 'save') { saveLook(L, name); say('Saved. It is in every composition\'s list of looks.'); } else libPut(lib().filter((x) => !(x.kind === L.kind && x.name === name))); },
+    shortcuts, tabs, onPreset: onPreset || undefined,
     onChange: (k, v) => { if (!knobTick) onChange(k, v); },     // an LFO moving the knob on screen is not a change
     onTab: (id) => { lastTab[inspFor] = id; },
   });
@@ -414,6 +544,7 @@ function buildInspector() {
   markModded(ctx); markKeyed();
   attachMenu(ctx);
   insp.element.addEventListener('pointerdown', () => { inspHeld = true; }, true);
+  lookKey = L && lookNow(L) ? lookNow(L).id : ''; lookEl = null; lookBar();
   putView(view);
   requestAnimationFrame(() => { putView(view); markInline(ctx); });
 }
@@ -442,7 +573,9 @@ function keepKnobs(now) {
 function fxSet(k, v) {
   const m = /^(f\d+)\.(.+)$/.exec(k); if (!m) return false;
   if (keysOf(comp, m[1], m[2])) { tl.setKeyAt(m[1], m[2], v); engine.poke(m[1], m[2], v); return true; }
-  const r = findFx(comp, m[1]); if (r && r.fx.values[m[2]] !== v) { r.fx.values[m[2]] = v; engine.poke(m[1], m[2], v); save(); }
+  const r = findFx(comp, m[1]); if (!r || fxNow(r.owner, r.fx).values[m[2]] === v) return true;
+  if (r.owner.lookFx !== false && lookNow(r.owner)) { setLookFx(r.owner, r.fx, clock.beats, m[2], v); lookBar(); tl.redraw(); } else r.fx.values[m[2]] = v;
+  engine.poke(m[1], m[2], v); save();
   return true;
 }
 
@@ -460,6 +593,14 @@ const tl = createTimeline({
   keysChanged() { markKeyed(); },
   fxNames: (L) => L.fx.map((f) => fxName(L, f) + (f.on ? '' : ' (off)')).join(', '),
   split: (id, b) => splitLayer(id, b),
+  looksFor, lookPart, saveLook,
+  looksChanged(L) { if (hasLooks(L)) followLooks(); if (inspFor === L.id) buildInspector(); },
+  /* the names of the settings that can't glide into look i */
+  hardNames(L, i) {
+    const inst = engine.layerInst(L.id), names = new Map();
+    (inst && inst.tabs || []).forEach((t) => (t.groups || []).forEach((g) => (g.rows || []).forEach((r) => { if (r && r.k) names.set(r.k, r.label || r.k); })));
+    return [...new Set(hardKeys(L, i, inst).filter((k) => k[0] !== '_').map((k) => names.get(k) || k))];
+  },
   markersChanged() { drawRender(); },
 });
 ctx.tl = tl;
@@ -562,7 +703,7 @@ async function startRender() {
   const prev = busyEl.textContent;
   try {
     const res = await renderVideo({ from: a, to: b, fps: +r.fps, quality: r.quality },
-      { gl, engine, clock, sound, comp, kitBase: '../kit/', step: stepOnce, restored() { comp.layers.forEach((l) => { const i = engine.layerInst(l.id); for (const k in l.values) { engine.poke(l.id, k, l.values[k]); if (i && i.change && k[0] !== '_') try { i.change(k, l.values[k]); } catch (e) {} } }); buildInspector(); save(); } },
+      { gl, engine, clock, sound, comp, kitBase: '../kit/', step: stepOnce, restored() { comp.layers.forEach((l) => { if (hasLooks(l)) return; for (const k in l.values) { engine.poke(l.id, k, l.values[k]); try { engine.changed(l.id, k, l.values[k]); } catch (e) {} } }); buildInspector(); save(); } },
       (text, share) => { infoRender('Rendering · ' + text); busyEl.textContent = 'Rendering ' + Math.round(share * 100) + '%'; busyEl.classList.add('show'); },
       () => rendering.stop);
     if (!res) { infoRender('Cancelled.'); return; }
@@ -657,7 +798,7 @@ function frame(now) {
     try { insp.tick(clock.dt, clock.beats * 60 / (clock.tempo || 120), KNOB_LOOP); } finally { knobTick = false; }
     keepKnobs(now);
   }
-  followKeys();
+  followLooks(); followKeys();
   tl.tick(R);
   drawOutline(R);
   tickSignals(ctx, now);
@@ -705,7 +846,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!hit) { if (comp.sel !== 'comp') select('comp'); return; }
   if (hit !== comp.sel) select(hit);
   const L = findLayer(comp, hit); if (!L) return;
-  drag = { id: e.pointerId, L, x0: e.clientX, y0: e.clientY, vx: L.values._x, vy: L.values._y, R: p.R, moved: false };
+  drag = { id: e.pointerId, L, x0: e.clientX, y0: e.clientY, vx: valsNow(L)._x, vy: valsNow(L)._y, R: p.R, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -717,7 +858,7 @@ canvas.addEventListener('pointermove', (e) => {
   drag.moved = true;
   if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
   const x = Math.round((drag.vx + dx) * 10) / 10, y = Math.round((drag.vy + dy) * 10) / 10;
-  for (const [k, val] of [['_x', x], ['_y', y]]) { if (keysOf(comp, drag.L.id, k)) tl.setKeyAt(drag.L.id, k, val); else drag.L.values[k] = val; engine.poke(drag.L.id, k, val); }
+  for (const [k, val] of [['_x', x], ['_y', y]]) { if (keysOf(comp, drag.L.id, k)) tl.setKeyAt(drag.L.id, k, val); else if (hasLooks(drag.L)) setLookValue(drag.L, clock.beats, k, val); else drag.L.values[k] = val; engine.poke(drag.L.id, k, val); }
   if (insp && inspFor === drag.L.id) { insp.set('_x', x, true); insp.set('_y', y, true); }
 });
 const endDrag = (e) => {
@@ -760,6 +901,10 @@ function histLabel(a, b) {
     if (o.on !== l.on) return (l.on ? 'Showed ' : 'Hid ') + l.name;
     if (o.in !== l.in || o.out !== l.out) return l.name + ': clip';
     if (J(o.fx.map((f) => f.id + f.on)) !== J(l.fx.map((f) => f.id + f.on))) return l.name + ': effects';
+    if (J(o.looks) !== J(l.looks)) {
+      const n0 = (o.looks || []).length, n1 = (l.looks || []).length;
+      return l.name + ': ' + (n1 > n0 ? 'look added' : n1 < n0 ? 'look removed' : (() => { const x = l.looks.find((q, i) => J(q) !== J(o.looks[i])); return 'look ' + (x ? x.name : ''); })());
+    }
     const ks = Object.keys(l.values).filter((k) => J(o.values[k]) !== J(l.values[k]));
     if (ks.length) { const sp = specOf(ctx, l.id, ks[0]); return l.name + ': ' + (sp ? sp.label : ks[0]) + (ks.length > 1 ? ' and ' + (ks.length - 1) + ' more' : ''); }
     for (const f of l.fx) { const g = o.fx.find((x) => x.id === f.id); if (g && J(g.values) !== J(f.values)) return l.name + ': ' + (EFFECTS[f.kind] ? EFFECTS[f.kind].name : f.kind); }
@@ -801,9 +946,10 @@ function histGo(i, tell) {
   comp.sel = sel === 'comp' || comp.layers.some((l) => l.id === sel) ? sel : 'comp';
   ioDefaults(comp); clock.tempo = comp.tempo || 120;
   engine.sync(comp);
-  for (const [L, k] of touched) { engine.poke(L.id, k, L.values[k]); const inst = engine.layerInst(L.id); if (inst && inst.change && k[0] !== '_') try { inst.change(k, L.values[k]); } catch (e) { console.error(e); } }
+  for (const [L, k] of touched) { if (hasLooks(L)) continue; engine.poke(L.id, k, L.values[k]); try { engine.changed(L.id, k, L.values[k]); } catch (e) { console.error(e); } }
   store.save(comp); drawLeft(); buildInspector(); tl.redraw();
   hMute = false;
+  HIST[i].s = snapOf();                     // the same step as it is written now (a key put back may sit elsewhere in the text)
   drawHist();
   if (tell) say(i < was ? 'Undo: ' + HIST[was].label : 'Redo: ' + HIST[i].label);
 }

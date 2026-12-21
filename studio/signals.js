@@ -528,6 +528,7 @@ function newSetter(ctx, layerId, to, k, how) {
   return e;
 }
 function valueOf(ctx, to, k) {
+  const live = ctx.valueNow && ctx.valueNow(to, k); if (live !== undefined) return live;
   const L = ctx.findLayer(ctx.comp, to); if (L) return L.values[k];
   const f = ctx.findFx(ctx.comp, to); return f ? f.fx.values[k] : 0;
 }

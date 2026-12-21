@@ -12,10 +12,11 @@
 
    Time is in beats (the composition's tempo), so keys and markers stay on the music when the tempo changes. */
 import { valueAt, keysOf, setKey, removeKey, clearKeys, keyedOf, tidy, EASES, EASE_NAME, bzOf, easeAt, loopOf, setLoop, loopBeat } from './core/keys.js';
+import { hasLooks, lookAt, waySpan, addLook, setLook, removeLook } from './core/looks.js';
 import { KINDS, KIND_NAME, DIRS, spanOf as trSpan, intoOf, outgoingFor } from './core/trans.js';
 
 const PAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
-const RH = { layer: 30, lane: 24, sound: 36, master: 30 };
+const RH = { layer: 30, lane: 24, sound: 36, master: 30, looks: 26 };
 const RULER = 34;
 const SNAPS = [[0, 'Off'], [0.25, '1/16'], [0.5, '1/8'], [1, 'Beat'], [4, 'Bar']];
 const ICON = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
@@ -33,6 +34,7 @@ const I = {
   pingpong: ICON('<path d="M4 8h14M14 4l4 4-4 4"/><path d="M20 16H6M10 12l-4 4 4 4"/>'),
   loop: ICON('<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>'),
   fold: ICON('<path d="M6 9l6 6 6-6"/>'),
+  look: ICON('<path d="M12 3 3 8l9 5 9-5z"/><path d="M3 13l9 5 9-5"/>'),
   minus: ICON('<path d="M5 12h14"/>'), plus: ICON('<path d="M12 5v14M5 12h14"/>'), fit: ICON('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
 };
 
@@ -105,6 +107,7 @@ export function createTimeline(T) {
     for (let i = c.layers.length - 1; i >= 0; i--) {
       const L = c.layers[i], keyed = keyedOf(c, L);
       out.push({ type: 'layer', h: RH.layer, L, keyed });
+      if (hasLooks(L)) out.push({ type: 'looks', h: RH.looks, L });
       if (ui.exp[L.id] && keyed.length) keyed.forEach((x) => out.push(Object.assign({ type: 'lane', h: RH.lane, L }, x)));
     }
     let y = 0; out.forEach((r) => { r.y = y; y += r.h; });
@@ -114,7 +117,7 @@ export function createTimeline(T) {
   function signature() {
     const c = C();
     return [T.sound.buffer ? T.sound.name : '', c.sel, ui.open, JSON.stringify(ui.exp), JSON.stringify(c.kloop || {})].concat(
-      c.layers.map((L) => L.id + ':' + L.name + ':' + L.on + ':' + keyedOf(c, L).map((x) => x.id + x.k).join(',')),
+      c.layers.map((L) => L.id + ':' + L.name + ':' + L.on + ':' + hasLooks(L) + ':' + keyedOf(c, L).map((x) => x.id + x.k).join(',')),
       (c.master.fx || []).map((f) => f.id + Object.keys((c.keys || {})[f.id] || {}).join(','))).join('|');
   }
   function drawNames() {
@@ -137,14 +140,18 @@ export function createTimeline(T) {
         if (!L.on) d.classList.add('off');
         d.innerHTML = `<button type="button" class="tl-car" ${r.keyed.length ? '' : 'disabled'} aria-expanded="${!!ui.exp[L.id]}" title="Show its keys">${I.caret}</button>` +
           `<button type="button" class="tl-eye" title="Show or hide" aria-pressed="${L.on}">${L.on ? I.eye : I.eyeOff}</button>` +
-          `<span class="tl-nm" tabindex="0"></span><span class="tl-acts"><button type="button" class="tl-mini" data-x="dup" title="Duplicate">${I.dup}</button>` +
+          `<span class="tl-nm" tabindex="0"></span><span class="tl-acts"><button type="button" class="tl-mini" data-x="look" title="Add a look (a preset) where the playhead is">${I.look}</button><button type="button" class="tl-mini" data-x="dup" title="Duplicate">${I.dup}</button>` +
           `<button type="button" class="tl-mini" data-x="del" title="Delete">${I.del}</button></span>`;
         d.querySelector('.tl-nm').textContent = L.name;
         d.querySelector('.tl-car').onclick = () => { ui.exp[L.id] = !ui.exp[L.id]; keepUi(); sig = ''; };
         d.querySelector('.tl-eye').onclick = () => T.layerAct('vis', L.id);
+        d.querySelector('[data-x=look]').onclick = (e) => { const q = e.currentTarget.getBoundingClientRect(); lookMenu(L, q.left, q.top, snap(T.clock.beats)); };
         d.querySelector('[data-x=dup]').onclick = () => T.layerAct('dup', L.id);
         d.querySelector('[data-x=del]').onclick = () => T.layerAct('del', L.id);
         nameDrag(d.querySelector('.tl-nm'), L);
+      } else if (r.type === 'looks') {
+        d.innerHTML = '<span class="tl-nm tl-lane">Looks</span>' + `<button type="button" class="tl-mini" title="Add a look where the playhead is">${I.plus}</button>`;
+        d.querySelector('.tl-mini').onclick = (e) => { const q = e.currentTarget.getBoundingClientRect(); lookMenu(r.L, q.left, q.top, snap(T.clock.beats)); };
       } else {
         const lp = loopOf(C(), r.id, r.k), lm = lp ? lp.m : 'off';
         d.innerHTML = '<span class="tl-nm tl-lane"></span><span class="tl-val"></span>' +
@@ -227,6 +234,7 @@ export function createTimeline(T) {
     loopOf: (id, k) => loopOf(C(), id, k),
     transAdd: (id, kind) => { const L = T.findLayer(C(), id); if (L) addTrans(L, kind); },
     redraw() { sig = ''; },
+    lookMenu: (id, x, y, b) => { const L = T.findLayer(C(), id); if (L) lookMenu(L, x, y, snap(b)); },
     open,
   };
   function open(id) {
@@ -363,6 +371,7 @@ export function createTimeline(T) {
   rowsC.addEventListener('pointermove', (e) => {
     if (e.buttons) return;
     const p = local(e, rowsC), r = rowAt(p.y);
+    if (r && r.type === 'looks') { const h = lookHit(r, p.x); rowsC.style.cursor = h && h.part === 'edge' ? 'ew-resize' : h && h.part === 'way' ? 'pointer' : h && h.i > 0 ? 'grab' : 'pointer'; return; }
     const th = r && !keyAt(r, p.x) && transAt(r, p.x);
     const part = r && !keyAt(r, p.x) && !th && clipPart(r, p.x);
     rowsC.style.cursor = r && keyAt(r, p.x) ? 'grab' : th ? (th.part === 'tbody' ? 'pointer' : 'ew-resize') : part === 'in' || part === 'out' ? 'ew-resize' : part === 'body' ? 'move' : '';
@@ -375,6 +384,7 @@ export function createTimeline(T) {
     const hit = keyAt(r, p.x);
     rowsC.setPointerCapture(e.pointerId);
     const x0 = p.x;
+    if (r.type === 'looks') { dragLook(r, e, p); return; }
     if (hit) {
       // pick (Shift adds), then drag every picked key
       if (!hit.every((h) => sel.has(h.key))) { if (!e.shiftKey) sel.clear(); hit.forEach((h) => sel.add(h.key)); }
@@ -413,7 +423,7 @@ export function createTimeline(T) {
     const part = clipPart(r, p.x);
     if (part) {
       const L = r.L, [a0, b0] = spanOf(L), keys = part === 'body' ? keyedOf(C(), L).flatMap((x) => x.list.map((key) => ({ key, b: key.b }))) : [];
-      const mk = markers().map((m) => ({ m, b: m.b }));
+      const mk = markers().map((m) => ({ m, b: m.b })), lk = part === 'body' ? (L.looks || []).map((x) => ({ x, b: x.b })) : [];
       let moved = false;
       const mv = (ev) => {
         const q = local(ev, rowsC); if (!moved && Math.abs(q.x - x0) < 3) return; moved = true;
@@ -425,6 +435,7 @@ export function createTimeline(T) {
           L.in = a0 + dd; L.out = L.out == null && b0 + dd >= len() ? null : b0 + dd;
           if (L.out != null && L.out > len()) L.out = null;
           keys.forEach((x) => { x.key.b = Math.max(0, x.b + dd); });
+          lk.forEach((q) => { q.x.b = Math.max(0, q.b + dd); });
         }
         void mk;
       };
@@ -436,7 +447,9 @@ export function createTimeline(T) {
     seek(snap(bOf(p.x), e));
   });
   rowsC.addEventListener('dblclick', (e) => {
-    const p = local(e, rowsC), r = rowAt(p.y); if (!r || r.type !== 'lane' || keyAt(r, p.x)) return;
+    const p = local(e, rowsC), r = rowAt(p.y);
+    if (r && r.type === 'looks') { const h = lookHit(r, p.x); if (h) renameLook(r.L, r.L.looks[h.i], e.clientX, e.clientY); return; }
+    if (!r || r.type !== 'lane' || keyAt(r, p.x)) return;
     const b = snap(bOf(p.x), e), v = valueAt(r.list, b);
     if (v !== undefined) { setKey(C(), r.id, r.k, b, v); changed(); }
   });
@@ -448,6 +461,7 @@ export function createTimeline(T) {
       if (!hit.every((h) => sel.has(h.key))) { sel.clear(); hit.forEach((h) => sel.add(h.key)); }
       const picked = allKeys().filter((it) => sel.has(it.key));
       keyMenu(e.clientX, e.clientY, picked, r.type === 'lane' ? r : null);
+    } else if (r.type === 'looks') { const h = lookHit(r, p.x); if (h) lookItem(r.L, h, e.clientX, e.clientY, snap(bOf(p.x)));
     } else if (r.type === 'layer') {
       const L = r.L, th = transAt(r, p.x);
       if (th) { openTrans(th.t, e.clientX, e.clientY); return; }
@@ -456,6 +470,7 @@ export function createTimeline(T) {
         ['Ends here', () => { const o = snap(bOf(p.x)); L.out = o > (L.in || 0) ? o : null; changed(); }],
         ['Whole piece', () => { delete L.in; L.out = null; changed(); }],
         ['Split here', () => T.split && T.split(L.id, snap(bOf(p.x)))],
+        ['Add a look here…', () => lookMenu(L, e.clientX, e.clientY, snap(bOf(p.x)))],
         null, ['Way in (a transition at its start)']].concat(KINDS.map(([k, n]) => [n, () => addTrans(L, k, e.clientX, e.clientY), cur && cur.kind === k]))
         .concat(cur ? [['Remove its way in', () => removeTrans(cur)]] : []));
     } else if (r.type === 'lane') loopMenu(e.clientX, e.clientY, r.id, r.k);
@@ -504,11 +519,11 @@ export function createTimeline(T) {
   const closeEase = () => { if (ease) { ease.el.remove(); cancelAnimationFrame(ease.raf); ease = null; } };
   document.addEventListener('pointerdown', (e) => { if (ease && !ease.el.contains(e.target)) closeEase(); }, true);
   /* the curve editor: the two handles of the key's curve (drag them), the presets, and a dot running along it */
-  function openEase(picked, x, y) {
+  function openEase(picked, x, y, title) {
     closeMenu(); closeEase();
     const key = picked[0].key, el2 = document.createElement('div');
     el2.className = 'tl-pop tl-ease'; el2.setAttribute('role', 'dialog'); el2.setAttribute('aria-label', 'Ease curve');
-    el2.innerHTML = `<div class="tl-ph"><b>Ease to the next key</b><span>${picked.length > 1 ? picked.length + ' keys' : ''}</span></div>
+    el2.innerHTML = `<div class="tl-ph"><b>${title || 'Ease to the next key'}</b><span>${picked.length > 1 ? picked.length + ' keys' : ''}</span></div>
       <canvas width="232" height="184"></canvas><div class="tl-chips"></div>
       <div class="tl-pnote">Drag the two handles. Above the top or under the bottom, the value overshoots on its way.</div>`;
     document.body.appendChild(el2);
@@ -656,8 +671,150 @@ export function createTimeline(T) {
     const w = el2.offsetWidth, hh = el2.offsetHeight;
     Object.assign(el2.style, { left: Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px', top: Math.max(8, Math.min(y - hh - 8, innerHeight - hh - 8)) + 'px' });
   }
+  /* ---------------------------------------------------------------- looks: presets as blocks under the layer, ways between them */
+  const lookEnd = (L, i) => (L.looks[i + 1] ? L.looks[i + 1].b : spanOf(L)[1]);
+  const lookStart = (L, i) => (i ? L.looks[i].b : L.in || 0);
+  const WAYS = [['cut', 'Cut', 'The new look from that beat on.'], ['morph', 'Morph', 'Every number and colour glides to its new value.']].concat(KINDS);
+  const WAY_NAME = Object.fromEntries(WAYS.map((k) => [k[0], k[1]]));
+  /* what is under x: the edge between two looks, a way, or a look */
+  function lookHit(r, x) {
+    const L = r.L; if (!hasLooks(L)) return null;
+    for (let i = 1; i < L.looks.length; i++) if (Math.abs(x - xOf(L.looks[i].b)) < 5) return { i, part: 'edge' };
+    for (let i = 1; i < L.looks.length; i++) { const s = waySpan(L, i, spanOf(L)[1]); if (s && x > xOf(s[0]) && x < xOf(s[1])) return { i, part: 'way' }; }
+    return { i: lookAt(L, Math.max(0, bOf(x))), part: 'body' };
+  }
+  const looksDone = (L) => { changed(); T.looksChanged(L); };
+  /* the menu of looks to add at beat b, or to put in place of bl */
+  function lookMenu(L, x, y, b, bl) {
+    const { built, yours } = T.looksFor(L);
+    const pick = (src) => {
+      const part = T.lookPart(L, src); if (!part) return;
+      if (bl) setLook(bl, part); else { const n = addLook(C(), L, b, part); if (L.looks.length === 2 && L.looks[0] === n) void n; }
+      if (T.clock.beats < b || !bl) seek(Math.max(b, 0));
+      looksDone(L);
+    };
+    popMenu(x, y, [[bl ? 'Put in its place' : 'A look at ' + posText(b).split('  ')[0]]]
+      .concat(bl ? [] : [['The same settings, to change here', () => pick(null)]])
+      .concat(built.length ? [null, ['Presets']] : [], built.map(([id, n]) => [n, () => pick(id), !!bl && bl.src === id]))
+      .concat(yours.length ? [null, ['Yours']] : [], yours.map(([id, n]) => [n, () => pick(id), !!bl && bl.src === id])));
+  }
+  function lookItem(L, h, x, y, b) {
+    const bl = L.looks[h.i], w = bl.way || {};
+    if (h.part !== 'body' && h.i) { openWay(L, bl, x, y); return; }
+    popMenu(x, y, [[bl.name + (bl.edited ? ' (changed)' : '')], ['Put another in its place…', () => lookMenu(L, x, y, b, bl)], ['Add a look here…', () => lookMenu(L, x, y, b)],
+      ['Rename', () => renameLook(L, bl, x, y)], ['Save as a look of yours', () => { T.saveLook(L, bl.name, bl); looksDone(L); }]]
+      .concat(h.i ? [null, ['Way in']] : [], h.i ? WAYS.map(([k, n]) => [n, () => { setWay(bl, k); looksDone(L); if (k !== 'cut') openWay(L, bl, x, y); }, (w.kind || 'cut') === k]) : [])
+      .concat([null, [L.looks.length <= 2 ? 'Remove (the other look stays on the layer)' : 'Remove', () => { removeLook(L, bl); looksDone(L); }]]));
+  }
+  function setWay(bl, kind) {
+    const w = bl.way = Object.assign({ len: 2, pos: 'across', e: 'smooth', sw: 0.5, rate: 0.25, dir: 'left' }, bl.way), was = w.kind;
+    w.kind = kind;
+    if (kind !== was && kind === 'morph' && !(was && was !== 'cut')) { w.len = 4; w.pos = 'after'; } else if (kind !== was && (!was || was === 'cut') && TR_DEF[kind]) { w.len = TR_DEF[kind][0]; w.rate = TR_DEF[kind][1]; w.pos = 'across'; }
+    else if (kind !== was && TR_DEF[kind]) w.rate = TR_DEF[kind][1];
+  }
+  function renameLook(L, bl, x, y) {
+    const inp = document.createElement('input'); inp.className = 'tl-rename tl-mren'; inp.value = bl.name; inp.maxLength = 40; inp.setAttribute('aria-label', 'Name of the look');
+    Object.assign(inp.style, { left: Math.min(x, innerWidth - 170) + 'px', top: (y - 11) + 'px' });
+    document.body.appendChild(inp); inp.focus(); inp.select(); let gone = false;
+    const done = (ok) => { if (gone) return; gone = true; if (ok && inp.value.trim() && inp.value.trim() !== bl.name) { bl.name = inp.value.trim(); if (bl.src && bl.src[0] === 'u') bl.src = null; looksDone(L); } inp.remove(); };
+    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+    inp.addEventListener('blur', () => done(true));
+  }
+  /* drag the edge: where the look starts; drag the look: it moves whole; a click goes to it, on a way opens it */
+  function dragLook(r, e, p) {
+    const L = r.L, h = lookHit(r, p.x), bl = L.looks[h.i], x0 = p.x, cx = e.clientX, cy = e.clientY, l = L.looks, i = h.i;
+    if (L.id !== C().sel) T.select(L.id);
+    const a0 = bl.b, n0 = l[i + 1] ? l[i + 1].b : null, lo = (i > 1 ? l[i - 1].b : L.in || 0) + 0.25, hi = h.part === 'body' ? (l[i + 2] ? l[i + 2].b : spanOf(L)[1]) - 0.25 : lookEnd(L, i) - 0.25;
+    let moved = false;
+    const mv = (ev) => {
+      const q = local(ev, rowsC); if (!moved && Math.abs(q.x - x0) < 3) return; if (!i) return; moved = true;
+      let d = snap(a0 + (q.x - x0) / view.ppb, ev) - a0;
+      if (h.part === 'body') { d = Math.max(lo - a0, Math.min(d, n0 != null ? hi - n0 : hi - a0)); bl.b = a0 + d; if (n0 != null) l[i + 1].b = n0 + d; }
+      else bl.b = Math.max(lo, Math.min(hi, a0 + d));
+    };
+    const up = (ev) => {
+      mv(ev);                                        // (a busy page can hand over the last move only here)
+      rowsC.removeEventListener('pointermove', mv); rowsC.removeEventListener('pointerup', up);
+      if (moved) looksDone(L);
+      else if (h.part !== 'body' && i) openWay(L, bl, cx, cy);
+      else if (lookAt(L, T.clock.beats) !== i || T.clock.beats < lookStart(L, i)) { const s = waySpan(L, i, spanOf(L)[1]); seek(Math.max(lookStart(L, i), s ? s[1] : 0)); }
+      else seek(snap(bOf(p.x), e));
+    };
+    rowsC.addEventListener('pointermove', mv); rowsC.addEventListener('pointerup', up);
+  }
+  /* the way into a look: which, how long, where it sits round the cut, a morph's ease and when its choices switch */
+  function openWay(L, bl, x, y) {
+    closeMenu(); closeTr();
+    const el2 = document.createElement('div'); el2.className = 'tl-pop tl-trp'; el2.setAttribute('role', 'dialog'); el2.setAttribute('aria-label', 'Way into the look');
+    trPop = el2; if (!bl.way) setWay(bl, 'cut');
+    const w = bl.way, i = () => L.looks.indexOf(bl);
+    const opt = (list, cur) => list.map(([v, n]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${n}</option>`).join('');
+    const lens = [[0.25, '¼ beat'], [0.5, '½ beat'], [1, '1 beat'], [2, '2 beats'], [4, '1 bar'], [8, '2 bars'], [16, '4 bars'], [32, '8 bars']];
+    if (!lens.some((l) => l[0] === w.len)) lens.push([w.len, w.len + ' beats']);
+    el2.innerHTML = `<div class="tl-ph"><b>Into ${esc(bl.name)}</b><span>${esc((L.looks[i() - 1] || {}).name ? 'from ' + L.looks[i() - 1].name : '')}</span></div>
+      <div class="tl-chips">${WAYS.filter(([k]) => L.kind !== 'adjust' || k === 'cut' || k === 'morph').map(([k, n, tip]) => `<button type="button" class="tl-chip" data-k="${k}" title="${esc(tip)}">${n}</button>`).join('')}</div>
+      <label class="tl-plab" data-hide="cut">Lasts <select data-f="len">${opt(lens, w.len)}</select></label>
+      <label class="tl-plab" data-hide="cut">Sits <select data-f="pos">${opt([['before', 'Before the cut'], ['across', 'Across the cut'], ['after', 'After the cut']], w.pos)}</select></label>
+      <label class="tl-plab" data-show="morph">Ease <select data-f="e">${opt(EASES.filter((q) => q[0] !== 'hold').map((q) => [q[0], q[1]]).concat([['curve', 'Own curve…']]), w.e || 'smooth')}</select></label>
+      <label class="tl-plab" data-show="morph">Choices switch at <span class="tl-swv"></span><input data-f="sw" type="range" min="0" max="1" step="0.01" value="${w.sw}"></label>
+      <label class="tl-plab" data-show="strobe glitch">Each flip <select data-f="rate">${opt([[1 / 32, '1/128'], [1 / 16, '1/64'], [0.125, '1/32'], [0.25, '1/16'], [0.5, '1/8'], [1, '1/4']], w.rate)}</select></label>
+      <label class="tl-plab" data-show="wipe push">Comes in <select data-f="dir">${opt(DIRS, w.dir || 'left')}</select></label>
+      <div class="tl-pnote"></div>
+      <div class="tl-pbtns"><button type="button" class="tl-tb" data-x="go">Play it</button></div>`;
+    document.body.appendChild(el2);
+    const place = () => { const ww = el2.offsetWidth, hh = el2.offsetHeight; Object.assign(el2.style, { left: Math.max(8, Math.min(x, innerWidth - ww - 8)) + 'px', top: Math.max(8, Math.min(y - hh - 8, innerHeight - hh - 8)) + 'px' }); };
+    const sync = () => {
+      el2.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === w.kind)));
+      el2.querySelectorAll('[data-show]').forEach((l) => { l.hidden = !l.dataset.show.split(' ').includes(w.kind); });
+      el2.querySelectorAll('[data-hide]').forEach((l) => { l.hidden = l.dataset.hide === w.kind; });
+      el2.querySelector('[data-f=len]').value = String(w.len); el2.querySelector('[data-f=pos]').value = w.pos; el2.querySelector('.tl-swv').textContent = Math.round(w.sw * 100) + '%';
+      const hard = w.kind === 'morph' && i() > 0 ? T.hardNames(L, i()) : [];
+      el2.querySelector('.tl-pnote').textContent = (WAYS.find((k) => k[0] === w.kind) || [])[2] + (!hard.length ? '' : ' Can\'t glide, so ' + (hard.length > 1 ? 'they switch' : 'it switches') + ' on the way: ' + hard.slice(0, 5).join(', ') + (hard.length > 5 ? ' and ' + (hard.length - 5) + ' more' : '') + '. A Glitch or a Flash hides that better.');
+      place();
+    };
+    sync();
+    el2.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.k) { setWay(bl, b.dataset.k); changed(); sync(); }
+      else if (b.dataset.x === 'go') { const s = waySpan(L, i(), spanOf(L)[1]) || [bl.b]; seek(Math.max(0, s[0] - 1)); if (!T.clock.playing) T.togglePlay(); }
+    });
+    el2.addEventListener('input', (e) => { if (e.target.dataset.f === 'sw') { w.sw = +e.target.value; el2.querySelector('.tl-swv').textContent = Math.round(w.sw * 100) + '%'; T.save(); } });
+    el2.addEventListener('change', (e) => {
+      const f = e.target.dataset.f; if (!f) return; const v = e.target.value;
+      if (f === 'e') { w.e = v; if (v === 'curve') { w.bz = w.bz || [1 / 3, 0, 2 / 3, 1]; changed(); closeTr(); openEase([{ key: w }], x, y, 'Ease of the morph'); return; } delete w.bz; }
+      else if (f === 'pos' || f === 'dir') w[f] = v; else w[f] = +v;
+      changed(); sync();
+    });
+    el2.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeTr(); });
+  }
+  function drawLooks(g, r, y, h) {
+    const L = r.L, l = L.looks || [], here = lookAt(L, T.clock.beats), tint = tintOf(L), F = col('--ctl-font', 'system-ui'), end = spanOf(L)[1];
+    l.forEach((bl, i) => {
+      const x1 = xOf(lookStart(L, i)), x2 = xOf(lookEnd(L, i)); if (x2 < 0 || x1 > W || x2 - x1 < 1) return;
+      g.globalAlpha = L.on ? (i === here ? 0.34 : 0.16) : 0.08; g.fillStyle = tint; rr(g, x1 + 1, y + 3, x2 - x1 - 2, h - 6, 3); g.fill();
+      g.globalAlpha = L.on ? 1 : 0.4;
+      const s = waySpan(L, i, end), s2 = waySpan(L, i + 1, end), lx = Math.max(s ? xOf(s[1]) : x1, x1, 0) + 6, rx = (s2 ? Math.min(xOf(s2[0]), x2) : x2) - 5;
+      if (rx - lx > 14) { g.save(); g.beginPath(); g.rect(lx, y, rx - lx, h); g.clip(); g.fillStyle = i === here ? INK : INK2; g.font = '11px ' + F; g.textBaseline = 'middle'; g.fillText(bl.name + (bl.edited ? ' •' : ''), lx, y + h / 2 + 0.5); g.restore(); }
+    });
+    for (let i = 1; i < l.length; i++) {
+      const s = waySpan(L, i, end), xc = Math.round(xOf(l[i].b)) + 0.5;
+      if (s) {
+        const x1 = xOf(s[0]), x2 = xOf(s[1]), hy = y + 3, hh = h - 6;
+        g.save(); rr(g, x1, hy, x2 - x1, hh, 3); g.clip(); g.fillStyle = BG; g.fillRect(x1, hy, x2 - x1, hh); g.fillStyle = 'rgba(240,216,142,0.24)'; g.fillRect(x1, hy, x2 - x1, hh);
+        if (l[i].way.kind === 'morph') {       // its ease, drawn
+          g.strokeStyle = 'rgba(240,216,142,0.55)'; g.lineWidth = 1.5; g.beginPath();
+          for (let q = 0; q <= 40; q++) { const v = easeAt(l[i].way, q / 40), X = x1 + (x2 - x1) * q / 40, Y = hy + hh - 2 - v * (hh - 4); if (q) g.lineTo(X, Y); else g.moveTo(X, Y); } g.stroke();
+        } else { g.strokeStyle = 'rgba(240,216,142,0.45)'; g.lineWidth = 1; for (let sx = x1 - h; sx < x2 + h; sx += 6) { g.beginPath(); g.moveTo(sx, y + h); g.lineTo(sx + h, y); g.stroke(); } }
+        if (x2 - x1 > 34) { g.fillStyle = '#f0d88e'; g.font = '600 10.5px ' + F; g.textBaseline = 'middle'; g.fillText(WAY_NAME[l[i].way.kind] || '', x1 + 5, y + h / 2 + 0.5); }
+        g.restore(); g.strokeStyle = 'rgba(240,216,142,0.8)'; g.lineWidth = 1; rr(g, x1 + 0.5, hy + 0.5, x2 - x1 - 1, hh - 1, 3); g.stroke();
+      }
+      g.strokeStyle = INK2; g.lineWidth = 1; g.beginPath(); g.moveTo(xc, y + 3); g.lineTo(xc, y + h - 3); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+
   // Escape closes whichever pop-up is open, wherever the focus is; so does picking another layer
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (trPop || ease)) { closeTr(); closeEase(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (trPop || ease || menu)) { e.preventDefault(); e.stopImmediatePropagation(); closeTr(); closeEase(); closeMenu(); } }, true);   // (first: the panel would close on it)
   api.closePops = () => { closeTr(); closeEase(); closeMenu(); };
   const esc = (x) => String(x).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
@@ -781,6 +938,7 @@ export function createTimeline(T) {
           if (into) { const xc = Math.round(xOf(t.at)) + 0.5; g.beginPath(); g.moveTo(xc, y + 3); g.lineTo(xc, y + h - 3); g.stroke(); }
         }
       }
+      if (r.type === 'looks') { drawLooks(g, r, y, h); continue; }
       if (r.type === 'lane') {
         // the control's value along time, as a line between its range
         const sp = T.specOf(r.id, r.k), list = r.list, lp = loopOf(c, r.id, r.k);

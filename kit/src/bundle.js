@@ -1485,7 +1485,7 @@ function createPanel(spec) {
       const row = el('div', 'ctl-prow');
       const x = el('button', 'ctl-pdel', '\u00d7');
       x.setAttribute('aria-label', 'Delete ' + u.name); x.title = 'Delete';
-      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
+      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); if (opt.onUser) opt.onUser('remove', u.name); });
       row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }, u.thumb), x);
       userWrap.appendChild(row);
     });
@@ -1540,7 +1540,7 @@ function createPanel(spec) {
   openState = saved.open || {};
   lfos = saved.lfos || {};
   rules = Array.isArray(saved.rules) ? saved.rules : [];
-  userPresets = saved.user || [];
+  userPresets = saved.user || opt.user || [];                              // [studio] opt.user: the viewer's presets, kept by the page (opt.onUser tells it)
   seed('__tempo', opt.tempo);
   defs.__tempo = { k: '__tempo', label: 'Tempo', min: 40, max: 220, step: 1, lfo: false, format: v => v.toFixed(0) + ' BPM' };
 
@@ -1662,6 +1662,7 @@ function createPanel(spec) {
       const i = userPresets.findIndex(u => u.name === name);
       if (i >= 0) { userPresets[i].values = vals; userPresets[i].lfos = pl; } else userPresets.push({ name, values: vals, lfos: pl });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+      if (opt.onUser) opt.onUser('save', name);                                 // [studio]
       if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
     saveRow.append(nameField, saveBtn);
