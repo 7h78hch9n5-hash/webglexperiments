@@ -12,7 +12,7 @@ import { createSound } from './core/sound.js';
 import { parseMidi, createFilePlayer } from './core/midifile.js';
 import { createTimeline } from './timeline.js';
 import { renderVideo, canRender, fmtT } from './core/render.js';
-import { valueAt, keysOf, keyedOf } from './core/keys.js';
+import { valueAt, keysOf, keyedOf, loopOf } from './core/keys.js';
 import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline } from './signals.js';
 
 const C = window.Confluence;
@@ -53,7 +53,7 @@ clock.tempo = comp.tempo || 120;
 ioDefaults(comp);
 
 let saveT = 0;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => store.save(comp), 400); }
+function save() { clearTimeout(saveT); saveT = setTimeout(() => store.save(comp), 400); histNote(); }
 
 /* ------------------------------------------------------------------ the engine ------------------------------------------ */
 let insp = null, inspFor = null, booted = false;   // the inspector (right panel), and what it shows
@@ -159,7 +159,8 @@ function layerAct(a, id, dragging) {
   if (a === 'vis') L.on = !L.on;
   else if (a === 'up' && i < comp.layers.length - 1) comp.layers.splice(i, 2, comp.layers[i + 1], L);
   else if (a === 'down' && i > 0) comp.layers.splice(i - 1, 2, L, comp.layers[i - 1]);
-  else if (a === 'dup') {
+  else if (a === 'dup' && !comp.keys) comp.keys = {};
+  if (a === 'dup') {
     const c = JSON.parse(JSON.stringify(L)), d = newLayer(comp, L.kind, L.name + ' copy', c.values);
     d.on = L.on; d.fx = c.fx.map((f) => newFx(comp, f.kind, f.values));
     comp.layers.splice(i + 1, 0, d); comp.sel = d.id;
@@ -167,15 +168,34 @@ function layerAct(a, id, dragging) {
     comp.layers.splice(i, 1);
     if (comp.sel === id) comp.sel = (comp.layers[Math.min(i, comp.layers.length - 1)] || { id: 'comp' }).id;
   }
-  if (a === 'del' && comp.keys) { delete comp.keys[id]; L.fx.forEach((f) => delete comp.keys[f.id]); }
+  if (a === 'del') {
+    if (comp.keys) { delete comp.keys[id]; L.fx.forEach((f) => delete comp.keys[f.id]); }
+    if (comp.kloop) { delete comp.kloop[id]; L.fx.forEach((f) => delete comp.kloop[f.id]); }
+    if (comp.trans) { comp.trans = comp.trans.filter((t) => t.b !== id); comp.trans.forEach((t) => { if (t.a === id) t.a = null; }); }
+  }
   if (a === 'dup' && comp.keys) {
     const d = comp.layers[i + 1];
     const cp = (from, to) => { if (comp.keys[from]) comp.keys[to] = JSON.parse(JSON.stringify(comp.keys[from])); };
     cp(L.id, d.id); L.fx.forEach((f, j) => cp(f.id, d.fx[j].id));
+    const cl = (from, to) => { if (comp.kloop && comp.kloop[from]) comp.kloop[to] = JSON.parse(JSON.stringify(comp.kloop[from])); };
+    cl(L.id, d.id); L.fx.forEach((f, j) => cl(f.id, d.fx[j].id));
     if (L.in != null) d.in = L.in; if (L.out != null) d.out = L.out;
   }
   engine.sync(comp); if (!dragging) save();
   if (a === 'dup' || a === 'del') buildInspector();
+}
+
+/* cut a layer in two at beat b: the second part is a copy above it (its keys, loops and effects with it), so a transition can
+   go between the two parts */
+function splitLayer(id, b) {
+  const i = comp.layers.findIndex((l) => l.id === id); if (i < 0) return;
+  const L = comp.layers[i], a0 = L.in || 0, end = L.out == null ? null : L.out;
+  if (!(b > a0 + 1e-6 && (end == null ? b < (comp.len || 64) - 1e-6 : b < end - 1e-6))) { say('Split inside the clip.'); return; }
+  layerAct('dup', id);
+  const d = comp.layers[i + 1];
+  d.name = L.name + ' (2)'; d.in = b; d.out = end; L.out = b;
+  (comp.trans || []).forEach((t) => { if (t.a === L.id) t.a = d.id; });
+  engine.sync(comp); save(); buildInspector(); tl.redraw();
 }
 
 function openComp(c) {
@@ -208,6 +228,7 @@ function fileAct(a, id) {
 
 /* ------------------------------------------------------------------ the inspector: what is selected ---------------------- */
 function select(id) {
+  if (id !== comp.sel && ctx.tl) ctx.tl.closePops();
   comp.sel = id;
   buildInspector(); save();
 }
@@ -332,20 +353,22 @@ function buildInspector() {
   } else {
     const rec = engine.layerState(L.id), inst = rec && rec.inst;
     title = L.name;
+    const adj = !!(LAYERS[L.kind] && LAYERS[L.kind].adjust);
     const layerTab = { id: 'layer', name: 'Layer', groups: [
-      { name: 'Name', flat: true, rows: [{ k: '_name', type: 'text', title: true, value: L.name, placeholder: 'Layer name', maxLength: 60 }] },
-      { name: 'Place', open: true, rows: [
+      { name: 'Name', flat: true, rows: [{ k: '_name', type: 'text', title: true, value: L.name, placeholder: 'Layer name', maxLength: 60 }].concat(adj ? [
+        { type: 'note', text: 'Its effects work on every layer under it, while its clip runs on the timeline. Layers above it stay clean.' }] : []) },
+      adj ? null : { name: 'Place', open: true, rows: [
         { k: '_x', label: 'Across', min: -50, max: 150, step: 0.1, neutral: false, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'Where the layer\'s middle is, from the left edge (0%) to the right (100%).' },
         { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, neutral: false, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'From the top (0%) to the bottom (100%).' },
         { k: '_scale', label: 'Size', min: 0.05, max: 6, step: 0.01, value: 1, format: (v) => Math.round(v * 100) + '%' },
         { k: '_rot', label: 'Turn', min: -360, max: 360, step: 0.5, value: 0, format: (v) => v.toFixed(1) + '°' },
       ] },
-      { name: 'Blend', open: true, rows: [
+      { name: 'Mix', open: true, rows: [
         { k: '_op', label: 'Opacity', min: 0, max: 1, step: 0.001, value: 1, format: (v) => Math.round(v * 100) + '%' },
         { k: '_blend', type: 'chips', label: 'Blend', value: 'normal', options: BLENDS },
       ] },
       fxGroup(L),
-    ] };
+    ].filter(Boolean) };
     tabs = [layerTab];
     if (inst) { tabs = tabs.concat(inst.tabs || []); presets = inst.presets || null; keep = inst.keep || []; }
     else tabs.push({ id: 'wait', name: 'Loading', groups: [{ name: 'Loading', flat: true, rows: [{ type: 'note', text: rec && rec.error ? 'This layer could not start: ' + rec.error : 'Starting the layer…' }] }] });
@@ -374,6 +397,7 @@ function buildInspector() {
   // only controls the picture can be moved on get the LFO button (not the modulation editors' own rows, nor tempo or size)
   const canMove = (k) => { const m = /^(f\d+)\.(.+)$/.exec(k), to = m ? m[1] : L ? L.id : null; return !!(to && specOf(ctx, to, m ? m[2] : k)); };
   tabs = tabs.map((t) => Object.assign({}, t, { groups: (t.groups || []).map((g) => g.rows ? Object.assign({}, g, { rows: g.rows.map((r) => r && r.k && r.lfo !== false && !canMove(r.k) ? Object.assign({}, r, { lfo: false }) : r) }) : g) }));
+  tabs = flatTabs(tabs);
   tabs = tabs.concat([{ id: 'st-lfos', name: 'LFOs', hidden: true, groups: [] }]);
   insp = C.createPanel({
     title, storageKey: null, start: 'open', lfo: true, lfoTab: 'st-lfos', areas: false, events: KNOB_EVENTS, scenes: false, foot: false,
@@ -385,7 +409,7 @@ function buildInspector() {
   const kn = comp.knobs[inspFor] || {};
   for (const k in kn) insp.setLfo(k, kn[k]);
   knobsSeen = JSON.stringify(insp.lfos());
-  if (want) insp.showTab(want); else if (L) insp.showTab((tabs[1] || tabs[0]).id);   // a layer opens on its own controls
+  if (want) insp.showTab(want); else if (L && !(LAYERS[L.kind] && LAYERS[L.kind].adjust)) insp.showTab((tabs[1] || tabs[0]).id);   // a layer opens on its own controls
   insp.status(L ? (LAYERS[L.kind] ? LAYERS[L.kind].name : L.kind) : comp.w + ' × ' + comp.h);
   markModded(ctx); markKeyed();
   attachMenu(ctx);
@@ -393,6 +417,21 @@ function buildInspector() {
   putView(view);
   requestAnimationFrame(() => { putView(view); markInline(ctx); });
 }
+/* no accordions in the inspector (owner, 2026-12-21): every group is flat and always open; in a tab of several groups each
+   starts with its name as a section line, so everything is one scroll away and nothing hides behind a heading */
+function flatTabs(tabs) {
+  return tabs.map((t) => {
+    if (!t || !t.groups || t.hidden) return t;
+    const many = t.groups.filter((g) => !g.builtIn).length > 1;
+    return Object.assign({}, t, { groups: t.groups.map((g) => {
+      if (g.builtIn) return g;
+      const rows = (g.rows || []).slice(), r0 = rows[0];
+      if (many && g.name && !(r0 && r0.type === 'sub') && !g.flat) rows.unshift({ type: 'sub', text: g.name });
+      return Object.assign({}, g, { flat: true, open: true, rows });
+    }) });
+  });
+}
+
 /* the knob LFOs as the inspector has them now go into the composition (checked a few times a second) */
 let knobTick = false, knobsSeen = '', knobsT = 0;
 function keepKnobs(now) {
@@ -419,6 +458,8 @@ const tl = createTimeline({
   },
   specOf: (id, k) => specOf(ctx, id, k),
   keysChanged() { markKeyed(); },
+  fxNames: (L) => L.fx.map((f) => fxName(L, f) + (f.on ? '' : ' (off)')).join(', '),
+  split: (id, b) => splitLayer(id, b),
   markersChanged() { drawRender(); },
 });
 ctx.tl = tl;
@@ -445,7 +486,7 @@ function markKeyed() {
 function followKeys() {
   if (!insp || inspHeld) return;
   for (const x of inspKeyed()) {
-    const v = valueAt(x.list, clock.beats); if (v === undefined) continue;
+    const v = valueAt(x.list, clock.beats, loopOf(comp, x.id, x.k)); if (v === undefined) continue;
     const cur = insp.get(x.pk);
     if (typeof v === 'number' ? Math.abs(cur - v) > 1e-9 : cur !== v) insp.set(x.pk, v, true);
   }
@@ -458,6 +499,9 @@ ctx.keyItems = (to, k, item) => {
   if (has) {
     item('Previous keyframe', () => tl.prevNext(to, k, -1));
     item('Next keyframe', () => tl.prevNext(to, k, 1));
+    item('Ease of this keyframe…', () => { const r = insp && insp.element.querySelector('[data-k="' + (to === inspFor ? k : to + '.' + k) + '"]'), b = r ? r.getBoundingClientRect() : { left: 300, top: 300 }; tl.editEase(to, k, b.left, b.top); });
+    const lp = tl.loopOf(to, k);
+    item(lp ? 'Loop: ' + (lp.m === 'pingpong' ? 'there and back' : 'round') + '…' : 'Loop its keyframes…', () => { const r = insp && insp.element.querySelector('[data-k="' + (to === inspFor ? k : to + '.' + k) + '"]'), b = r ? r.getBoundingClientRect() : { left: 300, top: 300 }; tl.loopMenu(to, k, b.left, b.top); });
     item('Remove its keyframes', () => { tl.clear(to, k); markKeyed(); });
   }
 };
@@ -615,6 +659,7 @@ function frame(now) {
   }
   followKeys();
   tl.tick(R);
+  drawOutline(R);
   tickSignals(ctx, now);
   requestAnimationFrame(frame);
 }
@@ -681,4 +726,156 @@ const endDrag = (e) => {
 };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
 
-window.__studio = { stageRect, stepOnce, setInteract, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };
+/* ------------------------------------------------------------------ history: one for the whole composition -------------- */
+/* Left panel › History is the only one (the inspector's is hidden). A step is the composition as it was: layers, their values,
+   effects, keys, loops, transitions, markers, modulation. Taken 600 ms after the last change; Cmd/Ctrl-Z and Shift-Cmd/Ctrl-Z
+   anywhere on the page (not while typing). Undo puts the values back into the same objects the layers already read. */
+const HIST = []; let hpos = -1, hT = 0, hMute = false;
+const snapOf = () => JSON.stringify(Object.assign({}, comp, { sel: 0 }));
+var histReady = false;
+function histNote() { if (!histReady || hMute || rendering) return; clearTimeout(hT); hT = setTimeout(histCommit, 600); }
+function histCommit() {
+  clearTimeout(hT);
+  const s = snapOf(), cur = HIST[hpos];
+  if (cur && cur.s === s) return;
+  if (!cur) { HIST.push({ label: 'Opened ' + comp.name, s, id: comp.id }); hpos = 0; drawHist(); return; }
+  if (cur.id !== comp.id) { HIST.length = 0; HIST.push({ label: 'Opened ' + comp.name, s, id: comp.id }); hpos = 0; drawHist(); return; }
+  let label = 'Change'; try { label = histLabel(JSON.parse(cur.s), JSON.parse(s)); } catch (e) {}
+  HIST.splice(hpos + 1); HIST.push({ label, s, id: comp.id }); if (HIST.length > 150) HIST.shift();
+  hpos = HIST.length - 1; drawHist();
+}
+function histLabel(a, b) {
+  const J = JSON.stringify, nm = (id) => { const l = b.layers.find((x) => x.id === id) || a.layers.find((x) => x.id === id); return l ? l.name : 'a layer'; };
+  if (a.name !== b.name) return 'Name ' + b.name;
+  if (a.tempo !== b.tempo) return 'Tempo ' + b.tempo;
+  if (a.w !== b.w || a.h !== b.h) return 'Size ' + b.w + ' × ' + b.h;
+  const ia = a.layers.map((l) => l.id), ib = b.layers.map((l) => l.id);
+  if (ib.length > ia.length) return 'Added ' + nm(ib.find((x) => !ia.includes(x)));
+  if (ib.length < ia.length) return 'Deleted ' + nm(ia.find((x) => !ib.includes(x)));
+  if (J(ia) !== J(ib)) return 'Moved ' + nm(ib.find((x, i) => ia[i] !== x));
+  if (J(a.trans) !== J(b.trans)) return 'Transition';
+  for (const l of b.layers) {
+    const o = a.layers.find((x) => x.id === l.id); if (!o || J(o) === J(l)) continue;
+    if (o.name !== l.name) return 'Renamed ' + o.name + ' to ' + l.name;
+    if (o.on !== l.on) return (l.on ? 'Showed ' : 'Hid ') + l.name;
+    if (o.in !== l.in || o.out !== l.out) return l.name + ': clip';
+    if (J(o.fx.map((f) => f.id + f.on)) !== J(l.fx.map((f) => f.id + f.on))) return l.name + ': effects';
+    const ks = Object.keys(l.values).filter((k) => J(o.values[k]) !== J(l.values[k]));
+    if (ks.length) { const sp = specOf(ctx, l.id, ks[0]); return l.name + ': ' + (sp ? sp.label : ks[0]) + (ks.length > 1 ? ' and ' + (ks.length - 1) + ' more' : ''); }
+    for (const f of l.fx) { const g = o.fx.find((x) => x.id === f.id); if (g && J(g.values) !== J(f.values)) return l.name + ': ' + (EFFECTS[f.kind] ? EFFECTS[f.kind].name : f.kind); }
+    return l.name;
+  }
+  if (J(a.keys) !== J(b.keys)) return 'Keyframes';
+  if (J(a.kloop) !== J(b.kloop)) return 'Loop';
+  if (J(a.markers) !== J(b.markers)) return 'Markers';
+  if (J(a.master) !== J(b.master)) return 'Composition effects';
+  if (J(a.routes) !== J(b.routes) || J(a.knobs) !== J(b.knobs)) return 'Modulation';
+  if (J(a.reacts) !== J(b.reacts)) return 'Reactions';
+  if (a.len !== b.len) return 'Length ' + Math.round(b.len / 4) + ' bars';
+  return 'Change';
+}
+const fill = (to, from) => { for (const k of Object.keys(to)) if (!(k in from)) delete to[k]; Object.assign(to, from); return to; };
+function histGo(i, tell) {
+  histCommit();
+  i = Math.max(0, Math.min(HIST.length - 1, i)); if (i === hpos) return;
+  const was = hpos; hpos = i;
+  const o = JSON.parse(HIST[i].s);
+  hMute = true;
+  const oldL = new Map(comp.layers.map((l) => [l.id, l])), oldF = new Map();
+  [comp.master].concat(comp.layers).forEach((x) => x.fx.forEach((f) => oldF.set(f.id, f)));
+  const fixFx = (list) => list.map((f) => { const e = oldF.get(f.id); if (!e || e.kind !== f.kind) return f; e.on = f.on; fill(e.values, f.values); return e; });
+  const touched = [];
+  const layers = o.layers.map((nl) => {
+    const e = oldL.get(nl.id); if (!e || e.kind !== nl.kind) { nl.fx = fixFx(nl.fx); return nl; }
+    const ch = Object.keys(nl.values).filter((k) => JSON.stringify(e.values[k]) !== JSON.stringify(nl.values[k]));
+    for (const k of Object.keys(e)) if (!(k in nl) && k !== 'values' && k !== 'fx') delete e[k];
+    for (const k in nl) if (k !== 'values' && k !== 'fx') e[k] = nl[k];
+    fill(e.values, nl.values); e.fx = fixFx(nl.fx);
+    ch.forEach((k) => touched.push([e, k]));
+    return e;
+  });
+  const n = Math.max(comp.n || 0, o.n || 0), sel = comp.sel;
+  for (const k of Object.keys(comp)) if (!(k in o) && k !== 'layers' && k !== 'master') delete comp[k];
+  for (const k in o) if (k !== 'layers' && k !== 'master' && k !== 'sel') comp[k] = o[k];
+  comp.layers = layers; comp.master.fx = fixFx(o.master.fx); comp.n = n;
+  comp.sel = sel === 'comp' || comp.layers.some((l) => l.id === sel) ? sel : 'comp';
+  ioDefaults(comp); clock.tempo = comp.tempo || 120;
+  engine.sync(comp);
+  for (const [L, k] of touched) { engine.poke(L.id, k, L.values[k]); const inst = engine.layerInst(L.id); if (inst && inst.change && k[0] !== '_') try { inst.change(k, L.values[k]); } catch (e) { console.error(e); } }
+  store.save(comp); drawLeft(); buildInspector(); tl.redraw();
+  hMute = false;
+  drawHist();
+  if (tell) say(i < was ? 'Undo: ' + HIST[was].label : 'Redo: ' + HIST[i].label);
+}
+const undo = () => histGo(hpos - 1, true), redo = () => histGo(hpos + 1, true);
+// the left panel's History section shows these steps (its list and buttons are the kit's, filled here)
+let HL = null;
+function hookHist() {
+  const root = LP.element;
+  HL = root.querySelector('.ctl-hist');
+  const u = root.querySelector('.ctl-undo'), r = root.querySelector('.ctl-redo');
+  [[u, undo], [r, redo]].forEach(([b, fn]) => { if (b) b.addEventListener('click', (e) => { e.stopImmediatePropagation(); e.preventDefault(); fn(); }, true); });
+  if (HL) new MutationObserver(() => { if (!HL.firstChild || !HL.firstChild.__mine) drawHist(); }).observe(HL, { childList: true });
+  [u, r].forEach((b) => { if (b) new MutationObserver(() => histBtns()).observe(b, { attributes: true, attributeFilter: ['disabled', 'title'] }); });
+  drawHist();
+}
+function histBtns() {
+  const u = LP.element.querySelector('.ctl-undo'), r = LP.element.querySelector('.ctl-redo'); if (!u) return;
+  const cu = hpos > 0, cr = hpos < HIST.length - 1;
+  if (u.disabled === cu) u.disabled = !cu; if (r.disabled === cr) r.disabled = !cr;
+  const tu = cu ? 'Undo ' + HIST[hpos].label : 'Nothing to undo', tr = cr ? 'Redo ' + HIST[hpos + 1].label : 'Nothing to redo';
+  if (u.title !== tu) u.title = tu; if (r.title !== tr) r.title = tr;
+}
+function drawHist() {
+  histBtns();
+  if (!HL) return;
+  HL.innerHTML = '';
+  HIST.forEach((h, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ctl-hitem' + (i > hpos ? ' ctl-hfuture' : ''); b.textContent = h.label; b.title = h.label; b.__mine = true;
+    if (i === hpos) b.setAttribute('aria-current', 'step');
+    b.addEventListener('click', () => histGo(i, true));
+    HL.appendChild(b);
+  });
+  const c = HL.children[hpos]; if (c) HL.scrollTop = c.offsetTop - HL.clientHeight / 2 + c.offsetHeight / 2;
+}
+// Cmd/Ctrl-Z goes to this history, before either panel's own keys see it
+addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const t = e.target, z = e.key.toLowerCase();
+  if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'range' || t.isContentEditable)) return;
+  if (z === 'z') { e.preventDefault(); e.stopImmediatePropagation(); if (e.shiftKey) redo(); else undo(); }
+  else if (z === 'y' && e.ctrlKey) { e.preventDefault(); e.stopImmediatePropagation(); redo(); }
+}, true);
+setTimeout(() => { histReady = true; histCommit(); hookHist(); }, 300);
+
+/* ------------------------------------------------------------------ the selected layer's outline on the picture ---------- */
+const outC = document.createElement('canvas');
+outC.className = 'st-outline'; outC.setAttribute('aria-hidden', 'true');
+document.body.insertBefore(outC, canvas.nextSibling);
+let outN = 0;
+function drawOutline(R) {
+  const dpr = Math.min(devicePixelRatio || 1, 2), W = innerWidth, H = innerHeight;
+  if (outC.width !== Math.round(W * dpr) || outC.height !== Math.round(H * dpr)) { outC.width = Math.round(W * dpr); outC.height = Math.round(H * dpr); }
+  const g = outC.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const L = comp.sel !== 'comp' && findLayer(comp, comp.sel);
+  if (!L || interact || !L.on) return;
+  const c = engine.bounds(L, drag || (outN++ % 4 === 0)); if (!c) return;
+  const live = engine.live.get(L.id) || {}, off = !!live.__hide;
+  const pts = c.map(([u, v]) => [R.x + u * R.w, R.y + v * R.h]);
+  const tint = tl.tintOf ? tl.tintOf(L) : '#a3d2e3';
+  g.save(); g.beginPath(); g.rect(R.x - 1, R.y - 1, R.w + 2, R.h + 2); g.clip();
+  g.lineWidth = 1.5; g.strokeStyle = tint; g.globalAlpha = off ? 0.35 : 0.95; g.setLineDash(off ? [3, 5] : (LAYERS[L.kind] && LAYERS[L.kind].adjust ? [6, 4] : []));
+  g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke();
+  g.setLineDash([]);
+  if (!off) pts.forEach(([x, y]) => { g.fillStyle = '#0b0b0c'; g.fillRect(x - 3.5, y - 3.5, 7, 7); g.strokeStyle = tint; g.strokeRect(x - 3.5, y - 3.5, 7, 7); });
+  // its name at the top-left corner
+  const top = pts.reduce((m, p) => (p[1] < m[1] || (p[1] === m[1] && p[0] < m[0]) ? p : m), pts[0]);
+  const text = L.name + (off ? ' · not showing here' : '');
+  g.font = '11.5px ' + (getComputedStyle(document.body).getPropertyValue('--ctl-font') || 'system-ui');
+  const tw = g.measureText(text).width, tx = Math.max(R.x + 4, Math.min(top[0], R.x + R.w - tw - 14)), ty = Math.max(R.y + 4, top[1] - 22);
+  g.globalAlpha = off ? 0.6 : 1; g.fillStyle = tint; g.fillRect(tx, ty, tw + 10, 18);
+  g.fillStyle = '#0b0b0c'; g.textBaseline = 'middle'; g.fillText(text, tx + 5, ty + 9.5);
+  g.restore();
+}
+
+window.__studio = { undo, redo, history: () => HIST.map((h, i) => ({ label: h.label, current: i === hpos })), split: splitLayer, stageRect, stepOnce, setInteract, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };

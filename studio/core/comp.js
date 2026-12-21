@@ -7,7 +7,9 @@
    sel   = 'comp' or a layer id: what the inspector shows
    The timeline (phase 3): len (beats, the piece's length; lenSet once set by hand, else a sound file sets it), loop, snap
    (beats), markers [{ id, b, name }], keys (core/keys.js), and on a layer in / out (beats; out null = to the end).
-   render = { range all|marks, from, to (marker ids), fps, quality } */
+   render = { range all|marks, from, to (marker ids), fps, quality }
+   kloop (key loops) and ease (the ease new keys get): core/keys.js. trans (transitions at cuts): core/trans.js.
+   A layer of kind 'adjust' (Effects layer) draws nothing: its effects work on what is under it. */
 
 export const TRANSFORM = { _x: 50, _y: 50, _scale: 1, _rot: 0, _op: 1, _blend: 'normal' };
 export const BLENDS = [['normal', 'Normal'], ['add', 'Add'], ['screen', 'Screen'], ['multiply', 'Multiply'], ['overlay', 'Overlay'],

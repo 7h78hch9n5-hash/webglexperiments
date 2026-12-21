@@ -21,8 +21,9 @@ precision highp float;
 uniform sampler2D uBase, uLayer;
 uniform mat3 uInv;
 uniform vec2 uRes;
-uniform float uOp;
+uniform float uOp, uFlash;
 uniform int uMode;
+uniform vec4 uTr;        // a transition on this layer (core/trans.js): kind (1 glitch, 2 blocks, 3 wipe), amount, step, way
 in vec2 vUv;
 out vec4 o;
 float ov(float b, float s) { return b < 0.5 ? 2.0 * b * s : 1.0 - 2.0 * (1.0 - b) * (1.0 - s); }
@@ -36,16 +37,45 @@ vec3 bl(vec3 b, vec3 s) {
   if (uMode == 7) return min(b, s);
   return s;
 }
+float h2(float a, float b) { return fract(sin(a * 127.1 + b * 311.7) * 43758.5453); }
+vec4 lay(vec2 pix) {
+  vec2 sp = (uInv * vec3(pix, 1.0)).xy;
+  vec2 uv = vec2(sp.x / uRes.x, 1.0 - sp.y / uRes.y);
+  return (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? vec4(0.0) : texture(uLayer, uv);
+}
 void main() {
   vec4 B = texture(uBase, vUv);
   vec2 pix = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 sp = (uInv * vec3(pix, 1.0)).xy;
-  vec2 uv = vec2(sp.x / uRes.x, 1.0 - sp.y / uRes.y);
-  vec4 L = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? vec4(0.0) : texture(uLayer, uv);
+  vec2 su = pix / uRes;                                   // 0..1 from the top left of the picture
+  int tk = int(uTr.x + 0.5);
+  vec4 L;
+  if (tk == 1) {
+    // glitch: bands torn sideways, the colours split, a few blocks dropped
+    float a = uTr.y, st = uTr.z, n = 5.0 + floor(h2(st, 3.0) * 22.0);
+    float band = floor(su.y * n), r = h2(band, st);
+    vec2 q = pix;
+    if (r > 0.45) q.x += (h2(band + 7.0, st) - 0.5) * uRes.x * 0.35 * a;
+    float cs = uRes.x * 0.012 * a * (0.5 + h2(band, st + 1.0));
+    vec4 c = lay(q);
+    L = vec4(lay(q + vec2(cs, 0.0)).r, c.g, lay(q - vec2(cs, 0.0)).b, c.a);
+    vec2 cell = floor(su * vec2(12.0, 7.0));
+    if (h2(cell.x + cell.y * 17.0, st + 5.0) < 0.12 * a) L = vec4(0.0);
+  } else L = lay(pix);
+  if (tk == 2) {
+    vec2 cell = floor(su * vec2(16.0, 9.0));
+    L *= step(h2(cell.x + cell.y * 31.0, 9.0 + mod(uTr.z, 97.0) * 0.0), uTr.y * 1.001);
+  } else if (tk == 3) {
+    int w = int(uTr.w + 0.5);
+    float e = w == 1 ? 1.0 - su.x : w == 2 ? 1.0 - su.y : w == 3 ? su.y : su.x;
+    L *= 1.0 - smoothstep(uTr.y * 1.12 - 0.12, uTr.y * 1.12, e);
+  }
   L *= uOp;
-  if (uMode == 0) { o = L + B * (1.0 - L.a); return; }
-  vec3 cs = L.a > 1e-5 ? L.rgb / L.a : vec3(0.0), cb = B.a > 1e-5 ? B.rgb / B.a : vec3(0.0);
-  o = vec4(L.rgb * (1.0 - B.a) + B.rgb * (1.0 - L.a) + L.a * B.a * bl(cb, cs), L.a + B.a * (1.0 - L.a));
+  if (uMode == 0) o = L + B * (1.0 - L.a);
+  else {
+    vec3 cs = L.a > 1e-5 ? L.rgb / L.a : vec3(0.0), cb = B.a > 1e-5 ? B.rgb / B.a : vec3(0.0);
+    o = vec4(L.rgb * (1.0 - B.a) + B.rgb * (1.0 - L.a) + L.a * B.a * bl(cb, cs), L.a + B.a * (1.0 - L.a));
+  }
+  if (uFlash > 0.0) o = vec4(o.rgb + vec3(uFlash), max(o.a, uFlash));
 }`;
 
 const FS_COPY = `#version 300 es
@@ -54,6 +84,21 @@ uniform sampler2D uTex;
 in vec2 vUv;
 out vec4 o;
 void main() { o = texture(uTex, vUv); }`;
+
+/* the selected layer's outline: each texel of a small target holds the most alpha in its block of the layer's picture */
+const FS_BOUNDS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform ivec2 uBlock, uSize;
+out vec4 o;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy) * uBlock;
+  float m = 0.0;
+  for (int y = 0; y < 64; y++) { if (y >= uBlock.y) break;
+    for (int x = 0; x < 64; x++) { if (x >= uBlock.x) break;
+      ivec2 q = min(c + ivec2(x, y), uSize - 1); m = max(m, texelFetch(uTex, q, 0).a); } }
+  o = vec4(m);
+}`;
 
 const FS_FILL = `#version 300 es
 precision highp float;
@@ -93,7 +138,9 @@ function inverse(xf, k, cx, cy) {
 }
 
 export function createEngine(gl, hooks = {}) {
-  const P = { copy: program(gl, FS_COPY, 'copy'), comp: program(gl, FS_COMP, 'comp'), fill: program(gl, FS_FILL, 'fill'), show: program(gl, FS_SHOW, 'show') };
+  const P = { copy: program(gl, FS_COPY, 'copy'), comp: program(gl, FS_COMP, 'comp'), fill: program(gl, FS_FILL, 'fill'), show: program(gl, FS_SHOW, 'show'), bounds: program(gl, FS_BOUNDS, 'bounds') };
+  const BT = target(gl, 64, 36, {});            // the outline's small alpha picture (8-bit)
+  const IDN = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const E = {
     gl, W: 0, H: 0, unit: 1,
     inst: new Map(),        // layer id → { kind, inst, rt, pending, error }
@@ -200,16 +247,29 @@ export function createEngine(gl, hooks = {}) {
       if (!layer.on || !rec || !rec.inst) continue;
       const v = E.live.get(layer.id) || layer.values;
       if (v.__hide) continue;
+      const tr = v.__tr || [0, 0, 0, 0], flash = v.__flash || 0;
+      if (rec.kind.adjust) {
+        // an effects layer: its effects work on everything under it, laid back over with its opacity and blend
+        const f = Object.assign({ xf: null, inv: null }, base);
+        const src = runFx(layer.fx, a, f);
+        if (src === a) continue;
+        draw(gl, P.comp, b, { uBase: { tex: a.tex }, uLayer: { tex: src.tex }, uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)),
+          uMode: { i: BLEND_ID[v._blend] || 0 }, uInv: IDN, uTr: tr, uFlash: flash });
+        [a, b] = [b, a];
+        continue;
+      }
       const own = !!rec.kind.ownsTransform;
       const xf = { px: v._x / 100 * W, py: v._y / 100 * H, s: Math.max(1e-4, v._scale), r: v._rot, k: Math.max(1e-4, v._scale) * E.unit };
       const f = Object.assign({ xf, inv: inverse(xf, xf.k, 0, 0) }, base);
       rec.inv = f.inv;                                     // kept for E.pick
+      rec.cinv = own ? null : inverse(xf, xf.s, W / 2, H / 2);   // and for the outline
       bindTarget(gl, rec.rt, true);
       try { rec.inst.render(rec.rt, f); } catch (e) { console.error(e); rec.inst = null; rec.error = e.message; if (hooks.error) hooks.error(layer, rec.error); continue; }
       const src = runFx(layer.fx, rec.rt, f);
+      if (E.wantBounds === layer.id) { E.wantBounds = null; rec.bnd = measure(rec, src); }
       draw(gl, P.comp, b, {
         uBase: { tex: a.tex }, uLayer: { tex: src.tex }, uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)), uMode: { i: BLEND_ID[v._blend] || 0 },
-        uInv: own ? new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]) : inverse(xf, xf.s, W / 2, H / 2),
+        uInv: own ? IDN : rec.cinv, uTr: tr, uFlash: flash,
       });
       [a, b] = [b, a];
     }
@@ -226,7 +286,7 @@ export function createEngine(gl, hooks = {}) {
     const px = u * W, py = v * H, f32 = new Float32Array(4), u8 = new Uint8Array(4);
     for (let i = comp.layers.length - 1; i >= 0; i--) {
       const layer = comp.layers[i], rec = E.inst.get(layer.id);
-      if (!layer.on || !rec || !rec.inst) continue;
+      if (!layer.on || !rec || !rec.inst || rec.kind.adjust) continue;
       const lv = E.live.get(layer.id) || layer.values;
       if (lv.__hide || !(lv._op > 0.02)) continue;
       let x = px, y = py;
@@ -250,6 +310,40 @@ export function createEngine(gl, hooks = {}) {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return null;
+  };
+
+  /* where the selected layer is on the picture: its four corners (0..1 of the picture, from the top left) round what it drew
+     last frame (its own picture after its effects, before its place), or null when it drew nothing. An effects layer covers
+     the whole picture. */
+  E.wantBounds = null;         // a layer id: measure it in the next frame, right after its effects (their targets are shared)
+  E.bounds = (layer, measureNext = true) => {
+    const rec = E.inst.get(layer.id);
+    if (!rec || !rec.inst) return null;
+    if (rec.kind.adjust) return [[0, 0], [1, 0], [1, 1], [0, 1]];
+    if (measureNext || !rec.bnd) E.wantBounds = layer.id;
+    return rec.bnd || null;
+  };
+  function measure(rec, src) {
+    const W = E.W, H = E.H, bx = Math.ceil(W / 64), by = Math.ceil(H / 36);
+    draw(gl, P.bounds, BT, { uTex: { tex: src.tex }, uBlock: { iv: [bx, by] }, uSize: { iv: [W, H] } });
+    const px = new Uint8Array(64 * 36 * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, BT.fb); gl.readPixels(0, 0, 64, 36, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let j = 0; j < 36; j++) for (let i = 0; i < 64; i++) if (px[(j * 64 + i) * 4 + 3] > 6) {
+      if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
+    }
+    if (x1 < 0) return null;
+    // block edges in target pixels (texture rows count from the bottom), then (a layer moved here) through its place on the picture
+    const L0 = x0 * bx, R0 = Math.min(W, (x1 + 1) * bx), T0 = Math.max(0, H - (y1 + 1) * by), B0 = Math.max(0, H - y0 * by);
+    const c = [[L0, T0], [R0, T0], [R0, B0], [L0, B0]];
+    const m = rec.cinv;
+    let fw = null;
+    if (m) {   // forward of the 2x3 affine m (layer px = m · picture px)
+      const a = m[0], b2 = m[1], cc = m[3], d = m[4], e = m[6], f2 = m[7], det = a * d - cc * b2;
+      if (Math.abs(det) < 1e-12) return null;
+      fw = (x, y) => { const X = x - e, Y = y - f2; return [(d * X - cc * Y) / det, (-b2 * X + a * Y) / det]; };
+    }
+    return c.map(([x, y]) => { const q = fw ? fw(x, y) : [x, y]; return [q[0] / W, q[1] / H]; });
   };
 
   /* put the result on screen, fitted into rect [x, y, w, h] (device pixels, top-left origin) */

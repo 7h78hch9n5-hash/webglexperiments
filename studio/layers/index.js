@@ -6,5 +6,6 @@ import threshold from './threshold.js';
 import plasma from './plasma.js';
 import ribbon from './ribbon.js';
 import leaks from './leaks.js';
+import adjust from './adjust.js';
 
-export const LAYERS = { threshold, plasma, ribbon, leaks, text, shape, light };
+export const LAYERS = { threshold, plasma, ribbon, leaks, text, shape, light, adjust };

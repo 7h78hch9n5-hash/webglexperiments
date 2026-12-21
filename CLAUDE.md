@@ -602,6 +602,41 @@ The README explains the project for humans; this file is the working context.
   comment had swallowed the rest of its line, so motion split's sensitivity, last frame and radial mode were never set.
   Checked in the sandbox (software GL): Still, Travel, laser flashes, ring scan lines, portals, a scrub in Travel; no errors.
   Edit Threshold in both places for now: experiments/threshold/index.html and studio/layers/threshold.js.
+  Phase 4b (2026-12-21, branch claude/project-thread-5u1j3t = phase 4 + the Threshold catch-up, owner's list):
+  Ease per key (core/keys.js EASES: smooth, linear, in, out, in2, out2, back "Overshoot", anticip "Wind up", bounce, elastic, hold, and
+  'curve' = key.bz [x1, y1, x2, y2], a CSS-style cubic Bezier, y may overshoot); easeAt(key, x). Timeline header › Ease = comp.ease,
+  what a new key gets (else the one before it's). Right-click a key: the presets, Own curve… (the curve editor pop-up: drag the two
+  handles, preset chips, a dot running along it; applies to every picked key), Loop…, Remove. Inspector right-click on a keyed
+  control: Ease of this keyframe… (tl.editEase) and Loop its keyframes… (tl.loopMenu).
+  Loops (comp.kloop[id][k] = { m loop|pingpong, n }): after the last key the control goes round over its last n keys (0 = all);
+  loopBeat() maps a beat back into the keys, so it is exact for scrubs and renders. Lane: a loop button (off → loop → there and
+  back), right-click the lane name or lane for Holds / Loops / Goes there and back and Round its keys all / last N; the
+  repeats are drawn as hollow diamonds and the curve continues.
+  Effects layer (layers/adjust.js, kind.adjust): draws nothing; the engine runs its effects on everything under it (acc) and lays
+  the result back with its opacity and blend, only while its clip runs (so it has a clip, keys, loops, transitions like any
+  layer). No Place group; its clip shows its effects' names. Not pickable on the picture. Per-layer and master effects stay.
+  Transitions (core/trans.js, comp.trans [{ id, at (the cut), len, kind, a (out) / b (in) layer ids, rate, dir }]): strobe, glitch,
+  fade, blocks, wipe, flash, zoom, push. mod.apply → applyTrans after the clip hiding: in [at − len/2, at + len/2] both layers
+  draw; strobe / glitch flip __hide by numbered steps (hashed, from the beat only); fade / zoom / push change _op / _scale / _x;
+  glitch, blocks, wipe set live.__tr [kind, amount, step, way] read by FS_COMP (torn bands + split colour + dropped blocks / block
+  mask / soft wipe); flash sets __flash (white added after the layer). Made from a clip's right-click (Way in › kinds) or tl.transAdd:
+  the layer whose clip ends within a beat of the start hands over (outgoingFor), else From in the pop-up picks one (its out is set
+  to the cut). Drawn striped on the incoming row (named) and lighter on the outgoing one; drag moves the cut (both clips' ends),
+  drag its ends sets the length, click opens the pop-up (kind, From, Lasts, Each flip, Comes in, Play it, Remove). Clip right-click
+  › Split here (splitLayer: a copy above from that beat, keys and effects with it) so a transition can go between two parts.
+  Outline: engine.bounds(layer) measures, right after that layer's effects in the next frame (E.wantBounds; every 4th frame, each
+  frame while dragging), a 64×36 max-alpha copy of its picture (FS_BOUNDS) → the four corners on the picture (through its place
+  for layers the engine moves). main.js drawOutline: a 2D canvas over the stage, the layer's tint, its name tag; dashed + "not
+  showing here" outside its clip; an effects layer = the frame. Hidden in Interact.
+  Inspector without accordions: flatTabs() makes every group flat; in a tab of several groups each starts with its name as a
+  section line ('sub'). The Layer tab's Blend group is called Mix.
+  One history: the inspector's History (rail and header button) is hidden by CSS; the left panel's History is the composition's
+  (as the project player's: HIST of comp snapshots 600 ms after save(), labels from histLabel, the kit's list and Undo / Redo
+  filled and taken over by hookHist). Cmd/Ctrl-Z and Shift-Cmd/Ctrl-Z (Ctrl-Y) anywhere except while typing, caught in the capture
+  phase before the panels. histGo puts values back into the same layer / effect objects (hosts keep their references), calls
+  inst.change for changed keys, keeps the id counter n.
+  Tested in the sandbox (Chromium, software GL): ping-pong and loop values, every transition kind runs, strobe alternates by steps,
+  undo / redo of a delete, a 1 bar MP4 with a wipe, desktop and 390 wide. Not on the Mac's GPU, not Safari, the feel not judged.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.

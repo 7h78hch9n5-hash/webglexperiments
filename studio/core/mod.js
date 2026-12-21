@@ -24,7 +24,8 @@
    the kit's own LFO editor, the one under each control in the gallery, and worked out here the same way the kit does
    (bundle.js tick: lfoWave, Follows: Sound, Kick on an event), so the knob's moving mark and the picture agree. Panel keys
    'fN.key' belong to that effect. Their wave is placed by T = beats × 60 / tempo, which the inspector's tick is given too. */
-import { valueAt } from './keys.js';
+import { valueAt, loopOf } from './keys.js';
+import { applyTrans } from './trans.js';
 
 export const KNOB_EVENTS = [['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat'], ['loud', 'Loud moment'], ['note', 'A note']];
 export const evId = (ev) => ev.type === 'hit' ? ev.band : ev.type === 'beat' || ev.type === 'bar' ? ev.type : ev.type === 'note' && ev.on ? 'note' : null;
@@ -206,14 +207,16 @@ export function createMod({ engine, clock, midi, sound }) {
     for (const L of c.layers) { all.push(L); for (const f of L.fx) all.push(f); }
     for (const f of c.master.fx) all.push(f);
     const vals = new Map();
-    for (const o of all) { const v = engine.liveOf(o); Object.assign(v, o.values); v.__hide = false; vals.set(o.id, v); }
+    for (const o of all) { const v = engine.liveOf(o); Object.assign(v, o.values); v.__hide = false; v.__tr = null; v.__flash = 0; vals.set(o.id, v); }
     // keyframes take the place of the saved value; a layer outside its stretch of the timeline is not drawn
     const ks = c.keys || {}, b = clock.beats;
     for (const o of all) {
       const kk = ks[o.id], v = vals.get(o.id);
-      if (kk) for (const k in kk) { const x = valueAt(kk[k], b); if (x !== undefined) v[k] = x; }
+      if (kk) for (const k in kk) { const x = valueAt(kk[k], b, loopOf(c, o.id, k)); if (x !== undefined) v[k] = x; }
     }
     for (const L of c.layers) if ((L.in > 0 && b < L.in) || (L.out != null && b >= L.out)) vals.get(L.id).__hide = true;
+    // transitions: both layers draw through the hand-over, each its share of it
+    applyTrans(c, b, vals);
     // what reactions set, and whether they show their layer
     const gate = new Map();
     for (const r of c.reacts || []) {
