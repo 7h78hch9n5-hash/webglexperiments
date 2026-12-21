@@ -636,6 +636,8 @@ export function attachMenu(ctx) {
       b.addEventListener('click', () => { closeMenu(); fn(); }); menu.appendChild(b);
     };
     const show = () => { ctx.open = x.to + '|' + x.k; ctx.save(); ctx.rebuild(); };
+    // keyframes first: they set the control along the timeline
+    if (ctx.keyItems) { ctx.keyItems(x.to, x.k, item); const hr0 = document.createElement('div'); hr0.className = 'st-menu-line'; menu.appendChild(hr0); }
     const on = onKey(ctx, x.to, x.k);
     on.routes.forEach((r) => item(srcName(ctx, r), show, (r.amt > 0 ? '+' : '') + Math.round(r.amt * 100) + '%'));
     on.sets.forEach(({ e }) => item('Reaction · ' + reactTitle(ctx, e), show));

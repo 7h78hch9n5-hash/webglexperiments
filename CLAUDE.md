@@ -465,7 +465,7 @@ The README explains the project for humans; this file is the working context.
   and replace the gallery/project player over time. Plan (owner's answers 2026-12-20): both music videos and live use; layers are
   elements of a composition (type, shapes, lights, an experiment as background); MIDI from Ableton (notes: pitch, velocity, length;
   CC; its clock) live over the IAC bus (Chrome) and from .mid files for renders; experiments moved in one by one, Threshold first.
-  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound (built 2026-12-21), 3 timeline (with the layers list in it) + render, 4 more effects/experiments, 5 live mode.
+  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound (built 2026-12-21), 3 timeline (with the layers list in it) + render (built 2026-12-21), 4 more effects/experiments, 5 live mode.
   One page, one WebGL2 context, one clock (core/clock.js), no iframes. core/engine.js: each layer draws into its own target
   (premultiplied, half-float), runs its effects (ping-pong), is composited with _x _y (% of the frame), _scale, _rot, _op, _blend
   (separable blend modes in FS_COMP), then master effects, then shown fitted between the panels. Colours are screen colour (not linear).
@@ -535,6 +535,36 @@ The README explains the project for humans; this file is the working context.
   and to Modulation's Pointer source (axis x / y / down). Checked in the sandbox (clicks, drag, pointer route).
   Phase 3 direction (owner, 2026-12-21): the layers list should live in the timeline (one row per layer, its clips / keyframes on it),
   not in a separate left-panel list. Build the timeline that way.
+  Phase 3 (2026-12-21, branch claude/project-thread-81fdvu, from `studio` after phase 2): timeline + MP4 render.
+  studio/timeline.js (createTimeline(T), a DOM strip fixed at the bottom between the two panels; stageRect leaves it room): header
+  (start, play, position bar.beat.16th + time, + Marker, Snap, Bars, Loop, zoom, fold; top edge drags its height; 'studio-tl' in
+  localStorage keeps height / open / which layers are opened), then the names column (DOM, rebuilt when signature() changes) beside
+  canvases drawn every frame (ruler with markers + playhead; rows). Rows: the sound file's shape (sound.heard level 'all'), the
+  Composition (only when master effects have keys), one row per layer top first (caret, eye, name: click selects, double-click
+  renames, drag up/down reorders through layerAct('up'|'down', id, dragging); duplicate / delete on hover; + Layer in the corner)
+  with its clip (layer.in / layer.out in beats, out null = to the end: drag ends to trim, middle to move with its keys; right-click
+  Starts here / Ends here / Whole piece) and its keys' diamonds; the caret opens a lane per keyed control (value curve, readout,
+  key-here toggle, clear). The left panel's Layers tab is gone (rail: File, Signals, Render).
+  Keys (core/keys.js): comp.keys[layer or fx id][key] = [{ b (beats), v, e smooth|linear|hold }]; numbers and '#rrggbb' glide,
+  anything else holds. mod.apply puts valueAt(keys, clock.beats) in place of the saved value before reactions, knob LFOs and
+  routes, and sets __hide outside a layer's in/out. Making keys: the inspector's right-click menu (signals.js asks ctx.keyItems:
+  Keyframe here / Remove the keyframe here / Previous / Next / Remove its keyframes); a keyed control's change (inspector or a drag
+  on the picture) sets a key at the snapped playhead (tl.setKeyAt) instead of the saved value; lanes: double-click adds, drag moves
+  the picked ones (Shift: no snap), right-click = ease / Remove, Delete removes. Keyed rows get .st-keyed (a diamond by the name)
+  and follow the playhead (followKeys, not while a pointer is down in the inspector). comp.len (beats; a sound file sets it until
+  lenSet), comp.loop (at the end: round again, else stop), comp.snap, comp.markers [{id, b, name}] (M, drag, double-click renames,
+  right-click). Keys: Space play, Home start, M marker, Delete picked keys (main.js keydown; the inspector no longer binds Space).
+  Scrubbing moves the clock: keys, clips, the .mid file and the sound follow, but a layer's own simulation (Threshold's) does not
+  rewind; it just carries on from where it was.
+  Render (studio/core/render.js, left panel › Render): range Whole piece / Between markers (r_from / r_to), 24/30/60 fps, quality;
+  comp.render keeps them. renderVideo steps the studio clock (no MIDI clock, no sound leading, clock.rendering) frame by frame at
+  comp.w × comp.h through stepOnce() (the live frame's own sound / .mid / mod / engine steps), draws engine.result flipped into an
+  8-bit target, readPixels → VideoFrame RGBA → VideoEncoder (H.264 by level, else HEVC, VP9, AV1) + kit/lib/mp4-muxer.js, with
+  the sound file's stretch (AAC, else Opus) when Signals › Sound is a file. Yields through a MessageChannel (a hidden tab keeps
+  going). The live loop skips while rendering; the clock goes back where it was, paused. Downloads <name>.mp4.
+  Tested in the sandbox (Playwright Chromium, software GL): keys from the menu and by changing a keyed knob glide as they should,
+  a trimmed layer hides outside its stretch, markers, a 2-bar 320×180 render with a made-up beat file (H.264 + Opus there; AAC
+  needs real Chrome) plays back with the picture. Not tried on the Mac's GPU, Safari, or with real music.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.

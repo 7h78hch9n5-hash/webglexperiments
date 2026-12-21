@@ -4,7 +4,10 @@
    layer = { id, kind, name, on, values: { … }, fx: [fx, …] }      values hold the kind's own keys and the shared
                                                                      _x _y _scale _rot _op _blend (see TRANSFORM)
    fx    = { id, kind, on, values: { … } }
-   sel   = 'comp' or a layer id: what the inspector shows */
+   sel   = 'comp' or a layer id: what the inspector shows
+   The timeline (phase 3): len (beats, the piece's length; lenSet once set by hand, else a sound file sets it), loop, snap
+   (beats), markers [{ id, b, name }], keys (core/keys.js), and on a layer in / out (beats; out null = to the end).
+   render = { range all|marks, from, to (marker ids), fps, quality } */
 
 export const TRANSFORM = { _x: 50, _y: 50, _scale: 1, _rot: 0, _op: 1, _blend: 'normal' };
 export const BLENDS = [['normal', 'Normal'], ['add', 'Add'], ['screen', 'Screen'], ['multiply', 'Multiply'], ['overlay', 'Overlay'],
@@ -14,7 +17,7 @@ const LIST = 'studio-comps', CUR = 'studio-current';
 const uid = (p) => p + Math.random().toString(36).slice(2, 8);
 
 export function newComp(name) {
-  return { v: 1, id: uid('c'), name: name || 'Untitled', w: 1920, h: 1080, bg: '#000000', tempo: 120, layers: [], master: { fx: [] }, sel: 'comp', n: 0 };
+  return { v: 1, id: uid('c'), name: name || 'Untitled', w: 1920, h: 1080, bg: '#000000', tempo: 120, len: 64, loop: true, markers: [], keys: {}, layers: [], master: { fx: [] }, sel: 'comp', n: 0 };
 }
 
 export function newLayer(comp, kind, name, values) {

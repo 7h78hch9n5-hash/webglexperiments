@@ -1,5 +1,5 @@
-/* The studio: one picture made of layers, the layers list on the left and the selected layer's controls on the right,
-   both the design system's own panels. See studio/core/engine.js for how the picture is made. */
+/* The studio: one picture made of layers; the timeline under it (the layers list, their keys and markers), File, Signals and
+   Render on the left, the selected layer's controls on the right (both the design system's own panels). See studio/core/engine.js for how the picture is made. */
 import { createGL } from './core/gl.js';
 import { clock } from './core/clock.js';
 import { createEngine } from './core/engine.js';
@@ -10,6 +10,9 @@ import { createMod, KNOB_EVENTS, KNOB_LOOP, evId } from './core/mod.js';
 import { createMidi } from './core/midi.js';
 import { createSound } from './core/sound.js';
 import { parseMidi, createFilePlayer } from './core/midifile.js';
+import { createTimeline } from './timeline.js';
+import { renderVideo, canRender, fmtT } from './core/render.js';
+import { valueAt, keysOf, keyedOf } from './core/keys.js';
 import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline } from './signals.js';
 
 const C = window.Confluence;
@@ -31,6 +34,7 @@ const I = {
   layers: ICON('<path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12 12 17l9.5-5"/><path d="M2.5 16 12 21l9.5-5"/>'),
   file: ICON('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
   signals: ICON('<path d="M3 12h3l3-7 4 14 3-7h5"/>'),
+  render: ICON('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>'),
 };
 
 /* ------------------------------------------------------------------ the composition ------------------------------------- */
@@ -100,30 +104,12 @@ const ctx = {
 };
 
 /* ------------------------------------------------------------------ the left panel: layers and file --------------------- */
-const layerOpts = () => [['comp', 'Composition']].concat(comp.layers.slice().reverse().map((l) => [l.id, l.on ? l.name : l.name + ' (hidden)']));
 const compOpts = () => { const l = store.list(); return l.length ? l.map((x) => [x.id, x.name || 'Untitled']) : [['', 'Nothing saved yet']]; };
-const addBtn = (kind) => ({ label: LAYERS[kind].name, onClick: () => addLayer(kind) });
 
 const LP = C.createPanel({
   title: 'Studio', side: 'left', presets: false, lfo: false, scenes: false, storageKey: 'studio-left', start: 'open', keys: false, foot: false,
-  railNames: { layers: 'Layers', file: 'File', signals: 'Signals' }, railIcons: { layers: I.layers, file: I.file, signals: I.signals },
+  railNames: { file: 'File', signals: 'Signals', render: 'Render' }, railIcons: { file: I.file, signals: I.signals, render: I.render },
   tabs: [
-    { id: 'layers', name: 'Layers', groups: [
-      { name: 'Layers', flat: true, rows: [
-        { k: 'st_layers', type: 'chips', list: true, label: 'Layers', value: comp.sel, options: layerOpts(), lfo: false,
-          actions: [
-            { label: 'Show or hide', icon: I.eye, run: (id) => layerAct('vis', id) },
-            { label: 'Move up', icon: I.up, run: (id) => layerAct('up', id) },
-            { label: 'Move down', icon: I.down, run: (id) => layerAct('down', id) },
-            { label: 'Duplicate', icon: I.dup, run: (id) => layerAct('dup', id) },
-            { label: 'Delete', icon: I.del, run: (id) => layerAct('del', id) },
-          ] },
-      ] },
-      { name: 'Add a layer', flat: true, rows: [
-        { type: 'sub', text: 'Add a layer' },
-        { type: 'buttons', buttons: Object.keys(LAYERS).map(addBtn) },
-      ] },
-    ] },
     { id: 'file', name: 'File', groups: [
       { name: 'Composition', flat: true, rows: [
         { k: 'st_name', type: 'text', title: true, value: comp.name, placeholder: 'Composition name', maxLength: 60 },
@@ -136,17 +122,18 @@ const LP = C.createPanel({
           actions: [{ label: 'Delete', icon: I.del, run: (id) => fileAct('del', id) }] }] },
     ] },
     signalsTab(ctx),
+    renderTab(),
   ],
   onChange(k, v) {
     if (ctx.onLeft && ctx.onLeft(k, v)) return;
-    if (k === 'st_layers') { if (v && v !== comp.sel) select(v); }
-    else if (k === 'st_name') { comp.name = v || 'Untitled'; save(); setTimeout(drawLeft, 450); }
+    if (renderChange(k, v)) return;
+    if (k === 'st_name') { comp.name = v || 'Untitled'; save(); setTimeout(drawLeft, 450); }
     else if (k === 'st_comps') { if (v && v !== comp.id) openComp(store.load(v)); }
   },
 });
 
 function drawLeft() {
-  LP.options('st_layers', layerOpts()); LP.set('st_layers', comp.sel, true);
+  drawRender();
   LP.options('st_comps', compOpts()); LP.set('st_comps', comp.id, true);
   LP.set('st_name', comp.name, true);
 }
@@ -160,7 +147,7 @@ function addLayer(kind) {
   engine.sync(comp); select(l.id); save();
 }
 
-function layerAct(a, id) {
+function layerAct(a, id, dragging) {
   const i = comp.layers.findIndex((l) => l.id === id); if (i < 0) return;
   const L = comp.layers[i];
   if (a === 'vis') L.on = !L.on;
@@ -174,7 +161,14 @@ function layerAct(a, id) {
     comp.layers.splice(i, 1);
     if (comp.sel === id) comp.sel = (comp.layers[Math.min(i, comp.layers.length - 1)] || { id: 'comp' }).id;
   }
-  engine.sync(comp); drawLeft(); save();
+  if (a === 'del' && comp.keys) { delete comp.keys[id]; L.fx.forEach((f) => delete comp.keys[f.id]); }
+  if (a === 'dup' && comp.keys) {
+    const d = comp.layers[i + 1];
+    const cp = (from, to) => { if (comp.keys[from]) comp.keys[to] = JSON.parse(JSON.stringify(comp.keys[from])); };
+    cp(L.id, d.id); L.fx.forEach((f, j) => cp(f.id, d.fx[j].id));
+    if (L.in != null) d.in = L.in; if (L.out != null) d.out = L.out;
+  }
+  engine.sync(comp); if (!dragging) save();
   if (a === 'dup' || a === 'del') buildInspector();
 }
 
@@ -183,6 +177,7 @@ function openComp(c) {
   comp = c; clock.tempo = comp.tempo || 120;
   ioDefaults(comp); mod.reset(); filePlayer.reset(); forgetSpecs();
   engine.sync(comp); drawLeft(); buildInspector(); store.save(comp);
+  clock.seekBeats(0); tl.fit(); tl.redraw();
   if (ctx.compOpened) ctx.compOpened();
 }
 
@@ -208,7 +203,6 @@ function fileAct(a, id) {
 /* ------------------------------------------------------------------ the inspector: what is selected ---------------------- */
 function select(id) {
   comp.sel = id;
-  LP.set('st_layers', id, true);
   buildInspector(); save();
 }
 
@@ -259,7 +253,7 @@ function setSize(aspect, res) {
   if (a[0] >= a[1]) { comp.h = s; comp.w = Math.round(s * a[0] / a[1] / 2) * 2; } else { comp.w = s; comp.h = Math.round(s * a[1] / a[0] / 2) * 2; }
 }
 
-const shortcuts = { ' ': { label: 'Play / pause', run: () => { clock.playing = !clock.playing; } } };
+const shortcuts = {};
 
 /* what the inspector looked like (open groups, where it was scrolled), so a rebuild of the same selection keeps it */
 function grabView() {
@@ -342,6 +336,7 @@ function buildInspector() {
       if (k === '_fxlist') { if (v) insp.showTab('fx-' + v); return; }
       if (k === '_name') { L.name = v || L.kind; drawLeft(); save(); return; }
       if (fxSet(k, v)) return;
+      if (keysOf(comp, L.id, k)) { tl.setKeyAt(L.id, k, v); engine.poke(L.id, k, v); return; }   // a keyed control: a key where the playhead is
       if (L.values[k] === v) return;            // only what really changed reaches the layer (opening the panel changes nothing)
       L.values[k] = v; engine.poke(L.id, k, v);
       if (inst && inst.change && k[0] !== '_') inst.change(k, v);
@@ -369,8 +364,9 @@ function buildInspector() {
   knobsSeen = JSON.stringify(insp.lfos());
   if (want) insp.showTab(want); else if (L) insp.showTab((tabs[1] || tabs[0]).id);   // a layer opens on its own controls
   insp.status(L ? (LAYERS[L.kind] ? LAYERS[L.kind].name : L.kind) : comp.w + ' × ' + comp.h);
-  markModded(ctx);
+  markModded(ctx); markKeyed();
   attachMenu(ctx);
+  insp.element.addEventListener('pointerdown', () => { inspHeld = true; }, true);
   putView(view);
   requestAnimationFrame(() => { putView(view); markInline(ctx); });
 }
@@ -383,9 +379,156 @@ function keepKnobs(now) {
 }
 function fxSet(k, v) {
   const m = /^(f\d+)\.(.+)$/.exec(k); if (!m) return false;
+  if (keysOf(comp, m[1], m[2])) { tl.setKeyAt(m[1], m[2], v); engine.poke(m[1], m[2], v); return true; }
   const r = findFx(comp, m[1]); if (r && r.fx.values[m[2]] !== v) { r.fx.values[m[2]] = v; engine.poke(m[1], m[2], v); save(); }
   return true;
 }
+
+/* ------------------------------------------------------------------ the timeline: layers, keys, markers ------------------ */
+const tl = createTimeline({
+  get comp() { return comp; }, clock, sound, engine, LAYERS, findLayer, findFx,
+  select: (id) => select(id), addLayer: (k) => addLayer(k), layerAct: (a, id, d) => layerAct(a, id, d), save: () => save(),
+  rename(id, name) { const L = findLayer(comp, id); if (!L) return; L.name = name; save(); if (inspFor === id && insp) insp.set('_name', name, true); },
+  togglePlay,
+  labelOf(id, k) {
+    const c = specOf(ctx, id, k), f = findFx(comp, id);
+    return (f ? fxName(f.owner, f.fx) + ' · ' : '') + (c ? c.label : k);
+  },
+  specOf: (id, k) => specOf(ctx, id, k),
+  keysChanged() { markKeyed(); },
+  markersChanged() { drawRender(); },
+});
+ctx.tl = tl;
+function togglePlay() {
+  if (clock.sync) { say('Ableton plays and stops the studio now (Signals › Clock › Tempo from).'); return; }
+  if (!clock.playing && clock.beats >= (comp.len || 64) - 1e-6) clock.seekBeats(0);
+  clock.playing = !clock.playing;
+}
+
+/* the inspector's controls that have keys: a diamond by their name, and their value follows the playhead */
+let inspHeld = false;
+addEventListener('pointerup', () => { inspHeld = false; }); addEventListener('pointercancel', () => { inspHeld = false; });
+function inspKeyed() {
+  if (!insp) return [];
+  const own = inspFor === 'comp' ? comp.master : findLayer(comp, inspFor); if (!own) return [];
+  return (own === comp.master ? own.fx.flatMap((f) => Object.keys((comp.keys || {})[f.id] || {}).map((k) => ({ id: f.id, k, list: comp.keys[f.id][k] })))
+    : keyedOf(comp, own)).map((x) => Object.assign(x, { pk: x.id === inspFor ? x.k : x.id + '.' + x.k }));
+}
+function markKeyed() {
+  if (!insp) return;
+  const on = new Set(inspKeyed().map((x) => x.pk));
+  insp.element.querySelectorAll('[data-k]').forEach((r) => r.classList.toggle('st-keyed', on.has(r.dataset.k)));
+}
+function followKeys() {
+  if (!insp || inspHeld) return;
+  for (const x of inspKeyed()) {
+    const v = valueAt(x.list, clock.beats); if (v === undefined) continue;
+    const cur = insp.get(x.pk);
+    if (typeof v === 'number' ? Math.abs(cur - v) > 1e-9 : cur !== v) insp.set(x.pk, v, true);
+  }
+}
+/* the right-click menu of a control (signals.js) gets the key items */
+ctx.keyItems = (to, k, item) => {
+  const has = tl.hasKeys(to, k), here = has && tl.keyHere(to, k);
+  if (!here) item('Keyframe here', () => { tl.addKey(to, k); markKeyed(); }, 'at ' + tl.posText(clock.beats).split('  ')[0]);
+  else item('Remove the keyframe here', () => { tl.removeKeyHere(to, k); markKeyed(); });
+  if (has) {
+    item('Previous keyframe', () => tl.prevNext(to, k, -1));
+    item('Next keyframe', () => tl.prevNext(to, k, 1));
+    item('Remove its keyframes', () => { tl.clear(to, k); markKeyed(); });
+  }
+};
+
+/* ------------------------------------------------------------------ Render (left panel) --------------------------------- */
+let rendering = null, renderInfoEl = null;
+function renderTab() {
+  return { id: 'render', name: 'Render', groups: [
+    { name: 'Video', flat: true, rows: [
+      { k: 'r_range', type: 'chips', seg: true, label: 'What', value: 'all', options: [['all', 'Whole piece'], ['marks', 'Between markers']], lfo: false },
+      { k: 'r_from', type: 'chips', label: 'From', value: 'start', options: [['start', 'Start']], lfo: false, when: () => (comp.render || {}).range === 'marks' },
+      { k: 'r_to', type: 'chips', label: 'To', value: 'end', options: [['end', 'End']], lfo: false, when: () => (comp.render || {}).range === 'marks' },
+      { k: 'r_fps', type: 'chips', seg: true, label: 'Frame rate', value: '30', options: [['24', '24'], ['30', '30'], ['60', '60']], lfo: false },
+      { k: 'r_quality', type: 'chips', seg: true, label: 'Quality', value: 'good', options: [['small', 'Small file'], ['good', 'Good'], ['high', 'High']], lfo: false },
+      { type: 'custom', build(d) { d.className = 'st-read st-big'; renderInfoEl = d; } },
+      { type: 'buttons', buttons: [{ label: 'Render MP4', onClick: () => startRender() }, { label: 'Cancel', onClick: () => { if (rendering) rendering.stop = true; } }] },
+      { type: 'note', text: 'The size is the composition\'s (Composition › Picture). The sound file goes in with it; live MIDI and live sound don\'t (a .mid file does).' },
+    ] },
+  ] };
+}
+const R0 = () => Object.assign({ range: 'all', from: 'start', to: 'end', fps: '30', quality: 'good' }, comp.render || {});
+function rangeOpts(end) {
+  const m = (comp.markers || []).map((x) => [x.id, x.name + ' (' + tl.posText(x.b).split('  ')[0] + ')']);
+  return end ? m.concat([['end', 'End']]) : [['start', 'Start']].concat(m);
+}
+function renderSpan() {
+  const r = R0(), L = comp.len || 64;
+  if (r.range !== 'marks') return [0, L];
+  const at = (id, d) => { const m = (comp.markers || []).find((x) => x.id === id); return m ? m.b : d; };
+  const a = at(r.from, 0), b = at(r.to, L);
+  return b > a ? [a, b] : [a, L];
+}
+function drawRender() {
+  if (!LP) return;
+  const r = R0();
+  LP.options('r_from', rangeOpts(false)); LP.options('r_to', rangeOpts(true));
+  for (const k of ['range', 'from', 'to', 'fps', 'quality']) LP.set('r_' + k, r[k], true);
+  infoRender();
+}
+function infoRender(text) {
+  const el = renderInfoEl;
+  const [a, b] = renderSpan(), sec = (b - a) * 60 / (comp.tempo || 120), fps = +R0().fps;
+  const t = text || comp.w + ' × ' + comp.h + ' · ' + fmtT(sec) + ' · ' + Math.round(sec * fps) + ' frames' + (canRender() ? '' : ' · this browser can\'t make videos (use Chrome)');
+  if (el) el.textContent = t;
+}
+function renderChange(k, v) {
+  if (!/^r_/.test(k)) return false;
+  comp.render = Object.assign(R0(), { [k.slice(2)]: v }); save();
+  if (k === 'r_range') LP.refresh();
+  infoRender();
+  return true;
+}
+async function startRender() {
+  if (rendering) return;
+  const r = R0(), [a, b] = renderSpan();
+  rendering = { stop: false };
+  clock.playing = false;
+  const prev = busyEl.textContent;
+  try {
+    const res = await renderVideo({ from: a, to: b, fps: +r.fps, quality: r.quality },
+      { gl, engine, clock, sound, comp, kitBase: '../kit/', step: stepOnce },
+      (text, share) => { infoRender('Rendering · ' + text); busyEl.textContent = 'Rendering ' + Math.round(share * 100) + '%'; busyEl.classList.add('show'); },
+      () => rendering.stop);
+    if (!res) { infoRender('Cancelled.'); return; }
+    const name = (comp.name || 'composition').replace(/[^\w\- ]+/g, '').trim() || 'composition';
+    const u = URL.createObjectURL(res.blob), el = document.createElement('a');
+    el.href = u; el.download = name + '.mp4'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    window.__studioLastRender = res;
+    infoRender('Saved ' + name + '.mp4 · ' + (res.blob.size / 1048576).toFixed(1) + ' MB · ' + fmtT(res.seconds) + (res.sound ? ', with sound' : '') + ' · took ' + fmtT(res.took) + (res.noSound ? ' · no sound: ' + res.noSound : ''));
+  } catch (e) {
+    console.error(e); infoRender('The render stopped: ' + (e.message || e));
+  } finally {
+    rendering = null; busyEl.classList.remove('show'); busyEl.textContent = prev;
+  }
+}
+/* one picture at the clock as it is now (the live loop and the render both use it) */
+function stepOnce() {
+  sound.update(clock, emit);
+  if (comp.io.midOn && comp.io.mid) filePlayer.step(comp.io.mid, clock, { loop: comp.io.midLoop });
+  mod.frame(comp);
+  mod.apply(comp);
+  engine.render(comp, clock);
+}
+
+/* the timeline's keys: Space plays, Home goes back, M adds a marker, Delete removes the picked keys */
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target, tag = (t && t.tagName) || '';
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (t && t.isContentEditable)) return;
+  if (e.key === ' ' && !(t && t.closest && t.closest('button, [role=button], [role=radio], [role=tab]'))) { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'Home') { e.preventDefault(); clock.seekBeats(0); }
+  else if (e.key === 'm' || e.key === 'M') tl.marker();
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && tl.removePicked()) e.preventDefault();
+});
 
 drawLeft();
 buildInspector();
@@ -402,18 +545,28 @@ function stageRect() {
     const lb = box(LP.element); if (lb && lb.r > 0) l = Math.max(0, Math.min(lb.r, W / 2));
     const rb = insp && box(insp.element); if (rb && rb.l < W) r = Math.max(l + 100, Math.min(rb.l, W));
   }
-  const pad = W >= 820 ? 28 : 8, aw = r - l - pad * 2, ah = H - pad * 2, k = Math.min(aw / comp.w, ah / comp.h);
+  // the timeline runs along the bottom between the panels; the picture has what is left above it
+  const th = typeof tl !== 'undefined' ? tl.height() : 0, H2 = H - th;
+  const pad = W >= 820 ? 24 : 8, aw = r - l - pad * 2, ah = H2 - pad * 2, k = Math.max(0.01, Math.min(aw / comp.w, ah / comp.h));
   const w = comp.w * k, h = comp.h * k;
   // on a phone the panels are sheets over the bottom: the picture sits at the top
-  return { x: l + (r - l - w) / 2, y: W >= 820 ? (H - h) / 2 : pad, w, h, cx: (l + r) / 2 };
+  return { x: l + (r - l - w) / 2, y: W >= 820 ? (H2 - h) / 2 : pad, w, h, cx: (l + r) / 2, l, r };
 }
 
 let fpsN = 0, fpsT = performance.now(), fpsText = '';
 function frame(now) {
+  if (rendering) { requestAnimationFrame(frame); return; }      // a render steps the clock itself
   clock.sync = comp.io.follow === 'midi' && midi.access ? midi.sync : null;
   clock.follow = comp.io.snd === 'file' && sound.buffer ? sound.position : null;
   clock.tick(now);
   if (!clock.sync && comp.tempo && clock.tempo !== comp.tempo) clock.tempo = comp.tempo;
+  // the end of the piece: round again, or stop there (not while Ableton leads)
+  const end = comp.len || 64;
+  if (!clock.sync && clock.playing && clock.beats >= end) {
+    if (comp.loop !== false) clock.seekBeats(0); else { clock.playing = false; clock.seekBeats(end); }
+  }
+  // a sound file sets the length until the length is set by hand
+  if (sound.buffer && !comp.lenSet) { const b = Math.max(4, Math.ceil(sound.duration * (comp.tempo || 120) / 60 / 4) * 4); if (comp.len !== b) { comp.len = b; tl.fit(); save(); } }
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const cw = Math.round(innerWidth * dpr), ch = Math.round(innerHeight * dpr);
   if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
@@ -422,11 +575,7 @@ function frame(now) {
   const pw = Math.min(comp.w, R.w * dpr * q), ph = pw * comp.h / comp.w;
   engine.resize(pw, ph);
   // signals first: the sound and the .mid file as far as the clock has come, then reactions, then the live values
-  sound.update(clock, emit);
-  if (comp.io.midOn && comp.io.mid) filePlayer.step(comp.io.mid, clock, { loop: comp.io.midLoop });
-  mod.frame(comp);
-  mod.apply(comp);
-  engine.render(comp, clock);
+  stepOnce();
   engine.show([R.x * dpr, R.y * dpr, R.w * dpr, R.h * dpr].map(Math.round), [0.043, 0.043, 0.047]);
   document.documentElement.style.setProperty('--cx', R.cx + 'px');
   document.documentElement.style.setProperty('--ptop', Math.max(8, R.y - 40) + 'px');
@@ -439,6 +588,8 @@ function frame(now) {
     try { insp.tick(clock.dt, clock.beats * 60 / (clock.tempo || 120), KNOB_LOOP); } finally { knobTick = false; }
     keepKnobs(now);
   }
+  followKeys();
+  tl.tick(R);
   tickSignals(ctx, now);
   requestAnimationFrame(frame);
 }
@@ -496,7 +647,7 @@ canvas.addEventListener('pointermove', (e) => {
   drag.moved = true;
   if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
   const x = Math.round((drag.vx + dx) * 10) / 10, y = Math.round((drag.vy + dy) * 10) / 10;
-  drag.L.values._x = x; drag.L.values._y = y; engine.poke(drag.L.id, '_x', x); engine.poke(drag.L.id, '_y', y);
+  for (const [k, val] of [['_x', x], ['_y', y]]) { if (keysOf(comp, drag.L.id, k)) tl.setKeyAt(drag.L.id, k, val); else drag.L.values[k] = val; engine.poke(drag.L.id, k, val); }
   if (insp && inspFor === drag.L.id) { insp.set('_x', x, true); insp.set('_y', y, true); }
 });
 const endDrag = (e) => {
@@ -505,4 +656,4 @@ const endDrag = (e) => {
 };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
 
-window.__studio = { stageRect, setInteract, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP };
+window.__studio = { stageRect, setInteract, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };
