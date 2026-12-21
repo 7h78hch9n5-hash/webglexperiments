@@ -83,6 +83,7 @@ export function createMod({ engine, clock, midi, sound }) {
   const RT = new Map();        // reaction id → its state now
   const RS = new Map();        // route id → its smoothed value
   const KS = new Map();        // knob LFO 'insp|key' → { n, age, pend, amp, se } (kicks, the sound envelope)
+  M.live = null;             // core/live.js: scenes, when they lead instead of the timeline
   const play = createPlayer(clock);   // when each effect plays: patterns and hits
   let comp = null, lastBeat = null;
 
@@ -97,6 +98,7 @@ export function createMod({ engine, clock, midi, sound }) {
   let rs = 7;
   const rand = () => { rs = (rs + 0x6D2B79F5) | 0; let x = Math.imul(rs ^ (rs >>> 15), 1 | rs); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
   M.reseed = (t) => { rs = (Math.imul(Math.round(t * 1000) + 7, 2246822519) ^ 0x27d4eb2f) | 0; };
+  const over = (f) => (M.live && M.live.on && comp && !comp.master.fx.includes(f) ? M.live.playNow(f) : null);
   const kst = (id) => { let s = KS.get(id); if (!s) { s = { n: 0, age: 1e9, pend: [], amp: 1, se: 0 }; KS.set(id, s); } return s; };
   function kickKnobs(ev) {
     const id = evId(ev); if (!id || !comp || !comp.knobs) return;
@@ -157,7 +159,7 @@ export function createMod({ engine, clock, midi, sound }) {
     if (ev.type !== 'beat' && ev.type !== 'bar') M.last = ev;
     if (comp) for (const r of comp.reacts || []) if (matches(r, ev) || (ev.type === 'note' && !ev.on && r.when === 'note')) fire(r, ev);
     kickKnobs(ev);
-    if (comp) play.hit(ev, [comp.master].concat(comp.layers).flatMap((o) => o.fx));
+    if (comp) play.hit(ev, [comp.master].concat(comp.layers).flatMap((o) => o.fx), over);
     for (const f of M.listeners) try { f(ev); } catch (e) { console.error(e); }
   };
 
@@ -213,18 +215,19 @@ export function createMod({ engine, clock, midi, sound }) {
     const vals = new Map();
     for (const o of all) { const v = engine.liveOf(o); Object.assign(v, o.values); v.__hide = false; v.__tr = null; v.__mix = null; v.__flash = 0; v.__on = o.on; vals.set(o.id, v); }
     // looks: the preset a layer shows now, or the way from one to the next (its second instance, when there is one, gets values too)
-    const crossing = applyLooks(c, clock.beats, vals, engine, M.spec);
+    const live = M.live && M.live.on ? M.live : null;
+    const crossing = applyLooks(live ? live.comp(c) : c, clock.beats, vals, engine, M.spec);
     const both = (id) => { const g = ghostId(id), v = vals.get(id); return !v ? [] : vals.has(g) ? [v, vals.get(g)] : [v]; };
-    for (const o of all) if (o.fx === undefined) { const x = play.of(o); for (const v of both(o.id)) v.__play = x; }
+    for (const o of all) if (o.fx === undefined) { const x = play.of(o, over(o)); for (const v of both(o.id)) v.__play = x; }
     // keyframes take the place of the saved value; a layer outside its stretch of the timeline is not drawn
-    const ks = c.keys || {}, b = clock.beats;
+    const ks = live ? {} : c.keys || {}, b = clock.beats;
     for (const o of all) {
       const kk = ks[o.id];
       if (kk) for (const k in kk) { const x = valueAt(kk[k], b, loopOf(c, o.id, k)); if (x !== undefined) for (const v of both(o.id)) v[k] = x; }
     }
-    for (const L of c.layers) if ((L.in > 0 && b < L.in) || (L.out != null && b >= L.out)) vals.get(L.id).__hide = true;
+    if (!live) for (const L of c.layers) if ((L.in > 0 && b < L.in) || (L.out != null && b >= L.out)) vals.get(L.id).__hide = true;
     // transitions: both layers draw through the hand-over, each its share of it
-    applyTrans(c, b, vals);
+    if (!live) applyTrans(c, b, vals);
     crossing.forEach((fn) => fn());
     // what reactions set, and whether they show their layer
     const gate = new Map();

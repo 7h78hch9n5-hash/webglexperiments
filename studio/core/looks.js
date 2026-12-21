@@ -5,6 +5,7 @@
      values  the layer's whole state in that look, its place, opacity and blend with it
      fx      its effects in that look: on or off, and their values (one that is missing plays as the layer has it).
              Left alone when layer.lookFx === false: the effects then belong to the layer, not to its looks
+     off     the layer does not show in it
      src     where it came from: 'p:<preset name>' or 'u:<saved look id>'
      way     how the look before becomes this one (none on the first):
              { kind: 'cut' | 'morph' | a transition kind (core/trans.js), len (beats), pos: 'before' | 'across' | 'after' the cut,
@@ -39,6 +40,7 @@ export function lookFx(L, bl, f) {
 export function waySpan(L, i, end) {
   const l = L.looks, bl = l[i], w = bl && bl.way;
   if (!i || !w || w.kind === 'cut' || !(w.len > 0)) return null;
+  if (w.free) return [bl.b, bl.b + w.len];              // Live: nothing is known yet of what comes after
   const busy = (j) => { const x = l[j] && l[j].way; return x && x.kind !== 'cut'; };
   const room0 = (bl.b - Math.max(i > 1 ? l[i - 1].b : L.in || 0, 0)) * (i > 1 && busy(i - 1) ? 0.5 : 1);
   const nx = l[i + 1] ? l[i + 1].b : Math.max(end, bl.b + 0.25), room1 = (nx - bl.b) * (busy(i + 1) ? 0.5 : 1);
@@ -92,7 +94,8 @@ export function addLook(comp, L, b, part) {
 export function setLook(bl, part) {
   bl.values = Object.assign(bl.values, clone(part.values || {}));
   if (part.fx) bl.fx = Object.assign(bl.fx || {}, clone(part.fx));
-  bl.name = part.name || bl.name; bl.src = part.src; delete bl.edited;
+  bl.name = part.name || bl.name; bl.src = part.src; delete bl.edited; if (part.off != null || bl.off) bl.off = !!part.off;
+  if (bl.of) { Object.assign(bl.of, { name: bl.name, src: bl.src, off: !!bl.off }); delete bl.of.edited; }
   return bl;
 }
 /* take a look out; the last one left becomes the layer itself again */
@@ -108,12 +111,13 @@ export function bakeLook(L, bl) {
   delete L.looks;
 }
 /* one value of the look that is on at beat b */
-export function setLookValue(L, b, k, v) { const bl = L.looks[lookAt(L, b)]; bl.values[k] = v; bl.edited = true; return bl; }
+export function setLookValue(L, b, k, v) { const bl = L.looks[lookAt(L, b)]; bl.values[k] = v; touch(bl); return bl; }
+const touch = (bl) => { bl.edited = true; if (bl.of) bl.of.edited = true; };                   // (of: in Live, the scene's cell it plays)
 export function setLookFx(L, f, b, k, v) {
   const bl = L.looks[lookAt(L, b)]; bl.fx = bl.fx || {};
   const e = bl.fx[f.id] || (bl.fx[f.id] = { on: f.on, values: {} });
   if (k === null) e.on = v; else (e.values = e.values || {})[k] = v;
-  bl.edited = true; return bl;
+  touch(bl); return bl;
 }
 
 /* ---------------------------------------------------------------- once a frame (core/mod.js), before keys and the rest.
@@ -135,9 +139,10 @@ export function applyLooks(c, b, vals, engine, specOf) {
     const cur = l[isDrawn && g ? S.to : S.cur], out = isDrawn && g ? l[S.from] : null;
     if (m && m.inst && g && g.inst && m.look && m.look !== cur.id && (g.look === cur.id || (out && m.look === out.id))) { engine.swap(L); m = engine.inst.get(L.id); g = engine.inst.get(ghostId(L.id)); }
     const spec = specOf ? (id) => (k) => specOf(id, k) : () => null;
+    const seen = (bl) => { const v = lookValues(L, bl); if (bl.off) v._op = 0; return v; };
     const put = (rec, id, bl, values, p) => {
       const v = engine.live.get(id) || {}; vals.set(id, v);
-      Object.assign(v, L.values, values, rec && rec.look === bl.id ? rec.over : null, { __hide: false, __tr: null, __mix: null, __flash: 0 });
+      Object.assign(v, L.values, values, rec && rec.look === bl.id ? rec.over : null, bl.off && !p ? { _op: 0 } : null, { __hide: !!bl.off && !S.way, __tr: null, __mix: null, __flash: 0 });
       for (const f of L.fx) {
         const fid = id === L.id ? f.id : ghostId(f.id), w = engine.live.get(fid); if (!w) continue;
         let x = lookFx(L, bl, f);
@@ -154,7 +159,7 @@ export function applyLooks(c, b, vals, engine, specOf) {
     }
     if (S.way && !isDrawn) {
       const late = S.p >= (S.way.sw == null ? 0.5 : S.way.sw);
-      put(m, L.id, cur, mix(lookValues(L, l[S.from]), lookValues(L, l[S.to]), S.p, S.way, hard, spec(L.id)), { late });
+      put(m, L.id, cur, mix(seen(l[S.from]), seen(l[S.to]), S.p, S.way, hard, spec(L.id)), { late });
     } else put(m, L.id, cur, cur.values);
     if (g) {
       // the ghost: the look going out, or the next one that needs it, made ready

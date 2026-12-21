@@ -1,6 +1,6 @@
 /* An effect's Plays: the controls at the top of its tab. Off, always, on the steps of a pattern, or on hits (core/play.js).
    The patterns' places along the piece are on the timeline (timeline.js, the row under the layer); here is what is in them. */
-import { ensurePlay, playOf, patOf, placeAt, stepAt, setStep, setBars, addPat, removePat, placePat, SRCS } from './core/play.js';
+import { ensurePlay, playOf, patOf, placeAt, stepAt, setStep, setBars, addPat, removePat, SRCS } from './core/play.js';
 import { noteName } from './core/midi.js';
 
 const KEY = /^p_(f\d+)_(\w+)$/;
@@ -9,12 +9,12 @@ const pct = (v) => Math.round(v * 100) + '%', secs = (v) => v.toFixed(2) + ' s';
 const shown = new Map();         // effect id → the pattern its grid shows, when that was picked by hand
 let live = [];                   // the grids on screen, for the running step
 
-/* the rows; H = { clock, isOn(), kind, changed(rebuild), learnNote(fn) } */
+/* the rows; H (main.js playHost): isOn, kind, view (how it plays now: its own settings, or in Live the scene's), setMode, playPat, changed, learnNote… */
 export function playRows(fx, H) {
-  const P = 'p_' + fx.id + '_', p = playOf(fx), m = () => playOf(fx).m, on = (...x) => () => H.isOn() && x.includes(m()), pl = () => playOf(fx);
+  const P = 'p_' + fx.id + '_', p = playOf(fx), m = () => H.view(fx).m, on = (...x) => () => H.isOn() && x.includes(m()), pl = () => playOf(fx);
   const num = (k, label, min, max, step, format, tip, when) => ({ k: P + k, label, min, max, step, value: p[k], format, tip, when, lfo: false });
   return [
-    { k: P + 'm', type: 'chips', seg: true, label: 'Plays', value: H.isOn() ? p.m : 'off', lfo: false, options: [['off', 'Off'], ['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']],
+    { k: P + 'm', type: 'chips', seg: true, label: 'Plays', value: H.isOn() ? m() : 'off', lfo: false, options: [['off', 'Off'], ['always', 'Always'], ['steps', 'Steps'], ['hits', 'Hits']],
       tip: 'Steps: a pattern of 16 steps a bar. Hits: on the hits of the sound, a note, or the beat.' },
     { type: 'custom', when: on('steps'), build(d) { grid(d, fx, H); } },
     { type: 'custom', when: on('hits'), build(d) { sources(d, fx, H); } },
@@ -37,8 +37,8 @@ export function playChange(k, v, find, H) {
   const fx = find(q[1]); if (!fx) return true;
   const f = q[2];
   if (f === 'm') {
-    const was = playOf(fx).m; H.setOn(fx, v !== 'off');
-    if (v !== 'off' && !(v === 'always' && !fx.play)) ensurePlay(fx).m = v;
+    const was = H.view(fx).m; H.setOn(fx, v !== 'off');
+    if (v !== 'off' && !(v === 'always' && !fx.play)) H.setMode(fx, v);
     if (v === 'steps' && was !== 'steps') H.say('Its pattern is under the layer on the timeline too.');
     H.changed(fx); return true;
   }
@@ -53,7 +53,7 @@ const button = (d, text, fn, title, cls) => { const b = document.createElement('
 function grid(d, fx, H) {
   d.className = 'st-steps';
   const p = ensurePlay(fx);
-  const here = () => { const q = p.place[placeAt(p, H.clock.beats)]; return q.p; };
+  const here = () => { const w = H.view(fx); return w.place[placeAt(w, H.clock.beats)].p; };
   const g = { d, fx, H, here: here(), cells: [], at: -1, pat: null };
   function draw() {
     const id = patOf(p, shown.get(fx.id)) ? shown.get(fx.id) : patOf(p, here()) ? here() : p.pats[0].id, pat = patOf(p, id);
@@ -77,8 +77,8 @@ function grid(d, fx, H) {
     const turn = (n) => { const s = pat.s; pat.s = n > 0 ? s.slice(-1) + s.slice(0, -1) : s.slice(1) + s[0]; H.changed(fx); draw(); };
     button(foot, 'Earlier', () => turn(-1), 'Every step one place earlier'); button(foot, 'Later', () => turn(1), 'Every step one place later');
     button(foot, 'Clear', () => { pat.s = '0'.repeat(pat.bars * 16); H.changed(fx); draw(); });
-    if (p.pats.length > 1) button(foot, 'Delete', () => { removePat(p, pat.id); shown.delete(fx.id); H.changed(fx); draw(); }, 'Delete this pattern');
-    if (id !== here()) { const b = button(foot, 'Play it from this bar', () => { placePat(p, Math.floor(H.clock.beats / 4 + 1e-6) * 4, pat.id); H.changed(fx); draw(); }, 'On the timeline, from the bar the playhead is in'); b.classList.add('go'); }
+    if (p.pats.length > 1) button(foot, 'Delete', () => { removePat(p, pat.id); H.patGone(fx, pat.id); shown.delete(fx.id); H.changed(fx); draw(); }, 'Delete this pattern');
+    if (id !== here()) button(foot, H.live() ? 'Play it in this scene' : 'Play it from this bar', () => { H.playPat(fx, pat.id); H.changed(fx); draw(); }, H.live() ? '' : 'On the timeline, from the bar the playhead is in');
   }
   g.draw = draw; draw();
   live = live.filter((x) => x.fx !== fx); live.push(g);
@@ -119,8 +119,9 @@ function noteRow(d, fx, H) {
 /* each frame: the running step, and the pattern under the playhead */
 export function tickSteps() {
   for (const g of live) {
-    if (!g.d.isConnected || !g.fx.play || g.fx.play.m !== 'steps') continue;
-    const p = g.fx.play, q = p.place[placeAt(p, g.H.clock.beats)];
+    if (!g.d.isConnected || !g.fx.play) continue;
+    const p = g.H.view(g.fx); if (p.m !== 'steps') continue;
+    const q = p.place[placeAt(p, g.H.clock.beats)];
     if (q.p !== g.here) { g.here = q.p; g.draw(); }
     const s = stepAt(p, Math.floor(g.H.clock.beats * 4 + 1e-4)), i = s.pat === g.pat ? s.i : -1;
     if (i !== g.at) { if (g.cells[g.at]) g.cells[g.at].classList.remove('now'); if (g.cells[i]) g.cells[i].classList.add('now'); g.at = i; }

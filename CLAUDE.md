@@ -766,6 +766,15 @@ The README explains the project for humans; this file is the working context.
   menu, drag: moves the change), the steps are painted (steps.js painter: click = full, then middle, low, off; draw; Alt rubs out); zoomed out too far a click opens the effect.
   Tested in the sandbox: levels, silence between steps and identical repeats for all 25 effects, hits, notes, undo, copies, a 2 s MP4, 390 wide. In headless screenshots 1440 wide the
   canvas's top 250 rows come out black: the screenshot, not the picture.
+  Part 3, Live (core/live.js, live-ui.js, picture.js; the Timeline | Live switch in the timeline's header): comp.scenes [{ id 's#', name, note {n, ch}, lands, way (as a look's),
+  next {do stay|next|random|back, after bars}, cells {[layer id]: a look + `off` + play {[fx id]: {m, p}}} }]; comp.lands = when a launch comes in (now, beat, bar, bars4). In Live each layer runs
+  along a track of launched blocks at their beats, played by core/looks.js as if they were looks (mod.js M.live → live.comp(c)); clips, keyframes and transitions rest, LFOs, reactions and sound go on.
+  Blocks hold the cells' own values (`of: cell`), so changes go into the scene that plays; identical cells play on untouched. Launch: head = the scene, cell = that layer alone,
+  keys 1 to 0, a learned note. + Scene captures what shows. Record writes the stretch into the layers' looks and the effects' patterns (place p '*' = all the time, '!' = on hits). A jump of the clock in Live
+  keeps what plays. Undo: live.relink(). A render leaves Live first. picture.js: the picture in a window of its own at full size (copied from the studio's canvas, so the studio must stay visible).
+  The inspector stays closed across rebuilds when the person closed it. ctx.step names the next history step. On a phone the timeline keeps 58 px free for the closed panel's foot.
+  Tested in the sandbox: every way in, landing on the beat, single cells, what comes after, patterns per scene, layers added / copied / deleted, undo, a 20-beat recording that plays back identical to what was
+  launched frame by frame (from its start; a jump in differs after a change of speed, as with looks), the picture window, 390 wide. Not on the Mac's GPU, not a real second screen, not Safari, not real MIDI.
   Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
   Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
   track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.

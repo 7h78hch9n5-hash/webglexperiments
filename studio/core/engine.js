@@ -168,6 +168,7 @@ export function createEngine(gl, hooks = {}) {
     acc3: null,             // a third one, made when two looks cross over
     ghosts: new Map(),      // layer id → its second instance's layer (core/looks.js)
     tmp: [target(gl, 4, 4, { float: true }), target(gl, 4, 4, { float: true })],
+    allOn: false,           // Live: whether a layer shows is up to the scene, not to its eye
     result: null,
     n: 0,                   // frames drawn
     ms: 0,
@@ -315,7 +316,7 @@ export function createEngine(gl, hooks = {}) {
     draw(gl, P.fill, a, { uC: [bg[0], bg[1], bg[2], 1] });
     for (const layer of comp.layers) {
       const rec = E.inst.get(layer.id);
-      if (!layer.on || !rec || !rec.inst) continue;
+      if (!(layer.on || E.allOn) || !rec || !rec.inst) continue;
       const v = E.live.get(layer.id) || layer.values;
       // the look going out, under the one coming in (core/looks.js)
       const gh = E.ghosts.get(layer.id), gr = gh && E.inst.get(gh.id), gv = gh && E.live.get(gh.id);
@@ -381,7 +382,7 @@ export function createEngine(gl, hooks = {}) {
     const px = u * W, py = v * H, f32 = new Float32Array(4), u8 = new Uint8Array(4);
     for (let i = comp.layers.length - 1; i >= 0; i--) {
       const layer = comp.layers[i], rec = E.inst.get(layer.id);
-      if (!layer.on || !rec || !rec.inst || rec.kind.adjust) continue;
+      if (!(layer.on || E.allOn) || !rec || !rec.inst || rec.kind.adjust) continue;
       const lv = E.live.get(layer.id) || layer.values;
       if (lv.__hide || !(lv._op > 0.02)) continue;
       let x = px, y = py;
@@ -445,7 +446,7 @@ export function createEngine(gl, hooks = {}) {
   E.show = (rect, backdrop) => {
     const cw = gl.drawingBufferWidth, ch = gl.drawingBufferHeight;
     bindTarget(gl, null);
-    gl.clearColor(backdrop[0], backdrop[1], backdrop[2], 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (backdrop) { gl.clearColor(backdrop[0], backdrop[1], backdrop[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); }
     if (!E.result) return;
     draw(gl, P.show, null, { uTex: { tex: E.result.tex } }, { viewport: [rect[0], ch - rect[1] - rect[3], rect[2], rect[3]] });
     void cw;

@@ -15,6 +15,8 @@ import { valueAt, keysOf, setKey, removeKey, clearKeys, keyedOf, tidy, EASES, EA
 import { hasLooks, lookAt, waySpan, addLook, setLook, removeLook } from './core/looks.js';
 import { patOf, placeAt, stepAt, setStep, setBars, addPat, removePat, placePat, joinPlaces, LEVELS } from './core/play.js';
 import { painter } from './steps.js';
+import { LANDS } from './core/live.js';
+import { createLiveView } from './live-ui.js';
 import { KINDS, KIND_NAME, DIRS, spanOf as trSpan, intoOf, outgoingFor } from './core/trans.js';
 
 const PAL = ['#a3d2e3', '#c4b5ea', '#f0a8a0', '#dccb9f', '#f0d88e', '#abb9e6', '#e6b3c6', '#9fd8b8', '#9fc5e8', '#cdb89a'];
@@ -38,6 +40,7 @@ const I = {
   loop: ICON('<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>'),
   fold: ICON('<path d="M6 9l6 6 6-6"/>'),
   look: ICON('<path d="M12 3 3 8l9 5 9-5z"/><path d="M3 13l9 5 9-5"/>'),
+  pic: ICON('<rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M9 20h6"/>'),
   minus: ICON('<path d="M5 12h14"/>'), plus: ICON('<path d="M12 5v14M5 12h14"/>'), fit: ICON('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
 };
 
@@ -48,9 +51,12 @@ export function createTimeline(T) {
   el.innerHTML = `
     <div class="tl-grip" title="Drag to make the timeline taller or shorter"></div>
     <div class="tl-head">
+      <span class="tl-views" role="radiogroup" aria-label="What leads"><button type="button" role="radio" data-a="v-time" title="The piece along time">Timeline</button><button type="button" role="radio" data-a="v-live" title="Scenes, launched as you play">Live</button></span>
       <button type="button" class="tl-ib" data-a="start" title="Back to the start (Home)">${I.start}</button>
       <button type="button" class="tl-ib tl-play" data-a="play" title="Play / pause (Space)">${I.play}</button>
       <span class="tl-pos" aria-live="off"></span>
+      <button type="button" class="tl-tb tl-rec tl-forlive" data-a="rec" title="Write what you launch into the timeline"><i></i>Record</button>
+      <label class="tl-lab tl-forlive" title="When a scene you launch comes in">Lands <select data-a="lands">${LANDS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
       <span class="tl-sep"></span>
       <button type="button" class="tl-tb" data-a="marker" title="A marker where the playhead is (M)">+ Marker</button>
       <label class="tl-lab" title="What keys, markers and clip ends snap to (Shift while dragging: no snapping)">Snap <select data-a="snap">${SNAPS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
@@ -62,6 +68,7 @@ export function createTimeline(T) {
       <button type="button" class="tl-ib" data-a="fit" title="Show the whole piece">${I.fit}</button>
       <button type="button" class="tl-ib" data-a="zin" title="Zoom in">${I.plus}</button>
       <span class="tl-fill"></span>
+      <button type="button" class="tl-ib" data-a="pic" title="The picture in a window of its own, for a second screen">${I.pic}</button>
       <button type="button" class="tl-ib tl-foldb" data-a="fold" title="Fold the timeline">${I.fold}</button>
     </div>
     <div class="tl-main">
@@ -222,7 +229,7 @@ export function createTimeline(T) {
   /* the inspector's view of keys: a key here, set a key (a change to a keyed control), the menu's items */
   const api = {
     el, fit, posText,
-    height: () => (el.hidden ? 0 : ui.open ? ui.h : 40),
+    height: () => (el.hidden ? 0 : (ui.open ? ui.h : 40) + (innerWidth < 820 ? 58 : 0)),     // (on a phone the closed panel's foot lies over the last 58 px)
     hasKeys: (id, k) => !!(keysOf(C(), id, k) || []).length,
     keyHere(id, k) { const l = keysOf(C(), id, k), b = T.clock.beats; return !!(l && l.find((x) => Math.abs(x.b - b) <= 1 / 32)); },
     setKeyAt(id, k, v) { setKey(C(), id, k, snap(T.clock.beats), v, Math.max(1 / 32, snapOf() / 2 || 1 / 32)); sig = ''; T.save(); },
@@ -300,7 +307,10 @@ export function createTimeline(T) {
   const headClick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const a = b.dataset.a;
-    if (a === 'start') seek(0);
+    if (a === 'v-time' || a === 'v-live') { closeMenu(); T.setLive(a === 'v-live'); if (!ui.open) { ui.open = true; keepUi(); } }
+    else if (a === 'rec') T.live.record(!T.live.rec);
+    else if (a === 'pic') T.openPicture();
+    else if (a === 'start') seek(0);
     else if (a === 'play') T.togglePlay();
     else if (a === 'marker') addMarker();
     else if (a === 'loop') { C().loop = C().loop === false; T.save(); }
@@ -711,6 +721,7 @@ export function createTimeline(T) {
     };
     popMenu(x, y, [[bl ? 'Put in its place' : 'A look at ' + posText(b).split('  ')[0]]]
       .concat(bl ? [] : [['The same settings, to change here', () => pick(null)]])
+      .concat([['Nothing (the layer is off)', () => { if (bl) bl.off = true; else addLook(C(), L, b, { name: 'Off', off: true }); looksDone(L); }, !!(bl && bl.off)]])
       .concat(built.length ? [null, ['Presets']] : [], built.map(([id, n]) => [n, () => pick(id), !!bl && bl.src === id]))
       .concat(yours.length ? [null, ['Yours']] : [], yours.map(([id, n]) => [n, () => pick(id), !!bl && bl.src === id])));
   }
@@ -810,7 +821,7 @@ export function createTimeline(T) {
       g.globalAlpha = L.on ? (i === here ? 0.34 : 0.16) : 0.08; g.fillStyle = tint; rr(g, x1 + 1, y + 3, x2 - x1 - 2, h - 6, 3); g.fill();
       g.globalAlpha = L.on ? 1 : 0.4;
       const s = waySpan(L, i, end), s2 = waySpan(L, i + 1, end), lx = Math.max(s ? xOf(s[1]) : x1, x1, 0) + 6, rx = (s2 ? Math.min(xOf(s2[0]), x2) : x2) - 5;
-      if (rx - lx > 14) { g.save(); g.beginPath(); g.rect(lx, y, rx - lx, h); g.clip(); g.fillStyle = i === here ? INK : INK2; g.font = '11px ' + F; g.textBaseline = 'middle'; g.fillText(bl.name + (bl.edited ? ' •' : ''), lx, y + h / 2 + 0.5); g.restore(); }
+      if (rx - lx > 14) { g.save(); g.beginPath(); g.rect(lx, y, rx - lx, h); g.clip(); g.fillStyle = i === here ? INK : INK2; g.font = '11px ' + F; g.textBaseline = 'middle'; g.fillText((bl.off ? 'Off' : bl.name) + (bl.edited ? ' •' : ''), lx, y + h / 2 + 0.5); g.restore(); }
     });
     for (let i = 1; i < l.length; i++) {
       const s = waySpan(L, i, end), xc = Math.round(xOf(l[i].b)) + 0.5;
@@ -838,7 +849,7 @@ export function createTimeline(T) {
     const p = fx.play, i = placeAt(p, b), cur = p.place[i], pat = patOf(p, cur.p), go = (id) => { placePat(p, b, id); patsDone(fx); };
     popMenu(x, y, [['From bar ' + (Math.floor(b / 4) + 1) + ' on']]
       .concat(p.pats.map((q) => ['Pattern ' + q.id, () => go(q.id), q.id === cur.p]))
-      .concat([['Nothing', () => go(null), cur.p == null], ['A new pattern' + (pat ? ', from ' + pat.id : ''), () => go(addPat(p, pat).id)]])
+      .concat([['All the time', () => go('*'), cur.p === '*'], ['On hits', () => go('!'), cur.p === '!'], ['Nothing', () => go(null), cur.p == null], ['A new pattern' + (pat ? ', from ' + pat.id : ''), () => go(addPat(p, pat).id)]])
       .concat(pat ? [null, ['Pattern ' + pat.id + ' is']] : [], pat ? [[1, '1 bar'], [2, '2 bars'], [4, '4 bars']].map(([n, l]) => [l + ' long', () => { setBars(pat, n); patsDone(fx); }, pat.bars === n]) : [])
       .concat(pat ? [['Clear its steps', () => { pat.s = '0'.repeat(pat.bars * 16); patsDone(fx); }]] : [])
       .concat(pat && p.pats.length > 1 ? [['Delete pattern ' + pat.id, () => { removePat(p, pat.id); patsDone(fx); }]] : [])
@@ -872,10 +883,11 @@ export function createTimeline(T) {
     const [a, b] = r.L ? spanOf(r.L) : [0, end], step = view.ppb / 4, k1 = Math.floor(T.clock.beats * 4 + 1e-4), top = y + STRIP + 2, H = h - STRIP - 5;
     p.place.forEach((q, i) => {
       const x1 = xOf(q.b), x2 = xOf(p.place[i + 1] ? p.place[i + 1].b : end); if (x2 < 0 || x1 > W) return;
-      const pat = patOf(p, q.p);
-      g.globalAlpha = on ? (pat ? 0.22 : 0.07) : 0.07; g.fillStyle = tint; rr(g, x1 + 1, y + 2, Math.max(1, x2 - x1 - 2), STRIP - 3, 3); g.fill();
+      const pat = patOf(p, q.p), word = q.p === '*' ? 'All the time' : q.p === '!' ? 'On hits' : '';
+      g.globalAlpha = on ? (pat || word ? 0.22 : 0.07) : 0.07; g.fillStyle = tint; rr(g, x1 + 1, y + 2, Math.max(1, x2 - x1 - 2), STRIP - 3, 3); g.fill();
       g.globalAlpha = on ? 0.9 : 0.4; g.font = '10px ' + F; g.textBaseline = 'middle'; g.fillStyle = INK;
       // its letter where it starts, and a tick each time it comes round
+      if (word) { g.save(); g.beginPath(); g.rect(x1, y, x2 - x1 - 3, STRIP); g.clip(); g.fillText(word, Math.max(x1, 0) + 6, y + STRIP / 2 + 0.5); g.restore(); }
       if (pat) { g.fillText(pat.id, Math.max(x1, 0) + 6, y + STRIP / 2 + 0.5); const n = pat.bars * 4 * view.ppb; if (n > 14) { g.fillStyle = INK2; for (let x = x1 + n; x < x2 - 2 && x < W; x += n) if (x > 0) g.fillRect(Math.round(x), y + 4, 1, STRIP - 7); } }
     });
     const k0 = Math.max(0, Math.floor(bOf(0) * 4)), kn = Math.min(end * 4, Math.ceil(bOf(W) * 4));
@@ -886,6 +898,17 @@ export function createTimeline(T) {
     }
     g.globalAlpha = 1;
   }
+
+  /* ---------------------------------------------------------------- Live: the scenes in the timeline's place (live-ui.js) */
+  const LV = createLiveView(T, tintOf, popMenu, I), landS = $('[data-a=lands]');
+  el.appendChild(LV.el); landS.addEventListener('change', () => { C().lands = landS.value; T.save(); });
+  T.live.onland = () => { sig = ''; };
+  T.live.onrec = (a, b) => { T.say('Recorded into the timeline, bars ' + (Math.floor(a / 4) + 1) + ' to ' + Math.ceil(b / 4) + '.'); T.stepName('Recorded scenes'); changed(); };
+  // after a click with the mouse Space plays again, instead of pressing the same button once more
+  el.addEventListener('click', (e) => { const b = e.detail > 0 && e.target.closest('button'); if (b && document.activeElement === b) b.blur(); });
+  landS.addEventListener('change', () => landS.blur());
+  api.launchKey = (i) => T.live.on && LV.go(i);
+  api.launchNote = (ev) => { if (T.live.on) LV.note(ev); };
 
   // Escape closes whichever pop-up is open, wherever the focus is; so does picking another layer
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (trPop || ease || menu)) { e.preventDefault(); e.stopImmediatePropagation(); closeTr(); closeEase(); closeMenu(); } }, true);   // (first: the panel would close on it)
@@ -1083,7 +1106,11 @@ export function createTimeline(T) {
     if (document.activeElement !== easeS) easeS.value = C().ease || '';
     if (document.activeElement !== lenI) lenI.value = String(Math.round(len() / 4));
     loopB.setAttribute('aria-pressed', String(C().loop !== false));
+    const lv = T.live.on; el.classList.toggle('live', lv);
+    el.querySelectorAll('.tl-views button').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.a === 'v-live') === lv)));
+    if (lv) { if (document.activeElement !== landS) landS.value = C().lands || 'bar'; $('.tl-rec').setAttribute('aria-pressed', String(!!T.live.rec)); }
     if (!ui.open) return;
+    if (lv) { LV.tick(); return; }
     // the playhead stays in view while it plays
     if (T.clock.playing && !view.fitted) { const px = xOf(T.clock.beats); if (px > W - 20 || px < 0) view.b0 = T.clock.beats - 20 / view.ppb; }
     drawRuler();

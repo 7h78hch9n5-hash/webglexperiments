@@ -5,7 +5,8 @@
        in, out (s: how it comes and goes), chance (0..1), burst (cuts in one appearance, for effects that cut),
        steps:  slen (how many steps a lit step lasts),
                pats: [ { id: 'A', bars: 1 | 2 | 4, s: '3000…' } ]    a digit a sixteenth: 0 off, 1..3 how strong
-               place: [ { b, p } ]    from beat b on pattern p goes round (p null: nothing plays); the first starts at 0
+               place: [ { b, p } ]    from beat b on pattern p goes round (p null: nothing plays, '*': all the time,
+                                       '!': on its hits); the first starts at 0
        hits:   src: ['kick' | 'snare' | 'hat' | 'loud' | 'note' | 'beat'], every (beats, for 'beat'), note, ch (null / 0: any),
                stay (s), lv (1..3), vel (0..1: how much a soft hit plays softer) }
    Kept beside the effect's values and outside its looks: a look says what an effect is like, this says when it is heard.
@@ -31,6 +32,7 @@ export function ensurePlay(fx, from) {
   if (!p.place || !p.place.length) p.place = [{ b: 0, p: p.pats[0].id }];
   return p;
 }
+export const modeAt = (p, b) => { if (p.m !== 'steps') return p.m; const q = p.place[placeAt(p, b)].p; return q === '*' ? 'always' : q === '!' ? 'hits' : 'steps'; };
 export const patOf = (p, id) => (p.pats || []).find((x) => x.id === id) || null;
 export function placeAt(p, b) { let i = 0; while (i < p.place.length - 1 && p.place[i + 1].b <= b + EPS) i++; return i; }
 /* the level (0..3) of the piece's sixteenth k, and where in which pattern it lies */
@@ -89,10 +91,10 @@ export function createPlayer(clock) {
   let count = 0;
   P.reset = () => { H.clear(); };
   /* an event of the bus: every effect that listens to it takes note */
-  P.hit = (ev, fxs) => {
+  P.hit = (ev, fxs, over) => {
     const src = ev.type === 'hit' ? ev.band : ev.type === 'note' && ev.on ? 'note' : null; if (!src) return;
     for (const fx of fxs) {
-      const p = fx.play; if (!p || p.m !== 'hits' || !p.src.includes(src)) continue;
+      const o = over && over(fx), p = fx.play || (o && DEF); if (!p || (o ? o.m : modeAt(p, clock.beats)) !== 'hits' || !p.src.includes(src)) continue;
       if (src === 'note' && ((p.note != null && p.note !== ev.note) || (p.ch && p.ch !== ev.ch))) continue;
       const n = Math.round(clock.t * 30) + 1 + (clock.dt > 0 ? 0 : ++count * 7919);
       if (p.chance < 1 && hash(n, 5) >= p.chance) continue;
@@ -102,11 +104,13 @@ export function createPlayer(clock) {
   };
   const env = (age, a, hold, out) => (age < 0 ? 0 : age < a ? age / a : age < Math.max(a, hold) ? 1 : out > 0 ? Math.max(0, 1 - (age - Math.max(a, hold)) / out) : 0);
   /* what the effect gets now */
-  P.of = (fx) => {
-    const p = fx.play; if (!p || p.m === 'always') return null;
+  P.of = (fx, over) => {
+    // over: { m, p, b }, how it plays in Live, from beat b on (core/live.js)
+    const p = over ? Object.assign({}, fx.play || DEF, over.m === 'steps' && fx.play ? { place: [{ b: Math.max(0, Math.floor(over.b / 4 + EPS) * 4), p: over.p }] } : null) : fx.play;
+    const m = !p ? 'always' : over ? (over.m === 'steps' && !fx.play ? 'always' : over.m) : modeAt(p, clock.beats); if (m === 'always') return null;
     const sec = 60 / (clock.tempo || 120), list = [];      // appearances, newest first
     let dur, turn = 0, run = 0;
-    if (p.m === 'steps') {
+    if (m === 'steps') {
       const lit = (k) => k >= 0 && stepAt(p, k).lv > 0 && (p.chance >= 1 || hash(k + 1, 5) < p.chance);
       // the lit step before k that lasts until it, if there is one: the two are then one run, and only its start comes in
       const lastLit = (k) => { for (let q = k - 1; q >= 0 && k - q <= p.slen + EPS; q--) if (lit(q)) return q; return -1; };
@@ -130,9 +134,9 @@ export function createPlayer(clock) {
       }
       turn = list.length ? list[0].n : 0;
     }
-    if (!list.length) return { m: p.m, e: 0, n: 0, run: 0, age: 1e9, dur, burst: 1, turn: 0, prev: null };
+    if (!list.length) return { m, e: 0, n: 0, run: 0, age: 1e9, dur, burst: 1, turn: 0, prev: null };
     let e = 0; for (const a of list) e = Math.max(e, a.lv * env(a.age, a.joined ? 0 : p.in, dur, p.out));
-    return { m: p.m, e, n: list[0].n, run: run || list[0].n, age: list[0].age, dur: Math.max(dur, 1 / 120), burst: Math.max(1, Math.round(p.burst || 1)), turn, prev: list[1] ? { n: list[1].n, age: list[1].age } : null };
+    return { m, e, n: list[0].n, run: run || list[0].n, age: list[0].age, dur: Math.max(dur, 1 / 120), burst: Math.max(1, Math.round(p.burst || 1)), turn, prev: list[1] ? { n: list[1].n, age: list[1].age } : null };
   };
   return P;
 }
