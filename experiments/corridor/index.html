@@ -25,19 +25,32 @@ if (typeof THREE === 'undefined') {
 }
 const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
 const lerp  = (a,b,t)=> a+(b-a)*t;
-const rnd   = (a,b)=> a+Math.random()*(b-a);
+/* the hallway's own dice: every wall draws from a stream of its own that starts from SEED, so building the
+   same stretch again gives the same blocks (a changed setting no longer deals a whole new hallway) */
+let rand = Math.random;
+const rnd   = (a,b)=> a+rand()*(b-a);
+function mulberry(a){
+  a >>>= 0;
+  const f = ()=>{ a = (a + 0x6D2B79F5) >>> 0; let t = a;
+    t = Math.imul(t ^ (t>>>15), t|1); t ^= t + Math.imul(t ^ (t>>>7), t|61);
+    return ((t ^ (t>>>14))>>>0)/4294967296; };
+  f.get = ()=> a; f.set = v=>{ a = v>>>0; };
+  return f;
+}
+let SEED = (Math.random()*4294967296)>>>0;
 
 /* ================= parameters ================= */
 const DEFAULTS = {
   // motion
-  speed:12, audioSpeed:0, beatSurge:0, sway:0, roll:0, eye:0,
+  speed:12, audioSpeed:0, beatSurge:0, sway:0, roll:0, rollSpeed:0, dir:0, eye:0,
   // hallway
   width:15, height:11, blockLen:16, lenVar:0.45, bands:3,
   step:2.1, thickness:9, splitChance:0.4, gap:0,
   stepChance:0.55, openings:0, balance:0, organic:1, merge:0.45,
   bandsVar:1, heightVar:0.45, minH:1.4, seamDrift:3, recut:0.15, scatter:0.45,
-  links:1, linkDensity:0.35, linkRate:2.2, linkAmt:0.25, linkHold:0.12,
-  linkBase:0.03, linkPair:3, lkBeat:0, linkSkew:14,
+  links:1, linkDensity:0.6, linkRate:2.2, linkAmt:0.25, linkHold:0.35,
+  linkBase:0.1, linkPair:3, lkBeat:0,
+  netK:2, netReach:26, netLoose:0.15, netStyle:0, netSag:0.5, netWay:1, netNodes:1.2, netCol:'#ffffff',
   bend:0, rise:0, bendPeriod:140, twist:0, flare:0, flarePeriod:90, follow:1,
   wallL:1, wallR:1, wallF:1, wallC:1,
   // block movement
@@ -56,8 +69,6 @@ const DEFAULTS = {
   sheen:0, gloss:0, sheenTint:1, corner:0.35,
   flEdges:0, flColE:'#4de1ff', flEdgeBright:1,
   dotMode:3, dotSpeedVar:0.5, dotCol:'#ffffff',
-  neon:1, neonWhere:0, neonDrop:2.2, neonSpread:0, neonWidth:0.35, neonBright:0.85,
-  neonCol:'#ff3b6b', neonAudio:0.5,
   dots:1, dotDensity:0.25, dotSpeed:0.35, dotSize:2.2, dotBright:0.9, dotBounce:1,
   eStyle:0, eDash:1.6, verts:0, vxSize:2.4, vxBright:0.9, glowDepth:0, dotFade:0.35,
   // subdivision grid
@@ -72,6 +83,8 @@ const DEFAULTS = {
   star:0, starLen:2.5, starArms:1, starAngle:0,
   ghosts:0, ghostCount:3, ghostSpread:0.5, veil:0,
   distort:0.12, vignette:0.35,
+  dof:0, dofFocus:40, dofBokeh:1,
+  haze:0, hazeDepth:120, hazePatch:0.3, hazeCol:'#8fa6c8',
   // audio
   sens:1, threshold:1.32, smooth:0.78, volume:0.5, bpm:122,
   paused:0
@@ -122,22 +135,24 @@ const camera = new THREE.PerspectiveCamera(P.fov, 1, 0.1, 700);
 
 /* ---- render targets ---- */
 let rtScene, rtBright, rtA, rtB, rtHA, rtHB, wantDepth = false;
-let rtS1, rtS2, rtFl, rtV1, rtV2;
+let rtS1, rtS2, rtFl, rtV1, rtV2, rtDof = null;
 const RT_OPT = {minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter,
                 format:THREE.RGBAFormat, type:THREE.UnsignedByteType,
                 wrapS:THREE.ClampToEdgeWrapping, wrapT:THREE.ClampToEdgeWrapping};
 function makeTargets(w, h){
-  [rtScene,rtBright,rtA,rtB,rtHA,rtHB,rtS1,rtS2,rtFl,rtV1,rtV2]
+  [rtScene,rtBright,rtA,rtB,rtHA,rtHB,rtS1,rtS2,rtFl,rtV1,rtV2,rtDof]
     .forEach(rt=> rt && rt.dispose());
+  rtDof = null;
   const h2 = Math.max(2, w>>1), v2 = Math.max(2, h>>1);
   const h8 = Math.max(2, w>>3), v8 = Math.max(2, h>>3);
   const sceneOpt = Object.assign({depthBuffer:true, stencilBuffer:false}, RT_OPT);
-  wantDepth = P.glowDepth > 0.001;
+  wantDepth = needDepth();
   if (wantDepth){
     // a depth texture costs us multisampling, but lets the glow fall off with distance
     rtScene = new THREE.WebGLRenderTarget(w, h, sceneOpt);
     rtScene.depthTexture = new THREE.DepthTexture(w, h);
-    rtScene.depthTexture.type = THREE.UnsignedShortType;
+    rtScene.depthTexture.type = renderer.capabilities.isWebGL2 ? THREE.UnsignedIntType : THREE.UnsignedShortType;
+    rtDof = new THREE.WebGLRenderTarget(w, h, RT_OPT);            // the picture after the lens and the haze
   } else if (renderer.capabilities.isWebGL2 && THREE.WebGLMultisampleRenderTarget){
     try {
       rtScene = new THREE.WebGLMultisampleRenderTarget(w, h, sceneOpt);
@@ -157,6 +172,9 @@ function makeTargets(w, h){
   rtV1     = new THREE.WebGLRenderTarget(h8, v8, RT_OPT);   // veiling glare
   rtV2     = new THREE.WebGLRenderTarget(h8, v8, RT_OPT);
 }
+
+/* the glow by depth, the depth of field and the haze all read how far each spot is */
+function needDepth(){ return P.glowDepth > 0.001 || P.dof > 0.001 || P.haze > 0.001; }
 
 /* ---- fullscreen quad plumbing ---- */
 const quadScene = new THREE.Scene();
@@ -198,6 +216,58 @@ const brightMat = new THREE.ShaderMaterial({
         f *= mix(1.0, att, uGlowDepth);
       }
       gl_FragColor = vec4(d * f, 1.0);
+    }`
+});
+
+/* Depth of field, as a lens does it (the one Threshold has): each pixel gathers the picture from a disc whose size
+   grows with how far that spot is from the focus distance, so bright points open into discs. The haze is laid in
+   by the same pass: air that lights up with distance, drifting a little. */
+const dofMat = new THREE.ShaderMaterial({
+  uniforms:{tSrc:{value:null}, tDepth:{value:null}, uRes:{value:new THREE.Vector2()},
+            uNF:{value:new THREE.Vector2(0.1, 700)}, uFocus:{value:40}, uAmt:{value:0}, uMax:{value:2},
+            uHi:{value:1}, uJit:{value:0}, uHaze:{value:new THREE.Vector4(0,120,0.3,0)},
+            uHazeCol:{value:new THREE.Color(0x8fa6c8)}},
+  vertexShader:QUAD_VS,
+  fragmentShader:`
+    precision highp float;
+    uniform sampler2D tSrc, tDepth; uniform vec2 uRes, uNF;
+    uniform float uFocus, uAmt, uMax, uHi, uJit; uniform vec4 uHaze; uniform vec3 uHazeCol;
+    varying vec2 vUv;
+    float dist(vec2 uv){ float d = texture2D(tDepth, uv).x * 2.0 - 1.0; return 2.0*uNF.x*uNF.y / (uNF.y + uNF.x - d*(uNF.y - uNF.x)); }
+    float coc(float z){ return min(abs(z - uFocus) / z * uAmt, uMax); }       // blur disc radius in pixels
+    float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+      return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), f.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), f.x), f.y); }
+    void main(){
+      float zc = dist(vUv);
+      vec3 col = texture2D(tSrc, vUv).rgb;
+      if (uAmt > 0.0){
+        float cc = coc(zc);
+        float w0 = 1.0 + uHi * dot(col, vec3(0.3333));
+        vec3 sum = col * w0; float tot = w0;
+        float a = h12(gl_FragCoord.xy + uJit * 61.0) * 6.2831853;
+        // 64 taps on a golden-angle spiral out to the largest disc; a tap counts if its own disc reaches this pixel
+        for (int i = 1; i <= 64; i++){
+          float r = sqrt(float(i) / 64.0) * uMax;
+          a += 2.3999632;
+          vec2 uv = vUv + vec2(cos(a), sin(a)) * r / uRes;
+          float zs = dist(uv), cs = coc(zs);
+          if (zs > zc) cs = min(cs, cc * 2.0);                    // what lies behind never smears over a sharp edge in front
+          float m = smoothstep(r - 1.0, r + 1.0, cs);
+          vec3 c = texture2D(tSrc, uv).rgb;
+          float w = m * (1.0 + uHi * dot(c, vec3(0.3333)));        // bright points keep their weight: they open into discs
+          sum += c * w; tot += w;
+        }
+        col = sum / tot;
+      }
+      if (uHaze.x > 0.0){
+        float k = 1.0 - exp(-pow(zc / max(uHaze.y, 1.0), 1.5));
+        vec2 q = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+        float n = vn(q*2.2 + vec2(uHaze.w*0.11, uHaze.w*0.05))*0.6 + vn(q*5.1 - vec2(uHaze.w*0.17, uHaze.w*0.03))*0.4;
+        k *= mix(1.0, smoothstep(0.15, 0.85, n)*1.5, uHaze.z);
+        col = mix(col, uHazeCol, clamp(k * uHaze.x, 0.0, 1.0));
+      }
+      gl_FragColor = vec4(col, 1.0);
     }`
 });
 
@@ -395,14 +465,14 @@ const U = {
   uWallCol2:{value:new THREE.Color(0xffffff)}, uWallCol3:{value:new THREE.Color(0xffffff)},
   uWallMix:{value:0}, uSheen:{value:0}, uGloss:{value:0}, uPolar:{value:1},
   uSheenTint:{value:1},
-  uNeonCol:{value:new THREE.Color(0xff3b6b)}, uNeonBright:{value:0.85},
   uDotSpeed:{value:0.35}, uDotSize:{value:2.2}, uDotBright:{value:0.9}, uDotBounce:{value:1},
   uDotVar:{value:0.5}, uDotCol:{value:new THREE.Color(0xffffff)},
   uEStyle:{value:0}, uDash:{value:1.6}, uDotFade:{value:0.35},
   uVxSize:{value:2.4}, uVxBright:{value:0.9},
   uFlEdgeCol:{value:new THREE.Color(0x4de1ff)},
   uLkRate:{value:2.2}, uLkAmt:{value:0.25}, uLkHold:{value:0.12},
-  uLkBase:{value:0.03}, uLkBeat:{value:0}
+  uLkBase:{value:0.1}, uLkBeat:{value:0}, uLkWay:{value:1},
+  uLkCol:{value:new THREE.Color(0xffffff)}, uNdSize:{value:1.2}
 };
 
 const MOTION = `
@@ -425,11 +495,18 @@ float envAD(float g){                       /* attack ramp, then decay */
   float a = max(uAtk, 0.001), d = max(uDec, 0.001);
   return g < a ? g/a : exp(-(g - a)/d);
 }
-vec3 moved(vec3 wp){
+float ease5(float x){ return x*x*x*(x*(x*6.0 - 15.0) + 10.0); }
+vec3 movedBy(vec3 wp, float s, vec3 ax){
   if (uAmp <= 0.0 || uMode < 0.5) return wp;
-  float s = aSeed;
   float o = 0.0;
-  if (uMode < 1.5)      o = sin(uTime*uMSpeed + s*6.2831);
+  if (uMode < 1.5){
+    /* ambient: a block rests, glides to a new place with a soft start and a soft stop, and rests again,
+       each at its own pace (it used to swing like a pendulum, never still) */
+    float sp = uTime*uMSpeed*(0.25 + 0.3*hsh(s*5.7)) + s*37.0;
+    float slot = floor(sp), f = fract(sp);
+    float a = hsh(slot*1.37 + s*91.0)*2.0 - 1.0, b = hsh((slot + 1.0)*1.37 + s*91.0)*2.0 - 1.0;
+    o = mix(a, b, ease5(clamp((f - 0.3)/0.7, 0.0, 1.0)));
+  }
   else if (uMode < 2.5) o = sin(uTime*uMSpeed*1.4 - wp.z*0.055 + s*2.0);
   else if (uMode < 3.5) o = sin(uTime*uMSpeed*2.3 + s*17.0)*0.6 + sin(uTime*uMSpeed*5.9 + s*41.0)*0.4;
   else if (uMode < 4.5) o = (hsh(floor(uBeat) + s*31.0)*2.0 - 1.0)
@@ -445,8 +522,9 @@ vec3 moved(vec3 wp){
     o = on * envAD(g) * (hsh(s*7.1 + slot*2.3)*2.0 - 1.0);
   }
   o = mix(o, abs(o)*sign(uBias), abs(uBias));
-  return wp + aAxis*(o*uAmp);
-}`;
+  return wp + ax*(o*uAmp);
+}
+vec3 moved(vec3 wp){ return movedBy(wp, aSeed, aAxis); }`;
 
 /* the flash envelope, shared by the faces, the edge flash and the solid fill */
 const FLASH_FN = `
@@ -686,35 +764,62 @@ const vertMat = new THREE.ShaderMaterial({
     }`
 });
 
-/* a continuous line running the length of the hallway, like a neon tube */
-const neonMat = new THREE.ShaderMaterial({
-  uniforms:U, transparent:true, depthWrite:false, side:THREE.DoubleSide,
-  vertexShader:`
-    attribute float aU;
-    varying float vD; varying float vU;
-    void main(){
-      vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
-      vD = -mv.z; vU = aU;
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader:`
-    uniform vec3 uNeonCol; uniform float uNeonBright, uFog;
-    varying float vD; varying float vU;
-    void main(){
-      float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
-      float a = uNeonBright * f;
-      if (a < 0.004) discard;
-      gl_FragColor = vec4(uNeonCol, min(a, 1.0));
-    }`
-});
-
-/* lines tying a vertex on one wall to the facing vertex opposite */
+/* the network: lines joining corners of blocks, and a point at each end.
+   aT runs 0..1 along a whole link, so a link can draw itself across or carry a pulse of light. */
+const LINK_ENV = `
+    attribute float aLink;
+    uniform float uLkRate, uLkAmt, uLkHold, uLkBeat;
+    float lkLit(out float ts){
+      float slot;
+      if (uLkBeat > 0.5){ slot = floor(uBeat); ts = uBeatT; }
+      else {
+        float sp = uTime * uLkRate + hsh(aLink*3.3);      // each group on its own clock: they twinkle, they don't strobe together
+        slot = floor(sp);
+        ts = fract(sp) / max(uLkRate, 0.0001);
+      }
+      return step(hsh(slot*7.13 + aLink*53.1), uLkAmt);
+    }`;
 const linkMat = new THREE.ShaderMaterial({
   uniforms:U, transparent:true, depthWrite:false,
-  vertexShader: MOTION + `
-    attribute float aLink;
-    uniform float uLkRate, uLkAmt, uLkHold, uLkBase, uLkBeat;
-    uniform vec3 uFlColA;
+  vertexShader: MOTION + LINK_ENV + `
+    attribute float aSeed2; attribute vec3 aAxis2; attribute float aT;
+    uniform vec3 uLkCol;
+    varying float vLit; varying float vTs; varying float vT; varying float vD; varying vec3 vC;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      // each end rides its own block; the line between them follows both
+      vec3 da = movedBy(wp.xyz, aSeed, aAxis) - wp.xyz, db = movedBy(wp.xyz, aSeed2, aAxis2) - wp.xyz;
+      wp.xyz += mix(da, db, aT);
+      vec4 mv = viewMatrix * wp;
+      vD = -mv.z;
+      gl_Position = projectionMatrix * mv;
+      vLit = lkLit(vTs);
+      vT = hsh(aLink*9.1) > 0.5 ? 1.0 - aT : aT;
+      vC = tintFor(uLkCol);
+    }`,
+  fragmentShader:`
+    uniform float uFog, uLkHold, uLkBase, uLkWay;
+    varying float vLit; varying float vTs; varying float vT; varying float vD; varying vec3 vC;
+    void main(){
+      float h = max(uLkHold, 0.01), env;
+      if (uLkWay < 0.5) env = exp(-vTs / h);                              // flash: all at once, then it fades
+      else if (uLkWay < 1.5){                                            // draws across from one end, then fades
+        float head = vTs / (h*0.5);
+        env = smoothstep(head, head - 0.05, vT) * exp(-max(vTs - h*0.5, 0.0) / h);
+      } else {                                                           // a pulse of light runs along it
+        float d = vTs / h * 1.25 - vT;
+        env = d < 0.0 ? exp(-d*d*900.0) : exp(-d*7.0);
+      }
+      float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
+      float a = min(uLkBase + vLit*env, 1.0) * f;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vC, a);
+    }`
+});
+const nodeMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false,
+  vertexShader: MOTION + LINK_ENV + `
+    uniform vec3 uLkCol; uniform float uNdSize, uLkBase;
     varying float vA; varying float vD; varying vec3 vC;
     void main(){
       vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -722,23 +827,21 @@ const linkMat = new THREE.ShaderMaterial({
       vec4 mv = viewMatrix * wp;
       vD = -mv.z;
       gl_Position = projectionMatrix * mv;
-      float slot, since;
-      if (uLkBeat > 0.5){ slot = floor(uBeat); since = uBeatT; }
-      else {
-        float sp = uTime * uLkRate;
-        slot = floor(sp);
-        since = fract(sp) / max(uLkRate, 0.0001);
-      }
-      float env = step(hsh(slot*7.13 + aLink*53.1), uLkAmt) * exp(-since / max(uLkHold, 0.01));
-      vA = uLkBase + env;
-      vC = tintFor(uFlColA);
+      float ts, lit = lkLit(ts);
+      float glow = lit*exp(-ts / max(uLkHold, 0.01));
+      vA = min(1.0, uLkBase*1.5 + glow);
+      gl_PointSize = uNdSize * (0.7 + 0.5*glow) * min(90.0 / max(1.0, -mv.z), 6.0);
+      vC = tintFor(uLkCol);
     }`,
   fragmentShader:`
     uniform float uFog;
     varying float vA; varying float vD; varying vec3 vC;
     void main(){
+      vec2 q = gl_PointCoord - 0.5;
+      float r = dot(q, q);
+      if (r > 0.25) discard;
       float f = exp(-pow(max(vD,0.0)*uFog, 2.0));
-      float a = min(vA, 1.0) * f;
+      float a = smoothstep(0.25, 0.03, r) * vA * f;
       if (a < 0.004) discard;
       gl_FragColor = vec4(vC, a);
     }`
@@ -746,6 +849,11 @@ const linkMat = new THREE.ShaderMaterial({
 
 /* ================= hallway geometry ================= */
 const KILL_Z = 12, FAR_Z = -270;
+/* Travelling in reverse: the hallway is built just behind the viewer's back, flows past and away, and the camera
+   looks back down it. So the stretch that is kept runs the other way. */
+const REV   = ()=> P.dir === 1;
+const nearZ = ()=> REV() ? 290 : KILL_Z;       // where the hallway is let go (and where a rebuild starts)
+const farZ  = ()=> REV() ? -30 : FAR_Z;        // how far ahead it is built
 
 /* ---- the shape of the hallway along its length ----
    Everything below is a pure function of the path coordinate, so all four
@@ -775,6 +883,8 @@ const WALLS = [
   {axis:'y', sign:-1, key:'wallF', chunks:[], lanes:[], verts:[], open:null},
   {axis:'y', sign: 1, key:'wallC', chunks:[], lanes:[], verts:[], open:null}
 ];
+WALLS.forEach((w, i)=>{ w.rng = mulberry(SEED + i*7919); });
+let vertId = 0;
 const CHUNK = 44;                       // path length batched into one draw call
 
 function newS(){
@@ -890,6 +1000,7 @@ function emitBlock(S, Q0, Q1, axis, seed, wi){
      the front frame, the back frame and the depth lines. */
   const circuits = [];
   const sides = [];
+  const dice = mulberry(Math.floor(seed*4294967296));      // the dots' own dice, so their count never changes the walls
   for (let i=0;i<4;i++){ const j=(i+1)%4; sides.push([Q0[i], Q0[j], Q1[j], Q1[i]]); }
   if (P.dotMode === 0 || P.dotMode === 2 || P.dotMode === 3) circuits.push(Q0);
   if (P.dotMode === 2) circuits.push(Q1);
@@ -897,14 +1008,14 @@ function emitBlock(S, Q0, Q1, axis, seed, wi){
   for (const c of circuits){
     // above 1 the density carries several dots round the same circuit
     let n = Math.min(50, Math.floor(P.dotDensity));
-    if (Math.random() < P.dotDensity - Math.floor(P.dotDensity)) n++;
+    if (dice() < P.dotDensity - Math.floor(P.dotDensity)) n++;
     for (let d=0; d<n; d++){
       S.dot.P.push (c[0][0],c[0][1],c[0][2]);
       S.dot.P1.push(c[1][0],c[1][1],c[1][2]);
       S.dot.P2.push(c[2][0],c[2][1],c[2][2]);
       S.dot.P3.push(c[3][0],c[3][1],c[3][2]);
       S.dot.S.push(seed);
-      S.dot.Ph.push((d/Math.max(1,n) + Math.random()*0.35/Math.max(1,n)) % 1);
+      S.dot.Ph.push((d/Math.max(1,n) + dice()*0.35/Math.max(1,n)) % 1);
       S.dot.A.push(axis[0],axis[1],axis[2]);
       S.dot.W.push(wi);
     }
@@ -955,8 +1066,8 @@ function addBlock(w, i0, i1, pzNear, pzFar){
 function emitRegion(w, a, b, z0, z1, depth){
   const minT = Math.max(0.5, P.minH*0.55), minZ = 2.0;
   const wide = (b - a) > minT*2.2, long = (z0 - z1) > minZ*2.2;
-  if (depth < 3 && P.scatter > 0 && Math.random() < P.scatter && (wide || long)){
-    const cutT = wide && (!long || Math.random() < 0.5);
+  if (depth < 3 && P.scatter > 0 && rand() < P.scatter && (wide || long)){
+    const cutT = wide && (!long || rand() < 0.5);
     if (cutT){
       const m = lerp(a + minT, b - minT, rnd(0.2, 0.8));
       emitRegion(w, a, m, z0, z1, depth+1);
@@ -977,14 +1088,14 @@ function emitPiece(w, a, b, z0, z1){
   const HW = P.width/2, HH = P.height/2;
   const base = isX ? HW : (s > 0 ? HH*(1 + P.balance) : HH*(1 - P.balance));
 
-  const protr = Math.random() < P.stepChance ? rnd(0, P.step) : 0;
-  const out   = P.thickness * (0.5 + Math.random());
+  const protr = rand() < P.stepChance ? rnd(0, P.step) : 0;
+  const out   = P.thickness * (0.5 + rand());
   const ci = s*(base - protr), co = s*(base + out);
 
   const shm = shapeAt((z0+z1)*0.5 + o.basePz);
   const cc = Math.cos(shm.rot), ss = Math.sin(shm.rot);
   const axis = isX ? [s*cc*shm.s, s*ss*shm.s, 0] : [-s*ss*shm.s, s*cc*shm.s, 0];
-  const seed = Math.random();
+  const seed = rand();
   const wi = WALLS.indexOf(w);
 
   const pl = (u,v,z)=> place(u, v, z, o.basePz);
@@ -999,12 +1110,18 @@ function emitPiece(w, a, b, z0, z1){
   emitBlock(o.S, Q0, Q1, axis, seed, wi);
 
   const pzN = z0 + o.basePz, pzF = z1 + o.basePz;
-  const rec = (u,v,pz)=> w.verts.push({u, v, pz, seed, ax:axis, wi});
+  const rec = (u,v,pz)=>{ const q = place(u, v, 0, pz);
+    w.verts.push({u, v, pz, x:q[0], y:q[1], seed, ax:axis, wi, id:vertId++}); };
   if (isX){ rec(ci,a,pzN); rec(ci,b,pzN); rec(ci,b,pzF); rec(ci,a,pzF); }
   else    { rec(a,ci,pzN); rec(b,ci,pzN); rec(b,ci,pzF); rec(a,ci,pzF); }
 }
 
-function openChunk(w, basePz){ w.open = {basePz, S:newS(), minZ:0}; }
+/* a chunk remembers the dice and the lanes as they were when it began: building from there again gives the same blocks */
+function openChunk(w, basePz){
+  w.open = {basePz, S:newS(), minZ:0, ck:{rng:w.rng.get(), rng0:w.rng0 != null ? w.rng0 : w.rng.get(),
+            span:laneSpan(w), lanes:w.lanes.map(l => ({a:l.a, b:l.b, pz:l.pz}))}};
+  w.rng0 = null;          // rng0: the dice before the lanes were cut afresh for this stretch (else as rng)
+}
 function closeChunk(w){
   const o = w.open; w.open = null;
   if (!o || !o.S.fill.P.length) return;
@@ -1029,7 +1146,7 @@ function closeChunk(w){
   group.add(new THREE.Mesh(gFill, fillMat), mIn, mBk, mDp, mFc, mCl, mWr, mDt, mFe, mVx);
   group.position.z = o.basePz + travelled;
   scene.add(group);
-  w.chunks.push({group, basePz:o.basePz, span:-o.minZ,
+  w.chunks.push({group, basePz:o.basePz, span:-o.minZ, ck:o.ck,
                  geos:[gFill,gIn,gBk,gDp,gFc,gWr,gCl,gDt,gFe,gVx],
                  edges:{f:mIn, b:mBk, d:mDp, w:mWr, fc:mFc, cl:mCl, dt:mDt, fe:mFe, vx:mVx}});
 }
@@ -1041,9 +1158,9 @@ function stepWall(w){
   if (!P.organic){
     const pz = lanesNear(w), d = depth();
     cutLanes(w, pz);
-    if (Math.random() >= P.openings){
+    if (rand() >= P.openings){
       for (let i=0;i<w.lanes.length;i++){
-        if (Math.random() < P.splitChance){
+        if (rand() < P.splitChance){
           const m = pz - d*rnd(0.3, 0.7);
           addBlock(w, i, i, pz, m); addBlock(w, i, i, m, pz - d);
         } else addBlock(w, i, i, pz, pz - d);
@@ -1058,37 +1175,37 @@ function stepWall(w){
     const p0 = w.lanes[0].pz;
     let flush = true;
     for (const l of w.lanes) if (Math.abs(l.pz - p0) > 1e-6){ flush = false; break; }
-    if (flush && Math.random() < P.recut) cutLanes(w, p0);
+    if (flush && rand() < P.recut) cutLanes(w, p0);
   }
 
   // extend whichever lane is furthest forward, on its own
   let i0 = 0, best = -Infinity;
   for (let i=0;i<w.lanes.length;i++){
-    const v = w.lanes[i].pz + Math.random()*0.001;
+    const v = w.lanes[i].pz + rand()*0.001;
     if (v > best){ best = v; i0 = i; }
   }
   const pz = w.lanes[i0].pz;
   let i1 = i0;
   while (i1 + 1 < w.lanes.length && Math.abs(w.lanes[i1+1].pz - pz) < 1e-6
-         && Math.random() < P.merge) i1++;
+         && rand() < P.merge) i1++;
   while (i0 - 1 >= 0 && Math.abs(w.lanes[i0-1].pz - pz) < 1e-6
-         && Math.random() < P.merge) i0--;
+         && rand() < P.merge) i0--;
 
   const d = depth();
   const end = pz - d;
-  if (Math.random() >= P.openings) addBlock(w, i0, i1, pz, end);
+  if (rand() >= P.openings) addBlock(w, i0, i1, pz, end);
   for (let i=i0;i<=i1;i++) w.lanes[i].pz = end;
 
   // draw a neighbouring lane down to the same back plane so lanes re-align
   for (const j of [i0-1, i1+1]){
     if (j < 0 || j >= w.lanes.length) continue;
     if (w.lanes[j].pz <= end + 1.0) continue;
-    if (Math.random() > P.merge*0.9 + 0.15) continue;
-    if (Math.random() >= P.openings) addBlock(w, j, j, w.lanes[j].pz, end);
+    if (rand() > P.merge*0.9 + 0.15) continue;
+    if (rand() >= P.openings) addBlock(w, j, j, w.lanes[j].pz, end);
     w.lanes[j].pz = end;
   }
 
-  if (w.lanes.length > 1 && P.seamDrift > 0 && Math.random() < 0.4){
+  if (w.lanes.length > 1 && P.seamDrift > 0 && rand() < 0.4){
     const k = Math.floor(rnd(0, w.lanes.length-1));
     if (Math.abs(w.lanes[k].pz - w.lanes[k+1].pz) < 1e-6){
       const lo = w.lanes[k].a, hi = w.lanes[k+1].b, minW = Math.max(0.2, P.minH);
@@ -1101,19 +1218,20 @@ function stepWall(w){
 }
 
 function fillWall(w){
-  const target = FAR_Z - CHUNK - travelled;
+  const target = farZ() - CHUNK - travelled;
   let guard = 0;
+  rand = w.rng;
   while (lanesFar(w) > target && guard++ < 3000){
     if (!w.open) openChunk(w, lanesNear(w));
     stepWall(w);
     if (w.open.basePz - lanesFar(w) > CHUNK) closeChunk(w);
   }
+  rand = Math.random;
 }
 
-/* ---- links: flashing lines tying opposite walls together ---- */
-const LINKS = {chunks:[], open:null, pz:0};
-/* pick a corner near this depth, chosen at random from the nearest handful so
-   consecutive links don't keep landing on the same geometry */
+/* ---- the network: corners of blocks joined to their nearest neighbours ---- */
+const LINKS = {chunks:[], open:null, pz:0, rng:mulberry(SEED + 99), seen:new Set()};
+/* a corner near this depth, picked from the nearest handful so the sources don't keep landing on one block */
 function pickVert(w, pz){
   const v = w.verts;
   if (!v.length) return null;
@@ -1129,134 +1247,192 @@ function pickVert(w, pz){
   }
   if (!cands.length) return null;
   cands.sort((a,b)=> a[0] - b[0]);
-  return cands[Math.floor(Math.random() * Math.min(cands.length, 6))][1];
+  return cands[Math.floor(rand() * Math.min(cands.length, 6))][1];
+}
+/* every corner of a wall within reach of A (not on A's own block), with its distance */
+function vertsNear(w, A, reach, out){
+  const v = w.verts;
+  if (!v.length) return;
+  let lo = 0, hi = v.length - 1;
+  while (lo < hi){
+    const m = (lo + hi) >> 1;
+    if (v[m].pz > A.pz) lo = m + 1; else hi = m;
+  }
+  for (let i = Math.max(0, lo-120); i <= Math.min(v.length-1, lo+120); i++){
+    const B = v[i];
+    if (B.seed === A.seed) continue;
+    const dz = B.pz - A.pz;
+    if (dz > reach || dz < -reach) continue;
+    const d = Math.hypot(B.x - A.x, B.y - A.y, dz);
+    if (d >= reach*0.3 && d <= reach) out.push([d, B]);       // nothing shorter than a third of the reach: stubs don't read as a web
+  }
+}
+/* the way from A to B in cross-section coordinates: straight, by right angles, or hanging like a cable */
+function linkPath(A, B){
+  const a = [A.u, A.v, A.pz], b = [B.u, B.v, B.pz];
+  if (P.netStyle === 1){
+    const order = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]][Math.floor(rand()*6)];
+    const pts = [a.slice()], c = a.slice();
+    for (const ax of order){ if (Math.abs(b[ax] - c[ax]) < 0.05){ c[ax] = b[ax]; continue; } c[ax] = b[ax]; pts.push(c.slice()); }
+    if (pts.length < 2) pts.push(b);
+    return pts;
+  }
+  if (P.netStyle === 2 && P.netSag > 0.01){
+    const len = Math.hypot(b[0]-a[0], b[1]-a[1], b[2]-a[2]);
+    const c = [(a[0]+b[0])/2, (a[1]+b[1])/2 - len*0.45*P.netSag, (a[2]+b[2])/2], pts = [];
+    for (let i = 0; i <= 12; i++){
+      const t = i/12, u = 1 - t;
+      pts.push([u*u*a[0] + 2*u*t*c[0] + t*t*b[0], u*u*a[1] + 2*u*t*c[1] + t*t*b[1], u*u*a[2] + 2*u*t*c[2] + t*t*b[2]]);
+    }
+    return pts;
+  }
+  return [a, b];
 }
 function addLink(pz){
   const o = LINKS.open;
-  let pair;
-  if (P.linkPair === 0) pair = [WALLS[0], WALLS[1]];
-  else if (P.linkPair === 1) pair = [WALLS[2], WALLS[3]];
-  else if (P.linkPair === 2) pair = Math.random() < 0.5 ? [WALLS[0], WALLS[1]] : [WALLS[2], WALLS[3]];
+  const live = WALLS.filter(w => P[w.key] && w.verts.length);
+  if (!live.length) return;
+  const opp = w => WALLS[WALLS.indexOf(w) ^ 1];
+  let from, to;
+  if (P.linkPair === 0)      { from = WALLS[rand() < 0.5 ? 0 : 1]; to = [opp(from)]; }
+  else if (P.linkPair === 1) { from = WALLS[rand() < 0.5 ? 2 : 3]; to = [opp(from)]; }
   else {
-    const live = WALLS.filter(w => P[w.key] && w.verts.length);
-    if (!live.length) return;
-    pair = [live[Math.floor(Math.random()*live.length)],
-            live[Math.floor(Math.random()*live.length)]];
+    from = live[Math.floor(rand()*live.length)];
+    to = P.linkPair === 2 ? [opp(from)] : P.linkPair === 4 ? [from] : live.filter(w => w !== from);
   }
-  if (!P[pair[0].key] || !P[pair[1].key]) return;
-
-  // the far end sits at its own depth, so links run diagonally down the hallway
-  const A = pickVert(pair[0], pz);
-  const B = pickVert(pair[1], pz + rnd(-P.linkSkew, P.linkSkew));
-  if (!A || !B || A === B) return;
-  const pa = place(A.u, A.v, A.pz - o.basePz, o.basePz);
-  const pb = place(B.u, B.v, B.pz - o.basePz, o.basePz);
-  const dx = pa[0]-pb[0], dy = pa[1]-pb[1], dz = pa[2]-pb[2];
-  if (dx*dx + dy*dy + dz*dz < 4) return;          // skip near-zero-length links
+  if (live.indexOf(from) < 0) return;
+  const A = pickVert(from, pz);
+  if (!A) return;
+  const cands = [];
+  for (const w of to) if (P[w.key]) vertsNear(w, A, P.netReach, cands);
+  if (!cands.length) return;
+  cands.sort((x,y)=> x[0] - y[0]);
 
   // some links share a flash group, so they fire together
-  const k = (LINKS.lastK !== undefined && Math.random() < 0.4) ? LINKS.lastK : Math.random();
+  const k = (LINKS.lastK !== undefined && rand() < 0.4) ? LINKS.lastK : rand();
   LINKS.lastK = k;
-  for (const v of [A, B]){
-    const p = place(v.u, v.v, v.pz - o.basePz, o.basePz);
-    o.P.push(p[0], p[1], p[2]);
-    o.D.push(v.seed);
-    o.A.push(v.ax[0], v.ax[1], v.ax[2]);
-    o.W.push(v.wi);
-    o.K.push(k);
-    o.minZ = Math.min(o.minZ, p[2]);
+  const want = Math.max(1, Math.round(P.netK));
+  let next = 0;
+  for (let n = 0; n < want && cands.length; n++){
+    // the nearest ones first; Loose lets it reach for any corner within reach instead
+    const i = rand() < P.netLoose ? Math.floor(rand()*cands.length) : Math.min(next++, cands.length - 1);
+    const B = cands[i][1];
+    const key = A.id < B.id ? A.id + '|' + B.id : B.id + '|' + A.id;
+    if (LINKS.seen.has(key)) continue;
+    LINKS.seen.add(key);
+    const pts = linkPath(A, B).map(q => place(q[0], q[1], q[2] - o.basePz, o.basePz));
+    let total = 0; const at = [0];
+    for (let j = 1; j < pts.length; j++){
+      total += Math.hypot(pts[j][0]-pts[j-1][0], pts[j][1]-pts[j-1][1], pts[j][2]-pts[j-1][2]);
+      at.push(total);
+    }
+    if (total < 1) continue;
+    const put = (j)=>{
+      const q = pts[j];
+      o.P.push(q[0], q[1], q[2]);
+      o.D.push(A.seed); o.A.push(A.ax[0], A.ax[1], A.ax[2]);
+      o.D2.push(B.seed); o.A2.push(B.ax[0], B.ax[1], B.ax[2]);
+      o.W.push(A.wi); o.K.push(k); o.T.push(at[j]/total);
+      o.minZ = Math.min(o.minZ, q[2]);
+    };
+    for (let j = 1; j < pts.length; j++){ put(j-1); put(j); }
+    for (const [v, q] of [[A, pts[0]], [B, pts[pts.length-1]]]){
+      o.nP.push(q[0], q[1], q[2]); o.nD.push(v.seed);
+      o.nA.push(v.ax[0], v.ax[1], v.ax[2]); o.nW.push(v.wi); o.nK.push(k);
+    }
   }
+  if (LINKS.seen.size > 30000) LINKS.seen.clear();
 }
 function closeLinkChunk(){
   const o = LINKS.open; LINKS.open = null;
   if (!o || !o.P.length) return;
+  const F = (a, n)=> new THREE.Float32BufferAttribute(a, n);
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(o.P, 3));
-  g.setAttribute('aSeed',    new THREE.Float32BufferAttribute(o.D, 1));
-  g.setAttribute('aAxis',    new THREE.Float32BufferAttribute(o.A, 3));
-  g.setAttribute('aWall',    new THREE.Float32BufferAttribute(o.W, 1));
-  g.setAttribute('aLink',    new THREE.Float32BufferAttribute(o.K, 1));
-  const m = new THREE.LineSegments(g, linkMat);
-  m.position.z = o.basePz + travelled;
-  scene.add(m);
-  LINKS.chunks.push({group:m, basePz:o.basePz, span:-o.minZ, geos:[g]});
+  g.setAttribute('position', F(o.P, 3));
+  g.setAttribute('aSeed',  F(o.D, 1));  g.setAttribute('aAxis',  F(o.A, 3));
+  g.setAttribute('aSeed2', F(o.D2, 1)); g.setAttribute('aAxis2', F(o.A2, 3));
+  g.setAttribute('aWall',  F(o.W, 1));  g.setAttribute('aLink',  F(o.K, 1));
+  g.setAttribute('aT',     F(o.T, 1));
+  const gn = new THREE.BufferGeometry();
+  gn.setAttribute('position', F(o.nP, 3));
+  gn.setAttribute('aSeed', F(o.nD, 1)); gn.setAttribute('aAxis', F(o.nA, 3));
+  gn.setAttribute('aWall', F(o.nW, 1)); gn.setAttribute('aLink', F(o.nK, 1));
+  const group = new THREE.Group(), nodes = new THREE.Points(gn, nodeMat);
+  nodes.visible = P.netNodes > 0.05;
+  group.add(new THREE.LineSegments(g, linkMat), nodes);
+  group.position.z = o.basePz + travelled;
+  scene.add(group);
+  LINKS.chunks.push({group, nodes, basePz:o.basePz, span:-o.minZ, geos:[g, gn], ck:o.ck});
 }
 function growLinks(){
   if (!P.links) return;
-  const target = FAR_Z - CHUNK - travelled;
+  const target = farZ() - CHUNK - travelled;
   let guard = 0;
+  rand = LINKS.rng;
   while (LINKS.pz > target && guard++ < 1500){
-    if (!LINKS.open) LINKS.open = {basePz:LINKS.pz, P:[], D:[], A:[], W:[], K:[], minZ:0};
+    if (!LINKS.open) LINKS.open = {basePz:LINKS.pz, P:[], D:[], A:[], D2:[], A2:[], W:[], K:[], T:[],
+                                   nP:[], nD:[], nA:[], nW:[], nK:[], minZ:0,
+                                   ck:{pz:LINKS.pz, rng:LINKS.rng.get()}};
     const gap = Math.max(1.5, 9 / Math.max(0.05, P.linkDensity));
-    LINKS.pz -= gap * (Math.random() < 0.28 ? rnd(0.04, 0.22) : rnd(0.5, 2.1));
+    LINKS.pz -= gap * (rand() < 0.28 ? rnd(0.04, 0.22) : rnd(0.5, 2.1));
     addLink(LINKS.pz);
     if (LINKS.open.basePz - LINKS.pz > CHUNK) closeLinkChunk();
   }
+  rand = Math.random;
 }
-
-/* ---- neon: one continuous run following the path ---- */
-const NEON = {chunks:[], open:null, pz:0};
-function neonLines(){
-  const HH = P.height/2, ys = [];
-  if (P.neonWhere !== 1) ys.push( HH*(1 + P.balance) - P.neonDrop);
-  if (P.neonWhere !== 0) ys.push(-HH*(1 - P.balance) + P.neonDrop);
-  const xs = P.neonSpread > 0.01 ? [-P.neonSpread, P.neonSpread] : [0];
-  const out = [];
-  for (const y of ys) for (const x of xs) out.push([x, y]);
-  return out;
-}
-function growNeon(){
-  const target = FAR_Z - CHUNK - travelled;
-  let guard = 0;
-  while (NEON.pz > target && guard++ < 2000){
-    if (!NEON.open) NEON.open = {basePz:NEON.pz, P:[], U:[], minZ:0};
-    const o = NEON.open;
-    const p0 = NEON.pz, p1 = NEON.pz - 2.5;
-    const hw = Math.max(0.02, P.neonWidth)*0.5;
-    for (const L of neonLines()){
-      const A0 = place(L[0]-hw, L[1], p0 - o.basePz, o.basePz);
-      const A1 = place(L[0]+hw, L[1], p0 - o.basePz, o.basePz);
-      const B0 = place(L[0]-hw, L[1], p1 - o.basePz, o.basePz);
-      const B1 = place(L[0]+hw, L[1], p1 - o.basePz, o.basePz);
-      for (const q of [A0,A1,B1, A0,B1,B0]) o.P.push(q[0],q[1],q[2]);
-      o.U.push(0,1,1, 0,1,0);
-    }
-    o.minZ = Math.min(o.minZ, p1 - o.basePz);
-    NEON.pz = p1;
-    if (o.basePz - NEON.pz > CHUNK) closeNeonChunk();
-  }
-}
-function closeNeonChunk(){
-  const o = NEON.open; NEON.open = null;
-  if (!o || !o.P.length) return;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(o.P, 3));
-  g.setAttribute('aU',       new THREE.Float32BufferAttribute(o.U, 1));
-  const m = new THREE.Mesh(g, neonMat);
-  m.position.z = o.basePz + travelled;
-  scene.add(m);
-  NEON.chunks.push({group:m, basePz:o.basePz, span:-o.minZ, geos:[g]});
+/* the network alone, built again: from where it stands (the same links, with the new settings) or from the start */
+function regrowNet(fresh){
+  const first = fresh ? null : LINKS.chunks[0] ? LINKS.chunks[0].ck : LINKS.open ? LINKS.open.ck : null;
+  LINKS.chunks.forEach(dropChunk); LINKS.chunks.length = 0;
+  LINKS.open = null; LINKS.seen.clear(); LINKS.lastK = undefined;
+  if (first){ LINKS.pz = first.pz; LINKS.rng.set(first.rng); }
+  else { LINKS.pz = nearZ() - travelled; LINKS.rng = mulberry(SEED + 99); }
+  growLinks();
 }
 
 /* ---- lifecycle ---- */
 function dropChunk(c){ scene.remove(c.group); c.geos.forEach(g=>g.dispose()); }
 function clearAll(){
-  for (const w of WALLS){
+  WALLS.forEach((w, i)=>{
     w.chunks.forEach(dropChunk); w.chunks.length = 0;
     w.verts.length = 0; w.open = null;
-    cutLanes(w, KILL_Z - travelled);
-  }
-  LINKS.chunks.forEach(dropChunk); LINKS.chunks.length = 0;
-  LINKS.open = null; LINKS.pz = KILL_Z - travelled;
-  NEON.chunks.forEach(dropChunk); NEON.chunks.length = 0;
-  NEON.open = null; NEON.pz = KILL_Z - travelled;
+    w.rng = mulberry(SEED + i*7919);
+    rand = w.rng; cutLanes(w, nearZ() - travelled); rand = Math.random;
+  });
 }
-function rebuild(){
+/* a new hallway. The dice start from SEED again, so the same settings give the same hallway: dragging a
+   control reshapes it instead of dealing another. fresh = new dice (the Rebuild button, R). */
+function rebuild(fresh){
+  if (fresh === true) SEED = (Math.random()*4294967296)>>>0;
   clearAll();
   for (const w of WALLS) if (P[w.key]) fillWall(w);
   for (const w of WALLS) if (P[w.key] && w.open) closeChunk(w);
-  growLinks();
-  if (P.neon) growNeon();
+  regrowNet(true);
+}
+/* the same hallway made again from where its oldest stretch began, with the same dice, so a changed setting
+   shows as that change and nothing else:
+   'soft'  = same lanes (what is drawn on the blocks, their lengths, steps, the hallway's path),
+   'shape' = the lanes stretched to the new width or height,
+   'cut'   = the lanes cut afresh (how many blocks across), always with the same throw of the dice */
+function regrow(how){
+  for (const w of WALLS){
+    const ck = w.chunks[0] ? w.chunks[0].ck : w.open ? w.open.ck : null;
+    w.chunks.forEach(dropChunk); w.chunks.length = 0;
+    w.verts.length = 0; w.open = null;
+    if (ck){
+      if (how === 'cut'){
+        w.rng.set(ck.rng0);
+        rand = w.rng; cutLanes(w, ck.lanes.reduce((m,l)=> Math.max(m, l.pz), -Infinity)); rand = Math.random;
+        w.rng0 = ck.rng0;
+      } else {
+        const s0 = ck.span, s1 = how === 'shape' ? laneSpan(w) : s0, k = (s1[1] - s1[0]) / Math.max(1e-6, s0[1] - s0[0]);
+        w.lanes = ck.lanes.map(l => ({a:s1[0] + (l.a - s0[0])*k, b:s1[0] + (l.b - s0[0])*k, pz:l.pz}));
+        w.rng.set(ck.rng); w.rng0 = ck.rng0;
+      }
+    }
+    if (P[w.key]){ fillWall(w); if (w.open) closeChunk(w); }
+  }
+  regrowNet(false);
 }
 function applyEdgeVisibility(){
   for (const w of WALLS) for (const c of w.chunks){
@@ -1266,44 +1442,36 @@ function applyEdgeVisibility(){
     c.edges.dt.visible = !!P.dots; c.edges.fe.visible = !!P.flEdges;
     c.edges.vx.visible = !!P.verts;
   }
+  for (const c of LINKS.chunks) c.nodes.visible = P.netNodes > 0.05;
 }
 function advance(dz){
   travelled += dz;
+  const near = nearZ();
   for (const w of WALLS){
     if (!P[w.key]){
       if (w.chunks.length){ w.chunks.forEach(dropChunk); w.chunks.length = 0; }
       w.verts.length = 0; w.open = null;
-      cutLanes(w, KILL_Z - travelled);
+      rand = w.rng; cutLanes(w, near - travelled); rand = Math.random;
       continue;
     }
     for (const c of w.chunks) c.group.position.z = c.basePz + travelled;
-    while (w.chunks.length && w.chunks[0].basePz + travelled - w.chunks[0].span > KILL_Z){
+    while (w.chunks.length && w.chunks[0].basePz + travelled - w.chunks[0].span > near){
       dropChunk(w.chunks.shift());
     }
     fillWall(w);
     let stale = 0;
-    while (stale < w.verts.length && w.verts[stale].pz > KILL_Z + 14 - travelled) stale++;
+    while (stale < w.verts.length && w.verts[stale].pz > near + 14 - travelled) stale++;
     if (stale > 150) w.verts.splice(0, stale);
   }
   for (const c of LINKS.chunks) c.group.position.z = c.basePz + travelled;
-  while (LINKS.chunks.length && LINKS.chunks[0].basePz + travelled - LINKS.chunks[0].span > KILL_Z){
+  while (LINKS.chunks.length && LINKS.chunks[0].basePz + travelled - LINKS.chunks[0].span > near){
     dropChunk(LINKS.chunks.shift());
   }
-  for (const c of NEON.chunks) c.group.position.z = c.basePz + travelled;
-  while (NEON.chunks.length && NEON.chunks[0].basePz + travelled - NEON.chunks[0].span > KILL_Z){
-    dropChunk(NEON.chunks.shift());
-  }
-  if (P.neon) growNeon();
-  else {
-    if (NEON.chunks.length){ NEON.chunks.forEach(dropChunk); NEON.chunks.length = 0; }
-    NEON.open = null; NEON.pz = KILL_Z - travelled;
-  }
-
   if (P.links) growLinks();
   else {
     if (LINKS.chunks.length){ LINKS.chunks.forEach(dropChunk); LINKS.chunks.length = 0; }
     LINKS.open = null;
-    LINKS.pz = KILL_Z - travelled;
+    LINKS.pz = near - travelled;
   }
 }
 
@@ -1436,7 +1604,7 @@ async function useMic(){
 }
 /* ================= reactive state ================= */
 const S = {bass:0, low:0, mid:0, high:0, energy:0, flash:0, boost:0,
-           roll:0, rollVel:0, avgBass:0, lastBeat:-1, beats:0, fov:P.fov, pulseZ:999};
+           roll:0, rollVel:0, spin:0, avgBass:0, lastBeat:-1, beats:0, fov:P.fov, pulseZ:999};
 let t = 0;
 
 function readAudio(dt){
@@ -1499,8 +1667,9 @@ function frame(){
 
   /* camera */
   const HW = P.width/2, HH = P.height/2, margin = P.step + P.moveAmp;
+  const dir = REV() ? -1 : 1;                  // in reverse the camera looks back down the hallway
   const camSh   = shapeAt(-travelled);
-  const aheadSh = shapeAt(-travelled - 26);
+  const aheadSh = shapeAt(-travelled - 26*dir);
   const sc = Math.max(0.2, camSh.s);
   const swayX = Math.min(P.sway, Math.max(0, HW*sc - margin - 1.5));
   const swayY = Math.min(P.sway*0.5, Math.max(0, HH*sc - margin - 1.2));
@@ -1518,12 +1687,13 @@ function frame(){
   const tx = -ty0*aheadSh.s*ts + aheadSh.cx;
   const ty =  ty0*aheadSh.s*tc + aheadSh.cy;
   camera.up.set(0,1,0);
-  camera.lookAt(lerp(0, tx, P.follow), lerp(ty0, ty, P.follow), -26);
+  camera.lookAt(lerp(0, tx, P.follow), lerp(ty0, ty, P.follow), -26*dir);
   camera.rotateY(Math.sin(t*0.19)*0.05);
   camera.rotateX(Math.sin(t*0.27)*0.025);
   S.rollVel += (-S.roll*2.4 - S.rollVel*2.0)*dt;
   S.roll += S.rollVel*dt;
-  camera.rotateZ(S.roll*P.roll + Math.sin(t*0.12)*P.roll*0.28 + P.follow*camSh.rot);
+  if (!P.paused) S.spin = (S.spin + P.rollSpeed*dt*Math.PI/180) % (Math.PI*2);     // the constant roll, summed up
+  camera.rotateZ(S.roll*P.roll + Math.sin(t*0.12)*P.roll*0.28 + S.spin + dir*P.follow*camSh.rot);
   S.fov = lerp(S.fov, P.fov + S.bass*P.fovPulse, 1-Math.pow(0.01, dt));
   camera.fov = S.fov; camera.updateProjectionMatrix();
 
@@ -1539,7 +1709,7 @@ function frame(){
   U.uFog.value = P.fog;
   U.uFall.value = P.edgeFall;
   U.uOpacity.value = clamp(P.edge + S.energy*P.edgeAudio + S.flash*P.flash, 0, 1);
-  U.uPulseZ.value = S.pulseZ;
+  U.uPulseZ.value = S.pulseZ*dir;
   U.uPulseW.value = P.pulseW;
   U.uPulseAmt.value = P.pulse;
   U.uFlRate.value = P.flRate;
@@ -1558,7 +1728,7 @@ function frame(){
   U.uFlMix.value   = P.flMix;
   U.uSweepW.value  = P.flWidth;
   const sweep = (t * P.flRate * 0.3) % 1;
-  U.uSweep.value = (P.flMode === 3) ? lerp(FAR_Z, KILL_Z, sweep) : lerp(KILL_Z, FAR_Z, sweep);
+  U.uSweep.value = dir * ((P.flMode === 3) ? lerp(FAR_Z, KILL_Z, sweep) : lerp(KILL_Z, FAR_Z, sweep));
   U.uFlColA.value.set(P.flCol1);
   U.uFlColB.value.set(P.flCol2);
   U.uWallCol0.value.set(P.colL); U.uWallCol1.value.set(P.colR);
@@ -1569,8 +1739,6 @@ function frame(){
   U.uPolar.value = dark ? 1 : -1;
   U.uAtk.value = P.moveAtk; U.uDec.value = P.moveDec;
   U.uStag.value = P.moveStag; U.uBias.value = P.moveBias;
-  U.uNeonCol.value.set(P.neonCol);
-  U.uNeonBright.value = P.neonBright * (1 + S.energy*P.neonAudio);
   U.uDotSpeed.value = P.dotSpeed; U.uDotSize.value = P.dotSize;
   U.uDotBright.value = P.dotBright; U.uDotBounce.value = P.dotBounce;
   U.uDotVar.value = P.dotSpeedVar; U.uDotCol.value.set(P.dotCol);
@@ -1584,6 +1752,7 @@ function frame(){
   U.uLkHold.value = P.linkHold;
   U.uLkBase.value = P.linkBase;
   U.uLkBeat.value = P.lkBeat;
+  U.uLkWay.value = P.netWay; U.uLkCol.value.set(P.netCol); U.uNdSize.value = P.netNodes;
   UW.uOpacity.value  = U.uOpacity.value * P.wireAmt;
   UW.uPulseAmt.value = P.pulse * P.wireAmt;
 
@@ -1601,8 +1770,25 @@ function frame(){
   }
   renderer.render(scene, camera);
 
+  /* ---- the lens and the air: depth of field and haze, where depth can be read ---- */
+  let sceneTex = rtScene.texture;
+  if ((P.dof > 0.001 || P.haze > 0.001) && rtScene.depthTexture && rtDof){
+    const du = dofMat.uniforms, H = rtScene.height;
+    du.tSrc.value = rtScene.texture; du.tDepth.value = rtScene.depthTexture;
+    du.uRes.value.set(rtScene.width, H);
+    du.uNF.value.set(camera.near, camera.far);
+    du.uFocus.value = P.dofFocus;
+    du.uAmt.value = P.dof > 0.001 ? P.dof * H * 0.03 : 0;
+    du.uMax.value = Math.max(2, H * 0.022 * Math.min(P.dof, 1.5) + 2);
+    du.uHi.value = P.dofBokeh * 2; du.uJit.value = (t*60) % 64;
+    du.uHaze.value.set(P.haze, P.hazeDepth, P.hazePatch, t);
+    du.uHazeCol.value.set(P.hazeCol);
+    pass(dofMat, rtDof);
+    sceneTex = rtDof.texture;
+  }
+
   /* ---- glow ---- */
-  brightMat.uniforms.tDiffuse.value = rtScene.texture;
+  brightMat.uniforms.tDiffuse.value = sceneTex;
   brightMat.uniforms.tDepth.value = rtScene.depthTexture || rtHB.texture;
   brightMat.uniforms.uThresh.value = P.glowThresh;
   brightMat.uniforms.uGlowDepth.value = rtScene.depthTexture ? P.glowDepth : 0;
@@ -1684,7 +1870,7 @@ function frame(){
   cu.uVeil.value   = doVeil   ? P.veil : 0;
   cu.uStreakCol.value.set(P.streakCol);
   if (!doFlare){ cu.tFlare.value = rtFl.texture; flareBlank(); }
-  cu.tScene.value = rtScene.texture;
+  cu.tScene.value = sceneTex;
   cu.tGlow.value  = rtB.texture;
   cu.tHal.value   = rtHB.texture;
   cu.uGlow.value  = P.glow;
@@ -1718,23 +1904,26 @@ function frame(){
 
 /* ================= control panel ================= */
 const GROUPS = [
-  {name:'Motion', items:[
+  {name:'Motion', choices:[
+    {k:'dir', l:'Travel', opts:['Forward','Reverse'], rebuild:'full'}
+  ], items:[
     {k:'speed',      l:'Base speed',  min:0, max:90, s:1},
     {k:'audioSpeed', l:'Audio speed', min:0, max:90, s:1},
     {k:'beatSurge',  l:'Beat surge',  min:0, max:60, s:1},
     {k:'sway',       l:'Sway',        min:0, max:5,  s:0.1},
-    {k:'roll',       l:'Roll',        min:0, max:0.6,s:0.01},
+    {k:'roll',       l:'Roll sway',   min:0, max:0.6,s:0.01},
+    {k:'rollSpeed',  l:'Constant roll', min:-90, max:90, s:1},
     {k:'eye',        l:'Eye level',   min:-0.8, max:0.8, s:0.05}
   ]},
-  {name:'Hallway', rebuild:true, items:[
-    {k:'width',      l:'Width',        min:6, max:44, s:0.5, rebuild:true},
-    {k:'height',     l:'Height',       min:5, max:34, s:0.5, rebuild:true},
+  {name:'Hallway', rebuild:'soft', items:[
+    {k:'width',      l:'Width',        min:6, max:140, s:0.5, rebuild:'shape'},
+    {k:'height',     l:'Height',       min:5, max:34, s:0.5, rebuild:'shape'},
     {k:'blockLen',   l:'Block length', min:4, max:40, s:0.5},
     {k:'lenVar',     l:'Length varies',min:0, max:0.9,s:0.05},
-    {k:'bands',      l:'Blocks across',min:1, max:9,  s:1},
-    {k:'bandsVar',   l:'Count varies', min:0, max:3,  s:1},
-    {k:'heightVar',  l:'Height spread',min:0, max:1,  s:0.05},
-    {k:'minH',       l:'Min height',   min:0.3, max:8, s:0.1},
+    {k:'bands',      l:'Blocks across',min:1, max:16, s:1, rebuild:'cut'},
+    {k:'bandsVar',   l:'Count varies', min:0, max:3,  s:1, rebuild:'cut'},
+    {k:'heightVar',  l:'Height spread',min:0, max:1,  s:0.05, rebuild:'cut'},
+    {k:'minH',       l:'Min height',   min:0.3, max:8, s:0.1, rebuild:'cut'},
     {k:'seamDrift',  l:'Seam drift',   min:0, max:8,  s:0.25},
     {k:'recut',      l:'Re-cut',       min:0, max:1,  s:0.05},
     {k:'scatter',    l:'Break up',     min:0, max:0.95, s:0.05},
@@ -1743,29 +1932,29 @@ const GROUPS = [
     {k:'splitChance',l:'Extra cuts',   min:0, max:1,  s:0.05},
     {k:'gap',        l:'Joint gap',    min:0, max:1.2,s:0.05},
     {k:'stepChance', l:'Step chance', min:0, max:1, s:0.05},
-    {k:'openings',   l:'Openings',    min:0, max:0.5, s:0.02, rebuild:true},
-    {k:'balance',    l:'Floor/ceiling', min:-0.6, max:0.6, s:0.05},
-    {k:'corner',     l:'Corner gap',  min:0, max:1, s:0.05},
+    {k:'openings',   l:'Openings',    min:0, max:0.5, s:0.02},
+    {k:'balance',    l:'Floor/ceiling', min:-0.6, max:0.6, s:0.05, rebuild:'shape'},
+    {k:'corner',     l:'Corner gap',  min:0, max:1, s:0.05, rebuild:'shape'},
     {k:'merge',      l:'Wide blocks', min:0, max:0.95, s:0.05}
   ], toggles:[
     {k:'organic', l:'Organic'},
     {k:'wallL', l:'Left'}, {k:'wallR', l:'Right'},
     {k:'wallF', l:'Floor'}, {k:'wallC', l:'Ceiling'}
   ], buttons:[{id:'bRebuild', l:'Rebuild now'}, {id:'bRandom', l:'Randomise'}]},
-  {name:'Hallway shape', rebuild:true, items:[
-    {k:'bend',       l:'Bend',        min:0, max:16,  s:0.5, rebuild:true},
-    {k:'rise',       l:'Rise',        min:0, max:10,  s:0.5, rebuild:true},
-    {k:'bendPeriod', l:'Bend length', min:40, max:400, s:5,  rebuild:true},
-    {k:'twist',      l:'Twist',       min:-90, max:90, s:1,  rebuild:true},
-    {k:'flare',      l:'Flare',       min:0, max:0.45, s:0.01, rebuild:true},
-    {k:'flarePeriod',l:'Flare length',min:20, max:300, s:5,  rebuild:true},
+  {name:'Hallway shape', items:[
+    {k:'bend',       l:'Bend',        min:0, max:16,  s:0.5, rebuild:'soft'},
+    {k:'rise',       l:'Rise',        min:0, max:10,  s:0.5, rebuild:'soft'},
+    {k:'bendPeriod', l:'Bend length', min:40, max:400, s:5,  rebuild:'soft'},
+    {k:'twist',      l:'Twist',       min:-90, max:90, s:1,  rebuild:'soft'},
+    {k:'flare',      l:'Flare',       min:0, max:0.45, s:0.01, rebuild:'soft'},
+    {k:'flarePeriod',l:'Flare length',min:20, max:300, s:5,  rebuild:'soft'},
     {k:'follow',     l:'Camera follow',min:0, max:1,  s:0.05}
   ]},
   {name:'Block movement', choices:[
     {k:'moveMode', l:'Mode',
      opts:['Off','Ambient','Wave','Chaos','Instant','Relay','Cascade']}
   ], items:[
-    {k:'moveAmp',   l:'Range', min:0, max:5, s:0.1, rebuild:true},
+    {k:'moveAmp',   l:'Range', min:0, max:5, s:0.1, rebuild:'shape'},
     {k:'moveSpeed', l:'Rate',  min:0.05, max:4, s:0.05},
     {k:'moveSet',   l:'How many move', min:0.02, max:1, s:0.02},
     {k:'moveAtk',   l:'Attack',  min:0.01, max:0.9, s:0.01},
@@ -1787,7 +1976,7 @@ const GROUPS = [
     {k:'pulse',     l:'Beat pulse',  min:0, max:1,   s:0.05},
     {k:'pulseW',    l:'Pulse width', min:4, max:90,  s:1},
     {k:'wireAmt',   l:'Grid opacity',min:0, max:1,   s:0.02},
-    {k:'wireCell',  l:'Grid size',   min:0.5, max:8, s:0.25, rebuild:true},
+    {k:'wireCell',  l:'Grid size',   min:0.5, max:8, s:0.25, rebuild:'soft'},
     {k:'eDash',     l:'Dash size',   min:0.1, max:12, s:0.1},
     {k:'vxSize',    l:'Corner size', min:0.2, max:10, s:0.1},
     {k:'vxBright',  l:'Corner glow', min:0, max:1.5, s:0.05}
@@ -1822,20 +2011,10 @@ const GROUPS = [
     {k:'colF', l:'Floor',   type:'color'},
     {k:'colC', l:'Ceiling', type:'color'}
   ]},
-  {name:'Neon run', choices:[
-    {k:'neonWhere', l:'Where', opts:['Ceiling','Floor','Both']}
-  ], items:[
-    {k:'neonDrop',   l:'Offset',     min:0, max:8, s:0.1, rebuild:true},
-    {k:'neonSpread', l:'Split',      min:0, max:14, s:0.5, rebuild:true},
-    {k:'neonWidth',  l:'Width',      min:0.05, max:4, s:0.05, rebuild:true},
-    {k:'neonBright', l:'Brightness', min:0, max:1.5, s:0.05},
-    {k:'neonAudio',  l:'On audio',   min:0, max:3, s:0.05},
-    {k:'neonCol',    l:'Colour',     type:'color'}
-  ], toggles:[{k:'neon', l:'Neon'}]},
   {name:'Edge dots', choices:[
-    {k:'dotMode', l:'Circuit', opts:['Front frame','Side faces','All faces','Mixed']}
+    {k:'dotMode', l:'Circuit', opts:['Front frame','Side faces','All faces','Mixed'], rebuild:'soft'}
   ], items:[
-    {k:'dotDensity', l:'How many',   min:0, max:50, s:0.25, rebuild:true},
+    {k:'dotDensity', l:'How many',   min:0, max:50, s:0.25, rebuild:'soft'},
     {k:'dotSpeed',   l:'Speed',      min:0.02, max:2, s:0.02},
     {k:'dotSpeedVar',l:'Speed spread', min:0, max:1, s:0.02},
     {k:'dotFade',    l:'Speed fade',  min:0, max:1, s:0.05},
@@ -1843,16 +2022,23 @@ const GROUPS = [
     {k:'dotSize',    l:'Size',       min:0.1, max:8, s:0.1},
     {k:'dotBright',  l:'Brightness', min:0, max:1.5, s:0.05}
   ], toggles:[{k:'dots', l:'Dots'}, {k:'dotBounce', l:'Bounce'}]},
-  {name:'Links', choices:[
-    {k:'linkPair', l:'Between', opts:['Sides','Floor & ceiling','Both','Any']}
+  {name:'Network', choices:[
+    {k:'linkPair', l:'Joins', opts:['Sides','Floor & ceiling','Opposite walls','Any wall','Along a wall'], rebuild:'net'},
+    {k:'netStyle', l:'Lines', opts:['Straight','Right angles','Hanging'], rebuild:'net'},
+    {k:'netWay',   l:'Lights up', opts:['Flash','Draws across','Pulse']}
   ], items:[
-    {k:'linkDensity', l:'How many', min:0.02, max:1.5, s:0.02, rebuild:true},
-    {k:'linkSkew',    l:'Skew',     min:0, max:60, s:1, rebuild:true},
+    {k:'linkDensity', l:'How many',   min:0.02, max:4, s:0.02, rebuild:'net'},
+    {k:'netK',        l:'Links each', min:1, max:5, s:1, rebuild:'net'},
+    {k:'netReach',    l:'Reach',      min:6, max:90, s:1, rebuild:'net'},
+    {k:'netLoose',    l:'Loose',      min:0, max:1, s:0.05, rebuild:'net'},
+    {k:'netSag',      l:'Sag',        min:0, max:1, s:0.05, rebuild:'net'},
     {k:'linkAmt',     l:'Lit at once', min:0, max:1, s:0.02},
     {k:'linkRate',    l:'Frequency',  min:0.1, max:10, s:0.1},
-    {k:'linkHold',    l:'Hold',       min:0.02, max:1, s:0.02},
-    {k:'linkBase',    l:'Resting',    min:0, max:0.5, s:0.01}
-  ], toggles:[{k:'links', l:'Links'}, {k:'lkBeat', l:'On beat'}]},
+    {k:'linkHold',    l:'Time',       min:0.02, max:2, s:0.02},
+    {k:'linkBase',    l:'Resting',    min:0, max:0.5, s:0.01},
+    {k:'netNodes',    l:'Node size',  min:0, max:10, s:0.1},
+    {k:'netCol',      l:'Colour',     type:'color'}
+  ], toggles:[{k:'links', l:'Network'}, {k:'lkBeat', l:'On beat'}]},
   {name:'Flare', choices:[
     {k:'starArms', l:'Spikes', opts:['4','6','8']}
   ], items:[
@@ -1889,6 +2075,17 @@ const GROUPS = [
     {k:'fog',        l:'Fog',         min:0.002, max:0.04, s:0.001},
     {k:'trailLen',   l:'Trail length',min:0, max:1,    s:0.05}
   ], toggles:[{k:'trails', l:'Trails'}, {k:'invert', l:'Invert'}]},
+  {name:'Depth of field', items:[
+    {k:'dof',      l:'Depth of field', min:0, max:2, s:0.01},
+    {k:'dofFocus', l:'Focus distance', min:2, max:250, s:1},
+    {k:'dofBokeh', l:'Bright discs',   min:0, max:3, s:0.05}
+  ]},
+  {name:'Haze', items:[
+    {k:'haze',      l:'Haze',     min:0, max:1, s:0.01},
+    {k:'hazeDepth', l:'Clear for', min:10, max:400, s:5},
+    {k:'hazePatch', l:'Patchy',   min:0, max:1, s:0.05},
+    {k:'hazeCol',   l:'Colour',   type:'color'}
+  ]},
   {name:'Audio', items:[
     {k:'sens',      l:'Sensitivity',   min:0.2, max:3, s:0.05},
     {k:'threshold', l:'Beat threshold',min:1.05, max:2, s:0.01},
@@ -1903,9 +2100,26 @@ const TIPS = {
   audioSpeed:"Extra speed added in proportion to the overall loudness.",
   beatSurge:"A kick of speed on every detected beat, decaying quickly.",
   sway:"How far the camera drifts side to side. Clamped so you can't hit a wall.",
-  roll:"How much the camera tilts around its own axis, plus a jolt on each beat.",
+  roll:"How much the camera tilts from side to side as it goes, plus a jolt on each beat.",
+  rollSpeed:"The camera keeps turning round its own line of sight at this speed. Negative turns the other way; 0 is off.",
+  dir:"Reverse: you travel backwards and watch the hallway slide away from you. Changing it builds the hallway again.",
+  netK:"How many lines leave each chosen corner.",
+  netReach:"The longest a line may be. Short keeps the web tight on its neighbours; long lets it span the hallway.",
+  netLoose:"0 joins each corner to its nearest neighbours only. Higher lets it reach for any corner within Reach.",
+  netStyle:"Straight lines, lines that turn at right angles like the blocks, or cables that hang.",
+  netSag:"How deep the hanging cables hang.",
+  netWay:"How a line lights up: all at once, drawing itself from one end to the other, or as a pulse of light running along it.",
+  netNodes:"Size of the point at each end of a line. 0 hides the points.",
+  netCol:"Colour of the network.",
+  dof:"A lens that is sharp at one distance only. Nearer and farther blur, and bright points open into soft discs. 0 turns it off. While it is on, lines are drawn a little harder.",
+  dofFocus:"The distance that stays sharp. Put a slow LFO on it to pull focus down the hallway.",
+  dofBokeh:"How much bright points stand out as discs when they are out of focus.",
+  haze:"Air that lights up with distance, so the far end of the hallway glows instead of going black. 0 turns it off. While it is on, lines are drawn a little harder.",
+  hazeDepth:"How far you can see before the haze thickens.",
+  hazePatch:"Uneven, slowly drifting haze instead of an even one.",
+  hazeCol:"Colour of the haze.",
   eye:"Height in the corridor: -0.8 skims the floor, 0.8 rides the ceiling.",
-  width:"Clear width of the hallway between the side walls.",
+  width:"Clear width of the hallway between the side walls. Past 44 it becomes a hall: raise Blocks across to keep the floor and ceiling in small blocks.",
   height:"Clear height between floor and ceiling.",
   blockLen:"Average depth of a block along the corridor.",
   lenVar:"How much block depth varies around that average.",
@@ -1967,11 +2181,6 @@ const TIPS = {
   wallMix:"How strongly each wall's own colour replaces the edge colour.",
   colL:"Colour for the left wall.", colR:"Colour for the right wall.",
   colF:"Colour for the floor.",     colC:"Colour for the ceiling.",
-  neonDrop:"Distance of the neon run from the surface it hangs on.",
-  neonSpread:"Splits the run into two lines, this far either side of centre.",
-  neonBright:"Brightness of the neon. Above ~0.6 it starts to bloom.",
-  neonAudio:"How much the neon brightens with the music.",
-  neonCol:"Colour of the neon run.",
   dotDensity:"Share of edges that carry a travelling dot.",
   dotSpeed:"How fast dots run along their edge.",
   dotSpeedVar:"Spread of speeds between dots, so they drift apart.",
@@ -1987,15 +2196,14 @@ const TIPS = {
   flColE:"Colour of the edge flash, separate from the face colours.",
   flEdgeBright:"Brightness of the edge flash.",
   flEdges:"Flash the block's front frame along with its face, in its own colour.",
-  neonWidth:"Thickness of the neon ribbon. It has a soft falloff across its width.",
   dotSize:"Dot size in pixels at close range.",
   dotBright:"Dot brightness.",
   dotBounce:"Dots bounce back and forth instead of looping one way.",
-  linkDensity:"How many links are placed along the corridor.",
-  linkSkew:"How far apart in depth the two ends of a link can sit.",
+  linkDensity:"How many corners along the hallway start lines.",
+  linkPair:"Which walls a line may join: the two sides, floor and ceiling, any opposite pair, any wall at all, or corners along one wall.",
   linkAmt:"Share of links lit at once.",
   linkRate:"How often the link flashing re-picks.",
-  linkHold:"How long a lit link takes to fade.",
+  linkHold:"How long a line takes to fade, to draw itself, or how long the pulse takes to cross it.",
   linkBase:"Opacity of links between flashes. 0 hides them until they fire.",
   feedback:"How much of the last frame is mixed back in.",
   fbZoom:"Scale applied to the fed-back frame. Above 1 pushes echoes outward.",
@@ -2031,7 +2239,7 @@ const TIPS = {
   volume:"Output level.",
   bpm:"Tempo of the built-in generated track."
 };
-const TOG_REBUILD = {organic:1, flCells:1, flEdges:1, verts:1};
+const TOG_REBUILD = {organic:'cut', flCells:'soft', flEdges:'soft', verts:'soft', wallL:'no', wallR:'no', wallF:'no', wallC:'no'};
 function fmt(v, s){
   if (s >= 1) return String(Math.round(v));
   if (s >= 0.05) return (Math.round(v*100)/100).toString();
@@ -2041,19 +2249,20 @@ function fmt(v, s){
 /* ---- the shared Confluence kit: its rows are made from GROUPS above ---- */
 const KIND = {}, NEEDS = {};                     // per key: 'num' | 'col' | 'tog' | 'pick', and whether a change rebuilds the hallway
 const DEG = {streakAngle:1, starAngle:1, fov:1, twist:1};
+const UNIT = {rollSpeed:'°/s'};
 function rowsOf(name){
   const g = GROUPS.find(x => x.name === name), rows = [];
-  if (g.toggles) for (const tg of g.toggles){ KIND[tg.k] = 'tog'; NEEDS[tg.k] = !!(g.rebuild || TOG_REBUILD[tg.k]);
+  if (g.toggles) for (const tg of g.toggles){ KIND[tg.k] = 'tog'; NEEDS[tg.k] = TOG_REBUILD[tg.k] === 'no' ? false : TOG_REBUILD[tg.k] || g.rebuild || false;
     rows.push({k:tg.k, type:'chips', label:tg.l, value:DEFAULTS[tg.k] ? 'on' : 'off', options:[['off','Off'],['on','On']], tip:TIPS[tg.k]}); }
-  if (g.choices) for (const ch of g.choices){ KIND[ch.k] = 'pick'; NEEDS[ch.k] = false;
+  if (g.choices) for (const ch of g.choices){ KIND[ch.k] = 'pick'; NEEDS[ch.k] = ch.rebuild || false;
     rows.push({k:ch.k, type:'chips', label:ch.l, value:'o'+DEFAULTS[ch.k], options:ch.opts.map((o,i)=>['o'+i, o]), tip:TIPS[ch.k]}); }
   let cols = [];
   const flush = ()=>{ if (cols.length){ rows.push({type:'color', colors:cols}); cols = []; } };
-  if (g.items) for (const it of g.items){ NEEDS[it.k] = !!(it.rebuild || g.rebuild);
+  if (g.items) for (const it of g.items){ NEEDS[it.k] = it.rebuild || g.rebuild || false;
     if (it.type === 'color'){ KIND[it.k] = 'col'; cols.push({k:it.k, label:it.l, value:DEFAULTS[it.k]}); if (cols.length === 3) flush(); continue; }
     flush(); KIND[it.k] = 'num';
     rows.push({k:it.k, label:it.l, min:it.min, max:it.max, step:it.s, value:DEFAULTS[it.k], tip:TIPS[it.k],
-               format: DEG[it.k] ? (v=> Math.round(v)+'°') : (v=> fmt(v, it.s)), lfo: !NEEDS[it.k] && it.k !== 'bpm' && it.k !== 'volume'}); }
+               format: UNIT[it.k] ? (v=> Math.round(v)+UNIT[it.k]) : DEG[it.k] ? (v=> Math.round(v)+'°') : (v=> fmt(v, it.s)), lfo: !NEEDS[it.k] && it.k !== 'bpm' && it.k !== 'volume'}); }
   flush();
   return rows;
 }
@@ -2061,9 +2270,9 @@ const grp = (name, as) => ({name: as || name, rows: rowsOf(name)});
 const TABS = [
   {id:'motion', name:'Motion', groups:[grp('Motion'), grp('Block movement')]},
   {id:'hallway', name:'Hallway', groups:[grp('Hallway'), grp('Hallway shape', 'Shape')]},
-  {id:'edges', name:'Edges', groups:[grp('Edges'), grp('Edge dots'), grp('Links'), grp('Neon run')]},
+  {id:'edges', name:'Edges', groups:[grp('Edges'), grp('Edge dots'), grp('Network')]},
   {id:'faces', name:'Faces', groups:[grp('Face flashes'), grp('Wall colours')]},
-  {id:'lens', name:'Lens', groups:[grp('Lens'), grp('Flare'), grp('Feedback')]},
+  {id:'lens', name:'Lens', groups:[grp('Lens'), grp('Depth of field'), grp('Haze'), grp('Flare'), grp('Feedback')]},
   {id:'listen', name:'Listen', groups:[{name:'Listening', rows:[
     {type:'note', text:'The hallway moves with sound: a file playing in the Sound tab, the generated track, or the microphone. With none of them it keeps a quiet pulse of its own.'},
     {type:'buttons', buttons:[{label:'Generated track', onClick:()=> useSynth()}, {label:'Microphone', onClick:()=> useMic()}]}
@@ -2094,21 +2303,29 @@ function onChange(k, needsRebuild){
   if ((k === 'colL' || k === 'colR' || k === 'colF' || k === 'colC') && !inPalette && P.palette !== 0){
     inPalette = true; setP('palette', 0); inPalette = false;   // hand-picked colours leave the palette
   }
-  if (k === 'eFrame' || k === 'eDepth' || k === 'eBack' || k === 'wire' || k === 'verts')
+  if (k === 'eFrame' || k === 'eDepth' || k === 'eBack' || k === 'wire' || k === 'verts' || k === 'netNodes')
     applyEdgeVisibility();
-  if (k === 'glowDepth' && (P.glowDepth > 0.001) !== wantDepth) resize();
-  if (needsRebuild) queueRebuild();
+  if ((k === 'glowDepth' || k === 'dof' || k === 'haze') && needDepth() !== wantDepth) resize();
+  if (needsRebuild) queueRebuild(needsRebuild);
 }
-let rbTimer = null;
-function queueRebuild(){ clearTimeout(rbTimer); rbTimer = setTimeout(rebuild, 110); }
+/* what has to be made again: the network only, the same hallway block for block, or the hallway reshaped */
+let rbTimer = null, rbLevel = 0;
+const RB = {net:1, soft:2, shape:3, cut:4};
+function queueRebuild(kind){
+  rbLevel = Math.max(rbLevel, RB[kind] || 5);
+  clearTimeout(rbTimer);
+  rbTimer = setTimeout(()=>{ const l = rbLevel; rbLevel = 0; if (l === 1) regrowNet(false); else if (l === 5) rebuild(); else regrow(l === 4 ? 'cut' : l === 3 ? 'shape' : 'soft'); }, 110);
+}
 function syncAll(){
   syncFromPanel();
   document.body.classList.toggle('invert', !!P.invert);
   applyEdgeVisibility();
+  if (needDepth() !== wantDepth && lastW) resize();
   if (analyser) analyser.smoothingTimeConstant = P.smooth;
   if (master) master.gain.value = P.volume;
   if (delayNode) delayNode.delayTime.value = 60/P.bpm*0.75;
 }
+function turnRound(){ setP('dir', P.dir ? 0 : 1); rebuild(); }       // forward <-> reverse, as one press (bar, Triggers)
 function togglePause(){ P.paused = P.paused ? 0 : 1; panel.barLabel('pause', P.paused ? 'Play' : 'Pause'); }
 function randomise(){
   const R = {};
@@ -2128,9 +2345,9 @@ function randomise(){
   R.openings = Math.random()<0.7 ? 0 : rnd(0.05,0.3);
   R.balance = rnd(-0.4,0.4); R.stepChance = rnd(0.2,1);
   R.merge = rnd(0,0.9); R.heightVar = rnd(0,1); R.bandsVar = Math.round(rnd(0,3));
-  R.minH = rnd(0.4,4); R.seamDrift = rnd(0,6); R.recut = rnd(0,0.5); R.linkDensity = rnd(0.05,1); R.linkPair = Math.floor(rnd(0,4)); R.linkSkew = rnd(0,45);
+  R.minH = rnd(0.4,4); R.seamDrift = rnd(0,6); R.recut = rnd(0,0.5); R.linkDensity = rnd(0.05,1); R.linkPair = Math.floor(rnd(0,5)); R.netReach = rnd(14,50);
   inPalette = true; for (const k in R) setP(k, R[k]); inPalette = false;
-  syncAll(); rebuild();
+  syncAll(); rebuild(true);
 }
 const presetVals = o => { const out = {}; for (const k in o) out[k] = enc(k, o[k]); return out; };
 const panel = Confluence.createPanel({
@@ -2138,10 +2355,10 @@ const panel = Confluence.createPanel({
   title:'Corridor', storageKey:'corridor-1', tempo:122, tabs:TABS, lfoTab:'motion',
   quiet:{ hero:['speed','width','height','edge','edgeHue','fov','glow','feedback','streakAngle','starAngle'], line:['streakAngle','starAngle'] },
   presets: Object.keys(PRESETS).map(name => ({name, values: presetVals(PRESETS[name])})),
-  shortcuts:{ ' ':{label:'Pause / play', run:()=> togglePause()}, r:{label:'Rebuild the hallway', run:()=> rebuild()} },
+  shortcuts:{ ' ':{label:'Pause / play', run:()=> togglePause()}, r:{label:'New hallway', run:()=> rebuild(true)} },
   bar:[{id:'pause', label:'Pause', icon:'pause', run:()=> togglePause(), key:'Space'}, '|',
-       {label:'Rebuild', run:()=> rebuild(), key:'R'}, {label:'Randomise', run:()=> randomise()}],
-  reactions:[['rebuild','Rebuild', ()=> rebuild()], ['randomise','Randomise', ()=> randomise()]],
+       {label:'Rebuild', run:()=> rebuild(true), key:'R'}, {label:'Randomise', run:()=> randomise()}, {label:'Turn round', run:()=> turnRound()}],
+  reactions:[['rebuild','Rebuild', ()=> rebuild(true)], ['randomise','Randomise', ()=> randomise()], ['turn','Turn round', ()=> turnRound()]],
   isPaused:()=> !!P.paused,
   onChange(k){ if (!ready || !(k in KIND)) return; P[k] = dec(k, panel.values[k]); onChange(k, NEEDS[k]); },
   onPreset(){ if (!ready) return; syncAll(); rebuild(); }
