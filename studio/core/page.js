@@ -279,7 +279,7 @@ export function pageLayer(cfg) {
     const gl = host.gl, prog = program(gl, FS_GUEST, cfg.slug + '-copy');
     const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
-    let run = null, next = null, shown = false, idle = 0, real = performance.now(), key = '';
+    let run = null, next = null, shown = false, idle = 0, real = performance.now(), key = '', per = 4;
     const seedOf = (n) => (Math.imul(Math.round(+host.values.g_seed || 0) + 1, 7919) + n * 104729) | 0;
     const L = { get run() { return run; }, sync() { if (run && run.sync(pinned(host.values))) idle = 0; },
       act(fn) { for (const r of [run, next && next.run]) if (r) try { fn(r); } catch (e) { console.error(e); } idle = 0; } };
@@ -343,7 +343,8 @@ export function pageLayer(cfg) {
             if (n.run.error && !n.told) { n.told = true; console.error(cfg.name + ': ' + n.run.error); }
             if (n.run.started && !n.run.busy) {
               if (n.again && n.at < n.mark) { n.again = false; if (Math.floor(f.t / SPAN) * SPAN !== n.mark) { begin(f); return paint(target); } }
-              for (let k = 0; k < 8; k++) if (stepNext(n, f)) { take(); break; }
+              per = Math.max(1, Math.min(12, el > 45 ? per / 2 : el < 25 ? per * 1.4 : per));   // (as many steps as this computer keeps up with)
+              for (let k = 0; k < Math.round(per); k++) if (stepNext(n, f)) { take(); break; }
             } else if (n.run.started) n.run.step(0, null, el);
           }
         }
