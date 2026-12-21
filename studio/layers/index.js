@@ -10,7 +10,8 @@ import fluid from './fluid.js';
 import slitfield from './slitfield.js';
 import ember from './ember.js';
 import aperture from './aperture.js';
+import eternal from './eternal.js';
 import words from './words.js';
 import adjust from './adjust.js';
 
-export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, words, text, shape, light, adjust };
+export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, eternal, words, text, shape, light, adjust };

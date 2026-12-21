@@ -310,7 +310,7 @@ export function createEngine(gl, hooks = {}) {
   /* draw the whole composition into E.result (W × H) */
   E.render = (comp, clock) => {
     const t0 = performance.now(), W = E.W, H = E.H; E.n++;
-    const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, jumped: !!clock.jumped, W, H, unit: E.unit };
+    const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, rendering: !!clock.rendering, jumped: !!clock.jumped, W, H, unit: E.unit };
     let a = E.acc[0], b = E.acc[1], spare = E.acc3;
     const bg = hexRGB(comp.bg);
     draw(gl, P.fill, a, { uC: [bg[0], bg[1], bg[2], 1] });
