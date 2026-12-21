@@ -497,7 +497,10 @@ The README explains the project for humans; this file is the working context.
   [start, length, ch, note, vel] in beats, len, tempo, name), midOn, midLoop, snd off|file|input, sndName, vol, device, sens }.
   Bus events: note {on, ch, note, vel, src live|file}, cc {ch, cc, value}, hit {band kick|snare|hat|loud, strength}, beat {n}, bar {n}.
   core/midi.js: Web MIDI (Chrome/Edge), clock 0xF8 → tempo by a line fitted to the last 48 pulses; Start/Stop/Continue/Song position;
-  clock.sync = midi.sync when Tempo from = Ableton (clock.tick then takes beats and tempo from it, never stepping back). midi.receive(msg)
+  clock.sync = midi.sync when Tempo from = Ableton (clock.tick then takes beats and tempo from it, never stepping back).
+  Pulses alone count as playing (6 in a row, unless a Stop came since: the studio opened while Live was already playing); 0.5 s
+  without a pulse = stopped; the first pulses switch Tempo from to Ableton (midi.onclock). The Claude app's browser blocks Web MIDI
+  (permission 'denied'): use Chrome. midi.receive(msg)
   feeds a message by hand (tests). Learn: midi.learn = fn(ev) once. Notes named as Ableton does (60 = C3).
   core/midifile.js parseMidi (SMF 0/1, PPQ only) + createFilePlayer (notes in beats, so they follow the tempo; loops; a jump restarts).
   core/dsp.js: the listener (bass two 120 Hz low-passes, middle a 1 kHz band-pass, highs two 7 kHz high-passes, plus the whole) in

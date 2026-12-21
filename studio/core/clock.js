@@ -26,6 +26,7 @@ export const clock = {
       // Ableton leads: its clock says where the beat is and how fast; it starts and stops us
       this.playing = S.running;
       const b = S.beatsAt(now);
+      if (this._syncWas !== S) { this._syncWas = S; this.beats = b; this._jump = true; }   // just started following: take its beat
       if (S.tempo > 0) this.tempo = S.tempo;
       const db = this.playing ? Math.max(0, b - this.beats) : 0;
       this.dt = this.playing ? real : 0;
@@ -34,6 +35,7 @@ export const clock = {
       this.frame++;
       return;
     }
+    this._syncWas = null;
     const f = this.playing && this.follow ? this.follow() : null;
     if (f != null && !this.jumped) {
       const d = f - this.t;

@@ -78,6 +78,13 @@ mod.spec = (id, k) => specOf(ctx, id, k);
 mod.actions = (id) => { const i = engine.layerInst(id); return (i && i.actions) || []; };
 midi.onstart = () => clock.seekBeats(0);
 midi.onseek = (b) => clock.seekBeats(b);
+// Ableton's clock arrives: follow it (the switch is in Signals › Clock › Tempo from)
+midi.onclock = () => {
+  if (comp.io.follow === 'midi') return;
+  comp.io.follow = 'midi'; save();
+  if (LP) LP.set('io_follow', 'midi', true);
+  say('Ableton\'s clock is coming in: the studio follows its tempo and play now.');
+};
 
 function say(text) { busyEl.textContent = text; busyEl.classList.add('show'); clearTimeout(say.t); say.t = setTimeout(() => busyEl.classList.remove('show'), 2600); }
 

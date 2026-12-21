@@ -5,6 +5,8 @@
    The clock (24 pulses a beat), Start, Stop, Continue and Song position become clock.sync (see core/clock.js): when Follow
    is on, Ableton sets the tempo, where the beat is, and starts and stops the studio. */
 
+const BLOCKED = 'MIDI is blocked in this browser (the Claude app\'s browser always blocks it). Open the studio in Chrome, or allow MIDI in the site settings.';
+
 export function createMidi(emit) {
   const M = {
     supported: !!navigator.requestMIDIAccess,
@@ -19,9 +21,12 @@ export function createMidi(emit) {
   const changed = () => { if (M.onchange) M.onchange(); };
 
   /* ---- the clock */
-  const C = { ticks: 0, times: [], tempo: 0, lastAt: 0, running: false, seen: false };
+  /* running: after a Start or Continue, and also when pulses simply arrive (the studio was opened while Live was already
+     playing, so it never saw the Start) unless a Stop came since. Half a second without a pulse counts as stopped. */
+  const C = { ticks: 0, times: [], tempo: 0, lastAt: 0, running: false, seen: false, stopped: false, flow: 0 };
+  const quiet = (now) => { if (C.running && C.lastAt && now - C.lastAt > 500) { C.running = false; C.times = []; changed(); } };
   M.sync = {
-    get running() { return C.running; },
+    get running() { quiet(performance.now()); return C.running; },
     get tempo() { return C.tempo; },
     beatsAt(now) {
       // the last pulse's beat, moved on by the time since at the measured tempo, never past the next pulse
@@ -33,10 +38,22 @@ export function createMidi(emit) {
     },
   };
   function pulse(t) {
-    C.seen = true;
-    if (!C.running) return;
-    C.ticks++; C.lastAt = t;
+    const gap = t - (C.pulseAt || -1e9);
+    C.pulseAt = t;
+    if (!C.seen) { C.seen = true; if (M.onclock) M.onclock(); changed(); }
+    if (gap > 250) C.times = [];          // a pause in the pulses: start measuring the tempo again
     C.times.push(t); if (C.times.length > 49) C.times.shift();
+    if (!C.running) {
+      C.flow = gap < 250 ? C.flow + 1 : 0;
+      if (C.stopped || C.flow < 6) { tempoFit(); return; }
+      C.running = true; C.lastAt = t;         // pulses keep coming without a Start: Live was playing already
+      if (M.onseek) M.onseek(C.ticks / 24);
+      changed();
+    }
+    C.ticks++; C.lastAt = t;
+    tempoFit();
+  }
+  function tempoFit() {
     if (C.times.length >= 7) {
       // tempo from the pulses of the last two beats, fitted with a straight line (jitter averages out)
       const n = C.times.length, t0 = C.times[0];
@@ -49,15 +66,15 @@ export function createMidi(emit) {
       }
     }
   }
-  M.clockInfo = () => ({ seen: C.seen, running: C.running, tempo: C.tempo, beats: C.ticks / 24 });
+  M.clockInfo = () => { quiet(performance.now()); return { seen: C.seen, running: C.running, tempo: C.tempo, beats: C.ticks / 24 }; };
 
   function onMsg(e) {
     const d = e.data, st = d[0], t = e.timeStamp || performance.now();
     if (st === 0xf8) { pulse(t); return; }
-    if (st === 0xfa) { C.ticks = 0; C.times = []; C.running = true; C.lastAt = t; if (M.onstart) M.onstart(); changed(); return; }
-    if (st === 0xfb) { C.running = true; C.times = []; C.lastAt = t; changed(); return; }
-    if (st === 0xfc) { C.running = false; changed(); return; }
-    if (st === 0xf2) { C.ticks = ((d[2] << 7) | d[1]) * 6; C.times = []; if (M.onseek) M.onseek(C.ticks / 24); return; }
+    if (st === 0xfa) { C.ticks = 0; C.running = true; C.stopped = false; C.lastAt = t; if (M.onstart) M.onstart(); changed(); return; }
+    if (st === 0xfb) { C.running = true; C.stopped = false; C.lastAt = t; changed(); return; }
+    if (st === 0xfc) { C.running = false; C.stopped = true; C.flow = 0; changed(); return; }
+    if (st === 0xf2) { C.ticks = ((d[2] << 7) | d[1]) * 6; if (M.onseek) M.onseek(C.ticks / 24); return; }
     if (st >= 0xf0) return;
     const type = st & 0xf0, ch = (st & 0x0f) + 1;
     if (type === 0x90 || type === 0x80) {
@@ -92,11 +109,13 @@ export function createMidi(emit) {
     if (M.access) { wire(); return true; }
     M.status = 'Asking for MIDI…'; changed();
     try {
+      const p = navigator.permissions && await navigator.permissions.query({ name: 'midi' }).catch(() => null);
+      if (p && p.state === 'denied') { M.status = BLOCKED; changed(); return false; }
       M.access = await navigator.requestMIDIAccess({ sysex: false });
       M.access.onstatechange = () => wire();
       wire();
       return true;
-    } catch (e) { M.status = 'MIDI was not allowed.'; changed(); return false; }
+    } catch (e) { M.status = BLOCKED; changed(); return false; }
   };
   M.receive = onMsg;                    // a message as if it came in (tests, and later other sources)
   M.choose = (id) => { M.want = id || 'all'; wire(); };
