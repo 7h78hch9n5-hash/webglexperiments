@@ -62,6 +62,31 @@ const labelOf = (ctx, to, k) => { const c = specOf(ctx, to, k); return c ? c.lab
 const fmt = (c, v) => (c && c.format ? c.format(v) : (Math.round(v * 100) / 100).toString());
 
 /* a picker for one control of this layer or its effects (a select in a kit 'custom' row) */
+/* which of Ableton's tracks (core/ableton.js), by name: the ones in the set now, and the one already picked. want: 'midi' puts those first */
+function trackRow(ctx, value, want, onPick, when) {
+  return {
+    type: 'custom', when,
+    build(d) {
+      d.className = 'st-pick';
+      const l = ctx.ableton.tracks.filter((t) => (want === 'midi' ? t.midi : t.audio)).map((t) => t.name).filter((n, i, a) => a.indexOf(n) === i);
+      if (value && !l.includes(value)) l.unshift(value);
+      const lab = document.createElement('span'), sel = document.createElement('select'); lab.textContent = 'Track'; sel.setAttribute('aria-label', 'Ableton track');
+      if (!value) l.unshift('');
+      l.forEach((n) => { const o = document.createElement('option'); o.value = n; o.textContent = n || (ctx.ableton.on ? 'Pick a track' : 'Connect Ableton first (Signals)'); sel.appendChild(o); });
+      sel.value = value || ''; sel.addEventListener('change', () => { if (sel.value) onPick(sel.value); }); d.append(lab, sel);
+    },
+  };
+}
+/* the first track that fits, for something that has just been told to listen to one */
+export const firstTrack = (ctx, want) => (ctx.ableton.tracks.find((t) => (want === 'midi' ? t.midi : t.audio) && !t.group) || {}).name || '';
+/* what the composition listens to: the notes and the meters of which tracks */
+export function tracksUsed(comp) {
+  const notes = new Set(), levels = new Set();
+  comp.reacts.forEach((e) => { if (e.on && e.track) { if (e.when === 'note' && e.from === 'track') notes.add(e.track); if (e.when === 'hit' && e.band === 'track') levels.add(e.track); } });
+  comp.routes.forEach((r) => { if (r.on && r.src === 'track' && r.track) levels.add(r.track); });
+  [comp.master].concat(comp.layers).forEach((o) => o.fx.forEach((f) => { const p = f.play; if (p && p.track) { if (p.src.includes('tnote')) notes.add(p.track); if (p.src.includes('thit')) levels.add(p.track); } }));
+  return [[...notes].sort(), [...levels].sort()];
+}
 function pickRow(ctx, ownerIds, label, value, onPick, opt = {}) {
   return {
     type: 'custom', when: opt.when,
@@ -114,6 +139,9 @@ export function signalsTab(ctx) {
   const devOpts = () => [['', 'The usual one']].concat(S.devices.map((d) => [d.id, d.name]));
   const refresh = () => { const LP = ctx.LP; if (!LP) return; LP.options('io_midiIn', midiOpts()); LP.options('io_dev', devOpts()); syncLeft(ctx); LP.refresh(); };
   M.onchange = () => refresh();
+  const AB = ctx.ableton; let abTracks = '';
+  AB.onchange = () => { refresh(); const s = JSON.stringify(AB.tracks.map((t) => t.name)); if (s !== abTracks) { abTracks = s; if (document.querySelector('.st-pick select[aria-label="Ableton track"]')) ctx.rebuild(); } };
+  const connectLive = () => { try { localStorage.setItem('studio-ableton', '1'); } catch (e) {} AB.connect(); refresh(); };
   S.onchange = () => { if (EL.snd) EL.snd.textContent = sndText(ctx); };
 
   const connect = () => M.connect().then((ok) => { if (ok) { try { localStorage.setItem('studio-midi', '1'); } catch (e) {} M.choose(io().midiIn); } refresh(); });
@@ -126,6 +154,7 @@ export function signalsTab(ctx) {
   // starting up: MIDI again if it was allowed before (the browser remembers), the composition's sound file
   setTimeout(() => {
     try { if (localStorage.getItem('studio-midi') === '1' && M.supported) connect(); } catch (e) {}
+    try { if (localStorage.getItem('studio-ableton') === '1') AB.connect(); } catch (e) {}
     ctx.compOpened();
   }, 0);
 
@@ -133,8 +162,8 @@ export function signalsTab(ctx) {
     if (!k.startsWith('io_')) return false;
     const o = io();
     if (k === 'io_midiIn') { o.midiIn = v; M.choose(v); }
-    else if (k === 'io_follow') { o.follow = v; if (v === 'midi' && !M.access) connect(); }
-    else if (k === 'io_lat') { o.latency = v; M.latency = v; }
+    else if (k === 'io_follow') { o.follow = v; if (v === 'midi' && !M.access) connect(); if (v === 'live' && !AB.on) connectLive(); }
+    else if (k === 'io_lat') { o.latency = v; M.latency = AB.latency = v; }
     else if (k === 'io_midOn') o.midOn = v;
     else if (k === 'io_midLoop') { o.midLoop = v; ctx.filePlayer.reset(); }
     else if (k === 'io_snd') {
@@ -146,7 +175,7 @@ export function signalsTab(ctx) {
     else if (k === 'io_dev') { o.device = v; if (S.mode === 'input') S.startInput(v); }
     else if (k === 'io_vol') o.vol = v;
     else if (k.startsWith('io_s_')) o.sens[k.slice(5)] = v;
-    S.vol = o.vol; S.sens = o.sens; M.latency = o.latency;
+    S.vol = o.vol; S.sens = o.sens; M.latency = AB.latency = o.latency;
     ctx.save(); ctx.LP.refresh();
     return true;
   };
@@ -160,10 +189,19 @@ export function signalsTab(ctx) {
         { label: 'Back to start', onClick: () => { if (ctx.clock.sync) { ctx.say('Ableton leads the clock: go back to the start there.'); return; } ctx.clock.restart(); } },
       ] },
       { k: 'io_follow', type: 'chips', seg: true, label: 'Tempo from', value: o0.follow, lfo: false,
-        options: [['own', 'The studio'], ['midi', 'Ableton (MIDI clock)']],
-        tip: 'With Ableton, its clock sets the tempo and where the beat is, and its play and stop start and stop the studio. In Ableton: Preferences › Link, Tempo & MIDI › the IAC output: Sync on.' },
+        options: [['own', 'The studio'], ['midi', 'MIDI clock'], ['live', 'Ableton']],
+        tip: 'Ableton: the add-on below sets the tempo, the place in the song, play and stop. MIDI clock: the same over the IAC bus (in Ableton\'s settings, Link, Tempo & MIDI, the IAC output: Sync on).' },
       { k: 'io_lat', label: 'Latency', min: -100, max: 300, step: 1, value: o0.latency, lfo: false, format: (v) => Math.round(v) + ' ms',
-        when: () => io().follow === 'midi', tip: 'If the picture is ahead of the sound, raise this until a beat and its flash line up.' },
+        when: () => io().follow !== 'own', tip: 'If the picture is ahead of the sound, raise this until a beat and its flash line up.' },
+    ] },
+    { name: 'Ableton', open: true, rows: [
+      readout('live'),
+      { type: 'note', when: () => !AB.on, text: 'The add-on sends the names of your tracks, what they play and how loud they are, so you can pick a track wherever something listens. Unzip it into Music › Ableton › User Library › Remote Scripts (make that folder if it is not there), start Live again, and in its settings under Link, Tempo & MIDI pick Confluence_Studio as a Control Surface. Then press Connect.' },
+      { type: 'buttons', when: () => !AB.on, buttons: [
+        { label: 'Connect', onClick: connectLive },
+        { label: 'Get the add-on', onClick: () => { const a = document.createElement('a'); a.href = 'ableton/Confluence_Studio.zip'; a.download = 'Confluence_Studio.zip'; document.body.appendChild(a); a.click(); a.remove(); } },
+      ] },
+      { type: 'buttons', when: () => AB.on, buttons: [{ label: 'Disconnect', onClick: () => { try { localStorage.removeItem('studio-ableton'); } catch (e) {} AB.stop(); if (io().follow === 'live') { io().follow = 'own'; ctx.save(); } refresh(); } }] },
     ] },
     { name: 'MIDI', open: true, rows: [
       readout('midi'),
@@ -219,7 +257,7 @@ function syncLeft(ctx) {
   LP.set('io_midOn', o.midOn, true); LP.set('io_midLoop', o.midLoop, true); LP.set('io_snd', o.snd, true);
   LP.set('io_vol', o.vol, true); LP.set('io_dev', o.device, true);
   HITS.forEach(([b]) => LP.set('io_s_' + b, o.sens[b], true));
-  ctx.sound.vol = o.vol; ctx.sound.sens = o.sens; ctx.midi.latency = o.latency;
+  ctx.sound.vol = o.vol; ctx.sound.sens = o.sens; ctx.midi.latency = ctx.ableton.latency = o.latency;
 }
 
 function sndText(ctx) {
@@ -258,10 +296,11 @@ export function tickSignals(ctx, now) {
   const C = ctx.clock, M = ctx.midi, o = ctx.comp.io;
   if (EL.pos) {
     const b = C.beats, bar = Math.floor(b / 4) + 1, beat = Math.floor(b % 4) + 1;
-    const ci = M.clockInfo();
-    const who = C.sync ? (ci.running ? ' · following Ableton' : ' · waiting for Ableton to play') : C.playing ? '' : ' · paused';
+    const who = C.sync ? (C.sync.running ? ' · following Ableton' : ' · waiting for Ableton to play') : C.playing ? '' : ' · paused';
     EL.pos.textContent = 'Bar ' + bar + '.' + beat + ' · ' + C.tempo.toFixed(1) + ' bpm' + who;
   }
+  const AB = ctx.ableton;
+  if (EL.live) EL.live.textContent = AB.on ? 'Connected' + (AB.live ? ' to Live ' + AB.live : '') + ' · ' + AB.tracks.length + (AB.tracks.length === 1 ? ' track' : ' tracks') : AB.wanted ? 'Looking for Ableton…' : 'Not connected.';
   if (EL.midi) EL.midi.textContent = !M.supported ? 'This browser has no MIDI. Use Chrome or Edge.' : !M.access ? (M.status || 'Not connected.') :
     M.status + (M.last ? ' · last: ' + M.last : '') + (M.clockInfo().seen ? ' · clock coming in' : '');
   if (EL.mid) { const m = o.mid; EL.mid.textContent = m ? m.name + ' · ' + m.notes.length + ' notes · ' + m.len / 4 + ' bars · ' + m.tempo + ' bpm in the file' : 'No file. Notes from it play like live MIDI.'; }
@@ -346,11 +385,13 @@ export function motionTabs(ctx, L) {
     const anySet = () => e.sets.some((s) => s.k);
     return { name: n + ' · ' + reactTitle(ctx, e) + (e.on ? '' : ' (off)'), open: true, rows: [
       { k: P + 'when', type: 'chips', seg: true, label: 'When', value: e.when, lfo: false, options: [['note', 'A note'], ['hit', 'A sound hit'], ['beat', 'A beat'], ['bar', 'A bar'], ['cc', 'A MIDI CC']] },
-      { k: P + 'from', type: 'chips', seg: true, label: 'Notes from', value: e.from, lfo: false, options: [['any', 'Anywhere'], ['live', 'Live MIDI'], ['file', 'The .mid file']], when: w('note') },
-      { k: P + 'ch', label: 'Channel', min: 0, max: 16, step: 1, value: e.ch, lfo: false, format: chName, when: w('note', 'cc') },
+      { k: P + 'from', type: 'chips', seg: true, label: 'Notes from', value: e.from, lfo: false, options: [['any', 'Anywhere'], ['live', 'Live MIDI'], ['file', 'The .mid file'], ['track', 'A track']], when: w('note') },
+      trackRow(ctx, e.track, 'midi', (v) => { e.track = v; ctx.save(); }, () => e.when === 'note' && e.from === 'track'),
+      { k: P + 'ch', label: 'Channel', min: 0, max: 16, step: 1, value: e.ch, lfo: false, format: chName, when: () => e.when === 'cc' || (e.when === 'note' && e.from !== 'track') },
       { k: P + 'lo', label: 'Lowest note', min: 0, max: 127, step: 1, value: e.lo, lfo: false, format: (v) => noteName(Math.round(v)), when: w('note') },
       { k: P + 'hi', label: 'Highest note', min: 0, max: 127, step: 1, value: e.hi, lfo: false, format: (v) => noteName(Math.round(v)), when: w('note') },
-      { k: P + 'band', type: 'chips', seg: true, label: 'Hit', value: e.band, lfo: false, options: HITS, when: w('hit') },
+      { k: P + 'band', type: 'chips', seg: true, label: 'Hit', value: e.band, lfo: false, options: HITS.concat([['track', 'A track']]), when: w('hit') },
+      trackRow(ctx, e.track, 'audio', (v) => { e.track = v; ctx.save(); }, () => e.when === 'hit' && e.band === 'track'),
       { k: P + 'every', label: 'Every', min: 1, max: 16, step: 1, value: e.every, lfo: false, format: (v) => (Math.round(v) === 1 ? 'each one' : Math.round(v) + (e.when === 'bar' ? ' bars' : ' beats')), when: w('beat', 'bar') },
       { k: P + 'cc', label: 'CC number', min: 0, max: 127, step: 1, value: e.cc, lfo: false, format: (v) => String(Math.round(v)), when: w('cc'), tip: 'Fires when the control passes its middle going up.' },
       { type: 'buttons', when: w('note', 'cc'), buttons: [
@@ -398,7 +439,8 @@ function routeRows(ctx, r, values, inline) {
   Object.assign(values, { [P + 'src']: r.src, [P + 'shape']: r.shape, [P + 'sync']: r.sync, [P + 'rate']: r.rate, [P + 'hz']: r.hz, [P + 'phase']: r.phase,
     [P + 'band']: r.band, [P + 'ch']: r.ch, [P + 'cc']: r.cc, [P + 'react']: r.react, [P + 'amt']: r.amt, [P + 'centre']: r.centre, [P + 'smooth']: r.smooth, [P + 'axis']: r.axis || 'x' });
   const rows = [
-    { k: P + 'src', type: 'chips', seg: true, label: 'Moved by', value: r.src, lfo: false, options: [['lfo', 'LFO'], ['sound', 'Sound'], ['cc', 'MIDI CC'], ['react', 'Reaction'], ['pointer', 'Pointer']] },
+    { k: P + 'src', type: 'chips', seg: true, label: 'Moved by', value: r.src, lfo: false, options: [['lfo', 'LFO'], ['sound', 'Sound'], ['track', 'Ableton track'], ['cc', 'MIDI CC'], ['react', 'Reaction'], ['pointer', 'Pointer']] },
+    trackRow(ctx, r.track, 'audio', (v) => { r.track = v; ctx.save(); }, is('track')),
     { k: P + 'axis', type: 'chips', seg: true, label: 'Follows', value: r.axis || 'x', lfo: false, options: [['x', 'Across'], ['y', 'Up'], ['down', 'Pressed']], when: is('pointer'),
       tip: 'The pointer over the picture in Interact mode (I): how far across, how far up, or whether it is pressed.' },
     { k: P + 'shape', type: 'chips', label: 'Shape', value: r.shape, lfo: false, options: LFO_SHAPES, when: is('lfo') },
@@ -427,6 +469,7 @@ const learnCC = (ctx, r) => learn(ctx, (ev) => {
 function srcName(ctx, r) {
   if (r.src === 'lfo') return 'LFO · ' + ((LFO_SHAPES.find((x) => x[0] === r.shape) || ['', 'Sine'])[1]);
   if (r.src === 'sound') return 'Sound · ' + ({ bass: 'Bass', mid: 'Middle', high: 'Highs', all: 'All' }[r.band] || 'Bass');
+  if (r.src === 'track') return 'Track · ' + (r.track || 'none yet');
   if (r.src === 'cc') return 'MIDI CC ' + r.cc;
   if (r.src === 'pointer') return 'Pointer · ' + ({ x: 'Across', y: 'Up', down: 'Pressed' }[r.axis || 'x']);
   const e = ctx.comp.reacts.find((x) => x.id === r.react);
@@ -450,7 +493,7 @@ function footRow(ctx, btns) {
 
 function reactTitle(ctx, e) {
   const L = ctx.findLayer(ctx.comp, e.layer), who = L ? L.name : '';
-  const w = e.when === 'note' ? (e.lo === e.hi ? noteName(e.lo) : noteName(Math.min(e.lo, e.hi)) + '–' + noteName(Math.max(e.lo, e.hi)))
+  const w = e.when === 'note' && e.from === 'track' ? 'Notes of ' + (e.track || 'a track') : e.when === 'hit' && e.band === 'track' ? 'Hits of ' + (e.track || 'a track') : e.when === 'note' ? (e.lo === e.hi ? noteName(e.lo) : noteName(Math.min(e.lo, e.hi)) + '–' + noteName(Math.max(e.lo, e.hi)))
     : e.when === 'hit' ? (HITS.find((h) => h[0] === e.band) || ['', 'Hit'])[1] : e.when === 'cc' ? 'CC ' + e.cc : e.every > 1 ? 'Every ' + e.every + ' ' + e.when + 's' : 'Each ' + e.when;
   return w + (ctx.comp.sel === e.layer ? '' : ' → ' + who);
 }
@@ -465,9 +508,11 @@ function change(ctx, k, v) {
   // opening the panel sends every value once: only what really changed counts
   if (sm) { const st = o.sets[+sm[1]]; if (!st || st[sm[2]] === v) return true; st[sm[2]] = v; }
   else { if (o[f] === v) return true; o[f] = v; }
+  // told to listen to a track: the first one that fits, over the whole keyboard a part usually spans
+  if (v === 'track' && (f === 'from' || f === 'band' || f === 'src')) { const want = f === 'from' ? 'midi' : 'audio', l = ctx.ableton.tracks; if (!o.track || (l.length && !l.some((t) => t.name === o.track && t[want]))) o.track = firstTrack(ctx, want); if (f === 'from' && o.lo === 36 && o.hi === 84) { o.lo = 24; o.hi = 96; } }
   ctx.save();
   // what changes which rows show, or the names, is rebuilt; the rest only refreshes
-  if (f === 'when' || f === 'src' || f === 'show' || (sm && sm[2] === 'by')) ctx.rebuild();
+  if (f === 'when' || f === 'src' || f === 'from' || f === 'band' || f === 'show' || (sm && sm[2] === 'by')) ctx.rebuild();
   else if (ctx.insp) ctx.insp.refresh();
   return true;
 }
@@ -486,10 +531,10 @@ function tryIt(ctx, e) {
   const emit = ctx.emit;
   if (e.when === 'note') {
     const lo = Math.min(e.lo, e.hi), hi = Math.max(e.lo, e.hi), note = lo + Math.floor(Math.random() * (hi - lo + 1)), ch = e.ch || 1;
-    const src = e.from === 'file' ? 'file' : 'live';
+    const src = e.from === 'file' ? 'file' : e.from === 'track' ? 'track:' + e.track : 'live';
     emit({ type: 'note', on: true, ch, note, vel: 0.5 + Math.random() * 0.5, src });
     setTimeout(() => emit({ type: 'note', on: false, ch, note, vel: 0, src }), 450);
-  } else if (e.when === 'hit') emit({ type: 'hit', band: e.band, strength: 0.6 + Math.random() * 0.4 });
+  } else if (e.when === 'hit') emit({ type: 'hit', band: e.band === 'track' ? 'track:' + e.track : e.band, strength: 0.6 + Math.random() * 0.4 });
   else if (e.when === 'cc') { emit({ type: 'cc', ch: e.ch || 1, cc: e.cc, value: 0 }); emit({ type: 'cc', ch: e.ch || 1, cc: e.cc, value: 1 }); }
   else emit({ type: e.when, n: 0 });
 }
@@ -563,9 +608,12 @@ function setterRows(ctx, e, i, values) {
   return [
     headRow('Reaction · ' + reactTitle(ctx, e) + (e.on ? '' : ' (off)')),
     { k: P + 'when', type: 'chips', seg: true, label: 'When', value: e.when, lfo: false, options: [['note', 'A note'], ['hit', 'A sound hit'], ['beat', 'A beat'], ['bar', 'A bar'], ['cc', 'A MIDI CC']] },
+    { k: P + 'from', type: 'chips', seg: true, label: 'Notes from', value: e.from, lfo: false, options: [['any', 'Anywhere'], ['live', 'Live MIDI'], ['file', 'The .mid file'], ['track', 'A track']], when: w('note') },
+    trackRow(ctx, e.track, 'midi', (v) => { e.track = v; ctx.save(); }, () => e.when === 'note' && e.from === 'track'),
     { k: P + 'lo', label: 'Lowest note', min: 0, max: 127, step: 1, value: e.lo, lfo: false, format: (v) => noteName(Math.round(v)), when: w('note') },
     { k: P + 'hi', label: 'Highest note', min: 0, max: 127, step: 1, value: e.hi, lfo: false, format: (v) => noteName(Math.round(v)), when: w('note') },
-    { k: P + 'band', type: 'chips', seg: true, label: 'Hit', value: e.band, lfo: false, options: HITS, when: w('hit') },
+    { k: P + 'band', type: 'chips', seg: true, label: 'Hit', value: e.band, lfo: false, options: HITS.concat([['track', 'A track']]), when: w('hit') },
+      trackRow(ctx, e.track, 'audio', (v) => { e.track = v; ctx.save(); }, () => e.when === 'hit' && e.band === 'track'),
     { k: P + 'every', label: 'Every', min: 1, max: 16, step: 1, value: e.every, lfo: false, format: (v) => (Math.round(v) === 1 ? 'each one' : String(Math.round(v))), when: w('beat', 'bar') },
     { k: P + 'cc', label: 'CC number', min: 0, max: 127, step: 1, value: e.cc, lfo: false, format: (v) => String(Math.round(v)), when: w('cc') },
     { k: P + 's' + i + 'by', type: 'chips', seg: true, label: 'Comes from', value: st.by, lfo: false, options: [['pitch', 'Pitch'], ['vel', strength], ['rand', 'Random'], ['fixed', 'Value']] },
@@ -663,7 +711,9 @@ export function attachMenu(ctx) {
     item('Sound', () => { insp.setLfo(pk, Object.assign({}, kc, { on: true, src: 'sound', band: (kc && kc.band) || 'bass', pol: roomUp() ? 'up' : 'down' })); openKnobEd(ctx, pk); }, 'moves it');
     item('Pointer', () => { const r = newRoute(ctx, x.to, x.k, 'pointer'); r.axis = x.k === '_y' ? 'y' : 'x'; r.centre = 'mid'; r.amt = 0.5; r.smooth = 0.08; show(); }, 'moves it');
     item('MIDI knob', () => { const r = newRoute(ctx, x.to, x.k, 'cc'); r.amt = 1; r.centre = 'up'; show(); if (ctx.midi.access) learnCC(ctx, r); }, 'moves it');
+    if (ctx.ableton.on) item('Ableton track', () => { const r = newRoute(ctx, x.to, x.k, 'track'); r.track = firstTrack(ctx, 'audio'); r.amt = roomUp() ? 0.4 : -0.4; r.smooth = 0.05; show(); }, 'moves it');
     if (isLayer) {
+      if (ctx.ableton.on) item('Notes of a track', () => { const e = newSetter(ctx, layerId, x.to, x.k, 'note'); e.from = 'track'; e.track = firstTrack(ctx, 'midi'); e.lo = 24; e.hi = 96; show(); }, 'sets it');
       item('A note', () => { newSetter(ctx, layerId, x.to, x.k, 'note'); show(); }, 'sets it');
     }
     item('A sound hit', () => { insp.setLfo(pk, Object.assign({ on: false }, kc, { kev: 'kick', kamt: kc && kc.kamt != null ? kc.kamt : (roomUp() ? 0.25 : -0.25) })); openKnobEd(ctx, pk); }, 'kicks it');

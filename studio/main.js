@@ -6,10 +6,11 @@ import { createEngine, defaultsOf } from './core/engine.js';
 import { newComp, newLayer, newFx, findLayer, findFx, store, exportJSON, importJSON, BLENDS } from './core/comp.js';
 import { LAYERS } from './layers/index.js';
 import { EFFECTS, FX_GROUPS } from './effects/index.js';
-import { createMod, KNOB_EVENTS, KNOB_LOOP, evId } from './core/mod.js';
+import { createMod, KNOB_EVENTS, KNOB_LOOP, evId, onTrack } from './core/mod.js';
 import { createMidi } from './core/midi.js';
 import { createSound } from './core/sound.js';
 import { parseMidi, createFilePlayer } from './core/midifile.js';
+import { createAbleton } from './core/ableton.js';
 import { createTimeline } from './timeline.js';
 import { renderVideo, canRender, fmtT } from './core/render.js';
 import { valueAt, keysOf, keyedOf, loopOf } from './core/keys.js';
@@ -18,7 +19,7 @@ import { playRows, playChange, tickSteps, redrawSteps } from './steps.js';
 import { ensurePlay, playOf, placePat } from './core/play.js';
 import { createLive } from './core/live.js';
 import { openPicture, pictureSize, sendPicture } from './picture.js';
-import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline, learnNote } from './signals.js';
+import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline, learnNote, firstTrack, tracksUsed } from './signals.js';
 
 const C = window.Confluence;
 const $ = (id) => document.getElementById(id);
@@ -86,10 +87,11 @@ const emit = (ev) => { if (mod) mod.emit(ev); };
 const midi = createMidi(emit);
 const sound = createSound();
 const filePlayer = createFilePlayer(emit);
+const ableton = createAbleton(emit);                                // its tracks by name, through the add-on in studio/ableton
 mod = createMod({ engine, clock, midi, sound });
 const live = createLive({ clock, engine, comp: () => comp });       // scenes (timeline.js shows them, live-ui.js)
-mod.live = live;
-mod.listeners.add((ev) => { if (ev.type === 'note' && ev.on && !rendering && tl) tl.launchNote(ev); });
+mod.live = live; mod.ableton = ableton;
+mod.listeners.add((ev) => { if (ev.type === 'note' && ev.on && !onTrack(ev) && !rendering && tl) tl.launchNote(ev); });
 mod.spec = (id, k) => specOf(ctx, id, k);
 mod.actions = (id) => { const i = engine.layerInst(id); return (i && i.actions) || []; };
 midi.onstart = () => clock.seekBeats(0);
@@ -109,11 +111,18 @@ midi.onclock = () => {
   say('Ableton\'s clock is coming in: the studio follows its tempo and play now.');
 };
 
+ableton.onseek = (b) => { if (clock.sync === ableton.sync) clock.seekBeats(b); };
+ableton.onlead = () => {
+  if (comp.io.follow === 'live' || (comp.io.follow === 'midi' && midi.sync.running)) return;
+  comp.io.follow = 'live'; save(); if (LP) LP.set('io_follow', 'live', true);
+  say('The studio follows Ableton\'s tempo and play now (Signals › Clock).');
+};
+
 function say(text) { busyEl.textContent = text; busyEl.classList.add('show'); clearTimeout(say.t); say.t = setTimeout(() => busyEl.classList.remove('show'), 2600); }
 
 /* everything signals.js needs from here */
 const ctx = {
-  get comp() { return comp; }, engine, clock, midi, sound, filePlayer, parseMidi, save, say, emit,
+  get comp() { return comp; }, engine, clock, midi, sound, filePlayer, ableton, parseMidi, save, say, emit,
   get inspFor() { return inspFor; },
   get insp() { return insp; }, get LP() { return LP; },
   rebuild: () => buildInspector(),
@@ -387,6 +396,8 @@ const playHost = {
   playPat(fx, id) { if (live.on && !comp.master.fx.includes(fx)) live.setPlay(fx, { p: id }); else placePat(ensurePlay(fx), Math.floor(clock.beats / 4 + 1e-6) * 4, id); },
   patGone(fx, id) { (comp.scenes || []).forEach((s) => { for (const l in s.cells) { const q = (s.cells[l].play || {})[fx.id]; if (q && q.p === id) q.p = fx.play.pats[0].id; } }); },
   learnNote: (fn) => learnNote(ctx, fn),
+  pitches: (name) => ableton.pitches(name),
+  tracks: () => ableton.tracks.map((t) => t.name), firstTrack: (want) => firstTrack(ctx, want),
 };
 const playSet = (k, v) => playChange(k, v, (id) => (findFx(comp, id) || {}).fx, playHost);
 /* the values those rows show */
@@ -771,6 +782,7 @@ function stepOnce() {
   if (clock.jumped && !clock.sync) { mod.reset(); mod.reseed(clock.t); }
   sound.update(clock, emit);
   if (comp.io.midOn && comp.io.mid) filePlayer.step(comp.io.mid, clock, { loop: comp.io.midLoop });
+  ableton.step(clock, rendering);
   live.frame();
   mod.frame(comp);
   mod.apply(comp);
@@ -813,9 +825,11 @@ function stageRect() {
 }
 
 let fpsN = 0, fpsT = performance.now(), fpsText = '';
+let usedT = 0;
 function frame(now) {
   if (rendering) { requestAnimationFrame(frame); return; }      // a render steps the clock itself
-  clock.sync = comp.io.follow === 'midi' && midi.access ? midi.sync : null;
+  clock.sync = comp.io.follow === 'midi' && midi.access ? midi.sync : comp.io.follow === 'live' && ableton.on ? ableton.sync : null;
+  if (now - usedT > 300) { usedT = now; ableton.follow(...tracksUsed(comp)); }
   clock.follow = comp.io.snd === 'file' && sound.buffer ? sound.position : null;
   clock.tick(now);
   if (!clock.sync && comp.tempo && clock.tempo !== comp.tempo) clock.tempo = comp.tempo;
@@ -1081,4 +1095,4 @@ function drawOutline(R) {
   g.restore();
 }
 
-window.__studio = { undo, redo, history: () => HIST.map((h, i) => ({ label: h.label, current: i === hpos })), split: splitLayer, stageRect, stepOnce, setInteract, live, setLive, openPicture, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };
+window.__studio = { undo, redo, history: () => HIST.map((h, i) => ({ label: h.label, current: i === hpos })), split: splitLayer, stageRect, stepOnce, setInteract, live, setLive, openPicture, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, ableton, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };

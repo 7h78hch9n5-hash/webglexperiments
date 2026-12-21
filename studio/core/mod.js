@@ -10,7 +10,7 @@
                 react (a reaction's id: its envelope),                                (react)
                 amt (−1..1, a share of the control's range), centre ('up' | 'mid'), smooth (s) }
    A reaction { id, on, layer, when: 'note' | 'hit' | 'beat' | 'bar' | 'cc',
-                from ('any' | 'live' | 'file'), ch (0 = any), lo, hi (notes),          (note)
+                from ('any' | 'live' | 'file' | 'track' + track, a name), ch (0 = any), lo, hi (notes),          (note)
                 band ('kick' | 'snare' | 'hat' | 'loud'),                             (hit)
                 every (beats or bars), cc, ch,                                        (beat, bar, cc: crossing the middle)
                 chance (0..1),
@@ -30,7 +30,9 @@ import { applyLooks, ghostId } from './looks.js';
 import { createPlayer } from './play.js';
 
 export const KNOB_EVENTS = [['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat'], ['loud', 'Loud moment'], ['note', 'A note']];
-export const evId = (ev) => ev.type === 'hit' ? ev.band : ev.type === 'beat' || ev.type === 'bar' ? ev.type : ev.type === 'note' && ev.on ? 'note' : null;
+export const evId = (ev) => ev.type === 'hit' ? ev.band : ev.type === 'beat' || ev.type === 'bar' ? ev.type : ev.type === 'note' && ev.on && !onTrack(ev) ? 'note' : null;
+/* a note of an Ableton track (core/ableton.js): only what asks for that track hears it */
+export const onTrack = (ev) => String(ev.src).startsWith('track:');
 export const KNOB_LOOP = 1e6;
 function khash(x, y, s) {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
@@ -116,11 +118,11 @@ export function createMod({ engine, clock, midi, sound }) {
     if (!r.on) return false;
     if (r.when === 'note') {
       if (ev.type !== 'note') return false;
-      if (r.from && r.from !== 'any' && r.from !== ev.src) return false;
+      if (r.from === 'track' ? ev.src !== 'track:' + r.track : onTrack(ev) || (r.from && r.from !== 'any' && r.from !== ev.src)) return false;
       if (r.ch && r.ch !== ev.ch) return false;
       return ev.note >= Math.min(r.lo, r.hi) && ev.note <= Math.max(r.lo, r.hi);
     }
-    if (r.when === 'hit') return ev.type === 'hit' && ev.band === (r.band || 'kick');
+    if (r.when === 'hit') return ev.type === 'hit' && ev.band === (r.band === 'track' ? 'track:' + r.track : r.band || 'kick');
     if (r.when === 'beat' || r.when === 'bar') return ev.type === r.when && ev.n % Math.max(1, Math.round(r.every || 1)) === 0;
     if (r.when === 'cc') return ev.type === 'cc' && ev.cc === r.cc && (!r.ch || r.ch === ev.ch) && ev.cross;
     return false;
@@ -199,6 +201,7 @@ export function createMod({ engine, clock, midi, sound }) {
       return lfo(r.shape || 'sine', p + (r.phase || 0), (parseInt(String(r.id).slice(1), 10) || 1) * 7.3);
     }
     if (r.src === 'sound') return sound ? sound.levels[r.band || 'bass'] || 0 : 0;
+    if (r.src === 'track') return M.ableton ? M.ableton.level(r.track) : 0;
     if (r.src === 'cc') return midi ? midi.ccValue(r.ch || 0, r.cc || 1) : 0;
     if (r.src === 'react') return M.envOf(r.react);
     if (r.src === 'pointer') { const p = M.pointer || { x: 0.5, y: 0.5 }; return Math.max(0, Math.min(1, r.axis === 'y' ? 1 - p.y : r.axis === 'down' ? (p.down ? 1 : 0) : p.x)); }

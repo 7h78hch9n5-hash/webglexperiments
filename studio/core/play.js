@@ -7,7 +7,7 @@
                pats: [ { id: 'A', bars: 1 | 2 | 4, s: '3000…' } ]    a digit a sixteenth: 0 off, 1..3 how strong
                place: [ { b, p } ]    from beat b on pattern p goes round (p null: nothing plays, '*': all the time,
                                        '!': on its hits); the first starts at 0
-       hits:   src: ['kick' | 'snare' | 'hat' | 'loud' | 'note' | 'beat'], every (beats, for 'beat'), note, ch (null / 0: any),
+       hits:   src: ['kick' | 'snare' | 'hat' | 'loud' | 'note' | 'beat' | 'tnote' | 'thit' (an Ableton track's notes or level: track, its name)], every (beats, for 'beat'), note, ch (null / 0: any),
                stay (s), lv (1..3), vel (0..1: how much a soft hit plays softer) }
    Kept beside the effect's values and outside its looks: a look says what an effect is like, this says when it is heard.
 
@@ -18,7 +18,7 @@
 import { hash } from '../effects/when.js';
 
 export const LEVELS = [0, 0.4, 0.7, 1];
-export const SRCS = [['kick', 'Bass'], ['snare', 'Snare'], ['hat', 'Hi-hat'], ['loud', 'Loud'], ['note', 'Note'], ['beat', 'Beat']];
+export const SRCS = [['kick', 'Bass'], ['snare', 'Snare'], ['hat', 'Hi-hat'], ['loud', 'Loud'], ['note', 'Note'], ['beat', 'Beat'], ['tnote', 'Track note'], ['thit', 'Track hit']];
 const EPS = 1e-4, clone = (o) => JSON.parse(JSON.stringify(o));
 const DEF = { m: 'always', in: 0, out: 0, chance: 1, burst: 1, slen: 1, src: ['kick'], every: 4, note: null, ch: 0, stay: 0.2, lv: 3, vel: 0 };
 const FOUR = '3000300030003000';
@@ -92,10 +92,11 @@ export function createPlayer(clock) {
   P.reset = () => { H.clear(); };
   /* an event of the bus: every effect that listens to it takes note */
   P.hit = (ev, fxs, over) => {
-    const src = ev.type === 'hit' ? ev.band : ev.type === 'note' && ev.on ? 'note' : null; if (!src) return;
+    const src = ev.type === 'hit' ? (ev.band.startsWith('track:') ? 'thit' : ev.band) : ev.type === 'note' && ev.on ? (String(ev.src).startsWith('track:') ? 'tnote' : 'note') : null; if (!src) return;
     for (const fx of fxs) {
       const o = over && over(fx), p = fx.play || (o && DEF); if (!p || (o ? o.m : modeAt(p, clock.beats)) !== 'hits' || !p.src.includes(src)) continue;
-      if (src === 'note' && ((p.note != null && p.note !== ev.note) || (p.ch && p.ch !== ev.ch))) continue;
+      if ((src === 'thit' && ev.band !== 'track:' + p.track) || (src === 'tnote' && ev.src !== 'track:' + p.track)) continue;
+      if ((src === 'note' || src === 'tnote') && ((p.note != null && p.note !== ev.note) || (p.ch && p.ch !== ev.ch))) continue;
       const n = Math.round(clock.t * 30) + 1 + (clock.dt > 0 ? 0 : ++count * 7919);
       if (p.chance < 1 && hash(n, 5) >= p.chance) continue;
       const l = H.get(fx.id) || []; if (!H.has(fx.id)) H.set(fx.id, l);

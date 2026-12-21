@@ -19,7 +19,9 @@ export function playRows(fx, H) {
     { type: 'custom', when: on('steps'), build(d) { grid(d, fx, H); } },
     { type: 'custom', when: on('hits'), build(d) { sources(d, fx, H); } },
     { k: P + 'every', type: 'chips', label: 'Beat every', value: String(p.every), options: EVERY, lfo: false, when: () => on('hits')() && pl().src.includes('beat') },
-    { type: 'custom', when: () => on('hits')() && pl().src.includes('note'), build(d) { noteRow(d, fx, H); } },
+    { type: 'custom', when: () => on('hits')() && pl().src.some((x) => x === 'tnote' || x === 'thit'), build(d) { trackPick(d, fx, H); } },
+    { type: 'custom', when: () => on('hits')() && pl().src.includes('tnote'), build(d) { trackNote(d, fx, H); } },
+    { type: 'custom', when: () => on('hits')() && pl().src.includes('note') && !pl().src.includes('tnote'), build(d) { noteRow(d, fx, H); } },
     { k: P + 'lv', type: 'chips', seg: true, label: 'Strength', value: String(p.lv), options: [['1', 'Low'], ['2', 'Middle'], ['3', 'Full']], lfo: false, when: on('hits') },
     num('vel', 'Soft hits play softer', 0, 1, 0.01, (v) => (v ? pct(v) : 'off'), 'How much the strength of the hit, or how hard the note was played, counts.', on('hits')),
     num('slen', 'A step lasts', 0.25, 16, 0.25, (v) => (v === 1 ? '1 step' : v + ' steps'), '', on('steps')),
@@ -102,10 +104,25 @@ function sources(d, fx, H) {
   d.className = 'st-srcs';
   const p = ensurePlay(fx), lab = document.createElement('span'); lab.textContent = 'Plays on'; d.appendChild(lab);
   SRCS.forEach(([id, name]) => {
-    const b = button(d, name, () => { const i = p.src.indexOf(id); if (i >= 0) p.src.splice(i, 1); else p.src.push(id); b.setAttribute('aria-pressed', String(i < 0)); H.changed(fx); },
-      { note: 'A note from Ableton, a keyboard or the .mid file', beat: 'The beat itself, no sound needed', loud: 'A loud moment of the sound' }[id] || 'A hit of the sound (Signals, Sound)', 'st-sb');
+    const b = button(d, name, () => { const i = p.src.indexOf(id); if (i >= 0) p.src.splice(i, 1); else { p.src.push(id); if ((id === 'tnote' || id === 'thit') && !p.track) p.track = H.firstTrack(id === 'tnote' ? 'midi' : 'audio'); } b.setAttribute('aria-pressed', String(i < 0)); H.changed(fx); },
+      { note: 'A note from Ableton, a keyboard or the .mid file', beat: 'The beat itself, no sound needed', tnote: 'The notes an Ableton track plays', thit: 'Each time an Ableton track gets loud', loud: 'A loud moment of the sound' }[id] || 'A hit of the sound (Signals, Sound)', 'st-sb');
     b.setAttribute('aria-pressed', String(p.src.includes(id)));
   });
+}
+/* which Ableton track; drawn again when the set's tracks change */
+function trackPick(d, fx, H) {
+  const p = ensurePlay(fx), lab = document.createElement('span'), sel = document.createElement('select'); d.className = 'st-pick'; lab.textContent = 'Track'; sel.setAttribute('aria-label', 'Ableton track');
+  const l = H.tracks().filter((n, i, a) => a.indexOf(n) === i); if (p.track && !l.includes(p.track)) l.unshift(p.track); if (!p.track) l.unshift('');
+  l.forEach((n) => { const o = document.createElement('option'); o.value = n; o.textContent = n || (H.tracks().length ? 'Pick a track' : 'Connect Ableton first (Signals)'); sel.appendChild(o); });
+  sel.value = p.track || ''; sel.addEventListener('change', () => { if (sel.value) { p.track = sel.value; H.changed(fx); } }); d.append(lab, sel);
+}
+/* a note of the track (the kick of a drum rack), from the ones it plays: filled as it opens, they arrive a moment after the track is picked */
+function trackNote(d, fx, H) {
+  const p = ensurePlay(fx), lab = document.createElement('span'); d.className = 'st-pick'; lab.textContent = 'Note'; d.appendChild(lab);
+  const sel = document.createElement('select'); sel.className = 'st-note'; sel.setAttribute('aria-label', 'Which note of the track');
+  const list = () => { const l = H.pitches(p.track); if (p.note != null && !l.includes(p.note)) l.push(p.note); sel.textContent = ''; [['', 'Any note']].concat(l.map((n) => [n, noteName(n)])).forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }); sel.value = p.note == null ? '' : String(p.note); };
+  list(); sel.addEventListener('pointerdown', list); sel.addEventListener('focus', list);
+  sel.addEventListener('change', () => { p.note = sel.value === '' ? null : +sel.value; p.ch = 0; H.changed(fx); }); d.appendChild(sel);
 }
 function noteRow(d, fx, H) {
   d.className = 'st-srcs';

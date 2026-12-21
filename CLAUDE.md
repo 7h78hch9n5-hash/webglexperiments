@@ -775,9 +775,13 @@ The README explains the project for humans; this file is the working context.
   The inspector stays closed across rebuilds when the person closed it. ctx.step names the next history step. On a phone the timeline keeps 58 px free for the closed panel's foot.
   Tested in the sandbox: every way in, landing on the beat, single cells, what comes after, patterns per scene, layers added / copied / deleted, undo, a 20-beat recording that plays back identical to what was
   launched frame by frame (from its start; a jump in differs after a change of speed, as with looks), the picture window, 390 wide. Not on the Mac's GPU, not a real second screen, not Safari, not real MIDI.
-  Later (owner asked to keep this for later, 2026-12-21): pick audio and MIDI sources by Ableton track name. A browser can't see
-  Live's tracks by itself: it needs a Max for Live device or AbletonOSC plus a small local bridge (WebSocket) that hands over the
-  track list, each track's notes, controls and levels; audio per track through a virtual device such as BlackHole, picking channels.
+  Part 4, Ableton's tracks by name (core/ableton.js; studio/ableton/Confluence_Studio = a Control Surface script, plain Python, no Max or bridge program; `npm run ableton` zips it after a change, commit the zip).
+  The script only reads the set and serves a WebSocket on 127.0.0.1:17613 (server.py: only the studio's own origins get in); feed.py sends tracks, the song's place, the clips' notes and the meters of the tracks the
+  studio follows (tracksUsed in signals.js, sent every 300 ms). The studio plays those notes itself on its own beat: the Session clip while one runs, else the Arrangement (also in a render, while the page still has it).
+  Bus: note src / hit band 'track:<name>', heard only by what names that track (onTrack). Used in: reactions (from 'track' / band 'track' + e.track), routes (src 'track', the meter), effects on Hits
+  (src 'tnote' / 'thit' + play.track, play.note), the right-click menu. io.follow 'live' = Ableton's tempo and play through it. Meters are not in a render. Two tracks of one name: the first.
+  Tested with a made-up Live (fake song, real server and feed code): on the beat within a frame, loops, a stopped clip, a render, 390 wide. NOT tried in real Live: the Live API calls are written from its
+  documentation. Chrome asks once to allow a connection to this computer; Safari is likely to refuse ws:// from an https page. The sound itself by track still needs BlackHole.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
