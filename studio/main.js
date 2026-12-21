@@ -104,7 +104,9 @@ midi.onstart = () => clock.seekBeats(0);
 // hits() = how many hits of each band so far: Threshold's "on a kick / snare / hi-hat" choices (scan lines, laser flashes,
 // portals, strobe waves, size changes) count them, as on the gallery's Sound tab
 const HITS = { kick: 0, snare: 0, hat: 0, loud: 0 };
-C.sound = { on: () => sound.mode === 'input' || (sound.mode === 'file' && !!sound.buffer), level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0, hits: () => ({ ...HITS }) };
+C.sound = { on: () => sound.mode === 'input' || (sound.mode === 'file' && !!sound.buffer), level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0, hits: () => ({ ...HITS }),
+  // for layers that hear the sound themselves: the opened file, the live input's ears (an analyser), a file's hits all at once
+  buffer: () => (sound.mode === 'file' ? sound.buffer : null), ears: () => (sound.mode === 'input' ? sound.ears : null), all: (band) => sound.allHits(band) };
 mod.listeners.add((ev) => { if (ev.type === 'hit' && ev.band in HITS) HITS[ev.band]++; });
 mod.listeners.add((ev) => { const id = evId(ev); if (id && id !== 'beat' && id !== 'bar' && insp) insp.trigger(id, ev.type === 'hit' ? ev.strength : ev.type === 'note' ? ev.vel : 1); });
 midi.onseek = (b) => clock.seekBeats(b);
@@ -390,7 +392,7 @@ function fxTab(owner, fx) {
     if (r.when) o.when = () => r.when(Object.assign({ }, fxNow(owner, fx).values, { __play: playOf(fx).m }));
     return o;
   });
-  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)).concat(kind.presets ? [startRow(fx, kind)] : [], rows) }] };
+  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: (kind.presets ? [startRow(fx, kind)] : []).concat(playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)), rows) }] };
 }
 /* an effect with looks of its own (Time Blocks): a picker that sets its controls to one of them */
 function startRow(fx, kind) {

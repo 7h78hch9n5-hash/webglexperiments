@@ -114,6 +114,8 @@ export function createSound() {
       node = new AudioWorkletNode(c, 'studio-listen', { numberOfOutputs: 0 });
       node.port.onmessage = (e) => inQ.push(e.data);
       s.connect(node);
+      S.ears = c.createAnalyser(); S.ears.fftSize = 4096; S.ears.smoothingTimeConstant = 0; S.ears.minDecibels = -88; S.ears.maxDecibels = -14;
+      S.ears.bytes = new Uint8Array(S.ears.frequencyBinCount); s.connect(S.ears);
       S.deviceId = deviceId || '';
       const tr = stream.getAudioTracks()[0];
       await S.listDevices();
@@ -122,6 +124,7 @@ export function createSound() {
   };
   function stopInput() {
     if (node) { node.port.onmessage = null; node.disconnect(); node = null; }
+    S.ears = null;
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
     inQ = [];
   }
@@ -140,6 +143,20 @@ export function createSound() {
       }
     }
   }
+  /* every hit of a band in the whole file, [seconds, strength], by the same rule as above: for a layer that has to know what came
+     before a moment it is dropped into (Spectrogram's kicks) */
+  const lists = {};
+  S.allHits = (band) => {
+    const b = HIT.indexOf(band), H = S.mode === 'file' ? S.heard : null; if (!H || b < 0) return null;
+    const need = thr(b); if (lists[band] && lists[band].H === H && lists[band].need === need) return lists[band];
+    const out = []; let was = -1;
+    for (let i = 0; i < H.n; i++) {
+      const l = H.level[i * 4 + b], r = H.rise[i * 4 + b], rp = i ? H.rise[i * 4 - 4 + b] : 0, tt = i * SLICE;
+      if (r > need && rp <= need && l > 0.2 && tt - was > GAP[b]) { was = tt; out.push([tt, Math.min(1, l * 1.15)]); }
+    }
+    out.H = H; out.need = need;
+    return (lists[band] = out);
+  };
   const prevR = new Float32Array(4);
   S.update = (clock, emit) => {
     if (gain) gain.gain.value = S.mute ? 0 : S.vol;

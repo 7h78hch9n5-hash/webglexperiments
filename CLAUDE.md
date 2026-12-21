@@ -788,7 +788,15 @@ The README explains the project for humans; this file is the working context.
   watch() makes them redraw when a setting changes while stopped. gl.js takes {v3: Float32Array}. Left out: loading a picture or webcam (Slitfield, Ember Blocks), their own grain, Randomize, Aperture's old Grid FX.
   Aperture has no see-through ground. Slitfield and Aperture differ slightly between playing into a moment and jumping there.
   Tested in the sandbox (software GL): every preset draws, jumping twice is identical, panels, 390 wide, edits while stopped, morph and fade between looks, a 2 s MP4 each; the gallery's Word Field and the Type layer
-  still work. Not on the Mac's GPU, not Safari. Next batch: Eternal Recurrence, Corridor, Particle Field, Time Blocks, Spectrogram; then the WebGPU ones.
+  still work. Not on the Mac's GPU, not Safari.
+  Second batch (2026-12-21): layers/eternal.js (Eternal Recurrence) + effects/tiles.js, corridor.js, particles.js (Particle Field), video.js (Video or picture: a file of the owner's own), spectrogram.js, and Time Blocks as an
+  effect (effects/timeblocks.js: works on whatever it is put on). Each file's head says how it works and what was left out. Edit the studio's copies there.
+  New in the core: inst.prepare(f) (awaited before every frame of a render; video.js seeks its file there), f.rendering, host.useSound(file) (hand a layer's sound to Signals), a file dropped on the page becomes a Video or picture
+  layer; C.sound (main.js) .buffer() (the file, decoded), .ears() (an analyser on the live input), .all(band) (every hit in the file, [seconds, strength]; sound.allHits). An effect's "Start from" presets come first in its tab.
+  Spectrogram: hears the file by its own spectrum of the buffer (60 a second, kept), else the live input, else a made-up sound on the tempo. After a jump the last stretch (History) is stepped again: heavy at full dots.
+  Tested in the sandbox (software GL): every preset draws, jumping twice is identical, playing in is all but the same as jumping (Eternal Recurrence: single circles may lie elsewhere), see-through grounds, MP4s, panels, 390 wide,
+  a made-up beat file (Spectrogram), a made-up clip (Video). NOT tried: the Mac's GPU, Safari, real music, live input into Spectrogram, real footage, the video's own sound, Corridor and Time Blocks see-through.
+  Next: the WebGPU pages (Gradient, Dust, Tunnel, Voids II, Emitters), which need the Mac.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
