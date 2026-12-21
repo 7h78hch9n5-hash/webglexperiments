@@ -6,11 +6,11 @@ import { createEngine } from './core/engine.js';
 import { newComp, newLayer, newFx, findLayer, findFx, store, exportJSON, importJSON, BLENDS } from './core/comp.js';
 import { LAYERS } from './layers/index.js';
 import { EFFECTS } from './effects/index.js';
-import { createMod } from './core/mod.js';
+import { createMod, KNOB_EVENTS, KNOB_LOOP, evId } from './core/mod.js';
 import { createMidi } from './core/midi.js';
 import { createSound } from './core/sound.js';
 import { parseMidi, createFilePlayer } from './core/midifile.js';
-import { signalsTab, motionTabs, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline } from './signals.js';
+import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline } from './signals.js';
 
 const C = window.Confluence;
 const $ = (id) => document.getElementById(id);
@@ -77,6 +77,9 @@ mod = createMod({ engine, clock, midi, sound });
 mod.spec = (id, k) => specOf(ctx, id, k);
 mod.actions = (id) => { const i = engine.layerInst(id); return (i && i.actions) || []; };
 midi.onstart = () => clock.seekBeats(0);
+// the kit's LFO editor can follow the sound (Follows: Sound) and show kicks on the knobs
+C.sound = { level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0 };
+mod.listeners.add((ev) => { const id = evId(ev); if (id && id !== 'beat' && id !== 'bar' && insp) insp.trigger(id, ev.type === 'hit' ? ev.strength : ev.type === 'note' ? ev.vel : 1); });
 midi.onseek = (b) => clock.seekBeats(b);
 // Ableton's clock arrives: follow it (the switch is in Signals › Clock › Tempo from)
 midi.onclock = () => {
@@ -91,6 +94,7 @@ function say(text) { busyEl.textContent = text; busyEl.classList.add('show'); cl
 /* everything signals.js needs from here */
 const ctx = {
   get comp() { return comp; }, engine, clock, midi, sound, filePlayer, parseMidi, save, say, emit,
+  get inspFor() { return inspFor; },
   get insp() { return insp; }, get LP() { return LP; },
   rebuild: () => buildInspector(), get fxName() { return fxName; }, LAYERS, EFFECTS, findLayer, findFx,
 };
@@ -348,18 +352,34 @@ function buildInspector() {
   inspFor = L ? L.id : 'comp';
   tabs = inlineTabs(ctx, L, tabs, values);
   const want = lastTab[inspFor];                       // read before the new panel opens its first tab (which reports itself)
+  // the kit's LFO editor on every number control (as in the gallery); its Tempo & LFOs group sits in a hidden tab
+  // only controls the picture can be moved on get the LFO button (not the modulation editors' own rows, nor tempo or size)
+  const canMove = (k) => { const m = /^(f\d+)\.(.+)$/.exec(k), to = m ? m[1] : L ? L.id : null; return !!(to && specOf(ctx, to, m ? m[2] : k)); };
+  tabs = tabs.map((t) => Object.assign({}, t, { groups: (t.groups || []).map((g) => g.rows ? Object.assign({}, g, { rows: g.rows.map((r) => r && r.k && r.lfo !== false && !canMove(r.k) ? Object.assign({}, r, { lfo: false }) : r) }) : g) }));
+  tabs = tabs.concat([{ id: 'st-lfos', name: 'LFOs', hidden: true, groups: [] }]);
   insp = C.createPanel({
-    title, storageKey: null, start: 'open', lfo: false, scenes: false, foot: false, presets: presets || false, keep, shortcuts,
-    tabs, onChange: (k, v) => onChange(k, v), onPreset: onPreset || undefined,
+    title, storageKey: null, start: 'open', lfo: true, lfoTab: 'st-lfos', areas: false, events: KNOB_EVENTS, scenes: false, foot: false,
+    presets: presets || false, keep, shortcuts, tabs, onPreset: onPreset || undefined,
+    onChange: (k, v) => { if (!knobTick) onChange(k, v); },     // an LFO moving the knob on screen is not a change
     onTab: (id) => { lastTab[inspFor] = id; },
   });
   insp.load(values);
+  const kn = comp.knobs[inspFor] || {};
+  for (const k in kn) insp.setLfo(k, kn[k]);
+  knobsSeen = JSON.stringify(insp.lfos());
   if (want) insp.showTab(want); else if (L) insp.showTab((tabs[1] || tabs[0]).id);   // a layer opens on its own controls
   insp.status(L ? (LAYERS[L.kind] ? LAYERS[L.kind].name : L.kind) : comp.w + ' × ' + comp.h);
   markModded(ctx);
   attachMenu(ctx);
   putView(view);
   requestAnimationFrame(() => { putView(view); markInline(ctx); });
+}
+/* the knob LFOs as the inspector has them now go into the composition (checked a few times a second) */
+let knobTick = false, knobsSeen = '', knobsT = 0;
+function keepKnobs(now) {
+  if (!insp || now - knobsT < 250) return; knobsT = now;
+  const l = insp.lfos(), j = JSON.stringify(l); if (j === knobsSeen) return;
+  knobsSeen = j; comp.knobs[inspFor] = JSON.parse(j); save(); markModded(ctx);
 }
 function fxSet(k, v) {
   const m = /^(f\d+)\.(.+)$/.exec(k); if (!m) return false;
@@ -412,7 +432,13 @@ function frame(now) {
   document.documentElement.style.setProperty('--ptop', Math.max(8, R.y - 40) + 'px');
   fpsN++;
   if (now - fpsT > 500) { fpsText = Math.round(fpsN * 1000 / (now - fpsT)) + ' fps · ' + engine.ms.toFixed(1) + ' ms'; fpsN = 0; fpsT = now; LP.status(fpsText); }
-  if (insp) insp.tick(clock.dt);
+  if (insp) {
+    // the kit draws the knobs' LFOs and kicks where the picture has them: the same wave position, the same tempo
+    if (insp.get('__tempo') !== clock.tempo) insp.set('__tempo', clock.tempo, true);
+    knobTick = true;
+    try { insp.tick(clock.dt, clock.beats * 60 / (clock.tempo || 120), KNOB_LOOP); } finally { knobTick = false; }
+    keepKnobs(now);
+  }
   tickSignals(ctx, now);
   requestAnimationFrame(frame);
 }

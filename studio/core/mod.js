@@ -18,7 +18,36 @@
                 sets: [{ to, k, by: 'pitch' | 'vel' | 'rand' | 'fixed', lo, hi }], glide (s), back (sets undo as it fades),
                 act (one of the layer's actions) }
    Events on the bus: { type: 'note', on, ch, note, vel, src } · { type: 'cc', ch, cc, value } · { type: 'hit', band, strength }
-                      { type: 'beat', n } · { type: 'bar', n } */
+                      { type: 'beat', n } · { type: 'bar', n }
+
+   Knob LFOs (comp.knobs = { inspector id (a layer's id, or 'comp'): { panel key: the kit's LFO settings } }) are edited with
+   the kit's own LFO editor, the one under each control in the gallery, and worked out here the same way the kit does
+   (bundle.js tick: lfoWave, Follows: Sound, Kick on an event), so the knob's moving mark and the picture agree. Panel keys
+   'fN.key' belong to that effect. Their wave is placed by T = beats × 60 / tempo, which the inspector's tick is given too. */
+export const KNOB_EVENTS = [['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat'], ['loud', 'Loud moment'], ['note', 'A note']];
+export const evId = (ev) => ev.type === 'hit' ? ev.band : ev.type === 'beat' || ev.type === 'bar' ? ev.type : ev.type === 'note' && ev.on ? 'note' : null;
+export const KNOB_LOOP = 1e6;
+function khash(x, y, s) {
+  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
+}
+function keyHash(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return h | 0; }
+function kitWave(c, ph, k) {
+  const f = ph - Math.floor(ph);
+  switch (c.shape) {
+    case 'tri': return 1 - 4 * Math.abs(f - 0.5);
+    case 'sawup': return 2 * f - 1;
+    case 'sawdown': return 1 - 2 * f;
+    case 'square': return f < 0.5 ? 1 : -1;
+    case 'sh': {
+      const h = keyHash(k), n = Math.floor(ph), cur = khash(n, h, 3) * 2 - 1;
+      if (!(c.glide > 0.001)) return cur;
+      const prev = khash(n - 1, h, 3) * 2 - 1, t = Math.min(f / c.glide, 1);
+      return prev + (cur - prev) * t * t * (3 - 2 * t);
+    }
+    default: return Math.sin(f * 6.2831853);
+  }
+}
 
 const TAU = Math.PI * 2;
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -48,6 +77,7 @@ export function createMod({ engine, clock, midi, sound }) {
   };
   const RT = new Map();        // reaction id → its state now
   const RS = new Map();        // route id → its smoothed value
+  const KS = new Map();        // knob LFO 'insp|key' → { n, age, pend, amp, se } (kicks, the sound envelope)
   let comp = null, lastBeat = null;
 
   const rtOf = (r) => {
@@ -56,7 +86,18 @@ export function createMod({ engine, clock, midi, sound }) {
     return s;
   };
   M.envOf = (id) => { const s = RT.get(id); return s ? s.env * s.lvl : 0; };
-  M.reset = () => { RT.clear(); RS.clear(); lastBeat = null; };
+  M.reset = () => { RT.clear(); RS.clear(); KS.clear(); lastBeat = null; };
+  const kst = (id) => { let s = KS.get(id); if (!s) { s = { n: 0, age: 1e9, pend: [], amp: 1, se: 0 }; KS.set(id, s); } return s; };
+  function kickKnobs(ev) {
+    const id = evId(ev); if (!id || !comp || !comp.knobs) return;
+    const sg = ev.type === 'hit' ? ev.strength : ev.type === 'note' ? ev.vel : 1;
+    for (const o in comp.knobs) for (const k in comp.knobs[o]) {
+      const c = comp.knobs[o][k]; if (!c || c.kev !== id) continue;
+      const st = kst(o + '|' + k);
+      if (++st.n % Math.max(1, Math.round(c.kevery || 1))) continue;
+      if (c.kdelay > 0) st.pend.push([clock.t + c.kdelay, sg]); else { st.age = 0; st.amp = sg; }
+    }
+  }
 
   /* ---- events */
   function matches(r, ev) {
@@ -105,6 +146,7 @@ export function createMod({ engine, clock, midi, sound }) {
     if (ev.type === 'cc') { const k = ev.ch * 128 + ev.cc, p = ccPrev.get(k) || 0; ev.cross = p < 0.5 && ev.value >= 0.5; ccPrev.set(k, ev.value); }
     if (ev.type !== 'beat' && ev.type !== 'bar') M.last = ev;
     if (comp) for (const r of comp.reacts || []) if (matches(r, ev) || (ev.type === 'note' && !ev.on && r.when === 'note')) fire(r, ev);
+    kickKnobs(ev);
     for (const f of M.listeners) try { f(ev); } catch (e) { console.error(e); }
   };
 
@@ -169,6 +211,39 @@ export function createMod({ engine, clock, midi, sound }) {
         const o = s.over[key], v = vals.get(o.to); if (!v || !(o.k in v) || typeof v[o.k] !== 'number') continue;
         v[o.k] = v[o.k] + (o.v - v[o.k]) * w;
       }
+    }
+    // knob LFOs (the kit's editor)
+    const kdt = clock.dt || 0, T = clock.beats * 60 / (clock.tempo || 120);
+    for (const o in c.knobs || {}) for (const pk in c.knobs[o]) {
+      const kc = c.knobs[o][pk]; if (!kc || !(kc.on || kc.kev)) continue;
+      const m = /^(f\d+)\.(.+)$/.exec(pk), to = m ? m[1] : o, k = m ? m[2] : pk;
+      const v = vals.get(to); if (!v || typeof v[k] !== 'number') continue;
+      const sp = M.spec(to, k); if (!sp || !(sp.max > sp.min)) continue;
+      const span = sp.max - sp.min, st = kst(o + '|' + pk);
+      let off = 0;
+      if (kc.on && kc.src === 'sound') {
+        const b = kc.band === 'level' || !kc.band ? (kc.band ? 'all' : 'bass') : kc.band;
+        const raw = Math.max(0, Math.min(1, sound ? sound.levels[b] || 0 : 0));
+        const tc = raw > st.se ? (kc.rise == null ? 0.03 : kc.rise) : (kc.fall == null ? 0.25 : kc.fall);
+        st.se += (raw - st.se) * (tc <= 0.001 ? 1 : 1 - Math.exp(-kdt / tc));
+        const w = kc.pol === 'down' ? -st.se : kc.pol === 'bi' ? st.se * 2 - 1 : st.se;
+        off = kc.depth * span * w;
+      } else if (kc.on) {
+        const rate = kc.sync ? ((clock.tempo || 120) / 60) / kc.div : kc.hz;
+        const cyc = rate > 0 ? Math.max(1, Math.round(rate * KNOB_LOOP)) : 0;
+        let w = kitWave(kc, cyc * T / KNOB_LOOP + (kc.phase || 0) / 360, pk);
+        if (kc.pol === 'up') w = (w + 1) * 0.5; else if (kc.pol === 'down') w = -(w + 1) * 0.5;
+        off = kc.depth * span * w;
+      }
+      if (kc.kev) {
+        st.age += kdt;
+        while (st.pend.length && st.pend[0][0] <= clock.t) { st.amp = st.pend.shift()[1]; st.age = 0; }
+        const x = Math.max(0, 1 - st.age / Math.max(0.02, kc.ktime || 0.4));
+        off += x * x * (st.amp == null ? 1 : st.amp) * (kc.kamt == null ? 0.25 : kc.kamt) * span;
+      }
+      let x = Math.max(sp.min, Math.min(sp.max, v[k] + off));
+      if (sp.step >= 1) x = Math.round(x);
+      v[k] = x;
     }
     for (const [id, g] of gate) { const v = vals.get(id); if (v) { v._op = (v._op ?? 1) * g; if (g <= 0.0005) v.__hide = true; } }
     // routes on top

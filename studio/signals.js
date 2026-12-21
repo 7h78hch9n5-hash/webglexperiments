@@ -23,6 +23,7 @@ const TRANSFORM_ROWS = [
 export function ioDefaults(comp) {
   comp.routes = comp.routes || [];
   comp.reacts = comp.reacts || [];
+  comp.knobs = comp.knobs || {};
   comp.io = Object.assign({ midiIn: 'all', follow: 'own', latency: 0, mid: null, midOn: true, midLoop: true,
     snd: 'off', sndName: '', vol: 1, device: '', sens: { kick: 0.5, snare: 0.5, hat: 0.5, loud: 0.5 } }, comp.io || {});
 }
@@ -614,6 +615,7 @@ export function attachMenu(ctx) {
   const insp = ctx.insp; if (!insp) return;
   const root = insp.element, sel = ctx.comp.sel;
   const target = (t) => {
+    if (t.closest && t.closest('.ctl-lfo-btn, .ctl-sbadge, .ctl-lfo-ed')) return null;   // the kit's own LFO button and editor
     const row = t.closest && t.closest('[data-k]'); if (!row || !root.contains(row)) return null;
     const k = row.dataset.k; if (k[0] === '@') return null;
     const m = /^(f\d+)\.(.+)$/.exec(k), to = m ? m[1] : sel, key = m ? m[2] : k;
@@ -622,6 +624,7 @@ export function attachMenu(ctx) {
   };
   const open = (x) => {
     closeMenu();
+    const insp = ctx.insp;
     const layerId = ctx.findLayer(ctx.comp, x.to) ? x.to : (ctx.findFx(ctx.comp, x.to) || {}).owner && ctx.findFx(ctx.comp, x.to).owner.id;
     const isLayer = !!ctx.findLayer(ctx.comp, layerId || '');
     menu = document.createElement('div'); menu.className = 'ctl-cmenu st-menu'; menu.setAttribute('role', 'menu');
@@ -636,17 +639,22 @@ export function attachMenu(ctx) {
     const on = onKey(ctx, x.to, x.k);
     on.routes.forEach((r) => item(srcName(ctx, r), show, (r.amt > 0 ? '+' : '') + Math.round(r.amt * 100) + '%'));
     on.sets.forEach(({ e }) => item('Reaction · ' + reactTitle(ctx, e), show));
-    if (on.routes.length || on.sets.length) { const hr = document.createElement('div'); hr.className = 'st-menu-line'; menu.appendChild(hr); }
-    item('LFO', () => { newRoute(ctx, x.to, x.k, 'lfo'); show(); }, 'moves it');
-    item('Sound', () => { newRoute(ctx, x.to, x.k, 'sound'); show(); }, 'moves it');
+    // LFO, Sound and a sound hit open the kit's LFO editor under the control (the gallery's)
+    const pk = x.row.dataset.k, kc = (insp.lfos() || {})[pk];
+    if (kc && (kc.on || kc.kev)) item(kc.on ? (kc.src === 'sound' ? 'Follows the sound' : 'LFO') + (kc.kev ? ' + kick' : '') : 'Kick', () => openKnobEd(ctx, pk), Math.round((kc.on ? kc.depth : Math.abs(kc.kamt == null ? .25 : kc.kamt)) * 100) + '%');
+    if (on.routes.length || on.sets.length || (kc && (kc.on || kc.kev))) { const hr = document.createElement('div'); hr.className = 'st-menu-line'; menu.appendChild(hr); }
+    const roomUp = () => { const sp = specOf(ctx, x.to, x.k), v = insp.get(pk); return !sp || (v - sp.min) / ((sp.max - sp.min) || 1) < 0.5; };
+    item('LFO', () => { insp.setLfo(pk, Object.assign({}, kc, { on: true, src: 'wave' })); openKnobEd(ctx, pk); }, 'moves it');
+    item('Sound', () => { insp.setLfo(pk, Object.assign({}, kc, { on: true, src: 'sound', band: (kc && kc.band) || 'bass', pol: roomUp() ? 'up' : 'down' })); openKnobEd(ctx, pk); }, 'moves it');
     item('Pointer', () => { const r = newRoute(ctx, x.to, x.k, 'pointer'); r.axis = x.k === '_y' ? 'y' : 'x'; r.centre = 'mid'; r.amt = 0.5; r.smooth = 0.08; show(); }, 'moves it');
     item('MIDI knob', () => { const r = newRoute(ctx, x.to, x.k, 'cc'); r.amt = 1; r.centre = 'up'; show(); if (ctx.midi.access) learnCC(ctx, r); }, 'moves it');
     if (isLayer) {
       item('A note', () => { newSetter(ctx, layerId, x.to, x.k, 'note'); show(); }, 'sets it');
-      item('A sound hit', () => { newSetter(ctx, layerId, x.to, x.k, 'hit'); show(); }, 'kicks it');
     }
-    if (on.routes.length || on.sets.length) item('Remove all', () => {
+    item('A sound hit', () => { insp.setLfo(pk, Object.assign({ on: false }, kc, { kev: 'kick', kamt: kc && kc.kamt != null ? kc.kamt : (roomUp() ? 0.25 : -0.25) })); openKnobEd(ctx, pk); }, 'kicks it');
+    if (on.routes.length || on.sets.length || (kc && (kc.on || kc.kev))) item('Remove all', () => {
       const comp = ctx.comp;
+      if (kc) { insp.clearLfo(pk); if (comp.knobs[ctx.inspFor]) delete comp.knobs[ctx.inspFor][pk]; }
       comp.routes = comp.routes.filter((r) => !on.routes.includes(r));
       on.sets.forEach(({ e, st }) => { e.sets.splice(e.sets.indexOf(st), 1); if (!e.sets.some((y) => y && y.k) && e.show === 'none' && !e.act) comp.reacts.splice(comp.reacts.indexOf(e), 1); });
       ctx.open = null; ctx.save(); ctx.rebuild();
@@ -677,6 +685,15 @@ export function attachMenu(ctx) {
   const end = (ev) => { if (lp && ev.pointerId === lp.id) { clearTimeout(lp.t); lp = null; } };
   root.addEventListener('pointermove', (ev) => { if (lp && ev.pointerId === lp.id && Math.hypot(ev.clientX - lp.x, ev.clientY - lp.y) > 8) end(ev); }, true);
   root.addEventListener('pointerup', end, true); root.addEventListener('pointercancel', end, true);
+}
+/* the kit's LFO editor under a control: open it (the control's own LFO button does the same) */
+export function openKnobEd(ctx, pk) {
+  const root = ctx.insp && ctx.insp.element; if (!root) return;
+  const row = root.querySelector('[data-k="' + CSS.escape(pk) + '"]'); if (!row) return;
+  const grid = row.parentNode, ed = grid && [...grid.children].find((n) => n.classList.contains('ctl-lfo-ed') && n.previousElementSibling === row);
+  if (ed && !ed.hidden) return;
+  const b = [...row.querySelectorAll('.ctl-sbadge, .ctl-lfo-btn')].find((n) => n.offsetParent !== null) || row.querySelector('.ctl-sbadge, .ctl-lfo-btn');
+  if (b) b.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 }
 document.addEventListener('pointerdown', (ev) => { if (menu && !menu.contains(ev.target) && !(menu.parentNode && menu.parentNode.contains(ev.target))) closeMenu(); }, true);
 

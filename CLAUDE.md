@@ -522,6 +522,13 @@ The README explains the project for humans; this file is the working context.
   puts that control's route and reaction-set editors right under its row (routeRows(…, inline) / setterRows; head .st-inl-head, foot
   with Done), and the Modulation / Reactions tabs show those as "Open under its control" (no key twice in one panel). Rebuilds keep the
   tab (lastTab read before createPanel, which reports its first tab), the open groups and the scroll (grabView / putView).
+  Knob LFOs (2026-12-21, owner: the gallery's LFO editor was better): the inspector is made with lfo: true (areas: false, its Tempo &
+  LFOs group in a hidden tab 'st-lfos', events KNOB_EVENTS kick/snare/hat/loud/note), so every movable number control has the kit's
+  LFO button and editor (wave, Follows: Sound, kick on an event). Saved in comp.knobs[inspector id][panel key] (polled from
+  insp.lfos(), keepKnobs); loaded with insp.setLfo. mod.apply works them out like the kit (kitWave = lfoWave, same hashes; phase from
+  T = beats×60/tempo, and insp.tick gets (dt, T, KNOB_LOOP) so the knob's mark and the picture agree); onChange ignores the kit's
+  tick (knobTick). C.sound = studio sound levels; bus events → insp.trigger for the kick marks. Right-click LFO / Sound / A sound hit
+  open this editor (openKnobEd); old LFO/sound routes still play. Modulation tab doesn't list knob LFOs yet.
   Picture (2026-12-21): Select / Interact pill over the picture (key I). Select: a click picks the topmost layer under it
   (engine.pick: inst.hit(x, y) in layer px at 1080 for Text and Shape, else the alpha the layer drew last frame, read back; nothing =
   Composition) and a drag moves it. Interact: the pointer goes to layers with inst.pointer({type, x, y, buttons}) (none have one yet)
