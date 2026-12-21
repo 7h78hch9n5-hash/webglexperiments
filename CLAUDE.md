@@ -796,7 +796,15 @@ The README explains the project for humans; this file is the working context.
   Spectrogram: hears the file by its own spectrum of the buffer (60 a second, kept), else the live input, else a made-up sound on the tempo. After a jump the last stretch (History) is stepped again: heavy at full dots.
   Tested in the sandbox (software GL): every preset draws, jumping twice is identical, playing in is all but the same as jumping (Eternal Recurrence: single circles may lie elsewhere), see-through grounds, MP4s, panels, 390 wide,
   a made-up beat file (Spectrogram), a made-up clip (Video). NOT tried: the Mac's GPU, Safari, real music, live input into Spectrogram, real footage, the video's own sound, Corridor and Time Blocks see-through.
-  Next: the WebGPU pages (Gradient, Dust, Tunnel, Voids II, Emitters), which need the Mac.
+  The WebGPU pages (2026-12-21): Gradient, Dust, Tunnel, Voids II and Emitters are not copies: core/page.js runs the gallery page's own code inside the studio (startPage: read from experiments/<slug>, inline
+  script or src/*.js, joined, a few words patched, run with a window, document, clock, timers, Math.random and createPanel of its own; one shared GPU device, shaders and pipelines kept by what they were made
+  from, buffers and textures destroyed with the run) and copies its canvas into the layer (texImage2D right after its frame, ~1 ms). So edit the gallery page and both change; a patch whose words are gone throws.
+  layers/gradient.js, dust.js, tunnel.js, voids.js, emitters.js only say what to patch, pin and leave out (pageLayer cfg). A new WebGPU page = such a file (+ layers/index.js).
+  A jump starts the page again (seed = Ground › Variation and a mark every SPAN 4 s) and plays warm seconds up to the moment: in slices while the old picture stays, or awaited in prepare() for a render. Values go in
+  by difference (sync: only what changed in the studio), the page's own panel.set comes back through host.set; host.refresh() re-checks which rows show. Presets' own LFOs are not brought (Silk's).
+  Traps: Chrome never answers getCompilationInfo asked twice of one shader module (cached in deviceFor); timers sleep in a hidden tab (wait() goes by messages there); the browser keeps old modules up to 10 minutes.
+  Checked on the Mac (Chrome engine, Metal, 1920 x 1080): all presets draw, a moment rendered twice is identical; ms a frame: Gradient 4, Dust 12, Tunnel 4, Voids II 5, Emitters 9 (512k). Emitters' Dust / Smoke looks
+  (simulated air, born in puffs) cost 30 to 75 ms a frame, in the gallery page's own code too. Not Safari, not a phone (needs WebGPU). `npm run save` and the gallery are untouched.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
