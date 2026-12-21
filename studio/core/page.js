@@ -251,10 +251,10 @@ export function pageLayer(cfg) {
     } finally { run.dispose(); }
   }
 
-  function tabsFor(L) {
+  function tabsFor(L, host) {
     // a row, group or button of the page that is running now (the panel outlives a run)
     const at = (path) => { let x = (L.run && L.run.panel) || def; x = x.tabs[path[0]]; if (path.length > 1) x = x && x.groups[path[1]]; if (path.length > 2) x = x && x.rows[path[2]]; return x; };
-    const when = (path, k) => () => { const r = at(path); L.sync(); if (r && r.when) try { if (!r.when((L.run || {}).values || {})) return false; } catch (e) {} return !(cfg.hide && k && L.run && cfg.hide(L.run, k)); };
+    const when = (path, k) => () => { const r = at(path); L.sync(); if (r && r.when) try { if (!r.when(L.run ? L.run.values : host.values)) return false; } catch (e) {} return !(cfg.hide && k && L.run && cfg.hide(L.run, k)); };
     const mkRow = (r, path) => {
       if (!r || (r.k && (has(cfg.drop, r.k) || (cfg.pin && r.k in cfg.pin)))) return null;
       const o = Object.assign({}, r); delete o.onChange;
@@ -281,7 +281,7 @@ export function pageLayer(cfg) {
     for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
     let run = null, next = null, shown = false, idle = 0, real = performance.now(), key = '';
     const seedOf = (n) => (Math.imul(Math.round(+host.values.g_seed || 0) + 1, 7919) + n * 104729) | 0;
-    const L = { get run() { return run; }, sync() { if (run) run.sync(pinned(host.values)); },
+    const L = { get run() { return run; }, sync() { if (run && run.sync(pinned(host.values))) idle = 0; },
       act(fn) { for (const r of [run, next && next.run]) if (r) try { fn(r); } catch (e) { console.error(e); } idle = 0; } };
     const screen = (f) => [f.W / f.unit, f.H / f.unit, f.unit];
     /* a new run, on its way to time t */
@@ -307,7 +307,7 @@ export function pageLayer(cfg) {
     const again = () => key !== String(host.values.g_seed);
 
     return {
-      tabs: tabsFor(L).concat([{ id: 'g-layer', name: 'Ground', groups: [{ name: 'Ground', rows: [
+      tabs: tabsFor(L, host).concat([{ id: 'g-layer', name: 'Ground', groups: [{ name: 'Ground', rows: [
         { k: 'g_ground', type: 'chips', label: 'Ground', value: cfg.ground || 'own', options: [['own', 'Its own'], ['clear', 'See-through']], tip: 'See-through keeps only the light of the picture, so what lies under this layer shows through its dark parts.' },
         { k: 'g_seed', label: 'Variation', min: 0, max: 99, step: 1, value: 0, tip: 'Another roll of its chance: other places, sizes and moments.' }] }] }]),
       presets, keep: ['g_ground', 'g_seed'].concat(cfg.keep || []),
