@@ -316,8 +316,8 @@ function buildInspector() {
     const layerTab = { id: 'layer', name: 'Layer', groups: [
       { name: 'Name', flat: true, rows: [{ k: '_name', type: 'text', title: true, value: L.name, placeholder: 'Layer name', maxLength: 60 }] },
       { name: 'Place', open: true, rows: [
-        { k: '_x', label: 'Across', min: -50, max: 150, step: 0.1, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'Where the layer\'s middle is, from the left edge (0%) to the right (100%).' },
-        { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'From the top (0%) to the bottom (100%).' },
+        { k: '_x', label: 'Across', min: -50, max: 150, step: 0.1, neutral: false, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'Where the layer\'s middle is, from the left edge (0%) to the right (100%).' },
+        { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, neutral: false, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'From the top (0%) to the bottom (100%).' },
         { k: '_scale', label: 'Size', min: 0.05, max: 6, step: 0.01, value: 1, format: (v) => Math.round(v * 100) + '%' },
         { k: '_rot', label: 'Turn', min: -360, max: 360, step: 0.5, value: 0, format: (v) => v.toFixed(1) + '°' },
       ] },

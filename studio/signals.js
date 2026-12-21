@@ -13,8 +13,8 @@ const chName = (v) => (v ? 'Ch ' + Math.round(v) : 'Any');
 
 /* the place, size, turn and opacity every layer has: the same as the Layer tab's */
 const TRANSFORM_ROWS = [
-  { k: '_x', label: 'Across', min: -50, max: 150, step: 0.1, format: (v) => v.toFixed(1) + '%' },
-  { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, format: (v) => v.toFixed(1) + '%' },
+  { k: '_x', label: 'Across', min: -50, max: 150, step: 0.1, neutral: false, format: (v) => v.toFixed(1) + '%' },
+  { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, neutral: false, format: (v) => v.toFixed(1) + '%' },
   { k: '_scale', label: 'Size', min: 0.05, max: 6, step: 0.01, format: (v) => Math.round(v * 100) + '%' },
   { k: '_rot', label: 'Turn', min: -360, max: 360, step: 0.5, format: (v) => v.toFixed(1) + '°' },
   { k: '_op', label: 'Opacity', min: 0, max: 1, step: 0.001, format: (v) => Math.round(v * 100) + '%' },
