@@ -1449,3 +1449,45 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - Not run after the merge: `npm run preset-check -- emitters` (needs the Mac's GPU). Known open: a faint arc on the Cloud in Emitters.
 - Left out: `claude/project-thread-a47n1o` / PR 3 (the same change is in xxfn6z), `spectrogram-chain` (already in main another way),
   Cross Nebula (`claude/focused-davinci-owowrt`), `charge`, `word-sound` (from before Word Field's engine moved into the kit): not judged finished.
+
+## Corridor pass and the Smear / Rays fix (2026-12-21, branch `claude/project-thread-0jvqxs`)
+
+- Smear and Rays (glitch.template.js smPass / ryPass) kept ONE old frame on most pages: their first pass left the sampler uB pointing
+  at the texture it was drawing into (still bound from the frame before), so the browser dropped the draw ("Feedback loop formed
+  between Framebuffer and active Texture") and the second pass spread a stale picture. Light Leaks hid it because other two-texture
+  layers rebound that unit. Now the first pass binds the picture to uB as well. Any new two-pass layer: never leave a sampler on the
+  texture being written, even if the shader does not read it. Checked on Corridor, Light Leaks, Plasma Drift, Ribbon Light (no GL errors).
+- `experiments/corridor/` working copy (the owner's list; v1 untouched, no v2 saved yet):
+  - The neon run is gone (keys neon… unused).
+  - Motion: Travel Forward / Reverse (`dir`; REV(), nearZ() / farZ(): in reverse the hallway is built just behind the viewer, flows
+    past and is kept out to z +290, the camera looks down +z; pulse and sweep z are mirrored; bar pad and reaction Turn round),
+    Constant roll (`rollSpeed` deg/s, summed in S.spin). Width goes to 140, Blocks across to 16.
+  - Ambient block movement: each block rests, glides to a new place with a soft start and stop (ease5), at its own pace (MOTION
+    movedBy(wp, seed, axis); moved() = the attribute's). It was one sine per block.
+  - Lens: Depth of field (`dof`, `dofFocus`, `dofBokeh`: Threshold's 64-tap gather, dofMat into rtDof) and Haze (`haze`, `hazeDepth`,
+    `hazePatch`, `hazeCol`: air that lights up with distance, in the same pass). Both need the scene's depth texture (needDepth(), as
+    Glow by depth), which costs multisampling. Depth comes from the solid faces only, so network lines in the open air take the
+    depth of the wall behind them.
+  - Dice: the walls draw from their own seeded streams (mulberry, `rand` swapped in fillWall / growLinks; SEED; dots have dice of
+    their own from the block's seed). Each chunk keeps a checkpoint (ck: rng, rng0, lanes, span). A changed setting no longer deals a
+    new hallway: NEEDS[k] = 'net' (regrowNet: the network only), 'soft' (regrow: same lanes and dice: grid size, corners, dots, block
+    lengths, steps, the path), 'shape' (lanes stretched: width, height, balance, corner, movement range), 'cut' (lanes cut afresh
+    with the same throw: blocks across…), 'full' (direction). Only Rebuild (R), Randomise and a new seed deal a new hallway.
+    Checked by screenshots while paused: change and change back gives the same picture.
+  - Network (was Links): a chosen corner joins its `netK` nearest corners between a third of `netReach` and `netReach` away
+    (`netLoose` = any within reach), on the walls `linkPair` allows (Sides / Floor & ceiling / Opposite / Any / Along a wall); no
+    link twice (LINKS.seen). Lines `netStyle` straight / right angles / hanging (`netSag`), aT 0..1 along the link; `netWay` flash /
+    draws across / pulse; each flash group on its own clock unless On beat; nodes (`netNodes` px, nodeMat); `netCol`. Each end rides
+    its own block (aSeed2 / aAxis2). linkSkew is unused.
+  - Checked in the sandbox only (software GL, desktop and 390x844, stills): no errors. The feel of the easing, the reverse travel,
+    the network's timing and the depth of field on a real GPU are NOT judged.
+  - Later the same day (owner: a wet floor; and the haze should react to the flashes, "making lighting more realistic"):
+    Haze is lit by the picture's own bright things: compMat adds (glow + halation + veil blurs) x (0.3 + 0.7 x how much air lies
+    before the wall there, from the depth texture) x `haze` x `hazeLit`, so a flash colours the air round it; the veil blur runs
+    whenever that is on. `hazeAmb` = the old even glow in `hazeCol` (dofMat), default low.
+    Wet floor (Faces › Wet floor: `wet`, `wetRough` streaks, `wetRipple`, `wetPuddle`): the scene is drawn once more at half size
+    into rtRefl with the camera's matrix mirrored in the floor's plane under the camera (leaning with the twist; the floor wall's
+    chunks hidden for that draw, U.uRefl null so the picture being drawn is never bound), and fillMat adds it on the floor's
+    up-facing faces by screen position, rippled (noise on the floor's own place, wp.z - uTravel), smeared along the screen's up
+    (uUpS) and masked into puddles. Blocks that step up reflect as if at floor height (a small offset, hidden by the ripples).
+    Preset After rain. Stills only in the sandbox (desktop, phone, inverted, reverse with twist): no errors.

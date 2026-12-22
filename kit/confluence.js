@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 8d36e863c6). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build f0b211aef3). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -7555,21 +7555,21 @@ window.Confluence = { createPanel: window.createPanel };
   function smPass(src, to, PR) {
     const mv = gwv('gx_smmove', 0), tt = performance.now() / 1000 * 2.2, B = bt('gx_sm');   // Moves: the direction sways and the length breathes, slowly
     const e = eng, gl = e.gl, an = gwv('gx_smdir', 90) * Math.PI / 180 + mv * 0.3 * Math.sin(tt * 0.31) + B.r(1) * 0.45, am = gwv('gx_smamt', 1) * LAY.smear * (1 + 0.4 * B.k), tint = hexRGB(P.gx_smtint || '#ffffff'), mid = lkTex();
-    const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
+    const set = (k) => (T, u) => { T('uTex', src); T('uB', k ? mid : src); gl.uniform2f(u.uRes, e.w, e.h);
       gl.uniform4f(u.uK, gwv('gx_smlen', 240) * PR * (1 + mv * 0.45 * Math.sin(tt * 0.23 + 1)) * (1 + 1.6 * B.k) * (1 + 0.8 * B.r(0)), Math.cos(an), Math.sin(an), am * am * 10);
       gl.uniform4f(u.uL, gwv('gx_smthr', 0.3), P.gx_smway === 'one' ? 1 : 0, 0.5 + gwv('gx_smsoft', 0.5) * 3, k);
       gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
-    pass(e, e.P.sm, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });
+    pass(e, e.P.sm, mid, e.w, e.h, set(0));   // the first pass must not have the texture it writes bound at all (uB = the picture): else the browser drops the draw and the smear keeps an old frame
     pass(e, e.P.sm, to, e.w, e.h, set(1));
   }
   function ryPass(src, to, PR) {
     const mv = gwv('gx_rymove', 0), tt = performance.now() / 1000 * 2.2, B = bt('gx_ry');   // Moves: the twist sways, the length breathes and the point wanders, slowly
     const e = eng, gl = e.gl, am = gwv('gx_ryamt', 1) * LAY.rays * (1 + 0.5 * B.k), tint = hexRGB(P.gx_rytint || '#ffffff'), way = P.gx_ryway || 'out', mid = lkTex();
-    const set = (k) => (T, u) => { T('uTex', src); T('uB', mid); gl.uniform2f(u.uRes, e.w, e.h);
+    const set = (k) => (T, u) => { T('uTex', src); T('uB', k ? mid : src); gl.uniform2f(u.uRes, e.w, e.h);
       gl.uniform4f(u.uK, Math.min(1, gwv('gx_rylen', 0.5) * (1 + mv * 0.3 * Math.sin(tt * 0.27 + 2)) * (1 + 0.7 * B.k) * (1 + 0.5 * B.r(0))), 0.5 + gwv('gx_rycx', 0) * 0.5 + mv * 0.05 * Math.sin(tt * 0.13), 0.5 + gwv('gx_rycy', 0) * 0.5 + mv * 0.05 * Math.cos(tt * 0.11), am * am * 8);
       gl.uniform4f(u.uL, gwv('gx_rythr', 0.3), way === 'both' ? 2 : way === 'in' ? 1 : 0, gwv('gx_rytwist', 0) * Math.PI / 180 + mv * 0.8 * Math.sin(tt * 0.19) + B.r(1) * 1.1, k);
       gl.uniform3f(u.uC, tint[0], tint[1], tint[2]); };
-    pass(e, e.P.ry, mid, e.w, e.h, (T, u) => { set(0)((n, x) => { if (n === 'uTex') T(n, x); }, u); });   // the first pass must not read the texture it writes
+    pass(e, e.P.ry, mid, e.w, e.h, set(0));   // as the smear: uB = the picture in the first pass
     pass(e, e.P.ry, to, e.w, e.h, set(1));
   }
   function layPass(src, to, id, PR) {
