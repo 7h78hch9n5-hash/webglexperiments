@@ -448,6 +448,13 @@ The README explains the project for humans; this file is the working context.
   so 0 Highlighted never gets a block. Words › Outlined (outl share by hr(…,13), ol_w px): strokeText instead of fillText, every look.
   Highlight blocks: side pad ≤ 45% of the word gap, height ≤ the line (never overlap).
   Fonts are system fonts. chain + grid + chainQuiet.
+  Reacts to sound (2026-12-09, Words tab group, keys rs_, all LIVE: no rebuild): each part listens to a band (kick/snare/hat/loud =
+  snd-* hits and C.sound.level bass/mid/high/level). Highlights rs_hl (hits: a share lights per hit, it.lt, fades rs_hlfade; or with the
+  level by rank hr(…,17)); which: marked (it.fill, caps fills, bands page.blt) or any word (mark colour by hr(…,21)); unlit blocks hidden.
+  Spacing rs_lead / rs_wide spread positions from the page middle × the band's envelope (SND.env, settles rs_spset; network follows).
+  Size pulse rs_size × SND.pz on rs_szshare of the words (new set per hit). Switches: rs_ol outline flips per hit, rs_inv flash/toggle
+  swaps bg/ink. Hits reach the engine through eng.hit(ev, sg): Word Field wraps panel.trigger, the Type layer too (glitch template).
+  Checked with a made-up beat file in Chrome (Word Field and the Type layer on Plasma Drift); not in an MP4 render, not Safari.
   Since 2026-12-09 the engine is the kit's: kit/words.js (Confluence.words: tabs(H), engine({canvas, get, set, beats, inset, onLook, clear}),
   prefixRows, LOOKS, PALS, only), built into confluence.js before glitch.js. Word Field's page only holds its presets, bar and loop.
   v1/v2 keep their own inline engine. Edit the looks in kit/words.js.
@@ -805,6 +812,10 @@ The README explains the project for humans; this file is the working context.
   Traps: Chrome never answers getCompilationInfo asked twice of one shader module (cached in deviceFor); timers sleep in a hidden tab (wait() goes by messages there); the browser keeps old modules up to 10 minutes.
   Checked on the Mac (Chrome engine, Metal, 1920 x 1080): all presets draw, a moment rendered twice is identical; ms a frame: Gradient 4, Dust 12, Tunnel 4, Voids II 5, Emitters 9 (512k). Emitters' Dust / Smoke looks
   (simulated air, born in puffs) cost 30 to 75 ms a frame, in the gallery page's own code too. Not Safari, not a phone (needs WebGPU). `npm run save` and the gallery are untouched.
+  Level with the newest gallery work (2026-12-22, the owner found Corridor stale): before copying a page, look for newer work on EVERY branch (git log HEAD..origin/<branch> -- experiments/<slug> kit), main is often behind.
+  Merged here: `claude/project-thread-0jvqxs` (Corridor of 2026-12-21, kit Smear / Rays fix) and `word-sound` (Words › Reacts to sound). Every copied layer's controls, options, ranges and presets were compared with its gallery page
+  by catching createPanel: all there, but for what each file's head says was left out. Studio Corridor: reverse and the network keep the stretches made from numbers of their own (genLinks per stretch), mirror() = the wet floor.
+  Words' sound (kit/words.js soundAt, for at()): worked out from the file's hit list (C.sound.all), each hit by its number, so jumps and renders repeat; live input goes hit by hit. C.sound.at(band, t) = a band's level at a second of the file.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

@@ -19,11 +19,13 @@ const PRESETS = [
   { name: 'All palettes', values: { palmode: 'pick', every: '0.5', irreg: .4 } },
 ];
 // what only moves (no new page when it changes)
-const LIVE = /^(_|sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|(sc|bg|cp)_net|outl|ol_w|tspeed|ground|seed)/;
+const LIVE = /^(_|rs_|sc_speed|sc_dir|sc_var|bg_speed|bg_dir|bg_var|(sc|bg|cp)_net|outl|ol_w|tspeed|ground|seed)/;
 
 /* the kit's tabs with the studio's words and the controls a layer needs on top */
 function tabsFor(H) {
   const tabs = W.tabs(H).filter((t) => t.groups.length), rows = {};
+  const note = tabs.find((t) => t.id === 'words').groups.find((g) => g.name === 'Reacts to sound').rows.find((r) => r.type === 'note');
+  note.text = 'The page moves with the sound in Signals: a file or the live input. With no sound, nothing here does anything (and highlights from sound stay hidden).';
   tabs.forEach((t) => t.groups.forEach((g) => g.rows.forEach((r) => { if (r.k) rows[r.k] = r; if (r.tip) r.tip = r.tip.replace(/screen pixels/gi, (s) => (s[0] === 'S' ? 'Pixels at 1080 high' : 'pixels at 1080 high')); })));
   rows.every.options = rows.every.options.map((o) => (o[0] === '0' ? ['0', 'Never'] : o));
   rows.every.tip = 'On the tempo. A reaction can bring a new look too (New look, Deal again). Never: only those.';
@@ -39,6 +41,13 @@ export default {
   create(host) {
     const gl = host.gl, V = host.values, cv = document.createElement('canvas'), tex = gl.createTexture();
     let beat = 0, view = [1920, 1080, 1], shown = '';
+    // Words › Reacts to sound: the file's hits all at once, or what the live sound does now
+    const LV = { kick: 'bass', snare: 'mid', hat: 'high', loud: 'level' }, snd = () => window.Confluence.sound;
+    let seen = null;
+    const sound = {
+      all: (b) => (snd() ? snd().all(b) : null), level: (b, t) => (snd() && snd().on() ? snd().at(LV[b], t) : 0),
+      now() { const h = snd() ? snd().hits() : {}, out = []; if (seen) for (const b in h) if (h[b] > seen[b]) out.push([b, snd().strength(b)]); seen = h; return out; },
+    };
     const redraw = () => { shown = ''; };
     const eng = W.engine({ canvas: cv, get: (k) => V[k], set: (k, v) => host.set(k, v), beats: () => beat, inset: () => 0, view: () => view, clear: () => V.ground === 'clear' });
     const hand = (id) => { eng.byHand(beat, id); redraw(); };
@@ -58,7 +67,7 @@ export default {
         for (const n in V) { if (LIVE.test(n)) { if (n[0] !== '_') live += V[n] + ';'; } else key += ';' + V[n]; }
         const now = key + '|' + live + '|' + f.t + '|' + f.beats;
         if (now !== shown) {
-          eng.at({ b: f.beats, t: f.t, dt: f.jumped ? 0 : f.dt || 0, bps: (f.tempo || 120) / 60, jumped: f.jumped, seed: V.seed, key });
+          eng.at({ b: f.beats, t: f.t, dt: f.jumped ? 0 : f.dt || 0, bps: (f.tempo || 120) / 60, jumped: f.jumped, again: !f.dt, sound, seed: V.seed, key });
           uploadCanvas(gl, tex, cv); shown = now;
         }
         host.engine.blit(tex, out);

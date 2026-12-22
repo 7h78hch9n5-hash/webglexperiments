@@ -157,6 +157,13 @@ export function createSound() {
     out.H = H; out.need = need;
     return (lists[band] = out);
   };
+  /* how loud a band is at a moment of the file, falling as the live level does (null without a file) */
+  S.levelAt = (b, t) => {
+    const H = S.mode === 'file' ? S.heard : null; if (!H) return null;
+    const i = Math.min(H.n - 1, Math.floor(t / SLICE)); let v = 0;
+    for (let k = 0; k < 60 && i - k >= 0; k++) v = Math.max(v, H.level[(i - k) * 4 + b] * Math.exp(-k * SLICE / 0.16));
+    return v;
+  };
   const prevR = new Float32Array(4);
   S.update = (clock, emit) => {
     if (gain) gain.gain.value = S.mute ? 0 : S.vol;

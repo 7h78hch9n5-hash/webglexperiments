@@ -67,6 +67,7 @@ const V = panel.values;
 const canvas = document.getElementById('c');
 eng = W.engine({ canvas, get: (k) => V[k], set: (k, v) => panel.set(k, v), beats: () => (panel.beats ? panel.beats() : performance.now() / 500),
   inset: () => panel.inset(), onLook: () => panel.trigger('look') });
+{ const tr = panel.trigger; panel.trigger = function (ev, sg) { if (/^snd-/.test(ev)) eng.hit(ev, sg); return tr.apply(this, arguments); }; }   // Words › Reacts to sound hears the sound's hits
 function resize() { const d = Math.min(devicePixelRatio, 3); canvas.width = Math.round(innerWidth * d); canvas.height = Math.round(innerHeight * d); eng.dpr(d); eng.resized(); }
 addEventListener('resize', resize);
 resize();
