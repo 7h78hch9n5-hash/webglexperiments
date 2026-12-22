@@ -1204,7 +1204,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   between Framebuffer and active Texture") and the second pass spread a stale picture. Light Leaks hid it because other two-texture
   layers rebound that unit. Now the first pass binds the picture to uB as well. Any new two-pass layer: never leave a sampler on the
   texture being written, even if the shader does not read it. Checked on Corridor, Light Leaks, Plasma Drift, Ribbon Light (no GL errors).
-- `experiments/corridor/` working copy (the owner's list; v1 untouched, no v2 saved yet):
+- `experiments/corridor/` working copy (the owner's list; v1 untouched, all of this saved as v2 on 2026-12-22; Word Field with Reacts to sound = v3 the same day):
   - The neon run is gone (keys neon… unused).
   - Motion: Travel Forward / Reverse (`dir`; REV(), nearZ() / farZ(): in reverse the hallway is built just behind the viewer, flows
     past and is kept out to z +290, the camera looks down +z; pulse and sweep z are mirrored; bar pad and reaction Turn round),

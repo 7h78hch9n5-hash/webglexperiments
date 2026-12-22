@@ -110,6 +110,11 @@
         "v": 1,
         "date": "2026-12-09",
         "note": "First version"
+      },
+      {
+        "v": 2,
+        "date": "2026-12-22",
+        "note": "Reverse travel, constant roll, new network, depth of field, haze lit by the flashes, wet floor, After rain preset"
       }
     ]
   },
@@ -223,6 +228,11 @@
         "v": 2,
         "date": "2026-12-09",
         "note": "Looks each with their own tab, Looks switches, travel, networks on Scatter / Big lines / Spaced capitals, outlined type, reset buttons"
+      },
+      {
+        "v": 3,
+        "date": "2026-12-22",
+        "note": "Reacts to sound: highlights, spacing, size, outlines and colours follow the music"
       }
     ]
   },
