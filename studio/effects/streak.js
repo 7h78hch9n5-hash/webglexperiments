@@ -26,7 +26,8 @@ function twoPass(host, fs, name, uniforms) {
       if (!mid || mid.w !== src.w || mid.h !== src.h) { if (mid) mid.dispose(); mid = target(gl, src.w, src.h, { float: true }); }
       const u = uniforms(f, v), tint = hexRGB(v.tint);
       const base = { uTex: { tex: src.tex }, uRes: [src.w, src.h], uK: u.K, uC: tint };
-      draw(gl, prog, mid, Object.assign({}, base, { uL: [u.L[0], u.L[1], u.L[2], 0] }));
+      // (uB = the picture here: the texture being written must not stay bound, or the browser drops the draw)
+      draw(gl, prog, mid, Object.assign({}, base, { uB: { tex: src.tex }, uL: [u.L[0], u.L[1], u.L[2], 0] }));
       draw(gl, prog, dst, Object.assign({}, base, { uB: { tex: mid.tex }, uL: [u.L[0], u.L[1], u.L[2], 1] }));
     },
     dispose() { if (mid) mid.dispose(); },
