@@ -1459,7 +1459,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   `npm run kit` (never by hand). Site check in the sandbox: all pages fine (Corridor, Threshold, Particle Field with three.js served locally).
 - Not run after the merge: `npm run preset-check -- emitters` (needs the Mac's GPU). Known open: a faint arc on the Cloud in Emitters.
 - Left out: `claude/project-thread-a47n1o` / PR 3 (the same change is in xxfn6z), `spectrogram-chain` (already in main another way),
-  Cross Nebula (`claude/focused-davinci-owowrt`), `charge`, `word-sound` (from before Word Field's engine moved into the kit): not judged finished.
+  Cross Nebula (`claude/focused-davinci-owowrt`), `charge`: not judged finished. (`word-sound` and the Corridor pass below were merged into main on 2026-12-22, with the owner's OK.)
 
 ## Corridor pass and the Smear / Rays fix (2026-12-21, branch `claude/project-thread-0jvqxs`)
 
