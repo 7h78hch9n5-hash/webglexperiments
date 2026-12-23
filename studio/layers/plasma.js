@@ -8,7 +8,7 @@ import { hash1, follower } from './util.js';
 
 const FS = `#version 300 es
 precision highp float;
-uniform vec2 uRes, uMouse;
+uniform vec2 uRes, uMouse; uniform float uRef;
 uniform float uTime, uScale, uWarp, uHue, uSpread, uContrast, uVignette, uSeed, uRipple, uBright;
 uniform int uOct;
 out vec4 o;
@@ -28,7 +28,7 @@ vec3 palette(float t) { return 0.5 + 0.5 * cos(6.2831 * (t + vec3(0.0, 0.15, 0.3
 void main() {
   vec2 uv = (gl_FragCoord.xy - uRes * 0.5) / uRes.y;
   float t = uTime * 0.08;
-  vec2 s = uv * uScale + uSeed;
+  vec2 s = uv * uRes.y / uRef * uScale + uSeed;
   vec2 q = vec2(fbm(s + t), fbm(s - t + 5.2));
   vec2 r = vec2(fbm(s + uWarp * q + vec2(1.7, 9.2) + uMouse + t * 1.5), fbm(s + uWarp * q + vec2(8.3, 2.8) - uMouse - t));
   float f = fbm(s + uWarp * r);
@@ -82,7 +82,7 @@ export default {
         ripple = Math.max(0, ripple - f.dt * 0.8);
         const m = lean.step(f, v.follow);
         draw(gl, prog, out, {
-          uRes: [f.W, f.H], uMouse: m, uTime: time, uScale: v.scale, uWarp: v.warp, uHue: v.hue, uSpread: v.spread,
+          uRes: [f.W, f.H], uRef: f.ref, uMouse: m, uTime: time, uScale: v.scale, uWarp: v.warp, uHue: v.hue, uSpread: v.spread,
           uContrast: v.contrast, uVignette: v.vignette, uSeed: seed, uRipple: ripple * v.surge, uBright: v.bright, uOct: { i: Math.round(v.detail) },
         });
       },

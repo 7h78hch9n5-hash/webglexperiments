@@ -31,3 +31,7 @@ export function watch() {
   let was = '';
   return (values) => { let k = ''; for (const n in values) if (n[0] !== '_') k += values[n] + ';'; const c = k !== was; was = k; return c; };
 }
+
+/* a camera's lens (its upright angle in degrees) on this canvas: on one narrower than 16:9 it opens up until as much shows from
+   side to side as at 16:9, so the view shrinks with the canvas instead of being cut off */
+export const lens = (deg, H, ref) => (ref < H - 0.5 ? Math.min(Math.max(deg, 140), 2 * Math.atan(Math.tan(deg * Math.PI / 360) * H / ref) * 180 / Math.PI) : deg);

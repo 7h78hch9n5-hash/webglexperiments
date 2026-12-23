@@ -9,6 +9,7 @@
      halation (Glow), streaks (Smear), splits (Prism, Colour split). Long exposure and eye adaptation are left out.
    - Sizes in pixels are at 1080 high. In Interact, a drag turns the camera. */
 import { target, bindTarget, program, draw, hexRGB } from '../core/gl.js';
+import { lens } from './util.js';
 
 /* ------------------------------------------------------------ GLSL --- */
 const NOISE = `
@@ -1964,7 +1965,7 @@ function engine(host) {
       const n = Math.ceil(f.dt * 25), dt = f.dt / n;
       for (let i = 1; i <= n; i++) step(dt, f.t - (n - i) * dt, f.beats - (n - i) * dt / spb, spb, false);
     }
-    const dt = S.dt || TICK, W = Math.max(1, Math.round(f.W * P.fscale)), H = Math.max(1, Math.round(f.H * P.fscale)), short = Math.min(W, H), unit = short / 1080, px = unit * 1.2;
+    const dt = S.dt || TICK, W = Math.max(1, Math.round(f.W * P.fscale)), H = Math.max(1, Math.round(f.H * P.fscale)), short = Math.min(W, H), unit = Math.min(short, W * 9 / 16) / 1080, px = unit * 1.2;
     const env = Math.exp(-S.kAge / Math.max(0.05, P.kdecay)) * P.khits * S.kS, eL = envL(S.kAge, S.kS);
 
     /* ---- the land, now and a moment ago (for the smear of moving dots) */
@@ -1980,7 +1981,7 @@ function engine(host) {
     const eye = [at[0] + Math.sin(yaw) * Math.cos(pitch) * dist + S.shake[0] * sk, at[1] + Math.sin(pitch) * dist + S.shake[1] * sk, at[2] + Math.cos(yaw) * Math.cos(pitch) * dist];
     const fwd = V.norm(V.sub(at, eye)), up0 = V.norm(V.sub([0, 1, 0], V.mul(fwd, fwd[1]))), roll = S.roll + SH.roll * D2R;
     const upR = V.add(V.mul(up0, Math.cos(roll)), V.mul(V.cross(fwd, up0), Math.sin(roll)));
-    const vp = mul(persp(Math.max(15, Math.min(110, P.cfov + SH.fov)) * D2R, W / H, 0.03, 80), lookAt(eye, at, upR));
+    const vp = mul(persp(lens(Math.max(15, Math.min(110, P.cfov + SH.fov)), f.H, f.ref) * D2R, W / H, 0.03, 80), lookAt(eye, at, upR));
 
     /* ---- the dots, added up */
     const la = P.laz * D2R, le = P.lel * D2R, ldir = [Math.cos(le) * Math.sin(la), Math.sin(le), Math.cos(le) * Math.cos(la)];

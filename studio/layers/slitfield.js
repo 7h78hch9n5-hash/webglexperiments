@@ -323,7 +323,7 @@ export default {
     gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
     const P = {};            // the settings this frame, and what follows from them
-    let aspect = 16 / 9, bps = 2, now_ = 0, seed = 41.2, rng = mulberry(1), built = '', n = 0, head = 0, shots = 0;
+    let aspect = 16 / 9, orbK = 1, bps = 2, now_ = 0, seed = 41.2, rng = mulberry(1), built = '', n = 0, head = 0, shots = 0;
     const onBeat = (hz) => (P.synced ? bps / Math.pow(2, Math.round(Math.log2(bps / hz))) : hz);
     function tick() {
       for (const k of RANGE) P[k] = state[k];
@@ -518,13 +518,13 @@ export default {
     // ═══════════════ orbs ═══════════════
     const orbs = []; const orb1 = { ph: 0 };
     function updateOrbs(dt) {
-      if (P.orbm === 'single') { orb1.ph += dt * P.orbDrift; orbs.length = 1; orbs[0] = { x: .5 + .34 * Math.sin(orb1.ph * .61 + .4), y: .5 + .3 * Math.sin(orb1.ph * .43 + 2.1), r: P.orbSize }; return; }
+      if (P.orbm === 'single') { orb1.ph += dt * P.orbDrift; orbs.length = 1; orbs[0] = { x: .5 + .34 * Math.sin(orb1.ph * .61 + .4), y: .5 + .3 * Math.sin(orb1.ph * .43 + 2.1), r: P.orbSize * orbK }; return; }
       if (P.orbm !== 'physics') return;
       while (orbs.length < P.orbCount) orbs.push({ x: .1 + rng() * .8, y: .1 + rng() * .8, vx: (rng() - .5) * .3, vy: (rng() - .5) * .3, rf: .6 + rng() * .6, held: false });
       if (orbs.length > P.orbCount) orbs.length = P.orbCount;
       const k = .3 + P.orbDrift * 2;
       for (const o of orbs) {
-        o.r = P.orbSize * o.rf;
+        o.r = P.orbSize * orbK * o.rf;
         if (o.held) { o.vx = cursor.vx; o.vy = cursor.vy; o.x = cursor.sx; o.y = cursor.sy; continue; }
         let ax = 0, ay = 0;
         for (const p of orbs) { if (p === o) continue; const dx = (o.x - p.x) * aspect, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1e-4, min = o.r + p.r;
@@ -654,7 +654,7 @@ export default {
         }
       },
       render(out, f) {
-        const W = f.W, H = f.H; aspect = W / H; bps = (f.tempo || 120) / 60; tick();
+        const W = f.W, H = f.H; aspect = W / H; orbK = f.ref / H; bps = (f.tempo || 120) / 60; tick();
         const key = [state.seed, P.cols, P.widthVar, P.subdiv, P.orbm].join();
         let dt = Math.min(f.dt || 0, .1), fresh = f.jumped; if (edited(state) && !dt) fresh = true;
         if (f.jumped || key !== built) {
@@ -693,7 +693,7 @@ export default {
         slits.slice(0, 64).forEach((sl, i) => { slitArr[i * 4] = sl.x; slitArr[i * 4 + 1] = sl.w; });
         const a = P.prismAng * Math.PI / 180;
         draw(gl, postP, out, { uTex: { tex: trail[0].tex }, uHist: { tex: hist.tex }, uRes: [W, H], uChroma: P.chroma, uChromaDir: P.H ? [1, 0] : [0, 1], uVignette: P.vignette, uExposure: P.exposure, uHot: P.hot,
-          uOrb: P.orb, uOrbIor: P.orbIor, uOrbDisp: P.orbDisp, uOrbRim: P.orbRim, uOrbGrid: P.orbm === 'grid' ? 1 : 0, uOrbGap: P.orbGap, uOrbR: P.orbSize, uHide: P.field === 'hidden' ? 1 : 0,
+          uOrb: P.orb, uOrbIor: P.orbIor, uOrbDisp: P.orbDisp, uOrbRim: P.orbRim, uOrbGrid: P.orbm === 'grid' ? 1 : 0, uOrbGap: P.orbGap, uOrbR: P.orbSize * orbK, uHide: P.field === 'hidden' ? 1 : 0,
           uOrbs: { v4: orbArr }, uNumOrbs: Math.min(orbs.length, 16), uPrism: P.prism, uPrismDir: [Math.cos(a), Math.sin(a)], uBloom: P.bloom, uBloomThr: P.bloomThr, uBloomR: P.bloomR,
           uGmap: P.gmap, uGmapScale: P.gmapScale, uGmapPos: mapPos + P.gmapOff, uGmapDark: P.gmapDark, uGmapHue: P.gmapHue, uHue: P.hue, uSat: P.sat, uRamp: { v4: ramp },
           uBarrel: P.barrel, uTurb: P.turb, uTurbScale: P.turbScale, uTurbT: turbT, uKal: Math.round(P.kaleido), uKRot: P.kRot * Math.PI / 180, uTile: P.tile, uTileRot: P.tileRot * Math.PI / 180,

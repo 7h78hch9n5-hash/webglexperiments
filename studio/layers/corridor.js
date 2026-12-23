@@ -4,7 +4,7 @@
    the tempo; trails and feedback keep their length at any frame rate, and after a jump their last moments are drawn first. Ground can be
    see-through. Left out: its own track, the microphone, Randomise and the tempo (the studio's Signals do that).
    Level with the gallery's working copy of 2026-12-21 (reverse, constant roll, network, lens, haze, wet floor). */
-import { hash1, watch } from './util.js';
+import { hash1, watch, lens } from './util.js';
 import threshold from './threshold.js';
 
 const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
@@ -1896,7 +1896,7 @@ function camAndUniforms(){
   camera.rotateY(Math.sin(t*0.19)*0.05);
   camera.rotateX(Math.sin(t*0.27)*0.025);
   camera.rotateZ(S.roll*P.roll + Math.sin(t*0.12)*P.roll*0.28 + S.spin*Math.PI/180 + dir*P.follow*camSh.rot);
-  camera.fov = S.fov; camera.updateProjectionMatrix();
+  camera.fov = lens(S.fov, lastH, Math.min(lastH, lastW * 9 / 16)); camera.updateProjectionMatrix();
 
   /* uniforms */
   const dark = !P.invert;

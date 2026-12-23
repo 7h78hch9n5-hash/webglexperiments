@@ -247,10 +247,10 @@ export default {
         pulse = Math.max(0, pulse - (f.dt || 0) * 0.9);
         const m = lean.step(f, V.follow), ln = [-m[0] * 0.5, -m[1] * 0.5];
         const an = V.angle * RAD, W = f.W, H = f.H;
-        const unit = Math.min(W, H) * 0.5 * V.size;
+        const unit = f.ref * 0.5 * V.size;
         const U = {
           uCenter: [W / 2 * (1 + V.px), H / 2 * (1 + V.py)], uRot: [Math.cos(an), -Math.sin(an)], uLean: ln, uUnit: unit, uT: t, uSeed: seed,
-          uSoft: V.soft, uBright: V.bright, uRim: V.rim, uRimW: Math.max(0.5, V.rimw) * f.unit / unit, uSide: V.rimside === 'b' ? -1 : 1,
+          uSoft: V.soft, uBright: V.bright, uRim: V.rim, uRimW: Math.max(0.5, V.rimw) * f.ref / 1080 / unit, uSide: V.rimside === 'b' ? -1 : 1,
           uHot: V.hot, uTint: V.tint, uSpec: V.rimspec, uDisp: V.disp, uAlong: V.along, uBreath: V.breath, uPulse: pulse * pulse * V.swell * 2,
           uSee: V.see === 'clear' ? 1 : 0,
           cBg: hexRGB(V.c_bg), cBody: hexRGB(V.c_body), cDeep: hexRGB(V.c_deep), cRim: hexRGB(V.c_rim), cHot: hexRGB(V.c_hot), cAlt: hexRGB(V.c_alt),

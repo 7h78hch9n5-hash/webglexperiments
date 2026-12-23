@@ -12,6 +12,7 @@ const SCENE_FS = `#version 300 es
 precision highp float;
 out vec4 o;
 uniform vec2  uRes;
+uniform float uRef;
 uniform float uTime, uFrame;
 uniform vec3  uCam, uTarget;
 uniform float uFov;
@@ -354,7 +355,7 @@ vec3 glossy(vec3 p, vec3 rd, vec3 n, float amount, vec2 seed){
 
 void main(){
   vec2 jit = vec2(hash12(vec2(uFrame, 1.7)), hash12(vec2(2.9, uFrame))) - 0.5;   // sub-pixel jitter: accumulation antialiases
-  vec2 uv = (gl_FragCoord.xy + jit*min(1.0, 1.0 - uBlend + 0.2) - 0.5*uRes)/min(uRes.x, uRes.y);
+  vec2 uv = (gl_FragCoord.xy + jit*min(1.0, 1.0 - uBlend + 0.2) - 0.5*uRes)/uRef;
   vec3 fw = normalize(uTarget - uCam);
   vec3 rt = normalize(cross(fw, vec3(0.,1.,0.)));
   vec3 up = cross(rt, fw);
@@ -1059,7 +1060,7 @@ export default {
           draw(gl, PA, PT, Object.assign({}, U, { uRes: [32, 1] }));
           const patch = { tex: PT.tex };
           if (P.gloss > 0 || P.wgloss > 0) draw(gl, BK, LM, Object.assign({ uPatch: patch }, U, { uRes: [LM.w, LM.h] }));
-          const room = (i, k) => { draw(gl, SC, RT[1], Object.assign({ uPatch: patch, uLMap: { tex: LM.tex }, uHist: { tex: RT[0].tex } }, U, { uRes: [rw, rh], uFrame: (n0 + i * 37) % 4096, uBlend: k })); RT.reverse(); };
+          const room = (i, k) => { draw(gl, SC, RT[1], Object.assign({ uPatch: patch, uLMap: { tex: LM.tex }, uHist: { tex: RT[0].tex } }, U, { uRes: [rw, rh], uRef: Math.min(rh, rw * 9 / 16), uFrame: (n0 + i * 37) % 4096, uBlend: k })); RT.reverse(); };
           if (snap || (still === 0 && !(dt > 0))) { const many = P.accum > 0.01 && (P.haze > 0 || P.gloss > 0 || P.wgloss > 0) && snap ? 5 : 1; for (let i = 0; i < many; i++) room(i, 1 / (i + 1)); }
           else if (dt > 0) room(0, blend);
           else room(still + 5, 1 / (still + 5));          // (paused: cleaner and cleaner, then it rests)

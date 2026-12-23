@@ -2,6 +2,7 @@
    here whole. What changed for the studio is marked [studio]: three.js shares the studio's WebGL2 context and draws into its
    own targets, the size comes from the studio, the panel's tabs become the inspector's, and time comes from the studio's clock.
    Edit Threshold here from now on. */
+import { lens } from './util.js';
 
 let loading = null;
 function loadThree() {
@@ -2399,7 +2400,8 @@ export default {
 
     // Camera
     const C = P.camera;
-    if (camera.fov !== C.fov) { camera.fov = C.fov; camera.updateProjectionMatrix(); }
+    const wide = lens(C.fov, host.H, host.ref);   // [studio] the view goes with the canvas
+    if (camera.fov !== wide) { camera.fov = wide; camera.updateProjectionMatrix(); }
     const bx = Math.sin(t * 0.13) * 0.6 * C.drift, by = Math.sin(t * 0.17 + 1.3) * 0.3 * C.drift;
     tmpLook.set(LOOK_BASE.x, LOOK_BASE.y + (C.height - 30) * 0.35, LOOK_BASE.z);
     if (ORB.on) {

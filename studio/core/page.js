@@ -8,6 +8,7 @@
    (createPanel) that only holds the values; the studio builds the real panel from the same definition.
    Starting a page again has to be quick (every jump of the clock does), so shaders and pipelines are kept and shared (gpu()). */
 
+import { lens } from '../layers/util.js';
 import { program, draw, bindTarget } from './gl.js';
 
 /* ------------------------------------------------------------------ one graphics device for all pages ------------------- */
@@ -182,7 +183,7 @@ export function startPage(o) {
       if (k in tools) return tools[k];
       const v = window[k]; return typeof v === 'function' && /^[a-z]/.test(String(k)) ? v.bind(window) : /^(__|CFX|claude)/.test(String(k)) ? undefined : v;
     }, has: (t, k) => k in t || k in window });
-  const all = [win, win, win, doc, nav, loc, store, perf, D, M, raf, caf, timer(false), untimer, timer(true), untimer, RO, mm, W.add, W.del, createPanel, C, bag.__page = {}];
+  const all = [win, win, win, doc, nav, loc, store, perf, D, M, raf, caf, timer(false), untimer, timer(true), untimer, RO, mm, W.add, W.del, createPanel, C, bag.__page = { lens }];
   const f = compiled(o.slug, o.page, o.patch);
   f.names.forEach((k, i) => { if (k !== 'window') tools[k] = all[i]; });
   f.fn(...all);
