@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build e9ed7b1a0f). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build b23bbf8a4f). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -3662,11 +3662,13 @@ function createPanel(spec) {
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = Object.assign({ search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
+    const OWN = Object.fromEntries(Object.entries(opt.railNames || {}).filter(([k]) => !IC[k]));   // [studio] 2026-12-23 railNames with an id of the page's own = a rail section of its own, before the kit's
+    const NAMES = Object.assign({}, OWN, { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
     Object.assign(IC, opt.railIcons || {});
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';
+      { const own = String(id).split('-')[0]; if (OWN[own]) return own; }      // [studio] tab 'gallery' and 'gallery-fx' both sit in the section 'gallery'
       if (HIDE_TAB.has(id)) return '';                             // [project] a hidden tab belongs to no section
       if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
       if (id === '__scenes' || (opt.side === 'left' && id === 'macro')) return 'macro';   // [project] the project's Macro tab
