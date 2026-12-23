@@ -644,17 +644,66 @@ void main(){
   // the lagging copy of the scene that the depth echo shows in the distance
   const lagProg = postProgram(`uniform sampler2D uTex, uPrev; uniform float uK;
     void main(){ o = mix(texture(uPrev, vUv), texture(uTex, vUv), uK); }`, ['uTex', 'uPrev', 'uK']);
-  const finalProg = postProgram(`uniform sampler2D uTex; uniform vec2 uRes; uniform float uBend, uGrade; uniform vec3 uToneA, uToneB, uToneC;
+  // datamosh: while the camera moves, blocks of the last picture are carried along with the motion instead of being redrawn, like video
+  // that has lost its keyframes. Each block refreshes at random, so it heals when you stop
+  const moshProg = postProgram(`uniform sampler2D uTex, uPrev; uniform vec2 uRes, uShiftUv; uniform float uKeep, uZoom, uBlock, uSeed;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main(){
+      vec2 px = vUv * uRes;
+      float bs = uBlock * mix(1.0, 2.0, step(0.6, hash(floor(px / (uBlock * 4.0)) + 3.7)));      // blocks come in two sizes, mixed
+      vec2 cell = floor(px / bs), mid = (cell + 0.5) * bs / uRes;
+      float h = hash(cell + uSeed * 0.37), h2 = hash(cell * 1.7 + 9.1);
+      vec2 q = vUv - (uShiftUv + (mid - 0.5) * uZoom) * (0.6 + 0.9 * h2);                        // how far this block's content moved since last frame
+      bool hold = h < uKeep && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0;
+      o = hold ? texture(uPrev, q) : texture(uTex, vUv); }`, ['uTex', 'uPrev', 'uRes', 'uShiftUv', 'uKeep', 'uZoom', 'uBlock', 'uSeed']);
+  // pixel sort, approximated: every bright pixel drags a fading run of itself down the column below it, each column with its own run
+  // length, which gives the combed, melted look of sorted pixels
+  const sortProg = postProgram(`uniform sampler2D uTex; uniform float uAmt, uLo, uCols;
+    float hash(float p){ return fract(sin(p * 91.17) * 43758.5453); }
+    void main(){
+      vec4 col = texture(uTex, vUv);
+      float run = uAmt * (0.04 + 0.3 * pow(hash(floor(vUv.x * uCols)), 2.0));
+      const int N = 22;
+      for (int k = 1; k <= N; k++) {
+        float t = float(k) / float(N);
+        vec4 c = texture(uTex, vUv + vec2(0.0, t * run));
+        col = max(col, c * smoothstep(uLo, uLo + 0.3, max(c.r, max(c.g, c.b))) * (1.0 - t) * (1.0 - t));
+      }
+      o = col; }`, ['uTex', 'uAmt', 'uLo', 'uCols']);
+  // the bright parts, small, and the blur that spreads them
+  const brightProg = postProgram(`uniform sampler2D uTex; uniform vec2 uPx; uniform float uLo;
+    void main(){
+      vec3 c = 0.25 * (texture(uTex, vUv + uPx * vec2(-1.0, -1.0)).rgb + texture(uTex, vUv + uPx * vec2(1.0, -1.0)).rgb
+                     + texture(uTex, vUv + uPx * vec2(-1.0, 1.0)).rgb + texture(uTex, vUv + uPx * vec2(1.0, 1.0)).rgb);
+      o = vec4(c * smoothstep(uLo, uLo + 0.45, max(c.r, max(c.g, c.b))), 1.0); }`, ['uTex', 'uPx', 'uLo']);
+  const blurProg = postProgram(`uniform sampler2D uTex; uniform vec2 uDir;
+    void main(){
+      vec3 c = texture(uTex, vUv).rgb * 0.227;
+      c += (texture(uTex, vUv + uDir).rgb + texture(uTex, vUv - uDir).rgb) * 0.1946;
+      c += (texture(uTex, vUv + uDir * 2.0).rgb + texture(uTex, vUv - uDir * 2.0).rgb) * 0.1216;
+      c += (texture(uTex, vUv + uDir * 3.0).rgb + texture(uTex, vUv - uDir * 3.0).rgb) * 0.054;
+      c += (texture(uTex, vUv + uDir * 4.0).rgb + texture(uTex, vUv - uDir * 4.0).rgb) * 0.0162;
+      o = vec4(c, 1.0); }`, ['uTex', 'uDir']);
+  const finalProg = postProgram(`uniform sampler2D uTex, uGlowTex, uStreakTex; uniform vec2 uRes;
+    uniform float uAmt, uHal, uStreak, uChroma, uBend, uGrain, uGrade, uSeed, uDot; uniform vec3 uToneA, uToneB, uToneC;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       // lens bend: the middle of the picture bulges toward you
       vec2 c = vUv - 0.5; float asp = uRes.x / uRes.y, r2 = dot(c * vec2(asp, 1.0), c * vec2(asp, 1.0)) / (0.25 * (asp * asp + 1.0));
-      vec4 t = texture(uTex, 0.5 + c * (1.0 - uBend * 0.22 * (1.0 - r2)));
-      // grade: the picture is pressed toward three tones, by brightness
+      vec2 uv = 0.5 + c * (1.0 - uBend * 0.22 * (1.0 - r2)), d = c * uChroma * 0.022 * r2;
+      vec4 t = texture(uTex, uv);
       vec3 col = t.rgb;
+      if (uChroma > 0.0) { col.r = texture(uTex, uv + d).r; col.b = texture(uTex, uv - d).b; }      // edge split: red and blue pull apart toward the borders
+      if (uAmt + uHal > 0.0) col += texture(uGlowTex, uv).rgb * (uAmt + vec3(1.0, 0.28, 0.07) * uHal * 1.4);      // halation: film's red-orange glow
+      if (uStreak > 0.0) col += texture(uStreakTex, uv).rgb * vec3(0.45, 0.7, 1.0) * uStreak * 1.6;               // anamorphic streaks
+      // grade: the picture is pressed toward three tones, by brightness
       float l = clamp(dot(col, vec3(0.3, 0.59, 0.11)), 0.0, 1.0), ls = pow(l, 0.8);
       vec3 tone = ls < 0.5 ? mix(uToneA, uToneB, ls * 2.0) : mix(uToneB, uToneC, ls * 2.0 - 1.0);
       col = mix(col, tone * (0.25 + 1.1 * ls) * t.a + col * 0.15, uGrade);
-      o = vec4(col, t.a); }`, ['uTex', 'uRes', 'uBend', 'uGrade', 'uToneA', 'uToneB', 'uToneC']);
+      // grain: fine noise that moves, strongest in the shadows and midtones
+      vec2 g = floor(gl_FragCoord.xy / uDot);
+      col += (hash(g + uSeed * 61.0) + hash(g * 0.5 + uSeed * 17.0) - 1.0) * uGrain * 0.11 * (1.0 - 0.6 * l) * t.a;
+      o = vec4(clamp(col, 0.0, 1.0), t.a); }`, ['uTex', 'uGlowTex', 'uStreakTex', 'uRes', 'uAmt', 'uHal', 'uStreak', 'uChroma', 'uBend', 'uGrain', 'uGrade', 'uSeed', 'uDot', 'uToneA', 'uToneB', 'uToneC']);
   const skyProg = postProgram(`uniform vec3 uHor, uTop; uniform float uPitch, uFovy;
     void main(){ float el = uPitch + (vUv.y - 0.5) * uFovy; o = vec4(mix(uHor, uTop, smoothstep(0.02, 0.75, el)), 1.0); }`, ['uHor', 'uTop', 'uPitch', 'uFovy']);
   // each light's halo: a soft disc facing the camera, added on top
@@ -675,13 +724,13 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, linkProg, trailProg, lagProg, finalProg, skyProg, haloProg};
+    const out = {splatProg, pointProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg};
     PROGS.set(gl, out); return out;
   }
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, linkProg, trailProg, lagProg, finalProg, skyProg, haloProg} = programs(gl);
+    const {splatProg, pointProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg} = programs(gl);
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray(), idxBuf = gl.createBuffer();
     const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
     gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
@@ -718,8 +767,8 @@ void main(){
       drawn = order.length;
     }
 
-    // the pictures in between: the scene with its depth, two for trails, two for the echo
-    const T = {w: 0, h: 0, i: 0, ei: 0, all: [], fresh: true, echo: null};
+    // the pictures in between: the scene with its depth, two for trails, and the ones an effect asks for: the echo's, the datamosh's, a spare, small ones for the glow
+    const T = {w: 0, h: 0, i: 0, ei: 0, all: [], mi: 0, fresh: true, echo: null, mosh: null, tmp: null, small: null, move: {sx: 0, sy: 0, zoom: 0, last: null}};
     function target(w, h, depth) {
       const mk = (internal, format, type, filter) => { const tx = gl.createTexture(); bind(3, tx); gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, null);
         for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -729,10 +778,25 @@ void main(){
       if (depth) { rb = mk(gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, rb, 0); }
       const t = {tx, fbo, rb, w, h}; T.all.push(t); return t;
     }
-    const drop = () => { for (const t of T.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); if (t.rb) gl.deleteTexture(t.rb); } T.all = []; T.echo = null; };
-    function ensureTargets(w, h, echo) {
-      if (T.w !== w || T.h !== h) { drop(); T.w = w; T.h = h; T.i = T.ei = 0; T.scene = target(w, h, true); T.acc = [target(w, h), target(w, h)]; T.fresh = true; }
+    const drop = () => { for (const t of T.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); if (t.rb) gl.deleteTexture(t.rb); } T.all = []; T.echo = T.mosh = T.tmp = T.small = null; };
+    function ensureTargets(w, h, echo, P) {
+      if (T.w !== w || T.h !== h) { drop(); T.w = w; T.h = h; T.i = T.ei = T.mi = 0; T.scene = target(w, h, true); T.acc = [target(w, h), target(w, h)]; T.fresh = true; }
       if (echo && !T.echo) { T.echo = [target(w, h), target(w, h)]; T.fresh = true; }
+      if (P.mosh > 0.001 && !T.mosh) { T.mosh = [target(w, h), target(w, h)]; T.moshNew = true; }
+      if (P.sort > 0.001 && !T.tmp) T.tmp = target(w, h);
+      // never more than 320 high, so a glow is as wide in a 4K render as on the screen
+      if ((P.bloom > 0.001 || P.hal > 0.001 || P.streak > 0.001) && !T.small) { const k = Math.min(.25, 320 / Math.min(w, h)), a = Math.max(1, Math.round(w * k)), b = Math.max(1, Math.round(h * k)); T.small = [0, 1, 2, 3].map(() => target(a, b)); }
+    }
+    // how the picture moved since the last frame, for the datamosh: sideways and up-down shift, and zoom from travel
+    function trackCamera(c, focal, w, h, un) {
+      const M = T.move, L = T.fresh ? null : M.last, f = c.look, lim = v => Math.max(-0.2, Math.min(0.2, v));
+      M.sx = M.sy = M.zoom = 0;
+      if (L) {
+        let dy = c.yaw - L.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        const x = c.x - L.x, y = c.y - L.y, z = c.z - L.z, fwd = x * f[0] + y * f[1] + z * f[2], side = -x * f[2] + z * f[0];
+        M.sx = lim((-dy - side / (8 * un)) * focal / w); M.sy = lim(-(c.pitch - L.pitch) * focal / h); M.zoom = lim(fwd / (7 * un));
+      }
+      M.last = {x: c.x, y: c.y, z: c.z, yaw: c.yaw, pitch: c.pitch};
     }
     function pass(p, dst, w, h, texA, texB) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, dst); gl.viewport(0, 0, w, h); gl.useProgram(p.prog);
@@ -760,9 +824,40 @@ void main(){
       gl.uniform1f(trailProg.U.uEchoA, 5 * un); gl.uniform1f(trailProg.U.uEchoB, 22 * un);
       draw3();
       bind(4, null);
-      pass(finalProg, out, w, h, dst.tx);
-      const F = finalProg.U, tone = TONES[Math.max(0, Math.min(TONES.length - 1, P.tone | 0))];
-      gl.uniform1i(F.uTex, 3); gl.uniform2f(F.uRes, w, h); gl.uniform1f(F.uBend, P.bend); gl.uniform1f(F.uGrade, P.grade);
+      const frameNo = Math.round(S.clock * 60), lum = scene.lum || 0.2, px = Math.max(1, Math.min(w, h) / 1400);      // (numbered by the clock, so a moment always looks the same)
+      let cur = dst;
+      // datamosh: how much is held back follows how fast the picture is moving
+      if (P.mosh > 0.001) {
+        const ms = T.mosh[T.mi], md = T.mosh[1 - T.mi], M = T.move, U = moshProg.U; T.mi = 1 - T.mi;
+        const mag = (Math.hypot(M.sx, M.sy) + Math.abs(M.zoom) * 2 / 3) / dt;
+        pass(moshProg, md.fbo, w, h, cur.tx, ms.tx);
+        gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uPrev, 4); gl.uniform2f(U.uRes, w, h); gl.uniform2f(U.uShiftUv, M.sx, M.sy); gl.uniform1f(U.uZoom, M.zoom);
+        gl.uniform1f(U.uKeep, T.fresh || T.moshNew ? 0 : Math.min(0.985, P.mosh * Math.min(1, mag * 1.6) * 1.05));
+        gl.uniform1f(U.uBlock, Math.max(8, Math.round(h / 54))); gl.uniform1f(U.uSeed, frameNo % 1000);
+        draw3(); bind(4, null); cur = md; T.moshNew = false;
+      } else T.moshNew = true;
+      if (P.sort > 0.001) {
+        const U = sortProg.U; pass(sortProg, T.tmp.fbo, w, h, cur.tx);
+        gl.uniform1i(U.uTex, 3); gl.uniform1f(U.uCols, w / 2 / px); gl.uniform1f(U.uAmt, P.sort); gl.uniform1f(U.uLo, Math.max(0.55, Math.min(0.97, 0.55 + (lum - 0.15) * 2)));
+        draw3(); cur = T.tmp;
+      }
+      const glow = P.bloom > 0.001 || P.hal > 0.001, streak = P.streak > 0.001; let streaks = null;
+      if (glow || streak) {
+        const [b1, b2, s1, s2] = T.small, blur = (from, to, x, y) => { pass(blurProg, to.fbo, to.w, to.h, from.tx); gl.uniform1i(blurProg.U.uTex, 3); gl.uniform2f(blurProg.U.uDir, x / to.w, y / to.h); draw3(); };
+        pass(brightProg, b1.fbo, b1.w, b1.h, cur.tx);
+        gl.uniform1i(brightProg.U.uTex, 3); gl.uniform2f(brightProg.U.uPx, 0.25 / b1.w, 0.25 / b1.h);
+        // what counts as bright enough to glow rises with the scene's own brightness: neon in the dark glows, a daylit sky does not
+        gl.uniform1f(brightProg.U.uLo, Math.max(0.45, Math.min(0.95, 0.45 + (lum - 0.15) * 2.4)));
+        draw3();
+        if (streak) { blur(b1, s1, 2, 0); blur(s1, s2, 6, 0); blur(s2, s1, 16, 0); streaks = s1; }      // smeared sideways only, wider each pass
+        if (glow) for (const k of [1, 2.2]) { blur(b1, b2, k, 0); blur(b2, b1, 0, k); }
+      }
+      pass(finalProg, out, w, h, cur.tx);
+      bind(4, glow ? T.small[0].tx : null); bind(5, streaks ? streaks.tx : null);
+      const F = finalProg.U, tone = TONES[Math.max(0, Math.min(TONES.length - 1, P.tone | 0))], ease = Math.max(0.12, Math.min(1, Math.pow(0.2 / Math.max(lum, 0.01), 1.5)));      // bright scenes get less glow
+      gl.uniform1i(F.uTex, 3); gl.uniform1i(F.uGlowTex, 4); gl.uniform1i(F.uStreakTex, 5); gl.uniform2f(F.uRes, w, h);
+      gl.uniform1f(F.uAmt, glow ? P.bloom * ease : 0); gl.uniform1f(F.uHal, glow ? P.hal * ease : 0); gl.uniform1f(F.uStreak, streak ? P.streak * ease : 0);
+      gl.uniform1f(F.uChroma, P.chroma); gl.uniform1f(F.uBend, P.bend); gl.uniform1f(F.uGrain, P.grain); gl.uniform1f(F.uGrade, P.grade); gl.uniform1f(F.uSeed, frameNo % 100); gl.uniform1f(F.uDot, px);
       gl.uniform3fv(F.uToneA, tone[0]); gl.uniform3fv(F.uToneB, tone[1]); gl.uniform3fv(F.uToneC, tone[2]);
       draw3();
       for (let i = 3; i < 7; i++) bind(i, null);
@@ -883,9 +978,10 @@ void main(){
         if (key !== net.key) { net.key = key; buildNetwork(gl, scene, net, P); }
         if (P.mode !== 1) startWorker();
         if (S.fresh) T.fresh = true;
-        ensureTargets(w, h, P.mode === 1 && P.echo > 0.001);
+        ensureTargets(w, h, P.mode === 1 && P.echo > 0.001, P);
         // lens breathing: the field of view drifts slowly in and out, like a lens hunting for focus
         const fovy = Math.min(150, P.fov * (aspect < 1 ? 74 / 58 : 1)) * Math.PI / 180 * (1 + P.breath * (0.022 * Math.sin(S.clock * 0.31) + 0.012 * Math.sin(S.clock * 0.83 + 1.3)));
+        trackCamera(c, h / (2 * Math.tan(fovy / 2)), w, h, scene.unit);
         const sky = P.mode === 1 && P.sky && scene.bg;
         ground = sky ? scene.bg : P.bg;
         gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.blendEquation(gl.FUNC_ADD);

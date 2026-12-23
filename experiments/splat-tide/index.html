@@ -23,8 +23,8 @@
 <script src="src/controls.js"></script>
 <script>
 /* Splat Tide. The picture is made by src/engine.js and its controls by src/controls.js; the studio's Splat Tide layer uses the same files.
-   This page adds the canvas, the walking, files of your own and the shared effects it starts with. The original (v1) had glow, streaks,
-   colour fringes, grain, pixel sort and datamosh of its own; here those are the shared layers. */
+   This page adds the canvas, the walking, files of your own and the sound. Its glow, streaks, fringes, grain, pixel sort and datamosh are its own (the Effects tab),
+   as in the original (v1), at the owner's wish; the shared FX and Post layers are there too, all off to begin with. */
 const coarse = matchMedia('(pointer:coarse)').matches, RENDERING = /[?&]render=/.test(location.search);
 const $say = document.getElementById('say'); let sayT = 0;
 function say(t, ms) { clearTimeout(sayT); $say.textContent = t || ''; if (t && ms) sayT = setTimeout(() => { $say.textContent = ''; }, ms); }
@@ -42,26 +42,25 @@ const TABS = SplatTide.tabs({coarse, sceneRows: [
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
 const panel = Confluence.createPanel({
-  chain: true, grid: true, chainQuiet: true, chainOn: ['lsmear', 'lprism', 'lglow', 'lgrain'],
+  chain: true, grid: true, chainQuiet: true,
   title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
-  quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain'], line: ['winddir', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
-    tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', tiles: '#c4b5ea', light: '#f0d88e', net: '#dcc9a0', view: '#a9b4ee', finish: '#e6b3c6'})[gid.split('/')[0]] || null},
+  quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'focus'], line: ['winddir', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
+    tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
   shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, r: {label: 'Back to the path', run: lookHome}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',
-    {label: 'Assemble', run: assemble, key: 'A', group: 'Scene'}, {label: 'Surge', run: surge, key: 'S', group: 'Wave'}, {label: 'Scan', run: sweep, key: 'L', group: 'Scan'}, {label: 'Back to the path', run: lookHome, key: 'R', group: 'Walk'}],
+    {label: 'Assemble', run: assemble, key: 'A', group: 'Place'}, {label: 'Surge', run: surge, key: 'S', group: 'Waves'}, {label: 'Scan', run: sweep, key: 'L', group: 'Scan'}, {label: 'Back to the path', run: lookHome, key: 'R', group: 'Walk'}],
   events: [['assemble', 'It starts to assemble']],
   reactions: [['assemble', 'Assemble', assemble], ['surge', 'Surge', surge], ['scan', 'Scan', sweep]],
   isPaused: () => paused,
 });
 const V = panel.values;
 
-/* the shared effects the page starts with (once; after that they are yours to change) */
+/* the page's first days used the shared Smear, Prism, Glow and Grain for what its own Effects do now: once, switch those four off again */
 try {
-  if ('gx_pat' in V && !localStorage.getItem('splat-tide-fx1')) {
-    localStorage.setItem('splat-tide-fx1', '1');
-    const fx = {gx_gwamt: .55, gx_gwrad: 90, gx_gwthr: .45, gx_gwknee: .6, gx_gwtint: '#ffe2cf', gx_smamt: .45, gx_smlen: 420, gx_smdir: 0, gx_smway: 'both', gx_smsoft: .7, gx_smthr: .62, gx_smtint: '#74b2ff',
-      gx_pramt: 7, gx_prway: 'out', gx_predge: 1, gx_gnamt: .12, gx_gnsize: 1.3, gx_gndark: .6};
-    for (const k in fx) if (k in V) panel.set(k, fx[k]);
+  if ('gx_pat' in V && localStorage.getItem('splat-tide-fx1') === '1') {
+    localStorage.setItem('splat-tide-fx1', '2');
+    const p = JSON.parse(V.gx_pat); p.m = p.m || {}; for (const id of ['lsmear', 'lprism', 'lglow', 'lgrain']) p.m[id] = 'off';
+    panel.set('gx_pat', JSON.stringify(p));
   }
 } catch (e) {}
 

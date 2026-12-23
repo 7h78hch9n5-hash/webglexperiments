@@ -1,7 +1,7 @@
 /* Splat Tide: a jungle path of points or splats, or a splat / point-cloud file of your own. Not a copy: the picture, the controls and the
    presets are the gallery page's own files (experiments/splat-tide/src), so a change there changes both. Here everything that moves is set
-   from the clock on a jump, so any moment looks the same however it is reached; a render first runs a short stretch, for Trails and Depth
-   echo. In Interact the pointer pushes the scene and a drag looks round. A file is kept in this browser under `file`. The page's walking by
+   from the clock on a jump, so any moment looks the same however it is reached; a render first runs a short stretch, for Trails, Depth
+   echo and Datamosh. In Interact the pointer pushes the scene and a drag looks round. A file is kept in this browser under `file`. The page's walking by
    holding is Forward and Place on the path here, so it can have keyframes. */
 import '../../experiments/splat-tide/src/engine.js';
 import '../../experiments/splat-tide/src/files.js';
@@ -26,8 +26,6 @@ function borrow(gl, key, make) {
 
 export default {
   kind: 'splat', name: 'Splat Tide', slug: 'splat-tide',
-  startFx: () => [['smear', { amt: 0.45, len: 420, dir: 0, way: 'both', soft: 0.7, thr: 0.62, tint: '#74b2ff' }], ['prism', { amt: 7, way: 'out', edge: 1 }],
-    ['glow', { amt: 0.55, rad: 90, thr: 0.45, knee: 0.6, tint: '#ffe2cf' }], ['grain', { amt: 0.12, size: 1.3, dark: 0.6 }]],
   create(host) {
     const gl = host.gl, V = host.values, view = ST.createView(gl), clock = ST.createClock(), S = clock.S;
     let has = null, loan = null, opening = null, dead = false, note = null, first = true, touched = false, given = null, grab = null;
@@ -91,7 +89,7 @@ export default {
         if (f.jumped || first) {
           clock.jump(P, f.t); if (fixed) q.amt = 1; else if (f.rendering) q.amt = 0;
           S.sync = true;
-          if (f.rendering && (P.trail > 0.001 || P.echo > 0.001)) {                   // the moments before, for what trails and the echo remember
+          if (f.rendering && (P.trail > 0.001 || P.echo > 0.001 || P.mosh > 0.001)) {                   // the moments before, for what trails, the echo and the datamosh remember
             const n = 24, dt = 1 / 30; clock.jump(P, f.t - n * dt); if (fixed) { q.x = +V.ptrx; q.y = +V.ptry; }
             for (let i = 0; i < n; i++) { view.render(out.fb, out.w, out.h, P, S); S.fresh = false; clock.step(P, dt); }
           }
