@@ -18,6 +18,8 @@ import { hasLooks, lookAt, lookValues, lookFx, setLookValue, setLookFx, setLook,
 import { playRows, playChange, tickSteps, redrawSteps } from './steps.js';
 import { ensurePlay, playOf, placePat } from './core/play.js';
 import { createLive } from './core/live.js';
+import { createLibrary } from './library.js';
+import { createCanvasTool, cropLayers } from './canvas-size.js';
 import { openPicture, pictureSize, sendPicture } from './picture.js';
 import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline, learnNote, firstTrack, tracksUsed } from './signals.js';
 
@@ -38,6 +40,7 @@ const I = {
   dup: ICON('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
   del: ICON('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>'),
   layers: ICON('<path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12 12 17l9.5-5"/><path d="M2.5 16 12 21l9.5-5"/>'),
+  gallery: ICON('<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>'),
   file: ICON('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'),
   signals: ICON('<path d="M3 12h3l3-7 4 14 3-7h5"/>'),
   render: ICON('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/>'),
@@ -238,10 +241,35 @@ function liveButtons(id, tabs) {
 
 const compOpts = () => { const l = store.list(); return l.length ? l.map((x) => [x.id, x.name || 'Untitled']) : [['', 'Nothing saved yet']]; };
 
+/* the gallery: experiments, building blocks and effects to add (library.js) */
+const library = createLibrary({
+  LAYERS, EFFECTS, FX_GROUPS, tl: () => tl,
+  target: () => { const L = comp.sel !== 'comp' && findLayer(comp, comp.sel); return L ? L.name : 'the whole picture'; },
+  overPicture: (x, y) => { const R = stageRect(); return x >= R.x && x <= R.x + R.w && y >= R.y && y <= R.y + R.h; },
+  pickAt: (x, y) => { const R = stageRect(), id = engine.pick(comp, (x - R.x) / R.w, (y - R.y) / R.h); return id && findLayer(comp, id); },
+  addLayer: (kind, p) => addLayer(kind, p),
+  addFx(kind, p) {
+    if (p && p.layerAt != null) { addLayer('adjust', { index: p.index, at: p.layerAt }); }
+    else if (p) { const id = p.on ? p.on.id : 'comp'; if (comp.sel !== id) select(id); }
+    const L = comp.sel !== 'comp' && findLayer(comp, comp.sel);
+    fxAct(L || comp.master, 'add', kind);
+    say(EFFECTS[kind].name + ' is on ' + (L ? L.name : 'the whole picture') + ' now.');
+  },
+});
+/* + Layer: the gallery's layers, opened when it is not on show */
+function showGallery() {
+  if (innerWidth < 820) return false;
+  if (!LP.isOpen()) { const b = LP.element.querySelector('.ctl-hide'); if (b) b.click(); }
+  LP.showTab('gallery');
+  const g = LP.element.querySelector('.lib'); if (g) { g.classList.remove('lib-wink'); void g.offsetWidth; g.classList.add('lib-wink'); }
+  return true;
+}
+
 const LP = C.createPanel({
   title: 'Studio', side: 'left', presets: false, lfo: false, scenes: false, storageKey: 'studio-left', start: 'open', keys: false, foot: false,
-  railNames: { file: 'File', signals: 'Signals', render: 'Render' }, railIcons: { file: I.file, signals: I.signals, render: I.render },
+  railNames: { gallery: 'Gallery', file: 'File', signals: 'Signals', render: 'Render' }, railIcons: { gallery: I.gallery, file: I.file, signals: I.signals, render: I.render },
   tabs: [
+    ...library.tabs,
     { id: 'file', name: 'File', groups: [
       { name: 'Composition', flat: true, rows: [
         { k: 'st_name', type: 'text', title: true, value: comp.name, placeholder: 'Composition name', maxLength: 60 },
@@ -270,14 +298,16 @@ function drawLeft() {
   LP.set('st_name', comp.name, true);
 }
 
-function addLayer(kind) {
+/* place (from the gallery): index in the stack, at = the beat its clip starts */
+function addLayer(kind, place) {
   const n = comp.layers.filter((l) => l.kind === kind).length;
   const l = newLayer(comp, kind, LAYERS[kind].name + (n ? ' ' + (n + 1) : ''));
   // some kinds come with the effects that make their look (Light Leaks: smear, prism, glow, grain)
   if (LAYERS[kind].startFx) (LAYERS[kind].startFx(l.values) || []).forEach(([k, v]) => { if (EFFECTS[k]) l.fx.push(newFx(comp, k, v)); });
   // a new layer goes above the one selected (or on top)
   const i = comp.layers.findIndex((x) => x.id === comp.sel);
-  comp.layers.splice(i >= 0 ? i + 1 : comp.layers.length, 0, l);
+  comp.layers.splice(place ? Math.min(place.index, comp.layers.length) : i >= 0 ? i + 1 : comp.layers.length, 0, l);
+  if (place && place.at > 0 && !live.on) l.in = place.at;
   // added while a scene plays: it belongs to that scene
   if (live.on && live.scene) { comp.scenes.forEach((s) => { s.cells[l.id] = { off: s.id !== live.scene, name: l.name, values: {}, fx: {}, play: {} }; }); live.relink(); }
   engine.sync(comp); select(l.id); save();
@@ -380,7 +410,7 @@ function fileAct(a, id) {
 function select(id) {
   if (id !== comp.sel && ctx.tl) ctx.tl.closePops();
   comp.sel = id;
-  buildInspector(); save();
+  buildInspector(); library.refresh(); save();
 }
 
 const fxName = (owner, fx) => {
@@ -480,9 +510,9 @@ function fxAct(owner, a, id) {
 }
 
 const ASPECTS = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '4:3': [4, 3], '21:9': [21, 9] };
-function aspectOf(c) { let best = '16:9', d = 1e9; for (const k in ASPECTS) { const e = Math.abs(ASPECTS[k][0] / ASPECTS[k][1] - c.w / c.h); if (e < d) { d = e; best = k; } } return best; }
+function aspectOf(c) { let best = '16:9', d = 1e9; for (const k in ASPECTS) { const e = Math.abs(ASPECTS[k][0] / ASPECTS[k][1] - c.w / c.h); if (e < d) { d = e; best = k; } } return d < 0.01 ? best : 'free'; }
 function setSize(aspect, res) {
-  const a = ASPECTS[aspect] || ASPECTS['16:9'], s = +res || 1080;
+  const a = ASPECTS[aspect] || [comp.w, comp.h], s = +res || 1080;
   if (a[0] >= a[1]) { comp.h = s; comp.w = Math.round(s * a[0] / a[1] / 2) * 2; } else { comp.w = s; comp.h = Math.round(s * a[1] / a[0] / 2) * 2; }
 }
 
@@ -516,8 +546,9 @@ function buildInspector() {
     title = 'Composition';
     tabs = [{ id: 'comp', name: 'Composition', groups: [
       { name: 'Picture', open: true, rows: [
-        { k: 'c_aspect', type: 'chips', shapes: true, label: 'Shape', value: '16:9', options: Object.keys(ASPECTS).map((k) => [k, k]) },
+        { k: 'c_aspect', type: 'chips', shapes: true, label: 'Shape', value: '16:9', options: Object.keys(ASPECTS).map((k) => [k, k]).concat([['free', 'Own']]) },
         { k: 'c_res', type: 'chips', seg: true, label: 'Resolution', value: '1080', options: [['720', '720p'], ['1080', '1080p'], ['1440', '1440p'], ['2160', '4K']] },
+        { type: 'buttons', buttons: [{ label: 'Crop or resize on the picture', onClick: () => canvasTool.set(true) }] },
         { type: 'color', colors: [{ k: 'c_bg', label: 'Background', value: '#000000' }] },
         { k: 'c_tempo', label: 'Tempo', min: 40, max: 240, step: 0.5, value: 120, format: (v) => v.toFixed(1) + ' bpm' },
         { k: 'c_preview', type: 'chips', seg: true, label: 'Preview', value: 'full', options: [['full', 'Full'], ['half', 'Half'], ['quarter', 'Quarter']],
@@ -534,7 +565,11 @@ function buildInspector() {
       if (mtc.change(k, v) || playSet(k, v)) return;
       if (k === '_fxlist') { if (v) insp.showTab('fx-' + v); return; }
       if (fxSet(k, v)) return;
-      if (k === 'c_aspect' || k === 'c_res') setSize(insp.get('c_aspect'), insp.get('c_res'));
+      if (k === 'c_aspect' || k === 'c_res') {
+        const was = k === 'c_aspect' ? aspectOf(comp) : String(Math.min(comp.w, comp.h)); if (v === was) return;      // (opening the panel changes nothing)
+        if (v === 'free') { insp.set(k, was, true); canvasTool.set(true); return; }                                     // a shape of your own is drawn on the picture
+        setSize(k === 'c_aspect' ? v : aspectOf(comp), k === 'c_res' ? v : Math.min(comp.w, comp.h)); insp.status(comp.w + ' × ' + comp.h); drawRender();
+      }
       else if (k === 'c_bg') comp.bg = v;
       else if (k === 'c_tempo') { comp.tempo = v; clock.tempo = v; }
       else if (k === 'c_preview') comp.preview = v;
@@ -668,7 +703,7 @@ const tl = createTimeline({
   get comp() { return comp; }, clock, sound, engine, LAYERS, findLayer, findFx,
   select: (id) => select(id), addLayer: (k) => addLayer(k), layerAct: (a, id, d) => layerAct(a, id, d), save: () => save(),
   rename(id, name) { const L = findLayer(comp, id); if (!L) return; L.name = name; save(); if (inspFor === id && insp) insp.set('_name', name, true); },
-  togglePlay,
+  togglePlay, showGallery,
   labelOf(id, k) {
     const c = specOf(ctx, id, k), f = findFx(comp, id);
     return (f ? fxName(f.owner, f.fx) + ' · ' : '') + (c ? c.label : k);
@@ -834,7 +869,14 @@ addEventListener('keydown', (e) => {
   else if (live.on && /^[0-9]$/.test(e.key) && tl.launchKey((+e.key + 9) % 10)) e.preventDefault();
   else if (e.key === 'Home') { e.preventDefault(); clock.seekBeats(0); }
   else if (e.key === 'm' || e.key === 'M') tl.marker();
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && tl.removePicked()) e.preventDefault();
+  else if (e.key === 'Delete' || e.key === 'Backspace') {               // the picked keys, else the selected layer
+    e.preventDefault();
+    if (e.repeat || tl.removePicked()) return;
+    const L = comp.sel !== 'comp' && findLayer(comp, comp.sel); if (!L) return;
+    histCommit();                                                             // (what came just before is a step of its own)
+    comp.sel = 'comp'; layerAct('del', L.id); library.refresh(); histCommit();              // (nothing is selected after it, so a second press deletes nothing more)
+    say('Deleted ' + L.name + '. ' + (/Mac|iP/.test(navigator.platform) ? '⌘Z' : 'Ctrl Z') + ' brings it back.');
+  }
 });
 
 drawLeft();
@@ -854,10 +896,11 @@ function stageRect() {
   }
   // the timeline runs along the bottom between the panels; the picture has what is left above it
   const th = typeof tl !== 'undefined' ? tl.height() : 0, H2 = H - th;
-  const pad = W >= 820 ? 24 : 8, aw = r - l - pad * 2, ah = H2 - pad * 2, k = Math.max(0.01, Math.min(aw / comp.w, ah / comp.h));
+  const cr = typeof canvasTool !== 'undefined' && canvasTool.on, top = cr ? canvasTool.room() : 0;      // cropping: room for its bar, and to pull the frame outward
+  const pad = cr ? (W >= 820 ? 56 : 28) : W >= 820 ? 24 : 8, aw = r - l - pad * 2, ah = H2 - top - pad * 2, k = Math.max(0.01, Math.min(aw / comp.w, ah / comp.h));
   const w = comp.w * k, h = comp.h * k;
   // on a phone the panels are sheets over the bottom: the picture sits at the top
-  return { x: l + (r - l - w) / 2, y: W >= 820 ? (H2 - h) / 2 : pad, w, h, cx: (l + r) / 2, l, r };
+  return { x: l + (r - l - w) / 2, y: W >= 820 ? top + (H2 - top - h) / 2 : top + pad, w, h, cx: (l + r) / 2, l, r };
 }
 
 let fpsN = 0, fpsT = performance.now(), fpsText = '';
@@ -904,6 +947,7 @@ function frame(now) {
   followLooks(); followKeys();
   tl.tick(R);
   drawOutline(R);
+  canvasTool.tick(R, innerHeight - tl.height()); sizeLabel();
   tickSignals(ctx, now);
   requestAnimationFrame(frame);
 }
@@ -918,19 +962,34 @@ mod.pointer = pointer;
 const modeEl = document.createElement('div');
 modeEl.className = 'st-mode'; modeEl.setAttribute('role', 'radiogroup'); modeEl.setAttribute('aria-label', 'What the pointer does on the picture');
 modeEl.innerHTML = '<button type="button" data-m="select" role="radio" title="Click a layer to select it, drag to move it">Select</button>' +
-  '<button type="button" data-m="interact" role="radio" title="The pointer plays the layers that follow it (I)">Interact</button>';
+  '<button type="button" data-m="interact" role="radio" title="The pointer plays the layers that follow it (I)">Interact</button>' +
+  '<i></i><button type="button" data-crop title="Crop or resize the canvas (C)">' + ICON('<path d="M7 2.5V17h14.5M2.5 7H17v14.5"/>') + '<span></span></button>';
 document.body.appendChild(modeEl);
 let interact = false;
 function setInteract(on) {
   interact = !!on;
-  modeEl.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.m === 'interact') === interact)));
+  modeEl.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-checked', String((b.dataset.m === 'interact') === interact)));
   canvas.style.cursor = interact ? 'crosshair' : '';
 }
-modeEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setInteract(b.dataset.m === 'interact'); });
+modeEl.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && 'crop' in b.dataset) { canvasTool.set(true); b.blur(); } else if (b) setInteract(b.dataset.m === 'interact'); });
 addEventListener('keydown', (e) => {
   if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) && !e.target.isContentEditable) setInteract(!interact);
 });
 setInteract(false);
+/* the canvas tool: crop or resize the picture (canvas-size.js) */
+let sized = '';
+const sizeLabel = () => { const t = comp.w + ' × ' + comp.h; if (t !== sized) { sized = t; modeEl.querySelector('[data-crop] span').textContent = 'Canvas ' + t; } };
+var canvasTool = createCanvasTool({
+  get comp() { return comp; }, stageRect,
+  changed(on) { modeEl.hidden = on; if (on && tl) tl.closePops(); if (on && innerWidth < 820) [insp, LP].forEach((q) => q && q.isOpen() && q.hide()); },      // (a phone: the panel would lie over the picture)
+  apply(w, h, crop) {
+    if (crop) cropLayers(comp, crop, (L) => !(LAYERS[L.kind] && LAYERS[L.kind].ownsTransform));
+    ctx.step = (crop ? 'Crop ' : 'Size ') + w + ' × ' + h;
+    comp.w = w; comp.h = h;
+    engine.sync(comp); buildInspector(); drawRender(); tl.redraw(); save();
+  },
+});
+addEventListener('keydown', (e) => { if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && !e.target.isContentEditable && !rendering) canvasTool.set(!canvasTool.on); });
 
 function picAt(e) { const R = stageRect(); return { R, u: (e.clientX - R.x) / R.w, v: (e.clientY - R.y) / R.h }; }
 function tellLayers(type, e, p) {
@@ -947,7 +1006,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const inside = p.u >= 0 && p.v >= 0 && p.u <= 1 && p.v <= 1;
   const hit = inside ? engine.pick(comp, p.u, p.v) : null;
   if (!hit) { if (comp.sel !== 'comp') select('comp'); return; }
-  if (hit !== comp.sel) select(hit);
+  tl.unpick(); if (hit !== comp.sel) select(hit);
   const L = findLayer(comp, hit); if (!L) return;
   drag = { id: e.pointerId, L, x0: e.clientX, y0: e.clientY, vx: valsNow(L)._x, vy: valsNow(L)._y, R: p.R, moved: false };
   canvas.setPointerCapture(e.pointerId);
@@ -1111,7 +1170,7 @@ function drawOutline(R) {
   if (outC.width !== Math.round(W * dpr) || outC.height !== Math.round(H * dpr)) { outC.width = Math.round(W * dpr); outC.height = Math.round(H * dpr); }
   const g = outC.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const L = comp.sel !== 'comp' && findLayer(comp, comp.sel);
-  if (!L || interact || !L.on) return;
+  if (!L || interact || !L.on || canvasTool.on) return;
   const c = engine.bounds(L, drag || (outN++ % 4 === 0)); if (!c) return;
   const live = engine.live.get(L.id) || {}, off = !!live.__hide;
   const pts = c.map(([u, v]) => [R.x + u * R.w, R.y + v * R.h]);
@@ -1131,4 +1190,4 @@ function drawOutline(R) {
   g.restore();
 }
 
-window.__studio = { undo, redo, history: () => HIST.map((h, i) => ({ label: h.label, current: i === hpos })), split: splitLayer, stageRect, stepOnce, setInteract, live, setLive, openPicture, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, ableton, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };
+window.__studio = { library, canvasTool, undo, redo, history: () => HIST.map((h, i) => ({ label: h.label, current: i === hpos })), split: splitLayer, stageRect, stepOnce, setInteract, live, setLive, openPicture, get interact() { return interact; }, pointer, get comp() { return comp; }, engine, clock, mod, midi, sound, filePlayer, ableton, emit, controlsOf: (id) => controlsOf(ctx, id), select, addLayer, layerAct, fxAct, get insp() { return insp; }, LP, tl, startRender, renderSpan, get rendering() { return rendering; } };

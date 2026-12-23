@@ -255,7 +255,7 @@ vec3 pal(float v){
   return mix(uC2,uC3,v-2.);
 }
 void main(){
-  float m = min(uRes.x,uRes.y);
+  float m = min(uRes.y, uRes.x*9./16.);
   vec2 uv = (gl_FragCoord.xy - .5*uRes)/m;
   float px = 1./m;
   float hh = .5*uRes.y/m;

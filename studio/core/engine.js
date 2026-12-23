@@ -3,6 +3,8 @@
 
    A layer kind (studio/layers/*.js) is { kind, name, ownsTransform?, blend?, load?(), create(host) → instance }
      instance = { tabs: [kit tabs], presets?, render(target, f), change?(k, v), resize?(W, H), dispose?() }
+     f.ref (host.ref): the height a 16:9 picture as wide as this one would have (never more than H). An experiment sizes what it shows
+       by it, not by H, so on a narrower canvas the whole view gets smaller instead of being cut off at the sides (util.js lens for cameras).
      ownsTransform: the layer draws itself moved and turned (crisp type and shapes); otherwise its whole picture is moved here.
    An effect kind (studio/effects/*.js) is { kind, name, rows: [kit rows], create(host) → { render(src, dst, f, v), dispose?() } }
    f.jumped: the clock jumped this frame (a scrub, a loop, a render's first frame): a layer or effect that adds things up over
@@ -182,7 +184,7 @@ export function createEngine(gl, hooks = {}) {
     const vals = E.liveOf(layer);
     return {
       gl, engine: E, layer,
-      get W() { return E.W; }, get H() { return E.H; }, get unit() { return E.unit; },
+      get W() { return E.W; }, get H() { return E.H; }, get unit() { return E.unit; }, get ref() { return E.ref; },
       values: vals,
       saved: layer.values,
       // the layer changes a value itself. On a layer with looks that holds until the look changes (it is not saved), unless a
@@ -278,7 +280,7 @@ export function createEngine(gl, hooks = {}) {
   E.resize = (W, H) => {
     W = Math.max(2, Math.round(W)); H = Math.max(2, Math.round(H));
     if (W === E.W && H === E.H) return;
-    E.W = W; E.H = H; E.unit = Math.min(W, H) / 1080;
+    E.W = W; E.H = H; E.unit = Math.min(W, H) / 1080; E.ref = Math.min(H, W * 9 / 16);
     E.acc.concat(E.tmp, E.acc3 || []).forEach((t) => t.resize(W, H));
     for (const rec of E.inst.values()) { rec.rt.resize(W, H); if (rec.inst && rec.inst.resize) rec.inst.resize(W, H); }
   };
@@ -319,7 +321,7 @@ export function createEngine(gl, hooks = {}) {
   };
   E.render = (comp, clock) => {
     const t0 = performance.now(), W = E.W, H = E.H; E.n++;
-    const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, rendering: !!clock.rendering, jumped: !!clock.jumped, W, H, unit: E.unit };
+    const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, rendering: !!clock.rendering, jumped: !!clock.jumped, W, H, unit: E.unit, ref: E.ref };
     let a = E.acc[0], b = E.acc[1], spare = E.acc3;
     const bg = hexRGB(comp.bg);
     draw(gl, P.fill, a, { uC: [bg[0], bg[1], bg[2], 1] });

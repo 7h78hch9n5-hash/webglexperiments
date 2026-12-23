@@ -12,7 +12,7 @@ precision highp float;
 in vec2 vUv;
 out vec4 oc;
 `;
-const COMMON = HEAD + `uniform vec2  u_res;
+const COMMON = HEAD + `uniform vec2  u_res; uniform float u_ref;
 uniform float u_time;
 uniform vec2  u_seed;
 uniform float u_delay, u_warp, u_evolve, u_scale, u_angle, u_swirl, u_swirlScale, u_fray, u_zscale;
@@ -88,7 +88,7 @@ void setupFrame(float t) {
   g_tilt   = fbm(vec3(t * 0.25 * u_evolve + 7.0, 5.3, 0.0), 3.0) * 0.9 * u_wander;
 }
 vec2 toField(vec2 suv) {
-  vec2 uv = (suv * 2.0 - 1.0) * vec2(u_res.x / u_res.y, 1.0);
+  vec2 uv = (suv * 2.0 - 1.0) * vec2(u_res.x, u_res.y) / u_ref;
   vec2 r = mat2(g_ca, -g_sa, g_sa, g_ca) * uv;
   r.y -= g_wander + r.x * g_tilt;
   return r;
@@ -96,7 +96,7 @@ vec2 toField(vec2 suv) {
 vec2 toScreen(vec2 a) {
   vec2 r = vec2(a.x, a.y + g_wander + a.x * g_tilt);
   vec2 uv = mat2(g_ca, g_sa, -g_sa, g_ca) * r;
-  return (uv / vec2(u_res.x / u_res.y, 1.0)) * 0.5 + 0.5;
+  return (uv * u_ref / u_res) * 0.5 + 0.5;
 }
 
 // The volume coordinate. The third axis is time, delayed by distance from the
@@ -223,7 +223,7 @@ void main() {
   l += length(vec2(gx, gy)) * u_rim * 3.0;
   l = pow(l, u_gamma);
   l += b * u_bloom;
-  vec2 uv = (vUv * 2.0 - 1.0) * vec2(u_res.x / u_res.y, 1.0);
+  vec2 uv = (vUv * 2.0 - 1.0) * vec2(max(u_res.x / u_res.y, 16.0 / 9.0), 1.0);
   l *= smoothstep(1.9 * u_vignette + 0.3, 0.6, abs(uv.x));
   l = clamp(l, 0.0, 1.0);
   l = u_lift + (1.0 - u_lift) * l;
@@ -316,21 +316,21 @@ export default {
     const tAux = T(), tA = T(), tB = T(), time = phase(), whirl = new Float32Array(N * 4); let tf = [T(), T()], next = 0, last = null, seed = [0, 0], wantSeed = false, stir = [];
     /* a whirl at u, v (0..1 across the picture from the top left) */
     const add = (u, v, spin) => {
-      const V = host.values, x = (u * 2 - 1) * aspect, y = 1 - v * 2, a = V.angle * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+      const V = host.values, x = (u * 2 - 1) * aspect, y = (1 - v * 2) * tall, a = V.angle * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
       whirl.set([ca * x - sa * y, sa * x + ca * y, spin * 0.06 * V.touchStrength, V.touchRadius], (next++ % N) * 4);
     };
-    let aspect = 16 / 9; const RUN = 40, edited = watch();
+    let aspect = 16 / 9, tall = 1; const RUN = 40, edited = watch();
     return {
       tabs: TABS, presets: Object.keys(PRESETS).map((name) => ({ name, values: PRESETS[name] })),
       actions: [['stir', 'Stir', (s) => stir.push(typeof s === 'number' ? s : 1)], ['seed', 'New seed', () => { wantSeed = true; }]],
       pointer(e) {
         if (!e || e.type === 'pointerup' || e.type === 'pointercancel' || !e.buttons || e.x == null) { last = null; return; }
         if (!last) { last = [e.x, e.y]; return; }
-        const dx = (e.x - last[0]) * 2 * aspect, dy = -(e.y - last[1]) * 2, sp = Math.hypot(dx, dy); if (sp < 0.04) return;
+        const dx = (e.x - last[0]) * 2 * aspect, dy = -(e.y - last[1]) * 2 * tall, sp = Math.hypot(dx, dy); if (sp < 0.04) return;
         add(e.x, e.y, (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : -1) : dy > 0 ? -1 : 1) * Math.min(1, sp * 8)); last = [e.x, e.y];
       },
       render(out, f) {
-        const V = host.values, W = f.W, H = f.H, dt = f.dt || 0; aspect = W / H;
+        const V = host.values, W = f.W, H = f.H, dt = f.dt || 0; aspect = W / f.ref; tall = H / f.ref;
         if (f.jumped) { whirl.fill(0); next = 0; }
         if (wantSeed) { seed = [hash1(f.t * 5.13 + 2) * 100, hash1(f.t * 5.13 + 9) * 100]; wantSeed = false; }
         // stirred by an action: somewhere that the moment decides, so a render repeats it
@@ -339,7 +339,7 @@ export default {
         for (let i = 0; i < N; i++) { whirl[i * 4 + 2] *= fade; whirl[i * 4 + 3] += 0.09 * dt; }
         tAux.resize(W >> 2, H >> 2); tA.resize(W >> 2, H >> 2); tB.resize(W >> 2, H >> 2);
         const touched = edited(V), fresh = f.jumped || (touched && !(dt > 0)) || tf[0].w !== W || tf[0].h !== H; tf[0].resize(W, H); tf[1].resize(W, H);
-        const U = { u_res: [W, H], u_seed: seed, u_angle: V.angle * Math.PI / 180 }; for (const k of FIELD_KEYS) U['u_' + k] = V[k];
+        const U = { u_res: [W, H], u_ref: f.ref, u_seed: seed, u_angle: V.angle * Math.PI / 180 }; for (const k of FIELD_KEYS) U['u_' + k] = V[k];
         const flow = (at, d, first) => {
           U.u_time = at;
           draw(gl, aux, tAux, Object.assign({ u_vort: { v4: whirl } }, U));

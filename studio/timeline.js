@@ -72,7 +72,7 @@ export function createTimeline(T) {
       <button type="button" class="tl-ib tl-foldb" data-a="fold" title="Fold the timeline">${I.fold}</button>
     </div>
     <div class="tl-main">
-      <div class="tl-corner"><span>Layers</span><button type="button" class="tl-tb" data-a="add" aria-haspopup="menu" title="Add a layer above the selected one">+ Layer</button></div>
+      <div class="tl-corner"><span>Layers</span><button type="button" class="tl-tb" data-a="add" aria-haspopup="menu" title="Pick a layer from the gallery">+ Layer</button></div>
       <canvas class="tl-ruler"></canvas>
       <div class="tl-scroll"><div class="tl-names"></div><div class="tl-track"><canvas class="tl-rows"></canvas></div></div>
     </div>`;
@@ -210,7 +210,7 @@ export function createTimeline(T) {
         while (lastY - ev.clientY > step * 0.6) { lastY -= step; T.layerAct('up', L.id, true); }
       };
       const up = () => { n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
-        n.classList.remove('drag'); if (!moved) T.select(L.id); else { T.save(); sig = ''; } };
+        n.classList.remove('drag'); if (!moved) { sel.clear(); T.select(L.id); } else { T.save(); sig = ''; } };
       n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
     });
   }
@@ -319,6 +319,7 @@ export function createTimeline(T) {
     else if (a === 'fit') fit();
     else if (a === 'fold') { ui.open = !ui.open; keepUi(); }
     else if (a === 'add') {
+      if (T.showGallery && T.showGallery()) return;                    // (a phone has no room for it: a menu)
       const r = b.getBoundingClientRect();
       popMenu(r.left, r.top, Object.keys(T.LAYERS).map((k) => [T.LAYERS[k].name, () => T.addLayer(k)]));
     }
@@ -1117,6 +1118,32 @@ export function createTimeline(T) {
     drawRows(rows.length ? rows[rows.length - 1].y + rows[rows.length - 1].h : 0);
   };
   api.selKeys = () => sel.size;
-  api.removePicked = () => { if (sel.size) { removePicked(); return true; } return false; };
+  api.removePicked = () => { if (sel.size && allKeys().some((it) => sel.has(it.key))) { removePicked(); return true; } sel.clear(); return false; };
+  api.unpick = () => sel.clear();
+
+  /* something carried over from the gallery: where would it land? Shows the place; null = not over the timeline (and shows nothing).
+     It lands on a beat at least (finer places: drag the clip afterwards).
+     A layer: { index (in comp.layers), at (beat) }; an effect: { on: a layer } or { layerAt (beat), index } = an Effects layer of its own */
+  const mark = document.createElement('div'); mark.className = 'tl-drop'; mark.hidden = true; el.appendChild(mark);
+  api.dropAt = (x, y, fx) => {
+    mark.hidden = true; if (x == null) return null;
+    const box = el.getBoundingClientRect(); if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+    const L = C().layers, names2 = (i) => (L[i] ? L[i].name : '');
+    if (!ui.open || T.live.on) return fx ? { layerAt: 0, index: L.length, text: 'An Effects layer on top' } : { index: L.length, at: 0, text: 'On top' };
+    const tr = rowsC.getBoundingClientRect(), sc = scroll.getBoundingClientRect(), yy = y - tr.top;
+    const at = x < tr.left ? 0 : Math.max(0, Math.min(len() - 1, snapOf() ? Math.round(bOf(x - tr.left) / Math.max(1, snapOf())) * Math.max(1, snapOf()) : bOf(x - tr.left))), bar = at ? ', from ' + posText(at).split('  ')[0] : '';
+    // the layers as blocks of rows, top first
+    const blocks = []; rows.forEach((r) => { if (r.type === 'layer') blocks.push({ L: r.L, y0: r.y, y1: r.y + r.h }); else if (r.L && blocks.length) blocks[blocks.length - 1].y1 = r.y + r.h; });
+    const show = (o) => { const top = Math.max(sc.top, Math.min(sc.bottom - 2, o.top)); Object.assign(mark.style, { left: o.left - box.left + 'px', width: Math.max(4, box.right - o.left) + 'px', top: top - box.top + 'px', height: Math.max(2, Math.min(sc.bottom, o.top + o.h) - top) + 'px' }); mark.classList.toggle('row', !!o.row); mark.hidden = false; };
+    if (fx) {
+      const b = y >= sc.top && blocks.find((q) => yy >= q.y0 && yy < q.y1);
+      if (b) { show({ left: box.left, top: tr.top + b.y0, h: b.y1 - b.y0, row: true }); return { on: b.L, text: 'On ' + b.L.name }; }
+      show({ left: tr.left + Math.max(0, xOf(at)), top: tr.top + (blocks[0] ? blocks[0].y0 : 0) - 1, h: 2 });
+      return { layerAt: at, index: L.length, text: 'An Effects layer on top' + bar };
+    }
+    const b = blocks.find((q) => yy < (q.y0 + q.y1) / 2), index = b ? L.indexOf(b.L) + 1 : 0, last = blocks[blocks.length - 1];
+    show({ left: tr.left + Math.max(0, xOf(at)), top: tr.top + (b ? b.y0 : last ? last.y1 : 0) - 1, h: 2 });
+    return { index, at, text: (index >= L.length ? 'On top' : 'Under ' + names2(index)) + bar };
+  };
   return api;
 }

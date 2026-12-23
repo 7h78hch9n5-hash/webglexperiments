@@ -3,7 +3,7 @@
    Seed, and the waves, the turning and the ripples that come on the beat are read from the clock, so any moment always looks the same.
    Ground can be see-through. In Interact, a drag turns the view. */
 import { target, bindTarget, program, draw, hexRGB } from '../core/gl.js';
-import { phase, hash1 } from './util.js';
+import { phase, hash1, lens } from './util.js';
 
 const MAX = 200000, RIPS = 12;
 const VS = `#version 300 es
@@ -145,11 +145,11 @@ export default {
         const y = V.yaw * Math.PI / 180, p = V.pitch * Math.PI / 180, cy = Math.cos(y), sy = Math.sin(y), cp = Math.cos(p), sp = Math.sin(p);
         const X = [cy, 0, -sy], Z = [cp * sy, sp, cp * cy], Y = [-sp * sy, cp, -sp * cy], at = [+V.tx, +V.ty, +V.tz], dot = (a) => a[0] * at[0] + a[1] * at[1] + a[2] * at[2];
         const view = new Float32Array([X[0], Y[0], Z[0], 0, X[1], Y[1], Z[1], 0, X[2], Y[2], Z[2], 0, -dot(X), -dot(Y), -dot(Z) - V.dist, 1]);
-        const q = 1 / Math.tan(V.fov * Math.PI / 360);
+        const q = 1 / Math.tan(lens(V.fov, H, f.ref) * Math.PI / 360);
         T.resize(W, H);
         bindTarget(gl, T, true);
         gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE);
-        pDust.use().setAll({ uView: view, uProj: [q * H / W, q], uRip: { v4: rip }, uTime: wave.step(f, +V.speed), uSpin: turn.step(f, +V.spin), uR: R, uK: 1 / V.length, uHeight: +V.height, uSize: +V.size, uFog: +V.fog, uH: H, uIn: hexRGB(V.inner), uOut: hexRGB(V.outer) });
+        pDust.use().setAll({ uView: view, uProj: [q * H / W, q], uRip: { v4: rip }, uTime: wave.step(f, +V.speed), uSpin: turn.step(f, +V.spin), uR: R, uK: 1 / V.length, uHeight: +V.height, uSize: +V.size, uFog: +V.fog, uH: f.ref, uIn: hexRGB(V.inner), uOut: hexRGB(V.outer) });
         gl.bindVertexArray(vao); gl.drawArrays(gl.POINTS, 0, Math.min(MAX, Math.round(V.count))); gl.bindVertexArray(null);
         gl.disable(gl.BLEND);
         draw(gl, pEnd, out, { uTex: { tex: T.tex }, uBg: hexRGB(V.bg), uSee: V.ground === 'clear' ? 1 : 0 });

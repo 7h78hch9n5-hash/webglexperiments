@@ -395,11 +395,11 @@ export default {
         pulse = Math.max(0, pulse - dt * 0.9);
         const m = lean.step(f, V.follow);
 
-        const W = f.W, H = f.H, an = V.angle * Math.PI / 180, unit = Math.min(W, H) * 0.5 * V.size, px = f.unit / unit;
+        const W = f.W, H = f.H, an = V.angle * Math.PI / 180, unit = f.ref * 0.5 * V.size, px = f.ref / 1080 / unit;
         const span = Math.max(W, H) / unit / 2 + 0.7;
         const U = {
           uCenter: [W / 2 * (1 + V.px), H / 2 * (1 + V.py)], uRot: [Math.cos(an), -Math.sin(an)], uLean: [-m[0] * 0.5, -m[1] * 0.5],
-          uUnit: unit, uPx: px, uDpr: f.unit, uT: t, uSeed: seed, uSee: V.see === 'clear' ? 1 : 0,
+          uUnit: unit, uPx: px, uDpr: f.ref / 1080, uT: t, uSeed: seed, uSee: V.see === 'clear' ? 1 : 0,
           uLive: V.live, uIgn: V.ignite, uCut: cutT, uS: [V.stars, V.dust, V.twinkle, sd], uBright: V.bright, uHalo: V.halo, uHot: V.hot,
           uFlick: V.flick, uTint: V.tint, uVary: V.vary, uSway: V.sway, uBreath: V.breath, uPulse: pulse * pulse * V.swell * 2 + beatK * V.beat * 0.9,
           uJ: [jolt[0] * V.jolt, jolt[1] * V.jolt, jolt[2] * V.jolt],

@@ -816,6 +816,20 @@ The README explains the project for humans; this file is the working context.
   Merged here: `claude/project-thread-0jvqxs` (Corridor of 2026-12-21, kit Smear / Rays fix) and `word-sound` (Words › Reacts to sound). Every copied layer's controls, options, ranges and presets were compared with its gallery page
   by catching createPanel: all there, but for what each file's head says was left out. Studio Corridor: reverse and the network keep the stretches made from numbers of their own (genLinks per stretch), mirror() = the wet floor.
   Words' sound (kit/words.js soundAt, for at()): worked out from the file's hit list (C.sound.all), each hit by its number, so jumps and renders repeat; live input goes hit by hit. C.sound.at(band, t) = a band's level at a second of the file.
+  Gallery, canvas tool, Delete (2026-12-23, branch claude/project-thread-mvfe60, from `studio`; the owner's list):
+  Left panel › Gallery (library.js; tabs gallery "Layers" and gallery-fx "Effects"): every kind in LAYERS and EFFECTS as a picture, so a new one turns up by itself. Click adds (a layer above the selected one, an effect
+  on the selected layer or the whole picture); dragged (mouse, pen) onto the timeline a layer lands between two rows and starts at that beat, an effect goes on the layer under it or becomes an Effects layer (tl.dropAt); onto
+  the picture: on top / on the layer there. + Layer opens it (a phone keeps the menu). Pictures: experiments/<slug>/thumb.jpg (kind.slug, else SLUGS in library.js, else the kind's name), the rest studio/thumbs/*.jpg from
+  `npm run studio-thumbs` (software GL; the gentle effects turned up in STRONG): run it for a new effect or building block.
+  The left panel has no search (CSS), and Gallery, File, Signals, Render each have a rail button: [studio] in bundle.js, railNames with an id the kit doesn't know = a section of its own, tabs 'id' and 'id-more' (not yet in the design system).
+  Canvas tool (canvas-size.js; the Canvas button over the picture, key C, Composition › Crop or resize on the picture, shape Own): Crop = a frame with handles; type, shapes and lights stay where they are (cropLayers works _x _y _scale
+  out again in values, looks, scenes and keys), layers that fill the picture fill the new one; it can also be made larger. Resize = everything keeps its place in %. A shape keeps the short side in px. One history step; while it is on stageRect leaves it room.
+  Delete / Backspace: the picked keyframes, else the selected layer (nothing is selected after it; its own undo step).
+  Tested in the sandbox (Chromium, software GL, 1440 and 390 wide): adding, all four kinds of drop, crop / extend / shapes / typed sizes / undo / reload, Delete with and without picked keys and while typing. Not on the Mac, not Safari, not touch.
+  Experiments follow the canvas (2026-12-23, owner: a smaller canvas left Threshold at its old size, cut off): f.ref / host.ref (engine.js) = the height a 16:9 picture as wide as the canvas would have, never more than H.
+  A layer sizes what it shows by it (cameras: util.js lens(deg, H, ref), at most 140 degrees), so on anything narrower than 16:9 the whole view gets smaller and more shows above and below. A new layer should do the same.
+  Tunnel and Emitters do it by a patch (`__page.lens`; NOT seen on a GPU). Not done: Gradient, Dust, Voids II (they go by the short side: nothing is lost in 9:16, but a square cut from 16:9 keeps their size), Words and Eternal Recurrence (sizes in px, as Text).
+  Wider than 16:9 is as before. Tested in the sandbox at 16:9, 1:1 and 9:16, and through the crop tool with undo.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner
