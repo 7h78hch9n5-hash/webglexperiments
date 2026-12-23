@@ -77,19 +77,20 @@ const store = (mode, run) => new Promise((res, rej) => { const o = indexedDB.ope
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });      // lets the message show before a long piece of work
 let mine = null, turns = 0, job = Promise.resolve();
 function show(st, cfg) { const old = scene; scene = SplatTide.createScene(gl, st, cfg, {points: POINTS}); view.setScene(scene); if (old) old.dispose(); lookHome(); if (!RENDERING) clock.assemble(); }
-function load(task) { building = true; job = job.then(task).catch(e => { say(e && e.message ? e.message : 'That file couldn\'t be read.', 7000); if (!scene) return growIt(); }).finally(() => { building = false; }); return job; }
-async function growIt() { say('Growing the jungle…'); await breathe(); show(SplatTide.growJungle(), SplatTide.JUNGLE); say(''); }
+function load(task) { building = true; job = job.then(task).catch(e => { say(e && e.message ? e.message : 'That file couldn\'t be read.', 7000); if (!scene && !failed) return jungle(); }).finally(() => { building = false; }); return job; }
+let failed = false;
+async function jungle() { say('Loading the jungle…'); const st = await SplatTide.loadJungle(k => say('Loading the jungle… ' + Math.round(k * 100) + '%')).catch(e => { failed = true; throw e; }); say('Placing the points…'); await breathe(); show(st, SplatTide.JUNGLE); say(''); }
 async function openMine(file, quarter) {
   const st = await SplatTide.openFile(file, k => say('Reading ' + file.name + '… ' + Math.round(k * 100) + '%'));
   for (let i = 0; i < (quarter || 0) % 4; i++) SplatTide.flipStore(st);
-  say('Placing the points…'); await breathe(); show(st, st.packed ? SplatTide.JUNGLE : null); mine = file; turns = quarter || 0; say('');
+  say('Placing the points…'); await breathe(); show(st, null); mine = file; turns = quarter || 0; say('');
 }
 function pick() {
   return load(async () => {
-    if (V.source !== 'mine') return growIt();
+    if (V.source !== 'mine') return jungle();
     if (!mine) { const k = await store('readonly', s => s.get('mine')).catch(() => null); if (k) { mine = k.file; turns = k.turns || 0; } }
     if (mine) return openMine(mine, turns);
-    say('Drop a .ply or .spz file here, or press Open a file.', 7000); if (!scene) return growIt().then(() => say('Drop a .ply or .spz file here, or press Open a file.', 7000));
+    say('Drop a .ply or .spz file here, or press Open a file.', 7000); if (!scene) return jungle().then(() => say('Drop a .ply or .spz file here, or press Open a file.', 7000));
   });
 }
 function take(file) {
@@ -104,7 +105,7 @@ function turn() {
   if (V.source !== 'mine' || !mine) { say('This is for a file of your own.', 3000); return; }
   load(async () => { say('Turning…'); await breathe(); const st = scene.store; SplatTide.flipStore(st); show(st, null); turns = (turns + 1) % 4; say(''); store('readwrite', s => s.put({file: mine, turns}, 'mine')).catch(() => {}); });
 }
-const isScene = e => e.dataTransfer && [...e.dataTransfer.files].find(f => /\.(ply|spz|bin)$/i.test(f.name));
+const isScene = e => e.dataTransfer && [...e.dataTransfer.files].find(f => /\.(ply|spz)$/i.test(f.name));
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { const f = isScene(e); if (f) { e.preventDefault(); e.stopImmediatePropagation(); take(f); } }, true);          // (a sound file goes on to the Sound tab)
 let sourceWas = V.source;

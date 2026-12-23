@@ -1,5 +1,4 @@
-/* Splat Tide: opening scenes. Splat and point-cloud files (.ply, .spz) are read in the browser and never sent anywhere, and so
-   is the packed format of the first Splat Tide's own jungle (.bin). Each gives a store for SplatTide.createScene. */
+/* Splat Tide: opening scenes. Splat and point-cloud files (.ply, .spz) are read in the browser and never sent anywhere. Each gives a store for SplatTide.createScene. */
 'use strict';
 (() => {
   const {makeStore, byte} = SplatTide;
@@ -144,23 +143,9 @@
     st.n = out;
     return st;
   }
-  /* Splat Tide's own packed scenes (jungle.bin): positions, scales, rotations and colours, one column per field, in a shuffled order */
-  async function parsePacked(file) {
-    let buf = await file.arrayBuffer(); const b = new Uint8Array(buf, 0, 2);
-    if (b[0] === 0x1f && b[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    const hd = new DataView(buf); if (buf.byteLength < 32 || hd.getUint32(0, true) !== 0x32444954) throw new Error("That isn't a scene this page knows.");
-    const m = hd.getUint32(4, true), F = [8, 12, 16, 20, 24, 28].map(o => hd.getFloat32(o, true)), st = makeStore(m), {t0, t1, t2} = st;
-    const p = new Uint16Array(buf, 32, m * 3), sc = new Uint8Array(buf, 32 + m * 6, m * 3), q = new Uint8Array(buf, 32 + m * 9, m * 3), c = new Uint8Array(buf, 32 + m * 12, m * 4);
-    for (let i = 0; i < m; i++) {
-      const o = i * 4, k = i * 3;
-      for (let a = 0; a < 3; a++) { t0[o + a] = F[a] + p[k + a] / 65535 * F[3 + a]; t1[o + 1 + a] = q[k + a]; }
-      t0[o + 3] = sc[k] + sc[k + 1] * 256; t1[o] = sc[k + 2]; for (let a = 0; a < 4; a++) t2[o + a] = c[o + a];
-    }
-    st.packed = true; return st;
-  }
   /* any file of your own */
   async function openFile(file, progress) {
-    const st = /\.spz$/i.test(file.name) ? await parseSpz(file) : /\.bin$/i.test(file.name) ? await parsePacked(file) : await parsePly(file, progress || (() => {}));
+    const st = /\.spz$/i.test(file.name) ? await parseSpz(file) : await parsePly(file, progress || (() => {}));
     if (!st.n) throw new Error('That file has no splats in it.');
     return st;
   }

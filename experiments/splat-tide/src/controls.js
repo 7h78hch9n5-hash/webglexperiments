@@ -24,7 +24,7 @@
         {name: 'Scene', open: true, rows: [...(o.sceneRows || []),
           seg('mode', 'Drawn as', [['points', 'Points'], ['splats', 'Splats']], 'points', 'Points: millions of small dots, which can fly, rise and turn into tiles. Splats: the scene as it was captured, soft and solid.'),
           K('dens', 'Density', .1, 1, .01, c ? .6 : 1, pct, 'How many of the points are drawn. Fewer are drawn a little larger, and run faster.'),
-          K('pt', 'Point size', .5, 4, .05, 1.7, x2, '', PTS),
+          K('pt', 'Point size', .5, 4, .05, 1.9, x2, '', PTS),
           K('asm', 'Assembled', 0, 1, .01, 1, pct, 'Below 100% the points fly apart into dust. Move it, or press Assemble, to see the place put itself together.', PTS)]},
         {name: 'Background', rows: [
           ...(o.studio ? [seg('see', 'Ground', [['colour', 'Filled'], ['clear', 'See-through']], 'colour', 'See-through: only the scene is drawn, so the layers under it show between the points.')] : []),

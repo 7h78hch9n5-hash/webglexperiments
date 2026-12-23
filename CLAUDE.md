@@ -1502,3 +1502,19 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
     up-facing faces by screen position, rippled (noise on the floor's own place, wp.z - uTravel), smeared along the screen's up
     (uUpS) and masked into puddles. Blocks that step up reflect as if at floor height (a small offset, hidden by the ripples).
     Preset After rain. Stills only in the sandbox (desktop, phone, inverted, reverse with twist): no errors.
+
+## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
+
+- `experiments/splat-tide/` (the owner's file "Splat Tide (1).html" = v1, which has no scene inside and asks for one) and the studio layer
+  `studio/layers/splat.js` run the SAME code, `experiments/splat-tide/src/`: engine.js (scene, view, WebGL2), files.js (.ply splats or
+  points, .spz), jungle.js (the path + loader), controls.js (tabs, presets, the clock S: step / jump). A change there changes both.
+- `jungle.bin` (21.5 MB) = the owner's `Jungle Path.ply` (2,350,000 splats), all of it, packed: turned back by the export's own shift (the
+  file puts the walk's start at 0,0 facing -z; the page's path formulas are in the frame it was grown in; checked, the path fits), sorted by
+  place, columns, steps, gzip. Format in jungle.js; the loader shuffles it (Density takes the first share); phones keep half.
+- Its own mosh, pixel sort, bloom, streaks, halation, chroma and grain are gone: the kit's layers do that (Smear, Prism, Glow, Grain are switched
+  on once on a first visit, 'splat-tide-fx1'; in the studio they come as startFx). Kept: trails, depth echo, lens bulge, tint, breathing, focus.
+- Studio: layers showing one scene share its buffers (SCENES, borrow / give). `f.jumped` sets every clock from the time; a render that jumps
+  runs 24 frames first for trails and echo. Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
+- The thumbnail was taken by hand (Loose tiles 30%, standing still); `npm run thumbs -- --all` would make a murkier one.
+- Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
+  a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

@@ -13,6 +13,7 @@ import aperture from './aperture.js';
 import eternal from './eternal.js';
 import corridor from './corridor.js';
 import particles from './particles.js';
+import splat from './splat.js';
 import spectrogram from './spectrogram.js';
 import gradient from './gradient.js';
 import dust from './dust.js';
@@ -23,4 +24,4 @@ import video from './video.js';
 import words from './words.js';
 import adjust from './adjust.js';
 
-export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, eternal, corridor, particles, spectrogram, gradient, dust, tunnel, voids, emitters, words, video, text, shape, light, adjust };
+export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, eternal, corridor, particles, splat, spectrogram, gradient, dust, tunnel, voids, emitters, words, video, text, shape, light, adjust };

@@ -286,6 +286,8 @@ function addLayer(kind) {
 /* a video or a picture dropped anywhere becomes a layer (on a video layer that is selected and still empty: its file) */
 addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
 addEventListener('drop', (e) => {
+  const cloud = e.dataTransfer && [...e.dataTransfer.files].find((x) => /\.(ply|spz)$/i.test(x.name));       // a splat or point cloud: Splat Tide
+  if (cloud) { e.preventDefault(); let L = findLayer(comp, comp.sel); if (!L || L.kind !== 'splat') { addLayer('splat'); L = findLayer(comp, comp.sel); } const i = engine.layerInst(L.id); if (i) i.open(cloud); return; }
   const f = e.dataTransfer && [...e.dataTransfer.files].find((x) => /^(video|image)\//.test(x.type)); if (!f) return;
   e.preventDefault();
   let L = findLayer(comp, comp.sel); if (!L || L.kind !== 'video' || valsNow(L).file) { addLayer('video'); L = findLayer(comp, comp.sel); }
