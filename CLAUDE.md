@@ -1525,10 +1525,13 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - `jungle.bin` (21.5 MB) = the owner's `Jungle Path.ply` (2,350,000 splats), all of it, packed: turned back by the export's own shift (the
   file puts the walk's start at 0,0 facing -z; the page's path formulas are in the frame it was grown in; checked, the path fits), sorted by
   place, columns, steps, gzip. Format in jungle.js; the loader shuffles it (Density takes the first share); phones keep half.
-- Its own mosh, pixel sort, bloom, streaks, halation, chroma and grain are gone: the kit's layers do that (Smear, Prism, Glow, Grain are switched
-  on once on a first visit, 'splat-tide-fx1'; in the studio they come as startFx). Kept: trails, depth echo, lens bulge, tint, breathing, focus.
+- Effects of its own (2026-12-23, owner: "bring it back WITHIN the experiment setting, not in the effects tab"): an exception to the one-shared-FX-panel
+  rule, for this page only. Tab Effects (id `effects`, in the Engine section): bloom, hal, streak / trail, echo / mosh, sort / chroma, grain, grade, tone.
+  Order in postProcess: trails + echo, datamosh, pixel sort, bright parts + blur, final. Numbered by the clock (frameNo), so a moment repeats; alpha kept.
+  The shared layers start all off; a browser that had them switched on ('splat-tide-fx1' = '1') gets those four switched off once.
+  Tabs: Scene (Place, Tiles, Network, Background), Colour, Motion, Light, Camera (Walk, Focus: Focus distance always on show, Lens), Effects.
 - Studio: layers showing one scene share its buffers (SCENES, borrow / give). `f.jumped` sets every clock from the time; a render that jumps
-  runs 24 frames first for trails and echo. Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
+  runs 24 frames first for trails, echo and datamosh. S.ref (from f.ref) opens the lens on canvases narrower than 16:9 (lensOf). Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
 - The thumbnail was taken by hand (Loose tiles 30%, standing still); `npm run thumbs -- --all` would make a murkier one.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

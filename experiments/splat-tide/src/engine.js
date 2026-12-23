@@ -833,7 +833,7 @@ void main(){
         pass(moshProg, md.fbo, w, h, cur.tx, ms.tx);
         gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uPrev, 4); gl.uniform2f(U.uRes, w, h); gl.uniform2f(U.uShiftUv, M.sx, M.sy); gl.uniform1f(U.uZoom, M.zoom);
         gl.uniform1f(U.uKeep, T.fresh || T.moshNew ? 0 : Math.min(0.985, P.mosh * Math.min(1, mag * 1.6) * 1.05));
-        gl.uniform1f(U.uBlock, Math.max(8, Math.round(h / 54))); gl.uniform1f(U.uSeed, frameNo % 1000);
+        gl.uniform1f(U.uBlock, Math.max(8, Math.round((S.ref || h) / 54))); gl.uniform1f(U.uSeed, frameNo % 1000);
         draw3(); bind(4, null); cur = md; T.moshNew = false;
       } else T.moshNew = true;
       if (P.sort > 0.001) {
@@ -863,6 +863,9 @@ void main(){
       for (let i = 3; i < 7; i++) bind(i, null);
       T.fresh = false;
     }
+    // the lens in degrees. In the studio (S.ref: the height a 16:9 picture as wide as this one would have) it opens up on a narrower canvas,
+    // so the view shrinks with the canvas; on the page an upright window only gets a slightly wider one
+    const lensOf = (deg, h, aspect, ref) => !ref ? Math.min(150, deg * (aspect < 1 ? 74 / 58 : 1)) : ref < h - 0.5 ? Math.min(Math.max(deg, 140), 2 * Math.atan(Math.tan(deg * Math.PI / 360) * h / ref) * 180 / Math.PI) : deg;
     function drawScene(P, S, w, h, c, fovy) {
     const asPts = P.mode === 1, pts = scene.pts, clock = S.clock, ptr = S.ptr, HOME = scene.home, syncSort = S.sync;
     const f = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)];
@@ -916,7 +919,7 @@ void main(){
     gl.uniform1f(U.uReach, P.reach * un); gl.uniform1f(U.uContrast, P.contrast);
     gl.uniform1f(U.uEdge, P.edge); gl.uniform1f(U.uMosaic, P.mosaic); gl.uniform1f(U.uTile, P.tile); gl.uniform1f(U.uTileFloat, P.tilefloat); gl.uniform1f(U.uTileT, S.tileT);
     gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uDrift, P.drift); gl.uniform1f(U.uShimmer, P.shimmer); gl.uniform1f(U.uAsm, S.asm);
-    gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, P.aperture * un); gl.uniform1f(U.uMaxCoc, h * 0.03);
+    gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, P.aperture * un); gl.uniform1f(U.uMaxCoc, (S.ref || h) * 0.03);
     // drawing fewer splats (the density slider, or a partly loaded scene) widens the rest to cover for them
     gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, P.dens))));
     gl.uniform1f(U.uPtBase, (scene.ptBase || 0.05 * un) / Math.sqrt(Math.max(0.05, P.dens)));     // fewer dots drawn, each a little wider
@@ -980,7 +983,7 @@ void main(){
         if (S.fresh) T.fresh = true;
         ensureTargets(w, h, P.mode === 1 && P.echo > 0.001, P);
         // lens breathing: the field of view drifts slowly in and out, like a lens hunting for focus
-        const fovy = Math.min(150, P.fov * (aspect < 1 ? 74 / 58 : 1)) * Math.PI / 180 * (1 + P.breath * (0.022 * Math.sin(S.clock * 0.31) + 0.012 * Math.sin(S.clock * 0.83 + 1.3)));
+        const fovy = lensOf(P.fov, h, aspect, S.ref) * Math.PI / 180 * (1 + P.breath * (0.022 * Math.sin(S.clock * 0.31) + 0.012 * Math.sin(S.clock * 0.83 + 1.3)));
         trackCamera(c, h / (2 * Math.tan(fovy / 2)), w, h, scene.unit);
         const sky = P.mode === 1 && P.sky && scene.bg;
         ground = sky ? scene.bg : P.bg;

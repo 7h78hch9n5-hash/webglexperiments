@@ -85,6 +85,7 @@ export default {
         check();
         if (!view.scene) { bindTarget(gl, out, true); return; }
         if (touched) { touched = false; if (!f.dt) S.fresh = true; }                  // changed while stopped: no trail of how it was
+        S.ref = f.ref * out.h / f.H;                                                   // the view goes with the canvas
         const P = ST.numbers(V), q = S.ptr, fixed = V.ptrat === 'place';
         if (f.jumped || first) {
           clock.jump(P, f.t); if (fixed) q.amt = 1; else if (f.rendering) q.amt = 0;
