@@ -165,6 +165,10 @@ const posFromHz = hz => Math.round(Math.log(hz / 0.01) / Math.log(800) * 1000);
 const fmtHz = hz => hz >= 1 ? hz.toFixed(2) + ' Hz' : (1 / hz).toFixed(hz < 0.1 ? 0 : 1) + ' s';
 
 function createPanel(spec) {
+  /* [studio] 2026-12-20 destroy(): the studio rebuilds its inspector for each layer, so a panel can be taken down whole. Its window and
+     document listeners carry one signal, its timers and the elements it puts on the page are listed, and destroy() ends them all. */
+  const KILL = new AbortController(), KI = [], KE = [];
+  const KA = (t, type, fn, o) => t.addEventListener(type, fn, Object.assign({ signal: KILL.signal }, o === true ? { capture: true } : (o || {})));
   const opt = Object.assign({
     title: 'Controls', mount: document.body, storageKey: null, start: 'open',
     lfo: true, tempo: 120, presets: null, keep: [], onChange: null, onPreset: null, onTab: null, migrate: null,
@@ -364,7 +368,7 @@ function createPanel(spec) {
     sg.classList.toggle('cs-more-l', more && sg.scrollLeft > 1); };
   function segFade() { root.querySelectorAll('.ctl-kseg2 .ctl-seg').forEach(segEdge); }
   root.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('ctl-seg')) segEdge(e.target); }, true);
-  window.addEventListener('resize', () => requestAnimationFrame(segFade));
+  KA(window, 'resize', () => requestAnimationFrame(segFade));
   new MutationObserver(() => { if (!shapeQ) shapeQ = requestAnimationFrame(shape); }).observe(body, { childList: true, subtree: true });
   new MutationObserver(() => requestAnimationFrame(segFade)).observe(root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'aria-expanded'] });   // a tab shown, a group opened
   if (!document.querySelector('link[data-ctl-font]')) {   // [surface] Inter + JetBrains Mono
@@ -374,8 +378,8 @@ function createPanel(spec) {
   }
   const fab = el('button', 'ctl-fab', GEAR);
   fab.setAttribute('aria-label', 'Show ' + opt.title);
-  (opt.mount || document.body).appendChild(root);
-  (opt.mount || document.body).appendChild(fab);
+  (KE.push(root), (opt.mount || document.body).appendChild(root));
+  (KE.push(fab), (opt.mount || document.body).appendChild(fab));
 
   /* ------------------------------------------------------- tooltips ---- */
   let openTip = null, openEd = null;
@@ -413,7 +417,7 @@ function createPanel(spec) {
     const r = node.getBoundingClientRect(), b = scrollBox.getBoundingClientRect();
     if (r.bottom > b.bottom - 8) scrollBox.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
   }
-  document.addEventListener('pointerdown', e => {
+  KA(document, 'pointerdown', e => {
     if (openTip && !openTip.el.contains(e.target) && !openTip.btn.contains(e.target)) closeTip();
   }, true);
 
@@ -528,7 +532,16 @@ function createPanel(spec) {
       esc(def.label || def.k) + (def.tip ? '<i aria-hidden="true">i</i>' : '') + '</button>';
   }
   /* a slider spanning a neutral value (0 in a -x..+x range) settles on it while dragging */
-  function neutralOf(def){ return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  function neutralOf(def){ if (def.neutral === false) return null; return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  /* [quiet] 2026-12-21 a two-way control (its neutral point strictly inside the range, not an endless angle): the bar is split at
+     that point and fills from there; a circle grows with the distance from it, filling the half on its side. neutral: false opts out */
+  function biOf(def) { const n = neutralOf(def), wrap = def.wrap != null ? !!def.wrap : def.max - def.min === 360; return !wrap && n != null && n > def.min && n < def.max ? n : null; }
+  function biMark(cell, def, v, live) {                       // --pa (or --la while an LFO or kick moves it): 0..1 away from neutral; ctl-bneg (ctl-lneg) below it
+    const n = biOf(def); if (n == null) return;
+    const a = v >= n ? (v - n) / (def.max - n) : (n - v) / (n - def.min);
+    cell.style.setProperty(live ? '--la' : '--pa', clamp(a, 0, 1).toFixed(4));
+    cell.classList.toggle(live ? 'ctl-lneg' : 'ctl-bneg', v < n);
+  }
   function snapNeutral(def, v){
     const n = neutralOf(def);
     if (n == null) return v;
@@ -598,6 +611,7 @@ function createPanel(spec) {
       cell.style.setProperty('--pv', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)).toFixed(4));   // [quiet]
       cell.style.setProperty('--p', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)) * 100 + '%');   // [surface]
       { const n = neutralOf(o); cell.style.setProperty('--z', (n == null ? 0 : clamp((n - o.min) / span, 0, 1)) * 100 + '%'); }
+      { const b = biOf(o); cell.classList.toggle('ctl-bi', b != null); if (b != null) { cell.style.setProperty('--zv', ((b - o.min) / span).toFixed(4)); biMark(cell, o, v); } }   // [quiet] 2026-12-21
       out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7); out.classList.toggle('ctl-kmid', t.length > 5);   // [surface]
       knob.title = o.label + ': ' + t + '\nDrag up or down (Shift: fine).' + (o.edit === false ? '' : ' Double-click to type.');
     };
@@ -1212,7 +1226,7 @@ function createPanel(spec) {
       } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO (and a trigger: [gallery])
         const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow), live = on || !!(kc && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
-        if (live) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        if (live) { r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); biMark(r.cell, d, outNow[k], true); } else r.cell.style.removeProperty('--lv');
         qsLive(r, k, live);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
@@ -1471,7 +1485,7 @@ function createPanel(spec) {
       const row = el('div', 'ctl-prow');
       const x = el('button', 'ctl-pdel', '\u00d7');
       x.setAttribute('aria-label', 'Delete ' + u.name); x.title = 'Delete';
-      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
+      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); if (opt.onUser) opt.onUser('remove', u.name); });
       row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }, u.thumb), x);
       userWrap.appendChild(row);
     });
@@ -1526,7 +1540,7 @@ function createPanel(spec) {
   openState = saved.open || {};
   lfos = saved.lfos || {};
   rules = Array.isArray(saved.rules) ? saved.rules : [];
-  userPresets = saved.user || [];
+  userPresets = saved.user || opt.user || [];                              // [studio] opt.user: the viewer's presets, kept by the page (opt.onUser tells it)
   seed('__tempo', opt.tempo);
   defs.__tempo = { k: '__tempo', label: 'Tempo', min: 40, max: 220, step: 1, lfo: false, format: v => v.toFixed(0) + ' BPM' };
 
@@ -1648,6 +1662,7 @@ function createPanel(spec) {
       const i = userPresets.findIndex(u => u.name === name);
       if (i >= 0) { userPresets[i].values = vals; userPresets[i].lfos = pl; } else userPresets.push({ name, values: vals, lfos: pl });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+      if (opt.onUser) opt.onUser('save', name);                                 // [studio]
       if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
     saveRow.append(nameField, saveBtn);
@@ -1656,8 +1671,8 @@ function createPanel(spec) {
     inner.appendChild(root.querySelector('.ctl-iorow'));
     renderUser();
   }
-  { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab
-    if (io && io.parentNode === root) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
+  { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab ([studio] foot: false: nowhere)
+    if (io && io.parentNode === root) { const first = opt.foot !== false && body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
 
   /* scenes & macros: their own tab, after Presets. The rows are made here; macroFire() and the rest come later */
   if (SC.on && tabIds.length) {
@@ -1787,9 +1802,9 @@ function createPanel(spec) {
   }
   undoBtn.addEventListener('click', undo); redoBtn.addEventListener('click', redo); histBtn.addEventListener('click', () => toggleHist());
   /* a drag is one step: it is taken when the pointer lets go, wherever the drag happened (a knob, or the picture itself) */
-  window.addEventListener('pointerdown', () => { hHold = true; }, true);
+  KA(window, 'pointerdown', () => { hHold = true; }, true);
   const hRelease = () => { if (!hHold) return; hHold = false; if (hTimer) { clearTimeout(hTimer); hTimer = setTimeout(histCommit, 60); } };
-  window.addEventListener('pointerup', hRelease, true); window.addEventListener('pointercancel', hRelease, true);
+  KA(window, 'pointerup', hRelease, true); KA(window, 'pointercancel', hRelease, true);
   setTimeout(() => {                                       // the first step is the page as it opened, once its own start-up has settled
     H = [{ label: 'Opened', state: hState(), preset: activePreset }]; H[0].key = JSON.stringify(H[0].state);
     hpos = 0; hQuiet = performance.now() + 1500; renderHist();
@@ -1998,7 +2013,7 @@ function createPanel(spec) {
         i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
         i.addEventListener('blur', () => done(true));
       });
-      show(); setInterval(show, 300);
+      show(); KI.push(setInterval(show, 300));
     }
     /* [dock] previous / next preset, as the arrow keys; shown while there are two or more presets */
     presetArrows = [[-1, 'Previous preset', '<path d="M14.5 6 8.5 12l6 6"/>'], [1, 'Next preset', '<path d="M9.5 6l6 6-6 6"/>']].map(([d, label, path]) => {
@@ -2076,12 +2091,12 @@ function createPanel(spec) {
     }
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => barEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => dockEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
-    (opt.mount || document.body).appendChild(barEl);
-    (opt.mount || document.body).appendChild(dockEl);
+    (KE.push(barEl), (opt.mount || document.body).appendChild(barEl));
+    (KE.push(dockEl), (opt.mount || document.body).appendChild(dockEl));
     /* the dock is centred in what the side panel leaves of the window; the bar sits top left */
     const place = () => { const v = (document.documentElement.clientWidth >= 820 ? (root.classList.contains('ctl-hidden') ? 0 : root.offsetWidth) + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth : 0)(root.querySelector('.cs-rail'))) : 0) + 'px';   /* [dock] the panel and its rail sit at the right edge */ barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
     new MutationObserver(() => { place(); setTimeout(place, 260); }).observe(root, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('resize', () => { place(); Object.keys(floats).forEach(fitFloat); placeFloats(); }); place();
+    KA(window, 'resize', () => { place(); Object.keys(floats).forEach(fitFloat); placeFloats(); }); place();
     if (window.ResizeObserver) new ResizeObserver(() => placeFloats()).observe(dockEl);
   }
   if (opt.actions && opt.actions.length) {
@@ -2102,7 +2117,8 @@ function createPanel(spec) {
     fab.addEventListener(ev, e => e.stopPropagation(), { passive: true });
   });
   /* keyboard: H hides, E folds, Escape closes a popover, plus opt.shortcuts */
-  window.addEventListener('keydown', e => {
+  KA(window, 'keydown', e => {
+    if (opt.keys === false) return;                          // [studio] a second panel on the page leaves the keys to the first
     const t = e.target;
     if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey) {
@@ -2500,8 +2516,8 @@ function createPanel(spec) {
     press = { x: e.clientX, y: e.clientY, t: e.target, src: sourceOf(e.target), id: e.pointerId };
   }, true);
   ['click', 'dblclick', 'contextmenu'].forEach(ev => root.addEventListener(ev, e => { if (inEdit(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true));
-  document.addEventListener('pointerdown', e => { if (epFor && !root.contains(e.target)) closeEpop(); }, true);
-  window.addEventListener('pointermove', e => {
+  KA(document, 'pointerdown', e => { if (epFor && !root.contains(e.target)) closeEpop(); }, true);
+  KA(window, 'pointermove', e => {
     if (!press || e.pointerId !== press.id) return;
     if (!drag) {
       if (!press.src || press.src.fixed || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
@@ -2509,12 +2525,12 @@ function createPanel(spec) {
     }
     drag.x = e.clientX; drag.y = e.clientY; moveDrag();
   });
-  window.addEventListener('pointerup', e => {
+  KA(window, 'pointerup', e => {
     if (!press || e.pointerId !== press.id) return;
     const p = press; press = null;
     if (drag) endDrag(true); else editClick(p.t, p.src);
   });
-  window.addEventListener('pointercancel', () => { if (drag) endDrag(false); press = null; });
+  KA(window, 'pointercancel', () => { if (drag) endDrag(false); press = null; });
 
   function startDrag() {
     const src = press.src, n = src.node, r = n.getBoundingClientRect();
@@ -2927,23 +2943,23 @@ function createPanel(spec) {
     camHint = el('div', 'ctl-camhint', coarse ? 'Drag to orbit · two fingers pan and pinch · double-tap to look there'
                                               : 'Drag to orbit · right-drag to pan · scroll to zoom · double-click to look there');
     camHint.setAttribute('aria-hidden', 'true');
-    document.body.append(camBtn, camHint);
+    KE.push(camBtn, camHint); document.body.append(camBtn, camHint);
     camBtn.addEventListener('click', () => setCamera(!camOn));
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => camBtn.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
 
-    window.addEventListener('keydown', e => { if (e.key === 'Control' && !camHeld) { camHeld = true; camSync(); } });
-    window.addEventListener('keydown', e => {                // S saves a view while camera mode is on
+    KA(window, 'keydown', e => { if (e.key === 'Control' && !camHeld) { camHeld = true; camSync(); } });
+    KA(window, 'keydown', e => {                // S saves a view while camera mode is on
       const t = e.target, typing = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range') || t.isContentEditable);
       if (!typing && camOn && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); e.stopImmediatePropagation(); saveView(); }
     }, true);
-    window.addEventListener('keyup', e => { if (e.key === 'Control' && camHeld) { camHeld = false; camSync(); } });
-    window.addEventListener('blur', () => { if (camHeld) { camHeld = false; camSync(); } });
+    KA(window, 'keyup', e => { if (e.key === 'Control' && camHeld) { camHeld = false; camSync(); } });
+    KA(window, 'blur', () => { if (camHeld) { camHeld = false; camSync(); } });
 
     const onCanvas = t => { const cv = camCanvas(); return !!cv && t === cv; };
     const at = e => { const r = camCanvas().getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     const two = () => { const p = [...camPts.values()].slice(0, 2); return { cx: (p[0].x + p[1].x) / 2, cy: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) }; };
     const swallow = e => { e.preventDefault(); e.stopImmediatePropagation(); };
-    window.addEventListener('pointerdown', e => {
+    KA(window, 'pointerdown', e => {
       if (!(camActive() || camDrag) || !onCanvas(e.target)) return;
       swallow(e);
       camPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2952,7 +2968,7 @@ function createPanel(spec) {
       camDrag = camPts.size >= 2 ? Object.assign({ mode: 'two' }, two()) : { mode: pan ? 'pan' : 'orbit' };
       camSync();
     }, true);
-    window.addEventListener('pointermove', e => {
+    KA(window, 'pointermove', e => {
       if (!camDrag || !camPts.has(e.pointerId)) return;
       swallow(e);
       const p = camPts.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -2974,14 +2990,14 @@ function createPanel(spec) {
       else if (camDrag && camDrag.mode === 'two') camDrag = { mode: 'orbit' };   // one finger left: it orbits from here
       camSync();
     };
-    window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true);
-    ['click', 'contextmenu'].forEach(ev => window.addEventListener(ev, e => { if (onCanvas(e.target) && (camActive() || camDrag)) swallow(e); }, true));
-    window.addEventListener('dblclick', e => {
+    KA(window, 'pointerup', up, true); KA(window, 'pointercancel', up, true);
+    ['click', 'contextmenu'].forEach(ev => KA(window, ev, e => { if (onCanvas(e.target) && (camActive() || camDrag)) swallow(e); }, true));
+    KA(window, 'dblclick', e => {
       if (!camActive() || !onCanvas(e.target)) return;
       swallow(e);
       if (CAM.focus) { histHint('Look here'); CAM.focus(...at(e)); }
     }, true);
-    window.addEventListener('wheel', e => {
+    KA(window, 'wheel', e => {
       if (!camActive() || !onCanvas(e.target)) return;
       swallow(e);
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
@@ -3092,7 +3108,7 @@ function createPanel(spec) {
       qpop.setAttribute('role', 'dialog');
       qpop.querySelector('.ctl-icon').addEventListener('click', qClose);
       ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => qpop.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
-      (opt.mount || document.body).appendChild(qpop);
+      (KE.push(qpop), (opt.mount || document.body).appendChild(qpop));
     }
     const title = qSec ? [...qG.inner.querySelectorAll(':scope > .ctl-kline')].find(k => lc(k.textContent) === qSec) : null;
     qpop.querySelector('b').textContent = title ? title.textContent : gName(gid); qpop.setAttribute('aria-label', qpop.querySelector('b').textContent);
@@ -3122,9 +3138,9 @@ function createPanel(spec) {
   }
   if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));
   if (barEl) {
-    window.addEventListener('resize', qPlace);
-    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && (barEl.contains(e.target) || (dockEl && dockEl.contains(e.target))))) qClose(); }, true);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && qpop && !qpop.hidden && !(e.target && e.target.closest && e.target.closest('.ctl-panel:not(.ctl-qpop)'))) { e.stopImmediatePropagation(); qClose(); } }, true);
+    KA(window, 'resize', qPlace);
+    KA(document, 'pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && (barEl.contains(e.target) || (dockEl && dockEl.contains(e.target))))) qClose(); }, true);
+    KA(document, 'keydown', e => { if (e.key === 'Escape' && qpop && !qpop.hidden && !(e.target && e.target.closest && e.target.closest('.ctl-panel:not(.ctl-qpop)'))) { e.stopImmediatePropagation(); qClose(); } }, true);
   }
   function syncBarToggles() {                                 // on/off items on the bar: lit while on
     for (const [b, a] of barToggles) { let on = false; try { on = !!a.on(api); } catch (e) {} if (b.__on !== on) { b.__on = on; b.setAttribute('aria-pressed', on ? 'true' : 'false'); } }
@@ -3355,7 +3371,7 @@ function createPanel(spec) {
   const lpEnd = e => { if (lp && e.pointerId === lp.id) { clearTimeout(lp.t); lp = null; } };
   root.addEventListener('pointermove', e => { if (lp && e.pointerId === lp.id && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 8) lpEnd(e); }, true);
   root.addEventListener('pointerup', lpEnd, true); root.addEventListener('pointercancel', lpEnd, true);
-  document.addEventListener('pointerdown', e => { if (!cmenu.hidden && !root.contains(e.target)) closeCmenu(); }, true);
+  KA(document, 'pointerdown', e => { if (!cmenu.hidden && !root.contains(e.target)) closeCmenu(); }, true);
   cmenu.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCmenu(); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -3720,7 +3736,8 @@ function createPanel(spec) {
     histPop.querySelector('.ctl-hist-head').append(undoBtn, redoBtn);
     /* the keys, at the foot of Presets with the settings */
     const pin = (panes.presets && panes.presets.querySelector('.ctl-presets')) || panes[tabIds[0]];
-    if (pin) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);
+    if (pin && (opt.foot !== false || panes.presets)) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);   // [studio] foot: false: only on a Presets tab
+    else if (opt.foot === false) keysFoot.remove();
     let sec = '', back = 'engine', quiet = false; const last = {};
     const tabsIn = s => tabIds.filter(t => secOf(t) === s);
     CS.sub = () => {};                                       // no line under a name any more
@@ -3776,7 +3793,7 @@ function createPanel(spec) {
         const t = 'Tempo \u2192 ' + Math.round(values.__tempo || 0); if (tempoC.textContent !== t) tempoC.textContent = t;
         const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
       };
-      upd(); setInterval(upd, 500);
+      upd(); KI.push(setInterval(upd, 500));
       /* [project] 2026-12-08d: in FX and in Post, Copy and Paste (top right) carry that section's settings and LFOs from one
          experiment to another (or one scene to the next) through localStorage 'cfx-clip-fx' / 'cfx-clip-post'. What the other
          experiment has too is set (every FX setting and Glow are shared; a page's own Finish only reaches the same page) */
@@ -3990,6 +4007,15 @@ function createPanel(spec) {
       writeStore(); Object.keys(floats).forEach(fitFloat); syncDock(); syncBarToggles(); return api;
     },
     on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
+    // [studio] 2026-12-20 take the panel down: its listeners, timers and elements go; its values object stays readable
+    destroy() {
+      if (KILL.signal.aborted) return;
+      closeTip(); closeEd(); clearTimeout(hTimer);
+      KILL.abort(); KI.forEach(clearInterval); KI.length = 0;
+      KE.forEach(x => x && x.remove()); KE.length = 0;
+      Object.keys(listeners).forEach(n => { listeners[n].length = 0; });
+      document.documentElement.classList.remove('ctl-cam-on');
+    },
   };
 
   startLayout();
