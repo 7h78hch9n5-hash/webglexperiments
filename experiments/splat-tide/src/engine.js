@@ -105,7 +105,7 @@ layout(location=2) in vec4 aNrm;          // surface normal, flatness
 uniform mat4 uView, uProj;
 uniform float uFocal, uPt, uMaxPx, uUnit, uTime, uDrift, uShimmer, uAsm, uRise, uRiseH, uRiseT, uRiseGlow, uPtBase, uMosaic, uTile, uTileFloat, uTileT, uEdge;
 uniform vec2 uWind, uViewport, uGustDir;
-uniform float uTileVar, uGust, uGustT;
+uniform float uTileVar, uGust, uGustT, uMore;
 //#include wave
 out vec3 vCol;
 out vec3 vSF;
@@ -158,7 +158,7 @@ void main(){
     tide = smoothstep(0.25, 0.85, tide * (0.75 + 0.25 * sin(q.y * 2.1 + q.x * 0.6 - uTileT * 0.17)));
     vec3 g = hash3(float(gl_VertexID) * 0.7548 + 3.1);
     tide = max(tide, edge);
-    float chosen = step(g.x, uMosaic * (0.008 + 0.07 * tide + 0.08 * edge));
+    float chosen = step(g.x, uMosaic * (0.008 + 0.07 * tide + 0.08 * edge) / uMore);           // (as many tiles however many points)
     float c2 = fract(uTileT * 0.055 * (0.6 + 0.8 * g.y) + g.z);
     life = chosen * smoothstep(0.0, 0.35, c2) * (1.0 - smoothstep(0.6, 1.0, c2));
     // tile sizes: with no variety they are all alike; with full variety most are small chips and a few are huge
@@ -384,19 +384,19 @@ void main(){
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     return t;
   }
+  // one share of points: what 1 on the Points control stands for
+  const POINTS = matchMedia('(pointer:coarse)').matches ? 2000000 : 4000000;
   // cfg (the jungle has one, a file of your own doesn't): { unit, ground, home, walk(t), dist(x, y, z), loop }
   function createScene(gl, st, cfg, opt = {}) {
     const pos = new Float32Array(st.n * 3);
     for (let i = 0; i < st.n; i++) { pos[i * 3] = st.t0[i * 4]; pos[i * 3 + 1] = st.t0[i * 4 + 1]; pos[i * 3 + 2] = st.t0[i * 4 + 2]; }
-    const scene = {n: st.n, pos, store: st, cfg: cfg || null, unit: 1, ground: 0, fill: 1, home: {x: 0, y: 0, z: 0, yaw: 0, pitch: 0}, tex: null, pts: null};
+    const scene = {n: st.n, pos, store: st, cfg: cfg || null, unit: 1, ground: 0, fill: 1, home: {x: 0, y: 0, z: 0, yaw: 0, pitch: 0}, tex: null, pts: null, more: []};
     scene.tex = [dataTexture(gl, gl.RGBA32F, gl.RGBA, gl.FLOAT, st.t0, st.h), dataTexture(gl, gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, st.t1, st.h), dataTexture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, st.t2, st.h)];
-    const pts = scene.pts = {n: 0, pos: null, vao: gl.createVertexArray(), posBuf: gl.createBuffer(), colBuf: gl.createBuffer(), nrmBuf: gl.createBuffer()};
-    gl.bindVertexArray(pts.vao);
-    [[pts.posBuf, 3, gl.FLOAT, false], [pts.colBuf, 4, gl.UNSIGNED_BYTE, true], [pts.nrmBuf, 4, gl.BYTE, true]].forEach(([b, size, type, norm], i) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, type, norm, 0, 0); });
-    gl.bindVertexArray(null);
-    frameScene(scene); toneScene(scene); buildPoints(gl, scene, opt.points || 4000000);
-    scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); [pts.posBuf, pts.colBuf, pts.nrmBuf].forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(pts.vao); };
+    frameScene(scene); toneScene(scene);
+    const budget = opt.points || POINTS, first = scatter(weigh(scene, budget), 0x9e3779b9);
+    scene.pts = pointCloud(gl); scene.pts.put(first); scene.pts.pos = first.pos; scene.more = [];
+    const stop = morePoints(gl, scene, budget);
+    scene.dispose = () => { stop(); scene.tex.forEach(t => gl.deleteTexture(t)); scene.pts.dispose(); };
     return scene;
   }
   function frameScene(scene) {
@@ -440,8 +440,8 @@ void main(){
   // One dot per splat leaves flat surfaces sparse (a lawn is a few big splats) and foliage dense.
   // Instead, share a fixed budget of points between splats by footprint area, and scatter each
   // splat's points inside its own ellipsoid, so every surface gets the same fine grain.
-  function buildPoints(gl, scene, POINT_BUDGET) {
-    const HOME = scene.home, pts = scene.pts, st = scene.store, n = st.n, u = scene.unit, t0 = st.t0, t1 = st.t1, t2 = st.t2;
+  function weigh(scene, POINT_BUDGET) {
+    const HOME = scene.home, st = scene.store, n = st.n, u = scene.unit, t0 = st.t0, t1 = st.t1, t2 = st.t2;
     const dfn = scene.cfg && scene.cfg.dist, maxR = 1.5 * u, nearD = 3 * u, farD = (dfn ? 34 : 60) * u, pw = dfn ? 0.6 : 2, sc = new Float32Array(n * 3), wgt = new Float32Array(n);
     let sum = 0;
     for (let i = 0; i < n; i++) {
@@ -456,12 +456,17 @@ void main(){
       const w = area * (t2[o + 3] / 255) / Math.pow(d, pw) * Math.exp(-d / farD);
       wgt[i] = w; sum += w;
     }
-    const per = POINT_BUDGET / (sum || 1), cap = POINT_BUDGET + 4096;
+    const per = POINT_BUDGET / (sum || 1);
     // dots are sized to the gaps between them: at the nearest distance, per points share each square unit of surface
     scene.ptBase = Math.min(0.08 * u, Math.max(0.002 * u, 1.3 * Math.pow(nearD, pw / 2) / Math.sqrt(per)));
+    return {n, t0, t1, t2, sc, wgt, per, cap: POINT_BUDGET + 4096};
+  }
+  // (runs in the background too, so it uses nothing but what it is given)
+  function scatter({n, t0, t1, t2, sc, wgt, per, cap}, seed) {
+    const byte = v => Math.max(0, Math.min(255, Math.round(v)));
     const pos = new Float32Array(cap * 3), col = new Uint8Array(cap * 4), col32 = new Uint32Array(col.buffer);
     const nrm = new Int8Array(cap * 4), nrm32 = new Int32Array(nrm.buffer);
-    let seed = 0x9e3779b9, m = 0;
+    let m = 0;
     const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
     const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.35;
     for (let i = 0; i < n && m < cap; i++) {
@@ -495,14 +500,47 @@ void main(){
       t = col32[i]; col32[i] = col32[j]; col32[j] = t;
       t = nrm32[i]; nrm32[i] = nrm32[j]; nrm32[j] = t;
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, pts.posBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, pos.subarray(0, m * 3), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, pts.colBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, col.subarray(0, m * 4), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, pts.nrmBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, nrm.subarray(0, m * 4), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    pts.n = m; pts.pos = pos;
+    return {n: m, pos, col, nrm};
+  }
+  function pointCloud(gl) {
+    const pts = {n: 0, pos: null, vao: gl.createVertexArray(), bufs: [0, 1, 2].map(() => gl.createBuffer())};
+    gl.bindVertexArray(pts.vao);
+    [[3, gl.FLOAT, false], [4, gl.UNSIGNED_BYTE, true], [4, gl.BYTE, true]].forEach(([size, type, norm], i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, pts.bufs[i]); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, type, norm, 0, 0); });
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    pts.put = r => {
+      [r.pos.subarray(0, r.n * 3), r.col.subarray(0, r.n * 4), r.nrm.subarray(0, r.n * 4)].forEach((a, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, pts.bufs[i]); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); });
+      gl.bindBuffer(gl.ARRAY_BUFFER, null); pts.n = r.n;
+    };
+    pts.dispose = () => { pts.bufs.forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(pts.vao); };
+    return pts;
+  }
+  // More points than the first share: further shares of the same size, each scattered anew over the same splats, made in the background the
+  // first time they are asked for. need(d): d shares, please; gives a promise while some are still on their way, else null.
+  function morePoints(gl, scene, budget) {
+    let worker = null, waiting = null, dead = false, full = false, giveUp = null;
+    const make = k => new Promise((done, fail) => {
+      if (!worker) {
+        const url = URL.createObjectURL(new Blob([scatter + ';let D; onmessage = e => { if (e.data.D) { D = e.data.D; return; } const r = scatter(D, e.data.seed); postMessage(r, [r.pos.buffer, r.col.buffer, r.nrm.buffer]); };'], {type: 'text/javascript'}));
+        worker = new Worker(url); URL.revokeObjectURL(url); worker.postMessage({D: weigh(scene, budget)});
+      }
+      giveUp = fail; worker.onmessage = e => done(e.data); worker.onerror = fail;
+      worker.postMessage({seed: (0x9e3779b9 + k * 0x1f123bb5) | 0 || 1});
+    });
+    let want = 1;
+    async function fill() {
+      try {
+        while (!dead && scene.more.length + 1 < want) {
+          const r = await make(scene.more.length + 1); if (dead) return;
+          const p = pointCloud(gl); while (gl.getError()) {} p.put(r);
+          if (gl.getError()) { p.dispose(); full = true; break; }                                    // the graphics card has no room for more: stay with what there is
+          scene.more.push(p);
+        }
+      } catch (e) { if (dead) return; full = true; console.warn('Splat Tide: no more points', e); }
+      waiting = null; if (worker) { worker.terminate(); worker = null; }                             // (gives its copy of the scene back)
+    }
+    scene.need = d => { const k = Math.ceil(d - 1e-6); if (k > want) want = k; if (!waiting && !full && !dead && scene.more.length + 1 < want) waiting = fill(); return waiting; };
+    return () => { dead = true; if (worker) { worker.terminate(); giveUp(); } scene.more.forEach(p => p.dispose()); scene.more = []; };
   }
 
   // ---------- network ----------
@@ -598,7 +636,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uMore'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -869,7 +907,7 @@ void main(){
     function drawScene(P, S, w, h, c, fovy) {
     const asPts = P.mode === 1, pts = scene.pts, clock = S.clock, ptr = S.ptr, HOME = scene.home, syncSort = S.sync;
     const f = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)];
-    const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * P.dens))), un = scene.unit;
+    const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * P.sdens))), un = scene.unit;
     if (!asPts) {
       // splats blend back to front: re-sort when the view has turned or moved enough, or the count changed
       const s = lastSort;
@@ -879,6 +917,8 @@ void main(){
       else if (stale && !busy) { busy = true; worker.postMessage({count, fx: f[0], fy: f[1], fz: f[2], gen}); lastSort = {count, f, e: [c.x, c.y, c.z]}; }
       if (!drawn) return;
     }
+    if (asPts) scene.need(P.dens);
+    const shares = Math.min(P.dens, 1 + scene.more.length);                      // (further shares may still be on their way)
     const {prog, U} = asPts ? pointProg : splatProg;
     gl.useProgram(prog);
     if (asPts) { gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); } else { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
@@ -921,9 +961,9 @@ void main(){
     gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uDrift, P.drift); gl.uniform1f(U.uShimmer, P.shimmer); gl.uniform1f(U.uAsm, S.asm);
     gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, P.aperture * un); gl.uniform1f(U.uMaxCoc, (S.ref || h) * 0.03);
     // drawing fewer splats (the density slider, or a partly loaded scene) widens the rest to cover for them
-    gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, P.dens))));
-    gl.uniform1f(U.uPtBase, (scene.ptBase || 0.05 * un) / Math.sqrt(Math.max(0.05, P.dens)));     // fewer dots drawn, each a little wider
-    gl.uniform1f(U.uPt, P.pt); gl.uniform1f(U.uMaxPx, Math.min(sizeRange[1], h * 0.04));
+    gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, P.sdens))));
+    gl.uniform1f(U.uPtBase, (scene.ptBase || 0.05 * un) / Math.sqrt(Math.max(0.05, shares)));     // fewer dots drawn, each a little wider; more, each finer
+    gl.uniform1f(U.uMore, Math.max(1, shares)); gl.uniform1f(U.uPt, P.pt); gl.uniform1f(U.uMaxPx, Math.min(sizeRange[1], h * 0.04));
     gl.uniform1f(U.uRise, P.rise); gl.uniform1f(U.uRiseH, P.riseh); gl.uniform1f(U.uRiseT, S.riseT); gl.uniform1f(U.uRiseGlow, P.riseglow);
     gl.uniform2f(U.uWind, Math.cos(windA) * P.wind * un, Math.sin(windA) * P.wind * un);
     gl.uniform2f(U.uGustDir, Math.cos(windA), Math.sin(windA)); gl.uniform1f(U.uGust, P.gust); gl.uniform1f(U.uGustT, S.gustT); gl.uniform1f(U.uTileVar, P.tilevar);
@@ -936,7 +976,7 @@ void main(){
     gl.uniform1f(U.uNetGain, P.netgain); gl.uniform1f(U.uNetPulse, P.netpulse); gl.uniform1f(U.uNetSignal, P.netsignal);
     };
     setU(U);
-    if (asPts) { gl.bindVertexArray(pts.vao); gl.drawArrays(gl.POINTS, 0, Math.max(1, Math.floor(pts.n * P.dens))); }
+    if (asPts) [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     else { gl.bindVertexArray(splatVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn); }
     if (net.links && P.netgain > 0.001) {
       // links add light; in points mode they are hidden by points in front of them, without hiding anything themselves
@@ -1009,5 +1049,5 @@ void main(){
     };
   }
 
-  globalThis.SplatTide = Object.assign(globalThis.SplatTide || {}, {createScene, createView, makeStore, flipStore, byte});
+  globalThis.SplatTide = Object.assign(globalThis.SplatTide || {}, {createScene, createView, makeStore, flipStore, byte, POINTS});
 })();

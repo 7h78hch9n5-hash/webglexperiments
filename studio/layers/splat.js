@@ -11,14 +11,14 @@ import { bindTarget } from '../core/gl.js';
 import { keep, fetchKept } from '../core/sound.js';
 
 const ST = window.SplatTide; ST.jungleUrl = new URL('../../experiments/splat-tide/jungle.bin', import.meta.url).href;
-const coarse = matchMedia('(pointer:coarse)').matches, POINTS = coarse ? 2000000 : 4000000;
+const coarse = matchMedia('(pointer:coarse)').matches;
 const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
 
 /* scenes are large, so layers (and a layer's two looks) that show the same one share it; one nobody uses any more is let go */
 const SCENES = new Map();
 function borrow(gl, key, make) {
   let e = SCENES.get(key);
-  if (!e) { e = { users: 0, scene: null, ready: null }; SCENES.set(key, e); e.ready = make().then(([st, cfg]) => { e.scene = ST.createScene(gl, st, cfg, { points: POINTS }); return e; }); e.ready.catch(() => { if (SCENES.get(key) === e) SCENES.delete(key); }); }
+  if (!e) { e = { users: 0, scene: null, ready: null }; SCENES.set(key, e); e.ready = make().then(([st, cfg]) => { e.scene = ST.createScene(gl, st, cfg); return e; }); e.ready.catch(() => { if (SCENES.get(key) === e) SCENES.delete(key); }); }
   e.users++;
   let back = false;
   return { ready: e.ready, give() { if (back) return; back = true; if (--e.users > 0) return; setTimeout(() => { if (e.users > 0 || SCENES.get(key) !== e) return; SCENES.delete(key); e.ready.then(() => e.scene.dispose(), () => {}); }, 5000); } };
@@ -28,7 +28,7 @@ export default {
   kind: 'splat', name: 'Splat Tide', slug: 'splat-tide',
   create(host) {
     const gl = host.gl, V = host.values, view = ST.createView(gl), clock = ST.createClock(), S = clock.S;
-    let has = null, loan = null, opening = null, dead = false, note = null, first = true, touched = false, given = null, grab = null;
+    let has = null, loan = null, opening = null, dead = false, note = null, first = true, touched = false, given = null, grab = null, shares = 0;
     const aim = { x: 0, y: 0, on: false };
     const say = (t) => { if (note) note.textContent = t; };
     const told = () => say(!V.file ? 'The jungle path. Open a splat or point cloud (.ply or .spz) to use your own.' : view.scene && has ? V.fileName + ' · ' + (view.scene.n / 1e6).toFixed(2) + 'M' : '');
@@ -70,7 +70,7 @@ export default {
       actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()]],
       open: take,
       change() { touched = true; },
-      async prepare() { check(); if (opening) await opening; },
+      async prepare() { check(); if (opening) await opening; if (view.scene && V.mode !== 'splats') await view.scene.need(+V.dens); },
       pointer(e) {
         if (!e || e.x == null) { aim.on = false; grab = null; return; }
         aim.x = e.x * 2 - 1; aim.y = 1 - e.y * 2; if (!aim.on) { S.ptr.x = aim.x; S.ptr.y = aim.y; } aim.on = true;
@@ -84,6 +84,7 @@ export default {
       render(out, f) {
         check();
         if (!view.scene) { bindTarget(gl, out, true); return; }
+        if (view.scene.more.length !== shares) { shares = view.scene.more.length; touched = true; }     // more points have come in
         if (touched) { touched = false; if (!f.dt) S.fresh = true; }                  // changed while stopped: no trail of how it was
         S.ref = f.ref * out.h / f.H;                                                   // the view goes with the canvas
         const P = ST.numbers(V), q = S.ptr, fixed = V.ptrat === 'place';

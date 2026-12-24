@@ -1530,6 +1530,10 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Order in postProcess: trails + echo, datamosh, pixel sort, bright parts + blur, final. Numbered by the clock (frameNo), so a moment repeats; alpha kept.
   The shared layers start all off; a browser that had them switched on ('splat-tide-fx1' = '1') gets those four switched off once.
   Tabs: Scene (Place, Tiles, Network, Background), Colour, Motion, Light, Camera (Walk, Focus: Focus distance always on show, Lens), Effects.
+- Points (2026-12-23, owner: a higher maximum): Scene › Points `dens` is in shares of SplatTide.POINTS (4M, a phone 2M), up to 8 = 32M (a phone 2 = 4M). The first share is as
+  before; each further one (scene.more) is the same number scattered anew with its own seed in a worker (weigh / scatter / morePoints), made when first asked for: scene.need(d) = a
+  promise while some are on their way (awaited in renders). 20 bytes a point on the graphics card; if it runs out, it stays with what fits. Dots get finer with the count; the number of
+  tiles stays (uMore). Splats have their own `sdens`. About 3 s a share in the sandbox; the speed at 32M on a real GPU NOT known. An opened file is still thinned to 4M splats (files.js).
 - Studio: layers showing one scene share its buffers (SCENES, borrow / give). `f.jumped` sets every clock from the time; a render that jumps
   runs 24 frames first for trails, echo and datamosh. S.ref (from f.ref) opens the lens on canvases narrower than 16:9 (lensOf). Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
 - The thumbnail was taken by hand (Loose tiles 30%, standing still); `npm run thumbs -- --all` would make a murkier one.
