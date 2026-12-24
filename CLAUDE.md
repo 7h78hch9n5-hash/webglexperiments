@@ -1544,5 +1544,14 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - Studio: layers showing one scene share its buffers (SCENES, borrow / give). `f.jumped` sets every clock from the time; a render that jumps
   runs 24 frames first for trails, echo and datamosh. S.ref (from f.ref) opens the lens on canvases narrower than 16:9 (lensOf). Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
 - The thumbnail was taken by hand (Loose tiles 30%, standing still); `npm run thumbs -- --all` would make a murkier one.
+- Camera path (2026-12-24, gallery page only; src/plan.js): Camera › Camera path. Views {x, y, z, yaw, pitch, fov, focus, s (seconds to get there, 0 = a cut)} kept as text in the panel key `path`,
+  one list per scene by file name; the thumbnails are in localStorage 'splat-tide-views'. engine.js pathAt() makes the curve, stand() puts the walker exactly at a view. `cam` walk / still / path; a hand on the
+  picture stops the path there. S.camT is its clock. Export the path as a video = C.render.start(). Not in the studio, which has keyframes of its own.
+- Video export (2026-12-24, owner: it loaded the jungle, then stuck on his own file): the file reader waited on setTimeout, which stands still in a render until a frame is drawn. A page that loads something must
+  wait by MessageChannel (`breathe`), never by timers. In a render the scene is opened at the first frame (begin), once the settings are there. New in kit/render.js: C.render.state = { get, set } (what a page keeps
+  outside its panel; here where you have walked to and the clocks) goes into takes and renders; C.render.start().
+- Motion (2026-12-24): a gust carries points off for good: they fade out and are born again in place (the old formula ran backward in time, hence the snap). Shimmer has a group of its own (where, width, share, upward, tremble,
+  sparkle, swell, speed). Pointer: Push, Twist, Loosen, Colours, Torch, Ripple on click (depthUnder reads the depth at the click), Trails behind; all but Push off by default. While you hold, the camera turns to the pointer (`steer`).
+  Datamosh: blocks are held for a time in seconds (mosh² × 1.6 s × how much), so it is alike at any frame rate; `moshwhen` move (× Sensitivity) / always / hit (button, reaction datamosh); Pull slides blocks without camera movement.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

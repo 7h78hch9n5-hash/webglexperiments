@@ -60,21 +60,37 @@
       {id: 'move', name: 'Motion', groups: [
         {name: 'Drift and rise', open: true, rows: [
           K('drift', 'Drift', 0, 3, .05, .5, off(x2), 'A slow sway, as if the surfaces breathe.', PTS),
-          K('shimmer', 'Shimmer', 0, 3, .05, .6, off(x2), 'Points are kicked loose as a wave front passes.', PTS),
           K('rise', 'Rise', 0, 1, .01, .12, off(pct), 'The share of points floating up like embers. They always come back.', PTS),
           K('riseh', 'Rise height', .2, 12, .1, 1.5, f1, '', {mode: 'points', rise: '>0'}),
           K('risesp', 'Rise speed', .1, 3, .05, 1, x2, '', {mode: 'points', rise: '>0'}),
           K('riseglow', 'Rise glow', 0, 4, .05, 1, off(x2), 'Rising points light up.', {mode: 'points', rise: '>0'})]},
+        {name: 'Shimmer', open: true, rows: [
+          K('shimmer', 'Distance', 0, 3, .05, .6, off(x2), 'How far points are kicked loose from their surface before they settle again.', PTS),
+          seg('shimwhen', 'Where', [['front', 'Wave fronts'], ['all', 'Everywhere'], ['patches', 'Patches']], 'front', 'Wave fronts: as the edge between two colours passes. Everywhere: every point in its own time. Patches: areas that wander through the scene.', PTS),
+          K('shimw', 'Width', .1, 4, .05, 1, x2, 'How broad the strip round a wave front is that shimmers. It also grows with Soft edge.', {mode: 'points', shimwhen: 'front'}),
+          K('shimshare', 'Share of points', .02, 1, .01, 1, pct, 'All of them, or only a few loose ones.', PTS),
+          K('shimup', 'Upward', 0, 1, .01, 0, pct, '0%: out in every direction. 100%: straight up.', PTS),
+          K('shimbuzz', 'Tremble', 0, 2, .01, 0, off(pct), 'Loose points quiver instead of gliding out and back.', PTS),
+          K('shimglow', 'Sparkle', 0, 3, .05, 0, off(x2), 'Shimmering points twinkle, each at its own moment. Works with Distance off too.', PTS),
+          K('shimswell', 'Swell', 0, 4, .05, 1, off(x2), 'Loose points grow.', PTS),
+          K('shimsp', 'Speed', 0, 4, .05, 1, still, 'The pace of Tremble, Sparkle, Everywhere and Patches.', PTS)]},
         {name: 'Wind', open: true, rows: [
           K('wind', 'Strength', 0, 12, .1, 2, off(f1), 'Carries rising points along. Needs some Rise.', PTS),
           K('winddir', 'Direction', 0, 360, 5, 40, deg, '', PTS),
-          K('gust', 'Gusts', 0, 1, .01, .5, off(pct), 'Fronts of wind that tear points off everything they cross.', PTS),
+          K('gust', 'Gusts', 0, 1, .01, .5, off(pct), 'Fronts of wind that tear points off what they cross. They thin out as they are carried away, and are born again where they came from.', PTS),
+          K('gustfar', 'Carried', .1, 4, .05, 1, x2, 'How far a gust takes them before they are gone.', {mode: 'points', gust: '>0'}),
           K('gustsp', 'Gust speed', 0, 3, .05, 1, still, '', {mode: 'points', gust: '>0'})]},
-        {name: 'Push', open: true, rows: [
-          K('ptr', 'Force', -3, 3, .05, 1, off(f2), 'Right of the middle pushes the scene apart, left pulls it in.'),
-          K('ptrr', 'Size', .3, 5, .05, 1.5, f2, '', {ptr: '!0'}),
-          seg('ptrat', 'Where', [['pointer', 'At the pointer'], ['place', 'A fixed place']], 'pointer', 'A fixed place can be moved with an LFO.', {ptr: '!0'}),
-          K('ptrx', 'Across', -1, 1, .01, 0, f2, '', {ptr: '!0', ptrat: 'place'}), K('ptry', 'Up', -1, 1, .01, 0, f2, '', {ptr: '!0', ptrat: 'place'})]},
+        {name: 'Pointer', open: true, rows: [
+          K('ptr', 'Push', -3, 3, .05, 1, off(f2), 'Right of the middle pushes the scene apart, left pulls it in.'),
+          K('ptrtwist', 'Twist', -6, 6, .1, 0, off(f1), 'Turns the scene round the pointer, like water going down a drain.'),
+          K('ptrloose', 'Loosen', 0, 1, .01, 0, off(pct), 'The place comes apart into dust and tiles under the pointer.', PTS),
+          K('ptrcol', 'Colours', -1, 1, .01, 0, off(pct), 'Right: the scene\'s own colours show under the pointer. Left: the waves only show there.'),
+          K('ptrlamp', 'Torch', 0, 4, .05, 0, off(x2), 'A beam of light that follows the pointer. Turn Scene light down to see more of it.'),
+          K('ptrring', 'Ripple on click', 0, 3, .05, 0, off(x2), 'A click sends a wave of light through the ground from what you clicked. While this is on, a double click no longer takes you back to the path.'),
+          K('ptrr', 'Size', .3, 5, .05, 1.5, f2, 'How large an area round the pointer feels it.'),
+          K('ptrlag', 'Trails behind', 0, 3, .05, 0, off(v => v.toFixed(1) + ' s'), 'The effect follows the pointer slowly, as if through water.', {ptrat: 'pointer'}),
+          seg('ptrat', 'Where', [['pointer', 'At the pointer'], ['place', 'A fixed place']], 'pointer', 'A fixed place can be moved with an LFO.'),
+          K('ptrx', 'Across', -1, 1, .01, 0, f2, '', {ptrat: 'place'}), K('ptry', 'Up', -1, 1, .01, 0, f2, '', {ptrat: 'place'})]},
       ]},
       {id: 'light', name: 'Light', groups: [
         {name: 'Lights', open: true, rows: [
@@ -91,10 +107,12 @@
           K('scantilt', 'Tilt', 0, 90, 1, 90, deg, '90°: climbs from the ground up. 0°: sweeps sideways.', {scan: '>0'}), K('scandim', 'Darken the rest', 0, 1, .01, .2, off(pct), '', {scan: '>0'})]},
       ]},
       {id: 'view', name: 'Camera', groups: [
+        ...(o.camRows ? [{name: 'Camera path', open: true, rows: o.camRows}] : []),
         {name: 'Walk', open: true, rows: [
           K('glide', 'Walks at', 0, 3, .05, 1, still, 'The jungle\'s path is a loop, so the walk never ends. In a file of your own you circle slowly.'),
-          ...(o.studio ? [] : [{...K('holdspd', 'Speed when held', .1, 4, .05, 1, x2, 'How fast you walk while you hold the picture. It starts gently and doubles over the first three seconds.'), lfo: false}]),
-          K('at', 'Place on the path', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
+          ...(o.studio ? [] : [{...K('holdspd', 'Speed when held', .1, 4, .05, 1, x2, 'How fast you walk while you hold the picture. It starts gently and doubles over the first three seconds.'), lfo: false},
+            {...K('steer', 'Turns to the pointer', 0, 3, .05, 1, off(x2), 'While you hold, the camera turns toward where the pointer is, faster the farther it is from the middle. Off: drag to turn while you walk.'), lfo: false}]),
+          K('at', 'Place along the walk', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
           K('sway', 'Looks about', 0, 3, .05, 1, off(x2)),
           K('yaw', 'Look sideways', -180, 180, 1, 0, deg), K('pitch', 'Look up or down', -70, 70, 1, 0, deg), K('up', 'Higher', -3, 24, .05, 0, f2), K('fwd', 'Forward', -30, 30, .1, 0, f1)]},
         {name: 'Focus', open: true, rows: [
@@ -113,7 +131,12 @@
           K('trail', 'Trails', 0, .97, .01, .6, off(pct), 'Bright parts leave a fading trace.'),
           K('echo', 'Depth echo', 0, 1, .01, .4, off(pct), 'The distance lags a moment behind what is near.', PTS)]},
         {name: 'Break up', open: true, rows: [
-          K('mosh', 'Datamosh', 0, 1, .01, .5, off(pct), 'While you move, blocks of the last picture are dragged along instead of being redrawn. It heals when you stop.'),
+          K('mosh', 'Datamosh', 0, 1, .01, .5, off(pct), 'Blocks of the last picture are dragged along instead of being redrawn. How long they last.'),
+          seg('moshwhen', 'When', [['move', 'While you move'], ['always', 'Always'], ['hit', 'On a hit']], 'move', 'While you move: the faster the camera, the longer blocks last. On a hit: with the Datamosh now button, or a trigger (sound, beat) set to Datamosh.', {mosh: '>0'}),
+          K('moshsens', 'Sensitivity', .2, 12, .1, 2.5, x2, 'How little movement is enough. At 12 the slowest walk sets it off.', {mosh: '>0', moshwhen: 'move'}),
+          K('moshpull', 'Pull', 0, 4, .05, .5, off(x2), 'Blocks also slide off by themselves, so it shows while the camera stands still.', {mosh: '>0'}),
+          K('moshlen', 'A hit lasts', .1, 6, .1, 1, v => v.toFixed(1) + ' s', '', {mosh: '>0'}),
+          ...(o.moshRows || []),
           K('sort', 'Pixel sort', 0, 1, .01, .25, off(pct), 'Bright pixels melt down in combed lines.')]},
         {name: 'Film', open: true, rows: [
           K('chroma', 'Edge split', 0, 3, .05, .6, off(x2), 'Red and blue pull apart toward the borders.'),
@@ -140,14 +163,14 @@
   const rgbs = {}, rgb = h => rgbs[h] || (rgbs[h] = [1, 3, 5].map(i => (parseInt(String(h).slice(i, i + 2), 16) || 0) / 255));
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), clear: V.see === 'clear'});
+    return Object.assign({}, V, {glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', lightT: 'lightsp'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', lightT: 'lightsp'};
   function createClock() {
-    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0}, ptr: {x: 0, y: 0, amt: 0}};
-    let gather = 1, surge = 0;
+    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0};
+    let gather = 1, surge = 0, hit = 0, strong = 1;
     for (const k in RATES) S[k] = 0;
     const finish = P => { const e = Math.min(gather, P.asm); S.asm = e; };
     return {
@@ -155,10 +178,13 @@
       step(P, dt) {
         for (const k in RATES) S[k] += dt * (RATES[k] ? P[RATES[k]] : 1);
         const d = surge * Math.min(1, dt * 5); surge -= d; S.phase += d;
-        gather = Math.min(1, gather + dt / 3.5); S.dt = dt; finish(P);
+        hit = Math.max(0, hit - dt / P.moshlen); S.moshed = strong * Math.min(1, hit * 3); gather = Math.min(1, gather + dt / 3.5); S.dt = dt; finish(P);
       },
-      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] : 1); surge = 0; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
+      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] : 1); surge = hit = S.moshed = 0; S.taps = []; S.rings = []; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
       assemble() { gather = 0; },
+      mosh(s) { hit = 1; strong = typeof s === 'number' ? s : 1; },
+      tap(x, y) { S.taps.push({x, y}); },                                         // a click (-1..1 each way): a ripple from what is there
+      keep: () => Object.fromEntries(Object.keys(RATES).map(k => [k, S[k]])),
       surge(s) { surge += .5 * (typeof s === 'number' ? s : 1); },                // the waves leap half a band on
       sweep() { S.scanT = 0; },                                                   // the scan starts again from the edge
     };

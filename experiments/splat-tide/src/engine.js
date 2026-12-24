@@ -6,7 +6,7 @@
      const view = SplatTide.createView(gl)                  a picture of it: view.setScene(scene); view.render(target, w, h, P, S)
 
    S: { dt, fresh (forget the last frames), sync (sort now, not in the background), glide, phase, clock, riseT, tileT, gustT, scanT, lightT,
-   asm (0..1), user {yaw, pitch, ox, oy, oz}, ptr {x, y, amt} }. Everything drawn follows from P and S alone, except trails and depth echo,
+   asm (0..1), moshed (0..1, a datamosh hit), shimT, camT, taps [{x, y}] (clicks to start a ripple at), rings, user {yaw, pitch, ox, oy, oz}, ptr {x, y, amt} }. Everything drawn follows from P and S alone, except trails and depth echo,
    which remember. */
 'use strict';
 (() => {
@@ -33,14 +33,40 @@ float frontAt(vec3 p, float dist){
 }
 // pointer force: points near the line from the eye through the pointer are pushed away from it (or pulled in)
 uniform vec3 uPtrD;
-uniform float uPtrF, uPtrR;
-vec3 pointerPush(vec3 p){
+uniform float uPtrF, uPtrR, uPtrTwist, uPtrCol, uPtrLamp;
+uniform vec4 uRing[4];                        // ripples set off by a click: where, and how long ago (below 0: none)
+uniform float uRingF;
+// how near the line through the pointer: 1 on it, 0 well away. A cone: the same size on screen at any distance
+float pointerNear(vec3 p, float wide){
   vec3 v = p - uCam;
   float t = dot(v, uPtrD);
-  if (t <= 0.0 || uPtrF == 0.0) return p;
-  vec3 perp = v - uPtrD * t;
-  float d = length(perp), r = uPtrR * t;      // a cone: the same size on screen at any distance
-  return p + perp / max(d, 1e-5) * uPtrF * r * exp(-d * d / (r * r));
+  if (t <= 0.0) return 0.0;
+  vec3 perp = v - uPtrD * t; float r = uPtrR * t * wide;
+  return exp(-dot(perp, perp) / (r * r));
+}
+// a ripple's front at p: 1 on its crest, weaker as it spreads
+float ringAt(vec3 p, vec4 ring){
+  if (ring.w < 0.0) return 0.0;
+  float d = (length(p - ring.xyz) / uUnit - ring.w * 9.0) / (0.9 + ring.w * 0.7);
+  return exp(-d * d) * exp(-ring.w * 1.1) * smoothstep(0.0, 0.12, ring.w);
+}
+vec3 pointerPush(vec3 p){
+  vec3 q = p;
+  if (uPtrF != 0.0 || uPtrTwist != 0.0) {
+    vec3 v = p - uCam;
+    float t = dot(v, uPtrD);
+    if (t > 0.0) {
+      vec3 perp = v - uPtrD * t;
+      float d = length(perp), r = uPtrR * t, near = exp(-d * d / (r * r));
+      float a = uPtrTwist * near;
+      q += perp * (cos(a) - 1.0) + cross(uPtrD, perp) * sin(a) + perp / max(d, 1e-5) * uPtrF * r * near;
+    }
+  }
+  if (uRingF > 0.0) for (int i = 0; i < 4; i++) {
+    float k = ringAt(p, uRing[i]);
+    if (k > 0.001) q += (normalize(p - uRing[i].xyz + 1e-5) * 0.5 + vec3(0.0, 0.9, 0.0)) * k * uRingF * 0.6 * uUnit;
+  }
+  return q;
 }
 // scan: a thin plane of light sweeping through the scene, with a short afterglow behind it
 uniform vec3 uScanN, uScanO;
@@ -77,6 +103,8 @@ vec3 lightScene(vec3 p, vec3 n, float flatness, vec3 c){
   float cone = smoothstep(0.80, 0.96, dot(-vdir, uFwd));
   sum += vec3(1.0, 0.95, 0.85) * uHead * cone / (1.0 + dist * dist / (4.0 * uLRange * uLRange))
        * mix(0.6, max(dot(n, vdir), 0.0) * 1.3, flatness);
+  if (uPtrLamp > 0.0) sum += vec3(1.0, 0.95, 0.85) * uPtrLamp * pointerNear(p, 2.6) / (1.0 + dist * dist / (6.0 * uLRange * uLRange))
+       * mix(0.6, max(dot(n, vdir), 0.0) * 1.3, flatness);
   return c * sum + air * uHaze * 0.05 * (1.0 - exp(-dist / (2.0 * uLRange)));
 }
 vec3 wave(vec3 p, vec3 nat, float dist){
@@ -87,13 +115,16 @@ vec3 wave(vec3 p, vec3 nat, float dist){
   vec3 tint = mix(pal(bnd), pal(bnd + 1.0), m);
   vec3 o = mix(tint * pow(lum, 0.9) * 1.5, vec3(1.0, 0.95, 0.84), smoothstep(0.62, 1.0, lum) * 0.6);
   o += tint * (4.0 * m * (1.0 - m)) * uGlow * (0.08 + lum * 0.7);
-  o = mix(nat, o, uColor);
+  float col = uColor;
+  if (uPtrCol != 0.0) { float near = pointerNear(p, 2.2); col *= uPtrCol > 0.0 ? 1.0 - uPtrCol * near : mix(1.0, near, -uPtrCol); }
+  o = mix(nat, o, col);
   o = pow(max(o, 0.0), vec3(uContrast));
   if (uScan > 0.0) {
     float sc = scanAt(p);
     // the rest of the scene can be darkened so mostly the scanned slice shows, like a lidar pass
     o = o * mix(1.0, 0.12 + sc, uScanDim) + vec3(0.7, 0.95, 1.0) * sc * uScan * (0.25 + lum);
   }
+  if (uRingF > 0.0) for (int i = 0; i < 4; i++) o += (tint * 0.8 + 0.2) * ringAt(p, uRing[i]) * min(uRingF, 2.0) * (0.15 + lum);
   return mix(o, uBg, 1.0 - exp(-dist * uFog));
 }`;
   const SH_PVS = `#version 300 es
@@ -118,12 +149,21 @@ layout(location=2) in vec4 aNrm;          // surface normal, flatness
 uniform mat4 uView, uProj;
 uniform float uFocal, uPt, uMaxPx, uUnit, uTime, uDrift, uShimmer, uAsm, uRise, uRiseH, uRiseT, uRiseGlow, uPtBase, uMosaic, uTile, uTileFloat, uTileT, uEdge;
 uniform vec2 uWind, uViewport, uGustDir;
-uniform float uTileVar, uGust, uGustT, uMore;
+uniform float uTileVar, uGust, uGustT, uGustFar, uMore, uPtrLoose;
+uniform vec4 uShimA, uShimB;              // where (0 on the wave fronts, 1 everywhere, 2 in patches), width of the front, its clock, share of the points; upward, tremble, sparkle, swell
 //#include wave
 out vec3 vCol;
 out vec3 vSF;
 out float vSq;
 vec3 hash3(float n){ return fract(sin(vec3(n, n + 17.13, n + 41.7)) * vec3(43758.5453, 22578.1459, 19642.349)); }
+// how much a point shimmers now
+float shimmerAt(vec3 p, float dist, vec3 h){
+  float k;
+  if (uShimA.x < 0.5) { float w = waveCoord(p, dist), s = clamp(uSoft * uShimA.y, 0.01, 1.0), m = smoothstep(1.0 - s, 1.0, w - floor(w)); k = 4.0 * m * (1.0 - m); }
+  else if (uShimA.x < 1.5) { k = 0.5 + 0.5 * sin(uShimA.z * 1.6 * (0.6 + 0.8 * h.y) + h.z * 6.283); k *= k * k; }
+  else { vec3 q = p / (4.0 * uUnit); float t = uShimA.z * 0.5; k = smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(q.x + 1.7 * sin(q.z * 0.8 + t) + t * 0.7) * cos(q.z * 0.9 - q.y * 0.6 - t * 0.6)); }
+  return k * step(fract(h.x * 37.7), uShimA.w);
+}
 void main(){
   float ptBase = uPtBase, keep = 1.0, vid = float(gl_VertexID);
 #ifdef FOLLOW
@@ -154,15 +194,16 @@ void main(){
   vec3 h = hash3(vid * 0.61803 + aCol.a * 91.0);
   vec3 dir = normalize(h * 2.0 - 1.0 + 1e-4);
   float dist = length(aPos - uCam);
-  float fr = frontAt(aPos, dist);
+  float fr = shimmerAt(aPos, dist, h);
   // drift: a slow sway that neighbouring points share, so surfaces breathe instead of buzzing
   float k = 0.9 / uUnit;
   vec3 p = aPos + uDrift * 0.035 * uUnit * vec3(
     sin(aPos.y * k + uTime * 0.7 + h.x * 6.283),
     sin(aPos.z * k + uTime * 0.6 + h.y * 6.283) * 0.6,
     sin(aPos.x * k + uTime * 0.8 + h.z * 6.283));
-  // shimmer: points are kicked off the surface as the color front passes, then settle
-  p += dir * fr * uShimmer * 0.12 * uUnit * (0.3 + h.x) * (1.0 + dist / (12.0 * uUnit));
+  // shimmer: points are kicked off the surface, as the color front passes or wherever it is set to, then settle
+  vec3 kick = mix(dir, vec3(0.0, 1.0, 0.0), uShimB.x) + uShimB.y * sin(uShimA.z * vec3(17.0, 21.0, 19.0) * (0.7 + 0.6 * h.y) + h * 40.0);
+  p += kick * fr * uShimmer * 0.12 * uUnit * (0.3 + h.x) * (1.0 + dist / (12.0 * uUnit));
   // rise: on its own slow clock each point lifts off, floats up while thinning out, then reforms
   // where it started. Clocks are staggered, so some points are always leaving: a steady flow, not an ending.
   // the climb always takes the same time; a bigger share in the air just means a shorter rest between climbs
@@ -191,6 +232,10 @@ void main(){
     edge = smoothstep(1.0 - 0.75 * uEdge, 1.2, rim + 0.12 * (h.x - 0.5));
     edge = max(edge, uEdge * (1.0 - smoothstep(0.7 * uUnit, 2.6 * uUnit, dist)));
   }
+  if (uPtrLoose > 0.0) {      // under the pointer points lift off and hang about, thinned out
+    float lo = uPtrLoose * pointerNear(aPos, 2.2); edge = max(edge, 0.6 * lo);
+    p += (dir * (0.2 + 1.5 * h.y * h.y) + vec3(0.0, 0.9 * h.z, 0.0) + 0.25 * sin(uTime * vec3(0.9, 0.7, 0.8) + h * 6.283)) * lo * lo * uUnit * max(1.0, dist / (8.0 * uUnit));
+  }
   if (uMosaic > 0.0) {
     vec3 q = aPos / (7.0 * uUnit);
     tide = 0.5 + 0.5 * sin(q.x * 1.3 + q.z * 0.9 + uTileT * 0.21 + 1.7 * sin(q.z * 0.7 - q.y * 1.1 + uTileT * 0.13));
@@ -208,18 +253,27 @@ void main(){
     p += toCam * fl * min(1.0, dist / (3.0 * uUnit)) * 0.6
        + fl * 0.5 * vec3(sin(uTileT * 0.11 + g.z * 6.283), 0.35 * sin(uTileT * 0.09 + g.y * 6.283) + 0.25, cos(uTileT * 0.1 + g.x * 6.283));
   }
-  // gusts: fronts of wind cross the scene one after another. As a front arrives it snatches points up off their
-  // surfaces and carries them downwind with a little swirl; behind it they sink back into place.
+  // gusts: fronts of wind cross the scene one after another. A front tears some of the points it reaches off their surfaces and carries
+  // them downwind, turning, until they have thinned out to nothing. They never travel back: each is born again where it belongs, in its own time.
+  float gone = 0.0;
+  vec3 rest = p;
   if (uGust > 0.0) {
     vec2 gd = uGustDir;
     float along = dot(aPos.xz, gd) / (uUnit * 16.0), across = dot(aPos.xz, vec2(-gd.y, gd.x)) / (uUnit * 9.0);
-    float ph = along - uGustT * 0.2 + 0.5 * sin(across * 1.3 + uGustT * 0.05);
-    float fr = fract(ph), id = floor(ph);
-    float gp = smoothstep(0.0, 0.07, fr) * pow(1.0 - fr, 2.6);                                   // quick rise, slow settle
-    gp *= smoothstep(0.15, 0.75, 0.5 + 0.5 * sin(across * 2.1 + id * 2.4));                      // each gust comes through in patches
-    float up = uGust * gp * (0.15 + 1.5 * h.x * h.x) * step(h.y, 0.75);
-    float sw = uGustT * 1.7 + h.z * 6.283;
-    p += vec3(gd.x * 2.6, 2.2, gd.y * 2.6) * up * uUnit + vec3(sin(sw), 0.4 * cos(sw * 1.3), cos(sw)) * up * 0.5 * uUnit;
+    float ph = uGustT * 0.2 - along - 0.5 * sin(across * 1.3);
+    float age = fract(ph), id = floor(ph);                                                       // 0 as a front arrives, 1 as the next one does
+    float patchy = smoothstep(0.15, 0.75, 0.5 + 0.5 * sin(across * 2.1 + id * 2.4));                // each gust comes through in patches
+    vec3 g = hash3(vid * 0.3819 + mod(id, 64.0) * 7.7 + aCol.a * 53.0);                            // other points each time
+    if (g.x < uGust * 0.8 * patchy) {
+      float fly = clamp((age - 0.1 * g.y) / (0.38 + 0.16 * g.z), 0.0, 1.0);
+      float away = fly * fly / (fly + 0.25) * 1.25 * (0.35 + 1.4 * h.x * h.x + 0.3 * g.y) * uGustFar;     // off at a run, then carried steadily
+      float sw = uGustT * 1.7 + h.z * 6.283;
+      p += (vec3(gd.x * 4.2, 1.5 + 1.8 * h.z, gd.y * 4.2) * away + vec3(sin(sw), 0.4 * cos(sw * 1.3), cos(sw)) * min(away, 1.0) * 0.6) * uUnit;
+      float born = 0.68 + 0.16 * g.y;
+      if (fly >= 1.0) p = rest;
+      gone = age < born ? smoothstep(0.3, 1.0, fly) : 1.0 - smoothstep(born, born + 0.15, age);
+      vis *= 1.0 - gone;
+    }
   }
   // loosened points scatter and sink a little behind where they were
   p += (dir * (0.25 + 0.5 * h.y) - normalize(uCam - aPos) * 0.35) * edge * edge * 0.9 * uUnit;
@@ -231,7 +285,7 @@ void main(){
 
   vec4 clip = uProj * (uView * vec4(p, 1.0));
   gl_Position = clip;
-  float base = clamp(ptBase * uPt * (1.0 + fr * uShimmer * 0.8) * (1.0 - 0.5 * lift) * (1.0 + 0.3 * min(ember, 2.5)) * (1.0 + 0.7 * scanAt(aPos) * min(uScan, 1.0)) * uFocal / max(clip.w, 1e-4), 1.0, uMaxPx);
+  float base = clamp(ptBase * uPt * (1.0 + fr * uShimmer * 0.8 * uShimB.w) * (1.0 - 0.5 * lift) * (1.0 - 0.5 * gone) * (1.0 + 0.3 * min(ember, 2.5)) * (1.0 + 0.7 * scanAt(aPos) * min(uScan, 1.0)) * uFocal / max(clip.w, 1e-4), 1.0, uMaxPx);
   // out-of-focus points grow into flat discs and are thinned out by area, which reads as bokeh
   float size = min(base + cocPx(clip.w) * 2.0, uMaxPx * 2.5);
   float spread = base / size;
@@ -244,6 +298,7 @@ void main(){
   vis *= mix(1.0, 1.0 - 0.5 * tide * min(uMosaic, 1.0), step(life, 0.001)) * (1.0 - 0.8 * edge * (1.0 - 0.6 * step(0.001, life)));
   gl_PointSize = size;
   vCol = lightScene(aPos, aNrm.xyz, aNrm.w, wave(aPos, aCol.rgb, dist)) * (0.35 + 0.65 * e) * (1.0 + 0.9 * ember);
+  if (uShimB.z > 0.0) { float tw = 0.5 + 0.5 * sin(uShimA.z * 9.0 * (0.5 + h.x) + h.y * 6.283); tw *= tw; vCol += (vCol * 3.0 + 0.12) * fr * uShimB.z * tw * tw; }
   vSF = vec3(aCol.a, smoothstep(0.5 * uUnit, 1.8 * uUnit, length(p - uCam)) * max(spread * spread, 0.04) * vis, 1.0 - spread);
 }`;
   const SH_PFS = `#version 300 es
@@ -761,14 +816,49 @@ void main(){
   // A walk (the jungle) follows its path; anything else is seen from a slow closed loop round the middle. P's view settings and the
   // viewer's own looking and travelling (user) are added on top.
   function pose(scene, P, S) {
+    const on = P.cam === 'path' && P.path && pathAt(P.path, S.camT, P);
+    if (on) { const c = pose(scene, Object.assign({}, P, {cam: 'still'}), S); return aimed({...on, ground: c.ground}); }
     const user = S.user, HOME = scene.home, u = scene.unit, cfg = scene.cfg, walk = cfg && cfg.walk;
     const t = S.glide + P.at * (walk ? cfg.loop : 40 * Math.PI), a = t * 0.05, w = walk ? cfg.walk(t) : null, sway = Math.sin(a * 0.7) * P.sway;
     const yaw = (w ? w.yaw + 0.12 * sway : HOME.yaw + 0.35 * sway) + P.yaw * Math.PI / 180 + user.yaw;
     const pitch = Math.max(-1.3, Math.min(1.3, (w ? w.pitch : HOME.pitch) + P.pitch * Math.PI / 180 + user.pitch));
     const c = w ? {x: w.x, y: w.y, z: w.z, ground: w.ground} : {x: HOME.x + 1.6 * u * Math.cos(a), y: HOME.y + 0.12 * u * Math.sin(a * 1.3), z: HOME.z + 1.0 * u * Math.sin(a), ground: scene.ground};
     c.x += user.ox + Math.sin(yaw) * P.fwd * u; c.z += user.oz - Math.cos(yaw) * P.fwd * u; c.y += user.oy + P.up * u;
-    c.yaw = yaw; c.pitch = pitch; c.look = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
-    return c;
+    c.yaw = yaw; c.pitch = pitch; return aimed(c);
+  }
+  const aimed = c => { c.look = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)]; return c; };
+  // stand exactly there: what the viewer's own looking and travelling has to be for it
+  function stand(scene, P, S, to) {
+    const u = S.user, Q = Object.assign({}, P, {cam: 'still'}); Object.assign(u, {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0});
+    let c = pose(scene, Q, S); u.yaw = near(to.yaw, c.yaw) - c.yaw; u.pitch = to.pitch - c.pitch;
+    c = pose(scene, Q, S); u.ox = to.x - c.x; u.oy = to.y - c.y; u.oz = to.z - c.z;
+  }
+  const near = (a, b) => b + Math.atan2(Math.sin(a - b), Math.cos(a - b));                        // the same direction, reached the short way round
+
+  /* A planned camera move: views, each {x, y, z, yaw, pitch, fov, focus, s}, s = the seconds it takes to get there from the one before (0: a cut;
+     the first one's s is the way back to it, used when the path goes round). o.camway 'flow': straight through the views in one curve, 'stop': resting at each. */
+  const pathTime = (views, o) => views.reduce((t, v, i) => t + (i || o.camround === 'on' ? v.s : 0), 0);
+  const KEYS = ['x', 'y', 'z', 'yaw', 'pitch', 'fov', 'focus'];
+  function pathAt(views, t, o) {
+    const n = views.length; if (!n) return null;
+    const round = o.camround === 'on' && n > 1, all = pathTime(views, o), one = i => views[(i % n + n) % n], segs = round ? n : n - 1;
+    const plain = v => Object.fromEntries(KEYS.map(k => [k, v[k]]));
+    if (n === 1 || all <= 0) return plain(views[0]);
+    if (round) t = ((t % all) + all) % all; else if (t >= all) return plain(views[n - 1]);
+    let i = 0; t = Math.max(0, t); while (i < segs - 1 && t >= one(i + 1).s) { t -= one(i + 1).s; i++; }
+    const has = j => round || (j >= 0 && j < n), B = one(i), C = one(i + 1), T = C.s; if (T <= 0) return plain(C);
+    const x = Math.min(1, t / T), out = {}, flow = o.camway !== 'stop';
+    // the speed through a view: as the way before and the way after ask for, still at either end and at a cut
+    const before = flow && has(i - 1) && B.s > 0 ? [one(i - 1), B.s] : null, after = flow && has(i + 2) && one(i + 2).s > 0 ? [one(i + 2), one(i + 2).s] : null;
+    for (const k of KEYS) {
+      const lens = k === 'fov' || k === 'focus', val = (v, by) => lens ? Math.log(v[k]) : k === 'yaw' && by != null ? near(v[k], by) : v[k];
+      const b = val(B), c = val(C, b), v0 = before ? ((b - val(before[0], b)) / before[1] * T + (c - b) / T * before[1]) / (T + before[1]) : 0,
+        v1 = after ? ((val(after[0], c) - c) / after[1] * T + (c - b) / T * after[1]) / (T + after[1]) : 0;
+      const x2 = x * x, x3 = x2 * x, y = b * (2 * x3 - 3 * x2 + 1) + c * (3 * x2 - 2 * x3) + (v0 * (x3 - 2 * x2 + x) + v1 * (x3 - x2)) * T;
+      out[k] = lens ? Math.exp(y) : y;
+    }
+    out.pitch = Math.max(-1.3, Math.min(1.3, out.pitch));
+    return out;
   }
   function perspective(fovy, aspect, near, far) {
     const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
@@ -784,7 +874,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uMore','uChunk','uDens'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uDens'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -830,18 +920,27 @@ void main(){
   // the lagging copy of the scene that the depth echo shows in the distance
   const lagProg = postProgram(`uniform sampler2D uTex, uPrev; uniform float uK;
     void main(){ o = mix(texture(uPrev, vUv), texture(uTex, vUv), uK); }`, ['uTex', 'uPrev', 'uK']);
+  const depthProg = postProgram(`uniform sampler2D uDepth; uniform vec2 uAt, uStep;
+    void main(){
+      float z = 1.0;
+      for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) z = min(z, texture(uDepth, uAt + uStep * vec2(float(i), float(j))).r);
+      vec3 e = fract(min(z, 0.999999) * vec3(1.0, 255.0, 65025.0)); e.xy -= e.yz / 255.0;
+      o = vec4(e, 1.0); }`, ['uDepth', 'uAt', 'uStep']);
   // datamosh: while the camera moves, blocks of the last picture are carried along with the motion instead of being redrawn, like video
   // that has lost its keyframes. Each block refreshes at random, so it heals when you stop
-  const moshProg = postProgram(`uniform sampler2D uTex, uPrev; uniform vec2 uRes, uShiftUv; uniform float uKeep, uZoom, uBlock, uSeed;
+  const moshProg = postProgram(`uniform sampler2D uTex, uPrev; uniform vec2 uRes, uShiftUv; uniform float uKeep, uZoom, uBlock, uSeed, uPull;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     void main(){
       vec2 px = vUv * uRes;
       float bs = uBlock * mix(1.0, 2.0, step(0.6, hash(floor(px / (uBlock * 4.0)) + 3.7)));      // blocks come in two sizes, mixed
       vec2 cell = floor(px / bs), mid = (cell + 0.5) * bs / uRes;
       float h = hash(cell + uSeed * 0.37), h2 = hash(cell * 1.7 + 9.1);
-      vec2 q = vUv - (uShiftUv + (mid - 0.5) * uZoom) * (0.6 + 0.9 * h2);                        // how far this block's content moved since last frame
+      float a = 6.283 * hash(floor(cell / 3.0) + 5.3);
+      vec2 go = (uShiftUv + (mid - 0.5) * uZoom) * (0.6 + 0.9 * h2) + uPull * (0.3 + h2) * vec2(cos(a), sin(a) * uRes.x / uRes.y);     // how far this block's content moved since last frame
+      go = floor(go * uRes + vec2(hash(cell * 1.3 + uSeed * 0.71), hash(cell * 2.1 + uSeed * 0.53))) / uRes;      // whole pixels, so that a slow drag stays crisp
+      vec2 q = vUv - go;
       bool hold = h < uKeep && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0;
-      o = hold ? texture(uPrev, q) : texture(uTex, vUv); }`, ['uTex', 'uPrev', 'uRes', 'uShiftUv', 'uKeep', 'uZoom', 'uBlock', 'uSeed']);
+      o = hold ? texture(uPrev, q) : texture(uTex, vUv); }`, ['uTex', 'uPrev', 'uRes', 'uShiftUv', 'uKeep', 'uZoom', 'uBlock', 'uSeed', 'uPull']);
   // pixel sort, approximated: every bright pixel drags a fading run of itself down the column below it, each column with its own run
   // length, which gives the combed, melted look of sorted pixels
   const sortProg = postProgram(`uniform sampler2D uTex; uniform float uAmt, uLo, uCols;
@@ -910,13 +1009,13 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, followProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg};
+    const out = {splatProg, pointProg, followProg, linkProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg};
     PROGS.set(gl, out); return out;
   }
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, followProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg} = programs(gl);
+    const {splatProg, pointProg, followProg, linkProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg} = programs(gl);
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray(), idxBuf = gl.createBuffer();
     const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
     gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
@@ -964,7 +1063,7 @@ void main(){
       if (depth) { rb = mk(gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, rb, 0); }
       const t = {tx, fbo, rb, w, h}; T.all.push(t); return t;
     }
-    const drop = () => { for (const t of T.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); if (t.rb) gl.deleteTexture(t.rb); } T.all = []; T.echo = T.mosh = T.tmp = T.small = null; };
+    const drop = () => { for (const t of T.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); if (t.rb) gl.deleteTexture(t.rb); } T.all = []; T.echo = T.mosh = T.tmp = T.small = T.one = null; };
     function ensureTargets(w, h, echo, P) {
       if (T.w !== w || T.h !== h) { drop(); T.w = w; T.h = h; T.i = T.ei = T.mi = 0; T.scene = target(w, h, true); T.acc = [target(w, h), target(w, h)]; T.fresh = true; }
       if (echo && !T.echo) { T.echo = [target(w, h), target(w, h)]; T.fresh = true; }
@@ -1012,13 +1111,14 @@ void main(){
       bind(4, null);
       const frameNo = Math.round(S.clock * 60), lum = scene.lum || 0.2, px = Math.max(1, Math.min(w, h) / 1400);      // (numbered by the clock, so a moment always looks the same)
       let cur = dst;
-      // datamosh: how much is held back follows how fast the picture is moving
+      // datamosh: how long a block is held before it is drawn afresh. It follows how fast the picture is moving, or stays on, or comes with a hit
       if (P.mosh > 0.001) {
         const ms = T.mosh[T.mi], md = T.mosh[1 - T.mi], M = T.move, U = moshProg.U; T.mi = 1 - T.mi;
         const mag = (Math.hypot(M.sx, M.sy) + Math.abs(M.zoom) * 2 / 3) / dt;
+        const on = P.moshwhen === 'always' ? 1 : P.moshwhen === 'hit' ? S.moshed : Math.max(S.moshed, Math.min(1, mag * 1.6 * P.moshsens)), stay = P.mosh * P.mosh * 1.6 * on;      // seconds
         pass(moshProg, md.fbo, w, h, cur.tx, ms.tx);
         gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uPrev, 4); gl.uniform2f(U.uRes, w, h); gl.uniform2f(U.uShiftUv, M.sx, M.sy); gl.uniform1f(U.uZoom, M.zoom);
-        gl.uniform1f(U.uKeep, T.fresh || T.moshNew ? 0 : Math.min(0.985, P.mosh * Math.min(1, mag * 1.6) * 1.05));
+        gl.uniform1f(U.uKeep, T.fresh || T.moshNew ? 0 : stay > 1e-3 ? Math.min(0.99, Math.exp(-dt / stay)) : 0); gl.uniform1f(U.uPull, 0.12 * P.moshpull * on * dt);
         gl.uniform1f(U.uBlock, Math.max(8, Math.round((S.ref || h) / 54))); gl.uniform1f(U.uSeed, frameNo % 1000);
         draw3(); bind(4, null); cur = md; T.moshNew = false;
       } else T.moshNew = true;
@@ -1049,6 +1149,16 @@ void main(){
       for (let i = 3; i < 7; i++) bind(i, null);
       T.fresh = false;
     }
+    // how far the drawn points are at one spot of the picture (0..1 from the lower left); 0: nothing there
+    function depthUnder(x, y, w, h) {
+      if (!T.one) { T.one = target(1, 1); }
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao);
+      pass(depthProg, T.one.fbo, 1, 1, T.scene.rb); gl.uniform1i(depthProg.U.uDepth, 3); gl.uniform2f(depthProg.U.uAt, x, y); gl.uniform2f(depthProg.U.uStep, 2 / w, 2 / h); draw3();
+      const b = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); bind(3, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h);
+      const z = (b[0] / 255 + b[1] / 65025 + b[2] / 16581375); if (z >= 0.99999) return 0;
+      const un = scene.unit, n = 0.1 * un, far = 3000 * un; return 2 * n * far / (far + n - (z * 2 - 1) * (far - n));
+    }
     // the lens in degrees. In the studio (S.ref: the height a 16:9 picture as wide as this one would have) it opens up on a narrower canvas,
     // so the view shrinks with the canvas; on the page an upright window only gets a slightly wider one
     const lensOf = (deg, h, aspect, ref) => !ref ? Math.min(150, deg * (aspect < 1 ? 74 / 58 : 1)) : ref < h - 0.5 ? Math.min(Math.max(deg, 140), 2 * Math.atan(Math.tan(deg * Math.PI / 360) * h / ref) * 180 / Math.PI) : deg;
@@ -1076,9 +1186,11 @@ void main(){
     const th = Math.tan(fovy / 2), rl = Math.hypot(f[2], f[0]) || 1, rx = -f[2] / rl, rz = f[0] / rl;
     const ux = -rz * f[1], uy = rz * f[0] - rx * f[2], uz = rx * f[1];
     const px = ptr.x * aspect * th, py = ptr.y * th;
-    let ray = [f[0] + rx * px + ux * py, f[1] + uy * py, f[2] + rz * px + uz * py];
-    const ryl = Math.hypot(ray[0], ray[1], ray[2]); ray = ray.map(v => v / ryl);
+    const rayTo = (px, py) => { const r = [f[0] + rx * px + ux * py, f[1] + uy * py, f[2] + rz * px + uz * py], l = Math.hypot(r[0], r[1], r[2]); return r.map(v => v / l); }, ray = rayTo(px, py);
     // the scan plane climbs (tilt 90) or sweeps sideways (tilt 0), then starts again
+    // the ripples still running
+    const rings = new Float32Array(16); S.rings = S.rings.filter(r => S.clock >= r.t && S.clock - r.t < 5).slice(-4);
+    for (let i = 0; i < 4; i++) { const r = S.rings[i]; rings.set(r ? [...r.p, S.clock - r.t] : [0, 0, 0, -1], i * 4); }
     const windA = P.winddir * Math.PI / 180, tilt = P.scantilt * Math.PI / 180, st = Math.sin(tilt);
     const scanN = [Math.cos(tilt), st, 0], scanLo = (-28 + 27 * st) * un, scanPos = scanLo + (28 * un - scanLo) * ((S.scanT / 6) % 1);
     // lights wander on slow looping paths around the starting point, tinted from the current palette
@@ -1114,19 +1226,21 @@ void main(){
     gl.uniform1f(U.uMore, Math.max(1, shares)); gl.uniform1f(U.uPt, P.pt); gl.uniform1f(U.uMaxPx, Math.min(sizeRange[1], h * 0.04));
     gl.uniform1f(U.uRise, P.rise); gl.uniform1f(U.uRiseH, P.riseh); gl.uniform1f(U.uRiseT, S.riseT); gl.uniform1f(U.uRiseGlow, P.riseglow);
     gl.uniform2f(U.uWind, Math.cos(windA) * P.wind * un, Math.sin(windA) * P.wind * un);
-    gl.uniform2f(U.uGustDir, Math.cos(windA), Math.sin(windA)); gl.uniform1f(U.uGust, P.gust); gl.uniform1f(U.uGustT, S.gustT); gl.uniform1f(U.uTileVar, P.tilevar);
-    gl.uniform3fv(U.uPtrD, ray); gl.uniform1f(U.uPtrF, P.ptr * ptr.amt); gl.uniform1f(U.uPtrR, P.ptrr * 0.06);
+    gl.uniform2f(U.uGustDir, Math.cos(windA), Math.sin(windA)); gl.uniform1f(U.uGust, P.gust); gl.uniform1f(U.uGustFar, P.gustfar); gl.uniform1f(U.uGustT, S.gustT); gl.uniform1f(U.uTileVar, P.tilevar);
+    gl.uniform3fv(U.uPtrD, ray); gl.uniform1f(U.uPtrF, P.ptr * ptr.amt); gl.uniform1f(U.uPtrTwist, P.ptrtwist * ptr.amt); gl.uniform1f(U.uPtrCol, P.ptrcol * ptr.amt); gl.uniform1f(U.uPtrLamp, P.ptrlamp * ptr.amt); gl.uniform1f(U.uPtrLoose, P.ptrloose * ptr.amt);
+    gl.uniform4fv(U.uRing, rings); gl.uniform1f(U.uRingF, rings[3] < 0 && rings[7] < 0 && rings[11] < 0 && rings[15] < 0 ? 0 : P.ptrring);
+    gl.uniform4f(U.uShimA, P.shimwhen, P.shimw, S.shimT, P.shimshare); gl.uniform4f(U.uShimB, P.shimup, P.shimbuzz, P.shimglow, P.shimswell); gl.uniform1f(U.uPtrR, P.ptrr * 0.06);
     gl.uniform3fv(U.uScanN, scanN); gl.uniform3f(U.uScanO, ctr.x, gy, ctr.z);
     gl.uniform1f(U.uScan, P.scan); gl.uniform1f(U.uScanPos, scanPos); gl.uniform1f(U.uScanW, P.scanw * un); gl.uniform1f(U.uScanDim, P.scandim);
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
-    gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
+    gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);
     gl.uniform1f(U.uNetGain, P.netgain); gl.uniform1f(U.uNetPulse, P.netpulse); gl.uniform1f(U.uNetSignal, P.netsignal);
     };
     setU(U);
     if (asPts && scene.follow) {
       const m = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) m[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
-      const stray = S.asm < 1 ? Infinity : un * (1.5 + P.drift + P.shimmer + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + P.gust * 6 + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + Math.abs(P.ptr) * 2);
+      const stray = S.asm < 1 ? Infinity : un * (1.5 + P.drift + P.shimmer * (1 + P.shimbuzz) + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + (P.gust > 0 ? P.gustfar * 12 : 0) + P.ptrring + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + (Math.abs(P.ptr) + Math.abs(P.ptrtwist)) * 2);
       scene.follow.draw(U, shares, c, m, stray);
     } else if (asPts) [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     else { gl.bindVertexArray(splatVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn); }
@@ -1141,6 +1255,12 @@ void main(){
       gl.uniform1f(linkProg.U.uIsPoint, 1);
       gl.bindVertexArray(net.markVao); gl.drawArrays(gl.POINTS, 0, net.marks);
       gl.depthMask(true); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+    // a click: what is under it? A ripple starts there, from the next frame on
+    for (const t of S.taps.splice(0)) {
+      const tx = t.x * aspect * th, ty = t.y * th, r = rayTo(tx, ty); let far = P.focus * un;
+      if (asPts) far = depthUnder(t.x * .5 + .5, t.y * .5 + .5, w, h) || 30 * un;                    // (the sky: well away)
+      const k = Math.min(far, 60 * un) * Math.hypot(1, tx, ty); S.rings.push({p: [c.x + r[0] * k, c.y + r[1] * k, c.z + r[2] * k], t: S.clock});
     }
     if (nL > 0 && P.haze > 0.001) {
       gl.useProgram(haloProg.prog);
@@ -1163,12 +1283,13 @@ void main(){
 
 
     return {
-      get scene() { return scene; }, look: [0, 0, -1],
+      get scene() { return scene; }, look: [0, 0, -1], pose: null,
       setScene(s) { scene = s; gen++; busy = false; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos}); },
       // P.clear: only the scene is drawn, on nothing, to lay over other pictures. P.bg: the colour behind it (P.sky: the scene's own sky instead, where it has one)
       render(out, w, h, P, S) {
         const c = pose(scene, P, S), aspect = w / h;
-        this.look = c.look;
+        this.look = c.look; this.pose = c;
+        if (c.fov && P.camlens !== 'own') P = Object.assign({}, P, {fov: c.fov, focus: c.focus});              // the views carry their own lens
         const key = [P.nodes, P.partners, P.nreach].join();
         if (key !== net.key) { net.key = key; buildNetwork(gl, scene, net, P); }
         if (P.mode !== 1) startWorker();
@@ -1201,5 +1322,5 @@ void main(){
     };
   }
 
-  globalThis.SplatTide = Object.assign(globalThis.SplatTide || {}, {createScene, createView, makeStore, flipStore, byte, POINTS});
+  globalThis.SplatTide = Object.assign(globalThis.SplatTide || {}, {createScene, createView, stand, pathAt, pathTime, makeStore, flipStore, byte, POINTS});
 })();

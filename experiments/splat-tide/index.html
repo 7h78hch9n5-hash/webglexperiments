@@ -24,6 +24,7 @@
 <script src="src/files.js"></script>
 <script src="src/jungle.js"></script>
 <script src="src/controls.js"></script>
+<script src="src/plan.js"></script>
 <script>
 /* Splat Tide. The picture is made by src/engine.js and its controls by src/controls.js; the studio's Splat Tide layer uses the same files.
    This page adds the canvas, the walking, files of your own and the sound. Its glow, streaks, fringes, grain, pixel sort and datamosh are its own (the Effects tab),
@@ -39,21 +40,29 @@ const assemble = () => { if (V.mode !== 'points') panel.set('mode', 'points'); c
 const surge = s => clock.surge(s), sweep = () => clock.sweep();
 const lookHome = () => { Object.assign(S.user, {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0}); vel = 0; };
 
-const TABS = SplatTide.tabs({coarse, sceneRows: [
+const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
+// a planned camera move: the views are kept for each scene by its name
+const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : 'jungle',
+  here() { if (!scene || !view.pose) return null; const c = view.pose, f = (v, n) => +v.toFixed(n); return {x: f(c.x, 4), y: f(c.y, 4), z: f(c.z, 4), yaw: f(c.yaw, 4), pitch: f(c.pitch, 4), fov: f(c.fov && V.camlens === 'views' ? c.fov : V.fov, 2), focus: f(c.fov && V.camlens === 'views' ? c.focus : V.focus, 2)}; },
+  // stand at a view (null: where the camera is now), with its lens
+  go(v) { const to = v || (view && view.pose); vel = 0; if (!scene || !to) return; SplatTide.stand(scene, SplatTide.numbers(V), S, to); if (to.fov && V.camlens === 'views') { panel.set('fov', to.fov); panel.set('focus', to.focus); } },
+  async grab() { try { const g = await Confluence.render.grab(160); return typeof g === 'string' ? g : null; } catch (e) { return null; } }});
+
+const TABS = SplatTide.tabs({coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
   {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['mine', 'Your file']], value: 'jungle'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,
-  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'holdspd'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
+  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
   quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'focus'], line: ['winddir', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
     tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
-  shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, r: {label: 'Back to the path', run: lookHome}},
+  shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',
     {label: 'Assemble', run: assemble, key: 'A', group: 'Place'}, {label: 'Surge', run: surge, key: 'S', group: 'Waves'}, {label: 'Scan', run: sweep, key: 'L', group: 'Scan'}, {label: 'Back to the path', run: lookHome, key: 'R', group: 'Walk'}],
   events: [['assemble', 'It starts to assemble']],
-  reactions: [['assemble', 'Assemble', assemble], ['surge', 'Surge', surge], ['scan', 'Scan', sweep]],
+  reactions: [['assemble', 'Assemble', assemble], ['surge', 'Surge', surge], ['scan', 'Scan', sweep], ['datamosh', 'Datamosh', mosh]],
   isPaused: () => paused,
 });
 const V = panel.values;
@@ -76,9 +85,9 @@ if (gl) view = SplatTide.createView(gl); else say('This experiment needs WebGL 2
 const store = (mode, run) => new Promise((res, rej) => { const o = indexedDB.open('splat-tide', 1); o.onupgradeneeded = () => o.result.createObjectStore('files'); o.onerror = () => rej(o.error);
   o.onsuccess = () => { const t = o.result.transaction('files', mode), q = run(t.objectStore('files')); t.oncomplete = () => { o.result.close(); res(q.result); }; t.onerror = () => { o.result.close(); rej(t.error); }; }; });
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });      // lets the message show before a long piece of work
-let mine = null, turns = 0, job = Promise.resolve();
-function show(st, cfg) { const old = scene; scene = SplatTide.createScene(gl, st, cfg); view.setScene(scene); if (old) old.dispose(); lookHome(); if (!RENDERING) clock.assemble(); }
-function load(task) { building = true; job = job.then(task).catch(e => { say(e && e.message ? e.message : 'That file couldn\'t be read.', 7000); if (!scene && !failed) return jungle(); }).finally(() => { building = false; }); return job; }
+let mine = null, turns = 0, began = !RENDERING, at = null, job = Promise.resolve();
+function show(st, cfg) { const old = scene; scene = SplatTide.createScene(gl, st, cfg); view.setScene(scene); if (old) old.dispose(); lookHome(); if (at) { place(at); at = null; } if (!RENDERING) clock.assemble(); }
+function load(task) { building = true; job = job.then(task).catch(e => { if (RENDERING) throw e; say(e && e.message ? e.message : 'That file couldn\'t be read.', 7000); if (!scene && !failed) return jungle(); }).finally(() => { building = false; }); return job; }
 let failed = false;
 async function jungle() { say('Loading the jungle…'); const st = await SplatTide.loadJungle(k => say('Loading the jungle… ' + Math.round(k * 100) + '%')).catch(e => { failed = true; throw e; }); say('Placing the points…'); await breathe(); show(st, SplatTide.JUNGLE); say(''); }
 async function openMine(file, quarter) {
@@ -91,6 +100,7 @@ function pick() {
     if (V.source !== 'mine') return jungle();
     if (!mine) { const k = await store('readonly', s => s.get('mine')).catch(() => null); if (k) { mine = k.file; turns = k.turns || 0; } }
     if (mine) return openMine(mine, turns);
+    if (RENDERING) throw new Error('your file is not kept in this browser. Open it again, and if it is too large to keep, make a smaller one');
     say('Drop a .ply or .spz file here, or press Open a file.', 7000); if (!scene) return jungle().then(() => say('Drop a .ply or .spz file here, or press Open a file.', 7000));
   });
 }
@@ -110,14 +120,24 @@ const isScene = e => e.dataTransfer && [...e.dataTransfer.files].find(f => /\.(p
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { const f = isScene(e); if (f) { e.preventDefault(); e.stopImmediatePropagation(); take(f); } }, true);          // (a sound file goes on to the Sound tab)
 let sourceWas = V.source;
-panel.on('change', k => { if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; pick(); } });
-if (gl) pick();
-if (Confluence.render) { const more = () => scene && V.mode === 'points' ? scene.need(V.dens) : null; Confluence.render.busy = () => building || !!more(); if (Confluence.render.gate) Confluence.render.gate(() => building ? job.then(more) : more()); }
+panel.on('change', k => { if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } });
+/* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one
+   straight away. Every frame waits for whatever is still being opened. */
+const begin = () => { if (!began) { began = true; pick(); } };
+if (gl && began) pick();
+// where the camera has got to, and the clocks: carried into takes and videos, so that they start with the picture you had
+const place = d => { Object.assign(S.user, d.user); Object.assign(S, d.clocks); if (!d.taken) S.camT = 0; };
+if (Confluence.render) {
+  const more = () => scene && V.mode === 'points' ? scene.need(V.dens) : null;
+  Confluence.render.busy = () => building || !!more();
+  Confluence.render.state = {get: () => ({user: {...S.user}, clocks: clock.keep()}), set(d, taken) { at = {...d, taken}; if (scene) { place(at); at = null; } }};
+  if (Confluence.render.gate) Confluence.render.gate(() => { begin(); return building ? job.then(more) : more(); });
+}
 
 // ---------------------------------------------------------------- looking and walking
-/* Drag looks round. Hold still for a moment and you walk the way you look; keep holding and drag to steer. Two fingers (or the right
+/* Drag looks round. Hold still for a moment and you walk, turning toward the pointer (steer; with that off, drag to turn as you go). Two fingers (or the right
    button, or Shift) walk backward. Letting go coasts to a stop. Scroll and pinch step along the same line; a double click goes back to the path. */
-let vel = 0, drive = 0, held = 0, holdT = 0, moved = 0, pinched = 0, pinch = 0, lastTap = 0, back = false;
+let vel = 0, turnX = 0, turnY = 0, downT = 0, drive = 0, held = 0, holdT = 0, moved = 0, pinched = 0, pinch = 0, lastTap = 0, back = false;
 const downs = new Map(), aim = {x: 0, y: 0, on: false};
 const pace = () => scene.spread ? Math.sqrt(scene.spread * scene.unit) : scene.unit;      // (a large scene is walked faster)
 const travel = d => { const u = S.user, L = view.look, lim = 90 * (scene.spread || scene.unit), c = v => Math.max(-lim, Math.min(lim, v)); u.ox = c(u.ox + L[0] * d); u.oy = c(u.oy + L[1] * d); u.oz = c(u.oz + L[2] * d); };
@@ -127,43 +147,50 @@ const point = e => { aim.x = e.clientX / innerWidth * 2 - 1; aim.y = 1 - e.clien
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 // iOS looks for something to select under a finger that stays down, whatever the style says, unless the touch is claimed here (pointer events still come)
 canvas.addEventListener('touchstart', e => { e.preventDefault(); const f = document.activeElement; if (f && f !== document.body) f.blur(); }, {passive: false});
+const takeOver = () => { if (V.cam === 'path') { plan.stop(); plan.held = false; SplatTide.stand(scene, SplatTide.numbers(V), S, view.pose); } };      // a hand on the picture stops the planned move there
 canvas.addEventListener('pointerdown', e => {
+  if (scene && view.pose) takeOver();
   try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
   downs.set(e.pointerId, {x: e.clientX, y: e.clientY}); point(e);
-  const now = performance.now(); if (downs.size === 1) { if (now - lastTap < 300) lookHome(); lastTap = now; } if (downs.size === 2) pinch = apart();
+  const now = performance.now(); if (downs.size === 1) { if (now - lastTap < 300 && !(V.ptrring > 0)) lookHome(); lastTap = now; downT = now; } if (downs.size === 2) pinch = apart();
   back = e.button === 2 || e.shiftKey; arm();
 });
 canvas.addEventListener('pointermove', e => {
   point(e); const p = downs.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y; moved += Math.abs(dx) + Math.abs(dy);
-  if (downs.size === 1) { S.user.yaw -= dx * .004; S.user.pitch = Math.max(-1.2, Math.min(1.2, S.user.pitch + dy * .004)); }
+  if (downs.size === 1 && !(drive > 0 && V.steer > 0)) { S.user.yaw -= dx * .004; S.user.pitch = Math.max(-1.2, Math.min(1.2, S.user.pitch + dy * .004)); }
   p.x = e.clientX; p.y = e.clientY;
   if (downs.size === 2 && !drive && scene) { const d = apart(); pinched += Math.abs(d - pinch); travel((d - pinch) * .02 * scene.unit); pinch = d; }
 });
 canvas.addEventListener('pointerleave', () => { aim.on = false; });
-const lift = e => { downs.delete(e.pointerId); clearTimeout(holdT); drive = 0; if (downs.size) arm(); if (e.pointerType !== 'mouse') aim.on = false; };
+const lift = e => { if (e.type === 'pointerup' && downs.size === 1 && moved < 8 && !drive && performance.now() - downT < 280 && V.ptrring > 0) clock.tap(aim.x, aim.y); downs.delete(e.pointerId); clearTimeout(holdT); drive = 0; if (downs.size) arm(); if (e.pointerType !== 'mouse') aim.on = false; };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (scene) travel(-e.deltaY * .004 * pace()); }, {passive: false});
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (scene) { if (view.pose) takeOver(); travel(-e.deltaY * .004 * pace()); } }, {passive: false});
 
 // ---------------------------------------------------------------- loop
 let last = performance.now(), fps = 60;
 function frame(now) {
+  begin();
   const dt = Math.min((now - last) / 1000, .1); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * .05;
   panel.tick(dt);
   const ratio = RENDERING ? devicePixelRatio : Math.min(devicePixelRatio, coarse ? 1.25 : 1.5), w = Math.max(1, Math.round(innerWidth * ratio)), h = Math.max(1, Math.round(innerHeight * ratio));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   if (view && scene) {
-    const P = SplatTide.numbers(V);
+    const P = SplatTide.numbers(V); P.path = plan.views(); if (plan.held && !RENDERING) P.campace = 0;
     clock.step(P, paused ? 0 : dt);
     held = drive ? held + dt : 0;
     vel += (drive * pace() * V.holdspd * 1.2 * (1 + Math.min(1, held / 3)) - vel) * Math.min(1, dt * (drive ? 2.2 : 1.6));
+    // while you walk the camera turns toward the pointer: gently near the middle, faster the farther out it is
+    { const on = drive > 0 && downs.size === 1 && V.steer > 0, want = v => on ? Math.sign(v) * Math.max(0, Math.min(1, Math.abs(v)) - .06) ** 1.4 * V.steer : 0, k = Math.min(1, dt * 4);
+      turnX += (want(aim.x) - turnX) * k; turnY += (want(aim.y) - turnY) * k;
+      if (Math.abs(turnX) + Math.abs(turnY) > 1e-4) { S.user.yaw += turnX * .9 * dt; S.user.pitch = Math.max(-1.2, Math.min(1.2, S.user.pitch + turnY * .6 * dt)); } }
     if (Math.abs(vel) > 1e-4 * scene.unit) travel(vel * dt);
-    const q = S.ptr, e = Math.min(1, dt * 10), fixed = V.ptrat === 'place', on = fixed || aim.on;
+    const q = S.ptr, e = Math.min(1, dt / (.1 + V.ptrlag)), fixed = V.ptrat === 'place', on = fixed || aim.on;
     if (fixed) { q.x = V.ptrx; q.y = V.ptry; } else { q.x += (aim.x - q.x) * e; q.y += (aim.y - q.y) * e; }
     q.amt += ((on ? 1 : 0) - q.amt) * Math.min(1, dt * (on ? 8 : 2.5));                              // lets go slowly, so points spring back
     S.dt = dt; S.sync = RENDERING;
     view.render(null, w, h, P, S);
-    S.fresh = false;
+    S.fresh = false; plan.step();
   }
   const n = scene ? (V.mode === 'points' ? scene.shown(V.dens) : scene.n * V.sdens) : 0;
   panel.status(paused ? 'Paused' : Math.round(fps) + ' fps · ' + (n / 1e6).toFixed(1) + 'M');

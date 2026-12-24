@@ -3,6 +3,8 @@
 (() => {
   const {makeStore, byte} = SplatTide;
   const MAX_SPLATS = matchMedia('(pointer:coarse)').matches ? 2500000 : 6000000;                 // a larger file is thinned to this many, evenly
+  // lets the page draw its message. Not a timer: while a video is made the page's timers only move with its frames, and the first frame waits for the file
+  const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
   const PLY_SIZES = {char: 1, int8: 1, uchar: 1, uint8: 1, short: 2, int16: 2, ushort: 2, uint16: 2, int: 4, int32: 4, uint: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8};
   async function parsePly(file, progress) {
     const txt = new TextDecoder('latin1').decode(await file.slice(0, 65536).arrayBuffer());
@@ -53,7 +55,7 @@
         out++;
       }
       progress(Math.min(1, (start + cnt) / n));
-      await new Promise(r => setTimeout(r));
+      await breathe();
     }
     st.n = out;
     // a file can say where to stand: "comment camera x y z" in its header
@@ -84,7 +86,7 @@
         out++;
       }
       progress(Math.min(1, (start + cnt) / n));
-      await new Promise(r => setTimeout(r));
+      await breathe();
     }
     st.n = out;
     const cm = /camera\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(comment);

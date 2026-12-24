@@ -67,7 +67,7 @@ export default {
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }),
       presets: ST.PRESETS, keep: ['file', 'fileName', 'turns'], heavyKeys: ['file', 'fileName', 'turns', 'nodes', 'partners', 'nreach'],
-      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()]],
+      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)]],
       open: take,
       change() { touched = true; },
       async prepare() { check(); if (opening) await opening; if (view.scene && V.mode !== 'splats') await view.scene.need(+V.dens); },
@@ -75,6 +75,7 @@ export default {
         if (!e || e.x == null) { aim.on = false; grab = null; return; }
         aim.x = e.x * 2 - 1; aim.y = 1 - e.y * 2; if (!aim.on) { S.ptr.x = aim.x; S.ptr.y = aim.y; } aim.on = true;
         if (!e.buttons) { grab = null; return; }
+        if (!grab && +V.ptrring > 0) clock.tap(aim.x, aim.y);
         if (grab) {
           host.set('yaw', Math.round(((+V.yaw - (e.x - grab[0]) * 120 + 540) % 360 - 180) * 10) / 10);
           host.set('pitch', Math.round(Math.max(-70, Math.min(70, +V.pitch + (e.y - grab[1]) * 80)) * 10) / 10);
@@ -97,7 +98,7 @@ export default {
           }
           first = false;
         } else { clock.step(P, f.dt || 0); S.sync = !!f.rendering; }
-        const dt = f.dt || 0, on = fixed || (aim.on && !f.rendering), e = Math.min(1, dt * 10);
+        const dt = f.dt || 0, on = fixed || (aim.on && !f.rendering), e = Math.min(1, dt / (0.1 + (+V.ptrlag || 0)));
         if (fixed) { q.x = +V.ptrx; q.y = +V.ptry; } else { q.x += (aim.x - q.x) * e; q.y += (aim.y - q.y) * e; }
         q.amt += ((on ? 1 : 0) - q.amt) * Math.min(1, dt * (on ? 8 : 2.5));
         view.render(out.fb, out.w, out.h, P, S);
