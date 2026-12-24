@@ -16,7 +16,8 @@
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
   const PTS = {mode: 'points'};
 
-  /* o: { coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
+  /* o: { mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
+     coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
   function tabs(o) {
     const c = o.coarse;
     return [
@@ -28,6 +29,19 @@
           K('sdens', 'Density', .1, 1, .01, c ? .6 : 1, pct, 'How many of the splats are drawn. Fewer are drawn a little larger, and run faster.', {mode: 'splats'}),
           K('pt', 'Point size', .5, 4, .05, 1.9, x2, '', PTS),
           K('asm', 'Assembled', 0, 1, .01, 1, pct, 'Below 100% the points fly apart into dust. Move it, or press Assemble, to see the place put itself together.', PTS)]},
+        {name: 'Endless', open: true, rows: [
+          {...seg('endless', 'Goes on for ever', [['off', 'Off'], ['on', 'On']], 'off', 'The far end of a street joins its beginning, so you never reach the end. The walk follows the street and its corners. For a file of your own; the jungle\'s path is a loop already.', () => o.mine()), lfo: false},
+          {type: 'buttons', when: () => o.mine() && o.on('endless'), buttons: [{label: 'Begins here', onClick: () => o.gate('a')}, {label: 'Ends here', onClick: () => o.gate('b')}, {label: 'Find them for me', onClick: () => o.gate()}]},
+          {type: 'note', when: () => o.mine() && o.on('endless'), text: 'The two places should look alike: the same width, with walls on the same sides. To set one yourself, stand in the middle of the way, look along it, and press the button.'},
+          {k: 'gates', type: 'text', label: 'Gates', value: '', when: () => false}]},
+        {name: 'Wet floor', open: true, rows: [
+          K('wet', 'Wet', 0, 1, .01, 0, off(pct), 'The floor becomes one smooth, wet surface instead of points, and mirrors everything over it. In the jungle water stands in the low places of the path (drawn as Points only).'),
+          K('puddles', 'Puddles', 0, 1, .01, .6, off(pct), 'How much of the ground lies under water. In between it is only damp, and mirrors less clearly.', {wet: '>0'}),
+          K('wetshine', 'Reflection', 0, 3, .05, 1, off(x2), '', {wet: '>0'}),
+          K('wetstreak', 'Streaks', 0, 1, .01, .6, off(pct), 'How far the damp ground draws lights out toward you.', {wet: '>0'}),
+          K('wetdark', 'Darkens', 0, 1, .01, .8, off(pct), 'Wet ground is darker than dry ground.', {wet: '>0'}),
+          K('rain', 'Raindrops', 0, 1, .01, .35, off(pct), 'Rings where drops fall.', {wet: '>0'}),
+          K('water', 'Water level', -.5, 3, .01, 0, v => v ? f2(v) : 'ground', 'Raise it to flood the place.', {wet: '>0'})]},
         {name: 'Tiles', open: true, rows: [
           K('mosaic', 'Amount', 0, 1, .01, .7, off(pct), 'The place slips out of focus: points swell into flat squares that come loose and hang in the air.', PTS),
           K('tile', 'Size', .2, 4, .05, 1, x2, '', {mode: 'points', mosaic: '>0'}), K('tilevar', 'Variety', 0, 1, .01, .7, pct, 'All alike, or small chips and a few huge ones.', {mode: 'points', mosaic: '>0'}),
@@ -109,7 +123,7 @@
       {id: 'view', name: 'Camera', groups: [
         ...(o.camRows ? [{name: 'Camera path', open: true, rows: o.camRows}] : []),
         {name: 'Walk', open: true, rows: [
-          K('glide', 'Walks at', 0, 3, .05, 1, still, 'The jungle\'s path is a loop, so the walk never ends. In a file of your own you circle slowly.'),
+          K('glide', 'Walks at', 0, 3, .05, 1, still, 'The jungle\'s path is a loop, so the walk never ends. In a file of your own you circle slowly, or follow the street if it goes on for ever.'),
           ...(o.studio ? [] : [{...K('holdspd', 'Speed when held', .1, 4, .05, 1, x2, 'How fast you walk while you hold the picture. It starts gently and doubles over the first three seconds.'), lfo: false},
             {...K('steer', 'Turns to the pointer', 0, 3, .05, 1, off(x2), 'While you hold, the camera turns toward where the pointer is, faster the farther it is from the middle. Off: drag to turn while you walk.'), lfo: false}]),
           K('at', 'Place along the walk', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
@@ -157,19 +171,21 @@
     {name: 'Loose tiles', values: {mosaic: 1, tile: 2.2, tilefloat: 2.5, tilevar: 1, edge: 1, rise: 0, gust: 0, scan: 0, nodes: 0, color: .55, trail: .3, mosh: .3, sort: 0}},
     {name: 'Scanner', values: {...QUIET, color: 0, contrast: 1.4, scan: 3, scandim: .85, scansp: .7, scanw: .3, sky: 'colour', c_bg: '#010203', pt: 1.1, trail: .85, scantilt: 0, bloom: .9, streak: .8, chroma: .8}},
     {name: 'Night walk', values: {...QUIET, color: .25, lights: 6, light: 4, lrange: 5, haze: 2.4, head: .8, ambient: .06, sky: 'colour', c_bg: '#020308', fog: .02, trail: .5, ...palOf(1), bloom: .8, hal: .8, streak: 1, grain: .4}},
+    {name: 'Wet street', desc: 'For a street of your own at night: its own colours, on a wet floor in the rain.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 
   const rgbs = {}, rgb = h => rgbs[h] || (rgbs[h] = [1, 3, 5].map(i => (parseInt(String(h).slice(i, i + 2), 16) || 0) / 255));
+  let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
   const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', lightT: 'lightsp'};
   function createClock() {
-    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0};
+    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0};
     let gather = 1, surge = 0, hit = 0, strong = 1;
     for (const k in RATES) S[k] = 0;
     const finish = P => { const e = Math.min(gather, P.asm); S.asm = e; };
@@ -189,5 +205,11 @@
       sweep() { S.scanT = 0; },                                                   // the scan starts again from the edge
     };
   }
-  Object.assign(SplatTide, {tabs, PRESETS, numbers, createClock});
+  /* one of the two gates of an endless scene set by hand (where the camera is, looking on along the way), or both given up again. Gives the new text for `gates` */
+  function setGate(text, name, which, at) {
+    let all = {}; try { all = JSON.parse(text || '{}') || {}; } catch (e) {} const g = Object.assign({}, all[name]), f = v => +v.toFixed(4);
+    if (!which) delete all[name]; else { g[which] = {x: f(at.x), z: f(at.z), yaw: f(at.yaw)}; all[name] = g; }
+    return JSON.stringify(all);
+  }
+  Object.assign(SplatTide, {setGate, tabs, PRESETS, numbers, createClock});
 })();

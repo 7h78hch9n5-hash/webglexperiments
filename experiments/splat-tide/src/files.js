@@ -15,7 +15,7 @@
     let n = 0, stride = 0, inVertex = false, elements = 0, comment = ''; const props = {}, off = {};
     for (const l of lines) {
       const t = l.split(/\s+/);
-      if (t[0] === 'comment') comment += ' ' + l;
+      if (t[0] === 'comment') comment += ' ' + l + '\n';
       else if (t[0] === 'element') { elements++; inVertex = t[1] === 'vertex' && elements === 1; if (inVertex) n = +t[2]; }
       else if (t[0] === 'property' && inVertex) {
         const size = PLY_SIZES[t[1]];
@@ -31,7 +31,7 @@
     // no splat properties: it is a plain point cloud, so make a small round splat for every point
     if (need.some(k => off[k] === undefined)) return parsePointCloud(file, {n, stride, headerLen, props, comment}, progress);
     const room = Math.min(n, MAX_SPLATS), part = room / n, st = makeStore(room), t0 = st.t0, t1 = st.t1, t2 = st.t2;
-    const o = need.map(k => off[k]), rows = Math.max(1, Math.floor((16 << 20) / stride));
+    const o = need.map(k => off[k]), rows = Math.max(1, Math.floor((16 << 20) / stride)), tag = floorTag(props, st, room);
     let out = 0;
     for (let start = 0; start < n; start += rows) {
       const cnt = Math.min(rows, n - start);
@@ -51,6 +51,7 @@
         t2[i] = byte((0.5 + 0.28209479 * dv.getFloat32(b + o[3], true)) * 255);
         t2[i + 1] = byte((0.5 + 0.28209479 * dv.getFloat32(b + o[4], true)) * 255);
         t2[i + 2] = byte((0.5 + 0.28209479 * dv.getFloat32(b + o[5], true)) * 255);
+        if (tag) st.floor[out] = tag(dv, b);
         t2[i + 3] = byte(255 / (1 + Math.exp(-dv.getFloat32(b + o[6], true))));
         out++;
       }
@@ -61,14 +62,28 @@
     // a file can say where to stand: "comment camera x y z" in its header
     const cm = /camera\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(comment);
     if (cm) st.cam = [+cm[1], +cm[2], +cm[3]];
-    return st;
+    told(st, comment, false); return st;
+  }
+  /* what a file says about its floor and its ends (see ground.js): the property "floor", and lines in the header */
+  function floorTag(props, st, room) {
+    const q = props.floor; if (!q) return null; st.floor = new Uint8Array(room);
+    const get = {1: 'getUint8', 2: 'getUint16', 4: q.type.startsWith('float') ? 'getFloat32' : 'getInt32', 8: 'getFloat64'}[PLY_SIZES[q.type]];
+    return (dv, b) => dv[get](b + q.off, true) > 0.5 ? 1 : 0;
+  }
+  function told(st, comment, zUp) {
+    const nums = key => [...comment.matchAll(new RegExp('^\\s*comment\\s+' + key + '\\s+(.+)$', 'gm'))].map(m => m[1].trim().split(/[\s,]+/).map(Number)).filter(a => a.every(isFinite));
+    const up = ([x, y, z]) => zUp ? [x, z, -y] : [x, y, z], gate = a => { if (!a || a.length < 6) return null; const p = up(a), d = up(a.slice(3)); return Math.hypot(d[0], d[2]) ? {x: p[0], y: p[1], z: p[2], yaw: Math.atan2(d[0], -d[2])} : null; };
+    const f = nums('floor')[0], a = gate(nums('loop_start')[0]), b = gate(nums('loop_end')[0]), path = nums('path').filter(p => p.length >= 3).map(p => { const q = up(p); return [q[0], q[2]]; });
+    if (f && f.length === 1) st.floorY = f[0];
+    const face = up(nums('forward')[0] || [0, 0, 0]); if (Math.hypot(face[0], face[2]) > 0.01) st.yaw = Math.atan2(face[0], -face[2]);
+    if (a && b) st.loop = {a, b, path: path.length > 1 ? path : null};
   }
   async function parsePointCloud(file, hd, progress) {
     const {n, stride, headerLen, props, comment} = hd;
     const rgb = ['red', 'green', 'blue'].map(k => props[k]), hasRgb = rgb.every(q => q && PLY_SIZES[q.type] === 1);
     const room = Math.min(n, MAX_SPLATS), part = room / n, st = makeStore(room), t0 = st.t0, t1 = st.t1, t2 = st.t2;
     const ox = props.x.off, oy = props.y.off, oz = props.z.off, rows = Math.max(1, Math.floor((16 << 20) / stride));
-    const zUp = /up\s*\+Z/i.test(comment);                 // some exporters say so in a header comment; this page is y-up
+    const tag = floorTag(props, st, room), zUp = /up\s*\+Z/i.test(comment);                 // some exporters say so in a header comment; this page is y-up
     let out = 0;
     for (let start = 0; start < n; start += rows) {
       const cnt = Math.min(rows, n - start);
@@ -82,6 +97,7 @@
         const i = out * 4;
         t0[i] = x; t0[i + 1] = zUp ? z : y; t0[i + 2] = zUp ? -y : z;
         t1[i + 1] = t1[i + 2] = t1[i + 3] = 128;
+        if (tag) st.floor[out] = tag(dv, b);
         t2[i] = hasRgb ? u8[b + rgb[0].off] : 200; t2[i + 1] = hasRgb ? u8[b + rgb[1].off] : 200; t2[i + 2] = hasRgb ? u8[b + rgb[2].off] : 200; t2[i + 3] = 255;
         out++;
       }
@@ -91,6 +107,7 @@
     st.n = out;
     const cm = /camera\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(comment);
     if (cm) st.cam = zUp ? [+cm[1], +cm[3], -cm[2]] : [+cm[1], +cm[2], +cm[3]];
+    told(st, comment, zUp);
 
     // Size the splats from how far apart the points are. Measure the gap to the nearest neighbour for a
     // few hundred points within a thinned copy, then scale it up to the full set (surfaces: square root).

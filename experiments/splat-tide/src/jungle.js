@@ -12,7 +12,7 @@
   };
 
   const JUNGLE = {
-    unit: 0.5, ground: 0, loop: TAU / 0.03,
+    unit: 0.5, ground: 0, water: -0.08, loop: TAU / 0.03,
     home: {x: jxz(0.3)[0], y: jgy(0.3) + 1.55, z: jxz(0.3)[1], yaw: 0, pitch: 0.02},
     // the path is a closed loop, so the walk never has to turn back
     walk(t) {

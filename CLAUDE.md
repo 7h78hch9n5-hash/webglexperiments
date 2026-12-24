@@ -1553,5 +1553,12 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - Motion (2026-12-24): a gust carries points off for good: they fade out and are born again in place (the old formula ran backward in time, hence the snap). Shimmer has a group of its own (where, width, share, upward, tremble,
   sparkle, swell, speed). Pointer: Push, Twist, Loosen, Colours, Torch, Ripple on click (depthUnder reads the depth at the click), Trails behind; all but Push off by default. While you hold, the camera turns to the pointer (`steer`).
   Datamosh: blocks are held for a time in seconds (mosh² × 1.6 s × how much), so it is alike at any frame rate; `moshwhen` move (× Sensitivity) / always / hit (button, reaction datamosh); Pull slides blocks without camera movement.
+- Endless and wet floor (2026-12-24, src/ground.js + engine.js; both Off by default). Endless (`endless`, own files only; the jungle is a loop): findFloor marks the floor's splats (FLOOR = 65536 added to
+  t0.w: mask the scale bytes with & 255), planOf / ways find the longest walkable way, cut short where it opens onto a wide place, gateAt puts a gate at each end, joined() gives the move that takes the start to the
+  end, the smoothed line and nearest(). The scene is drawn as copies (uCopy…, SH_COPY; the sky apart, it goes with the camera); in Splats only the two nearest. The Neon Alley: 91 m a copy, turning right, so four close a block.
+  There the walk and holding move along the street (S.user.al along, .sd aside, between the walls). Gates by hand: `gates` = {scene name: {a, b}}. Four or six copies cost points spread thinner, not more of them.
+  Wet floor (`wet`…): the floor's splats are left out and painted from above into one texture (paintFloor), drawn as a surface (SH_FFS) with the scene mirrored in it: always drawn as points, half size, a third of them,
+  so about a third more work a frame. In the jungle (uneven ground) it is water at cfg.water, Points only. Preset Wet street.
+  A .ply can say it all itself: property uchar floor, comments floor / loop_start / loop_end / path / forward (head of ground.js; the brief for making such files in Blender: experiments/splat-tide/blender-brief.md).
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

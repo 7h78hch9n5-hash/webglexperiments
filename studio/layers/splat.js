@@ -4,6 +4,7 @@
    echo and Datamosh. In Interact the pointer pushes the scene and a drag looks round. A file is kept in this browser under `file`. The page's walking by
    holding is Forward and Place on the path here, so it can have keyframes. */
 import '../../experiments/splat-tide/src/engine.js';
+import '../../experiments/splat-tide/src/ground.js';
 import '../../experiments/splat-tide/src/files.js';
 import '../../experiments/splat-tide/src/jungle.js';
 import '../../experiments/splat-tide/src/controls.js';
@@ -18,7 +19,7 @@ const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.por
 const SCENES = new Map();
 function borrow(gl, key, make) {
   let e = SCENES.get(key);
-  if (!e) { e = { users: 0, scene: null, ready: null }; SCENES.set(key, e); e.ready = make().then(([st, cfg]) => { e.scene = ST.createScene(gl, st, cfg); return e; }); e.ready.catch(() => { if (SCENES.get(key) === e) SCENES.delete(key); }); }
+  if (!e) { e = { users: 0, scene: null, ready: null }; SCENES.set(key, e); e.ready = make().then(([st, cfg]) => { e.scene = ST.createScene(gl, st, cfg); e.scene.name = key; return e; }); e.ready.catch(() => { if (SCENES.get(key) === e) SCENES.delete(key); }); }
   e.users++;
   let back = false;
   return { ready: e.ready, give() { if (back) return; back = true; if (--e.users > 0) return; setTimeout(() => { if (e.users > 0 || SCENES.get(key) !== e) return; SCENES.delete(key); e.ready.then(() => e.scene.dispose(), () => {}); }, 5000); } };
@@ -46,7 +47,7 @@ export default {
       });
       try {
         const e = await l.ready; if (dead || has !== key) { l.give(); return; }
-        if (loan) loan.give(); loan = l; view.setScene(e.scene); first = true; told();
+        if (loan) loan.give(); loan = l; view.setScene(e.scene); first = true; told(); if (host.refresh) host.refresh();
       } catch (err) { l.give(); if (!dead && has === key) say(err.message || 'That file could not be read.'); }
     }
     const check = () => { const k = want(); if (k !== has) opening = open(k); };
@@ -61,12 +62,12 @@ export default {
     const choose = () => { const i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; document.body.appendChild(i); i.addEventListener('change', () => { if (i.files[0]) take(i.files[0]); i.remove(); }); i.addEventListener('cancel', () => i.remove()); i.click(); };
     const never = () => false;
     return {
-      tabs: ST.tabs({ coarse, studio: true, sceneRows: [
+      tabs: ST.tabs({ mine: () => !!V.file, on: (k) => V[k] === 'on', gate: (which) => { if (view.scene && view.pose) host.set('gates', ST.setGate(V.gates, view.scene.name, which, view.pose)); }, coarse, studio: true, sceneRows: [
         { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
         { type: 'buttons', buttons: [{ label: 'Open a file…', onClick: choose }, { label: 'Turn it upright', onClick: () => { if (V.file) host.set('turns', ((+V.turns || 0) + 1) % 4); else say('This is for a file of your own.'); } }, { label: 'Jungle path', onClick: () => { host.set('file', ''); } }] },
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }),
-      presets: ST.PRESETS, keep: ['file', 'fileName', 'turns'], heavyKeys: ['file', 'fileName', 'turns', 'nodes', 'partners', 'nreach'],
+      presets: ST.PRESETS, keep: ['file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: ['file', 'fileName', 'turns', 'endless', 'gates', 'nodes', 'partners', 'nreach'],
       actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)]],
       open: take,
       change() { touched = true; },
