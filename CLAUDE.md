@@ -1533,7 +1533,12 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - Points (2026-12-23, owner: a higher maximum): Scene › Points `dens` is in shares of SplatTide.POINTS (4M, a phone 2M), up to 8 = 32M (a phone 2 = 4M). The first share is as
   before; each further one (scene.more) is the same number scattered anew with its own seed in a worker (weigh / scatter / morePoints), made when first asked for: scene.need(d) = a
   promise while some are on their way (awaited in renders). 20 bytes a point on the graphics card; if it runs out, it stays with what fits. Dots get finer with the count; the number of
-  tiles stays (uMore). Splats have their own `sdens`. About 3 s a share in the sandbox; the speed at 32M on a real GPU NOT known. An opened file is still thinned to 4M splats (files.js).
+  tiles stays (uMore). Splats have their own `sdens`. About 3 s a share in the sandbox; the speed at 32M on a real GPU NOT known. An opened file over 6M splats (a phone 2.5M) is thinned evenly to that (files.js).
+- Files of your own (2026-12-24, owner's Neon Alley: dense only near the start): all of the above about stored points is the jungle's only (its path is known). Any other scene has
+  scene.follow (engine.js followPoints): splats cut into chunks of neighbours of like size; each frame every chunk gets the points it needs to look equally dense from where the camera is, and the
+  vertex shader (SH_PVS with #define FOLLOW) makes each point from its splat and numbers of its own, so nothing is stored per point, no waiting, the same place always the same picture. Points = the
+  number spent all round the camera; what is off the picture is not drawn. When changing the cutting, count the points handed to the card against those wanted (about 1.5 to 1; it was 200 to 1 once).
+  scene.unit (a person's size) comes from the file's `comment camera` height over the ground under it; scene.spread = the size of the whole (how far you may walk, walking pace, sky). Lights and scan travel with the camera.
 - Studio: layers showing one scene share its buffers (SCENES, borrow / give). `f.jumped` sets every clock from the time; a render that jumps
   runs 24 frames first for trails, echo and datamosh. S.ref (from f.ref) opens the lens on canvases narrower than 16:9 (lensOf). Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
 - The thumbnail was taken by hand (Loose tiles 30%, standing still); `npm run thumbs -- --all` would make a murkier one.

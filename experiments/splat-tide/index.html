@@ -116,7 +116,8 @@ if (Confluence.render) { const more = () => scene && V.mode === 'points' ? scene
    button, or Shift) walk backward. Letting go coasts to a stop. Scroll and pinch step along the same line; a double click goes back to the path. */
 let vel = 0, drive = 0, held = 0, holdT = 0, moved = 0, pinched = 0, pinch = 0, lastTap = 0, back = false;
 const downs = new Map(), aim = {x: 0, y: 0, on: false};
-const travel = d => { const u = S.user, L = view.look, lim = 90 * scene.unit, c = v => Math.max(-lim, Math.min(lim, v)); u.ox = c(u.ox + L[0] * d); u.oy = c(u.oy + L[1] * d); u.oz = c(u.oz + L[2] * d); };
+const pace = () => scene.spread ? Math.sqrt(scene.spread * scene.unit) : scene.unit;      // (a large scene is walked faster)
+const travel = d => { const u = S.user, L = view.look, lim = 90 * (scene.spread || scene.unit), c = v => Math.max(-lim, Math.min(lim, v)); u.ox = c(u.ox + L[0] * d); u.oy = c(u.oy + L[1] * d); u.oz = c(u.oz + L[2] * d); };
 const apart = () => { const [a, b] = [...downs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 function arm() { clearTimeout(holdT); drive = 0; moved = pinched = 0; holdT = setTimeout(() => { if (downs.size && moved < 10 && pinched < 14) { drive = downs.size >= 2 || back ? -1 : 1; held = 0; } }, 280); }
 const point = e => { aim.x = e.clientX / innerWidth * 2 - 1; aim.y = 1 - e.clientY / innerHeight * 2; if (!aim.on) { S.ptr.x = aim.x; S.ptr.y = aim.y; } aim.on = true; };
@@ -137,7 +138,7 @@ canvas.addEventListener('pointermove', e => {
 canvas.addEventListener('pointerleave', () => { aim.on = false; });
 const lift = e => { downs.delete(e.pointerId); clearTimeout(holdT); drive = 0; if (downs.size) arm(); if (e.pointerType !== 'mouse') aim.on = false; };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (scene) travel(-e.deltaY * .004 * scene.unit); }, {passive: false});
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (scene) travel(-e.deltaY * .004 * pace()); }, {passive: false});
 
 // ---------------------------------------------------------------- loop
 let last = performance.now(), fps = 60;
@@ -150,7 +151,7 @@ function frame(now) {
     const P = SplatTide.numbers(V);
     clock.step(P, paused ? 0 : dt);
     held = drive ? held + dt : 0;
-    vel += (drive * scene.unit * (2.2 + 4.5 * Math.min(1, held / 3)) - vel) * Math.min(1, dt * (drive ? 2.2 : 1.6));
+    vel += (drive * pace() * (2.2 + 4.5 * Math.min(1, held / 3)) - vel) * Math.min(1, dt * (drive ? 2.2 : 1.6));
     if (Math.abs(vel) > 1e-4 * scene.unit) travel(vel * dt);
     const q = S.ptr, e = Math.min(1, dt * 10), fixed = V.ptrat === 'place', on = fixed || aim.on;
     if (fixed) { q.x = V.ptrx; q.y = V.ptry; } else { q.x += (aim.x - q.x) * e; q.y += (aim.y - q.y) * e; }
@@ -159,7 +160,7 @@ function frame(now) {
     view.render(null, w, h, P, S);
     S.fresh = false;
   }
-  const n = scene ? (V.mode === 'points' ? scene.pts.n * Math.min(V.dens, 1 + scene.more.length) : scene.n * V.sdens) : 0;
+  const n = scene ? (V.mode === 'points' ? scene.shown(V.dens) : scene.n * V.sdens) : 0;
   panel.status(paused ? 'Paused' : Math.round(fps) + ' fps · ' + (n / 1e6).toFixed(1) + 'M');
   requestAnimationFrame(frame);
 }

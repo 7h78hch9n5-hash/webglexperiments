@@ -2,7 +2,7 @@
 'use strict';
 (() => {
   const {makeStore, byte} = SplatTide;
-  const MAX_SPLATS = matchMedia('(pointer:coarse)').matches ? 2500000 : 4000000;
+  const MAX_SPLATS = matchMedia('(pointer:coarse)').matches ? 2500000 : 6000000;                 // a larger file is thinned to this many, evenly
   const PLY_SIZES = {char: 1, int8: 1, uchar: 1, uint8: 1, short: 2, int16: 2, ushort: 2, uint16: 2, int: 4, int32: 4, uint: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8};
   async function parsePly(file, progress) {
     const txt = new TextDecoder('latin1').decode(await file.slice(0, 65536).arrayBuffer());
@@ -28,14 +28,15 @@
       throw new Error("This PLY has no readable points. Compressed splat PLYs aren't supported.");
     // no splat properties: it is a plain point cloud, so make a small round splat for every point
     if (need.some(k => off[k] === undefined)) return parsePointCloud(file, {n, stride, headerLen, props, comment}, progress);
-    const every = Math.ceil(n / MAX_SPLATS), st = makeStore(Math.ceil(n / every)), t0 = st.t0, t1 = st.t1, t2 = st.t2;
+    const room = Math.min(n, MAX_SPLATS), part = room / n, st = makeStore(room), t0 = st.t0, t1 = st.t1, t2 = st.t2;
     const o = need.map(k => off[k]), rows = Math.max(1, Math.floor((16 << 20) / stride));
     let out = 0;
     for (let start = 0; start < n; start += rows) {
       const cnt = Math.min(rows, n - start);
       const dv = new DataView(await file.slice(headerLen + start * stride, headerLen + (start + cnt) * stride).arrayBuffer());
       if (dv.byteLength < cnt * stride) throw new Error('This PLY file is shorter than its header says.');
-      for (let k = (every - start % every) % every; k < cnt; k += every) {
+      for (let k = 0; k < cnt; k++) {
+        if (Math.floor((start + k + 1) * part) === Math.floor((start + k) * part)) continue;
         const b = k * stride, x = dv.getFloat32(b + o[0], true), y = dv.getFloat32(b + o[1], true), z = dv.getFloat32(b + o[2], true);
         if (!isFinite(x) || !isFinite(y) || !isFinite(z)) continue;
         const i = out * 4;
@@ -63,7 +64,7 @@
   async function parsePointCloud(file, hd, progress) {
     const {n, stride, headerLen, props, comment} = hd;
     const rgb = ['red', 'green', 'blue'].map(k => props[k]), hasRgb = rgb.every(q => q && PLY_SIZES[q.type] === 1);
-    const every = Math.ceil(n / MAX_SPLATS), st = makeStore(Math.ceil(n / every)), t0 = st.t0, t1 = st.t1, t2 = st.t2;
+    const room = Math.min(n, MAX_SPLATS), part = room / n, st = makeStore(room), t0 = st.t0, t1 = st.t1, t2 = st.t2;
     const ox = props.x.off, oy = props.y.off, oz = props.z.off, rows = Math.max(1, Math.floor((16 << 20) / stride));
     const zUp = /up\s*\+Z/i.test(comment);                 // some exporters say so in a header comment; this page is y-up
     let out = 0;
@@ -72,7 +73,8 @@
       const buf = await file.slice(headerLen + start * stride, headerLen + (start + cnt) * stride).arrayBuffer();
       if (buf.byteLength < cnt * stride) throw new Error('This PLY file is shorter than its header says.');
       const dv = new DataView(buf), u8 = new Uint8Array(buf);
-      for (let k = (every - start % every) % every; k < cnt; k += every) {
+      for (let k = 0; k < cnt; k++) {
+        if (Math.floor((start + k + 1) * part) === Math.floor((start + k) * part)) continue;
         const b = k * stride, x = dv.getFloat32(b + ox, true), y = dv.getFloat32(b + oy, true), z = dv.getFloat32(b + oz, true);
         if (!isFinite(x) || !isFinite(y) || !isFinite(z)) continue;
         const i = out * 4;
@@ -126,9 +128,10 @@
     if (ver !== 2) throw new Error('SPZ version ' + ver + " isn't supported here. Export a PLY instead.");
     const b = new Uint8Array(buf, 16), A = n * 9, C = A + n, S = C + n * 3, R = S + n * 3;
     if (b.length < R + n * 3) throw new Error('This SPZ file is shorter than its header says.');
-    const every = Math.ceil(n / MAX_SPLATS), st = makeStore(Math.ceil(n / every)), t0 = st.t0, t1 = st.t1, t2 = st.t2, q = 1 / (1 << frac);
+    const room = Math.min(n, MAX_SPLATS), part = room / n, st = makeStore(room), t0 = st.t0, t1 = st.t1, t2 = st.t2, q = 1 / (1 << frac);
     let out = 0;
-    for (let k = 0; k < n; k += every, out++) {
+    for (let k = 0; k < n; k++) {
+      if (out >= room || Math.floor((k + 1) * part) === Math.floor(k * part)) continue;
       const i = out * 4, pb = k * 9;
       for (let a = 0; a < 3; a++) {
         let v = b[pb + a * 3] | (b[pb + a * 3 + 1] << 8) | (b[pb + a * 3 + 2] << 16);

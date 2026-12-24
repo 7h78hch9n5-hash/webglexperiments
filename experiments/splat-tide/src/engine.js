@@ -99,9 +99,22 @@ vec3 wave(vec3 p, vec3 nat, float dist){
   const SH_PVS = `#version 300 es
 precision highp float;
 // Points mode: the splats are resampled into many equal-sized dots, drawn with a depth test instead of sorting
+#ifdef FOLLOW
+// no stored points: each one is worked out here, at a chance spot inside its splat, as many of them as the place calls for from where the camera is
+layout(location=0) in uvec2 aPick;        // two splats of this chunk ...
+layout(location=1) in float aOdds;        // ... and how often it is the first
+uniform highp sampler2D uT0, uT2;
+uniform highp usampler2D uT1;
+uniform vec4 uChunk;                      // first in the list, how many, their surface, rounds already drawn
+uniform vec4 uDens;                       // points per square unit at 1 away, how near that stops rising, how far it fades, largest splat
+vec3 aPos; vec4 aCol, aNrm;
+uvec3 pcg3(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
+vec3 unit3(uvec3 v){ return vec3(v >> 8u) / 16777216.0; }
+#else
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec4 aCol;          // rgb, random seed
 layout(location=2) in vec4 aNrm;          // surface normal, flatness
+#endif
 uniform mat4 uView, uProj;
 uniform float uFocal, uPt, uMaxPx, uUnit, uTime, uDrift, uShimmer, uAsm, uRise, uRiseH, uRiseT, uRiseGlow, uPtBase, uMosaic, uTile, uTileFloat, uTileT, uEdge;
 uniform vec2 uWind, uViewport, uGustDir;
@@ -112,7 +125,33 @@ out vec3 vSF;
 out float vSq;
 vec3 hash3(float n){ return fract(sin(vec3(n, n + 17.13, n + 41.7)) * vec3(43758.5453, 22578.1459, 19642.349)); }
 void main(){
-  vec3 h = hash3(float(gl_VertexID) * 0.61803 + aCol.a * 91.0);
+  float ptBase = uPtBase, keep = 1.0, vid = float(gl_VertexID);
+#ifdef FOLLOW
+  uint slot = uint(gl_VertexID), round = uint(gl_InstanceID) + uint(uChunk.w);
+  uvec3 s1 = pcg3(uvec3(slot, round, 7u)), s2 = pcg3(s1 + 11u), s3 = pcg3(s2 + 23u);
+  vec3 r1 = unit3(s1), r2 = unit3(s2), r3 = unit3(s3);
+  uint id = r1.x < aOdds ? aPick.x : aPick.y;
+  ivec2 at = ivec2(int(id & 2047u), int(id >> 11u));
+  vec4 a0 = texelFetch(uT0, at, 0);
+  uvec4 a1 = texelFetch(uT1, at, 0);
+  uint sxy = uint(a0.w);
+  vec3 sc = min(exp(vec3(float(sxy & 255u), float(sxy >> 8u), float(a1.x)) / 16.0 - 10.0), vec3(uDens.w));
+  vec3 qv = vec3(a1.yzw) / 127.5 - 1.0; float qw = sqrt(max(0.0, 1.0 - dot(qv, qv)));
+  vec3 g3 = (r2 + r3 + fract(r2.yzx * 4096.0) + fract(r3.zxy * 4096.0) - 2.0) * 1.35 * sc;
+  aPos = a0.xyz + g3 + 2.0 * cross(qv, cross(qv, g3) + qw * g3);
+  // the points of a chunk come in a fixed order; from here only so many of them are wanted, and the last few shrink away
+  float d = max(uDens.y, length(aPos - uCam)), dens = uDens.x / (d * d) * exp(-d / uDens.z);
+  float rank = (float(round) * uChunk.y + vid - uChunk.x + 0.5) / uChunk.z;
+  if (rank > dens) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
+  keep = smoothstep(1.0, 0.85, rank / dens);
+  ptBase *= inversesqrt(dens) * mix(0.4, 1.0, keep);
+  aCol = vec4(texelFetch(uT2, at, 0).rgb * (0.88 + 0.24 * r1.y), r1.z);
+  float lo = min(sc.x, min(sc.y, sc.z)), hi = max(sc.x, max(sc.y, sc.z));
+  vec3 ax = sc.x == lo ? vec3(1.0, 0.0, 0.0) : sc.y == lo ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  aNrm = vec4(ax + 2.0 * cross(qv, cross(qv, ax) + qw * ax), clamp(1.0 - lo / max(sc.x + sc.y + sc.z - lo - hi, 1e-9), 0.0, 1.0));
+  vid = float(s3.y & 1048575u);
+#endif
+  vec3 h = hash3(vid * 0.61803 + aCol.a * 91.0);
   vec3 dir = normalize(h * 2.0 - 1.0 + 1e-4);
   float dist = length(aPos - uCam);
   float fr = frontAt(aPos, dist);
@@ -156,11 +195,11 @@ void main(){
     vec3 q = aPos / (7.0 * uUnit);
     tide = 0.5 + 0.5 * sin(q.x * 1.3 + q.z * 0.9 + uTileT * 0.21 + 1.7 * sin(q.z * 0.7 - q.y * 1.1 + uTileT * 0.13));
     tide = smoothstep(0.25, 0.85, tide * (0.75 + 0.25 * sin(q.y * 2.1 + q.x * 0.6 - uTileT * 0.17)));
-    vec3 g = hash3(float(gl_VertexID) * 0.7548 + 3.1);
+    vec3 g = hash3(vid * 0.7548 + 3.1);
     tide = max(tide, edge);
     float chosen = step(g.x, uMosaic * (0.008 + 0.07 * tide + 0.08 * edge) / uMore);           // (as many tiles however many points)
     float c2 = fract(uTileT * 0.055 * (0.6 + 0.8 * g.y) + g.z);
-    life = chosen * smoothstep(0.0, 0.35, c2) * (1.0 - smoothstep(0.6, 1.0, c2));
+    life = keep * chosen * smoothstep(0.0, 0.35, c2) * (1.0 - smoothstep(0.6, 1.0, c2));
     // tile sizes: with no variety they are all alike; with full variety most are small chips and a few are huge
     float tr = fract(g.x * 61.7 + g.y * 13.1);
     tileK = tr * tr;
@@ -192,7 +231,7 @@ void main(){
 
   vec4 clip = uProj * (uView * vec4(p, 1.0));
   gl_Position = clip;
-  float base = clamp(uPtBase * uPt * (1.0 + fr * uShimmer * 0.8) * (1.0 - 0.5 * lift) * (1.0 + 0.3 * min(ember, 2.5)) * (1.0 + 0.7 * scanAt(aPos) * min(uScan, 1.0)) * uFocal / max(clip.w, 1e-4), 1.0, uMaxPx);
+  float base = clamp(ptBase * uPt * (1.0 + fr * uShimmer * 0.8) * (1.0 - 0.5 * lift) * (1.0 + 0.3 * min(ember, 2.5)) * (1.0 + 0.7 * scanAt(aPos) * min(uScan, 1.0)) * uFocal / max(clip.w, 1e-4), 1.0, uMaxPx);
   // out-of-focus points grow into flat discs and are thinned out by area, which reads as bokeh
   float size = min(base + cocPx(clip.w) * 2.0, uMaxPx * 2.5);
   float spread = base / size;
@@ -393,9 +432,19 @@ void main(){
     const scene = {n: st.n, pos, store: st, cfg: cfg || null, unit: 1, ground: 0, fill: 1, home: {x: 0, y: 0, z: 0, yaw: 0, pitch: 0}, tex: null, pts: null, more: []};
     scene.tex = [dataTexture(gl, gl.RGBA32F, gl.RGBA, gl.FLOAT, st.t0, st.h), dataTexture(gl, gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, st.t1, st.h), dataTexture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, st.t2, st.h)];
     frameScene(scene); toneScene(scene);
-    const budget = opt.points || POINTS, first = scatter(weigh(scene, budget), 0x9e3779b9);
+    const budget = opt.points || POINTS;
+    if (!scene.cfg) {
+      // a scene without a known path can be walked anywhere, so its points follow the camera; the few made here are for the network
+      const few = scatter(weigh(scene, 400000), 0x9e3779b9);
+      scene.pts = {n: few.n, pos: few.pos}; scene.follow = followPoints(gl, scene, budget);
+      scene.need = () => null; scene.shown = d => budget * d;
+      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); scene.follow.dispose(); };
+      return scene;
+    }
+    const first = scatter(weigh(scene, budget), 0x9e3779b9);
     scene.pts = pointCloud(gl); scene.pts.put(first); scene.pts.pos = first.pos; scene.more = [];
     const stop = morePoints(gl, scene, budget);
+    scene.shown = d => scene.pts.n * Math.min(d, 1 + scene.more.length);
     scene.dispose = () => { stop(); scene.tex.forEach(t => gl.deleteTexture(t)); scene.pts.dispose(); };
     return scene;
   }
@@ -412,7 +461,16 @@ void main(){
     scene.ground = ys.slice().sort()[Math.floor(m * 0.1)];
     Object.assign(HOME, {x: cx, y: cy, z: cz, yaw: 0, pitch: 0});
     const st = scene.store;
-    if (st && st.cam) Object.assign(HOME, {x: st.cam[0], y: st.cam[1], z: st.cam[2]});
+    scene.spread = scene.unit;                                                   // (the size of the whole, whatever a person's is)
+    if (!st || !st.cam) return;
+    Object.assign(HOME, {x: st.cam[0], y: st.cam[1], z: st.cam[2]});
+    // the file says where to stand: the eye's height over the ground there tells how large a person is in it. The spread alone says little: one far sky and
+    // everything near the camera counts as too close
+    const under = [], R = scene.spread;
+    for (let i = 0; i < n * 3; i += 3) if (scene.pos[i + 1] < HOME.y && Math.abs(scene.pos[i] - HOME.x) < R && Math.abs(scene.pos[i + 2] - HOME.z) < R) under.push(scene.pos[i + 1]);
+    if (under.length < 200) return;
+    const floor = Float32Array.from(under).sort()[Math.floor(under.length * 0.1)], eye = HOME.y - floor;
+    if (eye > 0) { scene.unit = Math.min(R, Math.max(R / 40, eye / 3.1)); scene.ground = floor; }
   }
   // Two things read off the scene once it is framed: its brightness, and its backdrop: the far sky cannot be drawn as points,
   // so Points paint the background with the sky's average color instead of leaving it black.
@@ -442,7 +500,7 @@ void main(){
   // splat's points inside its own ellipsoid, so every surface gets the same fine grain.
   function weigh(scene, POINT_BUDGET) {
     const HOME = scene.home, st = scene.store, n = st.n, u = scene.unit, t0 = st.t0, t1 = st.t1, t2 = st.t2;
-    const dfn = scene.cfg && scene.cfg.dist, maxR = 1.5 * u, nearD = 3 * u, farD = (dfn ? 34 : 60) * u, pw = dfn ? 0.6 : 2, sc = new Float32Array(n * 3), wgt = new Float32Array(n);
+    const dfn = scene.cfg && scene.cfg.dist, maxR = 1.5 * (scene.spread || u), nearD = 3 * u, farD = dfn ? 34 * u : 60 * scene.spread, pw = dfn ? 0.6 : 1, sc = new Float32Array(n * 3), wgt = new Float32Array(n);
     let sum = 0;
     for (let i = 0; i < n; i++) {
       const o = i * 4, v = t0[o + 3] | 0;
@@ -502,6 +560,96 @@ void main(){
     }
     return {n: m, pos, col, nrm};
   }
+  // Points that follow the camera, for scenes of your own. The splats are cut into chunks of neighbours. From wherever the camera is, every chunk gets as
+  // many points as it needs to look equally dense on screen, and the points are worked out while drawing (FOLLOW in SH_PVS), so there is nothing to store or
+  // make anew as you walk, whatever their number. The same place always gives the same points.
+  const CHUNK = 4096, STEP = 8;
+  function followPoints(gl, scene, budget) {
+    const {n, store: st, pos} = scene, {t0, t1, t2} = st, maxR = 1.5 * scene.spread, near = 3 * scene.unit, fade = 60 * scene.spread;
+    const ids = new Uint32Array(n), area = new Float32Array(n), reach = new Float32Array(n), chunks = [];
+    for (let i = 0; i < n; i++) {
+      const o = i * 4, v = t0[o + 3] | 0, a = Math.min(maxR, Math.exp((v & 255) / 16 - 10)), b = Math.min(maxR, Math.exp((v >> 8) / 16 - 10)), c = Math.min(maxR, Math.exp(t1[o] / 16 - 10));
+      reach[i] = Math.max(a, b, c); area[i] = a * b * c / Math.max(Math.min(a, b, c), 1e-12) * Math.max(t2[o + 3], 1) / 255;     // its two largest radii
+    }
+    // halve along the longest side (at the middle of a small sample) until the pieces are small
+    const box = (lo, hi) => {
+      const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let i = lo; i < hi; i++) { const p = ids[i] * 3; for (let k = 0; k < 3; k++) { const v = pos[p + k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; } }
+      return b;
+    };
+    // (large and small splats are kept apart: one wide splat would stretch its chunk, and make every small one in it be drawn far too often)
+    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6, HOME = scene.home;
+    const many = new Uint32Array(13); for (let i = 0; i < n; i++) many[size(i) + 1]++;
+    for (let k = 0; k < 12; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1]]); }
+    const next = many.slice(); for (let i = 0; i < n; i++) ids[next[size(i)]++] = i;
+    while (todo.length) {
+      const [lo, hi] = todo.pop(), b = box(lo, hi);
+      // small enough: few splats, and no wider than a step or two (wider only out where nobody walks)
+      const mx = (b[0] + b[3]) / 2 - HOME.x, my = (b[1] + b[4]) / 2 - HOME.y, mz = (b[2] + b[5]) / 2 - HOME.z, wide = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+      if (hi - lo <= 64 || hi - lo <= CHUNK && wide < Math.max(STEP * scene.unit, 0.25 * (Math.hypot(mx, my, mz) - 64 * scene.spread))) { chunks.push({lo, n: hi - lo, box: b, area: 0}); continue; }
+      const ext = [b[3] - b[0], b[4] - b[1], b[5] - b[2]], k = ext.indexOf(Math.max(...ext));
+      for (let q = 0; q < 65; q++) sample[q] = pos[ids[lo + Math.floor((hi - lo) * (q + 0.5) / 65)] * 3 + k];
+      const split = cut => { let i = lo, j = hi - 1; while (i <= j) { if (pos[ids[i] * 3 + k] < cut) i++; else { const t = ids[i]; ids[i] = ids[j]; ids[j] = t; j--; } } return i; };
+      let i = split(sample.sort()[32]);
+      if (i - lo < (hi - lo) / 20 || hi - i < (hi - lo) / 20) i = split((b[k] + b[k + 3]) / 2);         // many in one plane, as walls are: cut the box in the middle
+      if (i === lo || i === hi) i = (lo + hi) >> 1;                                                     // all in one spot
+      todo.push([lo, i], [i, hi]);
+    }
+    // a large splat needs more points than a small one: every entry of a chunk's list stands for the same surface, shared by at most two splats
+    const pick = new Uint32Array(n * 2), odds = new Uint16Array(n); let seed = 0x2545f491;
+    const share = new Float64Array(CHUNK), small = new Int32Array(CHUNK), large = new Int32Array(CHUNK);
+    for (const c of chunks) {
+      let sum = 0, big = 0, s = 0, l = 0;
+      for (let i = c.lo + c.n - 1; i > c.lo; i--) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; const j = c.lo + (seed >>> 0) % (i - c.lo + 1), t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
+      for (let i = 0; i < c.n; i++) { const id = ids[c.lo + i]; sum += area[id]; if (reach[id] > big) big = reach[id]; }
+      for (let i = 0; i < c.n; i++) { share[i] = area[ids[c.lo + i]] * c.n / sum; if (share[i] < 1) small[s++] = i; else large[l++] = i; }
+      const set = (i, k, p) => { const e = c.lo + i; pick[e * 2] = ids[e]; pick[e * 2 + 1] = ids[c.lo + k]; odds[e] = Math.round(p * 65535); };
+      while (s && l) { const i = small[--s], k = large[l - 1]; set(i, k, share[i]); share[k] -= 1 - share[i]; if (share[k] < 1) { l--; small[s++] = k; } }
+      while (l) { const i = large[--l]; set(i, i, 1); }
+      while (s) { const i = small[--s]; set(i, i, 1); }
+      c.area = sum; for (let k = 0; k < 3; k++) { c.box[k] -= 2 * big; c.box[k + 3] += 2 * big; }
+    }
+    const vao = gl.createVertexArray(), bufs = [pick, odds].map(a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); return b; });
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufs[0]); gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufs[1]); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.UNSIGNED_SHORT, true, 0, 0);
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const wants = d => { d = Math.max(near, d); return Math.exp(-d / fade) / (d * d); };
+    const gap = (v, lo, hi) => v < lo ? lo - v : v > hi ? v - hi : 0;
+    return {
+      dispose() { bufs.forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(vao); },
+      // m: projection x view; slack: how far points may stray from their place (Infinity: anywhere)
+      draw(U, d, eye, m, slack) {
+        let sum = 0;
+        for (const c of chunks) {
+          const b = c.box, x = (b[0] + b[3]) / 2 - eye.x, y = (b[1] + b[4]) / 2 - eye.y, z = (b[2] + b[5]) / 2 - eye.z;
+          sum += c.area * wants(Math.hypot(x, y, z));
+        }
+        const rate = budget * d / (sum || 1);
+        gl.uniform4f(U.uDens, rate, near, fade, maxR); gl.uniform1f(U.uPtBase, 1.7);                        // (wide enough to close a wall of one layer)
+        gl.bindVertexArray(vao);
+        for (const c of chunks) {
+          const b = c.box;
+          if (slack < Infinity) {
+            // out of the picture: all eight corners beyond one of its sides
+            let out = 31;
+            for (let q = 0; q < 8 && out; q++) {
+              const x = q & 1 ? b[3] + slack : b[0] - slack, y = q & 2 ? b[4] + slack : b[1] - slack, z = q & 4 ? b[5] + slack : b[2] - slack;
+              const cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13], cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+              out &= (cx < -cw ? 1 : 0) | (cx > cw ? 2 : 0) | (cy < -cw ? 4 : 0) | (cy > cw ? 8 : 0) | (cw < 0 ? 16 : 0);
+            }
+            if (out) continue;
+          }
+          const most = c.area * rate * wants(Math.hypot(gap(eye.x, b[0], b[3]), gap(eye.y, b[1], b[4]), gap(eye.z, b[2], b[5])));
+          if (most < 0.5) continue;
+          const rounds = Math.floor(most / c.n), rest = Math.ceil(most - rounds * c.n);
+          if (rounds) { gl.uniform4f(U.uChunk, c.lo, c.n, c.area, 0); gl.drawArraysInstanced(gl.POINTS, c.lo, c.n, rounds); }
+          if (rest) { gl.uniform4f(U.uChunk, c.lo, c.n, c.area, rounds); gl.drawArrays(gl.POINTS, c.lo, rest); }
+        }
+        gl.bindVertexArray(null);
+      },
+    };
+  }
   function pointCloud(gl) {
     const pts = {n: 0, pos: null, vao: gl.createVertexArray(), bufs: [0, 1, 2].map(() => gl.createBuffer())};
     gl.bindVertexArray(pts.vao);
@@ -551,14 +699,14 @@ void main(){
     net.links = net.marks = 0;
     const want = Math.round(P.nodes);
     if (!want || !pts.n) return;
-    const u = scene.unit, far = (scene.cfg && scene.cfg.dist ? 14 : 55) * u, dfn = scene.cfg && scene.cfg.dist, src = pts.pos, nodes = [];
+    const u = scene.unit, far = scene.cfg && scene.cfg.dist ? 14 * u : 55 * scene.spread, dfn = scene.cfg && scene.cfg.dist, src = pts.pos, nodes = [];
     // the points are already shuffled, so the first ones that are near enough are an even sample
     for (let i = 0; i < pts.n && nodes.length < want * 3; i++) {
       const x = src[i * 3], y = src[i * 3 + 1], z = src[i * 3 + 2];
       if ((dfn ? dfn(x, y, z) : Math.hypot(x - HOME.x, y - HOME.y, z - HOME.z)) < far) nodes.push(x, y, z);
     }
     const n = nodes.length / 3, k = Math.max(1, Math.round(P.partners));
-    const maxD = (P.nreach * u) ** 2, minD = maxD * 0.02, seen = new Set(), out = [], marks = [];
+    const maxD = (P.nreach * (scene.spread ? Math.sqrt(scene.spread * u) : u)) ** 2, minD = maxD * 0.02, seen = new Set(), out = [], marks = [];
     let seed = 0x2545f491;
     const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
     const bd = new Float64Array(k), bj = new Int32Array(k);
@@ -617,7 +765,7 @@ void main(){
     const t = S.glide + P.at * (walk ? cfg.loop : 40 * Math.PI), a = t * 0.05, w = walk ? cfg.walk(t) : null, sway = Math.sin(a * 0.7) * P.sway;
     const yaw = (w ? w.yaw + 0.12 * sway : HOME.yaw + 0.35 * sway) + P.yaw * Math.PI / 180 + user.yaw;
     const pitch = Math.max(-1.3, Math.min(1.3, (w ? w.pitch : HOME.pitch) + P.pitch * Math.PI / 180 + user.pitch));
-    const c = w ? {x: w.x, y: w.y, z: w.z, ground: w.ground} : {x: HOME.x + 1.6 * u * Math.cos(a), y: HOME.y + 0.12 * u * Math.sin(a * 1.3), z: HOME.z + 1.0 * u * Math.sin(a)};
+    const c = w ? {x: w.x, y: w.y, z: w.z, ground: w.ground} : {x: HOME.x + 1.6 * u * Math.cos(a), y: HOME.y + 0.12 * u * Math.sin(a * 1.3), z: HOME.z + 1.0 * u * Math.sin(a), ground: scene.ground};
     c.x += user.ox + Math.sin(yaw) * P.fwd * u; c.z += user.oz - Math.cos(yaw) * P.fwd * u; c.y += user.oy + P.up * u;
     c.yaw = yaw; c.pitch = pitch; c.look = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
     return c;
@@ -636,7 +784,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uMore'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uMore','uChunk','uDens'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -665,7 +813,7 @@ void main(){
     if (PROGS.has(gl)) return PROGS.get(gl);
     const scenePass = (vs, fs) => link(gl, vs.trim().replace('//#include wave', SH_WAVE), fs.trim(), UNIFORMS);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
-    const splatProg = scenePass(SH_VS, SH_FS), pointProg = scenePass(SH_PVS, SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS);
+    const splatProg = scenePass(SH_VS, SH_FS), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS);
   // trails: the scene over a fading, slightly expanding copy of the last frame. Depth echo: the far part of the picture is shown as it was a moment ago
   const trailProg = postProgram(`uniform sampler2D uScene, uPrev, uEchoTex, uDepth; uniform float uDecay, uShift, uEcho, uNear, uFar, uEchoA, uEchoB;
     void main(){
@@ -762,13 +910,13 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg};
+    const out = {splatProg, pointProg, followProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg};
     PROGS.set(gl, out); return out;
   }
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg} = programs(gl);
+    const {splatProg, pointProg, followProg, linkProg, trailProg, lagProg, moshProg, sortProg, brightProg, blurProg, finalProg, skyProg, haloProg} = programs(gl);
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray(), idxBuf = gl.createBuffer();
     const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
     gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
@@ -918,8 +1066,8 @@ void main(){
       if (!drawn) return;
     }
     if (asPts) scene.need(P.dens);
-    const shares = Math.min(P.dens, 1 + scene.more.length);                      // (further shares may still be on their way)
-    const {prog, U} = asPts ? pointProg : splatProg;
+    const shares = scene.follow ? P.dens : Math.min(P.dens, 1 + scene.more.length);                      // (further shares may still be on their way)
+    const {prog, U} = asPts ? (scene.follow ? followProg : pointProg) : splatProg;
     gl.useProgram(prog);
     if (asPts) { gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); } else { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
 
@@ -976,7 +1124,11 @@ void main(){
     gl.uniform1f(U.uNetGain, P.netgain); gl.uniform1f(U.uNetPulse, P.netpulse); gl.uniform1f(U.uNetSignal, P.netsignal);
     };
     setU(U);
-    if (asPts) [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
+    if (asPts && scene.follow) {
+      const m = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) m[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
+      const stray = S.asm < 1 ? Infinity : un * (1.5 + P.drift + P.shimmer + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + P.gust * 6 + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + Math.abs(P.ptr) * 2);
+      scene.follow.draw(U, shares, c, m, stray);
+    } else if (asPts) [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     else { gl.bindVertexArray(splatVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn); }
     if (net.links && P.netgain > 0.001) {
       // links add light; in points mode they are hidden by points in front of them, without hiding anything themselves
