@@ -93,6 +93,7 @@
       {id: 'view', name: 'Camera', groups: [
         {name: 'Walk', open: true, rows: [
           K('glide', 'Walks at', 0, 3, .05, 1, still, 'The jungle\'s path is a loop, so the walk never ends. In a file of your own you circle slowly.'),
+          ...(o.studio ? [] : [{...K('holdspd', 'Speed when held', .1, 4, .05, 1, x2, 'How fast you walk while you hold the picture. It starts gently and doubles over the first three seconds.'), lfo: false}]),
           K('at', 'Place on the path', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
           K('sway', 'Looks about', 0, 3, .05, 1, off(x2)),
           K('yaw', 'Look sideways', -180, 180, 1, 0, deg), K('pitch', 'Look up or down', -70, 70, 1, 0, deg), K('up', 'Higher', -3, 24, .05, 0, f2), K('fwd', 'Forward', -30, 30, .1, 0, f1)]},

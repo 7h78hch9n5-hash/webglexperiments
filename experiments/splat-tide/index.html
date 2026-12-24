@@ -7,7 +7,10 @@
 <meta name="description" content="A jungle path made of millions of points, walked in a loop: waves of colour roll through it, wind lifts it, tiles come loose and lights wander. Open your own splat or point cloud too.">
 <link rel="stylesheet" href="../../kit/confluence.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #050608; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #050608; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  /* a long press on a phone walks; it must not select anything on the page */
+  body, #c, #say { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
   #c { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
   #c:active { cursor: grabbing; }
   #say { position: fixed; left: 0; right: 0; top: 46%; z-index: 4; pointer-events: none; text-align: center; padding: 0 24px; color: #e8ecf2; font: 15px/1.5 "Instrument Sans", -apple-system, system-ui, sans-serif; text-shadow: 0 1px 12px #000; }
@@ -43,7 +46,7 @@ const TABS = SplatTide.tabs({coarse, sceneRows: [
 ]});
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,
-  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
+  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'holdspd'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
   quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'focus'], line: ['winddir', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
     tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
   shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, r: {label: 'Back to the path', run: lookHome}},
@@ -122,6 +125,8 @@ const apart = () => { const [a, b] = [...downs.values()]; return Math.hypot(a.x 
 function arm() { clearTimeout(holdT); drive = 0; moved = pinched = 0; holdT = setTimeout(() => { if (downs.size && moved < 10 && pinched < 14) { drive = downs.size >= 2 || back ? -1 : 1; held = 0; } }, 280); }
 const point = e => { aim.x = e.clientX / innerWidth * 2 - 1; aim.y = 1 - e.clientY / innerHeight * 2; if (!aim.on) { S.ptr.x = aim.x; S.ptr.y = aim.y; } aim.on = true; };
 canvas.addEventListener('contextmenu', e => e.preventDefault());
+// iOS looks for something to select under a finger that stays down, whatever the style says, unless the touch is claimed here (pointer events still come)
+canvas.addEventListener('touchstart', e => { e.preventDefault(); const f = document.activeElement; if (f && f !== document.body) f.blur(); }, {passive: false});
 canvas.addEventListener('pointerdown', e => {
   try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
   downs.set(e.pointerId, {x: e.clientX, y: e.clientY}); point(e);
@@ -151,7 +156,7 @@ function frame(now) {
     const P = SplatTide.numbers(V);
     clock.step(P, paused ? 0 : dt);
     held = drive ? held + dt : 0;
-    vel += (drive * pace() * (2.2 + 4.5 * Math.min(1, held / 3)) - vel) * Math.min(1, dt * (drive ? 2.2 : 1.6));
+    vel += (drive * pace() * V.holdspd * 1.2 * (1 + Math.min(1, held / 3)) - vel) * Math.min(1, dt * (drive ? 2.2 : 1.6));
     if (Math.abs(vel) > 1e-4 * scene.unit) travel(vel * dt);
     const q = S.ptr, e = Math.min(1, dt * 10), fixed = V.ptrat === 'place', on = fixed || aim.on;
     if (fixed) { q.x = V.ptrx; q.y = V.ptry; } else { q.x += (aim.x - q.x) * e; q.y += (aim.y - q.y) * e; }

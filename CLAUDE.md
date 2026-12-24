@@ -1539,6 +1539,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   vertex shader (SH_PVS with #define FOLLOW) makes each point from its splat and numbers of its own, so nothing is stored per point, no waiting, the same place always the same picture. Points = the
   number spent all round the camera; what is off the picture is not drawn. When changing the cutting, count the points handed to the card against those wanted (about 1.5 to 1; it was 200 to 1 once).
   scene.unit (a person's size) comes from the file's `comment camera` height over the ground under it; scene.spread = the size of the whole (how far you may walk, walking pace, sky). Lights and scan travel with the camera.
+- Holding the picture (2026-12-24, owner on a phone: a hold selected something unseen, and walked too fast): touchstart on the canvas is claimed (preventDefault) and the page has no
+  selection or callout; any page with a hold gesture needs both on iOS. Camera › Walk › Speed when held (`holdspd`, x, gallery page only, kept by presets); 1x = about a third of the old top speed.
 - Studio: layers showing one scene share its buffers (SCENES, borrow / give). `f.jumped` sets every clock from the time; a render that jumps
   runs 24 frames first for trails, echo and datamosh. S.ref (from f.ref) opens the lens on canvases narrower than 16:9 (lensOf). Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
 - The thumbnail was taken by hand (Loose tiles 30%, standing still); `npm run thumbs -- --all` would make a murkier one.
