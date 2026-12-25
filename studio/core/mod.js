@@ -4,7 +4,7 @@
    reactions have set, then every modulation route on top. Nothing here changes the saved composition.
 
    A route    { id, on, to: layer or effect id, k, src: 'lfo' | 'sound' | 'cc' | 'react',
-                shape, rate (beats a cycle), sync ('beats' | 'free'), hz, phase,     (lfo)
+                shape, rate (beats a cycle), sync ('beats' | 'free'), hz, phase, soft (glide 0..1),   (lfo)
                 band ('bass' | 'mid' | 'high' | 'all'),                               (sound)
                 ch (0 = any), cc,                                                     (cc)
                 react (a reaction's id: its envelope),                                (react)
@@ -39,39 +39,53 @@ function khash(x, y, s) {
   h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
 }
 function keyHash(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619); return h | 0; }
+/* one cycle of a wave, -1..1, f its place in it. g = Glide 0..1: what jumps takes a slope of g x half
+   a cycle, what turns sharply turns round, a sine rests longer at its top and bottom. 0: the plain shape.
+   The same as the kit's (bundle.js), so the knob's mark and the picture agree */
+const smooth = (t) => t * t * (3 - 2 * t);
+const clip = (v, a, b) => Math.max(a, Math.min(b, v));
+function glideWave(shape, f, g) {
+  const e = g / 2;
+  switch (shape) {
+    case 'tri': { const u = 1 - 2 * Math.abs(f - 0.5); return 2 * (u + (smooth(u) - u) * g) - 1; }
+    case 'sawup': { if (f < e) return 1 - 2 * smooth(f / e); const u = (f - e) / (1 - e); return 2 * (u + (smooth(u) - u) * g) - 1; }
+    case 'sawdown': return -glideWave('sawup', f, g);
+    case 'square': { const h = f < 0.5 ? f : f - 0.5, v = h < e ? 2 * smooth(h / e) - 1 : 1; return f < 0.5 ? v : -v; }
+    default: { const s = Math.sin(f * 6.2831853); return s + (Math.sin(s * 1.5707963) - s) * g; }
+  }
+}
+/* how far a wave w (-1..1, 0..1 or -1..0 by its direction) moves a value: where its reach passes the end of the range, the whole
+   wave is fitted into the room there is, instead of being cut flat at the end */
+function fitWave(base, reach, w, pol, min, max) {
+  const a = pol === 'up' ? 0 : -1, b = pol === 'down' ? 0 : 1;
+  const lo = clip(base + reach * a, min, max), hi = clip(base + reach * b, min, max);
+  return lo + (hi - lo) * (w - a) / (b - a) - base;
+}
 function kitWave(c, ph, k) {
   const f = ph - Math.floor(ph);
   switch (c.shape) {
-    case 'tri': return 1 - 4 * Math.abs(f - 0.5);
-    case 'sawup': return 2 * f - 1;
-    case 'sawdown': return 1 - 2 * f;
-    case 'square': return f < 0.5 ? 1 : -1;
     case 'sh': {
       const h = keyHash(k), n = Math.floor(ph), cur = khash(n, h, 3) * 2 - 1;
       if (!(c.glide > 0.001)) return cur;
       const prev = khash(n - 1, h, 3) * 2 - 1, t = Math.min(f / c.glide, 1);
       return prev + (cur - prev) * t * t * (3 - 2 * t);
     }
-    default: return Math.sin(f * 6.2831853);
+    default: return glideWave(c.shape, f, clip(+c.soft || 0, 0, 1));
   }
 }
 
-const TAU = Math.PI * 2;
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
-const smooth = (t) => t * t * (3 - 2 * t);
 
 export const LFO_SHAPES = [['sine', 'Sine'], ['tri', 'Triangle'], ['up', 'Ramp up'], ['down', 'Ramp down'], ['square', 'Pulse'], ['steps', 'Random steps'], ['drift', 'Smooth random']];
 
-function lfo(shape, p, seed) {
+const AS_KIT = { up: 'sawup', down: 'sawdown' };
+function lfo(shape, p, seed, g) {
   const f = p - Math.floor(p), n = Math.floor(p);
   switch (shape) {
-    case 'tri': return f < 0.5 ? f * 2 : 2 - f * 2;
-    case 'up': return f;
-    case 'down': return 1 - f;
-    case 'square': return f < 0.5 ? 1 : 0;
-    case 'steps': return hash(n, seed);
+    case 'steps': return g > 0.001 ? hash(n - 1, seed) + (hash(n, seed) - hash(n - 1, seed)) * smooth(Math.min(f / g, 1)) : hash(n, seed);
     case 'drift': return hash(n, seed) + (hash(n + 1, seed) - hash(n, seed)) * smooth(f);
-    default: return 0.5 - 0.5 * Math.cos(f * TAU);
+    case 'tri': case 'up': case 'down': case 'square': return 0.5 + 0.5 * glideWave(AS_KIT[shape] || shape, f, g);
+    default: return 0.5 + 0.5 * glideWave('sine', f - 0.25, g);   // from its lowest point
   }
 }
 
@@ -198,7 +212,7 @@ export function createMod({ engine, clock, midi, sound }) {
   function source(r) {
     if (r.src === 'lfo') {
       const p = r.sync === 'free' ? clock.t * (r.hz || 1) : clock.beats / Math.max(1 / 64, r.rate || 1);
-      return lfo(r.shape || 'sine', p + (r.phase || 0), (parseInt(String(r.id).slice(1), 10) || 1) * 7.3);
+      return lfo(r.shape || 'sine', p + (r.phase || 0), (parseInt(String(r.id).slice(1), 10) || 1) * 7.3, clip(+r.soft || 0, 0, 1));
     }
     if (r.src === 'sound') return sound ? sound.levels[r.band || 'bass'] || 0 : 0;
     if (r.src === 'track') return M.ableton ? M.ableton.level(r.track) : 0;
@@ -251,7 +265,7 @@ export function createMod({ engine, clock, midi, sound }) {
       const v = vals.get(to); if (!v || typeof v[k] !== 'number') continue;
       const sp = M.spec(to, k); if (!sp || !(sp.max > sp.min)) continue;
       const span = sp.max - sp.min, st = kst(o + '|' + pk);
-      let off = 0;
+      let off = 0, wave = null;
       if (kc.on && kc.src === 'sound') {
         const b = kc.band === 'level' || !kc.band ? (kc.band ? 'all' : 'bass') : kc.band;
         const raw = Math.max(0, Math.min(1, sound ? sound.levels[b] || 0 : 0));
@@ -264,7 +278,7 @@ export function createMod({ engine, clock, midi, sound }) {
         const cyc = rate > 0 ? Math.max(1, Math.round(rate * KNOB_LOOP)) : 0;
         let w = kitWave(kc, cyc * T / KNOB_LOOP + (kc.phase || 0) / 360, pk);
         if (kc.pol === 'up') w = (w + 1) * 0.5; else if (kc.pol === 'down') w = -(w + 1) * 0.5;
-        off = kc.depth * span * w;
+        wave = w;
       }
       if (kc.kev) {
         st.age += kdt;
@@ -274,7 +288,7 @@ export function createMod({ engine, clock, midi, sound }) {
       }
       for (const w of both(to)) {
         if (typeof w[k] !== 'number') continue;
-        let x = Math.max(sp.min, Math.min(sp.max, w[k] + off));
+        let x = Math.max(sp.min, Math.min(sp.max, w[k] + off + (wave === null ? 0 : fitWave(w[k], kc.depth * span, wave, kc.pol, sp.min, sp.max))));
         if (sp.step >= 1) x = Math.round(x);
         w[k] = x;
       }
@@ -292,7 +306,8 @@ export function createMod({ engine, clock, midi, sound }) {
       const u = r.centre === 'mid' ? s * 2 - 1 : s;
       for (const w of both(r.to)) {
         if (typeof w[r.k] !== 'number') continue;
-        let x = w[r.k] + (r.amt || 0) * u * (sp.max - sp.min);
+        const reach = (r.amt || 0) * (sp.max - sp.min);
+        let x = w[r.k] + (r.src === 'lfo' && sp.max > sp.min ? fitWave(w[r.k], reach, u, r.centre === 'mid' ? 'bi' : 'up', sp.min, sp.max) : reach * u);
         if (sp.max > sp.min) x = Math.max(sp.min, Math.min(sp.max, x));
         w[r.k] = x;
       }

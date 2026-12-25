@@ -436,7 +436,7 @@ export function motionTabs(ctx, L) {
 function routeRows(ctx, r, values, inline) {
   const comp = ctx.comp, P = '@' + r.id + '.', is = (src) => () => r.src === src;
   const allReacts = comp.reacts.map((e, i) => [e.id, (i + 1) + ' · ' + reactTitle(ctx, e)]);
-  Object.assign(values, { [P + 'src']: r.src, [P + 'shape']: r.shape, [P + 'sync']: r.sync, [P + 'rate']: r.rate, [P + 'hz']: r.hz, [P + 'phase']: r.phase,
+  Object.assign(values, { [P + 'src']: r.src, [P + 'shape']: r.shape, [P + 'sync']: r.sync, [P + 'rate']: r.rate, [P + 'hz']: r.hz, [P + 'phase']: r.phase, [P + 'soft']: r.soft || 0,
     [P + 'band']: r.band, [P + 'ch']: r.ch, [P + 'cc']: r.cc, [P + 'react']: r.react, [P + 'amt']: r.amt, [P + 'centre']: r.centre, [P + 'smooth']: r.smooth, [P + 'axis']: r.axis || 'x' });
   const rows = [
     { k: P + 'src', type: 'chips', seg: true, label: 'Moved by', value: r.src, lfo: false, options: [['lfo', 'LFO'], ['sound', 'Sound'], ['track', 'Ableton track'], ['cc', 'MIDI CC'], ['react', 'Reaction'], ['pointer', 'Pointer']] },
@@ -444,6 +444,8 @@ function routeRows(ctx, r, values, inline) {
     { k: P + 'axis', type: 'chips', seg: true, label: 'Follows', value: r.axis || 'x', lfo: false, options: [['x', 'Across'], ['y', 'Up'], ['down', 'Pressed']], when: is('pointer'),
       tip: 'The pointer over the picture in Interact mode (I): how far across, how far up, or whether it is pressed.' },
     { k: P + 'shape', type: 'chips', label: 'Shape', value: r.shape, lfo: false, options: LFO_SHAPES, when: is('lfo') },
+    { k: P + 'soft', label: 'Glide', min: 0, max: 1, step: 0.01, value: r.soft || 0, lfo: false, format: (v) => (v ? pct(v) : 'off'), when: () => r.src === 'lfo' && r.shape !== 'drift',
+      tip: 'Softens the shape. A ramp, pulse or step slides to its new value instead of jumping, a triangle turns round, a sine rests longer at its top and bottom.' },
     { k: P + 'sync', type: 'chips', seg: true, label: 'Speed', value: r.sync, lfo: false, options: [['beats', 'With the tempo'], ['free', 'Free']], when: is('lfo') },
     { k: P + 'rate', type: 'chips', label: 'One cycle', value: r.rate, lfo: false, options: RATES, when: () => r.src === 'lfo' && r.sync !== 'free' },
     { k: P + 'hz', label: 'Rate', min: 0.01, max: 20, step: 0.01, value: r.hz, lfo: false, format: (v) => v.toFixed(2) + ' Hz', when: () => r.src === 'lfo' && r.sync === 'free' },
