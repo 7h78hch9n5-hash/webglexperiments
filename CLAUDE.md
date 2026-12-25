@@ -289,7 +289,8 @@ The README explains the project for humans; this file is the working context.
     `glide`; the others use `soft` (default 0 = the plain shape), because every LFO ever saved carries a glide of 0.3 it never used. Saw and
     square: the jump takes a slope of Glide x half a cycle; triangle turns round; sine rests longer at its ends. The owner felt the sine was
     abrupt at its peaks: the wave was right, but value + depth past the end of the range was cut flat (depth 100% = flat two thirds of the
-    time). Now the whole wave is fitted into the room there is (same reach). Follows: Sound, kicks and other sources still clamp.
+    time). Slope `bend` (-1..1, 0 straight; saws and the studio's ramps only, bendRamp): above 0 the ramp starts slow and ends fast.
+    Now the whole wave is fitted into the room there is (same reach). Follows: Sound, kicks and other sources still clamp.
     So looks whose LFO ran past a range move a little differently: `npm run preset-check -- emitters` on the Mac not run since.
   - Kit additions 2026-12-16 (bundle.js, marked [quiet] 2026-12-16, NOT yet in the design system): a preset removes every LFO and kick
     except those on `keep` keys (presetLfos) and brings back the ones saved with it (Save preset stores `lfos` beside `values`; presets

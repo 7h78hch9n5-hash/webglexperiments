@@ -4,7 +4,7 @@
    reactions have set, then every modulation route on top. Nothing here changes the saved composition.
 
    A route    { id, on, to: layer or effect id, k, src: 'lfo' | 'sound' | 'cc' | 'react',
-                shape, rate (beats a cycle), sync ('beats' | 'free'), hz, phase, soft (glide 0..1),   (lfo)
+                shape, rate (beats a cycle), sync ('beats' | 'free'), hz, phase, soft (glide 0..1), bend (ramps' slope -1..1),   (lfo)
                 band ('bass' | 'mid' | 'high' | 'all'),                               (sound)
                 ch (0 = any), cc,                                                     (cc)
                 react (a reaction's id: its envelope),                                (react)
@@ -44,12 +44,14 @@ function keyHash(k) { let h = 2166136261; for (let i = 0; i < k.length; i++) h =
    The same as the kit's (bundle.js), so the knob's mark and the picture agree */
 const smooth = (t) => t * t * (3 - 2 * t);
 const clip = (v, a, b) => Math.max(a, Math.min(b, v));
-function glideWave(shape, f, g) {
+/* Slope b -1..1 bends a saw's long ramp: above 0 it sets off slowly and ends fast, below 0 the other way round, 0 straight */
+const bendRamp = (u, b) => b > 0 ? Math.pow(u, 1 + 4 * b) : b < 0 ? 1 - Math.pow(1 - u, 1 - 4 * b) : u;
+function glideWave(shape, f, g, b) {
   const e = g / 2;
   switch (shape) {
     case 'tri': { const u = 1 - 2 * Math.abs(f - 0.5); return 2 * (u + (smooth(u) - u) * g) - 1; }
-    case 'sawup': { if (f < e) return 1 - 2 * smooth(f / e); const u = (f - e) / (1 - e); return 2 * (u + (smooth(u) - u) * g) - 1; }
-    case 'sawdown': return -glideWave('sawup', f, g);
+    case 'sawup': { if (f < e) return 1 - 2 * smooth(f / e); const u = (f - e) / (1 - e); return 2 * bendRamp(u + (smooth(u) - u) * g, b || 0) - 1; }
+    case 'sawdown': return -glideWave('sawup', f, g, b);
     case 'square': { const h = f < 0.5 ? f : f - 0.5, v = h < e ? 2 * smooth(h / e) - 1 : 1; return f < 0.5 ? v : -v; }
     default: { const s = Math.sin(f * 6.2831853); return s + (Math.sin(s * 1.5707963) - s) * g; }
   }
@@ -70,7 +72,7 @@ function kitWave(c, ph, k) {
       const prev = khash(n - 1, h, 3) * 2 - 1, t = Math.min(f / c.glide, 1);
       return prev + (cur - prev) * t * t * (3 - 2 * t);
     }
-    default: return glideWave(c.shape, f, clip(+c.soft || 0, 0, 1));
+    default: return glideWave(c.shape, f, clip(+c.soft || 0, 0, 1), clip(+c.bend || 0, -1, 1));
   }
 }
 
@@ -79,12 +81,12 @@ const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
 export const LFO_SHAPES = [['sine', 'Sine'], ['tri', 'Triangle'], ['up', 'Ramp up'], ['down', 'Ramp down'], ['square', 'Pulse'], ['steps', 'Random steps'], ['drift', 'Smooth random']];
 
 const AS_KIT = { up: 'sawup', down: 'sawdown' };
-function lfo(shape, p, seed, g) {
+function lfo(shape, p, seed, g, b) {
   const f = p - Math.floor(p), n = Math.floor(p);
   switch (shape) {
     case 'steps': return g > 0.001 ? hash(n - 1, seed) + (hash(n, seed) - hash(n - 1, seed)) * smooth(Math.min(f / g, 1)) : hash(n, seed);
     case 'drift': return hash(n, seed) + (hash(n + 1, seed) - hash(n, seed)) * smooth(f);
-    case 'tri': case 'up': case 'down': case 'square': return 0.5 + 0.5 * glideWave(AS_KIT[shape] || shape, f, g);
+    case 'tri': case 'up': case 'down': case 'square': return 0.5 + 0.5 * glideWave(AS_KIT[shape] || shape, f, g, b);
     default: return 0.5 + 0.5 * glideWave('sine', f - 0.25, g);   // from its lowest point
   }
 }
@@ -212,7 +214,7 @@ export function createMod({ engine, clock, midi, sound }) {
   function source(r) {
     if (r.src === 'lfo') {
       const p = r.sync === 'free' ? clock.t * (r.hz || 1) : clock.beats / Math.max(1 / 64, r.rate || 1);
-      return lfo(r.shape || 'sine', p + (r.phase || 0), (parseInt(String(r.id).slice(1), 10) || 1) * 7.3, clip(+r.soft || 0, 0, 1));
+      return lfo(r.shape || 'sine', p + (r.phase || 0), (parseInt(String(r.id).slice(1), 10) || 1) * 7.3, clip(+r.soft || 0, 0, 1), clip(+r.bend || 0, -1, 1));
     }
     if (r.src === 'sound') return sound ? sound.levels[r.band || 'bass'] || 0 : 0;
     if (r.src === 'track') return M.ableton ? M.ableton.level(r.track) : 0;

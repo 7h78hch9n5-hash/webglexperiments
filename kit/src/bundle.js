@@ -1131,12 +1131,14 @@ function createPanel(spec) {
   /* [gallery] 2026-12-25 one cycle of a wave, -1..1, f its place in it. g = Glide 0..1: what jumps takes a slope of g x half
      a cycle, what turns sharply turns round, a sine rests longer at its top and bottom. 0: the plain shape */
   const ease3 = t => t * t * (3 - 2 * t);
-  function glideWave(shape, f, g) {
+  /* Slope b -1..1 bends a saw's long ramp: above 0 it sets off slowly and ends fast, below 0 the other way round, 0 straight */
+  const bendRamp = (u, b) => b > 0 ? Math.pow(u, 1 + 4 * b) : b < 0 ? 1 - Math.pow(1 - u, 1 - 4 * b) : u;
+  function glideWave(shape, f, g, b) {
     const e = g / 2;
     switch (shape) {
       case 'tri': { const u = 1 - 2 * Math.abs(f - 0.5); return 2 * (u + (ease3(u) - u) * g) - 1; }
-      case 'sawup': { if (f < e) return 1 - 2 * ease3(f / e); const u = (f - e) / (1 - e); return 2 * (u + (ease3(u) - u) * g) - 1; }
-      case 'sawdown': return -glideWave('sawup', f, g);
+      case 'sawup': { if (f < e) return 1 - 2 * ease3(f / e); const u = (f - e) / (1 - e); return 2 * bendRamp(u + (ease3(u) - u) * g, b || 0) - 1; }
+      case 'sawdown': return -glideWave('sawup', f, g, b);
       case 'square': { const h = f < 0.5 ? f : f - 0.5, v = h < e ? 2 * ease3(h / e) - 1 : 1; return f < 0.5 ? v : -v; }
       default: { const s = Math.sin(f * 6.2831853); return s + (Math.sin(s * 1.5707963) - s) * g; }
     }
@@ -1158,7 +1160,7 @@ function createPanel(spec) {
         const prev = hash(n - 1, h, 3) * 2 - 1, t = Math.min(f / c.glide, 1);
         return prev + (cur - prev) * t * t * (3 - 2 * t);
       }
-      default: return glideWave(c.shape, f, clamp(+c.soft || 0, 0, 1));   // soft, not glide: every LFO saved before has a glide it never used
+      default: return glideWave(c.shape, f, clamp(+c.soft || 0, 0, 1), clamp(+c.bend || 0, -1, 1));   // soft, not glide: every LFO saved before has a glide it never used
     }
   }
   const lfoRate = c => c.sync ? (values.__tempo / 60) / c.div : c.hz;
@@ -1292,6 +1294,8 @@ function createPanel(spec) {
     const isSnd = () => c.src === 'sound';
     const wave = sel('Wave', 'shape', LFO_SHAPES.map(([v, t]) => [v, t, waveSvg(v)]));
     const glide = knob('Glide', { min: 0, max: 1, step: .01, get: () => (c.shape === 'sh' ? c.glide : c.soft || 0), set: v => { c[c.shape === 'sh' ? 'glide' : 'soft'] = v; changed(); }, fmt: v => (v ? Math.round(v * 100) + '%' : 'off') });
+    const isSaw = () => c.shape === 'sawup' || c.shape === 'sawdown';
+    const slope = knob('Slope', { min: -1, max: 1, step: .01, get: () => c.bend || 0, set: v => { c.bend = v; changed(); }, fmt: v => (Math.abs(v) < .005 ? 'straight' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%') });
     const timing = sel('Timing', 'sync', [[true, 'Tempo'], [false, 'Free']]);
     const div = knob('Division', { min: 0, max: last, step: 1, edit: false, get: () => divIndex(c.div), set: v => { c.div = divAt(v)[0]; changed(); }, fmt: v => divAt(v)[1] });
     const hz = knob('Rate', { min: 0, max: 1000, step: 1, get: () => posFromHz(c.hz), set: v => { c.hz = hzFromPos(v); changed(); }, fmt: v => fmtHz(posFromHz(c.hz) === v ? c.hz : hzFromPos(v)),
@@ -1319,7 +1323,7 @@ function createPanel(spec) {
     }
     function refresh() {
       const sd = !!follows && isSnd();
-      glide.cell.hidden = sd; div.cell.hidden = sd || !c.sync; hz.cell.hidden = sd || c.sync;
+      glide.cell.hidden = sd; slope.cell.hidden = sd || !isSaw(); div.cell.hidden = sd || !c.sync; hz.cell.hidden = sd || c.sync;
       wave.cell.hidden = timing.cell.hidden = phaseK.cell.hidden = sd;
       if (band) band.cell.hidden = !sd; if (rise) rise.cell.hidden = !sd; if (fall) fall.cell.hidden = !sd;
       parts.forEach(p => p.paint()); kparts.forEach(p => p.paint());
