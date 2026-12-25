@@ -115,6 +115,9 @@
           K('lrange', 'Reach', 1, 30, .5, 7, f1),
           K('lightsp', 'Speed', 0, 3, .05, 1, still, '', {lights: '>0'}),
           K('head', 'Headlamp', 0, 3, .05, .5, off(x2), 'A light from where you stand.')]},
+        {name: 'Air', open: true, rows: [
+          K('air', 'Haze', 0, 4, .05, 1, off(x2), 'Mist and steam in the street, lit by its own signs and lamps and shaded by what stands in their way.', () => !!o.air && o.air()),
+          K('airpatch', 'Patchiness', 0, 1, .01, .6, off(pct), 'How unevenly it hangs.', () => !!o.air && o.air()), K('airdrift', 'Drift', 0, 4, .05, 1, still, 'How fast it moves.', () => !!o.air && o.air())]},
         {name: 'Scan', open: true, rows: [
           K('scan', 'Brightness', 0, 3, .05, 1, off(x2), 'A thin sheet of light sweeping through the scene.'),
           K('scansp', 'Speed', .1, 3, .05, 1, x2, '', {scan: '>0'}), K('scanw', 'Width', .05, 3, .05, .4, f2, '', {scan: '>0'}),
@@ -138,7 +141,7 @@
       ]},
       {id: 'effects', name: 'Effects', groups: [
         {name: 'Glow', open: true, rows: [
-          K('bloom', 'Bloom', 0, 2, .01, .5, off(pct), 'Bright parts glow. A bright scene glows less.'),
+          K('bloom', 'Bloom', 0, 2, .01, .5, off(pct), 'Bright parts glow. A bright scene glows less.'), K('glowwide', 'Wide glow', 0, 2, .01, 0, off(pct), 'A second, much wider and softer glow, in the colour of the light: neon in damp air.', {bloom: '>0'}),
           K('hal', 'Halation', 0, 2, .01, .5, off(pct), 'Film\'s red-orange glow round bright lights.'),
           K('streak', 'Streaks', 0, 2, .01, .5, off(pct), 'Bright parts stretch sideways into blue lines, as in a cinema lens.')]},
         {name: 'Trails', open: true, rows: [
@@ -160,7 +163,7 @@
       ]},
     ];
   }
-  const QUIET = {mosaic: 0, edge: 0, scan: 0, lights: 0, head: 0, nodes: 0, rise: 0, gust: 0, shimmer: 0, echo: 0, trail: 0, grade: 0, bend: 0, bloom: .25, hal: 0, streak: 0, mosh: 0, sort: 0, chroma: 0, grain: .15};
+  const QUIET = {mosaic: 0, edge: 0, scan: 0, lights: 0, head: 0, nodes: 0, rise: 0, gust: 0, shimmer: 0, echo: 0, trail: 0, grade: 0, bend: 0, bloom: .25, glowwide: 0, hal: 0, streak: 0, mosh: 0, sort: 0, chroma: 0, grain: .15};
   const PRESETS = [
     {name: 'Tide', desc: 'As it was first made: everything moving.', values: {}},
     {name: 'Daylight', desc: 'The jungle as it is, in full splats.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, aperture: .015}},
@@ -172,6 +175,7 @@
     {name: 'Scanner', values: {...QUIET, color: 0, contrast: 1.4, scan: 3, scandim: .85, scansp: .7, scanw: .3, sky: 'colour', c_bg: '#010203', pt: 1.1, trail: .85, scantilt: 0, bloom: .9, streak: .8, chroma: .8}},
     {name: 'Night walk', values: {...QUIET, color: .25, lights: 6, light: 4, lrange: 5, haze: 2.4, head: .8, ambient: .06, sky: 'colour', c_bg: '#020308', fog: .02, trail: .5, ...palOf(1), bloom: .8, hal: .8, streak: 1, grain: .4}},
     {name: 'Wet street', desc: 'For a street of your own at night: its own colours, on a wet floor in the rain.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
+    {name: 'Neon alley', desc: 'For the alley: haze lit by its signs, a wide glow round everything that shines, a wet floor.', values: {...QUIET, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetshine: .7, air: 1, airpatch: .6, airdrift: 1, fog: 0, bloom: .9, glowwide: 1, hal: .3, streak: .15, grain: .45, trail: .15, chroma: .35}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 

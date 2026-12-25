@@ -11,6 +11,7 @@
     const {sin, cos, sqrt, abs, min, max, floor, round, hypot, PI, exp} = Math, TAU = 2 * PI;
     const W = 2.1, LEN = 48, JOG = 13.04, TURN = -26;                  // half the width, one repeat (along, across), where it turns right
     const VOX = 0.08, NX = 305, NY = 176, NZ = 600, X0 = -5.6;         // the grid the light travels through; one repeat is a whole number of cells
+    const SKY = [0.012, 0.021, 0.034];                                  // the light of the night sky
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, step = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const dice = s => () => { s |= 0; s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     let rnd = dice(20261225);
@@ -30,11 +31,24 @@
       const grow = () => { cap *= 2; const g = a => { const b = new a.constructor(a.length * 2); b.set(a); return b; }; P = g(P); N = g(N); A = g(A); S = g(S); K = g(K); };
       const m = {x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, er: 0, eg: 0, eb: 0, d: 0, face: 0};                                  // what a material reads and answers
       const put = (x, y, z, nx, ny, nz, s, k) => {
-        if (n === cap) grow(); const i = n * 3; P[i] = x; P[i + 1] = y; P[i + 2] = z; N[i] = nx * 127; N[i + 1] = ny * 127; N[i + 2] = nz * 127;
+        if (n === cap) grow(); if (m.er + m.eg + m.eb === 0) age(nx, ny, nz); const i = n * 3; P[i] = x; P[i + 1] = y; P[i + 2] = z; N[i] = nx * 127; N[i + 1] = ny * 127; N[i + 2] = nz * 127;
         A[i] = 255 * sqrt(clamp(m.r, 0, 1)); A[i + 1] = 255 * sqrt(clamp(m.g, 0, 1)); A[i + 2] = 255 * sqrt(clamp(m.b, 0, 1)); S[n] = s; K[n] = k;
         if (m.er + m.eg + m.eb > 0) { shine.push(n); shines.push(m.er, m.eg, m.eb); } n++;
       };
       const paint = (r, g, b) => { m.r = r; m.g = g; m.b = b; }, light = (c, k) => { m.er = c[0] * k; m.eg = c[1] * k; m.eb = c[2] * k; }, shade = k => { m.r *= k; m.g *= k; m.b *= k; };
+      /* years of weather and nobody cleaning, on everything alike: colours gone dull, water run down in streaks with rust in it, damp and mould coming up from the
+         street, soot. m is changed in place; the direction says what kind of surface it is */
+      const age = (nx, ny, nz) => {
+        const {x, y, z} = m, up = abs(ny) > 0.6, q = x * abs(nz) + z * abs(nx), grey = (0.3 * m.r + 0.55 * m.g + 0.15 * m.b), a = noise(x * 0.7, y * 0.7, z * 0.7), b = noise(x * 5, y * 5, z * 5); let dirty = (up ? 0.25 : 0.42) * step(0.5, 0.85, 0.55 * a + 0.5 * b);
+        m.r = mix(m.r, grey * 1.08, 0.36); m.g = mix(m.g, grey * 0.98, 0.36); m.b = mix(m.b, grey * 0.84, 0.36);
+        if (up) dirty += 0.3 * a + 0.2 * b;
+        else {
+          const run = 0.6 * noise(q * 11, y * 0.22, 3) + 0.4 * noise(q * 37, y * 0.5, 11), damp = step(1.15, 0, y - 0.55 * noise(q * 3, 1, 9)); dirty += 0.62 * step(0.5, 0.74, run) * (0.35 + 0.65 * a) + 0.55 * damp;
+          const iron = 0.6 * step(0.62, 0.78, 0.7 * noise(q * 7 + 40, y * 0.3, 5) + 0.3 * b), moss = 0.55 * damp * step(0.45, 0.7, b);
+          m.r = mix(mix(m.r, 0.1, iron), 0.03, moss); m.g = mix(mix(m.g, 0.042, iron), 0.042, moss); m.b = mix(mix(m.b, 0.016, iron), 0.02, moss);
+        }
+        shade(0.86 * (1 - min(0.82, dirty)));
+      };
       let kind = 0;
       // a flat piece: from o along u and v (unit directions), its front where u x v points. mat(a, b) paints m, and says false where there is nothing
       function flat(o, u, v, lu, lv, sp, mat, face = 0) {
@@ -96,7 +110,7 @@
       const offLine = (ls, x, y) => { let d = 1e9; for (const l of ls) for (let i = 1; i < l.length; i++) { const p = l[i - 1], q = l[i], dx = q[0] - p[0], dy = q[1] - p[1], t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy), 0, 1), e = (x - p[0] - dx * t) ** 2 + (y - p[1] - dy * t) ** 2; if (e < d) d = e; } return sqrt(d); };
 
       // ---------------------------------------------------------------- colours and materials
-      const RED = [1, 0.07, 0.05], PINK = [1, 0.1, 0.42], TEAL = [0.08, 0.85, 0.75], BLUE = [0.1, 0.3, 1], WARM = [1, 0.55, 0.22], AMBER = [1, 0.36, 0.06], WHITE = [1, 0.86, 0.7], COOL = [0.7, 0.92, 1], GREEN = [0.2, 1, 0.35], VIOLET = [0.5, 0.15, 1];
+      const RED = [1, 0.07, 0.05], PINK = [1, 0.09, 0.27], TEAL = [0.08, 0.85, 0.75], BLUE = [0.1, 0.3, 1], WARM = [1, 0.5, 0.17], AMBER = [1, 0.36, 0.06], WHITE = [1, 0.86, 0.7], COOL = [0.7, 0.92, 1], GREEN = [0.2, 1, 0.35], VIOLET = [0.5, 0.15, 1];
       // dirt: splashed up from the street, run down from the roof
       const dirt = (k = 1) => { const q = m.x + m.z, w = noise(q * 7, m.y * 0.35, 3), low = step(0.9, 0, m.y - 0.35 * noise(q * 2, m.y * 2, 8)); shade(1 - k * (0.5 * low + 0.45 * step(0.5, 0.85, w) + 0.25 * (1 - rough(m.x, m.y, m.z, 0.9)))); };
       const MATS = {
@@ -113,9 +127,11 @@
 
       // ---------------------------------------------------------------- lights and signs
       const neon = (F, a, h, d, pts, c, k = 26, r = 0.014) => line(pts.map(p => F.at(a + p[0], h + p[1], d)), r, 0.011, glows(c, k));
-      const neonWord = (F, a, h, d, w, hh, text, c, down, k) => { for (const l of word(text, w, hh, down)) neon(F, a, h, d, l, c, k); };
+      const neonWord = (F, a, h, d, w, hh, text, c, down, k) => { const dead = rnd() < 0.55 ? floor(rnd() * [...text].length) : -1, each = (down ? hh : w) / [...text].length;      // (often one letter has given up)
+        for (const l of word(text, w, hh, down)) { if (floor((down ? hh - l[0][1] : l[0][0]) / each) === dead) line(l.map(p => F.at(a + p[0], h + p[1], d)), 0.014, 0.011, plain(0.2, 0.19, 0.18)); else neon(F, a, h, d, l, c, k); } };
       // a lit panel with writing: bg and fg shine
-      const lit = (w, h, text, down, bg, kb, fg, kf, pad = 0.03) => { const ls = word(text, w, h, down), wide = min(down ? w : w / [...text].length, down ? h / [...text].length : h) * 0.055; return (a, b) => { paint(0.4, 0.4, 0.4); if (a < pad || b < pad || a > w - pad || b > h - pad) { paint(0.04, 0.04, 0.04); return; } const e = offLine(ls, a, b); if (e < wide) light(fg, kf); else light(bg, kb * (0.75 + 0.5 * exp(-((a / w - 0.5) ** 2 * 3 + (b / h - 0.5) ** 2 * 1.5)))); }; };
+      const lit = (w, h, text, down, bg, kb, fg, kf, pad = 0.03) => { const old = rnd() * 40, gone = rnd() < 0.5 ? rnd() : -9, ls = word(text, w, h, down), wide = min(down ? w : w / [...text].length, down ? h / [...text].length : h) * 0.055; return (a, b) => { paint(0.4, 0.4, 0.4); if (a < pad || b < pad || a > w - pad || b > h - pad) { paint(0.04, 0.04, 0.04); return; } const e = offLine(ls, a, b); const t = down ? b / h : a / w, stain = (1 - 0.6 * step(0.5, 0.8, noise(a * 9 + old, b * 2.2, old))) * (1 - 0.55 * step(0.3, 0, b / h) * noise(a * 14, b * 14, old)) * (1 - 0.72 * step(0.2, 0.08, abs(t - gone)));
+          if (e < wide) light(fg, kf * 0.62 * stain); else light(bg, kb * 0.62 * stain * (0.6 + 0.6 * exp(-((a / w - 0.5) ** 2 * 3 + (b / h - 0.5) ** 2 * 1.5)))); }; };
       // a sign that stands out from the wall, lit on both sides
       function blade(F, a, h, w, hh, text, bg, kb, fg, kf, out = 0.18) {
         const t = 0.16, mat = lit(w, hh, text, true, bg, kb, fg, kf);
@@ -126,8 +142,8 @@
       }
       // a paper lantern
       function lantern(p, r, h, c, k, text) {
-        const ls = text ? word(text, 1, 1, true) : null;
-        ball([p[0], p[1] - h / 2, p[2]], [r, h / 2, r], 0.014, (x, y, z) => { const rib = cos(y * h / 0.045 * PI); paint(0.5, 0.1, 0.06); light(c, k * (0.72 + 0.28 * rib) * (1.05 - 0.5 * abs(y))); if (abs(y) > 0.93) { m.er = m.eg = m.eb = 0; paint(0.02, 0.02, 0.02); } else if (ls) for (const s of [z, -z, x, -x]) { const side = s === z || s === -z ? x : z; if (s > 0.55 && offLine(ls, side * 0.8 * (s === z || s === -x ? 1 : -1) + 0.5, y * 0.75 + 0.5) < 0.06) { m.er = m.eg = m.eb = 0; paint(0.03, 0.01, 0.01); } } });
+        const ls = text ? word(text, 1, 1, true) : null, sooty = rnd() * 30; k *= rnd() < 0.3 ? 0 : some(0.35, 0.7);
+        ball([p[0], p[1] - h / 2, p[2]], [r, h / 2, r], 0.014, (x, y, z) => { const rib = cos(y * h / 0.045 * PI); paint(0.5, 0.1, 0.06); light(c, k * (1 - 0.5 * step(0.5, 0.8, noise(x * 3 + sooty, y * 3, z * 3))) * (0.72 + 0.28 * rib) * (1.05 - 0.5 * abs(y))); if (abs(y) > 0.93) { m.er = m.eg = m.eb = 0; paint(0.02, 0.02, 0.02); } else if (ls) for (const s of [z, -z, x, -x]) { const side = s === z || s === -z ? x : z; if (s > 0.55 && offLine(ls, side * 0.8 * (s === z || s === -x ? 1 : -1) + 0.5, y * 0.75 + 0.5) < 0.06) { m.er = m.eg = m.eb = 0; paint(0.03, 0.01, 0.01); } } });
         bar(p, [p[0], p[1] + 0.12, p[2]], 0.006, 0.01, dark);
       }
 
@@ -145,7 +161,7 @@
         if (way < 0.35) k *= 0.55 + 0.45 * step(0.2, 0.8, abs(((b / 0.05) % 1) - 0.5) * 2);                                 // slats
         else if (way < 0.75) { const fold = min(side, 1 - side); if (fold < 0.3) k *= 0.45 + 0.2 * sin(a * 70); }          // curtains
         else { const x = side * 5 | 0; if (b < h * (0.15 + 0.4 * hash(seed, x))) k *= 0.12; }                               // things on the sill
-        light(c, k * on);
+        light(c, k * on * 0.55 * (1 - 0.6 * step(0.4, 0.8, noise(a * 3 + seed, b * 3, 2))));
       };
       function aircon(F, a, h, d) {
         const w = 0.8, hh = 0.56, dep = 0.3;
@@ -163,9 +179,9 @@
       }
       function awning(F, a, h, w, d, c, c2) { const drop = 0.45, l = hypot(d, drop), v = [F.n[0] * d / l, -drop / l, F.n[2] * d / l], mat = x => { const s = (x / 0.22 | 0) % 2; paint(...(s ? c : c2)); shade(0.7 + 0.5 * noise(m.x * 5, m.y * 5, m.z * 5)); };
         flat(F.at(a + w, h, 0), neg(F.u), v, w, l, 0.02, mat); flat(F.at(a, h - 0.012, 0), F.u, v, w, l, 0.025, mat); front(F, a, h - drop - 0.2, d, w, 0.2, 0.018, (x, y) => { if (y < 0.05 * abs(sin(x * PI / 0.22))) return false; mat(x); }); }
+      const TAGS = ['大', 'O', 'ラ', 'R', 'N', '光', 'B', 'メ', 'E'];
       function door(F, a, h, d, c, lamp) { const w = 0.92, hh = 2.05; front(F, a, h, d - 0.1, w, hh, 0.018, (x, y) => { paint(...c); if (x < 0.05 || x > w - 0.05 || y > hh - 0.05) shade(0.5); const p = abs(y - 1.35) < 0.4 && abs(x - w / 2) < 0.27; if (p) shade(0.6); if (hypot(x - 0.8, y - 1) < 0.035) paint(0.6, 0.55, 0.4); dirt(0.8); }); hole(F, a, h, d, w, hh, 0.1, metal); box(F, a - 0.1, h - 0.14, d, w + 0.2, 0.14, 0.3, 0.02, MATS.concrete([0.22, 0.21, 0.2]));
-        if (lamp) { box(F, a + w / 2 - 0.1, h + hh + 0.18, d, 0.2, 0.12, 0.16, 0.015, metal); ball(F.at(a + w / 2, h + hh + 0.16, d + 0.11), [0.055, 0.055, 0.055], 0.012, glows(lamp, 45)); } }
-      const TAGS = ['大', 'O', 'ラ', 'R', 'N', '光', 'B', 'メ', 'K'];
+        if (lamp) { box(F, a + w / 2 - 0.1, h + hh + 0.18, d, 0.2, 0.12, 0.16, 0.015, metal); ball(F.at(a + w / 2, h + hh + 0.16, d + 0.11), [0.055, 0.055, 0.055], 0.012, glows(lamp, 34)); } }
       function shutter(F, a, h, d, w, hh, c, tag) { const ls = tag ? word(one(TAGS) + one(TAGS) + one(TAGS), w * 0.8, hh * 0.6) : null, tc = one([[0.5, 0.06, 0.2], [0.05, 0.4, 0.45], [0.55, 0.5, 0.45], [0.35, 0.3, 0.03]]);
         front(F, a, h, d - 0.12, w, hh, 0.017, (x, y) => { const s = (y / 0.085) % 1; paint(...c); m.d = 0.012 * sin(s * PI); if (ls) { const e = offLine(ls, x - w * 0.1 + 0.05 * sin(y * 5), y - hh * 0.2); if (e < 0.06) paint(...tc); else if (e < 0.085) paint(0.02, 0.02, 0.02); } shade(s < 0.14 ? 0.3 : 0.7 + 0.4 * s); dirt(0.8); });
         hole(F, a, h, d, w, hh, 0.12, metal); box(F, a - 0.06, h + hh, d - 0.02, w + 0.12, 0.3, 0.26, 0.022, (x, y) => { paint(...c); shade(0.8); dirt(0.7); }, 'k'); }
@@ -173,7 +189,7 @@
         front(F, a, h, d + 0.006, w, hh, 0.013, (x, y) => { if (torn > 0.5 && noise(x * 9 + s, y * 9, 1) > 0.74) return false; paint(...bg); if (offLine(ls, x, y - hh + w) < w * 0.055 || (y < hh - w && y > 0.05 && x > 0.05 && x < w * (0.5 + 0.45 * hash(y / 0.045 | 0, s)) && (y / 0.0225 | 0) % 2)) paint(...fg); shade(0.7 + 0.4 * noise(x * 6, y * 6, s)); }); }
 
       // a room you can see into: walls, floor, ceiling with lamps; it opens in the wall at (a, h), d is where the wall is
-      function room(F, a, h, d, w, hh, deep, wall, ground, lamp, k, tubes = 2) {
+      function room(F, a, h, d, w, hh, deep, wall, ground, lamp, k, tubes = 2) { k *= 0.42;
         const t = 0.028; front(F, a, h, d - deep, w, hh, t, wall);
         flat(F.at(a, h, d), neg(F.n), UP, deep, hh, t, wall); flat(F.at(a + w, h, d - deep), F.n, UP, deep, hh, t, wall); flat(F.at(a, h, d), F.u, neg(F.n), w, deep, t, ground);
         flat(F.at(a, h + hh, d - deep), F.u, F.n, w, deep, t, () => paint(0.45, 0.45, 0.43));
@@ -205,7 +221,7 @@
       function chair(F, c) { const mat = () => { paint(...c); shade(0.75 + 0.4 * noise(m.x * 6, m.y * 6, m.z * 6)); dirt(0.4); }, s = 0.44; flat(F.at(0, 0.43, s), F.u, neg(F.n), s, s, 0.014, mat); flat(F.at(0, 0.41, 0), F.u, F.n, s, s, 0.02, mat); for (const [x, y] of [[0.02, 0.02], [s - 0.02, 0.02], [0.02, s - 0.02], [s - 0.02, s - 0.02]]) bar(F.at(x + (x < 0.2 ? -0.04 : 0.04), 0, y + (y < 0.2 ? -0.05 : 0.04)), F.at(x, 0.43, y), 0.022, 0.014, mat, 1.3);
         for (const side of [1, -1]) flat(side > 0 ? F.at(0, 0.45, -0.02) : F.at(s, 0.45, -0.035), side > 0 ? F.u : neg(F.u), [-F.n[0] * 0.2, 0.98, -F.n[2] * 0.2], s, 0.42, 0.014, (a, b) => { if (b > 0.42 - 0.1 * (2 * a / s - 1) ** 2 || (b > 0.08 && b < 0.32 && (a / 0.044 | 0) % 2 && a > 0.05 && a < s - 0.05)) return false; mat(); });
         for (const x of [0, s]) line([F.at(x, 0.43, s), F.at(x + (x ? 0.03 : -0.03), 0.64, s - 0.02), F.at(x + (x ? 0.03 : -0.03), 0.66, 0.1), F.at(x, 0.72, -0.06)], 0.02, 0.014, mat); }
-      function vending(F, a, d, c, k) { const w = 1, hh = 1.85, dep = 0.7;
+      function vending(F, a, d, c, k) { k *= 0.5; const w = 1, hh = 1.85, dep = 0.7;
         box(F, a, 0.06, d, w, hh, dep, 0.016, (x, y) => { paint(...c); if (m.face !== 0) { dirt(0.6); return; } if (y > 0.78 && y < 1.72 && x > 0.06 && x < 0.94) { const r = floor((y - 0.78) / 0.313), q = (y - 0.78) - r * 0.313, i = floor((x - 0.06) / 0.088), u = (x - 0.06) / 0.088 - i, g = GOODS[(i * 3 + r * 5) % 8]; if (q < 0.045) { paint(0.1, 0.1, 0.1); if (abs(u - 0.5) < 0.25) light(hash(i, r) < 0.15 ? RED : GREEN, k * 0.5); } else if (abs(u - 0.5) < (q > 0.22 ? 0.17 : 0.33) && q < 0.27) { paint(...g); light(g, k * 1.3); } else light(COOL, k); }
             else if (y < 0.36 && y > 0.14 && x > 0.12 && x < 0.72) paint(0.015, 0.015, 0.015); else if (x > 0.78 && x < 0.9 && y > 0.45 && y < 0.72) { paint(0.1, 0.1, 0.1); if (y > 0.64) light(GREEN, 1.5); } else if (y > 1.74) light([c[0] + 0.2, c[1] + 0.2, c[2] + 0.2], k * 0.7); }); }
       function bicycle(F) { const c = plain(0.05, 0.16, 0.17), tyre = dark, ring = (x, r, t, mat) => { const l = []; for (let i = 0; i <= 22; i++) l.push(F.at(x + cos(i / 22 * TAU) * r, 0.34 + sin(i / 22 * TAU) * r, 0)); line(l, t, 0.013, mat); };
@@ -240,8 +256,14 @@
         const all = [...holes, ...wins], skin = (x, y) => { for (const q of all) if (x > q[0] && x < q[0] + q[2] && y > q[1] && y < q[1] + q[3]) return false; wall(x, y); for (const q of wins) if (y < q[1] && y > q[1] - 1.6 && x > q[0] - 0.05 && x < q[0] + q[2] + 0.05) shade(mix(0.55, 1, clamp((q[1] - y) / 1.6 + 0.6 * noise(x * 14, 0, m.y), 0, 1))); };
         for (const [y0, y1, sp] of [[0, 3.6, 0.0175], [3.6, 7, 0.026], [7, top, 0.036]]) { if (y1 <= y0) continue; const y2 = min(y1, top); front(H, 0, y0, 0, w, y2 - y0, sp, (x, y) => skin(x, y + y0)); if (d > 0.02) { flat(H.at(0, y0, -d), H.n, UP, d, y2 - y0, sp, (x, y) => wall(x, y + y0)); flat(H.at(w, y0, 0), neg(H.n), UP, d, y2 - y0, sp, (x, y) => wall(x, y + y0)); } }
         box(H, 0, top, -0.25, w, 0.16, 0.36, 0.035, plain(0.12, 0.12, 0.12)); if (rnd() < 0.7) box(H, 0, lo + 0.42, 0, w, 0.12, 0.09, 0.022, plain(0.14, 0.135, 0.13));
-        for (const q of wins) { const s = floorsUp * 97 + q[5] * 13 + round(q[0] * 10), r = rnd(), on = r < (o.lit || 0.5) ? some(0.5, 1.5) : 0, c = one([WARM, WARM, AMBER, WHITE, TEAL, COOL, PINK]); front(H, q[0], q[1], -0.13, q[2], q[3], 0.018, glass(q[2], q[3], on, c, s)); hole(H, q[0], q[1], 0, q[2], q[3], 0.13, metal); frameOf(H, q[0], q[1], -0.02, q[2], q[3], 0.05, 0.05, one([metal, pale, dark]));
+        for (const q of wins) { const s = floorsUp * 97 + q[5] * 13 + round(q[0] * 10), r = rnd(), on = r < (o.lit || 0.5) * 0.62 ? some(0.5, 1.5) : 0, c = one([WARM, WARM, AMBER, AMBER, WHITE, TEAL, COOL]); front(H, q[0], q[1], -0.13, q[2], q[3], 0.018, glass(q[2], q[3], on, c, s)); hole(H, q[0], q[1], 0, q[2], q[3], 0.13, metal); frameOf(H, q[0], q[1], -0.02, q[2], q[3], 0.05, 0.05, one([metal, pale, dark]));
           if (q[4]) balcony(H, q[0] - 0.35, q[1], q[2] + 0.7, 0); else if (q[5] && rnd() < 0.55) aircon(H, q[0] + some(-0.1, 0.3), q[1] - 0.72, 0.06); else if (rnd() < 0.25) { for (let x = 0.06; x < q[2]; x += 0.12) bar(H.at(q[0] + x, q[1], 0.05), H.at(q[0] + x, q[1] + q[3], 0.05), 0.009, 0.02, dark); } }
+        // what people leave on a wall: paper, half torn off; patches where it was mended; names sprayed on
+        const spot = (ww, hh, y0, y1) => { for (let t = 0; t < 14; t++) { const x = some(0.1, w - ww - 0.1), y = some(y0, y1); if (x > 0 && holes.every(q => x > q[0] + q[2] + 0.12 || x + ww < q[0] - 0.12 || y > q[1] + q[3] + 0.45 || y + hh < q[1] - 0.05)) return [x, y]; } return null; };
+        for (let i = 0; i < w / 3; i++) { const ww = some(0.4, 1), hh = some(0.5, 1.1), p = spot(ww, hh, 0.1, 1.7), sheet = rnd() < 0.45, s = rnd() * 90; if (p) front(H, p[0], p[1], 0.012, ww, hh, 0.016, sheet
+          ? x => { const c = cos(x / 0.06 * TAU); paint(0.17, 0.16, 0.15); shade(0.65 + 0.35 * c); m.d = 0.012 + 0.008 * c; } : (x, y) => { if (min(x, ww - x, y, hh - y) < 0.09 * noise(x * 9 + s, y * 9, s)) return false; paint(0.23, 0.22, 0.2); shade(0.7 + 0.5 * noise(x * 4 + s, y * 20, s)); }); }
+        for (let i = 0; i < w * 0.9; i++) { const ww = some(0.18, 0.42), hh = ww * some(1.25, 1.5), p = spot(ww, hh, 0.7, 2.1), s = rnd() * 90, c = one([[0.42, 0.4, 0.34], [0.4, 0.32, 0.2], [0.36, 0.1, 0.07], [0.12, 0.2, 0.24], [0.4, 0.38, 0.12]]), q = some(0.42, 0.66); if (p) front(H, p[0], p[1], 0.017 + 0.003 * (i % 3), ww, hh, 0.012, (x, y) => { const t = 0.65 * noise(x * 13 + s, y * 13, s) + 0.35 * noise(x * 41, y * 41 + s, 2); if (t > q) { if (t > q + 0.07) return false; paint(0.4, 0.38, 0.34); return; } paint(...c); if (y < hh * 0.55 && (y / 0.02 | 0) % 2 && x > 0.03 && x < ww * (0.4 + 0.5 * hash(y / 0.04 | 0, s | 0))) shade(0.25); else if (y > hh * 0.62 && y < hh * 0.92 && x > ww * 0.12 && x < ww * 0.88) shade(0.4 + noise(x * 22, y * 22, s)); }); }
+        for (let i = 0; i < w / 2.6; i++) { const ww = some(0.7, 1.7), hh = ww * some(0.32, 0.5), p = spot(ww, hh, 0.5, 2), ls = word(one(TAGS) + one(TAGS) + (rnd() < 0.6 ? one(TAGS) : ''), ww, hh), c = one([[0.55, 0.52, 0.48], [0.02, 0.02, 0.02], [0.02, 0.02, 0.02], [0.5, 0.06, 0.05], [0.06, 0.3, 0.36], [0.45, 0.33, 0.04]]), s = rnd() * 60, t = some(0.012, 0.028); if (p) front(H, p[0], p[1] - 0.25, 0.024, ww, hh + 0.25, 0.011, (x, y) => { const v = y - 0.25, e = v < -0.02 ? 9 : offLine(ls, x + 0.05 * sin(v * 9 + s) - v * 0.18, v + 0.03 * sin(x * 7 + s)); if (e > t) { const j = floor(x / 0.02), l = 0.25 * hash(j, s | 0) ** 4; if (hash(j, 7, s | 0) > 0.16 || v > hh * 0.3 || v < hh * 0.12 - l) return false; } else if (e > t * 0.6 && rnd() < 0.5) return false; paint(...c); }); }
         // pipes and wires down the front
         for (const x of [0.12, w - 0.14]) if (rnd() < 0.62) { const c = one([metal, rust, pale]), r = some(0.03, 0.055); bar(H.at(x, 0.05, r + 0.03), H.at(x, top, r + 0.03), r, 0.022, () => { c(); if (abs(m.y / 1.4 - round(m.y / 1.4)) < 0.025) shade(0.4); }); }
         for (let i = 0; i < 3; i++) { const y = some(3, 5.5) + i * 0.1; cable(H.at(0, y, 0.04), H.at(w, y + some(-0.2, 0.2), 0.04), some(0.02, 0.2), some(0.007, 0.012)); }
@@ -297,7 +319,7 @@
         H = house(E1, 0, 6.4, 10.2, 0.1, ['ribbed', [0.1, 0.13, 0.12]], [[3.6, 0.12, 2.2, 2.4]], {lit: 0.4, every: 2.1}); shutter(H, 3.6, 0.12, 0, 2.2, 2.4, [0.26, 0.24, 0.2], false); poster(H, 2.8, 1, 0.01, 0.6, 0.85); meters(H, 1.2, 1.3);
       }
       { // after the second corner, left
-        let H = house(L2, 0, 5.2, 10.8, 0, ['brick', RUSTY], [[1.4, 0.05, 2.9, 2.45]], {lit: 0.55, every: 1.7}); room(H, 1.4, 0.05, 0, 2.9, 2.45, 2.2, plain(0.45, 0.3, 0.3), MATS.tile([0.3, 0.28, 0.28]), PINK, 6, 2); for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) box(H, 1.6 + i * 0.9, 0.05 + j * 0.95, -2.1, 0.75, 0.88, 0.65, 0.017, (x, y) => { paint(0.6, 0.6, 0.6); if (m.face === 0) { const r = hypot(x - 0.375, y - 0.4); if (r < 0.26) paint(0.02, 0.025, 0.04); else if (r < 0.31) paint(0.3, 0.3, 0.32); if (y > 0.76 && x > 0.5) light(GREEN, 1.6); } }); /* a launderette */ neonWord(H, 1.5, 2.62, 0.08, 2.7, 0.6, '24H', PINK, false, 32); blade(H, 0.7, 3.5, 0.75, 2.4, '日本', RED, 1.5, WHITE, 7);
+        let H = house(L2, 0, 5.2, 10.8, 0, ['brick', RUSTY], [[1.4, 0.05, 2.9, 2.45]], {lit: 0.55, every: 1.7}); room(H, 1.4, 0.05, 0, 2.9, 2.45, 2.2, MATS.tile([0.36, 0.38, 0.34]), MATS.tile([0.3, 0.28, 0.28]), [0.62, 1, 0.72], 6, 2); for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) box(H, 1.6 + i * 0.9, 0.05 + j * 0.95, -2.1, 0.75, 0.88, 0.65, 0.017, (x, y) => { paint(0.6, 0.6, 0.6); if (m.face === 0) { const r = hypot(x - 0.375, y - 0.4); if (r < 0.26) paint(0.02, 0.025, 0.04); else if (r < 0.31) paint(0.3, 0.3, 0.32); if (y > 0.76 && x > 0.5) light(GREEN, 1.6); } }); /* a launderette */ neonWord(H, 1.5, 2.62, 0.08, 2.7, 0.6, '24H', AMBER, false, 32); blade(H, 0.7, 3.5, 0.75, 2.4, '日本', RED, 1.5, WHITE, 7);
         H = house(L2, 5.2, 5, 12.6, 0.2, ['plaster', MINT], [[0.8, 0.14, 0.92, 2.05], [2.4, 0.95, 1.9, 1.35]], {lit: 0.5, balcony: true}); door(H, 0.8, 0.14, 0, [0.2, 0.05, 0.03], AMBER); front(H, 2.4, 0.95, -0.12, 1.9, 1.35, 0.016, glass(1.9, 1.35, 1.4, WARM, 11)); hole(H, 2.4, 0.95, 0, 1.9, 1.35, 0.12, metal); frameOf(H, 2.4, 0.95, -0.02, 1.9, 1.35, 0.06, 0.06, pale);
         H = house(L2, 10.2, 5.2, 9.2, 0, ['wood', TIMBER], [[1.0, 0.12, 3, 2.4]], {lit: 0.6}); shutter(H, 1, 0.12, 0, 3, 2.4, [0.16, 0.09, 0.05], true); front(H, 0.9, 2.95, 0.13, 3.2, 0.6, 0.015, lit(3.2, 0.6, '月光', false, AMBER, 1.1, WHITE, 5)); box(H, 0.9, 2.95, 0, 3.2, 0.6, 0.12, 0.02, metal, 'kf');
         H = house(L2, 15.4, LEN + TURN - W - 15.4, 11, 0.1, ['concrete', [0.18, 0.17, 0.16]], [[1.4, 0.14, 0.92, 2.05]], {lit: 0.5}); door(H, 1.4, 0.14, 0, [0.06, 0.1, 0.16], TEAL); poster(H, 2.6, 1, 0, 0.6, 0.85);
@@ -311,6 +333,15 @@
       for (const [F, a, d, y] of [[L1, 17.4, 0.12, 0.05], [SW, 9.2, 0.15, -0.06], [E1, 13.6, 0.35, 0.08], [L2, 10.5, 0.15, 0]]) { const c = one([[0.35, 0.05, 0.03], [0.05, 0.15, 0.35], [0.4, 0.28, 0.04], [0.05, 0.2, 0.1]]); crate(put2(F, a, d, y), 0, c); crate(put2(F, a + 0.02, d, y - 0.05), 0.31, c); if (rnd() < 0.6) crate(put2(F, a, d + 0.01, y + 0.06), 0.62, c); }
       for (const [F, a, d, y, w, h, e] of [[L1, 19, 0.1, 0.1, 0.5, 0.35, 0.4], [L1, 19.05, 0.12, 0, 0.42, 0.3, 0.35], [NW, 5.2, 0.35, -0.1, 0.6, 0.45, 0.4], [E1, 8.9, 0.1, 0.12, 0.55, 0.4, 0.4], [R1, 5.6, 0.12, 0.05, 0.5, 0.5, 0.38], [L2, 5.7, 0.35, 0.1, 0.5, 0.36, 0.4]]) carton(put2(F, a, d, y), w, h, e, a === 19.05 ? 0.36 : 0);
       bicycle(put2(L1, 9.3, 0.42, 0.04)); bicycle(put2(SW, 9.8, 0.4, -0.05)); bicycle(put2(E1, 6.6, 0.4, 0.05)); board(put2(R1, 0.35, 0.75, 0.5), [0.7, 0.65, 0.5], '丼'); board(put2(E1, 18.7, 0.9, -0.4), [0.7, 0.5, 0.2], '串'); board(put2(L1, 8.0, 0.55, 0.3), [0.7, 0.3, 0.45], '酒');
+      // rubbish, most of it blown against the walls: paper, flattened boxes, tins and bottles; and a few more sacks
+      for (const [F, l] of [[L1, 27], [R1, 23], [NW, 12], [SW, 12], [L2, 19], [E1, 23]]) {
+        for (let i = 0; i < l * 6; i++) { const a = some(0.2, l), d = 0.12 + 1.5 * rnd() ** 3, G = F.sub(a, 0, d, rnd() * TAU), t = rnd(), s = rnd() * 90;
+          if (t < 0.55) { const w = some(0.08, 0.26), h = w * some(0.7, 1.4), c = one([[0.4, 0.38, 0.33], [0.42, 0.4, 0.36], [0.36, 0.25, 0.14], [0.35, 0.08, 0.05], [0.08, 0.16, 0.2]]); flat(G.at(0, 0.012, 0), G.u, neg(G.n), w, h, 0.012, (x, y) => { if (min(x, w - x, y, h - y) < 0.03 * noise(x * 30 + s, y * 30, s)) return false; paint(...c); shade(0.6 + 0.7 * noise(x * 18 + s, y * 18, s)); m.y += 0.05 * noise(x * 11 + s, y * 11, s) ** 2; }); }
+          else if (t < 0.7) { const w = some(0.4, 0.8), h = some(0.3, 0.6); flat(G.at(0, 0.02, 0), G.u, neg(G.n), w, h, 0.016, (x, y) => { if (min(x, y) < 0.05 * noise(x * 14, y * 14, s)) return false; paint(0.27, 0.17, 0.09); shade(0.6 + 0.5 * noise(x * 5 + s, y * 5, s)); if (abs(x / w - 0.5) < 0.015) shade(0.4); m.y += 0.04 * noise(x * 4 + s, y * 4, s); }); }
+          else if (t < 0.88) { const c = one([[0.4, 0.4, 0.4], [0.45, 0.05, 0.04], [0.05, 0.22, 0.1], [0.4, 0.3, 0.05]]); bar(G.at(0, 0.034, 0), G.at(0.115, 0.034, 0), 0.032, 0.012, () => paint(...c)); }
+          else { const c = one([[0.03, 0.09, 0.04], [0.12, 0.05, 0.015], [0.2, 0.22, 0.2]]); bar(G.at(0, 0.036, 0), G.at(0.17, 0.036, 0), 0.034, 0.012, () => paint(...c)); bar(G.at(0.17, 0.036, 0), G.at(0.27, 0.036, 0), 0.015, 0.012, () => paint(...c)); } }
+      }
+      for (const [F, a, d] of [[R1, 14.9, 0.45], [R1, 14.55, 0.7], [R1, 14.4, 0.35], [E1, 5.9, 0.4], [E1, 5.5, 0.6], [L2, 5.0, 0.45], [L2, 3.6, 0.6], [L1, 13.9 + 1.2, 0.45], [L1, 15.4, 0.75]]) bag(F.at(a, 0, d), some(0.26, 0.42));
       // two bins and a pole with its transformer
       for (const [F, a, c] of [[R1, 15.9, [0.03, 0.08, 0.05]], [R1, 15.2, [0.04, 0.05, 0.08]], [L2, 3.9 + 0.7, [0.03, 0.08, 0.05]]]) { const G = put2(F, a, 0.12, some(-0.08, 0.08)); box(G, 0, 0.1, 0, 0.58, 0.9, 0.62, 0.016, () => { paint(...c); dirt(0.7); }, 'b'); box(G, -0.03, 1.0, -0.03, 0.64, 0.07, 0.7, 0.016, () => { paint(...c); shade(1.3); }, ''); }
       const pole = (F, a, d) => { const p = F.at(a, 0, d); bar(p, [p[0], 9.3, p[2]], 0.13, 0.02, () => { paint(0.22, 0.215, 0.2); shade(0.7 + 0.5 * noise(m.x * 5, m.y * 2, m.z * 5)); if (m.y < 1.9 && m.y > 1.1) { paint(0.4, 0.3, 0.03); if (((m.y + m.x + m.z) / 0.16 | 0) % 2) paint(0.02, 0.02, 0.02); } }, 0.72); for (const y of [7.6, 8.5]) { const q = F.at(a - 0.8, y, d), r = F.at(a + 0.8, y, d); bar(q, r, 0.045, 0.025, rust); for (const x of [-0.7, -0.35, 0.35, 0.7]) { const i = F.at(a + x, y + 0.05, d); bar(i, [i[0], i[1] + 0.16, i[2]], 0.035, 0.018, pale); } } const t = F.at(a + 0.05, 6.1, d + 0.34); bar(t, [t[0], t[1] + 0.9, t[2]], 0.24, 0.022, metal); return p; };
@@ -322,9 +353,9 @@
       for (const [z, x, y] of [[-30.5, JOG, 4.2], [-33.5, JOG, 4.4], [-36.5, JOG, 4.3], [-39.5, JOG, 4.5], [-42.5, JOG, 4.3], [-9.6, 0, 4.9], [-21, 0, 4.7]]) { cable([x - W, y + 0.25, z], [x + W, y + 0.25, z], 0.3, 0.009); for (let i = 0; i < 4; i++) { const t = (i + 0.5) / 4; lantern([x - W + 2 * W * t, y + 0.25 - 0.3 * 4 * t * (1 - t) - 0.1, z], 0.15, 0.36, i % 2 ? AMBER : RED, 3.6, i % 2 ? '月' : '大'); } }
 
       // ---------------------------------------------------------------- far off: the night sky over a city, and its towers
-      const near = n, SKY = [[0.05, 0.03, 0.045], [0.012, 0.024, 0.045]];
+      const near = n, DUSK = [[0.05, 0.03, 0.045], [0.012, 0.024, 0.045]];
       const far = (dir, r, s, c) => { if (n === cap) grow(); const i = n * 3; for (let k = 0; k < 3; k++) { P[i + k] = dir[k] * r + (k === 1 ? 1.6 : 0); N[i + k] = -dir[k] * 127; A[i + k] = 255 * sqrt(clamp(c[k], 0, 1)); } S[n] = s; K[n] = 8; n++; };
-      for (let i = 0, k = 26000; i < k; i++) { const y = 1 - 1.12 * (i + 0.5) / k, q = sqrt(max(0, 1 - y * y)), w = i * 2.39996, d = [cos(w) * q, y, sin(w) * q], t = step(-0.05, 0.75, y), v = 0.75 + 0.5 * rough(d[0] + 5, d[1] * 2, d[2] + 5, 2.6); far(d, 900, 14, SKY[0].map((c, j) => mix(c, SKY[1][j], sqrt(t)) * v)); }
+      for (let i = 0, k = 26000; i < k; i++) { const y = 1 - 1.12 * (i + 0.5) / k, q = sqrt(max(0, 1 - y * y)), w = i * 2.39996, d = [cos(w) * q, y, sin(w) * q], t = step(-0.05, 0.75, y), v = 0.75 + 0.5 * rough(d[0] + 5, d[1] * 2, d[2] + 5, 2.6); far(d, 900, 14, DUSK[0].map((c, j) => mix(c, DUSK[1][j], sqrt(t)) * v)); }
       for (let b = 0; b < 26; b++) { const w = b / 26 * TAU + some(-0.08, 0.08), dist = some(520, 640), ww = some(50, 95), hh = some(150, 420), c = [cos(w), sin(w)], t = [-c[1], c[0]], hue = one([WARM, COOL, TEAL, WHITE]), dens = some(0.25, 0.6), cols = floor(ww / 7), rows = floor(hh / 7);
         for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) for (let e = 0; e < 2; e++) { const x = (i + 0.5 + (e - 0.5) * 0.5 - cols / 2) * 7, y = (j + 0.5) * 7, p = [c[0] * dist + t[0] * x, y, c[1] * dist + t[1] * x], l = hypot(...p), on = hash(i, j, b) < dens && j % 9, k = on && e ? some(0.08, 0.3) : 0.02; far(p.map(v => v / l), l, on && e ? 1.7 : 4, on && e ? hue.map(v => v * k) : [0.014, 0.02, 0.03]); } }
       return {n, near, P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines), noise};
@@ -371,16 +402,16 @@
       return {cast, cellAt};
     }
     // straight from the lamps to the patches lo..hi: the strongest are looked at one by one, the rest are taken to be as visible as those were
-    function direct(G, lo, hi, looks) {
-      const {cells, lamps, groups} = G, {cast} = rays(G), out = new Float32Array((hi - lo) * 3), top = new Int32Array(looks), blocks = new Map(); rnd = dice(lo + 1);
+    function direct(G, lo, hi, looks, air) {
+      const {lamps, groups} = G, cells = air || G.cells, off = air ? 0 : 0.13, {cast} = rays(G), out = new Float32Array((hi - lo) * 3), top = new Int32Array(looks), blocks = new Map(); rnd = dice(lo + 1);
       // for a block of 80 cm: what to look at from there, near groups piece by piece
       const from = (x, y, z) => { const a = floor(x / 0.8), b = floor(y / 0.8), c = floor(z / 0.8), key = a + ',' + b + ',' + c; let l = blocks.get(key); if (l) return l; const v = []; for (let i = 0; i < groups.length; i += 12) { const d = hypot(groups[i] - (a + 0.5) * 0.8, groups[i + 1] - (b + 0.5) * 0.8, groups[i + 2] - (c + 0.5) * 0.8); if (d > 11 || d > 4 && (groups[i + 7] + groups[i + 8] + groups[i + 9]) / (d * d) < 4e-4) continue; if (d > 2.4) for (let j = 0; j < 10; j++) v.push(groups[i + j]); else for (let j = groups[i + 10] * 10, e = j + groups[i + 11] * 10; j < e; j++) v.push(lamps[j]); }
         l = {k: v.length / 10, v: Float32Array.from(v), w: new Float32Array(v.length / 10)}; blocks.set(key, l); return l; };
       for (let c = lo; c < hi; c++) {
-        const e = c * 9, nx = cells[e + 3], ny = cells[e + 4], nz = cells[e + 5], x = cells[e] + nx * 0.13, y = cells[e + 1] + ny * 0.13, z = cells[e + 2] + nz * 0.13, {k, v: q, w} = from(x, y, z); let all = 0, m = 0;
+        const e = c * 9, nx = cells[e + 3], ny = cells[e + 4], nz = cells[e + 5], x = cells[e] + nx * off, y = cells[e + 1] + ny * off, z = cells[e + 2] + nz * off, {k, v: q, w} = from(x, y, z); let all = 0, m = 0;
         for (let i = 0; i < k; i++) {
-          const l = i * 10, a = q[l] - x, b = q[l + 1] - y, d = q[l + 2] - z, cs = a * nx + b * ny + d * nz; w[i] = 0; if (cs <= 0) continue; const r2 = a * a + b * b + d * d, one = q[l + 6], o = 0.25 * (1 - one) + one * max(0, -(a * q[l + 3] + b * q[l + 4] + d * q[l + 5]) / sqrt(r2)); if (o <= 0) continue;
-          const v = cs * o / (sqrt(r2) * max(r2, 0.02)) * (q[l + 7] + q[l + 8] + q[l + 9]); w[i] = v; all += v;
+          const l = i * 10, a = q[l] - x, b = q[l + 1] - y, d = q[l + 2] - z, r2 = a * a + b * b + d * d, cs = air ? 0.35 * sqrt(r2) : a * nx + b * ny + d * nz; w[i] = 0; if (cs <= 0) continue; const one = q[l + 6], o = 0.25 * (1 - one) + one * max(0, -(a * q[l + 3] + b * q[l + 4] + d * q[l + 5]) / sqrt(r2)); if (o <= 0) continue;
+          const v = cs * o / (sqrt(r2) * max(r2, air ? 0.09 : 0.02)) * (q[l + 7] + q[l + 8] + q[l + 9]); w[i] = v; all += v;
           if (m === looks && w[top[m - 1]] >= v) continue; let j = m < looks ? m++ : m - 1; while (j > 0 && w[top[j - 1]] < v) { top[j] = top[j - 1]; j--; } top[j] = i;                                                       // keep the strongest few, in order
         }
         let seen = 0, asked = 0, R = 0, g = 0, B = 0; const take = (i, v) => { const l = i * 10 + 7, f = v / (q[l] + q[l + 1] + q[l + 2]); R += f * q[l]; g += f * q[l + 1]; B += f * q[l + 2]; };
@@ -392,7 +423,7 @@
     }
     // what comes back off everything else round the patches lo..hi, lit as `lit` says; and from the sky
     function bounce(G, lit, lo, hi, looks) {
-      const {cells} = G, {cast} = rays(G), out = new Float32Array((hi - lo) * 3), SK = [0.022, 0.036, 0.062]; rnd = dice(lo + 77);
+      const {cells} = G, {cast} = rays(G), out = new Float32Array((hi - lo) * 3), SK = SKY; rnd = dice(lo + 77);
       for (let c = lo; c < hi; c++) {
         const e = c * 9, nx = cells[e + 3], ny = cells[e + 4], nz = cells[e + 5], x = cells[e] + nx * 0.13, y = cells[e + 1] + ny * 0.13, z = cells[e + 2] + nz * 0.13; let R = 0, g = 0, B = 0; const s = rnd(), s2 = rnd();
         for (let i = 0; i < looks; i++) { const u = 1 - 2 * (i + s) / looks, q = sqrt(max(0, 1 - u * u)), w = i * 2.39996 + s2 * TAU; let a = nx + cos(w) * q * 0.999, b = ny + u * 0.999, d = nz + sin(w) * q * 0.999; const l = hypot(a, b, d) || 1; a /= l; b /= l; d /= l;                      // (a cosine's share of rays)
@@ -408,11 +439,32 @@
       for (let t = 0; t < times; t++) { const out = new Float32Array(k * 3); for (let c = 0; c < k; c++) { const key = own[c], [, a, b] = STEPS[key % 6]; let R = 0, g = 0, B = 0, w = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const q = i || j ? cellAt(key + 6 * (i * a + j * b)) : c; if (q < 0) continue; const f = (2 - abs(i)) * (2 - abs(j)) * max(0, cells[c * 9 + 3] * cells[q * 9 + 3] + cells[c * 9 + 4] * cells[q * 9 + 4] + cells[c * 9 + 5] * cells[q * 9 + 5]); R += L[q * 3] * f; g += L[q * 3 + 1] * f; B += L[q * 3 + 2] * f; w += f; } out[c * 3] = R / w; out[c * 3 + 1] = g / w; out[c * 3 + 2] = B / w; } L = out; }
       return L;
     }
+    /* The air over the street, in cells of about 40 cm: how much light arrives there, from any side, past whatever is in the way; that is what haze shows. The
+       fourth number is how thick the air is: denser near the ground, steam over the kitchens and the drains, and 0 inside the houses. One repeat, with a cell more at both ends */
+    const AIR = {nx: 44, ny: 34, nz: 122, x: -W - 0.8, y: 0, z: -LEN - 0.4, sx: JOG / 32, sy: 0.4, sz: 0.4}, open = (x, z, r) => { if (z > 0) { z -= LEN; x += JOG; } else if (z < -LEN) { z += LEN; x -= JOG; } return abs(x) < W + r && z > TURN - W - r || z < TURN + W + r && z > TURN - W - r && x > -W - r && x < JOG + W + r || abs(x - JOG) < W + r && z < TURN + W + r; };
+    function airSpots(each) {
+      const at = [], spots = []; rnd = dice(41); const {nx, ny, nz} = AIR;
+      for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = AIR.x + (i + 0.5) * AIR.sx, y = AIR.y + (j + 0.5) * AIR.sy, z = AIR.z + (k + 0.5) * AIR.sz; if (!open(x, z, 0.12)) continue; at.push(i + nx * (j + ny * k));
+        for (let e = 0; e < each; e++) { let u = x, w = z; for (let t = 0; t < 6; t++) { u = x + (rnd() - 0.5) * AIR.sx; w = z + (rnd() - 0.5) * AIR.sz; if (open(u, w, -0.16)) break; } spots.push(u, max(0.1, y + (rnd() - 0.5) * AIR.sy), w, 0, 0, 0, 0, 0, 0); } }
+      return {at: Int32Array.from(at), spots: Float32Array.from(spots), each};
+    }
+    function airOf({at, each}, L) {
+      const {nx, ny, nz} = AIR, k = nx * ny * nz; let a = new Float32Array(k * 4), w = new Uint8Array(k), all = [0, 0, 0];
+      for (let i = 0; i < at.length; i++) { const o = at[i] * 4; w[at[i]] = 1; for (let c = 0; c < 3; c++) { let v = 0; for (let e = 0; e < each; e++) v += L[(i * each + e) * 3 + c]; a[o + c] = v / each; all[c] += v / each / at.length; } }
+      // softened, and carried a little way into the walls, so that nothing darkens in front of them
+      for (let t = 0; t < 3; t++) { const b = new Float32Array(k * 4), v = new Uint8Array(k); for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = x + nx * (y + ny * z); if (t && w[i]) { b.set(a.subarray(i * 4, i * 4 + 3), i * 4); v[i] = 1; continue; } let f = 0, R = 0, g = 0, B = 0;
+          for (let c = -1; c <= 1; c++) for (let d = -1; d <= 1; d++) for (let e = -1; e <= 1; e++) { const X = x + e, Y = y + d, Z = z + c; if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue; const j = X + nx * (Y + ny * Z); if (!w[j]) continue; const q = (e ? 1 : 2.4) * (d ? 1 : 2.4) * (c ? 1 : 2.4); f += q; R += a[j * 4] * q; g += a[j * 4 + 1] * q; B += a[j * 4 + 2] * q; }
+          if (f) { v[i] = 1; b[i * 4] = R / f; b[i * 4 + 1] = g / f; b[i * 4 + 2] = B / f; } } a = b; w = v; }
+      const steam = [[W, -20.5 + 0, 1.5, 0.5, 2], [0.5, -6.2, 0, 0.5, 3], [6.2, -26.3, 0, 0.55, 3], [JOG + W - 0.3, -LEN + 21.5, 1.4, 0.8, 3.5], [W - 0.3, -20.8, 1.2, 0.8, 3], [JOG - 0.4, -36, 0, 0.5, 2.4]];
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = (x + nx * (y + ny * z)); if (!w[i]) continue; const X = AIR.x + (x + 0.5) * AIR.sx, Y = AIR.y + (y + 0.5) * AIR.sy, Z = AIR.z + (z + 0.5) * AIR.sz; if (!open(X, Z, 0.42)) continue; let d = 0.75 + 0.7 * exp(-Y / 0.8);
+        for (const s of steam) { const up = Y - s[2]; if (up < -0.3) continue; const r = s[3] * (1 + 0.45 * max(0, up)); d += s[4] * exp(-((X - s[0]) ** 2 + (Z - s[1]) ** 2) / (r * r)) * exp(-max(0, up) / 2.2); } a[i * 4 + 3] = d; for (let c = 0; c < 3; c++) a[i * 4 + c] += 0.03 * all[c] + 0.3 * SKY[c]; }
+      return {...AIR, data: a, along: [JOG, 0, -LEN]};
+    }
     // the finished splats, as SplatTide.makeStore lays them out: their light is read between the patches, so no edges of those show
     function finish(B, G, L, TW) {
       const {n, near, P, N, A, S, K, shine, shines} = B, {keys, of, cells} = G, {cellAt} = rays(G), h = Math.ceil(n / TW), t0 = new Float32Array(TW * h * 4), t1 = new Uint8Array(TW * h * 4), t2 = new Uint8Array(TW * h * 4), ground = new Uint8Array(n), glow = new Float32Array(3), at = new Int32Array(n).fill(-1);
       for (let j = 0; j < shine.length; j++) at[shine[j]] = j;
-      const EXPO = 1.7, film = v => { v = max(0, v); return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), 0, 1); }, code = v => clamp(round((Math.log(max(v, 1e-5)) + 10) * 16), 0, 255), SQ = Math.SQRT1_2;
+      const EXPO = 1.7 * 1.15, film = v => { v = max(0, v); return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), 0, 1); }, code = v => clamp(round((Math.log(max(v, 1e-5)) + 10) * 16), 0, 255), SQ = Math.SQRT1_2;
       // in an even shuffle, so that fewer of them are still the whole street
       const to = new Uint32Array(n); for (let i = 0; i < n; i++) to[i] = i; const r = dice(3); for (let i = n - 1; i > 0; i--) { const j = floor(r() * (i + 1)), v = to[i]; to[i] = to[j]; to[j] = v; }
       for (let i = 0; i < n; i++) {
@@ -424,7 +476,7 @@
           for (let j = 0; j < 4; j++) { const e = j ? cellAt(key + (j & 1 ? s1 : 0) + (j & 2 ? s2 : 0)) : c; if (e < 0) continue; const f = (j & 1 ? w1 : 1 - w1) * (j & 2 ? w2 : 1 - w2); lr += L[e * 3] * f; lg += L[e * 3 + 1] * f; lb += L[e * 3 + 2] * f; w += f; } lr /= w; lg /= w; lb /= w;
         }
         let R = (A[o] / 255) ** 2, g = (A[o + 1] / 255) ** 2, b = (A[o + 2] / 255) ** 2;
-        if (i < near) { R *= lr * EXPO; g *= lg * EXPO; b *= lb * EXPO; const e = at[i]; if (e >= 0) { const er = shines[e * 3], eg = shines[e * 3 + 1], eb = shines[e * 3 + 2], top = max(er, eg, eb), k = 0.85 * (1 - exp(-top * 0.75)) / top, hot = 0.34 * step(6, 40, top); R += er * k + hot; g += eg * k + hot * 0.9; b += eb * k + hot * 0.9; } }      // (a sign keeps its colour; a bare tube burns out toward white)
+        if (i < near) { R *= lr * EXPO; g *= lg * EXPO; b *= lb * EXPO; const e = at[i]; if (e >= 0) { const er = shines[e * 3], eg = shines[e * 3 + 1], eb = shines[e * 3 + 2], top = max(er, eg, eb), k = 0.85 * (1 - exp(-top * 0.75)) / top, hot = 0.2 * step(6, 40, top); R += er * k + hot; g += eg * k + hot * 0.9; b += eb * k + hot * 0.9; } }      // (a sign keeps its colour; a bare tube burns out toward white)
         t2[q] = 255 * film(R) ** (1 / 2.2); t2[q + 1] = 255 * film(g) ** (1 / 2.2); t2[q + 2] = 255 * film(b) ** (1 / 2.2); t2[q + 3] = 247;
         t0[q] = P[o]; t0[q + 1] = P[o + 1]; t0[q + 2] = P[o + 2]; const wide = K[i] & 4 ? s * 0.55 : s * 0.62, thin = K[i] & 4 ? wide * 0.8 : i < near ? min(0.004, wide * 0.2) : wide * 0.05; t0[q + 3] = code(wide) + code(wide) * 256; t1[q] = code(thin);
         // turned so that its third, thin side points along the surface's direction
@@ -433,15 +485,18 @@
       }
       return {n, h, t0, t1, t2, floor: ground};
     }
-    return {build, prepare, direct, bounce, smooth, finish, W, LEN, JOG, TURN};
+    return {build, prepare, direct, bounce, smooth, airSpots, airOf, finish, W, LEN, JOG, TURN};
   }
 
   /* the work is shared between as many workers as there are processors to spare: one builds and finishes, all of them follow the light */
-  const workerCode = `const T = (${alleyWorker})(); let B, G, L;
+  const workerCode = `const T = (${alleyWorker})(); let B, G, L, A;
     onmessage = e => { const m = e.data, back = (r, t) => postMessage({id: m.id, r}, t || []); try {
       if (m.do === 'build') { B = T.build(m.fine); G = T.prepare(B); const {k, bits, keys, slot, cells, lamps, groups} = G; back({k, bits, keys, slot, cells, lamps, groups, n: B.n}); }
       if (m.do === 'take') { G = m.G; back(); }
       if (m.do === 'direct') { const o = T.direct(G, m.lo, m.hi, m.looks); back(o, [o.buffer]); }
+      if (m.do === 'spots') { A = m.A || T.airSpots(m.each); back(A); }
+      if (m.do === 'air') { const o = T.direct(G, m.lo, m.hi, m.looks, A.spots); back(o, [o.buffer]); }
+      if (m.do === 'haze') { const o = T.airOf(A, m.L); back(o, [o.data.buffer]); }
       if (m.do === 'light') { L = m.L; back(); }
       if (m.do === 'bounce') { const o = T.bounce(G, L, m.lo, m.hi, m.looks); back(o, [o.buffer]); }
       if (m.do === 'finish') { const s = T.finish(B, G, T.smooth(G, m.L, 2), m.TW); back(s, [s.t0.buffer, s.t1.buffer, s.t2.buffer, s.floor.buffer]); }
@@ -452,15 +507,16 @@
     const team = Array.from({length: many}, () => { const w = new Worker(url); w.onmessage = e => { const [yes, no] = waits.get(e.data.id); waits.delete(e.data.id); e.data.bad ? no(new Error('The alley couldn\'t be built: ' + e.data.bad)) : yes(e.data.r); }; w.onerror = e => { for (const [, no] of waits.values()) no(new Error('The alley couldn\'t be built: ' + (e.message || 'no memory'))); }; return w; });
     const ask = (w, m) => new Promise((yes, no) => { const id = next++; waits.set(id, [yes, no]); team[w].postMessage({...m, id}); });
     try {
-      progress('Building the alley…', 0); const G = await ask(0, {do: 'build', fine: small ? 0.6 : 0.84}), k = G.k, T = {W: 2.1, LEN: 48, JOG: 13.04, TURN: -26};
+      progress('Building the alley…', 0); const G = await ask(0, {do: 'build', fine: small ? 0.6 : 0.84}), T = {W: 2.1, LEN: 48, JOG: 13.04, TURN: -26};
       await Promise.all(team.map((w, i) => i ? ask(i, {do: 'take', G}) : null));
       // handed out in small shares, so that a slow worker holds nobody up
-      const share = async (job, from, to) => { const out = new Float32Array(k * 3), each = Math.ceil(k / (many * 6)); let at = 0, done = 0; await Promise.all(team.map(async (w, i) => { while (at < k) { const lo = at, hi = at = Math.min(k, lo + each); out.set(await ask(i, {...job, lo, hi}), lo * 3); done += hi - lo; progress('Following the light…', from + (to - from) * done / k); } })); return out; };
-      const lit = await share({do: 'direct', looks: small ? 8 : 14}, 0.1, 0.4); let L = lit;
-      for (let t = 0; t < 2; t++) { await Promise.all(team.map((w, i) => ask(i, {do: 'light', L}))); const b = await share({do: 'bounce', looks: (small ? 16 : 32) >> t}, 0.4 + t * 0.25, 0.65 + t * 0.25); L = lit.map((v, i) => v + b[i]); }
+      const share = async (job, from, to, k = G.k) => { const out = new Float32Array(k * 3), each = Math.ceil(k / (many * 6)); let at = 0, done = 0; await Promise.all(team.map(async (w, i) => { while (at < k) { const lo = at, hi = at = Math.min(k, lo + each); out.set(await ask(i, {...job, lo, hi}), lo * 3); done += hi - lo; progress('Following the light…', from + (to - from) * done / k); } })); return out; };
+      const lit = await share({do: 'direct', looks: small ? 8 : 14}, 0.1, 0.35); let L = lit;
+      for (let t = 0; t < 2; t++) { await Promise.all(team.map((w, i) => ask(i, {do: 'light', L}))); const b = await share({do: 'bounce', looks: (small ? 16 : 32) >> t}, 0.35 + t * 0.22, 0.57 + t * 0.22); L = lit.map((v, i) => v + b[i]); }
+      const A = await ask(0, {do: 'spots', each: small ? 1 : 3}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const inAir = await share({do: 'air', looks: small ? 6 : 10}, 0.8, 0.92, A.spots.length / 9), air = await ask(0, {do: 'haze', L: inAir});
       progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', L, TW: SplatTide.makeStore(1).t0.length / 4});
       const a = [], step = 0.5; for (let z = 0; z > T.TURN; z -= step) a.push([0, z]); for (let x = 0; x < T.JOG; x += step) a.push([x, T.TURN]); for (let z = T.TURN; z >= -T.LEN; z -= step) a.push([T.JOG, z]);
-      return Object.assign(st, {cam: [0, 1.6, -1.2], yaw: 0, floorY: 0, always: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: T.JOG, y: 0, z: -T.LEN, yaw: 0}, path: a}});
+      return Object.assign(st, {air, cam: [0, 1.6, -1.2], yaw: 0, floorY: 0, always: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: T.JOG, y: 0, z: -T.LEN, yaw: 0}, path: a}});
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeAlley, alleyWorker});

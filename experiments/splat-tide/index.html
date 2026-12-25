@@ -62,7 +62,7 @@ function rejoin() {
   const P = SplatTide.numbers(V); if (V.cam !== 'path') SplatTide.stand(scene, P, S, view.pose); vel = 0;
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
-const TABS = SplatTide.tabs({mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
+const TABS = SplatTide.tabs({air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
   {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['mine', 'Your file']], value: 'jungle', tip: 'Neon alley: a street made entirely in code. Your browser builds and lights it when you open it, which takes a few seconds, and it goes on for ever. The preset Wet street suits it.'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
@@ -145,8 +145,8 @@ panel.on('change', k => { if (k === 'endless' || k === 'gates') rejoin(); if (k 
 /* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };
-// a link can ask for the alley (?scene=alley): it opens on the wet street look, unless you are already there
-if (began && /[?&]scene=alley/.test(location.search) && V.source !== 'alley') { began = false; panel.applyPreset('Wet street'); panel.set('source', 'alley'); sourceWas = 'alley'; began = true; }
+// a link can ask for the alley (?scene=alley): it opens on its own look, unless you are already there
+if (began && /[?&]scene=alley/.test(location.search) && V.source !== 'alley') { began = false; panel.applyPreset('Neon alley'); panel.set('source', 'alley'); sourceWas = 'alley'; began = true; }
 if (gl && began) pick();
 // where the camera has got to, and the clocks: carried into takes and videos, so that they start with the picture you had
 const place = d => { Object.assign(S.user, d.user); Object.assign(S, d.clocks); if (!d.taken) S.camT = 0; };
