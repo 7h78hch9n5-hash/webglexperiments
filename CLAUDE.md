@@ -289,6 +289,14 @@ The README explains the project for humans; this file is the working context.
     saved earlier have none); built-in presets may carry `lfos` too. A file loaded with Import sets `keep` keys as well (counts, Sound,
     Tracker, effects, canvas: importJson(data, true) → applyValues(…, all)) and replaces all LFOs, also when the file has none.
     `panel.importJson(data)` without the flag (render jobs) is unchanged. Checked on Plasma Drift, Word Field, Time Blocks, Emitters.
+  - Two-way controls (2026-12-21, owner: "split the bar in half so it's clear it's bi directional"; [quiet] 2026-12-21 in bundle.js/.css,
+    NOT yet in the design system): a knob whose neutral point lies strictly inside its range (auto: 0 when min < 0 < max; or the row's
+    `neutral: <value>`; not endless 360° angles) gets class ctl-bi. Bar: the rail is split by a gap and a thin upright line at the neutral
+    point, the fill runs from there (also the live fill while an LFO or trigger moves it). Hero circle: grows with the distance from neutral
+    (--pa, live --la, biMark) and fills only the half on its side (ctl-bneg / ctl-lneg) over an upright line; hero line lies flat at neutral
+    (--zv). `neutral: false` on a row opts out (for a range like -50..150 % where 0 is not a middle, e.g. the studio's Across / Down).
+    Audit: about 25 pages' worth of such controls (every min < 0 < max row, shared and own) pick it up; Gradient's Exposure / Saturation
+    already pass neutral: 1. Checked on Plasma Drift (bars, circles, an LFO on each) in the sandbox; not Safari.
   - Segmented pickers (seg: true, and choices in pop-ups) always sit under their label across the whole width, options sharing it
     evenly, all at 11.5 px (2026-12-08c).
   - Kit additions 2026-12-08 (bundle.js/.css, marked [quiet]/[project] (synced, version 46):
@@ -552,6 +560,276 @@ The README explains the project for humans; this file is the working context.
   moved; tab 'cfx-gl-type' "Type": its own group (gx_tyon, gx_tybg none/page, gx_tyblend over/invert, gx_tyop, gx_tyevery hits per new look)
   then Word Field's tabs as one group each, keys gx_ty_<Word Field key> (TY.def = defaults; every '0'). TY.eng draws into TY.cv (clear
   background), composited by FS_GGO (now with uO opacity). Hits TY.n like Grid lines; no chain: drawn first, new look each 4 beats.
+- `studio/` is the **studio** (branch `studio`, from 2026-12-20): the new core, meant to grow into a motion-graphics-for-audio tool
+  and replace the gallery/project player over time. Plan (owner's answers 2026-12-20): both music videos and live use; layers are
+  elements of a composition (type, shapes, lights, an experiment as background); MIDI from Ableton (notes: pitch, velocity, length;
+  CC; its clock) live over the IAC bus (Chrome) and from .mid files for renders; experiments moved in one by one, Threshold first.
+  Phases: 1 engine + layers (done 2026-12-20), 2 modulation + MIDI + sound (built 2026-12-21), 3 timeline (with the layers list in it) + render (built 2026-12-21), 4 more effects/experiments (built 2026-12-21), 5 live mode.
+  One page, one WebGL2 context, one clock (core/clock.js), no iframes. core/engine.js: each layer draws into its own target
+  (premultiplied, half-float), runs its effects (ping-pong), is composited with _x _y (% of the frame), _scale, _rot, _op, _blend
+  (separable blend modes in FS_COMP), then master effects, then shown fitted between the panels. Colours are screen colour (not linear).
+  Sizes are px at 1080 high (f.unit = short side / 1080). Layer kinds (layers/*.js): { kind, name, ownsTransform?, blend?, load?(),
+  create(host) → { tabs (kit tabs), presets?, keep?, actions?, render(target, f), change?(k, v), resize?, preset?, dispose? } };
+  ownsTransform layers draw already moved (f.inv: target px → local px at 1080; f.xf) so type and shapes stay crisp. Effects
+  (effects/*.js): { kind, name, rows, create(host) → { render(src, dst, f, values), dispose } }. Composition JSON (core/comp.js) saved
+  in localStorage 'studio-comps' / 'studio-comp:<id>', export as 'confluence-studio'. UI: the bare kit (kit/src/bundle.js, not
+  confluence.js: none of render/glitch/tracker/audio.js), a left panel (side 'left', keys: false) with the layers list and File, and an
+  inspector rebuilt (panel.destroy()) for each selection: Layer tab (name, place, blend, effects list), the kind's tabs, one tab per
+  effect (keys '<fx id>.<key>'). Drag on the picture moves the selected layer. `window.__studio` for tests.
+  layers/threshold.js was generated once from experiments/threshold/index.html (scratch script; changes marked [studio]): three.js
+  r128 gets the studio's context (WebGLRenderer({canvas, context})), resetState() before and after, renders its last pass into rtOut,
+  copied into the layer's target; its panel spec became the inspector's tabs and presets; its reactions are `actions`. Edit Threshold's
+  studio version there from now on. Glow and Displace are ports of gwPass/sdPass that keep alpha.
+  Kit additions for it ([studio] in bundle.js, not yet in the design system): api.destroy() (window/document listeners on one
+  AbortController, KA(); timers KI; page elements KE), opt.keys: false (no keyboard handling), opt.foot: false (no Settings / Keyboard
+  block unless there is a Presets tab).
+  Tested headless on the Mac's GPU (--use-angle=metal works for WebGL2 + three.js); not Safari.
+  Phase 2 (2026-12-21, branch claude/project-thread-i3l5bx, from `studio`): modulation, reactions, MIDI, .mid files, sound.
+  Live values: the engine draws from engine.liveOf(layer or fx) (one object per id for its whole life; host.values IS that object,
+  host.saved = layer.values), refilled each frame by core/mod.js apply(): saved values, then reactions' sets, then routes. Nothing
+  modulated is ever saved. engine.poke(id, k, v) writes a change straight into the live object. A layer with a showing reaction is
+  drawn only while its envelope is open (_op × envelope; __hide skips it).
+  comp.routes [{ id 'rN', on, to (layer/fx id), k, src lfo|sound|cc|react, shape/sync/rate/hz/phase, band, ch/cc, react, amt (share
+  of the control's range), centre up|mid, smooth }]; comp.reacts [{ id 'eN', on, layer, when note|hit|beat|bar|cc, from any|live|file,
+  ch, lo, hi, band, every, cc, chance, show hold|flash|toggle|none, len (beats), att, rel, vamt, sets [{to, k, by pitch|vel|rand|fixed,
+  lo, hi}] x3, glide, back, act (one of the layer's actions) }]; comp.io { midiIn, follow own|midi, latency, mid (parsed .mid: notes
+  [start, length, ch, note, vel] in beats, len, tempo, name), midOn, midLoop, snd off|file|input, sndName, vol, device, sens }.
+  Bus events: note {on, ch, note, vel, src live|file}, cc {ch, cc, value}, hit {band kick|snare|hat|loud, strength}, beat {n}, bar {n}.
+  core/midi.js: Web MIDI (Chrome/Edge), clock 0xF8 → tempo by a line fitted to the last 48 pulses; Start/Stop/Continue/Song position;
+  clock.sync = midi.sync when Tempo from = Ableton (clock.tick then takes beats and tempo from it, never stepping back).
+  Pulses alone count as playing (6 in a row, unless a Stop came since: the studio opened while Live was already playing); 0.5 s
+  without a pulse = stopped; the first pulses switch Tempo from to Ableton (midi.onclock). The Claude app's browser blocks Web MIDI
+  (permission 'denied'): use Chrome. midi.receive(msg)
+  feeds a message by hand (tests). Learn: midi.learn = fn(ev) once. Notes named as Ableton does (60 = C3).
+  core/midifile.js parseMidi (SMF 0/1, PPQ only) + createFilePlayer (notes in beats, so they follow the tempo; loops; a jump restarts).
+  core/dsp.js: the listener (bass two 120 Hz low-passes, middle a 1 kHz band-pass, highs two 7 kHz high-passes, plus the whole) in
+  10 ms slices: level (top 30 dB under the band's loudest lately) and rise (dB over its ~0.25 s average). A sound file is heard whole
+  on load (listenAll), so hits are the same every play (and for phase 3's render); live input runs the same code in an AudioWorklet
+  (core/sound-worklet.js). core/sound.js finds hits from the slices as the clock passes them (rise crossing 3..12 dB by Hits
+  sensitivity, level > 0.2, a shortest gap per band), plays the file with the clock (clock.follow = its position), keeps it in
+  IndexedDB 'studio-media' under 'snd:' + comp id.
+  UI (studio/signals.js): left panel › Signals (Clock: position, play, back to start, Tempo from, Latency; MIDI; MIDI file; Sound with
+  a level meter; Hits sensitivity), inspector › Modulation and Reactions tabs (a layer and its effects; the Composition's for master
+  effects), a control picker = a kit 'custom' row holding a <select> by group. Controls something moves get a dot (.st-mod).
+  Tested in the sandbox (Chrome, software GL): a note shows the light at the pitch's place and the velocity's brightness and hides it
+  on note off; an LFO moves Level; a made-up .mid plays its 8 notes in time and loops; a made-up beat file gives its kicks and hats
+  at the right times; 200 fake clock pulses at 125 bpm read as 125.0 and Stop pauses. NOT tried with real Ableton, IAC or music.
+  Inline, 2026-12-21 (owner: modulation must be reachable in the flow, from each control): right-click or long-press any number
+  control in the inspector (signals.js attachMenu; its own .ctl-cmenu, position fixed under the row) → LFO / Sound / Pointer / MIDI
+  knob (moves it: a route), A note (sets it: a reaction with show 'none', pitch for _x/_y/_rot, else velocity) / A sound hit (kicks it:
+  a reaction that falls back, back: true), the ones already on it (open them), Remove all. ctx.open = 'owner id|key': inlineTabs()
+  puts that control's route and reaction-set editors right under its row (routeRows(…, inline) / setterRows; head .st-inl-head, foot
+  with Done), and the Modulation / Reactions tabs show those as "Open under its control" (no key twice in one panel). Rebuilds keep the
+  tab (lastTab read before createPanel, which reports its first tab), the open groups and the scroll (grabView / putView).
+  Knob LFOs (2026-12-21, owner: the gallery's LFO editor was better): the inspector is made with lfo: true (areas: false, its Tempo &
+  LFOs group in a hidden tab 'st-lfos', events KNOB_EVENTS kick/snare/hat/loud/note), so every movable number control has the kit's
+  LFO button and editor (wave, Follows: Sound, kick on an event). Saved in comp.knobs[inspector id][panel key] (polled from
+  insp.lfos(), keepKnobs); loaded with insp.setLfo. mod.apply works them out like the kit (kitWave = lfoWave, same hashes; phase from
+  T = beats×60/tempo, and insp.tick gets (dt, T, KNOB_LOOP) so the knob's mark and the picture agree); onChange ignores the kit's
+  tick (knobTick). C.sound = studio sound levels; bus events → insp.trigger for the kick marks. Right-click LFO / Sound / A sound hit
+  open this editor (openKnobEd); old LFO/sound routes still play. Modulation tab doesn't list knob LFOs yet.
+  Picture (2026-12-21): Select / Interact pill over the picture (key I). Select: a click picks the topmost layer under it
+  (engine.pick: inst.hit(x, y) in layer px at 1080 for Text and Shape, else the alpha the layer drew last frame, read back; nothing =
+  Composition) and a drag moves it. Interact: the pointer goes to layers with inst.pointer({type, x, y, buttons}) (none have one yet)
+  and to Modulation's Pointer source (axis x / y / down). Checked in the sandbox (clicks, drag, pointer route).
+  Phase 3 direction (owner, 2026-12-21): the layers list should live in the timeline (one row per layer, its clips / keyframes on it),
+  not in a separate left-panel list. Build the timeline that way.
+  Phase 3 (2026-12-21, branch claude/project-thread-81fdvu, from `studio` after phase 2): timeline + MP4 render.
+  studio/timeline.js (createTimeline(T), a DOM strip fixed at the bottom between the two panels; stageRect leaves it room): header
+  (start, play, position bar.beat.16th + time, + Marker, Snap, Bars, Loop, zoom, fold; top edge drags its height; 'studio-tl' in
+  localStorage keeps height / open / which layers are opened), then the names column (DOM, rebuilt when signature() changes) beside
+  canvases drawn every frame (ruler with markers + playhead; rows). Rows: the sound file's shape (sound.heard level 'all'), the
+  Composition (only when master effects have keys), one row per layer top first (caret, eye, name: click selects, double-click
+  renames, drag up/down reorders through layerAct('up'|'down', id, dragging); duplicate / delete on hover; + Layer in the corner)
+  with its clip (layer.in / layer.out in beats, out null = to the end: drag ends to trim, middle to move with its keys; right-click
+  Starts here / Ends here / Whole piece) and its keys' diamonds; the caret opens a lane per keyed control (value curve, readout,
+  key-here toggle, clear). The left panel's Layers tab is gone (rail: File, Signals, Render).
+  Keys (core/keys.js): comp.keys[layer or fx id][key] = [{ b (beats), v, e smooth|linear|hold }]; numbers and '#rrggbb' glide,
+  anything else holds. mod.apply puts valueAt(keys, clock.beats) in place of the saved value before reactions, knob LFOs and
+  routes, and sets __hide outside a layer's in/out. Making keys: the inspector's right-click menu (signals.js asks ctx.keyItems:
+  Keyframe here / Remove the keyframe here / Previous / Next / Remove its keyframes); a keyed control's change (inspector or a drag
+  on the picture) sets a key at the snapped playhead (tl.setKeyAt) instead of the saved value; lanes: double-click adds, drag moves
+  the picked ones (Shift: no snap), right-click = ease / Remove, Delete removes. Keyed rows get .st-keyed (a diamond by the name)
+  and follow the playhead (followKeys, not while a pointer is down in the inspector). comp.len (beats; a sound file sets it until
+  lenSet), comp.loop (at the end: round again, else stop), comp.snap, comp.markers [{id, b, name}] (M, drag, double-click renames,
+  right-click). Keys: Space play, Home start, M marker, Delete picked keys (main.js keydown; the inspector no longer binds Space).
+  Rewind (2026-12-21, owner: "lets go"): a jump of the clock (scrub, loop, a render's first frame) reaches layers as f.jumped
+  (engine base). Threshold's seekTo(t) sets everything it adds up over time from t (simTime, orbit, spin / turn, scan phase,
+  haze drift and jitter, glitch schedule and tweens; motion split forgets its frame) and its light glitches draw from a seeded
+  random (rng / reseedGlitch(t)); speeds that were themselves moving on the way are taken as they are now. Displace's melt trail
+  restarts. stepOnce resets mod (reactions, kicks) and reseeds its random (mod.reseed) on a jump, unless Ableton leads.
+  A render puts every layer's and effect's values back afterwards (Threshold's glitches adopt shapes by setting them) and calls
+  S.restored. Two renders of the same stretch with glitches, Orbit, scan and spin on gave identical frames (sandbox).
+  Render (studio/core/render.js, left panel › Render): range Whole piece / Between markers (r_from / r_to), 24/30/60 fps, quality;
+  comp.render keeps them. renderVideo steps the studio clock (no MIDI clock, no sound leading, clock.rendering) frame by frame at
+  comp.w × comp.h through stepOnce() (the live frame's own sound / .mid / mod / engine steps), draws engine.result flipped into an
+  8-bit target, readPixels → VideoFrame RGBA → VideoEncoder (H.264 by level, else HEVC, VP9, AV1) + kit/lib/mp4-muxer.js, with
+  the sound file's stretch (AAC, else Opus) when Signals › Sound is a file. Yields through a MessageChannel (a hidden tab keeps
+  going). The live loop skips while rendering; the clock goes back where it was, paused. Downloads <name>.mp4.
+  Tested in the sandbox (Playwright Chromium, software GL): keys from the menu and by changing a keyed knob glide as they should,
+  a trimmed layer hides outside its stretch, markers, a 2-bar 320×180 render with a made-up beat file (H.264 + Opus there; AAC
+  needs real Chrome) plays back with the picture. Not tried on the Mac's GPU, Safari, or with real music.
+  Phase 4 (2026-12-21, branch claude/project-thread-i1au8w, from `studio` after phase 3): more experiments as layers, more effects.
+  Layers: plasma.js (Plasma Drift), ribbon.js (Ribbon Light), leaks.js (Light Leaks; both taken from main, where the studio branch
+  doesn't have them: experiments/ribbon-light, experiments/light-leaks). Their panels and presets are the gallery's (rows given
+  type 'chips' / 'color', no `pin`; Ribbon's four Sound presets dropped: knob LFOs and reactions do that here); Ground Its colour /
+  See-through (only the light, premultiplied, for Add / Screen over other layers). layers/util.js: phase() (speed added up, set to
+  t × speed on a jump), follower() (Interact pointer, eased; snaps on a jump), hash1. Repeatability: Light Leaks' cuts take the
+  variation from the cut's number and each beat's jolt from the beat's number; its dive is added up as exact steps of its sum
+  (G: the beat kicks summed from the start); after a jump the Nested / Touching rings snap to their places (a glide still under
+  way, Change takes, is the one thing a jump can't reproduce). New variation / New seed take a seed from the clock's time.
+  A kind may have startFx(values) → [[effect kind, values]]: a new layer comes with those (Light Leaks: Smear, Prism, Glow, Grain,
+  as the gallery's STYLE_FX for Leak; switching Style later doesn't change them).
+  Effects (effects/*.js, `group` sorts the Add effect picker, a select in a kit custom row: Light, Colour, Distort, Time, Texture):
+  prism, smear + rays (streak.js; two passes through their own target), grain (ports of the gallery's layers, keeping alpha;
+  common.js layLight lays light over see-through parts), split (Colour split, Jitter), blur (Soft / Zoom / Motion), mirror (Left to
+  right / Top to bottom / Four ways / Kaleidoscope), echo (feedback trails with zoom / turn / drift; empty after a jump, like Displace's
+  melt), colour (exposure, contrast, saturation, hue turn, wash, negative, steps), pixelate (blocks / halftone / even dots), tear
+  (sliding bands, a new pattern N a second). Anything random or stepped reads the clock (floor(t × rate + 1e-4)), never Math.random.
+  gl.js: {v4: Float32Array} sets a vec4 array uniform. engine defaultsOf takes a colours row with or without type 'color'.
+  __studio.stepOnce for tests. Tested in the sandbox (Chromium, software GL): every new layer and effect draws without errors; jumping to
+  a moment twice gives identical frames, and playing into it gives the same frames as jumping there for all of them (Echo too on an
+  opaque layer); a 2 s MP4 of Light Leaks with its effects renders. Not seen on the Mac's GPU, not Safari, the motion not judged.
+  Threshold caught up (2026-12-21, branch claude/project-thread-zixqf0): the studio's copy was made from threshold-orbit as of
+  2026-12-15 (06f8caf), so it lacked everything from 2026-12-17/18 (Travel, scan line fades / Constant / rings / hits, light tilt,
+  depth, edges only, row of lights, portals, laser flashes, strobe and waves, size changes on beats, simpler glitches, roll, reach,
+  the new tab layout). Brought in by a three-way merge (git merge-file: studio copy, base 06f8caf, main's experiments/threshold);
+  the five clashes settled by hand. [studio] additions: panel.beats() = f.beats; C.sound.hits() in main.js (counts of the bus's
+  hit events, a fresh copy each call) for the 'on a kick / snare / hat' choices; portals draw from the seeded rng; seekTo also
+  sets Travel's distance (t x speed; the belt bakes what comes into view), roll, tilt, strobe clock, and clears scan shots,
+  flashes, portals and hit counters. Left out: the Tracker's own targets (the studio has no Tracker). Also fixed: a [studio]
+  comment had swallowed the rest of its line, so motion split's sensitivity, last frame and radial mode were never set.
+  Checked in the sandbox (software GL): Still, Travel, laser flashes, ring scan lines, portals, a scrub in Travel; no errors.
+  Edit Threshold in both places for now: experiments/threshold/index.html and studio/layers/threshold.js.
+  Phase 4b (2026-12-21, branch claude/project-thread-5u1j3t = phase 4 + the Threshold catch-up, owner's list):
+  Ease per key (core/keys.js EASES: smooth, linear, in, out, in2, out2, back "Overshoot", anticip "Wind up", bounce, elastic, hold, and
+  'curve' = key.bz [x1, y1, x2, y2], a CSS-style cubic Bezier, y may overshoot); easeAt(key, x). Timeline header › Ease = comp.ease,
+  what a new key gets (else the one before it's). Right-click a key: the presets, Own curve… (the curve editor pop-up: drag the two
+  handles, preset chips, a dot running along it; applies to every picked key), Loop…, Remove. Inspector right-click on a keyed
+  control: Ease of this keyframe… (tl.editEase) and Loop its keyframes… (tl.loopMenu).
+  Loops (comp.kloop[id][k] = { m loop|pingpong, n }): after the last key the control goes round over its last n keys (0 = all);
+  loopBeat() maps a beat back into the keys, so it is exact for scrubs and renders. Lane: a loop button (off → loop → there and
+  back), right-click the lane name or lane for Holds / Loops / Goes there and back and Round its keys all / last N; the
+  repeats are drawn as hollow diamonds and the curve continues.
+  Effects layer (layers/adjust.js, kind.adjust): draws nothing; the engine runs its effects on everything under it (acc) and lays
+  the result back with its opacity and blend, only while its clip runs (so it has a clip, keys, loops, transitions like any
+  layer). No Place group; its clip shows its effects' names. Not pickable on the picture. Per-layer and master effects stay.
+  Transitions (core/trans.js, comp.trans [{ id, at (the cut), len, kind, a (out) / b (in) layer ids, rate, dir }]): strobe, glitch,
+  fade, blocks, wipe, flash, zoom, push. mod.apply → applyTrans after the clip hiding: in [at − len/2, at + len/2] both layers
+  draw; strobe / glitch flip __hide by numbered steps (hashed, from the beat only); fade / zoom / push change _op / _scale / _x;
+  glitch, blocks, wipe set live.__tr [kind, amount, step, way] read by FS_COMP (torn bands + split colour + dropped blocks / block
+  mask / soft wipe); flash sets __flash (white added after the layer). Made from a clip's right-click (Way in › kinds) or tl.transAdd:
+  the layer whose clip ends within a beat of the start hands over (outgoingFor), else From in the pop-up picks one (its out is set
+  to the cut). Drawn striped on the incoming row (named) and lighter on the outgoing one; drag moves the cut (both clips' ends),
+  drag its ends sets the length, click opens the pop-up (kind, From, Lasts, Each flip, Comes in, Play it, Remove). Clip right-click
+  › Split here (splitLayer: a copy above from that beat, keys and effects with it) so a transition can go between two parts.
+  Outline: engine.bounds(layer) measures, right after that layer's effects in the next frame (E.wantBounds; every 4th frame, each
+  frame while dragging), a 64×36 max-alpha copy of its picture (FS_BOUNDS) → the four corners on the picture (through its place
+  for layers the engine moves). main.js drawOutline: a 2D canvas over the stage, the layer's tint, its name tag; dashed + "not
+  showing here" outside its clip; an effects layer = the frame. Hidden in Interact.
+  Inspector without accordions: flatTabs() makes every group flat; in a tab of several groups each starts with its name as a
+  section line ('sub'). The Layer tab's Blend group is called Mix.
+  One history: the inspector's History (rail and header button) is hidden by CSS; the left panel's History is the composition's
+  (as the project player's: HIST of comp snapshots 600 ms after save(), labels from histLabel, the kit's list and Undo / Redo
+  filled and taken over by hookHist). Cmd/Ctrl-Z and Shift-Cmd/Ctrl-Z (Ctrl-Y) anywhere except while typing, caught in the capture
+  phase before the panels. histGo puts values back into the same layer / effect objects (hosts keep their references), calls
+  inst.change for changed keys, keeps the id counter n.
+  Tested in the sandbox (Chromium, software GL): ping-pong and loop values, every transition kind runs, strobe alternates by steps,
+  undo / redo of a delete, a 1 bar MP4 with a wipe, desktop and 390 wide. Not on the Mac's GPU, not Safari, the feel not judged.
+  The gallery's effects (2026-12-21, branch claude/project-thread-yo7568, owner: "migrate all the other great FX"): ports of
+  kit/glitch.js and kit/tracker.js as studio effects: flip.js (Colour flip, Rainbow), stipple.js, warp.js (rows / pinch / wave),
+  sort.js (Pixel sort), glitch.js (Glitch cut: the whole cut engine and FS_GLITCH), datamosh.js, grid.js (Grid, Slices),
+  mosaic.js (blocks, drawn outlines, negative panels, network), tracker.js, gridlines.js, and Displace's Smoke mode. Groups Glitch and
+  Graphics are new in FX_GROUPS. effects/when.js is the shared timing: gateRows / gate (Comes: Always, On the beat, Bass, Snare hit,
+  Hi-hat; in, stays, out) and cutRows / cutter (Cuts come on the beat, at a rate, on a hit). Beat timing is worked out from the clock,
+  sound hits are the only thing remembered; randomness is hash / rng from the cut's number. Effect steps should plug in there.
+  common.js has row helpers sl, ch, seg, sub; gl.js takes {f1: Float32Array}. Left out: Grid's rotation, random motion and hit surges, the
+  Tracker's page-own targets, Mosaic's "where" (it belonged to the glitch's frame). Glitch cut has Safe flashing on by default. With memory (playing into a moment
+  differs from jumping to it): Datamosh, Displace's melt and smoke, Tracker.
+  Tested in the sandbox (Chromium, software GL): each draws without errors, jumping to a moment twice gives identical frames, keeps
+  see-through parts, plays on an injected sound hit (Colour flip, Glitch cut, Grid), its panel, a 2 s MP4 with Glitch cut + Mosaic, 390
+  wide. Not on the Mac's GPU, not Safari, not with real music, the feel not judged.
+  Sequencer (2026-12-21, plan agreed by the owner: https://claude.ai/artifact/HmqYJW6s39sFBhnDjvfpW2; build order: looks, effect steps, live scenes with
+  MIDI launch and Record, Ableton tracks). Looks include the effects, scenes don't set the tempo, 16 steps a bar.
+  Part 1, looks (core/looks.js; layer.looks = blocks {id, b, name, values, fx, src, edited, way}): a layer goes from preset to preset along its own Looks
+  row (timeline.js drawLooks / dragLook / lookMenu / openWay). Way in: cut, morph (eased, own curve; choices and heavy keys switch at `sw`) or any
+  kind of core/trans.js (applyOne, `same` = two looks of one layer; fade, blocks, wipe mix the picture without either look and with it: __mix in FS_COMP, uPrev).
+  What shows is worked out from the beat: base values, then the look, then keys, reactions, LFOs, routes. A change in the inspector or on the picture goes into the look
+  under the playhead (main.js setVal / setLookFx; valsNow, fxNow read it). Drawn ways and cuts between looks that must rebuild use a second instance, the ghost ('<id>~',
+  engine.ghost), kept ready with the next look, and the two swap (engine.swap): never hold on to engine.layerInst(id), it changes; the inspector's buttons go through
+  liveButtons. host.set on a layer with looks holds until the look changes (rec.over) unless engine.byHand. A layer kind may give heavyKeys, heavy(k), settle(keys)
+  (Threshold: terrain, mesh). Engine: a layer that was not drawn for over a second, or that cut to another look, gets f.jumped; shorter gaps are caught up in f.dt.
+  Saved looks: localStorage 'studio-looks' (kind, name, values, effects), the same list as the inspector's Presets › Yours (kit opt.user / opt.onUser, [studio], not in
+  the design system). A preset in the inspector no longer resets the layer's place or its effects. Escape closes a timeline pop-up before the panel sees it.
+  Tested in the sandbox: every way on Plasma and Text, jumping twice gives identical frames and playing into a moment equals jumping there (except in and after a morph of a
+  speed, as with keyed speeds); menus, dragging, renaming, undo, duplicate, split, saved looks with effects, a 2 s MP4, 390 wide. Not on the Mac's GPU, not Safari.
+  Part 2, effect steps (core/play.js, steps.js): every effect Plays Off / Always / Steps / Hits, the first rows of its tab (keys p_<fx id>_<field>). Saved as
+  fx.play { m, pats [{id A.., bars 1|2|4, s: a digit 0..3 a sixteenth}], place [{b, p}] (which pattern from which beat; p null = nothing), slen, src (kick snare hat loud
+  note beat), every, note, ch, stay, lv, vel, in, out, burst, chance }, outside the looks. mod.apply puts __play in each effect's live values (null = always): { e 0..1, n (a
+  new number per step or hit = a new cut), run (the same for steps that follow on), age, dur, burst, turn, prev }. engine.runFx: a kind with `timed: true` is handed it as f.play
+  (when.js gate / cutter); any other is skipped at e 0 (back after a gap = f.jumped) and below full uses the kind's `level(v, x)` (values scaled) or is mixed in; `feeds: true`
+  (Echo, Tracker) runs on unseen between steps. A new effect should have timed, level or neither; `play` = the way it starts (Datamosh: every 2 bars). It replaced the effects'
+  own Comes / In / Stays / Out rows (upgradeFx moves old values over). Timeline: a row per effect on Steps under its layer: the strip says which pattern plays from where (click:
+  menu, drag: moves the change), the steps are painted (steps.js painter: click = full, then middle, low, off; draw; Alt rubs out); zoomed out too far a click opens the effect.
+  Tested in the sandbox: levels, silence between steps and identical repeats for all 25 effects, hits, notes, undo, copies, a 2 s MP4, 390 wide. In headless screenshots 1440 wide the
+  canvas's top 250 rows come out black: the screenshot, not the picture.
+  Part 3, Live (core/live.js, live-ui.js, picture.js; the Timeline | Live switch in the timeline's header): comp.scenes [{ id 's#', name, note {n, ch}, lands, way (as a look's),
+  next {do stay|next|random|back, after bars}, cells {[layer id]: a look + `off` + play {[fx id]: {m, p}}} }]; comp.lands = when a launch comes in (now, beat, bar, bars4). In Live each layer runs
+  along a track of launched blocks at their beats, played by core/looks.js as if they were looks (mod.js M.live → live.comp(c)); clips, keyframes and transitions rest, LFOs, reactions and sound go on.
+  Blocks hold the cells' own values (`of: cell`), so changes go into the scene that plays; identical cells play on untouched. Launch: head = the scene, cell = that layer alone,
+  keys 1 to 0, a learned note. + Scene captures what shows. Record writes the stretch into the layers' looks and the effects' patterns (place p '*' = all the time, '!' = on hits). A jump of the clock in Live
+  keeps what plays. Undo: live.relink(). A render leaves Live first. picture.js: the picture in a window of its own at full size (copied from the studio's canvas, so the studio must stay visible).
+  The inspector stays closed across rebuilds when the person closed it. ctx.step names the next history step. On a phone the timeline keeps 58 px free for the closed panel's foot.
+  Tested in the sandbox: every way in, landing on the beat, single cells, what comes after, patterns per scene, layers added / copied / deleted, undo, a 20-beat recording that plays back identical to what was
+  launched frame by frame (from its start; a jump in differs after a change of speed, as with looks), the picture window, 390 wide. Not on the Mac's GPU, not a real second screen, not Safari, not real MIDI.
+  Part 4, Ableton's tracks by name (core/ableton.js; studio/ableton/Confluence_Studio = a Control Surface script, plain Python, no Max or bridge program; `npm run ableton` zips it after a change, commit the zip).
+  The script only reads the set and serves a WebSocket on 127.0.0.1:17613 (server.py: only the studio's own origins get in); feed.py sends tracks, the song's place, the clips' notes and the meters of the tracks the
+  studio follows (tracksUsed in signals.js, sent every 300 ms). The studio plays those notes itself on its own beat: the Session clip while one runs, else the Arrangement (also in a render, while the page still has it).
+  Bus: note src / hit band 'track:<name>', heard only by what names that track (onTrack). Used in: reactions (from 'track' / band 'track' + e.track), routes (src 'track', the meter), effects on Hits
+  (src 'tnote' / 'thit' + play.track, play.note), the right-click menu. io.follow 'live' = Ableton's tempo and play through it. Meters are not in a render. Two tracks of one name: the first.
+  Tested with a made-up Live (fake song, real server and feed code): on the beat within a frame, loops, a stopped clip, a render, 390 wide. NOT tried in real Live: the Live API calls are written from its
+  documentation. Chrome asks once to allow a connection to this computer; Safari is likely to refuse ws:// from an https page. The sound itself by track still needs BlackHole.
+  Gallery pages as layers, first batch (2026-12-21): layers/fluid.js (Fluid Noise), words.js (Word Field), slitfield.js, ember.js (Ember Blocks), aperture.js. Edit the studio's copies there; the gallery pages stay
+  as they are. Words uses the shared engine: kit/words.js got `view()` (a page size of its own) and `at(m)` (the page worked out from the beat alone; `step()` for the gallery is unchanged), and `npm run kit` also
+  writes studio/lib/words.js (generated, don't edit; the preview deploy doesn't copy kit/words.js). Layers that keep history (Fluid, Slitfield, Ember, Aperture) run a short stretch first after a jump; util.js
+  watch() makes them redraw when a setting changes while stopped. gl.js takes {v3: Float32Array}. Left out: loading a picture or webcam (Slitfield, Ember Blocks), their own grain, Randomize, Aperture's old Grid FX.
+  Aperture has no see-through ground. Slitfield and Aperture differ slightly between playing into a moment and jumping there.
+  Tested in the sandbox (software GL): every preset draws, jumping twice is identical, panels, 390 wide, edits while stopped, morph and fade between looks, a 2 s MP4 each; the gallery's Word Field and the Type layer
+  still work. Not on the Mac's GPU, not Safari.
+  Second batch (2026-12-21): layers/eternal.js (Eternal Recurrence) + effects/tiles.js, corridor.js, particles.js (Particle Field), video.js (Video or picture: a file of the owner's own), spectrogram.js, and Time Blocks as an
+  effect (effects/timeblocks.js: works on whatever it is put on). Each file's head says how it works and what was left out. Edit the studio's copies there.
+  New in the core: inst.prepare(f) (awaited before every frame of a render; video.js seeks its file there), f.rendering, host.useSound(file) (hand a layer's sound to Signals), a file dropped on the page becomes a Video or picture
+  layer; C.sound (main.js) .buffer() (the file, decoded), .ears() (an analyser on the live input), .all(band) (every hit in the file, [seconds, strength]; sound.allHits). An effect's "Start from" presets come first in its tab.
+  Spectrogram: hears the file by its own spectrum of the buffer (60 a second, kept), else the live input, else a made-up sound on the tempo. After a jump the last stretch (History) is stepped again: heavy at full dots.
+  Tested in the sandbox (software GL): every preset draws, jumping twice is identical, playing in is all but the same as jumping (Eternal Recurrence: single circles may lie elsewhere), see-through grounds, MP4s, panels, 390 wide,
+  a made-up beat file (Spectrogram), a made-up clip (Video). NOT tried: the Mac's GPU, Safari, real music, live input into Spectrogram, real footage, the video's own sound, Corridor and Time Blocks see-through.
+  The WebGPU pages (2026-12-21): Gradient, Dust, Tunnel, Voids II and Emitters are not copies: core/page.js runs the gallery page's own code inside the studio (startPage: read from experiments/<slug>, inline
+  script or src/*.js, joined, a few words patched, run with a window, document, clock, timers, Math.random and createPanel of its own; one shared GPU device, shaders and pipelines kept by what they were made
+  from, buffers and textures destroyed with the run) and copies its canvas into the layer (texImage2D right after its frame, ~1 ms). So edit the gallery page and both change; a patch whose words are gone throws.
+  layers/gradient.js, dust.js, tunnel.js, voids.js, emitters.js only say what to patch, pin and leave out (pageLayer cfg). A new WebGPU page = such a file (+ layers/index.js).
+  A jump starts the page again (seed = Ground › Variation and a mark every SPAN 4 s) and plays warm seconds up to the moment: in slices while the old picture stays, or awaited in prepare() for a render. Values go in
+  by difference (sync: only what changed in the studio), the page's own panel.set comes back through host.set; host.refresh() re-checks which rows show. Presets' own LFOs are not brought (Silk's).
+  Traps: Chrome never answers getCompilationInfo asked twice of one shader module (cached in deviceFor); timers sleep in a hidden tab (wait() goes by messages there); the browser keeps old modules up to 10 minutes.
+  Checked on the Mac (Chrome engine, Metal, 1920 x 1080): all presets draw, a moment rendered twice is identical; ms a frame: Gradient 4, Dust 12, Tunnel 4, Voids II 5, Emitters 9 (512k). Emitters' Dust / Smoke looks
+  (simulated air, born in puffs) cost 30 to 75 ms a frame, in the gallery page's own code too. Not Safari, not a phone (needs WebGPU). `npm run save` and the gallery are untouched.
+  Level with the newest gallery work (2026-12-22, the owner found Corridor stale): before copying a page, look for newer work on EVERY branch (git log HEAD..origin/<branch> -- experiments/<slug> kit), main is often behind.
+  Merged here: `claude/project-thread-0jvqxs` (Corridor of 2026-12-21, kit Smear / Rays fix) and `word-sound` (Words › Reacts to sound). Every copied layer's controls, options, ranges and presets were compared with its gallery page
+  by catching createPanel: all there, but for what each file's head says was left out. Studio Corridor: reverse and the network keep the stretches made from numbers of their own (genLinks per stretch), mirror() = the wet floor.
+  Words' sound (kit/words.js soundAt, for at()): worked out from the file's hit list (C.sound.all), each hit by its number, so jumps and renders repeat; live input goes hit by hit. C.sound.at(band, t) = a band's level at a second of the file.
+  Gallery, canvas tool, Delete (2026-12-23, branch claude/project-thread-mvfe60, from `studio`; the owner's list):
+  Left panel › Gallery (library.js; tabs gallery "Layers" and gallery-fx "Effects"): every kind in LAYERS and EFFECTS as a picture, so a new one turns up by itself. Click adds (a layer above the selected one, an effect
+  on the selected layer or the whole picture); dragged (mouse, pen) onto the timeline a layer lands between two rows and starts at that beat, an effect goes on the layer under it or becomes an Effects layer (tl.dropAt); onto
+  the picture: on top / on the layer there. + Layer opens it (a phone keeps the menu). Pictures: experiments/<slug>/thumb.jpg (kind.slug, else SLUGS in library.js, else the kind's name), the rest studio/thumbs/*.jpg from
+  `npm run studio-thumbs` (software GL; the gentle effects turned up in STRONG): run it for a new effect or building block.
+  The left panel has no search (CSS), and Gallery, File, Signals, Render each have a rail button: [studio] in bundle.js, railNames with an id the kit doesn't know = a section of its own, tabs 'id' and 'id-more' (not yet in the design system).
+  Canvas tool (canvas-size.js; the Canvas button over the picture, key C, Composition › Crop or resize on the picture, shape Own): Crop = a frame with handles; type, shapes and lights stay where they are (cropLayers works _x _y _scale
+  out again in values, looks, scenes and keys), layers that fill the picture fill the new one; it can also be made larger. Resize = everything keeps its place in %. A shape keeps the short side in px. One history step; while it is on stageRect leaves it room.
+  Delete / Backspace: the picked keyframes, else the selected layer (nothing is selected after it; its own undo step).
+  Tested in the sandbox (Chromium, software GL, 1440 and 390 wide): adding, all four kinds of drop, crop / extend / shapes / typed sizes / undo / reload, Delete with and without picked keys and while typing. Not on the Mac, not Safari, not touch.
+  Experiments follow the canvas (2026-12-23, owner: a smaller canvas left Threshold at its old size, cut off): f.ref / host.ref (engine.js) = the height a 16:9 picture as wide as the canvas would have, never more than H.
+  A layer sizes what it shows by it (cameras: util.js lens(deg, H, ref), at most 140 degrees), so on anything narrower than 16:9 the whole view gets smaller and more shows above and below. A new layer should do the same.
+  Tunnel and Emitters do it by a patch (`__page.lens`; NOT seen on a GPU). Not done: Gradient, Dust, Voids II (they go by the short side: nothing is lost in 9:16, but a square cut from 16:9 keeps their size), Words and Eternal Recurrence (sizes in px, as Text).
+  Wider than 16:9 is as before. Tested in the sandbox at 16:9, 1:1 and 9:16, and through the crop tool with undo.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

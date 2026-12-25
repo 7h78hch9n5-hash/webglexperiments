@@ -269,6 +269,9 @@
     const V = new Proxy({}, { get: (_, k) => o.get(k) });
     const canvas = o.canvas, ctx = canvas.getContext('2d');
     let dpr = 1;
+    // o.view() (the studio): the page is laid out in a frame of its own [w, h, scale] and drawn scaled, so it looks the same at any size
+    const view = () => (o.view ? o.view() : null), VW = () => { const v = view(); return v ? v[0] : canvas.width; }, VH = () => { const v = view(); return v ? v[1] : canvas.height; };
+    let nowMs = () => performance.now();
     // ---------------------------------------------------------------- the page
     // a seeded random for building a page: the same seed lays the same page out again, so a setting can change without reshuffling
     let rs = 1;
@@ -331,7 +334,7 @@
     function lookFs(id) { const l = LOOKS.find((x) => x[0] === id), pre = l[3]; return (V[pre + '_sz'] === 'own' ? V[pre + '_size'] : V.size * l[4]) * dpr; }
     // running lines of words, from off the left edge, to the bottom; each word has room for itself only (slot), so nothing overlaps
     function runLines(fs, fam, ld, wsp, cr, deco) {
-      const W = canvas.width, H = canvas.height, lh = fs * ld, sp = fs * wsp, its = [];
+      const W = VW(), H = VH(), lh = fs * ld, sp = fs * wsp, its = [];
       setFont(fs, fam);
       for (let y = -fs * 0.2 * R(); y < H; y += lh) {
         let x = -R() * cr * fs * 10;
@@ -346,7 +349,7 @@
     }
     const BUILD = {
       scatter(P, fam) {          // single words in columns, in runs down each column; each column a lane that can travel up or down
-        const fs = lookFs('scatter'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh) + 1, its = [], ra = Math.max(1, V.sc_run);
+        const fs = lookFs('scatter'), W = VW() - o.inset() * dpr, H = VH(), C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh) + 1, its = [], ra = Math.max(1, V.sc_run);
         setFont(fs, fam);
         for (let c = 0; c < C; c++) {
           let on = false, run = 0;
@@ -374,7 +377,7 @@
         });
       },
       big(P, fam) {              // a few big lines, repeated down the page; each row a loop of words that can travel sideways
-        const W = canvas.width, H = canvas.height, bfs = V.bg_size * dpr, wt = V.bg_weight, lh = bfs * V.bg_lead, n = Math.max(1, Math.round(V.bg_n)), its = [];
+        const W = VW(), H = VH(), bfs = V.bg_size * dpr, wt = V.bg_weight, lh = bfs * V.bg_lead, n = Math.max(1, Math.round(V.bg_n)), its = [];
         setFont(bfs, fam, wt);
         const lines = [], sp = bfs * 0.28, side = V.bg_side;
         for (let i = 0; i < n; i++) {     // each line runs past the width, cut by its edges, and is long enough to loop unseen
@@ -399,7 +402,7 @@
         return its;
       },
       caps(P, fam) {             // capitals on a grid of letter cells (every cell is an item, so letters can come and go)
-        const W = canvas.width - o.inset() * dpr, H = canvas.height, cfs = V.cp_size * dpr, cw = cfs * V.cp_sp, ch = cfs * V.cp_rowsp, C = Math.max(2, Math.floor(W / cw)), rows = Math.ceil(H / ch), its = [];
+        const W = VW() - o.inset() * dpr, H = VH(), cfs = V.cp_size * dpr, cw = cfs * V.cp_sp, ch = cfs * V.cp_rowsp, C = Math.max(2, Math.floor(W / cw)), rows = Math.ceil(H / ch), its = [];
         const cx = (W - C * cw) / 2;
         let stream = '';
         while (stream.length < C * rows * 1.1) stream += oneWord().toUpperCase() + ' ';
@@ -420,7 +423,7 @@
         return its;
       },
       fill(P, fam) {             // the column grid covered in blocks
-        const fs = lookFs('fill'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.fl_cols), cw = W / C, lh = fs * V.fl_lead, rows = Math.ceil(H / lh), gap = V.fl_gap * dpr, vg = Math.min(gap, lh * 0.4), its = [];   // rows keep most of their height
+        const fs = lookFs('fill'), W = VW() - o.inset() * dpr, H = VH(), C = Math.round(V.fl_cols), cw = W / C, lh = fs * V.fl_lead, rows = Math.ceil(H / lh), gap = V.fl_gap * dpr, vg = Math.min(gap, lh * 0.4), its = [];   // rows keep most of their height
         setFont(fs, fam);
         const bg = pick(P.m);
         for (let c = 0; c < C; c++) for (let r = 0; r < rows; r++) {
@@ -522,7 +525,7 @@
     }
     // Spaced capitals › Keeps changing: on each step some cells take a new letter (flickering in), and some marks cut elsewhere
     function capsStep() {
-      const its = page.its, P = page.P, now = performance.now();
+      const its = page.its, P = page.P, now = nowMs();
       if (V.cp_live > 0) for (const it of its) {
         if (R() >= V.cp_live) continue;
         let t = pick(oneWord().toUpperCase().replace(/ /g, '') || 'A');
@@ -578,11 +581,11 @@
         if ((it.cap && !it.t) || hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
         let [x, y] = posOf(it);
         if (xf) [x, y] = xf(x, y, it.w, it.h);
-        if (y < -it.h || y > canvas.height || x > canvas.width + it.w || x + it.w < -it.w) continue;
+        if (y < -it.h || y > VH() || x > VW() + it.w || x + it.w < -it.w) continue;
         if (it.cap) pts.push([x + it.w / 2, y + it.h / 2, it.r]);          // a letter: its cell's middle (lines run under the letters)
         else pts.push([x - it.fs * (it.weight ? 0.14 : 0.3), y + it.h / 2, it.lane]);   // a word: just before it
       }
-      const across = g('across') !== 'any', reach = g('reach') * canvas.width, K = Math.round(g('k')), seen = new Set(), lw = g('w') * dpr;
+      const across = g('across') !== 'any', reach = g('reach') * VW(), K = Math.round(g('k')), seen = new Set(), lw = g('w') * dpr;
       ctx.strokeStyle = ctx.fillStyle = g('col') === 'dim' ? P.dim : g('col') === 'mark' ? P.m[0] : P.ink;
       ctx.lineWidth = lw;
       ctx.lineCap = 'round';
@@ -619,12 +622,12 @@
       }
     }
     function draw(b) {
-      const W = canvas.width, H = canvas.height, P0 = page.P, age = b - page.t0, mode = page.appear, now = performance.now();
+      const W = VW(), H = VH(), P0 = page.P, age = b - page.t0, mode = page.appear, now = nowMs();
       // Reacts to sound, for this frame: colours swapped, spacing spread, the size pulse, outline flips, highlights lit
       const inv = V.rs_inv === 'toggle' ? SND.inv : V.rs_inv === 'flash' && SND.t - SND.invT < V.rs_invhold;
       const sw = (c) => (c === P0.bg ? P0.ink : c === P0.ink ? P0.bg : c);
       const P = inv ? Object.assign({}, P0, { bg: P0.ink, ink: P0.bg }) : P0;
-      const ky = V.rs_lead * SND.env[V.rs_spband], kx = V.rs_wide * SND.env[V.rs_spband], cx = (W - o.inset() * dpr) / 2, cy = H / 2;
+      const ky = V.rs_lead * SND.env[V.rs_spband], kx = V.rs_wide * SND.env[V.rs_spband], cx = (W - o.inset() * (view() ? 1 : dpr)) / 2, cy = H / 2;
       const spread = ky > 1e-3 || kx > 1e-3;
       const at = (x, y, w, h) => [cx + (x + w / 2 - cx) * (1 + kx) - w / 2, cy + (y + h / 2 - cy) * (1 + ky) - h / 2];
       const pulse = V.rs_size > 0 && SND.pz > 0.004 ? V.rs_size * SND.pz : 0;
@@ -698,7 +701,7 @@
 
     // ---------------------------------------------------------------- Reacts to sound
     const LV = { kick: 'bass', snare: 'mid', hat: 'high', loud: 'level' }, EVB = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' };
-    const SND = { q: [], env: { kick: 0, snare: 0, hat: 0, loud: 0 }, pz: 0, pzN: 0, olN: 0, olS: 0, inv: false, invT: -9, t: 0 };
+    const SND = { q: [], n: {}, env: { kick: 0, snare: 0, hat: 0, loud: 0 }, pz: 0, pzN: 0, olN: 0, olS: 0, inv: false, invT: -9, t: 0 };
     const level = (b) => { const s = o.sound ? o.sound() : C.sound; try { return s && s.level ? +s.level(LV[b]) || 0 : 0; } catch (e) { return 0; } };
     function hit(ev, sg) { const b = EVB[ev]; if (b && SND.q.length < 64) SND.q.push([b, sg == null ? 1 : +sg]); }   // (a layer not drawn for a while keeps only a few)
     function soundStep(dt) {
@@ -757,11 +760,101 @@
       soundStep(paused ? 0 : dt);
       if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0, page.n); redo = 0; }
       if (page) draw(paused ? page.t0 + 99 : b);
-      else if (o.clear && o.clear()) ctx.clearRect(0, 0, canvas.width, canvas.height);
-      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+      else if (o.clear && o.clear()) ctx.clearRect(0, 0, VW(), VH());
+      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, VW(), VH()); }
     }
+    /* the page as it is at a moment, worked out from the beat alone (the studio: a scrub, a loop and a render all show the same).
+       m = { b beats, t seconds, bps beats a second, jumped, seed (which variation), key (all settings but the live ones, as one text) }.
+       Every half slot of New look every decides by its own number whether it cuts, to which look and with which words; churn and
+       Spaced capitals' changes are drawn from the number of their sixteenth. A look asked for by hand holds until the next cut. */
+    const EX = { key: null, chain: '', upto: -1, n: 0, id: '', slot: 0, page: '', q: 0, hand: null };
+    const int = (s, i, k) => Math.floor(hr(s, i, k) * 4294967295) + 1;
+    function slotLook(i, seed) {           // which look slot i cuts to (the same rules as cut)
+      const list = playing(); srand(int(seed, i, 21));
+      if (!list.length) return '';
+      let id = EX.id;
+      if (!(list.includes(id) && R() < V.same)) id = weighted(list.length > 1 ? list.filter((x) => x !== id) : list);
+      return list.includes(id) ? id : weighted(list);
+    }
+    function at(m) {
+      const ev = +V.every, half = ev / 2, seed = Math.round(m.seed || 1), slot = ev > 0 ? Math.max(0, Math.floor(m.b / half + 1e-6)) : 0;
+      const ck = [seed, ev, V.irreg, V.same, V.solo].concat(LOOKS.map((l) => V['lk_' + l[0]] + ':' + V[l[3] + '_w'])).join();
+      if (m.jumped) EX.hand = null;
+      if (EX.chain !== ck || slot < EX.upto) { EX.chain = ck; EX.upto = -1; EX.n = 0; EX.id = ''; EX.slot = 0; if (EX.hand && EX.hand.b > m.b) EX.hand = null; }
+      for (let i = EX.upto + 1; i <= slot; i++) {
+        const r = hr(seed, i, 20);
+        if (i && !(i % 2 === 0 ? r >= V.irreg * 0.5 : r < V.irreg * 0.3)) continue;
+        EX.n++; EX.id = slotLook(i, seed); EX.slot = i;
+      }
+      EX.upto = slot;
+      let id = EX.id, t0 = ev > 0 ? EX.slot * half : 0, sd = int(seed, EX.slot, 22), n = EX.n;
+      if (EX.hand && EX.hand.b >= t0) { id = EX.hand.id || id; t0 = EX.hand.b; sd = int(seed, Math.round(t0 * 96), 23); n += EX.hand.n; } else EX.hand = null;
+      const q = Math.floor(m.b * 4 + 1e-6), pk = id + sd, ms = (b) => (m.t - (m.b - b) / m.bps) * 1000;
+      const caps = Math.max(1, Math.round((+V.cp_step || 0.5) * 4));
+      nowMs = () => m.t * 1000;
+      if (!id) page = null;
+      else if (m.jumped || pk !== EX.page || m.key !== EX.key || !page) {
+        const same = !m.jumped && pk === EX.page && page;
+        if (!same) page = null;
+        build(id, sd, t0, n);
+        EX.q = Math.max(Math.floor(t0 * 4 + 1e-6), q - 64);       // what changed since the cut, played again (four bars at most)
+        if (!same) travel(Math.max(0, (m.b - t0) / m.bps));
+      } else travel(m.dt);
+      EX.page = id ? pk : ''; EX.key = m.key; lastLook = id;
+      if (page) while (EX.q < q) {
+        EX.q++;
+        nowMs = () => ms(EX.q / 4);
+        srand(int(sd, EX.q, 24)); churn(page.P);
+        if (id === 'caps' && EX.q % caps === 0) { srand(int(sd, EX.q, 25)); capsStep(); }
+      }
+      nowMs = () => m.t * 1000;
+      soundAt(m, sd, m.t - (m.b - t0) / m.bps);
+      const v = view(); ctx.setTransform(v ? v[2] : 1, 0, 0, v ? v[2] : 1, 0, 0);
+      if (page) draw(m.b);
+      else if (o.clear && o.clear()) ctx.clearRect(0, 0, VW(), VH());
+      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, VW(), VH()); }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    /* Reacts to sound, for at(). m.sound = { all(band): every hit of the file, [[seconds, strength], …], or null when the sound is live;
+       now(): the hits since the last frame, [[band, strength], …]; level(band, seconds) }. With a file everything is worked out from
+       its hits, each by its number, so a moment always looks the same; what came before a jump is played again first. */
+    const SA = { t: 0, page: null };
+    function soundAt(m, sd, from) {
+      const s = m.sound, bands = Object.keys(SND.env); if (!s) return;
+      const lists = {}; bands.forEach((b) => { lists[b] = s.all(b); });
+      const jump = m.jumped || m.again || m.t < SA.t || m.t - SA.t > 0.5, fresh = page !== SA.page, S0 = SA.t;
+      const settle = (dt, t) => bands.forEach((b) => { const L = s.level(b, t), e = SND.env[b];
+        SND.env[b] = e + (L - e) * (1 - Math.exp(-dt / (L > e ? 0.03 : Math.max(0.03, V.rs_spset)))); });
+      if (jump) {
+        bands.forEach((b) => { SND.env[b] = 0; }); SND.pz = 0; SND.olN = 0; SND.inv = false; SND.invT = -9;
+        if (V.rs_lead > 0 || V.rs_wide > 0 || (V.rs_hl > 0 && V.rs_hlhow === 'level')) for (let i = 240; i > 0; i--) settle(1 / 60, m.t - (i - 1) / 60);
+      } else if (m.dt > 0) settle(m.dt, m.t);
+      if (!jump) SND.pz *= Math.exp(-(m.t - S0) / Math.max(0.03, V.rs_szfade) * 2.3);
+      SND.t = m.t; SA.t = m.t; SA.page = page;
+      const one = (b, t, sg, n) => {        // the n-th hit of its band, at t
+        if (V.rs_hl > 0 && V.rs_hlhow === 'hits' && b === V.rs_hlband && page && t >= from && (jump || fresh || t > S0)) { SND.t = t; srand(int(sd, n, 26)); lightUp(sg); SND.t = m.t; }
+        if (!jump && t <= S0) return;
+        if (V.rs_size > 0 && b === V.rs_szband) { SND.pz = Math.max(SND.pz, sg * Math.exp(-(m.t - t) / Math.max(0.03, V.rs_szfade) * 2.3)); SND.pzN = n; }
+        if (b === V.rs_swband) { SND.olN = n; SND.olS = sg; SND.inv = V.rs_inv === 'toggle' && n % 2 === 1; SND.invT = t; }
+      };
+      const live = [];
+      for (const b of bands) {
+        const L = lists[b]; if (!L) continue;
+        let i = L.length; while (i > 0 && L[i - 1][0] > m.t) i--;
+        let j = i; const since = jump || fresh ? Math.min(m.t - 8, jump ? m.t : S0) : S0;
+        while (j > 0 && L[j - 1][0] > since) j--;
+        if (jump && j === i && i) j = i - 1;                          // the last hit still counts for what it switched
+        for (; j < i; j++) live.push([L[j][0], b, L[j][1], j + 1]);
+      }
+      if (!lists.kick) for (const [b, sg] of s.now()) live.push([m.t, b, sg, (SND.n[b] = (SND.n[b] || 0) + 1)]);
+      live.sort((x, y) => x[0] - y[0]).forEach((h) => one(h[1], h[0], h[2], h[3]));
+    }
+    /* a look by hand, for at(): id, or none = the look on show, dealt again */
+    const byHand = (b, id) => { EX.hand = { b, id: id || '', n: ((EX.hand && EX.hand.n) || 0) + 1 }; };
+    const other = () => { const list = playing().filter((x) => x !== lastLook); return list.length ? weighted(list) : lastLook; };
     const api = {
-      ready: false, step, cut, changed, hit, playing, showLook, lookSwitched, allLooks, soloChanged,
+      at, byHand, other, hit,
+      ready: false, step, cut, changed, playing, showLook, lookSwitched, allLooks, soloChanged,
       get page() { return page; },
       dpr(d) { if (d !== dpr) { dpr = d; if (page) redo = Math.max(redo, 1); } },
       resized() { if (page) redo = Math.max(redo, 1); },
