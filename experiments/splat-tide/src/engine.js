@@ -1472,7 +1472,8 @@ void main(){
     // a new order goes over a piece a frame: tens of megabytes at once would hold the picture up for a second
     function putPiece(list, k, order) {
       const b = list[k] = list[k] || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); if (!b.made) { b.made = true; gl.bufferData(gl.ARRAY_BUFFER, PIECE * 4, gl.DYNAMIC_DRAW); }
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, order.subarray(k * PIECE, (k + 1) * PIECE)); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      const end = Math.min(order.length, (k + 1) * PIECE); for (let i = k * PIECE; i < end; i += 32768) gl.bufferSubData(gl.ARRAY_BUFFER, (i - k * PIECE) * 4, order.subarray(i, Math.min(end, i + 32768)));      // (in bits of 128 KB: larger ones made Chrome stop for a second every few sorts, on a Mac)
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
     function bringOrder() {
       if (!coming) return; const m = coming; if (m.at * PIECE < m.order.length) putPiece(nextBufs, m.at++, m.order); if (m.at * PIECE < m.order.length) return;
