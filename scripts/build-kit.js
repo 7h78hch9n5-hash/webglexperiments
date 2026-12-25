@@ -33,4 +33,7 @@ const stamp = `Built by scripts/build-kit.js from kit/src/ (build ${hash}). Do n
 
 fs.writeFileSync(path.join(KIT, 'confluence.js'), `/* ${stamp} */\n${js}\n;\n${extra}`);
 fs.writeFileSync(path.join(KIT, 'confluence.css'), `/* ${stamp} */\n${css}`);
+// the studio loads the design system on its own, plus this one engine (its Words layer): its own copy, so it is published with it
+fs.mkdirSync(path.join(KIT, '..', 'studio', 'lib'), { recursive: true });
+fs.writeFileSync(path.join(KIT, '..', 'studio', 'lib', 'words.js'), `/* Copied from kit/words.js by npm run kit. Do not edit; edit that file. */\n${read('words.js')}`);
 console.log(`kit/confluence.js and kit/confluence.css written (build ${hash}).`);

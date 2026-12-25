@@ -42,6 +42,7 @@ const assemble = () => { if (V.mode !== 'points') panel.set('mode', 'points'); c
 const surge = s => clock.surge(s), sweep = () => clock.sweep();
 const lookHome = () => { Object.assign(S.user, {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}); vel = 0; };
 
+const flash = s => { if (!(V.laser > 0)) panel.set('laser', 2); clock.flash(s); };
 const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
 // a planned camera move: the views are kept for each scene by its name
 const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : V.source === 'alley' ? 'alley' : 'jungle',
@@ -62,21 +63,21 @@ function rejoin() {
   const P = SplatTide.numbers(V); if (V.cam !== 'path') SplatTide.stand(scene, P, S, view.pose); vel = 0;
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
-const TABS = SplatTide.tabs({air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
+const TABS = SplatTide.tabs({air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
   {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['mine', 'Your file']], value: 'jungle', tip: 'Neon alley: a street made entirely in code. Your browser builds and lights it when you open it, which takes a few seconds, and it goes on for ever. The preset Wet street suits it.'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
 const panel = Confluence.createPanel({
-  chain: true, grid: true, chainQuiet: true,
+  chain: true, grid: true, chainQuiet: true, track: SplatTide.trackOf(() => scene ? view : null),
   title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
-  quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'focus'], line: ['winddir', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
+  quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'therm', 'prism', 'focus'], line: ['prismdir', 'winddir', 'flowdir', 'laslean', 'scanturn', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
     tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
-  shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
+  shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, f: {label: 'Laser flash', run: flash}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',
-    {label: 'Assemble', run: assemble, key: 'A', group: 'Place'}, {label: 'Surge', run: surge, key: 'S', group: 'Waves'}, {label: 'Scan', run: sweep, key: 'L', group: 'Scan'}, {label: 'Back to the path', run: lookHome, key: 'R', group: 'Walk'}],
+    {label: 'Assemble', run: assemble, key: 'A', group: 'Place'}, {label: 'Surge', run: surge, key: 'S', group: 'Waves'}, {label: 'Scan', run: sweep, key: 'L', group: 'Scan'}, {label: 'Laser', run: flash, key: 'F', group: 'Lasers'}, {label: 'Back to the path', run: lookHome, key: 'R', group: 'Walk'}],
   events: [['assemble', 'It starts to assemble']],
-  reactions: [['assemble', 'Assemble', assemble], ['surge', 'Surge', surge], ['scan', 'Scan', sweep], ['datamosh', 'Datamosh', mosh]],
+  reactions: [['assemble', 'Assemble', assemble], ['surge', 'Surge', surge], ['scan', 'Scan', sweep], ['datamosh', 'Datamosh', mosh], ['laser', 'Laser flash', flash]],
   isPaused: () => paused,
 });
 const V = panel.values;
@@ -201,7 +202,7 @@ function frame(now) {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   if (view && scene) {
     const P = SplatTide.numbers(V); P.path = plan.views(); if (plan.held && !RENDERING) P.campace = 0;
-    clock.step(P, paused ? 0 : dt);
+    S.beats = panel.beats(); S.spb = 60 / (V.__tempo || 120); clock.step(P, paused ? 0 : dt);
     held = drive ? held + dt : 0;
     vel += (drive * pace() * V.holdspd * 1.2 * (1 + Math.min(1, held / 3)) - vel) * Math.min(1, dt * (drive ? 2.2 : 1.6));
     // while you walk the camera turns toward the pointer: gently near the middle, faster the farther out it is

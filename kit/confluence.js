@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 5eecdfa68d). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 74b5d4bfe3). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -166,6 +166,10 @@ const posFromHz = hz => Math.round(Math.log(hz / 0.01) / Math.log(800) * 1000);
 const fmtHz = hz => hz >= 1 ? hz.toFixed(2) + ' Hz' : (1 / hz).toFixed(hz < 0.1 ? 0 : 1) + ' s';
 
 function createPanel(spec) {
+  /* [studio] 2026-12-20 destroy(): the studio rebuilds its inspector for each layer, so a panel can be taken down whole. Its window and
+     document listeners carry one signal, its timers and the elements it puts on the page are listed, and destroy() ends them all. */
+  const KILL = new AbortController(), KI = [], KE = [];
+  const KA = (t, type, fn, o) => t.addEventListener(type, fn, Object.assign({ signal: KILL.signal }, o === true ? { capture: true } : (o || {})));
   const opt = Object.assign({
     title: 'Controls', mount: document.body, storageKey: null, start: 'open',
     lfo: true, tempo: 120, presets: null, keep: [], onChange: null, onPreset: null, onTab: null, migrate: null,
@@ -365,7 +369,7 @@ function createPanel(spec) {
     sg.classList.toggle('cs-more-l', more && sg.scrollLeft > 1); };
   function segFade() { root.querySelectorAll('.ctl-kseg2 .ctl-seg').forEach(segEdge); }
   root.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('ctl-seg')) segEdge(e.target); }, true);
-  window.addEventListener('resize', () => requestAnimationFrame(segFade));
+  KA(window, 'resize', () => requestAnimationFrame(segFade));
   new MutationObserver(() => { if (!shapeQ) shapeQ = requestAnimationFrame(shape); }).observe(body, { childList: true, subtree: true });
   new MutationObserver(() => requestAnimationFrame(segFade)).observe(root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'aria-expanded'] });   // a tab shown, a group opened
   if (!document.querySelector('link[data-ctl-font]')) {   // [surface] Inter + JetBrains Mono
@@ -375,8 +379,8 @@ function createPanel(spec) {
   }
   const fab = el('button', 'ctl-fab', GEAR);
   fab.setAttribute('aria-label', 'Show ' + opt.title);
-  (opt.mount || document.body).appendChild(root);
-  (opt.mount || document.body).appendChild(fab);
+  (KE.push(root), (opt.mount || document.body).appendChild(root));
+  (KE.push(fab), (opt.mount || document.body).appendChild(fab));
 
   /* ------------------------------------------------------- tooltips ---- */
   let openTip = null, openEd = null;
@@ -414,7 +418,7 @@ function createPanel(spec) {
     const r = node.getBoundingClientRect(), b = scrollBox.getBoundingClientRect();
     if (r.bottom > b.bottom - 8) scrollBox.scrollBy({ top: r.bottom - b.bottom + 16, behavior: 'smooth' });
   }
-  document.addEventListener('pointerdown', e => {
+  KA(document, 'pointerdown', e => {
     if (openTip && !openTip.el.contains(e.target) && !openTip.btn.contains(e.target)) closeTip();
   }, true);
 
@@ -529,7 +533,16 @@ function createPanel(spec) {
       esc(def.label || def.k) + (def.tip ? '<i aria-hidden="true">i</i>' : '') + '</button>';
   }
   /* a slider spanning a neutral value (0 in a -x..+x range) settles on it while dragging */
-  function neutralOf(def){ return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  function neutralOf(def){ if (def.neutral === false) return null; return def.neutral != null ? def.neutral : ((def.min < 0 && def.max > 0) ? 0 : null); }
+  /* [quiet] 2026-12-21 a two-way control (its neutral point strictly inside the range, not an endless angle): the bar is split at
+     that point and fills from there; a circle grows with the distance from it, filling the half on its side. neutral: false opts out */
+  function biOf(def) { const n = neutralOf(def), wrap = def.wrap != null ? !!def.wrap : def.max - def.min === 360; return !wrap && n != null && n > def.min && n < def.max ? n : null; }
+  function biMark(cell, def, v, live) {                       // --pa (or --la while an LFO or kick moves it): 0..1 away from neutral; ctl-bneg (ctl-lneg) below it
+    const n = biOf(def); if (n == null) return;
+    const a = v >= n ? (v - n) / (def.max - n) : (n - v) / (n - def.min);
+    cell.style.setProperty(live ? '--la' : '--pa', clamp(a, 0, 1).toFixed(4));
+    cell.classList.toggle(live ? 'ctl-lneg' : 'ctl-bneg', v < n);
+  }
   function snapNeutral(def, v){
     const n = neutralOf(def);
     if (n == null) return v;
@@ -599,6 +612,7 @@ function createPanel(spec) {
       cell.style.setProperty('--pv', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)).toFixed(4));   // [quiet]
       cell.style.setProperty('--p', (wrap ? ((v - o.min) / span) : clamp((v - o.min) / span, 0, 1)) * 100 + '%');   // [surface]
       { const n = neutralOf(o); cell.style.setProperty('--z', (n == null ? 0 : clamp((n - o.min) / span, 0, 1)) * 100 + '%'); }
+      { const b = biOf(o); cell.classList.toggle('ctl-bi', b != null); if (b != null) { cell.style.setProperty('--zv', ((b - o.min) / span).toFixed(4)); biMark(cell, o, v); } }   // [quiet] 2026-12-21
       out.textContent = t; out.classList.toggle('ctl-klong', t.length > 7); out.classList.toggle('ctl-kmid', t.length > 5);   // [surface]
       knob.title = o.label + ': ' + t + '\nDrag up or down (Shift: fine).' + (o.edit === false ? '' : ' Double-click to type.');
     };
@@ -1213,7 +1227,7 @@ function createPanel(spec) {
       } else if (QS && r.cell) {                                   // [quiet] the mark follows the LFO (and a trigger: [gallery])
         const d = defs[k], on = !!(lfoOn(k) && lfos[k] && lfos[k].on && d && k in outNow), live = on || !!(kc && k in outNow);
         r.cell.classList.toggle('ctl-lfoon', on);
-        if (live) r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); else r.cell.style.removeProperty('--lv');
+        if (live) { r.cell.style.setProperty('--lv', clamp((outNow[k] - d.min) / (d.max - d.min || 1), 0, 1).toFixed(4)); biMark(r.cell, d, outNow[k], true); } else r.cell.style.removeProperty('--lv');
         qsLive(r, k, live);
       }
       if (!lfoOn(k) || !(k in outNow)) { r.mark.style.display = 'none'; continue; }
@@ -1472,7 +1486,7 @@ function createPanel(spec) {
       const row = el('div', 'ctl-prow');
       const x = el('button', 'ctl-pdel', '\u00d7');
       x.setAttribute('aria-label', 'Delete ' + u.name); x.title = 'Delete';
-      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); });
+      x.addEventListener('click', () => { userPresets.splice(i, 1); persist(); renderUser(); if (opt.onUser) opt.onUser('remove', u.name); });
       row.append(presetItem(u.name, '', () => { histHint('Preset ' + u.name); applyValues(Object.assign({}, defaults, u.values), u.name); }, u.thumb), x);
       userWrap.appendChild(row);
     });
@@ -1527,7 +1541,7 @@ function createPanel(spec) {
   openState = saved.open || {};
   lfos = saved.lfos || {};
   rules = Array.isArray(saved.rules) ? saved.rules : [];
-  userPresets = saved.user || [];
+  userPresets = saved.user || opt.user || [];                              // [studio] opt.user: the viewer's presets, kept by the page (opt.onUser tells it)
   seed('__tempo', opt.tempo);
   defs.__tempo = { k: '__tempo', label: 'Tempo', min: 40, max: 220, step: 1, lfo: false, format: v => v.toFixed(0) + ' BPM' };
 
@@ -1649,6 +1663,7 @@ function createPanel(spec) {
       const i = userPresets.findIndex(u => u.name === name);
       if (i >= 0) { userPresets[i].values = vals; userPresets[i].lfos = pl; } else userPresets.push({ name, values: vals, lfos: pl });
       nameField.value = ''; persist(); renderUser(); activePreset = name; refreshPresetChips();
+      if (opt.onUser) opt.onUser('save', name);                                 // [studio]
       if (opt.snapPreset) Promise.resolve(opt.snapPreset()).then(url => { const u = userPresets.find(q => q.name === name); if (u && url) { u.thumb = url; persist(); renderUser(); } }).catch(() => {});   // [project] its picture
     });
     saveRow.append(nameField, saveBtn);
@@ -1657,8 +1672,8 @@ function createPanel(spec) {
     inner.appendChild(root.querySelector('.ctl-iorow'));
     renderUser();
   }
-  { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab
-    if (io && io.parentNode === root) { const first = body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
+  { const io = root.querySelector('.ctl-iorow');                   // no Presets tab: the row goes at the foot of the first tab ([studio] foot: false: nowhere)
+    if (io && io.parentNode === root) { const first = opt.foot !== false && body.firstElementChild; if (first) { first.appendChild(el('div', 'ctl-kline', 'Settings')); first.appendChild(io); } else io.remove(); } }
 
   /* scenes & macros: their own tab, after Presets. The rows are made here; macroFire() and the rest come later */
   if (SC.on && tabIds.length) {
@@ -1788,9 +1803,9 @@ function createPanel(spec) {
   }
   undoBtn.addEventListener('click', undo); redoBtn.addEventListener('click', redo); histBtn.addEventListener('click', () => toggleHist());
   /* a drag is one step: it is taken when the pointer lets go, wherever the drag happened (a knob, or the picture itself) */
-  window.addEventListener('pointerdown', () => { hHold = true; }, true);
+  KA(window, 'pointerdown', () => { hHold = true; }, true);
   const hRelease = () => { if (!hHold) return; hHold = false; if (hTimer) { clearTimeout(hTimer); hTimer = setTimeout(histCommit, 60); } };
-  window.addEventListener('pointerup', hRelease, true); window.addEventListener('pointercancel', hRelease, true);
+  KA(window, 'pointerup', hRelease, true); KA(window, 'pointercancel', hRelease, true);
   setTimeout(() => {                                       // the first step is the page as it opened, once its own start-up has settled
     H = [{ label: 'Opened', state: hState(), preset: activePreset }]; H[0].key = JSON.stringify(H[0].state);
     hpos = 0; hQuiet = performance.now() + 1500; renderHist();
@@ -1999,7 +2014,7 @@ function createPanel(spec) {
         i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
         i.addEventListener('blur', () => done(true));
       });
-      show(); setInterval(show, 300);
+      show(); KI.push(setInterval(show, 300));
     }
     /* [dock] previous / next preset, as the arrow keys; shown while there are two or more presets */
     presetArrows = [[-1, 'Previous preset', '<path d="M14.5 6 8.5 12l6 6"/>'], [1, 'Next preset', '<path d="M9.5 6l6 6-6 6"/>']].map(([d, label, path]) => {
@@ -2077,12 +2092,12 @@ function createPanel(spec) {
     }
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => barEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => dockEl.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
-    (opt.mount || document.body).appendChild(barEl);
-    (opt.mount || document.body).appendChild(dockEl);
+    (KE.push(barEl), (opt.mount || document.body).appendChild(barEl));
+    (KE.push(dockEl), (opt.mount || document.body).appendChild(dockEl));
     /* the dock is centred in what the side panel leaves of the window; the bar sits top left */
     const place = () => { const v = (document.documentElement.clientWidth >= 820 ? (root.classList.contains('ctl-hidden') ? 0 : root.offsetWidth) + ((r => r && getComputedStyle(r).position === 'absolute' ? r.offsetWidth : 0)(root.querySelector('.cs-rail'))) : 0) + 'px';   /* [dock] the panel and its rail sit at the right edge */ barEl.style.setProperty('--ctl-bar-inset', v); dockEl.style.setProperty('--ctl-bar-inset', v); };   // [surface] the rail and the margin too
     new MutationObserver(() => { place(); setTimeout(place, 260); }).observe(root, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('resize', () => { place(); Object.keys(floats).forEach(fitFloat); placeFloats(); }); place();
+    KA(window, 'resize', () => { place(); Object.keys(floats).forEach(fitFloat); placeFloats(); }); place();
     if (window.ResizeObserver) new ResizeObserver(() => placeFloats()).observe(dockEl);
   }
   if (opt.actions && opt.actions.length) {
@@ -2103,7 +2118,8 @@ function createPanel(spec) {
     fab.addEventListener(ev, e => e.stopPropagation(), { passive: true });
   });
   /* keyboard: H hides, E folds, Escape closes a popover, plus opt.shortcuts */
-  window.addEventListener('keydown', e => {
+  KA(window, 'keydown', e => {
+    if (opt.keys === false) return;                          // [studio] a second panel on the page leaves the keys to the first
     const t = e.target;
     if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range'))) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey) {
@@ -2501,8 +2517,8 @@ function createPanel(spec) {
     press = { x: e.clientX, y: e.clientY, t: e.target, src: sourceOf(e.target), id: e.pointerId };
   }, true);
   ['click', 'dblclick', 'contextmenu'].forEach(ev => root.addEventListener(ev, e => { if (inEdit(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true));
-  document.addEventListener('pointerdown', e => { if (epFor && !root.contains(e.target)) closeEpop(); }, true);
-  window.addEventListener('pointermove', e => {
+  KA(document, 'pointerdown', e => { if (epFor && !root.contains(e.target)) closeEpop(); }, true);
+  KA(window, 'pointermove', e => {
     if (!press || e.pointerId !== press.id) return;
     if (!drag) {
       if (!press.src || press.src.fixed || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
@@ -2510,12 +2526,12 @@ function createPanel(spec) {
     }
     drag.x = e.clientX; drag.y = e.clientY; moveDrag();
   });
-  window.addEventListener('pointerup', e => {
+  KA(window, 'pointerup', e => {
     if (!press || e.pointerId !== press.id) return;
     const p = press; press = null;
     if (drag) endDrag(true); else editClick(p.t, p.src);
   });
-  window.addEventListener('pointercancel', () => { if (drag) endDrag(false); press = null; });
+  KA(window, 'pointercancel', () => { if (drag) endDrag(false); press = null; });
 
   function startDrag() {
     const src = press.src, n = src.node, r = n.getBoundingClientRect();
@@ -2928,23 +2944,23 @@ function createPanel(spec) {
     camHint = el('div', 'ctl-camhint', coarse ? 'Drag to orbit · two fingers pan and pinch · double-tap to look there'
                                               : 'Drag to orbit · right-drag to pan · scroll to zoom · double-click to look there');
     camHint.setAttribute('aria-hidden', 'true');
-    document.body.append(camBtn, camHint);
+    KE.push(camBtn, camHint); document.body.append(camBtn, camHint);
     camBtn.addEventListener('click', () => setCamera(!camOn));
     ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => camBtn.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
 
-    window.addEventListener('keydown', e => { if (e.key === 'Control' && !camHeld) { camHeld = true; camSync(); } });
-    window.addEventListener('keydown', e => {                // S saves a view while camera mode is on
+    KA(window, 'keydown', e => { if (e.key === 'Control' && !camHeld) { camHeld = true; camSync(); } });
+    KA(window, 'keydown', e => {                // S saves a view while camera mode is on
       const t = e.target, typing = t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'range') || t.isContentEditable);
       if (!typing && camOn && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); e.stopImmediatePropagation(); saveView(); }
     }, true);
-    window.addEventListener('keyup', e => { if (e.key === 'Control' && camHeld) { camHeld = false; camSync(); } });
-    window.addEventListener('blur', () => { if (camHeld) { camHeld = false; camSync(); } });
+    KA(window, 'keyup', e => { if (e.key === 'Control' && camHeld) { camHeld = false; camSync(); } });
+    KA(window, 'blur', () => { if (camHeld) { camHeld = false; camSync(); } });
 
     const onCanvas = t => { const cv = camCanvas(); return !!cv && t === cv; };
     const at = e => { const r = camCanvas().getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     const two = () => { const p = [...camPts.values()].slice(0, 2); return { cx: (p[0].x + p[1].x) / 2, cy: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) }; };
     const swallow = e => { e.preventDefault(); e.stopImmediatePropagation(); };
-    window.addEventListener('pointerdown', e => {
+    KA(window, 'pointerdown', e => {
       if (!(camActive() || camDrag) || !onCanvas(e.target)) return;
       swallow(e);
       camPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2953,7 +2969,7 @@ function createPanel(spec) {
       camDrag = camPts.size >= 2 ? Object.assign({ mode: 'two' }, two()) : { mode: pan ? 'pan' : 'orbit' };
       camSync();
     }, true);
-    window.addEventListener('pointermove', e => {
+    KA(window, 'pointermove', e => {
       if (!camDrag || !camPts.has(e.pointerId)) return;
       swallow(e);
       const p = camPts.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -2975,14 +2991,14 @@ function createPanel(spec) {
       else if (camDrag && camDrag.mode === 'two') camDrag = { mode: 'orbit' };   // one finger left: it orbits from here
       camSync();
     };
-    window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true);
-    ['click', 'contextmenu'].forEach(ev => window.addEventListener(ev, e => { if (onCanvas(e.target) && (camActive() || camDrag)) swallow(e); }, true));
-    window.addEventListener('dblclick', e => {
+    KA(window, 'pointerup', up, true); KA(window, 'pointercancel', up, true);
+    ['click', 'contextmenu'].forEach(ev => KA(window, ev, e => { if (onCanvas(e.target) && (camActive() || camDrag)) swallow(e); }, true));
+    KA(window, 'dblclick', e => {
       if (!camActive() || !onCanvas(e.target)) return;
       swallow(e);
       if (CAM.focus) { histHint('Look here'); CAM.focus(...at(e)); }
     }, true);
-    window.addEventListener('wheel', e => {
+    KA(window, 'wheel', e => {
       if (!camActive() || !onCanvas(e.target)) return;
       swallow(e);
       const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
@@ -3093,7 +3109,7 @@ function createPanel(spec) {
       qpop.setAttribute('role', 'dialog');
       qpop.querySelector('.ctl-icon').addEventListener('click', qClose);
       ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => qpop.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
-      (opt.mount || document.body).appendChild(qpop);
+      (KE.push(qpop), (opt.mount || document.body).appendChild(qpop));
     }
     const title = qSec ? [...qG.inner.querySelectorAll(':scope > .ctl-kline')].find(k => lc(k.textContent) === qSec) : null;
     qpop.querySelector('b').textContent = title ? title.textContent : gName(gid); qpop.setAttribute('aria-label', qpop.querySelector('b').textContent);
@@ -3123,9 +3139,9 @@ function createPanel(spec) {
   }
   if (opt.statusGroup && barStatus) barStatus.addEventListener('click', () => (qpop && !qpop.hidden && qBtn === barStatus ? qClose() : qOpen()));
   if (barEl) {
-    window.addEventListener('resize', qPlace);
-    document.addEventListener('pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && (barEl.contains(e.target) || (dockEl && dockEl.contains(e.target))))) qClose(); }, true);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && qpop && !qpop.hidden && !(e.target && e.target.closest && e.target.closest('.ctl-panel:not(.ctl-qpop)'))) { e.stopImmediatePropagation(); qClose(); } }, true);
+    KA(window, 'resize', qPlace);
+    KA(document, 'pointerdown', e => { if (qpop && !qpop.hidden && !qpop.contains(e.target) && !(qBtn && qBtn.contains(e.target)) && !(e.button === 2 && (barEl.contains(e.target) || (dockEl && dockEl.contains(e.target))))) qClose(); }, true);
+    KA(document, 'keydown', e => { if (e.key === 'Escape' && qpop && !qpop.hidden && !(e.target && e.target.closest && e.target.closest('.ctl-panel:not(.ctl-qpop)'))) { e.stopImmediatePropagation(); qClose(); } }, true);
   }
   function syncBarToggles() {                                 // on/off items on the bar: lit while on
     for (const [b, a] of barToggles) { let on = false; try { on = !!a.on(api); } catch (e) {} if (b.__on !== on) { b.__on = on; b.setAttribute('aria-pressed', on ? 'true' : 'false'); } }
@@ -3356,7 +3372,7 @@ function createPanel(spec) {
   const lpEnd = e => { if (lp && e.pointerId === lp.id) { clearTimeout(lp.t); lp = null; } };
   root.addEventListener('pointermove', e => { if (lp && e.pointerId === lp.id && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 8) lpEnd(e); }, true);
   root.addEventListener('pointerup', lpEnd, true); root.addEventListener('pointercancel', lpEnd, true);
-  document.addEventListener('pointerdown', e => { if (!cmenu.hidden && !root.contains(e.target)) closeCmenu(); }, true);
+  KA(document, 'pointerdown', e => { if (!cmenu.hidden && !root.contains(e.target)) closeCmenu(); }, true);
   cmenu.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCmenu(); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -3646,11 +3662,13 @@ function createPanel(spec) {
       render: S('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'),
       history: S('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
     };
-    const NAMES = Object.assign({ search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
+    const OWN = Object.fromEntries(Object.entries(opt.railNames || {}).filter(([k]) => !IC[k]));   // [studio] 2026-12-23 railNames with an id of the page's own = a rail section of its own, before the kit's
+    const NAMES = Object.assign({}, OWN, { search: 'Search', presets: 'Presets', engine: 'Engine', audio: 'Sound', pointer: 'Pointer', events: 'Events', macro: 'Macro', fx: 'FX', post: 'Post', render: 'Render', history: 'History' }, opt.railNames || {});   // [project] railNames / railIcons rename a section
     Object.assign(IC, opt.railIcons || {});
     const camTabId = () => camBtn && tabIds.find(t => t === 'camera' || /^camera$/i.test(String(tabName(t) || '').trim()));
     const secOf = id => {
       if (id === 'presets') return 'presets';
+      { const own = String(id).split('-')[0]; if (OWN[own]) return own; }      // [studio] tab 'gallery' and 'gallery-fx' both sit in the section 'gallery'
       if (HIDE_TAB.has(id)) return '';                             // [project] a hidden tab belongs to no section
       if (QS && id && id === camTabId()) return 'camera';         // [quiet] the camera's tab belongs to the camera button alone
       if (id === '__scenes' || (opt.side === 'left' && id === 'macro')) return 'macro';   // [project] the project's Macro tab
@@ -3721,7 +3739,8 @@ function createPanel(spec) {
     histPop.querySelector('.ctl-hist-head').append(undoBtn, redoBtn);
     /* the keys, at the foot of Presets with the settings */
     const pin = (panes.presets && panes.presets.querySelector('.ctl-presets')) || panes[tabIds[0]];
-    if (pin) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);
+    if (pin && (opt.foot !== false || panes.presets)) pin.append(el('div', 'ctl-kline', 'Keyboard'), keysFoot);   // [studio] foot: false: only on a Presets tab
+    else if (opt.foot === false) keysFoot.remove();
     let sec = '', back = 'engine', quiet = false; const last = {};
     const tabsIn = s => tabIds.filter(t => secOf(t) === s);
     CS.sub = () => {};                                       // no line under a name any more
@@ -3777,7 +3796,7 @@ function createPanel(spec) {
         const t = 'Tempo \u2192 ' + Math.round(values.__tempo || 0); if (tempoC.textContent !== t) tempoC.textContent = t;
         const f = String(CS.fps || '').trim(); fpsC.hidden = !f; if (fpsC.textContent !== f) fpsC.textContent = f;
       };
-      upd(); setInterval(upd, 500);
+      upd(); KI.push(setInterval(upd, 500));
       /* [project] 2026-12-08d: in FX and in Post, Copy and Paste (top right) carry that section's settings and LFOs from one
          experiment to another (or one scene to the next) through localStorage 'cfx-clip-fx' / 'cfx-clip-post'. What the other
          experiment has too is set (every FX setting and Glow are shared; a page's own Finish only reaches the same page) */
@@ -3991,6 +4010,15 @@ function createPanel(spec) {
       writeStore(); Object.keys(floats).forEach(fitFloat); syncDock(); syncBarToggles(); return api;
     },
     on(name, fn) { if (listeners[name]) listeners[name].push(fn); return api; },
+    // [studio] 2026-12-20 take the panel down: its listeners, timers and elements go; its values object stays readable
+    destroy() {
+      if (KILL.signal.aborted) return;
+      closeTip(); closeEd(); clearTimeout(hTimer);
+      KILL.abort(); KI.forEach(clearInterval); KI.length = 0;
+      KE.forEach(x => x && x.remove()); KE.length = 0;
+      Object.keys(listeners).forEach(n => { listeners[n].length = 0; });
+      document.documentElement.classList.remove('ctl-cam-on');
+    },
   };
 
   startLayout();
@@ -5647,6 +5675,9 @@ window.Confluence = { createPanel: window.createPanel };
     const V = new Proxy({}, { get: (_, k) => o.get(k) });
     const canvas = o.canvas, ctx = canvas.getContext('2d');
     let dpr = 1;
+    // o.view() (the studio): the page is laid out in a frame of its own [w, h, scale] and drawn scaled, so it looks the same at any size
+    const view = () => (o.view ? o.view() : null), VW = () => { const v = view(); return v ? v[0] : canvas.width; }, VH = () => { const v = view(); return v ? v[1] : canvas.height; };
+    let nowMs = () => performance.now();
     // ---------------------------------------------------------------- the page
     // a seeded random for building a page: the same seed lays the same page out again, so a setting can change without reshuffling
     let rs = 1;
@@ -5709,7 +5740,7 @@ window.Confluence = { createPanel: window.createPanel };
     function lookFs(id) { const l = LOOKS.find((x) => x[0] === id), pre = l[3]; return (V[pre + '_sz'] === 'own' ? V[pre + '_size'] : V.size * l[4]) * dpr; }
     // running lines of words, from off the left edge, to the bottom; each word has room for itself only (slot), so nothing overlaps
     function runLines(fs, fam, ld, wsp, cr, deco) {
-      const W = canvas.width, H = canvas.height, lh = fs * ld, sp = fs * wsp, its = [];
+      const W = VW(), H = VH(), lh = fs * ld, sp = fs * wsp, its = [];
       setFont(fs, fam);
       for (let y = -fs * 0.2 * R(); y < H; y += lh) {
         let x = -R() * cr * fs * 10;
@@ -5724,7 +5755,7 @@ window.Confluence = { createPanel: window.createPanel };
     }
     const BUILD = {
       scatter(P, fam) {          // single words in columns, in runs down each column; each column a lane that can travel up or down
-        const fs = lookFs('scatter'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh) + 1, its = [], ra = Math.max(1, V.sc_run);
+        const fs = lookFs('scatter'), W = VW() - o.inset() * dpr, H = VH(), C = Math.round(V.sc_cols), cw = W / C, lh = fs * V.sc_lead, rows = Math.ceil(H / lh) + 1, its = [], ra = Math.max(1, V.sc_run);
         setFont(fs, fam);
         for (let c = 0; c < C; c++) {
           let on = false, run = 0;
@@ -5752,7 +5783,7 @@ window.Confluence = { createPanel: window.createPanel };
         });
       },
       big(P, fam) {              // a few big lines, repeated down the page; each row a loop of words that can travel sideways
-        const W = canvas.width, H = canvas.height, bfs = V.bg_size * dpr, wt = V.bg_weight, lh = bfs * V.bg_lead, n = Math.max(1, Math.round(V.bg_n)), its = [];
+        const W = VW(), H = VH(), bfs = V.bg_size * dpr, wt = V.bg_weight, lh = bfs * V.bg_lead, n = Math.max(1, Math.round(V.bg_n)), its = [];
         setFont(bfs, fam, wt);
         const lines = [], sp = bfs * 0.28, side = V.bg_side;
         for (let i = 0; i < n; i++) {     // each line runs past the width, cut by its edges, and is long enough to loop unseen
@@ -5777,7 +5808,7 @@ window.Confluence = { createPanel: window.createPanel };
         return its;
       },
       caps(P, fam) {             // capitals on a grid of letter cells (every cell is an item, so letters can come and go)
-        const W = canvas.width - o.inset() * dpr, H = canvas.height, cfs = V.cp_size * dpr, cw = cfs * V.cp_sp, ch = cfs * V.cp_rowsp, C = Math.max(2, Math.floor(W / cw)), rows = Math.ceil(H / ch), its = [];
+        const W = VW() - o.inset() * dpr, H = VH(), cfs = V.cp_size * dpr, cw = cfs * V.cp_sp, ch = cfs * V.cp_rowsp, C = Math.max(2, Math.floor(W / cw)), rows = Math.ceil(H / ch), its = [];
         const cx = (W - C * cw) / 2;
         let stream = '';
         while (stream.length < C * rows * 1.1) stream += oneWord().toUpperCase() + ' ';
@@ -5798,7 +5829,7 @@ window.Confluence = { createPanel: window.createPanel };
         return its;
       },
       fill(P, fam) {             // the column grid covered in blocks
-        const fs = lookFs('fill'), W = canvas.width - o.inset() * dpr, H = canvas.height, C = Math.round(V.fl_cols), cw = W / C, lh = fs * V.fl_lead, rows = Math.ceil(H / lh), gap = V.fl_gap * dpr, vg = Math.min(gap, lh * 0.4), its = [];   // rows keep most of their height
+        const fs = lookFs('fill'), W = VW() - o.inset() * dpr, H = VH(), C = Math.round(V.fl_cols), cw = W / C, lh = fs * V.fl_lead, rows = Math.ceil(H / lh), gap = V.fl_gap * dpr, vg = Math.min(gap, lh * 0.4), its = [];   // rows keep most of their height
         setFont(fs, fam);
         const bg = pick(P.m);
         for (let c = 0; c < C; c++) for (let r = 0; r < rows; r++) {
@@ -5900,7 +5931,7 @@ window.Confluence = { createPanel: window.createPanel };
     }
     // Spaced capitals › Keeps changing: on each step some cells take a new letter (flickering in), and some marks cut elsewhere
     function capsStep() {
-      const its = page.its, P = page.P, now = performance.now();
+      const its = page.its, P = page.P, now = nowMs();
       if (V.cp_live > 0) for (const it of its) {
         if (R() >= V.cp_live) continue;
         let t = pick(oneWord().toUpperCase().replace(/ /g, '') || 'A');
@@ -5956,11 +5987,11 @@ window.Confluence = { createPanel: window.createPanel };
         if ((it.cap && !it.t) || hr(page.seed, Math.floor(it.seed * 1e6), 11) >= amt || shown(it, age, mode, flickT) == null) continue;
         let [x, y] = posOf(it);
         if (xf) [x, y] = xf(x, y, it.w, it.h);
-        if (y < -it.h || y > canvas.height || x > canvas.width + it.w || x + it.w < -it.w) continue;
+        if (y < -it.h || y > VH() || x > VW() + it.w || x + it.w < -it.w) continue;
         if (it.cap) pts.push([x + it.w / 2, y + it.h / 2, it.r]);          // a letter: its cell's middle (lines run under the letters)
         else pts.push([x - it.fs * (it.weight ? 0.14 : 0.3), y + it.h / 2, it.lane]);   // a word: just before it
       }
-      const across = g('across') !== 'any', reach = g('reach') * canvas.width, K = Math.round(g('k')), seen = new Set(), lw = g('w') * dpr;
+      const across = g('across') !== 'any', reach = g('reach') * VW(), K = Math.round(g('k')), seen = new Set(), lw = g('w') * dpr;
       ctx.strokeStyle = ctx.fillStyle = g('col') === 'dim' ? P.dim : g('col') === 'mark' ? P.m[0] : P.ink;
       ctx.lineWidth = lw;
       ctx.lineCap = 'round';
@@ -5997,12 +6028,12 @@ window.Confluence = { createPanel: window.createPanel };
       }
     }
     function draw(b) {
-      const W = canvas.width, H = canvas.height, P0 = page.P, age = b - page.t0, mode = page.appear, now = performance.now();
+      const W = VW(), H = VH(), P0 = page.P, age = b - page.t0, mode = page.appear, now = nowMs();
       // Reacts to sound, for this frame: colours swapped, spacing spread, the size pulse, outline flips, highlights lit
       const inv = V.rs_inv === 'toggle' ? SND.inv : V.rs_inv === 'flash' && SND.t - SND.invT < V.rs_invhold;
       const sw = (c) => (c === P0.bg ? P0.ink : c === P0.ink ? P0.bg : c);
       const P = inv ? Object.assign({}, P0, { bg: P0.ink, ink: P0.bg }) : P0;
-      const ky = V.rs_lead * SND.env[V.rs_spband], kx = V.rs_wide * SND.env[V.rs_spband], cx = (W - o.inset() * dpr) / 2, cy = H / 2;
+      const ky = V.rs_lead * SND.env[V.rs_spband], kx = V.rs_wide * SND.env[V.rs_spband], cx = (W - o.inset() * (view() ? 1 : dpr)) / 2, cy = H / 2;
       const spread = ky > 1e-3 || kx > 1e-3;
       const at = (x, y, w, h) => [cx + (x + w / 2 - cx) * (1 + kx) - w / 2, cy + (y + h / 2 - cy) * (1 + ky) - h / 2];
       const pulse = V.rs_size > 0 && SND.pz > 0.004 ? V.rs_size * SND.pz : 0;
@@ -6076,7 +6107,7 @@ window.Confluence = { createPanel: window.createPanel };
 
     // ---------------------------------------------------------------- Reacts to sound
     const LV = { kick: 'bass', snare: 'mid', hat: 'high', loud: 'level' }, EVB = { 'snd-kick': 'kick', 'snd-snare': 'snare', 'snd-hat': 'hat', 'snd-loud': 'loud' };
-    const SND = { q: [], env: { kick: 0, snare: 0, hat: 0, loud: 0 }, pz: 0, pzN: 0, olN: 0, olS: 0, inv: false, invT: -9, t: 0 };
+    const SND = { q: [], n: {}, env: { kick: 0, snare: 0, hat: 0, loud: 0 }, pz: 0, pzN: 0, olN: 0, olS: 0, inv: false, invT: -9, t: 0 };
     const level = (b) => { const s = o.sound ? o.sound() : C.sound; try { return s && s.level ? +s.level(LV[b]) || 0 : 0; } catch (e) { return 0; } };
     function hit(ev, sg) { const b = EVB[ev]; if (b && SND.q.length < 64) SND.q.push([b, sg == null ? 1 : +sg]); }   // (a layer not drawn for a while keeps only a few)
     function soundStep(dt) {
@@ -6135,11 +6166,101 @@ window.Confluence = { createPanel: window.createPanel };
       soundStep(paused ? 0 : dt);
       if (redo && page) { build(page.id, page.seed, redo === 2 ? b : page.t0, page.n); redo = 0; }
       if (page) draw(paused ? page.t0 + 99 : b);
-      else if (o.clear && o.clear()) ctx.clearRect(0, 0, canvas.width, canvas.height);
-      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+      else if (o.clear && o.clear()) ctx.clearRect(0, 0, VW(), VH());
+      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, VW(), VH()); }
     }
+    /* the page as it is at a moment, worked out from the beat alone (the studio: a scrub, a loop and a render all show the same).
+       m = { b beats, t seconds, bps beats a second, jumped, seed (which variation), key (all settings but the live ones, as one text) }.
+       Every half slot of New look every decides by its own number whether it cuts, to which look and with which words; churn and
+       Spaced capitals' changes are drawn from the number of their sixteenth. A look asked for by hand holds until the next cut. */
+    const EX = { key: null, chain: '', upto: -1, n: 0, id: '', slot: 0, page: '', q: 0, hand: null };
+    const int = (s, i, k) => Math.floor(hr(s, i, k) * 4294967295) + 1;
+    function slotLook(i, seed) {           // which look slot i cuts to (the same rules as cut)
+      const list = playing(); srand(int(seed, i, 21));
+      if (!list.length) return '';
+      let id = EX.id;
+      if (!(list.includes(id) && R() < V.same)) id = weighted(list.length > 1 ? list.filter((x) => x !== id) : list);
+      return list.includes(id) ? id : weighted(list);
+    }
+    function at(m) {
+      const ev = +V.every, half = ev / 2, seed = Math.round(m.seed || 1), slot = ev > 0 ? Math.max(0, Math.floor(m.b / half + 1e-6)) : 0;
+      const ck = [seed, ev, V.irreg, V.same, V.solo].concat(LOOKS.map((l) => V['lk_' + l[0]] + ':' + V[l[3] + '_w'])).join();
+      if (m.jumped) EX.hand = null;
+      if (EX.chain !== ck || slot < EX.upto) { EX.chain = ck; EX.upto = -1; EX.n = 0; EX.id = ''; EX.slot = 0; if (EX.hand && EX.hand.b > m.b) EX.hand = null; }
+      for (let i = EX.upto + 1; i <= slot; i++) {
+        const r = hr(seed, i, 20);
+        if (i && !(i % 2 === 0 ? r >= V.irreg * 0.5 : r < V.irreg * 0.3)) continue;
+        EX.n++; EX.id = slotLook(i, seed); EX.slot = i;
+      }
+      EX.upto = slot;
+      let id = EX.id, t0 = ev > 0 ? EX.slot * half : 0, sd = int(seed, EX.slot, 22), n = EX.n;
+      if (EX.hand && EX.hand.b >= t0) { id = EX.hand.id || id; t0 = EX.hand.b; sd = int(seed, Math.round(t0 * 96), 23); n += EX.hand.n; } else EX.hand = null;
+      const q = Math.floor(m.b * 4 + 1e-6), pk = id + sd, ms = (b) => (m.t - (m.b - b) / m.bps) * 1000;
+      const caps = Math.max(1, Math.round((+V.cp_step || 0.5) * 4));
+      nowMs = () => m.t * 1000;
+      if (!id) page = null;
+      else if (m.jumped || pk !== EX.page || m.key !== EX.key || !page) {
+        const same = !m.jumped && pk === EX.page && page;
+        if (!same) page = null;
+        build(id, sd, t0, n);
+        EX.q = Math.max(Math.floor(t0 * 4 + 1e-6), q - 64);       // what changed since the cut, played again (four bars at most)
+        if (!same) travel(Math.max(0, (m.b - t0) / m.bps));
+      } else travel(m.dt);
+      EX.page = id ? pk : ''; EX.key = m.key; lastLook = id;
+      if (page) while (EX.q < q) {
+        EX.q++;
+        nowMs = () => ms(EX.q / 4);
+        srand(int(sd, EX.q, 24)); churn(page.P);
+        if (id === 'caps' && EX.q % caps === 0) { srand(int(sd, EX.q, 25)); capsStep(); }
+      }
+      nowMs = () => m.t * 1000;
+      soundAt(m, sd, m.t - (m.b - t0) / m.bps);
+      const v = view(); ctx.setTransform(v ? v[2] : 1, 0, 0, v ? v[2] : 1, 0, 0);
+      if (page) draw(m.b);
+      else if (o.clear && o.clear()) ctx.clearRect(0, 0, VW(), VH());
+      else { ctx.fillStyle = V.c0; ctx.fillRect(0, 0, VW(), VH()); }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    /* Reacts to sound, for at(). m.sound = { all(band): every hit of the file, [[seconds, strength], …], or null when the sound is live;
+       now(): the hits since the last frame, [[band, strength], …]; level(band, seconds) }. With a file everything is worked out from
+       its hits, each by its number, so a moment always looks the same; what came before a jump is played again first. */
+    const SA = { t: 0, page: null };
+    function soundAt(m, sd, from) {
+      const s = m.sound, bands = Object.keys(SND.env); if (!s) return;
+      const lists = {}; bands.forEach((b) => { lists[b] = s.all(b); });
+      const jump = m.jumped || m.again || m.t < SA.t || m.t - SA.t > 0.5, fresh = page !== SA.page, S0 = SA.t;
+      const settle = (dt, t) => bands.forEach((b) => { const L = s.level(b, t), e = SND.env[b];
+        SND.env[b] = e + (L - e) * (1 - Math.exp(-dt / (L > e ? 0.03 : Math.max(0.03, V.rs_spset)))); });
+      if (jump) {
+        bands.forEach((b) => { SND.env[b] = 0; }); SND.pz = 0; SND.olN = 0; SND.inv = false; SND.invT = -9;
+        if (V.rs_lead > 0 || V.rs_wide > 0 || (V.rs_hl > 0 && V.rs_hlhow === 'level')) for (let i = 240; i > 0; i--) settle(1 / 60, m.t - (i - 1) / 60);
+      } else if (m.dt > 0) settle(m.dt, m.t);
+      if (!jump) SND.pz *= Math.exp(-(m.t - S0) / Math.max(0.03, V.rs_szfade) * 2.3);
+      SND.t = m.t; SA.t = m.t; SA.page = page;
+      const one = (b, t, sg, n) => {        // the n-th hit of its band, at t
+        if (V.rs_hl > 0 && V.rs_hlhow === 'hits' && b === V.rs_hlband && page && t >= from && (jump || fresh || t > S0)) { SND.t = t; srand(int(sd, n, 26)); lightUp(sg); SND.t = m.t; }
+        if (!jump && t <= S0) return;
+        if (V.rs_size > 0 && b === V.rs_szband) { SND.pz = Math.max(SND.pz, sg * Math.exp(-(m.t - t) / Math.max(0.03, V.rs_szfade) * 2.3)); SND.pzN = n; }
+        if (b === V.rs_swband) { SND.olN = n; SND.olS = sg; SND.inv = V.rs_inv === 'toggle' && n % 2 === 1; SND.invT = t; }
+      };
+      const live = [];
+      for (const b of bands) {
+        const L = lists[b]; if (!L) continue;
+        let i = L.length; while (i > 0 && L[i - 1][0] > m.t) i--;
+        let j = i; const since = jump || fresh ? Math.min(m.t - 8, jump ? m.t : S0) : S0;
+        while (j > 0 && L[j - 1][0] > since) j--;
+        if (jump && j === i && i) j = i - 1;                          // the last hit still counts for what it switched
+        for (; j < i; j++) live.push([L[j][0], b, L[j][1], j + 1]);
+      }
+      if (!lists.kick) for (const [b, sg] of s.now()) live.push([m.t, b, sg, (SND.n[b] = (SND.n[b] || 0) + 1)]);
+      live.sort((x, y) => x[0] - y[0]).forEach((h) => one(h[1], h[0], h[2], h[3]));
+    }
+    /* a look by hand, for at(): id, or none = the look on show, dealt again */
+    const byHand = (b, id) => { EX.hand = { b, id: id || '', n: ((EX.hand && EX.hand.n) || 0) + 1 }; };
+    const other = () => { const list = playing().filter((x) => x !== lastLook); return list.length ? weighted(list) : lastLook; };
     const api = {
-      ready: false, step, cut, changed, hit, playing, showLook, lookSwitched, allLooks, soloChanged,
+      at, byHand, other, hit,
+      ready: false, step, cut, changed, playing, showLook, lookSwitched, allLooks, soloChanged,
       get page() { return page; },
       dpr(d) { if (d !== dpr) { dpr = d; if (page) redo = Math.max(redo, 1); } },
       resized() { if (page) redo = Math.max(redo, 1); },

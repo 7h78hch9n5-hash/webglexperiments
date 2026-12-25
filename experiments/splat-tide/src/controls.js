@@ -14,9 +14,9 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'};
+  const PTS = {mode: 'points'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0'};
 
-  /* o: { mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
+  /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
   function tabs(o) {
     const c = o.coarse;
@@ -39,8 +39,13 @@
           K('puddles', 'Puddles', 0, 1, .01, .6, off(pct), 'How much of the ground lies under water. In between it is only damp, and mirrors less clearly.', {wet: '>0'}),
           K('wetshine', 'Reflection', 0, 3, .05, 1, off(x2), '', {wet: '>0'}),
           K('wetstreak', 'Streaks', 0, 1, .01, .6, off(pct), 'How far the damp ground draws lights out toward you.', {wet: '>0'}),
-          K('wetdark', 'Darkens', 0, 1, .01, .8, off(pct), 'Wet ground is darker than dry ground.', {wet: '>0'}),
-          K('rain', 'Raindrops', 0, 1, .01, .35, off(pct), 'Rings where drops fall.', {wet: '>0'}),
+          K('wetdark', 'Darkens', 0, 1, .01, .8, off(pct), 'The floor sinks into black, until only the lights are left in it.', {wet: '>0'}),
+          seg('wetmode', 'Water', [['still', 'Stands'], ['flow', 'Flows']], 'still', 'Stands: puddles between damp ground. Flows: a sheet of water runs over the whole floor.', {wet: '>0'}),
+          K('waves', 'Waves', 0, 3, .05, 1, x2, 'How high the water ripples as it runs.', {wet: '>0', wetmode: 'flow'}),
+          K('flowsp', 'Flow speed', 0, 4, .05, 1, still, '', {wet: '>0', wetmode: 'flow'}),
+          K('flowdir', 'Flow direction', 0, 360, 5, 180, deg, '0°: away from where you start. 180°: toward you.', {wet: '>0', wetmode: 'flow'}),
+          K('rain', 'Raindrops', 0, 1, .01, .35, off(pct), 'Rings where drops fall. How many of them.', {wet: '>0'}),
+          K('rainsize', 'Ring size', .3, 4, .05, 1, x2, '', {wet: '>0', rain: '>0'}),
           K('water', 'Water level', -.5, 3, .01, 0, v => v ? f2(v) : 'ground', 'Raise it to flood the place.', {wet: '>0'})]},
         {name: 'Tiles', open: true, rows: [
           K('mosaic', 'Amount', 0, 1, .01, .7, off(pct), 'The place slips out of focus: points swell into flat squares that come loose and hang in the air.', PTS),
@@ -54,7 +59,7 @@
           K('linew', 'Line width', .5, 5, .1, 1.6, v => f1(v) + ' px'), K('netpulse', 'Front flash', 0, 4, .05, 1.5, off(x2), 'Links flare as a wave front crosses them.'), K('netsignal', 'Signals', 0, 2, .01, .6, off(x2), 'Packets of light running along the links.')]},
         {name: 'Background', open: true, rows: [
           ...(o.studio ? [seg('see', 'Ground', [['colour', 'Filled'], ['clear', 'See-through']], 'colour', 'See-through: only the scene is drawn, so the layers under it show between the points.')] : []),
-          {...seg('sky', 'Sky', [['scene', 'The scene\'s'], ['colour', 'Its colour']], 'scene', 'The scene\'s own sky colour behind the points, or one you choose.', PTS)},
+          {...seg('sky', 'Sky', [['scene', 'The scene\'s'], ['colour', 'Its colour']], 'scene', 'The scene\'s own sky behind everything, or a colour you choose.')},
           {type: 'color', colors: [{k: 'c_bg', label: 'Background', value: '#050608'}]},
           K('fog', 'Fog', 0, .05, .001, .006, off(v => (v * 1000).toFixed(0)), 'Distance fades into the background.')]},
       ]},
@@ -121,7 +126,25 @@
         {name: 'Scan', open: true, rows: [
           K('scan', 'Brightness', 0, 3, .05, 1, off(x2), 'A thin sheet of light sweeping through the scene.'),
           K('scansp', 'Speed', .1, 3, .05, 1, x2, '', {scan: '>0'}), K('scanw', 'Width', .05, 3, .05, .4, f2, '', {scan: '>0'}),
-          K('scantilt', 'Tilt', 0, 90, 1, 90, deg, '90°: climbs from the ground up. 0°: sweeps sideways.', {scan: '>0'}), K('scandim', 'Darken the rest', 0, 1, .01, .2, off(pct), '', {scan: '>0'})]},
+          {k: 'scanway', type: 'chips', label: 'Direction', options: [['up', 'Up'], ['down', 'Down'], ['right', 'Left to right'], ['left', 'Right to left'], ['away', 'Away from you'], ['near', 'Toward you'], ['out', 'Rings out'], ['in', 'Rings in'], ['round', 'Round you'], ['own', 'Your own']], value: 'own', tip: 'Away and Toward: a wall of light along the way ahead. Rings: circles on the ground, with you in the middle. Round you: turns like radar. Your own: set with Tilt and Turn.', when: {scan: '>0'}},
+          K('scantilt', 'Tilt', 0, 90, 1, 90, deg, '90°: climbs from the ground up. 0°: sweeps sideways.', {scan: '>0', scanway: 'own'}),
+          K('scanturn', 'Turn', 0, 360, 5, 0, deg, 'Which way it sweeps when it is tilted.', v => v.scan > 0 && v.scanway === 'own' && v.scantilt < 90),
+          seg('scanmove', 'Then', [['loop', 'Starts again'], ['back', 'Comes back']], 'loop', '', v => v.scan > 0 && v.scanway !== 'round'),
+          K('scanreach', 'Reach', .1, 3, .05, 1, x2, 'How far it travels before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scanfade', 'Fades out', 0, 1, .01, .4, off(pct), 'Over how much of its way it fades away, before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scandim', 'Darken the rest', 0, 1, .01, .2, off(pct), '', {scan: '>0'})]},
+        {name: 'Lasers', open: true, rows: [
+          K('laser', 'Brightness', 0, 4, .05, 0, off(x2), 'Beams of light that flash up ahead of you and fade. Each lights the walls, the ground and the air round it. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy.'),
+          {type: 'buttons', when: LAS, buttons: [{label: 'Flash now', onClick: () => o.flash()}]},
+          {k: 'lason', type: 'chips', label: 'They come', options: [['auto', 'On their own'], ['bar', 'Each bar'], ['beat', 'Each beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat'], ['press', 'Only when pressed']], value: 'auto', tip: 'The hits come from the sound.', when: LAS},
+          K('lasrate', 'Flashes a second', .1, 8, .1, 1.5, f1, '', {laser: '>0', lason: 'auto'}),
+          {...K('lasburst', 'At a time', 1, 6, 1, 2, num, '', v => v.laser > 0 && v.lason !== 'auto'), lfo: false},
+          K('laslen', 'A flash lasts', .1, 4, .05, .9, v => v.toFixed(2) + ' s', '', LAS),
+          K('laswidth', 'Width', .3, 6, .05, 1, x2, '', LAS),
+          K('lasreach', 'Lights up', .5, 20, .1, 7, f1, 'How far from a beam things still catch its light.', LAS),
+          K('lashaze', 'Haze', 0, 4, .05, 1, off(x2), 'How much the air round a beam lights up.', LAS),
+          K('laslean', 'Lean', 0, 90, 1, 0, deg, '0°: upright. In between each leans its own way. 90°: flat, across the scene.', LAS),
+          K('lasfar', 'How far ahead', 5, 80, 1, 28, num, '', LAS), K('lasspread', 'Side to side', 0, 20, .5, 6, f1, 'On an endless street they stay between the walls.', LAS),
+          seg('lascol', 'Colour', [['waves', 'The palette'], ['own', 'Its own']], 'waves', '', LAS),
+          {type: 'color', when: {laser: '>0', lascol: 'own'}, colors: [{k: 'c_laser', label: 'Laser', value: '#ff3a1f'}]}]},
       ]},
       {id: 'view', name: 'Camera', groups: [
         ...(o.camRows ? [{name: 'Camera path', open: true, rows: o.camRows}] : []),
@@ -138,6 +161,17 @@
         {name: 'Lens', open: true, rows: [
           K('fov', 'Field of view', 20, 110, 1, 58, deg),
           K('breath', 'Breathing', 0, 3, .05, 1, off(x2), 'The view drifts slowly in and out.'), K('bend', 'Bulge', 0, 1, .01, .3, off(pct), 'The middle of the picture bulges toward you.')]},
+        {name: 'Splitter lens', open: true, rows: [
+          K('prism', 'Splitter', 0, 1, .01, 0, off(pct), 'A cut glass filter held in front of the lens: a second, softer picture lies over the first, shifted aside, with colours at its edges.'),
+          K('prismn', 'Copies', 1, 6, 1, 1, num, 'One double, or several set round the picture, as with a faceted filter.', PRI),
+          K('prismoff', 'Apart', 0, .6, .005, .12, pct, 'How far the double is shifted, as a share of the picture\'s height.', PRI),
+          K('prismdir', 'Direction', 0, 360, 1, 20, deg, 'Which way it is shifted. 0°: to the right, 90°: up.', PRI),
+          K('prismsoft', 'Softness', 0, 80, 1, 6, v => v ? num(v) + ' px' : 'off', 'How soft the double is. The first picture stays sharp.', PRI),
+          K('prismfringe', 'Colour fringe', 0, 4, .05, 1, off(x2), 'The glass bends each colour a little differently, so the double\'s edges break into a rainbow.', PRI),
+          K('prismturn', 'Twist', -45, 45, .5, 0, deg, 'The double is also turned a little.', PRI),
+          K('prismsize', 'Size of the double', .6, 1.8, .01, 1.04, pct, '', PRI),
+          seg('prismwhere', 'Covers', [['all', 'Everything'], ['side', 'One side'], ['edges', 'The edges']], 'all', 'One side: the glass covers only the side the double is shifted to. The edges: the middle stays clear.', PRI),
+          K('prismmove', 'Hand held', 0, 3, .05, .5, off(x2), 'The glass is never quite still, so the double sways.', PRI)]},
       ]},
       {id: 'effects', name: 'Effects', groups: [
         {name: 'Glow', open: true, rows: [
@@ -160,6 +194,15 @@
           K('grain', 'Grain', 0, 1, .01, .35, off(pct), 'Fine moving noise, strongest in the dark.'),
           K('grade', 'Tint', 0, 1, .01, .15, off(pct), 'Presses the picture toward three tones.'),
           {k: 'tone', type: 'chips', label: 'Tint colours', options: [['0', 'Amber'], ['1', 'Magenta and cyan'], ['2', 'Steel blue'], ['3', 'Silver']], value: '0', when: {grade: '>0'}}]},
+        {name: 'Thermal camera', open: true, rows: [
+          K('therm', 'Thermal', 0, 1, .01, 0, off(pct), 'The scene as a thermal camera sees it: cold parts dark, hot parts bright. In between it lies over the picture\'s own colours.'),
+          {k: 'thermpal', type: 'chips', label: 'Heat colours', options: [['iron', 'Ironbow'], ['rainbow', 'Rainbow'], ['white', 'White hot'], ['black', 'Black hot'], ['red', 'Red hot'], ['green', 'Night green'], ['own', 'The palette']], value: 'iron', tip: 'The palette: the five colours of the waves, from cold to hot.', when: HOT},
+          seg('thermfrom', 'Heat from', [['light', 'Light'], ['near', 'Nearness'], ['colour', 'Colour']], 'light', 'Light: whatever is lit is hot, so lamps, lasers and the scan burn. Nearness: what is close to you is warm, the distance is cold (drawn as Points only). Colour: reds and yellows are hot, greens and blues are cold.', HOT),
+          K('thermsens', 'Sensitivity', .2, 4, .05, 1.2, x2, 'Higher: small differences in heat show as big jumps in colour.', HOT),
+          K('thermlevel', 'Level', -1, 1, .01, 0, pct, 'Makes everything warmer or colder.', HOT),
+          K('thermsoft', 'Softness', 0, 40, .5, 9, v => v ? v.toFixed(1) + ' px' : 'off', 'Heat has no sharp edges. This also closes the gaps between points.', HOT),
+          K('thermedge', 'Outlines', 0, 1, .01, .35, off(pct), 'The edges of things drawn over the soft heat.', HOT),
+          K('thermsteps', 'Steps', 0, 16, 1, 0, v => v > 1 ? String(v) : 'off', 'Heat in flat bands, like lines on a map.', HOT)]},
       ]},
     ];
   }
@@ -176,6 +219,10 @@
     {name: 'Night walk', values: {...QUIET, color: .25, lights: 6, light: 4, lrange: 5, haze: 2.4, head: .8, ambient: .06, sky: 'colour', c_bg: '#020308', fog: .02, trail: .5, ...palOf(1), bloom: .8, hal: .8, streak: 1, grain: .4}},
     {name: 'Wet street', desc: 'For a street of your own at night: its own colours, on a wet floor in the rain.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
     {name: 'Neon alley', desc: 'For the alley: haze lit by its signs, a wide glow round everything that shines, a wet floor.', values: {...QUIET, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetshine: .7, air: 1, airpatch: .6, airdrift: 1, fog: 0, bloom: .9, glowwide: 1, hal: .3, streak: .15, grain: .35, trail: .15, chroma: .35}},
+    {name: 'Running water', desc: 'For a street of your own at night, with a stream running over the floor.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetmode: 'flow', waves: 1.2, rain: .1, wetdark: .85, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
+    {name: 'Laser flashes', desc: 'Beams that flash up ahead and light the place. In a street of your own the floor is wet too.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, aperture: .015, wet: 1, laser: 2, lasrate: 2, lashaze: 1.4, ambient: .45, head: .15, sky: 'colour', c_bg: '#030406', trail: .4, bloom: .8, hal: .8, streak: .6, grain: .35, chroma: .5}},
+    {name: 'Thermal', desc: 'Seen through a thermal camera, with the scan sweeping through as a wave of heat.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.9, aperture: 0, lights: 4, light: 2, ambient: .8, scan: 1, scansp: .7, scanw: .6, scandim: 0, scanway: 'away', therm: 1, trail: .5, bloom: .3, grain: .5}},
+    {name: 'Splitter lens', desc: 'Through cut glass held in front of the lens: a soft double of everything, with rainbow edges.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, lights: 4, prism: .8, prismoff: .13, prismsoft: 6, prismfringe: 1.2, bloom: .7, hal: .6, streak: .3, chroma: .6, grain: .3, trail: .2}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 
@@ -183,26 +230,31 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', lightT: 'lightsp'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp'};
   function createClock() {
-    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0};
-    let gather = 1, surge = 0, hit = 0, strong = 1;
+    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: []};
+    let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;
+    // the sound's hits since the last frame, for lasers that wait for them
+    const listen = P => { const h = globalThis.Confluence && Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {}, on = P.lason; if (P.laser > 0 && heard && (h[on] || 0) > (heard[on] || 0)) shoot(1); heard = Object.assign({}, h); };
+    const shoot = s => { S.struck.push({n: shots++, t: S.clock, s}); };
     for (const k in RATES) S[k] = 0;
     const finish = P => { const e = Math.min(gather, P.asm); S.asm = e; };
     return {
       S,
       step(P, dt) {
         for (const k in RATES) S[k] += dt * (RATES[k] ? P[RATES[k]] : 1);
+        S.struck = S.struck.filter(q => S.clock - q.t < 6); listen(P);
         const d = surge * Math.min(1, dt * 5); surge -= d; S.phase += d;
         hit = Math.max(0, hit - dt / P.moshlen); S.moshed = strong * Math.min(1, hit * 3); gather = Math.min(1, gather + dt / 3.5); S.dt = dt; finish(P);
       },
-      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] : 1); surge = hit = S.moshed = 0; S.taps = []; S.rings = []; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
+      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] : 1); surge = hit = S.moshed = 0; S.taps = []; S.rings = []; S.beams.clear(); S.struck = []; heard = null; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
       assemble() { gather = 0; },
       mosh(s) { hit = 1; strong = typeof s === 'number' ? s : 1; },
+      flash(s) { shoot(typeof s === 'number' ? s : 1); },                         // lasers now
       tap(x, y) { S.taps.push({x, y}); },                                         // a click (-1..1 each way): a ripple from what is there
       keep: () => Object.fromEntries(Object.keys(RATES).map(k => [k, S[k]])),
       surge(s) { surge += .5 * (typeof s === 'number' ? s : 1); },                // the waves leap half a band on
@@ -215,5 +267,8 @@
     if (!which) delete all[name]; else { g[which] = {x: f(at.x), z: f(at.z), yaw: f(at.yaw)}; all[name] = g; }
     return JSON.stringify(all);
   }
-  Object.assign(SplatTide, {setGate, tabs, PRESETS, numbers, createClock});
+  /* what in the picture a tracker can lock onto, for a view */
+  const trackOf = view => [['lasers', 'Lasers', 'each beam as it flashes, where it stands.'], ['lights', 'Lights', 'the small wandering lights.'], ['scan', 'Scan', 'spots the scan is passing over.'], ['marks', 'Marks', 'the marks of the network.']]
+    .map(([id, name, tip]) => ({id, name, tip, points: () => { const v = view(); return v ? v.spots(id) : []; }}));
+  Object.assign(SplatTide, {setGate, trackOf, tabs, PRESETS, numbers, createClock});
 })();
