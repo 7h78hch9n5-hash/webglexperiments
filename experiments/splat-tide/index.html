@@ -70,7 +70,7 @@ const TABS = SplatTide.tabs({mine: () => !!scene && !scene.cfg, on: k => V[k] ==
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true, track: SplatTide.trackOf(() => scene ? view : null),
   title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
-  quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'focus'], line: ['winddir', 'flowdir', 'laslean', 'scanturn', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
+  quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'therm', 'prism', 'focus'], line: ['prismdir', 'winddir', 'flowdir', 'laslean', 'scanturn', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
     tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
   shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, f: {label: 'Laser flash', run: flash}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',

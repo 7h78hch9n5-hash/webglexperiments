@@ -1566,5 +1566,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   the wet floor's mirror. In Splats there is no depth, so beams shine through what is in front. Wet floor: `wetmode` flow (waves, flowsp, flowdir), rings larger (`rainsize`), Darkens also takes the dull part of the mirror image.
   Tracker: view.spots(kind) = lasers / lights / scan / marks as places in the picture (hidden ones left out in Points), given to the gallery's Tracker by SplatTide.trackOf. The studio now has this too: a layer may give
   `track: [{ id, name, tip, points() }]` (Splat Tide; Threshold: lights, lasers, scan, peaks); the engine hands effects f.things(id), and a row with `things: true` gets those options (thingsIn in studio/main.js).
+- Scan fade, thermal camera, splitter lens (2026-12-25, later). `scanfade`: the share of its way over which the scan fades out (scanNow's fade, uScanF; Darken the rest stays on through it).
+  Effects › Thermal camera (`therm`…, off by default; in finalProg): heat from light / nearness (needs depth, so Points) / colour, softened over 25 taps in which sky and gaps count for little, then six colours (HEAT, or the waves' own).
+  Camera › Splitter lens (`prism`…, off by default): ghostProg (1 to 6 shifted copies, their colours spread along the shift, half size), blurred, laid over by splitProg before the glow, so doubled lights glow and the thermal look sees them.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

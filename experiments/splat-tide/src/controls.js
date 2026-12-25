@@ -14,7 +14,7 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'}, LAS = {laser: '>0'};
+  const PTS = {mode: 'points'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0'};
 
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
@@ -127,7 +127,7 @@
           K('scantilt', 'Tilt', 0, 90, 1, 90, deg, '90°: climbs from the ground up. 0°: sweeps sideways.', {scan: '>0', scanway: 'own'}),
           K('scanturn', 'Turn', 0, 360, 5, 0, deg, 'Which way it sweeps when it is tilted.', v => v.scan > 0 && v.scanway === 'own' && v.scantilt < 90),
           seg('scanmove', 'Then', [['loop', 'Starts again'], ['back', 'Comes back']], 'loop', '', v => v.scan > 0 && v.scanway !== 'round'),
-          K('scanreach', 'Reach', .1, 3, .05, 1, x2, 'How far it travels before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scandim', 'Darken the rest', 0, 1, .01, .2, off(pct), '', {scan: '>0'})]},
+          K('scanreach', 'Reach', .1, 3, .05, 1, x2, 'How far it travels before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scanfade', 'Fades out', 0, 1, .01, .4, off(pct), 'Over how much of its way it fades away, before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scandim', 'Darken the rest', 0, 1, .01, .2, off(pct), '', {scan: '>0'})]},
         {name: 'Lasers', open: true, rows: [
           K('laser', 'Brightness', 0, 4, .05, 0, off(x2), 'Beams of light that flash up ahead of you and fade. Each lights the walls, the ground and the air round it. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy.'),
           {type: 'buttons', when: LAS, buttons: [{label: 'Flash now', onClick: () => o.flash()}]},
@@ -158,6 +158,17 @@
         {name: 'Lens', open: true, rows: [
           K('fov', 'Field of view', 20, 110, 1, 58, deg),
           K('breath', 'Breathing', 0, 3, .05, 1, off(x2), 'The view drifts slowly in and out.'), K('bend', 'Bulge', 0, 1, .01, .3, off(pct), 'The middle of the picture bulges toward you.')]},
+        {name: 'Splitter lens', open: true, rows: [
+          K('prism', 'Splitter', 0, 1, .01, 0, off(pct), 'A cut glass filter held in front of the lens: a second, softer picture lies over the first, shifted aside, with colours at its edges.'),
+          K('prismn', 'Copies', 1, 6, 1, 1, num, 'One double, or several set round the picture, as with a faceted filter.', PRI),
+          K('prismoff', 'Apart', 0, .6, .005, .12, pct, 'How far the double is shifted, as a share of the picture\'s height.', PRI),
+          K('prismdir', 'Direction', 0, 360, 1, 20, deg, 'Which way it is shifted. 0°: to the right, 90°: up.', PRI),
+          K('prismsoft', 'Softness', 0, 80, 1, 6, v => v ? num(v) + ' px' : 'off', 'How soft the double is. The first picture stays sharp.', PRI),
+          K('prismfringe', 'Colour fringe', 0, 4, .05, 1, off(x2), 'The glass bends each colour a little differently, so the double\'s edges break into a rainbow.', PRI),
+          K('prismturn', 'Twist', -45, 45, .5, 0, deg, 'The double is also turned a little.', PRI),
+          K('prismsize', 'Size of the double', .6, 1.8, .01, 1.04, pct, '', PRI),
+          seg('prismwhere', 'Covers', [['all', 'Everything'], ['side', 'One side'], ['edges', 'The edges']], 'all', 'One side: the glass covers only the side the double is shifted to. The edges: the middle stays clear.', PRI),
+          K('prismmove', 'Hand held', 0, 3, .05, .5, off(x2), 'The glass is never quite still, so the double sways.', PRI)]},
       ]},
       {id: 'effects', name: 'Effects', groups: [
         {name: 'Glow', open: true, rows: [
@@ -180,6 +191,15 @@
           K('grain', 'Grain', 0, 1, .01, .35, off(pct), 'Fine moving noise, strongest in the dark.'),
           K('grade', 'Tint', 0, 1, .01, .15, off(pct), 'Presses the picture toward three tones.'),
           {k: 'tone', type: 'chips', label: 'Tint colours', options: [['0', 'Amber'], ['1', 'Magenta and cyan'], ['2', 'Steel blue'], ['3', 'Silver']], value: '0', when: {grade: '>0'}}]},
+        {name: 'Thermal camera', open: true, rows: [
+          K('therm', 'Thermal', 0, 1, .01, 0, off(pct), 'The scene as a thermal camera sees it: cold parts dark, hot parts bright. In between it lies over the picture\'s own colours.'),
+          {k: 'thermpal', type: 'chips', label: 'Heat colours', options: [['iron', 'Ironbow'], ['rainbow', 'Rainbow'], ['white', 'White hot'], ['black', 'Black hot'], ['red', 'Red hot'], ['green', 'Night green'], ['own', 'The palette']], value: 'iron', tip: 'The palette: the five colours of the waves, from cold to hot.', when: HOT},
+          seg('thermfrom', 'Heat from', [['light', 'Light'], ['near', 'Nearness'], ['colour', 'Colour']], 'light', 'Light: whatever is lit is hot, so lamps, lasers and the scan burn. Nearness: what is close to you is warm, the distance is cold (drawn as Points only). Colour: reds and yellows are hot, greens and blues are cold.', HOT),
+          K('thermsens', 'Sensitivity', .2, 4, .05, 1.2, x2, 'Higher: small differences in heat show as big jumps in colour.', HOT),
+          K('thermlevel', 'Level', -1, 1, .01, 0, pct, 'Makes everything warmer or colder.', HOT),
+          K('thermsoft', 'Softness', 0, 40, .5, 9, v => v ? v.toFixed(1) + ' px' : 'off', 'Heat has no sharp edges. This also closes the gaps between points.', HOT),
+          K('thermedge', 'Outlines', 0, 1, .01, .35, off(pct), 'The edges of things drawn over the soft heat.', HOT),
+          K('thermsteps', 'Steps', 0, 16, 1, 0, v => v > 1 ? String(v) : 'off', 'Heat in flat bands, like lines on a map.', HOT)]},
       ]},
     ];
   }
@@ -197,6 +217,8 @@
     {name: 'Wet street', desc: 'For a street of your own at night: its own colours, on a wet floor in the rain.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
     {name: 'Running water', desc: 'For a street of your own at night, with a stream running over the floor.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetmode: 'flow', waves: 1.2, rain: .1, wetdark: .85, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
     {name: 'Laser flashes', desc: 'Beams that flash up ahead and light the place. In a street of your own the floor is wet too.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, aperture: .015, wet: 1, laser: 2, lasrate: 2, lashaze: 1.4, ambient: .45, head: .15, sky: 'colour', c_bg: '#030406', trail: .4, bloom: .8, hal: .8, streak: .6, grain: .35, chroma: .5}},
+    {name: 'Thermal', desc: 'Seen through a thermal camera, with the scan sweeping through as a wave of heat.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.9, aperture: 0, lights: 4, light: 2, ambient: .8, scan: 1, scansp: .7, scanw: .6, scandim: 0, scanway: 'away', therm: 1, trail: .5, bloom: .3, grain: .5}},
+    {name: 'Splitter lens', desc: 'Through cut glass held in front of the lens: a soft double of everything, with rainbow edges.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, lights: 4, prism: .8, prismoff: .13, prismsoft: 6, prismfringe: 1.2, bloom: .7, hal: .6, streak: .3, chroma: .6, grain: .3, trail: .2}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 
