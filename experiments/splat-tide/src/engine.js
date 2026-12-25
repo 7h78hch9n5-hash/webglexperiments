@@ -1430,9 +1430,10 @@ void main(){
   function createView(gl) {
     const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg} = programs(gl);
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray();
-    let idxBuf = gl.createBuffer(), nextBuf = gl.createBuffer(), coming = null;      // the order being drawn, and the next one on its way to the graphics card
+    // the order the splats are drawn in, cut into pieces with a buffer each: the one being drawn, and the next one on its way to the graphics card
+    const PIECE = 1 << 19; let nowBufs = [], nextBufs = [], coming = null;
     const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
-    gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
+    gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, nowBufs[0] = gl.createBuffer());
     gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(0, 1);
     const net = {links: 0, marks: 0, lineVao: gl.createVertexArray(), lineBuf: gl.createBuffer(), markVao: gl.createVertexArray(), markBuf: gl.createBuffer(), key: ''};
     for (const [vao, buf, stride] of [[net.lineVao, net.lineBuf, 36], [net.markVao, net.markBuf, 20]]) {
@@ -1465,17 +1466,16 @@ void main(){
     // which splats are leaves, for a scene whose far leaves may be left out
     function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : t[i * 4 + 3] === 255 ? 1 : 0; } return s.leaf; }
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
-    // a new order goes over in pieces, one a frame, into a buffer that is not being drawn: tens of megabytes at once would hold the picture up for a second
+    // a new order goes over a piece a frame: tens of megabytes at once would hold the picture up for a second
+    function putPiece(list, k, order) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, list[k] = list[k] || gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, order.subarray(k * PIECE, (k + 1) * PIECE), gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    }
     function bringOrder() {
-      if (!coming) return; const m = coming, piece = 1 << 20; gl.bindBuffer(gl.ARRAY_BUFFER, nextBuf);
-      if (!m.at && !(nextBuf.room >= m.order.length)) { nextBuf.room = Math.ceil(m.order.length * 1.15); gl.bufferData(gl.ARRAY_BUFFER, nextBuf.room * 4, gl.DYNAMIC_DRAW); }
-      else { gl.bufferSubData(gl.ARRAY_BUFFER, m.at * 4, m.order, m.at, Math.min(piece, m.order.length - m.at)); m.at += piece; }
-      gl.bindBuffer(gl.ARRAY_BUFFER, null); if (!m.at || m.at < m.order.length) return;
-      [idxBuf, nextBuf] = [nextBuf, idxBuf]; coming = null; busy = false; shown(m.order, m.copies, m.count, m.parts);
+      if (!coming) return; const m = coming; if (m.at * PIECE < m.order.length) putPiece(nextBufs, m.at++, m.order); if (m.at * PIECE < m.order.length) return;
+      [nowBufs, nextBufs] = [nextBufs, nowBufs]; coming = null; busy = false; shown(m.order, m.copies, m.count, m.parts);
     }
     function setOrder(order, copies, count, parts) {
-      coming = null; idxBuf.room = order.length;
-      gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferData(gl.ARRAY_BUFFER, order, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, null); shown(order, copies, count, parts);
+      coming = null; for (let k = 0; k * PIECE < order.length; k++) putPiece(nowBufs, k, order); shown(order, copies, count, parts);
     }
     function shown(order, copies, count, parts) {
       shownParts = parts || copies.map((q, i) => [i * count, count]); drawn = order.length; shownCopies = copies;
@@ -1781,7 +1781,8 @@ void main(){
     else {
       // the wet floor lies behind everything that stands on it, so it is painted first, over the sky alone
       const some = (q, at, far) => { const [from, many] = shownParts[at]; if (!many) return; gl.useProgram(prog); put(U, q); gl.uniform1f(U.uFarOnly, far); gl.bindVertexArray(splatVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, from * 4); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, many); };
+        for (let a = from, end = from + many; a < end;) { const k = Math.floor(a / PIECE), b = Math.min(end, (k + 1) * PIECE);
+          gl.bindBuffer(gl.ARRAY_BUFFER, nowBufs[k]); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, (a - k * PIECE) * 4); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, b - a); a = b; } };
       if (shownCopies.length < 2 && !wet) some(shownCopies[0], 0, 0);
       else { some(shownCopies[0], 0, 1); if (wet) floorPass(); shownCopies.forEach((q, i) => { if (q.part !== 'sky') some(q, i, -1); }); }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -1991,7 +1992,7 @@ void main(){
       },
       dispose() {
         drop(); if (airTex) gl.deleteTexture(airTex); if (worker) worker.terminate();
-        [idxBuf, nextBuf, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
+        [...nowBufs, ...nextBufs, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
       },
     };
   }
