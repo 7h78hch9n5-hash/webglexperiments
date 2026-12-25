@@ -402,7 +402,7 @@
           R = cr * k * (sun * SUNLIGHT[0] + l4[1] + l3[0]); g = cg * k * (sun * SUNLIGHT[1] + l4[2] + l3[1]); b = cb * k * (sun * SUNLIGHT[2] + l4[3] + l3[2]);
         } else if (K[i] & 8) { R = cr * 1.6; g = cg * 1.6; b = cb * 1.6; } else { const e = 0.72 + 0.35 * abs(nz); R = cr * e * 0.98; g = cg * e * 0.86; b = cb * e * 0.95; }
         const e = at[i]; if (e >= 0) { R += shines[e * 3]; g += shines[e * 3 + 1]; b += shines[e * 3 + 2]; }
-        t2[q] = 255 * film(R) ** (1 / 2.2); t2[q + 1] = 255 * film(g) ** (1 / 2.2); t2[q + 2] = 255 * film(b) ** (1 / 2.2); t2[q + 3] = leaf ? 255 : 247;
+        t2[q] = 255 * film(R) ** (1 / 2.2); t2[q + 1] = 255 * film(g) ** (1 / 2.2); t2[q + 2] = 255 * film(b) ** (1 / 2.2); t2[q + 3] = K[i] & 100 ? 247 : 255;      // (255: far away, some of these may be left out and the rest drawn larger. Not wires and other thin things)
         t0[q] = P[o]; t0[q + 1] = P[o + 1]; t0[q + 2] = P[o + 2]; const bead = K[i] & 4, wide = bead ? s * 0.55 : leaf ? s * 0.5 : K[i] & 96 ? s * 0.42 : s * 0.62, thin = bead ? wide * 0.8 : i < near ? min(0.004, wide * 0.2) : wide * 0.05; t0[q + 3] = code(wide) + code(leaf || K[i] & 96 ? wide * 0.72 : wide) * 256; t1[q] = code(thin);
         // turned so that its third, thin side points along the surface's direction
         let qw = 1 + nz, qx = -ny, qy = nx; if (qw < 1e-4) { qw = 0; qx = 1; qy = 0; } else { const f = 1 / hypot(qw, qx, qy); qw *= f; qx *= f; qy *= f; }
@@ -440,7 +440,7 @@
       const E1 = await share({do: 'gather', looks: small ? 14 : 24}, 3, 0.25, 0.48); await all({do: 'light', E: E1}); const E = await share({do: 'gather', looks: small ? 24 : 44}, 3, 0.48, 0.84);
       const A = await ask(0, {do: 'spots', each: small ? 1 : 2}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const inAir = await share({do: 'air', looks: 3}, 4, 0.84, 0.92, A.spots.length / 9), air = await ask(0, {do: 'haze', L: inAir});
       progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', E, TW: SplatTide.makeStore(1).t0.length / 4}), LEN = 56, DROP = 7.2, z0 = -1.2, path = []; for (let z = 0; z >= -LEN; z -= 0.5) path.push([0, z]);
-      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, thin: small ? 14 : 26, sight: small ? 0 : 130, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
+      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, thin: small ? 14 : 22, sight: small ? 0 : 130, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeSakura, sakuraWorker});

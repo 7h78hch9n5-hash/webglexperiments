@@ -1429,7 +1429,8 @@ void main(){
   // ---------- a view ----------
   function createView(gl) {
     const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg} = programs(gl);
-    const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray(), idxBuf = gl.createBuffer();
+    const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray();
+    let idxBuf = gl.createBuffer(), nextBuf = gl.createBuffer(), coming = null;      // the order being drawn, and the next one on its way to the graphics card
     const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
     gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
     gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(0, 1);
@@ -1457,15 +1458,26 @@ void main(){
             if (m.pick) { m.pick.leaf = leaf; const s = sortSeen(pos, m.count, m.dirs, m.pick); postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
             const out = sortAll(pos, m.count, m.dirs); postMessage({order: out, gen: m.gen, copies: m.copies, count: m.count}, [out.buffer]); };`], {type: 'text/javascript'}));
         worker = new Worker(url); URL.revokeObjectURL(url);
-        worker.onmessage = e => { if (e.data.gen !== gen) return; busy = false; setOrder(e.data.order, e.data.copies, e.data.count, e.data.parts); };
+        worker.onmessage = e => { if (e.data.gen !== gen) return; coming = {...e.data, at: 0}; };
         worker.postMessage({pos: scene.pos, leaf: leafOf(scene)});
       } catch (e) { worker = false; }
     }
     // which splats are leaves, for a scene whose far leaves may be left out
     function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : t[i * 4 + 3] === 255 ? 1 : 0; } return s.leaf; }
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
+    // a new order goes over in pieces, one a frame, into a buffer that is not being drawn: tens of megabytes at once would hold the picture up for a second
+    function bringOrder() {
+      if (!coming) return; const m = coming, piece = 1 << 20; gl.bindBuffer(gl.ARRAY_BUFFER, nextBuf);
+      if (!m.at && !(nextBuf.room >= m.order.length)) { nextBuf.room = Math.ceil(m.order.length * 1.15); gl.bufferData(gl.ARRAY_BUFFER, nextBuf.room * 4, gl.DYNAMIC_DRAW); }
+      else { gl.bufferSubData(gl.ARRAY_BUFFER, m.at * 4, m.order, m.at, Math.min(piece, m.order.length - m.at)); m.at += piece; }
+      gl.bindBuffer(gl.ARRAY_BUFFER, null); if (!m.at || m.at < m.order.length) return;
+      [idxBuf, nextBuf] = [nextBuf, idxBuf]; coming = null; busy = false; shown(m.order, m.copies, m.count, m.parts);
+    }
     function setOrder(order, copies, count, parts) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferData(gl.ARRAY_BUFFER, order, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      coming = null; idxBuf.room = order.length;
+      gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferData(gl.ARRAY_BUFFER, order, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, null); shown(order, copies, count, parts);
+    }
+    function shown(order, copies, count, parts) {
       shownParts = parts || copies.map((q, i) => [i * count, count]); drawn = order.length; shownCopies = copies;
     }
 
@@ -1678,6 +1690,7 @@ void main(){
       const s = lastSort, key = need.map(q => q.part ? q.part + q.k : '').join(), dirs = need.map(q => [f[0] * q.m.c + f[2] * q.m.s, f[1], -f[0] * q.m.s + f[2] * q.m.c]);
       const thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50;
       const pick = !thin ? null : {cone, thin, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0}, seen = pick ? cone + '/' + thin : '';
+      bringOrder();
       const stale = !s || s.count !== count || s.key !== key || s.seen !== seen || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
         Math.hypot(s.e[0] - c.x, s.e[1] - c.y, s.e[2] - c.z) > 0.15 * scene.unit;
       if (stale && (syncSort || !worker || !drawn)) { gen++; busy = false; lastSort = {count, key, seen, f, e: [c.x, c.y, c.z]};
@@ -1934,7 +1947,7 @@ void main(){
 
     return {
       get scene() { return scene; }, look: [0, 0, -1], pose: null, spots,
-      setScene(s) { scene = s; gen++; busy = false; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos, leaf: leafOf(s)}); },
+      setScene(s) { scene = s; gen++; busy = false; coming = null; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos, leaf: leafOf(s)}); },
       // P.clear: only the scene is drawn, on nothing, to lay over other pictures. P.bg: the colour behind it (P.sky: the scene's own sky instead, where it has one)
       render(out, w, h, P, S) {
         const c = pose(scene, P, S), aspect = w / h;
@@ -1978,7 +1991,7 @@ void main(){
       },
       dispose() {
         drop(); if (airTex) gl.deleteTexture(airTex); if (worker) worker.terminate();
-        [idxBuf, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
+        [idxBuf, nextBuf, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
       },
     };
   }
