@@ -1582,5 +1582,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - The sky of a file of your own (2026-12-25, the owner's Flower Hills: its sky lies 1,400 m away and the fog swallowed it): what lies beyond scene.farR is the sky. paintSky bakes it once at load into a picture
   all round (scene.skyPic, 2048 x 1024; dark under the horizon so gaps don't shine), drawn behind the points and the splats when Scene › Sky is The scene's (both ways of drawing now); its splats skip lamps, waves and
   nearly all fog (uSkyOwn), and the fog fades to the sky's low colour. Sky › Its colour is as before; the jungle has no farR and is unchanged (stills identical). A .ply carries no motion: nothing reads any.
+- Bamboo forest in code (2026-12-25, branch `claude/project-thread-y6doma`; src/bamboo.js; after a photo the owner sent, no Blender scene): Scene › Bamboo, or the link `?scene=bamboo` (applies the preset Bamboo forest).
+  makeBamboo() runs bambooWorker() in one worker, self-contained (call it in node to look at the numbers). One stretch of 40 m that wraps: put() brings every z back into it, noise and light repeat with it, so nothing is cut at the seam.
+  Stems (the first 13 placed as in the photo, the rest thrown), joints, branches, leaf sprays, dwarf bamboo, soil. A leaf is one long splat (two when near). Light: thickness in 25 cm cells, through() sweeps it from the sun and
+  five directions of sky, glow = the green light leaves give each other, shaded() = sharp stem shadows, patch() = sun patches on the ground (made up, not followed).
+  Preset uses Splats: a thin leaf needs them; as Points it is coarse unless Points is turned up. store.sun in engine.js, for any scene: haze shines round the sun, sunOver() draws the sun as far as it peeps out (seeProg reads the depths; a fixed
+  share in Splats), splats with opacity byte 255 are leaves (SH_LEAF: bright against the sun). In Splats every splat carries the haze before it (uMist in SH_VS). store.sight: a third copy is drawn when nearer than this. index.html: MADE = the scenes made in code.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.
