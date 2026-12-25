@@ -1282,5 +1282,10 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Wet floor (`wet`…): the floor's splats are left out and painted from above into one texture (paintFloor), drawn as a surface (SH_FFS) with the scene mirrored in it: always drawn as points, half size, a third of them,
   so about a third more work a frame. In the jungle (uneven ground) it is water at cfg.water, Points only. Preset Wet street.
   A .ply can say it all itself: property uchar floor, comments floor / loop_start / loop_end / path / forward (head of ground.js; the brief for making such files in Blender: experiments/splat-tide/blender-brief.md).
+- Neon alley in code (2026-12-25, branch `claude/project-thread-q6jtl1`; src/alley.js; a trial beside the owner's Blender alley): Scene › Neon alley, or the link `?scene=alley` (which also applies Wet street).
+  makeAlley() builds a store in workers (one builds and finishes, all follow the light), nothing is loaded. alleyWorker() is self-contained: build() (rules: frames, flat / box / bar / ball, house(), room(), signs in a stroke
+  font of its own, GLYPHS), prepare() (8 cm cells: bits for rays, patches that hold light, lamps gathered from whatever shines), direct(), two bounce()s, smooth(), finish(). The street is an S whose repeat is a shift (JOG 13.04, LEN 48:
+  whole numbers of cells), and rays wrap from one repeat into the next. The store has floor tags, loop with path, `always: true` (loopOf: endless whatever the switch says; the Endless rows are hidden). The same seed every time.
+  4.75M splats (a phone 2.5M). Look at it quickly without a browser: call alleyWorker() in node. Not in the studio yet. Checked in the sandbox (Points, phone size, Splats, stepped render); NOT on a real GPU, Safari or a real phone.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

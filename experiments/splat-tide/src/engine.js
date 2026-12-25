@@ -948,7 +948,7 @@ void main(){
   }
   // an endless scene of your own (ground.js): how its end joins its start; null while that is off, or where none can be found
   function loopOf(scene, P) {
-    if (scene.cfg || !P.endless || !SplatTide.findLoop) return null;
+    if (scene.cfg || !(P.endless || scene.store.always) || !SplatTide.findLoop) return null;      // (always: a scene made to go on for ever)
     const by = P.gates && P.gates[scene.name] || {}, key = JSON.stringify(by);
     if (scene.loopKey !== key) { scene.loopKey = key; scene.loop = SplatTide.findLoop(scene, by); }
     return scene.loop;
