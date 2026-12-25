@@ -1247,6 +1247,41 @@ void main(){
         sum += c / w;
       }
       o = sum / pow(uN, 0.65); }`, ['uTex', 'uN', 'uAng', 'uOff', 'uFringe', 'uTurn', 'uAsp', 'uZoom']);
+  // the other glasses: the middle stays clear and what lies round it is drawn out or shown again. uKind: 1 streaks out of the middle, 2 streaks along a line,
+  // 3 the picture again and again beside itself, 4 facets, 5 a swirl, 6 a ring of copies all round. Each spot is made of 40 looks at the picture along a way of its own; uSpec: how far the
+  // colours of the light are spread along that way
+  const lensProg = postProgram(`uniform sampler2D uTex; uniform float uKind, uN, uAng, uLen, uSpec, uTurn, uAsp, uAmt, uClear; uniform vec2 uMid;
+    float rnd(float n){ return fract(sin(n * 91.345 + 4.7) * 47453.5453); }
+    vec2 spin(vec2 q, float a){ return vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a)); }
+    void main(){
+      vec4 plain = texture(uTex, vUv); vec2 q = (vUv - 0.5) * vec2(uAsp, 1.0) - uMid, d = vec2(cos(uAng), sin(uAng));
+      float r = length(q), R = uClear * 0.6, m = smoothstep(R, R + 0.3, r), far = max(r - R, 0.0), len = uLen, edge = 0.0; vec2 shift = vec2(0.0);
+      if (uKind > 3.5 && uKind < 4.5) {      // cut glass: a flat middle, and two rounds of facets, each bent its own way
+        float n = max(uN, 2.0), f = (atan(q.y, q.x) - uAng) / 6.2831853 * n + 0.5, i = mod(floor(f), n), a = uAng + 6.2831853 * i / n, side = dot(q, vec2(cos(a), sin(a)));
+        float two = side - R - 0.12 - 0.16 * rnd(i + 3.0); m = step(R, side); edge = m * (two > 0.0 ? 1.0 : 0.0);
+        float b = a + (rnd(i * 2.0 + edge) - 0.5) * 0.9; shift = vec2(cos(b), sin(b)) * len * (0.3 + 0.35 * edge + 0.25 * rnd(i + 7.0 * edge));
+      }
+      if (m * uAmt < 0.002) { o = plain; return; }
+      vec4 sum = vec4(0.0), w = vec4(0.0); float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));      // (the looks lie a little differently for each spot, so no steps show)
+      for (int i = 0; i < 40; i++) {
+        float t = (float(i) + jit) / 40.0, kw = 1.0; vec2 p; vec3 at = vec3(t);
+        if (uKind < 1.5) p = q * (1.0 - t * min(len * 1.6, 0.95) * m);
+        else if (uKind < 2.5) p = q + d * (t - 0.5) * len * 1.4 * m;
+        else if (uKind < 3.5) {      // copy after copy to both sides, fainter with each, each one a little smeared
+          float n = max(uN, 1.0), k = floor(t * (2.0 * n + 1.0)) - n, in1 = fract(t * (2.0 * n + 1.0)); at = vec3(in1); kw = 1.0 / (1.0 + 0.7 * abs(k));
+          p = q - d * (k * len * 0.6 + (in1 - 0.5) * (0.008 + uSpec * 0.05) * (0.4 + abs(k)));
+        } else if (uKind < 4.5) p = q - shift - normalize(shift + 1e-5) * (t - 0.5) * uSpec * 0.07;
+        else if (uKind > 5.5) {      // eight copies round about, the colours of each spread outward
+          float k = floor(t * 8.0), in1 = fract(t * 8.0), a = uAng + k * 0.7853982; at = vec3(in1); p = q - vec2(cos(a), sin(a)) * (len * 0.12 + (in1 - 0.5) * (0.01 + uSpec * 0.1)) * (0.4 + m);
+        } else p = spin(q, uTurn * far * far * 4.0 + (t - 0.5) * len * 2.2 * m) * (1.0 - 0.12 * m * uTurn * uTurn * 0.1);
+        p = (p + uMid) / vec2(uAsp, 1.0) + 0.5; p = 1.0 - abs(1.0 - mod(p, 2.0));
+        vec4 c = texture(uTex, p); float l = dot(c.rgb, vec3(0.3, 0.59, 0.11));
+        vec3 sp = max(vec3(0.0), 1.0 - abs(at - vec3(0.17, 0.5, 0.83)) * 3.0) * 3.0;
+        vec4 g = vec4(mix(vec3(1.0), sp, uKind > 2.5 && uKind < 4.5 || uKind > 5.5 ? 1.0 : min(uSpec, 1.0)), 1.0) * kw * (1.0 + 5.0 * min(l * l, 4.0));      // (lights leave stronger traces than walls)
+        sum += c * g; w += g;
+      }
+      vec4 c = sum / max(w, 1e-4); if (uKind > 3.5 && uKind < 4.5) c.rgb *= 1.0 + 0.12 * (rnd(edge * 5.0 + floor(atan(shift.y, shift.x) * 9.0)) - 0.5);
+      o = mix(plain, c, m * uAmt); }`, ['uTex', 'uKind', 'uN', 'uAng', 'uLen', 'uSpec', 'uTurn', 'uAsp', 'uAmt', 'uClear', 'uMid']);
   const splitProg = postProgram(`uniform sampler2D uTex, uGhost; uniform float uAmt, uWhere, uAng, uAsp;
     void main(){
       vec2 q = (vUv - 0.5) * vec2(uAsp, 1.0); float m = 1.0;
@@ -1323,13 +1358,13 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg};
+    const out = {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, lensProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg};
     PROGS.set(gl, out); return out;
   }
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg} = programs(gl);
+    const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, lensProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg} = programs(gl);
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray(), idxBuf = gl.createBuffer();
     const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
     gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
@@ -1447,6 +1482,13 @@ void main(){
       if (P.prism > 0.001) {      // the splitter filter, before the glow, so that the doubled lights glow too
         const [whole, g1, g2] = T.split, G = ghostProg.U, asp = w / h, ref = S.ref || h, t = S.clock, mv = P.prismmove;
         const ang = (P.prismdir + mv * (7 * Math.sin(t * 0.47) + 4 * Math.sin(t * 1.13 + 2))) * Math.PI / 180, off = P.prismoff * ref / h * (1 + mv * (0.22 * Math.sin(t * 0.61 + 1) + 0.1 * Math.sin(t * 1.37)));
+        const kind = {zoom: 1, line: 2, again: 3, facets: 4, swirl: 5, ring: 6}[P.prismkind];
+        if (kind) {
+          const L = lensProg.U, sway = mv * 0.012; pass(lensProg, whole.fbo, w, h, cur.tx);
+          gl.uniform1i(L.uTex, 3); gl.uniform1f(L.uKind, kind); gl.uniform1f(L.uN, kind === 3 ? P.prismrep : P.prismn2); gl.uniform1f(L.uAng, ang); gl.uniform1f(L.uLen, P.prismlen * ref / h * (1 + mv * 0.1 * Math.sin(t * 0.61 + 1)));
+          gl.uniform1f(L.uSpec, P.prismfringe * (kind === 3 || kind === 4 || kind === 6 ? 0.25 : 0.4)); gl.uniform1f(L.uTurn, P.prismswirl * Math.PI / 180); gl.uniform1f(L.uAsp, asp); gl.uniform1f(L.uAmt, P.prism); gl.uniform1f(L.uClear, P.prismclear);
+          gl.uniform2f(L.uMid, P.prismx * asp / 2 + sway * Math.sin(t * 0.43), P.prismy / 2 + sway * Math.sin(t * 0.59 + 1)); draw3(); cur = whole;
+        } else {
         pass(ghostProg, g1.fbo, g1.w, g1.h, cur.tx);
         gl.uniform1i(G.uTex, 3); gl.uniform1f(G.uN, P.prismn); gl.uniform1f(G.uAng, ang); gl.uniform1f(G.uOff, off); gl.uniform1f(G.uFringe, P.prismfringe * 0.028 * ref / h); gl.uniform1f(G.uTurn, P.prismturn * Math.PI / 180); gl.uniform1f(G.uAsp, asp); gl.uniform1f(G.uZoom, 1 / P.prismsize);
         draw3();
@@ -1456,7 +1498,7 @@ void main(){
         }
         const X = splitProg.U; pass(splitProg, whole.fbo, w, h, cur.tx, g1.tx);
         gl.uniform1i(X.uTex, 3); gl.uniform1i(X.uGhost, 4); gl.uniform1f(X.uAmt, P.prism); gl.uniform1f(X.uWhere, P.prismwhere === 'edges' ? 2 : P.prismwhere === 'side' ? 1 : 0); gl.uniform1f(X.uAng, ang); gl.uniform1f(X.uAsp, asp);
-        draw3(); bind(4, null); cur = whole;
+        draw3(); bind(4, null); cur = whole; }
       }
       const glow = P.bloom > 0.001 || P.hal > 0.001, streak = P.streak > 0.001; let streaks = null;
       if (glow || streak) {
