@@ -62,13 +62,14 @@ export default {
     const choose = () => { const i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; document.body.appendChild(i); i.addEventListener('change', () => { if (i.files[0]) take(i.files[0]); i.remove(); }); i.addEventListener('cancel', () => i.remove()); i.click(); };
     const never = () => false;
     return {
-      tabs: ST.tabs({ mine: () => !!V.file, on: (k) => V[k] === 'on', gate: (which) => { if (view.scene && view.pose) host.set('gates', ST.setGate(V.gates, view.scene.name, which, view.pose)); }, coarse, studio: true, sceneRows: [
+      track: ST.trackOf(() => (view.scene ? view : null)),
+      tabs: ST.tabs({ flash: () => clock.flash(), mine: () => !!V.file, on: (k) => V[k] === 'on', gate: (which) => { if (view.scene && view.pose) host.set('gates', ST.setGate(V.gates, view.scene.name, which, view.pose)); }, coarse, studio: true, sceneRows: [
         { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
         { type: 'buttons', buttons: [{ label: 'Open a file…', onClick: choose }, { label: 'Turn it upright', onClick: () => { if (V.file) host.set('turns', ((+V.turns || 0) + 1) % 4); else say('This is for a file of your own.'); } }, { label: 'Jungle path', onClick: () => { host.set('file', ''); } }] },
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }),
       presets: ST.PRESETS, keep: ['file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: ['file', 'fileName', 'turns', 'endless', 'gates', 'nodes', 'partners', 'nreach'],
-      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)]],
+      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)]],
       open: take,
       change() { touched = true; },
       async prepare() { check(); if (opening) await opening; if (view.scene && V.mode !== 'splats') await view.scene.need(+V.dens); },
@@ -88,6 +89,7 @@ export default {
         if (!view.scene) { bindTarget(gl, out, true); return; }
         if (view.scene.more.length !== shares) { shares = view.scene.more.length; touched = true; }     // more points have come in
         if (touched) { touched = false; if (!f.dt) S.fresh = true; }                  // changed while stopped: no trail of how it was
+        S.beats = f.beats; S.spb = 60 / (f.tempo || 120);
         S.ref = f.ref * out.h / f.H;                                                   // the view goes with the canvas
         const P = ST.numbers(V), q = S.ptr, fixed = V.ptrat === 'place';
         if (f.jumped || first) {

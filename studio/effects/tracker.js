@@ -16,7 +16,7 @@ const GW = 112, n0 = (v) => String(Math.round(v)), linked = (v) => v.links !== '
 export default {
   kind: 'tracker', name: 'Tracker', feeds: true, group: 'Graphics',
   rows: [
-    ch('src', 'Lock onto', 'bright', [['bright', 'Bright spots'], ['move', 'Movement'], ['dark', 'Dark spots'], ['any', 'Anywhere']]),
+    Object.assign(ch('src', 'Lock onto', 'bright', [['bright', 'Bright spots'], ['move', 'Movement'], ['dark', 'Dark spots'], ['any', 'Anywhere']]), { things: true }),       // (things: and what the layers offer: Splat Tide's lasers, Threshold's peaks…)
     seg('pick', 'Pick', 'strong', [['strong', 'Strongest first'], ['random', 'At random']]),
     sl('count', 'Targets', 1, 64, 1, 8, n0), sl('thr', 'Only above', 0, 1, 0.01, 0.25, pct, 'How strong a spot must be: how bright, or how much it moved.'),
     sl('space', 'Spacing', 1, 4, 1, 2, n0, 'How far round a spot must be weaker for it to count.'),
@@ -64,13 +64,15 @@ export default {
     }
     function step(src, f, v) {
       const u = f.unit, dt = f.dt; n++; clock += dt;
-      if (n % 2 === 0 || !cand.length) look(src, v);
+      const things = /^(bright|move|dark|any)$/.test(v.src) || !f.things ? null : f.things(v.src);
+      if (things) cand = things.filter((q) => q.w >= v.thr).map((q, i) => ({ x: q.x, y: q.y, w: q.w, l: q.w, tid: q.id, r: hash(i, 62) }));
+      else if (n % 2 === 0 || !cand.length || cand[0].tid != null) look(src, v);
       const W = src.w, H = src.h, mg = 0.04 * Math.min(W, H), pts = cand.filter((q) => q.x > mg && q.x < W - mg && q.y > mg && q.y < H - mg).map((q) => Object.assign({ used: false }, q));
       pts.sort(v.pick === 'random' ? (a, b) => b.r - a.r : (a, b) => b.w - a.w);
       const R = v.reach * u;
       tracks.forEach((t) => {                                                 // each box stays on the nearest spot to where it was
         let best = null, bd = R * R;
-        for (const q of pts) { if (q.used) continue; const e = (q.x - t.tx) ** 2 + (q.y - t.ty) ** 2; if (e < bd) { bd = e; best = q; } }
+        for (const q of pts) { if (q.used || (q.tid != null && q.tid !== t.tid)) continue; const e = (q.x - t.tx) ** 2 + (q.y - t.ty) ** 2; if (e < bd) { bd = e; best = q; } }
         if (best && !t.release) { best.used = true; t.tx = best.x; t.ty = best.y; t.l = best.l; t.lost = 0; } else t.lost += dt;
         if (v.hold > 0.05 && clock - t.born > v.hold) t.release = true;
       });
@@ -79,9 +81,9 @@ export default {
       if (tracks.length > want) tracks.length = want;
       for (const q of pts) {
         if (tracks.length >= want) break;
-        if (q.used || tracks.some((t) => (t.tx - q.x) ** 2 + (t.ty - q.y) ** 2 < sep * sep)) continue;
+        if (q.used || tracks.some((t) => (t.tx - q.x) ** 2 + (t.ty - q.y) ** 2 < sep * sep * (q.tid != null ? 0.1 : 1))) continue;
         q.used = true; const id = next++;
-        tracks.push({ id, x: q.x, y: q.y, tx: q.x, ty: q.y, l: q.l, born: clock, lost: 0, release: false });
+        tracks.push({ id, tid: q.tid, x: q.x, y: q.y, tx: q.x, ty: q.y, l: q.l, born: clock, lost: 0, release: false });
       }
       const k = 1 - Math.exp(-dt * v.follow); tracks.forEach((t) => { t.x += (t.tx - t.x) * k; t.y += (t.ty - t.y) * k; });
     }

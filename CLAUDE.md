@@ -697,7 +697,7 @@ The README explains the project for humans; this file is the working context.
   the five clashes settled by hand. [studio] additions: panel.beats() = f.beats; C.sound.hits() in main.js (counts of the bus's
   hit events, a fresh copy each call) for the 'on a kick / snare / hat' choices; portals draw from the seeded rng; seekTo also
   sets Travel's distance (t x speed; the belt bakes what comes into view), roll, tilt, strobe clock, and clears scan shots,
-  flashes, portals and hit counters. Left out: the Tracker's own targets (the studio has no Tracker). Also fixed: a [studio]
+  flashes, portals and hit counters. The Tracker's own targets came on 2026-12-25. Also fixed: a [studio]
   comment had swallowed the rest of its line, so motion split's sensitivity, last frame and radial mode were never set.
   Checked in the sandbox (software GL): Still, Travel, laser flashes, ring scan lines, portals, a scrub in Travel; no errors.
   Edit Threshold in both places for now: experiments/threshold/index.html and studio/layers/threshold.js.
@@ -1560,5 +1560,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Wet floor (`wet`…): the floor's splats are left out and painted from above into one texture (paintFloor), drawn as a surface (SH_FFS) with the scene mirrored in it: always drawn as points, half size, a third of them,
   so about a third more work a frame. In the jungle (uneven ground) it is water at cfg.water, Points only. Preset Wet street.
   A .ply can say it all itself: property uchar floor, comments floor / loop_start / loop_end / path / forward (head of ground.js; the brief for making such files in Blender: experiments/splat-tide/blender-brief.md).
+- Scan, lasers, running water, tracker (2026-12-25). Scan: `scanway` up / down / right / left / away / near / out / in / round / own (own = Tilt + Turn, the old behaviour and the default), `scanmove`, `scanreach`; scanNow() in engine.js.
+  Lasers (`laser`…, off by default): Threshold's flashes (the owner called them Spectrogram's; it has none). beamsNow() works each flash out from its number; where it stands is settled when first seen (S.beams) and kept.
+  beamLight in the shaders lights the scene (up to 12, no shadows); beamPass adds the beams and the lit air by the exact glow along each line of sight up to the depth (T.scene.flat = the picture without its depth attached), also in
+  the wet floor's mirror. In Splats there is no depth, so beams shine through what is in front. Wet floor: `wetmode` flow (waves, flowsp, flowdir), rings larger (`rainsize`), Darkens also takes the dull part of the mirror image.
+  Tracker: view.spots(kind) = lasers / lights / scan / marks as places in the picture (hidden ones left out in Points), given to the gallery's Tracker by SplatTide.trackOf. The studio now has this too: a layer may give
+  `track: [{ id, name, tip, points() }]` (Splat Tide; Threshold: lights, lasers, scan, peaks); the engine hands effects f.things(id), and a row with `things: true` gets those options (thingsIn in studio/main.js).
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.
