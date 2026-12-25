@@ -657,8 +657,11 @@ void main(){
     }
     // for a scene that asks for it (store.thin): only what can be seen, a list for each way, one after another. pick: { leaf (1: a leaf, 2: a loose splat, which may be anywhere on its way down), eyes (the eye as each copy has it),
     // sky (which copies are the sky), cone (cosine of how far to the side is still kept), thin (the shader's uThin), home, farR }
-    function sortSeen(pos, count, dirs, pick) {
-      const {leaf, eyes, sky, cone, thin, home, farR} = pick, ids = new Uint32Array(count), d = new Float32Array(count), lists = [], B = 65536;
+    // back: an order that is no longer needed, to write in again. Nothing is made anew for each sort: a hundred megabytes of waste a second make the browser stop to clear up
+    let room = {n: 0}; const B = 65536;
+    function sortSeen(pos, count, dirs, pick, back) {
+      if (room.n < count) room = {n: count, ids: new Uint32Array(count), d: new Float32Array(count), keys: new Uint16Array(count), counts: new Uint32Array(B)};
+      const {leaf, eyes, sky, cone, thin, home, farR} = pick, {ids, d, keys, counts} = room, all = back && back.length >= count * dirs.length ? back : new Uint32Array(count * dirs.length), parts = []; let at = 0;
       dirs.forEach(([fx, fy, fz], q) => {
         const [ex, ey, ez] = eyes[q], far2 = farR * farR; let n = 0, mn = Infinity, mx = -Infinity;
         for (let i = 0, j = 0; i < count; i++, j += 3) {
@@ -667,14 +670,13 @@ void main(){
           if (l2 > 16 && leaf[i] !== 2) { const l = Math.sqrt(l2); if (v < cone * l) continue; if (l > thin && leaf[i] && ((i & 65535) * 0.618034) % 1 > Math.max(Math.pow(thin / l, 1.4), 0.1) + 0.02) continue; }
           ids[n] = i; d[n++] = v; if (v < mn) mn = v; if (v > mx) mx = v;
         }
-        const s = (B - 1) / ((mx - mn) || 1), counts = new Uint32Array(B), keys = new Uint16Array(n), out = new Uint32Array(n);
+        const s = (B - 1) / ((mx - mn) || 1); counts.fill(0);
         for (let i = 0; i < n; i++) { const k = ((mx - d[i]) * s) | 0; keys[i] = k; counts[k]++; }
-        let sum = 0; for (let k = 0; k < B; k++) { const c = counts[k]; counts[k] = sum; sum += c; }
-        for (let i = 0; i < n; i++) out[counts[keys[i]]++] = ids[i];
-        lists.push(out);
+        let sum = at; for (let k = 0; k < B; k++) { const c = counts[k]; counts[k] = sum; sum += c; }
+        for (let i = 0; i < n; i++) all[counts[keys[i]]++] = ids[i];
+        parts.push([at, n]); at += n;
       });
-      const order = new Uint32Array(lists.reduce((a, l) => a + l.length, 0)), parts = []; let at = 0; for (const l of lists) { order.set(l, at); parts.push([at, l.length]); at += l.length; }
-      return {order, parts};
+      return {order: all.subarray(0, at), parts};
     }`;
   const {sortAll, sortSeen} = new Function(sortSrc + '; return {sortAll, sortSeen};')();
 
@@ -1454,9 +1456,10 @@ void main(){
       if (worker !== null) return;
       try {
         const url = URL.createObjectURL(new Blob([sortSrc + `
-          let pos, leaf; onmessage = e => { const m = e.data;
-            if (m.pos) { pos = m.pos; leaf = m.leaf; return; }
-            if (m.pick) { m.pick.leaf = leaf; const s = sortSeen(pos, m.count, m.dirs, m.pick); postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
+          let pos, leaf, back; onmessage = e => { const m = e.data;
+            if (m.pos) { pos = m.pos; leaf = m.leaf; back = null; return; }
+            if (m.back) { back = m.back; return; }
+            if (m.pick) { m.pick.leaf = leaf; const s = sortSeen(pos, m.count, m.dirs, m.pick, back); back = null; postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
             const out = sortAll(pos, m.count, m.dirs); postMessage({order: out, gen: m.gen, copies: m.copies, count: m.count}, [out.buffer]); };`], {type: 'text/javascript'}));
         worker = new Worker(url); URL.revokeObjectURL(url);
         worker.onmessage = e => { if (e.data.gen !== gen) return; coming = {...e.data, at: 0}; };
@@ -1468,11 +1471,13 @@ void main(){
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
     // a new order goes over a piece a frame: tens of megabytes at once would hold the picture up for a second
     function putPiece(list, k, order) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, list[k] = list[k] || gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, order.subarray(k * PIECE, (k + 1) * PIECE), gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      const b = list[k] = list[k] || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); if (!b.made) { b.made = true; gl.bufferData(gl.ARRAY_BUFFER, PIECE * 4, gl.DYNAMIC_DRAW); }
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, order.subarray(k * PIECE, (k + 1) * PIECE)); gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
     function bringOrder() {
       if (!coming) return; const m = coming; if (m.at * PIECE < m.order.length) putPiece(nextBufs, m.at++, m.order); if (m.at * PIECE < m.order.length) return;
       [nowBufs, nextBufs] = [nextBufs, nowBufs]; coming = null; busy = false; shown(m.order, m.copies, m.count, m.parts);
+      if (m.parts && worker) { const back = new Uint32Array(m.order.buffer); worker.postMessage({back}, [back.buffer]); }
     }
     function setOrder(order, copies, count, parts) {
       coming = null; for (let k = 0; k * PIECE < order.length; k++) putPiece(nowBufs, k, order); shown(order, copies, count, parts);
