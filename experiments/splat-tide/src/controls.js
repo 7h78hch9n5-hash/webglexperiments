@@ -175,7 +175,7 @@
     {name: 'Scanner', values: {...QUIET, color: 0, contrast: 1.4, scan: 3, scandim: .85, scansp: .7, scanw: .3, sky: 'colour', c_bg: '#010203', pt: 1.1, trail: .85, scantilt: 0, bloom: .9, streak: .8, chroma: .8}},
     {name: 'Night walk', values: {...QUIET, color: .25, lights: 6, light: 4, lrange: 5, haze: 2.4, head: .8, ambient: .06, sky: 'colour', c_bg: '#020308', fog: .02, trail: .5, ...palOf(1), bloom: .8, hal: .8, streak: 1, grain: .4}},
     {name: 'Wet street', desc: 'For a street of your own at night: its own colours, on a wet floor in the rain.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
-    {name: 'Neon alley', desc: 'For the alley: haze lit by its signs, a wide glow round everything that shines, a wet floor.', values: {...QUIET, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetshine: .7, air: 1, airpatch: .6, airdrift: 1, fog: 0, bloom: .9, glowwide: 1, hal: .3, streak: .15, grain: .45, trail: .15, chroma: .35}},
+    {name: 'Neon alley', desc: 'For the alley: haze lit by its signs, a wide glow round everything that shines, a wet floor.', values: {...QUIET, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetshine: .7, air: 1, airpatch: .6, airdrift: 1, fog: 0, bloom: .9, glowwide: 1, hal: .3, streak: .15, grain: .35, trail: .15, chroma: .35}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 
