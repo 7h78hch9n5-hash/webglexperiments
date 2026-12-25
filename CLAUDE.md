@@ -1588,5 +1588,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   five directions of sky, glow = the green light leaves give each other, shaded() = sharp stem shadows, patch() = sun patches on the ground (made up, not followed).
   Preset uses Splats: a thin leaf needs them; as Points it is coarse unless Points is turned up. store.sun in engine.js, for any scene: haze shines round the sun, sunOver() draws the sun as far as it peeps out (seeProg reads the depths; a fixed
   share in Splats), splats with opacity byte 255 are leaves (SH_LEAF: bright against the sun). In Splats every splat carries the haze before it (uMist in SH_VS). store.sight: a third copy is drawn when nearer than this. index.html: MADE = the scenes made in code.
+  Speed: the cost is how many splats are handed over, seen or not. store.thin (metres): sortSeen then lists, copy by copy, only what is in view (15 degrees to spare) and ever fewer leaves beyond that distance (at most 2 more than the
+  shader keeps, which draws the rest a little larger); shownParts = each copy's stretch of the list. Other scenes sort as before; the alley could ask for it too. On the Mac Studio at 2508 x 1500, standing still, stepped frames:
+  53 ms before, 26 after. Checked: stills there and in the sandbox, the live page opens and walks. NOT: walking judged by eye, Safari, a real phone, an MP4.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.
