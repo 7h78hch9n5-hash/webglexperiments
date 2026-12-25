@@ -1569,5 +1569,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - Scan fade, thermal camera, splitter lens (2026-12-25, later). `scanfade`: the share of its way over which the scan fades out (scanNow's fade, uScanF; Darken the rest stays on through it).
   Effects › Thermal camera (`therm`…, off by default; in finalProg): heat from light / nearness (needs depth, so Points) / colour, softened over 25 taps in which sky and gaps count for little, then six colours (HEAT, or the waves' own).
   Camera › Splitter lens (`prism`…, off by default): ghostProg (1 to 6 shifted copies, their colours spread along the shift, half size), blurred, laid over by splitProg before the glow, so doubled lights glow and the thermal look sees them.
+- The sky of a file of your own (2026-12-25, the owner's Flower Hills: its sky lies 1,400 m away and the fog swallowed it): what lies beyond scene.farR is the sky. paintSky bakes it once at load into a picture
+  all round (scene.skyPic, 2048 x 1024; dark under the horizon so gaps don't shine), drawn behind the points and the splats when Scene › Sky is The scene's (both ways of drawing now); its splats skip lamps, waves and
+  nearly all fog (uSkyOwn), and the fog fades to the sky's low colour. Sky › Its colour is as before; the jungle has no farR and is unchanged (stills identical). A .ply carries no motion: nothing reads any.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

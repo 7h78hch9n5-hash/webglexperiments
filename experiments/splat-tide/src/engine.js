@@ -158,7 +158,7 @@ vec3 wave(vec3 p, vec3 nat, float dist){
   const SH_COPY = `uniform vec4 uCopy, uGateA, uGateB, uGateC;   // cos, sin, x, z; the gates: which way is inside, where, in use; their middles
 uniform vec4 uCopyB;                                              // up, how wide the seam is, how far from a gate it cuts
 uniform vec4 uFloor;                                              // height; 1: only what is over it (the picture in the floor); 1: the floor's own splats are left out; how far the sky begins
-uniform vec3 uFarAt; uniform float uFarOnly;                      // full splats: 1: only the sky, -1: all but the sky
+uniform vec3 uFarAt; uniform float uFarOnly, uSkyOwn;                      // full splats: 1: only the sky, -1: all but the sky
 vec3 turned(vec3 v){ return vec3(uCopy.x * v.x - uCopy.y * v.z, v.y, uCopy.y * v.x + uCopy.x * v.z); }
 vec3 placed(vec3 p){ return turned(p) + vec3(uCopy.z, uCopyB.x, uCopy.w); }
 bool beyond(vec3 p, float h){
@@ -436,6 +436,7 @@ uniform sampler2D uT2;                     // rgb, opacity
 uniform mat4 uView, uProj;
 uniform vec2 uViewport;
 uniform float uFocal, uUnit, uFill;
+const float SKYFOG = 15.0;                 // how far away the sky counts as, for the fog
 //#include copy
 //#include wave
 out vec4 vCol;
@@ -490,7 +491,9 @@ void main(){
   vec3 nrm = sc.x < sc.y ? (sc.x < sc.z ? R[0] : R[2]) : (sc.y < sc.z ? R[1] : R[2]);
   float smin = min(sc.x, min(sc.y, sc.z)), smax = max(sc.x, max(sc.y, sc.z));
   float flatness = clamp(1.0 - smin / max(sc.x + sc.y + sc.z - smin - smax, 1e-9), 0.0, 1.0);
-  vCol = vec4(lightScene(p, nrm, flatness, wave(p, col.rgb, length(p - uCam))), col.a * comp);
+  // the scene's own sky is no wall far away: it takes no lamplight and no waves, and only a little of the fog
+  bool sky = uSkyOwn > 0.5 && uFloor.w > 0.0 && distance(a.xyz, uFarAt) > uFloor.w;
+  vCol = vec4(sky ? mix(uBg, col.rgb, exp(-SKYFOG * uUnit * uFog)) : lightScene(p, nrm, flatness, wave(p, col.rgb, length(p - uCam))), col.a * comp);
 }`;
   const SH_FS = `#version 300 es
 precision highp float;
@@ -640,14 +643,14 @@ void main(){
     const scene = {n: st.n, pos, store: st, cfg: cfg || null, unit: 1, ground: 0, fill: 1, home: {x: 0, y: 0, z: 0, yaw: 0, pitch: 0}, tex: null, pts: null, more: []};
     frameScene(scene); if (!scene.cfg && SplatTide.findFloor) scene.floor = SplatTide.findFloor(scene);          // (it marks the floor's splats in the store)
     scene.tex = [dataTexture(gl, gl.RGBA32F, gl.RGBA, gl.FLOAT, st.t0, st.h), dataTexture(gl, gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, st.t1, st.h), dataTexture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, st.t2, st.h)];
-    toneScene(scene);
+    toneScene(scene); paintSky(gl, scene);
     const budget = opt.points || POINTS;
     if (!scene.cfg) {
       // a scene without a known path can be walked anywhere, so its points follow the camera; the few made here are for the network
       const few = scatter(weigh(scene, 400000), 0x9e3779b9);
       scene.pts = {n: few.n, pos: few.pos}; scene.follow = followPoints(gl, scene, budget);
       scene.need = () => null; scene.shown = d => budget * d;
-      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.floorPic) gl.deleteTexture(scene.floorPic.tex); scene.follow.dispose(); };
+      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.floorPic) gl.deleteTexture(scene.floorPic.tex); scene.follow.dispose(); };
       return scene;
     }
     const first = scatter(weigh(scene, budget), 0x9e3779b9);
@@ -687,12 +690,12 @@ void main(){
   function toneScene(scene) {
     const HOME = scene.home, st = scene.store, n = scene.n, m = Math.min(n, 60000), ds = new Float32Array(m), ix = new Int32Array(m);
     for (let k = 0; k < m; k++) { const i = Math.floor(k * n / m); ix[k] = i; ds[k] = Math.hypot(scene.pos[i * 3] - HOME.x, scene.pos[i * 3 + 1] - HOME.y, scene.pos[i * 3 + 2] - HOME.z); }
-    const med = ds.slice().sort()[m >> 1];
+    const med = ds.slice().sort()[m >> 1], far = Math.min(8 * med, scene.farR || Infinity);
     let ls = 0, lw = 0, bw = 0, tw = 0; const bg = [0, 0, 0], top = [0, 0, 0];
     for (let k = 0; k < m; k++) {
       const o = ix[k] * 4, a = st.t2[o + 3] / 255, r = st.t2[o] / 255, g = st.t2[o + 1] / 255, b = st.t2[o + 2] / 255;
       if (ds[k] <= med) { ls += a * (0.3 * r + 0.59 * g + 0.11 * b); lw += a; }
-      else if (ds[k] > 8 * med && scene.pos[ix[k] * 3 + 1] > HOME.y) {
+      else if (ds[k] > far && scene.pos[ix[k] * 3 + 1] > HOME.y) {
         // the sky near the horizon and the sky overhead are kept apart, so the backdrop can be a gradient
         const el = Math.asin((scene.pos[ix[k] * 3 + 1] - HOME.y) / ds[k]);
         if (el > 0.07 && el < 0.25) { bg[0] += r * a; bg[1] += g * a; bg[2] += b * a; bw += a; }
@@ -700,8 +703,43 @@ void main(){
       }
     }
     scene.lum = lw ? ls / lw : 0.2;
+    // hills may hide all of the sky that is low: then the lowest third of what there is
+    if (bw <= m * 0.002 && tw > m * 0.002) {
+      const up = k => (scene.pos[ix[k] * 3 + 1] - HOME.y) / ds[k], seen = []; for (let k = 0; k < m; k++) if (ds[k] > far && up(k) > 0.07) seen.push(k);
+      seen.sort((a, b) => up(a) - up(b)); bg.fill(0); bw = 0;
+      for (const k of seen.slice(0, Math.ceil(seen.length / 3))) { const o = ix[k] * 4, a = st.t2[o + 3] / 255; for (let c = 0; c < 3; c++) bg[c] += st.t2[o + c] / 255 * a; bw += a; }
+    }
     scene.bg = bw > m * 0.002 ? bg.map(v => v / bw) : null;
     scene.bgTop = scene.bg && tw > m * 0.002 ? top.map(v => v / tw) : scene.bg;
+  }
+
+  // The far sky as a picture all round (left to right: once round, top to bottom: from overhead to underfoot), laid behind the points.
+  // Where the scene hides it (behind the hills, under the ground) the sky above is drawn on downward.
+  function paintSky(gl, scene) {
+    const HOME = scene.home, st = scene.store, far = scene.farR; if (!far || !scene.bg) return;
+    const all = []; for (let i = 0; i < scene.n; i++) {
+      const x = scene.pos[i * 3] - HOME.x, y = scene.pos[i * 3 + 1] - HOME.y, z = scene.pos[i * 3 + 2] - HOME.z, d = Math.hypot(x, y, z); if (d > far) all.push([d, i, x / d, y / d, z / d]);
+    }
+    if (all.length < 500) return;
+    all.sort((a, b) => b[0] - a[0]);                                             // farthest first
+    const W = 2048, H = 1024, pic = new Float32Array(W * H * 4), per = H / Math.PI, size = v => Math.exp((v & 255) / 16 - 10);
+    for (const [d, i, x, y, z] of all) {
+      const o = i * 4, v = st.t0[o + 3] | 0, s = [size(v), size(v >> 8), size(st.t1[o])].sort((a, b) => a - b), rad = Math.max(0.5, Math.min(40, Math.sqrt(s[1] * s[2]) / d * per));
+      const cy = Math.max(0.05, Math.sqrt(1 - y * y)), u = (Math.atan2(x, -z) / (2 * Math.PI) + 0.5) * W, t = (0.5 - Math.asin(Math.max(-1, Math.min(1, y))) / Math.PI) * H, rx = Math.min(W / 5, rad / cy), al = st.t2[o + 3] / 255;
+      for (let py = Math.max(0, Math.ceil(t - 0.5 - 2.5 * rad)), y1 = Math.min(H - 1, t - 0.5 + 2.5 * rad); py <= y1; py++) for (let px = Math.ceil(u - 0.5 - 2.5 * rx), x1 = u - 0.5 + 2.5 * rx; px <= x1; px++) {
+        const ex = (px + 0.5 - u) / rx, ey = (py + 0.5 - t) / rad, a = al * Math.exp(-0.5 * (ex * ex + ey * ey)), k = (py * W + ((px % W) + W) % W) * 4;
+        for (let c = 0; c < 3; c++) pic[k + c] += (st.t2[o + c] / 255 - pic[k + c]) * a;                 // (alpha follows separately: this keeps the colour times how much is covered)
+        pic[k + 3] += (1 - pic[k + 3]) * a;
+      }
+    }
+    const out = new Uint8Array(W * H * 4), row = new Float32Array(W * 3); for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) row[x * 3 + c] = scene.bgTop[c];
+    for (let y = 0; y < H; y++) {
+      const low = Math.max(0, Math.min(1, (y / H - 0.5) * 12)), lit = 1 - 0.8 * low * low * (3 - 2 * low);     // (dark under the horizon, so gaps in the ground don't shine)
+      for (let x = 0; x < W; x++) { const k = (y * W + x) * 4, a = pic[k + 3]; for (let c = 0; c < 3; c++) { const v = pic[k + c] + row[x * 3 + c] * (1 - a); if (a > 0.5) row[x * 3 + c] += (v - row[x * 3 + c]) * 0.2; out[k + c] = Math.round(Math.min(1, v * lit) * 255); } out[k + 3] = 255; }
+      const at = x => ((x + W) % W) * 3, was = row.slice(); for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) row[x * 3 + c] = 0.5 * was[x * 3 + c] + 0.25 * (was[at(x - 1) + c] + was[at(x + 1) + c]);      // (so what is drawn on has no streaks)
+    }
+    scene.skyPic = dataTexture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, out, H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   }
 
   // ---------- resample splats into an even point cloud ----------
@@ -1061,7 +1099,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uDens','uCopy','uCopyB','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uDens','uCopy','uCopyB','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1263,6 +1301,10 @@ void main(){
       o = vec4(clamp(col, 0.0, 1.0), t.a); }`, ['uTex', 'uGlowTex', 'uStreakTex', 'uRes', 'uAmt', 'uHal', 'uStreak', 'uChroma', 'uBend', 'uGrain', 'uGrade', 'uSeed', 'uDot', 'uToneA', 'uToneB', 'uToneC', 'uDepth', 'uTherm', 'uHas', 'uNear', 'uFar', 'uUnit', 'uSoftPx', 'uThermB', 'uThermK', 'uHeat']);
   const skyProg = postProgram(`uniform vec3 uHor, uTop; uniform float uPitch, uFovy;
     void main(){ float el = uPitch + (vUv.y - 0.5) * uFovy; o = vec4(mix(uHor, uTop, smoothstep(0.02, 0.75, el)), 1.0); }`, ['uHor', 'uTop', 'uPitch', 'uFovy']);
+  // the same from a picture of the sky all round (paintSky)
+  const panoProg = postProgram(`uniform sampler2D uSky; uniform vec3 uF, uR, uU, uHor; uniform float uFade;
+    void main(){ vec2 q = vUv * 2.0 - 1.0; vec3 d = normalize(uF + uR * q.x + uU * q.y);
+      o = vec4(mix(uHor, textureLod(uSky, vec2(atan(d.x, -d.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.1415927), 0.0).rgb, uFade), 1.0); }`, ['uSky', 'uF', 'uR', 'uU', 'uHor', 'uFade']);
   // each light's halo: a soft disc facing the camera, added on top
   const haloProg = (() => {
     const mk = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
@@ -1281,13 +1323,13 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, splitProg, finalProg, skyProg, haloProg, beamProg, peekProg};
+    const out = {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg};
     PROGS.set(gl, out); return out;
   }
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, splitProg, finalProg, skyProg, haloProg, beamProg, peekProg} = programs(gl);
+    const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, ghostProg, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg} = programs(gl);
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray(), idxBuf = gl.createBuffer();
     const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
     gl.bindVertexArray(splatVao); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
@@ -1305,7 +1347,7 @@ void main(){
     }
     gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
-    let beams = [], scan = null, last = null, scene = null, worker = null, busy = false, gen = 0, lastSort = null, drawn = 0, shownCopies = [], ground = [0, 0, 0];
+    let beams = [], scan = null, last = null, scene = null, worker = null, busy = false, gen = 0, lastSort = null, drawn = 0, shownCopies = [], ground = [0, 0, 0], ownSky = false;
     // the background sorter, started the first time full splats are drawn
     function startWorker() {
       if (worker !== null) return;
@@ -1567,7 +1609,7 @@ void main(){
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);
-    gl.uniform4f(U.uFloor, yf, how.mirror ? 1 : 0, wet && wet.painted && !how.mirror ? 1 : 0, scene.farR || 0); gl.uniform3f(U.uFarAt, HOME.x, HOME.y, HOME.z); gl.uniform1f(U.uFarOnly, 0); put(U, copies[0]);
+    gl.uniform4f(U.uFloor, yf, how.mirror ? 1 : 0, wet && wet.painted && !how.mirror ? 1 : 0, scene.farR || 0); gl.uniform3f(U.uFarAt, HOME.x, HOME.y, HOME.z); gl.uniform1f(U.uFarOnly, 0); gl.uniform1f(U.uSkyOwn, ownSky ? 1 : 0); put(U, copies[0]);
     gl.uniform1f(U.uNetGain, P.netgain); gl.uniform1f(U.uNetPulse, P.netpulse); gl.uniform1f(U.uNetSignal, P.netsignal);
     };
     setU(U);
@@ -1693,6 +1735,14 @@ void main(){
       gl.uniform4fv(U.uBeamA, A); gl.uniform4fv(U.uBeamB, B); gl.uniform3fv(U.uBeamC, C);
     }
     // the beams and the lit air over a picture of the scene. y: the wet floor's height, when it is the picture in the floor
+    // up: -1 for the picture in the floor
+    function skyPass(P, c, fovy, as, up) {
+      const th = Math.tan(fovy / 2), f = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)], rl = Math.hypot(f[0], f[2]) || 1;
+      const r = [-f[2] / rl, 0, f[0] / rl], u = [-r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1]], U = panoProg.U;
+      gl.useProgram(panoProg.prog); bind(3, scene.skyPic); gl.uniform1i(U.uSky, 3);
+      gl.uniform3f(U.uF, f[0], up * f[1], f[2]); gl.uniform3f(U.uR, r[0] * th * as, 0, r[2] * th * as); gl.uniform3f(U.uU, u[0] * th, up * u[1] * th, u[2] * th);
+      gl.uniform3fv(U.uHor, scene.bg); gl.uniform1f(U.uFade, Math.exp(-15 * P.fog)); draw3(); bind(3, null);
+    }
     function beamPass(to, P, S, c, fovy, y) {
       const un = scene.unit, th = Math.tan(fovy / 2), as = to.w / to.h, f = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)], rl = Math.hypot(f[0], f[2]) || 1;
       const r = [-f[2] / rl, 0, f[0] / rl], u = [-r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1]], m = v => y == null ? v : [v[0], -v[1], v[2]], U = beamProg.U;
@@ -1751,8 +1801,10 @@ void main(){
         // lens breathing: the field of view drifts slowly in and out, like a lens hunting for focus
         const fovy = lensOf(P.fov, h, aspect, S.ref) * Math.PI / 180 * (1 + P.breath * (0.022 * Math.sin(S.clock * 0.31) + 0.012 * Math.sin(S.clock * 0.83 + 1.3)));
         trackCamera(c, h / (2 * Math.tan(fovy / 2)), w, h, scene.unit);
+        // the scene's own sky: a picture of it behind the points, or its splats themselves. The fog then fades to its colour
+        ownSky = !!(P.sky && scene.bg && scene.skyPic);
         const sky = P.mode === 1 && P.sky && scene.bg;
-        ground = sky ? scene.bg : P.bg;
+        ground = sky || ownSky ? scene.bg : P.bg;
         gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.blendEquation(gl.FUNC_ADD);
         for (let i = 3; i < 7; i++) bind(i, null);
         const copies = copiesFor(P, c), wet = wetFloor(P, c); scan = scanNow(P, S, c); beams = beamsNow(P, S, c); last = {P, c, w, h, copies};
@@ -1760,11 +1812,11 @@ void main(){
           gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h); gl.depthMask(true);
           if (P.clear) gl.clearColor(0, 0, 0, 0); else gl.clearColor(ground[0], ground[1], ground[2], 1);
           gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-          if (sky && !P.clear) {
+          if ((sky || ownSky) && !P.clear) {
             gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false);
-            gl.bindVertexArray(postVao); gl.useProgram(skyProg.prog);
+            gl.bindVertexArray(postVao); if (scene.skyPic) skyPass(P, c, fovy, w / h, up); else { gl.useProgram(skyProg.prog);
             gl.uniform3fv(skyProg.U.uHor, scene.bg); gl.uniform3fv(skyProg.U.uTop, scene.bgTop); gl.uniform1f(skyProg.U.uPitch, up * c.pitch); gl.uniform1f(skyProg.U.uFovy, up * fovy);
-            draw3(); gl.depthMask(true);
+            draw3(); } gl.depthMask(true);
           }
         };
         if (wet) {      // first the picture in the floor, half as large

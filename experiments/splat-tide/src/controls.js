@@ -59,7 +59,7 @@
           K('linew', 'Line width', .5, 5, .1, 1.6, v => f1(v) + ' px'), K('netpulse', 'Front flash', 0, 4, .05, 1.5, off(x2), 'Links flare as a wave front crosses them.'), K('netsignal', 'Signals', 0, 2, .01, .6, off(x2), 'Packets of light running along the links.')]},
         {name: 'Background', open: true, rows: [
           ...(o.studio ? [seg('see', 'Ground', [['colour', 'Filled'], ['clear', 'See-through']], 'colour', 'See-through: only the scene is drawn, so the layers under it show between the points.')] : []),
-          {...seg('sky', 'Sky', [['scene', 'The scene\'s'], ['colour', 'Its colour']], 'scene', 'The scene\'s own sky colour behind the points, or one you choose.', PTS)},
+          {...seg('sky', 'Sky', [['scene', 'The scene\'s'], ['colour', 'Its colour']], 'scene', 'The scene\'s own sky behind everything, or a colour you choose.')},
           {type: 'color', colors: [{k: 'c_bg', label: 'Background', value: '#050608'}]},
           K('fog', 'Fog', 0, .05, .001, .006, off(v => (v * 1000).toFixed(0)), 'Distance fades into the background.')]},
       ]},
