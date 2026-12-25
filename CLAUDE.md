@@ -1591,5 +1591,13 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Speed: the cost is how many splats are handed over, seen or not. store.thin (metres): sortSeen then lists, copy by copy, only what is in view (15 degrees to spare) and ever fewer leaves beyond that distance (at most 2 more than the
   shader keeps, which draws the rest a little larger); shownParts = each copy's stretch of the list. Other scenes sort as before; the alley could ask for it too. On the Mac Studio at 2508 x 1500, standing still, stepped frames:
   53 ms before, 26 after. Checked: stills there and in the sandbox, the live page opens and walks. NOT: walking judged by eye, Safari, a real phone, an MP4.
+- Sakura hill in code (2026-12-25, branch `claude/project-thread-q6jtl1`; src/sakura.js; after the owner's own Blender scene "Sakura Hill"): Scene › Sakura hill, or the link `?scene=sakura` (preset Sakura hill, Splats; a phone starts in Points).
+  sakuraWorker() as the alley's (build, prepare, direct, gather, airSpots / airOf, finish). 56 m of street that drops 7.2 m each time round (the loop's shift has a y; store.slope makes the walk, sky and wind follow it). Low sun ahead on the right; blossom
+  lets light through (`soft` cells). MADE in index.html = the table of scenes made in code (make, start, look, no: raise `no` to lay a changed look on once more). The bamboo forest was merged in here; both use store.thin.
+  Store fields new for it: slope, skyAt (how far off the sky splats lie), copies (how many are drawn in Splats), dry (no wet floor), pitch, loose (one byte a splat: a falling petal), air.day (a veil of its own colour) and air.reach. t0.w: + 65536 floor, + 131072 loose.
+  Petals fall in the shaders (fallen() / tumble() in SH_COPY, from the clock, so a moment repeats): Motion › Falling (fall, fallsway, fallwind), shown only for a scene with loose splats.
+  Walking in Splats: the new order goes to the graphics card a PIECE a frame in 128 KB bits into buffers not being drawn (bringOrder), the sorter reuses its memory, and opacity byte 255 marks what may be thinned far off (all but wires and thin things).
+  thin 10, not 22: at 22 the card was at its limit and Chrome paused for a second now and then. requestAnimationFrame hides that: measure by drawing a frame and reading a pixel back. Mac Studio: 60 frames a second walking, also at 2560 x 1440.
+  NOT checked: Safari, a real phone, a whole MP4.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

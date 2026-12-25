@@ -440,7 +440,7 @@
       const E1 = await share({do: 'gather', looks: small ? 14 : 24}, 3, 0.25, 0.48); await all({do: 'light', E: E1}); const E = await share({do: 'gather', looks: small ? 24 : 44}, 3, 0.48, 0.84);
       const A = await ask(0, {do: 'spots', each: small ? 1 : 2}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const inAir = await share({do: 'air', looks: 3}, 4, 0.84, 0.92, A.spots.length / 9), air = await ask(0, {do: 'haze', L: inAir});
       progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', E, TW: SplatTide.makeStore(1).t0.length / 4}), LEN = 56, DROP = 7.2, z0 = -1.2, path = []; for (let z = 0; z >= -LEN; z -= 0.5) path.push([0, z]);
-      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, thin: small ? 14 : 22, sight: small ? 0 : 130, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
+      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, thin: 10, sight: small ? 0 : 130, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeSakura, sakuraWorker});
