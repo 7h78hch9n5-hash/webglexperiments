@@ -159,6 +159,21 @@ vec3 wave(vec3 p, vec3 nat, float dist){
 uniform vec4 uCopyB;                                              // up, how wide the seam is, how far from a gate it cuts
 uniform vec4 uFloor;                                              // height; 1: only what is over it (the picture in the floor); 1: the floor's own splats are left out; how far the sky begins
 uniform vec3 uFarAt; uniform float uFarOnly, uSkyOwn;                      // full splats: 1: only the sky, -1: all but the sky
+uniform float uFallR;                                             // a metre
+uniform vec4 uFall;                                                // loose things in the air: how far they have come down, sway, how far the wind took them (all in metres of the scene), how high they start
+bool isLoose(float w){ return w >= 131072.0; }
+bool isGround(float w){ return (uint(w + 0.5) & 65536u) != 0u; }
+/* a loose splat comes down from uFall.w over its place, swaying, and begins again at the top once it is down: h, its own numbers. thin: 0 where it begins and ends */
+vec3 fallen(vec3 p, vec3 h, out float thin){
+  float way = h.x + uFall.x * (0.7 + 0.6 * h.y) / uFall.w, k = fract(way), n = floor(way), up = uFall.w * (1.0 - k), t = way * uFall.w;
+  vec3 g = fract(h * 7.31 + n * vec3(0.618, 0.381, 0.754));                      // (somewhere else each time)
+  float w = 4.6 * uFallR, x = p.x + g.x * 2.0 * w + uFall.z * (0.6 + 0.8 * h.z); x = mod(x + w, 2.0 * w) - w;
+  vec2 s = uFall.y * uFallR * vec2(sin(t / uFallR * (1.3 + h.z) + h.y * 6.28) + 0.4 * sin(t / uFallR * 3.1 + h.z * 6.28), 0.7 * cos(t / uFallR * (1.1 + h.y) + h.x * 6.28));
+  thin = smoothstep(0.0, 0.06, k) * smoothstep(1.0, 0.985, k);
+  return vec3(x + 0.32 * s.x, p.y + up, p.z + 0.32 * s.y);
+}
+// and turns over and over on the way
+mat3 tumble(vec3 h){ float a = uFall.x / uFallR * (1.6 + 2.2 * h.y) + h.x * 6.28, b = uFall.x / uFallR * (0.9 + 1.3 * h.z) + h.z * 6.28, c = cos(a), s = sin(a), d = cos(b), e = sin(b); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c) * mat3(1.0, 0.0, 0.0, 0.0, d, e, 0.0, -e, d); }
 vec3 turned(vec3 v){ return vec3(uCopy.x * v.x - uCopy.y * v.z, v.y, uCopy.y * v.x + uCopy.x * v.z); }
 vec3 placed(vec3 p){ return turned(p) + vec3(uCopy.z, uCopyB.x, uCopy.w); }
 bool beyond(vec3 p, float h){
@@ -216,23 +231,24 @@ void main(){
   ivec2 at = ivec2(int(id & 2047u), int(id >> 11u));
   vec4 a0 = texelFetch(uT0, at, 0);
   uvec4 a1 = texelFetch(uT1, at, 0);
-  uint sxy = uint(a0.w);
+  uint sxy = uint(a0.w); bool loose = isLoose(a0.w); float thin = 1.0; mat3 spun = mat3(1.0); vec3 lh = unit3(pcg3(uvec3(id, 5u, 9u)));
   vec3 sc = min(exp(vec3(float(sxy & 255u), float((sxy >> 8u) & 255u), float(a1.x)) / 16.0 - 10.0), vec3(uDens.w));
   vec3 qv = vec3(a1.yzw) / 127.5 - 1.0; float qw = sqrt(max(0.0, 1.0 - dot(qv, qv)));
   vec3 g3 = (r2 + r3 + fract(r2.yzx * 4096.0) + fract(r3.zxy * 4096.0) - 2.0) * 1.35 * sc;
-  aPos = a0.xyz + g3 + 2.0 * cross(qv, cross(qv, g3) + qw * g3);
+  g3 += 2.0 * cross(qv, cross(qv, g3) + qw * g3); if (loose) { spun = tumble(lh); a0.xyz = fallen(a0.xyz, lh, thin); g3 = spun * g3 * thin; }
+  aPos = a0.xyz + g3;
   // the points of a chunk come in a fixed order; from here only so many of them are wanted, and the last few shrink away
   float d = max(uDens.y, length(placed(aPos) - uCam)), dens = uDens.x / (d * d) * exp(-d / uDens.z);
   float rank = (float(round) * uChunk.y + vid - uChunk.x + 0.5) / uChunk.z;
   if (rank > dens) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
   keep = smoothstep(1.0, 0.85, rank / dens);
-  ptBase *= inversesqrt(dens) * mix(0.4, 1.0, keep);
+  ptBase *= inversesqrt(dens) * mix(0.4, 1.0, keep); if (thin < 0.02) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
   aCol = vec4(texelFetch(uT2, at, 0).rgb * (0.88 + 0.24 * r1.y), r1.z);
   float lo = min(sc.x, min(sc.y, sc.z)), hi = max(sc.x, max(sc.y, sc.z));
   vec3 ax = sc.x == lo ? vec3(1.0, 0.0, 0.0) : sc.y == lo ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
-  aNrm = vec4(ax + 2.0 * cross(qv, cross(qv, ax) + qw * ax), clamp(1.0 - lo / max(sc.x + sc.y + sc.z - lo - hi, 1e-9), 0.0, 1.0));
+  aNrm = vec4(spun * (ax + 2.0 * cross(qv, cross(qv, ax) + qw * ax)), clamp(1.0 - lo / max(sc.x + sc.y + sc.z - lo - hi, 1e-9), 0.0, 1.0));
   vid = float(s3.y & 1048575u);
-  bool isFloor = a0.w >= 65536.0;
+  bool isFloor = isGround(a0.w);
   if (uFloor.y > 0.5 && (isFloor || texelFetch(uT2, at, 0).a < 0.35)) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }      // (haze would only speckle the mirror image)
   if (beyond(aPos, fract(r3.x * 77.0))) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
   aPos = placed(aPos); aNrm.xyz = turned(aNrm.xyz);
@@ -447,7 +463,9 @@ void main(){
   vec4 a = texelFetch(uT0, tc, 0);
   if (uFarOnly != 0.0 && (distance(a.xyz, uFarAt) > uFloor.w) != (uFarOnly > 0.0)) return;
   if (uFarOnly <= 0.0 && beyond(a.xyz, fract(float(aIdx & 65535u) * 0.618034))) return;
-  if (uFloor.z > 0.5 && a.w >= 65536.0) return;
+  if (uFloor.z > 0.5 && isGround(a.w)) return;
+  float thin = 1.0; mat3 spun = mat3(1.0);
+  if (isLoose(a.w)) { vec3 lh = fract(vec3(float(aIdx % 9973u), float(aIdx % 7919u), float(aIdx % 6007u)) * vec3(0.7548777, 0.5698403, 0.6180340)); spun = tumble(lh); a.xyz = fallen(a.xyz, lh, thin); }
   vec3 at = placed(a.xyz), p = pointerPush(at);
   if (uFloor.z > 0.5 && uFarOnly <= 0.0 && at.y < uFloor.x) return;
   uint sw = uint(a.w + 0.5);
@@ -466,6 +484,7 @@ void main(){
     1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + qw * q.z), 2.0 * (q.x * q.z - qw * q.y),
     2.0 * (q.x * q.y - qw * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z + qw * q.x),
     2.0 * (q.x * q.z + qw * q.y), 2.0 * (q.y * q.z - qw * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+  R = spun * R; sc *= thin;
   R = mat3(turned(R[0]), turned(R[1]), turned(R[2]));
   mat3 N = mat3(uView) * R * mat3(sc.x, 0.0, 0.0, 0.0, sc.y, 0.0, 0.0, 0.0, sc.z);
   mat3 S = N * transpose(N);                 // covariance in camera space
@@ -676,7 +695,8 @@ void main(){
     scene.farR = 7 * mid(rs) + 60 * scene.unit;                                  // (what lies farther out is the sky: it goes with you)
     scene.spread = scene.unit;                                                   // (the size of the whole, whatever a person's is)
     if (!st || !st.cam) return;
-    Object.assign(HOME, {x: st.cam[0], y: st.cam[1], z: st.cam[2]});
+    Object.assign(HOME, {x: st.cam[0], y: st.cam[1], z: st.cam[2], pitch: st.pitch || 0}); if (st.skyAt) scene.farR = st.skyAt;
+    if (st.unit) { scene.unit = st.unit; scene.ground = st.floorY; return; }                       // (a scene made in code says itself how large a person is in it)
     // the file says where to stand: the eye's height over the ground there tells how large a person is in it. The spread alone says little: one far sky and
     // everything near the camera counts as too close
     const under = [], R = scene.spread;
@@ -734,7 +754,7 @@ void main(){
     }
     const out = new Uint8Array(W * H * 4), row = new Float32Array(W * 3); for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) row[x * 3 + c] = scene.bgTop[c];
     for (let y = 0; y < H; y++) {
-      const low = Math.max(0, Math.min(1, (y / H - 0.5) * 12)), lit = 1 - 0.8 * low * low * (3 - 2 * low);     // (dark under the horizon, so gaps in the ground don't shine)
+      const low = Math.max(0, Math.min(1, (y / H - 0.5) * 12)), lit = st.skyAt ? 1 : 1 - 0.8 * low * low * (3 - 2 * low);     // (dark under the horizon, so gaps in the ground don't shine; on a hill you do look down on what is far off)
       for (let x = 0; x < W; x++) { const k = (y * W + x) * 4, a = pic[k + 3]; for (let c = 0; c < 3; c++) { const v = pic[k + c] + row[x * 3 + c] * (1 - a); if (a > 0.5) row[x * 3 + c] += (v - row[x * 3 + c]) * 0.2; out[k + c] = Math.round(Math.min(1, v * lit) * 255); } out[k + 3] = 255; }
       const at = x => ((x + W) % W) * 3, was = row.slice(); for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) row[x * 3 + c] = 0.5 * was[x * 3 + c] + 0.25 * (was[at(x - 1) + c] + was[at(x + 1) + c]);      // (so what is drawn on has no streaks)
     }
@@ -812,6 +832,7 @@ void main(){
   // many points as it needs to look equally dense on screen, and the points are worked out while drawing (FOLLOW in SH_PVS), so there is nothing to store or
   // make anew as you walk, whatever their number. The same place always gives the same points.
   const CHUNK = 4096, STEP = 8;
+  const FALLS = 8;                                                               // metres that loose things fall before they begin again
   function followPoints(gl, scene, budget) {
     const {n, store: st, pos} = scene, {t0, t1, t2} = st, maxR = 1.5 * scene.spread, near = 3 * scene.unit, fade = 60 * scene.spread;
     const ids = new Uint32Array(n), area = new Float32Array(n), reach = new Float32Array(n), chunks = [];
@@ -827,10 +848,10 @@ void main(){
     };
     // (large and small splats are kept apart: one wide splat would stretch its chunk, and make every small one in it be drawn far too often)
     const HOME = scene.home, isFar = i => Math.hypot(pos[i * 3] - HOME.x, pos[i * 3 + 1] - HOME.y, pos[i * 3 + 2] - HOME.z) > scene.farR ? 12 : 0;
-    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i);
-    const many = new Uint32Array(25); for (let i = 0; i < n; i++) many[size(i) + 1]++;
-    for (let k = 0; k < 24; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1]]); }
-    const next = many.slice(); for (let i = 0; i < n; i++) ids[next[size(i)]++] = i;
+    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => t0[i * 4 + 3] >= 131072;
+    const bin = i => isLoose(i) ? 24 : size(i), many = new Uint32Array(26); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
+    for (let k = 0; k < 25; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1]]); }
+    const next = many.slice(); for (let i = 0; i < n; i++) ids[next[bin(i)]++] = i;
     while (todo.length) {
       const [lo, hi] = todo.pop(), b = box(lo, hi);
       // small enough: few splats, and no wider than a step or two (wider only out where nobody walks)
@@ -857,6 +878,7 @@ void main(){
       while (l) { const i = large[--l]; set(i, i, 1); }
       while (s) { const i = small[--s]; set(i, i, 1); }
       c.area = sum; c.far = isFar(ids[c.lo]) > 0; for (let k = 0; k < 3; k++) { c.box[k] -= 2 * big; c.box[k + 3] += 2 * big; }
+      if (isLoose(ids[c.lo])) { const m = 2 * scene.unit; c.box[0] = -5.2 * m; c.box[3] = 5.2 * m; c.box[1] -= m; c.box[4] += FALLS * m; c.box[2] -= m; c.box[5] += m; }      // (wherever they may be on their way down)
     }
     const vao = gl.createVertexArray(), bufs = [pick, odds].map(a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); return b; });
     gl.bindVertexArray(vao);
@@ -1038,15 +1060,15 @@ void main(){
   }
   // there the walk follows the street, round every corner: what you add by hand (user.al on along it, user.sd to its right) follows it as well
   function along(scene, lp, P, S) {
-    const user = S.user, u = scene.unit, sway = Math.sin(S.glide * 0.035) * P.sway, s = lp.start + S.glide * 1.5 * u + P.at * lp.len + (user.al || 0) + P.fwd * u, p = lp.place(s), face = lp.facing(s), sd = user.sd || 0;
-    const c = {x: p[0] + Math.cos(face) * sd + user.ox, y: scene.home.y + lp.copy(p[2]).y + user.oy + P.up * u, z: p[1] + Math.sin(face) * sd + user.oz, ground: (scene.floor ? scene.floor.y : scene.ground) + lp.copy(p[2]).y, k: p[2], face};
+    const user = S.user, u = scene.unit, sway = Math.sin(S.glide * 0.035) * P.sway, s = lp.start + S.glide * 1.5 * u + P.at * lp.len + (user.al || 0) + P.fwd * u, p = lp.place(s), face = lp.facing(s), sd = user.sd || 0, rise = scene.store.slope ? (lp.b.y - lp.a.y) * (s - lp.start) / lp.len : lp.copy(p[2]).y;      // (a street on a slope climbs or falls all the way; any other is level, and a step may come where copies meet)
+    const c = {x: p[0] + Math.cos(face) * sd + user.ox, y: scene.home.y + rise + user.oy + P.up * u, z: p[1] + Math.sin(face) * sd + user.oz, ground: (scene.floor ? scene.floor.y : scene.ground) + rise, k: p[2], face, rise};
     c.yaw = face + 0.12 * sway + P.yaw * Math.PI / 180 + user.yaw; c.pitch = Math.max(-1.3, Math.min(1.3, scene.home.pitch + P.pitch * Math.PI / 180 + user.pitch)); return aimed(c);
   }
   /* a step of d the way you look (up included). On a street it goes along the street, and stays between its walls */
   function travel(scene, P, S, look, d, lim) {
     const u = S.user, lp = P.cam === 'path' ? null : loopOf(scene, P), c = v => Math.max(-lim, Math.min(lim, v));
     if (!lp) { u.ox = c(u.ox + look[0] * d); u.oy = c(u.oy + look[1] * d); u.oz = c(u.oz + look[2] * d); return; }
-    const at = along(scene, lp, P, S), sx = Math.sin(at.face), cx = Math.cos(at.face), w = Math.max(0, lp.width / 2 - 1.1 * scene.unit), low = 0.8 * scene.unit - (scene.home.y - at.ground + lp.copy(at.k).y);
+    const at = along(scene, lp, P, S), sx = Math.sin(at.face), cx = Math.cos(at.face), w = Math.max(0, lp.width / 2 - 1.1 * scene.unit), low = 0.8 * scene.unit - (scene.home.y - at.ground + at.rise);
     u.al = (u.al || 0) + (look[0] * sx - look[2] * cx) * d; u.sd = Math.max(-w, Math.min(w, (u.sd || 0) + (look[0] * cx + look[2] * sx) * d)); u.oy = Math.max(low, c(u.oy + look[1] * d));
   }
   const aimed = c => { c.look = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)]; return c; };
@@ -1099,7 +1121,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uDens','uCopy','uCopyB','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1257,11 +1279,11 @@ void main(){
   /* Haze: where a scene brings its own air (store.air: how much light arrives in each bit of it, and how thick it is), every line of sight is followed through it as
      far as the first thing it meets, gathering what the air lights up. The street goes on for ever, so the air is looked up in one repeat of it. The answer: that
      light, and how much of what lies behind still comes through */
-  const airProg = postProgram(`precision highp sampler3D; uniform sampler2D uDepth; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow; uniform vec2 uNF; uniform float uClock, uFloorY, uSolid;
+  const airProg = postProgram(`precision highp sampler3D; uniform sampler2D uDepth; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow; uniform vec2 uNF; uniform float uClock, uFloorY, uSolid, uReachM, uDay;
     const int N = 30;
     float cloud(vec3 p){ float t = uClock; p += 0.7 * sin(p.zxy * 0.8 + vec3(0.11, -0.2, 0.07) * t); return 0.5 + 0.5 * (0.6 * sin(p.x * 1.3 + t * 0.09) * sin(p.y * 1.7 - t * 0.3) * sin(p.z * 1.1 + 1.0) + 0.4 * sin(p.x * 2.9 + p.y * 1.3) * sin(p.y * 3.7 - t * 0.55 + p.z) * sin(p.z * 3.1 - t * 0.12)) * 1.6; }
     void main(){
-      vec2 q = vUv * 2.0 - 1.0; vec3 d = uFwd + uRight * q.x + uUp * q.y; float far = 46.0, len = length(d);
+      vec2 q = vUv * 2.0 - 1.0; vec3 d = uFwd + uRight * q.x + uUp * q.y; float far = uReachM, len = length(d);
       if (uSolid > 0.5) { ivec2 i = ivec2(gl_FragCoord.xy) * 2, m = textureSize(uDepth, 0) - 1; float z = 1.0; for (int k = 0; k < 4; k++) z = min(z, texelFetch(uDepth, min(i + ivec2(k & 1, k >> 1), m), 0).r);
         far = min(far, 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x)) * len); }
       d /= len; vec3 r = fract(vec3(gl_FragCoord.xyx) * 0.1031 + fract(uClock * 7.13)); r += dot(r, r.yzx + 33.33); float jit = fract((r.x + r.y) * r.z), T = 1.0; vec3 sum = vec3(0.0);
@@ -1270,9 +1292,10 @@ void main(){
         vec3 l = p - uAlong * floor(p.z / uAlong.z), c = (l - uLo) / uSize; if (c.y > 1.0) { if (d.y > 0.0) break; continue; }
         vec4 s = texture(uAir, c); if (s.a < 0.3) { if (uSolid < 0.5) break; continue; }
         float thick = s.a * uHow.x * mix(1.0, 2.0 * smoothstep(0.1, 0.95, cloud(p)), uHow.y) * dt;
-        sum += T * thick * uHow.z * s.rgb; T *= exp(-thick * uHow.w);
+        float pass = exp(-thick * uHow.w); sum += uDay > 0.5 ? T * (1.0 - pass) * s.rgb : T * thick * uHow.z * s.rgb; T *= pass;
       }
-      o = vec4(pow(1.0 - exp(-sum), vec3(0.68)) + (fract(jit * 91.7) - 0.5) / 255.0, pow(T, 1.0 / 2.2)); }`, ['uDepth', 'uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uNF', 'uClock', 'uFloorY', 'uSolid']);
+      if (uDay > 0.5) { o = vec4(sum + (fract(jit * 91.7) - 0.5) / 255.0, T); return; }      // (by day the air is a veil of its own colour, not light on black)
+      o = vec4(pow(1.0 - exp(-sum), vec3(0.68)) + (fract(jit * 91.7) - 0.5) / 255.0, pow(T, 1.0 / 2.2)); }`, ['uDepth', 'uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uNF', 'uClock', 'uFloorY', 'uSolid', 'uReachM', 'uDay']);
   const layProg = postProgram(`uniform sampler2D uTex; uniform vec2 uPart; void main(){ vec2 e = 1.0 / vec2(textureSize(uTex, 0)), p = e, q = vUv * uPart, m = uPart - 0.5 * e; o = 0.25 * (texture(uTex, min(q + p, m)) + texture(uTex, q - p) + texture(uTex, min(q + vec2(p.x, -p.y), m)) + texture(uTex, min(q + vec2(-p.x, p.y), m))); }`, ['uTex', 'uPart']);
   const finalProg = postProgram(`uniform sampler2D uTex, uGlowTex, uStreakTex, uWideTex; uniform float uWide; uniform vec2 uRes;
     uniform float uAmt, uHal, uStreak, uChroma, uBend, uGrain, uGrade, uSeed, uDot; uniform vec3 uToneA, uToneB, uToneC;
@@ -1527,9 +1550,9 @@ void main(){
       pass(airProg, T.haze.fbo, w, h, solid ? t.rb : null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform1i(U.uDepth, 3); gl.uniform1i(U.uAir, 4);
       gl.uniform3f(U.uEye, c.x, m > 0 ? c.y : 2 * low - c.y, c.z); gl.uniform3f(U.uFwd, f[0], m * f[1], f[2]); gl.uniform3f(U.uRight, rx * aw, 0, rz * aw); gl.uniform3f(U.uUp, -rz * f[1] * th, m * (rz * f[0] - rx * f[2]) * th, rx * f[1] * th);
       gl.uniform3f(U.uAlong, ...A.along); gl.uniform3f(U.uLo, A.x, A.y, A.z); gl.uniform3f(U.uSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); gl.uniform4f(U.uHow, P.air, P.airpatch, 0.042, 0.016);
-      gl.uniform2f(U.uNF, 0.1 * scene.unit, 3000 * scene.unit); gl.uniform1f(U.uClock, S.clock * P.airdrift); gl.uniform1f(U.uFloorY, m > 0 ? -99 : low); gl.uniform1f(U.uSolid, solid ? 1 : 0); draw3();
+      gl.uniform2f(U.uNF, 0.1 * scene.unit, 3000 * scene.unit); gl.uniform1f(U.uClock, S.clock * P.airdrift); gl.uniform1f(U.uFloorY, m > 0 ? -99 : low); gl.uniform1f(U.uSolid, solid ? 1 : 0); gl.uniform1f(U.uReachM, A.reach || 46); gl.uniform1f(U.uDay, A.day ? 1 : 0); draw3();
       gl.bindTexture(gl.TEXTURE_3D, null);
-      gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.SRC_ALPHA, gl.ZERO, gl.ONE); pass(layProg, t.fbo, t.w, t.h, T.haze.tx); gl.uniform1i(layProg.U.uTex, 3); gl.uniform2f(layProg.U.uPart, w / T.haze.w, h / T.haze.h);
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(A.day ? gl.ONE : gl.ONE_MINUS_DST_COLOR, gl.SRC_ALPHA, gl.ZERO, gl.ONE); pass(layProg, t.fbo, t.w, t.h, T.haze.tx); gl.uniform1i(layProg.U.uTex, 3); gl.uniform2f(layProg.U.uPart, w / T.haze.w, h / T.haze.h);
       draw3(); gl.disable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); bind(3, null);
     }
     // how far the drawn points are at one spot of the picture (0..1 from the lower left); 0: nothing there
@@ -1550,14 +1573,14 @@ void main(){
     function copiesFor(P, c) {
       const lp = loopOf(scene, P); if (!lp) return [WHOLE];
       const k = c.k != null ? c.k : lp.nearest(c.x, c.z).k, H = scene.home;
-      return [{part: 'sky', m: {c: 1, s: 0, x: c.x - H.x, y: 0, z: c.z - H.z, yaw: 0}}, ...lp.around(k).map(q => ({part: 'near', k: q.k, m: q.m}))];
+      return [{part: 'sky', m: {c: 1, s: 0, x: c.x - H.x, y: scene.store.slope ? c.y - H.y : 0, z: c.z - H.z, yaw: 0}}, ...lp.around(k).map(q => ({part: 'near', k: q.k, m: q.m}))];
     }
     /* the wet floor: { y, painted (its own splats are a picture now), tex, box }, or null. The jungle's ground is uneven, so there water stands in its low places */
     function wetFloor(P, c) {
       if (!(P.wet > 0.001)) return null;
       const un = scene.unit, lift = P.water * un;
       if (scene.cfg) { const y = scene.cfg.water; if (y == null || P.mode !== 1 || c.y < y + lift + 0.1 * un) return null; return {y: y + lift, painted: false}; }
-      if (!scene.floor || !SplatTide.paintFloor || c.y < scene.floor.y + lift + 0.1 * un) return null;
+      if (!scene.floor || scene.store.dry || !SplatTide.paintFloor || c.y < scene.floor.y + lift + 0.1 * un) return null;
       let p = scene.floorPic;
       if (!p) {
         const d = SplatTide.paintFloor(scene, matchMedia('(pointer:coarse)').matches ? 1536 : 3072), tex = gl.createTexture(); bind(3, tex);
@@ -1635,6 +1658,7 @@ void main(){
     gl.uniform1f(U.uColor, P.color); gl.uniform1f(U.uGlow, P.glow); gl.uniform1f(U.uFog, P.fog / un); gl.uniform1f(U.uGround, gy);
     gl.uniform1f(U.uReach, P.reach * un); gl.uniform1f(U.uContrast, P.contrast);
     gl.uniform1f(U.uEdge, P.edge); gl.uniform1f(U.uMosaic, P.mosaic); gl.uniform1f(U.uTile, P.tile); gl.uniform1f(U.uTileFloat, P.tilefloat); gl.uniform1f(U.uTileT, S.tileT);
+    { const m = 2 * un; gl.uniform4f(U.uFall, S.fallT * m, P.fallsway, S.fallX * m, FALLS * m); gl.uniform1f(U.uFallR, m); }
     gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uDrift, P.drift); gl.uniform1f(U.uShimmer, P.shimmer); gl.uniform1f(U.uAsm, S.asm);
     gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, P.aperture * un); gl.uniform1f(U.uMaxCoc, (S.ref || h) * 0.03);
     // drawing fewer splats (the density slider, or a partly loaded scene) widens the rest to cover for them
