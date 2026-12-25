@@ -152,7 +152,7 @@
 
     // ---------------------------------------------------------------- finished: lit, and laid out as SplatTide.makeStore does
     const h = Math.ceil(n / TW), t0 = new Float32Array(TW * h * 4), t1 = new Uint8Array(TW * h * 4), t2 = new Uint8Array(TW * h * 4), tag = new Uint8Array(n), to = new Uint32Array(n), r2 = dice(3); for (let i = 0; i < n; i++) to[i] = i; for (let i = n - 1; i > 0; i--) { const j = floor(r2() * (i + 1)), v = to[i]; to[i] = to[j]; to[j] = v; }      // (in an even shuffle, so that fewer of them are still the whole forest)
-    const film = v => { v = max(0, v); return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), 0, 1); }, code = v => clamp(round((log(max(v, 1e-5)) + 10) * 16), 0, 255), EXPO = 1.22;
+    const film = v => { v = max(0, v); return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), 0, 1); }, code = v => clamp(round((log(max(v, 1e-5)) + 10) * 16), 0, 255), EXPO = 1.3;
     for (let i = 0; i < n; i++) {
       const o = i * 3, d = i * 6, q = to[i] * 4, kind = K[i], x = P[o], y = P[o + 1], z = P[o + 2]; let r = (A[o] / 255) ** 2, g = (A[o + 1] / 255) ** 2, b = (A[o + 2] / 255) ** 2;
       let lx = D[d] / 127, ly = D[d + 1] / 127, lz = D[d + 2] / 127, nx = D[d + 3] / 127, ny = D[d + 4] / 127, nz = D[d + 5] / 127, l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; const dt = lx * nx + ly * ny + lz * nz; lx -= dt * nx; ly -= dt * ny; lz -= dt * nz; l = hypot(lx, ly, lz) || 1; lx /= l; ly /= l; lz /= l;

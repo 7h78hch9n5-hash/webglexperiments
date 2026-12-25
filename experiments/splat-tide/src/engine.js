@@ -469,7 +469,7 @@ void main(){
   // leaves far away are smaller than a pixel: past uThin fewer and fewer of them are drawn, each a little larger for the ones that are missing
   float room = 1.0;
   if (uThin > 0.0 && col.a > 0.998) {
-    float share = max(pow(min(1.0, uThin / -t.z), 1.4), 0.1), mine = fract(float(aIdx) * 0.618034);
+    float share = max(pow(min(1.0, uThin / length(t.xyz)), 1.4), 0.1), mine = fract(float(aIdx & 65535u) * 0.618034);
     if (mine > share) return;
     room = 1.0 / sqrt(share); col.a *= share > 0.999 ? 1.0 : smoothstep(0.0, 0.12, (share - mine) / share);
   }
@@ -635,8 +635,29 @@ void main(){
     function sortAll(pos, count, dirs) {
       if (dirs.length === 1) return sortSplats(pos, count, ...dirs[0]);
       const out = new Uint32Array(count * dirs.length); dirs.forEach((d, i) => out.set(sortSplats(pos, count, ...d), i * count)); return out;
+    }
+    // for a scene that asks for it (store.thin): only what can be seen, a list for each way, one after another. pick: { leaf (1: a leaf), eyes (the eye as each copy has it),
+    // sky (which copies are the sky), cone (cosine of how far to the side is still kept), thin (the shader's uThin), home, farR }
+    function sortSeen(pos, count, dirs, pick) {
+      const {leaf, eyes, sky, cone, thin, home, farR} = pick, ids = new Uint32Array(count), d = new Float32Array(count), lists = [], B = 65536;
+      dirs.forEach(([fx, fy, fz], q) => {
+        const [ex, ey, ez] = eyes[q], far2 = farR * farR; let n = 0, mn = Infinity, mx = -Infinity;
+        for (let i = 0, j = 0; i < count; i++, j += 3) {
+          const px = pos[j], py = pos[j + 1], pz = pos[j + 2]; if (farR > 0) { const a = px - home[0], b = py - home[1], c = pz - home[2]; if ((a * a + b * b + c * c > far2) !== sky[q]) continue; } else if (sky[q]) break;
+          const x = px - ex, y = py - ey, z = pz - ez, v = x * fx + y * fy + z * fz, l2 = x * x + y * y + z * z;
+          if (l2 > 16) { const l = Math.sqrt(l2); if (v < cone * l) continue; if (l > thin && leaf[i] && ((i & 65535) * 0.618034) % 1 > Math.max(Math.pow(thin / l, 1.4), 0.1) + 0.02) continue; }
+          ids[n] = i; d[n++] = v; if (v < mn) mn = v; if (v > mx) mx = v;
+        }
+        const s = (B - 1) / ((mx - mn) || 1), counts = new Uint32Array(B), keys = new Uint16Array(n), out = new Uint32Array(n);
+        for (let i = 0; i < n; i++) { const k = ((mx - d[i]) * s) | 0; keys[i] = k; counts[k]++; }
+        let sum = 0; for (let k = 0; k < B; k++) { const c = counts[k]; counts[k] = sum; sum += c; }
+        for (let i = 0; i < n; i++) out[counts[keys[i]]++] = ids[i];
+        lists.push(out);
+      });
+      const order = new Uint32Array(lists.reduce((a, l) => a + l.length, 0)), parts = []; let at = 0; for (const l of lists) { order.set(l, at); parts.push([at, l.length]); at += l.length; }
+      return {order, parts};
     }`;
-  const sortAll = new Function(sortSrc + '; return sortAll;')();
+  const {sortAll, sortSeen} = new Function(sortSrc + '; return {sortAll, sortSeen};')();
 
   // ---------- a scene ----------
   // Every source (jungle, .ply, .spz) is turned into the same three textures:
@@ -1402,23 +1423,27 @@ void main(){
     }
     gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
-    let beams = [], scan = null, last = null, scene = null, worker = null, busy = false, gen = 0, lastSort = null, drawn = 0, shownCopies = [], ground = [0, 0, 0], ownSky = false;
+    let beams = [], scan = null, last = null, scene = null, worker = null, busy = false, gen = 0, lastSort = null, drawn = 0, shownCopies = [], shownParts = [], ground = [0, 0, 0], ownSky = false;
     // the background sorter, started the first time full splats are drawn
     function startWorker() {
       if (worker !== null) return;
       try {
         const url = URL.createObjectURL(new Blob([sortSrc + `
-          let pos; onmessage = e => { const m = e.data;
-            if (m.pos) { pos = m.pos; return; }
+          let pos, leaf; onmessage = e => { const m = e.data;
+            if (m.pos) { pos = m.pos; leaf = m.leaf; return; }
+            if (m.pick) { m.pick.leaf = leaf; const s = sortSeen(pos, m.count, m.dirs, m.pick); postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
             const out = sortAll(pos, m.count, m.dirs); postMessage({order: out, gen: m.gen, copies: m.copies, count: m.count}, [out.buffer]); };`], {type: 'text/javascript'}));
         worker = new Worker(url); URL.revokeObjectURL(url);
-        worker.onmessage = e => { if (e.data.gen !== gen) return; busy = false; setOrder(e.data.order, e.data.copies, e.data.count); };
-        worker.postMessage({pos: scene.pos});
+        worker.onmessage = e => { if (e.data.gen !== gen) return; busy = false; setOrder(e.data.order, e.data.copies, e.data.count, e.data.parts); };
+        worker.postMessage({pos: scene.pos, leaf: leafOf(scene)});
       } catch (e) { worker = false; }
     }
-    function setOrder(order, copies, count) {
+    // which splats are leaves, for a scene whose far leaves may be left out
+    function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = t[i * 4 + 3] === 255 ? 1 : 0; } return s.leaf; }
+    // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
+    function setOrder(order, copies, count, parts) {
       gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferData(gl.ARRAY_BUFFER, order, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      drawn = count; shownCopies = copies;
+      shownParts = parts || copies.map((q, i) => [i * count, count]); drawn = order.length; shownCopies = copies;
     }
 
     // the pictures in between: the scene with its depth, two for trails, and the ones an effect asks for: the echo's, the datamosh's, a spare, small ones for the glow
@@ -1628,10 +1653,13 @@ void main(){
       const lp = copies.length > 1 ? loopOf(scene, P) : null, flat = Math.hypot(f[0], f[2]) || 1, spots = q => [0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1].map(t => { const p = lp.place((q.k + t) * lp.len), x = p[0] - c.x, z = p[1] - c.z, d = Math.hypot(x, z); return {d, on: d < 12 * un || x * f[0] + z * f[2] > 0.3 * d * flat}; });
       const need = !lp ? copies : [copies[0], ...copies.slice(1).map(q => ({q, s: spots(q)})).filter(e => e.s.some(p => p.on)).map(e => ({q: e.q, d: Math.min(...e.s.map(p => p.d))})).sort((a, b) => a.d - b.d).filter((e, i) => i < 2 || i < 3 && e.d < (scene.store.sight || 0)).slice(0, 3).reverse().map(e => e.q)];
       const s = lastSort, key = need.map(q => q.part ? q.part + q.k : '').join(), dirs = need.map(q => [f[0] * q.m.c + f[2] * q.m.s, f[1], -f[0] * q.m.s + f[2] * q.m.c]);
-      const stale = !s || s.count !== count || s.key !== key || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
+      const thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50;
+      const pick = !thin ? null : {cone, thin, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0}, seen = pick ? cone + '/' + thin : '';
+      const stale = !s || s.count !== count || s.key !== key || s.seen !== seen || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
         Math.hypot(s.e[0] - c.x, s.e[1] - c.y, s.e[2] - c.z) > 0.15 * scene.unit;
-      if (stale && (syncSort || !worker || !drawn)) { gen++; busy = false; setOrder(sortAll(scene.pos, count, dirs), need, count); lastSort = {count, key, f, e: [c.x, c.y, c.z]}; }
-      else if (stale && !busy) { busy = true; worker.postMessage({count, dirs, copies: need, gen}); lastSort = {count, key, f, e: [c.x, c.y, c.z]}; }
+      if (stale && (syncSort || !worker || !drawn)) { gen++; busy = false; lastSort = {count, key, seen, f, e: [c.x, c.y, c.z]};
+        if (pick) { pick.leaf = leafOf(scene); const o = sortSeen(scene.pos, count, dirs, pick); setOrder(o.order, need, count, o.parts); } else setOrder(sortAll(scene.pos, count, dirs), need, count); }
+      else if (stale && !busy) { busy = true; worker.postMessage({count, dirs, copies: need, gen, pick}); lastSort = {count, key, seen, f, e: [c.x, c.y, c.z]}; }
       if (!drawn) return;
     }
     if (asPts) scene.need(P.dens);
@@ -1715,8 +1743,8 @@ void main(){
     } else if (asPts) [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     else {
       // the wet floor lies behind everything that stands on it, so it is painted first, over the sky alone
-      const some = (q, at, far) => { gl.useProgram(prog); put(U, q); gl.uniform1f(U.uFarOnly, far); gl.bindVertexArray(splatVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, at * drawn * 4); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn); };
+      const some = (q, at, far) => { const [from, many] = shownParts[at]; if (!many) return; gl.useProgram(prog); put(U, q); gl.uniform1f(U.uFarOnly, far); gl.bindVertexArray(splatVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, from * 4); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, many); };
       if (shownCopies.length < 2 && !wet) some(shownCopies[0], 0, 0);
       else { some(shownCopies[0], 0, 1); if (wet) floorPass(); shownCopies.forEach((q, i) => { if (q.part !== 'sky') some(q, i, -1); }); }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -1882,7 +1910,7 @@ void main(){
 
     return {
       get scene() { return scene; }, look: [0, 0, -1], pose: null, spots,
-      setScene(s) { scene = s; gen++; busy = false; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos}); },
+      setScene(s) { scene = s; gen++; busy = false; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos, leaf: leafOf(s)}); },
       // P.clear: only the scene is drawn, on nothing, to lay over other pictures. P.bg: the colour behind it (P.sky: the scene's own sky instead, where it has one)
       render(out, w, h, P, S) {
         const c = pose(scene, P, S), aspect = w / h;
