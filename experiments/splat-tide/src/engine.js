@@ -440,7 +440,7 @@ uniform usampler2D uT1;                    // third log-scale byte, quaternion x
 uniform sampler2D uT2;                     // rgb, opacity
 uniform mat4 uView, uProj;
 uniform vec2 uViewport;
-uniform float uFocal, uUnit, uFill, uMistFar;
+uniform float uFocal, uUnit, uFill, uMistFar, uThin;
 uniform highp sampler3D uMistTex; uniform vec4 uMist; uniform vec3 uMistAlong, uMistLo, uMistSize;
 const float SKYFOG = 15.0;                 // how far away the sky counts as, for the fog
 //#include copy
@@ -466,8 +466,15 @@ void main(){
 
   uvec4 b = texelFetch(uT1, tc, 0);
   vec4 col = texelFetch(uT2, tc, 0);
-  if (uSunny.w > 0.0 && col.a > 0.998) col.rgb = throughLeaf(col.rgb, at);
-  vec3 sc = exp(vec3(float(sw & 255u), float((sw >> 8u) & 255u), float(b.x)) / 16.0 - 10.0) * uFill;
+  // leaves far away are smaller than a pixel: past uThin fewer and fewer of them are drawn, each a little larger for the ones that are missing
+  float room = 1.0;
+  if (uThin > 0.0 && col.a > 0.998) {
+    float share = max(pow(min(1.0, uThin / -t.z), 1.4), 0.1), mine = fract(float(aIdx) * 0.618034);
+    if (mine > share) return;
+    room = 1.0 / sqrt(share); col.a *= share > 0.999 ? 1.0 : smoothstep(0.0, 0.12, (share - mine) / share);
+  }
+  if (uSunny.w > 0.0 && texelFetch(uT2, tc, 0).a > 0.998) col.rgb = throughLeaf(col.rgb, at);
+  vec3 sc = room * exp(vec3(float(sw & 255u), float((sw >> 8u) & 255u), float(b.x)) / 16.0 - 10.0) * uFill;
   vec3 q = vec3(b.yzw) / 127.5 - 1.0;
   float qw = sqrt(max(0.0, 1.0 - dot(q, q)));
   mat3 R = mat3(
@@ -1113,7 +1120,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uMistTex','uMist','uMistFar','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1693,6 +1700,7 @@ void main(){
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
+    if (!asPts) gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500));
     if (!asPts && misty(P)) { const A = scene.store.air; airUp(A); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform4f(U.uMist, P.air, 0, 0.042, 0.016); gl.uniform1f(U.uMistFar, A.reach || 46); gl.uniform3f(U.uMistAlong, ...A.along); gl.uniform3f(U.uMistLo, A.x, A.y, A.z); gl.uniform3f(U.uMistSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); }
     gl.uniform4f(U.uSunny, ...(scene.store.sun || [0, 0, 0]), scene.store.sun ? (P.backlit == null ? 1 : P.backlit) : 0);
     gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);
