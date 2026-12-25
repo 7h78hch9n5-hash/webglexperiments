@@ -146,7 +146,8 @@ panel.on('change', k => { if (k === 'endless' || k === 'gates') rejoin(); if (k 
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };
 // a link can ask for the alley (?scene=alley): it opens on its own look, unless you are already there
-if (began && /[?&]scene=alley/.test(location.search) && V.source !== 'alley') { began = false; panel.applyPreset('Neon alley'); panel.set('source', 'alley'); sourceWas = 'alley'; began = true; }
+let newLook = true; try { newLook = localStorage.getItem('splat-tide-alley') !== '2'; } catch (e) {}      // (the alley was made again since: its new look is laid on once)
+if (began && /[?&]scene=alley/.test(location.search) && (V.source !== 'alley' || newLook)) { began = false; try { localStorage.setItem('splat-tide-alley', '2'); } catch (e) {} panel.applyPreset('Neon alley'); panel.set('source', 'alley'); sourceWas = 'alley'; began = true; }
 if (gl && began) pick();
 // where the camera has got to, and the clocks: carried into takes and videos, so that they start with the picture you had
 const place = d => { Object.assign(S.user, d.user); Object.assign(S, d.clocks); if (!d.taken) S.camT = 0; };
