@@ -124,8 +124,11 @@
           K('lrange', 'Reach', 1, 30, .5, 7, f1),
           K('lightsp', 'Speed', 0, 3, .05, 1, still, '', {lights: '>0'}),
           K('head', 'Headlamp', 0, 3, .05, .5, off(x2), 'A light from where you stand.')]},
+        {name: 'Sun', open: true, rows: [
+          K('sunglare', 'Glare', 0, 3, .05, 1, off(x2), 'The sun itself, with its rays. It flickers as you walk and stems pass before it.', () => !!o.sun && o.sun()),
+          K('backlit', 'Light through leaves', 0, 1, .01, 1, off(pct), 'Leaves glow when you look toward the sun, and are darker when you look away from it.', () => !!o.sun && o.sun())]},
         {name: 'Air', open: true, rows: [
-          K('air', 'Haze', 0, 4, .05, 1, off(x2), 'Mist and steam in the street, lit by its own signs and lamps and shaded by what stands in their way.', () => !!o.air && o.air()),
+          K('air', 'Haze', 0, 4, .05, 1, off(x2), 'Mist in the air of the place, lit by its own lamps or its sun, and shaded by what stands in their way.', () => !!o.air && o.air()),
           K('airpatch', 'Patchiness', 0, 1, .01, .6, off(pct), 'How unevenly it hangs.', () => !!o.air && o.air()), K('airdrift', 'Drift', 0, 4, .05, 1, still, 'How fast it moves.', () => !!o.air && o.air())]},
         {name: 'Scan', open: true, rows: [
           K('scan', 'Brightness', 0, 3, .05, 1, off(x2), 'A thin sheet of light sweeping through the scene.'),
@@ -228,6 +231,7 @@
     {name: 'Laser flashes', desc: 'Beams that flash up ahead and light the place. In a street of your own the floor is wet too.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, aperture: .015, wet: 1, laser: 2, lasrate: 2, lashaze: 1.4, ambient: .45, head: .15, sky: 'colour', c_bg: '#030406', trail: .4, bloom: .8, hal: .8, streak: .6, grain: .35, chroma: .5}},
     {name: 'Thermal', desc: 'Seen through a thermal camera, with the scan sweeping through as a wave of heat.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.9, aperture: 0, lights: 4, light: 2, ambient: .8, scan: 1, scansp: .7, scanw: .6, scandim: 0, scanway: 'away', therm: 1, trail: .5, bloom: .3, grain: .5}},
     {name: 'Splitter lens', desc: 'Through cut glass held in front of the lens: a soft double of everything, with rainbow edges.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, lights: 4, prism: .8, prismoff: .13, prismsoft: 6, prismfringe: 1.2, bloom: .7, hal: .6, streak: .3, chroma: .6, grain: .3, trail: .2}},
+    {name: 'Bamboo forest', desc: 'For the bamboo: the low sun, its light through the leaves and in the mist, the forest\'s own colours.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.2, glow: 0, pt: 1.5, aperture: 0, drift: 1, air: .6, airpatch: .5, airdrift: 1, sunglare: 1, backlit: 1, fog: 0, bloom: .5, glowwide: .5, hal: .1, grain: .1, chroma: .15, pitch: 7, up: 0, breath: .5}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 
