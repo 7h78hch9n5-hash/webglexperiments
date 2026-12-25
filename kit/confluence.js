@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 96218cbde1). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 5eecdfa68d). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4963,7 +4963,7 @@ window.Confluence = { createPanel: window.createPanel };
       if (EDITS.on) p.set('cfx_edits', 'off');
       var t0 = now();
       REC = { t: function () { return +((now() - t0) / 1000).toFixed(4); }, events: [], last: p.snapshot(), lfos: JSON.stringify(p.lfos()),
-        start: p.exportJson(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE), shown: '' };
+        start: p.exportJson(), page: pageState(), beats: p.beats ? p.beats() : 0, btn: takeButton(p), size: lsGet(KEY_SIZE), shown: '' };
       soundMark(true);
       if (REC.btn) REC.btn.textContent = 'Stop take · 0:00';
       recBar(p, '0:00');
@@ -4976,7 +4976,7 @@ window.Confluence = { createPanel: window.createPanel };
     var dur = r.t();
     if (dur < 0.5) { say('That take was too short to keep.'); return; }
     var take = { id: 't' + Date.now().toString(36), path: PATH, name: 'Take ' + (TAKES.length + 1), at: new Date().toISOString(), dur: dur,
-      beats: r.beats, start: r.start, size: r.size, events: r.events, seed: (realRandom() * 4294967295) >>> 0, v: 1 };
+      beats: r.beats, start: r.start, page: r.page, size: r.size, events: r.events, seed: (realRandom() * 4294967295) >>> 0, v: 1 };
     TAKES.push(take); pickTake(take.id);
     p.set('cfx_secs', Math.max(1, Math.ceil(dur)));
     putTake(take).then(function () { say(take.name + ' kept: ' + fmtT(dur) + '.'); }).catch(function () { say(take.name + ' recorded, but this browser could not keep it. Save it as a file.'); });
@@ -5044,7 +5044,8 @@ window.Confluence = { createPanel: window.createPanel };
   }
 
   /* --- starting a render: the job goes to IndexedDB, the page reloads with ?render */
-  function startRender(p) {
+  function startRender(p, untaken) {                     // untaken: whatever take is picked, this one is made from the settings
+    if (untaken) { pickTake(null); drawTakes(); }
     if (REC) { say('Stop the take first.'); return; }
     if (!W.VideoEncoder) { say('This browser cannot make videos. Use a recent Chrome or Safari.'); return; }
     var v = p.values, take = SELECTED ? TAKES.find(function (t) { return t.id === SELECTED; }) : null;
@@ -5057,7 +5058,7 @@ window.Confluence = { createPanel: window.createPanel };
       Object.keys(EDITS.before).forEach(function (k) { if (start.values && k in EDITS.vals) start.values[k] = EDITS.before[k]; });
     }
     var job = { id: 'j' + Date.now().toString(36), path: PATH, at: Date.now(), take: take ? { events: take.events, beats: take.beats, name: take.name, dur: take.dur } : null,
-      start: start, edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
+      start: start, page: take ? take.page : pageState(), edits: Object.assign({}, EDITS.vals), secs: v.cfx_secs, fps: +v.cfx_fps, quality: v.cfx_quality, warm: v.cfx_start === 'warm' ? v.cfx_warm : 0, first: v.cfx_first || '', w: even(w), h: even(h), look: look,
       name: fileStem() + (take ? '-' + slug(take.name) : '') + '-' + even(w) + 'x' + even(h) };
     var q = new URLSearchParams(location.search);          // keep the page's own settings (e.g. ?mosh), add the render's
     var add = { render: job.id, w: job.w, h: job.h, look: look, view: SIZE.on && SIZE.s ? +SIZE.s.toFixed(4) : 1, seed: take ? take.seed : (realRandom() * 4294967295) >>> 0 };
@@ -5088,6 +5089,8 @@ window.Confluence = { createPanel: window.createPanel };
     });
     W.addEventListener('keydown', function (e) { if (e.key === 'Escape') { cancelled = true; back(); } });
   }
+  // what a page keeps outside its panel (where the camera has walked to): { get: () => plain data, set: (data, taken) }, see C.render.state
+  function pageState() { try { return C.render.state ? C.render.state.get() : null; } catch (e) { console.error(e); return null; } }
   var cancelled = false, lastBlob = null, lastName = '';
   function back() {                                      // the page as it was, without the render's settings
     var q = new URLSearchParams(location.search);
@@ -5149,6 +5152,7 @@ window.Confluence = { createPanel: window.createPanel };
     // 2. the settings the take started from, then the export edits on top
     C.render.take = job.take ? job.take.events : null;  // other layers (glitch.js) replay from it
     if (job.start) panel.importJson(job.start);
+    if (C.render.state && job.page) try { C.render.state.set(job.page, !!job.take); } catch (e) { console.error(e); }
     // the settings presets leave alone (Glitch, Grid, Tracker, Sound: the panel's keep list) aren't loaded by importJson; set them here
     if (job.start && job.start.values) Object.keys(job.start.values).forEach(function (k) { if (k in panel.values && panel.values[k] !== job.start.values[k]) panel.set(k, job.start.values[k]); });
     var edits = job.edits || {};
@@ -5362,6 +5366,8 @@ window.Confluence = { createPanel: window.createPanel };
       idle: function (ms) { vt += ms; runTimers(); },             // while the page loads: time passes, no frames
       step: function (ms) { var p = step(ms); return Promise.resolve(p).then(function () { return lastQueue ? lastQueue.onSubmittedWorkDone() : null; }).then(settle); },
     } : null,                                   // rendering: the video's time in seconds
+    state: null,                                // a page sets this: { get(), set(data, taken) }, carried into takes and renders, so they start where the page was
+    start: function () { startRender(panelRef, true); }, // make a video of the settings as they are (no take)
     busy: null,                                 // a page sets this: () => true while it is still building something in real time (see settle)
     gate: function (fn) { GATES.push(fn); },             // rendering: fn(t) runs before each frame; a promise it returns is waited for
     soundAt: function (t) { return soundAt(t == null ? RT : t); },   // rendering: { on, pos } of the file at that time

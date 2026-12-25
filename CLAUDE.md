@@ -1238,3 +1238,49 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
     up-facing faces by screen position, rippled (noise on the floor's own place, wp.z - uTravel), smeared along the screen's up
     (uUpS) and masked into puddles. Blocks that step up reflect as if at floor height (a small offset, hidden by the ripples).
     Preset After rain. Stills only in the sandbox (desktop, phone, inverted, reverse with twist): no errors.
+
+## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
+
+- `experiments/splat-tide/` (the owner's file "Splat Tide (1).html" = v1, which has no scene inside and asks for one) and the studio layer
+  `studio/layers/splat.js` run the SAME code, `experiments/splat-tide/src/`: engine.js (scene, view, WebGL2), files.js (.ply splats or
+  points, .spz), jungle.js (the path + loader), controls.js (tabs, presets, the clock S: step / jump). A change there changes both.
+- `jungle.bin` (21.5 MB) = the owner's `Jungle Path.ply` (2,350,000 splats), all of it, packed: turned back by the export's own shift (the
+  file puts the walk's start at 0,0 facing -z; the page's path formulas are in the frame it was grown in; checked, the path fits), sorted by
+  place, columns, steps, gzip. Format in jungle.js; the loader shuffles it (Density takes the first share); phones keep half.
+- Effects of its own (2026-12-23, owner: "bring it back WITHIN the experiment setting, not in the effects tab"): an exception to the one-shared-FX-panel
+  rule, for this page only. Tab Effects (id `effects`, in the Engine section): bloom, hal, streak / trail, echo / mosh, sort / chroma, grain, grade, tone.
+  Order in postProcess: trails + echo, datamosh, pixel sort, bright parts + blur, final. Numbered by the clock (frameNo), so a moment repeats; alpha kept.
+  The shared layers start all off; a browser that had them switched on ('splat-tide-fx1' = '1') gets those four switched off once.
+  Tabs: Scene (Place, Tiles, Network, Background), Colour, Motion, Light, Camera (Walk, Focus: Focus distance always on show, Lens), Effects.
+- Points (2026-12-23, owner: a higher maximum): Scene › Points `dens` is in shares of SplatTide.POINTS (4M, a phone 2M), up to 8 = 32M (a phone 2 = 4M). The first share is as
+  before; each further one (scene.more) is the same number scattered anew with its own seed in a worker (weigh / scatter / morePoints), made when first asked for: scene.need(d) = a
+  promise while some are on their way (awaited in renders). 20 bytes a point on the graphics card; if it runs out, it stays with what fits. Dots get finer with the count; the number of
+  tiles stays (uMore). Splats have their own `sdens`. About 3 s a share in the sandbox; the speed at 32M on a real GPU NOT known. An opened file over 6M splats (a phone 2.5M) is thinned evenly to that (files.js).
+- Files of your own (2026-12-24, owner's Neon Alley: dense only near the start): all of the above about stored points is the jungle's only (its path is known). Any other scene has
+  scene.follow (engine.js followPoints): splats cut into chunks of neighbours of like size; each frame every chunk gets the points it needs to look equally dense from where the camera is, and the
+  vertex shader (SH_PVS with #define FOLLOW) makes each point from its splat and numbers of its own, so nothing is stored per point, no waiting, the same place always the same picture. Points = the
+  number spent all round the camera; what is off the picture is not drawn. When changing the cutting, count the points handed to the card against those wanted (about 1.5 to 1; it was 200 to 1 once).
+  scene.unit (a person's size) comes from the file's `comment camera` height over the ground under it; scene.spread = the size of the whole (how far you may walk, walking pace, sky). Lights and scan travel with the camera.
+- Holding the picture (2026-12-24, owner on a phone: a hold selected something unseen, and walked too fast): touchstart on the canvas is claimed (preventDefault) and the page has no
+  selection or callout; any page with a hold gesture needs both on iOS. Camera › Walk › Speed when held (`holdspd`, x, gallery page only, kept by presets); 1x = about a third of the old top speed.
+- Studio: layers showing one scene share its buffers (SCENES, borrow / give). `f.jumped` sets every clock from the time; a render that jumps
+  runs 24 frames first for trails, echo and datamosh. S.ref (from f.ref) opens the lens on canvases narrower than 16:9 (lensOf). Ground See-through; Interact: pointer pushes, drag looks. A .ply / .spz dropped on the page opens here.
+- The thumbnail was taken by hand (Loose tiles 30%, standing still); `npm run thumbs -- --all` would make a murkier one.
+- Camera path (2026-12-24, gallery page only; src/plan.js): Camera › Camera path. Views {x, y, z, yaw, pitch, fov, focus, s (seconds to get there, 0 = a cut)} kept as text in the panel key `path`,
+  one list per scene by file name; the thumbnails are in localStorage 'splat-tide-views'. engine.js pathAt() makes the curve, stand() puts the walker exactly at a view. `cam` walk / still / path; a hand on the
+  picture stops the path there. S.camT is its clock. Export the path as a video = C.render.start(). Not in the studio, which has keyframes of its own.
+- Video export (2026-12-24, owner: it loaded the jungle, then stuck on his own file): the file reader waited on setTimeout, which stands still in a render until a frame is drawn. A page that loads something must
+  wait by MessageChannel (`breathe`), never by timers. In a render the scene is opened at the first frame (begin), once the settings are there. New in kit/render.js: C.render.state = { get, set } (what a page keeps
+  outside its panel; here where you have walked to and the clocks) goes into takes and renders; C.render.start().
+- Motion (2026-12-24): a gust carries points off for good: they fade out and are born again in place (the old formula ran backward in time, hence the snap). Shimmer has a group of its own (where, width, share, upward, tremble,
+  sparkle, swell, speed). Pointer: Push, Twist, Loosen, Colours, Torch, Ripple on click (depthUnder reads the depth at the click), Trails behind; all but Push off by default. While you hold, the camera turns to the pointer (`steer`).
+  Datamosh: blocks are held for a time in seconds (mosh² × 1.6 s × how much), so it is alike at any frame rate; `moshwhen` move (× Sensitivity) / always / hit (button, reaction datamosh); Pull slides blocks without camera movement.
+- Endless and wet floor (2026-12-24, src/ground.js + engine.js; both Off by default). Endless (`endless`, own files only; the jungle is a loop): findFloor marks the floor's splats (FLOOR = 65536 added to
+  t0.w: mask the scale bytes with & 255), planOf / ways find the longest walkable way, cut short where it opens onto a wide place, gateAt puts a gate at each end, joined() gives the move that takes the start to the
+  end, the smoothed line and nearest(). The scene is drawn as copies (uCopy…, SH_COPY; the sky apart, it goes with the camera); in Splats only the two nearest. The Neon Alley: 91 m a copy, turning right, so four close a block.
+  There the walk and holding move along the street (S.user.al along, .sd aside, between the walls). Gates by hand: `gates` = {scene name: {a, b}}. Four or six copies cost points spread thinner, not more of them.
+  Wet floor (`wet`…): the floor's splats are left out and painted from above into one texture (paintFloor), drawn as a surface (SH_FFS) with the scene mirrored in it: always drawn as points, half size, a third of them,
+  so about a third more work a frame. In the jungle (uneven ground) it is water at cfg.water, Points only. Preset Wet street.
+  A .ply can say it all itself: property uchar floor, comments floor / loop_start / loop_end / path / forward (head of ground.js; the brief for making such files in Blender: experiments/splat-tide/blender-brief.md).
+- Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
+  a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

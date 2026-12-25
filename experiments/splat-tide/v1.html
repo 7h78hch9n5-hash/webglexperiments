@@ -1,0 +1,1619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Splat Tide — color waves through a Gaussian splat</title>
+<meta name="claude:search" content="A WebGL Gaussian splat viewer. It opens on a generated jungle path, with buttressed trees, boulders, vines, ferns and several kinds of monstera under dappled sunlight, which the camera walks along in a loop. Draw it as full splats or a soft point cloud, with color waves, travelling lights and haze, a scan plane, rising embers, wind, a network of links, bloom, trails and depth of field. You can also open your own splat or point-cloud .ply, or .spz, from your device. Also called 3DGS or a radiance-field viewer.">
+<style>
+  :root{--void:#07090c;--ink:#d5dbe4;--dim:#6c7686;--line:#1c232e}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--void);color:var(--ink);overflow:hidden;
+    font:12px/1.4 ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;
+    -webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #vig{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 50%,rgba(0,0,0,.5) 100%)}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vig"></div>
+
+<style>
+  #tag{position:fixed;left:14px;top:12px;pointer-events:none;letter-spacing:.14em;text-transform:uppercase;font-size:10px;color:var(--dim)}
+  #tag b{color:var(--ink);font-weight:500}
+  #msg{position:fixed;inset:0;pointer-events:none;z-index:4;display:none;place-items:center;text-align:center;padding:24px;color:var(--ink);letter-spacing:.1em;text-transform:uppercase;font-size:11px}
+</style>
+<div id="tag"><b>Splat Tide</b> · <span id="stat">loading scene…</span></div>
+<div id="msg"></div>
+
+<style>
+  #tog{position:fixed;right:14px;bottom:14px;z-index:3;width:44px;height:44px;border-radius:50%;
+    border:1px solid var(--line);background:rgba(8,11,16,.7);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    color:var(--ink);font:inherit;font-size:16px;cursor:pointer}
+  #panel{position:fixed;z-index:2;right:14px;bottom:68px;width:min(290px,calc(100vw - 28px));
+    max-height:calc(100vh - 110px);overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 6px;
+    background:rgba(8,11,16,.74);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid var(--line);border-radius:12px;transition:opacity .2s,transform .2s}
+  #panel.off{opacity:0;transform:translateY(8px);pointer-events:none}
+  #modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+  #files{display:grid;grid-template-columns:1.3fr 0.8fr 1.3fr;gap:6px;margin-bottom:6px}
+  #scenes{display:grid;grid-template-columns:1fr;gap:6px;margin-bottom:6px}
+  #scenes button,#files button,#modes button{height:30px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--dim);font:inherit;letter-spacing:.1em;text-transform:uppercase;font-size:10px;cursor:pointer}
+  #scenes button.on,#modes button.on{color:var(--ink);border-color:var(--ink)}
+  #pals{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+  #pals button{height:26px;border-radius:6px;border:1px solid var(--line);cursor:pointer;padding:0;opacity:.55}
+  #pals button.on{opacity:1;outline:1px solid var(--ink);outline-offset:1px}
+  .row{display:grid;grid-template-columns:86px 1fr 38px;align-items:center;gap:8px;margin-bottom:9px}
+  .grp{margin:12px 0 7px;padding-top:9px;border-top:1px solid var(--line);color:var(--ink);letter-spacing:.14em;text-transform:uppercase;font-size:10px}
+  .row label{color:var(--dim)}
+  .row output{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;margin:0}
+  input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line)}
+  input[type=range]::-moz-range-track{height:2px;background:var(--line)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-6px;border-radius:50%;background:var(--ink);border:0}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--ink);border:0}
+  #hint{color:var(--dim);font-size:10px;margin:2px 0 8px}
+</style>
+<div id="panel" class="off">
+  <div id="scenes"></div>
+  <div id="files"><button id="open">Open file</button><button id="flip">Rotate</button><button id="asm">Assemble</button></div>
+  <input id="file" type="file" hidden>
+  <div id="modes"><button data-m="1">Points</button><button data-m="0">Splats</button></div>
+  <div id="pals"></div>
+  <div id="rows"></div>
+  <div id="hint">Drag to look · hold to travel forward, drag while holding to steer · two fingers held (or Shift / right button) to go back · pinch or scroll to nudge · double-tap to reset. Points part around the pointer. Open file takes a splat or point-cloud .ply, or an .spz, and keeps it on this device. Rotate stands a tilted scene upright.</div>
+</div>
+<button id="tog" aria-label="Toggle controls" aria-expanded="false">≡</button>
+
+<script id="wave" type="x-shader/x-vertex">
+uniform vec3 uCam, uBg;
+uniform vec3 uPal[5];
+uniform float uT, uLen, uSoft, uLag, uColor, uGlow, uFog, uGround, uReach, uContrast;
+vec3 pal(float k){ return uPal[int(mod(k, 5.0))]; }
+// depth of field: blur radius in pixels for something at this depth, zero at the focus distance
+uniform float uFocus, uAperture, uMaxCoc;
+float cocPx(float depth){ return min(uAperture * uFocal * abs(1.0 / max(depth, 1e-4) - 1.0 / uFocus), uMaxCoc); }
+// wave position: real distance from the camera, delayed by height so fronts climb the trees.
+// Far distances are compressed so the sky and horizon settle into one band instead of rainbow rings.
+float waveCoord(vec3 p, float dist){
+  return (uReach * (1.0 - exp(-dist / uReach)) + (p.y - uGround) * uLag) / uLen - uT;
+}
+// 0 inside a band, 1 right on the moving edge between two colors
+float frontAt(vec3 p, float dist){
+  float w = waveCoord(p, dist);
+  float m = smoothstep(1.0 - uSoft, 1.0, w - floor(w));
+  return 4.0 * m * (1.0 - m);
+}
+// pointer force: points near the line from the eye through the pointer are pushed away from it (or pulled in)
+uniform vec3 uPtrD;
+uniform float uPtrF, uPtrR;
+vec3 pointerPush(vec3 p){
+  vec3 v = p - uCam;
+  float t = dot(v, uPtrD);
+  if (t <= 0.0 || uPtrF == 0.0) return p;
+  vec3 perp = v - uPtrD * t;
+  float d = length(perp), r = uPtrR * t;      // a cone: the same size on screen at any distance
+  return p + perp / max(d, 1e-5) * uPtrF * r * exp(-d * d / (r * r));
+}
+// scan: a thin plane of light sweeping through the scene, with a short afterglow behind it
+uniform vec3 uScanN, uScanO;
+uniform float uScan, uScanPos, uScanW, uScanDim;
+float scanAt(vec3 p){
+  if (uScan <= 0.0) return 0.0;
+  float d = dot(p - uScanO, uScanN) - uScanPos;
+  return max(exp(-d * d / (uScanW * uScanW)), d < 0.0 ? exp(d / (uScanW * 8.0)) * 0.3 : 0.0);
+}
+// lights and haze: travelling point lights and a headlamp shade each surface by the way it faces,
+// and the air between the eye and the surface picks up the color of any light the view passes near
+uniform vec3 uLPos[6];
+uniform vec3 uLCol[6];
+uniform vec3 uFwd;
+uniform float uLit, uLRange, uAmbient, uHead, uHaze;
+vec3 lightScene(vec3 p, vec3 n, float flatness, vec3 c){
+  if (uLit < 0.5) return c;
+  vec3 toCam = uCam - p;
+  float dist = length(toCam);
+  vec3 vdir = toCam / max(dist, 1e-5);
+  if (dot(n, toCam) < 0.0) n = -n;                 // a splat has two faces: use the one toward the eye
+  vec3 sum = vec3(uAmbient), air = vec3(0.0);
+  float hr = 0.45 * uLRange;
+  for (int i = 0; i < 6; i++) {
+    vec3 L = uLPos[i] - p;
+    float d = length(L), att = 1.0 / (1.0 + d * d / (uLRange * uLRange));
+    // round blobs have no clear facing, so they are lit evenly; flat ones by the angle to the light
+    sum += uLCol[i] * att * att * mix(0.55, max(dot(n, L / max(d, 1e-5)), 0.0) * 1.3, flatness);
+    float t = clamp(dot(uLPos[i] - uCam, -vdir), 0.0, dist);
+    vec3 q = uCam - vdir * t - uLPos[i];
+    // a light right beside the eye shouldn't fog the whole view, so it counts only once it is some way ahead
+    air += uLCol[i] * smoothstep(0.0, 2.0 * hr, t) / (1.0 + dot(q, q) / (hr * hr));
+  }
+  float cone = smoothstep(0.80, 0.96, dot(-vdir, uFwd));
+  sum += vec3(1.0, 0.95, 0.85) * uHead * cone / (1.0 + dist * dist / (4.0 * uLRange * uLRange))
+       * mix(0.6, max(dot(n, vdir), 0.0) * 1.3, flatness);
+  return c * sum + air * uHaze * 0.05 * (1.0 - exp(-dist / (2.0 * uLRange)));
+}
+vec3 wave(vec3 p, vec3 nat, float dist){
+  float lum = dot(nat, vec3(0.3, 0.59, 0.11));
+  float w = waveCoord(p, dist);
+  float bnd = floor(w), f = w - bnd;
+  float m = smoothstep(1.0 - uSoft, 1.0, f);
+  vec3 tint = mix(pal(bnd), pal(bnd + 1.0), m);
+  vec3 o = mix(tint * pow(lum, 0.9) * 1.5, vec3(1.0, 0.95, 0.84), smoothstep(0.62, 1.0, lum) * 0.6);
+  o += tint * (4.0 * m * (1.0 - m)) * uGlow * (0.08 + lum * 0.7);
+  o = mix(nat, o, uColor);
+  o = pow(max(o, 0.0), vec3(uContrast));
+  if (uScan > 0.0) {
+    float sc = scanAt(p);
+    // the rest of the scene can be darkened so mostly the scanned slice shows, like a lidar pass
+    o = o * mix(1.0, 0.12 + sc, uScanDim) + vec3(0.7, 0.95, 1.0) * sc * uScan * (0.25 + lum);
+  }
+  return mix(o, uBg, 1.0 - exp(-dist * uFog));
+}
+</script>
+<script id="pvs" type="x-shader/x-vertex">#version 300 es
+precision highp float;
+// Points mode: the splats are resampled into many equal-sized dots, drawn with a depth test instead of sorting
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aCol;          // rgb, random seed
+layout(location=2) in vec4 aNrm;          // surface normal, flatness
+uniform mat4 uView, uProj;
+uniform float uFocal, uPt, uMaxPx, uUnit, uTime, uDrift, uShimmer, uAsm, uRise, uRiseH, uRiseT, uRiseGlow, uPtBase, uMosaic, uTile, uTileFloat, uTileT, uEdge;
+uniform vec2 uWind, uViewport, uGustDir;
+uniform float uTileVar, uGust, uGustT;
+//#include wave
+out vec3 vCol;
+out vec3 vSF;
+out float vSq;
+vec3 hash3(float n){ return fract(sin(vec3(n, n + 17.13, n + 41.7)) * vec3(43758.5453, 22578.1459, 19642.349)); }
+void main(){
+  vec3 h = hash3(float(gl_VertexID) * 0.61803 + aCol.a * 91.0);
+  vec3 dir = normalize(h * 2.0 - 1.0 + 1e-4);
+  float dist = length(aPos - uCam);
+  float fr = frontAt(aPos, dist);
+  // drift: a slow sway that neighbouring points share, so surfaces breathe instead of buzzing
+  float k = 0.9 / uUnit;
+  vec3 p = aPos + uDrift * 0.035 * uUnit * vec3(
+    sin(aPos.y * k + uTime * 0.7 + h.x * 6.283),
+    sin(aPos.z * k + uTime * 0.6 + h.y * 6.283) * 0.6,
+    sin(aPos.x * k + uTime * 0.8 + h.z * 6.283));
+  // shimmer: points are kicked off the surface as the color front passes, then settle
+  p += dir * fr * uShimmer * 0.12 * uUnit * (0.3 + h.x) * (1.0 + dist / (12.0 * uUnit));
+  // rise: on its own slow clock each point lifts off, floats up while thinning out, then reforms
+  // where it started. Clocks are staggered, so some points are always leaving: a steady flow, not an ending.
+  // the climb always takes the same time; a bigger share in the air just means a shorter rest between climbs
+  float cyc = fract(uRiseT * max(uRise, 1e-3) / (2.6 * (0.6 + 0.8 * h.x)) + h.y);
+  float lift = uRise > 0.0 ? clamp((cyc - (1.0 - uRise)) / max(uRise, 1e-3), 0.0, 1.0) : 0.0;
+  // with glow, a riser brightens and swells a little as it climbs and thins out later; without, it just fades
+  float fadeOut = pow(1.0 - lift, mix(2.0, 1.1, min(uRiseGlow, 1.0)));
+  float vis = (uRise > 0.0 ? smoothstep(0.0, 0.06, cyc) : 1.0) * fadeOut;
+  float ember = uRiseGlow * smoothstep(0.0, 0.6, lift);
+  p.y += uRiseH * uUnit * (0.4 + 0.6 * h.z) * pow(lift, 1.4);
+  p.xz += 0.08 * uRiseH * uUnit * lift * vec2(sin(uRiseT * 0.5 + h.x * 6.283 + lift * 3.0), cos(uRiseT * 0.4 + h.y * 6.283 + lift * 2.0));
+  // wind: risers are carried downwind in gusts, so they stream off surfaces like smoke
+  p.xz += uWind * pow(lift, 1.3) * (0.5 + h.z) * (0.6 + 0.4 * sin(uTime * 0.7 + (aPos.x * 0.3 + aPos.z * 0.2) / uUnit));
+  // mosaic: the scene is remembered in pieces. A slow tide moves through space; where it is high the place
+  // slips out of focus: some points swell into flat square tiles that come loose from their surface and hang
+  // in the air toward the viewer, keeping the color of where they were, while the fine grain behind thins out.
+  // Each tile breathes on its own long clock, so nothing pops: the place keeps resolving and letting go.
+  float tide = 0.0, tileK = 0.0, life = 0.0;
+  // edge dissolve: the scene only holds together where you are looking. Toward the borders of the view, and
+  // right beside the camera, it comes apart, so as you travel things let go just as you pass them.
+  float edge = 0.0;
+  if (uEdge > 0.0) {
+    vec4 c0 = uProj * (uView * vec4(aPos, 1.0));
+    vec2 nd = c0.xy / max(c0.w, 1e-3);
+    float rim = c0.w > 0.0 ? max(abs(nd.x), abs(nd.y)) * 0.6 + length(nd) * 0.42 : 2.0;
+    edge = smoothstep(1.0 - 0.75 * uEdge, 1.2, rim + 0.12 * (h.x - 0.5));
+    edge = max(edge, uEdge * (1.0 - smoothstep(0.7 * uUnit, 2.6 * uUnit, dist)));
+  }
+  if (uMosaic > 0.0) {
+    vec3 q = aPos / (7.0 * uUnit);
+    tide = 0.5 + 0.5 * sin(q.x * 1.3 + q.z * 0.9 + uTileT * 0.21 + 1.7 * sin(q.z * 0.7 - q.y * 1.1 + uTileT * 0.13));
+    tide = smoothstep(0.25, 0.85, tide * (0.75 + 0.25 * sin(q.y * 2.1 + q.x * 0.6 - uTileT * 0.17)));
+    vec3 g = hash3(float(gl_VertexID) * 0.7548 + 3.1);
+    tide = max(tide, edge);
+    float chosen = step(g.x, uMosaic * (0.008 + 0.07 * tide + 0.08 * edge));
+    float c2 = fract(uTileT * 0.055 * (0.6 + 0.8 * g.y) + g.z);
+    life = chosen * smoothstep(0.0, 0.35, c2) * (1.0 - smoothstep(0.6, 1.0, c2));
+    // tile sizes: with no variety they are all alike; with full variety most are small chips and a few are huge
+    float tr = fract(g.x * 61.7 + g.y * 13.1);
+    tileK = tr * tr;
+    vec3 toCam = normalize(uCam - aPos);
+    float fl = uTileFloat * uUnit * (0.15 + 1.2 * tileK) * life;
+    p += toCam * fl * min(1.0, dist / (3.0 * uUnit)) * 0.6
+       + fl * 0.5 * vec3(sin(uTileT * 0.11 + g.z * 6.283), 0.35 * sin(uTileT * 0.09 + g.y * 6.283) + 0.25, cos(uTileT * 0.1 + g.x * 6.283));
+  }
+  // gusts: fronts of wind cross the scene one after another. As a front arrives it snatches points up off their
+  // surfaces and carries them downwind with a little swirl; behind it they sink back into place.
+  if (uGust > 0.0) {
+    vec2 gd = uGustDir;
+    float along = dot(aPos.xz, gd) / (uUnit * 16.0), across = dot(aPos.xz, vec2(-gd.y, gd.x)) / (uUnit * 9.0);
+    float ph = along - uGustT * 0.2 + 0.5 * sin(across * 1.3 + uGustT * 0.05);
+    float fr = fract(ph), id = floor(ph);
+    float gp = smoothstep(0.0, 0.07, fr) * pow(1.0 - fr, 2.6);                                   // quick rise, slow settle
+    gp *= smoothstep(0.15, 0.75, 0.5 + 0.5 * sin(across * 2.1 + id * 2.4));                      // each gust comes through in patches
+    float up = uGust * gp * (0.15 + 1.5 * h.x * h.x) * step(h.y, 0.75);
+    float sw = uGustT * 1.7 + h.z * 6.283;
+    p += vec3(gd.x * 2.6, 2.2, gd.y * 2.6) * up * uUnit + vec3(sin(sw), 0.4 * cos(sw * 1.3), cos(sw)) * up * 0.5 * uUnit;
+  }
+  // loosened points scatter and sink a little behind where they were
+  p += (dir * (0.25 + 0.5 * h.y) - normalize(uCam - aPos) * 0.35) * edge * edge * 0.9 * uUnit;
+  p = pointerPush(p);
+  // assemble: each point flies in from scattered dust, on its own delay
+  float e = clamp(uAsm * 1.5 - h.y * 0.5, 0.0, 1.0);
+  e = 1.0 - pow(1.0 - e, 3.0);
+  p = mix(aPos + dir * (8.0 + 30.0 * h.z) * uUnit + vec3(0.0, 6.0 * uUnit * h.x, 0.0), p, e);
+
+  vec4 clip = uProj * (uView * vec4(p, 1.0));
+  gl_Position = clip;
+  float base = clamp(uPtBase * uPt * (1.0 + fr * uShimmer * 0.8) * (1.0 - 0.5 * lift) * (1.0 + 0.3 * min(ember, 2.5)) * (1.0 + 0.7 * scanAt(aPos) * min(uScan, 1.0)) * uFocal / max(clip.w, 1e-4), 1.0, uMaxPx);
+  // out-of-focus points grow into flat discs and are thinned out by area, which reads as bokeh
+  float size = min(base + cocPx(clip.w) * 2.0, uMaxPx * 2.5);
+  float spread = base / size;
+  // a tile's size is set in the world, so near ones are big blocks and far ones small chips
+  float tilePx = life * uTile * uUnit * 0.1 * exp(uTileVar * (3.4 * tileK - 1.3)) * uFocal / max(clip.w, 1e-4);
+  // the grain itself becomes small square chips, wide enough to close into a painted surface
+  size *= 1.0 + 1.6 * min(uMosaic, 1.0) * (0.5 + 0.5 * tide);
+  size = max(size, min(tilePx, uViewport.y * (0.07 + 0.07 * uTileVar)));
+  vSq = uMosaic > 0.0 ? 1.0 + life : 0.0;
+  vis *= mix(1.0, 1.0 - 0.5 * tide * min(uMosaic, 1.0), step(life, 0.001)) * (1.0 - 0.8 * edge * (1.0 - 0.6 * step(0.001, life)));
+  gl_PointSize = size;
+  vCol = lightScene(aPos, aNrm.xyz, aNrm.w, wave(aPos, aCol.rgb, dist)) * (0.35 + 0.65 * e) * (1.0 + 0.9 * ember);
+  vSF = vec3(aCol.a, smoothstep(0.5 * uUnit, 1.8 * uUnit, length(p - uCam)) * max(spread * spread, 0.04) * vis, 1.0 - spread);
+}
+</script>
+<script id="pfs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform float uTime;
+in vec3 vCol;
+in vec3 vSF;
+in float vSq;
+out vec4 o;
+void main(){
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(c, c);
+  // mosaic draws flat squares; otherwise points are soft round dots
+  if (vSq > 0.0) r2 = 0.0;
+  if (r2 > 1.0) discard;
+  float a = mix(exp(-r2 * 1.6), 1.0, vSF.z) * vSF.y;
+  // blurred discs re-roll their dither every frame, so the eye blends them into soft translucent bokeh
+  float roll = vSF.z > 0.15 ? fract(uTime * 7.31) * 113.0 : 0.0;
+  float n = fract(sin(dot(gl_FragCoord.xy + vSF.x * 71.0 + roll, vec2(12.9898, 78.233))) * 43758.5453);
+  if (a < n * 0.7 + 0.02) discard;
+  o = vec4(vCol * (0.8 + 0.2 * a), 1.0);
+}
+</script>
+<script id="lvs" type="x-shader/x-vertex">#version 300 es
+precision highp float;
+// Network: links between marked points, and the marks themselves, drawn as light added on top
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec2 aTS;           // position along the link (0 to 1), per-link random
+layout(location=2) in vec3 aOther;        // the link's other end, to find its direction on screen
+layout(location=3) in float aSide;        // which edge of the ribbon this corner is on
+uniform mat4 uView, uProj;
+uniform vec2 uViewport;
+uniform float uFocal, uUnit, uAsm, uNetGain, uNetPulse, uIsPoint, uLineW;
+//#include wave
+out vec3 vCol;
+out vec3 vTS;
+void main(){
+  vec4 vp = uView * vec4(pointerPush(aPos), 1.0);
+  vec4 clip = uProj * vp;
+  float dist = length(aPos - uCam);
+  if (uIsPoint < 0.5) {
+    // a link is a thin ribbon: push each corner sideways on screen by half the line width
+    vec4 co = uProj * (uView * vec4(pointerPush(aOther), 1.0));
+    if (clip.w < 0.05 * uUnit || co.w < 0.05 * uUnit) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+    vec2 dir = (co.xy / co.w - clip.xy / clip.w) * uViewport;
+    dir = normalize(dir + 1e-6) * (aTS.x < 0.5 ? 1.0 : -1.0);
+    clip.xy += vec2(-dir.y, dir.x) * aSide * uLineW / uViewport * clip.w;
+  }
+  // draw as if half a metre nearer, so links lying on a surface aren't swallowed by its points
+  vec4 near = uProj * vec4(vp.xyz * (1.0 - min(0.5 * uUnit / max(dist, 1e-4), 0.5)), 1.0);
+  clip.z = near.z / near.w * clip.w;
+  gl_Position = clip;
+  gl_PointSize = clamp(0.09 * uUnit * uFocal / max(clip.w, 1e-4), 2.0, 14.0);
+  // each end takes the color of the band it sits in, and flares as the front crosses it
+  vCol = wave(aPos, vec3(0.75), dist) * uNetGain * (0.3 + frontAt(aPos, dist) * uNetPulse)
+       * smoothstep(0.75, 1.0, uAsm) / (1.0 + dist / (25.0 * uUnit));
+  vTS = vec3(aTS, aSide);
+}
+</script>
+<script id="lfs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform float uTime, uNetSignal, uIsPoint;
+in vec3 vCol;
+in vec3 vTS;
+out vec4 o;
+void main(){
+  float a = 1.0 - vTS.z * vTS.z;          // soft edges across the ribbon
+  if (uIsPoint > 0.5) { vec2 c = gl_PointCoord * 2.0 - 1.0; a = exp(-dot(c, c) * 3.0) * 1.6; }
+  // signals: now and then a packet of light runs the length of a link
+  float t = uTime * 0.45 * (0.6 + vTS.y) + vTS.y * 13.7;
+  float gate = step(0.72, fract(sin(floor(t) * 12.9898 + vTS.y * 78.233) * 43758.5453));
+  float d = vTS.x - fract(t);
+  o = vec4(vCol * a * (1.0 + gate * exp(-d * d * 160.0) * uNetSignal * 4.0), 1.0);
+}
+</script>
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+layout(location=0) in uint aIdx;          // sorted splat index, one per instance
+uniform highp sampler2D uT0;               // xyz position, w = two log-scale bytes
+uniform usampler2D uT1;                    // third log-scale byte, quaternion xyz bytes
+uniform sampler2D uT2;                     // rgb, opacity
+uniform mat4 uView, uProj;
+uniform vec2 uViewport;
+uniform float uFocal, uUnit, uFill;
+//#include wave
+out vec4 vCol;
+out vec2 vP;
+void main(){
+  gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+  ivec2 tc = ivec2(int(aIdx & 2047u), int(aIdx >> 11u));
+  vec4 a = texelFetch(uT0, tc, 0);
+  vec3 p = pointerPush(a.xyz);
+  uint sw = uint(a.w + 0.5);
+  vec4 t = uView * vec4(p, 1.0);
+  if (t.z > -0.15 * uUnit) return;
+  vec4 clip = uProj * t;
+  float lim = 1.3 * clip.w;
+  if (abs(clip.x) > lim || abs(clip.y) > lim) return;
+
+  uvec4 b = texelFetch(uT1, tc, 0);
+  vec4 col = texelFetch(uT2, tc, 0);
+  vec3 sc = exp(vec3(float(sw & 255u), float(sw >> 8u), float(b.x)) / 16.0 - 10.0) * uFill;
+  vec3 q = vec3(b.yzw) / 127.5 - 1.0;
+  float qw = sqrt(max(0.0, 1.0 - dot(q, q)));
+  mat3 R = mat3(
+    1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + qw * q.z), 2.0 * (q.x * q.z - qw * q.y),
+    2.0 * (q.x * q.y - qw * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z + qw * q.x),
+    2.0 * (q.x * q.z + qw * q.y), 2.0 * (q.y * q.z - qw * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+  mat3 N = mat3(uView) * R * mat3(sc.x, 0.0, 0.0, 0.0, sc.y, 0.0, 0.0, 0.0, sc.z);
+  mat3 S = N * transpose(N);                 // covariance in camera space
+
+  // project the 3D gaussian to a 2D one on screen (pixels)
+  float iz = -1.0 / t.z;
+  vec3 j0 = vec3(uFocal * iz, 0.0, uFocal * t.x * iz * iz);
+  vec3 j1 = vec3(0.0, uFocal * iz, uFocal * t.y * iz * iz);
+  float cr = cocPx(-t.z) * 0.5, lp = 0.3 + cr * cr;     // 0.3 keeps sub-pixel splats visible; the rest is defocus
+  float ca = dot(j0, S * j0) + lp, cb = dot(j0, S * j1), cc = dot(j1, S * j1) + lp;
+  // widened splats are faded by the same factor, so thin needles don't glare and blur doesn't add light
+  float comp = sqrt(clamp(((ca - lp) * (cc - lp) - cb * cb) / (ca * cc - cb * cb), 0.0, 1.0));
+  float mid = 0.5 * (ca + cc), rad = length(vec2(0.5 * (ca - cc), cb));
+  float l1 = mid + rad, l2 = max(mid - rad, 0.1);
+  vec2 dir = abs(cb) < 1e-6 ? (ca >= cc ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) : normalize(vec2(cb, l1 - ca));
+  vec2 major = min(sqrt(2.0 * l1), 1024.0) * dir;
+  vec2 minor = min(sqrt(2.0 * l2), 1024.0) * vec2(dir.y, -dir.x);
+  vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 4.0 - 2.0;
+  gl_Position = vec4(clip.xy / clip.w + (c.x * major + c.y * minor) * 2.0 / uViewport, 0.0, 1.0);
+  vP = c;
+
+  // a splat is a flattened blob, so its thinnest axis is the surface normal
+  vec3 nrm = sc.x < sc.y ? (sc.x < sc.z ? R[0] : R[2]) : (sc.y < sc.z ? R[1] : R[2]);
+  float smin = min(sc.x, min(sc.y, sc.z)), smax = max(sc.x, max(sc.y, sc.z));
+  float flatness = clamp(1.0 - smin / max(sc.x + sc.y + sc.z - smin - smax, 1e-9), 0.0, 1.0);
+  vCol = vec4(lightScene(p, nrm, flatness, wave(p, col.rgb, length(p - uCam))), col.a * comp);
+}
+</script>
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+in vec4 vCol;
+in vec2 vP;
+out vec4 o;
+void main(){
+  float A = -dot(vP, vP);
+  if (A < -4.0) discard;
+  float al = exp(A) * vCol.a;
+  o = vec4(vCol.rgb * al, al);
+}
+</script>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $('c');
+  const gl = canvas.getContext('webgl2', {antialias: false, alpha: false, powerPreference: 'high-performance'});
+  const say = t => { $('msg').textContent = t; $('msg').style.display = t ? 'grid' : 'none'; };
+  if (!gl) { say("This experiment needs WebGL 2, which this browser didn't provide."); $('stat').textContent = 'unavailable'; return; }
+
+  const coarse = matchMedia('(pointer:coarse)').matches;
+  const BG = [0.02, 0.024, 0.032], TW = 2048;
+  const P = {pal: 0, len: 14, speed: 0.3, soft: 0.45, lag: 0.5, reach: 45, color: 1, glow: 0.4, contrast: 1.25, glide: 1, dens: coarse ? 0.6 : 1, fog: 0.006, mode: 1, pt: 1, drift: 0.5, shimmer: 0.6, trail: 0.6, bloom: 0.5, aperture: 0.04, focus: 14, nodes: coarse ? 350 : 600, partners: 3, nreach: 5, netgain: 1.2, netpulse: 1.5, netsignal: 0.6, linew: 1.6, rise: 0.12, riseh: 1.5, risesp: 1, riseglow: 1, wind: 2, winddir: 40, ptr: 1, ptrr: 1.5, scan: 1, scansp: 1, scanw: 0.4, scantilt: 90, scandim: 0.2, lights: 4, light: 2.5, lrange: 7, lightsp: 1, head: 0.5, ambient: 0.45, haze: 1, mosaic: 0.7, tile: 1, tilefloat: 1, tilesp: 1, edge: 0.6, tilevar: 0.7, gust: 0.5, gustsp: 1, mosh: 0.5, sort: 0.25, chroma: 0.6, grain: 0.35, hal: 0.5, grade: 0.15, tone: 0, echo: 0.4, streak: 0.5, bend: 0.3, breath: 1};
+  const PALS = [
+    {name: 'Spectrum', c: [[0.78,0.90,0.15],[0.95,0.15,0.55],[1.00,0.12,0.10],[0.10,0.35,1.00],[1.00,0.60,0.10]]},
+    {name: 'Infrared', c: [[1.00,0.25,0.50],[1.00,0.85,0.90],[0.60,0.10,0.50],[1.00,0.40,0.20],[0.90,0.10,0.30]]},
+    {name: 'Aurora',   c: [[0.10,1.00,0.60],[0.10,0.60,1.00],[0.50,0.20,1.00],[0.10,0.90,0.90],[0.70,1.00,0.30]]},
+    {name: 'Ember',    c: [[1.00,0.30,0.05],[1.00,0.75,0.20],[0.70,0.05,0.05],[1.00,0.50,0.10],[0.35,0.10,0.50]]}
+  ];
+  // one-item entries are group headings
+  const SLIDERS = [
+    ['Wave'],
+    ['len',   'Wave length', 1, 30, 0.5],
+    ['speed', 'Wave speed',  0, 1.5, 0.01],
+    ['soft',  'Edge soft',   0.02, 1, 0.01],
+    ['lag',   'Canopy lag',  -2, 3, 0.05],
+    ['reach', 'Depth reach', 10, 150, 1],
+    ['color', 'Color',       0, 1, 0.01],
+    ['contrast', 'Contrast', 0.7, 2, 0.01],
+    ['glow',  'Front glow',  0, 2, 0.01],
+    ['Points'],
+    ['pt',    'Point size',  0.5, 4, 0.05],
+    ['dens',  'Density',     0.1, 1, 0.01],
+    ['drift', 'Drift',       0, 3, 0.05],
+    ['shimmer', 'Shimmer',   0, 3, 0.05],
+    ['Mosaic'],
+    ['mosaic', 'Mosaic',     0, 1, 0.01],
+    ['tile',  'Tile size',   0.2, 4, 0.05],
+    ['tilevar', 'Tile variety', 0, 1, 0.01],
+    ['tilefloat', 'Tile float', 0, 4, 0.05],
+    ['tilesp', 'Tile speed', 0, 4, 0.05],
+    ['edge',  'Edge dissolve', 0, 1, 0.01],
+    ['Rise and wind'],
+    ['rise',  'Rise',        0, 1, 0.01],
+    ['riseh', 'Rise height', 0.2, 12, 0.1],
+    ['risesp', 'Rise speed', 0.1, 3, 0.05],
+    ['riseglow', 'Rise glow', 0, 4, 0.05],
+    ['wind',  'Wind',        0, 12, 0.1],
+    ['winddir', 'Wind dir',  0, 360, 5],
+    ['gust',  'Gusts',       0, 1, 0.01],
+    ['gustsp', 'Gust speed', 0, 3, 0.05],
+    ['Pointer'],
+    ['ptr',   'Force',       -3, 3, 0.05],
+    ['ptrr',  'Size',        0.3, 5, 0.05],
+    ['Scan'],
+    ['scan',  'Scan light',  0, 3, 0.05],
+    ['scansp', 'Scan speed', 0.1, 3, 0.05],
+    ['scanw', 'Scan width',  0.05, 3, 0.05],
+    ['scantilt', 'Scan tilt', 0, 90, 5],
+    ['scandim', 'Scan dark', 0, 1, 0.01],
+    ['Lights and haze'],
+    ['lights', 'Lights',     0, 6, 1],
+    ['light', 'Light power', 0, 4, 0.05],
+    ['lrange', 'Light reach', 1, 30, 0.5],
+    ['lightsp', 'Light speed', 0, 3, 0.05],
+    ['head',  'Headlamp',    0, 3, 0.05],
+    ['ambient', 'Scene light', 0, 1, 0.01],
+    ['haze',  'Haze',        0, 3, 0.05],
+    ['Network'],
+    ['nodes', 'Net marks',   0, 3000, 10],
+    ['partners', 'Partners', 1, 6, 1],
+    ['nreach', 'Link reach', 0.5, 20, 0.5],
+    ['linew', 'Link width',  0.5, 5, 0.1],
+    ['netgain', 'Link light', 0, 3, 0.01],
+    ['netpulse', 'Front flash', 0, 4, 0.05],
+    ['netsignal', 'Signals', 0, 2, 0.01],
+    ['Lens and glow'],
+    ['aperture', 'DoF blur', 0, 0.3, 0.005],
+    ['focus', 'Focus dist',  1, 80, 0.5],
+    ['trail', 'Trails',      0, 0.97, 0.01],
+    ['bloom', 'Bloom',       0, 2, 0.01],
+    ['fog',   'Fog',         0, 0.05, 0.001],
+    ['Post FX'],
+    ['mosh',  'Datamosh',    0, 1, 0.01],
+    ['sort',  'Pixel sort',  0, 1, 0.01],
+    ['echo',  'Depth echo',  0, 1, 0.01],
+    ['chroma', 'Edge split', 0, 3, 0.05],
+    ['streak', 'Streaks',    0, 2, 0.01],
+    ['hal',   'Halation',    0, 2, 0.01],
+    ['grain', 'Grain',       0, 1, 0.01],
+    ['grade', 'Grade',       0, 1, 0.01],
+    ['tone',  'Grade tone',  0, 3, 1],
+    ['bend',  'Lens bend',   0, 1, 0.01],
+    ['breath', 'Breathing',  0, 3, 0.05],
+    ['Camera'],
+    ['glide', 'Glide speed', 0, 3, 0.05]
+  ];
+
+  // ---------- depth sort (same code runs in a worker, and inline for tests) ----------
+  const sortSrc = `
+    function sortSplats(pos, count, fx, fy, fz) {
+      const d = new Float32Array(count); let mn = Infinity, mx = -Infinity;
+      for (let i = 0, j = 0; i < count; i++, j += 3) {
+        const v = pos[j] * fx + pos[j + 1] * fy + pos[j + 2] * fz;
+        d[i] = v; if (v < mn) mn = v; if (v > mx) mx = v;
+      }
+      const B = 65536, s = (B - 1) / ((mx - mn) || 1), counts = new Uint32Array(B), keys = new Uint16Array(count);
+      for (let i = 0; i < count; i++) { const k = ((mx - d[i]) * s) | 0; keys[i] = k; counts[k]++; }   // farthest first
+      let sum = 0; for (let k = 0; k < B; k++) { const c = counts[k]; counts[k] = sum; sum += c; }
+      const out = new Uint32Array(count);
+      for (let i = 0; i < count; i++) out[counts[keys[i]]++] = i;
+      return out;
+    }`;
+  const sortSplats = new Function(sortSrc + '; return sortSplats;')();
+  let worker = null, busy = false;
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([sortSrc + `
+      let pos; onmessage = e => { const m = e.data;
+        if (m.pos) { pos = m.pos; return; }
+        const out = sortSplats(pos, m.count, m.fx, m.fy, m.fz); postMessage({order: out, gen: m.gen}, [out.buffer]); };`], {type: 'text/javascript'})));
+  } catch (e) { worker = null; }
+
+  // ---------- GL ----------
+  function shader(type, id) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, $(id).textContent.trim().replace('//#include wave', $('wave').textContent));
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    return sh;
+  }
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir'];
+  function program(vs, fs) {
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    const U = {};
+    for (const k of UNIFORMS) U[k] = gl.getUniformLocation(prog, k);
+    return {prog, U};
+  }
+  const splatProg = program('vs', 'fs'), pointProg = program('pvs', 'pfs'), linkProg = program('lvs', 'lfs');
+  const pointVao = gl.createVertexArray(), splatVao = gl.createVertexArray();
+  const pts = {n: 0, pos: null, posBuf: gl.createBuffer(), colBuf: gl.createBuffer(), nrmBuf: gl.createBuffer()};
+  const net = {links: 0, marks: 0, lineVao: gl.createVertexArray(), lineBuf: gl.createBuffer(), markVao: gl.createVertexArray(), markBuf: gl.createBuffer()};
+  for (const [vao, buf, stride] of [[net.lineVao, net.lineBuf, 36], [net.markVao, net.markBuf, 20]]) {
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 12);
+    if (stride === 36) {
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 20);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 32);
+    }
+  }
+  gl.bindVertexArray(pointVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, pts.posBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, pts.colBuf);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, pts.nrmBuf);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.BYTE, true, 0, 0);
+  const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE);
+
+  // ---------- glow and trails ----------
+  // The scene is drawn to a texture, blended with a fading, slightly expanding copy of the last
+  // frame (trails), and the bright parts are blurred and added back (bloom).
+  const POST_VS = `#version 300 es
+    out vec2 vUv;
+    void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+  const POST_HEAD = `#version 300 es
+    precision highp float; in vec2 vUv; out vec4 o;
+`;
+  function postProgram(body, names) {
+    const mk = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, mk(gl.VERTEX_SHADER, POST_VS)); gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, POST_HEAD + body));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    const U = {}; for (const k of names) U[k] = gl.getUniformLocation(prog, k);
+    return {prog, U};
+  }
+  const trailProg = postProgram(`uniform sampler2D uScene, uPrev, uEchoTex, uDepth; uniform float uDecay, uShift, uEcho, uNear, uFar, uEchoA, uEchoB;
+    void main(){
+      vec3 s = texture(uScene, vUv).rgb;
+      if (uEcho > 0.0) {
+        // depth echo: the far part of the picture is shown as it was a moment ago, so distance lags behind what is near
+        float z = texture(uDepth, vUv).r * 2.0 - 1.0, lin = 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear));
+        s = mix(s, texture(uEchoTex, vUv).rgb, uEcho * smoothstep(uEchoA, uEchoB, lin));
+      }
+      // the old frame is pulled slightly outward, with red and blue offset, so trails streak and fringe like TV feedback
+      vec2 c = (vUv - 0.5) * (1.0 - uShift * 2.0) + 0.5, d = (vUv - 0.5) * uShift;
+      vec3 p = vec3(texture(uPrev, c + d).r, texture(uPrev, c).g, texture(uPrev, c - d).b) * uDecay;
+      o = vec4(max(s, p), 1.0); }`, ['uScene', 'uPrev', 'uEchoTex', 'uDepth', 'uDecay', 'uShift', 'uEcho', 'uNear', 'uFar', 'uEchoA', 'uEchoB']);
+  // the lagging copy of the scene that the depth echo shows in the distance
+  const lagProg = postProgram(`uniform sampler2D uTex, uPrev; uniform float uK;
+    void main(){ o = vec4(mix(texture(uPrev, vUv).rgb, texture(uTex, vUv).rgb, uK), 1.0); }`, ['uTex', 'uPrev', 'uK']);
+  // datamosh: while the camera moves, blocks of the last picture are carried along with the motion instead of
+  // being redrawn, like video that has lost its keyframes. Each block refreshes at random, so it heals when you stop.
+  const moshProg = postProgram(`uniform sampler2D uTex, uPrev; uniform vec2 uRes, uShiftUv; uniform float uKeep, uZoom, uBlock, uSeed;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main(){
+      vec2 px = vUv * uRes;
+      // blocks come in two sizes, mixed
+      float big = step(0.6, hash(floor(px / (uBlock * 4.0)) + 3.7));
+      float bs = uBlock * mix(1.0, 2.0, big);
+      vec2 cell = floor(px / bs), mid = (cell + 0.5) * bs / uRes;
+      float h = hash(cell + floor(uSeed) * 0.37), h2 = hash(cell * 1.7 + 9.1);
+      vec2 mv = uShiftUv + (mid - 0.5) * uZoom;                 // how far this block's content moved since last frame
+      mv *= 0.6 + 0.9 * h2;
+      vec2 q = vUv - mv;
+      bool hold = h < uKeep && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0;
+      o = vec4(hold ? texture(uPrev, q).rgb : texture(uTex, vUv).rgb, 1.0); }`, ['uTex', 'uPrev', 'uRes', 'uShiftUv', 'uKeep', 'uZoom', 'uBlock', 'uSeed']);
+  // pixel sort, approximated: every bright pixel drags a fading run of itself down the column below it,
+  // each column with its own run length, which gives the combed, melted look of sorted pixels
+  const sortProg = postProgram(`uniform sampler2D uTex; uniform vec2 uRes; uniform float uAmt, uLo;
+    float hash(float p){ return fract(sin(p * 91.17) * 43758.5453); }
+    void main(){
+      vec3 col = texture(uTex, vUv).rgb;
+      float colm = floor(vUv.x * uRes.x / 2.0), run = uAmt * (0.04 + 0.3 * pow(hash(colm), 2.0));
+      const int N = 22;
+      for (int k = 1; k <= N; k++) {
+        float t = float(k) / float(N);
+        vec3 c = texture(uTex, vUv + vec2(0.0, t * run)).rgb;
+        float l = max(c.r, max(c.g, c.b));
+        col = max(col, c * smoothstep(uLo, uLo + 0.3, l) * (1.0 - t) * (1.0 - t));
+      }
+      o = vec4(col, 1.0); }`, ['uTex', 'uRes', 'uAmt', 'uLo']);
+  const brightProg = postProgram(`uniform sampler2D uTex; uniform vec2 uPx; uniform float uLo;
+    void main(){
+      vec3 c = 0.25 * (texture(uTex, vUv + uPx * vec2(-1.0, -1.0)).rgb + texture(uTex, vUv + uPx * vec2(1.0, -1.0)).rgb
+                     + texture(uTex, vUv + uPx * vec2(-1.0, 1.0)).rgb + texture(uTex, vUv + uPx * vec2(1.0, 1.0)).rgb);
+      o = vec4(c * smoothstep(uLo, uLo + 0.45, max(c.r, max(c.g, c.b))), 1.0); }`, ['uTex', 'uPx', 'uLo']);
+  const blurProg = postProgram(`uniform sampler2D uTex; uniform vec2 uDir;
+    void main(){
+      vec3 c = texture(uTex, vUv).rgb * 0.227;
+      c += (texture(uTex, vUv + uDir).rgb + texture(uTex, vUv - uDir).rgb) * 0.1946;
+      c += (texture(uTex, vUv + uDir * 2.0).rgb + texture(uTex, vUv - uDir * 2.0).rgb) * 0.1216;
+      c += (texture(uTex, vUv + uDir * 3.0).rgb + texture(uTex, vUv - uDir * 3.0).rgb) * 0.054;
+      c += (texture(uTex, vUv + uDir * 4.0).rgb + texture(uTex, vUv - uDir * 4.0).rgb) * 0.0162;
+      o = vec4(c, 1.0); }`, ['uTex', 'uDir']);
+  const finalProg = postProgram(`uniform sampler2D uTex, uGlowTex, uStreakTex; uniform vec2 uRes;
+    uniform float uAmt, uHal, uStreak, uChroma, uBend, uGrain, uGrade, uSeed; uniform vec3 uToneA, uToneB, uToneC;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      // lens bend: the middle of the picture bulges toward you
+      vec2 c = vUv - 0.5; float asp = uRes.x / uRes.y, r2 = dot(c * vec2(asp, 1.0), c * vec2(asp, 1.0)) / (0.25 * (asp * asp + 1.0));
+      vec2 uv = 0.5 + c * (1.0 - uBend * 0.22 * (1.0 - r2));
+      // edge split: red and blue pull apart toward the borders
+      vec2 d = c * uChroma * 0.022 * r2;
+      vec3 col = vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b);
+      vec3 glow = texture(uGlowTex, uv).rgb;
+      col += glow * uAmt;
+      col += glow * vec3(1.0, 0.28, 0.07) * uHal * 1.4;                        // halation: film's red-orange glow round bright lights
+      col += texture(uStreakTex, uv).rgb * vec3(0.45, 0.7, 1.0) * uStreak * 1.6;   // anamorphic streaks
+      // grade: the picture is pressed toward three tones, by brightness
+      float l = clamp(dot(col, vec3(0.3, 0.59, 0.11)), 0.0, 1.0), ls = pow(l, 0.8);
+      vec3 tone = ls < 0.5 ? mix(uToneA, uToneB, ls * 2.0) : mix(uToneB, uToneC, ls * 2.0 - 2.0 + 1.0);
+      col = mix(col, tone * (0.25 + 1.1 * ls) + col * 0.15, uGrade);
+      // grain: fine noise that moves every frame, strongest in the shadows and midtones
+      float n = hash(gl_FragCoord.xy + uSeed * 61.0) + hash(gl_FragCoord.xy * 0.5 + uSeed * 17.0) - 1.0;
+      col += n * uGrain * 0.11 * (1.0 - 0.6 * l);
+      o = vec4(col, 1.0); }`, ['uTex', 'uGlowTex', 'uStreakTex', 'uRes', 'uAmt', 'uHal', 'uStreak', 'uChroma', 'uBend', 'uGrain', 'uGrade', 'uSeed', 'uToneA', 'uToneB', 'uToneC']);
+  // the sky behind Points mode: horizon color rising to the color overhead
+  const skyProg = postProgram(`uniform vec3 uHor, uTop; uniform float uPitch, uFovy;
+    void main(){ float el = uPitch + (vUv.y - 0.5) * uFovy; o = vec4(mix(uHor, uTop, smoothstep(0.02, 0.75, el)), 1.0); }`, ['uHor', 'uTop', 'uPitch', 'uFovy']);
+  const TONES = [
+    [[0.02, 0.01, 0.0], [0.72, 0.33, 0.06], [1.0, 0.86, 0.55]],      // amber
+    [[0.03, 0.0, 0.08], [0.85, 0.1, 0.6], [0.4, 1.0, 1.0]],          // magenta to cyan
+    [[0.0, 0.02, 0.05], [0.12, 0.4, 0.6], [0.9, 0.97, 1.0]],         // steel blue
+    [[0.0, 0.0, 0.0], [0.45, 0.45, 0.45], [1.0, 1.0, 1.0]]           // silver
+  ];
+  const postVao = gl.createVertexArray();
+  // each light's halo: a soft disc facing the camera, added on top
+  const haloProg = (() => {
+    const mk = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); return sh; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, mk(gl.VERTEX_SHADER, `#version 300 es
+      uniform mat4 uView, uProj; uniform vec3 uHPos; uniform float uHSize; out vec2 vUv;
+      void main(){ vUv = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+        vec4 vp = uView * vec4(uHPos, 1.0); vp.xy += vUv * uHSize; gl_Position = uProj * vp; }`));
+    gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float; uniform vec3 uHCol; in vec2 vUv; out vec4 o;
+      void main(){ float r2 = dot(vUv, vUv); if (r2 > 1.0) discard;
+        o = vec4(uHCol * (exp(-r2 * 5.0) * 0.5 * (1.0 - r2) + exp(-r2 * 70.0) * 1.6), 1.0); }`));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
+    return {prog, U};
+  })();
+  const T = {w: 0, h: 0, i: 0, all: []};
+  function target(w, h, depth) {
+    gl.activeTexture(gl.TEXTURE3);                 // units 0-2 stay bound to the scene's data textures
+    const tx = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tx);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    const fbo = gl.createFramebuffer(); let rb = null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0);
+    if (depth) {
+      rb = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, rb);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, rb, 0);
+    }
+    const t = {tx, fbo, rb, w, h}; T.all.push(t); return t;
+  }
+  function ensureTargets(w, h) {
+    if (T.w === w && T.h === h) return;
+    for (const t of T.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); if (t.rb) gl.deleteTexture(t.rb); }
+    T.all = []; T.w = w; T.h = h; T.i = 0;
+    const qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
+    T.scene = target(w, h, true); T.acc = [target(w, h, false), target(w, h, false)];
+    T.b1 = target(qw, qh, false); T.b2 = target(qw, qh, false); T.s1 = target(qw, qh, false); T.s2 = target(qw, qh, false);
+    T.echo = [target(w, h, false), target(w, h, false)]; T.mosh = [target(w, h, false), target(w, h, false)]; T.tmp = target(w, h, false);
+    T.ei = T.mi = 0; T.fresh = true;
+    for (const t of [...T.acc, ...T.echo, ...T.mosh]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+    gl.clearColor(BG[0], BG[1], BG[2], 1);
+  }
+  function pass(p, dst, w, h, texA, texB) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(p.prog);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texA);
+    if (texB) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, texB); }
+  }
+  const bind = (unit, tx) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx); };
+  const draw3 = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+  function postProcess(w, h, dt) {
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    gl.bindVertexArray(postVao);
+    const un = scene.unit, echo = P.mode === 1 ? P.echo : 0;      // only Points mode writes depth
+    // depth echo: keep a copy of the scene that follows it with a delay
+    if (echo > 0.001) {
+      const es = T.echo[T.ei], ed = T.echo[1 - T.ei]; T.ei = 1 - T.ei;
+      pass(lagProg, ed.fbo, w, h, T.scene.tx, es.tx);
+      gl.uniform1i(lagProg.U.uTex, 3); gl.uniform1i(lagProg.U.uPrev, 4);
+      gl.uniform1f(lagProg.U.uK, T.fresh ? 1 : 1 - Math.exp(-dt / 0.9));
+      draw3();
+    }
+    const src = T.acc[T.i], dst = T.acc[1 - T.i]; T.i = 1 - T.i;
+    pass(trailProg, dst.fbo, w, h, T.scene.tx, src.tx);
+    bind(5, T.echo[T.ei].tx); bind(6, T.scene.rb);
+    gl.uniform1i(trailProg.U.uScene, 3); gl.uniform1i(trailProg.U.uPrev, 4); gl.uniform1i(trailProg.U.uEchoTex, 5); gl.uniform1i(trailProg.U.uDepth, 6);
+    gl.uniform1f(trailProg.U.uDecay, P.trail > 0.001 ? Math.pow(P.trail, dt * 60) : 0);
+    gl.uniform1f(trailProg.U.uShift, 0.0015);
+    gl.uniform1f(trailProg.U.uEcho, echo > 0.001 ? echo : 0); gl.uniform1f(trailProg.U.uNear, 0.1 * un); gl.uniform1f(trailProg.U.uFar, 3000 * un);
+    gl.uniform1f(trailProg.U.uEchoA, 5 * un); gl.uniform1f(trailProg.U.uEchoB, 22 * un);
+    draw3();
+    let cur = dst;
+    // datamosh: how much is held back follows how fast the picture is moving
+    if (P.mosh > 0.001) {
+      const ms = T.mosh[T.mi], md = T.mosh[1 - T.mi]; T.mi = 1 - T.mi;
+      const mag = Math.hypot(camMove.sx, camMove.sy) * 60 + Math.abs(camMove.zoom) * 40;
+      pass(moshProg, md.fbo, w, h, cur.tx, ms.tx);
+      gl.uniform1i(moshProg.U.uTex, 3); gl.uniform1i(moshProg.U.uPrev, 4);
+      gl.uniform2f(moshProg.U.uRes, w, h); gl.uniform2f(moshProg.U.uShiftUv, camMove.sx, camMove.sy); gl.uniform1f(moshProg.U.uZoom, camMove.zoom);
+      gl.uniform1f(moshProg.U.uKeep, T.fresh ? 0 : Math.min(0.985, P.mosh * Math.min(1, mag * 1.6) * 1.05));
+      gl.uniform1f(moshProg.U.uBlock, Math.max(8, Math.round(h / 54))); gl.uniform1f(moshProg.U.uSeed, postSeed);
+      draw3();
+      cur = md;
+    }
+    if (P.sort > 0.001) {
+      pass(sortProg, T.tmp.fbo, w, h, cur.tx);
+      gl.uniform1i(sortProg.U.uTex, 3); gl.uniform2f(sortProg.U.uRes, w, h); gl.uniform1f(sortProg.U.uAmt, P.sort); gl.uniform1f(sortProg.U.uLo, Math.max(0.55, Math.min(0.97, 0.55 + ((scene.lum || 0.2) - 0.15) * 2.0)));
+      draw3();
+      cur = T.tmp;
+    }
+    const glow = P.bloom > 0.001 || P.hal > 0.001, streak = P.streak > 0.001;
+    if (glow || streak) {
+      pass(brightProg, T.b1.fbo, T.b1.w, T.b1.h, cur.tx);
+      gl.uniform1i(brightProg.U.uTex, 3); gl.uniform2f(brightProg.U.uPx, 1 / w, 1 / h);
+      // what counts as bright enough to glow rises with the scene's own brightness: neon in the dark glows, a daylit sky does not
+      gl.uniform1f(brightProg.U.uLo, Math.max(0.45, Math.min(0.95, 0.45 + ((scene.lum || 0.2) - 0.15) * 2.4)));
+      draw3();
+      if (streak) {                                    // the bright parts smeared sideways only, wider each pass
+        let a = T.b1, b = T.s1;
+        for (const spread of [2, 6, 16]) {
+          pass(blurProg, b.fbo, b.w, b.h, a.tx);
+          gl.uniform1i(blurProg.U.uTex, 3); gl.uniform2f(blurProg.U.uDir, spread / T.b1.w, 0);
+          draw3();
+          a = b; b = a === T.s1 ? T.s2 : T.s1;
+        }
+        T.streak = a;
+      }
+      if (glow) for (const spread of [1, 2.2]) {
+        pass(blurProg, T.b2.fbo, T.b2.w, T.b2.h, T.b1.tx);
+        gl.uniform1i(blurProg.U.uTex, 3); gl.uniform2f(blurProg.U.uDir, spread / T.b1.w, 0);
+        draw3();
+        pass(blurProg, T.b1.fbo, T.b1.w, T.b1.h, T.b2.tx);
+        gl.uniform2f(blurProg.U.uDir, 0, spread / T.b1.h);
+        draw3();
+      }
+    }
+    pass(finalProg, null, w, h, cur.tx, T.b1.tx);
+    bind(5, streak ? T.streak.tx : T.b1.tx);
+    const F = finalProg.U, tone = TONES[Math.max(0, Math.min(TONES.length - 1, P.tone | 0))];
+    gl.uniform1i(F.uTex, 3); gl.uniform1i(F.uGlowTex, 4); gl.uniform1i(F.uStreakTex, 5); gl.uniform2f(F.uRes, w, h);
+    const ease = Math.max(0.12, Math.min(1, Math.pow(0.2 / Math.max(scene.lum || 0.2, 0.01), 1.5)));      // bright scenes get less glow
+    gl.uniform1f(F.uAmt, P.bloom > 0.001 ? P.bloom * ease : 0); gl.uniform1f(F.uHal, glow ? P.hal * ease : 0); gl.uniform1f(F.uStreak, streak ? P.streak * ease : 0);
+    gl.uniform1f(F.uChroma, P.chroma); gl.uniform1f(F.uBend, P.bend); gl.uniform1f(F.uGrain, P.grain); gl.uniform1f(F.uGrade, P.grade);
+    gl.uniform1f(F.uSeed, postSeed % 100);
+    gl.uniform3fv(F.uToneA, tone[0]); gl.uniform3fv(F.uToneB, tone[1]); gl.uniform3fv(F.uToneC, tone[2]);
+    draw3();
+    T.fresh = false; postSeed++;
+  }
+  // how the picture moved since the last frame, for the datamosh: sideways and up-down shift, and zoom from travel
+  const camMove = {sx: 0, sy: 0, zoom: 0, last: null};
+  let postSeed = 0;
+  function trackCamera(c, f, focal, w, h, un) {
+    const L = camMove.last;
+    if (L) {
+      let dy = c.yaw - L.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      const fwd = (c.x - L.x) * f[0] + (c.y - L.y) * f[1] + (c.z - L.z) * f[2];
+      const side = (c.x - L.x) * -f[2] + (c.z - L.z) * f[0];
+      camMove.sx = Math.max(-0.2, Math.min(0.2, (-dy - side / (8 * un)) * focal / w));
+      camMove.sy = Math.max(-0.2, Math.min(0.2, -(c.pitch - L.pitch) * focal / h));
+      camMove.zoom = Math.max(-0.2, Math.min(0.2, fwd / (7 * un)));
+    }
+    camMove.last = {x: c.x, y: c.y, z: c.z, yaw: c.yaw, pitch: c.pitch};
+  }
+
+  gl.bindVertexArray(splatVao);
+  const idxBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, 0, 0);
+  gl.vertexAttribDivisor(0, 1);
+  gl.disable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.clearColor(BG[0], BG[1], BG[2], 1);
+
+  // ---------- built-in scenes ----------
+  // The jungle path is generated: its centre line and height are the same formulas the generator used,
+  // so the camera can walk it. Each scene sets its own scale (unit), start view and, optionally, a walk.
+  // false in the standalone export: no built-in scene is fetched, the page waits for a file to be opened
+  const BUILTIN = false;
+  const jrad = t => 14 + 1.6 * Math.sin(3 * t + 0.5) + 0.8 * Math.sin(5 * t + 1.7);
+  const jxz = t => [jrad(t) * Math.cos(t), jrad(t) * Math.sin(t)];
+  const jgy = t => {                                             // ground height on the centre line
+    const [x, z] = jxz(t), c = ((t - 1.1 + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    return 0.25 * (0.45 * Math.sin(x * 0.21 + 1.3) * Math.cos(z * 0.17 + 0.4) + 0.22 * Math.sin(x * 0.53 + z * 0.41) + 0.1 * Math.sin(x * 1.13 - z * 0.87 + 2.0))
+      - 0.10 - 0.2 * Math.exp(-((c * jrad(t) / 0.55) ** 2));
+  };
+  const SCENES = {
+    jungle: {files: ['jungle.bin', 'jungle2.bin'], label: 'Jungle path', unit: 0.5, ground: 0, pt: 1.9, home: {x: jxz(0.3)[0], y: jgy(0.3) + 1.55, z: jxz(0.3)[1], yaw: 0, pitch: 0.02},
+      // the path is a closed loop, so the walk never has to turn back
+      walk(t) {
+        const th = 0.3 + t * 0.03, [x, z] = jxz(th), [x2, z2] = jxz(th + 0.05), g = (jgy(th - 0.03) + jgy(th) + jgy(th + 0.03)) / 3;
+        return {x, y: g + 1.55 + 0.02 * Math.sin(t * 1.9), z, yaw: Math.atan2(x2 - x, -(z2 - z)), pitch: 0.0, ground: g};
+      },
+      // distance from the path, so detail is spent where the camera goes
+      dist(x, y, z) { return Math.hypot(Math.hypot(x, z) - jrad(Math.atan2(z, x)), y - 1.5); }},
+  };
+
+  // Every source (built-in scene, .ply, .spz) is turned into the same three textures:
+  // t0 float xyz + two log-scale bytes, t1 third scale byte + quaternion xyz bytes, t2 rgb + opacity.
+  const scene = {n: 0, pos: null, store: null, drawn: 0, unit: 1, ground: 1, gen: 0, cfg: null, key: '', fill: 1};
+  const texObjs = [];
+  function tex(unit, internal, format, type, data, h) {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    if (!texObjs[unit]) {
+      texObjs[unit] = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texObjs[unit]);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+    } else gl.bindTexture(gl.TEXTURE_2D, texObjs[unit]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, TW, h, 0, format, type, data);
+  }
+  function makeStore(n) {
+    const h = Math.max(1, Math.ceil(n / TW));
+    return {n, h, t0: new Float32Array(TW * h * 4), t1: new Uint8Array(TW * h * 4), t2: new Uint8Array(TW * h * 4)};
+  }
+  function uploadScene(st) {
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    tex(0, gl.RGBA32F, gl.RGBA, gl.FLOAT, st.t0, st.h);
+    tex(1, gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, st.t1, st.h);
+    tex(2, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, st.t2, st.h);
+    const pos = new Float32Array(st.n * 3);
+    for (let i = 0; i < st.n; i++) { pos[i * 3] = st.t0[i * 4]; pos[i * 3 + 1] = st.t0[i * 4 + 1]; pos[i * 3 + 2] = st.t0[i * 4 + 2]; }
+    scene.n = st.n; scene.pos = pos; scene.store = st; scene.drawn = 0; scene.gen++; lastSort = null; busy = false; asm = 0;
+    if (worker) worker.postMessage({pos});
+  }
+  // A built-in scene comes as one or more files, each a shuffled share of the whole: positions,
+  // scales, rotations and colors, one column per field. Any subset is an even sample of the scene.
+  function loadBuiltin(bufs, key, parts) {
+    let n = 0;
+    for (const buf of bufs) n += new DataView(buf).getUint32(4, true);
+    const st = makeStore(n), t0 = st.t0, t1 = st.t1, t2 = st.t2;
+    let base = 0;
+    for (const buf of bufs) {
+      const hd = new DataView(buf), m = hd.getUint32(4, true);
+      if (hd.getUint32(0, true) !== 0x32444954) throw new Error('unexpected scene file');
+      const mn = [hd.getFloat32(8, true), hd.getFloat32(12, true), hd.getFloat32(16, true)];
+      const sz = [hd.getFloat32(20, true), hd.getFloat32(24, true), hd.getFloat32(28, true)];
+      const p = new Uint16Array(buf, 32, m * 3), sc = new Uint8Array(buf, 32 + m * 6, m * 3), q = new Uint8Array(buf, 32 + m * 9, m * 3), c = new Uint8Array(buf, 32 + m * 12, m * 4);
+      for (let i = 0; i < m; i++) {
+        const o = (base + i) * 4, k = i * 3, e = i * 4;
+        t0[o] = mn[0] + p[k] / 65535 * sz[0]; t0[o + 1] = mn[1] + p[k + 1] / 65535 * sz[1]; t0[o + 2] = mn[2] + p[k + 2] / 65535 * sz[2];
+        t0[o + 3] = sc[k] + sc[k + 1] * 256;
+        t1[o] = sc[k + 2]; t1[o + 1] = q[k]; t1[o + 2] = q[k + 1]; t1[o + 3] = q[k + 2];
+        t2[o] = c[e]; t2[o + 1] = c[e + 1]; t2[o + 2] = c[e + 2]; t2[o + 3] = c[e + 3];
+      }
+      base += m;
+    }
+    scene.cfg = SCENES[key]; scene.key = key; glideT = 0;
+    // with only part of the scene loaded, each splat is drawn a little larger so surfaces stay closed
+    scene.fill = Math.sqrt(parts / bufs.length);
+    uploadScene(st); frameScene(); toneScene(); buildPoints();
+  }
+
+  // ---------- resample splats into an even point cloud ----------
+  // One dot per splat leaves flat surfaces sparse (a lawn is a few big splats) and foliage dense.
+  // Instead, share a fixed budget of points between splats by footprint area, and scatter each
+  // splat's points inside its own ellipsoid, so every surface gets the same fine grain.
+  const POINT_BUDGET = coarse ? 2000000 : 4000000;
+  function buildPoints() {
+    const st = scene.store, n = st.n, u = scene.unit, t0 = st.t0, t1 = st.t1, t2 = st.t2;
+    const dfn = scene.cfg && scene.cfg.dist, maxR = 1.5 * u, nearD = 3 * u, farD = (dfn ? 34 : 60) * u, pw = dfn ? 0.6 : 2, sc = new Float32Array(n * 3), wgt = new Float32Array(n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const o = i * 4, v = t0[o + 3] | 0;
+      // radii are capped so sky-sized splats don't swallow the budget
+      const a = Math.min(maxR, Math.exp((v & 255) / 16 - 10)), b = Math.min(maxR, Math.exp((v >> 8) / 16 - 10)), c = Math.min(maxR, Math.exp(t1[o] / 16 - 10));
+      sc[i * 3] = a; sc[i * 3 + 1] = b; sc[i * 3 + 2] = c;
+      const area = a * b * c / Math.max(Math.min(a, b, c), 1e-12);        // product of the two largest radii
+      const d = Math.max(nearD, dfn ? dfn(t0[o], t0[o + 1], t0[o + 2]) : Math.hypot(t0[o] - HOME.x, t0[o + 1] - HOME.y, t0[o + 2] - HOME.z));
+      // even density on screen from where the camera starts: fewer per square metre far away, and the
+      // distant backdrop fades out of the budget so it goes to the scene itself
+      const w = area * (t2[o + 3] / 255) / Math.pow(d, pw) * Math.exp(-d / farD);
+      wgt[i] = w; sum += w;
+    }
+    const per = POINT_BUDGET / (sum || 1), cap = POINT_BUDGET + 4096;
+    // dots are sized to the gaps between them: at the nearest distance, per points share each square unit of surface
+    scene.ptBase = Math.min(0.08 * u, Math.max(0.002 * u, 1.3 * Math.pow(nearD, pw / 2) / Math.sqrt(per)));
+    const pos = new Float32Array(cap * 3), col = new Uint8Array(cap * 4), col32 = new Uint32Array(col.buffer);
+    const nrm = new Int8Array(cap * 4), nrm32 = new Int32Array(nrm.buffer);
+    let seed = 0x9e3779b9, m = 0;
+    const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+    const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.35;
+    for (let i = 0; i < n && m < cap; i++) {
+      const want = wgt[i] * per;
+      let k = Math.floor(want); if (rnd() < want - k) k++;
+      if (!k) continue;
+      if (k > 600) k = 600;
+      const o = i * 4, x = t1[o + 1] / 127.5 - 1, y = t1[o + 2] / 127.5 - 1, z = t1[o + 3] / 127.5 - 1, w = Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z));
+      const r00 = 1 - 2 * (y * y + z * z), r01 = 2 * (x * y - w * z), r02 = 2 * (x * z + w * y);
+      const r10 = 2 * (x * y + w * z), r11 = 1 - 2 * (x * x + z * z), r12 = 2 * (y * z - w * x);
+      const r20 = 2 * (x * z - w * y), r21 = 2 * (y * z + w * x), r22 = 1 - 2 * (x * x + y * y);
+      const a = sc[i * 3], b = sc[i * 3 + 1], c = sc[i * 3 + 2], px = t0[o], py = t0[o + 1], pz = t0[o + 2];
+      const cr = t2[o], cg = t2[o + 1], cb = t2[o + 2];
+      // the splat's thinnest axis is its surface normal; how flat it is says how much to trust that
+      const lo = Math.min(a, b, c), hi = Math.max(a, b, c), flat = Math.max(0, Math.min(1, 1 - lo / Math.max(a + b + c - lo - hi, 1e-12))) * 127;
+      const nx = (a === lo ? r00 : b === lo ? r01 : r02) * 127, ny = (a === lo ? r10 : b === lo ? r11 : r12) * 127, nz = (a === lo ? r20 : b === lo ? r21 : r22) * 127;
+      for (let j = 0; j < k && m < cap; j++, m++) {
+        const gx = gauss() * a, gy = gauss() * b, gz = gauss() * c, q = m * 3, e = m * 4;
+        pos[q] = px + r00 * gx + r01 * gy + r02 * gz;
+        pos[q + 1] = py + r10 * gx + r11 * gy + r12 * gz;
+        pos[q + 2] = pz + r20 * gx + r21 * gy + r22 * gz;
+        const jit = 0.88 + 0.24 * rnd();                                  // a little grain so one splat isn't a flat patch
+        col[e] = byte(cr * jit); col[e + 1] = byte(cg * jit); col[e + 2] = byte(cb * jit); col[e + 3] = rnd() * 255;
+        nrm[e] = nx; nrm[e + 1] = ny; nrm[e + 2] = nz; nrm[e + 3] = flat;
+      }
+    }
+    // shuffle so the density slider can simply draw fewer of them
+    for (let i = m - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1)), a = i * 3, b = j * 3;
+      let t = pos[a]; pos[a] = pos[b]; pos[b] = t; t = pos[a + 1]; pos[a + 1] = pos[b + 1]; pos[b + 1] = t; t = pos[a + 2]; pos[a + 2] = pos[b + 2]; pos[b + 2] = t;
+      t = col32[i]; col32[i] = col32[j]; col32[j] = t;
+      t = nrm32[i]; nrm32[i] = nrm32[j]; nrm32[j] = t;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, pts.posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pos.subarray(0, m * 3), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pts.colBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, col.subarray(0, m * 4), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pts.nrmBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, nrm.subarray(0, m * 4), gl.STATIC_DRAW);
+    pts.n = m; pts.pos = pos;
+    buildNetwork();
+  }
+
+  // ---------- network ----------
+  // Some of the points become marks; each mark is linked to its nearest few marks within reach.
+  // The scene doesn't move, so the web is worked out once and only redrawn.
+  function buildNetwork() {
+    net.links = net.marks = 0;
+    const want = Math.round(P.nodes);
+    if (!want || !pts.n) return;
+    const u = scene.unit, far = (scene.cfg && scene.cfg.dist ? 14 : 55) * u, dfn = scene.cfg && scene.cfg.dist, src = pts.pos, nodes = [];
+    // the points are already shuffled, so the first ones that are near enough are an even sample
+    for (let i = 0; i < pts.n && nodes.length < want * 3; i++) {
+      const x = src[i * 3], y = src[i * 3 + 1], z = src[i * 3 + 2];
+      if ((dfn ? dfn(x, y, z) : Math.hypot(x - HOME.x, y - HOME.y, z - HOME.z)) < far) nodes.push(x, y, z);
+    }
+    const n = nodes.length / 3, k = Math.max(1, Math.round(P.partners));
+    const maxD = (P.nreach * u) ** 2, minD = maxD * 0.02, seen = new Set(), out = [], marks = [];
+    let seed = 0x2545f491;
+    const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+    const bd = new Float64Array(k), bj = new Int32Array(k);
+    for (let i = 0; i < n; i++) {
+      const ax = nodes[i * 3], ay = nodes[i * 3 + 1], az = nodes[i * 3 + 2];
+      bd.fill(Infinity); bj.fill(-1);
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        const dx = nodes[j * 3] - ax, dy = nodes[j * 3 + 1] - ay, dz = nodes[j * 3 + 2] - az, d = dx * dx + dy * dy + dz * dz;
+        if (d > maxD || d < minD || d >= bd[k - 1]) continue;
+        let q = k - 1;
+        while (q > 0 && bd[q - 1] > d) { bd[q] = bd[q - 1]; bj[q] = bj[q - 1]; q--; }
+        bd[q] = d; bj[q] = j;
+      }
+      marks.push(ax, ay, az, -10, rnd());
+      for (let q = 0; q < k; q++) {
+        const j = bj[q]; if (j < 0) continue;
+        const key = i < j ? i * n + j : j * n + i;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const r = rnd();
+        const bx = nodes[j * 3], by = nodes[j * 3 + 1], bz = nodes[j * 3 + 2];
+        // two triangles: corners at end A (t = 0) and end B (t = 1), on either edge of the ribbon
+        for (const [t, sd] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]])
+          t ? out.push(bx, by, bz, 1, r, ax, ay, az, sd) : out.push(ax, ay, az, 0, r, bx, by, bz, sd);
+      }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, net.lineBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, net.markBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(marks), gl.STATIC_DRAW);
+    net.links = out.length / 54; net.marks = n;
+  }
+
+  // ---------- local files: parsed in the browser, never uploaded ----------
+  const MAX_SPLATS = coarse ? 2500000 : 4000000;
+  const byte = v => v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+  const PLY_SIZES = {char: 1, int8: 1, uchar: 1, uint8: 1, short: 2, int16: 2, ushort: 2, uint16: 2, int: 4, int32: 4, uint: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8};
+  async function parsePly(file, progress) {
+    const txt = new TextDecoder('latin1').decode(await file.slice(0, 65536).arrayBuffer());
+    const end = txt.indexOf('end_header\n');
+    if (!txt.startsWith('ply') || end < 0) throw new Error("That doesn't look like a PLY file.");
+    const headerLen = end + 11, lines = txt.slice(0, end).split('\n').map(l => l.trim());
+    if (!lines.some(l => l.startsWith('format binary_little_endian'))) throw new Error('Only binary little-endian PLY files are supported.');
+    let n = 0, stride = 0, inVertex = false, elements = 0, comment = ''; const props = {}, off = {};
+    for (const l of lines) {
+      const t = l.split(/\s+/);
+      if (t[0] === 'comment') comment += ' ' + l;
+      else if (t[0] === 'element') { elements++; inVertex = t[1] === 'vertex' && elements === 1; if (inVertex) n = +t[2]; }
+      else if (t[0] === 'property' && inVertex) {
+        const size = PLY_SIZES[t[1]];
+        if (!size) throw new Error('This PLY has a property type that is not supported.');
+        props[t[2]] = {off: stride, type: t[1]};
+        if (t[1] === 'float' || t[1] === 'float32') off[t[2]] = stride;
+        stride += size;
+      }
+    }
+    const need = ['x', 'y', 'z', 'f_dc_0', 'f_dc_1', 'f_dc_2', 'opacity', 'scale_0', 'scale_1', 'scale_2', 'rot_0', 'rot_1', 'rot_2', 'rot_3'];
+    if (!n || off.x === undefined || off.y === undefined || off.z === undefined)
+      throw new Error("This PLY has no readable points. Compressed splat PLYs aren't supported.");
+    // no splat properties: it is a plain point cloud, so make a small round splat for every point
+    if (need.some(k => off[k] === undefined)) return parsePointCloud(file, {n, stride, headerLen, props, comment}, progress);
+    const every = Math.ceil(n / MAX_SPLATS), st = makeStore(Math.ceil(n / every)), t0 = st.t0, t1 = st.t1, t2 = st.t2;
+    const o = need.map(k => off[k]), rows = Math.max(1, Math.floor((16 << 20) / stride));
+    let out = 0;
+    for (let start = 0; start < n; start += rows) {
+      const cnt = Math.min(rows, n - start);
+      const dv = new DataView(await file.slice(headerLen + start * stride, headerLen + (start + cnt) * stride).arrayBuffer());
+      if (dv.byteLength < cnt * stride) throw new Error('This PLY file is shorter than its header says.');
+      for (let k = (every - start % every) % every; k < cnt; k += every) {
+        const b = k * stride, x = dv.getFloat32(b + o[0], true), y = dv.getFloat32(b + o[1], true), z = dv.getFloat32(b + o[2], true);
+        if (!isFinite(x) || !isFinite(y) || !isFinite(z)) continue;
+        const i = out * 4;
+        t0[i] = x; t0[i + 1] = y; t0[i + 2] = z;
+        t0[i + 3] = byte((dv.getFloat32(b + o[7], true) + 10) * 16) + byte((dv.getFloat32(b + o[8], true) + 10) * 16) * 256;
+        t1[i] = byte((dv.getFloat32(b + o[9], true) + 10) * 16);
+        let qw = dv.getFloat32(b + o[10], true), qx = dv.getFloat32(b + o[11], true), qy = dv.getFloat32(b + o[12], true), qz = dv.getFloat32(b + o[13], true);
+        const ql = (Math.hypot(qw, qx, qy, qz) || 1) * (qw < 0 ? -1 : 1);
+        t1[i + 1] = byte(qx / ql * 127.5 + 127.5); t1[i + 2] = byte(qy / ql * 127.5 + 127.5); t1[i + 3] = byte(qz / ql * 127.5 + 127.5);
+        t2[i] = byte((0.5 + 0.28209479 * dv.getFloat32(b + o[3], true)) * 255);
+        t2[i + 1] = byte((0.5 + 0.28209479 * dv.getFloat32(b + o[4], true)) * 255);
+        t2[i + 2] = byte((0.5 + 0.28209479 * dv.getFloat32(b + o[5], true)) * 255);
+        t2[i + 3] = byte(255 / (1 + Math.exp(-dv.getFloat32(b + o[6], true))));
+        out++;
+      }
+      progress(Math.min(1, (start + cnt) / n));
+      await new Promise(r => setTimeout(r));
+    }
+    st.n = out;
+    // a file can say where to stand: "comment camera x y z" in its header
+    const cm = /camera\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(comment);
+    if (cm) st.cam = [+cm[1], +cm[2], +cm[3]];
+    return st;
+  }
+  async function parsePointCloud(file, hd, progress) {
+    const {n, stride, headerLen, props, comment} = hd;
+    const rgb = ['red', 'green', 'blue'].map(k => props[k]), hasRgb = rgb.every(q => q && PLY_SIZES[q.type] === 1);
+    const every = Math.ceil(n / MAX_SPLATS), st = makeStore(Math.ceil(n / every)), t0 = st.t0, t1 = st.t1, t2 = st.t2;
+    const ox = props.x.off, oy = props.y.off, oz = props.z.off, rows = Math.max(1, Math.floor((16 << 20) / stride));
+    const zUp = /up\s*\+Z/i.test(comment);                 // some exporters say so in a header comment; this page is y-up
+    let out = 0;
+    for (let start = 0; start < n; start += rows) {
+      const cnt = Math.min(rows, n - start);
+      const buf = await file.slice(headerLen + start * stride, headerLen + (start + cnt) * stride).arrayBuffer();
+      if (buf.byteLength < cnt * stride) throw new Error('This PLY file is shorter than its header says.');
+      const dv = new DataView(buf), u8 = new Uint8Array(buf);
+      for (let k = (every - start % every) % every; k < cnt; k += every) {
+        const b = k * stride, x = dv.getFloat32(b + ox, true), y = dv.getFloat32(b + oy, true), z = dv.getFloat32(b + oz, true);
+        if (!isFinite(x) || !isFinite(y) || !isFinite(z)) continue;
+        const i = out * 4;
+        t0[i] = x; t0[i + 1] = zUp ? z : y; t0[i + 2] = zUp ? -y : z;
+        t1[i + 1] = t1[i + 2] = t1[i + 3] = 128;
+        t2[i] = hasRgb ? u8[b + rgb[0].off] : 200; t2[i + 1] = hasRgb ? u8[b + rgb[1].off] : 200; t2[i + 2] = hasRgb ? u8[b + rgb[2].off] : 200; t2[i + 3] = 255;
+        out++;
+      }
+      progress(Math.min(1, (start + cnt) / n));
+      await new Promise(r => setTimeout(r));
+    }
+    st.n = out;
+    const cm = /camera\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(comment);
+    if (cm) st.cam = zUp ? [+cm[1], +cm[3], -cm[2]] : [+cm[1], +cm[2], +cm[3]];
+
+    // Size the splats from how far apart the points are. Measure the gap to the nearest neighbour for a
+    // few hundred points within a thinned copy, then scale it up to the full set (surfaces: square root).
+    const S = Math.min(out, 150000), sub = new Float32Array(S * 3), thin = Math.sqrt(S / out), ref = st.cam;
+    for (let k = 0; k < S; k++) { const i = Math.floor(k * out / S) * 4; sub[k * 3] = t0[i]; sub[k * 3 + 1] = t0[i + 1]; sub[k * 3 + 2] = t0[i + 2]; }
+    const gaps = [], ratios = [], Q = Math.min(S, 240);
+    for (let q = 0; q < Q; q++) {
+      const k = Math.floor(q * S / Q), px = sub[k * 3], py = sub[k * 3 + 1], pz = sub[k * 3 + 2];
+      let best = Infinity;
+      for (let j = 0; j < S; j++) {
+        if (j === k) continue;
+        const dx = sub[j * 3] - px, dy = sub[j * 3 + 1] - py, dz = sub[j * 3 + 2] - pz, d = dx * dx + dy * dy + dz * dz;
+        if (d < best && d > 0) best = d;
+      }
+      if (!isFinite(best)) continue;
+      const g = Math.sqrt(best) * thin;
+      gaps.push(g);
+      if (ref) ratios.push(g / Math.max(Math.hypot(px - ref[0], py - ref[1], pz - ref[2]), 1e-6));
+    }
+    const mid = a => a.sort((p, q) => p - q)[a.length >> 1] || 0.01;
+    const gap = mid(gaps), perDist = ref ? mid(ratios) : 0;
+    for (let k = 0; k < out; k++) {
+      const i = k * 4;
+      // clouds made from camera views get sparser with distance from that camera, so splats grow with it
+      const g = ref ? Math.min(4 * gap, Math.max(0.3 * gap, perDist * Math.hypot(t0[i] - ref[0], t0[i + 1] - ref[1], t0[i + 2] - ref[2]))) : gap;
+      const b = byte((Math.log(0.6 * g) + 10) * 16);
+      t0[i + 3] = b + b * 256; t1[i] = b;
+    }
+    return st;
+  }
+  async function parseSpz(file) {
+    if (typeof DecompressionStream === 'undefined') throw new Error("This browser can't unpack SPZ files. Export a PLY instead.");
+    const buf = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const dv = new DataView(buf);
+    if (buf.byteLength < 16 || dv.getUint32(0, true) !== 0x5053474e) throw new Error("That doesn't look like an SPZ file.");
+    const ver = dv.getUint32(4, true), n = dv.getUint32(8, true), frac = dv.getUint8(13);
+    if (ver !== 2) throw new Error('SPZ version ' + ver + " isn't supported here. Export a PLY instead.");
+    const b = new Uint8Array(buf, 16), A = n * 9, C = A + n, S = C + n * 3, R = S + n * 3;
+    if (b.length < R + n * 3) throw new Error('This SPZ file is shorter than its header says.');
+    const every = Math.ceil(n / MAX_SPLATS), st = makeStore(Math.ceil(n / every)), t0 = st.t0, t1 = st.t1, t2 = st.t2, q = 1 / (1 << frac);
+    let out = 0;
+    for (let k = 0; k < n; k += every, out++) {
+      const i = out * 4, pb = k * 9;
+      for (let a = 0; a < 3; a++) {
+        let v = b[pb + a * 3] | (b[pb + a * 3 + 1] << 8) | (b[pb + a * 3 + 2] << 16);
+        if (v & 0x800000) v -= 0x1000000;
+        t0[i + a] = v * q;
+      }
+      t0[i + 3] = b[S + k * 3] + b[S + k * 3 + 1] * 256;
+      t1[i] = b[S + k * 3 + 2]; t1[i + 1] = b[R + k * 3]; t1[i + 2] = b[R + k * 3 + 1]; t1[i + 3] = b[R + k * 3 + 2];
+      for (let a = 0; a < 3; a++) t2[i + a] = byte((0.5 + 0.28209479 * ((b[C + k * 3 + a] / 255 - 0.5) / 0.15)) * 255);
+      t2[i + 3] = b[A + k];
+    }
+    st.n = out;
+    return st;
+  }
+  let loading = false;
+  async function loadFile(file) {
+    if (!file || loading) return;
+    loading = true; window.__ready = false;
+    $('stat').textContent = 'reading file…';
+    try {
+      const st = /\.spz$/i.test(file.name) ? await parseSpz(file)
+        : await parsePly(file, f => { $('stat').textContent = 'reading file… ' + Math.round(f * 100) + '%'; });
+      if (!st.n) throw new Error('That file has no splats in it.');
+      scene.cfg = null; scene.key = ''; scene.fill = 1;
+      uploadScene(st); frameScene(); toneScene(); buildPoints(); say(''); showScene();
+    } catch (e) {
+      say(e && e.message ? e.message : "That file couldn't be read.");
+      setTimeout(() => say(''), 6000);
+    }
+    loading = false; stat(); window.__ready = true;
+  }
+  // Rotate the scene a quarter turn about x: one tap stands a z-up file upright, two turn it upside down.
+  function flipScene() {
+    const st = scene.store; if (!st) return;
+    const t0 = st.t0, t1 = st.t1, h = Math.SQRT1_2;
+    for (let k = 0; k < st.n; k++) {
+      const i = k * 4, y = t0[i + 1];
+      t0[i + 1] = t0[i + 2]; t0[i + 2] = -y;
+      const bx = t1[i + 1] / 127.5 - 1, by = t1[i + 2] / 127.5 - 1, bz = t1[i + 3] / 127.5 - 1;
+      const bw = Math.sqrt(Math.max(0, 1 - bx * bx - by * by - bz * bz));
+      let qx = h * (bx - bw), qy = h * (by + bz), qz = h * (bz - by);
+      if (h * (bw + bx) < 0) { qx = -qx; qy = -qy; qz = -qz; }      // keep the stored quaternion's w positive
+      t1[i + 1] = byte(qx * 127.5 + 127.5); t1[i + 2] = byte(qy * 127.5 + 127.5); t1[i + 3] = byte(qz * 127.5 + 127.5);
+    }
+    if (st.cam) st.cam = [st.cam[0], st.cam[2], -st.cam[1]];
+    scene.cfg = null; scene.key = '';
+    uploadScene(st); frameScene(); toneScene(); buildPoints(); showScene();
+  }
+
+  // ---------- camera ----------
+  // The view glides round a slow closed loop above the deck; drag and pinch add an offset on top.
+  const HOME = {x: 0, y: 0, z: 0, yaw: 0, pitch: 0};
+  // the viewer's own movement: a look offset, and a position offset that travel adds to along the look direction
+  const user = {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, vel: 0, drive: 0, held: 0};
+  const look = [0, 0, -1];
+  function travel(d) {
+    const lim = 90 * scene.unit;
+    user.ox = Math.max(-lim, Math.min(lim, user.ox + look[0] * d)); user.oy = Math.max(-lim, Math.min(lim, user.oy + look[1] * d)); user.oz = Math.max(-lim, Math.min(lim, user.oz + look[2] * d));
+  }
+  function resetView() { user.yaw = user.pitch = user.ox = user.oy = user.oz = user.vel = 0; }
+  let glideT = 0, phase = 0, override = null, clock = 0, asm = 0, riseT = 0, tileT = 0, gustT = 0, scanT = 0, lightT = 0;
+  const ptr = {x: 0, y: 0, tx: 0, ty: 0, on: false, amt: 0};      // pointer in -1..1 screen space, eased
+  // Two things read off the scene once it is framed. Its brightness, so glow effects are eased off for bright
+  // daylight scenes instead of washing them out. And its backdrop: the far sky cannot be drawn as points,
+  // so Points mode paints the background with the sky's average color instead of leaving it black.
+  function toneScene() {
+    const st = scene.store, n = scene.n, m = Math.min(n, 60000), ds = new Float32Array(m), ix = new Int32Array(m);
+    for (let k = 0; k < m; k++) { const i = Math.floor(k * n / m); ix[k] = i; ds[k] = Math.hypot(scene.pos[i * 3] - HOME.x, scene.pos[i * 3 + 1] - HOME.y, scene.pos[i * 3 + 2] - HOME.z); }
+    const med = ds.slice().sort()[m >> 1];
+    let ls = 0, lw = 0, bw = 0, tw = 0; const bg = [0, 0, 0], top = [0, 0, 0];
+    for (let k = 0; k < m; k++) {
+      const o = ix[k] * 4, a = st.t2[o + 3] / 255, r = st.t2[o] / 255, g = st.t2[o + 1] / 255, b = st.t2[o + 2] / 255;
+      if (ds[k] <= med) { ls += a * (0.3 * r + 0.59 * g + 0.11 * b); lw += a; }
+      else if (ds[k] > 8 * med && scene.pos[ix[k] * 3 + 1] > HOME.y) {
+        // the sky near the horizon and the sky overhead are kept apart, so the backdrop can be a gradient
+        const el = Math.asin((scene.pos[ix[k] * 3 + 1] - HOME.y) / ds[k]);
+        if (el > 0.07 && el < 0.25) { bg[0] += r * a; bg[1] += g * a; bg[2] += b * a; bw += a; }
+        else if (el > 0.5) { top[0] += r * a; top[1] += g * a; top[2] += b * a; tw += a; }
+      }
+    }
+    scene.lum = lw ? ls / lw : 0.2; window.__lum = scene.lum;
+    scene.bg = bw > m * 0.002 ? bg.map(v => v / bw) : null;
+    scene.bgTop = scene.bg && tw > m * 0.002 ? top.map(v => v / tw) : scene.bg;
+  }
+  function frameScene() {
+    resetView();
+    const cfg = scene.cfg;
+    if (cfg) { Object.assign(HOME, cfg.home); scene.unit = cfg.unit; scene.ground = cfg.ground; return; }
+    // unknown scene: stand at its median point, and size movement and waves to its spread
+    const n = scene.n, m = Math.min(n, 20000), xs = new Float32Array(m), ys = new Float32Array(m), zs = new Float32Array(m);
+    for (let k = 0; k < m; k++) { const i = Math.floor(k * n / m) * 3; xs[k] = scene.pos[i]; ys[k] = scene.pos[i + 1]; zs[k] = scene.pos[i + 2]; }
+    const mid = a => a.slice().sort()[a.length >> 1];
+    const cx = mid(xs), cy = mid(ys), cz = mid(zs), rs = new Float32Array(m);
+    for (let k = 0; k < m; k++) rs[k] = Math.hypot(xs[k] - cx, zs[k] - cz);
+    scene.unit = Math.max(1e-4, mid(rs) / 16);
+    scene.ground = ys.slice().sort()[Math.floor(m * 0.1)];
+    Object.assign(HOME, {x: cx, y: cy, z: cz, yaw: 0, pitch: 0});
+    const st = scene.store;
+    if (st && st.cam) Object.assign(HOME, {x: st.cam[0], y: st.cam[1], z: st.cam[2]});
+  }
+  function pose() {
+    if (override) return override;
+    const a = glideT * 0.05, u = scene.unit, w = scene.cfg && scene.cfg.walk ? scene.cfg.walk(glideT) : null;
+    if (w) {
+      const yaw = w.yaw + 0.12 * Math.sin(a * 0.7) + user.yaw, pitch = Math.max(-1.3, Math.min(1.3, w.pitch + user.pitch));
+      const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+      look[0] = f[0]; look[1] = f[1]; look[2] = f[2];
+      return {x: w.x + user.ox, y: w.y + user.oy, z: w.z + user.oz, yaw, pitch, ground: w.ground};
+    }
+    const yaw = HOME.yaw + 0.35 * Math.sin(a * 0.7) + user.yaw;
+    const pitch = Math.max(-1.3, Math.min(1.3, HOME.pitch + user.pitch));
+    const f = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+    look[0] = f[0]; look[1] = f[1]; look[2] = f[2];
+    return {x: HOME.x + 1.6 * u * Math.cos(a) + user.ox, y: HOME.y + 0.12 * u * Math.sin(a * 1.3) + user.oy,
+            z: HOME.z + 1.0 * u * Math.sin(a) + user.oz, yaw, pitch};
+  }
+  function perspective(fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    return new Float32Array([f / aspect,0,0,0, 0,f,0,0, 0,0,(far + near) * nf,-1, 0,0,2 * far * near * nf,0]);
+  }
+  function viewMatrix(e, f) {
+    let xx = -f[2], xz = f[0];
+    const xl = Math.hypot(xx, xz) || 1; xx /= xl; xz /= xl;
+    const ux = -xz * f[1], uy = xz * f[0] - xx * f[2], uz = xx * f[1];
+    return new Float32Array([xx,ux,-f[0],0, 0,uy,-f[1],0, xz,uz,-f[2],0,
+      -(xx * e[0] + xz * e[2]), -(ux * e[0] + uy * e[1] + uz * e[2]), f[0] * e[0] + f[1] * e[1] + f[2] * e[2], 1]);
+  }
+
+  let lastSort = null;
+  function setOrder(order) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, order, gl.DYNAMIC_DRAW);
+    scene.drawn = order.length;
+  }
+  if (worker) worker.onmessage = e => { if (e.data.gen !== scene.gen) return; busy = false; setOrder(e.data.order); };
+
+  function render(syncSort, dt) {
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.25 : 1.5);
+    const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const post = P.trail > 0.001 || P.bloom > 0.001 || P.mosh > 0.001 || P.sort > 0.001 || P.chroma > 0.001 || P.grain > 0.001 || P.hal > 0.001 || P.grade > 0.001 || P.echo > 0.001 || P.streak > 0.001 || P.bend > 0.001;
+    if (post) ensureTargets(w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, post ? T.scene.fbo : null);
+    gl.viewport(0, 0, w, h);
+    const bgc = P.mode === 1 && scene.bg || BG;
+    gl.clearColor(bgc[0], bgc[1], bgc[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (P.mode === 1 && scene.bg && scene.n) {
+      const c = pose(), aspect = w / h;
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false);
+      gl.bindVertexArray(postVao); gl.useProgram(skyProg.prog);
+      gl.uniform3fv(skyProg.U.uHor, scene.bg); gl.uniform3fv(skyProg.U.uTop, scene.bgTop);
+      gl.uniform1f(skyProg.U.uPitch, c.pitch); gl.uniform1f(skyProg.U.uFovy, (aspect < 1 ? 74 : 58) * Math.PI / 180);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthMask(true);
+    }
+    drawScene(syncSort, w, h);
+    if (post) postProcess(w, h, dt || 1 / 60);
+  }
+  function drawScene(syncSort, w, h) {
+    if (!scene.n) return;
+    const asPts = P.mode === 1;
+    const c = pose();
+    const f = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)];
+    const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * P.dens))), un = scene.unit;
+    if (asPts && !pts.n) return;
+    if (!asPts) {
+      // splats blend back to front: re-sort when the view has turned or moved enough, or the count changed
+      const s = lastSort;
+      const stale = !s || s.count !== count || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
+        Math.hypot(s.e[0] - c.x, s.e[1] - c.y, s.e[2] - c.z) > 0.15 * scene.unit;
+      if (stale && (syncSort || !worker)) { setOrder(sortSplats(scene.pos, count, f[0], f[1], f[2])); lastSort = {count, f, e: [c.x, c.y, c.z]}; }
+      else if (stale && !busy) { busy = true; worker.postMessage({count, fx: f[0], fy: f[1], fz: f[2], gen: scene.gen}); lastSort = {count, f, e: [c.x, c.y, c.z]}; }
+      if (!scene.drawn) return;
+    }
+    const {prog, U} = asPts ? pointProg : splatProg;
+    gl.useProgram(prog);
+    if (asPts) { gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); } else { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); }
+
+    // lens breathing: the field of view drifts slowly in and out, like a lens hunting for focus
+    const aspect = w / h, fovy = (aspect < 1 ? 74 : 58) * Math.PI / 180 * (1 + P.breath * (0.022 * Math.sin(clock * 0.31) + 0.012 * Math.sin(clock * 0.83 + 1.3)));
+    trackCamera(c, f, h / (2 * Math.tan(fovy / 2)), w, h, scene.unit);
+    // the line from the eye through the pointer, for the pointer force
+    const th = Math.tan(fovy / 2), rl = Math.hypot(f[2], f[0]) || 1, rx = -f[2] / rl, rz = f[0] / rl;
+    const ux = -rz * f[1], uy = rz * f[0] - rx * f[2], uz = rx * f[1];
+    const px = ptr.x * aspect * th, py = ptr.y * th;
+    let ray = [f[0] + rx * px + ux * py, f[1] + uy * py, f[2] + rz * px + uz * py];
+    const ryl = Math.hypot(ray[0], ray[1], ray[2]); ray = ray.map(v => v / ryl);
+    // the scan plane climbs (tilt 90) or sweeps sideways (tilt 0), then starts again
+    const windA = P.winddir * Math.PI / 180, tilt = P.scantilt * Math.PI / 180, st = Math.sin(tilt);
+    const scanN = [Math.cos(tilt), st, 0], scanLo = (-28 + 27 * st) * un, scanPos = scanLo + (28 * un - scanLo) * ((scanT / 6) % 1);
+    // lights wander on slow looping paths around the starting point, tinted from the current palette
+    // on a walk, the lights, scan and ground level travel with the camera
+    const ctr = c.ground !== undefined ? c : HOME, gy = c.ground !== undefined ? c.ground : scene.ground;
+    const nL = Math.round(P.lights), lpos = new Float32Array(18), lcol = new Float32Array(18), pal = PALS[P.pal].c;
+    for (let i = 0; i < nL; i++) {
+      const a = lightT * (0.13 + 0.035 * i) * (i % 2 ? -1 : 1) + i * 1.7, rad = (4 + 2.2 * i) * un;
+      lpos[i * 3] = ctr.x + rad * Math.cos(a);
+      lpos[i * 3 + 1] = gy + (1.3 + 4.5 * (0.5 + 0.5 * Math.sin(lightT * 0.21 + i * 2.1))) * un;
+      lpos[i * 3 + 2] = ctr.z + rad * Math.sin(a * 0.83 + i);
+      for (let k = 0; k < 3; k++) lcol[i * 3 + k] = (pal[i % 5][k] * 0.55 + 0.45) * P.light;
+    }
+    const V = viewMatrix([c.x, c.y, c.z], f), PR = perspective(fovy, aspect, 0.1 * un, 3000 * un);
+    const setU = U => {
+    gl.uniform1i(U.uT0, 0); gl.uniform1i(U.uT1, 1); gl.uniform1i(U.uT2, 2);
+    gl.uniformMatrix4fv(U.uView, false, V);
+    gl.uniformMatrix4fv(U.uProj, false, PR);
+    gl.uniform3f(U.uCam, c.x, c.y, c.z);
+    gl.uniform1f(U.uUnit, un); gl.uniform3fv(U.uBg, P.mode === 1 && scene.bg || BG);
+    gl.uniform2f(U.uViewport, w, h);
+    gl.uniform3fv(U.uPal, PALS[P.pal].c.flat());
+    gl.uniform1f(U.uFocal, h / (2 * Math.tan(fovy / 2)));
+    gl.uniform1f(U.uT, phase); gl.uniform1f(U.uLen, P.len * un); gl.uniform1f(U.uSoft, P.soft); gl.uniform1f(U.uLag, P.lag);
+    gl.uniform1f(U.uColor, P.color); gl.uniform1f(U.uGlow, P.glow); gl.uniform1f(U.uFog, P.fog / un); gl.uniform1f(U.uGround, gy);
+    gl.uniform1f(U.uReach, P.reach * un); gl.uniform1f(U.uContrast, P.contrast);
+    gl.uniform1f(U.uEdge, P.edge); gl.uniform1f(U.uMosaic, P.mosaic); gl.uniform1f(U.uTile, P.tile); gl.uniform1f(U.uTileFloat, P.tilefloat); gl.uniform1f(U.uTileT, tileT);
+    gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uDrift, P.drift); gl.uniform1f(U.uShimmer, P.shimmer); gl.uniform1f(U.uAsm, asm);
+    gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, P.aperture * un); gl.uniform1f(U.uMaxCoc, h * 0.03);
+    // drawing fewer splats (the density slider, or a partly loaded scene) widens the rest to cover for them
+    gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, P.dens))));
+    gl.uniform1f(U.uPtBase, (scene.ptBase || 0.05 * un) / Math.sqrt(Math.max(0.05, P.dens)));     // fewer dots drawn, each a little wider
+    gl.uniform1f(U.uPt, P.pt); gl.uniform1f(U.uMaxPx, Math.min(sizeRange[1], h * 0.04));
+    gl.uniform1f(U.uRise, P.rise); gl.uniform1f(U.uRiseH, P.riseh); gl.uniform1f(U.uRiseT, riseT); gl.uniform1f(U.uRiseGlow, P.riseglow);
+    gl.uniform2f(U.uWind, Math.cos(windA) * P.wind * un, Math.sin(windA) * P.wind * un);
+    gl.uniform2f(U.uGustDir, Math.cos(windA), Math.sin(windA)); gl.uniform1f(U.uGust, P.gust); gl.uniform1f(U.uGustT, gustT); gl.uniform1f(U.uTileVar, P.tilevar);
+    gl.uniform3fv(U.uPtrD, ray); gl.uniform1f(U.uPtrF, P.ptr * ptr.amt); gl.uniform1f(U.uPtrR, P.ptrr * 0.06);
+    gl.uniform3fv(U.uScanN, scanN); gl.uniform3f(U.uScanO, ctr.x, gy, ctr.z);
+    gl.uniform1f(U.uScan, P.scan); gl.uniform1f(U.uScanPos, scanPos); gl.uniform1f(U.uScanW, P.scanw * un); gl.uniform1f(U.uScanDim, P.scandim);
+    gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
+    gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
+    gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);
+    gl.uniform1f(U.uNetGain, P.netgain); gl.uniform1f(U.uNetPulse, P.netpulse); gl.uniform1f(U.uNetSignal, P.netsignal);
+    };
+    setU(U);
+    if (asPts) { gl.bindVertexArray(pointVao); gl.drawArrays(gl.POINTS, 0, Math.max(1, Math.floor(pts.n * P.dens))); }
+    else { gl.bindVertexArray(splatVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.drawn); }
+    if (net.links && P.netgain > 0.001) {
+      // links add light; in points mode they are hidden by points in front of them, without hiding anything themselves
+      gl.useProgram(linkProg.prog); setU(linkProg.U);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+      gl.uniform1f(linkProg.U.uIsPoint, 0);
+      gl.uniform1f(linkProg.U.uLineW, P.linew * Math.max(1, h / 720));
+      gl.bindVertexArray(net.lineVao); gl.drawArrays(gl.TRIANGLES, 0, net.links * 6);
+      gl.uniform1f(linkProg.U.uIsPoint, 1);
+      gl.bindVertexArray(net.markVao); gl.drawArrays(gl.POINTS, 0, net.marks);
+      gl.depthMask(true); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+    if (nL > 0 && P.haze > 0.001) {
+      gl.useProgram(haloProg.prog);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+      gl.bindVertexArray(postVao);
+      gl.uniformMatrix4fv(haloProg.U.uView, false, V); gl.uniformMatrix4fv(haloProg.U.uProj, false, PR);
+      gl.uniform1f(haloProg.U.uHSize, (0.7 + 0.5 * P.haze) * un);
+      for (let i = 0; i < nL; i++) {
+        gl.uniform3f(haloProg.U.uHPos, lpos[i * 3], lpos[i * 3 + 1], lpos[i * 3 + 2]);
+        // halos keep the light's tint whatever its power, and fade out as a light comes close to the eye
+        const near = Math.max(0, Math.min(1, (Math.hypot(lpos[i * 3] - c.x, lpos[i * 3 + 1] - c.y, lpos[i * 3 + 2] - c.z) - 1.5 * un) / (5 * un)));
+        const hk = 0.45 * P.haze * near / Math.max(P.light, 1e-3);
+        gl.uniform3f(haloProg.U.uHCol, lcol[i * 3] * hk, lcol[i * 3 + 1] * hk, lcol[i * 3 + 2] * hk);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      gl.depthMask(true); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+  }
+
+  // ---------- controls ----------
+  function stat() { if (scene.n) $('stat').textContent = P.mode === 1 ? (Math.floor(pts.n * P.dens) / 1e6).toFixed(2) + 'M points' : (Math.floor(scene.n * P.dens) / 1e6).toFixed(2) + 'M splats'; }
+  function buildUI() {
+    const modeBtns = [...$('modes').children];
+    const showMode = () => modeBtns.forEach(b => { const on = +b.dataset.m === P.mode; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', String(on)); });
+    modeBtns.forEach(b => b.onclick = () => { P.mode = +b.dataset.m; showMode(); stat(); });
+    showMode();
+    for (const key in SCENES) {
+      const b = document.createElement('button');
+      b.textContent = SCENES[key].label; b.dataset.k = key;
+      b.onclick = () => loadSceneKey(key);
+      if (!BUILTIN) b.style.display = 'none';
+      $('scenes').appendChild(b);
+    }
+    showScene = () => [...$('scenes').children].forEach(b => { const on = b.dataset.k === scene.key; b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', String(on)); });
+    $('open').onclick = () => $('file').click();
+    $('file').onchange = () => { loadFile($('file').files[0]); $('file').value = ''; };
+    $('flip').onclick = () => { flipScene(); stat(); };
+    $('asm').onclick = () => { asm = 0; if (P.mode !== 1) modeBtns[0].click(); };
+    addEventListener('dragover', e => { e.preventDefault(); if (!loading) say('Drop a .ply or .spz to load it'); });
+    addEventListener('dragleave', e => { if (!e.relatedTarget && !loading) say(''); });
+    addEventListener('drop', e => { e.preventDefault(); say(''); loadFile(e.dataTransfer && e.dataTransfer.files[0]); });
+    PALS.forEach((p, i) => {
+      const b = document.createElement('button');
+      b.title = p.name; b.setAttribute('aria-label', p.name + ' palette');
+      b.style.background = 'linear-gradient(90deg,' + p.c.map(c => `rgb(${c.map(v => Math.round(v * 255)).join(',')})`).join(',') + ')';
+      b.className = i === P.pal ? 'on' : '';
+      b.onclick = () => { P.pal = i; [...$('pals').children].forEach((x, j) => x.className = j === i ? 'on' : ''); };
+      $('pals').appendChild(b);
+    });
+    for (const [key, label, min, max, step] of SLIDERS) {
+      if (label === undefined) { const hd = document.createElement('div'); hd.className = 'grp'; hd.textContent = key; $('rows').appendChild(hd); continue; }
+      const row = document.createElement('div'); row.className = 'row';
+      const fmt = v => step < 0.01 ? (+v).toFixed(3) : step < 1 ? (+v).toFixed(2) : v;
+      row.innerHTML = `<label for="s-${key}">${label}</label><input id="s-${key}" type="range" min="${min}" max="${max}" step="${step}" value="${P[key]}"><output>${fmt(P[key])}</output>`;
+      const inp = row.querySelector('input'), out = row.querySelector('output');
+      inp.oninput = () => { P[key] = +inp.value; out.textContent = fmt(inp.value); stat(); if (key === 'nodes' || key === 'partners' || key === 'nreach') buildNetwork(); };
+      $('rows').appendChild(row);
+    }
+    $('tog').onclick = () => {
+      const off = $('panel').classList.toggle('off');
+      $('tog').setAttribute('aria-expanded', String(!off));
+    };
+    // Drag looks around. Press and hold still for a moment and you start travelling the way you are looking;
+    // keep holding and drag to steer. Two fingers held (or the right button, or Shift) travels backward.
+    // Letting go coasts to a stop. Pinch and scroll still nudge you along the same line.
+    const pts = new Map(); let lastTap = 0, pinch = 0, holdTimer = 0, moved = 0, pinched = 0, back = false;
+    const arm = () => {
+      clearTimeout(holdTimer); user.drive = 0; moved = 0; pinched = 0;
+      holdTimer = setTimeout(() => { if (pts.size && moved < 10 && pinched < 14) { user.drive = pts.size >= 2 || back ? -1 : 1; user.held = 0; } }, 280);
+    };
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      const now = performance.now();
+      if (pts.size === 1) { if (now - lastTap < 300) resetView(); lastTap = now; }
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+      back = e.button === 2 || e.shiftKey;
+      arm();
+    });
+    canvas.addEventListener('pointermove', e => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (pts.size === 1) {
+        user.yaw -= dx * 0.004;
+        user.pitch = Math.max(-1.2, Math.min(1.2, user.pitch + dy * 0.004));
+      }
+      p.x = e.clientX; p.y = e.clientY;
+      if (pts.size === 2 && !user.drive) {
+        const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+        pinched += Math.abs(d - pinch); travel((d - pinch) * 0.02 * scene.unit); pinch = d;
+      }
+    });
+    // pointer force follows the mouse while it hovers, or a finger while it's down
+    const aim = e => {
+      const r = canvas.getBoundingClientRect();
+      ptr.tx = (e.clientX - r.left) / r.width * 2 - 1; ptr.ty = 1 - (e.clientY - r.top) / r.height * 2;
+      if (!ptr.on) { ptr.x = ptr.tx; ptr.y = ptr.ty; }
+      ptr.on = true;
+    };
+    canvas.addEventListener('pointermove', aim);
+    canvas.addEventListener('pointerdown', aim);
+    canvas.addEventListener('pointerleave', () => { ptr.on = false; });
+    const end = e => { pts.delete(e.pointerId); clearTimeout(holdTimer); user.drive = 0; if (pts.size) arm(); if (e.pointerType !== 'mouse') ptr.on = false; };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('wheel', e => { e.preventDefault(); travel(-e.deltaY * 0.004 * scene.unit); }, {passive: false});
+    // keyboard: W / S or the up and down arrows travel, A / D or left and right turn
+    const keys = new Set();
+    addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return; const k = e.key.toLowerCase(); if (['w', 's', 'a', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); } });
+    addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+    addEventListener('blur', () => keys.clear());
+    window.__keys = keys;
+  }
+
+  async function fetchScene(file, label) {
+    const res = await fetch(file);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = +res.headers.get('content-length') || 0;
+    if (!res.body || !total) return res.arrayBuffer();
+    const out = new Uint8Array(total), reader = res.body.getReader(); let got = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      if (got + value.length > total) return (await fetch(file)).arrayBuffer();
+      out.set(value, got); got += value.length;
+      $('stat').textContent = 'loading scene' + label + '… ' + Math.round(got / total * 100) + '%';
+    }
+    return out.buffer;
+  }
+
+  // scene files may be gzipped to fit more splats in one file
+  async function unpack(buf) {
+    const b = new Uint8Array(buf, 0, 2);
+    if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
+    if (typeof DecompressionStream === 'undefined') throw new Error("This browser can't unpack the scene.");
+    return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  let showScene = () => {};
+  function loadSceneKey(key) {
+    if (loading || !SCENES[key]) return;
+    loading = true; window.__ready = false;
+    $('stat').textContent = 'loading scene…';
+    try { localStorage.setItem('tide.scene', key); } catch (e) {}
+    // phones and tablets take the first file only: half the splats, drawn slightly larger, to stay within memory
+    const all = SCENES[key].files, files = coarse && !window.__allFiles ? all.slice(0, 1) : all;
+    (async () => {
+      const bufs = [];
+      for (let i = 0; i < files.length; i++) bufs.push(await unpack(await fetchScene(files[i], files.length > 1 ? ' ' + (i + 1) + '/' + files.length : '')));
+      loadBuiltin(bufs, key, all.length); say('');
+    })()
+      .catch(e => { console.error(e); say("The scene didn't load."); setTimeout(() => say(''), 6000); })
+      .finally(() => { loading = false; showScene(); stat(); window.__ready = true; });
+  }
+  function start(saved) {
+    if (saved) for (const k in P) if (typeof saved[k] === 'number') P[k] = saved[k];
+    P.pal = Math.max(0, Math.min(PALS.length - 1, P.pal | 0)); P.mode = P.mode === 0 ? 0 : 1;
+    buildUI();
+    window.claude?.hot?.snapshot?.(() => P);
+    window.__frame = (p, c, t) => { t = t || {}; phase = p; override = c || null; asm = t.asm === undefined ? 1 : t.asm; clock = t.clock || 0; riseT = t.rise || 0; tileT = t.tile || 0; gustT = t.gust || 0; scanT = t.scan || 0; lightT = t.light || 0; if (t.ptr) Object.assign(ptr, t.ptr); if (t.glide !== undefined) glideT = t.glide; render(true, 1 / 60); };
+    window.__ready = false; window.__pose = pose; window.__user = user;
+    let first = 'jungle';
+    try { const k = localStorage.getItem('tide.scene'); if (SCENES[k]) first = k; } catch (e) {}
+    if (BUILTIN) loadSceneKey(window.__scene || first);
+    else { $('stat').textContent = 'no scene loaded'; say('Open a .ply or .spz file to begin.'); window.__ready = true; }
+    if (window.__noLoop) return;
+    let last = performance.now();
+    const tick = now => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      glideT += dt * P.glide; phase += dt * P.speed; clock += dt; riseT += dt * P.risesp; tileT += dt * P.tilesp; gustT += dt * P.gustsp; scanT += dt * P.scansp; lightT += dt * P.lightsp; asm = Math.min(1, asm + dt / 3.5);
+      // travel: speed builds the longer you hold, and coasts down when you let go
+      const keys = window.__keys || new Set(), kf = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+      const drive = user.drive || kf;
+      user.held = drive ? user.held + dt : 0;
+      const want = drive * scene.unit * (2.2 + 4.5 * Math.min(1, user.held / 3));
+      user.vel += (want - user.vel) * Math.min(1, dt * (drive ? 2.2 : 1.6));
+      if (Math.abs(user.vel) > 1e-4 * scene.unit) travel(user.vel * dt);
+      user.yaw += ((keys.has('a') || keys.has('arrowleft') ? 1 : 0) - (keys.has('d') || keys.has('arrowright') ? 1 : 0)) * dt * 0.9;
+      const ease = Math.min(1, dt * 10);
+      ptr.x += (ptr.tx - ptr.x) * ease; ptr.y += (ptr.ty - ptr.y) * ease;
+      ptr.amt += ((ptr.on ? 1 : 0) - ptr.amt) * Math.min(1, dt * (ptr.on ? 8 : 2.5));      // lets go slowly, so points spring back
+      render(false, dt);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,23 @@
 [
   {
+    "slug": "splat-tide",
+    "title": "Splat Tide",
+    "date": "2026-12-23",
+    "tags": [
+      "splats",
+      "3d",
+      "points"
+    ],
+    "description": "A jungle path made of millions of points, walked in a loop: waves of colour roll through it, wind lifts it, tiles come loose, lights wander, and the whole place dissolves at the edges of your view. Open your own splat or point cloud too.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-23",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "light-leaks",
     "title": "Light Leaks",
     "date": "2026-12-19",
