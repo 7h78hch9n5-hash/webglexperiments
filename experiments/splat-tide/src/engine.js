@@ -1602,7 +1602,7 @@ void main(){
       // splats blend back to front: re-sort when the view has turned or moved enough, or the count changed. Of an endless scene only the two nearest copies
       // in view are drawn: each is the whole scene to sort
       const lp = copies.length > 1 ? loopOf(scene, P) : null, flat = Math.hypot(f[0], f[2]) || 1, spots = q => [0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1].map(t => { const p = lp.place((q.k + t) * lp.len), x = p[0] - c.x, z = p[1] - c.z, d = Math.hypot(x, z); return {d, on: d < 12 * un || x * f[0] + z * f[2] > 0.3 * d * flat}; });
-      const need = !lp ? copies : [copies[0], ...copies.slice(1).map(q => ({q, s: spots(q)})).filter(e => e.s.some(p => p.on)).map(e => ({q: e.q, d: Math.min(...e.s.map(p => p.d))})).sort((a, b) => a.d - b.d).slice(0, 2).reverse().map(e => e.q)];
+      const need = !lp ? copies : [copies[0], ...copies.slice(1).map(q => ({q, s: spots(q)})).filter(e => e.s.some(p => p.on)).map(e => ({q: e.q, d: Math.min(...e.s.map(p => p.d))})).sort((a, b) => a.d - b.d).slice(0, scene.store.copies || 2).reverse().map(e => e.q)];
       const s = lastSort, key = need.map(q => q.part ? q.part + q.k : '').join(), dirs = need.map(q => [f[0] * q.m.c + f[2] * q.m.s, f[1], -f[0] * q.m.s + f[2] * q.m.c]);
       const stale = !s || s.count !== count || s.key !== key || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
         Math.hypot(s.e[0] - c.x, s.e[1] - c.y, s.e[2] - c.z) > 0.15 * scene.unit;

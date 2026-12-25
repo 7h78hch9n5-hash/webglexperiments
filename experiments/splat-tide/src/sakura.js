@@ -10,7 +10,7 @@
     const {sin, cos, sqrt, abs, min, max, floor, round, hypot, PI, exp} = Math, TAU = 2 * PI;
     const LEN = 56, DROP = 7.2, SLOPE = DROP / LEN, HW = 2.4, LOTS = 6, LOT = LEN / LOTS;           // one repeat, how far it falls, half the road's width, the plots along it
     const VOX = 0.1, NX = 400, NY = 232, NZ = 560, X0 = -20, Y0 = -8.8, DY = 72;                     // the grid the light travels through; one repeat is a whole number of cells
-    const LEAF = 0.27;                                                                              // how much light a cell of blossom stops
+    const LEAF = 0.22;                                                                              // how much light a cell of blossom stops
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, step = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const dice = s => () => { s |= 0; s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     let rnd = dice(20260404);
@@ -18,7 +18,7 @@
     const road = z => SLOPE * z;
 
     // ---------------------------------------------------------------- the sky: a low sun ahead, a little to the right; cream near it, rose and lilac round it
-    const SUN = unit([0.24, 0.185, -0.95]), SUNLIGHT = [2.5, 1.5, 0.86];
+    const SUN = unit([0.24, 0.185, -0.95]), SUNLIGHT = [2.2, 1.36, 0.8];
     function sky(x, y, z) {
       const up = max(0, y), near = max(0, x * SUN[0] + y * SUN[1] + z * SUN[2]), low = exp(-up * 3.4), side = 0.5 + 0.5 * near ** 3, w = near ** 7, h = near ** 90;
       return [mix(0.60, 0.98, low * side) + 0.36 * w + 0.5 * h, mix(0.585, 0.755, low * side) + 0.25 * w + 0.42 * h, mix(0.74, 0.735, low) + 0.06 * w + 0.3 * h];
@@ -34,7 +34,7 @@
       const hash = (a, b, c = 0) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1274126177) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 
       // the splats: place, direction, colour, what it shines, size, kind (1 road, 2 light passes, 4 round, 8 far off, 16 blossom or leaf, 32 a petal in the air)
-      let cap = 1 << 20, n = 0, P = new Float32Array(cap * 3), N = new Int8Array(cap * 3), A = new Uint8Array(cap * 3), S = new Float32Array(cap), K = new Uint8Array(cap), shine = [], shines = [], lamps = [];
+      let cap = 1 << 20, n = 0, P = new Float32Array(cap * 3), N = new Int8Array(cap * 3), A = new Uint8Array(cap * 3), S = new Float32Array(cap), K = new Uint8Array(cap), shine = [], shines = [], lamps = [], solid = [];
       const grow = () => { cap *= 2; const g = a => { const b = new a.constructor(a.length * 2); b.set(a); return b; }; P = g(P); N = g(N); A = g(A); S = g(S); K = g(K); };
       const m = {x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, er: 0, eg: 0, eb: 0, d: 0};                                             // what a material reads and answers
       const one1 = (x, y, z, nx, ny, nz, s, k) => {
@@ -192,7 +192,7 @@
         for (const [a, h, w, hh, what] of holes) {
           if (what === 'win') { pane(F, a, h, 0, w, hh, rnd() < 0.68, 0.024); continue; }
           front(F, a, h, -0.1, w, hh, 0.022, (x, y) => { const left = x < w / 2, u = left ? x : x - w / 2, e = w / 2; if (u < 0.05 || u > e - 0.05 || y < 0.05 || y > hh - 0.05) { paint(0.09, 0.05, 0.032); return; } if (left) { boards([0.3, 0.15, 0.075])(x, y); return; } if (abs(u - e / 2) < 0.012 || (y / 0.26 % 1) < 0.045) return paint(0.09, 0.05, 0.032); paint(0.3, 0.3, 0.3); light(SOFT, 0.95); });
-          lamps.push({p: F.at(a + w * 0.75, 1.3, 0.12), n: F.n, c: SOFT.map(v => v * 0.74), far: 6}); box(F, a - 0.15, 0, 0, w + 0.3, 0.14, 0.55, 0.03, blocks([0.3, 0.29, 0.28])); box(F, a - 0.3, 2.42, 0, w + 0.6, 0.05, 0.75, 0.03, timber, 'k');
+          lamps.push({p: F.at(a + w * 0.75, 1.3, 0.12), n: F.n, c: SOFT.map(v => v * 0.64), far: 6}); box(F, a - 0.15, 0, 0, w + 0.3, 0.14, 0.55, 0.03, blocks([0.3, 0.29, 0.28])); box(F, a - 0.3, 2.42, 0, w + 0.6, 0.05, 0.75, 0.03, timber, 'k');
         }
         // the sides, seen as you walk: the one that looks uphill is made more finely
         const up = s > 0 ? frame(x + W, T, z0, -1, 0) : frame(x, T, z0, -1, 0), down = s > 0 ? frame(x, T, z0 - D, 1, 0) : frame(x - W, T, z0 - D, 1, 0), pitch = 0.46, rise = (W / 2) * pitch;
@@ -238,7 +238,7 @@
         const x0 = abs(X) + thick, wide = 19.6 - x0; flat(s > 0 ? [19.6, T, z0] : [-x0, T, z0], [-1, 0, 0], [0, 0, -1], wide, LOT, 0.062, () => { const g = rough(m.x, 1, m.z, 1.4), p = noise(m.x * 25, 2, m.z * 25); paint(0.075, 0.085, 0.035); toward(0.14, 0.1, 0.07, step(0.4, 0.6, g)); shade(0.6 + 0.8 * p); if (noise(m.x * 0.7, 3, m.z * 0.7) + 0.5 * rnd() > 0.78) petalColour(rnd() * 0.5); });
         flat(s > 0 ? [19.6, foot - 0.4, z1] : [-x0, foot - 0.4, z1], [-1, 0, 0], UP, wide, T - foot + 0.4, 0.075, WALLS[2]);
         const D = some(5.5, 6.3), W = some(5.8, 7), back = some(1.5, 2.3), floors = i % 3 === 1 && s < 0 || i === 4 && s > 0 ? 1 : 2, h0 = z0 - LOT + D + 0.75;
-        house(s, h0, T, k, D, W, back, floors); spots.push({s, z0, T, i, k, x: abs(X), W, back});
+        house(s, h0, T, k, D, W, back, floors); solid.push([s, z0, z1, 2.9, top + (capped ? 0.9 : 0)], [s, h0, h0 - D, HW + 0.85 + back, T + 2.7 * floors + 0.8]); spots.push({s, z0, T, i, k, x: abs(X), W, back});
         for (let j = 0; j < 5; j++) bush([s * some(3.7, 4.2), T - 0.05, z0 - some(0.5, LOT - 0.5)], some(0.25, 0.5), 260, one(hedge));
         for (let j = 0; j < 20; j++) { const z = z0 - rnd() * LOT; tuft([s * (HW + 0.47 - some(0.0, 0.07)), road(z) + 0.1, z], some(0.1, 0.26), one([[0.13, 0.17, 0.05], [0.09, 0.13, 0.04], [0.2, 0.18, 0.07]])); }
       }
@@ -269,21 +269,22 @@
       // ---------------------------------------------------------------- far off: the evening sky, and the town in the haze below it
       const near = n, far = (dir, r, s, c) => { if (n === cap) grow(); const i = n * 3; for (let k = 0; k < 3; k++) { P[i + k] = dir[k] * r + (k === 1 ? 1.6 : 0); N[i + k] = -dir[k] * 127; A[i + k] = 255 * sqrt(clamp(c[k] / 1.6, 0, 1)); } S[n] = s; K[n] = 8; n++; };
       for (let i = 0, k = 60000; i < k; i++) {
-        const y = 1 - 1.5 * (i + 0.5) / k, q = sqrt(max(0, 1 - y * y)), w = i * 2.39996, d = [cos(w) * q, y, sin(w) * q], c = sky(...d).map(v => v * 0.74), e = max(y, 0.03), u = d[0] / (e + 0.22), v = d[2] / (e + 0.22);
+        const y = 1 - 1.5 * (i + 0.5) / k, q = sqrt(max(0, 1 - y * y)), w = i * 2.39996, d = [cos(w) * q, y, sin(w) * q], c = sky(...d).map(v => v * 0.64), e = max(y, 0.03), u = d[0] / (e + 0.22), v = d[2] / (e + 0.22);
         const f = rough(u * 0.9 + 5, 2, v * 0.55 + 5, 1.5) * 0.75 + 0.25 * rough(u, 9, v * 0.6, 5), t = step(0.44, 0.66, f) * step(-0.02, 0.1, y), near = max(0, d[0] * SUN[0] + d[1] * SUN[1] + d[2] * SUN[2]);
-        const lit = [0.86 + 0.3 * near ** 6, 0.68 + 0.2 * near ** 6, 0.66 + 0.04 * near ** 6], shadow = [0.44, 0.39, 0.5], edge = step(0.5, 0.75, f); for (let j = 0; j < 3; j++) c[j] = mix(c[j], mix(lit[j], shadow[j], edge * 0.55), 0.62 * t);
+        const blue = step(0.04, 0.5, y); for (let j = 0; j < 3; j++) c[j] = mix(c[j], [0.3, 0.33, 0.47][j], 0.75 * blue * (1 - near ** 4));
+        const lit = [0.75 + 0.3 * near ** 6, 0.6 + 0.18 * near ** 6, 0.58 + 0.04 * near ** 6], shadow = [0.39, 0.345, 0.44], edge = step(0.5, 0.75, f); for (let j = 0; j < 3; j++) c[j] = mix(c[j], mix(lit[j], shadow[j], edge * 0.55), 0.62 * t);
         far(d, 900, 10.5, c);
       }
       // hills of blossom and roofs, one behind another, each paler; nearest and lowest last
             for (const [r, base, hh, pale1, spread, grain] of [[880, 0.012, 0.05, 0.86, 2.2, 2.6], [820, -0.02, 0.05, 0.74, 3.6, 2.2], [760, -0.06, 0.045, 0.6, 5.5, 2], [700, -0.12, 0.05, 0.5, 8, 1.9], [640, -0.2, 0.07, 0.42, 12, 1.9]]) {
         const many = 24000; for (let i = 0; i < many; i++) {
-          const w = rnd() * TAU, x = cos(w), z = sin(w), top = base + hh * (rough(x * spread + r, 1, z * spread, 1) * 1.6 - 0.6) + 0.012 * noise(w * spread * 9, r, 3), y = top - rnd() ** 1.4 * (r < 650 ? 0.42 : 0.12), t = noise(x * spread * 6, y * 70, z * spread * 6), haze = sky(x, 0.01, z).map(v => v * 0.74), d = unit([x, y, z]); let c;
+          const w = rnd() * TAU, x = cos(w), z = sin(w), top = base + hh * (rough(x * spread + r, 1, z * spread, 1) * 1.6 - 0.6) + 0.012 * noise(w * spread * 9, r, 3), y = top - rnd() ** 1.4 * (r < 650 ? 0.42 : 0.12), t = noise(x * spread * 6, y * 70, z * spread * 6), haze = sky(x, 0.01, z).map(v => v * 0.64), d = unit([x, y, z]); let c;
           if (t > 0.42) { const p = 0.4 + 0.5 * rnd(); c = [0.78 * mix(1, 0.92, p), 0.68 * mix(0.95, 0.6, p), 0.74 * mix(0.95, 0.72, p)]; } else c = t > 0.24 ? [0.3, 0.27, 0.33] : [0.27, 0.27, 0.2];
           far(d, r, grain, c.map((v, j) => mix(v, haze[j], pale1)));
         }
       }
-      for (let b = 0; b < 46; b++) { const w = -PI / 2 + some(-1.25, 1.25), tall = some(0.012, 0.062) * (rnd() < 0.2 ? 1.6 : 1), ww = some(0.008, 0.022), haze = sky(cos(w), 0.02, sin(w)).map(v => v * 0.74), sh = some(0.72, 0.84); for (let i = 0; i < 260; i++) { const a = w + (rnd() - 0.5) * ww, y = -0.03 + rnd() * (tall + 0.03), lit = rnd() < 0.04 && y < tall * 0.9; far(unit([cos(a), y, sin(a)]), 860, 1.6, lit ? [1.25, 0.95, 0.65] : haze.map((v, j) => mix([0.42, 0.38, 0.47][j], v, sh))); } }
-      return {n, near, P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines), lamps};
+      for (let b = 0; b < 46; b++) { const w = -PI / 2 + some(-1.25, 1.25), tall = some(0.012, 0.062) * (rnd() < 0.2 ? 1.6 : 1), ww = some(0.008, 0.022), haze = sky(cos(w), 0.02, sin(w)).map(v => v * 0.64), sh = some(0.72, 0.84); for (let i = 0; i < 260; i++) { const a = w + (rnd() - 0.5) * ww, y = -0.03 + rnd() * (tall + 0.03), lit = rnd() < 0.04 && y < tall * 0.9; far(unit([cos(a), y, sin(a)]), 860, 1.6, lit ? [1.25, 0.95, 0.65] : haze.map((v, j) => mix([0.42, 0.38, 0.47][j], v, sh))); } }
+      return {n, near, P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines), lamps, solid};
     }
 
     // ---------------------------------------------------------------- the light
@@ -370,17 +371,17 @@
       for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) for (let e = 0; e < each; e++) spots.push(AIR.x + (i + rnd()) * AIR.sx, AIR.y + (j + rnd()) * AIR.sy, AIR.z + (k + rnd()) * AIR.sz, 0, 0, 0, 0, 0, 0);
       return {spots: Float32Array.from(spots), each};
     }
-    function airOf({each}, D) {
+    function airOf({each}, D, solid) {      // solid: walls and houses [side, from z, to z, from x on, up to y]: a line of sight that comes there ends
       const {nx, ny, nz} = AIR, a = new Float32Array(nx * ny * nz * 4), SHADE = [0.77, 0.69, 0.75], LIT = [1, 0.87, 0.8];
-      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = x + nx * (y + ny * z), X = AIR.x + (x + 0.5) * AIR.sx, Y = AIR.y + (y + 0.5) * AIR.sy, Z = AIR.z + (z + 0.5) * AIR.sz, up = Y - road(Z) - (abs(X) > 3.2 ? 1 : 0); const v = [0, 0, 0, 0]; for (let e = 0; e < each; e++) for (let c = 0; c < 4; c++) v[c] += D[(i * each + e) * 4 + c] / each;
-        for (let c = 0; c < 3; c++) a[i * 4 + c] = min(1.1, mix(SHADE[c], LIT[c], v[0]) + v[c + 1] * 0.4); a[i * 4 + 3] = up < -0.3 ? 0 : 0.6 + 0.8 * exp(-max(0, up) / 1.6); }
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = x + nx * (y + ny * z), X = AIR.x + (x + 0.5) * AIR.sx, Y = AIR.y + (y + 0.5) * AIR.sy, Z = AIR.z + (z + 0.5) * AIR.sz, up = Y - road(Z) - (abs(X) > 3.2 ? 1 : 0), shut = [-LEN, 0, LEN].some(d => solid.some(q => X * q[0] > q[3] && Z + d <= q[1] && Z + d > q[2] && Y + d / LEN * DROP < q[4])); const v = [0, 0, 0, 0]; for (let e = 0; e < each; e++) for (let c = 0; c < 4; c++) v[c] += D[(i * each + e) * 4 + c] / each;
+        for (let c = 0; c < 3; c++) a[i * 4 + c] = min(1.1, mix(SHADE[c], LIT[c], v[0]) + v[c + 1] * 0.4); a[i * 4 + 3] = up < -0.3 || shut ? 0 : 0.6 + 0.8 * exp(-max(0, up) / 1.6); }
       return {...AIR, data: a, along: [0, -DROP, -LEN], reach: 80, day: true};
     }
     // the finished splats, as SplatTide.makeStore lays them out: their light is read between the patches, so no edges of those show
     function finish(B, G, D, E, TW) {
       const {n, near, P, N, A, S, K, shine, shines} = B, {of} = G, {cellAt} = rays(G), h = Math.ceil(n / TW), t0 = new Float32Array(TW * h * 4), t1 = new Uint8Array(TW * h * 4), t2 = new Uint8Array(TW * h * 4), ground = new Uint8Array(n), loose = new Uint8Array(n), at = new Int32Array(n).fill(-1);
       for (let j = 0; j < shine.length; j++) at[shine[j]] = j;
-      const EXPO = 1.35, film = v => { v = max(0, v) * EXPO; return clamp(v * (2.2 * v + 0.12) / (v * (2.1 * v + 0.62) + 0.17), 0, 1); }, code = v => clamp(round((Math.log(max(v, 1e-5)) + 10) * 16), 0, 255);
+      const EXPO = 1.65, film = v => { v = max(0, v) * EXPO; return clamp(v * (2.2 * v + 0.12) / (v * (2.1 * v + 0.62) + 0.17), 0, 1); }, code = v => clamp(round((Math.log(max(v, 1e-5)) + 10) * 16), 0, 255);
       const to = new Uint32Array(n); for (let i = 0; i < n; i++) to[i] = i; const r = dice(3); for (let i = n - 1; i > 0; i--) { const j = floor(r() * (i + 1)), v = to[i]; to[i] = to[j]; to[j] = v; }
       const l4 = [0, 0, 0, 0], l3 = [0, 0, 0];
       for (let i = 0; i < n; i++) {
@@ -420,7 +421,7 @@
       if (m.do === 'direct') { const o = T.direct(G, m.lo, m.hi, m.looks); back(o, [o.buffer]); }
       if (m.do === 'spots') { A = m.A || T.airSpots(m.each); back(A); }
       if (m.do === 'air') { const o = T.direct(G, m.lo, m.hi, m.looks, A.spots); back(o, [o.buffer]); }
-      if (m.do === 'haze') { const o = T.airOf(A, m.L); back(o, [o.data.buffer]); }
+      if (m.do === 'haze') { const o = T.airOf(A, m.L, B.solid); back(o, [o.data.buffer]); }
       if (m.do === 'light') { if (m.D) D = m.D; E = m.E; back(); }
       if (m.do === 'gather') { const o = T.gather(G, D, E, m.lo, m.hi, m.looks); back(o, [o.buffer]); }
       if (m.do === 'finish') { const s = T.finish(B, G, T.smooth(G, D, 4, 1), T.smooth(G, m.E, 3, 2), m.TW); back(s, [s.t0.buffer, s.t1.buffer, s.t2.buffer, s.floor.buffer, s.loose.buffer]); }
@@ -439,7 +440,7 @@
       const E1 = await share({do: 'gather', looks: small ? 14 : 24}, 3, 0.25, 0.48); await all({do: 'light', E: E1}); const E = await share({do: 'gather', looks: small ? 24 : 44}, 3, 0.48, 0.84);
       const A = await ask(0, {do: 'spots', each: small ? 1 : 2}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const inAir = await share({do: 'air', looks: 3}, 4, 0.84, 0.92, A.spots.length / 9), air = await ask(0, {do: 'haze', L: inAir});
       progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', E, TW: SplatTide.makeStore(1).t0.length / 4}), LEN = 56, DROP = 7.2, z0 = -1.2, path = []; for (let z = 0; z >= -LEN; z -= 0.5) path.push([0, z]);
-      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
+      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, copies: small ? 2 : 3, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeSakura, sakuraWorker});

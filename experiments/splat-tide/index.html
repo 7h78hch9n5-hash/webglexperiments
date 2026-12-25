@@ -153,7 +153,7 @@ const begin = () => { if (!began) { began = true; pick(); } };
 const asked = (/[?&]scene=(\w+)/.exec(location.search) || [])[1];
 if (began && MADE[asked]) {
   let fresh = true; const key = 'splat-tide-' + asked; try { fresh = localStorage.getItem(key) !== MADE[asked].no; localStorage.setItem(key, MADE[asked].no); } catch (e) {}
-  if (V.source !== asked || fresh) { began = false; panel.applyPreset(MADE[asked].look); panel.set('source', asked); sourceWas = asked; began = true; }
+  if (V.source !== asked || fresh) { began = false; panel.applyPreset(MADE[asked].look); if (coarse) panel.set('mode', 'points'); panel.set('source', asked); sourceWas = asked; began = true; }
 }
 if (gl && began) pick();
 // where the camera has got to, and the clocks: carried into takes and videos, so that they start with the picture you had
