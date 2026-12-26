@@ -140,7 +140,9 @@
       const bx = gx, bz = gz; gx += -rx; gz += -rz;
       let l = 1 / hypot(gx, 1, gz); const nx = gx * l, ny = l, nz = gz * l; l = 1 / hypot(bx, 1, bz); const mx = bx * l, my = l, mz = bz * l;
       const s = sunAt(x, h + 0.02 + 0.02 * min(d, 1), z) * max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), A = around(x, z), grain = 1 + (rnd() - 0.5) * (cell < 0.2 ? 0.16 : 0.05), tone = grain * shade * (0.93 + 0.14 * noise(x, z, 40)), warm = 0.94 + 0.12 * noise(x + 50, z, 12);
-      const c = [0, 1, 2].map(i => SAND[i] * tone * (i === 2 ? 1 / warm : i === 0 ? 1 : 0.5 + 0.5 / warm) * (SUNNY[i] * s + max(0.12 * A[i], A[i] * ny + A[i + 3] * nx + A[i + 6] * nz)));
+      // in the shade the ripples still show: their sides turned to the bright sky are lighter, the others darker
+      const dim = clamp(1 + 1.5 * ((nx - mx) * SUN[0] + (nz - mz) * SUN[2]), 0.6, 1.5);
+      const c = [0, 1, 2].map(i => SAND[i] * tone * (i === 2 ? 1 / warm : i === 0 ? 1 : 0.5 + 0.5 / warm) * (SUNNY[i] * s + max(0.12 * A[i], A[i] * ny + A[i + 3] * nx + A[i + 6] * nz) * dim));
       // it lies along the edge near one, else along the ripples; never so wide that it would stick out over the edge
       const k = d < 6 * cell || hug ? 1 : 0; let tx = 0, ty = 0, tz = 1, ang = 1; if (k && !edgeSmall) { const C = crests[x - line(crests[cr - 1], z) < line(crests[cr], z) - x ? cr - 1 : cr], q = line(C, z); tx = line(C, z - 0.3) - q; ty = read(C.top, z - 0.3) - read(C.top, z); tz = -0.3; ang = 0.3 / hypot(tx, tz); }
       const w = under ? min(0.7 * cell, 0.38 * d * ang) : hug ? 0.5 * cell : min(0.62 * cell, max(0.5 * d * ang, 0.1 * cell)), a = under ? min(0.7 * cell, 2 * d) : hug ? hug : k ? edgeSmall ? min(0.8 * cell, 1.6 * w) : 0.8 * cell : 0.95 * cell;
