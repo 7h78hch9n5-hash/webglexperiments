@@ -14,7 +14,7 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0'};
+  const PTS = {mode: 'points'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
 
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
@@ -169,16 +169,28 @@
           K('fov', 'Field of view', 20, 110, 1, 58, deg),
           K('breath', 'Breathing', 0, 3, .05, 1, off(x2), 'The view drifts slowly in and out.'), K('bend', 'Bulge', 0, 1, .01, .3, off(pct), 'The middle of the picture bulges toward you.')]},
         {name: 'Splitter lens', open: true, rows: [
-          K('prism', 'Splitter', 0, 1, .01, 0, off(pct), 'A cut glass filter held in front of the lens: a second, softer picture lies over the first, shifted aside, with colours at its edges.'),
+          K('prism', 'Splitter', 0, 1, .01, 0, off(pct), 'A cut glass filter held in front of the lens. Choose the glass below.'),
+          {k: 'prismkind', type: 'chips', label: 'Glass', options: [['double', 'Double'], ['zoom', 'Zoom'], ['line', 'Streaks'], ['again', 'Repeats'], ['facets', 'Cut glass'], ['swirl', 'Swirl'], ['ring', 'Soft rainbow'], ['bubble', 'Bubble']], value: 'double', tip: 'Double: a second, softer picture over the first. The others keep the middle clear. Zoom: the edges are pulled out of the middle. Streaks: light drawn out along a line. Repeats: the picture again and again beside itself. Cut glass: hard-edged pieces, each showing a part further in. Swirl: the edges turn round the middle. Soft rainbow: lights open into discs of split colour. Bubble: everything bows round the middle and crowds together at the rim.', when: {prism: '>0'}},
+          K('prismbend', 'Bend', 0, 3, .01, 1, pct, 'How far the glass shifts what you see. 100% is how this glass is meant to look.', {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'ring', 'bubble']}),
+          K('prismswirl', 'Turns by', -360, 360, 1, 130, deg, 'How far the edges are wound round the middle.', {prism: '>0', prismkind: 'swirl'}),
+          K('prismblur', 'Smear', 0, 3, .01, 1, off(pct), 'How long the light is drawn out.', {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'bubble']}),
+          K('prismfocus', 'Out of focus', 0, 4, .01, 1, off(pct), 'How soft everything outside the clear middle gets. Lights open into discs.', {prism: '>0', prismkind: ['zoom', 'line', 'again', 'swirl', 'ring', 'bubble']}),
+          K('prismrib', 'Uneven glass', 0, 1, .01, .5, off(pct), 'Real glass is never even: some lines are drawn out further than others, which leaves fine hairs in the streaks.', {prism: '>0', prismkind: ['zoom', 'line', 'again', 'swirl', 'ring', 'bubble']}),
+          K('prismclear', 'Clear middle', 0, 1, .01, .3, off(pct), 'How much of the middle the glass leaves alone.', GLASS),
+          K('prismedge', 'Edge of the middle', 0, 4, .01, 1, pct, 'From a hard line to a slow change.', GLASS),
+          seg('prismshape', 'Shape of the middle', [['own', 'Its own'], ['round', 'Round'], ['square', 'Box'], ['along', 'Strip'], ['across', 'Across']], 'own', 'Its own: what suits the glass. Strip: a clear strip along the direction. Across: a clear strip the other way.', {prism: '>0', prismkind: ['zoom', 'line', 'again', 'swirl', 'ring', 'bubble']}),
+          {...K('prismn2', 'Sides', 3, 12, 1, 4, num, 'How many sides the clear middle has, with a facet on each.', {prism: '>0', prismkind: 'facets'}), lfo: false},
+          {...K('prismrep', 'Repeats', 1, 6, 1, 1, num, 'How many lie to each side.', {prism: '>0', prismkind: 'again'}), lfo: false},
           K('prismn', 'Copies', 1, 6, 1, 1, num, 'One double, or several set round the picture, as with a faceted filter.', PRI),
           K('prismoff', 'Apart', 0, .6, .005, .12, pct, 'How far the double is shifted, as a share of the picture\'s height.', PRI),
-          K('prismdir', 'Direction', 0, 360, 1, 20, deg, 'Which way it is shifted. 0°: to the right, 90°: up.', PRI),
+          K('prismdir', 'Direction', 0, 360, 1, 20, deg, '0°: to the right, 90°: up.', {prism: '>0', prismkind: ['double', 'line', 'again', 'facets', 'ring']}),
           K('prismsoft', 'Softness', 0, 80, 1, 6, v => v ? num(v) + ' px' : 'off', 'How soft the double is. The first picture stays sharp.', PRI),
-          K('prismfringe', 'Colour fringe', 0, 4, .05, 1, off(x2), 'The glass bends each colour a little differently, so the double\'s edges break into a rainbow.', PRI),
+          K('prismfringe', 'Colour fringe', 0, 4, .05, 1, off(x2), 'The glass bends each colour a little differently, so edges and streaks break into a rainbow.', {prism: '>0'}),
           K('prismturn', 'Twist', -45, 45, .5, 0, deg, 'The double is also turned a little.', PRI),
           K('prismsize', 'Size of the double', .6, 1.8, .01, 1.04, pct, '', PRI),
           seg('prismwhere', 'Covers', [['all', 'Everything'], ['side', 'One side'], ['edges', 'The edges']], 'all', 'One side: the glass covers only the side the double is shifted to. The edges: the middle stays clear.', PRI),
-          K('prismmove', 'Hand held', 0, 3, .05, .5, off(x2), 'The glass is never quite still, so the double sways.', PRI)]},
+          K('prismmove', 'Hand held', 0, 3, .05, .5, off(x2), 'The glass is never quite still, so what it shows sways.', {prism: '>0'}),
+          K('prismx', 'Middle across', -1, 1, .01, 0, pct, 'Where the clear middle lies.', GLASS), K('prismy', 'Middle up', -1, 1, .01, 0, pct, '', GLASS)]},
       ]},
       {id: 'effects', name: 'Effects', groups: [
         {name: 'Glow', open: true, rows: [
@@ -232,6 +244,13 @@
     {name: 'Thermal', desc: 'Seen through a thermal camera, with the scan sweeping through as a wave of heat.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.9, aperture: 0, lights: 4, light: 2, ambient: .8, scan: 1, scansp: .7, scanw: .6, scandim: 0, scanway: 'away', therm: 1, trail: .5, bloom: .3, grain: .5}},
     {name: 'Splitter lens', desc: 'Through cut glass held in front of the lens: a soft double of everything, with rainbow edges.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, lights: 4, prism: .8, prismoff: .13, prismsoft: 6, prismfringe: 1.2, bloom: .7, hal: .6, streak: .3, chroma: .6, grain: .3, trail: .2}},
     {name: 'Bamboo forest', desc: 'For the bamboo: the low sun, its light through the leaves and in the mist, the forest\'s own colours.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.2, glow: 0, pt: 1.5, aperture: 0, drift: 1, air: .6, airpatch: .5, airdrift: 1, sunglare: 1, backlit: 1, fog: 0, bloom: .5, glowwide: .5, hal: .1, grain: .1, chroma: .15, pitch: 7, up: 0, breath: .5}},
+    {name: 'Zoom lens', desc: 'The middle is sharp, the edges are pulled out of it and go soft.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'zoom', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'Streak lens', desc: 'Light drawn out along a slant beside a clear strip.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'line', prismdir: 52, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'Repeat lens', desc: 'The picture stands beside itself, softer each time.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'again', prismdir: 0, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'Cut glass', desc: 'A square of clear glass with facets round it: each shows a part further in.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'facets', prismdir: 0, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'Swirl lens', desc: 'The edges are wound round a clear middle.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'swirl', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'Soft rainbow', desc: 'Lights open into soft discs of split colour.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'ring', prismdir: 200, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'Bubble lens', desc: 'Seen through a drop of glass: everything bows round the middle and crowds at the rim.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'bubble', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 
