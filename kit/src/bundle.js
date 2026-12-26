@@ -1128,13 +1128,31 @@ function createPanel(spec) {
   const uiValue = k => (lfoOn(k) && k in base) ? base[k] : values[k];
   const lfoDefault = () => ({ on: true, shape: 'sine', sync: true, div: 4, hz: 0.25, depth: 0.25, pol: 'bi', phase: 0, glide: 0.3 });
   const KH = {}, SE = {}, SH = {};          // [gallery] SE: each knob's sound envelope, SH: its recent past for the picture
+  /* [gallery] 2026-12-25 one cycle of a wave, -1..1, f its place in it. g = Glide 0..1: what jumps takes a slope of g x half
+     a cycle, what turns sharply turns round, a sine rests longer at its top and bottom. 0: the plain shape */
+  const ease3 = t => t * t * (3 - 2 * t);
+  /* Slope b -1..1 bends a saw's long ramp: above 0 it sets off slowly and ends fast, below 0 the other way round, 0 straight */
+  const bendRamp = (u, b) => b > 0 ? Math.pow(u, 1 + 4 * b) : b < 0 ? 1 - Math.pow(1 - u, 1 - 4 * b) : u;
+  function glideWave(shape, f, g, b) {
+    const e = g / 2;
+    switch (shape) {
+      case 'tri': { const u = 1 - 2 * Math.abs(f - 0.5); return 2 * (u + (ease3(u) - u) * g) - 1; }
+      case 'sawup': { if (f < e) return 1 - 2 * ease3(f / e); const u = (f - e) / (1 - e); return 2 * bendRamp(u + (ease3(u) - u) * g, b || 0) - 1; }
+      case 'sawdown': return -glideWave('sawup', f, g, b);
+      case 'square': { const h = f < 0.5 ? f : f - 0.5, v = h < e ? 2 * ease3(h / e) - 1 : 1; return f < 0.5 ? v : -v; }
+      default: { const s = Math.sin(f * 6.2831853); return s + (Math.sin(s * 1.5707963) - s) * g; }
+    }
+  }
+  /* how far a wave w (-1..1, 0..1 or -1..0 by its direction) moves a value: where its reach passes the end of the range, the whole
+     wave is fitted into the room there is, instead of being cut flat at the end */
+  function fitWave(base, reach, w, pol, min, max) {
+    const a = pol === 'up' ? 0 : -1, b = pol === 'down' ? 0 : 1;
+    const lo = clamp(base + reach * a, min, max), hi = clamp(base + reach * b, min, max);
+    return lo + (hi - lo) * (w - a) / (b - a) - base;
+  }
   function lfoWave(c, ph, k) {
     const f = ph - Math.floor(ph);
     switch (c.shape) {
-      case 'tri': return 1 - 4 * Math.abs(f - 0.5);
-      case 'sawup': return 2 * f - 1;
-      case 'sawdown': return 1 - 2 * f;
-      case 'square': return f < 0.5 ? 1 : -1;
       case 'sh': {
         const h = KH[k] || (KH[k] = keyHash(k)), n = Math.floor(ph);
         const cur = hash(n, h, 3) * 2 - 1;
@@ -1142,7 +1160,7 @@ function createPanel(spec) {
         const prev = hash(n - 1, h, 3) * 2 - 1, t = Math.min(f / c.glide, 1);
         return prev + (cur - prev) * t * t * (3 - 2 * t);
       }
-      default: return Math.sin(f * 6.2831853);
+      default: return glideWave(c.shape, f, clamp(+c.soft || 0, 0, 1), clamp(+c.bend || 0, -1, 1));   // soft, not glide: every LFO saved before has a glide it never used
     }
   }
   const lfoRate = c => c.sync ? (values.__tempo / 60) / c.div : c.hz;
@@ -1179,7 +1197,7 @@ function createPanel(spec) {
       else { freePhase[k] = (freePhase[k] || 0) + dt * rate; ph = freePhase[k]; }
       let w = lfoWave(c, ph + c.phase / 360, k);
       if (c.pol === 'up') w = (w + 1) * 0.5; else if (c.pol === 'down') w = -(w + 1) * 0.5;
-      off = c.depth * (def.max - def.min) * w;
+      off = fitWave(base[k], c.depth * (def.max - def.min), w, c.pol, def.min, def.max);
       }
       if (c.kev) off += kickEnv(k, c, dt) * (c.kamt == null ? .25 : c.kamt) * (def.max - def.min);
       let v = clamp(base[k] + off, def.min, def.max);
@@ -1275,7 +1293,9 @@ function createPanel(spec) {
     const band = follows ? sel('Listen to', 'band', LFO_BANDS) : null;
     const isSnd = () => c.src === 'sound';
     const wave = sel('Wave', 'shape', LFO_SHAPES.map(([v, t]) => [v, t, waveSvg(v)]));
-    const glide = knob('Glide', { min: 0, max: 1, step: .01, get: () => c.glide, set: v => { c.glide = v; changed(); }, fmt: v => v.toFixed(2) });
+    const glide = knob('Glide', { min: 0, max: 1, step: .01, get: () => (c.shape === 'sh' ? c.glide : c.soft || 0), set: v => { c[c.shape === 'sh' ? 'glide' : 'soft'] = v; changed(); }, fmt: v => (v ? Math.round(v * 100) + '%' : 'off') });
+    const isSaw = () => c.shape === 'sawup' || c.shape === 'sawdown';
+    const slope = knob('Slope', { min: -1, max: 1, step: .01, get: () => c.bend || 0, set: v => { c.bend = v; changed(); }, fmt: v => (Math.abs(v) < .005 ? 'straight' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%') });
     const timing = sel('Timing', 'sync', [[true, 'Tempo'], [false, 'Free']]);
     const div = knob('Division', { min: 0, max: last, step: 1, edit: false, get: () => divIndex(c.div), set: v => { c.div = divAt(v)[0]; changed(); }, fmt: v => divAt(v)[1] });
     const hz = knob('Rate', { min: 0, max: 1000, step: 1, get: () => posFromHz(c.hz), set: v => { c.hz = hzFromPos(v); changed(); }, fmt: v => fmtHz(posFromHz(c.hz) === v ? c.hz : hzFromPos(v)),
@@ -1303,7 +1323,7 @@ function createPanel(spec) {
     }
     function refresh() {
       const sd = !!follows && isSnd();
-      glide.cell.hidden = sd || c.shape !== 'sh'; div.cell.hidden = sd || !c.sync; hz.cell.hidden = sd || c.sync;
+      glide.cell.hidden = sd; slope.cell.hidden = sd || !isSaw(); div.cell.hidden = sd || !c.sync; hz.cell.hidden = sd || c.sync;
       wave.cell.hidden = timing.cell.hidden = phaseK.cell.hidden = sd;
       if (band) band.cell.hidden = !sd; if (rise) rise.cell.hidden = !sd; if (fall) fall.cell.hidden = !sd;
       parts.forEach(p => p.paint()); kparts.forEach(p => p.paint());
