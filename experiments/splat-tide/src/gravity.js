@@ -217,7 +217,7 @@
 
   const makeGravity = (progress = () => {}) => SplatTide.raise(progress, gravityPlan, [0.5, 0.74], (st, air) => {
     const G = gravityPlan({VOX: 0.08, SKY: [0, 0, 0]});
-    return Object.assign(st, {air, cam: [0, 1.6, -4], yaw: 0, floorY: 0, unit: 0.52, skyAt: 1e5, thin: 16, always: true, bend: {streets: G.streets, frames: G.frames, rounds: G.rounds, W: G.W, start: 51}});
+    return Object.assign(st, {air, cam: [0, 1.6, -4], yaw: 0, floorY: 0, unit: 0.52, skyAt: 1e5, thin: 10, always: true, bend: {streets: G.streets, frames: G.frames, rounds: G.rounds, W: G.W, start: 51}});
   });
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeGravity, gravityPlan, routeOf});
 })();
