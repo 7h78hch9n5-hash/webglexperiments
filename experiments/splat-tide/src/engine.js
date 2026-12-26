@@ -543,7 +543,8 @@ uniform usampler2D uT1;                    // third log-scale byte, quaternion x
 uniform sampler2D uT2;                     // rgb, opacity
 uniform mat4 uView, uProj;
 uniform vec2 uViewport;
-uniform float uFocal, uUnit, uFill, uMistFar, uThin; uniform vec2 uPetals;      // (petals: how much further than uThin they are all kept, and whether they have an edge)
+uniform float uFocal, uUnit, uFill, uMistFar, uThin; uniform vec2 uFew, uPetals;      // (uFew: the least share kept however far, and how much further than uThin wires and other thin things are all kept, 0 = always)
+                                                       // (uPetals: how much further than uThin they are all kept, and whether they have an edge)
 uniform highp sampler3D uMistTex; uniform vec4 uMist; uniform vec3 uMistAlong, uMistLo, uMistSize;
 const float SKYFOG = 15.0;                 // how far away the sky counts as, for the fog
 //#include copy
@@ -576,8 +577,9 @@ void main(){
   // leaves far away are smaller than a pixel: past uThin fewer and fewer of them are drawn, each a little larger for the ones that are missing
   float room = 1.0;
   bool petal = uPetals.x > 0.0 && col.a > 0.994 && col.a < 0.998;
-  if (uThin > 0.0 && (petal || col.a > 0.998)) {
-    float share = max(pow(min(1.0, uThin * (petal ? uPetals.x : 1.0) / length(t.xyz)), 1.4), 0.1), mine = fract(float(idx & 65535u) * 0.618034);
+  bool wire = uFew.y > 0.0 && !petal && col.a < 0.998;
+  if (uThin > 0.0 && (petal || wire || col.a > 0.998)) {
+    float share = max(pow(min(1.0, uThin * (petal ? uPetals.x : wire ? uFew.y : 1.0) / length(t.xyz)), 1.4), uFew.x), mine = fract(float(idx & 65535u) * 0.618034);
     if (mine > share) return;
     room = 1.0 / sqrt(share); col.a *= share > 0.999 ? 1.0 : smoothstep(0.0, 0.12, (share - mine) / share);
   }
@@ -801,7 +803,7 @@ void main(){
     }
     // the same for a street that is bent as it is drawn (warpOf). How it curls and winds at each place along it is looked up in a table, two centimetres a step
     function sortWarped(pos, pick, share, back) {
-      const {leaf, cone, thin, warp, shifts, e, f} = pick, [ex, ey, ez] = e, [fx, fy, fz] = f, STEP = 0.02, many = pos.length / 3; let {ids, d} = room, n = 0, cap = room.bent ? ids.length : 0, mn = Infinity, mx = -Infinity;
+      const {leaf, cone, thin, wires, least, warp, shifts, e, f} = pick, [ex, ey, ez] = e, [fx, fy, fz] = f, STEP = 0.02, many = pos.length / 3; let {ids, d} = room, n = 0, cap = room.bent ? ids.length : 0, mn = Infinity, mx = -Infinity;
       if (!cap) { cap = 1 << 21; ids = new Uint32Array(cap); d = new Float32Array(cap); }
       if (room.of !== pos) { let lo = Infinity, hi = -Infinity; for (let i = 2; i < pos.length; i += 3) { if (pos[i] < lo) lo = pos[i]; if (pos[i] > hi) hi = pos[i]; } room.of = pos; room.span = [lo, hi]; }
       const [lo, hi] = room.span, steps = Math.ceil((hi - lo) / STEP) + 1, T = new Float32Array(steps * 6), H = warp.high;
@@ -812,7 +814,7 @@ void main(){
         for (let i = 0, j = 0; i < m; i++, j += 3) {
           const o = ((pos[j + 2] - lo) / STEP | 0) * 6; if (T[o + 4] === 1e9) continue;
           const x0 = pos[j] + aside, y0 = pos[j + 1] - H, up = H + T[o + 1] * x0 + T[o] * y0, x = T[o] * x0 - T[o + 1] * y0 - ex, y = up * T[o + 2] + T[o + 4] - ey, z = up * T[o + 3] - T[o + 5], v = x * fx + y * fy + z * fz, l2 = x * x + y * y + z * z;
-          if (l2 > 16) { const l = Math.sqrt(l2); if (v < cone * l) continue; if (l > thin && leaf[i] && ((i & 65535) * 0.618034) % 1 > Math.max(Math.pow(thin / l, 1.4), 0.1) + 0.02) continue; }
+          if (l2 > 16) { const l = Math.sqrt(l2); if (v < cone * l) continue; const all = leaf[i] ? thin : wires; if (l > all && ((i & 65535) * 0.618034) % 1 > Math.max(Math.pow(all / l, 1.4), least) + 0.02) continue; }
           if (n === cap) { cap *= 2; const a = new Uint32Array(cap), b = new Float32Array(cap); a.set(ids); b.set(d); ids = a; d = b; }
           ids[n] = i | tag; d[n++] = v; if (v < mn) mn = v; if (v > mx) mx = v;
         } });
@@ -1372,7 +1374,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uSoftDepth','uSoftA','uSoftB','uWarp','uWarpTo','uWarpY','uStrip'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistFar','uThin','uFew','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uSoftDepth','uSoftA','uSoftB','uWarp','uWarpTo','uWarpY','uStrip'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1769,6 +1771,7 @@ void main(){
       } catch (e) { worker = false; }
     }
     // which splats are leaves, for a scene whose far leaves may be left out
+    function fewOf(s) { return s.store.few || [0.1, 0]; }
     function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : t[i * 4 + 3] === 255 ? 1 : s.store.petals && t[i * 4 + 3] === 254 ? 3 : 0; } return s.leaf; }
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
     // a new order goes over a piece a frame: tens of megabytes at once would hold the picture up for a second
@@ -2035,7 +2038,7 @@ void main(){
       bringOrder();
       const stale = !s || s.count !== count || s.seen !== seen || bend.dot(s.f, f) < 0.9995 || Math.hypot(...s.e.map((v, i) => v - E[i])) > 0.15 * un;
       if (stale && (syncSort || !worker || !drawn || !busy)) {
-        const pick = {cone, thin: thin || 1e9, warp: {curl: warp.curl, wind: warp.wind, high: warp.high, reach: warp.reach}, shifts: copies.map(q => [q.m.t[0], q.m.t[2], q.side ? warp.beside : 0]), e: [c.x, c.y, c.z], f}; lastSort = {count, seen, f, e: E};
+        const [least, spare] = fewOf(scene), pick = {cone, thin: thin || 1e9, wires: thin && spare ? thin * spare : 1e9, least, warp: {curl: warp.curl, wind: warp.wind, high: warp.high, reach: warp.reach}, shifts: copies.map(q => [q.m.t[0], q.m.t[2], q.side ? warp.beside : 0]), e: [c.x, c.y, c.z], f}; lastSort = {count, seen, f, e: E};
         if (syncSort || !worker || !drawn) { gen++; busy = false; pick.leaf = leafOf(scene); const o = sortWarped(scene.pos, pick, count / scene.n); setOrder(o.order, copies, count, o.parts); } else { busy = true; worker.postMessage({pick, share: count / scene.n, gen, copies: []}); }
       }
       if (!drawn) return;
@@ -2138,7 +2141,7 @@ void main(){
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
-    if (!asPts) { gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500)); gl.uniform2f(U.uPetals, scene.store.petals || 0, scene.store.crisp ? 1 : 0); }
+    if (!asPts) { gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500)); gl.uniform2f(U.uFew, ...fewOf(scene)); gl.uniform2f(U.uPetals, scene.store.petals || 0, scene.store.crisp ? 1 : 0); }
     if (!asPts && misty(P)) { const A = scene.store.air; airUp(A); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform4f(U.uMist, P.air, 0, 0.042, 0.016); gl.uniform1f(U.uMistFar, A.reach || 46); gl.uniform3f(U.uMistAlong, ...A.along); gl.uniform3f(U.uMistLo, A.x, A.y, A.z); gl.uniform3f(U.uMistSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); }
     gl.uniform4f(U.uSunny, ...(scene.store.sun || [0, 0, 0]), scene.store.sun ? (P.backlit == null ? 1 : P.backlit) : 0);
     gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);
