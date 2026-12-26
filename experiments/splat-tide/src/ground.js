@@ -27,7 +27,7 @@
       y = base + s / w * step;
     }
     const thick = 0.12 * u;
-    for (let i = 0; i < n; i++) { const o = i * 4, is = tag ? tag[i] : Math.abs(t0[o + 1] - y) < thick && up(i); t0[o + 3] = (t0[o + 3] & 65535) + (is ? FLOOR : 0); if (is) count++; }
+    for (let i = 0; i < n; i++) { const o = i * 4, is = tag ? tag[i] : Math.abs(t0[o + 1] - y) < thick && up(i); t0[o + 3] = (t0[o + 3] & 65535) + (is ? FLOOR : 0) + (st.loose && st.loose[i] ? 2 * FLOOR : 0); if (is) count++; }
     return count > 500 ? {y, count} : null;
   }
 
@@ -37,7 +37,7 @@
     const x0 = H.x - (half + 0.5) * cell, z0 = H.z - (half + 0.5) * cell, on = new Uint8Array(N * N), full = new Uint16Array(N * N);
     for (let i = 0; i < n; i++) {
       const o = i * 4, a = Math.floor((t0[o] - x0) / cell), b = Math.floor((t0[o + 2] - z0) / cell); if (a < 0 || b < 0 || a >= N || b >= N) continue;
-      if (t0[o + 3] >= FLOOR) on[b * N + a] = 1;
+      if (t0[o + 3] & FLOOR) on[b * N + a] = 1;
       else { const h = (t0[o + 1] - floor.y) / u; if (h > 0.4 && h < 3) full[b * N + a]++; }
     }
     // how far each cell is from the nearest thing in the way, in cells
@@ -116,7 +116,7 @@
   // how far the floor reaches to either side there: its middle (from the point given) and its width
   function across(scene, x, z, yaw) {
     const {store: {t0}, n, unit: u} = scene, c = Math.cos(yaw), s = Math.sin(yaw), bins = new Uint32Array(400), step = 0.1 * u;
-    for (let i = 0; i < n; i++) { const o = i * 4; if (t0[o + 3] < FLOOR) continue; const dx = t0[o] - x, dz = t0[o + 2] - z; if (Math.abs(dx * s - dz * c) > 1.2 * u) continue; const k = Math.floor((dx * c + dz * s) / step) + 200; if (k >= 0 && k < 400) bins[k]++; }
+    for (let i = 0; i < n; i++) { const o = i * 4; if (!(t0[o + 3] & FLOOR)) continue; const dx = t0[o] - x, dz = t0[o + 2] - z; if (Math.abs(dx * s - dz * c) > 1.2 * u) continue; const k = Math.floor((dx * c + dz * s) / step) + 200; if (k >= 0 && k < 400) bins[k]++; }
     let lo = 200, hi = 200; const gap = 12, many = k => bins[k] > 2;
     for (let k = 200, miss = 0; k >= 0 && miss < gap; k--) if (many(k)) { lo = k; miss = 0; } else miss++;
     for (let k = 200, miss = 0; k < 400 && miss < gap; k++) if (many(k)) { hi = k; miss = 0; } else miss++;
@@ -161,12 +161,13 @@
     const {store: {t0, t1, t2}, n, unit: u, home: H} = scene, g = scene.plan || (scene.plan = planOf(scene, scene.floor));
     // as far as one can walk from the start, and a little beyond
     let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; const s = standable(g, H.x, H.z);
-    if (s >= 0) { const w = ways(g, s); for (let i = 0; i < w.cost.length; i++) if (w.cost[i] < Infinity) { const p = g.spot(i); for (let k = 0; k < 2; k++) { if (p[k] < lo[k]) lo[k] = p[k]; if (p[k] > hi[k]) hi[k] = p[k]; } } }
+    if (scene.store.always) { for (let i = 0; i < n; i++) if (t0[i * 4 + 3] & FLOOR) for (let k = 0; k < 2; k++) { const v = t0[i * 4 + 2 * k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; } }      // (all of its floor is street)
+    else if (s >= 0) { const w = ways(g, s); for (let i = 0; i < w.cost.length; i++) if (w.cost[i] < Infinity) { const p = g.spot(i); for (let k = 0; k < 2; k++) { if (p[k] < lo[k]) lo[k] = p[k]; if (p[k] > hi[k]) hi[k] = p[k]; } } }
     else { lo = [H.x - 20 * u, H.z - 20 * u]; hi = [H.x + 20 * u, H.z + 20 * u]; }
     for (let k = 0; k < 2; k++) { lo[k] -= 4 * u; hi[k] += 4 * u; }
     const size = Math.max(0.012 * u, Math.max(hi[0] - lo[0], hi[1] - lo[1]) / side), w = Math.ceil((hi[0] - lo[0]) / size), h = Math.ceil((hi[1] - lo[1]) / size), sum = new Float32Array(w * h * 4);
     for (let i = 0; i < n; i++) {
-      const o = i * 4, v = t0[o + 3]; if (v < FLOOR) continue;
+      const o = i * 4, v = t0[o + 3]; if (!(v & FLOOR)) continue;
       const x = (t0[o] - lo[0]) / size, z = (t0[o + 2] - lo[1]) / size; if (x < 0 || z < 0 || x >= w || z >= h) continue;
       const q = v & 65535, sc = [q & 255, q >> 8, t1[o]].map(b => Math.exp(b / 16 - 10)).sort((a, b) => b - a), r = Math.min(24, Math.max(0.6, Math.sqrt(sc[0] * sc[1]) / size)), R = Math.ceil(r * 1.8), al = t2[o + 3] / 255;
       for (let b = Math.max(0, Math.floor(z - R)); b <= Math.min(h - 1, z + R); b++) for (let a = Math.max(0, Math.floor(x - R)); a <= Math.min(w - 1, x + R); a++) {

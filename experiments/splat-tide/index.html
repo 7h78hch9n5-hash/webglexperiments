@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Splat Tide</title>
-<meta name="description" content="A jungle path made of millions of points, walked in a loop: waves of colour roll through it, wind lifts it, tiles come loose and lights wander. Open your own splat or point cloud too.">
+<meta name="description" content="A jungle path made of millions of points, walked in a loop: waves of colour roll through it, wind lifts it, tiles come loose and lights wander. Or a neon alley, a hill of cherry blossom or a bamboo forest, built in your browser from code alone. Open your own splat or point cloud too.">
 <link rel="stylesheet" href="../../kit/confluence.css">
 <style>
   html, body { margin: 0; height: 100%; background: #050608; overflow: hidden; -webkit-tap-highlight-color: transparent; }
@@ -24,6 +24,9 @@
 <script src="src/ground.js"></script>
 <script src="src/files.js"></script>
 <script src="src/jungle.js"></script>
+<script src="src/alley.js"></script>
+<script src="src/sakura.js"></script>
+<script src="src/bamboo.js"></script>
 <script src="src/controls.js"></script>
 <script src="src/plan.js"></script>
 <script>
@@ -43,8 +46,11 @@ const lookHome = () => { Object.assign(S.user, {yaw: 0, pitch: 0, ox: 0, oy: 0, 
 
 const flash = s => { if (!(V.laser > 0)) panel.set('laser', 2); clock.flash(s); };
 const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
+/* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more */
+const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}};
+let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
-const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : 'jungle',
+const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
   here() { if (!scene || !view.pose) return null; const c = view.pose, f = (v, n) => +v.toFixed(n); return {x: f(c.x, 4), y: f(c.y, 4), z: f(c.z, 4), yaw: f(c.yaw, 4), pitch: f(c.pitch, 4), fov: f(c.fov && V.camlens === 'views' ? c.fov : V.fov, 2), focus: f(c.fov && V.camlens === 'views' ? c.focus : V.focus, 2)}; },
   // stand at a view (null: where the camera is now), with its lens
   go(v) { const to = v || (view && view.pose); vel = 0; if (!scene || !to) return; SplatTide.stand(scene, SplatTide.numbers(V), S, to); if (to.fov && V.camlens === 'views') { panel.set('fov', to.fov); panel.set('focus', to.focus); } },
@@ -62,8 +68,8 @@ function rejoin() {
   const P = SplatTide.numbers(V); if (V.cam !== 'path') SplatTide.stand(scene, P, S, view.pose); vel = 0;
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
-const TABS = SplatTide.tabs({mine: () => !!scene && !scene.cfg, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
-  {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['mine', 'Your file']], value: 'jungle'},
+const TABS = SplatTide.tabs({falls: () => !!scene && !!scene.store.loose, dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
+  {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['mine', 'Your file']], value: 'jungle', tip: 'The neon alley, the sakura hill and the bamboo forest are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
@@ -104,6 +110,11 @@ function show(st, cfg, name) { const old = scene; scene = SplatTide.createScene(
 function load(task) { building = true; job = job.then(task).catch(e => { if (RENDERING) throw e; say(e && e.message ? e.message : 'That file couldn\'t be read.', 7000); if (!scene && !failed) return jungle(); }).finally(() => { building = false; }); return job; }
 let failed = false;
 async function jungle() { say('Loading the jungle…'); const st = await SplatTide.loadJungle(k => say('Loading the jungle… ' + Math.round(k * 100) + '%')).catch(e => { failed = true; throw e; }); say('Placing the points…'); await breathe(); show(st, SplatTide.JUNGLE); say(''); }
+async function made(id) {                                                                            // a scene made in code (MADE)
+  if (kept.id !== id) kept = {}; if (!RENDERING) say(MADE[id].start); await breathe();
+  const st = kept.st || await SplatTide[MADE[id].make]((t, k) => say(t + ' ' + Math.round(k * 100) + '%')); if (!coarse) kept = {id, st};
+  say('Placing the points…'); await breathe(); show(st, null, id); say('');
+}
 async function openMine(file, quarter) {
   const st = await SplatTide.openFile(file, k => say('Reading ' + file.name + '… ' + Math.round(k * 100) + '%'));
   for (let i = 0; i < (quarter || 0) % 4; i++) SplatTide.flipStore(st);
@@ -111,6 +122,7 @@ async function openMine(file, quarter) {
 }
 function pick() {
   return load(async () => {
+    if (MADE[V.source]) return made(V.source);
     if (V.source !== 'mine') return jungle();
     if (!mine) { const k = await store('readonly', s => s.get('mine')).catch(() => null); if (k) { mine = k.file; turns = k.turns || 0; } }
     if (mine) return openMine(mine, turns);
@@ -138,6 +150,12 @@ panel.on('change', k => { if (k === 'endless' || k === 'gates') rejoin(); if (k 
 /* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };
+// a link can ask for one of the scenes made in code: it opens on its own look, unless you are already there
+const asked = (/[?&]scene=(\w+)/.exec(location.search) || [])[1];
+if (began && MADE[asked]) {
+  let fresh = true; const key = 'splat-tide-' + asked; try { fresh = localStorage.getItem(key) !== MADE[asked].no; localStorage.setItem(key, MADE[asked].no); } catch (e) {}
+  if (V.source !== asked || fresh) { began = false; panel.applyPreset(MADE[asked].look); if (coarse) panel.set('mode', 'points'); panel.set('source', asked); sourceWas = asked; began = true; }
+}
 if (gl && began) pick();
 // where the camera has got to, and the clocks: carried into takes and videos, so that they start with the picture you had
 const place = d => { Object.assign(S.user, d.user); Object.assign(S, d.clocks); if (!d.taken) S.camT = 0; };
