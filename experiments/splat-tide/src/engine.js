@@ -456,7 +456,7 @@ uniform usampler2D uT1;                    // third log-scale byte, quaternion x
 uniform sampler2D uT2;                     // rgb, opacity
 uniform mat4 uView, uProj;
 uniform vec2 uViewport;
-uniform float uFocal, uUnit, uFill, uMistFar, uThin;
+uniform float uFocal, uUnit, uFill, uMistFar, uThin; uniform vec2 uPetals;      // (petals: how much further than uThin they are all kept, and whether they have an edge)
 uniform highp sampler3D uMistTex; uniform vec4 uMist; uniform vec3 uMistAlong, uMistLo, uMistSize;
 const float SKYFOG = 15.0;                 // how far away the sky counts as, for the fog
 //#include copy
@@ -464,8 +464,9 @@ const float SKYFOG = 15.0;                 // how far away the sky counts as, fo
 //#include leaf
 out vec4 vCol;
 out vec2 vP;
+out float vEdge;
 void main(){
-  gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+  vEdge = 0.0; gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
   ivec2 tc = ivec2(int(aIdx & 2047u), int(aIdx >> 11u));
   vec4 a = texelFetch(uT0, tc, 0);
   if (uFarOnly != 0.0 && (distance(a.xyz, uFarAt) > uFloor.w) != (uFarOnly > 0.0)) return;
@@ -486,8 +487,9 @@ void main(){
   vec4 col = texelFetch(uT2, tc, 0);
   // leaves far away are smaller than a pixel: past uThin fewer and fewer of them are drawn, each a little larger for the ones that are missing
   float room = 1.0;
-  if (uThin > 0.0 && col.a > 0.998) {
-    float share = max(pow(min(1.0, uThin / length(t.xyz)), 1.4), 0.1), mine = fract(float(aIdx & 65535u) * 0.618034);
+  bool petal = uPetals.x > 0.0 && col.a > 0.994 && col.a < 0.998;
+  if (uThin > 0.0 && (petal || col.a > 0.998)) {
+    float share = max(pow(min(1.0, uThin * (petal ? uPetals.x : 1.0) / length(t.xyz)), 1.4), 0.1), mine = fract(float(aIdx & 65535u) * 0.618034);
     if (mine > share) return;
     room = 1.0 / sqrt(share); col.a *= share > 0.999 ? 1.0 : smoothstep(0.0, 0.12, (share - mine) / share);
   }
@@ -518,6 +520,7 @@ void main(){
   vec2 major = min(sqrt(2.0 * l1), 1024.0) * dir;
   vec2 minor = min(sqrt(2.0 * l2), 1024.0) * vec2(dir.y, -dir.x);
   vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 4.0 - 2.0;
+  if (petal) vEdge = uPetals.y * smoothstep(1.2, 3.0, sqrt(l2)) * smoothstep(0.75, 0.97, comp);      // (a petal seen near and sharp has an edge; a blurred one is a soft blob)
   gl_Position = vec4(clip.xy / clip.w + (c.x * major + c.y * minor) * 2.0 / uViewport, 0.0, 1.0);
   vP = c;
 
@@ -539,11 +542,14 @@ void main(){
 precision highp float;
 in vec4 vCol;
 in vec2 vP;
+in float vEdge;
 out vec4 o;
 void main(){
   float A = -dot(vP, vP);
   if (A < -4.0) discard;
-  float al = exp(A) * vCol.a;
+  float al = exp(A);
+  if (vEdge > 0.0) { vec2 q = abs(vP); float r = max(max(q.x, q.y), (q.x + q.y) * 0.74), w = fwidth(r); al = mix(al, smoothstep(1.12 + w, 1.12 - w, r), vEdge); }
+  al *= vCol.a;
   o = vec4(vCol.rgb * al, al);
 }`;
 
@@ -655,19 +661,19 @@ void main(){
       if (dirs.length === 1) return sortSplats(pos, count, ...dirs[0]);
       const out = new Uint32Array(count * dirs.length); dirs.forEach((d, i) => out.set(sortSplats(pos, count, ...d), i * count)); return out;
     }
-    // for a scene that asks for it (store.thin): only what can be seen, a list for each way, one after another. pick: { leaf (1: a leaf, 2: a loose splat, which may be anywhere on its way down), eyes (the eye as each copy has it),
+    // for a scene that asks for it (store.thin): only what can be seen, a list for each way, one after another. pick: { leaf (1: a leaf, 2: a loose splat, which may be anywhere on its way down, 3: a petal, all kept petals times as far), eyes (the eye as each copy has it),
     // sky (which copies are the sky), cone (cosine of how far to the side is still kept), thin (the shader's uThin), home, farR }
     // back: an order that is no longer needed, to write in again. Nothing is made anew for each sort: a hundred megabytes of waste a second make the browser stop to clear up
     let room = {n: 0}; const B = 65536;
     function sortSeen(pos, count, dirs, pick, back) {
       if (room.n < count) room = {n: count, ids: new Uint32Array(count), d: new Float32Array(count), keys: new Uint16Array(count), counts: new Uint32Array(B)};
-      const {leaf, eyes, sky, cone, thin, home, farR} = pick, {ids, d, keys, counts} = room, all = back && back.length >= count * dirs.length ? back : new Uint32Array(count * dirs.length), parts = []; let at = 0;
+      const {leaf, eyes, sky, cone, thin, petals, home, farR} = pick, {ids, d, keys, counts} = room, all = back && back.length >= count * dirs.length ? back : new Uint32Array(count * dirs.length), parts = []; let at = 0;
       dirs.forEach(([fx, fy, fz], q) => {
         const [ex, ey, ez] = eyes[q], far2 = farR * farR; let n = 0, mn = Infinity, mx = -Infinity;
         for (let i = 0, j = 0; i < count; i++, j += 3) {
           const px = pos[j], py = pos[j + 1], pz = pos[j + 2]; if (farR > 0) { const a = px - home[0], b = py - home[1], c = pz - home[2]; if ((a * a + b * b + c * c > far2) !== sky[q]) continue; } else if (sky[q]) break;
           const x = px - ex, y = py - ey, z = pz - ez, v = x * fx + y * fy + z * fz, l2 = x * x + y * y + z * z;
-          if (l2 > 16 && leaf[i] !== 2) { const l = Math.sqrt(l2); if (v < cone * l) continue; if (l > thin && leaf[i] && ((i & 65535) * 0.618034) % 1 > Math.max(Math.pow(thin / l, 1.4), 0.1) + 0.02) continue; }
+          if (l2 > 16 && leaf[i] !== 2) { const l = Math.sqrt(l2); if (v < cone * l) continue; const all1 = leaf[i] === 3 ? thin * petals : thin; if (l > all1 && leaf[i] && ((i & 65535) * 0.618034) % 1 > Math.max(Math.pow(all1 / l, 1.4), 0.1) + 0.02) continue; }
           ids[n] = i; d[n++] = v; if (v < mn) mn = v; if (v > mx) mx = v;
         }
         const s = (B - 1) / ((mx - mn) || 1); counts.fill(0);
@@ -1165,7 +1171,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1467,7 +1473,7 @@ void main(){
       } catch (e) { worker = false; }
     }
     // which splats are leaves, for a scene whose far leaves may be left out
-    function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : t[i * 4 + 3] === 255 ? 1 : 0; } return s.leaf; }
+    function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : t[i * 4 + 3] === 255 ? 1 : s.store.petals && t[i * 4 + 3] === 254 ? 3 : 0; } return s.leaf; }
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
     // a new order goes over a piece a frame: tens of megabytes at once would hold the picture up for a second
     function putPiece(list, k, order) {
@@ -1695,7 +1701,7 @@ void main(){
       const need = !lp ? copies : [copies[0], ...copies.slice(1).map(q => ({q, s: spots(q)})).filter(e => e.s.some(p => p.on)).map(e => ({q: e.q, d: Math.min(...e.s.map(p => p.d))})).sort((a, b) => a.d - b.d).filter((e, i) => i < 2 || i < 3 && e.d < (scene.store.sight || 0)).slice(0, 3).reverse().map(e => e.q)];
       const s = lastSort, key = need.map(q => q.part ? q.part + q.k : '').join(), dirs = need.map(q => [f[0] * q.m.c + f[2] * q.m.s, f[1], -f[0] * q.m.s + f[2] * q.m.c]);
       const thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50;
-      const pick = !thin ? null : {cone, thin, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0}, seen = pick ? cone + '/' + thin : '';
+      const pick = !thin ? null : {cone, thin, petals: scene.store.petals || 1, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0}, seen = pick ? cone + '/' + thin : '';
       bringOrder();
       const stale = !s || s.count !== count || s.key !== key || s.seen !== seen || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
         Math.hypot(s.e[0] - c.x, s.e[1] - c.y, s.e[2] - c.z) > 0.15 * scene.unit;
@@ -1771,7 +1777,7 @@ void main(){
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
-    if (!asPts) gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500));
+    if (!asPts) { gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500)); gl.uniform2f(U.uPetals, scene.store.petals || 0, scene.store.crisp ? 1 : 0); }
     if (!asPts && misty(P)) { const A = scene.store.air; airUp(A); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform4f(U.uMist, P.air, 0, 0.042, 0.016); gl.uniform1f(U.uMistFar, A.reach || 46); gl.uniform3f(U.uMistAlong, ...A.along); gl.uniform3f(U.uMistLo, A.x, A.y, A.z); gl.uniform3f(U.uMistSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); }
     gl.uniform4f(U.uSunny, ...(scene.store.sun || [0, 0, 0]), scene.store.sun ? (P.backlit == null ? 1 : P.backlit) : 0);
     gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);

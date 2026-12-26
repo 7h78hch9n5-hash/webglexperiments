@@ -109,14 +109,25 @@
       const petalColour = t => paint(mix(0.99, 0.95, t), mix(0.86, 0.5, t), mix(0.92, 0.7, t));
 
       // ---------------------------------------------------------------- the trees
-      // a puff of blossom: small flat clusters, thickest near its skin
+      /* a cloud of blossom, as a cherry carries it at the end of its limbs: several round heads grown together, wider than high. The petals sit on the outside of
+         the heads, pale where they face the sky and deeper pink underneath, over a darker filling, so each cloud has a lit side, a shaded side and an edge. */
+      const SKYWARD = unit([0.16, 0.86, -0.42]);
       function puff(c, R, many, size, tone) {
-        for (let i = 0; i < many; i++) {
-          const y = 2 * rnd() - 1, q = sqrt(1 - y * y), w = rnd() * TAU, r = R * (0.35 + 0.72 * sqrt(rnd())), d = unit([cos(w) * q + some(-0.8, 0.8), y + some(-0.8, 0.8), sin(w) * q + some(-0.8, 0.8)]); dark();
-          petalColour(clamp(tone + some(-0.28, 0.28) + (r < R * 0.55 ? 0.2 : 0), 0, 1)); if (rnd() < 0.015) paint(0.3, 0.1, 0.06);
-          put(c[0] + cos(w) * q * r, c[1] + y * r * 0.74, c[2] + sin(w) * q * r, d[0], d[1], d[2], size * some(0.7, 1.35), 16);
-        }
+        const heads = [[c[0], c[1], c[2], R * 0.72]], k = 7 + floor(rnd() * 4), w0 = rnd() * TAU; let skin = heads[0][3] ** 2;
+        for (let i = 0; i < k; i++) { const y = 1 - 1.7 * (i + 0.5) / k, q = sqrt(1 - y * y), w = w0 + i * 2.39996, r = R * some(0.34, 0.5), o = R * some(0.55, 0.78); heads.push([c[0] + cos(w) * q * o * 1.15, c[1] + y * o * 0.72, c[2] + sin(w) * q * o * 1.15, r]); skin += r * r; }
+        const within = (x, y, z, but, f) => { for (let i = 0; i < heads.length; i++) if (i !== but) { const h = heads[i], a = x - h[0], b = (y - h[1]) / 0.86, d = z - h[2]; if (a * a + b * b + d * d < h[3] * h[3] * f) return true; } return false; };
+        const lay = (h, i, count, deep) => { for (let j = 0; j < count; j++) {
+          const y = 2 * rnd() - 1, q = sqrt(1 - y * y), w = rnd() * TAU, u = cos(w) * q, v = sin(w) * q, stray = !deep && rnd() < 0.09, r = h[3] * (deep ? 0.78 : stray ? some(1.05, 1.4) : 1.06 - 0.26 * rnd() ** 2), x = h[0] + u * r, yy = h[1] + y * r * 0.86, z = h[2] + v * r;
+          if (within(x, yy, z, i, 0.7)) continue;
+          // which way it faces: its own head's roundness, and the whole cloud's
+          const g = unit([x - c[0], (yy - c[1]) * 1.5, z - c[2]]), f = 0.5 + 0.5 * (0.55 * (u * SKYWARD[0] + y * SKYWARD[1] + v * SKYWARD[2]) + 0.45 * (g[0] * SKYWARD[0] + g[1] * SKYWARD[1] + g[2] * SKYWARD[2])), in1 = clamp((1.06 - r / h[3]) / 0.26, 0, 1); dark();
+          petalColour(clamp(tone + some(-0.2, 0.2) + 0.42 * (1 - f) + (deep ? 0.35 : 0.2 * in1), 0, 1)); shade((0.68 + 0.42 * f) * (deep ? 0.72 : 1 - 0.22 * in1) * some(0.9, 1.1));
+          const d = deep ? [u, y, v] : unit([u * 0.9 + some(-0.75, 0.75), y * 0.9 + some(-0.75, 0.75), v * 0.9 + some(-0.75, 0.75)]); put(x, yy, z, d[0], d[1], d[2], deep ? h[3] * 0.3 : size * some(0.7, 1.35), 16);
+        } };
+        heads.forEach((h, i) => { lay(h, i, 34, true); lay(h, i, many * h[3] * h[3] / skin, false); });
       }
+      // a few flowers along a twig, so that light and sky come through between the clouds
+      const spray = (q, R, many, size, tone) => { for (let i = 0; i < many; i++) { const d = unit([some(-1, 1), some(-1, 1), some(-1, 1)]), r = R * rnd() ** 0.7; dark(); petalColour(clamp(tone + some(-0.25, 0.25), 0, 1)); shade(some(0.8, 1.05)); put(q[0] + some(-1, 1) * r, q[1] + some(-0.7, 0.7) * r, q[2] + some(-1, 1) * r, d[0], d[1], d[2], size * some(0.7, 1.2), 16); } };
       const bark = () => { paint(0.075, 0.052, 0.045); shade(0.55 + 0.9 * noise(m.x * 12, m.y * 5, m.z * 12)); if (noise(m.x * 5, m.y * 22, m.z * 5) > 0.72) shade(1.9); };
       /* a cherry tree, grown: a short trunk that forks low, limbs that reach out and rise, twigs that droop a little under their flowers. size: about its height / 7 m.
          lean: which way it reaches (toward the street) */
@@ -133,8 +144,13 @@
           if (deep < 4 && budget-- > 0) { const k = deep === 0 ? 5 : rnd() < 0.6 ? 2 : 3, w0 = rnd() * TAU; for (let i = 0; i < k; i++) { const w = w0 + i / k * TAU + some(-0.35, 0.35), o = deep === 0 ? some(0.75, 1.25) : some(0.45, 0.85); limb(q, unit([v[0] + cos(w) * o + (deep < 2 ? lean[0] * 0.3 : 0), v[1] + some(-0.1, 0.35), v[2] + sin(w) * o + (deep < 2 ? lean[1] * 0.3 : 0)]), len * (deep === 0 ? some(0.95, 1.25) : some(0.62, 0.84)), rr * (k > 2 ? 0.62 : 0.72), deep + 1); } }
         };
         limb(p, unit([lean[0] * 0.18 + some(-0.1, 0.1), 1, lean[1] * 0.18 + some(-0.1, 0.1)]), 1.75 * size, 0.17 * size, 0);
-        const tint = some(-0.08, 0.14), each = full * fine * fine / puffs.length, s0 = far ? 0.09 : 0.041;
-        for (const [q] of puffs) { const R = size * some(0.3, 0.52); puff([q[0], q[1] + 0.12 * size, q[2]], R, each * some(0.6, 1.4), s0 / fine, clamp(0.3 + tint + 0.5 * (noise(q[0] * 0.7 + p[2], q[1] * 0.7, q[2] * 0.7) - 0.5), 0, 1)); }
+        // the clouds: at twigs that lie far enough from one another; what is left over gets a loose spray
+        const tint = some(-0.1, 0.12), s0 = (far ? 0.085 : 0.05) / fine, heads = [], left = [];
+        for (let i = puffs.length - 1; i > 0; i--) { const j = floor(rnd() * (i + 1)), t = puffs[i]; puffs[i] = puffs[j]; puffs[j] = t; }
+        for (const [q] of puffs) { const R = size * some(0.38, 0.76); if (heads.length < 60 && heads.every(h => hypot(h[0][0] - q[0], (h[0][1] - q[1]) * 1.5, h[0][2] - q[2]) > (h[1] + R) * 0.94)) heads.push([q, R]); else left.push(q); }
+        const skin = heads.reduce((t, h) => t + h[1] * h[1], 0), all = full * fine * fine;
+        for (const [q, R] of heads) puff([q[0], q[1] + 0.12 * size, q[2]], R, all * 0.9 * R * R / skin, s0, clamp(0.26 + tint + 0.4 * (noise(q[0] * 0.7 + p[2], q[1] * 0.7, q[2] * 0.7) - 0.5), 0, 1));
+        for (const q of left) spray(q, 0.2 * size, all * 0.1 / left.length, s0 * 0.9, 0.3 + tint);
       }
       // a bush, or a tuft of grass or weeds
       const bush = (c, R, many, col) => { for (let i = 0; i < many * fine * fine; i++) { const y = rnd() * 1.5 - 0.5, w = rnd() * TAU, q = sqrt(max(0, 1 - y * y)), r = R * (0.55 + 0.45 * rnd()), d = unit([cos(w) * q + some(-0.7, 0.7), y + some(-0.4, 0.9), sin(w) * q + some(-0.7, 0.7)]); dark(); paint(...col); shade(some(0.55, 1.5)); put(c[0] + cos(w) * q * r, c[1] + max(0, y + 0.3) * r * 0.8, c[2] + sin(w) * q * r, d[0], d[1], d[2], 0.045 / fine, 16); } };
@@ -402,7 +418,7 @@
           R = cr * k * (sun * SUNLIGHT[0] + l4[1] + l3[0]); g = cg * k * (sun * SUNLIGHT[1] + l4[2] + l3[1]); b = cb * k * (sun * SUNLIGHT[2] + l4[3] + l3[2]);
         } else if (K[i] & 8) { R = cr * 1.6; g = cg * 1.6; b = cb * 1.6; } else { const e = 0.72 + 0.35 * abs(nz); R = cr * e * 0.98; g = cg * e * 0.86; b = cb * e * 0.95; }
         const e = at[i]; if (e >= 0) { R += shines[e * 3]; g += shines[e * 3 + 1]; b += shines[e * 3 + 2]; }
-        t2[q] = 255 * film(R) ** (1 / 2.2); t2[q + 1] = 255 * film(g) ** (1 / 2.2); t2[q + 2] = 255 * film(b) ** (1 / 2.2); t2[q + 3] = K[i] & 100 ? 247 : 255;      // (255: far away, some of these may be left out and the rest drawn larger. Not wires and other thin things)
+        t2[q] = 255 * film(R) ** (1 / 2.2); t2[q + 1] = 255 * film(g) ** (1 / 2.2); t2[q + 2] = 255 * film(b) ** (1 / 2.2); t2[q + 3] = K[i] & 100 ? 247 : leaf ? 254 : 255;      // (255: far away, some of these may be left out and the rest drawn larger. 254: petals, which are kept much further. Not wires and other thin things)
         t0[q] = P[o]; t0[q + 1] = P[o + 1]; t0[q + 2] = P[o + 2]; const bead = K[i] & 4, wide = bead ? s * 0.55 : leaf ? s * 0.5 : K[i] & 96 ? s * 0.42 : s * 0.62, thin = bead ? wide * 0.8 : i < near ? min(0.004, wide * 0.2) : wide * 0.05; t0[q + 3] = code(wide) + code(leaf || K[i] & 96 ? wide * 0.72 : wide) * 256; t1[q] = code(thin);
         // turned so that its third, thin side points along the surface's direction
         let qw = 1 + nz, qx = -ny, qy = nx; if (qw < 1e-4) { qw = 0; qx = 1; qy = 0; } else { const f = 1 / hypot(qw, qx, qy); qw *= f; qx *= f; qy *= f; }
@@ -440,7 +456,7 @@
       const E1 = await share({do: 'gather', looks: small ? 14 : 24}, 3, 0.25, 0.48); await all({do: 'light', E: E1}); const E = await share({do: 'gather', looks: small ? 24 : 44}, 3, 0.48, 0.84);
       const A = await ask(0, {do: 'spots', each: small ? 1 : 2}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const inAir = await share({do: 'air', looks: 3}, 4, 0.84, 0.92, A.spots.length / 9), air = await ask(0, {do: 'haze', L: inAir});
       progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', E, TW: SplatTide.makeStore(1).t0.length / 4}), LEN = 56, DROP = 7.2, z0 = -1.2, path = []; for (let z = 0; z >= -LEN; z -= 0.5) path.push([0, z]);
-      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, thin: 10, sight: small ? 0 : 130, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
+      return Object.assign(st, {air, cam: [0, 1.6 + z0 * DROP / LEN, z0], yaw: 0, pitch: -0.03, unit: 0.516, floorY: z0 * DROP / LEN, slope: DROP / LEN, skyAt: 400, thin: 10, petals: 3, crisp: true, sight: small ? 0 : 130, always: true, dry: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: -DROP, z: -LEN, yaw: 0}, path}});
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeSakura, sakuraWorker});
