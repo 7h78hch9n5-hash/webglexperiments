@@ -1597,6 +1597,9 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Store fields new for it: slope, skyAt (how far off the sky splats lie), copies (how many are drawn in Splats), dry (no wet floor), pitch, loose (one byte a splat: a falling petal), air.day (a veil of its own colour) and air.reach. t0.w: + 65536 floor, + 131072 loose.
   Petals fall in the shaders (fallen() / tumble() in SH_COPY, from the clock, so a moment repeats): Motion › Falling (fall, fallsway, fallwind), shown only for a scene with loose splats.
   Walking in Splats: the new order goes to the graphics card a PIECE a frame in 128 KB bits into buffers not being drawn (bringOrder), the sorter reuses its memory, and opacity byte 255 marks what may be thinned far off (all but wires and thin things).
+  Blossom (2026-12-26, the owner: the magic had gone from the trees): puff() makes clouds of round heads, petals on their outside, pale toward the sky and deeper pink underneath, over a darker filling, with sky between the clouds.
+  Opacity byte 254 = a petal: store.petals = how many times further than thin they are all kept (walls thin out first), store.crisp = petals near the camera have an edge (vEdge in SH_VS / SH_FS). thin 6 and petals 3.2 cost what thin 10 did.
+  In the app's hidden pane requestAnimationFrame can run once a second whatever is drawn (Points too): time view.render + readPixels in a loop instead.
   thin 10, not 22: at 22 the card was at its limit and Chrome paused for a second now and then. requestAnimationFrame hides that: measure by drawing a frame and reading a pixel back. Mac Studio: 60 frames a second walking, also at 2560 x 1440.
   NOT checked: Safari, a real phone, a whole MP4.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
