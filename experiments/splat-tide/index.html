@@ -48,7 +48,9 @@ const lookHome = () => { Object.assign(S.user, {yaw: 0, pitch: 0, ox: 0, oy: 0, 
 const flash = s => { if (!(V.laser > 0)) panel.set('laser', 2); clock.flash(s); };
 const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
 /* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more */
-const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}};
+const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}};
+// more ways to ask for one of them in a link: the scene, and the look it opens with
+const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley']};
 let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
 const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
@@ -69,8 +71,8 @@ function rejoin() {
   const P = SplatTide.numbers(V); if (V.cam !== 'path') SplatTide.stand(scene, P, S, view.pose); vel = 0;
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
-const TABS = SplatTide.tabs({bends: () => !!scene && !!scene.bend, falls: () => !!scene && !!scene.store.loose, dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
-  {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['gravity', 'Gravity alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['mine', 'Your file']], value: 'jungle', tip: 'The neon alley, the gravity alley, where some corners turn up a wall or down over an edge, the sakura hill and the bamboo forest are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
+const TABS = SplatTide.tabs({bends: () => !!scene && !!scene.bend && !scene.bend.warp, warps: () => !!scene && !!scene.bend && !!scene.bend.warp, has: k => !!V[k], falls: () => !!scene && !!scene.store.loose, dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
+  {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['gravity', 'Gravity alley'], ['bending', 'Bending alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['mine', 'Your file']], value: 'jungle', tip: 'The neon alley, the gravity alley, where some corners turn up a wall or down over an edge, the bending alley, which curls up over your head or rolls around you (Curl and Twist, below), the sakura hill and the bamboo forest are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
@@ -152,10 +154,10 @@ panel.on('change', k => { if (k === 'endless' || k === 'gates') rejoin(); if (k 
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };
 // a link can ask for one of the scenes made in code: it opens on its own look, unless you are already there
-const asked = (/[?&]scene=(\w+)/.exec(location.search) || [])[1];
+const wish = (/[?&]scene=(\w+)/.exec(location.search) || [])[1], [asked, look = MADE[wish] && MADE[wish].look] = LINKS[wish] || [wish];
 if (began && MADE[asked]) {
-  let fresh = true; const key = 'splat-tide-' + asked; try { fresh = localStorage.getItem(key) !== MADE[asked].no; localStorage.setItem(key, MADE[asked].no); } catch (e) {}
-  if (V.source !== asked || fresh) { began = false; panel.applyPreset(MADE[asked].look); if (coarse) panel.set('mode', 'points'); panel.set('source', asked); sourceWas = asked; began = true; }
+  let fresh = true; const key = 'splat-tide-' + asked, no = MADE[asked].no + (LINKS[wish] ? wish : ''); try { fresh = localStorage.getItem(key) !== no; localStorage.setItem(key, no); } catch (e) {}      // (another of its looks: that one is laid on)
+  if (V.source !== asked || fresh) { began = false; panel.applyPreset(look); if (coarse) panel.set('mode', 'points'); panel.set('source', asked); sourceWas = asked; began = true; }
 }
 if (gl && began) pick();
 // where the camera has got to, and the clocks: carried into takes and videos, so that they start with the picture you had
