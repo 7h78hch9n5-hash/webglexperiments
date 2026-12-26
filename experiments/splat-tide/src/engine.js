@@ -2323,7 +2323,7 @@ void main(){
       gl.useProgram(s.prog); setU(G); if (soft === 3) gl.uniform1f(G.uPt, P.pt * 1.5); else if (soft === 2) { gl.uniform1f(G.uPt, P.pt * 0.55 * P.pthalo); gl.uniform1f(G.uMaxPx, Math.min(sizeRange[1], h * 0.04 * P.pthalo)); } if (soft > 1) gl.uniform3f(G.uBg, 0, 0, 0);      // (in fog light fades out, it doesn't take the fog's colour)
       bind(5, how.to.rb); gl.uniform1i(G.uSoftDepth, 5); gl.uniform4f(G.uSoftA, ...A); gl.uniform4f(G.uSoftB, ...B, 0.1 * un, 3000 * un); drawPoints(G); bind(5, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, how.to.fbo); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(postVao);
-      const c = programs(gl).sumsProg; gl.useProgram(c.prog); bind(3, T.soft.tx[0]); if (soft > 1) gl.generateMipmap(gl.TEXTURE_2D); bind(4, T.soft.tx[1]); if (soft > 1) gl.generateMipmap(gl.TEXTURE_2D);
+      const c = programs(gl).sumsProg; gl.useProgram(c.prog); bind(3, T.soft.tx[0]); gl.generateMipmap(gl.TEXTURE_2D); bind(4, T.soft.tx[1]); gl.generateMipmap(gl.TEXTURE_2D);
       gl.uniform1i(c.U.uA, 3); gl.uniform1i(c.U.uB, 4);
       gl.uniform4f(c.U.uSoftA, ...A); gl.uniform4f(c.U.uSoftB, ...B, 0, 0); gl.uniform3f(c.U.uLook, P.xcol === 'white' ? 1 : P.xcol === 'scene' ? 2 : 0, P.xneg === 'on' ? 1 : 0, 0); gl.uniform3fv(c.U.uBack, P.bg); gl.uniform1f(c.U.uClear, P.clear ? 1 : 0);
       draw3(); bind(3, null); bind(4, null); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
