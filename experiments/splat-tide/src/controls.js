@@ -14,7 +14,7 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
+  const PTS = {mode: 'points'}, XRAY = {mode: 'points', ptlook: 'xray'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
 
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
@@ -28,6 +28,17 @@
           K('dens', 'Points', .1, c ? 2 : 8, .05, c ? .6 : 1, v => (v * SplatTide.POINTS / 1e6).toFixed(1) + 'M', 'How many points the scene is made of. More give a finer grain and fuller surfaces, but run slower; fewer are drawn a little larger. New ones take a moment to appear.', PTS),
           K('sdens', 'Density', .1, 1, .01, c ? .6 : 1, pct, 'How many of the splats are drawn. Fewer are drawn a little larger, and run faster.', {mode: 'splats'}),
           K('pt', 'Point size', .5, 4, .05, 1.9, x2, '', PTS),
+          seg('ptlook', 'Points are', [['solid', 'Solid'], ['glow', 'Glow'], ['xray', 'X-ray']], 'solid', 'Solid: each point hides what is behind it. Glow: points are specks of light, and where many lie together it gets brighter. X-ray: you see through everything; walls and edges seen from the side show brightest.', PTS),
+          K('ptop', 'Opacity', .02, 1, .01, 1, pct, 'Below 100% you see through the points to what lies behind them.', {mode: 'points', ptlook: 'solid'}),
+          K('ptglow', 'Brightness', .05, 4, .05, 1, x2, '', {mode: 'points', ptlook: 'glow'}),
+          K('pthalo', 'Halo', 1, 10, .1, 4, x2, 'How far the light of each point spreads round it.', {mode: 'points', ptlook: 'glow'}),
+          K('ptthru', 'Shines through', 0, 1, .01, .8, off(pct), 'How much light from further back comes through what is in front.', {mode: 'points', ptlook: 'glow'}),
+          K('ptdark', 'Dark behind', 0, 1, .01, .85, off(pct), 'Dims the sky and the haze, so the lights stand out. In a bright scene they would hardly show.', {mode: 'points', ptlook: 'glow'}),
+          K('xpower', 'Strength', .05, 4, .05, 1, x2, 'More rays: thin things show too, thick ones burn out.', XRAY),
+          K('xreach', 'Reaches', 2, 120, 1, 20, f1, 'How far the rays go. Short: only what is near you. Far: the whole place at once, layer over layer.', XRAY),
+          K('xedge', 'Edges', 0, 1, .01, .8, off(pct), 'Surfaces you look along shine brighter than those you look straight at, so things show as outlines.', XRAY),
+          seg('xcol', 'Colour', [['blue', 'Blue'], ['white', 'White'], ['scene', 'Its own']], 'blue', 'Its own: the scene\'s colours, or those of the waves.', XRAY),
+          seg('xneg', 'Negative', [['off', 'Off'], ['on', 'On']], 'off', 'Dark on light.', XRAY),
           K('asm', 'Assembled', 0, 1, .01, 1, pct, 'Below 100% the points fly apart into dust. Move it, or press Assemble, to see the place put itself together.', PTS)]},
         {name: 'Endless', open: true, rows: [
           {...seg('endless', 'Goes on for ever', [['off', 'Off'], ['on', 'On']], 'off', 'The far end of a street joins its beginning, so you never reach the end. The walk follows the street and its corners. For a file of your own; the jungle\'s path is a loop already.', () => o.mine()), lfo: false},
@@ -53,7 +64,7 @@
           K('tilefloat', 'Float', 0, 4, .05, 1, off(x2), 'How far they come toward you.', {mode: 'points', mosaic: '>0'}), K('tilesp', 'Speed', 0, 4, .05, 1, still, '', {mode: 'points', mosaic: '>0'}),
           K('edge', 'Dissolve at edges', 0, 1, .01, .6, off(pct), 'The scene only holds together where you look.', PTS)]},
         {name: 'Network', open: true, rows: [
-          {...K('nodes', 'Marks', 0, 3000, 10, c ? 350 : 600, off(num), 'Points picked out and joined up. They shine more where a wave passes.'), lfo: false},
+          {...K('nodes', 'Marks', 0, 20000, 10, c ? 350 : 600, off(num), 'Points picked out and joined up. They shine more where a wave passes.'), lfo: false},
           K('netgain', 'Brightness', 0, 3, .01, 1.2, off(x2)),
           {...K('partners', 'Links each', 1, 6, 1, 3, num), lfo: false}, {...K('nreach', 'Longest link', .5, 20, .5, 5, f1), lfo: false},
           K('linew', 'Line width', .5, 5, .1, 1.6, v => f1(v) + ' px'), K('netpulse', 'Front flash', 0, 4, .05, 1.5, off(x2), 'Links flare as a wave front crosses them.'), K('netsignal', 'Signals', 0, 2, .01, .6, off(x2), 'Packets of light running along the links.')]},
@@ -239,7 +250,7 @@
     {name: 'Night walk', values: {...QUIET, color: .25, lights: 6, light: 4, lrange: 5, haze: 2.4, head: .8, ambient: .06, sky: 'colour', c_bg: '#020308', fog: .02, trail: .5, ...palOf(1), bloom: .8, hal: .8, streak: 1, grain: .4}},
     {name: 'Wet street', desc: 'For a street of your own at night: its own colours, on a wet floor in the rain.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
     {name: 'Neon alley', desc: 'For the alley: haze lit by its signs, a wide glow round everything that shines, a wet floor.', values: {...QUIET, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetshine: .7, air: 1, airpatch: .6, airdrift: 1, fog: 0, bloom: .9, glowwide: 1, hal: .3, streak: .15, grain: .35, trail: .15, chroma: .35}},
-    {name: 'Gravity alley', desc: 'For the gravity alley: haze, neon and wet streets, with more to see far off, where other streets hang.', values: {...QUIET, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .006, focus: 18, wet: 1, wetshine: .7, air: .7, airpatch: .6, airdrift: 1, fog: 0, bloom: .8, glowwide: .9, hal: .3, streak: .15, grain: .3, trail: .15, chroma: .3, fov: 66, sky: 'colour', c_bg: '#050308'}},
+    {name: 'Gravity alley', desc: 'For the gravity alley: haze, neon and wet streets, with more to see far off, where other streets hang.', values: {...QUIET, mode: 'splats', pitch: 5, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .006, focus: 18, wet: 1, wetshine: .7, air: .7, airpatch: .6, airdrift: 1, fog: 0, bloom: .8, glowwide: .9, hal: .3, streak: .15, grain: .3, trail: .15, chroma: .3, fov: 66, sky: 'colour', c_bg: '#050308'}},
     {name: 'Sakura hill', desc: 'For the hill: its own soft evening light, a little haze, petals coming down.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1.05, glow: 0, pt: 1.9, aperture: .004, wet: 0, air: .34, airpatch: .25, airdrift: .6, fog: .003, bloom: .35, glowwide: .5, hal: .1, grain: .12, chroma: .15, drift: .7, fall: .7, fallsway: 1, fallwind: .25}},
     {name: 'Running water', desc: 'For a street of your own at night, with a stream running over the floor.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetmode: 'flow', waves: 1.2, rain: .1, wetdark: .85, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
     {name: 'Laser flashes', desc: 'Beams that flash up ahead and light the place. In a street of your own the floor is wet too.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, aperture: .015, wet: 1, laser: 2, lasrate: 2, lashaze: 1.4, ambient: .45, head: .15, sky: 'colour', c_bg: '#030406', trail: .4, bloom: .8, hal: .8, streak: .6, grain: .35, chroma: .5}},
@@ -253,6 +264,8 @@
     {name: 'Swirl lens', desc: 'The edges are wound round a clear middle.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'swirl', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Soft rainbow', desc: 'Lights open into soft discs of split colour.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'ring', prismdir: 200, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Bubble lens', desc: 'Seen through a drop of glass: everything bows round the middle and crowds at the rim.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'bubble', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'X-ray', desc: 'You see through everything: walls and stems show as pale outlines, layer over layer.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.5, aperture: 0, fog: 0, ptlook: 'xray', bloom: .3, grain: .3}},
+    {name: 'Made of light', desc: 'Points that glow instead of hiding each other.', values: {...QUIET, color: .35, contrast: 1.2, glow: .3, pt: 1.2, aperture: .01, sky: 'colour', c_bg: '#020306', ptlook: 'glow', pthalo: 6, ptglow: 1.8, bloom: .6, hal: .4, grain: .2, trail: .3}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
   ];
 

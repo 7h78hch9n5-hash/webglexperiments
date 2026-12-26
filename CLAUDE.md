@@ -1405,6 +1405,12 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 
 ## Open offers, not yet decided
 
+- Splat Tide, scenes of 100 million points (2026-12-26; the owner likes the idea: "let's wait for now but keep this idea"; don't start unasked). His two wishes: draw only what
+  the camera sees, and fewer, larger points far off. Today followPoints does both simply, but the whole file is read into memory and thinned to 6M splats (a phone 2.5M).
+  Plan: prepare once into boxes inside boxes (an octree: coarse in the big ones, finer detail in the small ones); fetch the boxes in view by their size on screen, drop those left behind;
+  a fixed budget of points a frame (guesses, not measured: 8M on the Mac, 1 to 2M on a phone); later skip what walls hide. Renders wait for full detail on every frame. Points first; Splats need sorting, so a
+  smaller budget. First for files opened from his disk (read in pieces, nothing uploaded), tested with a made-up 100M scene. About 1 GB packed: too big for GitHub Pages, a public one needs other storage.
+  Still to ask him: which real scan or scene, its file type and size.
 - A GitHub Actions check that opens the live site after each deploy and screenshots it.
 - Removing the personal email from the first commit (see above).
 
@@ -1596,6 +1602,13 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - The sky of a file of your own (2026-12-25, the owner's Flower Hills: its sky lies 1,400 m away and the fog swallowed it): what lies beyond scene.farR is the sky. paintSky bakes it once at load into a picture
   all round (scene.skyPic, 2048 x 1024; dark under the horizon so gaps don't shine), drawn behind the points and the splats when Scene › Sky is The scene's (both ways of drawing now); its splats skip lamps, waves and
   nearly all fog (uSkyOwn), and the fog fades to the sky's low colour. Sky › Its colour is as before; the jungle has no farR and is unchanged (stills identical). A .ply carries no motion: nothing reads any.
+- Gravity alley in code (2026-12-26, branch `claude/project-thread-4lg8l5`; src/gravity.js): Scene › Gravity alley, or `?scene=gravity` (preset Gravity alley, Splats; a phone Points). The owner's picks: the street stands still (folding is a later step),
+  hard corners only, the view tips over late, as you pass the corner. Five streets (corners up, right, down, right, up; STREETS) are built and lit once, then drawn four times, each time turned; that closes into one loop of 20 streets, others hang upside down 24 m overhead.
+  gravityPlan() is handed to alleyWorker(other) and brings its own streets, cut along the slant at each corner (place()), air and copies near the joins (for the light); everything else is the alley's. raise() is the shared worker team. The alley itself comes out byte for byte as before:
+  check that after any change to alley.js. K = 16: seen only from far off, lit in patches three times as wide.
+  engine.js: scene.bend = routeOf(store.bend). Everything is drawn in the frame of the level you are on (the streets that share one up), so floor, haze, lasers and scan keep y as up; the frame changes at the middle of an upward or downward corner, where beams and ripples are carried over (movedBeam).
+  Copies carry a full turn (m.R, m.t; uTurn / uShift); axesOf(c) gives look, right and up: use it, not yaw and pitch. In Splats all four copies are sorted as one (sortBent, copy number in the top 4 bits). Near a corner the next level's wet floor gets a mirror of its own (`second`), so nothing pops.
+  Camera › Walk › Tips over in (`tipping`, metres). Views of a camera path are kept there as metres along, height, metres aside.
 - Bamboo forest in code (2026-12-25, branch `claude/project-thread-y6doma`; src/bamboo.js; after a photo the owner sent, no Blender scene): Scene › Bamboo, or the link `?scene=bamboo` (applies the preset Bamboo forest).
   makeBamboo() runs bambooWorker() in one worker, self-contained (call it in node to look at the numbers). One stretch of 40 m that wraps: put() brings every z back into it, noise and light repeat with it, so nothing is cut at the seam.
   Stems (the first 13 placed as in the photo, the rest thrown), joints, branches, leaf sprays, dwarf bamboo, soil. A leaf is one long splat (two when near). Light: thickness in 25 cm cells, through() sweeps it from the sun and
@@ -1616,5 +1629,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   In the app's hidden pane requestAnimationFrame can run once a second whatever is drawn (Points too): time view.render + readPixels in a loop instead.
   thin 10, not 22: at 22 the card was at its limit and Chrome paused for a second now and then. requestAnimationFrame hides that: measure by drawing a frame and reading a pixel back. Mac Studio: 60 frames a second walking, also at 2560 x 1440.
   NOT checked: Safari, a real phone, a whole MP4.
+- How points are drawn (2026-12-26; Scene › Points are, `ptlook` solid / glow / xray, only when Drawn as Points): Opacity (`ptop`, solid), Brightness and Shines through (`ptglow`, `ptthru`), x-ray Strength, Reaches, Edges, Colour, Negative (`xpower`,
+  `xreach`, `xedge`, `xcol`, `xneg`). All but plain solid go through softPass in engine.js: the points twice, first their depth only (which the later passes read too), then added up unsorted in two half-float pictures (T.soft, SH_PFS_SOFT, the vertex shader
+  with #define SOFT), then `sums` makes the picture. So about twice the work a frame. X-ray covers the sky and leaves out the wet floor and the haze; its brightness goes by the logarithm, as film. Presets X-ray, Made of light.
+  Glow was redone the same day (the owner: not right; it was flat discs, and burnt out white with Tiles on, which is the opening look): each point is a small core with a halo that ends before the dot does (`pthalo`, 1..10; wider = more pixels, slower), bright
+  things shine far more than dim ones, the sums rise slowly so no scene burns out, the grain is no longer swelled by Tiles, and Dark behind (`ptdark`) dims the sky and haze first.
+  Network: up to 20,000 marks; buildNetwork finds neighbours by boxes (same links as before, 0.4 s at worst). Solid at 100% is unchanged to the byte. Stills only, jungle, alley, sakura and the studio (see-through too); NOT the speed on a real GPU.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.
