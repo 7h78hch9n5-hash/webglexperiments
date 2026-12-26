@@ -175,7 +175,7 @@
           if (f) { v[i] = 1; b[i * 4] = R / f; b[i * 4 + 1] = g / f; b[i * 4 + 2] = B / f; } } a = b; w = v; }
       for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const i = (x + nx * (y + ny * z)) * 4, q = what(AIR.x + (x + 0.5) * CELL, AIR.y + (y + 0.5) * CELL, AIR.z + (z + 0.5) * CELL, 0.42);
         a[i + 3] = q === 'house' ? 0 : q === null ? 0.45 : 0.6 + 0.6 * exp(-q / 0.8); for (let c = 0; c < 3; c++) a[i + c] += 0.05 * all[c] + 0.3 * SKY[c]; }
-      return {...AIR, data: a, open: [0, 1, 2].map(c => 0.05 * all[c] + 0.3 * SKY[c])};
+      return {...AIR, data: a, out: [0, 1, 2].map(c => 0.05 * all[c] + 0.3 * SKY[c])};
     }
     return {lay, place, moved, by, copies, parts, airSpots, airOf, streets: STREETS, frames, rounds, W, HIGH, onto};
   }

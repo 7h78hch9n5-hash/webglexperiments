@@ -14,7 +14,7 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'}, XRAY = v => v.mode === 'points' && v.ptlook === 'xray' || v.xcut !== 'off', XCUT = v => v.xcut !== 'off', LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
+  const PTS = {mode: 'points'}, XRAY = v => v.mode === 'points' && v.ptlook === 'xray' || v.xcut !== 'off', XCUT = v => v.xcut !== 'off', WAKE = ['wakeglow', 'wakelift', 'wakeloose', 'wakeswell', 'wakebuzz', 'wakegone', 'wakecol'], SCAN = {scan: '>0'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
 
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
@@ -133,6 +133,9 @@
           K('fall', 'Falls at', 0, 4, .05, .7, v => v ? v.toFixed(2) + ' m/s' : 'still', 'How fast petals or leaves come down. Still: they hang in the air.', () => !!o.falls && o.falls()),
           K('fallsway', 'Sways', 0, 4, .05, 1, off(x2), 'How far they swing from side to side on the way.', () => !!o.falls && o.falls()),
           K('fallwind', 'Wind', -4, 4, .05, .25, v => v ? v.toFixed(2) + ' m/s' : 'none', 'Carries them across the street: to the right, or to the left.', () => !!o.falls && o.falls())]},
+        {name: 'Blowing sand', open: true, rows: [
+          K('blow', 'Amount', 0, 1, .01, .7, off(pct), 'Sand that the wind takes off the crests.', () => !!o.blows && o.blows()),
+          K('blowsp', 'Wind', 0, 30, .5, 9, v => v ? v.toFixed(1) + ' m/s' : 'still', 'How fast it is carried off.', () => !!o.blows && o.blows())]},
         {name: 'Pointer', open: true, rows: [
           K('ptr', 'Push', -3, 3, .05, 1, off(f2), 'Right of the middle pushes the scene apart, left pulls it in.'),
           K('ptrtwist', 'Twist', -6, 6, .1, 0, off(f1), 'Turns the scene round the pointer, like water going down a drain.'),
@@ -155,19 +158,37 @@
           K('lightsp', 'Speed', 0, 3, .05, 1, still, '', {lights: '>0'}),
           K('head', 'Headlamp', 0, 3, .05, .5, off(x2), 'A light from where you stand.')]},
         {name: 'Sun', open: true, rows: [
+          K('sunh', 'Height', 1, 75, .5, 11, v => (+v.toFixed(1)) + '°', 'How high the sun stands. Low: long shadows and red light. High: short ones, white light and a blue sky.', () => !!o.sunmoves && o.sunmoves()),
+          K('sunpow', 'Strength', 0, 3, .05, 1, off(x2), 'How strong the sunlight is. Less leaves the soft light of the sky, more makes the lit sides glare against the shadows.', () => !!o.sunmoves && o.sunmoves()),
           K('sunglare', 'Glare', 0, 3, .05, 1, off(x2), 'The sun itself, with its rays. It flickers as you walk and stems pass before it.', () => !!o.sun && o.sun()),
-          K('backlit', 'Light through leaves', 0, 1, .01, 1, off(pct), 'Leaves glow when you look toward the sun, and are darker when you look away from it.', () => !!o.sun && o.sun())]},
+          K('backlit', 'Light through leaves', 0, 1, .01, 1, off(pct), 'Leaves glow when you look toward the sun, and are darker when you look away from it.', () => !!o.sun && o.sun() && !(o.blows && o.blows()))]},
         {name: 'Air', open: true, rows: [
           K('air', 'Haze', 0, 4, .05, 1, off(x2), 'Mist in the air of the place, lit by its own lamps or its sun, and shaded by what stands in their way.', () => !!o.air && o.air()),
-          K('airpatch', 'Patchiness', 0, 1, .01, .6, off(pct), 'How unevenly it hangs.', () => !!o.air && o.air()), K('airdrift', 'Drift', 0, 4, .05, 1, still, 'How fast it moves.', () => !!o.air && o.air())]},
+          K('airpatch', 'Patchiness', 0, 1, .01, .6, off(pct), 'How unevenly it hangs.', () => !!o.air && o.air()), K('airdrift', 'Drift', 0, 4, .05, 1, still, 'How fast it moves.', () => !!o.air && o.air()),
+          seg('aircol', 'Haze colour', [['own', 'Its own'], ['pick', 'Pick one']], 'own', 'Its own: the colour of the light in it. Over open land the sky low down and the hills far off take the colour as well.', () => !!o.air && o.air()),
+          {type: 'color', when: v => v.aircol === 'pick' && !!o.air && o.air(), colors: [{k: 'c_air', label: 'Haze', value: '#e08a5a'}]}]},
         {name: 'Scan', open: true, rows: [
           K('scan', 'Brightness', 0, 3, .05, 1, off(x2), 'A thin sheet of light sweeping through the scene.'),
-          K('scansp', 'Speed', .1, 3, .05, 1, x2, '', {scan: '>0'}), K('scanw', 'Width', .05, 3, .05, .4, f2, '', {scan: '>0'}),
+          {type: 'color', when: SCAN, colors: [{k: 'c_scan', label: 'Scan', value: '#b3f2ff'}]},
+          K('scansp', 'Speed', .05, 3, .05, 1, x2, '1× crosses its whole way in six seconds. With a long Reach it moves faster, so turn this down.', SCAN), K('scanw', 'Width', .05, 3, .05, .4, f2, '', {scan: '>0'}),
           {k: 'scanway', type: 'chips', label: 'Direction', options: [['up', 'Up'], ['down', 'Down'], ['right', 'Left to right'], ['left', 'Right to left'], ['away', 'Away from you'], ['near', 'Toward you'], ['out', 'Rings out'], ['in', 'Rings in'], ['round', 'Round you'], ['own', 'Your own']], value: 'own', tip: 'Away and Toward: a wall of light along the way ahead. Rings: circles on the ground, with you in the middle. Round you: turns like radar. Your own: set with Tilt and Turn.', when: {scan: '>0'}},
           K('scantilt', 'Tilt', 0, 90, 1, 90, deg, '90°: climbs from the ground up. 0°: sweeps sideways.', {scan: '>0', scanway: 'own'}),
           K('scanturn', 'Turn', 0, 360, 5, 0, deg, 'Which way it sweeps when it is tilted.', v => v.scan > 0 && v.scanway === 'own' && v.scantilt < 90),
           seg('scanmove', 'Then', [['loop', 'Starts again'], ['back', 'Comes back']], 'loop', '', v => v.scan > 0 && v.scanway !== 'round'),
-          K('scanreach', 'Reach', .1, 3, .05, 1, x2, 'How far it travels before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scanfade', 'Fades out', 0, 1, .01, .4, off(pct), 'Over how much of its way it fades away, before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scandim', 'Darken the rest', 0, 1, .01, .2, off(pct), '', {scan: '>0'})]},
+          K('scanreach', 'Reach', .1, 20, .1, 1, x2, 'How far it travels before it starts again. 1× is about 36 units along the way, 20× crosses even very large scenes.', v => v.scan > 0 && v.scanway !== 'round'), K('scanfade', 'Fades out', 0, 1, .01, .4, off(pct), 'Over how much of its way it fades away, before it starts again.', v => v.scan > 0 && v.scanway !== 'round'), K('scandim', 'Darken the rest', 0, 1, .01, .2, off(pct), '', SCAN),
+          seg('scandark', 'Dark', [['always', 'Always'], ['near', 'As it comes']], 'always', 'Always: everything but the scan stays dark. As it comes: a place darkens while the scan is on its way there, and turns light again once it has passed.', v => v.scan > 0 && v.scandim > 0),
+          K('scanahead', 'Darkens before', .1, 6, .1, 1.5, v => v.toFixed(1) + ' s', 'How long before the scan arrives a place starts to darken.', v => v.scan > 0 && v.scandim > 0 && v.scandark === 'near'),
+          K('scanafter', 'Recovers after', .1, 10, .1, 2, v => v.toFixed(1) + ' s', 'How long after the scan has passed it takes to be as light as before.', v => v.scan > 0 && v.scandim > 0 && v.scandark === 'near'),
+          sub('In its wake', SCAN),
+          K('wakelen', 'Lasts', .2, 15, .1, 2.5, v => v.toFixed(1) + ' s', 'How long a place takes to settle again after the scan has passed.', v => v.scan > 0 && WAKE.some(k => v[k] > 0)),
+          K('wakeglow', 'Glow', 0, 4, .05, 0, off(x2), 'What it has passed shines on for a while.', SCAN),
+          {type: 'color', when: {scan: '>0', wakeglow: '>0'}, colors: [{k: 'c_wake', label: 'Glow', value: '#ff8a4c'}]},
+          K('wakelift', 'Lift', 0, 12, .05, 0, off(f1), 'Everything it passes rises off its place and comes down again. The number is how high.', SCAN),
+          K('wakeloose', 'Comes apart', 0, 4, .05, 0, off(x2), 'The place falls to dust behind the scan, then puts itself together again.', SCAN),
+          K('wakeswell', 'Swell', 0, 5, .05, 0, off(x2), 'Points or splats grow, then shrink back.', SCAN),
+          K('wakebuzz', 'Tremble', 0, 4, .05, 0, off(x2), 'Things shake as if struck.', SCAN),
+          K('wakegone', 'Wiped away', 0, 1, .01, 0, off(pct), 'This share of what it passes is gone, and comes back bit by bit.', SCAN),
+          K('wakecol', 'Wave colours', 0, 1, .01, 0, off(pct), 'The colours of the waves show behind the scan, also where they are turned off.', SCAN)]},
         {name: 'Lasers', open: true, rows: [
           K('laser', 'Brightness', 0, 4, .05, 0, off(x2), 'Beams of light that flash up ahead of you and fade. Each lights the walls, the ground and the air round it. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy.'),
           {type: 'buttons', when: LAS, buttons: [{label: 'Flash now', onClick: () => o.flash()}]},
@@ -191,6 +212,8 @@
             {...K('steer', 'Turns to the pointer', 0, 3, .05, 1, off(x2), 'While you hold, the camera turns toward where the pointer is, faster the farther it is from the middle. Off: drag to turn while you walk.'), lfo: false}]),
           K('at', 'Place along the walk', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
           K('tipping', 'Tips over in', .4, 14, .1, 3.5, v => v.toFixed(1) + ' m', 'Where the street goes up a wall or down over an edge, your view tips until that is your floor. This is how many metres of walking it takes. Short: all at once at the corner. Long: slowly, from well before it.', () => !!o.bends && o.bends()),
+          K('bank', 'Leans into turns', 0, 60, 1, 0, off(deg), 'The picture tips over in the bends of the way, like a plane in a turn: this far in a tight one.'),
+          K('tip', 'Follows the slope', 0, 2, .05, 0, off(pct), 'The view tips up where the way climbs and down where it falls. 100%: exactly as steep as the ground; more exaggerates it.', () => !!o.slopes && o.slopes()),
           K('sway', 'Looks about', 0, 3, .05, 1, off(x2)),
           K('yaw', 'Look sideways', -180, 180, 1, 0, deg), K('pitch', 'Look up or down', -70, 70, 1, 0, deg), K('up', 'Higher', -3, 24, .05, 0, f2), K('fwd', 'Forward', -30, 30, .1, 0, f1)]},
         {name: 'Focus', open: true, rows: [
@@ -274,9 +297,14 @@
     {name: 'Sakura hill', desc: 'For the hill: its own soft evening light, a little haze, petals coming down.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1.05, glow: 0, pt: 1.9, aperture: .004, wet: 0, air: .34, airpatch: .25, airdrift: .6, fog: .003, bloom: .35, glowwide: .5, hal: .1, grain: .12, chroma: .15, drift: .7, fall: .7, fallsway: 1, fallwind: .25}},
     {name: 'Running water', desc: 'For a street of your own at night, with a stream running over the floor.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetmode: 'flow', waves: 1.2, rain: .1, wetdark: .85, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
     {name: 'Laser flashes', desc: 'Beams that flash up ahead and light the place. In a street of your own the floor is wet too.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, aperture: .015, wet: 1, laser: 2, lasrate: 2, lashaze: 1.4, ambient: .45, head: .15, sky: 'colour', c_bg: '#030406', trail: .4, bloom: .8, hal: .8, streak: .6, grain: .35, chroma: .5}},
+    {name: 'Scan: afterglow', desc: 'A line of light runs away from you. Behind it the place rises, shines like embers and settles again.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, scan: 2.5, scanw: .3, scansp: .6, scandim: .5, scanway: 'away', scanreach: 1.5, c_scan: '#8fd8ff', c_wake: '#ff7a36', wakelen: 4, wakeglow: 1.6, wakelift: 1.2, wakeswell: .5, bloom: .7, trail: .4}},
+    {name: 'Scan: undone', desc: 'Rings go out from where you stand. What they pass falls to dust, and puts itself together again.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, scan: 2, scanw: .35, scansp: .6, scandim: .2, scanway: 'out', scanreach: 1.5, c_scan: '#ffffff', wakelen: 5, wakeloose: 1.6, wakegone: .35, wakebuzz: .4, bloom: .6, trail: .5}},
+    {name: 'Scan: dusk', desc: 'The place grows dark as the scan comes near, and light again behind it.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, scan: 2, scanw: .35, scansp: .6, scandim: .95, scandark: 'near', scanahead: 2, scanafter: 2.5, scanway: 'away', scanreach: 1.5, bloom: .5, trail: .3}},
     {name: 'Thermal', desc: 'Seen through a thermal camera, with the scan sweeping through as a wave of heat.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.9, aperture: 0, lights: 4, light: 2, ambient: .8, scan: 1, scansp: .7, scanw: .6, scandim: 0, scanway: 'away', therm: 1, trail: .5, bloom: .3, grain: .5}},
     {name: 'Splitter lens', desc: 'Through cut glass held in front of the lens: a soft double of everything, with rainbow edges.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, lights: 4, prism: .8, prismoff: .13, prismsoft: 6, prismfringe: 1.2, bloom: .7, hal: .6, streak: .3, chroma: .6, grain: .3, trail: .2}},
     {name: 'Bamboo forest', desc: 'For the bamboo: the low sun, its light through the leaves and in the mist, the forest\'s own colours.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.2, glow: 0, pt: 1.5, aperture: 0, drift: 1, air: .6, airpatch: .5, airdrift: 1, sunglare: 1, backlit: 1, fog: 0, bloom: .5, glowwide: .5, hal: .1, grain: .1, chroma: .15, pitch: 7, up: 0, breath: .5}},
+    {name: 'Sand dunes', desc: 'For the dunes: the last sun from the side, long shadows, dust in the air and sand blowing off the crests.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.1, glow: 0, pt: 1.5, aperture: 0, drift: 0, air: .5, airpatch: .3, airdrift: 1, sunglare: .75, backlit: 0, blow: .7, blowsp: 9, fog: 0, bloom: .3, glowwide: .4, hal: .1, grain: .1, chroma: .1, ptr: 0, breath: .5}},
+    {name: 'Skyline', desc: 'For the city of towers: fog that glows from the streets, lit windows and signs shining through it.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1.1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: 1, airpatch: 1, airdrift: 1, fog: 0, fov: 38, breath: .5, drift: 0, bloom: .4, glowwide: .75, ptr: 0, hal: .1, grain: .15, chroma: .1}},
     {name: 'Zoom lens', desc: 'The middle is sharp, the edges are pulled out of it and go soft.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'zoom', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Streak lens', desc: 'Light drawn out along a slant beside a clear strip.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'line', prismdir: 52, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Repeat lens', desc: 'The picture stands beside itself, softer each time.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'again', prismdir: 0, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
@@ -294,11 +322,11 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', neonT: 'neonsp'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp'};
   function createClock() {
     const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: [], cuts: [], zaps: []};      // (cuts, zaps: x-ray and failing current that were called for)
     let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;
