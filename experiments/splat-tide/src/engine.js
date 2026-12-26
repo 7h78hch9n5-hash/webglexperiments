@@ -1089,8 +1089,8 @@ void main(){
     return {
       dispose() { bufs.forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(vao); },
       // m: projection x view; slack: how far points may stray from their place (Infinity: anywhere); copies: where the scene is drawn, use(copy): tells the shader
-      draw(U, d, eye, m, slack, copies, use, warp) {
-        if (warp) return this.drawBent(U, d, eye, m, slack, copies, use, warp);
+      draw(U, d, eye, m, slack, copies, use, warp, least) {
+        if (warp) return this.drawBent(U, d, eye, m, slack, copies, use, warp, least);
         const all = copies.map(c => { const q = c.m; if (q.R) { const R = q.R, t = q.t, v = [eye.x - t[0], eye.y - t[1], eye.z - t[2]], [ex, ey, ez] = [0, 1, 2].map(k => R[k] * v[0] + R[3 + k] * v[1] + R[6 + k] * v[2]), M = new Float32Array(m);
             for (let i = 0; i < 4; i++) { for (let k = 0; k < 3; k++) M[k * 4 + i] = m[i] * R[k] + m[4 + i] * R[3 + k] + m[8 + i] * R[6 + k]; M[12 + i] = m[i] * t[0] + m[4 + i] * t[1] + m[8 + i] * t[2] + m[12 + i]; } return {c, e: {x: ex, y: ey, z: ez}, M}; }
           const x = eye.x - q.x, z = eye.z - q.z, e = {x: q.c * x + q.s * z, y: eye.y - q.y, z: -q.s * x + q.c * z}, M = new Float32Array(m);
@@ -1128,8 +1128,9 @@ void main(){
         }
         gl.bindVertexArray(null);
       },
-      // the same in a street that is bent as it is drawn: here a chunk is a ball round where its middle is seen
-      drawBent(U, d, eye, m, slack, copies, use, warp) {
+      // the same in a street that is bent as it is drawn: here a chunk is a ball round where its middle is seen. least: chunks with fewer points than this are left out
+      // (in the mirror picture two thirds of them, far away, bring a fifteenth of the points)
+      drawBent(U, d, eye, m, slack, copies, use, warp, least) {
         const sides = [[1, 0], [-1, 0], [1, 1], [-1, 1]].map(([s, k]) => { const v = [0, 4, 8, 12].map(i => m[i + 3] + s * m[i + k]), l = Math.hypot(v[0], v[1], v[2]); return v.map(q => q / l); }), all = []; let sum = 0;
         for (const q of copies) for (const c of chunks) {
           const b = c.box, z = (b[2] + b[5]) / 2 + q.m.t[2], r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2; if (Math.abs(z - warp.z) > warp.reach + r || q.side && Math.abs(z - warp.z) < warp.beside) continue;
@@ -1138,7 +1139,7 @@ void main(){
         }
         const rate = budget * d / (sum || 1); let now = null; gl.uniform4f(U.uDens, rate, near, fade, maxR); gl.uniform1f(U.uPtBase, 1.7); gl.bindVertexArray(vao);
         for (const [q, c, far] of all) {
-          const most = c.area * rate * wants(far); if (most < 0.5) continue; if (q !== now) use(now = q);
+          const most = c.area * rate * wants(far); if (most < least) continue; if (q !== now) use(now = q);
           const rounds = Math.floor(most / c.n), rest = Math.ceil(most - rounds * c.n);
           if (rounds) { gl.uniform4f(U.uChunk, c.lo, c.n, c.area, 0); gl.drawArraysInstanced(gl.POINTS, c.lo, c.n, rounds); }
           if (rest) { gl.uniform4f(U.uChunk, c.lo, c.n, c.area, rounds); gl.drawArrays(gl.POINTS, c.lo, rest); }
@@ -2163,7 +2164,7 @@ void main(){
     if (scene.follow) {
       const m = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) m[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
       const stray = S.asm < 1 ? Infinity : un * (1.5 + P.drift + P.shimmer * (1 + P.shimbuzz) + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + (P.gust > 0 ? P.gustfar * 12 : 0) + P.ptrring + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + (Math.abs(P.ptr) + Math.abs(P.ptrtwist)) * 2);
-      scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp);
+      scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5);
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
     if (soft) softPass(); else if (asPts) drawPoints(U);
