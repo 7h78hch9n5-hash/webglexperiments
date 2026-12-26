@@ -1621,6 +1621,9 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   thrown; heat() = where the streets glow. store.fly: holding flies level while you look the way it opens, down or up when you look farther down or up. The preset has Push off (ptr 0): it bites holes in towers.
   Fog (store.air.mist, only this scene): veilPass fills a 3D texture along the view with fog (fogProg: the baked glow and thickness x moving banks), fogSum adds it up front to back, veiled() in the splat and point shaders looks it up, so
   it works in Splats too, where hazeOver has no depth. Opacity byte 253 = a lamp, which shines farther through it. Light › Air's three sliders drive it. The brightest fog is rolled off toward pale in fogProg: without it it clips to flat cyan.
+  Fine detail (2026-12-26, later): towers within 21 of the middle (T.near) get side() in bays that stand back or forward (st.bays), ledges, window bars, smaller windows and plant() on the roof; each tower has dice of its own, so detail added to
+  one leaves the others as they are. store.crisp 2: every splat seen near is drawn as the straight-edged tile it stands for (SH_VS / SH_FS, vEdge < 0; big ones stay soft). Opacity byte 255 = ledges, bars, railings: fewer beyond store.thin.
+  About 1.4M splats (a phone 0.9M). fogProg's last lines roll the brightest fog off to pale, in upright shafts.
   Checked in the sandbox: beside the picture, desktop, phone emulation, the seam (99.5 against 100.5 on), the other four scenes still draw. NOT: a real GPU, Safari, a real phone, a whole MP4, the feel of the movement, the studio's Splat Tide after the merge.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

@@ -505,7 +505,7 @@ void main(){
   if (uThin > 0.0 && (petal || col.a > 0.998)) {
     float share = max(pow(min(1.0, uThin * (petal ? uPetals.x : 1.0) / length(t.xyz)), 1.4), 0.1), mine = fract(float(aIdx & 65535u) * 0.618034);
     if (mine > share) return;
-    room = 1.0 / sqrt(share); col.a *= share > 0.999 ? 1.0 : smoothstep(0.0, 0.12, (share - mine) / share);
+    room = uPetals.y > 1.5 ? 1.0 : 1.0 / sqrt(share); col.a *= share > 0.999 ? 1.0 : smoothstep(0.0, 0.12, (share - mine) / share);
   }
   if (uSunny.w > 0.0 && texelFetch(uT2, tc, 0).a > 0.998) col.rgb = throughLeaf(col.rgb, at);
   vec3 sc = room * exp(vec3(float(sw & 255u), float((sw >> 8u) & 255u), float(b.x)) / 16.0 - 10.0) * uFill;
@@ -536,6 +536,11 @@ void main(){
   vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 4.0 - 2.0;
   if (petal) vEdge = uPetals.y * smoothstep(1.2, 3.0, sqrt(l2)) * smoothstep(0.75, 0.97, comp);      // (a petal seen near and sharp has an edge; a blurred one is a soft blob)
   if (vEdge > 0.99) c *= 0.63;      // (nothing of it lies outside its edge)
+  // a scene of flat walls and windows (store.crisp 2): seen near, every splat is the tile it stands for, with straight sides that lean as the wall does
+  if (uPetals.y > 1.5) {
+    float e = smoothstep(0.8, 2.2, sqrt(l2)) * smoothstep(0.7, 0.95, comp) * smoothstep(0.5, 0.3, sc.x / uUnit * 2.0);
+    if (e > 0.0) { vec2 u = vec2(dot(j0, N[0]), dot(j1, N[0])), v = vec2(dot(j0, N[1]), dot(j1, N[1])); major = min(1.0, 1024.0 / max(length(u), 1.0)) * 1.4142 * u; minor = min(1.0, 1024.0 / max(length(v), 1.0)) * 1.4142 * v; if (e > 0.99) c *= 0.5; vEdge = -e; }
+  }
   gl_Position = vec4(clip.xy / clip.w + (c.x * major + c.y * minor) * 2.0 / uViewport, 0.0, 1.0);
   vP = c;
 
@@ -564,6 +569,7 @@ void main(){
   if (A < -4.0) discard;
   float al = exp(A);
   if (vEdge > 0.0) { vec2 q = abs(vP); float r = max(max(q.x, q.y), (q.x + q.y) * 0.74), w = fwidth(r); al = mix(al, smoothstep(1.12 + w, 1.12 - w, r), vEdge); }
+  else if (vEdge < 0.0) { vec2 q = abs(vP), w = fwidth(vP) * 0.7; al = mix(al, smoothstep(0.72 + w.x, 0.72 - w.x, q.x) * smoothstep(0.72 + w.y, 0.72 - w.y, q.y), -vEdge); }
   al *= vCol.a;
   o = vec4(vCol.rgb * al, al);
 }`;
@@ -1429,11 +1435,13 @@ void main(){
     void main(){
       vec2 q = vUv * 2.0 - 1.0; vec3 d = normalize(uFwd + uRight * q.x + uUp * q.y), p = uEye + d * uHow.w * uS * uS, l = p - uAlong * floor(p.z / uAlong.z); float t = uHow.z;
       vec4 a = texture(uAir, (l - uLo) / uSize);
-      { float m = max(a.r, max(a.g, a.b)), k = 1.0 / (1.0 + 0.3 * max(0.0, m - 0.5)); a.rgb = mix(a.rgb * k, vec3(m * k), 0.24 * smoothstep(0.5, 1.5, m)); }      // the brightest fog goes pale and soft, not flat cyan
-      vec3 b = p * vec3(0.05, 0.075, 0.05) + vec3(t * 0.035, -t * 0.012, t * 0.02); vec3 w = vec3(vn(b + 3.1), vn(b + 17.7), vn(b + 41.3)) - 0.5;
+            vec3 b = p * vec3(0.05, 0.075, 0.05) + vec3(t * 0.035, -t * 0.012, t * 0.02); vec3 w = vec3(vn(b + 3.1), vn(b + 17.7), vn(b + 41.3)) - 0.5;
       vec3 e = b + w * 1.5; float n = vn(e) * 0.44 + vn(e * 2.1 + 5.0 + t * 0.02) * 0.27 + vn(e * 4.4 + 11.0 - t * 0.05) * 0.18 + vn(e * 9.1 + 2.0) * 0.11;
       float bank = smoothstep(0.46, 0.68, n), dull = smoothstep(0.28, 0.68, vn(p * vec3(0.034, 0.04, 0.034) + SEED + t * 0.008 + w * 0.8) * 0.65 + 0.35 * vn(p * 0.09 + w * 2.0)); dull = max(dull, smoothstep(0.7, 0.92, a.g));
-      o = vec4(a.rgb * mix(vec3(1.0), mix(vec3(0.36, 0.52, 0.56), vec3(1.16, 1.13, 1.1), dull) * (0.9 + 0.2 * bank), uHow.y) + vec3(0.1, 0.04, 0.04) * bank * dull * uHow.y, a.a * uHow.x * mix(0.1, 1.0, smoothstep(24.0, 82.0, uHow.w * uS * uS)) * mix(1.0, 0.25 + 8.0 * bank * bank, uHow.y)); }`, ['uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uS']);
+      o = vec4(a.rgb * mix(vec3(1.0), mix(vec3(0.36, 0.52, 0.56), vec3(1.16, 1.13, 1.1), dull) * (0.9 + 0.2 * bank), uHow.y) + vec3(0.1, 0.04, 0.04) * bank * dull * uHow.y, a.a * uHow.x * mix(0.1, 1.0, smoothstep(34.0, 90.0, uHow.w * uS * uS)) * mix(1.0, 0.25 + 8.0 * bank * bank, uHow.y));
+      // the brightest of it: in upright shafts between the towers, and rolled off to a pale, soft white instead of a flat blue
+      float m = max(o.r, max(o.g, o.b)), hot = smoothstep(0.55, 0.95, m), shaft = vn(vec3(p.x * 0.42 + w.x, p.y * 0.022 + 7.0, p.z * 0.42)); m *= 1.0 - 0.3 * hot * uHow.y * (1.0 - shaft) * smoothstep(0.0, 26.0, p.y); o.rgb *= m / max(max(o.r, max(o.g, o.b)), 1e-4);
+      float to = m < 0.7 ? m : 0.7 + 0.28 * (1.0 - exp((0.7 - m) / 0.24)); o.rgb = mix(o.rgb * to / max(m, 1e-4), vec3(0.8, 0.94, 0.98) * to, 0.75 * smoothstep(0.62, 1.05, m)); }`, ['uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uS']);
   const fogSum = postProgram(`precision highp sampler3D; uniform sampler3D uAir; uniform float uK, uN, uReachM;
     void main(){ ivec2 q = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0.0); float T = 1.0, was = 0.0;
       for (int i = 0; i <= int(uK); i++) { float s = (float(i) + 0.5) / uN, at = s * s * uReachM; vec4 v = texelFetch(uAir, ivec3(q, i), 0); float pass = exp(-v.a * (at - was)); sum += T * (1.0 - pass) * v.rgb; T *= pass; was = at; }
@@ -1923,7 +1931,7 @@ void main(){
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     gl.uniform1i(U.uVeil, 9); gl.uniform2f(U.uVeilK, veil.on && !how.mirror ? 1 : 0, veil.on ? scene.store.air.reach : 1);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
-    if (!asPts) { gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500)); gl.uniform2f(U.uPetals, scene.store.petals || 0, scene.store.crisp ? 1 : 0); }
+    if (!asPts) { gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500)); gl.uniform2f(U.uPetals, scene.store.petals || 0, +scene.store.crisp || 0); }
     if (!asPts && misty(P)) { const A = scene.store.air; airUp(A); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform4f(U.uMist, P.air, 0, 0.042, 0.016); gl.uniform1f(U.uMistFar, A.reach || 46); gl.uniform3f(U.uMistAlong, ...A.along); gl.uniform3f(U.uMistLo, A.x, A.y, A.z); gl.uniform3f(U.uMistSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); }
     gl.uniform4f(U.uSunny, ...(scene.store.sun || [0, 0, 0]), scene.store.sun ? (P.backlit == null ? 1 : P.backlit) : 0);
     gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);

@@ -48,7 +48,7 @@ const lookHome = () => { Object.assign(S.user, {yaw: 0, pitch: 0, ox: 0, oy: 0, 
 const flash = s => { if (!(V.laser > 0)) panel.set('laser', 2); clock.flash(s); };
 const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
 /* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more. soft: light enough to open as Splats on a phone too */
-const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '1', soft: true}};
+const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}};
 let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
 const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
