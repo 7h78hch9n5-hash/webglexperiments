@@ -1245,10 +1245,13 @@ void main(){
     c.x += user.ox + Math.sin(yaw) * P.fwd * u; c.z += user.oz - Math.cos(yaw) * P.fwd * u; c.y += user.oy + P.up * u;
     c.yaw = yaw; c.pitch = pitch;
     if (P.bank) { const bend = d => { const a = cfg.walk(t - d), b = cfg.walk(t + d); return (near(b.yaw, a.yaw) - a.yaw) / Math.max(1e-6, Math.hypot(b.x - a.x, b.z - a.z)); }; c.roll = banked(P, S, w ? (bend(2.5) + bend(5)) / 2 : 0, u, w ? yaw - w.yaw : 0); }
+    if (P.tip && w) { const rise = d => { const a = cfg.walk(t - d), b = cfg.walk(t + d); return (b.y - a.y) / Math.max(1e-6, Math.hypot(b.x - a.x, b.z - a.z)); }; tipped(P, c, (rise(1.5) + rise(3.5)) / 2, yaw - w.yaw); }
     return aimed(c);
   }
   /* leaning into the turns, as a plane does: P.bank degrees in a tight one. bend: how much the way turns to the right for each unit of length. It goes by the place
      alone, so a moment looks the same each time; only the turning you do yourself while you walk (user.turn, a second) comes on top. Looking back along the way it leans the other way */
+  // looking up a slope and down it, as far as it climbs where you are (rise: for each step along the way) and as far as you look along the way (off: how far you have turned from it)
+  const tipped = (P, c, rise, off) => { c.pitch = Math.max(-1.3, Math.min(1.3, c.pitch + P.tip * Math.atan(rise) * Math.cos(off))); };
   const banked = (P, S, bend, u, off) => P.bank * Math.PI / 180 * Math.tanh(bend * u / 0.03 + (S.user.turn || 0) / 0.6) * Math.cos(off);
   function bankOnPath(P, t, u, yaw) {
     const v = P.path, all = pathTime(v, P), round = P.camround === 'on' && v.length > 1; if (v.length < 2 || !(all > 0)) return 0; if (round) t = ((t % all) + all) % all; else t = Math.max(0, Math.min(all, t));
@@ -1295,6 +1298,7 @@ void main(){
     if (scene.store.land) { const y = landAt(scene.store.land, c.x, c.z); c.rise = y - scene.store.floorY; c.ground = y; c.y += c.rise; }
     c.yaw = face + 0.12 * sway + P.yaw * Math.PI / 180 + user.yaw; c.pitch = Math.max(-1.3, Math.min(1.3, scene.home.pitch + P.pitch * Math.PI / 180 + user.pitch));
     if (P.bank) { const bend = d => (near(lp.facing(s + d), lp.facing(s - d)) - lp.facing(s - d)) / (2 * d); c.roll = banked(P, S, (bend(4 * u) + bend(9 * u)) / 2, u, c.yaw - face); }
+    if (P.tip && scene.store.land) { const h = v => { const q = lp.place(v), f = lp.facing(v); return landAt(scene.store.land, q[0] + Math.cos(f) * sd + user.ox, q[1] + Math.sin(f) * sd + user.oz); }; let sum = 0; for (const d of [2, 4, 7]) sum += (h(s + d * u) - h(s - d * u)) / (2 * d * u) / 3; tipped(P, c, sum, c.yaw - face); }
     return aimed(c);
   }
   /* a step of d the way you look (up included). On a street it goes along the street, and stays between its walls */
@@ -1585,14 +1589,16 @@ void main(){
   /* Haze: where a scene brings its own air (store.air: how much light arrives in each bit of it, and how thick it is), every line of sight is followed through it as
      far as the first thing it meets, gathering what the air lights up. The street goes on for ever, so the air is looked up in one repeat of it. The answer: that
      light, and how much of what lies behind still comes through */
-  const airProg = postProgram(`precision highp sampler3D; uniform sampler2D uDepth; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow, uSun; uniform vec2 uNF; uniform float uClock, uFloorY, uSolid, uReachM, uDay, uOpen; uniform vec4 uTint;
+  const airProg = postProgram(`precision highp sampler3D; uniform sampler2D uDepth, uSky; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow, uSun; uniform vec2 uNF; uniform float uClock, uFloorY, uSolid, uReachM, uDay, uOpen; uniform vec4 uTint;
     const int N = 30;
     float cloud(vec3 p){ float t = uClock; p += 0.7 * sin(p.zxy * 0.8 + vec3(0.11, -0.2, 0.07) * t); return 0.5 + 0.5 * (0.6 * sin(p.x * 1.3 + t * 0.09) * sin(p.y * 1.7 - t * 0.3) * sin(p.z * 1.1 + 1.0) + 0.4 * sin(p.x * 2.9 + p.y * 1.3) * sin(p.y * 3.7 - t * 0.55 + p.z) * sin(p.z * 3.1 - t * 0.12)) * 1.6; }
     void main(){
       vec2 q = vUv * 2.0 - 1.0; vec3 d = uFwd + uRight * q.x + uUp * q.y; float far = uReachM, len = length(d);
-      if (uSolid > 0.5) { ivec2 i = ivec2(gl_FragCoord.xy) * 2, m = textureSize(uDepth, 0) - 1; float z = 1.0; for (int k = 0; k < 4; k++) z = min(z, texelFetch(uDepth, min(i + ivec2(k & 1, k >> 1), m), 0).r); if (uOpen > 0.5 && z > 0.999999) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }      // (its sky was painted with its haze)
+      float lay = 1.0; if (uSolid > 0.5) { float z = texelFetch(uDepth, min(ivec2(gl_FragCoord.xy) * 2, textureSize(uDepth, 0) - 1), 0).r; if (uOpen > 0.5 && z > 0.999999) lay = 0.0;
         far = min(far, 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x)) * len); }
-      d /= len; vec3 r = fract(vec3(gl_FragCoord.xyx) * 0.1031 + fract(uClock * 7.13)); r += dot(r, r.yzx + 33.33); float jit = fract((r.x + r.y) * r.z), T = 1.0; vec3 sum = vec3(0.0);
+      else if (uOpen > 0.5) lay = 0.0;
+      // (an open sky was painted with its own haze: only the desert going on far away, which is painted on it as well, lies behind this one too)
+      d /= len; if (lay < 0.5) { lay = textureLod(uSky, vec2(atan(d.x, -d.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.1415927), 0.0).a * 0.55; if (lay < 0.004) { o = vec4(0.0, 0.0, 0.0, 1.0); return; } } vec3 r = fract(vec3(gl_FragCoord.xyx) * 0.1031 + fract(uClock * 7.13)); r += dot(r, r.yzx + 33.33); float jit = fract((r.x + r.y) * r.z), T = 1.0; vec3 sum = vec3(0.0);
       for (int i = 0; i < N; i++) {
         float a = (float(i) + jit) / float(N), t = far * a * sqrt(a), dt = far * 1.5 * sqrt(a) / float(N); vec3 p = uEye + d * t; if (p.y < uFloorY) continue;
         vec3 l = p - uAlong * floor(p.z / uAlong.z), c = (l - uLo) / uSize; if (c.y > 1.0) { if (d.y > 0.0) break; continue; }
@@ -1602,7 +1608,7 @@ void main(){
       }
       if (uDay > 0.5) { o = vec4(sum + (fract(jit * 91.7) - 0.5) / 255.0, T); return; }      // (by day the air is a veil of its own colour, not light on black)
       if (uSun.w > 0.5) { float s = max(dot(d, uSun.xyz), 0.0); sum *= uSun.w - 0.88 + 0.35 * s * s + 1.0 * pow(s, 12.0) + 2.4 * pow(s, 90.0); }      // (mist lit by the sun shines most round it)
-      o = vec4(pow(1.0 - exp(-sum), vec3(0.68)) + (fract(jit * 91.7) - 0.5) / 255.0, pow(T, 1.0 / 2.2)); }`, ['uDepth', 'uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uSun', 'uNF', 'uClock', 'uFloorY', 'uSolid', 'uReachM', 'uDay', 'uOpen', 'uTint']);
+      o = vec4(pow(1.0 - exp(-sum), vec3(0.68)) + (fract(jit * 91.7) - 0.5) / 255.0, pow(T, 1.0 / 2.2)); o = mix(vec4(0.0, 0.0, 0.0, 1.0), o, lay); }`, ['uDepth', 'uSky', 'uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uSun', 'uNF', 'uClock', 'uFloorY', 'uSolid', 'uReachM', 'uDay', 'uOpen', 'uTint']);
   /* The sun of a scene that has one (store.sun: the direction to it): a burning white middle, short rays and a wide glare, as much of it as peeps out between what
      stands before it, which is read off the picture's depths */
   const seeProg = postProgram(`uniform highp sampler2D uDepth; uniform vec3 uAt; uniform vec2 uHow, uNF;
@@ -1613,6 +1619,21 @@ void main(){
       float ray = pow(0.5 + 0.5 * cos(a * 9.0 + 0.4), 14.0) + 0.6 * pow(0.5 + 0.5 * cos(a * 7.0 + 1.9), 18.0) + 0.35 * pow(0.5 + 0.5 * cos(a * 16.0), 8.0);
       float core = exp(-r * r * 1.1) * 2.2, star = ray * exp(-r * 0.62) * 0.8, halo = 0.5 * exp(-r * 0.34) + 0.16 * exp(-r * 0.09);
       vec3 c = see * (core * vec3(1.0, 0.99, 0.94) + star * vec3(1.0, 0.95, 0.74) + halo * vec3(1.0, 0.9, 0.52)); o = vec4(1.0 - exp(-c * 1.5), 0.0); }`, ['uTex', 'uAt', 'uHow']);
+  // the haze, worked out for one pixel in four, laid over all of them. Where the depths are known each pixel takes it only from neighbours about as far away as itself,
+  // or a hill would wear the haze of what lies behind it along its edge, and a grain of sand in the air a ring
+  const veilProg = postProgram(`uniform sampler2D uTex; uniform highp sampler2D uDepth; uniform vec2 uNF;
+    float away(ivec2 at){ float z = texelFetch(uDepth, at, 0).r; return log(2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x))); }
+    void main(){ ivec2 at = ivec2(gl_FragCoord.xy), m = textureSize(uDepth, 0) - 1, n = m / 2, mid = min(at / 2, n); float z = away(at), all = 0.0; vec4 sum = vec4(0.0); vec2 off = gl_FragCoord.xy * 0.5 - 0.5;
+      for (int k = 0; k < 9; k++) { ivec2 i = clamp(mid + ivec2(k % 3, k / 3) - 1, ivec2(0), n); vec2 e = vec2(i) - off; float by = (away(min(i * 2, m)) - z) * 12.0, w = exp(-dot(e, e) * 0.9) / (0.0004 + by * by * by * by); sum += w * texelFetch(uTex, i, 0); all += w; }
+      o = sum / all; }`, ['uTex', 'uDepth', 'uNF']);
+  /* depth of field for a scene whose ground is one solid surface under its points (store.bed): each of its points can't be softened alone, the surface would stay sharp between
+     them. So all of it is drawn sharp and softened as a picture: every pixel gathers from round it whatever is out of focus enough to reach it, but nothing that lies behind a sharp one */
+  const softProg = postProgram(`uniform sampler2D uTex; uniform highp sampler2D uDepth; uniform vec2 uNF; uniform vec3 uLens; const int N = 72;
+    vec2 at(vec2 uv){ float z = textureLod(uDepth, uv, 0.0).r, d = 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x)); return vec2(d, min(uLens.x * abs(1.0 / d - 1.0 / uLens.y), uLens.z)); }
+    void main(){ vec2 px = 1.0 / vec2(textureSize(uTex, 0)), me = at(vUv); vec4 mid = textureLod(uTex, vUv, 0.0); vec3 sum = mid.rgb; float all = 1.0, turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      for (int i = 0; i < N; i++) { float r = sqrt((float(i) + 0.5) / float(N)) * uLens.z, a = float(i) * 2.3999632 + turn; vec2 uv = vUv + vec2(cos(a), sin(a)) * r * px; if (uv != clamp(uv, 0.0, 1.0)) continue;
+        vec2 q = at(uv); float c = q.x > me.x * 1.02 ? min(q.y, me.y) : q.y, w = smoothstep(r - 1.0, r + 1.0, c) * uLens.z * uLens.z / float(N) / max(c * c, 0.7); sum += textureLod(uTex, uv, 0.0).rgb * w; all += w; }
+      o = vec4(sum / all, mid.a); }`, ['uTex', 'uDepth', 'uNF', 'uLens']);
   const layProg = postProgram(`uniform sampler2D uTex; uniform vec2 uPart; void main(){ vec2 e = 1.0 / vec2(textureSize(uTex, 0)), p = e, q = vUv * uPart, m = uPart - 0.5 * e; o = 0.25 * (texture(uTex, min(q + p, m)) + texture(uTex, q - p) + texture(uTex, min(q + vec2(p.x, -p.y), m)) + texture(uTex, min(q + vec2(-p.x, p.y), m))); }`, ['uTex', 'uPart']);
   const finalProg = postProgram(`uniform sampler2D uTex, uGlowTex, uStreakTex, uWideTex; uniform float uWide; uniform vec2 uRes;
     uniform float uAmt, uHal, uStreak, uChroma, uBend, uGrain, uGrade, uSeed, uDot; uniform vec3 uToneA, uToneB, uToneC;
@@ -1682,8 +1703,8 @@ void main(){
         c += mix(vec3(0.22, 0.22, 0.2), vec3(0.34, 0.2, 0.02), W) * dusk * wide + mix(vec3(0.45, 0.44, 0.4), vec3(0.5, 0.42, 0.22), W) * dusk * glow;
         c = mix(c, mix(vec3(0.95, 0.96, 0.98), vec3(1.0, mix(0.83, 0.86, side) - 0.1 * low, mix(0.80, 0.70, side) - 0.12 * low), W) * dusk, p.r); }
       else c = hz;
-      if (p.g > 0.5) c = mix(hz, uWay.w > 0.5 ? hz * vec3(0.8, 0.74, 0.7) : vec3(0.62, 0.42, 0.34), p.b);
-      float n = fract(sin(dot(vec2(at), vec2(12.9898, 78.233))) * 43758.5453) - 0.5; o = vec4(clamp(c * uWay.z + n / 255.0, 0.0, 1.0), 1.0); }`, ['uParts', 'uSunTo', 'uPick', 'uWay']);
+      c = mix(c, mix(hz, uWay.w > 0.5 ? hz * vec3(0.8, 0.74, 0.7) : vec3(0.62, 0.42, 0.34), p.b), p.g);
+      float n = fract(sin(dot(vec2(at), vec2(12.9898, 78.233))) * 43758.5453) - 0.5; o = vec4(clamp(c * uWay.z + n / 255.0, 0.0, 1.0), p.g); }`, ['uParts', 'uSunTo', 'uPick', 'uWay']);
   // each light's halo: a soft disc facing the camera, added on top
   const haloProg = (() => {
     const mk = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
@@ -1702,7 +1723,7 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg};
+    const out = {splatProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, veilProg, softProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg};
     // the see-through ways of drawing points, made when first asked for
     out.softProgs = follow => { const k = follow ? 'softF' : 'softP'; return out[k] = out[k] || scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define SOFT' + (follow ? '\n#define FOLLOW' : '')), SH_PFS_SOFT); };
     const xrayProg = () => out.sums = out.sums || postProgram(`uniform sampler2D uA, uB; uniform vec4 uSoftA, uSoftB; uniform vec3 uLook, uBack; uniform float uClear;
@@ -1728,7 +1749,7 @@ void main(){
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg, softProgs} = programs(gl);
+    const {splatProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, veilProg, softProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg, softProgs} = programs(gl);
     const floats = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');      // (without it points stay solid)
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray();
     // the order the splats are drawn in, cut into pieces with a buffer each: the one being drawn, and the next one on its way to the graphics card
@@ -1803,6 +1824,13 @@ void main(){
     const drop = () => { for (const t of T.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); if (t.flat) gl.deleteFramebuffer(t.flat); if (t.rb) gl.deleteTexture(t.rb); } if (T.soft) { T.soft.tx.forEach(t => gl.deleteTexture(t)); gl.deleteFramebuffer(T.soft.fbo); } T.all = []; T.soft = T.echo = T.mosh = T.tmp = T.haze = T.wide = T.split = T.lens = T.small = T.one = T.peek = T.mirror = null; };
     // how the points are drawn: 0 solid, 1 see-through, 2 as glow, 3 as an x-ray
     const softOf = P => P.mode !== 1 || !floats ? 0 : P.ptlook === 'glow' ? 2 : P.ptlook === 'xray' ? 3 : P.ptop < 0.995 ? 1 : 0;
+    // solid land under the points: then the picture is softened as a whole (softOver), not point by point
+    const softLand = P => scene.bed && P.mode === 1 && !softOf(P) && P.aperture > 0.0005;
+    function softOver(P, w, h, S, fovy) {
+      const un = scene.unit, U = softProg.U, t = T.scene; gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null);
+      pass(softProg, T.tmp.fbo, w, h, t.tx, t.rb); gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uDepth, 4); gl.uniform2f(U.uNF, 0.1 * un, 3000 * un); gl.uniform3f(U.uLens, P.aperture * un * h / (2 * Math.tan(fovy / 2)), P.focus * un, (S.ref || h) * 0.03); draw3(); bind(3, null); bind(4, null);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
     function ensureTargets(w, h, echo, P) {
       if (T.w !== w || T.h !== h) { drop(); T.w = w; T.h = h; T.i = T.ei = T.mi = 0; T.scene = target(w, h, true); T.acc = [target(w, h), target(w, h)]; T.fresh = true; }
       if (echo && !T.echo) { T.echo = [target(w, h), target(w, h)]; T.fresh = true; }
@@ -1815,7 +1843,7 @@ void main(){
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0); return t; });
         gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); bind(3, null); T.soft = {fbo, tx};
       }
-      if (P.sort > 0.001 && !T.tmp) T.tmp = target(w, h);
+      if ((P.sort > 0.001 || softLand(P)) && !T.tmp) T.tmp = target(w, h);
       if (P.air > 0.001 && scene.store.air && !T.haze) T.haze = target(Math.max(1, w >> 1), Math.max(1, h >> 1));
       if (P.prism > 0.001 && !T.split) T.split = [target(w, h), target(Math.max(1, w >> 1), Math.max(1, h >> 1)), target(Math.max(1, w >> 1), Math.max(1, h >> 1))];
       // never more than 320 high, so a glow is as wide in a 4K render as on the screen
@@ -1966,12 +1994,13 @@ void main(){
       airUp(A);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null);
       const f = c.look, th = Math.tan(fovy / 2), {r, u} = sides(f, c.roll), m = low === null ? 1 : -1, U = airProg.U, aw = th * aspect, w = t.w >> 1 || 1, h = t.h >> 1 || 1, solid = P.mode === 1;
-      pass(airProg, T.haze.fbo, w, h, solid ? t.rb : null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform1i(U.uDepth, 3); gl.uniform1i(U.uAir, 4);
+      pass(airProg, T.haze.fbo, w, h, solid ? t.rb : null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform1i(U.uDepth, 3); gl.uniform1i(U.uAir, 4); bind(5, A.open ? scene.skyPic : null); gl.uniform1i(U.uSky, 5);
       gl.uniform3f(U.uEye, c.x, m > 0 ? c.y : 2 * low - c.y, c.z); gl.uniform3f(U.uFwd, f[0], m * f[1], f[2]); gl.uniform3f(U.uRight, r[0] * aw, m * r[1] * aw, r[2] * aw); gl.uniform3f(U.uUp, u[0] * th, m * u[1] * th, u[2] * th);
       gl.uniform3f(U.uAlong, ...A.along); gl.uniform3f(U.uLo, A.x, A.y, A.z); gl.uniform3f(U.uSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); gl.uniform4f(U.uHow, P.air, P.airpatch, 0.042, 0.016);
       gl.uniform2f(U.uNF, 0.1 * scene.unit, 3000 * scene.unit); gl.uniform1f(U.uClock, S.clock * P.airdrift); gl.uniform1f(U.uFloorY, m > 0 ? -99 : low); gl.uniform1f(U.uSolid, solid ? 1 : 0); gl.uniform1f(U.uReachM, A.reach || 46); gl.uniform1f(U.uDay, A.day ? 1 : 0); gl.uniform1f(U.uOpen, A.open ? 1 : 0); gl.uniform4fv(U.uTint, airTint(P)); const sn = sun.to; gl.uniform4f(U.uSun, ...(sn || [0, 1, 0]), sn ? 1 + (A.even || 0) : 0); draw3();
-      gl.bindTexture(gl.TEXTURE_3D, null);
-      gl.enable(gl.BLEND); gl.blendFuncSeparate(A.day || A.open ? gl.ONE : gl.ONE_MINUS_DST_COLOR, gl.SRC_ALPHA, gl.ZERO, gl.ONE); pass(layProg, t.fbo, t.w, t.h, T.haze.tx); gl.uniform1i(layProg.U.uTex, 3); gl.uniform2f(layProg.U.uPart, w / T.haze.w, h / T.haze.h);
+      bind(5, null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, null);
+      gl.enable(gl.BLEND); gl.blendFuncSeparate(A.day || A.open ? gl.ONE : gl.ONE_MINUS_DST_COLOR, gl.SRC_ALPHA, gl.ZERO, gl.ONE); if (solid && t.flat) { pass(veilProg, t.flat, t.w, t.h, T.haze.tx, t.rb); gl.uniform1i(veilProg.U.uTex, 3); gl.uniform1i(veilProg.U.uDepth, 4); gl.uniform2f(veilProg.U.uNF, 0.1 * scene.unit, 3000 * scene.unit); }
+      else { pass(layProg, t.fbo, t.w, t.h, T.haze.tx); gl.uniform1i(layProg.U.uTex, 3); gl.uniform2f(layProg.U.uPart, w / T.haze.w, h / T.haze.h); }
       draw3(); gl.disable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); bind(3, null);
     }
     // the sun over the picture (t)
@@ -2095,7 +2124,7 @@ void main(){
     gl.uniform1f(U.uEdge, P.edge); gl.uniform1f(U.uMosaic, P.mosaic); gl.uniform1f(U.uTile, P.tile); gl.uniform1f(U.uTileFloat, P.tilefloat); gl.uniform1f(U.uTileT, S.tileT);
     { const m = 2 * un; gl.uniform4f(U.uFall, S.fallT * m, P.fallsway, S.fallX * m, FALLS * m); gl.uniform1f(U.uFallR, m); const b = scene.store.blow; gl.uniform4f(U.uBlow, b ? 1 : 0, b ? b.far : 1, S.blowT || 0, b ? P.blow == null ? 1 : P.blow : 0); }
     gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uDrift, P.drift); gl.uniform1f(U.uShimmer, P.shimmer); gl.uniform1f(U.uAsm, S.asm);
-    gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, P.aperture * un); gl.uniform1f(U.uMaxCoc, (S.ref || h) * 0.03);
+    gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, softLand(P) ? 0 : P.aperture * un); gl.uniform1f(U.uMaxCoc, (S.ref || h) * 0.03);
     // drawing fewer splats (the density slider, or a partly loaded scene) widens the rest to cover for them
     gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, P.sdens))));
     gl.uniform1f(U.uPtBase, (scene.ptBase || 0.05 * un) / Math.sqrt(Math.max(0.05, shares)));     // fewer dots drawn, each a little wider; more, each finer
@@ -2361,8 +2390,8 @@ void main(){
           bind(3, m.tx); gl.generateMipmap(gl.TEXTURE_2D); bind(3, null);
         }
         start(T.scene.fbo, w, h, 1);
-        const own = misty(P); if (own && !scene.store.air.open) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
-        drawScene(P, S, w, h, c, fovy, copies, {wet, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
+        const own = misty(P); if (own) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
+        drawScene(P, S, w, h, c, fovy, copies, {wet, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); if (softLand(P)) softOver(P, w, h, S, fovy); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
         postProcess(out, w, h, P, S);
         gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
       },

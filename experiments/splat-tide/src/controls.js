@@ -179,6 +179,7 @@
             {...K('steer', 'Turns to the pointer', 0, 3, .05, 1, off(x2), 'While you hold, the camera turns toward where the pointer is, faster the farther it is from the middle. Off: drag to turn while you walk.'), lfo: false}]),
           K('at', 'Place along the walk', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
           K('bank', 'Leans into turns', 0, 60, 1, 0, off(deg), 'The picture tips over in the bends of the way, like a plane in a turn: this far in a tight one.'),
+          K('tip', 'Follows the slope', 0, 2, .05, 0, off(pct), 'The view tips up where the way climbs and down where it falls. 100%: exactly as steep as the ground; more exaggerates it.', () => !!o.slopes && o.slopes()),
           K('sway', 'Looks about', 0, 3, .05, 1, off(x2)),
           K('yaw', 'Look sideways', -180, 180, 1, 0, deg), K('pitch', 'Look up or down', -70, 70, 1, 0, deg), K('up', 'Higher', -3, 24, .05, 0, f2), K('fwd', 'Forward', -30, 30, .1, 0, f1)]},
         {name: 'Focus', open: true, rows: [

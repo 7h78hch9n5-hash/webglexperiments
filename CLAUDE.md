@@ -1636,6 +1636,10 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   expo, most, el, az}: `dull` (goes up as uT2) = each splat's light without the sun, `data` (uT3, 4 x 16 bits, packed by keep() in dunes.js, read by relit() in SH_LIT: change both together) = how steep the sun has to stand to clear the
   dunes (from grids for 12 heights, STEEP) and the next ripple, tone, normal. t2 stays the finished colour at 11 degrees, for what the CPU reads. sunNow() in engine.js: the sun's colour by its way through the air, exposure, sky. The sky
   picture holds only clouds and far hills (skyPic.parts); skyOf() paints it anew when the sun or the haze colour changes. The direction (AZ) is fixed: the horizons are only worked out that way. The bounce light and the haze's own shading stay as at 11 degrees.
+  Haze in Points (2026-12-26): worked out for one pixel in four and laid on by veilProg, which takes it only from neighbours about as far away (else rings round blown sand and a bright rim on every crest); the desert painted on the
+  sky keeps how much of it there is in the sky picture's alpha, and airProg lays the haze over that too, in both ways of drawing. The bed takes the slope at a crest from one side of it only (dc), or sunlight smeared over the edge.
+  Depth of field over a bed (plain Points): softLand() draws points and bed sharp and softOver() / softProg blurs the finished picture by its depths (72 looks), before the sun; elsewhere each point blurs itself as before.
+  Follows the slope (Camera › Walk: `tip`, 0 = off, 1 = as steep as the ground): tipped(), from store.land or the jungle's walk; hidden in other scenes and on a camera path.
   Haze colour (Light › Air: `aircol` own / pick, `c_air`; every scene with air): airTint() in both ways of drawing haze; over the dunes the low sky and far hills take it too.
   Leans into turns (Camera › Walk: `bank`, degrees, 0 = off; all scenes and the camera path): banked() / bankOnPath() from the bend of the way at that place, so moments repeat; plus user.turn while you steer. Whatever builds its own
   right / up from the camera must use sides(f, c.roll).

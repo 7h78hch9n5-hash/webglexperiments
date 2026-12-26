@@ -195,7 +195,7 @@
     const BED = 0.5, COLS = crests.slice(1).map((c, i) => i === -FIRST || i + 1 === -FIRST ? round(130 * sqrt(fine)) : round(44 * sqrt(fine))), ACROSS = COLS.reduce((a, b) => a + b, 1), EACH = 10;
     const bed = z0 => { const out = new Float32Array(ACROSS * ROOT / BED * EACH); let q = 0;
       for (let r = 0; r < ROOT / BED; r++) { const z = z0 - r * BED; for (let c = 0; c < COLS.length; c++) { const a = line(crests[c], z), b = line(crests[c + 1], z), N = COLS[c]; for (let i = 0; i < N + (c === COLS.length - 1 ? 1 : 0); i++) {
-        const u = i / N, x = a + (b - a) * (u - 0.5 * sin(TAU * u) / TAU), y = height(x + (i ? 0 : 1e-4), z), e = 0.12, gx = (height(x - e, z) - height(x + e, z)) / (2 * e), gz = (height(x, z - e) - height(x, z + e)) / (2 * e), l = 1 / hypot(gx, 1, gz), nx = gx * l, nz = gz * l, A = around(x, z);
+        const u = i / N, x = a + (b - a) * (u - 0.5 * sin(TAU * u) / TAU), y = height(x + (i ? 0 : 1e-4), z), e = max(0.001, min(0.12, 0.5 * dc)), gx = (height(x - e, z) - height(x + e, z)) / (2 * e), gz = (height(x, z - e) - height(x, z + e)) / (2 * e), l = 1 / hypot(gx, 1, gz), nx = gx * l, nz = gz * l, A = around(x, z);
         out[q++] = x; out[q++] = y - 0.03 - 0.02 * (b - a) / N; out[q++] = z; const dull = [0, 1, 2].map(v => 0.92 * SAND[v] * max(0.12 * A[v], A[v] * l + A[v + 3] * nx + A[v + 6] * nz)); 
         horizon(x, y + 0.04, z); ra = 0; keep(0.92, 1, nx, nz, ...dull); for (let v = 0; v < 3; v++) out[q++] = B3[v]; for (let v = 0; v < 4; v++) out[q++] = W4[v]; } } }
       return out; };
@@ -215,7 +215,7 @@
       const el = (0.5 - (j + 0.5) / SH) * PI, a = ((i + 0.5) / SW - 0.5) * TAU, ce = cos(el), q = (j * SW + i) * 4;
       if (el > 0.03) { const d = 1 / (sin(el) + 0.09), X = sin(a) * ce * d, Y = -cos(a) * ce * d; sky[q] = 255 * cirrus((X * 0.86 + Y * 0.5) * 1.25 + 20, (-X * 0.5 + Y * 0.86) * 1.25 + 8) * step(0.03, 0.16, el) * 0.8 + 0.5; }
       // ridge behind ridge, paler the farther
-      for (let k = 0; k < 3; k++) { const top = (0.55 - 0.75 * k + 0.75 * ridge(a + PI, k)) * RAD; if (el < top + 0.002) { const sh = clamp((top - el) * SH / PI + 0.5, 0, 1); sky[q + 1] = 255; sky[q + 2] = 255 * (0.16 + 0.17 * k) * sh + 0.5; } }
+      for (let k = 0; k < 3; k++) { const top = (0.55 - 0.75 * k + 0.75 * ridge(a + PI, k)) * RAD; const sh = clamp((top - el) * SH / PI + 0.5, 0, 1), was = sky[q + 1] / 255, now = was + (1 - was) * sh; if (sh > 0) { sky[q + 2] = (sky[q + 2] * was * (1 - sh) + 255 * (0.16 + 0.17 * k) * sh) / now + 0.5; sky[q + 1] = 255 * now + 0.5; } }
       sky[q + 3] = 255;
     }
     return {w: SW, h: SH, data: sky, parts: true, low: [0.80, 0.63, 0.56], top: [0.2, 0.36, 0.56]}; };
