@@ -217,6 +217,7 @@ out vec3 vCol;
 out vec3 vSF;
 out float vSq;
 #ifdef SOFT
+uniform vec4 uSoftA;
 out vec3 vSoft;                           // how much of its pixel a tiny point fills, how edge-on its surface lies, how far away it is
 #endif
 vec3 hash3(float n){ return fract(sin(vec3(n, n + 17.13, n + 41.7)) * vec3(43758.5453, 22578.1459, 19642.349)); }
@@ -367,9 +368,13 @@ void main(){
   // a tile's size is set in the world, so near ones are big blocks and far ones small chips
   float tilePx = life * uTile * uUnit * 0.1 * exp(uTileVar * (3.4 * tileK - 1.3)) * uFocal / max(clip.w, 1e-4);
   // the grain itself becomes small square chips, wide enough to close into a painted surface
-  size *= 1.0 + 1.6 * min(uMosaic, 1.0) * (0.5 + 0.5 * tide);
+  float chips = 1.0;
+#ifdef SOFT
+  if (uSoftA.x > 1.5 && uSoftA.x < 2.5) chips = 0.0;       // (as glow the grain stays small lights; only the loose tiles are squares)
+#endif
+  size *= 1.0 + 1.6 * chips * min(uMosaic, 1.0) * (0.5 + 0.5 * tide);
   size = max(size, min(tilePx, uViewport.y * (0.07 + 0.07 * uTileVar)));
-  vSq = uMosaic > 0.0 ? 1.0 + life : 0.0;
+  vSq = uMosaic > 0.0 ? 1.0 + life : 0.0; if (chips < 0.5 && life < 0.001) vSq = 0.0;
   vis *= mix(1.0, 1.0 - 0.5 * tide * min(uMosaic, 1.0), step(life, 0.001)) * (1.0 - 0.8 * edge * (1.0 - 0.6 * step(0.001, life)));
   gl_PointSize = size;
   vCol = lightScene(aPos, aNrm.xyz, aNrm.w, wave(aPos, aCol.rgb, dist)) * (0.35 + 0.65 * e) * (1.0 + 0.9 * ember);
@@ -476,7 +481,11 @@ void main(){
     float al = a * (1.0 - pow(1.0 - uSoftA.y, 0.6)), w = al * exp(-behind * mix(1.0, 30.0, uSoftA.y * uSoftA.y));
     o = vec4(vCol * w, al); oSum = vec4(w);
   } else if (uSoftA.x < 2.5) {
-    o = vec4(lin * a * exp(-behind * 14.0 * (1.0 - uSoftA.z)), 0.0); oSum = vec4(0.0);
+    // a small light: a bright core and a wide halo that has faded to nothing before the dot ends, so no disc shows. The wider, the fainter: it gives off the same light
+    float r = sqrt(r2), wide = uSoftB.y, core = exp(-r2 * wide * wide * 2.2), halo = (1.0 - r) * (1.0 - r) * (1.0 - r) / (0.12 + r);
+    float lamp = vSq > 0.0 ? 0.16 : core * 1.5 + halo * 0.7 / wide;
+    float shine = dot(vCol, vec3(0.3, 0.59, 0.11));          // (what is bright in the scene shines far more than what is dim)
+    o = vec4(lin * (0.35 + 2.6 * shine) * lamp * vSF.y * vSoft.x * exp(-behind * 14.0 * (1.0 - uSoftA.z)), 0.0); oSum = vec4(0.0);
   } else {
     float d = a * mix(1.0, vSoft.y, uSoftA.w) * (0.25 + 1.5 * sqrt(dot(vCol, vec3(0.3, 0.59, 0.11)))) * exp(-vSoft.z / uSoftB.y);
     o = vec4(lin * d, 0.0); oSum = vec4(d);
@@ -1566,8 +1575,9 @@ void main(){
         if (uSoftA.x < 1.5) { o = vec4(a.rgb / max(s, 1e-5), 1.0) * (1.0 - a.a); return; }
         if (uSoftA.x < 2.5) {
           // many points on one spot run into each other's light: it rises more and more slowly, and what is brightest goes white
-          vec3 q = a.rgb * uSoftB.x * 0.9; float m = max(q.r, max(q.g, q.b)); vec3 c = q / max(m, 1e-5) * (1.0 - exp(-m)); c += (1.0 - c) * (1.0 - exp(-max(m - 1.0, 0.0) * 0.22));
-          c = pow(c, vec3(1.0 / 2.0)); o = vec4(c, max(c.r, max(c.g, c.b))); return;
+          vec3 q = a.rgb * uSoftB.x; float m = max(q.r, max(q.g, q.b)), v = 1.0 - exp(-0.75 * pow(m, 0.62)); vec3 c = q / max(m, 1e-5);
+          c = pow(mix(c, vec3(1.0), 0.75 * smoothstep(0.72, 1.0, v)), vec3(0.6)) * pow(v, 0.8);
+          o = vec4(c, max(c.r, max(c.g, c.b))); return;
         }
         float v = min(1.0, log(1.0 + s * 2.5 * uSoftB.x) / 4.6); v = pow(v, 1.2);      // (as film: ten times as much in the way is only a step brighter)
         vec3 c;
@@ -1971,12 +1981,16 @@ void main(){
     }
     // see-through points: first only how far away the front ones are, then all of them added up (in T.soft), then the picture made of the sums
     function softPass() {
+      if (soft === 2 && !P.clear && P.ptdark > 0) {      // light only reads as light against the dark, so the sky is dimmed (what this draws counts for nothing, only the share kept does)
+        gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - P.ptdark); gl.blendFunc(gl.ZERO, gl.CONSTANT_ALPHA); gl.colorMask(true, true, true, false);
+        gl.useProgram(programs(gl).sumsProg.prog); gl.bindVertexArray(postVao); draw3(); gl.colorMask(true, true, true, true); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.useProgram(prog);
+      }
       if (wet && !how.mirror) { floorPass(); gl.disable(gl.BLEND); gl.useProgram(prog); }
       gl.colorMask(false, false, false, false); drawPoints(U); gl.colorMask(true, true, true, true);
-      const s = softProgs(!!scene.follow), G = s.U, A = [soft, P.ptop, P.ptthru, P.xedge], B = [soft === 3 ? P.xpower : P.ptglow, P.xreach * un];
+      const s = softProgs(!!scene.follow), G = s.U, A = [soft, P.ptop, P.ptthru, P.xedge], B = [soft === 3 ? P.xpower : P.ptglow, soft === 2 ? P.pthalo : P.xreach * un];
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.soft.fbo); gl.viewport(0, 0, w, h); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]); gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
       gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(s.prog); setU(G); if (soft === 3) gl.uniform1f(G.uPt, P.pt * 1.5); if (soft > 1) gl.uniform3f(G.uBg, 0, 0, 0);      // (in fog light fades out, it doesn't take the fog's colour)
+      gl.useProgram(s.prog); setU(G); if (soft === 3) gl.uniform1f(G.uPt, P.pt * 1.5); else if (soft === 2) { gl.uniform1f(G.uPt, P.pt * 0.55 * P.pthalo); gl.uniform1f(G.uMaxPx, Math.min(sizeRange[1], h * 0.04 * P.pthalo)); } if (soft > 1) gl.uniform3f(G.uBg, 0, 0, 0);      // (in fog light fades out, it doesn't take the fog's colour)
       bind(5, how.to.rb); gl.uniform1i(G.uSoftDepth, 5); gl.uniform4f(G.uSoftA, ...A); gl.uniform4f(G.uSoftB, ...B, 0.1 * un, 3000 * un); drawPoints(G); bind(5, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, how.to.fbo); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(postVao);
       const c = programs(gl).sumsProg; gl.useProgram(c.prog); bind(3, T.soft.tx[0]); bind(4, T.soft.tx[1]); gl.uniform1i(c.U.uA, 3); gl.uniform1i(c.U.uB, 4);
@@ -2151,6 +2165,7 @@ void main(){
       setScene(s) { scene = s; gen++; busy = false; coming = null; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos, leaf: leafOf(s)}); },
       // P.clear: only the scene is drawn, on nothing, to lay over other pictures. P.bg: the colour behind it (P.sky: the scene's own sky instead, where it has one)
       render(out, w, h, P, S) {
+        if (softOf(P) === 2) P = Object.assign({}, P, {air: P.air * (1 - 0.8 * P.ptdark), fog: P.fog * (1 - 0.5 * P.ptdark)});      // (daylight haze would wash the lights out)
         const c = pose(scene, P, S), aspect = w / h;
         this.look = c.look; this.pose = c;
         if (c.fov && P.camlens !== 'own') P = Object.assign({}, P, {fov: c.fov, focus: c.focus});              // the views carry their own lens
