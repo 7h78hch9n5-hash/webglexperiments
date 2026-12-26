@@ -1405,6 +1405,12 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 
 ## Open offers, not yet decided
 
+- Splat Tide, scenes of 100 million points (2026-12-26; the owner likes the idea: "let's wait for now but keep this idea"; don't start unasked). His two wishes: draw only what
+  the camera sees, and fewer, larger points far off. Today followPoints does both simply, but the whole file is read into memory and thinned to 6M splats (a phone 2.5M).
+  Plan: prepare once into boxes inside boxes (an octree: coarse in the big ones, finer detail in the small ones); fetch the boxes in view by their size on screen, drop those left behind;
+  a fixed budget of points a frame (guesses, not measured: 8M on the Mac, 1 to 2M on a phone); later skip what walls hide. Renders wait for full detail on every frame. Points first; Splats need sorting, so a
+  smaller budget. First for files opened from his disk (read in pieces, nothing uploaded), tested with a made-up 100M scene. About 1 GB packed: too big for GitHub Pages, a public one needs other storage.
+  Still to ask him: which real scan or scene, its file type and size.
 - A GitHub Actions check that opens the live site after each deploy and screenshots it.
 - Removing the personal email from the first commit (see above).
 
