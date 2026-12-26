@@ -1616,5 +1616,9 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   In the app's hidden pane requestAnimationFrame can run once a second whatever is drawn (Points too): time view.render + readPixels in a loop instead.
   thin 10, not 22: at 22 the card was at its limit and Chrome paused for a second now and then. requestAnimationFrame hides that: measure by drawing a frame and reading a pixel back. Mac Studio: 60 frames a second walking, also at 2560 x 1440.
   NOT checked: Safari, a real phone, a whole MP4.
+- How points are drawn (2026-12-26; Scene › Points are, `ptlook` solid / glow / xray, only when Drawn as Points): Opacity (`ptop`, solid), Brightness and Shines through (`ptglow`, `ptthru`), x-ray Strength, Reaches, Edges, Colour, Negative (`xpower`,
+  `xreach`, `xedge`, `xcol`, `xneg`). All but plain solid go through softPass in engine.js: the points twice, first their depth only (which the later passes read too), then added up unsorted in two half-float pictures (T.soft, SH_PFS_SOFT, the vertex shader
+  with #define SOFT), then `sums` makes the picture. So about twice the work a frame. X-ray covers the sky and leaves out the wet floor and the haze; its brightness goes by the logarithm, as film. Presets X-ray, Made of light.
+  Network: up to 20,000 marks; buildNetwork finds neighbours by boxes (same links as before, 0.4 s at worst). Solid at 100% is unchanged to the byte. Stills only, jungle, alley, sakura and the studio (see-through too); NOT the speed on a real GPU.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.
