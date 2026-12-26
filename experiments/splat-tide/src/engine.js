@@ -72,14 +72,50 @@ vec3 pointerPush(vec3 p){
 uniform vec3 uScanN, uScanO;
 uniform float uScan, uScanPos, uScanW, uScanDim, uScanF;      // uScanF: it comes up at the start of its way and fades out toward the end
 uniform vec2 uScanK;                          // 0: a flat sheet, 1: a ring round you, 2: a sheet turning round you like radar; 1 or -1: which way it travels
+uniform vec3 uScanC, uWakeC;                  // its colour; the colour of the glow it leaves
+// what it does to the things it has passed. Where its way starts (along it), how long that is, 0: over and over, 1: there and back, 2: round; how many seconds it takes
+uniform vec4 uWakeW, uWakeT, uWakeA, uWakeB;  // ...; how long it lasts (s, 0: nothing), 1: there was a pass before this one, over how much of its way it fades out, and comes up; lift, apart, swell, glow; tremble, gone, colours, the time
+vec4 gFace = vec4(0.0); float gBlur = 1.0;    // (set before asking for the colour) which way the surface faces and how flat it is; how much of the blur is still to be done here
+float gWake = -1.0;                           // (and how strong the wake is there, if that is known)
+// how far along its way p lies; to: the direction in which that grows
+float scanWay(vec3 p, out vec3 to){
+  vec3 v = p - uScanO; float l = max(length(v.xz), 1e-4);
+  if (uScanK.x < 0.5) { to = uScanN; return dot(v, uScanN); }
+  if (uScanK.x < 1.5) { to = vec3(v.x, 0.0, v.z) / l; return l; }
+  to = vec3(-v.z, 0.0, v.x) / l; return atan(v.z, v.x);
+}
 float scanAt(vec3 p){
   if (uScan <= 0.0) return 0.0;
-  vec3 v = p - uScanO; float d;
-  if (uScanK.x < 0.5) d = dot(v, uScanN) - uScanPos;
-  else if (uScanK.x < 1.5) d = length(v.xz) - uScanPos;
-  else { d = atan(v.z, v.x) - uScanPos; d = (d - 6.2831853 * floor(d / 6.2831853 + 0.5)) * max(length(v.xz), 1.5 * uUnit); }
+  vec3 to; float d = scanWay(p, to) - uScanPos;
+  if (uScanK.x > 1.5) d = (d - 6.2831853 * floor(d / 6.2831853 + 0.5)) * max(length(p.xz - uScanO.xz), 1.5 * uUnit);
   d *= uScanK.y;
-  return uScanF * max(exp(-d * d / (uScanW * uScanW)), d < 0.0 ? exp(d / (uScanW * 8.0)) * 0.3 : 0.0);
+  if (uAperture <= 0.0 || gBlur <= 0.0) return uScanF * max(exp(-d * d / (uScanW * uScanW)), d < 0.0 ? exp(d / (uScanW * 8.0)) * 0.3 : 0.0);
+  // out of focus the line is as wide and as faint as the lens makes it: the blur in pixels, turned into a length on the surface it runs over
+  vec3 v = p - uCam; float far = max(length(v), 1e-4); v /= far;
+  float nv = dot(gFace.xyz, v); vec3 g = to - v * dot(to, v);
+  if (gFace.w > 0.0) g = mix(g, to - gFace.xyz * dot(to, v) / (nv < 0.0 ? min(nv, -0.08) : max(nv, 0.08)), gFace.w);
+  float c = max(gBlur * cocPx(far) * far / uFocal * min(length(g), 12.0), 1e-5), w = sqrt(uScanW * uScanW + 0.5 * c * c);
+  return uScanF * max(exp(-d * d / (w * w)) * uScanW / w, exp(min(d, 0.0) / (uScanW * 8.0)) * 0.3 * (1.0 - smoothstep(-c, c, d)));
+}
+// how strong the wake is at p: it sets in just behind the scan, and dies away. What the last pass left is still there when the next one starts. late: 0..1, some follow later
+float wakeAt(vec3 p, float late){
+  if (uWakeT.x <= 0.0 || uScan <= 0.0) return 0.0;
+  vec3 to; float x = scanWay(p, to), u = (uScanPos - uWakeW.x) * uScanK.y / uWakeW.y, s = (x - uWakeW.x) * uScanK.y / uWakeW.y, on = 1.0;
+  if (uWakeW.z > 1.5) s = fract(s);
+  else { if (s < 0.0 || s > 1.0) return 0.0; on = smoothstep(0.0, max(uWakeT.z, 1e-4), 1.0 - s) * smoothstep(0.0, max(uWakeT.w, 1e-4), s); }
+  float b = u - s;
+  if (b < 0.0) { if (uWakeT.y < 0.5) return 0.0; b = uWakeW.z > 0.5 && uWakeW.z < 1.5 ? u + s : b + 1.0; }
+  float t = b * uWakeW.w / uWakeT.x - 0.16 * late;
+  return on * smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.22, 0.84, t));
+}
+// where the wake takes a point or splat (h: its own numbers), how much larger it is there (x) and how much of it is left (y)
+vec2 wakeMove(vec3 at, vec3 h, inout vec3 p){
+  gWake = wakeAt(at, h.y); if (gWake <= 0.0) return vec2(1.0);
+  vec3 dir = normalize(h * 2.0 - 1.0 + 1e-4);
+  p.y += uWakeA.x * uUnit * gWake * (0.25 + 0.75 * h.z);
+  p += (dir * (0.25 + 1.6 * h.x * h.x) + vec3(0.0, 0.35 * h.y, 0.0) + 0.2 * sin(uWakeB.w * vec3(0.9, 0.7, 0.8) + h * 6.283)) * uWakeA.y * gWake * uUnit;
+  p += sin(uWakeB.w * vec3(23.0, 29.0, 26.0) * (0.7 + 0.6 * h.y) + h.zxy * 40.0) * uWakeB.x * gWake * 0.09 * uUnit;
+  return vec2(1.0 + uWakeA.z * gWake * (0.4 + 0.6 * h.x), 1.0 - smoothstep(-0.12, 0.0, uWakeB.y * gWake * 1.12 - 0.12 - fract(h.x * 57.3)));
 }
 // lights and haze: travelling point lights and a headlamp shade each surface by the way it faces,
 // and the air between the eye and the surface picks up the color of any light the view passes near
@@ -141,14 +177,15 @@ vec3 wave(vec3 p, vec3 nat, float dist){
   vec3 tint = mix(pal(bnd), pal(bnd + 1.0), m);
   vec3 o = mix(tint * pow(lum, 0.9) * 1.5, vec3(1.0, 0.95, 0.84), smoothstep(0.62, 1.0, lum) * 0.6);
   o += tint * (4.0 * m * (1.0 - m)) * uGlow * (0.08 + lum * 0.7);
-  float col = uColor;
+  float col = uColor, wk = gWake < 0.0 ? wakeAt(p, 0.4) : gWake;
+  if (wk > 0.0) col = mix(col, 1.0, min(1.0, uWakeB.z * wk));
   if (uPtrCol != 0.0) { float near = pointerNear(p, 2.2); col *= uPtrCol > 0.0 ? 1.0 - uPtrCol * near : mix(1.0, near, -uPtrCol); }
   o = mix(nat, o, col);
   o = pow(max(o, 0.0), vec3(uContrast));
   if (uScan > 0.0) {
     float sc = scanAt(p);
     // the rest of the scene can be darkened so mostly the scanned slice shows, like a lidar pass
-    o = o * mix(1.0, 0.12 + sc, uScanDim) + vec3(0.7, 0.95, 1.0) * sc * uScan * (0.25 + lum);
+    o = o * mix(1.0, 0.12 + sc, uScanDim) + uScanC * sc * uScan * (0.25 + lum) + uWakeC * wk * uWakeA.w * (0.12 + 1.1 * lum);
   }
   if (uRingF > 0.0) for (int i = 0; i < 4; i++) o += (tint * 0.8 + 0.2) * ringAt(p, uRing[i]) * min(uRingF, 2.0) * (0.15 + lum);
   return mix(o, uBg, 1.0 - exp(-dist * uFog));
@@ -352,6 +389,7 @@ void main(){
   // a wet floor is drawn as one surface (floorProg), so the points that lie on it are left out; those on their way up stay
   if (isFloor && uFloor.z > 0.5 && distance(p, aPos) < 0.15 * uUnit) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
 #endif
+  vec2 wake = wakeMove(aPos, h, p); vis *= wake.y;
   p = pointerPush(p);
   // assemble: each point flies in from scattered dust, on its own delay
   float e = clamp(uAsm * 1.5 - h.y * 0.5, 0.0, 1.0);
@@ -361,7 +399,8 @@ void main(){
   if (uFloor.y > 0.5 && p.y < uFloor.x) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
   vec4 clip = uProj * (uView * vec4(p, 1.0));
   gl_Position = clip;
-  float raw = ptBase * uPt * (1.0 + fr * uShimmer * 0.8 * uShimB.w) * (1.0 - 0.5 * lift) * (1.0 - 0.5 * gone) * (1.0 + 0.3 * min(ember, 2.5)) * (1.0 + 0.7 * scanAt(aPos) * min(uScan, 1.0)) * uFocal / max(clip.w, 1e-4), base = clamp(raw, 1.0, uMaxPx);
+  gFace = aNrm; gBlur = 0.7;      // (each point is a disc of the blur's size already)
+  float raw = wake.x * ptBase * uPt * (1.0 + fr * uShimmer * 0.8 * uShimB.w) * (1.0 - 0.5 * lift) * (1.0 - 0.5 * gone) * (1.0 + 0.3 * min(ember, 2.5)) * (1.0 + 0.7 * scanAt(aPos) * min(uScan, 1.0)) * uFocal / max(clip.w, 1e-4), base = clamp(raw, 1.0, uMaxPx);
   // out-of-focus points grow into flat discs and are thinned out by area, which reads as bokeh
   float size = min(base + cocPx(clip.w) * 2.0, uMaxPx * 2.5);
   float spread = base / size;
@@ -519,7 +558,8 @@ void main(){
   if (uFloor.z > 0.5 && isGround(a.w)) return;
   float thin = 1.0; mat3 spun = mat3(1.0);
   if (isLoose(a.w)) { vec3 lh = fract(vec3(float(aIdx % 9973u), float(aIdx % 7919u), float(aIdx % 6007u)) * vec3(0.7548777, 0.5698403, 0.6180340)); spun = tumble(lh); a.xyz = fallen(a.xyz, lh, thin); }
-  vec3 at = placed(a.xyz), p = pointerPush(at);
+  vec3 at = placed(a.xyz), p = at, wh = fract(vec3(float(aIdx % 9973u), float(aIdx % 7919u), float(aIdx % 6007u)) * vec3(0.7548777, 0.5698403, 0.6180340)); vec2 wake = wakeMove(at, wh, p); p = pointerPush(p);
+  if (wake.y < 0.01) return;
   if (uFloor.z > 0.5 && uFarOnly <= 0.0 && at.y < uFloor.x) return;
   uint sw = uint(a.w + 0.5);
   vec4 t = uView * vec4(p, 1.0);
@@ -539,7 +579,7 @@ void main(){
     room = 1.0 / sqrt(share); col.a *= share > 0.999 ? 1.0 : smoothstep(0.0, 0.12, (share - mine) / share);
   }
   if (uSunny.w > 0.0 && texelFetch(uT2, tc, 0).a > 0.998) col.rgb = throughLeaf(col.rgb, at);
-  vec3 sc = room * exp(vec3(float(sw & 255u), float((sw >> 8u) & 255u), float(b.x)) / 16.0 - 10.0) * uFill;
+  vec3 sc = room * exp(vec3(float(sw & 255u), float((sw >> 8u) & 255u), float(b.x)) / 16.0 - 10.0) * uFill * wake.x; col.a *= wake.y;
   vec3 q = vec3(b.yzw) / 127.5 - 1.0;
   float qw = sqrt(max(0.0, 1.0 - dot(q, q)));
   mat3 R = mat3(
@@ -581,6 +621,7 @@ void main(){
     sum *= 0.12 + 0.35 * s * s + 1.0 * pow(s, 12.0) + 2.4 * pow(s, 90.0); col.rgb = 1.0 - (1.0 - col.rgb * pow(T, 1.0 / 2.2)) * (1.0 - pow(1.0 - exp(-sum), vec3(0.68)));
   }
   // the scene's own sky is no wall far away: it takes no lamplight and no waves, and only a little of the fog
+  gFace = vec4(nrm, flatness); gBlur = 0.7;
   bool sky = uSkyOwn > 0.5 && uFloor.w > 0.0 && distance(a.xyz, uFarAt) > uFloor.w;
   vCol = vec4(sky ? mix(uBg, col.rgb, exp(-SKYFOG * uUnit * uFog)) : lightScene(p, nrm, flatness, wave(p, col.rgb, length(p - uCam))), col.a * comp);
 }`;
@@ -676,6 +717,7 @@ void main(){
   }
   mir /= sum;
   float graze = pow(1.0 - max(V.y, 0.0), 2.2), shine = mix(mix(0.35, 0.95, graze), mix(0.5, 1.0, graze), pool) * uWetA.w;
+  gFace = vec4(0.0, 1.0, 0.0, 1.0);
   vec3 dry = lightScene(vP, vec3(0.0, 1.0, 0.0), 0.9, wave(vP, alb.rgb, dist)), wet = dry * mix(1.25, mix(0.12, 0.03, pool), uWetB.w);
   float top = max(mir.r, max(mir.g, mir.b)); mir *= mix(1.0, smoothstep(0.03, 0.42, top), 0.85 * uWetB.w);      // darker: only the lights are left in it
   wet *= 1.0 - 0.55 * smoothstep(0.0, 0.2, uWetB.y);
@@ -1236,7 +1278,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uSoftA','uSoftB'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uSoftA','uSoftB'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1951,6 +1993,9 @@ void main(){
     gl.uniform3fv(U.uScanN, scan.n); gl.uniform3fv(U.uScanO, scan.o); gl.uniform2f(U.uScanK, scan.kind, scan.sign);
     gl.uniform1f(U.uBeamN, beams.length); if (beams.length) { gl.uniform1f(U.uBeamR, P.lasreach * un); beamsTo(U); }
     gl.uniform1f(U.uScan, P.scan); gl.uniform1f(U.uScanPos, scan.pos); gl.uniform1f(U.uScanF, scan.fade); gl.uniform1f(U.uScanW, P.scanw * un); gl.uniform1f(U.uScanDim, P.scandim);
+    { const w = scan.way, any = P.wakelift || P.wakeloose || P.wakeswell || P.wakeglow || P.wakebuzz || P.wakegone || P.wakecol;
+      gl.uniform3fv(U.uScanC, P.scanrgb); gl.uniform3fv(U.uWakeC, P.wakergb); gl.uniform4f(U.uWakeW, w.from, w.len, w.how, w.secs); gl.uniform4f(U.uWakeT, any ? P.wakelen : 0, w.again ? 1 : 0, w.out, w.up);
+      gl.uniform4f(U.uWakeA, P.wakelift, P.wakeloose, P.wakeswell, P.wakeglow); gl.uniform4f(U.uWakeB, P.wakebuzz, P.wakegone, P.wakecol, clock); }
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
@@ -2054,7 +2099,7 @@ void main(){
     function scanNow(P, S, c) {
       const un = scene.unit, H = scene.home, lp = c.face != null ? loopOf(scene, P) : null, face = c.face != null ? c.face : c.yaw - (P.cam === 'path' ? 0 : S.user.yaw + P.yaw * Math.PI / 180), far = P.scanreach, way = P.scanway;
       const t = S.scanT / 6, back = P.scanmove === 'back' && way !== 'round', u = back ? 1 - Math.abs(1 - (t % 2)) : t % 1, home = back && t % 2 > 1;
-      const o = {n: [0, 1, 0], o: [c.ground !== undefined ? c.x : H.x, c.ground !== undefined ? c.ground : scene.ground, c.ground !== undefined ? c.z : H.z], kind: 0, sign: 1, pos: 0, fade: 1};
+      const o = {n: [0, 1, 0], o: [c.ground !== undefined ? c.x : H.x, c.ground !== undefined ? c.ground : scene.ground, c.ground !== undefined ? c.z : H.z], kind: 0, sign: 1, pos: 0, fade: 1, way: {from: 0, len: 2 * Math.PI, how: 2, secs: 6 / Math.max(P.scansp, 1e-3), again: t >= 1, out: 0, up: 0}};      // (way: what its wake goes by)
       let lo = -28, hi = 28, turn = false;
       if (way === 'up' || way === 'down') { lo = -1; turn = way === 'down'; }
       else if (way === 'right' || way === 'left') { o.n = [Math.cos(face), 0, Math.sin(face)]; if (lp) { hi = lp.width / un / 2 + 3; lo = -hi; } turn = way === 'left'; }
@@ -2066,7 +2111,8 @@ void main(){
       const ramp = (x, len) => { const q = Math.max(0, Math.min(1, x / len)); return q * q * (3 - 2 * q); };
       if (P.scanfade > 0.001) o.fade = ramp(1 - u, P.scanfade) * ramp(u, back ? P.scanfade : P.scanfade * 0.25);
       if (lo < 0 && lo > -5) hi *= far; else { lo *= far; hi *= far; }
-      o.pos = (turn ? hi + (lo - hi) * u : lo + (hi - lo) * u) * un; o.sign = turn !== home ? -1 : 1; return o;
+      o.pos = (turn ? hi + (lo - hi) * u : lo + (hi - lo) * u) * un; o.sign = turn !== home ? -1 : 1;
+      Object.assign(o.way, {from: (o.sign < 0 ? hi : lo) * un, len: Math.max(1e-3, hi - lo) * un, how: back ? 1 : 0, out: P.scanfade, up: back ? P.scanfade : P.scanfade * 0.25}); return o;
     }
     const scanStrength = (s, x, y, z, w) => {
       const a = x - s.o[0], b = y - s.o[1], e = z - s.o[2]; let d = s.kind === 0 ? a * s.n[0] + b * s.n[1] + e * s.n[2] - s.pos : Math.hypot(a, e) - s.pos;
