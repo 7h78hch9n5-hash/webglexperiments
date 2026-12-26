@@ -160,7 +160,7 @@
   function paintFloor(scene, side) {
     const {store: {t0, t1, t2}, n, unit: u, home: H} = scene, g = scene.plan || (scene.plan = planOf(scene, scene.floor));
     // as far as one can walk from the start, and a little beyond
-    let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; const s = standable(g, H.x, H.z);
+    let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; const s = scene.store.always ? 0 : standable(g, H.x, H.z);
     if (scene.store.always) { for (let i = 0; i < n; i++) if (t0[i * 4 + 3] & FLOOR) for (let k = 0; k < 2; k++) { const v = t0[i * 4 + 2 * k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; } }      // (all of its floor is street)
     else if (s >= 0) { const w = ways(g, s); for (let i = 0; i < w.cost.length; i++) if (w.cost[i] < Infinity) { const p = g.spot(i); for (let k = 0; k < 2; k++) { if (p[k] < lo[k]) lo[k] = p[k]; if (p[k] > hi[k]) hi[k] = p[k]; } } }
     else { lo = [H.x - 20 * u, H.z - 20 * u]; hi = [H.x + 20 * u, H.z + 20 * u]; }

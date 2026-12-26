@@ -7,20 +7,23 @@
 'use strict';
 (() => {
   /* everything in here runs in workers, so it uses nothing from outside */
-  function alleyWorker() {
+  /* other: another place built from the same pieces (gravity.js): other(what it needs from here) answers { lay(kit): puts up its streets with the pieces below,
+     place(m, n): where a splat put down in a street's own measure lies in the whole, false to leave it out, copies: the moves that take the place onto the
+     pieces of it that join its two ends, by(p): is that close enough to a join to matter, airSpots, airOf } */
+  function alleyWorker(other) {
     const {sin, cos, sqrt, abs, min, max, floor, round, hypot, PI, exp} = Math, TAU = 2 * PI;
     const W = 2.1, LEN = 48, JOG = 13.04, TURN = -26;                  // half the width, one repeat (along, across), where it turns right
-    const VOX = 0.08, NX = 305, NY = 176, NZ = 600, X0 = -5.6;         // the grid the light travels through; one repeat is a whole number of cells
+    const VOX = 0.08; let NX = 305, NY = 176, NZ = 600, X0 = -5.6, Y0 = 0, Z0 = -LEN;         // the grid the light travels through; one repeat is a whole number of cells
     const SKY = [0.012, 0.021, 0.034];                                  // the light of the night sky
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, step = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const dice = s => () => { s |= 0; s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-    let rnd = dice(20261225);
+    let rnd = dice(20261225); const O = other ? other({VOX, SKY, dice, step, mix, clamp}) : null, own = g => { [NX, NY, NZ, X0, Y0, Z0] = g; };      // (its own grid)
     const some = (a, b) => a + (b - a) * rnd(), one = l => l[floor(rnd() * l.length)];
 
     // ---------------------------------------------------------------- building
     function build(fine) {
       const roll = dice(7), cloud = new Float32Array(32768); for (let i = 0; i < 32768; i++) cloud[i] = roll();
-      const noise = (x, y, z) => { const a = floor(x), b = floor(y), c = floor(z); let u = x - a, v = y - b, w = z - c; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v); w *= w * (3 - 2 * w);
+      let aside = 0; const noise = (x, y, z) => { x += aside; const a = floor(x), b = floor(y), c = floor(z); let u = x - a, v = y - b, w = z - c; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v); w *= w * (3 - 2 * w);
         const at = (i, j, k) => cloud[(i & 31) | (j & 31) << 5 | (k & 31) << 10], a1 = a + 1, b1 = b + 1, c1 = c + 1;
         return mix(mix(mix(at(a, b, c), at(a1, b, c), u), mix(at(a, b1, c), at(a1, b1, c), u), v), mix(mix(at(a, b, c1), at(a1, b, c1), u), mix(at(a, b1, c1), at(a1, b1, c1), u), v), w); };
       const rough = (x, y, z, s) => 0.55 * noise(x * s, y * s, z * s) + 0.3 * noise(x * s * 2.1 + 9, y * s * 2.1, z * s * 2.1) + 0.15 * noise(x * s * 4.3, y * s * 4.3 + 5, z * s * 4.3);
@@ -31,7 +34,7 @@
       const grow = () => { cap *= 2; const g = a => { const b = new a.constructor(a.length * 2); b.set(a); return b; }; P = g(P); N = g(N); A = g(A); S = g(S); K = g(K); };
       const m = {x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, er: 0, eg: 0, eb: 0, d: 0, face: 0};                                  // what a material reads and answers
       const put = (x, y, z, nx, ny, nz, s, k) => {
-        if (n === cap) grow(); if (m.er + m.eg + m.eb === 0) age(nx, ny, nz); const i = n * 3; P[i] = x; P[i + 1] = y; P[i + 2] = z; N[i] = nx * 127; N[i + 1] = ny * 127; N[i + 2] = nz * 127;
+        if (n === cap) grow(); if (O) { const q = O.place(x, y, z, nx, ny, nz); if (!q) return; if (m.er + m.eg + m.eb === 0) age(nx, ny, nz); [x, y, z, nx, ny, nz] = q; } else if (m.er + m.eg + m.eb === 0) age(nx, ny, nz); const i = n * 3; P[i] = x; P[i + 1] = y; P[i + 2] = z; N[i] = nx * 127; N[i + 1] = ny * 127; N[i + 2] = nz * 127;
         A[i] = 255 * sqrt(clamp(m.r, 0, 1)); A[i + 1] = 255 * sqrt(clamp(m.g, 0, 1)); A[i + 2] = 255 * sqrt(clamp(m.b, 0, 1)); S[n] = s; K[n] = k;
         if (m.er + m.eg + m.eb > 0) { shine.push(n); shines.push(m.er, m.eg, m.eb); } n++;
       };
@@ -232,6 +235,7 @@
       function board(F, c, text) { for (const s of [1, -1]) { const v = [-F.n[0] * 0.2 * s, 0.98, -F.n[2] * 0.2 * s], ls = word(text, 0.5, 0.5); flat(F.at(s > 0 ? 0 : 0.5, 0, 0.17 * s), s > 0 ? F.u : neg(F.u), v, 0.5, 0.85, 0.012, (a, b) => { paint(0.02, 0.025, 0.02); if (a < 0.03 || a > 0.47 || b > 0.82 || b < 0.04) paint(0.25, 0.13, 0.05); else if (offLine(ls, a, b - 0.33) < 0.018 || (b < 0.33 && b > 0.1 && (b / 0.028 | 0) % 2 && a > 0.08 && a < 0.15 + 0.28 * hash(b / 0.028 | 0, 4))) paint(...c); }); } }
 
       // ---------------------------------------------------------------- the ground
+      if (!O) {
       kind = 1;
       const inStreet = (x, z) => (abs(x) < W && z > TURN - W) || (z < TURN + W && z > TURN - W && x > -W && x < JOG + W) || (abs(x - JOG) < W && z < TURN + W);
       const lids = [[0.5, -6.2], [-0.4, -17], [6.2, -26.3], [12.6, -36]], patches = Array.from({length: 13}, (_, i) => { const t = i / 13 * 61, q = t < 26 ? [0, -t] : t < 39 ? [t - 26, TURN] : [JOG, -t + 13]; return [q[0] + some(-1.2, 1.2), q[1] + some(-1.5, 1.5), some(0.4, 1.3), some(0.5, 1.8), some(0.55, 1.5)]; });
@@ -245,8 +249,9 @@
       flat([-W, 0, 0], [1, 0, 0], [0, 0, -1], 2 * W, -(TURN - W), 0.02, ground); flat([W, 0, TURN + W], [1, 0, 0], [0, 0, -1], JOG, 2 * W, 0.02, ground); flat([JOG - W, 0, TURN - W], [1, 0, 0], [0, 0, -1], 2 * W, LEN + TURN - W, 0.02, ground);
       kind = 0;
 
+      }
       // ---------------------------------------------------------------- the walls, house by house
-      const L1 = frame(-W, 0, 0, 0, -1), NW = frame(-W, 0, TURN - W, 1, 0), L2 = frame(JOG - W, 0, TURN - W, 0, -1), R1 = frame(W, 0, TURN + W, 0, 1), SW = frame(JOG + W, 0, TURN + W, -1, 0), E1 = frame(JOG + W, 0, -LEN, 0, 1);
+      const streetWalls = () => ({L1: frame(-W, 0, 0, 0, -1), NW: frame(-W, 0, TURN - W, 1, 0), L2: frame(JOG - W, 0, TURN - W, 0, -1), R1: frame(W, 0, TURN + W, 0, 1), SW: frame(JOG + W, 0, TURN + W, -1, 0), E1: frame(JOG + W, 0, -LEN, 0, 1)});
       let floorsUp = 0;
       /* a house front: from a to a + w along the wall F, top high, out from the wall by d. holes: openings [a, h, w, hh] in its own measure.
          upper: what the floors above do. Returns its own frame */
@@ -271,6 +276,23 @@
       }
       const RUSTY = [0.2, 0.075, 0.045], GREY = [0.2, 0.2, 0.195], SAND = [0.32, 0.26, 0.18], MINT = [0.14, 0.24, 0.21], CREAM = [0.4, 0.36, 0.28], IRON = [0.13, 0.15, 0.16], SEA = [0.07, 0.17, 0.2], TIMBER = [0.13, 0.065, 0.035], OXIDE = [0.24, 0.06, 0.045];
       const meters = (H, a, h) => { for (let i = 0; i < 3; i++) { box(H, a + i * 0.27, h, 0, 0.21, 0.32, 0.13, 0.014, (x, y) => { paint(0.32, 0.32, 0.3); if (m.face === 0 && hypot(x - 0.105, y - 0.2) < 0.07) paint(0.05, 0.05, 0.05); dirt(0.5); }); bar(H.at(a + 0.1 + i * 0.27, h + 0.32, 0.05), H.at(a + 0.1 + i * 0.27, h + 1.6, 0.05), 0.011, 0.015, metal); } };
+      const put2 = (F, a, d, yaw = 0) => F.sub(a, 0, d, yaw);
+      const pole = (F, a, d) => { const p = F.at(a, 0, d); bar(p, [p[0], 9.3, p[2]], 0.13, 0.02, () => { paint(0.22, 0.215, 0.2); shade(0.7 + 0.5 * noise(m.x * 5, m.y * 2, m.z * 5)); if (m.y < 1.9 && m.y > 1.1) { paint(0.4, 0.3, 0.03); if (((m.y + m.x + m.z) / 0.16 | 0) % 2) paint(0.02, 0.02, 0.02); } }, 0.72); for (const y of [7.6, 8.5]) { const q = F.at(a - 0.8, y, d), r = F.at(a + 0.8, y, d); bar(q, r, 0.045, 0.025, rust); for (const x of [-0.7, -0.35, 0.35, 0.7]) { const i = F.at(a + x, y + 0.05, d); bar(i, [i[0], i[1] + 0.16, i[2]], 0.035, 0.018, pale); } } const t = F.at(a + 0.05, 6.1, d + 0.34); bar(t, [t[0], t[1] + 0.9, t[2]], 0.24, 0.022, metal); return p; };
+      function rubbish(F, l) {
+        for (let i = 0; i < l * 6; i++) { const a = some(0.2, l), d = 0.12 + 1.5 * rnd() ** 3, G = F.sub(a, 0, d, rnd() * TAU), t = rnd(), s = rnd() * 90;
+          if (t < 0.55) { const w = some(0.08, 0.26), h = w * some(0.7, 1.4), c = one([[0.4, 0.38, 0.33], [0.42, 0.4, 0.36], [0.36, 0.25, 0.14], [0.35, 0.08, 0.05], [0.08, 0.16, 0.2]]); flat(G.at(0, 0.012, 0), G.u, neg(G.n), w, h, 0.012, (x, y) => { if (min(x, w - x, y, h - y) < 0.03 * noise(x * 30 + s, y * 30, s)) return false; paint(...c); shade(0.6 + 0.7 * noise(x * 18 + s, y * 18, s)); m.y += 0.05 * noise(x * 11 + s, y * 11, s) ** 2; }); }
+          else if (t < 0.7) { const w = some(0.4, 0.8), h = some(0.3, 0.6); flat(G.at(0, 0.02, 0), G.u, neg(G.n), w, h, 0.016, (x, y) => { if (min(x, y) < 0.05 * noise(x * 14, y * 14, s)) return false; paint(0.27, 0.17, 0.09); shade(0.6 + 0.5 * noise(x * 5 + s, y * 5, s)); if (abs(x / w - 0.5) < 0.015) shade(0.4); m.y += 0.04 * noise(x * 4 + s, y * 4, s); }); }
+          else if (t < 0.88) { const c = one([[0.4, 0.4, 0.4], [0.45, 0.05, 0.04], [0.05, 0.22, 0.1], [0.4, 0.3, 0.05]]); bar(G.at(0, 0.034, 0), G.at(0.115, 0.034, 0), 0.032, 0.012, () => paint(...c)); }
+          else { const c = one([[0.03, 0.09, 0.04], [0.12, 0.05, 0.015], [0.2, 0.22, 0.2]]); bar(G.at(0, 0.036, 0), G.at(0.17, 0.036, 0), 0.034, 0.012, () => paint(...c)); bar(G.at(0.17, 0.036, 0), G.at(0.27, 0.036, 0), 0.015, 0.012, () => paint(...c)); } }
+      }
+      function bin(F, a, c) { const G = put2(F, a, 0.12, some(-0.08, 0.08)); box(G, 0, 0.1, 0, 0.58, 0.9, 0.62, 0.016, () => { paint(...c); dirt(0.7); }, 'b'); box(G, -0.03, 1.0, -0.03, 0.64, 0.07, 0.7, 0.016, () => { paint(...c); shade(1.3); }, ''); }
+      if (O) {
+        O.lay({some, one, rnd: () => rnd(), aside: v => { aside = v; }, kind: v => { kind = v; }, m, paint, light, shade, noise, rough, hash, flat, frame, front, box, bar, line, ball, cable, neon, neonWord, lit, blade, lantern, frameOf, hole, glass, aircon, awning, door, shutter, poster, room, shelf, aisles, plant, crate, bag, carton, stool, chair, vending, bicycle, board, house, meters, pole, rubbish, bin, MATS, plain, metal, dark, pale, rust, glows, dirt, neg,
+          C: {RED, PINK, TEAL, BLUE, WARM, AMBER, WHITE, COOL, GREEN, VIOLET, RUSTY, GREY, SAND, MINT, CREAM, IRON, SEA, TIMBER, OXIDE}, count: () => n});
+        const at = [0, 1, 2].map(k => { let lo = Infinity, hi = -Infinity; for (let i = k; i < n * 3; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; } const a = floor(lo / VOX) - 2; return [a, floor(hi / VOX) + 3 - a]; });
+        return {n, near: n, parts: O.parts, grid: [...at.map(v => v[1]), ...at.map(v => v[0] * VOX)], P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines)};
+      }
+      const {L1, NW, L2, R1, SW, E1} = streetWalls();
 
       { // left, from the start on: a shuttered shop, a bar with its door, a blank wall with a vending machine, a workshop
         let H = house(L1, 0, 6.2, 10.6, 0.12, ['concrete', GREY], [[0.9, 0.12, 2.9, 2.5], [4.6, 0.14, 0.92, 2.05]], {balcony: true, every: 2.1});
@@ -326,7 +348,6 @@
       }
 
       // ---------------------------------------------------------------- what stands about
-      const put2 = (F, a, d, yaw = 0) => F.sub(a, 0, d, yaw);
       chair(put2(R1, 21.3 - 3.2, 1.0 - 0.35, 0.5), [0.42, 0.4, 0.36]); chair(put2(R1, 17.0, 0.35, -0.35), [0.4, 0.36, 0.28]);
       for (const [F, a, d] of [[L1, 4.3, 0.42], [L1, 4.0, 0.5], [L1, 16.6, 0.5], [L1, 16.1, 0.4], [L1, 16.35, 0.78], [SW, 1.0, 0.4], [SW, 0.6, 0.55], [NW, 9.7, 0.4], [E1, 2.3, 0.5], [E1, 1.8, 0.4], [L2, 14.4, 0.4], [L2, 14.8, 0.55]]) bag(F.at(a, 0, d), some(0.24, 0.36));
       for (const [F, a, d, s] of [[L1, 0.35, 0.42, 0.7], [L1, 11.2, 0.3, 0.6], [L1, 24.9, 0.35, 0.7], [L1, 25.4, 0.4, 0.5], [R1, 10.2, 0.5, 0.6], [R1, 14.6, 0.3, 0.7], [E1, 19.3, 0.5, 0.7], [L2, 6.8, 0.5, 0.6], [L2, 9.9, 0.45, 0.75], [E1, 11.2, 0.3, 0.6]]) plant(F.at(a, 0, d), s);
@@ -334,17 +355,10 @@
       for (const [F, a, d, y, w, h, e] of [[L1, 19, 0.1, 0.1, 0.5, 0.35, 0.4], [L1, 19.05, 0.12, 0, 0.42, 0.3, 0.35], [NW, 5.2, 0.35, -0.1, 0.6, 0.45, 0.4], [E1, 8.9, 0.1, 0.12, 0.55, 0.4, 0.4], [R1, 5.6, 0.12, 0.05, 0.5, 0.5, 0.38], [L2, 5.7, 0.35, 0.1, 0.5, 0.36, 0.4]]) carton(put2(F, a, d, y), w, h, e, a === 19.05 ? 0.36 : 0);
       bicycle(put2(L1, 9.3, 0.42, 0.04)); bicycle(put2(SW, 9.8, 0.4, -0.05)); bicycle(put2(E1, 6.6, 0.4, 0.05)); board(put2(R1, 0.35, 0.75, 0.5), [0.7, 0.65, 0.5], '丼'); board(put2(E1, 18.7, 0.9, -0.4), [0.7, 0.5, 0.2], '串'); board(put2(L1, 8.0, 0.55, 0.3), [0.7, 0.3, 0.45], '酒');
       // rubbish, most of it blown against the walls: paper, flattened boxes, tins and bottles; and a few more sacks
-      for (const [F, l] of [[L1, 27], [R1, 23], [NW, 12], [SW, 12], [L2, 19], [E1, 23]]) {
-        for (let i = 0; i < l * 6; i++) { const a = some(0.2, l), d = 0.12 + 1.5 * rnd() ** 3, G = F.sub(a, 0, d, rnd() * TAU), t = rnd(), s = rnd() * 90;
-          if (t < 0.55) { const w = some(0.08, 0.26), h = w * some(0.7, 1.4), c = one([[0.4, 0.38, 0.33], [0.42, 0.4, 0.36], [0.36, 0.25, 0.14], [0.35, 0.08, 0.05], [0.08, 0.16, 0.2]]); flat(G.at(0, 0.012, 0), G.u, neg(G.n), w, h, 0.012, (x, y) => { if (min(x, w - x, y, h - y) < 0.03 * noise(x * 30 + s, y * 30, s)) return false; paint(...c); shade(0.6 + 0.7 * noise(x * 18 + s, y * 18, s)); m.y += 0.05 * noise(x * 11 + s, y * 11, s) ** 2; }); }
-          else if (t < 0.7) { const w = some(0.4, 0.8), h = some(0.3, 0.6); flat(G.at(0, 0.02, 0), G.u, neg(G.n), w, h, 0.016, (x, y) => { if (min(x, y) < 0.05 * noise(x * 14, y * 14, s)) return false; paint(0.27, 0.17, 0.09); shade(0.6 + 0.5 * noise(x * 5 + s, y * 5, s)); if (abs(x / w - 0.5) < 0.015) shade(0.4); m.y += 0.04 * noise(x * 4 + s, y * 4, s); }); }
-          else if (t < 0.88) { const c = one([[0.4, 0.4, 0.4], [0.45, 0.05, 0.04], [0.05, 0.22, 0.1], [0.4, 0.3, 0.05]]); bar(G.at(0, 0.034, 0), G.at(0.115, 0.034, 0), 0.032, 0.012, () => paint(...c)); }
-          else { const c = one([[0.03, 0.09, 0.04], [0.12, 0.05, 0.015], [0.2, 0.22, 0.2]]); bar(G.at(0, 0.036, 0), G.at(0.17, 0.036, 0), 0.034, 0.012, () => paint(...c)); bar(G.at(0.17, 0.036, 0), G.at(0.27, 0.036, 0), 0.015, 0.012, () => paint(...c)); } }
-      }
+      for (const [F, l] of [[L1, 27], [R1, 23], [NW, 12], [SW, 12], [L2, 19], [E1, 23]]) rubbish(F, l);
       for (const [F, a, d] of [[R1, 14.9, 0.45], [R1, 14.55, 0.7], [R1, 14.4, 0.35], [E1, 5.9, 0.4], [E1, 5.5, 0.6], [L2, 5.0, 0.45], [L2, 3.6, 0.6], [L1, 13.9 + 1.2, 0.45], [L1, 15.4, 0.75]]) bag(F.at(a, 0, d), some(0.26, 0.42));
       // two bins and a pole with its transformer
-      for (const [F, a, c] of [[R1, 15.9, [0.03, 0.08, 0.05]], [R1, 15.2, [0.04, 0.05, 0.08]], [L2, 3.9 + 0.7, [0.03, 0.08, 0.05]]]) { const G = put2(F, a, 0.12, some(-0.08, 0.08)); box(G, 0, 0.1, 0, 0.58, 0.9, 0.62, 0.016, () => { paint(...c); dirt(0.7); }, 'b'); box(G, -0.03, 1.0, -0.03, 0.64, 0.07, 0.7, 0.016, () => { paint(...c); shade(1.3); }, ''); }
-      const pole = (F, a, d) => { const p = F.at(a, 0, d); bar(p, [p[0], 9.3, p[2]], 0.13, 0.02, () => { paint(0.22, 0.215, 0.2); shade(0.7 + 0.5 * noise(m.x * 5, m.y * 2, m.z * 5)); if (m.y < 1.9 && m.y > 1.1) { paint(0.4, 0.3, 0.03); if (((m.y + m.x + m.z) / 0.16 | 0) % 2) paint(0.02, 0.02, 0.02); } }, 0.72); for (const y of [7.6, 8.5]) { const q = F.at(a - 0.8, y, d), r = F.at(a + 0.8, y, d); bar(q, r, 0.045, 0.025, rust); for (const x of [-0.7, -0.35, 0.35, 0.7]) { const i = F.at(a + x, y + 0.05, d); bar(i, [i[0], i[1] + 0.16, i[2]], 0.035, 0.018, pale); } } const t = F.at(a + 0.05, 6.1, d + 0.34); bar(t, [t[0], t[1] + 0.9, t[2]], 0.24, 0.022, metal); return p; };
+      for (const [F, a, c] of [[R1, 15.9, [0.03, 0.08, 0.05]], [R1, 15.2, [0.04, 0.05, 0.08]], [L2, 3.9 + 0.7, [0.03, 0.08, 0.05]]]) bin(F, a, c);
       const pa = pole(L1, 10.9, 0.32), pb = pole(R1, 14.9 - 11.6, 0.3), pc = pole(L2, 10, 0.3), pd = pole(SW, 6.4 - 2.3, 0.32);
       for (const [p, q] of [[pa, pb], [pb, pd], [pd, pc]]) for (let i = 0; i < 7; i++) cable([p[0] + some(-0.3, 0.3), 7.6 + some(-1.7, 1), p[2] + some(-0.3, 0.3)], [q[0] + some(-0.3, 0.3), 7.6 + some(-1.7, 1), q[2] + some(-0.3, 0.3)], some(0.3, 1.1), some(0.008, 0.014));
       // wires from wall to wall, and lanterns on two of the stretches
@@ -363,17 +377,26 @@
 
     // ---------------------------------------------------------------- the light
     /* The place as a grid of small cubes, full or empty, for rays to run through; and for every cube and side of it that has surface, a patch that holds its light. */
+    const WIDE = 1200000000;
     function prepare(B) {
-      const {near, P, N, A, S, K, shine, shines} = B, bits = new Uint32Array(Math.ceil(NX * NY * NZ / 32)), size = 1 << 21, keys = new Int32Array(size).fill(-1), slot = new Int32Array(size), of = new Int32Array(near), z0 = -LEN;
+      if (O) own(B.grid);
+      const {near, P, N, A, S, K, shine, shines} = B, bits = new Uint32Array(Math.ceil(NX * NY * NZ / 32)), size = O ? 1 << 23 : 1 << 21, keys = new Int32Array(size).fill(-1), slot = new Int32Array(size), of = new Int32Array(near), z0 = Z0, SH = Math.clz32(size) + 1;
       let k = 0, cap = 1 << 18, sum = new Float32Array(cap * 10);
-      const side = i => { const a = N[i], b = N[i + 1], c = N[i + 2], x = abs(a), y = abs(b), z = abs(c); return x >= y && x >= z ? (a > 0 ? 0 : 1) : y >= z ? (b > 0 ? 2 : 3) : c > 0 ? 4 : 5; };
+      const N3 = [0, 0, 0], alias = [], side = (i, M = N) => { const a = M[i], b = M[i + 1], c = M[i + 2], x = abs(a), y = abs(b), z = abs(c); return x >= y && x >= z ? (a > 0 ? 0 : 1) : y >= z ? (b > 0 ? 2 : 3) : c > 0 ? 4 : 5; };
       for (let i = 0; i < near; i++) {
-        const o = i * 3; let ix = floor((P[o] - X0) / VOX), iy = floor(P[o + 1] / VOX), iz = floor((P[o + 2] - z0) / VOX); if (iz < 0) { iz += NZ; ix -= JOG / VOX; } else if (iz >= NZ) { iz -= NZ; ix += JOG / VOX; } ix = round(ix); if (iy < 0) iy = 0;
+        const o = i * 3; let ix = floor((P[o] - X0) / VOX), iy = floor((P[o + 1] - Y0) / VOX), iz = floor((P[o + 2] - z0) / VOX); if (O) {} else if (iz < 0) { iz += NZ; ix -= JOG / VOX; } else if (iz >= NZ) { iz -= NZ; ix += JOG / VOX; } ix = round(ix); if (iy < 0) iy = 0;
         if (ix < 0 || ix >= NX || iy >= NY || iz < 0 || iz >= NZ) { of[i] = -1; continue; } const v = ix + NX * (iy + NY * iz); if (!(K[i] & 2)) bits[v >> 5] |= 1 << (v & 31);
-        const key = v * 6 + side(o); let h = Math.imul(key, 0x9e3779b1) >>> 11; while (keys[h] !== -1 && keys[h] !== key) h = h + 1 & size - 1;
+        // (what is only ever seen from far off, kind 16, takes its light in patches three times as wide)
+        const far = K[i] & 16, fineKey = v * 6 + side(o), key = far ? WIDE + (ix - ix % 3 + NX * (iy - iy % 3 + NY * (iz - iz % 3))) * 6 + side(o) : fineKey; let h = Math.imul(key, 0x9e3779b1) >>> SH; while (keys[h] !== -1 && keys[h] !== key) h = h + 1 & size - 1;
         if (keys[h] === -1) { keys[h] = key; slot[h] = k++; if (k > cap) { cap *= 2; const s = new Float32Array(cap * 10); s.set(sum); sum = s; } }
         const c = slot[h], q = c * 10; of[i] = c; sum[q] += P[o]; sum[q + 1] += P[o + 1]; sum[q + 2] += P[o + 2]; for (let j = 0; j < 3; j++) { sum[q + 3 + j] += N[o + j]; sum[q + 6 + j] += (A[o + j] / 255) ** 2; } sum[q + 9]++;
+        if (far) { h = Math.imul(fineKey, 0x9e3779b1) >>> SH; while (keys[h] !== -1 && keys[h] !== fineKey) h = h + 1 & size - 1; if (keys[h] === -1) { keys[h] = fineKey; slot[h] = c; alias.push(h); } }
       }
+      // the pieces of it that go on past its ends stop light too, and show the light of the patches they are copies of
+      if (O) for (const T of O.copies) for (let i = 0; i < near; i++) {
+        const o = i * 3, q = O.moved(T, P[o], P[o + 1], P[o + 2], 1); if (!O.by(q)) continue; const ix = floor((q[0] - X0) / VOX), iy = floor((q[1] - Y0) / VOX), iz = floor((q[2] - z0) / VOX); if (ix < 0 || iy < 0 || iz < 0 || ix >= NX || iy >= NY || iz >= NZ) continue;
+        const v = ix + NX * (iy + NY * iz), d = O.moved(T, N[o], N[o + 1], N[o + 2], 0); if (!(K[i] & 2)) bits[v >> 5] |= 1 << (v & 31); N3[0] = d[0]; N3[1] = d[1]; N3[2] = d[2];
+        const key = v * 6 + side(0, N3); let h = Math.imul(key, 0x9e3779b1) >>> SH; while (keys[h] !== -1 && keys[h] !== key) h = h + 1 & size - 1; if (keys[h] === -1) { keys[h] = key; slot[h] = of[i]; alias.push(h); } }
       const cells = new Float32Array(k * 9); for (let c = 0; c < k; c++) { const q = c * 10, e = c * 9, w = 1 / sum[q + 9], l = hypot(sum[q + 3], sum[q + 4], sum[q + 5]) || 1; for (let j = 0; j < 3; j++) { cells[e + j] = sum[q + j] * w; cells[e + 3 + j] = sum[q + 3 + j] / l; cells[e + 6 + j] = sum[q + 6 + j] * w; } }
       // the lamps: whatever shines, gathered into pieces of about 20 cm, and those into pieces of about 90 cm for looking at from farther off
       const gather = (add, put) => { const m = new Map(); add((key, x, y, z, a, b, c, r, g, bl, f) => { let l = m.get(key); if (!l) m.set(key, l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); l[0] += x * f; l[1] += y * f; l[2] += z * f; l[3] += a * f; l[4] += b * f; l[5] += c * f; l[6] += r; l[7] += g; l[8] += bl; l[9] += f; });
@@ -382,20 +405,20 @@
       gather(add => { for (let j = 0; j < shine.length; j++) { const i = shine[j], o = i * 3, bead = K[i] & 4, ar = S[i] * S[i] * (bead ? 1.6 : 1), r = shines[j * 3] * ar, g = shines[j * 3 + 1] * ar, b = shines[j * 3 + 2] * ar; add(at(P[o], P[o + 1], P[o + 2], 0.22), P[o], P[o + 1], P[o + 2], bead ? 0 : N[o] / 127, bead ? 0 : N[o + 1] / 127, bead ? 0 : N[o + 2] / 127, r, g, b, r + g + b); } },
         (key, l) => { const g = at(l[0], l[1], l[2], 0.9); if (!inside.has(g)) inside.set(g, []); inside.get(g).push(l); });
       gather(add => { for (const [key, ls] of inside) for (const l of ls) add(key, l[0], l[1], l[2], l[3] * l[6], l[4] * l[6], l[5] * l[6], l[7], l[8], l[9], l[7] + l[8] + l[9]); },
-        (key, l) => { const ls = inside.get(key); for (const [dx, dz] of [[0, 0], [JOG, -LEN], [-JOG, LEN]]) { if (l[2] + dz < -LEN - 11 || l[2] + dz > 11) continue; const from = fine.length / 10; for (const q of ls) fine.push(q[0] + dx, q[1], q[2] + dz, ...q.slice(3)); wide.push(l[0] + dx, l[1], l[2] + dz, ...l.slice(3), from, ls.length); } });
+        (key, l) => { const ls = inside.get(key); if (O) { for (const T of [null, ...O.copies]) { const go = q => T ? [...O.moved(T, q[0], q[1], q[2], 1), ...O.moved(T, q[3], q[4], q[5], 0), ...q.slice(6)] : q, c = go(l); if (T && !O.by(c)) continue; const from = fine.length / 10; for (const q of ls) fine.push(...go(q)); wide.push(...c, from, ls.length); } return; } for (const [dx, dz] of [[0, 0], [JOG, -LEN], [-JOG, LEN]]) { if (l[2] + dz < -LEN - 11 || l[2] + dz > 11) continue; const from = fine.length / 10; for (const q of ls) fine.push(q[0] + dx, q[1], q[2] + dz, ...q.slice(3)); wide.push(l[0] + dx, l[1], l[2] + dz, ...l.slice(3), from, ls.length); } });
       const lamps = Float32Array.from(fine), groups = Float32Array.from(wide);
-      return {k, bits, keys, slot, cells, lamps, groups, of};
+      return {k, bits, keys, slot, cells, lamps, groups, of, alias: Int32Array.from(alias), grid: B.grid};
     }
     // a ray from p along d, at most far: the patch it meets, -1 for the sky, -2 for nothing in the way
     function rays(G) {
-      const {bits, keys, slot} = G, size = keys.length, JV = round(JOG / VOX); let hitKey = 0;
-      const cellAt = key => { let h = Math.imul(key, 0x9e3779b1) >>> 11; for (;;) { const q = keys[h]; if (q === key) return slot[h]; if (q === -1) return -1; h = h + 1 & size - 1; } };
+      if (O) own(G.grid); const {bits, keys, slot} = G, size = keys.length, JV = round(JOG / VOX); let hitKey = 0;
+      const SH = Math.clz32(size) + 1, cellAt = key => { let h = Math.imul(key, 0x9e3779b1) >>> SH; for (;;) { const q = keys[h]; if (q === key) return slot[h]; if (q === -1) return -1; h = h + 1 & size - 1; } };
       function cast(px, py, pz, dx, dy, dz, far) {
-        let x = (px - X0) / VOX, y = py / VOX, z = (pz + LEN) / VOX, ix = floor(x), iy = floor(y), iz = floor(z); const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, ex = abs(1 / dx), ey = abs(1 / dy), ez = abs(1 / dz), end = far / VOX;
-        let tx = (dx > 0 ? ix + 1 - x : x - ix) * ex, ty = (dy > 0 ? iy + 1 - y : y - iy) * ey, tz = (dz > 0 ? iz + 1 - z : z - iz) * ez, t = 0, f = 0; if (iz < 0) { iz += NZ; ix -= JV; } else if (iz >= NZ) { iz -= NZ; ix += JV; }
+        let x = (px - X0) / VOX, y = (py - Y0) / VOX, z = (pz - Z0) / VOX, ix = floor(x), iy = floor(y), iz = floor(z); const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, ex = abs(1 / dx), ey = abs(1 / dy), ez = abs(1 / dz), end = far / VOX;
+        let tx = (dx > 0 ? ix + 1 - x : x - ix) * ex, ty = (dy > 0 ? iy + 1 - y : y - iy) * ey, tz = (dz > 0 ? iz + 1 - z : z - iz) * ez, t = 0, f = 0; if (O) {} else if (iz < 0) { iz += NZ; ix -= JV; } else if (iz >= NZ) { iz -= NZ; ix += JV; }
         for (let c = 0; c < 900; c++) {
-          if (tx < ty && tx < tz) { t = tx; tx += ex; ix += sx; f = sx > 0 ? 1 : 0; } else if (ty < tz) { t = ty; ty += ey; iy += sy; f = sy > 0 ? 3 : 2; } else { t = tz; tz += ez; iz += sz; f = sz > 0 ? 5 : 4; if (iz < 0) { iz += NZ; ix -= JV; } else if (iz >= NZ) { iz -= NZ; ix += JV; } }
-          if (t > end) return -2; if (iy >= NY) return -1; if (iy < 0 || ix < 0 || ix >= NX) return dy > 0.1 ? -1 : -3; const v = ix + NX * (iy + NY * iz); if (bits[v >> 5] >>> (v & 31) & 1) { hitKey = v * 6; const e = cellAt(hitKey + f); if (e >= 0) return e; for (let q = 0; q < 6; q++) { const g = cellAt(hitKey + q); if (g >= 0) return g; } return -3; }
+          if (tx < ty && tx < tz) { t = tx; tx += ex; ix += sx; f = sx > 0 ? 1 : 0; } else if (ty < tz) { t = ty; ty += ey; iy += sy; f = sy > 0 ? 3 : 2; } else { t = tz; tz += ez; iz += sz; f = sz > 0 ? 5 : 4; if (O) {} else if (iz < 0) { iz += NZ; ix -= JV; } else if (iz >= NZ) { iz -= NZ; ix += JV; } }
+          if (t > end) return -2; if (O && (ix < 0 || iy < 0 || iz < 0 || ix >= NX || iy >= NY || iz >= NZ)) return -1; if (iy >= NY) return -1; if (iy < 0 || ix < 0 || ix >= NX) return dy > 0.1 ? -1 : -3; const v = ix + NX * (iy + NY * iz); if (bits[v >> 5] >>> (v & 31) & 1) { hitKey = v * 6; const e = cellAt(hitKey + f); if (e >= 0) return e; for (let q = 0; q < 6; q++) { const g = cellAt(hitKey + q); if (g >= 0) return g; } return -3; }
         }
         return -3;
       }
@@ -433,10 +456,10 @@
       return out;
     }
     // each patch takes on some of what the patches beside it on the same surface have
-    const STEPS = [[0, NX, NX * NY], [1, NX, NX * NY], [2, 1, NX * NY], [3, 1, NX * NY], [4, 1, NX], [5, 1, NX]];
+    const steps = () => [[0, NX, NX * NY], [1, NX, NX * NY], [2, 1, NX * NY], [3, 1, NX * NY], [4, 1, NX], [5, 1, NX]];
     function smooth(G, L, times) {
-      const {keys, slot, k, cells} = G, {cellAt} = rays(G), own = new Int32Array(k); for (let h = 0; h < keys.length; h++) if (keys[h] !== -1) own[slot[h]] = keys[h];
-      for (let t = 0; t < times; t++) { const out = new Float32Array(k * 3); for (let c = 0; c < k; c++) { const key = own[c], [, a, b] = STEPS[key % 6]; let R = 0, g = 0, B = 0, w = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const q = i || j ? cellAt(key + 6 * (i * a + j * b)) : c; if (q < 0) continue; const f = (2 - abs(i)) * (2 - abs(j)) * max(0, cells[c * 9 + 3] * cells[q * 9 + 3] + cells[c * 9 + 4] * cells[q * 9 + 4] + cells[c * 9 + 5] * cells[q * 9 + 5]); R += L[q * 3] * f; g += L[q * 3 + 1] * f; B += L[q * 3 + 2] * f; w += f; } out[c * 3] = R / w; out[c * 3 + 1] = g / w; out[c * 3 + 2] = B / w; } L = out; }
+      const {keys, slot, k, cells} = G, {cellAt} = rays(G), STEPS = steps(), own = new Int32Array(k), twice = O ? new Set(G.alias) : null; for (let h = 0; h < keys.length; h++) if (keys[h] !== -1 && !(twice && twice.has(h))) own[slot[h]] = keys[h];
+      for (let t = 0; t < times; t++) { const out = new Float32Array(k * 3); for (let c = 0; c < k; c++) { const key = own[c], [, a, b] = STEPS[key % 6]; let R = 0, g = 0, B = 0, w = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const q = i || j ? cellAt(key + (key >= WIDE ? 18 : 6) * (i * a + j * b)) : c; if (q < 0) continue; const f = (2 - abs(i)) * (2 - abs(j)) * max(0, cells[c * 9 + 3] * cells[q * 9 + 3] + cells[c * 9 + 4] * cells[q * 9 + 4] + cells[c * 9 + 5] * cells[q * 9 + 5]); R += L[q * 3] * f; g += L[q * 3 + 1] * f; B += L[q * 3 + 2] * f; w += f; } out[c * 3] = R / w; out[c * 3 + 1] = g / w; out[c * 3 + 2] = B / w; } L = out; }
       return L;
     }
     /* The air over the street, in cells of about 40 cm: how much light arrives there, from any side, past whatever is in the way; that is what haze shows. The
@@ -466,32 +489,32 @@
       for (let j = 0; j < shine.length; j++) at[shine[j]] = j;
       const EXPO = 1.7 * 1.15, film = v => { v = max(0, v); return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), 0, 1); }, code = v => clamp(round((Math.log(max(v, 1e-5)) + 10) * 16), 0, 255), SQ = Math.SQRT1_2;
       // in an even shuffle, so that fewer of them are still the whole street
-      const to = new Uint32Array(n); for (let i = 0; i < n; i++) to[i] = i; const r = dice(3); for (let i = n - 1; i > 0; i--) { const j = floor(r() * (i + 1)), v = to[i]; to[i] = to[j]; to[j] = v; }
+      const to = new Uint32Array(n); for (let i = 0; i < n; i++) to[i] = i; const r = dice(3); for (const [from, end] of B.parts || [[0, n]]) for (let i = end - 1; i > from; i--) { const j = from + floor(r() * (i - from + 1)), v = to[i]; to[i] = to[j]; to[j] = v; }
       for (let i = 0; i < n; i++) {
         const o = i * 3, q = to[i] * 4, s = S[i]; let lr = 1, lg = 1, lb = 1;
         if (i < near && of[i] >= 0) {
-          const c = of[i], nx = N[o], ny = N[o + 1], nz = N[o + 2], x = abs(nx), y = abs(ny), z = abs(nz), ax = x >= y && x >= z ? 0 : y >= z ? 1 : 2; let ix = (P[o] - X0) / VOX, iy = P[o + 1] / VOX, iz = (P[o + 2] + LEN) / VOX;
-          const fx = ix - floor(ix) - 0.5, fy = iy - floor(iy) - 0.5, fz = iz - floor(iz) - 0.5, face = ax === 0 ? (nx > 0 ? 0 : 1) : ax === 1 ? (ny > 0 ? 2 : 3) : nz > 0 ? 4 : 5; let v = floor(iz), u = floor(ix); if (v < 0) { v += NZ; u -= round(JOG / VOX); } else if (v >= NZ) { v -= NZ; u += round(JOG / VOX); }
+          const c = of[i], nx = N[o], ny = N[o + 1], nz = N[o + 2], x = abs(nx), y = abs(ny), z = abs(nz), ax = x >= y && x >= z ? 0 : y >= z ? 1 : 2; let ix = (P[o] - X0) / VOX, iy = (P[o + 1] - Y0) / VOX, iz = (P[o + 2] - Z0) / VOX;
+          const fx = ix - floor(ix) - 0.5, fy = iy - floor(iy) - 0.5, fz = iz - floor(iz) - 0.5, face = ax === 0 ? (nx > 0 ? 0 : 1) : ax === 1 ? (ny > 0 ? 2 : 3) : nz > 0 ? 4 : 5; let v = floor(iz), u = floor(ix); if (O) {} else if (v < 0) { v += NZ; u -= round(JOG / VOX); } else if (v >= NZ) { v -= NZ; u += round(JOG / VOX); }
           const key = (u + NX * (max(0, floor(iy)) + NY * v)) * 6 + face, d1 = ax === 0 ? NX : 1, d2 = ax === 2 ? NX : NX * NY, f1 = ax === 0 ? fy : fx, f2 = ax === 2 ? fy : fz, s1 = f1 > 0 ? 6 * d1 : -6 * d1, s2 = f2 > 0 ? 6 * d2 : -6 * d2, w1 = abs(f1), w2 = abs(f2); lr = lg = lb = 0; let w = 0;
           for (let j = 0; j < 4; j++) { const e = j ? cellAt(key + (j & 1 ? s1 : 0) + (j & 2 ? s2 : 0)) : c; if (e < 0) continue; const f = (j & 1 ? w1 : 1 - w1) * (j & 2 ? w2 : 1 - w2); lr += L[e * 3] * f; lg += L[e * 3 + 1] * f; lb += L[e * 3 + 2] * f; w += f; } lr /= w; lg /= w; lb /= w;
         }
         let R = (A[o] / 255) ** 2, g = (A[o + 1] / 255) ** 2, b = (A[o + 2] / 255) ** 2;
         if (i < near) { R *= lr * EXPO; g *= lg * EXPO; b *= lb * EXPO; const e = at[i]; if (e >= 0) { const er = shines[e * 3], eg = shines[e * 3 + 1], eb = shines[e * 3 + 2], top = max(er, eg, eb), k = 0.85 * (1 - exp(-top * 0.75)) / top, hot = 0.2 * step(6, 40, top); R += er * k + hot; g += eg * k + hot * 0.9; b += eb * k + hot * 0.9; } }      // (a sign keeps its colour; a bare tube burns out toward white)
-        t2[q] = 255 * film(R) ** (1 / 2.2); t2[q + 1] = 255 * film(g) ** (1 / 2.2); t2[q + 2] = 255 * film(b) ** (1 / 2.2); t2[q + 3] = 247;
+        t2[q] = 255 * film(R) ** (1 / 2.2); t2[q + 1] = 255 * film(g) ** (1 / 2.2); t2[q + 2] = 255 * film(b) ** (1 / 2.2); t2[q + 3] = O && !(K[i] & 4) && at[i] < 0 ? 255 : 247;
         t0[q] = P[o]; t0[q + 1] = P[o + 1]; t0[q + 2] = P[o + 2]; const wide = K[i] & 4 ? s * 0.55 : s * 0.62, thin = K[i] & 4 ? wide * 0.8 : i < near ? min(0.004, wide * 0.2) : wide * 0.05; t0[q + 3] = code(wide) + code(wide) * 256; t1[q] = code(thin);
         // turned so that its third, thin side points along the surface's direction
         let nx = N[o] / 127, ny = N[o + 1] / 127, nz = N[o + 2] / 127; const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; let qw = 1 + nz, qx = -ny, qy = nx; if (qw < 1e-4) { qw = 0; qx = 1; qy = 0; } else { const f = 1 / hypot(qw, qx, qy); qw *= f; qx *= f; qy *= f; }
         t1[q + 1] = round(qx * 127.5 + 127.5); t1[q + 2] = round(qy * 127.5 + 127.5); t1[q + 3] = 128; ground[to[i]] = K[i] & 1;
       }
-      return {n, h, t0, t1, t2, floor: ground};
+      return {n, h, t0, t1, t2, floor: ground, parts: B.parts};
     }
-    return {build, prepare, direct, bounce, smooth, airSpots, airOf, finish, W, LEN, JOG, TURN};
+    return {build, prepare, direct, bounce, smooth, airSpots: O ? O.airSpots : airSpots, airOf: O ? O.airOf : airOf, finish, W, LEN, JOG, TURN};
   }
 
   /* the work is shared between as many workers as there are processors to spare: one builds and finishes, all of them follow the light */
-  const workerCode = `const T = (${alleyWorker})(); let B, G, L, A;
+  const workerCode = other => `const T = (${alleyWorker})(${other || ''}); let B, G, L, A;
     onmessage = e => { const m = e.data, back = (r, t) => postMessage({id: m.id, r}, t || []); try {
-      if (m.do === 'build') { B = T.build(m.fine); G = T.prepare(B); const {k, bits, keys, slot, cells, lamps, groups} = G; back({k, bits, keys, slot, cells, lamps, groups, n: B.n}); }
+      if (m.do === 'build') { B = T.build(m.fine); G = T.prepare(B); const {of, ...g} = G; back({...g, n: B.n}); }
       if (m.do === 'take') { G = m.G; back(); }
       if (m.do === 'direct') { const o = T.direct(G, m.lo, m.hi, m.looks); back(o, [o.buffer]); }
       if (m.do === 'spots') { A = m.A || T.airSpots(m.each); back(A); }
@@ -502,12 +525,13 @@
       if (m.do === 'finish') { const s = T.finish(B, G, T.smooth(G, m.L, 2), m.TW); back(s, [s.t0.buffer, s.t1.buffer, s.t2.buffer, s.floor.buffer]); }
     } catch (x) { postMessage({id: m.id, bad: String(x && x.message || x)}); } };`;
 
-  async function makeAlley(progress = () => {}) {
-    const small = matchMedia('(pointer:coarse)').matches, many = Math.max(1, Math.min(small ? 3 : 8, (navigator.hardwareConcurrency || 4) - 1)), url = URL.createObjectURL(new Blob([workerCode], {type: 'text/javascript'})), waits = new Map(); let next = 0;
+  /* builds and lights it; other: see alleyWorker, fine: how fine its splats are on a phone and elsewhere */
+  async function raise(progress, other, fine, finish) {
+    const small = matchMedia('(pointer:coarse)').matches, many = Math.max(1, Math.min(small ? 3 : 8, (navigator.hardwareConcurrency || 4) - 1)), url = URL.createObjectURL(new Blob([workerCode(other)], {type: 'text/javascript'})), waits = new Map(); let next = 0;
     const team = Array.from({length: many}, () => { const w = new Worker(url); w.onmessage = e => { const [yes, no] = waits.get(e.data.id); waits.delete(e.data.id); e.data.bad ? no(new Error('The alley couldn\'t be built: ' + e.data.bad)) : yes(e.data.r); }; w.onerror = e => { for (const [, no] of waits.values()) no(new Error('The alley couldn\'t be built: ' + (e.message || 'no memory'))); }; return w; });
     const ask = (w, m) => new Promise((yes, no) => { const id = next++; waits.set(id, [yes, no]); team[w].postMessage({...m, id}); });
     try {
-      progress('Building the alley…', 0); const G = await ask(0, {do: 'build', fine: small ? 0.6 : 0.84}), T = {W: 2.1, LEN: 48, JOG: 13.04, TURN: -26};
+      progress('Building the alley…', 0); const G = await ask(0, {do: 'build', fine: fine[small ? 0 : 1]});
       await Promise.all(team.map((w, i) => i ? ask(i, {do: 'take', G}) : null));
       // handed out in small shares, so that a slow worker holds nobody up
       const share = async (job, from, to, k = G.k) => { const out = new Float32Array(k * 3), each = Math.ceil(k / (many * 6)); let at = 0, done = 0; await Promise.all(team.map(async (w, i) => { while (at < k) { const lo = at, hi = at = Math.min(k, lo + each); out.set(await ask(i, {...job, lo, hi}), lo * 3); done += hi - lo; progress('Following the light…', from + (to - from) * done / k); } })); return out; };
@@ -515,9 +539,12 @@
       for (let t = 0; t < 2; t++) { await Promise.all(team.map((w, i) => ask(i, {do: 'light', L}))); const b = await share({do: 'bounce', looks: (small ? 16 : 32) >> t}, 0.35 + t * 0.22, 0.57 + t * 0.22); L = lit.map((v, i) => v + b[i]); }
       const A = await ask(0, {do: 'spots', each: small ? 1 : 3}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const inAir = await share({do: 'air', looks: small ? 6 : 10}, 0.8, 0.92, A.spots.length / 9), air = await ask(0, {do: 'haze', L: inAir});
       progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', L, TW: SplatTide.makeStore(1).t0.length / 4});
-      const a = [], step = 0.5; for (let z = 0; z > T.TURN; z -= step) a.push([0, z]); for (let x = 0; x < T.JOG; x += step) a.push([x, T.TURN]); for (let z = T.TURN; z >= -T.LEN; z -= step) a.push([T.JOG, z]);
-      return Object.assign(st, {air, cam: [0, 1.6, -1.2], yaw: 0, floorY: 0, always: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: T.JOG, y: 0, z: -T.LEN, yaw: 0}, path: a}});
+      return finish(st, air);
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
-  Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeAlley, alleyWorker});
+  const makeAlley = (progress = () => {}) => raise(progress, null, [0.6, 0.84], (st, air) => {
+    const T = {W: 2.1, LEN: 48, JOG: 13.04, TURN: -26}, a = [], step = 0.5; for (let z = 0; z > T.TURN; z -= step) a.push([0, z]); for (let x = 0; x < T.JOG; x += step) a.push([x, T.TURN]); for (let z = T.TURN; z >= -T.LEN; z -= step) a.push([T.JOG, z]);
+    return Object.assign(st, {air, cam: [0, 1.6, -1.2], yaw: 0, floorY: 0, always: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: T.JOG, y: 0, z: -T.LEN, yaw: 0}, path: a}});
+  });
+  Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeAlley, alleyWorker, raise});
 })();
