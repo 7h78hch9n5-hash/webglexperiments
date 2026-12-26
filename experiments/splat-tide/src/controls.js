@@ -139,11 +139,15 @@
           K('lightsp', 'Speed', 0, 3, .05, 1, still, '', {lights: '>0'}),
           K('head', 'Headlamp', 0, 3, .05, .5, off(x2), 'A light from where you stand.')]},
         {name: 'Sun', open: true, rows: [
+          K('sunh', 'Height', 1, 75, .5, 11, v => (+v.toFixed(1)) + '°', 'How high the sun stands. Low: long shadows and red light. High: short ones, white light and a blue sky.', () => !!o.sunmoves && o.sunmoves()),
+          K('sunpow', 'Strength', 0, 3, .05, 1, off(x2), 'How strong the sunlight is. Less leaves the soft light of the sky, more makes the lit sides glare against the shadows.', () => !!o.sunmoves && o.sunmoves()),
           K('sunglare', 'Glare', 0, 3, .05, 1, off(x2), 'The sun itself, with its rays. It flickers as you walk and stems pass before it.', () => !!o.sun && o.sun()),
           K('backlit', 'Light through leaves', 0, 1, .01, 1, off(pct), 'Leaves glow when you look toward the sun, and are darker when you look away from it.', () => !!o.sun && o.sun() && !(o.blows && o.blows()))]},
         {name: 'Air', open: true, rows: [
           K('air', 'Haze', 0, 4, .05, 1, off(x2), 'Mist in the air of the place, lit by its own lamps or its sun, and shaded by what stands in their way.', () => !!o.air && o.air()),
-          K('airpatch', 'Patchiness', 0, 1, .01, .6, off(pct), 'How unevenly it hangs.', () => !!o.air && o.air()), K('airdrift', 'Drift', 0, 4, .05, 1, still, 'How fast it moves.', () => !!o.air && o.air())]},
+          K('airpatch', 'Patchiness', 0, 1, .01, .6, off(pct), 'How unevenly it hangs.', () => !!o.air && o.air()), K('airdrift', 'Drift', 0, 4, .05, 1, still, 'How fast it moves.', () => !!o.air && o.air()),
+          seg('aircol', 'Haze colour', [['own', 'Its own'], ['pick', 'Pick one']], 'own', 'Its own: the colour of the light in it. Over open land the sky low down and the hills far off take the colour as well.', () => !!o.air && o.air()),
+          {type: 'color', when: v => v.aircol === 'pick' && !!o.air && o.air(), colors: [{k: 'c_air', label: 'Haze', value: '#e08a5a'}]}]},
         {name: 'Scan', open: true, rows: [
           K('scan', 'Brightness', 0, 3, .05, 1, off(x2), 'A thin sheet of light sweeping through the scene.'),
           K('scansp', 'Speed', .1, 3, .05, 1, x2, '', {scan: '>0'}), K('scanw', 'Width', .05, 3, .05, .4, f2, '', {scan: '>0'}),
@@ -174,6 +178,7 @@
           ...(o.studio ? [] : [{...K('holdspd', 'Speed when held', .1, 4, .05, 1, x2, 'How fast you walk while you hold the picture. It starts gently and doubles over the first three seconds.'), lfo: false},
             {...K('steer', 'Turns to the pointer', 0, 3, .05, 1, off(x2), 'While you hold, the camera turns toward where the pointer is, faster the farther it is from the middle. Off: drag to turn while you walk.'), lfo: false}]),
           K('at', 'Place along the walk', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
+          K('bank', 'Leans into turns', 0, 60, 1, 0, off(deg), 'The picture tips over in the bends of the way, like a plane in a turn: this far in a tight one.'),
           K('sway', 'Looks about', 0, 3, .05, 1, off(x2)),
           K('yaw', 'Look sideways', -180, 180, 1, 0, deg), K('pitch', 'Look up or down', -70, 70, 1, 0, deg), K('up', 'Higher', -3, 24, .05, 0, f2), K('fwd', 'Forward', -30, 30, .1, 0, f1)]},
         {name: 'Focus', open: true, rows: [
@@ -275,7 +280,7 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), airrgb: rgb(V.c_air || '#e08a5a'), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */

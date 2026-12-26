@@ -69,7 +69,7 @@ function rejoin() {
   const P = SplatTide.numbers(V); if (V.cam !== 'path') SplatTide.stand(scene, P, S, view.pose); vel = 0;
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
-const TABS = SplatTide.tabs({falls: () => !!scene && !!scene.store.loose && !scene.store.blow, blows: () => !!scene && !!scene.store.blow, dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
+const TABS = SplatTide.tabs({falls: () => !!scene && !!scene.store.loose && !scene.store.blow, blows: () => !!scene && !!scene.store.blow, dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, sunmoves: () => !!scene && !!scene.store.lit, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
   {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['dunes', 'Dunes'], ['mine', 'Your file']], value: 'jungle', tip: 'The neon alley, the sakura hill, the bamboo forest and the dunes are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
@@ -216,6 +216,7 @@ function frame(now) {
     // while you walk the camera turns toward the pointer: gently near the middle, faster the farther out it is
     { const on = drive > 0 && downs.size === 1 && V.steer > 0, want = v => on ? Math.sign(v) * Math.max(0, Math.min(1, Math.abs(v)) - .06) ** 1.4 * V.steer : 0, k = Math.min(1, dt * 4);
       turnX += (want(aim.x) - turnX) * k; turnY += (want(aim.y) - turnY) * k;
+      S.user.turn = turnX * .9;      // (for leaning into it)
       if (Math.abs(turnX) + Math.abs(turnY) > 1e-4) { S.user.yaw += turnX * .9 * dt; S.user.pitch = Math.max(-1.2, Math.min(1.2, S.user.pitch + turnY * .6 * dt)); } }
     if (Math.abs(vel) > 1e-4 * scene.unit) travel(vel * dt);
     const q = S.ptr, e = Math.min(1, dt / (.1 + V.ptrlag)), fixed = V.ptrat === 'place', on = fixed || aim.on;
