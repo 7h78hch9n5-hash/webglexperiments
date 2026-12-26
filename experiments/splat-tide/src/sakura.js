@@ -106,7 +106,7 @@
       const boards = c => a => { const i = floor(a / 0.16), v = hash(i, 1, 9); paint(...c); shade((0.65 + 0.6 * v) * (0.78 + 0.44 * noise(a * 46, m.y * 1.3, i))); if (a / 0.16 - i < 0.09) { shade(0.28); m.d = -0.008; } weather(0.4); };
       // roof tiles: rows that overlap, each tile a wave
       const tiles = c => (a, b) => { const w = a / 0.27, r = b / 0.24, j = floor(r), v = hash(floor(w), j, 4), f = r - j, q = w - floor(w); paint(...c); m.d = 0.03 * sin(q * PI) ** 0.6 + 0.022 * f; shade((0.72 + 0.45 * v) * (q < 0.1 ? 0.35 : 1) * (f > 0.9 ? 0.4 : 1) * (0.8 + 0.4 * noise(m.x * 3, m.y * 3, m.z * 3))); if (v > 0.6 && noise(m.x * 0.8 + 3, 1, m.z * 0.8) > 0.55) toward(0.09, 0.1, 0.05, 0.4); };
-      const petalColour = t => paint(mix(0.99, 0.95, t), mix(0.86, 0.5, t), mix(0.92, 0.7, t));
+      const petalColour = t => paint(mix(0.99, 0.95, t), mix(0.81, 0.47, t), mix(0.89, 0.68, t));
 
       // ---------------------------------------------------------------- the trees
       /* a cloud of blossom, as a cherry carries it at the end of its limbs: several round heads grown together, wider than high. The petals sit on the outside of
@@ -145,7 +145,7 @@
         };
         limb(p, unit([lean[0] * 0.18 + some(-0.1, 0.1), 1, lean[1] * 0.18 + some(-0.1, 0.1)]), 1.75 * size, 0.17 * size, 0);
         // the clouds: at twigs that lie far enough from one another; what is left over gets a loose spray
-        const tint = some(-0.1, 0.12), s0 = (far ? 0.085 : 0.05) / fine, heads = [], left = [];
+        const tint = some(-0.1, 0.12), s0 = (far ? 0.085 : 0.042) / fine, heads = [], left = [];
         for (let i = puffs.length - 1; i > 0; i--) { const j = floor(rnd() * (i + 1)), t = puffs[i]; puffs[i] = puffs[j]; puffs[j] = t; }
         for (const [q] of puffs) { const R = size * some(0.38, 0.76); if (heads.length < 60 && heads.every(h => hypot(h[0][0] - q[0], (h[0][1] - q[1]) * 1.5, h[0][2] - q[2]) > (h[1] + R) * 0.94)) heads.push([q, R]); else left.push(q); }
         const skin = heads.reduce((t, h) => t + h[1] * h[1], 0), all = full * fine * fine;
@@ -260,7 +260,7 @@
       }
       // cherry trees: in the gardens, over the street; behind the houses; and beyond
       const near1 = spots.filter(q => q.s > 0 ? q.i !== 2 : q.i !== 4);
-      for (const q of near1) tree([q.s * some(4.5, 5.2), q.T - 0.1, q.z0 - some(0.7, 1.3)], some(0.92, 1.18), [-q.s * some(0.6, 1), some(-0.3, 0.3)], 92000, false);
+      for (const q of near1) tree([q.s * some(4.5, 5.2), q.T - 0.1, q.z0 - some(0.7, 1.3)], some(0.92, 1.18), [-q.s * some(0.6, 1), some(-0.3, 0.3)], 118000, false);
       for (const q of spots) { tree([q.s * some(12.8, 15.5), q.T - 0.1, q.z0 - some(1, 8)], some(1.05, 1.4), [some(-0.4, 0.4), some(-0.4, 0.4)], 20000, true); if (q.i % 2) tree([q.s * some(16, 18.5), q.T - 0.1, q.z0 - some(1, 8)], some(1.1, 1.4), [0, 0], 15000, true); }
 
       // ---------------------------------------------------------------- lamps, poles, wires
