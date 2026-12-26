@@ -14,12 +14,12 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'}, XRAY = {mode: 'points', ptlook: 'xray'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
+  const PTS = {mode: 'points'}, XRAY = v => v.mode === 'points' && v.ptlook === 'xray' || v.xcut !== 'off', XCUT = v => v.xcut !== 'off', LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
 
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
   function tabs(o) {
-    const c = o.coarse;
+    const c = o.coarse, LAMPS = () => !!o.lamps && o.lamps();
     return [
       {id: 'scene', name: 'Scene', groups: [
         {name: 'Place', open: true, rows: [
@@ -93,6 +93,20 @@
           K('glow', 'Front glow', 0, 2, .01, .4, off(pct), 'Light on the moving edge between two colours.')]},
       ]},
       {id: 'move', name: 'Motion', groups: [
+        {name: 'X-ray cuts', open: true, rows: [
+          {k: 'xcut', type: 'chips', label: 'X-ray cuts in', options: [['off', 'Off'], ['random', 'At random'], ['bar', 'Each bar'], ['beat', 'Each beat'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']], value: 'off', tip: 'For a moment you see through everything, then the place is back. The hits come from the sound. How the X-ray itself looks (Strength, Edges, Colour, Negative) is set under Scene.'},
+          K('xevery', 'About every', .5, 20, .5, 4, v => v.toFixed(1) + ' s', 'It comes once in each stretch this long, never at the same moment of it.', {xcut: 'random'}),
+          K('xlen', 'Lasts', .05, 3, .05, .6, v => v.toFixed(2) + ' s', '', XCUT),
+          K('xstut', 'Stutter', 0, 1, .01, .6, off(pct), 'It drops out and comes back in quick, uneven steps. Off: one clean cut.', XCUT),
+          seg('xwhere', 'Where', [['all', 'Whole picture'], ['parts', 'Parts'], ['mix', 'Both']], 'mix', 'Parts: only torn bands and blocks of the picture turn to X-ray.', XCUT),
+          K('xpart', 'How much of it', .05, .95, .01, .45, pct, 'How much of the picture the torn parts cover.', v => v.xcut !== 'off' && v.xwhere !== 'all'),
+          {type: 'buttons', buttons: [{label: 'X-ray now', onClick: () => o.xray && o.xray()}]}]},
+        {name: 'Neon', open: true, rows: [
+          K('neon', 'Flickering', 0, 1, .01, .35, off(pct), 'How many of the signs, tubes and lamps flicker, each in its own way: a loose contact, one that is nearly dead, one that switches on and off, one that is tired. The light they cast on walls, street and haze goes with them.', LAMPS),
+          K('neonoften', 'Restless', 0, 1, .01, .5, pct, 'How often a loose contact fails.', () => LAMPS() && o.has('neon')),
+          K('neondeep', 'Goes down', 0, 1, .01, .92, off(pct), '100%: all the way to dark.', LAMPS),
+          K('neonsp', 'Speed', 0, 3, .05, 1, still, '', () => LAMPS() && o.has('neon')),
+          {type: 'buttons', when: LAMPS, buttons: [{label: 'Power dips now', onClick: () => o.dip && o.dip()}]}]},
         {name: 'Drift and rise', open: true, rows: [
           K('drift', 'Drift', 0, 3, .05, .5, off(x2), 'A slow sway, as if the surfaces breathe.', PTS),
           K('rise', 'Rise', 0, 1, .01, .12, off(pct), 'The share of points floating up like embers. They always come back.', PTS),
@@ -270,6 +284,7 @@
     {name: 'Swirl lens', desc: 'The edges are wound round a clear middle.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'swirl', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Soft rainbow', desc: 'Lights open into soft discs of split colour.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'ring', prismdir: 200, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Bubble lens', desc: 'Seen through a drop of glass: everything bows round the middle and crowds at the rim.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'bubble', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
+    {name: 'Faulty alley', desc: 'For the bending alley: bad wiring. Most signs flicker, and every few seconds X-ray tears through the picture.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .006, focus: 18, wet: 1, wetshine: .7, air: .5, airpatch: .6, airdrift: 1, fog: 0, bloom: .8, glowwide: .9, hal: .3, streak: .15, grain: .35, trail: .15, chroma: .5, sky: 'colour', c_bg: '#050308', curl: 1, twist: 0, pitch: 34, fov: 88, neon: .7, neonoften: .7, xcut: 'random', xevery: 3, xlen: .7, xstut: .7, xwhere: 'mix', xpart: .45}},
     {name: 'X-ray', desc: 'You see through everything: walls and stems show as pale outlines, layer over layer.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.5, aperture: 0, fog: 0, ptlook: 'xray', bloom: .3, grain: .3}},
     {name: 'Made of light', desc: 'Points that glow instead of hiding each other.', values: {...QUIET, color: .35, contrast: 1.2, glow: .3, pt: 1.2, aperture: .01, sky: 'colour', c_bg: '#020306', ptlook: 'glow', pthalo: 6, ptglow: 1.8, bloom: .6, hal: .4, grain: .2, trail: .3}},
     {name: 'Web', values: {...QUIET, nodes: 1600, partners: 4, nreach: 4, netgain: 2.4, netpulse: 3, netsignal: 1.6, lights: 1, ambient: .15, sky: 'colour', c_bg: '#030408', dens: .5, pt: .9, trail: .7, bloom: .7, chroma: .8, sort: .2}},
@@ -283,27 +298,30 @@
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', neonT: 'neonsp'};
   function createClock() {
-    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: []};
+    const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: [], cuts: [], zaps: []};      // (cuts, zaps: x-ray and failing current that were called for)
     let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;
     // the sound's hits since the last frame, for lasers that wait for them
-    const listen = P => { const h = globalThis.Confluence && Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {}, on = P.lason; if (P.laser > 0 && heard && (h[on] || 0) > (heard[on] || 0)) shoot(1); heard = Object.assign({}, h); };
+    const listen = P => { const h = globalThis.Confluence && Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {}, fresh = k => !!heard && (h[k] || 0) > (heard[k] || 0); if (P.laser > 0 && fresh(P.lason)) shoot(1); if (fresh(P.xcut)) cut(1); heard = Object.assign({}, h); };
     const shoot = s => { S.struck.push({n: shots++, t: S.clock, s}); };
+    const cut = s => { S.cuts.push({n: shots++, t: S.clock, s}); }, zap = s => { S.zaps.push({n: shots++, t: S.clock, s}); };
     for (const k in RATES) S[k] = 0;
     const finish = P => { const e = Math.min(gather, P.asm); S.asm = e; };
     return {
       S,
       step(P, dt) {
         for (const k in RATES) S[k] += dt * (RATES[k] ? P[RATES[k]] : 1);
-        S.struck = S.struck.filter(q => S.clock - q.t < 6); listen(P);
+        S.struck = S.struck.filter(q => S.clock - q.t < 6); S.cuts = S.cuts.filter(q => S.clock - q.t < 3); S.zaps = S.zaps.filter(q => S.clock - q.t < 1); listen(P);
         const d = surge * Math.min(1, dt * 5); surge -= d; S.phase += d;
         hit = Math.max(0, hit - dt / P.moshlen); S.moshed = strong * Math.min(1, hit * 3); gather = Math.min(1, gather + dt / 3.5); S.dt = dt; finish(P);
       },
-      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] : 1); surge = hit = S.moshed = 0; S.taps = []; S.rings = []; S.beams.clear(); S.struck = []; heard = null; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
+      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] : 1); surge = hit = S.moshed = 0; S.taps = []; S.rings = []; S.beams.clear(); S.struck = []; S.cuts = []; S.zaps = []; heard = null; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
       assemble() { gather = 0; },
       mosh(s) { hit = 1; strong = typeof s === 'number' ? s : 1; },
       flash(s) { shoot(typeof s === 'number' ? s : 1); },                         // lasers now
+      xray(s) { cut(typeof s === 'number' ? s : 1); },                            // x-ray for a moment
+      dip(s) { zap(typeof s === 'number' ? s : 1); },                             // the current fails for a moment
       tap(x, y) { S.taps.push({x, y}); },                                         // a click (-1..1 each way): a ripple from what is there
       keep: () => Object.fromEntries(Object.keys(RATES).map(k => [k, S[k]])),
       surge(s) { surge += .5 * (typeof s === 'number' ? s : 1); },                // the waves leap half a band on

@@ -30,15 +30,15 @@
       const hash = (a, b, c = 0) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1274126177) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 
       // the splats: place, direction, colour, what it shines, size, kind (1 floor, 2 light passes, 4 round)
-      let cap = 1 << 20, n = 0, P = new Float32Array(cap * 3), N = new Int8Array(cap * 3), A = new Uint8Array(cap * 3), S = new Float32Array(cap), K = new Uint8Array(cap), shine = [], shines = [];
+      let cap = 1 << 20, n = 0, P = new Float32Array(cap * 3), N = new Int8Array(cap * 3), A = new Uint8Array(cap * 3), S = new Float32Array(cap), K = new Uint8Array(cap), shine = [], shines = [], whose = [];
       const grow = () => { cap *= 2; const g = a => { const b = new a.constructor(a.length * 2); b.set(a); return b; }; P = g(P); N = g(N); A = g(A); S = g(S); K = g(K); };
-      const m = {x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, er: 0, eg: 0, eb: 0, d: 0, face: 0};                                  // what a material reads and answers
+      const m = {x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, er: 0, eg: 0, eb: 0, who: 0, d: 0, face: 0};                                  // what a material reads and answers
       const put = (x, y, z, nx, ny, nz, s, k) => {
         if (n === cap) grow(); if (O) { const q = O.place(x, y, z, nx, ny, nz); if (!q) return; if (m.er + m.eg + m.eb === 0) age(nx, ny, nz); [x, y, z, nx, ny, nz] = q; } else if (m.er + m.eg + m.eb === 0) age(nx, ny, nz); const i = n * 3; P[i] = x; P[i + 1] = y; P[i + 2] = z; N[i] = nx * 127; N[i + 1] = ny * 127; N[i + 2] = nz * 127;
         A[i] = 255 * sqrt(clamp(m.r, 0, 1)); A[i + 1] = 255 * sqrt(clamp(m.g, 0, 1)); A[i + 2] = 255 * sqrt(clamp(m.b, 0, 1)); S[n] = s; K[n] = k;
-        if (m.er + m.eg + m.eb > 0) { shine.push(n); shines.push(m.er, m.eg, m.eb); } n++;
+        if (m.er + m.eg + m.eb > 0) { shine.push(n); shines.push(m.er, m.eg, m.eb); whose.push(m.who); } n++;
       };
-      const paint = (r, g, b) => { m.r = r; m.g = g; m.b = b; }, light = (c, k) => { m.er = c[0] * k; m.eg = c[1] * k; m.eb = c[2] * k; }, shade = k => { m.r *= k; m.g *= k; m.b *= k; };
+      const paint = (r, g, b) => { m.r = r; m.g = g; m.b = b; }, light = (c, k, who = 0) => { m.er = c[0] * k; m.eg = c[1] * k; m.eb = c[2] * k; m.who = who; }, shade = k => { m.r *= k; m.g *= k; m.b *= k; };
       /* years of weather and nobody cleaning, on everything alike: colours gone dull, water run down in streaks with rust in it, damp and mould coming up from the
          street, soot. m is changed in place; the direction says what kind of surface it is */
       const age = (nx, ny, nz) => {
@@ -126,15 +126,18 @@
       };
       const plain = (r, g, b, k = 0.35) => () => { paint(r, g, b); shade(1 - k + 2 * k * noise(m.x * 9, m.y * 9, m.z * 9)); };
       const metal = plain(0.11, 0.115, 0.12), dark = plain(0.025, 0.025, 0.028), pale = plain(0.27, 0.265, 0.25), rust = () => { paint(0.13, 0.06, 0.03); shade(0.5 + noise(m.x * 14, m.y * 14, m.z * 14)); };
-      const glows = (c, k) => () => { paint(0.5, 0.5, 0.5); light(c, k); };
+      /* every sign, tube and lamp has a number of its own (1..255, then round again), so that it can flicker later, and the light it casts with it. 0: steady.
+         asOne(number, run): all that shines in there is one and the same */
+      let signs = 0, sign = 0; const newSign = () => signs++ % 255 + 1, asOne = (id, run) => { const was = sign; sign = id; run(); sign = was; };
+      const glows = (c, k) => { const who = sign || newSign(); return () => { paint(0.5, 0.5, 0.5); light(c, k, who); }; };
 
       // ---------------------------------------------------------------- lights and signs
       const neon = (F, a, h, d, pts, c, k = 26, r = 0.014) => line(pts.map(p => F.at(a + p[0], h + p[1], d)), r, 0.011, glows(c, k));
-      const neonWord = (F, a, h, d, w, hh, text, c, down, k) => { const dead = rnd() < 0.55 ? floor(rnd() * [...text].length) : -1, each = (down ? hh : w) / [...text].length;      // (often one letter has given up)
-        for (const l of word(text, w, hh, down)) { if (floor((down ? hh - l[0][1] : l[0][0]) / each) === dead) line(l.map(p => F.at(a + p[0], h + p[1], d)), 0.014, 0.011, plain(0.2, 0.19, 0.18)); else neon(F, a, h, d, l, c, k); } };
+      const neonWord = (F, a, h, d, w, hh, text, c, down, k) => { const dead = rnd() < 0.55 ? floor(rnd() * [...text].length) : -1, each = (down ? hh : w) / [...text].length, whole = newSign(), loose = hash(whole, signs, 7) < 0.6 ? floor(hash(whole, signs, 8) * [...text].length) : -1, apart = loose < 0 ? 0 : newSign();      // (often one letter has given up, and one may have a loose contact of its own)
+        for (const l of word(text, w, hh, down)) { const at = floor((down ? hh - l[0][1] : l[0][0]) / each); if (at === dead) line(l.map(p => F.at(a + p[0], h + p[1], d)), 0.014, 0.011, plain(0.2, 0.19, 0.18)); else asOne(at === loose ? apart : whole, () => neon(F, a, h, d, l, c, k)); } };
       // a lit panel with writing: bg and fg shine
-      const lit = (w, h, text, down, bg, kb, fg, kf, pad = 0.03) => { const old = rnd() * 40, gone = rnd() < 0.5 ? rnd() : -9, ls = word(text, w, h, down), wide = min(down ? w : w / [...text].length, down ? h / [...text].length : h) * 0.055; return (a, b) => { paint(0.4, 0.4, 0.4); if (a < pad || b < pad || a > w - pad || b > h - pad) { paint(0.04, 0.04, 0.04); return; } const e = offLine(ls, a, b); const t = down ? b / h : a / w, stain = (1 - 0.6 * step(0.5, 0.8, noise(a * 9 + old, b * 2.2, old))) * (1 - 0.55 * step(0.3, 0, b / h) * noise(a * 14, b * 14, old)) * (1 - 0.72 * step(0.2, 0.08, abs(t - gone)));
-          if (e < wide) light(fg, kf * 0.62 * stain); else light(bg, kb * 0.62 * stain * (0.6 + 0.6 * exp(-((a / w - 0.5) ** 2 * 3 + (b / h - 0.5) ** 2 * 1.5)))); }; };
+      const lit = (w, h, text, down, bg, kb, fg, kf, pad = 0.03) => { const who = sign || newSign(), old = rnd() * 40, gone = rnd() < 0.5 ? rnd() : -9, ls = word(text, w, h, down), wide = min(down ? w : w / [...text].length, down ? h / [...text].length : h) * 0.055; return (a, b) => { paint(0.4, 0.4, 0.4); if (a < pad || b < pad || a > w - pad || b > h - pad) { paint(0.04, 0.04, 0.04); return; } const e = offLine(ls, a, b); const t = down ? b / h : a / w, stain = (1 - 0.6 * step(0.5, 0.8, noise(a * 9 + old, b * 2.2, old))) * (1 - 0.55 * step(0.3, 0, b / h) * noise(a * 14, b * 14, old)) * (1 - 0.72 * step(0.2, 0.08, abs(t - gone)));
+          if (e < wide) light(fg, kf * 0.62 * stain, who); else light(bg, kb * 0.62 * stain * (0.6 + 0.6 * exp(-((a / w - 0.5) ** 2 * 3 + (b / h - 0.5) ** 2 * 1.5))), who); }; };
       // a sign that stands out from the wall, lit on both sides
       function blade(F, a, h, w, hh, text, bg, kb, fg, kf, out = 0.18) {
         const t = 0.16, mat = lit(w, hh, text, true, bg, kb, fg, kf);
@@ -145,8 +148,8 @@
       }
       // a paper lantern
       function lantern(p, r, h, c, k, text) {
-        const ls = text ? word(text, 1, 1, true) : null, sooty = rnd() * 30; k *= rnd() < 0.3 ? 0 : some(0.35, 0.7);
-        ball([p[0], p[1] - h / 2, p[2]], [r, h / 2, r], 0.014, (x, y, z) => { const rib = cos(y * h / 0.045 * PI); paint(0.5, 0.1, 0.06); light(c, k * (1 - 0.5 * step(0.5, 0.8, noise(x * 3 + sooty, y * 3, z * 3))) * (0.72 + 0.28 * rib) * (1.05 - 0.5 * abs(y))); if (abs(y) > 0.93) { m.er = m.eg = m.eb = 0; paint(0.02, 0.02, 0.02); } else if (ls) for (const s of [z, -z, x, -x]) { const side = s === z || s === -z ? x : z; if (s > 0.55 && offLine(ls, side * 0.8 * (s === z || s === -x ? 1 : -1) + 0.5, y * 0.75 + 0.5) < 0.06) { m.er = m.eg = m.eb = 0; paint(0.03, 0.01, 0.01); } } });
+        const ls = text ? word(text, 1, 1, true) : null, sooty = rnd() * 30, who = newSign(); k *= rnd() < 0.3 ? 0 : some(0.35, 0.7);
+        ball([p[0], p[1] - h / 2, p[2]], [r, h / 2, r], 0.014, (x, y, z) => { const rib = cos(y * h / 0.045 * PI); paint(0.5, 0.1, 0.06); light(c, k * (1 - 0.5 * step(0.5, 0.8, noise(x * 3 + sooty, y * 3, z * 3))) * (0.72 + 0.28 * rib) * (1.05 - 0.5 * abs(y)), who); if (abs(y) > 0.93) { m.er = m.eg = m.eb = 0; paint(0.02, 0.02, 0.02); } else if (ls) for (const s of [z, -z, x, -x]) { const side = s === z || s === -z ? x : z; if (s > 0.55 && offLine(ls, side * 0.8 * (s === z || s === -x ? 1 : -1) + 0.5, y * 0.75 + 0.5) < 0.06) { m.er = m.eg = m.eb = 0; paint(0.03, 0.01, 0.01); } } });
         bar(p, [p[0], p[1] + 0.12, p[2]], 0.006, 0.01, dark);
       }
 
@@ -290,7 +293,7 @@
         O.lay({some, one, rnd: () => rnd(), aside: v => { aside = v; }, kind: v => { kind = v; }, m, paint, light, shade, noise, rough, hash, flat, frame, front, box, bar, line, ball, cable, neon, neonWord, lit, blade, lantern, frameOf, hole, glass, aircon, awning, door, shutter, poster, room, shelf, aisles, plant, crate, bag, carton, stool, chair, vending, bicycle, board, house, meters, pole, rubbish, bin, MATS, plain, metal, dark, pale, rust, glows, dirt, neg,
           C: {RED, PINK, TEAL, BLUE, WARM, AMBER, WHITE, COOL, GREEN, VIOLET, RUSTY, GREY, SAND, MINT, CREAM, IRON, SEA, TIMBER, OXIDE}, count: () => n});
         const at = [0, 1, 2].map(k => { let lo = Infinity, hi = -Infinity; for (let i = k; i < n * 3; i += 3) { if (P[i] < lo) lo = P[i]; if (P[i] > hi) hi = P[i]; } const a = floor(lo / VOX) - 2; return [a, floor(hi / VOX) + 3 - a]; });
-        return {n, near: n, parts: O.parts, grid: [...at.map(v => v[1]), ...at.map(v => v[0] * VOX)], P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines)};
+        return {n, near: n, parts: O.parts, grid: [...at.map(v => v[1]), ...at.map(v => v[0] * VOX)], P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines), whose: Uint8Array.from(whose)};
       }
       const {L1, NW, L2, R1, SW, E1} = streetWalls();
 
@@ -372,7 +375,7 @@
       for (let i = 0, k = 26000; i < k; i++) { const y = 1 - 1.12 * (i + 0.5) / k, q = sqrt(max(0, 1 - y * y)), w = i * 2.39996, d = [cos(w) * q, y, sin(w) * q], t = step(-0.05, 0.75, y), v = 0.75 + 0.5 * rough(d[0] + 5, d[1] * 2, d[2] + 5, 2.6); far(d, 900, 14, DUSK[0].map((c, j) => mix(c, DUSK[1][j], sqrt(t)) * v)); }
       for (let b = 0; b < 26; b++) { const w = b / 26 * TAU + some(-0.08, 0.08), dist = some(520, 640), ww = some(50, 95), hh = some(150, 420), c = [cos(w), sin(w)], t = [-c[1], c[0]], hue = one([WARM, COOL, TEAL, WHITE]), dens = some(0.25, 0.6), cols = floor(ww / 7), rows = floor(hh / 7);
         for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) for (let e = 0; e < 2; e++) { const x = (i + 0.5 + (e - 0.5) * 0.5 - cols / 2) * 7, y = (j + 0.5) * 7, p = [c[0] * dist + t[0] * x, y, c[1] * dist + t[1] * x], l = hypot(...p), on = hash(i, j, b) < dens && j % 9, k = on && e ? some(0.08, 0.3) : 0.02; far(p.map(v => v / l), l, on && e ? 1.7 : 4, on && e ? hue.map(v => v * k) : [0.014, 0.02, 0.03]); } }
-      return {n, near, P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines), noise};
+      return {n, near, P: P.slice(0, n * 3), N: N.slice(0, n * 3), A: A.slice(0, n * 3), S: S.slice(0, n), K: K.slice(0, n), shine: Uint32Array.from(shine), shines: Float32Array.from(shines), whose: Uint8Array.from(whose), noise};
     }
 
     // ---------------------------------------------------------------- the light
@@ -380,7 +383,7 @@
     const WIDE = 1200000000;
     function prepare(B) {
       if (O) own(B.grid);
-      const {near, P, N, A, S, K, shine, shines} = B, bits = new Uint32Array(Math.ceil(NX * NY * NZ / 32)), size = O ? 1 << 23 : 1 << 21, keys = new Int32Array(size).fill(-1), slot = new Int32Array(size), of = new Int32Array(near), z0 = Z0, SH = Math.clz32(size) + 1;
+      const {near, P, N, A, S, K, shine, shines, whose} = B, bits = new Uint32Array(Math.ceil(NX * NY * NZ / 32)), size = O ? 1 << 23 : 1 << 21, keys = new Int32Array(size).fill(-1), slot = new Int32Array(size), of = new Int32Array(near), z0 = Z0, SH = Math.clz32(size) + 1;
       let k = 0, cap = 1 << 18, sum = new Float32Array(cap * 10);
       const N3 = [0, 0, 0], alias = [], side = (i, M = N) => { const a = M[i], b = M[i + 1], c = M[i + 2], x = abs(a), y = abs(b), z = abs(c); return x >= y && x >= z ? (a > 0 ? 0 : 1) : y >= z ? (b > 0 ? 2 : 3) : c > 0 ? 4 : 5; };
       for (let i = 0; i < near; i++) {
@@ -399,15 +402,15 @@
         const key = v * 6 + side(0, N3); let h = Math.imul(key, 0x9e3779b1) >>> SH; while (keys[h] !== -1 && keys[h] !== key) h = h + 1 & size - 1; if (keys[h] === -1) { keys[h] = key; slot[h] = of[i]; alias.push(h); } }
       const cells = new Float32Array(k * 9); for (let c = 0; c < k; c++) { const q = c * 10, e = c * 9, w = 1 / sum[q + 9], l = hypot(sum[q + 3], sum[q + 4], sum[q + 5]) || 1; for (let j = 0; j < 3; j++) { cells[e + j] = sum[q + j] * w; cells[e + 3 + j] = sum[q + 3 + j] / l; cells[e + 6 + j] = sum[q + 6 + j] * w; } }
       // the lamps: whatever shines, gathered into pieces of about 20 cm, and those into pieces of about 90 cm for looking at from farther off
-      const gather = (add, put) => { const m = new Map(); add((key, x, y, z, a, b, c, r, g, bl, f) => { let l = m.get(key); if (!l) m.set(key, l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); l[0] += x * f; l[1] += y * f; l[2] += z * f; l[3] += a * f; l[4] += b * f; l[5] += c * f; l[6] += r; l[7] += g; l[8] += bl; l[9] += f; });
-        for (const [key, l] of m) { const f = l[9], d = hypot(l[3], l[4], l[5]) / f, w = d > 1e-3 ? 1 / f / d : 0; put(key, [l[0] / f, l[1] / f, l[2] / f, l[3] * w, l[4] * w, l[5] * w, d, l[6], l[7], l[8]]); } };
-      const at = (x, y, z, s) => floor(x / s) + ',' + floor(y / s) + ',' + floor(z / s), fine = [], wide = [], inside = new Map();
-      gather(add => { for (let j = 0; j < shine.length; j++) { const i = shine[j], o = i * 3, bead = K[i] & 4, ar = S[i] * S[i] * (bead ? 1.6 : 1), r = shines[j * 3] * ar, g = shines[j * 3 + 1] * ar, b = shines[j * 3 + 2] * ar; add(at(P[o], P[o + 1], P[o + 2], 0.22), P[o], P[o + 1], P[o + 2], bead ? 0 : N[o] / 127, bead ? 0 : N[o + 1] / 127, bead ? 0 : N[o + 2] / 127, r, g, b, r + g + b); } },
-        (key, l) => { const g = at(l[0], l[1], l[2], 0.9); if (!inside.has(g)) inside.set(g, []); inside.get(g).push(l); });
-      gather(add => { for (const [key, ls] of inside) for (const l of ls) add(key, l[0], l[1], l[2], l[3] * l[6], l[4] * l[6], l[5] * l[6], l[7], l[8], l[9], l[7] + l[8] + l[9]); },
-        (key, l) => { const ls = inside.get(key); if (O) { for (const T of [null, ...O.copies]) { const go = q => T ? [...O.moved(T, q[0], q[1], q[2], 1), ...O.moved(T, q[3], q[4], q[5], 0), ...q.slice(6)] : q, c = go(l); if (T && !O.by(c)) continue; const from = fine.length / 10; for (const q of ls) fine.push(...go(q)); wide.push(...c, from, ls.length); } return; } for (const [dx, dz] of [[0, 0], [JOG, -LEN], [-JOG, LEN]]) { if (l[2] + dz < -LEN - 11 || l[2] + dz > 11) continue; const from = fine.length / 10; for (const q of ls) fine.push(q[0] + dx, q[1], q[2] + dz, ...q.slice(3)); wide.push(l[0] + dx, l[1], l[2] + dz, ...l.slice(3), from, ls.length); } });
+      const gather = (add, put) => { const m = new Map(); add((key, x, y, z, a, b, c, r, g, bl, f, who) => { let l = m.get(key); if (!l) { m.set(key, l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); l.whose = {}; } l.whose[who] = (l.whose[who] || 0) + f; l[0] += x * f; l[1] += y * f; l[2] += z * f; l[3] += a * f; l[4] += b * f; l[5] += c * f; l[6] += r; l[7] += g; l[8] += bl; l[9] += f; });
+        for (const [key, l] of m) { const f = l[9], d = hypot(l[3], l[4], l[5]) / f, w = d > 1e-3 ? 1 / f / d : 0; put(key, [l[0] / f, l[1] / f, l[2] / f, l[3] * w, l[4] * w, l[5] * w, d, l[6], l[7], l[8]], +Object.keys(l.whose).reduce((a, b) => l.whose[b] > l.whose[a] ? b : a)); } };      // (a piece goes with the sign that gives most of it)
+      const at = (x, y, z, s) => floor(x / s) + ',' + floor(y / s) + ',' + floor(z / s), fine = [], wide = [], fineWhose = [], wideWhose = [], inside = new Map();
+      gather(add => { for (let j = 0; j < shine.length; j++) { const i = shine[j], o = i * 3, bead = K[i] & 4, ar = S[i] * S[i] * (bead ? 1.6 : 1), r = shines[j * 3] * ar, g = shines[j * 3 + 1] * ar, b = shines[j * 3 + 2] * ar; add(at(P[o], P[o + 1], P[o + 2], 0.22), P[o], P[o + 1], P[o + 2], bead ? 0 : N[o] / 127, bead ? 0 : N[o + 1] / 127, bead ? 0 : N[o + 2] / 127, r, g, b, r + g + b, whose[j]); } },
+        (key, l, who) => { l.who = who; const g = at(l[0], l[1], l[2], 0.9); if (!inside.has(g)) inside.set(g, []); inside.get(g).push(l); });
+      gather(add => { for (const [key, ls] of inside) for (const l of ls) add(key, l[0], l[1], l[2], l[3] * l[6], l[4] * l[6], l[5] * l[6], l[7], l[8], l[9], l[7] + l[8] + l[9], l.who); },
+        (key, l, who) => { const ls = inside.get(key); if (O) { for (const T of [null, ...O.copies]) { const go = q => T ? [...O.moved(T, q[0], q[1], q[2], 1), ...O.moved(T, q[3], q[4], q[5], 0), ...q.slice(6)] : q, c = go(l); if (T && !O.by(c)) continue; const from = fine.length / 10; for (const q of ls) { fine.push(...go(q)); fineWhose.push(q.who); } wide.push(...c, from, ls.length); wideWhose.push(who); } return; } for (const [dx, dz] of [[0, 0], [JOG, -LEN], [-JOG, LEN]]) { if (l[2] + dz < -LEN - 11 || l[2] + dz > 11) continue; const from = fine.length / 10; for (const q of ls) { fine.push(q[0] + dx, q[1], q[2] + dz, ...q.slice(3)); fineWhose.push(q.who); } wideWhose.push(who); wide.push(l[0] + dx, l[1], l[2] + dz, ...l.slice(3), from, ls.length); } });
       const lamps = Float32Array.from(fine), groups = Float32Array.from(wide);
-      return {k, bits, keys, slot, cells, lamps, groups, of, alias: Int32Array.from(alias), grid: B.grid};
+      return {k, bits, keys, slot, cells, lamps, groups, lampWho: Uint8Array.from(fineWhose), groupWho: Uint8Array.from(wideWhose), of, alias: Int32Array.from(alias), grid: B.grid};
     }
     // a ray from p along d, at most far: the patch it meets, -1 for the sky, -2 for nothing in the way
     function rays(G) {
@@ -424,25 +427,33 @@
       }
       return {cast, cellAt};
     }
-    // straight from the lamps to the patches lo..hi: the strongest are looked at one by one, the rest are taken to be as visible as those were
+    /* straight from the lamps to the patches lo..hi: the strongest are looked at one by one, the rest are taken to be as visible as those were. Seven numbers a patch:
+       its light, and how much of that comes from the two signs that give it most (number, amount, twice). The third one's amount is taken off both, so that nowhere an
+       edge shows where another sign becomes one of the two */
     function direct(G, lo, hi, looks, air) {
-      const {lamps, groups} = G, cells = air || G.cells, off = air ? 0 : 0.13, {cast} = rays(G), out = new Float32Array((hi - lo) * 3), top = new Int32Array(looks), blocks = new Map(); rnd = dice(lo + 1);
+      const {lamps, groups, lampWho, groupWho} = G, cells = air || G.cells, off = air ? 0 : 0.13, {cast} = rays(G), out = new Float32Array((hi - lo) * 7), by = new Float32Array(256), some = [], top = new Int32Array(looks), blocks = new Map(); rnd = dice(lo + 1);
       // for a block of 80 cm: what to look at from there, near groups piece by piece
-      const from = (x, y, z) => { const a = floor(x / 0.8), b = floor(y / 0.8), c = floor(z / 0.8), key = a + ',' + b + ',' + c; let l = blocks.get(key); if (l) return l; const v = []; for (let i = 0; i < groups.length; i += 12) { const d = hypot(groups[i] - (a + 0.5) * 0.8, groups[i + 1] - (b + 0.5) * 0.8, groups[i + 2] - (c + 0.5) * 0.8); if (d > 11 || d > 4 && (groups[i + 7] + groups[i + 8] + groups[i + 9]) / (d * d) < 4e-4) continue; if (d > 2.4) for (let j = 0; j < 10; j++) v.push(groups[i + j]); else for (let j = groups[i + 10] * 10, e = j + groups[i + 11] * 10; j < e; j++) v.push(lamps[j]); }
-        l = {k: v.length / 10, v: Float32Array.from(v), w: new Float32Array(v.length / 10)}; blocks.set(key, l); return l; };
+      const from = (x, y, z) => { const a = floor(x / 0.8), b = floor(y / 0.8), c = floor(z / 0.8), key = a + ',' + b + ',' + c; let l = blocks.get(key); if (l) return l; const v = [], who = []; for (let i = 0; i < groups.length; i += 12) { const d = hypot(groups[i] - (a + 0.5) * 0.8, groups[i + 1] - (b + 0.5) * 0.8, groups[i + 2] - (c + 0.5) * 0.8); if (d > 11 || d > 4 && (groups[i + 7] + groups[i + 8] + groups[i + 9]) / (d * d) < 4e-4) continue; if (d > 2.4) { who.push(groupWho[i / 12]); for (let j = 0; j < 10; j++) v.push(groups[i + j]); } else for (let j = groups[i + 10] * 10, e = j + groups[i + 11] * 10; j < e; j++) { if (j % 10 === 0) who.push(lampWho[j / 10]); v.push(lamps[j]); } }
+        l = {k: v.length / 10, who, v: Float32Array.from(v), w: new Float32Array(v.length / 10)}; blocks.set(key, l); return l; };
       for (let c = lo; c < hi; c++) {
-        const e = c * 9, nx = cells[e + 3], ny = cells[e + 4], nz = cells[e + 5], x = cells[e] + nx * off, y = cells[e + 1] + ny * off, z = cells[e + 2] + nz * off, {k, v: q, w} = from(x, y, z); let all = 0, m = 0;
+        const e = c * 9, nx = cells[e + 3], ny = cells[e + 4], nz = cells[e + 5], x = cells[e] + nx * off, y = cells[e + 1] + ny * off, z = cells[e + 2] + nz * off, {k, v: q, w, who} = from(x, y, z); let all = 0, m = 0;
         for (let i = 0; i < k; i++) {
           const l = i * 10, a = q[l] - x, b = q[l + 1] - y, d = q[l + 2] - z, r2 = a * a + b * b + d * d, cs = air ? 0.35 * sqrt(r2) : a * nx + b * ny + d * nz; w[i] = 0; if (cs <= 0) continue; const one = q[l + 6], o = 0.25 * (1 - one) + one * max(0, -(a * q[l + 3] + b * q[l + 4] + d * q[l + 5]) / sqrt(r2)); if (o <= 0) continue;
           const v = cs * o / (sqrt(r2) * max(r2, air ? 0.09 : 0.02)) * (q[l + 7] + q[l + 8] + q[l + 9]); w[i] = v; all += v;
           if (m === looks && w[top[m - 1]] >= v) continue; let j = m < looks ? m++ : m - 1; while (j > 0 && w[top[j - 1]] < v) { top[j] = top[j - 1]; j--; } top[j] = i;                                                       // keep the strongest few, in order
         }
-        let seen = 0, asked = 0, R = 0, g = 0, B = 0; const take = (i, v) => { const l = i * 10 + 7, f = v / (q[l] + q[l + 1] + q[l + 2]); R += f * q[l]; g += f * q[l + 1]; B += f * q[l + 2]; };
+        let seen = 0, asked = 0, R = 0, g = 0, B = 0; const take = (i, v) => { const l = i * 10 + 7, f = v / (q[l] + q[l + 1] + q[l + 2]); R += f * q[l]; g += f * q[l + 1]; B += f * q[l + 2]; const s = who[i]; if (s) { if (!by[s]) some.push(s); by[s] += v; } };
         for (let j = 0; j < m; j++) { const i = top[j], l = i * 10, v = w[i]; if (j > 5 && v < 0.01 * all) break; const a = q[l] - x + (rnd() - 0.5) * 0.16, b = q[l + 1] - y + (rnd() - 0.5) * 0.16, d = q[l + 2] - z + (rnd() - 0.5) * 0.16, r = hypot(a, b, d); asked += v; if (r < 0.3 || cast(x, y, z, a / r, b / r, d / r, r - 0.2) === -2) { seen += v; take(i, v); } w[i] = 0; }
         const part = asked ? seen / asked : 0; if (part) for (let i = 0; i < k; i++) if (w[i]) take(i, w[i] * part);
-        const o = (c - lo) * 3; out[o] = R; out[o + 1] = g; out[o + 2] = B;
+        const o = (c - lo) * 7; out[o] = R; out[o + 1] = g; out[o + 2] = B; mostOf(by, some, out, o + 3);
       }
       return out;
+    }
+    // the two signs with the most in `by` (some: those with any), written to out from o; by and some are empty again after it
+    function mostOf(by, some, out, o) {
+      some.sort((a, b) => by[b] - by[a]); const rest = some.length > 2 ? by[some[2]] : 0;
+      for (let j = 0; j < 2; j++) { out[o + 2 * j] = some[j] || 0; out[o + 2 * j + 1] = j < some.length ? by[some[j]] - rest : 0; }
+      for (const s of some) by[s] = 0; some.length = 0;
     }
     // what comes back off everything else round the patches lo..hi, lit as `lit` says; and from the sky
     function bounce(G, lit, lo, hi, looks) {
@@ -483,9 +494,22 @@
         for (const s of steam) { const up = Y - s[2]; if (up < -0.3) continue; const r = s[3] * (1 + 0.45 * max(0, up)); d += s[4] * exp(-((X - s[0]) ** 2 + (Z - s[1]) ** 2) / (r * r)) * exp(-max(0, up) / 2.2); } a[i * 4 + 3] = d; for (let c = 0; c < 3; c++) a[i * 4 + c] += 0.03 * all[c] + 0.3 * SKY[c]; }
       return {...AIR, data: a, along: [JOG, 0, -LEN]};
     }
+    // and for every cell of that air (a: airOf's) whose light it is, as a store's `who`; W: number, amount, twice, for every spot
+    function airWho({at, each}, W, a) {
+      const {nx, ny, nz, data} = a, who = new Uint8Array(nx * ny * nz * 4), by = new Float32Array(256), some = [], two = [0, 0, 0, 0]; let edge = [];
+      for (let i = 0; i < at.length; i++) {
+        for (let e = 0; e < each; e++) for (const j of [0, 2]) { const o = (i * each + e) * 4 + j, s = W[o]; if (s) { if (!by[s]) some.push(s); by[s] += W[o + 1] / each; } }
+        mostOf(by, some, two, 0); const o = at[i] * 4, all = data[o] + data[o + 1] + data[o + 2]; who[o] = two[0]; who[o + 1] = 255 * min(1, two[1] / all); who[o + 2] = two[2]; who[o + 3] = 255 * min(1, two[3] / all); edge.push(at[i]);
+      }
+      // carried into the walls as far as the light itself was
+      const has = new Uint8Array(nx * ny * nz); for (const i of edge) has[i] = 1;
+      for (let t = 0; t < 3; t++) { const next = []; for (const i of edge) { const x = i % nx, y = floor(i / nx) % ny, z = floor(i / nx / ny); for (const [ok, j] of [[x > 0, i - 1], [x < nx - 1, i + 1], [y > 0, i - nx], [y < ny - 1, i + nx], [z > 0, i - nx * ny], [z < nz - 1, i + nx * ny]]) if (ok && !has[j]) { has[j] = 1; who.copyWithin(j * 4, i * 4, i * 4 + 4); next.push(j); } } edge = next; }
+      return who;
+    }
     // the finished splats, as SplatTide.makeStore lays them out: their light is read between the patches, so no edges of those show
-    function finish(B, G, L, TW) {
-      const {n, near, P, N, A, S, K, shine, shines} = B, {keys, of, cells} = G, {cellAt} = rays(G), h = Math.ceil(n / TW), t0 = new Float32Array(TW * h * 4), t1 = new Uint8Array(TW * h * 4), t2 = new Uint8Array(TW * h * 4), ground = new Uint8Array(n), glow = new Float32Array(3), at = new Int32Array(n).fill(-1);
+    // W: whose light each patch has (number, share of it, twice), which goes into a store's `who`: the same for every splat, in bytes. A sign is all its own
+    function finish(B, G, L, TW, W) {
+      const {n, near, P, N, A, S, K, shine, shines, whose} = B, by = new Float32Array(256), some = [], two = [0, 0, 0, 0], {keys, of, cells} = G, {cellAt} = rays(G), h = Math.ceil(n / TW), t0 = new Float32Array(TW * h * 4), t1 = new Uint8Array(TW * h * 4), t2 = new Uint8Array(TW * h * 4), who = new Uint8Array(TW * h * 4), ground = new Uint8Array(n), glow = new Float32Array(3), at = new Int32Array(n).fill(-1);
       for (let j = 0; j < shine.length; j++) at[shine[j]] = j;
       const EXPO = 1.7 * 1.15, film = v => { v = max(0, v); return clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), 0, 1); }, code = v => clamp(round((Math.log(max(v, 1e-5)) + 10) * 16), 0, 255), SQ = Math.SQRT1_2;
       // in an even shuffle, so that fewer of them are still the whole street
@@ -496,7 +520,8 @@
           const c = of[i], nx = N[o], ny = N[o + 1], nz = N[o + 2], x = abs(nx), y = abs(ny), z = abs(nz), ax = x >= y && x >= z ? 0 : y >= z ? 1 : 2; let ix = (P[o] - X0) / VOX, iy = (P[o + 1] - Y0) / VOX, iz = (P[o + 2] - Z0) / VOX;
           const fx = ix - floor(ix) - 0.5, fy = iy - floor(iy) - 0.5, fz = iz - floor(iz) - 0.5, face = ax === 0 ? (nx > 0 ? 0 : 1) : ax === 1 ? (ny > 0 ? 2 : 3) : nz > 0 ? 4 : 5; let v = floor(iz), u = floor(ix); if (O) {} else if (v < 0) { v += NZ; u -= round(JOG / VOX); } else if (v >= NZ) { v -= NZ; u += round(JOG / VOX); }
           const key = (u + NX * (max(0, floor(iy)) + NY * v)) * 6 + face, d1 = ax === 0 ? NX : 1, d2 = ax === 2 ? NX : NX * NY, f1 = ax === 0 ? fy : fx, f2 = ax === 2 ? fy : fz, s1 = f1 > 0 ? 6 * d1 : -6 * d1, s2 = f2 > 0 ? 6 * d2 : -6 * d2, w1 = abs(f1), w2 = abs(f2); lr = lg = lb = 0; let w = 0;
-          for (let j = 0; j < 4; j++) { const e = j ? cellAt(key + (j & 1 ? s1 : 0) + (j & 2 ? s2 : 0)) : c; if (e < 0) continue; const f = (j & 1 ? w1 : 1 - w1) * (j & 2 ? w2 : 1 - w2); lr += L[e * 3] * f; lg += L[e * 3 + 1] * f; lb += L[e * 3 + 2] * f; w += f; } lr /= w; lg /= w; lb /= w;
+          for (let j = 0; j < 4; j++) { const e = j ? cellAt(key + (j & 1 ? s1 : 0) + (j & 2 ? s2 : 0)) : c; if (e < 0) continue; const f = (j & 1 ? w1 : 1 - w1) * (j & 2 ? w2 : 1 - w2); lr += L[e * 3] * f; lg += L[e * 3 + 1] * f; lb += L[e * 3 + 2] * f; w += f; for (const a of [0, 2]) { const s = W[e * 4 + a]; if (s) { if (!by[s]) some.push(s); by[s] += W[e * 4 + a + 1] * f; } } } lr /= w; lg /= w; lb /= w;
+          if (at[i] >= 0) { for (const s of some) by[s] = 0; some.length = 0; who[q] = whose[at[i]]; who[q + 1] = who[q] ? 255 : 0; } else if (some.length) { mostOf(by, some, two, 0); for (const a of [0, 2]) { who[q + a] = two[a]; who[q + a + 1] = 255 * min(1, two[a + 1] / w); } }
         }
         let R = (A[o] / 255) ** 2, g = (A[o + 1] / 255) ** 2, b = (A[o + 2] / 255) ** 2;
         if (i < near) { R *= lr * EXPO; g *= lg * EXPO; b *= lb * EXPO; const e = at[i]; if (e >= 0) { const er = shines[e * 3], eg = shines[e * 3 + 1], eb = shines[e * 3 + 2], top = max(er, eg, eb), k = 0.85 * (1 - exp(-top * 0.75)) / top, hot = 0.2 * step(6, 40, top); R += er * k + hot; g += eg * k + hot * 0.9; b += eb * k + hot * 0.9; } }      // (a sign keeps its colour; a bare tube burns out toward white)
@@ -506,9 +531,9 @@
         let nx = N[o] / 127, ny = N[o + 1] / 127, nz = N[o + 2] / 127; const l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; let qw = 1 + nz, qx = -ny, qy = nx; if (qw < 1e-4) { qw = 0; qx = 1; qy = 0; } else { const f = 1 / hypot(qw, qx, qy); qw *= f; qx *= f; qy *= f; }
         t1[q + 1] = round(qx * 127.5 + 127.5); t1[q + 2] = round(qy * 127.5 + 127.5); t1[q + 3] = 128; ground[to[i]] = K[i] & 1;
       }
-      return {n, h, t0, t1, t2, floor: ground, parts: B.parts};
+      return {n, h, t0, t1, t2, who, floor: ground, parts: B.parts};
     }
-    return {build, prepare, direct, bounce, smooth, airSpots: O ? O.airSpots : airSpots, airOf: O ? O.airOf : airOf, finish, W, LEN, JOG, TURN};
+    return {build, prepare, direct, bounce, smooth, airSpots: O ? O.airSpots : airSpots, airOf: O ? O.airOf : airOf, airWho, finish, W, LEN, JOG, TURN};
   }
 
   /* the work is shared between as many workers as there are processors to spare: one builds and finishes, all of them follow the light */
@@ -519,10 +544,10 @@
       if (m.do === 'direct') { const o = T.direct(G, m.lo, m.hi, m.looks); back(o, [o.buffer]); }
       if (m.do === 'spots') { A = m.A || T.airSpots(m.each); back(A); }
       if (m.do === 'air') { const o = T.direct(G, m.lo, m.hi, m.looks, A.spots); back(o, [o.buffer]); }
-      if (m.do === 'haze') { const o = T.airOf(A, m.L); back(o, [o.data.buffer]); }
+      if (m.do === 'haze') { const o = T.airOf(A, m.L); o.who = T.airWho(A, m.W, o); back(o, [o.data.buffer, o.who.buffer]); }
       if (m.do === 'light') { L = m.L; back(); }
       if (m.do === 'bounce') { const o = T.bounce(G, L, m.lo, m.hi, m.looks); back(o, [o.buffer]); }
-      if (m.do === 'finish') { const s = T.finish(B, G, T.smooth(G, m.L, 2), m.TW); back(s, [s.t0.buffer, s.t1.buffer, s.t2.buffer, s.floor.buffer]); }
+      if (m.do === 'finish') { const s = T.finish(B, G, T.smooth(G, m.L, 2), m.TW, m.W); back(s, [s.t0.buffer, s.t1.buffer, s.t2.buffer, s.who.buffer, s.floor.buffer]); }
     } catch (x) { postMessage({id: m.id, bad: String(x && x.message || x)}); } };`;
 
   /* builds and lights it; other: see alleyWorker, fine: how fine its splats are on a phone and elsewhere */
@@ -534,11 +559,15 @@
       progress('Building the alley…', 0); const G = await ask(0, {do: 'build', fine: fine[small ? 0 : 1]});
       await Promise.all(team.map((w, i) => i ? ask(i, {do: 'take', G}) : null));
       // handed out in small shares, so that a slow worker holds nobody up
-      const share = async (job, from, to, k = G.k) => { const out = new Float32Array(k * 3), each = Math.ceil(k / (many * 6)); let at = 0, done = 0; await Promise.all(team.map(async (w, i) => { while (at < k) { const lo = at, hi = at = Math.min(k, lo + each); out.set(await ask(i, {...job, lo, hi}), lo * 3); done += hi - lo; progress('Following the light…', from + (to - from) * done / k); } })); return out; };
-      const lit = await share({do: 'direct', looks: small ? 8 : 14}, 0.1, 0.35); let L = lit;
+      const share = async (job, from, to, k = G.k, wide = 3) => { const out = new Float32Array(k * wide), each = Math.ceil(k / (many * 6)); let at = 0, done = 0; await Promise.all(team.map(async (w, i) => { while (at < k) { const lo = at, hi = at = Math.min(k, lo + each); out.set(await ask(i, {...job, lo, hi}), lo * wide); done += hi - lo; progress('Following the light…', from + (to - from) * done / k); } })); return out; };
+      // (what arrives straight from the lamps comes with whose it is)
+      const apart = d => { const k = d.length / 7, L = new Float32Array(k * 3), W = new Float32Array(k * 4); for (let i = 0; i < k; i++) { for (let c = 0; c < 3; c++) L[i * 3 + c] = d[i * 7 + c]; for (let c = 0; c < 4; c++) W[i * 4 + c] = d[i * 7 + 3 + c]; } return [L, W]; };
+      const [lit, W] = apart(await share({do: 'direct', looks: small ? 8 : 14}, 0.1, 0.35, G.k, 7)); let L = lit;
       for (let t = 0; t < 2; t++) { await Promise.all(team.map((w, i) => ask(i, {do: 'light', L}))); const b = await share({do: 'bounce', looks: (small ? 16 : 32) >> t}, 0.35 + t * 0.22, 0.57 + t * 0.22); L = lit.map((v, i) => v + b[i]); }
-      const A = await ask(0, {do: 'spots', each: small ? 1 : 3}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const inAir = await share({do: 'air', looks: small ? 6 : 10}, 0.8, 0.92, A.spots.length / 9), air = await ask(0, {do: 'haze', L: inAir});
-      progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', L, TW: SplatTide.makeStore(1).t0.length / 4});
+      // a sign's share of a patch's light: what comes back off the walls round it is taken to be half its own as well
+      for (let i = 0; i < G.k; i++) { const d = lit[i * 3] + lit[i * 3 + 1] + lit[i * 3 + 2], all = L[i * 3] + L[i * 3 + 1] + L[i * 3 + 2], f = d > 0 ? 1 / (d + 0.5 * Math.max(0, all - d)) : 0; W[i * 4 + 1] *= f; W[i * 4 + 3] *= f; }
+      const A = await ask(0, {do: 'spots', each: small ? 1 : 3}); await Promise.all(team.map((w, i) => i ? ask(i, {do: 'spots', A}) : null)); const [inAir, airs] = apart(await share({do: 'air', looks: small ? 6 : 10}, 0.8, 0.92, A.spots.length / 9, 7)), air = await ask(0, {do: 'haze', L: inAir, W: airs});
+      progress('Placing the splats…', 0.92); const st = await ask(0, {do: 'finish', L, W, TW: SplatTide.makeStore(1).t0.length / 4});
       return finish(st, air);
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }

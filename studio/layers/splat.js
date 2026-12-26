@@ -63,13 +63,13 @@ export default {
     const never = () => false;
     return {
       track: ST.trackOf(() => (view.scene ? view : null)),
-      tabs: ST.tabs({ flash: () => clock.flash(), mine: () => !!V.file, on: (k) => V[k] === 'on', gate: (which) => { if (view.scene && view.pose) host.set('gates', ST.setGate(V.gates, view.scene.name, which, view.pose)); }, coarse, studio: true, sceneRows: [
+      tabs: ST.tabs({ flash: () => clock.flash(), xray: () => clock.xray(), has: (k) => !!V[k], mine: () => !!V.file, on: (k) => V[k] === 'on', gate: (which) => { if (view.scene && view.pose) host.set('gates', ST.setGate(V.gates, view.scene.name, which, view.pose)); }, coarse, studio: true, sceneRows: [
         { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
         { type: 'buttons', buttons: [{ label: 'Open a file…', onClick: choose }, { label: 'Turn it upright', onClick: () => { if (V.file) host.set('turns', ((+V.turns || 0) + 1) % 4); else say('This is for a file of your own.'); } }, { label: 'Jungle path', onClick: () => { host.set('file', ''); } }] },
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }),
       presets: ST.PRESETS, keep: ['file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: ['file', 'fileName', 'turns', 'endless', 'gates', 'nodes', 'partners', 'nreach'],
-      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)]],
+      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)], ['xray', 'X-ray', (s) => clock.xray(s)]],
       open: take,
       change() { touched = true; },
       async prepare() { check(); if (opening) await opening; if (view.scene && V.mode !== 'splats') await view.scene.need(+V.dens); },

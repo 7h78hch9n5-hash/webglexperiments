@@ -158,7 +158,7 @@
 
   /* the floor as one smooth picture seen from above, painted from its splats: { data (RGBA), w, h, x0, z0, size (of a texel) } */
   function paintFloor(scene, side) {
-    const {store: {t0, t1, t2}, n, unit: u, home: H} = scene, g = scene.plan || (scene.plan = planOf(scene, scene.floor));
+    const {store: {t0, t1, t2, who}, n, unit: u, home: H} = scene, g = scene.plan || (scene.plan = planOf(scene, scene.floor));
     // as far as one can walk from the start, and a little beyond
     let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity]; const s = scene.store.always ? 0 : standable(g, H.x, H.z);
     if (scene.store.always) { for (let i = 0; i < n; i++) if (t0[i * 4 + 3] & FLOOR) for (let k = 0; k < 2; k++) { const v = t0[i * 4 + 2 * k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; } }      // (all of its floor is street)
@@ -166,6 +166,7 @@
     else { lo = [H.x - 20 * u, H.z - 20 * u]; hi = [H.x + 20 * u, H.z + 20 * u]; }
     for (let k = 0; k < 2; k++) { lo[k] -= 4 * u; hi[k] += 4 * u; }
     const size = Math.max(0.012 * u, Math.max(hi[0] - lo[0], hi[1] - lo[1]) / side), w = Math.ceil((hi[0] - lo[0]) / size), h = Math.ceil((hi[1] - lo[1]) / size), sum = new Float32Array(w * h * 4);
+    const whose = who && new Uint8Array(w * h * 4), most = who && new Float32Array(w * h);      // (whose light each spot has, for signs that flicker: as the splat has it that covers most of it)
     for (let i = 0; i < n; i++) {
       const o = i * 4, v = t0[o + 3]; if (!(v & FLOOR)) continue;
       const x = (t0[o] - lo[0]) / size, z = (t0[o + 2] - lo[1]) / size; if (x < 0 || z < 0 || x >= w || z >= h) continue;
@@ -173,6 +174,7 @@
       for (let b = Math.max(0, Math.floor(z - R)); b <= Math.min(h - 1, z + R); b++) for (let a = Math.max(0, Math.floor(x - R)); a <= Math.min(w - 1, x + R); a++) {
         const d = ((a + 0.5 - x) ** 2 + (b + 0.5 - z) ** 2) / (r * r); if (d > 3.2) continue; const f = al * Math.exp(-0.5 * d) , e = (b * w + a) * 4;
         sum[e] += t2[o] * f; sum[e + 1] += t2[o + 1] * f; sum[e + 2] += t2[o + 2] * f; sum[e + 3] += f;
+        if (who && f > most[e >> 2]) { most[e >> 2] = f; for (let c = 0; c < 4; c++) whose[e + c] = who[o + c]; }
       }
     }
     // small holes (under a crate, a bin) are filled from what is round them
@@ -183,7 +185,7 @@
         for (let j = 0; j < 4; j++) { const x = a0 + (j & 1), y = b0 + (j >> 1); if (x < 0 || y < 0 || x >= q.w || y >= q.h) continue; const f = (y * q.w + x) * 4, m = (j & 1 ? fa - a0 : 1 - fa + a0) * (j >> 1 ? fb - b0 : 1 - fb + b0); if (q.d[f + 3] > 0) for (let c = 0; c < 4; c++) v[c] += q.d[f + c] * m; }
         if (v[3] > 0) for (let c = 0; c < 4; c++) p.d[e + c] += v[c] * 0.3 / v[3]; } }
     const data = new Uint8Array(w * h * 4); for (let i = 0; i < w * h * 4; i += 4) { const f = sum[i + 3]; if (f > 0.02) { data[i] = sum[i] / f; data[i + 1] = sum[i + 1] / f; data[i + 2] = sum[i + 2] / f; data[i + 3] = 255; } }
-    return {data, w, h, x0: lo[0], z0: lo[1], size};
+    return {data, who: whose, w, h, x0: lo[0], z0: lo[1], size};
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {findFloor, findLoop, paintFloor});
 })();
