@@ -122,32 +122,46 @@
       if (tr > 0) { const s = sqrt(tr + 1) * 2; qw = s / 4; qx = (mz - ny) / s; qy = (nx - lz) / s; qz = (ly - mx) / s; } else if (lx > my && lx > nz) { const s = sqrt(1 + lx - my - nz) * 2; qw = (mz - ny) / s; qx = s / 4; qy = (mx + ly) / s; qz = (nx + lz) / s; } else if (my > nz) { const s = sqrt(1 + my - lx - nz) * 2; qw = (nx - lz) / s; qx = (mx + ly) / s; qy = s / 4; qz = (ny + mz) / s; } else { const s = sqrt(1 + nz - lx - my) * 2; qw = (ly - mx) / s; qx = (nx + lz) / s; qy = (ny + mz) / s; qz = s / 4; }
       if (qw < 0) { qx = -qx; qy = -qy; qz = -qz; } T1[q + 1] = round(qx * 127.5 + 127.5); T1[q + 2] = round(qy * 127.5 + 127.5); T1[q + 3] = round(qz * 127.5 + 127.5); n++;
     };
-    /* the ripples: narrow ridges square to the wind, that fork and wander. Several sizes, each used where the splats are fine enough to draw it (cell). Gives how steep
-       they are, along x and z */
-    let rx = 0, rz = 0; const ripples = (x, z, cell, much) => {
-      rx = rz = 0; if (much < 0.01) return;
-      for (let o = 0; o < 4; o++) { const lam = 0.17 * (1 << o), q = lam / cell, w = step(2.6, 4.2, q) * (o ? step(10.5, 7, q) : 1); if (w < 0.01) continue;
-        const f = (X, Z) => { const p = X / lam + (0.5 / lam ** 0.55) * noise(X, Z, 90 >> o, 2) * 4 + 1.3 * noise(X + 31, Z, 420 >> o, 1.5), k = p - floor(p); return (k < 0.68 ? k / 0.68 : (1 - k) / 0.32); }, e = lam * 0.09, a = f(x, z), tall = lam * 0.05 * w * much * (0.45 + 0.9 * noise(x + 5, z, 60, 1.5));
-        rx += (f(x + e, z) - a) / e * tall; rz += (f(x, z + 2 * e) - a) / (2 * e) * tall; }
+    /* the ripples: narrow ridges square to the wind, a gentle side toward it and a steep one away from it, that wander, end and fork. Several sizes, each used
+       where the splats are fine enough to draw it (cell). It tells how high the sand lies on them (ry), how steep they are (rx, rz), which way they run (ax, az),
+       how much of the low sun the ridge before this spot takes away (rs), and how deep in a trough it is (rt). lx, lz: how the land itself slopes */
+    let rx = 0, rz = 0, ry = 0, rs = 1, rt = 0, ax = 0, az = 1; const SIZE = 0.24, UP = 0.64, TALL = 0.075;
+    // how far the ridges have shifted at a spot, counted in ridges. Where two of these spins lie close together, one ridge begins or ends between its neighbours
+    const forks = (x, z, lam) => { const cx = lam * 7, per = round(LEN / (lam * 15)), cz = LEN / per, a = floor(x / cx), c = floor(z / cz); let s = 0;
+      for (let i = a - 1; i <= a + 1; i++) for (let j = c - 1; j <= c + 1; j++) { const w = ((j % per) + per) % per, h1 = hash(i * 3 + 7001, w), h2 = hash(i * 3 + 7002, w), h3 = hash(i * 3 + 7003, w), dx = (x - (i + 0.2 + 0.6 * h1) * cx) / lam, dz = (z - (j + 0.2 + 0.4 * h2) * cz) / (lam * 2), r = hypot(dx / 7, dz / 7.5), f = 1 - step(0.45, 0.95, r); if (f <= 0) continue;
+        let v = (atan2(dz, dx) - atan2(dz - 0.6 - 1.6 * h3, dx)) / TAU; v -= round(v); s += f * v * (h3 > 0.5 ? 1 : -1); }
+      return s; };
+    const ripples = (x, z, cell, much, lx, lz) => {
+      rx = rz = ry = rt = 0; rs = 1; ax = 0; az = 1; if (much < 0.01) return; let most = 0;
+      for (let o = 0; o < 4; o++) { const lam = SIZE * (1 << o), q = lam / cell, w = (o > 1 ? step(4.5, 8, q) : step(3.2, 6, q)) * (o ? step(10.5, 7, q) : 1); if (w < 0.01) continue;
+        const f = (X, Z) => X / lam + (0.5 / lam ** 0.55) * noise(X, Z, 70 >> o, 2) * 2.6 + 1.3 * noise(X + 31, Z, 420 >> o, 1.5) + forks(X, Z, lam);
+        const e = lam * 0.06, p = f(x, z); let px = f(x + e, z) - p, pz = f(x, z + 2 * e) - p; px = (px - round(px)) / e; pz = (pz - round(pz)) / (2 * e); const tight = hypot(px, pz) * lam; if (tight > 1.5) { px *= 1.5 / tight; pz *= 1.5 / tight; } // (right where a ridge ends they would crowd: flat there)
+        const k = p - floor(p), tall = lam * TALL * w * (1 - 0.95 * step(1.4, 2.4, tight)) * much * (0.7 + 0.5 * noise(x + 5, z, 60, 1.5)), u = k / UP, v = (k - UP) / (1 - UP), h = k < UP ? u * u * (1.7 - 0.7 * u) : 1 - v * v * (3 - 2 * v), d = k < UP ? u * (3.4 - 2.1 * u) / UP : -6 * v * (1 - v) / (1 - UP);
+        rx += tall * d * px; rz += tall * d * pz; ry += tall * (h - 0.5); rt = max(rt, w * (1 - h) * (k < UP ? 1 - u : 1));
+        // the ridge between here and the sun
+        const g = abs(px * sx + pz * sz), far = (k < UP ? k + 1 - UP : k - UP) / max(g, 0.3 / lam), over = tall * (1 - h) + (lx * sx + lz * sz - slope) * far; rs = min(rs, 1 - 0.85 * step(-0.12, 0.45, over / tall) * min(1, tall / (lam * TALL) * 1.6));
+        if (w > most) { most = w; const l = hypot(px, pz) || 1; ax = -pz / l; az = px / l; } }
     };
     // one piece of sand at a spot: its height, the way it faces, its light. cell: how much ground it stands for; hug: laid along the edge
     const lay = (x, z, cell, hug, under) => {
       const h = height(x, z), edgeSmall = dc === ride && slip < 0.5, d = max(dc, 0.004), sl = slip, fl = fell, cr = crestAt, wide = max(0.0008, min(0.05, d * 0.25)), hx = height(x - wide, z, true), hx2 = height(x + wide, z, true), hz = height(x, z - wide, true), hz2 = height(x, z + wide, true);
       let gx = (hx - hx2) / (2 * wide), gz = (hz - hz2) / (2 * wide);
       // grain and ripples; on a slip face none, but the streaks of small slides that ran down it
-      const dw = abs(x - way(z)); let shade = 1; ripples(x, z, cell, (1 - sl) * step(0.02, 0.5, d) * (0.5 + 0.7 * noise(x + 200, z, 24)));
+      const dw = abs(x - way(z)); let shade = 1; ripples(x, z, under ? 9 : cell, (1 - sl) * step(0.02, 0.5, d) * (0.65 + 0.6 * noise(x + 200, z, 24)), -gx, -gz); const lift = ry, trough = rt;
       if (sl > 0.01) { const c = crests[cr - 1], down = hypot(x - line(c, -fl), z + fl), run = noise(down * 0.35 + cr * 91, -fl, 190, 6) * 0.6 + noise(down * 0.5 + cr * 57, -fl, 520, 9) * 0.4, tongue = noise(cr * 33, -fl, 64), on = step(0.3, 0.62, tongue) * step(0.2, 1.2, down); const t = (run - 0.5) * on * sl; shade += 0.34 * t; gx += 0.16 * t; gz += 0.3 * t; }
       const bx = gx, bz = gz; gx += -rx; gz += -rz;
       let l = 1 / hypot(gx, 1, gz); const nx = gx * l, ny = l, nz = gz * l; l = 1 / hypot(bx, 1, bz); const mx = bx * l, my = l, mz = bz * l;
-      const s = sunAt(x, h + 0.02 + 0.02 * min(d, 1), z) * max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), A = around(x, z), grain = 1 + (rnd() - 0.5) * (cell < 0.2 ? 0.16 : 0.05), tone = grain * shade * (0.93 + 0.14 * noise(x, z, 40)), warm = 0.94 + 0.12 * noise(x + 50, z, 12);
+      const s = rs * sunAt(x, h + 0.02 + 0.02 * min(d, 1), z) * max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]), A = around(x, z), grain = 1 + (rnd() - 0.5) * (cell < 0.2 ? 0.16 : 0.05), tone = grain * shade * (0.93 + 0.14 * noise(x, z, 40)), warm = 0.94 + 0.12 * noise(x + 50, z, 12);
       // in the shade the ripples still show: their sides turned to the bright sky are lighter, the others darker
-      const dim = clamp(1 + 1.5 * ((nx - mx) * SUN[0] + (nz - mz) * SUN[2]), 0.6, 1.5);
-      const c = [0, 1, 2].map(i => SAND[i] * tone * (i === 2 ? 1 / warm : i === 0 ? 1 : 0.5 + 0.5 / warm) * (SUNNY[i] * s + max(0.12 * A[i], A[i] * ny + A[i + 3] * nx + A[i + 6] * nz) * dim));
+      const dim = clamp(1 + 1.1 * ((nx - mx) * SUN[0] + (nz - mz) * SUN[2]), 0.6, 1.5) * (1 - 0.12 * trough), glow = 0.1 * (1 - rs) * step(0, 0.25, my * SUN[1] + mx * SUN[0] + mz * SUN[2]); // (glow: the lit sand across the trough shines into it)
+      const c = [0, 1, 2].map(i => SAND[i] * tone * (i === 2 ? 1 / warm : i === 0 ? 1 : 0.5 + 0.5 / warm) * (SUNNY[i] * (s + glow * SAND[i]) + max(0.12 * A[i], A[i] * ny + A[i + 3] * nx + A[i + 6] * nz) * dim));
       // it lies along the edge near one, else along the ripples; never so wide that it would stick out over the edge
       const k = d < 6 * cell || hug ? 1 : 0; let tx = 0, ty = 0, tz = 1, ang = 1; if (k && !edgeSmall) { const C = crests[x - line(crests[cr - 1], z) < line(crests[cr], z) - x ? cr - 1 : cr], q = line(C, z); tx = line(C, z - 0.3) - q; ty = read(C.top, z - 0.3) - read(C.top, z); tz = -0.3; ang = 0.3 / hypot(tx, tz); }
-      const w = under ? min(0.7 * cell, 0.38 * d * ang) : hug ? 0.5 * cell : min(0.62 * cell, max(0.5 * d * ang, 0.1 * cell)), a = under ? min(0.7 * cell, 2 * d) : hug ? hug : k ? edgeSmall ? min(0.8 * cell, 1.6 * w) : 0.8 * cell : 0.95 * cell;
+      // (narrow across the ripples and long along them, or their ridges would blur away)
+      const fine2 = !k && !under && (rx || rz); if (fine2) { tx = ax; tz = az; }
+      const w = under ? min(0.7 * cell, 0.38 * d * ang) : hug ? 0.5 * cell : min(0.62 * cell, max(0.5 * d * ang, 0.1 * cell)) * (fine2 ? 0.66 : 1), a = under ? min(0.7 * cell, 2 * d) : hug ? hug : k ? edgeSmall ? min(0.8 * cell, 1.6 * w) : 0.8 * cell : fine2 ? 1.35 * cell : 0.95 * cell;
       if (under) { if (w < 0.01) return; const deep = 0.12 * w; put(x - mx * deep, h - my * deep, z - mz * deep, tx, ty, tz, mx, my, mz, a, w, c[0], c[1], c[2], 252, 0); return; }
-      put(x, h, z, tx, ty, tz, mx, my, mz, a, w, c[0], c[1], c[2], cell < 0.3 ? 255 : 250, dw < 9 ? 1 : 0);
+      put(x, h + lift, z, tx, ty, tz, fine2 ? nx : mx, fine2 ? ny : my, fine2 ? nz : mz, a, w, c[0], c[1], c[2], cell < 0.3 ? 255 : 250, dw < 9 ? 1 : 0);
     };
     // the ends lap over each other, where one repeat fades into the next
     const lap = () => { const m = n; for (let i = 0; i < m; i++) { const z = T0[i * 4 + 2], to = z > -EDGE ? -LEN : z < -LEN + EDGE ? LEN : 0; if (!to) continue; if (n + 1 >= cap) put(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0), n--; T0.copyWithin(n * 4, i * 4, i * 4 + 4); T1.copyWithin(n * 4, i * 4, i * 4 + 4); T2.copyWithin(n * 4, i * 4, i * 4 + 4); tag[n] = tag[i]; T0[n * 4 + 2] = z + to; n++; } };
@@ -162,7 +176,15 @@
     const rows = j => { begin(1000 + j); for (let x = -WIDE; x < WIDE; x += ROOT) share(x, -j * ROOT, ROOT);
       // and one coarse, closed layer just under them: far off, where only some of the fine ones are drawn, no gap then shows what lies behind
       const U = 0.42 * F; for (let b = 0; b < Math.ceil(ROOT / U); b++) for (let x = -150; x < 150; x += U) lay(x + rnd() * U * 0.3, -j * ROOT - (b + 0.35 + 0.3 * rnd()) * ROOT / Math.ceil(ROOT / U), U, 0, true);
-      return given(); };
+      return Object.assign(given(), {bed: bed(-j * ROOT)}); };
+    /* the bed: the same land once more as one closed surface just under the splats, drawn only with points (which leave gaps between them): what lies behind a dune
+       stays behind it. Its columns run along the crests, so it has their edges too. x, y, z, r, g, b for each spot */
+    const BED = 0.5, COLS = crests.slice(1).map((c, i) => i === -FIRST || i + 1 === -FIRST ? round(130 * sqrt(fine)) : round(44 * sqrt(fine))), ACROSS = COLS.reduce((a, b) => a + b, 1);
+    const bed = z0 => { const out = new Float32Array(ACROSS * ROOT / BED * 6); let q = 0;
+      for (let r = 0; r < ROOT / BED; r++) { const z = z0 - r * BED; for (let c = 0; c < COLS.length; c++) { const a = line(crests[c], z), b = line(crests[c + 1], z), N = COLS[c]; for (let i = 0; i < N + (c === COLS.length - 1 ? 1 : 0); i++) {
+        const u = i / N, x = a + (b - a) * (u - 0.5 * sin(TAU * u) / TAU), y = height(x + (i ? 0 : 1e-4), z), e = 0.12, gx = (height(x - e, z) - height(x + e, z)) / (2 * e), gz = (height(x, z - e) - height(x, z + e)) / (2 * e), l = 1 / hypot(gx, 1, gz), nx = gx * l, nz = gz * l, s = sunAt(x, y + 0.04, z) * max(0, nx * SUN[0] + l * SUN[1] + nz * SUN[2]), A = around(x, z);
+        out[q++] = x; out[q++] = y - 0.03 - 0.02 * (b - a) / N; out[q++] = z; for (let v = 0; v < 3; v++) out[q++] = film(EXPO * 0.92 * SAND[v] * (SUNNY[v] * s + max(0.12 * A[v], A[v] * l + A[v + 3] * nx + A[v + 6] * nz))); } } }
+      return out; };
     // the edges themselves: a fine row on either side; and the sand in the air, where it leaves them (blown() in engine.js carries it off)
     const edges = () => { begin(77); for (let c = 1; c < crests.length - 1; c++) { const C = crests[c]; for (let z = 0; z > -LEN;) { const x = line(C, z), dw = abs(x - way(z)), s = (0.016 + 0.0011 * dw) * F, dx = line(C, z - 0.2) - x, l = hypot(dx, 0.2), ux = 0.2 / l, uz = dx / l; for (const e of [-1, 1]) for (const [off, w] of dw < 30 ? [[0.3, 0.6], [0.9, 1], [2.3, 1.8], [5, 3.2]] : [[0.8, 1]]) lay(x + e * s * off * ux, z + e * s * off * uz, s * w, s * 1.5); z -= s * 1.7 * 0.2 / l; } }
       for (let c = 1; c < crests.length - 1; c++) { const C = crests[c], mine = c === -FIRST, many = mine ? 48000 * fine : 3000 * fine; if (abs(c + FIRST) > 3) continue;
@@ -198,8 +220,12 @@
     // the land as the camera walks it: a little smoother than it is
     const LX = 160, cell = 1, LN = 2 * LX, raw = new Float32Array(LN * LEN), walk = new Float32Array(LN * LEN); for (let j = 0; j < LEN; j++) for (let i = 0; i < LN; i++) raw[j * LN + i] = land(-LX + i, -j);
     for (let j = 0; j < LEN; j++) for (let i = 0; i < LN; i++) { let v = 0, w = 0; for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) { const g = exp(-(a * a + b * b) / 7), x = clamp(i + a, 0, LN - 1); v += g * raw[((j + b + LEN) % LEN) * LN + x]; w += g; } walk[j * LN + i] = v / w; }
+    // the bed in one piece; its last row is the first one again, where the next repeat begins
+    const beds = parts.filter(p => p.bed), rowsN = LEN / BED, bedAt = new Float32Array(ACROSS * (rowsN + 1) * 3), bedCol = new Uint8Array(ACROSS * (rowsN + 1) * 4), idx = new Uint32Array((ACROSS - 1) * rowsN * 6);
+    { let v = 0; const add = (b, i, dz) => { for (let c = 0; c < 3; c++) { bedAt[v * 3 + c] = b[i + c] + (c === 2 ? dz : 0); bedCol[v * 4 + c] = 255 * b[i + 3 + c]; } v++; }; for (const p of beds) for (let i = 0; i < p.bed.length; i += 6) add(p.bed, i, 0); for (let i = 0; i < ACROSS; i++) add(beds[0].bed, i * 6, -LEN);
+      let q = 0; for (let r = 0; r < rowsN; r++) for (let i = 0; i < ACROSS - 1; i++) { const a = r * ACROSS + i, b = a + ACROSS; idx[q++] = a; idx[q++] = b; idx[q++] = a + 1; idx[q++] = a + 1; idx[q++] = b; idx[q++] = b + 1; } }
     const path = []; for (let z = 0; z >= -LEN; z -= 1) path.push([way(z), z]);
-    return {n, h, t0, t1, t2, floor: flat, loose, blow: {far: BLOW}, land: {x: -LX, cell, nx: LN, nz: LEN, h: walk}, skyPic, sun: SUN, plain: true,
+    return {n, h, t0, t1, t2, floor: flat, loose, blow: {far: BLOW}, land: {x: -LX, cell, nx: LN, nz: LEN, h: walk}, bed: {pos: bedAt, col: bedCol, idx}, skyPic, sun: SUN, plain: true,
       air: {nx, ny, nz, x: -nx * cx / 2, y: 0, z: -LEN, sx: cx, sy: cy, sz: cz, along: [0, 0, -LEN], reach: 420, open: true, even: 0.1, data}, path}; };
     return {rows, edges, heavens, finish, ROWS, height, land, way};
   }
@@ -215,7 +241,7 @@
       progress('Letting the wind at the sand…', 0); const jobs = [['heavens', []], ['edges', []], ...Array.from({length: LEN / 5}, (_, i) => ['rows', [i]])], out = []; let at = 0, done = 0;
       await Promise.all(team.map(async w => { while (at < jobs.length) { const i = at++; out[i] = await ask(w, ...jobs[i]); progress('Letting the wind at the sand…', 0.95 * ++done / jobs.length); } }));
       const [sky, ...parts] = out; progress('Placing the splats…', 0.96);
-      const s = await ask(team[0], 'finish', [parts, sky], [sky.data.buffer, ...parts.flatMap(p => [p.T0.buffer, p.T1.buffer, p.T2.buffer, p.tag.buffer])]), x = s.path[0][0], y = SplatTide.landAt(s.land, x, START);
+      const s = await ask(team[0], 'finish', [parts, sky], [sky.data.buffer, ...parts.flatMap(p => [p.T0.buffer, p.T1.buffer, p.T2.buffer, p.tag.buffer, ...(p.bed ? [p.bed.buffer] : [])])]), x = s.path[0][0], y = SplatTide.landAt(s.land, x, START);
       return Object.assign(s, {cam: [x, y + EYE, START], yaw: 0, pitch: -0.05, unit: 1, floorY: y, skyAt: 1100, thin: 14, under: true, sight: 900, width: 26, always: true, dry: true, loop: {a: {x, y: 0, z: 0, yaw: 0}, b: {x, y: 0, z: -LEN, yaw: 0}, path: s.path}});
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }

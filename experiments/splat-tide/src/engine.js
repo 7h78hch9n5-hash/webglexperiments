@@ -624,6 +624,32 @@ void main(){
   vL = vec3(mix(uBox.x, uBox.z, k.x), uFloor.x, mix(uBox.y, uBox.w, k.y)); vP = placed(vL);
   gl_Position = uProj * (uView * vec4(vP, 1.0));
 }`;
+  // open land made in code brings its ground as one closed surface too (store.bed). In points it lies under them, so that the gaps between them show sand and never
+  // what is behind the hill. Where the points fly in, it comes up from below with them
+  const SH_BVS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aAt;
+layout(location=1) in vec4 aCol;
+uniform mat4 uView, uProj; uniform float uUnit, uAsm;
+//#include copy
+out vec3 vP, vL, vC;
+void main(){
+  vL = aAt; vC = aCol.rgb; vP = placed(aAt); vP.y -= (1.0 - uAsm) * (1.0 - uAsm) * 60.0 * uUnit;
+  gl_Position = uProj * (uView * vec4(vP, 1.0));
+}`;
+  const SH_BFS = `#version 300 es
+precision highp float;
+uniform mat4 uView; uniform vec2 uViewport; uniform float uFocal, uUnit, uTime;
+//#include copy
+//#include wave
+in vec3 vP, vL, vC;
+out vec4 o;
+float grain(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+void main(){
+  float dist = length(vP - uCam); vec3 n = normalize(cross(dFdx(vP), dFdy(vP))), c = vC;
+  c *= 1.0 + 0.24 * (grain(floor(vL / uUnit * 90.0)) - 0.5) * smoothstep(14.0, 3.0, dist / uUnit);
+  o = vec4(lightScene(vP, n.y < 0.0 ? -n : n, 0.9, wave(vP, c, dist)), 1.0);
+}`;
   const SH_FFS = `#version 300 es
 precision highp float;
 uniform mat4 uView; uniform vec2 uViewport; uniform float uFocal, uUnit, uTime, uAsm;
@@ -773,14 +799,14 @@ void main(){
     const scene = {n: st.n, pos, store: st, cfg: cfg || null, unit: 1, ground: 0, fill: 1, home: {x: 0, y: 0, z: 0, yaw: 0, pitch: 0}, tex: null, pts: null, more: []};
     frameScene(scene); if (!scene.cfg && SplatTide.findFloor) scene.floor = SplatTide.findFloor(scene);          // (it marks the floor's splats in the store)
     scene.tex = [dataTexture(gl, gl.RGBA32F, gl.RGBA, gl.FLOAT, st.t0, st.h), dataTexture(gl, gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, st.t1, st.h), dataTexture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, st.t2, st.h)];
-    toneScene(scene); paintSky(gl, scene);
+    toneScene(scene); paintSky(gl, scene); if (st.bed) scene.bed = bedOf(gl, st.bed);
     const budget = opt.points || POINTS;
     if (!scene.cfg) {
       // a scene without a known path can be walked anywhere, so its points follow the camera; the few made here are for the network
       const few = scatter(weigh(scene, 400000), 0x9e3779b9);
       scene.pts = {n: few.n, pos: few.pos}; scene.follow = followPoints(gl, scene, budget);
       scene.need = () => null; scene.shown = d => budget * d;
-      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.floorPic) gl.deleteTexture(scene.floorPic.tex); scene.follow.dispose(); };
+      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.floorPic) gl.deleteTexture(scene.floorPic.tex); if (scene.bed) scene.bed.dispose(); scene.follow.dispose(); };
       return scene;
     }
     const first = scatter(weigh(scene, budget), 0x9e3779b9);
@@ -789,6 +815,13 @@ void main(){
     scene.shown = d => scene.pts.n * Math.min(d, 1 + scene.more.length);
     scene.dispose = () => { stop(); scene.tex.forEach(t => gl.deleteTexture(t)); scene.pts.dispose(); };
     return scene;
+  }
+  function bedOf(gl, b) {
+    const vao = gl.createVertexArray(), bufs = [b.pos, b.col, b.idx].map(() => gl.createBuffer()); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufs[0]); gl.bufferData(gl.ARRAY_BUFFER, b.pos, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufs[1]); gl.bufferData(gl.ARRAY_BUFFER, b.col, gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs[2]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, b.idx, gl.STATIC_DRAW); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return {vao, n: b.idx.length, dispose() { bufs.forEach(v => gl.deleteBuffer(v)); gl.deleteVertexArray(vao); }};
   }
   function frameScene(scene) {
     const HOME = scene.home, cfg = scene.cfg;
@@ -1311,7 +1344,7 @@ void main(){
     if (PROGS.has(gl)) return PROGS.get(gl);
     const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
-    const splatProg = scenePass(SH_VS, SH_FS), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS);
+    const splatProg = scenePass(SH_VS, SH_FS), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS), bedProg = scenePass(SH_BVS, SH_BFS);
   // trails: the scene over a fading, slightly expanding copy of the last frame. Depth echo: the far part of the picture is shown as it was a moment ago
   const trailProg = postProgram(`uniform sampler2D uScene, uPrev, uEchoTex, uDepth; uniform float uDecay, uShift, uEcho, uNear, uFar, uEchoA, uEchoB;
     void main(){
@@ -1593,7 +1626,7 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg};
+    const out = {splatProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg};
     // the see-through ways of drawing points, made when first asked for
     out.softProgs = follow => { const k = follow ? 'softF' : 'softP'; return out[k] = out[k] || scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define SOFT' + (follow ? '\n#define FOLLOW' : '')), SH_PFS_SOFT); };
     const xrayProg = () => out.sums = out.sums || postProgram(`uniform sampler2D uA, uB; uniform vec4 uSoftA, uSoftB; uniform vec3 uLook, uBack; uniform float uClear;
@@ -1619,7 +1652,7 @@ void main(){
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg, softProgs} = programs(gl);
+    const {splatProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg, softProgs} = programs(gl);
     const floats = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');      // (without it points stay solid)
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray();
     // the order the splats are drawn in, cut into pieces with a buffer each: the one being drawn, and the next one on its way to the graphics card
@@ -1998,6 +2031,7 @@ void main(){
       scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q));
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
+    if (asPts && !soft && !how.mirror && scene.bed) { gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.bed.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.bed.n, gl.UNSIGNED_INT, 0); } gl.bindVertexArray(null); gl.useProgram(prog); }
     if (soft) softPass(); else if (asPts) drawPoints(U);
     else {
       // the wet floor lies behind everything that stands on it, so it is painted first, over the sky alone
