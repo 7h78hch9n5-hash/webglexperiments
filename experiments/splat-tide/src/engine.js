@@ -802,19 +802,28 @@ void main(){
       return all.subarray(0, n);
     }
     // the same for a street that is bent as it is drawn (warpOf). How it curls and winds at each place along it is looked up in a table, two centimetres a step
-    function sortWarped(pos, pick, share, back) {
+    function sortWarped(pos, pick, part, back) {
       const {leaf, cone, thin, wires, least, warp, shifts, e, f} = pick, [ex, ey, ez] = e, [fx, fy, fz] = f, STEP = 0.02, many = pos.length / 3; let {ids, d} = room, n = 0, cap = room.bent ? ids.length : 0, mn = Infinity, mx = -Infinity;
       if (!cap) { cap = 1 << 21; ids = new Uint32Array(cap); d = new Float32Array(cap); }
-      if (room.of !== pos) { let lo = Infinity, hi = -Infinity; for (let i = 2; i < pos.length; i += 3) { if (pos[i] < lo) lo = pos[i]; if (pos[i] > hi) hi = pos[i]; } room.of = pos; room.span = [lo, hi]; }
-      const [lo, hi] = room.span, steps = Math.ceil((hi - lo) / STEP) + 1, T = new Float32Array(steps * 6), H = warp.high;
+      if (room.of !== pos) { let lo = Infinity, hi = -Infinity; for (let i = 2; i < pos.length; i += 3) { if (pos[i] < lo) lo = pos[i]; if (pos[i] > hi) hi = pos[i]; } room.of = pos; room.span = [lo, hi];
+        // how wide and high the street is at all, and each splat's number in the thinning (they come round every 65536)
+        const box = room.box = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < pos.length; i += 3) { const x = pos[i], y = pos[i + 1]; if (x < box[0]) box[0] = x; if (x > box[1]) box[1] = x; if (y < box[2]) box[2] = y; if (y > box[3]) box[3] = y; }
+        if (!room.mine) { room.mine = new Float32Array(65536); for (let i = 0; i < 65536; i++) room.mine[i] = (i * 0.618034) % 1; } }
+      const [lo, hi] = room.span, steps = Math.ceil((hi - lo) / STEP) + 1, T = new Float32Array(steps * 8), H = warp.high, {box, mine} = room;
+      const share = l => l > 0 ? Math.max(Math.pow(Math.min(1, thin / l), 1.4), least) + 0.02 : 9, shareW = l => l > wires ? Math.max(Math.pow(wires / l, 1.4), least) + 0.02 : 9;
       shifts.forEach(([aside, shift, from], q) => { const tag = q << 28; let any = false;
-        for (let i = 0; i < steps; i++) { const D = ez - (lo + (i + 0.5) * STEP + shift), a = warp.wind * D, b = warp.curl * D, s = Math.sin(b / 2), o = i * 6; if (Math.abs(D) > warp.reach || Math.abs(D) < from) { T[o + 4] = 1e9; continue; } any = true;
-          T[o] = Math.cos(a); T[o + 1] = Math.sin(a); T[o + 2] = Math.cos(b); T[o + 3] = Math.sin(b); T[o + 4] = (Math.abs(b) < 1e-6 ? 0 : 2 * s * s / b) * D; T[o + 5] = (Math.abs(b) < 1e-6 ? 1 : Math.sin(b) / b) * D; }
-        if (!any) return; const m = Math.floor(many * share);
+        for (let i = 0; i < steps; i++) { const D = ez - (lo + (i + 0.5) * STEP + shift), a = warp.wind * D, b = warp.curl * D, s = Math.sin(b / 2), o = i * 8; if (Math.abs(D) > warp.reach || Math.abs(D) < from) { T[o + 4] = 1e9; continue; }
+          T[o] = Math.cos(a); T[o + 1] = Math.sin(a); T[o + 2] = Math.cos(b); T[o + 3] = Math.sin(b); T[o + 4] = (Math.abs(b) < 1e-6 ? 0 : 2 * s * s / b) * D; T[o + 5] = (Math.abs(b) < 1e-6 ? 1 : Math.sin(b) / b) * D;
+          // the whole slice: a ball round it says whether it is off the picture, and how many of it are kept at the most
+          const mx0 = (box[0] + box[1]) / 2 + aside, my0 = (box[2] + box[3]) / 2 - H, R = Math.hypot(box[1] - box[0], box[3] - box[2]) / 2 + 0.05, up = H + T[o + 1] * mx0 + T[o] * my0;
+          const x = T[o] * mx0 - T[o + 1] * my0 - ex, y = up * T[o + 2] + T[o + 4] - ey, z = up * T[o + 3] - T[o + 5], l = Math.hypot(x, y, z);
+          if (cone > -1 && l > R + 4 && Math.acos(Math.max(-1, Math.min(1, (x * fx + y * fy + z * fz) / l))) > Math.acos(cone) + Math.asin(R / l)) { T[o + 4] = 1e9; continue; }
+          any = true; T[o + 6] = l - R > 4 ? share(l - R) : 9; T[o + 7] = l - R > 4 ? shareW(l - R) : 9; }
+        if (!any) return; const m = Math.floor(many * part);
         for (let i = 0, j = 0; i < m; i++, j += 3) {
-          const o = ((pos[j + 2] - lo) / STEP | 0) * 6; if (T[o + 4] === 1e9) continue;
+          const o = ((pos[j + 2] - lo) / STEP | 0) * 8; if (T[o + 4] === 1e9 || mine[i & 65535] > T[o + (leaf[i] ? 6 : 7)]) continue;
           const x0 = pos[j] + aside, y0 = pos[j + 1] - H, up = H + T[o + 1] * x0 + T[o] * y0, x = T[o] * x0 - T[o + 1] * y0 - ex, y = up * T[o + 2] + T[o + 4] - ey, z = up * T[o + 3] - T[o + 5], v = x * fx + y * fy + z * fz, l2 = x * x + y * y + z * z;
-          if (l2 > 16) { const l = Math.sqrt(l2); if (v < cone * l) continue; const all = leaf[i] ? thin : wires; if (l > all && ((i & 65535) * 0.618034) % 1 > Math.max(Math.pow(all / l, 1.4), least) + 0.02) continue; }
+          if (l2 > 16) { const l = Math.sqrt(l2); if (v < cone * l) continue; const all = leaf[i] ? thin : wires; if (l > all && mine[i & 65535] > Math.max(Math.pow(all / l, 1.4), least) + 0.02) continue; }
           if (n === cap) { cap *= 2; const a = new Uint32Array(cap), b = new Float32Array(cap); a.set(ids); b.set(d); ids = a; d = b; }
           ids[n] = i | tag; d[n++] = v; if (v < mn) mn = v; if (v > mx) mx = v;
         } });

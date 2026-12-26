@@ -250,7 +250,7 @@
   const STRAIGHT = [{L: 48, end: 'S', W: 2.6, HIGH: 6.9}];
   const makeBending = (progress = () => {}) => SplatTide.raise(progress, `k => (${gravityPlan})(k, ${JSON.stringify(STRAIGHT)})`, [0.56, 0.82], (st, air) => {
     const G = gravityPlan({VOX: 0.08, SKY: [0, 0, 0]}, STRAIGHT), L = STRAIGHT[0].L;
-    return Object.assign(st, {air: {...air, along: [0, 0, -L]}, cam: [0, 1.6, -4], yaw: 0, floorY: 0, unit: 0.52, skyAt: 1e5, thin: 10, few: [0.03, 1.6], always: true, bend: {warp: true, streets: G.streets, frames: G.frames, rounds: G.rounds, W: G.W, start: 8}});
+    return Object.assign(st, {air: {...air, along: [0, 0, -L]}, cam: [0, 1.6, -4], yaw: 0, floorY: 0, unit: 0.52, skyAt: 1e5, thin: 6, few: [0.03, 1.6], always: true, bend: {warp: true, streets: G.streets, frames: G.frames, rounds: G.rounds, W: G.W, start: 8}});
   });
   const makeGravity = (progress = () => {}) => SplatTide.raise(progress, gravityPlan, [0.5, 0.74], (st, air) => {
     const G = gravityPlan({VOX: 0.08, SKY: [0, 0, 0]});
