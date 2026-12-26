@@ -1616,5 +1616,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   In the app's hidden pane requestAnimationFrame can run once a second whatever is drawn (Points too): time view.render + readPixels in a loop instead.
   thin 10, not 22: at 22 the card was at its limit and Chrome paused for a second now and then. requestAnimationFrame hides that: measure by drawing a frame and reading a pixel back. Mac Studio: 60 frames a second walking, also at 2560 x 1440.
   NOT checked: Safari, a real phone, a whole MP4.
+- Skyline in code (2026-12-26, branch `claude/project-thread-m95kag`, = q6jtl1 + l0gc5f merged; src/skyline.js; after a picture the owner sent): Scene › Skyline, or the link `?scene=skyline` (preset Skyline, Splats; also on a phone:
+  `soft: true` in MADE). skylineWorker() as the alley's, about 1 s to build. 1 unit = 10 m; 100 units that repeat; the street grid is turned 3:4 so it repeats exactly. The towers in view at the start are placed by hand (`first`), the rest
+  thrown; heat() = where the streets glow. store.fly: holding flies level while you look the way it opens, down or up when you look farther down or up. The preset has Push off (ptr 0): it bites holes in towers.
+  Fog (store.air.mist, only this scene): veilPass fills a 3D texture along the view with fog (fogProg: the baked glow and thickness x moving banks), fogSum adds it up front to back, veiled() in the splat and point shaders looks it up, so
+  it works in Splats too, where hazeOver has no depth. Opacity byte 253 = a lamp, which shines farther through it. Light › Air's three sliders drive it. The brightest fog is rolled off toward pale in fogProg: without it it clips to flat cyan.
+  Checked in the sandbox: beside the picture, desktop, phone emulation, the seam (99.5 against 100.5 on), the other four scenes still draw. NOT: a real GPU, Safari, a real phone, a whole MP4, the feel of the movement, the studio's Splat Tide after the merge.
 - Checked in the sandbox (software GL): the opening look beside v1 running the same jungle, own files, desktop and 390 wide, jumping twice identical,
   a half-second MP4 from the studio. NOT: a real GPU, Safari, a real phone, real music, the feel of the motion. No v2 saved yet.

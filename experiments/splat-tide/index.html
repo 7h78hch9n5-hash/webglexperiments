@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Splat Tide</title>
-<meta name="description" content="A jungle path made of millions of points, walked in a loop: waves of colour roll through it, wind lifts it, tiles come loose and lights wander. Or a neon alley, a hill of cherry blossom or a bamboo forest, built in your browser from code alone. Open your own splat or point cloud too.">
+<meta name="description" content="A jungle path made of millions of points, walked in a loop: waves of colour roll through it, wind lifts it, tiles come loose and lights wander. Or a neon alley, a hill of cherry blossom, a bamboo forest or a foggy skyline, built in your browser from code alone. Open your own splat or point cloud too.">
 <link rel="stylesheet" href="../../kit/confluence.css">
 <style>
   html, body { margin: 0; height: 100%; background: #050608; overflow: hidden; -webkit-tap-highlight-color: transparent; }
@@ -27,6 +27,7 @@
 <script src="src/alley.js"></script>
 <script src="src/sakura.js"></script>
 <script src="src/bamboo.js"></script>
+<script src="src/skyline.js"></script>
 <script src="src/controls.js"></script>
 <script src="src/plan.js"></script>
 <script>
@@ -46,8 +47,8 @@ const lookHome = () => { Object.assign(S.user, {yaw: 0, pitch: 0, ox: 0, oy: 0, 
 
 const flash = s => { if (!(V.laser > 0)) panel.set('laser', 2); clock.flash(s); };
 const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
-/* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more */
-const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}};
+/* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more. soft: light enough to open as Splats on a phone too */
+const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '1', soft: true}};
 let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
 const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
@@ -69,7 +70,7 @@ function rejoin() {
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
 const TABS = SplatTide.tabs({falls: () => !!scene && !!scene.store.loose, dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
-  {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['mine', 'Your file']], value: 'jungle', tip: 'The neon alley, the sakura hill and the bamboo forest are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
+  {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['skyline', 'Skyline'], ['mine', 'Your file']], value: 'jungle', tip: 'The neon alley, the sakura hill, the bamboo forest and the skyline are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
@@ -154,7 +155,7 @@ const begin = () => { if (!began) { began = true; pick(); } };
 const asked = (/[?&]scene=(\w+)/.exec(location.search) || [])[1];
 if (began && MADE[asked]) {
   let fresh = true; const key = 'splat-tide-' + asked; try { fresh = localStorage.getItem(key) !== MADE[asked].no; localStorage.setItem(key, MADE[asked].no); } catch (e) {}
-  if (V.source !== asked || fresh) { began = false; panel.applyPreset(MADE[asked].look); if (coarse) panel.set('mode', 'points'); panel.set('source', asked); sourceWas = asked; began = true; }
+  if (V.source !== asked || fresh) { began = false; panel.applyPreset(MADE[asked].look); if (coarse && !MADE[asked].soft) panel.set('mode', 'points'); panel.set('source', asked); sourceWas = asked; began = true; }
 }
 if (gl && began) pick();
 // where the camera has got to, and the clocks: carried into takes and videos, so that they start with the picture you had

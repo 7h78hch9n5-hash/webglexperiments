@@ -186,6 +186,15 @@ bool beyond(vec3 p, float h){
   // a splat whose opacity is exactly 1 in a scene with a sun is a leaf: light comes through it, so it is brightest seen against the sun
   const SH_LEAF = `uniform vec4 uSunny;                      // where the sun is (store.sun), and how strongly this shows
 vec3 throughLeaf(vec3 c, vec3 at){ float s = max(dot(normalize(at - uCam), uSunny.xyz), 0.0), k = 0.55 + 0.3 * s + 1.0 * pow(s, 10.0); return min(c * mix(vec3(1.0), k * vec3(1.03, 1.0, 0.86), uSunny.w), 1.0); }`;
+  // a scene whose air is fog (store.air.mist): each splat or point is seen through what hangs before it, looked up in the fog as the camera has it (veilPass).
+  // lamp: something that shines is seen farther through it than a wall
+  const SH_VEIL = `uniform highp sampler3D uVeil; uniform vec2 uVeilK;      // in use, how far it reaches
+vec3 veiled(vec3 c, vec3 at, vec4 clip, bool lamp){
+  if (uVeilK.x < 0.5) return c;
+  vec4 v = textureLod(uVeil, vec3(clip.xy / clip.w * 0.5 + 0.5, sqrt(min(length(at - uCam) / uVeilK.y, 1.0))), 0.0);
+  return lamp ? c * pow(v.a, 0.36) * (1.0 - 0.35 * v.rgb) + v.rgb : c * v.a + v.rgb;
+}
+bool isLamp(float a){ return a > 0.990 && a < 0.9935; }`;
   const SH_PVS = `#version 300 es
 precision highp float;
 // Points mode: the splats are resampled into many equal-sized dots, drawn with a depth test instead of sorting
@@ -213,6 +222,7 @@ uniform vec4 uShimA, uShimB;              // where (0 on the wave fronts, 1 ever
 //#include copy
 //#include wave
 //#include leaf
+//#include veil
 out vec3 vCol;
 out vec3 vSF;
 out float vSq;
@@ -370,6 +380,9 @@ void main(){
   vis *= mix(1.0, 1.0 - 0.5 * tide * min(uMosaic, 1.0), step(life, 0.001)) * (1.0 - 0.8 * edge * (1.0 - 0.6 * step(0.001, life)));
   gl_PointSize = size;
   vCol = lightScene(aPos, aNrm.xyz, aNrm.w, wave(aPos, aCol.rgb, dist)) * (0.35 + 0.65 * e) * (1.0 + 0.9 * ember);
+#ifdef FOLLOW
+  vCol = veiled(vCol, p, clip, isLamp(texelFetch(uT2, at, 0).a));
+#endif
   if (uShimB.z > 0.0) { float tw = 0.5 + 0.5 * sin(uShimA.z * 9.0 * (0.5 + h.x) + h.y * 6.283); tw *= tw; vCol += (vCol * 3.0 + 0.12) * fr * uShimB.z * tw * tw; }
   vSF = vec3(aCol.a, smoothstep(0.5 * uUnit, 1.8 * uUnit, length(p - uCam)) * max(spread * spread, 0.04) * vis, 1.0 - spread);
 }`;
@@ -462,6 +475,7 @@ const float SKYFOG = 15.0;                 // how far away the sky counts as, fo
 //#include copy
 //#include wave
 //#include leaf
+//#include veil
 out vec4 vCol;
 out vec2 vP;
 out float vEdge;
@@ -537,7 +551,7 @@ void main(){
   }
   // the scene's own sky is no wall far away: it takes no lamplight and no waves, and only a little of the fog
   bool sky = uSkyOwn > 0.5 && uFloor.w > 0.0 && distance(a.xyz, uFarAt) > uFloor.w;
-  vCol = vec4(sky ? mix(uBg, col.rgb, exp(-SKYFOG * uUnit * uFog)) : lightScene(p, nrm, flatness, wave(p, col.rgb, length(p - uCam))), col.a * comp);
+  vCol = vec4(sky ? mix(uBg, col.rgb, exp(-SKYFOG * uUnit * uFog)) : veiled(lightScene(p, nrm, flatness, wave(p, col.rgb, length(p - uCam))), p, clip, isLamp(texelFetch(uT2, tc, 0).a)), col.a * comp);
 }`;
   const SH_FS = `#version 300 es
 precision highp float;
@@ -1119,6 +1133,9 @@ void main(){
   function travel(scene, P, S, look, d, lim) {
     const u = S.user, lp = P.cam === 'path' ? null : loopOf(scene, P), c = v => Math.max(-lim, Math.min(lim, v));
     if (!lp) { u.ox = c(u.ox + look[0] * d); u.oy = c(u.oy + look[1] * d); u.oz = c(u.oz + look[2] * d); return; }
+    if (scene.store.fly) {      // flying: level as long as you look the way the scene opens; look farther down or up and you go down or up
+      const tilt = Math.asin(Math.max(-1, Math.min(1, look[1]))) - scene.home.pitch, flat = Math.hypot(look[0], look[2]) || 1, k = Math.cos(tilt) / flat; look = [look[0] * k, Math.sin(tilt), look[2] * k];
+    }
     const at = along(scene, lp, P, S), sx = Math.sin(at.face), cx = Math.cos(at.face), w = Math.max(0, lp.width / 2 - 1.1 * scene.unit), low = 0.8 * scene.unit - (scene.home.y - at.ground + at.rise);
     u.al = (u.al || 0) + (look[0] * sx - look[2] * cx) * d; u.sd = Math.max(-w, Math.min(w, (u.sd || 0) + (look[0] * cx + look[2] * sx) * d)); u.oy = Math.max(low, c(u.oy + look[1] * d));
   }
@@ -1172,7 +1189,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1218,7 +1235,7 @@ void main(){
   const PROGS = new WeakMap();
   function programs(gl) {
     if (PROGS.has(gl)) return PROGS.get(gl);
-    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF);
+    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include veil', SH_VEIL);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
     const splatProg = scenePass(SH_VS, SH_FS), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS);
   // trails: the scene over a fading, slightly expanding copy of the last frame. Depth echo: the far part of the picture is shown as it was a moment ago
@@ -1401,6 +1418,28 @@ void main(){
   /* Haze: where a scene brings its own air (store.air: how much light arrives in each bit of it, and how thick it is), every line of sight is followed through it as
      far as the first thing it meets, gathering what the air lights up. The street goes on for ever, so the air is looked up in one repeat of it. The answer: that
      light, and how much of what lies behind still comes through */
+  /* Fog (store.air.mist). The room before the camera is cut into slices, nearer ones thinner. First how thick the fog is in every bit of each slice, and what colour
+     it has there (the scene's own cells, broken up into banks and wisps that drift); then, for every slice, all the fog between it and the eye added up. That is
+     looked up by everything drawn (SH_VEIL), and the last slice is what lies behind it all */
+  const fogProg = postProgram(`precision highp sampler3D; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow;      // uHow: how thick, how patchy, its clock, how far it reaches
+    uniform float uS; const float SEED = 31.0;
+    float h3(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+    float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 e = vec2(0.0, 1.0);
+      return mix(mix(mix(h3(i), h3(i + e.yxx), f.x), mix(h3(i + e.xyx), h3(i + e.yyx), f.x), f.y), mix(mix(h3(i + e.xxy), h3(i + e.yxy), f.x), mix(h3(i + e.xyy), h3(i + e.yyy), f.x), f.y), f.z); }
+    void main(){
+      vec2 q = vUv * 2.0 - 1.0; vec3 d = normalize(uFwd + uRight * q.x + uUp * q.y), p = uEye + d * uHow.w * uS * uS, l = p - uAlong * floor(p.z / uAlong.z); float t = uHow.z;
+      vec4 a = texture(uAir, (l - uLo) / uSize);
+      { float m = max(a.r, max(a.g, a.b)), k = 1.0 / (1.0 + 0.3 * max(0.0, m - 0.5)); a.rgb = mix(a.rgb * k, vec3(m * k), 0.24 * smoothstep(0.5, 1.5, m)); }      // the brightest fog goes pale and soft, not flat cyan
+      vec3 b = p * vec3(0.05, 0.075, 0.05) + vec3(t * 0.035, -t * 0.012, t * 0.02); vec3 w = vec3(vn(b + 3.1), vn(b + 17.7), vn(b + 41.3)) - 0.5;
+      vec3 e = b + w * 1.5; float n = vn(e) * 0.44 + vn(e * 2.1 + 5.0 + t * 0.02) * 0.27 + vn(e * 4.4 + 11.0 - t * 0.05) * 0.18 + vn(e * 9.1 + 2.0) * 0.11;
+      float bank = smoothstep(0.46, 0.68, n), dull = smoothstep(0.28, 0.68, vn(p * vec3(0.034, 0.04, 0.034) + SEED + t * 0.008 + w * 0.8) * 0.65 + 0.35 * vn(p * 0.09 + w * 2.0)); dull = max(dull, smoothstep(0.7, 0.92, a.g));
+      o = vec4(a.rgb * mix(vec3(1.0), mix(vec3(0.36, 0.52, 0.56), vec3(1.16, 1.13, 1.1), dull) * (0.9 + 0.2 * bank), uHow.y) + vec3(0.1, 0.04, 0.04) * bank * dull * uHow.y, a.a * uHow.x * mix(0.1, 1.0, smoothstep(24.0, 82.0, uHow.w * uS * uS)) * mix(1.0, 0.25 + 8.0 * bank * bank, uHow.y)); }`, ['uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uS']);
+  const fogSum = postProgram(`precision highp sampler3D; uniform sampler3D uAir; uniform float uK, uN, uReachM;
+    void main(){ ivec2 q = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0.0); float T = 1.0, was = 0.0;
+      for (int i = 0; i <= int(uK); i++) { float s = (float(i) + 0.5) / uN, at = s * s * uReachM; vec4 v = texelFetch(uAir, ivec3(q, i), 0); float pass = exp(-v.a * (at - was)); sum += T * (1.0 - pass) * v.rgb; T *= pass; was = at; }
+      o = vec4(sum, T); }`, ['uAir', 'uK', 'uN', 'uReachM']);
+  const fogBack = postProgram(`precision highp sampler3D; uniform sampler3D uAir; uniform float uClock;
+    void main(){ vec4 v = textureLod(uAir, vec3(vUv, 1.0), 0.0); float n = fract(sin(dot(gl_FragCoord.xy + uClock, vec2(12.9898, 78.233))) * 43758.5453); o = vec4(v.rgb / max(1.0 - v.a, 0.05) + (n - 0.5) / 160.0, 1.0); }`, ['uAir', 'uClock']);
   const airProg = postProgram(`precision highp sampler3D; uniform sampler2D uDepth; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow, uSun; uniform vec2 uNF; uniform float uClock, uFloorY, uSolid, uReachM, uDay;
     const int N = 30;
     float cloud(vec3 p){ float t = uClock; p += 0.7 * sin(p.zxy * 0.8 + vec3(0.11, -0.2, 0.07) * t); return 0.5 + 0.5 * (0.6 * sin(p.x * 1.3 + t * 0.09) * sin(p.y * 1.7 - t * 0.3) * sin(p.z * 1.1 + 1.0) + 0.4 * sin(p.x * 2.9 + p.y * 1.3) * sin(p.y * 3.7 - t * 0.55 + p.z) * sin(p.z * 3.1 - t * 0.12)) * 1.6; }
@@ -1502,13 +1541,13 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg};
+    const out = {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, fogProg, fogSum, fogBack, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg};
     PROGS.set(gl, out); return out;
   }
 
   // ---------- a view ----------
   function createView(gl) {
-    const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg} = programs(gl);
+    const {splatProg, pointProg, followProg, linkProg, floorProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, fogProg, fogSum, fogBack, airProg, seeProg, sunProg, layProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, haloProg, beamProg, peekProg} = programs(gl);
     const sizeRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE), postVao = gl.createVertexArray(), splatVao = gl.createVertexArray();
     // the order the splats are drawn in, cut into pieces with a buffer each: the one being drawn, and the next one on its way to the graphics card
     const PIECE = 1 << 19; let nowBufs = [], nextBufs = [], coming = null;
@@ -1584,7 +1623,7 @@ void main(){
       if (P.mosh > 0.001 && !T.mosh) { T.mosh = [target(w, h), target(w, h)]; T.moshNew = true; }
       if (P.wet > 0.001 && !T.mirror) { T.mirror = target(Math.max(1, w >> 1), Math.max(1, h >> 1), true); bind(3, T.mirror.tx); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); bind(3, null); }
       if (P.sort > 0.001 && !T.tmp) T.tmp = target(w, h);
-      if (P.air > 0.001 && scene.store.air && !T.haze) T.haze = target(Math.max(1, w >> 1), Math.max(1, h >> 1));
+      if (P.air > 0.001 && scene.store.air && !scene.store.air.mist && !T.haze) T.haze = target(Math.max(1, w >> 1), Math.max(1, h >> 1));
       if (P.prism > 0.001 && !T.split) T.split = [target(w, h), target(Math.max(1, w >> 1), Math.max(1, h >> 1)), target(Math.max(1, w >> 1), Math.max(1, h >> 1))];
       // never more than 320 high, so a glow is as wide in a 4K render as on the screen
       if ((P.bloom > 0.001 || P.hal > 0.001 || P.streak > 0.001) && !T.small) { const k = Math.min(.25, 320 / Math.min(w, h)), a = Math.max(1, Math.round(w * k)), b = Math.max(1, Math.round(h * k)); T.small = [0, 1, 2, 3].map(() => target(a, b)); }
@@ -1708,10 +1747,33 @@ void main(){
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, A.nx, A.ny, A.nz, 0, gl.RGBA, gl.FLOAT, A.data);
       for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE);
     }
+    // the fog of a scene that has it, as it lies before the camera now
+    const veil = {tx: null, fbos: null, w: 0, h: 0, n: 0, on: false};
+    const foggy = P => !!(scene.store.air && scene.store.air.mist && P.air > 0.001);
+    function veilPass(P, S, c, fovy, aspect) {
+      veil.on = foggy(P); if (!veil.on) return; const A = scene.store.air; airUp(A);
+      const small = matchMedia('(pointer:coarse)').matches, area = small ? 8000 : 20000, n = small ? 40 : 60, w = Math.max(16, Math.round(Math.sqrt(area * aspect) / 8) * 8), h = Math.max(16, Math.round(Math.sqrt(area / aspect) / 8) * 8);
+      if (veil.w !== w || veil.h !== h || !veil.tx) {
+        veilDrop(); const half = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'); Object.assign(veil, {w, h, n});
+        veil.tx = [0, 1].map(() => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, t); gl.texStorage3D(gl.TEXTURE_3D, 1, half ? gl.RGBA16F : gl.RGBA8, w, h, n);
+          for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, k, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.CLAMP_TO_EDGE); return t; });
+        veil.fbos = veil.tx.map(t => Array.from({length: n}, (_, k) => { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, k); return f; }));
+      }
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); gl.viewport(0, 0, w, h);
+      const f = c.look, th = Math.tan(fovy / 2), rl = Math.hypot(f[2], f[0]) || 1, rx = -f[2] / rl, rz = f[0] / rl, aw = th * aspect, U = fogProg.U, X = fogSum.U;
+      gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_3D, null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.useProgram(fogProg.prog); gl.uniform1i(U.uAir, 4);
+      gl.uniform3f(U.uEye, c.x, c.y, c.z); gl.uniform3f(U.uFwd, ...f); gl.uniform3f(U.uRight, rx * aw, 0, rz * aw); gl.uniform3f(U.uUp, -rz * f[1] * th, (rz * f[0] - rx * f[2]) * th, rx * f[1] * th);
+      gl.uniform3f(U.uAlong, ...A.along); gl.uniform3f(U.uLo, A.x, A.y, A.z); gl.uniform3f(U.uSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); gl.uniform4f(U.uHow, P.air, P.airpatch, S.clock * P.airdrift, A.reach);
+      for (let k = 0; k < n; k++) { gl.bindFramebuffer(gl.FRAMEBUFFER, veil.fbos[0][k]); gl.uniform1f(U.uS, k / n); draw3(); }
+      gl.bindTexture(gl.TEXTURE_3D, veil.tx[0]); gl.useProgram(fogSum.prog); gl.uniform1i(X.uAir, 4); gl.uniform1f(X.uN, n); gl.uniform1f(X.uReachM, A.reach);
+      for (let k = 0; k < n; k++) { gl.bindFramebuffer(gl.FRAMEBUFFER, veil.fbos[1][k]); gl.uniform1f(X.uK, k); draw3(); }
+      gl.bindTexture(gl.TEXTURE_3D, null); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_3D, veil.tx[1]);
+    }
+    function veilDrop() { if (veil.tx) { veil.tx.forEach(t => gl.deleteTexture(t)); veil.fbos.flat().forEach(f => gl.deleteFramebuffer(f)); veil.tx = null; } }
     // full splats in a scene with a sun carry the haze before them themselves (SH_VS)
     const misty = P => P.mode !== 1 && scene.store.sun && scene.store.air && P.air > 0.001;
     function hazeOver(t, P, S, c, fovy, aspect, low) {
-      const A = scene.store.air; if (!A || !(P.air > 0.001)) return;
+      const A = scene.store.air; if (!A || A.mist || !(P.air > 0.001)) return;
       airUp(A);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null);
       const f = c.look, th = Math.tan(fovy / 2), rl = Math.hypot(f[2], f[0]) || 1, rx = -f[2] / rl, rz = f[0] / rl, m = low === null ? 1 : -1, U = airProg.U, aw = th * aspect, w = t.w >> 1 || 1, h = t.h >> 1 || 1, solid = P.mode === 1;
@@ -1859,6 +1921,7 @@ void main(){
     gl.uniform1f(U.uScan, P.scan); gl.uniform1f(U.uScanPos, scan.pos); gl.uniform1f(U.uScanF, scan.fade); gl.uniform1f(U.uScanW, P.scanw * un); gl.uniform1f(U.uScanDim, P.scandim);
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
+    gl.uniform1i(U.uVeil, 9); gl.uniform2f(U.uVeilK, veil.on && !how.mirror ? 1 : 0, veil.on ? scene.store.air.reach : 1);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
     if (!asPts) { gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500)); gl.uniform2f(U.uPetals, scene.store.petals || 0, scene.store.crisp ? 1 : 0); }
     if (!asPts && misty(P)) { const A = scene.store.air; airUp(A); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform4f(U.uMist, P.air, 0, 0.042, 0.016); gl.uniform1f(U.uMistFar, A.reach || 46); gl.uniform3f(U.uMistAlong, ...A.along); gl.uniform3f(U.uMistLo, A.x, A.y, A.z); gl.uniform3f(U.uMistSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); }
@@ -2079,14 +2142,19 @@ void main(){
           const m = T.mirror; start(m.fbo, m.w, m.h, -1); drawScene(P, S, m.w, m.h, c, fovy, copies, {mirror: true, wet}); hazeOver(m, P, S, c, fovy, aspect, wet.y); if (beams.length) beamPass(m, P, S, c, fovy, wet.y);
           bind(3, m.tx); gl.generateMipmap(gl.TEXTURE_2D); bind(3, null);
         }
+        veilPass(P, S, c, fovy, aspect);
         start(T.scene.fbo, w, h, 1);
+        if (veil.on && !P.clear) {      // what lies behind everything: fog as far as it goes
+          gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false); gl.bindVertexArray(postVao); gl.useProgram(fogBack.prog); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, veil.tx[1]);
+          gl.uniform1i(fogBack.U.uAir, 4); gl.uniform1f(fogBack.U.uClock, S.clock % 10); draw3(); gl.bindTexture(gl.TEXTURE_3D, null); gl.depthMask(true);
+        }
         const own = misty(P); if (own) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
         drawScene(P, S, w, h, c, fovy, copies, {wet}); if (!own) hazeOver(T.scene, P, S, c, fovy, aspect, null); sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
         postProcess(out, w, h, P, S);
         gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
       },
       dispose() {
-        drop(); if (airTex) gl.deleteTexture(airTex); if (worker) worker.terminate();
+        drop(); veilDrop(); if (airTex) gl.deleteTexture(airTex); if (worker) worker.terminate();
         [...nowBufs, ...nextBufs, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
       },
     };
