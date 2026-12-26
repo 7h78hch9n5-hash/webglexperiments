@@ -114,6 +114,9 @@
           K('fall', 'Falls at', 0, 4, .05, .7, v => v ? v.toFixed(2) + ' m/s' : 'still', 'How fast petals or leaves come down. Still: they hang in the air.', () => !!o.falls && o.falls()),
           K('fallsway', 'Sways', 0, 4, .05, 1, off(x2), 'How far they swing from side to side on the way.', () => !!o.falls && o.falls()),
           K('fallwind', 'Wind', -4, 4, .05, .25, v => v ? v.toFixed(2) + ' m/s' : 'none', 'Carries them across the street: to the right, or to the left.', () => !!o.falls && o.falls())]},
+        {name: 'Blowing sand', open: true, rows: [
+          K('blow', 'Amount', 0, 1, .01, .7, off(pct), 'Sand that the wind takes off the crests.', () => !!o.blows && o.blows()),
+          K('blowsp', 'Wind', 0, 30, .5, 9, v => v ? v.toFixed(1) + ' m/s' : 'still', 'How fast it is carried off.', () => !!o.blows && o.blows())]},
         {name: 'Pointer', open: true, rows: [
           K('ptr', 'Push', -3, 3, .05, 1, off(f2), 'Right of the middle pushes the scene apart, left pulls it in.'),
           K('ptrtwist', 'Twist', -6, 6, .1, 0, off(f1), 'Turns the scene round the pointer, like water going down a drain.'),
@@ -137,7 +140,7 @@
           K('head', 'Headlamp', 0, 3, .05, .5, off(x2), 'A light from where you stand.')]},
         {name: 'Sun', open: true, rows: [
           K('sunglare', 'Glare', 0, 3, .05, 1, off(x2), 'The sun itself, with its rays. It flickers as you walk and stems pass before it.', () => !!o.sun && o.sun()),
-          K('backlit', 'Light through leaves', 0, 1, .01, 1, off(pct), 'Leaves glow when you look toward the sun, and are darker when you look away from it.', () => !!o.sun && o.sun())]},
+          K('backlit', 'Light through leaves', 0, 1, .01, 1, off(pct), 'Leaves glow when you look toward the sun, and are darker when you look away from it.', () => !!o.sun && o.sun() && !(o.blows && o.blows()))]},
         {name: 'Air', open: true, rows: [
           K('air', 'Haze', 0, 4, .05, 1, off(x2), 'Mist in the air of the place, lit by its own lamps or its sun, and shaded by what stands in their way.', () => !!o.air && o.air()),
           K('airpatch', 'Patchiness', 0, 1, .01, .6, off(pct), 'How unevenly it hangs.', () => !!o.air && o.air()), K('airdrift', 'Drift', 0, 4, .05, 1, still, 'How fast it moves.', () => !!o.air && o.air())]},
@@ -255,6 +258,7 @@
     {name: 'Thermal', desc: 'Seen through a thermal camera, with the scan sweeping through as a wave of heat.', values: {...QUIET, color: 0, contrast: 1.1, glow: 0, pt: 1.9, aperture: 0, lights: 4, light: 2, ambient: .8, scan: 1, scansp: .7, scanw: .6, scandim: 0, scanway: 'away', therm: 1, trail: .5, bloom: .3, grain: .5}},
     {name: 'Splitter lens', desc: 'Through cut glass held in front of the lens: a soft double of everything, with rainbow edges.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, lights: 4, prism: .8, prismoff: .13, prismsoft: 6, prismfringe: 1.2, bloom: .7, hal: .6, streak: .3, chroma: .6, grain: .3, trail: .2}},
     {name: 'Bamboo forest', desc: 'For the bamboo: the low sun, its light through the leaves and in the mist, the forest\'s own colours.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.2, glow: 0, pt: 1.5, aperture: 0, drift: 1, air: .6, airpatch: .5, airdrift: 1, sunglare: 1, backlit: 1, fog: 0, bloom: .5, glowwide: .5, hal: .1, grain: .1, chroma: .15, pitch: 7, up: 0, breath: .5}},
+    {name: 'Sand dunes', desc: 'For the dunes: the last sun from the side, long shadows, dust in the air and sand blowing off the crests.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.1, glow: 0, pt: 1.5, aperture: 0, drift: 0, air: .5, airpatch: .3, airdrift: 1, sunglare: .75, backlit: 0, blow: .7, blowsp: 9, fog: 0, bloom: .3, glowwide: .4, hal: .1, grain: .1, chroma: .1, ptr: 0, breath: .5}},
     {name: 'Zoom lens', desc: 'The middle is sharp, the edges are pulled out of it and go soft.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'zoom', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Streak lens', desc: 'Light drawn out along a slant beside a clear strip.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'line', prismdir: 52, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Repeat lens', desc: 'The picture stands beside itself, softer each time.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'again', prismdir: 0, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
@@ -275,7 +279,7 @@
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp'};
   function createClock() {
     const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: []};
     let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;
