@@ -2490,7 +2490,91 @@ export default {
   }
 
   const HEAVY = Object.keys(PATH).filter((k) => PATH[k][0] === 'shape' || ['surface.quality', 'image.scale', 'overlay.meshStep', 'camera.mode', 'camera.orbitDist', 'camera.bends', 'camera.reach'].some((p) => KEY[p] === k));
+  /* [studio] things the Tracker can lock onto, as the gallery's page offers its own */
+  const tkV = new THREE.Vector3(), tkC = new THREE.Vector3();
+  // The baked ground under a spot (no fine relief), -1e9 outside the land that is held
+  function landAt(x, z) {
+    const u = Math.round((x - T.x0) / T.w * T.segX);
+    let v = Math.round(((TRV.on ? z - TRV.dist : z) - T.z0) / T.d * T.segZ);
+    if (u < 0 || u >= hw) return -1e9;
+    if (TRV.on) { if (v < TRV.row || v >= TRV.row + hd) return -1e9; v = pmod(v, hd); } else if (v < 0 || v >= hd) return -1e9;
+    return hData[v * hw + u];
+  }
+  // A spot of the scene as a place in the picture, or null when it is out of view (or, with `hid`, behind a ridge)
+  function tkSpot(x, y, z, w, id, hid) {
+    tkC.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+    if (tkC.z > -2) return null;
+    tkV.set(x, y, z).project(camera);
+    if (Math.abs(tkV.x) > 1 || Math.abs(tkV.y) > 1) return null;
+    if (hid) {
+      const c = camera.position;
+      for (let i = 1; i < 14; i++) { const k = i / 16; if (landAt(c.x + (x - c.x) * k, c.z + (z - c.z) * k) > c.y + (y - c.y) * k + 2.5) return null; }
+    }
+    return { x: tkV.x * 0.5 + 0.5, y: 0.5 - tkV.y * 0.5, w, id };
+  }
+  const tkKeep = list => list.filter(Boolean);
+  function tkLights() {
+    const CP = U.uCopies.value, n = Math.round(U.uCopyN.value), out = [];
+    for (let i = 0; i < n; i++) if (CP[i].w > 0.02) out.push(tkSpot(CP[i].x, CP[i].y, CP[i].z, Math.min(1, 0.4 + 0.6 * CP[i].w), i));
+    return tkKeep(out);
+  }
+  function tkLasers() {
+    if (!P.laser.enabled) return [];
+    const B = U.uBeams.value, n = Math.round(U.uBeamCount.value), out = [];
+    for (let i = 0; i < n; i++) if (B[i].w > 0.03) out.push(tkSpot(B[i].x, Math.max(B[i].z, landAt(B[i].x, B[i].y)) + 5, B[i].y, Math.min(1, 0.35 + 0.65 * B[i].w), i));
+    return tkKeep(out);
+  }
+  function tkScan() {
+    if (!P.scan.enabled) return [];
+    const Ls = U.uScanL.value, n = Math.round(U.uScanCount.value), ax = P.scan.axis, out = [], cx = camera.position.x;
+    const O = U.uScanO.value, F = U.uGridF.value, cz = camera.position.z;
+    for (let i = 0; i < n; i++) {
+      const c = Ls[i].x, w = Ls[i].y; if (w < 0.03) continue;
+      for (let j = 0; j < 10; j++) {
+        let x, z;
+        if (ax === 'x') { x = c; z = ORB.on ? ORB.cz + (j - 4.5) * ORB.R * 0.28 : cz - 40 - j * 42; }
+        else if (ax === 'z') { x = ORB.on ? ORB.cx + (j - 4.5) * ORB.R * 0.28 : cx + (j - 4.5) * 34; z = c; }
+        else if (ax === 'r') { const a = j / 10 * 2 * Math.PI + i; x = O.x + Math.cos(a) * c; z = O.y + Math.sin(a) * c; }
+        else continue;
+        const y = landAt(x, z); if (y < -1e8) continue;
+        out.push(tkSpot(x, y + 1, z, Math.min(1, 0.35 + 0.65 * w), i * 10 + j, true));
+      }
+    }
+    return tkKeep(out);
+  }
+  // Peaks: the highest point of each stretch of land that stands above its neighbours (found again when the land changes)
+  let tkPk = [], tkPkVer = -1, tkPkAt = 0;
+  function findPeaks() {
+    const CELL = 34, nx = Math.ceil(T.w / CELL), nz = Math.ceil(T.d / CELL), top = new Float32Array(nx * nz).fill(-1e9), at = new Array(nx * nz);
+    const dz = T.d / T.segZ;
+    for (let v = 0; v < hd; v += 3) {
+      const r = TRV.on ? TRV.row + v : v, row = (TRV.on ? pmod(r, hd) : v) * hw, zc = Math.min(nz - 1, Math.floor(v * dz / CELL));
+      for (let u = 0; u < hw; u += 3) {
+        const y = hData[row + u], c = zc * nx + Math.min(nx - 1, Math.floor(u / T.segX * T.w / CELL));
+        if (y > top[c]) { top[c] = y; at[c] = [T.x0 + u / T.segX * T.w, y, T.z0 + r * dz]; }
+      }
+    }
+    const lo = hRange.x, span = Math.max(hRange.y - hRange.x, 1), out = [];
+    for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const c = j * nx + i, y = top[c]; if (!at[c]) continue;
+      if (y >= top[c - 1] && y >= top[c + 1] && y >= top[c - nx] && y >= top[c + nx])
+        out.push({ p: at[c], w: Math.min(1, Math.max(0, (y - lo) / span)), id: Math.round(at[c][0] * 7 + at[c][2] * 13) });
+    }
+    tkPk = out.sort((a, b) => b.w - a.w).slice(0, 160);
+  }
+  function tkPeaks() {
+    const now = performance.now();
+    if (tkPkVer !== terrainVer && (tkPkVer < 0 || now - tkPkAt > 400 || !TRV.on)) { findPeaks(); tkPkVer = terrainVer; tkPkAt = now; }
+    const lift = 2 + 0.4 * P.surface.detail;
+    return tkKeep(tkPk.map(q => tkSpot(q.p[0], q.p[1] + lift, q.p[2] + (TRV.on ? TRV.dist : 0), 0.3 + 0.7 * q.w, q.id, true)));
+  }
   return {
+    track: [
+      { id: 'lights', name: 'Lights', tip: 'the light and every portal or copy of it.', points: tkLights },
+      { id: 'lasers', name: 'Lasers', tip: 'each laser beam or flash, where it stands.', points: tkLasers },
+      { id: 'scan', name: 'Scan', tip: 'spots along each scan line as it crosses the land.', points: tkScan },
+      { id: 'peaks', name: 'Peaks', tip: 'the mountain tops in view.', points: tkPeaks },
+    ],
     tabs: SPEC.tabs, presets: SPEC.presets, keep: SPEC.keep,
     actions: SPEC.reactions,
     render: frame,

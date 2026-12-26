@@ -285,6 +285,13 @@ export function createEngine(gl, hooks = {}) {
     for (const rec of E.inst.values()) { rec.rt.resize(W, H); if (rec.inst && rec.inst.resize) rec.inst.resize(W, H); }
   };
 
+  /* what a layer says can be followed in its picture (inst.track: [{ id, name, tip, points() }], points in shares of its picture), for the Tracker:
+     f.things(id) = [{ x, y (px of the picture the effect works on), w, id }], or null when no layer there has it */
+  function thingsOf(rec, id, W, H, xf) {
+    const t = rec && rec.inst && rec.inst.track && rec.inst.track.find((x) => x.id === id); if (!t) return null;
+    let c = 1, s = 0, k = 1; if (xf) { const r = xf.r * Math.PI / 180; c = Math.cos(r); s = Math.sin(r); k = xf.s; }
+    return t.points().map((q) => { const x = q.x * W, y = q.y * H, a = (x - W / 2) * k, b = (y - H / 2) * k; return { x: xf ? xf.px + c * a - s * b : x, y: xf ? xf.py + s * a + c * b : y, w: q.w, id: q.id }; });
+  }
   function runFx(list, src, f) {
     for (const fx of list) {
       const lv = E.live.get(fx.id);
@@ -323,6 +330,11 @@ export function createEngine(gl, hooks = {}) {
     const t0 = performance.now(), W = E.W, H = E.H; E.n++;
     const base = { t: clock.t, dt: clock.dt, beats: clock.beats, tempo: clock.tempo, frame: clock.frame, playing: clock.playing, rendering: !!clock.rendering, jumped: !!clock.jumped, W, H, unit: E.unit, ref: E.ref };
     let a = E.acc[0], b = E.acc[1], spare = E.acc3;
+    base.things = (id) => {                                 // for the whole picture and effects layers: every layer drawn so far
+      let all = null;
+      for (const layer of comp.layers) { const r = E.inst.get(layer.id); if (!r || r.drawn !== E.n || r.kind.ownsTransform) continue; const v = E.live.get(layer.id) || layer.values, q = thingsOf(r, id, W, H, { px: v._x / 100 * W, py: v._y / 100 * H, s: v._scale, r: v._rot }); if (q) all = (all || []).concat(q.map((p) => Object.assign(p, { id: layer.id + p.id }))); }
+      return all;
+    };
     const bg = hexRGB(comp.bg);
     draw(gl, P.fill, a, { uC: [bg[0], bg[1], bg[2], 1] });
     for (const layer of comp.layers) {
@@ -372,6 +384,7 @@ export function createEngine(gl, hooks = {}) {
       rec.cinv = own ? null : inverse(xf, xf.s, W / 2, H / 2);   // and for the outline
       bindTarget(gl, rec.rt, true);
       try { rec.inst.render(rec.rt, f); } catch (e) { console.error(e); rec.inst = null; rec.error = e.message; if (hooks.error) hooks.error(layer, rec.error); return false; }
+      rec.drawn = E.n; f.things = (id) => thingsOf(rec, id, rec.rt.w, rec.rt.h);
       const src = runFx(layer.fx, rec.rt, f);
       if (E.wantBounds === layer.id) { E.wantBounds = null; rec.bnd = measure(rec, src); }
       draw(gl, P.comp, to, {

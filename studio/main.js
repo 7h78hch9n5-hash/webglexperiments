@@ -417,12 +417,19 @@ const fxName = (owner, fx) => {
   const same = owner.fx.filter((f) => f.kind === fx.kind), n = same.indexOf(fx);
   return EFFECTS[fx.kind] ? EFFECTS[fx.kind].name + (same.length > 1 ? ' ' + (n + 1) : '') : fx.kind;
 };
+/* what the layers under an effect offer the Tracker to follow: its own layer's, or for an Effects layer and the whole picture, everyone's */
+function thingsIn(owner) {
+  const own = comp.layers.includes(owner) && !(LAYERS[owner.kind] || {}).adjust, seen = new Map();
+  (own ? [owner] : comp.layers).forEach((L) => { const i = engine.layerInst(L.id); ((i && i.track) || []).forEach((t) => { if (!seen.has(t.id)) seen.set(t.id, t); }); });
+  return [...seen.values()];
+}
 /* an effect's rows, its keys made its own (f3.amt), its `when` reading its own values */
 function fxTab(owner, fx) {
   const kind = EFFECTS[fx.kind]; if (!kind) return null;
   const rows = kind.rows.map((r) => {
     const o = Object.assign({}, r);
     if (r.k) o.k = fx.id + '.' + r.k;
+    if (r.things) { const t = thingsIn(owner); o.options = t.map((x) => [x.id, x.name]).concat(r.options); o.tip = t.map((x) => x.name + ': ' + x.tip).concat(r.tip || []).join(' '); }
     if (r.colors) o.colors = r.colors.map((c) => Object.assign({}, c, { k: fx.id + '.' + c.k }));
     if (r.when) o.when = () => r.when(Object.assign({ }, fxNow(owner, fx).values, { __play: playOf(fx).m }));
     return o;
