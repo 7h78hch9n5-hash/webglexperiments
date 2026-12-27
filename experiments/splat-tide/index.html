@@ -54,7 +54,7 @@ const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
 /* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more. soft: light enough to open as Splats on a phone too */
 const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true}};
 // more ways to ask for one of them in a link: the scene, and the look it opens with
-const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only']};
+const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points']};
 let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
 const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
@@ -86,15 +86,25 @@ const TABS = SplatTide.tabs({lamps: () => !!scene && !!scene.store.who, xray: ()
 const HIGHWAY = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HW_KEYS = Object.values(HIGHWAY);
 const highwayHow = () => Object.fromEntries(Object.entries(HIGHWAY).map(([k, v]) => [k, V[v]]));
 { const when = () => V.source === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HIGHWAY[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HIGHWAY[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
-  const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && V.bare === 'line';
+  const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && (V.bare === 'line' || V.bare === 'dots'), drawn = () => when() && V.bare === 'line', dotted = () => when() && V.bare === 'dots', metres = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : Math.round(v)) + ' m';
   TABS[0].groups.splice(1, 0, {name: 'Buildings and signs', open: true, rows: [      // (these change what is drawn, nothing is built again)
-    {k: 'bare', type: 'chips', seg: true, label: 'Buildings', options: [['full', 'Full'], ['line', 'Outlines'], ['none', 'None']], value: 'full', tip: 'Outlines: only the edges of the towers, as thin lines. None: the towers are gone and their signs hang in the air.', when},
+    {k: 'bare', type: 'chips', seg: true, label: 'Buildings', options: [['full', 'Full'], ['line', 'Lines'], ['dots', 'Points'], ['none', 'None']], value: 'full', tip: 'Lines: only the edges of the towers, as lines of light. Points: the same edges made of points, which everything in Motion, Light and Camera works on as on all other points. None: the towers are gone and their signs hang in the air.', when},
     {type: 'color', when: () => lined() && V.linecol !== 'many', colors: [{k: 'c_line', label: 'Line colour', value: '#7fd4ff'}]},
     {k: 'linecol', type: 'chips', seg: true, label: 'Colours', options: [['one', 'One'], ['many', 'Neon']], value: 'one', tip: 'Neon: every tower has a colour of its own.', when: lined},
     live('linelit', 'Brightness', 0, 2, .05, .6, pct, '', lined),
-    live('linew', 'Line width', .5, 5, .1, 1.2, v => v.toFixed(1) + ' px', '', lined),
+    live('linew', 'Thickness', .5, 30, .1, 1.2, v => v.toFixed(1) + ' px', '', drawn),
+    live('linesoft', 'Glow', 0, 1, .01, 0, v => v ? pct(v) : 'off', 'Light round each line. The thicker the line, the wider.', drawn),
+    live('dotwide', 'Thickness', 0, 5, .01, .12, metres, 'How far the points stray from the edge they belong to. 0: a string of points. Large: a loose cloud along each edge.', dotted),
+    live('dots', 'Density', .1, 8, .1, 2, v => v.toFixed(1) + '×', 'How many points there are along the edges.', dotted),
+    live('dotpx', 'Point size', .5, 10, .1, 1.8, v => v.toFixed(1) + ' px', 'Of these points alone. Point size for all of them works on it too.', dotted),
+    live('linenear', 'Larger near by', 0, 4, .05, .6, v => v ? pct(v) : 'off', 'How much thicker lines get, and how much larger points, where a tower is close to you.', lined),
     live('linefloor', 'Floor lines', 0, 1, .01, .12, v => v ? pct(v) : 'none', 'Lines round the towers at some of their floors, besides their edges.', lined),
     {k: 'linethru', type: 'chips', seg: true, label: 'See through', options: ONOFF, value: 'off', tip: 'On: the towers hide nothing, so you see all the lines behind them too.', when: lined},
+    {type: 'sub', text: 'Outlines with distance', when: lined},
+    live('linefar', 'Fades', 0, 1, .01, 0, v => v ? pct(v) : 'off', 'How much of the outlines is gone far away. 100%: nothing is left beyond the distances below.', lined),
+    live('linefrom', 'Begins at', 0, 400, 5, 40, metres, 'Up to here the outlines are whole.', () => lined() && V.linefar > 0),
+    live('lineover', 'Over', 5, 800, 5, 260, metres, 'How long the way is on which they fade.', () => lined() && V.linefar > 0),
+    live('linehaze', 'Hidden by haze', 0, 1, .01, 1, v => v ? pct(v) : 'off', '100%: the air covers them as it covers everything. 0: they shine through it as if it were not there.', lined),
     {type: 'sub', text: 'Signs', when},
     {k: 'boards', type: 'chips', seg: true, label: 'Boards', options: ONOFF, value: 'on', tip: 'Off: of the signs on the towers only the glowing letters are left, without the panel behind them. Video walls go too.', when},
     live('floaty', 'Floating signs', 0, 1, .01, 0, v => v ? String(Math.round(v * 420)) : 'none', 'Neon signs that hang in the air on both sides of the road and over it.'),
