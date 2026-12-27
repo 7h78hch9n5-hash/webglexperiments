@@ -1686,6 +1686,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   In a scene that bends: axesOf(c) gives right and up with the lean in it; scanWay unbends the place itself, so scanAt / wakeAt / duskAt take it as it is seen; the wake lifts away from the floor of the street a thing stands in (turned());
   store.air.out = the colour of the air outside the streets (store.air.open is the dunes' open sky).
   Dark (`scandark` always / near, `scanahead`, `scanafter` in seconds): duskAt() in SH_WAVE, from the place alone like wakeAt, so a moment repeats. Preset Scan: dusk. Stills only.
+  2026-12-27 (the owner: not as dark as Always): it is wholly as dark as Always from 40% of Darkens before until 30% of Recovers after (before, only right under the scan, where the line itself shines), also at the start and end of its way; in between by equal steps for the eye (pow).
 - Skyline in code (2026-12-26, branch `claude/project-thread-m95kag`, = q6jtl1 + l0gc5f merged; src/skyline.js; after a picture the owner sent): Scene › Skyline, or the link `?scene=skyline` (preset Skyline, Splats; also on a phone:
   `soft: true` in MADE). skylineWorker() as the alley's, about 1 s to build. 1 unit = 10 m; 100 units that repeat; the street grid is turned 3:4 so it repeats exactly. The towers in view at the start are placed by hand (`first`), the rest
   thrown; heat() = where the streets glow. store.fly: holding flies level while you look the way it opens, down or up when you look farther down or up. The preset has Push off (ptr 0): it bites holes in towers.

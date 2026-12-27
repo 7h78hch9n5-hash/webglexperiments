@@ -112,19 +112,20 @@ float wakeAt(vec3 p, float late){
   float t = b * uWakeW.w / uWakeT.x - 0.16 * late;
   return on * smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.22, 0.84, t));
 }
-// how dark it is at p for the scan's sake: it grows dark while the scan is on its way there, darkest as it passes, and light again behind it
+// how dark it is at p for the scan's sake (1: as dark as when all is dark always): it grows dark while the scan is on its way there, is wholly dark well before it comes
+// and for a while after, and then grows light again
 float duskAt(vec3 p){
   if (uScanD.x + uScanD.y <= 0.0) return 1.0;
   vec3 to; float x = scanWay(p, to), u = (uScanPos - uWakeW.x) * uScanK.y / uWakeW.y, s = (x - uWakeW.x) * uScanK.y / uWakeW.y, on = 1.0, next, last;
   if (uWakeW.z > 1.5) { next = fract(s - u); last = fract(u - s); }
   else {
-    on = smoothstep(0.0, max(uWakeT.z, 0.12), 1.0 - s) * smoothstep(-0.04, max(uWakeT.w, 0.02), s);      // (it is as light as ever where the scan never comes)
+    on = smoothstep(-0.06, 0.02, 1.0 - s) * smoothstep(-0.06, 0.0, s);      // (it is as light as ever where the scan never comes)
     next = s - u; last = u - s; bool back = uWakeW.z > 0.5;
     if (next < 0.0) next = back ? 2.0 - u - s : next + 1.0;
     if (last < 0.0) last = back ? u + s : last + 1.0;
     if (u < s && uWakeT.y < 0.5) last = 1e4;
   }
-  return on * max(1.0 - smoothstep(0.0, uScanD.x, next * uWakeW.w), 1.0 - smoothstep(0.0, uScanD.y, last * uWakeW.w));
+  return on * max(1.0 - smoothstep(0.4, 1.0, next * uWakeW.w / uScanD.x), 1.0 - smoothstep(0.3, 1.0, last * uWakeW.w / uScanD.y));
 }
 // where the wake takes a point or splat (h: its own numbers), how much larger it is there (x) and how much of it is left (y)
 vec2 wakeMove(vec3 at, vec3 h, inout vec3 p){
@@ -204,7 +205,8 @@ vec3 wave(vec3 p, vec3 nat, float dist){
   if (uScan > 0.0) {
     float sc = scanAt(p);
     // the rest of the scene can be darkened so mostly the scanned slice shows, like a lidar pass
-    o = o * mix(1.0, 0.12 + sc, uScanDim * duskAt(p)) + uScanC * sc * uScan * (0.25 + lum) + uWakeC * wk * uWakeA.w * (0.12 + 1.1 * lum);
+    float dim = mix(1.0, 0.12 + sc, uScanDim), dusk = duskAt(p);      // (in between by equal steps for the eye, not by equal amounts of light)
+    o = o * (dusk < 1.0 ? pow(dim, dusk) : dim) + uScanC * sc * uScan * (0.25 + lum) + uWakeC * wk * uWakeA.w * (0.12 + 1.1 * lum);
   }
   if (uRingF > 0.0) for (int i = 0; i < 4; i++) o += (tint * 0.8 + 0.2) * ringAt(p, uRing[i]) * min(uRingF, 2.0) * (0.15 + lum);
   return mix(o, uBg, 1.0 - exp(-dist * uFog));
