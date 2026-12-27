@@ -1119,7 +1119,7 @@ void main(){
       const few = scatter(weigh(scene, 400000), 0x9e3779b9);
       scene.pts = {n: few.n, pos: few.pos}; scene.follow = followPoints(gl, scene, budget);
       scene.need = () => null; scene.shown = d => budget * d;
-      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.whoTex) gl.deleteTexture(scene.whoTex); if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.skyParts) { gl.deleteTexture(scene.skyParts.tex); gl.deleteFramebuffer(scene.skyParts.fbo); } for (const p of [scene.floorPic, ...(scene.floorPics || [])]) if (p) { gl.deleteTexture(p.tex); gl.deleteTexture(p.who); } if (scene.bed) scene.bed.dispose(); scene.follow.dispose(); };
+      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.roadTex) gl.deleteTexture(scene.roadTex); if (scene.waysTex) gl.deleteTexture(scene.waysTex); if (scene.whoTex) gl.deleteTexture(scene.whoTex); if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.skyParts) { gl.deleteTexture(scene.skyParts.tex); gl.deleteFramebuffer(scene.skyParts.fbo); } for (const p of [scene.floorPic, ...(scene.floorPics || [])]) if (p) { gl.deleteTexture(p.tex); gl.deleteTexture(p.who); } if (scene.bed) scene.bed.dispose(); scene.follow.dispose(); };
       return scene;
     }
     const first = scatter(weigh(scene, budget), 0x9e3779b9);
@@ -2104,7 +2104,60 @@ void main(){
       vec3 base = was.rgb * chips * mix(1.0, mix(1.0, mix(0.62, 0.3, pool), uWetB.z), uWetA.x * edge); base += textureLod(uHot, vUv, 6.0).rgb * splash * 0.35 * uWetA.x;
       float m = max(sum.r, max(sum.g, sum.b)); sum = mix(sum, vec3(m), 0.3 * smoothstep(0.8, 4.0, m)); o = vec4(base + (1.0 - min(base, 1.0)) * (1.0 - exp(-sum)), was.a);
     }`, ['uTex', 'uHot', 'uDepth', 'uRoad', 'uView', 'uProj', 'uEye', 'uF', 'uR', 'uU', 'uNF', 'uWetA', 'uWetB', 'uSize', 'uTime']);
-  return {glowProg, glowOut, hotProg, roadProg};
+  /* traffic (store.traffic): each car a glowing bar. uPass 0: the bar itself, 1: the light round it, 2: the light it throws on the road. aA, aB: its two ends (w: how much of it there
+     is), aT: the way it drives, aN: up from the road */
+  const SH_AIR = `uniform highp sampler3D uVeil; uniform vec3 uVeilK; uniform vec3 uAway;      // uVeilK: in use, how far it reaches, how brightly all of it burns; uAway: the distance haze, how much, from where, how long
+    float through(vec3 p, vec4 clip, out vec3 fog){ float d = length(p - uEye), k = 1.0 - uAway.x * 0.8 * smoothstep(uAway.y, uAway.y + uAway.z, d); fog = vec3(0.0); if (uVeilK.x < 0.5) return k;
+      vec4 v = textureLod(uVeil, vec3(clip.xy / clip.w * 0.5 + 0.5, sqrt(min(d / uVeilK.y, 1.0))), 0.0); fog = v.rgb; return k * pow(v.a, 0.36) * (1.0 - 0.35 * max(v.r, max(v.g, v.b))); }`;
+  const carProg = link(gl, `#version 300 es
+precision highp float; precision highp sampler3D;
+layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec4 aT; layout(location=3) in vec4 aN;
+uniform mat4 uView, uProj; uniform vec3 uEye; uniform float uPass;
+${SH_AIR}
+out vec3 vP; flat out vec3 vA, vB, vFog; flat out vec2 vK; out vec2 vQ;
+void main(){
+  vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0; vec3 c = 0.5 * (aA.xyz + aB.xyz), w = c - uEye; float d = length(w); vA = aA.xyz; vB = aB.xyz; vQ = q; vK = vec2(0.0, aA.w);
+  if (uPass > 1.5) { vec3 S = normalize(aB.xyz - aA.xyz); vQ = vec2(q.x * 5.0, q.y * 7.0 - 3.0); vP = c - aN.xyz * 0.78 + S * vQ.x + aT.xyz * vQ.y; vP = mix(vP, uEye, 0.012); }
+  else { vec3 f = w / d, r = normalize(cross(f, abs(f.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), u = cross(r, f); float R = uPass > 0.5 ? 3.6 : 0.95; vP = c + (r * q.x + u * q.y) * R - f * (uPass > 0.5 ? min(1.5, d * 0.4) : 0.0); }
+  vec4 mid = uProj * (uView * vec4(c, 1.0)); vK.x = mid.w > 0.1 ? through(c, mid, vFog) : 0.0; gl_Position = uProj * (uView * vec4(vP, 1.0));
+}`, `#version 300 es
+precision highp float; precision highp sampler3D;
+uniform vec3 uEye, uCol; uniform float uPass, uGlow, uPx; in vec3 vP; in vec2 vQ; flat in vec3 vA, vB, vFog; flat in vec2 vK; out vec4 o;
+void main(){
+  float on = vK.x * vK.y; if (uPass > 1.5) { float x = max(abs(vQ.x) - 0.8, 0.0), y = vQ.y + 0.4; y *= y > 0.0 ? 1.8 : 0.75; float h = 0.55 / (0.55 + x * x + y * y), win = max(0.0, 1.0 - abs(vQ.x) / 5.0) * max(0.0, 1.0 - pow((vQ.y + 3.0) / 7.0, 2.0)); o = vec4(uCol * 0.42 * uGlow * h * h * win * on, 0.0); return; }
+  // how near this line of sight comes to the bar
+  vec3 d = normalize(vP - uEye), a = vA - uEye, e = vB - vA; float l2 = dot(e, e), ed = dot(e, d), s = clamp((dot(a, d) * ed - dot(a, e)) / max(l2 - ed * ed, 1e-4), 0.0, 1.0); vec3 n = a + e * s; float t = max(dot(n, d), 0.01), D = length(n - d * t), px = uPx * t;
+  vec3 pale = mix(uCol, vec3(1.0), 0.4);
+  if (uPass < 0.5) { float r = max(0.05, px * 0.75), k = smoothstep(r + px * 0.5, r - px * 0.5, D); if (k * vK.y < 0.5) discard; o = vec4(mix(uCol * 0.86, pale * 0.95, smoothstep(r * 0.8, 0.0, D) * 0.55) * vK.x * min(1.0, 0.45 + 0.55 * uGlow) + vFog * 0.35, 1.0); return; }
+  float win = max(0.0, 1.0 - D * D / 11.5), R = max(0.05, px * 0.6), h = R / (R + D * 0.9); o = vec4((uCol * (0.75 * h + 0.16 * exp(-D * 1.5)) + uCol * 0.3 * exp(-D * D / (R * R * 5.0))) * win * win * on * uGlow, 0.0);
+}`, ['uView', 'uProj', 'uEye', 'uPass', 'uVeil', 'uVeilK', 'uAway', 'uCol', 'uGlow', 'uPx']);
+  /* the points a car leaves behind. Each lies where the car passed it and belongs to that spot of the road (its number goes by the distance driven), so it stays behind as the car drives on:
+     whirled up in two rolls behind the car's ends, blown about, rising a little, fading. aI: road, how far along the car is, how far aside, its number; aJ: which repeat, how much of it
+     there is, the number of the newest point, how far the car is past it; aL: how long the road is, how long one repeat of the scene (0: it doesn't go round) */
+  const dustProg = link(gl, `#version 300 es
+precision highp float; precision highp sampler3D;
+layout(location=1) in vec4 aB; layout(location=4) in vec4 aI; layout(location=5) in vec4 aJ; layout(location=6) in vec4 aL;
+uniform mat4 uView, uProj; uniform vec3 uEye, uCol; uniform highp sampler2D uWays; uniform vec4 uTrail, uDot; uniform int uEvery;      // uEvery: of a car far off only one point in so many; uTrail: metres between two points, how long the trail is, swirl, clock; uDot: size, how brightly, pixels for a metre at 1 m, smallest dot
+${SH_AIR}
+out vec3 vCol; flat out float vSoft;
+uvec3 pcg(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
+vec3 way(float s, float k){ int y = int(aI.x) * 3 + int(k), i = int(s); return mix(texelFetch(uWays, ivec2(i, y), 0).xyz, texelFetch(uWays, ivec2(i + 1, y), 0).xyz, fract(s)); }
+void main(){
+  int nth = uEvery < 2 ? gl_VertexID : gl_VertexID * uEvery + int(aJ.z) % uEvery; uint id = uint(int(aJ.z) - nth + 1048576), num = uint(aI.w * 65535.0); vec3 h = vec3(pcg(uvec3(id, num, 3u)) >> 8u) / 16777216.0, g = vec3(pcg(uvec3(id, num, 11u)) >> 8u) / 16777216.0;
+  float m = (float(nth) + aJ.w + h.z - 0.5) * uTrail.x, q = m / uTrail.y, s = aI.y - m, z = aJ.x; vCol = vec3(0.0); vSoft = 0.0; gl_PointSize = 1.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (q >= 1.0 || m < 0.05) return; if (aL.y > 0.0) { float r = floor(s / aL.x); s -= r * aL.x; z -= r * aL.y; } else if (s < 0.0) return;
+  float e = h.x * 2.0 - 1.0, sd = sign(e), sw = uTrail.z, far = 1.0 - exp(-m / 9.0), a = (h.y * 6.2832) + sd * m * (0.16 + 0.2 * g.x), r = (0.1 + 0.85 * sqrt(g.y)) * far * sw * (0.6 + 0.5 * q);
+  // from the bar into the roll behind its end
+  float u = mix(e * 0.82, sd * (0.62 + 0.5 * q), far * min(sw, 1.0)) + cos(a) * r, v = 0.82 + (g.z - 0.5) * 0.09 - 0.28 * far * min(sw, 1.0) * (1.0 - q) + sin(a) * r * 0.75 + q * q * 0.9 * sw;
+  float x = s * 0.21 + aI.w * 6.5, c = uTrail.w; u += sw * far * q * 0.9 * (sin(x + c * 0.7 + h.y * 1.5) + 0.6 * sin(x * 2.7 - c * 1.1 + g.x * 2.0)); v += sw * far * q * 0.45 * (sin(x * 1.6 + c * 0.9 + h.z * 1.8) + 0.5 * sin(x * 3.9 - c * 1.3)); v = 0.04 + abs(v - 0.04);
+  vec3 p = way(s, 0.0) + normalize(way(s, 1.0)) * (aI.z + u) + normalize(way(s, 2.0)) * v; p.z += z; vec4 clip = uProj * (uView * vec4(p, 1.0)); if (clip.w < 0.4) return; vec3 fog; float on = through(p, clip, fog);
+  float spark = g.z > 0.93 ? 2.2 : 0.55 + 0.6 * g.x, size = 0.036 * uDot.x * (0.55 + 0.9 * h.z) * uDot.z / clip.w, least = uDot.w, lone = id % 4u == 0u ? 1.0 : 0.0, thin = uEvery > 1 ? 1.0 : smoothstep(70.0, 115.0, aB.w), fade = (1.0 + thin * (lone * 2.2 - 1.0)) * pow(1.0 - q, 1.6) * smoothstep(0.4, 2.0, clip.w) * smoothstep(0.0, 25.0, aL.y > 0.0 ? 25.0 : s);
+  gl_Position = clip; gl_PointSize = clamp(size, least, 26.0); vSoft = smoothstep(2.0, 5.0, size); float hot = exp(-m / 5.0);
+  vCol = mix(uCol * (g.z > 0.93 ? 1.0 : 0.9), vec3(1.0), (0.22 * hot + (g.z > 0.93 ? 0.25 : 0.0)) * min(1.0, size / least)) * spark * fade * on * aJ.y * uDot.y * min(1.0, pow(size / least, 1.45)) * (1.0 + 0.8 * hot);
+}`, `#version 300 es
+precision highp float; in vec3 vCol; flat in float vSoft; out vec4 o;
+void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; o = vec4(vCol * mix(1.0, (1.0 - r) * (0.45 + 1.2 * exp(-r * 5.0)), vSoft), 0.0); }`, ['uView', 'uProj', 'uEye', 'uCol', 'uWays', 'uTrail', 'uDot', 'uEvery', 'uVeil', 'uVeilK', 'uAway']);
+  return {glowProg, glowOut, hotProg, roadProg, carProg, dustProg};
   })();
   /* depth of field for a scene whose ground is one solid surface under its points (store.bed): each of its points can't be softened alone, the surface would stay sharp between
      them. So all of it is drawn sharp and softened as a picture: every pixel gathers from round it whatever is out of focus enough to reach it, but nothing that lies behind a sharp one */
@@ -2366,18 +2419,46 @@ void main(){
       pass(softProg, T.tmp.fbo, w, h, t.tx, t.rb); gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uDepth, 4); gl.uniform2f(U.uNF, 0.1 * un, 3000 * un); gl.uniform3f(U.uLens, P.aperture * un * h / (2 * Math.tan(fovy / 2)), P.focus * un, (S.ref || h) * 0.03); draw3(); bind(3, null); bind(4, null);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+    /* the traffic: where every car is now goes by the clock alone (S.carT), so a moment repeats. The bars burn, light the road under them and leave a trail of points behind; what they
+       shine into the haze is handed on to neonOver (traffic.glow), and as they are in the picture and its depths before the wet road is drawn, it mirrors them */
+    const traffic = {vao: null, buf: null, data: null, glow: null, m: 0};
+    function trafficOver(P, S, c, w, h, fovy) {
+      const A = scene.store.traffic; traffic.m = 0; if (!A || !A.cars.length) return; const F = 28, n = A.cars.length / 5, L = scene.store.road.n, col = P.carrgb, small = matchMedia('(pointer:coarse)').matches; if (!traffic.data || traffic.data.length < n * F * 2) { traffic.data = new Float32Array(n * F * 2); traffic.glow = new Float32Array(n * 32); }
+      const D = traffic.data, G = traffic.glow, gap = 0.01 / P.cardust * (small ? 3 : 1), many = P.cartrail > 0 ? 4 * Math.min(small ? 700 : 5000, Math.ceil(P.cartrail / gap / 4)) : 0, step = many ? P.cartrail / many : 1, W = A.ways, list = [];
+      const at = (road, s, k) => { const i = Math.floor(s), f = s - i, o = ((road * 3 + k) * A.wide + i) * 4; return [0, 1, 2].map(q => W[o + q] + (W[o + 4 + q] - W[o + q]) * f); }, unit = v => { const l = Math.hypot(...v) || 1; return v.map(q => q / l); };
+      for (let i = 0; i < n; i++) {
+        const [road, s0, u, v, num] = A.cars.subarray(i * 5, i * 5 + 5), {len, loop} = A.roads[road], gone = s0 + v * S.carT + 2 * Math.sin(S.carT * 0.5 + num * 40), s = gone - len * Math.floor(gone / len), ends = loop ? 1 : Math.min(1, s / 30, (len - s) / 30) * S.asm; if (ends * S.asm < 0.01) continue;
+        const p = at(road, s, 0), S_ = unit(at(road, s, 1)), N = unit(at(road, s, 2)), T_ = [S_[2] * N[1] - S_[1] * N[2], S_[0] * N[2] - S_[2] * N[0], S_[1] * N[0] - S_[0] * N[1]], J = Math.floor(gone / step);
+        const here = L * Math.round((c.z - p[2]) / L); for (const dz of [here, here + L * (c.z - p[2] < here ? -1 : 1)]) {
+          const mid = [0, 1, 2].map(q => p[q] + S_[q] * u + N[q] * 0.82 + (q === 2 ? dz : 0)), d = Math.hypot(mid[0] - c.x, mid[1] - c.y, mid[2] - c.z); if (d > 850) continue; list.push([d, mid, S_, N, T_, road, s, u, num, dz, ends * S.asm * Math.min(1, (850 - d) / 150), J, gone / step - J, len, loop]); }
+      }
+      if (!list.length) return; list.sort((a, b) => a[0] - b[0]); const near = list.filter(q => q[0] < 450 + P.cartrail * 0.5).length, full = list.filter(q => q[0] < 115).length, best = Math.max(...col, 0.01), I = 11 * P.carglow;
+      list.slice(0, n * 2).forEach(([d, m, S_, N, T_, road, s, u, num, dz, on, J, past, len, loop], i) => { const e = q => m.map((v, k) => v + S_[k] * q); D.set([...e(-0.82), on, ...e(0.82), d, ...T_, 0, ...N, 0, road, s, u, num, dz, on, J % 1048576, past, len, loop, 0, 0], i * F);
+        if (d < 400 && I > 0) G.set([...e(-0.82), 0.14, ...e(0.82), 13, ...col.map(v => v / best * I * on), 1, -T_[0], -T_[1], -T_[2], 0], traffic.m++ * 16); });
+      const {carProg, dustProg} = neonProgs(), t = T.scene, k = Math.min(list.length, n * 2), un = scene.unit;
+      if (!scene.waysTex) { scene.waysTex = gl.createTexture(); bind(3, scene.waysTex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, A.wide, A.roads.length * 3, 0, gl.RGBA, gl.FLOAT, W); for (const q of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, q, gl.NEAREST); for (const q of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, q, gl.CLAMP_TO_EDGE); }
+      if (!traffic.vao || traffic.size !== D.byteLength) { if (!traffic.vao) { traffic.vao = gl.createVertexArray(); traffic.buf = gl.createBuffer(); } traffic.size = D.byteLength; gl.bindVertexArray(traffic.vao); gl.bindBuffer(gl.ARRAY_BUFFER, traffic.buf); gl.bufferData(gl.ARRAY_BUFFER, D.byteLength, gl.DYNAMIC_DRAW); for (let q = 0; q < 7; q++) { gl.enableVertexAttribArray(q); gl.vertexAttribPointer(q, 4, gl.FLOAT, false, F * 4, q * 16); gl.vertexAttribDivisor(q, 1); } }
+      gl.bindVertexArray(traffic.vao); gl.bindBuffer(gl.ARRAY_BUFFER, traffic.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, k * F); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, w, h); bind(3, null); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindTexture(gl.TEXTURE_3D, veil.on ? veil.tx[1] : null);
+      const px = 2 * Math.tan(fovy / 2) / h, air = U => { eyeTo(U, c, fovy, w / h); gl.uniform1i(U.uVeil, 4); gl.uniform3f(U.uVeilK, veil.on ? 1 : 0, veil.on ? scene.store.air.reach : 1, 1); gl.uniform3f(U.uAway, P.away > 0 && !P.clear ? P.away : 0, P.awayfrom, Math.max(P.awaylen, 0.01)); gl.uniform3fv(U.uCol, col); };
+      gl.useProgram(carProg.prog); air(carProg.U); gl.uniform1f(carProg.U.uGlow, P.carglow); gl.uniform1f(carProg.U.uPx, px); gl.disable(gl.BLEND); gl.depthMask(true); gl.uniform1f(carProg.U.uPass, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k);
+      gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ZERO, gl.ONE); if (P.carglow > 0) for (const q of [2, 1]) { gl.uniform1f(carProg.U.uPass, q); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k); }
+      if (many && near) { const U = dustProg.U; gl.useProgram(dustProg.prog); air(U); bind(6, scene.waysTex); gl.uniform1i(U.uWays, 6); gl.uniform4f(U.uTrail, step, P.cartrail, P.carwind, S.clock); gl.uniform4f(U.uDot, P.carsize, 0.55 + 0.45 * P.carglow, 1 / px, Math.max(1.4, h / 900)); gl.uniform1i(U.uEvery, 1); if (full) gl.drawArraysInstanced(gl.POINTS, 0, many, full);
+        const from = f => { gl.bindBuffer(gl.ARRAY_BUFFER, traffic.buf); for (let q = 0; q < 7; q++) gl.vertexAttribPointer(q, 4, gl.FLOAT, false, F * 4, f * F * 4 + q * 16); gl.bindBuffer(gl.ARRAY_BUFFER, null); }; if (near > full) { from(full); gl.uniform1i(U.uEvery, 4); gl.drawArraysInstanced(gl.POINTS, 0, many / 4, near - full); from(0); } bind(6, null); }
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, null); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(postVao);
+    }
     /* what shines, shining into the haze: of all the scene's lights the ones that matter most from here, those that flicker as they burn now. Worked out a quarter as large as the picture */
     const neon = {vao: null, buf: null, data: null, n: 0};
     function neonOver(P, S, c, w, h, fovy) {
       const G = scene.store.glows; if (!G || !(P.airneon > 0.001) || !veil.on || !floats || P.clear) return;
       const MAX = matchMedia('(pointer:coarse)').matches ? 60 : 130, L = scene.store.air.along[2], far = 400, wide = P.airglow == null ? 1 : P.airglow, list = [], f = c.look, th = Math.tan(fovy / 2), as = w / h, {r, u} = axesOf(c), side = Math.hypot(th, th * as), cone = 1 / Math.sqrt(1 + side * side), sine = side * cone;
-      for (let i = 0; i < G.length; i += 16) {
+      for (const [G, end] of [[scene.store.glows, scene.store.glows.length], [traffic.glow, traffic.m * 16]]) for (let i = 0; i < end; i += 16) {
         const mz = (G[i + 2] + G[i + 6]) / 2, dz = L * Math.round((c.z - mz) / L), x = (G[i] + G[i + 4]) / 2 - c.x, y = (G[i + 1] + G[i + 5]) / 2 - c.y, z = mz + dz - c.z, d = Math.hypot(x, y, z), R = G[i + 7] * wide + 0.5 * Math.hypot(G[i + 4] - G[i], G[i + 5] - G[i + 1], G[i + 6] - G[i + 2]); if (d > far) continue;
         const on = x * f[0] + y * f[1] + z * f[2], out = Math.sqrt(Math.max(0, d * d - on * on)); if (d > R && (on < -R || out * cone - on * sine > R)) continue;      // (outside the picture)
-        const burn = lamps.levels[G[i + 15]] / 255, power = Math.max(G[i + 8], G[i + 9], G[i + 10]) * burn; if (power < 1e-4) continue; list.push([power / Math.max(d - 0.5 * R, 4), i, dz, burn * Math.min(1, (far - d) / 120), R]);
+        const burn = lamps.levels[G[i + 15]] / 255, power = Math.max(G[i + 8], G[i + 9], G[i + 10]) * burn; if (power < 1e-4) continue; list.push([power / Math.max(d - 0.5 * R, 4), i, dz, burn * Math.min(1, (far - d) / 120), R, G]);
       }
       list.sort((a, b) => b[0] - a[0]); const least = list.length > MAX ? list[MAX][0] : 0, n = Math.min(MAX, list.length); if (!n) return; if (!neon.data) neon.data = new Float32Array(MAX * 16); const D = neon.data;
-      for (let k = 0; k < n; k++) { const [e, i, dz, burn, R] = list[k], o = k * 16, g = burn * (least ? Math.min(1, (e / least - 1) * 2) : 1); D.set(G.subarray(i, i + 16), o); D[o + 2] += dz; D[o + 6] += dz; D[o + 7] = R; for (let q = 8; q < 11; q++) D[o + q] *= g; D[o + 15] = G[i + 11]; [D[o + 3], D[o + 11]] = [G[i + 3], 0]; }      // (the last ones on the list fade, so that none pops in)
+      for (let k = 0; k < n; k++) { const [e, i, dz, burn, R, G] = list[k], o = k * 16, g = burn * (least ? Math.min(1, (e / least - 1) * 2) : 1); D.set(G.subarray(i, i + 16), o); D[o + 2] += dz; D[o + 6] += dz; D[o + 7] = R; for (let q = 8; q < 11; q++) D[o + q] *= g; D[o + 15] = G[i + 11]; [D[o + 3], D[o + 11]] = [G[i + 3], 0]; }      // (the last ones on the list fade, so that none pops in)
       if (!neon.vao) { neon.vao = gl.createVertexArray(); neon.buf = gl.createBuffer(); gl.bindVertexArray(neon.vao); gl.bindBuffer(gl.ARRAY_BUFFER, neon.buf); gl.bufferData(gl.ARRAY_BUFFER, D.byteLength, gl.DYNAMIC_DRAW); for (let k = 0; k < 4; k++) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, 64, k * 16); gl.vertexAttribDivisor(k, 1); } }
       const {glowProg, glowOut} = neonProgs(), U = glowProg.U, X = glowOut.U, t = T.scene, un = scene.unit; if (!T.neon) T.neon = hotTarget(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 4)), false);
       gl.bindVertexArray(neon.vao); gl.bindBuffer(gl.ARRAY_BUFFER, neon.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 16); gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -3098,7 +3179,7 @@ void main(){
         }
         const own = misty(P); if (own) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
         drawScene(P, S, w, h, c, fovy, copies, {wet, second, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); if (softLand(P)) softOver(P, w, h, S, fovy); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
-        if (softOf(P) !== 3) { neonOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy); }
+        if (softOf(P) !== 3) { trafficOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy); }
         if (parts) {
           start(T.cut.fbo, w, h, 1); drawScene(rays, S, w, h, c, fovy, copies, {wet: null, to: T.cut});
           gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); const p = programs(gl).cutProg; pass(p, T.scene.fbo, w, h, T.cut.tx); gl.uniform1i(p.U.uTex, 3); gl.uniform4f(p.U.uCut, cut.seed, P.xpart, aspect, 0); draw3(); gl.depthMask(true); bind(3, null);

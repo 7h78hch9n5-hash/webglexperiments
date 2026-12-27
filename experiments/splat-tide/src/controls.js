@@ -19,7 +19,7 @@
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
   function tabs(o) {
-    const c = o.coarse, LAMPS = () => !!o.lamps && o.lamps();
+    const c = o.coarse, LAMPS = () => !!o.lamps && o.lamps(), CARS = () => !!o.drives && o.drives();
     return [
       {id: 'scene', name: 'Scene', groups: [
         {name: 'Place', open: true, rows: [
@@ -118,6 +118,15 @@
           K('neondeep', 'Goes down', 0, 1, .01, .92, off(pct), '100%: all the way to dark.', LAMPS),
           K('neonsp', 'Speed', 0, 3, .05, 1, still, '', () => LAMPS() && o.has('neon')),
           {type: 'buttons', when: LAMPS, buttons: [{label: 'Power dips now', onClick: () => o.dip && o.dip()}]}]},
+        {name: 'Traffic', open: true, rows: [
+          K('carsp', 'Speed', 0, 3, .05, 1, still, 'How fast the traffic drives. At 100% you overtake the slow lane on the right and the others leave you behind.', CARS),
+          K('carglow', 'Glow', 0, 3, .05, 1, off(x2), 'How brightly the bars burn: the light around them, on the road and in the haze.', CARS),
+          {type: 'color', when: CARS, colors: [{k: 'c_car', label: 'Colour', value: '#ff1c12'}]},
+          sub('Trail', CARS),
+          K('cartrail', 'Length', 0, 200, 5, 60, off(metres), 'How far behind each car its trail of points reaches before it has faded.', CARS),
+          K('cardust', 'Points', .1, 3, .05, 1, x2, 'How many points a trail is made of.', () => CARS() && o.has('cartrail')),
+          K('carsize', 'Point size', .3, 3, .05, 1, x2, '', () => CARS() && o.has('cartrail')),
+          K('carwind', 'Swirl', 0, 3, .05, 1, off(x2), 'How far the points are whirled up behind a car, as leaves and dust are. Off: they hang in one straight band.', () => CARS() && o.has('cartrail'))]},
         {name: 'Drift and rise', open: true, rows: [
           K('drift', 'Drift', 0, 3, .05, .5, off(x2), 'A slow sway, as if the surfaces breathe.', PTS),
           K('rise', 'Rise', 0, 1, .01, .12, off(pct), 'The share of points floating up like embers. They always come back.', PTS),
@@ -340,11 +349,11 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), carrgb: rgb(V.c_car || '#ff1c12'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', rollT: 'roll', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', rollT: 'roll', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp', carT: 'carsp'};
   function createClock() {
     const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: [], cuts: [], zaps: []};      // (cuts, zaps: x-ray and failing current that were called for)
     let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;

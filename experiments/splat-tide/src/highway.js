@@ -72,7 +72,7 @@
       // what else lights the road: the lines of the gates, the gallery and the tunnel
       const glow = (s, u, v, e, c) => { const p = M.pt(s, u, v); lights.push({k: 'point', x: p[0], y: p[1], z: p[2], e, c}); };
       for (const [s, h] of gates) glow(s, 0, h - 0.8, 420, AMB); if (hall) for (const s of arange(G0 + 1.5, G1, 13)) { glow(s, -4, hg - 1.2, 420, AMB); glow(s, 5, hg - 2, 420, AMB); } if (tube) for (const s of arange(T0 + 3, T1, 8)) for (const e of [-1, 1]) glow(s, e * 5, 5.4, 330, COLD);
-      // traffic: a red bar each
+      // traffic: a glowing bar each
       for (const r of roads) for (const u of r === M ? [-6, -2, 2, 6] : r.hw > 6 ? [-4, 0, 4] : [-2, 2]) { let s = U(5, 60); while (s < r.len - 3) { if (on(r) && !(r === r3 && s > r3.join) && !(r === r5 && s < r5.join)) for (let q = 0; q < how.cars - mine() * (how.cars % 1 ? 1 : 0); q++) { const s2 = s + q * 11; if (s2 < r.len - 3) cars.push([r, s2, u]); } s += rnd() < 0.5 ? U(16, 45) : U(60, 190); } }
       // boards over and beside the road
       const board = (c, s, u, v, w, h, mat, g, side = false) => { const [, T_, S] = c.at(s), p = c.pt(s, u, v), a = side ? atan2(T_[1], T_[0]) : atan2(S[1], S[0]), nc = max(1, Math.round(w / g)); g = w / nc; h = max(1, Math.round(h / (1.15 * g))) * 1.15 * g; const sd = 20 + R.below(880), gt = R.choice([0.03, 0.04, 0.055]); if (!on(c)) return;
@@ -139,8 +139,8 @@
     const C = {conc: [0.2, 0.195, 0.185], board: [0.27, 0.25, 0.225], panel: [0.13, 0.135, 0.14], steel: [0.022, 0.023, 0.026], rail: [0.07, 0.07, 0.076]};      // what it is made of; and what shines: colour, strength (as the camera sees it)
     const GLOW = {led: [CYN, 0.42], ledc: [CYN, 0.36], amb: [AMB, 0.5], ledw: [COLD, 0.6], tail: [RED, 0.7], lampc: [[0.55, 0.95, 1], 10.8], lampa: [[1, 0.5, 0.14], 9], dot: [[0.75, 0.92, 1], 6]};
     // the lines of light that the road mirrors: at station s from (u0, v0) to (u1, v1), how thick, what colour
-    function streaks() { const b = (s, u0, v0, u1, v1, r, c) => beams.push({s, u0, v0, u1, v1, r, c}), A = AMB.map(v => v * 27), E = COLD.map(v => v * 16), Q = RED.map(v => v * 24); for (const [s, h] of gates) { const w = HW + 1; b(s, -w, h, w, h, 0.05, A); for (const e of [-w, w]) b(s, e, 0.3, e, h - 1, 0.05, A); }
-      if (hall) for (const s of arange(G0 + 1.5, G1, 13)) { b(s, -HW - 2.4, hg, HW + 0.5, hg, 0.06, A); b(s, HW + 0.48, 0.95, HW + 0.48, hg, 0.06, A); } if (tube) for (const s of arange(T0 + 7, T1 - 3, 8)) { const l = arc(-0.1).slice(3, -3); for (let i = 1; i < l.length; i++) b(s, ...l[i - 1], ...l[i], 0.035, E); } for (const [r, s, u] of cars) if (r === M) b(s, u - 0.82, 0.82, u + 0.82, 0.82, 0.045, Q); beams.sort((p, q) => p.s - q.s); }
+    function streaks() { const b = (s, u0, v0, u1, v1, r, c) => beams.push({s, u0, v0, u1, v1, r, c}), A = AMB.map(v => v * 27), E = COLD.map(v => v * 16); for (const [s, h] of gates) { const w = HW + 1; b(s, -w, h, w, h, 0.05, A); for (const e of [-w, w]) b(s, e, 0.3, e, h - 1, 0.05, A); }
+      if (hall) for (const s of arange(G0 + 1.5, G1, 13)) { b(s, -HW - 2.4, hg, HW + 0.5, hg, 0.06, A); b(s, HW + 0.48, 0.95, HW + 0.48, hg, 0.06, A); } if (tube) for (const s of arange(T0 + 7, T1 - 3, 8)) { const l = arc(-0.1).slice(3, -3); for (let i = 1; i < l.length; i++) b(s, ...l[i - 1], ...l[i], 0.035, E); } beams.sort((p, q) => p.s - q.s); }
 
     // light round the roads: at every eighth metre, above the deck, beside it and under it, what comes from each of the six sides
     const near_ = new Map(), SIX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -164,9 +164,12 @@
       // the strips at the foot of the walls, eight metres at a time
       for (const r of shown) { const st = r === M ? 8 : 16; for (let s = 0; s + st <= r.len + 0.1; s += st) for (const e of [-1, 1]) { const u = e * (r.hw - 0.45); put_(r.pt(s, u, 0.34), r.pt(min(r.len, s + st), u, 0.34), 0.1, CYN, st * (r === M ? 1.1 : 0.8)); } }
       for (const {c, s, sd, kind, pts} of heads) { const h = add(pts.at(-1), [0, 0, -0.2]), n = c.at(s)[3]; put_(h, h, 0.22, kind ? [1, 0.5, 0.16] : [0.55, 0.92, 1], kind ? 70 : 90, 2, [-n[0], -n[1], -n[2]]); }
-      for (const [r, s, u] of cars) { const T_ = r.at(s)[1]; put_(r.pt(s - 0.1, u - 0.82, 0.82), r.pt(s - 0.1, u + 0.82, 0.82), 0.12, RED, 6, 1, [-T_[0], -T_[1], -T_[2]]); }
       const N = 960, road = new Float32Array(N * 12); let s = 0; for (let y = 0; y < N; y++) { for (let i = 0; i < 6; i++) s += y - M.at(clamp(s, 0, M.len))[0][1]; const [P, , S, Q] = M.at(clamp(s, 0, M.len)); [P, S, Q].forEach((v, k) => road.set([v[0], k ? v[2] : v[2] - Z0 - 1.6, -v[1], 0], (k * N + y) * 4)); }
-      return {glows: Float32Array.from(out), road, half: HW};
+      // the traffic drives, so it is not among the tiles (engine.js, trafficOver): every road that has any as the main one above, a metre apart, and where each car sets out: road, how far along, how far aside, how fast (m/s), its own number
+      const used = roads.filter(r => cars.some(c => c[0] === r)), wide = Math.ceil(Math.max(1, ...used.map(r => r.len))) + 2, ways = new Float32Array(wide * 3 * Math.max(1, used.length) * 4), dice = t.python(how.seed * 7 + 2), pace = new Map();
+      used.forEach((r, i) => { for (let x = 0; x < wide; x++) { const [P, , S, Q] = r.at(x); [P, S, Q].forEach((v, k) => ways.set([v[0], k ? v[2] : v[2] - Z0 - 1.6, -v[1], 0], ((i * 3 + k) * wide + x) * 4)); } });
+      const speed = (r, u) => { const k = r.id * 100 + u; if (!pace.has(k)) pace.set(k, r === M ? {'-6': 36, '-2': 28, 2: 22, 6: 12.5}[u] : dice.uniform(17, 31)); return pace.get(k); };      // (one speed a lane, so nobody runs into anybody; on the main road you overtake the right lane and the others leave you behind)
+      return {glows: Float32Array.from(out), road, half: HW, traffic: {ways, wide, roads: used.map(r => ({len: r.len, loop: r === M || r === r6 || r === r8 ? L : 0})), cars: Float32Array.from(cars.flatMap(([r, s, u]) => [used.indexOf(r), s, u, speed(r, u), dice.uniform(0, 1)]))}};
     }
 
     // one share of it all. Each stretch of road belongs to one share, so the light round it is worked out once
@@ -257,9 +260,8 @@
       }
       // the frames the boards hang on
       for (const y of [214, 536]) { const s = at(y) + 0.6; for (const [a, b, c, d] of [[-HW - 1.2, -HW - 0.7, -1, 10.6], [HW + 0.7, HW + 1.2, -1, 10.6], [-HW - 1, HW + 1, 7.7, 8], [-HW - 1, HW + 1, 10.1, 10.4]]) box('steel', M, s, a, b, c, d, 0.35); } for (const [y, u] of [[752, 13.5], [120, 15.5], [262, -14.5], [520, 14], [925, -14], ...PYL]) { const s = at(y) + 0.55, e = HW * sign(u); for (const d of [-1.6, 1.6]) for (let v = -14; v < 14; v += 5.6) box('steel', M, s, u + d - 0.15, u + d + 0.15, v, v + 5.6, 0.3); box('steel', M, s, min(u, e), max(u, e), -1.6, -1.1, 0.4); }
-      // lamps on their curved posts, and the tail lights
+      // lamps on their curved posts
       for (const {c, s, sd, kind, pts} of heads) if (own(c, s)) { for (let q = 1; q < pts.length; q++) bar('rail', c, s, pts[q - 1], pts[q], 0.07); const h = add(pts.at(-1), [0, 0, -0.08]); bar(kind ? 'lampa' : 'lampc', c, s, h, add(h, c.at(s)[2], -sd * 0.7), 0.09); }
-      for (const [r, s, u] of cars) box('tail', r, s, u - 0.82, u + 0.82, 0.78, 0.86, 0.06);
       // signs bent from tubes. Each length of glass is one flat piece that faces the road
       rods.forEach((q, i) => { if (i % many !== k) return; const dx = q.x1 - q.x0, dz = q.z1 - q.z0, l = hypot(dx, dz), n = max(1, ceil(l / 5)); if (l < 0.02) return; for (let j = 0; j < n; j++) { const f = (j + 0.5) / n, x = mix(q.x0, q.x1, f), z = mix(q.z0, q.z1, f); if (!seen(x, q.y - 0.2, z, 0, -1, 0)) continue; const c = q.c ? PAL[q.c].map(v => v * 3.3) : [0.012, 0.013, 0.015]; tile(x, q.y, z, dx / l, 0, dz / l, 0, -1, 0, l / n / 2 + (q.c ? q.r * 0.6 : 0), q.r, ...c, q.c ? LAMP : TRIM, q.c ? [q.who, 255, 0, 0] : null); } });
     }
@@ -274,7 +276,7 @@
   async function makeHighway(progress = () => {}, how = {}) {
     how = {...HOW, ...how}; return SplatTide.raiseCity(progress, `${22}, false, (${highwayPlan})(${JSON.stringify(how)})`, 50 * 48 * 36, highwayStore, {streets: 'Laying out the road…', fog: 'Lighting the fog…', towers: 'Building the road and the towers…'});
   }
-  const highwayStore = (st, who, haze, path, more) => ({...st, who, glows: more.glows, road: {n: 960, half: more.half, data: more.road}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
+  const highwayStore = (st, who, haze, path, more) => ({...st, who, glows: more.glows, traffic: more.traffic, road: {n: 960, half: more.half, data: more.road}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
     dry: true, sight: 900, always: true, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -960, yaw: 0}, way: path, hilly: true}});
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeHighway, highwayPlan, highwayStore, HIGHWAY: HOW});
 })();
