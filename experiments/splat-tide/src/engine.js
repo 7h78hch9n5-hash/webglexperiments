@@ -251,15 +251,18 @@ bool warped(){ return uWarpTo.x > 0.5; }
 `;
   // an endless scene is drawn several times over, each copy turned and moved to where the last one ends; nothing beyond its two gates is drawn, and close to
   // them each copy thins out as the other comes in, so that no seam shows
-  const SH_COPY = SH_WARP + `uniform vec4 uCopy, uGateA, uGateB, uGateC;   // cos, sin, x, z; the gates: which way is inside, where, in use; their middles
+  const SH_COPY = SH_WARP + `uniform vec4 uBare;      // what is left out: the towers (0 whole, 1 as lines, 2 gone; and 4 more: the boards of the signs), how many of the floating signs show, how far those bob, the clock
+bool left(float w){ float k = floor(w / 262144.0); return k > 0.5 && (k < 1.5 ? mod(uBare.x, 4.0) > 0.5 : k < 2.5 ? mod(uBare.x, 4.0) > 1.5 : k < 3.5 ? mod(uBare.x, 4.0) < 0.5 : k < 5.5 ? uBare.x > 3.5 || k > 4.5 && uBare.x < 0.5 : k >= 8.0 + 56.0 * uBare.y); }
+float bob(float w, float who){ return w < 2097152.0 ? 0.0 : uBare.z * (sin(uBare.w * 0.55 + who * 2.4) + 0.4 * sin(uBare.w * 0.93 + who * 4.1)); }
+uniform vec4 uCopy, uGateA, uGateB, uGateC;   // cos, sin, x, z; the gates: which way is inside, where, in use; their middles
 uniform vec4 uCopyB;                                              // up, how wide the seam is, how far from a gate it cuts
 uniform vec4 uFloor;                                              // height; 1: only what is over it (the picture in the floor); 1: the floor's own splats are left out; how far the sky begins
 uniform vec3 uFarAt; uniform float uFarOnly, uSkyOwn;                      // full splats: 1: only the sky, -1: all but the sky
 uniform float uFallR;                                             // a metre
 uniform vec4 uBlow;                                                // sand blown off a crest: in use, how far it is carried, how far the wind has gone, how much of it
 uniform vec4 uFall;                                                // loose things in the air: how far they have come down, sway, how far the wind took them (all in metres of the scene), how high they start
-bool isLoose(float w){ return w >= 131072.0; }
-bool isGround(float w){ return (uint(w + 0.5) & 65536u) != 0u; }
+bool isLoose(float w){ return (uint(w) & 131072u) != 0u; }
+bool isGround(float w){ return (uint(w) & 65536u) != 0u; }
 /* a loose splat comes down from uFall.w over its place, swaying, and begins again at the top once it is down: h, its own numbers. thin: 0 where it begins and ends */
 /* sand that the wind takes off a crest: it leaves at p, streams off to the right (+x) and settles again behind it. Gusts run along the crest, and in between it is still */
 vec3 blown(vec3 p, vec3 h, out float thin){
@@ -388,6 +391,7 @@ void main(){
   ivec2 at = ivec2(int(id & 2047u), int(id >> 11u));
   vec4 a0 = texelFetch(uT0, at, 0);
   uvec4 a1 = texelFetch(uT1, at, 0);
+  if (left(a0.w)) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; } if (a0.w >= 2097152.0) a0.y += bob(a0.w, floor(texelFetch(uWho, at, 0).r * 255.0 + 0.5));
   uint sxy = uint(a0.w); bool loose = isLoose(a0.w); float thin = 1.0; mat3 spun = mat3(1.0); vec3 lh = unit3(pcg3(uvec3(id, 5u, 9u)));
   vec3 sc = min(exp(vec3(float(sxy & 255u), float((sxy >> 8u) & 255u), float(a1.x)) / 16.0 - 10.0), vec3(uDens.w));
   vec3 qv = vec3(a1.yzw) / 127.5 - 1.0; float qw = sqrt(max(0.0, 1.0 - dot(qv, qv)));
@@ -696,7 +700,7 @@ void main(){
   vEdge = 0.0; gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
   uint idx = aIdx; if (uBent > 0.5) { gCopy = int(aIdx >> 28u); idx &= 0x0fffffffu; }
   ivec2 tc = ivec2(int(idx & 2047u), int(idx >> 11u));
-  vec4 a = texelFetch(uT0, tc, 0);
+  vec4 a = texelFetch(uT0, tc, 0); if (left(a.w)) return; if (a.w >= 2097152.0) a.y += bob(a.w, floor(texelFetch(uWho, tc, 0).r * 255.0 + 0.5));
   if (uFarOnly != 0.0 && (distance(a.xyz, uFarAt) > uFloor.w) != (uFarOnly > 0.0)) return;
   if (uFarOnly <= 0.0 && beyond(a.xyz, fract(float(idx & 65535u) * 0.618034))) return;
   if (uFloor.z > 0.5 && isGround(a.w) && isPainted(laid(a.xyz))) return;
@@ -705,7 +709,7 @@ void main(){
   vec3 at = placed(a.xyz), p = at, wh = fract(vec3(float(idx % 9973u), float(idx % 7919u), float(idx % 6007u)) * vec3(0.7548777, 0.5698403, 0.6180340)); vec2 wake = wakeMove(at, wh, p); p = pointerPush(p);
   if (wake.y < 0.01) return;
   if (uFloor.z > 0.5 && uFarOnly <= 0.0 && (uBent > 0.5 ? behindFloor(at, uCam) : at.y < uFloor.x)) return;
-  uint sw = uint(a.w + 0.5);
+  uint sw = uint(a.w);
   vec4 t = uView * vec4(p, 1.0);
   if (t.z > -0.15 * uUnit) return;
   vec4 clip = uProj * t;
@@ -772,6 +776,7 @@ void main(){
   // (store.crisp 3: tiles of any size, which hide what lies behind them as walls do. Seen near, each is drawn as the flat piece it is, its corners where they are; what is laid
   // over a wall, a sign's letters, counts as a little nearer)
   if (uPetals.y > 2.5) {
+    if (uBare.x > 3.5 && abs(R[2].y) < 0.6 && abs(texelFetch(uT2, tc, 0).a * 255.0 - 254.0) < 0.5) { float m = max(max(col.r, col.g), max(col.b, 0.01)); col.rgb = m * pow(col.rgb / m, vec3(3.2)); }      // (letters without their board take its colour)
     if (vEdge < -0.99) { c *= min(vec2(1.0), 0.74 + 2.2 / max(vec2(length(vec2(dot(j0, N[0]), dot(j1, N[0]))), length(vec2(dot(j0, N[1]), dot(j1, N[1])))), 0.1)); gl_Position = uProj * vec4(t.xyz + 1.4142 * (c.x * N[0] + c.y * N[1]), 1.0); }
     vec4 q = uProj * vec4(0.0, 0.0, t.z + (vEdge < -0.99 ? 1.4142 * (c.x * N[0].z + c.y * N[1].z) : 0.0) + (abs(texelFetch(uT2, tc, 0).a * 255.0 - 254.0) < 0.5 ? 0.06 * uUnit : 0.004 * uUnit), 1.0); gl_Position.z = clamp(q.z / max(q.w, 1e-3), -1.0, 1.0) * gl_Position.w;
 #ifdef WALLS
@@ -977,9 +982,9 @@ void main(){
       if (room.n < count) room = {n: count, ids: new Uint32Array(count), d: new Float32Array(count), keys: new Uint16Array(count), counts: new Uint32Array(B)};
       const {leaf, face, eyes, sky, cone, thin, petals, home, farR} = pick, few = pick.few || (face ? 0.03 : 0.1), {ids, d, keys, counts} = room, all = back && back.length >= count * dirs.length ? back : new Uint32Array(count * dirs.length), parts = [], fine = pick.fine, grain = fine && Float64Array.from({length: 128}, (_, k) => 2 * Math.exp((k - 9) / 4 - 10) * fine.focal); let at = 0;      // (grain: how large pieces of each size look, walls only)
       dirs.forEach(([fx, fy, fz], q) => {
-        const [ex, ey, ez] = eyes[q], far2 = farR * farR; let n = 0, mn = Infinity, mx = -Infinity;
+        const [ex, ey, ez] = eyes[q], far2 = farR * farR, {kinds, show} = pick; let n = 0, mn = Infinity, mx = -Infinity;
         for (let i = 0, j = 0; i < count; i++, j += 3) {
-          const px = pos[j], py = pos[j + 1], pz = pos[j + 2]; if (farR > 0) { const a = px - home[0], b = py - home[1], c = pz - home[2]; if ((a * a + b * b + c * c > far2) !== sky[q]) continue; } else if (sky[q]) break;
+          if (kinds && !show[kinds[i]]) continue; const px = pos[j], py = pos[j + 1], pz = pos[j + 2]; if (farR > 0) { const a = px - home[0], b = py - home[1], c = pz - home[2]; if ((a * a + b * b + c * c > far2) !== sky[q]) continue; } else if (sky[q]) break;
           const x = px - ex, y = py - ey, z = pz - ez, v = x * fx + y * fy + z * fz, l2 = x * x + y * y + z * z;
           if (l2 > 16 && leaf[i] !== 2) { const l = Math.sqrt(l2), what = leaf[i]; if (v < cone * l) continue;
             if (face) { if (x * face[j] + y * face[j + 1] + z * face[j + 2] > 8 * l || what === 5 && l < 0.7 * thin) continue; }      // (open land: what faces away is never seen)
@@ -1119,7 +1124,7 @@ void main(){
       const few = scatter(weigh(scene, 400000), 0x9e3779b9);
       scene.pts = {n: few.n, pos: few.pos}; scene.follow = followPoints(gl, scene, budget);
       scene.need = () => null; scene.shown = d => budget * d;
-      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.roadTex) gl.deleteTexture(scene.roadTex); if (scene.waysTex) gl.deleteTexture(scene.waysTex); if (scene.whoTex) gl.deleteTexture(scene.whoTex); if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.skyParts) { gl.deleteTexture(scene.skyParts.tex); gl.deleteFramebuffer(scene.skyParts.fbo); } for (const p of [scene.floorPic, ...(scene.floorPics || [])]) if (p) { gl.deleteTexture(p.tex); gl.deleteTexture(p.who); } if (scene.bed) scene.bed.dispose(); scene.follow.dispose(); };
+      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.roadTex) gl.deleteTexture(scene.roadTex); if (scene.waysTex) gl.deleteTexture(scene.waysTex); if (scene.whoTex) gl.deleteTexture(scene.whoTex); if (scene.hull) scene.hull.dispose(); if (scene.lines) { gl.deleteBuffer(scene.lines.buf); gl.deleteVertexArray(scene.lines.vao); } if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.skyParts) { gl.deleteTexture(scene.skyParts.tex); gl.deleteFramebuffer(scene.skyParts.fbo); } for (const p of [scene.floorPic, ...(scene.floorPics || [])]) if (p) { gl.deleteTexture(p.tex); gl.deleteTexture(p.who); } if (scene.bed) scene.bed.dispose(); scene.follow.dispose(); };
       return scene;
     }
     const first = scatter(weigh(scene, budget), 0x9e3779b9);
@@ -1313,9 +1318,9 @@ void main(){
     };
     // (large and small splats are kept apart: one wide splat would stretch its chunk, and make every small one in it be drawn far too often)
     const HOME = scene.home, isFar = i => Math.hypot(pos[i * 3] - HOME.x, pos[i * 3 + 1] - HOME.y, pos[i * 3 + 2] - HOME.z) > scene.farR ? 12 : 0;
-    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => t0[i * 4 + 3] >= 131072;
-    const bin = i => isLoose(i) ? 24 : size(i), many = new Uint32Array(26); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
-    for (let k = 0; k < 25; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1], null, 0]); }
+    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => (t0[i * 4 + 3] & 131072) > 0, kindAt = i => st.towers ? Math.min(8, t0[i * 4 + 3] / 262144 | 0) : 0;      // (what may be left out lies in chunks of its own)
+    const BINS = st.towers ? 225 : 25, bin = i => 25 * kindAt(i) + (isLoose(i) ? 24 : size(i)), many = new Uint32Array(BINS + 1); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
+    for (let k = 0; k < BINS; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1], null, 0]); }
     const next = many.slice(); for (let i = 0; i < n; i++) ids[next[bin(i)]++] = i;
     // A flight has thousands of small chunks far away, and each is a draw call of its own. So there the pieces are kept as a tree (every third cut a branch), and a branch
     // that is far enough away is drawn as one, from a handful of the splats in it (few). way: some spots on its line, as distance counts from there and not from the start
@@ -1347,7 +1352,7 @@ void main(){
       while (s && l) { const i = small[--s], k = large[l - 1]; set(i, k, share[i]); share[k] -= 1 - share[i]; if (share[k] < 1) { l--; small[s++] = k; } }
       while (l) { const i = large[--l]; set(i, i, 1); }
       while (s) { const i = small[--s]; set(i, i, 1); }
-      c.area = sum; c.far = isFar(ids[c.lo]) > 0; for (let k = 0; k < 3; k++) { c.box[k] -= 2 * big; c.box[k + 3] += 2 * big; }
+      c.area = sum; c.kind = kindAt(ids[c.lo]); c.far = isFar(ids[c.lo]) > 0; for (let k = 0; k < 3; k++) { c.box[k] -= 2 * big; c.box[k + 3] += 2 * big; }
       if (isLoose(ids[c.lo]) && st.blow) { c.box[0] -= 2; c.box[3] += st.blow.far * 1.2; c.box[1] -= 12; c.box[4] += 3; c.box[2] -= 6; c.box[5] += 6; }
       else if (isLoose(ids[c.lo])) { const m = 2 * scene.unit; c.box[0] = -5.2 * m; c.box[3] = 5.2 * m; c.box[1] -= m; c.box[4] += FALLS * m; c.box[2] -= m; c.box[5] += m; }      // (wherever they may be on their way down)
     }
@@ -1355,7 +1360,7 @@ void main(){
       const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
       const grow = c => {
         if (!c.kids) return; c.box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; let many = 0;
-        for (const q of c.kids) { grow(q); c.area += q.area; many += q.n; c.far = q.far; for (let k = 0; k < 3; k++) { c.box[k] = Math.min(c.box[k], q.box[k]); c.box[k + 3] = Math.max(c.box[k + 3], q.box[k + 3]); } }
+        for (const q of c.kids) { grow(q); c.area += q.area; many += q.n; c.far = q.far; c.kind = q.kind; for (let k = 0; k < 3; k++) { c.box[k] = Math.min(c.box[k], q.box[k]); c.box[k + 3] = Math.max(c.box[k + 3], q.box[k + 3]); } }
         c.wide = Math.max(c.box[3] - c.box[0], c.box[4] - c.box[1], c.box[5] - c.box[2]); c.lo = n + few.length; c.n = Math.min(FEW, many);
         for (let i = 0; i < c.n; i++) { let a = rnd() * c.area, q = 0; while (q < c.kids.length - 1 && a >= c.kids[q].area) a -= c.kids[q++].area; const e = c.kids[q].lo + Math.floor(rnd() * c.kids[q].n); few.push(e < n ? pick[rnd() * 65535 < odds[e] ? e * 2 : e * 2 + 1] : few[e - n]); }
       };
@@ -1369,7 +1374,7 @@ void main(){
     const wants = d => { d = Math.max(near, d); return Math.exp(-d / fade) / (d * d); }, base = 1.7 * Math.sqrt(st.tiles || 1);      // (wide enough to close a wall of one layer)
     const gap = (v, lo, hi) => v < lo ? lo - v : v > hi ? v - hi : 0;
     return {
-      dispose() { bufs.forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(vao); },
+      dispose() { bufs.forEach(b => gl.deleteBuffer(b)); gl.deleteVertexArray(vao); }, shows: () => true,      // (which kinds of tiles are there now)
       // end: beyond this everything has faded away (0: nothing has); given, the sky's splats are left out, as something else lies behind the points
       // m: projection x view; slack: how far points may stray from their place (Infinity: anywhere); copies: where the scene is drawn, use(copy): tells the shader
       draw(U, d, eye, m, slack, copies, use, warp, least, end) {
@@ -1378,7 +1383,7 @@ void main(){
             for (let i = 0; i < 4; i++) { for (let k = 0; k < 3; k++) M[k * 4 + i] = m[i] * R[k] + m[4 + i] * R[3 + k] + m[8 + i] * R[6 + k]; M[12 + i] = m[i] * t[0] + m[4 + i] * t[1] + m[8 + i] * t[2] + m[12 + i]; } return {c, e: {x: ex, y: ey, z: ez}, M}; }
           const x = eye.x - q.x, z = eye.z - q.z, e = {x: q.c * x + q.s * z, y: eye.y - q.y, z: -q.s * x + q.c * z}, M = new Float32Array(m);
           for (let i = 0; i < 4; i++) { M[i] = m[i] * q.c + m[8 + i] * q.s; M[8 + i] = -m[i] * q.s + m[8 + i] * q.c; M[12 + i] = m[i] * q.x + m[4 + i] * q.y + m[8 + i] * q.z + m[12 + i]; } return {c, e, M}; });
-        const has = (c, h) => end === undefined ? !h.c.part || (h.c.part === 'sky') === c.far : !c.far && h.c.part !== 'sky'; let sum = 0;
+        const has = (c, h) => (c.kind === 0 || this.shows(c.kind)) && (end === undefined ? !h.c.part || (h.c.part === 'sky') === c.far : !c.far && h.c.part !== 'sky'); let sum = 0;
         // what each copy is drawn from: all its chunks, or with a tree the branches that are far enough away
         const parts = h => { if (!tree) return chunks; const out = [], todo = tree.slice(); while (todo.length) { const c = todo.pop(), b = c.box; if (!c.kids || Math.hypot(gap(h.e.x, b[0], b[3]), gap(h.e.y, b[1], b[4]), gap(h.e.z, b[2], b[5])) > 2.5 * c.wide) out.push(c); else todo.push(...c.kids); } return out; };
         for (const h of all) for (const c of h.parts = parts(h)) {
@@ -1733,7 +1738,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick','uAwayC','uAwayD'];
+  const UNIFORMS = ['uBare','uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick','uAwayC','uAwayD'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -2157,7 +2162,25 @@ void main(){
 }`, `#version 300 es
 precision highp float; in vec3 vCol; flat in float vSoft; out vec4 o;
 void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; o = vec4(vCol * mix(1.0, (1.0 - r) * (0.45 + 1.2 * exp(-r * 5.0)), vSoft), 0.0); }`, ['uView', 'uProj', 'uEye', 'uCol', 'uWays', 'uTrail', 'uDot', 'uEvery', 'uVeil', 'uVeilK', 'uAway']);
-  return {glowProg, glowOut, hotProg, roadProg, carProg, dustProg};
+  // a line of light between two places. aA: from where, which floor line it is (0: an edge, always there); aB: to where, a number of the tower's own
+  const lineProg = link(gl, `#version 300 es
+precision highp float; precision highp sampler3D;
+layout(location=0) in vec4 aA; layout(location=1) in vec4 aB;
+uniform mat4 uView, uProj; uniform vec3 uEye, uOff, uCol; uniform vec4 uHow; uniform vec2 uRes;      // uHow: how bright, how many pixels wide, the share of the floor lines, colours of their own
+${SH_AIR}
+out vec4 vC; out vec3 vFog; noperspective_ out vec2 vD;
+void main(){
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vC = vec4(0.0); vFog = vec3(0.0); vD = vec2(0.0, 1.0); if (aA.w > 0.0 && aA.w > uHow.z) return;
+  vec3 a = aA.xyz + uOff, b = aB.xyz + uOff; vec4 p = uProj * (uView * vec4(a, 1.0)), q = uProj * (uView * vec4(b, 1.0)); const float N = 0.5; if (p.w < N && q.w < N) return;
+  if (p.w < N) { float t = (N - p.w) / (q.w - p.w); p = mix(p, q, t); a = mix(a, b, t); } else if (q.w < N) { float t = (N - q.w) / (p.w - q.w); q = mix(q, p, t); b = mix(b, a, t); }
+  float e = float(gl_VertexID >> 1), sd = float(gl_VertexID & 1) * 2.0 - 1.0; vec2 d = (q.xy / q.w - p.xy / p.w) * uRes; float l = length(d); d = l > 0.01 ? d / l : vec2(1.0, 0.0); vec4 g = e < 0.5 ? p : q; vec3 at = e < 0.5 ? a : b;
+  float half_ = 0.5 * uHow.y * (aA.w > 0.0 ? 0.7 : 1.0) * (1.0 + 60.0 / (g.w + 25.0) * 0.6), pad = half_ + 1.0; vD = vec2(sd * pad, half_) ; g.xy += vec2(-d.y, d.x) * sd * pad * 2.0 / uRes * g.w; g.z -= 0.0006 * g.w * 0.02 + 2e-5 * g.w; gl_Position = g;
+  float n = aB.w; vec3 own = n < 0.3 ? vec3(0.1, 0.72, 1.0) : n < 0.5 ? vec3(1.0, 0.42, 0.1) : n < 0.68 ? vec3(1.0, 0.12, 0.42) : n < 0.84 ? vec3(0.62, 0.25, 1.0) : vec3(0.8, 0.9, 1.0);
+  float on = through(at, g, vFog); vC = vec4(mix(uCol, own, uHow.w) * uHow.x * (aA.w > 0.0 ? 0.45 : 1.0), on);
+}`.replace('noperspective_ ', ''), `#version 300 es
+precision highp float; in vec4 vC; in vec3 vFog; in vec2 vD; out vec4 o;
+void main(){ float k = clamp(vD.y + 0.5 - abs(vD.x), 0.0, 1.0) * min(1.0, vD.y * 2.0) * vC.a; if (k < 0.004) discard; vec3 c = vC.rgb; c = 1.0 - exp(-c * 1.6); o = vec4(c * k, k); }`, ['uView', 'uProj', 'uEye', 'uOff', 'uCol', 'uHow', 'uRes', 'uVeil', 'uVeilK', 'uAway']);
+  return {glowProg, glowOut, hotProg, roadProg, carProg, dustProg, lineProg};
   })();
   /* depth of field for a scene whose ground is one solid surface under its points (store.bed): each of its points can't be softened alone, the surface would stay sharp between
      them. So all of it is drawn sharp and softened as a picture: every pixel gathers from round it whatever is out of focus enough to reach it, but nothing that lies behind a sharp one */
@@ -2354,20 +2377,23 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
       if (worker !== null) return;
       try {
         const url = URL.createObjectURL(new Blob([sortSrc + `
-          let pos, leaf, face, back; onmessage = e => { const m = e.data;
-            if (m.pos) { pos = m.pos; leaf = m.leaf; face = m.face; back = null; return; }
+          let pos, leaf, face, kinds, back; onmessage = e => { const m = e.data;
+            if (m.pos) { pos = m.pos; leaf = m.leaf; face = m.face; kinds = m.kinds; back = null; return; }
             if (m.back) { back = m.back; return; }
-            if (m.pick) { m.pick.leaf = leaf; m.pick.face = face; const s = m.pick.warp ? sortWarped(pos, m.pick, m.share, back) : m.pick.ways ? sortBent(pos, m.pick, m.share, back) : m.pick.wound ? sortWound(pos, m.count, m.pick, back) : sortSeen(pos, m.count, m.dirs, m.pick, back); back = null; postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
+            if (m.pick) { m.pick.leaf = leaf; m.pick.face = face; m.pick.kinds = kinds; const s = m.pick.warp ? sortWarped(pos, m.pick, m.share, back) : m.pick.ways ? sortBent(pos, m.pick, m.share, back) : m.pick.wound ? sortWound(pos, m.count, m.pick, back) : sortSeen(pos, m.count, m.dirs, m.pick, back); back = null; postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
             const out = sortAll(pos, m.count, m.dirs); postMessage({order: out, gen: m.gen, copies: m.copies, count: m.count}, [out.buffer]); };`], {type: 'text/javascript'}));
         worker = new Worker(url); URL.revokeObjectURL(url);
         worker.onmessage = e => { if (e.data.gen !== gen) return; coming = {...e.data, at: 0}; };
-        worker.postMessage({pos: scene.pos, leaf: leafOf(scene), face: faceOf(scene)});
+        worker.postMessage({pos: scene.pos, leaf: leafOf(scene), face: faceOf(scene), kinds: kindsOf(scene)});
       } catch (e) { worker = false; }
     }
     // which splats are leaves, for a scene whose far leaves may be left out
     function fewOf(s) { return s.store.few || [0.1, 0]; }
     const sized = w => 10 + Math.min(117, ((w & 255) + (w >> 8 & 255)) >> 3);      // (walls: how large each piece is, in steps of a quarter of a power of e)
     function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : s.store.crisp > 2 ? sized(s.store.t0[i * 4 + 3]) + (t[i * 4 + 3] === 254 ? 128 : 0) : t[i * 4 + 3] === 255 ? 1 : s.store.petals && t[i * 4 + 3] === 254 ? 3 : s.store.under ? t[i * 4 + 3] === 252 ? 5 : 4 : 0; } return s.leaf; }
+    // what each tile belongs to, for a scene whose towers can be left out, and which of those kinds are there now (64 of them: dusk.js, tile)
+    function kindsOf(s) { if (!s.store.towers) return null; if (!s.kinds) { s.kinds = new Uint8Array(s.n); for (let i = 0; i < s.n; i++) s.kinds[i] = s.store.t0[i * 4 + 3] / 262144; } return s.kinds; }
+    const bareOf = P => !scene.store.towers ? null : {mode: P.bare === 'none' ? 2 : P.bare === 'line' ? 1 : 0, boards: P.boards !== 'off', share: P.floaty || 0}, showsKind = (b, k) => k === 1 ? b.mode < 1 : k === 2 ? b.mode < 2 : k === 3 ? b.mode > 0 : k === 4 ? b.boards : k === 5 ? b.boards && b.mode > 0 : k < 8 || k < 8 + 56 * b.share;
     // which way each splat of an open land faces, in hundred-and-twenty-sevenths
     function faceOf(s) { if (!s.store.under && !(s.store.crisp > 2)) return null; if (!s.face) { const a = s.face = new Int8Array(s.n * 3), q = s.store.t1; for (let i = 0, k = 0; i < s.n; i++, k += 4) { const x = q[k + 1] / 127.5 - 1, y = q[k + 2] / 127.5 - 1, z = q[k + 3] / 127.5 - 1, w = Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z)); a[i * 3] = 127 * 2 * (x * z + w * y); a[i * 3 + 1] = 127 * 2 * (y * z - w * x); a[i * 3 + 2] = 127 * (1 - 2 * (x * x + y * y)); } } return s.face; }
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
@@ -2419,20 +2445,29 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
       pass(softProg, T.tmp.fbo, w, h, t.tx, t.rb); gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uDepth, 4); gl.uniform2f(U.uNF, 0.1 * un, 3000 * un); gl.uniform3f(U.uLens, P.aperture * un * h / (2 * Math.tan(fovy / 2)), P.focus * un, (S.ref || h) * 0.03); draw3(); bind(3, null); bind(4, null);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+    // the towers as lines (store.towers): each a strip as many pixels wide as asked for, wider close by, fading into the fog
+    function linesOver(P, S, c, w, h, fovy, copies) {
+      const A = scene.store.towers; if (!A || P.bare !== 'line' || P.clear || !(P.linelit > 0)) return; const {lineProg} = neonProgs(), U = lineProg.U, t = T.scene;
+      if (!scene.lines) { const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, A.lines, gl.STATIC_DRAW); for (let q = 0; q < 2; q++) { gl.enableVertexAttribArray(q); gl.vertexAttribPointer(q, 4, gl.FLOAT, false, 32, q * 16); gl.vertexAttribDivisor(q, 1); } gl.bindBuffer(gl.ARRAY_BUFFER, null); scene.lines = {vao, buf, n: A.lines.length / 8}; }
+      gl.bindVertexArray(scene.lines.vao); gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, w, h); bind(3, null); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindTexture(gl.TEXTURE_3D, veil.on ? veil.tx[1] : null);
+      gl.useProgram(lineProg.prog); eyeTo(U, c, fovy, w / h); gl.uniform1i(U.uVeil, 4); gl.uniform3f(U.uVeilK, veil.on ? 1 : 0, veil.on ? scene.store.air.reach : 1, 1); gl.uniform3f(U.uAway, P.away > 0 ? P.away : 0, P.awayfrom, Math.max(P.awaylen, 0.01)); gl.uniform3fv(U.uCol, P.linergb); gl.uniform4f(U.uHow, P.linelit * S.asm, P.linew * Math.max(1, h / 1100), P.linefloor, P.linecol === 'many' ? 1 : 0); gl.uniform2f(U.uRes, w, h);
+      for (const q of copies) if (q.part !== 'sky') { gl.uniform3f(U.uOff, q.m.x, q.m.y || 0, q.m.z); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, scene.lines.n); }
+      gl.bindTexture(gl.TEXTURE_3D, null); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(postVao);
+    }
     /* the traffic: where every car is now goes by the clock alone (S.carT), so a moment repeats. The bars burn, light the road under them and leave a trail of points behind; what they
        shine into the haze is handed on to neonOver (traffic.glow), and as they are in the picture and its depths before the wet road is drawn, it mirrors them */
     const traffic = {vao: null, buf: null, data: null, glow: null, m: 0};
     function trafficOver(P, S, c, w, h, fovy) {
-      const A = scene.store.traffic; traffic.m = 0; if (!A || !A.cars.length) return; const F = 28, n = A.cars.length / 5, L = scene.store.road.n, col = P.carrgb, small = matchMedia('(pointer:coarse)').matches; if (!traffic.data || traffic.data.length < n * F * 2) { traffic.data = new Float32Array(n * F * 2); traffic.glow = new Float32Array(n * 32); }
+      const A = scene.store.traffic; traffic.m = 0; if (!A || !A.cars.length) return; const F = 28, n = A.cars.length / 6, dense = P.cardens == null ? 1 : P.cardens, L = scene.store.road.n, col = P.carrgb, small = matchMedia('(pointer:coarse)').matches; if (!traffic.data || traffic.data.length < n * F * 2) { traffic.data = new Float32Array(n * F * 2); traffic.glow = new Float32Array(n * 32); }
       const D = traffic.data, G = traffic.glow, gap = 0.01 / P.cardust * (small ? 3 : 1), many = P.cartrail > 0 ? 4 * Math.min(small ? 700 : 5000, Math.ceil(P.cartrail / gap / 4)) : 0, step = many ? P.cartrail / many : 1, W = A.ways, list = [];
       const at = (road, s, k) => { const i = Math.floor(s), f = s - i, o = ((road * 3 + k) * A.wide + i) * 4; return [0, 1, 2].map(q => W[o + q] + (W[o + 4 + q] - W[o + q]) * f); }, unit = v => { const l = Math.hypot(...v) || 1; return v.map(q => q / l); };
       for (let i = 0; i < n; i++) {
-        const [road, s0, u, v, num] = A.cars.subarray(i * 5, i * 5 + 5), {len, loop} = A.roads[road], gone = s0 + v * S.carT + 2 * Math.sin(S.carT * 0.5 + num * 40), s = gone - len * Math.floor(gone / len), ends = loop ? 1 : Math.min(1, s / 30, (len - s) / 30) * S.asm; if (ends * S.asm < 0.01) continue;
+        const [road, s0, u, v, num, rank] = A.cars.subarray(i * 6, i * 6 + 6); if (rank >= dense) continue; const {len, loop} = A.roads[road], gone = s0 + v * S.carT + 2 * Math.sin(S.carT * 0.5 + num * 40), s = gone - len * Math.floor(gone / len), ends = loop ? 1 : Math.min(1, s / 30, (len - s) / 30) * S.asm; if (ends * S.asm < 0.01) continue;
         const p = at(road, s, 0), S_ = unit(at(road, s, 1)), N = unit(at(road, s, 2)), T_ = [S_[2] * N[1] - S_[1] * N[2], S_[0] * N[2] - S_[2] * N[0], S_[1] * N[0] - S_[0] * N[1]], J = Math.floor(gone / step);
         const here = L * Math.round((c.z - p[2]) / L); for (const dz of [here, here + L * (c.z - p[2] < here ? -1 : 1)]) {
           const mid = [0, 1, 2].map(q => p[q] + S_[q] * u + N[q] * 0.82 + (q === 2 ? dz : 0)), d = Math.hypot(mid[0] - c.x, mid[1] - c.y, mid[2] - c.z); if (d > 850) continue; list.push([d, mid, S_, N, T_, road, s, u, num, dz, ends * S.asm * Math.min(1, (850 - d) / 150), J, gone / step - J, len, loop]); }
       }
-      if (!list.length) return; list.sort((a, b) => a[0] - b[0]); const near = list.filter(q => q[0] < 450 + P.cartrail * 0.5).length, full = list.filter(q => q[0] < 115).length, best = Math.max(...col, 0.01), I = 11 * P.carglow;
+      if (!list.length) return; list.sort((a, b) => a[0] - b[0]); const near = list.filter(q => q[0] < 450 + P.cartrail * 0.5).length, full = list.filter(q => q[0] < 115).length, best = Math.max(...col, 0.01), I = 11 * P.carglow / Math.max(1, dense) ** 0.7;
       list.slice(0, n * 2).forEach(([d, m, S_, N, T_, road, s, u, num, dz, on, J, past, len, loop], i) => { const e = q => m.map((v, k) => v + S_[k] * q); D.set([...e(-0.82), on, ...e(0.82), d, ...T_, 0, ...N, 0, road, s, u, num, dz, on, J % 1048576, past, len, loop, 0, 0], i * F);
         if (d < 400 && I > 0) G.set([...e(-0.82), 0.14, ...e(0.82), 13, ...col.map(v => v / best * I * on), 1, -T_[0], -T_[1], -T_[2], 0], traffic.m++ * 16); });
       const {carProg, dustProg} = neonProgs(), t = T.scene, k = Math.min(list.length, n * 2), un = scene.unit;
@@ -2451,14 +2486,15 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
     const neon = {vao: null, buf: null, data: null, n: 0};
     function neonOver(P, S, c, w, h, fovy) {
       const G = scene.store.glows; if (!G || !(P.airneon > 0.001) || !veil.on || !floats || P.clear) return;
-      const MAX = matchMedia('(pointer:coarse)').matches ? 60 : 130, L = scene.store.air.along[2], far = 400, wide = P.airglow == null ? 1 : P.airglow, list = [], f = c.look, th = Math.tan(fovy / 2), as = w / h, {r, u} = axesOf(c), side = Math.hypot(th, th * as), cone = 1 / Math.sqrt(1 + side * side), sine = side * cone;
+      const MAX = matchMedia('(pointer:coarse)').matches ? 60 : 130, bare = bareOf(P), L = scene.store.air.along[2], far = 400, wide = P.airglow == null ? 1 : P.airglow, list = [], f = c.look, th = Math.tan(fovy / 2), as = w / h, {r, u} = axesOf(c), side = Math.hypot(th, th * as), cone = 1 / Math.sqrt(1 + side * side), sine = side * cone;
       for (const [G, end] of [[scene.store.glows, scene.store.glows.length], [traffic.glow, traffic.m * 16]]) for (let i = 0; i < end; i += 16) {
+        const kind = bare && G !== traffic.glow ? scene.store.kinds[i >> 4] : 0; if (kind && !showsKind(bare, kind)) continue;
         const mz = (G[i + 2] + G[i + 6]) / 2, dz = L * Math.round((c.z - mz) / L), x = (G[i] + G[i + 4]) / 2 - c.x, y = (G[i + 1] + G[i + 5]) / 2 - c.y, z = mz + dz - c.z, d = Math.hypot(x, y, z), R = G[i + 7] * wide + 0.5 * Math.hypot(G[i + 4] - G[i], G[i + 5] - G[i + 1], G[i + 6] - G[i + 2]); if (d > far) continue;
         const on = x * f[0] + y * f[1] + z * f[2], out = Math.sqrt(Math.max(0, d * d - on * on)); if (d > R && (on < -R || out * cone - on * sine > R)) continue;      // (outside the picture)
         const burn = lamps.levels[G[i + 15]] / 255, power = Math.max(G[i + 8], G[i + 9], G[i + 10]) * burn; if (power < 1e-4) continue; list.push([power / Math.max(d - 0.5 * R, 4), i, dz, burn * Math.min(1, (far - d) / 120), R, G]);
       }
       list.sort((a, b) => b[0] - a[0]); const least = list.length > MAX ? list[MAX][0] : 0, n = Math.min(MAX, list.length); if (!n) return; if (!neon.data) neon.data = new Float32Array(MAX * 16); const D = neon.data;
-      for (let k = 0; k < n; k++) { const [e, i, dz, burn, R, G] = list[k], o = k * 16, g = burn * (least ? Math.min(1, (e / least - 1) * 2) : 1); D.set(G.subarray(i, i + 16), o); D[o + 2] += dz; D[o + 6] += dz; D[o + 7] = R; for (let q = 8; q < 11; q++) D[o + q] *= g; D[o + 15] = G[i + 11]; [D[o + 3], D[o + 11]] = [G[i + 3], 0]; }      // (the last ones on the list fade, so that none pops in)
+      for (let k = 0; k < n; k++) { const [e, i, dz, burn, R, G] = list[k], o = k * 16, g = burn * (least ? Math.min(1, (e / least - 1) * 2) : 1); D.set(G.subarray(i, i + 16), o); D[o + 2] += dz; D[o + 6] += dz; D[o + 7] = R; if (bare && G !== traffic.glow && scene.store.kinds[i >> 4] > 7) { const q = G[i + 15], y = (P.floatbob || 0) * (Math.sin(S.clock * 0.55 + q * 2.4) + 0.4 * Math.sin(S.clock * 0.93 + q * 4.1)); D[o + 1] += y; D[o + 5] += y; } for (let q = 8; q < 11; q++) D[o + q] *= g; D[o + 15] = G[i + 11]; [D[o + 3], D[o + 11]] = [G[i + 3], 0]; }      // (the last ones on the list fade, so that none pops in)
       if (!neon.vao) { neon.vao = gl.createVertexArray(); neon.buf = gl.createBuffer(); gl.bindVertexArray(neon.vao); gl.bindBuffer(gl.ARRAY_BUFFER, neon.buf); gl.bufferData(gl.ARRAY_BUFFER, D.byteLength, gl.DYNAMIC_DRAW); for (let k = 0; k < 4; k++) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, 64, k * 16); gl.vertexAttribDivisor(k, 1); } }
       const {glowProg, glowOut} = neonProgs(), U = glowProg.U, X = glowOut.U, t = T.scene, un = scene.unit; if (!T.neon) T.neon = hotTarget(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 4)), false);
       gl.bindVertexArray(neon.vao); gl.bindBuffer(gl.ARRAY_BUFFER, neon.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 16); gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -2798,12 +2834,12 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
       const need = !lp || warp ? copies.map(q => q).sort((a, b) => (b.part === 'sky') - (a.part === 'sky') || away(b) - away(a)) : [copies[0], ...copies.slice(1).map(q => ({q, s: spots(q)})).filter(e => e.s.some(p => p.on)).map(e => ({q: e.q, d: Math.min(...e.s.map(p => p.d))})).sort((a, b) => a.d - b.d).filter((e, i) => i < 2 || i < 3 && e.d < (scene.store.sight || 0)).slice(0, 3).reverse().map(e => e.q)];
       const s = lastSort, key = need.map(q => q.part ? q.part + q.k : '').join(), dirs = need.map(q => [f[0] * q.m.c + f[2] * q.m.s, f[1], -f[0] * q.m.s + f[2] * q.m.c]);
       const thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50;
-      const pick = !thin ? null : {cone, thin, petals: scene.store.petals || 1, few: scene.store.under ? 0.03 : fewOf(scene)[0], fine: scene.store.crisp > 2 ? {focal: h / (2 * Math.tan(fovy / 2)), haze: 45 * un, far: wallsEnd(P)} : null, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0, wound: warp && {curl: warp.curl, wind: warp.wind, high: warp.high, up: warp.up, side: warp.side, reach: warp.reach, e: [c.x, c.y, c.z], f, shifts: need.map(q => q.part === 'sky' ? null : [q.m.x, q.m.z])}}, seen = pick ? cone + '/' + thin + (pick.fine ? '/' + Math.round(pick.fine.focal / 20) + '/' + pick.fine.far : '') + (warp ? '/' + [warp.curl * warp.up, warp.curl * warp.side, warp.wind].map(v => v.toFixed(5)).join('/') : '') : '';
+      const bare = bareOf(P), show = bare && Uint8Array.from({length: 64}, (_, k) => +showsKind(bare, k)); const pick = !thin ? null : {show, cone, thin, petals: scene.store.petals || 1, few: scene.store.under ? 0.03 : fewOf(scene)[0], fine: scene.store.crisp > 2 ? {focal: h / (2 * Math.tan(fovy / 2)), haze: 45 * un, far: wallsEnd(P)} : null, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0, wound: warp && {curl: warp.curl, wind: warp.wind, high: warp.high, up: warp.up, side: warp.side, reach: warp.reach, e: [c.x, c.y, c.z], f, shifts: need.map(q => q.part === 'sky' ? null : [q.m.x, q.m.z])}}, seen = pick ? cone + '/' + thin + (bare ? '/' + bare.mode + bare.boards + '/' + Math.ceil(bare.share * 56) : '') + (pick.fine ? '/' + Math.round(pick.fine.focal / 20) + '/' + pick.fine.far : '') + (warp ? '/' + [warp.curl * warp.up, warp.curl * warp.side, warp.wind].map(v => v.toFixed(5)).join('/') : '') : '';
       bringOrder();
       const stale = !s || s.count !== count || s.key !== key || s.seen !== seen || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
         Math.hypot(s.e[0] - c.x, s.e[1] - c.y, s.e[2] - c.z) > 0.15 * scene.unit;
       if (stale && (syncSort || !worker || !drawn)) { gen++; busy = false; lastSort = {count, key, seen, f, e: [c.x, c.y, c.z]};
-        if (pick) { pick.leaf = leafOf(scene); pick.face = faceOf(scene); const o = pick.wound ? sortWound(scene.pos, count, pick) : sortSeen(scene.pos, count, dirs, pick); setOrder(o.order, need, count, o.parts); } else setOrder(sortAll(scene.pos, count, dirs), need, count); }
+        if (pick) { pick.leaf = leafOf(scene); pick.face = faceOf(scene); pick.kinds = kindsOf(scene); const o = pick.wound ? sortWound(scene.pos, count, pick) : sortSeen(scene.pos, count, dirs, pick); setOrder(o.order, need, count, o.parts); } else setOrder(sortAll(scene.pos, count, dirs), need, count); }
       else if (stale && !busy) { busy = true; worker.postMessage({count, dirs, copies: need, gen, pick}); lastSort = {count, key, seen, f, e: [c.x, c.y, c.z]}; }
       if (!drawn) return;
     }
@@ -2886,6 +2922,7 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
       gl.uniform4f(U.uWakeA, P.wakelift, P.wakeloose, P.wakeswell, P.wakeglow); gl.uniform4f(U.uWakeB, P.wakebuzz, P.wakegone, P.wakecol, clock); }
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
+    { const b = bareOf(P); gl.uniform4f(U.uBare, b ? b.mode + (b.boards ? 0 : 4) : 0, b ? b.share : 0, b ? P.floatbob || 0 : 0, clock); }
     gl.uniform1i(U.uWho, 12); gl.uniform1i(U.uLevels, 13); gl.uniform1i(U.uFloorWho, 11); gl.uniform1f(U.uFlick, lamps.on ? 1 : 0);
     gl.uniform1i(U.uVeil, 10); gl.uniform2f(U.uVeilK, veil.on && !how.mirror ? 1 : 0, veil.on ? scene.store.air.reach : 1);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
@@ -2902,6 +2939,7 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
     if (scene.follow) {
       const m = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) m[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
       const stray = S.asm < 1 ? Infinity : un * (1.5 + P.drift + P.shimmer * (1 + P.shimbuzz) + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + (P.gust > 0 ? P.gustfar * 12 : 0) + P.ptrring + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + (Math.abs(P.ptr) + Math.abs(P.ptrtwist)) * 2);
+      { const b = bareOf(P); if (b) scene.follow.shows = k => k === 8 ? b.share > 0 : showsKind(b, k); }
       scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5, P.away > 0 && !P.clear ? (loopOf(scene, P) || {}).flight ? 2.95 * scene.loop.chord : 0 : ownSky && scene.store.tiles ? 0 : undefined);
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
@@ -2909,6 +2947,10 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
     // full splats leave no depths behind. Open land has its bed for that: then lasers and the sun go down behind the hills
     if (!asPts && scene.bed) { gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.bed.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.bed.n, gl.UNSIGNED_INT, 0); }
       gl.bindVertexArray(null); gl.colorMask(true, true, true, true); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.useProgram(prog); }
+    // towers drawn as mere lines still hide what stands behind them: their bodies leave their depths, and no colour
+    if (!soft && !how.mirror && scene.store.towers && P.bare === 'line' && P.linethru !== 'on') { if (!scene.hull) { const t = scene.store.towers; scene.hull = bedOf(gl, {pos: t.pos, col: new Uint8Array(t.pos.length / 3 * 4), lit: new Uint16Array(t.pos.length / 3 * 4), idx: t.idx}); }
+      gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.hull.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.hull.n, gl.UNSIGNED_INT, 0); }
+      gl.bindVertexArray(null); gl.colorMask(true, true, true, true); if (!asPts) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); } gl.useProgram(prog); }
     if (soft) softPass(); else if (asPts) drawPoints(U);
     else {
       // the wet floor lies behind everything that stands on it, so it is painted first, over the sky alone
@@ -3115,7 +3157,7 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
 
     return {
       get scene() { return scene; }, look: [0, 0, -1], pose: null, spots,
-      setScene(s) { scene = s; gen++; busy = false; coming = null; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos, leaf: leafOf(s), face: faceOf(s)}); },
+      setScene(s) { scene = s; gen++; busy = false; coming = null; lastSort = null; drawn = 0; net.key = ''; T.fresh = true; if (worker) worker.postMessage({pos: s.pos, leaf: leafOf(s), face: faceOf(s), kinds: kindsOf(s)}); },
       // P.clear: only the scene is drawn, on nothing, to lay over other pictures. P.bg: the colour behind it (P.sky: the scene's own sky instead, where it has one)
       render(out, w, h, P, S) {
         // x-ray that cuts in: the whole picture is drawn that way for this frame, or a second picture is, and parts of it are laid over
@@ -3179,7 +3221,7 @@ void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.
         }
         const own = misty(P); if (own) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
         drawScene(P, S, w, h, c, fovy, copies, {wet, second, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); if (softLand(P)) softOver(P, w, h, S, fovy); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
-        if (softOf(P) !== 3) { trafficOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy); }
+        if (softOf(P) !== 3) { linesOver(P, S, c, w, h, fovy, copies); trafficOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy); }
         if (parts) {
           start(T.cut.fbo, w, h, 1); drawScene(rays, S, w, h, c, fovy, copies, {wet: null, to: T.cut});
           gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); const p = programs(gl).cutProg; pass(p, T.scene.fbo, w, h, T.cut.tx); gl.uniform1i(p.U.uTex, 3); gl.uniform4f(p.U.uCut, cut.seed, P.xpart, aspect, 0); draw3(); gl.depthMask(true); bind(3, null);

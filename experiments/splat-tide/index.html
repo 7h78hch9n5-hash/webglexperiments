@@ -54,7 +54,7 @@ const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
 /* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more. soft: light enough to open as Splats on a phone too */
 const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true}};
 // more ways to ask for one of them in a link: the scene, and the look it opens with
-const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley']};
+const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only']};
 let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
 const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
@@ -83,10 +83,23 @@ const TABS = SplatTide.tabs({lamps: () => !!scene && !!scene.store.who, xray: ()
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
 /* the highway's own controls (highway.js): each change builds the road and the city again, a moment after you let go */
-const HIGHWAY = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', cars: 'hwcars', hue: 'hwhue'}, HW_KEYS = Object.values(HIGHWAY);
+const HIGHWAY = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HW_KEYS = Object.values(HIGHWAY);
 const highwayHow = () => Object.fromEntries(Object.entries(HIGHWAY).map(([k, v]) => [k, V[v]]));
 { const when = () => V.source === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HIGHWAY[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HIGHWAY[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
-  TABS[0].groups.splice(1, 0, {name: 'Road and city', open: true, rows: [
+  const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && V.bare === 'line';
+  TABS[0].groups.splice(1, 0, {name: 'Buildings and signs', open: true, rows: [      // (these change what is drawn, nothing is built again)
+    {k: 'bare', type: 'chips', seg: true, label: 'Buildings', options: [['full', 'Full'], ['line', 'Outlines'], ['none', 'None']], value: 'full', tip: 'Outlines: only the edges of the towers, as thin lines. None: the towers are gone and their signs hang in the air.', when},
+    {type: 'color', when: () => lined() && V.linecol !== 'many', colors: [{k: 'c_line', label: 'Line colour', value: '#7fd4ff'}]},
+    {k: 'linecol', type: 'chips', seg: true, label: 'Colours', options: [['one', 'One'], ['many', 'Neon']], value: 'one', tip: 'Neon: every tower has a colour of its own.', when: lined},
+    live('linelit', 'Brightness', 0, 2, .05, .6, pct, '', lined),
+    live('linew', 'Line width', .5, 5, .1, 1.2, v => v.toFixed(1) + ' px', '', lined),
+    live('linefloor', 'Floor lines', 0, 1, .01, .12, v => v ? pct(v) : 'none', 'Lines round the towers at some of their floors, besides their edges.', lined),
+    {k: 'linethru', type: 'chips', seg: true, label: 'See through', options: ONOFF, value: 'off', tip: 'On: the towers hide nothing, so you see all the lines behind them too.', when: lined},
+    {type: 'sub', text: 'Signs', when},
+    {k: 'boards', type: 'chips', seg: true, label: 'Boards', options: ONOFF, value: 'on', tip: 'Off: of the signs on the towers only the glowing letters are left, without the panel behind them. Video walls go too.', when},
+    live('floaty', 'Floating signs', 0, 1, .01, 0, v => v ? String(Math.round(v * 420)) : 'none', 'Neon signs that hang in the air on both sides of the road and over it.'),
+    live('floatbob', 'Bobbing', 0, 2, .05, .35, v => v ? v.toFixed(2) + ' m' : 'off', 'How far they float up and down.', () => when() && V.floaty > 0),
+  ]}, {name: 'Road and city', open: true, rows: [
     {type: 'note', text: 'Each change here builds the road and the city again, which takes a few seconds.', when},
     {type: 'buttons', when, buttons: [{label: 'New city', onClick: () => panel.set('hwseed', 1 + Math.floor(Math.random() * 999))}, {label: 'As in Blender', onClick: () => { for (const k in HIGHWAY) panel.set(HIGHWAY[k], SplatTide.HIGHWAY[k]); }}]},
     knob('seed', 'City number', 1, 999, 1, v => v === 31 ? '31, yours' : String(v), 'Every number is another city by the same rules: other towers, other signs, other traffic. 31 is the one you made in Blender.'),
@@ -97,7 +110,6 @@ const highwayHow = () => Object.fromEntries(Object.entries(HIGHWAY).map(([k, v])
     pick('hall', 'Gallery', ONOFF, 'The stretch under a concrete roof, open to the city on the left.'),
     pick('tunnel', 'Tunnel', ONOFF, 'The round tunnel toward the end.'),
     knob('gates', 'Gates', 0, 2, .25, v => v ? pct(v) : 'none', 'How closely the black portals with their amber lines follow each other.'),
-    knob('cars', 'Traffic', 0, 3, .25, v => v ? pct(v) : 'none', 'How many cars there are. How fast they drive, how they glow and the trails behind them: Motion, Traffic.'),
     {type: 'sub', text: 'City', when},
     knob('tall', 'Tower height', .4, 1.8, .05, pct, ''),
     knob('dense', 'How close', .4, 1.6, .05, pct, 'How closely the towers stand. Fewer let you see farther, more shut the road in.'),
