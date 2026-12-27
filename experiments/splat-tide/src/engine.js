@@ -1242,20 +1242,25 @@ void main(){
     const HOME = scene.home, isFar = i => Math.hypot(pos[i * 3] - HOME.x, pos[i * 3 + 1] - HOME.y, pos[i * 3 + 2] - HOME.z) > scene.farR ? 12 : 0;
     const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => t0[i * 4 + 3] >= 131072;
     const bin = i => isLoose(i) ? 24 : size(i), many = new Uint32Array(26); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
-    for (let k = 0; k < 25; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1]]); }
+    for (let k = 0; k < 25; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1], null, 0]); }
     const next = many.slice(); for (let i = 0; i < n; i++) ids[next[bin(i)]++] = i;
+    // A flight has thousands of small chunks far away, and each is a draw call of its own. So there the pieces are kept as a tree (every third cut a branch), and a branch
+    // that is far enough away is drawn as one, from a handful of the splats in it (few). way: some spots on its line, as distance counts from there and not from the start
+    const tree = st.tiles && st.loop && st.loop.way ? [] : null, FEW = 1024, way = tree && st.loop.way.filter((p, i, l) => i % Math.ceil(l.length / 60) === 0);
+    const off = tree ? (x, y, z, wide) => { let d = Infinity; for (const p of way) d = Math.min(d, Math.hypot(p[0] - x, p[1] - y, p[2] - z)); return 0.35 * (d - wide / 2 - STEP * scene.unit); } : null;
     while (todo.length) {
-      const [lo, hi] = todo.pop(), b = box(lo, hi);
+      let [lo, hi, up, deep] = todo.pop(); const b = box(lo, hi);
       // small enough: few splats, and no wider than a step or two (wider only out where nobody walks)
       const mx = (b[0] + b[3]) / 2 - HOME.x, my = (b[1] + b[4]) / 2 - HOME.y, mz = (b[2] + b[5]) / 2 - HOME.z, wide = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
-      if (hi - lo <= 64 || hi - lo <= CHUNK && wide < Math.max(STEP * scene.unit, 0.25 * (Math.hypot(mx, my, mz) - 64 * scene.spread))) { chunks.push({lo, n: hi - lo, box: b, area: 0}); continue; }
+      if (hi - lo <= 64 || hi - lo <= CHUNK && wide < Math.max(STEP * scene.unit, tree ? off(mx + HOME.x, my + HOME.y, mz + HOME.z, wide) : 0.25 * (Math.hypot(mx, my, mz) - 64 * scene.spread))) { const c = {lo, n: hi - lo, box: b, area: 0}; chunks.push(c); if (tree) (up ? up.kids : tree).push(c); continue; }
+      if (tree && deep % 3 === 0) { const c = {lo: 0, n: 0, box: null, area: 0, kids: []}; (up ? up.kids : tree).push(c); up = c; }
       const ext = [b[3] - b[0], b[4] - b[1], b[5] - b[2]], k = ext.indexOf(Math.max(...ext));
       for (let q = 0; q < 65; q++) sample[q] = pos[ids[lo + Math.floor((hi - lo) * (q + 0.5) / 65)] * 3 + k];
       const split = cut => { let i = lo, j = hi - 1; while (i <= j) { if (pos[ids[i] * 3 + k] < cut) i++; else { const t = ids[i]; ids[i] = ids[j]; ids[j] = t; j--; } } return i; };
       let i = split(sample.sort()[32]);
       if (i - lo < (hi - lo) / 20 || hi - i < (hi - lo) / 20) i = split((b[k] + b[k + 3]) / 2);         // many in one plane, as walls are: cut the box in the middle
       if (i === lo || i === hi) i = (lo + hi) >> 1;                                                     // all in one spot
-      todo.push([lo, i], [i, hi]);
+      todo.push([lo, i, up, deep + 1], [i, hi, up, deep + 1]);
     }
     // a large splat needs more points than a small one: every entry of a chunk's list stands for the same surface, shared by at most two splats
     const pick = new Uint32Array(n * 2), odds = new Uint16Array(n); let seed = 0x2545f491;
@@ -1273,7 +1278,17 @@ void main(){
       if (isLoose(ids[c.lo]) && st.blow) { c.box[0] -= 2; c.box[3] += st.blow.far * 1.2; c.box[1] -= 12; c.box[4] += 3; c.box[2] -= 6; c.box[5] += 6; }
       else if (isLoose(ids[c.lo])) { const m = 2 * scene.unit; c.box[0] = -5.2 * m; c.box[3] = 5.2 * m; c.box[1] -= m; c.box[4] += FALLS * m; c.box[2] -= m; c.box[5] += m; }      // (wherever they may be on their way down)
     }
-    const vao = gl.createVertexArray(), bufs = [pick, odds].map(a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); return b; });
+    const few = []; if (tree) {      // every branch: how large it is, and splats out of it, each as likely as it is large (the chunks' own lists are made that way already)
+      const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+      const grow = c => {
+        if (!c.kids) return; c.box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; let many = 0;
+        for (const q of c.kids) { grow(q); c.area += q.area; many += q.n; c.far = q.far; for (let k = 0; k < 3; k++) { c.box[k] = Math.min(c.box[k], q.box[k]); c.box[k + 3] = Math.max(c.box[k + 3], q.box[k + 3]); } }
+        c.wide = Math.max(c.box[3] - c.box[0], c.box[4] - c.box[1], c.box[5] - c.box[2]); c.lo = n + few.length; c.n = Math.min(FEW, many);
+        for (let i = 0; i < c.n; i++) { let a = rnd() * c.area, q = 0; while (q < c.kids.length - 1 && a >= c.kids[q].area) a -= c.kids[q++].area; const e = c.kids[q].lo + Math.floor(rnd() * c.kids[q].n); few.push(e < n ? pick[rnd() * 65535 < odds[e] ? e * 2 : e * 2 + 1] : few[e - n]); }
+      };
+      tree.forEach(grow);
+    }
+    const vao = gl.createVertexArray(), more = [new Uint32Array(few.length * 2).map((v, i) => few[i >> 1]), new Uint16Array(few.length).fill(65535)], bufs = [pick, odds].map((a, i) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, a.byteLength + more[i].byteLength, gl.STATIC_DRAW); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a); gl.bufferSubData(gl.ARRAY_BUFFER, a.byteLength, more[i]); return b; });
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, bufs[0]); gl.enableVertexAttribArray(0); gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, bufs[1]); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.UNSIGNED_SHORT, true, 0, 0);
@@ -1291,7 +1306,9 @@ void main(){
           const x = eye.x - q.x, z = eye.z - q.z, e = {x: q.c * x + q.s * z, y: eye.y - q.y, z: -q.s * x + q.c * z}, M = new Float32Array(m);
           for (let i = 0; i < 4; i++) { M[i] = m[i] * q.c + m[8 + i] * q.s; M[8 + i] = -m[i] * q.s + m[8 + i] * q.c; M[12 + i] = m[i] * q.x + m[4 + i] * q.y + m[8 + i] * q.z + m[12 + i]; } return {c, e, M}; });
         const has = (c, h) => end === undefined ? !h.c.part || (h.c.part === 'sky') === c.far : !c.far && h.c.part !== 'sky'; let sum = 0;
-        for (const h of all) for (const c of chunks) {
+        // what each copy is drawn from: all its chunks, or with a tree the branches that are far enough away
+        const parts = h => { if (!tree) return chunks; const out = [], todo = tree.slice(); while (todo.length) { const c = todo.pop(), b = c.box; if (!c.kids || Math.hypot(gap(h.e.x, b[0], b[3]), gap(h.e.y, b[1], b[4]), gap(h.e.z, b[2], b[5])) > 2.5 * c.wide) out.push(c); else todo.push(...c.kids); } return out; };
+        for (const h of all) for (const c of h.parts = parts(h)) {
           if (!has(c, h)) continue;
           const b = c.box, x = (b[0] + b[3]) / 2 - h.e.x, y = (b[1] + b[4]) / 2 - h.e.y, z = (b[2] + b[5]) / 2 - h.e.z;
           sum += c.area * wants(Math.hypot(x, y, z));
@@ -1301,7 +1318,7 @@ void main(){
         gl.bindVertexArray(vao);
         for (const h of all) {
           use(h.c); const eye = h.e, m = h.M;
-          for (const c of chunks) {
+          for (const c of h.parts) {
             if (!has(c, h)) continue;
             const b = c.box;
             if (slack < Infinity) {
