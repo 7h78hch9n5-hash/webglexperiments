@@ -566,7 +566,7 @@ void main(){
   vCol *= mix(1.0, (uVeilK.x > 0.5 ? pow(textureLod(uVeil, vec3(clip.xy / clip.w * 0.5 + 0.5, sqrt(min(length(p - uCam) / uVeilK.y, 1.0))), 0.0).a, HAZED) : 1.0) * (1.0 - awayAt(length(p - uCam), true)), uDotB.w);
   { vec4 nr = uProj * vec4((uView * vec4(p, 1.0)).xyz * (1.0 - min((0.3 + uDotA.z) * uUnit / max(d, 1e-3), 0.5)), 1.0); gl_Position.z = nr.z / nr.w * clip.w; vDeep = clip.w;
     // out of focus a point is a disc: whether it shows is decided at its middle, or whatever stands before it would cut its shape into the disc
-    if (uLens.x > 0.5) { vec2 uv = clip.xy / clip.w * 0.5 + 0.5; if (clip.w > 0.0 && uv == clamp(uv, 0.0, 1.0)) { float z = textureLod(uSoftDepth, uv, 0.0).r * 2.0 - 1.0; if (2.0 * uLens.y * uLens.z / (uLens.z + uLens.y - z * (uLens.z - uLens.y)) < nr.w) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; } } } }      // (as if a little nearer, so the towers' own walls do not cut them in half)
+    if (uLens.x > 0.5) { vec2 uv = clamp(clip.xy / clip.w * 0.5 + 0.5, 0.001, 0.999); if (clip.w > 0.0) { float z = textureLod(uSoftDepth, uv, 0.0).r * 2.0 - 1.0; if (2.0 * uLens.y * uLens.z / (uLens.z + uLens.y - z * (uLens.z - uLens.y)) < nr.w) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; } } } }      // (as if a little nearer, so the towers' own walls do not cut them in half)
 #endif
   if (uShimB.z > 0.0) { float tw = 0.5 + 0.5 * sin(uShimA.z * 9.0 * (0.5 + h.x) + h.y * 6.283); tw *= tw; vCol += (vCol * 3.0 + 0.12) * fr * uShimB.z * tw * tw; }
   vAway = awayAt(length(p - uCam),
