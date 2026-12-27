@@ -418,7 +418,8 @@
     }
     const W4 = [0, 0, 0, 0], p3 = [0, 0, 0], e3 = [0, 0, 0], r3 = [0, 0, 0];
     // what a pane mirrors, from where you mostly pass it
-    function mirrored(x, y, z, nx, ny, nz, o) { const ye = y + (ny > 0.3 ? 60 : -60); let dx = x - way(ye), dy = y - ye, dz = z - ALT; const l = hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l; let k = dx * nx + dy * ny + dz * nz; if (k > -0.05) k = -0.3; nx += (my() - 0.5) * 0.03; ny += (my() - 0.5) * 0.03; nz += (my() - 0.5) * 0.03; ray(x + nx, y + ny, z + nz, dx - 2 * k * nx, dy - 2 * k * ny, dz - 2 * k * nz, o, true); }
+    const SHEEN = 0.55;      // (how much of what they mirror the panes give back: at 1 the unlit ones stood out as patches of light)
+    function mirrored(x, y, z, nx, ny, nz, o) { const ye = y + (ny > 0.3 ? 60 : -60); let dx = x - way(ye), dy = y - ye, dz = z - ALT; const l = hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l; let k = dx * nx + dy * ny + dz * nz; if (k > -0.05) k = -0.3; nx += (my() - 0.5) * 0.03; ny += (my() - 0.5) * 0.03; nz += (my() - 0.5) * 0.03; ray(x + nx, y + ny, z + nz, dx - 2 * k * nx, dy - 2 * k * ny, dz - 2 * k * nz, o, true); for (let c = 0; c < 3; c++) o[c] *= SHEEN; }
     const small = fine < 0.9, NEAR = small ? 60 : 130, FULL = small ? 30 : 75;
     // a plain face, in tiles of six metres at most
     function plain(f, c, k = WALL, size = 6, dirt = true) {
@@ -454,7 +455,7 @@
             const back = abs(ny) > 0.7 ? (X > 0 ? -1 : 1) : -1, side_ = abs(ny) > 0.7 ? uu[0] * back > 0 ? 1 : -1 : uu[1] < 0 ? 1 : -1, d = abs(dp), off = pw / 2 * per * side_; if (d > 0.1) tile(x + uu[0] * off + nx * d / 2, y + uu[1] * off + ny * d / 2, z, nx, ny, nz, uu[0] * side_, uu[1] * side_, 0, d / 2 * 1.02, (zb - za) / 2 * 1.01, base[0] * E[0] * v * 0.75, base[1] * E[1] * v * 0.75, base[2] * E[2] * v * 0.75, TRIM, w);
             if (R_.neon && iu % R_.every === 1 && tall > 30) neonBit(x + nx * (dp + 0.12), y + ny * (dp + 0.12), z, X, Y, uu, nn, 0.09, F_ / 2, R_.neon, p.g);
           }
-          if (!lit) { if (dim && near) { flush(); f.at(s, t, p3); mirrored(p3[0], p3[1], p3[2], nx, ny, nz, r3); const c = room(sc, wf, o), k = 0.06; on(a, b, za, zb, uA, uB, 0, glass[0] * r3[0] + c[0] * k, glass[1] * r3[1] + c[1] * k, glass[2] * r3[2] + c[2] * k, WALL, hitSign ? [hitSign.who, 190, 0, 0] : null); } else if (run && !piers) run.b = b; else { flush(); run = {a, b}; } continue; }
+          if (!lit) { if (dim && near) { flush(); f.at(s, t, p3); mirrored(p3[0], p3[1], p3[2], nx, ny, nz, r3); const c = room(sc, wf, o), k = 0.018; on(a, b, za, zb, uA, uB, 0, glass[0] * r3[0] + c[0] * k, glass[1] * r3[1] + c[1] * k, glass[2] * r3[2] + c[2] * k, WALL, hitSign ? [hitSign.who, 190, 0, 0] : null); } else if (run && !piers) run.b = b; else { flush(); run = {a, b}; } continue; }
           flush(); f.at(s, t, p3); const [x, y, z] = p3, c = room(sc, wf, o), bright = 2 ** (sc[2] ** 1.5 * 5.4 - 4), flat = hypot(x, 60), up = clamp((z - ALT) / flat, -1.5, 1.5); let deep = up > 0 ? mix(0.62, 1.7, min(1, up * 1.6)) : mix(0.62, 0.5, min(1, -up)); deep *= 0.6 + 0.35 * sc[1];
           const c2 = white(iu + 17, iv + 31, face * 7 + seed_ + 5), blind = c2[0] < 0.38 ? 1 - 0.9 * c2[1] : 2, cur = c2[1] > 0.62 ? 0.06 + 0.34 * c2[2] : 0, dist = abs(x); mirrored(x, y, z, nx, ny, nz, r3); const gl = [glass[0] * r3[0], glass[1] * r3[1], glass[2] * r3[2]];
           const pane = (l0, l1, h0, h1, k) => { const v = bright * deep * k; on(mix(a, b, l0), mix(a, b, l1), mix(za, zb, h0), mix(za, zb, h1), uA, uB, 0, c[0] * v + gl[0], c[1] * v + gl[1], c[2] * v + gl[2], LAMP, null); };
@@ -532,9 +533,9 @@
       for (let j = 0; j < ROWS; j++) for (let x = 26; x < XT; x += 6) for (const s of [-1, 1]) for (const e of [-3, 3]) if (![0, 1, 2, 3, 4].some(k => abs(x - SIDE(k)) < 5)) ground(s * x, 60 * j + e, 6, 6, true);
       for (let y = 5; y < LEN; y += 10) for (let x = -XT + 5; x < XT; x += 10) if (abs(x) > 24) ground(x, y, 10, 10, false);
       const lamp = (x, y, z, ax, dr, half, m, tilt) => { const nx = ax ? dr : 0, ny = ax ? 0 : dr, l = hypot(1, tilt); tile(x, y, z, ax ? 0 : 1, ax ? 1 : 0, 0, nx / l, ny / l, tilt / l, half * 1.3, half, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); };
-      const RED = {e: [1, 0.07, 0.05], s: 0.6};      // (a tail lamp: on film it burns out to pink and its halo is red. Here the halo comes from the glow, so the lamp itself stays red)
+      const RED = {e: [1, 0.16, 0.13], s: 1.1};      // (a tail lamp: on film it burns out to pink and its halo is red. Here the halo comes from the glow, so the lamp itself stays red)
       for (const c of cars) { if (!mine()) continue; if (!seen(c.x, c.y, c.z + 1, 0, 0, 1)) continue; const L = c.big ? 9.5 : 4.5, W_ = c.big ? 2.5 : 1.8, h = c.big ? 3 : 1.4, z = c.z - 0.45, ux = c.ax ? 1 : 0, uy = c.ax ? 0 : 1, close = abs(c.x) < 60 && !small; if (close) { shone(c.x, c.y, z + h, 0, 0, 1, false, E); const m = MAT['body' + c.c].c, k = 0.6, sheen = 0.05; mirrored(c.x, c.y, z + h, 0, 0, 1, r3); tile(c.x, c.y, z + h * (c.big ? 1 : 0.55), ux, uy, 0, 0, 0, 1, L / 2, W_ / 2, m[0] * E[0] * k + r3[0] * sheen, m[1] * E[1] * k + r3[1] * sheen, m[2] * E[2] * k + r3[2] * sheen, TRIM, null); if (!c.big) tile(c.x, c.y, z + h, ux, uy, 0, 0, 0, 1, L * 0.22, W_ * 0.4, r3[0] * 0.12, r3[1] * 0.12, r3[2] * 0.12, TRIM, null); for (const s of [-1, 1]) tile(c.x - uy * s * W_ / 2, c.y + ux * s * W_ / 2, z + h * 0.3, ux, uy, 0, -uy * s, ux * s, 0, L / 2, h * 0.3, m[0] * E[0] * 0.5, m[1] * E[1] * 0.5, m[2] * E[2] * 0.5, TRIM, null); }
-        for (const e of [-0.62, 0.62]) for (const end of [1, -1]) { const x = c.x + ux * c.dr * end * L / 2 - uy * e, y = c.y + uy * c.dr * end * L / 2 + ux * e; lamp(x, y, c.z, c.ax, c.dr * end, c.q * 1.1, end > 0 ? MAT.t_white : RED, 1.2); } }
+        for (const e of [-0.62, 0.62]) for (const end of [1, -1]) { const x = c.x + ux * c.dr * end * L / 2 - uy * e, y = c.y + uy * c.dr * end * L / 2 + ux * e; lamp(x, y, c.z, c.ax, c.dr * end, c.q * 1.5, end > 0 ? MAT.t_white : RED, 1.2); } }
       for (const [x, y, z, w, d, h, mat] of tiny) { if (!mine()) continue; const m = MAT[mat]; if (mat === 'paint' && (small || !seen(x, y, z, 0, 0, 1))) continue; tile(x, y, z + h, 1, 0, 0, 0, 0, 1, w / 2, d / 2, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); if (mat === 'lamp') tile(x, y - d / 2, z + h / 2, 1, 0, 0, 0, -1, 0, w / 2, h / 2, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); }
       for (const f of flyers) if (mine()) flyer(f);
     }
@@ -562,8 +563,9 @@
       return {n, t0, t1, t2, w};
     }
     // the haze: its colour in every cell, as it will look on the screen, and how thick it hangs there; a cell more at both ends, where the repeats meet
+    const TINT = [1.04, 0.955, 0.98];      // (low down a little more rose than the film gives, measured against the Blender stills)
     function haze() {
-      const nz = JY + 2, data = new Float32Array(JX * JZ * nz * 4); for (let b = 0; b < nz; b++) for (let c = 0; c < JZ; c++) for (let a = 0; a < JX; a++) { const y = ((JY - b) % JY + JY) % JY, q = (a + JX * (y + JY * c)) * 3, o = (a + JX * (c + JZ * b)) * 4, z = (c + 0.5) * JV, v = film(J[q] * 0.95, J[q + 1] * 0.95, J[q + 2] * 0.95); data[o] = v[0]; data[o + 1] = v[1]; data[o + 2] = v[2]; data[o + 3] = 10 * (0.00095 + 0.0022 * exp(-z / 42)); }
+      const nz = JY + 2, data = new Float32Array(JX * JZ * nz * 4); for (let b = 0; b < nz; b++) for (let c = 0; c < JZ; c++) for (let a = 0; a < JX; a++) { const y = ((JY - b) % JY + JY) % JY, q = (a + JX * (y + JY * c)) * 3, o = (a + JX * (c + JZ * b)) * 4, z = (c + 0.5) * JV, rose = clamp((320 - z) / 220, 0, 1), v = film(J[q] * 0.95, J[q + 1] * 0.95, J[q + 2] * 0.95); data[o] = v[0] * mix(1, TINT[0], rose); data[o + 1] = v[1] * mix(1, TINT[1], rose); data[o + 2] = v[2] * mix(1, TINT[2], rose); data[o + 3] = 10 * (0.00095 + 0.0022 * exp(-z / 42)); }
       const s = film(...JSKY); return {data, nx: JX, ny: JZ, nz, sky: [...s]};
     }
     const path = () => { const l = []; for (let y = 0; y <= LEN; y += 10) l.push([way(y) / 10, -y / 10]); return l; };
