@@ -2052,11 +2052,11 @@ void main(){
   float t0 = max(0.0, b - h), t1 = min(far, b + h); if (t1 <= t0) discard;
   // where the line of sight comes nearest to the light
   float l = length(e), ed = dot(e, d), k = max(l * l - ed * ed, 1e-3), s = clamp((dot(a, d) * ed - dot(a, e)) / k, 0.0, 1.0); vec3 n = a + e * s, ax = e / max(l, 1e-3); float at = dot(n, d), r2 = vA.w * vA.w, D = sqrt(max(dot(n, n) - at * at, 0.0) + r2), a0 = atan((t0 - at) / D), a1 = atan((t1 - at) / D), sum = 0.0;
-  const int N = 7;
+  const int N = 5;
   for (int i = 0; i < N; i++) {
     float t = at + D * tan(mix(a0, a1, (float(i) + 0.5) / float(N))); vec3 p = d * t, w = p - a; float along = dot(w, ax), g2 = max(dot(w, w) - along * along, 0.0) + r2, g = sqrt(g2), E = l < 0.3 ? 1.0 / (dot(p - c, p - c) + r2) : (atan((l - along) / g) + atan(along / g)) / (g * l);
     vec3 v = p - c; float m = length(v), face = vN.w < 0.5 ? 1.0 : dot(p - n, vN.xyz) / max(length(p - n), 1e-3); face = vN.w < 0.5 ? 1.0 : vN.w < 1.5 ? smoothstep(-0.25, 0.7, face) * (0.35 + 0.65 * max(face, 0.0)) : 2.2 * pow(max(face, 0.0), 3.0) + 0.05;
-    float win = max(0.0, 1.0 - m * m / (R * R)), mist = 1.0; vec3 wp = p + uEye; if (uHow.y > 0.0) mist = mix(1.0, 0.25 + 1.5 * smoothstep(0.2, 0.8, vn(wp * vec3(0.11, 0.16, 0.11) + vec3(0.13, -0.05, 0.08) * uHow.z) * 0.65 + 0.35 * vn(wp * 0.31 - 0.11 * uHow.z)), uHow.y);
+    float win = max(0.0, 1.0 - m * m / (R * R)), mist = 1.0; vec3 wp = p + uEye; if (uHow.y > 0.0) mist = mix(1.0, 0.25 + 1.5 * smoothstep(0.2, 0.8, vn(wp * vec3(0.14, 0.2, 0.14) + vec3(0.13, -0.05, 0.08) * uHow.z)), uHow.y);
     sum += E * face * win * win * mist * exp(-uHow.w * length(p - n)) * t / (t + 7.0) * textureLod(uVeil, vec3(uv, sqrt(min(t / uHow.x, 1.0))), 0.0).a * (D * D + (t - at) * (t - at)) / D;
   }
   o = vec4(vC.rgb * sum * (a1 - a0) / float(N), 1.0);
@@ -2366,11 +2366,11 @@ void main(){
       pass(softProg, T.tmp.fbo, w, h, t.tx, t.rb); gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uDepth, 4); gl.uniform2f(U.uNF, 0.1 * un, 3000 * un); gl.uniform3f(U.uLens, P.aperture * un * h / (2 * Math.tan(fovy / 2)), P.focus * un, (S.ref || h) * 0.03); draw3(); bind(3, null); bind(4, null);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
-    /* what shines, shining into the haze: of all the scene's lights the ones that matter most from here, those that flicker as they burn now. Worked out a third as large as the picture */
+    /* what shines, shining into the haze: of all the scene's lights the ones that matter most from here, those that flicker as they burn now. Worked out a quarter as large as the picture */
     const neon = {vao: null, buf: null, data: null, n: 0};
     function neonOver(P, S, c, w, h, fovy) {
       const G = scene.store.glows; if (!G || !(P.airneon > 0.001) || !veil.on || !floats || P.clear) return;
-      const MAX = matchMedia('(pointer:coarse)').matches ? 70 : 170, L = scene.store.air.along[2], far = 400, wide = P.airglow == null ? 1 : P.airglow, list = [], f = c.look, th = Math.tan(fovy / 2), as = w / h, {r, u} = axesOf(c), side = Math.hypot(th, th * as), cone = 1 / Math.sqrt(1 + side * side), sine = side * cone;
+      const MAX = matchMedia('(pointer:coarse)').matches ? 60 : 130, L = scene.store.air.along[2], far = 400, wide = P.airglow == null ? 1 : P.airglow, list = [], f = c.look, th = Math.tan(fovy / 2), as = w / h, {r, u} = axesOf(c), side = Math.hypot(th, th * as), cone = 1 / Math.sqrt(1 + side * side), sine = side * cone;
       for (let i = 0; i < G.length; i += 16) {
         const mz = (G[i + 2] + G[i + 6]) / 2, dz = L * Math.round((c.z - mz) / L), x = (G[i] + G[i + 4]) / 2 - c.x, y = (G[i + 1] + G[i + 5]) / 2 - c.y, z = mz + dz - c.z, d = Math.hypot(x, y, z), R = G[i + 7] * wide + 0.5 * Math.hypot(G[i + 4] - G[i], G[i + 5] - G[i + 1], G[i + 6] - G[i + 2]); if (d > far) continue;
         const on = x * f[0] + y * f[1] + z * f[2], out = Math.sqrt(Math.max(0, d * d - on * on)); if (d > R && (on < -R || out * cone - on * sine > R)) continue;      // (outside the picture)
@@ -2379,7 +2379,7 @@ void main(){
       list.sort((a, b) => b[0] - a[0]); const least = list.length > MAX ? list[MAX][0] : 0, n = Math.min(MAX, list.length); if (!n) return; if (!neon.data) neon.data = new Float32Array(MAX * 16); const D = neon.data;
       for (let k = 0; k < n; k++) { const [e, i, dz, burn, R] = list[k], o = k * 16, g = burn * (least ? Math.min(1, (e / least - 1) * 2) : 1); D.set(G.subarray(i, i + 16), o); D[o + 2] += dz; D[o + 6] += dz; D[o + 7] = R; for (let q = 8; q < 11; q++) D[o + q] *= g; D[o + 15] = G[i + 11]; [D[o + 3], D[o + 11]] = [G[i + 3], 0]; }      // (the last ones on the list fade, so that none pops in)
       if (!neon.vao) { neon.vao = gl.createVertexArray(); neon.buf = gl.createBuffer(); gl.bindVertexArray(neon.vao); gl.bindBuffer(gl.ARRAY_BUFFER, neon.buf); gl.bufferData(gl.ARRAY_BUFFER, D.byteLength, gl.DYNAMIC_DRAW); for (let k = 0; k < 4; k++) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, 64, k * 16); gl.vertexAttribDivisor(k, 1); } }
-      const {glowProg, glowOut} = neonProgs(), U = glowProg.U, X = glowOut.U, t = T.scene, un = scene.unit; if (!T.neon) T.neon = hotTarget(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 3)), false);
+      const {glowProg, glowOut} = neonProgs(), U = glowProg.U, X = glowOut.U, t = T.scene, un = scene.unit; if (!T.neon) T.neon = hotTarget(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 4)), false);
       gl.bindVertexArray(neon.vao); gl.bindBuffer(gl.ARRAY_BUFFER, neon.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 16); gl.bindBuffer(gl.ARRAY_BUFFER, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.neon.fbo); gl.viewport(0, 0, T.neon.w, T.neon.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(glowProg.prog); bind(3, t.rb); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindTexture(gl.TEXTURE_3D, veil.tx[1]);
       eyeTo(U, c, fovy, as); gl.uniform1i(U.uDepth, 3); gl.uniform1i(U.uVeil, 4); gl.uniform2f(U.uRes, T.neon.w, T.neon.h); gl.uniform4f(U.uHow, scene.store.air.reach, P.airpatch, S.clock * P.airdrift, 0.06 / wide); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.bindTexture(gl.TEXTURE_3D, null);
