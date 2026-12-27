@@ -212,24 +212,27 @@ vec3 wave(vec3 p, vec3 nat, float dist){
   /* The bending alley (store.bend.warp): a straight street, wound about a line along it and then curled up round a cylinder that lies on its back over it. Both are
      measured from where you stand, so there the ground is flat and up is up, and the street moves past like a belt. bentTo: a place in the straight street to where it is
      seen; unbent: back again; bentAt: how a small thing there is turned and stretched. The picture in the wet floor is the street turned over first (uWarpTo.w).
-     The same in JavaScript: warpOf. */
-  const SH_WARP = `uniform vec4 uWarp, uWarpTo; uniform float uWarpY;      // curl and winding (angle a metre), how high the line is that it winds about, where you stand; in use, how far it is drawn, how gradually it ends, turned over (about uWarpY)
+     A city (store.warps) also curves to the side: uWarpTurn is the way it curls in, seen along the street (1, 0: up). The same in JavaScript: warpOf. */
+  const SH_WARP = `uniform vec4 uWarp, uWarpTo; uniform vec2 uWarpTurn; uniform float uWarpY;      // curl and winding (angle a metre), how high the line is that it winds about, where you stand; in use, how far it is drawn, how gradually it ends, turned over (about uWarpY)
+vec2 turnIn(vec2 p){ return vec2(uWarpTurn.x * p.x - uWarpTurn.y * p.y, uWarpTurn.x * p.y + uWarpTurn.y * p.x); }
+vec2 turnOut(vec2 p){ return vec2(uWarpTurn.x * p.x + uWarpTurn.y * p.y, uWarpTurn.x * p.y - uWarpTurn.y * p.x); }
 vec3 bentTo(vec3 p){
   if (uWarpTo.w > 0.5) p.y = 2.0 * uWarpY - p.y;
   float d = uWarp.w - p.z, a = uWarp.y * d, b = uWarp.x * d, c = cos(a), s = sin(a), y = p.y - uWarp.z, up = uWarp.z + s * p.x + c * y, h = sin(0.5 * b);
-  return vec3(c * p.x - s * y, up * cos(b) + (abs(b) < 1e-3 ? 0.5 * b : 2.0 * h * h / b) * d, uWarp.w - (abs(b) < 1e-3 ? 1.0 : sin(b) / b) * d + up * sin(b));
+  vec2 q = turnIn(vec2(c * p.x - s * y, up));
+  return vec3(turnOut(vec2(q.x, q.y * cos(b) + (abs(b) < 1e-3 ? 0.5 * b : 2.0 * h * h / b) * d)), uWarp.w - (abs(b) < 1e-3 ? 1.0 : sin(b) / b) * d + q.y * sin(b));
 }
+vec3 curledWay(vec3 t, float k, float cb, float sb){ vec2 q = turnIn(t.xy); return vec3(turnOut(vec2(q.x, q.y * cb - k * sb * t.z)), q.y * sb + k * cb * t.z); }
 mat3 bentAt(vec3 p){
   float m = uWarpTo.w > 0.5 ? -1.0 : 1.0; if (m < 0.0) p.y = 2.0 * uWarpY - p.y;
-  float d = uWarp.w - p.z, a = uWarp.y * d, b = uWarp.x * d, c = cos(a), s = sin(a), y = p.y - uWarp.z, x1 = c * p.x - s * y, up = uWarp.z + s * p.x + c * y, k = 1.0 - uWarp.x * up, cb = cos(b), sb = sin(b);
-  float ty = -uWarp.y * x1;
-  return mat3(c, s * cb, s * sb, m * -s, m * c * cb, m * c * sb, uWarp.y * (up - uWarp.z), ty * cb - k * sb, ty * sb + k * cb);
+  float d = uWarp.w - p.z, a = uWarp.y * d, b = uWarp.x * d, c = cos(a), s = sin(a), y = p.y - uWarp.z, x1 = c * p.x - s * y, up = uWarp.z + s * p.x + c * y, k = 1.0 - uWarp.x * turnIn(vec2(x1, up)).y, cb = cos(b), sb = sin(b);
+  return mat3(curledWay(vec3(c, s, 0.0), k, cb, sb), curledWay(vec3(m * -s, m * c, 0.0), k, cb, sb), curledWay(vec3(uWarp.y * (up - uWarp.z), -uWarp.y * x1, 1.0), k, cb, sb));
 }
 vec3 unbent(vec3 p){
-  float d = uWarp.w - p.z, y = p.y;
+  p.xy = turnIn(p.xy); float d = uWarp.w - p.z, y = p.y;
   if (abs(uWarp.x) < 2e-4) y -= 0.5 * d * d * uWarp.x;
   else { float R = 1.0 / uWarp.x, g = sign(R), v = R - p.y; d = atan(g * d, g * v) * R; y = R - g * length(vec2(v, uWarp.w - p.z)); }
-  float a = uWarp.y * d, c = cos(a), s = sin(a); y -= uWarp.z;
+  float a = uWarp.y * d, c = cos(a), s = sin(a); vec2 o = turnOut(vec2(p.x, y)); p.x = o.x; y = o.y - uWarp.z;
   vec3 q = vec3(c * p.x + s * y, uWarp.z - s * p.x + c * y, uWarp.w - d); if (uWarpTo.w > 0.5) q.y = 2.0 * uWarpY - q.y; return q;
 }
 // how much of it is still there: 1, and 0 where it ends
@@ -277,8 +280,9 @@ bool behindFloor(vec3 p, vec3 eye){
 }
 // laid: where it belongs, placed: where it is seen (the same, unless the street is warped; turned() then goes by the last thing placed)
 mat3 gBent = mat3(1.0);
-vec3 turned(vec3 v){ if (warped()) return gBent * (uTurn[gCopy] * v); if (uBent > 0.5) return uTurn[gCopy] * v; return vec3(uCopy.x * v.x - uCopy.y * v.z, v.y, uCopy.y * v.x + uCopy.x * v.z); }
-vec3 laid(vec3 p){ if (uBent > 0.5) return uTurn[gCopy] * p + uShift[gCopy]; return turned(p) + vec3(uCopy.z, uCopyB.x, uCopy.w); }
+vec3 inCopy(vec3 v){ if (uBent > 0.5) return uTurn[gCopy] * v; return vec3(uCopy.x * v.x - uCopy.y * v.z, v.y, uCopy.y * v.x + uCopy.x * v.z); }
+vec3 turned(vec3 v){ return warped() ? gBent * inCopy(v) : inCopy(v); }
+vec3 laid(vec3 p){ return inCopy(p) + (uBent > 0.5 ? uShift[gCopy] : vec3(uCopy.z, uCopyB.x, uCopy.w)); }
 vec3 placed(vec3 p){ if (warped()) { p = laid(p); gBent = bentAt(p); return bentTo(p); } return laid(p); }
 // is this bit of ground part of a floor that is a picture now?
 bool isPainted(vec3 at){ return uBent < 0.5 || abs(at.y) < 0.015 || uFloorB.w < 1e4 && abs(dot(at, uFloorB.xyz) - uFloorB.w) < 0.015; }
@@ -756,7 +760,7 @@ void main(){
 #endif
   }
   // (a street that winds may pass before a part of itself: the wet floor's depths hide what lies behind it. A little nearer than it is, for what stands on it)
-  if (warped()) { vec4 q = uProj * vec4(t.xyz * max(0.94 + 0.25 / t.z, 0.4), 1.0); gl_Position.z = clamp(q.z / q.w, -0.999, 0.999); }
+  if (warped() && uPetals.y < 2.5) { vec4 q = uProj * vec4(t.xyz * max(0.94 + 0.25 / t.z, 0.4), 1.0); gl_Position.z = clamp(q.z / q.w, -0.999, 0.999); }
   vP = c;
 
   // a splat is a flattened blob, so its thinnest axis is the surface normal
@@ -967,6 +971,38 @@ void main(){
       });
       return {order: all.subarray(0, at), parts};
     }
+    // the same for a city of walls that curves as it is drawn (warpOf), a list for each copy. How it curves at each place along it is looked up in a table
+    function sortWound(pos, count, pick, back) {
+      if (room.n < count) room = {n: count, ids: new Uint32Array(count), d: new Float32Array(count), keys: new Uint16Array(count), counts: new Uint32Array(B)};
+      if (room.of !== pos) { room.of = pos; const b = room.box = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity]; for (let i = 0; i < pos.length; i++) { const k = i % 3 * 2, v = pos[i]; if (v < b[k]) b[k] = v; if (v > b[k + 1]) b[k + 1] = v; } room.mine = Float32Array.from({length: 65536}, (_, i) => (i * 0.618034) % 1); }
+      const {leaf, face, cone, fine, wound} = pick, {curl, wind, high: H, up: tc, side: ts, reach, shifts, e: [ex, ey, ez], f: [fx, fy, fz]} = wound, {ids, d, keys, counts, box, mine} = room, all = back && back.length >= count * shifts.length ? back : new Uint32Array(count * shifts.length), parts = [];
+      const {sin, cos, abs, sqrt, min, max, hypot, acos, asin, ceil} = Math, grain = Float64Array.from({length: 128}, (_, k) => 2 * Math.exp((k - 9) / 4 - 10) * fine.focal), STEP = 0.1, lo = box[4], steps = ceil((box[5] - lo) / STEP) + 1, T = new Float64Array(steps * 6), off = new Uint8Array(steps), rim = 8 + 127 * min(1, abs(wind) * 60), wide = acos(max(-1, cone)); let at = 0;
+      const X0 = (box[0] + box[1]) / 2, Y0 = (box[2] + box[3]) / 2, R = hypot(box[1] - box[0], box[3] - box[2]) / 2 + 1;
+      for (const shift of shifts) {
+        let n = 0, mn = Infinity, mx = -Infinity, any = false; if (!shift) { parts.push([at, 0]); continue; } const [sx, sz] = shift;
+        for (let i = 0; i < steps; i++) {
+          const D = ez - (lo + (i + 0.5) * STEP + sz), a = wind * D, b = curl * D, s = sin(b / 2), o = i * 6, small = abs(b) < 1e-6; off[i] = 1; if (abs(D) > reach) continue;
+          const ca = T[o] = cos(a), sa = T[o + 1] = sin(a), cb = T[o + 2] = cos(b), sb = T[o + 3] = sin(b), ty = T[o + 4] = small ? 0 : 2 * s * s / b * D, tz = T[o + 5] = (small ? 1 : sin(b) / b) * D;
+          // the whole slice: a ball round it says whether it is off the picture, or too far off in the fog
+          const x1 = ca * (X0 + sx) - sa * (Y0 - H), u1 = H + sa * (X0 + sx) + ca * (Y0 - H), p = tc * x1 - ts * u1, u = tc * u1 + ts * x1, q = u * cb + ty, x = tc * p + ts * q - ex, y = tc * q - ts * p - ey, z = u * sb - tz, l = hypot(x, y, z);
+          if (l > R + 4 && (l - R > fine.far || cone > -1 && acos(max(-1, min(1, (x * fx + y * fy + z * fz) / l))) > wide + asin(R / l))) continue;
+          off[i] = 0; any = true;
+        }
+        if (any) for (let i = 0, j = 0; i < count; i++, j += 3) {
+          const k = (pos[j + 2] - lo) / STEP | 0; if (off[k]) continue; const o = k * 6, ca = T[o], sa = T[o + 1], cb = T[o + 2], sb = T[o + 3];
+          const x0 = pos[j] + sx, y0 = pos[j + 1] - H, x1 = ca * x0 - sa * y0, u1 = H + sa * x0 + ca * y0, p = tc * x1 - ts * u1, u = tc * u1 + ts * x1, q = u * cb + T[o + 4], x = tc * p + ts * q - ex, y = tc * q - ts * p - ey, z = u * sb - T[o + 5], v = x * fx + y * fy + z * fz, l2 = x * x + y * y + z * z, what = leaf[i];
+          if (l2 > 16) { const l = sqrt(l2); if (v < cone * l) continue;
+            const g = grain[what & 127] / l / (1.1 + l / fine.haze), m = mine[i & 65535]; if (m > g * g + 0.02 && g < 1) continue;
+            const far = l / fine.far, e = far <= 0.8 ? 1 : far >= 1 ? 0 : 1 - (far - 0.8) * (far - 0.8) * 25 * (3 - 10 * (far - 0.8)); if (e < 1 && m > min(1, g * g) * e + 0.02) continue;
+            const a0 = face[j], b0 = face[j + 1], c0 = face[j + 2], a1 = ca * a0 - sa * b0, b1 = sa * a0 + ca * b0, p1 = tc * a1 - ts * b1, w1 = tc * b1 + ts * a1, q1 = w1 * cb - c0 * sb; if (x * (tc * p1 + ts * q1) + y * (tc * q1 - ts * p1) + z * (w1 * sb + c0 * cb) > rim * l) continue; }
+          const w = what > 137 ? v - 0.3 : v; ids[n] = i; d[n++] = w; if (w < mn) mn = w; if (w > mx) mx = w;
+        }
+        const s = (B - 1) / ((mx - mn) || 1); counts.fill(0); for (let i = 0; i < n; i++) { const k = ((mx - d[i]) * s) | 0; keys[i] = k; counts[k]++; }
+        let sum = at; for (let k = 0; k < B; k++) { const c = counts[k]; counts[k] = sum; sum += c; } for (let i = 0; i < n; i++) all[counts[keys[i]]++] = ids[i];
+        parts.push([at, n]); at += n;
+      }
+      return {order: all.subarray(0, at), parts};
+    }
     // for a scene that bends: all its copies in one order, since they pass before and behind each other. An entry: which splat, and in its top bits which copy.
     // pick.ways: for each copy the eye and the way it looks, as that copy has them; pick.streets: { from, end, c, r } the store's stretches and the balls round them
     function sortBent(pos, pick, share, back) {
@@ -1019,7 +1055,7 @@ void main(){
         } });
       return {order: inOrder(ids, d, n, mn, mx, back), parts: [[0, n]]};
     }`;
-  const {sortAll, sortSeen, sortBent, sortWarped} = new Function(sortSrc + '; return {sortAll, sortSeen, sortBent, sortWarped};')();
+  const {sortAll, sortSeen, sortBent, sortWarped, sortWound} = new Function(sortSrc + '; return {sortAll, sortSeen, sortBent, sortWarped, sortWound};')();
 
   // ---------- a scene ----------
   // Every source (jungle, .ply, .spz) is turned into the same three textures:
@@ -1339,9 +1375,9 @@ void main(){
       // (in the mirror picture two thirds of them, far away, bring a fifteenth of the points)
       drawBent(U, d, eye, m, slack, copies, use, warp, least) {
         const sides = [[1, 0], [-1, 0], [1, 1], [-1, 1]].map(([s, k]) => { const v = [0, 4, 8, 12].map(i => m[i + 3] + s * m[i + k]), l = Math.hypot(v[0], v[1], v[2]); return v.map(q => q / l); }), all = []; let sum = 0;
-        for (const q of copies) for (const c of chunks) {
-          const b = c.box, z = (b[2] + b[5]) / 2 + q.m.t[2], r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2; if (Math.abs(z - warp.z) > warp.reach + r || q.side && Math.abs(z - warp.z) < warp.beside) continue;
-          const w = warp.to([(b[0] + b[3]) / 2 + q.m.t[0], (b[1] + b[4]) / 2, z]), far = Math.hypot(w[0] - eye.x, w[1] - eye.y, w[2] - eye.z); sum += c.area * wants(far);
+        for (const q of copies) if (q.part !== 'sky') for (const c of chunks) {
+          const b = c.box, t = q.m.t || [q.m.x, q.m.y, q.m.z], z = (b[2] + b[5]) / 2 + t[2], r = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2; if (Math.abs(z - warp.z) > warp.reach + r || q.side && Math.abs(z - warp.z) < warp.beside) continue;
+          const w = warp.to([(b[0] + b[3]) / 2 + t[0], (b[1] + b[4]) / 2, z]), far = Math.hypot(w[0] - eye.x, w[1] - eye.y, w[2] - eye.z); sum += c.area * wants(far);
           if (slack === Infinity || sides.every(s => s[0] * w[0] + s[1] * w[1] + s[2] * w[2] + s[3] > -1.6 * r - slack)) all.push([q, c, Math.max(0, far - 1.2 * r)]);
         }
         const rate = budget * d / (sum || 1); let now = null; gl.uniform4f(U.uDens, rate, near, fade, maxR); gl.uniform1f(U.uPtBase, 1.7); gl.bindVertexArray(vao);
@@ -1527,12 +1563,17 @@ void main(){
      round in 48 metres. The shaders do the same (SH_WARP). to / from: a place in the straight street to where it is seen and back, way: the same for a direction there.
      over: as in the picture in a floor of that height. beside: from how far off the streets next to it are drawn (nearer, this one's houses hide them) */
   function warpOf(scene, P, c) {
-    const g = scene.bend; if (!g || !g.warp) return null;
-    const {sin, cos, abs, sign, hypot, atan2, PI} = Math, curl = (P.curl == null ? 1 : P.curl) * PI / g.reach, wind = (P.twist || 0) * 2 * PI / 48, high = P.twisthigh == null ? 2 : P.twisthigh, z0 = c.z;
-    const to = ([x, y, z], over) => { if (over != null) y = 2 * over - y; const d = z0 - z, a = wind * d, b = curl * d, s = sin(a), k = cos(a), up = high + s * x + k * (y - high), h = sin(b / 2), small = abs(b) < 1e-6; return [k * x - s * (y - high), up * cos(b) + (small ? 0 : 2 * h * h / b) * d, z0 - (small ? 1 : sin(b) / b) * d + up * sin(b)]; };
-    const from = ([x, y, z]) => { let d = z0 - z; if (abs(curl) > 1e-6) { const R = 1 / curl, s = sign(R), v = R - y; y = R - s * hypot(v, d); d = atan2(s * d, s * v) * R; } const a = wind * d, k = cos(a), s = sin(a); y -= high; return [k * x + s * y, high - s * x + k * y, z0 - d]; };
+    const city = scene.store.warps, g = city || scene.bend; if (!city && (!g || !g.warp)) return null;
+    const {sin, cos, abs, sign, hypot, atan2, min, PI} = Math, z0 = c.z; let curl, wind, high, up_ = 1, side_ = 0;
+    if (!city) { curl = (P.curl == null ? 1 : P.curl) * PI / g.reach; wind = (P.twist || 0) * 2 * PI / 48; high = P.twisthigh == null ? 2 : P.twisthigh; }
+    else {      // a whole city (store.warps: how far it is drawn, how far one twist is): up and to the side at once, turning about the height you fly at
+      const a = P.cityup || 0, b = P.cityside || 0, l = hypot(a, b); if (!l && !P.citytwist) return null; curl = min(1, l) * PI / g.reach; if (l) { up_ = a / l; side_ = b / l; } wind = (P.citytwist || 0) * 2 * PI / g.turn; high = c.y;
+    }
+    const turnIn = (x, y) => [up_ * x - side_ * y, up_ * y + side_ * x], turnOut = (x, y) => [up_ * x + side_ * y, up_ * y - side_ * x];
+    const to = ([x, y, z], over) => { if (over != null) y = 2 * over - y; const d = z0 - z, a = wind * d, b = curl * d, s = sin(a), k = cos(a), up = high + s * x + k * (y - high), h = sin(b / 2), small = abs(b) < 1e-6, [p, q] = turnIn(k * x - s * (y - high), up); return [...turnOut(p, q * cos(b) + (small ? 0 : 2 * h * h / b) * d), z0 - (small ? 1 : sin(b) / b) * d + q * sin(b)]; };
+    const from = ([x, y, z]) => { [x, y] = turnIn(x, y); let d = z0 - z; if (abs(curl) > 1e-6) { const R = 1 / curl, s = sign(R), v = R - y; y = R - s * hypot(v, d); d = atan2(s * d, s * v) * R; } const a = wind * d, k = cos(a), s = sin(a); [x, y] = turnOut(x, y); y -= high; return [k * x + s * y, high - s * x + k * y, z0 - d]; };
     const way = (p, v, over) => { const e = 0.01, a = to(p.map((q, i) => q + v[i] * e), over), b = to(p.map((q, i) => q - v[i] * e), over), w = a.map((q, i) => q - b[i]), l = hypot(...w) || 1; return w.map(q => q / l); };
-    return {curl, wind, high, z: z0, reach: g.reach, beside: c.y < 6 ? 12 : 0, fade: Math.min(14, Math.max(0, 1 - abs(curl) * g.reach / PI) * 60), to, from, way};
+    return {curl, wind, high, up: up_, side: side_, z: z0, reach: g.reach, beside: !city && c.y < 6 ? 12 : 0, fade: Math.min(14, Math.max(0, 1 - abs(curl) * g.reach / PI) * 60), to, from, way};
   }
   // the ways a view looks, and what is right and up in it
   function axesOf(c) {
@@ -1645,7 +1686,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uStrip','uWho','uLevels','uFloorWho','uFlick'];
+  const UNIFORMS = ['uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY', 'uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1877,13 +1918,13 @@ void main(){
   /* Fog (store.air.mist). The room before the camera is cut into slices, nearer ones thinner. First how thick the fog is in every bit of each slice, and what colour
      it has there (the scene's own cells, broken up into banks and wisps that drift); then, for every slice, all the fog between it and the eye added up. That is
      looked up by everything drawn (SH_VEIL), and the last slice is what lies behind it all */
-  const fogProg = postProgram(`precision highp sampler3D; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow, uLook;      // uHow: how thick, how patchy, its clock, how far it reaches; uLook: how thick it is near by, how much of its colour is its own (not turned teal and pale)
+  const fogProg = postProgram(SH_WARP + `precision highp sampler3D; uniform sampler3D uAir; uniform vec3 uEye, uFwd, uRight, uUp, uAlong, uLo, uSize; uniform vec4 uHow, uLook;      // uHow: how thick, how patchy, its clock, how far it reaches; uLook: how thick it is near by, how much of its colour is its own (not turned teal and pale)
     uniform float uS; const float SEED = 31.0;
     float h3(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
     float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 e = vec2(0.0, 1.0);
       return mix(mix(mix(h3(i), h3(i + e.yxx), f.x), mix(h3(i + e.xyx), h3(i + e.yyx), f.x), f.y), mix(mix(h3(i + e.xxy), h3(i + e.yxy), f.x), mix(h3(i + e.xyy), h3(i + e.yyy), f.x), f.y), f.z); }
     void main(){
-      vec2 q = vUv * 2.0 - 1.0; vec3 d = normalize(uFwd + uRight * q.x + uUp * q.y), p = uEye + d * uHow.w * uS * uS, l = p - uAlong * floor(p.z / uAlong.z); float t = uHow.z;
+      vec2 q = vUv * 2.0 - 1.0; vec3 d = normalize(uFwd + uRight * q.x + uUp * q.y), p = uEye + d * uHow.w * uS * uS; if (warped()) p = unbent(p); vec3 l = p - uAlong * floor(p.z / uAlong.z); float t = uHow.z;
       vec4 a = texture(uAir, (l - uLo) / uSize);
             vec3 b = p * vec3(0.05, 0.075, 0.05) + vec3(t * 0.035, -t * 0.012, t * 0.02); vec3 w = vec3(vn(b + 3.1), vn(b + 17.7), vn(b + 41.3)) - 0.5;
       vec3 e = b + w * 1.5; float n = vn(e) * 0.44 + vn(e * 2.1 + 5.0 + t * 0.02) * 0.27 + vn(e * 4.4 + 11.0 - t * 0.05) * 0.18 + vn(e * 9.1 + 2.0) * 0.11;
@@ -1891,7 +1932,7 @@ void main(){
       o = vec4(a.rgb * mix(vec3(1.0), mix(mix(vec3(0.36, 0.52, 0.56), vec3(0.8), uLook.y), vec3(1.16, 1.13, 1.1), dull) * (0.9 + 0.2 * bank), uHow.y) + vec3(0.1, 0.04, 0.04) * bank * dull * uHow.y, a.a * uHow.x * mix(uLook.x, 1.0, smoothstep(34.0, 90.0, uHow.w * uS * uS)) * mix(1.0, 0.25 + 8.0 * bank * bank, uHow.y));
       // the brightest of it: in upright shafts between the towers, and rolled off to a pale, soft white instead of a flat blue
       float m = max(o.r, max(o.g, o.b)), hot = smoothstep(0.55, 0.95, m), shaft = vn(vec3(p.x * 0.42 + w.x, p.y * 0.022 + 7.0, p.z * 0.42)); m *= 1.0 - 0.3 * hot * uHow.y * (1.0 - shaft) * smoothstep(0.0, 26.0, p.y); o.rgb *= m / max(max(o.r, max(o.g, o.b)), 1e-4);
-      float to = m < 0.7 ? m : 0.7 + 0.28 * (1.0 - exp((0.7 - m) / 0.24)); o.rgb = mix(o.rgb * to / max(m, 1e-4), vec3(0.8, 0.94, 0.98) * to, 0.75 * (1.0 - uLook.y) * smoothstep(0.62, 1.05, m)); }`, ['uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uLook', 'uS']);
+      float to = m < 0.7 ? m : 0.7 + 0.28 * (1.0 - exp((0.7 - m) / 0.24)); o.rgb = mix(o.rgb * to / max(m, 1e-4), vec3(0.8, 0.94, 0.98) * to, 0.75 * (1.0 - uLook.y) * smoothstep(0.62, 1.05, m)); }`, ['uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uLook', 'uS', 'uWarp', 'uWarpTo', 'uWarpY', 'uWarpTurn']);
   const fogSum = postProgram(`precision highp sampler3D; uniform sampler3D uAir; uniform float uK, uN, uReachM;
     void main(){ ivec2 q = ivec2(gl_FragCoord.xy); vec3 sum = vec3(0.0); float T = 1.0, was = 0.0;
       for (int i = 0; i <= int(uK); i++) { float s = (float(i) + 0.5) / uN, at = s * s * uReachM; vec4 v = texelFetch(uAir, ivec3(q, i), 0); float pass = exp(-v.a * (at - was)); sum += T * (1.0 - pass) * v.rgb; T *= pass; was = at; }
@@ -1920,7 +1961,7 @@ void main(){
       }
       if (uDay > 0.5) { o = vec4(sum + (fract(jit * 91.7) - 0.5) / 255.0, T); return; }      // (by day the air is a veil of its own colour, not light on black)
       if (uSun.w > 0.5) { float s = max(dot(d, uSun.xyz), 0.0); sum *= uSun.w - 0.88 + 0.35 * s * s + 1.0 * pow(s, 12.0) + 2.4 * pow(s, 90.0); }      // (mist lit by the sun shines most round it)
-      o = vec4(pow(1.0 - exp(-sum), vec3(0.68)) + (fract(jit * 91.7) - 0.5) / 255.0, pow(T, 1.0 / 2.2)); o = mix(vec4(0.0, 0.0, 0.0, 1.0), o, lay); }`, ['uDepth', 'uSky', 'uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uSun', 'uNF', 'uClock', 'uFloorY', 'uSolid', 'uReachM', 'uDay', 'uOpen', 'uTint', 'uCell', 'uOut', 'uWarp', 'uWarpTo', 'uWarpY']);
+      o = vec4(pow(1.0 - exp(-sum), vec3(0.68)) + (fract(jit * 91.7) - 0.5) / 255.0, pow(T, 1.0 / 2.2)); o = mix(vec4(0.0, 0.0, 0.0, 1.0), o, lay); }`, ['uDepth', 'uSky', 'uAir', 'uEye', 'uFwd', 'uRight', 'uUp', 'uAlong', 'uLo', 'uSize', 'uHow', 'uSun', 'uNF', 'uClock', 'uFloorY', 'uSolid', 'uReachM', 'uDay', 'uOpen', 'uTint', 'uCell', 'uOut', 'uWarp', 'uWarpTo', 'uWarpY', 'uWarpTurn']);
   /* The sun of a scene that has one (store.sun: the direction to it): a burning white middle, short rays and a wide glare, as much of it as peeps out between what
      stands before it, which is read off the picture's depths */
   const seeProg = postProgram(`uniform highp sampler2D uDepth; uniform vec3 uAt; uniform vec2 uHow, uNF;
@@ -2135,7 +2176,7 @@ void main(){
           let pos, leaf, face, back; onmessage = e => { const m = e.data;
             if (m.pos) { pos = m.pos; leaf = m.leaf; face = m.face; back = null; return; }
             if (m.back) { back = m.back; return; }
-            if (m.pick) { m.pick.leaf = leaf; m.pick.face = face; const s = m.pick.warp ? sortWarped(pos, m.pick, m.share, back) : m.pick.ways ? sortBent(pos, m.pick, m.share, back) : sortSeen(pos, m.count, m.dirs, m.pick, back); back = null; postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
+            if (m.pick) { m.pick.leaf = leaf; m.pick.face = face; const s = m.pick.warp ? sortWarped(pos, m.pick, m.share, back) : m.pick.ways ? sortBent(pos, m.pick, m.share, back) : m.pick.wound ? sortWound(pos, m.count, m.pick, back) : sortSeen(pos, m.count, m.dirs, m.pick, back); back = null; postMessage({order: s.order, parts: s.parts, gen: m.gen, copies: m.copies}, [s.order.buffer]); return; }
             const out = sortAll(pos, m.count, m.dirs); postMessage({order: out, gen: m.gen, copies: m.copies, count: m.count}, [out.buffer]); };`], {type: 'text/javascript'}));
         worker = new Worker(url); URL.revokeObjectURL(url);
         worker.onmessage = e => { if (e.data.gen !== gen) return; coming = {...e.data, at: 0}; };
@@ -2362,7 +2403,7 @@ void main(){
       const f = c.look, th = Math.tan(fovy / 2), {r, u} = axesOf(c), aw = th * aspect, U = fogProg.U, X = fogSum.U;
       gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_3D, null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.useProgram(fogProg.prog); gl.uniform1i(U.uAir, 4);
       gl.uniform3f(U.uEye, c.x, c.y, c.z); gl.uniform3f(U.uFwd, ...f); gl.uniform3fv(U.uRight, r.map(v => v * aw)); gl.uniform3fv(U.uUp, u.map(v => v * th));
-      gl.uniform3f(U.uAlong, ...A.along); gl.uniform3f(U.uLo, A.x, A.y, A.z); gl.uniform3f(U.uSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); gl.uniform4f(U.uHow, P.air, P.airpatch, S.clock * P.airdrift, A.reach); gl.uniform4f(U.uLook, A.near == null ? 0.1 : A.near, A.own || 0, 0, 0);
+      gl.uniform3f(U.uAlong, ...A.along); gl.uniform3f(U.uLo, A.x, A.y, A.z); gl.uniform3f(U.uSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); gl.uniform4f(U.uHow, P.air, P.airpatch, S.clock * P.airdrift, A.reach); gl.uniform4f(U.uLook, A.near == null ? 0.1 : A.near, A.own || 0, 0, 0); warpTo(U, warpOf(scene, P, c));
       for (let k = 0; k < n; k++) { gl.bindFramebuffer(gl.FRAMEBUFFER, veil.fbos[0][k]); gl.uniform1f(U.uS, k / n); draw3(); }
       gl.bindTexture(gl.TEXTURE_3D, veil.tx[0]); gl.useProgram(fogSum.prog); gl.uniform1i(X.uAir, 4); gl.uniform1f(X.uN, n); gl.uniform1f(X.uReachM, A.reach);
       for (let k = 0; k < n; k++) { gl.bindFramebuffer(gl.FRAMEBUFFER, veil.fbos[1][k]); gl.uniform1f(X.uK, k); draw3(); }
@@ -2393,7 +2434,7 @@ void main(){
     // the warp for the shaders. over: turned over at this height, for the picture in the floor
     function warpTo(U, w, over) {
       gl.uniform4f(U.uWarpTo, w ? 1 : 0, w ? w.reach : 0, w ? w.fade : 1, w && over != null ? 1 : 0); if (!w) return;
-      gl.uniform4f(U.uWarp, w.curl, w.wind, w.high, w.z); gl.uniform1f(U.uWarpY, over || 0);
+      gl.uniform4f(U.uWarp, w.curl, w.wind, w.high, w.z); gl.uniform2f(U.uWarpTurn, w.up, w.side); gl.uniform1f(U.uWarpY, over || 0);
     }
     function hazeOver(t, P, S, c, fovy, aspect, low) {
       const A = scene.store.air; if (!A || A.mist || !(P.air > 0.001)) return;
@@ -2479,7 +2520,7 @@ void main(){
     const {f, r: rt, u: ut} = axesOf(c), bend = scene.bend, warp = warpOf(scene, P, c), over = how.mirror && warp ? wet.y : null;
     const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * P.sdens))), un = scene.unit;
     if (how.floorOnly) {}
-    else if (!asPts && warp) {
+    else if (!asPts && bend && warp) {
       const E = [c.x, c.y, -c.s], s = lastSort, thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50, seen = [cone, thin, warp.curl.toFixed(4), warp.wind.toFixed(4), warp.high.toFixed(2)].join('/');
       bringOrder();
       const stale = !s || s.count !== count || s.seen !== seen || bend.dot(s.f, f) < 0.9995 || Math.hypot(...s.e.map((v, i) => v - E[i])) > 0.15 * un;
@@ -2502,15 +2543,16 @@ void main(){
       // splats blend back to front: re-sort when the view has turned or moved enough, or the count changed. Of an endless scene only the two nearest copies
       // in view are drawn: each is the whole scene to sort
       const lp = copies.length > 1 ? loopOf(scene, P) : null, flat = Math.hypot(f[0], f[2]) || 1, spots = q => [0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1].map(t => { const p = lp.place((q.k + t) * lp.len), x = p[0] - c.x, z = p[1] - c.z, d = Math.hypot(x, z); return {d, on: d < 12 * un || x * f[0] + z * f[2] > 0.3 * d * flat}; });
-      const need = !lp ? copies : [copies[0], ...copies.slice(1).map(q => ({q, s: spots(q)})).filter(e => e.s.some(p => p.on)).map(e => ({q: e.q, d: Math.min(...e.s.map(p => p.d))})).sort((a, b) => a.d - b.d).filter((e, i) => i < 2 || i < 3 && e.d < (scene.store.sight || 0)).slice(0, 3).reverse().map(e => e.q)];
+      const away = q => Math.abs(q.m.z - warp.reach / 4 - c.z);      // (a curved city: all its copies within reach, the farthest first)
+      const need = !lp || warp ? copies.map(q => q).sort((a, b) => (b.part === 'sky') - (a.part === 'sky') || away(b) - away(a)) : [copies[0], ...copies.slice(1).map(q => ({q, s: spots(q)})).filter(e => e.s.some(p => p.on)).map(e => ({q: e.q, d: Math.min(...e.s.map(p => p.d))})).sort((a, b) => a.d - b.d).filter((e, i) => i < 2 || i < 3 && e.d < (scene.store.sight || 0)).slice(0, 3).reverse().map(e => e.q)];
       const s = lastSort, key = need.map(q => q.part ? q.part + q.k : '').join(), dirs = need.map(q => [f[0] * q.m.c + f[2] * q.m.s, f[1], -f[0] * q.m.s + f[2] * q.m.c]);
       const thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50;
-      const pick = !thin ? null : {cone, thin, petals: scene.store.petals || 1, few: scene.store.under ? 0.03 : fewOf(scene)[0], fine: scene.store.crisp > 2 ? {focal: h / (2 * Math.tan(fovy / 2)), haze: 45 * un, far: wallsEnd(P)} : null, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0}, seen = pick ? cone + '/' + thin + (pick.fine ? '/' + Math.round(pick.fine.focal / 20) + '/' + pick.fine.far : '') : '';
+      const pick = !thin ? null : {cone, thin, petals: scene.store.petals || 1, few: scene.store.under ? 0.03 : fewOf(scene)[0], fine: scene.store.crisp > 2 ? {focal: h / (2 * Math.tan(fovy / 2)), haze: 45 * un, far: wallsEnd(P)} : null, eyes: need.map(({m}) => { const x = c.x - m.x, z = c.z - m.z; return [x * m.c + z * m.s, c.y - m.y, -x * m.s + z * m.c]; }), sky: need.map(q => q.part === 'sky'), home: [HOME.x, HOME.y, HOME.z], farR: scene.farR || 0, wound: warp && {curl: warp.curl, wind: warp.wind, high: warp.high, up: warp.up, side: warp.side, reach: warp.reach, e: [c.x, c.y, c.z], f, shifts: need.map(q => q.part === 'sky' ? null : [q.m.x, q.m.z])}}, seen = pick ? cone + '/' + thin + (pick.fine ? '/' + Math.round(pick.fine.focal / 20) + '/' + pick.fine.far : '') + (warp ? '/' + [warp.curl * warp.up, warp.curl * warp.side, warp.wind].map(v => v.toFixed(5)).join('/') : '') : '';
       bringOrder();
       const stale = !s || s.count !== count || s.key !== key || s.seen !== seen || s.f[0] * f[0] + s.f[1] * f[1] + s.f[2] * f[2] < 0.9995 ||
         Math.hypot(s.e[0] - c.x, s.e[1] - c.y, s.e[2] - c.z) > 0.15 * scene.unit;
       if (stale && (syncSort || !worker || !drawn)) { gen++; busy = false; lastSort = {count, key, seen, f, e: [c.x, c.y, c.z]};
-        if (pick) { pick.leaf = leafOf(scene); pick.face = faceOf(scene); const o = sortSeen(scene.pos, count, dirs, pick); setOrder(o.order, need, count, o.parts); } else setOrder(sortAll(scene.pos, count, dirs), need, count); }
+        if (pick) { pick.leaf = leafOf(scene); pick.face = faceOf(scene); const o = pick.wound ? sortWound(scene.pos, count, pick) : sortSeen(scene.pos, count, dirs, pick); setOrder(o.order, need, count, o.parts); } else setOrder(sortAll(scene.pos, count, dirs), need, count); }
       else if (stale && !busy) { busy = true; worker.postMessage({count, dirs, copies: need, gen, pick}); lastSort = {count, key, seen, f, e: [c.x, c.y, c.z]}; }
       if (!drawn) return;
     }

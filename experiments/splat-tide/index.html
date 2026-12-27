@@ -75,14 +75,15 @@ function rejoin() {
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
 const xray = s => clock.xray(s), dip = s => clock.dip(s);
-const TABS = SplatTide.tabs({lamps: () => !!scene && !!scene.store.who, xray: () => xray(), dip: () => dip(), bends: () => !!scene && !!scene.bend && !scene.bend.warp, warps: () => !!scene && !!scene.bend && !!scene.bend.warp, has: k => !!V[k], falls: () => !!scene && !!scene.store.loose && !scene.store.blow, blows: () => !!scene && !!scene.store.blow, sunmoves: () => !!scene && !!scene.store.lit, slopes: () => !!scene && (!!scene.store.land || !!(scene.cfg && scene.cfg.walk)) && V.cam !== 'path', dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
+const TABS = SplatTide.tabs({lamps: () => !!scene && !!scene.store.who, xray: () => xray(), dip: () => dip(), bends: () => !!scene && !!scene.bend && !scene.bend.warp, warps: () => !!scene && !!scene.bend && !!scene.bend.warp, curves: () => !!scene && !!scene.store.warps, has: k => !!V[k], falls: () => !!scene && !!scene.store.loose && !scene.store.blow, blows: () => !!scene && !!scene.store.blow, sunmoves: () => !!scene && !!scene.store.lit, slopes: () => !!scene && (!!scene.store.land || !!(scene.cfg && scene.cfg.walk)) && V.cam !== 'path', dry: () => !!scene && !!scene.store.dry, sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
   {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['gravity', 'Gravity alley'], ['bending', 'Bending alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['dunes', 'Dunes'], ['skyline', 'Skyline'], ['dusk', 'Fog City Dusk'], ['mine', 'Your file']], value: 'jungle', tip: 'The neon alley, the gravity alley, where some corners turn up a wall or down over an edge, the bending alley, which curls up over your head or rolls around you (Curl and Twist, below), the sakura hill, the bamboo forest, the dunes, the skyline and Fog City are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
+  {k: 'blocks', type: 'chips', seg: true, label: 'City blocks', options: [['varied', 'Varied'], ['even', 'All alike']], value: 'varied', when: () => V.source === 'dusk', tip: 'Varied: small and large blocks, some built right across a street, with narrow and very wide towers. All alike: the city as it was made in Blender. A change builds the city again, which takes a moment.'},
   {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
   {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
 ]});
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true, track: SplatTide.trackOf(() => scene ? view : null),
-  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
+  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'blocks', 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
   quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'therm', 'prism', 'focus'], line: ['prismdir', 'winddir', 'flowdir', 'laslean', 'scanturn', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
     tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
   shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, f: {label: 'Laser flash', run: flash}, x: {label: 'X-ray', run: xray}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
@@ -118,8 +119,8 @@ function load(task) { building = true; job = job.then(task).catch(e => { if (REN
 let failed = false;
 async function jungle() { say('Loading the jungle…'); const st = await SplatTide.loadJungle(k => say('Loading the jungle… ' + Math.round(k * 100) + '%')).catch(e => { failed = true; throw e; }); say('Placing the points…'); await breathe(); show(st, SplatTide.JUNGLE); say(''); }
 async function made(id) {                                                                            // a scene made in code (MADE)
-  if (kept.id !== id) kept = {}; if (!RENDERING) say(MADE[id].start); await breathe();
-  const st = kept.st || await SplatTide[MADE[id].make]((t, k) => say(t + ' ' + Math.round(k * 100) + '%')); if (!coarse) kept = {id, st};
+  const as = id === 'dusk' ? V.blocks : ''; if (kept.id !== id || kept.as !== as) kept = {}; if (!RENDERING) say(MADE[id].start); await breathe();
+  const st = kept.st || await SplatTide[MADE[id].make]((t, k) => say(t + ' ' + Math.round(k * 100) + '%'), ...(as === 'even' ? [22, true] : [])); if (!coarse) kept = {id, as, st};
   say('Placing the points…'); await breathe(); show(st, null, id); say('');
 }
 async function openMine(file, quarter) {
@@ -153,7 +154,7 @@ const isScene = e => e.dataTransfer && [...e.dataTransfer.files].find(f => /\.(p
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { const f = isScene(e); if (f) { e.preventDefault(); e.stopImmediatePropagation(); take(f); } }, true);          // (a sound file goes on to the Sound tab)
 let sourceWas = V.source;
-panel.on('change', k => { if (k === 'endless' || k === 'gates') rejoin(); if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } });
+panel.on('change', k => { if (k === 'endless' || k === 'gates') rejoin(); if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } if (k === 'blocks' && V.source === 'dusk' && began && !RENDERING && kept.as !== V.blocks) pick(); });
 /* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };

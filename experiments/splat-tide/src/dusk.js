@@ -5,11 +5,14 @@
    window, sign and car stands where it stood there. Any other seed is another city. What Blender's renderer did, following the light, is done here by rays
    through a grid of 4 m cells; its film (AgX, high contrast) and the grade after it are filmed() and graded().
 
+   That city stands on blocks that are all alike. Unless it is asked for (even), the streets are laid out anew here (blocks() below): blocks of many sizes, some
+   joined across a street, cut into lots, with towers as wide as their lot allows. The towers' own rules stay the same.
+
    Everything is worked out in metres as Blender had it: x across, y along the avenue, z up. One unit of the store is ten metres: (x, z, -y) / 10. */
 'use strict';
 (() => {
-  /* runs in workers, so it uses nothing from outside. fine: how much detail (1: all of it), seed: which city */
-  function duskWorker(fine, seed) {
+  /* runs in workers, so it uses nothing from outside. fine: how much detail (1: all of it), seed: which city, even: blocks all alike, as in Blender */
+  function duskWorker(fine, seed, even) {
     const {sin, cos, sqrt, abs, min, max, floor, ceil, hypot, PI, exp, log, log2, pow, fround, atan2} = Math, TAU = 2 * PI;
     const LEN = 1200, ALT = 240, AVE = 26, XT = 430, ROWS = 20;
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -131,9 +134,9 @@
       }
     }
     // ---------------------------------------------------------------- the kinds of towers
-    const K = {};
+    const K = {}; let big = 1;      // (big: how much wider than usual they may be, on a large lot)
     K.glass = (t, H, bw, bd, face) => {
-      const w = U(28, min(44, bw)), d = U(28, min(42, bd)), plan = R.choice(['rect', 'rect', 'cham', 'round']), mb = t.mb, mk = plan === 'rect' ? k => rect(0, 0, w * k, d * k) : plan === 'cham' ? k => cham(0, 0, w * k, d * k, min(w, d) * k * 0.22) : k => ngon(0, 0, min(w, d) * k / 2, 28);
+      const w = U(28 * big, min(44 * big, bw)), d = U(28 * big, min(42 * big, bd)), plan = R.choice(['rect', 'rect', 'cham', 'round']), mb = t.mb, mk = plan === 'rect' ? k => rect(0, 0, w * k, d * k) : plan === 'cham' ? k => cham(0, 0, w * k, d * k, min(w, d) * k * 0.22) : k => ngon(0, 0, min(w, d) * k / 2, 28);
       const tiers = R.choice([1, 2, 2, 3]), hs = Array.from({length: tiers - 1}, () => U(0.5, 0.92)).sort((a, b) => a - b).concat(1); let k = 1, z = 0, p = mk(1); const fins = plan === 'rect' && rnd() < 0.6;
       for (let ti = 0; ti < tiers; ti++) {
         const top = H * hs[ti]; p = mk(k); let zt = top; const taper = ti === tiers - 1 && rnd() < 0.6; if (taper) zt = z + (top - z) * U(0.45, 0.8); mb.prism(p, p, z, zt, 0); let zz = z + U(12, 24); while (zz < zt - 4) { const q = scl(p, 1, 0.45); mb.prism(q, q, zz, zz + 0.5, 1); zz += U(15, 31); }
@@ -144,7 +147,7 @@
       t.top = roof(t, p, z); if (rnd() < 0.4) t.top = spire(t, 0, 0, z + 1.3, U(30, 80)); if (plan !== 'round') { t.shaft = [w, d, H * hs[0]]; R.choice([0, 1, 1, 2]); signsOn(t, w, d, 40, H * hs[0], face); } return PGLASS;
     };
     K.deco = (t, H, bw, bd, face) => {
-      const w = U(32, min(44, bw)), d = U(30, min(42, bd)), mb = t.mb, n = R.randint(4, 7), fr = [0.52]; for (let i = 0; i < n - 1; i++) fr.push(fr.at(-1) + (1 - fr.at(-1)) * U(0.3, 0.5)); fr[fr.length - 1] = 1; let z = 0, cw = w, cd = d;
+      const w = U(even ? 32 : min(32 * big, bw), min(44 * big, bw)), d = U(even ? 30 : min(30 * big, bd), min(42 * big, bd)), mb = t.mb, n = R.randint(4, 7), fr = [0.52]; for (let i = 0; i < n - 1; i++) fr.push(fr.at(-1) + (1 - fr.at(-1)) * U(0.3, 0.5)); fr[fr.length - 1] = 1; let z = 0, cw = w, cd = d;
       for (let i = 0; i < n; i++) {
         const top = H * fr[i]; mb.box(0, 0, z, cw, cd, top - z, 0);
         for (const x of arange(-cw / 2 + 2.25, cw / 2 - 1, 4.5)) { mb.box(x, -cd / 2 - 0.25, z, 1.1, 0.5, top - z + 1.5, 6); mb.box(x, cd / 2 + 0.25, z, 1.1, 0.5, top - z + 1.5, 6); } for (const y of arange(-cd / 2 + 2.25, cd / 2 - 1, 4.5)) { mb.box(-cw / 2 - 0.25, y, z, 0.5, 1.1, top - z + 1.5, 6); mb.box(cw / 2 + 0.25, y, z, 0.5, 1.1, top - z + 1.5, 6); }
@@ -173,7 +176,7 @@
       const c = pick(); pod(H * 0.9, r + 10, 10, c); t.band(ngon(0, 0, r + 10, n), H * 0.9 + 9.6, c, 0.5, 0.3); roof(t, ngon(0, 0, r + 7, n), H * 0.9 + 12.5, 0.2); t.top = spire(t, 0, 0, H * 0.9 + 13.8, U(50, 85), 1.3); return PGLASS;
     };
     K.screens = (t, H, bw, bd, face) => {
-      H = min(H, U(220, 440)); const w = U(30, min(40, bw)), d = U(26, min(36, bd)), mb = t.mb; mb.box(0, 0, 0, w, d, H, 0); const k = U(0.6, 0.8); if (rnd() < 0.5) { mb.box(0, 0, H, w * k, d * k, H * 0.12, 0); t.top = roof(t, rect(0, 0, w * k, d * k), H * 1.12); } else t.top = roof(t, rect(0, 0, w, d), H);
+      H = min(H, U(220, 440)); const w = U(even ? 30 : min(30 * big, bw), min(40 * big, bw)), d = U(26 * big, min(36 * big, bd)), mb = t.mb; mb.box(0, 0, 0, w, d, H, 0); const k = U(0.6, 0.8); if (rnd() < 0.5) { mb.box(0, 0, H, w * k, d * k, H * 0.12, 0); t.top = roof(t, rect(0, 0, w * k, d * k), H * 1.12); } else t.top = roof(t, rect(0, 0, w, d), H);
       let zz = 24; while (zz < H - 6) { mb.box(0, 0, zz, w + 0.9, d + 0.9, 0.5, 1); zz += U(18, 30); } const f = face ? face : R.choice([-1, 1]), sh = H * U(0.42, 0.66), z0 = H * U(0.2, 0.3), mi = R.below(2); t.sign(f * (w / 2 + 0.7), 0, 0.4, d * 0.86, z0, sh, 'scr_' + mi, 3); t.band(rect(f * (w / 2 + 0.7), 0, 1, d * 0.9), z0 - 1, null, 0.6, 0);
       const sy = R.choice([-1, 1]), a = H * U(0.3, 0.5), b = H * U(0.25, 0.42), m = rnd() < 0.5 ? 'scr_' + R.below(2) : 'g_' + pick(); t.sign(0, sy * (d / 2 + 0.7), w * 0.86, 0.4, a, b, m, U(5, 8)); t.shaft = [w, d, H]; signsOn(t, w, d, 30, H * 0.2 + 30, face); return PGLASS;
     };
@@ -183,7 +186,7 @@
       const gap = 2 * off - s, cc = pick(); for (let q = R.randint(3, 5); q > 0; q--) { const zz = H2 * U(0.2, 0.85); if (ax) { mb.box(0, U(-2, 2), zz, gap, 5.5, 5, 0); t.nb(cc).box(0, 0, zz - 0.5, gap, 6.5, 0.4, 0); } else { mb.box(U(-2, 2), 0, zz, 5.5, gap, 5, 0); t.nb(cc).box(0, 0, zz - 0.5, 6.5, gap, 0.4, 0); } } return PGLASS;
     };
     K.round = (t, H, bw, bd) => {
-      const r = U(14, min(20, min(bw, bd) / 2 - 1)), mb = t.mb, n = 64, tiers = R.choice([1, 2, 3]), hs = Array.from({length: tiers - 1}, () => U(0.55, 0.9)).sort((a, b) => a - b).concat(1); let z = 0, k = 1;
+      const r = U(even ? 14 : min(14 * big, min(bw, bd) / 2 - 1), min(20 * big, min(bw, bd) / 2 - 1)), mb = t.mb, n = 64, tiers = R.choice([1, 2, 3]), hs = Array.from({length: tiers - 1}, () => U(0.55, 0.9)).sort((a, b) => a - b).concat(1); let z = 0, k = 1;
       for (let ti = 0; ti < tiers; ti++) { const top = H * hs[ti], p = ngon(0, 0, r * k, n); mb.prism(p, p, z, top, 0); let zz = z + U(10, 20); while (zz < top - 3) { const q = ngon(0, 0, r * k + 0.5, n); mb.prism(q, q, zz, zz + 0.5, 1); zz += U(14, 24); } if (rnd() < 0.6) t.band(p, top - 0.4, null, 0.6, 0.3); z = top; k *= U(0.74, 0.86); }
       k /= 0.8; const rr = r * k; if (rnd() < 0.6) { for (const [a, b, h] of [[1, 0.82, 6], [0.82, 0.5, 5], [0.5, 0.12, 4]]) { mb.prism(ngon(0, 0, rr * a, n), ngon(0, 0, rr * b, n), z, z + h, 6); z += h; } t.top = spire(t, 0, 0, z, U(15, 40), 0.6); } else t.top = roof(t, ngon(0, 0, rr, n), z); return t.fac.startsWith('f_glass') ? PGLASS : PLOW;
     };
@@ -197,11 +200,11 @@
     const arch = (t, H, span) => { const mb = t.mb, w = U(34, 42), d = U(26, 32), zb = H * U(0.42, 0.55); for (const sd of [-1, 1]) mb.box(0, sd * span / 2, 0, w, d, zb, 0); mb.box(0, 0, zb, w + 3, span + d + 3, 1.2, 1); mb.box(0, 0, zb + 1.2, w, span + d, H - zb, 0); let zz = zb + 20; while (zz < H - 5) { mb.box(0, 0, zz, w + 1, span + d + 1, 0.5, 1); zz += U(18, 30); }
       const c = pick(); t.nb(c).box(0, 0, zb - 0.5, w - 2, span - d - 2, 0.5, 0); t.band(rect(0, 0, w, span + d), H - 0.4, c); for (const x of arange(-w / 2 + 3, w / 2, 6)) for (const y of arange(-(span - d) / 2 + 3, (span - d) / 2, 6)) mb.box(x, y, zb - 0.3, 0.8, 0.8, 0.3, 2); t.top = roof(t, rect(0, 0, w, span + d), H); return {...PSLAB, dens: 1, themef: 0.3}; };
     K.twist = (t, H, bw, bd) => {
-      const w = U(24, min(32, bw - 6)), mb = t.mb, base = rnd() < 0.5 ? cham(0, 0, w, w, w * 0.18) : rect(0, 0, w, w), n = max(8, floor(H / 11)), tw = U(55, 120) * PI / 180 * R.choice([-1, 1]), tp = U(0.62, 0.85); let p = base; const at = f => { const a = tw * f, c = cos(a), s = sin(a), k = 1 - (1 - tp) * f; return base.map(([x, y]) => [(x * c - y * s) * k, (x * s + y * c) * k]); };
+      const w = U(even ? 24 : min(24 * big, bw - 6), min(32 * big, bw - 6)), mb = t.mb, base = rnd() < 0.5 ? cham(0, 0, w, w, w * 0.18) : rect(0, 0, w, w), n = max(8, floor(H / 11)), tw = U(55, 120) * PI / 180 * R.choice([-1, 1]), tp = U(0.62, 0.85); let p = base; const at = f => { const a = tw * f, c = cos(a), s = sin(a), k = 1 - (1 - tp) * f; return base.map(([x, y]) => [(x * c - y * s) * k, (x * s + y * c) * k]); };
       for (let i = 0; i < n; i++) { const f0 = i / n, f1 = (i + 1) / n; p = at(f1); mb.prism(at(f0), p, H * f0, H * f1, 0, false); if (i % 3 === 2) { const q = scl(p, 1, 0.45); mb.prism(q, q, H * f1 - 0.25, H * f1 + 0.25, 1); } } if (rnd() < 0.6) t.band(p, H - 0.4); t.top = roof(t, p, H, 0.5); if (rnd() < 0.5) t.top = spire(t, 0, 0, H + 1.3, U(25, 60)); return PGLASS;
     };
     K.curve = (t, H, bw, bd) => {
-      const r0 = U(14, min(19, min(bw, bd) / 2 - 1)), C = [1, 1, U(0.6, 0.8)], e = R.choice(C), mb = t.mb, n = 56, segs = max(10, floor(H / 9)), kind = R.choice(['vase', 'bullet', 'waist']), ph = U(0, 1);
+      const r0 = U(even ? 14 : min(14 * big, min(bw, bd) / 2 - 1), min(19 * big, min(bw, bd) / 2 - 1)), C = [1, 1, U(0.6, 0.8)], e = R.choice(C), mb = t.mb, n = 56, segs = max(10, floor(H / 9)), kind = R.choice(['vase', 'bullet', 'waist']), ph = U(0, 1);
       const rr = f => kind === 'vase' ? r0 * (0.8 + 0.2 * cos(2 * PI * (f * 0.9 + ph * 0.3))) : kind === 'bullet' ? r0 * max(0.12, sqrt(max(0, 1 - f ** 3.2))) : r0 * (0.72 + 0.28 * (2 * f - 1) ** 2), pg = f => ngon(0, 0, rr(f), n, 0, e); let p = pg(0);
       for (let i = 0; i < segs; i++) { const f0 = i / segs, f1 = (i + 1) / segs; p = pg(f1); mb.prism(pg(f0), p, H * f0, H * f1, 0, false); if (i % 2 === 1 && f1 < 0.97) { const q = scl(p, 1, 0.4); mb.prism(q, q, H * f1 - 0.2, H * f1 + 0.2, 1); } }
       if (kind === 'bullet') t.top = spire(t, 0, 0, H - 2, U(20, 45), 0.8); else t.top = roof(t, p, H, 0.5); if (rnd() < 0.5) t.band(pg(U(0.5, 0.9)), H * 0.7, null, 0.6, 0.35); return PGLASS;
@@ -232,10 +235,58 @@
 
     // ---------------------------------------------------------------- the city: six columns of blocks to each side of the avenue, twenty rows
     const log_ = [];
+    // where the streets run: the cross streets (their y), the side streets on either hand (their x), and stretches of them that were built over
+    let CROSS = Array.from({length: ROWS}, (_, j) => 60 * j), SIDES = [-1, 1].map(() => [0, 1, 2, 3, 4].map(k => AVE + 59 + 70 * k)), OVER_ = []; const closed = (x, y) => { for (const b of OVER_) if (x > b[0] && x < b[1] && y > b[2] && y < b[3]) return true; return false; };
+    const lots = [], squares = [];
+    /* streets that make blocks of many sizes. Some blocks swallow the street to the next one; then each is cut into lots. A lot: { x, y, w, d, sgn, front (on the avenue), arch } */
+    function blocks() {
+      const r = own(seed * 13 + 5), u = (a, b) => a + (b - a) * r(), one = l => l[floor(r() * l.length)];
+      CROSS = [0, 90, 150, 210]; for (;;) { const at = CROSS.at(-1), left = LEN - at; if (left < 130) { if (left > 112) CROSS.push(at + round(left / 2)); break; } CROSS.push(at + min(left - 54, round(one([54, 58, 64, 74, 88, 104, 126]) * u(0.95, 1.05)))); }
+      SIDES = [-1, 1].map(() => { let w; do { w = Array.from({length: one([5, 6, 6])}, () => one([40, 44, 52, 60, 72, 88, 104])); const all = w.reduce((a, b) => a + b, 0), k = (404 - 16 * (w.length - 1)) / all; w = w.map(v => v * k); } while (min(...w) < 38 || max(...w) > 112 || w[0] > 80); let x = 23; return w.slice(0, -1).map(v => (x += v + 16) - 8); });
+      const N = CROSS.length;
+      [-1, 1].forEach((sgn, q) => {
+        const X = SIDES[q], col = Array.from({length: X.length + 1}, (_, k) => [k ? X[k - 1] + 8 : 23, k < X.length ? X[k] - 8 : 427]), row = CROSS.map((y, j) => [y + 8, (j + 1 < N ? CROSS[j + 1] : LEN) - 8]), used = new Set(), key = (k, j) => k + ',' + j;
+        // two buildings that stand across a street
+        const [ak, aj] = q ? [2, 0] : [1, 1]; for (const j of [aj, aj + 1]) used.add(key(ak, j)); const y0 = (row[aj][0] + row[aj][1]) / 2, y1 = (row[aj + 1][0] + row[aj + 1][1]) / 2; lots.push({x: sgn * (col[ak][0] + col[ak][1]) / 2, y: (y0 + y1) / 2, sgn, arch: y1 - y0, w: 40, d: 40, k: ak});
+        for (let j = 0; j < N; j++) for (let k = 0; k < col.length; k++) {
+          if (used.has(key(k, j))) continue; used.add(key(k, j)); let [x0, x1] = col[k], [a, b] = row[j]; const what = r();
+          if (what < 0.17 && j + 1 < N && CROSS[j + 1] !== 150 && !used.has(key(k, j + 1)) && row[j + 1][1] - a < 190) { used.add(key(k, j + 1)); b = row[j + 1][1]; } else if (what < 0.32 && k + 1 < col.length && !used.has(key(k + 1, j)) && col[k + 1][1] - x0 < 170) { used.add(key(k + 1, j)); x1 = col[k + 1][1]; }
+          if (b > row[j][1] || x1 > col[k][1]) OVER_.push(sgn > 0 ? [x0 - 1, x1 + 1, a - 1, b + 1] : [-x1 - 1, -x0 + 1, a - 1, b + 1]);
+          if (j > 1 && (x1 - x0) * (b - a) < 5200 && r() < 0.06) { squares.push([sgn * (x0 + x1) / 2, (a + b) / 2, x1 - x0, b - a]); continue; }
+          const cut = (x0, x1, a, b) => { const w = x1 - x0, d = b - a, lie = w > d, l = lie ? w : d, t = lie ? d : w;
+            if (l > 78 && !(l < 112 && t > 52 && r() < 0.45)) { const p = max(38, min(l - 42, l * u(0.36, 0.64))); if (lie) { cut(x0, x0 + p, a, b); cut(x0 + p + 4, x1, a, b); } else { cut(x0, x1, a, a + p); cut(x0, x1, a + p + 4, b); } return; }
+            lots.push({x: sgn * (x0 + x1) / 2, y: (a + b) / 2, w, d, sgn, front: x0 < 24, k: floor((x0 - 23) / 66)}); };
+          cut(x0, x1, a, b);
+        }
+      });
+      lots.sort((a, b) => a.y - b.y);
+    }
+    // the towers on those lots, and the bridges between neighbours. Gives what stands where, as city() keeps it
+    function town(ave, others, FAM, G, ALL, bridge) {
+      let i = 0, media = 0; const up = [];
+      for (const l of lots) {
+        const {x, y, w, d, sgn, front, k} = l; big = 1; if (l.arch) { const t = new T(i++, x, y, R.choice([...FACS.conc, ...FACS.glass])), pr = arch(t, U(300, 430), l.arch); t.finish(pr); log_.push(t); continue; }
+        const thin = min(w, d), long = max(w, d); let kind; for (let q = 0; q < 40; q++) { kind = front && ave.length ? ave[ave.length - 1] : R.choice(others); const ok = !(thin < 46 && (kind === 'mega' || kind === 'slab')) && !(kind === 'twin' && (thin < 38 || long < 50)) && !(thin > 60 && kind === 'needle'); if (front && ave.length) ok ? ave.pop() : ave.unshift(ave.pop()); if (ok) break; }
+        big = clamp((thin - 8) / 40, 1, 1.75); if (kind !== 'low' && rnd() < 0.85) log_.push(podium(i, x, y, w, d));
+        const small_ = rnd() < (thin < 44 ? 0.3 : 0.16), H = front ? (y < 120 ? U(150, 235) : small_ ? U(80, 160) : rnd() < 0.5 ? U(170, 320) : U(380, 640)) : small_ ? U(70, 160) : y < 180 && k <= 1 ? U(170, 300) : U(160, 580) * (1 - 0.05 * k) * (big > 1.3 ? 1.1 : 1);
+        const tx = x + U(-0.06, 0.06) * (w - 28), ty = y + U(-0.05, 0.05) * (d - 28), t = new T(i, tx, ty, R.choice(kind !== 'round' || rnd() < 0.7 ? FACS[FAM[kind]] : FACS.conc)), pr = K[kind](t, H, w - 8, d - 6, front ? -sgn : 0); t.kind = kind; greeble(t); const S = t.shaft, j = floor(y / 60);
+        if (k <= 1 && S && y >= 60 && y < 720 && rnd() < 0.5) { const hs = min(U(45, 90), S[2] * 0.35), z = S[2] * U(0.5, 0.62); t.sign(0, -(S[1] / 2 + 1), min(30, S[0] * 0.8), 0.4, z, hs, 'scr_' + R.choice([0, 1, 1, 2]), 3); }
+        if (front && S && y < 540 && rnd() < 0.5 && media < 99) { t.sign(-sgn * (S[0] / 2 + 0.8), 0, 0.4, min(30, S[1] * 0.9), max(40, S[2] * 0.25), min(120, S[2] * 0.5), 'scr_' + [1, 1, 0][media % 3], 3); media++; }
+        t.finish(pr); log_.push(t); ALL.push([tx, ty]); if (S) { const g = {x: tx, y: ty, w: S[0], d: S[1], h0: S[2], k, j, sgn, front}; G.set(sgn + ',' + i, g); up.push(g); } i++;
+      }
+      big = 1; for (const a of up) for (const b of up) {
+        const zt = min(a.h0, b.h0) - 12, gx = b.x - b.w / 2 - a.x - a.w / 2, gy = b.y - b.d / 2 - a.y - a.d / 2;
+        if (a.front && b.front && a.sgn < b.sgn && abs(a.y - b.y) < min(a.d, b.d) - 9) for (let q = 0; q < 2; q++) { if (zt > 110 && rnd() < 0.55) bridge((a.x + a.w / 2 + b.x - b.w / 2) / 2, (a.y + b.y) / 2, gx, 6.5, U(100, min(zt, 300))); }
+        else if (a.sgn === b.sgn && zt > 70 && gy > 5 && gy < 46 && abs(a.x - b.x) < min(a.w, b.w) / 2 - 4) { if (rnd() < 0.42) bridge((a.x + b.x) / 2, a.y + a.d / 2 + gy / 2, 6.5, gy, U(60, min(zt, 330))); }
+        else if (a.sgn === b.sgn && zt > 70 && gx > 5 && gx < 40 && abs(a.y - b.y) < min(a.d, b.d) / 2 - 4 && rnd() < 0.3) bridge(a.x + a.w / 2 + gx / 2, (a.y + b.y) / 2, gx, 6.5, U(60, min(zt, 330)));
+      }
+      // open squares: lamps round them, and something low and lit in the middle
+      for (const [x, y, w, d] of squares) { for (const a of arange(-w / 2 + 4, w / 2, 11)) for (const s of [-1, 1]) tiny.push([x + a, y + s * (d / 2 - 4), 6, 0.4, 0.4, 0.2, 'lamp']); for (const a of arange(-d / 2 + 15, d / 2 - 10, 11)) for (const s of [-1, 1]) tiny.push([x + s * (w / 2 - 4), y + a, 6, 0.4, 0.4, 0.2, 'lamp']); log_.push(podium(i++, x, y, w * 0.45, d * 0.4)); lights.push({k: 'point', x, y: y - d * 0.36, z: 12, e: 9e3, c: [1, 0.78, 0.55], street: true}); }
+    }
     function city() {
       const ave = ['glass', 'deco', 'mega', 'screens', 'twist', 'twin', 'needle', 'low', 'curve', 'slab']; R.shuffle(ave); const many = (o) => Object.entries(o).flatMap(([k, n]) => Array(n).fill(k)), others = many({glass: 5, deco: 4, slab: 5, mega: 3, screens: 2, round: 3, twin: 2, needle: 1, low: 4, twist: 3, curve: 4}), FAM = {glass: 'glass', deco: 'conc', slab: 'conc', mega: 'metal', needle: 'glass', screens: 'glass', twin: 'glass', round: 'glass', low: 'conc', twist: 'glass', curve: 'glass'};
       const G = new Map(), roofs = [], ALL = []; let i = 0, media = 0;
-      for (const sgn of [-1, 1]) for (let k = 0; k < 6; k++) { const xc = AVE + 24 + 70 * k; for (let j = 0; j < ROWS; j++) {
+      if (!even) blocks(); else for (const sgn of [-1, 1]) for (let k = 0; k < 6; k++) { const xc = AVE + 24 + 70 * k; for (let j = 0; j < ROWS; j++) {
         const yc = 30 + 60 * j, key = sgn + ',' + k + ',' + j; if (key === '-1,1,2' || key === '1,2,1') continue;
         if (key === '-1,1,1' || key === '1,2,0') { const H = U(300, 430), t = new T(i, sgn * xc, yc + 30, R.choice([...FACS.conc, ...FACS.glass])), pr = arch(t, H, 60); t.finish(pr); log_.push(t); i++; continue; }
         const kind = k === 0 ? (ave.length ? ave.pop() : R.choice(['glass', 'deco', 'mega', 'screens', 'twist', 'twin', 'needle', 'low', 'curve', 'slab', 'round', 'glass'])) : R.choice(others), bw = 54, bd = 44; if (kind !== 'low' && rnd() < 0.85) log_.push(podium(i, sgn * xc, yc, bw, bd));
@@ -251,8 +302,9 @@
         for (const e of [-1, 1]) mb.box(lie ? 0 : e * wx * 0.4, lie ? e * wy * 0.4 : 0, -1.6, lie ? wx : 0.5, lie ? 0.5 : wy, 0.8, 1); const o = props({...PGLASS, dens: 3, themef: 0.8, themec: [1, 0.6, 0.3]}); o.rel = relief(o, mb, fm, cx, cy, false); put(mb, [fm, 'trim'], cx, cy, zz, {o});
         const nm = new MB(); nm.box(0, 0, -0.5, lie ? wx : 0.5, lie ? 0.5 : wy, 0.5, 0); put(nm, ['n_' + pick()], cx + (lie ? 0 : 3.5), cy + (lie ? 3.5 : 0), zz);
       };
-      for (let j = 0; j < ROWS; j++) { const a = G.get('-1,0,' + j), b = G.get('1,0,' + j); for (let r = 0; r < 2; r++) if (a && b && rnd() < 0.6) { const zt = min(a.h0, b.h0) - 12; if (zt > 110) { const x0 = a.x + a.w / 2, x1 = b.x - b.w / 2, y = (a.y + b.y) / 2 + U(-8, 8); bridge((x0 + x1) / 2, y, x1 - x0, 6.5, U(100, min(zt, 300))); } } }
-      for (const sgn of [-1, 1]) for (let k = 0; k < 5; k++) for (let j = 0; j < ROWS - 1; j++) { const a = G.get(sgn + ',' + k + ',' + j), b = G.get(sgn + ',' + k + ',' + (j + 1)); if (a && b && rnd() < 0.5) { const zt = min(a.h0, b.h0) - 12; if (zt > 70) { const y0 = a.y + a.d / 2, y1 = b.y - b.d / 2; bridge((a.x + b.x) / 2, (y0 + y1) / 2, 6.5, y1 - y0, U(60, min(zt, 330))); } } }
+      if (!even) town(ave, others, FAM, G, ALL, bridge);
+      else for (let j = 0; j < ROWS; j++) { const a = G.get('-1,0,' + j), b = G.get('1,0,' + j); for (let r = 0; r < 2; r++) if (a && b && rnd() < 0.6) { const zt = min(a.h0, b.h0) - 12; if (zt > 110) { const x0 = a.x + a.w / 2, x1 = b.x - b.w / 2, y = (a.y + b.y) / 2 + U(-8, 8); bridge((x0 + x1) / 2, y, x1 - x0, 6.5, U(100, min(zt, 300))); } } }
+      if (even) for (const sgn of [-1, 1]) for (let k = 0; k < 5; k++) for (let j = 0; j < ROWS - 1; j++) { const a = G.get(sgn + ',' + k + ',' + j), b = G.get(sgn + ',' + k + ',' + (j + 1)); if (a && b && rnd() < 0.5) { const zt = min(a.h0, b.h0) - 12; if (zt > 70) { const y0 = a.y + a.d / 2, y1 = b.y - b.d / 2; bridge((a.x + b.x) / 2, (y0 + y1) / 2, 6.5, y1 - y0, U(60, min(zt, 330))); } } }
       flying(); giants(G); streets(); washes(ALL); return {G, ALL};
     }
     // lanes of flying cars: tail lights one way, head lights the other
@@ -269,23 +321,23 @@
         const t = new T(0, g.x, g.y, 'f_glass_black'), hh = min(R2.uniform(38, 75), g.h0 * 0.25), z = g.h0 - hh - R2.uniform(4, 25), m = R2.choice(['scr_0', 'scr_1', 'scr_2', 'g_red', 'g_cyan', 'g_magenta', 'g_amber']); t.sign(0, -(g.d / 2 + 1.2), min(30, g.w * 0.85), 0.4, z, hh, m, R2.uniform(8, 13)); t.finish({...PGLASS}, 'SGN'); }
     }
     // raised roads along the avenue and a rail line across it; the ground, its traffic, lamps, paint
-    const cars = [], tiny = [], SIDE = k => AVE + 59 + 70 * k;
+    const cars = [], tiny = [];
     function streets() {
       const rd = new MB(), S = LEN / 60; for (const sx of [-1, 1]) { for (let s = 0; s < S; s++) { const y = (s + 0.5) * 60; rd.box(sx * 12.5, y, 28, 9, 60, 1.2, 3); rd.box(sx * 8.1, y, 28.6, 0.3, 60, 1.5, 6); rd.box(sx * 16.9, y, 28.6, 0.3, 60, 1.5, 6); } for (const y of arange(15, LEN, 30)) rd.box(sx * 12.5, y, 0, 2.2, 2.2, 28, 6); for (const y of arange(4, LEN, 8)) { rd.box(sx * 12.5, y, 29.2, 0.4, 3, 0.1, 2); rd.box(sx * 16.7, y + 4, 29.2, 0.5, 0.5, 4.5, 2); } }
       rd.box(0, 150, 72, 2 * XT, 7, 1.5, 1); for (const x of arange(-XT + 20, XT, 46)) if (abs(x) > 24) rd.box(x, 150, 0, 2.5, 2.5, 72, 6); rd.box(-40, 150, 73.5, 110, 3.4, 3.6, 0);
       const o = props({bay: 2, flr: 3.6, dens: 2.2, themef: 0.9, themec: [1, 0.75, 0.45]}); o.rel = relief(o, rd, 'f_glass_black', 0, 0, false); put(rd, ['f_glass_black', 'trim', 'roofl', 'roof', 'pool', 'redl', 'stone'], 0, 0, 0, {o});
-      const hw = () => rnd() < 0.8 ? U(6.5, 11) : U(16, 60), car = (x, y, z, ax, dr) => cars.push({x, y, z, ax, dr, q: U(0.18, 0.3), big: rnd() < 0.1, c: R.choice([0, 0, 1, 2, 3])});
+      const hw = () => rnd() < 0.8 ? U(6.5, 11) : U(16, 60), car = (x, y, z, ax, dr) => !closed(x, y) && cars.push({x, y, z, ax, dr, q: U(0.18, 0.3), big: rnd() < 0.1, c: R.choice([0, 0, 1, 2, 3])});
       for (const lx of [-17.5, -14, -10.5, -7, -4.4, -1.9, 1.9, 4.4, 7, 10.5, 14, 17.5]) for (const zz of abs(lx) === 10.5 || abs(lx) === 14 ? [0.9, 29.9] : [0.9]) { let y = U(0, 20); while (y < LEN) { car(lx, y, zz, false, lx > 0 ? 1 : -1); y += hw(); } }
-      for (let j = 0; j < ROWS; j++) { for (const dy of [-3.5, 3.5]) { let x = -XT; while (x < XT) { car(x, 60 * j + dy, 0.9, true, dy > 0 ? 1 : -1); x += hw(); } } for (const x of arange(-XT + 15, XT, 30)) if (abs(x) > 22) tiny.push([x, 60 * j + 5.5, 9, 0.4, 0.4, 0.2, 'lamp']); }
-      for (const sgn of [-1, 1]) { for (let k = 0; k < 5; k++) for (const dx of [-2.5, 2.5]) { let y = U(0, 12); while (y < LEN) { car(sgn * SIDE(k) + dx, y, 0.9, false, dx > 0 ? 1 : -1); y += hw(); } } for (const y of arange(15, LEN, 30)) tiny.push([sgn * 20.5, y, 10, 0.4, 0.4, 0.2, 'lamp']); }
-      for (const x of [-15.75, -12.25, -8.75, -5.7, -3.15, 3.15, 5.7, 8.75, 12.25, 15.75]) for (const y of arange(0, LEN, 9)) tiny.push([x, y, 0.52, 0.15, 3, 0.03, 'paint']); for (let j = 0; j < ROWS; j++) for (const s of [-1, 1]) for (const x of arange(-18, 18.1, 1.2)) tiny.push([x, 60 * j + s * 8.5, 0.52, 0.6, 3, 0.03, 'paint']);
+      for (const Y of CROSS) { for (const dy of [-3.5, 3.5]) { let x = -XT; while (x < XT) { car(x, Y + dy, 0.9, true, dy > 0 ? 1 : -1); x += hw(); } } for (const x of arange(-XT + 15, XT, 30)) if (abs(x) > 22 && !closed(x, Y)) tiny.push([x, Y + 5.5, 9, 0.4, 0.4, 0.2, 'lamp']); }
+      for (const sgn of [-1, 1]) { for (const X of SIDES[sgn > 0 ? 1 : 0]) for (const dx of [-2.5, 2.5]) { let y = U(0, 12); while (y < LEN) { car(sgn * X + dx, y, 0.9, false, dx > 0 ? 1 : -1); y += hw(); } } for (const y of arange(15, LEN, 30)) tiny.push([sgn * 20.5, y, 10, 0.4, 0.4, 0.2, 'lamp']); }
+      for (const x of [-15.75, -12.25, -8.75, -5.7, -3.15, 3.15, 5.7, 8.75, 12.25, 15.75]) for (const y of arange(0, LEN, 9)) tiny.push([x, y, 0.52, 0.15, 3, 0.03, 'paint']); for (const Y of CROSS) for (const s of [-1, 1]) for (const x of arange(-18, 18.1, 1.2)) tiny.push([x, Y + s * 8.5, 0.52, 0.6, 3, 0.03, 'paint']);
     }
     // floodlights at the feet of towers, washing their walls from below, and pools of street light
     function washes(ALL) {
       for (const [x, y] of ALL) for (const sd of [-1, 1]) if (rnd() < 0.3) { const a = U(26, 34), e = U(1.6e5, 4e5), c = R.choice([[1, 0.7, 0.42], [1, 0.78, 0.55], [0.9, 0.95, 1], [1, 0.74, 0.5], [0.4, 0.75, 1]]), ax = rnd() < 0.5, off = 18 + U(5, 9), l = hypot(0.13, 1); lights.push({k: 'spot', x: x + (ax ? sd * off : 0), y: y + (ax ? 0 : sd * off), z: U(25, 60), e, c, n: [ax ? -sd * 0.13 / l : 0, ax ? 0 : -sd * 0.13 / l, 1 / l], a: a * PI / 180}); }
       const pool = (x, y) => { const e = U(2.6e3, 6.5e3), c = R.choice([[1, 0.6, 0.25], [1, 0.55, 0.2], [0.3, 0.8, 1], [1, 0.8, 0.6]]); lights.push({k: 'point', x, y, z: U(8, 11), e, c, street: true}); };
-      for (let j = 0; j < ROWS; j++) for (const x of arange(-XT + 15, XT, 30)) if (abs(x) > 22) { const a = x + U(-7, 7); pool(a, 60 * j + R.choice([-5.5, 5.5])); }
-      for (const s of [-1, 1]) { for (const y of arange(15, LEN, 30)) pool(s * 20.5, y + U(-7, 7)); for (let k = 0; k < 5; k++) for (const y of arange(10, LEN, 30)) { const a = s * SIDE(k) + R.choice([-4.5, 4.5]); pool(a, y + U(-7, 7)); } }
+      for (const Y of CROSS) for (const x of arange(-XT + 15, XT, 30)) if (abs(x) > 22 && !closed(x, Y)) { const a = x + U(-7, 7); pool(a, Y + R.choice([-5.5, 5.5])); }
+      for (const s of [-1, 1]) { for (const y of arange(15, LEN, 30)) pool(s * 20.5, y + U(-7, 7)); for (const X of SIDES[s > 0 ? 1 : 0]) for (const y of arange(10, LEN, 30)) if (!closed(s * X, y)) { const a = s * X + R.choice([-4.5, 4.5]); pool(a, y + U(-7, 7)); } }
     }
 
     // ================================================================ from the plan to light and tiles. In metres still
@@ -295,6 +347,7 @@
     const inside = (p, x, y, z, more = 0) => { x -= p.x; y -= p.y; z -= p.z; if (z < p.z0 || z >= p.z1) return false; const t = (z - p.z0) / (p.z1 - p.z0), a = p.p0, b = p.p1, n = a.length; for (let i = 0; i < n; i++) { const j = i + 1 === n ? 0 : i + 1, ax = mix(a[i][0], b[i][0], t), ay = mix(a[i][1], b[i][1], t), bx = mix(a[j][0], b[j][0], t), by = mix(a[j][1], b[j][1], t), l = hypot(bx - ax, by - ay); if ((bx - ax) * (y - ay) - (by - ay) * (x - ax) < -more * l) return false; } return true; };
     function prepare() {
       plan = city(); let last = null, key = '';
+      if (!even) { shine = new Uint8Array(VX * VY); for (let b = 0; b < VY; b++) for (let a = 0; a < VX; a++) { const x = X0 + (a + 0.5) * V, y = (b + 0.5) * V, l = abs(x); let v = l < 23 ? 1 : 0; if (!closed(x, y)) { if (CROSS.some(c => abs(y - c) < 6 || abs(y - c - LEN) < 6)) v |= 2; if (SIDES[x > 0 ? 1 : 0].some(c => c < 260 && abs(l - c) < 5)) v |= 4; } shine[a + VX * b] = v; } }
       parts.forEach((p, i) => { const k = p.x + ',' + p.y, [w, d] = p.p0 === p.p1 ? span(p.p0) : (() => { const a = span(p.p0), b = span(p.p1); return [max(a[0], b[0]), max(a[1], b[1])]; })(); p.w = w; p.d = d; if (k !== key) { GROUPS.push(last = []); key = k; } p.g = GROUPS.length - 1; if (min(w, d) > 3 && p.z1 - p.z0 > 1.7) last.push(p); });
       for (const p of parts) if (min(p.w, p.d) > 3 && (p.z1 - p.z0 > 3 || p.w * p.d > 300)) {
         const c = mid(p.p0), r = max(p.w, p.d) / 2 + 1, a0 = max(0, floor((p.x + c[0] - r - X0) / V)), a1 = min(VX - 1, floor((p.x + c[0] + r - X0) / V)), b0 = floor((p.y + c[1] - p.d / 2 - 1) / V), b1 = floor((p.y + c[1] + p.d / 2 + 1) / V), thin = p.z1 - p.z0 < 5, q0 = max(0, thin ? floor((p.z + (p.z0 + p.z1) / 2) / V) : round((p.z + p.z0) / V)), q1 = min(VZ, thin ? q0 + 1 : round((p.z + p.z1) / V));
@@ -312,7 +365,8 @@
     const sky = (x, y, z, o) => { o[0] = 0.022; o[1] = 0.042; o[2] = 0.064; for (const s of SUNS) if (x * s[0] + y * s[1] + z * s[2] > s[3]) { o[0] += s[4]; o[1] += s[5]; o[2] += s[6]; } };
     const JSKY = [0.06, 0.096, 0.156];
     // the streets shine up: the avenue, the side streets, the cross streets
-    const street = (x, y, o) => { const a = abs(x), m = y - 60 * round(y / 60); let r = 0.012, g = 0.009, b = 0.007; if (a < 23) { r += 1.15; g += 0.7; b += 0.36; } if (abs(m) < 6) { r += 2.6; g += 1.66; b += 0.94; } for (let k = 0; k < 3; k++) if (abs(a - AVE - 59 - 70 * k) < 5) { r += 4.4; g += 3; b += 1.85; } o[0] = r; o[1] = g; o[2] = b; };
+    let shine = null;      // (uneven blocks: which streets shine where, 4 m a cell. 1: the avenue, 2: a cross street, 4: a side street)
+    const street = (x, y, o) => { if (shine) { const i = floor((x - X0) / V), b = i < 0 || i >= VX ? 0 : shine[i + VX * wy(floor(y / V))]; o[0] = 0.012; o[1] = 0.009; o[2] = 0.007; if (b & 1) { o[0] += 1.15; o[1] += 0.7; o[2] += 0.36; } if (b & 2) { o[0] += 2.6; o[1] += 1.66; o[2] += 0.94; } if (b & 4) { o[0] += 4.4; o[1] += 3; o[2] += 1.85; } return; } const a = abs(x), m = y - 60 * round(y / 60); let r = 0.012, g = 0.009, b = 0.007; if (a < 23) { r += 1.15; g += 0.7; b += 0.36; } if (abs(m) < 6) { r += 2.6; g += 1.66; b += 0.94; } for (let k = 0; k < 3; k++) if (abs(a - AVE - 59 - 70 * k) < 5) { r += 4.4; g += 3; b += 1.85; } o[0] = r; o[1] = g; o[2] = b; };
     // haze: how thick it is from height a to height b over a length t
     const hazed = (a, b, t) => { const d = b - a; return 0.85 * t * (0.00095 + 0.0022 * (abs(d) < 0.5 ? exp(-max(a, 0) / 42) : 42 * (exp(-max(a, 0) / 42) - exp(-max(b, 0) / 42)) / d)); };
     // how bright the air is: cells of 20 m, worked out in two rounds
@@ -529,8 +583,8 @@
     function streetsAndCars(share, many) {
       let q = 0; const mine = () => q++ % many === share, E = [0, 0, 0], ground = (x, y, w, d, wet) => { if (!mine() || !seen(x, y, 0.6, 0, 0, 1)) return; const cut = wet && abs(x) < 60 ? 2 : 1; w /= cut; d /= cut; for (let i = 0; i < cut; i++) for (let j = 0; j < cut; j++) { const X = x + (i + 0.5 - cut / 2) * w, Y = y + (j + 0.5 - cut / 2) * d, L = level(X, Y, 0.7, 1, false), puddle = wet ? 0.02 + 0.07 * vnoise(X * 0.12, Y * 0.12, 1) : 0.015, b = (wet ? 0.05 : 0.02) * (0.85 + 0.3 * vnoise(X * 0.4, Y * 0.15, 7)), lit = wet ? 0.035 : 0, e3_ = [0, 0, 0]; street(X, Y, e3_);
           tile(X, Y, 0.5, 1, 0, 0, 0, 0, 1, w / 2 * 1.01, d / 2 * 1.01, b * L[0] + puddle * L[7] + lit * e3_[0], b * L[1] + puddle * L[8] + lit * e3_[1], b * L[2] + puddle * L[9] + lit * e3_[2], WALL, L.slice(3, 7)); } };
-      for (let y = 3; y < LEN; y += 6) { for (let x = -18; x <= 18; x += 6) ground(x, y, 6, 6, true); for (const s of [-1, 1]) for (let k = 0; k < 5; k++) for (const e of [-2.5, 2.5]) ground(s * SIDE(k) + e, y, 5, 6, true); }
-      for (let j = 0; j < ROWS; j++) for (let x = 26; x < XT; x += 6) for (const s of [-1, 1]) for (const e of [-3, 3]) if (![0, 1, 2, 3, 4].some(k => abs(x - SIDE(k)) < 5)) ground(s * x, 60 * j + e, 6, 6, true);
+      for (let y = 3; y < LEN; y += 6) { for (let x = -18; x <= 18; x += 6) ground(x, y, 6, 6, true); for (const s of [-1, 1]) for (const X of SIDES[s > 0 ? 1 : 0]) if (!closed(s * X, y)) for (const e of [-2.5, 2.5]) ground(s * X + e, y, 5, 6, true); }
+      for (const Y of CROSS) for (let x = 26; x < XT; x += 6) for (const s of [-1, 1]) for (const e of [-3, 3]) if (!SIDES[s > 0 ? 1 : 0].some(X => abs(x - X) < 5) && !closed(s * x, Y)) ground(s * x, Y + e, 6, 6, true);
       for (let y = 5; y < LEN; y += 10) for (let x = -XT + 5; x < XT; x += 10) if (abs(x) > 24) ground(x, y, 10, 10, false);
       const lamp = (x, y, z, ax, dr, half, m, tilt) => { const nx = ax ? dr : 0, ny = ax ? 0 : dr, l = hypot(1, tilt); tile(x, y, z, ax ? 0 : 1, ax ? 1 : 0, 0, nx / l, ny / l, tilt / l, half * 1.3, half, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); };
       const RED = {e: [1, 0.16, 0.13], s: 1.1};      // (a tail lamp: on film it burns out to pink and its halo is red. Here the halo comes from the glow, so the lamp itself stays red)
@@ -573,10 +627,10 @@
   }
 
   /* A team of workers. Each works out the whole city for itself (a second), then they share the slow part: first the light in the air, three times over, each time
-     with what the last one found, then the tiles. seed: another number is another city by the same rules (22 is the one made in Blender) */
-  async function makeDusk(progress = () => {}, seed = 22) {
+     with what the last one found, then the tiles. seed: another number is another city by the same rules (22 with even blocks is the one made in Blender) */
+  async function makeDusk(progress = () => {}, seed = 22, even = false) {
     const small = matchMedia('(pointer:coarse)').matches, many = Math.max(1, Math.min(small ? 3 : 10, (navigator.hardwareConcurrency || 4) - 1)), bad = m => new Error('The city couldn\'t be built: ' + (m || 'no memory'));
-    const code = `const D = (${duskWorker})(${small ? 0.6 : 1}, ${seed}); D.prepare(); onmessage = e => { const {id, job, a} = e.data; try { const r = D[job](...a) || {}; postMessage({id, r}, [...new Set(Object.values(r).filter(v => v && v.buffer).map(v => v.buffer))]); } catch (x) { postMessage({id, bad: String(x && x.message || x)}); } };`;
+    const code = `const D = (${duskWorker})(${small ? 0.6 : 1}, ${seed}, ${!!even}); D.prepare(); onmessage = e => { const {id, job, a} = e.data; try { const r = D[job](...a) || {}; postMessage({id, r}, [...new Set(Object.values(r).filter(v => v && v.buffer).map(v => v.buffer))]); } catch (x) { postMessage({id, bad: String(x && x.message || x)}); } };`;
     const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'})), waits = new Map(); let next = 0;
     const team = Array.from({length: many}, () => { const w = new Worker(url); w.onmessage = e => { const [yes, no] = waits.get(e.data.id); waits.delete(e.data.id); e.data.bad ? no(bad(e.data.bad)) : yes(e.data.r); }; w.onerror = e => { for (const [, no] of waits.values()) no(bad(e.message)); }; return w; });
     const ask = (w, job, ...a) => new Promise((yes, no) => { const id = next++; waits.set(id, [yes, no]); w.postMessage({id, job, a}); });
@@ -593,7 +647,7 @@
   }
   // what the engine has to know of it (crisp 3: every splat is a flat piece that hides what lies behind it; own: the fog keeps the colours it was lit with)
   const duskStore = (st, who, haze, path) => ({...st, who, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -50, y: 0, z: -122, sx: 2, sy: 2, sz: 2, along: [0, 0, -120], reach: 240, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 24, 0], yaw: 0, pitch: -0.26, unit: 2, floorY: 0, skyAt: 1000, thin: 45, crisp: 3,
-    dry: true, fly: true, sight: 240, always: true, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -120, yaw: 0}, path}});
+    dry: true, fly: true, sight: 240, always: true, warps: {reach: 240, turn: 240}, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -120, yaw: 0}, path}});
   const CELLS = 50 * 60 * 36, GLOWS = 24, SHARES = 24;
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeDusk, duskWorker, duskStore});
 })();
