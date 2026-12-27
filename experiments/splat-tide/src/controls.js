@@ -2,7 +2,7 @@
    (half a metre in the jungle; measured from the spread of the points in a file of your own). */
 'use strict';
 (() => {
-  const pct = v => Math.round(v * 100) + '%', f2 = v => v.toFixed(2), x2 = v => v.toFixed(2) + '×', deg = v => Math.round(v) + '°', off = f => v => v ? f(v) : 'off', still = v => v ? x2(v) : 'still', num = v => String(Math.round(v)), f1 = v => v.toFixed(1);
+  const pct = v => Math.round(v * 100) + '%', f2 = v => v.toFixed(2), x2 = v => v.toFixed(2) + '×', deg = v => Math.round(v) + '°', off = f => v => v ? f(v) : 'off', still = v => v ? x2(v) : 'still', num = v => String(Math.round(v)), metres = v => Math.round(v) + ' m', f1 = v => v.toFixed(1);
   const K = (k, label, min, max, step, value, format, tip, when) => { const r = {k, label, min, max, step, value, format}; if (tip) r.tip = tip; if (when) r.when = when; return r; };
   const seg = (k, label, options, value, tip, when) => { const r = {k, type: 'chips', seg: true, label, options, value}; if (tip) r.tip = tip; if (when) r.when = when; return r; };
   const sub = (text, when) => when ? {type: 'sub', text, when} : {type: 'sub', text};
@@ -47,8 +47,9 @@
           K('asm', 'Assembled', 0, 1, .01, 1, pct, 'Below 100% the points fly apart into dust. Move it, or press Assemble, to see the place put itself together.', PTS)]},
         {name: 'Endless', open: true, rows: [
           {...seg('endless', 'Goes on for ever', [['off', 'Off'], ['on', 'On']], 'off', 'The far end of a street joins its beginning, so you never reach the end. The walk follows the street and its corners. For a file of your own; the jungle\'s path is a loop already.', () => o.mine()), lfo: false},
-          {type: 'buttons', when: () => o.mine() && o.on('endless'), buttons: [{label: 'Begins here', onClick: () => o.gate('a')}, {label: 'Ends here', onClick: () => o.gate('b')}, {label: 'Find them for me', onClick: () => o.gate()}]},
-          {type: 'note', when: () => o.mine() && o.on('endless'), text: 'The two places should look alike: the same width, with walls on the same sides. To set one yourself, stand in the middle of the way, look along it, and press the button.'},
+          {type: 'buttons', when: () => o.mine() && o.on('endless') && !(o.flies && o.flies()), buttons: [{label: 'Begins here', onClick: () => o.gate('a')}, {label: 'Ends here', onClick: () => o.gate('b')}, {label: 'Find them for me', onClick: () => o.gate()}]},
+          {type: 'note', when: () => o.mine() && o.on('endless') && !!(o.flies && o.flies()), text: 'This file brings the line to fly along, up and down included, and says where it begins again.'},
+          {type: 'note', when: () => o.mine() && o.on('endless') && !(o.flies && o.flies()), text: 'The two places should look alike: the same width, with walls on the same sides. To set one yourself, stand in the middle of the way, look along it, and press the button.'},
           {k: 'gates', type: 'text', label: 'Gates', value: '', when: () => false}]},
         {name: 'Wet floor', open: true, rows: [
           K('wet', 'Wet', 0, 1, .01, 0, off(pct), 'The floor becomes one smooth, wet surface instead of points, and mirrors everything over it. In the jungle water stands in the low places of the path (drawn as Points only).', () => !(o.dry && o.dry())),
@@ -77,7 +78,12 @@
           ...(o.studio ? [seg('see', 'Ground', [['colour', 'Filled'], ['clear', 'See-through']], 'colour', 'See-through: only the scene is drawn, so the layers under it show between the points.')] : []),
           {...seg('sky', 'Sky', [['scene', 'The scene\'s'], ['colour', 'Its colour']], 'scene', 'The scene\'s own sky behind everything, or a colour you choose.')},
           {type: 'color', colors: [{k: 'c_bg', label: 'Background', value: '#050608'}]},
-          K('fog', 'Fog', 0, .05, .001, .006, off(v => (v * 1000).toFixed(0)), 'Distance fades into the background.')]},
+          K('fog', 'Fog', 0, .05, .001, .006, off(v => (v * 1000).toFixed(0)), 'Distance fades into the background.', v => !(v.away > 0)),
+          sub('Distance haze'),
+          K('away', 'Amount', 0, 1, .01, 0, off(pct), 'What is far away fades into one colour, and that colour lies behind everything, in place of the sky and the fog. Lights stay visible farther than walls. A file can bring its own settings for this.'),
+          {type: 'color', colors: [{k: 'c_away', label: 'Haze colour', value: '#2d3c4e'}]},
+          K('awayfrom', 'Starts at', 0, 1000, 5, 70, metres, 'Nearer than this everything keeps its own colours.', {away: '>0'}),
+          K('awaylen', 'Over', 1, 2000, 1, 380, metres, 'How gradually it thickens: this far behind the start about two thirds of a wall has gone.', {away: '>0'})]},
       ]},
       {id: 'waves', name: 'Colour', groups: [
         {name: 'Palette', open: true, rows: [
@@ -296,6 +302,7 @@
     {name: 'Gravity alley', desc: 'For the gravity alley: haze, neon and wet streets, with more to see far off, where other streets hang.', values: {...QUIET, mode: 'splats', pitch: 5, color: 0, contrast: 1.12, glow: 0, pt: 1.7, aperture: .006, focus: 18, wet: 1, wetshine: .7, air: .7, airpatch: .6, airdrift: 1, fog: 0, bloom: .8, glowwide: .9, hal: .3, streak: .15, grain: .3, trail: .15, chroma: .3, fov: 66, sky: 'colour', c_bg: '#050308'}},
     {name: 'Sakura hill', desc: 'For the hill: its own soft evening light, a little haze, petals coming down.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1.05, glow: 0, pt: 1.9, aperture: .004, wet: 0, air: .34, airpatch: .25, airdrift: .6, fog: .003, bloom: .35, glowwide: .5, hal: .1, grain: .12, chroma: .15, drift: .7, fall: .7, fallsway: 1, fallwind: .25}},
     {name: 'Running water', desc: 'For a street of your own at night, with a stream running over the floor.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .015, wet: 1, wetmode: 'flow', waves: 1.2, rain: .1, wetdark: .85, bloom: .7, hal: .6, streak: .35, grain: .3, trail: .2, chroma: .4}},
+    {name: 'City flight', desc: 'For a flight over a city of your own: its own colours, solid walls, lights that glow a little.', values: {...QUIET, color: 0, contrast: 1.08, glow: 0, pt: 1.5, aperture: 0, drift: 0, fog: 0, ptr: 0, bloom: .4, glowwide: .5, hal: .1, grain: .12, chroma: .1, breath: .3}},
     {name: 'Laser flashes', desc: 'Beams that flash up ahead and light the place. In a street of your own the floor is wet too.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, aperture: .015, wet: 1, laser: 2, lasrate: 2, lashaze: 1.4, ambient: .45, head: .15, sky: 'colour', c_bg: '#030406', trail: .4, bloom: .8, hal: .8, streak: .6, grain: .35, chroma: .5}},
     {name: 'Scan: afterglow', desc: 'A line of light runs away from you. Behind it the place rises, shines like embers and settles again.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, scan: 2.5, scanw: .3, scansp: .6, scandim: .5, scanway: 'away', scanreach: 1.5, c_scan: '#8fd8ff', c_wake: '#ff7a36', wakelen: 4, wakeglow: 1.6, wakelift: 1.2, wakeswell: .5, bloom: .7, trail: .4}},
     {name: 'Scan: undone', desc: 'Rings go out from where you stand. What they pass falls to dust, and puts itself together again.', values: {...QUIET, color: 0, contrast: 1.2, glow: 0, pt: 1.7, scan: 2, scanw: .35, scansp: .6, scandim: .2, scanway: 'out', scanreach: 1.5, c_scan: '#ffffff', wakelen: 5, wakeloose: 1.6, wakegone: .35, wakebuzz: .4, bloom: .6, trail: .5}},
@@ -322,7 +329,7 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */

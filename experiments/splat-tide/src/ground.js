@@ -3,7 +3,8 @@
      comment floor 0                                      the floor's height, and a property "uchar floor" that is 1 for the splats that are the floor
      comment loop_start x y z  dx dy dz                   the middle of the way where it begins, and the direction you walk there
      comment loop_end x y z  dx dy dz                     the same where it ends
-     comment path x y z                                   (as many as you like, in order) the line to walk between the two */
+     comment path x y z                                   (as many as you like, in order) the line to walk between the two
+   Where that line climbs and falls, or there is no floor to walk on (a flight over a city), the camera rides on it: see flight() */
 'use strict';
 (() => {
   const FLOOR = 65536;                                                                             // added to a splat's two packed scale bytes: it is the floor
@@ -74,8 +75,10 @@
   /* where the way through a scene ends and begins again: gates {x, z, yaw}, a line between them, how long it is and how wide.
      by: {a, b} gates of your own, either of them */
   function findLoop(scene, by = {}) {
-    const floor = scene.floor, u = scene.unit, H = scene.home, st = scene.store; if (!floor) return null;
-    const g = scene.plan || (scene.plan = planOf(scene, floor)), tag = st.loop || {};
+    const floor = scene.floor, u = scene.unit, H = scene.home, st = scene.store, tag = st.loop || {};
+    if (tag.way && (tag.hilly || !floor)) return flight(scene, tag.a, tag.b, tag.way);
+    if (!floor) return null;
+    const g = scene.plan || (scene.plan = planOf(scene, floor));
     let a = by.a || tag.a || null, b = by.b || tag.b || null, line = null;
     if (!a || !b) {
       const home = standable(g, H.x, H.z); if (home < 0) return null;
@@ -122,14 +125,57 @@
     for (let k = 200, miss = 0; k < 400 && miss < gap; k++) if (many(k)) { hi = k; miss = 0; } else miss++;
     return [((lo + hi + 1) / 2 - 200) * step, (hi - lo + 1) * step];
   }
-  /* everything the picture needs of a loop: the move that takes the start to the end, and the walk's line over any distance */
-  function joined(scene, a, b, line) {
-    const u = scene.unit, by = turn(b.yaw, a.yaw), c1 = Math.cos(by), s1 = Math.sin(by), at = [{c: 1, s: 0, x: 0, y: 0, z: 0, yaw: 0}], rise = (b.y != null && a.y != null) ? b.y - a.y : 0;
+  /* The camera on a line in the air (or on a road that climbs and falls): it keeps to the file's own line in all three directions. The lines of the file lie evenly along the
+     street, not along the curve, so how far one has come is looked up in a table of true lengths: the speed is the same in bends and on hills. The view goes to where the
+     line is a little way ahead, taken as the mean of a stretch, so nothing jerks. Everything repeats, moved on by the way from start to end, so the join is like any other place.
+     Gives what joined() gives, and: height(s), tilt(s) (how steeply it climbs up ahead), pace (units a second), reach (as far as there is always something to see) */
+  function flight(scene, a, b, way) {
+    const {copy, put, take, turnBy} = moves(a, b), last = way.length - 1, one = copy(1), FINE = 8;
+    // the way's own end is where the next copy begins, whatever the last digits say
+    const knot = i => { const k = Math.floor(i / last), p = way[i - k * last], m = copy(k), q = put(m, p[0], p[2]); return k ? [q[0], p[1] + m.y, q[1]] : p; };
+    const ends = way[last], begin = knot(last), apart = Math.hypot(ends[0] - begin[0], ends[1] - begin[1], ends[2] - begin[2]);
+    if (apart > 2 * Math.hypot(...way[1].map((v, i) => v - way[0][i]))) return null;                  // (the line doesn't lead from the one gate to the other)
+    const four = []; for (let i = -1; i <= last + 1; i++) four.push(knot(i));
+    const curve = (i, f) => { const [p, q, r, s] = [four[i], four[i + 1], four[i + 2], four[i + 3]]; return q.map((v, k) => v + 0.5 * f * (r[k] - p[k] + f * (2 * p[k] - 5 * v + 4 * r[k] - s[k] + f * (3 * (v - r[k]) + s[k] - p[k])))); };
+    const N = last * FINE, far = new Float64Array(N + 1); let was = curve(0, 0);
+    for (let j = 1; j <= N; j++) { const i = Math.min(last - 1, Math.floor(j / FINE)), p = curve(i, j / FINE - i); far[j] = far[j - 1] + Math.hypot(p[0] - was[0], p[1] - was[1], p[2] - was[2]); was = p; }
+    const len = far[N], at = s => {
+      const k = Math.floor(s / len), w = s - k * len; let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (far[m] <= w) lo = m; else hi = m; }
+      const t = (lo + (w - far[lo]) / (far[hi] - far[lo] || 1)) / FINE, i = Math.min(last - 1, Math.floor(t)), p = curve(i, t - i), m = copy(k), q = put(m, p[0], p[2]); return [q[0], p[1] + m.y, q[1], k];
+    };
+    const near = Math.min(25, len / 12), ahead = s => { const p = at(s), to = [0, 0, 0], many = 7; for (let i = 0; i < many; i++) { const q = at(s + near * (1 + 0.6 * i / (many - 1))); for (let k = 0; k < 3; k++) to[k] += (q[k] - p[k]) / many; } return to; };
+    const facing = s => { const d = ahead(s), about = copy(Math.floor(s / len)).yaw + a.yaw; return about + turn(Math.atan2(d[0], -d[2]), about); };
+    const tilt = s => { const d = ahead(s); return Math.atan2(d[1], Math.hypot(d[0], d[2])); };
+    const place = s => { const p = at(s); return [p[0], p[2], p[3]]; }, M = Math.max(8, Math.min(4000, Math.round(len))), even = []; for (let i = 0; i <= M; i++) even.push(place(Math.min(i / M, 1 - 1e-9) * len));
+    const chord = Math.hypot(one.x + (one.c - 1) * a.x - one.s * a.z, one.z + one.s * a.x + (one.c - 1) * a.z), clear = clearance(scene, even, M, len, at);
+    const loop = {a, b, len, turn: turnBy, width: 2 * (0.75 * clear + 1.1 * scene.unit), fits: true, copy, place, facing, tilt, height: s => at(s)[1] - way[0][1], take, flight: true, pace: len / 60, chord, nearest: nearestOf(scene, even, M, len, place, facing, copy, take)};
+    loop.start = loop.nearest(scene.home.x, scene.home.z).s; if (loop.start > len / 2) loop.start -= len; loop.around = aroundOf(scene, copy, [0, 1, -1, 2, -2, 3, -3]);
+    return loop;
+  }
+  // how much room there is to either side of the line, at the height of the eye
+  function clearance(scene, even, M, len, at) {
+    const {store: {t0}, n, home: H} = scene, cell = 4, grid = new Map(), key = (x, z) => Math.floor(x / cell) * 100003 + Math.floor(z / cell); let best = [];
+    const ys = even.map((p, i) => at(Math.min(i / M, 1 - 1e-9) * len)[1] + H.y);
+    even.forEach((p, i) => { for (let a = -10; a <= 10; a++) for (let b = -10; b <= 10; b++) { const k = key(p[0] + a * cell, p[1] + b * cell), l = grid.get(k); if (!l) grid.set(k, [i]); else if (l[l.length - 1] !== i) l.push(i); } });
+    for (let i = 0, by = Math.max(1, Math.floor(n / 1500000)); i < n; i += by) {
+      const x = t0[i * 4], y = t0[i * 4 + 1], z = t0[i * 4 + 2], l = grid.get(key(x, z)); if (!l) continue;
+      let d = Infinity, w = 0; for (const j of l) { const q = (even[j][0] - x) ** 2 + (even[j][1] - z) ** 2; if (q < d) { d = q; w = j; } } if (Math.abs(y - ys[w]) < 1.2) { best.push(Math.sqrt(d)); if (best.length > 4000) best = best.sort((p, q) => p - q).slice(0, 20); }
+    }
+    best.sort((p, q) => p - q); return best.length ? best[Math.min(9, best.length - 1)] : 40;
+  }
+  /* the move that takes the start to the end, and what any number of them come to */
+  function moves(a, b) {
+    const by = turn(b.yaw, a.yaw), c1 = Math.cos(by), s1 = Math.sin(by), at = [{c: 1, s: 0, x: 0, y: 0, z: 0, yaw: 0}], rise = (b.y != null && a.y != null) ? b.y - a.y : 0;
     const one = {c: c1, s: s1, x: b.x - (c1 * a.x - s1 * a.z), y: rise, z: b.z - (s1 * a.x + c1 * a.z), yaw: by};
     const after = (p, q) => ({c: p.c * q.c - p.s * q.s, s: p.s * q.c + p.c * q.s, x: p.c * q.x - p.s * q.z + p.x, y: p.y + q.y, z: p.s * q.x + p.c * q.z + p.z, yaw: p.yaw + q.yaw});      // q first, then p
     const inv = {c: c1, s: -s1, x: -(c1 * one.x + s1 * one.z), y: -rise, z: -(-s1 * one.x + c1 * one.z), yaw: -by}, neg = [at[0]];
     const copy = k => { const l = k < 0 ? neg : at, step = k < 0 ? inv : one; k = Math.abs(k); while (l.length <= k) l.push(after(l[l.length - 1], step)); return l[k]; };
     const put = (m, x, z) => [m.c * x - m.s * z + m.x, m.s * x + m.c * z + m.z], take = (m, x, z) => { x -= m.x; z -= m.z; return [m.c * x + m.s * z, -m.s * x + m.c * z]; };
+    return {one, copy, put, take, turnBy: by};
+  }
+  /* everything the picture needs of a loop: the move that takes the start to the end, and the walk's line over any distance */
+  function joined(scene, a, b, line) {
+    const u = scene.unit, {one, copy, put, take, turnBy: by} = moves(a, b);
     // the line, at even steps, from gate to gate; then smoothed as one endless line, so nothing shows where the copies meet
     let pts = [[a.x, a.z], ...line.filter(p => (p[0] - a.x) * Math.sin(a.yaw) - (p[1] - a.z) * Math.cos(a.yaw) > 0.5 * u || Math.hypot(p[0] - a.x, p[1] - a.z) > 6 * u).filter(p => (p[0] - b.x) * Math.sin(b.yaw) - (p[1] - b.z) * Math.cos(b.yaw) < -0.5 * u || Math.hypot(p[0] - b.x, p[1] - b.z) > 6 * u), [b.x, b.z]];
     const even = (l, k) => { let sum = 0; const d = l.map((p, i) => sum += i ? Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), out = []; for (let q = 0, i = 1; q <= k; q++) { const w = sum * q / k; while (i < l.length - 1 && d[i] < w) i++; const f = (w - d[i - 1]) / (d[i] - d[i - 1] || 1); out.push([0, 1].map(e => l[i - 1][e] + (l[i][e] - l[i - 1][e]) * f)); } return [out, sum]; };
@@ -141,20 +187,23 @@
     [l0, len] = even(l0, M);
     const place = s => { const k = Math.floor(s / len), f = (s / len - k) * M, i = Math.min(M - 1, Math.floor(f)), p = l0[i], q = l0[i + 1], w = f - i, r = put(copy(k), p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w); return [r[0], r[1], k]; };
     const facing = s => { const p = place(s - 2.5 * u), q = place(s + 5 * u), k = p[2]; let y = Math.atan2(q[0] - p[0], -(q[1] - p[1])); const about = copy(k).yaw + a.yaw; return about + turn(y, about); };
-    // the nearest point of the line to a place, looked for from copy k on; then how far to its right that place is
-    const nearest = (x, z, k = 0) => {
-      const best = k => { const [lx, lz] = take(copy(k), x, z); let bi = 0, bd = Infinity; for (let i = 0; i <= M; i++) { const d = (l0[i][0] - lx) ** 2 + (l0[i][1] - lz) ** 2; if (d < bd) { bd = d; bi = i; } } return [bd, k, bi]; };
-      let m = best(k); for (const dir of [1, -1]) for (let t = 0; t < 400; t++) { const q = best(m[1] + dir); if (q[0] < m[0] - 1e-9) m = q; else break; }
-      let s = (m[1] + m[2] / M) * len, step = len / M; for (let t = 0; t < 24; t++) { const d = v => { const p = place(v); return Math.hypot(p[0] - x, p[1] - z); }; const o = d(s), r = d(s + step), l = d(s - step); if (r < o) s += step; else if (l < o) s -= step; else step /= 2; }
-      const p = place(s), yaw = facing(s); return {s, k: Math.floor(s / len), side: (x - p[0]) * Math.cos(yaw) + (z - p[1]) * Math.sin(yaw), off: Math.hypot(x - p[0], z - p[1])};
-    };
+    const nearest = nearestOf(scene, l0, M, len, place, facing, copy, take);
     const wa = across(scene, a.x, a.z, a.yaw)[1], wb = across(scene, b.x, b.z, b.yaw)[1];
     const loop = {a, b, len, turn: by, width: Math.min(wa, wb), fits: Math.abs(wa - wb) < 0.12 * Math.max(wa, wb), copy, place, facing, nearest, take};
     loop.start = nearest(scene.home.x, scene.home.z).s;
-    // the copies worth drawing round copy k: a few on either side, each place only once (some loops close after a few turns)
-    loop.around = k => { const out = []; for (const d of [0, 1, -1, 2, -2, 3]) { const m = copy(k + d); if (!out.some(o => Math.abs(o.m.x - m.x) + Math.abs(o.m.z - m.z) + Math.abs(o.m.y - m.y) < 0.01 * u && Math.abs(turn(o.m.yaw, m.yaw)) < 0.01)) out.push({k: k + d, m}); } return out; };
+    loop.around = aroundOf(scene, copy, [0, 1, -1, 2, -2, 3]);
     return loop;
   }
+
+  // the nearest point of the line to a place, looked for from copy k on; then how far to its right that place is
+  const nearestOf = (scene, l0, M, len, place, facing, copy, take) => (x, z, k = 0) => {
+    const best = k => { const [lx, lz] = take(copy(k), x, z); let bi = 0, bd = Infinity; for (let i = 0; i <= M; i++) { const d = (l0[i][0] - lx) ** 2 + (l0[i][1] - lz) ** 2; if (d < bd) { bd = d; bi = i; } } return [bd, k, bi]; };
+    let m = best(k); for (const dir of [1, -1]) for (let t = 0; t < 400; t++) { const q = best(m[1] + dir); if (q[0] < m[0] - 1e-9) m = q; else break; }
+    let s = (m[1] + m[2] / M) * len, step = len / M; for (let t = 0; t < 24; t++) { const d = v => { const p = place(v); return Math.hypot(p[0] - x, p[1] - z); }; const o = d(s), r = d(s + step), l = d(s - step); if (r < o) s += step; else if (l < o) s -= step; else step /= 2; }
+    const p = place(s), yaw = facing(s); return {s, k: Math.floor(s / len), side: (x - p[0]) * Math.cos(yaw) + (z - p[1]) * Math.sin(yaw), off: Math.hypot(x - p[0], z - p[1])};
+  };
+  // the copies worth drawing round copy k: a few on either side, each place only once (some loops close after a few turns)
+  const aroundOf = (scene, copy, which) => k => { const out = []; for (const d of which) { const m = copy(k + d); if (!out.some(o => Math.abs(o.m.x - m.x) + Math.abs(o.m.z - m.z) + Math.abs(o.m.y - m.y) < 0.01 * scene.unit && Math.abs(turn(o.m.yaw, m.yaw)) < 0.01)) out.push({k: k + d, m}); } return out; };
 
   /* the floor as one smooth picture seen from above, painted from its splats: { data (RGBA), w, h, x0, z0, size (of a texel) } */
   function paintFloor(scene, side) {

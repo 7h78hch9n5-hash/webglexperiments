@@ -5,9 +5,13 @@
   const MAX_SPLATS = matchMedia('(pointer:coarse)').matches ? 2500000 : 6000000;                 // a larger file is thinned to this many, evenly
   // lets the page draw its message. Not a timer: while a video is made the page's timers only move with its frames, and the first frame waits for the file
   const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+  const MAX_FLIGHT = matchMedia('(pointer:coarse)').matches ? 2500000 : 12000000;                // the same for a file with a way through it (flightOf): a kilometre of city needs all it has
+  /* how the distance fades (Scene, Background: Fades with distance) for files that don't say so themselves: colour, from how many metres on, over how many, how much of it.
+     A file says it with two lines in its header, which count for more than this list:  comment background R G B  (0..255)  and  comment fade START LENGTH AMOUNT */
+  const FADES = [[/neon highway/i, {bg: [45, 60, 78], from: 70, len: 380, amt: 0.9}], [/fog city dusk/i, {bg: [71, 81, 99], from: 300, len: 1100, amt: 0.85}]];
   const PLY_SIZES = {char: 1, int8: 1, uchar: 1, uint8: 1, short: 2, int16: 2, ushort: 2, uint16: 2, int: 4, int32: 4, uint: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8};
   async function parsePly(file, progress) {
-    const txt = new TextDecoder('latin1').decode(await file.slice(0, 65536).arrayBuffer());
+    const txt = new TextDecoder('latin1').decode(await file.slice(0, 1 << 20).arrayBuffer());      // (a long way through a scene takes a few thousand lines)
     const end = txt.indexOf('end_header\n');
     if (!txt.startsWith('ply') || end < 0) throw new Error("That doesn't look like a PLY file.");
     const headerLen = end + 11, lines = txt.slice(0, end).split('\n').map(l => l.trim());
@@ -62,7 +66,7 @@
     // a file can say where to stand: "comment camera x y z" in its header
     const cm = /camera\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(comment);
     if (cm) st.cam = [+cm[1], +cm[2], +cm[3]];
-    told(st, comment, false); return st;
+    told(st, comment, false, file.name); return st;
   }
   /* what a file says about its floor and its ends (see ground.js): the property "floor", and lines in the header */
   function floorTag(props, st, room) {
@@ -70,18 +74,30 @@
     const get = {1: 'getUint8', 2: 'getUint16', 4: q.type.startsWith('float') ? 'getFloat32' : 'getInt32', 8: 'getFloat64'}[PLY_SIZES[q.type]];
     return (dv, b) => dv[get](b + q.off, true) > 0.5 ? 1 : 0;
   }
-  function told(st, comment, zUp) {
+  function told(st, comment, zUp, name) {
     const nums = key => [...comment.matchAll(new RegExp('^\\s*comment\\s+' + key + '\\s+(.+)$', 'gm'))].map(m => m[1].trim().split(/[\s,]+/).map(Number)).filter(a => a.every(isFinite));
     const up = ([x, y, z]) => zUp ? [x, z, -y] : [x, y, z], gate = a => { if (!a || a.length < 6) return null; const p = up(a), d = up(a.slice(3)); return Math.hypot(d[0], d[2]) ? {x: p[0], y: p[1], z: p[2], yaw: Math.atan2(d[0], -d[2])} : null; };
-    const f = nums('floor')[0], a = gate(nums('loop_start')[0]), b = gate(nums('loop_end')[0]), path = nums('path').filter(p => p.length >= 3).map(p => { const q = up(p); return [q[0], q[2]]; });
+    const f = nums('floor')[0], a = gate(nums('loop_start')[0]), b = gate(nums('loop_end')[0]), path = nums('path').filter(p => p.length >= 3).map(up);
     if (f && f.length === 1) st.floorY = f[0];
     const face = up(nums('forward')[0] || [0, 0, 0]); if (Math.hypot(face[0], face[2]) > 0.01) st.yaw = Math.atan2(face[0], -face[2]);
-    if (a && b) st.loop = {a, b, path: path.length > 1 ? path : null};
+    // way: the same line with its height, for a camera that rides on it (ground.js)
+    if (a && b) st.loop = {a, b, path: path.length > 1 ? path.map(p => [p[0], p[2]]) : null, way: path.length > 1 ? path : null, hilly: path.some(p => Math.abs(p[1] - path[0][1]) > 1e-6)};
+    if (st.loop && st.loop.hilly) st.dry = true;                                                   // (a wet floor is one flat surface: not for a road that climbs)
+    const bg = nums('background')[0], fade = nums('fade')[0], title = (/^\s*comment\s+(.*)$/m.exec(comment) || [])[1] || '', known = FADES.find(([re]) => re.test(title) || re.test(name || ''));
+    if (known || bg && bg.length === 3 || fade && fade.length === 3) { st.fade = Object.assign({bg: [45, 60, 78], from: 70, len: 380, amt: 0}, known && known[1]); if (bg && bg.length === 3) st.fade.bg = bg; if (fade && fade.length === 3) [st.fade.from, st.fade.len, st.fade.amt] = fade; }
   }
+  /* A point cloud with a way through it that also says how far apart its points are (comment spacing), how much coarser each one is (level: every step twice as far apart)
+     and which way it faces: then every point is a small tile of just that size, lying in its surface. null for any other file: its sizes are guessed from the gaps */
+  function flightOf({props, comment}) {
+    const s = /comment\s+spacing\s+([\d.eE+-]+)/.exec(comment), small = k => props[k] && PLY_SIZES[props[k].type] === 1;
+    return s && +s[1] > 0 && /comment\s+path\s/.test(comment) && small('level') && ['nx', 'ny', 'nz'].every(k => small(k) && !props[k].type.startsWith('u')) ? {spacing: +s[1], level: props.level.off, normal: ['nx', 'ny', 'nz'].map(k => props[k].off)} : null;
+  }
+  const TILE = 0.6;                                                                                // how wide a tile's soft spot is, in gaps between points
+  const LIT = [6, 7, 10];                                                                          // the groups of points that are lights: beacons, lit windows and lamps, neon
   async function parsePointCloud(file, hd, progress) {
-    const {n, stride, headerLen, props, comment} = hd;
+    const {n, stride, headerLen, props, comment} = hd, flight = flightOf(hd), group = /comment\s+(path|fade)\s/.test(comment) && props.group && PLY_SIZES[props.group.type] === 1 ? props.group.off : -1;
     const rgb = ['red', 'green', 'blue'].map(k => props[k]), hasRgb = rgb.every(q => q && PLY_SIZES[q.type] === 1);
-    const room = Math.min(n, MAX_SPLATS), part = room / n, st = makeStore(room), t0 = st.t0, t1 = st.t1, t2 = st.t2;
+    const room = Math.min(n, flight ? MAX_FLIGHT : MAX_SPLATS), part = room / n, st = makeStore(room), t0 = st.t0, t1 = st.t1, t2 = st.t2;
     const ox = props.x.off, oy = props.y.off, oz = props.z.off, rows = Math.max(1, Math.floor((16 << 20) / stride));
     const tag = floorTag(props, st, room), zUp = /up\s*\+Z/i.test(comment);                 // some exporters say so in a header comment; this page is y-up
     let out = 0;
@@ -99,6 +115,14 @@
         t1[i + 1] = t1[i + 2] = t1[i + 3] = 128;
         if (tag) st.floor[out] = tag(dv, b);
         t2[i] = hasRgb ? u8[b + rgb[0].off] : 200; t2[i + 1] = hasRgb ? u8[b + rgb[1].off] : 200; t2[i + 2] = hasRgb ? u8[b + rgb[2].off] : 200; t2[i + 3] = 255;
+        if (group >= 0 && LIT.includes(u8[b + group])) t2[i + 3] = 253;                             // (a lamp: seen farther through haze, see isLamp in engine.js)
+        if (flight) {
+          const g = flight.spacing * 2 ** u8[b + flight.level] / Math.sqrt(part), wide = byte((Math.log(TILE * g) + 10) * 16);
+          t0[i + 3] = wide + wide * 256; t1[i] = byte((Math.log(0.1 * g) + 10) * 16);
+          let nx = dv.getInt8(b + flight.normal[0]), ny = dv.getInt8(b + flight.normal[1]), nz = dv.getInt8(b + flight.normal[2]); if (zUp) [ny, nz] = [nz, -ny];
+          const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; let w = 1 + nz, x = -ny, y = nx; if (w < 1e-3) { w = 0; x = 1; y = 0; }                  // its thin side, z, turned to where the surface faces
+          const q = Math.hypot(w, x, y); t1[i + 1] = byte(x / q * 127.5 + 127.5); t1[i + 2] = byte(y / q * 127.5 + 127.5); t1[i + 3] = 128;
+        }
         out++;
       }
       progress(Math.min(1, (start + cnt) / n));
@@ -107,7 +131,10 @@
     st.n = out;
     const cm = /camera\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)/.exec(comment);
     if (cm) st.cam = zUp ? [+cm[1], +cm[3], -cm[2]] : [+cm[1], +cm[2], +cm[3]];
-    told(st, comment, zUp);
+    told(st, comment, zUp, file.name);
+    // (tiles: how much more surface a tile stands for than the size of its spot says. How large a person is: the file's own measure, or by how fine it is.
+    // thin: full splats beyond this are drawn fewer and larger, as sorting every one of them for each copy would take too long)
+    if (flight) { st.tiles = 1 / (TILE * TILE); st.thin = 1000 * flight.spacing; if (st.floorY != null) st.unit = +(/comment\s+unit\s+([\d.eE+-]+)/.exec(comment) || [])[1] || 18 * flight.spacing; return st; }
 
     // Size the splats from how far apart the points are. Measure the gap to the nearest neighbour for a
     // few hundred points within a thinned copy, then scale it up to the full set (surfaces: square root).
