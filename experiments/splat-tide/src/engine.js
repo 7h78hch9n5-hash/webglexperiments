@@ -2829,7 +2829,8 @@ void main(){
         if (cut && cut.all) P = rays; const parts = cut && !cut.all && softOf(P) !== 3;
         flicker(P, S);
         if (softOf(P) === 2) P = Object.assign({}, P, {air: P.air * (1 - 0.8 * P.ptdark), fog: P.fog * (1 - 0.5 * P.ptdark)});      // (daylight haze would wash the lights out)
-        const c = pose(scene, P, S), aspect = w / h;
+        const c = pose(scene, P, S), aspect = w / h; if (S.rollT) c.roll = (c.roll || 0) + S.rollT % 360 * Math.PI / 180;      // (the constant roll, on top of leaning into turns)
+        this.roll = c.roll || 0;
         this.look = c.look; this.pose = c.spot ? {...c.spot, fov: c.fov, focus: c.focus} : c;
         if (scene.bend) { if (S.level != null && S.level !== c.level && S.levelOf === scene) { const M = scene.bend.over(S.level, c.level); S.rings = S.rings.map(r => ({...r, p: scene.bend.spot(M, r.p)})); for (const b of S.beams.values()) movedBeam(M, b); } S.level = c.level; S.levelOf = scene; }      // (what stands about goes over into the next level's frame)
         if (c.fov && P.camlens !== 'own') P = Object.assign({}, P, {fov: c.fov, focus: c.focus});              // the views carry their own lens

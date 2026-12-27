@@ -213,6 +213,7 @@
           K('at', 'Place along the walk', 0, 1, .001, 0, pct, 'Moves you along by hand: 0 to 100% is once round.'),
           K('tipping', 'Tips over in', .4, 14, .1, 3.5, v => v.toFixed(1) + ' m', 'Where the street goes up a wall or down over an edge, your view tips until that is your floor. This is how many metres of walking it takes. Short: all at once at the corner. Long: slowly, from well before it.', () => !!o.bends && o.bends()),
           K('bank', 'Leans into turns', 0, 60, 1, 0, off(deg), 'The picture tips over in the bends of the way, like a plane in a turn: this far in a tight one.'),
+          K('roll', 'Constant roll', -90, 90, .5, 0, off(v => v + '°/s'), 'The camera keeps rolling round the way it looks: to its right above 0, to its left below. 6 is once round in a minute, 90 in four seconds. Off: it turns back level.'),
           K('tip', 'Follows the slope', 0, 2, .05, 0, off(pct), 'The view tips up where the way climbs and down where it falls. 100%: exactly as steep as the ground; more exaggerates it.', () => !!o.slopes && o.slopes()),
           K('sway', 'Looks about', 0, 3, .05, 1, off(x2)),
           K('yaw', 'Look sideways', -180, 180, 1, 0, deg), K('pitch', 'Look up or down', -70, 70, 1, 0, deg), K('up', 'Higher', -3, 24, .05, 0, f2), K('fwd', 'Forward', -30, 30, .1, 0, f1)]},
@@ -327,7 +328,7 @@
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', rollT: 'roll', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp'};
   function createClock() {
     const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: [], cuts: [], zaps: []};      // (cuts, zaps: x-ray and failing current that were called for)
     let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;
@@ -341,6 +342,7 @@
       S,
       step(P, dt) {
         for (const k in RATES) S[k] += dt * (RATES[k] ? P[RATES[k]] : 1);
+        if (!P.roll) { const level = Math.round(S.rollT / 360) * 360; S.rollT += (level - S.rollT) * Math.min(1, dt * 2); if (Math.abs(S.rollT - level) < .01) S.rollT = 0; }      // (switched off: back to level, the short way)
         S.struck = S.struck.filter(q => S.clock - q.t < 6); S.cuts = S.cuts.filter(q => S.clock - q.t < 3); S.zaps = S.zaps.filter(q => S.clock - q.t < 1); listen(P);
         const d = surge * Math.min(1, dt * 5); surge -= d; S.phase += d;
         hit = Math.max(0, hit - dt / P.moshlen); S.moshed = strong * Math.min(1, hit * 3); gather = Math.min(1, gather + dt / 3.5); S.dt = dt; finish(P);
