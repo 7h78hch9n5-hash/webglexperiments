@@ -765,6 +765,7 @@ void main(){
   // a scene of flat walls and windows (store.crisp 2): seen near, every splat is the tile it stands for, with straight sides that lean as the wall does
   if (uPetals.y > 1.5) {
     float e = smoothstep(0.8, 2.2, sqrt(l2)) * smoothstep(0.7, 0.95, comp) * (uPetals.y > 2.5 ? 1.0 : smoothstep(0.5, 0.3, sc.x / uUnit * 2.0));
+    if (uPetals.y > 3.2) e = l2 > 0.45 && comp > 0.3 ? 1.0 : 0.0;      // (store.crisp 3.5, a road seen along its length: a tile stays the exact piece it is until it is thinner than a pixel, or lines show between them)
     if (e > 0.0) { vec2 u = vec2(dot(j0, N[0]), dot(j1, N[0])), v = vec2(dot(j0, N[1]), dot(j1, N[1])); major = min(1.0, 1024.0 / max(length(u), 1.0)) * 1.4142 * u; minor = min(1.0, 1024.0 / max(length(v), 1.0)) * 1.4142 * v; if (e > 0.99) c *= 0.5; vEdge = -e; }
   }
   gl_Position = vec4(clip.xy / clip.w + (c.x * major + c.y * minor) * 2.0 / uViewport, 0.0, 1.0);
@@ -2432,7 +2433,7 @@ void main(){
     }
     // the fog of a scene that has it, as it lies before the camera now
     const veil = {tx: null, fbos: null, w: 0, h: 0, n: 0, on: false};
-    const wallsEnd = P => P.air > 0.4 ? 200 : 1e5;      // (how far a city of walls is drawn: as far as its fog lets anything through)
+    const wallsEnd = P => P.air > 0.4 ? scene.store.wallsEnd || 200 : 1e5;      // (how far a city of walls is drawn: as far as its fog lets anything through)
     const foggy = P => !!(scene.store.air && scene.store.air.mist && P.air > 0.001);
     function veilPass(P, S, c, fovy, aspect) {
       veil.on = foggy(P); if (!veil.on) return; const A = scene.store.air; airUp(A);

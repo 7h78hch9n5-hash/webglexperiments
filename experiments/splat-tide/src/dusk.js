@@ -11,10 +11,11 @@
    Everything is worked out in metres as Blender had it: x across, y along the avenue, z up. One unit of the store is ten metres: (x, z, -y) / 10. */
 'use strict';
 (() => {
-  /* runs in workers, so it uses nothing from outside. fine: how much detail (1: all of it), seed: which city, even: blocks all alike, as in Blender */
-  function duskWorker(fine, seed, even) {
+  /* runs in workers, so it uses nothing from outside. fine: how much detail (1: all of it), seed: which city, even: blocks all alike, as in Blender.
+     OTHER: another place made with the same towers, signs, light and film (highway.js says what it may hold); without it, Fog City */
+  function duskWorker(fine, seed, even, OTHER = null) {
     const {sin, cos, sqrt, abs, min, max, floor, ceil, hypot, PI, exp, log, log2, pow, fround, atan2} = Math, TAU = 2 * PI;
-    const LEN = 1200, ALT = 240, AVE = 26, XT = 430, ROWS = 20;
+    const LEN = OTHER ? OTHER.len : 1200, ALT = OTHER ? OTHER.alt : 240, AVE = 26, XT = 430, ROWS = 20, NB = LEN / 60, SIZE = OTHER ? 1 : 10, BASE = OTHER ? OTHER.base : 0;      // (SIZE: how many metres make one unit of the store; BASE: the height that is its nought)
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
     const round = v => { const f = floor(v), d = v - f; return d > 0.5 || (d === 0.5 && f % 2) ? f + 1 : f; };      // (as Python rounds: a half goes to the even one)
 
@@ -28,7 +29,7 @@
       return {random, uniform: (a, b) => a + (b - a) * random(), below, choice: l => l[below(l.length)], randint: (a, b) => a + below(b - a + 1), shuffle(l) { for (let i = l.length - 1; i > 0; i--) { const j = below(i + 1); [l[i], l[j]] = [l[j], l[i]]; } },
         sample(n, k) { let room = 21; if (k > 5) room += 4 ** ceil(log(k * 3) / log(4)); const out = []; if (n <= room) { const pool = Array.from({length: n}, (_, i) => i); for (let i = 0; i < k; i++) { const j = below(n - i); out.push(pool[j]); pool[j] = pool[n - i - 1]; } } else { const had = new Set(); for (let i = 0; i < k; i++) { let j = below(n); while (had.has(j)) j = below(n); had.add(j); out.push(j); } } return out; }};
     }
-    const R = python(seed), R2 = python(seed === 22 ? 5 : seed + 5000), U = R.uniform, rnd = R.random;      // (R2: a second dice for what was added later, so that it did not reshuffle the city)
+    const R = python(OTHER ? OTHER.kit : seed), R2 = python((OTHER ? OTHER.kit : seed) === 22 ? 5 : seed + 5000), U = R.uniform, rnd = R.random;      // (R2: a second dice for what was added later, so that it did not reshuffle the city)
     // dice of this file's own, for what Blender did not throw with those
     const own = s => () => { s |= 0; s = s + 0x6d2b79f5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, my = own(seed * 7 + 1);
     // Blender's white noise: three numbers 0..1 from three numbers
@@ -50,7 +51,7 @@
     class MB { constructor() { this.P = []; } prism(p0, p1, z0, z1, mi, caps = true) { this.P.push({p0, p1, z0, z1, mi, caps}); } box(cx, cy, z0, w, d, h, mi) { const r = rect(cx, cy, w, d); this.P.push({p0: r, p1: r, z0, z1: z0 + h, mi, caps: true, box: true}); } }
 
     // ---------------------------------------------------------------- what things are made of: colour, and for what shines its light
-    const PAL = {pink: [1, 0.2, 0.3], magenta: [0.2, 0.5, 1], cyan: [0.08, 0.85, 1], amber: [1, 0.5, 0.1], red: [1, 0.1, 0.13], green: [0.15, 1, 0.45], violet: [0.85, 0.92, 1]};
+    const PAL = OTHER ? OTHER.pal : {pink: [1, 0.2, 0.3], magenta: [0.2, 0.5, 1], cyan: [0.08, 0.85, 1], amber: [1, 0.5, 0.1], red: [1, 0.1, 0.13], green: [0.15, 1, 0.45], violet: [0.85, 0.92, 1]};
     const NEONC = ['cyan', 'cyan', 'cyan', 'amber', 'amber', 'magenta', 'magenta', 'pink', 'red', 'violet'], pick = () => R.choice(NEONC);
     const FACS = {glass: ['f_glass_blue', 'f_glass_teal', 'f_glass_bronze', 'f_glass_black'], conc: ['f_conc_a', 'f_conc_b', 'f_conc_c'], metal: ['f_metal_a', 'f_metal_b']};
     const g7 = (...g) => g.map(v => min(1, v * 7 + 0.12));
@@ -60,18 +61,21 @@
       roofl: {e: [1, 0.8, 0.55], s: 2.5}, pool: {e: [0.1, 0.8, 1], s: 1.6}, redl: {e: [1, 0.08, 0.06], s: 5}, beacon: {e: [1, 0.1, 0.08], s: 12}, t_red: {e: [1, 0.05, 0.04], s: 45}, t_white: {e: [0.85, 0.93, 1], s: 34}, under: {e: [0.15, 0.8, 1], s: 1.8}, under2: {e: [1, 0.2, 0.55], s: 2}, cabin: {e: [1, 0.8, 0.55], s: 1.2}, lamp: {e: [0.75, 0.9, 1], s: 90}, paint: {e: [0.8, 0.86, 0.95], s: 0.35}, carlit: {e: [1, 0.68, 0.36], s: 0.35}};
     for (const k in FACS) for (const f of FACS[k]) if (!MAT[f].g) MAT[f].g = g7(0.012, 0.018, 0.026);
     for (const k in PAL) { MAT['n_' + k] = {e: PAL[k], s: 2.2, neon: true}; MAT['g_' + k] = {e: PAL[k], s: k === 'amber' ? 5 : 7}; }
+    if (OTHER) OTHER.paint(MAT, PAL);
 
     // ---------------------------------------------------------------- the city as it is planned: buildings (their prisms), signs, lamps, neon, traffic. First only the plan
+    const GLASS = OTHER ? OTHER.glass : 0.74;      // (how bright a video wall is to the eye)
+    const SHINE = OTHER ? OTHER.shine : 26;      // (how strongly a sign lights what is round it)
     const parts = [], signs = [], lights = [], SMALL = new Set(['roofl', 'redl', 'lamp', 'paint', 't_red', 't_white']);
     const put = (mb, mats, x, y, z, o = {}) => { for (const p of mb.P) parts.push({...p, mat: mats[p.mi], x, y, z, ...o}); };
     const DEF = {bay: 1.5, flr: 3.7, dens: 0.9, themef: 0};
     const props = kw => { const o = {...DEF, ...kw}; o.bay = min(3.2, o.bay * R.choice([1, 1, 1.2, 1.5])); o.flr = min(4.2, o.flr * U(0.92, 1.08)); o.wu = R.choice([0.06, 0.08, 0.12, 0.18, 0.24]); o.wv0 = U(0.12, 0.34); o.wv1 = U(0.76, 0.9);
-      o.dens *= rnd() < 0.15 ? 0.02 : U(0.25, 2); o.seed = R.below(1000); const c = PAL[R.choice(['pink', 'magenta', 'cyan', 'amber', 'violet', 'cyan'])]; o.theme = kw.themec || c;
+      o.dens *= rnd() < 0.15 ? 0.02 : OTHER ? U(0.12, 1.1) : U(0.25, 2); o.seed = R.below(1000); const c = PAL[R.choice(['pink', 'magenta', 'cyan', 'amber', 'violet', 'cyan'])]; o.theme = kw.themec || c;
       if (o.themef < 0.5) { o.theme = R.choice([[1, 0.56, 0.24], [1, 0.66, 0.36], [1, 0.78, 0.55], [0.92, 0.95, 1], [1, 0.72, 0.45], [1, 0.86, 0.68]]); o.themef = U(0.45, 0.9); } return o; };
     const PGLASS = {bay: 1.25, flr: 3.8, dens: 0.75}, PDECO = {bay: 2.25, flr: 3.6, dens: 0.7, themef: 0.15, themec: [1, 0.62, 0.28]}, PSLAB = {bay: 1.5, flr: 3.1, dens: 0.8, themef: 0.2, themec: [1, 0.6, 0.3]}, PMEGA = {bay: 2, flr: 4, dens: 0.7, themef: 0.3, themec: [1, 0.42, 0.12]}, PLOW = {bay: 1.6, flr: 3.4, dens: 0.75}, PPOD = {bay: 2, flr: 4.2, dens: 1.4, themef: 0.75};
     // real depth on the window walls: floor bands and piers stand proud of the glass. Here only what the dice say about it; it is built further down (facade)
     function relief(o, mb, mat, x, y, neon = true) {
-      const r = {dep: U(0.28, 0.6)}; r.dp = r.dep + R.choice([-0.14, 0.14, 0.3]); r.far = y > 700 || abs(x) > 330; r.every = R.choice([4, 6, 8]); r.lines = neon && rnd() < 0.05; const ac = mat.includes('conc'); let any = false;
+      const r = {dep: U(0.28, 0.6)}; r.dp = r.dep + R.choice([-0.14, 0.14, 0.3]); r.far = (!OTHER && y > 700) || abs(x) > 330; r.every = R.choice([4, 6, 8]); r.lines = neon && rnd() < 0.05; const ac = mat.includes('conc'); let any = false;
       for (const p of mb.P) if (p.mi === 0) { p.side = []; const n = p.p0.length; for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, le = hypot(p.p0[j][0] - p.p0[i][0], p.p0[j][1] - p.p0[i][1]), lt = hypot(p.p1[j][0] - p.p1[i][0], p.p1[j][1] - p.p1[i][1]), tall = p.z1 - p.z0; if (le < 1e-3 || tall < 1e-3 || le < 0.5 || tall < 2 || lt < 0.3 || r.far) continue;
         const flat = !(n >= 16) && lt / le > 0.9 && lt / le < 1.1, nb = n >= 16 ? (i % max(1, round(o.bay / le)) === 0 ? 1 : 0) : flat ? max(1, round(le / o.bay)) - 1 : 0; if (r.lines && tall > 30 && (nb || (!flat && n < 16 && le > 2.5))) any = true;
@@ -86,14 +90,14 @@
       sign(cx, cy, w, d, z, h, mat, g) { this.signs.push([cx, cy, w, d, z, h, mat, g]); }
       finish(pr, name = 'T') {
         const mats = [this.fac, 'trim', 'roofl', 'roof', 'pool', 'redl', 'stone'], {x, y} = this, o = props(pr); o.rel = relief(o, this.mb, this.fac, x, y, name === 'T'); put(this.mb, mats, x, y, 0, {o}); (this.log = o).name = name;
-        if (name === 'T' && abs(x) < 130 && y < 420) for (const [a, b, c, e] of this.rl) lights.push({k: 'point', x: x + a, y: y + b, z: c, e, c: R.choice([[1, 0.72, 0.42], [1, 0.8, 0.6], [0.6, 0.88, 1]])});
+        if (name === 'T' && (OTHER ? abs(x) < 170 && this.top < 130 : abs(x) < 130 && y < 420)) for (const [a, b, c, e] of this.rl) lights.push({k: 'point', x: x + a, y: y + b, z: c, e, c: R.choice([[1, 0.72, 0.42], [1, 0.8, 0.6], [0.6, 0.88, 1]])});
         for (const [c, mb] of this.neon) put(mb, ['n_' + c], x, y, 0);
         for (let [cx, cy, w, d, z, h, mat, g] of this.signs) {
           const wide = max(w, d); let nc, wide2 = wide; if (mat.startsWith('scr_')) { nc = max(1, round(wide / 7.5)); wide2 = nc * 7.5; } else { nc = max(1, round(wide / g)); g = wide / nc; h = max(1, round(h / (1.15 * g))) * 1.15 * g; }
           if (w >= d) w = wide2; else d = wide2; const s = {x: x + cx, y: y + cy, z, w, d, h, mat, g, sd: R2.below(880) + 20, go: 0.5 * (nc % 2), gt: R.choice([0.026, 0.036, 0.05, 0.07]), ax: w < d, f: (w < d ? cx : cy) > 0 ? 1 : -1}; signs.push(s);
           const fr = new MB(), ex = w >= d ? w + 0.7 : w + 0.1, ey = w >= d ? d + 0.1 : d + 0.7; fr.box(w < d ? -0.35 * (cx > 0 ? 1 : -1) : 0, w >= d ? -0.35 * (cy > 0 ? 1 : -1) : 0, -0.35, ex, ey, h + 0.7, 0); put(fr, ['trim'], s.x, s.y, z);      // the casing behind the face
-          const cc = mat.startsWith('g_') ? PAL[mat.slice(2)] : [[1, 0.3, 0.22], [0.1, 0.6, 1]][mat.endsWith('2') ? 0 : +mat.at(-1) % 2], size = s.ax ? d : w;
-          lights.push({k: 'area', x: s.x + (s.ax ? 2 * s.f : 0), y: s.y + (s.ax ? 0 : 2 * s.f), z: z + h / 2, n: s.ax ? [s.f, 0, 0] : [0, s.f, 0], w: size, h, e: 26 * size * h * (cc[0] > 0.7 && cc[1] < 0.3 ? 0.7 : 1), c: cc, sign: s});
+          const cc = mat[1] === '_' ? PAL[mat.slice(2)] : [[1, 0.3, 0.22], [0.1, 0.6, 1]][mat.endsWith('2') ? 0 : +mat.at(-1) % 2], size = s.ax ? d : w;
+          lights.push({k: 'area', x: s.x + (s.ax ? 2 * s.f : 0), y: s.y + (s.ax ? 0 : 2 * s.f), z: z + h / 2, n: s.ax ? [s.f, 0, 0] : [0, s.f, 0], w: size, h, e: SHINE * size * h * (cc[0] > 0.7 && cc[1] < 0.3 ? 0.7 : 1), c: cc, sign: s});
         }
         for (const [a, b, c] of this.beacons) { const mb = new MB(), p = ngon(0, 0, 0.9, 6); mb.prism(p, p, 0, 1.6, 0); put(mb, ['beacon'], x + a, y + b, c); }
       }
@@ -346,31 +350,36 @@
     // is a point inside a prism? (its sides may lean)
     const inside = (p, x, y, z, more = 0) => { x -= p.x; y -= p.y; z -= p.z; if (z < p.z0 || z >= p.z1) return false; const t = (z - p.z0) / (p.z1 - p.z0), a = p.p0, b = p.p1, n = a.length; for (let i = 0; i < n; i++) { const j = i + 1 === n ? 0 : i + 1, ax = mix(a[i][0], b[i][0], t), ay = mix(a[i][1], b[i][1], t), bx = mix(a[j][0], b[j][0], t), by = mix(a[j][1], b[j][1], t), l = hypot(bx - ax, by - ay); if ((bx - ax) * (y - ay) - (by - ay) * (x - ax) < -more * l) return false; } return true; };
     function prepare() {
-      plan = city(); let last = null, key = '';
-      if (!even) { shine = new Uint8Array(VX * VY); for (let b = 0; b < VY; b++) for (let a = 0; a < VX; a++) { const x = X0 + (a + 0.5) * V, y = (b + 0.5) * V, l = abs(x); let v = l < 23 ? 1 : 0; if (!closed(x, y)) { if (CROSS.some(c => abs(y - c) < 6 || abs(y - c - LEN) < 6)) v |= 2; if (SIDES[x > 0 ? 1 : 0].some(c => c < 260 && abs(l - c) < 5)) v |= 4; } shine[a + VX * b] = v; } }
+      plan = OTHER ? OTHER.plan(tools) : city(); let last = null, key = '';
+      if (!even && !OTHER) { shine = new Uint8Array(VX * VY); for (let b = 0; b < VY; b++) for (let a = 0; a < VX; a++) { const x = X0 + (a + 0.5) * V, y = (b + 0.5) * V, l = abs(x); let v = l < 23 ? 1 : 0; if (!closed(x, y)) { if (CROSS.some(c => abs(y - c) < 6 || abs(y - c - LEN) < 6)) v |= 2; if (SIDES[x > 0 ? 1 : 0].some(c => c < 260 && abs(l - c) < 5)) v |= 4; } shine[a + VX * b] = v; } }
       parts.forEach((p, i) => { const k = p.x + ',' + p.y, [w, d] = p.p0 === p.p1 ? span(p.p0) : (() => { const a = span(p.p0), b = span(p.p1); return [max(a[0], b[0]), max(a[1], b[1])]; })(); p.w = w; p.d = d; if (k !== key) { GROUPS.push(last = []); key = k; } p.g = GROUPS.length - 1; if (min(w, d) > 3 && p.z1 - p.z0 > 1.7) last.push(p); });
       for (const p of parts) if (min(p.w, p.d) > 3 && (p.z1 - p.z0 > 3 || p.w * p.d > 300)) {
         const c = mid(p.p0), r = max(p.w, p.d) / 2 + 1, a0 = max(0, floor((p.x + c[0] - r - X0) / V)), a1 = min(VX - 1, floor((p.x + c[0] + r - X0) / V)), b0 = floor((p.y + c[1] - p.d / 2 - 1) / V), b1 = floor((p.y + c[1] + p.d / 2 + 1) / V), thin = p.z1 - p.z0 < 5, q0 = max(0, thin ? floor((p.z + (p.z0 + p.z1) / 2) / V) : round((p.z + p.z0) / V)), q1 = min(VZ, thin ? q0 + 1 : round((p.z + p.z1) / V));
         for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const x = X0 + (a + 0.5) * V, y = (b + 0.5) * V; if (p.box ? abs(x - p.x - c[0]) < p.w / 2 && abs(y - p.y - c[1]) < p.d / 2 : p.p0 === p.p1 && inside(p, x, y, p.z + (p.z0 + p.z1) / 2)) { for (let q = q0; q < q1; q++) solid[a + VX * (wy(b) + VY * q)] = 1; } else if (!p.box && p.p0 !== p.p1) for (let q = q0; q < q1; q++) if (inside(p, x, y, clamp((q + 0.5) * V, p.z + p.z0, p.z + p.z1 - 0.01))) solid[a + VX * (wy(b) + VY * q)] = 1; }
       }
-      signs.forEach((s, i) => { s.who = 1 + i % 255; s.cc = s.mat[0] === 'g' ? PAL[s.mat.slice(2)] : [[1, 0.3, 0.22], [0.1, 0.6, 1]][s.mat.endsWith('2') ? 0 : +s.mat.at(-1) % 2]; if (s.low) return; const n = s.ax ? s.d : s.w; for (let a = -n / 2 + 1; a < n / 2; a += 3) for (let h = 1; h < s.h; h += 3) { const x = s.x + (s.ax ? s.f * 2 : a), y = s.y + (s.ax ? a : s.f * 2), u = floor((x - X0) / V), w = floor((s.z + h) / V); if (u >= 0 && u < VX && w < VZ) faceOfSign.set(u + VX * (wy(floor(y / V)) + VY * w), s); } });
+      signs.forEach((s, i) => { s.who = 1 + i % 255; s.cc = s.mat[1] === '_' ? PAL[s.mat.slice(2)] : [[1, 0.3, 0.22], [0.1, 0.6, 1]][s.mat.endsWith('2') ? 0 : +s.mat.at(-1) % 2]; if (s.low) return; if (OTHER) { hang(s); return; } const n = s.ax ? s.d : s.w; for (let a = -n / 2 + 1; a < n / 2; a += 3) for (let h = 1; h < s.h; h += 3) { const x = s.x + (s.ax ? s.f * 2 : a), y = s.y + (s.ax ? a : s.f * 2), u = floor((x - X0) / V), w = floor((s.z + h) / V); if (u >= 0 && u < VX && w < VZ) faceOfSign.set(u + VX * (wy(floor(y / V)) + VY * w), s); } });
+      if (OTHER) OTHER.solids(tools);
       for (const l of lights) { const col = max(...l.c); l.i = l.e / (4 * PI); l.r = l.k === 'area' ? min(230, sqrt(l.e / PI / PI / 0.02)) : min(l.k === 'spot' ? 330 : 120, sqrt(l.i * col / PI / 0.03)); }
       // which lights reach a place: in squares of 60 m
-      for (const l of lights) for (let a = floor((l.x - l.r + 600) / 60); a <= floor((l.x + l.r + 600) / 60); a++) for (let b = floor((l.y - l.r) / 60); b <= floor((l.y + l.r) / 60); b++) { const k = clamp(a, 0, 19) + 20 * (((b % 20) + 20) % 20); let q = near_[k]; if (!q) q = near_[k] = []; if (q.at(-1) !== l) q.push(l); }
+      for (const l of lights) for (let a = floor((l.x - l.r + 600) / 60); a <= floor((l.x + l.r + 600) / 60); a++) for (let b = floor((l.y - l.r) / 60); b <= floor((l.y + l.r) / 60); b++) { const k = clamp(a, 0, 19) + 20 * (((b % NB) + NB) % NB); let q = near_[k]; if (!q) q = near_[k] = []; if (q.at(-1) !== l) q.push(l); }
     }
+    // (elsewhere a mirror finds a sign by its exact edges: in every cell the signs that pass through it)
+    const hung = new Map(), flat = s => s.nn || (s.ax ? [s.f, 0, 0] : [0, s.f, 0]);
+    function hang(s) { const n = flat(s), l = s.ax ? s.d : s.w, h = s.h; for (let a = -l / 2; a <= l / 2 + 0.01; a += min(1.5, l)) for (let v = 0; v <= h + 0.01; v += min(1.5, h)) for (const e of [-1.5, 0.3, 1.8]) { const x = s.x - n[1] * a + n[0] * e, y = s.y + n[0] * a + n[1] * e, u = floor((x - X0) / V), w = floor((s.z + v) / V); if (u < 0 || u >= VX || w < 0 || w >= VZ) continue; const k = u + VX * (wy(floor(y / V)) + VY * w), q = hung.get(k); if (!q) hung.set(k, [s]); else if (!q.includes(s)) q.push(s); } }
+    function struck(l, x, y, z, dx, dy, dz) { let best = null, bt = 1e9; for (const s of l) { const n = flat(s), k = dx * n[0] + dy * n[1]; if (k > -1e-3) continue; const ex = s.x - x, ey = wrapY(s.y - y), t = (ex * n[0] + ey * n[1]) / k; if (t < 1 || t >= bt) continue; const v = z + dz * t - s.z; if (v < 0 || v > s.h) continue; const a = (dx * t - ex) * -n[1] + (dy * t - ey) * n[0]; if (abs(a) > (s.ax ? s.d : s.w) / 2) continue; bt = t; best = s; } return best && [best, bt]; }
     const near_ = [], wrapY = d => d - LEN * round(d / LEN);
 
     // ---------------------------------------------------------------- the light. What a line of sight meets; all numbers as Blender's (watts a square metre a steradian)
-    const SUNS = [[-0.6, -0.7, 0.7, 0.62, 0.3, 0.52, 1, 50], [0.8, -0.2, 0.7, 0.2, 0.4, 0.6, 1, 50], [0.25, 0.9, 0.4, 0.34, 0.62, 0.72, 1, 35]].map(([x, y, z, e, r, g, b, a]) => { const l = hypot(x, y, z), k = 1.3 * e / (PI * sin(a * PI / 180) ** 2); return [x / l, y / l, z / l, cos(a * PI / 180), k * r, k * g, k * b]; });
-    const sky = (x, y, z, o) => { o[0] = 0.022; o[1] = 0.042; o[2] = 0.064; for (const s of SUNS) if (x * s[0] + y * s[1] + z * s[2] > s[3]) { o[0] += s[4]; o[1] += s[5]; o[2] += s[6]; } };
-    const JSKY = [0.06, 0.096, 0.156];
+    const SUNS = (OTHER ? OTHER.suns : [[-0.6, -0.7, 0.7, 0.62, 0.3, 0.52, 1, 50], [0.8, -0.2, 0.7, 0.2, 0.4, 0.6, 1, 50], [0.25, 0.9, 0.4, 0.34, 0.62, 0.72, 1, 35]]).map(([x, y, z, e, r, g, b, a]) => { const l = hypot(x, y, z), k = 1.3 * e / (PI * sin(a * PI / 180) ** 2); return [x / l, y / l, z / l, cos(a * PI / 180), k * r, k * g, k * b]; });
+    const SKY = OTHER ? OTHER.sky : [0.022, 0.042, 0.064], sky = (x, y, z, o) => { o[0] = SKY[0]; o[1] = SKY[1]; o[2] = SKY[2]; for (const s of SUNS) if (x * s[0] + y * s[1] + z * s[2] > s[3]) { o[0] += s[4]; o[1] += s[5]; o[2] += s[6]; } };
+    const JSKY = OTHER ? OTHER.jsky : [0.06, 0.096, 0.156];
     // the streets shine up: the avenue, the side streets, the cross streets
     let shine = null;      // (uneven blocks: which streets shine where, 4 m a cell. 1: the avenue, 2: a cross street, 4: a side street)
-    const street = (x, y, o) => { if (shine) { const i = floor((x - X0) / V), b = i < 0 || i >= VX ? 0 : shine[i + VX * wy(floor(y / V))]; o[0] = 0.012; o[1] = 0.009; o[2] = 0.007; if (b & 1) { o[0] += 1.15; o[1] += 0.7; o[2] += 0.36; } if (b & 2) { o[0] += 2.6; o[1] += 1.66; o[2] += 0.94; } if (b & 4) { o[0] += 4.4; o[1] += 3; o[2] += 1.85; } return; } const a = abs(x), m = y - 60 * round(y / 60); let r = 0.012, g = 0.009, b = 0.007; if (a < 23) { r += 1.15; g += 0.7; b += 0.36; } if (abs(m) < 6) { r += 2.6; g += 1.66; b += 0.94; } for (let k = 0; k < 3; k++) if (abs(a - AVE - 59 - 70 * k) < 5) { r += 4.4; g += 3; b += 1.85; } o[0] = r; o[1] = g; o[2] = b; };
+    const street = (x, y, o) => { if (OTHER) { o[0] = OTHER.ground[0]; o[1] = OTHER.ground[1]; o[2] = OTHER.ground[2]; return; } if (shine) { const i = floor((x - X0) / V), b = i < 0 || i >= VX ? 0 : shine[i + VX * wy(floor(y / V))]; o[0] = 0.012; o[1] = 0.009; o[2] = 0.007; if (b & 1) { o[0] += 1.15; o[1] += 0.7; o[2] += 0.36; } if (b & 2) { o[0] += 2.6; o[1] += 1.66; o[2] += 0.94; } if (b & 4) { o[0] += 4.4; o[1] += 3; o[2] += 1.85; } return; } const a = abs(x), m = y - 60 * round(y / 60); let r = 0.012, g = 0.009, b = 0.007; if (a < 23) { r += 1.15; g += 0.7; b += 0.36; } if (abs(m) < 6) { r += 2.6; g += 1.66; b += 0.94; } for (let k = 0; k < 3; k++) if (abs(a - AVE - 59 - 70 * k) < 5) { r += 4.4; g += 3; b += 1.85; } o[0] = r; o[1] = g; o[2] = b; };
     // haze: how thick it is from height a to height b over a length t
-    const hazed = (a, b, t) => { const d = b - a; return 0.85 * t * (0.00095 + 0.0022 * (abs(d) < 0.5 ? exp(-max(a, 0) / 42) : 42 * (exp(-max(a, 0) / 42) - exp(-max(b, 0) / 42)) / d)); };
+    const [FOG, LOW, HIGH] = OTHER ? OTHER.fog : [0.00095, 0.0022, 42], DYE = OTHER ? OTHER.dye : [0.95, 0.95, 0.95], hazed = (a, b, t) => { const d = b - a; return 0.85 * t * (FOG + LOW * (abs(d) < 0.5 ? exp(-max(a, 0) / HIGH) : HIGH * (exp(-max(a, 0) / HIGH) - exp(-max(b, 0) / HIGH)) / d)); };
     // how bright the air is: cells of 20 m, worked out in two rounds
-    const JX = 50, JY = 60, JZ = 36, JV = 20, J = new Float32Array(JX * JY * JZ * 3), jo = [0, 0, 0];
+    const JX = 50, JY = LEN / 20, JZ = 36, JV = 20, J = new Float32Array(JX * JY * JZ * 3), jo = [0, 0, 0];
     const airAt = (x, y, z) => { const a = clamp((x + 500) / JV - 0.5, 0, JX - 1.01), c = max(z / JV - 0.5, 0), b = y / JV - 0.5; if (c > JZ - 1.01) { jo[0] = JSKY[0]; jo[1] = JSKY[1]; jo[2] = JSKY[2]; return jo; } const i = floor(a), j = floor(b), k = floor(c), u = a - i, v = b - j, w = c - k, j0 = ((j % JY) + JY) % JY * JX, j1 = (((j + 1) % JY) + JY) % JY * JX, k0 = k * JX * JY, k1 = k0 + JX * JY;
       for (let q = 0; q < 3; q++) jo[q] = ((J[(k0 + j0 + i) * 3 + q] * (1 - u) + J[(k0 + j0 + i + 1) * 3 + q] * u) * (1 - v) + (J[(k0 + j1 + i) * 3 + q] * (1 - u) + J[(k0 + j1 + i + 1) * 3 + q] * u) * v) * (1 - w) + ((J[(k1 + j0 + i) * 3 + q] * (1 - u) + J[(k1 + j0 + i + 1) * 3 + q] * u) * (1 - v) + (J[(k1 + j1 + i) * 3 + q] * (1 - u) + J[(k1 + j1 + i + 1) * 3 + q] * u) * v) * w; return jo; };
     /* a ray. What it brings goes to o; signs: whether it sees them (a mirror does; for walls they are counted one by one as lamps). It begins at a wall, so
@@ -380,13 +389,13 @@
       let a = floor((x - X0) / V), b = floor(y / V), c = floor(z / V); const sa = dx > 0 ? 1 : -1, sb = dy > 0 ? 1 : -1, sc = dz > 0 ? 1 : -1, ta = abs(V / (dx || 1e-9)), tb = abs(V / (dy || 1e-9)), tc = abs(V / (dz || 1e-9)); let ma = abs(((dx > 0 ? a + 1 : a) * V + X0 - x) / (dx || 1e-9)), mb = abs(((dy > 0 ? b + 1 : b) * V - y) / (dy || 1e-9)), mc = abs(((dz > 0 ? c + 1 : c) * V - z) / (dz || 1e-9)), t = 0, open = false, how = 0; hitSign = null;
       for (let n = 0; n < 420; n++) {
         if (a < 0 || a >= VX || c >= VZ) { how = 1; break; } if (c < 0) { how = 2; break; } const k = a + VX * (wy(b) + VY * c);
-        if (solid[k]) { if (open || t > 6) { how = 3; break; } } else { open = true; if (signsToo) { const s = faceOfSign.get(k); if (s && t > 3 && (s.ax ? dx : dy) * s.f < 0) { hitSign = s; how = 4; break; } } }
+        if (solid[k]) { if (open || t > 6) { how = 3; break; } } else { open = true; if (signsToo && OTHER) { const l = hung.get(k), q = l && struck(l, x, y, z, dx, dy, dz); if (q) { hitSign = q[0]; t = q[1]; how = 4; break; } } else if (signsToo) { const s = faceOfSign.get(k); if (s && t > 3 && (s.ax ? dx : dy) * s.f < 0) { hitSign = s; how = 4; break; } } }
         if (ma < mb) { if (ma < mc) { t = ma; ma += ta; a += sa; } else { t = mc; mc += tc; c += sc; } } else if (mb < mc) { t = mb; mb += tb; b += sb; } else { t = mc; mc += tc; c += sc; }
       }
       const hx = x + dx * t, hy = y + dy * t, hz = z + dz * t; let far = t, end = hz;
-      if (how === 2) street(hx, hy, o); else if (how === 3) { const j = airAt(hx - dx * 9, hy - dy * 9, hz - dz * 9); const k = 0.2; o[0] = j[0] * k + 0.02; o[1] = j[1] * k + 0.016; o[2] = j[2] * k + 0.012; } else if (how === 4) { const k = 26 / PI * (hitSign.cc[0] > 0.7 && hitSign.cc[1] < 0.3 ? 0.7 : 1); for (let q = 0; q < 3; q++) o[q] = hitSign.cc[q] * k; }
+      if (how === 2) street(hx, hy, o); else if (how === 3) { const j = airAt(hx - dx * 9, hy - dy * 9, hz - dz * 9); const k = 0.2; o[0] = j[0] * k + 0.02; o[1] = j[1] * k + 0.016; o[2] = j[2] * k + 0.012; } else if (how === 4) { const k = (hitSign.k || SHINE / PI) * (hitSign.cc[0] > 0.7 && hitSign.cc[1] < 0.3 ? 0.7 : 1); for (let q = 0; q < 3; q++) o[q] = hitSign.cc[q] * k; }
       else if (dz > 0.02) { sky(dx, dy, dz, o); if (signsToo) { o[0] = 0.4 * o[0]; o[1] = 0.4 * o[1]; o[2] = 0.4 * o[2]; } far = t + (1050 - hz) / dz; end = 1050; if (far > 5000) far = 5000; } else { o[0] = 0.03; o[1] = 0.03; o[2] = 0.035; far = t + 900; }
-      const T = exp(-hazed(z, end, far)), m = min(far * 0.4, 260), j = airAt(x + dx * m, y + dy * m, z + dz * m); for (let q = 0; q < 3; q++) o[q] = o[q] * T + j[q] * (1 - T) * 0.95; return T;
+      const T = exp(-hazed(z, end, far)), m = min(far * 0.4, 260), j = airAt(x + dx * m, y + dy * m, z + dz * m); for (let q = 0; q < 3; q++) o[q] = o[q] * T + j[q] * (1 - T) * DYE[q]; return T;
     }
     // is the way from one place to another free? loose: how many solid cells it forgives
     function free(x, y, z, X, Y, Z, loose = 0) {
@@ -398,7 +407,7 @@
     // the light of all lamps near a place. n: the way it faces (null: the air, which takes it from all round). Added to o; who: the two signs that give most
     const who = [0, 0, 0, 0];
     function lamps(x, y, z, nx, ny, nz, air, o) {
-      const low = air ? 0.0004 : 0.0015, list = near_[clamp(floor((x + 600) / 60), 0, 19) + 20 * (((floor(y / 60) % 20) + 20) % 20)]; who[0] = who[1] = who[2] = who[3] = 0; if (!list) return;
+      const low = air ? 0.0004 : 0.0015, list = near_[clamp(floor((x + 600) / 60), 0, 19) + 20 * (((floor(y / 60) % NB) + NB) % NB)]; who[0] = who[1] = who[2] = who[3] = 0; if (!list) return;
       for (const l of list) {
         const X = l.x, Y = y + wrapY(l.y - y), dx = X - x, dy = Y - y; if (dx * dx + dy * dy > l.r * l.r) continue;
         const parts_ = l.k === 'area' ? min(4, max(1, round(l.h / l.w))) : 1; let v = 0, shade = -1;
@@ -437,12 +446,15 @@
     }
 
     // ---------------------------------------------------------------- the tiles
+    // (LIFT: another place may open up what lies in the dark, and leave what is bright; MIST: how bright its haze is, VEIL: what it has of its own)
+    const LIFT = OTHER && OTHER.lift || 0, MIST = OTHER && OTHER.mist || 1, VEIL = OTHER && OTHER.veil || [0, 0, 0];
     const WALL = 252, LAMP = 253, OVER = 254, TRIM = 255; let cap = 1 << 20, n = 0, P = new Float32Array(cap * 3), D = new Int8Array(cap * 6), S = new Float32Array(cap * 2), C = new Uint8Array(cap * 4), H = new Uint8Array(cap * 4);
     // o: its middle, u: the way of its first side, n: the way it faces, a b: half its sides, rgb: how bright (as Blender has it), k: which kind; w: signs that light it
     function tile(x, y, z, ux, uy, uz, nx, ny, nz, a, b, r, g, bl, k, w) {
       if (n === cap) { cap = cap * 1.6 | 0; const grow = (q, m) => { const o = new q.constructor(cap * m); o.set(q); return o; }; P = grow(P, 3); D = grow(D, 6); S = grow(S, 2); C = grow(C, 4); H = grow(H, 4); }
       if (a < b) { const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux, t = a; ux = vx; uy = vy; uz = vz; a = b; b = t; }
       const i = n * 3, d = n * 6, q = n * 4; P[i] = x; P[i + 1] = y; P[i + 2] = z; D[d] = ux * 127; D[d + 1] = uy * 127; D[d + 2] = uz * 127; D[d + 3] = nx * 127; D[d + 4] = ny * 127; D[d + 5] = nz * 127; S[n * 2] = a; S[n * 2 + 1] = b;
+      if (LIFT && k !== LAMP) { const w = 1 + LIFT / (1 + (r * 0.3 + g * 0.55 + bl * 0.15) * 30); r *= w; g *= w; bl *= w; }
       const c = film(r, g, bl); C[q] = c[0] * 255 + 0.5; C[q + 1] = c[1] * 255 + 0.5; C[q + 2] = c[2] * 255 + 0.5; C[q + 3] = k; if (w) { H[q] = w[0]; H[q + 1] = w[1]; H[q + 2] = w[2]; H[q + 3] = w[3]; } n++;
     }
     const vnoise = (x, y, z) => { const a = floor(x), b = floor(y), c = floor(z); let u = x - a, v = y - b, w = z - c; u *= u * (3 - 2 * u); v *= v * (3 - 2 * v); w *= w * (3 - 2 * w); const h = (i, j, k) => { let q = Math.imul(a + i, 374761393) + Math.imul(b + j, 668265263) + Math.imul(c + k, 1274126177) | 0; q = Math.imul(q ^ q >>> 13, 1274126177); return ((q ^ q >>> 16) >>> 0) / 4294967296; }; return mix(mix(mix(h(0, 0, 0), h(1, 0, 0), u), mix(h(0, 1, 0), h(1, 1, 0), u), v), mix(mix(h(0, 0, 1), h(1, 0, 1), u), mix(h(0, 1, 1), h(1, 1, 1), u), v), w); };
@@ -450,8 +462,9 @@
     const worn = (x, y, z) => { const f = 0.5 + 0.8 * (vnoise(x * 0.11, y * 0.11, z * 0.008) * 0.55 + vnoise(x * 0.22 + 9, y * 0.22, z * 0.016) * 0.28 + vnoise(x * 0.44, y * 0.44 + 5, z * 0.032) * 0.17 - 0.5); return max(0.15, 2.4 * f - 0.25) * (0.8 + 0.4 * vnoise(floor(x / 3.1) + 0.01, floor(y / 3.1) + 0.01, floor(z / 7.6) + 0.01)); };
 
     // the way you fly, and the places on it a spot is looked at from
-    const way = y => { const w = TAU / LEN; return sin(PI * y / LEN) ** 2 * (7 * sin(2 * w * y + 0.4) + 3.5 * sin(3 * w * y + 1.7)); }, EYES = [-70, -160, 20, -280, 90, -30, -430, 180, -600, 300];
-    const seen = (x, y, z, nx, ny, nz) => { let i = 0; for (const e of EYES) { i++; const ye = y + e, xe = way(ye) + (i % 3 - 1) * 9, ze = ALT + (i % 4 - 1.5) * 12; if ((xe - x) * nx + (ye - y) * ny + (ze - z) * nz <= 0.02 * abs(e)) continue; if (free(x + nx * 2.5, y + ny * 2.5, z + nz * 2.5, xe, ye, ze, 2)) return true; } return false; };
+    const way = OTHER ? OTHER.way : y => { const w = TAU / LEN; return sin(PI * y / LEN) ** 2 * (7 * sin(2 * w * y + 0.4) + 3.5 * sin(3 * w * y + 1.7)); }, EYES = [-70, -160, 20, -280, 90, -30, -430, 180, -600, 300];
+    const OFF = OTHER ? (x, y) => abs(x - OTHER.way(y)) : x => abs(x);
+    const seen = OTHER ? (x, y, z, nx, ny, nz) => { let i = 0; for (const e of OTHER.eyes) { i++; const ye = y + e, xe = way(ye) + (i % 3 - 1) * 3, ze = OTHER.high(ye) + 3.2 + (i % 2) * 1.5; if ((xe - x) * nx + (ye - y) * ny + (ze - z) * nz <= 0) continue; if (free(x + nx * 2.5, y + ny * 2.5, z + nz * 2.5, xe, ye, ze, 2)) return true; } return false; } : (x, y, z, nx, ny, nz) => { let i = 0; for (const e of EYES) { i++; const ye = y + e, xe = way(ye) + (i % 3 - 1) * 9, ze = ALT + (i % 4 - 1.5) * 12; if ((xe - x) * nx + (ye - y) * ny + (ze - z) * nz <= 0.02 * abs(e)) continue; if (free(x + nx * 2.5, y + ny * 2.5, z + nz * 2.5, xe, ye, ze, 2)) return true; } return false; };
     // light on a surface, by rays over its half of the sky
     const cone = [16, 48].map(n => Array.from({length: n}, (_, i) => { const r = sqrt((i + 0.5) / n), a = i * 2.399963; return [r * cos(a), r * sin(a), sqrt(1 - r * r)]; })), ro = [0, 0, 0];
     function shone(x, y, z, nx, ny, nz, fine_, o) {
@@ -474,7 +487,7 @@
     // what a pane mirrors, from where you mostly pass it
     const SHEEN = 0.55;      // (how much of what they mirror the panes give back: at 1 the unlit ones stood out as patches of light)
     function mirrored(x, y, z, nx, ny, nz, o) { const ye = y + (ny > 0.3 ? 60 : -60); let dx = x - way(ye), dy = y - ye, dz = z - ALT; const l = hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l; let k = dx * nx + dy * ny + dz * nz; if (k > -0.05) k = -0.3; nx += (my() - 0.5) * 0.03; ny += (my() - 0.5) * 0.03; nz += (my() - 0.5) * 0.03; ray(x + nx, y + ny, z + nz, dx - 2 * k * nx, dy - 2 * k * ny, dz - 2 * k * nz, o, true); for (let c = 0; c < 3; c++) o[c] *= SHEEN; }
-    const small = fine < 0.9, NEAR = small ? 60 : 130, FULL = small ? 30 : 75;
+    const small = fine < 0.9, NEAR = small ? 60 : OTHER ? 105 : 130, FULL = small ? 30 : 75;
     // a plain face, in tiles of six metres at most
     function plain(f, c, k = WALL, size = 6, dirt = true) {
       const a = max(1, ceil(f.l / size)), b = max(1, ceil(f.h / size)); for (let j = 0; j < b; j++) for (let i = 0; i < a; i++) { const s = (i + 0.5) / a, t = (j + 0.5) / b; if (!f.seen(s, t)) continue; f.at(s, t, p3); f.light(s, t, e3); const v = dirt ? worn(p3[0], p3[1], p3[2]) : 1; tile(p3[0], p3[1], p3[2], ...f.u, ...f.n, f.l / a * 0.505, f.h / b * 0.505, c[0] * e3[0] * v, c[1] * e3[1] * v, c[2] * e3[2] * v, k, W4); }
@@ -485,7 +498,7 @@
     // a wall with windows: floor by floor, the band of wall, the glass between the piers, the lit rooms behind it
     function windows(p, i, own) {
       const o = p.o, R_ = o.rel, N = p.p0.length, j = (i + 1) % N, a0 = p.p0[i], b0 = p.p0[j], a1 = p.p1[i], b1 = p.p1[j], z0 = p.z + p.z0, z1 = p.z + p.z1, X = p.x, Y = p.y, m = MAT[p.mat]; const f = new Face([[X + a0[0], Y + a0[1], z0], [X + b0[0], Y + b0[1], z0], [X + b1[0], Y + b1[1], z1], [X + a1[0], Y + a1[1], z1]]), le = hypot(b0[0] - a0[0], b0[1] - a0[1]), lt = hypot(b1[0] - a1[0], b1[1] - a1[1]), tall = z1 - z0; if (le < 0.05 || tall < 0.05) return;
-      const near = abs(X) < NEAR, {n: nn, u: uu} = f, [nx, ny, nz] = nn; if (abs(X) > 45 && nx * X > 0.97 * abs(X)) return;
+      const near = OFF(X, Y) < NEAR, {n: nn, u: uu} = f, [nx, ny, nz] = nn; if (!OTHER && abs(X) > 45 && nx * X > 0.97 * abs(X)) return;
       const bay = o.bay, F_ = o.flr, wu = o.wu, v0 = o.wv0, v1 = o.wv1, pw = max(0.14, 2 * wu * bay), dep = near ? R_.dep : 0, dp = near ? R_.dp : 0; let ua0, ub0, ua1, ub1, face, piers = near;
       if (N >= 16) { const q = max(1, round(bay / le)); ua0 = ua1 = i / q * bay; ub0 = ub1 = (i + 1) / q * bay; face = 1; } else { face = 2 + i; if (lt / le > 0.9 && lt / le < 1.1) { ua0 = ua1 = 0; ub0 = ub1 = max(1, round(le / bay)) * bay; } else { const t = [b0[0] - a0[0], b0[1] - a0[1]].map(q => q / le), s = q => q[0] * t[0] + q[1] * t[1]; ua0 = s(a0); ub0 = s(b0); ua1 = s(a1); ub1 = s(b1); } }
       const base = m.c, glass = m.g, from = floor((z0 - p.z) / F_), to = ceil((z1 - p.z) / F_), seed_ = o.seed;
@@ -510,8 +523,8 @@
             if (R_.neon && iu % R_.every === 1 && tall > 30) neonBit(x + nx * (dp + 0.12), y + ny * (dp + 0.12), z, X, Y, uu, nn, 0.09, F_ / 2, R_.neon, p.g);
           }
           if (!lit) { if (dim && near) { flush(); f.at(s, t, p3); mirrored(p3[0], p3[1], p3[2], nx, ny, nz, r3); const c = room(sc, wf, o), k = 0.018; on(a, b, za, zb, uA, uB, 0, glass[0] * r3[0] + c[0] * k, glass[1] * r3[1] + c[1] * k, glass[2] * r3[2] + c[2] * k, WALL, hitSign ? [hitSign.who, 190, 0, 0] : null); } else if (run && !piers) run.b = b; else { flush(); run = {a, b}; } continue; }
-          flush(); f.at(s, t, p3); const [x, y, z] = p3, c = room(sc, wf, o), bright = 2 ** (sc[2] ** 1.5 * 5.4 - 4), flat = hypot(x, 60), up = clamp((z - ALT) / flat, -1.5, 1.5); let deep = up > 0 ? mix(0.62, 1.7, min(1, up * 1.6)) : mix(0.62, 0.5, min(1, -up)); deep *= 0.6 + 0.35 * sc[1];
-          const c2 = white(iu + 17, iv + 31, face * 7 + seed_ + 5), blind = c2[0] < 0.38 ? 1 - 0.9 * c2[1] : 2, cur = c2[1] > 0.62 ? 0.06 + 0.34 * c2[2] : 0, dist = abs(x); mirrored(x, y, z, nx, ny, nz, r3); const gl = [glass[0] * r3[0], glass[1] * r3[1], glass[2] * r3[2]];
+          flush(); f.at(s, t, p3); const [x, y, z] = p3, c = room(sc, wf, o), bright = 2 ** (sc[2] ** 1.5 * 5.4 - 4), flat = hypot(OTHER ? OFF(x, y) : x, 60), up = clamp((z - ALT) / flat, -1.5, 1.5); let deep = up > 0 ? mix(0.62, 1.7, min(1, up * 1.6)) : mix(0.62, 0.5, min(1, -up)); deep *= 0.6 + 0.35 * sc[1];
+          const c2 = white(iu + 17, iv + 31, face * 7 + seed_ + 5), blind = c2[0] < 0.38 ? 1 - 0.9 * c2[1] : 2, cur = c2[1] > 0.62 ? 0.06 + 0.34 * c2[2] : 0, dist = OFF(x, y); mirrored(x, y, z, nx, ny, nz, r3); const gl = [glass[0] * r3[0], glass[1] * r3[1], glass[2] * r3[2]];
           const pane = (l0, l1, h0, h1, k) => { const v = bright * deep * k; on(mix(a, b, l0), mix(a, b, l1), mix(za, zb, h0), mix(za, zb, h1), uA, uB, 0, c[0] * v + gl[0], c[1] * v + gl[1], c[2] * v + gl[2], LAMP, null); };
           if (dist > FULL || (b - a) * per < 0.6) { pane(0, 1, 0, 1, (blind < 1 ? 1 - 0.72 * (1 - blind) : 1) * (cur ? 1 - cur * 1.1 : 1) * 0.92); continue; }
           // near by: the bars of the window, a blind part of the way down, curtains
@@ -534,7 +547,7 @@
 
     // one prism: its sides and its top
     function dress(p) {
-      const m = MAT[p.mat], N = p.p0.length, X = p.x, Y = p.y, z0 = p.z + p.z0, z1 = p.z + p.z1, tall = z1 - z0, big = max(p.w, p.d, tall), thin = min(p.w, p.d), g = GROUPS[p.g], far = abs(X + p.p0[0][0]) > NEAR, own = mid(p.p0); if (tall < 0.02) return;
+      const m = MAT[p.mat], N = p.p0.length, X = p.x, Y = p.y, z0 = p.z + p.z0, z1 = p.z + p.z1, tall = z1 - z0, big = max(p.w, p.d, tall), thin = min(p.w, p.d), g = GROUPS[p.g], far = OFF(X + p.p0[0][0], Y) > NEAR, own = mid(p.p0); if (tall < 0.02) return;
       if (far && big < (small ? 2.5 : 1)) return; if (small && big < 1 && !m.e) return;
       if (p.mi === 0 && p.o && MAT[p.mat].g) { for (let i = 0; i < N; i++) windows(p, i, own); if (p.caps && p.p0 === p.p1) lid(p, MAT.trim.c, g); return; }
       if (m.neon) { // a strip of light round a tower, or a bar along something
@@ -542,7 +555,7 @@
         const c = [X + own[0], Y + own[1]]; if (thin < 1.2 && max(p.w, p.d) > 2) { const lie = p.w > p.d, L = max(p.w, p.d), k = ceil(L / 2.75), zz = z1 < ALT ? z1 : z0; for (let q = 0; q < k; q++) { const s = ((q + 0.5) / k - 0.5) * L; neonBit(c[0] + (lie ? s : 0), c[1] + (lie ? 0 : s), zz, X, Y, lie ? [1, 0, 0] : [0, 1, 0], [0, 0, z1 < ALT ? 1 : -1], L / k * 0.505, thin / 2, p.mat, p.g + 1); } } return; }
       const kind = big < 2.5 ? TRIM : WALL, cell = big > 12 ? 8 : 6;
       if (!(thin > 8 && tall < 0.35 && !m.e)) for (let i = 0; i < N; i++) {
-        const j = (i + 1) % N, a0 = p.p0[i], b0 = p.p0[j], a1 = p.p1[i], b1 = p.p1[j], l = hypot(b0[0] - a0[0], b0[1] - a0[1]); if (l < 0.02) continue; const nx = (b0[1] - a0[1]) / l, ny = -(b0[0] - a0[0]) / l, cx = X + (a0[0] + b0[0]) / 2, cy = Y + (a0[1] + b0[1]) / 2; if (abs(cx) > 30 && nx * cx > 0.97 * abs(cx)) continue; if (big < 1.2 && ny > 0.5) continue;
+        const j = (i + 1) % N, a0 = p.p0[i], b0 = p.p0[j], a1 = p.p1[i], b1 = p.p1[j], l = hypot(b0[0] - a0[0], b0[1] - a0[1]); if (l < 0.02) continue; const nx = (b0[1] - a0[1]) / l, ny = -(b0[0] - a0[0]) / l, cx = X + (a0[0] + b0[0]) / 2, cy = Y + (a0[1] + b0[1]) / 2; if (!OTHER && abs(cx) > 30 && nx * cx > 0.97 * abs(cx)) continue; if (big < 1.2 && ny > 0.5) continue;
         if (g.some(q => q !== p && inside(q, cx + nx * 0.3, cy + ny * 0.3, (z0 + z1) / 2, 0.05) && inside(q, cx + nx * 0.3, cy + ny * 0.3, z0 + tall * 0.95, 0.05))) continue;
         const f = new Face([[X + a0[0], Y + a0[1], z0], [X + b0[0], Y + b0[1], z0], [X + b1[0], Y + b1[1], z1], [X + a1[0], Y + a1[1], z1]], big > 12 && thin > 3, cell); if (m.e) shining(f, m, 1, null); else plain(f, m.c, kind);
       }
@@ -564,7 +577,7 @@
 
     // a sign: its board, and letters nobody can read, stroke by stroke
     function lettered(s) {
-      const long = s.ax ? s.d : s.w, u = s.ax ? [0, s.f, 0] : [-s.f, 0, 0], nn = s.ax ? [s.f, 0, 0] : [0, s.f, 0], ox = s.x + nn[0] * (s.ax ? s.w : s.d) / 2, oy = s.y + nn[1] * (s.ax ? s.w : s.d) / 2, w = [s.who, s.low ? 255 : 255, 0, 0], screen = s.mat[0] === 's'; if (abs(s.x) > 45 && nn[0] * s.x > 0) return; if (![0.1, 0.5, 0.9].some(t => seen(ox, oy, s.z + s.h * t, ...nn))) return;
+      const long = s.ax ? s.d : s.w, nn = flat(s), u = s.nn ? [-nn[1], nn[0], 0] : s.ax ? [0, s.f, 0] : [-s.f, 0, 0], ox = s.x + nn[0] * (s.ax ? s.w : s.d) / 2, oy = s.y + nn[1] * (s.ax ? s.w : s.d) / 2, w = [s.who, s.low ? 255 : 255, 0, 0], screen = s.mat[0] === 's'; if (!OTHER && abs(s.x) > 45 && nn[0] * s.x > 0) return; if (![0.1, 0.5, 0.9].some(t => seen(ox, oy, s.z + s.h * t, ...nn))) return;
       const at = (a, v, out, ux, uz, ha, hb, r, g, b, k = OVER) => tile(ox + u[0] * a + nn[0] * out, oy + u[1] * a + nn[1] * out, s.z + v, u[0] * ux, u[1] * ux, uz, ...nn, ha, hb, r, g, b, k, w);
       const bar = (a0, v0, a1, v1, half, c, k) => { const l = hypot(a1 - a0, v1 - v0), n_ = max(1, ceil(l / 5)), ux = (a1 - a0) / l, uz = (v1 - v0) / l; for (let i = 0; i < n_; i++) { const t = (i + 0.5) / n_; at(mix(a0, a1, t), mix(v0, v1, t), 0.12, ux, uz, l / n_ / 2, half, c[0] * k, c[1] * k, c[2] * k); } };
       // the letters of one size over a stretch of the sign, as Blender's own noise drew them
@@ -573,9 +586,9 @@
         if (q[3][0] < 0.3) { if (q[3][1] < 0.75) for (let i = 0; i < 12; i++) { const e = i / 12 * TAU, f = (i + 1) / 12 * TAU; b_(0.5 + 0.31 * cos(e), 0.5 + 0.31 * sin(e), 0.5 + 0.31 * cos(f), 0.5 + 0.31 * sin(f)); } if (q[3][1] > 0.45) b_(0.5 - 0.7 * 0.34, 0.16, 0.5 + 0.7 * 0.34, 0.84); if (q[3][2] < 0.5) b_(0.08, 0.5, 0.92, 0.5); continue; }
         [0.17, 0.5, 0.83].forEach((p, i) => { if (q[0][i] < fill) b_(0.14, p, 0.86, p, th * 1.12); const x = 0.19 + 0.31 * i, hi = q[1][i] < fill, lo = q[2][i] < fill; if (hi || lo) b_(x, lo ? 0.12 : 0.5, x, hi ? 0.88 : 0.5); }); } };
       const boards = (c, k) => { const a = max(1, ceil(long / 5.5)), b = max(1, ceil(s.h / 5.5)); for (let j = 0; j < b; j++) for (let i = 0; i < a; i++) { const col = c((i + 0.5) / a, (j + 0.5) / b); at(((i + 0.5) / a - 0.5) * long, (j + 0.5) / b * s.h, 0, 1, 0, long / a * 0.503, s.h / b * 0.503, col[0] * k, col[1] * k, col[2] * k, WALL); } };
-      if (!screen) { const m = MAT[s.mat]; boards(() => m.e, 0.012 * m.s); letters(s.g, 0, 0.62, 0, s.h, m.s, () => m.e); return; }
+      if (!screen) { const m = MAT[s.mat]; const dark = s.mat[0] === 'i', k = OTHER ? 0.045 : 0.012; boards(() => m.e, (dark ? 0.42 + k : k) * m.s); letters(s.g, 0, 0.62, 0, s.h, (dark ? k : 1) * m.s, () => m.e); return; }
       const [h0, hr] = [[0.96, 0.1], [0.48, 0.16], [0.02, 0.1], [0, 1]][+s.mat.at(-1)], soft = (a, v) => 0.52 + 0.4 * (vnoise(a * 0.02 + 5, v * 0.02 + s.sd, 0) - 0.5), hue = (a, v) => { let h = h0 + soft(a, v) * hr; h -= floor(h); const f = i => { const k = (i + h * 6) % 6; return 1 - 0.92 * max(0, min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; };
-      boards((x, y) => { const a = (x - 0.5) * long, v = y * s.h, e = soft(a, v) ** 2 * 0.3; return hue(a, v).map(q => q * e); }, 2.7 * 0.74); const K_ = 2.7 * 0.74 * 0.85;
+      boards((x, y) => { const a = (x - 0.5) * long, v = y * s.h, e = soft(a, v) ** 2 * 0.3; return hue(a, v).map(q => q * e); }, 2.7 * GLASS); const K_ = 2.7 * GLASS * 0.85;
       for (let v = 6.6; v < min(28, s.h); v += 2.2) { const q = v - 17, l = 121 - q * q; if (l > 0) { const r = min(sqrt(l), long / 2), c = hue(0, v); bar(-r, v, r, v, 0.68, c, K_ * 0.75); } } if (s.h > 32) letters(7.5, 5, 0.62, 30, s.h, K_, hue); if (!small) letters(1.6, 9, 0.5, 0, min(4.5, s.h), K_, hue);
     }
 
@@ -605,11 +618,11 @@
 
     // ---------------------------------------------------------------- one share of it all, finished: packed as SplatTide.makeStore has it. One unit is ten metres
     function share(k, many) {
-      n = 0; let i = 0; for (const p of parts) { if ((i++ >> 3) % many === k) dress(p); } i = 0; for (const s of signs) if (i++ % many === k) lettered(s); streetsAndCars(k, many);
+      n = 0; let i = 0; for (const p of parts) { if ((i++ >> 3) % many === k) dress(p); } i = 0; for (const s of signs) if (i++ % many === k) lettered(s); OTHER ? OTHER.share(tools, k, many) : streetsAndCars(k, many);
       const t0 = new Float32Array(n * 4), t1 = new Uint8Array(n * 4), t2 = new Uint8Array(n * 4), w = new Uint8Array(n * 4), to = new Uint32Array(n), code = v => clamp(round((log(max(v, 1e-5)) + 10) * 16), 0, 255), r = own(3 + k); for (let i = 0; i < n; i++) to[i] = i; for (let i = n - 1; i > 0; i--) { const j = floor(r() * (i + 1)), v = to[i]; to[i] = to[j]; to[j] = v; }
       for (let i = 0; i < n; i++) {
         const o = i * 3, d = i * 6, e = i * 4, q = to[i] * 4; let lx = D[d] / 127, ly = D[d + 2] / 127, lz = -D[d + 1] / 127, nx = D[d + 3] / 127, ny = D[d + 5] / 127, nz = -D[d + 4] / 127, l = hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; const dt = lx * nx + ly * ny + lz * nz; lx -= dt * nx; ly -= dt * ny; lz -= dt * nz; l = hypot(lx, ly, lz) || 1; lx /= l; ly /= l; lz /= l;
-        let z = -P[o + 1] / 10; z -= LEN / 10 * ceil(z / (LEN / 10)); t0[q] = P[o] / 10; t0[q + 1] = P[o + 2] / 10; t0[q + 2] = z; t0[q + 3] = code(S[i * 2] / 10) + 256 * code(S[i * 2 + 1] / 10); t1[q] = code(0.0012); t2[q] = C[e]; t2[q + 1] = C[e + 1]; t2[q + 2] = C[e + 2]; t2[q + 3] = C[e + 3]; w[q] = H[e]; w[q + 1] = H[e + 1]; w[q + 2] = H[e + 2]; w[q + 3] = H[e + 3];
+        let z = -P[o + 1] / SIZE; z -= LEN / SIZE * ceil(z / (LEN / SIZE)); t0[q] = P[o] / SIZE; t0[q + 1] = (P[o + 2] - BASE) / SIZE; t0[q + 2] = z; t0[q + 3] = code(S[i * 2] / SIZE) + 256 * code(S[i * 2 + 1] / SIZE); t1[q] = code(0.012 / SIZE); t2[q] = C[e]; t2[q + 1] = C[e + 1]; t2[q + 2] = C[e + 2]; t2[q + 3] = C[e + 3]; w[q] = H[e]; w[q + 1] = H[e + 1]; w[q + 2] = H[e + 2]; w[q + 3] = H[e + 3];
         const mx = ny * lz - nz * ly, my_ = nz * lx - nx * lz, mz = nx * ly - ny * lx, tr = lx + my_ + nz; let qw, qx, qy, qz;
         if (tr > 0) { const s = sqrt(tr + 1) * 2; qw = s / 4; qx = (mz - ny) / s; qy = (nx - lz) / s; qz = (ly - mx) / s; } else if (lx > my_ && lx > nz) { const s = sqrt(1 + lx - my_ - nz) * 2; qw = (mz - ny) / s; qx = s / 4; qy = (mx + ly) / s; qz = (nx + lz) / s; } else if (my_ > nz) { const s = sqrt(1 + my_ - lx - nz) * 2; qw = (nx - lz) / s; qx = (mx + ly) / s; qy = s / 4; qz = (ny + mz) / s; } else { const s = sqrt(1 + nz - lx - my_) * 2; qw = (ly - mx) / s; qx = (nx + lz) / s; qy = (ny + mz) / s; qz = s / 4; }
         if (qw < 0) { qx = -qx; qy = -qy; qz = -qz; } t1[q + 1] = round(qx * 127.5 + 127.5); t1[q + 2] = round(qy * 127.5 + 127.5); t1[q + 3] = round(qz * 127.5 + 127.5);
@@ -617,37 +630,40 @@
       return {n, t0, t1, t2, w};
     }
     // the haze: its colour in every cell, as it will look on the screen, and how thick it hangs there; a cell more at both ends, where the repeats meet
-    const TINT = [1.04, 0.955, 0.98];      // (low down a little more rose than the film gives, measured against the Blender stills)
+    const TINT = OTHER ? [1, 1, 1] : [1.04, 0.955, 0.98];      // (low down a little more rose than the film gives, measured against the Blender stills)
     function haze() {
-      const nz = JY + 2, data = new Float32Array(JX * JZ * nz * 4); for (let b = 0; b < nz; b++) for (let c = 0; c < JZ; c++) for (let a = 0; a < JX; a++) { const y = ((JY - b) % JY + JY) % JY, q = (a + JX * (y + JY * c)) * 3, o = (a + JX * (c + JZ * b)) * 4, z = (c + 0.5) * JV, rose = clamp((320 - z) / 220, 0, 1), v = film(J[q] * 0.95, J[q + 1] * 0.95, J[q + 2] * 0.95); data[o] = v[0] * mix(1, TINT[0], rose); data[o + 1] = v[1] * mix(1, TINT[1], rose); data[o + 2] = v[2] * mix(1, TINT[2], rose); data[o + 3] = 10 * (0.00095 + 0.0022 * exp(-z / 42)); }
+      const nz = JY + 2, data = new Float32Array(JX * JZ * nz * 4); for (let b = 0; b < nz; b++) for (let c = 0; c < JZ; c++) for (let a = 0; a < JX; a++) { const y = ((JY - b) % JY + JY) % JY, q = (a + JX * (y + JY * c)) * 3, o = (a + JX * (c + JZ * b)) * 4, z = (c + 0.5) * JV, rose = clamp((320 - z) / 220, 0, 1), v = film(J[q] * DYE[0] * MIST + VEIL[0], J[q + 1] * DYE[1] * MIST + VEIL[1], J[q + 2] * DYE[2] * MIST + VEIL[2]); data[o] = v[0] * mix(1, TINT[0], rose); data[o + 1] = v[1] * mix(1, TINT[1], rose); data[o + 2] = v[2] * mix(1, TINT[2], rose); data[o + 3] = SIZE * (FOG + LOW * exp(-z / HIGH)); }
       const s = film(...JSKY); return {data, nx: JX, ny: JZ, nz, sky: [...s]};
     }
-    const path = () => { const l = []; for (let y = 0; y <= LEN; y += 10) l.push([way(y) / 10, -y / 10]); return l; };
-    return {city, log_, parts, signs, lights, flyers, cars, tiny, prepare, glow, setAir, share, haze, path, way: () => ({path: path()}), J, cells: JX * JY * JZ, film, count: () => n};
+    const tools = {fine, python, own, R, R2, K, T, FACS, PAL, MAT, MB, parts, put, signs, lights, greeble, solid: (x, y, z) => { const a = floor((x - X0) / V), c = floor(z / V); if (a >= 0 && a < VX && c >= 0 && c < VZ) solid[a + VX * (wy(floor(y / V)) + VY * c)] = 1; }, tile, film, shone, ray, hit: () => hitSign, free, seen, who, vnoise, worn, my, WALL, LAMP, OVER, TRIM};
+    const path = () => { if (OTHER) return OTHER.path(); const l = []; for (let y = 0; y <= LEN; y += 10) l.push([way(y) / 10, -y / 10]); return l; };
+    return {tools, city, log_, parts, signs, lights, flyers, cars, tiny, prepare, glow, setAir, share, haze, path, way: () => ({path: path()}), J, cells: JX * JY * JZ, film, count: () => n};
   }
 
   /* A team of workers. Each works out the whole city for itself (a second), then they share the slow part: first the light in the air, three times over, each time
      with what the last one found, then the tiles. seed: another number is another city by the same rules (22 with even blocks is the one made in Blender) */
-  async function makeDusk(progress = () => {}, seed = 22, even = false) {
+  const makeDusk = (progress = () => {}, seed = 22, even = false) => raiseCity(progress, `${seed}, ${!!even}`, CELLS, duskStore);
+  // args: what duskWorker is given after its first argument, as text; cells: how many cells of air there are; finish: makes the store of what they bring
+  async function raiseCity(progress, args, cells, finish, say = {streets: 'Laying out the streets…', fog: 'Lighting the fog…', towers: 'Building the towers…'}) {
     const small = matchMedia('(pointer:coarse)').matches, many = Math.max(1, Math.min(small ? 3 : 10, (navigator.hardwareConcurrency || 4) - 1)), bad = m => new Error('The city couldn\'t be built: ' + (m || 'no memory'));
-    const code = `const D = (${duskWorker})(${small ? 0.6 : 1}, ${seed}, ${!!even}); D.prepare(); onmessage = e => { const {id, job, a} = e.data; try { const r = D[job](...a) || {}; postMessage({id, r}, [...new Set(Object.values(r).filter(v => v && v.buffer).map(v => v.buffer))]); } catch (x) { postMessage({id, bad: String(x && x.message || x)}); } };`;
+    const code = `const D = (${duskWorker})(${small ? 0.6 : 1}, ${args}); D.prepare(); onmessage = e => { const {id, job, a} = e.data; try { const r = D[job](...a) || {}; postMessage({id, r}, [...new Set(Object.values(r).filter(v => v && v.buffer).map(v => v.buffer))]); } catch (x) { postMessage({id, bad: String(x && x.message || x)}); } };`;
     const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'})), waits = new Map(); let next = 0;
     const team = Array.from({length: many}, () => { const w = new Worker(url); w.onmessage = e => { const [yes, no] = waits.get(e.data.id); waits.delete(e.data.id); e.data.bad ? no(bad(e.data.bad)) : yes(e.data.r); }; w.onerror = e => { for (const [, no] of waits.values()) no(bad(e.message)); }; return w; });
     const ask = (w, job, ...a) => new Promise((yes, no) => { const id = next++; waits.set(id, [yes, no]); w.postMessage({id, job, a}); });
-    let done = 0; const all = 3 * GLOWS + SHARES, run = async (jobs, say) => { const out = []; let at = 0; await Promise.all(team.map(async w => { while (at < jobs.length) { const i = at++; out[i] = await ask(w, ...jobs[i]); progress(say, 0.02 + 0.95 * ++done / all); } })); return out; };
+    let done = 0; const all = 3 * GLOWS + SHARES, run = async (jobs, what) => { const out = []; let at = 0; await Promise.all(team.map(async w => { while (at < jobs.length) { const i = at++; out[i] = await ask(w, ...jobs[i]); progress(what, 0.02 + 0.95 * ++done / all); } })); return out; };
     try {
-      progress('Laying out the streets…', 0.01); const cells = CELLS, each = Math.ceil(cells / GLOWS);
-      for (let k = 0; k < 3; k++) { const air = await run(Array.from({length: GLOWS}, (_, i) => ['glow', i * each, Math.min(cells, (i + 1) * each), k === 0, small ? 24 : k < 2 ? 32 : 48]), 'Lighting the fog…'); await Promise.all(team.map(w => ask(w, 'setAir', air))); }
-      const parts = await run(Array.from({length: SHARES}, (_, i) => ['share', i, SHARES]), 'Building the towers…'); const haze = await ask(team[0], 'haze'), path = await ask(team[0], 'way');
+      progress(say.streets, 0.01); const each = Math.ceil(cells / GLOWS);
+      for (let k = 0; k < 3; k++) { const air = await run(Array.from({length: GLOWS}, (_, i) => ['glow', i * each, Math.min(cells, (i + 1) * each), k === 0, small ? 24 : k < 2 ? 32 : 48]), say.fog); await Promise.all(team.map(w => ask(w, 'setAir', air))); }
+      const parts = await run(Array.from({length: SHARES}, (_, i) => ['share', i, SHARES]), say.towers); const haze = await ask(team[0], 'haze'), path = await ask(team[0], 'way');
       // all of it in one store, the parts dealt out like cards, so that any share of the splats is an even share of the city
       progress('Placing the splats…', 0.98); const n = parts.reduce((s, p) => s + p.n, 0), st = SplatTide.makeStore(n), who = new Uint8Array(st.t2.length), left = parts.map(p => p.n); let at = 0, over = 0;
       for (let i = 0; i < n; i++) { let k = -1, most = -1; if (i % 64) k = over; else { for (let q = 0; q < parts.length; q++) { const r = left[q] / parts[q].n; if (r > most) { most = r; k = q; } } over = k; } while (!left[k]) k = (k + 1) % parts.length; const p = parts[k], j = (p.n - left[k]--) * 4, o = at++ * 4; for (let q = 0; q < 4; q++) { st.t0[o + q] = p.t0[j + q]; st.t1[o + q] = p.t1[j + q]; st.t2[o + q] = p.t2[j + q]; who[o + q] = p.w[j + q]; } }
-      return duskStore(st, who, haze, path.path);
+      return finish(st, who, haze, path.path);
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   // what the engine has to know of it (crisp 3: every splat is a flat piece that hides what lies behind it; own: the fog keeps the colours it was lit with)
   const duskStore = (st, who, haze, path) => ({...st, who, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -50, y: 0, z: -122, sx: 2, sy: 2, sz: 2, along: [0, 0, -120], reach: 240, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 24, 0], yaw: 0, pitch: -0.26, unit: 2, floorY: 0, skyAt: 1000, thin: 45, crisp: 3,
     dry: true, fly: true, sight: 240, always: true, warps: {reach: 240, turn: 240}, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -120, yaw: 0}, path}});
   const CELLS = 50 * 60 * 36, GLOWS = 24, SHARES = 24;
-  Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeDusk, duskWorker, duskStore});
+  Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeDusk, raiseCity, duskWorker, duskStore});
 })();
