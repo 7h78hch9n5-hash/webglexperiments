@@ -6,7 +6,8 @@
 
    In metres as Blender had it: x across, y along the road, z up; one unit of the store is one metre: (x, z - 47.6, -y). The way that is flown is the road's own line, 1.6 m
    above the asphalt (47.6 at the start), and the eye 1.6 m above that.
-   The road is wet. What it mirrors is worked out once, as a driver twelve metres farther back sees it, by rays that find the signs by their exact edges. */
+   The road is wet. What the one you drive on mirrors is worked out as it is drawn (engine.js, roadOver); for the others it was looked up once, as a driver twelve
+   metres farther back sees it, by rays that find the signs by their exact edges. */
 'use strict';
 (() => {
   /* runs in the workers, beside duskWorker, so it uses nothing from outside */
@@ -149,6 +150,25 @@
       // the strip of light at the foot of each wall shines on what is right beside it
       if (v > -0.35 && v < 5 && (r !== M || !(tube && s > T0 && s < T1 && false))) { const [, , S, N] = r.at(s), a = dot(n, S), b = dot(n, N); for (const e of [-1, 1]) { const du = e * (r.hw - 0.42) - u, dv = 0.34 - v, d = max(0.12, hypot(du, dv)), c = (du * a + dv * b) / d; if (c > 0) { const k = 0.07 * c / d * exp(-d * 0.12); for (let q = 0; q < 3; q++) E[q] += CYN[q] * k; } } } return E; }
 
+    /* what shines into the haze (engine.js, neonOver), sixteen numbers each: from where, how thick; to where, how far it carries; its light, how it shines (0 all round, 1 to one side, 2 down
+       in a cone); which way it faces, its number for the flicker. And the road's middle line, sideways and up, a metre apart, for what it mirrors */
+    function more(t) {
+      const out = [], put_ = (a, b, thick, c, I, how_ = 0, n = [0, 0, 1], who = 0) => out.push(a[0], a[2] - Z0 - 1.6 , -a[1], thick, b[0], b[2] - Z0 - 1.6, -b[1], clamp(sqrt(I) * 4, 5, 75), ...c.map(v => v * (I < 40 ? I : 40 * (I / 40) ** 0.65)), how_, n[0], n[2], -n[1], who);
+      for (const s of t.signs) { const q = t.MAT[s.mat]; if (!q) continue; const n = s.nn || (s.ax ? [s.f, 0, 0] : [0, s.f, 0]), l = s.ax ? s.d : s.w, u = [-n[1], n[0], 0], m = s.mat[0], I = l * s.h * (m === 's' ? 1.8 : m === 'i' ? 3.4 : 2.2), c = m === 's' ? s.cc.map(v => v * 0.8 + 0.1) : q.e || s.cc, up = s.h > l, half = up ? s.h / 2 : l / 2, thick = min(l, s.h) * 0.42, o = [s.x + n[0] * 0.3, s.y + n[1] * 0.3, s.z + s.h / 2], e = max(0, half - thick), w = up ? [0, 0, e] : [u[0] * e, u[1] * e, 0]; put_(sub(o, w), add(o, w), max(0.25, thick), c, I, 1, n, s.who); }
+      // signs bent from tubes: one light for each colour of each
+      const by = new Map(); for (const q of rods) if (q.c) { const k = q.id + q.c, b = by.get(k) || {x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9, y: q.y, l: 0, c: q.c, who: q.who, r: q.r}; b.x0 = min(b.x0, q.x0, q.x1); b.x1 = max(b.x1, q.x0, q.x1); b.z0 = min(b.z0, q.z0, q.z1); b.z1 = max(b.z1, q.z0, q.z1); b.l += hypot(q.x1 - q.x0, q.z1 - q.z0); by.set(k, b); }
+      for (const b of by.values()) { const w = b.x1 - b.x0, h = b.z1 - b.z0, th = min(w, h) * 0.45, e = (max(w, h) / 2 - th), o = [(b.x0 + b.x1) / 2, b.y - 0.3, (b.z0 + b.z1) / 2], v = h > w ? [0, 0, e] : [e, 0, 0]; put_(sub(o, v), add(o, v), max(0.3, th), PAL[b.c], b.l * b.r * 20, 1, [0, -1, 0], b.who); }
+      for (const [s, h] of gates) { const w = HW + 1; put_(M.pt(s, -w, h), M.pt(s, w, h), 0.12, AMB, 30); for (const e of [-w, w]) put_(M.pt(s, e, 0.3), M.pt(s, e, h - 1), 0.12, AMB, 11); }
+      if (hall) for (const s of arange(G0 + 1.5, G1, 13)) { put_(M.pt(s, -HW - 2.4, hg), M.pt(s, HW + 0.5, hg), 0.12, AMB, 34); put_(M.pt(s, HW + 0.45, 0.95), M.pt(s, HW + 0.45, hg), 0.12, AMB, 16); }
+      if (tube) { for (const s of arange(T0 + 7, T1 - 3, 8)) { const l = arc(-0.1).slice(3, -3), n = l.length - 1; for (const [a, b] of [[0, 0.33], [0.33, 0.67], [0.67, 1]]) put_(M.pt(s, ...l[Math.round(a * n)]), M.pt(s, ...l[Math.round(b * n)]), 0.2, CYN, 5); } for (const s of [T0 - 1.6, T1 + 1.6]) { const l = arc(0.35), n = l.length - 1; for (let q = 0; q < 6; q++) put_(M.pt(s, ...l[Math.round(q / 6 * n)]), M.pt(s, ...l[Math.round((q + 1) / 6 * n)]), 0.15, COLD, 14); } }
+      // the strips at the foot of the walls, eight metres at a time
+      for (const r of shown) { const st = r === M ? 8 : 16; for (let s = 0; s + st <= r.len + 0.1; s += st) for (const e of [-1, 1]) { const u = e * (r.hw - 0.45); put_(r.pt(s, u, 0.34), r.pt(min(r.len, s + st), u, 0.34), 0.1, CYN, st * (r === M ? 1.1 : 0.8)); } }
+      for (const {c, s, sd, kind, pts} of heads) { const h = add(pts.at(-1), [0, 0, -0.2]), n = c.at(s)[3]; put_(h, h, 0.22, kind ? [1, 0.5, 0.16] : [0.55, 0.92, 1], kind ? 70 : 90, 2, [-n[0], -n[1], -n[2]]); }
+      for (const [r, s, u] of cars) { const T_ = r.at(s)[1]; put_(r.pt(s - 0.1, u - 0.82, 0.82), r.pt(s - 0.1, u + 0.82, 0.82), 0.12, RED, 6, 1, [-T_[0], -T_[1], -T_[2]]); }
+      const N = 960, road = new Float32Array(N * 12); let s = 0; for (let y = 0; y < N; y++) { for (let i = 0; i < 6; i++) s += y - M.at(clamp(s, 0, M.len))[0][1]; const [P, , S, Q] = M.at(clamp(s, 0, M.len)); [P, S, Q].forEach((v, k) => road.set([v[0], k ? v[2] : v[2] - Z0 - 1.6, -v[1], 0], (k * N + y) * 4)); }
+      return {glows: Float32Array.from(out), road, half: HW};
+    }
+
     // one share of it all. Each stretch of road belongs to one share, so the light round it is worked out once
     function share(t, k, many) {
       const {tile, seen, vnoise, WALL, LAMP, OVER, TRIM} = t, own = (r, s) => (r.id * 5 + floor(clamp(s, 0, r.len - 0.01) / 32)) % many === k, off = p => abs(p[0] - line(p[1])[0]), small = t.fine < 0.9; let hold = null;
@@ -177,7 +197,7 @@
       const water = p => { const v = clamp((noise(p[0] * 0.11, p[1] * 0.11, 1) + 0.25 * vnoise(p[0] * 0.9, p[1] * 0.2, 5) - 0.125 + 0.03) * 4.2 - 1.75, 0, 1); return v * v * (3 - 2 * v); };
       // (the mirror is a little rough: a few looks spread evenly round it, the same everywhere, so what it shows has soft edges and no grain)
       const LOOKS = [2, 4, 18].reduce((o, n) => (o[n] = Array.from({length: n}, (_, i) => { const q = Math.sqrt((i + 0.5) / n), a = i * 2.399963; return [q * cos(a), q * sin(a)]; }), o), {});
-      let bi = 0; function mirror(r, s, u, p, wet, rays) {
+      const NONE = [0, 0, 0]; let bi = 0; function mirror(r, s, u, p, wet, rays) {
         const [, , , N] = r.at(s), back = r.at(s - 12), eye = s >= 12 || r !== M ? add(add(back[0], back[2], r === M ? 0 : u * 0.5), back[3], EYE) : (() => { const b = r.at(r.len + s - 12); return add(add([b[0][0], b[0][1] - L, b[0][2]], b[2], 0), b[3], EYE); })(), rough = mix(0.085, 0.045, wet); sum[0] = sum[1] = sum[2] = 0; tint[0] = tint[1] = 0; const d0 = unit(sub(p, eye));
         for (let q = 0; q < rays; q++) {
           const l = LOOKS[rays][q], n = unit([N[0] + l[0] * rough, N[1] + l[1] * rough * 1.3, N[2]]), k = dot(d0, n), d = add(d0, n, -2 * k); if (d[2] < 0.01) d[2] = 0.01; t.ray(p[0] + N[0] * 0.3, p[1] + N[1] * 0.3, p[2] + N[2] * 0.3, ...unit(d), ro, true); const h = t.hit(), f = 0.03 + 0.97 * (1 - min(1, abs(k))) ** 5; if (h) { tint[0] = h.who; tint[1] += 240 / rays; }
@@ -190,8 +210,8 @@
       function asphalt(r, s0, s1, du, ds, rays, dv = 0) {
         const w = r.hw, nu = Math.round(2 * w / du), ns = max(1, Math.round((s1 - s0) / ds)); for (let i = 0; i < ns; i++) { const s = mix(s0, s1, (i + 0.5) / ns); if (!own(r, s)) continue; const [P, T_, S, N] = r.at(s), vis = [-0.7, 0, 0.7].map(q => { const p = r.pt(s, q * w, 0.05); return seen(p[0], p[1], p[2], ...N); }); for (let j = 0; j < nu; j++) {
           const u = mix(-w, w, (j + 0.5) / nu); if (!vis[floor(j / nu * 3)]) continue; const p = [0, 1, 2].map(k => P[k] + S[k] * u + N[k] * dv), E_ = light(t, r, s, u, 0.01, N), wet = water(p), track = 0.5 - 0.5 * cos(PI * u), id = floor(s / 31), h1 = vnoise(id + 0.01, 3.5, 7.5), ps = s / 31 - id, patch = h1 > 0.42 && ps > 0.3 && ps < 0.45 + h1 * 0.4 && abs(u - (floor(h1 * 7) % 4 * 4 - 6)) < 1.75 ? 1 : 0;
-          let g = 2.3 * (0.012 + 0.02 * vnoise(p[0] * 2.7, p[1] * 2.7, 1)) * (0.6 + 0.7 * noise(p[0] * 0.35, p[1] * 0.35, 2)) * (1 - 0.55 * patch) * (1 - 0.65 * wet); if (abs(((u + 0.55) / 4 - floor((u + 0.55) / 4) - 0.5) * 4) < du * 0.5) g *= 0.75; const m = mirror(r, s, u, p, wet, rays), k = how.wet * mix(0.09, 0.3, wet) * (0.92 + 0.16 * vnoise(p[0] * 3.1, p[1] * 0.9, 4)) * (1 + 0.15 * track + 0.2 * patch);
-          tile(...p, ...T_, ...N, (s1 - s0) / ns * 0.6, w / nu * 1.2, g * E_[0] + m[0] * k, g * 1.03 * E_[1] + m[1] * k, g * 1.08 * E_[2] + m[2] * k, WALL, tint[1] > 60 ? [tint[0], min(250, tint[1]), 0, 0] : E_.slice(3)); } }
+          let g = 2.3 * (r === M ? 0.021 : 0.012 + 0.02 * vnoise(p[0] * 2.7, p[1] * 2.7, 1)) * (0.6 + 0.7 * noise(p[0] * 0.35, p[1] * 0.35, 2)) * (1 - 0.55 * patch) * (1 - (r === M ? 0 : 0.65) * wet); if (abs(((u + 0.55) / 4 - floor((u + 0.55) / 4) - 0.5) * 4) < du * 0.5) g *= 0.75; const m = r === M ? NONE : mirror(r, s, u, p, wet, rays), k = mix(0.09, 0.3, wet) * (0.92 + 0.16 * vnoise(p[0] * 3.1, p[1] * 0.9, 4)) * (1 + 0.15 * track + 0.2 * patch);
+          tile(...p, ...T_, ...N, (s1 - s0) / ns * 0.6, w / nu * 1.2, g * E_[0] + m[0] * k, g * 1.03 * E_[1] + m[1] * k, g * 1.08 * E_[2] + m[2] * k, WALL, r !== M && tint[1] > 60 ? [tint[0], min(250, tint[1]), 0, 0] : E_.slice(3)); } }
       }
       // painted lines, their edges chipped, and joints in the deck
       const mark = (r, s, l, u, half, v = 0.012) => { if (!own(r, s)) return; const p = r.pt(s, u, v), [, T_, , N] = r.at(s); if (!seen(p[0], p[1], p[2] + 0.1, ...N)) return; const E_ = light(t, r, s, u, 0.01, N), a = 0.24 * (0.55 + 0.75 * vnoise(s * 1.3, u * 3, 5)); tile(...p, ...T_, ...N, l / 2 * 1.01, half * (0.85 + 0.3 * vnoise(s * 2.3, u, 9)), a * E_[0], a * E_[1], a * E_[2], OVER, E_.slice(3)); };
@@ -247,14 +267,14 @@
     return {len: L, alt: 49, base: Z0 + 1.6, kit: how.seed === 31 ? 22 : how.seed + 11, pal: PAL, shine: 8, plan, solids, share, way, high, eyes: [-14, -35, -70, -120, 12, -190, 45, -280, 100, -3], glass: 0.8, lift: 3.2, mist: 1.3, veil: [0.03, 0.036, 0.05],
       paint(m) { for (const c in PAL) { m['n_' + c].s = 2.6; m['g_' + c].s = 2.04; m['i_' + c] = {e: PAL[c], s: 2.4}; } },
       suns: [[-0.5, -0.5, 0.8, 0.2, 0.06, 0.5, 0.8, 55], [0.6, 0.6, 0.6, 0.15, 0.07, 0.42, 0.9, 50]], sky: [0.004, 0.015, 0.024], jsky: [0.036, 0.048, 0.066], ground: [0.004, 0.008, 0.01], fog: [0.0024, 0.014, 26], dye: [0.8, 0.88, 1],
-      path: () => { const l = []; for (let i = 0; i <= 240; i++) { const y = i * 4, p = line(y); l.push([p[0], p[2] - Z0, -y]); } return l; }, cars, rods, hero, roads, gates, heads, beams};
+      path: () => { const l = []; for (let i = 0; i <= 240; i++) { const y = i * 4, p = line(y); l.push([p[0], p[2] - Z0, -y]); } return l; }, cars, rods, hero, roads, gates, heads, beams, more};
   }
   // how it is built when nothing is said: as in Blender
-  const HOW = {seed: 31, hills: 1, bends: 1, tall: 1, dense: 1, signs: 1, roads: 'all', hall: 'on', tunnel: 'on', gates: 1, cars: 1, wet: 1, hue: 'own'};
+  const HOW = {seed: 31, hills: 1, bends: 1, tall: 1, dense: 1, signs: 1, roads: 'all', hall: 'on', tunnel: 'on', gates: 1, cars: 1, hue: 'own'};
   async function makeHighway(progress = () => {}, how = {}) {
     how = {...HOW, ...how}; return SplatTide.raiseCity(progress, `${22}, false, (${highwayPlan})(${JSON.stringify(how)})`, 50 * 48 * 36, highwayStore, {streets: 'Laying out the road…', fog: 'Lighting the fog…', towers: 'Building the road and the towers…'});
   }
-  const highwayStore = (st, who, haze, path) => ({...st, who, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
+  const highwayStore = (st, who, haze, path, more) => ({...st, who, glows: more.glows, road: {n: 960, half: more.half, data: more.road}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
     dry: true, sight: 900, always: true, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -960, yaw: 0}, way: path, hilly: true}});
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeHighway, highwayPlan, highwayStore, HIGHWAY: HOW});
 })();

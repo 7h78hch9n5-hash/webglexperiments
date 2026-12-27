@@ -637,7 +637,7 @@
     }
     const tools = {fine, python, own, R, R2, K, T, FACS, PAL, MAT, MB, parts, put, signs, lights, greeble, solid: (x, y, z) => { const a = floor((x - X0) / V), c = floor(z / V); if (a >= 0 && a < VX && c >= 0 && c < VZ) solid[a + VX * (wy(floor(y / V)) + VY * c)] = 1; }, tile, film, shone, ray, hit: () => hitSign, free, seen, who, vnoise, worn, my, WALL, LAMP, OVER, TRIM};
     const path = () => { if (OTHER) return OTHER.path(); const l = []; for (let y = 0; y <= LEN; y += 10) l.push([way(y) / 10, -y / 10]); return l; };
-    return {tools, city, log_, parts, signs, lights, flyers, cars, tiny, prepare, glow, setAir, share, haze, path, way: () => ({path: path()}), J, cells: JX * JY * JZ, film, count: () => n};
+    return {tools, city, log_, parts, signs, lights, flyers, cars, tiny, prepare, glow, setAir, share, haze, path, way: () => ({path: path(), ...(OTHER && OTHER.more ? OTHER.more(tools) : {})}), J, cells: JX * JY * JZ, film, count: () => n};
   }
 
   /* A team of workers. Each works out the whole city for itself (a second), then they share the slow part: first the light in the air, three times over, each time
@@ -658,7 +658,7 @@
       // all of it in one store, the parts dealt out like cards, so that any share of the splats is an even share of the city
       progress('Placing the splats…', 0.98); const n = parts.reduce((s, p) => s + p.n, 0), st = SplatTide.makeStore(n), who = new Uint8Array(st.t2.length), left = parts.map(p => p.n); let at = 0, over = 0;
       for (let i = 0; i < n; i++) { let k = -1, most = -1; if (i % 64) k = over; else { for (let q = 0; q < parts.length; q++) { const r = left[q] / parts[q].n; if (r > most) { most = r; k = q; } } over = k; } while (!left[k]) k = (k + 1) % parts.length; const p = parts[k], j = (p.n - left[k]--) * 4, o = at++ * 4; for (let q = 0; q < 4; q++) { st.t0[o + q] = p.t0[j + q]; st.t1[o + q] = p.t1[j + q]; st.t2[o + q] = p.t2[j + q]; who[o + q] = p.w[j + q]; } }
-      return finish(st, who, haze, path.path);
+      return finish(st, who, haze, path.path, path);
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   // what the engine has to know of it (crisp 3: every splat is a flat piece that hides what lies behind it; own: the fog keeps the colours it was lit with)
