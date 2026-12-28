@@ -25,7 +25,7 @@ vec3 gridSky(vec3 d, float px){
   float l = length(d.xz), e = d.y / max(l, 1e-4), az = atan(d.x, -d.z), up = max(e, 0.0), lean = exp(-az * az * 2.2), about = exp(-az * az * 22.0);      // (e: how high it is, az: how far from straight on)
   float near = exp(-up * 5.5) * (0.35 + 0.65 * lean) + 0.5 * about * exp(-up * 2.6); vec2 c = clouds(d, lean); float open = smoothstep(0.015, 0.2, up);
   vec3 col = uSkyC * (0.012 + 0.05 * exp(-up * 2.2) + 0.2 * exp(-up * 8.0) * uGC.w * (0.4 + 0.6 * lean));
-  col = mix(col, col * 0.55 + uSkyC * c.x * (0.05 + 0.62 * near), clamp(uGC.z, 0.0, 1.0) * open * mix(0.55, 1.0, c.y)) + uSkyC * c.x * max(uGC.z - 1.0, 0.0) * 0.5 * near * open;
+  col = mix(col, col * 0.4 + uSkyC * c.x * (0.13 + 0.95 * near), clamp(uGC.z, 0.0, 1.0) * open * mix(0.55, 1.0, c.y)) + uSkyC * c.x * max(uGC.z - 1.0, 0.0) * 0.5 * near * open;
   float band = exp(-up * 38.0) * (0.25 + 0.75 * lean) + 0.9 * exp(-up * 110.0) + about * exp(-up * 11.0) * 0.75 * step(0.001, uGD.x); col += gridHot(uGridC, 1.0) * 0.6 * band * uGC.w;
   // a low skyline all round, two rows of it, the nearer one darker
   if (uGD.y > 0.0) for (int r = 0; r < 2; r++) {
@@ -40,7 +40,7 @@ vec3 gridSky(vec3 d, float px){
     float outer = mix(0.062, 0.017, pow(t, 0.62)) - 0.008 * smoothstep(0.6, 0.62, t) , gap = mix(0.0075, 0.0024, t), in_ = smoothstep(outer + p, outer - p, ax) * smoothstep(H + p, H - p, y + ax * 2.6) * step(0.0, y), blade = in_ * smoothstep(gap - p, gap + p, ax);
     float ribs = smoothstep(0.3, 0.5, abs(fract(ax / outer * 5.0) - 0.5)) * step(0.45, gh(vec2(floor(ax / outer * 5.0) + step(0.0, q.x) * 7.0, floor(y / 0.021)))) * smoothstep(0.006, 0.0015, p), edge = smoothstep(p * 1.8, 0.0, abs(ax - outer)) * step(y, H) * step(0.0, y);
     col = mix(col, uSkyC * (0.012 + 0.05 * smoothstep(0.0, outer, ax)) + uGridC * (ribs * 0.3 * (1.0 - 0.6 * t) + 0.12 * exp(-y * 16.0)), blade) + uGridC * edge * 0.45;
-    float seam = smoothstep(gap + p, gap - p, ax) * step(0.0, y) * step(y, H * 0.985), halo = exp(-max(ax - gap, 0.0) * 75.0) * step(0.0, y) * smoothstep(H * 1.02, H * 0.7, y); col += gridHot(uGridC, 1.7) * seam * (0.75 + 0.25 * sin(y * 90.0 - uGC.x * 5.0)) + uGridC * halo * 0.4;
+    float seam = smoothstep(gap + p, gap - p, ax) * step(0.0, y) * step(y, H * 0.985), halo = exp(-max(ax - gap, 0.0) * 75.0) * step(0.0, y) * smoothstep(H * 1.02, H * 0.7, y); col += gridHot(uGridC, 1.15) * seam * (0.7 + 0.25 * sin(y * 90.0 - uGC.x * 5.0)) + uGridC * halo * 0.4;
     vec2 o = vec2(q.x / 0.052, (y - H * 0.84) / 0.0105); float ring = abs(length(o) - 1.0) / max(length(vec2(o.x / 0.052, o.y / 0.0105) / max(length(o), 1e-3)), 1e-3), hide = o.y > 0.0 ? 1.0 - blade : 1.0; col += gridHot(uGridC, 1.2) * smoothstep(0.0011 + p, 0.0011 - p, ring) * hide + uGridC * 0.25 * exp(-ring * 190.0) * hide;
   }
   return col; }
@@ -84,7 +84,8 @@ void main(){
   if (D.y > -1e-5 || down > -0.05 || t > 2900.0 * uUnit) { vec3 s = gridSky(d, px); gl_FragDepth = 1.0; s = s * pow(back.a, 0.4) + back.rgb; o = vec4(mix(s, uAwayC.rgb, uAwayC.a) + noise, 1.0); return; }
   // how far one pixel to the side and one up move the spot on the floor
   vec3 ex = uR * 2.0 / uViewport.x, ey = uU * 2.0 / uViewport.y, jx = t * (ex - D * ex.y / D.y), jy = t * (ey - D * ey.y / D.y); vec2 w = abs(jx.xz) + abs(jy.xz); float dist = length(p - uCam);
-  vec3 f = gridFloor(p.xz, w, dist); vec4 clip = uProj * (uView * vec4(p, 1.0)); gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 0.9999999);
+  vec3 f = gridFloor(p.xz + vec2(uGA.y > 13.0 ? uGA.y * 0.5 : 0.0, 0.0), w, dist);      // (so that you look down the middle of a row of cells)
+  vec4 clip = uProj * (uView * vec4(p, 1.0)); gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 0.9999999);
   vec3 c = gridHot(uGridC, f.x * uGridHot * uAsm); gFace = vec4(0.0, 1.0, 0.0, 1.0); vec3 base = uSkyC * 0.006;
   c = 1.0 - exp(-c * 1.35); vec3 lit = lightScene(p, vec3(0.0, 1.0, 0.0), 0.9, wave(p, base + c, dist));
   vec3 v = veiled(lit, p, clip, true); o = vec4(mix(v, uAwayC.rgb, awayAt(dist, false)) + noise, 1.0);
