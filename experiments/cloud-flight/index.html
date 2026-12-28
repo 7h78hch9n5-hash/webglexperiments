@@ -116,7 +116,7 @@ const TABS = [
   {id: 'flight', name: 'Flight', groups: [
     {name: 'Way', open: true, rows: [
       K('speed', 'Speed', 0, 3, .42, v => v ? Math.round(v * 1000) + ' m/s' : 'hovering', ''),
-      K('thru', 'Through the clouds', 0, 1, .45, pct, '0: keeps to the clear air between them. 100%: straight into the thick of them.'),
+      K('thru', 'Through the clouds', 0, 1, .4, pct, '0: keeps to the clear air between them. 100%: straight into the thick of them.'),
       K('height', 'Higher or lower', -2, 5, 0, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' km', 'Against the height that suits this kind of cloud.', {neutral: 0}),
       K('weave', 'Winding', 0, 1.6, .8, off(pct), 'How far the way swings to the sides, up and down.'),
     ]},
@@ -146,15 +146,15 @@ const mood = (id, o) => ({mood: id, bearing: L[id].bearing, elevation: L[id].ele
 const PRESETS = [
   {name: 'Neon gates', desc: 'Rings by moonlight, some to fly through, some deep in the cloud.', values: {}},
   {name: 'Glow in the deck', desc: 'Bars sunk in a sea of clouds, seen only by their light.', values: mood('moon', {cloud: 'sea', nshape: 'bar', nplace: 'cloud', inside: .8, nsize: 1.3, ntilt: .9, nreach: .9, gleam: 1.6, spread: 3, every: 1.8, sun: .6, air: .6, height: .15, thru: .2, ...cols(3)})},
-  {name: 'Tunnel run', desc: 'Rows of rings, flown through fast.', values: mood('moon', {nplace: 'way', nrow: 7, nrowgap: .3, nsize: .42, nvary: 0, every: 4, ntilt: 0, speed: .85, npulse: .5, nchase: .5, thru: .7, fov: 78, sun: .5, air: .5, nglow: .08, white: .4, ...cols(1)})},
+  {name: 'Tunnel run', desc: 'Rows of rings, flown through fast.', values: mood('moon', {nplace: 'way', nrow: 7, nrowgap: .3, nsize: .42, nvary: 0, every: 4, ntilt: 0, speed: .85, npulse: .5, nchase: .5, thru: .5, fov: 78, sun: .5, air: .5, nglow: .08, white: .4, ...cols(1)})},
   {name: 'Only neon', desc: 'No moon, no sky. The neon alone shows the clouds.', values: mood('moon', {sun: 0, air: .07, nshape: 'mix', nplace: 'both', nreach: 1, gleam: 1.9, nsize: .7, ntilt: .5, every: 1.9, inside: .55, ntube: 11})},
-  {name: 'Storm', desc: 'Lightning under a thunderhead, with red neon.', values: mood('storm', {cloud: 'supercell', boltrate: 26, boltpow: 1.8, boltreach: 2.2, sun: .35, air: .42, wind: 8, nshape: 'tri', nsize: .8, every: 3.4, inside: .55, ...cols(6)})},
+  {name: 'Storm', desc: 'Lightning under a thunderhead, with red neon.', values: mood('storm', {cloud: 'supercell', boltrate: 26, boltpow: 1.8, boltreach: 2.2, sun: .35, air: .42, thru: .2, wind: 8, nshape: 'tri', nsize: .8, every: 3.4, inside: .55, ...cols(6)})},
   {name: 'Pink dawn', desc: 'Soft first light and thin white triangles.', values: mood('dawn', {cloud: 'sea', sun: .8, air: .62, nshape: 'tri', nplace: 'way', nsize: .7, ntube: 9, nlight: 1.3, every: 3.4, gleam: 1.2, height: .1, ...cols(3)})},
   {name: 'Afterglow', desc: 'The last red of the sun, with cold neon.', values: mood('ember', {cloud: 'stratocumulus', sun: .75, air: .7, nshape: 'cross', nplace: 'both', nsize: .5, ntilt: .4, nspin: 14, every: 2.4, nlight: 1.3, height: .2, ...cols(1)})},
-  {name: 'Under the canopy', desc: 'Long waves of light below hanging clouds.', values: mood('silver', {cloud: 'mammatus', sun: .16, air: .22, nshape: 'wave', nplace: 'cloud', inside: .3, nsize: .8, ntube: 12, every: 3.4, nreach: .7, gleam: .8, height: -.55, thru: 0, spread: 2.4, ntilt: .2, ...cols(4)})},
+  {name: 'Under the canopy', desc: 'Long waves of light below hanging clouds.', values: mood('silver', {cloud: 'mammatus', sun: .16, air: .22, nshape: 'wave', nplace: 'cloud', inside: .3, nsize: .8, ntube: 12, every: 3.4, nreach: .7, gleam: .8, height: -.55, thru: .15, spread: 2.4, ntilt: .2, ...cols(4)})},
   {name: 'Golden hour', desc: 'The clouds alone, no neon.', values: mood('gold', {nlight: 0, sun: 1, air: 1, cloud: 'towers', thru: .3, speed: .36})},
   {name: 'High noon', desc: 'White towers in a deep blue sky, no neon.', values: mood('alpine', {nlight: 0, sun: 1, air: 1, cloud: 'cumulus', thru: .35, height: .4})},
-  {name: 'Into the white', desc: 'Silver light, straight through the cloud, with faint neon.', values: mood('silver', {sun: .8, air: .8, thru: 1, density: .55, nplace: 'both', nlight: .9, nreach: 1.1, ...cols(1)})},
+  {name: 'Into the white', desc: 'Silver light, straight through the cloud, with faint neon.', values: mood('silver', {sun: .8, air: .8, thru: .8, density: .5, nplace: 'both', nlight: .9, nreach: 1.1, ...cols(1)})},
 ];
 
 // ---------------------------------------------------------------- actions
@@ -191,7 +191,7 @@ const steer = {x: 0, y: 0, on: false, drag: false};
 function P() {
   const p = {...V}; p.nrow = Math.round(V.nrow); p.ncount = Math.round(V.ncount);
   return Object.assign(p, {colors: [V.c_n0, V.c_n1, V.c_n2, V.c_n3].map(hex), boltColor: hex(V.c_bolt).map(v => v * 5), boltReach: V.boltreach, holding: steer.on ? 1 : 0, dragging: steer.drag, steerX: steer.on ? steer.x * V.steer : 0, steerY: steer.on ? steer.y * V.steer : 0,
-    quality: RENDERING ? Math.max(1, +V.detail) : +V.detail, scale: RENDERING ? Math.max(.7, V.sharp) : V.sharp * eased, keep: V.calm, nspinvar: V.nplace !== 'way'});
+    quality: RENDERING ? Math.max(1, +V.detail) : +V.detail, scale: RENDERING ? Math.max(.7, V.sharp) : V.sharp * eased * Math.min(1, Math.sqrt((coarse ? 1.2e6 : 2.5e6) / (canvas.width * canvas.height))), keep: V.calm, nspinvar: V.nplace !== 'way'});
 }
 
 // ---------------------------------------------------------------- looking and steering

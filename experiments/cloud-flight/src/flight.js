@@ -11,15 +11,23 @@ CloudFlight.createFlight = function (depthAt) {
 
   // nodes[i] stands at z = first + i * STEP; n0 = the number of the first
   function grow(P, to) {
-    const c = clouds[P.cloud] || clouds.towers, mid = c.fly + P.height, room = c.room * P.weave, want = -.42 + P.thru * .75;
+    const c = clouds[P.cloud] || clouds.towers, mid = c.fly + P.height, room = c.room * (.35 + .65 * P.weave);
     if (!S.nodes.length) S.nodes.push({x: 0, y: mid}, {x: 0, y: mid}, {x: 0, y: mid});
     while (S.first + (S.nodes.length - 1) * STEP < to) {
       const i = S.nodes.length, z = S.first + i * STEP, a = S.nodes[i - 1], b = S.nodes[i - 2], id = S.n0 + i; let best = null, low = 1e9;
-      for (let k = 0; k < 15; k++) {
-        const x = a.x + (a.x - b.x) * .45 + (k ? (hash(id, k * 2) * 2 - 1) * 1.9 * P.weave : 0) , y = clamp(a.y + (a.y - b.y) * .3 + (hash(id, k * 2 + 1) * 2 - 1) * room, mid - room, mid + room);
-        let m = 0; for (let q = 1; q <= 4; q++) { const f = q / 4; m += Math.min(.34, depthAt(a.x + (x - a.x) * f, a.y + (y - a.y) * f, z - STEP * (1 - f))) / 4; }
-        const cost = (m - want) ** 2 * 6 + ((x - a.x) ** 2 + 2 * (y - a.y) ** 2) * .035 + (y - mid) ** 2 * .05;
-        if (cost < low) { low = cost; best = {x, y}; }
+      // how much of the last stretches was in cloud, against how much of it is wanted: that says whether to look for the next cloud or for the way out
+      const was = S.nodes.slice(-3).reduce((v, n) => v + (n.m || 0), 0) / 3, pull = smooth(.3, 1, P.thru) * .85 - was, avoid = pull > .02 ? 0 : 1, seek = pull > .02 ? .4 + pull : 0;
+      for (let k = 0; k < 40; k++) {
+        const x = a.x + (a.x - b.x) * .5 + (k ? (hash(id, k * 2) * 2 - 1) * (.6 + 2.2 * P.weave) : 0), y = clamp(a.y + (a.y - b.y) * .3 + (hash(id, k * 2 + 1) * 2 - 1) * room, mid - room, mid + room);
+        let thick = 0, in_ = 0, close = 0, share = 0;      // in the way, on this stretch and the next one if it went straight on; how deep it goes; and how much cloud it passes near by
+        for (let q = 1; q <= 12; q++) {
+          const f = q / 6, X = a.x + (x - a.x) * f, Y = a.y + (y - a.y) * Math.min(1, f), Z = z - STEP * (1 - f), m = depthAt(X, Y, Z), w = q > 6 ? .45 : 1;
+          thick += w * Math.max(0, m + .3); in_ += w * clamp(m + .1, -.2, .35);
+          if (q <= 6 && m > -.06) share += 1 / 6;
+          if (q <= 6) close += Math.max(depthAt(X - .9, Y, Z), depthAt(X + .9, Y, Z), depthAt(X, Y - .6, Z)) > -.2 ? 1 : 0;
+        }
+        const cost = thick * avoid * 1.6 - in_ * seek * .9 - close * .22 + ((x - a.x - (a.x - b.x) * .5) ** 2 + 2 * (y - a.y) ** 2) * .03 + (y - mid) ** 2 * .05;
+        if (cost < low) { low = cost; best = {x, y, m: share}; }
       }
       S.nodes.push(best);
     }
