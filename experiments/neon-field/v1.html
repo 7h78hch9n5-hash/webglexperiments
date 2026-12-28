@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Field</title>
+<meta name="description" content="A field of glowing bars without end, in drifting haze over a wet floor.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; }
+  #c { width: 100vw; height: 100vh; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #no { position: fixed; inset: 0; margin: auto; height: 3em; text-align: center; color: #aaa; font: 15px system-ui; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<p id="no" hidden>This piece needs WebGL 2, which this browser does not offer.</p>
+<script src="../../kit/confluence.js"></script>
+<script>
+'use strict';
+/* Neon Field, the picture. Nothing is a mesh or a point cloud: the room is a floor, a few boxes and a figure found by following each line of
+ * sight (HIT), and every bar is a straight glowing line whose light is worked out exactly:
+ *   air()   the haze a bar lights up along a line of sight (an asinh along the bar, an atan along the line)
+ *   onto()  the light a bar throws on a surface
+ *   shine() its image in the wet floor, for a floor that is rough or rippled
+ * Order each frame: ROOM (how far each line of sight goes) -> HAZE (small; direct and mirrored) -> CORES (the tubes) -> LIGHT (all together) ->
+ * TRAILS -> FILM. All in linear light; metres; y is up and the camera looks along +z. */
+const NF_HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler3D; precision highp sampler2D;
+uniform vec3 uCam, uRight, uUp, uFwd;   // the camera
+uniform vec2 uLens;                     // half the picture's width and height at a distance of 1
+uniform vec2 uRes; uniform float uT;
+vec3 look(vec2 uv) { vec2 q = (uv * 2.0 - 1.0) * uLens; return normalize(uFwd + uRight * q.x + uUp * q.y); }
+`;
+const NF_BARS = `
+uniform sampler2D uBars; uniform int uN;   // a row per bar: [one end, brightness] [other end, radius] [colour]
+uniform sampler3D uNoise;
+uniform float uThick, uPatch, uLow; uniform vec3 uDrift;
+float dens(vec3 p) {                        // how thick the haze is there, 1 = even
+  float n = texture(uNoise, p * vec3(.05, .09, .05) + uDrift).r * .65 + texture(uNoise, p * vec3(.16, .24, .16) + uDrift * 2.3).r * .35;
+  float k = mix(1.0, smoothstep(.28, .72, n) * 2.0, uPatch);
+  return k * mix(1.0, exp(-max(p.y, 0.0) * .55) * 1.9, uLow);
+}
+float ash(float x) { return sign(x) * log(abs(x) + sqrt(x * x + 1.0)); }
+// the haze lit by one bar along the line of sight from o, as far as far
+float air(vec3 o, vec3 d, float far, vec3 A, vec3 B, float r) {
+  vec3 u = B - A; float L = max(length(u), 1e-3); u /= L;
+  vec3 a = A - o; float m = dot(a, d), n = dot(u, d), qa = max(1.0 - n * n, 1e-4), qb = dot(a, u) - m * n, qc = dot(a, a) - m * m;
+  float s0 = -qb / qa, h0 = sqrt(max(qc - qb * qb / qa, r * r)), k = sqrt(qa);
+  float I = (ash((L - s0) * k / h0) + ash(s0 * k / h0)) / k;
+  float s = clamp(s0, 0.0, L), tp = m + n * s; vec3 P = A + u * s;
+  float h = sqrt(max(dot(P - o, P - o) - tp * tp, r * r));
+  float w = atan((far - tp) / h) + atan(tp / h);
+  float tc = clamp(tp, 0.0, far);
+  float fwd = h / (tc + .5);                  // haze throws light mostly onward: brightest where you look almost at the bar
+  return I * max(w, 0.0) * exp(-uThick * tc - (uThick * 1.2 + .10) * h) * (.52 + 1.5 * exp(-fwd * 16.0) + .45 * exp(-fwd * 5.0)) * dens(mix(o + d * tc, P, .35));
+}
+`;
+const NF_HIT = `
+uniform vec4 uBox[40]; uniform int uBoxN;    // pillars and beams: middle, half size
+uniform vec4 uMan;                           // the figure: x, z, height, step (0 = none)
+uniform float uGait;
+float cap(vec2 p, vec2 a, vec2 b, float ra, float rb) { vec2 q = p - a, e = b - a; float h = clamp(dot(q, e) / dot(e, e), 0.0, 1.0); return length(q - e * h) - mix(ra, rb, h); }
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * .25; }
+float man(vec2 p) {                          // seen from behind, 1 unit tall, feet at 0
+  float s = sin(uGait), c = cos(uGait), sway = .006 * s; p.x -= sway; p.y -= .008 * abs(c);
+  float d = length((p - vec2(0.0, .937)) * vec2(1.25, 1.0)) - .060;
+  d = smin(d, cap(p, vec2(0.0, .80), vec2(0.0, .90), .034, .029), .035);
+  d = smin(d, cap(p, vec2(-.070, .792), vec2(.070, .792), .034, .034), .07);
+  d = smin(d, cap(p, vec2(0.0, .735), vec2(0.0, .50), .090, .078), .06);                    // the coat
+  float lift = max(s, 0.0) * .05, rift = max(-s, 0.0) * .05;
+  d = smin(d, cap(p, vec2(-.040, .49), vec2(-.044, .27), .046, .035), .03); d = smin(d, cap(p, vec2(-.044, .27), vec2(-.046 + .010 * s, .035 + lift), .034, .022), .02);
+  d = smin(d, cap(p, vec2(.040, .49), vec2(.044, .27), .046, .035), .03);   d = smin(d, cap(p, vec2(.044, .27), vec2(.046 + .010 * s, .035 + rift), .034, .022), .02);
+  d = smin(d, cap(p, vec2(-.048, .020 + lift), vec2(-.060, .014 + lift), .021, .017), .015); d = smin(d, cap(p, vec2(.048, .020 + rift), vec2(.060, .014 + rift), .021, .017), .015);
+  float al = cap(p, vec2(-.098, .780), vec2(-.128, .630), .034, .029), ar = cap(p, vec2(.098, .780), vec2(.128, .630), .034, .029);
+  al = smin(al, cap(p, vec2(-.128, .630), vec2(-.134 + .012 * s, .480), .028, .020), .03); ar = smin(ar, cap(p, vec2(.128, .630), vec2(.134 + .012 * s, .480), .028, .020), .03);
+  al = smin(al, cap(p, vec2(-.134 + .012 * s, .475), vec2(-.130 + .012 * s, .440), .019, .015), .01); ar = smin(ar, cap(p, vec2(.134 + .012 * s, .475), vec2(.130 + .012 * s, .440), .019, .015), .01);
+  d = smin(d, min(al, ar), .02);
+  return d;
+}
+// how far a line of sight goes. kind: 0 nothing, 1 floor, 2 pillar or beam, 3 the figure; soft: how much of the figure this pixel holds
+float hit(vec3 o, vec3 d, float px, out int kind, out vec3 n, out float cover) {
+  float t = 400.0; kind = 0; n = vec3(0.0, 1.0, 0.0); cover = 0.0;
+  if (d.y < -1e-5 && o.y > 1e-3) { t = min(-o.y / d.y, 400.0); if (t < 400.0) kind = 1; }
+  vec3 inv = 1.0 / (abs(d) + 1e-7) * mix(vec3(-1.0), vec3(1.0), step(0.0, d));
+  for (int i = 0; i < uBoxN; i++) {
+    vec3 c = uBox[i * 2].xyz - o, h = uBox[i * 2 + 1].xyz, a = c * inv, b = h * abs(inv), t0 = a - b, t1 = a + b;
+    float tn = max(max(t0.x, t0.y), t0.z), tf = min(min(t1.x, t1.y), t1.z);
+    if (tn < tf && tn > 0.0 && tn < t) { t = tn; kind = 2; n = -sign(d) * step(t0.yzx, t0) * step(t0.zxy, t0); }
+  }
+  if (uMan.w > 0.0 && abs(d.z) > 1e-4) {
+    float tm = (uMan.y - o.z) / d.z;
+    if (tm > 0.0 && tm < t) { vec3 p = o + d * tm; vec2 q = vec2(p.x - uMan.x, p.y) / uMan.z;
+      if (abs(q.x) < .3 && q.y < 1.05 && q.y > -.02) cover = clamp(.5 - man(q) * uMan.z / (px * tm), 0.0, 1.0); if (cover > .5) { t = tm; kind = 3; n = vec3(0.0, 0.0, -1.0); } }
+  }
+  return t;
+}
+`;
+const NF_VS = `#version 300 es
+in vec2 p; out vec2 vUv; void main() { vUv = p * .5 + .5; gl_Position = vec4(p, 0.0, 1.0); }`;
+
+const NF_ROOM = NF_HEAD + NF_HIT + `
+in vec2 vUv; out vec4 o;                    // how far, what, and its facing (packed: which of six ways)
+void main() { int k; vec3 n; float c; vec3 d = look(vUv); float t = hit(uCam, d, 2.0 * uLens.y / uRes.y, k, n, c);
+  o = vec4(t, float(k), dot(n, vec3(1.0, 2.0, 3.0)), c); }`;
+
+const NF_HAZE = NF_HEAD + NF_BARS + NF_HIT + `
+in vec2 vUv; uniform sampler2D uRoom; uniform float uWet;
+layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;   // the haze before each spot, and the haze seen in the floor
+void main() {
+  vec3 d = look(vUv), p = uCam, m = d; vec4 R = texture(uRoom, vUv);
+  bool wet = R.y > .5 && R.y < 1.5 && uWet > 0.0; float far = 400.0;
+  if (wet) { p = uCam + d * R.x; p.y = .001; m = vec3(d.x, -d.y, d.z); int k; vec3 n; float c; far = hit(p, m, .002, k, n, c); }
+  vec3 a = vec3(0.0), b = vec3(0.0);
+  for (int i = 0; i < uN; i++) {
+    vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0); vec3 C = texelFetch(uBars, ivec2(2, i), 0).rgb * A.w;
+    a += C * air(uCam, d, R.x, A.xyz, B.xyz, B.w);
+    if (wet) b += C * air(p, m, far, A.xyz, B.xyz, B.w);
+  }
+  o0 = vec4(a * uThick, R.x); o1 = vec4(b * uThick, 1.0);
+}`;
+
+// the tubes: a box round each on the picture; its exact outline, a blur for what is out of focus
+const NF_CORE_V = NF_HEAD + `
+in vec2 p; in vec4 iA, iB, iC; uniform float uFocus, uOpen;
+flat out vec3 vA, vB; flat out vec4 vC; flat out float vR; out vec2 vUv;
+vec3 seen(vec3 q) { q -= uCam; return vec3(dot(q, uRight), dot(q, uUp), dot(q, uFwd)); }
+void main() {
+  vA = iA.xyz; vB = iB.xyz; vR = iB.w; vC = vec4(iC.rgb, iA.w); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0);
+  vec3 a = seen(iA.xyz), b = seen(iB.xyz); const float N = .06;
+  if (a.z < N && b.z < N) return;
+  if (a.z < N) a = mix(a, b, (N - a.z) / (b.z - a.z)); if (b.z < N) b = mix(b, a, (N - b.z) / (a.z - b.z));
+  float ra = iB.w / a.z + uOpen * abs(1.0 / a.z - 1.0 / uFocus) + 3.0 * uLens.y / uRes.y, rb = iB.w / b.z + uOpen * abs(1.0 / b.z - 1.0 / uFocus) + 3.0 * uLens.y / uRes.y;
+  vec2 A = a.xy / a.z, B = b.xy / b.z, e = B - A; float l = length(e); e = l > 1e-5 ? e / l : vec2(0.0, 1.0); vec2 s = vec2(-e.y, e.x);
+  float r = (p.y < 0.0 ? ra : rb) * 1.15; vec2 q = (p.y < 0.0 ? A - e * r : B + e * r) + s * p.x * r;
+  q /= uLens; vUv = q * .5 + .5; gl_Position = vec4(q, 0.0, 1.0);
+}`;
+const NF_CORE_F = NF_HEAD + `
+flat in vec3 vA, vB; flat in vec4 vC; flat in float vR; in vec2 vUv; out vec4 o;
+uniform sampler2D uRoom; uniform float uFocus, uOpen, uThick, uWhite;
+void main() {
+  vec3 d = look(gl_FragCoord.xy / uRes), u = vB - vA; float L = max(length(u), 1e-3); u /= L;
+  vec3 a = vA - uCam; float m = dot(a, d), n = dot(u, d), s = clamp((m * n - dot(a, u)) / max(1.0 - n * n, 1e-4), 0.0, L);
+  vec3 P = a + u * s; float t = max(dot(P, d), .05), h = length(P - d * t) / t;
+  if (t > texelFetch(uRoom, ivec2(gl_FragCoord.xy), 0).x) discard;
+  float w = vR / t, z = max(dot(P, uFwd), .05), b = uLens.y / uRes.y * 1.2 + uOpen * abs(1.0 / z - 1.0 / uFocus);
+  float c = (1.0 - smoothstep(max(w - b, 0.0), w + b, h)) * min(1.0, 1.3 * w / b);
+  float mx = max(vC.r, max(vC.g, vC.b));
+  vec3 col = mix(vC.rgb, vec3(mx) , uWhite * smoothstep(.1, .8, vC.a) * (1.0 - .55 * smoothstep(0.0, w + b, h)));
+  o = vec4(col * vC.a * c * exp(-uThick * t * .8), 1.0);
+}`;
+
+const NF_LIGHT = NF_HEAD + NF_BARS + NF_HIT + `
+in vec2 vUv; out vec4 o;
+uniform sampler2D uRoom, uHazeA, uHazeB, uCores, uGround;
+uniform float uWet, uPud, uRough, uRip, uCore, uAir, uFloor, uRipT; uniform vec2 uSmall; uniform vec3 uAmb;
+vec3 onto(vec3 p, vec3 n, vec3 A, vec3 B) {                         // x: the light that lands here from this bar
+  vec3 u = B - A, a = A - p; float L = max(length(u), 1e-3); u /= L;
+  float au = dot(a, u); vec3 e = a - u * au; float q2 = max(dot(e, e), 2e-3), w0 = au, w1 = au + L;
+  float i0 = 1.0 / sqrt(w0 * w0 + q2), i1 = 1.0 / sqrt(w1 * w1 + q2);
+  return vec3(max(dot(n, e) / q2 * (w1 * i1 - w0 * i0) - dot(n, u) * (i1 - i0), 0.0));
+}
+vec3 smooth4(sampler2D s, vec2 uv, float t) {                        // the small haze picture, brought up without running over edges
+  vec2 q = uv * uSmall - .5, f = fract(q); ivec2 i = ivec2(floor(q)), M = ivec2(uSmall) - 1; vec3 c = vec3(0.0); float w = 0.0;
+  for (int k = 0; k < 4; k++) { ivec2 e = ivec2(k & 1, k >> 1); vec4 v = texelFetch(s, clamp(i + e, ivec2(0), M), 0); vec2 g = mix(1.0 - f, f, vec2(e));
+    float l = g.x * g.y / (1e-3 + abs(v.w - t) / (t + 1.0)) + 1e-5; c += v.rgb * l; w += l; }
+  return c / w;
+}
+void main() {
+  vec4 R = texelFetch(uRoom, ivec2(gl_FragCoord.xy), 0); vec3 d = look(vUv), p = uCam + d * R.x, col = vec3(0.0);
+  float t = R.x, far = exp(-uThick * t);
+  if (R.y > .5 && R.y < 1.5 && far > .003) {                         // the floor
+    p.y = .002;
+    vec4 g1 = texture(uGround, p.xz * .19), g2 = texture(uGround, p.zx * .83 + .37), g3 = texture(uGround, p.xz * .031 + .11);
+    float pud = smoothstep(.62 - uPud * .55, .74 - uPud * .55, g3.b * .75 + g1.b * .25) * step(.001, uPud);
+    vec2 rip = (texture(uGround, p.xz * .33 + vec2(uRipT * .021, uRipT * .013)).rg + texture(uGround, p.zx * .27 - vec2(uRipT * .017, -uRipT * .019)).rg - 1.0);
+    vec2 bump = ((g1.rg - .5) * .5 + (g2.rg - .5) * .7) * uRough * (1.0 - .9 * pud) + rip * uRip * mix(.15, .5, pud);
+    vec3 n = normalize(vec3(bump.x, 1.0, bump.y));
+    float al = mix(.03 + uRough * .13, .012 + uRip * .02, pud); al = sqrt(al * al + min(t * t * 4e-6, .01));
+    vec3 v = -d; float nv = max(dot(n, v), .02), fr = .03 + .97 * pow(1.0 - max(d.y * -1.0, 0.0), 5.0); fr = mix(fr, .16 + .84 * fr, .6);
+    vec3 r = reflect(d, n); r.y = abs(r.y); int k; vec3 kn; float kc, stop = uBoxN > 0 || uMan.w > 0.0 ? hit(p, normalize(vec3(d.x, -d.y, d.z)), .002, k, kn, kc) : 400.0;
+    vec3 dif = vec3(0.0), spec = vec3(0.0);
+    for (int i = 0; i < uN; i++) {
+      vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0); vec3 C = texelFetch(uBars, ivec2(2, i), 0).rgb * A.w;
+      dif += C * onto(p, vec3(0.0, 1.0, 0.0), A.xyz, B.xyz);
+      // the spot of the bar the mirrored line of sight passes nearest, and how far the floor would have to tilt to show it
+      vec3 u = B.xyz - A.xyz, a = A.xyz - p; float L = max(length(u), 1e-3); u /= L;
+      float m = dot(a, r), nn = dot(u, r), s = clamp((m * nn - dot(a, u)) / max(1.0 - nn * nn, 1e-4), 0.0, L);
+      vec3 l = a + u * s; float D = length(l); if (D > stop) continue; l /= D;
+      vec3 h = normalize(l + v); float ch = max(dot(n, h), 1e-3), tn = max(1.0 / (ch * ch) - 1.0, 0.0);
+      float ang = B.w / D * .5, a2 = al * al + ang * ang, q = 1.0 / (1.0 + max(tn - ang * ang * .3, 0.0) / a2);
+      spec += C * q * q * min(1.0, ang * 4.5 / sqrt(a2)) * exp(-uThick * D * .8);
+    }
+    vec3 mir = texture(uHazeB, vUv + bump * vec2(.10, .28) / (1.0 + t * .12)).rgb;
+    float wet = uWet * mix(.55 + .45 * g3.a, 1.0, pud);
+    col = dif * (.006 + .034 * g1.a * g2.a) * uFloor * (1.0 - .75 * wet) + (spec * uCore * 1.15 + mir * uAir) * fr * wet;
+  } else if (R.y > 1.5 && far > .003) {
+    float k = R.z; vec3 n = abs(k) < 1.5 ? vec3(sign(k), 0.0, 0.0) : abs(k) < 2.5 ? vec3(0.0, sign(k), 0.0) : vec3(0.0, 0.0, sign(k)), an = abs(n), dif = vec3(0.0);
+    for (int i = 0; i < uN; i++) { vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0);
+      dif += texelFetch(uBars, ivec2(2, i), 0).rgb * A.w * onto(p, n, A.xyz, B.xyz); }
+    vec2 w = an.x > .5 ? p.zy : an.y > .5 ? p.xz : p.xy; vec4 g = texture(uGround, w * .22), g2 = texture(uGround, w * vec2(.9, .35));
+    col = dif * (R.y > 2.5 ? .004 : .012 + .035 * g.a * g2.a);
+  }
+  vec3 hz = smooth4(uHazeA, vUv, t);
+  col = col * far + hz * uAir + uAmb * (1.0 - far) + texelFetch(uCores, ivec2(gl_FragCoord.xy), 0).rgb * uCore;
+  o = vec4(min(col, 200.0), 1.0);
+}`;
+
+const NF_TRAIL = NF_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uNow, uOld; uniform float uKeep;
+void main() { vec3 a = texelFetch(uNow, ivec2(gl_FragCoord.xy), 0).rgb, b = texelFetch(uOld, ivec2(gl_FragCoord.xy), 0).rgb ; b *= uKeep / (1.0 + max(b.r, max(b.g, b.b)) * (1.0 - uKeep) * 2.5); if (uKeep > .9999) b = texelFetch(uOld, ivec2(gl_FragCoord.xy), 0).rgb; o = vec4(max(a, b), 1.0); }`;
+
+const NF_FILM = NF_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uNow; uniform float uExp, uCon, uVig, uSat;
+void main() {
+  vec3 c = texelFetch(uNow, ivec2(gl_FragCoord.xy), 0).rgb * uExp;
+  vec2 q = vUv - .5; c *= 1.0 - uVig * smoothstep(.1, .75, dot(q, q) * 1.9);
+  float l = max(c.r, max(c.g, c.b)); c += (l * .22) * smoothstep(.7, 5.0, l);                  // very bright light bleeds into white, as on film
+  c = 1.0 - exp(-c); c = pow(c, vec3(1.0 / 2.2));
+  c = mix(c, c * c * (3.0 - 2.0 * c), uCon); float y = dot(c, vec3(.25, .65, .1)); c = max(mix(vec3(y), c, uSat), 0.0);
+  c += (fract(sin(dot(gl_FragCoord.xy + fract(uT) * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.0;
+  o = vec4(c, 1.0);
+}`;
+</script>
+<script>
+'use strict';
+/* Neon Field, the bars. A field without end: row k stands at k x Rows apart, and everything about a bar comes from its row, its number in
+ * the row and the clocks, so the same moment always looks the same. fieldAt() writes the bars near the camera into a table, nearest rows first. */
+const NF = {};
+{
+  const TAU = Math.PI * 2, RAD = Math.PI / 180;
+  const fract = (x) => x - Math.floor(x), mix = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  function rnd(a, b, c) { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647 ^ 0x5bd1e995); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; }
+  const lin = {}, toLin = (h) => lin[h] || (lin[h] = [1, 3, 5].map((i) => Math.pow((parseInt(String(h).slice(i, i + 2), 16) || 0) / 255, 2.2)));
+  const spec = (t) => { t = fract(t) * 6; return [clamp(Math.abs(t - 3) - 1, 0, 1), clamp(2 - Math.abs(t - 2), 0, 1), clamp(2 - Math.abs(t - 4), 0, 1)].map((x) => Math.pow(x * .92 + .03, 1.6)); };
+
+  /** The winding way: how far aside the middle of the path lies at z. */
+  const wayX = (V, z) => V.wind ? V.wind * (Math.sin(z * .055) + .45 * Math.sin(z * .023 + 1.3)) - V.wind * .45 * Math.sin(1.3) : 0;
+
+  /** An even clock turned into a turn (degrees): on and on, step by step with a rest, or to and fro. q counts turns of the clock. */
+  function turned(way, size, q) {
+    if (way === 'steps') { const i = Math.floor(q), f = q - i; return size * (i + smooth(Math.min(1, f / .55))); }
+    if (way === 'swing') return size * Math.sin(q * TAU);
+    return size * q;
+  }
+  /** How lit a bar is, 0..1. c: the bar's place (k row, j number, of M, x across -1..1, z metres, id seed). q: the pattern's clock (rounds). */
+  function lit(V, c, q) {
+    const e = Math.max(.01, V.psoft) * .5, sh = V.pshare;
+    const pulse = (f) => { f = fract(f); const up = smooth(f / e), dn = 1 - smooth((f - sh) / e); return f < e && sh + e > 1 ? 1 : clamp(Math.min(up, dn), 0, 1); };
+    switch (V.pattern) {
+      case 'away': return pulse(q - c.k / V.psize);
+      case 'near': return pulse(q + c.k / V.psize);
+      case 'side': return pulse(q - c.x * .5 * 6 / V.psize);
+      case 'out': return pulse(q - Math.abs(c.x) * 6 / V.psize);
+      case 'round': return pulse(q - (c.j / c.M) - c.k / V.psize);
+      case 'swap': return pulse(q * .5 + ((c.k + c.j) & 1) * .5);
+      case 'dice': { const i = Math.floor(q), f = q - i; const a = rnd(c.id, i, 5) < sh ? 1 : 0, b = rnd(c.id, i - 1, 5) < sh ? 1 : 0; return mix(b, a, smooth(f / e)); }
+      case 'all': return pulse(q);
+      case 'build': { const f = fract(q / 2) * 2, y = fract(c.k / V.psize); return f < 1 ? smooth((f - y * .9) / (e * .4 + .02)) : 1 - smooth((f - 1.75) / .2); }
+    }
+    return 1;
+  }
+  NF.wayX = wayX; NF.rnd = rnd; NF.smooth = smooth; NF.toLin = toLin; NF.fract = fract;
+
+  /** out: Float32Array, 12 numbers a bar. S: the clocks {turn, tip, pat, hue, t, seed, waves, strikes, quarter}. cam z; most: how many at most. Returns how many. */
+  NF.fieldAt = function (V, S, z0, most, out) {
+    const gap = Math.max(.4, V.gap), M = Math.round(V.across), ring = V.layout === 'ring', field = V.layout === 'field';
+    const far = Math.min(V.far, most / M * gap - 8), k0 = Math.floor((z0 - 7) / gap), k1 = Math.ceil((z0 + far) / gap);
+    const c1 = toLin(V.c_one), c2 = toLin(V.c_two), c3 = toLin(V.c_three), C = [c1, c2, c3];
+    let n = 0; const c = {};
+    for (let k = k0; k <= k1; k++) for (let j = 0; j < M && n < most; j++) {
+      const id = (k * 97 + j * 13 + S.seed * 7919) | 0, r1 = rnd(id, 1, 1), r2 = rnd(id, 2, 1), r3 = rnd(id, 3, 1), r4 = rnd(id, 4, 1), r5 = rnd(id, 5, 1);
+      let z = k * gap, x, y = V.hang, dx = 0, dy = 1, u;
+      const side = j & 1 ? 1 : -1, ln = Math.floor(j / 2);
+      if (ring) {
+        const a = (j / M) * TAU + (V.rowturn * k + S.row) * RAD - Math.PI / 2 + (M === 4 ? Math.PI / 4 : 0);
+        x = Math.cos(a) * V.lane; y = V.hang + Math.sin(a) * V.lane; dx = -Math.sin(a); dy = Math.cos(a); u = Math.sin(a - Math.PI / 2);
+        if (V.loose) { z += (r2 - .5) * gap * V.loose; }
+      } else {
+        const lanes = Math.max(1, Math.ceil(M / 2)), even = V.lane + ln * V.side, any = V.lane + Math.pow((ln + r1) / lanes, .9) * V.side * lanes;
+        const w = field ? any : mix(even, any, V.loose);
+        x = side * w; u = side * (w - V.lane + .4) / (V.side * lanes + .4);
+        z += (field ? (r2 - .5) * gap * 1.2 : (r2 - .5) * gap * V.loose) + Math.abs(w) * V.vee;
+        if (M === 1) { x = (k & 1 ? 1 : -1) * w; u = Math.sign(x); }
+      }
+      c.k = k; c.j = j; c.M = M; c.x = u; c.id = id;
+      const d = z - z0;
+      let fade = smooth((far - d) / (far * .3)) * smooth((d + 6.5) / 4);
+      if (fade <= 0) continue;
+      // light: the pattern, the lamps of the actions, a faulty tube
+      const b = lit(V, c, S.pat); let I = mix(1 - V.pdepth, 1, b);
+      for (const w of S.waves) { const q = (d - w.at) / V.wavelen; if (Math.abs(q) < 1) I += w.s * V.wavepow * Math.pow(1 - Math.abs(q), 2); }
+      if (S.strike < 9) { const s = S.strike - .25 - Math.max(d, 0) * .035 - r5 * .25; I *= s < 0 ? 0 : s < .35 ? (rnd(id, Math.floor(s * 26), 9) > .5 ? .9 : .05) : 1; }
+      if (V.faulty > 0 && r4 < V.faulty) { const q = S.t * (6 + r5 * 9), i = Math.floor(q), calm = rnd(id, Math.floor(S.t * .7 + r5 * 5), 11) > .45; I *= calm ? .92 + .08 * rnd(id, i, 12) : rnd(id, i, 13) > .5 ? .75 : .06; }
+      I *= mix(1, .35 + r3 * 1.1, V.uneven);
+      // size and place
+      let L = V.len * Math.max(.06, 1 + (r3 - .5) * 1.7 * V.lenvar);
+      const hh = (r4 - .5) * 2 * V.hangvar + (V.heave ? V.heave * Math.sin(TAU * (k / V.heavelen + j * .06) - S.heave) : 0);
+      if (!ring) y += hh; else { const g = 1 + hh * .25; x *= g; y = V.hang + (y - V.hang) * g; }
+      // turning: across the view (like the hand of a clock), and toward you
+      const mir = V.mirror === 'mirror' && side < 0 && !ring ? -1 : 1, rr = (r5 - .5) * 360 * V.turnrnd, cl = k * V.lagrow + j * V.lagside;
+      const A = (V.turn + V.turnrow * k + V.turnside * (ring ? j : ln) + rr + turned(V.spinway, V.spinway === 'on' ? 360 : V.spinsize, S.spin - cl) + S.quarterAt(d)) * mir * RAD;
+      const T = (V.tip + V.tiprow * k + (V.tipspin ? turned(V.spinway, V.spinway === 'on' ? 360 : V.spinsize, S.tip - cl) : 0)) * RAD;
+      const ca = Math.cos(A), sa = Math.sin(A), ex = dx * ca + dy * sa, ey0 = dy * ca - dx * sa, ey = ey0 * Math.cos(T), ez = ey0 * Math.sin(T);
+      let s0 = -L / 2, s1 = L / 2;
+      if (V.pivot === 'foot') { s0 = 0; s1 = L; y -= L / 2; } else if (V.pivot === 'top') { s0 = -L; s1 = 0; y += L / 2; }
+      if (V.runs > 0 && V.pattern !== 'still') {                    // the light runs along the tube instead of only dimming
+        const g = mix(1, b, V.runs), a = s0, e = s1; if (V.runway === 'up') s1 = mix(a, e, g); else if (V.runway === 'down') s0 = mix(e, a, g); else { const m = (a + e) / 2, h = (e - a) / 2 * g; s0 = m - h; s1 = m + h; }
+        I = mix(I, Math.max(I, g > .01 ? 1 : 0), V.runs); if (g < .012) continue;
+      }
+      if (I * fade < .003) continue;
+      x += wayX(V, z);
+      let ax = x + ex * s0, ay = y + ey * s0, az = z + ez * s0, bx = x + ex * s1, by = y + ey * s1, bz = z + ez * s1;
+      const lo = V.thick * .01 + .015;                                 // nothing goes through the floor: it ends there
+      if (ay < lo && by < lo) continue;
+      if (ay < lo) { const f = (lo - ay) / (by - ay); ax += (bx - ax) * f; ay = lo; az += (bz - az) * f; } else if (by < lo) { const f = (lo - by) / (ay - by); bx += (ax - bx) * f; by = lo; bz += (az - bz) * f; }
+      // colour
+      let w = 0, col = null; const hue = S.hue;
+      switch (V.colway) {
+        case 'turns': w = fract((k + (V.layout === 'ring' ? 0 : 0)) / 3 + 1e-6) * 3 + hue * 3; break;
+        case 'sides': w = (side < 0 ? 0 : 1) + hue * 3; break;
+        case 'depth': w = k / V.colsize * 3 + hue * 3; break;
+        case 'across': w = (ring ? j / M * 3 : Math.abs(u) * 2) + hue * 3; break;
+        case 'light': w = clamp(1 - b, 0, 1) * 1; break;
+        case 'any': w = Math.floor(rnd(id, 21 + Math.floor(hue * 3 + r1), 3) * 3); break;
+        case 'spectrum': col = spec(k / V.colsize + (ring ? j / M : u * .15) + hue); break;
+        default: w = hue ? hue * 3 : 0;
+      }
+      if (!col) { w = ((w % 3) + 3) % 3; const i = Math.floor(w), f = V.colway === 'turns' || V.colway === 'any' ? smooth((w - i - .35) / .3) : w - i, a = C[i], e = C[(i + 1) % 3]; col = [mix(a[0], e[0], f), mix(a[1], e[1], f), mix(a[2], e[2], f)]; }
+      const o = n * 12; I *= fade * V.power;
+      out[o] = ax; out[o + 1] = ay; out[o + 2] = az; out[o + 3] = I; out[o + 4] = bx; out[o + 5] = by; out[o + 6] = bz; out[o + 7] = V.thick * .005;
+      out[o + 8] = col[0]; out[o + 9] = col[1]; out[o + 10] = col[2]; out[o + 11] = 0; n++;
+    }
+    return n;
+  };
+}
+</script>
+<script>
+'use strict';
+/* Neon Field, the renderer: textures, targets and the order of the passes (see shaders.js). */
+function makeNeonRenderer(canvas) {
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return null;
+  gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+  const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+  const phone = (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600) || /iPhone|iPad|Android/i.test(navigator.userAgent);
+  const MOST = phone ? 90 : 160, SUB = 6;
+
+  function program(vs, fs) {
+    const p = gl.createProgram();
+    for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h);
+      if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h));
+      gl.attachShader(p, h);
+    }
+    ['p', 'iA', 'iB', 'iC'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[a] = gl.getUniformLocation(p, a); }
+    return { p, u };
+  }
+  const P = { room: program(NF_VS, NF_ROOM), haze: program(NF_VS, NF_HAZE), core: program(NF_CORE_V, NF_CORE_F), light: program(NF_VS, NF_LIGHT), trail: program(NF_VS, NF_TRAIL), film: program(NF_VS, NF_FILM) };
+
+  function tex(w, h, inF, f, t, data, filt = gl.NEAREST, wrap = gl.CLAMP_TO_EDGE) {
+    const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); gl.texImage2D(gl.TEXTURE_2D, 0, inF, w, h, 0, f, t, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap); return x;
+  }
+  function target(w, h, n = 1, filt) {
+    const f = gl.createFramebuffer(), t = []; for (let i = 0; i < n; i++) t.push(tex(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null, filt));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); t.forEach((x, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0));
+    gl.drawBuffers(t.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); return { f, t, w, h };
+  }
+  const drop = (x) => { if (x) { gl.deleteFramebuffer(x.f); x.t.forEach((t) => gl.deleteTexture(t)); } };
+
+  // what is thrown once: the haze's banks (a small cube that repeats) and the ground (slope x, slope z, puddles, shade; repeats)
+  let sd = 7; const dice = () => { sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0; return sd / 4294967296; };
+  const cube = gl.createTexture();
+  { const N = 32, a = new Uint8Array(N * N * N), g = {}; const lat = (m) => g[m] || (g[m] = Float32Array.from({ length: m * m * m }, dice));
+    const at = (m, x, y, z) => { const L = lat(m), X = x * m / N, Y = y * m / N, Z = z * m / N, i = X | 0, j = Y | 0, k = Z | 0, s = (q) => q * q * (3 - 2 * q), fx = s(X - i), fy = s(Y - j), fz = s(Z - k); let v = 0;
+      for (let c = 0; c < 8; c++) v += L[((i + (c & 1)) % m) + m * (((j + (c >> 1 & 1)) % m) + m * ((k + (c >> 2)) % m))] * (c & 1 ? fx : 1 - fx) * (c & 2 ? fy : 1 - fy) * (c & 4 ? fz : 1 - fz); return v; };
+    for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) a[x + N * (y + N * z)] = 255 * (at(4, x, y, z) * .55 + at(8, x, y, z) * .3 + at(16, x, y, z) * .15);
+    gl.bindTexture(gl.TEXTURE_3D, cube); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, N, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, a);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, k, gl.REPEAT); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); }
+  let ground;
+  { const N = 512, lay = (cells, amp, out) => { const L = Float32Array.from({ length: cells * cells }, dice), st = cells / N, s = (q) => q * q * (3 - 2 * q);
+      for (let y = 0; y < N; y++) { const Y = y * st, j = Y | 0, fy = s(Y - j), j1 = (j + 1) % cells; for (let x = 0; x < N; x++) { const X = x * st, i = X | 0, fx = s(X - i), i1 = (i + 1) % cells;
+        out[x + N * y] += amp * ((L[i + cells * j] * (1 - fx) + L[i1 + cells * j] * fx) * (1 - fy) + (L[i + cells * j1] * (1 - fx) + L[i1 + cells * j1] * fx) * fy); } } };
+    const h = new Float32Array(N * N), w = new Float32Array(N * N), b = new Uint8Array(N * N * 4);
+    for (const [c, a] of [[8, .5], [16, .3], [32, .2], [64, .14], [128, .09], [256, .05]]) lay(c, a, h);
+    for (const [c, a] of [[4, .42], [8, .28], [16, .16], [32, .09], [64, .05]]) lay(c, a, w);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const i = x + N * y, gx = h[(x + 1) % N + N * y] - h[(x + N - 1) % N + N * y], gy = h[x + N * ((y + 1) % N)] - h[x + N * ((y + N - 1) % N)];
+      b[i * 4] = 128 + gx * 900; b[i * 4 + 1] = 128 + gy * 900; b[i * 4 + 2] = 255 * w[i]; b[i * 4 + 3] = 255 * Math.min(1, h[i] / 1.28); }
+    ground = tex(N, N, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, b, gl.LINEAR, gl.REPEAT); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
+
+  const table = tex(3, MOST, gl.RGBA32F, gl.RGBA, gl.FLOAT, null);
+  const tri = gl.createVertexArray(); gl.bindVertexArray(tri); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const quads = gl.createVertexArray(); gl.bindVertexArray(quads); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const inst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, inst); gl.bufferData(gl.ARRAY_BUFFER, MOST * SUB * 48, gl.DYNAMIC_DRAW);
+  for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
+
+  let W = 0, H = 0, T = {}, flip = 0, fresh = true;
+  function size(w, h, small) {
+    const sw = Math.max(2, Math.round(w / small)), sh = Math.max(2, Math.round(h / small));
+    if (w === W && h === H && T.haze && T.haze.w === sw && T.haze.h === sh) return;
+    Object.values(T).forEach(drop); W = canvas.width = w; H = canvas.height = h; fresh = true;
+    T = { room: target(w, h), haze: target(sw, sh, 2, gl.LINEAR), core: target(w, h), now: target(w, h), t0: target(w, h), t1: target(w, h) };
+  }
+  const bind = (i, t, d3) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(d3 ? gl.TEXTURE_3D : gl.TEXTURE_2D, t); };
+  /** F: everything about this frame (app.js fills it). bars / n: the table now; cores / nc: the same bars at several moments of the frame, for smooth trails. */
+  function draw(F, bars, n, cores, nc) {
+    const go = (q, t, extra) => {
+      gl.useProgram(q.p); const u = q.u; gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.f : null); const w = t ? t.w : W, h = t ? t.h : H; gl.viewport(0, 0, w, h);
+      for (const k in u) { const v = k === 'uRes' ? [w, h] : extra && extra[k] !== undefined ? extra[k] : F[k]; if (v === undefined) continue;
+        if (k === 'uN' || k === 'uBoxN' || TEX.has(k)) gl.uniform1i(u[k], v); else if (k === 'uBox') { if (v.length) gl.uniform4fv(u[k], v); } else if (typeof v === 'number') gl.uniform1f(u[k], v); else gl['uniform' + v.length + 'fv'](u[k], v); }
+    };
+    const TEX = draw.TEX || (draw.TEX = new Set(['uBars', 'uNoise', 'uRoom', 'uHazeA', 'uHazeB', 'uCores', 'uGround', 'uNow', 'uOld']));
+    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true);
+    for (let i = 0; i < 9; i++) bind(i, null);
+    bind(0, table); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); if (n) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, n, gl.RGBA, gl.FLOAT, bars);
+    bind(7, cube, true); F.uBars = 0; F.uNoise = 7; F.uN = n;
+    gl.bindVertexArray(tri);
+    go(P.room, T.room); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    bind(1, T.room.t[0]); go(P.haze, T.haze, { uRoom: 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(quads); gl.bindBuffer(gl.ARRAY_BUFFER, inst); if (nc) gl.bufferSubData(gl.ARRAY_BUFFER, 0, cores, 0, nc * 12);
+    go(P.core, T.core, { uRoom: 1 }); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE); if (nc) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nc); gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
+    gl.bindVertexArray(tri); bind(2, T.haze.t[0]); bind(3, T.haze.t[1]); bind(4, T.core.t[0]); bind(5, ground);
+    go(P.light, T.now, { uRoom: 1, uHazeA: 2, uHazeB: 3, uCores: 4, uGround: 5, uSmall: [T.haze.w, T.haze.h] }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    let last = T.now;
+    if (F.uKeep > 0) { const a = flip ? T.t1 : T.t0, b = flip ? T.t0 : T.t1; flip ^= 1; bind(6, T.now.t[0]); bind(8, a.t[0]); go(P.trail, b, { uNow: 6, uOld: 8, uKeep: fresh ? 0 : F.uKeep }); gl.drawArrays(gl.TRIANGLES, 0, 3); last = b; fresh = false; } else fresh = true;
+    bind(6, last.t[0]); go(P.film, null, { uNow: 6 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  return { gl, size, draw, MOST, SUB, phone, clearTrails: () => { fresh = true; } };
+}
+</script>
+<script>
+'use strict';
+/* Neon Field, the page: controls, presets, clocks and the loop. bars.js makes the field, render.js draws it. */
+const pct = (v) => Math.round(v * 100) + '%', off = (f) => (v) => (v ? f(v) : 'off'), m1 = (v) => (Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)) + ' m', m2 = (v) => v.toFixed(2) + ' m', deg = (v) => Math.round(v) + '°', x2 = (v) => v.toFixed(2) + '×', int = (v) => String(Math.round(v));
+const COLS = [['c_one', 'First'], ['c_two', 'Second'], ['c_three', 'Third']];
+const PALS = [
+  { name: 'Deep teal', colors: ['#12a6cc', '#1fd0d8', '#0f6fd6'] }, { name: 'Red room', colors: ['#ff1a16', '#ff3c12', '#c8102e'] }, { name: 'Ice and ember', colors: ['#27b4ff', '#ff5a1c', '#e9f4ff'] },
+  { name: 'Magenta', colors: ['#ff1f8f', '#7a3cff', '#1fb6ff'] }, { name: 'Acid', colors: ['#a6ff1f', '#18e07a', '#f5ff6a'] }, { name: 'Tungsten', colors: ['#ff9a3c', '#ffc47a', '#ff6a1a'] }, { name: 'White', colors: ['#cfe2ff', '#ffffff', '#ffe6c8'] },
+];
+const pal = (i) => ({ c_one: PALS[i].colors[0], c_two: PALS[i].colors[1], c_three: PALS[i].colors[2] });
+const notRing = { layout: ['field', 'rows'] }, isRing = { layout: 'ring' };
+const TABS = [
+  { id: 'field', name: 'Field', groups: [
+    { name: 'Layout', open: true, pin: true, rows: [
+      { k: 'layout', label: 'Layout', options: [['field', 'Scattered'], ['rows', 'Rows'], ['ring', 'Rings']], value: 'field', seg: true, tip: 'Scattered: loose, on both sides of an open way. Rows: two clean lines or more. Rings: each row is a circle or a gate you fly through.' },
+      { type: 'sub', text: 'Place' },
+      { k: 'across', label: 'Bars in a row', min: 1, max: 24, step: 1, value: 2, format: int, tip: 'How many copies stand side by side, or round the ring. 3 or 4 in a ring make gates.' },
+      { k: 'gap', label: 'Rows apart', min: .5, max: 12, step: .1, value: 2.4, format: m1 },
+      { k: 'lane', label: 'Open way', min: .3, max: 10, step: .05, value: 1.7, format: m1, tip: 'How far the first bars stand from the middle. In rings: how wide the ring is.' },
+      { k: 'side', label: 'Side by side', min: .3, max: 8, step: .05, value: 4.6, format: m1, when: notRing, tip: 'The distance from one bar to the next, going outward.' },
+      { k: 'loose', label: 'Loose', min: 0, max: 1, step: .01, value: 0, format: off(pct), when: { layout: ['rows', 'ring'] }, tip: 'Moves each bar a little off its place.' },
+      { k: 'vee', label: 'Swept back', min: -2, max: 2, step: .02, value: 0, format: (v) => v ? v.toFixed(2) : 'off', when: notRing, tip: 'Outer bars stand further back (or nearer), so a row becomes an arrow.' },
+      { k: 'wind', label: 'Winding way', min: 0, max: 8, step: .1, value: 0, format: off(m1), tip: 'The way through the field bends left and right, and the camera with it.' },
+      { k: 'far', label: 'Seen as far as', min: 10, max: 120, step: 1, value: 46, format: m1 },
+    ] },
+    { name: 'Bar', open: true, rows: [
+      { k: 'len', label: 'Length', min: .1, max: 12, step: .05, value: 1.75, format: m1 },
+      { k: 'lenvar', label: 'Uneven lengths', min: 0, max: 1, step: .01, value: .55, format: off(pct) },
+      { k: 'thick', label: 'Thickness', min: 1, max: 40, step: .5, value: 5, format: (v) => v.toFixed(1) + ' cm' },
+      { k: 'hang', label: 'Height', min: 0, max: 8, step: .05, value: 1.55, format: m1, tip: 'Where the middle of a bar hangs.' },
+      { k: 'hangvar', label: 'Uneven heights', min: 0, max: 3, step: .02, value: .5, format: off(m1) },
+      { k: 'heave', label: 'Rise and fall', min: 0, max: 3, step: .02, value: 0, format: off(m1), tip: 'Bars ride up and down in a wave that runs through the field.' },
+      { k: 'heavelen', label: 'Wave length', min: 2, max: 40, step: 1, value: 12, format: (v) => int(v) + ' rows', when: { heave: '>0' } },
+      { k: 'heavesp', label: 'Wave speed', min: -2, max: 2, step: .01, value: .3, format: x2, when: { heave: '>0' } },
+    ] },
+  ] },
+  { id: 'turning', name: 'Turning', groups: [
+    { name: 'Copies', open: true, rows: [
+      { k: 'turn', label: 'Turned', min: -180, max: 180, step: 1, value: 0, format: deg, tip: 'All bars, like the hand of a clock.' },
+      { k: 'turnrow', label: 'Each row further', min: -45, max: 45, step: .5, value: 0, format: (v) => v.toFixed(1) + '°', tip: 'Every row is turned this much more than the one before it: a twist through the field.' },
+      { k: 'turnside', label: 'Each copy further', min: -90, max: 90, step: 1, value: 0, format: deg, tip: 'The same, from one bar to the next within a row.' },
+      { k: 'rowturn', label: 'Ring twist', min: -45, max: 45, step: .5, value: 0, format: (v) => v.toFixed(1) + '°', when: isRing, tip: 'Each whole ring or gate is turned this much further than the one before.' },
+      { k: 'turnrnd', label: 'At random', min: 0, max: 1, step: .01, value: 0, format: off(pct) },
+      { k: 'mirror', label: 'Left and right', options: [['same', 'Alike'], ['mirror', 'Mirrored']], value: 'mirror', seg: true, when: notRing },
+      { k: 'pivot', label: 'Turns round its', options: [['mid', 'Middle'], ['foot', 'Foot'], ['top', 'Top']], value: 'mid', seg: true },
+      { k: 'tip', label: 'Tipped toward you', min: -90, max: 90, step: 1, value: 0, format: deg },
+      { k: 'tiprow', label: 'Tip, each row further', min: -45, max: 45, step: .5, value: 0, format: (v) => v.toFixed(1) + '°' },
+    ] },
+    { name: 'Movement', open: true, rows: [
+      { k: 'spinway', label: 'Moves', options: [['on', 'On and on'], ['steps', 'In steps'], ['swing', 'To and fro']], value: 'on', seg: true },
+      { k: 'spin', label: 'Turn speed', min: -60, max: 60, step: .5, value: 0, format: (v) => v ? v.toFixed(1) + ' / min' : 'still', when: { spinway: 'on' }, tip: 'Whole turns a minute.' },
+      { k: 'spinsize', label: 'How far', min: 0, max: 360, step: 5, value: 90, format: deg, when: { spinway: ['steps', 'swing'] } },
+      { k: 'spinbeats', label: 'Every', options: [['0', 'Still'], ['1', '1 beat'], ['2', '2 beats'], ['4', '1 bar'], ['8', '2 bars'], ['16', '4 bars']], value: '4', when: { spinway: ['steps', 'swing'] } },
+      { k: 'lagrow', label: 'Later, row by row', min: -.25, max: .25, step: .005, value: 0, format: (v) => v ? pct(v) : 'off', tip: 'Each row starts a little after the one before it, so the movement runs through the field like a wave.' },
+      { k: 'lagside', label: 'Later, copy by copy', min: -.5, max: .5, step: .005, value: 0, format: (v) => v ? pct(v) : 'off' },
+      { k: 'tipspin', label: 'Tips over as well', options: [['', 'Off'], ['on', 'On']], value: '', seg: true, tip: 'The same movement toward you, so the bars tumble.' },
+      { k: 'rowspin', label: 'Rings turn', min: -30, max: 30, step: .25, value: 0, format: (v) => v ? v.toFixed(1) + ' / min' : 'still', when: isRing },
+    ] },
+  ] },
+  { id: 'light', name: 'Light', groups: [
+    { name: 'Pattern', open: true, pin: true, rows: [
+      { k: 'pattern', label: 'Pattern', options: [['still', 'All on'], ['away', 'Runs away'], ['near', 'Comes near'], ['side', 'Sideways'], ['out', 'Outward'], ['round', 'Round'], ['swap', 'In turns'], ['dice', 'At random'], ['all', 'Together'], ['build', 'Builds up']], value: 'still' },
+      { type: 'sub', text: 'Rhythm', when: { pattern: '!still' } },
+      { k: 'prate', label: 'Rounds a bar', min: 0, max: 16, step: .25, value: 1, format: (v) => v ? v.toFixed(2) : 'still', tip: 'Follows the tempo. 4 is once a beat.' },
+      { k: 'psize', label: 'Size', min: 1, max: 40, step: .5, value: 8, format: (v) => v.toFixed(1) + ' rows', tip: 'How many rows one round covers.' },
+      { k: 'pshare', label: 'Lit share', min: .02, max: .98, step: .01, value: .4, format: pct },
+      { k: 'psoft', label: 'Softness', min: 0, max: 1, step: .01, value: .5, format: pct, tip: '0%: on and off. 100%: a slow swell.' },
+      { k: 'pdepth', label: 'Goes down to', min: 0, max: 1, step: .01, value: 1, format: (v) => pct(1 - v) },
+      { k: 'runs', label: 'Runs along the bar', min: 0, max: 1, step: .01, value: 0, format: off(pct), tip: 'Instead of only dimming, the light fills and empties each tube.' },
+      { k: 'runway', label: 'From', options: [['up', 'Below'], ['mid', 'The middle'], ['down', 'Above']], value: 'up', seg: true, when: { runs: '>0' } },
+    ] },
+    { name: 'Tubes', open: true, rows: [
+      { k: 'power', label: 'Brightness', min: 0, max: 4, step: .01, value: 1, format: pct },
+      { k: 'core', label: 'Tube', min: 0, max: 3, step: .01, value: 1, format: pct, tip: 'How bright the tube itself is, apart from the light it throws.' },
+      { k: 'white', label: 'White heart', min: 0, max: 1, step: .01, value: .7, format: off(pct) },
+      { k: 'uneven', label: 'Uneven brightness', min: 0, max: 1, step: .01, value: .25, format: off(pct) },
+      { k: 'faulty', label: 'Flickering tubes', min: 0, max: 1, step: .01, value: .06, format: off(pct) },
+    ] },
+    { name: 'Wave of light', rows: [
+      { k: 'wavesp', label: 'Speed', min: 5, max: 120, step: 1, value: 34, format: (v) => int(v) + ' m/s', tip: 'The Wave button (key W), a trigger or a kick sends a bright wave through the field.' },
+      { k: 'wavelen', label: 'Length', min: 1, max: 30, step: .5, value: 7, format: m1 },
+      { k: 'wavepow', label: 'Strength', min: 0, max: 8, step: .05, value: 2.5, format: pct },
+      { k: 'waveon', label: 'By itself', options: [['', 'Never'], ['beat', 'Each beat'], ['bar', 'Each bar'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']], value: '', tip: 'Hits need a file playing in the Sound tab.' },
+    ] },
+  ] },
+  { id: 'colour', name: 'Colour', groups: [
+    { name: 'Colours', open: true, flat: true, rows: [
+      { colors: COLS.map(([k, label], i) => ({ k, label, value: PALS[0].colors[i] })), palette: { presets: PALS } },
+      { k: 'colway', label: 'Shared out', options: [['one', 'One colour'], ['turns', 'Row by row'], ['sides', 'Left and right'], ['depth', 'Into the depth'], ['across', 'Across'], ['light', 'With the pattern'], ['any', 'At random'], ['spectrum', 'Rainbow']], value: 'one' },
+      { k: 'colsize', label: 'Colour length', min: 2, max: 80, step: 1, value: 24, format: (v) => int(v) + ' rows', when: { colway: ['depth', 'spectrum'] } },
+      { k: 'colsp', label: 'Colours move', min: -2, max: 2, step: .01, value: 0, format: (v) => v ? x2(v) : 'still', tip: '1×: once through all colours in 8 bars.' },
+    ] },
+  ] },
+  { id: 'room', name: 'Room', groups: [
+    { name: 'Haze', open: true, rows: [
+      { k: 'haze', label: 'Haze', min: 0, max: 3, step: .01, value: 1, format: off(pct), tip: 'How much the air lights up round the bars.' },
+      { k: 'thickair', label: 'Thickness', min: .01, max: .25, step: .001, value: .055, format: (v) => Math.round(3 / v) + ' m', tip: 'How far you can see before everything is lost in it.' },
+      { k: 'patch', label: 'Drifting banks', min: 0, max: 1, step: .01, value: .45, format: off(pct) },
+      { k: 'drift', label: 'Drift', min: 0, max: 4, step: .01, value: 1, format: x2, when: { patch: '>0' } },
+      { k: 'low', label: 'Lies low', min: 0, max: 1, step: .01, value: .25, format: off(pct) },
+    ] },
+    { name: 'Wet floor', open: true, rows: [
+      { k: 'wet', label: 'Wet', min: 0, max: 1.5, step: .01, value: 1, format: off(pct) },
+      { k: 'pud', label: 'Puddles', min: 0, max: 1, step: .01, value: .4, format: off(pct), when: { wet: '>0' } },
+      { k: 'rough', label: 'Rough ground', min: 0, max: 1, step: .01, value: .4, format: off(pct), tip: 'Breaks the mirror image into long, glittering streaks. 0%: black glass.' },
+      { k: 'rip', label: 'Ripples', min: 0, max: 1, step: .01, value: .15, format: off(pct), when: { wet: '>0' } },
+      { k: 'ripsp', label: 'Ripple speed', min: 0, max: 4, step: .01, value: 1, format: x2, when: { rip: '>0' } },
+      { k: 'floorlit', label: 'Light on the ground', min: 0, max: 4, step: .01, value: 1, format: off(pct) },
+    ] },
+    { name: 'Building', open: true, rows: [
+      { k: 'hall', label: 'Building', options: [['open', 'None'], ['pillars', 'Pillars'], ['hall', 'Hall']], value: 'hall', seg: true, tip: 'Dark concrete that shows only by the light on it. Hall adds beams overhead.' },
+      { k: 'pilgap', label: 'Pillars apart', min: 3, max: 20, step: .5, value: 7, format: m1, when: { hall: ['pillars', 'hall'] } },
+      { k: 'pilx', label: 'From the middle', min: 1.5, max: 12, step: .1, value: 3.7, format: m1, when: { hall: ['pillars', 'hall'] } },
+      { k: 'roof', label: 'Beams at', min: 3, max: 14, step: .1, value: 5.4, format: m1, when: { hall: 'hall' } },
+      { k: 'man', label: 'Figure', options: [['', 'None'], ['stand', 'Standing'], ['walk', 'Walking']], value: '', seg: true, tip: 'A person ahead of you, dark against the haze. Gives the field its size.' },
+      { k: 'manat', label: 'Ahead of you', min: 2, max: 25, step: .1, value: 7, format: m1, when: { man: ['stand', 'walk'] } },
+    ] },
+  ] },
+  { id: 'camera', name: 'Camera', groups: [
+    { name: 'Travel', open: true, rows: [
+      { k: 'travel', label: 'Travel speed', min: -20, max: 40, step: .05, value: 1.1, format: (v) => v ? v.toFixed(1) + ' m/s' : 'still', tip: 'Forward through the field. It never ends.' },
+      { k: 'eye', label: 'Eye height', min: .1, max: 8, step: .02, value: 1.25, format: m2 },
+      { k: 'aside', label: 'To the side', min: -6, max: 6, step: .05, value: 0, format: m1 },
+      { k: 'pitch', label: 'Looks up or down', min: -60, max: 60, step: .5, value: -1, format: deg },
+      { k: 'yaw', label: 'Looks aside', min: -180, max: 180, step: 1, value: 0, format: deg },
+      { k: 'roll', label: 'Leans', min: -180, max: 180, step: 1, value: 0, format: deg },
+      { k: 'rollsp', label: 'Rolls over', min: -60, max: 60, step: .5, value: 0, format: (v) => v ? v.toFixed(1) + '°/s' : 'off' },
+      { k: 'sway', label: 'Carried by hand', min: 0, max: 2, step: .01, value: .35, format: off(pct) },
+      { k: 'follow', label: 'Follows the pointer', min: 0, max: 1, step: .01, value: .2, format: off(pct) },
+    ] },
+    { name: 'Lens', open: true, rows: [
+      { k: 'fov', label: 'Field of view', min: 15, max: 120, step: 1, value: 52, format: deg },
+      { k: 'blur', label: 'Depth of field', min: 0, max: 1, step: .01, value: 0, format: off(pct), tip: 'Bars nearer or further than the focus go soft.' },
+      { k: 'focus', label: 'Focus', min: .5, max: 40, step: .1, value: 8, format: m1, when: { blur: '>0' } },
+      { k: 'trails', label: 'Light trails', min: 0, max: 4, step: .01, value: 0, format: off((v) => v.toFixed(2) + ' s'), tip: 'As with a long exposure: whatever shines leaves its path behind.' },
+    ] },
+  ] },
+  { id: 'finish', name: 'Finish', groups: [
+    { name: 'Film', open: true, flat: true, rows: [
+      { k: 'expo', label: 'Exposure', min: .1, max: 4, step: .01, value: 1.2, format: x2 },
+      { k: 'contrast', label: 'Contrast', min: 0, max: 1, step: .01, value: .55, format: pct },
+      { k: 'sat', label: 'Saturation', min: 0, max: 2, step: .01, value: 1, format: pct, neutral: 1 },
+      { k: 'vig', label: 'Dark corners', min: 0, max: 1, step: .01, value: .45, format: off(pct) },
+      { k: 'sharp', label: 'Drawn at', options: [['1', 'Full size'], ['1.5', 'Two thirds'], ['2', 'Half']], value: '1', seg: true, tip: 'Smaller is quicker. A video is always drawn at full size.' },
+    ] },
+  ] },
+];
+const HARD = { hall: 'open', faulty: 0, uneven: 0, lenvar: 0, hangvar: 0 };
+const PRESETS = [
+  { name: 'Neon field', desc: 'Loose tubes in teal haze over a wet floor.', values: {} },
+  { name: 'Alone in it', desc: 'The same field, with someone walking ahead.', values: { man: 'walk', manat: 6.5, travel: 1.1 } },
+  { name: 'Avenue', values: { ...HARD, layout: 'rows', across: 4, gap: 3, lane: 2, side: 2.6, len: 3.4, hang: 2.1, pattern: 'near', psize: 9, prate: 1, pshare: .5, psoft: .9, pdepth: .92, travel: 2.5, pud: .8, rough: .2, ...pal(6) } },
+  { name: 'Clock hands', desc: 'Every bar turns, each row a little after the one before.', values: { ...HARD, layout: 'rows', across: 2, gap: 1.5, lane: 2.3, side: 3, len: 2.6, hang: 1.7, spin: 5, lagrow: .035, travel: 1.2, thick: 4, far: 60, ...pal(1), colway: 'one', haze: .55 } },
+  { name: 'Quarter turns', values: { ...HARD, layout: 'rows', across: 6, gap: 3, lane: 1.6, side: 1.9, len: 1.7, hang: 1.6, spinway: 'steps', spinsize: 90, spinbeats: '2', lagrow: .06, lagside: .05, travel: 1.6, colway: 'sides', ...pal(2), pud: .7, rough: .25, haze: .75 } },
+  { name: 'Twisted gates', desc: 'Square gates, each turned a little further.', values: { ...HARD, layout: 'ring', across: 4, gap: 1.8, lane: 2.6, len: 3.7, hang: 2.1, eye: 1.9, pitch: 0, rowturn: 5, rowspin: 1.2, travel: 4, thick: 5, colway: 'depth', colsize: 30, ...pal(3), far: 70, fov: 70, haze: .7 } },
+  { name: 'Ring of bars', values: { ...HARD, layout: 'ring', across: 14, gap: 5, lane: 3.1, len: 1.1, hang: 2.6, eye: 2, pitch: 1, turn: 90, pattern: 'round', prate: 2, psize: 6, pshare: .45, psoft: .8, pdepth: .95, travel: 5, thick: 6, ...pal(5), colway: 'across', fov: 66, haze: .7, pud: .8, rough: .2 } },
+  { name: 'Fan', values: { ...HARD, layout: 'rows', across: 2, gap: .7, lane: 1.9, side: 2, len: 3, hang: .1, pivot: 'foot', spinway: 'swing', spinsize: 38, spinbeats: '8', lagrow: .03, turn: 0, travel: .9, thick: 2.5, far: 40, ...pal(4), colway: 'depth', colsize: 40, colsp: .5, haze: .6, pud: .8, rough: .15, rip: .25 } },
+  { name: 'Rising light', values: { ...HARD, layout: 'rows', across: 6, gap: 2.8, lane: 1.8, side: 2.1, len: 4, hang: 2.2, pattern: 'away', runs: 1, runway: 'up', psize: 7, prate: 1, pshare: .55, psoft: 1, colway: 'light', ...pal(3), travel: 1.5, pud: .7 } },
+  { name: 'Swell', values: { ...HARD, layout: 'rows', across: 8, gap: 2, lane: 1.3, side: 1.5, len: .9, hang: 1.7, heave: .8, heavelen: 14, heavesp: .5, travel: 1.4, thick: 6, colway: 'depth', colsize: 28, ...pal(0), eye: 1.5, pud: 1, rough: .05, rip: .3 } },
+  { name: 'Broken tubes', values: { faulty: .55, layout: 'field', across: 3, side: 3, turnrnd: .12, ...pal(6), thickair: .075, travel: .7, haze: .9 } },
+  { name: 'Long exposure', desc: 'The turning bars draw their own circles.', values: { ...HARD, layout: 'rows', across: 2, gap: 3.4, lane: 2.5, side: 3, len: 2.5, hang: 1.75, spin: 14, lagrow: .06, travel: .5, sway: 0, trails: 1, thick: 1.2, core: .7, white: .15, ...pal(2), colway: 'turns', haze: .5, pud: .9, rough: .12 } },
+  { name: 'Close and soft', values: { blur: .6, focus: 6, gap: 1.7, lane: .9, side: 3, len: 2.4, travel: .6, fov: 34, ...pal(3), colway: 'any' } },
+];
+
+// ---------------------------------------------------------------- actions
+let paused = false, waveCount = 0;
+const S = { z: 0, spin: 0, tip: 0, row: 0, pat: 0, hue: 0, t: 0, heave: 0, rip: 0, drift: [0, 0, 0], roll: 0, seed: 1, waves: [], strike: 99, turns: [], turned: 0, gait: 0 };
+S.quarterAt = (d) => { let a = S.turned; for (const q of S.turns) a += 90 * NF.smooth((q.t - Math.max(d, 0) * .045) / .8); return a; };
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+const strength = (a, s) => (typeof s === 'number' ? s : 1);
+function doWave(a, s) { if (S.waves.length > 12) S.waves.shift(); S.waves.push({ at: -4, s: strength(a, s) }); }
+function doTurn() { S.turns.push({ t: 0 }); }
+function doStrike() { S.strike = 0; }
+function newField() { S.seed = (S.seed * 31 + 17) % 9973; }
+
+const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,
+  quiet: {
+    hero: ['gap', 'lane', 'side', 'len', 'hang', 'psize', 'pshare', 'psoft', 'power', 'core', 'white', 'haze', 'thickair', 'wet', 'pud', 'rough', 'rip', 'travel', 'eye', 'fov', 'blur', 'trails', 'expo', 'contrast'],
+    line: ['turn', 'turnrow', 'turnside', 'rowturn', 'tip', 'tiprow', 'pitch', 'yaw', 'roll'], value: ['across', 'prate'],
+    tint: (gid) => ({ field: '#8fb7e6', turning: '#8fd3c1', light: '#f0d88e', colour: '#e6b3c6', room: '#a9c4d6', camera: '#aeb4ee', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
+  title: 'Neon Field', storageKey: 'neon-field-1', tempo: 100, tabs: TABS, presets: PRESETS, lfoTab: 'turning',
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, w: { label: 'Wave of light', run: doWave }, q: { label: 'Quarter turn', run: doTurn }, x: { label: 'Strike again', run: doStrike }, n: { label: 'New field', run: newField } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+    { label: 'Wave', run: doWave, key: 'W', group: 'Wave of light' }, { label: 'Quarter turn', run: doTurn, key: 'Q', group: 'Movement' }, { label: 'Strike', run: doStrike, key: 'X', group: 'Tubes' }, { label: 'New field', run: newField, key: 'N', group: 'Layout' }],
+  reactions: [['wave', 'Wave of light', doWave], ['quarter', 'Quarter turn', doTurn], ['strike', 'Strike again', doStrike], ['field', 'New field', newField]],
+  isPaused: () => paused,
+  onPreset: () => { for (const k of ['spin', 'tip', 'row', 'pat', 'hue', 'heave', 'roll', 'turned']) S[k] = 0; S.turns = []; S.waves = []; if (R) R.clearTrails(); },   // a look starts upright
+});
+const V = panel.values;
+
+// ---------------------------------------------------------------- the picture
+const canvas = document.getElementById('c'), R = makeNeonRenderer(canvas);
+if (!R) { document.getElementById('no').hidden = false; }
+const RENDERING = /[?&]render=(?!drive)/.test(location.search);
+const table = new Float32Array(160 * 12), cores = new Float32Array(160 * 12 * 6), boxes = new Float32Array(40 * 4);
+const mouse = [0, 0], lean = [0, 0];
+let drag = null; const held = [0, 0];                              // a drag looks round; let go and the view comes back
+canvas.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; try { canvas.setPointerCapture(e.pointerId); } catch {} });
+addEventListener('pointermove', (e) => { mouse[0] = e.clientX / innerWidth - .5; mouse[1] = .5 - e.clientY / innerHeight; if (drag) { held[0] += (drag[0] - e.clientX) / innerHeight * 60; held[1] += (e.clientY - drag[1]) / innerHeight * 60; held[1] = Math.max(-80, Math.min(80, held[1])); drag = [e.clientX, e.clientY]; } });
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { drag = null; });
+
+let last = performance.now(), fps = 60, beats0 = 0, hits0 = {}, prev = null;
+const CLOCKS = ['z', 'spin', 'tip', 'pat', 'hue', 'heave', 'row', 't'];
+function step(dt) {
+  const b = panel.beats(), db = Math.max(0, Math.min(b - beats0, 1)), hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
+  const beat = Math.floor(b), on = V.waveon;
+  if (on === 'beat' ? beat !== Math.floor(beats0) : on === 'bar' ? Math.floor(b / 4) !== Math.floor(beats0 / 4) : on && hs[on] !== undefined && hits0[on] !== undefined && hs[on] !== hits0[on]) doWave();
+  beats0 = b; hits0 = { ...hs };
+  S.t += dt; S.z += dt * V.travel;
+  const ds = V.spinway === 'on' ? dt * V.spin / 60 : +V.spinbeats ? db / +V.spinbeats : 0; S.spin += ds; S.tip += ds;
+  S.pat += db / 4 * V.prate; S.hue += db / 32 * V.colsp; S.heave += dt * V.heavesp * Math.PI * 2; S.row += dt * V.rowspin * 6; S.rip += dt * V.ripsp; S.roll = V.rollsp ? (S.roll + dt * V.rollsp) % 360 : S.roll * Math.exp(-dt * 2);
+  S.drift[0] += dt * V.drift * .011; S.drift[1] -= dt * V.drift * .004; S.drift[2] += dt * V.drift * .007;
+  if (V.man === 'walk') S.gait += dt * Math.max(1.2, Math.min(3, Math.abs(V.travel) + .4)) * 3.4;
+  for (const w of S.waves) w.at += dt * V.wavesp; S.waves = S.waves.filter((w) => w.at < V.far + 40);
+  for (const q of S.turns) q.t += dt; while (S.turns.length && S.turns[0].t > V.far * .045 + 1) { S.turns.shift(); S.turned = (S.turned + 90) % 360; }
+  S.strike = Math.min(99, S.strike + dt);
+}
+function room(z) {
+  let n = 0; const add = (x, y, zz, a, b, c) => { if (n < 20) { boxes.set([x, y, zz, 0, a, b, c, 0], n * 8); n++; } };
+  if (V.hall !== 'open') { const g = V.pilgap, k0 = Math.ceil((z - 1) / g), up = V.hall === 'hall' ? V.roof : 14, many = V.hall === 'hall' ? 6 : 9;
+    for (let i = 0; i < many; i++) { const zz = (k0 + i) * g, c = NF.wayX(V, zz); for (const s of [-1, 1]) add(c + s * V.pilx, up / 2, zz, .19, up / 2, .19); if (V.hall === 'hall') add(c, up + .22, zz, V.pilx + 9, .22, .16); } }
+  return n;
+}
+const F = {};
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * .05;
+  panel.tick(dt);
+  if (!R) { requestAnimationFrame(frame); return; }
+  const was = { ...S, quarterAt: S.quarterAt };
+  if (!paused) step(dt);
+  // the size: never more than the card can fill in time, unless a video is being made
+  let k = Math.min(devicePixelRatio, 3) / (RENDERING ? 1 : +V.sharp); const cap = R.phone ? 1.1e6 : 4.2e6, px = innerWidth * innerHeight * k * k; if (!RENDERING && px > cap) k *= Math.sqrt(cap / px);
+  const w = Math.max(2, Math.round(innerWidth * k)), h = Math.max(2, Math.round(innerHeight * k)); R.size(w, h, Math.max(2, Math.sqrt(w * h / (R.phone ? 6e4 : 2.6e5))));
+  // the camera
+  const ease = 1 - Math.exp(-dt * 3), D = Math.PI / 180, t = S.t, a = w / h;
+  lean[0] += (mouse[0] * V.follow * 40 - lean[0]) * ease; lean[1] += (mouse[1] * V.follow * 24 - lean[1]) * ease;
+  if (!drag) { const e = Math.exp(-dt * 1.6); held[0] *= e; held[1] *= e; }
+  const sw = V.sway, wob = (i, f) => Math.sin(t * f + i) * .6 + Math.sin(t * f * 2.3 + i * 2.1) * .3;
+  const cx = NF.wayX(V, S.z) + V.aside + sw * .05 * wob(1, .7), cy = Math.max(.06, V.eye + sw * .035 * wob(2, .9)), road = Math.atan2(NF.wayX(V, S.z + 3) - NF.wayX(V, S.z), 3) / D;
+  const yaw = (V.yaw + road + lean[0] + held[0] + sw * .7 * wob(3, .43)) * D, pit = Math.max(-1.5, Math.min(1.5, (V.pitch + lean[1] + held[1] + sw * .5 * wob(4, .51)) * D)), rl = (V.roll + S.roll + sw * .35 * wob(5, .37)) * D;
+  const f = [Math.sin(yaw) * Math.cos(pit), Math.sin(pit), Math.cos(yaw) * Math.cos(pit)], r0 = [Math.cos(yaw), 0, -Math.sin(yaw)], u0 = [f[1] * r0[2] - f[2] * r0[1], f[2] * r0[0] - f[0] * r0[2], f[0] * r0[1] - f[1] * r0[0]].map((x) => x);
+  const c = Math.cos(rl), s = Math.sin(rl), up = u0[1] < 0 ? u0.map((x) => -x) : u0;
+  F.uCam = [cx, cy, S.z]; F.uFwd = f; F.uRight = r0.map((x, i) => x * c + up[i] * s); F.uUp = up.map((x, i) => x * c - r0[i] * s);
+  const hh = Math.tan(V.fov * D / 2) * (a < 1 ? 1 + (1 - a) * .7 : 1); F.uLens = [hh * a, hh];
+  // the bars, now and (for unbroken trails) at a few moments since the last frame
+  const n = NF.fieldAt(V, S, S.z, R.MOST, table), many = V.trails > 0 && !paused && prev ? R.SUB : 1; let nc = 0;
+  for (let i = 0; i < many; i++) { let q = S; if (many > 1) { q = { ...S }; const e = (i + 1) / many; for (const key of CLOCKS) q[key] = was[key] + (S[key] - was[key]) * e; } const part = cores.subarray(nc * 12); nc += many === 1 ? (part.set(table.subarray(0, n * 12)), n) : NF.fieldAt(V, q, S.z, R.MOST, part); }
+  prev = true;
+  const nb = room(S.z); F.uBox = nb ? boxes.subarray(0, nb * 8) : []; F.uBoxN = nb;
+  const mz = S.z + V.manat; F.uMan = [NF.wayX(V, mz) + .05, mz, 1.78, V.man ? 1 : 0]; F.uGait = V.man === 'walk' ? S.gait : 0;
+  F.uT = S.t; F.uThick = V.thickair; F.uPatch = V.patch; F.uLow = V.low; F.uDrift = S.drift; F.uWet = V.wet; F.uPud = V.pud; F.uRough = V.rough; F.uRip = V.rip; F.uRipT = S.rip;
+  F.uCore = V.core * 7; F.uAir = V.haze * .55 / Math.pow(Math.max(1, V.across * V.len / Math.max(.4, V.gap) / 1.46), .8);   // many bars light the same air: a full field must not drown in it
+   F.uFloor = V.floorlit; F.uAmb = [0, 0, 0]; F.uWhite = V.white; F.uFocus = V.focus; F.uOpen = V.blur * V.blur * .16;
+  F.uKeep = V.trails > 0 ? (paused ? 1 : Math.exp(-dt * 3 / V.trails)) : 0;
+  F.uExp = V.expo; F.uCon = V.contrast; F.uVig = V.vig; F.uSat = V.sat;
+  R.draw(F, table, n, cores, nc);
+  panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

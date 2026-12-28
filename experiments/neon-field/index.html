@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Field</title>
+<meta name="description" content="A field of glowing bars without end, in drifting haze over a wet floor.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; }
+  #c { width: 100vw; height: 100vh; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #no { position: fixed; inset: 0; margin: auto; height: 3em; text-align: center; color: #aaa; font: 15px system-ui; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<p id="no" hidden>This piece needs WebGL 2, which this browser does not offer.</p>
+<script src="../../kit/confluence.js"></script>
+<script src="src/shaders.js"></script>
+<script src="src/bars.js"></script>
+<script src="src/render.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>

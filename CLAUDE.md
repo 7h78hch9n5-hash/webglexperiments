@@ -1748,3 +1748,14 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   store.crisp 3.5 = as 3, but a tile stays the exact piece it is until thinner than a pixel. store.wallsEnd = how far tiles are drawn in the fog. It is a flight (hilly path), so Fog City's curve and twist are not there. A flickering sign may be off in a still: compare with neon 0.
   1.6M tiles. Checked: beside the file from the same places, another city with every knob turned, desktop, phone size. NOT: Safari, a real phone, an MP4, the drive judged by eye. Not in the studio.
 - Held back from the live site (2026-12-28): the owner's OK to publish covered the Neon Highway and the slow shutter, not Fog City Dusk, whose code the highway needs. SplatTide.HELD (end of controls.js) leaves the scene and its Fog City presets out on the live address only; previews and localhost have everything. Take 'dusk' off that list once they say publish it.
+
+## Neon Field (2026-12-28, branch `claude/project-thread-bgebqx`)
+
+- `experiments/neon-field/` (the owner's idea with a reference picture: teal tubes in fog over a wet floor, camera moving into the depth, bars that animate in patterns, change colour, "rotating in clone fashion"). Plain WebGL2,
+  no meshes, no point cloud, no Splat Tide: `src/shaders.js` (passes), `src/bars.js` (the field), `src/render.js`, `src/app.js` (controls, presets, clocks). Metres, y up, the camera looks along +z.
+- Light is exact per bar: air() = haze along a line of sight (asinh along the bar x atan along the ray, plus a forward-scatter peak by eye), onto() = light on a surface, the wet floor finds the spot of each bar the mirrored ray passes
+  nearest and how far the ground must tilt to show it (streaks come from that and the ground texture). Haze is drawn small (direct and mirrored in one pass) and brought up by depth. uAir falls as the field gets fuller, or it washes out.
+- The field never ends or repeats: row k is at k x Rows apart, everything of a bar comes from hash(row, number, seed) and the clocks in S, so a moment repeats. At most R.MOST bars (160, a phone 90), nearest rows first; the distance shortens to fit.
+- Layouts Scattered / Rows / Rings (3 or 4 in a ring = gates). Turning tab = the cloner: Each row further, Each copy further, Ring twist, Later row by row (lagrow, in turns of the clock), on and on / in steps / to and fro. Patterns: lit() in bars.js.
+- Light trails (`trails`): the brightest of now and what is left of before; the tubes are drawn at six moments between two frames so the trail has no gaps. Its own, as the kit has no slow shutter.
+- A preset sets all clocks back to 0 (bars start upright). Actions Wave (W), Quarter turn (Q), Strike (X), New field (N), also as reactions.

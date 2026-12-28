@@ -1,5 +1,23 @@
 [
   {
+    "slug": "neon-field",
+    "title": "Neon Field",
+    "date": "2026-12-28",
+    "tags": [
+      "shader",
+      "light",
+      "3d"
+    ],
+    "description": "A field of glowing bars without end, in drifting haze over a wet floor. The bars turn, run and change colour as copies of one another.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-28",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "splat-tide",
     "title": "Splat Tide",
     "date": "2026-12-23",
