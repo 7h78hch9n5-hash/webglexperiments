@@ -69,7 +69,7 @@ void lifted() {
   uint id = uint(gl_InstanceID + uFrom); vec3 g = dice(uvec3(id, 3, 32)); float B = uFly2.y * 2.0, l = max(length(uFwd.xz), .05); vec2 mid = uCam.xz + uFwd.xz / l * uFly2.y * .75, w = g.xy * B, c = floor((mid - w) / B + .5); w += B * c;
   uint n = uint(int(c.x) * 57 + int(c.y) + 100000); vec3 k = dice(uvec3(id, n, 33)), m = dice(uvec3(id, n, 34)); float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), life = uWake.z * (.72 + .28 * m.z), late = uWake.z * .12 * k.z, d = distance(w, uCam.xz);
   float e = smoothstep(uFly2.y * 1.7, uFly2.y * 1.35, d) * smoothstep(.0006, .0012, r / max(d, .1)) * smoothstep(uFly2.y, uFly2.y * .9, max(abs(w.x - mid.x), abs(w.y - mid.y))); if (e <= 0.0) return;      // the cheap questions first: this runs for every corner of every rock
-  if (uFlight >= 0 && uScB[uFlight].y == 0.0) { float a = scSince(uFlight, vec3(w.x, 0.0, w.y)) - late; if (a <= 0.0 || a > 16.0) return; }
+  if (uFlight >= 0 && uScB[uFlight].y == 0.0) { float a = scSince(uFlight, vec3(w.x, 0.0, w.y)) - late; if (a <= 0.0 || a > 14.0) return; }
   vec4 s; float base = max(land(w, 1.0, s).x, -r * .5);
   float up = 0.0, sunk = 0.0, an = g.z * 6.28, shake = 0.0, t = 0.0; vec2 off = vec2(0.0); vec3 lie = vec3(w.x, base, w.y);
   if (uWake.y < .5) {
@@ -81,7 +81,7 @@ void lifted() {
     float a = 1e3, gap = 1e3; if (uFlight >= 0) { a = scSince(uFlight, lie) - late; if (a <= 0.0) return; }
     for (int i = 0; i < uScN; i++) { float b = scSince(i, lie) - late; if (uFlight < 0) { if (b > 0.0) gap = min(gap, b); } else if (b > a) gap = min(gap, b - a); }
     sunk = 1.0 - smoothstep(.35 * life, .9 * life, gap);                // how far this one had come out of the ground
-    if (uFlight < 0) { if (sunk >= 1.0) return; } else { float v = (1.2 + .5 * uWake.x) * (.6 + .8 * k.y), far = a < 2.4 ? a * a / 4.8 : a - 1.2; up = v * far; if (up > 30.0 || a > 16.0) return;
+    if (uFlight < 0) { if (sunk >= 1.0) return; } else { float v = (1.2 + .5 * uWake.x) * (.75 + .6 * k.y), far = a < 2.4 ? a * a / 4.8 : a - 1.2; up = v * far; if (up > 20.0 || a > 14.0) return;
       off = (m.xy - .5) * .5 * uFly2.z * up; an += uFly.w * (m.z - .5) * 2.6 * far; t = a; shake = (1.0 - smoothstep(.1, .6, a)) * smoothstep(0.0, .05, a); }
   }
   vec3 at = vec3(w.x + off.x, base + r * (.25 - 1.3 * sunk) + up, w.y + off.y) + vec3(sin(t * 71.0 + g.z * 9.0), 0.0, cos(t * 63.0 + k.y * 9.0)) * r * .10 * shake;
