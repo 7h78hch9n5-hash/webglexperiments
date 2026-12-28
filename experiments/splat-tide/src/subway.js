@@ -144,7 +144,7 @@
     const cars = [], ALL = 32; for (let i = 0; i < ALL; i++) { let slot = 0; for (let b = 0; b < 5; b++) slot |= (i >> b & 1) << (4 - b); cars.push(0, wrap(64 + slot * LEN / ALL + 5 * (hash(i, 1, 1) - 0.5)), 0, 30, hash(i, 2, 2), i / 8); }
     const way = []; for (let s = 0; s <= LEN; s += 4) { const [x, y] = line(s); way.push([x, y, -s]); }
     return {n, h, t0, t1, t2, who, floor: tag, glows: new Float32Array(glows), road: {n: LEN, half: 15.4, data: road, low: LOW, edge: EDGE, smooth: 1}, traffic: {ways, wide, roads: [{len: LEN, loop: LEN}], cars: new Float32Array(cars), ring: {r: 1.9, up: 0.95, floor: -LOW}},
-      air: {mist: true, nx: GX, ny: GY, nz: GZ + 2, x: X0, y: Y0, z: -LEN - VZ, sx: VX, sy: 1, sz: VZ, along: [0, 0, -LEN], reach: 300, near: 1, own: 1, data}, cam: [way[0][0], 1.15, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 90, crisp: 3.5, wallsEnd: 600, dry: true, sight: 420, always: true, loop: {a: {x: way[0][0], y: 0, z: 0, yaw: 0}, b: {x: way[0][0], y: 0, z: -LEN, yaw: 0}, way, hilly: true}};
+      air: {mist: true, nx: GX, ny: GY, nz: GZ + 2, x: X0, y: Y0, z: -LEN - VZ, sx: VX, sy: 1, sz: VZ, along: [0, 0, -LEN], reach: 300, near: 1, own: 1, data}, cam: [way[0][0], 1.15, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 90, crisp: 3.5, whole: true, wallsEnd: 600, dry: true, sight: 420, always: true, loop: {a: {x: way[0][0], y: 0, z: 0, yaw: 0}, b: {x: way[0][0], y: 0, z: -LEN, yaw: 0}, way, hilly: true}};
   }
 
   function makeSubway(progress = () => {}) {

@@ -292,7 +292,7 @@ function frame(now) {
     view.render(null, w, h, P, S);
     S.fresh = false; plan.step();
   }
-  const n = scene ? (V.mode === 'points' ? scene.shown(V.dens) : scene.n * V.sdens) : 0;
+  const n = scene ? (V.mode === 'points' ? scene.shown(V.dens) : scene.n * (scene.store.whole ? 1 : V.sdens)) : 0;
   panel.status(paused ? 'Paused' : Math.round(fps) + ' fps · ' + (n / 1e6).toFixed(1) + 'M');
   requestAnimationFrame(frame);
 }

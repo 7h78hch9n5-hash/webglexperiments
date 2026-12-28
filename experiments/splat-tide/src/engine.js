@@ -2186,11 +2186,11 @@ void main(){
       float close = 1.0 / (1.0 + dist / 9.0); vec2 g = vec2(u, mod(y, uSize.x)), fine = (vec2(h2(floor(g * 45.0)), h2(floor(g * 45.0) + 57.0)) - 0.5) * smoothstep(16.0, 3.0, dist);
       vec2 slope = fine * 0.1 * (1.0 - pool) * (1.0 - uWetB.w) * uWetA.z + (vec2(rn(vec2(u * 1.7, y * 2.0), uSize.x * 2.0), rn(vec2(u * 1.7 + 40.0, y * 2.0), uSize.x * 2.0)) - 0.5) * mix(0.016, 0.004, pool); float splash = 0.0;
       if (uWetB.x > 0.0) { vec3 k = rain(g * 1.4 / uWetB.y, 0.12 + 0.88 * uWetB.x) * mix(0.3, 1.0, pool) * pow(close, 0.5); slope += k.xy * 0.28; splash = k.z; }
-      float rough = uWetA.z * mix(mix(0.42, 0.26, damp), 0.012, pool) * (1.0 - uWetB.w) + uWetA.z * 0.008 * uWetB.w + 0.0015, jit = h2(gl_FragCoord.xy + 0.5); vec3 sum = vec3(0.0); float all = 0.0; vec2 res = vec2(textureSize(uHot, 0)); int K = uWetB.w > 0.5 ? 5 : 9, M = uWetB.w > 0.5 ? 30 : 14;      // (a polished floor: fewer looks, each followed more closely)
+      float rough = uWetA.z * mix(mix(0.42, 0.26, damp), 0.012, pool) * (1.0 - uWetB.w) + uWetA.z * 0.008 * uWetB.w + 0.0015, jit = h2(gl_FragCoord.xy + 0.5); vec3 sum = vec3(0.0); float all = 0.0; vec2 res = vec2(textureSize(uHot, 0)); int K = uWetB.w > 0.5 ? 5 : 9, M = uWetB.w > 0.5 ? 38 : 14;      // (a polished floor: fewer looks, each followed more closely)
       for (int i = 0; i < K; i++) {
         float a0 = (float(i) + jit) / float(K) * 2.0 - 1.0, a = a0 * (0.35 + 0.65 * a0 * a0) - 0.3 * (1.0 - pool), w = exp(-1.6 * a0 * a0), side = fract(float(i) * 0.618 + jit) - 0.5; vec3 n = normalize(N + T * (slope.y + a * rough) + S * (slope.x + side * rough * 0.5)), r = reflect(d, n); float up = dot(r, N); if (up < 0.012) r = normalize(r + N * (0.012 - up));
         // along it, in steps that grow, until it has gone behind something; then back and forth to where
-        float t = 0.0, last = 0.0, grow = exp2(9.2 / float(M)), step = 0.9 * (0.7 + 0.6 * jit); vec3 s = vec3(0.0); bool hit = false, front = true; int j = 0;
+        float t = 0.0, last = 0.0, grow = exp2(9.2 / float(M)), step = 0.9 * (0.7 + 0.6 * (uWetB.w > 0.5 ? fract(jit + float(i) * 0.618) : jit)); vec3 s = vec3(0.0); bool hit = false, front = true; int j = 0;
         for (j = 0; j < M; j++) { last = t; t += step; step *= grow * 0.985; s = see(p + r * t); if (s.z < 0.2 || s.y > 1.0 || s.x < 0.0 || s.x > 1.0) break; float at = lin(textureLod(uDepth, s.xy, 0.0).r); 
           if (uWetB.w > 0.5) { bool behind = at < s.z - 0.02; if (behind && front) { float lo = last, hi = t, gap = 0.0; for (int k = 0; k < 7; k++) { float m = 0.5 * (lo + hi); vec3 e = see(p + r * m); gap = e.z - lin(textureLod(uDepth, e.xy, 0.0).r); if (gap > 0.02) hi = m; else lo = m; } vec3 e = see(p + r * hi); if (e.z - lin(textureLod(uDepth, e.xy, 0.0).r) < 0.15 + 0.03 * e.z) { t = hi; s = e; hit = true; break; } } front = !behind; continue; }      // (into a surface, or only behind something that stands before it: then on)
           if (at < s.z - 0.02 && at > s.z - (t - last) * 1.3 - 0.6) { hit = true; break; } }
@@ -2203,7 +2203,7 @@ void main(){
       // the asphalt itself: chips of stone, darker where it is wet and nearly black under water
       float chips = 1.0 + (h2(floor(g * 60.0)) - 0.5) * 0.9 * smoothstep(12.0, 2.0, dist) * (1.0 - pool) + (rn(vec2(u * 9.0, y * 8.0), uSize.x * 8.0) - 0.5) * 0.35 * smoothstep(50.0, 8.0, dist);
       vec3 base = was.rgb * chips * mix(1.0, mix(1.0, mix(0.62, 0.3, pool), uWetB.z), uWetA.x * edge); base += textureLod(uHot, vUv, 6.0).rgb * splash * 0.35 * uWetA.x;
-      float m = max(sum.r, max(sum.g, sum.b)); sum = mix(sum, vec3(m), 0.3 * smoothstep(0.8, 4.0, m)); o = vec4(base + (1.0 - min(base, 1.0)) * (1.0 - exp(-sum)), was.a);
+      float m = max(sum.r, max(sum.g, sum.b)); sum = mix(sum, vec3(m), 0.3 * (1.0 - 0.8 * uWetB.w) * smoothstep(0.8, 4.0, m)); o = vec4(base + (1.0 - min(base, 1.0)) * (1.0 - exp(-sum)), was.a);
     }`, ['uTex', 'uHot', 'uDepth', 'uRoad', 'uView', 'uProj', 'uEye', 'uF', 'uR', 'uU', 'uNF', 'uWetA', 'uWetB', 'uSize', 'uLevel', 'uTime']);
   /* traffic (store.traffic): each car a glowing bar. uPass 0: the bar itself, 1: the light round it, 2: the light it throws on the road. aA, aB: its two ends (w: how much of it there
      is), aT: the way it drives, aN: up from the road */
@@ -3011,7 +3011,8 @@ void main(){
     function drawScene(P, S, w, h, c, fovy, copies, how) {
     const asPts = P.mode === 1 || !!how.mirror, pts = scene.pts, clock = S.clock, ptr = S.ptr, HOME = scene.home, syncSort = S.sync, wet = how.wet;
     const {f, r: rt, u: ut} = axesOf(c), bend = scene.bend, warp = warpOf(scene, P, c), over = how.mirror && warp ? wet.y : null;
-    const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * P.sdens))), un = scene.unit;
+    const dense = scene.store.whole ? 1 : P.sdens;      // (whole: a scene so light that all of it is always drawn)
+    const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * dense))), un = scene.unit;
     if (how.floorOnly) {}
     else if (!asPts && bend && warp) {
       const E = [c.x, c.y, -c.s], s = lastSort, thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50, seen = [cone, thin, warp.curl.toFixed(4), warp.wind.toFixed(4), warp.high.toFixed(2)].join('/');
@@ -3111,7 +3112,7 @@ void main(){
     gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uDrift, P.drift); gl.uniform1f(U.uShimmer, P.shimmer); gl.uniform1f(U.uAsm, S.asm);
     gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, softLand(P) ? 0 : P.aperture * un); gl.uniform1f(U.uMaxCoc, (S.ref || h) * 0.03);
     // drawing fewer splats (the density slider, or a partly loaded scene) widens the rest to cover for them
-    gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, P.sdens))));
+    gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, dense))));
     gl.uniform1f(U.uPtBase, (scene.ptBase || 0.05 * un) / Math.sqrt(Math.max(0.05, shares)));     // fewer dots drawn, each a little wider; more, each finer
     gl.uniform1f(U.uMore, Math.max(1, shares)); gl.uniform1f(U.uPt, P.pt * (how.mirror ? 1.25 : 1)); gl.uniform1f(U.uMaxPx, Math.min(sizeRange[1], h * 0.04));
     gl.uniform1f(U.uRise, P.rise); gl.uniform1f(U.uRiseH, P.riseh); gl.uniform1f(U.uRiseT, S.riseT); gl.uniform1f(U.uRiseGlow, P.riseglow);
