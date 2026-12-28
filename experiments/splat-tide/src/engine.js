@@ -2299,7 +2299,7 @@ void main(){
 }`, `#version 300 es
 precision highp float; in vec2 vQ; in vec3 vFog; flat in vec2 vK; uniform vec3 uCol; uniform float uPass, uGlow, uDrawn; out vec4 o;
 void main(){ float burn = min(1.0, 0.45 + 0.55 * uGlow);
-  if (uPass > 2.5 || uDrawn > 0.0) { float b = vQ.x * 4.0, k = 0.0; for (int i = 0; i < 2; i++) { float c = floor(b) + float(i), h = fract(sin(mod(c, 25.0) * 12.9898) * 43758.5453); k += h * h * h * (1.0 - abs(b - c)); } k = 0.3 + 0.75 * k; o = vec4(min(mix(uCol, vec3(1.0), 0.25 * k * k) * k, 1.0) * pow(vK.x, 0.3) * burn * vK.y + (uPass > 2.5 ? vec3(0.0) : vFog * 0.35), uPass > 2.5 ? 0.0 : 1.0); return; }
+  if (uPass > 2.5 || uDrawn > 0.0) { float b = vQ.x * 4.0, k = 0.0; for (int i = 0; i < 2; i++) { float c = floor(b) + float(i), h = fract(sin(mod(c, 25.0) * 12.9898) * 43758.5453); k += h * h * h * (1.0 - abs(b - c)); } k = 0.48 + 0.66 * k; o = vec4(min(mix(uCol, vec3(1.0), 0.25 * k * k) * k, 1.0) * pow(vK.x, 0.3) * burn * vK.y + (uPass > 2.5 ? vec3(0.0) : vFog * 0.35), uPass > 2.5 ? 0.0 : 1.0); return; }
   if (vK.y < 0.3) discard; o = vec4(mix(uCol * 0.86, mix(uCol, vec3(1.0), 0.4) * 0.95, smoothstep(0.8, 0.0, abs(vQ.y)) * 0.6) * vK.x * burn + vFog * 0.35, 1.0); }`, ['uView', 'uProj', 'uEye', 'uRing', 'uPass', 'uDrawn', 'uPx', 'uVeil', 'uVeilK', 'uAway', 'uCol', 'uGlow']),
   glow: link(gl, `#version 300 es
 precision highp float; precision highp sampler3D;
