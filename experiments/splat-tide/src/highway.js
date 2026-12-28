@@ -14,7 +14,8 @@
   function highwayPlan(how) {
     const {sin, cos, sqrt, abs, min, max, floor, ceil, hypot, PI, exp, atan2, sign} = Math, L = 960, HW = 8.4, Z0 = 46, EYE = 3.2;
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-    const COLS = ['cyan', 'cyan', 'cyan', 'amber', 'amber', 'amber', 'red', 'red', 'pink', 'pink', 'magenta', 'violet', 'green'], AMB = [1, 0.33, 0.035], CYN = [0.06, 0.7, 1], RED = [1, 0.012, 0.008], COLD = [0.62, 0.9, 1];
+    const COLS = ['cyan', 'cyan', 'cyan', 'amber', 'amber', 'amber', 'red', 'red', 'pink', 'pink', 'magenta', 'violet', 'green'], grid = how.place === 'grid', bare = grid && how.road === 'off', WHITE = [1, 1, 1], [AMB, CYN, RED, COLD] = grid ? [WHITE, WHITE, WHITE, WHITE] : [[1, 0.33, 0.035], [0.06, 0.7, 1], [1, 0.012, 0.008], [0.62, 0.9, 1]];      // (grid: the road runs over an endless grid of light instead, grid.js. What shines there is built white, and takes the grid's colour as it is drawn; bare: there is no road at all, the traffic runs on the grid itself)
+    if (bare) how = {...how, hills: 0};
     const PAL = {pink: [1, 0.04, 0.3], magenta: [0.75, 0.05, 1], cyan: [0.02, 0.62, 1], amber: [1, 0.3, 0.02], red: [1, 0.025, 0.02], green: [0.15, 1, 0.45], violet: [0.85, 0.92, 1]};
     const linspace = (a, b, n) => Array.from({length: n}, (_, i) => i === n - 1 ? b : a + (b - a) * i / (n - 1)), arange = (a, b, s) => Array.from({length: max(0, ceil((b - a) / s))}, (_, i) => a + i * s);
     const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], sub = (a, b) => add(a, b, -1), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = a => hypot(a[0], a[1], a[2]), unit = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -55,7 +56,7 @@
       // a long neighbour that keeps pace on either side, both ending as they began
       const w = 2 * PI / L, yy = linspace(0, L, 700); r6 = new Curve(yy.map(y => [-185 + 34 * sin(w * y) + 12 * sin(2 * w * y + 1), y, 58 + 8 * sin(w * y + 2)]), 6.4, 9, 'r6'); r8 = new Curve(yy.map(y => [205 + 30 * sin(w * y + 2.4), y, 34 + 5 * sin(w * y)]), 6.4, 9, 'r8'); }
     // which of them there are: all, only those that cross, only those that run beside, or none
-    const all = [r1, r2, r4, r7, r3, r5, r6, r8], X = how.roads, crossing = X === 'all' || X === 'cross', beside = X === 'all' || X === 'beside', has = r => r === M || (r === r6 || r === r8 ? beside : crossing); roads.push(...all); const shown = roads.filter(has);
+    const all = [r1, r2, r4, r7, r3, r5, r6, r8], X = how.roads, crossing = X === 'all' || X === 'cross', beside = X === 'all' || X === 'beside', has = r => r === M || !(grid && (r === r4 || r === r8)) && (r === r6 || r === r8 ? beside : crossing); roads.push(...all); const shown = roads.filter(has);
     roads.forEach((r, i) => { r.id = i; });
     // the main road's stretches: the gallery and the tunnel
     const G0 = at(560), G1 = at(690), T0 = at(806), T1 = at(905), hg = 8.6, ri = HW + 1.1, hv = 7.6, arc = k => linspace(-0.1, PI + 0.1, 25).map(t => [-(ri + k) * cos(t), (hv + k) * max(-0.12, sin(t))]), hall = how.hall === 'on', tube = how.tunnel === 'on', gates = [];
@@ -67,13 +68,14 @@
       const R = t.python(how.seed), U = R.uniform, rnd = R.random, {K, T, FACS, lights, signs, put, MB} = t, kit = t.R, on = r => has(r), mine = t.own(how.seed * 3 + 1);
       // street lamps: cold on the high roads, amber on the low ones
       const lamp = (c, s, sd, kind, e = 1) => { const w = c.hw * sd, H = 8.5, l = {c, s, sd, kind, pts: [[w, 0.9], [w, H * 0.8], [w - sd * 0.5, H * 0.94], [w - sd * 1.5, H], [w - sd * 2.8, H * 1.01]].map(([u, v]) => c.pt(s, u, v))}, h = l.pts.at(-1); heads.push(l); lights.push({k: 'point', x: h[0], y: h[1], z: h[2] - 0.35, e: (kind ? 1100 : 2000) * e, c: kind ? [1, 0.45, 0.12] : [0.45, 0.9, 1]}); };
-      for (const [r, kind, st] of [[r1, 0, 30], [r2, 0, 28], [r7, 0, 30], [r3, 1, 30], [r5, 1, 30], [r4, 1, 34], [r6, 0, 34], [r8, 1, 34]]) if (on(r)) for (const s of arange(r === r5 ? r5.join + 12 : 12, r === r3 ? r3.join - 8 : r.len, st)) lamp(r, s, r === r5 ? -1 : 1, kind);
-      for (const s of arange(at(225), at(550), 32)) lamp(M, s, -1, 1, 0.8);
+      for (const [r, kind, st] of [[r1, 0, 30], [r2, 0, 28], [r7, 0, 30], [r3, 1, 30], [r5, 1, 30], [r4, 1, 34], [r6, 0, 34], [r8, 1, 34]]) if (on(r) && !grid) for (const s of arange(r === r5 ? r5.join + 12 : 12, r === r3 ? r3.join - 8 : r.len, st)) lamp(r, s, r === r5 ? -1 : 1, kind);
+      if (!grid) for (const s of arange(at(225), at(550), 32)) lamp(M, s, -1, 1, 0.8);
       // what else lights the road: the lines of the gates, the gallery and the tunnel
       const glow = (s, u, v, e, c) => { const p = M.pt(s, u, v); lights.push({k: 'point', x: p[0], y: p[1], z: p[2], e, c}); };
       for (const [s, h] of gates) glow(s, 0, h - 0.8, 420, AMB); if (hall) for (const s of arange(G0 + 1.5, G1, 13)) { glow(s, -4, hg - 1.2, 420, AMB); glow(s, 5, hg - 2, 420, AMB); } if (tube) for (const s of arange(T0 + 3, T1, 8)) for (const e of [-1, 1]) glow(s, e * 5, 5.4, 330, COLD);
       // traffic: a glowing bar each
       for (const r of roads) for (const u of r === M ? [-6, -2, 2, 6] : r.hw > 6 ? [-4, 0, 4] : [-2, 2]) { let s = U(5, 60); while (s < r.len - 3) { if (on(r) && !(r === r3 && s > r3.join) && !(r === r5 && s < r5.join)) cars.push([r, s, u, mine()]); s += rnd() < 0.5 ? U(16, 45) : U(60, 190); } }
+      if (grid) { more_(t); streaks(); return {cars, hero}; }
       // boards over and beside the road
       const board = (c, s, u, v, w, h, mat, g, side = false) => { const [, T_, S] = c.at(s), p = c.pt(s, u, v), a = side ? atan2(T_[1], T_[0]) : atan2(S[1], S[0]), nc = max(1, Math.round(w / g)); g = w / nc; h = max(1, Math.round(h / (1.15 * g))) * 1.15 * g; const sd = 20 + R.below(880), gt = R.choice([0.03, 0.04, 0.055]); if (!on(c)) return;
         signs.push({x: p[0], y: p[1], z: p[2], w, d: 0.12, h, mat, g, sd, go: 0.5 * (nc % 2), gt, ax: false, f: -1, nn: [sin(a), -cos(a), 0], k: 1, road: true}); const r = [[-w / 2 - 0.2, 0.07], [w / 2 + 0.2, 0.07], [w / 2 + 0.2, 0.37], [-w / 2 - 0.2, 0.37]].map(([x, y]) => [x * cos(a) - y * sin(a), x * sin(a) + y * cos(a)]), mb = new MB(); mb.prism(r, r, -0.2, h + 0.2, 0); put(mb, ['trim'], p[0], p[1], p[2], {plate: true}); };
@@ -154,6 +156,7 @@
     // ---------------------------------------------------------------- the tiles of all that
     const C = {conc: [0.2, 0.195, 0.185], board: [0.27, 0.25, 0.225], panel: [0.13, 0.135, 0.14], steel: [0.022, 0.023, 0.026], rail: [0.07, 0.07, 0.076]};      // what it is made of; and what shines: colour, strength (as the camera sees it)
     const GLOW = {led: [CYN, 0.42], ledc: [CYN, 0.36], amb: [AMB, 0.5], ledw: [COLD, 0.6], tail: [RED, 0.7], lampc: [[0.55, 0.95, 1], 10.8], lampa: [[1, 0.5, 0.14], 9], dot: [[0.75, 0.92, 1], 6]};
+    if (grid) { Object.assign(C, {conc: [0.05, 0.05, 0.05], board: [0.05, 0.05, 0.05], panel: [0.04, 0.04, 0.04], rail: [0.03, 0.03, 0.03]}); Object.assign(GLOW, {led: [WHITE, 1.6], ledc: [WHITE, 0.8], amb: [WHITE, 1.2], ledw: [WHITE, 1.4], dot: [WHITE, 3], lane: [WHITE, 0.16]}); }
     // the lines of light that the road mirrors: at station s from (u0, v0) to (u1, v1), how thick, what colour
     function streaks() { const b = (s, u0, v0, u1, v1, r, c) => beams.push({s, u0, v0, u1, v1, r, c}), A = AMB.map(v => v * 27), E = COLD.map(v => v * 16); for (const [s, h] of gates) { const w = HW + 1; b(s, -w, h, w, h, 0.05, A); for (const e of [-w, w]) b(s, e, 0.3, e, h - 1, 0.05, A); }
       if (hall) for (const s of arange(G0 + 1.5, G1, 13)) { b(s, -HW - 2.4, hg, HW + 0.5, hg, 0.06, A); b(s, HW + 0.48, 0.95, HW + 0.48, hg, 0.06, A); } if (tube) for (const s of arange(T0 + 7, T1 - 3, 8)) { const l = arc(-0.1).slice(3, -3); for (let i = 1; i < l.length; i++) b(s, ...l[i - 1], ...l[i], 0.035, E); } beams.sort((p, q) => p.s - q.s); }
@@ -178,14 +181,33 @@
       if (hall) for (const s of arange(G0 + 1.5, G1, 13)) { put_(M.pt(s, -HW - 2.4, hg), M.pt(s, HW + 0.5, hg), 0.12, AMB, 34); put_(M.pt(s, HW + 0.45, 0.95), M.pt(s, HW + 0.45, hg), 0.12, AMB, 16); }
       if (tube) { for (const s of arange(T0 + 7, T1 - 3, 8)) { const l = arc(-0.1).slice(3, -3), n = l.length - 1; for (const [a, b] of [[0, 0.33], [0.33, 0.67], [0.67, 1]]) put_(M.pt(s, ...l[Math.round(a * n)]), M.pt(s, ...l[Math.round(b * n)]), 0.2, CYN, 5); } for (const s of [T0 - 1.6, T1 + 1.6]) { const l = arc(0.35), n = l.length - 1; for (let q = 0; q < 6; q++) put_(M.pt(s, ...l[Math.round(q / 6 * n)]), M.pt(s, ...l[Math.round((q + 1) / 6 * n)]), 0.15, COLD, 14); } }
       // the strips at the foot of the walls, eight metres at a time
-      for (const r of shown) { const st = r === M ? 8 : 16; for (let s = 0; s + st <= r.len + 0.1; s += st) for (const e of [-1, 1]) { const u = e * (r.hw - 0.45); put_(r.pt(s, u, 0.34), r.pt(min(r.len, s + st), u, 0.34), 0.1, CYN, st * (r === M ? 1.1 : 0.8)); } }
+      for (const r of shown) if (r !== M || !bare) { const st = r === M ? 8 : 16; for (let s = 0; s + st <= r.len + 0.1; s += st) for (const e of [-1, 1]) { const u = e * (r.hw - 0.45); put_(r.pt(s, u, 0.34), r.pt(min(r.len, s + st), u, 0.34), 0.1, CYN, st * (r === M ? 1.1 : 0.8)); } }
       for (const {c, s, sd, kind, pts} of heads) { const h = add(pts.at(-1), [0, 0, -0.2]), n = c.at(s)[3]; put_(h, h, 0.22, kind ? [1, 0.5, 0.16] : [0.55, 0.92, 1], kind ? 70 : 90, 2, [-n[0], -n[1], -n[2]]); }
       const N = 960, road = new Float32Array(N * 12); let s = 0; for (let y = 0; y < N; y++) { for (let i = 0; i < 6; i++) s += y - M.at(clamp(s, 0, M.len))[0][1]; const [P, , S, Q] = M.at(clamp(s, 0, M.len)); [P, S, Q].forEach((v, k) => road.set([v[0], k ? v[2] : v[2] - Z0 - 1.6, -v[1], 0], (k * N + y) * 4)); }
       // the traffic drives, so it is not among the tiles (engine.js, trafficOver): every road that has any as the main one above, a metre apart, and where each car sets out: road, how far along, how far aside, how fast (m/s), its own number
       const used = roads.filter(r => cars.some(c => c[0] === r)), wide = Math.ceil(Math.max(1, ...used.map(r => r.len))) + 2, ways = new Float32Array(wide * 3 * Math.max(1, used.length) * 4), dice = t.python(how.seed * 7 + 2), pace = new Map();
       used.forEach((r, i) => { for (let x = 0; x < wide; x++) { const [P, , S, Q] = r.at(x); [P, S, Q].forEach((v, k) => ways.set([v[0], k ? v[2] : v[2] - Z0 - 1.6, -v[1], 0], ((i * 3 + k) * wide + x) * 4)); } });
       const speed = (r, u) => { const k = r.id * 100 + u; if (!pace.has(k)) pace.set(k, r === M ? {'-6': 36, '-2': 28, 2: 22, 6: 12.5}[u] : dice.uniform(17, 31)); return pace.get(k); };      // (one speed a lane, so nobody runs into anybody; on the main road you overtake the right lane and the others leave you behind)
-      return {glows: Float32Array.from(out), kinds: Uint8Array.from(kinds), towers: outlines(t), road, half: HW, traffic: {ways, wide, roads: used.map(r => ({len: r.len, loop: r === M || r === r6 || r === r8 ? L : 0})), cars: Float32Array.from(cars.flatMap(([r, s, u, rank]) => [used.indexOf(r), s, u, speed(r, u), dice.uniform(0, 1), rank]))}};
+      return {glows: Float32Array.from(out), kinds: Uint8Array.from(kinds), towers: grid ? blocks(t) : outlines(t), grid: grid ? {bare} : null, road, half: bare ? 0 : HW, traffic: {ways, wide, roads: used.map(r => ({len: r.len, loop: r === M || r === r6 || r === r8 ? L : 0})), cars: Float32Array.from(cars.flatMap(([r, s, u, rank]) => [used.indexOf(r), s, u, speed(r, u), dice.uniform(0, 1), rank]))}};
+    }
+
+    /* what stands on the grid: dark terraces in steps, long walls, and here and there a tall pylon, all square to the grid and clear of every road. As outlines() gives them: the lines of
+       light along their edges (and, with a rank, dashes along their walls), and their bodies. Their foot is at the height of the road; how far below it the grid lies is up to whoever draws it */
+    function blocks(t) {
+      const L_ = [], pos = [], idx = [], done = [], d = t.own(how.seed * 13 + 7), U = (a, b) => a + (b - a) * d(), n = (a, b) => a + floor(d() * (b - a + 1)), P = (x, y, z) => [x, z - 1.6, -y], CELL = 12, many = Math.round(170 * how.blocks), roads_ = shown.flatMap(r => r.P.filter((p, i) => i % 2 === 0).map(p => [p[0], p[1], r.hw, r === M ? 15 : 5]));
+      const line3 = (a, b, k, id) => { const m = max(1, ceil(len(sub(b, a)) / 45)); for (let i = 0; i < m; i++) L_.push(...add(a, sub(b, a), i / m), k, ...add(a, sub(b, a), (i + 1) / m), id); }, away = (a, b) => abs(a - b - L * Math.round((a - b) / L));
+      // one step: a box whose top may be narrower than its foot
+      const box = (x, y, w, h, z0, z1, id, top = 1) => { const R = f => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [x + a * w / 2 * f, y + b * h / 2 * f]), A = R(1), B = R(top), from = pos.length / 3; for (const q of A) pos.push(...P(q[0], q[1], z0)); for (const q of B) pos.push(...P(q[0], q[1], z1));
+        for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; idx.push(from + i, from + j, from + 4 + j, from + i, from + 4 + j, from + 4 + i); line3(P(...A[i], z0), P(...B[i], z1), 0, id); line3(P(...B[i], z1), P(...B[j], z1), 0, id); if (z0 < 0.1) line3(P(...A[i], z0), P(...A[j], z0), 0, id);
+          const l = hypot(A[j][0] - A[i][0], A[j][1] - A[i][1]), at = (f, z) => { const g = (z - z0) / (z1 - z0), a = [0, 1].map(k => mix(A[i][k], B[i][k], g)), b = [0, 1].map(k => mix(A[j][k], B[j][k], g)); return P(mix(a[0], b[0], f), mix(a[1], b[1], f), z); };      // dashes of light, row over row
+          for (let z = z0 + 1.6; z < z1 - 0.9; z += z1 - z0 > 30 ? 5.5 : 1.7) for (let s = 1; s < l - 2; ) { const e = min(l - 1, s + U(0.8, 7)); if (d() < 0.62) line3(at(s / l, z), at(e / l, z), 0.02 + 0.98 * d(), id); s = e + U(0.7, 4); } }
+        idx.push(from + 4, from + 5, from + 6, from + 4, from + 6, from + 7); };
+      for (let i = 0, go = 0; i < many && go < many * 14; go++) {
+        const k = d(), x = CELL * Math.round(U(-460, 460) / CELL), y = CELL * Math.round(U(0, L) / CELL), kind = k < 0.62 ? 0 : k < 0.84 ? 1 : 2, w = CELL * (kind === 0 ? n(2, 8) : kind === 1 ? 1 : 2), h = CELL * (kind === 0 ? n(2, 8) : kind === 1 ? n(6, 20) : 2);
+        if (roads_.some(q => abs(q[0] - x) < w / 2 + q[2] + q[3] && away(q[1], y) < h / 2 + q[2] + q[3])) continue; if (done.some(q => abs(q[0] - x) < (q[2] + w) / 2 + CELL && away(q[1], y) < (q[3] + h) / 2 + CELL)) continue; done.push([x, y, w, h]); i++; const id = (i * 0.618034) % 1, up = how.rise;
+        if (kind === 0) { let z = 0, a = w, b = h; for (let q = n(2, 5); q > 0 && a > 5 && b > 5; q--) { const e = U(1.6, 5.2) * up; box(x, y, a, b, z, z + e, id); z += e; const inn = CELL * (d() < 0.5 ? 0.5 : 1); a -= inn * 2; b -= inn * 2; } } else if (kind === 1) { const e = U(3, 8) * up; box(x, y, w, h, 0, e, id); box(x, y, w * 0.5, h - 6, e, e + 1.6 * up, id); }
+        else { const e = U(45, 170) * up; box(x, y, w * 2, h * 2, 0, 2.4 * up, id); box(x, y, w * 1.4, h * 1.4, 2.4 * up, 6 * up, id); box(x, y, w * 0.8, h * 0.8, 6 * up, e * 0.62, id, 0.72); box(x, y, w * 0.44, h * 0.44, e * 0.62, e, id, 0.6); } }
+      return {lines: Float32Array.from(L_), pos: Float32Array.from(pos), idx: Uint32Array.from(idx)};
     }
 
     /* the towers as mere lines (Buildings, Outlines): the edges of their bodies, eight numbers a line: from where, which floor line it is (0: an edge, else its rank), to where, a number of
@@ -251,21 +273,26 @@
       // ---- what a road is built of
       const girder = w => [[-w, -0.3], [w, -0.3], [w, -0.75], [w - 2.6, -1.15], [w * 0.42, -2.9], [-w * 0.42, -2.9], [-w + 2.6, -1.15], [-w, -0.75]];
       function road(r, lo, hi, gapR, gapL) {
-        const w = r.hw, main = r === M; asphalt(r, lo, hi, main ? small ? 0.4 : 0.13 : 1.6, main ? small ? 0.8 : 0.3 : 2.4, main ? small ? 4 : 18 : 2); if (main) asphalt(r, lo, hi, 0.5, 1, 4, -0.07);      // (the same once more, coarser, just under it: what shows in the joints between two pieces)
+        if (r === M && bare) return; if (grid) return ribbon(r, lo, hi, gapR, gapL); const w = r.hw, main = r === M; asphalt(r, lo, hi, main ? small ? 0.4 : 0.13 : 1.6, main ? small ? 0.8 : 0.3 : 2.4, main ? small ? 4 : 18 : 2); if (main) asphalt(r, lo, hi, 0.5, 1, 4, -0.07);      // (the same once more, coarser, just under it: what shows in the joints between two pieces)
         if (main || !small) paint(r, lo, hi); sweep('conc', r, girder(w), lo, hi);
         for (const [e, gap] of [[1, gapR], [-1, gapL]]) for (const [a, b] of gap ? [[lo, gap[0]], [gap[1], hi]] : [[lo, hi]]) if (b - a >= 6) { const x = e * w; sweep('conc', r, [[x - e * 0.42, -0.35], [x - e * 0.24, 0.95], [x + e * 0.12, 0.95], [x + e * 0.12, -0.9]], a, b, {step: main ? 1.6 : 4, wide: main ? 0.7 : 2}); sweep('led', r, [[x - e * 0.46, 0.3], [x - e * 0.42, 0.38], [x - e * 0.38, 0.38], [x - e * 0.42, 0.3]], a, b, {on: true, step: 1.0333}); sweep('rail', r, [[x - 0.06, 1.3], [x + 0.06, 1.3], [x + 0.06, 1.42], [x - 0.06, 1.42]], a, b); for (const s of arange(a + 1, b, 3)) box('rail', r, s, x - 0.05, x + 0.05, 0.9, 1.34, 0.12); }
       }
-      const joints = (r, lo, hi) => { for (const s of arange(lo + 11, hi, 36)) for (const d of [-0.05, 0.05]) box('rail', r, s + d, -r.hw + 0.45, r.hw - 0.45, -0.03, 0.02, 0.035); if (r === M) for (const s of arange(lo + 7, hi, 12)) for (const e of [-1, 1]) for (let q = 0; q < 6; q++) box('steel', r, s + q * 0.09, e * (r.hw - 0.72) - 0.17, e * (r.hw - 0.72) + 0.17, -0.03, 0.02, 0.05); };
+      // over the grid: a black slab, a low kerb with a line of light along its top, another along the slab's side, and lanes that shine
+      function ribbon(r, lo, hi, gapR, gapL) {
+        const w = r.hw, main = r === M; asphalt(r, lo, hi, main ? small ? 0.6 : 0.3 : 1.6, main ? 1 : 2.4, 2); if (main) asphalt(r, lo, hi, 0.7, 2, 2, -0.07); sweep('conc', r, girder(w), lo, hi, {step: 6});
+        for (const s of arange(lo + 1.5, hi, 12)) for (let u = -8; u <= 8; u += 4) if (abs(u) < w - 2.2) box('lane', r, s, u - 0.06, u + 0.06, 0.012, 0.022, 3);
+        for (const [e, gap] of [[1, gapR], [-1, gapL]]) for (const [a, b] of gap ? [[lo, gap[0]], [gap[1], hi]] : [[lo, hi]]) if (b - a >= 6) { const x = e * w, o = {step: 4}; sweep('conc', r, [[x - e * 0.4, -0.35], [x - e * 0.34, 0.2], [x + e * 0.12, 0.2], [x + e * 0.12, -0.9]], a, b, o); sweep('led', r, [[x - e * 0.22, 0.2], [x - e * 0.22, 0.25], [x - e * 0.06, 0.25], [x - e * 0.06, 0.2]], a, b, o); sweep('led', r, [[x + e * 0.13, -0.6], [x + e * 0.13, -0.48], [x + e * 0.17, -0.48], [x + e * 0.17, -0.6]], a, b, o); } }
+      const joints = (r, lo, hi) => { if (grid) return; for (const s of arange(lo + 11, hi, 36)) for (const d of [-0.05, 0.05]) box('rail', r, s + d, -r.hw + 0.45, r.hw - 0.45, -0.03, 0.02, 0.035); if (r === M) for (const s of arange(lo + 7, hi, 12)) for (const e of [-1, 1]) for (let q = 0; q < 6; q++) box('steel', r, s + q * 0.09, e * (r.hw - 0.72) - 0.17, e * (r.hw - 0.72) + 0.17, -0.03, 0.02, 0.05); };
       // what a real flyover carries: ribs under the wings, pipes along the box, small lamps on the edge, light lines underneath
       function dress(r, lo, hi, dots, under) {
-        const w = r.hw; for (const e of [-1, 1]) { const a = min(e * w * 0.43, e * (w - 0.25)), b = max(e * w * 0.43, e * (w - 0.25)), x = e * (w * 0.42 + 0.32); for (const s of arange(lo + 1.5, hi, 4)) box('conc', r, s, a, b, -1.7, -0.7, 0.28); for (const [dx, v, q] of [[0, -2.35, 0.13], [0.34, -2.2, 0.08], [0.55, -2.25, 0.05]]) sweep('steel', r, [[x + e * dx - q, v - q], [x + e * dx + q, v - q], [x + e * dx + q, v + q], [x + e * dx - q, v + q]], lo, hi); if (dots) for (const s of arange(lo + 2, hi, 5)) box('dot', r, s, e * (w + 0.13) - 0.05, e * (w + 0.13) + 0.05, -0.42, -0.3, 0.3); }
+        if (grid) return; const w = r.hw; for (const e of [-1, 1]) { const a = min(e * w * 0.43, e * (w - 0.25)), b = max(e * w * 0.43, e * (w - 0.25)), x = e * (w * 0.42 + 0.32); for (const s of arange(lo + 1.5, hi, 4)) box('conc', r, s, a, b, -1.7, -0.7, 0.28); for (const [dx, v, q] of [[0, -2.35, 0.13], [0.34, -2.2, 0.08], [0.55, -2.25, 0.05]]) sweep('steel', r, [[x + e * dx - q, v - q], [x + e * dx + q, v - q], [x + e * dx + q, v + q], [x + e * dx - q, v + q]], lo, hi); if (dots) for (const s of arange(lo + 2, hi, 5)) box('dot', r, s, e * (w + 0.13) - 0.05, e * (w + 0.13) + 0.05, -0.42, -0.3, 0.3); }
         if (under) for (const s of arange(lo + 5, hi, 11)) box('amb', r, s, -w * 0.3, w * 0.3, -2.98, -2.91, 0.12);
       }
       const G3 = [at(418), at(497)], G5 = [at(703), at(770)];
       road(M, 0, M.len, crossing ? G3 : null, crossing ? G5 : null); dress(M, 0, M.len, false, false); joints(M, 0, M.len);
       for (const r of [r1, r2, r4, r7, r6, r8]) if (has(r)) { road(r, 0, r.len); dress(r, 0, r.len, true, r !== r6 && r !== r8); if (r !== r6 && r !== r8) joints(r, 0, r.len); } if (crossing) { road(r3, 0, r3.len, null, [r3.join - 4, r3.len + 1]); road(r5, 0, r5.len, [-1, r5.join + 4], null); dress(r3, 0, r3.join - 6, true, true); dress(r5, r5.join + 6, r5.len, true, true); }
       // columns down into the mist
-      for (const {r, s, p} of stand()) if (own(r, s)) {
+      for (const {r, s, p} of stand()) if (own(r, s) && !(r === M && bare)) {
         const [, T_] = r.at(s), a = atan2(T_[1], T_[0]), wd = min(2.6, r.hw * 0.36), V = (z0, z1, x0, x1, g = 1.3) => { const l = []; for (const [z, q] of [[z0, x0], [z1, x1]]) for (const i of [-1, 1]) for (const j of [-1, 1]) l.push([p[0] + cos(a) * i * g - sin(a) * j * q, p[1] + sin(a) * i * g + cos(a) * j * q, z]); return l; };
         for (let z = -1; z < p[2] - 5.6; z += 5) solid8(V(z, min(z + 5, p[2] - 5.5), wd, wd), 'conc', r, s); solid8(V(p[2] - 5.5, p[2] + 0.3, wd, r.hw * 0.62), 'conc', r, s); for (const z of arange(6, p[2] - 6.5, 5)) solid8(V(z, z + 0.18, wd + 0.04, wd + 0.04, 1.34), 'steel', r, s); box('conc', r, s, -r.hw * 0.66, r.hw * 0.66, -3.55, -3.12, 3.1); for (const u of [-r.hw * 0.34, r.hw * 0.34]) box('steel', r, s, u - 0.4, u + 0.4, -3.14, -2.88, 0.8); }
       // gates: a portal over the road, a light line set back in a slot in short lengths, cables and boxes on top
@@ -287,7 +314,7 @@
         for (const f of [0.2, 0.8]) { const x = -(ri - 0.08) * cos(PI * f), z = (hv - 0.08) * sin(PI * f); sweep('ledw', M, [[x - 0.09, z - 0.05], [x + 0.09, z - 0.05], [x + 0.09, z + 0.06], [x - 0.09, z + 0.06]], T0 + 1, T1 - 1); } for (const s of arange(T0 + 3, T1, 6)) box('dot', M, s, -0.12, 0.12, hv - 0.1, hv - 0.02, 0.24);
       }
       // the frames the boards hang on
-      for (const y of [214, 536]) { const s = at(y) + 0.6; for (const [a, b, c, d] of [[-HW - 1.2, -HW - 0.7, -1, 10.6], [HW + 0.7, HW + 1.2, -1, 10.6], [-HW - 1, HW + 1, 7.7, 8], [-HW - 1, HW + 1, 10.1, 10.4]]) box('steel', M, s, a, b, c, d, 0.35); } t.as(4); for (const [y, u] of [[752, 13.5], [120, 15.5], [262, -14.5], [520, 14], [925, -14], ...PYL]) { const s = at(y) + 0.55, e = HW * sign(u); for (const d of [-1.6, 1.6]) for (let v = -14; v < 14; v += 5.6) box('steel', M, s, u + d - 0.15, u + d + 0.15, v, v + 5.6, 0.3); box('steel', M, s, min(u, e), max(u, e), -1.6, -1.1, 0.4); } t.as(0);      // (what holds a board goes with it)
+      if (!grid) for (const y of [214, 536]) { const s = at(y) + 0.6; for (const [a, b, c, d] of [[-HW - 1.2, -HW - 0.7, -1, 10.6], [HW + 0.7, HW + 1.2, -1, 10.6], [-HW - 1, HW + 1, 7.7, 8], [-HW - 1, HW + 1, 10.1, 10.4]]) box('steel', M, s, a, b, c, d, 0.35); } t.as(4); if (!grid) for (const [y, u] of [[752, 13.5], [120, 15.5], [262, -14.5], [520, 14], [925, -14], ...PYL]) { const s = at(y) + 0.55, e = HW * sign(u); for (const d of [-1.6, 1.6]) for (let v = -14; v < 14; v += 5.6) box('steel', M, s, u + d - 0.15, u + d + 0.15, v, v + 5.6, 0.3); box('steel', M, s, min(u, e), max(u, e), -1.6, -1.1, 0.4); } t.as(0);      // (what holds a board goes with it)
       // lamps on their curved posts
       for (const {c, s, sd, kind, pts} of heads) if (own(c, s)) { for (let q = 1; q < pts.length; q++) bar('rail', c, s, pts[q - 1], pts[q], 0.07); const h = add(pts.at(-1), [0, 0, -0.08]); bar(kind ? 'lampa' : 'lampc', c, s, h, add(h, c.at(s)[2], -sd * 0.7), 0.09); }
       // signs bent from tubes. Each length of glass is one flat piece that faces the road
@@ -298,7 +325,7 @@
     const way = y => line(y)[0], high = y => line(y)[2];
     return {len: L, alt: 49, base: Z0 + 1.6, kit: how.seed === 31 ? 22 : how.seed + 11, pal: PAL, shine: 8, plan, solids, share, way, high, eyes: [-14, -35, -70, -120, 12, -190, 45, -280, 100, -3], glass: 0.8, lift: 3.2, mist: 1.3, veil: [0.03, 0.036, 0.05],
       paint(m) { for (const c in PAL) { m['n_' + c].s = 2.6; m['g_' + c].s = 2.04; m['i_' + c] = {e: PAL[c], s: 2.4}; } },
-      suns: [[-0.5, -0.5, 0.8, 0.2, 0.06, 0.5, 0.8, 55], [0.6, 0.6, 0.6, 0.15, 0.07, 0.42, 0.9, 50]], sky: [0.004, 0.015, 0.024], jsky: [0.036, 0.048, 0.066], ground: [0.004, 0.008, 0.01], fog: [0.0024, 0.014, 26], dye: [0.8, 0.88, 1],
+      suns: grid ? [[0, 0, 1, 0.12, 0.3, 0.3, 0.3, 60]] : [[-0.5, -0.5, 0.8, 0.2, 0.06, 0.5, 0.8, 55], [0.6, 0.6, 0.6, 0.15, 0.07, 0.42, 0.9, 50]], sky: grid ? [0.012, 0.012, 0.012] : [0.004, 0.015, 0.024], jsky: [0.036, 0.048, 0.066], ground: grid ? [0.012, 0.012, 0.012] : [0.004, 0.008, 0.01], fog: [0.0024, 0.014, 26], dye: grid ? WHITE : [0.8, 0.88, 1],
       path: () => { const l = []; for (let i = 0; i <= 240; i++) { const y = i * 4, p = line(y); l.push([p[0], p[2] - Z0, -y]); } return l; }, cars, rods, hero, roads, gates, heads, beams, more};
   }
   // how it is built when nothing is said: as in Blender
@@ -306,7 +333,9 @@
   async function makeHighway(progress = () => {}, how = {}) {
     how = {...HOW, ...how}; return SplatTide.raiseCity(progress, `${22}, false, (${highwayPlan})(${JSON.stringify(how)})`, 50 * 48 * 36, highwayStore, {streets: 'Laying out the road…', fog: 'Lighting the fog…', towers: 'Building the road and the towers…'});
   }
-  const highwayStore = (st, who, haze, path, more) => ({...st, who, glows: more.glows, kinds: more.kinds, towers: more.towers, traffic: more.traffic, road: {n: 960, half: more.half, data: more.road}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
+  // the same road over an endless grid (grid.js draws that, and the sky)
+  const GRID = {...HOW, place: 'grid', road: 'on', hills: 0.35, bends: 0.55, roads: 'cross', hall: 'off', tunnel: 'off', gates: 0, blocks: 1, rise: 1}, makeGrid = (progress, how = {}) => makeHighway(progress, {...GRID, ...how});
+  const highwayStore = (st, who, haze, path, more) => ({...st, who, glows: more.glows, kinds: more.kinds, towers: more.towers, grid: more.grid, traffic: more.traffic, road: {n: 960, half: more.half, data: more.road}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
     dry: true, sight: 900, always: true, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -960, yaw: 0}, way: path, hilly: true}});
-  Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeHighway, highwayPlan, highwayStore, HIGHWAY: HOW});
+  Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeHighway, makeGrid, highwayPlan, highwayStore, HIGHWAY: HOW, GRID});
 })();
