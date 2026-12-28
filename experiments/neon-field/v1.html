@@ -182,7 +182,7 @@ void main() {
     vec3 r = reflect(d, n); r.y = abs(r.y); int k; vec3 kn; float kc, stop = uBoxN > 0 || uMan.w > 0.0 ? hit(p, normalize(vec3(d.x, -d.y, d.z)), .002, k, kn, kc) : 400.0;
     vec3 dif = vec3(0.0), spec = vec3(0.0);
     for (int i = 0; i < uN; i++) {
-      vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0); vec3 C = texelFetch(uBars, ivec2(2, i), 0).rgb * A.w;
+      vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0); if (length(A.xyz - p) * uThick > 4.5) continue; vec3 C = texelFetch(uBars, ivec2(2, i), 0).rgb * A.w;   // too far off in the haze to matter
       dif += C * onto(p, vec3(0.0, 1.0, 0.0), A.xyz, B.xyz);
       // the spot of the bar the mirrored line of sight passes nearest, and how far the floor would have to tilt to show it
       vec3 u = B.xyz - A.xyz, a = A.xyz - p; float L = max(length(u), 1e-3); u /= L;
@@ -664,7 +664,7 @@ function frame(now) {
   const was = { ...S, quarterAt: S.quarterAt };
   if (!paused) step(dt);
   // the size: never more than the card can fill in time, unless a video is being made
-  let k = Math.min(devicePixelRatio, 3) / (RENDERING ? 1 : +V.sharp); const cap = R.phone ? 1.1e6 : 4.2e6, px = innerWidth * innerHeight * k * k; if (!RENDERING && px > cap) k *= Math.sqrt(cap / px);
+  let k = Math.min(devicePixelRatio, 3) / (RENDERING ? 1 : +V.sharp); const cap = R.phone ? 1.1e6 : 3.1e6, px = innerWidth * innerHeight * k * k; if (!RENDERING && px > cap) k *= Math.sqrt(cap / px);
   const w = Math.max(2, Math.round(innerWidth * k)), h = Math.max(2, Math.round(innerHeight * k)); R.size(w, h, Math.max(2, Math.sqrt(w * h / (R.phone ? 6e4 : 2.6e5))));
   // the camera
   const ease = 1 - Math.exp(-dt * 3), D = Math.PI / 180, t = S.t, a = w / h;

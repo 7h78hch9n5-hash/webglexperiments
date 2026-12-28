@@ -162,7 +162,7 @@ void main() {
     vec3 r = reflect(d, n); r.y = abs(r.y); int k; vec3 kn; float kc, stop = uBoxN > 0 || uMan.w > 0.0 ? hit(p, normalize(vec3(d.x, -d.y, d.z)), .002, k, kn, kc) : 400.0;
     vec3 dif = vec3(0.0), spec = vec3(0.0);
     for (int i = 0; i < uN; i++) {
-      vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0); vec3 C = texelFetch(uBars, ivec2(2, i), 0).rgb * A.w;
+      vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0); if (length(A.xyz - p) * uThick > 4.5) continue; vec3 C = texelFetch(uBars, ivec2(2, i), 0).rgb * A.w;   // too far off in the haze to matter
       dif += C * onto(p, vec3(0.0, 1.0, 0.0), A.xyz, B.xyz);
       // the spot of the bar the mirrored line of sight passes nearest, and how far the floor would have to tilt to show it
       vec3 u = B.xyz - A.xyz, a = A.xyz - p; float L = max(length(u), 1e-3); u /= L;

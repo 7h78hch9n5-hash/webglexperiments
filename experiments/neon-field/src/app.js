@@ -229,7 +229,7 @@ function frame(now) {
   const was = { ...S, quarterAt: S.quarterAt };
   if (!paused) step(dt);
   // the size: never more than the card can fill in time, unless a video is being made
-  let k = Math.min(devicePixelRatio, 3) / (RENDERING ? 1 : +V.sharp); const cap = R.phone ? 1.1e6 : 4.2e6, px = innerWidth * innerHeight * k * k; if (!RENDERING && px > cap) k *= Math.sqrt(cap / px);
+  let k = Math.min(devicePixelRatio, 3) / (RENDERING ? 1 : +V.sharp); const cap = R.phone ? 1.1e6 : 3.1e6, px = innerWidth * innerHeight * k * k; if (!RENDERING && px > cap) k *= Math.sqrt(cap / px);
   const w = Math.max(2, Math.round(innerWidth * k)), h = Math.max(2, Math.round(innerHeight * k)); R.size(w, h, Math.max(2, Math.sqrt(w * h / (R.phone ? 6e4 : 2.6e5))));
   // the camera
   const ease = 1 - Math.exp(-dt * 3), D = Math.PI / 180, t = S.t, a = w / h;

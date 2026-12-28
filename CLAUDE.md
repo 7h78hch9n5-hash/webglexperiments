@@ -1759,3 +1759,5 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - Layouts Scattered / Rows / Rings (3 or 4 in a ring = gates). Turning tab = the cloner: Each row further, Each copy further, Ring twist, Later row by row (lagrow, in turns of the clock), on and on / in steps / to and fro. Patterns: lit() in bars.js.
 - Light trails (`trails`): the brightest of now and what is left of before; the tubes are drawn at six moments between two frames so the trail has no gaps. Its own, as the kit has no slow shutter.
 - A preset sets all clocks back to 0 (bars start upright). Actions Wave (W), Quarter turn (Q), Strike (X), New field (N), also as reactions.
+- Mac Studio, a frame drawn and read back: the opening look 5 ms at 1080p, 9 at 4K; full fields (150 bars) 9 to 10 at 1080p, 17 at 2560 x 1440, 23 at 4K. Live drawing is held at 3.1 million pixels, a video is always full size.
+  Checked: stills of all presets, panel, phone size, two looks on the Mac. NOT: Safari, a real phone, an MP4, real music, the motion judged by eye. Not in the studio. Not on main until the owner says so.
