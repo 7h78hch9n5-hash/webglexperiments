@@ -11,8 +11,9 @@ CloudFlight.createView = async function (gl, cellsUrl) {
   const res = await fetch(cellsUrl); if (!res.ok) throw new Error('The clouds couldn\'t be loaded.');
   const cells = new Uint8Array(await res.arrayBuffer());
 
-  function program(frag, name) {
-    const p = gl.createProgram(), sh = [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, HEAD + frag]].map(([type, src]) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; });
+  function program(frag, name, vert = VERT, spots = null) {
+    const p = gl.createProgram(), sh = [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, HEAD + frag]].map(([type, src]) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; });
+    if (spots) spots.forEach((n, i) => gl.bindAttribLocation(p, i, n));
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + ': ' + sh.map(s => gl.getShaderInfoLog(s) || '').join('') + gl.getProgramInfoLog(p));
     const U = [];
@@ -27,6 +28,8 @@ CloudFlight.createView = async function (gl, cellsUrl) {
   }
   const build = program('#define BUILD_FIELD\n' + GLSL.VOLUME + GLSL.BAKE, 'Cloud shape'), blend = program('#define BLEND_FIELD\n' + GLSL.VOLUME + GLSL.BAKE, 'Cloud between'), shine = program(GLSL.VOLUME + GLSL.BAKE, 'Cloud light');
   const trace = program(GLSL.VOLUME + GLSL.TRACE, 'Clouds'), settle = program(GLSL.SETTLE, 'Settle'), finish = program(GLSL.FINISH, 'Finish');
+
+  let dots = null, behind = null;      // made when the points are first asked for
 
   // texture units: 0 noise, 1 rough form, 2 the cloud, 3 the light in it, 4.. pictures
   const V = gl.TEXTURE_3D, T = gl.TEXTURE_2D, F = gl.FRAMEBUFFER, vao = gl.createVertexArray();
@@ -54,20 +57,20 @@ CloudFlight.createView = async function (gl, cellsUrl) {
   }
 
   /* the cloud as numbers, coarsely: how deep inside it a place lies (below 0: in clear air). The flight finds its way by it */
-  const around = {size: FIELD.map(n => n >> MIP), data: null, span: null, center: 0};
+  const around = {size: FIELD.map(n => n >> MIP), data: null, span: null, center: 0, stamp: 0};
   function readBack(c) {
     const [w, h, d] = around.size, px = new Uint8Array(w * h * 4), out = new Float32Array(w * h * d), fb = layers;
     gl.bindFramebuffer(F, fb); for (let a = 1; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], null, 0, 0);
     gl.drawBuffers([ATT[0]]); gl.readBuffer(ATT[0]);
     for (let z = 0; z < d; z++) { gl.framebufferTextureLayer(F, ATT[0], field.tex, MIP, z); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let i = 0; i < w * h; i++) out[z * w * h + i] = px[i * 4] / 255 - .5; }
     gl.framebufferTextureLayer(F, ATT[0], null, 0, 0); gl.bindFramebuffer(F, null);
-    around.data = out; around.span = c.span; around.center = c.center;
+    around.stamp++; around.data = out; around.span = c.span; around.center = c.center;
   }
   // the same while the clouds change: asked for now, fetched the next time round, so nothing has to wait for it
   const coarse = around.size[0] * around.size[1] * 4, parcel = gl.createBuffer(), arrived = new Uint8Array(coarse * around.size[2]); let asked = false;
   function askBack() {
     const [w, h, d] = around.size; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, parcel);
-    if (asked) { gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, arrived); for (let i = 0, o = around.data; i < o.length; i++) o[i] = arrived[i * 4] / 255 - .5; } else gl.bufferData(gl.PIXEL_PACK_BUFFER, arrived.length, gl.STREAM_READ);
+    if (asked) { gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, arrived); around.stamp++; for (let i = 0, o = around.data; i < o.length; i++) o[i] = arrived[i * 4] / 255 - .5; } else gl.bufferData(gl.PIXEL_PACK_BUFFER, arrived.length, gl.STREAM_READ);
     gl.bindFramebuffer(F, layers); for (let a = 1; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], null, 0, 0); gl.drawBuffers([ATT[0]]); gl.readBuffer(ATT[0]);
     for (let z = 0; z < d; z++) { gl.framebufferTextureLayer(F, ATT[0], field.tex, MIP, z); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, z * coarse); }
     gl.framebufferTextureLayer(F, ATT[0], null, 0, 0); gl.bindFramebuffer(F, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); asked = true;
@@ -81,7 +84,7 @@ CloudFlight.createView = async function (gl, cellsUrl) {
   }
 
   // pictures: the traced one (small), and the settled ones (full size, taking turns)
-  let small = null, full = null;
+  let small = null, full = null, dotted = null;
   const target = (w, h, formats) => { const fb = gl.createFramebuffer(), tex = formats.map(([f, unit, mips], i) => { const t = texture(unit, T, mips); gl.texStorage2D(T, mips ? levels([w, h]) : 1, f, w, h); gl.bindFramebuffer(F, fb); gl.framebufferTexture2D(F, gl.COLOR_ATTACHMENT0 + i, T, t, 0); return t; });
     gl.drawBuffers(formats.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); const ok = gl.checkFramebufferStatus(F) === gl.FRAMEBUFFER_COMPLETE; gl.bindFramebuffer(F, null); if (!ok) throw new Error('This graphics card can\'t draw the clouds.'); return {fb, tex, w, h}; };
   const drop = t => { if (t) { gl.deleteFramebuffer(t.fb); t.tex.forEach(x => gl.deleteTexture(x)); } };
@@ -89,6 +92,57 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     if (!small || small.w !== sw || small.h !== sh) { drop(small); small = target(sw, sh, [[HALF, 4, false], [HALF, 5, false], [gl.RGBA8, 6, false], [gl.RGBA8, 7, false]]); }
     if (!full || full[0].w !== w || full[0].h !== h) { if (full) full.forEach(drop); full = [0, 1].map(() => target(w, h, [[HALF, 8, true]])); fresh = true; }
   };
+
+  /* The clouds as points: which boxes hold a piece of the cloud's surface comes from the coarse numbers above; each box in view gets its share of the points, more the nearer it is.
+     Boxes with about as many points are drawn in one go. */
+  const boxes = {list: null, of: null, stamp: 0, seen: 0, vao: null, buf: null, blank: null}, MOST = 18;
+  function findBoxes(all) {
+    const {size: [w, h, d], data, span, center} = around, out = [];
+    for (let k = 0; k < d; k++) for (let j = 1; j < h - 1; j++) for (let i = 0; i < w; i++) {
+      let lo = 1, hi = -1; for (let n = 0; n < 7; n++) { const a = n === 1 ? 1 : n === 2 ? w - 1 : 0, b = n === 3 ? 1 : n === 4 ? -1 : 0, c = n === 5 ? 1 : n === 6 ? d - 1 : 0, v = data[((k + c) % d * h + j + b) * w + (i + a) % w]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (hi > -.45 && (lo < .32 || all)) out.push(((i + .5) / w - .5) * span[0], ((j + .5) / h - .5) * span[1] + center, ((k + .5) / d - .5) * span[2], k * h * w + j * w + i);
+    }
+    boxes.list = new Float32Array(out);
+  }
+  let pool = new Float32Array(5 * 4096);
+  function shareOut(cam, wanted, reach, aspect) {
+    const {list} = boxes, {span, size} = around, cell = span.map((s, i) => s / size[i]), rad3 = Math.hypot(...cell) / 2 + .7, near = 1 + Math.ceil(reach / span[0]);
+    const cp = Math.cos(cam.pitch), f = [Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp], half = Math.atan(Math.tan(cam.fov * rad / 2) * Math.hypot(1, aspect)), ch = Math.cos(half), sh = Math.sin(half), fx = Math.round(cam.x / span[0]), fz = Math.round(cam.z / span[2]), R = Math.min(2, near);
+    let n = 0, sum = 0;
+    for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) for (let i = 0, X = (fx + a) * span[0], Z = (fz + b) * span[2]; i < list.length; i += 4) {
+      const x = list[i] + X - cam.x, y = list[i + 1] - cam.y, z = list[i + 2] + Z - cam.z, q = x * x + y * y + z * z; if (q > reach * reach) continue;
+      const along = x * f[0] + y * f[1] + z * f[2], off = Math.sqrt(Math.max(0, q - along * along)); if (off * ch - along * sh > rad3) continue;      // outside the view's cone
+      if (n * 5 + 5 > pool.length) { const m = new Float32Array(pool.length * 2); m.set(pool); pool = m; }
+      const dist = Math.sqrt(q), w = Math.exp(-dist / 14) / Math.max(.35, dist) ** 2; pool[n * 5] = x + cam.x; pool[n * 5 + 1] = list[i + 1]; pool[n * 5 + 2] = z + cam.z; pool[n * 5 + 3] = w; pool[n * 5 + 4] = list[i + 3]; sum += w; n++;
+    }
+    const top = 2 ** MOST; let k = wanted / (sum || 1);
+    for (let t = 0; t < 4; t++) { let s = 0; for (let i = 0; i < n; i++) s += Math.min(top, pool[i * 5 + 3] * k); if (s > 0) k *= Math.min(4, wanted / s); }
+    // sorted into groups by their number of points, rounded up to the next power of two
+    const count = new Int32Array(MOST + 1), at = new Int32Array(MOST + 1), group = i => Math.max(3, Math.min(MOST, Math.ceil(Math.log2(Math.max(8, Math.min(top, pool[i * 5 + 3] * k))))));
+    for (let i = 0; i < n; i++) count[group(i)]++; for (let g = 1; g <= MOST; g++) at[g] = at[g - 1] + count[g - 1];
+    const out = new Float32Array(n * 5), put = at.slice();
+    for (let i = 0; i < n; i++) { const o = put[group(i)]++ * 5; out[o] = pool[i * 5]; out[o + 1] = pool[i * 5 + 1]; out[o + 2] = pool[i * 5 + 2]; out[o + 3] = Math.max(4, Math.min(top, pool[i * 5 + 3] * k)); out[o + 4] = pool[i * 5 + 4]; }
+    return {out, count, at, cell};
+  }
+  function drawDots(P, cam, set, w, h) {
+    if (!dots) {
+      dots = program(GLSL.DOT, 'Points', HEAD + GLSL.VOLUME + GLSL.DOTS, ['box', 'which']); behind = program(GLSL.VOLUME + GLSL.BEHIND, 'Behind the points');
+      boxes.vao = gl.createVertexArray(); boxes.buf = gl.createBuffer(); boxes.blank = texture(6, T, false); gl.texImage2D(T, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    }
+    if (!dotted || dotted.w !== w || dotted.h !== h) {
+      if (dotted) { gl.deleteRenderbuffer(dotted.depth); drop(dotted); } dotted = target(w, h, [[HALF, 4, false], [HALF, 5, false]]);
+      dotted.depth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, dotted.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); gl.bindFramebuffer(F, dotted.fb); gl.framebufferRenderbuffer(F, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, dotted.depth);
+    }
+    const all = P.skin < 1, both = P.draw === 'both', key = around.stamp + ',' + all, reach = 34; if (boxes.of !== key) { findBoxes(all); boxes.of = key; }
+    const {out, count, at, cell} = shareOut(cam, P.points, reach, w / h), v = {...set, resolution: [w, h], boxSize: cell, dotSize: P.dotSize * h / 1080, skin: P.skin, loose: P.loose, dotLight: P.dotLight, reach, mist: 12, misty: both ? 1 : 0};
+    for (let u = 4; u < 8; u++) bind(u, T, null); bind(12, T, both ? small.tex[0] : boxes.blank);
+    gl.bindFramebuffer(F, dotted.fb); gl.viewport(0, 0, w, h); behind(v); tri();
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.bindVertexArray(boxes.vao); gl.bindBuffer(gl.ARRAY_BUFFER, boxes.buf); gl.bufferData(gl.ARRAY_BUFFER, out, gl.STREAM_DRAW); [0, 1].forEach(i => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); });
+    dots(v); boxes.seen = 0;
+    for (let g = MOST; g >= 0; g--) if (count[g]) { gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 20, at[g] * 20); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 20, at[g] * 20 + 16); gl.drawArraysInstanced(gl.POINTS, 0, 2 ** g, count[g]); boxes.seen += 2 ** g * count[g]; }
+    gl.disable(gl.DEPTH_TEST); gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.bindVertexArray(vao); bind(12, T, null);
+  }
 
   let formKey = '', fieldKey = '', lightKey = '', offset = null, seq = 0, fresh = true, was = null;
   const N8 = () => new Float32Array(32), nA = N8(), nB = N8(), nQ = N8(), nC = N8(), nD = N8(), bolt = new Float32Array(8);
@@ -131,22 +185,23 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     const lights = {count: n, nA, nB, nQ, nC, nD}, sub = [(seq * .754877666 + .5) % 1 - .5, (seq * .56984029 + .5) % 1 - .5], haze = P.haze * lamp.mist;
     gl.bindFramebuffer(F, small.fb); gl.viewport(0, 0, sw, sh); for (let u = 4; u < 9; u++) bind(u, T, null);
     const direct = up(lamp.direct, P.sun), a = P.air;
-    trace({...base, ...lights, resolution: [sw, sh], angles, subpixel: sub, eye, zenith: up(lamp.zenith, a), horizon: up(lamp.horizon, a), below: up(lamp.below, a), direct, sky: up(lamp.sky, a), bounce: up(lamp.bounce, a), halo: lamp.halo,
-      fov, roll: cam.roll, seconds: P.time, scattering: P.scatter, rays: P.rays, haze, sequence: seq * .61803398875 % 1, quality: P.quality, flow: [P.shear, P.lift, P.swirl], gleam: P.gleam, bolt, boltColor: P.boltColor, boltReach: P.boltReach});
-    tri();
+    const pts = P.draw === 'points' || P.draw === 'both', set = {...base, ...lights, resolution: [sw, sh], angles, subpixel: sub, eye, zenith: up(lamp.zenith, a), horizon: up(lamp.horizon, a), below: up(lamp.below, a), direct, sky: up(lamp.sky, a), bounce: up(lamp.bounce, a), halo: lamp.halo,
+      fov, roll: cam.roll, seconds: P.time, scattering: P.scatter, rays: P.rays, haze, sequence: seq * .61803398875 % 1, quality: P.quality, flow: [P.shear, P.lift, P.swirl], gleam: P.gleam, bolt, boltColor: P.boltColor, boltReach: P.boltReach};
+    if (P.draw !== 'points') { trace(set); tri(); }
+    if (pts) drawDots(P, cam, set, w, h);
     const out = full[seq % 2], old = full[1 - seq % 2];
-    gl.bindFramebuffer(F, out.fb); gl.viewport(0, 0, w, h); bind(4, T, small.tex[0]); bind(5, T, small.tex[1]); bind(8, T, old.tex[0]);
+    gl.bindFramebuffer(F, out.fb); gl.viewport(0, 0, w, h); const now = pts ? dotted : small; bind(4, T, now.tex[0]); bind(5, T, now.tex[1]); bind(8, T, old.tex[0]);
     const p = was || {eye, angles, fov, roll: cam.roll};
-    settle({now: 4, deepNow: 5, old: 8, resolution: [w, h], small: [sw, sh], subpixel: sub, angles, oldAngles: p.angles, step3: eye.map((v, i) => v - p.eye[i]), fov, roll: cam.roll, oldFov: p.fov, oldRoll: p.roll, keep: fresh || !was ? 0 : P.keep});
+    settle({now: 4, deepNow: 5, old: 8, resolution: [w, h], small: [now.w, now.h], subpixel: sub, angles, oldAngles: p.angles, step3: eye.map((v, i) => v - p.eye[i]), fov, roll: cam.roll, oldFov: p.fov, oldRoll: p.roll, keep: fresh || !was ? 0 : pts ? Math.min(.6, P.keep) : P.keep});
     tri();
-    gl.bindFramebuffer(F, null); bind(8, T, out.tex[0]); gl.generateMipmap(T); bind(6, T, small.tex[2]); bind(7, T, small.tex[3]);
+    gl.bindFramebuffer(F, null); bind(8, T, out.tex[0]); gl.generateMipmap(T); bind(6, T, P.draw === 'points' ? boxes.blank : small.tex[2]); bind(7, T, P.draw === 'points' ? boxes.blank : small.tex[3]);
     // the fine rays round the sun
     const s = base.sun, [yaw, pitch] = angles, plane = 2 * Math.tan(fov * .5), hz = s[0] * Math.sin(yaw) + s[2] * Math.cos(yaw), dz = hz * Math.cos(pitch) + s[1] * Math.sin(pitch), x = s[0] * Math.cos(yaw) - s[2] * Math.sin(yaw), y = s[1] * Math.cos(pitch) - hz * Math.sin(pitch), q = Math.max(.01, dz) * plane, cr = Math.cos(cam.roll), sr = Math.sin(cam.roll);
     const emitter = [.5 + (x * cr + y * sr) * h / (q * w), .5 + (y * cr - x * sr) / q], edge = Math.min(emitter[0], emitter[1], 1 - emitter[0], 1 - emitter[1]), energy = dz > 0 ? Math.min(1, Math.max(0, edge * 8)) * P.rays * P.haze * lamp.halo : 0;
     gl.viewport(0, 0, w, h);
-    finish({...lights, imageTex: 8, seenA: 6, seenB: 7, resolution: [w, h], small: [sw, sh], emitter, shaft: direct.map(c => Math.sqrt(c) * energy * 1.54), eye, angles, fov, roll: cam.roll, exposure: P.exposure, glow: P.bloom, sharpen: .3, haze, white: P.white});
+    finish({...lights, imageTex: 8, seenA: 6, seenB: 7, deepTex: 5, dotted: pts ? 1 : 0, resolution: [w, h], small: [sw, sh], emitter, shaft: direct.map(c => Math.sqrt(c) * energy * 1.54), eye, angles, fov, roll: cam.roll, exposure: P.exposure, glow: P.bloom, sharpen: .3, haze, white: P.white});
     tri(); gl.bindVertexArray(null);
     was = {eye, angles, fov, roll: cam.roll}; fresh = false; seq++;
   }
-  return {draw, shape, depthAt, cut() { fresh = true; }, shifted(dz) { if (was) was.eye = [was.eye[0], was.eye[1], was.eye[2] - dz]; }};
+  return {draw, shape, boxes, depthAt, cut() { fresh = true; }, shifted(dz) { if (was) was.eye = [was.eye[0], was.eye[1], was.eye[2] - dz]; }};
 };
