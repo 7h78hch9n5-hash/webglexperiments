@@ -1398,6 +1398,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Check a phone size (390×844) as well as desktop.
 - Thumbnails launch Chromium with SwiftShader (software WebGL), so they work without a GPU.
   Frame rates measured that way mean nothing.
+- `npm run safari-check` (on the Mac; scripts/safari-check.js) opens pages in the real Safari and gathers stills, errors, frame rates and 2 s videos in check-shots/safari/, without steering the browser. LIST in it says what is opened.
 - WebGPU experiments (tunnel, gradient, dust, voids-ii) can't render in the cloud sandbox: SwiftShader's
   WebGPU loses the device, and screenshots come out blank. Their panels can still be tested there.
   Thumbnails and visual checks need a real GPU: `npm run thumbs -- --gpu` (a visible window, on the Mac Studio).
