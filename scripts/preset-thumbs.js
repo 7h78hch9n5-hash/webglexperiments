@@ -35,10 +35,11 @@ for (let i = 0; i < argv.length; i++) {
 }
 
 // What some pages need. full: with the shared effect layers, which ?clean leaves out and these looks are made with.
+// fresh: load the page anew for each preset (Ribbon Light: once Orbit has turned the light away, the next ones stay in the dark).
 // delay: ms after each preset (things that take time to build up).
 const PAGES = {
   'light-leaks': { full: true },
-  'ribbon-light': { full: true },
+  'ribbon-light': { full: true, fresh: true, delay: 2000 },
   'time-blocks': { delay: 7000 },
   'fluid-noise': { delay: 6000 },
   emitters: { delay: 9000 },
@@ -61,9 +62,12 @@ const PAGES = {
       const errors = []; page.on('pageerror', (e) => errors.push(e.message.split('\n')[0]));
       process.stdout.write('• ' + exp.slug + ' … ');
       try {
-        await page.goto(url + '/experiments/' + encodeURIComponent(exp.slug) + '/' + (P.full ? '' : '?clean'), { waitUntil: 'load', timeout: 60000 });
-        await page.waitForFunction(() => window.Confluence && Confluence.render && Confluence.render.panel, null, { timeout: 60000 });
-        await page.waitForTimeout(1500);
+        const open = async () => {
+          await page.goto(url + '/experiments/' + encodeURIComponent(exp.slug) + '/' + (P.full ? '' : '?clean'), { waitUntil: 'load', timeout: 60000 });
+          await page.waitForFunction(() => window.Confluence && Confluence.render && Confluence.render.panel, null, { timeout: 60000 });
+          await page.waitForTimeout(1500);
+        };
+        await open();
         if (P.full) {                                        // the panel takes its part of the window: widen it so that the picture is 1200
           const w = await page.evaluate(() => innerWidth);
           if (w < 1200) await page.setViewportSize({ width: 2400 - w, height: 750 });
@@ -92,6 +96,7 @@ const PAGES = {
         await settled(); await page.waitForTimeout(2000);    // the simulation gets going before the first picture
         let n = 0;
         for (const p of want) {
+          if (P.fresh && p !== want[0]) await open();
           await page.evaluate(({ name, scene }) => {
             const panel = window.Confluence.render.panel; panel.applyPreset(name);
             if (scene && panel.values.source !== scene) panel.set('source', scene);
