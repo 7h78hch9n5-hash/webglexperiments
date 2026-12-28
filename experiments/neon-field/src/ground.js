@@ -59,22 +59,30 @@ vec4 mulQ(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz,
 `;
 // rocks that fall upward. Each comes out of the ground, lies, trembles, lifts off slowly, gathers speed and is gone; then it is another rock somewhere else.
 const NG_FLY_V = NF_HEAD + NG_LAND + NG_VIEW + NF_SCAN + `
-in vec3 p; in vec3 nrm; uniform int uFrom; uniform vec4 uFly, uFly2, uWake; uniform float uByScan; out vec3 vP, vN, vL, vM; flat out vec4 vQ; flat out vec2 vK;   // uFly: clock, how high, size, tumbling; uFly2: how long they lie, how far they are seen, how far they stray
+in vec3 p; in vec3 nrm; uniform int uFrom; uniform vec4 uFly, uFly2, uWake; uniform float uByScan; uniform int uFlight; out vec3 vP, vN, vL, vM; flat out vec4 vQ; flat out vec2 vK;   // uFly: clock, how high, size, tumbling; uFly2: how long they lie, how far they are seen, how far they stray
 ` + NG_TURN + `
 vec3 dice(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return vec3(v) / 4294967295.0; }
-// the rocks the scanner lifts: they lie where they are until it comes by; then they come back down (uWake.y 0) or fly off, and others work their way out of the ground
+// the rocks the scanner lifts: they lie where they are until it comes by. Then they come back down (uWake.y 0; every pass that comes by lifts them once more, from
+// wherever they are), or fly off at an even speed until they are out of sight, and others work their way out of the ground. Those in flight are drawn pass by pass (uFlight).
+// A rock keeps its size all the way: whatever fades here goes by the place it lies at, not by where it has got to.
 void lifted() {
   uint id = uint(gl_InstanceID + uFrom); vec3 g = dice(uvec3(id, 3, 32)); float B = uFly2.y * 2.0, l = max(length(uFwd.xz), .05); vec2 mid = uCam.xz + uFwd.xz / l * uFly2.y * .75, w = g.xy * B, c = floor((mid - w) / B + .5); w += B * c;
-  uint n = uint(int(c.x) * 57 + int(c.y) + 100000); vec3 k = dice(uvec3(id, n, 33)), m = dice(uvec3(id, n, 34)); float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), life = uWake.z * (.72 + .28 * m.z); vec4 s; float base = max(land(w, 1.0, s).x, -r * .5);
-  float a = scAge(vec3(w.x, base, w.y), uWake.z * .12 * k.z, life), q = a < 0.0 ? 0.0 : a / life, up = 0.0, big = 1.0, sunk = 0.0, whole = g.z * 6.28, an = whole; vec2 off = vec2(0.0); float shake = 0.0;
-  if (a >= 0.0) {
-    shake = (1.0 - smoothstep(0.0, .5, a)) * smoothstep(0.0, .05, a);
-    if (uWake.y < .5) { float f = max(q - .62, 0.0) / .38; up = uWake.x * (.25 + .75 * k.y) * (1.0 - pow(1.0 - min(q / .5, 1.0), 2.4)) * (1.0 - f * f) + r * .4 * sin(a * 2.1 + g.x * 40.0) * sin(3.14159 * q) ;      // up quickly, it hangs there, and drops
-      off = (m.xy - .5) * uFly2.z * uWake.x * .35 * sin(3.14159 * q); an += 6.2832 * floor(1.0 + 1.99 * m.x) * sign(m.y - .5) * smoothstep(0.0, 1.0, q) * step(.01, uFly.w); }
-    else { float b = min(q / .8, 1.0); up = uWake.x * (.6 + .8 * k.y) * b * b * (.4 + .6 * b) * 1.4; off = (m.xy - .5) * 3.4 * b * b * uFly2.z; an += uFly.w * (m.z - .5) * 9.0 * b * b * (1.0 + b) * life * .2; big = 1.0 - smoothstep(.72, .8, q); if (q > .8) { big = 1.0; up = off.x = off.y = 0.0; an = whole; sunk = 1.0 - smoothstep(.8, 1.0, q); } }
+  uint n = uint(int(c.x) * 57 + int(c.y) + 100000); vec3 k = dice(uvec3(id, n, 33)), m = dice(uvec3(id, n, 34)); float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), life = uWake.z * (.72 + .28 * m.z), late = uWake.z * .12 * k.z; vec4 s; float base = max(land(w, 1.0, s).x, -r * .5);
+  float up = 0.0, sunk = 0.0, an = g.z * 6.28, shake = 0.0, t = 0.0; vec2 off = vec2(0.0); vec3 lie = vec3(w.x, base, w.y);
+  if (uWake.y < .5) {
+    float e = 0.0; for (int i = 0; i < uScN; i++) { float a = scSince(i, lie) - late; if (a <= 0.0 || a >= life) continue; float q = a / life, x = min(q / .5, 1.0), f = max(q - .62, 0.0) / .38, h = sin(3.14159 * q); t = a;
+      e += x * x * (3.0 - 2.0 * x) * (1.0 - f * f); up += r * .4 * sin(a * 2.1 + g.x * 40.0) * h * h; off += (m.xy - .5) * uFly2.z * uWake.x * .35 * h * h;      // off slowly, it hangs there, and drops
+      an += 6.2832 * floor(1.0 + 1.99 * m.x) * sign(m.y - .5) * smoothstep(0.0, 1.0, q) * step(.01, uFly.w); shake = max(shake, (1.0 - smoothstep(.1, .7, a)) * smoothstep(0.0, .05, a)); }
+    up += uWake.x * (.25 + .75 * k.y) * (e < 1.0 ? e : 1.5 - .5 * exp(2.0 - 2.0 * e));
+  } else {
+    float a = 1e3, gap = 1e3; if (uFlight >= 0) { a = scSince(uFlight, lie) - late; if (a <= 0.0) return; }
+    for (int i = 0; i < uScN; i++) { float b = scSince(i, lie) - late; if (uFlight < 0) { if (b > 0.0) gap = min(gap, b); } else if (b > a) gap = min(gap, b - a); }
+    sunk = 1.0 - smoothstep(.35 * life, .9 * life, gap);                // how far this one had come out of the ground
+    if (uFlight < 0) { if (sunk >= 1.0) return; } else { float v = (1.2 + .5 * uWake.x) * (.6 + .8 * k.y), far = a < 1.3 ? a * a / 2.6 : a - .65; up = v * far; if (up > 30.0 || a > 16.0) return;
+      off = (m.xy - .5) * .5 * uFly2.z * up; an += uFly.w * (m.z - .5) * 2.6 * far; t = a; shake = (1.0 - smoothstep(.1, .6, a)) * smoothstep(0.0, .05, a); }
   }
-  vec3 at = vec3(w.x + off.x, base + r * (.25 - .95 * sunk) + up, w.y + off.y) + vec3(sin(a * 71.0 + g.z * 9.0), 0.0, cos(a * 63.0 + k.y * 9.0)) * r * .12 * shake;
-  float z = distance(at, uCam), e = big * smoothstep(uFly2.y * 1.7, uFly2.y * 1.35, z) * smoothstep(.3, 1.0, z) * (1.0 - smoothstep(.045, .10, r / z)) * smoothstep(.0006, .0012, r / z) * smoothstep(uFly2.y, uFly2.y * .9, max(abs(w.x - mid.x), abs(w.y - mid.y))); if (e <= 0.0) return;
+  vec3 at = vec3(w.x + off.x, base + r * (.25 - 1.3 * sunk) + up, w.y + off.y) + vec3(sin(t * 71.0 + g.z * 9.0), 0.0, cos(t * 63.0 + k.y * 9.0)) * r * .10 * shake;
+  float z = distance(at, uCam), d = distance(lie, uCam), e = smoothstep(uFly2.y * 1.7, uFly2.y * 1.35, d) * smoothstep(.0006, .0012, r / d) * smoothstep(uFly2.y, uFly2.y * .9, max(abs(w.x - mid.x), abs(w.y - mid.y))); if (e <= 0.0 || z < r * 1.3 + .1) return;
   vec3 ax = normalize(m - .5 + vec3(.001)); vQ = mulQ(vec4(ax * sin(an * .5), cos(an * .5)), normalize(vec4(g - .5, k.z)));
   vec3 z3 = r * 2.0 * vec3(1.0, .55 + .4 * m.x, .65 + .35 * m.y); vL = p * z3; vM = nrm; vK = vec2(.3 + .55 * k.z, 0.0); vP = at + turn(vQ, vL * e); vN = turn(vQ, normalize(nrm / z3)); gl_Position = seenAt(vP);
 }
@@ -98,8 +106,10 @@ void main() {
   float d = distance(iA.xyz, uCam), big = max(iC.x, max(iC.y, iC.z)), k = smoothstep(uReach, uReach * .85, length(iA.xz - uCam.xz)) * smoothstep(.004, .008, big / d); if (uWay == 2) k = 1.0;
   vec3 up = vec3(0.0); vec4 Q = iB; float kind = floor(iC.w + .01);
   if (uWay != 2 && uWake.w > 0.0 && uScN > 0 && kind != 2.0 && !(kind == 3.0 && abs(iC.y - .75) < .01)) {      // lifted by the scanner: up, a slow turn there and back, and down again
-    vec3 h = fract(vec3(iA.w * 713.3 + iA.x * 5.17, iA.w * 197.1 + iA.z * 4.71, iA.w * 377.7)); float life = uWake.z * (.75 + .25 * h.y), a = h.x < uWake.w ? scAge(iA.xyz, uWake.z * (.04 + .12 * h.z), life) : -1.0;
-    if (a >= 0.0) { float q = a / life, f = max(q - .66, 0.0) / .34, e = (1.0 - pow(1.0 - min(q / .5, 1.0), 2.4)) * (1.0 - f * f), w = sin(3.14159 * min(q, 1.0)); w *= w; up.y = uWake.x * (.2 + .45 * h.y) / (1.0 + big * .8) * e + sin(a * 60.0) * .012 * (1.0 - smoothstep(0.0, .5, a)); vec3 ax = normalize(h.zxy - .5 + vec3(.01, .2, .02)); Q = mulQ(vec4(ax * sin(w * (h.z - .5) * 1.1), cos(w * (h.z - .5) * 1.1)), iB); }
+    vec3 h = fract(vec3(iA.w * 713.3 + iA.x * 5.17, iA.w * 197.1 + iA.z * 4.71, iA.w * 377.7)); float life = uWake.z * (.75 + .25 * h.y), e = 0.0, w = 0.0;
+    if (h.x < uWake.w) for (int i = 0; i < uScN; i++) { float a = scSince(i, iA.xyz) - uWake.z * (.04 + .12 * h.z); if (a <= 0.0 || a >= life) continue; float q = a / life, x = min(q / .5, 1.0), f = max(q - .66, 0.0) / .34, s = sin(3.14159 * q);
+      e += x * x * (3.0 - 2.0 * x) * (1.0 - f * f); w += s * s; up.y += sin(a * 60.0) * .012 * (1.0 - smoothstep(0.0, .5, a)); }
+    if (e > 0.0) { up.y += uWake.x * (.2 + .45 * h.y) / (1.0 + big * .8) * (e < 1.0 ? e : 1.5 - .5 * exp(2.0 - 2.0 * e)); vec3 ax = normalize(h.zxy - .5 + vec3(.01, .2, .02)); w *= (h.z - .5) * 1.1; Q = mulQ(vec4(ax * sin(w), cos(w)), iB); }
   }
   if (uHover.x > 0.0 && kind != 2.0 && !(kind == 3.0 && abs(iC.y - .75) < .01)) {        // sandbags and wire stay where they are
     vec3 h = fract(vec3(iA.w * 413.7 + iA.x * 7.31, iA.w * 97.3 + iA.z * 3.17, iA.w * 711.9)); float e = smoothstep(h.x, h.x + .2, uHover.x * 1.2);
@@ -315,7 +325,7 @@ function makeGround(gl, kit, phone) {
       go(G.fly, t, tx); if (flat) clear(); gl.bindVertexArray(bits); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
       [F.uRocks, F.uScanRocks].forEach((much, by) => {                                                  // those that fly by themselves, those the scanner lifts
         if (!much) return; const n = Math.min(MANY, Math.round(much * (phone ? 900 : 3000) / (way ? 1.5 : 1))); gl.uniform1f(G.fly.u.uByScan, by);        // fewer in the mirror: the last ones are missing there
-        for (let i = 0; i < 3; i++) { gl.uniform1i(G.fly.u.uFrom, i * MANY); gl.drawArraysInstanced(gl.TRIANGLES, first[11 + i], many[11 + i], Math.ceil(n / 3)); }
+        for (let j = -1; j < (by && F.uWake[1] ? F.uScN : 0); j++) { gl.uniform1i(G.fly.u.uFlight, j); for (let i = 0; i < 3; i++) { gl.uniform1i(G.fly.u.uFrom, i * MANY); gl.drawArraysInstanced(gl.TRIANGLES, first[11 + i], many[11 + i], Math.ceil(n / 3)); } }      // j: the rocks each pass sent off
       }); for (let i = 1; i < 4; i++) gl.enableVertexAttribArray(i);
     }
     gl.disable(gl.DEPTH_TEST);
