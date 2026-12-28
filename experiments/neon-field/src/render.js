@@ -83,9 +83,9 @@ function makeNeonRenderer(canvas) {
     const go = (q, t, extra) => {
       gl.useProgram(q.p); const u = q.u; gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.f : null); const w = t ? t.w : W, h = t ? t.h : H; gl.viewport(0, 0, w, h);
       for (const k in u) { const v = k === 'uRes' ? [w, h] : extra && extra[k] !== undefined ? extra[k] : F[k]; if (v === undefined) continue;
-        if (k === 'uN' || k === 'uWay' || k === 'uFrom' || TEX.has(k)) gl.uniform1i(u[k], v); else if (typeof v === 'number') gl.uniform1f(u[k], v); else gl['uniform' + v.length + 'fv'](u[k], v); }
+        if (ARR[k]) { gl['uniform' + ARR[k] + 'fv'](u[k], v); continue; } if (k === 'uN' || k === 'uScN' || k === 'uWay' || k === 'uFrom' || TEX.has(k)) gl.uniform1i(u[k], v); else if (typeof v === 'number') gl.uniform1f(u[k], v); else gl['uniform' + v.length + 'fv'](u[k], v); }
     };
-    const TEX = draw.TEX || (draw.TEX = new Set(['uBars', 'uNoise', 'uFar', 'uHazeA', 'uHazeB', 'uCores', 'uGround', 'uNow', 'uOld', 'uLinks', 'uLinksB', 'uGlowA', 'uGlowB', 'uTex', 'uPrev', 'uGhost', 'uLand0', 'uLand1', 'uHorA', 'uHorB', 'uMap', 'uPool', 'uEarth', 'uBig', 'uTile', 'uStuff']));
+    const ARR = { uScA: 4, uScB: 4, uScC: 4, uScF: 1 }, TEX = draw.TEX || (draw.TEX = new Set(['uBars', 'uNoise', 'uFar', 'uHazeA', 'uHazeB', 'uCores', 'uGround', 'uNow', 'uOld', 'uLinks', 'uLinksB', 'uGlowA', 'uGlowB', 'uTex', 'uPrev', 'uGhost', 'uLand0', 'uLand1', 'uHorA', 'uHorB', 'uMap', 'uPool', 'uEarth', 'uBig', 'uTile', 'uStuff']));
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true);
     for (let i = 0; i < 16; i++) bind(i, null);
     bind(0, table); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); if (n) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, n, gl.RGBA, gl.FLOAT, bars);

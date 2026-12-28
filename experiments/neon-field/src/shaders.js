@@ -54,7 +54,7 @@ void main() { vec3 d = look(vUv); float t = d.y < -1e-5 ? min(-uCam.y / d.y, 400
   if (uRug > 0.0) { float l = texelFetch(uLand0, ivec2(gl_FragCoord.xy), 0).x; if (l < t) { t = l; k = 3.0; } else if (k == 1.0 && uRug > .5) { deep = (l - t) * -d.y; if (l > 399.0 && t > 90.0) k = 0.0; } }
   o = vec4(t, k, deep, 1.0); }`;
 
-const NF_HAZE = NF_HEAD + NF_BARS + `
+const NF_HAZE = NF_HEAD + NF_BARS + NF_SCAN + NF_SHEET + `
 in vec2 vUv; uniform sampler2D uFar; uniform float uWet, uRoofWet;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;   // the haze before each spot, and the haze seen in the floor
 void main() {
@@ -68,6 +68,7 @@ void main() {
     a += C * air(uCam, d, R.x, A.xyz, B.xyz, B.w);
     if (wet) { b += C * air(p, m, gap, A.xyz, B.xyz, B.w); if (more > .02) b += C * more * air(p2, d, gap, A.xyz, B.xyz, B.w); }
   }
+  if (uScN > 0 && uScL.z > 0.0) { vec3 c = uScCol * uScL.z; a += c * scHaze(uCam, d, R.x); if (wet) b += c * scHaze(p, m, gap); }
   o0 = vec4(a * uThick, R.x); o1 = vec4(b * uThick, 1.0);
 }`;
 
@@ -151,7 +152,7 @@ const NF_RAIN_F = NF_HEAD + `
 in vec2 vP; flat in vec3 vC; flat in float vD; out vec4 o; uniform sampler2D uFar; uniform float uDrop;
 void main() { if (vD > texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).x) discard; o = vec4(vC * uDrop * (1.0 - vP.x * vP.x) * smoothstep(1.0, .2, abs(vP.y)), 1.0); }`;
 // the dust: specks that hang in the air, found from their numbers and the clock in a box that goes along with the camera; only the light shows them
-const NF_DUST_V = NF_HEAD + NF_SKY + `
+const NF_DUST_V = NF_HEAD + NF_SKY + NF_SCAN + `
 uniform sampler2D uBars; uniform int uN; uniform float uThick, uFocus, uOpen; uniform vec4 uDust; uniform vec2 uDust2; flat out vec3 vC; flat out float vD, vR;   // uDust: clock, how far it has risen, size, brightness; uDust2: the ground there, stirred
 vec3 dice(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return vec3(v) / 4294967295.0; }
 void main() {
@@ -162,7 +163,7 @@ void main() {
   vec3 a = w - uCam; float z = dot(a, uFwd); if (z < .12) return; vec3 e = a / length(a), c = vec3(0.0);
   for (int i = 0; i < uN; i++) { vec4 A = texelFetch(uBars, ivec2(0, i), 0), E = texelFetch(uBars, ivec2(1, i), 0); vec3 u = E.xyz - A.xyz, s = w - A.xyz; float L = max(length(u), 1e-3); vec3 l = A.xyz + u * clamp(dot(s, u) / (L * L), 0.0, 1.0) - w; float d = length(l) + .06;
     float on = max(dot(l / d, e), 0.0); on *= on; on *= on; c += texelFetch(uBars, ivec2(2, i), 0).rgb * A.w * L / (d * sqrt(d * d + L * L * .25)) * (.35 + 2.0 * on * on) * exp(-uThick * d); }
-  c += sky(e) * 1.2;
+  c += sky(e) * 1.2; if (uScN > 0) c += uScCol * scLine(w, .05) * 5.0 + uWkCol * scGlow(w) * .8;      // the scanner shows every speck it meets
   float px = 2.0 * uLens.y / uRes.y, big = (.5 + 2.2 * pow(h.z, 7.0)) * uDust.z * .0024 / z / px, r = max(sqrt(big * big + pow(uOpen * abs(1.0 / z - 1.0 / uFocus) / px, 2.0)), .8), top = min(r, 28.0);
   vR = top; gl_PointSize = top * 2.0 + 1.0; vD = length(a); vC = c * uDust.w * min(big * big / (r * r), 1.0) * exp(-uThick * z) * smoothstep(.12, .6, z) * smoothstep(1.0, .8, max(edge.x, max(edge.y, edge.z))) * (.55 + .45 * sin(t * (.6 + h.x * 1.4) + h.y * 40.0));
   gl_Position = vec4(vec2(dot(a, uRight), dot(a, uUp)) / uLens, 0.0, z);
@@ -173,7 +174,7 @@ void main() { if (vD > texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).x) discard; f
 const NF_BLUR = NF_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uNow; uniform vec2 uStep;
 void main() { vec3 c = vec3(0.0); float w = 0.0; for (int i = -7; i <= 7; i++) { float g = exp(-float(i * i) * .055); c += texture(uNow, vUv + uStep * float(i)).rgb * g; w += g; } o = vec4(c / w, 1.0); }`;
 
-const NF_LIGHT = NF_HEAD + NF_BARS + NF_SKY + `
+const NF_LIGHT = NF_HEAD + NF_BARS + NF_SKY + NF_SCAN + `
 in vec2 vUv; out vec4 o;
 uniform sampler2D uFar, uHazeA, uHazeB, uCores, uGround, uLinks, uLinksB, uGlowA, uGlowB, uPool, uEarth;
 uniform float uRug;
@@ -238,6 +239,10 @@ void main() {
       vec3 q = vec3(0.0); float w = 0.0, st = (.012 + al * .55) / (1.0 + t * .1);
       for (int i = -6; i <= 6; i++) { float g = exp(-float(i * i) * .06); q += texture(uLinksB, vUv + bump * vec2(.05, .16) / (1.0 + t * .12) + vec2(0.0, st * float(i) / 6.0)).rgb * g; w += g; }
       col += q / w * uCore * fr * wet * 1.6 * smoothstep(.5, 5.0, open);
+    }
+    if (uScN > 0 && !top) {                                          // the scanner's line: bright on dry ground, faint where water lies
+      float px = t * 2.0 * uLens.y / uRes.y / max(-d.y, .02), k = (.30 + 2.2 * g1.a * g2.a) * mix(1.0, .35, pud * min(uWet, 1.0)) * (1.0 - .6 * min(uRug, .5) * 2.0 * step(.5, uRug));
+      col += (uScCol * scLine(p, px) * 5.0 + uWkCol * scGlow(p) * .5) * k;
     }
     if (skyOn > 0.0 && !top) col += sky(r) * (1.0 - exp(-uThick * min(open, 60.0))) * fr * wet;
     if (uRug > 0.0 && !top) {                                         // the land's own image, where the picture has it, and the mud showing through at the edge

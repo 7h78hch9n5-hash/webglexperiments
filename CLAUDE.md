@@ -1786,3 +1786,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   another somewhere else), so nothing is stored; Speed 0 holds them in the air, below 0 they sink back. Rubble hovers (`float`) lifts a share of the thrown pieces in NG_BIT_V; those are left out of the shadow map, and the rocks throw no shadow.
   Leap (key U, reaction `leap`, beat or hit) pushes S.fly on. Over the flat floor F.land = GRAV (flat: true): only the rocks are drawn, uRug is .25 (below .5 = the floor stays the wet floor). Presets Reverse gravity, Weightless ruins.
   Mac Studio at 2033 x 1525, ms a frame: Neon field 4.5 (4.2 without dust), with rocks 5.2, Reverse gravity 6.6, Weightless ruins 9.4. NOT: Safari, a real phone, an MP4, the motion judged by eye.
+- 2026-12-28, sixth pass (the owner: a scanner as on the point clouds, with weightlessness in its trail): Scanner tab, src/scan.js (off by default; presets Scanner, Radar, Shockwave).
+  A pass is planted where the camera stood (S.scans, six at most, oldest first; radar goes along with you). scRun() in the shaders and NC.run() in JS say how far along its way a place lies: change both together.
+  Everything follows from how long ago a pass came by: the line (EARTH, LIGHT), the sheet in the haze (HAZE, scHaze), dust, tubes (NC.tube: flare, Darken the rest), glow, rocks.
+  Lifted rocks are a second batch in NG_FLY_V (uByScan, lifted()), beside those of Reverse gravity; they lie still until a pass comes and are not lifted again while in the air, which is why a pass is only forgotten once the one after it is over too.
+  Rubble: NG_BIT_V, uWake.w. Its shadows stay as they were. Action Scan (key C), reaction `scan`. NOT: Safari, a real phone, an MP4, the motion judged by eye.

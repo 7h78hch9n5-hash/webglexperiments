@@ -97,6 +97,7 @@ const NF = {};
       const way = S.forms.reduce((a, f) => a + V.fmturn * glide((f.t - Math.max(k * gap - z0, 0) / gap * V.fmlag - r3 * V.fmrnd * V.fmt) / V.fmt), 0), hot = V.touch || V.touchlean ? touched(V, S, k * 32 + j, x + wayX(V, z), y, z, dx, dy, L) : null, rr = (r5 - .5) * 360 * V.turnrnd, cl = k * V.lagrow + j * V.lagside;
       const A = (V.turn + V.turnrow * k + V.turnside * o1.n + rr + turned(V.spinway, V.spinway === 'on' ? 360 : V.spinsize, S.spin - cl) + S.quarterAt(d) + way * 360 + (V.pattern === 'music' ? b * V.mturn : 0)) * o1.m * RAD + (hot ? hot.l * V.touchlean * RAD : 0);
       if (hot) I += hot.g * V.touch;
+      if (S.scans.length || S.dim < 1) { const q = NC.tube(V, S, x + wayX(V, z), y, z); I = I * q.dim + q.flare; }
       const T = (V.tip + V.tiprow * k + (V.tipspin ? turned(V.spinway, V.spinway === 'on' ? 360 : V.spinsize, S.tip - cl) : 0)) * RAD;
       const ca = Math.cos(A), sa = Math.sin(A), ex = dx * ca + dy * sa, ey0 = dy * ca - dx * sa, ey = ey0 * Math.cos(T), ez = ey0 * Math.sin(T);
       let s0 = -L / 2, s1 = L / 2;
@@ -204,7 +205,7 @@ const NF = {};
         else if (V.netway === 'signal') { base = V.netbase; if (V.netwhen === '') { comet(f); arrive(f); } }
         for (const s of S.sends) { const g = s.t - Math.max(0, z) * .055 - h * .1; if (g >= 0 && g < 1) { comet(g * .9); arrive(g * .9); } }
         if (hits) { const key = back ? k * 32 + j : l.k * 32 + l.j; flare.set(key, Math.min(2, (flare.get(key) || 0) + hits)); }
-        const I = Math.min(D[a + 6], D[b + 6]) * mix(1, Math.min(1, Math.max(D[a + 7], D[b + 7])), V.netfollow) * V.netpow; if (I < .004) continue;
+        const I = Math.min(D[a + 6], D[b + 6]) * mix(1, Math.min(1, Math.max(D[a + 7], D[b + 7])), V.netfollow) * V.netpow * S.dim; if (I < .004) continue;
         if (base < .004 && (hi <= 0 || lo >= 1)) continue;
         const ca = V.netcol === 'own' ? own : [D[a + 8], D[a + 9], D[a + 10]], cb = V.netcol === 'own' ? own : [D[b + 8], D[b + 9], D[b + 10]];
         if (back) { const t = lo; lo = 1 - hi; hi = 1 - t; if (tail) { const t2 = lo; lo = hi; hi = t2; } }   // a tail that points the other way: from > to
