@@ -412,5 +412,9 @@
   /* what in the picture a tracker can lock onto, for a view */
   const trackOf = view => [['lasers', 'Lasers', 'each beam as it flashes, where it stands.'], ['lights', 'Lights', 'the small wandering lights.'], ['scan', 'Scan', 'spots the scan is passing over.'], ['marks', 'Marks', 'the marks of the network.']]
     .map(([id, name, tip]) => ({id, name, tip, points: () => { const v = view(); return v ? v.spots(id) : []; }}));
-  Object.assign(SplatTide, {setGate, trackOf, tabs, PRESETS, numbers, createClock});
+  /* scenes that are finished enough for the previews but not published yet: on the live site they and their presets are left out. To publish one, take it off this list */
+  const live = /\.github\.io$/.test(location.hostname) && !location.pathname.includes('/preview/');
+  const HELD = live ? ['dusk', 'grid'] : [];
+  for (const [id, looks] of [['dusk', /^Fog City/], ['grid', /^(Grid Highway|On the grid)/]]) if (HELD.includes(id)) for (let i = PRESETS.length; i--;) if (looks.test(PRESETS[i].name)) PRESETS.splice(i, 1);
+  Object.assign(SplatTide, {HELD, setGate, trackOf, tabs, PRESETS, numbers, createClock});
 })();
