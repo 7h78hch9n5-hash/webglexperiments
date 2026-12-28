@@ -2184,19 +2184,22 @@ void main(){
       float hollow = rn(vec2(u * 0.22 + 3.0, y * 0.0625), uSize.x * 0.0625) * 0.5 + rn(vec2(u * 0.7 + 9.0, y * 0.25), uSize.x * 0.25) * 0.3 + rn(vec2(u * 2.1, y), uSize.x) * 0.14 + rn(vec2(u * 7.0, y * 4.0), uSize.x * 4.0) * 0.06, track = 0.5 - 0.5 * cos(3.14159 * u);
       hollow += 0.07 * track + 0.1 * smoothstep(uSize.y - 2.4, uSize.y - 0.8, abs(u)); float cut = mix(0.93, 0.3, uWetA.y), pool = smoothstep(cut - 0.05, cut + 0.07, hollow) * step(0.001, uWetA.y), damp = smoothstep(cut - 0.4, cut, hollow); if (uWetB.w > 0.5) { pool = mix(0.94, 1.0, pool); damp = 1.0; }
       float close = 1.0 / (1.0 + dist / 9.0); vec2 g = vec2(u, mod(y, uSize.x)), fine = (vec2(h2(floor(g * 45.0)), h2(floor(g * 45.0) + 57.0)) - 0.5) * smoothstep(16.0, 3.0, dist);
-      vec2 slope = fine * 0.1 * (1.0 - pool) * uWetA.z + (vec2(rn(vec2(u * 1.7, y * 2.0), uSize.x * 2.0), rn(vec2(u * 1.7 + 40.0, y * 2.0), uSize.x * 2.0)) - 0.5) * mix(0.016, 0.004, pool); float splash = 0.0;
+      vec2 slope = fine * 0.1 * (1.0 - pool) * (1.0 - uWetB.w) * uWetA.z + (vec2(rn(vec2(u * 1.7, y * 2.0), uSize.x * 2.0), rn(vec2(u * 1.7 + 40.0, y * 2.0), uSize.x * 2.0)) - 0.5) * mix(0.016, 0.004, pool); float splash = 0.0;
       if (uWetB.x > 0.0) { vec3 k = rain(g * 1.4 / uWetB.y, 0.12 + 0.88 * uWetB.x) * mix(0.3, 1.0, pool) * pow(close, 0.5); slope += k.xy * 0.28; splash = k.z; }
-      float rough = uWetA.z * mix(mix(0.42, 0.26, damp), 0.012, pool) + 0.0015, jit = h2(gl_FragCoord.xy + 0.5); vec3 sum = vec3(0.0); float all = 0.0; vec2 res = vec2(textureSize(uHot, 0)); const int K = 9, M = 14;
+      float rough = uWetA.z * mix(mix(0.42, 0.26, damp), 0.012, pool) * (1.0 - uWetB.w) + uWetA.z * 0.008 * uWetB.w + 0.0015, jit = h2(gl_FragCoord.xy + 0.5); vec3 sum = vec3(0.0); float all = 0.0; vec2 res = vec2(textureSize(uHot, 0)); int K = uWetB.w > 0.5 ? 5 : 9, M = uWetB.w > 0.5 ? 30 : 14;      // (a polished floor: fewer looks, each followed more closely)
       for (int i = 0; i < K; i++) {
         float a0 = (float(i) + jit) / float(K) * 2.0 - 1.0, a = a0 * (0.35 + 0.65 * a0 * a0) - 0.3 * (1.0 - pool), w = exp(-1.6 * a0 * a0), side = fract(float(i) * 0.618 + jit) - 0.5; vec3 n = normalize(N + T * (slope.y + a * rough) + S * (slope.x + side * rough * 0.5)), r = reflect(d, n); float up = dot(r, N); if (up < 0.012) r = normalize(r + N * (0.012 - up));
         // along it, in steps that grow, until it has gone behind something; then back and forth to where
-        float t = 0.0, last = 0.0, grow = exp2(9.2 / float(M)), step = 0.9 * (0.7 + 0.6 * jit); vec3 s = vec3(0.0); bool hit = false;
-        for (int j = 0; j < M; j++) { last = t; t += step; step *= grow * 0.985; s = see(p + r * t); if (s.z < 0.2 || s.y > 1.0 || s.x < 0.0 || s.x > 1.0) break; float at = lin(textureLod(uDepth, s.xy, 0.0).r); if (at < s.z - 0.02 && at > s.z - (t - last) * 1.3 - 0.6) { hit = true; break; } }
-        if (hit) { float lo = last, hi = t; for (int j = 0; j < 4; j++) { float m = 0.5 * (lo + hi); vec3 e = see(p + r * m); if (lin(textureLod(uDepth, e.xy, 0.0).r) < e.z - 0.02) hi = m; else lo = m; } t = hi; s = see(p + r * t); }
-        else if (s.z > 0.2) { t = max(t, 400.0); s = see(p + r * 1500.0); }
-        float wide = rough * 1.3 / float(K) * uProj[1][1] * res.y * t / (t + dist), lod = max(log2(max(1.0, wide * 3.4)), 1.3 * (1.0 - pool)); vec2 to = clamp(s.xy, 0.003, 0.997); w *= smoothstep(-0.25, 0.02, s.x) * smoothstep(1.25, 0.98, s.x) + 0.02;
-        float f = 0.03 + 0.97 * pow(1.0 - clamp(dot(r, n), 0.0, 1.0), 3.6); sum += textureLod(uHot, to, lod).rgb * f * w; all += w; }
-      sum *= uWetA.w * mix(mix(1.05, 1.35, damp), 1.25, pool) * edge * uWetA.x / all;
+        float t = 0.0, last = 0.0, grow = exp2(9.2 / float(M)), step = 0.9 * (0.7 + 0.6 * jit); vec3 s = vec3(0.0); bool hit = false, front = true; int j = 0;
+        for (j = 0; j < M; j++) { last = t; t += step; step *= grow * 0.985; s = see(p + r * t); if (s.z < 0.2 || s.y > 1.0 || s.x < 0.0 || s.x > 1.0) break; float at = lin(textureLod(uDepth, s.xy, 0.0).r); 
+          if (uWetB.w > 0.5) { bool behind = at < s.z - 0.02; if (behind && front) { float lo = last, hi = t, gap = 0.0; for (int k = 0; k < 7; k++) { float m = 0.5 * (lo + hi); vec3 e = see(p + r * m); gap = e.z - lin(textureLod(uDepth, e.xy, 0.0).r); if (gap > 0.02) hi = m; else lo = m; } vec3 e = see(p + r * hi); if (e.z - lin(textureLod(uDepth, e.xy, 0.0).r) < 0.15 + 0.03 * e.z) { t = hi; s = e; hit = true; break; } } front = !behind; continue; }      // (into a surface, or only behind something that stands before it: then on)
+          if (at < s.z - 0.02 && at > s.z - (t - last) * 1.3 - 0.6) { hit = true; break; } }
+        if (hit && uWetB.w > 0.5) ; else if (hit) { float lo = last, hi = t; for (int j = 0; j < 4; j++) { float m = 0.5 * (lo + hi); vec3 e = see(p + r * m); if (lin(textureLod(uDepth, e.xy, 0.0).r) < e.z - 0.02) hi = m; else lo = m; } t = hi; s = see(p + r * t); }
+        else if (s.z > 0.2 && uWetB.w < 0.5) { t = max(t, 400.0); s = see(p + r * 1500.0); }
+        float lost = !hit && j == M && uWetB.w > 0.5 ? 1.0 : 0.0; w *= 1.0 - 0.95 * lost;      // (it went by behind something: what it met can't be seen)
+        float wide = rough * 1.3 / float(K) * uProj[1][1] * res.y * t / (t + dist), lod = max(log2(max(1.0, wide * 3.4)), 1.3 * (1.0 - pool)) + 4.0 * lost; vec2 to = clamp(s.xy, 0.003, 0.997); w *= smoothstep(-0.25, 0.02, s.x) * smoothstep(1.25, 0.98, s.x) + 0.02;
+        float f = 0.03 + 0.97 * pow(1.0 - clamp(dot(r, n), 0.0, 1.0), 3.6); sum += textureLod(uHot, to, lod).rgb * f * w * (1.0 - 0.7 * lost); all += w; }
+      sum *= uWetA.w * mix(mix(1.05, 1.35, damp), 1.25, pool) * (1.0 - 0.6 * uWetB.w) * edge * uWetA.x / all;
       // the asphalt itself: chips of stone, darker where it is wet and nearly black under water
       float chips = 1.0 + (h2(floor(g * 60.0)) - 0.5) * 0.9 * smoothstep(12.0, 2.0, dist) * (1.0 - pool) + (rn(vec2(u * 9.0, y * 8.0), uSize.x * 8.0) - 0.5) * 0.35 * smoothstep(50.0, 8.0, dist);
       vec3 base = was.rgb * chips * mix(1.0, mix(1.0, mix(0.62, 0.3, pool), uWetB.z), uWetA.x * edge); base += textureLod(uHot, vUv, 6.0).rgb * splash * 0.35 * uWetA.x;
