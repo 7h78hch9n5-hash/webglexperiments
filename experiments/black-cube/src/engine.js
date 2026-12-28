@@ -138,5 +138,5 @@ Cube.createView = function (gl) {
     use(P('last')); tex('t', now.t); tex('tGlow', up.t); put(q); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); quad();
     for (const k in UNIT) free(k); gl.bindVertexArray(null);
   }
-  return { render, picture, restart() { if (T) T.fresh = true; } };
+  return { render, picture, ready(m) { const was = mode; mode = { OPEN: 0, FIELD: 0, ROOM: 0, ...m }; for (const k in SRC) if (k !== 'tube' || m.ROOM) P(k); mode = was; }, restart() { if (T) T.fresh = true; } };
 };

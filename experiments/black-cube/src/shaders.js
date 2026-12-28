@@ -449,7 +449,7 @@ void main() {
   hz += roomAir(P, R, te);
 #endif
 #ifdef FIELD
-  hz += fieldAir(P, R, te, 5, 2);
+  hz += fieldAir(P, R, te, 4, 1);
 #else
   for (float i = 0.0; i < 5.0; i++) { float s = toward(P, R, uO, 0.0, te, (i + 0.5) / 5.0, 0.35, w); hz += air(P + R * s) * w * 0.2; }
 #endif
@@ -510,7 +510,7 @@ void main() {
 #endif
   if (uMir.x > 0.0) { vec3 hz = vec3(0.0); float w;
 #ifdef FIELD
-    hz += fieldAir(Q, R, te, 5, 2);
+    hz += fieldAir(Q, R, te, 4, 1);
 #else
     for (float i = 0.0; i < 4.0; i++) { float s = toward(Q, R, uO, 0.0, te, (i + 0.5) / 4.0, 0.5, w); hz += air(Q + R * s) * w * 0.25; }
 #endif

@@ -159,7 +159,7 @@ function look(w, h) {
   // the video: how it lies on a face, and the cube as the camera sees it
   const map = ['each', 'round', 'corner', 'mirror', 'flat'].indexOf(V.vmap), side2 = laid([1, 4, 2, 1, 1][map]), lid = laid(1), axes = [R, U, f], into = v => axes.map(x => x[0] * v[0] + x[1] * v[1] + x[2] * v[2]), vm = [0, 1, 2].flatMap(i => into(M.slice(i * 3, i * 3 + 3)));
   const room = roomOf(), field = fieldOf(O, reach, eye, R, U, f, tx, ty);
-  return { open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? 8 : open ? 26 : 18, atlas: coarse ? 256 : 512,
+  return { open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? (field ? 6 : 8) : field ? 10 : open ? 26 : 18, atlas: coarse ? 256 : 512,
     uFace: [0, 1, 2, 3, 4, 5].map(i => face(i) * all), uPat: [LAYS.indexOf(V.lay), V.cells, V.gap, V.line], uPlay: [WAYS.indexOf(V.way), S.p, V.waves, V.tail], uLit: [V.share, V.rest, V.soft, S.seed],
     uMix: [['none', 'some', 'height', 'round', 'tail', 'faces'].indexOf(V.by), V.mixc, ['square', 'round', 'diamond', 'plus', 'outline'].indexOf(V.cell), ['up', 'flat', 'mix'].indexOf(V.barway)], uPulse: [band, band < 1.6 ? p0.s * 1.6 : 0, V.pulsew, V.inset], uC1: col(V.c1), uC2: col(V.c2), uPower: V.power * V.power * 2.2, uBounce: .1 + .5 * V.wet,
     uHaze: [V.haze * .6, V.patch, V.low, S.drift], uBack: [...back, V.back * V.back * 1.6], uBackC: col(V.cb), uAirC: col(V.ca),
@@ -200,6 +200,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+if (view && !RENDERING) [{ OPEN: 1 }, { FIELD: coarse ? 9 : 16 }, { ROOM: 24 }].forEach((m, i) => setTimeout(() => view && view.ready(m), 1500 + i * 900));        // so the first time it opens doesn't make you wait
 </script>
 </body>
 </html>
