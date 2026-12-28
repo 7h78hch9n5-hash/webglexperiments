@@ -1557,7 +1557,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   over the flat floor. src/ground.js came from the neon field's (branch `claude/project-thread-bgebqx`) but is this page's own now: the two are not kept the same. New ground = key G. Six presets (LAND in controls.js), Crater to Field over ruins; 40 in all.
   The land is worked out in metres: place in the land = place in the scene x uGk.x, less uGk.y along z (a field's travel). Water always stands at height 0, where the flat floor lies; a hollow is dug under every cube so its light finds water. Cube.LAND (shaders.js) and LANDS.at (ground.js) are the same sum: change both.
   Order: ground.js draws land, pieces and rocks (distance, normal, gloss), once more upside down for the pools, and a map from above for shadows; EARTH lights that with everything that shines; FLOOR (with LAND) lays it in; EDGES smooths it at the end. All of it is compiled in only while used.
-  Checked in the sandbox: stills, desktop, 390 wide, an MP4, every older preset tried is unchanged. NOT: Safari, a real phone, the feel of the rocks' motion.
+  Checked in the sandbox (stills, desktop, 390 wide, an MP4, older presets unchanged) and on the Mac Studio at 2560 x 1440: 10 to 14 ms a frame, 7 on the flat floor. NOT: Safari, a real phone, the feel of the rocks' motion.
 
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
 
