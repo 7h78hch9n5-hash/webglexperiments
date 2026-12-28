@@ -2669,7 +2669,7 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
         film.fine = !small; film.a = sums(); if (film.fine && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { for (const t of film.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); } film.all = []; film.fine = false; film.a = sums(); }
         const cell = Math.max(8, Math.round(Math.min(w, h) / 40)); film.swift = [0, 1].map(() => make(Math.max(1, Math.ceil(w / cell)), Math.max(1, Math.ceil(h / cell)), 'half')); film.out = make(w, h, 'plain');
       }
-      const film = T.film, hot = 0.985 * Math.pow(P.shutlight, 0.25), rolling = P.shutway === 'flow', no = rolling ? 'flow' : Math.floor(S.clock / P.shutter + 1e-4); let dt = S.dt || 0, first = T.fresh;
+      const film = T.film, hot = 1 - Math.pow(10, -2.6 * Math.pow(P.shutlight, 2.2)), rolling = P.shutway === 'flow', no = rolling ? 'flow' : Math.floor(S.clock / P.shutter + 1e-4); let dt = S.dt || 0, first = T.fresh;
       // while everything stands still (Pause) the picture stays as it was caught; a look round or a changed setting shows
       const still = film.clock === S.clock, seen = still ? Object.keys(P).map(k => String(P[k])).join('|') + V.join() : ''; const held = still && !first && (film.key === '' || film.key === seen); film.key = seen; film.clock = S.clock;
       if (still && !held) { film.sum = 0; dt = dt || 1 / 60; }
