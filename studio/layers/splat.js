@@ -95,8 +95,9 @@ export default {
         if (f.jumped || first) {
           clock.jump(P, f.t); if (fixed) q.amt = 1; else if (f.rendering) q.amt = 0;
           S.sync = true;
-          if (f.rendering && (P.trail > 0.001 || P.echo > 0.001 || P.mosh > 0.001)) {                   // the moments before, for what trails, the echo and the datamosh remember
-            const n = 24, dt = 1 / 30; clock.jump(P, f.t - n * dt); if (fixed) { q.x = +V.ptrx; q.y = +V.ptry; }
+          if (f.rendering && (P.trail > 0.001 || P.echo > 0.001 || P.mosh > 0.001 || P.shutter > 0.001)) {                   // the moments before, for what trails, the echo and the datamosh remember
+            // (a slow shutter: for as long as it has been open, and at least one whole picture before that)
+            const open = !(P.shutter > 0.001) ? 0 : P.shutway === 'flow' ? 1.5 * P.shutter : P.shutter + f.t % P.shutter, dt = 1 / 30, n = Math.min(300, Math.max(24, Math.ceil(open / dt) + 1)); clock.jump(P, f.t - n * dt); if (fixed) { q.x = +V.ptrx; q.y = +V.ptry; }
             for (let i = 0; i < n; i++) { view.render(out.fb, out.w, out.h, P, S); S.fresh = false; clock.step(P, dt); }
           }
           first = false;

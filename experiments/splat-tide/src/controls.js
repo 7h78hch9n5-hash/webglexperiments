@@ -14,7 +14,7 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'}, XRAY = v => v.mode === 'points' && v.ptlook === 'xray' || v.xcut !== 'off', XCUT = v => v.xcut !== 'off', WAKE = ['wakeglow', 'wakelift', 'wakeloose', 'wakeswell', 'wakebuzz', 'wakegone', 'wakecol'], SCAN = {scan: '>0'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
+  const PTS = {mode: 'points'}, XRAY = v => v.mode === 'points' && v.ptlook === 'xray' || v.xcut !== 'off', XCUT = v => v.xcut !== 'off', WAKE = ['wakeglow', 'wakelift', 'wakeloose', 'wakeswell', 'wakebuzz', 'wakegone', 'wakecol'], SCAN = {scan: '>0'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, OPEN = {shutter: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
 
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
@@ -274,6 +274,16 @@
           K('bloom', 'Bloom', 0, 2, .01, .5, off(pct), 'Bright parts glow. A bright scene glows less.'), K('glowwide', 'Wide glow', 0, 2, .01, 0, off(pct), 'A second, much wider and softer glow, in the colour of the light: neon in damp air.', {bloom: '>0'}),
           K('hal', 'Halation', 0, 2, .01, .5, off(pct), 'Film\'s red-orange glow round bright lights.'),
           K('streak', 'Streaks', 0, 2, .01, .5, off(pct), 'Bright parts stretch sideways into blue lines, as in a cinema lens.')]},
+        {name: 'Slow shutter', open: true, rows: [
+          K('shutter', 'Shutter open', 0, 8, .05, 0, v => v ? v.toFixed(2) + ' s' : 'off', 'As with a camera whose shutter stays open: everything that moves in that time is drawn out, lights leave lines, and what stands still stays sharp.'),
+          seg('shutway', 'Pictures', [['flow', 'Flowing'], ['shots', 'Shot by shot'], ['build', 'Filling up']], 'flow', 'Flowing: the picture always holds the last moments, the older the fainter. Shot by shot: one finished photo after another, each for as long as the shutter is open. Filling up: you watch each photo fill with light, then the next one starts.', OPEN),
+          K('shutlight', 'Light trails', 0, 1, .01, .6, off(pct), 'How strongly bright things burn themselves in as they pass. Off: they are mixed in evenly with the rest and nearly vanish.', OPEN),
+          K('shutflash', 'Flash', 0, 1, .01, 0, off(pct), 'A flash as the shutter closes: this much of the picture of right now lies sharp over the smear.', OPEN),
+          K('shutgain', 'Exposure', .25, 4, .05, 1, x2, 'Brighter or darker, as a photo that got more or less light.', OPEN),
+          sub('While it is open', OPEN),
+          K('shuthand', 'Unsteady hand', 0, 6, .05, 0, off(x2), 'The camera wavers, so every light scribbles.', OPEN),
+          K('shutzoom', 'Zoom', -2, 2, .02, 0, v => v ? pct(v) : 'off', 'The lens zooms in (right) or out (left) during each picture: everything streaks out of the middle.', OPEN),
+          K('shutturn', 'Turn', -180, 180, 1, 0, v => v ? deg(v) : 'off', 'The camera turns round the middle of the picture during each picture.', OPEN)]},
         {name: 'Trails', open: true, rows: [
           K('trail', 'Trails', 0, .97, .01, .6, off(pct), 'Bright parts leave a fading trace.'),
           K('echo', 'Depth echo', 0, 1, .01, .4, off(pct), 'The distance lags a moment behind what is near.', PTS)]},
@@ -302,7 +312,7 @@
       ]},
     ];
   }
-  const QUIET = {mosaic: 0, edge: 0, scan: 0, lights: 0, head: 0, nodes: 0, rise: 0, gust: 0, shimmer: 0, echo: 0, trail: 0, grade: 0, bend: 0, bloom: .25, glowwide: 0, hal: 0, streak: 0, mosh: 0, sort: 0, chroma: 0, grain: .15};
+  const QUIET = {shutter: 0, mosaic: 0, edge: 0, scan: 0, lights: 0, head: 0, nodes: 0, rise: 0, gust: 0, shimmer: 0, echo: 0, trail: 0, grade: 0, bend: 0, bloom: .25, glowwide: 0, hal: 0, streak: 0, mosh: 0, sort: 0, chroma: 0, grain: .15};
   const PRESETS = [
     {name: 'Tide', desc: 'As it was first made: everything moving.', values: {}},
     {name: 'Daylight', desc: 'The jungle as it is, in full splats.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, aperture: .015}},
@@ -336,6 +346,10 @@
     {name: 'Signs only', desc: 'For the Neon Highway: no buildings at all, only the road, the traffic and a drift of neon signs.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: .15, air: .6, airpatch: .15, airdrift: 1, fog: 0, fov: 62, breath: .2, drift: 0, bloom: .4, glowwide: .45, ptr: 0, hal: .1, grain: .08, chroma: .05, neon: .05, bank: 4, bare: 'none', boards: 'off', floaty: .7}},
     {name: 'Fog City ring', desc: 'For Fog City: the whole city bends up, closes into a ring and hangs upside down in the fog overhead.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 92, breath: .5, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .15, cityup: 1, pitch: 55}},
     {name: 'Fog City wrung', desc: 'For Fog City: the avenue bends away to the right while the city rolls over around you.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 70, breath: .5, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .15, cityup: 0.35, cityside: 0.4, citytwist: 0.45, pitch: 6}},
+    {name: 'Slow shutter drive', desc: 'For the Neon Highway: half a second of driving in every picture, signs and lamps drawn out into streaks.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: 0, air: 1, airpatch: .15, airdrift: 1, fog: 0, fov: 70, breath: .2, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .15, grain: .12, chroma: .05, neon: .05, bank: 4, cartrail: 0, shutter: .5, shutlight: .7, shutflash: .1}},
+    {name: 'Light trails', desc: 'For the Neon Highway: the camera stands still over the road, the shutter stays open and the traffic draws lines of light.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: 0, air: 1, airpatch: .15, airdrift: 1, fog: 0, fov: 62, breath: 0, sway: 0, drift: 0, glide: 0, up: 3.5, pitch: -7, bloom: .45, glowwide: .5, ptr: 0, hal: .15, grain: .12, chroma: .05, neon: .05, cartrail: 0, cardens: 4, shutter: 3, shutlight: .75}},
+    {name: 'Zoom burst', desc: 'One photo after another, each with the lens pulled in while the shutter is open.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: 0, bloom: .6, hal: .3, shutter: .5, shutway: 'shots', shutlight: .7, shutzoom: .6, shutflash: .15}},
+    {name: 'Light painting', desc: 'The shutter stays open while the camera wavers: every light scribbles.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: 0, bloom: .6, hal: .3, shutter: 1, shutway: 'shots', shutlight: .85, shuthand: 1.6, shutflash: .15}},
     {name: 'Zoom lens', desc: 'The middle is sharp, the edges are pulled out of it and go soft.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'zoom', bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Streak lens', desc: 'Light drawn out along a slant beside a clear strip.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'line', prismdir: 52, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
     {name: 'Repeat lens', desc: 'The picture stands beside itself, softer each time.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, prism: 1, prismkind: 'again', prismdir: 0, bloom: .7, hal: .5, streak: .15, grain: .2, trail: 0}},
