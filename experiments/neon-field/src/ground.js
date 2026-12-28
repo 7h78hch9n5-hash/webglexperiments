@@ -78,7 +78,7 @@ void lifted() {
     float a = 1e3, gap = 1e3; if (uFlight >= 0) { a = scSince(uFlight, lie) - late; if (a <= 0.0) return; }
     for (int i = 0; i < uScN; i++) { float b = scSince(i, lie) - late; if (uFlight < 0) { if (b > 0.0) gap = min(gap, b); } else if (b > a) gap = min(gap, b - a); }
     sunk = 1.0 - smoothstep(.35 * life, .9 * life, gap);                // how far this one had come out of the ground
-    if (uFlight < 0) { if (sunk >= 1.0) return; } else { float v = (1.2 + .5 * uWake.x) * (.6 + .8 * k.y), far = a < 1.3 ? a * a / 2.6 : a - .65; up = v * far; if (up > 30.0 || a > 16.0) return;
+    if (uFlight < 0) { if (sunk >= 1.0) return; } else { float v = (1.2 + .5 * uWake.x) * (.6 + .8 * k.y), far = a < 2.4 ? a * a / 4.8 : a - 1.2; up = v * far; if (up > 30.0 || a > 16.0) return;
       off = (m.xy - .5) * .5 * uFly2.z * up; an += uFly.w * (m.z - .5) * 2.6 * far; t = a; shake = (1.0 - smoothstep(.1, .6, a)) * smoothstep(0.0, .05, a); }
   }
   vec3 at = vec3(w.x + off.x, base + r * (.25 - 1.3 * sunk) + up, w.y + off.y) + vec3(sin(t * 71.0 + g.z * 9.0), 0.0, cos(t * 63.0 + k.y * 9.0)) * r * .10 * shake;

@@ -55,7 +55,7 @@ const NC = { MOST: 12 };
     if (S.scanGo) S.scanGo.since += dt;
     if (V.scan > 0 && V.scanon === 'auto' && F.uCam) { const g = S.scanGo, due = g ? g.since - g.secs - V.scanrest : 0; if (due >= 0) NC.start(V, S, F, 1, Math.min(due, .1)); }
     // one is forgotten when all it did is over: everything has landed, or has flown out of sight (30 m up, 16 s at most: lifted() in ground.js)
-    const gone = V.wakethen === 'off' && V.wakerocks > 0 ? Math.min(16, 30 / (.6 * (1.2 + .5 * V.wakeh)) + .7) + V.wakelen * .12 : 0, stays = Math.max(V.wakelen * 1.3, gone, V.scandark === 'near' ? V.scanafter : 0);
+    const gone = V.wakethen === 'off' && V.wakerocks > 0 ? Math.min(16, 30 / (.6 * (1.2 + .5 * V.wakeh)) + 1.2) + V.wakelen * .12 : 0, stays = Math.max(V.wakelen * 1.3, gone, V.scandark === 'near' ? V.scanafter : 0);
     while (S.scans.length && S.scans[0].t > S.scans[0].secs + stays) S.scans.shift();
   };
   const bright = (V, q) => { const u = q.t / q.secs; return u >= 1 ? 0 : q.s * (q.whole ? 1 : ss(0, Math.max(.02, V.scanfade * .25), u) * ss(0, Math.max(.02, V.scanfade), 1 - u)); };
