@@ -2221,7 +2221,7 @@ void main(){
 precision highp float; precision highp sampler3D;
 uniform vec3 uEye, uCol; uniform float uPass, uGlow, uPx, uDrawn; in vec3 vP; in vec2 vQ; flat in vec3 vA, vB, vFog; flat in vec2 vK; out vec4 o;
 // for a slow shutter a car is brightest at its two ends, so that it leaves two lines with a paler band between them
-vec3 drawn(float x){ float e = smoothstep(0.8, 0.94, abs(x)); return min(mix(uCol, vec3(1.0), 0.22 * e) * mix(0.5, 1.08, e), 1.0) * pow(vK.x, 0.3) * min(1.0, 0.45 + 0.55 * uGlow); }
+vec3 drawn(float x){ float e = smoothstep(0.7, 0.88, abs(x)); return min(mix(uCol, vec3(1.0), 0.22 * e) * mix(0.5, 1.08, e), 1.0) * pow(vK.x, 0.3) * min(1.0, 0.45 + 0.55 * uGlow); }
 void main(){
   float on = vK.x * vK.y; if (uPass > 2.5) { o = vec4(drawn(vQ.x) * vK.y, 0.0); return; } if (uPass > 1.5) { float x = max(abs(vQ.x) - 0.8, 0.0), y = vQ.y + 0.4; y *= y > 0.0 ? 1.8 : 0.75; float h = 0.55 / (0.55 + x * x + y * y), win = max(0.0, 1.0 - abs(vQ.x) / 5.0) * max(0.0, 1.0 - pow((vQ.y + 3.0) / 7.0, 2.0)); o = vec4(uCol * 0.42 * uGlow * h * h * win * on, 0.0); return; }
   // how near this line of sight comes to the bar
