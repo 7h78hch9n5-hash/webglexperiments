@@ -36,6 +36,7 @@ for (let i = 0; i < argv.length; i++) {
 
 // What some pages need. full: with the shared effect layers, which ?clean leaves out and these looks are made with.
 // fresh: load the page anew for each preset (Ribbon Light: once Orbit has turned the light away, the next ones stay in the dark).
+// still: no pointer over the picture (in Splat Tide it pushes a hole into the points).
 // delay: ms after each preset (things that take time to build up).
 const PAGES = {
   'light-leaks': { full: true },
@@ -43,7 +44,7 @@ const PAGES = {
   'time-blocks': { delay: 7000 },
   'fluid-noise': { delay: 6000 },
   emitters: { delay: 9000 },
-  'splat-tide': { delay: 6500 },
+  'splat-tide': { delay: 6500, still: true },
 };
 
 (async () => {
@@ -91,7 +92,7 @@ const PAGES = {
         if (!want.length) { console.log('all there'); continue; }
         const order = [...new Set(want.map((p) => p.scene))]; want.sort((a, b) => order.indexOf(a.scene) - order.indexOf(b.scene));   // each scene is built once
         fs.mkdirSync(dir, { recursive: true });
-        await page.mouse.move(600, 375);
+        if (!P.still) await page.mouse.move(600, 375);
         const settled = () => page.waitForFunction(() => !(Confluence.render.busy && Confluence.render.busy()), null, { timeout: 180000, polling: 250 });
         await settled(); await page.waitForTimeout(2000);    // the simulation gets going before the first picture
         let n = 0;
