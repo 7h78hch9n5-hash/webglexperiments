@@ -1,5 +1,23 @@
 [
   {
+    "slug": "cloud-flight",
+    "title": "Cloud Flight",
+    "date": "2026-12-28",
+    "tags": [
+      "clouds",
+      "3d",
+      "neon"
+    ],
+    "description": "A flight through real-looking clouds that never ends, by day, at dusk or by moonlight, with neon shapes hung in them: their light soaks into the cloud around them, and cloud in front hides them. Lightning too. The clouds are made from Cloud Lab by Lovis Odin.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-28",
+        "note": "First version: flight, neon in the clouds, lightning"
+      }
+    ]
+  },
+  {
     "slug": "neon-field",
     "title": "Neon Field",
     "date": "2026-12-28",
