@@ -12,8 +12,33 @@
    - OPEN   the cube is cut into a regular block of pieces (uN) that move apart; rays walk from piece to piece, faces that were inside shine (core), and what
             leaves the whole block is asked of six more pictures, its outer hull with the bright gaps drawn in (their alpha = the gaps alone, which beam() throws into the air)
    - FIELD  the cube stands in a grid without end; cell() says where each one is and how bright, rays walk from cell to cell, the haze is summed cube by cube
-   - ROOM   tubes of light round the cube (uSa, uSb: from, to), seen directly, in the floor, in the air and in the cube, which can be a mirror (uMir) */
+   - ROOM   tubes of light round the cube (uSa, uSb: from, to), seen directly, in the floor, in the air and in the cube, which can be a mirror (uMir)
+   And LAND: broken ground in place of the flat floor (its shapes: ground.js). EARTH lights it, FLOOR puts it in the picture and does the water between it. */
 const Cube = {};
+
+/* the broken ground's height, in metres on the land; LANDS.at in ground.js is the same sum: change both together */
+Cube.LAND = `
+uniform sampler2D uBig, uTile, uStuff; uniform vec4 uLandP; uniform vec2 uOff; uniform vec2 uHol; uniform float uUnder;    // uLandP: mounds, rubble, how much the land is lifted; uHol: the hollow under a cube, from cube to cube (0 = one)
+vec2 toCube(vec2 p) { return uHol.y > 0.0 ? p - uHol.y * floor(p / uHol.y + 0.5) : p; }
+vec4 bigAt(vec2 p) { vec2 q = (p + uOff) / 96.0 * 256.0 + .5, i = floor(q), f = q - i; f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); return textureLod(uBig, (i + f - .5) / 256.0, 0.0); }
+float heaped(vec4 B) { return .4 + .8 * smoothstep(-.35, .6, B.x); }
+vec3 dug(vec2 p, vec4 B, vec3 t, float r) {
+  vec3 h = vec3(uLandP.x * B.x + r * t.x + uLandP.z, uLandP.x * B.yz + r * t.yz); if (uHol.x <= 0.0) return h;
+  vec2 q = toCube(p); float d = max(length(q), 1e-3), e = clamp((d / uHol.x - .6) / .5, 0.0, 1.0), m = 1.0 - e * e * (3.0 - 2.0 * e), low = -.12 - .03 * uHol.x + .45 * r * t.x;
+  return vec3(mix(h.x, low, m), mix(h.yz, .45 * r * t.yz, m) - 12.0 * e * (1.0 - e) / uHol.x * (low - h.x) * q / d);
+}
+vec3 land(vec2 p, float lod, out vec4 stuff) {      // height and slope; stuff: how pale, hollow or proud, glossy, stone
+  vec4 B = bigAt(p); vec2 a = (p + uOff) / 14.0, b = vec2(a.y, -a.x) + .37; float k = smoothstep(.44, .56, B.w), r = uLandP.y * heaped(B);
+  vec4 A = textureLod(uTile, a, lod), C = textureLod(uTile, b, lod); stuff = mix(textureLod(uStuff, a, lod), textureLod(uStuff, b, lod), k); return dug(p, B, mix(A.xyz, vec3(C.x, -C.z, C.y), k), r);
+}
+vec3 landG(vec2 p, vec2 dx, vec2 dy, out vec4 stuff) {
+  vec4 B = bigAt(p); vec2 a = (p + uOff) / 14.0, b = vec2(a.y, -a.x) + .37; dx /= 14.0; dy /= 14.0; vec2 ex = vec2(dx.y, -dx.x), ey = vec2(dy.y, -dy.x); float k = smoothstep(.44, .56, B.w), r = uLandP.y * heaped(B);
+  vec4 A = textureGrad(uTile, a, dx, dy), C = textureGrad(uTile, b, ex, ey); stuff = mix(textureGrad(uStuff, a, dx, dy), textureGrad(uStuff, b, ex, ey), k); return dug(p, B, mix(A.xyz, vec3(C.x, -C.z, C.y), k), r);
+}
+`;
+Cube.PACK = `
+vec2 packN(vec3 n) { n /= abs(n.x) + abs(n.y) + abs(n.z); vec2 s = vec2(n.x < 0.0 ? -1.0 : 1.0, n.z < 0.0 ? -1.0 : 1.0); return n.y >= 0.0 ? n.xz : (1.0 - abs(n.zx)) * s; }
+vec3 openN(vec2 e) { vec3 n = vec3(e.x, 1.0 - abs(e.x) - abs(e.y), e.y); if (n.y < 0.0) { vec2 s = vec2(n.x < 0.0 ? -1.0 : 1.0, n.z < 0.0 ? -1.0 : 1.0); n.xz = (1.0 - abs(n.zx)) * s; } return normalize(n); }`;
 
 Cube.GLSL = (() => {
 const HEAD = `#version 300 es
@@ -334,7 +359,7 @@ const HAZE = HEAD + PLACE + AIR + `
 in vec2 vUv; out vec4 o; uniform vec3 uEye; uniform mat3 uCam; uniform vec4 uLens; uniform int uSteps; uniform sampler2D tScene;
 void main() {
   vec3 rd = normalize(uCam * vec3((vUv * 2.0 - 1.0 - uLens.zw) * uLens.xy, 1.0)); 
-#if defined(FIELD) || defined(OPEN)
+#if defined(FIELD) || defined(OPEN) || defined(LAND)
   float t = texelFetch(tScene, min(ivec2(gl_FragCoord.xy) * 2, textureSize(tScene, 0) - 1), 0).a; if (t < 0.01) t = -1.0; else t = max(t, 0.02);
 #else
   int f; vec2 uv; float t = hitBox(uEye, rd, f, uv);
@@ -368,15 +393,31 @@ uniform vec4 uRing[4];                                          // rings on the 
 uniform vec2 uGr;                                               // how fine the grain is, how light the floor is
 uniform int uTaps; uniform float uWires; uniform vec2 uPx; uniform float uAtlas, uTime;
 uniform vec3 uTint; uniform vec4 uMir;
+#ifdef LAND
+uniform sampler2D tLand0, tLand1, tPool, tEarth; uniform vec4 uGk;     // metres a unit, how far the land has gone by, only rocks over the flat floor
+float deepAt(vec3 rd, float t) { float z = max(t * dot(rd, uCam[2]), 0.021); return clamp((400.02 / 399.98 - 2.0 * 400.0 * 0.02 / 399.98 / z) * 0.5 + 0.5, 0.0, 1.0); }
+#endif
 float h2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec3 rd = normalize(uCam * vec3((vUv * 2.0 - 1.0 - uLens.zw) * uLens.xy, 1.0));
+  float shore = 1.0, open0 = 1e6;
+#ifdef LAND
+  ivec2 px = ivec2(gl_FragCoord.xy); float tl = texelFetch(tLand0, px, 0).x / uGk.x, tw = rd.y < -1e-5 ? -uEye.y / rd.y : 1e6; vec3 soil = texelFetch(tEarth, px, 0).rgb; gl_FragDepth = 1.0;
+  if (tl < min(tw, 390.0 / uGk.x)) { o = vec4(soil * uTint / (1.0 + max(soil.r, max(soil.g, soil.b))), min(tl, uFar)); gl_FragDepth = deepAt(rd, tl); return; }
+  if (uGk.z < 0.5) shore = tl > 390.0 / uGk.x ? 1.0 : smoothstep(0.0, 0.05, -texelFetch(tLand1, px, 0).w);       // the mud shows through where the water is shallow
+#endif
   if (rd.y > -1e-5) { o = vec4(0.0); return; }                 // distance 0: nothing there
   float t = -uEye.y / rd.y; vec3 P = uEye + rd * t; if (t > 400.0) { o = vec4(0.0); return; }
+#ifdef LAND
+  gl_FragDepth = deepAt(rd, t);
+#endif
   vec2 q = P.xz; float fade = exp(-t * 0.09);
   // the ground: rough grain, and hollows where the water lies smooth
   vec4 a = texture(tGround, q * 0.9 * uGr.x), b = texture(tGround, mat2(0.8, 0.6, -0.6, 0.8) * q * 0.37 * uGr.x + 0.31), lo = texture(tGround, q * 0.083 + 0.17), lo2 = texture(tGround, mat2(0.6, 0.8, -0.8, 0.6) * q * 0.19);
   float hollow = lo.b * 0.65 + lo2.b * 0.35, pool = uWet.z <= 0.0 ? 0.0 : smoothstep(0.62 - uWet.z * 0.5, 0.72 - uWet.z * 0.5, hollow + (a.b - 0.5) * 0.05); pool *= uWet.x;
+#ifdef LAND
+  if (uGk.z < 0.5) pool = 1.0;
+#endif
   vec2 grain = ((a.xy + b.xy) - 1.0) * uWet.w * 0.55, slope = grain * (1.0 - pool * 0.96);
   float rough = mix(uWet.y, 0.012, pool);
   // the water moves: slow ripples, a hum under the cube, rings
@@ -388,6 +429,9 @@ void main() {
   if (uWave.w > 0.0) for (float i = 0.0; i < 3.0; i++) { vec2 g = q * 1.7 + i * 7.3, c = floor(g); float T = uTime * 0.7 + h2(c + i * 3.1) * 9.0, n = floor(T), age = T - n; if (h2(c + n * 1.7) > uWave.w * 0.6) continue; vec2 e = g - c - 0.5 - (vec2(h2(c + n), h2(c - n)) - 0.5) * 0.4; float d = max(length(e), 1e-3), x = d - age * 0.42; slope += e / d * cos(x * 70.0) * exp(-x * x * 500.0) * (1.0 - age) * smoothstep(0.5, 0.35, d) * 0.22 * wet * k; }
   slope *= mix(1.0, k, 0.5); rough += length(uWet.w) * (1.0 - k) * 0.12 * (1.0 - pool * 0.8);
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y)), V = -rd;
+#ifdef LAND
+  vec2 bent = vec2(dot(slope, uCam[0].xz) * 0.2, dot(slope, normalize(uCam[2].xz + 1e-5)) * 0.45) / (1.0 + t * 0.7); open0 = max(texture(tPool, vUv + bent).x / uGk.x - t, 0.0); if (open0 > 300.0 / uGk.x) open0 = 1e6;      // how far a mirrored ray goes before it meets the land
+#endif
   // what the ground itself shows of the light falling on it
 #ifdef FIELD
   vec3 lit = vec3(0.0); vec2 to = vec2(0.0), c0 = floor((q - uFg.xy) / uFd.x + 0.5);
@@ -434,9 +478,9 @@ void main() {
     float u = (float(i) + 0.5) / n, s = al * sqrt(u / (1.05 - u)), g = float(i) * 2.399963 + turn; vec3 m = normalize(N + vec3(cos(g) * s, 0.0, sin(g) * s)), R = reflect(rd, m); R.y = abs(R.y) + 1e-4;
     Hit h; float d = meet(P, R, 9, h);
 #ifdef ROOM
-    if ((i & 1) == 0) ref += 2.0 * room(P, R, al * 2.6 / sqrt(n * 0.5), d < 0.0 ? 1e3 : d);
+    if ((i & 1) == 0) ref += 2.0 * room(P, R, al * 2.6 / sqrt(n * 0.5), min(d < 0.0 ? 1e3 : d, open0));
 #endif
-    if (d < 0.0) { open += 1.0; continue; }
+    if (d < 0.0 || d > open0) { open += 1.0; continue; }
 #ifdef ROOM
     if (uMir.x > 0.0 && i % 3 == 0) ref += 3.0 * uMir.x * room(P + R * d, reflect(R, h.n), al * 2.6 / sqrt(n * 0.33) + uMir.y, 1e3);
 #endif
@@ -444,7 +488,7 @@ void main() {
   }
   ref /= n; open /= n;
   // and the lit air above it
-  vec3 R = reflect(rd, N); R.y = abs(R.y) + 1e-3; R = normalize(R); Hit h; float d = meet(P, R, 9, h); float te = d < 0.0 ? 14.0 : d, w; vec3 hz = vec3(0.0);
+  vec3 R = reflect(rd, N); R.y = abs(R.y) + 1e-3; R = normalize(R); Hit h; float d = meet(P, R, 9, h); float te = min(d < 0.0 ? 14.0 : d, open0), w; vec3 hz = vec3(0.0); under *= smoothstep(-0.05, 0.05, open0 - (d < 0.0 || d > 1.0 ? max(rl - 0.7, 0.0) : d));
 #ifdef ROOM
   hz += roomAir(P, R, te);
 #endif
@@ -456,9 +500,73 @@ void main() {
   if (uBack.w > 0.0) { float m = dot(uBack.xyz - P, R), D = max(length(P + R * m - uBack.xyz), 0.4); hz += uBackC * uBack.w * 0.08 * (atan((te - m) / D) + atan(m / D)) / D * 0.8; }
   ref += hz * uHaze.x;
   if (uWires > 0.0) { vec2 su = vUv + vec2(dot(slope, uCam[0].xz) * 0.2, dot(slope, normalize(uCam[2].xz + 1e-5)) * 0.45); vec3 l = vec3(0.0); float bw = rough * 0.05; for (float i = -2.0; i <= 2.0; i++) l += texture(tWire, su + vec2(0.0, i * bw)).rgb; ref += l * 0.2; }
+#ifdef LAND
+  { vec3 q = P + vec3(rd.x, -rd.y, rd.z) * open0 - uEye; float z = dot(q, uCam[2]); vec2 e = (vec2(dot(q, uCam[0]), dot(q, uCam[1])) / max(z, 0.02) / uLens.xy + uLens.zw) * 0.5 + 0.5 + bent, i2 = min(e, 1.0 - e);        // the land's own image, where the picture has it
+    if (open0 < 40.0 && z > 0.02) ref += texture(tEarth, clamp(e, 0.002, 0.998)).rgb * exp(-uHaze.x * open0) * smoothstep(0.0, 0.04, min(i2.x, i2.y)); }
+#endif
   col += ref * F + under * mix(0.12, 1.0, uWet.x) * mix(0.75, 1.0, pool);
+#ifdef LAND
+  col = mix(soil, col, shore);
+#endif
   o = vec4(col * uTint / (1.0 + max(col.r, max(col.g, col.b))), min(t, uFar));
 }`;
+
+/* ---------------------------------------------------------------- the light on the broken ground */
+const EARTH = HEAD + PLACE + AIR + Cube.PACK + `
+in vec2 vUv; out vec4 o; uniform vec3 uEye; uniform mat3 uCam; uniform vec4 uLens; uniform float uOn[6];
+uniform sampler2D tMap, tLand0, tLand1, tHorA, tHorB; uniform vec4 uMapAt, uGk, uSoil, uSkin;      // uGk: metres a unit, how far the land has gone by, only rocks, how much shadow; uSoil: wet mud, light on the ground, looks for the shine
+vec4 HA; vec3 HB; float K, up;
+float over(vec2 e) { return max(HA.x + dot(HA.yz, e) + HB.x * (e.x * e.x - e.y * e.y) + HB.y * 2.0 * e.x * e.y, 0.0); }        // how steeply the land rises toward e
+float seen(vec3 to) { float l = max(length(to.xz), 1e-3), s = over(to.xz / l); return smoothstep(s - 0.05 - s * 0.15, s + 0.03 + s * 0.15, to.y / l + up / (l * K)); }        // whether a spot looks over it to a light there
+void main() {
+  o = vec4(0.0); vec4 a = texelFetch(tLand0, ivec2(gl_FragCoord.xy), 0), b = texelFetch(tLand1, ivec2(gl_FragCoord.xy), 0); K = uGk.x; float t = a.x / K; if (a.x > 390.0 || (uGk.z < 0.5 && b.w < -0.06) || exp(-uHaze.x * t) < 0.004) return;
+  vec3 rd = normalize(uCam * vec3((vUv * 2.0 - 1.0 - uLens.zw) * uLens.xy, 1.0)), P = uEye + rd * t, V = -rd, n = openN(a.yz); vec2 pm = P.xz * K - vec2(0.0, uGk.y);
+  float mud = clamp(uSoil.x, 0.0, 1.0), edge = uGk.z > 0.5 ? 0.0 : 1.0 - smoothstep(-0.02, 0.10, P.y * K), g = clamp(b.x * (0.35 + uSoil.x) + edge * 0.5, 0.0, 1.0), al = mix(0.62, 0.10, sqrt(g)); al = min(al + t * 0.02, 0.8); al *= al * 0.6 + 0.4;       // soaked where the water has been
+  float hollow = clamp(b.y * 1.6, 0.12, 1.0), pale = (0.03 + 0.30 * a.w * a.w) * (1.0 - 0.55 * g * mud) * mix(1.0, 0.6, edge), f0 = b.z > 0.9 ? 0.25 : 0.045, nv = max(dot(n, V), 0.03);
+  vec2 m = (pm + n.xz * 0.10 - uMapAt.xy) / uMapAt.zw; vec4 Q = texture(tHorB, m); float in1 = uGk.w * smoothstep(0.0, 0.06, min(min(m.x, m.y), min(1.0 - m.x, 1.0 - m.y))); HA = mix(vec4(0.0, 0.0, 0.0, 1.0), texture(tHorA, m), in1); HB = vec3(Q.xy * in1, Q.z); up = in1 > 0.0 ? max(P.y * K - Q.z, 0.0) : 100.0;
+  vec3 dif = vec3(0.0), spec = vec3(0.0), r3 = P - uO; float rl = max(length(r3.xz), 1e-3); P += n * 0.004;
+#ifdef FIELD
+  { vec2 q = P.xz, c0 = floor((q - uFg.xy) / uFd.x + 0.5); for (float y = -1.0; y <= 1.0; y++) for (float x = -1.0; x <= 1.0; x++) { vec2 c = c0 + vec2(x, y); if (max(abs(c.x), abs(c.y)) > uFd.y) continue; Cell k = cell(c); vec2 e = q - k.at; float w = k.lv * (1.0 - smoothstep(0.6, 1.0, max(abs(e.x), abs(e.y)) / uFd.x)); if (w <= 0.0) continue;
+      vec2 z = about(vec3(e.x, 0.0, e.y), -k.turn).xz; vec3 l = textureLod(tMap, z / (1.0 + abs(z)) * 0.5 + 0.5, log2(1.0 + k.lift * 9.0) + log2(1.0 + t * 0.12)).rgb * w / (1.0 + k.lift * 1.6), to = vec3(-e.x, max(uO.y - H.y, 0.05) + k.lift + 0.12, -e.y); float d = max(max(abs(e.x), abs(e.y)) - 0.5, 0.0); vec3 near = vec3(-e.x / max(length(e), 1e-3) * d, to.y, -e.y / max(length(e), 1e-3) * d);
+      dif += l * max(dot(n, normalize(near + vec3(0.0, 0.1, 0.0))), 0.0) * 1.5 * mix(1.0, seen(near), smoothstep(0.0, 0.1, d)); } }
+#else
+  // each face is a flat lamp: the exact light of its pieces on a surface that may face any way, as far as they show over the land
+  { float hh = dot(abs(vec3(uM[0].y, uM[1].y, uM[2].y)), H), low = uO.y - hh - P.y, far = max(rl - max(H.x, H.z), 0.0), le = max(far, 0.02); vec2 e = -r3.xz / rl; float s = over(e), y0 = max(s * le - up / K, -9.0), all = smoothstep(0.0, 0.06, far), sideV = mix(1.0, 1.0 - clamp((y0 - low) / (2.0 * hh), 0.0, 1.0), all), lowV = mix(1.0, smoothstep(s - 0.04 - s * 0.3, s + 0.04, max(low, 0.0) / le + up / (le * K)), all);
+    for (int f = 0; f < 6; f++) { if (uOn[f] <= 0.0) continue; vec3 N = faceN(f), mid = uO + N * H[f / 2]; if (dot(P - mid, N) <= 0.0) continue; float vis = N.y < -0.5 ? lowV : sideV; if (vis <= 0.0) continue;
+      float k = rl > 5.0 ? 1.0 : f == 3 && rl < 1.6 ? 4.0 : 2.0, lod = uTop - log2(k); for (float y = 0.0; y < k; y++) for (float x = 0.0; x < k; x++) { vec2 A = vec2(x, y) / k * 2.0 - 1.0, B = A + 2.0 / k; vec3 v[4]; v[0] = normalize(uO + uM * (facePos(f, A) * H) - P); v[1] = normalize(uO + uM * (facePos(f, vec2(B.x, A.y)) * H) - P); v[2] = normalize(uO + uM * (facePos(f, B) * H) - P); v[3] = normalize(uO + uM * (facePos(f, vec2(A.x, B.y)) * H) - P);
+        vec3 F = vec3(0.0); for (int i = 0; i < 4; i++) { vec3 p = v[i], q = v[(i + 1) & 3], c = cross(p, q); float l = length(c); if (l > 1e-6) F += c * acos(clamp(dot(p, q), -0.99999, 0.99999)) / l; } F /= 2.0 * PI; if (dot(F, v[0] + v[2]) < 0.0) F = -F; float len = length(F);
+        dif += max((len * len + dot(F, n)) / (len + 1.0), 0.0) * vis * textureLod(tAtlas, vec3((A + B) * 0.25 + 0.5, float(f + LAY)), lod).rgb; } } }
+#ifdef OPEN
+  { float d = max(length(r3), 0.1); dif += beam(P) * 3.2 * max(dot(n, -r3 / d), 0.0) * seen(-r3); }
+#endif
+#endif
+#ifdef ROOM
+  for (int i = 0; i < ROOM; i++) { if (uSa[i].w <= 0.0) continue; vec3 A = uSa[i].xyz, u = uSb[i].xyz - A; float s = clamp(dot(P - A, u) / dot(u, u), 0.0, 1.0), e = 0.0; for (float j = 0.0; j < 3.0; j++) { vec3 d = A + u * mix(s, (j + 0.5) / 3.0, 0.6) - P; float d2 = dot(d, d) + 0.02; e += max(dot(n, d), 0.0) / (d2 * sqrt(d2)) * seen(d); }
+    if (e > 0.0) dif += uSc * uSa[i].w * uSw * length(u) * e * 0.7 * shade(P, A + u * s, 5.0); }
+#endif
+  // what glistens: a few looks round the mirrored one
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.0 * PI; vec3 T = normalize(cross(n, abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), Bt = cross(n, T);
+  for (float i = 0.0; i < uSoil.z; i++) { float u = (i + 0.5) / uSoil.z, s = al * sqrt(u / (1.05 - u)), w = i * 2.399963 + jit; vec3 h = normalize(n + T * cos(w) * s + Bt * sin(w) * s), R = reflect(rd, h); float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, V), 0.0), 5.0), nr = dot(n, R); if (nr <= 0.0) continue;
+    Hit k; float d = meet(P, R, 7, k), v = smoothstep(0.0, 0.2, nr) * min(1.0, nr / (0.3 + nv) * 1.4); vec3 c = vec3(0.0); if (d > 0.0) c += shine(k, clamp(log2(max(al * d * 2.4 / sqrt(uSoil.z) * exp2(uTop), 1.0)), 0.0, uTop)) * seen(R * d);
+#ifdef ROOM
+    c += room(P, R, al * 2.0 / sqrt(uSoil.z), d < 0.0 ? 1e3 : d) * smoothstep(-0.1, 0.15, R.y);
+#endif
+    c += air(P + R * 0.5) * uHaze.x; spec += c * F * v; }
+  spec *= (0.15 + g) * 1.6 / uSoil.z;
+  if (uBack.w > 0.0) { vec3 L = uBack.xyz - P; float bd = dot(L, L), sh = shade(P, uBack.xyz, 7.0) * seen(L); L /= sqrt(bd);
+#ifdef FIELD
+    if (sh > 0.0) { Hit k; float d = meet(P, L, 7, k); if (d > 0.0 && d * d < bd) sh = 0.0; }
+#endif
+    vec3 h = normalize(L + V); float nh = max(dot(n, h), 0.0), a2 = al * al + 0.006, D = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0)), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, h), 0.0), 5.0), nl = max(dot(n, L), 0.0); vec3 c = uBackC * uBack.w * sh / (bd + 0.3); dif += c * nl * 1.2; spec += c * min(D, 40.0) * F * nl / (0.3 + nv) * 0.12 * (0.15 + g); }
+  dif += air(P) * 0.5 * HA.w + uBackC * uBack.w * 0.012 * HA.w + vec3(0.82, 0.9, 1.0) * uSkin.z * 0.010 * HA.w * (0.5 + 0.5 * n.y);
+  o = vec4(min((dif * pale * uSoil.y + spec * sqrt(uSoil.y)) * mix(1.0, hollow, 0.7), 60.0), 1.0);
+}`;
+/* takes the steps off slanting edges: the ground's shapes have them */
+const EDGES = HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D t; uniform vec2 uPx;
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.6, 0.1)); }
+void main() { vec3 M = texture(t, vUv).rgb; float m = lum(M), a = lum(textureOffset(t, vUv, ivec2(-1, -1)).rgb), b = lum(textureOffset(t, vUv, ivec2(1, -1)).rgb), c = lum(textureOffset(t, vUv, ivec2(-1, 1)).rgb), d = lum(textureOffset(t, vUv, ivec2(1, 1)).rgb), lo = min(m, min(min(a, b), min(c, d))), hi = max(m, max(max(a, b), max(c, d))); vec3 r = M;
+  if (hi - lo > max(0.02, hi * 0.1)) { vec2 g = vec2(c + d - a - b, a + c - b - d); g = clamp(g / (min(abs(g.x), abs(g.y)) + max((a + b + c + d) * 0.03, 0.008)), -8.0, 8.0) * uPx; vec3 A = 0.5 * (texture(t, vUv - g / 6.0).rgb + texture(t, vUv + g / 6.0).rgb), B = A * 0.5 + 0.25 * (texture(t, vUv - g * 0.5).rgb + texture(t, vUv + g * 0.5).rgb); float y = lum(B); r = y < lo || y > hi ? A : B; }
+  o = vec4(r, 1.0); }`;
 
 /* ---------------------------------------------------------------- the cube itself */
 const CUBE_VS = HEAD + PLACE + `
@@ -479,6 +587,10 @@ void main() { vN = aDir; vK = vec3(1.0, 0.0, 0.0); vC = vec3(0.0); vAt = uO.xz; 
 const CUBE = HEAD + EMIT + PLACE.replace(/vec3 facePos[^\n]*\nvec2 faceUv[^\n]*\n/, '') + AIR + `
 centroid in vec3 vP, vN, vW; flat in vec3 vK, vC; flat in vec2 vAt; out vec4 o; uniform vec4 uMir; uniform vec3 uEye; uniform sampler2D tMap, tGround; uniform vec4 uSkin;     // texture, roughness, soft light, how black
 uniform vec3 uFillP, uTint; uniform float uGrFine, uAlb, uTime;
+#ifdef LAND
+` + Cube.LAND + `
+uniform vec4 uGk, uSoil;
+#endif
 float ggx(vec3 N, vec3 V, vec3 L, float r) { vec3 h = normalize(V + L); float a = r * r, a2 = a * a, nh = max(dot(N, h), 0.0), d = nh * nh * (a2 - 1.0) + 1.0; float F = 0.04 + 0.96 * pow(1.0 - max(dot(V, h), 0.0), 5.0); return a2 / (PI * d * d) * F * max(dot(N, L), 0.0) * 0.6; }
 void main() {
   vec3 n = normalize(vN), an = abs(n); float px = length(fwidth(vP)) * 1.6; vec3 e = vec3(0.0);
@@ -519,6 +631,11 @@ void main() {
 #endif
     if (uBack.w > 0.0) { float m = dot(uBack.xyz - Q, R), D = max(length(Q + R * m - uBack.xyz), 0.4); hz += uBackC * uBack.w * 0.08 * (atan((te - m) / D) + atan(m / D)) / D; }
     col += hz * uHaze.x * F * uMir.x; }
+#ifdef LAND
+  if (R.y < 0.0 && uGk.z < 0.5) { float dn = max(-R.y, 0.02), s = vW.y / dn; vec4 z; vec3 h, w = vW; vec2 q; float lod = clamp(4.0 + log2(1.0 + s * 4.0) + soft * 6.0 - uMir.x * 2.0, 1.0, 9.0); for (int i = 0; i < 4; i++) { w = vW + R * s; h = land(w.xz * uGk.x - vec2(0.0, uGk.y), lod, z); s = mix(s, max((vW.y - max(h.x, 0.0) / uGk.x) / dn, 0.0), 0.7); }        // the ground it stands over
+    q = w.xz - vAt; vec2 to = -q / max(length(q), 1e-3); q = q / (1.0 + abs(q)) * 0.5 + 0.5; if (h.x > 0.0) col += textureLod(tMap, q, 1.0 + r * 3.0).rgb * (0.03 + 0.3 * z.x * z.x) * uSoil.y * F * 2.0 * vK.x * max(0.1, 1.0 - dot(h.yz, to) * 1.6) * clamp(z.y * 1.6, 0.2, 1.0) * exp(-uHaze.x * s); }
+  else
+#endif
   if (R.y < 0.0) { vec2 q = vW.xz + R.xz * (vW.y / max(-R.y, 0.05)) - vAt; q = q / (1.0 + abs(q)) * 0.5 + 0.5; col += textureLod(tMap, q, 1.0 + r * 3.0).rgb * uAlb * F * 2.0 * vK.x; }
   col += air(vW + uM * n * 0.03) * (0.03 + F * 0.6) * 0.5; col *= uSkin.w; col = col * uTint + e;
   o = vec4(col / (1.0 + max(col.r, max(col.g, col.b))), length(uEye - vW));
@@ -573,7 +690,7 @@ const LAST = HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D t, tGlow; unifor
   vec2 q = vUv * 2.0 - 1.0; c *= mix(1.0, exp(-dot(q, q) * 0.7), uF.w); c *= uF.y; float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(dot(c, vec3(0.25, 0.6, 0.15))), smoothstep(1.0, 14.0, m) * 0.8);
   c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); c = mix(c, c * c * (3.0 - 2.0 * c), uF.z);
   float d = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); o = vec4(c + (d - 0.5) / 255.0, 1.0); }`;
-return { QUAD, ATLAS, LIGHTMAP, VOLUME, HAZE, FLOOR, CUBE_VS, CUBE, WIRE_VS, WIRE, DOT_VS, DOT, DUST_VS, DUST, TUBE_VS, TUBE, JOIN, SOFTEN, BOKEH, FOCUS, DOWN, UP, LAST };
+return { QUAD, ATLAS, LIGHTMAP, VOLUME, HAZE, FLOOR, EARTH, EDGES, CUBE_VS, CUBE, WIRE_VS, WIRE, DOT_VS, DOT, DUST_VS, DUST, TUBE_VS, TUBE, JOIN, SOFTEN, BOKEH, FOCUS, DOWN, UP, LAST };
 })();
-// a shader with some of OPEN, FIELD, ROOM switched on: { FIELD: rows of haze, ROOM: number of tubes }
+// a shader with some of OPEN, FIELD, ROOM, LAND switched on: { FIELD: rows of haze, ROOM: number of tubes }
 Cube.variant = (src, on) => src.replace('#define PI', Object.keys(on).map(k => '#define ' + k + ' ' + on[k] + '\n').join('') + '#define PI');

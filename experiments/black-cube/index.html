@@ -17,6 +17,7 @@
 <canvas id="c"></canvas>
 <script src="../../kit/confluence.js"></script>
 <script src="src/shaders.js"></script>
+<script src="src/ground.js"></script>
 <script src="src/engine.js"></script>
 <script src="src/camera.js"></script>
 <script src="src/media.js"></script>
@@ -24,10 +25,11 @@
 <script>
 'use strict';
 /* Black Cube. src/shaders.js: how the light is worked out; src/engine.js: the drawing; src/camera.js: the camera; src/media.js: a video on the faces; src/controls.js: the panel and presets.
+   src/ground.js: the broken ground.
    Here: the actions, the clocks and look(), which turns the panel's values into what one frame needs. */
 const RAD = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = v => ((v + 180) % 360 + 360) % 360 - 180, coarse = matchMedia('(pointer: coarse)').matches;
-const S = { t: 0, p: 0, spin: 0, orbit: 0, fspin: 0, drift: 0, beats: 0, seed: 1, pulses: [], dark: 0, inset: 0, move: 0, rollA: 0, wall: 0, cut: 0, mp: 0, mt: 0, rp: 0, rs: 0, open: 0, wide: 0, burst: 0, punch: 0, shake: 0, vt: 0, tempo: 90 };
-const RENDERING = /[?&]render=/.test(location.search), CLOCKS = ['t', 'p', 'spin', 'orbit', 'fspin', 'drift', 'seed', 'move', 'rollA', 'cut', 'vt', 'mp', 'mt', 'rp', 'rs', 'open'];
+const S = { t: 0, p: 0, spin: 0, orbit: 0, fspin: 0, drift: 0, beats: 0, seed: 1, pulses: [], dark: 0, inset: 0, move: 0, rollA: 0, wall: 0, cut: 0, mp: 0, mt: 0, rp: 0, rs: 0, open: 0, wide: 0, burst: 0, punch: 0, shake: 0, vt: 0, tempo: 90, land: 1, fly: 0, leap: 0, hop: 0 };
+const RENDERING = /[?&]render=/.test(location.search), CLOCKS = ['t', 'p', 'spin', 'orbit', 'fspin', 'drift', 'seed', 'move', 'rollA', 'cut', 'vt', 'mp', 'mt', 'rp', 'rs', 'open', 'land', 'fly'];
 
 // ---------------------------------------------------------------- actions
 let paused = false;
@@ -38,6 +40,9 @@ function deal() { S.seed = (S.seed * 7 + 3) % 997; }
 function blackout() { S.dark = 1; }
 function openUp() { panel.set('isopen', V.isopen === 'open' ? 'shut' : 'open'); }
 function burst(a, s) { S.burst = Math.max(S.burst, strong(s)); }
+function newGround() { S.land = S.land % 9973 + 1; }
+Cube.newGround = newGround;
+function leap(a, s) { S.leap = Math.min(40, S.leap + V.leap * strong(s)); }
 const LAYS = ['whole', 'tiles', 'uneven', 'seams', 'squares', 'bars', 'maze'], WAYS = ['still', 'random', 'clouds', 'up', 'round', 'out', 'corner', 'spiral'];
 function nextPattern() { panel.set('lay', LAYS[(LAYS.indexOf(V.lay) + 1) % LAYS.length]); if (V.sides <= 0) panel.set('sides', .8); }
 
@@ -74,11 +79,11 @@ const VIDEO = ['vmix', 'vmap', 'vfit', 'vzoom', 'vx', 'vy', 'vpix', 'vsize', 'vg
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,          // the shared effects, all off at first
   title: 'Black Cube', storageKey: 'black-cube-1', tempo: 90, tabs: Cube.TABS, presets: Cube.PRESETS, lfoTab: 'motion', quiet: Cube.QUIET, keep: ['sharp', ...VIDEO],
-  shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: pulse }, n: { label: 'Next pattern', run: nextPattern }, v: { label: 'Deal again', run: deal }, x: { label: 'Blackout', run: blackout }, c: { label: 'Next shot', run: () => Cube.nextShot() }, o: { label: 'Open or close', run: openUp } },
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: pulse }, n: { label: 'Next pattern', run: nextPattern }, v: { label: 'Deal again', run: deal }, x: { label: 'Blackout', run: blackout }, c: { label: 'Next shot', run: () => Cube.nextShot() }, o: { label: 'Open or close', run: openUp }, g: { label: 'New ground', run: newGround }, u: { label: 'Leap', run: leap } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
-    { label: 'Pulse', run: pulse, key: 'S', group: 'How the light plays' }, { label: 'Next pattern', run: nextPattern, key: 'N', group: 'Pattern' }, { label: 'Deal again', run: deal, key: 'V', group: 'Pattern' }, { label: 'Blackout', run: blackout, key: 'X', group: 'Faces' }, { label: 'Open', run: openUp, key: 'O', group: 'Opens' }, { label: 'Next shot', run: () => Cube.nextShot(), key: 'C', group: 'Shots' }],
+    { label: 'Pulse', run: pulse, key: 'S', group: 'How the light plays' }, { label: 'Next pattern', run: nextPattern, key: 'N', group: 'Pattern' }, { label: 'Deal again', run: deal, key: 'V', group: 'Pattern' }, { label: 'Blackout', run: blackout, key: 'X', group: 'Faces' }, { label: 'Open', run: openUp, key: 'O', group: 'Opens' }, { label: 'Leap', run: leap, key: 'U', group: 'Reverse gravity' }, { label: 'Next shot', run: () => Cube.nextShot(), key: 'C', group: 'Shots' }],
   events: [['pulse', 'A pulse']],
-  reactions: [['pulse', 'Pulse', pulse], ['next', 'Next pattern', nextPattern], ['deal', 'Deal again', deal], ['dark', 'Blackout', blackout], ['open', 'Open or close', openUp], ['burst', 'Bursts open', burst], ['shot', 'Next shot', () => Cube.nextShot()], ['punch', 'Punch in', punchIn], ['shake', 'Shake', shakeIt], ['vjump', 'Video jumps', () => jump(S.vjump = (S.vjump || 0) + 1)]],
+  reactions: [['pulse', 'Pulse', pulse], ['next', 'Next pattern', nextPattern], ['deal', 'Deal again', deal], ['dark', 'Blackout', blackout], ['open', 'Open or close', openUp], ['burst', 'Bursts open', burst], ['leap', 'Rocks leap up', leap], ['ground', 'New ground', newGround], ['shot', 'Next shot', () => Cube.nextShot()], ['punch', 'Punch in', punchIn], ['shake', 'Shake', shakeIt], ['vjump', 'Video jumps', () => jump(S.vjump = (S.vjump || 0) + 1)]],
   isPaused: () => paused,
   camera: { canvas: '#c', tab: 'camera',
     ...hands, focus() { take(); panel.set('aimx', 0); panel.set('aim', .5); },
@@ -112,6 +117,7 @@ function step(dt) {
   S.t += d; S.drift += d * V.drift * .06; S.spin += dt * V.spin; S.orbit += dt * V.orbit; S.fspin += dt * V.fspin; S.p += (V.sync === 'free' ? dt : db) * V.rate; S.dark = Math.max(0, S.dark - dt * .9);
   S.open = Math.min(1, Math.max(0, S.open + dt / Math.max(.05, V.opent) * (V.isopen === 'open' ? 1 : -1))); S.burst *= Math.exp(-dt * 2.6);
   S.mp += (V.sync === 'free' ? dt : db) * V.mrate; S.mt += dt * V.mtravel; S.rp += (V.sync === 'free' ? dt : db) * V.rmrate; S.rs += dt * V.rmspin;
+  { const was = S.leap; S.leap *= Math.exp(-dt * 2.4); const hop = (was - S.leap) / 2.4; S.hop += (S.leap - S.hop) * (1 - Math.exp(-dt * 6)); S.fly += (V.grav > 0 || V.float > 0 ? dt * V.gravsp : 0) + hop; if (V.leapon !== 'off' && Math.floor(b / Number(V.leapon)) !== Math.floor((b - db) / Number(V.leapon))) leap(); }
   S.move += dt / V.movet; S.rollA = (S.rollA + dt * V.rollsp) % 360; S.wall += dt; S.punch *= Math.exp(-dt * 5); S.shake *= Math.exp(-dt * 4); S.tempo = panel.get('__tempo') || 90;
   const vj = V.vjump === 'off' ? null : Math.floor(b / Number(V.vjump)); if (vj !== null && S.vj !== undefined && S.vj !== null && vj !== S.vj) jump(vj); S.vj = vj; S.vt += dt * V.vspeed;
   for (const p of S.pulses) p.age += dt; S.pulses = S.pulses.filter(p => p.age < 9);
@@ -135,6 +141,16 @@ function fieldOf(o, reach, eye, R, U, f, tx, ty) {
   list.sort((a, b) => a[0] - b[0]); let near = 0; while (near < list.length && list[near][0] < 7) near++;
   return { kinds: V.mown === 'own' && !coarse ? 4 : 1, near, list: new Float32Array(list.flatMap(v => [v[1], v[2]])), u: { uFd: [sp, far, ['same', 'random', 'away', 'slant', 'rings', 'checks'].indexOf(V.mway), S.mp], uFe: [V.mdeep, V.mwaves, V.mtail, V.mrise], uFf: [V.mshare, V.mlift, V.mturn * RAD * 2, S.seed], uFg: [0, off, 0, sh], uFh: [V.mown === 'own' && !coarse ? 4 : 1, o[1] + reach + top, reach] } };
 }
+// the broken ground in numbers (ground.js), in metres on the land: the cube is V.big metres across, and a field of cubes flies over a land that stays where it is
+const rugged = () => V.land === 'on';
+function landNumbers(K) { return [V.mound, V.clods, (V.mound * .85 + V.clods * .4 + .05) * (1 - V.flood) - .05 * V.flood, dice(S.land + .13) * 96, dice(S.land + .57) * 96, V.hollow * K, V.mon === 'on' ? V.msp * K : 0]; }
+function landOf(eye, R, U, f, tx, ty, ox) {
+  if (!rugged() && V.grav <= 0) return null; const K = V.big, by = V.mon === 'on' ? S.mt * K : 0, P = rugged() ? landNumbers(K) : null, m = [eye[0] * K, eye[1] * K, eye[2] * K - by], far = Math.hypot(eye[0], eye[2]) * K;
+  // what lies about is thrown round a place between you and the cube; in a field, ahead of you
+  const a = Math.hypot(f[0], f[2]) || 1, spot = (far0, near) => (V.mon === 'on' ? [m[0] + f[0] / a * near, 0, m[2] + f[2] / a * near] : [0, 2].reduce((o, i) => { o[i] = m[i] * Math.min(.5, far0 / Math.max(far, 1)); return o; }, [0, 0, 0]));
+  return { P, V, seed: S.land, mid: spot(30, 26), lit: spot(18, 20), under: .6 * K, rocks: V.grav, by, u: { uCam: m, uRight: R, uUp: U, uFwd: f, uLens: [tx, ty, ox], uLandP: P ? [P[0], P[1], P[2], 0] : [0, 0, 0, 0], uOff: P ? [P[3], P[4]] : [0, 0], uHol: P ? [P[5], P[6]] : [0, V.mon === 'on' ? V.msp * K : 0], uUnder: .6 * K, uMid: spot(30, 26),
+    uFly: [S.fly, V.gravh, V.gravsz, V.gravturn], uFly2: [V.gravlie, coarse ? 18 : 30, V.gravout, 0], uHover: [V.float, S.fly, V.floath, S.hop] } };
+}
 function look(w, h) {
   const t = S.t, turn = (V.turn + S.spin) * RAD, tip = V.stand * Math.acos(1 / Math.sqrt(3)), q2 = Math.SQRT1_2, sw = V.sway * RAD;
   let M = mul(about(0, 1, 0, turn), about(q2, 0, -q2, tip)); if (sw) M = mul(mul(about(1, 0, 0, sw * wob(t, 1)), about(0, 0, 1, sw * wob(t, 5))), M);
@@ -146,6 +162,7 @@ function look(w, h) {
   // the camera
   if (!cam.now()) cam.step(0, V, S, panel.views(), O);
   const { eye, yaw, R, U, f, ty, tx, focus } = cam.look(V, S, O, M, w, h);
+  if (rugged()) { const K = V.big, by = V.mon === 'on' ? S.mt * K : 0, P = landNumbers(K); let top = 0; for (const [x, z] of [[0, 0], [.5, 0], [-.5, 0], [0, .5], [0, -.5]]) top = Math.max(top, Cube.createGround.at(eye[0] * K + x, eye[2] * K - by + z, P)[0]); eye[1] = Math.max(eye[1], top / K + .02 + .25 / K); }       // never inside a heap
   const ox = -S.inset / Math.max(1, innerWidth), n = .02, F = 400, z = (F + n) / (F - n), row = (a, e) => a.map(v => v) && [a[0], a[1], a[2], e];
   const dot = a => -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]), X = row(R.map((v, i) => v / tx + f[i] * ox), 0), Y = row(U.map(v => v / ty), 0), Z = row(f.map(v => v * z), 0), W = row(f, 0); for (const a of [X, Y, Z, W]) a[3] = dot(a); Z[3] -= 2 * F * n / (F - n);
   const uVP = []; for (let i = 0; i < 4; i++) uVP.push(X[i], Y[i], Z[i], W[i]);
@@ -158,8 +175,8 @@ function look(w, h) {
   const frames = []; for (let i = 1; i <= Math.round(V.frames); i++) { const s2 = .5 * (1 + V.fgap * i), a = (V.ftwist * i + S.fspin * i / 2) * RAD, m = a ? mul(M, about(0, 0, 1, a)) : M, need = s2 * (Math.abs(m[1]) + Math.abs(m[4]) + Math.abs(m[7])); frames.push({ m, s: s2, o: [0, Math.max(O[1], V.gapy > .3 ? -9 : need + .03), 0], k: V.fbright * all * Math.pow(.86, i - 1) }); }
   // the video: how it lies on a face, and the cube as the camera sees it
   const map = ['each', 'round', 'corner', 'mirror', 'flat'].indexOf(V.vmap), side2 = laid([1, 4, 2, 1, 1][map]), lid = laid(1), axes = [R, U, f], into = v => axes.map(x => x[0] * v[0] + x[1] * v[1] + x[2] * v[2]), vm = [0, 1, 2].flatMap(i => into(M.slice(i * 3, i * 3 + 3)));
-  const room = roomOf(), field = fieldOf(O, reach, eye, R, U, f, tx, ty);
-  return { open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? (field ? 6 : 8) : field ? 10 : open ? 26 : 18, atlas: coarse ? 256 : 512,
+  const land = landOf(eye, R, U, f, tx, ty, ox), room = roomOf(), field = fieldOf(O, reach, eye, R, U, f, tx, ty);
+  return { land, uGk: [V.big, land ? land.by : 0, rugged() ? 0 : 1, V.shade], uSoil: [V.mud, V.soil * 4, coarse ? 4 : field ? 5 : 8, 0], open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? (field ? 6 : 8) : field ? 10 : open ? 26 : 18, atlas: coarse ? 256 : 512,
     uFace: [0, 1, 2, 3, 4, 5].map(i => face(i) * all), uPat: [LAYS.indexOf(V.lay), V.cells, V.gap, V.line], uPlay: [WAYS.indexOf(V.way), S.p, V.waves, V.tail], uLit: [V.share, V.rest, V.soft, S.seed],
     uMix: [['none', 'some', 'height', 'round', 'tail', 'faces'].indexOf(V.by), V.mixc, ['square', 'round', 'diamond', 'plus', 'outline'].indexOf(V.cell), ['up', 'flat', 'mix'].indexOf(V.barway)], uPulse: [band, band < 1.6 ? p0.s * 1.6 : 0, V.pulsew, V.inset], uC1: col(V.c1), uC2: col(V.c2), uPower: V.power * V.power * 2.2, uBounce: .1 + .5 * V.wet,
     uHaze: [V.haze * .6, V.patch, V.low, S.drift], uBack: [...back, V.back * V.back * 1.6], uBackC: col(V.cb), uAirC: col(V.ca),
@@ -174,7 +191,7 @@ const canvas = document.getElementById('c'), gl = canvas.getContext('webgl2', { 
 let view = null; const say = t => { const d = document.createElement('div'); d.id = 'say'; d.textContent = t; document.body.append(d); };
 try { if (gl) view = Cube.createView(gl); else say('This experiment needs WebGL 2, which this browser didn\'t provide.'); } catch (e) { say(e.message); }
 panel.on('preset', name => {
-  S.open = V.isopen === 'open' ? 1 : 0; S.mp = S.mt = S.rp = S.rs = S.burst = 0;
+  S.open = V.isopen === 'open' ? 1 : 0; S.leap = S.hop = 0; S.fly = 40; S.mp = S.mt = S.rp = S.rs = S.burst = 0;
   S.spin = S.orbit = S.fspin = S.rollA = S.move = 0; S.cut = -Math.floor(S.beats / Number(V.shotevery)); cam.restart(); if (view) view.restart();
   const p = Cube.PRESETS.find(p => p.name === name); if (p && p.video) { const v = { vmap: 'each', vfit: 'fill', vzoom: 1, vx: 0, vy: 0, vpix: 0, vsize: 0, vgain: 1, vblack: .04, vtint: 0, vspeed: 1, vjump: 'off', ...p.video }; for (const k in v) panel.set(k, v[k]); } else if (p && !media.file) panel.set('vmix', 0);
 });
@@ -200,7 +217,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-if (view && !RENDERING) [{ OPEN: 1 }, { FIELD: coarse ? 9 : 16 }, { ROOM: 24 }].forEach((m, i) => setTimeout(() => view && view.ready(m), 1500 + i * 900));        // so the first time it opens doesn't make you wait
+if (view && !RENDERING) [{ OPEN: 1 }, { FIELD: coarse ? 9 : 16 }, { ROOM: 24 }, { LAND: 1 }].forEach((m, i) => setTimeout(() => view && view.ready(m), 1500 + i * 900));        // so the first time it opens doesn't make you wait
 </script>
 </body>
 </html>

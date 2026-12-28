@@ -1553,6 +1553,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   A ray asks meet() what it hits and shine() how bright that is; a new thing in the room belongs there. Opening: the block of pieces is a regular grid, so a ray walks it; its outer hull is six more pictures in the atlas (LAY), whose alpha = the gaps, thrown by beam().
   In a field all cubes share uM and one lift; cell() gives the rest from the cube's number, in the shaders only (fieldOf() just picks which to draw). In a field, open cubes are seen by rays as their closed hull, and the back light casts no shadow in the haze.
   Tubes are drawn with MAX blending: colours are squeezed (c / (1 + max)), so adding two bright ones gives white blobs. 12 presets, from It opens to Hall of mirrors.
+- Broken ground (2026-12-28, the owner: "the same floor we did on neon field"; working copy only): Floor › Ground: Flat (as before, to the byte) or Broken (`land` off / on; `big` = how many metres the cube is, so how small the rubble looks). Reverse gravity (`grav`…, `float`, `leap`; key U) also works
+  over the flat floor. src/ground.js came from the neon field's (branch `claude/project-thread-bgebqx`) but is this page's own now: the two are not kept the same. New ground = key G. Six presets (LAND in controls.js), Crater to Field over ruins; 40 in all.
+  The land is worked out in metres: place in the land = place in the scene x uGk.x, less uGk.y along z (a field's travel). Water always stands at height 0, where the flat floor lies; a hollow is dug under every cube so its light finds water. Cube.LAND (shaders.js) and LANDS.at (ground.js) are the same sum: change both.
+  Order: ground.js draws land, pieces and rocks (distance, normal, gloss), once more upside down for the pools, and a map from above for shadows; EARTH lights that with everything that shines; FLOOR (with LAND) lays it in; EDGES smooths it at the end. All of it is compiled in only while used.
+  Checked in the sandbox: stills, desktop, 390 wide, an MP4, every older preset tried is unchanged. NOT: Safari, a real phone, the feel of the rocks' motion.
 
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
 

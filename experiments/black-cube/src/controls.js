@@ -5,6 +5,7 @@ const pct = v => Math.round(v * 100) + '%', off = f => v => (v ? f(v) : 'off'), 
 const sl = (k, label, min, max, value, format, tip, more) => Object.assign({ k, label, min, max, step: max - min > 40 ? 1 : max - min <= .5 ? .001 : .01, value, format: format || pct, tip }, more || {});
 const ch = (k, label, value, options, tip, more) => Object.assign({ k, label, type: 'chips', value, options, tip }, more || {});
 const sub = (text, when) => Object.assign({ type: 'sub', text }, when ? { when } : {});
+const B = { land: 'on' }, FLAT = { land: 'off' };
 const LIT = v => v.under > 0 || v.sides > 0 || v.top > 0;
 
 Cube.TABS = [
@@ -153,19 +154,55 @@ Cube.TABS = [
     ] },
   ] },
   { id: 'floor', name: 'Floor', groups: [
+    { name: 'Ground', open: true, pin: true, rows: [
+      ch('land', 'Ground', 'off', [['off', 'Flat'], ['on', 'Broken']], 'Broken: mud, craters, pools and rubble round the cube, in place of the smooth floor. New ground (key G) lays another. The first time takes a second or two.', { seg: true }),
+      sl('big', 'The cube is', 2, 24, 6, v => v.toFixed(1) + ' m', 'How large it is beside the rubble and the rocks. Larger: finer ground.', { when: v => v.land === 'on' || v.grav > 0 }),
+    ] },
+    { name: 'Broken ground', open: true, rows: [
+      sl('mound', 'Mounds', 0, 2.5, .8, off(pct), 'The large shapes: heaps, dips and ridges.', { when: B }),
+      sl('clods', 'Rugged', 0, 2.5, 1, off(pct), 'Clods, craters and loose stones.', { when: B }),
+      sl('hollow', 'Hollow under the cube', 0, 4, 1.2, off(x2), 'The crater it floats over, in sizes of the cube. Water gathers in it. Off: the land runs on right under it.', { when: B }),
+      sl('flood', 'Standing water', 0, 1, .55, off(pct), 'Fills the hollows with pools that mirror the light. At 100% only the heaps stand out.', { when: B }),
+      sl('mud', 'Wet mud', 0, 1, .6, off(pct), 'How much the ground glistens.', { when: B }),
+      sl('soil', 'Light on the ground', 0, 4, 1, off(pct), 'How much light the ground gives back.', { when: B }),
+      sl('shade', 'Shadows', 0, 1, 1, off(pct), 'Heaps and rubble stand in the way of the light.', { when: B }),
+      { type: 'buttons', buttons: [{ label: 'New ground', onClick: () => Cube.newGround() }], when: B },
+      sub('Lying about', B),
+      sl('debris', 'How much', 0, 3, 1, off(pct), '', { when: B }),
+      sl('dstone', 'Concrete', 0, 1, 1, off(pct), '', { when: { land: 'on', debris: '>0' } }),
+      sl('dwood', 'Timber', 0, 1, .5, off(pct), '', { when: { land: 'on', debris: '>0' } }),
+      sl('diron', 'Iron', 0, 1, .5, off(pct), '', { when: { land: 'on', debris: '>0' } }),
+      sl('dbags', 'Sandbags', 0, 1, .2, off(pct), '', { when: B }),
+      sl('dwire', 'Barricades', 0, 1, .3, off(pct), 'Crossed beams with coils of wire.', { when: B }),
+    ] },
     { name: 'Wet floor', open: true, rows: [
-      sl('wet', 'Wet', 0, 1, .9, off(pct), 'How much the floor mirrors.'),
-      sl('pools', 'Puddles', 0, 1, .35, off(pct), 'How much of it lies under smooth water. The rest is wet, rough ground.'),
-      sl('fr', 'Roughness', .02, .8, .36, pct, 'How far the rough ground smears what it mirrors.'),
-      sl('grain', 'Grain', 0, 1.5, .3, off(pct), 'How uneven the ground is.'),
+      sl('wet', 'Wet', 0, 1, .9, off(pct), 'How much the floor, or the water in the pools, mirrors.'),
+      sl('pools', 'Puddles', 0, 1, .35, off(pct), 'How much of it lies under smooth water. The rest is wet, rough ground.', { when: FLAT }),
+      sl('fr', 'Roughness', .02, .8, .36, pct, 'How far the rough ground smears what it mirrors.', { when: FLAT }),
+      sl('grain', 'Grain', 0, 1.5, .3, off(pct), 'How uneven the ground is.', { when: FLAT }),
       sl('fine', 'Grain is', .4, 8, 2.4, x2, 'Finer grain makes the cube look larger.'),
-      sl('pale', 'Floor is', .01, .5, .09, v => (v < .06 ? 'black' : v < .18 ? 'dark' : v < .32 ? 'grey' : 'pale'), 'How much light the ground gives back by itself.'),
+      sl('pale', 'Floor is', .01, .5, .09, v => (v < .06 ? 'black' : v < .18 ? 'dark' : v < .32 ? 'grey' : 'pale'), 'How much light the ground gives back by itself.', { when: FLAT }),
     ] },
     { name: 'Water moves', open: true, rows: [
       sl('ripple', 'Ripples', 0, 1, .15, off(pct), 'Slow, wide, uneven.'),
       sl('hum', 'Hum', 0, 1, 0, off(pct), 'Fine rings running outward from under the cube, as if it hummed.'),
       sl('drops', 'Drops', 0, 1, 0, off(pct), 'Rain, or a dripping ceiling.'),
       sl('rings', 'Rings on a pulse', 0, 2, 1, off(pct), 'Each Pulse also sends a ring over the water.'),
+    ] },
+    { name: 'Reverse gravity', open: true, rows: [
+      sl('grav', 'Rocks in the air', 0, 3, 0, off(pct), 'Small rocks work loose from the ground, tremble, lift off and fly away. Also works over the flat floor.'),
+      sl('gravsp', 'Speed', -3, 4, 1, v => (v ? x2(v) : 'hangs still'), '0: everything hangs in the air. Below 0 the rocks come back down and sink into the ground.', { when: v => v.grav > 0 || v.float > 0 }),
+      sl('gravh', 'Flies up to', .5, 40, 10, v => v.toFixed(1) + ' m', '', { when: { grav: '>0' } }),
+      sl('gravsz', 'Size', .3, 6, 1.5, x2, '', { when: { grav: '>0' } }),
+      sl('gravturn', 'Tumbling', 0, 4, 1, off(pct), '', { when: { grav: '>0' } }),
+      sl('gravout', 'Strays', 0, 4, 1, off(pct), '0%: straight up.', { when: { grav: '>0' } }),
+      sl('gravlie', 'Lies first', 0, 20, 1.5, v => v.toFixed(1) + ' s', 'How long a rock lies on the ground before it lifts off.', { when: { grav: '>0' } }),
+      sub('Large pieces', { land: 'on', debris: '>0' }),
+      sl('float', 'Rubble hovers', 0, 1, 0, off(pct), 'This share of the slabs, beams and iron rises off the ground and hangs there, turning slowly.', { when: { land: 'on', debris: '>0' } }),
+      sl('floath', 'How high', .2, 6, 1.5, x2, '', { when: { land: 'on', float: '>0' } }),
+      sub('Leap', v => v.grav > 0 || v.float > 0),
+      ch('leapon', 'By itself', 'off', [['off', 'Never'], ['1', 'Each beat'], ['4', 'Each bar']], 'The Leap pad (key U) makes everything in the air shoot up. Triggers can fire it on a bass hit.', { seg: true, when: v => v.grav > 0 || v.float > 0 }),
+      sl('leap', 'Strength', 0, 20, 6, v => v.toFixed(1), '', { when: v => v.grav > 0 || v.float > 0 }),
     ] },
   ] },
   { id: 'air', name: 'Air', groups: [
@@ -248,6 +285,7 @@ Cube.TABS = [
   ] },
 ];
 
+const LAND = { land: 'on', eye: .5, back: .5, dust: 900 };
 const pal = (a, b, c) => ({ c1: a, c2: b, cb: c || a, ca: '#ffffff' });
 Cube.PRESETS = [
   { name: 'Monolith', desc: 'Black, floating on a sheet of light.', values: {} },
@@ -284,8 +322,14 @@ Cube.PRESETS = [
   { name: 'Flight', desc: 'Between the rows, without end.', values: { ...pal('#27d7ff', '#ff2e93', '#304060'), mon: 'on', msp: 2.8, mn: 14, mtravel: 1.6, mway: 'away', mrate: -1, mwaves: .8, mtail: 1.6, mdeep: .85, under: .8, sides: .8, lay: 'squares', cells: 1, line: .02, soft: .4, by: 'faces', power: 2, haze: .09, back: 0, pools: .85, yaw: 0, eye: .55, dist: 7, aim: .5, aimx: 1.4, fov: 62, dust: 0, ca: '#ffffff' } },
   { name: 'Wave', desc: 'The cubes rise as the light reaches them.', values: { ...pal('#e8f1ff', '#3b6dff', '#506080'), mon: 'on', msp: 1.8, mn: 10, mway: 'rings', mrise: 1.6, mrate: 1, mwaves: 1.5, mtail: 2.5, under: 1.6, sides: .25, lay: 'seams', cells: 2, line: .03, soft: .4, by: 'height', power: 2.2, haze: .07, back: 0, pools: .6, fill: 0.9, eye: 5, dist: 7, aim: 0, fov: 44, yaw: 38, dust: 0, mdeep: 1 } },
   { name: 'Hall of mirrors', values: { ...pal('#ffffff', '#ff2a1a', '#403030'), mon: 'on', msp: 2.4, mirror: 1, mirwave: 0, sides: .8, under: .4, lay: 'squares', cells: 1, line: .015, soft: .2, power: 2.2, mway: 'slant', mrate: .5, mtail: 2, by: 'faces', haze: .06, back: 0, fill: 0, pools: 1, eye: 0.62, dist: 6, aim: 0.55, fov: 46, yaw: 0, dust: 0, ca: '#ffffff', aimx: 1.2 } },
+  { name: 'Crater', desc: 'The cube over a flooded hollow in broken ground, a pale light behind it.', values: { ...LAND, under: 1.5, back: 2.6, backy: 1.3, backd: 1.6, haze: .14, eye: 1.05, dist: 4, aim: .42, fov: 34, hollow: 2, fill: 2 } },
+  { name: 'Red trench', desc: 'Dark: only the cube lights the rubble.', values: { ...LAND, ...pal('#ff160c', '#ff6a1f', '#7a0d0a'), under: 1.8, sides: 1.2, soil: 1.6, lay: 'seams', cells: 4, line: .03, soft: .5, way: 'up', rate: .5, tail: 4, rest: .12, power: 2.4, mound: 1.1, clods: 1.2, flood: .5, dwire: .8, back: .15, fill: .5, haze: .15, eye: 1, dist: 3.7, aim: .4, fov: 38, hollow: 1.4 } },
+  { name: 'Flooded ruins', desc: 'Heaps of concrete stand out of still water.', values: { ...LAND, ...pal('#8fe3ff', '#2456ff', '#4c6f96'), under: 1.3, sides: .9, lay: 'uneven', cells: 8, gap: .1, way: 'random', share: .35, rate: .4, tail: 2, power: 1.5, mound: 1.3, flood: .97, debris: 1.1, dwire: .1, hollow: 2.6, ripple: .1, wet: 1, back: .5, haze: .12, eye: 1.1, dist: 4.5, aim: .35, fov: 36, yaw: 32 } },
+  { name: 'Reverse gravity', desc: 'Rocks come loose round the cube, lift off and fly away.', values: { ...LAND, ...pal('#ffe2c0', '#ff7a3a', '#a08a78'), under: 2, grav: 1.6, float: .25, big: 7, gapy: .35, bob: .03, sway: 2, spin: 4, dust: 2000, mound: .9, flood: .5, back: 2, backy: 1.5, backd: 1.5, haze: .13, eye: 1.0, dist: 4.6, aim: .7, fov: 38, hollow: 1.5 } },
+  { name: 'Weightless ruins', desc: 'It opens, and slabs and beams hang round it; every bar the rocks leap.', values: { ...LAND, ...pal('#ff3a1c', '#ffb36b', '#40201a'), isopen: 'open', opens: .3, openbreath: .5, core: 2.2, cc: '#ff6a30', beams: 1.8, under: .6, grav: 1.3, gravsp: .4, gravsz: 2, float: .5, floath: 2, leapon: '4', debris: 1.2, dbags: .05, dwire: .05, mound: 1, flood: .7, gapy: .4, spin: 5, hollow: 1.8, back: .3, fill: .5, haze: .1, dust: 2000, eye: 1.2, dist: 5.4, aim: .75, fov: 36 } },
+  { name: 'Field over ruins', desc: 'Rows of cubes fly over the broken ground.', values: { ...LAND, ...pal('#e8f1ff', '#3b6dff', '#506080'), mon: 'on', msp: 3, mn: 10, mtravel: .35, mway: 'away', mrate: -.5, mwaves: 1, mtail: 1.6, mdeep: .8, under: 2, sides: .8, soil: 2.4, lay: 'seams', cells: 2, line: .03, soft: .4, power: 2.4, gapy: .16, big: 5, hollow: 1.05, mound: .8, flood: .6, back: 0, fill: .7, haze: .06, yaw: 0, aimx: 1.5, eye: 1.2, dist: 7, aim: .45, fov: 50, dust: 0 } },
 ];
 Cube.LIT = LIT;
-Cube.QUIET = { hero: ['under', 'sides', 'top', 'power', 'gap', 'soft', 'mixc', 'share', 'beat', 'pulsew', 'gapy', 'stand', 'bevel', 'grit', 'rough', 'wet', 'pools', 'fr', 'ripple', 'hum', 'haze', 'patch', 'low', 'back', 'eye', 'dist', 'glow', 'spread', 'expo', 'vmix', 'vpix', 'vsize', 'dof', 'kick', 'shake', 'creep', 'opens', 'core', 'corefall', 'beams', 'openbreath', 'openbeat', 'mirror', 'mirwave', 'rmp', 'rmr', 'rmh', 'mdeep', 'mshare', 'mrise', 'mlift', 'msp'], value: ['cells', 'frames', 'opencut', 'rmn', 'mn'], line: ['turn', 'fillat', 'ftwist', 'yaw', 'roll', 'backa'],
+Cube.QUIET = { hero: ['under', 'sides', 'top', 'power', 'gap', 'soft', 'mixc', 'share', 'beat', 'pulsew', 'gapy', 'stand', 'bevel', 'grit', 'rough', 'wet', 'pools', 'fr', 'ripple', 'hum', 'haze', 'patch', 'low', 'back', 'eye', 'dist', 'glow', 'spread', 'expo', 'vmix', 'vpix', 'vsize', 'dof', 'kick', 'shake', 'creep', 'opens', 'core', 'corefall', 'beams', 'openbreath', 'openbeat', 'mirror', 'mirwave', 'rmp', 'rmr', 'rmh', 'mdeep', 'mshare', 'mrise', 'mlift', 'msp', 'big', 'mound', 'clods', 'hollow', 'flood', 'debris', 'grav', 'gravh', 'float'], value: ['cells', 'frames', 'opencut', 'rmn', 'mn'], line: ['turn', 'fillat', 'ftwist', 'yaw', 'roll', 'backa'],
   tint: gid => ({ light: '#f0d88e', motion: '#8fd3c1', cube: '#c4b5ea', room: '#f0a08c', floor: '#a3d2e3', air: '#9fd8b8', camera: '#abb9e6', finish: '#e6b3c6' })[gid.split('/')[0]] || null };
 })();

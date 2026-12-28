@@ -10,11 +10,11 @@ Cube.createView = function (gl) {
     return { p, a, b, u: null };
   }
   /* a shader is made when it is first used, once for each mix of what is going on (see the head of shaders.js) */
-  const SRC = { atlas: [G.QUAD, G.ATLAS, 'OPEN'], map: [G.QUAD, G.LIGHTMAP, 'OPEN'], vol: [G.QUAD, G.VOLUME, 'OPEN'], haze: [G.QUAD, G.HAZE, 'OPEN FIELD ROOM'], floor: [G.QUAD, G.FLOOR, 'OPEN FIELD ROOM'], cube: [G.CUBE_VS, G.CUBE, 'OPEN FIELD ROOM'],
+  const SRC = { atlas: [G.QUAD, G.ATLAS, 'OPEN'], map: [G.QUAD, G.LIGHTMAP, 'OPEN'], vol: [G.QUAD, G.VOLUME, 'OPEN'], haze: [G.QUAD, G.HAZE, 'OPEN FIELD ROOM LAND'], floor: [G.QUAD, G.FLOOR, 'OPEN FIELD ROOM LAND'], cube: [G.CUBE_VS, G.CUBE, 'OPEN FIELD ROOM LAND'], earth: [G.QUAD, G.EARTH, 'OPEN FIELD ROOM'], edges: [G.QUAD, G.EDGES],
     wire: [G.WIRE_VS, G.WIRE], dot: [G.DOT_VS, G.DOT], tube: [G.TUBE_VS, G.TUBE, 'ROOM'], dust: [G.DUST_VS, G.DUST, 'OPEN FIELD ROOM'], join: [G.QUAD, G.JOIN], soften: [G.QUAD, G.SOFTEN], bokeh: [G.QUAD, G.BOKEH], focus: [G.QUAD, G.FOCUS], down: [G.QUAD, G.DOWN], up: [G.QUAD, G.UP], last: [G.QUAD, G.LAST] };
   const made = {}; let mode = {};
   function P(name) { const [vs, fs, some] = SRC[name], on = {}; for (const k of (some || '').split(' ')) if (mode[k]) on[k] = mode[k]; const id = name + JSON.stringify(on); return made[id] || (made[id] = program(Cube.variant(vs, on), Cube.variant(fs, on))); }
-  for (const k in SRC) if (k !== 'tube') P(k);
+  for (const k in SRC) if (k !== 'tube' && k !== 'earth' && k !== 'edges') P(k);
   let cur = null;
   function use(o) {
     if (!o.u) {
@@ -26,7 +26,7 @@ Cube.createView = function (gl) {
   const SET = { [gl.FLOAT]: (l, v) => v.length ? gl.uniform1fv(l, v) : gl.uniform1f(l, v), [gl.INT]: (l, v) => gl.uniform1i(l, v), [gl.FLOAT_VEC2]: (l, v) => gl.uniform2fv(l, v), [gl.FLOAT_VEC3]: (l, v) => gl.uniform3fv(l, v), [gl.FLOAT_VEC4]: (l, v) => gl.uniform4fv(l, v), [gl.FLOAT_MAT3]: (l, v) => gl.uniformMatrix3fv(l, false, v), [gl.FLOAT_MAT4]: (l, v) => gl.uniformMatrix4fv(l, false, v) };
   function put(o) { for (const k in o) { const u = cur.u[k]; if (u) SET[u.t](u.l, o[k]); } }
   /* every texture has a unit of its own, so nothing is ever read while it is drawn to by accident */
-  const UNIT = { tAtlas: 0, tMap: 1, tVol: 2, tNoise: 3, tGround: 4, tWire: 5, tScene: 6, tHaze: 7, tOld: 8, t: 9, tBase: 10, tGlow: 11, tVid: 12 };
+  const UNIT = { tAtlas: 0, tMap: 1, tVol: 2, tNoise: 3, tGround: 4, tWire: 5, tScene: 6, tHaze: 7, tOld: 8, t: 9, tBase: 10, tGlow: 11, tVid: 12, tEarth: 13, uMap: 14, uBig: 16, uTile: 17, uStuff: 18, tLand0: 19, tLand1: 20, tPool: 21, tHorA: 22, tHorB: 23 };        // 15 is where textures are made
   function tex(k, t, target) { gl.activeTexture(gl.TEXTURE0 + UNIT[k]); gl.bindTexture(target || gl.TEXTURE_2D, t); const u = cur.u[k]; if (u) gl.uniform1i(u.l, UNIT[k]); }
   const free = (k, target) => { gl.activeTexture(gl.TEXTURE0 + UNIT[k]); gl.bindTexture(target || gl.TEXTURE_2D, null); };
   const none = gl.createVertexArray(), quad = () => { gl.bindVertexArray(none); gl.drawArrays(gl.TRIANGLES, 0, 3); };
@@ -69,11 +69,12 @@ Cube.createView = function (gl) {
   const MAP = 192, VX = 48, VY = 28, map = target(MAP, MAP, 6);
   const vol = gl.createTexture(), volF = []; gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_3D, vol); gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA16F, VX, VX, VY); params(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE);
   for (let i = 0; i < VY; i++) { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, vol, 0, i); volF.push(f); }
-  let atlas = null, T = null;
+  let atlas = null, T = null, broken = null;
+  const phone = matchMedia('(pointer: coarse)').matches, landKit = { program, use, put, tex, quad, QUAD: G.QUAD, grain: () => tex('tGround', ground), sharp: () => aniso && gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8) };
   function atlasFor(n, many) { if (atlas && atlas.n === n && atlas.many === many) return; if (atlas) { gl.deleteTexture(atlas.t); atlas.f.forEach(f => gl.deleteFramebuffer(f)); } const t = gl.createTexture(), f = [], top = Math.log2(n); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, top + 1, gl.RGBA16F, n, n, many); params(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE);
     for (let i = 0; i < many; i++) { f[i] = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f[i]); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, i); } atlas = { n, many, t, f, top }; }
   function screen(w, h) {
-    if (T && T.w === w && T.h === h) return; if (T) for (const o of [T.ms, T.scene, T.haze, T.wire, T.a, T.b, ...(T.lens || []), ...T.down, ...T.up]) drop(o);
+    if (T && T.w === w && T.h === h) return; if (T) for (const o of [T.ms, T.scene, T.haze, T.wire, T.a, T.b, ...(T.lens || []), T.earth, T.even, ...T.down, ...T.up]) drop(o);
     const rb = (fmt, s, ww, hh) => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, fmt, ww, hh); return r; };
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2), ms = { f: gl.createFramebuffer(), w, h }, n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), c = rb(gl.RGBA16F, n, w, h), d = rb(gl.DEPTH_COMPONENT24, n, w, h); ms.rb = [c, d];
     gl.bindFramebuffer(gl.FRAMEBUFFER, ms.f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
@@ -96,7 +97,7 @@ Cube.createView = function (gl) {
 
   /* ---------------------------------------------------------------- a frame */
   function render(q, w, h) {
-    const open = q.open, field = q.field, tubes = q.room; mode = { OPEN: open ? 1 : 0, FIELD: field ? q.rows : 0, ROOM: tubes ? tubes.n : 0 };
+    const open = q.open, field = q.field, tubes = q.room; mode = { OPEN: open ? 1 : 0, FIELD: field ? q.rows : 0, ROOM: tubes ? tubes.n : 0, LAND: q.land ? 1 : 0 };
     const kinds = field && !open ? field.kinds : 1; screen(w, h); atlasFor(kinds > 1 ? Math.min(256, q.atlas) : q.atlas, open ? 12 : kinds * 6); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.colorMask(true, true, true, true);
     const on = q.uFace.map(v => (v > 0 || q.uPulse[1] > 0 ? 1 : 0)), place = { uM: q.uM, uO: q.uO, uR: q.uR, uTop: atlas.top, ...(open || {}), ...(field ? field.u : {}), ...(tubes ? tubes.u : {}) }, at = () => tex('tAtlas', atlas.t, gl.TEXTURE_2D_ARRAY), airOn = () => { tex('tVol', vol, gl.TEXTURE_3D); tex('tNoise', noise, gl.TEXTURE_3D); };
     // the faces' light, at every softness
@@ -106,7 +107,7 @@ Cube.createView = function (gl) {
     // what falls on the floor, what hangs in the air
     use(P('map')); free('tMap'); at(); put(place); put({ uOn: open ? [1, 1, 1, 1, 1, 1] : on }); onto(map); quad(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, map.t); gl.generateMipmap(gl.TEXTURE_2D);
     use(P('vol')); free('tVol', gl.TEXTURE_3D); at(); put(place); put({ uOn: open ? [1, 1, 1, 1, 1, 1] : on, uBounce: q.uBounce }); gl.viewport(0, 0, VX, VX); for (let i = 0; i < VY; i++) { gl.bindFramebuffer(gl.FRAMEBUFFER, volF[i]); put({ uY: (i + .5) / VY }); quad(); }
-    const frames = q.frames || [], body = flip => { use(P('cube')); at(); airOn(); tex('tMap', map.t); tex('tGround', ground); tex('tVid', vid); put(q); put(place); put({ uFlip: flip, uVidS: [vidW, vidH] }); const np = open ? open.uN[0] * open.uN[1] * open.uN[2] : 1;
+    const frames = q.frames || [], body = flip => { use(P('cube')); at(); airOn(); tex('tMap', map.t); tex('tGround', ground); tex('tVid', vid); put(q); put(place); put({ uFlip: flip, uVidS: [vidW, vidH] }); if (q.land && broken) { broken.land(); const u = q.land.u; put({ uLandP: u.uLandP, uOff: u.uOff, uHol: u.uHol }); } const np = open ? open.uN[0] * open.uN[1] * open.uN[2] : 1;
       gl.enable(gl.CULL_FACE); gl.cullFace(flip > 0 ? gl.BACK : gl.FRONT);
       const draw = (m, from, n) => { if (!n) return; gl.bindVertexArray(m.vao); if (field) { gl.bindBuffer(gl.ARRAY_BUFFER, cells); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 8, from * 8); gl.vertexAttribDivisor(2, np); } else gl.disableVertexAttribArray(2); gl.drawElementsInstanced(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0, n * np); };
       if (field && flip > 0) { draw(fine, 0, field.near); draw(plain, field.near, field.list.length / 2 - field.near); } else if (field) draw(plain, 0, field.near); else draw(fine, 0, 1); gl.disable(gl.CULL_FACE); };
@@ -117,9 +118,14 @@ Cube.createView = function (gl) {
     // the frames as the floor mirrors them
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.clearColor(0, 0, 0, 0);
     if (frames.length) { free('tWire'); onto(T.wire); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false); body(-1); gl.colorMask(true, true, true, true); lines(-1, [T.wire.w, T.wire.h], .5); }
+    // the broken ground: its shapes, then the light on them
+    const land = q.land; if (land) {
+      if (!broken) broken = Cube.createGround.create(gl, landKit, phone); broken.draw(land, w, h); const E = T.earth || (T.earth = target(w, h));
+      use(P('earth')); free('tEarth'); at(); airOn(); tex('tMap', map.t); put(q); put(place); put({ uOn: open ? [1, 1, 1, 1, 1, 1] : on }); broken.read(); onto(E); quad(); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.clearColor(0, 0, 0, 0);
+    }
     // the scene
     onto(T.ms); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); body(1);
-    use(P('floor')); at(); airOn(); tex('tMap', map.t); tex('tGround', ground); tex('tWire', T.wire.t); put(q); put(place); put({ uAtlas: atlas.n, uWires: frames.length ? 1 : 0, uPx: [2 * q.uLens[0] / w, 2 * q.uLens[1] / h] }); quad();
+    use(P('floor')); at(); airOn(); tex('tMap', map.t); tex('tGround', ground); tex('tWire', T.wire.t); put(q); put(place); put({ uAtlas: atlas.n, uWires: frames.length ? 1 : 0, uPx: [2 * q.uLens[0] / w, 2 * q.uLens[1] / h] }); if (land) { broken.pool(); tex('tEarth', T.earth.t); } quad();
     if (frames.length) lines(1, [w, h], 1);
     if (tubes) { gl.enable(gl.BLEND); gl.blendEquationSeparate(gl.MAX, gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ZERO); gl.depthMask(false); use(P('tube')); put(place); put(q); put({ uRes: [w, h] }); gl.bindVertexArray(none); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, tubes.n); gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.BLEND); gl.depthMask(true); }
     if (q.dust > 0) { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false); use(P('dust')); airOn(); put(q); put(place); put({ uSz: q.dustSize * h * .0016 / q.uLens[1] }); gl.bindVertexArray(none); gl.drawArrays(gl.POINTS, 0, Math.round(q.dust)); gl.disable(gl.BLEND); gl.depthMask(true); }
@@ -135,8 +141,9 @@ Cube.createView = function (gl) {
     // the glow: ever smaller, then back up
     use(P('down')); let src = now; T.down.forEach((d, i) => { free('t'); tex('t', src.t); put({ uPx: [.5 / d.w, .5 / d.h], uFirst: i ? 0 : 1 }); onto(d); quad(); src = d; });
     use(P('up')); let up = T.down[T.down.length - 1]; for (let i = T.down.length - 2; i >= 0; i--) { const u = T.up[i]; tex('t', up.t); tex('tBase', T.down[i].t); put({ uPx: [1 / up.w, 1 / up.h], uMixUp: q.spread }); onto(u); quad(); up = u; }
-    use(P('last')); tex('t', now.t); tex('tGlow', up.t); put(q); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); quad();
+    use(P('last')); tex('t', now.t); tex('tGlow', up.t); put(q); if (land) onto(T.even || (T.even = target(w, h))); else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); } quad();
+    if (land) { use(P('edges')); tex('t', T.even.t); put({ uPx: [1 / w, 1 / h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); quad(); }
     for (const k in UNIT) free(k); gl.bindVertexArray(null);
   }
-  return { render, picture, ready(m) { const was = mode; mode = { OPEN: 0, FIELD: 0, ROOM: 0, ...m }; for (const k in SRC) if (k !== 'tube' || m.ROOM) P(k); mode = was; }, restart() { if (T) T.fresh = true; } };
+  return { render, picture, ready(m) { const was = mode; mode = { OPEN: 0, FIELD: 0, ROOM: 0, LAND: 0, ...m }; for (const k in SRC) if ((k !== 'tube' || m.ROOM) && ((k !== 'earth' && k !== 'edges') || m.LAND)) P(k); mode = was; }, restart() { if (T) T.fresh = true; } };
 };
