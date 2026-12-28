@@ -112,7 +112,12 @@ CloudFlight.createFlight = function (depthAt) {
     shift(d) { S.z -= d; S.first -= d; S.items.forEach(i => { i.z -= d; }); S.bolts.forEach(b => { b.z -= d; }); S.nextZ -= d; S.moved = d; },
     flash(P, s) {
       const id = ++S.boltN, r = k => hash(id, k + 40); let low = 1e9, best = null;
-      for (let k = 0; k < 24; k++) { const z = S.z + 2.5 + r(k) * 13, [x, y] = at(z), X = x + (r(k + 50) * 2 - 1) * (2 + (z - S.z) * .45), Y = y + (r(k + 90) * 2.2 - 1) * 1.3, m = -Math.abs(depthAt(X, Y, z) - .3), c = -m; if (c < low) { low = c; best = {x: X, y: Y, z}; } }
+      const [ex, ey] = at(S.z);      // inside a cloud, not far behind the side you see
+      for (let k = 0; k < 60; k++) {
+        const far = 2 + r(k) * r(k + 300) * 13, [x, y] = at(S.z + Math.min(far, 6)), X = x + (r(k + 60) - .5) * far * .9, Y = y + (r(k + 120) * .7 - .25) * far * .6, z = S.z + far; let hid = 0;
+        for (let q = 1; q < 9; q++) { const f = q / 9 * Math.max(.5, 1 - .7 / far); if (depthAt(ex + (X - ex) * f, ey + (Y - ey) * f, S.z + far * f) > -.05) hid++; }
+        const c = Math.abs(depthAt(X, Y, z) - .16) + hid * .12; if (c < low) { low = c; best = {x: X, y: Y, z}; }
+      }
       S.bolts.unshift({...best, age: 0, s: typeof s === 'number' ? s : 1, r: r(7)}); S.bolts.length = Math.min(2, S.bolts.length);
     },
     surge(s) { S.surge = Math.max(S.surge, typeof s === 'number' ? s : 1); },

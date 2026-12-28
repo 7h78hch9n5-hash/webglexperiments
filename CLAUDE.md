@@ -1748,3 +1748,16 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   store.crisp 3.5 = as 3, but a tile stays the exact piece it is until thinner than a pixel. store.wallsEnd = how far tiles are drawn in the fog. It is a flight (hilly path), so Fog City's curve and twist are not there. A flickering sign may be off in a still: compare with neon 0.
   1.6M tiles. Checked: beside the file from the same places, another city with every knob turned, desktop, phone size. NOT: Safari, a real phone, an MP4, the drive judged by eye. Not in the studio.
 - Held back from the live site (2026-12-28): the owner's OK to publish covered the Neon Highway and the slow shutter, not Fog City Dusk, whose code the highway needs. SplatTide.HELD (end of controls.js) leaves the scene and its Fog City presets out on the live address only; previews and localhost have everything. Take 'dusk' off that list once they say publish it.
+
+## Cloud Flight (2026-12-28, branch `claude/project-thread-qomfdz`)
+
+- `experiments/cloud-flight/`: a flight through volumetric clouds that never ends, with neon hung in them. The owner asked for it after sending https://github.com/lovisdotio/cloud-lab
+  (Lovis Odin, MIT: LICENSE-cloud-lab.txt stays beside the page, the credit in Quality and the description too); no points wanted on this one. "Cloud Flight" and the looks of the neon are our choice.
+- src/clouds.js (kinds, moods, blobs; `towers` is ours), src/shaders.js, src/engine.js (createView: shape, light, draw), src/flight.js (the way, neon items, lightning), cells.dat (their noise, 3.5 MB). 1 unit = 1 km. Plain WebGL 2.
+- Changed in their shader, marked [ours]: the sky repeats for ever (REPEAT, not mirrored: mirrored copies were lit from the wrong side), decks are blended at the edge when baked, turning about one middle became many eddies,
+  lean is bounded, empty air is crossed in strides of 360 m. Every span divides 1000 km and every noise and sine used while flying fits into 1000 km: at 1500 km everything moves back by 1000 (WRAP). Keep that when adding noise.
+- Neon: up to 8 shapes as exact distances to a line (lineOf). TRACE lights the cloud with them (neonOn) and stores how much of each comes through the cloud in front (seen0 / seen1, one channel a shape); FINISH draws the tubes
+  sharply at full size and dims them by that. A new shape = a branch in lineOf, KINDS in flight.js, an option in index.html. Neon costs next to nothing beside the clouds.
+- Drawn at Sharpness (half size, at most 2.5M pixels' worth of canvas), SETTLE lays each frame over the ones before, moved to the new camera by the mean distance of the cloud. Keep it smooth lowers it under 42 fps.
+- The way: points 3 km apart, each picked from 40 by depthAt (the baked cloud read back coarsely). Through the clouds = the share of time in cloud (0.4 is about a tenth; 1 about 30 to 60%). A new kind or number starts at a clear spot (begin).
+- Mac Studio (M1 Ultra) at 1920 x 1200: 9 to 16 ms a frame in every preset. Checked: stills of all presets there and in the sandbox, phone size, wrap, a 1 s MP4. NOT: Safari, a real phone, real music, the flight judged by eye. Not in the studio.

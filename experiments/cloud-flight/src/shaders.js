@@ -229,7 +229,7 @@ vec3 neonOn(vec3 pw,vec3 p,vec3 rd,float t,Lamp on[8]){
   for(int i=0;i<2;i++)if(bolt[i].w>.001){
     vec3 o=bolt[i].xyz-pw;float d=length(o);
     float mid=textureLod(field,uv+o/span*.5,2.).g, close=textureLod(field,uv+o/max(d,1e-4)*.1/span,0.).g;
-    sum+=boltColor*bolt[i].w*boltReach*boltReach/(d*d+.12*boltReach*boltReach)*exp(-d/boltReach-extinction*mid*d*.012)*(.4+.6*exp(-1.5*close));
+    sum+=boltColor*bolt[i].w*boltReach*boltReach/(d*d+.12*boltReach*boltReach)*exp(-d/boltReach-extinction*mid*d*.03)*(.4+.6*exp(-1.5*close));
   }
   return sum*gleam*2.6;
 }
@@ -281,8 +281,8 @@ vec3 advect(vec3 p){
   vec3 q=p;
   // Sample backwards along a sheared streamline. Open decks can advect
   // indefinitely, isolated towers taper to zero displacement at the walls.
-  float drift=blanket()?t*1.6:sin(t)*.84;
-  q.x-=flow.x*drift*(.1+h*h);
+  // [ours] decks drift on for ever as a whole, but lean only so far: left to run, the lean pulled them into streaks after some minutes
+  q.x-=flow.x*(blanket()?t*.16+sin(t)*.84*h*h:sin(t)*.84*(.1+h*h));
   float spin=flow.z*(kind==6?.74:.23)*sin(t*.86)*(.4+.7*h);
   if(kind==6)spin+=.074*sin(.007*seconds+p.y*.25);
   // [ours] turning about one middle would tear a sky without end apart: many slow eddies instead
