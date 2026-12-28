@@ -10,7 +10,7 @@ Cube.createView = function (gl) {
     return { p, a, b, u: null };
   }
   const P = { atlas: program(G.QUAD, G.ATLAS), map: program(G.QUAD, G.LIGHTMAP), vol: program(G.QUAD, G.VOLUME), haze: program(G.QUAD, G.HAZE), floor: program(G.QUAD, G.FLOOR), cube: program(G.CUBE_VS, G.CUBE),
-    wire: program(G.WIRE_VS, G.WIRE), dot: program(G.DOT_VS, G.DOT), dust: program(G.DUST_VS, G.DUST), join: program(G.QUAD, G.JOIN), down: program(G.QUAD, G.DOWN), up: program(G.QUAD, G.UP), last: program(G.QUAD, G.LAST) };
+    wire: program(G.WIRE_VS, G.WIRE), dot: program(G.DOT_VS, G.DOT), dust: program(G.DUST_VS, G.DUST), join: program(G.QUAD, G.JOIN), soften: program(G.QUAD, G.SOFTEN), bokeh: program(G.QUAD, G.BOKEH), focus: program(G.QUAD, G.FOCUS), down: program(G.QUAD, G.DOWN), up: program(G.QUAD, G.UP), last: program(G.QUAD, G.LAST) };
   let cur = null;
   function use(o) {
     if (!o.u) {
@@ -22,7 +22,7 @@ Cube.createView = function (gl) {
   const SET = { [gl.FLOAT]: (l, v) => v.length ? gl.uniform1fv(l, v) : gl.uniform1f(l, v), [gl.INT]: (l, v) => gl.uniform1i(l, v), [gl.FLOAT_VEC2]: (l, v) => gl.uniform2fv(l, v), [gl.FLOAT_VEC3]: (l, v) => gl.uniform3fv(l, v), [gl.FLOAT_VEC4]: (l, v) => gl.uniform4fv(l, v), [gl.FLOAT_MAT3]: (l, v) => gl.uniformMatrix3fv(l, false, v), [gl.FLOAT_MAT4]: (l, v) => gl.uniformMatrix4fv(l, false, v) };
   function put(o) { for (const k in o) { const u = cur.u[k]; if (u) SET[u.t](u.l, o[k]); } }
   /* every texture has a unit of its own, so nothing is ever read while it is drawn to by accident */
-  const UNIT = { tAtlas: 0, tMap: 1, tVol: 2, tNoise: 3, tGround: 4, tWire: 5, tScene: 6, tHaze: 7, tOld: 8, t: 9, tBase: 10, tGlow: 11 };
+  const UNIT = { tAtlas: 0, tMap: 1, tVol: 2, tNoise: 3, tGround: 4, tWire: 5, tScene: 6, tHaze: 7, tOld: 8, t: 9, tBase: 10, tGlow: 11, tVid: 12 };
   function tex(k, t, target) { gl.activeTexture(gl.TEXTURE0 + UNIT[k]); gl.bindTexture(target || gl.TEXTURE_2D, t); const u = cur.u[k]; if (u) gl.uniform1i(u.l, UNIT[k]); }
   const free = (k, target) => { gl.activeTexture(gl.TEXTURE0 + UNIT[k]); gl.bindTexture(target || gl.TEXTURE_2D, null); };
   const none = gl.createVertexArray(), quad = () => { gl.bindVertexArray(none); gl.drawArrays(gl.TRIANGLES, 0, 3); };
@@ -68,13 +68,25 @@ Cube.createView = function (gl) {
   function atlasFor(n) { if (atlas && atlas.n === n) return; if (atlas) { gl.deleteTexture(atlas.t); atlas.f.forEach(f => gl.deleteFramebuffer(f)); } const t = gl.createTexture(), f = [], top = Math.log2(n); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, top + 1, gl.RGBA16F, n, n, 6); params(gl.TEXTURE_2D_ARRAY, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE);
     for (let i = 0; i < 6; i++) { f[i] = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f[i]); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, i); } atlas = { n, t, f, top }; }
   function screen(w, h) {
-    if (T && T.w === w && T.h === h) return; if (T) for (const o of [T.ms, T.scene, T.haze, T.wire, T.a, T.b, ...T.down, ...T.up]) drop(o);
+    if (T && T.w === w && T.h === h) return; if (T) for (const o of [T.ms, T.scene, T.haze, T.wire, T.a, T.b, ...(T.lens || []), ...T.down, ...T.up]) drop(o);
     const rb = (fmt, s, ww, hh) => { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, fmt, ww, hh); return r; };
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2), ms = { f: gl.createFramebuffer(), w, h }, n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), c = rb(gl.RGBA16F, n, w, h), d = rb(gl.DEPTH_COMPONENT24, n, w, h); ms.rb = [c, d];
     gl.bindFramebuffer(gl.FRAMEBUFFER, ms.f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
     const wire = target(hw, hh), wd = rb(gl.DEPTH_COMPONENT24, 0, hw, hh); wire.rb = [wd]; gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, wd);
-    T = { w, h, ms, wire, scene: target(w, h), haze: target(hw, hh), a: target(w, h), b: target(w, h), down: [], up: [], fresh: true };
+    T = { w, h, ms, wire, scene: target(w, h), haze: target(hw, hh), a: target(w, h), b: target(w, h), lens: null, down: [], up: [], fresh: true };
     for (let i = 0, x = hw, y = hh; i < 8 && Math.min(x, y) >= 4; i++, x = Math.ceil(x / 2), y = Math.ceil(y / 2)) { T.down.push(target(x, y)); T.up.push(target(x, y)); }
+  }
+
+  /* the video or picture on the faces, with its softer copies; a new texture when its size changes */
+  let vid = gl.createTexture(), vidW = 1, vidH = 1; gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, vid); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+  function picture(src) {
+    const w = src.videoWidth || src.naturalWidth || src.width, h = src.videoHeight || src.naturalHeight || src.height, most = gl.getParameter(gl.MAX_TEXTURE_SIZE); if (!w || !h) return;
+    gl.activeTexture(gl.TEXTURE15); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); let from = src; const k = Math.min(1, most / Math.max(w, h), src.naturalWidth ? 4096 / Math.max(w, h) : 1);
+    if (k < 1) { from = document.createElement('canvas'); from.width = Math.round(w * k); from.height = Math.round(h * k); from.getContext('2d').drawImage(src, 0, 0, from.width, from.height); }
+    const W = Math.round(w * k), H = Math.round(h * k);
+    if (W !== vidW || H !== vidH) { gl.deleteTexture(vid); vid = gl.createTexture(); vidW = W; vidH = H; gl.bindTexture(gl.TEXTURE_2D, vid); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(W, H))) + 1, gl.RGBA8, W, H); params(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, gl.REPEAT); if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
+    else gl.bindTexture(gl.TEXTURE_2D, vid);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, from); gl.generateMipmap(gl.TEXTURE_2D); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   /* ---------------------------------------------------------------- a frame */
@@ -82,14 +94,14 @@ Cube.createView = function (gl) {
     screen(w, h); atlasFor(q.atlas); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.colorMask(true, true, true, true);
     const on = q.uFace.map(v => (v > 0 || q.uPulse[1] > 0 ? 1 : 0)), place = { uM: q.uM, uO: q.uO, uR: q.uR, uTop: atlas.top }, at = () => tex('tAtlas', atlas.t, gl.TEXTURE_2D_ARRAY), airOn = () => { tex('tVol', vol, gl.TEXTURE_3D); tex('tNoise', noise, gl.TEXTURE_3D); };
     // the faces' light, at every softness
-    use(P.atlas); free('tAtlas', gl.TEXTURE_2D_ARRAY); put(q); put({ uRes: atlas.n }); gl.viewport(0, 0, atlas.n, atlas.n);
+    use(P.atlas); free('tAtlas', gl.TEXTURE_2D_ARRAY); tex('tVid', vid); put(q); put({ uRes: atlas.n, uVidS: [vidW, vidH] }); gl.viewport(0, 0, atlas.n, atlas.n);
     for (let i = 0; i < 6; i++) { gl.bindFramebuffer(gl.FRAMEBUFFER, atlas.f[i]); if (on[i]) { put({ uF: i }); quad(); } else { gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas.t); gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     // what falls on the floor, what hangs in the air
     use(P.map); free('tMap'); at(); put(place); put({ uOn: on }); onto(map); quad(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, map.t); gl.generateMipmap(gl.TEXTURE_2D);
     use(P.vol); free('tVol', gl.TEXTURE_3D); at(); put(place); put({ uOn: on, uBounce: q.uBounce }); gl.viewport(0, 0, VX, VX); for (let i = 0; i < VY; i++) { gl.bindFramebuffer(gl.FRAMEBUFFER, volF[i]); put({ uY: (i + .5) / VY }); quad(); }
-    const frames = q.frames || [], body = flip => { use(P.cube); at(); airOn(); tex('tMap', map.t); tex('tGround', ground); put(q); put(place); put({ uFlip: flip }); gl.bindVertexArray(cube); gl.drawElements(gl.TRIANGLES, cubeN, gl.UNSIGNED_SHORT, 0); };
-    const lines = (flip, res, k) => { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false);
+    const frames = q.frames || [], body = flip => { use(P.cube); at(); airOn(); tex('tMap', map.t); tex('tGround', ground); tex('tVid', vid); put(q); put(place); put({ uFlip: flip, uVidS: [vidW, vidH] }); gl.bindVertexArray(cube); gl.drawElements(gl.TRIANGLES, cubeN, gl.UNSIGNED_SHORT, 0); };
+    const lines = (flip, res, k) => { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ZERO); /* they leave their own distance, or the far floor's haze would swallow them */ gl.depthMask(false);
       frames.forEach((f, i) => { const c = q.uFrameC.map(x => x * f.k), o = { uFM: f.m, uFO: f.o, uFS: f.s, uFlip: flip, uVP: q.uVP, uC: c, uW: q.frameW * k, uRes: res, uI: i, uT: q.uTime * q.frameRun, uGl: q.frameGlint, uSz: q.frameDot * k };
         use(P.wire); put(o); gl.bindVertexArray(wires); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 12); if (q.frameDot > 0) { use(P.dot); put(o); gl.bindVertexArray(none); gl.drawArrays(gl.POINTS, 0, 8); } }); gl.disable(gl.BLEND); gl.depthMask(true); };
     // the frames as the floor mirrors them
@@ -103,12 +115,17 @@ Cube.createView = function (gl) {
     gl.disable(gl.DEPTH_TEST); free('tScene'); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.ms.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.scene.f); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     // the air in front of it
     use(P.haze); free('tHaze'); at(); airOn(); put(q); put(place); onto(T.haze); quad();
-    [T.a, T.b] = [T.b, T.a]; const now = T.a, old = T.b; use(P.join); free('t'); tex('tScene', T.scene.t); tex('tHaze', T.haze.t); tex('tOld', old.t); put({ uHr: [1 / T.haze.w, 1 / T.haze.h], uK: q.uHaze[0], uKeep: T.fresh ? 0 : q.keep }); onto(now); quad(); T.fresh = false; free('tOld');
+    [T.a, T.b] = [T.b, T.a]; const kept = T.a, old = T.b; use(P.join); free('t'); tex('tScene', T.scene.t); tex('tHaze', T.haze.t); tex('tOld', old.t); put({ uHr: [1 / T.haze.w, 1 / T.haze.h], uK: q.uHaze[0], uKeep: T.fresh ? 0 : q.keep }); onto(kept); quad(); T.fresh = false; free('tOld');
+    // the lens: what is out of focus
+    let now = kept;
+    if (q.dof) { const L = T.lens || (T.lens = [target(T.haze.w, T.haze.h), target(T.haze.w, T.haze.h), target(w, h)]), px = [1 / L[0].w, 1 / L[0].h], d = { uDof: [...q.dof, 0] };
+      use(P.soften); free('t'); tex('t', kept.t); tex('tScene', T.scene.t); put(d); put({ uPx: px }); onto(L[0]); quad(); use(P.bokeh); tex('t', L[0].t); put(d); put({ uPx: px }); onto(L[1]); quad();
+      use(P.focus); tex('t', L[1].t); tex('tBase', kept.t); tex('tScene', T.scene.t); put(d); put({ uPx: px }); onto(L[2]); quad(); free('tBase'); now = L[2]; }
     // the glow: ever smaller, then back up
     use(P.down); let src = now; T.down.forEach((d, i) => { free('t'); tex('t', src.t); put({ uPx: [.5 / d.w, .5 / d.h], uFirst: i ? 0 : 1 }); onto(d); quad(); src = d; });
     use(P.up); let up = T.down[T.down.length - 1]; for (let i = T.down.length - 2; i >= 0; i--) { const u = T.up[i]; tex('t', up.t); tex('tBase', T.down[i].t); put({ uPx: [1 / up.w, 1 / up.h], uMixUp: q.spread }); onto(u); quad(); up = u; }
     use(P.last); tex('t', now.t); tex('tGlow', up.t); put(q); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); quad();
     for (const k in UNIT) free(k); gl.bindVertexArray(null);
   }
-  return { render, restart() { if (T) T.fresh = true; } };
+  return { render, picture, restart() { if (T) T.fresh = true; } };
 };

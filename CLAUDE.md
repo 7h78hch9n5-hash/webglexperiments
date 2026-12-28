@@ -1542,6 +1542,13 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   The underside gets 3.2 x the light for the same setting (it is only seen in the floor). It has its own glow and light trails because they need the light before it is squeezed to screen colours. Bar: Pulse (S), Next pattern (N), Deal again (V), Blackout (X).
   Checked in the sandbox (stills of every preset but Long exposure's feel, desktop, 390 wide) and on the Mac Studio (Chrome engine): about 10 ms a frame at 2560 x 1440. NOT: Safari, a real phone, an MP4, real music, the feel of the motion.
 
+- Camera and video (2026-12-28, the owner's wishes; working copy only, v1 has neither):
+  src/camera.js: View (panel, or dragging / scrolling right on the picture, without camera mode), Shots (SHOTS ready-made, or the kit's saved views; changes by beat number, cut or glide), Moves, On the beat, all added up in look(). Drag round = `hands` in index.html; taking hold ends Shots.
+  Depth of field = SOFTEN / BOKEH / FOCUS, half size, from the distance in the scene's alpha. The frames now write their distance there too: before, the haze of the far floor swallowed them below the horizon.
+  src/media.js: one video or picture, kept in IndexedDB 'black-cube'; it replaces the light's colour inside emit() (vidUv = how it is laid on, vidLod = one colour a piece), so floor, water and haze are lit by it. Its keys (VIDEO) are kept by presets; a preset made for a video says so with `video: {...}`.
+  Hear its sound hands the file to the kit's Sound tab, and the picture then follows it. In an MP4 export each frame is looked up by time (render.gate). With no file, soft moving colours stand in. Key C = Next shot; reactions shot, punch, shake, vjump.
+  Checked in the sandbox with a made-up test film: stills of every way of laying it on and every shot, dropping a file, reload, an MP4. NOT: Safari, a real phone, real or 4K footage, the feel of the camera.
+
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
 
 - `experiments/splat-tide/` (the owner's file "Splat Tide (1).html" = v1, which has no scene inside and asks for one) and the studio layer
