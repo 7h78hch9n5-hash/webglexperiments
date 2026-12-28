@@ -557,11 +557,11 @@ void main(){
 }`;
 // what lies behind the points: the bare sky, or the cloud as it is drawn otherwise
 const BEHIND = `${SCENE}
-uniform sampler2D mist; uniform float misty;
+uniform sampler2D mist; uniform float misty; uniform vec2 small;
 layout(location=0) out vec4 frag; layout(location=1) out vec4 deep;
 void main(){
   deep=vec4(42.,0.,0.,1.);
-  if(misty>0.){frag=textureLod(mist,gl_FragCoord.xy/resolution,0.);return;}
+  if(misty>0.){frag=textureLod(mist,(gl_FragCoord.xy+subpixel)/resolution-subpixel/small,0.);return;}
   vec3 rd=rayOf((2.*(gl_FragCoord.xy+subpixel)-resolution)/resolution.y),air;
   frag=vec4(min(skyLight(rd,clamp(dot(rd,sun),-1.,1.),air),vec3(60.)),1.);
 }`;

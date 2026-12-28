@@ -134,7 +134,7 @@ CloudFlight.createView = async function (gl, cellsUrl) {
       dotted.depth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, dotted.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); gl.bindFramebuffer(F, dotted.fb); gl.framebufferRenderbuffer(F, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, dotted.depth);
     }
     const all = P.skin < 1, both = P.draw === 'both', key = around.stamp + ',' + all, reach = 34; if (boxes.of !== key) { findBoxes(all); boxes.of = key; }
-    const {out, count, at, cell} = shareOut(cam, P.points, reach, w / h), v = {...set, resolution: [w, h], boxSize: cell, dotSize: P.dotSize * h / 1080, skin: P.skin, loose: P.loose, dotLight: P.dotLight, reach, mist: 12, misty: both ? 1 : 0};
+    const {out, count, at, cell} = shareOut(cam, P.points, reach, w / h), v = {...set, resolution: [w, h], boxSize: cell, dotSize: P.dotSize * h / 1080, skin: P.skin, loose: P.loose, dotLight: P.dotLight, reach, mist: 12, misty: both ? 1 : 0, small: both ? [small.w, small.h] : [w, h]};
     for (let u = 4; u < 8; u++) bind(u, T, null); bind(12, T, both ? small.tex[0] : boxes.blank);
     gl.bindFramebuffer(F, dotted.fb); gl.viewport(0, 0, w, h); behind(v); tri();
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
