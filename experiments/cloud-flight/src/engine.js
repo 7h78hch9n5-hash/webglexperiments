@@ -25,7 +25,7 @@ CloudFlight.createView = async function (gl, cellsUrl) {
       }
     };
   }
-  const build = program('#define BUILD_FIELD\n' + GLSL.VOLUME + GLSL.BAKE, 'Cloud shape'), shine = program(GLSL.VOLUME + GLSL.BAKE, 'Cloud light');
+  const build = program('#define BUILD_FIELD\n' + GLSL.VOLUME + GLSL.BAKE, 'Cloud shape'), blend = program('#define BLEND_FIELD\n' + GLSL.VOLUME + GLSL.BAKE, 'Cloud between'), shine = program(GLSL.VOLUME + GLSL.BAKE, 'Cloud light');
   const trace = program(GLSL.VOLUME + GLSL.TRACE, 'Clouds'), settle = program(GLSL.SETTLE, 'Settle'), finish = program(GLSL.FINISH, 'Finish');
 
   // texture units: 0 noise, 1 rough form, 2 the cloud, 3 the light in it, 4.. pictures
@@ -43,13 +43,13 @@ CloudFlight.createView = async function (gl, cellsUrl) {
   const noiseTex = texture(0, V, false, 'all'); gl.texImage3D(V, 0, gl.RGBA8, 96, 96, 96, 0, gl.RGBA, gl.UNSIGNED_BYTE, cells);
   const formTex = texture(1, V, false, false); gl.texStorage3D(V, 1, gl.R8, ...formGrid);
   const volume = (unit, size, format) => { const tex = texture(unit, V, true, true); gl.texStorage3D(V, levels(size), format, ...size); return {tex, size, unit}; };
-  const field = volume(2, FIELD, gl.RG8), light = volume(3, LIGHT, gl.RGBA8), layers = gl.createFramebuffer(), ATT = [0, 1, 2, 3].map(i => gl.COLOR_ATTACHMENT0 + i);
+  const field = volume(2, FIELD, gl.RG8), light = volume(3, LIGHT, gl.RGBA8), keys = [9, 10, 11].map(u => { const tex = texture(u, V, false, true); gl.texStorage3D(V, 1, gl.R8, ...FIELD); return {tex, size: FIELD, unit: u}; }), layers = gl.createFramebuffer(), ATT = [0, 1, 2, 3].map(i => gl.COLOR_ATTACHMENT0 + i);
   const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   // (drawn into while it is bound nowhere)
-  function bake({tex, size}, use, params) {
+  function bake({tex, size}, use, params, from = 0, to = size[2] / 4) {
     gl.bindFramebuffer(F, layers); gl.viewport(0, 0, size[0], size[1]); const v = {...params, texel: size.map(x => 1 / x)};
-    for (let z = 0; z < size[2]; z += 4) { for (let a = 0; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], tex, 0, z + a); gl.drawBuffers(ATT); v.slice = z; use(v); tri(); }
+    for (let z = from * 4; z < to * 4; z += 4) { for (let a = 0; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], tex, 0, z + a); gl.drawBuffers(ATT); v.slice = z; use(v); tri(); }
     for (let a = 0; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], null, 0, 0); gl.bindFramebuffer(F, null);
   }
 
@@ -62,6 +62,15 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     for (let z = 0; z < d; z++) { gl.framebufferTextureLayer(F, ATT[0], field.tex, MIP, z); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let i = 0; i < w * h; i++) out[z * w * h + i] = px[i * 4] / 255 - .5; }
     gl.framebufferTextureLayer(F, ATT[0], null, 0, 0); gl.bindFramebuffer(F, null);
     around.data = out; around.span = c.span; around.center = c.center;
+  }
+  // the same while the clouds change: asked for now, fetched the next time round, so nothing has to wait for it
+  const coarse = around.size[0] * around.size[1] * 4, parcel = gl.createBuffer(), arrived = new Uint8Array(coarse * around.size[2]); let asked = false;
+  function askBack() {
+    const [w, h, d] = around.size; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, parcel);
+    if (asked) { gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, arrived); for (let i = 0, o = around.data; i < o.length; i++) o[i] = arrived[i * 4] / 255 - .5; } else gl.bufferData(gl.PIXEL_PACK_BUFFER, arrived.length, gl.STREAM_READ);
+    gl.bindFramebuffer(F, layers); for (let a = 1; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], null, 0, 0); gl.drawBuffers([ATT[0]]); gl.readBuffer(ATT[0]);
+    for (let z = 0; z < d; z++) { gl.framebufferTextureLayer(F, ATT[0], field.tex, MIP, z); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, z * coarse); }
+    gl.framebufferTextureLayer(F, ATT[0], null, 0, 0); gl.bindFramebuffer(F, null); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); asked = true;
   }
   function depthAt(x, y, z) {
     const {size: [w, h, d], data, span, center} = around; if (!data) return -.5;
@@ -84,6 +93,11 @@ CloudFlight.createView = async function (gl, cellsUrl) {
   let formKey = '', fieldKey = '', lightKey = '', offset = null, seq = 0, fresh = true, was = null;
   const N8 = () => new Float32Array(32), nA = N8(), nB = N8(), nQ = N8(), nC = N8(), nD = N8(), bolt = new Float32Array(8);
 
+  /* The clouds change shape all the time. The cloud is worked out for moments a little apart (every STEP km its noise has wandered): two of them are in use, what shows
+     lies between them, and the one after is made meanwhile, a few slices a frame. The light in it follows in quarters, one a frame. */
+  const STEP = .05, SLABS = FIELD[2] / 4, LSLABS = LIGHT[2] / 4, moment = k => ({age: k * STEP}); let at = 0, done = 0, shown = '', quarter = 0, still = 9;
+  const make = (key, base, k, from, to) => { bind(key.unit, V, null); bake(key, build, {...base, ...moment(k)}, from, to); bind(key.unit, V, key.tex); };
+
   // the cloud itself: built anew when its kind, number, raggedness or thickness changes, its light when the sun moves. True if the shape changed
   function shape(P) {
     const c = clouds[P.cloud] || clouds.towers; let changed = false;
@@ -91,14 +105,20 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     bind(0, V, noiseTex); bind(1, V, formTex); bind(2, V, field.tex); bind(3, V, light.tex);
     if (fid !== formKey) { const f = buildForm(P.cloud, P.seed >>> 0); offset = f.offset; gl.activeTexture(gl.TEXTURE1); gl.texSubImage3D(V, 0, 0, 0, 0, ...formGrid, gl.RED, gl.UNSIGNED_BYTE, f.data); formKey = fid; }
     const sun = direction(P.bearing * rad, P.elevation * rad);
-    const base = {span: c.span, kind: c.kind, origin: [0, c.center, 0], offset, sun, extinction: c.extinction * P.density, erosion: P.erosion, cells: 0, form: 1, field: 2, lighting: 3};
-    const sid = fid + ',' + P.erosion.toFixed(2);
-    if (sid !== fieldKey) {
-      bind(2, V, null); bind(3, V, null); bake(field, build, base); bind(2, V, field.tex); gl.generateMipmap(V);
-      readBack(c); fieldKey = sid; changed = true;
+    const base = {span: c.span, kind: c.kind, origin: [0, c.center, 0], offset, sun, extinction: c.extinction * P.density, erosion: P.erosion, growth: P.grow, age: P.age, cells: 0, form: 1, field: 2, lighting: 3};
+    const sid = [fid, P.erosion.toFixed(2), P.grow.toFixed(2)].join(), k = Math.floor(P.age / STEP), part = P.age / STEP - k; let step = false;
+    changed = sid !== fieldKey;
+    if (changed || k < at || k > at + 1) { make(keys[0], base, k); make(keys[1], base, k + 1); at = k; done = 0; }
+    else if (k === at + 1) { make(keys[2], base, k + 1, done, SLABS); keys.push(keys.shift()); at = k; done = 0; step = true; }
+    if (part > 0) { const to = Math.min(SLABS, Math.ceil(part * SLABS) + 1); if (to > done) { make(keys[2], base, k + 2, done, to); done = to; } }
+    const now = [at, part.toFixed(4), P.fuller.toFixed(4)].join();
+    if (changed || now !== shown) {
+      bind(2, V, null); bind(3, V, null); bake(field, blend, {...base, keyA: keys[0].unit, keyB: keys[1].unit, between: part, fuller: P.fuller}); bind(2, V, field.tex); gl.generateMipmap(V); bind(3, V, light.tex); shown = now; still = 0;
     }
+    if (changed) { readBack(c); asked = false; fieldKey = sid; } else if (step) askBack();
     const lid = [fieldKey, P.elevation.toFixed(1), P.bearing.toFixed(1), P.density.toFixed(2)].join();
-    if (lid !== lightKey) { bind(3, V, null); bake(light, shine, base); bind(3, V, light.tex); gl.generateMipmap(V); lightKey = lid; }
+    if (lid !== lightKey) { bind(3, V, null); bake(light, shine, base); bind(3, V, light.tex); gl.generateMipmap(V); lightKey = lid; still = 9; }
+    else if (still < 4) { still++; quarter = (quarter + 1) % 4; bind(3, V, null); bake(light, shine, base, quarter * LSLABS / 4, (quarter + 1) * LSLABS / 4); bind(3, V, light.tex); gl.generateMipmap(V); }
     return {base, changed};
   }
   /* one frame. cam {x, y, z, yaw, pitch, roll, fov}; neon: up to eight {x, y, z, size, color, tube, q, kind, row, gap, bound, reach, glow}; bolts: two {x, y, z, w} */

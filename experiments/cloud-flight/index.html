@@ -87,8 +87,13 @@ const TABS = [
       K('density', 'Thickness', .15, 2.5, 1, x2, 'Low: thin mist you can see through. High: solid, with hard edges.'),
       K('erosion', 'Ragged', .25, 2.2, 1.38, pct, 'Low: round and smooth. High: torn, with wisps.', {lfo: false}),
     ]},
-    {name: 'Weather', rows: [
-      K('wind', 'Billows', 0, 24, 3, v => v ? x2(v) : 'still', 'How fast the clouds change shape.'),
+    {name: 'Movement', open: true, rows: [
+      K('morph', 'Change shape', 0, 5, 1, v => v ? x2(v) : 'still', 'How fast the clouds become other clouds: they well up, split and melt, as in a time lapse. 1×: 100 m a second.'),
+      K('grow', 'Come and go', 0, 1, .35, off(pct), 'Whole parts of the sky swell while others melt away. Needs Change shape.', {lfo: false}),
+      K('cover', 'More or less cloud', -1, 1, 0, v => v ? (v > 0 ? '+' : '') + pct(v) : 'as it is', 'Every cloud fuller or thinner, at once. Good for an LFO.', {neutral: 0}),
+      K('breathe', 'Swell on the beat', 0, 1, 0, off(pct), 'The clouds puff up on every beat and sink back. The Swell pad and triggers do it at any time.'),
+      {type: 'sub', text: 'Sway'},
+      K('wind', 'Sways', 0, 24, 3, v => v ? x2(v) : 'still', 'How fast they rock, lean and turn as a whole.'),
       K('lift', 'Rises', 0, 2, .55, off(pct), 'How far they well up and sink.'),
       K('swirl', 'Swirls', 0, 2, .32, off(pct), 'Slow eddies turning in them.'),
       K('shear', 'Leans with the wind', -2, 2, .36, pct, 'The tops are carried off sideways.'),
@@ -149,20 +154,23 @@ const PRESETS = [
   {name: 'Glow in the deck', desc: 'Bars sunk in a sea of clouds, seen only by their light.', values: mood('moon', {cloud: 'sea', nshape: 'bar', nplace: 'cloud', inside: .8, nsize: 1.3, ntilt: .9, nreach: .9, gleam: 1.6, spread: 3, every: 1.8, sun: .6, air: .6, height: .15, thru: .2, ...cols(3)})},
   {name: 'Tunnel run', desc: 'Rows of rings, flown through fast.', values: mood('moon', {nplace: 'way', nrow: 7, nrowgap: .3, nsize: .42, nvary: 0, every: 4, ntilt: 0, speed: .85, npulse: .5, nchase: .5, thru: .5, fov: 78, sun: .5, air: .5, nglow: .08, white: .4, ...cols(1)})},
   {name: 'Only neon', desc: 'No moon, no sky. The neon alone shows the clouds.', values: mood('moon', {sun: 0, air: .07, nshape: 'mix', nplace: 'both', nreach: 1, gleam: 1.9, nsize: .7, ntilt: .5, every: 1.9, inside: .55, ntube: 11})},
-  {name: 'Storm', desc: 'Lightning under a thunderhead, with red neon.', values: mood('storm', {cloud: 'supercell', boltrate: 16, boltpow: 1.8, boltreach: 2.2, sun: .35, air: .42, thru: .2, wind: 8, nshape: 'tri', nsize: .8, every: 3.4, inside: .55, ...cols(6)})},
+  {name: 'Storm', desc: 'Lightning under a thunderhead, with red neon.', values: mood('storm', {cloud: 'supercell', morph: 2, boltrate: 16, boltpow: 1.8, boltreach: 2.2, sun: .35, air: .42, thru: .2, wind: 8, nshape: 'tri', nsize: .8, every: 3.4, inside: .55, ...cols(6)})},
   {name: 'Pink dawn', desc: 'Soft first light and thin white triangles.', values: mood('dawn', {cloud: 'sea', sun: .8, air: .62, nshape: 'tri', nplace: 'way', nsize: .7, ntube: 9, nlight: 1.3, every: 3.4, gleam: 1.2, height: .1, ...cols(3)})},
   {name: 'Afterglow', desc: 'The last red of the sun, with cold neon.', values: mood('ember', {cloud: 'stratocumulus', sun: .75, air: .7, nshape: 'cross', nplace: 'both', nsize: .5, ntilt: .4, nspin: 14, every: 2.4, nlight: 1.3, height: .2, ...cols(1)})},
   {name: 'Under the canopy', desc: 'Long waves of light below hanging clouds.', values: mood('silver', {cloud: 'mammatus', sun: .16, air: .22, nshape: 'wave', nplace: 'cloud', inside: .3, nsize: .8, ntube: 12, every: 3.4, nreach: .7, gleam: .8, height: -.55, thru: .15, spread: 2.4, ntilt: .2, ...cols(4)})},
+  {name: 'Time lapse', desc: 'Clouds boiling up and melting away while you hover before them, no neon.', values: mood('gold', {nlight: 0, sun: 1, air: 1, cloud: 'towers', morph: 3, grow: .6, speed: .05, thru: .2, wind: 6})},
   {name: 'Golden hour', desc: 'The clouds alone, no neon.', values: mood('gold', {nlight: 0, sun: 1, air: 1, cloud: 'towers', thru: .3, speed: .36})},
   {name: 'High noon', desc: 'White towers in a deep blue sky, no neon.', values: mood('alpine', {nlight: 0, sun: 1, air: 1, cloud: 'cumulus', thru: .35, height: .4})},
   {name: 'Into the white', desc: 'Silver light, straight through the cloud, with faint neon.', values: mood('silver', {sun: .8, air: .8, thru: .8, density: .5, nplace: 'both', nlight: .9, nreach: 1.1, ...cols(1)})},
 ];
 
 // ---------------------------------------------------------------- actions
+const puff = {at: 9, s: 0};      // the last swell: seconds since, and how strong
 let paused = false, view = null, failed = false;
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const strike = (a, s) => { flight.flash(P(), typeof s === 'number' ? s : typeof a === 'number' ? a : 1); panel.trigger('strike'); };
 const surge = (a, s) => { if (!(V.nlight > 0)) panel.set('nlight', 1); flight.surge(typeof s === 'number' ? s : typeof a === 'number' ? a : 1); };
+const swell = (a, s) => { puff.at = 0; puff.s = typeof s === 'number' ? s : typeof a === 'number' ? a : 1; };
 const recolour = () => flight.colour();
 const newSky = () => panel.set('seed', 1 + (V.seed * 7 + 131) % 999);
 const straight = () => flight.home();
@@ -173,11 +181,11 @@ const panel = Confluence.createPanel({
   track: [{id: 'neon', name: 'Neon', tip: 'The neon shapes in view.', points: () => spots}],
   quiet: {hero: ['nlight', 'nsize', 'gleam', 'nreach', 'nglow', 'inside', 'density', 'erosion', 'sun', 'air', 'speed', 'thru', 'fov', 'boltpow'], line: ['bearing', 'elevation', 'bank'], value: ['ncount', 'nrow', 'seed'],
     tint: gid => ({neon: '#e6b3c6', clouds: '#8fb8ea', light: '#f0d88e', flight: '#a9b4ee', quality: '#8fd3c1'})[gid.split('/')[0]] || null},
-  shortcuts: {' ': {label: 'Pause', run: togglePause}, l: {label: 'Lightning', run: strike}, n: {label: 'Neon surge', run: surge}, c: {label: 'Next colours', run: recolour}, v: {label: 'New sky', run: newSky}, r: {label: 'Back on course', run: straight}},
+  shortcuts: {' ': {label: 'Pause', run: togglePause}, l: {label: 'Lightning', run: strike}, n: {label: 'Neon surge', run: surge}, w: {label: 'Swell', run: swell}, c: {label: 'Next colours', run: recolour}, v: {label: 'New sky', run: newSky}, r: {label: 'Back on course', run: straight}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',
-    {label: 'Lightning', run: strike, key: 'L', group: 'Lightning'}, {label: 'Neon surge', run: surge, key: 'N', group: 'Beat'}, {label: 'Next colours', run: recolour, key: 'C', group: 'Colours'}, {label: 'New sky', run: newSky, key: 'V', group: 'Cloud'}, {label: 'Back on course', run: straight, key: 'R', group: 'By hand'}],
+    {label: 'Lightning', run: strike, key: 'L', group: 'Lightning'}, {label: 'Neon surge', run: surge, key: 'N', group: 'Beat'}, {label: 'Swell', run: swell, key: 'W', group: 'Movement'}, {label: 'Next colours', run: recolour, key: 'C', group: 'Colours'}, {label: 'New sky', run: newSky, key: 'V', group: 'Cloud'}, {label: 'Back on course', run: straight, key: 'R', group: 'By hand'}],
   events: [['strike', 'Lightning strikes']],
-  reactions: [['strike', 'Lightning', strike], ['surge', 'Neon surge', surge], ['colour', 'Next colours', recolour], ['sky', 'New sky', newSky]],
+  reactions: [['strike', 'Lightning', strike], ['surge', 'Neon surge', surge], ['swell', 'Clouds swell', swell], ['colour', 'Next colours', recolour], ['sky', 'New sky', newSky]],
   statusGroup: 'Quality', isPaused: () => paused,
 });
 const V = panel.values;
@@ -216,12 +224,12 @@ const lift = e => { downs.delete(e.pointerId); if (!downs.size) { clearTimeout(h
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 
 // ---------------------------------------------------------------- the loop
-let cam = null, spots = [], clock = 0, start = null, ready = null;
+let cam = null, spots = [], clock = 0, age = 0, start = null, ready = null;
 if (!gl) { failed = true; say('This experiment needs WebGL 2, which this browser didn\'t provide.'); }
 else { say('Gathering clouds…'); ready = CloudFlight.createView(gl, 'cells.dat').then(v => { view = v; say(''); }).catch(e => { failed = true; say(e.message); console.error(e); }); }
 if (Confluence.render) {
   Confluence.render.busy = () => !view && !failed;
-  Confluence.render.state = {get: () => ({flight: flight.keep(), clock}), set(d) { flight.put(d.flight); clock = d.clock; if (view) view.cut(); }};
+  Confluence.render.state = {get: () => ({flight: flight.keep(), clock, age}), set(d) { flight.put(d.flight); clock = d.clock; age = d.age || 0; if (view) view.cut(); }};
   if (Confluence.render.gate) Confluence.render.gate(() => view || failed ? null : ready);
 }
 function spotsOf(neon, w, h) {      // for the Tracker: where each shape is in the picture
@@ -236,9 +244,10 @@ function frame(now) {
   const ratio = RENDERING ? devicePixelRatio : Math.min(devicePixelRatio, 1.5), w = Math.max(1, Math.round(innerWidth * ratio)), h = Math.max(1, Math.round(innerHeight * ratio));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   if (view) {
-    const p = P(), step = paused ? 0 : dt; clock += step * V.wind; p.time = clock;
-    view.shape(p);
-    const beats = panel.beats(); flight.step(p, step, beats);
+    const p = P(), step = paused ? 0 : dt; clock += step * V.wind; p.time = clock; age += step * V.morph * .1; p.age = age;
+    const beats = panel.beats(), wave = (t, up) => t < up ? t / up : Math.exp(-(t - up) * 3.2); puff.at += step;
+    p.fuller = .2 * V.cover + .13 * V.breathe * wave((beats % 1 + 1) % 1, .12) + .16 * puff.s * wave(puff.at, .1);
+    view.shape(p); flight.step(p, step, beats);
     if (S.jump) { view.cut(); S.jump = false; }
     if (S.moved) { view.shifted(S.moved); S.moved = 0; }
     cam = flight.camera(p, w / h); const neon = flight.neon(p, cam, beats);

@@ -25,6 +25,18 @@ vec3 coord(vec3 p){return (p-origin)/span+.5;}
 vec3 world(vec3 uv){return (uv-.5)*span+origin;}
 vec3 fold(vec3 uv){return vec3(fract(uv.x),uv.y,fract(uv.z));}       // [ours] the place in its own copy: the sky repeats for ever
 float mask(float d){return smoothstep(-.018,.181,d);}
+// [ours] The clouds change shape: every scale of the noise wanders through the cloud on its own, the fine faster than the coarse, so lobes well up, split and melt.
+// age is how far that has gone, in km. Which way depends on the kind: heaps rise, ice and wave clouds stream along, a canopy sags.
+uniform float age, growth;
+vec3 wander(float k,float side){
+  if(kind==2)return age*k*vec3(1.1,.03*side,.12);
+  if(kind==3)return age*k*vec3(.8,0.,.1*side);
+  if(kind==4)return age*k*vec3(.3*side,-.5,.2);
+  if(kind==5||kind==7)return age*k*vec3(.34*side,.62,-.3);
+  return age*k*vec3(.26*side,.9,-.2*side);
+}
+// [ours] whole parts of the sky swell while others melt away
+float swelling(vec3 p){return growth*2.6*(noise3(p*.043+age*vec3(.046,.031,-.038)).r-.5);}
 float cell(vec4 a){return dot(a.gba,vec3(.64,.265,.095))-.485;}
 float macro(vec3 p){
   return (textureLod(form,coord(p),0.).x-.5)*1.68;
@@ -32,13 +44,14 @@ float macro(vec3 p){
 float structure(vec3 p){
   float base=macro(p);
   if(base<-.61&&kind!=7&&kind!=6&&kind!=2&&kind!=3)return -.5;
-  vec4 m=noise3(p*.077);
-  vec4 a=noise3(.147*p+.064*(m.brg-.5));
-  vec4 b=noise3(.359*p+.046*(a.rab-.5));
-  vec4 c=noise3(.782*p+.041*(b.rga-.5));
+  vec4 m=noise3((p-wander(.7,1.))*.077);
+  vec4 a=noise3(.147*(p-wander(.85,-1.))+.064*(m.brg-.5));
+  vec4 b=noise3(.359*(p-wander(1.,1.))+.046*(a.rab-.5));
+  vec4 c=noise3(.782*(p-wander(1.15,-1.))+.041*(b.rga-.5));
   if(kind==2){
     float curve=.24*sin(.75*p.x+.48*p.z+offset.z*4.)+.27*sin(p.z*.8);
     vec3 pos=p-vec3(0.,curve+.13*p.x-.019*p.x*p.x,.21*p.x);
+    pos-=wander(1.,1.);
     vec4 tails=noise3(pos*vec3(.052,.61,.239)+.069*(m.rga-.5));
     vec4 fibres=noise3(pos*vec3(.076,1.41,.61)+.041*(tails.rgb-.5));
     float lines=.48*(tails.r-.5)+.26*cell(tails)+.18*cell(fibres)+.16*(fibres.r-.5);
@@ -59,7 +72,7 @@ float structure(vec3 p){
   if(kind==6){
     vec2 axis=p.xz-vec2(-1.04+p.y*.24,-.23)+.44*(m.gb-.5);
     float radius=length(axis*vec2(.96,1.14));
-    float spin=atan(axis.y,axis.x)+offset.x*6.28;
+    float spin=atan(axis.y,axis.x)+offset.x*6.28-age*.35;          // [ours] it turns
     float band=p.y+.17*radius+.39*sin(spin*2.+radius*.61)+.49*(m.r-.5);
     float shelf=.32-abs(fract(.81*band+.13*sin(spin))-.5);
     float wall=1.67+.96*p.y+.79*sin(band*4.9)+.63*sin(spin*3.-p.y)+.53*(a.g-.5)-radius;
@@ -99,6 +112,7 @@ layout(location=2) out vec4 c;
 layout(location=3) out vec4 d;
 
 #ifdef BUILD_FIELD
+float shapeAt(vec3 uv){vec3 p=world(uv);float d=structure(p);return d>-.499&&growth>0.?d+swelling(p):d;}
 vec4 sampleVolume(vec3 uv){
   // [ours] decks run on across the edge: near it the two ends are blended, so copies join without a seam. Single clouds end before it
   float f;
@@ -106,14 +120,24 @@ vec4 sampleVolume(vec3 uv){
   if(wide()){
     const float B=.07;
     vec2 w=.5*smoothstep(.5-B,.5,edge.xz), s=-sign(uv.xz-.5);
-    f=structure(world(uv))*(1.-w.x)*(1.-w.y);
-    if(w.x>0.)f+=structure(world(uv+vec3(s.x,0.,0.)))*w.x*(1.-w.y);
-    if(w.y>0.)f+=structure(world(uv+vec3(0.,0.,s.y)))*(1.-w.x)*w.y;
-    if(w.x>0.&&w.y>0.)f+=structure(world(uv+vec3(s.x,0.,s.y)))*w.x*w.y;
-  }else f=structure(world(uv));
+    f=shapeAt(uv)*(1.-w.x)*(1.-w.y);
+    if(w.x>0.)f+=shapeAt(uv+vec3(s.x,0.,0.))*w.x*(1.-w.y);
+    if(w.y>0.)f+=shapeAt(uv+vec3(0.,0.,s.y))*(1.-w.x)*w.y;
+    if(w.x>0.&&w.y>0.)f+=shapeAt(uv+vec3(s.x,0.,s.y))*w.x*w.y;
+  }else f=shapeAt(uv);
   float wall=wide()?edge.y:max(max(edge.x,edge.z),edge.y);
   f=mix(f,-.5,smoothstep(.456,.498,wall));
   return vec4(sat(f+.5),mask(f),0.,1.);
+}
+#elif defined(BLEND_FIELD)
+// [ours] between two moments of the cloud, and fuller or thinner as a whole
+uniform sampler3D keyA, keyB;
+uniform float between, fuller;
+vec4 sampleVolume(vec3 uv){
+  ivec3 i=ivec3(uv/texel);
+  float r=mix(texelFetch(keyA,i,0).r,texelFetch(keyB,i,0).r,between);
+  r=sat(r+fuller*smoothstep(0.,.2,r)*(1.-smoothstep(.456,.498,abs(uv.y-.5))));
+  return vec4(r,mask(r-.5),0.,1.);
 }
 #else
 float densityAt(vec3 uv,float lod){
@@ -305,11 +329,11 @@ float boundary(vec3 p,float d,bool fine){
     p.y-=.24*sin(.75*p.x+.48*p.z+offset.z*4.)+.13*p.x-.019*p.x*p.x;
     p*=vec3(.082,1.73,.62);
   }
-  vec4 a=noise3(p*1.48+scroll);
-  vec4 b=noise3(p*3.84+.047*(a.brg-.5)+scroll*1.72);
+  vec4 a=noise3((p-wander(1.2,1.))*1.48+scroll);
+  vec4 b=noise3((p-wander(1.3,-1.))*3.84+.047*(a.brg-.5)+scroll*1.72);
   float ripple=.207*cell(a)+.101*(a.r-.5)+.096*cell(b);
   if(fine){
-    vec4 c=noise3(p*9.5+.052*(b.rab-.5)+scroll*2.96);
+    vec4 c=noise3((p-wander(1.4,1.))*9.5+.052*(b.rab-.5)+scroll*2.96);
     ripple+=.052*cell(c)+.029*(c.r-.5);
   }
   return d+erosion*ripple*textureStrength();
