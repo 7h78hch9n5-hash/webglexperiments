@@ -1760,7 +1760,16 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   nearest and how far the ground must tilt to show it (streaks come from that and the ground texture). Haze is drawn small (direct and mirrored in one pass) and brought up by depth. uAir falls as the field gets fuller, or it washes out.
 - The field never ends or repeats: row k is at k x Rows apart, everything of a bar comes from hash(row, number, seed) and the clocks in S, so a moment repeats. At most R.MOST bars (160, a phone 90), nearest rows first; the distance shortens to fit.
 - Layouts Scattered / Rows / Rings (3 or 4 in a ring = gates). Turning tab = the cloner: Each row further, Each copy further, Ring twist, Later row by row (lagrow, in turns of the clock), on and on / in steps / to and fro. Patterns: lit() in bars.js.
-- Light trails (`trails`): the brightest of now and what is left of before; the tubes are drawn at six moments between two frames so the trail has no gaps. Its own, as the kit has no slow shutter.
+- 2026-12-28, third pass (the owner: "lets do it" to five ideas, then slow shutter and Splat Tide's splitter lens):
+  Changing formation (`fmon`, key F, reaction `form`): place() in bars.js gives a tube's place in any layout (two new: Spiral, Overhead), S.base + S.forms = where it is and where it is going, each eased per tube (`fmt`, `fmlag`, `fmrnd`); picking
+  another Layout glides too, a preset snaps. Links stay chosen by `layout`, so they stretch. Rows that belong to a layout use inLay() (reads Confluence.neon = the panel's values).
+  The music (Light › Pattern › The music; src/music.js): the file's own spectrum, 32 slices, worked out when asked and kept, scaled by looks all through the file, so a moment repeats; `mspeed` = tubes further off play what was heard before.
+  No file: a made-up tune on the tempo. In a video it uses C.render.soundAt, and with this pattern a video without a take carries the file from its start.
+  Water tab: water overhead (`roof`) = a second floor turned over (floor flag 2 in LIGHT); images mirrored more than once are drawn as copies (uMir, uOrder) into linkB; two waters mirror far more strongly on purpose (glint()). Rain: streaks found from
+  their number, lit by the tubes (RAIN), rings in the floor's slope (rings()). Pointer (its own icon in the rail, the kit moves a group of that name): touched() keeps a warmth and a lean per tube.
+  Lens tab: Slow shutter = the mean of the light while it is open (NL_OPEN / NL_SHUT in src/lens.js; `shutlight` weighs bright light more), flow / shots / build; tubes are drawn at six moments between frames, each with the camera as it
+  stood then (F.moments), links, haze and reflections only once a frame. Splitter lens = Splat Tide's shaders copied, on the finished picture: change a glass in both.
+- Light trails (`trails`): the brightest of now and what is left of before; the tubes are drawn at six moments between two frames so the trail has no gaps. Its own.
 - A preset sets all clocks back to 0 (bars start upright). Actions Wave (W), Quarter turn (Q), Strike (X), New field (N), also as reactions.
 - Mac Studio, a frame drawn and read back: the opening look 5 ms at 1080p, 9 at 4K; full fields (150 bars) 9 to 10 at 1080p, 17 at 2560 x 1440, 23 at 4K. Live drawing is held at 3.1 million pixels, a video is always full size.
   Checked: stills of all presets, panel, phone size, two looks on the Mac. NOT: Safari, a real phone, an MP4, real music, the motion judged by eye. Not in the studio. Not on main until the owner says so.

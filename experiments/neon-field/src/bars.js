@@ -20,10 +20,14 @@ const NF = {};
     return size * q;
   }
   /** How lit a bar is, 0..1. c: the bar's place (k row, j number, of M, x across -1..1, z metres, id seed). q: the pattern's clock (rounds). */
-  function lit(V, c, q) {
+  function lit(V, c, q, S, d) {
     const e = Math.max(.01, V.psoft) * .5, sh = V.pshare;
     const pulse = (f) => { f = fract(f); const up = smooth(f / e), dn = 1 - smooth((f - sh) / e); return f < e && sh + e > 1 ? 1 : clamp(Math.min(up, dn), 0, 1); };
     switch (V.pattern) {
+      case 'music': {                                                  // its own slice of the sound, later the further off it stands
+        const lanes = Math.max(1, Math.ceil(c.M / 2)), s = V.mshare === 'own' ? rnd(c.id, 31, 1) : V.mshare === 'side' ? c.x * .5 + .5 : V.mshare === 'row' ? fract(c.k / 12) : lanes > 2 ? Math.abs(c.x) : fract((Math.floor(c.j / 2) + fract(c.k / 4)) / lanes);
+        return S.hear ? clamp(Math.pow(clamp(S.hear(s, V.mspeed ? Math.max(d, 0) / V.mspeed : 0) * V.msens, 0, 1.2), .6 + V.mhard * 3), 0, 1) : 0;
+      }
       case 'away': return pulse(q - c.k / V.psize);
       case 'near': return pulse(q + c.k / V.psize);
       case 'side': return pulse(q - c.x * .5 * 6 / V.psize);
@@ -36,57 +40,63 @@ const NF = {};
     }
     return 1;
   }
-  const FLOOR = .02;
-  function put(D, q, x, y, z, ex, ey, ez, s0, s1, fade, I) {
-    let ax = x + ex * s0, ay = y + ey * s0, az = z + ez * s0, bx = x + ex * s1, by = y + ey * s1, bz = z + ez * s1;
-    if (ay < FLOOR && by < FLOOR) return;
-    if (ay < FLOOR) { const f = (FLOOR - ay) / (by - ay); ax += (bx - ax) * f; ay = FLOOR; az += (bz - az) * f; } else if (by < FLOOR) { const f = (FLOOR - by) / (ay - by); bx += (ax - bx) * f; by = FLOOR; bz += (az - bz) * f; }
-    D[q] = ax; D[q + 1] = ay; D[q + 2] = az; D[q + 3] = bx; D[q + 4] = by; D[q + 5] = bz; D[q + 6] = fade; D[q + 7] = I; D[q + 11] = 1;
+  /** Cuts a bar off at the floor and at the water overhead. e: its two ends; false: nothing is left of it. */
+  function clip(e, lo, hi) {
+    if ((e[1] < lo && e[4] < lo) || (e[1] > hi && e[4] > hi)) return false;
+    for (const [y, out] of [[lo, (v) => v < lo], [hi, (v) => v > hi]]) for (const [a, b] of [[0, 3], [3, 0]]) if (out(e[a + 1])) { const f = (y - e[a + 1]) / (e[b + 1] - e[a + 1]); e[a] += (e[b] - e[a]) * f; e[a + 2] += (e[b + 2] - e[a + 2]) * f; e[a + 1] = y; }
+    return true;
+  }
+  const seg = [0, 0, 0, 0, 0, 0], span = (x, y, z, ex, ey, ez, s0, s1) => { seg[0] = x + ex * s0; seg[1] = y + ey * s0; seg[2] = z + ez * s0; seg[3] = x + ex * s1; seg[4] = y + ey * s1; seg[5] = z + ez * s1; };
+
+  /** The pointer: how near it is to a bar on the picture (0..1) and on which side. Kept bar by bar, so a tube glows on for a while and swings back. */
+  const warm = new Map();
+  function touched(V, S, id, x, y, z, dx, dy, L) {
+    const P = S.touch, h = warm.get(id); let g = 0, side = 0;
+    if (P && P.on > .01) {
+      const at = (s) => { const a = x + dx * s - P.c[0], b = y + dy * s - P.c[1], c = z - P.c[2], w = a * P.f[0] + b * P.f[1] + c * P.f[2]; return w < .3 ? null : [(a * P.r[0] + b * P.r[1] + c * P.r[2]) / w / P.l / 2, (a * P.u[0] + b * P.u[1] + c * P.u[2]) / w / P.l / 2]; }, a = at(-L / 2), b = at(L / 2);
+      if (a && b) { const ex = b[0] - a[0], ey = b[1] - a[1], t = clamp(((P.x - a[0]) * ex + (P.y - a[1]) * ey) / Math.max(ex * ex + ey * ey, 1e-6), 0, 1), px = a[0] + ex * t - P.x, d = Math.hypot(px, a[1] + ey * t - P.y); g = Math.pow(smooth(1 - d / V.touchr), 1.5) * P.on; side = clamp(px / .03, -1, 1); }
+    }
+    if (!h && g < .003) return null;
+    const q = h || { g: 0, l: 0 }; q.g = g > q.g ? q.g + (g - q.g) * (1 - Math.exp(-P.dt * 14)) : Math.max(g, q.g * Math.exp(-P.dt / Math.max(V.touchlast, .02))); q.l += (side * g - q.l) * (1 - Math.exp(-P.dt * 5));
+    if (q.g < .003 && Math.abs(q.l) < .003) { warm.delete(id); return null; } warm.set(id, q); if (warm.size > 600) warm.clear(); return q;
   }
   NF.wayX = wayX; NF.rnd = rnd; NF.smooth = smooth; NF.toLin = toLin; NF.fract = fract;
 
   // Every bar in view also leaves its whole length here, lit or not, for the links: [ends (6), fade, light, colour (3), there]. Slot = (row - E.k0) x M + number.
   const E = NF.ends = { k0: 0, k1: 0, M: 1, z0: 0, d: new Float32Array(12 * 1024) };
 
+  const o1 = {}, o2 = {}, glide = (x) => { x = clamp(x, 0, 1); return x * x * x * (x * (x * 6 - 15) + 10); };
   /** out: Float32Array, 12 numbers a bar (the last says which bar it is: row x 32 + number). S: the clocks {turn, tip, pat, hue, t, seed, waves, strikes, quarter}. cam z; most: how many at most. Returns how many. */
   NF.fieldAt = function (V, S, z0, most, out, ends) {
-    const gap = Math.max(.4, V.gap), M = Math.round(V.across), ring = V.layout === 'ring', field = V.layout === 'field';
+    const gap = Math.max(.4, V.gap), M = Math.round(V.across), base = S.base || V.layout, top = V.roof > 0 ? V.roofh - .02 : 1e3;
     const far = Math.min(V.far, most / M * gap - 8), k0 = Math.floor((z0 - 7) / gap), k1 = Math.ceil((z0 + far) / gap);
     const c1 = toLin(V.c_one), c2 = toLin(V.c_two), c3 = toLin(V.c_three), C = [c1, c2, c3];
     let n = 0; const c = {}, keep = !!ends, D = E.d;
     if (keep) { E.k0 = k0; E.k1 = k1; E.M = M; E.z0 = z0; D.fill(0); }
     for (let k = k0; k <= k1; k++) for (let j = 0; j < M && n < most; j++) {
       const id = (k * 97 + j * 13 + S.seed * 7919) | 0, r1 = rnd(id, 1, 1), r2 = rnd(id, 2, 1), r3 = rnd(id, 3, 1), r4 = rnd(id, 4, 1), r5 = rnd(id, 5, 1);
-      let z = k * gap, x, y = V.hang, dx = 0, dy = 1, u;
-      const side = j & 1 ? 1 : -1, ln = Math.floor(j / 2);
-      if (ring) {
-        const a = (j / M) * TAU + (V.rowturn * k + S.row) * RAD - Math.PI / 2 + (M === 4 ? Math.PI / 4 : 0);
-        x = Math.cos(a) * V.lane; y = V.hang + Math.sin(a) * V.lane; dx = -Math.sin(a); dy = Math.cos(a); u = Math.sin(a - Math.PI / 2);
-        if (V.loose) { z += (r2 - .5) * gap * V.loose; }
-      } else {
-        const lanes = Math.max(1, Math.ceil(M / 2)), even = V.lane + ln * V.side, any = V.lane + Math.pow((ln + r1) / lanes, .9) * V.side * lanes;
-        const w = field ? any : mix(even, any, V.loose);
-        x = side * w; u = side * (w - V.lane + .4) / (V.side * lanes + .4);
-        z += (field ? (r2 - .5) * gap * 1.2 : (r2 - .5) * gap * V.loose) + Math.abs(w) * V.vee;
-        if (M === 1) { x = (k & 1 ? 1 : -1) * w; u = Math.sign(x); }
+      place(V, S.row, S.heave, base, k, j, M, gap, r1, r2, r4, o1);
+      for (const f of S.forms) {                                       // on its way to another formation (or to several, one after the other)
+        const e = (f.t - Math.max(k * gap - z0, 0) / gap * V.fmlag - r3 * V.fmrnd * V.fmt) / V.fmt; if (e <= 0) continue;
+        place(V, S.row, S.heave, f.to, k, j, M, gap, r1, r2, r4, o2); toward(o1, o2, glide(e));
       }
+      let { x, y, z, dx, dy, u } = o1; const side = j & 1 ? 1 : -1;
       c.k = k; c.j = j; c.M = M; c.x = u; c.id = id;
       const d = z - z0;
       let fade = smooth((far - d) / (far * .3)) * smooth((d + 6.5) / 4);
       if (fade <= 0) continue;
       // light: the pattern, the lamps of the actions, a faulty tube
-      const b = lit(V, c, S.pat); let I = mix(1 - V.pdepth, 1, b);
+      const b = lit(V, c, S.pat, S, d); let I = mix(1 - V.pdepth, 1, b);
       for (const w of S.waves) { const q = (d - w.at) / V.wavelen; if (Math.abs(q) < 1) I += w.s * V.wavepow * Math.pow(1 - Math.abs(q), 2); }
       if (S.strike < 9) { const s = S.strike - .25 - Math.max(d, 0) * .035 - r5 * .25; I *= s < 0 ? 0 : s < .35 ? (rnd(id, Math.floor(s * 26), 9) > .5 ? .9 : .05) : 1; }
       if (V.faulty > 0 && r4 < V.faulty) { const q = S.t * (6 + r5 * 9), i = Math.floor(q), calm = rnd(id, Math.floor(S.t * .7 + r5 * 5), 11) > .45; I *= calm ? .92 + .08 * rnd(id, i, 12) : rnd(id, i, 13) > .5 ? .75 : .06; }
       I *= mix(1, .35 + r3 * 1.1, V.uneven);
       // size and place
       let L = V.len * Math.max(.06, 1 + (r3 - .5) * 1.7 * V.lenvar);
-      const hh = (r4 - .5) * 2 * V.hangvar + (V.heave ? V.heave * Math.sin(TAU * (k / V.heavelen + j * .06) - S.heave) : 0);
-      if (!ring) y += hh; else { const g = 1 + hh * .25; x *= g; y = V.hang + (y - V.hang) * g; }
       // turning: across the view (like the hand of a clock), and toward you
-      const mir = V.mirror === 'mirror' && side < 0 && !ring ? -1 : 1, rr = (r5 - .5) * 360 * V.turnrnd, cl = k * V.lagrow + j * V.lagside;
-      const A = (V.turn + V.turnrow * k + V.turnside * (ring ? j : ln) + rr + turned(V.spinway, V.spinway === 'on' ? 360 : V.spinsize, S.spin - cl) + S.quarterAt(d)) * mir * RAD;
+      const way = S.forms.reduce((a, f) => a + V.fmturn * glide((f.t - Math.max(k * gap - z0, 0) / gap * V.fmlag - r3 * V.fmrnd * V.fmt) / V.fmt), 0), hot = V.touch || V.touchlean ? touched(V, S, k * 32 + j, x + wayX(V, z), y, z, dx, dy, L) : null, rr = (r5 - .5) * 360 * V.turnrnd, cl = k * V.lagrow + j * V.lagside;
+      const A = (V.turn + V.turnrow * k + V.turnside * o1.n + rr + turned(V.spinway, V.spinway === 'on' ? 360 : V.spinsize, S.spin - cl) + S.quarterAt(d) + way * 360 + (V.pattern === 'music' ? b * V.mturn : 0)) * o1.m * RAD + (hot ? hot.l * V.touchlean * RAD : 0);
+      if (hot) I += hot.g * V.touch;
       const T = (V.tip + V.tiprow * k + (V.tipspin ? turned(V.spinway, V.spinway === 'on' ? 360 : V.spinsize, S.tip - cl) : 0)) * RAD;
       const ca = Math.cos(A), sa = Math.sin(A), ex = dx * ca + dy * sa, ey0 = dy * ca - dx * sa, ey = ey0 * Math.cos(T), ez = ey0 * Math.sin(T);
       let s0 = -L / 2, s1 = L / 2;
@@ -97,46 +107,66 @@ const NF = {};
         I = mix(I, Math.max(I, g > .01 ? 1 : 0), V.runs); if (g < .012) I = 0;
       }
       x += wayX(V, z);
-      if (keep) put(D, ((k - k0) * M + j) * 12, x, y, z, ex, ey, ez, e0, e1, fade, I);
-      let ax = x + ex * s0, ay = y + ey * s0, az = z + ez * s0, bx = x + ex * s1, by = y + ey * s1, bz = z + ez * s1;
-      const lo = V.thick * .01 + .015;                                 // nothing goes through the floor: it ends there
-      if (ay < lo && by < lo) continue;
-      if (ay < lo) { const f = (lo - ay) / (by - ay); ax += (bx - ax) * f; ay = lo; az += (bz - az) * f; } else if (by < lo) { const f = (lo - by) / (ay - by); bx += (ax - bx) * f; by = lo; bz += (az - bz) * f; }
+      if (keep) { span(x, y, z, ex, ey, ez, e0, e1); if (clip(seg, .02, top)) { const q = ((k - k0) * M + j) * 12; for (let i = 0; i < 6; i++) D[q + i] = seg[i]; D[q + 6] = fade; D[q + 7] = I; D[q + 11] = 1; } }
+      span(x, y, z, ex, ey, ez, s0, s1); if (!clip(seg, V.thick * .01 + .015, top)) continue;   // nothing goes through the floor: it ends there
       // colour
       let w = 0, col = null; const hue = S.hue;
       switch (V.colway) {
-        case 'turns': w = fract((k + (V.layout === 'ring' ? 0 : 0)) / 3 + 1e-6) * 3 + hue * 3; break;
+        case 'turns': w = fract(k / 3 + 1e-6) * 3 + hue * 3; break;
         case 'sides': w = (side < 0 ? 0 : 1) + hue * 3; break;
         case 'depth': w = k / V.colsize * 3 + hue * 3; break;
-        case 'across': w = (ring ? j / M * 3 : Math.abs(u) * 2) + hue * 3; break;
+        case 'across': w = o1.q + hue * 3; break;
         case 'light': w = clamp(1 - b, 0, 1) * 1; break;
         case 'any': w = Math.floor(rnd(id, 21 + Math.floor(hue * 3 + r1), 3) * 3); break;
-        case 'spectrum': col = spec(k / V.colsize + (ring ? j / M : u * .15) + hue); break;
+        case 'spectrum': col = spec(k / V.colsize + (base === 'ring' || base === 'spiral' ? j / M : u * .15) + hue); break;
         default: w = hue ? hue * 3 : 0;
       }
       if (!col) { w = ((w % 3) + 3) % 3; const i = Math.floor(w), f = V.colway === 'turns' || V.colway === 'any' ? smooth((w - i - .35) / .3) : w - i, a = C[i], e = C[(i + 1) % 3]; col = [mix(a[0], e[0], f), mix(a[1], e[1], f), mix(a[2], e[2], f)]; }
       if (keep) { const q = ((k - k0) * M + j) * 12; D[q + 8] = col[0]; D[q + 9] = col[1]; D[q + 10] = col[2]; }
       if (I * fade < .003) continue;
       const o = n * 12; I *= fade * V.power;
-      out[o] = ax; out[o + 1] = ay; out[o + 2] = az; out[o + 3] = I; out[o + 4] = bx; out[o + 5] = by; out[o + 6] = bz; out[o + 7] = V.thick * .005;
+      out[o] = seg[0]; out[o + 1] = seg[1]; out[o + 2] = seg[2]; out[o + 3] = I; out[o + 4] = seg[3]; out[o + 5] = seg[4]; out[o + 6] = seg[5]; out[o + 7] = V.thick * .005;
       out[o + 8] = col[0]; out[o + 9] = col[1]; out[o + 10] = col[2]; out[o + 11] = k * 32 + j; n++;
     }
     return n;
   };
 
+  // ---------------------------------------------------------------- where a bar stands
+  /** One bar's place in one layout. o gets x, y, z, the way it points (dx, dy), u: how far across (-1..1), q: its share of the way round or outward (for
+   *  colours), m: -1 on the mirrored side, n: which copy it is. row: how far the rings have turned; heave: how far the rise and fall has come. */
+  function place(V, row, heave, lay, k, j, M, gap, r1, r2, r4, o) {
+    const side = j & 1 ? 1 : -1, ln = Math.floor(j / 2), hh = (r4 - .5) * 2 * V.hangvar + (V.heave ? V.heave * Math.sin(TAU * (k / V.heavelen + j * .06) - heave) : 0);
+    o.z = k * gap; o.m = 1; o.n = j;
+    if (lay === 'ring' || lay === 'spiral') {
+      const a = (j / M) * TAU + ((V.rowturn + (lay === 'spiral' ? 26 : 0)) * k + row) * RAD - Math.PI / 2 + (M === 4 && lay === 'ring' ? Math.PI / 4 : 0), g = V.lane * (1 + hh * .25);
+      o.x = Math.cos(a) * g; o.y = V.hang + Math.sin(a) * g; o.dx = -Math.sin(a); o.dy = Math.cos(a); o.u = Math.sin(a - Math.PI / 2); o.q = j / M * 3; o.z += (r2 - .5) * gap * V.loose;
+    } else if (lay === 'over') {                                       // beams that lie across, above the way
+      const x = (j - (M - 1) / 2) * V.side + (r1 - .5) * V.side * V.loose;
+      o.x = x; o.y = V.hang + V.lane + hh; o.dx = 1; o.dy = 0; o.u = M > 1 ? (j / (M - 1) - .5) * 2 : 0; o.q = Math.abs(o.u) * 2; o.z += (r2 - .5) * gap * V.loose + Math.abs(x) * V.vee;
+    } else {
+      const field = lay === 'field', lanes = Math.max(1, Math.ceil(M / 2)), even = V.lane + ln * V.side, any = V.lane + Math.pow((ln + r1) / lanes, .9) * V.side * lanes, w = field ? any : mix(even, any, V.loose), sd = M === 1 ? (k & 1 ? 1 : -1) : side;
+      o.x = sd * w; o.y = V.hang + hh; o.dx = 0; o.dy = 1; o.u = M === 1 ? sd : side * (w - V.lane + .4) / (V.side * lanes + .4); o.q = Math.abs(o.u) * 2; o.n = ln; o.m = V.mirror === 'mirror' && side < 0 ? -1 : 1;
+      o.z += (r2 - .5) * gap * (field ? 1.2 : V.loose) + Math.abs(w) * V.vee;
+    }
+  }
+  /** Glides a from its place to b's, e = how far. */
+  function toward(a, b, e) {
+    let w0 = Math.atan2(a.dx, a.dy), w1 = Math.atan2(b.dx, b.dy), d = w1 - w0; d -= TAU * Math.round(d / TAU); const w = w0 + d * e;
+    for (const k of ['x', 'y', 'z', 'u', 'q', 'm', 'n']) a[k] = mix(a[k], b[k], e); a.dx = Math.sin(w); a.dy = Math.cos(w);
+  }
+
   // ---------------------------------------------------------------- the links
   /** Where a bar stands when nothing moves: links are chosen by this, so they never change while the field turns or the camera travels. */
+  const po = {};
   function rest(V, S, k, j, o) {
-    const M = Math.round(V.across), gap = Math.max(.4, V.gap), id = (k * 97 + j * 13 + S.seed * 7919) | 0, r1 = rnd(id, 1, 1), r2 = rnd(id, 2, 1), r4 = rnd(id, 4, 1), hh = (r4 - .5) * 2 * V.hangvar;
-    if (V.layout === 'ring') { const a = (j / M) * TAU + V.rowturn * k * RAD; o[0] = Math.cos(a) * V.lane; o[1] = Math.sin(a) * V.lane; o[2] = k * gap + (r2 - .5) * gap * V.loose; return; }
-    const side = j & 1 ? 1 : -1, ln = Math.floor(j / 2), lanes = Math.max(1, Math.ceil(M / 2)), field = V.layout === 'field', even = V.lane + ln * V.side, any = V.lane + Math.pow((ln + r1) / lanes, .9) * V.side * lanes, w = field ? any : mix(even, any, V.loose);
-    o[0] = (M === 1 ? (k & 1 ? 1 : -1) : side) * w; o[1] = hh; o[2] = k * gap + (r2 - .5) * gap * (field ? 1.2 : V.loose) + Math.abs(w) * V.vee;
+    const id = (k * 97 + j * 13 + S.seed * 7919) | 0; place(V, 0, 0, V.layout, k, j, Math.round(V.across), Math.max(.4, V.gap), rnd(id, 1, 1), rnd(id, 2, 1), rnd(id, 4, 1), po);
+    o[0] = po.x; o[1] = po.y; o[2] = po.z;
   }
   let cache = new Map(), sig = ''; const pa = [0, 0, 0], pb = [0, 0, 0];
   /** The links that start at a bar: its nearest bars further on (or later in its own row), within reach. */
   function chosen(V, S, k, j) {
     const key = k * 32 + j; let l = cache.get(key); if (l) return l;
-    const M = Math.round(V.across), gap = Math.max(.4, V.gap), span = Math.min(24, Math.ceil((V.netreach + 1) / gap) + 1), ring = V.layout === 'ring', best = [];
+    const M = Math.round(V.across), gap = Math.max(.4, V.gap), span = Math.min(24, Math.ceil((V.netreach + 1) / gap) + 1), ring = V.layout === 'ring' || V.layout === 'spiral' || V.layout === 'over', best = [];
     rest(V, S, k, j, pa);
     for (let kk = k; kk <= k + span; kk++) for (let i = kk === k ? j + 1 : 0; i < M; i++) {
       const across = ring || M < 2 ? kk === k : ((i ^ j) & 1) === 1; if (V.netpair === 'across' ? !across : V.netpair === 'along' ? across : false) continue;
