@@ -67,7 +67,10 @@ vec3 dice(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.
 // A rock keeps its size all the way: whatever fades here goes by the place it lies at, not by where it has got to.
 void lifted() {
   uint id = uint(gl_InstanceID + uFrom); vec3 g = dice(uvec3(id, 3, 32)); float B = uFly2.y * 2.0, l = max(length(uFwd.xz), .05); vec2 mid = uCam.xz + uFwd.xz / l * uFly2.y * .75, w = g.xy * B, c = floor((mid - w) / B + .5); w += B * c;
-  uint n = uint(int(c.x) * 57 + int(c.y) + 100000); vec3 k = dice(uvec3(id, n, 33)), m = dice(uvec3(id, n, 34)); float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), life = uWake.z * (.72 + .28 * m.z), late = uWake.z * .12 * k.z; vec4 s; float base = max(land(w, 1.0, s).x, -r * .5);
+  uint n = uint(int(c.x) * 57 + int(c.y) + 100000); vec3 k = dice(uvec3(id, n, 33)), m = dice(uvec3(id, n, 34)); float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), life = uWake.z * (.72 + .28 * m.z), late = uWake.z * .12 * k.z, d = distance(w, uCam.xz);
+  float e = smoothstep(uFly2.y * 1.7, uFly2.y * 1.35, d) * smoothstep(.0006, .0012, r / max(d, .1)) * smoothstep(uFly2.y, uFly2.y * .9, max(abs(w.x - mid.x), abs(w.y - mid.y))); if (e <= 0.0) return;      // the cheap questions first: this runs for every corner of every rock
+  if (uFlight >= 0 && uScB[uFlight].y == 0.0) { float a = scSince(uFlight, vec3(w.x, 0.0, w.y)) - late; if (a <= 0.0 || a > 16.0) return; }
+  vec4 s; float base = max(land(w, 1.0, s).x, -r * .5);
   float up = 0.0, sunk = 0.0, an = g.z * 6.28, shake = 0.0, t = 0.0; vec2 off = vec2(0.0); vec3 lie = vec3(w.x, base, w.y);
   if (uWake.y < .5) {
     float e = 0.0; for (int i = 0; i < uScN; i++) { float a = scSince(i, lie) - late; if (a <= 0.0 || a >= life) continue; float q = a / life, x = min(q / .5, 1.0), f = max(q - .62, 0.0) / .38, h = sin(3.14159 * q); t = a;
@@ -82,7 +85,7 @@ void lifted() {
       off = (m.xy - .5) * .5 * uFly2.z * up; an += uFly.w * (m.z - .5) * 2.6 * far; t = a; shake = (1.0 - smoothstep(.1, .6, a)) * smoothstep(0.0, .05, a); }
   }
   vec3 at = vec3(w.x + off.x, base + r * (.25 - 1.3 * sunk) + up, w.y + off.y) + vec3(sin(t * 71.0 + g.z * 9.0), 0.0, cos(t * 63.0 + k.y * 9.0)) * r * .10 * shake;
-  float z = distance(at, uCam), d = distance(lie, uCam), e = smoothstep(uFly2.y * 1.7, uFly2.y * 1.35, d) * smoothstep(.0006, .0012, r / d) * smoothstep(uFly2.y, uFly2.y * .9, max(abs(w.x - mid.x), abs(w.y - mid.y))); if (e <= 0.0 || z < r * 1.3 + .1) return;
+  if (distance(at, uCam) < r * 1.3 + .1) return;
   vec3 ax = normalize(m - .5 + vec3(.001)); vQ = mulQ(vec4(ax * sin(an * .5), cos(an * .5)), normalize(vec4(g - .5, k.z)));
   vec3 z3 = r * 2.0 * vec3(1.0, .55 + .4 * m.x, .65 + .35 * m.y); vL = p * z3; vM = nrm; vK = vec2(.3 + .55 * k.z, 0.0); vP = at + turn(vQ, vL * e); vN = turn(vQ, normalize(nrm / z3)); gl_Position = seenAt(vP);
 }
@@ -325,7 +328,7 @@ function makeGround(gl, kit, phone) {
       go(G.fly, t, tx); if (flat) clear(); gl.bindVertexArray(bits); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
       [F.uRocks, F.uScanRocks].forEach((much, by) => {                                                  // those that fly by themselves, those the scanner lifts
         if (!much) return; const n = Math.min(MANY, Math.round(much * (phone ? 900 : 3000) / (way ? 1.5 : 1))); gl.uniform1f(G.fly.u.uByScan, by);        // fewer in the mirror: the last ones are missing there
-        for (let j = -1; j < (by && F.uWake[1] ? F.uScN : 0); j++) { gl.uniform1i(G.fly.u.uFlight, j); for (let i = 0; i < 3; i++) { gl.uniform1i(G.fly.u.uFrom, i * MANY); gl.drawArraysInstanced(gl.TRIANGLES, first[11 + i], many[11 + i], Math.ceil(n / 3)); } }      // j: the rocks each pass sent off
+        for (let j = -1; j < (by && F.uWake[1] ? F.uScN : 0); j++) { if (j >= 0 && F.uScC[j * 4 + 2] <= 0) continue; gl.uniform1i(G.fly.u.uFlight, j); for (let i = 0; i < 3; i++) { gl.uniform1i(G.fly.u.uFrom, i * MANY); gl.drawArraysInstanced(gl.TRIANGLES, first[11 + i], many[11 + i], Math.ceil(n / 3)); } }      // j: the rocks each pass sent off
       }); for (let i = 1; i < 4; i++) gl.enableVertexAttribArray(i);
     }
     gl.disable(gl.DEPTH_TEST);
