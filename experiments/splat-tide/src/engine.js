@@ -1845,6 +1845,7 @@ void main(){
   function programs(gl) {
     if (PROGS.has(gl)) return PROGS.get(gl);
     const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
+    const makePass = (vs, fs, more) => link(gl, full(vs), full(fs), [...UNIFORMS, ...more]);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
     const walled = t => t.replace('#version 300 es', '#version 300 es\n#define WALLS'), splatProg = scenePass(SH_VS, SH_FS), wallProg = scenePass(walled(SH_VS), walled(SH_FS)), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS), bedProg = scenePass(SH_BVS, SH_BFS);
   /* slow shutter: the light of many frames added up, as on film while the shutter is open. It is added up as light, not as screen colour, and what is white on the screen counts as far
@@ -2424,7 +2425,7 @@ void main(){
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, wallProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, fogProg, fogSum, fogBack, airProg, seeProg, sunProg, layProg, veilProg, softProg, swiftProg, reachProg, openProg, shutProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg};
+    const out = {makePass, splatProg, wallProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, fogProg, fogSum, fogBack, airProg, seeProg, sunProg, layProg, veilProg, softProg, swiftProg, reachProg, openProg, shutProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg};
     // the see-through ways of drawing points, made when first asked for
     out.neonProgs = neonProgs;
     out.softProgs = (follow, dots) => { const k = dots ? 'softD' : follow ? 'softF' : 'softP'; return out[k] = out[k] || scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define SOFT' + (dots ? '\n#define DOTS' : follow ? '\n#define FOLLOW' : '')), SH_PFS_SOFT); };
@@ -2539,7 +2540,7 @@ void main(){
     function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : s.store.crisp > 2 ? sized(s.store.t0[i * 4 + 3]) + (t[i * 4 + 3] === 254 ? 128 : 0) : t[i * 4 + 3] === 255 ? 1 : s.store.petals && t[i * 4 + 3] === 254 ? 3 : s.store.under ? t[i * 4 + 3] === 252 ? 5 : 4 : 0; } return s.leaf; }
     // what each tile belongs to, for a scene whose towers can be left out, and which of those kinds are there now (64 of them: dusk.js, tile)
     function kindsOf(s) { if (!s.store.towers) return null; if (!s.kinds) { s.kinds = new Uint8Array(s.n); for (let i = 0; i < s.n; i++) s.kinds[i] = s.store.t0[i * 4 + 3] / 262144; } return s.kinds; }
-    const bareOf = P => !scene.store.towers ? null : {mode: P.bare === 'none' ? 2 : P.bare === 'line' || P.bare === 'dots' ? 1 : 0, boards: P.boards !== 'off', share: P.floaty || 0}, showsKind = (b, k) => k === 1 ? b.mode < 1 : k === 2 ? b.mode < 2 : k === 3 ? b.mode > 0 : k === 4 ? b.boards : k === 5 ? b.boards && b.mode > 0 : k < 8 || k < 8 + 56 * b.share;
+    const bareOf = P => !scene.store.towers ? null : {mode: P.bare === 'none' || P.bare === 'grid' ? 2 : P.bare === 'line' || P.bare === 'dots' ? 1 : 0, boards: P.boards !== 'off', share: P.floaty || 0}, showsKind = (b, k) => k === 1 ? b.mode < 1 : k === 2 ? b.mode < 2 : k === 3 ? b.mode > 0 : k === 4 ? b.boards : k === 5 ? b.boards && b.mode > 0 : k < 8 || k < 8 + 56 * b.share;
     // which way each splat of an open land faces, in hundred-and-twenty-sevenths
     function faceOf(s) { if (!s.store.under && !(s.store.crisp > 2)) return null; if (!s.face) { const a = s.face = new Int8Array(s.n * 3), q = s.store.t1; for (let i = 0, k = 0; i < s.n; i++, k += 4) { const x = q[k + 1] / 127.5 - 1, y = q[k + 2] / 127.5 - 1, z = q[k + 3] / 127.5 - 1, w = Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z)); a[i * 3] = 127 * 2 * (x * z + w * y); a[i * 3 + 1] = 127 * 2 * (y * z - w * x); a[i * 3 + 2] = 127 * (1 - 2 * (x * x + y * y)); } } return s.face; }
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
@@ -2670,6 +2671,14 @@ void main(){
     function hotTarget(w, h, mips) {
       const tx = gl.createTexture(), fbo = gl.createFramebuffer(); bind(3, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); bind(3, null); const t = {tx, fbo, w, h}; T.all.push(t); return t;
+    }
+    // a grid of light under the road instead of the buildings (Buildings: Grid; grid.js)
+    let gridOf = null; const gridOn = P => P.bare === 'grid' && !!scene.store.towers && !!SplatTide.gridView && !P.clear, grid = () => gridOf = gridOf || SplatTide.gridView(gl, {makePass: programs(gl).makePass, draw3, bind, eyeTo});
+    function gridOver(P, S, c, w, h, fovy) {
+      if (!gridOn(P) || !(P.gfshine > 0.001) || !floats) return; const {hotProg} = neonProgs(), t = T.scene; if (!T.tmp) T.tmp = target(w, h); if (!T.hot) T.hot = hotTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), true);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null); pass(hotProg, T.hot.fbo, T.hot.w, T.hot.h, t.tx); gl.uniform1i(hotProg.U.uTex, 3); draw3(); bind(5, T.hot.tx); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.tmp.fbo); gl.viewport(0, 0, w, h); bind(3, t.tx); bind(4, t.rb); grid().mirror({P, S, c, fovy, w, h}); for (let i = 3; i < 6; i++) bind(i, null);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     /* the wet road: it mirrors the finished picture, haze and all, so whatever moves or flickers does so in it too */
     function roadOver(P, S, c, w, h, fovy) {
@@ -3150,6 +3159,7 @@ void main(){
       scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5, P.away > 0 && !P.clear ? (loopOf(scene, P) || {}).flight ? 2.95 * scene.loop.chord : 0 : ownSky && scene.store.tiles ? 0 : undefined);
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
+    if (!how.mirror && soft !== 3 && gridOn(P)) { grid().under({P, S, c, fovy, w, h, setU, vao: postVao}); if (!asPts) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); } gl.useProgram(prog); }
     if (asPts && !soft && !how.mirror && scene.bed) { gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.bed.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.bed.n, gl.UNSIGNED_INT, 0); } gl.bindVertexArray(null); gl.useProgram(prog); }
     // full splats leave no depths behind. Open land has its bed for that: then lasers and the sun go down behind the hills
     if (!asPts && scene.bed) { gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.bed.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.bed.n, gl.UNSIGNED_INT, 0); }
@@ -3443,7 +3453,7 @@ void main(){
         }
         const own = misty(P); if (own) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
         drawScene(P, S, w, h, c, fovy, copies, {wet, second, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); if (softLand(P) && !softWalls(P)) softOver(P, w, h, S, fovy); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
-        const lens = softWalls(P); if (softOf(P) !== 3) { if (!lens) linesOver(P, S, c, w, h, fovy, copies); trafficOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy);
+        const lens = softWalls(P); if (softOf(P) !== 3) { if (!lens) linesOver(P, S, c, w, h, fovy, copies); trafficOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); gridOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy);
           if (lens) { softOver(P, w, h, S, fovy); linesOver(P, S, c, w, h, fovy, copies); if (later) { gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.flat); gl.viewport(0, 0, w, h); later(); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); } } }
         if (parts) {
           start(T.cut.fbo, w, h, 1); drawScene(rays, S, w, h, c, fovy, copies, {wet: null, to: T.cut});

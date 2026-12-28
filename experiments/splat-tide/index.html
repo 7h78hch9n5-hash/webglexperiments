@@ -33,6 +33,7 @@
 <script src="src/dusk.js"></script>
 <script src="src/highway.js"></script>
 <script src="src/subway.js"></script>
+<script src="src/grid.js"></script>
 <script src="src/controls.js"></script>
 <script src="src/plan.js"></script>
 <script>
@@ -56,7 +57,7 @@ const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
 const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}};
 for (const id of SplatTide.HELD) delete MADE[id];      // (not on the live site yet: controls.js)
 // more ways to ask for one of them in a link: the scene, and the look it opens with
-const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails']};
+const LINKS = {grid: ['highway', 'Highway on a grid'], curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails']};
 let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
 const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
@@ -88,9 +89,9 @@ const TABS = SplatTide.tabs({lamps: () => !!scene && !!scene.store.who, xray: ()
 const HIGHWAY = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HW_KEYS = Object.values(HIGHWAY);
 const highwayHow = () => Object.fromEntries(Object.entries(HIGHWAY).map(([k, v]) => [k, V[v]]));
 { const when = () => V.source === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HIGHWAY[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HIGHWAY[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
-  const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && (V.bare === 'line' || V.bare === 'dots'), drawn = () => when() && V.bare === 'line', dotted = () => when() && V.bare === 'dots', metres = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : Math.round(v)) + ' m';
+  const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && (V.bare === 'line' || V.bare === 'dots'), grid = () => when() && V.bare === 'grid', drawn = () => when() && V.bare === 'line', dotted = () => when() && V.bare === 'dots', metres = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : Math.round(v)) + ' m';
   TABS[0].groups.splice(1, 0, {name: 'Buildings and signs', open: true, rows: [      // (these change what is drawn, nothing is built again)
-    {k: 'bare', type: 'chips', seg: true, label: 'Buildings', options: [['full', 'Full'], ['line', 'Lines'], ['dots', 'Points'], ['none', 'None']], value: 'full', tip: 'Lines: only the edges of the towers, as lines of light. Points: the same edges made of points, which everything in Motion, Light and Camera works on as on all other points. None: the towers are gone and their signs hang in the air.', when},
+    {k: 'bare', type: 'chips', seg: true, label: 'Buildings', options: [['full', 'Full'], ['line', 'Lines'], ['dots', 'Points'], ['grid', 'Grid'], ['none', 'None']], value: 'full', tip: 'Lines: only the edges of the towers, as lines of light. Points: the same edges made of points, which everything in Motion, Light and Camera works on as on all other points. Grid: the towers are gone, and a grid of light lies under the road. None: only gone; in both their signs hang in the air.', when},
     {type: 'color', when: () => lined() && V.linecol !== 'many', colors: [{k: 'c_line', label: 'Line colour', value: '#7fd4ff'}]},
     {k: 'linecol', type: 'chips', seg: true, label: 'Colours', options: [['one', 'One'], ['many', 'Neon']], value: 'one', tip: 'Neon: every tower has a colour of its own.', when: lined},
     live('linelit', 'Brightness', 0, 2, .05, .6, pct, '', lined),
@@ -102,6 +103,16 @@ const highwayHow = () => Object.fromEntries(Object.entries(HIGHWAY).map(([k, v])
     live('linenear', 'Larger near by', 0, 4, .05, .6, v => v ? pct(v) : 'off', 'How much thicker lines get, and how much larger points, where a tower is close to you.', lined),
     live('linefloor', 'Floor lines', 0, 1, .01, .12, v => v ? pct(v) : 'none', 'Lines round the towers at some of their floors, besides their edges.', lined),
     {k: 'linethru', type: 'chips', seg: true, label: 'See through', options: ONOFF, value: 'off', tip: 'On: the towers hide nothing, so you see all the lines behind them too.', when: lined},
+    {type: 'color', when: grid, colors: [{k: 'c_gf', label: 'Grid colour', value: '#38c6ff'}]},
+    live('gflit', 'Brightness', 0, 3, .05, 1.8, pct, '', grid),
+    live('gfcell', 'Square size', 4, 60, 1, 14, metres, 'How wide one square of the grid is.', grid),
+    live('gfwide', 'Line width', .05, 2, .01, .35, metres, '', grid),
+    live('gfglow', 'Glow', 0, 2, .05, .8, v => v ? pct(v) : 'off', 'Light on the floor beside each line.', grid),
+    live('gffine', 'Fine lines', 0, 1, .01, .3, v => v ? pct(v) : 'none', 'Thin lines inside the squares.', grid),
+    live('gflow', 'Below the road', 1, 46, .5, 10.5, metres, 'How far under the road the grid lies. Where the road dips lower than that, it runs through the grid.', grid),
+    live('gfshine', 'Reflections', 0, 1.5, .05, .35, v => v ? pct(v) : 'off', 'How clearly the floor mirrors the road, the signs and the traffic.', grid),
+    live('gfrun', 'Running lights', 0, 1, .01, 0, v => v ? pct(v) : 'none', 'On how many of the lines a light runs along.', grid),
+    live('gfsp', 'Their speed', 0, 4, .05, 1, v => v.toFixed(2) + '×', '', () => grid() && V.gfrun > 0),
     {type: 'sub', text: 'Outlines with distance', when: lined},
     live('linefar', 'Fades', 0, 1, .01, 0, v => v ? pct(v) : 'off', 'How much of the outlines is gone far away. 100%: nothing is left beyond the distances below.', lined),
     live('linefrom', 'Begins at', 0, 400, 5, 40, metres, 'Up to here the outlines are whole.', () => lined() && V.linefar > 0),
