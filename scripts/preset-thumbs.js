@@ -36,14 +36,14 @@ for (let i = 0; i < argv.length; i++) {
 
 // What some pages need. full: with the shared effect layers, which ?clean leaves out and these looks are made with.
 // fresh: load the page anew for each preset (Ribbon Light: once Orbit has turned the light away, the next ones stay in the dark).
-// still: no pointer over the picture (in Splat Tide it pushes a hole into the points).
+// still: no pointer over the picture (in Splat Tide and Emitters it pushes a hole into the points).
 // delay: ms after each preset (things that take time to build up).
 const PAGES = {
   'light-leaks': { full: true },
   'ribbon-light': { full: true, fresh: true, delay: 2000 },
   'time-blocks': { delay: 7000 },
   'fluid-noise': { delay: 6000 },
-  emitters: { delay: 9000 },
+  emitters: { delay: 9000, still: true },
   'splat-tide': { delay: 6500, still: true },
 };
 
