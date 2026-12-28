@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Black Cube</title>
+<meta name="description" content="A massive black cube floats just above a wet floor in a dark, hazy room. Its faces give off light: whole, or cut into tiles, seams, squares, bars and mazes that play over its edges, in the water and through the air.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #say { position: fixed; left: 24px; bottom: 24px; max-width: 420px; color: #cfd6df; font: 14px/1.5 system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../../kit/confluence.js"></script>
+<script src="src/shaders.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/controls.js"></script>
+<script>
+'use strict';
+/* Black Cube. src/shaders.js: how the light is worked out; src/engine.js: the drawing; src/controls.js: the panel and presets.
+   Here: the actions, the clocks and look(), which turns the panel's values into what one frame needs. */
+const RAD = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = v => ((v + 180) % 360 + 360) % 360 - 180, coarse = matchMedia('(pointer: coarse)').matches;
+const S = { t: 0, p: 0, spin: 0, orbit: 0, fspin: 0, drift: 0, beats: 0, seed: 1, pulses: [], dark: 0, inset: 0 };
+
+// ---------------------------------------------------------------- actions
+let paused = false;
+const strong = s => (typeof s === 'number' ? s : 1);
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+function pulse(a, s) { S.pulses.unshift({ age: 0, s: strong(s) }); S.pulses.length = Math.min(4, S.pulses.length); panel.trigger('pulse'); }
+function deal() { S.seed = (S.seed * 7 + 3) % 997; }
+function blackout() { S.dark = 1; }
+const LAYS = ['whole', 'tiles', 'uneven', 'seams', 'squares', 'bars', 'maze'], WAYS = ['still', 'random', 'clouds', 'up', 'round', 'out', 'corner', 'spiral'];
+function nextPattern() { panel.set('lay', LAYS[(LAYS.indexOf(V.lay) + 1) % LAYS.length]); if (V.sides <= 0) panel.set('sides', .8); }
+
+const dirs = () => { const y = V.yaw * RAD; return { r: [Math.cos(y), -Math.sin(y)], f: [-Math.sin(y), -Math.cos(y)] }; };
+const VIEW = ['yaw', 'eye', 'dist', 'fov', 'aim', 'aimx', 'roll'];
+const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,          // the shared effects, all off at first
+  title: 'Black Cube', storageKey: 'black-cube-1', tempo: 90, tabs: Cube.TABS, presets: Cube.PRESETS, lfoTab: 'motion', quiet: Cube.QUIET, keep: ['sharp'],
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: pulse }, n: { label: 'Next pattern', run: nextPattern }, v: { label: 'Deal again', run: deal }, x: { label: 'Blackout', run: blackout } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
+    { label: 'Pulse', run: pulse, key: 'S', group: 'How the light plays' }, { label: 'Next pattern', run: nextPattern, key: 'N', group: 'Pattern' }, { label: 'Deal again', run: deal, key: 'V', group: 'Pattern' }, { label: 'Blackout', run: blackout, key: 'X', group: 'Faces' }],
+  events: [['pulse', 'A pulse']],
+  reactions: [['pulse', 'Pulse', pulse], ['next', 'Next pattern', nextPattern], ['deal', 'Deal again', deal], ['dark', 'Blackout', blackout]],
+  isPaused: () => paused,
+  camera: { canvas: '#c', tab: 'camera',
+    orbit(dx, dy) { panel.set('yaw', wrap(panel.get('yaw') - dx * .3)); panel.set('eye', clamp(panel.get('eye') + dy * .008 * Math.max(1, V.dist * .3), .02, 5)); },
+    pan(dx, dy) { const k = 2 * V.dist * Math.tan(V.fov * RAD / 2) / innerHeight; panel.set('aimx', clamp(panel.get('aimx') - dx * k, -2, 2)); panel.set('aim', clamp(panel.get('aim') + dy * k, -1, 3)); },
+    zoom(f) { panel.set('dist', clamp(panel.get('dist') / f, 1.1, 12)); }, focus() { panel.set('aimx', 0); panel.set('aim', .5); },
+    get: () => Object.fromEntries(VIEW.map(k => [k, panel.get(k)])), go(v) { for (const k in v) panel.set(k, v[k]); } },
+});
+const V = panel.values;
+
+// ---------------------------------------------------------------- small sums
+const lin = {}, col = h => lin[h] || (lin[h] = [1, 3, 5].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2)));
+const mul = (a, b) => { const o = new Array(9); for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) o[c * 3 + r] = a[r] * b[c * 3] + a[3 + r] * b[c * 3 + 1] + a[6 + r] * b[c * 3 + 2]; return o; };
+function about(x, y, z, a) { const c = Math.cos(a), s = Math.sin(a), k = 1 - c; return [c + x * x * k, y * x * k + z * s, z * x * k - y * s, x * y * k - z * s, c + y * y * k, z * y * k + x * s, x * z * k + y * s, y * z * k - x * s, c + z * z * k]; }
+const wob = (t, n) => Math.sin(t * .37 + n * 2.1) * .5 + Math.sin(t * .83 + n * 4.7) * .32 + Math.sin(t * 1.9 + n) * .18;
+const frac = v => v - Math.floor(v), dice = n => frac(Math.sin(n * 91.7 + 3.1) * 43758.5453);
+
+function step(dt) {
+  const b = panel.beats(), db = clamp(b - S.beats, 0, 1); S.beats = b; const d = dt * V.speed;
+  S.t += d; S.drift += d * V.drift * .06; S.spin += dt * V.spin; S.orbit += dt * V.orbit; S.fspin += dt * V.fspin; S.p += (V.sync === 'free' ? dt : db) * V.rate; S.dark = Math.max(0, S.dark - dt * .9);
+  for (const p of S.pulses) p.age += dt; S.pulses = S.pulses.filter(p => p.age < 9);
+}
+function look(w, h) {
+  const t = S.t, turn = (V.turn + S.spin) * RAD, tip = V.stand * Math.acos(1 / Math.sqrt(3)), q2 = Math.SQRT1_2, sw = V.sway * RAD;
+  let M = mul(about(0, 1, 0, turn), about(q2, 0, -q2, tip)); if (sw) M = mul(mul(about(1, 0, 0, sw * wob(t, 1)), about(0, 0, 1, sw * wob(t, 5))), M);
+  const reach = (Math.abs(M[1]) + Math.abs(M[4]) + Math.abs(M[7])) / 2, lift = Math.max(.004, V.gapy + V.bob * Math.sin(t * .9)), O = [0, reach + lift, 0];
+  // the camera
+  const yaw = (V.yaw + S.orbit) * RAD, hand = V.hand * .05, dist = V.dist * (1 + V.push * .5 * Math.sin(t * .25)), r = [Math.cos(yaw), 0, -Math.sin(yaw)], sx = V.aimx + hand * wob(t, 2), eye = [Math.sin(yaw) * dist + r[0] * sx, Math.max(.02, V.eye + hand * wob(t, 3) * Math.min(1, V.eye * 3)), Math.cos(yaw) * dist + r[2] * sx];
+  const out = Math.max(...[0, 1, 2].map(i => Math.abs((eye[0] - O[0]) * M[i * 3] + (eye[1] - O[1]) * M[i * 3 + 1] + (eye[2] - O[2]) * M[i * 3 + 2]))); if (out < .53) { const k = .53 / Math.max(out, .05); eye[0] *= k; eye[2] *= k; }      // never inside the cube
+  const at = [r[0] * V.aimx, V.aim, r[2] * V.aimx], f = at.map((v, i) => v - eye[i]), fl = Math.hypot(...f); for (let i = 0; i < 3; i++) f[i] /= fl;
+  let R = [-f[2], 0, f[0]]; const rl = Math.hypot(...R); R = R.map(v => v / rl); let U = [R[1] * f[2] - R[2] * f[1], R[2] * f[0] - R[0] * f[2], R[0] * f[1] - R[1] * f[0]];
+  const ro = (V.roll + V.hand * .6 * wob(t, 7)) * RAD, c = Math.cos(ro), s = Math.sin(ro), R2 = R.map((v, i) => v * c + U[i] * s); U = U.map((v, i) => v * c - R[i] * s); R = R2;
+  const asp = w / h, ty = Math.tan(V.fov * RAD / 2) * Math.max(1, 1.25 / asp), tx = ty * asp, ox = -S.inset / Math.max(1, innerWidth), n = .02, F = 400, z = (F + n) / (F - n), row = (a, e) => a.map(v => v) && [a[0], a[1], a[2], e];
+  const dot = a => -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]), X = row(R.map((v, i) => v / tx + f[i] * ox), 0), Y = row(U.map(v => v / ty), 0), Z = row(f.map(v => v * z), 0), W = row(f, 0); for (const a of [X, Y, Z, W]) a[3] = dot(a); Z[3] -= 2 * F * n / (F - n);
+  const uVP = []; for (let i = 0; i < 4; i++) uVP.push(X[i], Y[i], Z[i], W[i]);
+  // the light
+  const fr = frac(S.beats), pump = V.beat ? 1 - V.beat + V.beat * Math.exp(-fr * 3.2) * 1.35 : 1, k = Math.floor(t * 17), bad = V.flick && dice(Math.floor(t * 1.3) + 5) < V.flick * .75, flick = bad ? (dice(k) < .55 ? .12 + .3 * dice(k + 9) : 1) : 1, all = pump * flick * (1 - Math.min(1, S.dark * 1.6) ** 2);
+  const turnAt = ((Math.floor(S.p / 4) % 4) + 4) % 4, order = [4, 0, 5, 1], side = i => (V.which === 'all' ? 1 : V.which === 'front' ? +(i === 4) : V.which === 'pair' ? +(i > 3) : +(order[turnAt] === i)) * V.sides, face = i => /* the underside is only seen in the floor, so the same setting needs more light there */ (i === 2 ? V.top : i === 3 ? V.under * 3.2 : side(i));
+  const p0 = S.pulses[0], band = p0 ? p0.age * .85 - V.pulsew * 1.5 : 9;
+  const ba = yaw + (V.backs === 'room' ? -yaw + 45 * RAD : 0) + V.backa * RAD, back = [-Math.sin(ba) * V.backd, V.backy, -Math.cos(ba) * V.backd], fa = yaw + V.fillat * RAD;
+  // the frames
+  const frames = []; for (let i = 1; i <= Math.round(V.frames); i++) { const s2 = .5 * (1 + V.fgap * i), a = (V.ftwist * i + S.fspin * i / 2) * RAD, m = a ? mul(M, about(0, 0, 1, a)) : M, need = s2 * (Math.abs(m[1]) + Math.abs(m[4]) + Math.abs(m[7])); frames.push({ m, s: s2, o: [0, Math.max(O[1], V.gapy > .3 ? -9 : need + .03), 0], k: V.fbright * all * Math.pow(.86, i - 1) }); }
+  return { uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uSteps: coarse ? 14 : 22, uTaps: coarse ? 8 : 18, atlas: coarse ? 256 : 512,
+    uFace: [0, 1, 2, 3, 4, 5].map(i => face(i) * all), uPat: [LAYS.indexOf(V.lay), V.cells, V.gap, V.line], uPlay: [WAYS.indexOf(V.way), S.p, V.waves, V.tail], uLit: [V.share, V.rest, V.soft, S.seed],
+    uMix: [['none', 'some', 'height', 'round', 'tail', 'faces'].indexOf(V.by), V.mixc, ['square', 'round', 'diamond', 'plus', 'outline'].indexOf(V.cell), ['up', 'flat', 'mix'].indexOf(V.barway)], uPulse: [band, band < 1.6 ? p0.s * 1.6 : 0, V.pulsew, V.inset], uC1: col(V.c1), uC2: col(V.c2), uPower: V.power * V.power * 2.2, uBounce: .1 + .5 * V.wet,
+    uHaze: [V.haze * .6, V.patch, V.low, S.drift], uBack: [...back, V.back * V.back * 1.6], uBackC: col(V.cb), uAirC: col(V.ca),
+    uWet: [V.wet, V.fr * V.fr, V.pools, V.grain], uWave: [V.ripple, t, V.hum * (V.beat ? pump : 1), V.drops], uRing: [0, 1, 2, 3].flatMap(i => (S.pulses[i] ? [0, 0, S.pulses[i].age, S.pulses[i].s * V.rings] : [0, 0, 0, 0])), uGr: [V.fine, V.pale], uTint: [1, 1, 1],
+    uSkin: [V.grit, V.rough, V.fill, 1], uFillP: [Math.sin(fa) * 3.4, 3.1, Math.cos(fa) * 3.4], uGrFine: V.fine * .8, uAlb: V.pale,
+    frames, frameW: V.fline * devicePixelRatio, frameDot: V.fdot * devicePixelRatio * 1.6, frameRun: 1, frameGlint: V.fglint, uFrameC: col(V.c1), dust: coarse ? V.dust / 2 : V.dust, dustSize: V.dustsz,
+    keep: V.trail > 0 ? Math.exp(-S.dt * 3 / V.trail) : 0, spread: V.spread, uF: [V.glow, V.expo, V.contrast, V.vig], uBg: col(V.c0) };
+}
+
+// ---------------------------------------------------------------- the picture
+const canvas = document.getElementById('c'), gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+let view = null; const say = t => { const d = document.createElement('div'); d.id = 'say'; d.textContent = t; document.body.append(d); };
+try { if (gl) view = Cube.createView(gl); else say('This experiment needs WebGL 2, which this browser didn\'t provide.'); } catch (e) { say(e.message); }
+panel.on('preset', () => { S.spin = S.orbit = S.fspin = 0; if (view) view.restart(); });
+
+let last = performance.now(), fps = 60;
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, .1); last = now; S.dt = dt; panel.tick(dt); if (!paused) step(dt);
+  S.inset = panel.inset();
+  const pr = Math.min(devicePixelRatio, coarse ? 1.5 : 2) * Number(V.sharp), k = /[?&]render=/.test(location.search) ? devicePixelRatio : pr, w = Math.max(2, Math.round(innerWidth * k)), h = Math.max(2, Math.round(innerHeight * k));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  if (view) try { view.render(look(w, h), w, h); } catch (e) { view = null; console.error(e); say('The picture stopped: ' + e.message.slice(0, 200)); }
+  fps += (1 / Math.max(dt, 1e-3) - fps) * .06; panel.status(paused ? 'Paused' : Math.round(fps) + ' fps');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

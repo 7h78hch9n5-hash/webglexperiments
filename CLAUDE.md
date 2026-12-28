@@ -1531,6 +1531,16 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
     (uUpS) and masked into puddles. Blocks that step up reflect as if at floor height (a small offset, hidden by the ripples).
     Preset After rain. Stills only in the sandbox (desktop, phone, inverted, reverse with twist): no errors.
 
+## Black Cube (2026-12-28, branch `claude/project-thread-r5ln81`)
+
+- `experiments/black-cube/` (idea 1 of the owner's four new scenes; his references: a black cube lit from below, a glowing square inside thin frames). Plain WebGL2, normal rendering, no points: flat faces and
+  crisp edges. 1 unit = the cube's side, floor y = 0. src/shaders.js (how each part works is in its head), src/engine.js (drawing), src/controls.js (panel, 16 presets), index.html (actions, clocks, look() = panel values into one frame's numbers).
+  Order: ATLAS (six faces' pattern, with mips) → LIGHTMAP (floor light, exact polygon shares; space squeezed so it is finest near the cube) → VOLUME (light in the air, 3D, same squeeze) → CUBE + FLOOR + frames + dust (4x MSAA, colours
+  stored as c / (1 + max) so bright edges stay smooth; alpha = distance, 0 = nothing there) → HAZE (half size, steps gathered near the cube and the back light, its shadow) → JOIN (+ Light trails) → glow → LAST.
+  Patterns: emit() in EMIT, used for both the sharp faces and the atlas: layouts whole / tiles / uneven / seams / squares / bars / maze, played by plays() from the piece's place on the cube, so waves run over the edges. A new pattern = a layout there.
+  The underside's mirror image on rough ground is summed exactly (`level` in FLOOR) while the cube lies level; with the ray samples alone it was grainy. The other faces, and any face of a tilted cube, use the samples (uTaps).
+  The underside gets 3.2 x the light for the same setting (it is only seen in the floor). It has its own glow and light trails because they need the light before it is squeezed to screen colours. Bar: Pulse (S), Next pattern (N), Deal again (V), Blackout (X).
+
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
 
 - `experiments/splat-tide/` (the owner's file "Splat Tide (1).html" = v1, which has no scene inside and asks for one) and the studio layer

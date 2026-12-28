@@ -1,5 +1,23 @@
 [
   {
+    "slug": "black-cube",
+    "title": "Black Cube",
+    "date": "2026-12-28",
+    "tags": [
+      "3d",
+      "light",
+      "shader"
+    ],
+    "description": "A massive black cube floats just above a wet floor in a dark, hazy room. Its faces give off light: whole, or cut into tiles, seams, squares, bars and mazes that play over its edges, in the water and through the air.",
+    "versions": [
+      {
+        "v": 1,
+        "date": "2026-12-28",
+        "note": "First version"
+      }
+    ]
+  },
+  {
     "slug": "splat-tide",
     "title": "Splat Tide",
     "date": "2026-12-23",
