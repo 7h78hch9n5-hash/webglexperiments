@@ -49,9 +49,9 @@ in vec2 p; out vec2 vUv; void main() { vUv = p * .5 + .5; gl_Position = vec4(p, 
 
 const NF_FLOOR = NF_HEAD + `
 in vec2 vUv; out vec4 o;                    // how far, and whether it is the floor (1) or the water overhead (2)
-uniform sampler2D uLand0; uniform float uRug;   // broken ground: 3, or how deep the water over it is
+uniform sampler2D uLand0; uniform float uRug;   // broken ground: 3, or how deep the water over it is; below .5 there are only rocks in the air over the flat floor
 void main() { vec3 d = look(vUv); float t = d.y < -1e-5 ? min(-uCam.y / d.y, 400.0) : 400.0, k = t < 400.0 ? 1.0 : 0.0, deep = 1.0; if (uRoof > 0.0 && d.y > 1e-5) { t = min((uRoof - uCam.y) / d.y, 400.0); k = t < 400.0 ? 2.0 : 0.0; }
-  if (uRug > 0.0) { float l = texelFetch(uLand0, ivec2(gl_FragCoord.xy), 0).x; if (l < t) { t = l; k = 3.0; } else if (k == 1.0) { deep = (l - t) * -d.y; if (l > 399.0 && t > 90.0) k = 0.0; } }
+  if (uRug > 0.0) { float l = texelFetch(uLand0, ivec2(gl_FragCoord.xy), 0).x; if (l < t) { t = l; k = 3.0; } else if (k == 1.0 && uRug > .5) { deep = (l - t) * -d.y; if (l > 399.0 && t > 90.0) k = 0.0; } }
   o = vec4(t, k, deep, 1.0); }`;
 
 const NF_HAZE = NF_HEAD + NF_BARS + `
@@ -150,6 +150,26 @@ void main() {
 const NF_RAIN_F = NF_HEAD + `
 in vec2 vP; flat in vec3 vC; flat in float vD; out vec4 o; uniform sampler2D uFar; uniform float uDrop;
 void main() { if (vD > texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).x) discard; o = vec4(vC * uDrop * (1.0 - vP.x * vP.x) * smoothstep(1.0, .2, abs(vP.y)), 1.0); }`;
+// the dust: specks that hang in the air, found from their numbers and the clock in a box that goes along with the camera; only the light shows them
+const NF_DUST_V = NF_HEAD + NF_SKY + `
+uniform sampler2D uBars; uniform int uN; uniform float uThick, uFocus, uOpen; uniform vec4 uDust; uniform vec2 uDust2; flat out vec3 vC; flat out float vD, vR;   // uDust: clock, how far it has risen, size, brightness; uDust2: the ground there, stirred
+vec3 dice(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return vec3(v) / 4294967295.0; }
+void main() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vC = vec3(0.0); vD = vR = 1.0; uint id = uint(gl_VertexID); vec3 h = dice(uvec3(id, 3, 21)), v = dice(uvec3(id, 3, 22)) - .5, B = vec3(9.0, 4.2, 11.0); float t = uDust.x;
+  if (id % 3u == 0u) B *= vec3(.4, .6, .4);                              // a third of it close by
+  vec3 w = h * B + v * t * vec3(.16, .10, .16) + vec3(0.0, uDust.y * (.6 + .8 * h.x), 0.0), mid = uCam + uFwd * B.z * .45; mid.y = max(uDust2.x + B.y * .5 - .05, uCam.y); w += B * floor((mid - w) / B + .5);
+  vec3 edge = abs(w - mid) / B * 2.0; w += uDust2.y * vec3(sin(t * .7 + h.y * 40.0 + w.y), .6 * sin(t * .5 + h.z * 40.0), cos(t * .6 + h.x * 40.0 + w.y * 1.3)) * .16;
+  vec3 a = w - uCam; float z = dot(a, uFwd); if (z < .12) return; vec3 e = a / length(a), c = vec3(0.0);
+  for (int i = 0; i < uN; i++) { vec4 A = texelFetch(uBars, ivec2(0, i), 0), E = texelFetch(uBars, ivec2(1, i), 0); vec3 u = E.xyz - A.xyz, s = w - A.xyz; float L = max(length(u), 1e-3); vec3 l = A.xyz + u * clamp(dot(s, u) / (L * L), 0.0, 1.0) - w; float d = length(l) + .06;
+    float on = max(dot(l / d, e), 0.0); on *= on; on *= on; c += texelFetch(uBars, ivec2(2, i), 0).rgb * A.w * L / (d * sqrt(d * d + L * L * .25)) * (.35 + 2.0 * on * on) * exp(-uThick * d); }
+  c += sky(e) * 1.2;
+  float px = 2.0 * uLens.y / uRes.y, big = (.5 + 2.2 * pow(h.z, 7.0)) * uDust.z * .0024 / z / px, r = max(sqrt(big * big + pow(uOpen * abs(1.0 / z - 1.0 / uFocus) / px, 2.0)), .8), top = min(r, 28.0);
+  vR = top; gl_PointSize = top * 2.0 + 1.0; vD = length(a); vC = c * uDust.w * min(big * big / (r * r), 1.0) * exp(-uThick * z) * smoothstep(.12, .6, z) * smoothstep(1.0, .8, max(edge.x, max(edge.y, edge.z))) * (.55 + .45 * sin(t * (.6 + h.x * 1.4) + h.y * 40.0));
+  gl_Position = vec4(vec2(dot(a, uRight), dot(a, uUp)) / uLens, 0.0, z);
+}`;
+const NF_DUST_F = NF_HEAD + `
+flat in vec3 vC; flat in float vD, vR; out vec4 o; uniform sampler2D uFar;
+void main() { if (vD > texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).x) discard; float d = length(gl_PointCoord - .5) * 2.0; o = vec4(vC * mix(exp(-d * d * 3.0) * 1.7, 1.0, smoothstep(5.0, 11.0, vR)) * smoothstep(1.0, .75, d), 1.0); }`;
 const NF_BLUR = NF_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uNow; uniform vec2 uStep;
 void main() { vec3 c = vec3(0.0); float w = 0.0; for (int i = -7; i <= 7; i++) { float g = exp(-float(i * i) * .055); c += texture(uNow, vUv + uStep * float(i)).rgb * g; w += g; } o = vec4(c / w, 1.0); }`;
 
@@ -190,7 +210,7 @@ void main() {
   else if (R.y > .5 && far > .003) {                         // the floor; the water overhead is the same turned over
     if (top) d.y = -d.y; p.y = .002;
     vec4 g1 = texture(uGround, p.xz * .19), g2 = texture(uGround, p.zx * .83 + .37), g3 = texture(uGround, p.xz * .031 + .11);
-    float pud = smoothstep(.62 - uPud * .55, .74 - uPud * .55, g3.b * .75 + g1.b * .25) * step(.001, uPud); if (top || uRug > 0.0) pud = 1.0;
+    float pud = smoothstep(.62 - uPud * .55, .74 - uPud * .55, g3.b * .75 + g1.b * .25) * step(.001, uPud); if (top || uRug > .5) pud = 1.0;
     vec2 rip = (texture(uGround, p.xz * .33 + vec2(uRipT * .021, uRipT * .013)).rg + texture(uGround, p.zx * .27 - vec2(uRipT * .017, -uRipT * .019)).rg - 1.0);
     vec2 bump = ((g1.rg - .5) * .5 + (g2.rg - .5) * .7) * uRough * (1.0 - .9 * pud) + rip * (top ? uRoofRip : uRip) * mix(.15, .5, pud);
     if (uRain > 0.0 && !top) { float px = t * 2.0 * uLens.y / uRes.y / max(-d.y, .02) / .03; bump += rings(p.xz) * uRing * mix(.35, 1.0, pud) / (1.0 + px * px); }
@@ -223,7 +243,7 @@ void main() {
     if (uRug > 0.0 && !top) {                                         // the land's own image, where the picture has it, and the mud showing through at the edge
       vec3 q = uCam + look(vUv) * (t + open) ; q.y = abs(q.y); q -= uCam; float z = dot(q, uFwd); vec2 e = vec2(dot(q, uRight), dot(q, uUp)) / max(z, .05) / uLens * .5 + .5 + bump * vec2(.05, .16) / (1.0 + t * .12);
       if (open < 60.0 && z > .1) { vec4 E = texture(uEarth, clamp(e, .002, .998)); col += E.rgb * fr * wet * exp(-uThick * open) * smoothstep(0.0, .04, min(min(e.x, e.y), min(1.0 - e.x, 1.0 - e.y))); }
-      col = mix(texelFetch(uEarth, ivec2(gl_FragCoord.xy), 0).rgb, col, smoothstep(.0, .05, R.z));
+      if (uRug > .5) col = mix(texelFetch(uEarth, ivec2(gl_FragCoord.xy), 0).rgb, col, smoothstep(.0, .05, R.z));
     }
   }
   vec3 hz = smooth4(uHazeA, vUv, t);

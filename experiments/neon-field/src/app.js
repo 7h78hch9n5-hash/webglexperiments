@@ -1,6 +1,7 @@
 'use strict';
 /* Neon Field, the page: controls, presets, clocks and the loop. bars.js makes the field, render.js draws it. */
 const pct = (v) => Math.round(v * 100) + '%', off = (f) => (v) => (v ? f(v) : 'off'), m1 = (v) => (Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)) + ' m', m2 = (v) => v.toFixed(2) + ' m', deg = (v) => Math.round(v) + '°', x2 = (v) => v.toFixed(2) + '×', int = (v) => String(Math.round(v));
+const pct1 = (v) => Math.round(v / 6 * 100) + '%';
 const COLS = [['c_one', 'First'], ['c_two', 'Second'], ['c_three', 'Third']];
 const PALS = [
   { name: 'Deep teal', colors: ['#12a6cc', '#1fd0d8', '#0f6fd6'] }, { name: 'Red room', colors: ['#ff1a16', '#ff3c12', '#c8102e'] }, { name: 'Ice and ember', colors: ['#27b4ff', '#ff5a1c', '#e9f4ff'] },
@@ -162,6 +163,13 @@ const TABS = [
       { k: 'drift', label: 'Drift', min: 0, max: 4, step: .01, value: 1, format: x2, when: { patch: '>0' } },
       { k: 'low', label: 'Lies low', min: 0, max: 1, step: .01, value: .25, format: off(pct) },
     ] },
+    { name: 'Dust', open: true, rows: [
+      { k: 'dust', label: 'Dust', min: 0, max: 8000, step: 50, value: 2500, format: off(int), tip: 'Specks that hang in the air and show where the light is.' },
+      { k: 'dustsz', label: 'Size', min: .3, max: 5, step: .05, value: 1, format: x2, when: { dust: '>0' } },
+      { k: 'dustpow', label: 'Brightness', min: 0, max: 4, step: .01, value: 1, format: pct, when: { dust: '>0' } },
+      { k: 'duststir', label: 'Stirred', min: 0, max: 3, step: .01, value: 1, format: off(pct), when: { dust: '>0' }, tip: 'How far the specks wander about.' },
+      { k: 'dustup', label: 'Rises', min: -2, max: 2, step: .01, value: 0, format: (v) => v ? v.toFixed(2) + ' m/s' : 'off', when: { dust: '>0' }, tip: 'Below 0 it sinks, like ash. With reversed gravity it is carried up as well.' },
+    ] },
     { name: 'Wet floor', open: true, rows: [
       { k: 'wet', label: 'Wet', min: 0, max: 1.5, step: .01, value: 1, format: off(pct) },
       { k: 'pud', label: 'Puddles', min: 0, max: 1, step: .01, value: .4, format: off(pct), when: { wet: '>0' } },
@@ -188,6 +196,21 @@ const TABS = [
       { k: 'dbags', label: 'Sandbags', min: 0, max: 1, step: .01, value: .5, format: off(pct), when: { land: 'on' } },
       { k: 'dwire', label: 'Barricades', min: 0, max: 1, step: .01, value: .4, format: off(pct), when: { land: 'on' }, tip: 'Crossed beams with coils of wire.' },
       { k: 'shade', label: 'Shadows', min: 0, max: 1, step: .01, value: 1, format: off(pct), when: { land: 'on' }, tip: 'Heaps and rubble stand in the way of each tube\'s light.' },
+    ] },
+    { name: 'Reverse gravity', open: true, rows: [
+      { k: 'grav', label: 'Rocks in the air', min: 0, max: 3, step: .01, value: 0, format: off(pct), tip: 'Small rocks work loose from the ground, tremble, lift off and fly away. Also works over the flat floor.' },
+      { k: 'gravsp', label: 'Speed', min: -3, max: 4, step: .01, value: 1, format: (v) => v ? x2(v) : 'hangs still', when: { grav: '>0' }, tip: '0: everything hangs in the air. Below 0 the rocks come back down and sink into the ground.' },
+      { k: 'gravh', label: 'Flies up to', min: .5, max: 25, step: .1, value: 8, format: m1, when: { grav: '>0' } },
+      { k: 'gravsz', label: 'Size', min: .3, max: 4, step: .01, value: 1, format: x2, when: { grav: '>0' } },
+      { k: 'gravturn', label: 'Tumbling', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: { grav: '>0' } },
+      { k: 'gravout', label: 'Strays', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: { grav: '>0' }, tip: '0%: straight up.' },
+      { k: 'gravlie', label: 'Lies first', min: 0, max: 20, step: .1, value: 1.5, format: (v) => v.toFixed(1) + ' s', when: { grav: '>0' }, tip: 'How long a rock lies on the ground before it lifts off.' },
+      { type: 'sub', text: 'Large pieces', when: { land: 'on' } },
+      { k: 'float', label: 'Rubble hovers', min: 0, max: 1, step: .01, value: 0, format: off(pct), when: { land: 'on', debris: '>0' }, tip: 'This share of the slabs, beams and iron rises off the ground and hangs there, turning slowly.' },
+      { k: 'floath', label: 'How high', min: .2, max: 5, step: .05, value: 1, format: x2, when: { land: 'on', float: '>0' } },
+      { type: 'sub', text: 'Leap' },
+      { k: 'leapon', label: 'By itself', options: [['', 'Never'], ['beat', 'Each beat'], ['bar', 'Each bar'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']], value: '', tip: 'The Leap button (key U), a beat or a hit makes everything in the air shoot up. Hits need a file playing in the Sound tab.' },
+      { k: 'leap', label: 'Strength', min: 0, max: 20, step: .1, value: 6, format: pct1 },
     ] },
     { name: 'Pale sky', open: true, rows: [
       { k: 'sky', label: 'Pale sky', min: 0, max: 3, step: .01, value: 0, format: off(pct), tip: 'Daylight that comes through the haze from far off and skims over the ground.' },
@@ -284,6 +307,8 @@ const PRESETS = [
   { name: 'Red trench', desc: 'Dark: only the tubes light the ground.', values: { ...LAND, floorlit: 3, mound: 1.1, clods: 1.2, flood: .55, dbags: 1, dwire: .8, across: 3, gap: 4, lane: 1.8, side: 4, len: 1.6, hang: 1.2, power: 1.2, travel: .8, ...pal(1), faulty: .2 } },
   { name: 'Flooded ruins', desc: 'Heaps of concrete stand out of still water.', values: { ...LAND, mound: 1.3, flood: .85, debris: 1.8, dbags: .2, dwire: .2, rip: .06, wet: 1.2, across: 4, gap: 4, lane: 2, side: 3, len: 2.6, hang: 1.9, travel: .9, ...pal(2), colway: 'any', haze: .8 } },
   { name: 'Signals over the field', desc: 'Dark tubes and wires; each signal lights up the ground below it.', values: { ...LAND, net: 'on', netk: 2, netreach: 7, netat: 'top', netline: 'hang', netsag: .14, netwait: .9, netflare: 3, netrate: .6, netbase: .15, across: 4, gap: 4, lane: 2, side: 3.4, len: 1.8, hang: 1.5, faulty: 0, sky: .12, ...pal(5), haze: .9 } },
+  { name: 'Reverse gravity', desc: 'Small rocks come loose, lift off and fly away.', values: { ...LAND, grav: 1.5, float: .2, dust: 4500, dustpow: 1.4, sky: .5, mound: .9, flood: .55, gap: 4.5, across: 3, lane: 2.1, side: 4.5, len: 2, hang: 1.7, power: 1, travel: .5, pitch: 0, ...pal(0), haze: .8 } },
+  { name: 'Weightless ruins', desc: 'Slabs and beams hang in the air; each beat makes the rocks leap.', values: { ...LAND, grav: 1.3, gravsp: .35, gravsz: 1.6, float: .75, floath: 1.5, debris: 1.6, dbags: .1, dwire: .1, leapon: 'bar', dust: 4500, dustpow: 1.4, mound: 1.1, flood: .75, across: 4, gap: 4, lane: 2.2, side: 3.2, len: 2.6, hang: 2, travel: .5, pitch: 1, ...pal(2), colway: 'any', haze: .8 } },
   { name: 'Tubes only', desc: 'The same field without links.', values: { net: '' } },
   { name: 'Nervous system', desc: 'Dark tubes that light up when a signal reaches them.', values: { across: 5, side: 2.4, gap: 2.4, netk: 1, netreach: 5, netwait: .97, netflare: 2.6, netrate: .55, nettail: .7, netbase: .22, netat: 'any', faulty: 0, haze: 1.3, travel: .8, ...pal(3), colway: 'any' } },
   { name: 'String art', desc: 'Strings between turning tubes make curved surfaces.', values: { ...HARD, net: 'on', layout: 'rows', across: 2, gap: 2.2, lane: 1.9, side: 3, len: 2.8, hang: 1.9, spin: 2.5, lagrow: .045, lagside: .25, thick: 3, netk: 1, netreach: 7, netloose: 0, netpair: 'along', netstr: 18, netway: 'on', netw: 4, netnode: 0, netpow: 1.8, netglow: .6, travel: .8, haze: .4, pud: .8, rough: .15, ...pal(2), colway: 'sides' } },
@@ -315,12 +340,13 @@ const PRESETS = [
 
 // ---------------------------------------------------------------- actions
 let paused = false, waveCount = 0;
-const S = { z: 0, spin: 0, tip: 0, row: 0, pat: 0, hue: 0, t: 0, heave: 0, rip: 0, drift: [0, 0, 0], roll: 0, seed: 1, waves: [], strike: 99, turns: [], turned: 0, net: 0, netseed: 1, sends: [], base: '', forms: [], rain: 0, bps: 1.6, touch: { on: 0, dt: 0 }, hear: null };
+const S = { z: 0, spin: 0, tip: 0, row: 0, pat: 0, hue: 0, t: 0, heave: 0, rip: 0, drift: [0, 0, 0], roll: 0, seed: 1, dust: 20, dustup: 0, fly: 40, leap: 0, hop: 0, waves: [], strike: 99, turns: [], turned: 0, net: 0, netseed: 1, sends: [], base: '', forms: [], rain: 0, bps: 1.6, touch: { on: 0, dt: 0 }, hear: null };
 S.quarterAt = (d) => { let a = S.turned; for (const q of S.turns) a += 90 * NF.smooth((q.t - Math.max(d, 0) * .045) / .8); return a; };
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const strength = (a, s) => (typeof s === 'number' ? s : 1);
 function doWave(a, s) { if (S.waves.length > 12) S.waves.shift(); S.waves.push({ at: -4, s: strength(a, s) }); }
 function doTurn() { S.turns.push({ t: 0 }); }
+function doLeap(a, s) { S.leap = Math.min(40, S.leap + V.leap * strength(a, s)); }
 function doStrike() { S.strike = 0; }
 function goTo(lay) { const at = S.forms.length ? S.forms[S.forms.length - 1].to : S.base; if (lay === at) return; if (S.forms.length > 5) { S.base = S.forms.shift().to; } S.forms.push({ t: 0, to: lay }); }
 function doForm() { const all = LAYS.map((l) => l[0]), at = S.forms.length ? S.forms[S.forms.length - 1].to : S.base || V.layout, on = all.filter((k) => V['fm_' + k] || k === V.layout); goTo(on[(on.indexOf(at) + 1) % on.length] || V.layout); }
@@ -332,14 +358,14 @@ const panel = Confluence.createPanel({
   onChange: () => { Confluence.neon = panel.values; },
   chain: true, grid: true, chainQuiet: true,
   quiet: {
-    hero: ['mound', 'clods', 'flood', 'mud', 'debris', 'sky', 'gap', 'lane', 'side', 'len', 'hang', 'psize', 'pshare', 'psoft', 'power', 'core', 'white', 'netreach', 'netw', 'netpow', 'netglow', 'netflare', 'touch', 'touchr', 'msens', 'mhard', 'roof', 'rain', 'haze', 'thickair', 'wet', 'pud', 'rough', 'rip', 'travel', 'eye', 'fov', 'blur', 'trails', 'shutter', 'prism', 'expo', 'contrast'],
+    hero: ['dust', 'grav', 'float', 'mound', 'clods', 'flood', 'mud', 'debris', 'sky', 'gap', 'lane', 'side', 'len', 'hang', 'psize', 'pshare', 'psoft', 'power', 'core', 'white', 'netreach', 'netw', 'netpow', 'netglow', 'netflare', 'touch', 'touchr', 'msens', 'mhard', 'roof', 'rain', 'haze', 'thickair', 'wet', 'pud', 'rough', 'rip', 'travel', 'eye', 'fov', 'blur', 'trails', 'shutter', 'prism', 'expo', 'contrast'],
     line: ['turn', 'turnrow', 'turnside', 'rowturn', 'tip', 'tiprow', 'pitch', 'skydir', 'yaw', 'roll', 'touchlean', 'mturn'], value: ['across', 'prate', 'netk', 'netstr'],
     tint: (gid) => ({ field: '#8fb7e6', turning: '#8fd3c1', light: '#f0d88e', links: '#c4b1ea', colour: '#e6b3c6', room: '#a9c4d6', ground: '#d6b894', water: '#8fc7e6', camera: '#aeb4ee', lens: '#b9a9ee', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
   title: 'Neon Field', storageKey: 'neon-field-1', tempo: 100, tabs: TABS, presets: PRESETS, lfoTab: 'turning',
-  shortcuts: { ' ': { label: 'Pause', run: togglePause }, w: { label: 'Wave of light', run: doWave }, f: { label: 'Next formation', run: doForm }, q: { label: 'Quarter turn', run: doTurn }, l: { label: 'Send a signal', run: doSignal }, r: { label: 'Rewire', run: rewire }, x: { label: 'Strike again', run: doStrike }, n: { label: 'New field', run: newField } },
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, w: { label: 'Wave of light', run: doWave }, f: { label: 'Next formation', run: doForm }, q: { label: 'Quarter turn', run: doTurn }, l: { label: 'Send a signal', run: doSignal }, r: { label: 'Rewire', run: rewire }, x: { label: 'Strike again', run: doStrike }, u: { label: 'Leap', run: doLeap }, n: { label: 'New field', run: newField } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
-    { label: 'Formation', run: doForm, key: 'F', group: 'Changing formation' }, { label: 'Signal', run: doSignal, key: 'L', group: 'Signals' }, { label: 'Rewire', run: rewire, key: 'R', group: 'Links › Links' }, { label: 'Wave', run: doWave, key: 'W', group: 'Wave of light' }, { label: 'Quarter turn', run: doTurn, key: 'Q', group: 'Movement' }, { label: 'Strike', run: doStrike, key: 'X', group: 'Tubes' }, { label: 'New field', run: newField, key: 'N', group: 'Layout' }],
-  reactions: [['form', 'Next formation', doForm], ['signal', 'Send a signal', doSignal], ['rewire', 'Rewire the links', rewire], ['wave', 'Wave of light', doWave], ['quarter', 'Quarter turn', doTurn], ['strike', 'Strike again', doStrike], ['field', 'New field', newField]],
+    { label: 'Formation', run: doForm, key: 'F', group: 'Changing formation' }, { label: 'Signal', run: doSignal, key: 'L', group: 'Signals' }, { label: 'Rewire', run: rewire, key: 'R', group: 'Links › Links' }, { label: 'Wave', run: doWave, key: 'W', group: 'Wave of light' }, { label: 'Quarter turn', run: doTurn, key: 'Q', group: 'Movement' }, { label: 'Strike', run: doStrike, key: 'X', group: 'Tubes' }, { label: 'Leap', run: doLeap, key: 'U', group: 'Reverse gravity' }, { label: 'New field', run: newField, key: 'N', group: 'Layout' }],
+  reactions: [['form', 'Next formation', doForm], ['signal', 'Send a signal', doSignal], ['rewire', 'Rewire the links', rewire], ['wave', 'Wave of light', doWave], ['quarter', 'Quarter turn', doTurn], ['strike', 'Strike again', doStrike], ['leap', 'Leap', doLeap], ['field', 'New field', newField]],
   isPaused: () => paused,
   onPreset: () => { for (const k of ['spin', 'tip', 'row', 'pat', 'hue', 'heave', 'roll', 'turned', 'net']) S[k] = 0; S.sends = []; S.forms = []; S.base = ''; S.turns = []; S.waves = []; if (R) R.clearTrails(); cleared = true; },   // a look starts upright
 });
@@ -367,6 +393,8 @@ function step(dt) {
   if (S.base && V.layout !== S.home) goTo(V.layout);                                     // another layout was picked: glide there
   S.home = V.layout; if (!S.base) S.base = V.layout;
   if (+V.fmon ? Math.floor(b / +V.fmon) !== Math.floor(beats0 / +V.fmon) : due(V.fmon)) doForm();
+  if (due(V.leapon)) doLeap();
+  { const g = V.grav > 0 || V.float > 0 ? V.gravsp : 0, was = S.leap; S.leap *= Math.exp(-dt * 2.4); const hop = (was - S.leap) / 2.4; S.hop += (S.leap - S.hop) * (1 - Math.exp(-dt * 6)); S.fly += dt * g + hop; S.dust += dt; S.dustup += dt * (V.dustup + (V.grav > 0 ? g * .3 : 0)) + (V.grav > 0 ? hop * .25 : 0); }
   for (const q of S.forms) q.t += dt; while (S.forms.length && S.forms[0].t > V.fmt * (1 + V.fmrnd) + V.far / Math.max(.4, V.gap) * V.fmlag + .1) S.base = S.forms.shift().to;
   if (db > 0 && dt > 0) S.bps += (db / dt - S.bps) * Math.min(1, dt * 4); S.rain += dt * V.rainsp;
   beats0 = b; hits0 = { ...hs };
@@ -381,6 +409,7 @@ function step(dt) {
 }
 const F = {};
 /** The broken ground in numbers (ground.js): mounds, rubble, how far it is lifted out of the water, and which part of the land this field stands on. */
+const GRAV = { flat: true, P: [0, 0, 0, 0, 0] };
 const landOf = () => (V.land ? [V.mound, V.clods, (V.mound * .85 + V.clods * .4 + .05) * (1 - V.flood) - .05 * V.flood, NF.rnd(S.seed, 3, 8) * 96, NF.rnd(S.seed, 4, 8) * 96] : null);
 /** The camera at a moment (the clocks in q), as it stands and looks; with the shutter open also what the hand, the zoom and the turn do meanwhile. a: the picture's width / height. */
 function camera(q, a, open) {
@@ -389,7 +418,7 @@ function camera(q, a, open) {
     const e = t / V.shutter, ph = V.shutway === 'flow' ? .5 * Math.sin(Math.PI * e) : e + 1e-4 - Math.floor(e + 1e-4) - .5, k = V.shuthand, w = (x, y, z) => Math.sin(t * 5.3 + x) + .6 * Math.sin(t * 11.9 + y) + .35 * Math.sin(t * 23.7 + z);
     ey = k * w(0, 2.1, 4.4); ep = k * .8 * w(1.7, 5.2, .6); er = k * .5 * w(3.9, .8, 2.7) + V.shutturn * ph; zoom = Math.exp(-V.shutzoom * ph);
   }
-  const cx = NF.wayX(V, q.z) + V.aside + sw * .05 * wob(1, .7), cy = Math.min(V.roof > 0 ? V.roofh - .12 : 1e3, Math.max(.06, (F.land ? S.lift * (1 - V.climb) + NG.road(cx, q.z, F.land.P) * V.climb : 0) + V.eye + sw * .035 * wob(2, .9))), road = Math.atan2(NF.wayX(V, q.z + 3) - NF.wayX(V, q.z), 3) / D;
+  const cx = NF.wayX(V, q.z) + V.aside + sw * .05 * wob(1, .7), cy = Math.min(V.roof > 0 ? V.roofh - .12 : 1e3, Math.max(.06, (F.land && !F.land.flat ? S.lift * (1 - V.climb) + NG.road(cx, q.z, F.land.P) * V.climb : 0) + V.eye + sw * .035 * wob(2, .9))), road = Math.atan2(NF.wayX(V, q.z + 3) - NF.wayX(V, q.z), 3) / D;
   const yaw = (V.yaw + road + lean[0] + held[0] + sw * .7 * wob(3, .43) + ey) * D, pit = Math.max(-1.5, Math.min(1.5, (V.pitch + lean[1] + held[1] + sw * .5 * wob(4, .51) + ep) * D)), rl = (V.roll + q.roll + sw * .35 * wob(5, .37) + er) * D;
   const f = [Math.sin(yaw) * Math.cos(pit), Math.sin(pit), Math.cos(yaw) * Math.cos(pit)], r = [Math.cos(yaw), 0, -Math.sin(yaw)], u0 = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]], up = u0[1] < 0 ? u0.map((x) => -x) : u0;
   const c = Math.cos(rl), s = Math.sin(rl), hh = Math.tan(V.fov * D / 2) * (a < 1 ? 1 + (1 - a) * .7 : 1) * zoom;
@@ -425,7 +454,7 @@ function frame(now) {
   const ease = 1 - Math.exp(-dt * 3), D = Math.PI / 180, t = S.t, a = w / h;
   lean[0] += (mouse[0] * V.follow * 40 - lean[0]) * ease; lean[1] += (mouse[1] * V.follow * 24 - lean[1]) * ease;
   if (!drag) { const e = Math.exp(-dt * 1.6); held[0] *= e; held[1] *= e; }
-  const P = landOf(); F.land = P ? { V, P, seed: S.seed } : null; S.lift = P ? Math.max(0, P[2]) : 0;
+  const P = landOf(); F.land = P ? { V, P, seed: S.seed } : V.grav > 0 ? GRAV : null; S.lift = P ? Math.max(0, P[2]) : 0;
   const open = V.shutter > 0, cam = (q) => camera(q, a, open), now1 = cam(S); Object.assign(F, now1); const hh = Math.tan(V.fov * D / 2) * (a < 1 ? 1 + (1 - a) * .7 : 1);
   const T = S.touch, near = 1 - Math.exp(-dt * 14); T.dt = dt; if (T.want && T.on < .02) { T.x = T.px * a; T.y = T.py; } T.on += ((T.want ? 1 : 0) - T.on) * (1 - Math.exp(-dt * 6));
   if (T.px !== undefined) { T.x += (T.px * a - T.x) * near; T.y += (T.py - T.y) * near; } Object.assign(T, { c: F.uCam, f: F.uFwd, r: F.uRight, u: F.uUp, l: hh });
@@ -443,7 +472,9 @@ function frame(now) {
   prev = true;
   F.uT = S.t; F.uThick = V.thickair; F.uPatch = V.patch; F.uLow = V.low; F.uDrift = S.drift; F.uWet = V.wet; F.uPud = V.pud; F.uRough = V.rough; F.uRip = V.rip; F.uRipT = S.rip;
   F.uCore = V.core * 7; F.uAir = V.haze * .55 / Math.pow(Math.max(1, V.across * V.len / Math.max(.4, V.gap) / 1.46), .8);   // many bars light the same air: a full field must not drown in it
-  F.uNetGlow = V.netglow * V.haze * 2.2; F.uFloor = V.floorlit; F.uAmb = [0, 0, 0]; F.uMud = V.mud; F.uShade = V.shade; F.uFlood = P && V.flood > 0 ? 1 : 0;
+  F.uNetGlow = V.netglow * V.haze * 2.2; F.uFloor = V.floorlit; F.uAmb = [0, 0, 0]; F.uMud = V.mud; F.uShade = V.shade; F.uFlood = (P ? V.flood > 0 : V.grav > 0 && V.wet > 0) ? 1 : 0;
+  F.uRocks = V.grav; F.uFly = [S.fly, V.gravh, V.gravsz, V.gravturn]; F.uFly2 = [V.gravlie, R.phone ? 14 : 20, V.gravout, 0]; F.uHover = [V.float, S.fly, V.floath, S.hop];
+  F.dust = V.dust; F.uDust = [S.dust, S.dustup, V.dustsz, V.dustpow * .55]; F.uDust2 = [P ? S.lift : 0, V.duststir];
   { const c = NF.toLin(V.c_sky), e = V.skydir * D, f = V.skyh * D; F.uSky = c.map((x) => x * V.sky * .5); F.uSunD = [Math.sin(e) * Math.cos(f), Math.sin(f), Math.cos(e) * Math.cos(f)]; }
   F.uWhite = V.white; F.uFocus = V.focus; F.uOpen = V.blur * V.blur * .16;
   F.uRoof = V.roof > 0 ? V.roofh : 0; F.uRoofWet = V.roof; F.uRoofRip = V.roofrip; F.uBoth = Math.sqrt(Math.min(1, V.wet) * Math.min(1, V.roof)); F.uRain = V.rain; F.uRainT = S.rain; F.uRainLen = .05 + .24 * Math.min(1, V.rainsp); F.uDrop = V.raindrop * .16; F.uRing = V.rainring;

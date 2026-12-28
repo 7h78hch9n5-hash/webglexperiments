@@ -4,6 +4,8 @@
  *               sum is worked out in the shaders (land()) and here (at()), where the camera and the loose pieces need it: change both together.
  *   the pieces  slabs, chunks, timber, sandbags, sheet iron, rods and wire: a few shapes drawn many times, thrown cell by cell from numbers
  *   the water   always lies at height 0; Standing water moves the land up or down instead
+ *   gravity     Reverse gravity: rocks that come out of the ground, lie a moment, and fly off (FLY), each found from its number and a clock; larger pieces hover (BIT)
+ *               The rocks also fly over the flat floor: then this file draws nothing but them (L.flat).
  * Each frame: LAND (distance, normal, stuff) -> the same upside down for the pools -> EARTH (the light on it). Now and then, as the camera goes on:
  * MAP (the land and the pieces from above) -> HORIZON (how high the land stands in every direction), so every tube throws soft shadows. */
 const NG_LAND = `
@@ -52,18 +54,44 @@ void main() {
 }`;
 const NG_MAP_F = NF_HEAD + NG_LAND + `
 in vec2 vUv; uniform vec4 uMapAt; out vec4 o; void main() { vec4 s; float h = land(uMapAt.xy + vUv * uMapAt.zw, 1.5, s).x; o = vec4(h, 0.0, 0.0, 1.0); gl_FragDepth = .5 - clamp(h * .1, -.99, .99) * .5; }`;
+const NG_TURN = `vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec4 mulQ(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+`;
+// rocks that fall upward. Each comes out of the ground, lies, trembles, lifts off slowly, gathers speed and is gone; then it is another rock somewhere else.
+const NG_FLY_V = NF_HEAD + NG_LAND + NG_VIEW + `
+in vec3 p; in vec3 nrm; uniform int uFrom; uniform vec4 uFly, uFly2; out vec3 vP, vN, vL, vM; flat out vec4 vQ; flat out vec2 vK;   // uFly: clock, how high, size, tumbling; uFly2: how long they lie, how far they are seen, how far they stray
+` + NG_TURN + `
+vec3 dice(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return vec3(v) / 4294967295.0; }
+void main() {
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vP = vN = vL = vM = vec3(0.0); vQ = vec4(0.0, 0.0, 0.0, 1.0); vK = vec2(0.0);
+  uint id = uint(gl_InstanceID + uFrom); vec3 h = dice(uvec3(id, 7, 11)); float fly = mix(5.0, 12.0, h.y), lie = 1.0 + uFly2.x * (.5 + h.z), q = uFly.x / (fly + lie) + h.x * 7.0, a = fract(q) * (fly + lie); uint n = uint(int(floor(q)) + 100000);
+  vec3 g = dice(uvec3(id, n, 12)), k = dice(uvec3(id, n, 13)), m = dice(uvec3(id, n, 14)); float B = uFly2.y * 2.0, l = max(length(uFwd.xz), .05); vec2 mid = uCam.xz + uFwd.xz / l * uFly2.y * .75, w = g.xy * B; w += B * floor((mid - w) / B + .5);
+  float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), b = max(a - lie, 0.0) / fly; vec4 s; float base = max(land(w, 1.0, s).x, -r * .5);
+  vec3 at = vec3(w.x, base + r * (-.7 + .95 * smoothstep(0.0, .9, a)), w.y);
+  at += vec3(sin(a * 71.0 + g.z * 9.0), 0.0, cos(a * 63.0 + k.y * 9.0)) * r * .05 * smoothstep(lie - .7, lie, a) * (1.0 - smoothstep(0.0, .06, b));
+  at.y += uFly.y * (.6 + .8 * k.y) * b * b * (.4 + .6 * b); float sw = b * b * uFly2.z; at.xz += (m.xy - .5) * 3.4 * sw + vec2(sin(b * 7.0 + m.z * 6.3), cos(b * 6.0 + k.z * 6.3)) * .3 * sw;
+  float z = distance(at, uCam), e = smoothstep(uFly2.y * 1.7, uFly2.y * 1.35, z) * smoothstep(.3, 1.0, z) * (1.0 - smoothstep(.045, .10, r / z)) * (1.0 - smoothstep(.9, 1.0, b)) * smoothstep(.0006, .0012, r / z); e *= smoothstep(uFly2.y, uFly2.y * .9, max(abs(w.x - mid.x), abs(w.y - mid.y))); if (e <= 0.0) return;
+  float an = g.z * 6.28 + uFly.w * (m.z - .5) * 9.0 * b * b * (1.0 + b) * fly * .2; vec3 ax = normalize(m - .5 + vec3(.001)); vQ = mulQ(vec4(ax * sin(an * .5), cos(an * .5)), normalize(vec4(g - .5, k.z)));
+  vec3 z3 = r * 2.0 * vec3(1.0, .55 + .4 * m.x, .65 + .35 * m.y); vL = p * z3; vM = nrm; vK = vec2(.3 + .55 * k.z, 0.0); vP = at + turn(vQ, vL * e); vN = turn(vQ, normalize(nrm / z3)); gl_Position = seenAt(vP);
+}`;
 // the loose pieces. iA: place, how pale; iB: how it lies (a quaternion); iC: size, stuff (whole part: 0 stone, 1 timber, 2 cloth, 3 iron)
 const NG_BIT_V = NF_HEAD + NG_VIEW + `
-in vec3 p; in vec3 nrm; in vec4 iA, iB, iC; uniform float uReach; out vec3 vP, vN, vL, vM; flat out vec4 vQ; flat out vec2 vK;
-vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+in vec3 p; in vec3 nrm; in vec4 iA, iB, iC; uniform float uReach; uniform vec4 uHover; out vec3 vP, vN, vL, vM; flat out vec4 vQ; flat out vec2 vK;   // uHover: how many pieces hover, the clock, how high, a leap
+` + NG_TURN + `
 void main() {
   float d = distance(iA.xyz, uCam), big = max(iC.x, max(iC.y, iC.z)), k = smoothstep(uReach, uReach * .85, length(iA.xz - uCam.xz)) * smoothstep(.004, .008, big / d); if (uWay == 2) k = 1.0;
-  vL = p * iC.xyz; vM = nrm; vQ = iB; vK = vec2(iA.w, iC.w); vP = iA.xyz + turn(iB, vL * k); vN = turn(iB, normalize(nrm / max(iC.xyz, 1e-3)));
+  vec3 up = vec3(0.0); vec4 Q = iB; float kind = floor(iC.w + .01);
+  if (uHover.x > 0.0 && kind != 2.0 && !(kind == 3.0 && abs(iC.y - .75) < .01)) {        // sandbags and wire stay where they are
+    vec3 h = fract(vec3(iA.w * 413.7 + iA.x * 7.31, iA.w * 97.3 + iA.z * 3.17, iA.w * 711.9)); float e = smoothstep(h.x, h.x + .2, uHover.x * 1.2);
+    if (e > 0.0) { if (uWay == 2) k = 0.0; up = vec3(.12 * sin(uHover.y * .31 + h.z * 40.0), (.25 + h.y * h.y * 1.6) * uHover.z * (1.0 + uHover.w * .18) + .10 * sin(uHover.y * (.4 + .3 * h.z) + h.x * 50.0) + big * .3, .12 * cos(uHover.y * .27 + h.y * 40.0)) * e;
+      float w = e * ((h.z - .5) * 1.4 + (h.y - .5) * uHover.y * .22); vec3 ax = normalize(h - .5 + vec3(.01, .3, .02)); Q = mulQ(vec4(ax * sin(w * .5), cos(w * .5)), iB); }
+  }
+  vL = p * iC.xyz; vM = nrm; vQ = Q; vK = vec2(iA.w, iC.w); vP = iA.xyz + up + turn(Q, vL * k); vN = turn(Q, normalize(nrm / max(iC.xyz, 1e-3)));
   gl_Position = k > 0.0 ? seenAt(vP) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 const NG_BIT_F = NF_HEAD + NG_LAND + NG_PACK + `
 in vec3 vP, vN, vL, vM; flat in vec4 vQ; flat in vec2 vK; uniform int uWay; uniform sampler2D uGround; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
-vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+` + NG_TURN + `
 void main() {
   if (uWay == 2) { o0 = vec4(vP.y, 0.0, 0.0, 1.0); o1 = vec4(0.0); return; }
   if (uWay == 1) { if (vP.y < -.01) discard; o0 = vec4(distance(vec3(vP.x, -vP.y, vP.z), uCam), 0.0, 0.0, 1.0); o1 = vec4(0.0); return; }
@@ -179,9 +207,9 @@ function groundShapes() {
   const ring = (o, A, B) => { for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; quad(o, A[i], B[i], B[j], A[j]); } }, cap = (o, A, up) => { const m = A.reduce((s, q) => s.map((x, i) => x + q[i] / A.length), [0, 0, 0]); for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; up ? flat(o, m, A[j], A[i]) : flat(o, m, A[i], A[j]); } };
   const slab = (n) => { const o = [], P = [], a0 = dice() * 6; for (let i = 0; i < n; i++) { const a = a0 + (i + (dice() - .5) * .7) / n * 6.283, r = .36 + dice() * .2; P.push([Math.cos(a) * r, Math.sin(a) * r]); if (dice() > .5) { const r2 = r * (.8 + dice() * .15), b = a + .25; P.push([Math.cos(b) * r2, Math.sin(b) * r2]); } }
     const at = (y, k, e) => P.map(([x, z]) => [x * k + (dice() - .5) * e, y + (dice() - .5) * e, z * k + (dice() - .5) * e]), a = at(-.5, .93, .03), b = at(-.2, 1, .04), c = at(.36, .98, .04), d = at(.5, .92, .02); ring(o, a, b); ring(o, b, c); ring(o, c, d); cap(o, d, true); cap(o, a, false); return o; };
-  const chunk = () => { const t = (1 + Math.sqrt(5)) / 2, V = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(unit), I = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
+  const chunk = (fine = 2) => { const t = (1 + Math.sqrt(5)) / 2, V = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(unit), I = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
     const C = Array.from({ length: 9 }, () => [...unit([dice() - .5, dice() - .5, dice() - .5]), .26 + dice() * .16]), at = (q) => { let r = .5; for (const c of C) { const e = q[0] * c[0] + q[1] * c[1] + q[2] * c[2]; if (e > 0) r = Math.min(r, c[3] / e); } return q.map((x) => x * r); }, mid = (a, b) => unit(a.map((x, i) => x + b[i])), o = [];
-    const cut = (a, b, c, n) => { if (!n) return flat(o, at(a), at(b), at(c)); const x = mid(a, b), y = mid(b, c), z = mid(c, a); cut(a, x, z, n - 1); cut(x, b, y, n - 1); cut(z, y, c, n - 1); cut(x, y, z, n - 1); }; for (let i = 0; i < 60; i += 3) cut(V[I[i]], V[I[i + 1]], V[I[i + 2]], 2); return o; };
+    const cut = (a, b, c, n) => { if (!n) return flat(o, at(a), at(b), at(c)); const x = mid(a, b), y = mid(b, c), z = mid(c, a); cut(a, x, z, n - 1); cut(x, b, y, n - 1); cut(z, y, c, n - 1); cut(x, y, z, n - 1); }; for (let i = 0; i < 60; i += 3) cut(V[I[i]], V[I[i + 1]], V[I[i + 2]], fine); return o; };
   const plank = (o = [], c = [0, 0, 0], s = [1, 1, 1], torn = .06) => { const N = 6, R = []; for (let i = 0; i <= N; i++) { const x = i / N - .5, e = i === 0 || i === N ? torn : 0, b = Math.sin(i * 1.3) * .03; R.push([[-.5, -.5], [-.5, .5], [.5, .5], [.5, -.5]].map(([y, z]) => [c[0] + (x + (dice() - .5) * 2 * e) * s[0], c[1] + (y * (1 - e) + b) * s[1], c[2] + (z * (1 - e * 2 * dice())) * s[2]])); } for (let i = 0; i < N; i++) ring(o, R[i], R[i + 1]); cap(o, R[0], true); cap(o, R[N], false); return fix(o); };
   // a shape made of boxes: every face's normal is turned outward from the box's own middle where it was wound the other way
   const fix = (o) => o;
@@ -190,7 +218,7 @@ function groundShapes() {
   const tube = (n, k, r, f) => smooth(n, k, (u, v) => { const e = .004, a = f(u), t = unit(sub(f(u + e), f(u - e))), s = unit(cross(t, Math.abs(t[1]) > .9 ? [1, 0, 0] : [0, 1, 0])), w = cross(s, t), c = Math.cos(v * 6.2832) * r, d = Math.sin(v * 6.2832) * r; return a.map((x, i) => x + s[i] * c + w[i] * d); });
   const sheet = () => { const f = (d) => (u, v) => [(u - .5) * (1 - .06 * Math.sin(v * 5)), .5 * Math.sin(u * 40) * .16 + .5 * Math.pow(v, 3) - .2 * u * u + d, v - .5], a = smooth(48, 6, f(.02)), b = smooth(48, 6, f(-.02)); for (let i = 0; i < b.length; i += 6) { b[i + 3] *= -1; b[i + 4] *= -1; b[i + 5] *= -1; } return a.concat(b); };
   const crate = () => { const o = []; plank(o, [0, -.4, 0], [1, .12, .9]); plank(o, [0, 0, .45], [1, .9, .07]); plank(o, [0, 0, -.45], [1, .9, .07]); const e = []; plank(e, [0, 0, .46], [.9, .9, .05]); plank(e, [0, 0, -.46], [.9, .8, .05]); for (let i = 0; i < e.length; i += 6) o.push(e[i + 2], e[i + 1], -e[i], e[i + 5], e[i + 4], -e[i + 3]); return o; };
-  const L = [slab(5), slab(6), slab(7), chunk(), chunk(), plank(), bag(), tube(14, 5, .012, (u) => [u - .5, .16 * Math.sin(u * 4.2) + .05 * Math.sin(u * 13), .1 * Math.sin(u * 5.5)]), sheet(), crate(), tube(150, 4, .008, (u) => [u - .5, .5 * Math.sin(u * 44), .5 * Math.cos(u * 44)])];
+  const L = [slab(5), slab(6), slab(7), chunk(), chunk(), plank(), bag(), tube(14, 5, .012, (u) => [u - .5, .16 * Math.sin(u * 4.2) + .05 * Math.sin(u * 13), .1 * Math.sin(u * 5.5)]), sheet(), crate(), tube(150, 4, .008, (u) => [u - .5, .5 * Math.sin(u * 44), .5 * Math.cos(u * 44)]), chunk(1), chunk(1), chunk(1)];                                       // the last three are the rocks that fly
   // every flat face must look outward: turn those that don't (pieces are drawn from both sides anyway, the normal is what counts)
   return L;
 }
@@ -239,8 +267,8 @@ function throwPieces(V, P, seed, x, z, reach, share, ahead, kept = new Map()) {
 
 /** The part of the renderer that draws all this. kit: { program, tex, target, bind, go } of render.js. */
 function makeGround(gl, kit, phone) {
-  const { program, tex, target, bind, drop } = kit, made = NG.make(), N = phone ? 112 : 208, LEV = phone ? 5 : 6, FINE = phone ? .05 : .027, MAP = phone ? 512 : 1024, HOR = phone ? 320 : 640, REACH = phone ? 30 : 50, MW = 44;
-  const G = { land: program(NG_LAND_V, NG_LAND_F), bit: program(NG_BIT_V, NG_BIT_F), map: program(NF_VS, NG_MAP_F), horizon: program(NF_VS, NG_HORIZON), earth: program(NF_VS, NG_EARTH) };
+  const { program, tex, target, bind, drop } = kit, made = NG.make(), N = phone ? 112 : 208, LEV = phone ? 5 : 6, FINE = phone ? .05 : .027, MAP = phone ? 512 : 1024, HOR = phone ? 320 : 640, REACH = phone ? 30 : 50, MW = 44, MANY = phone ? 2700 : 9000;
+  const G = { land: program(NG_LAND_V, NG_LAND_F), bit: program(NG_BIT_V, NG_BIT_F), fly: program(NG_FLY_V, NG_BIT_F), map: program(NF_VS, NG_MAP_F), horizon: program(NF_VS, NG_HORIZON), earth: program(NF_VS, NG_EARTH) };
   const big = tex(made.BN, made.BN, gl.RGBA16F, gl.RGBA, gl.FLOAT, made.big, gl.LINEAR, gl.REPEAT), tile = tex(made.TN, made.TN, gl.RGBA16F, gl.RGBA, gl.FLOAT, made.tile, gl.LINEAR, gl.REPEAT); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); kit.sharp();
   const stuff = tex(made.TN, made.TN, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, made.stuff, gl.LINEAR, gl.REPEAT); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); kit.sharp();
   const deep = (t) => { t.d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, t.d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, t.w, t.h); gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, t.d); return t; };
@@ -253,29 +281,36 @@ function makeGround(gl, kit, phone) {
   let thrown = '', later = false; const kept = new Map(); let T = {}, pieces = { runs: [] }, key = '', mapKey = ''; const map = deep(target(MAP, MAP, 1, gl.LINEAR)), hor = target(HOR, HOR, 2, gl.LINEAR);
   const o = { G, hor, count: () => pieces.n || 0, size(w, h) { for (const t of Object.values(T)) { gl.deleteRenderbuffer(t.d); drop(t); } T = o.T = { land: deep(target(w, h, 2)), mir: deep(target(w >> 1 || 1, h >> 1 || 1, 2)), earth: target(w, h) }; delete T.earth.d; } };
   function scene(go, F, t, way, from) {
+    const flat = F.land.flat, clear = () => { gl.clearColor(400, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.clearColor(0, 0, 0, 1); };
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.CULL_FACE);
     const tx = { uBig: 1, uTile: 2, uStuff: 3, uGround: 5, uWay: way };
-    if (way < 2) {
-      go(G.land, t, tx); gl.clearColor(400, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.clearColor(0, 0, 0, 1); gl.bindVertexArray(net); const u = G.land.u; let hole = null; gl.uniform1f(u.uHalf, N / 2);
+    if (way < 2 && !flat) {
+      go(G.land, t, tx); clear(); gl.bindVertexArray(net); const u = G.land.u; let hole = null; gl.uniform1f(u.uHalf, N / 2);
       for (let k = from; k < LEV; k++) { const c = FINE * 2 ** k, half = N / 2 * c, l = Math.hypot(F.uFwd[0], F.uFwd[2]) || 1, sn = (v) => Math.round(v / (c * 2)) * c * 2, x = sn(F.uCam[0] + F.uFwd[0] / l * half * .4), z = sn(F.uCam[2] + F.uFwd[2] / l * half * .4);
         gl.uniform4f(u.uRing4, x, z, c, 0); gl.uniform1f(u.uLod, Math.log2(c / (14 / 1024))); gl.uniform4f(u.uHole, ...(hole || [0, 0, -1, -1])); gl.drawElements(gl.TRIANGLES, N * N * 6, gl.UNSIGNED_INT, 0); hole = [x, z, half, half]; }
     }
-    if (pieces.n) { go(G.bit, t, { ...tx, uReach: REACH * .96 }); gl.bindVertexArray(bits); gl.bindBuffer(gl.ARRAY_BUFFER, where); for (const [k, at, n] of pieces.runs) { if (way && (k === 7 || k === 10)) continue; for (let i = 0; i < 3; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 48, at * 48 + i * 16); gl.drawArraysInstanced(gl.TRIANGLES, first[k], many[k], n); } }
+    if (pieces.n && !flat) { go(G.bit, t, { ...tx, uReach: REACH * .96 }); gl.bindVertexArray(bits); gl.bindBuffer(gl.ARRAY_BUFFER, where); for (const [k, at, n] of pieces.runs) { if (way && (k === 7 || k === 10)) continue; for (let i = 0; i < 3; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 48, at * 48 + i * 16); gl.drawArraysInstanced(gl.TRIANGLES, first[k], many[k], n); } }
+    if (way < 2 && F.uRocks) {
+      go(G.fly, t, tx); if (flat) clear(); gl.bindVertexArray(bits); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
+      const n = Math.min(MANY, Math.round(F.uRocks * (phone ? 900 : 3000) / (way ? 1.5 : 1)));        // fewer in the mirror: the last ones are missing there
+      for (let i = 0; i < 3; i++) { gl.uniform1i(G.fly.u.uFrom, i * MANY); gl.drawArraysInstanced(gl.TRIANGLES, first[11 + i], many[11 + i], Math.ceil(n / 3)); } for (let i = 1; i < 4; i++) gl.enableVertexAttribArray(i);
+    }
     gl.disable(gl.DEPTH_TEST);
   }
   /** Everything before the floor is worked out. L: { V, P, seed }; tri draws the whole picture. */
   o.draw = function (go, F, L, tri) {
+    if (L.flat) { F.uLandP = [0, 0, 0, 0]; F.uOff = [0, 0]; F.uShade = 0; F.uMapAt = [0, 0, 1, 1]; bind(1, big); bind(2, tile); bind(3, stuff); scene(go, F, T.land, 0, 0); if (F.uFlood) scene(go, F, T.mir, 1, 0); for (let i = 1; i < 5; i++) bind(i, null); return; }
     const { V, P, seed } = L, C = 3, cam = F.uCam, l = Math.hypot(F.uFwd[0], F.uFwd[2]) || 1, ahead = F.uFwd[2] / l > .8, cx = Math.round(cam[0] / C), cz = Math.floor(cam[2] / C), same = [P, seed, V.debris, V.dstone, V.dwood, V.diron, V.dbags, V.dwire, V.wind, V.aside].join(), k = [same, ahead, cx, cz].join();
     if (k !== key) { key = k; if (same !== thrown) { thrown = same; kept.clear(); mapKey = ''; } else later = true; pieces = throwPieces(V, P, seed, cx * C, cz * C, REACH, phone ? .6 : 1, ahead, kept); if (pieces.n) { gl.bindBuffer(gl.ARRAY_BUFFER, where); gl.bufferData(gl.ARRAY_BUFFER, pieces.data, gl.DYNAMIC_DRAW); } }
     F.uLandP = [P[0], P[1], P[2], 0]; F.uOff = [P[3], P[4]]; bind(1, big); bind(2, tile); bind(3, stuff);
     const q = MW / MAP * 32, mx = Math.round((cam[0] + F.uFwd[0] / l * 14 - MW / 2) / q) * q, mz = Math.round((cam[2] + F.uFwd[2] / l * 14 - MW / 2) / q) * q; 
     if (later) later = false;                          // new pieces and a new map never fall on the same frame
-    else if (mapKey !== mx + ',' + mz) {
-      mapKey = mx + ',' + mz; o.at = [mx, mz, MW, MW]; F.uMapAt = o.at; go(G.map, map, { uBig: 1, uTile: 2, uStuff: 3 }); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.clear(gl.DEPTH_BUFFER_BIT); tri(); scene(go, F, map, 2, 0);
+    else if (mapKey !== mx + ',' + mz + ',' + V.float) {
+      mapKey = mx + ',' + mz + ',' + V.float; o.at = [mx, mz, MW, MW]; F.uMapAt = o.at; go(G.map, map, { uBig: 1, uTile: 2, uStuff: 3 }); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.clear(gl.DEPTH_BUFFER_BIT); tri(); scene(go, F, map, 2, 0);
       bind(4, map.t[0]); go(G.horizon, hor, { uMap: 4 }); tri(); bind(4, null);
     }
     F.uMapAt = o.at; scene(go, F, T.land, 0, 0); if (F.uFlood) scene(go, F, T.mir, 1, 1); for (let i = 1; i < 5; i++) bind(i, null);
   };
-  o.light = function (go, tri) { bind(2, T.land.t[0]); bind(3, T.land.t[1]); bind(4, hor.t[0]); bind(6, hor.t[1]); go(G.earth, T.earth, { uFar: 1, uLand0: 2, uLand1: 3, uHorA: 4, uHorB: 6 }); tri(); for (const i of [2, 3, 4, 6]) bind(i, null); };
+  o.light = function (go, F, tri) { bind(2, T.land.t[0]); bind(3, T.land.t[1]); bind(4, hor.t[0]); bind(6, hor.t[1]); go(G.earth, T.earth, { uFar: 1, uLand0: 2, uLand1: 3, uHorA: 4, uHorB: 6, uFloor: F.uFloor * (F.land.flat ? 2.4 : 1) }); tri(); for (const i of [2, 3, 4, 6]) bind(i, null); };
   return o;
 }
