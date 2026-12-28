@@ -34,11 +34,11 @@ Cube.createCamera = function () {
     last = n;
   }
   function look(V, S, O, M, w, h) {
+    const H = S.half || [.5, .5, .5], outside = e => Math.max(...[0, 1, 2].map(i => Math.abs((e[0] - O[0]) * M[i * 3] + (e[1] - O[1]) * M[i * 3 + 1] + (e[2] - O[2]) * M[i * 3 + 2]) - H[i]));
     const c = cur, m = S.move * 2 * Math.PI, hand = V.hand * .05, ht = S.t * V.handsp, fr = S.beats - Math.floor(S.beats), hit = Math.exp(-fr * 5), punch = V.kick * hit + S.punch, sh = (V.shake * hit + S.shake) * .06, st = S.wall * 21;
     const zoom = V.vertigo * Math.sin(m), yaw = (c.yaw + S.orbit + V.swing * Math.sin(m)) * RAD, dist = Math.max(0, c.dist * (1 + V.push * .5 * Math.sin(m)) * Math.exp(zoom)), r = [Math.cos(yaw), 0, -Math.sin(yaw)];
     const sx = c.aimx + hand * wob(ht, 2) + sh * wob(st, 1), aim = c.aim + sh * wob(st, 4), eye = [Math.sin(yaw) * dist + r[0] * sx, Math.max(.02, c.eye + V.crane * (.5 - .5 * Math.cos(m * .5 + .6)) + hand * wob(ht, 3) * Math.min(1, c.eye * 3)), Math.cos(yaw) * dist + r[2] * sx];
-    const out = Math.max(...[0, 1, 2].map(i => Math.abs((eye[0] - O[0]) * M[i * 3] + (eye[1] - O[1]) * M[i * 3 + 1] + (eye[2] - O[2]) * M[i * 3 + 2])));
-    if (out < .53) { let k = Math.max(dist, .1); for (let i = 0; i < 40; i++) { k += .03; const x = [Math.sin(yaw) * k + r[0] * sx, eye[1], Math.cos(yaw) * k + r[2] * sx]; if (Math.max(...[0, 1, 2].map(i => Math.abs((x[0] - O[0]) * M[i * 3] + (x[1] - O[1]) * M[i * 3 + 1] + (x[2] - O[2]) * M[i * 3 + 2]))) >= .53) { eye[0] = x[0]; eye[2] = x[2]; break; } } }      // never inside the cube
+    if (outside(eye) < .03) { let k = Math.max(dist, .1); for (let i = 0; i < 80; i++) { k += .03; const x = [Math.sin(yaw) * k + r[0] * sx, eye[1], Math.cos(yaw) * k + r[2] * sx]; if (outside(x) >= .03) { eye[0] = x[0]; eye[2] = x[2]; break; } } }      // never inside the cube
     const f = [r[0] * c.aimx - eye[0], aim - eye[1], r[2] * c.aimx - eye[2]], fl = Math.hypot(...f) || 1; for (let i = 0; i < 3; i++) f[i] /= fl;
     const rf = r[0] * f[0] + r[2] * f[2]; let R = r.map((v, i) => v - f[i] * rf); const rl = Math.hypot(...R); R = R.map(v => v / rl); let U = [R[1] * f[2] - R[2] * f[1], R[2] * f[0] - R[0] * f[2], R[0] * f[1] - R[1] * f[0]];
     const ro = (c.roll + S.rollA + V.hand * .6 * wob(ht, 7) + sh * 40 * wob(st, 9)) * RAD, co = Math.cos(ro), si = Math.sin(ro), R2 = R.map((v, i) => v * co + U[i] * si); U = U.map((v, i) => v * co - R[i] * si); R = R2;

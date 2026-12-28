@@ -1534,7 +1534,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 ## Black Cube (2026-12-28, branch `claude/project-thread-r5ln81`)
 
 - `experiments/black-cube/` (idea 1 of the owner's four new scenes; his references: a black cube lit from below, a glowing square inside thin frames). Plain WebGL2, normal rendering, no points: flat faces and
-  crisp edges. 1 unit = the cube's side, floor y = 0. src/shaders.js (how each part works is in its head), src/engine.js (drawing), src/controls.js (panel, 16 presets), index.html (actions, clocks, look() = panel values into one frame's numbers).
+  crisp edges. 1 unit = the cube's side, floor y = 0. src/shaders.js (how each part works is in its head), src/engine.js (drawing), src/controls.js (panel, 34 presets), index.html (actions, clocks, look() = panel values into one frame's numbers).
   Order: ATLAS (six faces' pattern, with mips) → LIGHTMAP (floor light, exact polygon shares; space squeezed so it is finest near the cube) → VOLUME (light in the air, 3D, same squeeze) → CUBE + FLOOR + frames + dust (4x MSAA, colours
   stored as c / (1 + max) so bright edges stay smooth; alpha = distance, 0 = nothing there) → HAZE (half size, steps gathered near the cube and the back light, its shadow) → JOIN (+ Light trails) → glow → LAST.
   Patterns: emit() in EMIT, used for both the sharp faces and the atlas: layouts whole / tiles / uneven / seams / squares / bars / maze, played by plays() from the piece's place on the cube, so waves run over the edges. A new pattern = a layout there.
@@ -1548,6 +1548,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   src/media.js: one video or picture, kept in IndexedDB 'black-cube'; it replaces the light's colour inside emit() (vidUv = how it is laid on, vidLod = one colour a piece), so floor, water and haze are lit by it. Its keys (VIDEO) are kept by presets; a preset made for a video says so with `video: {...}`.
   Hear its sound hands the file to the kit's Sound tab, and the picture then follows it. In an MP4 export each frame is looked up by time (render.gate). With no file, soft moving colours stand in. Key C = Next shot; reactions shot, punch, shake, vjump.
   Checked in the sandbox with a made-up test film: stills of every way of laying it on and every shot, dropping a file, reload, an MP4. NOT: Safari, a real phone, real or 4K footage, the feel of the camera.
+- Opens, mirror, field (2026-12-28, the owner picked these three from my list; working copy only): Cube › Opens (`isopen`, `opens`, `openway`…; key O; the light inside `core`, `beams`), Cube › Mirror (`mirror`…), a new tab Room: Lights in the room
+  (tubes, `rm`…) and Field of cubes (`mon`, `m…`; `mtravel` = a flight without end). Head of src/shaders.js says how each is worked out: they are OPEN, FIELD and ROOM, compiled in only while used (P(name) in engine.js), so a plain cube costs what it did.
+  A ray asks meet() what it hits and shine() how bright that is; a new thing in the room belongs there. Opening: the block of pieces is a regular grid, so a ray walks it; its outer hull is six more pictures in the atlas (LAY), whose alpha = the gaps, thrown by beam().
+  In a field all cubes share uM and one lift; cell() gives the rest from the cube's number, in the shaders only (fieldOf() just picks which to draw). In a field, open cubes are seen by rays as their closed hull, and the back light casts no shadow in the haze.
+  Tubes are drawn with MAX blending: colours are squeezed (c / (1 + max)), so adding two bright ones gives white blobs. 12 presets, from It opens to Hall of mirrors.
 
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
 

@@ -7,7 +7,12 @@
    - FLOOR   the wet floor: each spot follows its mirrored rays to the cube, more spread the rougher it is
    - CUBE    the body: black, faintly textured, with its lit faces drawn sharp
    - HAZE    the lit air between the camera and what it sees, with the cube's shadow in the back light
-   Then the glow and the film curve. */
+   Then the glow and the film curve.
+   Three things change what the light meets, each compiled in only when it is used (Cube.variant puts the word in front of a shader):
+   - OPEN   the cube is cut into a regular block of pieces (uN) that move apart; rays walk from piece to piece, faces that were inside shine (core), and what
+            leaves the whole block is asked of six more pictures, its outer hull with the bright gaps drawn in (their alpha = the gaps alone, which beam() throws into the air)
+   - FIELD  the cube stands in a grid without end; cell() says where each one is and how bright, rays walk from cell to cell, the haze is summed cube by cube
+   - ROOM   tubes of light round the cube (uSa, uSb: from, to), seen directly, in the floor, in the air and in the cube, which can be a mirror (uMir) */
 const Cube = {};
 
 Cube.GLSL = (() => {
@@ -19,11 +24,14 @@ const QUAD = HEAD + `out vec2 vUv; void main() { vec2 p = vec2(float((gl_VertexI
 
 /* ---------------------------------------------------------------- numbers thrown the same way every time */
 const HASH = `
+#ifndef HASHED
+#define HASHED
 uint pcg(uint v) { uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 float h3(float a, float b, float c) { return float(pcg(uint(int(a) + 70000) + pcg(uint(int(b) + 70000) + pcg(uint(int(c) + 70000)))) >> 8u) / 16777216.0; }
 float vn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   #define VH(A, B, C) h3(i.x + A + (i.y + B) * 131.0, i.z + C, 7.0)
   return mix(mix(mix(VH(0.0,0.0,0.0), VH(1.0,0.0,0.0), f.x), mix(VH(0.0,1.0,0.0), VH(1.0,1.0,0.0), f.x), f.y), mix(mix(VH(0.0,0.0,1.0), VH(1.0,0.0,1.0), f.x), mix(VH(0.0,1.0,1.0), VH(1.0,1.0,1.0), f.x), f.y), f.z); }
+#endif
 `;
 
 /* ---------------------------------------------------------------- the faces' light: face 0..5 = +x -x +y -y +z -z, uv -1..1 on it */
@@ -43,6 +51,7 @@ uniform vec2 uVidT, uVidS;           // that share for the top and underside; it
 uniform mat3 uVidM; uniform vec3 uVidO;   // the cube as the camera sees it, for the picture that looks flat from there
 vec3 facePos(int f, vec2 u) { return f == 0 ? vec3(1.0, u.y, -u.x) : f == 1 ? vec3(-1.0, u.y, u.x) : f == 2 ? vec3(u.x, 1.0, -u.y) : f == 3 ? vec3(u.x, -1.0, u.y) : f == 4 ? vec3(u.x, u.y, 1.0) : vec3(-u.x, u.y, -1.0); }
 vec2 faceUv(int f, vec3 p) { return f == 0 ? vec2(-p.z, p.y) : f == 1 ? vec2(p.z, p.y) : f == 2 ? vec2(p.x, -p.z) : f == 3 ? vec2(p.x, p.z) : f == 4 ? p.xy : vec2(-p.x, p.y); }
+float gSeed, gT;                      // the seed and clock this cube goes by
 float inside(float d, float px) { return clamp(0.5 - d / px, 0.0, 1.0); }
 float sdB(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
 vec2 vidUv(int f, vec2 u) {
@@ -55,10 +64,10 @@ float vidLod(float piece) { return log2(max(piece * uVidS.y * uVidA.y * (uVid.y 
 vec3 vidTone(vec3 c, vec2 q) { vec2 e = abs(q - 0.5); c *= mix(1.0, step(max(e.x, e.y), 0.5), uVidB.w); return pow(clamp((c - uVidB.x) / (1.0 - uVidB.x), 0.0, 1.0), vec3(2.2)); }
 // how brightly a spot is lit right now: c = where on the face it counts as being, id = its own number
 float plays(int f, vec2 c, vec3 id) {
-  float way = uPlay.x, T = uPlay.y, h = h3(id.x, id.y, id.z + uLit.w * 17.0), on = step(h, uLit.x), L;
+  float way = uPlay.x, T = gT, h = h3(id.x, id.y, id.z + gSeed * 17.0), on = step(h, uLit.x), L;
   if (way < 0.5) L = on;                                                                     // still
   else if (way < 1.5) {                                                                      // at random: each takes its own turns
-    float k = T + h, n = floor(k), x = k - n, now = step(h3(id.x + n * 57.0, id.y, id.z + uLit.w * 17.0), uLit.x), was = step(h3(id.x + (n - 1.0) * 57.0, id.y, id.z + uLit.w * 17.0), uLit.x);
+    float k = T + h, n = floor(k), x = k - n, now = step(h3(id.x + n * 57.0, id.y, id.z + gSeed * 17.0), uLit.x), was = step(h3(id.x + (n - 1.0) * 57.0, id.y, id.z + gSeed * 17.0), uLit.x);
     L = now > 0.5 ? mix(was, 1.0, smoothstep(0.0, 0.12, x)) : was * exp(-x * uPlay.w);
   } else if (way < 2.5) {                                                                    // drifting: soft clouds of light
     float n = vn(facePos(f, c) * 1.6 * uPlay.z + vec3(0.0, -T * 0.35, T * 0.2) + 40.0);
@@ -95,7 +104,7 @@ vec3 emit(int f, vec2 uv, float px) {
   } else if (lay < 2.5) {                                                                    // uneven: the face cut and cut again
     vec2 lo = vec2(-1.0), hi = vec2(1.0); float s = 1.0; float cuts = clamp(ceil(log2(n) * 2.0), 1.0, 9.0);
     for (float i = 0.0; i < cuts; i++) {
-      vec2 z = hi - lo; float a = h3(s, float(f) + i * 7.0, uLit.w), b = h3(s, float(f) + i * 7.0, uLit.w + 900.0);
+      vec2 z = hi - lo; float a = h3(s, float(f) + i * 7.0, gSeed), b = h3(s, float(f) + i * 7.0, gSeed + 900.0);
       if (i > 1.5 && b > 0.86) break;
       float at = 0.3 + 0.4 * a;
       if (z.x > z.y * 1.05 || (z.x > z.y * 0.95 && b > 0.43)) { float x = mix(lo.x, hi.x, at); if (uv.x < x) { hi.x = x; s = s * 2.0; } else { lo.x = x; s = s * 2.0 + 1.0; } }
@@ -112,13 +121,13 @@ vec3 emit(int f, vec2 uv, float px) {
     if (uPlay.x > 0.5 && uPlay.x < 2.5) c = vec2((k + 0.5) / n, 0.0);
   } else {                                                                                   // maze: quarter turns joined up
     vec2 q = (uv * 0.5 + 0.5) * n, k = min(floor(q), n - 1.0), p = q - k; id = vec3(k.x + k.y * 64.0, float(f), 6.0);
-    if (h3(k.x + uLit.w * 31.0, k.y, float(f) + 50.0) > 0.5) p.x = 1.0 - p.x;
+    if (h3(k.x + gSeed * 31.0, k.y, float(f) + 50.0) > 0.5) p.x = 1.0 - p.x;
     float d = min(abs(length(p) - 0.5), abs(length(p - 1.0) - 0.5)) - w * 0.5; d *= 2.0 / n;
     m = max(inside(d, px), exp(-max(d, 0.0) * (n * 5.0 + 8.0)) * uLit.z * 0.35); id = vec3(1.0, float(f), 6.0);
   }
   float L = plays(f, c, id), lv = uFace[f];
   float up = facePos(f, uv).y * 0.5 + 0.5, band = uPulse.y > 0.0 ? uPulse.y * exp(-pow((up - uPulse.x) / uPulse.z, 2.0)) : 0.0;
-  float by = uMix.x, k = by < 0.5 ? 0.0 : by < 1.5 ? step(0.5, h3(id.x + 311.0, id.y, id.z + uLit.w)) : by < 2.5 ? facePos(f, c).y * 0.5 + 0.5 : by < 3.5 ? 0.5 + 0.5 * sin(atan(facePos(f, c).x, facePos(f, c).z)) : by < 4.5 ? 1.0 - clamp(L, 0.0, 1.0) : float(f % 2);
+  float by = uMix.x, k = by < 0.5 ? 0.0 : by < 1.5 ? step(0.5, h3(id.x + 311.0, id.y, id.z + gSeed)) : by < 2.5 ? facePos(f, c).y * 0.5 + 0.5 : by < 3.5 ? 0.5 + 0.5 * sin(atan(facePos(f, c).x, facePos(f, c).z)) : by < 4.5 ? 1.0 - clamp(L, 0.0, 1.0) : float(f % 2);
   if (by < 0.5) k = 0.0; else k *= uMix.y;
   vec3 light = mix(uC1, uC2, k);
   if (uVid.x > 0.0) {
@@ -129,13 +138,36 @@ vec3 emit(int f, vec2 uv, float px) {
 }
 `;
 
-const ATLAS = HEAD + EMIT + `in vec2 vUv; out vec4 o; uniform int uF; uniform float uRes; void main() { o = vec4(emit(uF, vUv * 2.0 - 1.0, 2.0 / uRes), 1.0); }`;
+const ATLAS = HEAD + EMIT + `in vec2 vUv; out vec4 o; uniform int uF; uniform float uRes; uniform float uOther;
+#ifdef OPEN
+uniform vec3 uN, uPitch, uHull; uniform vec4 uCore; uniform float uAsHull;
+#endif
+void main() { gSeed = uLit.w + uOther * 131.0; gT = uPlay.y + uOther * 1.37; vec2 u = vUv * 2.0 - 1.0;
+#ifdef OPEN
+  if (uAsHull > 0.5) {                                          // the block from outside: each piece's own face, and the light between them
+    int a = (uF / 2 + 1) % 3, b = (uF / 2 + 2) % 3; vec3 q = facePos(uF, u) * uHull, G = uN * uPitch * 0.5, c = clamp(floor((q + G) / uPitch), vec3(0.0), uN - 1.0), l = q + G - (c + 0.5) * uPitch, z = abs(l) - 0.5 / uN, cl = (c + 0.5) / uN - 0.5 + clamp(l, -0.5 / uN, 0.5 / uN);
+    float w = 2.0 * max(uHull[a], uHull[b]) / uRes, g = max(uN[a] > 1.5 ? smoothstep(-w, w, z[a]) * min(1.0, (uPitch[a] - 1.0 / uN[a]) / w) : 0.0, uN[b] > 1.5 ? smoothstep(-w, w, z[b]) * min(1.0, (uPitch[b] - 1.0 / uN[b]) / w) : 0.0);       // a gap finer than a dot gives its share of light
+    vec3 e = emit(uF, faceUv(uF, cl * 2.0), 2.0 / uRes); cl[uF / 2] *= 0.4; o = vec4(mix(e, uCore.rgb * (0.12 + 1.6 * exp(-dot(cl, cl) * uCore.w)) * 0.5 / (0.2 + dot(uPitch * uN, vec3(0.3334)) * 0.8), g), g); return;
+  }
+#endif
+  o = vec4(emit(uF, u, 2.0 / uRes), 1.0); }`;
 
 /* ---------------------------------------------------------------- where the cube is, and asking about its light */
-const PLACE = `
+const PLACE = HASH + `
 uniform mat3 uM; uniform vec3 uO; uniform float uR;          // cube to world (its columns are the cube's axes), its middle, its bevel
 uniform sampler2DArray tAtlas; uniform float uTop;           // the faces' light; its smallest level
+#ifdef OPEN
+uniform vec3 uHull, uN, uPitch; uniform vec4 uCore; uniform float uUnruly, uBeam;   // half the whole block, pieces each way, from piece to piece; the light inside and how fast it falls off
+#define H uHull
+#define LAY 6
+vec3 nudge(vec3 c) { return (vec3(h3(c.x, c.y, c.z + 11.0), h3(c.x, c.y, c.z + 23.0), h3(c.x, c.y, c.z + 37.0)) - 0.5) * (uPitch - 1.0 / uN) * uUnruly; }
+vec3 core(vec3 q) { return uCore.rgb * (0.12 + 1.6 * exp(-dot(q, q) * uCore.w)); }                   // q = the place in the closed cube
+#else
 const vec3 H = vec3(0.5);
+#define LAY 0
+#endif
+struct Hit { int f; vec2 uv; vec4 in_; float lv, lay; vec3 n; };                                     // face, place on it; place in the closed cube and whether it was inside; how bright this cube is, which pictures; its normal
+float big3(vec3 v) { return max(v.x, max(v.y, v.z)); } float small3(vec3 v) { return min(v.x, min(v.y, v.z)); }
 vec3 facePos(int f, vec2 u) { return f == 0 ? vec3(1.0, u.y, -u.x) : f == 1 ? vec3(-1.0, u.y, u.x) : f == 2 ? vec3(u.x, 1.0, -u.y) : f == 3 ? vec3(u.x, -1.0, u.y) : f == 4 ? vec3(u.x, u.y, 1.0) : vec3(-u.x, u.y, -1.0); }
 vec2 faceUv(int f, vec3 p) { return f == 0 ? vec2(-p.z, p.y) : f == 1 ? vec2(p.z, p.y) : f == 2 ? vec2(p.x, -p.z) : f == 3 ? vec2(p.x, p.z) : f == 4 ? p.xy : vec2(-p.x, p.y); }
 vec3 faceN(int f) { return (f % 2 == 0 ? 1.0 : -1.0) * uM[f / 2]; }
@@ -144,8 +176,73 @@ float hitBox(vec3 ro, vec3 rd, out int f, out vec2 uv) {
   vec3 o = (ro - uO) * uM, d = rd * uM; d += vec3(equal(d, vec3(0.0))) * 1e-7; vec3 i = 1.0 / d, a = -i * o, k = abs(i) * H, t1 = a - k, t2 = a + k;
   float tn = max(max(t1.x, t1.y), t1.z), tf = min(min(t2.x, t2.y), t2.z); f = 0; uv = vec2(0.0);
   if (tn > tf || tn < 0.0) return -1.0;
-  vec3 p = (o + d * tn) * 2.0; f = tn == t1.x ? (d.x < 0.0 ? 0 : 1) : tn == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); uv = faceUv(f, p); return tn;
+  vec3 p = (o + d * tn) / H; f = tn == t1.x ? (d.x < 0.0 ? 0 : 1) : tn == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); uv = faceUv(f, p); return tn;
 }
+#ifdef OPEN
+float pieces(vec3 o, vec3 d, out Hit h) {                       // a ray through the block, in the cube's own space
+  h = Hit(0, vec2(0.0), vec4(0.0), 1.0, 0.0, vec3(0.0)); d += vec3(equal(d, vec3(0.0))) * 1e-7; vec3 i = 1.0 / d, G = uN * uPitch * 0.5, a = -i * o, k = abs(i) * G; float tn = max(big3(a - k), 0.0), tf = small3(a + k); if (tn >= tf) return -1.0;
+  vec3 c = clamp(floor((o + d * (tn + 1e-4) + G) / uPitch), vec3(0.0), uN - 1.0), st = sign(d), next = ((c + 0.5 + 0.5 * st) * uPitch - G - o) * i, dt = uPitch * abs(i), hf = 0.5 / uN;
+  for (int s = 0; s < 10; s++) {
+    vec3 m = (c + 0.5) * uPitch - G + nudge(c), A = (m - o) * i, K = abs(i) * hf, t1 = A - K; float t = big3(t1);
+    if (t <= small3(A + K) && t >= 0.0) { h.f = t == t1.x ? (d.x < 0.0 ? 0 : 1) : t == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); vec3 q = o + d * t - m + (c + 0.5) / uN - 0.5; h.uv = faceUv(h.f, q * 2.0); int x = h.f / 2; h.in_ = vec4(q, (h.f % 2 == 0 ? c[x] < uN[x] - 1.5 : c[x] > 0.5) ? 1.0 : 0.0); h.n = faceN(h.f); return t; }
+    if (next.x < next.y && next.x < next.z) { c.x += st.x; next.x += dt.x; } else if (next.y < next.z) { c.y += st.y; next.y += dt.y; } else { c.z += st.z; next.z += dt.z; }
+    if (small3(c) < 0.0 || any(greaterThanEqual(c, uN))) return -1.0;
+  } return -1.0;
+}
+// the light inside, thrown out through the gaps: what the hull shows in the direction from the middle
+vec3 beam(vec3 p) { vec3 q = (p - uO) * uM, a = abs(q) / H; float m = big3(a); if (m < 1.0) return vec3(0.0); vec3 h = q / (m * H); int f = a.x == m ? (q.x > 0.0 ? 0 : 1) : a.y == m ? (q.y > 0.0 ? 2 : 3) : (q.z > 0.0 ? 4 : 5);
+  return uCore.rgb * uBeam * textureLod(tAtlas, vec3(faceUv(f, h) * 0.5 + 0.5, float(LAY + f)), 1.0).a / (0.3 + dot(q, q) * 4.5); }
+#endif
+#ifdef FIELD
+uniform vec4 uFd, uFe, uFf, uFg; uniform vec3 uFh;             // spacing, cubes each way, wave, clock | how deep, waves, tail, rise | share, uneven heights, turned, seed | the grid's shift (place, whole cells) | kinds of cube, highest top, how far the cube reaches
+struct Cell { vec2 at; float lv, lift, turn, lay; };
+Cell cell(vec2 c) {
+  vec2 id = c - uFg.zw; float h = h3(id.x, id.y, uFf.w), on = step(h3(id.x, id.y, uFf.w + 5.0), uFf.x), way = uFd.z, T = uFd.w, L = 1.0, up = 0.0;
+  if (way > 0.5 && way < 1.5) { float k = T * 0.5 + h * 7.0, n = floor(k), x = k - n; float a = step(h3(id.x + n * 57.0, id.y, uFf.w + 9.0), 0.45), b = step(h3(id.x + (n - 1.0) * 57.0, id.y, uFf.w + 9.0), 0.45); L = a > 0.5 ? mix(b, 1.0, smoothstep(0.0, 0.15, x)) : b * exp(-x * uFe.z); up = mix(b, a, smoothstep(0.0, 1.0, x)); }
+  else if (way > 1.5) { float a = way < 2.5 ? -id.y : way < 3.5 ? (id.x + id.y) * 0.7 : way < 4.5 ? length(c) : (mod(id.x + id.y, 2.0) * 4.0 / max(uFe.y, 0.25)); float x = fract(T * 0.25 - a * uFe.y / 8.0); L = max(exp(-x * uFe.z), smoothstep(0.86, 1.0, x)); up = 0.5 + 0.5 * cos(x * 2.0 * PI); }
+  vec2 at = c * uFd.x + uFg.xy; vec2 e = abs(at) / uFd.x; float edge = 1.0 - smoothstep(uFd.y - 0.6, uFd.y + 0.5, max(e.x, e.y));
+  return Cell(at, pow(mix(1.0, L, uFe.x), 2.2) * on * (uFd.y > 0.5 ? edge : 1.0), up * uFe.w + uFf.y * h3(id.x, id.y, uFf.w + 3.0), (h - 0.5) * uFf.z, floor(h * uFh.x * 0.999) * 6.0);
+}
+vec3 about(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); }
+float field(vec3 ro, vec3 rd, int most, out Hit h) {
+  h = Hit(0, vec2(0.0), vec4(0.0), 1.0, 0.0, vec3(0.0)); vec2 p = (ro.xz - uFg.xy) / uFd.x, v = rd.xz / uFd.x; v += vec2(lessThan(abs(v), vec2(1e-6))) * 1e-6; vec2 c = floor(p + 0.5), st = sign(v), nx = (c + 0.5 * st - p) / v, dt = abs(1.0 / v);
+  for (int s = 0; s < most; s++) {
+    if (max(abs(c.x), abs(c.y)) <= uFd.y) { Cell k = cell(c); vec3 o = ro - vec3(k.at.x, uO.y + k.lift, k.at.y);
+      { vec3 oo = about(o, -k.turn) * uM, d = about(rd, -k.turn) * uM; d += vec3(equal(d, vec3(0.0))) * 1e-7; vec3 i = 1.0 / d, a = -i * oo, K = abs(i) * H, t1 = a - K; float t = big3(t1);
+        if (t <= small3(a + K) && t >= 0.0) { h.f = t == t1.x ? (d.x < 0.0 ? 0 : 1) : t == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); h.uv = faceUv(h.f, (oo + d * t) / H); h.lv = k.lv; h.lay = k.lay; h.n = about(faceN(h.f), k.turn); return t; } } }
+    float t = min(nx.x, nx.y), y = ro.y + rd.y * t; if (t > 60.0 || y < 0.0 || (rd.y > 0.0 && y > uFh.y)) return -1.0;
+    if (nx.x < nx.y) { c.x += st.x; nx.x += dt.x; if (c.x * st.x > uFd.y) return -1.0; } else { c.y += st.y; nx.y += dt.y; if (c.y * st.y > uFd.y) return -1.0; }
+  } return -1.0;
+}
+#endif
+// what a ray meets, and how bright that is, seen this softly
+float meet(vec3 ro, vec3 rd, int most, out Hit h) {
+#ifdef FIELD
+  return field(ro, rd, most, h);
+#elif defined(OPEN)
+  return pieces((ro - uO) * uM, rd * uM, h);
+#else
+  h = Hit(0, vec2(0.0), vec4(0.0), 1.0, 0.0, vec3(0.0)); float t = hitBox(ro, rd, h.f, h.uv); h.n = faceN(h.f); return t;
+#endif
+}
+vec3 shine(Hit h, float lod) {
+#ifdef FIELD
+  return textureLod(tAtlas, vec3(h.uv * 0.5 + 0.5, float(h.f + LAY) + h.lay), lod).rgb * h.lv;
+#else
+#ifdef OPEN
+  if (h.in_.w > 0.5) return core(h.in_.xyz);
+#endif
+  return textureLod(tAtlas, vec3(h.uv * 0.5 + 0.5, float(h.f)), lod).rgb;
+#endif
+}
+#ifdef ROOM
+uniform vec4 uSa[ROOM], uSb[ROOM]; uniform vec3 uSc; uniform float uSw;                                // the tubes: from (and how bright), to; colour, thickness
+// how near a ray passes each tube: seen softly, as a rough surface would
+vec3 room(vec3 ro, vec3 rd, float soft, float far) { float sum = 0.0;
+  for (int i = 0; i < ROOM; i++) { if (uSa[i].w <= 0.0) continue; vec3 u = uSb[i].xyz - uSa[i].xyz, r = ro - uSa[i].xyz; float a = dot(u, u), b = dot(u, rd), d = dot(u, r), e = dot(rd, r), s = clamp((d - b * e) / max(a - b * b, 1e-4), 0.0, 1.0), t = max(b * s - e, 0.0); s = clamp((b * t + d) / a, 0.0, 1.0); t = max(b * s - e, 0.0); if (t > far) continue;
+    float D = length(r + rd * t - u * s), w = soft * t + 0.0015 * t; sum += uSa[i].w * uSw / (uSw + w) * (1.0 - smoothstep(max(uSw - w, 0.0), uSw + w * 2.0, D)); }
+  return uSc * sum; }
+#endif
 // how much of a small light at lp a spot sees past the cube (after Inigo Quilez's box soft shadow)
 float shade(vec3 ro, vec3 lp, float k) {
   vec3 L = lp - ro; float far = length(L); vec3 rd = L / far, o = (ro - uO) * uM, d = rd * uM; d += vec3(lessThan(abs(d), vec3(1e-5))) * 1e-5;
@@ -155,6 +252,9 @@ float shade(vec3 ro, vec3 lp, float k) {
   // it passes by: how close, against how far on
   float t = clamp(-dot(o, d), 0.0, far); vec3 c = o + d * t, e = max(abs(c) - H, 0.0); return smoothstep(0.0, 1.0, length(e) * k / max(t, 0.05));
 }
+#ifdef OPEN
+#define shade(A, B, C) mix(1.0, shade(A, B, C), min(1.0, 1.3 / big3(uPitch * uN)))
+#endif
 `;
 
 const LIGHTMAP = HEAD + PLACE + `
@@ -164,13 +264,13 @@ void main() {
   vec2 q = vUv * 2.0 - 1.0; vec2 xz = q / max(1.0 - abs(q), 1e-3); vec3 P = vec3(xz.x + uO.x, 0.0, xz.y + uO.z), sum = vec3(0.0);
   float far = max(abs(xz.x), abs(xz.y));
   for (int f = 0; f < 6; f++) {
-    if (uOn[f] <= 0.0) continue; vec3 N = faceN(f), mid = uO + N * 0.5; if (dot(P - mid, N) <= 0.0) continue;
+    if (uOn[f] <= 0.0) continue; vec3 N = faceN(f), mid = uO + N * H[f / 2]; if (dot(P - mid, N) <= 0.0) continue;
     float n = far > 3.0 ? 2.0 : abs(N.y) > 0.5 && far < 1.6 ? 8.0 : 4.0, lod = uTop - log2(n);
     for (float y = 0.0; y < n; y++) for (float x = 0.0; x < n; x++) {
       vec2 a = vec2(x, y) / n * 2.0 - 1.0, b = a + 2.0 / n;
-      vec3 v0 = normalize(uO + uM * facePos(f, a) * 0.5 - P), v1 = normalize(uO + uM * facePos(f, vec2(b.x, a.y)) * 0.5 - P), v2 = normalize(uO + uM * facePos(f, b) * 0.5 - P), v3 = normalize(uO + uM * facePos(f, vec2(a.x, b.y)) * 0.5 - P);
+      vec3 v0 = normalize(uO + uM * (facePos(f, a) * H) - P), v1 = normalize(uO + uM * (facePos(f, vec2(b.x, a.y)) * H) - P), v2 = normalize(uO + uM * (facePos(f, b) * H) - P), v3 = normalize(uO + uM * (facePos(f, vec2(a.x, b.y)) * H) - P);
       float e = abs(edge(v0, v1) + edge(v1, v2) + edge(v2, v3) + edge(v3, v0)) / (2.0 * PI);
-      sum += e * textureLod(tAtlas, vec3((a + b) * 0.25 + 0.5, float(f)), lod).rgb;
+      sum += e * textureLod(tAtlas, vec3((a + b) * 0.25 + 0.5, float(f + LAY)), lod).rgb;
     }
   }
   o = vec4(sum, 1.0);
@@ -181,10 +281,10 @@ in vec2 vUv; out vec4 o; uniform float uOn[6]; uniform float uY, uBounce;
 vec3 arrive(vec3 P) {
   vec3 sum = vec3(0.0);
   for (int f = 0; f < 6; f++) {
-    if (uOn[f] <= 0.0) continue; vec3 N = faceN(f); float h = dot(P - uO, N) - 0.5; if (h <= -0.02) continue; h = max(h, 0.004);
+    if (uOn[f] <= 0.0) continue; vec3 N = faceN(f); float h = dot(P - uO, N) - H[f / 2], A = 4.0 * H[(f / 2 + 1) % 3] * H[(f / 2 + 2) % 3]; if (h <= -0.02) continue; h = max(h, 0.004);
     for (float y = 0.0; y < 4.0; y++) for (float x = 0.0; x < 4.0; x++) {
-      vec2 c = (vec2(x, y) + 0.5) * 0.5 - 1.0; vec3 d = P - uO - uM * facePos(f, c) * 0.5; float r2 = dot(d, d);
-      sum += 0.0625 * h / sqrt(r2 + 1e-5) / (r2 + 0.0625 / (2.0 * PI)) * textureLod(tAtlas, vec3(c * 0.5 + 0.5, float(f)), uTop - 2.0).rgb;
+      vec2 c = (vec2(x, y) + 0.5) * 0.5 - 1.0; vec3 d = P - uO - uM * (facePos(f, c) * H); float r2 = dot(d, d);
+      sum += 0.0625 * A * h / sqrt(r2 + 1e-5) / (r2 + 0.0625 * A / (2.0 * PI)) * textureLod(tAtlas, vec3(c * 0.5 + 0.5, float(f + LAY)), uTop - 2.0).rgb;
     }
   }
   return sum;
@@ -198,7 +298,12 @@ void main() {
 const AIR = `
 uniform sampler3D tVol, tNoise; uniform vec4 uHaze;            // thickness, patches, lies low, drift
 uniform vec4 uBack; uniform vec3 uBackC; uniform float uFar; uniform vec3 uAirC;   // the back light: where, how strong; its colour
-vec3 air(vec3 p) { vec2 q = (p.xz - uO.xz) / 0.8; q = q / (1.0 + abs(q)) * 0.5 + 0.5; float y = max(p.y, 0.0) / 0.6; return textureLod(tVol, vec3(q, y / (1.0 + y)), 0.0).rgb * uAirC; }
+vec3 airOf(vec2 q, float y) { q /= 0.8; q = q / (1.0 + abs(q)) * 0.5 + 0.5; y = max(y, 0.0) / 0.6; return textureLod(tVol, vec3(q, y / (1.0 + y)), 0.0).rgb * uAirC; }
+#ifdef FIELD
+vec3 air(vec3 p) { vec2 c = floor((p.xz - uFg.xy) / uFd.x + 0.5); if (max(abs(c.x), abs(c.y)) > uFd.y) return vec3(0.0); Cell k = cell(c); vec2 q = p.xz - k.at; float e = max(abs(q.x), abs(q.y)) / uFd.x; return airOf(about(vec3(q.x, 0.0, q.y), -k.turn).xz, p.y - k.lift) * k.lv * (1.0 - smoothstep(0.35, 0.5, e)); }
+#else
+vec3 air(vec3 p) { return airOf(p.xz - uO.xz, p.y); }
+#endif
 float thick(vec3 p) {
   float n = textureLod(tNoise, p * 0.21 + vec3(uHaze.w, -uHaze.w * 0.3, uHaze.w * 0.6), 0.0).r * 0.65 + textureLod(tNoise, p * 0.57 - vec3(uHaze.w * 1.3, uHaze.w * 0.5, 0.0), 0.0).r * 0.35;
   return mix(1.0, smoothstep(0.28, 0.78, n) * 2.0, uHaze.y) * mix(1.0, exp(-p.y * 1.6) * 1.8, uHaze.z);
@@ -206,16 +311,51 @@ float thick(vec3 p) {
 float toward(vec3 ro, vec3 rd, vec3 c, float t0, float t1, float u, float least, out float w) {   // a step along the ray, more of them where it passes c
   float m = dot(c - ro, rd), D = max(length(ro + rd * m - c), least), a = atan((t0 - m) / D), b = atan((t1 - m) / D), x = D * tan(mix(a, b, u)); w = (b - a) * (D * D + x * x) / D; return m + x;
 }
+#ifdef FIELD
+// the lit air of the whole field along a ray: row by row across its main direction, the nearest few cubes of each row, every one summed exactly as a soft ball of light
+vec3 fieldAir(vec3 ro, vec3 rd, float far, int rows, int wide) {
+  vec3 all = vec3(0.0); for (int f = 0; f < 6; f++) all += textureLod(tAtlas, vec3(0.5, 0.5, float(f + LAY)), uTop).rgb * (f == 3 ? 0.6 : 1.0); all *= uAirC * H.x * H.y * 4.0 / (16.0 * PI);
+  bool x = abs(rd.x) > abs(rd.z); vec2 p = (ro.xz - uFg.xy) / uFd.x, v = rd.xz / uFd.x; if (x) { p = p.yx; v = v.yx; } v.y += abs(v.y) < 1e-4 ? 1e-4 : 0.0; float st = sign(v.y), r0 = floor(p.y + 0.5), reach = float(wide), sum = 0.0; vec2 dir = v / length(v);
+  for (int j = 0; j < rows; j++) { float r = r0 + st * float(j - 1), t = clamp((r - p.y) / v.y, 0.0, far), x0 = floor(p.x + v.x * t) - reach + 1.0; if (r * st > uFd.y) break; float row = 0.0;
+    for (int i = 0; i < wide * 2; i++) { vec2 c = vec2(x0 + float(i), r), g = c - p; float side = abs(g.x * dir.y - g.y * dir.x), w = 1.0 - smoothstep(0.3, 0.7, side / reach); if (x) c = c.yx; if (w <= 0.0 || max(abs(c.x), abs(c.y)) > uFd.y) continue;
+      Cell k = cell(c); if (k.lv <= 0.0) continue; vec3 L = vec3(k.at.x, uO.y + k.lift, k.at.y) - ro; float m = dot(L, rd), D = sqrt(max(dot(L, L) - m * m, 0.0) + 0.2); row += w * k.lv * (atan((far - m) / D) + atan(m / D)) / D * exp(-uHaze.x * clamp(m, 0.0, far)); }
+    if (row > 0.0) sum += row * thick(ro + rd * t); if (t >= far && j > 1) break; }
+  return all * sum; }
+#endif
+#ifdef ROOM
+vec3 roomAir(vec3 ro, vec3 rd, float far) { float sum = 0.0;
+  for (int i = 0; i < ROOM; i++) { if (uSa[i].w <= 0.0) continue; vec3 u = uSb[i].xyz - uSa[i].xyz, r = ro - uSa[i].xyz; float a = dot(u, u), b = dot(u, rd), d = dot(u, r), e = dot(rd, r), s = clamp((d - b * e) / max(a - b * b, 1e-4), 0.0, 1.0), t = clamp(b * s - e, 0.0, far); s = clamp((b * t + d) / a, 0.0, 1.0); float m = b * s - e, l = sqrt(a) * 0.5, D = length(r + rd * clamp(m, 0.0, far) - u * s) + uSw, k = max(length(r + rd * m - u * s), 0.15);
+    sum += uSa[i].w * uSw * log(1.0 + l / D) * (atan((far - m) / k) + atan(m / k)) * thick(ro + rd * clamp(m, 0.0, far)) * exp(-uHaze.x * clamp(m, 0.0, far)); }
+  return uSc * uAirC * sum * 1.1; }
+#endif
 `;
 
 const HAZE = HEAD + PLACE + AIR + `
-in vec2 vUv; out vec4 o; uniform vec3 uEye; uniform mat3 uCam; uniform vec4 uLens; uniform int uSteps;
+in vec2 vUv; out vec4 o; uniform vec3 uEye; uniform mat3 uCam; uniform vec4 uLens; uniform int uSteps; uniform sampler2D tScene;
 void main() {
-  vec3 rd = normalize(uCam * vec3((vUv * 2.0 - 1.0 - uLens.zw) * uLens.xy, 1.0)); int f; vec2 uv; float t = hitBox(uEye, rd, f, uv), g = rd.y < -1e-5 ? -uEye.y / rd.y : 1e6; if (t < 0.0) t = 1e6; t = min(min(t, g), uFar);
+  vec3 rd = normalize(uCam * vec3((vUv * 2.0 - 1.0 - uLens.zw) * uLens.xy, 1.0)); 
+#if defined(FIELD) || defined(OPEN)
+  float t = texelFetch(tScene, min(ivec2(gl_FragCoord.xy) * 2, textureSize(tScene, 0) - 1), 0).a; if (t < 0.01) t = -1.0; else t = max(t, 0.02);
+#else
+  int f; vec2 uv; float t = hitBox(uEye, rd, f, uv);
+#endif
+  float g = rd.y < -1e-5 ? -uEye.y / rd.y : 1e6; if (t < 0.0) t = 1e6; t = min(min(t, g), uFar);
   float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), n = float(uSteps), w; vec3 sum = vec3(0.0);
-  for (int i = 0; i < uSteps; i++) { float s = toward(uEye, rd, uO, 0.0, t, (float(i) + j) / n, 0.35, w); vec3 p = uEye + rd * s; sum += air(p) * thick(p) * w * exp(-uHaze.x * s); }
+#ifdef FIELD
+  sum += fieldAir(uEye, rd, t, FIELD, 3) * n;
+  if (uBack.w > 0.0) { float m = dot(uBack.xyz - uEye, rd), D = max(length(uEye + rd * m - uBack.xyz), 0.5); sum += n * uBackC * uBack.w * 0.05 * (atan((t - m) / D) + atan(m / D)) / D; }
+#else
+  for (int i = 0; i < uSteps; i++) { float s = toward(uEye, rd, uO, 0.0, t, (float(i) + j) / n, 0.35, w); vec3 p = uEye + rd * s; sum += (air(p)
+#ifdef OPEN
+    + beam(p)
+#endif
+    ) * thick(p) * w * exp(-uHaze.x * s); }
   if (uBack.w > 0.0) { vec3 b = vec3(0.0); for (int i = 0; i < uSteps; i++) { float s = toward(uEye, rd, uBack.xyz, 0.0, t, (float(i) + j) / n, 0.5, w); vec3 p = uEye + rd * s, d = p - uBack.xyz; float mu = dot(d, -rd) / max(length(d), 1e-3);
     b += thick(p) * w * exp(-uHaze.x * s) / (dot(d, d) + 0.12) * shade(p, uBack.xyz, 9.0) * (0.55 + 0.75 * mu * mu); } sum += b * uBackC * uBack.w * 0.08; }
+#endif
+#ifdef ROOM
+  sum += roomAir(uEye, rd, t) * n;
+#endif
   o = vec4(sum / n * uHaze.x, t);
 }`;
 
@@ -227,7 +367,7 @@ uniform vec4 uWave;                                             // ripples, thei
 uniform vec4 uRing[4];                                          // rings on the water: where (x, z), age, strength
 uniform vec2 uGr;                                               // how fine the grain is, how light the floor is
 uniform int uTaps; uniform float uWires; uniform vec2 uPx; uniform float uAtlas, uTime;
-uniform vec3 uTint;
+uniform vec3 uTint; uniform vec4 uMir;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec3 rd = normalize(uCam * vec3((vUv * 2.0 - 1.0 - uLens.zw) * uLens.xy, 1.0));
@@ -249,10 +389,28 @@ void main() {
   slope *= mix(1.0, k, 0.5); rough += length(uWet.w) * (1.0 - k) * 0.12 * (1.0 - pool * 0.8);
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y)), V = -rd;
   // what the ground itself shows of the light falling on it
+#ifdef FIELD
+  vec3 lit = vec3(0.0); vec2 to = vec2(0.0), c0 = floor((q - uFg.xy) / uFd.x + 0.5);
+  for (float y = -1.0; y <= 1.0; y++) for (float x = -1.0; x <= 1.0; x++) { vec2 c = c0 + vec2(x, y); if (max(abs(c.x), abs(c.y)) > uFd.y) continue; Cell k = cell(c); vec2 e = q - k.at; float w = k.lv * (1.0 - smoothstep(0.6, 1.0, max(abs(e.x), abs(e.y)) / uFd.x)); if (w <= 0.0) continue; vec2 g = about(vec3(e.x, 0.0, e.y), -k.turn).xz; vec3 l = textureLod(tMap, g / (1.0 + abs(g)) * 0.5 + 0.5, log2(1.0 + k.lift * 9.0) + log2(1.0 + t * 0.12)).rgb * w / (1.0 + k.lift * 1.6); lit += l; to -= e / max(length(e), 1e-3) * dot(l, vec3(0.33)); }
+  to /= max(dot(lit, vec3(0.33)), 1e-4);
+#else
   vec2 mq = r / (1.0 + abs(r)) * 0.5 + 0.5; vec3 lit = texture(tMap, mq).rgb; vec2 to = -r / rl;
+#endif
+#ifdef OPEN
+#ifndef FIELD
+  { vec3 d = P - uO; lit += beam(P + vec3(0.0, 0.001, 0.0)) * 1.6 * max(uO.y, 0.1) / max(length(d), 0.1) * 2.0; }
+#endif
+#endif
+#ifdef ROOM
+  for (int i = 0; i < ROOM; i++) { if (uSa[i].w <= 0.0) continue; vec3 A = uSa[i].xyz, u = uSb[i].xyz - A; float s = clamp(dot(P - A, u) / dot(u, u), 0.0, 1.0), e = 0.0; for (float j = 0.0; j < 3.0; j++) { vec3 d = A + u * mix(s, (j + 0.5) / 3.0, 0.6) - P; float d2 = dot(d, d) + 0.02; e += max(d.y, 0.02) / (d2 * sqrt(d2)); }
+    lit += uSc * uSa[i].w * uSw * length(u) * e * 0.7 * shade(P + vec3(0.0, 0.002, 0.0), A + u * s, 5.0); }
+#endif
   float alb = uGr.y * mix(1.0, 0.45, uWet.x) * mix(1.0, 0.35, pool) * (0.55 + 0.9 * a.b); vec3 col = lit * alb * max(0.15, 1.0 + dot(-slope, to) * 2.2);
   // the back light on the ground
   vec3 bl = uBack.xyz - P; float bd = dot(bl, bl); vec3 L = bl / sqrt(bd); float sh = uBack.w > 0.0 ? shade(P + vec3(0.0, 0.002, 0.0), uBack.xyz, 7.0) : 0.0;
+#ifdef FIELD
+  if (sh > 0.0) { Hit k; float d = meet(P, L, 7, k); if (d > 0.0 && d * d < bd) sh = 0.0; }
+#endif
   if (sh > 0.0) { vec3 Hh = normalize(L + V); float nh = max(dot(N, Hh), 0.0), al = max(rough + 0.09, 0.02), a2 = al * al, D = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0)); float F = 0.03 + 0.97 * pow(1.0 - max(dot(V, Hh), 0.0), 5.0);
     col += uBackC * uBack.w * sh / (bd + 0.3) * (alb * max(dot(N, L), 0.0) * 1.2 + min(D, 40.0) * F * 0.05 * uWet.x); }
   // what it mirrors: rays spread round the mirrored one, each reading the faces as softly as its share of the spread
@@ -261,23 +419,40 @@ void main() {
   // the underside is a thin sliver to those rays and would come out grainy, so while it lies level it is added up exactly: for a few sideways leans of the
   // ground, the share of forward leans (GGX slopes, summed in closed form) that turn the mirrored ray to each stretch of the face
   float level = uM[1].y > 0.0 ? smoothstep(0.985, 0.998, uM[1].y) : 0.0;
+#ifdef FIELD
+  level = 0.0;
+#endif
   if (level > 0.0) {
-    float hg = uO.y - 0.5 * uM[1].y, th = asin(clamp(V.y, 0.0, 1.0)), nf, ns; vec2 fw = normalize(rd.xz + 1e-6), sd = vec2(-fw.y, fw.x); nf = dot(N.xz, fw) / N.y; ns = dot(N.xz, sd) / N.y; vec3 o3 = (P - uO) * uM; float jt = turn / (2.0 * PI);
+    float hg = uO.y - H.y * uM[1].y, th = asin(clamp(V.y, 0.0, 1.0)), nf, ns; vec2 fw = normalize(rd.xz + 1e-6), sd = vec2(-fw.y, fw.x); nf = dot(N.xz, fw) / N.y; ns = dot(N.xz, sd) / N.y; vec3 o3 = (P - uO) * uM; float jt = turn / (2.0 * PI);
     for (float i = 0.0; i < 9.0; i++) {
-      float c = ((i + jt) / 9.0) * 1.98 - 0.99, x = al * c / sqrt(1.0 - c * c), A = sqrt(al * al + x * x); vec2 u = normalize(fw * cos(th) + sd * 2.0 * sin(th) * (ns + x)); vec3 d3 = vec3(u.x, 0.0, u.y) * uM; vec2 dd = d3.xz + vec2(equal(d3.xz, vec2(0.0))) * 1e-6, t1 = (-0.5 - o3.xz) / dd, t2 = (0.5 - o3.xz) / dd; float a0 = max(max(min(t1.x, t2.x), min(t1.y, t2.y)), 0.0), a1 = min(max(t1.x, t2.x), max(t1.y, t2.y)); if (a1 <= a0) continue;
+      float c = ((i + jt) / 9.0) * 1.98 - 0.99, x = al * c / sqrt(1.0 - c * c), A = sqrt(al * al + x * x); vec2 u = normalize(fw * cos(th) + sd * 2.0 * sin(th) * (ns + x)); vec3 d3 = vec3(u.x, 0.0, u.y) * uM; vec2 dd = d3.xz + vec2(equal(d3.xz, vec2(0.0))) * 1e-6, t1 = (-H.xz - o3.xz) / dd, t2 = (H.xz - o3.xz) / dd; float a0 = max(max(min(t1.x, t2.x), min(t1.y, t2.y)), 0.0), a1 = min(max(t1.x, t2.x), max(t1.y, t2.y)); if (a1 <= a0) continue;
       float last = 0.0; for (float k = 0.0; k <= 4.0; k++) { float s = a0 + (a1 - a0) * k / 4.0, e = atan(hg, max(s, 1e-4)), z = -tan((e - th) * 0.5) - nf, G = (z * A / (A * A + z * z) + atan(z / A)) / PI;
-        if (k > 0.0) { float mid = s - (a1 - a0) / 8.0; vec3 q3 = o3 + d3 * mid; float em = atan(hg, mid); under += textureLod(tAtlas, vec3(vec2(q3.x, q3.z) + 0.5, 3.0), clamp(log2(max((a1 - a0) * 0.25, al * mid * 0.7) * uAtlas), 0.0, uTop)).rgb * abs(G - last) * (0.03 + 0.97 * pow(1.0 - sin(clamp((em + th) * 0.5, 0.0, 1.57)), 5.0)); } last = G; }
+        if (k > 0.0) { float mid = s - (a1 - a0) / 8.0; vec3 q3 = o3 + d3 * mid; float em = atan(hg, mid); under += textureLod(tAtlas, vec3(vec2(q3.x, q3.z) / H.xz * 0.5 + 0.5, float(3 + LAY)), clamp(log2(max((a1 - a0) * 0.25, al * mid * 0.7) * uAtlas), 0.0, uTop)).rgb * abs(G - last) * (0.03 + 0.97 * pow(1.0 - sin(clamp((em + th) * 0.5, 0.0, 1.57)), 5.0)); } last = G; }
     } under *= level / 9.0;
   }
   for (int i = 0; i < uTaps; i++) {
     float u = (float(i) + 0.5) / n, s = al * sqrt(u / (1.05 - u)), g = float(i) * 2.399963 + turn; vec3 m = normalize(N + vec3(cos(g) * s, 0.0, sin(g) * s)), R = reflect(rd, m); R.y = abs(R.y) + 1e-4;
-    int f; vec2 uv; float d = hitBox(P, R, f, uv); if (d < 0.0) { open += 1.0; continue; }
-    float cone = (al * d * 2.4 / sqrt(n) + (t + d) * uPx.y * 1.5) * uAtlas; ref += textureLod(tAtlas, vec3(uv * 0.5 + 0.5, float(f)), clamp(log2(max(cone, 1.0)), 0.0, uTop)).rgb * (f == 3 ? 1.0 - level : 1.0);
+    Hit h; float d = meet(P, R, 9, h);
+#ifdef ROOM
+    if ((i & 1) == 0) ref += 2.0 * room(P, R, al * 2.6 / sqrt(n * 0.5), d < 0.0 ? 1e3 : d);
+#endif
+    if (d < 0.0) { open += 1.0; continue; }
+#ifdef ROOM
+    if (uMir.x > 0.0 && i % 3 == 0) ref += 3.0 * uMir.x * room(P + R * d, reflect(R, h.n), al * 2.6 / sqrt(n * 0.33) + uMir.y, 1e3);
+#endif
+    float cone = (al * d * 2.4 / sqrt(n) + (t + d) * uPx.y * 1.5) * uAtlas; ref += shine(h, clamp(log2(max(cone, 1.0)), 0.0, uTop)) * (h.f == 3 && h.in_.w < 0.5 ? 1.0 - level : 1.0);
   }
   ref /= n; open /= n;
   // and the lit air above it
-  vec3 R = reflect(rd, N); R.y = abs(R.y) + 1e-3; R = normalize(R); int f; vec2 uv; float d = hitBox(P, R, f, uv); float te = d < 0.0 ? 14.0 : d, w; vec3 hz = vec3(0.0);
+  vec3 R = reflect(rd, N); R.y = abs(R.y) + 1e-3; R = normalize(R); Hit h; float d = meet(P, R, 9, h); float te = d < 0.0 ? 14.0 : d, w; vec3 hz = vec3(0.0);
+#ifdef ROOM
+  hz += roomAir(P, R, te);
+#endif
+#ifdef FIELD
+  hz += fieldAir(P, R, te, 5, 2);
+#else
   for (float i = 0.0; i < 5.0; i++) { float s = toward(P, R, uO, 0.0, te, (i + 0.5) / 5.0, 0.35, w); hz += air(P + R * s) * w * 0.2; }
+#endif
   if (uBack.w > 0.0) { float m = dot(uBack.xyz - P, R), D = max(length(P + R * m - uBack.xyz), 0.4); hz += uBackC * uBack.w * 0.08 * (atan((te - m) / D) + atan(m / D)) / D * 0.8; }
   ref += hz * uHaze.x;
   if (uWires > 0.0) { vec2 su = vUv + vec2(dot(slope, uCam[0].xz) * 0.2, dot(slope, normalize(uCam[2].xz + 1e-5)) * 0.45); vec3 l = vec3(0.0); float bw = rough * 0.05; for (float i = -2.0; i <= 2.0; i++) l += texture(tWire, su + vec2(0.0, i * bw)).rgb; ref += l * 0.2; }
@@ -286,25 +461,65 @@ void main() {
 }`;
 
 /* ---------------------------------------------------------------- the cube itself */
-const CUBE_VS = HEAD + `
-layout(location = 0) in vec3 aSide; layout(location = 1) in vec3 aDir; uniform mat3 uM; uniform vec3 uO; uniform float uR; uniform mat4 uVP; uniform float uFlip;
-centroid out vec3 vP, vN, vW; void main() { vP = aSide * (0.5 - uR) + aDir * uR; vN = aDir; vW = uO + uM * vP; gl_Position = uVP * vec4(vW.x, vW.y * uFlip, vW.z, 1.0); }`;
+const CUBE_VS = HEAD + PLACE + `
+layout(location = 0) in vec3 aSide; layout(location = 1) in vec3 aDir; layout(location = 2) in vec2 aCell; uniform mat4 uVP; uniform float uFlip;
+centroid out vec3 vP, vN, vW; flat out vec3 vK, vC; flat out vec2 vAt;      // bright, turned, which pictures; which piece; where it stands
+void main() { vN = aDir; vK = vec3(1.0, 0.0, 0.0); vC = vec3(0.0); vAt = uO.xz; vec3 p;
+#ifdef OPEN
+  ivec3 n = ivec3(uN); int i = gl_InstanceID % (n.x * n.y * n.z); vC = vec3(float(i % n.x), float((i / n.x) % n.y), float(i / (n.x * n.y))); vec3 hf = 0.5 / uN, cc = (vC + 0.5) / uN - 0.5; float r = min(uR, small3(hf) * 0.4) * smoothstep(0.0, 0.03, big3(uPitch * uN) - 1.0);
+  vP = cc + aSide * (hf - r) + aDir * r; p = vP - cc + (vC + 0.5 - uN * 0.5) * uPitch + nudge(vC);
+#else
+  vP = aSide * (0.5 - uR) + aDir * uR; p = vP;
+#endif
+  vW = uO + uM * p;
+#ifdef FIELD
+  Cell k = cell(aCell); vK = vec3(k.lv, k.turn, k.lay); vAt = k.at; vW = vec3(k.at.x, uO.y + k.lift, k.at.y) + about(uM * p, k.turn);
+#endif
+  gl_Position = uVP * vec4(vW.x, vW.y * uFlip, vW.z, 1.0); }`;
 const CUBE = HEAD + EMIT + PLACE.replace(/vec3 facePos[^\n]*\nvec2 faceUv[^\n]*\n/, '') + AIR + `
-centroid in vec3 vP, vN, vW; out vec4 o; uniform vec3 uEye; uniform sampler2D tMap, tGround; uniform vec4 uSkin;     // texture, roughness, soft light, how black
-uniform vec3 uFillP, uTint; uniform float uGrFine, uAlb;
+centroid in vec3 vP, vN, vW; flat in vec3 vK, vC; flat in vec2 vAt; out vec4 o; uniform vec4 uMir; uniform vec3 uEye; uniform sampler2D tMap, tGround; uniform vec4 uSkin;     // texture, roughness, soft light, how black
+uniform vec3 uFillP, uTint; uniform float uGrFine, uAlb, uTime;
 float ggx(vec3 N, vec3 V, vec3 L, float r) { vec3 h = normalize(V + L); float a = r * r, a2 = a * a, nh = max(dot(N, h), 0.0), d = nh * nh * (a2 - 1.0) + 1.0; float F = 0.04 + 0.96 * pow(1.0 - max(dot(V, h), 0.0), 5.0); return a2 / (PI * d * d) * F * max(dot(N, L), 0.0) * 0.6; }
 void main() {
   vec3 n = normalize(vN), an = abs(n); float px = length(fwidth(vP)) * 1.6; vec3 e = vec3(0.0);
   int f = an.x > an.y && an.x > an.z ? (n.x > 0.0 ? 0 : 1) : an.y > an.z ? (n.y > 0.0 ? 2 : 3) : (n.z > 0.0 ? 4 : 5);
   vec2 uv = faceUv(f, vP * 2.0), g = uv * 1.3 * uGrFine; float flat_ = smoothstep(0.93, 0.99, max(an.x, max(an.y, an.z)));
-  vec2 b = (texture(tGround, g).xy + texture(tGround, g * 2.7 + 0.4).xy - 1.0) * uSkin.x * 0.35; vec3 ua = facePos(f, vec2(1.0, 0.0)) - facePos(f, vec2(0.0)), va = facePos(f, vec2(0.0, 1.0)) - facePos(f, vec2(0.0));
-  e = emit(f, clamp(uv, -1.0, 1.0), px) * flat_;
-  vec3 N = normalize(uM * normalize(n + (ua * b.x + va * b.y))), V = normalize(uEye - vW), col = vec3(0.0); float r = uSkin.y;
+  vec2 b = (texture(tGround, g).xy + texture(tGround, g * 2.7 + 0.4).xy - 1.0) * uSkin.x * 0.35 * (1.0 - uMir.x * 0.97);
+  if (uMir.x * uMir.z > 0.0) { vec2 w = uv * 1.7 + float(f) * 3.1; b += (vec2(textureLod(tNoise, vec3(w * 0.13, uTime * 0.02), 0.0).r, textureLod(tNoise, vec3(w * 0.13 + 0.5, uTime * 0.02), 0.0).r) - 0.5) * uMir.x * uMir.z * 0.35; }
+  vec3 ua = facePos(f, vec2(1.0, 0.0)) - facePos(f, vec2(0.0)), va = facePos(f, vec2(0.0, 1.0)) - facePos(f, vec2(0.0));
+  gSeed = uLit.w + vK.z / 6.0 * 131.0; gT = uPlay.y + vK.z / 6.0 * 1.37; e = emit(f, clamp(uv, -1.0, 1.0), px) * flat_ * vK.x;
+#ifdef OPEN
+  { int x = f / 2; if (f % 2 == 0 ? vC[x] < uN[x] - 1.5 : vC[x] > 0.5) e = core(vP) * mix(0.35, 1.0, flat_) * vK.x; }
+#endif
+  vec3 N = normalize(uM * normalize(n + (ua * b.x + va * b.y)));
+#ifdef FIELD
+  N = about(N, vK.y);
+#endif
+  vec3 V = normalize(uEye - vW), col = vec3(0.0); float r = uSkin.y;
   // a large soft lamp up in the dark, the back light round the edges, and what the lit floor gives back
-  vec3 L = uFillP - vW; float d2 = dot(L, L); L /= sqrt(d2); col += vec3(0.82, 0.9, 1.0) * uSkin.z * (ggx(N, V, L, max(r, 0.42)) * 1.4 + 0.012 * max(dot(N, L), 0.0)) * 9.0 / d2;
+  vec3 L = uFillP - vW + vec3(vAt.x - uO.x, 0.0, vAt.y - uO.z); float d2 = dot(L, L); L /= sqrt(d2); col += vec3(0.82, 0.9, 1.0) * uSkin.z * (ggx(N, V, L, max(r, 0.42)) * 1.4 + 0.012 * max(dot(N, L), 0.0)) * 9.0 / d2;
   if (uBack.w > 0.0) { vec3 B = uBack.xyz - vW; float bd = dot(B, B); B /= sqrt(bd); col += uBackC * uBack.w * (ggx(N, V, B, r) + 0.01 * max(dot(N, B), 0.0)) / (bd + 0.2); }
   vec3 R = reflect(-V, N); float F = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0) * (1.0 - r * 0.6);
-  if (R.y < 0.0) { vec2 q = vW.xz + R.xz * (vW.y / max(-R.y, 0.05)) - uO.xz; q = q / (1.0 + abs(q)) * 0.5 + 0.5; col += textureLod(tMap, q, 1.0 + r * 3.0).rgb * uAlb * F * 2.0; }
+  // a mirror: the tubes, the lit air, the lamp behind, the other cubes, and the wet floor with the tubes in it once more
+  F = mix(F, 0.9, uMir.x); float soft = mix(r * r * 0.9, uMir.y, uMir.x); vec3 Q = vW + N * 0.004; float te = R.y < 0.0 ? vW.y / max(-R.y, 0.02) : 14.0; F *= mix(0.2, 1.0, flat_);
+#ifdef FIELD
+  { Hit h; float d = meet(vW + N * 0.02, R, 8, h); if (d > 0.0) { vec2 k = smoothstep(vec2(0.0), vec2(clamp(soft * d * 3.0, 0.001, 0.9)), 1.0 - abs(h.uv)); col += shine(h, clamp(log2(max((soft * d * 3.0 + d * px) * exp2(uTop), 1.0)), 0.0, uTop)) * F * k.x * k.y; te = min(te, d); } }
+#endif
+#ifdef ROOM
+  col += room(Q, R, soft, te) * F; if (R.y < 0.0) { vec3 w = vW + R * te; col += room(w, vec3(R.x, -R.y, R.z), soft + 0.12, 1e3) * F * (0.06 + 0.9 * pow(1.0 + R.y, 5.0)); }
+#endif
+  if (uMir.x > 0.0) { vec3 hz = vec3(0.0); float w;
+#ifdef FIELD
+    hz += fieldAir(Q, R, te, 5, 2);
+#else
+    for (float i = 0.0; i < 4.0; i++) { float s = toward(Q, R, uO, 0.0, te, (i + 0.5) / 4.0, 0.5, w); hz += air(Q + R * s) * w * 0.25; }
+#endif
+#ifdef ROOM
+    hz += roomAir(Q, R, te);
+#endif
+    if (uBack.w > 0.0) { float m = dot(uBack.xyz - Q, R), D = max(length(Q + R * m - uBack.xyz), 0.4); hz += uBackC * uBack.w * 0.08 * (atan((te - m) / D) + atan(m / D)) / D; }
+    col += hz * uHaze.x * F * uMir.x; }
+  if (R.y < 0.0) { vec2 q = vW.xz + R.xz * (vW.y / max(-R.y, 0.05)) - vAt; q = q / (1.0 + abs(q)) * 0.5 + 0.5; col += textureLod(tMap, q, 1.0 + r * 3.0).rgb * uAlb * F * 2.0 * vK.x; }
   col += air(vW + uM * n * 0.03) * (0.03 + F * 0.6) * 0.5; col *= uSkin.w; col = col * uTint + e;
   o = vec4(col / (1.0 + max(col.r, max(col.g, col.b))), length(uEye - vW));
 }`;
@@ -323,8 +538,18 @@ const DOT = HEAD + `in float vK; out vec4 o; uniform vec3 uC; void main() { floa
 const DUST_VS = HEAD + HASH + PLACE + AIR + `uniform mat4 uVP; uniform vec3 uEye; uniform float uTime, uSz; out vec3 vC; void main() { float i = float(gl_VertexID); vec3 a = vec3(h3(i, 1.0, 0.0), h3(i, 2.0, 0.0), h3(i, 3.0, 0.0)), v = vec3(h3(i, 4.0, 0.0), h3(i, 5.0, 0.0), h3(i, 6.0, 0.0)) - 0.5;
   vec3 p = fract(a + v * uTime * vec3(0.012, 0.02, 0.012)); p = (p - vec3(0.5, 0.0, 0.5)) * vec3(5.0, 2.4, 5.0); p.xz += uO.xz; p += 0.05 * sin(uTime * 0.4 + a * 40.0); p.y = abs(p.y);
   float big = 0.5 + 1.8 * pow(h3(i, 7.0, 0.0), 6.0); vec3 l = air(p); if (uBack.w > 0.0) { vec3 d = p - uBack.xyz; l += uBackC * uBack.w * 0.02 / (dot(d, d) + 0.3) * shade(p, uBack.xyz, 9.0); }
+  
+#ifdef ROOM
+  for (int j = 0; j < ROOM; j++) { vec3 u = uSb[j].xyz - uSa[j].xyz, r = p - uSa[j].xyz; r -= u * clamp(dot(r, u) / max(dot(u, u), 1e-4), 0.0, 1.0); l += uSc * uSa[j].w * uSw * 0.2 / (length(r) + 0.05); }
+#endif
   gl_Position = uVP * vec4(p, 1.0); float s = uSz * big / max(gl_Position.w, 0.1), z = max(s, 1.5); gl_PointSize = min(z, 14.0); vC = l * 3.0 * min(1.0, s * s / (z * z)) * smoothstep(0.1, 0.5, gl_Position.w) * (0.5 + 0.5 * sin(uTime * (0.6 + a.x) + i)); }`;
 const DUST = HEAD + `in vec3 vC; out vec4 o; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; vec3 c = vC * exp(-d * d * 3.0) * smoothstep(1.0, 0.6, d); o = vec4(c / (1.0 + max(c.r, max(c.g, c.b))), 0.0); }`;
+
+const TUBE_VS = HEAD + `
+uniform vec4 uSa[ROOM], uSb[ROOM]; uniform float uSw; uniform vec3 uEye; uniform mat4 uVP; uniform vec2 uRes; out vec2 vT; flat out float vL, vS;
+void main() { int v = gl_VertexID; vec2 q = vec2(float(v == 1 || v == 3 || v == 4), float(v == 2 || v == 4 || v == 5) * 2.0 - 1.0); if (v == 3) q = vec2(1.0, -1.0); vec3 A = uSa[gl_InstanceID].xyz, B = uSb[gl_InstanceID].xyz, d = normalize(B - A), P = mix(A, B, q.x), side = normalize(cross(d, P - uEye) + 1e-6);
+  float px = 2.0 * length(P - uEye) / (uRes.y * length(vec3(uVP[0][1], uVP[1][1], uVP[2][1]))), w = max(uSw, px * 0.5) + px; P += side * q.y * w + d * (q.x * 2.0 - 1.0) * uSw; gl_Position = uVP * vec4(P, 1.0); vT = vec2(q.x, q.y); vL = uSa[gl_InstanceID].w * min(1.0, uSw / (px * 0.5)); vS = w / px; if (uSa[gl_InstanceID].w <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
+const TUBE = HEAD + `in vec2 vT; flat in float vL, vS; out vec4 o; uniform vec3 uSc; void main() { vec3 c = uSc * vL * clamp((1.0 - abs(vT.y)) * vS, 0.0, 1.0); o = vec4(c / (1.0 + max(c.r, max(c.g, c.b))), 1.0 / gl_FragCoord.w); }`;
 
 /* ---------------------------------------------------------------- putting it together */
 const JOIN = HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D tScene, tHaze, tOld; uniform vec2 uHr; uniform float uK, uKeep;
@@ -348,5 +573,7 @@ const LAST = HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D t, tGlow; unifor
   vec2 q = vUv * 2.0 - 1.0; c *= mix(1.0, exp(-dot(q, q) * 0.7), uF.w); c *= uF.y; float m = max(c.r, max(c.g, c.b)); c = mix(c, vec3(dot(c, vec3(0.25, 0.6, 0.15))), smoothstep(1.0, 14.0, m) * 0.8);
   c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); c = mix(c, c * c * (3.0 - 2.0 * c), uF.z);
   float d = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); o = vec4(c + (d - 0.5) / 255.0, 1.0); }`;
-return { QUAD, ATLAS, LIGHTMAP, VOLUME, HAZE, FLOOR, CUBE_VS, CUBE, WIRE_VS, WIRE, DOT_VS, DOT, DUST_VS, DUST, JOIN, SOFTEN, BOKEH, FOCUS, DOWN, UP, LAST };
+return { QUAD, ATLAS, LIGHTMAP, VOLUME, HAZE, FLOOR, CUBE_VS, CUBE, WIRE_VS, WIRE, DOT_VS, DOT, DUST_VS, DUST, TUBE_VS, TUBE, JOIN, SOFTEN, BOKEH, FOCUS, DOWN, UP, LAST };
 })();
+// a shader with some of OPEN, FIELD, ROOM switched on: { FIELD: rows of haze, ROOM: number of tubes }
+Cube.variant = (src, on) => src.replace('#define PI', Object.keys(on).map(k => '#define ' + k + ' ' + on[k] + '\n').join('') + '#define PI');
