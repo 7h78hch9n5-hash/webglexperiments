@@ -238,7 +238,7 @@
     }
 
     // ---------------------------------------------------------------- the city: six columns of blocks to each side of the avenue, twenty rows
-    const log_ = [];
+    const log_ = [], spans = [];      // (spans: the bridges, for the flying traffic to keep clear of)
     // where the streets run: the cross streets (their y), the side streets on either hand (their x), and stretches of them that were built over
     let CROSS = Array.from({length: ROWS}, (_, j) => 60 * j), SIDES = [-1, 1].map(() => [0, 1, 2, 3, 4].map(k => AVE + 59 + 70 * k)), OVER_ = []; const closed = (x, y) => { for (const b of OVER_) if (x > b[0] && x < b[1] && y > b[2] && y < b[3]) return true; return false; };
     const lots = [], squares = [];
@@ -302,6 +302,7 @@
       } }
       // skybridges: across the avenue, and between neighbours along the street
       const bridge = (cx, cy, wx, wy, zz) => {
+        spans.push([cx, cy, wx, wy, zz]);
         const mb = new MB(), lie = wx > wy; mb.box(0, 0, 0, wx, wy, 5.5, 0); mb.box(0, 0, 5.5, wx + (lie ? 0 : 1), wy + (lie ? 1 : 0), 0.6, 1); const fm = R.choice(FACS.glass); for (const q of arange(-max(wx, wy) / 2 + 2, max(wx, wy) / 2, 4)) if (lie) mb.box(q, 0, -0.9, 0.5, wy + 0.9, 7.4, 1); else mb.box(0, q, -0.9, wx + 0.9, 0.5, 7.4, 1);
         for (const e of [-1, 1]) mb.box(lie ? 0 : e * wx * 0.4, lie ? e * wy * 0.4 : 0, -1.6, lie ? wx : 0.5, lie ? 0.5 : wy, 0.8, 1); const o = props({...PGLASS, dens: 3, themef: 0.8, themec: [1, 0.6, 0.3]}); o.rel = relief(o, mb, fm, cx, cy, false); put(mb, [fm, 'trim'], cx, cy, zz, {o});
         const nm = new MB(); nm.box(0, 0, -0.5, lie ? wx : 0.5, lie ? 0.5 : wy, 0.5, 0); put(nm, ['n_' + pick()], cx + (lie ? 0 : 3.5), cy + (lie ? 3.5 : 0), zz);
@@ -311,7 +312,7 @@
       if (even) for (const sgn of [-1, 1]) for (let k = 0; k < 5; k++) for (let j = 0; j < ROWS - 1; j++) { const a = G.get(sgn + ',' + k + ',' + j), b = G.get(sgn + ',' + k + ',' + (j + 1)); if (a && b && rnd() < 0.5) { const zt = min(a.h0, b.h0) - 12; if (zt > 70) { const y0 = a.y + a.d / 2, y1 = b.y - b.d / 2; bridge((a.x + b.x) / 2, (y0 + y1) / 2, 6.5, y1 - y0, U(60, min(zt, 330))); } } }
       flying(); giants(G); streets(); washes(ALL); return {G, ALL};
     }
-    // lanes of flying cars: tail lights one way, head lights the other
+    // the flying cars Blender had. They are lanes of light now (traffic, below); the dice are still thrown, so that what comes after them falls as it did
     const flyers = [];
     function flying() {
       const SH = [[[0.55, 0.86, 0.98, 1, 1, 0.97, 0.9, 0.72], [0.42, 0.24, 0.14, 0.1, 0.1, 0.13, 0.2, 0.36], [0.52, 0.6, 0.66, 0.7, 0.72, 0.72, 0.7, 0.6]], [[0.35, 0.7, 0.92, 1, 1, 1, 0.95, 0.85], [0.36, 0.2, 0.12, 0.1, 0.1, 0.1, 0.16, 0.3], [0.44, 0.56, 0.66, 0.74, 0.78, 0.8, 0.8, 0.72]], [[0.8, 0.95, 1, 1, 1, 1, 0.98, 0.92], [0.3, 0.16, 0.1, 0.08, 0.08, 0.08, 0.1, 0.2], [0.62, 0.84, 0.94, 0.96, 0.96, 0.96, 0.94, 0.86]]], CAN = [[0.3, 0.82, 0.72, 1], [0.36, 0.92, 0.7, 1.02], [0.04, 0.3, 0.93, 1]];
@@ -600,20 +601,25 @@
       for (const Y of CROSS) for (let x = 26; x < XT; x += 6) for (const s of [-1, 1]) for (const e of [-3, 3]) if (!SIDES[s > 0 ? 1 : 0].some(X => abs(x - X) < 5) && !closed(s * x, Y)) ground(s * x, Y + e, 6, 6, true);
       for (let y = 5; y < LEN; y += 10) for (let x = -XT + 5; x < XT; x += 10) if (abs(x) > 24) ground(x, y, 10, 10, false);
       const lamp = (x, y, z, ax, dr, half, m, tilt) => { const nx = ax ? dr : 0, ny = ax ? 0 : dr, l = hypot(1, tilt); tile(x, y, z, ax ? 0 : 1, ax ? 1 : 0, 0, nx / l, ny / l, tilt / l, half * 1.3, half, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); };
-      const RED = {e: [1, 0.16, 0.13], s: 1.1};      // (a tail lamp: on film it burns out to pink and its halo is red. Here the halo comes from the glow, so the lamp itself stays red)
-      for (const c of cars) { if (!mine()) continue; if (!seen(c.x, c.y, c.z + 1, 0, 0, 1)) continue; const L = c.big ? 9.5 : 4.5, W_ = c.big ? 2.5 : 1.8, h = c.big ? 3 : 1.4, z = c.z - 0.45, ux = c.ax ? 1 : 0, uy = c.ax ? 0 : 1, close = abs(c.x) < 60 && !small; if (close) { shone(c.x, c.y, z + h, 0, 0, 1, false, E); const m = MAT['body' + c.c].c, k = 0.6, sheen = 0.05; mirrored(c.x, c.y, z + h, 0, 0, 1, r3); tile(c.x, c.y, z + h * (c.big ? 1 : 0.55), ux, uy, 0, 0, 0, 1, L / 2, W_ / 2, m[0] * E[0] * k + r3[0] * sheen, m[1] * E[1] * k + r3[1] * sheen, m[2] * E[2] * k + r3[2] * sheen, TRIM, null); if (!c.big) tile(c.x, c.y, z + h, ux, uy, 0, 0, 0, 1, L * 0.22, W_ * 0.4, r3[0] * 0.12, r3[1] * 0.12, r3[2] * 0.12, TRIM, null); for (const s of [-1, 1]) tile(c.x - uy * s * W_ / 2, c.y + ux * s * W_ / 2, z + h * 0.3, ux, uy, 0, -uy * s, ux * s, 0, L / 2, h * 0.3, m[0] * E[0] * 0.5, m[1] * E[1] * 0.5, m[2] * E[2] * 0.5, TRIM, null); }
-        for (const e of [-0.62, 0.62]) for (const end of [1, -1]) { const x = c.x + ux * c.dr * end * L / 2 - uy * e, y = c.y + uy * c.dr * end * L / 2 + ux * e; lamp(x, y, c.z, c.ax, c.dr * end, c.q * 1.5, end > 0 ? MAT.t_white : RED, 1.2); } }
       for (const [x, y, z, w, d, h, mat] of tiny) { if (!mine()) continue; const m = MAT[mat]; if (mat === 'paint' && (small || !seen(x, y, z, 0, 0, 1))) continue; tile(x, y, z + h, 1, 0, 0, 0, 0, 1, w / 2, d / 2, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); if (mat === 'lamp') tile(x, y - d / 2, z + h / 2, 1, 0, 0, 0, -1, 0, w / 2, h / 2, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); }
-      for (const f of flyers) if (mine()) flyer(f);
     }
-    // a flying car: rounded rings from front to back, a cabin, lamps, lights under it
-    function flyer(f) {
-      const [w, b, h] = f.sh, cy = cos(f.yaw), sy = sin(f.yaw), E = [0, 0, 0], up = [0, 0, 0]; shone(f.x, f.y, f.z + 2, 0, 0, 1, true, E); shone(f.x, f.y, f.z - 1, 0, 0, -1, true, up); const at = (X, Y, Z) => { Y *= f.dr; return [f.x + X * cy - Y * sy, f.y + X * sy + Y * cy, f.z + Z + X * f.bank + Y * f.pit]; }, body = MAT[f.body].c;
-      const quad = (a, b_, c, d, col, lit) => { const e = [0, 1, 2].map(i => (b_[i] + c[i] - a[i] - d[i]) / 2), v = [0, 1, 2].map(i => (d[i] + c[i] - a[i] - b_[i]) / 2), l = hypot(...e), k = hypot(...v); if (l < 0.02 || k < 0.02) return; let m = [e[1] * v[2] - e[2] * v[1], e[2] * v[0] - e[0] * v[2], e[0] * v[1] - e[1] * v[0]]; const r = hypot(...m) || 1; m = m.map(q => q / r); const c_ = [0, 1, 2].map(i => (a[i] + b_[i] + c[i] + d[i]) / 4), out = (c_[0] - f.x) * m[0] + (c_[1] - f.y) * m[1] + (c_[2] - f.z - 0.5) * m[2]; if (out < 0) m = m.map(q => -q); const t = m[2] * 0.5 + 0.5; let R = [0, 1, 2].map(i => col[i] * mix(up[i], E[i], t)); if (lit) R = R.map((q, i) => q + lit[i] * max(0, 0.75 - abs(m[2]))); else { mirrored(c_[0], c_[1], c_[2], m[0], m[1], m[2], r3); R = R.map((q, i) => q * 0.7 + r3[i] * (0.05 + 0.25 * col[i])); } tile(...c_, ...e.map(q => q / l), ...m, l * 0.52, k * 0.52, ...R, WALL, null); };
-      const M = 12, ring = (t, wide, lo, hi) => Array.from({length: M}, (_, i) => { const a = i / M * TAU, c = Math.sign(cos(a)) * abs(cos(a)) ** 0.55, s = Math.sign(sin(a)) * abs(sin(a)) ** 0.55; return at(c * wide * f.W / 2, (0.5 - t) * f.L, (lo + hi) / 2 * f.H + s * (hi - lo) / 2 * f.H); }), loft = (R, col, lit) => { for (let i = 0; i + 1 < R.length; i++) for (let k = 0; k < M; k++) quad(R[i][k], R[i][(k + 1) % M], R[i + 1][(k + 1) % M], R[i + 1][k], col, lit); };
-      loft(w.map((_, i) => ring(i / 7, w[i], b[i], h[i])), body); const [ca, ce, cw, ch] = f.can, hh = t => { const q = t * 7, i = min(6, floor(q)); return mix(h[i], h[i + 1], q - i); }, U_ = [0, 0.7, 1, 1, 0.85, 0.1]; loft(U_.map((u, i) => { const t = mix(ca, ce, i / 5), z = hh(t) - 0.06; return ring(t, cw * (0.75 + 0.25 * u), z - 0.15, z + 0.06 + (ch - z) * u); }), [0.02, 0.022, 0.026], f.lit ? [0.35, 0.24, 0.13] : null);
-      const lamp = (X, Y, Z, a, c, m, ny, nz) => { const p = at(X, Y, Z), l = hypot(ny, nz); tile(...p, cy, sy, 0, 0, ny * f.dr / l, nz / l, a * 0.7, c * 0.9, m.e[0] * m.s, m.e[1] * m.s, m.e[2] * m.s, LAMP, null); }, w0 = w[0] * f.W / 2, h0 = (b[0] + h[0]) / 2 * f.H, w1 = w[7] * f.W / 2, h1 = (b[7] + h[7]) / 2 * f.H;
-      for (const e of [-1, 1]) { lamp(e * w0 * 0.72, f.L / 2 + 0.04, h0, 0.26, 0.09, MAT.t_white, 1, 0.3); lamp(e * w1 * 0.62, -f.L / 2 - 0.04, h1, 0.42, 0.09, MAT.t_red, -1, 0.3); lamp(e * f.W * 0.34, f.L * 0.27, 0.06 * f.H, 0.3, 0.4, MAT.under, 0.2, -1); lamp(e * f.W * 0.34, -f.L * 0.3, 0.06 * f.H, 0.3, 0.4, MAT.under, -0.2, -1); } if (f.blink) lamp(0, -f.L * 0.05, f.H * ch + 0.16, 0.5, 0.2, f.blink === 5 ? MAT.under2 : MAT.cabin, 0, 1);
+    /* the traffic drives, so it is not among the tiles (engine.js, streamsOver): straight lanes, in metres of the store's own axes, twelve numbers each: where one begins, how long it is;
+       which way it goes, 1 if it runs on into the next repeat; how fast (m/s), half as wide as a car is, how large its trail is, 1 if it is in the air. cars: lane, how far along,
+       its own number, its rank (from 0 to 4: how much traffic it takes for it to be there; at 4 they stand bumper to bumper) */
+    function traffic() {
+      const d = own(seed * 13 + 3), lanes = [], out = [], u = (a, b) => a + (b - a) * d();
+      const lane = (x, y, z, dx, dy, len, loop, v, air, gap) => { const i = lanes.length / 12; lanes.push(x, z, -y, len, dx, 0, -dy, loop ? 1 : 0, v, air ? 1.35 : 0.82, air ? 1.9 : 1, air ? 1 : 0); const l = []; for (let s = u(0, gap); s < len - (loop ? gap * 0.6 : 0); s += gap * (d() < 0.8 ? u(0.75, 1.3) : u(1.8, 5))) l.push(s);
+        const n = l.length, at = d(); l.forEach((s, k) => out.push(i, s, d(), 4 * ((k * 0.618034 + at) % 1))); };      // (the ranks are spread evenly along it)
+      // the open stretches of a street from a to b; round: it goes on for ever, and is one lane if nothing was built over it
+      const open = (a, b, shut, round_) => { const l = []; let from = null, o = 0; if (round_) { while (o < b - a && !shut(a + o)) o += 4; if (o >= b - a) return [[a, b, true]]; } for (let q = a + o; q <= b + o; q += 4) { const no = q > b + o - 4 || shut(round_ ? a + (q - a) % (b - a) : q); if (!no && from === null) from = q; if (no && from !== null) { if (q - from > 60) l.push([from, q, false]); from = null; } } return l; };
+      for (const x of [1.9, 4.4, 7, 10.5, 14, 17.5]) for (const s of [-1, 1]) for (const high of x === 10.5 || x === 14 ? [false, true] : [false]) lane(s * x, s > 0 ? 0 : LEN, high ? 29.3 : 0.5, 0, s, LEN, true, (high ? 25 : 21 - x * 0.45) * u(0.92, 1.08), false, 9);
+      for (const Y of CROSS) for (const s of [-1, 1]) for (const [a, b] of open(-XT, XT, x => closed(x, Y), false)) lane(s > 0 ? a : b, Y + s * 3.5, 0.5, s, 0, b - a, false, u(10, 15), false, 10);
+      for (const e of [-1, 1]) for (const X of SIDES[e > 0 ? 1 : 0]) for (const s of [-1, 1]) for (const [a, b, loop] of open(0, LEN, y => closed(e * X, y), true)) lane(e * X + s * 2.5, s > 0 ? a : b, 0.5, 0, s, b - a, loop, u(9, 14), false, 10);
+      // in the air: over the avenue at four heights, over every other cross street at one. Each lane at the height nearest to its own where no bridge is in the way
+      const clear = (z, x0, x1, y0, y1) => { let best = z, most = -1e9; for (let o = 0; o <= 30; o++) for (const q of o ? [z - o, z + o] : [z]) { let room = 9; for (const [cx, cy, wx, wy, zz] of spans) if (cx + wx / 2 > x0 && cx - wx / 2 < x1 && cy + wy / 2 > y0 && cy - wy / 2 < y1) room = min(room, q > zz ? q - zz - 7 : zz - q - 3); if (room - o * 0.05 > most) { most = room - o * 0.05; best = q; } } return best; };
+      for (const z of [110, 160, 212, 282]) for (const x of [7.5, 12]) for (const s of [-1, 1]) lane(s * x, s > 0 ? 0 : LEN, clear(z + u(-3, 3), s * x - 3, s * x + 3, 0, LEN), 0, s, LEN, true, (z > 200 ? 52 : 44) * (x < 10 ? 1.12 : 1) * u(0.96, 1.04), true, 24);
+      CROSS.forEach((Y, k) => { if (k % 2 === 0) for (const s of [-1, 1]) for (const [a, b] of open(-XT, XT, x => closed(x, Y), false)) if (b - a > 160) lane(s > 0 ? a : b, Y + s * 2.6, clear(u(85, 190), a, b, Y + s * 2.6 - 3, Y + s * 2.6 + 3), s, 0, b - a, false, u(30, 42), true, 26); });
+      return {lanes: Float32Array.from(lanes), streams: Float32Array.from(out)};
     }
 
     // ---------------------------------------------------------------- one share of it all, finished: packed as SplatTide.makeStore has it. One unit is ten metres
@@ -637,7 +643,7 @@
     }
     const tools = {fine, python, own, R, R2, K, T, FACS, PAL, MAT, MB, parts, put, signs, lights, greeble, solid: (x, y, z) => { const a = floor((x - X0) / V), c = floor(z / V); if (a >= 0 && a < VX && c >= 0 && c < VZ) solid[a + VX * (wy(floor(y / V)) + VY * c)] = 1; }, tile, lettered, as: v => { kind = v; }, within: (g, q, x, y, z) => GROUPS[g].some(p => p !== q && inside(p, x, y, z, 0.05)), film, shone, ray, hit: () => hitSign, free, seen, who, vnoise, worn, my, WALL, LAMP, OVER, TRIM};
     const path = () => { if (OTHER) return OTHER.path(); const l = []; for (let y = 0; y <= LEN; y += 10) l.push([way(y) / 10, -y / 10]); return l; };
-    return {tools, city, log_, parts, signs, lights, flyers, cars, tiny, prepare, glow, setAir, share, haze, path, way: () => ({path: path(), ...(OTHER && OTHER.more ? OTHER.more(tools) : {})}), J, cells: JX * JY * JZ, film, count: () => n};
+    return {tools, city, log_, parts, signs, lights, tiny, traffic, prepare, glow, setAir, share, haze, path, way: () => ({path: path(), ...(OTHER ? OTHER.more ? OTHER.more(tools) : {} : traffic())}), J, cells: JX * JY * JZ, film, count: () => n};
   }
 
   /* A team of workers. Each works out the whole city for itself (a second), then they share the slow part: first the light in the air, three times over, each time
@@ -662,7 +668,7 @@
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   // what the engine has to know of it (crisp 3: every splat is a flat piece that hides what lies behind it; own: the fog keeps the colours it was lit with)
-  const duskStore = (st, who, haze, path) => ({...st, who, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -50, y: 0, z: -122, sx: 2, sy: 2, sz: 2, along: [0, 0, -120], reach: 240, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 24, 0], yaw: 0, pitch: -0.26, unit: 2, floorY: 0, skyAt: 1000, thin: 45, crisp: 3,
+  const duskStore = (st, who, haze, path, more) => ({...st, who, traffic: {lanes: more.lanes, streams: more.streams, long: 1200, metre: 0.1, cars: []}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -50, y: 0, z: -122, sx: 2, sy: 2, sz: 2, along: [0, 0, -120], reach: 240, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 24, 0], yaw: 0, pitch: -0.26, unit: 2, floorY: 0, skyAt: 1000, thin: 45, crisp: 3,
     dry: true, fly: true, sight: 240, always: true, warps: {reach: 240, turn: 240}, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -120, yaw: 0}, path}});
   const CELLS = 50 * 60 * 36, GLOWS = 24, SHARES = 24;
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeDusk, raiseCity, duskWorker, duskStore});

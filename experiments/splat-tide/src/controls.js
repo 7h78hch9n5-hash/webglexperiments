@@ -119,10 +119,12 @@
           K('neonsp', 'Speed', 0, 3, .05, 1, still, '', () => LAMPS() && o.has('neon')),
           {type: 'buttons', when: LAMPS, buttons: [{label: 'Power dips now', onClick: () => o.dip && o.dip()}]}]},
         {name: 'Traffic', open: true, rows: [
-          K('cardens', 'Density', 0, 4, .05, 1, v => v ? Math.round(v * 100) + '%' : 'none', 'How many cars there are. 100%: as many as in Blender; at 400% every lane is full.', CARS),
+          K('cardens', 'Density', 0, 4, .05, 1, v => v ? Math.round(v * 100) + '%' : 'none', 'How many cars there are. At 400% every lane is full.', CARS),
+          K('carair', 'In the air', 0, 3, .05, 1, v => v ? Math.round(v * 100) + '%' : 'none', 'How many of them fly.', () => CARS() && o.skies()),
           K('carsp', 'Speed', 0, 3, .05, 1, still, 'How fast the traffic drives. At 100% you overtake the slow lane on the right and the others leave you behind.', CARS),
           K('carglow', 'Glow', 0, 3, .05, 1, off(x2), 'How brightly the bars burn: the light around them, on the road and in the haze.', CARS),
           {type: 'color', when: CARS, colors: [{k: 'c_car', label: 'Colour', value: '#ff1c12'}]},
+          {type: 'color', when: () => CARS() && o.skies(), colors: [{k: 'c_car2', label: 'Coming toward you', value: '#ffdcae'}]},
           sub('Trail', CARS),
           K('cartrail', 'Length', 0, 200, 5, 60, off(metres), 'How far behind each car its trail of points reaches before it has faded.', CARS),
           K('cardust', 'Points', .1, 3, .05, 1, x2, 'How many points a trail is made of.', () => CARS() && o.has('cartrail')),
@@ -367,7 +369,7 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), carrgb2: rgb(V.c_car2 || '#ffdcae'), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
