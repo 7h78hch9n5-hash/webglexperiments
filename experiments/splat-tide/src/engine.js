@@ -2253,7 +2253,7 @@ vec3 colourOf(vec3 at, vec3 way){ return mix(uCol2, uCol, smoothstep(-0.12, 0.12
 void main(){
   lane(); vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0; float s = aC.y, hw = L2.y; vec3 c = laneAt(s, 0.0, 0.82), w = c - uEye; float d = length(w); vA = laneAt(s, -hw, 0.82); vB = laneAt(s, hw, 0.82); vQ = q; vK = vec2(0.0, aD.x);
   vTone = colourOf(c, normalize(laneAt(s + 1.0, 0.0, 0.82) - c));
-  if (uPass > 2.5) vP = laneAt(s - (0.5 - 0.5 * q.y) * L2.x * uDrawn, q.x * hw, 0.82);
+  if (uPass > 2.5) vP = laneAt(s - (0.55 - 0.55 * q.y) * L2.x * uDrawn, q.x * max(hw, uPx * d * 1.1), 0.82);      // (never so thin that its line breaks up)
   else if (uPass > 1.5) { vQ = vec2(q.x * 5.0, q.y * 7.0 - 3.0); vP = mix(laneAt(s + vQ.y, vQ.x, 0.04), uEye, 0.012); if (L2.w > 0.5) vK.y = 0.0; }
   else { vec3 f = w / d, r = normalize(cross(f, abs(f.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), u = cross(r, f); float R = uPass > 0.5 ? hw + 2.8 : hw + 0.15 + uPx * d * 1.5; vP = c + (r * q.x + u * q.y) * R - f * (uPass > 0.5 ? min(1.5, d * 0.4) : 0.0); }
   vec4 mid = seenAt(c); vK.x = mid.w > 0.1 * uMetre ? pow(through(c, mid, vFog), 1.6) : 0.0; if (uPass < 0.5 && uPx * d > 0.45) vK.y = 0.0;      // (far off the light round it is all there is to see)
