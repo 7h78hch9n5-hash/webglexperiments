@@ -8,6 +8,7 @@
  *   node scripts/safari-check.js --only "Neon,Subway"         # only the entries whose name has one of these in it
  *   node scripts/safari-check.js --app "Google Chrome"        # another browser
  *   node scripts/safari-check.js --no-open                    # only serve; open the printed address yourself
+ *   node scripts/safari-check.js --video-only                 # only the videos
  *   node scripts/safari-check.js --no-video                   # leave the videos out
  *
  * Results go to check-shots/safari/ (stills, .mp4 files, report.json). The browser's window has to stay in front:
@@ -48,6 +49,7 @@ async function one(e) {
   errs = []; say(e.name); await open('/' + e.url); if (e.plain) { await wait(4000); return post({ name: e.name, look: '', errs: errs, fps: await fps(f.contentWindow, 1000) }); }
   if (!await until(function () { return ready(e); }, 180)) return post({ name: e.name, look: '', errs: errs.concat('never got ready') });
   var w = f.contentWindow, P = w.Confluence.render.panel, names = e.presets === 'all' ? [].map.call(f.contentDocument.querySelectorAll('.ctl-presets .ctl-plist .ctl-pitem'), function (b) { return b.dataset.name; }) : e.presets;
+  if (${argv.includes('--video-only')}) names = [];
   for (var i = 0; i < names.length; i++) { errs = []; say(e.name + ': ' + names[i]); var pic = null, n = 0; try { P.applyPreset(names[i]); await wait(400); await until(function () { return ready(e); }, 120); await wait(3000); n = await fps(w, 1500); pic = await w.Confluence.render.grab(640); } catch (x) { errs.push('still: ' + x.message); } await post({ name: e.name, look: names[i], errs: errs, fps: n, pic: typeof pic === 'string' ? pic : null }); }
   if (!VIDEO || !e.video) return; errs = []; got = null; say(e.name + ': a video of ' + e.video); P.applyPreset(e.video); P.set('cfx_aspect', '16:9'); P.set('cfx_w', 1280); P.set('cfx_secs', 2); P.set('cfx_fps', 30); await wait(1500);
   var t = performance.now(), last = ''; w.Confluence.render.start(); var ok = await until(function () { var x = f.contentDocument && f.contentDocument.querySelector('.cfx-progress .cfx-text'); if (x) last = x.textContent; return got || /could not|failed|cannot|stopped/i.test(last); }, 420);
