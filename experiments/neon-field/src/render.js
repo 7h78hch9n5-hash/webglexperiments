@@ -6,7 +6,7 @@ function makeNeonRenderer(canvas) {
   gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const phone = (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600) || /iPhone|iPad|Android/i.test(navigator.userAgent);
-  const MOST = phone ? 90 : 160, SUB = 6;
+  const MOST = phone ? 90 : 160, SUB = 6, LINES = phone ? 1500 : 5000;
 
   function program(vs, fs) {
     const p = gl.createProgram();
@@ -15,12 +15,12 @@ function makeNeonRenderer(canvas) {
       if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h));
       gl.attachShader(p, h);
     }
-    ['p', 'iA', 'iB', 'iC'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+    ['p', 'iA', 'iB', 'iC', 'iD', 'iE'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[a] = gl.getUniformLocation(p, a); }
     return { p, u };
   }
-  const P = { room: program(NF_VS, NF_ROOM), haze: program(NF_VS, NF_HAZE), core: program(NF_CORE_V, NF_CORE_F), light: program(NF_VS, NF_LIGHT), trail: program(NF_VS, NF_TRAIL), film: program(NF_VS, NF_FILM) };
+  const P = { floor: program(NF_VS, NF_FLOOR), haze: program(NF_VS, NF_HAZE), core: program(NF_CORE_V, NF_CORE_F), link: program(NF_LINK_V, NF_LINK_F), blur: program(NF_VS, NF_BLUR), light: program(NF_VS, NF_LIGHT), trail: program(NF_VS, NF_TRAIL), film: program(NF_VS, NF_FILM) };
 
   function tex(w, h, inF, f, t, data, filt = gl.NEAREST, wrap = gl.CLAMP_TO_EDGE) {
     const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); gl.texImage2D(gl.TEXTURE_2D, 0, inF, w, h, 0, f, t, data);
@@ -60,36 +60,50 @@ function makeNeonRenderer(canvas) {
   const inst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, inst); gl.bufferData(gl.ARRAY_BUFFER, MOST * SUB * 48, gl.DYNAMIC_DRAW);
   for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
 
+  const lines = gl.createVertexArray(); gl.bindVertexArray(lines); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const lineBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferData(gl.ARRAY_BUFFER, LINES * 80, gl.DYNAMIC_DRAW);
+  for (let i = 0; i < 5; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 80, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
+
   let W = 0, H = 0, T = {}, flip = 0, fresh = true;
   function size(w, h, small) {
     const sw = Math.max(2, Math.round(w / small)), sh = Math.max(2, Math.round(h / small));
     if (w === W && h === H && T.haze && T.haze.w === sw && T.haze.h === sh) return;
     Object.values(T).forEach(drop); W = canvas.width = w; H = canvas.height = h; fresh = true;
-    T = { room: target(w, h), haze: target(sw, sh, 2, gl.LINEAR), core: target(w, h), now: target(w, h), t0: target(w, h), t1: target(w, h) };
+    const f = Math.sqrt(w * h) / 330, gw = Math.max(2, Math.round(w / f)), gh = Math.max(2, Math.round(h / f)), hw = Math.max(2, gw >> 2), hh = Math.max(2, gh >> 2);   // the glow: always about the same share of the picture
+    T = { far: target(w, h), haze: target(sw, sh, 2, gl.LINEAR), core: target(w, h), link: target(w, h), linkB: target(w >> 1 || 1, h >> 1 || 1, 1, gl.LINEAR), g0: target(gw, gh, 1, gl.LINEAR), g1: target(gw, gh, 1, gl.LINEAR), h0: target(hw, hh, 1, gl.LINEAR), h1: target(hw, hh, 1, gl.LINEAR), now: target(w, h), t0: target(w, h), t1: target(w, h) };
   }
   const bind = (i, t, d3) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(d3 ? gl.TEXTURE_3D : gl.TEXTURE_2D, t); };
-  /** F: everything about this frame (app.js fills it). bars / n: the table now; cores / nc: the same bars at several moments of the frame, for smooth trails. */
-  function draw(F, bars, n, cores, nc) {
+  /** F: everything about this frame (app.js fills it). bars / n: the table now; cores / nc: the same bars at several moments of the frame, for smooth trails; links / nl: the lines between them. */
+  function draw(F, bars, n, cores, nc, links, nl) {
     const go = (q, t, extra) => {
       gl.useProgram(q.p); const u = q.u; gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.f : null); const w = t ? t.w : W, h = t ? t.h : H; gl.viewport(0, 0, w, h);
       for (const k in u) { const v = k === 'uRes' ? [w, h] : extra && extra[k] !== undefined ? extra[k] : F[k]; if (v === undefined) continue;
-        if (k === 'uN' || k === 'uBoxN' || TEX.has(k)) gl.uniform1i(u[k], v); else if (k === 'uBox') { if (v.length) gl.uniform4fv(u[k], v); } else if (typeof v === 'number') gl.uniform1f(u[k], v); else gl['uniform' + v.length + 'fv'](u[k], v); }
+        if (k === 'uN' || TEX.has(k)) gl.uniform1i(u[k], v); else if (typeof v === 'number') gl.uniform1f(u[k], v); else gl['uniform' + v.length + 'fv'](u[k], v); }
     };
-    const TEX = draw.TEX || (draw.TEX = new Set(['uBars', 'uNoise', 'uRoom', 'uHazeA', 'uHazeB', 'uCores', 'uGround', 'uNow', 'uOld']));
+    const TEX = draw.TEX || (draw.TEX = new Set(['uBars', 'uNoise', 'uFar', 'uHazeA', 'uHazeB', 'uCores', 'uGround', 'uNow', 'uOld', 'uLinks', 'uLinksB', 'uGlowA', 'uGlowB']));
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true);
-    for (let i = 0; i < 9; i++) bind(i, null);
+    for (let i = 0; i < 13; i++) bind(i, null);
     bind(0, table); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); if (n) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, n, gl.RGBA, gl.FLOAT, bars);
     bind(7, cube, true); F.uBars = 0; F.uNoise = 7; F.uN = n;
     gl.bindVertexArray(tri);
-    go(P.room, T.room); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    bind(1, T.room.t[0]); go(P.haze, T.haze, { uRoom: 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    go(P.floor, T.far); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    bind(1, T.far.t[0]); go(P.haze, T.haze, { uFar: 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(quads); gl.bindBuffer(gl.ARRAY_BUFFER, inst); if (nc) gl.bufferSubData(gl.ARRAY_BUFFER, 0, cores, 0, nc * 12);
-    go(P.core, T.core, { uRoom: 1 }); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE); if (nc) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nc); gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
+    go(P.core, T.core, { uFar: 1 }); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE); if (nc) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nc); gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
+    F.uNet = nl ? 1 : 0;
+    if (nl) {
+      gl.bindVertexArray(lines); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, links, 0, nl * 20); gl.blendFunc(gl.ONE, gl.ONE); gl.enable(gl.BLEND);
+      for (const [t, m] of [[T.link, 1], [T.linkB, -1], [T.g0, 1]]) { if (m < 0 && !F.uWet) continue; go(P.link, t, { uMir: m, uPale: t === T.link ? 1 : t === T.linkB ? .3 : 0 }); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nl); }
+      gl.disable(gl.BLEND); gl.bindVertexArray(tri);
+      const blur = (a, b, s) => { bind(6, a.t[0]); go(P.blur, b, { uNow: 6, uStep: s }); gl.drawArrays(gl.TRIANGLES, 0, 3); }, g = T.g0, q = T.h0;
+      blur(g, T.g1, [1 / g.w, 0]); blur(T.g1, g, [0, 1 / g.h]); blur(g, q, [1 / q.w, 0]); blur(q, T.h1, [0, 1 / q.h]); blur(T.h1, q, [1 / q.w, 0]); bind(6, null);
+      bind(9, T.link.t[0]); bind(10, T.linkB.t[0]); bind(11, g.t[0]); bind(12, q.t[0]);
+    }
     gl.bindVertexArray(tri); bind(2, T.haze.t[0]); bind(3, T.haze.t[1]); bind(4, T.core.t[0]); bind(5, ground);
-    go(P.light, T.now, { uRoom: 1, uHazeA: 2, uHazeB: 3, uCores: 4, uGround: 5, uSmall: [T.haze.w, T.haze.h] }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    go(P.light, T.now, { uFar: 1, uHazeA: 2, uHazeB: 3, uCores: 4, uGround: 5, uLinks: 9, uLinksB: 10, uGlowA: 11, uGlowB: 12, uSmall: [T.haze.w, T.haze.h] }); gl.drawArrays(gl.TRIANGLES, 0, 3);
     let last = T.now;
     if (F.uKeep > 0) { const a = flip ? T.t1 : T.t0, b = flip ? T.t0 : T.t1; flip ^= 1; bind(6, T.now.t[0]); bind(8, a.t[0]); go(P.trail, b, { uNow: 6, uOld: 8, uKeep: fresh ? 0 : F.uKeep }); gl.drawArrays(gl.TRIANGLES, 0, 3); last = b; fresh = false; } else fresh = true;
     bind(6, last.t[0]); go(P.film, null, { uNow: 6 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  return { gl, size, draw, MOST, SUB, phone, clearTrails: () => { fresh = true; } };
+  return { gl, size, draw, MOST, LINES, SUB, phone, clearTrails: () => { fresh = true; } };
 }
