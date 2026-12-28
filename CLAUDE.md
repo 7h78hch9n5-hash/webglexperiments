@@ -1540,6 +1540,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Patterns: emit() in EMIT, used for both the sharp faces and the atlas: layouts whole / tiles / uneven / seams / squares / bars / maze, played by plays() from the piece's place on the cube, so waves run over the edges. A new pattern = a layout there.
   The underside's mirror image on rough ground is summed exactly (`level` in FLOOR) while the cube lies level; with the ray samples alone it was grainy. The other faces, and any face of a tilted cube, use the samples (uTaps).
   The underside gets 3.2 x the light for the same setting (it is only seen in the floor). It has its own glow and light trails because they need the light before it is squeezed to screen colours. Bar: Pulse (S), Next pattern (N), Deal again (V), Blackout (X).
+  Checked in the sandbox (stills of every preset but Long exposure's feel, desktop, 390 wide) and on the Mac Studio (Chrome engine): about 10 ms a frame at 2560 x 1440. NOT: Safari, a real phone, an MP4, real music, the feel of the motion.
 
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
 
