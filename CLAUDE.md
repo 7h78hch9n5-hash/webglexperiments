@@ -1769,7 +1769,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   their number, lit by the tubes (RAIN), rings in the floor's slope (rings()). Pointer (its own icon in the rail, the kit moves a group of that name): touched() keeps a warmth and a lean per tube.
   Lens tab: Slow shutter = the mean of the light while it is open (NL_OPEN / NL_SHUT in src/lens.js; `shutlight` weighs bright light more), flow / shots / build; tubes are drawn at six moments between frames, each with the camera as it
   stood then (F.moments), links, haze and reflections only once a frame. Splitter lens = Splat Tide's shaders copied, on the finished picture: change a glass in both.
-- Light trails (`trails`): the brightest of now and what is left of before; the tubes are drawn at six moments between two frames so the trail has no gaps. Its own.
+- Light trails (`trails`): the brightest of now and what is left of before; the tubes are drawn at six moments between two frames so the trail has no gaps.
 - A preset sets all clocks back to 0 (bars start upright). Actions Wave (W), Quarter turn (Q), Strike (X), New field (N), also as reactions.
+- Third pass on the Mac Studio, ms a frame at 1080p / 4K: Neon field 3.8 / 8.5, Shape shifter 7.5 / 17.5, Neon organ 7.1 / 17.3, Between two waters 6.5 / 17.7, Neon rain 4.4 / 10.4, Slow shutter 5.3 / 11.1, Cut glass 6.4 / 17.7.
 - Mac Studio, a frame drawn and read back: the opening look 5 ms at 1080p, 9 at 4K; full fields (150 bars) 9 to 10 at 1080p, 17 at 2560 x 1440, 23 at 4K. Live drawing is held at 3.1 million pixels, a video is always full size.
-  Checked: stills of all presets, panel, phone size, two looks on the Mac. NOT: Safari, a real phone, an MP4, real music, the motion judged by eye. Not in the studio. Not on main until the owner says so.
+  Checked: stills of all presets, panel, phone size, a made-up beat file, a 2 s MP4 of Neon organ (sandbox). NOT: Safari, a real phone, real music, the motion judged by eye. Not in the studio. Not on main until the owner says so.
