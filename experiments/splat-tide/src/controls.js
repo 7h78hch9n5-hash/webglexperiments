@@ -119,10 +119,12 @@
           K('neonsp', 'Speed', 0, 3, .05, 1, still, '', () => LAMPS() && o.has('neon')),
           {type: 'buttons', when: LAMPS, buttons: [{label: 'Power dips now', onClick: () => o.dip && o.dip()}]}]},
         {name: 'Traffic', open: true, rows: [
-          K('cardens', 'Density', 0, 4, .05, 1, v => v ? Math.round(v * 100) + '%' : 'none', 'How many cars there are. 100%: as many as in Blender; at 400% every lane is full.', CARS),
+          K('cardens', 'Density', 0, 4, .05, 1, v => v ? Math.round(v * 100) + '%' : 'none', 'How many cars there are. At 400% every lane is full.', CARS),
+          K('carair', 'In the air', 0, 3, .05, 1, v => v ? Math.round(v * 100) + '%' : 'none', 'How many of them fly.', () => CARS() && o.skies()),
           K('carsp', 'Speed', 0, 3, .05, 1, still, 'How fast the traffic drives. At 100% you overtake the slow lane on the right and the others leave you behind.', CARS),
           K('carglow', 'Glow', 0, 3, .05, 1, off(x2), 'How brightly the bars burn: the light around them, on the road and in the haze.', CARS),
           {type: 'color', when: CARS, colors: [{k: 'c_car', label: 'Colour', value: '#ff1c12'}]},
+          {type: 'color', when: () => CARS() && o.skies(), colors: [{k: 'c_car2', label: 'Coming toward you', value: '#ffdcae'}]},
           sub('Trail', CARS),
           K('cartrail', 'Length', 0, 200, 5, 60, off(metres), 'How far behind each car its trail of points reaches before it has faded.', CARS),
           K('cardust', 'Points', .1, 3, .05, 1, x2, 'How many points a trail is made of.', () => CARS() && o.has('cartrail')),
@@ -350,6 +352,9 @@
     {name: 'Signs only', desc: 'For the Neon Highway: no buildings at all, only the road, the traffic and a drift of neon signs.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: .15, air: .6, airpatch: .15, airdrift: 1, fog: 0, fov: 62, breath: .2, drift: 0, bloom: .4, glowwide: .45, ptr: 0, hal: .1, grain: .08, chroma: .05, neon: .05, bank: 4, bare: 'none', boards: 'off', floaty: .7}},
     {name: 'Fog City ring', desc: 'For Fog City: the whole city bends up, closes into a ring and hangs upside down in the fog overhead.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 92, breath: .5, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .15, cityup: 1, pitch: 55}},
     {name: 'Fog City wrung', desc: 'For Fog City: the avenue bends away to the right while the city rolls over around you.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 70, breath: .5, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .15, cityup: 0.35, cityside: 0.4, citytwist: 0.45, pitch: 6}},
+    {name: 'Fog City slow shutter', desc: 'For Fog City: half a second of flight in every picture, windows and traffic drawn out into streaks.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 62, breath: .3, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .08, shutter: .5, shutlight: .7, shutflash: .1}},
+    {name: 'Fog City light trails', desc: 'For Fog City: the camera hangs still over the avenue, the shutter stays open and the traffic becomes rivers of light.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 55, breath: 0, sway: 0, glide: 0, pitch: -12, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .08, cartrail: 0, cardens: 2, shutter: 4, shutlight: 1}},
+    {name: 'Slow shutter', desc: 'For any scene: half a second in every picture, as you move everything is drawn out into light.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: 0, bloom: .5, hal: .2, shutter: .5, shutlight: .7, shutflash: .12}},
     {name: 'Slow shutter drive', desc: 'For the Neon Highway: half a second of driving in every picture, signs and lamps drawn out into streaks.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: 0, air: 1, airpatch: .15, airdrift: 1, fog: 0, fov: 70, breath: .2, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .15, grain: .12, chroma: .05, neon: .05, bank: 4, cartrail: 0, shutter: .5, shutlight: .7, shutflash: .1}},
     {name: 'Light trails', desc: 'For the Neon Highway: the camera stands still over the road, the shutter stays open and the traffic draws lines of light.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: 0, air: 1, airpatch: .15, airdrift: 1, fog: 0, fov: 62, breath: 0, sway: 0, drift: 0, glide: 0, up: 3.5, pitch: -7, bloom: .45, glowwide: .5, ptr: 0, hal: .15, grain: .12, chroma: .05, neon: .05, cartrail: 0, cardens: 4, shutter: 5, shutlight: 1}},
     {name: 'Zoom burst', desc: 'One photo after another, each with the lens pulled in while the shutter is open.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: 0, bloom: .6, hal: .3, shutter: .5, shutway: 'shots', shutlight: .7, shutzoom: .6, shutflash: .15}},
@@ -371,7 +376,7 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), gfrgb: rgb(V.c_gf || '#38c6ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), carrgb2: rgb(V.c_car2 || '#ffdcae'), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), gfrgb: rgb(V.c_gf || '#38c6ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
@@ -415,9 +420,9 @@
   /* what in the picture a tracker can lock onto, for a view */
   const trackOf = view => [['lasers', 'Lasers', 'each beam as it flashes, where it stands.'], ['lights', 'Lights', 'the small wandering lights.'], ['scan', 'Scan', 'spots the scan is passing over.'], ['marks', 'Marks', 'the marks of the network.']]
     .map(([id, name, tip]) => ({id, name, tip, points: () => { const v = view(); return v ? v.spots(id) : []; }}));
-  /* scenes that are finished enough for the previews but not published yet: on the live site they and their presets are left out. To publish one, take it off this list */
+  /* scenes that are finished enough for the previews but not published yet: on the live site they and their presets are left out. To hold one back, put it on this list (none at the moment) */
   const live = /\.github\.io$/.test(location.hostname) && !location.pathname.includes('/preview/');
-  const HELD = live ? ['dusk', 'subway'] : [], LOOKS = {dusk: 'Fog City', subway: 'Subway'};      // (LOOKS: how the names of a scene's presets begin)
+  const HELD = live ? [] : [], LOOKS = {dusk: 'Fog City', subway: 'Subway'};      // (LOOKS: how the names of a scene's presets begin)
   for (let i = PRESETS.length; i--;) if (HELD.some(id => PRESETS[i].name.startsWith(LOOKS[id]))) PRESETS.splice(i, 1);
   Object.assign(SplatTide, {HELD, setGate, trackOf, tabs, PRESETS, numbers, createClock});
 })();
