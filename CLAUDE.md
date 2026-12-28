@@ -1790,4 +1790,4 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   A pass is planted where the camera stood (S.scans, six at most, oldest first; radar goes along with you). scRun() in the shaders and NC.run() in JS say how far along its way a place lies: change both together.
   Everything follows from how long ago a pass came by: the line (EARTH, LIGHT), the sheet in the haze (HAZE, scHaze), dust, tubes (NC.tube: flare, Darken the rest), glow, rocks.
   Lifted rocks are a second batch in NG_FLY_V (uByScan, lifted()), beside those of Reverse gravity; they lie still until a pass comes and are not lifted again while in the air, which is why a pass is only forgotten once the one after it is over too.
-  Rubble: NG_BIT_V, uWake.w. Its shadows stay as they were. Action Scan (key C), reaction `scan`. NOT: Safari, a real phone, an MP4, the motion judged by eye.
+  Rubble: NG_BIT_V, uWake.w. Its shadows stay as they were. Action Scan (key C), reaction `scan`. Mac Studio at 2033 x 1525, ms a frame: Neon field 4.9, with the scanner 8.2, Scanner 10.6 (6.7 without), Radar 6.6, Shockwave 10.4. NOT: Safari, a real phone, an MP4, the motion judged by eye.
