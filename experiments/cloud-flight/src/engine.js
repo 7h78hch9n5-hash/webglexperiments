@@ -105,7 +105,7 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     bind(0, V, noiseTex); bind(1, V, formTex); bind(2, V, field.tex); bind(3, V, light.tex);
     if (fid !== formKey) { const f = buildForm(P.cloud, P.seed >>> 0); offset = f.offset; gl.activeTexture(gl.TEXTURE1); gl.texSubImage3D(V, 0, 0, 0, 0, ...formGrid, gl.RED, gl.UNSIGNED_BYTE, f.data); formKey = fid; }
     const sun = direction(P.bearing * rad, P.elevation * rad);
-    const base = {span: c.span, kind: c.kind, origin: [0, c.center, 0], offset, sun, extinction: c.extinction * P.density, erosion: P.erosion, growth: P.grow, age: P.age, cells: 0, form: 1, field: 2, lighting: 3};
+    const base = {span: c.span, kind: c.kind, alone: P.alone ? 1 : 0, origin: [0, c.center, 0], offset, sun, extinction: c.extinction * P.density, erosion: P.erosion, growth: P.grow, age: P.age, cells: 0, form: 1, field: 2, lighting: 3};
     const sid = [fid, P.erosion.toFixed(2), P.grow.toFixed(2)].join(), k = Math.floor(P.age / STEP), part = P.age / STEP - k; let step = false;
     changed = sid !== fieldKey;
     if (changed || k < at || k > at + 1) { make(keys[0], base, k); make(keys[1], base, k + 1); at = k; done = 0; }
@@ -116,7 +116,7 @@ CloudFlight.createView = async function (gl, cellsUrl) {
       bind(2, V, null); bind(3, V, null); bake(field, blend, {...base, keyA: keys[0].unit, keyB: keys[1].unit, between: part, fuller: P.fuller}); bind(2, V, field.tex); gl.generateMipmap(V); bind(3, V, light.tex); shown = now; still = 0;
     }
     if (changed) { readBack(c); asked = false; fieldKey = sid; } else if (step) askBack();
-    const lid = [fieldKey, P.elevation.toFixed(1), P.bearing.toFixed(1), P.density.toFixed(2)].join();
+    const lid = [fieldKey, P.alone, P.elevation.toFixed(1), P.bearing.toFixed(1), P.density.toFixed(2)].join();
     if (lid !== lightKey) { bind(3, V, null); bake(light, shine, base); bind(3, V, light.tex); gl.generateMipmap(V); lightKey = lid; still = 9; }
     else if (still < 4) { still++; quarter = (quarter + 1) % 4; bind(3, V, null); bake(light, shine, base, quarter * LSLABS / 4, (quarter + 1) * LSLABS / 4); bind(3, V, light.tex); gl.generateMipmap(V); }
     return {base, changed};
@@ -144,7 +144,7 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     const s = base.sun, [yaw, pitch] = angles, plane = 2 * Math.tan(fov * .5), hz = s[0] * Math.sin(yaw) + s[2] * Math.cos(yaw), dz = hz * Math.cos(pitch) + s[1] * Math.sin(pitch), x = s[0] * Math.cos(yaw) - s[2] * Math.sin(yaw), y = s[1] * Math.cos(pitch) - hz * Math.sin(pitch), q = Math.max(.01, dz) * plane, cr = Math.cos(cam.roll), sr = Math.sin(cam.roll);
     const emitter = [.5 + (x * cr + y * sr) * h / (q * w), .5 + (y * cr - x * sr) / q], edge = Math.min(emitter[0], emitter[1], 1 - emitter[0], 1 - emitter[1]), energy = dz > 0 ? Math.min(1, Math.max(0, edge * 8)) * P.rays * P.haze * lamp.halo : 0;
     gl.viewport(0, 0, w, h);
-    finish({...lights, imageTex: 8, seenA: 6, seenB: 7, resolution: [w, h], small: [sw, sh], emitter, shaft: direct.map(c => Math.sqrt(c) * energy * 1.54), eye, angles, fov, roll: cam.roll, exposure: P.exposure, glow: P.bloom, sharpen: .3, haze, white: P.white});
+    finish({...lights, imageTex: 8, seenA: 6, seenB: 7, resolution: [w, h], small: [sw, sh], emitter, shaft: direct.map(c => Math.sqrt(c) * energy * 1.54), eye, angles, fov, roll: cam.roll, exposure: P.exposure, glow: P.bloom, sharpen: .3, haze, white: P.white, tubed: P.tubed});
     tri(); gl.bindVertexArray(null);
     was = {eye, angles, fov, roll: cam.roll}; fresh = false; seq++;
   }

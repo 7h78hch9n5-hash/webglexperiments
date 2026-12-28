@@ -1,6 +1,7 @@
 /* The clouds and their moods: which kinds there are, how each is put together from soft blobs, and the light and sky of each mood.
    From Cloud Lab by Lovis Odin (MIT, see LICENSE-cloud-lab.txt). Changed: every kind repeats for ever (spans that divide 1000 km), "towers" is new, and
-   each kind says how high to fly (fly, in km) and how tall the way may be (room). */
+   each kind says how high to fly (fly, in km) and how tall the way may be (room). Kinds that can also stand alone in the sky (One cloud) say where their middle is and
+   how large they are against a single heap (one). */
 'use strict';
 const CloudFlight = {};
 (() => {
@@ -9,11 +10,11 @@ const clouds = {
   towers: {kind:8, name:'Towers', span:[25,9,25], center:2.6, extinction:30, fly:1.9, room:1.3},
   sea: {kind:7, name:'Sea of clouds', span:[25,7,25], center:1.3, extinction:21, fly:2.2, room:.5},
   stratocumulus: {kind:5, name:'Broken deck', span:[20,6,20], center:1.1, extinction:20, fly:1.55, room:.5},
-  cumulus: {kind:0, name:'Single clouds', span:[12.5,7.5,12.5], center:2, extinction:36, fly:1.9, room:1.1},
-  cumulonimbus: {kind:1, name:'Thunderheads', span:[20,14,20], center:5, extinction:24, fly:4.6, room:2.2},
-  supercell: {kind:6, name:'Supercell', span:[25,12,25], center:3.3, extinction:27, fly:2.4, room:1.4},
+  cumulus: {kind:0, name:'Single clouds', span:[12.5,7.5,12.5], center:2, extinction:36, fly:1.9, room:1.1, one:[1.95,1]},
+  cumulonimbus: {kind:1, name:'Thunderheads', span:[20,14,20], center:5, extinction:24, fly:4.6, room:2.2, one:[4.7,1.9]},
+  supercell: {kind:6, name:'Supercell', span:[25,12,25], center:3.3, extinction:27, fly:2.4, room:1.4, one:[3.7,2]},
   mammatus: {kind:4, name:'Hanging canopy', span:[20,9,20], center:2.2, extinction:19, fly:1.35, room:.6},
-  lenticular: {kind:3, name:'Wave clouds', span:[12.5,8,12.5], center:2, extinction:19, fly:2.1, room:.8},
+  lenticular: {kind:3, name:'Wave clouds', span:[12.5,8,12.5], center:2, extinction:19, fly:2.1, room:.8, one:[2.1,1]},
   cirrus: {kind:2, name:'Ice streamers', span:[20,9,20], center:3, extinction:2.25, fly:2.6, room:1}
 };
 // Linear RGB. Separate sky, scattered skylight and key spectra let the cloud

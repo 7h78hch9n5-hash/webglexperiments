@@ -36,7 +36,7 @@ const pct = v => Math.round(v * 100) + '%', off = f => v => v ? f(v) : 'off', de
 const K = (k, label, min, max, value, format, tip, more) => Object.assign({k, label, min, max, step: max - min > 30 ? 1 : .01, value, format, tip}, more || {});
 const C = (k, label, options, value, tip, more) => Object.assign({k, label, options, value, seg: true, tip}, more || {});
 const L = CloudFlight.lighting, NEON = ['#ff2d78', '#19e3ff', '#8a4dff', '#ff8a1f'];
-const lit = () => V.nlight > 0;
+const lit = () => V.nlight > 0, one = () => V.solo === 'one', litOne = () => lit() && one(), litWay = () => lit() && !one();
 const PALS = [
   {name: 'Arcade', colors: NEON}, {name: 'Cold', colors: ['#19e3ff', '#3d7bff', '#7dffe0', '#8a4dff']}, {name: 'Ember', colors: ['#ff3a1f', '#ff8a1f', '#ffc53d', '#ff2d78']},
   {name: 'Pink', colors: ['#ff2d9b', '#ff6ab8', '#d94dff', '#ff3d5a']}, {name: 'Acid', colors: ['#b7ff1f', '#1fff8f', '#19e3ff', '#f4ff3d']}, {name: 'White', colors: ['#fff1e0', '#e6f1ff', '#ffffff', '#ffe6f1']}, {name: 'Red', colors: ['#ff1f2e', '#ff3a1f', '#ff1f5a', '#ff5a3a']},
@@ -46,21 +46,27 @@ const TABS = [
     {name: 'Neon', open: true, rows: [
       K('nlight', 'Brightness', 0, 3, 1, off(pct), 'How bright the neon is, and with it the cloud it lights. 0: no neon.'),
       {k: 'nshape', label: 'Shape', options: [['ring', 'Rings'], ['tri', 'Triangles'], ['square', 'Squares'], ['bar', 'Bars'], ['cross', 'Crosses'], ['wave', 'Waves'], ['mix', 'Mixed']], value: 'ring', when: lit},
-      C('nplace', 'Hangs', [['way', 'On your way'], ['cloud', 'In the clouds'], ['both', 'Both']], 'both', 'On your way: you fly through each one. In the clouds: beside you, inside the cloud.', {when: lit}),
+      C('nplace', 'Hangs', [['way', 'On your way'], ['cloud', 'In the clouds'], ['both', 'Both']], 'both', 'On your way: you fly through each one. In the clouds: beside you, inside the cloud.', {when: litWay}),
       {type: 'sub', text: 'Shape', when: lit},
       K('nsize', 'Size', .1, 3, .62, km, 'From the middle to the edge.', {when: lit}),
+      C('nshow', 'Tubes', [['on', 'Seen'], ['off', 'Only their light']], 'on', 'Only their light: the cloud glows, and you never see where it comes from.', {when: lit}),
       K('nvary', 'Size varies', 0, .9, .3, off(pct), '', {when: lit}),
       K('ntube', 'Tube', 2, 80, 14, v => Math.round(v) + ' m', 'How thick the glowing tube is.', {when: lit}),
       K('ntilt', 'Tilted', 0, 1, .25, off(pct), '0: they all face you. High: turned every way.', {when: lit}),
       K('nspin', 'Turns', -90, 90, 0, v => v ? Math.round(v) + '°/s' : 'still', '', {when: lit}),
       K('nbob', 'Drifts', 0, 2, .4, off(x2), 'How far they float up and down.', {when: lit}),
+      {type: 'sub', text: 'Coming and going', when: litOne},
+      K('nstay', 'Stays on', .5, 30, 7, v => v.toFixed(1) + ' s', 'About how long a light stays before it goes out and another comes on somewhere else.', {when: litOne}),
+      K('nfade', 'Fades over', .02, 4, .9, v => v.toFixed(2) + ' s', 'Short: they snap on and off. Long: they swell up and die away.', {when: litOne}),
+      {type: 'buttons', when: litOne, buttons: [{label: 'Lights elsewhere', onClick: () => elsewhere()}]},
       {type: 'sub', text: 'Spacing', when: lit},
-      K('every', 'One every', .8, 8, 2.6, km, 'How far you fly from one to the next.', {when: lit}),
+      K('stand', 'Away from the cloud', -.6, 2, .25, v => (v < 0 ? '−' : '') + km(Math.abs(v)), 'How far off its surface they hang. Below 0: inside the cloud.', {when: litOne, neutral: 0}),
+      K('every', 'One every', .8, 8, 2.6, km, 'How far you fly from one to the next.', {when: litWay}),
       K('ncount', 'At most', 1, 8, coarse ? 5 : 8, v => String(Math.round(v)), 'How many are lit at once. Fewer runs faster.', {step: 1, when: lit}),
       K('nrow', 'In a row', 1, 9, 1, v => Math.round(v) === 1 ? 'single' : String(Math.round(v)), 'Each shape again behind itself, so it becomes a tunnel.', {step: 1, when: lit}),
       K('nrowgap', 'Row spacing', .03, 1, .22, km, '', {when: () => lit() && V.nrow > 1}),
-      K('spread', 'To the side', .2, 5, 1.7, km, 'How far off your way those in the clouds may hang.', {when: () => lit() && V.nplace !== 'way'}),
-      K('inside', 'Deep in cloud', 0, 1, .62, pct, '0: in the clear air beside a cloud. 50%: at its edge. 100%: well inside, so you see only the glow.', {when: () => lit() && V.nplace !== 'way'}),
+      K('spread', 'To the side', .2, 5, 1.7, km, 'How far off your way those in the clouds may hang.', {when: () => litWay() && V.nplace !== 'way'}),
+      K('inside', 'Deep in cloud', 0, 1, .62, pct, '0: in the clear air beside a cloud. 50%: at its edge. 100%: well inside, so you see only the glow.', {when: () => litWay() && V.nplace !== 'way'}),
     ]},
     {name: 'Light', open: true, rows: [
       K('gleam', 'Light on the cloud', 0, 3, 1, off(pct), 'How strongly the cloud round a tube takes its colour.', {when: lit}),
@@ -81,6 +87,7 @@ const TABS = [
   ]},
   {id: 'clouds', name: 'Clouds', groups: [
     {name: 'Cloud', open: true, rows: [
+      C('solo', 'Sky', [['many', 'Endless'], ['one', 'One cloud']], 'many', 'One cloud: a single cloud in an empty sky, and you go round it.'),
       {k: 'cloud', label: 'Kind', options: Object.entries(CloudFlight.clouds).map(([k, c]) => [k, c.name]), value: 'towers'},
       K('seed', 'Number', 1, 999, 18, v => String(Math.round(v)), 'Every number is another sky of the same kind.', {step: 1, lfo: false}),
       {type: 'buttons', buttons: [{label: 'New sky', onClick: () => newSky()}]},
@@ -120,6 +127,12 @@ const TABS = [
     ]},
   ]},
   {id: 'flight', name: 'Flight', groups: [
+    {name: 'Round the cloud', open: true, rows: [
+      K('circle', 'Circles', -40, 40, 4, v => v ? v.toFixed(1) + '°/s' : 'still', 'How fast you go round it.', {step: .1, when: one}),
+      K('dist', 'Distance', 2.5, 25, 9.5, km, 'The mouse wheel does it too.', {when: one}),
+      K('above', 'From below or above', -60, 80, 4, deg, '', {when: one, neutral: 0}),
+      {type: 'note', text: 'Drag to turn it. Hold still on the picture to come closer.', when: one},
+    ]},
     {name: 'Way', open: true, rows: [
       K('speed', 'Speed', 0, 3, .42, v => v ? Math.round(v * 1000) + ' m/s' : 'hovering', ''),
       K('thru', 'Through the clouds', 0, 1, .4, pct, '0: keeps to the clear air between them. 100%: straight into the thick of them.'),
@@ -149,7 +162,12 @@ const TABS = [
   ]},
 ];
 const mood = (id, o) => ({mood: id, bearing: L[id].bearing, elevation: L[id].elevation, ...o}), cols = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c_n' + k, c]));
+const ONE = {solo: 'one', cloud: 'cumulus', seed: 42, sun: 0, air: .07, morph: .6, grow: .15, nshape: 'mix', ncolor: 'turn', nsize: .5, nvary: .5, ntilt: .8, ntube: 16, nreach: 1.05, gleam: 1.15, nglow: .3, ncount: 7, nflick: .1, npulse: .1, haze: .3, rays: .3, fov: 46, dist: 8.8};
 const PRESETS = [
+  {name: 'One cloud', desc: 'A single cloud in a dark sky. Neon comes on around it, here and there.', values: mood('moon', ONE)},
+  {name: 'One cloud, glowing', desc: 'The same, but you see only the light on it, never the tubes.', values: mood('moon', {...ONE, nshow: 'off', stand: .1, nreach: 1.2, gleam: 1.4, nfade: 2.4, nstay: 9, air: .05})},
+  {name: 'One cloud, on the beat', desc: 'Lights snap on and off around it, fast.', values: mood('moon', {...ONE, nstay: 1.6, nfade: .06, npulse: .6, nchase: .5, nflick: .3, nshape: 'bar', nsize: .8, ntube: 12, circle: 9})},
+  {name: 'One thunderhead', desc: 'A great storm cloud by itself, neon round it and lightning inside.', values: mood('moon', {...ONE, cloud: 'cumulonimbus', dist: 10.2, nsize: 1, ntube: 32, nreach: 2, gleam: 1.5, nglow: .6, stand: .5, boltrate: 10, boltpow: 2, boltreach: 2.4})},
   {name: 'Neon gates', desc: 'Rings by moonlight, some to fly through, some deep in the cloud.', values: {}},
   {name: 'Glow in the deck', desc: 'Bars sunk in a sea of clouds, seen only by their light.', values: mood('moon', {cloud: 'sea', nshape: 'bar', nplace: 'cloud', inside: .8, nsize: 1.3, ntilt: .9, nreach: .9, gleam: 1.6, spread: 3, every: 1.8, sun: .6, air: .6, height: .15, thru: .2, ...cols(3)})},
   {name: 'Tunnel run', desc: 'Rows of rings, flown through fast.', values: mood('moon', {nplace: 'way', nrow: 7, nrowgap: .3, nsize: .42, nvary: 0, every: 4, ntilt: 0, speed: .85, npulse: .5, nchase: .5, thru: .5, fov: 78, sun: .5, air: .5, nglow: .08, white: .4, ...cols(1)})},
@@ -173,6 +191,7 @@ const surge = (a, s) => { if (!(V.nlight > 0)) panel.set('nlight', 1); flight.su
 const swell = (a, s) => { puff.at = 0; puff.s = typeof s === 'number' ? s : typeof a === 'number' ? a : 1; };
 const recolour = () => flight.colour();
 const newSky = () => panel.set('seed', 1 + (V.seed * 7 + 131) % 999);
+const elsewhere = () => flight.elsewhere(P());
 const straight = () => flight.home();
 
 const panel = Confluence.createPanel({
@@ -181,15 +200,21 @@ const panel = Confluence.createPanel({
   track: [{id: 'neon', name: 'Neon', tip: 'The neon shapes in view.', points: () => spots}],
   quiet: {hero: ['nlight', 'nsize', 'gleam', 'nreach', 'nglow', 'inside', 'density', 'erosion', 'sun', 'air', 'speed', 'thru', 'fov', 'boltpow'], line: ['bearing', 'elevation', 'bank'], value: ['ncount', 'nrow', 'seed'],
     tint: gid => ({neon: '#e6b3c6', clouds: '#8fb8ea', light: '#f0d88e', flight: '#a9b4ee', quality: '#8fd3c1'})[gid.split('/')[0]] || null},
-  shortcuts: {' ': {label: 'Pause', run: togglePause}, l: {label: 'Lightning', run: strike}, n: {label: 'Neon surge', run: surge}, w: {label: 'Swell', run: swell}, c: {label: 'Next colours', run: recolour}, v: {label: 'New sky', run: newSky}, r: {label: 'Back on course', run: straight}},
+  shortcuts: {' ': {label: 'Pause', run: togglePause}, l: {label: 'Lightning', run: strike}, n: {label: 'Neon surge', run: surge}, w: {label: 'Swell', run: swell}, c: {label: 'Next colours', run: recolour}, v: {label: 'New sky', run: newSky}, e: {label: 'Lights elsewhere', run: elsewhere}, r: {label: 'Back on course', run: straight}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',
-    {label: 'Lightning', run: strike, key: 'L', group: 'Lightning'}, {label: 'Neon surge', run: surge, key: 'N', group: 'Beat'}, {label: 'Swell', run: swell, key: 'W', group: 'Movement'}, {label: 'Next colours', run: recolour, key: 'C', group: 'Colours'}, {label: 'New sky', run: newSky, key: 'V', group: 'Cloud'}, {label: 'Back on course', run: straight, key: 'R', group: 'By hand'}],
+    {label: 'Lightning', run: strike, key: 'L', group: 'Lightning'}, {label: 'Neon surge', run: surge, key: 'N', group: 'Beat'}, {label: 'Swell', run: swell, key: 'W', group: 'Movement'}, {label: 'Next colours', run: recolour, key: 'C', group: 'Colours'}, {label: 'Lights elsewhere', run: elsewhere, key: 'E', group: 'Neon › Coming and going'}, {label: 'New sky', run: newSky, key: 'V', group: 'Cloud'}, {label: 'Back on course', run: straight, key: 'R', group: 'By hand'}],
   events: [['strike', 'Lightning strikes']],
-  reactions: [['strike', 'Lightning', strike], ['surge', 'Neon surge', surge], ['swell', 'Clouds swell', swell], ['colour', 'Next colours', recolour], ['sky', 'New sky', newSky]],
+  reactions: [['strike', 'Lightning', strike], ['surge', 'Neon surge', surge], ['swell', 'Clouds swell', swell], ['colour', 'Next colours', recolour], ['elsewhere', 'Lights elsewhere', elsewhere], ['sky', 'New sky', newSky]],
   statusGroup: 'Quality', isPaused: () => paused,
 });
 const V = panel.values;
+// one cloud by itself: only the kinds that end before the edge of their copy
+const KIND = Object.entries(CloudFlight.clouds), kindsFor = v => KIND.filter(([, c]) => v !== 'one' || c.one).map(([k, c]) => [k, c.name]); let kindsAre = 'many';
+function kinds() { if (V.solo === 'one' && !CloudFlight.clouds[V.cloud].one) panel.set('cloud', 'cumulus'); if (V.solo !== kindsAre) { kindsAre = V.solo; panel.options('cloud', kindsFor(V.solo)); } }
+panel.on('preset', n => { const p = PRESETS.find(x => x.name === n); if (p && p.values.seed) panel.set('seed', p.values.seed); });      // (the number is kept by presets, but these were picked for their cloud)
+panel.on('change', k => { if (k === 'solo' || k === 'cloud') setTimeout(kinds); }); kinds();
 let moodWas = V.mood;
+const LOOK = new URLSearchParams(location.search).get('look'); if (LOOK && !RENDERING && PRESETS.some(p => p.name === LOOK)) setTimeout(() => panel.applyPreset(LOOK));      // a link that opens one of the looks
 // another light brings its own place for the sun; a preset or a file says that itself
 panel.on('change', k => { if (k !== 'mood' || V.mood === moodWas) return; moodWas = V.mood; panel.set("bearing", L[V.mood].bearing); panel.set("elevation", L[V.mood].elevation); });
 
@@ -198,7 +223,7 @@ const flight = CloudFlight.createFlight((x, y, z) => view ? view.depthAt(x, y, z
 let eased = 1;      // Keep it smooth: how far the sharpness is turned down now
 const steer = {x: 0, y: 0, on: false, drag: false};
 function P() {
-  const p = {...V}; p.nrow = Math.round(V.nrow); p.ncount = Math.round(V.ncount);
+  const p = {...V}; p.alone = V.solo === 'one'; if (p.alone && !CloudFlight.clouds[p.cloud].one) p.cloud = 'cumulus'; p.tubed = V.nshow === 'off' ? 0 : 1; p.nrow = Math.round(V.nrow); p.ncount = Math.round(V.ncount);
   return Object.assign(p, {colors: [V.c_n0, V.c_n1, V.c_n2, V.c_n3].map(hex), boltColor: hex(V.c_bolt).map(v => v * (calmly ? .5 : 1.7)), boltReach: V.boltreach, holding: steer.on ? 1 : 0, dragging: steer.drag, steerX: steer.on ? steer.x * V.steer : 0, steerY: steer.on ? steer.y * V.steer : 0,
     quality: RENDERING ? Math.max(1, +V.detail) : +V.detail, scale: RENDERING ? Math.max(.7, V.sharp) : V.sharp * eased * Math.min(1, Math.sqrt((coarse ? 1.2e6 : 2.5e6) / (canvas.width * canvas.height))), keep: V.calm, nspinvar: V.nplace !== 'way'});
 }
@@ -208,6 +233,7 @@ function P() {
 const canvas = document.getElementById('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, depth: false, powerPreference: 'high-performance'});
 const downs = new Map(); let holdT = 0, moved = 0, lastTap = 0;
 const aim = e => { const x = e.clientX / innerWidth * 2 - 1, y = 1 - e.clientY / innerHeight * 2, a = cam ? cam.roll : 0, f = v => Math.sign(v) * Math.max(0, Math.min(1, Math.abs(v)) - .05) ** 1.2; const X = f(x), Y = f(y); steer.x = X * Math.cos(a) + Y * Math.sin(a); steer.y = Y * Math.cos(a) - X * Math.sin(a); };
+canvas.addEventListener('wheel', e => { if (V.solo !== 'one') return; e.preventDefault(); panel.set('dist', Math.max(2.5, Math.min(25, V.dist * Math.exp(e.deltaY * .0012)))); }, {passive: false});
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('touchstart', e => { e.preventDefault(); const f = document.activeElement; if (f && f !== document.body) f.blur(); }, {passive: false});
 canvas.addEventListener('pointerdown', e => {
@@ -218,7 +244,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('pointermove', e => {
   const p = downs.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy); aim(e);
-  if (!steer.on && moved > 4) { const a = cam ? cam.roll : 0, c = Math.cos(a), s = Math.sin(a), k = .0035; steer.drag = true; S.yaw -= (dx * c - dy * s) * k; S.pitch = Math.max(-1.3, Math.min(1.3, S.pitch + (dy * c + dx * s) * k)); }
+  if ((!steer.on || V.solo === 'one') && moved > 4) { const a = cam ? cam.roll : 0, c = Math.cos(a), s = Math.sin(a), k = .0035; steer.drag = true; if (V.solo === 'one') { S.turn += (dx * c - dy * s) * .25; S.tilt = Math.max(-80 - V.above, Math.min(85 - V.above, S.tilt + (dy * c + dx * s) * .25)); return; } S.yaw -= (dx * c - dy * s) * k; S.pitch = Math.max(-1.3, Math.min(1.3, S.pitch + (dy * c + dx * s) * k)); }
 });
 const lift = e => { downs.delete(e.pointerId); if (!downs.size) { clearTimeout(holdT); steer.on = steer.drag = false; } };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
@@ -255,7 +281,7 @@ function frame(now) {
     spots = spotsOf(neon, w, h);
     if (V.auto === 'on' && !RENDERING && !document.hidden) { slow += dt; if (slow > 1.2) { slow = 0; if (fps < 42) eased = Math.max(.45, eased * .9); else if (fps > 57 && eased < 1) eased = Math.min(1, eased * 1.015); } } else eased = 1;
   }
-  panel.status(paused ? 'Paused' : Math.round(fps) + ' fps' + (eased < .99 ? ' · sharpness ' + pct(V.sharp * eased) : ''));
+  panel.status(paused ? 'Paused' : Math.round(fps) + ' fps' );
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

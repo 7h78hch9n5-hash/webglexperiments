@@ -5,7 +5,7 @@ CloudFlight.WRAP = 1000;      // after so many km everything moves back by as ma
 CloudFlight.createFlight = function (depthAt) {
   const STEP = 3, AHEAD = 42, {clouds, WRAP} = CloudFlight, mod = (a, n) => ((a % n) + n) % n;
   const hash = (n, k) => { let v = Math.imul((n | 0) + 0x6D2B79F5 + Math.imul(k | 0, 0x9E3779B1), 0x85EBCA6B); v ^= v >>> 13; v = Math.imul(v, 0xC2B2AE35); v ^= v >>> 16; v = Math.imul(v, 0x27D4EB2F); v ^= v >>> 15; return (v >>> 0) / 4294967296; };
-  const S = {z: 0, first: 0, nodes: [], items: [], nextZ: 0, nextId: 0, n0: 0, t: 0, spin: 0, roll: 0, ox: 0, oy: 0, vx: 0, vy: 0, yaw: 0, pitch: 0, bank: 0, boost: 0, surge: 0, shift: 0, shiftTo: 0, cx: 0, cy: 0, bolts: [], boltN: 0, boltT: 0, run: 0};
+  const S = {z: 0, first: 0, nodes: [], items: [], nextZ: 0, nextId: 0, n0: 0, t: 0, spin: 0, roll: 0, ox: 0, oy: 0, vx: 0, vy: 0, yaw: 0, pitch: 0, bank: 0, boost: 0, surge: 0, shift: 0, shiftTo: 0, cx: 0, cy: 0, bolts: [], boltN: 0, boltT: 0, run: 0, turn: 0, tilt: 0, lamps: []};
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
   let look = '';      // what the way was made for
 
@@ -76,6 +76,33 @@ CloudFlight.createFlight = function (depthAt) {
     S.ox = S.oy = S.vx = S.vy = S.yaw = S.pitch = 0; S.jump = true;
   }
 
+  /* One cloud: nothing flies; the camera goes round it, and the neon comes on at places of its own round it, stays a while and goes out. */
+  const middle = P => { const c = clouds[P.cloud], [y, big] = c.one || [c.fly, 1]; return {y, big}; };
+  function view(P, wide) {      // where the camera stands, looking at the middle
+    const {y, big} = middle(P), d = P.dist * big * (1 - .5 * S.boost), a = S.turn * CloudFlight.rad, e = clamp(P.above + S.tilt, -80, 85) * CloudFlight.rad;
+    return {x: -Math.sin(a) * Math.cos(e) * d, y: y + Math.sin(e) * d, z: -Math.cos(a) * Math.cos(e) * d, yaw: a, pitch: -e, d};
+  }
+  function lamp(P, id, first) {      // one light: of many places thrown round the cloud, the one farthest from the others that are lit
+    const {y, big} = middle(P), r = k => hash(id, 100 + k), want = -.1; let best = null, high = -1;
+    for (let k = 0; k < 14; k++) {
+      // most of them on the side you see, some behind it
+      const a = S.turn * CloudFlight.rad + Math.PI + (r(200 + k) - .5) * Math.PI * (r(300 + k) < .72 ? 1.15 : 2), u = r(400 + k) * 1.75 - .8, q = Math.sqrt(1 - u * u), dir = [Math.sin(a) * q, u * .8, Math.cos(a) * q]; let t = 5.6 * big;
+      const c = clouds[P.cloud], top = Math.min(c.span[0] * .47 / Math.max(.05, Math.abs(dir[0]), Math.abs(dir[2])), t);
+      for (t = top; t > .3; t -= .12) if (depthAt(dir[0] * t, y + dir[1] * t, dir[2] * t) > want) break;
+      t += P.stand * (.6 + .8 * r(500 + k)); const x = dir[0] * t, Y = y + dir[1] * t, z = dir[2] * t; let free = 9;
+      for (const l of S.lamps) if (l) free = Math.min(free, Math.hypot(l.x - x, l.y - Y, l.z - z)); free *= .7 + .6 * r(600 + k);
+      if (free > high) { high = free; best = {x, y: Y, z, yaw: a + Math.PI}; }
+    }
+    const life = P.nstay * (.5 + r(8)), kind = KINDS[P.nshape] !== undefined ? KINDS[P.nshape] : KINDS[NAMES[Math.floor(r(1) * 6)]];
+    return {id, ...best, size: P.nsize * (1 + (r(0) * 2 - 1) * P.nvary), kind, pitch: 0, ty: r(2) * 2 - 1, tp: r(3) * 2 - 1, tr: r(4) * 2 - 1, dir: r(5) < .5 ? -1 : 1, col: P.ncolor === 'mix' ? r(6) * 4 : id % 4, r: r(7), born: S.t - (first ? life * (.15 + .6 * r(9)) : 0), life};
+  }
+  function stepAlone(P, dt) {
+    S.turn = mod(S.turn + dt * P.circle, 360); S.boost += (P.holding - S.boost) * Math.min(1, dt * 1.6);
+    const key = [P.cloud, P.seed, P.nshape, P.nsize, P.nvary, P.stand, P.ncolor].join(), first = key !== S.lampKey; if (first) { S.lampKey = key; S.lamps = []; }
+    S.lamps.length = Math.min(S.lamps.length, P.ncount);
+    for (let i = 0; i < P.ncount; i++) { const l = S.lamps[i]; if (!l || S.t > l.born + l.life) { S.lamps[i] = null; S.lamps[i] = lamp(P, S.nextId++, first); } }
+  }
+
   const api = {
     S, at,
     // what decides where the way goes, and where the neon hangs: a change keeps what is close by and lays the rest anew
@@ -87,6 +114,8 @@ CloudFlight.createFlight = function (depthAt) {
     },
     step(P, dt, beats) {
       S.t += dt;
+      if (!!P.alone !== !!S.alone) { S.alone = !!P.alone; S.jump = true; S.lampKey = ''; S.sky = ''; S.boost = 0; }
+      if (P.alone) { stepAlone(P, dt); return api.pass(P, dt); }
       api.settle(P);
       // on along the way
       S.boost += (P.holding - S.boost) * Math.min(1, dt * 1.6);
@@ -103,6 +132,9 @@ CloudFlight.createFlight = function (depthAt) {
       // neon ahead
       while (S.nextZ < S.z + AHEAD - 2 && S.items.length < 40) { S.items.push(item(P, S.nextId++, S.nextZ)); S.nextZ += P.every; }
       const back = behind(P); S.items = S.items.filter(i => i.z > S.z - back);
+      api.pass(P, dt);
+    },
+    pass(P, dt) {      // what goes on by itself
       S.spin += dt * P.nspin; S.roll += dt * P.roll; if (!P.roll) { S.roll = mod(S.roll + 180, 360) - 180; S.roll *= Math.exp(-dt * .8); }
       S.surge *= Math.exp(-dt * 2.6); S.shift += (S.shiftTo - S.shift) * Math.min(1, dt * 5); S.cx += dt * P.ncycle;
       // lightning: each strike flares up two or three times and dies away
@@ -112,6 +144,11 @@ CloudFlight.createFlight = function (depthAt) {
     shift(d) { S.z -= d; S.first -= d; S.items.forEach(i => { i.z -= d; }); S.bolts.forEach(b => { b.z -= d; }); S.nextZ -= d; S.moved = d; },
     flash(P, s) {
       const id = ++S.boltN, r = k => hash(id, k + 40); let low = 1e9, best = null;
+      if (P.alone) {
+        const {y, big} = middle(P);
+        for (let k = 0; k < 40; k++) { const x = (r(k) - .5) * 5 * big, Y = y + (r(k + 60) - .5) * 3 * big, z = (r(k + 120) - .5) * 3 * big, c = Math.abs(depthAt(x, Y, z) - .2); if (c < low) { low = c; best = {x, y: Y, z}; } }
+        S.bolts.unshift({...best, age: 0, s: typeof s === 'number' ? s : 1, r: r(7)}); S.bolts.length = Math.min(2, S.bolts.length); return;
+      }
       const [ex, ey] = at(S.z);      // inside a cloud, not far behind the side you see
       for (let k = 0; k < 60; k++) {
         const far = 2 + r(k) * r(k + 300) * 13, [x, y] = at(S.z + Math.min(far, 6)), X = x + (r(k + 60) - .5) * far * .9, Y = y + (r(k + 120) * .7 - .25) * far * .6, z = S.z + far; let hid = 0;
@@ -122,9 +159,14 @@ CloudFlight.createFlight = function (depthAt) {
     },
     surge(s) { S.surge = Math.max(S.surge, typeof s === 'number' ? s : 1); },
     colour() { S.shiftTo += 1; },
-    home() { S.ox = S.oy = S.vx = S.vy = S.yaw = S.pitch = 0; },
+    elsewhere(P) { S.lamps.forEach((l, i) => { if (l) l.life = Math.min(l.life, S.t - l.born + P.nfade + .15 * i); }); },      // every light goes out and comes on somewhere else
+    home() { S.tilt = 0; S.ox = S.oy = S.vx = S.vy = S.yaw = S.pitch = 0; },
 
     camera(P, wide) {
+      if (P.alone) {
+        const v = view(P); let fov = P.fov; if (wide < 1.4) fov = Math.min(105, 2 * Math.atan(Math.tan(fov * CloudFlight.rad / 2) * Math.pow(1.4 / wide, .85)) / CloudFlight.rad);
+        return {x: v.x, y: v.y, z: v.z, yaw: v.yaw, pitch: v.pitch, roll: S.roll * CloudFlight.rad, fov};
+      }
       const [x, y] = at(S.z), [ax, ay] = at(S.z + 1.3), v = Math.max(.35, P.speed), px = x + S.ox, py = Math.max(.12, y + S.oy);
       const yaw = Math.atan2(ax - x, 1.3) + Math.atan(S.vx / v) * .55, pitch = Math.atan2(ay - y, 1.3) + Math.atan(S.vy / v) * .5;
       const [s0] = slope(S.z), [s1] = slope(S.z + 1.2), lean = clamp(-(s1 - s0) * 1.1 - S.vx / v * .5, -1, 1) * P.bank * CloudFlight.rad;
@@ -137,10 +179,10 @@ CloudFlight.createFlight = function (depthAt) {
     neon(P, cam, beats) {
       const out = [], pal = P.colors, mix = i => { const f = mod(i, 4), a = pal[Math.floor(f)], b = pal[(Math.floor(f) + 1) % 4], t = smooth(.25, .75, f % 1); return a.map((v, k) => v + (b[k] - v) * t); };
       if (P.nlight <= 0) return out;
-      for (const i of S.items) {
+      for (const i of P.alone ? S.lamps : S.items) {
         if (out.length >= P.ncount) break;
         const d = Math.hypot(i.x - cam.x, i.y - cam.y, i.z - cam.z), end = Math.max(P.every * 1.5, Math.min(34, P.every * (P.ncount - 1) - behind(P))), far = 1 - smooth(end * .6, end, i.z - cam.z), age = smooth(0, .8, S.t - i.born);
-        let on = far * age; if (!(on > .001)) { continue; }
+        let on = P.alone ? smooth(0, P.nfade, S.t - i.born) * (1 - smooth(i.life - P.nfade, i.life, S.t - i.born)) : far * age; if (!(on > .001)) { continue; }
         if (i.r < P.nflick) {      // a loose contact: every one in its own way
           const q = S.t * (5 + i.r * 40), a = hash(Math.floor(q), i.id), b = hash(Math.floor(S.t * .8 + i.r * 9), i.id + 7);
           on *= b < .45 ? (a < .5 ? .06 : 1) : 1;

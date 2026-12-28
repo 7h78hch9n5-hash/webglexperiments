@@ -10,6 +10,7 @@ uniform sampler3D cells, form, field, lighting;
 uniform vec3 span, origin, offset, sun;
 uniform float extinction, erosion;
 uniform int kind;
+uniform bool alone;                                                   // [ours] one cloud by itself: no copies of it
 bool blanket(){return kind==5||kind==7;}
 bool wide(){return blanket()||kind==4||kind==8;}                      // [ours] fills its copy to the edge
 float textureStrength(){
@@ -149,6 +150,7 @@ vec4 sampleVolume(vec3 uv){
   vec3 v=uv, dir=sun/span;
   float tau=0., s=.063;
   for(int i=0;i<15;++i){
+    vec3 q=abs(uv+dir*(.49*s)-.5);if(alone&&max(q.x,q.z)>.5)break;
     tau+=s*densityAt(uv+dir*(.49*s),max(0.,float(i)*.28-.8));
     if(tau*extinction>85.)break;
     uv+=dir*s;
@@ -381,7 +383,7 @@ vec3 scatter(vec3 p,float mu,float k,float phase){
 vec2 intersect(vec3 p,vec3 rd){
   vec3 r=mix(vec3(-1.),vec3(1.),step(0.,rd))/max(abs(rd),vec3(1e-6));
   vec3 box=span;
-  box.xz=vec2(1e6);
+  if(!alone)box.xz=vec2(1e6);
   vec3 a=(origin-.5*box-p)*r, b=(origin+.5*box-p)*r;
   vec3 lo=min(a,b),hi=max(a,b);
   return vec2(max(0.,max(lo.x,max(lo.y,lo.z))),min(hi.x,min(hi.y,hi.z)));
@@ -406,7 +408,7 @@ vec3 integrate(vec3 rd,float mu,float jitter,vec3 background,vec3 air,out float 
   for(int i=0;i<1024;++i){
     if(t>=bounds.y||T<.004)break;
     float ds=stepSize*(.55+.45*smoothstep(.0,.72,t)+.04*t);
-    ds+=max(.0,t-6.)*.019;
+    if(!alone)ds+=max(.0,t-6.)*.019;
     float tp=t+jitter*ds;
     vec3 pw=eye+tp*rd, p=advect(pw);
     float d=textureLod(field,coord(p),0.).r-.5;
@@ -445,7 +447,7 @@ vec3 integrate(vec3 rd,float mu,float jitter,vec3 background,vec3 air,out float 
   transmittance=T; deep=vec4(T>.7?limit:first/(1.-T),0.,0.,1.);
   float travel=first+T*limit;
   float fog=1.-exp(-.0062*haze*travel);
-  fog=1.-(1.-fog)*(1.-smoothstep(7.,38.,travel));
+  if(!alone)fog=1.-(1.-fog)*(1.-smoothstep(7.,38.,travel));
   vec3 rad=mix(sum,air*(1.-T),fog)+T*background;
   // Sample actual sun visibility along the camera ray in unoccupied air.
   float len=min(23.,travel);
@@ -521,7 +523,7 @@ precision highp float; precision highp sampler2D;
 uniform sampler2D imageTex, seenA, seenB;
 uniform vec2 resolution, emitter, small, angles;
 uniform vec3 shaft, eye;
-uniform float fov, roll, exposure, glow, sharpen, haze, white;
+uniform float fov, roll, exposure, glow, sharpen, haze, white, tubed;
 out vec4 frag;
 ${RAY}
 ${NEON}
@@ -548,7 +550,7 @@ void main(){
   float vig=1.-.47*dot(e,e),grain=fract(52.982*fract(dot(gl_FragCoord.yx,vec2(.06711056,.00583715))))-.5;
   vec3 rad=textureLod(imageTex,uv,0.).rgb;
   vec3 tubes=vec3(0.);
-  if(count>0){
+  if(count>0&&tubed>0.){
     vec4 a=vec4(0.),b=vec4(0.);
     for(int i=0;i<5;i++){vec2 o=(i==0?vec2(0.):i==1?vec2(1.,.4):i==2?vec2(-.4,1.):i==3?vec2(-1.,-.4):vec2(.4,-1.))*.9/small;a+=textureLod(seenA,uv+o,0.);b+=textureLod(seenB,uv+o,0.);}
     a/=5.;b/=5.;
@@ -567,7 +569,7 @@ void main(){
       tubes+=s*(mix(col*2.2,vec3(top*7.),hot)*core+col*halo);
     }
   }
-  vec3 image=film(rad*vig+tubes),soft=film(textureLod(imageTex,uv,1.35).rgb*vig);
+  vec3 image=film(rad*vig+tubes*tubed),soft=film(textureLod(imageTex,uv,1.35).rgb*vig);
   vec3 bloom=film(textureLod(imageTex,uv,3.).rgb)*.64+film(textureLod(imageTex,uv,5.).rgb)*.36;
   vec3 more=max(bloom-.57,0.)*.21*glow;
   image+=sharpen*(film(rad*vig)-soft);
