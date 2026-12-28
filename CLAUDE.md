@@ -1826,8 +1826,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   A pass is planted where the camera stood (S.scans, twelve at most, oldest first; radar goes along with you). scRun() in the shaders and NC.run() in JS say how far along its way a place lies: change both together.
   Everything follows from how long ago a pass came by: the line (EARTH, LIGHT), the sheet in the haze (HAZE, scHaze), dust, tubes (NC.tube: flare, Darken the rest), glow, rocks.
   Lifted rocks are a second batch in NG_FLY_V (uByScan, lifted()), beside those of Reverse gravity; they lie still until a pass comes. Reworked the same day (the owner: they shrank, and popped up in the air):
-  their size goes only by the place they lie at; Fall back = the arcs of all passes added up, each starting and ending at rest, so forgetting a pass changes nothing; Fly off = an even speed until 30 m up or 16 s, drawn once per pass
-  (uFlight) beside the new rocks on the ground. Up to twelve passes are kept (NC.MOST and the array sizes in NF_SCAN: change both). Rubble the same way.
+  their size goes only by the place they lie at; Fall back = the arcs of all passes added up, each starting and ending at rest, so forgetting a pass changes nothing; Fly off = an even speed until 20 m up or 14 s, drawn once per pass
+  (uFlight) beside the new rocks on the ground. The 85% smallest are the plainest shape (uLarge), as every pass is a batch. Up to twelve passes are kept (NC.MOST and the array sizes in NF_SCAN: change both). Rubble the same way.
   Rubble: NG_BIT_V, uWake.w. Its shadows stay as they were. Action Scan (key C), reaction `scan`. Mac Studio at 2033 x 1525, ms a frame: Neon field 4.9, with the scanner 8.2, Scanner 10.6 (6.7 without), Radar 6.6, Shockwave 10.4. NOT: Safari, a real phone, an MP4, the motion judged by eye.
 
 ## Cloud Flight (2026-12-28, branch `claude/project-thread-qomfdz`)
