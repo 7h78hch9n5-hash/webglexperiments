@@ -102,7 +102,9 @@ const PAGES = {
             const panel = window.Confluence.render.panel; panel.applyPreset(name);
             if (scene && panel.values.source !== scene) panel.set('source', scene);
           }, p);
-          await page.waitForTimeout(400); await settled(); await page.waitForTimeout(delay);
+          await page.waitForTimeout(400); await settled(); 
+          if (p.scene) await page.waitForFunction(() => S.asm >= Confluence.render.panel.values.asm - 0.01, null, { timeout: 180000, polling: 250 }).catch(() => {});   // (a new scene's points have come together)
+          await page.waitForTimeout(delay);
           const shot = await page.evaluate(async () => {
             let best = null, most = -1, err = 'no picture';
             for (let i = 0; i < 4; i++) {
