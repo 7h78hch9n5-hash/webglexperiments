@@ -258,14 +258,18 @@ vec3 neonOn(vec3 pw,vec3 p,vec3 rd,float t,Lamp on[8]){
   return sum*gleam*2.6;
 }
 `;
-// everything a place in the cloud needs to know: the sky, how the cloud sways, its fine edge, the light on it. For the lines of sight (TRACE) and for the points (DOTS)
-const SCENE = `${NEON}
+const TRACE = `${NEON}
 uniform vec2 resolution,angles,subpixel;
 uniform vec3 eye, zenith,horizon,below,direct,sky,bounce;
 uniform float fov, seconds, scattering, rays, haze, halo, sequence;
 uniform int quality;
 uniform float roll, gleam;
 uniform vec3 flow; // horizontal shear, thermal lift, vorticity
+
+layout(location=0) out vec4 frag;     // light, and how much of the sky comes through
+layout(location=1) out vec4 deep;     // how far away what is seen here lies, on average
+layout(location=2) out vec4 seen0;    // how much of each neon shape comes through the cloud before it
+layout(location=3) out vec4 seen1;
 
 ${RAY}
 // A soft horizon through the entire lower hemisphere. No surface intersection.
@@ -383,13 +387,7 @@ vec2 intersect(vec3 p,vec3 rd){
   return vec2(max(0.,max(lo.x,max(lo.y,lo.z))),min(hi.x,min(hi.y,hi.z)));
 }
 
-${NEONLIGHT}`;
-const TRACE = `${SCENE}
-layout(location=0) out vec4 frag;     // light, and how much of the sky comes through
-layout(location=1) out vec4 deep;     // how far away what is seen here lies, on average
-layout(location=2) out vec4 seen0;    // how much of each neon shape comes through the cloud before it
-layout(location=3) out vec4 seen1;
-
+${NEONLIGHT}
 vec3 integrate(vec3 rd,float mu,float jitter,vec3 background,vec3 air,out float transmittance){
   vec2 bounds=intersect(eye,rd);
   const float limit=42.;
@@ -486,86 +484,6 @@ void main(){
 }
 `;
 
-/* [ours] The clouds as points. Every point belongs to a small box of the cloud and has its own place there; from that place it goes to the cloud's surface (or stays inside), sways
-   with the cloud, and takes the light the cloud has there. So nothing is stored for a point, and as the cloud changes shape its points slide along. */
-const DOTS = `${SCENE}
-in vec4 box;                          // the middle of the box, and how many points it may have now
-in float which;
-uniform vec3 boxSize;
-uniform float dotSize, skin, loose, dotLight, reach;
-out vec3 tint; out float far; flat out float across;
-uvec3 dice(uvec3 v){v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v;}
-float rough(vec3 uv){return textureLod(field,uv,0.).r-.5;}
-void main(){
-  gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;tint=vec3(0.);far=0.;across=1.;
-  uvec3 u=dice(uvec3(uint(gl_VertexID),uint(which),77u));
-  vec3 r=vec3(u)/4294967295.,p=box.xyz+(r-.5)*boxSize;
-  float own=smoothstep(0.,.12,1.-(float(gl_VertexID)+.5)/box.w);        // the last ones of a box come and go softly as you near it
-  if(own<=0.)return;
-  vec3 uv=coord(p);float d=rough(uv);
-  if(abs(d)>.46)return;
-  const float e=.09;
-  vec3 g=vec3(rough(uv+vec3(e,0.,0.)/span)-rough(uv-vec3(e,0.,0.)/span),rough(uv+vec3(0.,e,0.)/span)-rough(uv-vec3(0.,e,0.)/span),rough(uv+vec3(0.,0.,e)/span)-rough(uv-vec3(0.,0.,e)/span))/(2.*e);
-  float slope=dot(g,g);
-  if(slope<.0025)return;
-  float lies=float(u.x&1023u)/1023.,form=1.;vec3 n=-g/sqrt(slope);     // (which way the surface looks here)
-  if(lies<skin){
-    vec3 way=g/slope;
-    p-=way*clamp(d-.04,-.42*sqrt(slope),.42*sqrt(slope));
-    float d2=boundary(p,rough(coord(p)),true)-.05;
-    p-=way*clamp(d2,-.2*sqrt(slope),.2*sqrt(slope));
-    d=boundary(p,rough(coord(p)),true)-.05;
-    if(abs(d)>.13)return;
-    own*=1.-smoothstep(.06,.13,abs(d));
-  }else{d=boundary(p,d,true);if(d<.03)return;}
-  // where it is seen: the sway worked backwards
-  vec3 pw=p;for(int i=0;i<3;i++)pw+=p-advect(pw);
-  if(loose>0.){
-    vec4 w=noise3(p*.21+vec3(0.,-seconds*.0015,0.)),v=noise3(p*1.1+vec3(seconds*.002,0.,0.));
-    vec3 t=fract(vec3(u.yzx>>7u)/33554432.+.13)-.5;
-    pw+=loose*loose*(t*(.25+2.2*smoothstep(.45,.75,w.r))+(v.gba-.5)*1.3+vec3(.3,.5,0.)*smoothstep(.5,.8,w.g));
-  }
-  vec3 o=pw-eye;float t=length(o);if(t<.03||t>reach)return;
-  vec3 rd=o/t;
-  if(lies<skin){if(dot(n,rd)>.3&&loose<.2)return;form=mix(.42,1.3,smoothstep(-.7,.9,dot(n,sun)));}      // the far side of a cloud would only show through the gaps
-  vec3 front=vec3(sin(angles.x),0.,cos(angles.x)),right=vec3(front.z,0.,-front.x),up=vec3(0.,1.,0.)*cos(angles.y)-front*sin(angles.y),ahead=front*cos(angles.y)+vec3(0.,1.,0.)*sin(angles.y);
-  float z=dot(o,ahead);if(z<.02)return;
-  vec2 q=vec2(dot(o,right),dot(o,up))/tan(fov*.5);
-  q=vec2(q.x*cos(roll)+q.y*sin(roll),q.y*cos(roll)-q.x*sin(roll));
-  q.x*=resolution.y/resolution.x;
-  if(abs(q.x)>z*1.03||abs(q.y)>z*1.03)return;
-  float mu=clamp(dot(rd,sun),-1.,1.),phase=.22+.335*forwardPhase(mu,.64)+.043*forwardPhase(mu,.89)+.13*forwardPhase(mu,-.28);
-  Lamp lit[8];for(int i=0;i<8;i++)lit[i]=Lamp(vec2(0.,1e6));
-  vec3 light=scatter(p,mu,1.,phase)+neonOn(pw,p,rd,t,lit),air;
-  skyLight(rd,mu,air);
-  float fog=1.-exp(-.0062*haze*t);fog=1.-(1.-fog)*(1.-smoothstep(7.,min(38.,reach),t));
-  tint=min(mix(light*dotLight*form*(.8+.4*r.y),air,fog),vec3(60.));
-  far=t;across=dotSize*own*(.75+.5*r.z)*(1.+.35/(t+.15))*(1.-.35*smoothstep(4.,25.,t));
-  if(across<.35)return;
-  gl_PointSize=max(1.,across);
-  const float N=.02,F=60.;
-  gl_Position=vec4(q-2.*subpixel/resolution*z,(z*(F+N)-2.*F*N)/(F-N),z);
-}`;
-const DOT = `
-precision highp float;
-in vec3 tint; in float far; flat in float across;
-layout(location=0) out vec4 frag; layout(location=1) out vec4 deep;
-void main(){
-  vec2 q=gl_PointCoord*2.-1.;
-  if(across>2.2&&dot(q,q)>1.)discard;
-  frag=vec4(tint,0.);deep=vec4(far,0.,0.,1.);
-}`;
-// what lies behind the points: the bare sky, or the cloud as it is drawn otherwise
-const BEHIND = `${SCENE}
-uniform sampler2D mist; uniform float misty; uniform vec2 small;
-layout(location=0) out vec4 frag; layout(location=1) out vec4 deep;
-void main(){
-  deep=vec4(42.,0.,0.,1.);
-  if(misty>0.){frag=textureLod(mist,(gl_FragCoord.xy+subpixel)/resolution-subpixel/small,0.);return;}
-  vec3 rd=rayOf((2.*(gl_FragCoord.xy+subpixel)-resolution)/resolution.y),air;
-  frag=vec4(min(skyLight(rd,clamp(dot(rd,sun),-1.,1.),air),vec3(60.)),1.);
-}`;
-
 /* Each frame is worked out for fewer pixels than are shown, a little differently every time. SETTLE lays it over the frames before, each moved to where the camera
    sees it now, so the picture gets fine and calm although you are flying. */
 const SETTLE = `
@@ -600,8 +518,7 @@ void main(){
 }`;
 const FINISH = `
 precision highp float; precision highp sampler2D;
-uniform sampler2D imageTex, seenA, seenB, deepTex;
-uniform float dotted;                     // the clouds are points: a tube is hidden where a point lies before it
+uniform sampler2D imageTex, seenA, seenB;
 uniform vec2 resolution, emitter, small, angles;
 uniform vec3 shaft, eye;
 uniform float fov, roll, exposure, glow, sharpen, haze, white;
@@ -635,15 +552,12 @@ void main(){
     vec4 a=vec4(0.),b=vec4(0.);
     for(int i=0;i<5;i++){vec2 o=(i==0?vec2(0.):i==1?vec2(1.,.4):i==2?vec2(-.4,1.):i==3?vec2(-1.,-.4):vec2(.4,-1.))*.9/small;a+=textureLod(seenA,uv+o,0.);b+=textureLod(seenB,uv+o,0.);}
     a/=5.;b/=5.;
-    float dd[5];if(dotted>0.)for(int i=0;i<5;i++)dd[i]=textureLod(deepTex,uv+(i==0?vec2(0.):i==1?vec2(1.,.4):i==2?vec2(-.4,1.):i==3?vec2(-1.,-.4):vec2(.4,-1.))*1.2/resolution,0.).r;
     vec3 rd=rayOf((2.*gl_FragCoord.xy-resolution)/resolution.y);
     float px=2.*tan(fov*.5)/resolution.y;
     for(int i=0;i<count;i++){
       vec2 c=closest(eye,rd,i);
       if(c.y>1e5)continue;
-      float s=i<4?a[i]:b[i-4];s*=smoothstep(.01,.06,s);
-      if(dotted>0.){float f=0.;for(int k=0;k<5;k++)f+=step(c.y,dd[k]);s*=f*.2;}
-      float r=nB[i].w,w=max(r,px*c.y*.8),soft=max(px*c.y,r*.35),far=nC[i].w+nD[i].y*5.;
+      float s=i<4?a[i]:b[i-4];s*=smoothstep(.01,.06,s);float r=nB[i].w,w=max(r,px*c.y*.8),soft=max(px*c.y,r*.35),far=nC[i].w+nD[i].y*5.;
       vec3 col=nB[i].rgb;
       float top=max(col.r,max(col.g,col.b));
       float core=(1.-smoothstep(w-soft*.6,w+soft*.9,c.x))*mix(1.,r/w,.7);
@@ -659,5 +573,5 @@ void main(){
   image+=sharpen*(film(rad*vig)-soft);
   frag=vec4(image+(more+lightShafts(uv,grain+.5))*(1.-image)+grain/255.,1.);
 }`;
-return {VOLUME, BAKE, TRACE, DOTS, DOT, BEHIND, SETTLE, FINISH};
+return {VOLUME, BAKE, TRACE, SETTLE, FINISH};
 })();
