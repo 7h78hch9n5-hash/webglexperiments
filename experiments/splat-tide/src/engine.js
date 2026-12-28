@@ -226,12 +226,13 @@ vec3 wave(vec3 p, vec3 nat, float dist){
   const SH_WARP = `uniform vec4 uWarp, uWarpTo; uniform vec2 uWarpTurn; uniform float uWarpY;      // curl and winding (angle a metre), how high the line is that it winds about, where you stand; in use, how far it is drawn, how gradually it ends, turned over (about uWarpY)
 vec2 turnIn(vec2 p){ return vec2(uWarpTurn.x * p.x - uWarpTurn.y * p.y, uWarpTurn.x * p.y + uWarpTurn.y * p.x); }
 vec2 turnOut(vec2 p){ return vec2(uWarpTurn.x * p.x + uWarpTurn.y * p.y, uWarpTurn.x * p.y - uWarpTurn.y * p.x); }
-vec3 bentTo(vec3 p){
+vec3 bentBy(vec3 p, vec4 uWarp){      // (uWarp: as above, but it may be how it was bent a moment ago)
   if (uWarpTo.w > 0.5) p.y = 2.0 * uWarpY - p.y;
   float d = uWarp.w - p.z, a = uWarp.y * d, b = uWarp.x * d, c = cos(a), s = sin(a), y = p.y - uWarp.z, up = uWarp.z + s * p.x + c * y, h = sin(0.5 * b);
   vec2 q = turnIn(vec2(c * p.x - s * y, up));
   return vec3(turnOut(vec2(q.x, q.y * cos(b) + (abs(b) < 1e-3 ? 0.5 * b : 2.0 * h * h / b) * d)), uWarp.w - (abs(b) < 1e-3 ? 1.0 : sin(b) / b) * d + q.y * sin(b));
 }
+vec3 bentTo(vec3 p){ return bentBy(p, uWarp); }
 vec3 curledWay(vec3 t, float k, float cb, float sb){ vec2 q = turnIn(t.xy); return vec3(turnOut(vec2(q.x, q.y * cb - k * sb * t.z)), q.y * sb + k * cb * t.z); }
 mat3 bentAt(vec3 p){
   float m = uWarpTo.w > 0.5 ? -1.0 : 1.0; if (m < 0.0) p.y = 2.0 * uWarpY - p.y;
@@ -1173,7 +1174,7 @@ void main(){
       const few = scatter(weigh(scene, 400000), 0x9e3779b9);
       scene.pts = {n: few.n, pos: few.pos}; scene.follow = followPoints(gl, scene, budget);
       scene.need = () => null; scene.shown = d => budget * d;
-      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.roadTex) gl.deleteTexture(scene.roadTex); if (scene.waysTex) gl.deleteTexture(scene.waysTex); if (scene.whoTex) gl.deleteTexture(scene.whoTex); if (scene.hull) scene.hull.dispose(); if (scene.bits) gl.deleteTexture(scene.bits.tex); if (scene.lines) { gl.deleteBuffer(scene.lines.buf); gl.deleteVertexArray(scene.lines.vao); } if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.skyParts) { gl.deleteTexture(scene.skyParts.tex); gl.deleteFramebuffer(scene.skyParts.fbo); } for (const p of [scene.floorPic, ...(scene.floorPics || [])]) if (p) { gl.deleteTexture(p.tex); gl.deleteTexture(p.who); } if (scene.bed) scene.bed.dispose(); scene.follow.dispose(); };
+      scene.dispose = () => { scene.tex.forEach(t => gl.deleteTexture(t)); if (scene.roadTex) gl.deleteTexture(scene.roadTex); if (scene.waysTex) gl.deleteTexture(scene.waysTex); if (scene.lanesTex) gl.deleteTexture(scene.lanesTex); if (scene.whoTex) gl.deleteTexture(scene.whoTex); if (scene.hull) scene.hull.dispose(); if (scene.bits) gl.deleteTexture(scene.bits.tex); if (scene.lines) { gl.deleteBuffer(scene.lines.buf); gl.deleteVertexArray(scene.lines.vao); } if (scene.skyPic) gl.deleteTexture(scene.skyPic); if (scene.skyParts) { gl.deleteTexture(scene.skyParts.tex); gl.deleteFramebuffer(scene.skyParts.fbo); } for (const p of [scene.floorPic, ...(scene.floorPics || [])]) if (p) { gl.deleteTexture(p.tex); gl.deleteTexture(p.who); } if (scene.bed) scene.bed.dispose(); scene.follow.dispose(); };
       return scene;
     }
     const first = scatter(weigh(scene, budget), 0x9e3779b9);
@@ -1719,7 +1720,7 @@ void main(){
   }
   // there the walk follows the street, round every corner: what you add by hand (user.al on along it, user.sd to its right) follows it as well
   function along(scene, lp, P, S) {
-    const user = S.user, u = scene.unit, sway = Math.sin(S.glide * 0.035) * P.sway, s = lp.start + S.glide * (lp.pace || 1.5 * u) + P.at * lp.len + (user.al || 0) + P.fwd * u, p = lp.place(s), face = lp.facing(s), sd = user.sd || 0, rise = lp.height ? lp.height(s) : scene.store.slope ? (lp.b.y - lp.a.y) * (s - lp.start) / lp.len : lp.copy(p[2]).y;      // (a street on a slope climbs or falls all the way; any other is level, and a step may come where copies meet)
+    const user = S.user, u = scene.unit, sway = Math.sin(S.glide * 0.035) * P.sway, s = lp.start + S.glide * (lp.pace || 1.5 * u) + P.at * lp.len + (user.al || 0) + P.fwd * u, p = lp.place(s), face = lp.facing(s), sd = (user.sd || 0) + (P.aside || 0) * u, rise = lp.height ? lp.height(s) : scene.store.slope ? (lp.b.y - lp.a.y) * (s - lp.start) / lp.len : lp.copy(p[2]).y;      // (a street on a slope climbs or falls all the way; any other is level, and a step may come where copies meet)
     const c = {x: p[0] + Math.cos(face) * sd + user.ox, y: scene.home.y + rise + user.oy + P.up * u, z: p[1] + Math.sin(face) * sd + user.oz, ground: (scene.floor ? scene.floor.y : scene.ground) + rise, k: p[2], face, rise};
     if (scene.store.land) { const y = landAt(scene.store.land, c.x, c.z); c.rise = y - scene.store.floorY; c.ground = y; c.y += c.rise; }
     c.yaw = face + 0.12 * sway + P.yaw * Math.PI / 180 + user.yaw; c.pitch = Math.max(-1.3, Math.min(1.3, scene.home.pitch + P.pitch * Math.PI / 180 + user.pitch));
@@ -1845,18 +1846,20 @@ void main(){
   function programs(gl) {
     if (PROGS.has(gl)) return PROGS.get(gl);
     const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
+    const makePass = (vs, fs, more) => link(gl, full(vs), full(fs), [...UNIFORMS, ...more]);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
     const walled = t => t.replace('#version 300 es', '#version 300 es\n#define WALLS'), splatProg = scenePass(SH_VS, SH_FS), wallProg = scenePass(walled(SH_VS), walled(SH_FS)), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS), bedProg = scenePass(SH_BVS, SH_BFS);
   /* slow shutter: the light of many frames added up, as on film while the shutter is open. It is added up as light, not as screen colour, and what is white on the screen counts as far
      brighter than white (uHot), so a lamp that only passes still leaves its line. Between two frames things jump; how each spot moved is worked out from its depth and the camera's last
      place (velAt), and the frame is drawn out over that way first, so a line has no steps. swiftProg: the fastest movement in each small square; reachProg: ... and in the squares round it */
-  const SH_VEL = `uniform highp sampler2D uDepth; uniform mat4 uWas; uniform vec3 uEye, uF, uR, uU; uniform vec4 uNF;      // uNF: near, far, the depths can be trusted, the height over the ground
+  const SH_VEL = SH_WARP + `uniform vec4 uWarpWas;      // (a street that is bent is bent from where you stand: as you go on, it moves past)
+uniform highp sampler2D uDepth; uniform mat4 uWas; uniform vec3 uEye, uF, uR, uU; uniform vec4 uNF;      // uNF: near, far, the depths can be trusted, the height over the ground
     vec2 velAt(vec2 uv){
       float z = textureLod(uDepth, uv, 0.0).r, d = 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x)); vec3 way = uF + uR * (uv.x * 2.0 - 1.0) + uU * (uv.y * 2.0 - 1.0);
       if (uNF.z < 0.5) { d = min(d, uNF.x * 140.0); if (way.y < -1e-3) d = min(d, uNF.w / -way.y); }      // (full splats leave no depths: a guess then, at most the ground)
-      vec4 was = uWas * vec4(uEye + way * d, 1.0); if (was.w < uNF.x * 0.5) return vec2(0.0);
+      vec3 at = uEye + way * d; if (warped() && d < uWarpTo.y * 1.3) at = bentBy(unbent(at), uWarpWas); vec4 was = uWas * vec4(at, 1.0); if (was.w < uNF.x * 0.5) return vec2(0.0);
       vec2 v = uv - (was.xy / was.w * 0.5 + 0.5); float l = length(v); return l > 0.3 ? v * 0.3 / l : v; }
-`, VEL = ['uDepth', 'uWas', 'uEye', 'uF', 'uR', 'uU', 'uNF'];
+`, VEL = ['uDepth', 'uWas', 'uEye', 'uF', 'uR', 'uU', 'uNF', 'uWarp', 'uWarpTo', 'uWarpTurn', 'uWarpY', 'uWarpWas'];
   const swiftProg = postProgram(SH_VEL + `uniform vec2 uCell;
     void main(){ vec2 best = vec2(0.0); for (int i = 0; i < 6; i++) for (int j = 0; j < 6; j++) { vec2 v = velAt(vUv + (vec2(float(i), float(j)) / 5.0 - 0.5) * uCell); if (dot(v, v) > dot(best, best)) best = v; } o = vec4(best, 0.0, 1.0); }`, [...VEL, 'uCell']);
   const reachProg = postProgram(`uniform sampler2D uTex; uniform vec2 uCell;
@@ -2167,7 +2170,8 @@ void main(){
      picture and its depths, for what that line meets. Where water stands the mirror is clear; between the puddles the grain of the asphalt spreads the looks, up and down far more than sideways */
   const hotProg = postProgram(`uniform sampler2D uTex; void main(){ vec3 c = texture(uTex, vUv).rgb; float m = max(c.r, max(c.g, c.b)); o = vec4(c * (0.5 + 0.5 * m) / (1.035 - 0.965 * m), 1.0); }`, ['uTex']);
   const roadProg = postProgram(SH_RAIN_HEAD + SH_RAIN + `
-    uniform sampler2D uTex, uHot; uniform highp sampler2D uDepth, uRoad; uniform mat4 uView, uProj; uniform vec3 uEye, uF, uR, uU; uniform vec2 uNF; uniform vec4 uWetA, uWetB, uSize;      // wet, puddles, streaks, reflection; rain, how wide its rings, darker, -; how long the road is, half its width, how far the fog lets you see
+    uniform sampler2D uTex, uHot; uniform highp sampler2D uDepth, uRoad; uniform mat4 uView, uProj; uniform vec3 uEye, uF, uR, uU; uniform vec2 uNF; uniform vec4 uWetA, uWetB, uSize; uniform vec3 uLevel;      // wet, puddles, streaks, reflection; rain, how wide its rings, darker, polished (no asphalt); how long the road is, half its width, how far the fog lets you see; uLevel: a second floor so far under the first (0: none), where the upper one ends to the right
+   
     float lin(float z){ return 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x)); }
     // noise that comes round with the road: q.y runs along it, in cells of which 'many' make one round
     float rn(vec2 q, float many){ vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f); float a = mod(i.y, many), b = mod(i.y + 1.0, many); return mix(mix(h2(vec2(i.x, a)), h2(vec2(i.x + 1.0, a)), f.x), mix(h2(vec2(i.x, b)), h2(vec2(i.x + 1.0, b)), f.x), f.y); }
@@ -2176,35 +2180,52 @@ void main(){
     void main(){
       vec4 was = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); o = was; float z = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r; if (z > 0.99999) return;
       vec2 q = vUv * 2.0 - 1.0; vec3 d = uF + uR * q.x + uU * q.y, p = uEye + d * lin(z); float dist = length(p - uEye), y = -p.z; d = normalize(d); vec3 P, S, N; line(y, P, S, N); float u = dot(p - P, S); y += u * S.z; line(y, P, S, N); u = dot(p - P, S); float v = dot(p - P, N);
+      if (uLevel.x > 0.0) { if (texelFetch(uRoad, ivec2(int(mod(y, uSize.x)), 0), 0).w < 0.5 || u > uLevel.y) v += uLevel.x; if (abs(v) > 0.025 + 0.0006 * dist) return; }      // (walls stand on these floors: nothing of them may count as floor)
       if (abs(u) > uSize.y - 0.3 || abs(v) > 0.09 + 0.0012 * dist) return;
       float cosN = max(dot(-d, N), 0.002), edge = smoothstep(uSize.y - 0.3, uSize.y - 0.7, abs(u)); vec3 T = normalize(cross(S, N));      // (T: along the road)
       // where water stands: long shallow hollows, most of all in the wheel tracks and along the edges
       float hollow = rn(vec2(u * 0.22 + 3.0, y * 0.0625), uSize.x * 0.0625) * 0.5 + rn(vec2(u * 0.7 + 9.0, y * 0.25), uSize.x * 0.25) * 0.3 + rn(vec2(u * 2.1, y), uSize.x) * 0.14 + rn(vec2(u * 7.0, y * 4.0), uSize.x * 4.0) * 0.06, track = 0.5 - 0.5 * cos(3.14159 * u);
-      hollow += 0.07 * track + 0.1 * smoothstep(uSize.y - 2.4, uSize.y - 0.8, abs(u)); float cut = mix(0.93, 0.3, uWetA.y), pool = smoothstep(cut - 0.05, cut + 0.07, hollow) * step(0.001, uWetA.y), damp = smoothstep(cut - 0.4, cut, hollow);
+      hollow += 0.07 * track + 0.1 * smoothstep(uSize.y - 2.4, uSize.y - 0.8, abs(u)); float cut = mix(0.93, 0.3, uWetA.y), pool = smoothstep(cut - 0.05, cut + 0.07, hollow) * step(0.001, uWetA.y), damp = smoothstep(cut - 0.4, cut, hollow); if (uWetB.w > 0.5) { pool = mix(0.94, 1.0, pool); damp = 1.0; }
       float close = 1.0 / (1.0 + dist / 9.0); vec2 g = vec2(u, mod(y, uSize.x)), fine = (vec2(h2(floor(g * 45.0)), h2(floor(g * 45.0) + 57.0)) - 0.5) * smoothstep(16.0, 3.0, dist);
-      vec2 slope = fine * 0.1 * (1.0 - pool) * uWetA.z + (vec2(rn(vec2(u * 1.7, y * 2.0), uSize.x * 2.0), rn(vec2(u * 1.7 + 40.0, y * 2.0), uSize.x * 2.0)) - 0.5) * mix(0.016, 0.004, pool); float splash = 0.0;
+      vec2 slope = fine * 0.1 * (1.0 - pool) * (1.0 - uWetB.w) * uWetA.z + (vec2(rn(vec2(u * 1.7, y * 2.0), uSize.x * 2.0), rn(vec2(u * 1.7 + 40.0, y * 2.0), uSize.x * 2.0)) - 0.5) * mix(0.016, 0.004, pool); float splash = 0.0;
       if (uWetB.x > 0.0) { vec3 k = rain(g * 1.4 / uWetB.y, 0.12 + 0.88 * uWetB.x) * mix(0.3, 1.0, pool) * pow(close, 0.5); slope += k.xy * 0.28; splash = k.z; }
-      float rough = uWetA.z * mix(mix(0.42, 0.26, damp), 0.012, pool) + 0.0015, jit = h2(gl_FragCoord.xy + 0.5); vec3 sum = vec3(0.0); float all = 0.0; vec2 res = vec2(textureSize(uHot, 0)); const int K = 9, M = 14;
+      float rough = uWetA.z * mix(mix(0.42, 0.26, damp), 0.012, pool) * (1.0 - uWetB.w) + uWetA.z * 0.008 * uWetB.w + 0.0015, jit = h2(gl_FragCoord.xy + 0.5); vec3 sum = vec3(0.0); float all = 0.0; vec2 res = vec2(textureSize(uHot, 0)); int K = uWetB.w > 0.5 ? 5 : 9, M = uWetB.w > 0.5 ? 38 : 14;      // (a polished floor: fewer looks, each followed more closely)
       for (int i = 0; i < K; i++) {
         float a0 = (float(i) + jit) / float(K) * 2.0 - 1.0, a = a0 * (0.35 + 0.65 * a0 * a0) - 0.3 * (1.0 - pool), w = exp(-1.6 * a0 * a0), side = fract(float(i) * 0.618 + jit) - 0.5; vec3 n = normalize(N + T * (slope.y + a * rough) + S * (slope.x + side * rough * 0.5)), r = reflect(d, n); float up = dot(r, N); if (up < 0.012) r = normalize(r + N * (0.012 - up));
         // along it, in steps that grow, until it has gone behind something; then back and forth to where
-        float t = 0.0, last = 0.0, grow = exp2(9.2 / float(M)), step = 0.9 * (0.7 + 0.6 * jit); vec3 s = vec3(0.0); bool hit = false;
-        for (int j = 0; j < M; j++) { last = t; t += step; step *= grow * 0.985; s = see(p + r * t); if (s.z < 0.2 || s.y > 1.0 || s.x < 0.0 || s.x > 1.0) break; float at = lin(textureLod(uDepth, s.xy, 0.0).r); if (at < s.z - 0.02 && at > s.z - (t - last) * 1.3 - 0.6) { hit = true; break; } }
-        if (hit) { float lo = last, hi = t; for (int j = 0; j < 4; j++) { float m = 0.5 * (lo + hi); vec3 e = see(p + r * m); if (lin(textureLod(uDepth, e.xy, 0.0).r) < e.z - 0.02) hi = m; else lo = m; } t = hi; s = see(p + r * t); }
-        else if (s.z > 0.2) { t = max(t, 400.0); s = see(p + r * 1500.0); }
-        float wide = rough * 1.3 / float(K) * uProj[1][1] * res.y * t / (t + dist), lod = max(log2(max(1.0, wide * 3.4)), 1.3 * (1.0 - pool)); vec2 to = clamp(s.xy, 0.003, 0.997); w *= smoothstep(-0.25, 0.02, s.x) * smoothstep(1.25, 0.98, s.x) + 0.02;
-        float f = 0.03 + 0.97 * pow(1.0 - clamp(dot(r, n), 0.0, 1.0), 3.6); sum += textureLod(uHot, to, lod).rgb * f * w; all += w; }
-      sum *= uWetA.w * mix(mix(1.05, 1.35, damp), 1.25, pool) * edge * uWetA.x / all;
+        float t = 0.0, last = 0.0, grow = exp2(9.2 / float(M)), step = 0.9 * (0.7 + 0.6 * (uWetB.w > 0.5 ? fract(jit + float(i) * 0.618) : jit)); vec3 s = vec3(0.0); bool hit = false, front = true; int j = 0;
+        for (j = 0; j < M; j++) { last = t; t += step; step *= grow * 0.985; s = see(p + r * t); if (s.z < 0.2 || s.y > 1.0 || s.x < 0.0 || s.x > 1.0) break; float at = lin(textureLod(uDepth, s.xy, 0.0).r); 
+          if (uWetB.w > 0.5) { bool behind = at < s.z - 0.02; if (behind && front) { float lo = last, hi = t, gap = 0.0; for (int k = 0; k < 7; k++) { float m = 0.5 * (lo + hi); vec3 e = see(p + r * m); gap = e.z - lin(textureLod(uDepth, e.xy, 0.0).r); if (gap > 0.02) hi = m; else lo = m; } vec3 e = see(p + r * hi); if (e.z - lin(textureLod(uDepth, e.xy, 0.0).r) < 0.15 + 0.03 * e.z) { t = hi; s = e; hit = true; break; } } front = !behind; continue; }      // (into a surface, or only behind something that stands before it: then on)
+          if (at < s.z - 0.02 && at > s.z - (t - last) * 1.3 - 0.6) { hit = true; break; } }
+        if (hit && uWetB.w > 0.5) ; else if (hit) { float lo = last, hi = t; for (int j = 0; j < 4; j++) { float m = 0.5 * (lo + hi); vec3 e = see(p + r * m); if (lin(textureLod(uDepth, e.xy, 0.0).r) < e.z - 0.02) hi = m; else lo = m; } t = hi; s = see(p + r * t); }
+        else if (s.z > 0.2 && uWetB.w < 0.5) { t = max(t, 400.0); s = see(p + r * 1500.0); }
+        float lost = !hit && j == M && uWetB.w > 0.5 ? 1.0 : 0.0; w *= 1.0 - 0.95 * lost;      // (it went by behind something: what it met can't be seen)
+        float wide = rough * 1.3 / float(K) * uProj[1][1] * res.y * t / (t + dist), lod = max(log2(max(1.0, wide * 3.4)), 1.3 * (1.0 - pool)) + 4.0 * lost; vec2 to = clamp(s.xy, 0.003, 0.997); w *= smoothstep(-0.25, 0.02, s.x) * smoothstep(1.25, 0.98, s.x) + 0.02;
+        float f = 0.03 + 0.97 * pow(1.0 - clamp(dot(r, n), 0.0, 1.0), 3.6); sum += textureLod(uHot, to, lod).rgb * f * w * (1.0 - 0.7 * lost); all += w; }
+      sum *= uWetA.w * mix(mix(1.05, 1.35, damp), 1.25, pool) * (1.0 - 0.6 * uWetB.w) * edge * uWetA.x / all;
       // the asphalt itself: chips of stone, darker where it is wet and nearly black under water
       float chips = 1.0 + (h2(floor(g * 60.0)) - 0.5) * 0.9 * smoothstep(12.0, 2.0, dist) * (1.0 - pool) + (rn(vec2(u * 9.0, y * 8.0), uSize.x * 8.0) - 0.5) * 0.35 * smoothstep(50.0, 8.0, dist);
       vec3 base = was.rgb * chips * mix(1.0, mix(1.0, mix(0.62, 0.3, pool), uWetB.z), uWetA.x * edge); base += textureLod(uHot, vUv, 6.0).rgb * splash * 0.35 * uWetA.x;
-      float m = max(sum.r, max(sum.g, sum.b)); sum = mix(sum, vec3(m), 0.3 * smoothstep(0.8, 4.0, m)); o = vec4(base + (1.0 - min(base, 1.0)) * (1.0 - exp(-sum)), was.a);
-    }`, ['uTex', 'uHot', 'uDepth', 'uRoad', 'uView', 'uProj', 'uEye', 'uF', 'uR', 'uU', 'uNF', 'uWetA', 'uWetB', 'uSize', 'uTime']);
+      float m = max(sum.r, max(sum.g, sum.b)); sum = mix(sum, vec3(m), 0.3 * (1.0 - 0.8 * uWetB.w) * smoothstep(0.8, 4.0, m)); o = vec4(base + (1.0 - min(base, 1.0)) * (1.0 - exp(-sum)), was.a);
+    }`, ['uTex', 'uHot', 'uDepth', 'uRoad', 'uView', 'uProj', 'uEye', 'uF', 'uR', 'uU', 'uNF', 'uWetA', 'uWetB', 'uSize', 'uLevel', 'uTime']);
   /* traffic (store.traffic): each car a glowing bar. uPass 0: the bar itself, 1: the light round it, 2: the light it throws on the road. aA, aB: its two ends (w: how much of it there
      is), aT: the way it drives, aN: up from the road */
   const SH_AIR = `uniform highp sampler3D uVeil; uniform vec3 uVeilK; uniform vec3 uAway;      // uVeilK: in use, how far it reaches, how brightly all of it burns; uAway: the distance haze, how much, from where, how long
     float through(vec3 p, vec4 clip, out vec3 fog){ float d = length(p - uEye), k = 1.0 - uAway.x * 0.8 * smoothstep(uAway.y, uAway.y + uAway.z, d); fog = vec3(0.0); if (uVeilK.x < 0.5) return k;
       vec4 v = textureLod(uVeil, vec3(clip.xy / clip.w * 0.5 + 0.5, sqrt(min(d / uVeilK.y, 1.0))), 0.0); fog = v.rgb; return k * pow(v.a, 0.36) * (1.0 - 0.35 * max(v.r, max(v.g, v.b))); }`;
+  const CAR_FS = `#version 300 es
+precision highp float; precision highp sampler3D;
+uniform vec3 uEye, uCol; uniform float uPass, uGlow, uPx, uDrawn; in vec3 vP; in vec2 vQ; flat in vec3 vA, vB, vFog; flat in vec2 vK; out vec4 o;
+// for a slow shutter a car is brightest at its two ends, so that it leaves two lines with a paler band between them
+vec3 drawn(float x){ float e = smoothstep(0.7, 0.88, abs(x)); return min(mix(uCol, vec3(1.0), 0.22 * e) * mix(0.5, 1.08, e), 1.0) * pow(vK.x, 0.3) * min(1.0, 0.45 + 0.55 * uGlow); }
+void main(){
+  float on = vK.x * vK.y; if (uPass > 2.5) { o = vec4(drawn(vQ.x) * vK.y, 0.0); return; } if (uPass > 1.5) { float x = max(abs(vQ.x) - 0.8, 0.0), y = vQ.y + 0.4; y *= y > 0.0 ? 1.8 : 0.75; float h = 0.55 / (0.55 + x * x + y * y), win = max(0.0, 1.0 - abs(vQ.x) / 5.0) * max(0.0, 1.0 - pow((vQ.y + 3.0) / 7.0, 2.0)); o = vec4(uCol * 0.42 * uGlow * h * h * win * on, 0.0); return; }
+  // how near this line of sight comes to the bar
+  vec3 d = normalize(vP - uEye), a = vA - uEye, e = vB - vA; float l2 = dot(e, e), ed = dot(e, d), s = clamp((dot(a, d) * ed - dot(a, e)) / max(l2 - ed * ed, 1e-4), 0.0, 1.0); vec3 n = a + e * s; float t = max(dot(n, d), 0.01), D = length(n - d * t), px = uPx * t;
+  vec3 pale = mix(uCol, vec3(1.0), 0.4);
+  if (uPass < 0.5) { float r = max(0.05, px * 0.75), k = smoothstep(r + px * 0.5, r - px * 0.5, D); if (k * vK.y < 0.5) discard; if (uDrawn > 0.0) { o = vec4(drawn(s * 2.0 - 1.0) + vFog * 0.35, 1.0); return; } o = vec4(mix(uCol * 0.86, pale * 0.95, smoothstep(r * 0.8, 0.0, D) * 0.55) * vK.x * min(1.0, 0.45 + 0.55 * uGlow) + vFog * 0.35, 1.0); return; }
+  float win = max(0.0, 1.0 - D * D / 11.5), R = max(0.05, px * 0.6), h = R / (R + D * 0.9); o = vec4((uCol * (0.75 * h + 0.16 * exp(-D * 1.5)) + uCol * 0.3 * exp(-D * D / (R * R * 5.0))) * win * win * on * uGlow * (uDrawn > 0.0 ? 0.25 : 1.0), 0.0);
+}`;
   const carProg = link(gl, `#version 300 es
 precision highp float; precision highp sampler3D;
 layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec4 aT; layout(location=3) in vec4 aN;
@@ -2217,26 +2238,62 @@ void main(){
   else if (uPass > 1.5) { vec3 S = normalize(aB.xyz - aA.xyz); vQ = vec2(q.x * 5.0, q.y * 7.0 - 3.0); vP = c - aN.xyz * 0.78 + S * vQ.x + aT.xyz * vQ.y; vP = mix(vP, uEye, 0.012); }
   else { vec3 f = w / d, r = normalize(cross(f, abs(f.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), u = cross(r, f); float R = uPass > 0.5 ? 3.6 : 0.95; vP = c + (r * q.x + u * q.y) * R - f * (uPass > 0.5 ? min(1.5, d * 0.4) : 0.0); }
   vec4 mid = uProj * (uView * vec4(c, 1.0)); vK.x = mid.w > 0.1 ? through(c, mid, vFog) : 0.0; gl_Position = uProj * (uView * vec4(vP, 1.0));
-}`, `#version 300 es
+}`, CAR_FS, ['uView', 'uProj', 'uEye', 'uPass', 'uDrawn', 'uVeil', 'uVeilK', 'uAway', 'uCol', 'uGlow', 'uPx']);
+  /* the same traffic for a whole city (store.traffic.lanes and .streams: thousands of cars on straight lanes, dusk.js), which may curve as it is drawn. Everything here is in metres; uMetre:
+     how long one is in the scene. aC: lane, how far along, its number, which repeat; aD: how much of it there is, how far off, the number of its newest point, how far it is past it */
+  const SH_LANE = `#version 300 es
 precision highp float; precision highp sampler3D;
-uniform vec3 uEye, uCol; uniform float uPass, uGlow, uPx, uDrawn; in vec3 vP; in vec2 vQ; flat in vec3 vA, vB, vFog; flat in vec2 vK; out vec4 o;
-// for a slow shutter a car is brightest at its two ends, so that it leaves two lines with a paler band between them
-vec3 drawn(float x){ float e = smoothstep(0.7, 0.88, abs(x)); return min(mix(uCol, vec3(1.0), 0.22 * e) * mix(0.5, 1.08, e), 1.0) * pow(vK.x, 0.3) * min(1.0, 0.45 + 0.55 * uGlow); }
+layout(location=0) in vec4 aC; layout(location=1) in vec4 aD;
+uniform mat4 uView, uProj; uniform vec3 uEye, uCol, uCol2; uniform highp sampler2D uLanes; uniform float uMetre, uPx;
+${SH_WARP}${SH_AIR}
+vec4 L0, L1, L2;      // the lane (dusk.js, traffic)
+vec3 bent(vec3 p){ return warped() ? bentTo(p * uMetre) / uMetre : p; }
+void lane(){ int i = int(aC.x); L0 = texelFetch(uLanes, ivec2(0, i), 0); L1 = texelFetch(uLanes, ivec2(1, i), 0); L2 = texelFetch(uLanes, ivec2(2, i), 0); }
+vec3 flatAt(float s, float u, float v){ return L0.xyz + L1.xyz * s + vec3(-L1.z, 0.0, L1.x) * u + vec3(0.0, v, aC.w); }
+vec3 laneAt(float s, float u, float v){ return bent(flatAt(s, u, v)); }
+vec4 seenAt(vec3 p){ return uProj * (uView * vec4(p * uMetre, 1.0)); }
+// what drives away shows its tail lights, what comes toward you its head lights
+vec3 colourOf(vec3 at, vec3 way){ return mix(uCol2, uCol, smoothstep(-0.12, 0.12, dot(normalize(at - uEye), way))); }
+`, LANES = ['uView', 'uProj', 'uEye', 'uCol', 'uCol2', 'uLanes', 'uMetre', 'uPx', 'uVeil', 'uVeilK', 'uAway', 'uWarp', 'uWarpTo', 'uWarpTurn', 'uWarpY'];
+  const streamProg = link(gl, SH_LANE + `uniform float uPass, uDrawn; out vec3 vP; flat out vec3 vA, vB, vFog, vTone; flat out vec2 vK; out vec2 vQ;
 void main(){
-  float on = vK.x * vK.y; if (uPass > 2.5) { o = vec4(drawn(vQ.x) * vK.y, 0.0); return; } if (uPass > 1.5) { float x = max(abs(vQ.x) - 0.8, 0.0), y = vQ.y + 0.4; y *= y > 0.0 ? 1.8 : 0.75; float h = 0.55 / (0.55 + x * x + y * y), win = max(0.0, 1.0 - abs(vQ.x) / 5.0) * max(0.0, 1.0 - pow((vQ.y + 3.0) / 7.0, 2.0)); o = vec4(uCol * 0.42 * uGlow * h * h * win * on, 0.0); return; }
-  // how near this line of sight comes to the bar
-  vec3 d = normalize(vP - uEye), a = vA - uEye, e = vB - vA; float l2 = dot(e, e), ed = dot(e, d), s = clamp((dot(a, d) * ed - dot(a, e)) / max(l2 - ed * ed, 1e-4), 0.0, 1.0); vec3 n = a + e * s; float t = max(dot(n, d), 0.01), D = length(n - d * t), px = uPx * t;
-  vec3 pale = mix(uCol, vec3(1.0), 0.4);
-  if (uPass < 0.5) { float r = max(0.05, px * 0.75), k = smoothstep(r + px * 0.5, r - px * 0.5, D); if (k * vK.y < 0.5) discard; if (uDrawn > 0.0) { o = vec4(drawn(s * 2.0 - 1.0) + vFog * 0.35, 1.0); return; } o = vec4(mix(uCol * 0.86, pale * 0.95, smoothstep(r * 0.8, 0.0, D) * 0.55) * vK.x * min(1.0, 0.45 + 0.55 * uGlow) + vFog * 0.35, 1.0); return; }
-  float win = max(0.0, 1.0 - D * D / 11.5), R = max(0.05, px * 0.6), h = R / (R + D * 0.9); o = vec4((uCol * (0.75 * h + 0.16 * exp(-D * 1.5)) + uCol * 0.3 * exp(-D * D / (R * R * 5.0))) * win * win * on * uGlow * (uDrawn > 0.0 ? 0.25 : 1.0), 0.0);
-}`, ['uView', 'uProj', 'uEye', 'uPass', 'uDrawn', 'uVeil', 'uVeilK', 'uAway', 'uCol', 'uGlow', 'uPx']);
+  lane(); vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0; float s = aC.y, hw = L2.y; vec3 c = laneAt(s, 0.0, 0.82), w = c - uEye; float d = length(w); vA = laneAt(s, -hw, 0.82); vB = laneAt(s, hw, 0.82); vQ = q; vK = vec2(0.0, aD.x);
+  vTone = colourOf(c, normalize(laneAt(s + 1.0, 0.0, 0.82) - c));
+  if (uPass > 2.5) vP = laneAt(s - (0.55 - 0.55 * q.y) * L2.x * uDrawn, q.x * max(hw, uPx * d * 1.1), 0.82);      // (never so thin that its line breaks up)
+  else if (uPass > 1.5) { vQ = vec2(q.x * 5.0, q.y * 7.0 - 3.0); vP = mix(laneAt(s + vQ.y, vQ.x, 0.04), uEye, 0.012); if (L2.w > 0.5) vK.y = 0.0; }
+  else { vec3 f = w / d, r = normalize(cross(f, abs(f.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), u = cross(r, f); float R = uPass > 0.5 ? hw + 2.8 : hw + 0.15 + uPx * d * 1.5; vP = c + (r * q.x + u * q.y) * R - f * (uPass > 0.5 ? min(1.5, d * 0.4) : 0.0); }
+  vec4 mid = seenAt(c); vK.x = mid.w > 0.1 * uMetre ? pow(through(c, mid, vFog), 1.6) : 0.0; if (uPass < 0.5 && uPx * d > 0.45) vK.y = 0.0;      // (far off the light round it is all there is to see)
+  gl_Position = vK.y > 0.0 ? seenAt(vP) : vec4(0.0, 0.0, 2.0, 1.0);
+}`, CAR_FS.replace('uniform vec3 uEye, uCol;', 'uniform vec3 uEye; flat in vec3 vTone;').replace(/uCol\b/g, 'vTone'), [...LANES, 'uPass', 'uGlow', 'uDrawn']);
+  // the light a car draws out behind it: a band along its lane, brightest at its two edges, fading. It faces you, and is never thinner than a pixel
+  const wakeProg = link(gl, SH_LANE + `uniform vec2 uTrail; out vec4 vX; out vec3 vCol;      // uTrail: how long, how brightly
+void main(){
+  lane(); float k = float(gl_VertexID >> 1) / 12.0, sd = float(gl_VertexID & 1) * 2.0 - 1.0, m = uTrail.x * k * k * (0.4 + 0.6 * k), hw = L2.y; if (L1.w < 0.5) m = min(m, aC.y); vec3 p = laneAt(aC.y - m, 0.0, 0.82), way = normalize(laneAt(aC.y - m + 1.0, 0.0, 0.82) - p), v = p - uEye; float d = length(v);
+  float W = hw + max(0.5, uPx * d * 1.5); vec4 mid = seenAt(p); vec3 fog; float on = mid.w > 0.1 * uMetre ? pow(through(p, mid, fog), 1.6) : 0.0, q = m / uTrail.x; vX = vec4(sd * W, hw, max(0.16, uPx * d * 0.8), 0.0);
+  vCol = mix(colourOf(p, way), vec3(1.0), 0.3 * exp(-m / 6.0)) * pow(1.0 - min(q, 1.0), 1.5) * uTrail.y * on * aD.x * min(1.0, 0.35 + 0.65 * hw / (uPx * d)) * smoothstep(1.0, 12.0, d); gl_Position = seenAt(p + normalize(cross(way, v)) * sd * W);
+}`, `#version 300 es
+precision highp float; in vec4 vX; in vec3 vCol; out vec4 o;
+void main(){ float x = abs(vX.x), e = (x - vX.y * 0.8) / vX.z; o = vec4(vCol * (0.85 * exp(-e * e) + 0.3 * smoothstep(vX.y + vX.z, vX.y * 0.5, x)), 0.0); }`, [...LANES, 'uTrail']);
+  // ... and near by its points, as on the highway: each belongs to a spot of the lane, so it stays behind
+  const sparkProg = link(gl, SH_LANE + `uniform vec4 uTrail, uDot; out vec3 vCol; flat out float vSoft;      // uTrail: metres between two points, how long, swirl, clock; uDot: size, how brightly, pixels for a metre at 1 m, smallest dot
+uvec3 pcg(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
+void main(){
+  lane(); uint id = uint(int(aD.z) - gl_VertexID + 1048576), num = uint(aC.z * 65535.0); vec3 h = vec3(pcg(uvec3(id, num, 3u)) >> 8u) / 16777216.0, g = vec3(pcg(uvec3(id, num, 11u)) >> 8u) / 16777216.0;
+  float m = (float(gl_VertexID) + aD.w + h.z - 0.5) * uTrail.x, q = m / uTrail.y, s = aC.y - m; vCol = vec3(0.0); vSoft = 0.0; gl_PointSize = 1.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); if (q >= 1.0 || m < 0.05 || (L1.w < 0.5 && s < 0.0)) return;
+  float e = h.x * 2.0 - 1.0, sd = sign(e), sw = uTrail.z, far = 1.0 - exp(-m / 9.0), a = h.y * 6.2832 + sd * m * (0.16 + 0.2 * g.x), r = (0.1 + 0.85 * sqrt(g.y)) * far * sw * (0.6 + 0.5 * q), x = s * 0.21 + aC.z * 6.5, c = uTrail.w;
+  float u = mix(e, sd * (0.75 + 0.6 * q), far * min(sw, 1.0)) * L2.y + (cos(a) * r + sw * far * q * 0.9 * (sin(x + c * 0.7 + h.y * 1.5) + 0.6 * sin(x * 2.7 - c * 1.1 + g.x * 2.0))) * L2.z, v = ((g.z - 0.5) * 0.09 + sin(a) * r * 0.75 + q * q * 0.9 * sw) * L2.z; v = L2.w > 0.5 ? 0.82 + v : max(0.04, 0.82 + v);
+  vec3 p = laneAt(s, u, v), way = normalize(laneAt(s + 1.0, u, v) - p); vec4 clip = seenAt(p); if (clip.w < 0.4 * uMetre) return; vec3 fog; float on = through(p, clip, fog), w = clip.w / uMetre, size = 0.036 * L2.z * uDot.x * (0.55 + 0.9 * h.z) * uDot.z / w, least = uDot.w, hot = exp(-m / 5.0), star = g.z > 0.93 ? 1.0 : 0.0;
+  gl_Position = clip; gl_PointSize = clamp(size, least, 26.0); vSoft = smoothstep(2.0, 5.0, size); vCol = mix(colourOf(p, way), vec3(1.0), (0.22 * hot + 0.25 * star) * min(1.0, size / least)) * mix(0.55 + 0.6 * g.x, 2.2, star) * pow(1.0 - q, 1.6) * smoothstep(0.4, 2.0, w) * on * aD.x * uDot.y * min(1.0, pow(size / least, 1.45)) * (1.0 + 0.8 * hot);
+}`, `#version 300 es
+precision highp float; in vec3 vCol; flat in float vSoft; out vec4 o;
+void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; o = vec4(vCol * mix(1.0, (1.0 - r) * (0.45 + 1.2 * exp(-r * 5.0)), vSoft), 0.0); }`, [...LANES, 'uTrail', 'uDot']);
   /* the points a car leaves behind. Each lies where the car passed it and belongs to that spot of the road (its number goes by the distance driven), so it stays behind as the car drives on:
      whirled up in two rolls behind the car's ends, blown about, rising a little, fading. aI: road, how far along the car is, how far aside, its number; aJ: which repeat, how much of it
      there is, the number of the newest point, how far the car is past it; aL: how long the road is, how long one repeat of the scene (0: it doesn't go round) */
-  const dustProg = link(gl, `#version 300 es
-precision highp float; precision highp sampler3D;
+  const dusty = (ring, more = []) => link(gl, `#version 300 es
+${ring}precision highp float; precision highp sampler3D;
 layout(location=1) in vec4 aB; layout(location=4) in vec4 aI; layout(location=5) in vec4 aJ; layout(location=6) in vec4 aL;
-uniform mat4 uView, uProj; uniform vec3 uEye, uCol; uniform highp sampler2D uWays; uniform vec4 uTrail, uDot; uniform int uEvery;      // uEvery: of a car far off only one point in so many; uTrail: metres between two points, how long the trail is, swirl, clock; uDot: size, how brightly, pixels for a metre at 1 m, smallest dot
+uniform mat4 uView, uProj; uniform vec3 uEye, uCol; uniform highp sampler2D uWays; uniform vec4 uTrail, uDot, uRing; uniform int uEvery;      // uEvery: of a car far off only one point in so many; uTrail: metres between two points, how long the trail is, swirl, clock; uDot: size, how brightly, pixels for a metre at 1 m, smallest dot
 ${SH_AIR}
 out vec3 vCol; flat out float vSoft;
 uvec3 pcg(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
@@ -2249,13 +2306,17 @@ void main(){
   // from the bar into the roll behind its end
   float u = mix(e * 0.82, sd * (0.62 + 0.5 * q), far * min(sw, 1.0)) + cos(a) * r, v = 0.82 + (g.z - 0.5) * 0.09 - 0.28 * far * min(sw, 1.0) * (1.0 - q) + sin(a) * r * 0.75 + q * q * 0.9 * sw;
   float x = s * 0.21 + aI.w * 6.5, c = uTrail.w; u += sw * far * q * 0.9 * (sin(x + c * 0.7 + h.y * 1.5) + 0.6 * sin(x * 2.7 - c * 1.1 + g.x * 2.0)); v += sw * far * q * 0.45 * (sin(x * 1.6 + c * 0.9 + h.z * 1.8) + 0.5 * sin(x * 3.9 - c * 1.3)); v = 0.04 + abs(v - 0.04);
+#ifdef RING
+  // off a ring (uRing: how large, how high its middle, the floor under it): from all round it, wound up the farther behind it lies
+  { float b = h.x * 6.2832 + sw * far * (0.5 * q * (g.x * 2.0 - 1.0) + 0.35 * q * sin(x * 1.3 + c * 0.6) + 0.12 * sin(x * 3.1 - c)), away = uRing.x + (g.z - 0.5) * 0.1 + cos(a) * r * 0.75 + sw * far * q * 0.45 * sin(x * 2.0 + c * 0.8 + h.x * 12.0); u = cos(b) * away; v = uRing.y + sin(b) * away; v = uRing.z + 0.05 + abs(v - uRing.z - 0.05); }
+#endif
   vec3 p = way(s, 0.0) + normalize(way(s, 1.0)) * (aI.z + u) + normalize(way(s, 2.0)) * v; p.z += z; vec4 clip = uProj * (uView * vec4(p, 1.0)); if (clip.w < 0.4) return; vec3 fog; float on = through(p, clip, fog);
   float spark = g.z > 0.93 ? 2.2 : 0.55 + 0.6 * g.x, size = 0.036 * uDot.x * (0.55 + 0.9 * h.z) * uDot.z / clip.w, least = uDot.w, lone = id % 4u == 0u ? 1.0 : 0.0, thin = uEvery > 1 ? 1.0 : smoothstep(70.0, 115.0, aB.w), fade = (1.0 + thin * (lone * 2.2 - 1.0)) * pow(1.0 - q, 1.6) * smoothstep(0.4, 2.0, clip.w) * smoothstep(0.0, 25.0, aL.y > 0.0 ? 25.0 : s);
   gl_Position = clip; gl_PointSize = clamp(size, least, 26.0); vSoft = smoothstep(2.0, 5.0, size); float hot = exp(-m / 5.0);
   vCol = mix(uCol * (g.z > 0.93 ? 1.0 : 0.9), vec3(1.0), (0.22 * hot + (g.z > 0.93 ? 0.25 : 0.0)) * min(1.0, size / least)) * spark * fade * on * aJ.y * uDot.y * min(1.0, pow(size / least, 1.45)) * (1.0 + 0.8 * hot);
 }`, `#version 300 es
 precision highp float; in vec3 vCol; flat in float vSoft; out vec4 o;
-void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; o = vec4(vCol * mix(1.0, (1.0 - r) * (0.45 + 1.2 * exp(-r * 5.0)), vSoft), 0.0); }`, ['uView', 'uProj', 'uEye', 'uCol', 'uWays', 'uTrail', 'uDot', 'uEvery', 'uVeil', 'uVeilK', 'uAway']);
+void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; o = vec4(vCol * mix(1.0, (1.0 - r) * (0.45 + 1.2 * exp(-r * 5.0)), vSoft), 0.0); }`, ['uView', 'uProj', 'uEye', 'uCol', 'uWays', 'uTrail', 'uDot', 'uEvery', 'uVeil', 'uVeilK', 'uAway', ...more]), dustProg = dusty('');
   // a line of light between two places. aA: from where, which floor line it is (0: an edge, always there); aB: to where, a number of the tower's own
   const lineProg = link(gl, `#version 300 es
 precision highp float; precision highp sampler3D;
@@ -2274,7 +2335,48 @@ void main(){
 precision highp float; in vec4 vC; in vec3 vFog; in vec4 vD; out vec4 o;
 void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e, vD.y + e, x)) * min(1.0, vD.y * 2.0 / (1.0 + 2.0 * vD.z)); if (vD.z < 0.01) k = clamp(vD.y + 0.5 - x, 0.0, 1.0) * min(1.0, vD.y * 2.0);
   if (vD.w > 0.0) { float g = max(0.0, 1.0 - x / vD.w); k += (1.0 - k) * 0.4 * g * g * g; } k *= vC.a; if (k < 0.004) discard; vec3 c = vC.rgb; c = 1.0 - exp(-c * 1.6); o = vec4(c * k, k); }`, ['uView', 'uProj', 'uEye', 'uOff', 'uCol', 'uHow', 'uShape', 'uFar', 'uLens', 'uRes', 'uVeil', 'uVeilK', 'uAway']);
-  return {glowProg, glowOut, hotProg, roadProg, carProg, dustProg, lineProg};
+  /* a train that is a ring of light (store.traffic.ring), upright across its track. aA: its middle, how much of it there is; aB: sideways, how far off; aT: the way it goes, how fast; aN: up.
+     ringProg draws the glass itself (uPass 3: drawn out behind it, for a slow shutter), ringGlow the light round it and what falls on the walls near it, both found from the picture's depths */
+  let rings = null; const ringProgs = () => rings || (rings = {dust: dusty('#define RING\n', ['uRing']),
+  body: link(gl, `#version 300 es
+precision highp float; precision highp sampler3D;
+layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec4 aT; layout(location=3) in vec4 aN;
+uniform mat4 uView, uProj; uniform vec3 uEye; uniform vec4 uRing; uniform float uPass, uDrawn, uPx;
+${SH_AIR}
+out vec2 vQ; out vec3 vFog; flat out vec2 vK;
+void main(){
+  float a = float(gl_VertexID >> 1) / 128.0 * 6.2831853, sd = float(gl_VertexID & 1) * 2.0 - 1.0; vec3 e = aB.xyz * cos(a) + aN.xyz * sin(a), t = aN.xyz * cos(a) - aB.xyz * sin(a), p = aA.xyz + e * uRing.x, look = p - uEye; float far = length(look);
+  if (uPass > 2.5) p -= aT.xyz * (0.5 - 0.5 * sd) * aT.w * uDrawn; else { vec3 w = cross(t, look / far); w = length(w) > 0.02 ? normalize(w) : e; p += w * sd * max(0.075, uPx * far * 0.8); }
+  gl_Position = uProj * (uView * vec4(p, 1.0)); vQ = vec2(a, sd); vK = vec2(through(aA.xyz, uProj * (uView * vec4(aA.xyz + aT.xyz * 0.01, 1.0)), vFog), aA.w); if (aB.w < 3.0) { vK.x = 1.0; vFog = vec3(0.0); }
+}`, `#version 300 es
+precision highp float; in vec2 vQ; in vec3 vFog; flat in vec2 vK; uniform vec3 uCol; uniform float uPass, uGlow, uDrawn; out vec4 o;
+void main(){ float burn = min(1.0, 0.45 + 0.55 * uGlow);
+  if (uPass > 2.5 || uDrawn > 0.0) { float b = vQ.x * 4.0, k = 0.0; for (int i = 0; i < 2; i++) { float c = floor(b) + float(i), h = fract(sin(mod(c, 25.0) * 12.9898) * 43758.5453); k += h * h * h * (1.0 - abs(b - c)); } k = 0.48 + 0.66 * k; o = vec4(min(mix(uCol, vec3(1.0), 0.25 * k * k) * k, 1.0) * pow(vK.x, 0.3) * burn * vK.y + (uPass > 2.5 ? vec3(0.0) : vFog * 0.35), uPass > 2.5 ? 0.0 : 1.0); return; }
+  if (vK.y < 0.3) discard; o = vec4(mix(uCol * 0.86, mix(uCol, vec3(1.0), 0.4) * 0.95, smoothstep(0.8, 0.0, abs(vQ.y)) * 0.6) * vK.x * burn + vFog * 0.35, 1.0); }`, ['uView', 'uProj', 'uEye', 'uRing', 'uPass', 'uDrawn', 'uPx', 'uVeil', 'uVeilK', 'uAway', 'uCol', 'uGlow']),
+  glow: link(gl, `#version 300 es
+precision highp float; precision highp sampler3D;
+layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec4 aT; layout(location=3) in vec4 aN;
+uniform mat4 uView, uProj; uniform vec3 uEye; uniform vec4 uRing;
+${SH_AIR}
+flat out vec3 vC, vS, vN, vT; flat out vec2 vK;
+void main(){
+  vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0; vec3 w = aA.xyz - uEye, fog; float d = length(w), B = uRing.x + 6.0; vC = aA.xyz; vS = aB.xyz; vN = aN.xyz; vT = aT.xyz; vec4 mid = uProj * (uView * vec4(aA.xyz, 1.0)); vK = vec2(mid.w > 0.1 ? through(aA.xyz, mid, fog) : 1.0, aA.w);
+  if (d < B * 1.05) { gl_Position = vec4(q, 0.0, 1.0); return; }
+  vec3 f = w / d, r = normalize(cross(f, abs(f.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), u = cross(r, f); gl_Position = uProj * (uView * vec4(aA.xyz + (r * q.x + u * q.y) * B * d / sqrt(d * d - B * B), 1.0)); gl_Position.z = 0.0;
+}`, `#version 300 es
+precision highp float; uniform highp sampler2D uDepth; uniform vec3 uEye, uF, uR, uU, uCol; uniform vec2 uNF, uRes; uniform vec4 uRing; uniform float uGlow, uPx, uDrawn; flat in vec3 vC, vS, vN, vT; flat in vec2 vK; out vec4 o;
+float off(vec3 p){ return length(vec2(length(p.xy) - uRing.x, p.z)); }
+void main(){
+  vec2 uv = gl_FragCoord.xy / uRes, q = uv * 2.0 - 1.0; float z = textureLod(uDepth, uv, 0.0).r; vec3 d = uF + uR * q.x + uU * q.y; float len = length(d), far = 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x)) * len; d /= len;
+  vec3 w = uEye - vC, a = vec3(dot(w, vS), dot(w, vN), dot(w, vT)), e = vec3(dot(d, vS), dot(d, vN), dot(d, vT)), sum = vec3(0.0);
+  // on a wall, a column, the floor
+  float D = off(a + e * far); if (z < 0.99999) { float win = max(0.0, 1.0 - D * D / 36.0); sum += uCol * 0.2 * win * win / (0.45 + D * D * 0.8) * smoothstep(0.06, 0.5, D); }
+  // how near this line of sight comes to the ring, before it meets something
+  float b = dot(a, e), B = uRing.x + 1.8, h = B * B - dot(a, a) + b * b; if (h > 0.0) { h = sqrt(h); float t = max(0.0, -b - h), end = min(far, h - b), best = 1e3, at = t; for (int i = 0; i < 26 && t < end; i++) { float m = off(a + e * t); if (m < best) { best = m; at = t; } t += max(m * 0.85, 0.03); }
+    if (best < 1.8) { float px = uPx * at, R = max(0.075, px * 0.6), k = R / (R + best * 0.9), win = max(0.0, 1.0 - best * best / 3.24); sum += (uCol * (0.75 * k + 0.16 * exp(-best * 1.5)) + uCol * 0.3 * exp(-best * best / (R * R * 5.0))) * win * win * (uDrawn > 0.0 ? 0.3 : 1.0) * smoothstep(0.0, 0.6, at); } }
+  o = vec4(sum * uGlow * vK.x * vK.y, 0.0);
+}`, ['uView', 'uProj', 'uEye', 'uRing', 'uVeil', 'uVeilK', 'uAway', 'uDepth', 'uF', 'uR', 'uU', 'uCol', 'uNF', 'uRes', 'uGlow', 'uPx', 'uDrawn'])});
+  return {glowProg, glowOut, hotProg, roadProg, carProg, dustProg, lineProg, ringProgs, streamProg, wakeProg, sparkProg};
   })();
   /* depth of field for a scene whose ground is one solid surface under its points (store.bed): each of its points can't be softened alone, the surface would stay sharp between
      them. So all of it is drawn sharp and softened as a picture: every pixel gathers from round it whatever is out of focus enough to reach it, but nothing that lies behind a sharp one */
@@ -2374,7 +2476,7 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
     const U = {}; for (const k of ['uView', 'uProj', 'uHPos', 'uHSize', 'uHCol']) U[k] = gl.getUniformLocation(prog, k);
     return {prog, U};
   })();
-    const out = {splatProg, wallProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, fogProg, fogSum, fogBack, airProg, seeProg, sunProg, layProg, veilProg, softProg, swiftProg, reachProg, openProg, shutProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg};
+    const out = {makePass, splatProg, wallProg, pointProg, followProg, linkProg, floorProg, bedProg, trailProg, lagProg, depthProg, moshProg, sortProg, brightProg, blurProg, fogProg, fogSum, fogBack, airProg, seeProg, sunProg, layProg, veilProg, softProg, swiftProg, reachProg, openProg, shutProg, ghostProg, lensProg, lensSoft, splitProg, finalProg, skyProg, panoProg, skyMake, haloProg, beamProg, peekProg};
     // the see-through ways of drawing points, made when first asked for
     out.neonProgs = neonProgs;
     out.softProgs = (follow, dots) => { const k = dots ? 'softD' : follow ? 'softF' : 'softP'; return out[k] = out[k] || scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define SOFT' + (dots ? '\n#define DOTS' : follow ? '\n#define FOLLOW' : '')), SH_PFS_SOFT); };
@@ -2489,7 +2591,7 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
     function leafOf(s) { if (!s.store.thin) return null; if (!s.leaf) { const a = s.leaf = new Uint8Array(s.n), t = s.store.t2; for (let i = 0; i < s.n; i++) a[i] = s.store.loose && s.store.loose[i] ? 2 : s.store.crisp > 2 ? sized(s.store.t0[i * 4 + 3]) + (t[i * 4 + 3] === 254 ? 128 : 0) : t[i * 4 + 3] === 255 ? 1 : s.store.petals && t[i * 4 + 3] === 254 ? 3 : s.store.under ? t[i * 4 + 3] === 252 ? 5 : 4 : 0; } return s.leaf; }
     // what each tile belongs to, for a scene whose towers can be left out, and which of those kinds are there now (64 of them: dusk.js, tile)
     function kindsOf(s) { if (!s.store.towers) return null; if (!s.kinds) { s.kinds = new Uint8Array(s.n); for (let i = 0; i < s.n; i++) s.kinds[i] = s.store.t0[i * 4 + 3] / 262144; } return s.kinds; }
-    const bareOf = P => !scene.store.towers ? null : {mode: P.bare === 'none' ? 2 : P.bare === 'line' || P.bare === 'dots' ? 1 : 0, boards: P.boards !== 'off', share: P.floaty || 0}, showsKind = (b, k) => k === 1 ? b.mode < 1 : k === 2 ? b.mode < 2 : k === 3 ? b.mode > 0 : k === 4 ? b.boards : k === 5 ? b.boards && b.mode > 0 : k < 8 || k < 8 + 56 * b.share;
+    const bareOf = P => !scene.store.towers ? null : {mode: P.bare === 'none' || P.bare === 'grid' ? 2 : P.bare === 'line' || P.bare === 'dots' ? 1 : 0, boards: P.boards !== 'off', share: P.floaty || 0}, showsKind = (b, k) => k === 1 ? b.mode < 1 : k === 2 ? b.mode < 2 : k === 3 ? b.mode > 0 : k === 4 ? b.boards : k === 5 ? b.boards && b.mode > 0 : k < 8 || k < 8 + 56 * b.share;
     // which way each splat of an open land faces, in hundred-and-twenty-sevenths
     function faceOf(s) { if (!s.store.under && !(s.store.crisp > 2)) return null; if (!s.face) { const a = s.face = new Int8Array(s.n * 3), q = s.store.t1; for (let i = 0, k = 0; i < s.n; i++, k += 4) { const x = q[k + 1] / 127.5 - 1, y = q[k + 2] / 127.5 - 1, z = q[k + 3] / 127.5 - 1, w = Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z)); a[i * 3] = 127 * 2 * (x * z + w * y); a[i * 3 + 1] = 127 * 2 * (y * z - w * x); a[i * 3 + 2] = 127 * (1 - 2 * (x * x + y * y)); } } return s.face; }
     // parts: where each copy's own list begins and how long it is (none: each copy has all of them)
@@ -2558,30 +2660,65 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
        shine into the haze is handed on to neonOver (traffic.glow), and as they are in the picture and its depths before the wet road is drawn, it mirrors them */
     const traffic = {vao: null, buf: null, data: null, glow: null, m: 0};
     function trafficOver(P, S, c, w, h, fovy) {
-      const A = scene.store.traffic; traffic.m = 0; if (!A || !A.cars.length) return; const F = 28, n = A.cars.length / 6, dense = P.cardens == null ? 1 : P.cardens, L = scene.store.road.n, col = P.carrgb, small = matchMedia('(pointer:coarse)').matches; if (!traffic.data || traffic.data.length < n * F * 2) { traffic.data = new Float32Array(n * F * 2); traffic.glow = new Float32Array(n * 32); }
-      const D = traffic.data, G = traffic.glow, gap = 0.01 / P.cardust * (small ? 3 : 1), many = P.cartrail > 0 ? 4 * Math.min(small ? 700 : 5000, Math.ceil(P.cartrail / gap / 4)) : 0, step = many ? P.cartrail / many : 1, W = A.ways, list = [];
+      const A = scene.store.traffic; traffic.m = 0; if (!A || !A.cars.length) return; const F = 28, n = A.cars.length / 6, dense = P.cardens == null ? 1 : P.cardens, L = scene.store.road.n, col = P.carrgb, small = matchMedia('(pointer:coarse)').matches; if (!traffic.data || traffic.data.length < n * F * 2) { traffic.data = new Float32Array(n * F * 2); traffic.glow = new Float32Array(n * (A.ring ? 192 : 32)); }
+      const O = A.ring, lift = O ? O.up : 0.82, D = traffic.data, G = traffic.glow, gap = 0.01 / P.cardust * (small ? 3 : 1) / (O ? 2.5 : 1), many = P.cartrail > 0 ? 4 * Math.min((small ? 700 : 5000) * (O ? 2.5 : 1), Math.ceil(P.cartrail / gap / 4)) : 0, step = many ? P.cartrail / many : 1, W = A.ways, list = [];
       const at = (road, s, k) => { const i = Math.floor(s), f = s - i, o = ((road * 3 + k) * A.wide + i) * 4; return [0, 1, 2].map(q => W[o + q] + (W[o + 4 + q] - W[o + q]) * f); }, unit = v => { const l = Math.hypot(...v) || 1; return v.map(q => q / l); };
       for (let i = 0; i < n; i++) {
         const [road, s0, u, v, num, rank] = A.cars.subarray(i * 6, i * 6 + 6); if (rank >= dense) continue; const {len, loop} = A.roads[road], gone = s0 + v * S.carT + 2 * Math.sin(S.carT * 0.5 + num * 40), s = gone - len * Math.floor(gone / len), ends = loop ? 1 : Math.min(1, s / 30, (len - s) / 30) * S.asm; if (ends * S.asm < 0.01) continue;
         const p = at(road, s, 0), S_ = unit(at(road, s, 1)), N = unit(at(road, s, 2)), T_ = [S_[2] * N[1] - S_[1] * N[2], S_[0] * N[2] - S_[2] * N[0], S_[1] * N[0] - S_[0] * N[1]], J = Math.floor(gone / step);
         const here = L * Math.round((c.z - p[2]) / L); for (const dz of [here, here + L * (c.z - p[2] < here ? -1 : 1)]) {
-          const mid = [0, 1, 2].map(q => p[q] + S_[q] * u + N[q] * 0.82 + (q === 2 ? dz : 0)), d = Math.hypot(mid[0] - c.x, mid[1] - c.y, mid[2] - c.z); if (d > 850) continue; list.push([d, mid, S_, N, T_, road, s, u, num, dz, ends * S.asm * Math.min(1, (850 - d) / 150), J, gone / step - J, len, loop, v]); }
+          const mid = [0, 1, 2].map(q => p[q] + S_[q] * u + N[q] * lift + (q === 2 ? dz : 0)), d = Math.hypot(mid[0] - c.x, mid[1] - c.y, mid[2] - c.z); if (d > 850) continue; list.push([d, mid, S_, N, T_, road, s, u, num, dz, ends * S.asm * Math.min(1, (850 - d) / 150), J, gone / step - J, len, loop, v]); }
       }
       if (!list.length) return; list.sort((a, b) => a[0] - b[0]); const near = list.filter(q => q[0] < 450 + P.cartrail * 0.5).length, full = list.filter(q => q[0] < 115).length, best = Math.max(...col, 0.01), I = 11 * P.carglow / Math.max(1, dense) ** 0.7;
-      list.slice(0, n * 2).forEach(([d, m, S_, N, T_, road, s, u, num, dz, on, J, past, len, loop, v], i) => { const e = q => m.map((v, k) => v + S_[k] * q); D.set([...e(-0.82), on, ...e(0.82), d, ...T_, v * (P.carsp == null ? 1 : P.carsp), ...N, 0, road, s, u, num, dz, on, J % 1048576, past, len, loop, 0, 0], i * F);
-        if (d < 400 && I > 0) G.set([...e(-0.82), 0.14, ...e(0.82), 13, ...col.map(v => v / best * I * on), 1, -T_[0], -T_[1], -T_[2], 0], traffic.m++ * 16); });
-      const {carProg, dustProg} = neonProgs(), t = T.scene, k = Math.min(list.length, n * 2), un = scene.unit;
+      list.slice(0, n * 2).forEach(([d, m, S_, N, T_, road, s, u, num, dz, on, J, past, len, loop, v], i) => { const e = q => m.map((v, k) => v + S_[k] * q); D.set([...(O ? [...m, on, ...S_] : [...e(-0.82), on, ...e(0.82)]), d, ...T_, v * (P.carsp == null ? 1 : P.carsp), ...N, 0, road, s, u, num, dz, on, J % 1048576, past, len, loop, 0, 0], i * F);
+        if (O) { if (d < 300 && I > 0) for (let q = 0; q < 6; q++) { const rim = b => m.map((v, k) => v + O.r * (S_[k] * Math.cos(b) + N[k] * Math.sin(b))); G.set([...rim(q * Math.PI / 3), 0.14, ...rim((q + 1) * Math.PI / 3), 9, ...col.map(v => v / best * I * on * 0.3), 0, 0, 0, 0, 0], traffic.m++ * 16); } }
+        else if (d < 400 && I > 0) G.set([...e(-0.82), 0.14, ...e(0.82), 13, ...col.map(v => v / best * I * on), 1, -T_[0], -T_[1], -T_[2], 0], traffic.m++ * 16); });
+      const progs = neonProgs(), {carProg} = progs, ring = O && progs.ringProgs(), dustProg = O ? ring.dust : progs.dustProg, t = T.scene, k = Math.min(list.length, n * 2), un = scene.unit;
       if (!scene.waysTex) { scene.waysTex = gl.createTexture(); bind(3, scene.waysTex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, A.wide, A.roads.length * 3, 0, gl.RGBA, gl.FLOAT, W); for (const q of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, q, gl.NEAREST); for (const q of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, q, gl.CLAMP_TO_EDGE); }
       if (!traffic.vao || traffic.size !== D.byteLength) { if (!traffic.vao) { traffic.vao = gl.createVertexArray(); traffic.buf = gl.createBuffer(); } traffic.size = D.byteLength; gl.bindVertexArray(traffic.vao); gl.bindBuffer(gl.ARRAY_BUFFER, traffic.buf); gl.bufferData(gl.ARRAY_BUFFER, D.byteLength, gl.DYNAMIC_DRAW); for (let q = 0; q < 7; q++) { gl.enableVertexAttribArray(q); gl.vertexAttribPointer(q, 4, gl.FLOAT, false, F * 4, q * 16); gl.vertexAttribDivisor(q, 1); } }
       gl.bindVertexArray(traffic.vao); gl.bindBuffer(gl.ARRAY_BUFFER, traffic.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, k * F); gl.bindBuffer(gl.ARRAY_BUFFER, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.viewport(0, 0, w, h); bind(3, null); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindTexture(gl.TEXTURE_3D, veil.on ? veil.tx[1] : null);
       const px = 2 * Math.tan(fovy / 2) / h, air = U => { eyeTo(U, c, fovy, w / h); gl.uniform1i(U.uVeil, 4); gl.uniform3f(U.uVeilK, veil.on ? 1 : 0, veil.on ? scene.store.air.reach : 1, 1); gl.uniform3f(U.uAway, P.away > 0 && !P.clear ? P.away : 0, P.awayfrom, Math.max(P.awaylen, 0.01)); gl.uniform3fv(U.uCol, col); };
-      gl.useProgram(carProg.prog); air(carProg.U); gl.uniform1f(carProg.U.uGlow, P.carglow); gl.uniform1f(carProg.U.uPx, px); gl.uniform1f(carProg.U.uDrawn, P.shutter > 0.001 ? Math.max(1 / 30, Math.min(0.12, S.dt || 0)) : 0); gl.disable(gl.BLEND); gl.depthMask(true); gl.uniform1f(carProg.U.uPass, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k);
+      const drawn = P.shutter > 0.001 ? Math.max(1 / 30, Math.min(0.12, S.dt || 0)) : 0;
+      if (O) { const U = ring.body.U; gl.useProgram(ring.body.prog); air(U); gl.uniform4f(U.uRing, O.r, O.up, O.floor, 0); gl.uniform1f(U.uGlow, P.carglow); gl.uniform1f(U.uPx, px); gl.uniform1f(U.uDrawn, drawn); gl.disable(gl.BLEND); gl.depthMask(true); gl.uniform1f(U.uPass, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 258, k);
+        gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ZERO, gl.ONE); if (drawn) { gl.uniform1f(U.uPass, 3); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 258, k); } gl.depthMask(false); }
+      else {
+      gl.useProgram(carProg.prog); air(carProg.U); gl.uniform1f(carProg.U.uGlow, P.carglow); gl.uniform1f(carProg.U.uPx, px); gl.uniform1f(carProg.U.uDrawn, drawn); gl.disable(gl.BLEND); gl.depthMask(true); gl.uniform1f(carProg.U.uPass, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k);
       gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ZERO, gl.ONE); if (P.carglow > 0) for (const q of [2, 1]) { gl.uniform1f(carProg.U.uPass, q); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k); }
       if (P.shutter > 0.001) { gl.uniform1f(carProg.U.uPass, 3); gl.depthMask(true); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k); gl.depthMask(false); }      // (from one frame to the next a car leaps: this joins its places up. With its depth, or the wet road would take it for asphalt)
-      if (many && near) { const U = dustProg.U; gl.useProgram(dustProg.prog); air(U); bind(6, scene.waysTex); gl.uniform1i(U.uWays, 6); gl.uniform4f(U.uTrail, step, P.cartrail, P.carwind, S.clock); gl.uniform4f(U.uDot, P.carsize, 0.55 + 0.45 * P.carglow, 1 / px, Math.max(1.4, h / 900)); gl.uniform1i(U.uEvery, 1); if (full) gl.drawArraysInstanced(gl.POINTS, 0, many, full);
+      }
+      if (many && near) { const U = dustProg.U; gl.useProgram(dustProg.prog); air(U); if (O) gl.uniform4f(U.uRing, O.r, O.up, O.floor, 0); bind(6, scene.waysTex); gl.uniform1i(U.uWays, 6); gl.uniform4f(U.uTrail, step, P.cartrail, P.carwind, S.clock); gl.uniform4f(U.uDot, P.carsize, 0.55 + 0.45 * P.carglow, 1 / px, Math.max(1.4, h / 900)); gl.uniform1i(U.uEvery, 1); if (full) gl.drawArraysInstanced(gl.POINTS, 0, many, full);
         const from = f => { gl.bindBuffer(gl.ARRAY_BUFFER, traffic.buf); for (let q = 0; q < 7; q++) gl.vertexAttribPointer(q, 4, gl.FLOAT, false, F * 4, f * F * 4 + q * 16); gl.bindBuffer(gl.ARRAY_BUFFER, null); }; if (near > full) { from(full); gl.uniform1i(U.uEvery, 4); gl.drawArraysInstanced(gl.POINTS, 0, many / 4, near - full); from(0); } bind(6, null); }
+      if (O && P.carglow > 0) { const U = ring.glow.U; gl.bindFramebuffer(gl.FRAMEBUFFER, t.flat); gl.disable(gl.DEPTH_TEST); gl.useProgram(ring.glow.prog); air(U); bind(3, t.rb); gl.uniform1i(U.uDepth, 3); gl.uniform4f(U.uRing, O.r, O.up, O.floor, 0); gl.uniform2f(U.uRes, w, h); gl.uniform1f(U.uGlow, P.carglow); gl.uniform1f(U.uPx, px); gl.uniform1f(U.uDrawn, drawn); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k); bind(3, null); }
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, null); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(postVao);
+    }
+    /* the traffic of a whole city: which cars there are to see is found here, where each one is goes by the clock alone (S.carT) as above; the rest is the graphics card's work */
+    const streams = {vao: null, buf: null, data: null};
+    function streamsOver(P, S, c, w, h, fovy) {
+      const A = scene.store.traffic; if (!A || !A.streams) return; const Q = A.streams, L = A.lanes, n = Q.length / 4, me = A.metre, small = matchMedia('(pointer:coarse)').matches, dense = P.cardens == null ? 1 : P.cardens, up = dense * (P.carair == null ? 1 : P.carair), warp = warpOf(scene, P, c);
+      if (!streams.data || streams.data.length < 40 * n) { streams.data = new Float32Array(40 * n); streams.size = 0; } const D = streams.data, most = D.length / 8, reach = (warp ? warp.reach : Math.min(wallsEnd(P), scene.store.sight)) / me, X = c.x / me, Y = c.y / me, Z = c.z / me, near = small ? 90 : 220, gap = 0.012 / P.cardust * (small ? 3 : 1), many = P.cartrail > 0 ? Math.min(small ? 400 : 3000, Math.ceil(P.cartrail / gap)) : 0, step = many ? P.cartrail / many : 1, f = axesOf(c).f;
+      // the near ones come first: only they leave points behind
+      let k = 0, first = 0; const put = (o, lane, s, num, dz, on, d, J, past) => { D[o] = lane; D[o + 1] = s; D[o + 2] = num; D[o + 3] = dz; D[o + 4] = on; D[o + 5] = d; D[o + 6] = J; D[o + 7] = past; };
+      for (let i = 0; i < n; i++) {
+        const o = i * 4, l = Q[o] * 12, air = L[l + 11] > 0.5; if (Q[o + 3] >= (air ? up : dense)) continue;
+        const len = L[l + 3], loop = L[l + 7] > 0.5, num = Q[o + 2], gone = Q[o + 1] + L[l + 8] * S.carT + 2 * Math.sin(S.carT * 0.5 + num * 40), s = gone - len * Math.floor(gone / len), ends = loop ? 1 : Math.min(1, s / 25, (len - s) / 25) * S.asm; if (ends < 0.01) continue;
+        const x = L[l] + L[l + 4] * s - X, y = L[l + 1] - Y, z = L[l + 2] + L[l + 6] * s, a = Math.ceil((Z - reach - z) / A.long), b = Math.floor((Z + reach - z) / A.long);
+        for (let j = a; j <= b && k < most; j++) {
+          const dz = j * A.long, t = z + dz - Z, d = Math.hypot(x, y, t); if (!warp && (d > reach || x * f[0] + y * f[1] + t * f[2] < -20 - P.cartrail)) continue; const J = Math.floor(gone / step), on = ends * Math.min(1, (reach - Math.abs(t)) / 150);
+          if (d < near && first < 160) { const p = first++ * 8; if (k * 8 > p) D.copyWithin(k * 8, p, p + 8); put(p, Q[o], s, num, dz, on, d, J % 1048576, gone / step - J); } else put(k * 8, Q[o], s, num, dz, on, d, 0, 0); k++; }
+      }
+      if (!k) return; const {streamProg, wakeProg, sparkProg} = neonProgs();
+      if (!scene.lanesTex) { scene.lanesTex = gl.createTexture(); bind(3, scene.lanesTex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 3, L.length / 12, 0, gl.RGBA, gl.FLOAT, L); for (const q of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, q, gl.NEAREST); for (const q of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, q, gl.CLAMP_TO_EDGE); }
+      if (streams.size !== D.byteLength) { if (!streams.vao) { streams.vao = gl.createVertexArray(); streams.buf = gl.createBuffer(); } streams.size = D.byteLength; gl.bindVertexArray(streams.vao); gl.bindBuffer(gl.ARRAY_BUFFER, streams.buf); gl.bufferData(gl.ARRAY_BUFFER, D.byteLength, gl.DYNAMIC_DRAW); for (let q = 0; q < 2; q++) { gl.enableVertexAttribArray(q); gl.vertexAttribPointer(q, 4, gl.FLOAT, false, 32, q * 16); gl.vertexAttribDivisor(q, 1); } }
+      gl.bindVertexArray(streams.vao); gl.bindBuffer(gl.ARRAY_BUFFER, streams.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, k * 8); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); bind(3, null); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, null); gl.bindTexture(gl.TEXTURE_3D, veil.on ? veil.tx[1] : null); bind(6, scene.lanesTex);
+      const px = 2 * Math.tan(fovy / 2) / h, slow = P.shutter > 0.001 ? Math.max(1 / 30, Math.min(0.12, S.dt || 0)) : 0;
+      const use = p => { const U = p.U; gl.useProgram(p.prog); eyeTo(U, c, fovy, w / h); gl.uniform3f(U.uEye, X, Y, Z); warpTo(U, warp); gl.uniform1i(U.uVeil, 4); gl.uniform1i(U.uLanes, 6); gl.uniform1f(U.uMetre, me); gl.uniform1f(U.uPx, px); gl.uniform3f(U.uVeilK, veil.on ? 1 : 0, veil.on ? scene.store.air.reach / me : 1, 1); gl.uniform3f(U.uAway, P.away > 0 && !P.clear ? P.away : 0, P.awayfrom / me, Math.max(P.awaylen, 0.01) / me); gl.uniform3fv(U.uCol, P.carrgb); gl.uniform3fv(U.uCol2, P.carrgb2); return U; };
+      const light = () => { gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ZERO, gl.ONE); }, U = use(streamProg), one = q => { gl.uniform1f(U.uPass, q); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, k); };
+      gl.uniform1f(U.uGlow, P.carglow); gl.uniform1f(U.uDrawn, slow); gl.disable(gl.BLEND); gl.depthMask(true); one(0); light(); if (P.carglow > 0) { one(2); one(1); } if (slow) { gl.depthMask(true); one(3); }
+      if (P.cartrail > 0) { light(); const U = use(wakeProg); gl.uniform2f(U.uTrail, P.cartrail, Math.min(1.3, 0.45 + 0.45 * P.carglow)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 26, k); }
+      if (many && first) { light(); const U = use(sparkProg); gl.uniform4f(U.uTrail, step, P.cartrail, P.carwind, S.clock); gl.uniform4f(U.uDot, P.carsize, 0.55 + 0.45 * P.carglow, 1 / px, Math.max(1.4, h / 900)); gl.drawArraysInstanced(gl.POINTS, 0, many, first); }
+      bind(6, null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, null); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(postVao);
     }
     /* what shines, shining into the haze: of all the scene's lights the ones that matter most from here, those that flicker as they burn now. Worked out a quarter as large as the picture */
     const neon = {vao: null, buf: null, data: null, n: 0};
@@ -2614,6 +2751,14 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
       const tx = gl.createTexture(), fbo = gl.createFramebuffer(); bind(3, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); bind(3, null); const t = {tx, fbo, w, h}; T.all.push(t); return t;
     }
+    // a grid of light under the road instead of the buildings (Buildings: Grid; grid.js)
+    let gridOf = null; const gridOn = P => P.bare === 'grid' && !!scene.store.towers && !!SplatTide.gridView && !P.clear, grid = () => gridOf = gridOf || SplatTide.gridView(gl, {makePass: programs(gl).makePass, draw3, bind, eyeTo});
+    function gridOver(P, S, c, w, h, fovy) {
+      if (!gridOn(P) || !(P.gfshine > 0.001) || !floats) return; const {hotProg} = neonProgs(), t = T.scene; if (!T.tmp) T.tmp = target(w, h); if (!T.hot) T.hot = hotTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), true);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null); pass(hotProg, T.hot.fbo, T.hot.w, T.hot.h, t.tx); gl.uniform1i(hotProg.U.uTex, 3); draw3(); bind(5, T.hot.tx); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.tmp.fbo); gl.viewport(0, 0, w, h); bind(3, t.tx); bind(4, t.rb); grid().mirror({P, S, c, fovy, w, h}); for (let i = 3; i < 6; i++) bind(i, null);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
     /* the wet road: it mirrors the finished picture, haze and all, so whatever moves or flickers does so in it too */
     function roadOver(P, S, c, w, h, fovy) {
       const R = scene.store.road; if (!R || !(P.wet > 0.001) || !floats || P.clear) return; const {hotProg, roadProg} = neonProgs(), t = T.scene, U = roadProg.U;
@@ -2622,7 +2767,7 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null);
       pass(hotProg, T.hot.fbo, T.hot.w, T.hot.h, t.tx); gl.uniform1i(hotProg.U.uTex, 3); draw3(); bind(5, T.hot.tx); gl.generateMipmap(gl.TEXTURE_2D);
       pass(roadProg, T.tmp.fbo, w, h, t.tx, t.rb); bind(6, scene.roadTex); eyeTo(U, c, fovy, w / h); gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uDepth, 4); gl.uniform1i(U.uHot, 5); gl.uniform1i(U.uRoad, 6);
-      gl.uniform4f(U.uWetA, P.wet, P.puddles, P.wetstreak, P.wetshine); gl.uniform4f(U.uWetB, P.rain, P.rainsize, P.wetdark, 0); gl.uniform4f(U.uSize, R.n, R.half, scene.store.air.reach, 0); gl.uniform1f(U.uTime, S.clock); draw3(); for (let i = 3; i < 7; i++) bind(i, null);
+      gl.uniform4f(U.uWetA, P.wet, P.puddles, P.wetstreak, P.wetshine); gl.uniform4f(U.uWetB, P.rain, P.rainsize, P.wetdark, R.smooth || 0); gl.uniform3f(U.uLevel, R.low || 0, R.edge || 0, 0); gl.uniform4f(U.uSize, R.n, R.half, scene.store.air.reach, 0); gl.uniform1f(U.uTime, S.clock); draw3(); for (let i = 3; i < 7; i++) bind(i, null);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     function ensureTargets(w, h, echo, P) {
@@ -2683,15 +2828,15 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
       if (!held) {
         const {f, r, u} = axesOf(c), th = Math.tan(last.fovy / 2), as = w / h, L = film.was, VP = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) VP[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
         // (gone round to the start again, or onto another street: that leap is no movement)
-        const leap = !L || L.level !== c.level || Math.hypot(c.x - L.x, c.y - L.y, c.z - L.z) > 20 * un, was = leap ? VP : L.VP, deep = P.mode === 1 || scene.bed || scene.store.crisp > 2, over = c.ground != null && c.y > c.ground ? c.y - c.ground : 1.6 * un;
-        const vel = U => { gl.uniform1i(U.uDepth, 5); gl.uniformMatrix4fv(U.uWas, false, was); gl.uniform3f(U.uEye, c.x, c.y, c.z); gl.uniform3fv(U.uF, f); gl.uniform3fv(U.uR, r.map(v => v * th * as)); gl.uniform3fv(U.uU, u.map(v => v * th)); gl.uniform4f(U.uNF, 0.1 * un, 3000 * un, deep ? 1 : 0, over); };
+        const leap = !L || L.level !== c.level || Math.hypot(c.x - L.x, c.y - L.y, c.z - L.z) > 20 * un, was = leap ? VP : L.VP, deep = P.mode === 1 || scene.bed || scene.store.crisp > 2, over = c.ground != null && c.y > c.ground ? c.y - c.ground : 1.6 * un, warp = warpOf(scene, P, c), bow = warp && [warp.curl, warp.wind, warp.high, warp.z], bowWas = leap || !L.bow ? bow : L.bow;
+        const vel = U => { warpTo(U, warp); if (bow) gl.uniform4fv(U.uWarpWas, bowWas); gl.uniform1i(U.uDepth, 5); gl.uniformMatrix4fv(U.uWas, false, was); gl.uniform3f(U.uEye, c.x, c.y, c.z); gl.uniform3fv(U.uF, f); gl.uniform3fv(U.uR, r.map(v => v * th * as)); gl.uniform3fv(U.uU, u.map(v => v * th)); gl.uniform4f(U.uNF, 0.1 * un, 3000 * un, deep ? 1 : 0, over); };
         const [a, b] = film.swift; pass(swiftProg, a.fbo, a.w, a.h, null); bind(5, T.scene.rb); vel(swiftProg.U); gl.uniform2f(swiftProg.U.uCell, 1 / a.w, 1 / a.h); draw3();
         pass(reachProg, b.fbo, b.w, b.h, a.tx); gl.uniform1i(reachProg.U.uTex, 3); gl.uniform2f(reachProg.U.uCell, 1 / a.w, 1 / a.h); draw3();
         // in 'flow' the past fades by half in about a third of the time the shutter is open
         dt = Math.max(dt, 1e-4); film.sum = (rolling ? film.sum * Math.exp(-dt * 2 / P.shutter) : film.sum) + dt;
         const U = openProg.U, to = film.a[1 - film.i], from = film.a[film.i]; pass(openProg, to.fbo, w, h, cur.tx, from.tx); bind(6, b.tx); vel(U); gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uPrev, 4); gl.uniform1i(U.uSwift, 6); gl.uniform1f(U.uHot, hot);
         gl.uniform1f(U.uK, Math.min(1, dt / film.sum)); gl.uniform1f(U.uSeed, Math.round(S.clock * 60) % 64); gl.uniform1f(U.uGrit, film.fine ? 0 : 1 / 1024); gl.uniform2f(U.uRes, w, h); draw3(); film.i = 1 - film.i; bind(5, null); bind(6, null); bind(4, null);
-        film.was = {VP, x: c.x, y: c.y, z: c.z, level: c.level};
+        film.was = {VP, bow, x: c.x, y: c.y, z: c.z, level: c.level};
       }
       const U = shutProg.U; pass(shutProg, film.out.fbo, w, h, P.shutway === 'shots' && film.ready ? film.a[2].tx : film.a[film.i].tx, cur.tx);
       gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uNow, 4); gl.uniform1f(U.uHot, hot); gl.uniform1f(U.uFlash, P.shutflash); gl.uniform1f(U.uGain, P.shutgain); draw3(); bind(3, null); bind(4, null);
@@ -2954,7 +3099,8 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
     function drawScene(P, S, w, h, c, fovy, copies, how) {
     const asPts = P.mode === 1 || !!how.mirror, pts = scene.pts, clock = S.clock, ptr = S.ptr, HOME = scene.home, syncSort = S.sync, wet = how.wet;
     const {f, r: rt, u: ut} = axesOf(c), bend = scene.bend, warp = warpOf(scene, P, c), over = how.mirror && warp ? wet.y : null;
-    const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * P.sdens))), un = scene.unit;
+    const dense = scene.store.whole ? 1 : P.sdens;      // (whole: a scene so light that all of it is always drawn)
+    const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * dense))), un = scene.unit;
     if (how.floorOnly) {}
     else if (!asPts && bend && warp) {
       const E = [c.x, c.y, -c.s], s = lastSort, thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50, seen = [cone, thin, warp.curl.toFixed(4), warp.wind.toFixed(4), warp.high.toFixed(2)].join('/');
@@ -3054,7 +3200,7 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
     gl.uniform1f(U.uTime, clock); gl.uniform1f(U.uDrift, P.drift); gl.uniform1f(U.uShimmer, P.shimmer); gl.uniform1f(U.uAsm, S.asm);
     gl.uniform1f(U.uFocus, P.focus * un); gl.uniform1f(U.uAperture, softLand(P) ? 0 : P.aperture * un); gl.uniform1f(U.uMaxCoc, (S.ref || h) * 0.03);
     // drawing fewer splats (the density slider, or a partly loaded scene) widens the rest to cover for them
-    gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, P.sdens))));
+    gl.uniform1f(U.uFill, Math.min(2.5, (scene.fill || 1) / Math.sqrt(Math.max(0.05, dense))));
     gl.uniform1f(U.uPtBase, (scene.ptBase || 0.05 * un) / Math.sqrt(Math.max(0.05, shares)));     // fewer dots drawn, each a little wider; more, each finer
     gl.uniform1f(U.uMore, Math.max(1, shares)); gl.uniform1f(U.uPt, P.pt * (how.mirror ? 1.25 : 1)); gl.uniform1f(U.uMaxPx, Math.min(sizeRange[1], h * 0.04));
     gl.uniform1f(U.uRise, P.rise); gl.uniform1f(U.uRiseH, P.riseh); gl.uniform1f(U.uRiseT, S.riseT); gl.uniform1f(U.uRiseGlow, P.riseglow);
@@ -3092,6 +3238,7 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
       scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5, P.away > 0 && !P.clear ? (loopOf(scene, P) || {}).flight ? 2.95 * scene.loop.chord : 0 : ownSky && scene.store.tiles ? 0 : undefined);
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
+    if (!how.mirror && soft !== 3 && gridOn(P)) { grid().under({P, S, c, fovy, w, h, setU, vao: postVao}); if (!asPts) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); } gl.useProgram(prog); }
     if (asPts && !soft && !how.mirror && scene.bed) { gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.bed.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.bed.n, gl.UNSIGNED_INT, 0); } gl.bindVertexArray(null); gl.useProgram(prog); }
     // full splats leave no depths behind. Open land has its bed for that: then lasers and the sun go down behind the hills
     if (!asPts && scene.bed) { gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.bed.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.bed.n, gl.UNSIGNED_INT, 0); }
@@ -3385,7 +3532,7 @@ void main(){ float x = abs(vD.x), e = 0.5 + vD.z, k = (1.0 - smoothstep(vD.y - e
         }
         const own = misty(P); if (own) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
         drawScene(P, S, w, h, c, fovy, copies, {wet, second, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); if (softLand(P) && !softWalls(P)) softOver(P, w, h, S, fovy); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
-        const lens = softWalls(P); if (softOf(P) !== 3) { if (!lens) linesOver(P, S, c, w, h, fovy, copies); trafficOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy);
+        const lens = softWalls(P); if (softOf(P) !== 3) { if (!lens) linesOver(P, S, c, w, h, fovy, copies); trafficOver(P, S, c, w, h, fovy); streamsOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); gridOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy);
           if (lens) { softOver(P, w, h, S, fovy); linesOver(P, S, c, w, h, fovy, copies); if (later) { gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.flat); gl.viewport(0, 0, w, h); later(); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); } } }
         if (parts) {
           start(T.cut.fbo, w, h, 1); drawScene(rays, S, w, h, c, fovy, copies, {wet: null, to: T.cut});

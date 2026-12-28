@@ -1,0 +1,1371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Flight</title>
+<meta name="description" content="A flight through real-looking clouds that never ends, by day, at dusk or by moonlight, with neon shapes hung in them: their light soaks into the cloud around them, and cloud in front hides them. Lightning too.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  body, #c, #say { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+  #c { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+  #c:active { cursor: grabbing; }
+  #say { position: fixed; left: 0; right: 0; top: 46%; z-index: 4; pointer-events: none; text-align: center; padding: 0 24px; color: #e8ecf2; font: 15px/1.5 "Instrument Sans", -apple-system, system-ui, sans-serif; text-shadow: 0 1px 12px #000; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A flight through clouds with neon in them. Drag to look round, hold to steer."></canvas>
+<div id="say" role="status"></div>
+<script src="../../kit/confluence.js"></script>
+<script>
+/* The clouds and their moods: which kinds there are, how each is put together from soft blobs, and the light and sky of each mood.
+   From Cloud Lab by Lovis Odin (MIT, see LICENSE-cloud-lab.txt). Changed: every kind repeats for ever (spans that divide 1000 km), "towers" is new, and
+   each kind says how high to fly (fly, in km) and how tall the way may be (room). */
+'use strict';
+const CloudFlight = {};
+(() => {
+// All distances are in kilometres.
+const clouds = {
+  towers: {kind:8, name:'Towers', span:[25,9,25], center:2.6, extinction:30, fly:1.9, room:1.3},
+  sea: {kind:7, name:'Sea of clouds', span:[25,7,25], center:1.3, extinction:21, fly:2.2, room:.5},
+  stratocumulus: {kind:5, name:'Broken deck', span:[20,6,20], center:1.1, extinction:20, fly:1.55, room:.5},
+  cumulus: {kind:0, name:'Single clouds', span:[12.5,7.5,12.5], center:2, extinction:36, fly:1.9, room:1.1},
+  cumulonimbus: {kind:1, name:'Thunderheads', span:[20,14,20], center:5, extinction:24, fly:4.6, room:2.2},
+  supercell: {kind:6, name:'Supercell', span:[25,12,25], center:3.3, extinction:27, fly:2.4, room:1.4},
+  mammatus: {kind:4, name:'Hanging canopy', span:[20,9,20], center:2.2, extinction:19, fly:1.35, room:.6},
+  lenticular: {kind:3, name:'Wave clouds', span:[12.5,8,12.5], center:2, extinction:19, fly:2.1, room:.8},
+  cirrus: {kind:2, name:'Ice streamers', span:[20,9,20], center:3, extinction:2.25, fly:2.6, room:1}
+};
+// Linear RGB. Separate sky, scattered skylight and key spectra let the cloud
+// keep a cool fill even when the direct beam is strongly reddened.
+const lighting = {
+  alpine: {name:'High altitude', bearing:73, elevation:38,
+    zenith:[.006,.062,.215], horizon:[.52,.89,1.32], below:[.076,.22,.47],
+    direct:[2.68,2.53,2.32], sky:[.32,.52,.83], bounce:[.13,.16,.23], mist:.62, halo:.32},
+  silver: {name:'Silver lining', bearing:-11, elevation:12.4,
+    zenith:[.008,.029,.082], horizon:[.17,.26,.38], below:[.042,.076,.135],
+    direct:[2.44,2.43,2.36], sky:[.29,.4,.6], bounce:[.072,.092,.14], mist:.77, halo:1.06},
+  dawn: {name:'Pastel dawn', bearing:-54, elevation:7,
+    zenith:[.049,.135,.38], horizon:[1.35,.77,.62], below:[.167,.137,.29],
+    direct:[3.45,1.49,.93], sky:[.62,.52,.91], bounce:[.21,.147,.24], mist:.86, halo:.67},
+  gold: {name:'Golden hour', bearing:56, elevation:13,
+    zenith:[.009,.061,.185], horizon:[.96,.69,.49], below:[.047,.121,.248],
+    direct:[4.84,2.27,.89], sky:[.24,.37,.65], bounce:[.089,.105,.152], mist:1.04, halo:.92},
+  ember: {name:'Afterglow', bearing:-19, elevation:2,
+    zenith:[.012,.015,.056], horizon:[1.17,.228,.071], below:[.061,.024,.064],
+    direct:[5.85,1.04,.25], sky:[.255,.153,.34], bounce:[.112,.039,.056], mist:1.15, halo:1.14},
+  storm: {name:'Storm light', bearing:32, elevation:9,
+    zenith:[.01,.025,.041], horizon:[.257,.334,.34], below:[.022,.051,.077],
+    direct:[1.71,1.64,1.29], sky:[.11,.19,.26], bounce:[.056,.076,.1], mist:1.32, halo:.745},
+  moon: {name:'Moonlight', bearing:21, elevation:11.5,
+    zenith:[.002,.004,.016], horizon:[.037,.08,.16], below:[.003,.009,.034],
+    direct:[.292,.51,.84], sky:[.047,.093,.2], bounce:[.011,.021,.041], mist:.78, halo:.52}
+};
+function generator(seed) {
+  let n=seed>>>0;
+  return ()=>{
+    n=(n+0x6D2B79F5)>>>0;
+    let v=Math.imul(n^(n>>>15),1|n);
+    v^=v+Math.imul(v^(v>>>7),61|v);
+    return ((v^(v>>>14))>>>0)/4294967296;
+  };
+}
+
+const grid=[112,80,112];
+// Splat ellipsoidal distance fields into a coarse scaffold once per seed.
+// The edge width is expressed in km so that tiny lobes can break into mist.
+function scaffold({span,center}){
+  const [nx,ny,nz]=grid;
+  const data=new Uint8Array(nx*ny*nz), lobes=[];
+  const [sx,sy,sz]=span.map((s,i)=>grid[i]/s);
+  function puff(x,y,z,rx,ry,rz,k=.095){
+    lobes.push(x,y,z,rx,ry,rz,k);
+    const r=Math.min(rx,ry,rz);
+    const gain=127.5/.84, rel=1+Math.min(.86,.49/r);
+    const cx=x*sx+nx*.5-.5,cy=(y-center)*sy+ny*.5-.5,cz=z*sz+nz*.5-.5;
+    const ax=rx*sx,ay=ry*sy,az=rz*sz;
+    const x0=Math.max(0,Math.floor(cx-ax*rel)),x1=Math.min(nx,Math.ceil(cx+ax*rel)+1);
+    const y0=Math.max(0,Math.floor(cy-ay*rel)),y1=Math.min(ny,Math.ceil(cy+ay*rel)+1);
+    const z0=Math.max(0,Math.floor(cz-az*rel)),z1=Math.min(nz,Math.ceil(cz+az*rel)+1);
+    const width=k*gain;
+    for(let l=z0;l<z1;l++){
+      const dz=((l-cz)/az)**2;
+      for(let j=y0;j<y1;j++){
+        const d=dz+((j-cy)/ay)**2;
+        if(d>rel*rel)continue;
+        let i=(l*ny+j)*nx+x0;
+        for(let m=x0;m<x1;m++,i++){
+          const dist=(d+((m-cx)/ax)**2);
+          if(dist>rel*rel)continue;
+          const v=127.5+gain*r*(1-Math.sqrt(dist));
+          const b=data[i];
+          const t=Math.max(0,width-Math.abs(b-v));
+          data[i]=Math.min(255,Math.max(v,b)+.25*t*t/width+.5);
+        }
+      }
+    }
+  }
+  return {data,puff,lobes};
+}
+function cumulus({puff,rand,jitter}){
+  const tilt=jitter(.17);
+  const crown=jitter(.42);
+  function head(x,y,z,r,h,d,n){
+    puff(x,y,z,r,h,d);
+    for(let i=0;i<n;i++){
+      const a=rand()*Math.PI*2, v=rand()*1.44-.52, u=Math.sqrt(1-v*v);
+      const size=.19+rand()*.34;
+      const spread=1-size*.67+rand()*.23;
+      const b=r*size;
+      puff(x+r*spread*u*Math.cos(a),y+h*v*spread,z+d*u*Math.sin(a)*spread,
+            b,b*(.78+rand()*.51),b*(.84+rand()*.3),.063);
+    }
+  }
+  // Low horizontal shelf, then a series of updrafts of unequal age.
+  puff(0,.48,.05,2.9,.63,1.63);
+  for(let i=0;i<23;i++){
+    const x=jitter(3.12), r=.38+rand()*.65;
+    const z=jitter(1.35)*Math.sqrt(1-(x/3.5)**2);
+    puff(x,.32+rand()*.28,z,r*1.33,.36+r*.25,r*.96);
+  }
+  for(const [x,y,z,r,h,d,n] of [
+    [-2.47,.84,.07,.83,.68,.83,13],[-1.84,1.27,.35,.85,.84,.89,12],
+    [-1.25,1.18,-.61,.77,.90,.83,13],[-.72,1.87,.11,1.16,1.46,1.15,19],
+    [-.58,3,.22,1.02,1.12,.97,18],[.47,1.85,.43,1.27,1.54,1.34,18],
+    [.75,2.78,.53,.86,.91,.98,15],[.17,1.21,-1.03,1.03,1.14,.89,17],
+    [1.51,1.5,-.44,1.06,1.11,.96,17],[2.3,1,.3,.88,.89,.72,14],
+    [3.1,.6,.25,.62,.48,.57,8]
+  ]){
+    const s=1+jitter(.135);
+    head(x+jitter(.23)+tilt*y,y+jitter(.15)+crown*Math.max(0,y-1)*.5,z+jitter(.26),r*s,h*s,d*s,n);
+  }
+  for(let i=0;i<26;i++){
+    const a=rand()*Math.PI*2;
+    const b=.16+.43*rand();
+    puff(3.57*Math.cos(a)+jitter(.46),rand()*.76,1.92*Math.sin(a)+jitter(.32),b,.47*b,b*.7);
+  }
+}
+function cumulonimbus({puff,rand,jitter}){
+  // Plumes overshoot the stable layer while the ice cap spreads downwind.
+  const shear=.86+jitter(.58);
+  puff(-.72,.91,0,5.08,1.19,3.02);
+  for(let i=0;i<34;i++){
+    const x=jitter(4.6), z=jitter(1.96);
+    const h=.75+rand()**2*3.57;
+    puff(x,.61*h,z,.72+rand(),.63*h,.67+rand());
+  }
+  for(let i=0;i<17;i++){
+    const a=i*2.399, w=rand()*2.37;
+    const x=-1.9+w*Math.cos(a),z=w*Math.sin(a);
+    const h=8.69-w*.84+jitter(1.26);
+    const r=1.03+jitter(.34);
+    puff(x+shear*.5,h*.51,z,r,h*.51,r);
+    for(let j=0;j<14;j++){
+      const y=1.06+rand()*(h-.72), b=.46+rand()*.69;
+      puff(x+shear*y*.137+jitter(r),y,z+jitter(r),b,b*1.21,b,.17);
+    }
+  }
+  puff(.67,8.3,.49,7.12,1.07,3.6,.2);
+  for(let i=0;i<26;i++){
+    const x=jitter(5.86)+.78;
+    const r=rand()*.91+.53;
+    puff(x,8.26+jitter(.42),jitter(2.18),r*2,r*.58,r,.14);
+  }
+  puff(-1.33,9.03,-.35,2.3,1.23,1.74);
+}
+function cirrus({puff,jitter,rand}){
+  // Guides get drawn out into ice fibres by the shear field in the shader.
+  for(let i=0;i<17;i++){
+    const x=jitter(4.1),y=3+jitter(1.51),z=jitter(4.2);
+    const l=2.24+rand()*3.7;
+    puff(x,y,z,l,.27+rand()*.24,.57+rand()*1.51);
+    puff(x-l*.64,y-.04,z,l*.62,.24,.6);
+  }
+}
+function lenticular({puff,rand,jitter}){
+  const layers=4+Math.floor(2*rand());
+  const shift=jitter(.62);
+  for(let i=0;i<layers;i++){
+    const t=i/(layers-1);
+    const r=4.2-t*1.17+.79*Math.sin(t*4.64)+jitter(.31);
+    const y=1.02+2.41*t;
+    const x=shift*(i-1)+jitter(.28);
+    puff(x,y,jitter(.24),r,.25+(1-t)*.16,r*.67);
+    puff(x+.12,y-.12,jitter(.15),r*.84,.21,r*.56);
+  }
+}
+function mammatus({puff,jitter,rand}){
+  puff(0,4.23,1.44,8.82,1.10,7.42);
+  // A suspended cellular canopy with pendant lobes of varying depth.
+  for(let j=-3;j<=6;j++)for(let i=-5;i<=5;i++){
+    const x=1.57*(i+.5*(j&1))+jitter(.34);
+    const z=j*1.42+jitter(.39);
+    if(Math.hypot(x*.93,z-1.7)>7.95+jitter(.8))continue;
+    const r=.70+rand()*.4;
+    const h=1.17+rand()*1.09+.18*Math.sin(i*.9+j*.64);
+    puff(x,3.29+jitter(.23),z,r,h,r*.96,.14);
+    if(rand()<.32)puff(x+.57,3.18,z-.51,r*.58,h*.78,r*.52,.15);
+  }
+}
+function stratocumulus({puff,rand,jitter}){
+  // Rows of shallow cells alternate with clear slots.
+  for(let i=-5;i<=5;i++)for(let j=-6;j<=6;j++){
+    if(rand()<.21)continue;
+    const x=i*2.12+jitter(.73);
+    const z=j*1.86+.48*Math.sin(x*.92+j*.8)+jitter(.23);
+    const r=.66+rand()*.84;
+    puff(x,.83+jitter(.13),z,1.36*r,.54*r,.75*r,.14);
+    puff(x-.63,.94+jitter(.24),z+.16,r,.47*r,.57*r);
+  }
+}
+function supercell({puff,rand,jitter}){
+  // A low wall cloud, flared mesocyclone and spiral bands of scud.
+  puff(-.53,3.7,0,3.9,3,3.7);
+  puff(.24,6.3,.34,8.64,1.45,6.23);
+  puff(-1.21,1.23,-.6,2.07,1.14,1.86);
+  for(let i=0;i<90;i++){
+    const a=i*.37, h=.5+rand()*5.32;
+    const w=1.19+h*.9+jitter(.43),b=.51+rand()*1.04;
+    puff(-1+h*.22+Math.cos(a)*w,h,Math.sin(a)*w*.83,b*1.36,b*.53,b*1.23,.12);
+  }
+  for(let i=0;i<22;i++){
+    const a=i*.22;
+    puff(-.48+2.97*Math.cos(a),1.15+jitter(.43),2.67*Math.sin(a),.77,.46+rand()*.51,.81);
+  }
+}
+function sea({puff,rand,jitter}){
+  // Long swell is computed in the shader. These towers breach its surface.
+  for(let i=0;i<138;i++){
+    const x=jitter(12),z=jitter(12),r=.34+rand()*1.42;
+    const h=.52+rand()**3*1.74;
+    puff(x,1.05,z,r,h,r,.21);
+    puff(x+.59,1.08+h*.35,z+.34,r*.61,h*.59,r*.6);
+  }
+}
+// [ours] towers of every size in one stretch of sky, with low scraps between them; whatever crosses the edge comes in again on the other side
+function towers({puff:lay,rand,jitter}){
+  const W=clouds.towers.span[0],near=5;
+  const puff=(x,y,z,rx,ry,rz,k)=>{for(const a of [-W,0,W])for(const b of [-W,0,W])if(Math.abs(x+a)<W/2+near&&Math.abs(z+b)<W/2+near)lay(x+a,y,z+b,rx,ry,rz,k)};
+  const spots=[];
+  for(let n=0;n<400&&spots.length<11;n++){
+    const s=.55+rand()**1.6*1.05,x=jitter(W/2),z=jitter(W/2),away=(a,b)=>{const d=Math.abs(a-b);return Math.min(d,W-d)};
+    if(spots.every(([a,b,r])=>Math.hypot(away(a,x),away(b,z))>1.9*(r+s)))spots.push([x,z,s]);
+  }
+  for(const [cx,cz,s] of spots){
+    const tall=(1.5+rand()*2.6)*s,lean=jitter(.35),n=5+Math.floor(rand()*5);
+    puff(cx,.42,cz,2.1*s,.5,1.9*s);
+    for(let i=0;i<n;i++){
+      const u=i/(n-1),a=rand()*Math.PI*2,w=(1-u*.75)*1.25*s*Math.sqrt(rand());
+      const x=cx+Math.cos(a)*w+lean*u*tall,z=cz+Math.sin(a)*w,y=.5+u*tall,r=(1.05-.45*u)*s*(.8+rand()*.4);
+      puff(x,y,z,r,r*(1+rand()*.4),r);
+      for(let j=0;j<11;j++){
+        const b=rand()*Math.PI*2,v=rand()*1.5-.5,q=Math.sqrt(Math.max(0,1-v*v)),k=r*(.22+rand()*.34);
+        puff(x+r*q*Math.cos(b),y+r*v,z+r*q*Math.sin(b),k,k*(.8+rand()*.5),k,.063);
+      }
+    }
+  }
+  for(let i=0;i<70;i++){
+    const r=.2+rand()**2*.8;
+    puff(jitter(W/2),.3+rand()*.5,jitter(W/2),r*1.6,r*.5,r*1.3,.12);
+  }
+}
+const recipes={towers,cumulus,cumulonimbus,cirrus,lenticular,mammatus,stratocumulus,supercell,sea};
+function buildForm(id,seed){
+  const rand=generator(seed);
+  const jitter=amount=>(2*rand()-1)*amount;
+  const {data,puff,lobes}=scaffold(clouds[id]);
+  const offset=[rand(),rand(),rand()];
+  recipes[id]({puff,rand,jitter});
+  return {data,offset,lobes:Float32Array.from(lobes)};
+}
+
+Object.assign(CloudFlight,{clouds,lighting,buildForm,formGrid:grid,generator});
+})();
+</script>
+<script>
+/* The shaders. VOLUME, BAKE and TRACE are Cloud Lab's by Lovis Odin (MIT, see LICENSE-cloud-lab.txt), changed where marked [ours]: the sky repeats for ever,
+   empty air is crossed in longer strides, and neon lights the cloud round it. NEON, SETTLE and FINISH are ours (the lens part of FINISH is Cloud Lab's). */
+'use strict';
+CloudFlight.GLSL = (() => {
+const VOLUME = `// Shared by the volume builders and the camera pass.
+precision highp float;
+precision highp sampler3D;
+precision highp sampler2D;
+uniform sampler3D cells, form, field, lighting;
+uniform vec3 span, origin, offset, sun;
+uniform float extinction, erosion;
+uniform int kind;
+bool blanket(){return kind==5||kind==7;}
+bool wide(){return blanket()||kind==4||kind==8;}                      // [ours] fills its copy to the edge
+float textureStrength(){
+  if(kind==3)return .132;
+  if(kind==2)return .55;
+  if(kind==4)return .305;
+  return 1.;
+}
+const vec3 UP=vec3(0.,1.,0.);
+float sat(float v){return clamp(v,0.,1.);}
+vec4 noise3(vec3 p){return textureLod(cells,p+offset,0.);}
+vec3 coord(vec3 p){return (p-origin)/span+.5;}
+vec3 world(vec3 uv){return (uv-.5)*span+origin;}
+vec3 fold(vec3 uv){return vec3(fract(uv.x),uv.y,fract(uv.z));}       // [ours] the place in its own copy: the sky repeats for ever
+float mask(float d){return smoothstep(-.018,.181,d);}
+float cell(vec4 a){return dot(a.gba,vec3(.64,.265,.095))-.485;}
+float macro(vec3 p){
+  return (textureLod(form,coord(p),0.).x-.5)*1.68;
+}
+float structure(vec3 p){
+  float base=macro(p);
+  if(base<-.61&&kind!=7&&kind!=6&&kind!=2&&kind!=3)return -.5;
+  vec4 m=noise3(p*.077);
+  vec4 a=noise3(.147*p+.064*(m.brg-.5));
+  vec4 b=noise3(.359*p+.046*(a.rab-.5));
+  vec4 c=noise3(.782*p+.041*(b.rga-.5));
+  if(kind==2){
+    float curve=.24*sin(.75*p.x+.48*p.z+offset.z*4.)+.27*sin(p.z*.8);
+    vec3 pos=p-vec3(0.,curve+.13*p.x-.019*p.x*p.x,.21*p.x);
+    vec4 tails=noise3(pos*vec3(.052,.61,.239)+.069*(m.rga-.5));
+    vec4 fibres=noise3(pos*vec3(.076,1.41,.61)+.041*(tails.rgb-.5));
+    float lines=.48*(tails.r-.5)+.26*cell(tails)+.18*cell(fibres)+.16*(fibres.r-.5);
+    return .44*macro(pos+.31*(m.brg-.5))+erosion*lines-.131;
+  }
+  if(kind==3){
+    vec3 q=p;
+    q.y+=.019*p.x*p.x+.01*p.z*p.z+.032*sin(p.x*1.72+offset.y*6.);
+    float d=macro(q+.09*(a.rgb-.5));
+    return d+erosion*(.079*(m.r-.5)+.049*cell(b)+.033*cell(c));
+  }
+  if(kind==4){
+    return macro(p+.235*(m.gbr-.5)+.133*(a.rgb-.5))+
+           .25*(m.r-.5)+erosion*(.106*cell(a)+.06*cell(b)+.053*cell(c));
+  }
+  vec3 q=p+.49*(a.rbg-.5)+.28*(m.gbr-.5);
+  float d=macro(q);
+  if(kind==6){
+    vec2 axis=p.xz-vec2(-1.04+p.y*.24,-.23)+.44*(m.gb-.5);
+    float radius=length(axis*vec2(.96,1.14));
+    float spin=atan(axis.y,axis.x)+offset.x*6.28;
+    float band=p.y+.17*radius+.39*sin(spin*2.+radius*.61)+.49*(m.r-.5);
+    float shelf=.32-abs(fract(.81*band+.13*sin(spin))-.5);
+    float wall=1.67+.96*p.y+.79*sin(band*4.9)+.63*sin(spin*3.-p.y)+.53*(a.g-.5)-radius;
+    float lathe=min(min(wall,.65*shelf),min(p.y-1.27,6.2-p.y));
+    d=max(d-.28,lathe*2.32);
+    return d+.38*(a.r-.5)+erosion*(.28*cell(b)+.182*cell(c)+.21*(b.r-.5)-.018);
+  }
+  if(kind==7){
+    float sea=1.26+1.22*(m.r-.5)+.91*cell(a)-p.y;
+    d=max(d,min(sea,p.y+.6));
+  }
+  if(kind==1&&p.y>7.){
+    vec4 ice=noise3(p*vec3(.038,.58,.21)+.044*(a.grb-.5));
+    d+=smoothstep(7.,8.3,p.y)*(.53*(ice.r-.5)+.39*cell(ice));
+  }
+  d+=.58*(m.r-.5)+.52*cell(a)+.23*(a.r-.5);
+  d+=erosion*(.43*cell(b)+.275*cell(c)+.24*(b.r-.5)-.045);
+  if(kind!=0)return min(d,p.y+.08+.14*(m.g-.5)+.15*cell(b));
+  // Dry air entrained between rising columns leaves irregular, connected
+  // low-density pockets. They admit sunlight well inside the formation.
+  vec3 axis=vec3(.48+.27*sin(1.8*p.z+offset.y*5.),
+                 1.99+.24*sin(1.47*p.z+.3)+.15*p.x,0.);
+  vec2 gap=(p.xy-axis.xy)+.57*(m.br-.5)+.33*(a.rb-.5);
+  float ch=length(gap*vec2(.91,1.24))-.54-.18*sin(p.z*2.1+offset.x*6.);
+  float cleft=length(vec2(p.y-axis.y+.26*(a.g-.5),p.z-.6*p.x+.34*(m.r-.5)))-.48;
+  d=min(d,min(ch,cleft)+.56*(a.r-.5)+.31*cell(b)+.17*cell(c));
+  // The condensation level flattens only the underside.
+  d=min(d,p.y+.095+.18*(m.g-.5)+.11*cell(b));
+  return d;
+}
+`;
+const BAKE = `uniform vec3 texel;
+uniform float slice;
+layout(location=0) out vec4 a;
+layout(location=1) out vec4 b;
+layout(location=2) out vec4 c;
+layout(location=3) out vec4 d;
+
+#ifdef BUILD_FIELD
+vec4 sampleVolume(vec3 uv){
+  // [ours] decks run on across the edge: near it the two ends are blended, so copies join without a seam. Single clouds end before it
+  float f;
+  vec3 edge=abs(uv-.5);
+  if(wide()){
+    const float B=.07;
+    vec2 w=.5*smoothstep(.5-B,.5,edge.xz), s=-sign(uv.xz-.5);
+    f=structure(world(uv))*(1.-w.x)*(1.-w.y);
+    if(w.x>0.)f+=structure(world(uv+vec3(s.x,0.,0.)))*w.x*(1.-w.y);
+    if(w.y>0.)f+=structure(world(uv+vec3(0.,0.,s.y)))*(1.-w.x)*w.y;
+    if(w.x>0.&&w.y>0.)f+=structure(world(uv+vec3(s.x,0.,s.y)))*w.x*w.y;
+  }else f=structure(world(uv));
+  float wall=wide()?edge.y:max(max(edge.x,edge.z),edge.y);
+  f=mix(f,-.5,smoothstep(.456,.498,wall));
+  return vec4(sat(f+.5),mask(f),0.,1.);
+}
+#else
+float densityAt(vec3 uv,float lod){
+  return textureLod(field,uv,lod).g;
+}
+vec4 sampleVolume(vec3 uv){
+  // Exponentially expanding light cone, evaluated even in clear air. Its
+  // shadow footprint is later integrated along the line of sight for shafts.
+  vec3 v=uv, dir=sun/span;
+  float tau=0., s=.063;
+  for(int i=0;i<15;++i){
+    tau+=s*densityAt(uv+dir*(.49*s),max(0.,float(i)*.28-.8));
+    if(tau*extinction>85.)break;
+    uv+=dir*s;
+    s*=1.304;
+  }
+  tau*=extinction;
+  // Elevation-dependent ambient occlusion from a widening sky cone.
+  vec3 up=UP/span;
+  float cover=.31*densityAt(v+up*.11,1.)+.30*densityAt(v+up*.32,2.)
+             +.23*densityAt(v+up*.74,3.)+.16*densityAt(v+up*1.54,4.);
+  float openSky=exp(-3.8*cover);
+  float mass=densityAt(v,1.);
+  float reflected=mass*(exp(-.21*tau)*.67+.33*exp(-.047*tau));
+  // Side and lower hemisphere visibility keeps the underside modelled
+  // when the upper cone is completely blocked by a thick cloud deck.
+  vec3 side=normalize(vec3(sun.x,.001,sun.z))/span;
+  float lower=.26*densityAt(v-up*.12,1.)+.28*densityAt(v-up*.29,2.)
+      +.24*densityAt(v+side*.38-up*.16,2.)+.22*densityAt(v+side*.89-up*.3,3.);
+  return vec4(1./(1.+.24*tau),openSky,reflected,exp(-4.15*lower));
+}
+#endif
+void main(){
+  vec3 v=vec3(gl_FragCoord.xy,slice+.5)*texel;
+  a=sampleVolume(v);
+  v.z+=texel.z;b=sampleVolume(v);
+  v.z+=texel.z;c=sampleVolume(v);
+  v.z+=texel.z;d=sampleVolume(v);
+}
+`;
+
+/* Neon. Up to eight shapes, each a thin line in space: near() gives the way from a place to the nearest point of the line. From that come the light on the cloud, the
+   tube itself and its glow. A shape can stand in a row of copies, one behind the other. */
+const NEON = `
+uniform int count;
+uniform vec4 nA[8];   // where, and its size
+uniform vec4 nB[8];   // colour with brightness, and the tube's thickness
+uniform vec4 nQ[8];   // how it is turned (a quaternion)
+uniform vec4 nC[8];   // kind, copies in a row, their distance, size of the whole
+uniform vec4 nD[8];   // how far its light reaches, how far it glows, 0, 0
+vec3 turn(vec4 q,vec3 v){vec3 t=2.*cross(q.xyz,v);return v+q.w*t+cross(q.xyz,t);}
+vec3 lineOf(vec3 q,int i){
+  float R=nA[i].w,kindOf=nC[i].x,n=nC[i].y,g=nC[i].z;
+  if(n>1.)q.z-=g*(clamp(floor(q.z/g+n*.5),0.,n-1.)-(n-1.)*.5);
+  if(kindOf<.5){float l=length(q.xy);vec2 e=l>1e-5?q.xy/l:vec2(1.,0.);return vec3(e*R-q.xy,-q.z);}          // ring
+  if(kindOf<1.5)return vec3(-q.x,clamp(q.y,-R,R)-q.y,-q.z);                                              // bar
+  if(kindOf<3.5){                                                                                       // triangle, square
+    float m=kindOf<2.5?3.:4.,s=6.2831853/m,a=atan(q.x,-q.y);
+    a=s*floor(a/s+.5);vec2 e=vec2(sin(a),-cos(a)),f=vec2(e.y,-e.x);
+    vec2 to=e*R*cos(s*.5)+f*clamp(dot(q.xy,f),-R*sin(s*.5),R*sin(s*.5));
+    return vec3(to-q.xy,-q.z);
+  }
+  if(kindOf<4.5){vec2 u=vec2(q.x+q.y,q.y-q.x)*.70710678;vec2 to=abs(u.x)>abs(u.y)?vec2(clamp(u.x,-R,R),0.):vec2(0.,clamp(u.y,-R,R));u=to-u;return vec3(vec2(u.x-u.y,u.x+u.y)*.70710678,-q.z);}   // cross
+  float L=R*3.,k=2.1/R,z=clamp(q.x,-L,L);                                                                  // wave: a long tube that swings
+  vec2 c=R*.32*vec2(sin(z*k),cos(z*k*.62)),dc=R*.32*k*vec2(cos(z*k),-.62*sin(z*k*.62));
+  vec2 e=(c-q.yz)/sqrt(1.+dot(dc,dc));
+  return vec3(z-q.x,e);
+}
+vec3 near(vec3 p,int i){vec4 q=nQ[i];return turn(q,lineOf(turn(vec4(-q.xyz,q.w),p-nA[i].xyz),i));}
+vec2 ball(vec3 o,vec3 rd,float r){float b=dot(o,rd),c=dot(o,o)-r*r,h=b*b-c;if(h<0.)return vec2(1.,-1.);h=sqrt(h);return vec2(max(0.,-b-h),-b+h);}
+// where along the view it comes closest to the line: how close, and how far off that is
+vec2 closest(vec3 ro,vec3 rd,int i){
+  vec2 b=ball(ro-nA[i].xyz,rd,nC[i].w+nD[i].y*5.);
+  if(b.x>b.y)return vec2(1e3,1e6);
+  float t=b.x,best=1e3,at=b.x,r=nB[i].w*.6;
+  for(int s=0;s<36;s++){
+    float d=length(near(ro+rd*t,i));
+    if(d<best){best=d;at=t;}
+    t+=max(d*.98,r);
+    if(t>b.y||d<r*.5)break;
+  }
+  return vec2(best,at);
+}
+`;
+const RAY = `
+vec3 rayOf(vec2 uv){
+  uv=mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*uv;
+  vec3 front=vec3(sin(angles.x),0.,cos(angles.x));
+  vec3 right=vec3(front.z,0.,-front.x);
+  vec3 up=vec3(0.,1.,0.)*cos(angles.y)-front*sin(angles.y);
+  return normalize(front*cos(angles.y)+vec3(0.,1.,0.)*sin(angles.y)+tan(fov*.5)*(uv.x*right+uv.y*up));
+}
+`;
+const NEONLIGHT = `
+uniform vec4 bolt[2];                     // lightning inside the cloud: where, and how bright now
+uniform vec3 boltColor; uniform float boltReach;
+struct Lamp{vec2 span;};
+Lamp lampOnRay(int i,vec3 rd){return Lamp(ball(eye-nA[i].xyz,rd,nC[i].w+nD[i].x*4.));}
+vec3 neonOn(vec3 pw,vec3 p,vec3 rd,float t,Lamp on[8]){
+  vec3 sum=vec3(0.),uv=coord(p);
+  for(int i=0;i<count;i++){
+    if(t<on[i].span.x||t>on[i].span.y)continue;
+    vec3 o=near(pw,i);
+    float d=length(o),reach=nD[i].x;
+    float e=reach/(d+.05+.28*reach)*exp(-d/reach);      // (soft at the tube, or everything close to it burns out)
+    if(e<.004)continue;
+    // cloud on the way: a thick part between here and the tube dims it, and the side turned to it is brighter than the side turned away
+    float mid=textureLod(field,uv+o/span*.5,1.6).g, close=textureLod(field,uv+o/max(d,1e-4)*min(d,.085)/span,0.).g;
+    float through=exp(-extinction*mid*d*.045)*(.28+.72*exp(-1.7*close));
+    float ahead=max(0.,dot(rd,o)/max(d,1e-4));
+    sum+=nB[i].rgb*(e*through*(.62+.75*ahead*ahead*ahead));
+  }
+  for(int i=0;i<2;i++)if(bolt[i].w>.001){
+    vec3 o=bolt[i].xyz-pw;float d=length(o);
+    float mid=textureLod(field,uv+o/span*.5,2.).g, close=textureLod(field,uv+o/max(d,1e-4)*.1/span,0.).g;
+    sum+=boltColor*bolt[i].w*boltReach*boltReach/(d*d+.12*boltReach*boltReach)*exp(-d/boltReach-extinction*mid*d*.03)*(.4+.6*exp(-1.5*close));
+  }
+  return sum*gleam*2.6;
+}
+`;
+const TRACE = `${NEON}
+uniform vec2 resolution,angles,subpixel;
+uniform vec3 eye, zenith,horizon,below,direct,sky,bounce;
+uniform float fov, seconds, scattering, rays, haze, halo, sequence;
+uniform int quality;
+uniform float roll, gleam;
+uniform vec3 flow; // horizontal shear, thermal lift, vorticity
+
+layout(location=0) out vec4 frag;     // light, and how much of the sky comes through
+layout(location=1) out vec4 deep;     // how far away what is seen here lies, on average
+layout(location=2) out vec4 seen0;    // how much of each neon shape comes through the cloud before it
+layout(location=3) out vec4 seen1;
+
+${RAY}
+// A soft horizon through the entire lower hemisphere. No surface intersection.
+vec3 skyLight(vec3 ray,float mu,out vec3 air){
+  float y=ray.y+.047;
+  float fall=sqrt(.0009+y*y);
+  vec3 high=mix(zenith,horizon,exp(-9.1*fall));
+  vec3 low=mix(below,horizon,exp(-6.5*fall));
+  vec3 color=mix(low,high,smoothstep(-.09,.06,y));
+  float a=max(.0,1.-mu);
+  vec3 haloColor=direct*halo;
+  color+=haloColor*(.028*exp(-4.9*a)+.152*exp(-30.*a));
+  // Wind-streaked vapour at the tropopause. Project a thin shell onto
+  // the view sphere, with smooth coordinates even below the horizon.
+  vec3 uv=ray*vec3(1.16,5.7,1.85)-vec3(seconds*.00027,0.,0.);
+  vec4 a0=noise3(uv*.51);
+  vec4 a1=noise3(uv*1.45+.23*(a0.rga-.5));
+  vec4 a2=noise3(uv*4.7+.19*(a1.rbg-.5));
+  float vapour=smoothstep(.52,.81,a0.r*.53+a1.r*.29+a2.r*.18);
+  color+=vapour*(.028+halo*.018)*(direct*.33+sky)*(.43+.57*exp(-9.*abs(y)));
+  air=color;
+  color+=haloColor*(.34*exp(-170.*a)+1.5*exp(-1470.*a)+7.*exp(-14500.*a));
+  float moon=1.-smoothstep(.38,.63,direct.r);
+  float disk=smoothstep(.99997-moon*.000076,.999984-moon*.000076,mu);
+  return color+direct*42.*disk;
+}
+
+// Keep advection bounded. Eddy phases, condensation and edge peel continue
+// independently at three scales. The density and light cache move together.
+vec3 advect(vec3 p){
+  float h=coord(p).y;
+  float t=seconds*.018;
+  vec3 q=p;
+  // Sample backwards along a sheared streamline. Open decks can advect
+  // indefinitely, isolated towers taper to zero displacement at the walls.
+  // [ours] decks drift on for ever as a whole, but lean only so far: left to run, the lean pulled them into streaks after some minutes
+  q.x-=flow.x*(blanket()?t*.16+sin(t)*.84*h*h:sin(t)*.84*(.1+h*h));
+  float spin=flow.z*(kind==6?.74:.23)*sin(t*.86)*(.4+.7*h);
+  if(kind==6)spin+=.074*sin(.007*seconds+p.y*.25);
+  // [ours] turning about one middle would tear a sky without end apart: many slow eddies instead
+  q.xz+=spin*8.*vec2(-sin(q.z*.12566371),sin(q.x*.12566371));
+  vec4 w=noise3(q*.126+seconds*vec3(-.0011,-.00053,.00034));
+  float billow=sin(t*1.27+.54*q.x+.74980*q.z)-sin(.54*q.x+.74980*q.z);
+  float layer=kind==3?.33:kind==4?-.52:1.;
+  q.y-=layer*flow.y*(.22*sin(t*1.67)*(.5+w.r)+.142*billow)*smoothstep(.05,.52,h);
+  q+=textureStrength()*(.174+.21*flow.z*sin(.68*t))*(w.rgb-.5);
+  q.x+=.09*sin(.017*seconds+.8*p.y);
+  if(blanket())q.y+=.34*sin(q.x*.43+q.z*.12985+seconds*.002);
+  vec3 edge=abs(fold(coord(p))-.5);
+  float wall=wide()?edge.y:max(max(edge.x,edge.y),edge.z);
+  return mix(q,p,smoothstep(.396,.499,wall));
+}
+float boundary(vec3 p,float d,bool fine){
+  vec3 scroll=seconds*vec3(-.0031,-.0018,.00048);
+  if(kind==2){
+    p=world(fold(coord(p)));
+    p.y-=.24*sin(.75*p.x+.48*p.z+offset.z*4.)+.13*p.x-.019*p.x*p.x;
+    p*=vec3(.082,1.73,.62);
+  }
+  vec4 a=noise3(p*1.48+scroll);
+  vec4 b=noise3(p*3.84+.047*(a.brg-.5)+scroll*1.72);
+  float ripple=.207*cell(a)+.101*(a.r-.5)+.096*cell(b);
+  if(fine){
+    vec4 c=noise3(p*9.5+.052*(b.rab-.5)+scroll*2.96);
+    ripple+=.052*cell(c)+.029*(c.r-.5);
+  }
+  return d+erosion*ripple*textureStrength();
+}
+
+float forwardPhase(float mu,float g){
+  float d=1.+g*g-2.*g*mu;
+  return (1.-g*g)/(d*sqrt(d));
+}
+vec3 scatter(vec3 p,float mu,float k,float phase){
+  vec3 uv=coord(p);
+  vec3 dir=sun/span;
+  // Resolve the first two hundred metres at the actual erosion frequency.
+  vec3 nearP=p+.035*sun;
+  float d=textureLod(field,coord(nearP),0.).r-.5;
+  if(quality>0&&abs(d)<.28)d=boundary(nearP,d,false);
+  float k1=mask(d);
+  float k2=textureLod(field,uv+.128*dir,0.).g;
+  vec4 cache=textureLod(lighting,uv+.205*dir,0.);
+  float tau=(.014*k+.063*k1+.128*k2)*extinction
+            +(1./max(.022,cache.r)-1.)/.24;
+  float h=sat((p.y+.22)/(origin.y*2.2));
+  vec4 aperture=textureLod(lighting,uv,0.);
+  float openSky=aperture.g;
+  // Successive orders have shorter effective optical paths and broader lobes.
+  float beam=phase*exp(-tau);
+  float multiple=(.406+.103*mu)*exp(-.32*tau)+(.221+.02*mu)*exp(-.094*tau)+.068*exp(-.034*tau);
+  // Irradiance from illuminated neighbours at two radii. The B channel
+  // contains the product of occupied fraction and outgoing radiance.
+  vec4 local=textureLod(lighting,uv,2.);
+  vec4 wide=textureLod(lighting,uv+UP*.042,3.6);
+  float indirect=local.b*.31+wide.b*.52;
+  vec3 fill=sky*(.038+.095*h+(.16+.34*h)*openSky)+bounce*(.245+.19*(1.-h));
+  float baseLight=kind==4?1.06:kind==6?.73:.24;
+  fill+=aperture.a*baseLight*(bounce*.76+direct*.041+sky*.092);
+  vec3 reflected=direct*(multiple+indirect)+fill;
+  // In frontal light, leave headroom for surface relief. Broadly occluded
+  // pockets collect less diffuse light than the sun-facing ridges.
+  float back=smoothstep(.03,.91,-mu);
+  float relief=mix(.42,1.,openSky);
+  float shoulder=mix(1.,.49*relief+.06,back);
+  return (direct*beam+scattering*reflected)*shoulder;
+}
+
+vec2 intersect(vec3 p,vec3 rd){
+  vec3 r=mix(vec3(-1.),vec3(1.),step(0.,rd))/max(abs(rd),vec3(1e-6));
+  vec3 box=span;
+  box.xz=vec2(1e6);
+  vec3 a=(origin-.5*box-p)*r, b=(origin+.5*box-p)*r;
+  vec3 lo=min(a,b),hi=max(a,b);
+  return vec2(max(0.,max(lo.x,max(lo.y,lo.z))),min(hi.x,min(hi.y,hi.z)));
+}
+
+${NEONLIGHT}
+vec3 integrate(vec3 rd,float mu,float jitter,vec3 background,vec3 air,out float transmittance){
+  vec2 bounds=intersect(eye,rd);
+  const float limit=42.;
+  bounds.y=min(bounds.y,limit);
+  Lamp lit[8]; for(int i=0;i<count;i++)lit[i]=lampOnRay(i,rd);
+  vec4 at0=vec4(1e6),at1=vec4(1e6); seen0=seen1=vec4(1.);
+  for(int i=0;i<count;i++){float c=closest(eye,rd,i).y; if(i<4)at0[i]=c; else at1[i-4]=c;}
+  float phase=.22+.335*forwardPhase(mu,.64)+.043*forwardPhase(mu,.89)+.13*forwardPhase(mu,-.28);
+  float T=1.;
+  vec3 sum=vec3(0.);
+  float t=bounds.x;
+  float stepSize=quality==2?.023:quality==1?.045:.062;
+  float first=0.;
+  // At the finest step the longest diagonal takes ~930 intervals.
+  // Preserve coverage even for a ray starting inside the volume.
+  for(int i=0;i<1024;++i){
+    if(t>=bounds.y||T<.004)break;
+    float ds=stepSize*(.55+.45*smoothstep(.0,.72,t)+.04*t);
+    ds+=max(.0,t-6.)*.019;
+    float tp=t+jitter*ds;
+    vec3 pw=eye+tp*rd, p=advect(pw);
+    float d=textureLod(field,coord(p),0.).r-.5;
+    float skirt=.15*textureStrength()*min(1.48,erosion*.74);
+    if(d< -skirt-.016){
+      // After erosion and advection d is not a safe distance. Skipping
+      // ahead can cross a thin wisp and shift every subsequent sample.
+      // [ours] but where a whole neighbourhood of about a kilometre is empty, a longer stride is safe
+      if(d<-.49&&textureLod(field,coord(p),3.).r<.003)ds=max(ds,.36);
+      t+=ds;
+      continue;
+    }
+    if(d<.39)d=boundary(p,d,quality>0);
+    float k=mask(d);
+    if(k>.0002){
+      vec3 light=scatter(p,mu,k,phase)+neonOn(pw,p,rd,tp,lit);
+      // Resolve depth inside saturated fog with a short near-field fade.
+      // It keeps eddies visible while flying a few metres from a dense lobe.
+      float local=k;
+      if(t<1.4){
+        vec4 eddy=noise3(p*.93-seconds*.001);
+        float wet=smoothstep(.12,.84,.62*eddy.r+.38*eddy.b);
+        float nearFade=smoothstep(.16,1.4,t);
+        local*=mix(.024+.14*wet,1.,nearFade);
+        light*=mix(.54+wet*.87,1.,nearFade);
+      }
+      float w=T*(1.-exp(-local*extinction*ds));
+      first+=w*t;
+      sum+=w*light;
+      T-=w;
+      seen0=mix(seen0,vec4(T),lessThan(vec4(tp),at0)); seen1=mix(seen1,vec4(T),lessThan(vec4(tp),at1));
+    }
+    t+=ds;
+  }
+  T*=smoothstep(.004,.008,T);
+  transmittance=T; deep=vec4(T>.7?limit:first/(1.-T),0.,0.,1.);
+  float travel=first+T*limit;
+  float fog=1.-exp(-.0062*haze*travel);
+  fog=1.-(1.-fog)*(1.-smoothstep(7.,38.,travel));
+  vec3 rad=mix(sum,air*(1.-T),fog)+T*background;
+  // Sample actual sun visibility along the camera ray in unoccupied air.
+  float len=min(23.,travel);
+  if(len>.0&&rays>0.){
+    float occluded=0.;
+    int n=quality==2?28:quality==1?16:13;
+    for(int i=0;i<28;++i){
+      if(i>=n)break;
+      vec3 q=eye+len*((float(i)+jitter)/float(n))*rd;
+      vec2 interval=intersect(q,sun);
+      if(interval.x>=interval.y)continue;
+      vec3 uv=coord(advect(q+sun*interval.x));
+      float visibility=textureLod(lighting,uv,.0).r;
+      occluded+=(1.-visibility*visibility)*exp(-.093*interval.x);
+    }
+    float path=occluded*len/float(n);
+    float strength=rays*haze*path;
+    float forward=pow(max(0.,mu),8.);
+    rad*=exp(-min(1.37,strength*(.079+forward*.103)*(.66+.34*T)));
+    rad+=direct*rays*haze*(.0003+.0056*forward)
+           *max(0.,len-path)*exp(-.086*path);
+  }
+  return rad;
+}
+
+void main(){
+  vec2 uv=(2.*(gl_FragCoord.xy+subpixel)-resolution)/resolution.y;
+  vec3 rd=rayOf(uv);
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+sequence);
+  float mu=clamp(dot(rd,sun),-1.,1.);
+  vec3 air;
+  vec3 bg=skyLight(rd,mu,air);
+  float transmittance=0.;
+  vec3 rad=integrate(rd,mu,jitter,bg,air,transmittance);
+  frag=vec4(min(rad,vec3(60.)),transmittance);
+}
+`;
+
+/* Each frame is worked out for fewer pixels than are shown, a little differently every time. SETTLE lays it over the frames before, each moved to where the camera
+   sees it now, so the picture gets fine and calm although you are flying. */
+const SETTLE = `
+precision highp float; precision highp sampler2D;
+uniform sampler2D now, deepNow, old;
+uniform vec2 resolution, small, subpixel, angles, oldAngles;
+uniform vec3 step3;                       // how far the camera has moved since
+uniform float fov, roll, oldFov, oldRoll, keep;
+out vec4 frag;
+${RAY}
+vec4 squash(vec4 c){return vec4(c.rgb/(1.+max(c.r,max(c.g,c.b))),c.a);}
+vec4 open(vec4 c){return vec4(c.rgb/max(1e-3,1.-max(c.r,max(c.g,c.b))),c.a);}
+void main(){
+  vec2 uv=gl_FragCoord.xy/resolution, at=uv-subpixel/small;
+  vec4 c=squash(textureLod(now,at,0.)), lo=c, m1=vec4(0.), m2=vec4(0.);
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec4 s=squash(textureLod(now,at+vec2(x,y)/small,0.));m1+=s;m2+=s*s;}
+  m1/=9.;vec4 sd=sqrt(max(m2/9.-m1*m1,vec4(0.)));
+  float t=textureLod(deepNow,at,0.).r;
+  vec3 p=rayOf((2.*gl_FragCoord.xy-resolution)/resolution.y)*t+step3;
+  vec3 f=vec3(sin(oldAngles.x),0.,cos(oldAngles.x)),r=vec3(f.z,0.,-f.x),u=vec3(0.,1.,0.)*cos(oldAngles.y)-f*sin(oldAngles.y),d=f*cos(oldAngles.y)+vec3(0.,1.,0.)*sin(oldAngles.y);
+  float z=dot(p,d);
+  vec2 q=vec2(dot(p,r),dot(p,u))/(max(z,1e-3)*tan(oldFov*.5));
+  q=mat2(cos(oldRoll),-sin(oldRoll),sin(oldRoll),cos(oldRoll))*q;
+  vec2 was=.5+.5*q*vec2(resolution.y/resolution.x,1.);
+  float k=keep*step(1e-3,z)*step(0.,min(min(was.x,was.y),min(1.-was.x,1.-was.y)));
+  if(k>0.){
+    vec4 h=squash(textureLod(old,was,0.));
+    h=clamp(h,m1-1.3*sd-.004,m1+1.3*sd+.004);
+    c=mix(c,h,k);
+  }
+  frag=open(c);
+}`;
+const FINISH = `
+precision highp float; precision highp sampler2D;
+uniform sampler2D imageTex, seenA, seenB;
+uniform vec2 resolution, emitter, small, angles;
+uniform vec3 shaft, eye;
+uniform float fov, roll, exposure, glow, sharpen, haze, white;
+out vec4 frag;
+${RAY}
+${NEON}
+vec3 film(vec3 x){
+  x*=exp2(exposure);
+  vec3 v=x*(1.32*x+.159)/(x*(1.32*x+.95)+.224);
+  return pow(max(v,vec3(0.)),vec3(.48));
+}
+vec3 lightShafts(vec2 uv,float noise){
+  vec2 ray=emitter-uv;
+  float r=length(ray*vec2(resolution.x/resolution.y,1.));
+  if(shaft.r<=.0||r>.96)return vec3(0.);
+  float stop=min(.99,.41/max(r,.001)),flux=0.,lod=clamp(log2(resolution.y*.0018),.0,3.);
+  for(int i=0;i<22;i++){
+    float t=(float(i)+noise)/22.;
+    vec2 p=uv+ray*(t*stop);
+    float aperture=textureLod(imageTex,p,lod).a,base=textureLod(imageTex,p,lod+4.).a;
+    flux+=max(0.,aperture-.83*base)*(.4+t);
+  }
+  return shaft*(flux/22.)*exp(-4.6*r)*(1.-smoothstep(.68,.96,r));
+}
+void main(){
+  vec2 uv=gl_FragCoord.xy/resolution,e=uv-.5;
+  float vig=1.-.47*dot(e,e),grain=fract(52.982*fract(dot(gl_FragCoord.yx,vec2(.06711056,.00583715))))-.5;
+  vec3 rad=textureLod(imageTex,uv,0.).rgb;
+  vec3 tubes=vec3(0.);
+  if(count>0){
+    vec4 a=vec4(0.),b=vec4(0.);
+    for(int i=0;i<5;i++){vec2 o=(i==0?vec2(0.):i==1?vec2(1.,.4):i==2?vec2(-.4,1.):i==3?vec2(-1.,-.4):vec2(.4,-1.))*.9/small;a+=textureLod(seenA,uv+o,0.);b+=textureLod(seenB,uv+o,0.);}
+    a/=5.;b/=5.;
+    vec3 rd=rayOf((2.*gl_FragCoord.xy-resolution)/resolution.y);
+    float px=2.*tan(fov*.5)/resolution.y;
+    for(int i=0;i<count;i++){
+      vec2 c=closest(eye,rd,i);
+      if(c.y>1e5)continue;
+      float s=i<4?a[i]:b[i-4];s*=smoothstep(.01,.06,s);float r=nB[i].w,w=max(r,px*c.y*.8),soft=max(px*c.y,r*.35),far=nC[i].w+nD[i].y*5.;
+      vec3 col=nB[i].rgb;
+      float top=max(col.r,max(col.g,col.b));
+      float core=(1.-smoothstep(w-soft*.6,w+soft*.9,c.x))*mix(1.,r/w,.7);
+      float halo=1.5*(w+.02)/(c.x+w+.02)*exp(-c.x/nD[i].y);
+      halo*=1.-smoothstep(.75,1.,length(cross(nA[i].xyz-eye,rd))/far);
+      float hot=exp(-pow(c.x/w*1.9,2.))*white*clamp(top*1.4,0.,1.);
+      tubes+=s*(mix(col*2.2,vec3(top*7.),hot)*core+col*halo);
+    }
+  }
+  vec3 image=film(rad*vig+tubes),soft=film(textureLod(imageTex,uv,1.35).rgb*vig);
+  vec3 bloom=film(textureLod(imageTex,uv,3.).rgb)*.64+film(textureLod(imageTex,uv,5.).rgb)*.36;
+  vec3 more=max(bloom-.57,0.)*.21*glow;
+  image+=sharpen*(film(rad*vig)-soft);
+  frag=vec4(image+(more+lightShafts(uv,grain+.5))*(1.-image)+grain/255.,1.);
+}`;
+return {VOLUME, BAKE, TRACE, SETTLE, FINISH};
+})();
+</script>
+<script>
+/* The picture: builds the cloud, works out the light in it, and draws a frame. The order of work and the uniform names are Cloud Lab's by Lovis Odin (MIT, see
+   LICENSE-cloud-lab.txt); neon, the calm picture in flight (SETTLE) and reading the cloud back for the flight (field) are ours. */
+'use strict';
+CloudFlight.rad = Math.PI / 180;
+CloudFlight.direction = (yaw, pitch) => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+CloudFlight.createView = async function (gl, cellsUrl) {
+  const {GLSL, clouds, lighting, buildForm, formGrid, direction, rad} = CloudFlight, HEAD = '#version 300 es\n';
+  const VERT = HEAD + 'void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}';
+  if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This browser can\'t draw in the fine steps of light the clouds need.');
+  gl.getExtension('OES_texture_float_linear');
+  const res = await fetch(cellsUrl); if (!res.ok) throw new Error('The clouds couldn\'t be loaded.');
+  const cells = new Uint8Array(await res.arrayBuffer());
+
+  function program(frag, name) {
+    const p = gl.createProgram(), sh = [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, HEAD + frag]].map(([type, src]) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; });
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(name + ': ' + sh.map(s => gl.getShaderInfoLog(s) || '').join('') + gl.getProgramInfoLog(p));
+    const U = [];
+    for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i); U.push([a.name.replace('[0]', ''), gl.getUniformLocation(p, a.name), a.type]); }
+    return v => {
+      gl.useProgram(p);
+      for (const [k, loc, type] of U) {
+        const x = v[k]; if (x === undefined) throw new Error(name + ' misses ' + k);
+        if (type === gl.FLOAT) gl.uniform1f(loc, x); else if (type === gl.FLOAT_VEC2) gl.uniform2fv(loc, x); else if (type === gl.FLOAT_VEC3) gl.uniform3fv(loc, x); else if (type === gl.FLOAT_VEC4) gl.uniform4fv(loc, x); else gl.uniform1i(loc, x);
+      }
+    };
+  }
+  const build = program('#define BUILD_FIELD\n' + GLSL.VOLUME + GLSL.BAKE, 'Cloud shape'), shine = program(GLSL.VOLUME + GLSL.BAKE, 'Cloud light');
+  const trace = program(GLSL.VOLUME + GLSL.TRACE, 'Clouds'), settle = program(GLSL.SETTLE, 'Settle'), finish = program(GLSL.FINISH, 'Finish');
+
+  // texture units: 0 noise, 1 rough form, 2 the cloud, 3 the light in it, 4.. pictures
+  const V = gl.TEXTURE_3D, T = gl.TEXTURE_2D, F = gl.FRAMEBUFFER, vao = gl.createVertexArray();
+  const bind = (unit, target, tex) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, tex); };
+  function texture(unit, target, mips, wrap) {
+    const t = gl.createTexture(); bind(unit, target, t);
+    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_S, wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, wrap === 'all' ? gl.REPEAT : gl.CLAMP_TO_EDGE); if (target === V) gl.texParameteri(target, gl.TEXTURE_WRAP_R, wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  const levels = s => 1 + Math.floor(Math.log2(Math.max(...s)));
+  const FIELD = [192, 112, 192], LIGHT = [96, 72, 96], MIP = 2;
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  const noiseTex = texture(0, V, false, 'all'); gl.texImage3D(V, 0, gl.RGBA8, 96, 96, 96, 0, gl.RGBA, gl.UNSIGNED_BYTE, cells);
+  const formTex = texture(1, V, false, false); gl.texStorage3D(V, 1, gl.R8, ...formGrid);
+  const volume = (unit, size, format) => { const tex = texture(unit, V, true, true); gl.texStorage3D(V, levels(size), format, ...size); return {tex, size, unit}; };
+  const field = volume(2, FIELD, gl.RG8), light = volume(3, LIGHT, gl.RGBA8), layers = gl.createFramebuffer(), ATT = [0, 1, 2, 3].map(i => gl.COLOR_ATTACHMENT0 + i);
+  const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // (drawn into while it is bound nowhere)
+  function bake({tex, size}, use, params) {
+    gl.bindFramebuffer(F, layers); gl.viewport(0, 0, size[0], size[1]); const v = {...params, texel: size.map(x => 1 / x)};
+    for (let z = 0; z < size[2]; z += 4) { for (let a = 0; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], tex, 0, z + a); gl.drawBuffers(ATT); v.slice = z; use(v); tri(); }
+    for (let a = 0; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], null, 0, 0); gl.bindFramebuffer(F, null);
+  }
+
+  /* the cloud as numbers, coarsely: how deep inside it a place lies (below 0: in clear air). The flight finds its way by it */
+  const around = {size: FIELD.map(n => n >> MIP), data: null, span: null, center: 0};
+  function readBack(c) {
+    const [w, h, d] = around.size, px = new Uint8Array(w * h * 4), out = new Float32Array(w * h * d), fb = layers;
+    gl.bindFramebuffer(F, fb); for (let a = 1; a < 4; a++) gl.framebufferTextureLayer(F, ATT[a], null, 0, 0);
+    gl.drawBuffers([ATT[0]]); gl.readBuffer(ATT[0]);
+    for (let z = 0; z < d; z++) { gl.framebufferTextureLayer(F, ATT[0], field.tex, MIP, z); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); for (let i = 0; i < w * h; i++) out[z * w * h + i] = px[i * 4] / 255 - .5; }
+    gl.framebufferTextureLayer(F, ATT[0], null, 0, 0); gl.bindFramebuffer(F, null);
+    around.data = out; around.span = c.span; around.center = c.center;
+  }
+  function depthAt(x, y, z) {
+    const {size: [w, h, d], data, span, center} = around; if (!data) return -.5;
+    const wrap = (v, n) => ((v % n) + n) % n, a = (x / span[0] + .5) * w - .5, b = Math.max(0, Math.min(h - 1.001, ((y - center) / span[1] + .5) * h - .5)), c = (z / span[2] + .5) * d - .5;
+    const i = Math.floor(a), j = Math.floor(b), k = Math.floor(c), u = a - i, v = b - j, q = c - k; let s = 0;
+    for (let n = 0; n < 8; n++) { const X = n & 1, Y = n >> 1 & 1, Z = n >> 2; s += data[(wrap(k + Z, d) * h + Math.min(h - 1, j + Y)) * w + wrap(i + X, w)] * (X ? u : 1 - u) * (Y ? v : 1 - v) * (Z ? q : 1 - q); }
+    return s;
+  }
+
+  // pictures: the traced one (small), and the settled ones (full size, taking turns)
+  let small = null, full = null;
+  const target = (w, h, formats) => { const fb = gl.createFramebuffer(), tex = formats.map(([f, unit, mips], i) => { const t = texture(unit, T, mips); gl.texStorage2D(T, mips ? levels([w, h]) : 1, f, w, h); gl.bindFramebuffer(F, fb); gl.framebufferTexture2D(F, gl.COLOR_ATTACHMENT0 + i, T, t, 0); return t; });
+    gl.drawBuffers(formats.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); const ok = gl.checkFramebufferStatus(F) === gl.FRAMEBUFFER_COMPLETE; gl.bindFramebuffer(F, null); if (!ok) throw new Error('This graphics card can\'t draw the clouds.'); return {fb, tex, w, h}; };
+  const drop = t => { if (t) { gl.deleteFramebuffer(t.fb); t.tex.forEach(x => gl.deleteTexture(x)); } };
+  const HALF = gl.RGBA16F, sizes = (w, h, sw, sh) => {
+    if (!small || small.w !== sw || small.h !== sh) { drop(small); small = target(sw, sh, [[HALF, 4, false], [HALF, 5, false], [gl.RGBA8, 6, false], [gl.RGBA8, 7, false]]); }
+    if (!full || full[0].w !== w || full[0].h !== h) { if (full) full.forEach(drop); full = [0, 1].map(() => target(w, h, [[HALF, 8, true]])); fresh = true; }
+  };
+
+  let formKey = '', fieldKey = '', lightKey = '', offset = null, seq = 0, fresh = true, was = null;
+  const N8 = () => new Float32Array(32), nA = N8(), nB = N8(), nQ = N8(), nC = N8(), nD = N8(), bolt = new Float32Array(8);
+
+  // the cloud itself: built anew when its kind, number, raggedness or thickness changes, its light when the sun moves. True if the shape changed
+  function shape(P) {
+    const c = clouds[P.cloud] || clouds.towers; let changed = false;
+    const fid = P.cloud + ',' + P.seed; gl.bindVertexArray(vao); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.DITHER); gl.colorMask(true, true, true, true); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    bind(0, V, noiseTex); bind(1, V, formTex); bind(2, V, field.tex); bind(3, V, light.tex);
+    if (fid !== formKey) { const f = buildForm(P.cloud, P.seed >>> 0); offset = f.offset; gl.activeTexture(gl.TEXTURE1); gl.texSubImage3D(V, 0, 0, 0, 0, ...formGrid, gl.RED, gl.UNSIGNED_BYTE, f.data); formKey = fid; }
+    const sun = direction(P.bearing * rad, P.elevation * rad);
+    const base = {span: c.span, kind: c.kind, origin: [0, c.center, 0], offset, sun, extinction: c.extinction * P.density, erosion: P.erosion, cells: 0, form: 1, field: 2, lighting: 3};
+    const sid = fid + ',' + P.erosion.toFixed(2);
+    if (sid !== fieldKey) {
+      bind(2, V, null); bind(3, V, null); bake(field, build, base); bind(2, V, field.tex); gl.generateMipmap(V);
+      readBack(c); fieldKey = sid; changed = true;
+    }
+    const lid = [fieldKey, P.elevation.toFixed(1), P.bearing.toFixed(1), P.density.toFixed(2)].join();
+    if (lid !== lightKey) { bind(3, V, null); bake(light, shine, base); bind(3, V, light.tex); gl.generateMipmap(V); lightKey = lid; }
+    return {base, changed};
+  }
+  /* one frame. cam {x, y, z, yaw, pitch, roll, fov}; neon: up to eight {x, y, z, size, color, tube, q, kind, row, gap, bound, reach, glow}; bolts: two {x, y, z, w} */
+  function draw(P, cam, neon, bolts, w, h) {
+    const {base} = shape(P), lamp = lighting[P.mood] || lighting.moon, sc = Math.max(.2, Math.min(1, P.scale)), sw = Math.max(2, Math.round(w * sc)), sh = Math.max(2, Math.round(h * sc));
+    sizes(w, h, sw, sh);
+    const n = Math.min(8, neon.length), up = (v, k) => v.map(x => x * k), eye = [cam.x, cam.y, cam.z], angles = [cam.yaw, cam.pitch], fov = cam.fov * rad;
+    neon.slice(0, 8).forEach((l, i) => { nA.set([l.x, l.y, l.z, l.size], i * 4); nB.set([...l.color, l.tube], i * 4); nQ.set(l.q, i * 4); nC.set([l.kind, l.row, l.gap, l.bound], i * 4); nD.set([l.reach, l.glow, 0, 0], i * 4); });
+    [0, 1].forEach(i => { const b = bolts[i]; bolt.set(b ? [b.x, b.y, b.z, b.w] : [0, 0, 0, 0], i * 4); });
+    const lights = {count: n, nA, nB, nQ, nC, nD}, sub = [(seq * .754877666 + .5) % 1 - .5, (seq * .56984029 + .5) % 1 - .5], haze = P.haze * lamp.mist;
+    gl.bindFramebuffer(F, small.fb); gl.viewport(0, 0, sw, sh); for (let u = 4; u < 9; u++) bind(u, T, null);
+    const direct = up(lamp.direct, P.sun), a = P.air;
+    trace({...base, ...lights, resolution: [sw, sh], angles, subpixel: sub, eye, zenith: up(lamp.zenith, a), horizon: up(lamp.horizon, a), below: up(lamp.below, a), direct, sky: up(lamp.sky, a), bounce: up(lamp.bounce, a), halo: lamp.halo,
+      fov, roll: cam.roll, seconds: P.time, scattering: P.scatter, rays: P.rays, haze, sequence: seq * .61803398875 % 1, quality: P.quality, flow: [P.shear, P.lift, P.swirl], gleam: P.gleam, bolt, boltColor: P.boltColor, boltReach: P.boltReach});
+    tri();
+    const out = full[seq % 2], old = full[1 - seq % 2];
+    gl.bindFramebuffer(F, out.fb); gl.viewport(0, 0, w, h); bind(4, T, small.tex[0]); bind(5, T, small.tex[1]); bind(8, T, old.tex[0]);
+    const p = was || {eye, angles, fov, roll: cam.roll};
+    settle({now: 4, deepNow: 5, old: 8, resolution: [w, h], small: [sw, sh], subpixel: sub, angles, oldAngles: p.angles, step3: eye.map((v, i) => v - p.eye[i]), fov, roll: cam.roll, oldFov: p.fov, oldRoll: p.roll, keep: fresh || !was ? 0 : P.keep});
+    tri();
+    gl.bindFramebuffer(F, null); bind(8, T, out.tex[0]); gl.generateMipmap(T); bind(6, T, small.tex[2]); bind(7, T, small.tex[3]);
+    // the fine rays round the sun
+    const s = base.sun, [yaw, pitch] = angles, plane = 2 * Math.tan(fov * .5), hz = s[0] * Math.sin(yaw) + s[2] * Math.cos(yaw), dz = hz * Math.cos(pitch) + s[1] * Math.sin(pitch), x = s[0] * Math.cos(yaw) - s[2] * Math.sin(yaw), y = s[1] * Math.cos(pitch) - hz * Math.sin(pitch), q = Math.max(.01, dz) * plane, cr = Math.cos(cam.roll), sr = Math.sin(cam.roll);
+    const emitter = [.5 + (x * cr + y * sr) * h / (q * w), .5 + (y * cr - x * sr) / q], edge = Math.min(emitter[0], emitter[1], 1 - emitter[0], 1 - emitter[1]), energy = dz > 0 ? Math.min(1, Math.max(0, edge * 8)) * P.rays * P.haze * lamp.halo : 0;
+    gl.viewport(0, 0, w, h);
+    finish({...lights, imageTex: 8, seenA: 6, seenB: 7, resolution: [w, h], small: [sw, sh], emitter, shaft: direct.map(c => Math.sqrt(c) * energy * 1.54), eye, angles, fov, roll: cam.roll, exposure: P.exposure, glow: P.bloom, sharpen: .3, haze, white: P.white});
+    tri(); gl.bindVertexArray(null);
+    was = {eye, angles, fov, roll: cam.roll}; fresh = false; seq++;
+  }
+  return {draw, shape, depthAt, cut() { fresh = true; }, shifted(dz) { if (was) was.eye = [was.eye[0], was.eye[1], was.eye[2] - dz]; }};
+};
+</script>
+<script>
+/* The flight: a way through the sky that never ends, the neon hung along it, and lightning. The way is a smooth line through points STEP km apart, each chosen from a
+   few by how thick the cloud is there. Everything random comes from a number of its own, so a flight started from the same place goes the same way again. */
+'use strict';
+CloudFlight.WRAP = 1000;      // after so many km everything moves back by as many: all the copies and noises fit into it, so nothing shows
+CloudFlight.createFlight = function (depthAt) {
+  const STEP = 3, AHEAD = 42, {clouds, WRAP} = CloudFlight, mod = (a, n) => ((a % n) + n) % n;
+  const hash = (n, k) => { let v = Math.imul((n | 0) + 0x6D2B79F5 + Math.imul(k | 0, 0x9E3779B1), 0x85EBCA6B); v ^= v >>> 13; v = Math.imul(v, 0xC2B2AE35); v ^= v >>> 16; v = Math.imul(v, 0x27D4EB2F); v ^= v >>> 15; return (v >>> 0) / 4294967296; };
+  const S = {z: 0, first: 0, nodes: [], items: [], nextZ: 0, nextId: 0, n0: 0, t: 0, spin: 0, roll: 0, ox: 0, oy: 0, vx: 0, vy: 0, yaw: 0, pitch: 0, bank: 0, boost: 0, surge: 0, shift: 0, shiftTo: 0, cx: 0, cy: 0, bolts: [], boltN: 0, boltT: 0, run: 0};
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = (a, b, v) => { v = clamp((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); };
+  let look = '';      // what the way was made for
+
+  // nodes[i] stands at z = first + i * STEP; n0 = the number of the first
+  function grow(P, to) {
+    const c = clouds[P.cloud] || clouds.towers, mid = c.fly + P.height, room = c.room * (.35 + .65 * P.weave);
+    if (!S.nodes.length) S.nodes.push({x: 0, y: mid}, {x: 0, y: mid}, {x: 0, y: mid});
+    while (S.first + (S.nodes.length - 1) * STEP < to) {
+      const i = S.nodes.length, z = S.first + i * STEP, a = S.nodes[i - 1], b = S.nodes[i - 2], id = S.n0 + i; let best = null, low = 1e9;
+      // how much of the last stretches was in cloud, against how much of it is wanted: that says whether to look for the next cloud or for the way out
+      const was = S.nodes.slice(-3).reduce((v, n) => v + (n.m || 0), 0) / 3, pull = smooth(.3, 1, P.thru) * .85 - was, avoid = pull > .02 ? 0 : 1, seek = pull > .02 ? .4 + pull : 0;
+      for (let k = 0; k < 40; k++) {
+        const x = a.x + (a.x - b.x) * .5 + (k ? (hash(id, k * 2) * 2 - 1) * (.6 + 2.2 * P.weave) : 0), y = clamp(a.y + (a.y - b.y) * .3 + (hash(id, k * 2 + 1) * 2 - 1) * room, mid - room, mid + room);
+        let thick = 0, in_ = 0, close = 0, share = 0;      // in the way, on this stretch and the next one if it went straight on; how deep it goes; and how much cloud it passes near by
+        for (let q = 1; q <= 12; q++) {
+          const f = q / 6, X = a.x + (x - a.x) * f, Y = a.y + (y - a.y) * Math.min(1, f), Z = z - STEP * (1 - f), m = depthAt(X, Y, Z), w = q > 6 ? .45 : 1;
+          thick += w * Math.max(0, m + .3); in_ += w * clamp(m + .1, -.2, .35);
+          if (q <= 6 && m > -.06) share += 1 / 6;
+          if (q <= 6) close += Math.max(depthAt(X - .9, Y, Z), depthAt(X + .9, Y, Z), depthAt(X, Y - .6, Z)) > -.2 ? 1 : 0;
+        }
+        const cost = thick * avoid * 1.6 - in_ * seek * .9 - close * .22 + ((x - a.x - (a.x - b.x) * .5) ** 2 + 2 * (y - a.y) ** 2) * .03 + (y - mid) ** 2 * .05;
+        if (cost < low) { low = cost; best = {x, y, m: share}; }
+      }
+      S.nodes.push(best);
+    }
+  }
+  function at(z) {
+    const f = clamp((z - S.first) / STEP, 1, Math.max(1, S.nodes.length - 2.001)), i = Math.floor(f), t = f - i, [a, b, c, d] = [S.nodes[i - 1], S.nodes[i], S.nodes[i + 1], S.nodes[Math.min(i + 2, S.nodes.length - 1)]];
+    const v = (a, b, c, d) => b + .5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+    return [v(a.x, b.x, c.x, d.x), v(a.y, b.y, c.y, d.y)];
+  }
+  const slope = z => { const [a, b] = at(z - .15), [c, d] = at(z + .15); return [(c - a) / .3, (d - b) / .3]; };
+
+  const euler = (yaw, pitch, roll) => {      // turned: first round the line of sight, then up, then aside
+    const h = [yaw / 2, -pitch / 2, roll / 2], [sy, sx, sz] = h.map(Math.sin), [cy, cx, cz] = h.map(Math.cos);
+    const q = [cy * sx, sy * cx, -sy * sx, cy * cx];      // yaw * pitch
+    return [q[0] * cz + q[1] * sz, q[1] * cz - q[0] * sz, q[2] * cz + q[3] * sz, q[3] * cz - q[2] * sz];
+  };
+  const KINDS = {ring: 0, bar: 1, tri: 2, square: 3, cross: 4, wave: 5}, NAMES = Object.keys(KINDS);
+
+  // neon number id at z: on the way, or hung in a cloud beside it
+  function item(P, id, z) {
+    const r = k => hash(id, 100 + k), [px, py] = at(z), [sx, sy] = slope(z), size = P.nsize * (1 + (r(0) * 2 - 1) * P.nvary), way = P.nplace === 'way' || (P.nplace === 'both' && id % 2 === 0);
+    let x = px, y = py, zz = z;
+    if (!way) {
+      const want = -.4 + P.inside * .72; let low = 1e9;
+      for (let k = 0; k < 26; k++) {
+        const side = r(200 + k) < .5 ? -1 : 1, a = side * (.35 + size * .5 + r(300 + k) * P.spread), b = (r(400 + k) * 2 - 1) * Math.min(1.6, .5 + P.spread * .4), cz = z + (r(500 + k) - .5) * P.every * .7, X = px + a, Y = Math.max(.35, py + b), m = depthAt(X, Y, cz), cost = Math.abs(m - want) + Math.abs(a) * .03;
+        if (cost < low) { low = cost; x = X; y = Y; zz = cz; }
+      }
+    }
+    const kind = KINDS[P.nshape] !== undefined ? KINDS[P.nshape] : KINDS[NAMES[Math.floor(r(1) * 6)]];
+    return {id, x, y, z: zz, size, kind, way, yaw: Math.atan(sx), pitch: Math.atan(sy), ty: (r(2) * 2 - 1), tp: (r(3) * 2 - 1), tr: (r(4) * 2 - 1), dir: r(5) < .5 ? -1 : 1, col: P.ncolor === 'mix' ? r(6) * 4 : id % 4, r: r(7), born: S.t};
+  }
+
+  const behind = P => Math.min(1.5, P.nreach * 2.5) + P.nsize * (P.nshape === 'wave' || P.nshape === 'mix' ? 3 : 1) + (P.nrow - 1) * P.nrowgap * .5;      // how far behind you a shape still matters
+
+  /* another sky: start where there is clear air to look through and cloud close by. Every copy of the sky is the same, so any place in one will do */
+  function begin(P) {
+    const c = clouds[P.cloud] || clouds.towers, mid = c.fly + P.height, room = c.room * P.weave, near = (x, y, z) => depthAt(x, y, z) > -.12; let low = 1e9, best = [0, mid, S.z];
+    for (let k = 0; k < 420; k++) {
+      const x = (hash(k, 1) - .5) * c.span[0], y = mid + (hash(k, 2) * 2 - 1) * room * .8, z = S.z + (hash(k, 3) - .5) * c.span[2]; let clear = 0, seen = 0;
+      for (let q = 0; q < 7; q++) if (near(x, y, z + q * .45)) clear += 7 - q;                                       // blocked, the closer the worse
+      for (let q = 0; q < 14; q++) { const d = 1.6 + (q % 5) * 1.1, a = (q / 13 - .5) * 1.5; if (near(x + Math.sin(a) * d, y + ((q * 7) % 5 - 2) * .2 * d * .5, z + Math.cos(a) * d)) seen++; }
+      const cost = clear * 2 + Math.abs(seen - 7) * .5; if (cost < low) { low = cost; best = [x, y, z]; }
+    }
+    S.nodes = [0, 1, 2].map(() => ({x: best[0], y: best[1]})); S.z = best[2]; S.first = S.z - STEP; S.n0 += 7; S.items = []; S.bolts = []; S.nextZ = S.z + Math.min(1.6, P.every * .6);
+    S.ox = S.oy = S.vx = S.vy = S.yaw = S.pitch = 0; S.jump = true;
+  }
+
+  const api = {
+    S, at,
+    // what decides where the way goes, and where the neon hangs: a change keeps what is close by and lays the rest anew
+    settle(P) {
+      const sky = P.cloud + ',' + P.seed; if (sky !== S.sky) { S.sky = sky; begin(P); S.keyA = ''; }
+      const a = [P.cloud, P.seed, P.height, P.weave, P.thru, P.erosion].join(), b = [a, P.nshape, P.nplace, P.nsize, P.nvary, P.inside, P.spread, P.every, P.ncolor].join();
+      if (a !== S.keyA) { const keep = Math.ceil((S.z - S.first) / STEP) + 2; if (S.keyA) S.nodes.length = Math.min(S.nodes.length, Math.max(3, keep)); S.keyA = a; S.keyB = ''; }
+      if (b !== S.keyB) { S.keyB = b; S.items = []; S.nextZ = S.z + Math.min(1.6, P.every * .6); }
+    },
+    step(P, dt, beats) {
+      S.t += dt;
+      api.settle(P);
+      // on along the way
+      S.boost += (P.holding - S.boost) * Math.min(1, dt * 1.6);
+      grow(P, S.z + AHEAD + 3 * STEP);
+      const [sx, sy] = slope(S.z), v = P.speed * (1 + S.boost * P.holdspd);
+      S.z += v * dt / Math.sqrt(1 + sx * sx + sy * sy); S.run += v * dt;
+      // by hand: hold to steer off the way; let go and you drift back
+      const k = Math.min(1, dt * 1.8), tx = P.steerX * Math.max(.35, v) * 1.1, ty = P.steerY * Math.max(.35, v) * .8;
+      S.vx += (tx - S.vx) * k; S.vy += (ty - S.vy) * k; S.ox += S.vx * dt; S.oy += S.vy * dt;
+      if (!P.holding && P.home > 0) { const f = Math.exp(-dt / P.home); S.ox *= f; S.oy *= f; }
+      if (!P.dragging && P.home > 0) { const f = Math.exp(-dt / (P.home * .6)); S.yaw *= f; S.pitch *= f; }
+      if (S.z > WRAP * 1.5) api.shift(WRAP);
+      while (S.first < S.z - 4 * STEP) { S.nodes.shift(); S.first += STEP; S.n0++; }
+      // neon ahead
+      while (S.nextZ < S.z + AHEAD - 2 && S.items.length < 40) { S.items.push(item(P, S.nextId++, S.nextZ)); S.nextZ += P.every; }
+      const back = behind(P); S.items = S.items.filter(i => i.z > S.z - back);
+      S.spin += dt * P.nspin; S.roll += dt * P.roll; if (!P.roll) { S.roll = mod(S.roll + 180, 360) - 180; S.roll *= Math.exp(-dt * .8); }
+      S.surge *= Math.exp(-dt * 2.6); S.shift += (S.shiftTo - S.shift) * Math.min(1, dt * 5); S.cx += dt * P.ncycle;
+      // lightning: each strike flares up two or three times and dies away
+      S.boltT += dt * P.boltrate / 60; if (S.boltT >= 1) { S.boltT -= 1; api.flash(P, 1); S.boltT -= hash(S.boltN, 9) * .6; }
+      S.bolts = S.bolts.filter(b => (b.age += dt) < 1.6);
+    },
+    shift(d) { S.z -= d; S.first -= d; S.items.forEach(i => { i.z -= d; }); S.bolts.forEach(b => { b.z -= d; }); S.nextZ -= d; S.moved = d; },
+    flash(P, s) {
+      const id = ++S.boltN, r = k => hash(id, k + 40); let low = 1e9, best = null;
+      const [ex, ey] = at(S.z);      // inside a cloud, not far behind the side you see
+      for (let k = 0; k < 60; k++) {
+        const far = 2 + r(k) * r(k + 300) * 13, [x, y] = at(S.z + Math.min(far, 6)), X = x + (r(k + 60) - .5) * far * .9, Y = y + (r(k + 120) * .7 - .25) * far * .6, z = S.z + far; let hid = 0;
+        for (let q = 1; q < 9; q++) { const f = q / 9 * Math.max(.5, 1 - .7 / far); if (depthAt(ex + (X - ex) * f, ey + (Y - ey) * f, S.z + far * f) > -.05) hid++; }
+        const c = Math.abs(depthAt(X, Y, z) - .16) + hid * .12; if (c < low) { low = c; best = {x: X, y: Y, z}; }
+      }
+      S.bolts.unshift({...best, age: 0, s: typeof s === 'number' ? s : 1, r: r(7)}); S.bolts.length = Math.min(2, S.bolts.length);
+    },
+    surge(s) { S.surge = Math.max(S.surge, typeof s === 'number' ? s : 1); },
+    colour() { S.shiftTo += 1; },
+    home() { S.ox = S.oy = S.vx = S.vy = S.yaw = S.pitch = 0; },
+
+    camera(P, wide) {
+      const [x, y] = at(S.z), [ax, ay] = at(S.z + 1.3), v = Math.max(.35, P.speed), px = x + S.ox, py = Math.max(.12, y + S.oy);
+      const yaw = Math.atan2(ax - x, 1.3) + Math.atan(S.vx / v) * .55, pitch = Math.atan2(ay - y, 1.3) + Math.atan(S.vy / v) * .5;
+      const [s0] = slope(S.z), [s1] = slope(S.z + 1.2), lean = clamp(-(s1 - s0) * 1.1 - S.vx / v * .5, -1, 1) * P.bank * CloudFlight.rad;
+      // on a canvas narrower than 16:9 the view opens upward instead of being cut at the sides
+      let fov = P.fov; if (wide < 1.4) fov = Math.min(105, 2 * Math.atan(Math.tan(fov * CloudFlight.rad / 2) * Math.pow(1.4 / wide, .62)) / CloudFlight.rad);
+      return {x: px, y: py, z: S.z, yaw: yaw + S.yaw, pitch: clamp(pitch + S.pitch, -1.45, 1.45), roll: lean + S.roll * CloudFlight.rad, fov};
+    },
+
+    // the eight nearest, as the picture wants them
+    neon(P, cam, beats) {
+      const out = [], pal = P.colors, mix = i => { const f = mod(i, 4), a = pal[Math.floor(f)], b = pal[(Math.floor(f) + 1) % 4], t = smooth(.25, .75, f % 1); return a.map((v, k) => v + (b[k] - v) * t); };
+      if (P.nlight <= 0) return out;
+      for (const i of S.items) {
+        if (out.length >= P.ncount) break;
+        const d = Math.hypot(i.x - cam.x, i.y - cam.y, i.z - cam.z), end = Math.max(P.every * 1.5, Math.min(34, P.every * (P.ncount - 1) - behind(P))), far = 1 - smooth(end * .6, end, i.z - cam.z), age = smooth(0, .8, S.t - i.born);
+        let on = far * age; if (!(on > .001)) { continue; }
+        if (i.r < P.nflick) {      // a loose contact: every one in its own way
+          const q = S.t * (5 + i.r * 40), a = hash(Math.floor(q), i.id), b = hash(Math.floor(S.t * .8 + i.r * 9), i.id + 7);
+          on *= b < .45 ? (a < .5 ? .06 : 1) : 1;
+        }
+        const ph = beats - (P.nchase ? mod(i.id, 4) * .25 * 4 * P.nchase : 0), env = Math.exp(-mod(ph, 1) * 3.2);
+        on *= Math.max(0, 1 + P.npulse * (env * 1.6 - .55)) * (1 + S.surge * 2.5);
+        const col = mix(i.col + S.shift + S.cx).map(v => v * v * on * P.nlight), t = P.ntilt, turn = S.spin * (P.nspinvar ? i.dir * (.5 + i.r) : 1);
+        const wave = i.kind === 5, bob = P.nbob * Math.sin(S.t * .5 + i.r * 20) * .25;
+        const q = euler(i.yaw + i.ty * t * 1.4 + (wave ? 1.2 * i.dir : 0), i.pitch + i.tp * t * 1.2, i.tr * (i.kind === 0 ? 0 : t * 1.6) + turn * CloudFlight.rad);
+        const row = Math.round(P.nrow), size = i.size, half = (row - 1) * P.nrowgap * .5;
+        out.push({x: i.x, y: i.y + bob, z: i.z, size, color: col, tube: P.ntube / 1000, q, kind: i.kind, row, gap: P.nrowgap, bound: Math.hypot(wave ? size * 3.1 : size * 1.02, half) + .02, reach: P.nreach, glow: P.nglow, d});
+      }
+      return out;
+    },
+    bolts(P) { return S.bolts.map(b => { const a = b.age, f = (t, k) => a < t ? 0 : Math.exp(-(a - t) * k); return {x: b.x, y: b.y, z: b.z, w: P.boltpow * b.s * (f(0, 9) + .7 * f(.12 + b.r * .1, 14) + .9 * f(.3 + b.r * .2, 4)) * (1 - smooth(1.2, 1.6, a))}; }); },
+    keep() { return JSON.parse(JSON.stringify(S)); },
+    put(d) { Object.assign(S, JSON.parse(JSON.stringify(d))); },
+  };
+  return api;
+};
+</script>
+<script>
+/* Cloud Flight. The clouds are Cloud Lab by Lovis Odin (https://github.com/lovisdotio/cloud-lab, MIT licence: LICENSE-cloud-lab.txt), changed to go on for ever and
+   to take the light of neon. src/clouds.js: the kinds of cloud and light. src/shaders.js: how they are drawn. src/engine.js: one frame. src/flight.js: the way, the
+   neon along it, lightning. This page: the controls, steering and the loop. */
+const calmly = matchMedia("(prefers-reduced-motion: reduce)").matches;      // (softer lightning)
+const coarse = matchMedia('(pointer:coarse)').matches, RENDERING = /[?&]render=/.test(location.search);
+const $say = document.getElementById('say'), say = t => { $say.textContent = t || ''; };
+
+// ---------------------------------------------------------------- controls
+const pct = v => Math.round(v * 100) + '%', off = f => v => v ? f(v) : 'off', deg = v => Math.round(v) + '°', km = v => v < 1 ? Math.round(v * 1000) + ' m' : v.toFixed(v < 10 ? 1 : 0) + ' km', x2 = v => v.toFixed(2) + '×';
+const K = (k, label, min, max, value, format, tip, more) => Object.assign({k, label, min, max, step: max - min > 30 ? 1 : .01, value, format, tip}, more || {});
+const C = (k, label, options, value, tip, more) => Object.assign({k, label, options, value, seg: true, tip}, more || {});
+const L = CloudFlight.lighting, NEON = ['#ff2d78', '#19e3ff', '#8a4dff', '#ff8a1f'];
+const lit = () => V.nlight > 0;
+const PALS = [
+  {name: 'Arcade', colors: NEON}, {name: 'Cold', colors: ['#19e3ff', '#3d7bff', '#7dffe0', '#8a4dff']}, {name: 'Ember', colors: ['#ff3a1f', '#ff8a1f', '#ffc53d', '#ff2d78']},
+  {name: 'Pink', colors: ['#ff2d9b', '#ff6ab8', '#d94dff', '#ff3d5a']}, {name: 'Acid', colors: ['#b7ff1f', '#1fff8f', '#19e3ff', '#f4ff3d']}, {name: 'White', colors: ['#fff1e0', '#e6f1ff', '#ffffff', '#ffe6f1']}, {name: 'Red', colors: ['#ff1f2e', '#ff3a1f', '#ff1f5a', '#ff5a3a']},
+];
+const TABS = [
+  {id: 'neon', name: 'Neon', groups: [
+    {name: 'Neon', open: true, rows: [
+      K('nlight', 'Brightness', 0, 3, 1, off(pct), 'How bright the neon is, and with it the cloud it lights. 0: no neon.'),
+      {k: 'nshape', label: 'Shape', options: [['ring', 'Rings'], ['tri', 'Triangles'], ['square', 'Squares'], ['bar', 'Bars'], ['cross', 'Crosses'], ['wave', 'Waves'], ['mix', 'Mixed']], value: 'ring', when: lit},
+      C('nplace', 'Hangs', [['way', 'On your way'], ['cloud', 'In the clouds'], ['both', 'Both']], 'both', 'On your way: you fly through each one. In the clouds: beside you, inside the cloud.', {when: lit}),
+      {type: 'sub', text: 'Shape', when: lit},
+      K('nsize', 'Size', .1, 3, .62, km, 'From the middle to the edge.', {when: lit}),
+      K('nvary', 'Size varies', 0, .9, .3, off(pct), '', {when: lit}),
+      K('ntube', 'Tube', 2, 80, 14, v => Math.round(v) + ' m', 'How thick the glowing tube is.', {when: lit}),
+      K('ntilt', 'Tilted', 0, 1, .25, off(pct), '0: they all face you. High: turned every way.', {when: lit}),
+      K('nspin', 'Turns', -90, 90, 0, v => v ? Math.round(v) + '°/s' : 'still', '', {when: lit}),
+      K('nbob', 'Drifts', 0, 2, .4, off(x2), 'How far they float up and down.', {when: lit}),
+      {type: 'sub', text: 'Spacing', when: lit},
+      K('every', 'One every', .8, 8, 2.6, km, 'How far you fly from one to the next.', {when: lit}),
+      K('ncount', 'At most', 1, 8, coarse ? 5 : 8, v => String(Math.round(v)), 'How many are lit at once. Fewer runs faster.', {step: 1, when: lit}),
+      K('nrow', 'In a row', 1, 9, 1, v => Math.round(v) === 1 ? 'single' : String(Math.round(v)), 'Each shape again behind itself, so it becomes a tunnel.', {step: 1, when: lit}),
+      K('nrowgap', 'Row spacing', .03, 1, .22, km, '', {when: () => lit() && V.nrow > 1}),
+      K('spread', 'To the side', .2, 5, 1.7, km, 'How far off your way those in the clouds may hang.', {when: () => lit() && V.nplace !== 'way'}),
+      K('inside', 'Deep in cloud', 0, 1, .62, pct, '0: in the clear air beside a cloud. 50%: at its edge. 100%: well inside, so you see only the glow.', {when: () => lit() && V.nplace !== 'way'}),
+    ]},
+    {name: 'Light', open: true, rows: [
+      K('gleam', 'Light on the cloud', 0, 3, 1, off(pct), 'How strongly the cloud round a tube takes its colour.', {when: lit}),
+      K('nreach', 'Reaches', .05, 2.5, .55, km, 'How far into the cloud the light goes.', {when: lit}),
+      K('nglow', 'Glow in the air', .02, 1.2, .22, km, 'How far the glow round the tube spreads.', {when: lit}),
+      K('white', 'White-hot', 0, 1, .55, off(pct), 'How far the middle of the tube burns out to white.', {when: lit}),
+    ]},
+    {name: 'Colours', rows: [
+      {colors: [0, 1, 2, 3].map(i => ({k: 'c_n' + i, label: 'Neon ' + (i + 1), value: NEON[i]})), palette: {presets: PALS}},
+      C('ncolor', 'Shared out', [['turn', 'In turn'], ['mix', 'Mixed']], 'turn', 'Mixed: also the colours between two.', {when: lit}),
+      K('ncycle', 'Colours wander', 0, 2, 0, v => v ? v.toFixed(2) + '/s' : 'off', 'Every shape goes slowly from one colour to the next.', {when: lit}),
+    ]},
+    {name: 'Beat', rows: [
+      K('npulse', 'Pulses on the beat', 0, 1, .25, off(pct), 'Tempo is under Tempo & LFOs. For the beat of your own music, right-click Brightness and pick a trigger.', {when: lit}),
+      K('nchase', 'Runs ahead', 0, 1, .25, off(pct), 'The pulse goes from one shape to the next instead of all at once.', {when: () => lit() && V.npulse > 0}),
+      K('nflick', 'Loose contacts', 0, 1, .12, off(pct), 'How many of them flicker.', {when: lit}),
+    ]},
+  ]},
+  {id: 'clouds', name: 'Clouds', groups: [
+    {name: 'Cloud', open: true, rows: [
+      {k: 'cloud', label: 'Kind', options: Object.entries(CloudFlight.clouds).map(([k, c]) => [k, c.name]), value: 'towers'},
+      K('seed', 'Number', 1, 999, 18, v => String(Math.round(v)), 'Every number is another sky of the same kind.', {step: 1, lfo: false}),
+      {type: 'buttons', buttons: [{label: 'New sky', onClick: () => newSky()}]},
+      K('density', 'Thickness', .15, 2.5, 1, x2, 'Low: thin mist you can see through. High: solid, with hard edges.'),
+      K('erosion', 'Ragged', .25, 2.2, 1.38, pct, 'Low: round and smooth. High: torn, with wisps.', {lfo: false}),
+    ]},
+    {name: 'Weather', rows: [
+      K('wind', 'Billows', 0, 24, 3, v => v ? x2(v) : 'still', 'How fast the clouds change shape.'),
+      K('lift', 'Rises', 0, 2, .55, off(pct), 'How far they well up and sink.'),
+      K('swirl', 'Swirls', 0, 2, .32, off(pct), 'Slow eddies turning in them.'),
+      K('shear', 'Leans with the wind', -2, 2, .36, pct, 'The tops are carried off sideways.'),
+      K('haze', 'Haze', 0, 2.5, 1, off(pct), 'How much the distance fades.'),
+    ]},
+  ]},
+  {id: 'light', name: 'Sky', groups: [
+    {name: 'Sun and sky', open: true, rows: [
+      {k: 'mood', label: 'Light', options: Object.entries(L).map(([k, l]) => [k, l.name]), value: 'moon', tip: 'The colours of the sky, and where its sun or moon stands.'},
+      K('sun', 'Sun or moon', 0, 2, .8, off(pct), 'How bright it is. 0: only the neon lights the clouds.'),
+      K('air', 'Sky', 0, 2, .7, off(pct), 'How bright the sky and the light from it are.'),
+      K('bearing', 'Direction', -180, 180, 21, deg, '0°: straight ahead. 180°: behind you.'),
+      K('elevation', 'Height', -20, 89, 11.5, deg, ''),
+      K('scatter', 'Light inside', .12, 2, 1, pct, 'How much light wanders on inside the cloud.'),
+      K('rays', 'Sun rays', 0, 3, 1, off(pct), 'Shafts of light and shadow in the air.'),
+      K('exposure', 'Exposure', -2.5, 2.5, 0, v => (v > 0 ? '+' : '') + v.toFixed(1), ''),
+      K('bloom', 'Soft glow', 0, 4, 1, off(pct), 'Bright parts spill a little over their edges.'),
+    ]},
+    {name: 'Lightning', open: true, rows: [
+      K('boltrate', 'Strikes', 0, 60, 0, v => v ? Math.round(v) + ' a minute' : 'off', 'Flashes inside the clouds ahead. The Lightning pad and triggers set one off at any time.'),
+      K('boltpow', 'Strength', 0, 4, 1.4, pct, ''),
+      K('boltreach', 'Lights up', .3, 5, 1.6, km, 'How much of the cloud a flash fills.'),
+      {type: 'color', k: 'c_bolt', label: 'Colour', value: '#b9c8ff'},
+    ]},
+  ]},
+  {id: 'flight', name: 'Flight', groups: [
+    {name: 'Way', open: true, rows: [
+      K('speed', 'Speed', 0, 3, .42, v => v ? Math.round(v * 1000) + ' m/s' : 'hovering', ''),
+      K('thru', 'Through the clouds', 0, 1, .4, pct, '0: keeps to the clear air between them. 100%: straight into the thick of them.'),
+      K('height', 'Higher or lower', -2, 5, 0, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' km', 'Against the height that suits this kind of cloud.', {neutral: 0}),
+      K('weave', 'Winding', 0, 1.6, .8, off(pct), 'How far the way swings to the sides, up and down.'),
+    ]},
+    {name: 'Camera', open: true, rows: [
+      K('fov', 'Lens', 20, 110, 62, deg, 'Low: far things close. High: wide, and faster.'),
+      K('bank', 'Leans into turns', 0, 60, 24, off(deg), ''),
+      K('roll', 'Constant roll', -90, 90, 0, v => v ? Math.round(v) + '°/s' : 'off', ''),
+    ]},
+    {name: 'By hand', rows: [
+      {type: 'note', text: 'Drag to look round. Hold still on the picture to steer and speed up; let go and you drift back.'},
+      K('holdspd', 'Faster when held', 0, 6, 1.5, v => '+' + pct(v), ''),
+      K('steer', 'Steers', 0, 2, 1, off(pct), 'How hard you turn toward the pointer while you hold.'),
+      K('home', 'Drifts back in', 0, 12, 4, v => v ? v.toFixed(1) + ' s' : 'never', ''),
+    ]},
+  ]},
+  {id: 'quality', name: 'Quality', groups: [
+    {name: 'Quality', rows: [
+      K('sharp', 'Sharpness', .2, 1, coarse ? .34 : .5, pct, 'How many of the picture\'s points are worked out each frame; the rest comes from the frames before. The slider that matters most for speed.', {lfo: false}),
+      {k: 'detail', label: 'Detail', options: [['0', 'Fast'], ['1', 'Fine'], ['2', 'Finest']], value: coarse ? '0' : '1', seg: true, tip: 'How closely each line of sight is followed through the cloud. Videos use at least Fine.'},
+      {k: 'auto', label: 'Keep it smooth', options: [['on', 'On'], ['off', 'Off']], value: 'on', tip: 'Lowers the sharpness by itself while your computer can\'t keep up. Not in videos.'},
+      K('calm', 'Calm', 0, .97, .9, pct, 'How much of the frames before stays in the picture. High: smooth, a little soft in motion. 0: grainy.', {lfo: false}),
+      {type: 'note', text: 'The clouds are made from Cloud Lab by Lovis Odin (MIT licence).'},
+    ]},
+  ]},
+];
+const mood = (id, o) => ({mood: id, bearing: L[id].bearing, elevation: L[id].elevation, ...o}), cols = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c_n' + k, c]));
+const PRESETS = [
+  {name: 'Neon gates', desc: 'Rings by moonlight, some to fly through, some deep in the cloud.', values: {}},
+  {name: 'Glow in the deck', desc: 'Bars sunk in a sea of clouds, seen only by their light.', values: mood('moon', {cloud: 'sea', nshape: 'bar', nplace: 'cloud', inside: .8, nsize: 1.3, ntilt: .9, nreach: .9, gleam: 1.6, spread: 3, every: 1.8, sun: .6, air: .6, height: .15, thru: .2, ...cols(3)})},
+  {name: 'Tunnel run', desc: 'Rows of rings, flown through fast.', values: mood('moon', {nplace: 'way', nrow: 7, nrowgap: .3, nsize: .42, nvary: 0, every: 4, ntilt: 0, speed: .85, npulse: .5, nchase: .5, thru: .5, fov: 78, sun: .5, air: .5, nglow: .08, white: .4, ...cols(1)})},
+  {name: 'Only neon', desc: 'No moon, no sky. The neon alone shows the clouds.', values: mood('moon', {sun: 0, air: .07, nshape: 'mix', nplace: 'both', nreach: 1, gleam: 1.9, nsize: .7, ntilt: .5, every: 1.9, inside: .55, ntube: 11})},
+  {name: 'Storm', desc: 'Lightning under a thunderhead, with red neon.', values: mood('storm', {cloud: 'supercell', boltrate: 16, boltpow: 1.8, boltreach: 2.2, sun: .35, air: .42, thru: .2, wind: 8, nshape: 'tri', nsize: .8, every: 3.4, inside: .55, ...cols(6)})},
+  {name: 'Pink dawn', desc: 'Soft first light and thin white triangles.', values: mood('dawn', {cloud: 'sea', sun: .8, air: .62, nshape: 'tri', nplace: 'way', nsize: .7, ntube: 9, nlight: 1.3, every: 3.4, gleam: 1.2, height: .1, ...cols(3)})},
+  {name: 'Afterglow', desc: 'The last red of the sun, with cold neon.', values: mood('ember', {cloud: 'stratocumulus', sun: .75, air: .7, nshape: 'cross', nplace: 'both', nsize: .5, ntilt: .4, nspin: 14, every: 2.4, nlight: 1.3, height: .2, ...cols(1)})},
+  {name: 'Under the canopy', desc: 'Long waves of light below hanging clouds.', values: mood('silver', {cloud: 'mammatus', sun: .16, air: .22, nshape: 'wave', nplace: 'cloud', inside: .3, nsize: .8, ntube: 12, every: 3.4, nreach: .7, gleam: .8, height: -.55, thru: .15, spread: 2.4, ntilt: .2, ...cols(4)})},
+  {name: 'Golden hour', desc: 'The clouds alone, no neon.', values: mood('gold', {nlight: 0, sun: 1, air: 1, cloud: 'towers', thru: .3, speed: .36})},
+  {name: 'High noon', desc: 'White towers in a deep blue sky, no neon.', values: mood('alpine', {nlight: 0, sun: 1, air: 1, cloud: 'cumulus', thru: .35, height: .4})},
+  {name: 'Into the white', desc: 'Silver light, straight through the cloud, with faint neon.', values: mood('silver', {sun: .8, air: .8, thru: .8, density: .5, nplace: 'both', nlight: .9, nreach: 1.1, ...cols(1)})},
+];
+
+// ---------------------------------------------------------------- actions
+let paused = false, view = null, failed = false;
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+const strike = (a, s) => { flight.flash(P(), typeof s === 'number' ? s : typeof a === 'number' ? a : 1); panel.trigger('strike'); };
+const surge = (a, s) => { if (!(V.nlight > 0)) panel.set('nlight', 1); flight.surge(typeof s === 'number' ? s : typeof a === 'number' ? a : 1); };
+const recolour = () => flight.colour();
+const newSky = () => panel.set('seed', 1 + (V.seed * 7 + 131) % 999);
+const straight = () => flight.home();
+
+const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,
+  title: 'Cloud Flight', storageKey: 'cloud-flight-1', tabs: TABS, presets: PRESETS, lfoTab: 'flight', keep: ['sharp', 'detail', 'auto', 'calm', 'ncount', 'holdspd', 'steer', 'home', 'seed'],
+  track: [{id: 'neon', name: 'Neon', tip: 'The neon shapes in view.', points: () => spots}],
+  quiet: {hero: ['nlight', 'nsize', 'gleam', 'nreach', 'nglow', 'inside', 'density', 'erosion', 'sun', 'air', 'speed', 'thru', 'fov', 'boltpow'], line: ['bearing', 'elevation', 'bank'], value: ['ncount', 'nrow', 'seed'],
+    tint: gid => ({neon: '#e6b3c6', clouds: '#8fb8ea', light: '#f0d88e', flight: '#a9b4ee', quality: '#8fd3c1'})[gid.split('/')[0]] || null},
+  shortcuts: {' ': {label: 'Pause', run: togglePause}, l: {label: 'Lightning', run: strike}, n: {label: 'Neon surge', run: surge}, c: {label: 'Next colours', run: recolour}, v: {label: 'New sky', run: newSky}, r: {label: 'Back on course', run: straight}},
+  bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',
+    {label: 'Lightning', run: strike, key: 'L', group: 'Lightning'}, {label: 'Neon surge', run: surge, key: 'N', group: 'Beat'}, {label: 'Next colours', run: recolour, key: 'C', group: 'Colours'}, {label: 'New sky', run: newSky, key: 'V', group: 'Cloud'}, {label: 'Back on course', run: straight, key: 'R', group: 'By hand'}],
+  events: [['strike', 'Lightning strikes']],
+  reactions: [['strike', 'Lightning', strike], ['surge', 'Neon surge', surge], ['colour', 'Next colours', recolour], ['sky', 'New sky', newSky]],
+  statusGroup: 'Quality', isPaused: () => paused,
+});
+const V = panel.values;
+let moodWas = V.mood;
+// another light brings its own place for the sun; a preset or a file says that itself
+panel.on('change', k => { if (k !== 'mood' || V.mood === moodWas) return; moodWas = V.mood; panel.set("bearing", L[V.mood].bearing); panel.set("elevation", L[V.mood].elevation); });
+
+const hexes = {}, hex = h => hexes[h] || (hexes[h] = [1, 3, 5].map(i => ((parseInt(String(h).slice(i, i + 2), 16) || 0) / 255) ** 1.9));
+const flight = CloudFlight.createFlight((x, y, z) => view ? view.depthAt(x, y, z) : -.5), S = flight.S;
+let eased = 1;      // Keep it smooth: how far the sharpness is turned down now
+const steer = {x: 0, y: 0, on: false, drag: false};
+function P() {
+  const p = {...V}; p.nrow = Math.round(V.nrow); p.ncount = Math.round(V.ncount);
+  return Object.assign(p, {colors: [V.c_n0, V.c_n1, V.c_n2, V.c_n3].map(hex), boltColor: hex(V.c_bolt).map(v => v * (calmly ? .5 : 1.7)), boltReach: V.boltreach, holding: steer.on ? 1 : 0, dragging: steer.drag, steerX: steer.on ? steer.x * V.steer : 0, steerY: steer.on ? steer.y * V.steer : 0,
+    quality: RENDERING ? Math.max(1, +V.detail) : +V.detail, scale: RENDERING ? Math.max(.7, V.sharp) : V.sharp * eased * Math.min(1, Math.sqrt((coarse ? 1.2e6 : 2.5e6) / (canvas.width * canvas.height))), keep: V.calm, nspinvar: V.nplace !== 'way'});
+}
+
+// ---------------------------------------------------------------- looking and steering
+/* Drag looks round. Hold still for a moment and you steer toward the pointer and speed up. */
+const canvas = document.getElementById('c'), gl = canvas.getContext('webgl2', {antialias: false, alpha: false, depth: false, powerPreference: 'high-performance'});
+const downs = new Map(); let holdT = 0, moved = 0, lastTap = 0;
+const aim = e => { const x = e.clientX / innerWidth * 2 - 1, y = 1 - e.clientY / innerHeight * 2, a = cam ? cam.roll : 0, f = v => Math.sign(v) * Math.max(0, Math.min(1, Math.abs(v)) - .05) ** 1.2; const X = f(x), Y = f(y); steer.x = X * Math.cos(a) + Y * Math.sin(a); steer.y = Y * Math.cos(a) - X * Math.sin(a); };
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('touchstart', e => { e.preventDefault(); const f = document.activeElement; if (f && f !== document.body) f.blur(); }, {passive: false});
+canvas.addEventListener('pointerdown', e => {
+  try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
+  downs.set(e.pointerId, {x: e.clientX, y: e.clientY}); moved = 0; aim(e);
+  const now = performance.now(); if (now - lastTap < 300) straight(); lastTap = now;
+  clearTimeout(holdT); holdT = setTimeout(() => { if (downs.size && moved < 10) steer.on = true; }, 240);
+});
+canvas.addEventListener('pointermove', e => {
+  const p = downs.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy); aim(e);
+  if (!steer.on && moved > 4) { const a = cam ? cam.roll : 0, c = Math.cos(a), s = Math.sin(a), k = .0035; steer.drag = true; S.yaw -= (dx * c - dy * s) * k; S.pitch = Math.max(-1.3, Math.min(1.3, S.pitch + (dy * c + dx * s) * k)); }
+});
+const lift = e => { downs.delete(e.pointerId); if (!downs.size) { clearTimeout(holdT); steer.on = steer.drag = false; } };
+canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
+
+// ---------------------------------------------------------------- the loop
+let cam = null, spots = [], clock = 0, start = null, ready = null;
+if (!gl) { failed = true; say('This experiment needs WebGL 2, which this browser didn\'t provide.'); }
+else { say('Gathering clouds…'); ready = CloudFlight.createView(gl, 'cells.dat').then(v => { view = v; say(''); }).catch(e => { failed = true; say(e.message); console.error(e); }); }
+if (Confluence.render) {
+  Confluence.render.busy = () => !view && !failed;
+  Confluence.render.state = {get: () => ({flight: flight.keep(), clock}), set(d) { flight.put(d.flight); clock = d.clock; if (view) view.cut(); }};
+  if (Confluence.render.gate) Confluence.render.gate(() => view || failed ? null : ready);
+}
+function spotsOf(neon, w, h) {      // for the Tracker: where each shape is in the picture
+  const {yaw, pitch, roll, fov} = cam, f = CloudFlight.direction(yaw, pitch), r = [Math.cos(yaw), 0, -Math.sin(yaw)], u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]], t = Math.tan(fov * CloudFlight.rad / 2), out = [];
+  neon.forEach((n, i) => { const d = [n.x - cam.x, n.y - cam.y, n.z - cam.z], dot = v => v[0] * d[0] + v[1] * d[1] + v[2] * d[2], z = dot(f); if (z < .1) return; const a = dot(r) / z / t, b = dot(u) / z / t, x = a * Math.cos(roll) + b * Math.sin(roll), y = b * Math.cos(roll) - a * Math.sin(roll), X = .5 + .5 * x * h / w, Y = .5 - .5 * y; if (X > 0 && X < 1 && Y > 0 && Y < 1) out.push({x: X, y: Y, w: Math.min(1, 2 / n.d), id: n.id}); });
+  return out;
+}
+let last = performance.now(), fps = 60, slow = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * .05;
+  panel.tick(dt);
+  const ratio = RENDERING ? devicePixelRatio : Math.min(devicePixelRatio, 1.5), w = Math.max(1, Math.round(innerWidth * ratio)), h = Math.max(1, Math.round(innerHeight * ratio));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  if (view) {
+    const p = P(), step = paused ? 0 : dt; clock += step * V.wind; p.time = clock;
+    view.shape(p);
+    const beats = panel.beats(); flight.step(p, step, beats);
+    if (S.jump) { view.cut(); S.jump = false; }
+    if (S.moved) { view.shifted(S.moved); S.moved = 0; }
+    cam = flight.camera(p, w / h); const neon = flight.neon(p, cam, beats);
+    view.draw(p, cam, neon, flight.bolts(p), w, h);
+    spots = spotsOf(neon, w, h);
+    if (V.auto === 'on' && !RENDERING && !document.hidden) { slow += dt; if (slow > 1.2) { slow = 0; if (fps < 42) eased = Math.max(.45, eased * .9); else if (fps > 57 && eased < 1) eased = Math.min(1, eased * 1.015); } } else eased = 1;
+  }
+  panel.status(paused ? 'Paused' : Math.round(fps) + ' fps' + (eased < .99 ? ' · sharpness ' + pct(V.sharp * eased) : ''));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__cloud = {get view() { return view; }, flight, P};      // for tests
+</script>
+</body>
+</html>

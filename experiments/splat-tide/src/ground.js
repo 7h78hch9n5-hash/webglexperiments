@@ -141,7 +141,7 @@
     for (let j = 1; j <= N; j++) { const i = Math.min(last - 1, Math.floor(j / FINE)), p = curve(i, j / FINE - i); far[j] = far[j - 1] + Math.hypot(p[0] - was[0], p[1] - was[1], p[2] - was[2]); was = p; }
     const len = far[N], at = s => {
       const k = Math.floor(s / len), w = s - k * len; let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (far[m] <= w) lo = m; else hi = m; }
-      const t = (lo + (w - far[lo]) / (far[hi] - far[lo] || 1)) / FINE, i = Math.min(last - 1, Math.floor(t)), p = curve(i, t - i), m = copy(k), q = put(m, p[0], p[2]); return [q[0], p[1] + m.y, q[1], k];
+      const t = (lo + (w - far[lo]) / (far[hi] - far[lo] || 1)) / FINE, i = Math.max(0, Math.min(last - 1, Math.floor(t))), p = curve(i, t - i), m = copy(k), q = put(m, p[0], p[2]); return [q[0], p[1] + m.y, q[1], k];
     };
     const near = Math.min(25, len / 12), ahead = s => { const p = at(s), to = [0, 0, 0], many = 7; for (let i = 0; i < many; i++) { const q = at(s + near * (1 + 0.6 * i / (many - 1))); for (let k = 0; k < 3; k++) to[k] += (q[k] - p[k]) / many; } return to; };
     const facing = s => { const d = ahead(s), about = copy(Math.floor(s / len)).yaw + a.yaw; return about + turn(Math.atan2(d[0], -d[2]), about); };
