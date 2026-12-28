@@ -15,13 +15,13 @@ function makeNeonRenderer(canvas) {
       if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h));
       gl.attachShader(p, h);
     }
-    ['p', 'iA', 'iB', 'iC', 'iD', 'iE'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+    ['p', 'iA', 'iB', 'iC', 'iD', 'iE', 'nrm'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {}; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[a] = gl.getUniformLocation(p, a); }
     return { p, u };
   }
   const P = { floor: program(NF_VS, NF_FLOOR), haze: program(NF_VS, NF_HAZE), core: program(NF_CORE_V, NF_CORE_F), link: program(NF_LINK_V, NF_LINK_F), rain: program(NF_RAIN_V, NF_RAIN_F), blur: program(NF_VS, NF_BLUR), light: program(NF_VS, NF_LIGHT), trail: program(NF_VS, NF_TRAIL), film: program(NF_VS, NF_FILM), show: program(NF_VS, NF_SHOW),
-    open: program(NF_VS, NL_OPEN), shut: program(NF_VS, NL_SHUT), ghost: program(NF_VS, NL_GHOST), lens: program(NF_VS, NL_LENS), soft: program(NF_VS, NL_SOFT), split: program(NF_VS, NL_SPLIT), gblur: program(NF_VS, NL_BLUR) };
+    open: program(NF_VS, NL_OPEN), shut: program(NF_VS, NL_SHUT), ghost: program(NF_VS, NL_GHOST), lens: program(NF_VS, NL_LENS), soft: program(NF_VS, NL_SOFT), split: program(NF_VS, NL_SPLIT), gblur: program(NF_VS, NL_BLUR), edges: program(NF_VS, NG_EDGES) };
 
   function tex(w, h, inF, f, t, data, filt = gl.NEAREST, wrap = gl.CLAMP_TO_EDGE) {
     const x = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, x); gl.texImage2D(gl.TEXTURE_2D, 0, inF, w, h, 0, f, t, data);
@@ -67,11 +67,12 @@ function makeNeonRenderer(canvas) {
 
   const plain = gl.createVertexArray(); gl.bindVertexArray(plain); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
+  const none = tex(1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); let land = null;                  // the broken ground is made when it is first asked for
   let W = 0, H = 0, T = {}, flip = 0, fresh = true, film = null;     // film: what the open shutter has gathered { a: [this one, the other, the last finished], sum: seconds, no: which exposure }
   function size(w, h, small) {
     const sw = Math.max(2, Math.round(w / small)), sh = Math.max(2, Math.round(h / small));
     if (w === W && h === H && T.haze && T.haze.w === sw && T.haze.h === sh) return;
-    Object.values(T).forEach(drop); if (film) { film.a.forEach(drop); film = null; } W = canvas.width = w; H = canvas.height = h; fresh = true;
+    Object.values(T).forEach(drop); if (film) { film.a.forEach(drop); film = null; } W = canvas.width = w; H = canvas.height = h; fresh = true; if (land) land.size(w, h);
     const f = Math.sqrt(w * h) / 330, gw = Math.max(2, Math.round(w / f)), gh = Math.max(2, Math.round(h / f)), hw = Math.max(2, gw >> 2), hh = Math.max(2, gh >> 2);   // the glow: always about the same share of the picture
     T = { far: target(w, h), haze: target(sw, sh, 2, gl.LINEAR), core: target(w, h), link: target(w, h), linkB: target(w >> 1 || 1, h >> 1 || 1, 1, gl.LINEAR), g0: target(gw, gh, 1, gl.LINEAR), g1: target(gw, gh, 1, gl.LINEAR), h0: target(hw, hh, 1, gl.LINEAR), h1: target(hw, hh, 1, gl.LINEAR), now: target(w, h), t0: target(w, h), t1: target(w, h) };
   }
@@ -82,16 +83,19 @@ function makeNeonRenderer(canvas) {
     const go = (q, t, extra) => {
       gl.useProgram(q.p); const u = q.u; gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.f : null); const w = t ? t.w : W, h = t ? t.h : H; gl.viewport(0, 0, w, h);
       for (const k in u) { const v = k === 'uRes' ? [w, h] : extra && extra[k] !== undefined ? extra[k] : F[k]; if (v === undefined) continue;
-        if (k === 'uN' || TEX.has(k)) gl.uniform1i(u[k], v); else if (typeof v === 'number') gl.uniform1f(u[k], v); else gl['uniform' + v.length + 'fv'](u[k], v); }
+        if (k === 'uN' || k === 'uWay' || TEX.has(k)) gl.uniform1i(u[k], v); else if (typeof v === 'number') gl.uniform1f(u[k], v); else gl['uniform' + v.length + 'fv'](u[k], v); }
     };
-    const TEX = draw.TEX || (draw.TEX = new Set(['uBars', 'uNoise', 'uFar', 'uHazeA', 'uHazeB', 'uCores', 'uGround', 'uNow', 'uOld', 'uLinks', 'uLinksB', 'uGlowA', 'uGlowB', 'uTex', 'uPrev', 'uGhost']));
+    const TEX = draw.TEX || (draw.TEX = new Set(['uBars', 'uNoise', 'uFar', 'uHazeA', 'uHazeB', 'uCores', 'uGround', 'uNow', 'uOld', 'uLinks', 'uLinksB', 'uGlowA', 'uGlowB', 'uTex', 'uPrev', 'uGhost', 'uLand0', 'uLand1', 'uHorA', 'uHorB', 'uMap', 'uPool', 'uEarth', 'uBig', 'uTile', 'uStuff']));
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true);
-    for (let i = 0; i < 13; i++) bind(i, null);
+    for (let i = 0; i < 16; i++) bind(i, null);
     bind(0, table); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); if (n) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, n, gl.RGBA, gl.FLOAT, bars);
     bind(7, cube, true); F.uBars = 0; F.uNoise = 7; F.uN = n;
+    const whole = () => { gl.bindVertexArray(tri); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+    F.uRug = F.land ? 1 : 0;
+    if (F.land) { if (!land) { land = makeGround(gl, { program, tex, target, bind, drop, sharp: () => aniso && gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8) }, phone); land.size(W, H); } bind(5, ground); land.draw(go, F, F.land, whole); bind(2, land.T.land.t[0]); }
     gl.bindVertexArray(tri);
-    go(P.floor, T.far); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    bind(1, T.far.t[0]); go(P.haze, T.haze, { uFar: 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    go(P.floor, T.far, { uLand0: 2 }); gl.drawArrays(gl.TRIANGLES, 0, 3); bind(2, null);
+    bind(1, T.far.t[0]); if (F.land) { land.light(go, whole); bind(13, F.uFlood ? land.T.mir.t[0] : none); bind(14, land.T.earth.t[0]); } go(P.haze, T.haze, { uFar: 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(quads); gl.bindBuffer(gl.ARRAY_BUFFER, inst); if (nc) gl.bufferSubData(gl.ARRAY_BUFFER, 0, cores, 0, nc * 12);
     go(P.core, T.core, { uFar: 1, uMir: [1, 0], uOrder: 0 }); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     // each moment with the camera as it stood then; for trails the brightest of them counts, for an open shutter their mean
@@ -109,19 +113,19 @@ function makeNeonRenderer(canvas) {
     if (F.uBack) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.linkB.f); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); bind(10, null);
       if (n) { gl.bindVertexArray(quads); for (const [a, b, o] of copies) if (o > 1) { go(P.core, T.linkB, { uFar: 1, uMir: [a, b], uOrder: o, uShare: 1 }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, F.moments[0].n); } }   // the first image is worked out exactly (LIGHT)
-      if (nl) { gl.bindVertexArray(lines); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, links, 0, nl * 20); for (const [a, b, o] of copies) if (o < 4) { go(P.link, T.linkB, { uMir: [a, b], uOrder: o, uPale: .3 }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nl); } }
+      if (nl) { gl.bindVertexArray(lines); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, links, 0, nl * 20); for (const [a, b, o] of copies) if (o < 4) { go(P.link, T.linkB, { uFar: 1, uHide: 0, uMir: [a, b], uOrder: o, uPale: .3 }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nl); } }
       gl.disable(gl.BLEND); bind(10, T.linkB.t[0]);
     }
     if (nl) {
       gl.bindVertexArray(lines); gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, links, 0, nl * 20); gl.blendFunc(gl.ONE, gl.ONE); gl.enable(gl.BLEND);
-      for (const t of [T.link, T.g0]) { go(P.link, t, { uMir: [1, 0], uOrder: 0, uPale: t === T.link ? 1 : 0 }); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nl); }
+      for (const t of [T.link, T.g0]) { go(P.link, t, { uFar: 1, uHide: F.uRug, uMir: [1, 0], uOrder: 0, uPale: t === T.link ? 1 : 0 }); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nl); }
       gl.disable(gl.BLEND); gl.bindVertexArray(tri);
       const blur = (a, b, s) => { bind(6, a.t[0]); go(P.blur, b, { uNow: 6, uStep: s }); gl.drawArrays(gl.TRIANGLES, 0, 3); }, g = T.g0, q = T.h0;
       blur(g, T.g1, [1 / g.w, 0]); blur(T.g1, g, [0, 1 / g.h]); blur(g, q, [1 / q.w, 0]); blur(q, T.h1, [0, 1 / q.h]); blur(T.h1, q, [1 / q.w, 0]); bind(6, null);
       bind(9, T.link.t[0]); bind(11, g.t[0]); bind(12, q.t[0]);
     }
     gl.bindVertexArray(tri); bind(2, T.haze.t[0]); bind(3, T.haze.t[1]); bind(4, T.core.t[0]); bind(5, ground);
-    go(P.light, T.now, { uFar: 1, uHazeA: 2, uHazeB: 3, uCores: 4, uGround: 5, uLinks: 9, uLinksB: 10, uGlowA: 11, uGlowB: 12, uSmall: [T.haze.w, T.haze.h] }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    go(P.light, T.now, { uFar: 1, uHazeA: 2, uHazeB: 3, uCores: 4, uGround: 5, uLinks: 9, uLinksB: 10, uGlowA: 11, uGlowB: 12, uPool: 13, uEarth: 14, uSmall: [T.haze.w, T.haze.h] }); gl.drawArrays(gl.TRIANGLES, 0, 3);
     let last = T.now;
     if (F.uKeep > 0) { const a = flip ? T.t1 : T.t0, b = flip ? T.t0 : T.t1; flip ^= 1; bind(6, T.now.t[0]); bind(8, a.t[0]); go(P.trail, b, { uNow: 6, uOld: 8, uKeep: fresh ? 0 : F.uKeep }); gl.drawArrays(gl.TRIANGLES, 0, 3); last = b; fresh = false; } else fresh = true;
     const run = (q, to, from, extra, other) => { bind(6, from.t[0]); bind(8, other ? other.t[0] : null); go(q, to, { uNow: 6, uTex: 6, uPrev: 8, uGhost: 8, ...extra }); gl.drawArrays(gl.TRIANGLES, 0, 3); };
@@ -135,8 +139,9 @@ function makeNeonRenderer(canvas) {
       const out = need('shut', W, H); run(P.shut, out, sh.way === 'shots' && film.done ? film.a[2] : film.a[0], { uFlash: sh.flash, uGain: sh.gain, uBurn: sh.burn }, last); last = out;
     } else if (film) { film.a.forEach(drop); film = null; }
     const L = F.glass;
-    if (!L) { run(P.film, null, last, { uGrit: 1 }); return; }
+    if (!L && !F.land) { run(P.film, null, last, { uGrit: 1 }); return; }
     let cur = need('screen', W, H); run(P.film, cur, last, { uGrit: 0 });
+    if (F.land) { if (!L) { run(P.edges, null, cur, { uGrit: 1 }); return; } const to = need('even', W, H); run(P.edges, to, cur, { uGrit: 0 }); cur = to; }
     if (L.kind) { const to = need('lens', W, H); run(P.lens, to, cur, L); cur = to; if (L.uR > .0004) { const s = need('lens2', W, H); run(P.soft, s, cur, L); cur = s; } }
     else {
       const a = need('ga', W >> 1 || 1, H >> 1 || 1), b = need('gb', W >> 1 || 1, H >> 1 || 1), to = need('lens', W, H); run(P.ghost, a, cur, L);
@@ -145,5 +150,5 @@ function makeNeonRenderer(canvas) {
     }
     run(P.show, null, cur, {});
   }
-  return { gl, size, draw, MOST, LINES, SUB, phone, clearTrails: () => { fresh = true; } };
+  return { gl, size, draw, pieces: () => (land ? land.count() : 0), MOST, LINES, SUB, phone, clearTrails: () => { fresh = true; } };
 }

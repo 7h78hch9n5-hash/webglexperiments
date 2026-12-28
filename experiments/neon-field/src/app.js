@@ -171,6 +171,31 @@ const TABS = [
       { k: 'floorlit', label: 'Light on the ground', min: 0, max: 4, step: .01, value: 1, format: off(pct) },
     ] },
   ] },
+  { id: 'ground', name: 'Ground', groups: [
+    { name: 'Ground', open: true, pin: true, rows: [
+      { k: 'land', label: 'Ground', options: [['', 'Flat'], ['on', 'Broken']], value: '', seg: true, tip: 'Broken: mud, rubble and pools in place of the smooth floor. It goes on without end and is new all the way; New field (key N) throws another.' },
+      { type: 'sub', text: 'Land', when: { land: 'on' } },
+      { k: 'mound', label: 'Mounds', min: 0, max: 2.5, step: .01, value: .8, format: off(pct), when: { land: 'on' }, tip: 'The large shapes: heaps, dips and ridges.' },
+      { k: 'clods', label: 'Rugged', min: 0, max: 2.5, step: .01, value: 1, format: off(pct), when: { land: 'on' }, tip: 'Clods, craters and loose stones.' },
+      { k: 'flood', label: 'Standing water', min: 0, max: 1, step: .01, value: .6, format: off(pct), when: { land: 'on' }, tip: 'Fills the hollows with pools that mirror the lights. At 100% only the heaps stand out.' },
+      { k: 'mud', label: 'Wet mud', min: 0, max: 1, step: .01, value: .6, format: off(pct), when: { land: 'on' }, tip: 'How much the ground glistens.' },
+      { k: 'climb', label: 'Camera follows', min: 0, max: 1, step: .01, value: .8, format: off(pct), when: { land: 'on' }, tip: 'The camera rises and dips with the ground.' },
+      { type: 'sub', text: 'Lying about', when: { land: 'on' } },
+      { k: 'debris', label: 'How much', min: 0, max: 3, step: .01, value: 1, format: off(pct), when: { land: 'on' } },
+      { k: 'dstone', label: 'Concrete', min: 0, max: 1, step: .01, value: 1, format: off(pct), when: { land: 'on', debris: '>0' } },
+      { k: 'dwood', label: 'Timber', min: 0, max: 1, step: .01, value: .7, format: off(pct), when: { land: 'on', debris: '>0' } },
+      { k: 'diron', label: 'Iron', min: 0, max: 1, step: .01, value: .5, format: off(pct), when: { land: 'on', debris: '>0' } },
+      { k: 'dbags', label: 'Sandbags', min: 0, max: 1, step: .01, value: .5, format: off(pct), when: { land: 'on' } },
+      { k: 'dwire', label: 'Barricades', min: 0, max: 1, step: .01, value: .4, format: off(pct), when: { land: 'on' }, tip: 'Crossed beams with coils of wire.' },
+      { k: 'shade', label: 'Shadows', min: 0, max: 1, step: .01, value: 1, format: off(pct), when: { land: 'on' }, tip: 'Heaps and rubble stand in the way of each tube\'s light.' },
+    ] },
+    { name: 'Pale sky', open: true, rows: [
+      { k: 'sky', label: 'Pale sky', min: 0, max: 3, step: .01, value: 0, format: off(pct), tip: 'Daylight that comes through the haze from far off and skims over the ground.' },
+      { k: 'skydir', label: 'Brightest at', min: -180, max: 180, step: 1, value: 14, format: deg, when: { sky: '>0' }, tip: '0°: straight ahead.' },
+      { k: 'skyh', label: 'Height', min: 1, max: 70, step: 1, value: 13, format: deg, when: { sky: '>0' } },
+      { colors: [{ k: 'c_sky', label: 'Sky', value: '#b4c4cf' }], when: { sky: '>0' } },
+    ] },
+  ] },
   { id: 'water', name: 'Water', groups: [
     { name: 'Water overhead', open: true, rows: [
       { k: 'roof', label: 'Water overhead', min: 0, max: 1.3, step: .01, value: 0, format: off(pct), tip: 'A second mirror above you. Between the two the lights repeat up and down without end (Haze & floor › Wet at 100% shows it best).' },
@@ -252,8 +277,13 @@ const TABS = [
   ] },
 ];
 const HARD = { net: '', faulty: 0, uneven: 0, lenvar: 0, hangvar: 0 };
+const LAND = { land: 'on', floorlit: 1.8, expo: 1.4, net: '', uneven: .3, faulty: .15, eye: 1.45, pitch: -5 };
 const PRESETS = [
   { name: 'Neon field', desc: 'Loose tubes in teal haze, joined by threads that carry signals.', values: {} },
+  { name: 'No man\'s land', desc: 'A few tubes over mud, rubble and pools, under a pale sky.', values: { ...LAND, sky: .9, gap: 5.5, across: 2, lane: 2.2, side: 6, len: 1.9, hang: 1.5, power: .8, haze: .8, thickair: .05, travel: .7, ...pal(0) } },
+  { name: 'Red trench', desc: 'Dark: only the tubes light the ground.', values: { ...LAND, floorlit: 3, mound: 1.1, clods: 1.2, flood: .55, dbags: 1, dwire: .8, across: 3, gap: 4, lane: 1.8, side: 4, len: 1.6, hang: 1.2, power: 1.2, travel: .8, ...pal(1), faulty: .2 } },
+  { name: 'Flooded ruins', desc: 'Heaps of concrete stand out of still water.', values: { ...LAND, mound: 1.3, flood: .85, debris: 1.8, dbags: .2, dwire: .2, rip: .06, wet: 1.2, across: 4, gap: 4, lane: 2, side: 3, len: 2.6, hang: 1.9, travel: .9, ...pal(2), colway: 'any', haze: .8 } },
+  { name: 'Signals over the field', desc: 'Dark tubes and wires; each signal lights up the ground below it.', values: { ...LAND, net: 'on', netk: 2, netreach: 7, netat: 'top', netline: 'hang', netsag: .14, netwait: .9, netflare: 3, netrate: .6, netbase: .15, across: 4, gap: 4, lane: 2, side: 3.4, len: 1.8, hang: 1.5, faulty: 0, sky: .12, ...pal(5), haze: .9 } },
   { name: 'Tubes only', desc: 'The same field without links.', values: { net: '' } },
   { name: 'Nervous system', desc: 'Dark tubes that light up when a signal reaches them.', values: { across: 5, side: 2.4, gap: 2.4, netk: 1, netreach: 5, netwait: .97, netflare: 2.6, netrate: .55, nettail: .7, netbase: .22, netat: 'any', faulty: 0, haze: 1.3, travel: .8, ...pal(3), colway: 'any' } },
   { name: 'String art', desc: 'Strings between turning tubes make curved surfaces.', values: { ...HARD, net: 'on', layout: 'rows', across: 2, gap: 2.2, lane: 1.9, side: 3, len: 2.8, hang: 1.9, spin: 2.5, lagrow: .045, lagside: .25, thick: 3, netk: 1, netreach: 7, netloose: 0, netpair: 'along', netstr: 18, netway: 'on', netw: 4, netnode: 0, netpow: 1.8, netglow: .6, travel: .8, haze: .4, pud: .8, rough: .15, ...pal(2), colway: 'sides' } },
@@ -302,9 +332,9 @@ const panel = Confluence.createPanel({
   onChange: () => { Confluence.neon = panel.values; },
   chain: true, grid: true, chainQuiet: true,
   quiet: {
-    hero: ['gap', 'lane', 'side', 'len', 'hang', 'psize', 'pshare', 'psoft', 'power', 'core', 'white', 'netreach', 'netw', 'netpow', 'netglow', 'netflare', 'touch', 'touchr', 'msens', 'mhard', 'roof', 'rain', 'haze', 'thickair', 'wet', 'pud', 'rough', 'rip', 'travel', 'eye', 'fov', 'blur', 'trails', 'shutter', 'prism', 'expo', 'contrast'],
-    line: ['turn', 'turnrow', 'turnside', 'rowturn', 'tip', 'tiprow', 'pitch', 'yaw', 'roll', 'touchlean', 'mturn'], value: ['across', 'prate', 'netk', 'netstr'],
-    tint: (gid) => ({ field: '#8fb7e6', turning: '#8fd3c1', light: '#f0d88e', links: '#c4b1ea', colour: '#e6b3c6', room: '#a9c4d6', water: '#8fc7e6', camera: '#aeb4ee', lens: '#b9a9ee', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
+    hero: ['mound', 'clods', 'flood', 'mud', 'debris', 'sky', 'gap', 'lane', 'side', 'len', 'hang', 'psize', 'pshare', 'psoft', 'power', 'core', 'white', 'netreach', 'netw', 'netpow', 'netglow', 'netflare', 'touch', 'touchr', 'msens', 'mhard', 'roof', 'rain', 'haze', 'thickair', 'wet', 'pud', 'rough', 'rip', 'travel', 'eye', 'fov', 'blur', 'trails', 'shutter', 'prism', 'expo', 'contrast'],
+    line: ['turn', 'turnrow', 'turnside', 'rowturn', 'tip', 'tiprow', 'pitch', 'skydir', 'yaw', 'roll', 'touchlean', 'mturn'], value: ['across', 'prate', 'netk', 'netstr'],
+    tint: (gid) => ({ field: '#8fb7e6', turning: '#8fd3c1', light: '#f0d88e', links: '#c4b1ea', colour: '#e6b3c6', room: '#a9c4d6', ground: '#d6b894', water: '#8fc7e6', camera: '#aeb4ee', lens: '#b9a9ee', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
   title: 'Neon Field', storageKey: 'neon-field-1', tempo: 100, tabs: TABS, presets: PRESETS, lfoTab: 'turning',
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, w: { label: 'Wave of light', run: doWave }, f: { label: 'Next formation', run: doForm }, q: { label: 'Quarter turn', run: doTurn }, l: { label: 'Send a signal', run: doSignal }, r: { label: 'Rewire', run: rewire }, x: { label: 'Strike again', run: doStrike }, n: { label: 'New field', run: newField } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
@@ -350,6 +380,8 @@ function step(dt) {
   S.strike = Math.min(99, S.strike + dt);
 }
 const F = {};
+/** The broken ground in numbers (ground.js): mounds, rubble, how far it is lifted out of the water, and which part of the land this field stands on. */
+const landOf = () => (V.land ? [V.mound, V.clods, (V.mound * .85 + V.clods * .4 + .05) * (1 - V.flood) - .05 * V.flood, NF.rnd(S.seed, 3, 8) * 96, NF.rnd(S.seed, 4, 8) * 96] : null);
 /** The camera at a moment (the clocks in q), as it stands and looks; with the shutter open also what the hand, the zoom and the turn do meanwhile. a: the picture's width / height. */
 function camera(q, a, open) {
   const D = Math.PI / 180, t = q.t, sw = V.sway, wob = (i, f) => Math.sin(t * f + i) * .6 + Math.sin(t * f * 2.3 + i * 2.1) * .3; let ey = 0, ep = 0, er = 0, zoom = 1;
@@ -357,7 +389,7 @@ function camera(q, a, open) {
     const e = t / V.shutter, ph = V.shutway === 'flow' ? .5 * Math.sin(Math.PI * e) : e + 1e-4 - Math.floor(e + 1e-4) - .5, k = V.shuthand, w = (x, y, z) => Math.sin(t * 5.3 + x) + .6 * Math.sin(t * 11.9 + y) + .35 * Math.sin(t * 23.7 + z);
     ey = k * w(0, 2.1, 4.4); ep = k * .8 * w(1.7, 5.2, .6); er = k * .5 * w(3.9, .8, 2.7) + V.shutturn * ph; zoom = Math.exp(-V.shutzoom * ph);
   }
-  const cx = NF.wayX(V, q.z) + V.aside + sw * .05 * wob(1, .7), cy = Math.min(V.roof > 0 ? V.roofh - .12 : 1e3, Math.max(.06, V.eye + sw * .035 * wob(2, .9))), road = Math.atan2(NF.wayX(V, q.z + 3) - NF.wayX(V, q.z), 3) / D;
+  const cx = NF.wayX(V, q.z) + V.aside + sw * .05 * wob(1, .7), cy = Math.min(V.roof > 0 ? V.roofh - .12 : 1e3, Math.max(.06, (F.land ? S.lift * (1 - V.climb) + NG.road(cx, q.z, F.land.P) * V.climb : 0) + V.eye + sw * .035 * wob(2, .9))), road = Math.atan2(NF.wayX(V, q.z + 3) - NF.wayX(V, q.z), 3) / D;
   const yaw = (V.yaw + road + lean[0] + held[0] + sw * .7 * wob(3, .43) + ey) * D, pit = Math.max(-1.5, Math.min(1.5, (V.pitch + lean[1] + held[1] + sw * .5 * wob(4, .51) + ep) * D)), rl = (V.roll + q.roll + sw * .35 * wob(5, .37) + er) * D;
   const f = [Math.sin(yaw) * Math.cos(pit), Math.sin(pit), Math.cos(yaw) * Math.cos(pit)], r = [Math.cos(yaw), 0, -Math.sin(yaw)], u0 = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]], up = u0[1] < 0 ? u0.map((x) => -x) : u0;
   const c = Math.cos(rl), s = Math.sin(rl), hh = Math.tan(V.fov * D / 2) * (a < 1 ? 1 + (1 - a) * .7 : 1) * zoom;
@@ -393,6 +425,7 @@ function frame(now) {
   const ease = 1 - Math.exp(-dt * 3), D = Math.PI / 180, t = S.t, a = w / h;
   lean[0] += (mouse[0] * V.follow * 40 - lean[0]) * ease; lean[1] += (mouse[1] * V.follow * 24 - lean[1]) * ease;
   if (!drag) { const e = Math.exp(-dt * 1.6); held[0] *= e; held[1] *= e; }
+  const P = landOf(); F.land = P ? { V, P, seed: S.seed } : null; S.lift = P ? Math.max(0, P[2]) : 0;
   const open = V.shutter > 0, cam = (q) => camera(q, a, open), now1 = cam(S); Object.assign(F, now1); const hh = Math.tan(V.fov * D / 2) * (a < 1 ? 1 + (1 - a) * .7 : 1);
   const T = S.touch, near = 1 - Math.exp(-dt * 14); T.dt = dt; if (T.want && T.on < .02) { T.x = T.px * a; T.y = T.py; } T.on += ((T.want ? 1 : 0) - T.on) * (1 - Math.exp(-dt * 6));
   if (T.px !== undefined) { T.x += (T.px * a - T.x) * near; T.y += (T.py - T.y) * near; } Object.assign(T, { c: F.uCam, f: F.uFwd, r: F.uRight, u: F.uUp, l: hh });
@@ -410,7 +443,9 @@ function frame(now) {
   prev = true;
   F.uT = S.t; F.uThick = V.thickair; F.uPatch = V.patch; F.uLow = V.low; F.uDrift = S.drift; F.uWet = V.wet; F.uPud = V.pud; F.uRough = V.rough; F.uRip = V.rip; F.uRipT = S.rip;
   F.uCore = V.core * 7; F.uAir = V.haze * .55 / Math.pow(Math.max(1, V.across * V.len / Math.max(.4, V.gap) / 1.46), .8);   // many bars light the same air: a full field must not drown in it
-  F.uNetGlow = V.netglow * V.haze * 2.2; F.uFloor = V.floorlit; F.uAmb = [0, 0, 0]; F.uWhite = V.white; F.uFocus = V.focus; F.uOpen = V.blur * V.blur * .16;
+  F.uNetGlow = V.netglow * V.haze * 2.2; F.uFloor = V.floorlit; F.uAmb = [0, 0, 0]; F.uMud = V.mud; F.uShade = V.shade; F.uFlood = P && V.flood > 0 ? 1 : 0;
+  { const c = NF.toLin(V.c_sky), e = V.skydir * D, f = V.skyh * D; F.uSky = c.map((x) => x * V.sky * .5); F.uSunD = [Math.sin(e) * Math.cos(f), Math.sin(f), Math.cos(e) * Math.cos(f)]; }
+  F.uWhite = V.white; F.uFocus = V.focus; F.uOpen = V.blur * V.blur * .16;
   F.uRoof = V.roof > 0 ? V.roofh : 0; F.uRoofWet = V.roof; F.uRoofRip = V.roofrip; F.uBoth = Math.sqrt(Math.min(1, V.wet) * Math.min(1, V.roof)); F.uRain = V.rain; F.uRainT = S.rain; F.uRainLen = .05 + .24 * Math.min(1, V.rainsp); F.uDrop = V.raindrop * .16; F.uRing = V.rainring;
   F.uKeep = V.trails > 0 ? (paused ? 1 : Math.exp(-dt * 3 / V.trails)) : 0;
   F.uExp = V.expo; F.uCon = V.contrast; F.uVig = V.vig; F.uSat = V.sat;

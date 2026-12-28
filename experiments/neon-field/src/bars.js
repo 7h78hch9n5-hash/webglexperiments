@@ -80,7 +80,7 @@ const NF = {};
         const e = (f.t - Math.max(k * gap - z0, 0) / gap * V.fmlag - r3 * V.fmrnd * V.fmt) / V.fmt; if (e <= 0) continue;
         place(V, S.row, S.heave, f.to, k, j, M, gap, r1, r2, r4, o2); toward(o1, o2, glide(e));
       }
-      let { x, y, z, dx, dy, u } = o1; const side = j & 1 ? 1 : -1;
+      let { x, y, z, dx, dy, u } = o1; y += S.lift || 0; const side = j & 1 ? 1 : -1;
       c.k = k; c.j = j; c.M = M; c.x = u; c.id = id;
       const d = z - z0;
       let fade = smooth((far - d) / (far * .3)) * smooth((d + 6.5) / 4);

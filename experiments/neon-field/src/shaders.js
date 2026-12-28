@@ -17,6 +17,9 @@ uniform float uRoof;                    // how high the water overhead lies, 0 =
 float glint(float y) { float f = .03 + .97 * pow(1.0 - min(abs(y), 1.0), 5.0); return uRoof > 0.0 ? .42 + .58 * f : mix(f, .16 + .84 * f, .6); }   // how much of what it mirrors a level water shows, seen at this slant
 vec3 look(vec2 uv) { vec2 q = (uv * 2.0 - 1.0) * uLens; return normalize(uFwd + uRight * q.x + uUp * q.y); }
 `;
+const NF_SKY = `
+uniform vec3 uSky, uSunD;                           // the pale sky: how bright, and where it is brightest
+vec3 sky(vec3 d) { float a = max(dot(d, uSunD), 0.0), a2 = a * a, a8 = a2 * a2; a8 *= a8; return uSky * (.30 * exp(-max(d.y, 0.0) * 2.2) + .38 * a8 * exp(-max(d.y - uSunD.y, 0.0) * 1.5) + .45 * pow(a, 40.0) + .5 * pow(a, 220.0)); }`;
 const NF_BARS = `
 uniform sampler2D uBars; uniform int uN;   // a row per bar: [one end, brightness] [other end, radius] [colour]
 uniform sampler3D uNoise;
@@ -46,14 +49,17 @@ in vec2 p; out vec2 vUv; void main() { vUv = p * .5 + .5; gl_Position = vec4(p, 
 
 const NF_FLOOR = NF_HEAD + `
 in vec2 vUv; out vec4 o;                    // how far, and whether it is the floor (1) or the water overhead (2)
-void main() { vec3 d = look(vUv); float t = d.y < -1e-5 ? min(-uCam.y / d.y, 400.0) : 400.0, k = t < 400.0 ? 1.0 : 0.0; if (uRoof > 0.0 && d.y > 1e-5) { t = min((uRoof - uCam.y) / d.y, 400.0); k = t < 400.0 ? 2.0 : 0.0; } o = vec4(t, k, 0.0, 1.0); }`;
+uniform sampler2D uLand0; uniform float uRug;   // broken ground: 3, or how deep the water over it is
+void main() { vec3 d = look(vUv); float t = d.y < -1e-5 ? min(-uCam.y / d.y, 400.0) : 400.0, k = t < 400.0 ? 1.0 : 0.0, deep = 1.0; if (uRoof > 0.0 && d.y > 1e-5) { t = min((uRoof - uCam.y) / d.y, 400.0); k = t < 400.0 ? 2.0 : 0.0; }
+  if (uRug > 0.0) { float l = texelFetch(uLand0, ivec2(gl_FragCoord.xy), 0).x; if (l < t) { t = l; k = 3.0; } else if (k == 1.0) { deep = (l - t) * -d.y; if (l > 399.0 && t > 90.0) k = 0.0; } }
+  o = vec4(t, k, deep, 1.0); }`;
 
 const NF_HAZE = NF_HEAD + NF_BARS + `
 in vec2 vUv; uniform sampler2D uFar; uniform float uWet, uRoofWet;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;   // the haze before each spot, and the haze seen in the floor
 void main() {
   vec3 d = look(vUv), p = uCam, m = d; vec4 R = texture(uFar, vUv);
-  bool top = R.y > 1.5, wet = R.y > .5 && (top ? uRoofWet : uWet) > 0.0; float gap = uRoof > 0.0 ? min(uRoof / max(abs(d.y), 1e-3), 400.0) : 400.0, more = 0.0;   // gap: from one water to the other
+  bool top = R.y > 1.5, wet = R.y > .5 && R.y < 2.5 && (top ? uRoofWet : uWet) > 0.0; float gap = uRoof > 0.0 ? min(uRoof / max(abs(d.y), 1e-3), 400.0) : 400.0, more = 0.0;   // gap: from one water to the other
   if (uRoof > 0.0) more = exp(-uThick * gap) * glint(d.y) * min(top ? uWet : uRoofWet, 1.0);
   if (wet) { p = uCam + d * R.x; p.y = top ? uRoof - .001 : .001; m = vec3(d.x, -d.y, d.z); }
   vec3 a = vec3(0.0), b = vec3(0.0), p2 = p + m * gap;
@@ -112,11 +118,12 @@ void main() {
   gl_Position = vec4(q / uLens, 0.0, 1.0);
 }`;
 const NF_LINK_F = NF_HEAD + `
-flat in vec4 vA, vB, vC, vD, vE; out vec4 o; uniform float uFocus, uOpen, uThick, uPale, uOrder, uBoth;
+flat in vec4 vA, vB, vC, vD, vE; out vec4 o; uniform float uFocus, uOpen, uThick, uPale, uOrder, uBoth, uHide; uniform sampler2D uFar;
 void main() {
   vec3 d = look(gl_FragCoord.xy / uRes), u = vB.xyz - vA.xyz; float L = max(length(u), 1e-3); u /= L;
   vec3 a = vA.xyz - uCam; float m = dot(a, d), n = dot(u, d), s = clamp((m * n - dot(a, u)) / max(1.0 - n * n, 1e-4), 0.0, L);
   vec3 P = a + u * s; float t = max(dot(P, d), .05), h = length(P - d * t) / t, x = mix(vA.w, vB.w, s / L);
+  if (uHide > .5 && t > texture(uFar, gl_FragCoord.xy / uRes).x) discard;                       // behind broken ground
   float w = vE.w / t, z = max(dot(P, uFwd), .05), b = uLens.y / uRes.y * 1.2 + uOpen * abs(1.0 / z - 1.0 / uFocus);
   float c = (1.0 - smoothstep(max(w - b, 0.0), w + b, h)) * min(1.0, 1.3 * w / b);
   float g = vD.y - vD.x, q = (x - vD.x) / (abs(g) < 1e-3 ? 1e-3 : g), e = .01, l0 = min(vD.x, vD.y), l1 = max(vD.x, vD.y), on = smoothstep(l0 - e, l0 + e, x) * (1.0 - smoothstep(l1 - e, l1 + e, x));
@@ -146,9 +153,10 @@ void main() { if (vD > texelFetch(uFar, ivec2(gl_FragCoord.xy), 0).x) discard; o
 const NF_BLUR = NF_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uNow; uniform vec2 uStep;
 void main() { vec3 c = vec3(0.0); float w = 0.0; for (int i = -7; i <= 7; i++) { float g = exp(-float(i * i) * .055); c += texture(uNow, vUv + uStep * float(i)).rgb * g; w += g; } o = vec4(c / w, 1.0); }`;
 
-const NF_LIGHT = NF_HEAD + NF_BARS + `
+const NF_LIGHT = NF_HEAD + NF_BARS + NF_SKY + `
 in vec2 vUv; out vec4 o;
-uniform sampler2D uFar, uHazeA, uHazeB, uCores, uGround, uLinks, uLinksB, uGlowA, uGlowB;
+uniform sampler2D uFar, uHazeA, uHazeB, uCores, uGround, uLinks, uLinksB, uGlowA, uGlowB, uPool, uEarth;
+uniform float uRug;
 uniform float uNet, uNetGlow, uBack, uRoofWet, uRoofRip, uRain, uRainT, uRing;
 uniform float uWet, uPud, uRough, uRip, uCore, uAir, uFloor, uRipT; uniform vec2 uSmall; uniform vec3 uAmb;
 vec3 onto(vec3 p, vec3 n, vec3 A, vec3 B) {                         // x: the light that lands here from this bar
@@ -177,11 +185,12 @@ vec3 smooth4(sampler2D s, vec2 uv, float t) {                        // the smal
 void main() {
   vec4 R = texelFetch(uFar, ivec2(gl_FragCoord.xy), 0); vec3 d = look(vUv), p = uCam + d * R.x, col = vec3(0.0);
   float t = R.x, far = exp(-uThick * t);
-  bool top = R.y > 1.5;
-  if (R.y > .5 && far > .003) {                         // the floor; the water overhead is the same turned over
+  bool top = R.y > 1.5, soil = R.y > 2.5; float skyOn = uSky.x + uSky.y + uSky.z;
+  if (soil) { top = false; col = texelFetch(uEarth, ivec2(gl_FragCoord.xy), 0).rgb; }
+  else if (R.y > .5 && far > .003) {                         // the floor; the water overhead is the same turned over
     if (top) d.y = -d.y; p.y = .002;
     vec4 g1 = texture(uGround, p.xz * .19), g2 = texture(uGround, p.zx * .83 + .37), g3 = texture(uGround, p.xz * .031 + .11);
-    float pud = smoothstep(.62 - uPud * .55, .74 - uPud * .55, g3.b * .75 + g1.b * .25) * step(.001, uPud); if (top) pud = 1.0;
+    float pud = smoothstep(.62 - uPud * .55, .74 - uPud * .55, g3.b * .75 + g1.b * .25) * step(.001, uPud); if (top || uRug > 0.0) pud = 1.0;
     vec2 rip = (texture(uGround, p.xz * .33 + vec2(uRipT * .021, uRipT * .013)).rg + texture(uGround, p.zx * .27 - vec2(uRipT * .017, -uRipT * .019)).rg - 1.0);
     vec2 bump = ((g1.rg - .5) * .5 + (g2.rg - .5) * .7) * uRough * (1.0 - .9 * pud) + rip * (top ? uRoofRip : uRip) * mix(.15, .5, pud);
     if (uRain > 0.0 && !top) { float px = t * 2.0 * uLens.y / uRes.y / max(-d.y, .02) / .03; bump += rings(p.xz) * uRing * mix(.35, 1.0, pud) / (1.0 + px * px); }
@@ -189,7 +198,8 @@ void main() {
     float al = mix(.03 + uRough * .13, .012 + (top ? uRoofRip : uRip) * .02, pud); al = sqrt(al * al + min(t * t * 4e-6, .01));
     vec3 v = -d; float nv = max(dot(n, v), .02), fr = glint(d.y);
     vec3 r = reflect(d, n); r.y = abs(r.y);
-    vec3 dif = vec3(0.0), spec = vec3(0.0);
+    vec3 dif = vec3(0.0), spec = vec3(0.0); float open = 400.0;          // in a pool: how far the mirrored line of sight goes before it meets the land
+    if (uRug > 0.0 && !top) open = max(texture(uPool, vUv + bump * vec2(.05, .16) / (1.0 + t * .12)).x - t, 0.0);
     for (int i = 0; i < uN; i++) {
       vec4 A = texelFetch(uBars, ivec2(0, i), 0), B = texelFetch(uBars, ivec2(1, i), 0); if (top) { A.y = uRoof - A.y; B.y = uRoof - B.y; } if (length(A.xyz - p) * uThick > 4.5) continue; vec3 C = texelFetch(uBars, ivec2(2, i), 0).rgb * A.w;   // too far off in the haze to matter
       dif += C * onto(p, vec3(0.0, 1.0, 0.0), A.xyz, B.xyz);
@@ -199,20 +209,26 @@ void main() {
       vec3 l = a + u * s; float D = length(l); l /= D;
       vec3 h = normalize(l + v); float ch = max(dot(n, h), 1e-3), tn = max(1.0 / (ch * ch) - 1.0, 0.0);
       float ang = B.w / D * .5, a2 = al * al + ang * ang, q = 1.0 / (1.0 + max(tn - ang * ang * .3, 0.0) / a2);
-      spec += C * q * q * min(1.0, ang * 4.5 / sqrt(a2)) * exp(-uThick * D * .8);
+      spec += C * q * q * min(1.0, ang * 4.5 / sqrt(a2)) * exp(-uThick * D * .8) * smoothstep(D - .5, D + .1, open);
     }
-    vec3 mir = texture(uHazeB, vUv + bump * vec2(.10, .28) / (1.0 + t * .12)).rgb;
+    vec3 mir = texture(uHazeB, vUv + bump * vec2(.10, .28) / (1.0 + t * .12)).rgb * (1.0 - exp(-open * .25));
     float wet = (top ? uRoofWet : uWet) * mix(.55 + .45 * g3.a, 1.0, pud);
     col = (top ? 0.0 : 1.0) * dif * (.006 + .034 * g1.a * g2.a) * uFloor * (1.0 - .75 * wet) + (spec * uCore * 1.15 + mir * uAir) * fr * wet;
     if (uBack > 0.0) {                                               // the links' image, and with water overhead the tubes mirrored more than once: the upside down picture, drawn out toward you by a rough floor
       vec3 q = vec3(0.0); float w = 0.0, st = (.012 + al * .55) / (1.0 + t * .1);
       for (int i = -6; i <= 6; i++) { float g = exp(-float(i * i) * .06); q += texture(uLinksB, vUv + bump * vec2(.05, .16) / (1.0 + t * .12) + vec2(0.0, st * float(i) / 6.0)).rgb * g; w += g; }
-      col += q / w * uCore * fr * wet * 1.6;
+      col += q / w * uCore * fr * wet * 1.6 * smoothstep(.5, 5.0, open);
+    }
+    if (skyOn > 0.0 && !top) col += sky(r) * (1.0 - exp(-uThick * min(open, 60.0))) * fr * wet;
+    if (uRug > 0.0 && !top) {                                         // the land's own image, where the picture has it, and the mud showing through at the edge
+      vec3 q = uCam + look(vUv) * (t + open) ; q.y = abs(q.y); q -= uCam; float z = dot(q, uFwd); vec2 e = vec2(dot(q, uRight), dot(q, uUp)) / max(z, .05) / uLens * .5 + .5 + bump * vec2(.05, .16) / (1.0 + t * .12);
+      if (open < 60.0 && z > .1) { vec4 E = texture(uEarth, clamp(e, .002, .998)); col += E.rgb * fr * wet * exp(-uThick * open) * smoothstep(0.0, .04, min(min(e.x, e.y), min(1.0 - e.x, 1.0 - e.y))); }
+      col = mix(texelFetch(uEarth, ivec2(gl_FragCoord.xy), 0).rgb, col, smoothstep(.0, .05, R.z));
     }
   }
   vec3 hz = smooth4(uHazeA, vUv, t);
   if (top) d.y = -d.y;
-  col = col * far + hz * uAir + uAmb * (1.0 - far) + texelFetch(uCores, ivec2(gl_FragCoord.xy), 0).rgb * uCore;
+  col = col * far + hz * uAir + (uAmb + (skyOn > 0.0 ? sky(d) : vec3(0.0))) * (1.0 - far) + texelFetch(uCores, ivec2(gl_FragCoord.xy), 0).rgb * uCore;
   if (uNet > 0.0) col += texelFetch(uLinks, ivec2(gl_FragCoord.xy), 0).rgb * uCore + (texture(uGlowA, vUv).rgb + texture(uGlowB, vUv).rgb * 2.6) * uNetGlow;
   o = vec4(min(col, 200.0), 1.0);
 }`;
