@@ -433,6 +433,8 @@ The README explains the project for humans; this file is the working context.
   presets/<C.render.presetFile(name)>.jpg next to the page) or u.thumb (taken on Save by opt.snapPreset = C.render.grab(360): drawn
   right after a frame from C.render.layers()). `npm run preset-thumbs` (scripts/preset-thumbs.js, real GPU, visible window) makes the
   built-in ones: each preset applied in turn, waits 3.5 s (2 s more before the first), 480 px JPEGs; --all, --delay, slugs.
+  Since 2026-12-28 it makes only the missing pictures, `--background` runs it without a window on the Mac's GPU, `--only "A,B"` redoes some; pages with
+  needs of their own (longer waits, the shared effects on, Splat Tide's scene for each preset) are in its PAGES list and the `scene` lines. New preset = run it again.
 - Reset to defaults (2026-12-09, [quiet] in bundle.js/.css (synced, version 46): a group's header has a reset icon
   (.ctl-greset, on hover, only while something in it differs from its default), every tab ends with "Reset this tab" (.ctl-tabfoot,
   footOf/footDirty, not on the project's left panel), and in FX / Post the panel's top right has a reset by Copy / Paste (.qs-reset,
