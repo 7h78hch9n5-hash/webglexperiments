@@ -196,10 +196,10 @@ function groundShapes() {
 }
 const NG_SHAPE = { slab: [0, 1, 2], chunk: [3, 4], plank: [5], bag: [6], rod: [7], sheet: [8], crate: [9], wire: [10] };
 
-/** Throws the pieces round (x, z). V: the panel's values, P: the land's numbers. Returns { data (12 numbers each), runs: [[shape, first, how many]] }. */
-function throwPieces(V, P, seed, x, z, reach, share, ahead) {
+/** Throws the pieces round (x, z). kept: the squares thrown before with the same settings, so going on costs only the new ones. V: the panel's values, P: the land's numbers. Returns { data (12 numbers each), runs: [[shape, first, how many]] }. */
+function throwPieces(V, P, seed, x, z, reach, share, ahead, kept = new Map()) {
   const wide = ahead ? reach * .7 : reach, back = ahead ? 7 : reach;                    // looking down the way, little of what lies beside and behind is ever seen
-  const L = Array.from({ length: 11 }, () => []), C = 3, rnd = NF.rnd, amt = V.debris * share, at = (a, b, s) => NG.at(a, b, P, s);
+  const all = []; let L; const C = 3, rnd = NF.rnd, amt = V.debris * share, at = (a, b, s) => NG.at(a, b, P, s);
   const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]], axis = (a, b, c, w) => { const l = Math.hypot(a, b, c) || 1, s = Math.sin(w / 2) / l; return [a * s, b * s, c * s, Math.cos(w / 2)]; };
   const way = (a, b) => Math.abs(a - NF.wayX(V, b) - V.aside), put = (kind, px, y, pz, q, s, pale, stuff) => { const f = NG_SHAPE[kind], k = f[Math.floor(pale * 997) % f.length]; L[k].push(px, y, pz, pale, ...q, ...s, stuff); };
   /** laid on the ground: turned by yaw, leaning by tilt toward its own side */
@@ -208,7 +208,8 @@ function throwPieces(V, P, seed, x, z, reach, share, ahead) {
     put(kind, px, g[0] + s[1] * (.5 - sink) + Math.sin(Math.abs(tilt)) * r * .55, pz, q, s, pale, stuff);
   };
   const x0 = Math.floor((x - wide) / C), x1 = Math.ceil((x + wide) / C), z0 = Math.floor((z - back) / C), z1 = Math.ceil((z + reach) / C);
-  for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) {
+  const square = (id, make) => { let q = kept.get(id); if (!q) { L = q = Array.from({ length: 11 }, () => []); make(); kept.set(id, q); } all.push(q); };
+  for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) square(i + ',' + j, () => {
     const R = (n) => rnd(i * 131 + n, j, seed * 17 + 3), cx = (i + .5) * C, cz = (j + .5) * C, B = at(cx, cz)[3], heap = Math.min(1, Math.max(0, .35 + B * 1.1 + (R(1) - .5) * .7));
     const n = Math.round(amt * (4 + 26 * heap * heap)), hx = cx + (R(2) - .5) * C, hz = cz + (R(3) - .5) * C;
     for (let k = 0; k < n; k++) {
@@ -218,8 +219,8 @@ function throwPieces(V, P, seed, x, z, reach, share, ahead) {
       else if (w < V.dstone + V.dwood * .30) lay(q(7) > .93 ? 'crate' : 'plank', px, pz, q(3) * 6.28, lean * .6, q(7) > .93 ? [.95, .34, .5] : [.8 + q(4) * 2.4, .035 + q(8) * .08, .10 + q(8) * .1], pale * .6, 1, .1);
       else lay(q(7) > .45 ? 'rod' : 'sheet', px, pz, q(3) * 6.28, lean * 1.2, q(7) > .45 ? [.7 + q(4) * 1.4, 1, 1] : [.8 + q(4) * .8, .3, 1 + q(8)], pale * .6, 3, q(7) > .45 ? .5 : .3);
     }
-  }
-  const D = 8; for (let i = Math.floor((x - wide) / D); i <= (x + wide) / D; i++) for (let j = Math.floor((z - back) / D); j <= (z + reach) / D; j++) {   // what people built: walls of sandbags, barricades with wire
+  });
+  const D = 8; for (let i = Math.floor((x - wide) / D); i <= (x + wide) / D; i++) for (let j = Math.floor((z - back) / D); j <= (z + reach) / D; j++) square('b' + i + ',' + j, () => {   // what people built: walls of sandbags, barricades with wire
     const R = (n) => rnd(i * 57 + n, j * 3, seed * 29 + 11), cx = (i + .2 + R(1) * .6) * D, cz = (j + .2 + R(2) * .6) * D, yaw = (R(3) - .5) * 1.2;
     if (R(4) < V.dbags * .9) {
       const len = 4 + Math.floor(R(5) * 6), rows = 2 + Math.floor(R(6) * 2.6), bend = (R(7) - .5) * .25; for (let r = 0; r < rows; r++) for (let k = 0; k < len - r; k++) { const e = (k - (len - 1) / 2 + r * .5) * .56, a = yaw + bend * e, q = (m) => R(20 + r * 90 + k * 7 + m), px = cx + Math.cos(a) * e + (q(0) - .5) * .06, pz = cz - Math.sin(a) * e + (q(1) - .5) * .08; if (way(px, pz) < .95 || q(4) < .12 + r * .1) continue;
@@ -229,8 +230,11 @@ function throwPieces(V, P, seed, x, z, reach, share, ahead) {
         for (const s of [1, -1]) put('plank', px, g + h * .32, pz, mul(axis(0, 1, 0, yaw + 1.57 + (R(40 + k) - .5) * .5), axis(0, 0, 1, s * (.95 + R(50 + k) * .25))), [h * 1.25, .09, .1], .3 + R(60 + k) * .3, 1);
         if (k < n - 1) { const mx = px + Math.cos(yaw) * .95, mz = pz - Math.sin(yaw) * .95; if (way(mx, mz) < 1.7) continue; const m = at(mx, mz)[0]; put('wire', mx, m + .34, mz, axis(0, 1, 0, yaw), [2.1, .75, .75], .5, 3); if (R(70 + k) > .4) put('plank', mx, m + h * .45, mz, mul(axis(0, 1, 0, yaw), axis(0, 0, 1, (R(80 + k) - .5) * .4)), [2.3, .07, .09], .4, 1); } }
     }
-  }
-  let n = 0; const runs = [], total = L.reduce((s, l) => s + l.length / 12, 0), data = new Float32Array(total * 12); L.forEach((l, k) => { if (l.length) { data.set(l, n * 12); runs.push([k, n, l.length / 12]); n += l.length / 12; } }); return { data, runs, n: total };
+  });
+  let n = 0; const runs = [], total = all.reduce((s, q) => s + q.reduce((t, l) => t + l.length, 0), 0) / 12, data = new Float32Array(total * 12);
+  for (let k = 0; k < 11; k++) { const from = n; for (const q of all) if (q[k].length) { data.set(q[k], n * 12); n += q[k].length / 12; } if (n > from) runs.push([k, from, n - from]); }
+  if (kept.size > all.length * 3) kept.clear();
+  return { data, runs, n: total };
 }
 
 /** The part of the renderer that draws all this. kit: { program, tex, target, bind, go } of render.js. */
@@ -246,7 +250,7 @@ function makeGround(gl, kit, phone) {
   const S = groundShapes(), first = [], many = []; let all = 0; for (const s of S) { first.push(all); many.push(s.length / 6); all += s.length / 6; } const sv = new Float32Array(all * 6); S.forEach((s, i) => sv.set(s, first[i] * 6));
   const bits = gl.createVertexArray(); gl.bindVertexArray(bits); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, sv, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 24, 12);
   const where = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, where); for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribDivisor(1 + i, 1); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 48, i * 16); } gl.bindVertexArray(null);
-  let T = {}, pieces = { runs: [] }, key = '', mapKey = ''; const map = deep(target(MAP, MAP, 1, gl.LINEAR)), hor = target(HOR, HOR, 2, gl.LINEAR);
+  let thrown = '', later = false; const kept = new Map(); let T = {}, pieces = { runs: [] }, key = '', mapKey = ''; const map = deep(target(MAP, MAP, 1, gl.LINEAR)), hor = target(HOR, HOR, 2, gl.LINEAR);
   const o = { G, hor, count: () => pieces.n || 0, size(w, h) { for (const t of Object.values(T)) { gl.deleteRenderbuffer(t.d); drop(t); } T = o.T = { land: deep(target(w, h, 2)), mir: deep(target(w >> 1 || 1, h >> 1 || 1, 2)), earth: target(w, h) }; delete T.earth.d; } };
   function scene(go, F, t, way, from) {
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.CULL_FACE);
@@ -261,11 +265,12 @@ function makeGround(gl, kit, phone) {
   }
   /** Everything before the floor is worked out. L: { V, P, seed }; tri draws the whole picture. */
   o.draw = function (go, F, L, tri) {
-    const { V, P, seed } = L, C = 3, cam = F.uCam, l = Math.hypot(F.uFwd[0], F.uFwd[2]) || 1, ahead = F.uFwd[2] / l > .8, cx = Math.round(cam[0] / C), cz = Math.floor(cam[2] / C), k = [P, seed, ahead, cx, cz, V.debris, V.dstone, V.dwood, V.diron, V.dbags, V.dwire, V.wind, V.aside].join();
-    if (k !== key) { key = k; mapKey = ''; pieces = throwPieces(V, P, seed, cx * C, cz * C, REACH, phone ? .6 : 1, ahead); if (pieces.n) { gl.bindBuffer(gl.ARRAY_BUFFER, where); gl.bufferData(gl.ARRAY_BUFFER, pieces.data, gl.DYNAMIC_DRAW); } }
+    const { V, P, seed } = L, C = 3, cam = F.uCam, l = Math.hypot(F.uFwd[0], F.uFwd[2]) || 1, ahead = F.uFwd[2] / l > .8, cx = Math.round(cam[0] / C), cz = Math.floor(cam[2] / C), same = [P, seed, V.debris, V.dstone, V.dwood, V.diron, V.dbags, V.dwire, V.wind, V.aside].join(), k = [same, ahead, cx, cz].join();
+    if (k !== key) { key = k; if (same !== thrown) { thrown = same; kept.clear(); mapKey = ''; } else later = true; pieces = throwPieces(V, P, seed, cx * C, cz * C, REACH, phone ? .6 : 1, ahead, kept); if (pieces.n) { gl.bindBuffer(gl.ARRAY_BUFFER, where); gl.bufferData(gl.ARRAY_BUFFER, pieces.data, gl.DYNAMIC_DRAW); } }
     F.uLandP = [P[0], P[1], P[2], 0]; F.uOff = [P[3], P[4]]; bind(1, big); bind(2, tile); bind(3, stuff);
     const q = MW / MAP * 32, mx = Math.round((cam[0] + F.uFwd[0] / l * 14 - MW / 2) / q) * q, mz = Math.round((cam[2] + F.uFwd[2] / l * 14 - MW / 2) / q) * q; 
-    if (mapKey !== mx + ',' + mz) {
+    if (later) later = false;                          // new pieces and a new map never fall on the same frame
+    else if (mapKey !== mx + ',' + mz) {
       mapKey = mx + ',' + mz; o.at = [mx, mz, MW, MW]; F.uMapAt = o.at; go(G.map, map, { uBig: 1, uTile: 2, uStuff: 3 }); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.clear(gl.DEPTH_BUFFER_BIT); tri(); scene(go, F, map, 2, 0);
       bind(4, map.t[0]); go(G.horizon, hor, { uMap: 4 }); tri(); bind(4, null);
     }
