@@ -59,7 +59,7 @@ vec4 mulQ(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz,
 `;
 // rocks that fall upward. Each comes out of the ground, lies, trembles, lifts off slowly, gathers speed and is gone; then it is another rock somewhere else.
 const NG_FLY_V = NF_HEAD + NG_LAND + NG_VIEW + NF_SCAN + `
-in vec3 p; in vec3 nrm; uniform int uFrom; uniform vec4 uFly, uFly2, uWake; uniform float uByScan; uniform int uFlight; out vec3 vP, vN, vL, vM; flat out vec4 vQ; flat out vec2 vK;   // uFly: clock, how high, size, tumbling; uFly2: how long they lie, how far they are seen, how far they stray
+in vec3 p; in vec3 nrm; uniform int uFrom; uniform vec4 uFly, uFly2, uWake; uniform float uByScan, uLarge; uniform int uFlight; out vec3 vP, vN, vL, vM; flat out vec4 vQ; flat out vec2 vK;   // uFly: clock, how high, size, tumbling; uFly2: how long they lie, how far they are seen, how far they stray
 ` + NG_TURN + `
 vec3 dice(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return vec3(v) / 4294967295.0; }
 // the rocks the scanner lifts: they lie where they are until it comes by. Then they come back down (uWake.y 0; every pass that comes by lifts them once more, from
@@ -67,7 +67,7 @@ vec3 dice(uvec3 v) { v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.
 // A rock keeps its size all the way: whatever fades here goes by the place it lies at, not by where it has got to.
 void lifted() {
   uint id = uint(gl_InstanceID + uFrom); vec3 g = dice(uvec3(id, 3, 32)); float B = uFly2.y * 2.0, l = max(length(uFwd.xz), .05); vec2 mid = uCam.xz + uFwd.xz / l * uFly2.y * .75, w = g.xy * B, c = floor((mid - w) / B + .5); w += B * c;
-  uint n = uint(int(c.x) * 57 + int(c.y) + 100000); vec3 k = dice(uvec3(id, n, 33)), m = dice(uvec3(id, n, 34)); float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), life = uWake.z * (.72 + .28 * m.z), late = uWake.z * .12 * k.z, d = distance(w, uCam.xz);
+  uint n = uint(int(c.x) * 57 + int(c.y) + 100000); vec3 k = dice(uvec3(id, n, 33)), m = dice(uvec3(id, n, 34)); k.x = uLarge > .5 ? .85 + .15 * k.x : .85 * k.x; float r = uFly.z * (.012 + .045 * k.x * k.x + .13 * pow(k.x, 12.0)), life = uWake.z * (.72 + .28 * m.z), late = uWake.z * .12 * k.z, d = distance(w, uCam.xz);
   float e = smoothstep(uFly2.y * 1.7, uFly2.y * 1.35, d) * smoothstep(.0006, .0012, r / max(d, .1)) * smoothstep(uFly2.y, uFly2.y * .9, max(abs(w.x - mid.x), abs(w.y - mid.y))); if (e <= 0.0) return;      // the cheap questions first: this runs for every corner of every rock
   if (uFlight >= 0 && uScB[uFlight].y == 0.0) { float a = scSince(uFlight, vec3(w.x, 0.0, w.y)) - late; if (a <= 0.0 || a > 14.0) return; }
   vec4 s; float base = max(land(w, 1.0, s).x, -r * .5);
@@ -252,7 +252,7 @@ function groundShapes() {
   const tube = (n, k, r, f) => smooth(n, k, (u, v) => { const e = .004, a = f(u), t = unit(sub(f(u + e), f(u - e))), s = unit(cross(t, Math.abs(t[1]) > .9 ? [1, 0, 0] : [0, 1, 0])), w = cross(s, t), c = Math.cos(v * 6.2832) * r, d = Math.sin(v * 6.2832) * r; return a.map((x, i) => x + s[i] * c + w[i] * d); });
   const sheet = () => { const f = (d) => (u, v) => [(u - .5) * (1 - .06 * Math.sin(v * 5)), .5 * Math.sin(u * 40) * .16 + .5 * Math.pow(v, 3) - .2 * u * u + d, v - .5], a = smooth(48, 6, f(.02)), b = smooth(48, 6, f(-.02)); for (let i = 0; i < b.length; i += 6) { b[i + 3] *= -1; b[i + 4] *= -1; b[i + 5] *= -1; } return a.concat(b); };
   const crate = () => { const o = []; plank(o, [0, -.4, 0], [1, .12, .9]); plank(o, [0, 0, .45], [1, .9, .07]); plank(o, [0, 0, -.45], [1, .9, .07]); const e = []; plank(e, [0, 0, .46], [.9, .9, .05]); plank(e, [0, 0, -.46], [.9, .8, .05]); for (let i = 0; i < e.length; i += 6) o.push(e[i + 2], e[i + 1], -e[i], e[i + 5], e[i + 4], -e[i + 3]); return o; };
-  const L = [slab(5), slab(6), slab(7), chunk(), chunk(), plank(), bag(), tube(14, 5, .012, (u) => [u - .5, .16 * Math.sin(u * 4.2) + .05 * Math.sin(u * 13), .1 * Math.sin(u * 5.5)]), sheet(), crate(), tube(150, 4, .008, (u) => [u - .5, .5 * Math.sin(u * 44), .5 * Math.cos(u * 44)]), chunk(1), chunk(1), chunk(1)];                                       // the last three are the rocks that fly
+  const L = [slab(5), slab(6), slab(7), chunk(), chunk(), plank(), bag(), tube(14, 5, .012, (u) => [u - .5, .16 * Math.sin(u * 4.2) + .05 * Math.sin(u * 13), .1 * Math.sin(u * 5.5)]), sheet(), crate(), tube(150, 4, .008, (u) => [u - .5, .5 * Math.sin(u * 44), .5 * Math.cos(u * 44)]), chunk(1), chunk(1), chunk(1), chunk(0), chunk(0), chunk(0)];           // the last six are the rocks that fly; the plainest three for the small ones the scanner lifts
   // every flat face must look outward: turn those that don't (pieces are drawn from both sides anyway, the normal is what counts)
   return L;
 }
@@ -328,7 +328,9 @@ function makeGround(gl, kit, phone) {
       go(G.fly, t, tx); if (flat) clear(); gl.bindVertexArray(bits); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
       [F.uRocks, F.uScanRocks].forEach((much, by) => {                                                  // those that fly by themselves, those the scanner lifts
         if (!much) return; const n = Math.min(MANY, Math.round(much * (phone ? 900 : 3000) / (way ? 1.5 : 1))); gl.uniform1f(G.fly.u.uByScan, by);        // fewer in the mirror: the last ones are missing there
-        for (let j = -1; j < (by && F.uWake[1] ? F.uScN : 0); j++) { if (j >= 0 && F.uScC[j * 4 + 2] <= 0) continue; gl.uniform1i(G.fly.u.uFlight, j); for (let i = 0; i < 3; i++) { gl.uniform1i(G.fly.u.uFrom, i * MANY); gl.drawArraysInstanced(gl.TRIANGLES, first[11 + i], many[11 + i], Math.ceil(n / 3)); } }      // j: the rocks each pass sent off
+        const some = (from, shape, n) => { for (let i = 0; i < 3; i++) { gl.uniform1i(G.fly.u.uFrom, (from + i) * MANY); gl.drawArraysInstanced(gl.TRIANGLES, first[shape + i], many[shape + i], Math.ceil(n / 3)); } };
+        if (!by) return some(0, 11, n);
+        for (let j = -1; j < (F.uWake[1] ? F.uScN : 0); j++) { if (j >= 0 && F.uScC[j * 4 + 2] <= 0) continue; gl.uniform1i(G.fly.u.uFlight, j); gl.uniform1f(G.fly.u.uLarge, 1); some(0, 11, n * .15); gl.uniform1f(G.fly.u.uLarge, 0); some(3, 14, n * .85); }      // j: the rocks each pass sent off
       }); for (let i = 1; i < 4; i++) gl.enableVertexAttribArray(i);
     }
     gl.disable(gl.DEPTH_TEST);
