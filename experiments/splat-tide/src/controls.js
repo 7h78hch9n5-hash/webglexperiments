@@ -19,7 +19,7 @@
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
   function tabs(o) {
-    const c = o.coarse, LAMPS = () => !!o.lamps && o.lamps(), CARS = () => !!o.drives && o.drives();
+    const c = o.coarse, LAMPS = () => !!o.lamps && o.lamps(), LAND = () => !!o.land && o.land(), NEON = v => LAND() && v.npath !== 'off' && v.nplit > 0, short = v => (+v.toFixed(1)) + ' m', CARS = () => !!o.drives && o.drives();
     return [
       {id: 'scene', name: 'Scene', groups: [
         {name: 'Place', open: true, rows: [
@@ -213,6 +213,22 @@
           K('wakebuzz', 'Tremble', 0, 4, .05, 0, off(x2), 'Things shake as if struck.', SCAN),
           K('wakegone', 'Wiped away', 0, 1, .01, 0, off(pct), 'This share of what it passes is gone, and comes back bit by bit.', SCAN),
           K('wakecol', 'Wave colours', 0, 1, .01, 0, off(pct), 'The colours of the waves show behind the scan, also where they are turned off.', SCAN)]},
+        {name: 'Neon path', open: true, rows: [
+          {k: 'npath', type: 'chips', seg: true, label: 'Neon along the way', options: [['off', 'Off'], ['posts', 'Posts'], ['line', 'Lines'], ['gates', 'Gates']], value: 'off', when: LAND, tip: 'Neon tubes that show the way over the land and light the sand around them. Posts: tubes standing on both sides. Lines: tubes lying along the way. Gates: frames you walk through.'},
+          K('nplit', 'Brightness', 0, 4, .05, 1.5, off(x2), 'It shows best with a low, weak sun (Light › Sun).', v => LAND() && v.npath !== 'off'),
+          {type: 'color', when: NEON, colors: [{k: 'c_np', label: 'Neon', value: '#19d3ff'}, {k: 'c_np2', label: 'Turns into', value: '#19d3ff'}]},
+          K('npturn', 'Turns over', 20, 400, 5, 120, short, 'Over how long a stretch the first colour turns into the second. Then it turns back again.', v => NEON(v) && v.c_np !== v.c_np2),
+          K('npgap', 'Spacing', 4, 30, .5, 9, short, 'From one to the next. Lines: how long each tube is.', NEON),
+          K('npwide', 'Apart', 0, 30, .5, 7, short, 'How far the two sides stand from each other. Lines at 0: one line in the middle.', NEON),
+          K('nptall', 'Height', .5, 14, .1, 3, short, '', v => NEON(v) && v.npath !== 'line'),
+          K('npup', 'Off the ground', 0, 4, .05, .3, short, '', v => NEON(v) && v.npath === 'line'),
+          K('nplean', 'Lean', 0, 60, 1, 0, deg, 'Each leans its own way, as if the sand had moved under it.', v => NEON(v) && v.npath === 'posts'),
+          K('npthick', 'Thickness', .3, 5, .05, 1, x2, '', NEON),
+          K('npreach', 'Lights up', 1, 20, .1, 4.5, short, 'How far from a tube the sand still catches its light.', NEON),
+          K('nphaze', 'Glow in the air', 0, 4, .05, 1, off(x2), '', NEON),
+          {k: 'nppat', type: 'chips', label: 'They burn', options: [['steady', 'Steadily'], ['run', 'One after another'], ['near', 'As you come'], ['flick', 'Badly wired']], value: 'steady', when: NEON, tip: 'One after another: light runs ahead of you along the way. As you come: the path is dark and lights up in front of you. Badly wired: some of them fail and come back.'},
+          K('npsp', 'Speed', 0, 3, .05, 1, still, '', v => NEON(v) && v.nppat !== 'steady'),
+          K('npnear', 'From how far', 8, 150, 1, 35, short, 'How far ahead of you they light up.', v => NEON(v) && v.nppat === 'near')]},
         {name: 'Lasers', open: true, rows: [
           K('laser', 'Brightness', 0, 4, .05, 0, off(x2), 'Beams of light that flash up ahead of you and fade. Each lights the walls, the ground and the air round it. Fast flashing can be uncomfortable, and can trigger seizures in people with photosensitive epilepsy.'),
           {type: 'buttons', when: LAS, buttons: [{label: 'Flash now', onClick: () => o.flash()}]},
@@ -314,6 +330,7 @@
       ]},
     ];
   }
+  const NIGHT = {color: 0, mode: 'splats', contrast: 1.1, glow: 0, pt: 1.5, aperture: 0, drift: 0, air: .25, airpatch: .3, airdrift: 1, sunh: 2, sunpow: .05, sunglare: .3, backlit: 0, blow: .5, blowsp: 6, fog: 0, bloom: .5, glowwide: .5, hal: .1, grain: .12, chroma: .1, ptr: 0, breath: .3};
   const QUIET = {shutter: 0, mosaic: 0, edge: 0, scan: 0, lights: 0, head: 0, nodes: 0, rise: 0, gust: 0, shimmer: 0, echo: 0, trail: 0, grade: 0, bend: 0, bloom: .25, glowwide: 0, hal: 0, streak: 0, mosh: 0, sort: 0, chroma: 0, grain: .15};
   const PRESETS = [
     {name: 'Tide', desc: 'As it was first made: everything moving.', values: {}},
@@ -340,6 +357,9 @@
     {name: 'Splitter lens', desc: 'Through cut glass held in front of the lens: a soft double of everything, with rainbow edges.', values: {...QUIET, color: 0, contrast: 1.15, glow: 0, pt: 1.7, aperture: .03, lights: 4, prism: .8, prismoff: .13, prismsoft: 6, prismfringe: 1.2, bloom: .7, hal: .6, streak: .3, chroma: .6, grain: .3, trail: .2}},
     {name: 'Bamboo forest', desc: 'For the bamboo: the low sun, its light through the leaves and in the mist, the forest\'s own colours.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.2, glow: 0, pt: 1.5, aperture: 0, drift: 1, air: .6, airpatch: .5, airdrift: 1, sunglare: 1, backlit: 1, fog: 0, bloom: .5, glowwide: .5, hal: .1, grain: .1, chroma: .15, pitch: 7, up: 0, breath: .5}},
     {name: 'Sand dunes', desc: 'For the dunes: the last sun from the side, long shadows, dust in the air and sand blowing off the crests.', values: {...QUIET, color: 0, mode: 'splats', contrast: 1.1, glow: 0, pt: 1.5, aperture: 0, drift: 0, air: .5, airpatch: .3, airdrift: 1, sunglare: .75, backlit: 0, blow: .7, blowsp: 9, fog: 0, bloom: .3, glowwide: .4, hal: .1, grain: .1, chroma: .1, ptr: 0, breath: .5}},
+    {name: 'Neon dunes', desc: 'For the dunes: the sun is nearly gone, and posts of neon show the way over the crest.', values: {...QUIET, ...NIGHT, npath: 'posts', nplit: 1.6, nplean: 0, nptall: 3}},
+    {name: 'Neon line', desc: 'For the dunes at night: two lines of light lie on the sand, and light runs ahead of you along them.', values: {...QUIET, ...NIGHT, npath: 'line', npgap: 8, npwide: 5, nplit: 1.5, nppat: 'run', c_np: '#ff3d6e', c_np2: '#ff8a3d', tip: .5}},
+    {name: 'Neon gates', desc: 'For the dunes at night: frames of neon that light up as you walk toward them.', values: {...QUIET, ...NIGHT, npath: 'gates', npgap: 14, npwide: 8, nptall: 5, nplit: 1.5, nppat: 'near', npnear: 80, c_np: '#19d3ff', c_np2: '#6a4dff'}},
     {name: 'Skyline', desc: 'For the city of towers: fog that glows from the streets, lit windows and signs shining through it.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1.1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: 1, airpatch: 1, airdrift: 1, fog: 0, fov: 38, breath: .5, drift: 0, bloom: .4, glowwide: .75, ptr: 0, hal: .1, grain: .15, chroma: .1}},
     {name: 'Fog City Dusk', desc: 'For Fog City: high over the avenue at dusk, towers and signs in a warm haze, the lamps of the traffic far below.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 50, breath: .5, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .15}},
     {name: 'Neon Highway', desc: 'For the Neon Highway: through the city of signs at night, after rain, just over the wet road.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: .15, air: 1, airpatch: .15, airdrift: 1, fog: 0, fov: 62, breath: .2, drift: 0, bloom: .4, glowwide: .45, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .08, bank: 4}},
@@ -376,11 +396,11 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), carrgb2: rgb(V.c_car2 || '#ffdcae'), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), gfrgb: rgb(V.c_gf || '#38c6ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), nprgb: rgb(V.c_np || '#19d3ff'), nprgb2: rgb(V.c_np2 || '#19d3ff'), carrgb2: rgb(V.c_car2 || '#ffdcae'), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), gfrgb: rgb(V.c_gf || '#38c6ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', rollT: 'roll', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp', carT: 'carsp', gridT: 'gfsp'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', rollT: 'roll', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp', carT: 'carsp', gridT: 'gfsp', npT: 'npsp'};
   function createClock() {
     const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: [], cuts: [], zaps: []};      // (cuts, zaps: x-ray and failing current that were called for)
     let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;

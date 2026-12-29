@@ -190,7 +190,14 @@ vec3 lampLight(vec3 p, vec3 n, float flatness, vec3 c){
        * mix(0.6, max(dot(n, vdir), 0.0) * 1.3, flatness);
   return c * sum + air * uHaze * 0.05 * (1.0 - exp(-dist / (2.0 * uLRange)));
 }
+//#include path
 vec3 lightScene(vec3 p, vec3 n, float flatness, vec3 c){
+  if (uPathA.z > 0.5) {      // (neon beside the way; sand in the dark still has its own colour)
+    vec3 up = n.y < 0.0 ? -n : n; float turned_ = mix(1.0, smoothstep(-0.05, 0.08, dot(up, normalize(uCam - p))), 0.9 * flatness);      // (what faces away behind a sharp crest must not show through it)
+    vec3 las = (c * 0.8 + vec3(0.36, 0.29, 0.24)) * pathLight(p, up, flatness) * turned_ * (1.0 - 0.88 * smoothstep(0.1, 0.8, dot(c, vec3(0.3, 0.59, 0.11))));
+    if (uBeamN > 0.5) las += (c * 5.0 + 0.22) * beamLight(p, dot(n, uCam - p) < 0.0 ? -n : n, flatness);
+    return las + lampLight(p, n, flatness, c);
+  }
   if (uBeamN > 0.5) {      // (a flash is light on top of what there is: it leaves the rest as it was)
     vec3 las = (c * 5.0 + 0.22) * beamLight(p, dot(n, uCam - p) < 0.0 ? -n : n, flatness);
     return las + lampLight(p, n, flatness, c);
@@ -1799,7 +1806,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uBare','uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick','uAwayC','uAwayD','uBits','uDotA','uDotB','uDotC','uDotCol','uLens'];
+  const UNIFORMS = ['uBare','uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick','uAwayC','uAwayD','uBits','uDotA','uDotB','uDotC','uDotCol','uLens','uPathTex','uPathA','uPathB'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1845,7 +1852,7 @@ void main(){
   const PROGS = new WeakMap();
   function programs(gl) {
     if (PROGS.has(gl)) return PROGS.get(gl);
-    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
+    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include path', SplatTide.PATH_GLSL).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
     const makePass = (vs, fs, more) => link(gl, full(vs), full(fs), [...UNIFORMS, ...more]);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
     const walled = t => t.replace('#version 300 es', '#version 300 es\n#define WALLS'), splatProg = scenePass(SH_VS, SH_FS), wallProg = scenePass(walled(SH_VS), walled(SH_FS)), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS), bedProg = scenePass(SH_BVS, SH_BFS);
@@ -2753,6 +2760,14 @@ void main(){
     }
     // a grid of light under the road instead of the buildings (Buildings: Grid; grid.js)
     let gridOf = null; const gridOn = P => P.bare === 'grid' && !!scene.store.towers && !!SplatTide.gridView && !P.clear, grid = () => gridOf = gridOf || SplatTide.gridView(gl, {makePass: programs(gl).makePass, draw3, bind, eyeTo});
+    // a way marked out with neon over open land (neonpath.js)
+    let pathOf = null; const neonPath = () => pathOf = pathOf || SplatTide.neonPathView(gl, {makePass: programs(gl).makePass, bind, eyeTo});
+    function pathOver(P, c, w, h, fovy) {
+      if (!neonPath().on) return; const t = T.scene; if (floats && !T.neon) T.neon = hotTarget(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 4)), false);
+      neonPath().over({P, c, fovy, w, h, to: t, small: floats ? T.neon : null, lay: small => {
+        const {glowOut} = neonProgs(), X = glowOut.U; gl.bindVertexArray(postVao); gl.bindFramebuffer(gl.FRAMEBUFFER, t.flat); gl.viewport(0, 0, w, h); gl.useProgram(glowOut.prog); bind(3, small.tx); bind(4, t.rb); gl.uniform1i(X.uTex, 3); gl.uniform1i(X.uDepth, 4); gl.uniform2f(X.uNF, 0.1 * scene.unit, 3000 * scene.unit); gl.uniform1f(X.uGain, P.nphaze * 0.02 * (1.25 - 0.8 * Math.min(1, sun && sun.day || 0)));
+        gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ZERO, gl.ONE); draw3(); bind(3, null); bind(4, null); }});
+    }
     function gridOver(P, S, c, w, h, fovy) {
       if (!gridOn(P) || !(P.gfshine > 0.001) || !floats) return; const {hotProg} = neonProgs(), t = T.scene; if (!T.tmp) T.tmp = target(w, h); if (!T.hot) T.hot = hotTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), true);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null); pass(hotProg, T.hot.fbo, T.hot.w, T.hot.h, t.tx); gl.uniform1i(hotProg.U.uTex, 3); draw3(); bind(5, T.hot.tx); gl.generateMipmap(gl.TEXTURE_2D);
@@ -3211,6 +3226,7 @@ void main(){
     gl.uniform4f(U.uShimA, P.shimwhen, P.shimw, S.shimT, P.shimshare); gl.uniform4f(U.uShimB, P.shimup, P.shimbuzz, P.shimglow, P.shimswell); gl.uniform1f(U.uPtrR, P.ptrr * 0.06);
     gl.uniform3fv(U.uScanN, scan.n); gl.uniform3fv(U.uScanO, scan.o); gl.uniform2f(U.uScanK, scan.kind, scan.sign);
     gl.uniform1f(U.uBeamN, beams.length); if (beams.length) { gl.uniform1f(U.uBeamR, P.lasreach * un); beamsTo(U, warp, over); }
+    neonPath().light(U, P);
     gl.uniform1f(U.uScan, P.scan); gl.uniform1f(U.uScanPos, scan.pos); gl.uniform1f(U.uScanF, scan.fade); gl.uniform1f(U.uScanW, P.scanw * un); gl.uniform1f(U.uScanDim, P.scandim); gl.uniform2f(U.uScanD, ...(P.scandark === 'near' ? [Math.max(P.scanahead, 0.01), Math.max(P.scanafter, 0.01)] : [0, 0]));
     { const w = scan.way, any = P.wakelift || P.wakeloose || P.wakeswell || P.wakeglow || P.wakebuzz || P.wakegone || P.wakecol;
       gl.uniform3fv(U.uScanC, P.scanrgb); gl.uniform3fv(U.uWakeC, P.wakergb); gl.uniform4f(U.uWakeW, w.from, w.len, w.how, w.secs); gl.uniform4f(U.uWakeT, any ? P.wakelen : 0, w.again ? 1 : 0, w.out, w.up);
@@ -3497,7 +3513,7 @@ void main(){
         ground = far ? P.awayrgb : sky || ownSky ? scene.bg : P.bg;
         gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.blendEquation(gl.FUNC_ADD);
         for (let i = 3; i < 7; i++) bind(i, null);
-        const copies = copiesFor(P, c), wet = softOf(P) === 3 ? null : wetFloor(P, c); scan = scanNow(P, S, c); beams = beamsNow(P, S, c); last = {P, c, w, h, copies, fovy};
+        const copies = copiesFor(P, c), wet = softOf(P) === 3 ? null : wetFloor(P, c); scan = scanNow(P, S, c); beams = beamsNow(P, S, c); neonPath().rows(softOf(P) === 3 ? {} : P, S, scene, c, c.face != null || scene.store.land ? loopOf(scene, P) : null); last = {P, c, w, h, copies, fovy};
         // near an upward or downward corner the floor on its other side is wet too, with a mirror image of its own; how wet, grows as you come nearer
         let second = null;
         if (wet && scene.bend && c.gap < 15) {
@@ -3531,7 +3547,7 @@ void main(){
           gl.uniform1i(fogBack.U.uAir, 4); gl.uniform1f(fogBack.U.uClock, S.clock % 10); draw3(); gl.bindTexture(gl.TEXTURE_3D, null); gl.depthMask(true);
         }
         const own = misty(P); if (own) { hazeOver(T.scene, P, S, c, fovy, aspect, null); gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.fbo); gl.viewport(0, 0, w, h); }      // (then only the sky needs it here)
-        drawScene(P, S, w, h, c, fovy, copies, {wet, second, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); if (softLand(P) && !softWalls(P)) softOver(P, w, h, S, fovy); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy);
+        drawScene(P, S, w, h, c, fovy, copies, {wet, second, to: T.scene}); if (!own && softOf(P) !== 3) { hazeOver(T.scene, P, S, c, fovy, aspect, null); if (softLand(P) && !softWalls(P)) softOver(P, w, h, S, fovy); sunOver(T.scene, P, c, fovy, aspect); } else if (own) sunOver(T.scene, P, c, fovy, aspect); if (beams.length) beamPass(T.scene, P, S, c, fovy); pathOver(P, c, w, h, fovy);
         const lens = softWalls(P); if (softOf(P) !== 3) { if (!lens) linesOver(P, S, c, w, h, fovy, copies); trafficOver(P, S, c, w, h, fovy); streamsOver(P, S, c, w, h, fovy); neonOver(P, S, c, w, h, fovy); gridOver(P, S, c, w, h, fovy); roadOver(P, S, c, w, h, fovy);
           if (lens) { softOver(P, w, h, S, fovy); linesOver(P, S, c, w, h, fovy, copies); if (later) { gl.bindFramebuffer(gl.FRAMEBUFFER, T.scene.flat); gl.viewport(0, 0, w, h); later(); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); } } }
         if (parts) {
@@ -3542,7 +3558,7 @@ void main(){
         gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
       },
       dispose() {
-        drop(); veilDrop(); if (airTex) gl.deleteTexture(airTex); if (lamps.tex) gl.deleteTexture(lamps.tex); if (worker) worker.terminate();
+        drop(); veilDrop(); if (pathOf) pathOf.dispose(); if (airTex) gl.deleteTexture(airTex); if (lamps.tex) gl.deleteTexture(lamps.tex); if (worker) worker.terminate();
         [...nowBufs, ...nextBufs, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
       },
     };

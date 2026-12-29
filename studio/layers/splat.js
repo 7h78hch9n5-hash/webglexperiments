@@ -4,6 +4,7 @@
    from the clock on a jump, so any moment looks the same however it is reached; a render first runs a short stretch, for Trails, Depth
    echo and Datamosh. In Interact the pointer pushes the scene and a drag looks round. A file is kept in this browser under `file`. The page's walking by
    holding is Forward and Place on the path here, so it can have keyframes. */
+import '../../experiments/splat-tide/src/neonpath.js';
 import '../../experiments/splat-tide/src/engine.js';
 import '../../experiments/splat-tide/src/ground.js';
 import '../../experiments/splat-tide/src/files.js';

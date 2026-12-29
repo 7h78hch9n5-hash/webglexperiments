@@ -6,7 +6,7 @@
      soft: light enough to open as Splats on a phone too. base: the same place as another one, seen in another way (sets: what makes the difference) */
   const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true, sets: {bare: 'full'}}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}, grid: {base: 'highway', make: 'makeHighway', start: 'Building the highway…', look: 'Highway on a grid', no: '1', soft: true, sets: {bare: 'grid'}}};
   // more ways to ask for one of them in a link: the scene, and the look it opens with
-  const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter']};
+  const LINKS = {neondunes: ['dunes', 'Neon dunes'], curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter']};
   for (const id of SplatTide.HELD) delete MADE[id];      // (not on the live site yet: controls.js)
   const baseOf = id => MADE[id] && MADE[id].base || id;
 
@@ -27,7 +27,7 @@
     ['dunes', 'Dunes', 'Sand blowing off the crests', CODE, 'sand-dunes'],
   ].filter(o => !SplatTide.HELD.includes(o[0]));
   /* the presets made for one place: choosing one goes there. All others (lenses, scans, X-ray…) work anywhere and leave you where you are */
-  const FITS = {jungle: ['Tide', 'Daylight'], alley: ['Neon alley'], gravity: ['Gravity alley'], sakura: ['Sakura hill'], bending: ['Curling alley', 'Twisting alley', 'Faulty alley'], bamboo: ['Bamboo forest'], dunes: ['Sand dunes'], skyline: ['Skyline'],
+  const FITS = {jungle: ['Tide', 'Daylight'], alley: ['Neon alley'], gravity: ['Gravity alley'], sakura: ['Sakura hill'], bending: ['Curling alley', 'Twisting alley', 'Faulty alley'], bamboo: ['Bamboo forest'], dunes: ['Sand dunes', 'Neon dunes', 'Neon line', 'Neon gates'], skyline: ['Skyline'],
     dusk: ['Fog City Dusk', 'Fog City ring', 'Fog City wrung', 'Fog City slow shutter', 'Fog City light trails'], grid: ['Highway on a grid'], highway: ['Neon Highway', 'Minimal highway', 'Highway of points', 'Signs only', 'Slow shutter drive', 'Light trails'],
     subway: ['Subway', 'Subway platform', 'Subway light trails']};
   const placeOf = name => { const p = Object.keys(FITS).find(k => FITS[k].includes(name)); return p && SCENES.some(s => s[0] === p) ? p : null; };
@@ -116,7 +116,7 @@
   function about(get, V) {
     const has = f => () => { const c = get(); return !!c && !!f(c, c.store); };
     return {
-      lamps: has((c, s) => s.who), bends: has(c => c.bend && !c.bend.warp), warps: has(c => c.bend && c.bend.warp), curves: has((c, s) => s.warps), falls: has((c, s) => s.loose && !s.blow), blows: has((c, s) => s.blow), sunmoves: has((c, s) => s.lit),
+      lamps: has((c, s) => s.who), bends: has(c => c.bend && !c.bend.warp), warps: has(c => c.bend && c.bend.warp), curves: has((c, s) => s.warps), falls: has((c, s) => s.loose && !s.blow), blows: has((c, s) => s.blow), sunmoves: has((c, s) => s.lit), land: has((c, s) => s.land),
       slopes: () => { const c = get(); return !!c && (!!c.store.land || !!(c.cfg && c.cfg.walk)) && V().cam !== 'path'; }, dry: has((c, s) => s.dry && !s.road), road: has((c, s) => s.road), drives: has((c, s) => s.traffic), skies: has((c, s) => s.traffic && s.traffic.streams), shines: has((c, s) => s.glows),
       flies: has((c, s) => s.loop && s.loop.way && (s.loop.hilly || !c.floor)), sun: has((c, s) => s.sun), air: has((c, s) => s.air), mine: has((c, s) => !c.cfg && !s.always),
     };
