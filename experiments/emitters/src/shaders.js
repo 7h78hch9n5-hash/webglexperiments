@@ -383,6 +383,14 @@ ${UNI.wgsl}
 }`;
 const WISPT = 1.6, WISPN = 64;
 /* how large the smoke is drawn, by Forces, Smoke, Drawn at: about so many pixels (never under half the picture's width, but for Quick) */
+/* how fine the smoke is [2026-12-29]: the Quality setting, or Ultra while a video is made (not in the stepped stills of preset-check: they
+   open the page with ?clean). In the studio core/page.js sets C.render.final for a render's frames. */
+const SMOKEQ = { draft: { n: 96, res: 'quick' }, good: { n: 128, res: 'fine' }, high: { n: 160, res: 'fine' }, ultra: { n: 256, res: 'full' } };
+const inVideo = () => { const r = window.Confluence && Confluence.render; return !!r && (!!r.final || (!!r.rendering && !/[?&]clean\b/.test(location.search))); };
+const smokeQ = (P) => (P.smrender !== 'off' && inVideo() ? (SMOKE_SMALL ? SMOKEQ.high : SMOKEQ.ultra) : SMOKEQ[P.smq] || { n: +P.smgrid || 160, res: P.smres });
+const SMOKE_SMALL = Math.min(screen.width, screen.height) < 600;   // a phone: Ultra would not fit in its memory
+/* saved before there was a Quality setting: what was picked by hand stays */
+const ownSmoke = (v) => (v && !('smq' in v) && ('smgrid' in v || 'smres' in v) ? Object.assign({}, v, { smq: +v.smgrid === 160 && v.smres === 'fine' ? 'high' : +v.smgrid === 96 && v.smres === 'quick' ? 'draft' : 'own' }) : v);
 const smokeSize = (w, h, res) => { const s = res === 'full' ? 1 : Math.min(1, Math.max(0.5, Math.sqrt((res === 'quick' ? 8e5 : 1.6e6) / (w * h)))); return [Math.max(2, Math.round(w * s)), Math.max(2, Math.round(h * s))]; };
 /* the pattern itself: 64 cells that repeat, x soft lumps, y thin ridges; three sizes in each, the smallest two cells wide */
 function wispNoise() {

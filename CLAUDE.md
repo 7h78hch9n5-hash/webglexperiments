@@ -1315,6 +1315,9 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   In P3D `turn` the smoke looks now carry the original's own numbers (curl, swell, blast, throw), no conversions but the box (3.1); only their light is set by eye (key x 0.5, inner light x 1.8, wisps 0.35). The Dust looks still blow evenly.
   To compare again: the original runs in the sandbox's Chromium (software WebGPU) when its canvas context is replaced by one that hands out an ordinary texture, read back with copyTextureToBuffer, and its clock is stepped; about 2 s a step. A real canvas loses the device.
   Seen once or twice: the first stepped run after a code change had its puffs elsewhere (other random draws); the next runs repeat. NOT checked: Safari, a real phone, an MP4, the studio's Emitters layer, `npm run preset-check`.
+  Panel since 2026-12-29 (the owner: smoke does not belong under Forces): tab `smoke` "Smoke & air" (Smoke, with sections Cloud / Quality / Detail / Life & colour / Light / Shadow / Material; Puffs; Simulated air). "Forces › Simulated air / Smoke" in older notes = there. No key moved.
+  Quality: `smq` draft 96 quick / good 128 fine / high 160 fine (default; a phone draft) / ultra 256 full / own (then `smgrid`, `smres` count). `smrender` on = Ultra for every frame of a video (MP4, project, studio: core/page.js sets C.render.final; a phone High). All four are kept by presets.
+  Always go through smokeQ(P) (shaders.js), never P.smgrid. Stepped stills (`?render=drive&clean`) stay at the quality set, so preset-check does not change.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
