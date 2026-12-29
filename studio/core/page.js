@@ -285,7 +285,7 @@ export function pageLayer(cfg) {
       const o = Object.assign({}, r); delete o.onChange;
       if (r.type === 'custom') {
         if (!cfg.gl || !r.build) return null;
-        o.build = (d) => { const go = () => { const q = at(path); if (q && q.build) q.build(d); }; if (L.run) go(); else (L.later = L.later || []).push(go); };
+        o.build = (d) => { const go = () => { const q = at(path); if (q && q.build) q.build(d, { values: L.run.values, set: (k, v) => host.set(k, v) }); }; if (L.run) go(); else (L.later = L.later || []).push(go); };
         return o;
       }
       if (r.type === 'buttons') {

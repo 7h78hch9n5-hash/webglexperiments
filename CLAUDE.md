@@ -1587,6 +1587,13 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   (S.mp), the face pattern (S.p) and the travel row by row (S.tb adds to S.mt, which stays the one travel value: the broken ground reads it). curves() bakes what one cube does over one wave (light, height, turn) into uCv, 65 values that cell() looks up; card() is the drawing with handles.
   With everything at its default cell() takes the old way, so older presets are the same to the byte. With a shape of its own a wave that runs backward still plays each cube forward (ahead()). Four presets, Spring field to Slow tide; 44 in all.
   Checked in the sandbox (frame sequences, desktop, 390 wide, dragging, an MP4). NOT: Safari, a real phone, real music, the motion judged by eye.
+- Frames, room, roll, slow shutter, box (2026-12-29, the owner's wishes; 50 presets now). Frames: one set per cube of a field (FRAMED / placed() in the wire and dot shaders, attribute aCell). In a field nearly everything depends on nearCell(P) having been called before shade().
+  Room lights in a field stand among the cubes (`rmat` field / round the middle, `rmgap` = one every so many rows; roomOf() in index.html) and travel along, numbered so their pattern stays with them. `uGone` = how far the field has come by: haze patches, floor grain, puddles and dust go along; anything new laid out in space needs it too.
+  Travel › Direction `mtdir` fwd / rev (key R, reaction `round`; S.way eases through). Camera › View › Constant roll `rollsp`, back to level when 0. Camera › Slow shutter: src/shutter.js (Neon Field's sum of light, but each spot is drawn out along its own way from the distance and the last two cameras; the field's travel counts in).
+  Cube › Size: `bw` `bh` `bd` (uBox; BOXES in controls.js = the ready ones). A side of 1 is the measure for everything: patterns get more pieces on a longer face (emit(), faceSize()), the floor's and air's light pictures are stretched (uWide, mapUv()), spacing() = the space between cubes stays. vP is always the place in the closed cube, -0.5 to 0.5.
+  At 1 x 1 x 1 pictures are as before. When comparing old and new, run the same presets in the same order: clocks add up from one to the next.
+  The studio: page.js now hands a page's own drawing in the panel (`build(d, api)`) values and set; without it the Black Cube layer failed to start.
+  Checked in the sandbox: stills, frame sequences, desktop, 390 wide, an MP4, the studio layer. NOT: Safari, a real phone, real music, the motion judged by eye.
 
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
 
