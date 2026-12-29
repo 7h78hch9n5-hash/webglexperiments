@@ -356,7 +356,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       cloud: fld, veil: !fld && P.cldveil > 0.001, wt: P.weight > 0.001, air: P.air > 0.001 || (P.flair > 0.001 && P.efair !== 'off'), airsim: P.flair > 0.001 && P.efair !== 'off', shield: +P.pmode === 6, shem: II_shem(P, FTs),
       jump: P.ftmode === 'jump' && !reduceMotion, pwall: !!P.__pwall, emitM: flow && !fld && P.femit === 1, emitAir: flow && !fld && P.femit === 1 && P.flair > 0.001 && P.efair !== 'off', emitPuff: flow && !fld && P.femit === 1 && P.fempuff === 'on' && (P.flair > 0.001 || P.smoke > 0.001), flow3d: flow && !fld ? ((P.f3roll > 0.001 ? 1 : 0) | (Math.abs(P.f3shear) > 0.001 ? 2 : 0)) : 0,
     };
-    const shade = { ofree: P.nouter > 0.001 && P.outmode !== 'flow', sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && (P.lgbounce > 0.001 || popCast(P)), scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spd: P.spdglow > 0.001 || (P.iri > 0.001 && P.spdiri > 0.001), spark: P.sparkle > 0.001,
+    const shade = { ofree: P.nouter > 0.001 && P.outmode !== 'flow', smk: P.smoke > 0.001 && P.smcast > 0.001, sdepth: P.shadow > 0.001 && !!globalThis.__IIsolids, glint: P.glint > 0.001, shem: II_shem(P, FTs), emitM: flow && !fld && P.femit === 1, field: fld, lane: lane || Math.round(P.lnmotes) > 0 || P.emcount > 0.005, bolt: boltOn, tendril: Math.round(P.tncount) > 0, inner: +P.inner > 0, shadow: P.shadow > 0.001, lights: nL + nullLights(P) > 0, nullemb: nullsOn(P) && ([1, 2, 3, 4].some((j) => P['fn' + j + 'type'] !== 'off' && (P['fn' + j + 'ember'] > 0.001 || P['fn' + j + 'boost'] > 0.001 || P['fn' + j + 'spark'] > 0.001)) || (P.flforce !== 'off' && (P.flfember > 0.001 || P.flfboost > 0.001 || P.flfspark > 0.001))), lgrid: lgOn(P), sqz: P.lmode !== 'lines' && P.lnedge > 0.001 && [1, 2, 3, 4].some((j) => P['fn' + j + 'type'] === 'void'), bounce: lgOn(P) && (P.lgbounce > 0.001 || popCast(P)), scat: P.scatter > 0.001, sky: P.skyamt > 0.001, core: P.coreI > 0.001, embers: P.embers > 0.001 && P.embglow > 0.001, lines: P.flline !== 'off' && nL + nullLights(P) > 1 && P.fllineglow > 0.001, iri: P.iri > 0.001, spd: P.spdglow > 0.001 || (P.iri > 0.001 && P.spdiri > 0.001), spark: P.sparkle > 0.001,
       motion: P.rgbsplit > 0.001 || P.streak > 0.001 || live(S.G.brk) ? 1 : 0, hollow: P.hollow > 0.001 };
     return { sim, shade };
   }
@@ -1242,16 +1242,27 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       const stride = Math.max(1, Math.round(n / 131072));
       U.v4('lgBox', ext, occ / n, P.lgshadow * 14, P.lgao * 2.5);
       /* the simulated air [2026-12-19] lives in the same box; its step is this frame's, held down so a slow frame cannot throw it */
-      out.smoke = P.smoke > 0.001;                      // (smoke needs the air to carry it, so it runs the air too, whether or not the particles ride it)
+      out.smoke = P.smoke > 0.001 ? smokeQ(P) : null;                      // (smoke needs the air to carry it, so it runs the air too, whether or not the particles ride it)
       out.fluid = P.flair > 0.001 || out.smoke ? { iters: Math.max(2, Math.round(P.flsolve / 2) * 2) } : null;
       U.m4('scM', S.model); U.v4('smP', P.smthick, P.smfade, P.smrise * 0.15, P.smoke); U.v4('smQ', ...hexRGB(P.smcol), P.smkey); U.v4('smL', P.smshadow, P.smamb, P.smg, P.smpuff);
+      let again = 0; if (out.smoke) { const a = S.wisp || 0, b = a + Math.min(Math.max(rawDt, 0), 1 / 20) / WISPT; again = Math.floor(b) > Math.floor(a) ? 1 : Math.floor(b + 0.5) > Math.floor(a + 0.5) ? 2 : 0; S.wisp = b % 64; } else S.wisp = 0;
+      U.v4('flR', 0.6 * P.flplobes, out.smoke ? P.smswell : 0, S.wisp, again); U.v4('smO', ...hexRGB(P.smold), P.smcool); U.v4('smT', ...hexRGB(P.smtintcol), P.smtint);
+      U.v4('smD', P.smbillow, P.smsharp, P.smlife > 59.5 ? 0 : P.smlife, P.smsoft); U.v4('smM', P.smsoot, P.sminner, P.smedge, P.smiri);
+      U.v4('smR', P.smlights, on ? P.smbounce : 0, P.smcast, on ? P.smtake : 0); U.v4('smE', ...hexRGB(P.smglowcol), P.smglow); U.v4('smW', ...hexRGB(P.smrimcol), P.smrim);
+      U.v4('smA', ...hexRGB(P.smshcol), Math.round(smokeQ(P).n * 0.75)); U.v4('smI', P.smiriscale, P.smirishift, P.smwisp, P.smwispsize); U.v4('smI2', 2 * Math.tan(P.cfov * Math.PI / 360) / Math.max(2, smokeSize(env.W * env.PR, env.H * env.PR, smokeQ(P).res)[1]), P.smlift, P.flpkind === 'burst' ? 60 : 12, 0);
       U.v4('flBox', ext, Math.min(Math.max(rawDt, 0), 1 / 20), S.shown.sim, P.flstir); U.v4('flP', P.flcurl, P.flrest, P.flturb, P.flturbscale);
       U.v4('flQ', FN * FN * FN * 0.025 / n, P.flturbspeed, P.flprag, 0);
       { const PU = globalThis.__IIpuffs || [];           // the puffs alive now (app.js keeps them), from scene space into the box
         for (let k = 0; k < 6; k++) { const q = out.fluid ? PU[k] : null;
-          if (!q) { U.a4('flE0', k, 0, 0, 0, 0); U.a4('flE1', k, 0, 0, 0, 0); continue; }
+          if (!q) { U.a4('flE0', k, 0, 0, 0, 0); U.a4('flE1', k, 0, 0, 0, 0); U.a4('flE2', k, 0, 1, 0, 0); continue; }
           U.a4('flE0', k, q.p[0] / ext * 0.5 + 0.5, q.p[1] / ext * 0.5 + 0.5, q.p[2] / ext * 0.5 + 0.5, q.r / (2 * ext));
-          U.a4('flE1', k, q.v[0] / (2 * ext), q.v[1] / (2 * ext), q.v[2] / (2 * ext), q.blast * Math.max(0, 1 - q.t / q.len)); } }
+          const left = Math.max(0, 1 - q.t / q.len);
+          if (!q.burst) { U.a4('flE1', k, q.v[0] / (2 * ext), q.v[1] / (2 * ext), q.v[2] / (2 * ext), q.blast * left); U.a4('flE2', k, P.smpuff * 6, 1, q.seed || 0, 0); continue; }
+          /* In a burst [2026-12-29], exactly as Particles 3D blows one: nearly all of it at once (3 (1-t)^2, which adds up to 1 over the puff), its throw dying away
+             with it, and its smoke born in a narrower source (Taper) that the blast then tears open. It gives off the same amount whatever its size */
+          const env3 = 3 * left * left / q.len, src = q.r / (2 * ext) * q.taper;
+          U.a4('flE1', k, q.v[0] / (2 * ext) * left, q.v[1] / (2 * ext) * left, q.v[2] / (2 * ext) * left, Math.max(1e-4, q.blast * env3 * 5));
+          U.a4('flE2', k, P.smpuff * 0.0286 * env3 * 0.018 / Math.pow(Math.max(src, 1e-3), 3), q.taper, q.seed, 0); } }
       U.v4('lgP', P.lgbounce * 1.6, occ / n * 2.0, on && P.shadow < 0.001 && P.lgshadow > 0.001 ? 1 : 0, stride);
       U.v4('lScat', P.scatg, P.scatter, P.keysoft, 0);
       U.v4('skyTop', ...hexRGB(P.skyCol).map((v) => v * 0.6), P.skyamt); U.v3('skyBot', hexRGB(P.groundCol).map((v) => v * 0.6));

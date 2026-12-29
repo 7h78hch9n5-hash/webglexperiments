@@ -58,7 +58,7 @@ async function createEngine(canvas) {
     { binding: 8, visibility: C, buffer: { type: 'storage' } },
     { binding: 9, visibility: C, buffer: { type: 'storage' } },
     { binding: 10, visibility: C, buffer: { type: 'storage' } },
-    { binding: 11, visibility: C, texture: { sampleType: 'float' } }, { binding: 12, visibility: C, texture: { sampleType: 'depth' } }, { binding: 13, visibility: C, sampler: { type: 'comparison' } }] });
+    { binding: 11, visibility: C, texture: { sampleType: 'float' } }, { binding: 12, visibility: C, texture: { sampleType: 'depth' } }, { binding: 13, visibility: C, sampler: { type: 'comparison' } }, { binding: 14, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } }] });
   const smpBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX | FR, buffer: { type: 'uniform' } }] });   // [true depth] which sample of the frame is being drawn
   const skinBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } }] });   // [speed 2026-12-19] the front skin's depth, read by each particle
   const drawBGL = device.createBindGroupLayout({ entries: [
@@ -217,26 +217,52 @@ async function createEngine(canvas) {
   const FL = {}; ['vA', 'vB', 'curl', 'div', 'pA', 'pB'].forEach((k) => { FL[k] = device.createTexture({ label: 'air ' + k, size: [FN, FN, FN], dimension: '3d', format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }).createView(); });
   const flSplatBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 2, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 3, visibility: C, buffer: { type: 'storage' } }, { binding: 4, visibility: C, buffer: { type: 'storage' } }] });
   const flBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } }, { binding: 2, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } },
-    { binding: 3, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' } }, { binding: 4, visibility: C, sampler: { type: 'filtering' } }, { binding: 5, visibility: C, buffer: { type: 'read-only-storage' } }] });
+    { binding: 3, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' } }, { binding: 4, visibility: C, sampler: { type: 'filtering' } }, { binding: 5, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 6, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } }] });
+  const noSmoke = device.createTexture({ label: 'no smoke', size: [1, 1, 1], dimension: '3d', format: HDR, usage: GPUTextureUsage.TEXTURE_BINDING }).createView();   // (stays empty: what the air sees where there is no smoke)
   const flMod = await module(WGSL_FLUID, 'air'), flPL = layoutOf(flBGL), flPipe = {};
   for (const k of ['curl', 'vel', 'div', 'jacobi', 'grad']) flPipe[k] = await device.createComputePipelineAsync({ layout: flPL, compute: { module: flMod, entryPoint: k } });
   const flSplat = await device.createComputePipelineAsync({ layout: layoutOf(flSplatBGL), compute: { module: await module(WGSL_FLUID_SPLAT, 'air: particles'), entryPoint: 'splat' } });
   /* the smoke [2026-12-19]: two copies it is carried between, the key light through it, and the count of particles that give it off */
   const SMACC = device.createBuffer({ label: 'smoke: particles counted in', size: FN * FN * FN * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-  const SMK = { flip: 0 }; [['a', SMN], ['b', SMN], ['l', SLN]].forEach(([k, n]) => { SMK[k] = device.createTexture({ label: 'smoke ' + k, size: [n, n, n], dimension: '3d', format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }).createView(); });
-  const smBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } }, { binding: 2, visibility: C, texture: { sampleType: 'float', viewDimension: '3d' } },
-    { binding: 3, visibility: C, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' } }, { binding: 4, visibility: C, sampler: { type: 'filtering' } }, { binding: 5, visibility: C, buffer: { type: 'read-only-storage' } }] });
-  const smMod = await module(WGSL_SMOKE, 'smoke'), smPL = layoutOf(smBGL);
-  const smAdv = await device.createComputePipelineAsync({ layout: smPL, compute: { module: smMod, entryPoint: 'adv' } }), smLight = await device.createComputePipelineAsync({ layout: smPL, compute: { module: smMod, entryPoint: 'light' } });
-  const smGroups = (uniBuf) => { const mk = (a, out) => device.createBindGroup({ layout: smBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: SMK[a] }, { binding: 2, resource: FL.vA }, { binding: 3, resource: SMK[out] }, { binding: 4, resource: linear }, { binding: 5, resource: { buffer: SMACC } }] });
-    return { adv: [mk('a', 'b'), mk('b', 'a')], light: [mk('b', 'l'), mk('a', 'l')] }; };   // (flip 0: a is carried into b, then b is lit)
-  const smDrawBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: FR, buffer: { type: 'uniform' } }, { binding: 1, visibility: FR, texture: { sampleType: 'float', viewDimension: '3d' } }, { binding: 2, visibility: FR, texture: { sampleType: 'float', viewDimension: '3d' } },
-    { binding: 3, visibility: FR, sampler: { type: 'filtering' } }, { binding: 4, visibility: FR, texture: { sampleType: 'depth' } }] });
+  /* a, b: the smoke, carried from one into the other in turn; c: the plainly carried smoke between the two steps; l, k: the light in it
+     (WGSL_SMOKE_LIGHT). a, b and c exist only while there is smoke, as fine as asked (no: their number, so bind groups know they are new) */
+  const SMK = { flip: 0, n: 0, no: 0, tex: [] }, tex3 = (label, n) => device.createTexture({ label, size: [n, n, n], dimension: '3d', format: HDR, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
+  SMK.l = tex3('smoke light', SLN).createView(); SMK.k = tex3('smoke shade', SLN).createView();
+  E.smokeFresh = false;                               // set: the next frame starts with clear air
+  /* the fine wisps [2026-12-29]: their pattern, and how far the air has carried it, twice over, each pair written in turn (WGSL_SMOKE_DRIFT) */
+  const WTX = device.createTexture({ label: 'smoke wisps', size: [WISPN, WISPN, WISPN], dimension: '3d', format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST }), WTV = WTX.createView(); let wispsMade = false;
+  const wispSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' });
+  function smokeGrid(n) {
+    if (SMK.n === n && !E.smokeFresh) return;
+    SMK.tex.forEach((t) => t.destroy()); SMK.tex = ['a', 'b', 'c'].map((k) => { const t = tex3('smoke ' + k, n); SMK[k] = t.createView(); return t; });
+    ['da', 'db', 'ea', 'eb'].forEach((k) => { const t = tex3('smoke ' + k, FN); SMK[k] = t.createView(); SMK.tex.push(t); });
+    if (!wispsMade) { wispsMade = true; device.queue.writeTexture({ texture: WTX }, wispNoise(), { bytesPerRow: WISPN * 4, rowsPerImage: WISPN }, [WISPN, WISPN, WISPN]); }   // (a new texture is empty)
+    SMK.n = n; SMK.no++; SMK.flip = 0; E.smokeFresh = false;
+  }
+  const T3 = { sampleType: 'float', viewDimension: '3d' }, O3 = { access: 'write-only', format: 'rgba16float', viewDimension: '3d' };
+  const smBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, texture: T3 }, { binding: 2, visibility: C, texture: T3 },
+    { binding: 3, visibility: C, storageTexture: O3 }, { binding: 4, visibility: C, sampler: { type: 'filtering' } }, { binding: 5, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 6, visibility: C, texture: T3 }] });
+  const smLtBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, texture: T3 }, { binding: 2, visibility: C, texture: T3 },
+    { binding: 3, visibility: C, storageTexture: O3 }, { binding: 4, visibility: C, sampler: { type: 'filtering' } }, { binding: 5, visibility: C, storageTexture: O3 }] });
+  const smDrBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: C, buffer: { type: 'uniform' } }, { binding: 1, visibility: C, texture: T3 }, { binding: 2, visibility: C, texture: T3 },
+    { binding: 3, visibility: C, storageTexture: O3 }, { binding: 4, visibility: C, sampler: { type: 'filtering' } }, { binding: 5, visibility: C, storageTexture: O3 }, { binding: 6, visibility: C, texture: T3 }] });
+  const smDrift = await device.createComputePipelineAsync({ layout: layoutOf(smDrBGL), compute: { module: await module(WGSL_SMOKE_DRIFT, 'smoke wisps'), entryPoint: 'drift' } });
+  const smMod = await module(WGSL_SMOKE, 'smoke'), smPL = layoutOf(smBGL), smLtMod = await module(WGSL_SMOKE_LIGHT, 'smoke light');
+  const smAdv = await device.createComputePipelineAsync({ layout: smPL, compute: { module: smMod, entryPoint: 'adv' } }), smAdv2 = await device.createComputePipelineAsync({ layout: smPL, compute: { module: smMod, entryPoint: 'adv2' } });
+  const smLight = await device.createComputePipelineAsync({ layout: layoutOf(smLtBGL), compute: { module: smLtMod, entryPoint: 'light' } });
+  const smGroups = (uniBuf) => { const mk = (a, c, out) => device.createBindGroup({ layout: smBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: SMK[a] }, { binding: 2, resource: FL.vA }, { binding: 3, resource: SMK[out] }, { binding: 4, resource: linear }, { binding: 5, resource: { buffer: SMACC } }, { binding: 6, resource: SMK[c] }] });
+    const lt = (a) => device.createBindGroup({ layout: smLtBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: SMK[a] }, { binding: 2, resource: LGv }, { binding: 3, resource: SMK.l }, { binding: 4, resource: linear }, { binding: 5, resource: SMK.k }] });
+    const dv = (a) => device.createBindGroup({ layout: flBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: FL.vB }, { binding: 2, resource: SMK[a] }, { binding: 3, resource: FL.div }, { binding: 4, resource: linear }, { binding: 5, resource: { buffer: FACC } }, { binding: 6, resource: noSmoke }] });
+    const ve = (a) => device.createBindGroup({ layout: flBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: FL.vA }, { binding: 2, resource: FL.curl }, { binding: 3, resource: FL.vB }, { binding: 4, resource: linear }, { binding: 5, resource: { buffer: FACC } }, { binding: 6, resource: SMK[a] }] });
+    const dr = (a, b, c, d) => device.createBindGroup({ layout: smDrBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: SMK[a] }, { binding: 2, resource: SMK[b] }, { binding: 3, resource: SMK[c] }, { binding: 4, resource: linear }, { binding: 5, resource: SMK[d] }, { binding: 6, resource: FL.vA }] });
+    return { no: SMK.no, drift: [dr('da', 'ea', 'db', 'eb'), dr('db', 'eb', 'da', 'ea')], adv: [mk('a', 'b', 'c'), mk('b', 'a', 'c')], adv2: [mk('c', 'a', 'b'), mk('c', 'b', 'a')], light: [lt('b'), lt('a')], div: [dv('a'), dv('b')], vel: [ve('a'), ve('b')] }; };   // (flip 0: a is carried into b, then b is lit)
+  const smDrawBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: FR, buffer: { type: 'uniform' } }, { binding: 1, visibility: FR, texture: T3 }, { binding: 2, visibility: FR, texture: T3 },
+    { binding: 3, visibility: FR, texture: { sampleType: 'depth' } }, { binding: 4, visibility: FR, sampler: { type: 'filtering' } }, { binding: 5, visibility: FR, texture: T3 }, { binding: 6, visibility: FR, texture: T3 }, { binding: 7, visibility: FR, texture: T3 }, { binding: 8, visibility: FR, sampler: { type: 'filtering' } }] });
   const smDrawMod = await module(WGSL_SMOKE_DRAW, 'smoke drawn'), smUpMod = await module(WGSL_SMOKE_UP, 'smoke up');
   const smDraw = device.createRenderPipeline({ layout: layoutOf(smDrawBGL), vertex: { module: smDrawMod, entryPoint: 'vs' }, fragment: { module: smDrawMod, entryPoint: 'fs', targets: [{ format: HDR }] }, primitive: { topology: 'triangle-list' } });
   const smUp = device.createRenderPipeline({ layout: postPL, vertex: { module: smUpMod, entryPoint: 'vs' }, fragment: { module: smUpMod, entryPoint: 'fs', targets: [{ format: HDR, blend: blendOver }] }, primitive: { topology: 'triangle-list' } });
   /* one bind group a pass (which textures it reads and writes), on a layer's own uniforms */
-  const flGroups = (uniBuf) => { const mk = (a, b, out) => device.createBindGroup({ layout: flBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: FL[a] }, { binding: 2, resource: FL[b] }, { binding: 3, resource: FL[out] }, { binding: 4, resource: linear }, { binding: 5, resource: { buffer: FACC } }] });
+  const flGroups = (uniBuf) => { const mk = (a, b, out) => device.createBindGroup({ layout: flBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: FL[a] }, { binding: 2, resource: FL[b] }, { binding: 3, resource: FL[out] }, { binding: 4, resource: linear }, { binding: 5, resource: { buffer: FACC } }, { binding: 6, resource: noSmoke }] });
     return { curl: mk('vA', 'div', 'curl'), vel: mk('vA', 'curl', 'vB'), div: mk('vB', 'curl', 'div'), jacA: mk('pA', 'div', 'pB'), jacB: mk('pB', 'div', 'pA'), grad: mk('pA', 'vB', 'vA') }; };
   const airBGL = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: FR, buffer: { type: 'uniform' } }, { binding: 1, visibility: FR, texture: { sampleType: 'float', viewDimension: '3d' } }, { binding: 2, visibility: FR, sampler: { type: 'filtering' } }, { binding: 3, visibility: FR, buffer: { type: 'read-only-storage' } }] });
   const hazeBuf = device.createBuffer({ label: 'flashing links in the haze', size: 16 + 96 * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -275,7 +301,7 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
     if (T && T.w === w && T.h === h) return;
     if (T) { [T.acc, T.scene, T.aux, T.shaft, T.air, T.smk, T.fb[0], T.fb[1], ...T.down, ...T.up, ...T.fl].forEach((t) => t.tex.destroy()); T.depth.destroy(); T.skin.destroy(); }
     canvas.width = w; canvas.height = h;
-    T = { w, h, acc: tex(w, h, 'samples'), scene: tex(w, h, 'scene'), aux: tex(w, h, 'aux'), shaft: tex(w >> 1, h >> 1, 'shaft'), air: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'air'), smk: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'smoke'), fb: [tex(w, h, 'fbA'), tex(w, h, 'fbB')], down: [], up: [], fbIdx: 0, fbLive: false };
+    T = { w, h, acc: tex(w, h, 'samples'), scene: tex(w, h, 'scene'), aux: tex(w, h, 'aux'), shaft: tex(w >> 1, h >> 1, 'shaft'), air: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'air'), smk: tex(2, 2, 'smoke'), fb: [tex(w, h, 'fbA'), tex(w, h, 'fbB')], down: [], up: [], fbIdx: 0, fbLive: false };
     T.depth = device.createTexture({ label: 'depth', size: [w, h], format: DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT }); T.depthV = T.depth.createView();
     T.skin = device.createTexture({ label: 'skin', size: [Math.max(2, Math.ceil(w / SKIN_DIV)), Math.max(2, Math.ceil(h / SKIN_DIV))], format: SKINF, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
     T.skinV = T.skin.createView(); T.skinBG = device.createBindGroup({ layout: skinBGL, entries: [{ binding: 0, resource: T.skinV }] });
@@ -317,11 +343,11 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
     const vA = L.gridA.createView(), vB = L.gridB.createView(), vC = L.gridC.createView(), vD = L.gridD.createView();
     L.simBG = device.createBindGroup({ layout: simBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.P } }, { binding: 2, resource: { buffer: L.G } },
       { binding: 3, resource: { buffer: L.acc } }, { binding: 4, resource: vA }, { binding: 5, resource: vB }, { binding: 6, resource: linear }, { binding: 7, resource: { buffer: laneBuf } }, { binding: 8, resource: vC }, { binding: 9, resource: { buffer: L.SOL } }, { binding: 10, resource: vD }, { binding: 11, resource: FL.vA }] });
-    L.fl = flGroups(uniBuf); L.flSplatBG = device.createBindGroup({ layout: flSplatBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.G } }, { binding: 2, resource: { buffer: L.P } }, { binding: 3, resource: { buffer: FACC } }, { binding: 4, resource: { buffer: SMACC } }] }); L.sm = smGroups(uniBuf);
+    L.fl = flGroups(uniBuf); L.flSplatBG = device.createBindGroup({ layout: flSplatBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.G } }, { binding: 2, resource: { buffer: L.P } }, { binding: 3, resource: { buffer: FACC } }, { binding: 4, resource: { buffer: SMACC } }] });
     L.gridBG = device.createBindGroup({ layout: gridBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.acc } }, { binding: 2, resource: vA }, { binding: 3, resource: vB }, { binding: 4, resource: { buffer: L.mask } }, { binding: 5, resource: vC }, { binding: 6, resource: vD }] });
     L.rebuildSh = () => { L.shadeBG = device.createBindGroup({ layout: shadeBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.P } }, { binding: 2, resource: { buffer: L.G } },
       { binding: 11, resource: L.shBv }, { binding: 12, resource: L.shDv }, { binding: 13, resource: cmpSmp },
-      { binding: 3, resource: { buffer: L.D } }, { binding: 4, resource: L.shAv }, { binding: 5, resource: linear }, { binding: 6, resource: { buffer: laneBuf } }, { binding: 7, resource: LGv }, { binding: 8, resource: { buffer: LACC } }, { binding: 9, resource: { buffer: L.SPK } }, { binding: 10, resource: { buffer: L.DZ } }] }); };
+      { binding: 3, resource: { buffer: L.D } }, { binding: 4, resource: L.shAv }, { binding: 5, resource: linear }, { binding: 6, resource: { buffer: laneBuf } }, { binding: 7, resource: LGv }, { binding: 8, resource: { buffer: LACC } }, { binding: 9, resource: { buffer: L.SPK } }, { binding: 10, resource: { buffer: L.DZ } }, { binding: 14, resource: SMK.k }] }); };
     L.airBG = device.createBindGroup({ layout: airBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: LGv }, { binding: 2, resource: linear }, { binding: 3, resource: { buffer: hazeBuf } }] });
     L.lgBG = device.createBindGroup({ layout: lgBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.G } }, { binding: 2, resource: { buffer: LACC } }, { binding: 3, resource: LGv }] });
     L.drawBG = device.createBindGroup({ layout: drawBGL, entries: [{ binding: 0, resource: { buffer: uniBuf } }, { binding: 1, resource: { buffer: L.D } }, { binding: 2, resource: { buffer: dummyDZ } }] });
@@ -406,7 +432,7 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
   sprites.bg = device.createBindGroup({ layout: drawBGL, entries: [{ binding: 0, resource: { buffer: sprites.U } }, { binding: 1, resource: { buffer: sprites.buf } }, { binding: 2, resource: { buffer: dummyDZ } }] });
 
   /* ---- per-stage GPU timing, where the browser offers it ---- */
-  const STAGES = ['sim', 'shadow', 'shade', 'draw', 'post'];
+  const STAGES = ['sim', 'shadow', 'shade', 'draw', 'post', 'air', 'smoke'];
   const timing = canTime ? {
     qs: device.createQuerySet({ type: 'timestamp', count: STAGES.length * 2 }),
     resolve: device.createBuffer({ size: STAGES.length * 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
@@ -488,16 +514,21 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
     }
     if (o.fluid && o.layers[0] && !DBG.noSim) {         // the simulated air: particles counted in, then one step of the air (see WGSL_FLUID)
       enc.clearBuffer(FACC); enc.clearBuffer(SMACC);
-      const g = enc.beginComputePass(), B = o.layers[0].layer.fl, n = FN / 4;
+      const L0 = o.layers[0].layer;
+      if (o.smoke) { if (!SMK.on) E.smokeFresh = true; smokeGrid(o.smoke.n); if (!L0.sm || L0.sm.no !== SMK.no) L0.sm = smGroups(L0.U); }   // (switched on: it starts from clear air)
+      SMK.on = !!o.smoke;
+      const g = enc.beginComputePass({ timestampWrites: stamp('air', true, true) }), B = L0.fl, n = FN / 4;
       g.setPipeline(flSplat);
       for (const x of o.layers) if (x.stirs || x.smokes) { g.setBindGroup(0, x.layer.flSplatBG); g.dispatchWorkgroups(Math.ceil(x.layer.n / WG)); }
       const run = (pipe, bg) => { g.setPipeline(flPipe[pipe]); g.setBindGroup(0, bg); g.dispatchWorkgroups(n, n, n); };
-      run('curl', B.curl); run('vel', B.vel); run('div', B.div);
+      run('curl', B.curl); run('vel', o.smoke ? L0.sm.vel[SMK.flip] : B.vel); run('div', o.smoke ? L0.sm.div[SMK.flip] : B.div);
       for (let k = 0; k < o.fluid.iters; k++) run('jacobi', k % 2 ? B.jacB : B.jacA);
       run('grad', B.grad);
       if (o.smoke) {                                    // the smoke: carried by the air just made, then the key light through it
-        const S2 = o.layers[0].layer.sm;
-        g.setPipeline(smAdv); g.setBindGroup(0, S2.adv[SMK.flip]); g.dispatchWorkgroups(SMN / 4, SMN / 4, SMN / 4);
+        const S2 = L0.sm, m = SMK.n / 4;
+        g.setPipeline(smAdv); g.setBindGroup(0, S2.adv[SMK.flip]); g.dispatchWorkgroups(m, m, m);
+        g.setPipeline(smAdv2); g.setBindGroup(0, S2.adv2[SMK.flip]); g.dispatchWorkgroups(m, m, m);
+        g.setPipeline(smDrift); g.setBindGroup(0, S2.drift[SMK.flip]); g.dispatchWorkgroups(n, n, n);
         g.setPipeline(smLight); g.setBindGroup(0, S2.light[SMK.flip]); g.dispatchWorkgroups(SLN / 4, SLN / 4, SLN / 4);
         SMK.flip = 1 - SMK.flip;
       }
@@ -569,10 +600,11 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
     if (o.smoke && o.fluid && o.layers[0] && !DBG.noSim) {   // the smoke, over the particles: at half size, then laid over the picture
       if (!half) { const pz = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: T.skinV, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } }); pz.end(); }   // (no front skin this frame: the smoke lies over everything)
       const now = SMK.flip ? 'b' : 'a';                 // (the copy this frame's step wrote)
-      const bgS = device.createBindGroup({ layout: smDrawBGL, entries: [{ binding: 0, resource: { buffer: o.layers[0].layer.U } }, { binding: 1, resource: SMK[now] }, { binding: 2, resource: SMK.l }, { binding: 3, resource: linear }, { binding: 4, resource: T.skinV }] });
-      const pa = enc.beginRenderPass({ colorAttachments: [{ view: T.smk.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+      const bgS = device.createBindGroup({ layout: smDrawBGL, entries: [{ binding: 0, resource: { buffer: o.layers[0].layer.U } }, { binding: 1, resource: SMK[now] }, { binding: 2, resource: SMK.l }, { binding: 3, resource: T.skinV }, { binding: 4, resource: linear }, { binding: 5, resource: SMK.flip ? SMK.db : SMK.da }, { binding: 6, resource: SMK.flip ? SMK.eb : SMK.ea }, { binding: 7, resource: WTV }, { binding: 8, resource: wispSmp }] });
+      const [sw, sh] = smokeSize(T.w, T.h, o.smoke.res); if (T.smk.w !== sw || T.smk.h !== sh) { T.smk.tex.destroy(); T.smk = tex(sw, sh, 'smoke'); }
+      const pa = enc.beginRenderPass({ colorAttachments: [{ view: T.smk.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }], timestampWrites: stamp('smoke', true, true) });
       pa.setPipeline(smDraw); pa.setBindGroup(0, bgS); pa.draw(3); pa.end();
-      const u = postBuf('smUp'); u.data.fill(0); u.data.set([0, 0, 1 / T.smk.w, 1 / T.smk.h]); device.queue.writeBuffer(u.buf, 0, u.data);
+      const u = postBuf('smUp'); u.data.fill(0); u.data.set([0.75, 0, 1 / T.smk.w, 1 / T.smk.h]); device.queue.writeBuffer(u.buf, 0, u.data);
       const bg = device.createBindGroup({ layout: postBGL, entries: [{ binding: 0, resource: { buffer: u.buf } }, { binding: 1, resource: linear }, { binding: 2, resource: T.smk.view }, { binding: 3, resource: blackRT.view }] });
       const pb = enc.beginRenderPass({ colorAttachments: [{ view: T.scene.view, loadOp: 'load', storeOp: 'store' }] });
       pb.setPipeline(smUp); pb.setBindGroup(0, bg); pb.draw(3); pb.end();

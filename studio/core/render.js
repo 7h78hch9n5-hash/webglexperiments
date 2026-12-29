@@ -19,6 +19,28 @@ const ch = new MessageChannel(), waiting = [];
 ch.port1.onmessage = () => { const f = waiting.shift(); if (f) f(); };
 const yieldNow = () => new Promise((r) => { waiting.push(r); ch.port2.postMessage(0); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/* the encoder's way of working: 'quality' where it works. Safari 27 takes frames in that mode and never gives one back, not even when
+   told to finish (measured on the Mac, 2026-12-29); in 'realtime' all come, in order. Every browser on an iPhone is Safari inside. */
+const encoderMode = () => (/AppleWebKit/.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent) ? 'realtime' : 'quality');
+/* wait until the browser's encoder has room for another frame (most = how many may wait). Safari's holds on to some frames until
+   more come, so a count that has to fall first never does: when it has not moved for half a second, more frames are let in (as far
+   as memory goes, about 1 GB), then it is told to finish what it has. nap(ms) = a wait in real time, failed() = its error, if any,
+   px = pixels a frame. A copy of kit/gallery.js's: change both. */
+async function encoderRoom(enc, most, nap, failed, px) {
+  const top = Math.max(most * 2, Math.min(60, Math.floor(1e9 / ((px || 1) * 4))));
+  let q = enc.encodeQueueSize, still = 0, flushed = 0;
+  while (enc.encodeQueueSize > (enc.__room || most)) {
+    const e = failed(); if (e) throw e;
+    if (enc.state === 'closed') return;
+    await nap(5);
+    if (enc.encodeQueueSize !== q) { q = enc.encodeQueueSize; still = 0; continue; }
+    if (++still < 100) continue;
+    still = 0;
+    if ((enc.__room || most) < top) enc.__room = Math.min(top, (enc.__room || most) * 2);
+    else if (!flushed) { flushed = 1; enc.flush().catch(() => {}); }
+    else if (++flushed > 60) throw new Error('the browser\'s video encoder stopped answering');
+  }
+}
 
 function loadMuxer(base) {
   if (window.Mp4Muxer) return Promise.resolve();
@@ -37,7 +59,7 @@ async function videoConfig(W, H, fps, quality) {
   tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
   tries.push({ codec: 'vp09.00.51.08', mux: 'vp9' }, { codec: 'av01.0.12M.08', mux: 'av1' });     // browsers without H.264 / HEVC
   for (const t of tries) {
-    const probe = { codec: t.codec, width: W, height: H, bitrate, framerate: fps, latencyMode: 'quality' };
+    const probe = { codec: t.codec, width: W, height: H, bitrate, framerate: fps, latencyMode: encoderMode() };
     if (t.mux === 'avc') probe.avc = { format: 'avc' };
     try { const s = await VideoEncoder.isConfigSupported(probe); if (s.supported) return { enc: probe, mux: t.mux }; } catch (e) {}
   }
@@ -95,14 +117,14 @@ export async function renderVideo(job, S, onProgress, stop) {
       const ad = new AudioData({ format: 'f32-planar', sampleRate: pcm.sr, numberOfFrames: n, numberOfChannels: pcm.chs, timestamp: Math.round(a * 1e6 / pcm.sr), data: planar });
       enc.encode(ad); ad.close();
       if (err) throw err;
-      while (enc.encodeQueueSize > 20) await sleep(2);
+      await encoderRoom(enc, 20, sleep, () => err);
     }
     await enc.flush(); enc.close();
     if (err) throw err;
   }
 
   let encErr = null;
-  const enc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: (e) => { encErr = e; } });
+  const enc = new VideoEncoder({ output: (c, m) => { try { muxer.addVideoChunk(c, m); } catch (e) { encErr = encErr || e; } }, error: (e) => { encErr = e; } });
   enc.configure(cfg.enc);
   const out = target(gl, W, H), prog = program(gl, FS_OUT, 'render-out'), px = new Uint8Array(W * H * 4);
 
@@ -129,7 +151,7 @@ export async function renderVideo(job, S, onProgress, stop) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       const vf = new VideoFrame(px, { format: 'RGBA', codedWidth: W, codedHeight: H, timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
       enc.encode(vf, { keyFrame: f % (fps * 2) === 0 }); vf.close();
-      while (enc.encodeQueueSize > 4) await sleep(2);
+      await encoderRoom(enc, 4, sleep, () => encErr, W * H);
       if (f % 2 === 0 || f === total - 1) {
         const el = (performance.now() - started) / 1000, left = el / (f + 1) * (total - f - 1);
         onProgress('Frame ' + (f + 1) + ' of ' + total + (f > 5 ? ' · about ' + fmtT(left) + ' left' : ''), (f + 1) / total);

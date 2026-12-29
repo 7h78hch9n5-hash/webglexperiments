@@ -721,7 +721,7 @@
       var ad = new AudioData({ format: 'f32-planar', sampleRate: pcm.sr, numberOfFrames: len, numberOfChannels: pcm.chs, timestamp: Math.round(a * 1e6 / pcm.sr), data: planar });
       enc.encode(ad); ad.close();
       if (err) throw err;
-      while (enc.encodeQueueSize > 20) await sleep(2);
+      await C.encoderRoom(enc, 20, sleep, function () { return err; });
     }
     await enc.flush(); enc.close();
     if (err) throw err;
@@ -1002,7 +1002,7 @@
     tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
     var cfg = null;
     for (var c = 0; c < tries.length && !cfg; c++) {
-      var probe = { codec: tries[c].codec, width: W_, height: H_, bitrate: bitrate, framerate: fps, latencyMode: 'quality' };
+      var probe = { codec: tries[c].codec, width: W_, height: H_, bitrate: bitrate, framerate: fps, latencyMode: C.encoderMode() };
       if (tries[c].mux === 'avc') probe.avc = { format: 'avc' };
       try { var sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) cfg = { enc: probe, mux: tries[c].mux }; } catch (e) {}
     }
@@ -1021,7 +1021,7 @@
       audio: pcm ? { codec: acfg.mux, numberOfChannels: pcm.chs, sampleRate: pcm.sr } : undefined, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
     if (pcm) { show('Encoding the sound…', 0); await soundEncode(muxer, acfg, pcm); }
     var encErr = null;
-    var enc = new VideoEncoder({ output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); }, error: function (e) { encErr = e; } });
+    var enc = new VideoEncoder({ output: function (chunk, meta) { try { muxer.addVideoChunk(chunk, meta); } catch (e) { encErr = encErr || e; } }, error: function (e) { encErr = e; } });
     enc.configure(cfg.enc);
     var out = (typeof OffscreenCanvas !== 'undefined') ? new OffscreenCanvas(W_, H_) : Object.assign(D.createElement('canvas'), { width: W_, height: H_ });
     var octx = out.getContext('2d');
@@ -1051,7 +1051,7 @@
       enc.encode(frame, { keyFrame: f % (fps * 2) === 0 });
       frame.close();
       if (lastQueue) await lastQueue.onSubmittedWorkDone();
-      while (enc.encodeQueueSize > 6) await sleep(4);
+      await C.encoderRoom(enc, 6, sleep, function () { return encErr; }, W_ * H_);
       if (f % 3 === 0 || f === total - 1) {
         var el = (realNow() - t1) / 1000, left = el / (f + 1) * (total - f - 1);
         show('Rendering ' + W_ + ' × ' + H_ + ' · frame ' + (f + 1) + ' of ' + total + ' · ' + (f > 5 ? fmtT(left) + ' left' : 'starting'), (f + 1) / total);
