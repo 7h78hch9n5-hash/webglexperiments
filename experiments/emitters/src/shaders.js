@@ -439,7 +439,9 @@ const WGSL_SMOKE_DRAW = WGSL_SMOKE_HEAD + `
 /* the fine pattern here, about -1..1; far: how much of its smallest part a pixel can still show */
 fn wisp1(q: vec3f, far: f32) -> f32 {
   let a = textureSampleLevel(tW, rep, q * 2.7, 0.0).xy * 2.0 - 1.0; var n = a.x * 0.55 + a.y * 0.6;
-  if (far > 0.02) { let b = textureSampleLevel(tW, rep, q.yzx * 10.3 + 0.37, 0.0).xy * 2.0 - 1.0; n += (b.x * 0.3 + b.y * 0.36) * far; }
+  if (far > 0.02) { let b = textureSampleLevel(tW, rep, q.yzx * 10.3 + 0.37, 0.0).xy * 2.0 - 1.0; n += (b.x * 0.28 + b.y * 0.46) * min(far, 1.0);
+    let near = clamp(far * 2.9 - 3.05, 0.0, 1.0);        // far runs to 1.4: (right up close: one size finer still)
+    if (near > 0.02) { let c = textureSampleLevel(tW, rep, q.zxy * 31.0 + 0.71, 0.0).xy * 2.0 - 1.0; n += (c.x * 0.16 + c.y * 0.26) * near; } }
   return n;
 }
 fn wisps(u: vec3f, far: f32) -> f32 {
@@ -489,9 +491,9 @@ fn smooth3(p: vec3f) -> vec4f {
     let wall = smoothstep(0.0, 0.08, eg); var den = sdens(s) * wall; if (den < 0.002) { continue; }
     var relief = 1.0;
     if (fine) {                                          // finer than the grid: half steps here, and each lump lit and shaded by what lies just toward the light
-      last = st * 0.5; let far = clamp(1.6 - at * U.smI2.x / (2.0 * ext) * 330.0 * U.smI.w, 0.0, 1.0);
-      den = opened(den, wisps(u, far)); let q = u + ldir;
-      relief = exp(-clamp((opened(sdens(textureSampleLevel(tS, smp, q, 0.0)) * wall, wisps(q, far)) - den) * 0.75, -1.1, 2.2) * min(U.smI.z * 1.3, 1.0));
+      last = st * 0.5; let far = clamp(1.6 - at * U.smI2.x / (2.0 * ext) * 330.0 * U.smI.w, 0.0, 1.4);
+      let b0 = den; den = opened(b0, wisps(u, far)); let q = u + ldir; let b1 = sdens(textureSampleLevel(tS, smp, q, 0.0)) * wall;
+      relief = exp(-clamp((opened(b1, wisps(q, far)) - den - (b1 - b0) * 0.8) * 0.9, -0.55, 2.2) * min(U.smI.z * 1.3, 1.0));
       if (den < 0.002) { continue; }
     }
     let od = den * U.smP.x * last / (2.0 * ext) * 6.0; let a = 1.0 - exp(-od);
