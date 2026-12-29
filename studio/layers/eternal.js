@@ -1633,7 +1633,7 @@ function engine(gl) {
     },
     render(out, f, V) {
       for (const k in DEFAULTS) P[k] = typeof DEFAULTS[k] === 'boolean' ? V[k] === 'on' : V[k];
-      dpr = f.unit; const w = f.W / dpr, h = f.H / dpr, sized = Math.abs(w - W) > 0.5 || Math.abs(h - H) > 0.5 || !N; W = w; H = h;
+      dpr = f.unit; const w = f.W / dpr, h = f.H / dpr, sized = Math.abs(w - W) > 8 || Math.abs(h - H) > 8 || !N; W = w; H = h;
       if (tScene.w !== f.W || tScene.h !== f.H) { [tScene, ...tAcc].forEach(t => t.resize(f.W, f.H)); bl.forEach((p, i) => p.forEach(t => t.resize(f.W >> (i + 1), f.H >> (i + 1)))); last = null; }
       if (extra < 0) extra = hash1(f.t * 5.13 + 3) * 100; if (f.jumped) extra = 0;
       P.seed += extra;

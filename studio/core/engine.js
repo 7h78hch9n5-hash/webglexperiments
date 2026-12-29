@@ -26,7 +26,7 @@ precision highp float;
 uniform sampler2D uBase, uLayer, uPrev;
 uniform vec4 uMix;       // two looks of one layer crossing over: kind (1 fade, 2 blocks, 3 wipe), amount, seed, way; uPrev has the old look
 uniform mat3 uInv;
-uniform vec2 uRes;
+uniform vec2 uRes, uLs;     // the picture; the layer's own canvas (the same, unless it was cropped: canvas-size.js)
 uniform float uOp, uFlash;
 uniform int uMode;
 uniform vec4 uTr;        // a transition on this layer (core/trans.js): kind (1 glitch, 2 blocks, 3 wipe), amount, step, way
@@ -46,7 +46,7 @@ vec3 bl(vec3 b, vec3 s) {
 float h2(float a, float b) { return fract(sin(a * 127.1 + b * 311.7) * 43758.5453); }
 vec4 lay(vec2 pix) {
   vec2 sp = (uInv * vec3(pix, 1.0)).xy;
-  vec2 uv = vec2(sp.x / uRes.x, 1.0 - sp.y / uRes.y);
+  vec2 uv = vec2(sp.x / uLs.x, 1.0 - sp.y / uLs.y);
   return (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? vec4(0.0) : texture(uLayer, uv);
 }
 void main() {
@@ -184,7 +184,7 @@ export function createEngine(gl, hooks = {}) {
     const vals = E.liveOf(layer);
     return {
       gl, engine: E, layer,
-      get W() { return E.W; }, get H() { return E.H; }, get unit() { return E.unit; }, get ref() { return E.ref; },
+      get W() { return (rec.sz || E).W; }, get H() { return (rec.sz || E).H; }, get unit() { return (rec.sz || E).unit; }, get ref() { return (rec.sz || E).ref; },
       values: vals,
       saved: layer.values,
       // the layer changes a value itself. On a layer with looks that holds until the look changes (it is not saved), unless a
@@ -216,7 +216,7 @@ export function createEngine(gl, hooks = {}) {
         for (const k in d) if (!(k in layer.values)) layer.values[k] = d[k];
         Object.assign(E.liveOf(layer), layer.values);
         rec.seen = Object.assign({}, layer.values);          // what it was built with (core/looks.js settle)
-        if (rec.inst.resize && E.W) rec.inst.resize(E.W, E.H);
+        rec.told = null;                                     // (told its size before it first draws: sizeOf)
       } catch (e) { rec.error = e.message || String(e); console.error(e); if (hooks.error) hooks.error(layer, rec.error); }
       rec.pending = false;
       if (hooks.ready) hooks.ready(layer);
@@ -244,7 +244,7 @@ export function createEngine(gl, hooks = {}) {
     const live = new Set();
     comp.layers.forEach((l) => { live.add(l.id); if (!E.inst.has(l.id)) makeLayer(l); });
     for (const [id, g] of E.ghosts) { const l = comp.layers.find((x) => x.id === id); if (!l) { E.ghosts.delete(id); continue; } live.add(g.id); g.fx = ghostFx(l); }
-    for (const [id, rec] of E.inst) if (!live.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} rec.rt.dispose(); E.inst.delete(id); }
+    for (const [id, rec] of E.inst) if (!live.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} rec.rt.dispose(); if (rec.tmp) rec.tmp.forEach((t) => t.dispose()); E.inst.delete(id); }
     const liveFx = new Set();
     [comp.master].concat(comp.layers).forEach((o) => o.fx.forEach((f) => { liveFx.add(f.id); if (!E.fx.has(f.id)) makeFx(f); }));
     for (const g of E.ghosts.values()) g.fx.forEach((f) => { liveFx.add(f.id); if (!E.fx.has(f.id)) makeFx(f); });
@@ -252,7 +252,7 @@ export function createEngine(gl, hooks = {}) {
   };
   /* a layer's second instance (core/looks.js): made or let go, and swapped with the first */
   const ghostFx = (l) => l.fx.map((f) => ({ id: ghostId(f.id), kind: f.kind, on: f.on, values: f.values }));
-  const drop = (map, id) => { const rec = map.get(id); if (!rec) return; E.live.delete(id); map.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} if (rec.rt) rec.rt.dispose(); };
+  const drop = (map, id) => { const rec = map.get(id); if (!rec) return; E.live.delete(id); map.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} if (rec.rt) rec.rt.dispose(); if (rec.tmp) rec.tmp.forEach((t) => t.dispose()); };
   E.ghost = (l, want) => {
     let g = E.ghosts.get(l.id);
     if (!want) { if (g) { E.ghosts.delete(l.id); drop(E.inst, g.id); g.fx.forEach((f) => drop(E.fx, f.id)); } return null; }
@@ -283,8 +283,29 @@ export function createEngine(gl, hooks = {}) {
     if (W === E.W && H === E.H) return;
     E.W = W; E.H = H; E.unit = Math.min(W, H) / 1080; E.ref = Math.min(H, W * 9 / 16);
     E.acc.concat(E.tmp, E.acc3 || []).forEach((t) => t.resize(W, H));
-    for (const rec of E.inst.values()) { rec.rt.resize(W, H); if (rec.inst && rec.inst.resize) rec.inst.resize(W, H); }
   };
+
+  /* The canvas a layer draws on. As a rule the picture's own. A layer that was cropped (canvas-size.js) keeps the canvas it had, larger than the picture:
+     layer.cv = [w, h] in the picture's short sides, its middle at _x _y, so what is inside the frame stays exactly as it was. Drawn at most MOST pixels large. */
+  const MOST = 12e6, SIDE = 8192;
+  const sizes = (W, H) => ({ W, H, unit: Math.min(W, H) / 1080, ref: Math.min(H, W * 9 / 16) });
+  function sizeOf(layer, rec) {
+    const cv = !rec.kind.ownsTransform && !(E.refit && E.refit.has(layer.id)) && layer.cv;
+    let q = 1, w = E.W, h = E.H;
+    if (cv) { const s = Math.min(E.W, E.H); w = cv[0] * s; h = cv[1] * s; q = Math.min(1, Math.sqrt(MOST / (w * h)), SIDE / Math.max(w, h)); }
+    const W = Math.max(2, Math.round(w * q)), H = Math.max(2, Math.round(h * q)), z = rec.sz;
+    if (!z || z.W !== W || z.H !== H || rec.rt.w !== W || rec.rt.h !== H || rec.told !== rec.inst) {
+      rec.sz = sizes(W, H); rec.told = rec.inst; rec.rt.resize(W, H); if (rec.inst && rec.inst.resize) rec.inst.resize(W, H);
+      if (cv) { rec.tmp = rec.tmp || [target(gl, 4, 4, { float: true }), target(gl, 4, 4, { float: true })]; rec.tmp.forEach((t) => t.resize(W, H)); }
+      else if (rec.tmp) { rec.tmp.forEach((t) => t.dispose()); rec.tmp = null; }
+    }
+    rec.lw = w; rec.lh = h;                                // how large it is on the picture
+    return rec.sz;
+  }
+  /* its place on the picture; E.refit: ids that fill the picture whatever they hold (a new shape being tried in the canvas tool) */
+  const placeOf = (id, v) => (E.refit && E.refit.has(id) ? { px: E.W / 2, py: E.H / 2, s: 1, r: 0 } : { px: v._x / 100 * E.W, py: v._y / 100 * E.H, s: Math.max(1e-4, v._scale), r: v._rot });
+  /* the unit a layer's effects count in: after a crop they keep the size they had */
+  const fxUnit = (o, f) => (o.fxk && o.fxk !== 1 ? Object.assign({}, f, { unit: f.unit * o.fxk }) : f);
 
   /* what a layer says can be followed in its picture (inst.track: [{ id, name, tip, points() }], points in shares of its picture), for the Tracker:
      f.things(id) = [{ x, y (px of the picture the effect works on), w, id }], or null when no layer there has it */
@@ -293,12 +314,12 @@ export function createEngine(gl, hooks = {}) {
     let c = 1, s = 0, k = 1; if (xf) { const r = xf.r * Math.PI / 180; c = Math.cos(r); s = Math.sin(r); k = xf.s; }
     return t.points().map((q) => { const x = q.x * W, y = q.y * H, a = (x - W / 2) * k, b = (y - H / 2) * k; return { x: xf ? xf.px + c * a - s * b : x, y: xf ? xf.py + s * a + c * b : y, w: q.w, id: q.id }; });
   }
-  function runFx(list, src, f) {
+  function runFx(list, src, f, tmp = E.tmp) {
     for (const fx of list) {
       const lv = E.live.get(fx.id);
       if (lv && lv.__on != null ? !lv.__on : !fx.on) continue;
       const rec = E.fx.get(fx.id); if (!rec || !rec.inst) continue;
-      const dst = src === E.tmp[0] ? E.tmp[1] : E.tmp[0], p = lv && lv.__play;
+      const dst = src === tmp[0] ? tmp[1] : tmp[0], p = lv && lv.__play;
       let v = lv || fx.values, g = f;
       // when it plays (core/play.js): an effect that times itself is told; any other is left out, or drawn as strong as it is
       if (rec.kind.timed) g = Object.assign({}, f, { play: p || null });
@@ -324,7 +345,7 @@ export function createEngine(gl, hooks = {}) {
   E.prepare = async (comp, clock) => {
     const f = { t: clock.t, beats: clock.beats, tempo: clock.tempo, rendering: true, jumped: !!clock.jumped, W: E.W, H: E.H, unit: E.unit }, all = [];
     const pad = Math.max(0, ...(comp.trans || []).map((x) => x.len / 2));
-    for (const layer of comp.layers) for (const id of [layer.id, ghostId(layer.id)]) { const r = E.inst.get(id); if (layer.on && r && r.inst && r.inst.prepare) all.push(r.inst.prepare(Object.assign({ showing: clock.beats >= (layer.in || 0) - pad && (layer.out == null || clock.beats < layer.out + pad) }, f))); }
+    for (const layer of comp.layers) for (const id of [layer.id, ghostId(layer.id)]) { const r = E.inst.get(id); if (layer.on && r && r.inst && r.inst.prepare) all.push(r.inst.prepare(Object.assign({ showing: clock.beats >= (layer.in || 0) - pad && (layer.out == null || clock.beats < layer.out + pad) }, f, sizeOf(layer, r)))); }
     if (all.length) await Promise.all(all);
   };
   E.render = (comp, clock) => {
@@ -333,7 +354,7 @@ export function createEngine(gl, hooks = {}) {
     let a = E.acc[0], b = E.acc[1], spare = E.acc3;
     base.things = (id) => {                                 // for the whole picture and effects layers: every layer drawn so far
       let all = null;
-      for (const layer of comp.layers) { const r = E.inst.get(layer.id); if (!r || r.drawn !== E.n || r.kind.ownsTransform) continue; const v = E.live.get(layer.id) || layer.values, q = thingsOf(r, id, W, H, { px: v._x / 100 * W, py: v._y / 100 * H, s: v._scale, r: v._rot }); if (q) all = (all || []).concat(q.map((p) => Object.assign(p, { id: layer.id + p.id }))); }
+      for (const layer of comp.layers) { const r = E.inst.get(layer.id); if (!r || r.drawn !== E.n || r.kind.ownsTransform) continue; const v = E.live.get(layer.id) || layer.values, q = thingsOf(r, id, r.lw || W, r.lh || H, placeOf(layer.id, v)); if (q) all = (all || []).concat(q.map((p) => Object.assign(p, { id: layer.id + p.id }))); }
       return all;
     };
     const bg = hexRGB(comp.bg);
@@ -344,7 +365,7 @@ export function createEngine(gl, hooks = {}) {
       const v = E.live.get(layer.id) || layer.values;
       // the look going out, under the one coming in (core/looks.js)
       const gh = E.ghosts.get(layer.id), gr = gh && E.inst.get(gh.id), gv = gh && E.live.get(gh.id);
-      const base0 = a; let crossed = false;
+      const base0 = a; let crossed = false; if (gh) gh.cv = layer.cv;
       if (gr && gr.inst && gv && !gv.__hide) { if (one(gh, gr, gv, a, b)) { [a, b] = [b, a]; crossed = true; } }
       else if (gr && gr.inst) {
         gr.lag = base.jumped ? 0 : gr.lag + base.dt;
@@ -357,9 +378,9 @@ export function createEngine(gl, hooks = {}) {
         // an effects layer: its effects work on everything under it, laid back over with its opacity and blend
         const f = Object.assign({ xf: null, inv: null }, base);
         if (rec.jump) { f.jumped = true; rec.jump = false; }
-        const src = runFx(layer.fx, a, f);
+        const src = runFx(layer.fx, a, fxUnit(layer, f));
         if (src === a) continue;
-        draw(gl, P.comp, b, { uBase: { tex: a.tex }, uLayer: { tex: src.tex }, uPrev: { tex: a.tex }, uMix: [0, 0, 0, 0], uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)),
+        draw(gl, P.comp, b, { uBase: { tex: a.tex }, uLayer: { tex: src.tex }, uPrev: { tex: a.tex }, uMix: [0, 0, 0, 0], uRes: [W, H], uLs: [W, H], uOp: Math.max(0, Math.min(1, v._op)),
           uMode: { i: BLEND_ID[v._blend] || 0 }, uInv: IDN, uTr: tr, uFlash: flash });
         [a, b] = [b, a];
         continue;
@@ -376,25 +397,25 @@ export function createEngine(gl, hooks = {}) {
     function one(layer, rec, v, from, to, prev) {
       const tr = v.__tr || [0, 0, 0, 0], flash = v.__flash || 0;
       const own = !!rec.kind.ownsTransform;
-      const xf = { px: v._x / 100 * W, py: v._y / 100 * H, s: Math.max(1e-4, v._scale), r: v._rot, k: Math.max(1e-4, v._scale) * E.unit };
-      const f = Object.assign({ xf, inv: inverse(xf, xf.k, 0, 0) }, base);
+      const xf = placeOf(layer.id.replace('~', ''), v); xf.k = xf.s * E.unit;
+      const f = Object.assign({ xf, inv: inverse(xf, xf.k, 0, 0) }, base, sizeOf(layer, rec));
       // time it was not drawn: caught up when short, else it starts from where the clock is, as after a jump
       if (rec.jump || rec.lag > 1) f.jumped = true; else if (!f.jumped) f.dt += rec.lag;
       rec.jump = false; rec.lag = 0;
       rec.inv = f.inv;                                     // kept for E.pick
-      rec.cinv = own ? null : inverse(xf, xf.s, W / 2, H / 2);   // and for the outline
+      rec.cinv = own ? null : inverse(xf, xf.s, rec.lw / 2, rec.lh / 2);   // and for the outline
       bindTarget(gl, rec.rt, true);
       try { rec.inst.render(rec.rt, f); } catch (e) { console.error(e); rec.inst = null; rec.error = e.message; if (hooks.error) hooks.error(layer, rec.error); return false; }
       rec.drawn = E.n; f.things = (id) => thingsOf(rec, id, rec.rt.w, rec.rt.h);
-      const src = runFx(layer.fx, rec.rt, f);
+      const src = runFx(layer.fx, rec.rt, fxUnit(layer, f), rec.tmp || E.tmp);
       if (E.wantBounds === layer.id) { E.wantBounds = null; rec.bnd = measure(rec, src); }
       draw(gl, P.comp, to, {
-        uBase: { tex: from.tex }, uLayer: { tex: src.tex }, uPrev: { tex: (prev || from).tex }, uMix: prev ? v.__mix : [0, 0, 0, 0], uRes: [W, H], uOp: Math.max(0, Math.min(1, v._op)), uMode: { i: BLEND_ID[v._blend] || 0 },
+        uBase: { tex: from.tex }, uLayer: { tex: src.tex }, uPrev: { tex: (prev || from).tex }, uMix: prev ? v.__mix : [0, 0, 0, 0], uRes: [W, H], uLs: own ? [W, H] : [rec.lw, rec.lh], uOp: Math.max(0, Math.min(1, v._op)), uMode: { i: BLEND_ID[v._blend] || 0 },
         uInv: own ? IDN : rec.cinv, uTr: tr, uFlash: flash,
       });
       return true;
     }
-    const out = runFx(comp.master.fx, a, base);
+    const out = runFx(comp.master.fx, a, fxUnit(comp.master, base));
     E.result = out;
     E.ms = performance.now() - t0;
     return out;
@@ -417,20 +438,25 @@ export function createEngine(gl, hooks = {}) {
         continue;
       }
       if (!rec.kind.ownsTransform) {
-        const xf = { px: lv._x / 100 * W, py: lv._y / 100 * H, s: Math.max(1e-4, lv._scale), r: lv._rot };
-        const m = inverse(xf, xf.s, W / 2, H / 2);
-        x = m[0] * px + m[3] * py + m[6]; y = m[1] * px + m[4] * py + m[7];
+        const lw = rec.lw || W, lh = rec.lh || H, xf = placeOf(layer.id, lv), m = inverse(xf, xf.s, lw / 2, lh / 2), t = rec.rt;
+        x = (m[0] * px + m[3] * py + m[6]) * t.w / lw; y = (m[1] * px + m[4] * py + m[7]) * t.h / lh;
       }
-      if (x < 0 || y < 0 || x >= W || y >= H) continue;
       const t = rec.rt;
+      if (x < 0 || y < 0 || x >= t.w || y >= t.h) continue;
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
       let a;
-      if (t.float) { gl.readPixels(Math.floor(x), Math.floor(H - 1 - y), 1, 1, gl.RGBA, gl.FLOAT, f32); a = f32[3]; }
-      else { gl.readPixels(Math.floor(x), Math.floor(H - 1 - y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, u8); a = u8[3] / 255; }
+      if (t.float) { gl.readPixels(Math.floor(x), Math.floor(t.h - 1 - y), 1, 1, gl.RGBA, gl.FLOAT, f32); a = f32[3]; }
+      else { gl.readPixels(Math.floor(x), Math.floor(t.h - 1 - y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, u8); a = u8[3] / 255; }
       if (a * Math.min(1, lv._op) >= minAlpha) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); return layer.id; }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return null;
+  };
+
+  /* a point of the picture (0..1) on a layer's own canvas (0..1): the same, unless the layer was moved or cropped */
+  E.local = (id, u, v) => {
+    const rec = E.inst.get(id), m = rec && rec.cinv; if (!m) return [u, v];
+    const x = u * E.W, y = v * E.H; return [(m[0] * x + m[3] * y + m[6]) / rec.lw, (m[1] * x + m[4] * y + m[7]) / rec.lh];
   };
 
   /* where the selected layer is on the picture: its four corners (0..1 of the picture, from the top left) round what it drew
@@ -445,7 +471,7 @@ export function createEngine(gl, hooks = {}) {
     return rec.bnd || null;
   };
   function measure(rec, src) {
-    const W = E.W, H = E.H, bx = Math.ceil(W / 64), by = Math.ceil(H / 36);
+    const W = src.w, H = src.h, bx = Math.ceil(W / 64), by = Math.ceil(H / 36);
     draw(gl, P.bounds, BT, { uTex: { tex: src.tex }, uBlock: { iv: [bx, by] }, uSize: { iv: [W, H] } });
     const px = new Uint8Array(64 * 36 * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, BT.fb); gl.readPixels(0, 0, 64, 36, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -464,7 +490,7 @@ export function createEngine(gl, hooks = {}) {
       if (Math.abs(det) < 1e-12) return null;
       fw = (x, y) => { const X = x - e, Y = y - f2; return [(d * X - cc * Y) / det, (-b2 * X + a * Y) / det]; };
     }
-    return c.map(([x, y]) => { const q = fw ? fw(x, y) : [x, y]; return [q[0] / W, q[1] / H]; });
+    return c.map(([x, y]) => { const q = fw ? fw(x * rec.lw / W, y * rec.lh / H) : [x, y]; return [q[0] / E.W, q[1] / E.H]; });
   };
 
   /* put the result on screen, fitted into rect [x, y, w, h] (device pixels, top-left origin) */

@@ -19,7 +19,7 @@ import { playRows, playChange, tickSteps, redrawSteps } from './steps.js';
 import { ensurePlay, playOf, placePat } from './core/play.js';
 import { createLive } from './core/live.js';
 import { createLibrary, presetPic } from './library.js';
-import { createCanvasTool, cropLayers } from './canvas-size.js';
+import { createCanvasTool, cropLayers, resizeLayers, fillAgain } from './canvas-size.js';
 import { openPicture, pictureSize, sendPicture } from './picture.js';
 import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline, learnNote, firstTrack, tracksUsed } from './signals.js';
 
@@ -335,7 +335,7 @@ function layerAct(a, id, dragging) {
   else if (a === 'dup' && !comp.keys) comp.keys = {};
   if (a === 'dup') {
     const c = JSON.parse(JSON.stringify(L)), d = newLayer(comp, L.kind, L.name + ' copy', c.values);
-    d.on = L.on; d.fx = c.fx.map((f) => { const x = newFx(comp, f.kind, f.values); x.on = f.on; if (f.play) x.play = f.play; return x; });
+    d.on = L.on; if (L.cv) d.cv = c.cv; if (L.fxk) d.fxk = L.fxk; d.fx = c.fx.map((f) => { const x = newFx(comp, f.kind, f.values); x.on = f.on; if (f.play) x.play = f.play; return x; });
     if (c.looks) { d.looks = c.looks; d.looks.forEach((bl) => { comp.n++; bl.id = 'k' + comp.n; const fx = {}; c.fx.forEach((f, j) => { if (bl.fx && bl.fx[f.id]) fx[d.fx[j].id] = bl.fx[f.id]; }); bl.fx = fx; }); }
     if (c.lookFx === false) d.lookFx = false;
     (comp.scenes || []).forEach((s) => { const q = s.cells[L.id]; if (!q) return; const x = s.cells[d.id] = JSON.parse(JSON.stringify(q)); ['fx', 'play'].forEach((n) => { const o = {}; c.fx.forEach((f, j) => { if (x[n] && x[n][f.id]) o[d.fx[j].id] = x[n][f.id]; }); x[n] = o; }); });
@@ -382,6 +382,7 @@ function splitLayer(id, b) {
 function openComp(c) {
   if (!c) return;
   if (live.on) setLive(false);
+  if (canvasTool) canvasTool.set(false);
   comp = c; clock.tempo = comp.tempo || 120;
   ioDefaults(comp); mod.reset(); filePlayer.reset(); forgetSpecs();
   engine.sync(comp); drawLeft(); buildInspector(); store.save(comp);
@@ -520,9 +521,13 @@ function fxAct(owner, a, id) {
 
 const ASPECTS = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '4:3': [4, 3], '21:9': [21, 9] };
 function aspectOf(c) { let best = '16:9', d = 1e9; for (const k in ASPECTS) { const e = Math.abs(ASPECTS[k][0] / ASPECTS[k][1] - c.w / c.h); if (e < d) { d = e; best = k; } } return d < 0.01 ? best : 'free'; }
+/* a layer that fills the picture (type, shapes and lights have a place and a size of their own) */
+const fills = (L) => !(LAYERS[L.kind] && LAYERS[L.kind].ownsTransform);
+/* the picture takes a new size: every layer is fitted to it */
+function resizeComp(w, h) { resizeLayers(comp, w, h, fills).forEach((L) => fillAgain(comp, L)); comp.w = w; comp.h = h; }
 function setSize(aspect, res) {
   const a = ASPECTS[aspect] || [comp.w, comp.h], s = +res || 1080;
-  if (a[0] >= a[1]) { comp.h = s; comp.w = Math.round(s * a[0] / a[1] / 2) * 2; } else { comp.w = s; comp.h = Math.round(s * a[1] / a[0] / 2) * 2; }
+  if (a[0] >= a[1]) resizeComp(Math.round(s * a[0] / a[1] / 2) * 2, s); else resizeComp(s, Math.round(s * a[1] / a[0] / 2) * 2);
 }
 
 const shortcuts = {};
@@ -556,8 +561,8 @@ function buildInspector() {
     tabs = [{ id: 'comp', name: 'Composition', groups: [
       { name: 'Picture', open: true, rows: [
         { k: 'c_aspect', type: 'chips', shapes: true, label: 'Shape', value: '16:9', options: Object.keys(ASPECTS).map((k) => [k, k]).concat([['free', 'Own']]) },
-        { k: 'c_res', type: 'chips', seg: true, label: 'Resolution', value: '1080', options: [['720', '720p'], ['1080', '1080p'], ['1440', '1440p'], ['2160', '4K']] },
-        { type: 'buttons', buttons: [{ label: 'Crop or resize on the picture', onClick: () => canvasTool.set(true) }] },
+        { k: 'c_res', type: 'chips', seg: true, label: 'Export size', value: '1080', tip: 'The pixels of the exported video, on its shorter side. On screen the picture is only fitted into the room between the panels.', options: [['720', '720p'], ['1080', '1080p'], ['1440', '1440p'], ['2160', '4K']] },
+        { type: 'buttons', buttons: [{ label: 'Resize or crop on the picture', onClick: () => canvasTool.set(true) }] },
         { type: 'color', colors: [{ k: 'c_bg', label: 'Background', value: '#000000' }] },
         { k: 'c_tempo', label: 'Tempo', min: 40, max: 240, step: 0.5, value: 120, format: (v) => v.toFixed(1) + ' bpm' },
         { k: 'c_preview', type: 'chips', seg: true, label: 'Preview', value: 'full', options: [['full', 'Full'], ['half', 'Half'], ['quarter', 'Quarter']],
@@ -596,7 +601,8 @@ function buildInspector() {
         { k: '_y', label: 'Down', min: -50, max: 150, step: 0.1, neutral: false, value: 50, format: (v) => v.toFixed(1) + '%', tip: 'From the top (0%) to the bottom (100%).' },
         { k: '_scale', label: 'Size', min: 0.05, max: 6, step: 0.01, value: 1, format: (v) => Math.round(v * 100) + '%' },
         { k: '_rot', label: 'Turn', min: -360, max: 360, step: 0.5, value: 0, format: (v) => v.toFixed(1) + '°' },
-      ] },
+      ].concat(L.cv ? [{ type: 'note', text: 'Cropped: part of it lies outside the picture.' }, { type: 'buttons', buttons: [{ label: 'Fill the picture again', onClick: () => {
+        fillAgain(comp, L); if (comp.keys && comp.keys[L.id]) for (const q of ['_x', '_y', '_scale', '_rot']) delete comp.keys[L.id][q]; ctx.step = 'Fill the picture'; buildInspector(); tl.redraw(); save(); } }] }] : []) },
       { name: 'Mix', open: true, rows: [
         { k: '_op', label: 'Opacity', min: 0, max: 1, step: 0.001, value: 1, format: (v) => Math.round(v * 100) + '%' },
         { k: '_blend', type: 'chips', label: 'Blend', value: 'normal', options: BLENDS },
@@ -836,6 +842,7 @@ function renderChange(k, v) {
 }
 async function startRender() {
   if (rendering) return;
+  canvasTool.set(false);
   if (live.on) { setLive(false); say('The timeline is rendered: what Live records goes there.'); }
   const r = R0(), [a, b] = renderSpan();
   rendering = { stop: false };
@@ -895,7 +902,9 @@ buildInspector();
 booted = true;
 
 /* ------------------------------------------------------------------ the frame -------------------------------------------- */
-/* the picture sits between the two panels, as large as fits, in the composition's shape */
+/* the picture sits between the two panels, as large as fits, in the composition's shape (or the one the canvas tool is trying). Only the screen's business:
+   the pixels of the export are comp.w × comp.h, whatever is open */
+const trying = { w: 0, h: 0 }, shape = () => (trying.w ? trying : comp);
 function stageRect() {
   const W = innerWidth, H = innerHeight;
   let l = 0, r = W;
@@ -907,13 +916,21 @@ function stageRect() {
   }
   // the timeline runs along the bottom between the panels; the picture has what is left above it
   const th = typeof tl !== 'undefined' ? tl.height() : 0, H2 = H - th;
-  const cr = typeof canvasTool !== 'undefined' && canvasTool.on, top = cr ? canvasTool.room() : 0;      // cropping: room for its bar, and to pull the frame outward
-  const pad = cr ? (W >= 820 ? 56 : 28) : W >= 820 ? 24 : 8, aw = r - l - pad * 2, ah = H2 - top - pad * 2, k = Math.max(0.01, Math.min(aw / comp.w, ah / comp.h));
-  const w = comp.w * k, h = comp.h * k;
+  const cr = typeof canvasTool !== 'undefined' && canvasTool.on, top = cr ? canvasTool.room() : 0;      // the canvas tool: room for its bar, and to pull its frame outward
+  const { w: cw, h: ch } = shape(), v = (cr && canvasTool.view) || { x: 0, y: 0, w: cw, h: ch };
+  const pad = cr && canvasTool.view ? (W >= 820 ? 48 : 28) : W >= 820 ? 24 : 8, aw = r - l - pad * 2, ah = H2 - top - pad * 2, k = Math.max(0.01, Math.min(aw / v.w, ah / v.h));
   // on a phone the panels are sheets over the bottom: the picture sits at the top
-  return { x: l + (r - l - w) / 2, y: W >= 820 ? top + (H2 - top - h) / 2 : top + pad, w, h, cx: (l + r) / 2, l, r };
+  return { x: (l + r) / 2 - (v.x + v.w / 2) * k, y: (W >= 820 ? top + (H2 - top - v.h * k) / 2 : top + pad) - v.y * k, w: cw * k, h: ch * k, cx: (l + r) / 2, l, r, b: H2 };
 }
 
+/* The size the picture is drawn at on screen follows the room it has, but only once that has come to rest: a panel that slides open or a window being
+   dragged only scales what is there. (Every new size makes the layers start their trails and pictures afresh.) */
+const drawn = { w: 0, want: 0, t: 0, k: 0 };
+function drawnWidth(want, k, now) {
+  if (Math.abs(want - drawn.want) > 0.5) { drawn.want = want; drawn.t = now; }
+  if (!drawn.w || Math.abs(k - drawn.k) > 1e-4 || now - drawn.t > 220) { drawn.w = want; drawn.k = k; }
+  return drawn.w;
+}
 let fpsN = 0, fpsT = performance.now(), fpsText = '';
 let usedT = 0;
 function frame(now) {
@@ -933,11 +950,11 @@ function frame(now) {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const cw = Math.round(innerWidth * dpr), ch = Math.round(innerHeight * dpr);
   // the picture window (picture.js) gets its own copy at full size, drawn on the canvas under the edge of the page
-  const out = pictureSize(comp), W2 = out ? Math.max(cw, out.w) : cw, H2 = ch + (out ? out.h : 0);
+  const now2 = shape(), out = pictureSize(now2), W2 = out ? Math.max(cw, out.w) : cw, H2 = ch + (out ? out.h : 0);
   if (canvas.width !== W2 || canvas.height !== H2) { canvas.width = W2; canvas.height = H2; canvas.style.width = W2 / dpr + 'px'; canvas.style.height = H2 / dpr + 'px'; }
   const R = stageRect(), q = { full: 1, half: 0.5, quarter: 0.25 }[comp.preview || 'full'] || 1;
   // drawn at the size it shows on screen (never more than the composition itself)
-  const pw = out ? out.w : Math.min(comp.w, R.w * dpr * q), ph = pw * comp.h / comp.w;
+  const pw = out ? out.w : drawnWidth(Math.min(now2.w, R.w * dpr * q), now2.w / now2.h, now), ph = pw * now2.h / now2.w;
   engine.resize(pw, ph);
   // signals first: the sound and the .mid file as far as the clock has come, then reactions, then the live values
   stepOnce();
@@ -958,7 +975,7 @@ function frame(now) {
   followLooks(); followKeys();
   tl.tick(R);
   drawOutline(R);
-  canvasTool.tick(R, innerHeight - tl.height()); sizeLabel();
+  canvasTool.tick(R); sizeLabel(R);
   tickSignals(ctx, now);
   requestAnimationFrame(frame);
 }
@@ -974,7 +991,7 @@ const modeEl = document.createElement('div');
 modeEl.className = 'st-mode'; modeEl.setAttribute('role', 'radiogroup'); modeEl.setAttribute('aria-label', 'What the pointer does on the picture');
 modeEl.innerHTML = '<button type="button" data-m="select" role="radio" title="Click a layer to select it, drag to move it">Select</button>' +
   '<button type="button" data-m="interact" role="radio" title="The pointer plays the layers that follow it (I)">Interact</button>' +
-  '<i></i><button type="button" data-crop title="Crop or resize the canvas (C)">' + ICON('<path d="M7 2.5V17h14.5M2.5 7H17v14.5"/>') + '<span></span></button>';
+  '<i></i><button type="button" data-crop title="Resize or crop the canvas (C)">' + ICON('<path d="M7 2.5V17h14.5M2.5 7H17v14.5"/>') + '<span></span></button>';
 document.body.appendChild(modeEl);
 let interact = false;
 function setInteract(on) {
@@ -989,14 +1006,16 @@ addEventListener('keydown', (e) => {
 setInteract(false);
 /* the canvas tool: crop or resize the picture (canvas-size.js) */
 let sized = '';
-const sizeLabel = () => { const t = comp.w + ' × ' + comp.h; if (t !== sized) { sized = t; modeEl.querySelector('[data-crop] span').textContent = 'Canvas ' + t; } };
+const sizeLabel = (R) => { const t = comp.w + ' × ' + comp.h; if (t !== sized) { sized = t; modeEl.querySelector('[data-crop] span').textContent = 'Canvas ' + t; }
+  const p = 'Resize or crop the canvas (C). Exports at ' + t + ' px, shown here at ' + Math.round(R.w / comp.w * 100) + '%', b = modeEl.querySelector('[data-crop]'); if (b.title !== p) b.title = p; };
 var canvasTool = createCanvasTool({
-  get comp() { return comp; }, stageRect,
+  get comp() { return comp; }, stageRect, shapeOf: (w, h) => aspectOf({ w, h }),
+  trying(w, h) { trying.w = w; trying.h = h; engine.refit = w ? new Set(resizeLayers(comp, w, h, fills).map((L) => L.id)) : null; },
   changed(on) { modeEl.hidden = on; if (on && tl) tl.closePops(); if (on && innerWidth < 820) [insp, LP].forEach((q) => q && q.isOpen() && q.hide()); },      // (a phone: the panel would lie over the picture)
   apply(w, h, crop) {
-    if (crop) cropLayers(comp, crop, (L) => !(LAYERS[L.kind] && LAYERS[L.kind].ownsTransform));
-    ctx.step = (crop ? 'Crop ' : 'Size ') + w + ' × ' + h;
-    comp.w = w; comp.h = h;
+    if (crop) cropLayers(comp, crop, fills);
+    ctx.step = (crop ? 'Crop ' : 'Resize ') + w + ' × ' + h;
+    if (crop) { comp.w = w; comp.h = h; } else resizeComp(w, h);
     engine.sync(comp); buildInspector(); drawRender(); tl.redraw(); save();
   },
 });
@@ -1004,7 +1023,7 @@ addEventListener('keydown', (e) => { if ((e.key === 'c' || e.key === 'C') && !e.
 
 function picAt(e) { const R = stageRect(); return { R, u: (e.clientX - R.x) / R.w, v: (e.clientY - R.y) / R.h }; }
 function tellLayers(type, e, p) {
-  for (const L of comp.layers) { const i = engine.layerInst(L.id); if (i && i.pointer && L.on) try { i.pointer({ type, x: p.u, y: p.v, buttons: e.buttons, shift: e.shiftKey }); } catch (err) { console.error(err); } }
+  for (const L of comp.layers) { const i = engine.layerInst(L.id); if (i && i.pointer && L.on) try { const q = L.cv ? engine.local(L.id, p.u, p.v) : [p.u, p.v]; i.pointer({ type, x: q[0], y: q[1], buttons: e.buttons, shift: e.shiftKey }); } catch (err) { console.error(err); } }
 }
 let drag = null;
 canvas.addEventListener('pointerdown', (e) => {
@@ -1097,6 +1116,7 @@ function histLabel(a, b) {
 }
 const fill = (to, from) => { for (const k of Object.keys(to)) if (!(k in from)) delete to[k]; Object.assign(to, from); return to; };
 function histGo(i, tell) {
+  if (canvasTool) canvasTool.set(false);
   histCommit();
   i = Math.max(0, Math.min(HIST.length - 1, i)); if (i === hpos) return;
   const was = hpos; hpos = i;
@@ -1118,7 +1138,7 @@ function histGo(i, tell) {
   const n = Math.max(comp.n || 0, o.n || 0), sel = comp.sel;
   for (const k of Object.keys(comp)) if (!(k in o) && k !== 'layers' && k !== 'master') delete comp[k];
   for (const k in o) if (k !== 'layers' && k !== 'master' && k !== 'sel') comp[k] = o[k];
-  comp.layers = layers; comp.master.fx = fixFx(o.master.fx); comp.n = n;
+  comp.layers = layers; comp.master.fx = fixFx(o.master.fx); if (o.master.fxk) comp.master.fxk = o.master.fxk; else delete comp.master.fxk; comp.n = n;
   comp.sel = sel === 'comp' || comp.layers.some((l) => l.id === sel) ? sel : 'comp';
   ioDefaults(comp); clock.tempo = comp.tempo || 120;
   engine.sync(comp);
