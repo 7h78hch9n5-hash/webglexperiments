@@ -1,5 +1,6 @@
 /* The studio: one picture made of layers; the timeline under it (the layers list, their keys and markers), File, Signals and
    Render on the left, the selected layer's controls on the right (both the design system's own panels). See studio/core/engine.js for how the picture is made. */
+import { addFont, isFont } from './core/files.js';
 import { createGL } from './core/gl.js';
 import { clock } from './core/clock.js';
 import { createEngine, defaultsOf } from './core/engine.js';
@@ -322,6 +323,11 @@ addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.t
 addEventListener('drop', (e) => {
   const cloud = e.dataTransfer && [...e.dataTransfer.files].find((x) => /\.(ply|spz)$/i.test(x.name));       // a splat or point cloud: Splat Tide
   if (cloud) { e.preventDefault(); let L = findLayer(comp, comp.sel); if (!L || L.kind !== 'splat') { addLayer('splat'); L = findLayer(comp, comp.sel); } const i = engine.layerInst(L.id); if (i) i.open(cloud); return; }
+  const face = e.dataTransfer && [...e.dataTransfer.files].find(isFont);       // a typeface: for the Captions that are selected, and kept for all
+  if (face) {
+    e.preventDefault(); const o = findLayer(comp, comp.sel) || comp.master, x = o.fx.find((q) => q.kind === 'captions');
+    addFont(face).then((id) => { if (x && insp) { insp.set(x.id + '.font', 'own:' + id); buildInspector(); } say(x ? 'Your typeface is in the captions.' : 'Typeface added. Pick it in Captions, under Type.'); }, () => say('That file could not be opened as a typeface.')); return;
+  }
   const f = e.dataTransfer && [...e.dataTransfer.files].find((x) => /^(video|image)\//.test(x.type)); if (!f) return;
   e.preventDefault();
   let L = findLayer(comp, comp.sel); if (!L || L.kind !== 'video' || valsNow(L).file) { addLayer('video'); L = findLayer(comp, comp.sel); }
@@ -432,6 +438,7 @@ function thingsIn(owner) {
 function fxTab(owner, fx) {
   const kind = EFFECTS[fx.kind]; if (!kind) return null;
   const rows = kind.rows.map((r) => {
+    if (r.own) return { type: 'custom', build: (d) => r.own(d, { get: (k) => fxNow(owner, fx).values[k], set: (k, v) => insp.set(fx.id + '.' + k, v), say }) };      // a row the effect builds itself
     const o = Object.assign({}, r);
     if (r.k) o.k = fx.id + '.' + r.k;
     if (r.things) { const t = thingsIn(owner); o.options = t.map((x) => [x.id, x.name]).concat(r.options); o.tip = t.map((x) => x.name + ': ' + x.tip).concat(r.tip || []).join(' '); }
