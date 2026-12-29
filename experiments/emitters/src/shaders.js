@@ -196,6 +196,7 @@ ${UNI.wgsl}
 @group(0) @binding(3) var outT: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(4) var smp: sampler;
 @group(0) @binding(5) var<storage, read> FACC: array<i32>;
+@group(0) @binding(6) var tS: texture_3d<f32>;   // (vel only) the smoke, which the air moves and which stirs it
 fn LA(i: vec3i) -> vec4f { return textureLoad(tA, clamp(i, vec3i(0), vec3i(${FN - 1})), 0); }
 fn LB(i: vec3i) -> vec4f { return textureLoad(tB, clamp(i, vec3i(0), vec3i(${FN - 1})), 0); }
 fn PA(i: vec3i) -> f32 { if (any(i < vec3i(0)) || any(i >= vec3i(${FN}))) { return 0.0; } return textureLoad(tA, i, 0).x; }   // pressure outside the box is zero: the walls are open
@@ -212,7 +213,7 @@ const X = vec3i(1, 0, 0); const Y = vec3i(0, 1, 0); const Z = vec3i(0, 0, 1);
 fn puff(k: i32, p: vec3f) -> vec2f {
   let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w, 1e-4); let g = exp(-dot(d, d) / (r * r));
   if (g < 0.002) { return vec2f(0.0); }
-  let seed = f32(k) * 7.3 + e.x * 31.0;
+  let seed = select(f32(k) * 7.3 + e.x * 31.0, U.flE2[k].z, U.flE2[k].z > 0.0);
   let n = fbm(d / r * U.flR.x + vec3f(seed, seed * 1.7, -seed));
   return vec2f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2));
 }
@@ -242,6 +243,14 @@ fn puff(k: i32, p: vec3f) -> vec2f {
     if (U.flP.z > 0.0) {
       let q = p * U.flP.w + vec3f(0.0, U.flBox.z * U.flQ.y, U.flBox.z * U.flQ.y * 0.6);
       v += (vec3f(fbm(q), fbm(q + vec3f(31.4, 7.7, 13.1)), fbm(q + vec3f(5.3, 41.9, 23.6))) - 0.5) * U.flP.z * smoothstep(0.0, 0.25, crowd) * dt * 2.5;
+    }
+  }
+  let sm = textureSampleLevel(tS, smp, p, 0.0);          // the smoke here [2026-12-29]: the shifting wind stirs it as it does particles, and while it is fresh it can lift the air
+  if (sm.r > 0.002) {
+    v.y += U.smI2.y * sm.g * dt * 4.0;
+    if (U.flP.z > 0.0) {
+      let q = p * U.flP.w + vec3f(0.0, U.flBox.z * U.flQ.y, U.flBox.z * U.flQ.y * 0.6);
+      v += (vec3f(fbm(q), fbm(q + vec3f(31.4, 7.7, 13.1)), fbm(q + vec3f(5.3, 41.9, 23.6))) - 0.5) * U.flP.z * smoothstep(0.0, 0.25, sm.r) * dt * 2.5;
     }
   }
   for (var k = 0; k < 6; k++) {                          // puffs: the air inside one is thrown outward, and along the puff's own throw
@@ -303,9 +312,9 @@ fn vnoise(p: vec3f) -> f32 {
 }
 fn fbm(p0: vec3f) -> f32 { var p = p0; var a = 0.5; var s = 0.0; for (var i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + vec3f(17.1, 9.2, 4.7); a *= 0.5; } return s / 0.875; }
 fn puff(k: i32, p: vec3f) -> vec3f {                    // as the air's own (WGSL_FLUID), and z its finer grain
-  let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w, 1e-4); let g = exp(-dot(d, d) / (r * r));
+  let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w * U.flE2[k].y, 1e-4); let g = exp(-dot(d, d) / (r * r));
   if (g < 0.002) { return vec3f(0.0); }
-  let seed = f32(k) * 7.3 + e.x * 31.0;
+  let seed = select(f32(k) * 7.3 + e.x * 31.0, U.flE2[k].z, U.flE2[k].z > 0.0);
   let n = fbm(d / r * U.flR.x + vec3f(seed, seed * 1.7, -seed));
   let fine = fbm(d / r * 4.0 * U.flR.x + vec3f(seed * 3.1, 5.0 - seed, seed));
   return vec3f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2), smoothstep(0.3, 0.7, fine));
@@ -348,9 +357,9 @@ fn step3(p: vec3f) -> vec3f { return (textureSampleLevel(tV, smp, p, 0.0).xyz + 
       s += vec4f(a, a, a * smoothstep(0.3, 0.7, fbm(q)), 0.0);
     }
   }
-  if (U.smL.w > 0.0) { for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { let pf = puff(k, p); let a = U.smL.w * pf.y * dt * 6.0 * ef; s += vec4f(a, a, a * pf.z, 0.0); } } }
+  { for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0 && U.flE2[k].x > 0.0) { let pf = puff(k, p); let a = U.flE2[k].x * pf.y * dt * ef; s += vec4f(a, a, a * pf.z, 0.0); } } }
   if (!(s.r < 1e6) || !(s.a < 1e6)) { s = vec4f(0.0); }
-  s *= min(1.0, 12.0 / max(s.r, 1e-3));
+  s *= min(1.0, U.smI2.z / max(s.r, 1e-3));
   textureStore(outT, i, max(s, vec4f(0.0)));
 }`;
 /* [wisps 2026-12-29] detail smaller than the smoke's grid: a fine pattern that the air pulls along. Kept here is how far the air has carried each
@@ -374,6 +383,14 @@ ${UNI.wgsl}
 }`;
 const WISPT = 1.6, WISPN = 64;
 /* how large the smoke is drawn, by Forces, Smoke, Drawn at: about so many pixels (never under half the picture's width, but for Quick) */
+/* how fine the smoke is [2026-12-29]: the Quality setting, or Ultra while a video is made (not in the stepped stills of preset-check: they
+   open the page with ?clean). In the studio core/page.js sets C.render.final for a render's frames. */
+const SMOKEQ = { draft: { n: 96, res: 'quick' }, good: { n: 128, res: 'fine' }, high: { n: 160, res: 'fine' }, ultra: { n: 256, res: 'full' } };
+const inVideo = () => { const r = window.Confluence && Confluence.render; return !!r && (!!r.final || (!!r.rendering && !/[?&]clean\b/.test(location.search))); };
+const smokeQ = (P) => (P.smrender !== 'off' && inVideo() ? (SMOKE_SMALL ? SMOKEQ.high : SMOKEQ.ultra) : SMOKEQ[P.smq] || { n: +P.smgrid || 160, res: P.smres });
+const SMOKE_SMALL = Math.min(screen.width, screen.height) < 600;   // a phone: Ultra would not fit in its memory
+/* saved before there was a Quality setting: what was picked by hand stays */
+const ownSmoke = (v) => (v && !('smq' in v) && ('smgrid' in v || 'smres' in v) ? Object.assign({}, v, { smq: +v.smgrid === 160 && v.smres === 'fine' ? 'high' : +v.smgrid === 96 && v.smres === 'quick' ? 'draft' : 'own' }) : v);
 const smokeSize = (w, h, res) => { const s = res === 'full' ? 1 : Math.min(1, Math.max(0.5, Math.sqrt((res === 'quick' ? 8e5 : 1.6e6) / (w * h)))); return [Math.max(2, Math.round(w * s)), Math.max(2, Math.round(h * s))]; };
 /* the pattern itself: 64 cells that repeat, x soft lumps, y thin ridges; three sizes in each, the smallest two cells wide */
 function wispNoise() {

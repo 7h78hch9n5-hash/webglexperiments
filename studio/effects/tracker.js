@@ -14,7 +14,7 @@ const FS_OUT = HEAD + 'uniform sampler2D uB;\nuniform vec4 uBox[64];\nuniform in
 const GW = 112, n0 = (v) => String(Math.round(v)), linked = (v) => v.links !== 'off', outer = (v) => v.blur > 0 || Math.abs(v.light) > 0.005;
 
 export default {
-  kind: 'tracker', name: 'Tracker', feeds: true, group: 'Graphics',
+  kind: 'tracker', name: 'Tracker', marks: true, feeds: true, group: 'Graphics',
   rows: [
     Object.assign(ch('src', 'Lock onto', 'bright', [['bright', 'Bright spots'], ['move', 'Movement'], ['dark', 'Dark spots'], ['any', 'Anywhere']]), { things: true }),       // (things: and what the layers offer: Splat Tide's lasers, Threshold's peaks…)
     seg('pick', 'Pick', 'strong', [['strong', 'Strongest first'], ['random', 'At random']]),

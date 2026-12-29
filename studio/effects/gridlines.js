@@ -14,7 +14,7 @@ const STYLES = ['lines', 'dotted', 'dots', 'crosses'];
 const changes = (v) => v.jump > 0 || v.sw !== 'off';
 
 export default {
-  kind: 'gridlines', name: 'Grid lines', group: 'Graphics',
+  kind: 'gridlines', name: 'Grid lines', marks: true, group: 'Graphics',
   level: (v, x) => ({ op: v.op * x }),
   rows: [
     seg('style', 'Drawn as', 'lines', [['lines', 'Lines'], ['dotted', 'Dotted'], ['dots', 'Dots'], ['crosses', 'Crosses']]),

@@ -10,6 +10,7 @@ const { startServer } = require('./lib/server.js');
 const ROOT = path.join(__dirname, '..'), OUT = path.join(ROOT, 'studio', 'thumbs');
 // effects that are gentle to begin with are turned up here, so a small picture shows what they do
 const STRONG = { blur: { amt: 60 }, colour: { hue: 150, con: 1.3, steps: 5 }, echo: { keep: 0.94, zoom: 1.4, turn: 0.8, how: 'bright' }, glow: { amt: 2.2, rad: 90, thr: 0.5 }, grain: { amt: 1, size: 5, dark: 1 },
+  captions: { size: 24, layout: 'detail', lw: 3, lop: 1 },
   gridlines: { size: 130, lw: 5, op: 1 }, sort: { len: 420, lw: 10, thr: 0.35 }, tracker: { size: 150, lw: 6, count: 6, style: 'box', links: 'nearest', text: 30 }, prism: { amt: 130 }, split: { amt: 60 }, timeblocks: { smax: 0.6, ow: 6, oshow: 'always' } };
 const args = process.argv.slice(2), all = args.includes('--all'), only = args.filter((a) => !a.startsWith('--'));
 

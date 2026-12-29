@@ -246,16 +246,18 @@ const compOpts = () => { const l = store.list(); return l.length ? l.map((x) => 
 /* the gallery: experiments, building blocks and effects to add (library.js) */
 const library = createLibrary({
   LAYERS, EFFECTS, FX_GROUPS, tl: () => tl,
-  target: () => { const L = comp.sel !== 'comp' && findLayer(comp, comp.sel); return L ? L.name : 'the whole picture'; },
+  target: () => { const L = comp.sel !== 'comp' && findLayer(comp, comp.sel); return L ? 'just above ' + L.name : 'on top'; },
   overPicture: (x, y) => { const R = stageRect(); return x >= R.x && x <= R.x + R.w && y >= R.y && y <= R.y + R.h; },
   pickAt: (x, y) => { const R = stageRect(), id = engine.pick(comp, (x - R.x) / R.w, (y - R.y) / R.h); return id && findLayer(comp, id); },
   addLayer: (kind, p) => addLayer(kind, p),
+  // an effect becomes a layer of its own (an Effects layer named after it), unless it is dropped on a layer
   addFx(kind, p) {
-    if (p && p.layerAt != null) { addLayer('adjust', { index: p.index, at: p.layerAt }); }
-    else if (p) { const id = p.on ? p.on.id : 'comp'; if (comp.sel !== id) select(id); }
+    const on = p && p.on;
+    if (on) { if (comp.sel !== on.id) select(on.id); }
+    else addLayer('adjust', p ? { index: p.index, at: p.layerAt } : null, EFFECTS[kind].name);
     const L = comp.sel !== 'comp' && findLayer(comp, comp.sel);
     fxAct(L || comp.master, 'add', kind);
-    say(EFFECTS[kind].name + ' is on ' + (L ? L.name : 'the whole picture') + ' now.');
+    say(EFFECTS[kind].name + (on ? ' is on ' + L.name + ' now.' : !L ? ' is on the whole picture now.' : ' is a layer of its own now. It works on everything under it.'));
   },
 });
 /* + Layer: the gallery's layers, opened when it is not on show */
@@ -301,9 +303,9 @@ function drawLeft() {
 }
 
 /* place (from the gallery): index in the stack, at = the beat its clip starts */
-function addLayer(kind, place) {
-  const n = comp.layers.filter((l) => l.kind === kind).length;
-  const l = newLayer(comp, kind, LAYERS[kind].name + (n ? ' ' + (n + 1) : ''));
+function addLayer(kind, place, name) {
+  const n = comp.layers.filter((l) => (name ? l.name.replace(/ \d+$/, '') === name : l.kind === kind)).length;
+  const l = newLayer(comp, kind, (name || LAYERS[kind].name) + (n ? ' ' + (n + 1) : ''));
   // some kinds come with the effects that make their look (Light Leaks: smear, prism, glow, grain)
   if (LAYERS[kind].startFx) (LAYERS[kind].startFx(l.values) || []).forEach(([k, v]) => { if (EFFECTS[k]) l.fx.push(newFx(comp, k, v)); });
   // a new layer goes above the one selected (or on top)
@@ -437,7 +439,15 @@ function fxTab(owner, fx) {
     if (r.when) o.when = () => r.when(Object.assign({ }, fxNow(owner, fx).values, { __play: playOf(fx).m }));
     return o;
   });
-  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: (kind.presets ? [startRow(fx, kind)] : []).concat(playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)), rows) }] };
+  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: onlyRow(owner, fx).concat(kind.presets ? [startRow(fx, kind)] : []).concat(playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)), rows) }] };
+}
+/* beside Captions in the same list: does this effect work on the whole picture, or on the captions alone (engine.js runFx)? */
+const besideInk = (owner, fx) => (EFFECTS[fx.kind].apart ? null : owner.fx.find((f) => f !== fx && EFFECTS[f.kind] && EFFECTS[f.kind].apart));
+function onlyRow(owner, fx) {
+  const c = besideInk(owner, fx); if (!c) return [];
+  const name = EFFECTS[c.kind].name;
+  return [{ k: fx.id + '._only', type: 'chips', seg: true, label: 'Works on', value: 'all', lfo: false, options: [['all', 'Whole picture'], ['ink', name + ' only']],
+    tip: name + ' only: the type, lines and marks. The picture under them stays as it is, and nothing happens while no captions show.' }];
 }
 /* an effect with looks of its own (Time Blocks): a picker that sets its controls to one of them */
 function startRow(fx, kind) {
@@ -510,7 +520,9 @@ function addFxRow(owner) {
 }
 function fxAct(owner, a, id) {
   const i = owner.fx.findIndex((f) => f.id === id);
-  if (a === 'add') { const f = newFx(comp, id); if (EFFECTS[id].play) ensurePlay(f, EFFECTS[id].play); owner.fx.push(f); engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
+  if (a === 'add') { const f = newFx(comp, id); if (EFFECTS[id].play) ensurePlay(f, EFFECTS[id].play); owner.fx.push(f);
+    if ((LAYERS[owner.kind] || {}).adjust && EFFECTS[id].group !== 'Graphics' && besideInk(owner, f)) f.values._only = 'ink';      // on a Captions layer it is meant for the captions
+    engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
   else if (i < 0) return;
   else if (a === 'vis') { const f = owner.fx[i]; if (lookNow(owner) && owner.lookFx !== false) setLookFx(viewOf(owner), f, clock.beats, null, !fxNow(owner, f).on); else f.on = !f.on; }
   else if (a === 'up' && i > 0) owner.fx.splice(i - 1, 2, owner.fx[i], owner.fx[i - 1]);

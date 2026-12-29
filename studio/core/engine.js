@@ -98,6 +98,9 @@ void main() {
 const FS_FADE = `#version 300 es
 precision highp float; uniform sampler2D uA, uB; uniform float uK; out vec4 o;
 void main(){ ivec2 p = ivec2(gl_FragCoord.xy); o = mix(texelFetch(uA, p, 0), texelFetch(uB, p, 0), uK); }`;
+const FS_OVER = `#version 300 es
+precision highp float; uniform sampler2D uA, uB; out vec4 o;
+void main(){ ivec2 p = ivec2(gl_FragCoord.xy); vec4 a = texelFetch(uA, p, 0), b = texelFetch(uB, p, 0); o = a * (1.0 - clamp(b.a, 0.0, 1.0)) + b; }`;
 const FS_COPY = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
@@ -159,7 +162,8 @@ function inverse(xf, k, cx, cy) {
 
 export function createEngine(gl, hooks = {}) {
   const P = { copy: program(gl, FS_COPY, 'copy'), comp: program(gl, FS_COMP, 'comp'), fill: program(gl, FS_FILL, 'fill'), show: program(gl, FS_SHOW, 'show'), bounds: program(gl, FS_BOUNDS, 'bounds') };
-  P.fade = program(gl, FS_FADE, 'fade');
+  P.fade = program(gl, FS_FADE, 'fade'); P.over = program(gl, FS_OVER, 'over');
+  const dropTmp = (rec) => { if (!rec.tmp) return; rec.tmp.concat(rec.tmp.baseT || [], rec.tmp.inkT || []).forEach((t) => t.dispose()); rec.tmp = null; };
   const BT = target(gl, 64, 36, {});            // the outline's small alpha picture (8-bit)
   const IDN = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const E = {
@@ -244,7 +248,7 @@ export function createEngine(gl, hooks = {}) {
     const live = new Set();
     comp.layers.forEach((l) => { live.add(l.id); if (!E.inst.has(l.id)) makeLayer(l); });
     for (const [id, g] of E.ghosts) { const l = comp.layers.find((x) => x.id === id); if (!l) { E.ghosts.delete(id); continue; } live.add(g.id); g.fx = ghostFx(l); }
-    for (const [id, rec] of E.inst) if (!live.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} rec.rt.dispose(); if (rec.tmp) rec.tmp.forEach((t) => t.dispose()); E.inst.delete(id); }
+    for (const [id, rec] of E.inst) if (!live.has(id)) { E.live.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} rec.rt.dispose(); dropTmp(rec); E.inst.delete(id); }
     const liveFx = new Set();
     [comp.master].concat(comp.layers).forEach((o) => o.fx.forEach((f) => { liveFx.add(f.id); if (!E.fx.has(f.id)) makeFx(f); }));
     for (const g of E.ghosts.values()) g.fx.forEach((f) => { liveFx.add(f.id); if (!E.fx.has(f.id)) makeFx(f); });
@@ -252,7 +256,7 @@ export function createEngine(gl, hooks = {}) {
   };
   /* a layer's second instance (core/looks.js): made or let go, and swapped with the first */
   const ghostFx = (l) => l.fx.map((f) => ({ id: ghostId(f.id), kind: f.kind, on: f.on, values: f.values }));
-  const drop = (map, id) => { const rec = map.get(id); if (!rec) return; E.live.delete(id); map.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} if (rec.rt) rec.rt.dispose(); if (rec.tmp) rec.tmp.forEach((t) => t.dispose()); };
+  const drop = (map, id) => { const rec = map.get(id); if (!rec) return; E.live.delete(id); map.delete(id); try { rec.inst && rec.inst.dispose && rec.inst.dispose(); } catch (e) {} if (rec.rt) rec.rt.dispose(); dropTmp(rec); };
   E.ghost = (l, want) => {
     let g = E.ghosts.get(l.id);
     if (!want) { if (g) { E.ghosts.delete(l.id); drop(E.inst, g.id); g.fx.forEach((f) => drop(E.fx, f.id)); } return null; }
@@ -297,7 +301,7 @@ export function createEngine(gl, hooks = {}) {
     if (!z || z.W !== W || z.H !== H || rec.rt.w !== W || rec.rt.h !== H || rec.told !== rec.inst) {
       rec.sz = sizes(W, H); rec.told = rec.inst; rec.rt.resize(W, H); if (rec.inst && rec.inst.resize) rec.inst.resize(W, H);
       if (cv) { rec.tmp = rec.tmp || [target(gl, 4, 4, { float: true }), target(gl, 4, 4, { float: true })]; rec.tmp.forEach((t) => t.resize(W, H)); }
-      else if (rec.tmp) { rec.tmp.forEach((t) => t.dispose()); rec.tmp = null; }
+      else dropTmp(rec);
     }
     rec.lw = w; rec.lh = h;                                // how large it is on the picture
     return rec.sz;
@@ -314,12 +318,36 @@ export function createEngine(gl, hooks = {}) {
     let c = 1, s = 0, k = 1; if (xf) { const r = xf.r * Math.PI / 180; c = Math.cos(r); s = Math.sin(r); k = xf.s; }
     return t.points().map((q) => { const x = q.x * W, y = q.y * H, a = (x - W / 2) * k, b = (y - H / 2) * k; return { x: xf ? xf.px + c * a - s * b : x, y: xf ? xf.py + s * a + c * b : y, w: q.w, id: q.id }; });
   }
+  const fxOn = (fx) => { const lv = E.live.get(fx.id), rec = E.fx.get(fx.id); return !!(rec && rec.inst && (lv && lv.__on != null ? lv.__on : fx.on)); };
+  /* An effect that draws something of its own (kind.apart: Captions) can hand it over apart from the picture (inst.split). Effects of the
+     same list set to work on that alone (_only 'ink') then run on it, whatever their place in the list, before it is laid on the picture:
+     what is under it stays as it is. f.ink tells them so. While nothing is drawn (split says false), the ones that add marks of their own
+     (kind.marks) rest; the others go on, so a trail can run out. */
+  const apart = (fx) => { const r = E.fx.get(fx.id); return !!(r && r.kind.apart); };
+  function leadOf(list, i) {
+    const fx = list[i], v = E.live.get(fx.id) || fx.values; if (v._only !== 'ink' || apart(fx)) return null;
+    for (let j = i - 1; j >= 0; j--) if (apart(list[j])) return list[j];
+    return list.slice(i + 1).find(apart) || null;
+  }
+  const own = (at, k, src) => { const t = at[k] || (at[k] = target(gl, src.w, src.h, { float: true })); t.resize(src.w, src.h); return t; };
   function runFx(list, src, f, tmp = E.tmp) {
+    const lead = list.map((fx, i) => leadOf(list, i));
+    list.forEach((fx, i) => {
+      if (lead[i] || !fxOn(fx)) return;
+      const mine = list.filter((x, j) => lead[j] === fx && fxOn(x)); if (!mine.length) { src = runOne([fx], src, f, tmp); return; }
+      const lv = E.live.get(fx.id), base = own(tmp, 'baseT', src);
+      let ink = own(tmp, 'inkT', src);
+      const some = E.fx.get(fx.id).inst.split(src, base, ink, Object.assign({}, f, { play: (lv && lv.__play) || null }), lv || fx.values);
+      ink = runOne(some ? mine : mine.filter((x) => !E.fx.get(x.id).kind.marks), ink, Object.assign({}, f, { ink: true }), tmp);
+      const dst = ink === tmp[0] ? tmp[1] : tmp[0];
+      draw(gl, P.over, dst, { uA: { tex: base.tex }, uB: { tex: ink.tex } }); src = dst;
+    });
+    return src;
+  }
+  function runOne(list, src, f, tmp) {
     for (const fx of list) {
-      const lv = E.live.get(fx.id);
-      if (lv && lv.__on != null ? !lv.__on : !fx.on) continue;
-      const rec = E.fx.get(fx.id); if (!rec || !rec.inst) continue;
-      const dst = src === tmp[0] ? tmp[1] : tmp[0], p = lv && lv.__play;
+      if (!fxOn(fx)) continue;
+      const lv = E.live.get(fx.id), rec = E.fx.get(fx.id), dst = src === tmp[0] ? tmp[1] : tmp[0], p = lv && lv.__play;
       let v = lv || fx.values, g = f;
       // when it plays (core/play.js): an effect that times itself is told; any other is left out, or drawn as strong as it is
       if (rec.kind.timed) g = Object.assign({}, f, { play: p || null });

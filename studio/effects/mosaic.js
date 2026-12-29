@@ -106,7 +106,7 @@ const mos = (v) => v.mos > 0, blk = (v) => v.mos > 0 && v.look === 'blocks', lin
 const L = 24;
 
 export default {
-  kind: 'mosaic', name: 'Mosaic', group: 'Glitch', timed: true, cuts: true,
+  kind: 'mosaic', name: 'Mosaic', marks: true, group: 'Glitch', timed: true, cuts: true,
   rows: [
     ...cutRows({ sync: 'beat', every: '1', hold: 0 }),
     sl('seed', 'Variation', 0, 99, 1, 0, n0, 'Another run of layouts.'),

@@ -2,8 +2,8 @@
 
    Layers: click adds one above the selected layer; dragged onto the timeline it lands where it is dropped (between two rows, starting
    at that beat); dragged onto the picture it goes on top.
-   Effects: click puts it on what is selected (the line at the top says what that is); dragged onto a layer (its row or the
-   picture) it goes on that layer; dragged onto an empty part of the timeline it becomes an Effects layer that starts there.
+   Effects: click makes it a layer of its own (an Effects layer named after it) above the selected one; dragged onto a layer (its row
+   or the picture) it goes on that layer only; dragged onto an empty part of the timeline its own layer starts there.
    (Touch: tap to add; a finger that moves scrolls the list.)
 
    Pictures: an experiment shows its gallery thumbnail (experiments/<slug>/thumb.jpg), the rest studio/thumbs/<kind>.jpg, made by
@@ -50,7 +50,7 @@ export function createLibrary(T) {
         spot = T.tl().dropAt(ev.clientX, ev.clientY, !!item.fx);
         if (!spot && T.overPicture(ev.clientX, ev.clientY)) {
           const L = item.fx ? T.pickAt(ev.clientX, ev.clientY) : null;
-          spot = item.fx ? { on: L, text: 'On ' + (L ? L.name : 'the whole picture'), master: !L } : { index: Infinity, text: 'On top' };
+          spot = item.fx ? (L ? { on: L, text: 'On ' + L.name } : { layerAt: 0, index: Infinity, text: 'Its own layer, on top' }) : { index: Infinity, text: 'On top' };
         }
         ghost.lastChild.textContent = spot ? spot.text : item.name; ghost.classList.toggle('ok', !!spot);
       };
@@ -101,8 +101,8 @@ export function createLibrary(T) {
       { id: 'gallery', name: 'Layers', groups: [{ name: 'Layers', flat: true, rows: [{ type: 'custom', build: buildLayers }] }] },
       { id: 'gallery-fx', name: 'Effects', groups: [{ name: 'Effects', flat: true, rows: [{ type: 'custom', build: buildEffects }] }] },
     ],
-    /* which layer a clicked effect goes on */
-    refresh() { const t = 'A click adds to: ' + T.target(); notes.forEach((n) => { if (n.textContent !== t) n.textContent = t; }); },
+    /* where a clicked effect goes */
+    refresh() { const t = 'A click makes it a layer of its own, ' + T.target() + '. Drag it onto a layer to change only that one.'; notes.forEach((n) => { if (n.textContent !== t) n.textContent = t; }); },
   };
   return api;
 }

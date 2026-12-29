@@ -197,6 +197,7 @@ export function startPage(o) {
     get now() { return now; },
     get started() { return any; },
     get error() { const e = body.querySelector('#err, #error, .err, .error'); return e ? e.textContent.trim() : ''; },
+    set final(v) { C.render.final = !!v; },   // a video's frames: a page may work finer then
     get busy() { return !any || !!(C.render.busy && C.render.busy()); },
     set beats(b) { beats = b; }, set tempo(b) { tempo = b; },
     /* one frame, ms later */
@@ -354,7 +355,7 @@ export function pageLayer(cfg) {
       async prepare(f) {
         if (!f.showing) return;
         if (f.jumped || !run || again() || Math.abs(f.t - run.at) > 1) {
-          const n = begin(f);
+          const n = begin(f); n.run.final = true;
           await readyOr(n.run);
           for (let i = 0; !n.run.started; i++) { await wait(2); if (n.run.error || i > 15000) throw new Error(n.run.error || cfg.name + ' did not start'); }
           for (let k = 0, done = false; !done; k++) {
@@ -383,7 +384,7 @@ export function pageLayer(cfg) {
           }
         }
         if (run) {
-          const [w, h, r] = screen(f); run.screen(w, h, r);
+          const [w, h, r] = screen(f); run.screen(w, h, r); run.final = f.rendering;
           if (run.sync(pinned(host.values))) idle = 0;
           let dt = f.dt || 0;
           if (!f.rendering && !f.playing && f.jumped && !next) dt = Math.max(0, f.t - run.at);

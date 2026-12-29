@@ -160,7 +160,7 @@ const FS_BACK = HEAD + 'uniform vec4 uG; uniform float uK;\nvoid main(){ o=mix(u
 const AW = 32, AH = 18, RATE = 30;                       // the small copy the picture is read from (where it moves, where it is bright)
 
 export default {
-  kind: 'timeblocks', name: 'Time Blocks', group: 'Time', timed: true,
+  kind: 'timeblocks', name: 'Time Blocks', marks: true, group: 'Time', timed: true,
   rows: ROWS, presets: PRESETS, keep: ['hq', 'hs'],
   create(host) {
     const gl = host.gl, pB = program(gl, FS_BLOCK, 'time blocks', QUAD), pBack = program(gl, FS_BACK, 'time blocks ground');
