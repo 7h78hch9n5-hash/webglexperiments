@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build bcd279e363). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 4e46748e29). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4280,6 +4280,9 @@ window.Confluence = { createPanel: window.createPanel };
 
   /* GLSL shared by pages and the effect layers (2026-12-17), so each exists once. spectrum(t): the colours of light, t 0 (red) .. 1 (violet),
      as Slitfield's Prism wrote it; the three channels overlap, so seven taps weighted by it add back up to white. */
+  /* the encoder's way of working: 'quality' where it works. Safari 27 takes frames in that mode and never gives one back, not even when
+     told to finish (measured on the Mac, 2026-12-29); in 'realtime' all come, in order. Every browser on an iPhone is Safari inside. */
+  const encoderMode = () => (/AppleWebKit/.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent) ? 'realtime' : 'quality');
   /* wait until the browser's encoder has room for another frame (most = how many may wait). Safari's holds on to some frames until
      more come, so a count that has to fall first never does: when it has not moved for half a second, more frames are let in (as far
      as memory goes, about 1 GB), then it is told to finish what it has. nap(ms) = a wait in real time, failed() = its error, if any,
@@ -4300,7 +4303,7 @@ window.Confluence = { createPanel: window.createPanel };
     }
   }
   var glsl = { spectrum: 'vec3 spectrum(float t){ return clamp(vec3(1.5-abs(t*4.-1.), 1.5-abs(t*4.-2.), 1.5-abs(t*4.-3.)),0.,1.); }' };
-  window.Confluence = { createPanel: createPanel, clean: clean, glsl: glsl, encoderRoom: encoderRoom, __gallery: true };
+  window.Confluence = { createPanel: createPanel, clean: clean, glsl: glsl, encoderRoom: encoderRoom, encoderMode: encoderMode, __gallery: true };
   window.createPanel = createPanel;
 })();
 
@@ -5309,7 +5312,7 @@ window.Confluence = { createPanel: window.createPanel };
     tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
     var cfg = null;
     for (var c = 0; c < tries.length && !cfg; c++) {
-      var probe = { codec: tries[c].codec, width: W_, height: H_, bitrate: bitrate, framerate: fps, latencyMode: 'quality' };
+      var probe = { codec: tries[c].codec, width: W_, height: H_, bitrate: bitrate, framerate: fps, latencyMode: C.encoderMode() };
       if (tries[c].mux === 'avc') probe.avc = { format: 'avc' };
       try { var sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) cfg = { enc: probe, mux: tries[c].mux }; } catch (e) {}
     }

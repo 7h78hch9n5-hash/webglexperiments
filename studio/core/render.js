@@ -19,6 +19,9 @@ const ch = new MessageChannel(), waiting = [];
 ch.port1.onmessage = () => { const f = waiting.shift(); if (f) f(); };
 const yieldNow = () => new Promise((r) => { waiting.push(r); ch.port2.postMessage(0); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/* the encoder's way of working: 'quality' where it works. Safari 27 takes frames in that mode and never gives one back, not even when
+   told to finish (measured on the Mac, 2026-12-29); in 'realtime' all come, in order. Every browser on an iPhone is Safari inside. */
+const encoderMode = () => (/AppleWebKit/.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent) ? 'realtime' : 'quality');
 /* wait until the browser's encoder has room for another frame (most = how many may wait). Safari's holds on to some frames until
    more come, so a count that has to fall first never does: when it has not moved for half a second, more frames are let in (as far
    as memory goes, about 1 GB), then it is told to finish what it has. nap(ms) = a wait in real time, failed() = its error, if any,
@@ -56,7 +59,7 @@ async function videoConfig(W, H, fps, quality) {
   tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
   tries.push({ codec: 'vp09.00.51.08', mux: 'vp9' }, { codec: 'av01.0.12M.08', mux: 'av1' });     // browsers without H.264 / HEVC
   for (const t of tries) {
-    const probe = { codec: t.codec, width: W, height: H, bitrate, framerate: fps, latencyMode: 'quality' };
+    const probe = { codec: t.codec, width: W, height: H, bitrate, framerate: fps, latencyMode: encoderMode() };
     if (t.mux === 'avc') probe.avc = { format: 'avc' };
     try { const s = await VideoEncoder.isConfigSupported(probe); if (s.supported) return { enc: probe, mux: t.mux }; } catch (e) {}
   }

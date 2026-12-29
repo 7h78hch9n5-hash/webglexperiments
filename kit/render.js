@@ -1002,7 +1002,7 @@
     tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
     var cfg = null;
     for (var c = 0; c < tries.length && !cfg; c++) {
-      var probe = { codec: tries[c].codec, width: W_, height: H_, bitrate: bitrate, framerate: fps, latencyMode: 'quality' };
+      var probe = { codec: tries[c].codec, width: W_, height: H_, bitrate: bitrate, framerate: fps, latencyMode: C.encoderMode() };
       if (tries[c].mux === 'avc') probe.avc = { format: 'avc' };
       try { var sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) cfg = { enc: probe, mux: tries[c].mux }; } catch (e) {}
     }

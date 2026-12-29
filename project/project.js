@@ -1403,7 +1403,7 @@
     [[0x28, 245760], [0x2a, 522240], [0x32, 589824], [0x33, 983040], [0x34, 2073600], [0x3c, 4177920], [0x3d, 8355840], [0x3e, 16711680]].forEach((l) => { if (l[1] >= mbps) tries.push({ codec: 'avc1.6400' + l[0].toString(16).padStart(2, '0'), mux: 'avc' }); });
     tries.push({ codec: 'hvc1.1.6.L153.B0', mux: 'hevc' }, { codec: 'hvc1.1.6.L186.B0', mux: 'hevc' });
     let cfg = null;
-    for (const t of tries) { const probe = { codec: t.codec, width: W_, height: H_, bitrate, framerate: fps, latencyMode: 'quality' }; if (t.mux === 'avc') probe.avc = { format: 'avc' };
+    for (const t of tries) { const probe = { codec: t.codec, width: W_, height: H_, bitrate, framerate: fps, latencyMode: window.Confluence.encoderMode() }; if (t.mux === 'avc') probe.avc = { format: 'avc' };
       try { const sup = await VideoEncoder.isConfigSupported(probe); if (sup.supported) { cfg = { enc: probe, mux: t.mux }; break; } } catch (e) {} }
     if (!cfg) throw new Error('this browser cannot encode a ' + W_ + ' × ' + H_ + ' video');
     // 2026-12-09 the song: heard offline first (levels and hits a frame, by the song player's own listening), then its sound into the file
