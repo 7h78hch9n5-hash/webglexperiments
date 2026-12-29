@@ -197,6 +197,7 @@ export function createEngine(gl, hooks = {}) {
       },
       busy(label, fn) { if (hooks.busy) hooks.busy(label, fn); else fn(); },
       refresh() { if (hooks.refresh) hooks.refresh(layer); },      // which of its controls do anything has changed
+      preset(name) { if (hooks.preset) hooks.preset(layer, name); },
       useSound(file) { if (hooks.useSound) hooks.useSound(file); },
       trigger(ev) { if (hooks.trigger) hooks.trigger(layer, ev); },
     };

@@ -148,5 +148,5 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     tri(); gl.bindVertexArray(null);
     was = {eye, angles, fov, roll: cam.roll}; fresh = false; seq++;
   }
-  return {draw, shape, depthAt, cut() { fresh = true; }, shifted(dz) { if (was) was.eye = [was.eye[0], was.eye[1], was.eye[2] - dz]; }};
+  return {draw, shape, depthAt, remake() { fieldKey = ''; }, cut() { fresh = true; }, shifted(dz) { if (was) was.eye = [was.eye[0], was.eye[1], was.eye[2] - dz]; }};
 };

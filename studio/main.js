@@ -82,6 +82,8 @@ const engine = createEngine(gl, {
   ready(layer) { forgetSpecs(); if (booted && comp.sel === layer.id) buildInspector(); },
   trigger() {},
   refresh(layer) { if (insp && inspFor === layer.id.replace('~', '')) insp.refresh(); },
+  // a layer lays on one of its own presets (Splat Tide: a scene opens on the look made for it)
+  preset(layer, name) { if (insp && inspFor === layer.id.replace('~', '')) insp.applyPreset(name); },
   // a video layer hands its sound to Signals: it plays with the clock and gives the hits
   useSound(file) {
     comp.io.snd = 'file'; comp.io.sndName = file.name; save(); say('Taking the sound of ' + file.name + '…');
@@ -184,7 +186,7 @@ function lookPart(L, src) {
   const b = presetBase(L); if (!b) { say('The layer is still starting.'); return null; }
   const id = src.slice(2);
   if (src[0] === 'p') { const p = engine.layerInst(L.id).presets.find((x) => x.name === id); if (!p) return null;
-    const v = Object.assign(b, p.values); (engine.layerInst(L.id).keep || []).forEach((k) => delete v[k]); return { name: p.name, src, values: v }; }
+    const v = Object.assign(b, p.values); (engine.layerInst(L.id).keep || []).forEach((k) => { if (!(p.brings || []).includes(k)) delete v[k]; }); return { name: p.name, src, values: v }; }
   const u = lib().find((x) => x.id === id); if (!u) return null;
   return { name: u.name, src, values: Object.assign(b, u.values), fx: L.lookFx === false ? null : fxPart(L, u) };
 }
@@ -662,6 +664,7 @@ function buildInspector() {
     onTab: (id) => { lastTab[inspFor] = id; },
   });
   insp.load(values);
+  keep.forEach((k) => { if (k in values && insp.get(k) !== values[k]) insp.set(k, values[k], true); });      // (load leaves alone what presets leave alone)
   const kn = comp.knobs[inspFor] || {};
   for (const k in kn) insp.setLfo(k, kn[k]);
   knobsSeen = JSON.stringify(insp.lfos());

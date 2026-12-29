@@ -840,6 +840,18 @@ The README explains the project for humans; this file is the working context.
   A layer sizes what it shows by it (cameras: util.js lens(deg, H, ref), at most 140 degrees), so on anything narrower than 16:9 the whole view gets smaller and more shows above and below. A new layer should do the same.
   Tunnel and Emitters do it by a patch (`__page.lens`; NOT seen on a GPU). Not done: Gradient, Dust, Voids II (they go by the short side: nothing is lost in 9:16, but a square cut from 16:9 keeps their size), Words and Eternal Recurrence (sizes in px, as Text).
   Wider than 16:9 is as before. Tested in the sandbox at 16:9, 1:1 and 9:16, and through the crop tool with undo.
+- **Splat Tide's scenes** (2026-12-28): the list is `experiments/splat-tide/src/scenes.js` (LIST: id, name, picture in presets/, maker, the look it
+  opens with, `looks` = the presets that belong to it), with the highway's own controls, what each scene has (traits) and how it is built. The page and
+  the studio's layer both use it: a new scene is one line there (plus its script tag in the page and its import in `studio/layers/splat.js`).
+  The picker is a new kit row: chips with `pics: { value: url }` (a grid of pictures, 3 to a row, `tips`, `shown`, `onPick(value, changed)`; [studio] in bundle.js/.css,
+  not in the design system yet). Picking a scene lays on its look (both places). A preset may carry `brings: ['source']`: keys it sets although they are in `keep`
+  (the studio's Splat Tide: a preset made for a scene brings that scene; the page's presets still leave the scene alone).
+  In the studio `source: 'start'` = nobody chose (older compositions): its file, else the jungle.
+- **WebGL pages in the studio** (2026-12-28): `studio/core/page.js` with `web: true` (layers cube, neonfield, clouds). The page runs once on its own canvas; a jump
+  doesn't start it again but calls `__page.seek(t, beats, seed)`, code in the layer file (`tail`) that sets the page's clocks from the time, then plays `warm` s
+  unseen (`__page.skip`). So a change to how one of these pages counts time needs the same change in its layer's seek. Cloud Flight flies its way again from the start (kept every
+  2 s, so scrubbing is quick) and reads its cloud map at fixed moments, so a beat is the same place however you got there.
+  Checked in Chrome on the Mac (jump = playing there, every preset not black, 2 s MP4s like the preview); not Safari, not with real music.
 - `builder/` is the **panel builder** (not an experiment, not in the manifest): an outline editor on the left, the
   real panel on the right (`preview.html`, reloaded in a second iframe and swapped in on each change). It saves a
   `confluence-panel` JSON (format in `builder/spec.js`; the file's own `forClaude` says how to apply it). When the owner

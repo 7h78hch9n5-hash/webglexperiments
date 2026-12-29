@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build a0e6f712ba). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 151e45ff64). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -877,6 +877,7 @@ function createPanel(spec) {
   function chipSel(def, opts) {
     const k = def.k;
     if (def.list) return makeList(def, opts);   // [project] 2026-12-08
+    if (def.pics) return makePics(def, opts);   // [studio] 2026-12-28
     if (def.shapes || def.icons) return makeShapes(def, opts);
     return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps, seg: def.seg,   // [quiet] seg: true = the segmented picker (as in pop-ups)
       get: () => values[k],
@@ -906,6 +907,29 @@ function createPanel(spec) {
     if (m) { const a = +m[1], b = +m[2], w = a >= b ? box : box * a / b, h = a >= b ? box * b / a : box; return svg('<rect x="' + (14 - w / 2) + '" y="' + (14 - h / 2) + '" width="' + w + '" height="' + h + '" rx="1.5"/>'); }
     if (id === 'window') return svg('<rect x="3" y="6" width="22" height="16" rx="1.5"/><path d="M3 10h22"/>');
     return svg('<path d="M4 9V4h5M19 4h5v5M24 19v5h-5M9 24H4v-5"/>');   // free: crop marks
+  }
+  /* [studio] 2026-12-28: pics: { value: address of a picture } draws a choice as a grid of pictures with the name under each, for
+     choices you know by sight and that grow in number (Splat Tide's scenes). An option without a picture gets a plus on an empty
+     card. tips: { value: text } on hover; shown(value) says which card is lit when that isn't the value itself; onPick(value, changed) is
+     called when a person picks one, also the one that is lit already (changed: false) */
+  function makePics(def, opts) {
+    const k = def.k, cell = el('div', 'ctl-pics'), at = () => String(def.shown ? def.shown(values[k]) : values[k]); cell.setAttribute('role', 'radiogroup'); cell.setAttribute('aria-label', def.label || k);
+    const btns = opts.map(p => {
+      const b = el('button', 'ctl-pic', '<i></i><span>' + esc(p[1]) + '</span>'), box = b.firstChild, src = def.pics[p[0]]; b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
+      const t = (def.tips || {})[p[0]]; if (t) b.title = t;
+      const none = () => { box.className = 'ctl-nopic'; box.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'; };
+      if (src) { const im = el('img'); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.draggable = false; im.onerror = none; im.src = src; box.appendChild(im); } else none();
+      b.addEventListener('click', () => { const was = at(); if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); if (def.onPick) def.onPick(p[0], was !== String(p[0])); });
+      cell.appendChild(b); return b;
+    });
+    cell.addEventListener('keydown', e => {
+      const i = btns.indexOf(document.activeElement), n = getComputedStyle(cell).gridTemplateColumns.split(' ').length, d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: n, ArrowUp: -n }[e.key];
+      if (i < 0 || !d) return; e.preventDefault(); e.stopPropagation(); if (btns[i + d]) btns[i + d].focus();      // moves only; Enter picks (a scene takes a while to open)
+    });
+    const paint = () => { const v = at(); btns.forEach(b => b.setAttribute('aria-checked', b.dataset.v === v ? 'true' : 'false')); };
+    paint();
+    const list = el('div', 'ctl-opts'); list.hidden = true;
+    return { cell, list, wrap: list, lbl: null, paint };
   }
   function makeShapes(def, opts) {
     const k = def.k, cell = el('div', 'ctl-shapes'); cell.setAttribute('role', 'radiogroup'); cell.setAttribute('aria-label', def.label || k);
@@ -1438,12 +1462,12 @@ function createPanel(spec) {
 
   /* --------------------------------------------------------- presets --- */
   let presetChips = null, userWrap = null, nameField = null;
-  function applyValues(vals, markName, all) {              // [quiet] 2026-12-16: all = a settings file: it also sets what presets leave alone
+  function applyValues(vals, markName, all, brings) {      // [quiet] 2026-12-16: all = a settings file: it also sets what presets leave alone; [studio] 2026-12-28: brings = the keys this one preset sets all the same
     vals = mig(vals);
     SC.mute++;                                               // the preset says where the macros' knobs go
     try {
       Object.keys(vals).forEach(k => {
-        if (!(k in values) || (keep.has(k) && !all)) return;
+        if (!(k in values) || (keep.has(k) && !all && !(brings && brings.includes(k)))) return;
         values[k] = base[k] = vals[k];
         fire(k, vals[k]);
       });
@@ -1468,7 +1492,7 @@ function createPanel(spec) {
     histHint('Preset ' + name);
     const full = Object.assign({}, defaults, p.values);       // a preset starts from the defaults
     presetLfos(p.lfos);
-    applyValues(full, name);
+    applyValues(full, name, false, p.brings);
   }
   /* the up and down arrow keys step through the presets: the page's, then the viewer's own, round and round */
   function stepPreset(d) {

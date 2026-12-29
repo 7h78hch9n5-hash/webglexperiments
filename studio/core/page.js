@@ -6,7 +6,10 @@
    What the page is given instead of the real window: its own document, a clock that is the studio's (performance.now, frames, timers),
    its own seeded chance (Math.random), a screen of the layer's size, storage that forgets, and a stand-in for the control panel
    (createPanel) that only holds the values; the studio builds the real panel from the same definition.
-   Starting a page again has to be quick (every jump of the clock does), so shaders and pipelines are kept and shared (gpu()). */
+   Starting a page again has to be quick (every jump of the clock does), so shaders and pipelines are kept and shared (gpu()).
+
+   A page drawn with WebGL 2 (Black Cube, Neon Field, Cloud Flight) runs the same way, but its shaders belong to its own canvas, so it is started
+   once and kept: a jump sets its clocks instead (webLayer, below). */
 
 import { lens } from '../layers/util.js';
 import { program, draw, bindTarget } from './gl.js';
@@ -79,16 +82,16 @@ export function loadPage(slug) {
       parts.push(src ? get(src) : s.textContent);
       s.remove();
     }
-    return { code: (await Promise.all(parts)).join('\n;\n'), body: doc.body.innerHTML };
+    return { code: (await Promise.all(parts)).join('\n;\n'), body: doc.body.innerHTML, base: base.href };
   })().catch((e) => { pages.delete(slug); throw e; }));
   return pages.get(slug);
 }
 
 /* the page's code with a few words swapped: patch [[find, replace], ...]; a find that is not there is an error, so a changed page is noticed */
 const made = new Map();
-function compiled(slug, page, patch) {
+function compiled(slug, page, patch, tail) {
   if (made.has(slug)) return made.get(slug);
-  let c = page.code;
+  let c = page.code + (tail ? '\n;\n' + tail : '');
   for (const [a, b] of patch || []) { if (!(a instanceof RegExp ? a.test(c) : c.includes(a))) throw new Error(slug + ': the gallery page changed, "' + String(a).slice(0, 60) + '" is not in it any more'); c = typeof a === 'string' ? c.split(a).join(b) : c.replace(a, b); }
   // the size of the screen can change while it runs, so it is always asked for
   c = c.replace(/(^|[^.\w$])(innerWidth|innerHeight|devicePixelRatio)(?![\w$:])/g, '$1window.$2');
@@ -105,7 +108,8 @@ const listeners = () => {
 };
 
 /* Start a page. o: { slug, page (from loadPage), gpu, patch, values (what it starts with), seed, now (its clock, ms), beats, width, height (its screen, in its
-   own px), ratio (picture px per screen px), onSet(k, v) (the page moved one of its own settings) }.
+   own px), ratio (picture px per screen px), onSet(k, v) (the page moved one of its own settings); tail (code run after the page's own, in its midst), sound (instead of the
+   studio's), blind (it gets no WebGL: only its controls are wanted) }.
    Gives { ready (the panel is there), panel (what it handed to createPanel), started, busy, step(ms, beats, timerMs), sync(values), screen(w, h, ratio), canvas,
    pointer(e), x (what the patch put on __page), dispose } */
 export function startPage(o) {
@@ -136,6 +140,7 @@ export function startPage(o) {
     Object.defineProperty(c, 'clientWidth', { get: () => w }); Object.defineProperty(c, 'clientHeight', { get: () => h });
     const get = c.getContext.bind(c);
     c.getContext = (kind, opt) => {
+      if (o.blind) return null;
       const x = get(kind, opt); if (kind !== 'webgpu' || !x) return x;
       return { canvas: c, configure: (d) => x.configure(Object.assign({}, d, { device: o.gpu.device })), unconfigure: () => x.unconfigure(), getCurrentTexture: () => x.getCurrentTexture() };
     };
@@ -174,7 +179,7 @@ export function startPage(o) {
     told();
     return panel;
   };
-  const C = { createPanel, render: {}, glsl: (window.Confluence && window.Confluence.glsl) || {}, sound: (window.Confluence && window.Confluence.sound) || { on: false, level: () => 0, hits: () => ({ kick: 0, snare: 0, hat: 0, loud: 0 }) } };
+  const C = { createPanel, render: {}, glsl: (window.Confluence && window.Confluence.glsl) || {}, sound: o.sound || (window.Confluence && window.Confluence.sound) || { on: false, level: () => 0, hits: () => ({ kick: 0, snare: 0, hat: 0, loud: 0 }) } };
   const bag = {}, tools = {};
   const win = new Proxy(bag, {
     get(t, k) {
@@ -183,8 +188,8 @@ export function startPage(o) {
       if (k in tools) return tools[k];
       const v = window[k]; return typeof v === 'function' && /^[a-z]/.test(String(k)) ? v.bind(window) : /^(__|CFX|claude)/.test(String(k)) ? undefined : v;
     }, has: (t, k) => k in t || k in window });
-  const all = [win, win, win, doc, nav, loc, store, perf, D, M, raf, caf, timer(false), untimer, timer(true), untimer, RO, mm, W.add, W.del, createPanel, C, bag.__page = { lens }];
-  const f = compiled(o.slug, o.page, o.patch);
+  const all = [win, win, win, doc, nav, loc, store, perf, D, M, raf, caf, timer(false), untimer, timer(true), untimer, RO, mm, W.add, W.del, createPanel, C, bag.__page = { lens, base: o.page.base }];
+  const f = compiled(o.slug, o.page, o.patch, o.tail);
   f.names.forEach((k, i) => { if (k !== 'window') tools[k] = all[i]; });
   f.fn(...all);
 
@@ -209,7 +214,7 @@ export function startPage(o) {
       const E = { clientX: e.x * w, clientY: e.y * h, offsetX: e.x * w, offsetY: e.y * h, x: e.x * w, y: e.y * h, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: e.buttons || 0, shiftKey: !!e.shift, target: main, currentTarget: main, preventDefault() {}, stopPropagation() {} };
       const t = 'pointer' + { down: 'down', move: 'move', up: 'up', leave: 'leave' }[e.type]; cvL.get(main).fire(t, E); W.fire(t, E);
     },
-    dispose() { dead.v = true; rafs = []; timers = []; for (const r of own.res) try { r.destroy(); } catch (e) {} own.res.clear(); if (main) main.width = main.height = 1; },
+    dispose() { dead.v = true; rafs = []; timers = []; for (const r of own.res) try { r.destroy(); } catch (e) {} own.res.clear(); if (main) { if (o.gpu.web) { const x = main.getContext('webgl2'), l = x && x.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); } main.width = main.height = 1; } },
   };
 }
 
@@ -228,7 +233,7 @@ void main() {
   o = vec4(c, mix(1.0, clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0), uClear));
   if (uHas > 0.5) { vec4 h = texture(uOver, uv); o = o * (1.0 - h.a) + h; }       // what the page writes over its picture (labels)
 }`;
-const SPAN = 4;
+const SPAN = 4, NO_GPU = { web: true, device: { features: new Set(), limits: {} }, adapter: { info: {} }, format: 'rgba8unorm' };
 /* (a timer in a tab that is not showing sleeps for a second: a render goes on there, so short waits go by messages) */
 const chan = new MessageChannel(), due = [];
 chan.port1.onmessage = () => { const t = performance.now(); for (let i = due.length; i--;) if (due[i][0] <= t) due.splice(i, 1)[0][1](); if (due.length) chan.port2.postMessage(0); };
@@ -238,20 +243,20 @@ export function pageLayer(cfg) {
   const rate = cfg.rate || 30, warm = cfg.warm == null ? 2 : cfg.warm;
   let page = null, G = null, def = null, presets = [];
   const has = (l, x) => (l || []).some((q) => (q instanceof RegExp ? q.test(x) : q === x));
-  const open = (o) => startPage(Object.assign({ slug: cfg.slug, page, gpu: G, patch: cfg.patch }, o));
+  const open = (o) => startPage(Object.assign({ slug: cfg.slug, page, gpu: G, patch: cfg.patch, tail: cfg.tail }, o));
   const pinned = (V) => (cfg.pin ? Object.assign({}, V, cfg.pin) : V);
   const readyOr = async (run) => { for (let i = 0; !run.panel; i++) { await Promise.race([run.ready, wait(50)]); if (run.error || i > 2400) throw new Error(run.error || cfg.name + ' did not start'); } };
 
   async function load() {
-    const [g, p] = await Promise.all([gpu(), loadPage(cfg.slug)]); G = g; page = p; if (def) return;
+    const [g, p] = await Promise.all([cfg.web ? NO_GPU : gpu(), loadPage(cfg.slug)]); G = g; page = p; if (def) return;
     // the page is started once, tiny, to learn its controls and presets
-    const run = open({ values: cfg.pin || {}, seed: 1, width: 1920, height: 1080, ratio: 0.05 });
+    const run = open({ values: cfg.pin || {}, seed: 1, width: 1920, height: 1080, ratio: 0.05, blind: cfg.web });
     try {
       await readyOr(run); def = run.panel; await wait(0);
       const base = Object.assign({}, run.values);
-      presets = (def.presets || []).map((p) => {
+      presets = (def.presets || []).filter((p) => !(cfg.dropPreset && cfg.dropPreset(p))).map((p) => {
         const extra = {};
-        if (def.onPreset) { run.record = extra; run.preset(p.name); run.record = null; }
+        if (def.onPreset || cfg.web) { run.record = extra; run.preset(p.name); run.record = null; }
         return { name: p.name, desc: p.desc, values: Object.fromEntries(Object.entries(Object.assign({}, p.values, extra)).filter(([k]) => k in base)) };
       });
     } finally { run.dispose(); }
@@ -280,6 +285,13 @@ export function pageLayer(cfg) {
       return { name: g.name, rows };
     }).filter(Boolean) })).filter((t) => t && t.groups.length);
   }
+
+  const ground = () => ({ id: 'g-layer', name: 'Ground', groups: [{ name: 'Ground', rows: [
+        { k: 'g_ground', type: 'chips', label: 'Ground', value: cfg.ground || 'own', options: [['own', 'Its own'], ['clear', 'See-through']], tip: 'See-through keeps only the light of the picture, so what lies under this layer shows through its dark parts.' },
+        { k: 'g_seed', label: 'Variation', min: 0, max: 99, step: 1, value: 0, tip: 'Another roll of its chance: other places, sizes and moments.' }] }] });
+  const actionsFor = (L) => (cfg.actions ? cfg.actions.map(([id, name, fn]) => [id, name, (s) => L.act((r) => fn(r, s))])
+        : (def.reactions || []).length ? def.reactions.filter((r) => !has(cfg.dropActions, r[0])).map((r) => [r[0], r[1], (s) => L.act((x) => { const q = x.panel.reactions.find((y) => y[0] === r[0]); q[2](x.panel, typeof s === 'number' ? s : 1); })])
+          : (def.bar || []).filter((b) => b && b.label && b.id !== 'pause' && !has(cfg.dropActions, b.label)).map((b) => [b.label.toLowerCase().replace(/\W+/g, '-'), b.label, () => L.act((x) => { x.panel.bar.find((y) => y && y.label === b.label).run(x.values); })]));
 
   function create(host) {
     const gl = host.gl, prog = program(gl, FS_GUEST, cfg.slug + '-copy');
@@ -319,13 +331,8 @@ export function pageLayer(cfg) {
     const again = () => key !== String(host.values.g_seed);
 
     return {
-      tabs: tabsFor(L, host).concat([{ id: 'g-layer', name: 'Ground', groups: [{ name: 'Ground', rows: [
-        { k: 'g_ground', type: 'chips', label: 'Ground', value: cfg.ground || 'own', options: [['own', 'Its own'], ['clear', 'See-through']], tip: 'See-through keeps only the light of the picture, so what lies under this layer shows through its dark parts.' },
-        { k: 'g_seed', label: 'Variation', min: 0, max: 99, step: 1, value: 0, tip: 'Another roll of its chance: other places, sizes and moments.' }] }] }]),
-      presets, keep: ['g_ground', 'g_seed'].concat(cfg.keep || []),
-      actions: cfg.actions ? cfg.actions.map(([id, name, fn]) => [id, name, (s) => L.act((r) => fn(r, s))])
-        : (def.reactions || []).length ? def.reactions.filter((r) => !has(cfg.dropActions, r[0])).map((r) => [r[0], r[1], (s) => L.act((x) => { const q = x.panel.reactions.find((y) => y[0] === r[0]); q[2](x.panel, typeof s === 'number' ? s : 1); })])
-          : (def.bar || []).filter((b) => b && b.label && b.id !== 'pause' && !has(cfg.dropActions, b.label)).map((b) => [b.label.toLowerCase().replace(/\W+/g, '-'), b.label, () => L.act((x) => { x.panel.bar.find((y) => y && y.label === b.label).run(x.values); })]),
+      tabs: tabsFor(L, host).concat([ground()]),
+      presets, keep: ['g_ground', 'g_seed'].concat(cfg.keep || []), actions: actionsFor(L),
       preset() { idle = 0; },
       pointer(e) { if (run) { run.pointer(e); idle = 0; } },
       /* a render's frame: the page is there and at the right moment before it is drawn */
@@ -380,5 +387,58 @@ export function pageLayer(cfg) {
     };
     function paint(target) { if (!shown) { bindTarget(gl, target, [0, 0, 0, 0]); return; } draw(gl, prog, target, { uTex: { tex }, uOver: { tex: over }, uHas: hasOver ? 1 : 0, uClear: host.values.g_ground === 'clear' ? 1 : 0 }); }
   }
-  return { kind: cfg.kind, name: cfg.name, load, create };
+
+  /* ---- a page drawn with WebGL 2 (cfg.web). It runs once, for as long as the layer is there. cfg.tail is code of ours in the page's midst that puts on __page:
+       seek(t, beats, seed)   every clock as if it had run from 0 to t with the settings as they are now
+     and the page's drawing asks __page.skip (step the clocks, draw nothing). After a jump it plays the last cfg.warm seconds unseen, for what beats set off and
+     what trails remember, and draws the last cfg.draws of those pictures (all of it only in a render). */
+  function webCreate(host) {
+    const gl = host.gl, prog = program(gl, FS_GUEST, cfg.slug + '-copy'), tex = gl.createTexture(), V = host.values, back = 1 / rate, rest = cfg.rest || 4;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+    let run = null, shown = false, idle = 0, seed = null, time = 0, first = true;
+    // the studio's sound as the gallery's Sound tab gives it: which file, and where it is now
+    const its = () => window.Confluence.sound, sound = { on: () => its().on(), level: (b) => its().level(b), hits: () => its().hits(), buffer: () => its().buffer(), has: () => !!its().buffer(), playing: () => true,
+      time: () => time, duration: () => (its().buffer() || {}).duration || 0, get name() { const b = its().buffer(); return b ? 'file ' + b.length + ' ' + b.sampleRate : ''; } };
+    const L = { get run() { return run; }, sync() { if (!run || L.synced) return; L.synced = true; Promise.resolve().then(() => { L.synced = false; }); if (run.sync(pinned(V))) idle = 0; }, act(fn) { if (run) try { fn(run); } catch (e) { console.error(e); } idle = 0; } };
+    const screen = (f) => [f.W / f.unit, f.H / f.unit, f.unit];
+    function start(f) {
+      if (run) return; const [width, height, ratio] = screen(f);
+      run = open({ values: pinned(V), seed: 1, now: 1000, beats: 0, width, height, ratio, sound, onSet: (k, v) => host.set(k, v), onRefresh: () => { if (host.refresh) host.refresh(); } });
+      if (host.refresh) host.refresh();
+    }
+    function set(f) { const [w, h, r] = screen(f), size = w + 'x' + h + 'x' + r; run.screen(w, h, r); if (run.size !== size) { run.size = size; idle = 0; } run.x.rendering = !!f.rendering; run.x.tempo = f.tempo; if (run.sync(pinned(V))) idle = 0; }
+    /* its clocks at the studio's moment */
+    function jump(f) {
+      const all = f.rendering ? warm : Math.min(warm, cfg.warmLive == null ? 1 : cfg.warmLive), from = Math.max(0, f.t - all), n = Math.ceil((f.t - from) / back - 1e-6), draws = f.rendering ? cfg.draws || 1 : 0, b = (t) => f.beats - (f.t - t) * f.tempo / 60;
+      seed = Math.round(+V.g_seed || 0); run.x.skip = true;
+      try { run.x.seek(from, b(from), seed); for (let i = 1; i <= n; i++) { time = i === n ? f.t : from + i * back; run.x.skip = i <= n - draws; run.step((i === n ? f.t - from - (n - 1) * back : back) * 1000, b(time)); } } finally { run.x.skip = false; }
+      run.at = time = f.t; idle = 0; first = false;
+    }
+    const waits = async () => { for (let i = 0; run.busy && i < 15000; i++) { await wait(4); if (run.started) run.step(0, null, 4); } };
+    const grab = () => { const c = run.canvas; if (!c.width || !c.height) return; gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); shown = true; };
+    const paint = (target) => { if (!shown) { bindTarget(gl, target, [0, 0, 0, 0]); return; } draw(gl, prog, target, { uTex: { tex }, uOver: { tex }, uHas: 0, uClear: V.g_ground === 'clear' ? 1 : 0 }); };
+    return {
+      tabs: tabsFor(L, host).concat([ground()]), presets, keep: ['g_ground', 'g_seed'].concat(cfg.keep || []), actions: actionsFor(L),
+      preset() { idle = 0; if (run) run.x.fresh = true; first = true; },
+      pointer(e) { if (run) { run.pointer(e); idle = 0; } },
+      async prepare(f) { if (!f.showing) return; start(f); set(f); await waits(); },
+      render(target, f) {
+        start(f); const t0 = performance.now(), el = Math.min(100, t0 - (run.real || t0)); run.real = t0;
+        if (run.busy) { if (run.started) run.step(0, null, el); paint(target); return; }
+        set(f);
+        const dt = f.dt || 0;
+        if (first || f.jumped || seed !== Math.round(+V.g_seed || 0) || Math.abs(f.t - dt - run.at) > 0.5) { jump(f); run.step(0, f.beats, el); grab(); }
+        else if (dt > 0 || idle < rest || f.rendering) {      // (while the clock stands still it is only drawn again when something changed)
+          idle = dt > 0 ? 0 : idle + 1;
+          for (let left = dt; ; ) { const d = Math.min(left, 1 / 20); left -= d; time = f.t - left; run.x.skip = left >= 1e-5; run.step(d * 1000, f.beats - left * f.tempo / 60, f.rendering ? 0 : el); if (left < 1e-5) break; }
+          run.at = f.t; grab();
+        }
+        paint(target);
+      },
+      dispose() { if (run) run.dispose(); gl.deleteTexture(tex); },
+    };
+  }
+  return { kind: cfg.kind, name: cfg.name, slug: cfg.slug, load, create: cfg.web ? webCreate : create };
 }
