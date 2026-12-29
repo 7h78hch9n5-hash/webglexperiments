@@ -593,6 +593,7 @@
         sl('flpspread', 'Where they land', 0, 1.5, 0.01, 0.6, times, '0: always the middle of the scene. Higher: anywhere within that share of the first emitter\u2019s size.'),
         sl('flpthrow', 'Throw', 0, 3, 0.01, 0, offOr(f2), 'Each puff also throws its air one way (a random one), like a gust.'),
         sl('flprag', 'Ragged', 0, 1, 0.01, 0.5, pct, 'Breaks the round blast into uneven lumps.'),
+        sl('flplobes', 'Lobes', 0.5, 8, 0.05, 1, f2, 'How many lumps Ragged breaks a puff into: 1 is a few large ones, higher is a knobbly cloud.'),
         sl('flplen', 'Lasts', 0.05, 2, 0.01, 0.3, (v) => v.toFixed(2) + ' s', 'How long a puff keeps pushing.'),
         { type: 'buttons', buttons: [{ label: 'Puff', onClick: () => puffNow(1) }] }] },
       /* [2026-12-19] the smoke of the owner's Confluence Particles 3D: a real cloud in the simulated air, drawn and lit as a volume */
@@ -601,14 +602,39 @@
         sl('smmove', 'Only when moving', 0, 1, 0.01, 1, pct, 'At 100% only particles that are moving give off smoke, so it trails behind what a force or a puff stirs up and a mass at rest stays clear. At 0 every particle smokes all the time.'),
         sl('smpuff', 'Puffs make smoke', 0, 3, 0.01, 1, offOr(times), 'How much smoke each puff of air leaves behind.'),
         sl('smthick', 'Thickness', 0.2, 8, 0.01, 3.2, f2, 'How quickly the smoke turns solid to the eye.'),
-        sl('smfade', 'Fades', 0, 4, 0.01, 0.6, f2, 'How fast it thins away. At 0 it stays until it drifts out of the scene.'),
         sl('smrise', 'Rises', -1, 1, 0.01, 0.15, f2, 'Smoke drifts up by itself (or sinks, below 0).'),
+        sl('smswell', 'Goes on swelling', 0, 3, 0.01, 0.5, offOr(f2), 'Fresh smoke keeps pushing the air apart for a while, so a cloud goes on growing after the puff is over.'),
+        sub('Detail'),
+        sl('smsharp', 'Crisp detail', 0, 1, 0.01, 0.8, pct, 'Takes out the blur that carrying smoke along adds, so wisps stay thin and edges stay clear. At 0 it melts together softly.'),
+        sl('smbillow', 'Billows', 0, 1, 0.01, 0.75, pct, 'Smoke is born lumpy and carries its lumps along. This is how far they open the cloud up into billows and holes.'),
+        sl('smwisp', 'Fine wisps', 0, 1.5, 0.01, 0.7, offOr(pct), 'Threads, creases and frayed edges finer than the smoke itself is worked out, pulled along by the air and lit by the key light. This is what keeps it sharp up close.'),
+        sl('smwispsize', 'Wisps are', 0.5, 2.5, 0.01, 1, times, 'Low: larger lumps. High: finer threads.'),
+        ch('smres', 'Drawn at', narrow ? 'quick' : 'fine', [['quick', 'Quick'], ['fine', 'Fine'], ['full', 'Full']], 'How many pixels the smoke is drawn with. Quick is softer and lightest. Full is one for one with the picture: best for a video, heavy on a large screen.'),
+        ch('smgrid', 'Fineness', narrow ? '96' : '160', [['96', 'Low'], ['128', 'Mid'], ['160', 'High'], ['192', 'Higher'], ['256', 'Highest']], 'How fine the smoke itself is worked out. The upper ones show smaller wisps and need a strong graphics card. Changing it starts the smoke afresh.'),
+        sub('Life & colour'),
+        sl('smlife', 'Lives', 1, 60, 0.5, 60, (v) => (v > 59.5 ? 'no end' : v.toFixed(1) + ' s'), 'How long smoke lasts before it goes. All the way up only Thins ends it.'),
+        sl('smsoft', 'Goes over', 0.05, 1, 0.01, 0.5, pct, 'The last share of its life over which it fades away.'),
+        sl('smfade', 'Thins', 0, 4, 0.01, 0.6, f2, 'How fast it thins away from the moment it appears. At 0 it stays until it has lived its life or drifts out of the scene.'),
+        sl('smcool', 'Ages', 0, 3, 0.01, 0.25, offOr(f2), 'How quickly fresh smoke turns from the Fresh colour to the Old one.'),
+        { type: 'color', colors: [{ k: 'smcol', label: 'Fresh', value: '#d9d9d9' }, { k: 'smold', label: 'Old', value: '#a8a8a8' }, { k: 'smtintcol', label: 'Depth tint', value: '#ff8a3c' }, { k: 'smshcol', label: 'Shadows', value: '#ffffff' }, { k: 'smrimcol', label: 'Thin edges', value: '#7ea6e6' }, { k: 'smglowcol', label: 'Glow', value: '#ffb37a' }] },
         sub('Light'),
-        sl('smkey', 'Key light', 0, 3, 0.01, 1, times, 'How brightly the key light shows in the smoke.'),
-        sl('smshadow', 'Shadows itself', 0, 3, 0.01, 1, times, 'How dark the side away from the light gets.'),
-        sl('smamb', 'Ambient', 0, 1, 0.01, 0.25, f2, 'Light the smoke has even in its own shadow.'),
-        sl('smg', 'Forward glow', 0, 0.9, 0.01, 0.4, f2, 'Looking toward the light through the smoke, it glows.'),
-        { type: 'color', colors: [{ k: 'smcol', label: 'Smoke', value: '#d9d9d9' }] }] },
+        sl('smkey', 'Key light', 0, 6, 0.01, 1, times, 'How brightly the key light shows in the smoke.'),
+        sl('smlights', 'Point lights', 0, 3, 0.01, 1, offOr(times), 'How brightly the floating lights and the core light show in the smoke. They light it from inside, and the smoke and the particles in between shade it.'),
+        sl('smbounce', 'Bounced light', 0, 3, 0.01, 0.5, offOr(times), 'Light the particles pass on to the smoke round them: an orange core tints it. Needs Light \u2192 Bounce.'),
+        sl('smamb', 'Ambient', 0, 1, 0.01, 0.25, f2, 'Light the smoke has even in its own shadow, in the Shadows colour.'),
+        sl('smg', 'Forward glow', -0.6, 0.9, 0.01, 0.4, f2, 'Looking toward the light through the smoke, it glows. Below 0 it is brightest lit from our side.'),
+        sub('Shadow'),
+        sl('smshadow', 'Shadows itself', 0, 8, 0.01, 1, times, 'How dark the side away from the light gets.'),
+        sl('smcast', 'Shades the particles', 0, 1, 0.01, 1, offOr(pct), 'How far the smoke keeps light from the particles in it and behind it.'),
+        sl('smtake', 'Particles shade it', 0, 3, 0.01, 0.5, offOr(times), 'How far the particles keep light from the smoke, so a solid mass throws its shadow through it. Needs Light \u2192 Occlusion, Bounce or Cloud shadows.'),
+        sub('Material'),
+        sl('smsoot', 'Sootiness', 0, 1, 0.01, 0, offOr(pct), 'How much light it swallows. Low is white steam, high is black oil smoke that shows mostly by what it hides.'),
+        sl('sminner', 'Soft inner light', 0, 2, 0.01, 0.5, offOr(times), 'Light bouncing about inside, so the thick of the cloud glows softly instead of going dead dark.'),
+        sl('smtint', 'Depth tint', 0, 1, 0.01, 0, offOr(pct), 'Light changes colour on its way through: the Depth tint colour survives longest, so the depths turn warm (or whatever colour you give it).'),
+        sl('smedge', 'Dark skin', 0, 1, 0.01, 0.2, offOr(pct), 'Darkens the thin skin on the lit side, so the bulges stand out.'),
+        sl('smrim', 'Thin edges', 0, 4, 0.01, 0, offOr(times), 'How much more light the thinnest smoke catches, in the Thin edges colour.'),
+        sl('smglow', 'Fresh smoke glows', 0, 4, 0.01, 0, offOr(times), 'New smoke gives off light of its own, in the Glow colour, and cools as it ages.'),
+        sl('smiri', 'Iridescence', 0, 1, 0.01, 0, offOr(pct), 'Colours that slide through the smoke with its depth and the angle, like an oil film.'), sl('smiriscale', 'Iridescence bands', 0.05, 4, 0.01, 0.7, f2), sl('smirishift', 'Iridescence shift', 0, 1, 0.005, 0, f2, 'Slides the colours along. Put an LFO on it to make them cycle.')] },
       { name: 'Forces', rows: [
         { type: 'note', text: 'Every force that moves the particles lives here: four forces, each one or more invisible points that move through the shape and shove, carve, swing, drag, gather, flatten, bead, cut, warp, lure, scare off or paint what they pass, spin a vortex or blow a jet. Pinned particles spring back after a force passes (Drivers → Home spring); free ones keep what was done to them.' },
         ch('fnshow', 'Show forces', 'off', [['off', 'Hidden'], ['on', 'Show']], 'Rings showing where each force is and how far it reaches, for setting things up.'),
@@ -1238,7 +1264,7 @@
         ['lcount', 'e2_lcount', 'e3_lcount'].forEach((k) => { if (k in v) v[k] = Math.max(0, Math.min(v[k] + (dflt - 6), dflt + over, LC.length - 1)); });
         for (const k in v) panel.set(k, v[k]);
         // (Particles 3D's looks: their first puff comes on the next step, not after a whole gap)
-        if (P3D.after[name]) { PUFFS.length = 0; puffAcc = 0.999; } } }, presetTabName: 'Looks', tabs: TABS, lfoTab: 'time',
+        if (P3D.after[name]) { PUFFS.length = 0; puffAcc = 0.999; } if (engine) engine.smokeFresh = true; } }, presetTabName: 'Looks', tabs: TABS, lfoTab: 'time',
     migrate: (v) => camToTarget(colsToEmitters(toEmitters(((v) => {   // a look saved before the layers (shares of one count) comes back as the layer modes it showed
       const OLD = ['pin', 'lines', 'fill', 'count', 'nouter', 'noparts', 'pinvol', 'surfmode', 'outmode', 'inmode'];
       if (!OLD.some((k) => k in v)) return v;
@@ -1484,7 +1510,9 @@
       [K('warpsize warpspeed'), off('warp', 'Warp')], [K('brfreq brspeed'), off('breath', 'Swell')], [K('hollowsoft'), off('hollow', 'Hollow core')],
       [K('mbcount'), (s) => (s.sh === 4 ? null : 'Only the Blobs shape uses this.')], [K('vrspin'), (s) => (s.sh === 7 ? null : 'Only the Smoke ring shape uses this.')], [K('dthick'), (s) => (s.sh === 3 ? null : 'Only the Donut shape uses this.')],
       [K('shspeed'), (s) => (s.sh === 4 || s.sh === 7 ? null : 'Only the living shapes, Blobs and Smoke ring, move by themselves.')],
-      [K('flpblast flpsize flpspread flpthrow flprag flplen flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 || +panel.values.smoke > 0.001 ? null : 'Simulated air and Smoke are both off: raise one first.')], [K('smmove smpuff smthick smfade smrise smkey smshadow smamb smg smcol'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off: raise it first.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
+      [K('flpblast flpsize flpspread flpthrow flprag flplen flplobes flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 || +panel.values.smoke > 0.001 ? null : 'Simulated air and Smoke are both off: raise one first.')], [K('smwisp smwispsize smres smmove smpuff smthick smfade smrise smkey smshadow smamb smg smcol smswell smsharp smbillow smgrid smlife smsoft smcool smold smtintcol smshcol smrimcol smglowcol smlights smbounce smcast smtake smsoot sminner smtint smedge smrim smglow smiri smiriscale smirishift'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off: raise it first.')],
+      [K('smwispsize'), () => (+panel.values.smwisp > 0.001 ? null : 'Fine wisps is at 0.')], [K('smsoft'), () => (+panel.values.smlife > 59.5 ? 'It has no end: lower Lives first.' : null)], [K('smold'), () => (+panel.values.smcool > 0.001 ? null : 'Ages is at 0: smoke keeps its Fresh colour.')], [K('smiriscale smirishift'), () => (+panel.values.smiri > 0.001 ? null : 'Iridescence is at 0.')], [K('smtintcol'), () => (+panel.values.smtint > 0.001 ? null : 'Depth tint is at 0.')], [K('smrimcol'), () => (+panel.values.smrim > 0.001 ? null : 'Thin edges is at 0.')], [K('smglowcol'), () => (+panel.values.smglow > 0.001 ? null : 'Fresh smoke glows is at 0.')], [K('smshcol'), () => (+panel.values.smamb > 0.001 ? null : 'Ambient is at 0.')],
+      [K('smlights'), () => (+panel.values.flcount > 0.5 || +panel.values.coreI > 0.001 || [1, 2, 3, 4].some((j) => panel.values['fn' + j + 'type'] !== 'off' && +panel.values['fn' + j + 'light'] > 0.001) ? null : 'There are no point lights: add floating lights or a core light.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
       [K('winddir windpeel windtail windgust'), () => (+panel.values.wind > 0.001 ? ([1, 2, 3].some((q) => q <= NE && eOn(panel.values, q) && panel.values[ek(q, 'efwind')] !== 'off') ? null : 'No emitter feels the wind (Emitter → Feels → Wind).') : 'Wind is off: raise Wind first.')],
        [K('vflare vlift'), off('vheight', 'Height')], 
       
@@ -1774,7 +1802,7 @@
     const r = []; let at = 0; for (let k = 0; k < 6; k++) { const c = k < 5 ? Math.floor(n / 6) : n - at; r.push([k, at, c]); at += c; } return r;
   };                                  // each emitter's particles and kernels
   const ghostEngine = Object.create(engine); ghostEngine.sprites = { data: new Float32Array((engine.SPR_MAX || 64) * 12), n: 0, nBack: 0 };   // (the others draw no light sprites: those are Emitter 1's)
-  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'flE0', 'flE1', 'scM', 'smP', 'smQ', 'smL', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
+  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'flE0', 'flE1', 'scM', 'smP', 'smQ', 'smL', 'flR', 'smO', 'smT', 'smD', 'smM', 'smR', 'smE', 'smW', 'smA', 'smI', 'smI2', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
     'sPtr', 'sPtrV', 'sPtrN', 'sVort', 'sVortN', 'sVortD', 'sVortP', 'sLook', 'sFL', 'sFLC', 'sFLO', 'sFLP',
     'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'vFast', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
     'sObs', 'sObsP', 'bBolt', 'bBound', 'bBolt2', 'bBound2', 'bEmit', 'bCol', 'bPull', 'bMisc', 'sRay', 'sRayD'];   // what every emitter shares: worked out by Emitter 1
@@ -1819,7 +1847,7 @@
       if (perfNote) {
         let s = `${Math.round(fps)} fps · ${(1000 / Math.max(fps, 1)).toFixed(1)} ms a frame · resolution ${Math.round(P.rscale * autoScale * 100)}%` + (P.shadow > 0.001 ? ` · shadows ${['low', 'medium', 'high'][shLevel]}` : '');
         const t = engine.timing && engine.timing.ms, f = (k) => (t[k] || 0).toFixed(1);
-        s += t && Object.keys(t).length ? ` · GPU: motion ${f('sim')}, shadow ${f('shadow')}, shading ${f('shade')}, particles ${f('draw')}, lens ${f('post')} ms` : ' · per-stage GPU timing isn’t offered by this browser';
+        s += t && Object.keys(t).length ? ` · GPU: motion ${f('sim')}, shadow ${f('shadow')}, shading ${f('shade')}, particles ${f('draw')}, lens ${f('post')}${P.smoke > 0.001 ? `, air ${f('air')}, smoke ${f('smoke')}` : ''} ms` : ' · per-stage GPU timing isn’t offered by this browser';
         perfNote.textContent = s;
       }
     }
@@ -1992,7 +2020,7 @@
       shadowSize: (globalThis.__IIsh || { S: 1024 }).S, solidShadows: !!globalThis.__IIsolids && !!out.shadow,
       trueDepth: P.rdepth === 'true', samples: +P.rsamp || 1, skin: (+P.rskin || 0) * (+P.size || 1),
       layers: drawn, nodes, bg, fb, fb2, shafts: out.shafts || null, links: net.on ? { layer: linkLayer, blend: net.blend, near: net.near } : null,
-      film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, fluid: out.fluid || null, smoke: !!out.smoke, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
+      film: out.film, tone: P.tone, curve: P.tonecurve, lgrid: !!out.lgrid, fluid: out.fluid || null, smoke: out.smoke || null, air: !!out.air, natural: P.glowstyle === 'natural', adapt: P.adapt > 0.001,
       bloom: P.bloom > 0.001 ? { thresh: P.bthresh, clamp: 64, spread: 0.55 + P.bradius * 0.9 } : null,
       fin: [P.bloom > 0.001 ? P.bloom * (P.glowstyle === 'natural' ? 0.35 : 1) : 0, w / h, P.aberr * 0.07 + ek * 0.125, P.aberr > 0.001 && P.bloom > 0.001 ? P.cafringe : 0,
         0, 0, out.splitRad, P.expo * adaptK,

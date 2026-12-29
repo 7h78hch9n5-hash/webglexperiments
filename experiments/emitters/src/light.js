@@ -322,7 +322,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   let pO = p; let jit = fract(aRand * 7.31 + U.time.y * 0.61);   // (shape space; a little jitter so the steps through the grid never band)
   let soft = (rnd4(i + 0x7f4a7c15u).xyz - 0.5) * 2.0 * U.lScat.w * U.sShape.w;   // a point on a light of some size: soft shadows, particle by particle
-  var ao = 1.0; var lgHere = vec4f(0.0);
+  var ao = 1.0; var lgHere = vec4f(0.0);${on(F.smk, ' var smkP = 1.0;')}
+  ${on(F.smk, `{ let u = toScene(pO) / U.flBox.x * 0.5 + 0.5;                 // the smoke between this particle and the lights
+    if (all(u > vec3f(0.0)) && all(u < vec3f(1.0))) { let k = mix(vec2f(1.0), textureSampleLevel(smokeK, shadowSmp, u, 0.0).xy, min(U.smR.z, 1.0)); lit *= k.x; smkP = k.y; } }`)}
   ${on(F.lgrid, `lgHere = lgAt(pO);
   ao = 1.0 / (1.0 + max(lgHere.w - 0.35, 0.0) * U.lgBox.w);   // occlusion: deep in a crowd, less of the surroundings reaches it
   if (U.lgP.z > 0.5) { lit *= lgPass(pO, pO + transpose(m3) * L * U.sShape.w * 3.0, jit); }   // the key light through the cloud, where it has no shadow map`)}
@@ -348,7 +350,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     for (var k = 0; k < nl; k++) {
       let Lp = U.sFL[k]; let dl = Lp.xyz - wp; let dd = dot(dl, dl);
       if (dd < 9.0 * r2 && abs(Lp.w) > 0.001) {
-        var att = abs(Lp.w) * r2 / (r2 + 4.0 * dd) * (1.0 - dd / (9.0 * r2));
+        var att = abs(Lp.w) * r2 / (r2 + 4.0 * dd) * (1.0 - dd / (9.0 * r2))${on(F.smk, ' * smkP')};
         let Ll = dl * inverseSqrt(dd + 1e-5);
         ${on(F.lgrid, `att *= lgPass(pO, transpose(m3) * Lp.xyz - eRT(U.eOff.xyz) + soft, jit);`)}
         ${on(F.scat, `col += U.sFLC[k].rgb * att * albedo * hgK(dot(-Ll, Vv)) * U.lScat.y * 0.35;`)}
@@ -429,7 +431,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   ${on(F.core, `{                                            // the core light: a light at the heart of the shape, glowing out through it
     let dl = U.sCore.xyz - wp; let d0 = length(dl); let dd = d0 * d0; let r2 = U.sCoreC.w * U.sCoreC.w;
     let Ll = dl / max(d0, 1e-4);
-    var att = U.sCore.w * U.eMask.z * r2 / (r2 + 3.0 * dd) * (1.0 + U.sCoreP.y * exp(-dd / max(0.04 * r2, 1e-6)));
+    var att = U.sCore.w * U.eMask.z * r2 / (r2 + 3.0 * dd) * (1.0 + U.sCoreP.y * exp(-dd / max(0.04 * r2, 1e-6)))${on(F.smk, ' * smkP')};
     ${on(F.lgrid, `att *= lgPass(pO, transpose(m3) * U.sCore.xyz - eRT(U.eOff.xyz) + soft, jit);`)}
     ${on(F.scat, `col += U.sCoreC.rgb * att * albedo * hgK(dot(-Ll, Vv)) * U.lScat.y * 0.35;`)}
     let tl = dot(T, Ll); let df = mix(0.65, sqrt(max(0.0, 1.0 - tl * tl)), fib);
