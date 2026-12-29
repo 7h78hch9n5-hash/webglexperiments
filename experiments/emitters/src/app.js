@@ -196,7 +196,8 @@
   }
   const FE = [null];                                // the emitters' engines (filled once the first one exists)
   /* puffs in the simulated air [2026-12-19]: at most six alive, each a spot, a size, a throw and a blast that fades over its time */
-  const PUFFS = []; let puffAcc = 0; globalThis.__IIpuffs = PUFFS;
+  const PUFFS = []; let puffAcc = 0.999;   // (at rest nearly full: the first puff comes at once, also at the start of a video)
+  globalThis.__IIpuffs = PUFFS;
   function puffNow(strength) {
     const V = panel.values; if (!(+V.flair > 0.001 || +V.smoke > 0.001)) return;
     const R = +V.size || 1, rnd = () => Math.random() * 2 - 1, ball = () => { for (;;) { const a = [rnd(), rnd(), rnd()], l = Math.hypot(a[0], a[1], a[2]); if (l <= 1 && l > 1e-3) return a; } };
@@ -214,7 +215,7 @@
   function puffStep(dt) {
     for (let i = PUFFS.length - 1; i >= 0; i--) { PUFFS[i].t += dt; if (PUFFS[i].t >= PUFFS[i].len) PUFFS.splice(i, 1); }
     const V = panel.values;
-    if ((+V.flair > 0.001 || +V.smoke > 0.001) && +V.flprate > 0.001) { puffAcc += dt * V.flprate; while (puffAcc >= 1) { puffAcc -= +V.flpirr > 0 ? 1 + V.flpirr * 0.5 * (Math.random() - 0.5) : 1; puffNow(1); } } else puffAcc = 0;
+    if ((+V.flair > 0.001 || +V.smoke > 0.001) && +V.flprate > 0.001) { puffAcc += dt * V.flprate; while (puffAcc >= 1) { puffAcc -= +V.flpirr > 0 ? 1 + V.flpirr * 0.5 * (Math.random() - 0.5) : 1; puffNow(1); } } else puffAcc = 0.999;
   }
   const act = (id) => () => { FE.forEach((F, e) => { if (F && F.actions[id]) F.actions[id](deriveE(panel.values, e), engine); }); };
   let paused = false, panel = null;
