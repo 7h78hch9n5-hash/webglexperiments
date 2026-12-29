@@ -602,7 +602,7 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
       const [sw, sh] = smokeSize(T.w, T.h, o.smoke.res); if (T.smk.w !== sw || T.smk.h !== sh) { T.smk.tex.destroy(); T.smk = tex(sw, sh, 'smoke'); }
       const pa = enc.beginRenderPass({ colorAttachments: [{ view: T.smk.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }], timestampWrites: stamp('smoke', true, true) });
       pa.setPipeline(smDraw); pa.setBindGroup(0, bgS); pa.draw(3); pa.end();
-      const u = postBuf('smUp'); u.data.fill(0); u.data.set([sw < T.w ? 0.6 : 0.5, 0, 1 / T.smk.w, 1 / T.smk.h]); device.queue.writeBuffer(u.buf, 0, u.data);
+      const u = postBuf('smUp'); u.data.fill(0); u.data.set([0.75, 0, 1 / T.smk.w, 1 / T.smk.h]); device.queue.writeBuffer(u.buf, 0, u.data);
       const bg = device.createBindGroup({ layout: postBGL, entries: [{ binding: 0, resource: { buffer: u.buf } }, { binding: 1, resource: linear }, { binding: 2, resource: T.smk.view }, { binding: 3, resource: blackRT.view }] });
       const pb = enc.beginRenderPass({ colorAttachments: [{ view: T.scene.view, loadOp: 'load', storeOp: 'store' }] });
       pb.setPipeline(smUp); pb.setBindGroup(0, bg); pb.draw(3); pb.end();

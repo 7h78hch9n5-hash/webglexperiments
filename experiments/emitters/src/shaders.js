@@ -483,7 +483,7 @@ fn smooth3(p: vec3f) -> vec4f {
   let ldir = normalize(transpose(m3) * U.lightDir.xyz) * 1.3 / U.smA.w;
   var acc = vec3f(0.0); var tr = 1.0; var deep = 0.0; var at = t0 + jit * st; var last = st;
   for (var k = 0; k < n; k++) {
-    if (k > 0) { at += last; } if (at > t1) { break; } last = st;
+    if (k > 0) { at += last; } if (at > t1) { break; } last = select(st, st * 0.5, fine);
     let u = (o + d * at) / ext * 0.5 + 0.5;
     var s = textureSampleLevel(tS, smp, u, 0.0); if (s.r < 1e-3) { continue; }      // (empty air costs one lookup)
     if (!fine) { s = smooth3(u); }                       // (the wisps hide the grid's facets by themselves, at an eighth of the cost)
@@ -491,7 +491,7 @@ fn smooth3(p: vec3f) -> vec4f {
     let wall = smoothstep(0.0, 0.08, eg); var den = sdens(s) * wall; if (den < 0.002) { continue; }
     var relief = 1.0;
     if (fine) {                                          // finer than the grid: half steps here, and each lump lit and shaded by what lies just toward the light
-      last = st * mix(1.0, 0.5, smoothstep(0.1, 0.5, tr)); let far = clamp(1.6 - at * U.smI2.x / (2.0 * ext) * 330.0 * U.smI.w, 0.0, 1.4) * smoothstep(0.03, 0.15, tr);   // (what lies deep behind other smoke needs less care)
+      last = st * mix(1.0, 0.5, smoothstep(0.03, 0.2, tr)); let far = clamp(1.6 - at * U.smI2.x / (2.0 * ext) * 330.0 * U.smI.w, 0.0, 1.4) * smoothstep(0.03, 0.15, tr);   // (what lies deep behind other smoke needs less care)
       let b0 = den; den = opened(b0, wisps(u, far)); let q = u + ldir; let b1 = sdens(textureSampleLevel(tS, smp, q, 0.0)) * wall;
       relief = exp(-clamp((opened(b1, wisps(q, min(far, 1.0))) - den - (b1 - b0) * 0.8) * 0.9 + 0.12, -0.45, 2.2) * min(U.smI.z * 1.3, 1.0));
       if (den < 0.002) { continue; }
