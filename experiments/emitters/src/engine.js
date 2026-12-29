@@ -290,7 +290,8 @@ struct GRec { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
     if (T && T.w === w && T.h === h) return;
     if (T) { [T.acc, T.scene, T.aux, T.shaft, T.air, T.smk, T.fb[0], T.fb[1], ...T.down, ...T.up, ...T.fl].forEach((t) => t.tex.destroy()); T.depth.destroy(); T.skin.destroy(); }
     canvas.width = w; canvas.height = h;
-    T = { w, h, acc: tex(w, h, 'samples'), scene: tex(w, h, 'scene'), aux: tex(w, h, 'aux'), shaft: tex(w >> 1, h >> 1, 'shaft'), air: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'air'), smk: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'smoke'), fb: [tex(w, h, 'fbA'), tex(w, h, 'fbB')], down: [], up: [], fbIdx: 0, fbLive: false };
+    const smS = Math.min(1, Math.max(0.5, Math.sqrt(8e5 / (w * h))));   // the smoke: half the size on a large picture, up to all of it on a small one
+    T = { w, h, acc: tex(w, h, 'samples'), scene: tex(w, h, 'scene'), aux: tex(w, h, 'aux'), shaft: tex(w >> 1, h >> 1, 'shaft'), air: tex(Math.max(2, w >> 1), Math.max(2, h >> 1), 'air'), smk: tex(Math.max(2, Math.round(w * smS)), Math.max(2, Math.round(h * smS)), 'smoke'), fb: [tex(w, h, 'fbA'), tex(w, h, 'fbB')], down: [], up: [], fbIdx: 0, fbLive: false };
     T.depth = device.createTexture({ label: 'depth', size: [w, h], format: DEPTH, usage: GPUTextureUsage.RENDER_ATTACHMENT }); T.depthV = T.depth.createView();
     T.skin = device.createTexture({ label: 'skin', size: [Math.max(2, Math.ceil(w / SKIN_DIV)), Math.max(2, Math.ceil(h / SKIN_DIV))], format: SKINF, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
     T.skinV = T.skin.createView(); T.skinBG = device.createBindGroup({ layout: skinBGL, entries: [{ binding: 0, resource: T.skinV }] });

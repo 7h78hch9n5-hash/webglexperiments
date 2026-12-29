@@ -607,7 +607,7 @@
         sub('Detail'),
         sl('smsharp', 'Crisp detail', 0, 1, 0.01, 0.8, pct, 'Takes out the blur that carrying smoke along adds, so wisps stay thin and edges stay clear. At 0 it melts together softly.'),
         sl('smbillow', 'Billows', 0, 1, 0.01, 0.75, pct, 'Smoke is born lumpy and carries its lumps along. This is how far they open the cloud up into billows and holes.'),
-        ch('smgrid', 'Fineness', narrow ? '96' : '128', [['96', 'Low'], ['128', 'Mid'], ['192', 'High'], ['256', 'Highest']], 'How fine the smoke itself is worked out. High and Highest show smaller wisps and need a strong graphics card. Changing it starts the smoke afresh.'),
+        ch('smgrid', 'Fineness', narrow ? '96' : '160', [['96', 'Low'], ['128', 'Mid'], ['160', 'High'], ['192', 'Higher'], ['256', 'Highest']], 'How fine the smoke itself is worked out. The upper ones show smaller wisps and need a strong graphics card. Changing it starts the smoke afresh.'),
         sub('Life'),
         sl('smlife', 'Lives', 1, 60, 0.5, 60, (v) => (v > 59.5 ? 'no end' : v.toFixed(1) + ' s'), 'How long smoke lasts before it goes. All the way up only Thins ends it.'),
         sl('smsoft', 'Goes over', 0.05, 1, 0.01, 0.5, pct, 'The last share of its life over which it fades away.'),
