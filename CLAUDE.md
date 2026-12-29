@@ -1318,6 +1318,7 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   Panel since 2026-12-29 (the owner: smoke does not belong under Forces): tab `smoke` "Smoke & air" (Smoke, with sections Cloud / Quality / Detail / Life & colour / Light / Shadow / Material; Puffs; Simulated air). "Forces › Simulated air / Smoke" in older notes = there. No key moved.
   Quality: `smq` draft 96 quick / good 128 fine / high 160 fine (default; a phone draft) / ultra 256 full / own (then `smgrid`, `smres` count). `smrender` on = Ultra for every frame of a video (MP4, project, studio: core/page.js sets C.render.final; a phone High). All four are kept by presets.
   Always go through smokeQ(P) (shaders.js), never P.smgrid. Stepped stills (`?render=drive&clean`) stay at the quality set, so preset-check does not change.
+  The first puff comes at once now (puffAcc rests at 0.999; a short video of Ember used to be empty), so the still case-puffs needs approving anew. Checked on the Mac: the four levels give the same cloud, finer each step; two short MP4s (Ultra on / off). NOT: a studio or project video with it.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
