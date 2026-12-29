@@ -1245,7 +1245,7 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       out.smoke = P.smoke > 0.001 ? { n: +P.smgrid || 160 } : null;                      // (smoke needs the air to carry it, so it runs the air too, whether or not the particles ride it)
       out.fluid = P.flair > 0.001 || out.smoke ? { iters: Math.max(2, Math.round(P.flsolve / 2) * 2) } : null;
       U.m4('scM', S.model); U.v4('smP', P.smthick, P.smfade, P.smrise * 0.15, P.smoke); U.v4('smQ', ...hexRGB(P.smcol), P.smkey); U.v4('smL', P.smshadow, P.smamb, P.smg, P.smpuff);
-      U.v4('flR', P.flplobes, out.smoke ? P.smswell : 0, 0, 0); U.v4('smO', ...hexRGB(P.smold), P.smcool); U.v4('smT', ...hexRGB(P.smtintcol), P.smtint);
+      U.v4('flR', 0.6 * P.flplobes, out.smoke ? P.smswell : 0, 0, 0); U.v4('smO', ...hexRGB(P.smold), P.smcool); U.v4('smT', ...hexRGB(P.smtintcol), P.smtint);
       U.v4('smD', P.smbillow, P.smsharp, P.smlife > 59.5 ? 0 : P.smlife, P.smsoft); U.v4('smM', P.smsoot, P.sminner, P.smedge, P.smiri);
       U.v4('smR', P.smlights, on ? P.smbounce : 0, P.smcast, on ? P.smtake : 0); U.v4('smE', ...hexRGB(P.smglowcol), P.smglow); U.v4('smW', ...hexRGB(P.smrimcol), P.smrim);
       U.v4('smA', ...hexRGB(P.smshcol), Math.round((+P.smgrid || 160) * 0.75)); U.v4('smI', P.smiriscale, P.smirishift, 0, 0);

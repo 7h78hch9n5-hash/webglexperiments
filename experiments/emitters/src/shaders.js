@@ -213,7 +213,7 @@ fn puff(k: i32, p: vec3f) -> vec2f {
   let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w, 1e-4); let g = exp(-dot(d, d) / (r * r));
   if (g < 0.002) { return vec2f(0.0); }
   let seed = f32(k) * 7.3 + e.x * 31.0;
-  let n = fbm(d / r * 0.6 * U.flR.x + vec3f(seed, seed * 1.7, -seed));
+  let n = fbm(d / r * U.flR.x + vec3f(seed, seed * 1.7, -seed));
   return vec2f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2));
 }
 /* the swirl of the air ---- tA air */
@@ -306,8 +306,8 @@ fn puff(k: i32, p: vec3f) -> vec3f {                    // as the air's own (WGS
   let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w, 1e-4); let g = exp(-dot(d, d) / (r * r));
   if (g < 0.002) { return vec3f(0.0); }
   let seed = f32(k) * 7.3 + e.x * 31.0;
-  let n = fbm(d / r * 0.6 * U.flR.x + vec3f(seed, seed * 1.7, -seed));
-  let fine = fbm(d / r * 2.4 * U.flR.x + vec3f(seed * 3.1, 5.0 - seed, seed));
+  let n = fbm(d / r * U.flR.x + vec3f(seed, seed * 1.7, -seed));
+  let fine = fbm(d / r * 4.0 * U.flR.x + vec3f(seed * 3.1, 5.0 - seed, seed));
   return vec3f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2), smoothstep(0.3, 0.7, fine));
 }
 fn cnt(c0: vec3i) -> f32 { let c = clamp(c0, vec3i(0), vec3i(${FN - 1})); return f32(SMACC[u32((c.z * ${FN} + c.y) * ${FN} + c.x)]); }

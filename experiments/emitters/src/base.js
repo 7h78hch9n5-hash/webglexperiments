@@ -414,7 +414,7 @@ const UNI = defineBlock([
   ['smQ', 'vec4'],           // rgb its colour, w the key light's share
   ['smL', 'vec4'],           // x how much it shadows itself, y ambient light, z forward glow (g), w how much a puff gives off
   ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it), y 1 = it gives off smoke, z 1 = it stirs the air, w smoke only from moving particles (0 all, 1 moving only)
-  ['flR', 'vec4'],           // [smoke detail 2026-12-29] x how many lobes a puff breaks into, y fresh smoke swells (the air goes on expanding where it is), z -, w -
+  ['flR', 'vec4'],           // [smoke detail 2026-12-29] x how fine a puff's lobes are (0.6 x Lobes), y fresh smoke swells (the air goes on expanding where it is), z -, w -
   ['smO', 'vec4'],           // rgb the colour old smoke turns to, w how fast (per second)
   ['smT', 'vec4'],           // rgb the tint light takes on its way through, w how much
   ['smD', 'vec4'],           // x billows, y crisp detail (undoing the grid's blur), z lifetime in seconds (0 = no end), w the share of it spent fading
