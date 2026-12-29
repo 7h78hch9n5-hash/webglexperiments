@@ -414,16 +414,17 @@ const UNI = defineBlock([
   ['smQ', 'vec4'],           // rgb its colour, w the key light's share
   ['smL', 'vec4'],           // x how much it shadows itself, y ambient light, z forward glow (g), w how much a puff gives off
   ['eFl', 'vec4'],           // this emitter in the simulated air: x how strongly it is carried (0 = it does not feel it), y 1 = it gives off smoke, z 1 = it stirs the air, w smoke only from moving particles (0 all, 1 moving only)
-  ['flR', 'vec4'],           // [smoke detail 2026-12-29] x how fine a puff's lobes are (0.6 x Lobes), y fresh smoke swells (the air goes on expanding where it is), z -, w -
+  ['flR', 'vec4'],           // [smoke detail 2026-12-29] x how fine a puff's lobes are (0.6 x Lobes), y fresh smoke swells (the air goes on expanding where it is), z rounds of the fine wisps' pattern, w which of the two starts again now (1, 2)
   ['smO', 'vec4'],           // rgb the colour old smoke turns to, w how fast (per second)
   ['smT', 'vec4'],           // rgb the tint light takes on its way through, w how much
   ['smD', 'vec4'],           // x billows, y crisp detail (undoing the grid's blur), z lifetime in seconds (0 = no end), w the share of it spent fading
   ['smM', 'vec4'],           // x soot (light swallowed), y light bounced about inside, z dim the skin, w iridescence
+  ['smI2', 'vec4'],          // x how wide a pixel of the smoke's picture is, a unit away
   ['smR', 'vec4'],           // x how much the point lights show in it, y bounced light (0 without the light grid), z smoke shades the particles, w the particles shade the smoke
   ['smE', 'vec4'],           // rgb the glow of fresh smoke, w how much
   ['smW', 'vec4'],           // rgb the colour of its thin edges, w how much
   ['smA', 'vec4'],           // rgb the colour of its shadows (times Ambient), w samples along each line of sight across the box
-  ['smI', 'vec4'],           // x iridescence bands, y their shift, z -, w -
+  ['smI', 'vec4'],           // x iridescence bands, y their shift, z fine wisps, w how fine they are
 ]);
 
 
@@ -454,7 +455,7 @@ const P3D = (() => {
       rgbsplit: r2(v.rgbsplit), bloom: r2(v.bloom), vignette: r2(v.vignette), aberr: r2(v.aberr), streak: 0 });
     if (s > 0.005) Object.assign(out, { smoke: r2(cl(s, 0, 1) * 1.5), smpuff: 2, smmove: 0, efsmoke: s > 0.6 ? 'off' : 'on', smthick: r2(v.smThick), smrise: r2(v.rise * 5), smcol: v.freshCol,
       /* its smoke's own detail, light and ageing [2026-12-29]: the same maths here now, so most go over as they are */
-      flplobes: v.ragScale, flcurl: r2(v.swirl * 1.35), flrest: v.velFade, smswell: r2(v.swell * 0.25), smsharp: 0.9, smbillow: v.smBillow, smlife: r2(cl(v.life, 1, 59)), smsoft: v.lifeSoft, smfade: v.smThin, smcool: v.cool,
+      flplobes: v.ragScale, flcurl: r2(v.swirl * 1.35), flrest: v.velFade, smswell: r2(v.swell * 0.25), smsharp: 0.9, smwisp: 0.7, smbillow: v.smBillow, smlife: r2(cl(v.life, 1, 59)), smsoft: v.lifeSoft, smfade: v.smThin, smcool: v.cool,
       smold: v.oldCol, smsoot: v.soot, sminner: v.multi, smedge: v.edgeDark, smtint: v.tint, smtintcol: v.warmCol, smg: r2(cl(v.aniso, -0.6, 0.9)), smamb: r2(cl(v.ambient * Math.min(v.lit, 1), 0, 1)), smshcol: v.skyCol, smrim: v.rim, smrimcol: v.rimCol,
       smglow: r2(v.glow * v.lit), smlights: r2(0.6 * Math.min(v.lit, 1)), smglowcol: v.glowCol, smiri: v.iri || 0, smiriscale: v.iriScale, smshadow: r2(cl(v.shadow * v.shadowLen * 4 / v.smThick, 0, 8)), smkey: r2(cl(v.lightB / out.lightInt * v.lit, 0, 6)), smtake: s > 0.6 ? 0 : 0.5 });
     ['dof', 'spin'].forEach((k) => { if (k in v0) out[k] = v0[k]; });

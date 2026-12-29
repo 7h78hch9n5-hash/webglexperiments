@@ -1242,13 +1242,14 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       const stride = Math.max(1, Math.round(n / 131072));
       U.v4('lgBox', ext, occ / n, P.lgshadow * 14, P.lgao * 2.5);
       /* the simulated air [2026-12-19] lives in the same box; its step is this frame's, held down so a slow frame cannot throw it */
-      out.smoke = P.smoke > 0.001 ? { n: +P.smgrid || 160 } : null;                      // (smoke needs the air to carry it, so it runs the air too, whether or not the particles ride it)
+      out.smoke = P.smoke > 0.001 ? { n: +P.smgrid || 160, res: P.smres } : null;                      // (smoke needs the air to carry it, so it runs the air too, whether or not the particles ride it)
       out.fluid = P.flair > 0.001 || out.smoke ? { iters: Math.max(2, Math.round(P.flsolve / 2) * 2) } : null;
       U.m4('scM', S.model); U.v4('smP', P.smthick, P.smfade, P.smrise * 0.15, P.smoke); U.v4('smQ', ...hexRGB(P.smcol), P.smkey); U.v4('smL', P.smshadow, P.smamb, P.smg, P.smpuff);
-      U.v4('flR', 0.6 * P.flplobes, out.smoke ? P.smswell : 0, 0, 0); U.v4('smO', ...hexRGB(P.smold), P.smcool); U.v4('smT', ...hexRGB(P.smtintcol), P.smtint);
+      let again = 0; if (out.smoke) { const a = S.wisp || 0, b = a + Math.min(Math.max(rawDt, 0), 1 / 20) / WISPT; again = Math.floor(b) > Math.floor(a) ? 1 : Math.floor(b + 0.5) > Math.floor(a + 0.5) ? 2 : 0; S.wisp = b % 64; } else S.wisp = 0;
+      U.v4('flR', 0.6 * P.flplobes, out.smoke ? P.smswell : 0, S.wisp, again); U.v4('smO', ...hexRGB(P.smold), P.smcool); U.v4('smT', ...hexRGB(P.smtintcol), P.smtint);
       U.v4('smD', P.smbillow, P.smsharp, P.smlife > 59.5 ? 0 : P.smlife, P.smsoft); U.v4('smM', P.smsoot, P.sminner, P.smedge, P.smiri);
       U.v4('smR', P.smlights, on ? P.smbounce : 0, P.smcast, on ? P.smtake : 0); U.v4('smE', ...hexRGB(P.smglowcol), P.smglow); U.v4('smW', ...hexRGB(P.smrimcol), P.smrim);
-      U.v4('smA', ...hexRGB(P.smshcol), Math.round((+P.smgrid || 160) * 0.75)); U.v4('smI', P.smiriscale, P.smirishift, 0, 0);
+      U.v4('smA', ...hexRGB(P.smshcol), Math.round((+P.smgrid || 160) * 0.75)); U.v4('smI', P.smiriscale, P.smirishift, P.smwisp, P.smwispsize); U.v4('smI2', 2 * Math.tan(P.cfov * Math.PI / 360) / Math.max(2, smokeSize(env.W * env.PR, env.H * env.PR, P.smres)[1]), 0, 0, 0);
       U.v4('flBox', ext, Math.min(Math.max(rawDt, 0), 1 / 20), S.shown.sim, P.flstir); U.v4('flP', P.flcurl, P.flrest, P.flturb, P.flturbscale);
       U.v4('flQ', FN * FN * FN * 0.025 / n, P.flturbspeed, P.flprag, 0);
       { const PU = globalThis.__IIpuffs || [];           // the puffs alive now (app.js keeps them), from scene space into the box

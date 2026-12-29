@@ -353,6 +353,44 @@ fn step3(p: vec3f) -> vec3f { return (textureSampleLevel(tV, smp, p, 0.0).xyz + 
   s *= min(1.0, 12.0 / max(s.r, 1e-3));
   textureStore(outT, i, max(s, vec4f(0.0)));
 }`;
+/* [wisps 2026-12-29] detail smaller than the smoke's grid: a fine pattern that the air pulls along. Kept here is how far the air has carried each
+   place since the pattern was laid out; so that it never winds up to threads, there are two, each laid out afresh every WISPT seconds while the
+   other one shows (U.flR.z counts those rounds, U.flR.w says which starts again now: 1, 2) */
+const WGSL_SMOKE_DRIFT = `
+${UNI.wgsl}
+@group(0) @binding(0) var<uniform> U: Uni;
+@group(0) @binding(1) var tA: texture_3d<f32>;
+@group(0) @binding(2) var tB: texture_3d<f32>;
+@group(0) @binding(3) var outA: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(4) var smp: sampler;
+@group(0) @binding(5) var outB: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(6) var tV: texture_3d<f32>;
+@compute @workgroup_size(4, 4, 4) fn drift(@builtin(global_invocation_id) gid: vec3u) {
+  let p = (vec3f(gid) + 0.5) / vec3f(textureDimensions(outA));
+  let off = (textureSampleLevel(tV, smp, p, 0.0).xyz + vec3f(0.0, U.smP.z, 0.0)) * U.flBox.y;
+  let a = textureSampleLevel(tA, smp, p - off, 0.0).xyz + off; let b = textureSampleLevel(tB, smp, p - off, 0.0).xyz + off;
+  textureStore(outA, vec3i(gid), vec4f(select(a, vec3f(0.0), U.flR.w == 1.0), 0.0));
+  textureStore(outB, vec3i(gid), vec4f(select(b, vec3f(0.0), U.flR.w == 2.0), 0.0));
+}`;
+const WISPT = 1.6, WISPN = 64;
+/* how large the smoke is drawn, by Forces, Smoke, Drawn at: about so many pixels (never under half the picture's width, but for Quick) */
+const smokeSize = (w, h, res) => { const s = res === 'full' ? 1 : Math.min(1, Math.max(0.5, Math.sqrt((res === 'quick' ? 8e5 : 2.4e6) / (w * h)))); return [Math.max(2, Math.round(w * s)), Math.max(2, Math.round(h * s))]; };
+/* the pattern itself: 64 cells that repeat, x soft lumps, y thin ridges; three sizes in each, the smallest two cells wide */
+function wispNoise() {
+  const N = WISPN, out = new Uint8Array(N * N * N * 4); let seed = 90210; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const sum = [new Float32Array(N * N * N), new Float32Array(N * N * N)];
+  [[8, 1], [16, 0.62], [32, 0.4]].forEach(([L, amp]) => { for (let c = 0; c < 2; c++) {
+    const g = new Float32Array(L * L * L * 3); for (let i = 0; i < L * L * L; i++) { const z = rnd() * 2 - 1, a = rnd() * 6.28318, r = Math.sqrt(1 - z * z); g[i * 3] = r * Math.cos(a); g[i * 3 + 1] = r * Math.sin(a); g[i * 3 + 2] = z; }
+    const k = L / N, f = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+    for (let z = 0, o = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, o++) {
+      const X = (x + 0.5) * k, Y = (y + 0.5) * k, Z = (z + 0.5) * k, x0 = Math.floor(X), y0 = Math.floor(Y), z0 = Math.floor(Z), fx = X - x0, fy = Y - y0, fz = Z - z0, u = f(fx), v = f(fy), w = f(fz); let n = 0;
+      for (let q = 0; q < 8; q++) { const i = q & 1, j = (q >> 1) & 1, l = q >> 2, h = (((z0 + l) % L) * L + ((y0 + j) % L)) * L + ((x0 + i) % L);
+        n += (i ? u : 1 - u) * (j ? v : 1 - v) * (l ? w : 1 - w) * (g[h * 3] * (fx - i) + g[h * 3 + 1] * (fy - j) + g[h * 3 + 2] * (fz - l)); }
+      sum[c][o] += amp * (c ? 0.42 - Math.abs(n) * 2.4 : n * 1.9);
+    } } });
+  for (let o = 0; o < N * N * N; o++) for (let c = 0; c < 2; c++) out[o * 4 + c] = Math.max(0, Math.min(255, Math.round((sum[c][o] * 0.5 + 0.5) * 255)));
+  return out;
+}
 /* what light reaches each place ---- tS the smoke now, tG the light grid (how the particles crowd, and the light they bounce)
      outL   rgb the point lights and the bounced light, a the share of the key light left after smoke and particles
      outK   for the particles: x the key light left after the smoke alone, y the same for the point lights */
@@ -394,6 +432,24 @@ fn walk(p: vec3f, d: vec3f, n: i32, lead: f32) -> vec2f {
 const WGSL_SMOKE_DRAW = WGSL_SMOKE_HEAD + `
 @group(0) @binding(2) var tL: texture_3d<f32>;
 @group(0) @binding(3) var skin: texture_depth_2d;
+@group(0) @binding(5) var tA: texture_3d<f32>;
+@group(0) @binding(6) var tB: texture_3d<f32>;
+@group(0) @binding(7) var tW: texture_3d<f32>;
+@group(0) @binding(8) var rep: sampler;
+/* the fine pattern here, about -1..1; far: how much of its smallest part a pixel can still show */
+fn wisp1(q: vec3f, far: f32) -> f32 {
+  let a = textureSampleLevel(tW, rep, q * 2.7, 0.0).xy * 2.0 - 1.0; var n = a.x * 0.55 + a.y * 0.6;
+  if (far > 0.02) { let b = textureSampleLevel(tW, rep, q.yzx * 10.3 + 0.37, 0.0).xy * 2.0 - 1.0; n += (b.x * 0.3 + b.y * 0.36) * far; }
+  return n;
+}
+fn wisps(u: vec3f, far: f32) -> f32 {
+  let ph = U.flR.z; let w = 1.0 - abs(fract(ph) * 2.0 - 1.0); let k = U.smI.w; var n = 0.0;
+  if (w > 0.02) { n += w * wisp1((u - textureSampleLevel(tA, smp, u, 0.0).xyz) * k + floor(ph) * vec3f(0.317, 0.731, 0.543), far); }
+  if (w < 0.98) { n += (1.0 - w) * wisp1((u - textureSampleLevel(tB, smp, u, 0.0).xyz) * k + floor(ph + 0.5) * vec3f(0.619, 0.283, 0.877) + 0.5, far); }
+  return n / sqrt(w * w + (1.0 - w) * (1.0 - w));
+}
+/* it eats most into the thin parts, and leaves lumps and creases in the thick ones */
+fn opened(b: f32, n: f32) -> f32 { return b * clamp(1.0 + U.smI.z * n * mix(3.2, 1.5, smoothstep(0.0, 1.6, b)), 0.0, 3.5); }
 struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f }
 @vertex fn vs(@builtin(vertex_index) vi: u32) -> VO { let p = vec2f(f32((vi << 1u) & 2u), f32(vi & 2u)) * 2.0 - 1.0; return VO(vec4f(p, 0.0, 1.0), p); }
 fn hg(c: f32, g: f32) -> f32 { return min((1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-3), 1.5), 12.0); }
@@ -418,25 +474,33 @@ fn smooth3(p: vec3f) -> vec4f {
   let dim = vec2f(textureDimensions(skin)); let z = textureLoad(skin, vec2i(clamp(vec2f(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5) * dim, vec2f(0.0), dim - 1.0)), 0);
   if (z < 0.99999) { let w = U.invVP * vec4f(in.ndc, z, 1.0); t1 = min(t1, length(w.xyz / w.w - ro)); }   // the particles' front: nothing behind it shows
   if (t1 <= t0) { return vec4f(0.0); }
-  let st = 2.0 * ext * 1.7321 / U.smA.w; let n = min(i32(ceil((t1 - t0) / st)), 320);   // (steps of one length, so nothing shifts as the front of the particles moves)
+  let st = 2.0 * ext * 1.7321 / U.smA.w; let fine = U.smI.z > 0.001; let n = min(i32(ceil((t1 - t0) / st)), 320) * select(1, 2, fine);   // (steps of one length, so nothing shifts as the front of the particles moves)
   let jit = fract(52.9829189 * fract(dot(in.pos.xy, vec2f(0.06711056, 0.00583715))));
   let cosT = dot(rd, U.lightDir.xyz); let g = U.smL.z; let clean = 1.0 - U.smM.x;
   let hgA = hg(cosT, g); let hgB = hg(cosT, g * 0.5);
-  var acc = vec3f(0.0); var tr = 1.0; var deep = 0.0;
+  let ldir = normalize(transpose(m3) * U.lightDir.xyz) * 1.3 / U.smA.w;
+  var acc = vec3f(0.0); var tr = 1.0; var deep = 0.0; var at = t0 + jit * st; var last = st;
   for (var k = 0; k < n; k++) {
-    let at = t0 + (f32(k) + jit) * st; if (at > t1) { break; }
+    if (k > 0) { at += last; } if (at > t1) { break; } last = st;
     let u = (o + d * at) / ext * 0.5 + 0.5;
     var s = textureSampleLevel(tS, smp, u, 0.0); if (s.r < 1e-3) { continue; }      // (empty air costs one lookup)
     s = smooth3(u);
     let eg = min(min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), min(u.z, 1.0 - u.z));
-    let den = sdens(s) * smoothstep(0.0, 0.08, eg); if (den < 0.002) { continue; }
-    let od = den * U.smP.x * st / (2.0 * ext) * 6.0; let a = 1.0 - exp(-od);
+    let wall = smoothstep(0.0, 0.08, eg); var den = sdens(s) * wall; if (den < 0.002) { continue; }
+    var relief = 1.0;
+    if (fine) {                                          // finer than the grid: half steps here, and each lump lit and shaded by what lies just toward the light
+      last = st * 0.5; let far = clamp(1.6 - at * U.smI2.x / (2.0 * ext) * 330.0 * U.smI.w, 0.0, 1.0);
+      den = opened(den, wisps(u, far)); let q = u + ldir;
+      relief = exp(-clamp((opened(sdens(textureSampleLevel(tS, smp, q, 0.0)) * wall, wisps(q, far)) - den) * 0.75, -1.1, 2.2) * min(U.smI.z * 1.3, 1.0));
+      if (den < 0.002) { continue; }
+    }
+    let od = den * U.smP.x * last / (2.0 * ext) * 6.0; let a = 1.0 - exp(-od);
     let l4 = textureSampleLevel(tL, smp, u, 0.0); let through = l4.a; let tau = -log(max(through, 1e-4));
     let fresh = clamp(s.g / (s.r + 0.02), 0.0, 1.0);
     /* the key light straight on, then the same light bounced about inside, softer and from every side */
-    var lit = tinted(through) * hgA + U.smM.y * clean * (0.55 * tinted(pow(through, 0.35)) * hgB + 0.3 * tinted(pow(through, 0.12)));
+    var lit = tinted(through) * hgA * relief + U.smM.y * clean * (0.55 * tinted(pow(through, 0.35)) * hgB + 0.3 * tinted(pow(through, 0.12))) * sqrt(relief);
     lit *= mix(1.0, (1.0 - exp(-tau * 4.0 - den * 1.5)) * 1.5, U.smM.z);           // its thin skin darker, so the bulges stand out
-    var col = mix(U.smO.rgb, U.smQ.rgb, fresh) * clean * (lit * U.keyCol.rgb * U.smQ.w + l4.rgb + U.smA.rgb * U.smL.y * (0.5 + 0.5 * pow(through, 0.3)));
+    var col = mix(U.smO.rgb, U.smQ.rgb, fresh) * clean * (lit * U.keyCol.rgb * U.smQ.w + l4.rgb * sqrt(relief) + U.smA.rgb * U.smL.y * (0.5 + 0.5 * pow(through, 0.3)) * sqrt(relief));
     if (U.smM.w > 0.001) { col *= mix(vec3f(1.0), (0.5 + 0.5 * cos(6.2832 * ((deep + tau * 0.5) * U.smI.x + cosT * 0.5 + U.smI.y + vec3f(0.0, 0.33, 0.67)))) * 1.8, U.smM.w); }
     deep += od;
     col += U.smE.rgb * U.smE.w * fresh * fresh * fresh * 4.0;
@@ -865,7 +929,7 @@ fn hash12(p: vec2f) -> f32 {
 const WGSL_SMOKE_UP = WGSL_POST_HEAD + `
 fn S4(p: vec2f) -> vec4f { return textureSampleLevel(t0, smp, vec2f(p.x, 1.0 - p.y), 0.0); }
 @fragment fn fs(in: VO) -> @location(0) vec4f {
-  let t = Q.a.zw * 0.75;
+  let t = Q.a.zw * Q.a.x;                              // (a touch of softness to hide the steps' grain; less the finer it is drawn)
   return S4(in.uv) * 0.4 + (S4(in.uv + t * vec2f(1.0, 1.0)) + S4(in.uv + t * vec2f(-1.0, 1.0)) + S4(in.uv + t * vec2f(1.0, -1.0)) + S4(in.uv + t * vec2f(-1.0, -1.0))) * 0.15;
 }`;
 /* Feedback: the last frame, moved and faded, laid back under this one.
