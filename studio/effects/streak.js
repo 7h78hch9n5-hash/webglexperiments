@@ -2,22 +2,23 @@
    picture and lay them back over it as light, so the picture itself stays sharp underneath. Two passes each, so no steps show:
    32 even steps over the whole length into a picture of its own, then that spread over one step with 12 jittered taps. */
 import { program, target, draw, hexRGB } from '../core/gl.js';
-import { HEAD, LAY, HASH, pct, offOr, px, deg, f2, sway } from './common.js';
+import { HEAD, LAY, INK, HASH, pct, offOr, px, deg, f2, sway } from './common.js';
 
-const LK = HEAD + 'uniform sampler2D uB;\nuniform vec4 uK, uL;\nuniform vec3 uC;\n' + HASH + LAY +
-  'vec3 br(vec2 q){ vec4 x=texture(uTex,q); float l=max(x.r,max(x.g,x.b)); return x.rgb*smoothstep(uL.x-0.12,uL.x+0.12,l+0.001); }\n';
+const LK = HEAD + 'uniform sampler2D uB;\nuniform vec4 uK, uL;\nuniform vec3 uC;\n' + HASH + LAY + INK +
+  'vec4 br(vec2 q){ vec4 x=texture(uTex,q); float l=uInk>0.5?x.a:max(x.r,max(x.g,x.b)); return x*smoothstep(uL.x-0.12,uL.x+0.12,l+0.001); }\n';
 const FS_SM = LK +
-  'void main(){ vec2 p=gl_FragCoord.xy/uRes, d=uK.yz*uK.x/uRes; float one=step(0.5,uL.y); vec3 a=vec3(0.);\n' +
-  '  if(uL.w<0.5){ float ws=0.; for(int i=0;i<32;i++){ float t=(float(i)+0.5)/32., s=mix(t*2.-1.,t,one), w=pow(1.-abs(s),uL.z); a+=br(p-d*s)*w; ws+=w; } o=vec4(a/ws,1.); return; }\n' +
-  '  float j=hh(gl_FragCoord.xy), st=mix(2.,1.,one)/32.; for(int i=0;i<12;i++){ a+=texture(uB,p-d*st*((float(i)+j)/12.-0.5)).rgb; }\n' +
-  '  o=layLight(texture(uTex,p),a/12.*uK.w*uC); }';
+  'void main(){ vec2 p=gl_FragCoord.xy/uRes, d=uK.yz*uK.x/uRes; float one=step(0.5,uL.y); vec4 a=vec4(0.);\n' +
+  '  if(uL.w<0.5){ float ws=0.; for(int i=0;i<32;i++){ float t=(float(i)+0.5)/32., s=mix(t*2.-1.,t,one), w=pow(1.-abs(s),uL.z); a+=br(p-d*s)*w; ws+=w; } o=a/ws; return; }\n' +
+  '  float j=hh(gl_FragCoord.xy), st=mix(2.,1.,one)/32.; for(int i=0;i<12;i++){ a+=texture(uB,p-d*st*((float(i)+j)/12.-0.5)); }\n' +
+  '  if(uInk>0.5) o=layInk(texture(uTex,p),a/12.*uK.w,uC); else o=layLight(texture(uTex,p),a.rgb/12.*uK.w*uC); }';
 const FS_RY = LK +
   'vec2 at(vec2 v, float s){ float an=uL.z*s, c=cos(an), n=sin(an); return vec2(v.x*c-v.y*n,v.x*n+v.y*c)*(1.-uK.x*s); }\n' +
-  'void main(){ vec2 p=gl_FragCoord.xy/uRes, as=vec2(uRes.x/uRes.y,1.), v=(p-uK.yz)*as; float way=uL.y; vec3 a=vec3(0.);\n' +
-  '  if(uL.w<0.5){ float ws=0.; for(int i=0;i<32;i++){ float t=(float(i)+0.5)/32., s=way>1.5?t*2.-1.:way>0.5?-t:t, w=1.-abs(s); w*=w; a+=br(uK.yz+at(v,s)/as)*w; ws+=w; } o=vec4(a/ws,1.); return; }\n' +
-  '  float j=hh(gl_FragCoord.xy), st=(way>1.5?2.:1.)/32.; for(int i=0;i<12;i++){ a+=texture(uB,uK.yz+at(v,st*((float(i)+j)/12.-0.5))/as).rgb; }\n' +
-  '  o=layLight(texture(uTex,p),a/12.*uK.w*uC); }';
+  'void main(){ vec2 p=gl_FragCoord.xy/uRes, as=vec2(uRes.x/uRes.y,1.), v=(p-uK.yz)*as; float way=uL.y; vec4 a=vec4(0.);\n' +
+  '  if(uL.w<0.5){ float ws=0.; for(int i=0;i<32;i++){ float t=(float(i)+0.5)/32., s=way>1.5?t*2.-1.:way>0.5?-t:t, w=1.-abs(s); w*=w; a+=br(uK.yz+at(v,s)/as)*w; ws+=w; } o=a/ws; return; }\n' +
+  '  float j=hh(gl_FragCoord.xy), st=(way>1.5?2.:1.)/32.; for(int i=0;i<12;i++){ a+=texture(uB,uK.yz+at(v,st*((float(i)+j)/12.-0.5))/as); }\n' +
+  '  if(uInk>0.5) o=layInk(texture(uTex,p),a/12.*uK.w,uC); else o=layLight(texture(uTex,p),a.rgb/12.*uK.w*uC); }';
 
+const MORE = 2;                                            // small type is thin: spread as far as a whole picture's light it would hardly show
 function twoPass(host, fs, name, uniforms) {
   const gl = host.gl, prog = program(gl, fs, name);
   let mid = null;
@@ -25,7 +26,7 @@ function twoPass(host, fs, name, uniforms) {
     render(src, dst, f, v) {
       if (!mid || mid.w !== src.w || mid.h !== src.h) { if (mid) mid.dispose(); mid = target(gl, src.w, src.h, { float: true }); }
       const u = uniforms(f, v), tint = hexRGB(v.tint);
-      const base = { uTex: { tex: src.tex }, uRes: [src.w, src.h], uK: u.K, uC: tint };
+      const base = { uTex: { tex: src.tex }, uRes: [src.w, src.h], uK: f.ink ? [u.K[0], u.K[1], u.K[2], u.K[3] * MORE] : u.K, uC: tint, uInk: f.ink ? 1 : 0 };
       // (uB = the picture here: the texture being written must not stay bound, or the browser drops the draw)
       draw(gl, prog, mid, Object.assign({}, base, { uB: { tex: src.tex }, uL: [u.L[0], u.L[1], u.L[2], 0] }));
       draw(gl, prog, dst, Object.assign({}, base, { uB: { tex: mid.tex }, uL: [u.L[0], u.L[1], u.L[2], 1] }));

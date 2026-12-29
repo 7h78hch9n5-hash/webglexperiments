@@ -3,18 +3,20 @@
    size weighted round the Radius, and laid over the picture times Amount and Tint. On a layer with see-through parts the glow
    spreads into them. */
 import { program, target, draw, hexRGB } from '../core/gl.js';
+import { INK } from './common.js';
 
 const N = 7, HEAD = '#version 300 es\nprecision highp float;\nuniform sampler2D uTex;\nuniform vec2 uRes, uPx;\nuniform vec4 uK;\nout vec4 o;\n';
-const FS_PRE = HEAD + 'vec3 thr(vec3 c){ float b=max(c.r,max(c.g,c.b)); float s=clamp(b-uK.x+uK.y,0.,2.*uK.y); s=s*s/(4.*uK.y+1e-4); return c*max(s,b-uK.x)/max(b,1e-4); }\n' +
-  'vec3 tap(vec2 p, float k, inout float n){ vec3 c=thr(texture(uTex,p).rgb); float w=k/(1.+max(c.r,max(c.g,c.b))); n+=w; return c*w; }\n' +
-  'void main(){ vec2 p=gl_FragCoord.xy/uRes, h=uPx; float n=0.; vec3 s=tap(p,4.,n)+tap(p-h,1.,n)+tap(p+h,1.,n)+tap(p+vec2(h.x,-h.y),1.,n)+tap(p+vec2(-h.x,h.y),1.,n); o=vec4(s/n,1.); }';
-const FS_DOWN = HEAD + 'void main(){ vec2 p=gl_FragCoord.xy/uRes, h=uPx; o=vec4((texture(uTex,p).rgb*4.+texture(uTex,p-h).rgb+texture(uTex,p+h).rgb+texture(uTex,p+vec2(h.x,-h.y)).rgb+texture(uTex,p+vec2(-h.x,h.y)).rgb)/8.,1.); }';
-const UP = 'vec3 up(vec2 p, vec2 h){ return (texture(uTex,p+vec2(-2.*h.x,0.)).rgb+texture(uTex,p+vec2(2.*h.x,0.)).rgb+texture(uTex,p+vec2(0.,-2.*h.y)).rgb+texture(uTex,p+vec2(0.,2.*h.y)).rgb+' +
-  '2.*(texture(uTex,p+h).rgb+texture(uTex,p-h).rgb+texture(uTex,p+vec2(h.x,-h.y)).rgb+texture(uTex,p+vec2(-h.x,h.y)).rgb))/12.; }\n';
-const FS_UP = HEAD + 'uniform sampler2D uB;\n' + UP + 'void main(){ vec2 p=gl_FragCoord.xy/uRes; o=vec4(up(p,uPx*0.5)*uK.y+texture(uB,p).rgb*uK.x,1.); }';
+const FS_PRE = HEAD + 'uniform float uInk;\nvec4 thr(vec4 c){ float b=uInk>0.5?c.a:max(c.r,max(c.g,c.b)); float s=clamp(b-uK.x+uK.y,0.,2.*uK.y); s=s*s/(4.*uK.y+1e-4); return c*max(s,b-uK.x)/max(b,1e-4); }\n' +
+  'vec4 tap(vec2 p, float k, inout float n){ vec4 c=thr(texture(uTex,p)); float w=uInk>0.5?k:k/(1.+max(c.r,max(c.g,c.b))); n+=w; return c*w; }\n' +
+  'void main(){ vec2 p=gl_FragCoord.xy/uRes, h=uPx; float n=0.; vec4 s=tap(p,4.,n)+tap(p-h,1.,n)+tap(p+h,1.,n)+tap(p+vec2(h.x,-h.y),1.,n)+tap(p+vec2(-h.x,h.y),1.,n); o=s/n; }';
+const FS_DOWN = HEAD + 'void main(){ vec2 p=gl_FragCoord.xy/uRes, h=uPx; o=(texture(uTex,p)*4.+texture(uTex,p-h)+texture(uTex,p+h)+texture(uTex,p+vec2(h.x,-h.y))+texture(uTex,p+vec2(-h.x,h.y)))/8.; }';
+const UP = 'vec4 up(vec2 p, vec2 h){ return (texture(uTex,p+vec2(-2.*h.x,0.))+texture(uTex,p+vec2(2.*h.x,0.))+texture(uTex,p+vec2(0.,-2.*h.y))+texture(uTex,p+vec2(0.,2.*h.y))+' +
+  '2.*(texture(uTex,p+h)+texture(uTex,p-h)+texture(uTex,p+vec2(h.x,-h.y))+texture(uTex,p+vec2(-h.x,h.y))))/12.; }\n';
+const FS_UP = HEAD + 'uniform sampler2D uB;\n' + UP + 'void main(){ vec2 p=gl_FragCoord.xy/uRes; o=up(p,uPx*0.5)*uK.y+texture(uB,p)*uK.x; }';
 // [studio] the glow is light: it adds to the colour and, where the picture was see-through, makes it as opaque as it is bright
-const FS_MIX = HEAD + 'uniform sampler2D uB;\nuniform vec3 uC;\n' + UP +
-  'void main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p); vec3 g=up(p,uPx*0.5)*uC*uK.x; o=vec4(b.rgb+g, clamp(b.a+max(g.r,max(g.g,g.b)),0.,1.)); }';
+const FS_MIX = HEAD + 'uniform sampler2D uB;\nuniform vec3 uC;\n' + INK + UP +
+  'void main(){ vec2 p=gl_FragCoord.xy/uRes; vec4 b=texture(uB,p), a=up(p,uPx*0.5)*uK.x; if(uInk>0.5){ o=layInk(b,a,uC); return; } vec3 g=a.rgb*uC; o=vec4(b.rgb+g, clamp(b.a+max(g.r,max(g.g,g.b)),0.,1.)); }';
+const MORE = 30;                                           // on type alone (f.ink): small letters are little light
 
 export default {
   kind: 'glow', name: 'Glow',
@@ -42,13 +44,13 @@ export default {
         if (src.w !== w || src.h !== h) alloc(src.w, src.h);
         const thr = +v.thr, knee = Math.max(0.002, v.knee * 0.5), R = Math.max(1, v.rad * f.unit), c = Math.log2(R) - 1;
         let ws = 0; const wt = D.map((_, i) => { const x = Math.exp(-0.5 * (i - c) * (i - c)); ws += x; return x; });
-        draw(gl, P.pre, D[0], { uTex: { tex: src.tex }, uRes: [D[0].w, D[0].h], uPx: [1 / w, 1 / h], uK: [thr, knee, 0, 0] });
+        draw(gl, P.pre, D[0], { uTex: { tex: src.tex }, uRes: [D[0].w, D[0].h], uPx: [1 / w, 1 / h], uK: [thr, knee, 0, 0], uInk: f.ink ? 1 : 0 });
         for (let i = 1; i < N; i++) draw(gl, P.down, D[i], { uTex: { tex: D[i - 1].tex }, uRes: [D[i].w, D[i].h], uPx: [1 / D[i - 1].w, 1 / D[i - 1].h] });
         for (let i = N - 1; i >= 0; i--) {
           const a = i === N - 1 ? D[i] : U[i + 1];
           draw(gl, P.up, U[i], { uTex: { tex: a.tex }, uB: { tex: D[i].tex }, uRes: [U[i].w, U[i].h], uPx: [1 / a.w, 1 / a.h], uK: [wt[i] / ws, i === N - 1 ? 0 : 1, 0, 0] });
         }
-        draw(gl, P.mix, dst, { uTex: { tex: U[0].tex }, uB: { tex: src.tex }, uRes: [w, h], uPx: [1 / U[0].w, 1 / U[0].h], uK: [v.amt, 0, 0, 0], uC: hexRGB(v.tint) });
+        draw(gl, P.mix, dst, { uTex: { tex: U[0].tex }, uB: { tex: src.tex }, uRes: [w, h], uPx: [1 / U[0].w, 1 / U[0].h], uK: [v.amt * (f.ink ? MORE : 1), 0, 0, 0], uC: hexRGB(v.tint), uInk: f.ink ? 1 : 0 });
       },
       dispose() { D.concat(U).forEach((t) => t.dispose()); },
     };
