@@ -168,6 +168,8 @@ const rebuild = () => { const s = S.glide; pick().then(() => { S.glide = s; }); 
 panel.on('change', k => { if (k === 'bare' && baseOf(V.source) === 'highway') { const now = V.bare === 'grid' ? 'grid' : 'highway'; if (V.source !== now) setTimeout(() => { if (baseOf(V.source) === 'highway' && (V.bare === 'grid') !== (V.source === 'grid')) panel.set('source', V.bare === 'grid' ? 'grid' : 'highway'); }, 0); }      // (the picker shows the road as it is)
   if (k === 'endless' || k === 'gates') rejoin(); if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } if (k === 'blocks' && V.source === 'dusk' && began && !RENDERING && kept.as !== V.blocks) pick();
   if (HW_KEYS.includes(k) && baseOf(V.source) === 'highway' && began && !RENDERING) { clearTimeout(again); again = setTimeout(() => { if (baseOf(V.source) === 'highway' && builtAs !== SplatTide.asOf('highway', V)) rebuild(); }, 700); } });
+// a preset made for one place takes you there
+panel.on('preset', n => { const to = SplatTide.placeOf(n); if (!to) return; if (coarse && MADE[to] && !MADE[to].soft) panel.set('mode', 'points'); if (V.source !== to) panel.set('source', to); });
 /* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };

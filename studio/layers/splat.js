@@ -95,6 +95,7 @@ export default {
       presets: ST.PRESETS, keep: ['source', 'scenelook', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: ['source', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates', 'nodes', 'partners', 'nreach'],
       actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)], ['xray', 'X-ray', (s) => clock.xray(s)], ['dip', 'Power dips', (s) => clock.dip(s)]],
       open: take,
+      preset(name) { const to = name && ST.placeOf(name); if (to && V.source !== to) host.set('source', to); },      // a preset made for one place goes there
       change(k) {
         touched = true;
         if (k === 'bare' && ST.baseOf(V.source) === 'highway' && (V.bare === 'grid') !== (V.source === 'grid')) host.set('source', V.bare === 'grid' ? 'grid' : 'highway');      // (the picker shows the road as it is)

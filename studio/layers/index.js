@@ -20,8 +20,11 @@ import dust from './dust.js';
 import tunnel from './tunnel.js';
 import voids from './voids.js';
 import emitters from './emitters.js';
+import cube from './cube.js';
+import neon from './neon.js';
+import clouds from './clouds.js';
 import video from './video.js';
 import words from './words.js';
 import adjust from './adjust.js';
 
-export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, eternal, corridor, particles, splat, spectrogram, gradient, dust, tunnel, voids, emitters, words, video, text, shape, light, adjust };
+export const LAYERS = { threshold, plasma, ribbon, leaks, fluid, slitfield, ember, aperture, eternal, corridor, particles, splat, spectrogram, gradient, dust, tunnel, voids, emitters, cube, neon, clouds, words, video, text, shape, light, adjust };

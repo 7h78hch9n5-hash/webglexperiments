@@ -26,6 +26,11 @@
     ['bamboo', 'Bamboo', 'Low sun through a forest', CODE, 'bamboo-forest'],
     ['dunes', 'Dunes', 'Sand blowing off the crests', CODE, 'sand-dunes'],
   ].filter(o => !SplatTide.HELD.includes(o[0]));
+  /* the presets made for one place: choosing one goes there. All others (lenses, scans, X-ray…) work anywhere and leave you where you are */
+  const FITS = {jungle: ['Tide', 'Daylight'], alley: ['Neon alley'], gravity: ['Gravity alley'], sakura: ['Sakura hill'], bending: ['Curling alley', 'Twisting alley', 'Faulty alley'], bamboo: ['Bamboo forest'], dunes: ['Sand dunes'], skyline: ['Skyline'],
+    dusk: ['Fog City Dusk', 'Fog City ring', 'Fog City wrung', 'Fog City slow shutter', 'Fog City light trails'], grid: ['Highway on a grid'], highway: ['Neon Highway', 'Minimal highway', 'Highway of points', 'Signs only', 'Slow shutter drive', 'Light trails'],
+    subway: ['Subway', 'Subway platform', 'Subway light trails']};
+  const placeOf = name => { const p = Object.keys(FITS).find(k => FITS[k].includes(name)); return p && SCENES.some(s => s[0] === p) ? p : null; };
   // where the page's files are (the studio says so itself)
   const pics = id => { const s = SCENES.find(o => o[0] === id); return s && s[4] ? (SplatTide.home || '') + 'presets/' + s[4] + '.jpg' : null; };
 
@@ -116,5 +121,5 @@
       flies: has((c, s) => s.loop && s.loop.way && (s.loop.hilly || !c.floor)), sun: has((c, s) => s.sun), air: has((c, s) => s.air), mine: has((c, s) => !c.cfg && !s.always),
     };
   }
-  Object.assign(SplatTide, {MADE, LINKS, SCENES, HW_KEYS, baseOf, sceneRows, highwayGroups, asOf, build, about});
+  Object.assign(SplatTide, {MADE, LINKS, SCENES, HW_KEYS, placeOf, baseOf, sceneRows, highwayGroups, asOf, build, about});
 })();
