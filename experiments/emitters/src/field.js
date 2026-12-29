@@ -1249,14 +1249,20 @@ const makeField = (FID) => (() => {   // one per emitter: its own shape, motion 
       U.v4('flR', 0.6 * P.flplobes, out.smoke ? P.smswell : 0, S.wisp, again); U.v4('smO', ...hexRGB(P.smold), P.smcool); U.v4('smT', ...hexRGB(P.smtintcol), P.smtint);
       U.v4('smD', P.smbillow, P.smsharp, P.smlife > 59.5 ? 0 : P.smlife, P.smsoft); U.v4('smM', P.smsoot, P.sminner, P.smedge, P.smiri);
       U.v4('smR', P.smlights, on ? P.smbounce : 0, P.smcast, on ? P.smtake : 0); U.v4('smE', ...hexRGB(P.smglowcol), P.smglow); U.v4('smW', ...hexRGB(P.smrimcol), P.smrim);
-      U.v4('smA', ...hexRGB(P.smshcol), Math.round((+P.smgrid || 160) * 0.75)); U.v4('smI', P.smiriscale, P.smirishift, P.smwisp, P.smwispsize); U.v4('smI2', 2 * Math.tan(P.cfov * Math.PI / 360) / Math.max(2, smokeSize(env.W * env.PR, env.H * env.PR, P.smres)[1]), 0, 0, 0);
+      U.v4('smA', ...hexRGB(P.smshcol), Math.round((+P.smgrid || 160) * 0.75)); U.v4('smI', P.smiriscale, P.smirishift, P.smwisp, P.smwispsize); U.v4('smI2', 2 * Math.tan(P.cfov * Math.PI / 360) / Math.max(2, smokeSize(env.W * env.PR, env.H * env.PR, P.smres)[1]), P.smlift, P.flpkind === 'burst' ? 60 : 12, 0);
       U.v4('flBox', ext, Math.min(Math.max(rawDt, 0), 1 / 20), S.shown.sim, P.flstir); U.v4('flP', P.flcurl, P.flrest, P.flturb, P.flturbscale);
       U.v4('flQ', FN * FN * FN * 0.025 / n, P.flturbspeed, P.flprag, 0);
       { const PU = globalThis.__IIpuffs || [];           // the puffs alive now (app.js keeps them), from scene space into the box
         for (let k = 0; k < 6; k++) { const q = out.fluid ? PU[k] : null;
-          if (!q) { U.a4('flE0', k, 0, 0, 0, 0); U.a4('flE1', k, 0, 0, 0, 0); continue; }
+          if (!q) { U.a4('flE0', k, 0, 0, 0, 0); U.a4('flE1', k, 0, 0, 0, 0); U.a4('flE2', k, 0, 1, 0, 0); continue; }
           U.a4('flE0', k, q.p[0] / ext * 0.5 + 0.5, q.p[1] / ext * 0.5 + 0.5, q.p[2] / ext * 0.5 + 0.5, q.r / (2 * ext));
-          U.a4('flE1', k, q.v[0] / (2 * ext), q.v[1] / (2 * ext), q.v[2] / (2 * ext), q.blast * Math.max(0, 1 - q.t / q.len)); } }
+          const left = Math.max(0, 1 - q.t / q.len);
+          if (!q.burst) { U.a4('flE1', k, q.v[0] / (2 * ext), q.v[1] / (2 * ext), q.v[2] / (2 * ext), q.blast * left); U.a4('flE2', k, P.smpuff * 6, 1, q.seed || 0, 0); continue; }
+          /* In a burst [2026-12-29], exactly as Particles 3D blows one: nearly all of it at once (3 (1-t)^2, which adds up to 1 over the puff), its throw dying away
+             with it, and its smoke born in a narrower source (Taper) that the blast then tears open. It gives off the same amount whatever its size */
+          const env3 = 3 * left * left / q.len, src = q.r / (2 * ext) * q.taper;
+          U.a4('flE1', k, q.v[0] / (2 * ext) * left, q.v[1] / (2 * ext) * left, q.v[2] / (2 * ext) * left, Math.max(1e-4, q.blast * env3 * 5));
+          U.a4('flE2', k, P.smpuff * 0.0286 * env3 * 0.018 / Math.pow(Math.max(src, 1e-3), 3), q.taper, q.seed, 0); } }
       U.v4('lgP', P.lgbounce * 1.6, occ / n * 2.0, on && P.shadow < 0.001 && P.lgshadow > 0.001 ? 1 : 0, stride);
       U.v4('lScat', P.scatg, P.scatter, P.keysoft, 0);
       U.v4('skyTop', ...hexRGB(P.skyCol).map((v) => v * 0.6), P.skyamt); U.v3('skyBot', hexRGB(P.groundCol).map((v) => v * 0.6));

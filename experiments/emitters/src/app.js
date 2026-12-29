@@ -200,14 +200,21 @@
   function puffNow(strength) {
     const V = panel.values; if (!(+V.flair > 0.001 || +V.smoke > 0.001)) return;
     const R = +V.size || 1, rnd = () => Math.random() * 2 - 1, ball = () => { for (;;) { const a = [rnd(), rnd(), rnd()], l = Math.hypot(a[0], a[1], a[2]); if (l <= 1 && l > 1e-3) return a; } };
-    const at = ball().map((x) => x * R * V.flpspread), d = ball(), dl = Math.hypot(d[0], d[1], d[2]);
+    const at = ball().map((x) => x * R * V.flpspread), burst = V.flpkind === 'burst', irr = +V.flpirr || 0, vary = +V.flpvary; let d;
+    if (vary >= 1) d = ball();                                 // thrown any way at all
+    else {                                                   // thrown toward a place in the picture, give or take (Aim varies): also a little toward us or away
+      const c = camPose(), a = (V.flpaim / 360 + (Math.random() - 0.5) * vary) * Math.PI * 2, near = (Math.random() - 0.5) * 1.6 * vary, M = Field.state && Field.state.model;
+      const w = [0, 1, 2].map((i) => Math.cos(a) * c.right[i] + Math.sin(a) * c.up[i] + near * c.dir[i]); d = M ? M4.dirT(M, w) : w;
+    }
+    const dl = Math.hypot(d[0], d[1], d[2]) || 1, big = irr > 0 ? 1 + irr * 0.4 * (Math.random() - 0.5) : 1;
     if (PUFFS.length >= 6) PUFFS.shift();
-    PUFFS.push({ p: at, r: R * V.flpsize, v: d.map((x) => x / dl * R * V.flpthrow), blast: V.flpblast * (strength == null ? 1 : Math.max(0.1, +strength)), t: 0, len: Math.max(0.03, +V.flplen) });
+    PUFFS.push({ p: at, r: R * V.flpsize * big, v: d.map((x) => x / dl * R * V.flpthrow), blast: V.flpblast * (strength == null ? 1 : Math.max(0.1, +strength)), t: 0, len: Math.max(0.03, +V.flplen),
+      burst, taper: burst ? 1 - 0.75 * V.flptaper * Math.min(1, V.flpthrow / 0.65) : 1, seed: burst ? 0.01 + Math.random() * 97 : 0 });
   }
   function puffStep(dt) {
     for (let i = PUFFS.length - 1; i >= 0; i--) { PUFFS[i].t += dt; if (PUFFS[i].t >= PUFFS[i].len) PUFFS.splice(i, 1); }
     const V = panel.values;
-    if ((+V.flair > 0.001 || +V.smoke > 0.001) && +V.flprate > 0.001) { puffAcc += dt * V.flprate; while (puffAcc >= 1) { puffAcc -= 1; puffNow(1); } } else puffAcc = 0;
+    if ((+V.flair > 0.001 || +V.smoke > 0.001) && +V.flprate > 0.001) { puffAcc += dt * V.flprate; while (puffAcc >= 1) { puffAcc -= +V.flpirr > 0 ? 1 + V.flpirr * 0.5 * (Math.random() - 0.5) : 1; puffNow(1); } } else puffAcc = 0;
   }
   const act = (id) => () => { FE.forEach((F, e) => { if (F && F.actions[id]) F.actions[id](deriveE(panel.values, e), engine); }); };
   let paused = false, panel = null;
@@ -587,22 +594,28 @@
         sl('flturb', 'Turbulence', 0, 4, 0.01, 0, offOr(f2), 'A slow shifting wind that stirs the air wherever there are particles.'), sl('flturbscale', 'Turbulence detail', 0.5, 14, 0.05, 6, f2), sl('flturbspeed', 'Turbulence drift', 0, 2, 0.01, 0.5, f2),
         sl('flsolve', 'Pressure solve', 4, 60, 2, 20, (v) => String(Math.round(v)), 'More steps make a push spread further and rounder. Costs speed.', { lfo: false }),
         sub('Puffs'),
-        sl('flprate', 'Puffs a second', 0, 8, 0.05, 0, offOr(f2), 'Bursts of air that blast outward from a spot and throw the particles round them. Here: how many come by themselves. A puff can also be fired by hand (the button below) or by sound and the beat (Triggers: Puff of air).'),
-        sl('flpblast', 'Blast', 0, 4, 0.01, 1.4, f2, 'How hard a puff pushes the air outward.'),
+        sl('flprate', 'Puffs a second', 0, 8, 0.01, 0, offOr(f2), 'Bursts of air that blast outward from a spot and throw the particles round them. Here: how many come by themselves. A puff can also be fired by hand (the button below) or by sound and the beat (Triggers: Puff of air).'),
+        ch('flpkind', 'Blows', 'even', [['even', 'Evenly'], ['burst', 'In a burst']], 'Evenly: a steady push that fades. In a burst: nearly all of it at once, so smoke is torn open into lobes and then rolls on by itself. Much stronger for the same Blast.'),
+        sl('flpblast', 'Blast', 0, 12, 0.01, 1.4, f2, 'How hard a puff pushes the air outward.'),
+        sl('flpirr', 'Uneven', 0, 1, 0.01, 0, offOr(pct), 'Puffs come a little early or late, and some are larger than others.'),
         sl('flpsize', 'Puff size', 0.05, 1.5, 0.01, 0.35, times, 'How wide a puff is, against the first emitter\u2019s size.'),
         sl('flpspread', 'Where they land', 0, 1.5, 0.01, 0.6, times, '0: always the middle of the scene. Higher: anywhere within that share of the first emitter\u2019s size.'),
-        sl('flpthrow', 'Throw', 0, 3, 0.01, 0, offOr(f2), 'Each puff also throws its air one way (a random one), like a gust.'),
+        sl('flpthrow', 'Throw', 0, 3, 0.01, 0, offOr(f2), 'Each puff also throws its air one way, like a gust.'),
+        sl('flpaim', 'Thrown toward', 0, 360, 1, 180, (v) => Math.round(v) + '\u00b0', 'In the picture: 0\u00b0 is to the right, 90\u00b0 is up. Needs Aim varies below 100%.'),
+        sl('flpvary', 'Aim varies', 0, 1, 0.01, 1, pct, 'At 100% every puff is thrown a way of its own; at 0 all go the way set above.'),
         sl('flprag', 'Ragged', 0, 1, 0.01, 0.5, pct, 'Breaks the round blast into uneven lumps.'),
         sl('flplobes', 'Lobes', 0.5, 8, 0.05, 1, f2, 'How many lumps Ragged breaks a puff into: 1 is a few large ones, higher is a knobbly cloud.'),
+        sl('flptaper', 'Taper', 0, 1, 0.01, 0, offOr(pct), 'The smoke of a thrown puff leaves from a narrow source and is opened out by the blast. Only when it blows In a burst.'),
         sl('flplen', 'Lasts', 0.05, 2, 0.01, 0.3, (v) => v.toFixed(2) + ' s', 'How long a puff keeps pushing.'),
         { type: 'buttons', buttons: [{ label: 'Puff', onClick: () => puffNow(1) }] }] },
       /* [2026-12-19] the smoke of the owner's Confluence Particles 3D: a real cloud in the simulated air, drawn and lit as a volume */
       { name: 'Smoke', rows: [
         sl('smoke', 'Smoke', 0, 3, 0.01, 0, offOr(times), 'Real smoke: a cloud that comes off the particles, is carried and curled by the simulated air, shadows itself and fades. Here: how much the particles give off. It hides behind the particles\u2019 front only with Light \u2192 Depth on True; otherwise it lies over everything.'),
         sl('smmove', 'Only when moving', 0, 1, 0.01, 1, pct, 'At 100% only particles that are moving give off smoke, so it trails behind what a force or a puff stirs up and a mass at rest stays clear. At 0 every particle smokes all the time.'),
-        sl('smpuff', 'Puffs make smoke', 0, 3, 0.01, 1, offOr(times), 'How much smoke each puff of air leaves behind.'),
+        sl('smpuff', 'Puffs make smoke', 0, 10, 0.01, 1, offOr(times), 'How much smoke each puff of air leaves behind.'),
         sl('smthick', 'Thickness', 0.2, 8, 0.01, 3.2, f2, 'How quickly the smoke turns solid to the eye.'),
         sl('smrise', 'Rises', -1, 1, 0.01, 0.15, f2, 'Smoke drifts up by itself (or sinks, below 0).'),
+        sl('smlift', 'Lifts while fresh', -2, 2, 0.01, 0, f2, 'Fresh smoke lifts the air it is in (or drags it down, below 0), as hot smoke does, until it has aged.'),
         sl('smswell', 'Goes on swelling', 0, 3, 0.01, 0.5, offOr(f2), 'Fresh smoke keeps pushing the air apart for a while, so a cloud goes on growing after the puff is over.'),
         sub('Detail'),
         sl('smsharp', 'Crisp detail', 0, 1, 0.01, 0.8, pct, 'Takes out the blur that carrying smoke along adds, so wisps stay thin and edges stay clear. At 0 it melts together softly.'),
@@ -1510,7 +1523,8 @@
       [K('warpsize warpspeed'), off('warp', 'Warp')], [K('brfreq brspeed'), off('breath', 'Swell')], [K('hollowsoft'), off('hollow', 'Hollow core')],
       [K('mbcount'), (s) => (s.sh === 4 ? null : 'Only the Blobs shape uses this.')], [K('vrspin'), (s) => (s.sh === 7 ? null : 'Only the Smoke ring shape uses this.')], [K('dthick'), (s) => (s.sh === 3 ? null : 'Only the Donut shape uses this.')],
       [K('shspeed'), (s) => (s.sh === 4 || s.sh === 7 ? null : 'Only the living shapes, Blobs and Smoke ring, move by themselves.')],
-      [K('flpblast flpsize flpspread flpthrow flprag flplen flplobes flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 || +panel.values.smoke > 0.001 ? null : 'Simulated air and Smoke are both off: raise one first.')], [K('smwisp smwispsize smres smmove smpuff smthick smfade smrise smkey smshadow smamb smg smcol smswell smsharp smbillow smgrid smlife smsoft smcool smold smtintcol smshcol smrimcol smglowcol smlights smbounce smcast smtake smsoot sminner smtint smedge smrim smglow smiri smiriscale smirishift'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off: raise it first.')],
+      [K('flpblast flpkind flpirr flpaim flpvary flptaper flpsize flpspread flpthrow flprag flplen flplobes flstir flcurl flrest flturb flturbscale flturbspeed flsolve flprate'), () => (+panel.values.flair > 0.001 || +panel.values.smoke > 0.001 ? null : 'Simulated air and Smoke are both off: raise one first.')], [K('smwisp smwispsize smres smmove smpuff smthick smfade smrise smlift smkey smshadow smamb smg smcol smswell smsharp smbillow smgrid smlife smsoft smcool smold smtintcol smshcol smrimcol smglowcol smlights smbounce smcast smtake smsoot sminner smtint smedge smrim smglow smiri smiriscale smirishift'), () => (+panel.values.smoke > 0.001 ? null : 'Smoke is off: raise it first.')],
+      [K('flpaim'), () => (+panel.values.flpvary < 1 && +panel.values.flpthrow > 0.001 ? null : 'Needs some Throw, and Aim varies below 100%.')], [K('flpvary'), () => (+panel.values.flpthrow > 0.001 ? null : 'Throw is at 0.')], [K('flptaper'), () => (panel.values.flpkind === 'burst' && +panel.values.flpthrow > 0.001 ? null : 'Only for a thrown puff that blows In a burst.')],
       [K('smwispsize'), () => (+panel.values.smwisp > 0.001 ? null : 'Fine wisps is at 0.')], [K('smsoft'), () => (+panel.values.smlife > 59.5 ? 'It has no end: lower Lives first.' : null)], [K('smold'), () => (+panel.values.smcool > 0.001 ? null : 'Ages is at 0: smoke keeps its Fresh colour.')], [K('smiriscale smirishift'), () => (+panel.values.smiri > 0.001 ? null : 'Iridescence is at 0.')], [K('smtintcol'), () => (+panel.values.smtint > 0.001 ? null : 'Depth tint is at 0.')], [K('smrimcol'), () => (+panel.values.smrim > 0.001 ? null : 'Thin edges is at 0.')], [K('smglowcol'), () => (+panel.values.smglow > 0.001 ? null : 'Fresh smoke glows is at 0.')], [K('smshcol'), () => (+panel.values.smamb > 0.001 ? null : 'Ambient is at 0.')],
       [K('smlights'), () => (+panel.values.flcount > 0.5 || +panel.values.coreI > 0.001 || [1, 2, 3, 4].some((j) => panel.values['fn' + j + 'type'] !== 'off' && +panel.values['fn' + j + 'light'] > 0.001) ? null : 'There are no point lights: add floating lights or a core light.')], [K('flturbscale flturbspeed'), () => (+panel.values.flturb > 0.001 ? null : 'Turbulence is at 0.')],
       [K('winddir windpeel windtail windgust'), () => (+panel.values.wind > 0.001 ? ([1, 2, 3].some((q) => q <= NE && eOn(panel.values, q) && panel.values[ek(q, 'efwind')] !== 'off') ? null : 'No emitter feels the wind (Emitter → Feels → Wind).') : 'Wind is off: raise Wind first.')],
@@ -1802,7 +1816,7 @@
     const r = []; let at = 0; for (let k = 0; k < 6; k++) { const c = k < 5 ? Math.floor(n / 6) : n - at; r.push([k, at, c]); at += c; } return r;
   };                                  // each emitter's particles and kernels
   const ghostEngine = Object.create(engine); ghostEngine.sprites = { data: new Float32Array((engine.SPR_MAX || 64) * 12), n: 0, nBack: 0 };   // (the others draw no light sprites: those are Emitter 1's)
-  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'flE0', 'flE1', 'scM', 'smP', 'smQ', 'smL', 'flR', 'smO', 'smT', 'smD', 'smM', 'smR', 'smE', 'smW', 'smA', 'smI', 'smI2', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
+  const GLOBALS = ['shld', 'shld2', 'sPtrP', 'viewProj', 'view', 'camPos', 'invVP', 'lightDir', 'keyCol', 'keySpot', 'keySpot2', 'lgBox', 'lgP', 'flBox', 'flP', 'flQ', 'flE0', 'flE1', 'flE2', 'scM', 'smP', 'smQ', 'smL', 'flR', 'smO', 'smT', 'smD', 'smM', 'smR', 'smE', 'smW', 'smA', 'smI', 'smI2', 'lScat', 'skyTop', 'skyBot', 'fnN', 'fnP', 'fnA', 'fnB', 'fnC', 'fnD', 'fnE', 'fnG', 'fnH', 'air', 'airLg', 'bokeh', 'rimDir', 'rimCol',
     'sPtr', 'sPtrV', 'sPtrN', 'sVort', 'sVortN', 'sVortD', 'sVortP', 'sLook', 'sFL', 'sFLC', 'sFLO', 'sFLP',
     'sCore', 'sCoreC', 'sCoreP', 'fog', 'tDof', 'tRim', 'tAtmo', 'vFast', 'vJet', 'vJetD', 'vJetP', 'vLine', 'vLineP',
     'sObs', 'sObsP', 'bBolt', 'bBound', 'bBolt2', 'bBound2', 'bEmit', 'bCol', 'bPull', 'bMisc', 'sRay', 'sRayD'];   // what every emitter shares: worked out by Emitter 1
