@@ -765,7 +765,7 @@ The README explains the project for humans; this file is the working context.
   row (timeline.js drawLooks / dragLook / lookMenu / openWay). Way in: cut, morph (eased, own curve; choices and heavy keys switch at `sw`) or any
   kind of core/trans.js (applyOne, `same` = two looks of one layer; fade, blocks, wipe mix the picture without either look and with it: __mix in FS_COMP, uPrev).
   What shows is worked out from the beat: base values, then the look, then keys, reactions, LFOs, routes. A change in the inspector or on the picture goes into the look
-  under the playhead (main.js setVal / setLookFx; valsNow, fxNow read it). Drawn ways and cuts between looks that must rebuild use a second instance, the ghost ('<id>~',
+  under the playhead, or while it plays the one being worked on (main.js setVal / setLookFx; valsNow, fxNow read it). Drawn ways and cuts between looks that must rebuild use a second instance, the ghost ('<id>~',
   engine.ghost), kept ready with the next look, and the two swap (engine.swap): never hold on to engine.layerInst(id), it changes; the inspector's buttons go through
   liveButtons. host.set on a layer with looks holds until the look changes (rec.over) unless engine.byHand. A layer kind may give heavyKeys, heavy(k), settle(keys)
   (Threshold: terrain, mesh). Engine: a layer that was not drawn for over a second, or that cut to another look, gets f.jumped; shorter gaps are caught up in f.dt.
@@ -1921,6 +1921,9 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   In a layout go(n, fn) = a number that glides from step to step, mv(n) = the same for a thrown number, deal() = which piece lies in which cell after so many steps; use these for anything new, never a memory of the frame before. Reduced motion: no glides, no running marks.
 - Effects as layers (same day, the owner: "didnt we decide that effects could be their own layers?"): a click on an effect in the gallery (or dropping it on the picture where there is no layer) makes an Effects layer named after it (main.js addFx); dropped on a layer it goes on that layer. Effects on the whole picture come only from the Composition's Add effect now.
   Checked in the sandbox (stills, the same moment twice identical, panel at 1440 and 390 wide, both drops, undo, a 4 s MP4). NOT: the Mac's GPU, Safari, a real phone, the feel of the motion.
+- The inspector stays on the look being worked on (2026-12-29, the owner: X-ray switched on in look 2 also changed look 1; the piece had played on, the inspector had gone along to look 1 and the change landed there).
+  main.js: lookNow = the look the inspector shows and changes, held while the piece plays; lookHere = the one under the playhead (they are the same while it stands still, and always in Live). A click on the timeline or Home lets go of it (T.sought).
+  Timeline: that look has a white outline; under the title "not on screen now". A drag on the picture moves the look that is on screen. New code that changes a layer must write to lookNow(L), never to "the look at clock.beats".
 - An effect on the captions alone (2026-12-29, the owner: Smear on the Captions layer changed the whole picture, also on empty steps): beside Captions in the same list every other effect has "Works on" Whole picture / Captions only
   (value `_only` 'all' | 'ink'; onlyRow in main.js). Added to an Effects layer that holds Captions it starts as Captions only (not Tracker, Grid lines); older ones stay on the whole picture.
   engine.js runFx: a kind with `apart: true` has inst.split(src, base, ink, f, v) → is anything drawn; the ink-only effects run on `ink` (type, lines, marks; not the paper or the pieces of the picture), wherever they stand in the list, then it is laid on.

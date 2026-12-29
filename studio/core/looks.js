@@ -110,11 +110,11 @@ export function bakeLook(L, bl) {
   if (L.lookFx !== false) L.fx.forEach((f) => { const e = bl.fx && bl.fx[f.id]; if (e) { if (e.on != null) f.on = e.on; Object.assign(f.values, clone(e.values || {})); } });
   delete L.looks;
 }
-/* one value of the look that is on at beat b */
-export function setLookValue(L, b, k, v) { const bl = L.looks[lookAt(L, b)]; bl.values[k] = v; touch(bl); return bl; }
+/* one value of a look */
+export function setLookValue(bl, k, v) { bl.values[k] = v; touch(bl); return bl; }
 const touch = (bl) => { bl.edited = true; if (bl.of) bl.of.edited = true; };                   // (of: in Live, the scene's cell it plays)
-export function setLookFx(L, f, b, k, v) {
-  const bl = L.looks[lookAt(L, b)]; bl.fx = bl.fx || {};
+export function setLookFx(bl, f, k, v) {
+  bl.fx = bl.fx || {};
   const e = bl.fx[f.id] || (bl.fx[f.id] = { on: f.on, values: {} });
   if (k === null) e.on = v; else (e.values = e.values || {})[k] = v;
   touch(bl); return bl;
