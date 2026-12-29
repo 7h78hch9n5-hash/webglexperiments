@@ -14,7 +14,7 @@
     {name: 'Ember', colors: [[1.00, 0.30, 0.05], [1.00, 0.75, 0.20], [0.70, 0.05, 0.05], [1.00, 0.50, 0.10], [0.35, 0.10, 0.50]].map(hex)},
   ];
   const palOf = i => Object.fromEntries(PALS[i].colors.map((c, k) => ['c' + (k + 1), c]));
-  const PTS = {mode: 'points'}, XRAY = v => v.mode === 'points' && v.ptlook === 'xray' || v.xcut !== 'off', XCUT = v => v.xcut !== 'off', WAKE = ['wakeglow', 'wakelift', 'wakeloose', 'wakeswell', 'wakebuzz', 'wakegone', 'wakecol'], SCAN = {scan: '>0'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, OPEN = {shutter: '>0'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
+  const PTS = {mode: 'points'}, XRAY = v => v.mode === 'points' && v.ptlook === 'xray' || v.xcut !== 'off', XCUT = v => v.xcut !== 'off', WAKE = ['wakeglow', 'wakelift', 'wakeloose', 'wakeswell', 'wakebuzz', 'wakegone', 'wakecol'], SCAN = {scan: '>0'}, LAS = {laser: '>0'}, HOT = {therm: '>0'}, OPEN = {shutter: '>0'}, STARS = {sky: 'stars'}, PRI = {prism: '>0', prismkind: 'double'}, GLASS = {prism: '>0', prismkind: ['zoom', 'line', 'again', 'facets', 'swirl', 'ring', 'bubble']};
 
   /* o: { flash() (lasers now), mine() (a file of the person's own is shown), on(key) (that switch is on), gate('a' | 'b' | nothing) (an endless scene begins or ends here, or is worked out),
      coarse (a phone or tablet), sceneRows (rows for choosing and turning the scene), studio (adds See-through) } */
@@ -81,7 +81,7 @@
           K('linew', 'Line width', .5, 5, .1, 1.6, v => f1(v) + ' px'), K('netpulse', 'Front flash', 0, 4, .05, 1.5, off(x2), 'Links flare as a wave front crosses them.'), K('netsignal', 'Signals', 0, 2, .01, .6, off(x2), 'Packets of light running along the links.')]},
         {name: 'Background', open: true, rows: [
           ...(o.studio ? [seg('see', 'Ground', [['colour', 'Filled'], ['clear', 'See-through']], 'colour', 'See-through: only the scene is drawn, so the layers under it show between the points.')] : []),
-          {...seg('sky', 'Sky', [['scene', 'The scene\'s'], ['colour', 'Its colour']], 'scene', 'The scene\'s own sky behind everything, or a colour you choose.')},
+          {...seg('sky', 'Sky', [['scene', 'The scene\'s'], ['stars', 'Star trails'], ['colour', 'A colour']], 'scene', 'The scene\'s own sky behind everything, a night sky of star trails that lights the place, or a colour you choose.')},
           {type: 'color', colors: [{k: 'c_bg', label: 'Background', value: '#050608'}]},
           K('fog', 'Fog', 0, .05, .001, .006, off(v => (v * 1000).toFixed(0)), 'Distance fades into the background.', v => !(v.away > 0)),
           sub('Distance haze'),
@@ -89,6 +89,28 @@
           {type: 'color', colors: [{k: 'c_away', label: 'Haze colour', value: '#2d3c4e'}]},
           K('awayfrom', 'Starts at', 0, 1000, 5, 70, metres, 'Nearer than this everything keeps its own colours.', {away: '>0'}),
           K('awaylen', 'Over', 1, 2000, 1, 380, metres, 'How gradually it thickens: this far behind the start about two thirds of a wall has gone.', {away: '>0'})]},
+        {name: 'Star trails', open: true, rows: [
+          {type: 'note', when: v => v.sky !== 'stars', text: 'Choose Star trails under Background › Sky to see these.'},
+          {type: 'note', when: v => v.sky === 'stars' && v.away > 0, text: 'Distance haze covers the whole sky. Turn it off to see the stars.'},
+          K('starflow', 'Turns', -5, 5, .05, 1, still, 'How fast the sky turns, so that the stars pour down toward the horizon. Below 0 they rise.', STARS),
+          K('starmany', 'Stars', 0, 4, .05, c ? .6 : 1, v => v ? Math.round(v * 200) + 'k' : 'none', 'How many there are all round. You see about a tenth of them at once.', STARS),
+          K('starsize', 'Star size', .4, 4, .05, 1, x2, '', STARS),
+          K('starlit', 'Star brightness', 0, 3, .05, 1, off(x2), '', STARS),
+          K('startail', 'Trail length', 0, 90, .5, 7, v => v ? (+v.toFixed(1)) + '°' : 'off', 'How long a line each brighter star draws behind it, as with an open shutter. Long ones close into rings.', STARS),
+          K('startwink', 'Twinkle', 0, 1, .01, .25, off(pct), '', STARS),
+          K('starspark', 'Sparks', 0, 1, .01, .5, off(pct), 'How many of the loose stars have the warm colour.', STARS),
+          K('starband', 'Bands', 0, 3, .05, 1, off(x2), 'The soft ribbons of light the stars gather in.', STARS),
+          K('starsway', 'Sway', 0, 3, .05, 1, off(x2), 'How far the trails stray from true circles.', STARS),
+          sub('It turns round', STARS),
+          K('starturn', 'To the side', -180, 180, 1, -74, deg, 'Where the point lies that the sky turns round, as seen from the start: to the left below 0, to the right above. At 0 it is straight ahead and you see rings.', STARS),
+          K('starup', 'Height', -20, 90, 1, 24, deg, '90°: straight overhead.', STARS),
+          sub('Colours', STARS),
+          {type: 'color', when: STARS, colors: [{k: 'c_st1', label: 'Night', value: '#06963a'}, {k: 'c_st2', label: 'Night, later', value: '#40407a'}, {k: 'c_st3', label: 'Bands', value: '#8a7dff'}, {k: 'c_st4', label: 'Other bands', value: '#ffb4d2'}, {k: 'c_st5', label: 'Sparks', value: '#ff9a3c'}]},
+          K('starshift', 'Changes', 0, 5, .05, 1, off(x2), 'The night goes back and forth between its two colours. At 1× there and back takes half a minute.', STARS),
+          K('starlow', 'Glow at the horizon', 0, 2, .05, .8, off(x2), '', STARS),
+          sub('What it does', STARS),
+          K('starland', 'Lights the ground', 0, 3, .05, 1, off(x2), 'How much the place below takes on the light and the colours of the sky.', STARS),
+          K('starhear', 'Follows the music', 0, 2, .05, 1, off(x2), 'With a sound file or live sound playing: bass makes the bands shine and the sky turn faster, and lights up the ground. High notes make the stars twinkle.', STARS)]},
       ]},
       {id: 'waves', name: 'Colour', groups: [
         {name: 'Palette', open: true, rows: [
@@ -360,6 +382,10 @@
     {name: 'Neon dunes', desc: 'For the dunes: the sun is nearly gone, and posts of neon show the way over the crest.', values: {...QUIET, ...NIGHT, npath: 'posts', nplit: 1.6, nplean: 0, nptall: 3}},
     {name: 'Neon line', desc: 'For the dunes at night: two lines of light lie on the sand, and light runs ahead of you along them.', values: {...QUIET, ...NIGHT, npath: 'line', npgap: 8, npwide: 5, nplit: 1.5, nppat: 'run', c_np: '#ff3d6e', c_np2: '#ff8a3d', tip: .5}},
     {name: 'Neon gates', desc: 'For the dunes at night: frames of neon that light up as you walk toward them.', values: {...QUIET, ...NIGHT, npath: 'gates', npgap: 14, npwide: 8, nptall: 5, nplit: 1.5, nppat: 'near', npnear: 80, c_np: '#19d3ff', c_np2: '#6a4dff'}},
+    ...[['Star trails', 'For the dunes: a green night in which the stars pour down to the horizon in ribbons, and the sand takes on their light.', {}],
+      ['Violet night', 'For the dunes: the same sky in violet and blue, slower, with pink bands.', {c_st1: '#3a1a86', c_st2: '#0f4a80', c_st3: '#7a8cff', c_st4: '#ff9ad0', c_st5: '#ffb060', starflow: .6, starband: 1.3, starturn: 80}],
+      ['Neon under the stars', 'For the dunes: posts of warm neon show the way over the sand, under the star trails.', {npath: 'posts', nplit: 1.4, c_np: '#ffb05a', c_np2: '#ffb05a', npwide: 7, tip: .3}],
+      ['Star rings', 'For the dunes: a long exposure. The stars draw rings round one point ahead of you.', {c_st1: '#08162e', c_st2: '#0b2b38', c_st3: '#6fa8ff', c_st4: '#d8c8ff', c_st5: '#ffbe78', starturn: 8, starup: 24, startail: 55, starband: .3, starsway: .1, starlow: 1.4, starmany: 1.4}]].map(([name, desc, v]) => ({name, desc, values: {...QUIET, color: 0, mode: 'splats', contrast: 1.1, glow: 0, pt: 1.5, aperture: 0, drift: 0, air: .35, airpatch: .3, airdrift: 1, sunglare: 0, backlit: 0, blow: .5, blowsp: 9, fog: 0, bloom: .35, glowwide: .35, hal: .1, grain: .1, chroma: .1, ptr: 0, breath: .5, sky: 'stars', fov: 62, pitch: 9, ...v}})),
     {name: 'Skyline', desc: 'For the city of towers: fog that glows from the streets, lit windows and signs shining through it.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1.1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: 1, airpatch: 1, airdrift: 1, fog: 0, fov: 38, breath: .5, drift: 0, bloom: .4, glowwide: .75, ptr: 0, hal: .1, grain: .15, chroma: .1}},
     {name: 'Fog City Dusk', desc: 'For Fog City: high over the avenue at dusk, towers and signs in a warm haze, the lamps of the traffic far below.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 0, air: .88, airpatch: .3, airdrift: 1, fog: 0, fov: 50, breath: .5, drift: 0, bloom: .45, glowwide: .5, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .15}},
     {name: 'Neon Highway', desc: 'For the Neon Highway: through the city of signs at night, after rain, just over the wet road.', values: {...QUIET, mode: 'splats', color: 0, contrast: 1, glow: 0, pt: 1.6, aperture: 0, wet: 1, puddles: .5, wetshine: 1, wetstreak: .6, wetdark: .8, rain: .15, air: 1, airpatch: .15, airdrift: 1, fog: 0, fov: 62, breath: .2, drift: 0, bloom: .4, glowwide: .45, ptr: 0, hal: .1, grain: .12, chroma: .05, neon: .08, bank: 4}},
@@ -396,11 +422,11 @@
   let gatesText = '', gatesNow = {}; const gatesOf = t => { if (t !== gatesText) { gatesText = t; try { gatesNow = JSON.parse(t || '{}') || {}; } catch (e) { gatesNow = {}; } } return gatesNow; };
   /* the panel's values as the engine reads them */
   function numbers(V) {
-    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), nprgb: rgb(V.c_np || '#19d3ff'), nprgb2: rgb(V.c_np2 || '#19d3ff'), carrgb2: rgb(V.c_car2 || '#ffdcae'), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), gfrgb: rgb(V.c_gf || '#38c6ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
+    return Object.assign({}, V, {endless: V.endless === 'on', gates: gatesOf(V.gates), awayrgb: rgb(V.c_away || '#2d3c4e'), fog: V.away > 0 ? 0 : V.fog, glide: !V.cam || V.cam === 'walk' ? V.glide : 0, campace: V.cam === 'path' ? 1 : 0, shimwhen: V.shimwhen === 'all' ? 1 : V.shimwhen === 'patches' ? 2 : 0, mode: V.mode === 'splats' ? 0 : 1, sky: V.sky === 'scene' ? 1 : 0, stars: V.sky === 'stars' ? 1 : 0, starrgb: [V.c_st1 || '#06963a', V.c_st2 || '#40407a', V.c_st3 || '#8a7dff', V.c_st4 || '#ffb4d2', V.c_st5 || '#ff9a3c'].map(rgb), tone: +V.tone, bg: rgb(V.c_bg), pal: [V.c1, V.c2, V.c3, V.c4, V.c5].map(rgb), lasrgb: rgb(V.c_laser), nprgb: rgb(V.c_np || '#19d3ff'), nprgb2: rgb(V.c_np2 || '#19d3ff'), carrgb2: rgb(V.c_car2 || '#ffdcae'), carrgb: rgb(V.c_car || '#ff1c12'), linergb: rgb(V.c_line || '#7fd4ff'), gfrgb: rgb(V.c_gf || '#38c6ff'), airrgb: rgb(V.c_air || '#e08a5a'), scanrgb: rgb(V.c_scan), wakergb: rgb(V.c_wake), clear: V.see === 'clear'});
   }
 
   /* everything that adds up over time. step(P, dt): on by dt; jump(P, t): to where time t would have brought it, at the speeds of now */
-  const RATES = {shimT: 'shimsp', camT: 'campace', rollT: 'roll', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp', carT: 'carsp', gridT: 'gfsp', npT: 'npsp'};
+  const RATES = {shimT: 'shimsp', camT: 'campace', rollT: 'roll', glide: 'glide', phase: 'speed', clock: '', riseT: 'risesp', tileT: 'tilesp', gustT: 'gustsp', scanT: 'scansp', flowT: 'flowsp', lasT: 'lasrate', lightT: 'lightsp', fallT: 'fall', fallX: 'fallwind', blowT: 'blowsp', neonT: 'neonsp', carT: 'carsp', gridT: 'gfsp', npT: 'npsp', starT: 'starflow', starC: 'starshift'};
   function createClock() {
     const S = {dt: 0, fresh: true, sync: false, asm: 1, user: {yaw: 0, pitch: 0, ox: 0, oy: 0, oz: 0, al: 0, sd: 0}, ptr: {x: 0, y: 0, amt: 0}, taps: [], rings: [], moshed: 0, beats: 0, spb: .5, beams: new Map(), struck: [], cuts: [], zaps: []};      // (cuts, zaps: x-ray and failing current that were called for)
     let gather = 1, surge = 0, hit = 0, strong = 1, heard = null, shots = 0;
@@ -415,11 +441,13 @@
       step(P, dt) {
         for (const k in RATES) S[k] += dt * (RATES[k] ? P[RATES[k]] || 0 : 1);
         if (!P.roll) { const level = Math.round(S.rollT / 360) * 360; S.rollT += (level - S.rollT) * Math.min(1, dt * 2); if (Math.abs(S.rollT - level) < .01) S.rollT = 0; }      // (switched off: back to level, the short way)
+        // (the star trail sky listens to the sound: how loud its low and high notes are, a little smoothed)
+        { const snd = P.stars && P.starhear > 0 && globalThis.Confluence && Confluence.sound && Confluence.sound.level ? Confluence.sound : null, ease = (was, k) => { const v = snd ? snd.level(k) || 0 : 0; return was + (v - was) * Math.min(1, dt * (v > was ? 18 : 4)); }; S.low = ease(S.low || 0, 'bass'); S.high = ease(S.high || 0, 'high'); S.starT += dt * (P.starflow || 0) * S.low * (P.starhear || 0) * 3; }
         S.struck = S.struck.filter(q => S.clock - q.t < 6); S.cuts = S.cuts.filter(q => S.clock - q.t < 3); S.zaps = S.zaps.filter(q => S.clock - q.t < 1); listen(P);
         const d = surge * Math.min(1, dt * 5); surge -= d; S.phase += d;
         hit = Math.max(0, hit - dt / P.moshlen); S.moshed = strong * Math.min(1, hit * 3); gather = Math.min(1, gather + dt / 3.5); S.dt = dt; finish(P);
       },
-      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] || 0 : 1); surge = hit = S.moshed = 0; S.taps = []; S.rings = []; S.beams.clear(); S.struck = []; S.cuts = []; S.zaps = []; heard = null; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
+      jump(P, t) { for (const k in RATES) S[k] = t * (RATES[k] ? P[RATES[k]] || 0 : 1); surge = hit = S.moshed = 0; S.taps = []; S.rings = []; S.beams.clear(); S.struck = []; S.cuts = []; S.zaps = []; heard = null; S.low = S.high = 0; gather = 1; S.fresh = true; S.dt = 0; finish(P); },
       assemble() { gather = 0; },
       mosh(s) { hit = 1; strong = typeof s === 'number' ? s : 1; },
       flash(s) { shoot(typeof s === 'number' ? s : 1); },                         // lasers now

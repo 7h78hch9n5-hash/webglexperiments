@@ -19,6 +19,7 @@ import '../../experiments/splat-tide/src/dusk.js';
 import '../../experiments/splat-tide/src/highway.js';
 import '../../experiments/splat-tide/src/subway.js';
 import '../../experiments/splat-tide/src/grid.js';
+import '../../experiments/splat-tide/src/stars.js';
 import '../../experiments/splat-tide/src/controls.js';
 import '../../experiments/splat-tide/src/scenes.js';
 import { bindTarget } from '../core/gl.js';

@@ -190,8 +190,17 @@ vec3 lampLight(vec3 p, vec3 n, float flatness, vec3 c){
        * mix(0.6, max(dot(n, vdir), 0.0) * 1.3, flatness);
   return c * sum + air * uHaze * 0.05 * (1.0 - exp(-dist / (2.0 * uLRange)));
 }
+// under the star trail sky (stars.js): what lies there takes the colours of the part of the sky it faces. uStarL: how much of it, how bright, what is brighter than this shines by itself
+uniform sampler2D uStarTex; uniform vec4 uStarL;
+vec3 starLit(vec3 n, vec3 c){
+  if (uStarL.x <= 0.0) return c;
+  vec3 d = normalize(n + vec3(0.0, 0.35, 0.0)); d.y = abs(d.y); vec2 at = vec2(atan(d.x, -d.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.1415927);
+  vec3 e = mix(textureLod(uStarTex, vec2(at.x, min(at.y, 0.42)), 3.0).rgb, textureLod(uStarTex, vec2(at.x, 0.25), 4.5).rgb, 0.35), own = mix(c, vec3(dot(c, vec3(0.4, 0.45, 0.15))), 0.55);
+  return mix(c, own * e * uStarL.y, uStarL.x * (1.0 - smoothstep(uStarL.z, uStarL.z + 0.25, max(c.r, max(c.g, c.b)))));
+}
 //#include path
 vec3 lightScene(vec3 p, vec3 n, float flatness, vec3 c){
+  c = starLit(n, c);
   if (uPathA.z > 0.5) {      // (neon beside the way; sand in the dark still has its own colour)
     vec3 up = n.y < 0.0 ? -n : n; float turned_ = mix(1.0, smoothstep(-0.05, 0.08, dot(up, normalize(uCam - p))), 0.9 * flatness);      // (what faces away behind a sharp crest must not show through it)
     vec3 las = (c * 0.8 + vec3(0.36, 0.29, 0.24)) * pathLight(p, up, flatness) * turned_ * (1.0 - 0.88 * smoothstep(0.1, 0.8, dot(c, vec3(0.3, 0.59, 0.11))));
@@ -857,6 +866,7 @@ void main(){
   // the scene's own sky is no wall far away: it takes no lamplight and no waves, and only a little of the fog
   gFace = vec4(nrm, flatness); gBlur = 0.7;
   bool sky = uSkyOwn > 0.5 && uFloor.w > 0.0 && distance(a.xyz, uFarAt) > uFloor.w;
+  if (sky && uSkyOwn > 1.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }      // (another sky stands there)
   vCol = vec4(sky ? mix(uBg, col.rgb, exp(-SKYFOG * uUnit * uFog)) : veiled(lightScene(p, nrm, flatness, wave(p, col.rgb, length(p - uCam))), p, clip, isLamp(texelFetch(uT2, tc, 0).a)), col.a * comp);
   if (uAwayC.a > 0.0) vCol = uFloor.w > 0.0 && distance(a.xyz, uFarAt) > uFloor.w ? vec4(0.0) : vec4(mix(vCol.rgb, uAwayC.rgb, awayAt(length(p - uCam), isLamp(texelFetch(uT2, tc, 0).a))), vCol.a);
 }`;
@@ -1807,6 +1817,7 @@ void main(){
 
   // ---------- programs ----------
   const UNIFORMS = ['uBare','uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick','uAwayC','uAwayD','uBits','uDotA','uDotB','uDotC','uDotCol','uLens','uPathTex','uPathA','uPathB'];
+  UNIFORMS.push('uStarTex', 'uStarL');
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -3014,13 +3025,15 @@ void main(){
        longer its light's way through the air, which takes out the blue first and then the green. The picture's exposure follows the height, as an eye would, but not the strength */
     const within = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
     function sunNow(P) {
-      const L = scene.store.lit; if (!L) return {to: scene.store.sun, glare: 1};
+      const L = scene.store.lit; if (!L) return {to: scene.store.sun, glare: P.stars ? 0 : 1};
       const deg = Math.max(0.5, P.sunh == null ? L.el : P.sunh), p = P.sunpow == null ? 1 : P.sunpow, el = deg * Math.PI / 180, az = L.az * Math.PI / 180, up = Math.sin(el), up0 = Math.sin(L.el * Math.PI / 180), air = e => Math.min(10, 1 / (Math.sin(e * Math.PI / 180) + 0.15 * Math.pow(e + 3.885, -1.253))), more = air(deg) - air(L.el);
       const W = 1 - within(L.el, 38, deg), R = within(L.el, 2, deg) , day = Math.min(1.35, 0.16 + 0.84 * Math.pow(p, 0.6)), tint = [0, 1, 2].map(i => (1 + ([0.88, 1.02, 1.25][i] - 1) * (1 - W)) * (1 + ([1, 0.9, 0.9][i] - 1) * R)), k = (0.2 + 0.8 * p) * Math.pow((up + 0.1) / (up0 + 0.1), up > up0 ? 0.35 : 0.5);
       scene.sunCol = [0.95, 1.4, 1.6].map((v, i) => (1 + (v - 1) * (1 - W)) * (1 + ([1, 0.85, 0.8][i] - 1) * R) * day);
+      // (under the star trails no sun: a pale light from where it stood, which keeps the long shadows; starLit gives it the sky's colours)
+      if (P.stars) { scene.sunCol = [1, 1, 1]; return {to: [Math.sin(az) * Math.cos(el), up, -Math.cos(az) * Math.cos(el)], steep: Math.tan(el), glare: 0, light: [1.7, 1.7, 1.75].map(v => v * p), rest: [0.8, 1, 1.15], exp: L.expo, W: 0, R: 0, day: 1}; }
       return {to: [Math.sin(az) * Math.cos(el), up, -Math.cos(az) * Math.cos(el)], steep: Math.tan(el), glare: Math.min(1.5, Math.sqrt(p)), light: L.sunny.map((v, i) => v * p * Math.exp(-[0.03, 0.16, 0.32][i] * more)), rest: tint.map(v => v * k), exp: L.expo * Math.pow((up0 + 0.35) / (up + 0.35), up > up0 ? 1 : 0.8), W, R, day};
     }
-    let sun = null;
+    let sun = null, starTex = null, starsOf = null; const stars = () => starsOf = starsOf || SplatTide.starView(gl, {makePass: programs(gl).makePass, draw3, bind, vao: postVao});
     // its sky, painted anew when the sun or the haze's colour has changed
     function skyOf(P) {
       const k = scene.skyParts; if (!k || !sun.light) return; const pick = P.aircol === 'pick', hz = pick ? P.airrgb : [0, 0, 0], key = [...sun.to, sun.day, pick, ...hz].join(); if (k.key === key) return; k.key = key;
@@ -3241,7 +3254,7 @@ void main(){
     if (!asPts && misty(P)) { const A = scene.store.air; airUp(A); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_3D, airTex); gl.uniform4f(U.uMist, P.air, A.even || 0, 0.042, 0.016); gl.uniform1f(U.uMistFar, A.reach || 46); gl.uniform4fv(U.uMistTint, airTint(P)); gl.uniform3f(U.uMistAlong, ...A.along); gl.uniform3f(U.uMistLo, A.x, A.y, A.z); gl.uniform3f(U.uMistSize, A.nx * A.sx, A.ny * A.sy, A.nz * A.sz); }
     gl.uniform4f(U.uSunny, ...(sun.to || [0, 0, 0]), scene.store.sun ? (P.backlit == null ? 1 : P.backlit) : 0);
     gl.uniform1f(U.uAmbient, P.ambient); gl.uniform1f(U.uHead, P.head); gl.uniform1f(U.uHaze, P.haze);
-    gl.uniform4f(U.uFloor, yf, how.mirror ? 1 : 0, wet && wet.painted && !how.mirror ? 1 : 0, scene.farR || 0); gl.uniform3f(U.uFarAt, HOME.x, HOME.y, HOME.z); gl.uniform1f(U.uFarOnly, 0); gl.uniform1f(U.uSkyOwn, ownSky ? 1 : 0); put(U, copies[0]);
+    gl.uniform4f(U.uFloor, yf, how.mirror ? 1 : 0, wet && wet.painted && !how.mirror ? 1 : 0, scene.farR || 0); gl.uniform3f(U.uFarAt, HOME.x, HOME.y, HOME.z); gl.uniform1f(U.uFarOnly, 0); gl.uniform1f(U.uSkyOwn, P.stars ? 2 : ownSky ? 1 : 0); bind(15, starTex); gl.uniform1i(U.uStarTex, 15); { const l = scene.store.lit, on = P.stars && starTex; gl.uniform4f(U.uStarL, on ? Math.min(1, P.starland) : 0, on ? 1.9 * Math.max(1, P.starland) * (1 + 0.5 * (S.low || 0) * P.starhear) : 1, l ? 2 : 0.55, 0); } put(U, copies[0]);
     gl.uniform1f(U.uNetGain, P.netgain); gl.uniform1f(U.uNetPulse, P.netpulse); gl.uniform1f(U.uNetSignal, P.netsignal);
     };
     if (how.floorOnly) { floorPass(); return; }
@@ -3251,7 +3264,7 @@ void main(){
       const m = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) m[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
       const stray = S.asm < 1 ? Infinity : un * (1.5 + P.drift + P.shimmer * (1 + P.shimbuzz) + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + (P.gust > 0 ? P.gustfar * 12 : 0) + P.ptrring + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + (Math.abs(P.ptr) + Math.abs(P.ptrtwist)) * 2);
       { const b = bareOf(P); if (b) scene.follow.shows = k => k === 8 ? b.share > 0 : showsKind(b, k); }
-      scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5, P.away > 0 && !P.clear ? (loopOf(scene, P) || {}).flight ? 2.95 * scene.loop.chord : 0 : ownSky && scene.store.tiles ? 0 : undefined);
+      scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5, P.away > 0 && !P.clear ? (loopOf(scene, P) || {}).flight ? 2.95 * scene.loop.chord : 0 : P.stars || ownSky && scene.store.tiles ? 0 : undefined);
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
     if (!how.mirror && soft !== 3 && gridOn(P)) { grid().under({P, S, c, fovy, w, h, setU, vao: postVao}); if (!asPts) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); } gl.useProgram(prog); }
@@ -3439,6 +3452,11 @@ void main(){
       gl.uniform3f(U.uF, f[0], up * f[1], f[2]); gl.uniform3f(U.uR, r[0] * th * as, up * r[1] * th * as, r[2] * th * as); gl.uniform3f(U.uU, u[0] * th, up * u[1] * th, u[2] * th);
       gl.uniform3fv(U.uHor, scene.bg); gl.uniform1f(U.uFade, Math.exp(-15 * P.fog)); draw3(); bind(3, null);
     }
+    // the star trail sky, in place of the scene's own
+    function starPass(P, S, c, fovy, w, h, up) {
+      const th = Math.tan(fovy / 2), f = [Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), -Math.cos(c.yaw) * Math.cos(c.pitch)], {r, u} = sides(f, c.roll), m = (v, k) => [v[0] * k, up * v[1] * k, v[2] * k];
+      stars().draw({P, S, f: m(f, 1), r: m(r, th * w / h), u: m(u, th), w, h, land: scene.store.skyPic && scene.store.skyPic.parts ? scene.skyPic : null});
+    }
     function beamPass(to, P, S, c, fovy, y) {
       const un = scene.unit, th = Math.tan(fovy / 2), as = to.w / to.h, {f, r, u} = axesOf(c), warp = warpOf(scene, P, c), flip = y != null && !warp, m = v => flip ? [v[0], -v[1], v[2]] : v, U = beamProg.U;
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.flat); gl.viewport(0, 0, to.w, to.h); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
@@ -3504,13 +3522,15 @@ void main(){
         ensureTargets(w, h, P.mode === 1 && P.echo > 0.001, P); if (parts) { ensureTargets(w, h, false, rays); if (!T.cut) T.cut = target(w, h, true); }
         // lens breathing: the field of view drifts slowly in and out, like a lens hunting for focus
         let fovy = lensOf(P.fov, h, aspect, S.ref) * Math.PI / 180 * (1 + P.breath * (0.022 * Math.sin(S.clock * 0.31) + 0.012 * Math.sin(S.clock * 0.83 + 1.3))); if (hand) fovy = Math.min(2.6, 2 * Math.atan(Math.tan(fovy / 2) * hand.zoom));
-        sun = sunNow(P); skyOf(P);
+        const starry = P.stars && !P.clear && !!SplatTide.starView && !(P.away > 0); if (P.stars && !starry) P = Object.assign({}, P, {stars: 0});
+        if (starry) { const t = stars().tone(P, S); P = Object.assign({}, P, {sky: 1, startone: t}, P.aircol === 'pick' ? {} : {aircol: 'pick', airrgb: t.map(v => v * 0.8)}); }      // (the haze takes the night's colour)
+        sun = sunNow(P); skyOf(P); starTex = starry && P.starland > 0 ? stars().light(P, S) : null;
         trackCamera(c, h / (2 * Math.tan(fovy / 2)), w, h, scene.unit);
         // the scene's own sky: a picture of it behind the points, or its splats themselves. The fog then fades to its colour
         const far = P.away > 0 && !P.clear;      // (what is far away fades into one colour: then that is what lies behind everything)
-        ownSky = !!(P.sky && scene.bg && scene.skyPic) && !far;
-        const sky = P.mode === 1 && P.sky && scene.bg && !far;
-        ground = far ? P.awayrgb : sky || ownSky ? scene.bg : P.bg;
+        ownSky = !starry && !!(P.sky && scene.bg && scene.skyPic) && !far;
+        const sky = !starry && P.mode === 1 && P.sky && scene.bg && !far;
+        ground = starry ? P.startone : far ? P.awayrgb : sky || ownSky ? scene.bg : P.bg;
         gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.blendEquation(gl.FUNC_ADD);
         for (let i = 3; i < 7; i++) bind(i, null);
         const copies = copiesFor(P, c), wet = softOf(P) === 3 ? null : wetFloor(P, c); scan = scanNow(P, S, c); beams = beamsNow(P, S, c); neonPath().rows(softOf(P) === 3 ? {} : P, S, scene, c, c.face != null || scene.store.land ? loopOf(scene, P) : null); last = {P, c, w, h, copies, fovy};
@@ -3527,7 +3547,8 @@ void main(){
           gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h); gl.depthMask(true);
           if (P.clear) gl.clearColor(0, 0, 0, 0); else gl.clearColor(ground[0], ground[1], ground[2], 1);
           gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-          if ((sky || ownSky) && !P.clear) {
+          if (starry) starPass(P, S, c, fovy, w, h, up);
+          else if ((sky || ownSky) && !P.clear) {
             gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false);
             gl.bindVertexArray(postVao); if (scene.skyPic) skyPass(P, c, fovy, w / h, up); else { gl.useProgram(skyProg.prog);
             gl.uniform3fv(skyProg.U.uHor, scene.bg); gl.uniform3fv(skyProg.U.uTop, scene.bgTop); gl.uniform1f(skyProg.U.uPitch, up * c.pitch); gl.uniform1f(skyProg.U.uFovy, up * fovy); gl.uniform1f(skyProg.U.uLean, up * (c.roll || 0));
@@ -3558,7 +3579,7 @@ void main(){
         gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
       },
       dispose() {
-        drop(); veilDrop(); if (pathOf) pathOf.dispose(); if (airTex) gl.deleteTexture(airTex); if (lamps.tex) gl.deleteTexture(lamps.tex); if (worker) worker.terminate();
+        drop(); veilDrop(); if (starsOf) starsOf.drop(); if (pathOf) pathOf.dispose(); if (airTex) gl.deleteTexture(airTex); if (lamps.tex) gl.deleteTexture(lamps.tex); if (worker) worker.terminate();
         [...nowBufs, ...nextBufs, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
       },
     };
