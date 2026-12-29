@@ -246,16 +246,18 @@ const compOpts = () => { const l = store.list(); return l.length ? l.map((x) => 
 /* the gallery: experiments, building blocks and effects to add (library.js) */
 const library = createLibrary({
   LAYERS, EFFECTS, FX_GROUPS, tl: () => tl,
-  target: () => { const L = comp.sel !== 'comp' && findLayer(comp, comp.sel); return L ? L.name : 'the whole picture'; },
+  target: () => { const L = comp.sel !== 'comp' && findLayer(comp, comp.sel); return L ? 'just above ' + L.name : 'on top'; },
   overPicture: (x, y) => { const R = stageRect(); return x >= R.x && x <= R.x + R.w && y >= R.y && y <= R.y + R.h; },
   pickAt: (x, y) => { const R = stageRect(), id = engine.pick(comp, (x - R.x) / R.w, (y - R.y) / R.h); return id && findLayer(comp, id); },
   addLayer: (kind, p) => addLayer(kind, p),
+  // an effect becomes a layer of its own (an Effects layer named after it), unless it is dropped on a layer
   addFx(kind, p) {
-    if (p && p.layerAt != null) { addLayer('adjust', { index: p.index, at: p.layerAt }); }
-    else if (p) { const id = p.on ? p.on.id : 'comp'; if (comp.sel !== id) select(id); }
+    const on = p && p.on;
+    if (on) { if (comp.sel !== on.id) select(on.id); }
+    else addLayer('adjust', p ? { index: p.index, at: p.layerAt } : null, EFFECTS[kind].name);
     const L = comp.sel !== 'comp' && findLayer(comp, comp.sel);
     fxAct(L || comp.master, 'add', kind);
-    say(EFFECTS[kind].name + ' is on ' + (L ? L.name : 'the whole picture') + ' now.');
+    say(EFFECTS[kind].name + (on ? ' is on ' + L.name + ' now.' : !L ? ' is on the whole picture now.' : ' is a layer of its own now. It works on everything under it.'));
   },
 });
 /* + Layer: the gallery's layers, opened when it is not on show */
@@ -301,9 +303,9 @@ function drawLeft() {
 }
 
 /* place (from the gallery): index in the stack, at = the beat its clip starts */
-function addLayer(kind, place) {
-  const n = comp.layers.filter((l) => l.kind === kind).length;
-  const l = newLayer(comp, kind, LAYERS[kind].name + (n ? ' ' + (n + 1) : ''));
+function addLayer(kind, place, name) {
+  const n = comp.layers.filter((l) => (name ? l.name.replace(/ \d+$/, '') === name : l.kind === kind)).length;
+  const l = newLayer(comp, kind, (name || LAYERS[kind].name) + (n ? ' ' + (n + 1) : ''));
   // some kinds come with the effects that make their look (Light Leaks: smear, prism, glow, grain)
   if (LAYERS[kind].startFx) (LAYERS[kind].startFx(l.values) || []).forEach(([k, v]) => { if (EFFECTS[k]) l.fx.push(newFx(comp, k, v)); });
   // a new layer goes above the one selected (or on top)

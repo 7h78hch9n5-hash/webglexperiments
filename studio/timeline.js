@@ -1018,7 +1018,7 @@ export function createTimeline(T) {
         g.globalAlpha = r.L.on ? 0.9 : 0.35; g.strokeStyle = tintOf(r.L); g.lineWidth = 1; rr(g, xa + 0.5, y + 5.5, xb - xa - 1, h - 11, 4); g.stroke();
         g.fillRect(xa + 1, y + 9, 2, h - 18); g.fillRect(xb - 3, y + 9, 2, h - 18);
         // its name in the clip (an effects layer: its effects too)
-        const label = r.L.kind === 'adjust' && T.fxNames ? r.L.name + (r.L.fx.length ? ' · ' + T.fxNames(r.L) : ' · no effects yet') : r.L.name;
+        const label = r.L.kind === 'adjust' && T.fxNames ? (!r.L.fx.length ? r.L.name + ' · no effects yet' : T.fxNames(r.L) === r.L.name.replace(/ \d+$/, '') ? r.L.name : r.L.name + ' · ' + T.fxNames(r.L)) : r.L.name;
         const lx = Math.max(xa, 0) + 8, room = xb - lx - 8;
         if (room > 24) { g.save(); g.beginPath(); g.rect(lx, y, room, h); g.clip(); g.globalAlpha = r.L.on ? 0.85 : 0.4; g.fillStyle = INK; g.font = '11px ' + col('--ctl-font', 'system-ui'); g.textBaseline = 'middle'; g.fillText(label, lx, y + h / 2 + 0.5); g.restore(); }
         g.globalAlpha = 1;
@@ -1129,7 +1129,7 @@ export function createTimeline(T) {
     mark.hidden = true; if (x == null) return null;
     const box = el.getBoundingClientRect(); if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
     const L = C().layers, names2 = (i) => (L[i] ? L[i].name : '');
-    if (!ui.open || T.live.on) return fx ? { layerAt: 0, index: L.length, text: 'An Effects layer on top' } : { index: L.length, at: 0, text: 'On top' };
+    if (!ui.open || T.live.on) return fx ? { layerAt: 0, index: L.length, text: 'Its own layer, on top' } : { index: L.length, at: 0, text: 'On top' };
     const tr = rowsC.getBoundingClientRect(), sc = scroll.getBoundingClientRect(), yy = y - tr.top;
     const at = x < tr.left ? 0 : Math.max(0, Math.min(len() - 1, snapOf() ? Math.round(bOf(x - tr.left) / Math.max(1, snapOf())) * Math.max(1, snapOf()) : bOf(x - tr.left))), bar = at ? ', from ' + posText(at).split('  ')[0] : '';
     // the layers as blocks of rows, top first
@@ -1139,7 +1139,7 @@ export function createTimeline(T) {
       const b = y >= sc.top && blocks.find((q) => yy >= q.y0 && yy < q.y1);
       if (b) { show({ left: box.left, top: tr.top + b.y0, h: b.y1 - b.y0, row: true }); return { on: b.L, text: 'On ' + b.L.name }; }
       show({ left: tr.left + Math.max(0, xOf(at)), top: tr.top + (blocks[0] ? blocks[0].y0 : 0) - 1, h: 2 });
-      return { layerAt: at, index: L.length, text: 'An Effects layer on top' + bar };
+      return { layerAt: at, index: L.length, text: 'Its own layer, on top' + bar };
     }
     const b = blocks.find((q) => yy < (q.y0 + q.y1) / 2), index = b ? L.indexOf(b.L) + 1 : 0, last = blocks[blocks.length - 1];
     show({ left: tr.left + Math.max(0, xOf(at)), top: tr.top + (b ? b.y0 : last ? last.y1 : 0) - 1, h: 2 });
