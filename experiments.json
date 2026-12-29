@@ -1,5 +1,17 @@
 [
   {
+    "slug": "neon-alley-vr",
+    "title": "Neon Alley VR",
+    "date": "2026-12-29",
+    "tags": [
+      "vr",
+      "3d",
+      "neon"
+    ],
+    "description": "Splat Tide's neon alley to stand in. Open it in Safari on an Apple Vision Pro, press Enter and walk through it with a pinch; on a screen you can look round it. Solid walls, wet ground, haze and flickering signs, or the whole street as floating points.",
+    "versions": []
+  },
+  {
     "slug": "cloud-flight",
     "title": "Cloud Flight",
     "date": "2026-12-28",

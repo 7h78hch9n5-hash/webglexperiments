@@ -1929,3 +1929,15 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   engine.js runFx: a kind with `apart: true` has inst.split(src, base, ink, f, v) → is anything drawn; the ink-only effects run on `ink` (type, lines, marks; not the paper or the pieces of the picture), wherever they stand in the list, then it is laid on.
   f.ink tells an effect; kinds with `marks: true` (they draw something of their own) rest while nothing is drawn. A new effect that fills see-through parts must mind f.ink, as Glitch cut does.
   Checked in the sandbox (every effect: picture untouched on empty steps, split = drawn in one go for all blends, repeats, order, 390 wide, a 4 s MP4). NOT: the Mac's GPU, Safari, a real phone.
+
+## Neon Alley VR (2026-12-29, branch `claude/project-thread-0ewi3k`)
+
+- `experiments/neon-alley-vr/`: Splat Tide's alley for a headset (the owner has an Apple Vision Pro, visionOS 27; picked WebXR over Apple's immersive HTML, which only takes a finished USDZ). A page of its own; Splat Tide is untouched.
+  Not splats: `scripts/bake-alley.js` runs alley.js (patched in memory; it stops with a message if alley.js changed) and keeps every flat piece, bar and ball as a real surface with a small picture, one dot per splat, so the
+  whole street is about 106,000 triangles. Files in data/ (about 7 MB) are made by it: never edit them; run it again after a change to alley.js (`npm i sharp --no-save`, 2.5 minutes, 8 GB). Colour pages 4096 x 4096 (keep them at 3 or fewer: 85 MB each on the headset).
+- src/load.js (files to graphics card; the loose points are strewn at load), src/draw.js (one eye at a time straight into the headset's picture, no passes over the finished picture: haze is worked out in each spot's shader, the wet ground
+  mirrors a small upside-down picture drawn per eye), src/app.js (panel, walking, WebXR). `at` = where you were put, your own steps come on top; the street repeats every 48 m by moving you back unseen.
+  No `discard` in the main wall shader (Apple's chips then skip hidden walls); pieces with holes and the melting street have shaders of their own.
+- In the headset: hold a pinch = walk (hand steers), short pinch on the ground = jump, both hands = walls or points. Auto detail lowers haze, mirrors, points in three steps when it falls behind; leaving shows the average pictures a second in the card.
+  No chain / grid: the shared effects can't run in a headset (the panel says nothing about that).
+- Tested with a pretend headset (iwer, npm, `installRuntime({forceInstall: true})`; stub `__alley.D.draw` to test walking at full speed in software GL).

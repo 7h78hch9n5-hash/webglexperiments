@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon Alley VR</title>
+<meta name="description" content="Splat Tide's neon alley to stand in: open it in Safari on an Apple Vision Pro (or another WebXR headset) and walk through it. On a screen it is a preview.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #c { display: block; width: 100vw; height: 100vh; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #card { position: fixed; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(400px, calc(100vw - 48px)); box-sizing: border-box; padding: 26px; border-radius: 22px; background: rgba(14, 14, 17, .82); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); color: #d9d9de; font: 15px/1.5 system-ui, sans-serif; }
+  #card[hidden] { display: none; }
+  #card h1 { margin: 0 0 14px; font-size: 22px; font-weight: 600; color: #fff; }
+  #card dl { margin: 0 0 20px; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; } #card dt { color: #fff; } #card dd { margin: 0; color: #a9a9b2; }
+  #card p { margin: 14px 0 0; color: #a9a9b2; font-size: 14px; }
+  #enter { width: 100%; min-height: 60px; border: 0; border-radius: 16px; background: #ececf0; color: #111; font: 600 18px system-ui, sans-serif; cursor: pointer; font-variant-numeric: tabular-nums; } #enter:disabled { background: #3a3a42; color: #b9b9c2; cursor: default; }
+  #hide { display: block; margin: 12px auto 0; min-height: 44px; padding: 0 20px; border: 0; background: none; color: #a9a9b2; font: 14px system-ui, sans-serif; cursor: pointer; }
+  .flat .xr, body:not(.flat) .screen { display: none; } .flat #hide { display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="card">
+  <h1>Neon Alley</h1>
+  <dl class="xr">
+    <dt>Walk</dt><dd>Look down the street, pinch and hold. Move your hand to steer.</dd>
+    <dt>Jump</dt><dd>Look at a spot on the ground and pinch briefly.</dd>
+    <dt>Points</dt><dd>Pinch with both hands: walls turn into points, and back.</dd>
+    <dt>Leave</dt><dd>Press the Digital Crown.</dd>
+  </dl>
+  <p class="screen" style="margin: 0 0 20px">To stand in it, open this page in Safari on an Apple Vision Pro. Here you can look round: drag to look, hold to walk.</p>
+  <button id="enter" disabled>Loading the alley…</button>
+  <button id="hide">Look at it in this window first</button>
+  <p id="note" hidden></p>
+</div>
+<script src="../../kit/confluence.js"></script>
+<script src="src/load.js"></script>
+<script src="src/draw.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
