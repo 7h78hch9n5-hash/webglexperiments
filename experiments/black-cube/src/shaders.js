@@ -220,13 +220,27 @@ vec3 beam(vec3 p) { vec3 q = (p - uO) * uM, a = abs(q) / H; float m = big3(a); i
 #endif
 #ifdef FIELD
 uniform vec4 uFd, uFe, uFf, uFg; uniform vec3 uFh;             // spacing, cubes each way, wave, clock | how deep, waves, tail, rise | share, uneven heights, turned, seed | the grid's shift (place, whole cells) | kinds of cube, highest top, how far the cube reaches
+uniform vec4 uFi, uFj, uCv[65];                               // moves of its own? (0: the plain wave), light has a shape of its own, each a little late, which way the waves run | turn a wave, gathers or spreads, travelled, height has a course of its own | one wave: light, height, turn (motion.js)
 struct Cell { vec2 at; float lv, lift, turn, lay; };
 Cell cell(vec2 c) {
   vec2 id = c - uFg.zw; float h = h3(id.x, id.y, uFf.w), on = step(h3(id.x, id.y, uFf.w + 5.0), uFf.x), way = uFd.z, T = uFd.w, L = 1.0, up = 0.0;
   if (way > 0.5 && way < 1.5) { float k = T * 0.5 + h * 7.0, n = floor(k), x = k - n; float a = step(h3(id.x + n * 57.0, id.y, uFf.w + 9.0), 0.45), b = step(h3(id.x + (n - 1.0) * 57.0, id.y, uFf.w + 9.0), 0.45); L = a > 0.5 ? mix(b, 1.0, smoothstep(0.0, 0.15, x)) : b * exp(-x * uFe.z); up = mix(b, a, smoothstep(0.0, 1.0, x)); }
   else if (way > 1.5) { float a = way < 2.5 ? -id.y : way < 3.5 ? (id.x + id.y) * 0.7 : way < 4.5 ? length(c) : (mod(id.x + id.y, 2.0) * 4.0 / max(uFe.y, 0.25)); float x = fract(T * 0.25 - a * uFe.y / 8.0); L = max(exp(-x * uFe.z), smoothstep(0.86, 1.0, x)); up = 0.5 + 0.5 * cos(x * 2.0 * PI); }
-  vec2 at = c * uFd.x + uFg.xy; vec2 e = abs(at) / uFd.x; float edge = 1.0 - smoothstep(uFd.y - 0.6, uFd.y + 0.5, max(e.x, e.y));
-  return Cell(at, pow(mix(1.0, L, uFe.x), 2.2) * on * (uFd.y > 0.5 ? edge : 1.0), up * uFe.w + uFf.y * h3(id.x, id.y, uFf.w + 3.0), (h - 0.5) * uFf.z, floor(h * uFh.x * 0.999) * 6.0);
+  vec2 at = c * uFd.x + uFg.xy; float spun = 0.0;
+  if (uFi.x > 0.5 && way > 0.5) {
+    float late = h3(id.x, id.y, uFf.w + 21.0) * uFi.z, k; T *= uFi.w; bool dice = way < 1.5;
+    if (dice) k = T * 0.5 + h * 7.0;
+    else { vec2 p = at / uFd.x; float R = uFd.y + 0.5, a = way < 2.5 ? -p.y : way < 3.5 ? (p.x + p.y) * 0.7 : way < 4.5 ? length(p) : mod(id.x + id.y, 2.0) * 4.0 / max(uFe.y, 0.25);
+      if (way < 3.5) a = 2.0 * R * pow(max(a + R, 0.0) / (2.0 * R), uFj.y) - R; else if (way < 4.5) a = R * pow(a / R, uFj.y);
+      if (way < 3.5) a += uFj.z * (way < 2.5 ? 1.0 : -0.7);
+      k = T * 0.25 - a * uFi.w * uFe.y / 8.0 - late; }
+    float n = floor(k), x = k - n, a = dice ? step(h3(id.x + n * 57.0, id.y, uFf.w + 9.0), 0.45) : 1.0, s = x * 64.0, i = min(floor(s), 63.0); vec4 v = mix(uCv[int(i)], uCv[int(i) + 1], s - i);
+    if (!dice) { L = max(exp(-x * uFe.z), smoothstep(0.86, 1.0, x)); up = 0.5 + 0.5 * cos(x * 2.0 * PI); }
+    if (uFi.y > 0.5) L = v.x * a; if (uFj.w > 0.5) up = v.y * a;
+    spun = (mod(n, 3600.0) + v.z) * uFj.x;
+  }
+  vec2 e = abs(at) / uFd.x; float edge = 1.0 - smoothstep(uFd.y - 0.6, uFd.y + 0.5, max(e.x, e.y));
+  return Cell(at, pow(mix(1.0, L, uFe.x), 2.2) * on * (uFd.y > 0.5 ? edge : 1.0), up * uFe.w + uFf.y * h3(id.x, id.y, uFf.w + 3.0), (h - 0.5) * uFf.z + spun, floor(h * uFh.x * 0.999) * 6.0);
 }
 vec3 about(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); }
 float field(vec3 ro, vec3 rd, int most, out Hit h) {
