@@ -1871,6 +1871,12 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   toward you; In the air (`carair`). Controls in Motion › Traffic (o.skies). About 0.5 ms a frame on the Mac Studio (5,300 cars, four repeats).
   Slow shutter in a street that is bent (city, bending alley): velAt undoes the bend and bends again as it was a frame ago (uWarpWas, bentBy), else the smear went the wrong way. Presets Fog City slow shutter / light trails (`?scene=cityshutter`, `?scene=citytrails`), Slow shutter (any scene).
   Looked at with the shutter open: every scene made in code and the jungle, as stills. NOT: Safari, a real phone, an MP4, the motion by eye.
+- Star trail sky (2026-12-29, branch `claude/project-thread-6du4dp`; src/stars.js; after a screen recording the owner sent): Scene › Background › Sky › Star trails, over every scene; presets Star trails, Violet night, Star rings (dunes; `?scene=stars`, `violet`, `rings`), controls Scene › Star trails.
+  starView(): a full-screen pass (night + soft bands), 200k star points and tails (strips, a fifth of the stars), all circles round one pole (`starturn`, `starup`), found from their number and the clocks S.starT (turning) and S.starC (the night going between its two colours), so a moment repeats.
+  Stars and bands ask the same band() for their place: change it in both shaders or they come apart. The sky is also painted small (64 x 32, all round, with mips; texture unit 15, uStarTex): starLit() in SH_WAVE lights every scene with it, which is what colours the sand. sunNow has a pale light of its own for it.
+  A scene's own sky splats are hidden (uSkyOwn 2); haze takes the night's colour. Follows the music (`starhear`): bass turns it faster and lights bands and ground, highs make it twinkle (S.low, S.high from Confluence.sound.level; so in a video only with a take or a file).
+  In the recording the sky does not flow: only the camera moves and the colour changes; Turns 0 gives that. In thick fog (Neon Highway) the haze hides the sky; Distance haze covers it wholly (a note says so).
+  Checked in the sandbox: stills in dunes, jungle, alley, sakura, highway, phone size, the panel, a made-up sound level; looks without it unchanged. NOT: Safari, a real phone, real music, an MP4, the studio layer, the motion judged by eye.
 
 ## All six new pieces in the studio, and Splat Tide's scene picker (2026-12-29, branch `claude/project-thread-qgh93w`)
 
