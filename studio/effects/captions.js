@@ -7,19 +7,20 @@
    along the glide to it is; deal() = which piece lies in which cell after so many steps), marks run along the lines, close-ups drift.
    When a change comes round faster than the drawing in takes, the drawing in is hurried so that it is finished in time.
    While the clock stands still the layout is shown finished, so it can be judged and worked on. */
-import { program, draw, uploadCanvas, hexRGB } from '../core/gl.js';
+import { program, draw, bindTarget, uploadCanvas, hexRGB } from '../core/gl.js';
 import { HEAD, pct, offOr, sl, ch, seg, sub, secs, times, px, px0 } from './common.js';
 import { hash } from './when.js';
 
 const MOST = 8;
 // uW: a window's middle and half size (px from the top left); uS: the spot of the picture in its middle, 1 / how much larger, blur (px)
-const FS = HEAD + 'uniform sampler2D uB;\nuniform vec4 uW[' + MOST + '], uS[' + MOST + '], uPaper;\nuniform int uN;\nuniform float uM, uE;\n' +
+const FS = HEAD + 'uniform sampler2D uB;\nuniform vec4 uW[' + MOST + '], uS[' + MOST + '], uPaper;\nuniform int uN;\nuniform float uM, uE, uPart;\n' +
   'vec4 pic(vec2 q, float b){ if(b<0.5) return texture(uTex,vec2(q.x,uRes.y-q.y)/uRes); vec4 c=vec4(0.); for(int i=0;i<40;i++){ float a=float(i)*2.39996, r=sqrt((float(i)+0.5)/40.)*b; c+=textureLod(uTex,vec2(q.x+cos(a)*r,uRes.y-q.y+sin(a)*r)/uRes,0.); } return c/40.; }\n' +
   'void main(){ vec2 p=gl_FragCoord.xy/uRes, y=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y); vec4 a=texture(uTex,p), b=texture(uB,p)*uE;\n' +
   '  float k=uPaper.a*uE; a=mix(a,vec4(uPaper.rgb,1.),k);\n' +
   '  for(int i=0;i<' + MOST + ';i++){ if(i>=uN) break; vec2 d=abs(y-uW[i].xy)-uW[i].zw; if(max(d.x,d.y)<0.) a=mix(a,pic(uS[i].xy+(y-uW[i].xy)*uS[i].z,uS[i].w),uE); }\n' +
   '  vec3 c=b.a>0.?b.rgb/b.a:vec3(0.);\n' +
   '  if(uM>1.5 && b.a>0.){ vec3 n=mix(a.rgb,mix(pic(y,14.*uRes.y/1080.).rgb,a.rgb,step(0.5,k)),0.7); c=mix(vec3(0.97),vec3(0.06),smoothstep(0.44,0.48,dot(n,vec3(0.299,0.587,0.114)))); b.rgb=c*b.a; }\n' +
+  '  if(uPart>1.5){ o=vec4(uM>0.5&&uM<1.5?abs(a.rgb-c)*b.a:b.rgb,b.a); return; } if(uPart>0.5){ o=a; return; }\n' +
   '  o=vec4(uM<0.5?a.rgb*(1.-b.a)+b.rgb:uM>1.5?a.rgb*(1.-b.a)+b.rgb:mix(a.rgb,abs(a.rgb-c),b.a),a.a+b.a*(1.-a.a)); }';
 
 const FONTS = { sans: '"Helvetica Neue", Helvetica, "Liberation Sans", Arial, sans-serif', mono: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', serif: '"Iowan Old Style", "Times New Roman", Georgia, serif' };
@@ -147,7 +148,7 @@ const lines = (v) => v.lop > 0;
 const WORDS = { name: 'SIGNAL©', words: 'THE LIGHT\nMOVES\nTHE ROOM.', caps: 'MADE FOR MOTION\nLIGHT STUDY\nTEXTURE\nSELECTED FOR FUNCTION\nCONTROLLED\nFORM. CONTACT. RHYTHM.', legal: 'Every frame is made from sound and light. No unnecessary parts. No decorative layers. No excess.' };
 
 export default {
-  kind: 'captions', name: 'Captions', group: 'Graphics', timed: true,
+  kind: 'captions', apart: true, marks: true, name: 'Captions', group: 'Graphics', timed: true,
   presets: [
     { name: 'Corners', values: { layout: 'corners' } }, { name: 'Crosshair', values: { layout: 'cross' } }, { name: 'Framed detail', values: { layout: 'detail' } },
     { name: 'Grid with labels', values: { layout: 'grid', pieces: 'both' } }, { name: 'Title with guides', values: { layout: 'title' } }, { name: 'Big words', values: { layout: 'words' } },
@@ -313,21 +314,26 @@ export default {
       for (let i = 0; i < Math.round(v.crosses); i++) L.plus(...spot(600 + i, cs), cs * 0.7, 2 + i * 0.5);
       g.globalAlpha = 1;
     }
+    /* ink: a second picture, which then gets what is drawn alone, and dst only the paper and the pieces of the picture */
+    function show(src, dst, f, v, ink) {
+      const P = f.play; let id = 0, turn = 0, age = Math.max(0, f.t), e = 1, len = 0;
+      if (P) { e = P.e; id = P.n; turn = P.m === 'hits' ? Math.floor(hash(P.n, 21) * 6) : P.turn; age = P.age; len = P.dur > 0 && isFinite(P.dur) ? P.dur : 0; }
+      else if (v.every !== 'off') { const n = Math.max(calm ? 1 : 0, +v.every || 8); len = n * 60 / (f.tempo || 120); id = turn = Math.floor(f.beats / n + 1e-4); age = Math.max(0, f.beats - id * n) * 60 / (f.tempo || 120); }
+      if (!(e > 0)) { host.engine.blit(src, dst); if (ink) bindTarget(gl, ink, true); return false; }
+      const done = !f.playing && !f.rendering, c = inkOf(v), tick = v.live === 'live' || /\{(time|bpm|bar)\}/.test(v.caps + v.words + v.legal);
+      // drawn again only while something moves
+      const long = v.how === 'cut' || v.how === 'fade' ? 0.5 : 0.3 + (String(v.legal).length + 60) / v.rate + String(v.words).length / (v.rate * 0.35), moving = !done && age < 12 * v.stag + v.din + long;
+      const lively = v.shuf !== 'off' || v.pan > 0 || (v.run > 0 && v.lop > 0) || v.fills > 1;
+      const key = JSON.stringify([lively ? [f.beats, f.t] : 0, v, src.w, src.h, id, turn, fonts, done, moving ? age : -1, tick ? [Math.floor(f.t * 10), f.tempo] : 0, v.live === 'no' ? Math.floor(f.beats / 4 + 1e-4) : 0]);
+      if (key !== was) { was = key; paint(src.w, src.h, f, v, id, turn, age, len, done); uploadCanvas(gl, tex, cv); }
+      wins.forEach((q, i) => { DW.set(q.slice(0, 4), i * 4); DS.set(q.slice(4), i * 4); });
+      const u = { uTex: { tex: src.tex }, uB: { tex }, uRes: [src.w, src.h], uW: { v4: DW }, uS: { v4: DS }, uN: { i: wins.length }, uM: v.blend === 'auto' ? 2 : v.blend === 'invert' ? 1 : 0, uE: v.op * e, uPaper: [...hexRGB(c[1]), v.paper], uPart: ink ? 1 : 0 };
+      draw(gl, prog, dst, u); if (ink) draw(gl, prog, ink, Object.assign(u, { uPart: 2 }));
+      return true;
+    }
     return {
-      render(src, dst, f, v) {
-        const P = f.play; let id = 0, turn = 0, age = Math.max(0, f.t), e = 1, len = 0;
-        if (P) { e = P.e; id = P.n; turn = P.m === 'hits' ? Math.floor(hash(P.n, 21) * 6) : P.turn; age = P.age; len = P.dur > 0 && isFinite(P.dur) ? P.dur : 0; }
-        else if (v.every !== 'off') { const n = Math.max(calm ? 1 : 0, +v.every || 8); len = n * 60 / (f.tempo || 120); id = turn = Math.floor(f.beats / n + 1e-4); age = Math.max(0, f.beats - id * n) * 60 / (f.tempo || 120); }
-        if (!(e > 0)) { host.engine.blit(src, dst); return; }
-        const done = !f.playing && !f.rendering, c = inkOf(v), tick = v.live === 'live' || /\{(time|bpm|bar)\}/.test(v.caps + v.words + v.legal);
-        // drawn again only while something moves
-        const long = v.how === 'cut' || v.how === 'fade' ? 0.5 : 0.3 + (String(v.legal).length + 60) / v.rate + String(v.words).length / (v.rate * 0.35), moving = !done && age < 12 * v.stag + v.din + long;
-        const lively = v.shuf !== 'off' || v.pan > 0 || (v.run > 0 && v.lop > 0) || v.fills > 1;
-        const key = JSON.stringify([lively ? [f.beats, f.t] : 0, v, src.w, src.h, id, turn, fonts, done, moving ? age : -1, tick ? [Math.floor(f.t * 10), f.tempo] : 0, v.live === 'no' ? Math.floor(f.beats / 4 + 1e-4) : 0]);
-        if (key !== was) { was = key; paint(src.w, src.h, f, v, id, turn, age, len, done); uploadCanvas(gl, tex, cv); }
-        wins.forEach((q, i) => { DW.set(q.slice(0, 4), i * 4); DS.set(q.slice(4), i * 4); });
-        draw(gl, prog, dst, { uTex: { tex: src.tex }, uB: { tex }, uRes: [src.w, src.h], uW: { v4: DW }, uS: { v4: DS }, uN: { i: wins.length }, uM: v.blend === 'auto' ? 2 : v.blend === 'invert' ? 1 : 0, uE: v.op * e, uPaper: [...hexRGB(c[1]), v.paper] });
-      },
+      render(src, dst, f, v) { show(src, dst, f, v, null); },
+      split(src, base, ink, f, v) { return show(src, base, f, v, ink); },
       dispose() { gl.deleteTexture(tex); if (document.fonts) document.fonts.removeEventListener('loadingdone', seen); },
     };
   },

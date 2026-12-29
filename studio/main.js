@@ -438,7 +438,15 @@ function fxTab(owner, fx) {
     if (r.when) o.when = () => r.when(Object.assign({ }, fxNow(owner, fx).values, { __play: playOf(fx).m }));
     return o;
   });
-  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: (kind.presets ? [startRow(fx, kind)] : []).concat(playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)), rows) }] };
+  return { id: 'fx-' + fx.id, name: fxName(owner, fx), groups: [{ name: fxName(owner, fx), flat: true, rows: onlyRow(owner, fx).concat(kind.presets ? [startRow(fx, kind)] : []).concat(playRows(fx, Object.assign({ kind, isOn: () => fxNow(owner, fx).on }, playHost)), rows) }] };
+}
+/* beside Captions in the same list: does this effect work on the whole picture, or on the captions alone (engine.js runFx)? */
+const besideInk = (owner, fx) => (EFFECTS[fx.kind].apart ? null : owner.fx.find((f) => f !== fx && EFFECTS[f.kind] && EFFECTS[f.kind].apart));
+function onlyRow(owner, fx) {
+  const c = besideInk(owner, fx); if (!c) return [];
+  const name = EFFECTS[c.kind].name;
+  return [{ k: fx.id + '._only', type: 'chips', seg: true, label: 'Works on', value: 'all', lfo: false, options: [['all', 'Whole picture'], ['ink', name + ' only']],
+    tip: name + ' only: the type, lines and marks. The picture under them stays as it is, and nothing happens while no captions show.' }];
 }
 /* an effect with looks of its own (Time Blocks): a picker that sets its controls to one of them */
 function startRow(fx, kind) {
@@ -511,7 +519,9 @@ function addFxRow(owner) {
 }
 function fxAct(owner, a, id) {
   const i = owner.fx.findIndex((f) => f.id === id);
-  if (a === 'add') { const f = newFx(comp, id); if (EFFECTS[id].play) ensurePlay(f, EFFECTS[id].play); owner.fx.push(f); engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
+  if (a === 'add') { const f = newFx(comp, id); if (EFFECTS[id].play) ensurePlay(f, EFFECTS[id].play); owner.fx.push(f);
+    if ((LAYERS[owner.kind] || {}).adjust && EFFECTS[id].group !== 'Graphics' && besideInk(owner, f)) f.values._only = 'ink';      // on a Captions layer it is meant for the captions
+    engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
   else if (i < 0) return;
   else if (a === 'vis') { const f = owner.fx[i]; if (lookNow(owner) && owner.lookFx !== false) setLookFx(viewOf(owner), f, clock.beats, null, !fxNow(owner, f).on); else f.on = !f.on; }
   else if (a === 'up' && i > 0) owner.fx.splice(i - 1, 2, owner.fx[i], owner.fx[i - 1]);

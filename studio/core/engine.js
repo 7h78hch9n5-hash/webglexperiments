@@ -98,6 +98,9 @@ void main() {
 const FS_FADE = `#version 300 es
 precision highp float; uniform sampler2D uA, uB; uniform float uK; out vec4 o;
 void main(){ ivec2 p = ivec2(gl_FragCoord.xy); o = mix(texelFetch(uA, p, 0), texelFetch(uB, p, 0), uK); }`;
+const FS_OVER = `#version 300 es
+precision highp float; uniform sampler2D uA, uB; out vec4 o;
+void main(){ ivec2 p = ivec2(gl_FragCoord.xy); vec4 a = texelFetch(uA, p, 0), b = texelFetch(uB, p, 0); o = a * (1.0 - clamp(b.a, 0.0, 1.0)) + b; }`;
 const FS_COPY = `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
@@ -159,7 +162,7 @@ function inverse(xf, k, cx, cy) {
 
 export function createEngine(gl, hooks = {}) {
   const P = { copy: program(gl, FS_COPY, 'copy'), comp: program(gl, FS_COMP, 'comp'), fill: program(gl, FS_FILL, 'fill'), show: program(gl, FS_SHOW, 'show'), bounds: program(gl, FS_BOUNDS, 'bounds') };
-  P.fade = program(gl, FS_FADE, 'fade');
+  P.fade = program(gl, FS_FADE, 'fade'); P.over = program(gl, FS_OVER, 'over');
   const BT = target(gl, 64, 36, {});            // the outline's small alpha picture (8-bit)
   const IDN = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const E = {
@@ -293,12 +296,36 @@ export function createEngine(gl, hooks = {}) {
     let c = 1, s = 0, k = 1; if (xf) { const r = xf.r * Math.PI / 180; c = Math.cos(r); s = Math.sin(r); k = xf.s; }
     return t.points().map((q) => { const x = q.x * W, y = q.y * H, a = (x - W / 2) * k, b = (y - H / 2) * k; return { x: xf ? xf.px + c * a - s * b : x, y: xf ? xf.py + s * a + c * b : y, w: q.w, id: q.id }; });
   }
+  const fxOn = (fx) => { const lv = E.live.get(fx.id), rec = E.fx.get(fx.id); return !!(rec && rec.inst && (lv && lv.__on != null ? lv.__on : fx.on)); };
+  /* An effect that draws something of its own (kind.apart: Captions) can hand it over apart from the picture (inst.split). Effects of the
+     same list set to work on that alone (_only 'ink') then run on it, whatever their place in the list, before it is laid on the picture:
+     what is under it stays as it is. f.ink tells them so. While nothing is drawn (split says false), the ones that add marks of their own
+     (kind.marks) rest; the others go on, so a trail can run out. */
+  const apart = (fx) => { const r = E.fx.get(fx.id); return !!(r && r.kind.apart); };
+  function leadOf(list, i) {
+    const fx = list[i], v = E.live.get(fx.id) || fx.values; if (v._only !== 'ink' || apart(fx)) return null;
+    for (let j = i - 1; j >= 0; j--) if (apart(list[j])) return list[j];
+    return list.slice(i + 1).find(apart) || null;
+  }
+  const own = (k, src) => { const t = E[k] || (E[k] = target(gl, src.w, src.h, { float: true })); t.resize(src.w, src.h); return t; };
   function runFx(list, src, f) {
+    const lead = list.map((fx, i) => leadOf(list, i));
+    list.forEach((fx, i) => {
+      if (lead[i] || !fxOn(fx)) return;
+      const mine = list.filter((x, j) => lead[j] === fx && fxOn(x)); if (!mine.length) { src = runOne([fx], src, f); return; }
+      const lv = E.live.get(fx.id), base = own('baseT', src);
+      let ink = own('inkT', src);
+      const some = E.fx.get(fx.id).inst.split(src, base, ink, Object.assign({}, f, { play: (lv && lv.__play) || null }), lv || fx.values);
+      ink = runOne(some ? mine : mine.filter((x) => !E.fx.get(x.id).kind.marks), ink, Object.assign({}, f, { ink: true }));
+      const dst = ink === E.tmp[0] ? E.tmp[1] : E.tmp[0];
+      draw(gl, P.over, dst, { uA: { tex: base.tex }, uB: { tex: ink.tex } }); src = dst;
+    });
+    return src;
+  }
+  function runOne(list, src, f) {
     for (const fx of list) {
-      const lv = E.live.get(fx.id);
-      if (lv && lv.__on != null ? !lv.__on : !fx.on) continue;
-      const rec = E.fx.get(fx.id); if (!rec || !rec.inst) continue;
-      const dst = src === E.tmp[0] ? E.tmp[1] : E.tmp[0], p = lv && lv.__play;
+      if (!fxOn(fx)) continue;
+      const lv = E.live.get(fx.id), rec = E.fx.get(fx.id), dst = src === E.tmp[0] ? E.tmp[1] : E.tmp[0], p = lv && lv.__play;
       let v = lv || fx.values, g = f;
       // when it plays (core/play.js): an effect that times itself is told; any other is left out, or drawn as strong as it is
       if (rec.kind.timed) g = Object.assign({}, f, { play: p || null });

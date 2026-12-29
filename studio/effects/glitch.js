@@ -13,7 +13,7 @@ precision highp float;
 uniform vec4 Q[33];
 uniform sampler2D t0, t1;
 uniform vec2 uRes;
-uniform float uUnit;
+uniform float uUnit, uInk;
 out vec4 o;
 float gA=0.;     // the most see-through part read so far: what is drawn is at least that solid
 vec3 S0(vec2 p){ vec4 t=texture(t0,p); gA=max(gA,t.a); return clamp(t.rgb,0.,1.); }
@@ -112,7 +112,7 @@ vec4 bars(float band, bool strobe){
 vec3 look(float mode, vec2 uv){
   if(mode>6.5){ vec4 b=bars(0.,false); return b.rgb*b.a+Q[8].rgb*0.15*(1.-b.a); }
   if(mode>5.5) return stip(S1(uv));
-  if(mode>1.5&&mode<5.5) gA=1.;                              // these looks fill the whole field
+  if(mode>1.5&&mode<5.5&&uInk<0.5) gA=1.;                              // these looks fill the whole field
   if(mode>4.5){ float l=lum(stip(SRC(uv))); return Q[12].www*vec3(0.97,0.975,1.)-vec3(l*0.35); }
   if(mode>3.5) return Q[8].rgb*0.18;
   vec3 c=stip(SRC(uv)); float l=lum(c);
@@ -215,9 +215,10 @@ void main(){
   }
   if(Q[2].w>0.001) c+=(hh(floor(gPx)+floor(fract(now()*7.3)*311.))-0.5)*Q[2].w*0.25*whr(4);
   c=mix(c,vec3(1.),Q[6].w);
-  if(gPx.y<Q[6].z){ c=vec3(0.); gA=1.; }
+  if(gPx.y<Q[6].z&&uInk<0.5){ c=vec3(0.); gA=1.; }
   float shw=Q[2].x; if(Q[32].y>0.5&&shw<0.999){ vec2 bc=floor(gPx/Q[32].y); shw=step(hh(bc+vec2(Q[32].z*7.13,Q[32].z*3.17)),shw); }   // Show: whole blocks of glitch, not a fade
-  c=clamp(c,0.,1.); o=mix(orig,vec4(c,clamp(max(gA,max(c.r,max(c.g,c.b))),0.,1.)),shw);
+  c=clamp(c,0.,1.); if(uInk>0.5){ gA=clamp(gA,0.,1.); o=mix(orig,vec4(min(c,vec3(gA)),gA),shw); return; }   // on captions alone: only where some of them ended up, so the picture stays as it is
+  o=mix(orig,vec4(c,clamp(max(gA,max(c.r,max(c.g,c.b))),0.,1.)),shw);
 }`;
 
 const has = (k) => (v) => v[k] > 0.001, isSh = (v, s) => v.shape === s || v.shape === 'mix', bars = (v) => isSh(v, 'rect') && v.barsn > 1.5;
@@ -396,7 +397,7 @@ function blink(P, c, beats) {
 }
 
 export default {
-  kind: 'glitch', name: 'Glitch cut', group: 'Glitch', timed: true, cuts: true, rows,
+  kind: 'glitch', name: 'Glitch cut', marks: true, group: 'Glitch', timed: true, cuts: true, rows,
   create(host) {
     const gl = host.gl, prog = program(gl, FS, 'glitch'), next = cutter(), U = new Float32Array(33 * 4);
     let held = null, heldAt = null;
@@ -432,7 +433,7 @@ export default {
         U.set([c.shape, FR[4], c.arm, v.sliceonly === 'only' ? 1 : 0, nb, c.gap, v.barsdir === 'flat' ? 1 : 0, c.cs[0], c.inside, v.zoom, ...(c.inside === 6 ? c.away : [0, 0]),
           c.cs[1], Math.round(v.tiles), c.wh, Math.round(v.outtiles), c.outside, v.outzoom, ...(c.outside === 5 ? c.oaway : [0, 0]),
           blink(v, c, f.beats), v.showhow === 'fade' ? 0 : Math.max(1, v.disspx), (c.sd * 1.37 + Math.floor(f.beats * 4 + 1e-3) * 0.611) % 97, 0], 27 * 4);
-        draw(gl, prog, dst, { t0: { tex: src.tex }, t1: { tex: heldLook ? held.tex : src.tex }, uRes: [src.w, src.h], uUnit: f.unit, Q: { v4: U } });
+        draw(gl, prog, dst, { t0: { tex: src.tex }, t1: { tex: heldLook ? held.tex : src.tex }, uRes: [src.w, src.h], uUnit: f.unit, uInk: f.ink ? 1 : 0, Q: { v4: U } });
       },
       dispose() { if (held) held.dispose(); },
     };
