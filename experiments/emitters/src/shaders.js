@@ -374,7 +374,7 @@ ${UNI.wgsl}
 }`;
 const WISPT = 1.6, WISPN = 64;
 /* how large the smoke is drawn, by Forces, Smoke, Drawn at: about so many pixels (never under half the picture's width, but for Quick) */
-const smokeSize = (w, h, res) => { const s = res === 'full' ? 1 : Math.min(1, Math.max(0.5, Math.sqrt((res === 'quick' ? 8e5 : 2.4e6) / (w * h)))); return [Math.max(2, Math.round(w * s)), Math.max(2, Math.round(h * s))]; };
+const smokeSize = (w, h, res) => { const s = res === 'full' ? 1 : Math.min(1, Math.max(0.5, Math.sqrt((res === 'quick' ? 8e5 : 1.6e6) / (w * h)))); return [Math.max(2, Math.round(w * s)), Math.max(2, Math.round(h * s))]; };
 /* the pattern itself: 64 cells that repeat, x soft lumps, y thin ridges; three sizes in each, the smallest two cells wide */
 function wispNoise() {
   const N = WISPN, out = new Uint8Array(N * N * N * 4); let seed = 90210; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -486,14 +486,14 @@ fn smooth3(p: vec3f) -> vec4f {
     if (k > 0) { at += last; } if (at > t1) { break; } last = st;
     let u = (o + d * at) / ext * 0.5 + 0.5;
     var s = textureSampleLevel(tS, smp, u, 0.0); if (s.r < 1e-3) { continue; }      // (empty air costs one lookup)
-    s = smooth3(u);
+    if (!fine) { s = smooth3(u); }                       // (the wisps hide the grid's facets by themselves, at an eighth of the cost)
     let eg = min(min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), min(u.z, 1.0 - u.z));
     let wall = smoothstep(0.0, 0.08, eg); var den = sdens(s) * wall; if (den < 0.002) { continue; }
     var relief = 1.0;
     if (fine) {                                          // finer than the grid: half steps here, and each lump lit and shaded by what lies just toward the light
-      last = st * 0.5; let far = clamp(1.6 - at * U.smI2.x / (2.0 * ext) * 330.0 * U.smI.w, 0.0, 1.4);
+      last = st * mix(1.0, 0.5, smoothstep(0.1, 0.5, tr)); let far = clamp(1.6 - at * U.smI2.x / (2.0 * ext) * 330.0 * U.smI.w, 0.0, 1.4) * smoothstep(0.03, 0.15, tr);   // (what lies deep behind other smoke needs less care)
       let b0 = den; den = opened(b0, wisps(u, far)); let q = u + ldir; let b1 = sdens(textureSampleLevel(tS, smp, q, 0.0)) * wall;
-      relief = exp(-clamp((opened(b1, wisps(q, far)) - den - (b1 - b0) * 0.8) * 0.9, -0.55, 2.2) * min(U.smI.z * 1.3, 1.0));
+      relief = exp(-clamp((opened(b1, wisps(q, min(far, 1.0))) - den - (b1 - b0) * 0.8) * 0.9 + 0.12, -0.45, 2.2) * min(U.smI.z * 1.3, 1.0));
       if (den < 0.002) { continue; }
     }
     let od = den * U.smP.x * last / (2.0 * ext) * 6.0; let a = 1.0 - exp(-od);
