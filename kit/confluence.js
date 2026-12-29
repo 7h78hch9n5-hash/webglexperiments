@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build 669948bea7). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build bcd279e363). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -4280,8 +4280,27 @@ window.Confluence = { createPanel: window.createPanel };
 
   /* GLSL shared by pages and the effect layers (2026-12-17), so each exists once. spectrum(t): the colours of light, t 0 (red) .. 1 (violet),
      as Slitfield's Prism wrote it; the three channels overlap, so seven taps weighted by it add back up to white. */
+  /* wait until the browser's encoder has room for another frame (most = how many may wait). Safari's holds on to some frames until
+     more come, so a count that has to fall first never does: when it has not moved for half a second, more frames are let in (as far
+     as memory goes, about 1 GB), then it is told to finish what it has. nap(ms) = a wait in real time, failed() = its error, if any,
+     px = pixels a frame. The studio has a copy (studio/core/render.js): change both. */
+  async function encoderRoom(enc, most, nap, failed, px) {
+    const top = Math.max(most * 2, Math.min(60, Math.floor(1e9 / ((px || 1) * 4))));
+    let q = enc.encodeQueueSize, still = 0, flushed = 0;
+    while (enc.encodeQueueSize > (enc.__room || most)) {
+      const e = failed(); if (e) throw e;
+      if (enc.state === 'closed') return;
+      await nap(5);
+      if (enc.encodeQueueSize !== q) { q = enc.encodeQueueSize; still = 0; continue; }
+      if (++still < 100) continue;
+      still = 0;
+      if ((enc.__room || most) < top) enc.__room = Math.min(top, (enc.__room || most) * 2);
+      else if (!flushed) { flushed = 1; enc.flush().catch(() => {}); }
+      else if (++flushed > 60) throw new Error('the browser\'s video encoder stopped answering');
+    }
+  }
   var glsl = { spectrum: 'vec3 spectrum(float t){ return clamp(vec3(1.5-abs(t*4.-1.), 1.5-abs(t*4.-2.), 1.5-abs(t*4.-3.)),0.,1.); }' };
-  window.Confluence = { createPanel: createPanel, clean: clean, glsl: glsl, __gallery: true };
+  window.Confluence = { createPanel: createPanel, clean: clean, glsl: glsl, encoderRoom: encoderRoom, __gallery: true };
   window.createPanel = createPanel;
 })();
 
@@ -5009,7 +5028,7 @@ window.Confluence = { createPanel: window.createPanel };
       var ad = new AudioData({ format: 'f32-planar', sampleRate: pcm.sr, numberOfFrames: len, numberOfChannels: pcm.chs, timestamp: Math.round(a * 1e6 / pcm.sr), data: planar });
       enc.encode(ad); ad.close();
       if (err) throw err;
-      while (enc.encodeQueueSize > 20) await sleep(2);
+      await C.encoderRoom(enc, 20, sleep, function () { return err; });
     }
     await enc.flush(); enc.close();
     if (err) throw err;
@@ -5309,7 +5328,7 @@ window.Confluence = { createPanel: window.createPanel };
       audio: pcm ? { codec: acfg.mux, numberOfChannels: pcm.chs, sampleRate: pcm.sr } : undefined, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
     if (pcm) { show('Encoding the sound…', 0); await soundEncode(muxer, acfg, pcm); }
     var encErr = null;
-    var enc = new VideoEncoder({ output: function (chunk, meta) { muxer.addVideoChunk(chunk, meta); }, error: function (e) { encErr = e; } });
+    var enc = new VideoEncoder({ output: function (chunk, meta) { try { muxer.addVideoChunk(chunk, meta); } catch (e) { encErr = encErr || e; } }, error: function (e) { encErr = e; } });
     enc.configure(cfg.enc);
     var out = (typeof OffscreenCanvas !== 'undefined') ? new OffscreenCanvas(W_, H_) : Object.assign(D.createElement('canvas'), { width: W_, height: H_ });
     var octx = out.getContext('2d');
@@ -5339,7 +5358,7 @@ window.Confluence = { createPanel: window.createPanel };
       enc.encode(frame, { keyFrame: f % (fps * 2) === 0 });
       frame.close();
       if (lastQueue) await lastQueue.onSubmittedWorkDone();
-      while (enc.encodeQueueSize > 6) await sleep(4);
+      await C.encoderRoom(enc, 6, sleep, function () { return encErr; }, W_ * H_);
       if (f % 3 === 0 || f === total - 1) {
         var el = (realNow() - t1) / 1000, left = el / (f + 1) * (total - f - 1);
         show('Rendering ' + W_ + ' × ' + H_ + ' · frame ' + (f + 1) + ' of ' + total + ' · ' + (f > 5 ? fmtT(left) + ' left' : 'starting'), (f + 1) / total);

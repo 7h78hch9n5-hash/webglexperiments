@@ -1386,7 +1386,7 @@
       for (let c = 0; c < chs; c++) { planar.set(data[c].subarray(a, a + len), c * len); if (a + len >= n) for (let j = 0; j < len; j++) planar[c * len + j] *= Math.min(1, (n - a - j) / F); }   // a short fade at the end
       const ad = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: len, numberOfChannels: chs, timestamp: Math.round(a * 1e6 / sr), data: planar });
       ae.encode(ad); ad.close(); if (err) throw err;
-      while (ae.encodeQueueSize > 20) await nap(2);
+      await window.Confluence.encoderRoom(ae, 20, nap, () => err);
     }
     await ae.flush(); ae.close(); if (err) throw err;
   }
@@ -1418,7 +1418,7 @@
     if (acfg) mx.audio = { codec: acfg.mux, sampleRate: acfg.enc.sampleRate, numberOfChannels: acfg.enc.numberOfChannels };
     const muxer = new Mp4Muxer.Muxer(mx);
     let encErr = null;
-    const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { encErr = e; } });
+    const enc = new VideoEncoder({ output: (chunk, meta) => { try { muxer.addVideoChunk(chunk, meta); } catch (e) { encErr = encErr || e; } }, error: (e) => { encErr = e; } });
     enc.configure(cfg.enc);
     const out = D.createElement('canvas'), comp = Comp(out);
     const N = Math.max(1, Math.round(total() * spb() * fps)), dt = 1000 / fps, t1 = performance.now();
@@ -1446,7 +1446,7 @@
       comp.draw(layersOf(FRONT), W_, H_);
       const frame = new VideoFrame(out, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
       enc.encode(frame, { keyFrame: f % (fps * 2) === 0 }); frame.close();
-      while (enc.encodeQueueSize > 6) await nap(4);
+      await window.Confluence.encoderRoom(enc, 6, nap, () => encErr, W_ * H_);
       if (f % 3 === 0 || f === N - 1) {
         const el = (performance.now() - t1) / 1000, left = el / (f + 1) * (N - f - 1);
         rshow('Rendering ' + W_ + ' × ' + H_ + ' · frame ' + (f + 1) + ' of ' + N + (f > 5 ? ' · ' + Math.floor(left / 60) + ':' + String(Math.round(left % 60)).padStart(2, '0') + ' left' : ''), (f + 1) / N);

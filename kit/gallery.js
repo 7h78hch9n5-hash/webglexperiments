@@ -178,7 +178,26 @@
 
   /* GLSL shared by pages and the effect layers (2026-12-17), so each exists once. spectrum(t): the colours of light, t 0 (red) .. 1 (violet),
      as Slitfield's Prism wrote it; the three channels overlap, so seven taps weighted by it add back up to white. */
+  /* wait until the browser's encoder has room for another frame (most = how many may wait). Safari's holds on to some frames until
+     more come, so a count that has to fall first never does: when it has not moved for half a second, more frames are let in (as far
+     as memory goes, about 1 GB), then it is told to finish what it has. nap(ms) = a wait in real time, failed() = its error, if any,
+     px = pixels a frame. The studio has a copy (studio/core/render.js): change both. */
+  async function encoderRoom(enc, most, nap, failed, px) {
+    const top = Math.max(most * 2, Math.min(60, Math.floor(1e9 / ((px || 1) * 4))));
+    let q = enc.encodeQueueSize, still = 0, flushed = 0;
+    while (enc.encodeQueueSize > (enc.__room || most)) {
+      const e = failed(); if (e) throw e;
+      if (enc.state === 'closed') return;
+      await nap(5);
+      if (enc.encodeQueueSize !== q) { q = enc.encodeQueueSize; still = 0; continue; }
+      if (++still < 100) continue;
+      still = 0;
+      if ((enc.__room || most) < top) enc.__room = Math.min(top, (enc.__room || most) * 2);
+      else if (!flushed) { flushed = 1; enc.flush().catch(() => {}); }
+      else if (++flushed > 60) throw new Error('the browser\'s video encoder stopped answering');
+    }
+  }
   var glsl = { spectrum: 'vec3 spectrum(float t){ return clamp(vec3(1.5-abs(t*4.-1.), 1.5-abs(t*4.-2.), 1.5-abs(t*4.-3.)),0.,1.); }' };
-  window.Confluence = { createPanel: createPanel, clean: clean, glsl: glsl, __gallery: true };
+  window.Confluence = { createPanel: createPanel, clean: clean, glsl: glsl, encoderRoom: encoderRoom, __gallery: true };
   window.createPanel = createPanel;
 })();
