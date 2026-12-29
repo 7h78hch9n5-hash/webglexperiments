@@ -1,4 +1,5 @@
-/* Splat Tide: a jungle path of points or splats, or a splat / point-cloud file of your own. Not a copy: the picture, the controls and the
+/* Splat Tide: a jungle path of points or splats, the scenes made in code (the subway, Fog City, the Neon Highway…), or a splat / point-cloud
+   file of your own. Not a copy: the picture, the controls and the
    presets are the gallery page's own files (experiments/splat-tide/src), so a change there changes both. Here everything that moves is set
    from the clock on a jump, so any moment looks the same however it is reached; a render first runs a short stretch, for Trails, Depth
    echo and Datamosh. In Interact the pointer pushes the scene and a drag looks round. A file is kept in this browser under `file`. The page's walking by
@@ -7,11 +8,22 @@ import '../../experiments/splat-tide/src/engine.js';
 import '../../experiments/splat-tide/src/ground.js';
 import '../../experiments/splat-tide/src/files.js';
 import '../../experiments/splat-tide/src/jungle.js';
+import '../../experiments/splat-tide/src/alley.js';
+import '../../experiments/splat-tide/src/gravity.js';
+import '../../experiments/splat-tide/src/sakura.js';
+import '../../experiments/splat-tide/src/bamboo.js';
+import '../../experiments/splat-tide/src/dunes.js';
+import '../../experiments/splat-tide/src/skyline.js';
+import '../../experiments/splat-tide/src/dusk.js';
+import '../../experiments/splat-tide/src/highway.js';
+import '../../experiments/splat-tide/src/subway.js';
+import '../../experiments/splat-tide/src/grid.js';
 import '../../experiments/splat-tide/src/controls.js';
+import '../../experiments/splat-tide/src/scenes.js';
 import { bindTarget } from '../core/gl.js';
 import { keep, fetchKept } from '../core/sound.js';
 
-const ST = window.SplatTide; ST.jungleUrl = new URL('../../experiments/splat-tide/jungle.bin', import.meta.url).href;
+const ST = window.SplatTide; ST.jungleUrl = new URL('../../experiments/splat-tide/jungle.bin', import.meta.url).href; ST.home = new URL('../../experiments/splat-tide/', import.meta.url).href;
 const coarse = matchMedia('(pointer:coarse)').matches;
 const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
 
@@ -19,26 +31,29 @@ const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.por
 const SCENES = new Map();
 function borrow(gl, key, make) {
   let e = SCENES.get(key);
-  if (!e) { e = { users: 0, scene: null, ready: null }; SCENES.set(key, e); e.ready = make().then(([st, cfg]) => { e.scene = ST.createScene(gl, st, cfg); e.scene.name = key; return e; }); e.ready.catch(() => { if (SCENES.get(key) === e) SCENES.delete(key); }); }
+  if (!e) { e = { users: 0, scene: null, ready: null }; SCENES.set(key, e); e.ready = make().then(([st, cfg]) => { e.scene = ST.createScene(gl, st, cfg); e.scene.name = key.startsWith('made:') ? key.split(':')[1] : key; return e; }); e.ready.catch(() => { if (SCENES.get(key) === e) SCENES.delete(key); }); }
   e.users++;
   let back = false;
-  return { ready: e.ready, give() { if (back) return; back = true; if (--e.users > 0) return; setTimeout(() => { if (e.users > 0 || SCENES.get(key) !== e) return; SCENES.delete(key); e.ready.then(() => e.scene.dispose(), () => {}); }, 5000); } };
+  return { ready: e.ready, give() { if (back) return; back = true; if (--e.users > 0) return; setTimeout(() => { if (e.users > 0 || SCENES.get(key) !== e) return; SCENES.delete(key); e.ready.then(() => e.scene.dispose(), () => {}); }, key.startsWith('made:') ? 60000 : 5000); } };      // (one made in code took a while to build: kept for a minute, in case you come back)
 }
 
 export default {
   kind: 'splat', name: 'Splat Tide', slug: 'splat-tide',
   create(host) {
+    if (host.saved.file && !host.saved.source) host.saved.source = 'mine';      // (from before there was a choice of scenes)
     const gl = host.gl, V = host.values, view = ST.createView(gl), clock = ST.createClock(), S = clock.S;
     let has = null, loan = null, opening = null, dead = false, note = null, first = true, touched = false, given = null, grab = null, shares = 0;
     const aim = { x: 0, y: 0, on: false };
     const say = (t) => { if (note) note.textContent = t; };
-    const told = () => say(!V.file ? 'The jungle path. Open a splat or point cloud (.ply or .spz) to use your own.' : view.scene && has ? V.fileName + ' · ' + (view.scene.n / 1e6).toFixed(2) + 'M' : '');
-    const want = () => (V.file ? V.file + '|' + (((+V.turns || 0) % 4 + 4) % 4) : 'jungle');
+    const isMade = () => !!ST.MADE[V.source], isMine = () => V.source === 'mine' && !!V.file;
+    const told = () => say(isMade() || !isMine() && V.source !== 'mine' ? '' : isMine() ? (view.scene && has ? V.fileName + ' · ' + (view.scene.n / 1e6).toFixed(2) + 'M' : '') : 'No file yet: press Open a file. Until then you see the jungle path.');
+    const want = () => (isMade() ? 'made:' + ST.baseOf(V.source) + ':' + ST.asOf(V.source, V) : isMine() ? V.file + '|' + (((+V.turns || 0) % 4 + 4) % 4) : 'jungle');
     async function open(key) {
-      const file = V.file, name = V.fileName, turns = +V.turns || 0, blob = given && given.key === file ? given.blob : null;
-      has = key; say(file ? 'Opening ' + name + '…' : 'Loading the jungle…');
+      const made = isMade() ? V.source : null, as = { ...V }, file = isMine() ? V.file : '', name = V.fileName, turns = +V.turns || 0, blob = given && given.key === file ? given.blob : null;
+      has = key; say(made ? ST.MADE[made].start : file ? 'Opening ' + name + '…' : 'Loading the jungle…');
       const l = borrow(gl, key, async () => {
         await breathe();
+        if (made) return [await ST.build(made, as, say), null];
         if (!file) return [await ST.loadJungle((k) => say('Loading the jungle… ' + Math.round(k * 100) + '%')), ST.JUNGLE];
         const b = blob || await fetchKept(file); if (!b) throw new Error('“' + name + '” is not kept in this browser. Open it again.');
         const st = await ST.openFile(new File([b], name), (k) => say('Reading ' + name + '… ' + Math.round(k * 100) + '%'));
@@ -50,29 +65,42 @@ export default {
         if (loan) loan.give(); loan = l; view.setScene(e.scene); first = true; told(); if (host.refresh) host.refresh();
       } catch (err) { l.give(); if (!dead && has === key) say(err.message || 'That file could not be read.'); }
     }
-    const check = () => { const k = want(); if (k !== has) opening = open(k); };
+    // (another road or city is built once you have let go of the control for a moment)
+    let soon = '', since = 0;
+    const check = (now) => {
+      const k = want(); if (k === has) { soon = ''; return; }
+      if (!now && has && k.startsWith('made:') && k.split(':')[1] === has.split(':')[1] && has.startsWith('made:')) { if (k !== soon) { soon = k; since = performance.now(); } if (performance.now() - since < 700) return; }
+      soon = ''; opening = open(k);
+    };
     async function take(f) {
       const key = 'splat:' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
       say('Keeping ' + f.name + '…');
       let kept = true; try { await keep(key, f); } catch (e) { kept = false; }
       given = { key, blob: f };
-      host.set('turns', 0); host.set('fileName', f.name); host.set('file', key);
-      check(); await opening; if (!kept) say(f.name + ' is too large to keep: after a reload you will have to open it again.');
+      host.set('turns', 0); host.set('fileName', f.name); host.set('file', key); host.set('source', 'mine');
+      check(true); await opening; if (!kept) say(f.name + ' is too large to keep: after a reload you will have to open it again.');
     }
     const choose = () => { const i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; document.body.appendChild(i); i.addEventListener('change', () => { if (i.files[0]) take(i.files[0]); i.remove(); }); i.addEventListener('cancel', () => i.remove()); i.click(); };
-    const never = () => false;
+    const never = () => false, by = { V, set: (k, v) => host.set(k, v) };
+    const tabs = ST.tabs({ ...ST.about(() => view.scene, () => V), flash: () => clock.flash(), xray: () => clock.xray(), dip: () => clock.dip(), has: (k) => !!V[k], on: (k) => V[k] === 'on', gate: (which) => { if (view.scene && view.pose) host.set('gates', ST.setGate(V.gates, view.scene.name, which, view.pose)); }, coarse, studio: true,
+      moshRows: [{ type: 'buttons', buttons: [{ label: 'Datamosh now', onClick: () => clock.mosh() }] }],
+      sceneRows: ST.sceneRows({ ...by, coarse, look: (n) => host.preset(n), open: choose, turn: () => { if (isMine()) host.set('turns', ((+V.turns || 0) + 1) % 4); else say('This is for a file of your own.'); }, has: () => !!V.file, note: [
+        { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
+        { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
+      ] }) });
+    tabs[0].groups.splice(1, 0, ...ST.highwayGroups(by));
     return {
       track: ST.trackOf(() => (view.scene ? view : null)),
-      tabs: ST.tabs({ flash: () => clock.flash(), xray: () => clock.xray(), has: (k) => !!V[k], mine: () => !!V.file, on: (k) => V[k] === 'on', gate: (which) => { if (view.scene && view.pose) host.set('gates', ST.setGate(V.gates, view.scene.name, which, view.pose)); }, coarse, studio: true, sceneRows: [
-        { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
-        { type: 'buttons', buttons: [{ label: 'Open a file…', onClick: choose }, { label: 'Turn it upright', onClick: () => { if (V.file) host.set('turns', ((+V.turns || 0) + 1) % 4); else say('This is for a file of your own.'); } }, { label: 'Jungle path', onClick: () => { host.set('file', ''); } }] },
-        { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
-      ] }),
-      presets: ST.PRESETS, keep: ['file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: ['file', 'fileName', 'turns', 'endless', 'gates', 'nodes', 'partners', 'nreach'],
-      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)], ['xray', 'X-ray', (s) => clock.xray(s)]],
+      tabs,
+      presets: ST.PRESETS, keep: ['source', 'scenelook', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: ['source', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates', 'nodes', 'partners', 'nreach'],
+      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)], ['xray', 'X-ray', (s) => clock.xray(s)], ['dip', 'Power dips', (s) => clock.dip(s)]],
       open: take,
-      change() { touched = true; },
-      async prepare() { check(); if (opening) await opening; if (view.scene && V.mode !== 'splats') await view.scene.need(+V.dens); },
+      change(k) {
+        touched = true;
+        if (k === 'bare' && ST.baseOf(V.source) === 'highway' && (V.bare === 'grid') !== (V.source === 'grid')) host.set('source', V.bare === 'grid' ? 'grid' : 'highway');      // (the picker shows the road as it is)
+        if (k === 'source' || k === 'file') told();
+      },
+      async prepare() { check(true); if (opening) await opening; if (view.scene && V.mode !== 'splats') await view.scene.need(+V.dens); },
       pointer(e) {
         if (!e || e.x == null) { aim.on = false; grab = null; return; }
         aim.x = e.x * 2 - 1; aim.y = 1 - e.y * 2; if (!aim.on) { S.ptr.x = aim.x; S.ptr.y = aim.y; } aim.on = true;

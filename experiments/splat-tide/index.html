@@ -35,6 +35,7 @@
 <script src="src/subway.js"></script>
 <script src="src/grid.js"></script>
 <script src="src/controls.js"></script>
+<script src="src/scenes.js"></script>
 <script src="src/plan.js"></script>
 <script>
 /* Splat Tide. The picture is made by src/engine.js and its controls by src/controls.js; the studio's Splat Tide layer uses the same files.
@@ -53,14 +54,11 @@ const lookHome = () => { Object.assign(S.user, {yaw: 0, pitch: 0, ox: 0, oy: 0, 
 
 const flash = s => { if (!(V.laser > 0)) panel.set('laser', 2); clock.flash(s); };
 const mosh = s => { if (V.mosh < .05) panel.set('mosh', .5); clock.mosh(s); };
-/* the scenes made in code: what builds each, the look it opens with when a link asks for it (?scene=sakura), and the number of that look: a new number lays it on once more. soft: light enough to open as Splats on a phone too */
-const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}};
-for (const id of SplatTide.HELD) delete MADE[id];      // (not on the live site yet: controls.js)
-// more ways to ask for one of them in a link: the scene, and the look it opens with
-const LINKS = {grid: ['highway', 'Highway on a grid'], curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter']};
+/* the scenes made in code, the links that ask for them and the choice of a place: src/scenes.js */
+const {MADE, LINKS, HW_KEYS, baseOf} = SplatTide;
 let kept = {};                                                                                     // the last one built (not on a phone, which is short of memory)
 // a planned camera move: the views are kept for each scene by its name
-const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? V.source : 'jungle',
+const plan = SplatTide.createPlan({clock, say, panel: () => panel, name: () => V.source === 'mine' && mine ? mine.name : MADE[V.source] ? baseOf(V.source) : 'jungle',
   here() { if (!scene || !view.pose) return null; const c = view.pose, f = (v, n) => +v.toFixed(n); return {x: f(c.x, 4), y: f(c.y, 4), z: f(c.z, 4), yaw: f(c.yaw, 4), pitch: f(c.pitch, 4), fov: f(c.fov && V.camlens === 'views' ? c.fov : V.fov, 2), focus: f(c.fov && V.camlens === 'views' ? c.focus : V.focus, 2)}; },
   // stand at a view (null: where the camera is now), with its lens
   go(v) { const to = v || (view && view.pose); vel = 0; if (!scene || !to) return; SplatTide.stand(scene, SplatTide.numbers(V), S, to); if (to.fov && V.camlens === 'views') { panel.set('fov', to.fov); panel.set('focus', to.focus); } },
@@ -79,69 +77,14 @@ function rejoin() {
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
 const xray = s => clock.xray(s), dip = s => clock.dip(s);
-const TABS = SplatTide.tabs({lamps: () => !!scene && !!scene.store.who, xray: () => xray(), dip: () => dip(), bends: () => !!scene && !!scene.bend && !scene.bend.warp, warps: () => !!scene && !!scene.bend && !!scene.bend.warp, curves: () => !!scene && !!scene.store.warps, has: k => !!V[k], falls: () => !!scene && !!scene.store.loose && !scene.store.blow, blows: () => !!scene && !!scene.store.blow, sunmoves: () => !!scene && !!scene.store.lit, slopes: () => !!scene && (!!scene.store.land || !!(scene.cfg && scene.cfg.walk)) && V.cam !== 'path', dry: () => !!scene && !!scene.store.dry && !scene.store.road, road: () => !!scene && !!scene.store.road, drives: () => !!scene && !!scene.store.traffic, skies: () => !!scene && !!scene.store.traffic && !!scene.store.traffic.streams, shines: () => !!scene && !!scene.store.glows, flies: () => !!scene && !!scene.store.loop && !!scene.store.loop.way && (scene.store.loop.hilly || !scene.floor), sun: () => !!scene && !!scene.store.sun, air: () => !!scene && !!scene.store.air, mine: () => !!scene && !scene.cfg && !scene.store.always, on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}], sceneRows: [
-  {k: 'source', type: 'chips', seg: true, label: 'Scene', options: [['jungle', 'Jungle path'], ['alley', 'Neon alley'], ['gravity', 'Gravity alley'], ['bending', 'Bending alley'], ['sakura', 'Sakura hill'], ['bamboo', 'Bamboo'], ['dunes', 'Dunes'], ['skyline', 'Skyline'], ['dusk', 'Fog City Dusk'], ['highway', 'Neon Highway'], ['subway', 'Subway'], ['mine', 'Your file']].filter(o => !SplatTide.HELD.includes(o[0])), value: 'jungle', tip: 'The neon alley, the gravity alley, where some corners turn up a wall or down over an edge, the bending alley, which curls up over your head or rolls around you (Curl and Twist, below), the sakura hill, the bamboo forest, the dunes, the skyline, Fog City, the Neon Highway and the subway are made entirely in code. Your browser builds and lights them when you open them, which takes a few seconds, and they go on for ever. Each has a preset of its own name.'},
-  {k: 'blocks', type: 'chips', seg: true, label: 'City blocks', options: [['varied', 'Varied'], ['even', 'All alike']], value: 'varied', when: () => V.source === 'dusk', tip: 'Varied: small and large blocks, some built right across a street, with narrow and very wide towers. All alike: the city as it was made in Blender. A change builds the city again, which takes a moment.'},
-  {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => choose()}, {label: 'Turn it upright', onClick: () => turn()}]},
-  {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright.'},
-]});
-/* the highway's own controls (highway.js): each change builds the road and the city again, a moment after you let go */
-const HIGHWAY = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HW_KEYS = Object.values(HIGHWAY);
-const highwayHow = () => Object.fromEntries(Object.entries(HIGHWAY).map(([k, v]) => [k, V[v]]));
-{ const when = () => V.source === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HIGHWAY[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HIGHWAY[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
-  const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && (V.bare === 'line' || V.bare === 'dots'), grid = () => when() && V.bare === 'grid', drawn = () => when() && V.bare === 'line', dotted = () => when() && V.bare === 'dots', metres = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : Math.round(v)) + ' m';
-  TABS[0].groups.splice(1, 0, {name: 'Buildings and signs', open: true, rows: [      // (these change what is drawn, nothing is built again)
-    {k: 'bare', type: 'chips', seg: true, label: 'Buildings', options: [['full', 'Full'], ['line', 'Lines'], ['dots', 'Points'], ['grid', 'Grid'], ['none', 'None']], value: 'full', tip: 'Lines: only the edges of the towers, as lines of light. Points: the same edges made of points, which everything in Motion, Light and Camera works on as on all other points. Grid: the towers are gone, and a grid of light lies under the road. None: only gone; in both their signs hang in the air.', when},
-    {type: 'color', when: () => lined() && V.linecol !== 'many', colors: [{k: 'c_line', label: 'Line colour', value: '#7fd4ff'}]},
-    {k: 'linecol', type: 'chips', seg: true, label: 'Colours', options: [['one', 'One'], ['many', 'Neon']], value: 'one', tip: 'Neon: every tower has a colour of its own.', when: lined},
-    live('linelit', 'Brightness', 0, 2, .05, .6, pct, '', lined),
-    live('linew', 'Thickness', .5, 30, .1, 1.2, v => v.toFixed(1) + ' px', '', drawn),
-    live('linesoft', 'Glow', 0, 1, .01, 0, v => v ? pct(v) : 'off', 'Light round each line. The thicker the line, the wider.', drawn),
-    live('dotwide', 'Thickness', 0, 5, .01, .12, metres, 'How far the points stray from the edge they belong to. 0: a string of points. Large: a loose cloud along each edge.', dotted),
-    live('dots', 'Density', .1, 8, .1, 2, v => v.toFixed(1) + '×', 'How many points there are along the edges.', dotted),
-    live('dotpx', 'Point size', .5, 10, .1, 1.8, v => v.toFixed(1) + ' px', 'Of these points alone. Point size for all of them works on it too.', dotted),
-    live('linenear', 'Larger near by', 0, 4, .05, .6, v => v ? pct(v) : 'off', 'How much thicker lines get, and how much larger points, where a tower is close to you.', lined),
-    live('linefloor', 'Floor lines', 0, 1, .01, .12, v => v ? pct(v) : 'none', 'Lines round the towers at some of their floors, besides their edges.', lined),
-    {k: 'linethru', type: 'chips', seg: true, label: 'See through', options: ONOFF, value: 'off', tip: 'On: the towers hide nothing, so you see all the lines behind them too.', when: lined},
-    {type: 'color', when: grid, colors: [{k: 'c_gf', label: 'Grid colour', value: '#38c6ff'}]},
-    live('gflit', 'Brightness', 0, 3, .05, 1.8, pct, '', grid),
-    live('gfcell', 'Square size', 4, 60, 1, 14, metres, 'How wide one square of the grid is.', grid),
-    live('gfwide', 'Line width', .05, 2, .01, .35, metres, '', grid),
-    live('gfglow', 'Glow', 0, 2, .05, .8, v => v ? pct(v) : 'off', 'Light on the floor beside each line.', grid),
-    live('gffine', 'Fine lines', 0, 1, .01, .3, v => v ? pct(v) : 'none', 'Thin lines inside the squares.', grid),
-    live('gflow', 'Below the road', 1, 46, .5, 10.5, metres, 'How far under the road the grid lies. Where the road dips lower than that, it runs through the grid.', grid),
-    live('gfshine', 'Reflections', 0, 1.5, .05, .35, v => v ? pct(v) : 'off', 'How clearly the floor mirrors the road, the signs and the traffic.', grid),
-    live('gfrun', 'Running lights', 0, 1, .01, 0, v => v ? pct(v) : 'none', 'On how many of the lines a light runs along.', grid),
-    live('gfsp', 'Their speed', 0, 4, .05, 1, v => v.toFixed(2) + '×', '', () => grid() && V.gfrun > 0),
-    {type: 'sub', text: 'Outlines with distance', when: lined},
-    live('linefar', 'Fades', 0, 1, .01, 0, v => v ? pct(v) : 'off', 'How much of the outlines is gone far away. 100%: nothing is left beyond the distances below.', lined),
-    live('linefrom', 'Begins at', 0, 400, 5, 40, metres, 'Up to here the outlines are whole.', () => lined() && V.linefar > 0),
-    live('lineover', 'Over', 5, 800, 5, 260, metres, 'How long the way is on which they fade.', () => lined() && V.linefar > 0),
-    live('linehaze', 'Hidden by haze', 0, 1, .01, 1, v => v ? pct(v) : 'off', '100%: the air covers them as it covers everything. 0: they shine through it as if it were not there.', lined),
-    {type: 'sub', text: 'Signs', when},
-    {k: 'boards', type: 'chips', seg: true, label: 'Boards', options: ONOFF, value: 'on', tip: 'Off: of the signs on the towers only the glowing letters are left, without the panel behind them. Video walls go too.', when},
-    live('floaty', 'Floating signs', 0, 1, .01, 0, v => v ? String(Math.round(v * 420)) : 'none', 'Neon signs that hang in the air on both sides of the road and over it.'),
-    live('floatbob', 'Bobbing', 0, 2, .05, .35, v => v ? v.toFixed(2) + ' m' : 'off', 'How far they float up and down.', () => when() && V.floaty > 0),
-  ]}, {name: 'Road and city', open: true, rows: [
-    {type: 'note', text: 'Each change here builds the road and the city again, which takes a few seconds.', when},
-    {type: 'buttons', when, buttons: [{label: 'New city', onClick: () => panel.set('hwseed', 1 + Math.floor(Math.random() * 999))}, {label: 'As in Blender', onClick: () => { for (const k in HIGHWAY) panel.set(HIGHWAY[k], SplatTide.HIGHWAY[k]); }}]},
-    knob('seed', 'City number', 1, 999, 1, v => v === 31 ? '31, yours' : String(v), 'Every number is another city by the same rules: other towers, other signs, other traffic. 31 is the one you made in Blender.'),
-    {type: 'sub', text: 'Road', when},
-    knob('hills', 'Hills', 0, 2, .05, pct, 'How high the road climbs and how deep it dips. 100%: as in Blender. 0: level.'),
-    knob('bends', 'Bends', 0, 1.6, .05, pct, 'How far the road swings to either side. 0: dead straight.'),
-    pick('roads', 'Other roads', [['all', 'All'], ['cross', 'Crossing'], ['beside', 'Beside'], ['none', 'None']], 'Crossing: the flyovers, the ramp and the exit. Beside: the two roads that keep pace on either side.'),
-    pick('hall', 'Gallery', ONOFF, 'The stretch under a concrete roof, open to the city on the left.'),
-    pick('tunnel', 'Tunnel', ONOFF, 'The round tunnel toward the end.'),
-    knob('gates', 'Gates', 0, 2, .25, v => v ? pct(v) : 'none', 'How closely the black portals with their amber lines follow each other.'),
-    {type: 'sub', text: 'City', when},
-    knob('tall', 'Tower height', .4, 1.8, .05, pct, ''),
-    knob('dense', 'How close', .4, 1.6, .05, pct, 'How closely the towers stand. Fewer let you see farther, more shut the road in.'),
-    knob('signs', 'Signs', 0, 2, .05, v => v ? pct(v) : 'few', 'How many signs hang on the towers.'),
-    pick('hue', 'Neon colours', [['own', 'Yours'], ['cold', 'Cold'], ['warm', 'Warm'], ['pink', 'Pink'], ['green', 'Green']], 'Yours: the mix you made in Blender. The signs light the road, the walls and the fog, so those change with them.'),
-  ]}); }
+const vals = new Proxy({}, {get: (o, k) => V[k]});      // (the panel's values, which are only there once it is made)
+const setIt = (k, v) => panel.set(k, v);
+const TABS = SplatTide.tabs({...SplatTide.about(() => scene, () => V), xray: () => xray(), dip: () => dip(), has: k => !!V[k], on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}],
+  sceneRows: SplatTide.sceneRows({V: vals, set: setIt, look: n => panel.applyPreset(n), coarse, open: () => choose(), turn: () => turn(), has: () => true})});
+TABS[0].groups.splice(1, 0, ...SplatTide.highwayGroups({V: vals, set: setIt}));      // (each change of the road builds it and the city again, a moment after you let go)
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true, track: SplatTide.trackOf(() => scene ? view : null),
-  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'blocks', ...HW_KEYS, 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens', 'away', 'awayfrom', 'awaylen', 'c_away'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
+  title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'scenelook', 'blocks', ...HW_KEYS, 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens', 'away', 'awayfrom', 'awaylen', 'c_away'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
   quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'therm', 'prism', 'focus'], line: ['prismdir', 'winddir', 'flowdir', 'laslean', 'scanturn', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
     tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
   shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, f: {label: 'Laser flash', run: flash}, x: {label: 'X-ray', run: xray}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
@@ -184,10 +127,10 @@ function settle() {
 function load(task) { building = true; job = job.then(task).catch(e => { if (RENDERING) throw e; say(e && e.message ? e.message : 'That file couldn\'t be read.', 7000); if (!scene && !failed) return jungle(); }).finally(() => { building = false; }); return job; }
 let failed = false;
 async function jungle() { say('Loading the jungle…'); const st = await SplatTide.loadJungle(k => say('Loading the jungle… ' + Math.round(k * 100) + '%')).catch(e => { failed = true; throw e; }); say('Placing the points…'); await breathe(); show(st, SplatTide.JUNGLE); say(''); }
-const asOf = id => id === 'dusk' ? V.blocks : id === 'highway' ? JSON.stringify(highwayHow()) : '';      // (how it is to be built)
-async function made(id) {                                                                            // a scene made in code (MADE)
-  const as = asOf(id); if (kept.id !== id || kept.as !== as) kept = {}; if (!RENDERING) say(MADE[id].start); await breathe();
-  const st = kept.st || await SplatTide[MADE[id].make]((t, k) => say(t + ' ' + Math.round(k * 100) + '%'), ...(id === 'highway' ? [highwayHow()] : as === 'even' ? [22, true] : [])); if (!coarse) kept = {id, as, st};
+async function made(which) {                                                                         // a scene made in code (MADE)
+  const id = baseOf(which), as = SplatTide.asOf(id, V); if (scene && scene.name === id && builtAs === as) return;      // (it is there already: the same place seen in another way)
+  if (kept.id !== id || kept.as !== as) kept = {}; if (!RENDERING) say(MADE[id].start); await breathe();
+  const st = kept.st || await SplatTide.build(id, V, say); if (!coarse) kept = {id, as, st};
   say('Placing the points…'); await breathe(); show(st, null, id); builtAs = as; say('');
 }
 async function openMine(file, quarter) {
@@ -222,8 +165,9 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { const f = isScene(e); if (f) { e.preventDefault(); e.stopImmediatePropagation(); take(f); } }, true);          // (a sound file goes on to the Sound tab)
 let sourceWas = V.source, again = 0, builtAs = '';
 const rebuild = () => { const s = S.glide; pick().then(() => { S.glide = s; }); };      // (you stay as far along the road as you were)
-panel.on('change', k => { if (k === 'endless' || k === 'gates') rejoin(); if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } if (k === 'blocks' && V.source === 'dusk' && began && !RENDERING && kept.as !== V.blocks) pick();
-  if (HW_KEYS.includes(k) && V.source === 'highway' && began && !RENDERING) { clearTimeout(again); again = setTimeout(() => { if (V.source === 'highway' && builtAs !== asOf('highway')) rebuild(); }, 700); } });
+panel.on('change', k => { if (k === 'bare' && baseOf(V.source) === 'highway') { const now = V.bare === 'grid' ? 'grid' : 'highway'; if (V.source !== now) setTimeout(() => { if (baseOf(V.source) === 'highway' && (V.bare === 'grid') !== (V.source === 'grid')) panel.set('source', V.bare === 'grid' ? 'grid' : 'highway'); }, 0); }      // (the picker shows the road as it is)
+  if (k === 'endless' || k === 'gates') rejoin(); if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } if (k === 'blocks' && V.source === 'dusk' && began && !RENDERING && kept.as !== V.blocks) pick();
+  if (HW_KEYS.includes(k) && baseOf(V.source) === 'highway' && began && !RENDERING) { clearTimeout(again); again = setTimeout(() => { if (baseOf(V.source) === 'highway' && builtAs !== SplatTide.asOf('highway', V)) rebuild(); }, 700); } });
 /* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };

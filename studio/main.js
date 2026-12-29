@@ -81,6 +81,7 @@ const engine = createEngine(gl, {
   error(what, msg) { say((what && what.name ? what.name + ': ' : '') + msg); },
   ready(layer) { forgetSpecs(); if (booted && comp.sel === layer.id) buildInspector(); },
   trigger() {},
+  preset(layer, name) { if (insp && inspFor === layer.id.replace('~', '')) insp.applyPreset(name); },
   refresh(layer) { if (insp && inspFor === layer.id.replace('~', '')) insp.refresh(); },
   // a video layer hands its sound to Signals: it plays with the clock and gives the hits
   useSound(file) {
@@ -662,6 +663,7 @@ function buildInspector() {
     onTab: (id) => { lastTab[inspFor] = id; },
   });
   insp.load(values);
+  for (const k of keep) if (k in values && insp.get(k) !== undefined && insp.get(k) !== values[k]) insp.set(k, values[k], true);      // (load leaves out what presets leave alone, such as the place, the scene or a file)
   const kn = comp.knobs[inspFor] || {};
   for (const k in kn) insp.setLfo(k, kn[k]);
   knobsSeen = JSON.stringify(insp.lfos());

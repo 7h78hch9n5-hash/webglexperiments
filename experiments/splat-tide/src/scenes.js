@@ -1,0 +1,120 @@
+/* Splat Tide's places: the list to choose from, how each one made in code is built, and the controls that belong to a place. Shared by the
+   gallery page and the studio's layer, so a new place added here turns up in both. */
+'use strict';
+(() => {
+  /* the scenes made in code: what builds each, the look it opens with, and the number of that look: a new number lays it on once more when a link asks for it (?scene=sakura).
+     soft: light enough to open as Splats on a phone too. base: the same place as another one, seen in another way (sets: what makes the difference) */
+  const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true, sets: {bare: 'full'}}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}, grid: {base: 'highway', make: 'makeHighway', start: 'Building the highway…', look: 'Highway on a grid', no: '1', soft: true, sets: {bare: 'grid'}}};
+  // more ways to ask for one of them in a link: the scene, and the look it opens with
+  const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter']};
+  for (const id of SplatTide.HELD) delete MADE[id];      // (not on the live site yet: controls.js)
+  const baseOf = id => MADE[id] && MADE[id].base || id;
+
+  /* [id, name, a line about it, the heading it stands under, its picture] */
+  const CODE = 'Made in code', SCENES = [
+    ['jungle', 'Jungle path', 'Millions of points, walked in a loop', 'From a file', 'daylight'],
+    ['mine', 'Your file', 'A splat or point cloud of your own', 'From a file', ''],
+    ['subway', 'Subway', 'A ride through light rings and stations', CODE, 'subway'],
+    ['highway', 'Neon Highway', 'A wet road through a city of signs', CODE, 'neon-highway'],
+    ['grid', 'Highway on a grid', 'The same road over a grid of light', CODE, 'highway-on-a-grid'],
+    ['dusk', 'Fog City Dusk', 'High over an avenue of towers', CODE, 'fog-city-dusk'],
+    ['skyline', 'Skyline', 'Towers in fog that glows from below', CODE, 'skyline'],
+    ['alley', 'Neon alley', 'A narrow street of signs after rain', CODE, 'neon-alley'],
+    ['bending', 'Bending alley', 'It curls up over your head', CODE, 'curling-alley'],
+    ['gravity', 'Gravity alley', 'Some corners turn up a wall', CODE, 'gravity-alley'],
+    ['sakura', 'Sakura hill', 'Cherry blossom in evening light', CODE, 'sakura-hill'],
+    ['bamboo', 'Bamboo', 'Low sun through a forest', CODE, 'bamboo-forest'],
+    ['dunes', 'Dunes', 'Sand blowing off the crests', CODE, 'sand-dunes'],
+  ].filter(o => !SplatTide.HELD.includes(o[0]));
+  // where the page's files are (the studio says so itself)
+  const pics = id => { const s = SCENES.find(o => o[0] === id); return s && s[4] ? (SplatTide.home || '') + 'presets/' + s[4] + '.jpg' : null; };
+
+  /* the rows for choosing a place. o: { V (the panel's values), set(k, v), look(name) (lays a preset on), coarse, open() (choose a file), turn(), note (rows of the page's own under the picker) } */
+  function sceneRows(o) {
+    const V = o.V;
+    return [
+      {k: 'source', type: 'chips', gallery: true, label: 'Scene', change: 'Change scene', options: SCENES.map(s => s.slice(0, 4)), value: 'jungle', pics, lfo: false,
+        onPick(id) {
+          if (id === 'mine') { if (!o.has()) o.open(); return; }
+          const m = MADE[id], keep = V.scenelook === 'keep';
+          if (keep) { if (m && m.sets && (m.base || V.bare === 'grid')) for (const k in m.sets) o.set(k, m.sets[k]); return; }
+          o.look(m ? m.look : 'Tide'); if (o.coarse && m && !m.soft) o.set('mode', 'points');
+        }},
+      {k: 'scenelook', type: 'chips', seg: true, label: 'Opens with', options: [['own', 'Its own look'], ['keep', 'Your settings']], value: 'own', tip: 'Its own look: a scene opens as in its picture, with the preset made for it. Your settings: only the place changes, and the colours, light, lens and effects you have now stay on.'},
+      {k: 'blocks', type: 'chips', seg: true, label: 'City blocks', options: [['varied', 'Varied'], ['even', 'All alike']], value: 'varied', when: () => V.source === 'dusk', tip: 'Varied: small and large blocks, some built right across a street, with narrow and very wide towers. All alike: the city as it was made in Blender. A change builds the city again, which takes a moment.'},
+      ...(o.note || []),
+      {type: 'buttons', buttons: [{label: 'Open a file…', onClick: () => o.open()}, {label: 'Turn it upright', onClick: () => o.turn()}]},
+      {type: 'note', text: 'Open or drop a Gaussian splat or point cloud (.ply or .spz). It stays in this browser. If it lies on its side, press Turn it upright. The scenes made in code are built and lit in your browser, which takes a few seconds, and go on for ever.'},
+    ];
+  }
+
+  /* the highway's own controls (highway.js): each change builds the road and the city again, a moment after you let go */
+  const HW = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HW_KEYS = Object.values(HW);
+  const highwayHow = V => Object.fromEntries(Object.entries(HW).map(([k, v]) => [k, V[v]]));
+  function highwayGroups(o) { const V = o.V; const when = () => baseOf(V.source) === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HW[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HW[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
+    const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && (V.bare === 'line' || V.bare === 'dots'), grid = () => when() && V.bare === 'grid', drawn = () => when() && V.bare === 'line', dotted = () => when() && V.bare === 'dots', metres = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : Math.round(v)) + ' m';
+    return [{name: 'Buildings and signs', open: true, rows: [      // (these change what is drawn, nothing is built again)
+      {k: 'bare', type: 'chips', seg: true, label: 'Buildings', options: [['full', 'Full'], ['line', 'Lines'], ['dots', 'Points'], ['grid', 'Grid'], ['none', 'None']], value: 'full', tip: 'Lines: only the edges of the towers, as lines of light. Points: the same edges made of points, which everything in Motion, Light and Camera works on as on all other points. Grid: the towers are gone, and a grid of light lies under the road. None: only gone; in both their signs hang in the air.', when},
+      {type: 'color', when: () => lined() && V.linecol !== 'many', colors: [{k: 'c_line', label: 'Line colour', value: '#7fd4ff'}]},
+      {k: 'linecol', type: 'chips', seg: true, label: 'Colours', options: [['one', 'One'], ['many', 'Neon']], value: 'one', tip: 'Neon: every tower has a colour of its own.', when: lined},
+      live('linelit', 'Brightness', 0, 2, .05, .6, pct, '', lined),
+      live('linew', 'Thickness', .5, 30, .1, 1.2, v => v.toFixed(1) + ' px', '', drawn),
+      live('linesoft', 'Glow', 0, 1, .01, 0, v => v ? pct(v) : 'off', 'Light round each line. The thicker the line, the wider.', drawn),
+      live('dotwide', 'Thickness', 0, 5, .01, .12, metres, 'How far the points stray from the edge they belong to. 0: a string of points. Large: a loose cloud along each edge.', dotted),
+      live('dots', 'Density', .1, 8, .1, 2, v => v.toFixed(1) + '×', 'How many points there are along the edges.', dotted),
+      live('dotpx', 'Point size', .5, 10, .1, 1.8, v => v.toFixed(1) + ' px', 'Of these points alone. Point size for all of them works on it too.', dotted),
+      live('linenear', 'Larger near by', 0, 4, .05, .6, v => v ? pct(v) : 'off', 'How much thicker lines get, and how much larger points, where a tower is close to you.', lined),
+      live('linefloor', 'Floor lines', 0, 1, .01, .12, v => v ? pct(v) : 'none', 'Lines round the towers at some of their floors, besides their edges.', lined),
+      {k: 'linethru', type: 'chips', seg: true, label: 'See through', options: ONOFF, value: 'off', tip: 'On: the towers hide nothing, so you see all the lines behind them too.', when: lined},
+      {type: 'color', when: grid, colors: [{k: 'c_gf', label: 'Grid colour', value: '#38c6ff'}]},
+      live('gflit', 'Brightness', 0, 3, .05, 1.8, pct, '', grid),
+      live('gfcell', 'Square size', 4, 60, 1, 14, metres, 'How wide one square of the grid is.', grid),
+      live('gfwide', 'Line width', .05, 2, .01, .35, metres, '', grid),
+      live('gfglow', 'Glow', 0, 2, .05, .8, v => v ? pct(v) : 'off', 'Light on the floor beside each line.', grid),
+      live('gffine', 'Fine lines', 0, 1, .01, .3, v => v ? pct(v) : 'none', 'Thin lines inside the squares.', grid),
+      live('gflow', 'Below the road', 1, 46, .5, 10.5, metres, 'How far under the road the grid lies. Where the road dips lower than that, it runs through the grid.', grid),
+      live('gfshine', 'Reflections', 0, 1.5, .05, .35, v => v ? pct(v) : 'off', 'How clearly the floor mirrors the road, the signs and the traffic.', grid),
+      live('gfrun', 'Running lights', 0, 1, .01, 0, v => v ? pct(v) : 'none', 'On how many of the lines a light runs along.', grid),
+      live('gfsp', 'Their speed', 0, 4, .05, 1, v => v.toFixed(2) + '×', '', () => grid() && V.gfrun > 0),
+      {type: 'sub', text: 'Outlines with distance', when: lined},
+      live('linefar', 'Fades', 0, 1, .01, 0, v => v ? pct(v) : 'off', 'How much of the outlines is gone far away. 100%: nothing is left beyond the distances below.', lined),
+      live('linefrom', 'Begins at', 0, 400, 5, 40, metres, 'Up to here the outlines are whole.', () => lined() && V.linefar > 0),
+      live('lineover', 'Over', 5, 800, 5, 260, metres, 'How long the way is on which they fade.', () => lined() && V.linefar > 0),
+      live('linehaze', 'Hidden by haze', 0, 1, .01, 1, v => v ? pct(v) : 'off', '100%: the air covers them as it covers everything. 0: they shine through it as if it were not there.', lined),
+      {type: 'sub', text: 'Signs', when},
+      {k: 'boards', type: 'chips', seg: true, label: 'Boards', options: ONOFF, value: 'on', tip: 'Off: of the signs on the towers only the glowing letters are left, without the panel behind them. Video walls go too.', when},
+      live('floaty', 'Floating signs', 0, 1, .01, 0, v => v ? String(Math.round(v * 420)) : 'none', 'Neon signs that hang in the air on both sides of the road and over it.'),
+      live('floatbob', 'Bobbing', 0, 2, .05, .35, v => v ? v.toFixed(2) + ' m' : 'off', 'How far they float up and down.', () => when() && V.floaty > 0),
+    ]}, {name: 'Road and city', open: true, rows: [
+      {type: 'note', text: 'Each change here builds the road and the city again, which takes a few seconds.', when},
+      {type: 'buttons', when, buttons: [{label: 'New city', onClick: () => o.set('hwseed', 1 + Math.floor(Math.random() * 999))}, {label: 'As in Blender', onClick: () => { for (const k in HW) o.set(HW[k], SplatTide.HIGHWAY[k]); }}]},
+      knob('seed', 'City number', 1, 999, 1, v => v === 31 ? '31, yours' : String(v), 'Every number is another city by the same rules: other towers, other signs, other traffic. 31 is the one you made in Blender.'),
+      {type: 'sub', text: 'Road', when},
+      knob('hills', 'Hills', 0, 2, .05, pct, 'How high the road climbs and how deep it dips. 100%: as in Blender. 0: level.'),
+      knob('bends', 'Bends', 0, 1.6, .05, pct, 'How far the road swings to either side. 0: dead straight.'),
+      pick('roads', 'Other roads', [['all', 'All'], ['cross', 'Crossing'], ['beside', 'Beside'], ['none', 'None']], 'Crossing: the flyovers, the ramp and the exit. Beside: the two roads that keep pace on either side.'),
+      pick('hall', 'Gallery', ONOFF, 'The stretch under a concrete roof, open to the city on the left.'),
+      pick('tunnel', 'Tunnel', ONOFF, 'The round tunnel toward the end.'),
+      knob('gates', 'Gates', 0, 2, .25, v => v ? pct(v) : 'none', 'How closely the black portals with their amber lines follow each other.'),
+      {type: 'sub', text: 'City', when},
+      knob('tall', 'Tower height', .4, 1.8, .05, pct, ''),
+      knob('dense', 'How close', .4, 1.6, .05, pct, 'How closely the towers stand. Fewer let you see farther, more shut the road in.'),
+      knob('signs', 'Signs', 0, 2, .05, v => v ? pct(v) : 'few', 'How many signs hang on the towers.'),
+      pick('hue', 'Neon colours', [['own', 'Yours'], ['cold', 'Cold'], ['warm', 'Warm'], ['pink', 'Pink'], ['green', 'Green']], 'Yours: the mix you made in Blender. The signs light the road, the walls and the fog, so those change with them.'),
+    ]}]; }
+
+  /* how a place is to be built (another answer = build it again), and building it: say(text) tells how far it is */
+  const asOf = (id, V) => baseOf(id) === 'dusk' ? V.blocks || 'varied' : baseOf(id) === 'highway' ? JSON.stringify(highwayHow(V)) : '';
+  const build = (id, V, say) => SplatTide[MADE[id].make]((t, k) => say(t + ' ' + Math.round(k * 100) + '%'), ...(baseOf(id) === 'highway' ? [highwayHow(V)] : baseOf(id) === 'dusk' && V.blocks === 'even' ? [22, true] : []));
+
+  /* what the controls ask about the place that is shown (controls.js tabs). get(): the scene, or null */
+  function about(get, V) {
+    const has = f => () => { const c = get(); return !!c && !!f(c, c.store); };
+    return {
+      lamps: has((c, s) => s.who), bends: has(c => c.bend && !c.bend.warp), warps: has(c => c.bend && c.bend.warp), curves: has((c, s) => s.warps), falls: has((c, s) => s.loose && !s.blow), blows: has((c, s) => s.blow), sunmoves: has((c, s) => s.lit),
+      slopes: () => { const c = get(); return !!c && (!!c.store.land || !!(c.cfg && c.cfg.walk)) && V().cam !== 'path'; }, dry: has((c, s) => s.dry && !s.road), road: has((c, s) => s.road), drives: has((c, s) => s.traffic), skies: has((c, s) => s.traffic && s.traffic.streams), shines: has((c, s) => s.glows),
+      flies: has((c, s) => s.loop && s.loop.way && (s.loop.hilly || !c.floor)), sun: has((c, s) => s.sun), air: has((c, s) => s.air), mine: has((c, s) => !c.cfg && !s.always),
+    };
+  }
+  Object.assign(SplatTide, {MADE, LINKS, SCENES, HW_KEYS, baseOf, sceneRows, highwayGroups, asOf, build, about});
+})();

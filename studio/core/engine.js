@@ -195,6 +195,7 @@ export function createEngine(gl, hooks = {}) {
         const id = layer.id.replace('~', ''), own = (E.comp && E.comp.layers.find((l) => l.id === id)) || layer;
         own.values[k] = v; vals[k] = v; if (rec.seen) rec.seen[k] = v; if (hooks.onSet) hooks.onSet(layer, k, v);
       },
+      preset(name) { if (hooks.preset) hooks.preset(layer, name); },   // lays one of its presets on, as a click in the inspector's list
       busy(label, fn) { if (hooks.busy) hooks.busy(label, fn); else fn(); },
       refresh() { if (hooks.refresh) hooks.refresh(layer); },      // which of its controls do anything has changed
       useSound(file) { if (hooks.useSound) hooks.useSound(file); },
