@@ -59,9 +59,9 @@ export default {
       const l = borrow(gl, key, async () => {
         await breathe();
         if (ST.MADE[at]) return [await ST.build(at, how, (t, k) => { if (has === key) say(t + ' ' + Math.round(k * 100) + '%'); }), null];
-        if (!file) return [await ST.loadJungle((k) => say('Loading the jungle… ' + Math.round(k * 100) + '%')), ST.JUNGLE];
+        if (!file) return [await ST.loadJungle((k) => { if (has === key) say('Loading the jungle… ' + Math.round(k * 100) + '%'); }), ST.JUNGLE];
         const b = blob || await fetchKept(file); if (!b) throw new Error('“' + name + '” is not kept in this browser. Open it again.');
-        const st = await ST.openFile(new File([b], name), (k) => say('Reading ' + name + '… ' + Math.round(k * 100) + '%'));
+        const st = await ST.openFile(new File([b], name), (k) => { if (has === key) say('Reading ' + name + '… ' + Math.round(k * 100) + '%'); });
         for (let i = 0; i < turns % 4; i++) ST.flipStore(st);
         return [st, null];
       });
