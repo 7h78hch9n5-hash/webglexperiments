@@ -1874,3 +1874,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Checked in the sandbox (stills, playing in = jumping, short MP4s) and as full HD stills on the Mac Studio. NOT: Safari, a real phone, real music, Black Cube's own video in the studio, frame rates (the Mac was busy).
 - `claude/project-thread-2npwbx` = a second version of the same work, made by mistake at the same time: don't merge it.
 - Preset pictures in the studio (2026-12-29): the inspector takes them from the gallery page (`experiments/<slug>/presets/`, presetPic in studio/library.js), for every layer made from an experiment. Before, no layer had any. Particles' own preset Ripples has none.
+
+## Captions, a studio effect (2026-12-29, branch `claude/project-thread-4uqyih`)
+
+- `studio/effects/captions.js` (after a reel the owner sent; studio only): tiny captions, hairlines, crosses, a frame round a detail, very large words. Six layouts (layouts(): each only says what lies where, in px at 1080, and when it comes) + Take turns;
+  "Start from" has them ready, also On paper (Paper covers the picture; it stays small in a window, or away for the title and the big words). Words are kept when choosing one. {time} {bpm} {bar} {no} work in all texts.
+  Drawn on a 2D canvas, only while something moves; the pieces of the picture (windows) and the paper in its shader. Timed (Plays: a step or hit = a change); all from the change's number and age, so a moment repeats. While stopped it is shown finished.
+  Blend › Adapts = black or white by what lies under each letter. A new layout = a function there, its id in ORDER and a line in the Layout row. The Mac uses the real Helvetica, the sandbox shows Inter.
+  Checked in the sandbox (stills in 16:9, 9:16, 1:1, typing, reload, a 4 s MP4, panel at 390 wide). NOT: the Mac's GPU, Safari, a real phone, the timing judged by eye.

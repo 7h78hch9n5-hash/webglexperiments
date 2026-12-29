@@ -21,9 +21,10 @@ import { grid, slices } from './grid.js';
 import mosaic from './mosaic.js';
 import tracker from './tracker.js';
 import gridlines from './gridlines.js';
+import captions from './captions.js';
 import tiles from './tiles.js';
 import timeblocks from './timeblocks.js';
 
 glow.group = 'Light'; displace.group = 'Distort';
-export const EFFECTS = { glow, smear, rays, prism, colour, flip, rainbow, split, blur, displace, warp, sort, mirror, tear, glitch, datamosh, grid, slices, tiles, mosaic, echo, timeblocks, grain, pixelate, stipple, tracker, gridlines };
+export const EFFECTS = { glow, smear, rays, prism, colour, flip, rainbow, split, blur, displace, warp, sort, mirror, tear, glitch, datamosh, grid, slices, tiles, mosaic, echo, timeblocks, grain, pixelate, stipple, tracker, gridlines, captions };
 export const FX_GROUPS = ['Light', 'Colour', 'Distort', 'Glitch', 'Time', 'Texture', 'Graphics'];
