@@ -1873,3 +1873,4 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Cloud Flight: P.exact (engine.js) = nothing of the moment before is left; "Keep it smooth" is off there. Repeats: Black Cube and Neon Field to the byte, Cloud Flight but for its fine grain.
   Checked in the sandbox (stills, playing in = jumping, short MP4s) and as full HD stills on the Mac Studio. NOT: Safari, a real phone, real music, Black Cube's own video in the studio, frame rates (the Mac was busy).
 - `claude/project-thread-2npwbx` = a second version of the same work, made by mistake at the same time: don't merge it.
+- Preset pictures in the studio (2026-12-29): the inspector takes them from the gallery page (`experiments/<slug>/presets/`, presetPic in studio/library.js), for every layer made from an experiment. Before, no layer had any. Particles' own preset Ripples has none.

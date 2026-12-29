@@ -12,7 +12,11 @@
 const BASICS = ['text', 'shape', 'light', 'video', 'adjust'];          // building blocks; every other kind of layer is an experiment
 const SLUGS = { plasma: 'plasma-drift', ribbon: 'ribbon-light', leaks: 'light-leaks', fluid: 'fluid-noise', ember: 'ember-blocks',
   eternal: 'eternal-recurrence', particles: 'particle-field', voids: 'voids-ii', words: 'word-field' };
-const thumbOf = (kind, def) => BASICS.includes(kind) ? 'thumbs/' + kind + '.jpg' : '../experiments/' + (def.slug || SLUGS[kind] || kind) + '/thumb.jpg';
+const slugOf = (kind, def) => def.slug || SLUGS[kind] || kind;
+const thumbOf = (kind, def) => BASICS.includes(kind) ? 'thumbs/' + kind + '.jpg' : '../experiments/' + slugOf(kind, def) + '/thumb.jpg';
+const fileOf = (n) => String(n).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'preset';
+/* the picture of one of a layer's presets: the one its gallery page has (npm run preset-thumbs), named as kit/render.js names them */
+export const presetPic = (kind, def, name) => BASICS.includes(kind) ? null : '../experiments/' + slugOf(kind, def) + '/presets/' + fileOf(name) + '.jpg';
 
 /* T = { LAYERS, EFFECTS, FX_GROUPS, addLayer(kind, place), addFx(kind, target), target() → { name }, tl(), pickAt(x, y) → layer or null, nameOf(layer) } */
 export function createLibrary(T) {

@@ -18,7 +18,7 @@ import { hasLooks, lookAt, lookValues, lookFx, setLookValue, setLookFx, setLook,
 import { playRows, playChange, tickSteps, redrawSteps } from './steps.js';
 import { ensurePlay, playOf, placePat } from './core/play.js';
 import { createLive } from './core/live.js';
-import { createLibrary } from './library.js';
+import { createLibrary, presetPic } from './library.js';
 import { createCanvasTool, cropLayers } from './canvas-size.js';
 import { openPicture, pictureSize, sendPicture } from './picture.js';
 import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline, learnNote, firstTrack, tracksUsed } from './signals.js';
@@ -660,6 +660,7 @@ function buildInspector() {
     presets: presets || false, user: L ? libOf(L.kind).map((u) => ({ name: u.name, values: u.values })) : [], keep,
     onUser: (a, name) => { if (!L) return; if (a === 'save') { saveLook(L, name); say('Saved. It is in every composition\'s list of looks.'); } else libPut(lib().filter((x) => !(x.kind === L.kind && x.name === name))); },
     shortcuts, tabs, onPreset: onPreset || undefined,
+    presetThumb: L && LAYERS[L.kind] ? (name) => (presets || []).some((q) => q.name === name) ? presetPic(L.kind, LAYERS[L.kind], name) : null : undefined,
     onChange: (k, v) => { if (!knobTick) onChange(k, v); },     // an LFO moving the knob on screen is not a change
     onTab: (id) => { lastTab[inspFor] = id; },
   });
