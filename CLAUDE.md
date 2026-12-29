@@ -1301,6 +1301,12 @@ Preview: https://7h78hch9n5-hash.github.io/webglexperiments/preview/emitters-mer
   lit like a glowing second kind (spdE added, own shading x 1 - 0.6g, a little larger), its glow goes into the light grid x spdcast
   (popCast and glowAny include it), iridescence x mix(1, spdK, spdiri). Uniforms: vFast.rgb = colour (w stays 0), vFastP.yzw. Safety-net
   case "Speed glow" (Storm). Sandbox: compiles (a deliberate mistake there is caught); not seen on a GPU.
+- **The smoke's full detail, 2026-12-29** (owner: the smoke was not as detailed as in Particles 3D; branch `claude/project-thread-xjju9j`): shaders.js WGSL_SMOKE (adv = carried, adv2 = MacCormack + feed, thinning, lifetime, ageing;
+  four channels: how much, fresh, grain, age x amount; sdens() opens the billows), WGSL_SMOKE_LIGHT (64 cells: key and point lights through smoke and particles; its second texture shades the particles, shade feature `smk`, binding 14), WGSL_SMOKE_DRAW (cubic lookup, 0.75 steps a cell).
+  Grid = Fineness `smgrid` (160, a phone 96; engine.js smokeGrid makes the textures only while there is smoke, and anew when smoke switches on or a preset is picked). Controls Forces › Smoke: Detail, Life & colour, Light, Shadow, Material; Puffs › Lobes. All in Particles 3D's own terms; P3D `turn` takes them over, less light (`lit` per look), swell x 0.25, curl x 1.35.
+  Swell is what makes a cloud a smooth ball: keep it low. The smoke is drawn at half size on large pictures, up to full size on small ones. Mac Studio, 3840 x 2400, Smoke · Ember, a stepped frame: 42.5 ms before, 46 now, 49 at 192. Live 60 a second in a window.
+  Fifteen looks without smoke or puffs compared old against new on the Mac: identical; looks with puffs differ by rounding only (Storm + puffs 1.2, under the limit). The smoke looks' stills in checks/ are the OLD smoke: approve new ones with the owner's OK.
+  Seen once or twice: the first stepped run after a code change had its puffs elsewhere (other random draws); the next runs repeat. NOT checked: Safari, a real phone, an MP4, the studio's Emitters layer, `npm run preset-check`.
 - **Next, in order:** (2) Move Particles 3D's air and smoke in. (3) Old looks
   as presets (7 in Spiral, Metamorphosis in Wave, 28 in Particles 3D, Wisps in Smoke); Spiral/Wave ones need testing, colour keys were renamed
   when they moved into each emitter. (4) Save v2, preset thumbnails (`npm run preset-thumbs`, real GPU).
