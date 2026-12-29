@@ -609,7 +609,7 @@
         sl('smbillow', 'Billows', 0, 1, 0.01, 0.75, pct, 'Smoke is born lumpy and carries its lumps along. This is how far they open the cloud up into billows and holes.'),
         sl('smwisp', 'Fine wisps', 0, 1.5, 0.01, 0.7, offOr(pct), 'Threads, creases and frayed edges finer than the smoke itself is worked out, pulled along by the air and lit by the key light. This is what keeps it sharp up close.'),
         sl('smwispsize', 'Wisps are', 0.5, 2.5, 0.01, 1, times, 'Low: larger lumps. High: finer threads.'),
-        ch('smres', 'Drawn at', 'fine', [['quick', 'Quick'], ['fine', 'Fine'], ['full', 'Full']], 'How many pixels the smoke is drawn with. Quick is softer and lightest. Full is one for one with the picture: best for a video, heavy on a large screen.'),
+        ch('smres', 'Drawn at', narrow ? 'quick' : 'fine', [['quick', 'Quick'], ['fine', 'Fine'], ['full', 'Full']], 'How many pixels the smoke is drawn with. Quick is softer and lightest. Full is one for one with the picture: best for a video, heavy on a large screen.'),
         ch('smgrid', 'Fineness', narrow ? '96' : '160', [['96', 'Low'], ['128', 'Mid'], ['160', 'High'], ['192', 'Higher'], ['256', 'Highest']], 'How fine the smoke itself is worked out. The upper ones show smaller wisps and need a strong graphics card. Changing it starts the smoke afresh.'),
         sub('Life & colour'),
         sl('smlife', 'Lives', 1, 60, 0.5, 60, (v) => (v > 59.5 ? 'no end' : v.toFixed(1) + ' s'), 'How long smoke lasts before it goes. All the way up only Thins ends it.'),
