@@ -213,7 +213,7 @@ fn puff(k: i32, p: vec3f) -> vec2f {
   let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w, 1e-4); let g = exp(-dot(d, d) / (r * r));
   if (g < 0.002) { return vec2f(0.0); }
   let seed = f32(k) * 7.3 + e.x * 31.0;
-  let n = fbm(d / r * 0.6 + vec3f(seed, seed * 1.7, -seed));
+  let n = fbm(d / r * 0.6 * U.flR.x + vec3f(seed, seed * 1.7, -seed));
   return vec2f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2));
 }
 /* the swirl of the air ---- tA air */
@@ -259,6 +259,7 @@ fn puff(k: i32, p: vec3f) -> vec2f {
   let i = vec3i(gid); let p = (vec3f(gid) + 0.5) / ${FN}.0;
   var dv = 0.5 * (LA(i + X).x - LA(i - X).x + LA(i + Y).y - LA(i - Y).y + LA(i + Z).z - LA(i - Z).z);
   for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { dv -= U.flE1[k].w * puff(k, p).y / ${FN}.0; } }   // a puff's blast: the air there swells
+  if (U.flR.y > 0.0) { let s = textureSampleLevel(tB, smp, p, 0.0); dv -= U.flR.y * s.g / (1.0 + s.r) * 0.8 / ${FN}.0; }   // fresh smoke goes on swelling (tB: the smoke)
   textureStore(outT, i, vec4f(dv, 0.0, 0.0, 1.0));
 }
 /* pressure, one relaxation step ---- tA pressure, tB the piling up */
@@ -273,18 +274,27 @@ fn puff(k: i32, p: vec3f) -> vec2f {
   let g = vec3f(PA(i + X) - PA(i - X), PA(i + Y) - PA(i - Y), PA(i + Z) - PA(i - Z));
   textureStore(outT, i, vec4f(textureLoad(tB, i, 0).xyz - 0.5 * g, 1.0));
 }`;
-const SMN = 96, SLN = 48;
-/* SMOKE [2026-12-19], from the owner's Particles 3D: a cloud of density in the air's box (r how much, g how fresh), carried by the
-   air, fed where smoke-giving particles are and by puffs, fading; and how much of the key light reaches each place through it */
-const WGSL_SMOKE = `
+const SLN = 64;
+/* SMOKE [2026-12-19, its full detail 2026-12-29], from the owner's Particles 3D: a cloud in the air's box (r how much, g how fresh,
+   b its grain, a its age; the last three weighted by how much there is), carried by the air, fed where smoke-giving particles are
+   and by puffs. How fine its grid is: the size of the textures (engine.js smokeGrid). Three kernels a frame:
+     adv     carried along, plainly
+     adv2    the blur that carrying adds taken out again (MacCormack, held inside what was there), then thinned, aged and fed
+     light   how much light reaches each place: the key and the point lights, through the smoke and the particles */
+const WGSL_SMOKE_HEAD = `
 ${UNI.wgsl}
 @group(0) @binding(0) var<uniform> U: Uni;
 @group(0) @binding(1) var tS: texture_3d<f32>;
+@group(0) @binding(4) var smp: sampler;
+fn inside(p: vec3f) -> f32 { return f32(all(p >= vec3f(0.0)) && all(p <= vec3f(1.0))); }
+/* how thick the smoke is here: its grain, born with it and carried along, opens it into billows and holes */
+fn sdens(s: vec4f) -> f32 { return s.r * max(0.0, 1.0 + U.smD.x * (clamp(s.b / (s.r + 1e-3), 0.0, 1.0) * 2.0 - 1.0) * 1.3); }
+`;
+const WGSL_SMOKE = WGSL_SMOKE_HEAD + `
 @group(0) @binding(2) var tV: texture_3d<f32>;
 @group(0) @binding(3) var outT: texture_storage_3d<rgba16float, write>;
-@group(0) @binding(4) var smp: sampler;
 @group(0) @binding(5) var<storage, read> SMACC: array<i32>;
-fn inside(p: vec3f) -> f32 { return f32(all(p >= vec3f(0.0)) && all(p <= vec3f(1.0))); }
+@group(0) @binding(6) var tC: texture_3d<f32>;
 fn hash3(p: vec3f) -> f32 { var q = fract(p * vec3f(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.x + q.y) * q.z); }
 fn vnoise(p: vec3f) -> f32 {
   let i = floor(p); let f = fract(p); let w = f * f * (3.0 - 2.0 * f); let e = vec2f(0.0, 1.0);
@@ -292,52 +302,112 @@ fn vnoise(p: vec3f) -> f32 {
              mix(mix(hash3(i + e.xxy), hash3(i + e.yxy), w.x), mix(hash3(i + e.xyy), hash3(i + e.yyy), w.x), w.y), w.z);
 }
 fn fbm(p0: vec3f) -> f32 { var p = p0; var a = 0.5; var s = 0.0; for (var i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + vec3f(17.1, 9.2, 4.7); a *= 0.5; } return s / 0.875; }
-fn puff(k: i32, p: vec3f) -> vec2f {                    // as the air's own (WGSL_FLUID)
+fn puff(k: i32, p: vec3f) -> vec3f {                    // as the air's own (WGSL_FLUID), and z its finer grain
   let e = U.flE0[k]; let d = p - e.xyz; let r = max(e.w, 1e-4); let g = exp(-dot(d, d) / (r * r));
-  if (g < 0.002) { return vec2f(0.0); }
+  if (g < 0.002) { return vec3f(0.0); }
   let seed = f32(k) * 7.3 + e.x * 31.0;
-  let n = fbm(d / r * 0.6 + vec3f(seed, seed * 1.7, -seed));
-  return vec2f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2));
+  let n = fbm(d / r * 0.6 * U.flR.x + vec3f(seed, seed * 1.7, -seed));
+  let fine = fbm(d / r * 2.4 * U.flR.x + vec3f(seed * 3.1, 5.0 - seed, seed));
+  return vec3f(g, g * max(0.0, 1.0 + U.flQ.z * (n * 2.0 - 1.0) * 2.2), smoothstep(0.3, 0.7, fine));
 }
 fn cnt(c0: vec3i) -> f32 { let c = clamp(c0, vec3i(0), vec3i(${FN - 1})); return f32(SMACC[u32((c.z * ${FN} + c.y) * ${FN} + c.x)]); }
-/* carried, fading, fed ---- tS the smoke before, tV the air */
+fn step3(p: vec3f) -> vec3f { return (textureSampleLevel(tV, smp, p, 0.0).xyz + vec3f(0.0, U.smP.z, 0.0)) * U.flBox.y; }   // how far the smoke here moves this frame
+/* carried ---- tS the smoke before, tV the air */
 @compute @workgroup_size(4, 4, 4) fn adv(@builtin(global_invocation_id) gid: vec3u) {
-  let i = vec3i(gid); let p = (vec3f(gid) + 0.5) / ${SMN}.0; let dt = U.flBox.y;
-  let back = p - (textureSampleLevel(tV, smp, p, 0.0).xyz + vec3f(0.0, U.smP.z, 0.0)) * dt;
-  let s = textureSampleLevel(tS, smp, back, 0.0) * inside(back);
+  let p = (vec3f(gid) + 0.5) / vec3f(textureDimensions(outT)); let back = p - step3(p);
+  textureStore(outT, vec3i(gid), textureSampleLevel(tS, smp, back, 0.0) * inside(back));
+}
+/* made crisp again, thinned, aged and fed ---- tS the carried smoke, tV the air, tC the smoke before */
+@compute @workgroup_size(4, 4, 4) fn adv2(@builtin(global_invocation_id) gid: vec3u) {
+  let di = vec3i(textureDimensions(outT)); let dim = vec3f(di);
+  let i = vec3i(gid); let p = (vec3f(gid) + 0.5) / dim; let dt = U.flBox.y; let off = step3(p);
+  var s = textureLoad(tS, i, 0);
+  if (U.smD.y > 0.001) {
+    let corr = s + 0.5 * U.smD.y * (textureLoad(tC, i, 0) - textureSampleLevel(tS, smp, p + off, 0.0));
+    let b0 = clamp(vec3i(floor((p - off) * dim - 0.5)), vec3i(0), di - 1); let b1 = min(b0 + 1, di - 1);
+    var mn = vec4f(1e9); var mx = vec4f(-1e9);
+    for (var c = 0; c < 8; c++) { let v = textureLoad(tC, select(b0, b1, vec3<bool>((c & 1) != 0, (c & 2) != 0, (c & 4) != 0)), 0); mn = min(mn, v); mx = max(mx, v); }
+    s = clamp(corr, mn, mx) * inside(p - off);
+  }
   let edge = min(min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y)), min(p.z, 1.0 - p.z));
-  let ef = smoothstep(0.0, 0.1, edge); let keep = exp(-U.smP.y * dt) * mix(exp(-dt * 6.0), 1.0, ef);   // it thins out, and is gone before it meets the box's wall
-  var d = s.r * keep; var h = s.g * keep * exp(-dt * 1.5);
+  let ef = smoothstep(0.0, 0.1, edge);
+  s *= exp(-U.smP.y * dt) * mix(exp(-dt * 6.0), 1.0, ef);   // it thins out, and is gone before it meets the box's wall
+  s.g *= exp(-U.smO.w * dt);
+  if (U.smD.z > 0.0) {                                  // the end of its life: gone over the last share of it
+    let life = U.smD.z; let soft = max(U.smD.w, 0.02);
+    s *= exp(-dt * smoothstep(life * (1.0 - soft), life, s.a / (s.r + 1e-4)) * 5.0 / max(life * soft, 0.25));
+  }
+  s.a += s.r * dt;
   if (U.smP.w > 0.0) {                                  // the particles that give it off, read smoothly between the count's cells
     let f = p * ${FN}.0 - 0.5; let b = vec3i(floor(f)); let w = fract(f);
     let n = mix(mix(mix(cnt(b), cnt(b + vec3i(1, 0, 0)), w.x), mix(cnt(b + vec3i(0, 1, 0)), cnt(b + vec3i(1, 1, 0)), w.x), w.y),
                 mix(mix(cnt(b + vec3i(0, 0, 1)), cnt(b + vec3i(1, 0, 1)), w.x), mix(cnt(b + vec3i(0, 1, 1)), cnt(b + vec3i(1, 1, 1)), w.x), w.y), w.z);
-    let a = min(n / 16.0 * U.flQ.x, 4.0) * U.smP.w * dt * 0.5 * ef; d += a; h += a;   // (none is given off at the box's wall: it would end there in a flat face)
+    if (n > 0.0) {
+      let a = min(n / 16.0 * U.flQ.x, 4.0) * U.smP.w * dt * 0.5 * ef;   // (none is given off at the box's wall: it would end there in a flat face)
+      let q = p * 21.0 + vec3f(0.0, -U.flBox.z * 1.3, U.flBox.z * 0.7);      // its grain: lumps that drift through the source, so what leaves it is uneven
+      s += vec4f(a, a, a * smoothstep(0.3, 0.7, fbm(q)), 0.0);
+    }
   }
-  if (U.smL.w > 0.0) { for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { let a = U.smL.w * puff(k, p).y * dt * 6.0 * ef; d += a; h += a; } } }
-  if (!(d < 1e6)) { d = 0.0; h = 0.0; }
-  textureStore(outT, i, vec4f(min(d, 12.0), min(h, 12.0), 0.0, 1.0));
+  if (U.smL.w > 0.0) { for (var k = 0; k < 6; k++) { if (U.flE1[k].w > 0.0) { let pf = puff(k, p); let a = U.smL.w * pf.y * dt * 6.0 * ef; s += vec4f(a, a, a * pf.z, 0.0); } } }
+  if (!(s.r < 1e6) || !(s.a < 1e6)) { s = vec4f(0.0); }
+  s *= min(1.0, 12.0 / max(s.r, 1e-3));
+  textureStore(outT, i, max(s, vec4f(0.0)));
+}`;
+/* what light reaches each place ---- tS the smoke now, tG the light grid (how the particles crowd, and the light they bounce)
+     outL   rgb the point lights and the bounced light, a the share of the key light left after smoke and particles
+     outK   for the particles: x the key light left after the smoke alone, y the same for the point lights */
+const WGSL_SMOKE_LIGHT = WGSL_SMOKE_HEAD + `
+@group(0) @binding(2) var tG: texture_3d<f32>;
+@group(0) @binding(3) var outL: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(5) var outK: texture_storage_3d<rgba16float, write>;
+/* from p toward d (in the box), n looks: x smoke met, y particles met, each as thickness x length */
+fn walk(p: vec3f, d: vec3f, n: i32, lead: f32) -> vec2f {
+  var s = vec2f(0.0);
+  for (var k = 0; k < n; k++) { let q = p + d * (lead + (1.0 - lead) * (f32(k) + 0.5) / f32(n)); let f = inside(q);
+    s.x += sdens(textureSampleLevel(tS, smp, q, 0.0)) * f; if (U.smR.w > 0.0) { s.y += textureSampleLevel(tG, smp, q, 0.0).w * f; } }
+  return s * (1.0 - lead) * length(d) / f32(n) * vec2f(U.smP.x * U.smL.x * 2.0, U.smR.w * 14.0);
 }
-/* how much of the key light gets to each place through the smoke ---- tS the smoke now */
 @compute @workgroup_size(4, 4, 4) fn light(@builtin(global_invocation_id) gid: vec3u) {
-  let p = (vec3f(gid) + 0.5) / ${SLN}.0;
+  let p = (vec3f(gid) + 0.5) / ${SLN}.0; let ext = U.flBox.x;
   let m3 = mat3x3f(U.scM[0].xyz, U.scM[1].xyz, U.scM[2].xyz);
-  let n = 12; let reach = 0.6; let stp = normalize(transpose(m3) * U.lightDir.xyz) * reach / f32(n);
-  var sum = 0.0;
-  for (var k = 0; k < n; k++) { let q = p + stp * (f32(k) + 0.75); sum += textureSampleLevel(tS, smp, q, 0.0).r * inside(q); }
-  textureStore(outT, vec3i(gid), vec4f(exp(-sum / f32(n) * reach * U.smP.x * U.smL.x * 2.0)));
+  let t = walk(p, normalize(transpose(m3) * U.lightDir.xyz) * 0.5, 16, 0.03);
+  var pl = vec3f(0.0); var open = 0.0; var got = 0.0;
+  if (U.smR.x > 0.0 || U.smR.z > 0.0) {
+    let x = m3 * ((p * 2.0 - 1.0) * ext) + U.scM[3].xyz;
+    let nl = i32(U.sFLP.x); let core = U.sCore.w > 0.001; let r2 = U.sFLP.y * U.sFLP.y;
+    for (var j = 0; j < nl + select(0, 1, core); j++) {
+      let isC = j == nl; let at = select(U.sFL[min(j, 7)].xyz, U.sCore.xyz, isC);
+      let dl = at - x; let dd = dot(dl, dl); var c = vec3f(0.0);
+      if (isC) { let rc = U.sCoreC.w * U.sCoreC.w; c = U.sCoreC.rgb * U.sCore.w * rc / (rc + 3.0 * dd) * (1.0 + U.sCoreP.y * exp(-dd / max(0.04 * rc, 1e-6))); }
+      else { if (dd > 9.0 * r2) { continue; } c = U.sFLC[j].rgb * abs(U.sFL[j].w) * r2 / (r2 + 4.0 * dd) * (1.0 - dd / (9.0 * r2)); }
+      let lum = dot(c, vec3f(0.333)); if (lum < 0.002) { continue; }
+      let w = walk(p, transpose(m3) * (at - U.scM[3].xyz) / ext * 0.5 + 0.5 - p, 6, 0.05);
+      pl += c * exp(-w.x - w.y); open += lum; got += lum * exp(-w.x);
+    }
+  }
+  pl = pl * U.smR.x * 1.3;
+  if (U.smR.y > 0.0) { pl += textureSampleLevel(tG, smp, p, 0.0).rgb * U.smR.y; }
+  textureStore(outL, vec3i(gid), vec4f(min(pl, vec3f(60.0)), exp(-t.x - t.y)));
+  textureStore(outK, vec3i(gid), vec4f(exp(-t.x), select(1.0, got / max(open, 1e-5), open > 1e-5), 0.0, 1.0));
 }`;
 /* the smoke drawn: a ray through the box for each pixel (at half size), stopping at the front of the particles where their depth is known */
-const WGSL_SMOKE_DRAW = `
-${UNI.wgsl}
-@group(0) @binding(0) var<uniform> U: Uni;
-@group(0) @binding(1) var tS: texture_3d<f32>;
+const WGSL_SMOKE_DRAW = WGSL_SMOKE_HEAD + `
 @group(0) @binding(2) var tL: texture_3d<f32>;
-@group(0) @binding(3) var smp: sampler;
-@group(0) @binding(4) var skin: texture_depth_2d;
+@group(0) @binding(3) var skin: texture_depth_2d;
 struct VO { @builtin(position) pos: vec4f, @location(0) ndc: vec2f }
 @vertex fn vs(@builtin(vertex_index) vi: u32) -> VO { let p = vec2f(f32((vi << 1u) & 2u), f32(vi & 2u)) * 2.0 - 1.0; return VO(vec4f(p, 0.0, 1.0), p); }
 fn hg(c: f32, g: f32) -> f32 { return min((1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-3), 1.5), 12.0); }
+/* the colour of light of which this share has got through: the tint survives longest, the others are eaten first */
+fn tinted(t: f32) -> vec3f { return pow(vec3f(max(t, 1e-5)), mix(vec3f(1.0), 0.35 + 2.4 * (1.0 - U.smT.rgb), U.smT.w)); }
+/* the smoke read along a smooth curve through its cells (a cubic B-spline, as eight ordinary lookups), so the grid does not show as facets */
+fn smooth3(p: vec3f) -> vec4f {
+  let dim = vec3f(textureDimensions(tS)); let c = p * dim - 0.5; let f = fract(c); let i0 = floor(c); let f2 = f * f; let f3 = f2 * f;
+  let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0; let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0; let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0; let w3 = f3 / 6.0;
+  let g0 = w0 + w1; let g1 = w2 + w3; let h0 = (i0 + w1 / g0 - 0.5) / dim; let h1 = (i0 + w3 / g1 + 1.5) / dim;
+  var o = vec4f(0.0);
+  for (var k = 0; k < 8; k++) { let b = vec3<bool>((k & 1) != 0, (k & 2) != 0, (k & 4) != 0); let g = select(g0, g1, b); o += textureSampleLevel(tS, smp, select(h0, h1, b), 0.0) * g.x * g.y * g.z; }
+  return o;
+}
 @fragment fn fs(in: VO) -> @location(0) vec4f {
   let far = U.invVP * vec4f(in.ndc, 1.0, 1.0); let ro = U.camPos.xyz; let rd = normalize(far.xyz / far.w - ro);
   let m3 = mat3x3f(U.scM[0].xyz, U.scM[1].xyz, U.scM[2].xyz);
@@ -348,18 +418,30 @@ fn hg(c: f32, g: f32) -> f32 { return min((1.0 - g * g) / pow(max(1.0 + g * g - 
   let dim = vec2f(textureDimensions(skin)); let z = textureLoad(skin, vec2i(clamp(vec2f(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5) * dim, vec2f(0.0), dim - 1.0)), 0);
   if (z < 0.99999) { let w = U.invVP * vec4f(in.ndc, z, 1.0); t1 = min(t1, length(w.xyz / w.w - ro)); }   // the particles' front: nothing behind it shows
   if (t1 <= t0) { return vec4f(0.0); }
-  let n = 48; let st = (t1 - t0) / f32(n); let ds = st / (2.0 * ext); let jit = fract(sin(dot(in.pos.xy, vec2f(12.9898, 78.233))) * 43758.55);
-  let L = U.lightDir.xyz; let cosT = dot(rd, L); let g = U.smL.z;
-  var acc = vec3f(0.0); var tr = 1.0;
+  let st = 2.0 * ext * 1.7321 / U.smA.w; let n = min(i32(ceil((t1 - t0) / st)), 320);   // (steps of one length, so nothing shifts as the front of the particles moves)
+  let jit = fract(52.9829189 * fract(dot(in.pos.xy, vec2f(0.06711056, 0.00583715))));
+  let cosT = dot(rd, U.lightDir.xyz); let g = U.smL.z; let clean = 1.0 - U.smM.x;
+  let hgA = hg(cosT, g); let hgB = hg(cosT, g * 0.5);
+  var acc = vec3f(0.0); var tr = 1.0; var deep = 0.0;
   for (var k = 0; k < n; k++) {
-    let u = (o + d * (t0 + (f32(k) + jit) * st)) / ext * 0.5 + 0.5;
-    var s = textureSampleLevel(tS, smp, u, 0.0); let eg = min(min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), min(u.z, 1.0 - u.z)); s *= smoothstep(0.0, 0.08, eg); if (s.r < 0.002) { continue; }
-    let a = 1.0 - exp(-s.r * U.smP.x * ds * 6.0);
-    let through = textureSampleLevel(tL, smp, u, 0.0).x;
+    let at = t0 + (f32(k) + jit) * st; if (at > t1) { break; }
+    let u = (o + d * at) / ext * 0.5 + 0.5;
+    var s = textureSampleLevel(tS, smp, u, 0.0); if (s.r < 1e-3) { continue; }      // (empty air costs one lookup)
+    s = smooth3(u);
+    let eg = min(min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), min(u.z, 1.0 - u.z));
+    let den = sdens(s) * smoothstep(0.0, 0.08, eg); if (den < 0.002) { continue; }
+    let od = den * U.smP.x * st / (2.0 * ext) * 6.0; let a = 1.0 - exp(-od);
+    let l4 = textureSampleLevel(tL, smp, u, 0.0); let through = l4.a; let tau = -log(max(through, 1e-4));
     let fresh = clamp(s.g / (s.r + 0.02), 0.0, 1.0);
-    var lit = U.keyCol.rgb * U.smQ.w * (through * hg(cosT, g) + 0.55 * pow(through, 0.35) * hg(cosT, g * 0.5) * 0.5 + 0.15 * pow(through, 0.12));   // straight light, and what has bounced round inside
-    lit += vec3f(U.smL.y) * (0.5 + 0.5 * pow(through, 0.3));
-    acc += tr * a * U.smQ.rgb * mix(0.85, 1.0, fresh) * lit; tr *= 1.0 - a;
+    /* the key light straight on, then the same light bounced about inside, softer and from every side */
+    var lit = tinted(through) * hgA + U.smM.y * clean * (0.55 * tinted(pow(through, 0.35)) * hgB + 0.3 * tinted(pow(through, 0.12)));
+    lit *= mix(1.0, (1.0 - exp(-tau * 4.0 - den * 1.5)) * 1.5, U.smM.z);           // its thin skin darker, so the bulges stand out
+    var col = mix(U.smO.rgb, U.smQ.rgb, fresh) * clean * (lit * U.keyCol.rgb * U.smQ.w + l4.rgb + U.smA.rgb * U.smL.y * (0.5 + 0.5 * pow(through, 0.3)));
+    if (U.smM.w > 0.001) { col *= mix(vec3f(1.0), (0.5 + 0.5 * cos(6.2832 * ((deep + tau * 0.5) * U.smI.x + cosT * 0.5 + U.smI.y + vec3f(0.0, 0.33, 0.67)))) * 1.8, U.smM.w); }
+    deep += od;
+    col += U.smE.rgb * U.smE.w * fresh * fresh * fresh * 4.0;
+    if (U.smW.w > 0.0) { col += U.smW.rgb * U.smW.w * exp(-den * 10.0) * (through * dot(U.keyCol.rgb, vec3f(0.333)) * U.smQ.w * 0.9 + U.smL.y * 2.0 + dot(l4.rgb, vec3f(0.333))); }
+    acc += tr * a * col; tr *= 1.0 - a;
     if (tr < 0.01) { break; }
   }
   return vec4f(min(acc, vec3f(24.0)), 1.0 - tr);
@@ -496,6 +578,7 @@ const WGSL_SHADE_IO = `
 @group(0) @binding(7) var lightGrid: texture_3d<f32>;                   // the light grid: rgb light bounced last frame, a how crowded it is
 @group(0) @binding(8) var<storage, read_write> LACC: array<atomic<i32>>; // where this frame's light is gathered for the next
 @group(0) @binding(9) var<storage, read_write> SPK: array<f32>;           // each particle's sparkle this frame, so links can leave it out
+@group(0) @binding(14) var smokeK: texture_3d<f32>;                      // how much light the smoke leaves: x of the key light, y of the point lights
 @group(0) @binding(10) var<storage, read_write> DZ: array<f32>;           // each particle's depth, so a solid in front of it hides it
 `;
 /* `on(flag, code)`: a kernel is assembled only from the modules that are switched on */
