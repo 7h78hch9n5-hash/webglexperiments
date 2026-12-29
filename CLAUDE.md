@@ -1593,6 +1593,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Cube › Size: `bw` `bh` `bd` (uBox; BOXES in controls.js = the ready ones). A side of 1 is the measure for everything: patterns get more pieces on a longer face (emit(), faceSize()), the floor's and air's light pictures are stretched (uWide, mapUv()), spacing() = the space between cubes stays. vP is always the place in the closed cube, -0.5 to 0.5.
   At 1 x 1 x 1 pictures are as before. When comparing old and new, run the same presets in the same order: clocks add up from one to the next.
   The studio: page.js now hands a page's own drawing in the panel (`build(d, api)`) values and set; without it the Black Cube layer failed to start.
+  It also asks for a page's files afresh each time (cache: 'no-cache'): right after a publish the browser mixed old and new files, and the layer failed with an error. page.js itself can still be up to ten minutes old.
   Checked in the sandbox: stills, frame sequences, desktop, 390 wide, an MP4, the studio layer. NOT: Safari, a real phone, real music, the motion judged by eye.
 
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)

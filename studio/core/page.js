@@ -70,7 +70,8 @@ function deviceFor(G, own) {
 const pages = new Map();
 export function loadPage(slug) {
   if (!pages.has(slug)) pages.set(slug, (async () => {
-    const base = new URL('../../experiments/' + slug + '/', import.meta.url), get = async (u) => { const r = await fetch(new URL(u, base)); if (!r.ok) throw new Error('The gallery page ' + slug + ' could not be read'); return r.text(); };
+    const base = new URL('../../experiments/' + slug + '/', import.meta.url), get = async (u) => { const r = await fetch(new URL(u, base), { cache: 'no-cache' });      // always ask for the newest: old and new files of one page mixed (the browser keeps them ten minutes) do not run
+      if (!r.ok) throw new Error('The gallery page ' + slug + ' could not be read'); return r.text(); };
     const doc = new DOMParser().parseFromString(await get('index.html'), 'text/html');
     const parts = [];
     for (const s of doc.querySelectorAll('script')) {
@@ -285,7 +286,8 @@ export function pageLayer(cfg) {
       const o = Object.assign({}, r); delete o.onChange;
       if (r.type === 'custom') {
         if (!cfg.gl || !r.build) return null;
-        o.build = (d) => { const go = () => { const q = at(path); if (q && q.build) q.build(d, { values: L.run.values, set: (k, v) => host.set(k, v) }); }; if (L.run) go(); else (L.later = L.later || []).push(go); };
+        o.build = (d) => { const go = () => { const q = at(path); if (q && q.build) try { q.build(d, { values: L.run.values, set: (k, v) => host.set(k, v) }); } catch (e) { console.error(e); } };      // a drawing in the panel that fails must not stop the picture
+        if (L.run) go(); else (L.later = L.later || []).push(go); };
         return o;
       }
       if (r.type === 'buttons') {
