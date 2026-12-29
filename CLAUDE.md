@@ -1938,6 +1938,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
 - src/load.js (files to graphics card; the loose points are strewn at load), src/draw.js (one eye at a time straight into the headset's picture, no passes over the finished picture: haze is worked out in each spot's shader, the wet ground
   mirrors a small upside-down picture drawn per eye), src/app.js (panel, walking, WebXR). `at` = where you were put, your own steps come on top; the street repeats every 48 m by moving you back unseen.
   No `discard` in the main wall shader (Apple's chips then skip hidden walls); pieces with holes and the melting street have shaders of their own.
-- In the headset: hold a pinch = walk (hand steers), short pinch on the ground = jump, both hands = walls or points. Auto detail lowers haze, mirrors, points in three steps when it falls behind; leaving shows the average pictures a second in the card.
+- In the headset: hold a pinch = walk (hand steers), short pinch on the ground = jump, both hands = walls or points. Auto detail (DETAIL in app.js) starts one step down, lowers haze, mirrors, points and at last the size of the picture (a new layer) when it falls behind, and remembers where it ended; leaving shows the average pictures a second in the card.
   No chain / grid: the shared effects can't run in a headset (the panel says nothing about that).
+- Mac Studio (M1 Ultra), two eyes of 1900 x 1800, drawn and read back: 8 to 13 ms at full detail, about 6 one step down, points 3; most of it is fixed cost, not pixels. NOT on a real headset yet: speed and comfort there are unknown.
 - Tested with a pretend headset (iwer, npm, `installRuntime({forceInstall: true})`; stub `__alley.D.draw` to test walking at full speed in software GL).

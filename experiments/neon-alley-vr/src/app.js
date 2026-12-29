@@ -38,7 +38,7 @@ const TABS = [
     ]},
     {name: 'Picture', rows: [
       {k: 'sharp', label: 'Sharpness', min: .6, max: 1.6, step: .05, value: 1, neutral: false, format: pct, tip: 'Used the next time you enter. Above 100% is crisper and costs more.'},
-      {k: 'quality', label: 'Detail', options: [['auto', 'Auto'], ['high', 'High'], ['low', 'Light']], value: 'auto', seg: true, tip: 'Auto lowers the haze and the mirrors a step when the headset falls behind.'},
+      {k: 'quality', label: 'Detail', options: [['auto', 'Auto'], ['high', 'High'], ['low', 'Light']], value: 'auto', seg: true, tip: 'Auto lowers the haze and the mirrors a step when the headset falls behind, and in the end draws a smaller picture.'},
     ]},
   ]},
 ];
@@ -91,7 +91,8 @@ function step(dx, dz, head) {
 function middle(x, z) { const n = Math.floor(z / -ST.LEN), X = x - n * ST.JOG, Z = z + n * ST.LEN, {JOG, TURN} = ST; let best = [0, 0], d = 1e9; for (const [a, b] of [[0, Math.max(Z, TURN)], [Math.max(0, Math.min(JOG, X)), TURN], [JOG, Math.min(Z, TURN)]]) { const e = Math.hypot(a - X, b - Z); if (e < d) { d = e; best = [a + n * JOG, b - n * ST.LEN]; } } return best; }
 
 // ---------- one moment on ----------
-const DETAIL = [{mirror: .5, steps: 9}, {mirror: .4, steps: 7}, {mirror: .33, steps: 5}, {mirror: .25, steps: 3}];
+const DETAIL = [{mirror: .5, steps: 9}, {mirror: .4, steps: 7}, {mirror: .33, steps: 5}, {mirror: .25, steps: 3}, {mirror: .25, steps: 3, size: .82}, {mirror: .25, steps: 3, size: .66}], LEAST = DETAIL.length - 1;   // the last two also draw a smaller picture
+const KEPT = 'neon-alley-vr-level', keptLevel = () => { try { return Math.min(LEAST, Math.max(1, (+localStorage.getItem(KEPT) || 0) - 1)); } catch (e) { return 1; } };
 let level = 0, jump = null;
 function advance(dt, moving) {
   if (!paused) { S.t += dt; S.air += dt * V.pace; } while (zaps.length && S.t - zaps[0].t > 1) zaps.shift(); for (let i = 1; i < 256; i++) levels[i] = Math.round(255 * burns(i));
@@ -100,7 +101,7 @@ function advance(dt, moving) {
   S.edge += ((moving ? V.edge : 0) - S.edge) * Math.min(1, dt * 5);
   if (jump) { jump.t += dt; if (jump.t > .14 && jump.to) { step(0, 0, jump.head); at.x = jump.to[0] - jump.head[0]; at.z = jump.to[1] - jump.head[2]; step(0, 0, jump.head); jump.to = null; } S.black = jump.to ? jump.t / .14 : Math.max(0, 1 - (jump.t - .14) / .22); if (S.black <= 0) jump = null; } else S.black = Math.max(0, S.black - dt * .8);
 }
-const lookNow = d => ({time: S.air, levels, solid: S.solid, gather: S.gather, contrast: V.contrast, bright: V.bright, haze: V.haze, patch: V.patch, glow: V.glow, glowsize: V.glowsize, wet: V.wet, puddles: V.puddles, shine: V.shine, dots: V.dots * (1 - .2 * (inside && V.quality === 'auto' ? level : 0)), dot: V.dot, drift: V.drift, edge: S.edge * .92, black: S.black, ...d});
+const lookNow = d => ({time: S.air, levels, solid: S.solid, gather: S.gather, contrast: V.contrast, bright: V.bright, haze: V.haze, patch: V.patch, glow: V.glow, glowsize: V.glowsize, wet: V.wet, puddles: V.puddles, shine: V.shine, dots: V.dots * (1 - .2 * (inside && V.quality === 'auto' ? Math.min(3, level) : 0)), dot: V.dot, drift: V.drift, edge: S.edge * .92, black: S.black, ...d});
 
 // ---------- on an ordinary screen ----------
 let hold = null, last = 0, inside = null;
@@ -126,27 +127,28 @@ requestAnimationFrame(frame);
 async function enter() {
   if (inside || !A) return; let session; enterBtn.disabled = true;
   try { session = await navigator.xr.requestSession('immersive-vr', {optionalFeatures: ['local-floor']}); } catch (e) { enterBtn.disabled = false; say('The headset did not let the page in (' + (e.message || e.name) + '). Press Enter once more and allow it.'); return; }
-  let space, up = 0;
+  let space, up = 0; const first = V.quality === 'auto' ? keptLevel() : 0;
+  const surface = size => { const l = new XRWebGLLayer(session, gl, {antialias: true, alpha: false, depth: true, framebufferScaleFactor: V.sharp * (size || 1)}); try { if (l.fixedFoveation != null) l.fixedFoveation = .5; } catch (e) {} return l; };   // (coarser toward the rim, where the headset can)
   try {
     if (gl.makeXRCompatible) await gl.makeXRCompatible();
-    session.updateRenderState({baseLayer: new XRWebGLLayer(session, gl, {antialias: true, alpha: false, depth: true, framebufferScaleFactor: V.sharp}), depthNear: .05, depthFar: 200});
+    session.updateRenderState({baseLayer: surface(DETAIL[first].size), depthNear: .05, depthFar: 200});
     try { space = await session.requestReferenceSpace('local-floor'); } catch (e) { space = await session.requestReferenceSpace('local'); up = 1.6; }
   } catch (e) { session.end().catch(() => {}); enterBtn.disabled = false; say('The headset could not show the alley: ' + (e.message || e.name)); return; }
-  inside = session; hold = null; card.hidden = true; S.solid = -2; S.gather = 1; S.black = 1; level = 0;
-  const hands = new Map(), stat = {n: 0, t: 0, slow: 0, low: 0, size: '', most: 0}; let was = 0, swapped = false, best = 1 / 90, avg = 1 / 90, bad = 0;
+  inside = session; hold = null; card.hidden = true; S.solid = -2; S.gather = 1; S.black = 1; level = first;
+  const hands = new Map(), stat = {n: 0, t: 0, slow: 0, low: 0, size: '', most: first}; let was = 0, swapped = false, best = 1 / 90, avg = 1 / 90, bad = 0;
   session.addEventListener('selectstart', e => { hands.set(e.inputSource, {t: performance.now(), from: null, dir: null}); if (hands.size > 1) { swapped = true; change(); } });
   session.addEventListener('selectend', e => { const h = hands.get(e.inputSource); hands.delete(e.inputSource); if (h && !swapped && V.jumps && !jump && performance.now() - h.t < 330 && h.from && h.dir[1] < -.12) { const s = h.from[1] / -h.dir[1]; let x = h.from[0] + h.dir[0] * s, z = h.from[2] + h.dir[2] * s; const l = Math.hypot(x - h.head[0] - at.x, z - h.head[2] - at.z), most = 9; if (l > most) { x = h.head[0] + at.x + (x - h.head[0] - at.x) * most / l; z = h.head[2] + at.z + (z - h.head[2] - at.z) * most / l; }
     for (let k = 1; k > .1; k -= .06) { const X = h.head[0] + at.x + (x - h.head[0] - at.x) * k, Z = h.head[2] + at.z + (z - h.head[2] - at.z) * k; if (free(X, Z)) { jump = {t: 0, to: [X, Z], head: h.head.slice()}; break; } } } if (!hands.size) swapped = false; });
   session.addEventListener('end', () => { inside = null; enterBtn.disabled = false; card.hidden = false; last = performance.now(); S.edge = 0; jump = null; S.black = 0;
-    say(stat.n ? `Last visit: ${Math.round(stat.n / stat.t)} pictures a second on average, ${stat.size} for each eye${stat.most ? `, haze and mirrors lowered ${stat.most} of 3 steps` : ', full detail'}.` : ''); });
+    say(stat.n ? `Last visit: ${Math.round(stat.n / stat.t)} pictures a second on average, ${stat.size} for each eye${stat.most ? `, detail lowered ${stat.most} of ${LEAST} steps` : ', full detail'}.` : ''); });
   const tick = (now, f) => {
     session.requestAnimationFrame(tick); const real = was ? (now - was) / 1000 : 1 / 90, dt = Math.min(real, .05); was = now; const pose = f.getViewerPose(space); panel.tick(dt); if (!pose) return;
-    // how well it keeps up: a step less haze and mirror when too many pictures come late
-    if (real < .5) { stat.n++; stat.t += real; avg += (real - avg) * .02; if (real > .004) best = Math.min(best, Math.max(real, 1 / 120)); bad = avg > 1 / 75 ? bad + real : Math.max(0, bad - real); if (V.quality === 'auto' && bad > 2 && level < 3 && S.gather === 0) { level++; bad = -2; avg = 1 / 90; stat.most = Math.max(stat.most, level); } }
+    // how well it keeps up: a step less haze and mirror, in the end a smaller picture, when too many pictures come late
+    if (real < .5) { stat.n++; stat.t += real; avg += (real - avg) * .02; if (real > .004) best = Math.min(best, Math.max(real, 1 / 120)); bad = avg > 1 / 75 ? bad + real : Math.max(0, bad - real); if (V.quality === 'auto' && bad > 1.5 && level < LEAST && S.gather === 0) { level++; bad = -1; if (DETAIL[level].size) try { session.updateRenderState({baseLayer: surface(DETAIL[level].size)}); } catch (e) { console.warn(e); } try { localStorage.setItem(KEPT, level); } catch (e) {} avg = 1 / 90; stat.most = Math.max(stat.most, level); } }
     const p = pose.transform.position, head = [p.x, p.y, p.z]; let go = false;
     for (const [src, h] of hands) { const r = f.getPose(src.targetRaySpace, space); if (r) { const m = r.transform.matrix, o = r.transform.position; h.dir = [-m[8], -m[9], -m[10]]; h.from = [o.x + at.x, o.y + up, o.z + at.z]; h.head = head; } if (!h.dir || swapped || performance.now() - h.t < 330) continue; const l = Math.hypot(h.dir[0], h.dir[2]); if (l > .15) h.way = [h.dir[0] / l, h.dir[2] / l]; if (!h.way) continue; h.pace = Math.min(1, (h.pace || 0) + dt * 2.2); step(h.way[0] * V.walk * h.pace * dt, h.way[1] * V.walk * h.pace * dt, head); go = true; }
     if (!go) step(0, 0, head); advance(dt, go);
-    const layer = session.renderState.baseLayer, eyes = pose.views.map(v => { const q = layer.getViewport(v); return {view: D.mul(v.transform.inverse.matrix, shift(-at.x, -up, -at.z)), proj: v.projectionMatrix, port: [q.x, q.y, q.width, q.height]}; }).filter(e => e.port[2] > 0); if (!stat.size && eyes[0]) stat.size = eyes[0].port[2] + ' × ' + eyes[0].port[3];
+    const layer = session.renderState.baseLayer, eyes = pose.views.map(v => { const q = layer.getViewport(v); return {view: D.mul(v.transform.inverse.matrix, shift(-at.x, -up, -at.z)), proj: v.projectionMatrix, port: [q.x, q.y, q.width, q.height]}; }).filter(e => e.port[2] > 0); if (eyes[0]) stat.size = eyes[0].port[2] + ' × ' + eyes[0].port[3];
     D.draw(lookNow(DETAIL[V.quality === 'low' ? 2 : V.quality === 'high' ? 0 : level]), eyes, layer.framebuffer);
   };
   session.requestAnimationFrame(tick);
