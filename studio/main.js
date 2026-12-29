@@ -18,7 +18,7 @@ import { hasLooks, lookAt, lookValues, lookFx, setLookValue, setLookFx, setLook,
 import { playRows, playChange, tickSteps, redrawSteps } from './steps.js';
 import { ensurePlay, playOf, placePat } from './core/play.js';
 import { createLive } from './core/live.js';
-import { createLibrary } from './library.js';
+import { createLibrary, presetPic } from './library.js';
 import { createCanvasTool, cropLayers } from './canvas-size.js';
 import { openPicture, pictureSize, sendPicture } from './picture.js';
 import { signalsTab, motionTabs, openKnobEd, ioDefaults, specOf, controlsOf, forgetSpecs, markModded, tickSignals, inlineTabs, attachMenu, markInline, learnNote, firstTrack, tracksUsed } from './signals.js';
@@ -81,6 +81,7 @@ const engine = createEngine(gl, {
   error(what, msg) { say((what && what.name ? what.name + ': ' : '') + msg); },
   ready(layer) { forgetSpecs(); if (booted && comp.sel === layer.id) buildInspector(); },
   trigger() {},
+  preset(layer, name) { if (insp && inspFor === layer.id.replace('~', '')) insp.applyPreset(name); },
   refresh(layer) { if (insp && inspFor === layer.id.replace('~', '')) insp.refresh(); },
   // a video layer hands its sound to Signals: it plays with the clock and gives the hits
   useSound(file) {
@@ -108,7 +109,8 @@ midi.onstart = () => clock.seekBeats(0);
 // hits() = how many hits of each band so far: Threshold's "on a kick / snare / hi-hat" choices (scan lines, laser flashes,
 // portals, strobe waves, size changes) count them, as on the gallery's Sound tab
 const HITS = { kick: 0, snare: 0, hat: 0, loud: 0 }, FORCE = {};
-C.sound = { on: () => sound.mode === 'input' || (sound.mode === 'file' && !!sound.buffer), level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0, hits: () => ({ ...HITS }),
+C.sound = { get name() { return comp.io.sndName || ''; }, has: () => sound.mode === 'file' && !!sound.buffer, time: () => clock.t, playing: () => clock.playing,
+  on: () => sound.mode === 'input' || (sound.mode === 'file' && !!sound.buffer), level: (b) => sound.levels[b === 'level' ? 'all' : b] || 0, hits: () => ({ ...HITS }),
   // for layers that hear the sound themselves: the opened file, the live input's ears (an analyser), a file's hits all at once
   buffer: () => (sound.mode === 'file' ? sound.buffer : null), ears: () => (sound.mode === 'input' ? sound.ears : null), all: (band) => sound.allHits(band),
   // how loud a band is at a second of the file (live input: now), and how strong each band's last hit was
@@ -632,7 +634,7 @@ function buildInspector() {
       if (bl) { bl.name = name; bl.src = (built ? 'p:' : 'u:') + (built ? name : (u || {}).id); delete bl.edited; if (u && !built && L.lookFx !== false) setLook(bl, { name, src: bl.src, fx: fxPart(L, u) }); }
       else {
         knobsT = 0; keepKnobs(performance.now());      // (its LFOs went with the kit's preset; a look on the timeline keeps them)
-        const i2 = engine.layerInst(L.id); if (i2 && i2.preset) i2.preset();
+        const i2 = engine.layerInst(L.id); if (i2 && i2.preset) i2.preset(name);
         if (u && !built) {                     // a saved look on a layer without a timeline of them: its effects take the place of the layer's
           const left = L.fx.slice();
           (u.fx || []).forEach((x) => { let f = left.find((q) => q.kind === x.kind); if (f) left.splice(left.indexOf(f), 1); else if (EFFECTS[x.kind]) { f = newFx(comp, x.kind, {}); L.fx.push(f); } if (f) { f.on = x.on; Object.assign(f.values, JSON.parse(JSON.stringify(x.values))); } });
@@ -658,10 +660,12 @@ function buildInspector() {
     presets: presets || false, user: L ? libOf(L.kind).map((u) => ({ name: u.name, values: u.values })) : [], keep,
     onUser: (a, name) => { if (!L) return; if (a === 'save') { saveLook(L, name); say('Saved. It is in every composition\'s list of looks.'); } else libPut(lib().filter((x) => !(x.kind === L.kind && x.name === name))); },
     shortcuts, tabs, onPreset: onPreset || undefined,
+    presetThumb: L && LAYERS[L.kind] ? (name) => (presets || []).some((q) => q.name === name) ? presetPic(L.kind, LAYERS[L.kind], name) : null : undefined,
     onChange: (k, v) => { if (!knobTick) onChange(k, v); },     // an LFO moving the knob on screen is not a change
     onTab: (id) => { lastTab[inspFor] = id; },
   });
   insp.load(values);
+  for (const k of keep) if (k in values && insp.get(k) !== undefined && insp.get(k) !== values[k]) insp.set(k, values[k], true);      // (load leaves out what presets leave alone, such as the place, the scene or a file)
   const kn = comp.knobs[inspFor] || {};
   for (const k in kn) insp.setLfo(k, kn[k]);
   knobsSeen = JSON.stringify(insp.lfos());

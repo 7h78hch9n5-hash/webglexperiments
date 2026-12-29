@@ -1,4 +1,4 @@
-/* Built by scripts/build-kit.js from kit/src/ (build a0e6f712ba). Do not edit; edit kit/src/ or kit/gallery.js. */
+/* Built by scripts/build-kit.js from kit/src/ (build 669948bea7). Do not edit; edit kit/src/ or kit/gallery.js. */
 /* =============================================================== panel.js
    The Confluence control kit: a schema-driven panel of knobs.
 
@@ -877,6 +877,7 @@ function createPanel(spec) {
   function chipSel(def, opts) {
     const k = def.k;
     if (def.list) return makeList(def, opts);   // [project] 2026-12-08
+    if (def.gallery) return makeGallery(def, opts);   // [quiet] 2026-12-29
     if (def.shapes || def.icons) return makeShapes(def, opts);
     return makeSel({ label: def.label || k, tipId: def.tip && 'ctlt_' + k, opts, steps: def.steps, seg: def.seg,   // [quiet] seg: true = the segmented picker (as in pop-ups)
       get: () => values[k],
@@ -914,6 +915,49 @@ function createPanel(spec) {
     const btns = opts.map(p => { const b = el('button', 'ctl-shape', shapeSvg(p[0], def.icons) + '<span>' + esc(p[1]) + '</span>'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.v = String(p[0]);
       b.addEventListener('click', () => { if (String(values[k]) !== String(p[0])) { values[k] = base[k] = p[0]; activePreset = null; refreshPresetChips(); persist(); fire(k, p[0]); } paint(); }); cell.appendChild(b); return b; });
     const paint = () => btns.forEach(b => b.setAttribute('aria-checked', b.dataset.v === String(values[k]) ? 'true' : 'false'));
+    paint();
+    const list = el('div', 'ctl-opts'); list.hidden = true;
+    return { cell, list, wrap: list, lbl: null, paint };
+  }
+  /* [quiet] 2026-12-29: gallery: true draws a choice of many things (scenes…) as what is chosen now, with its picture, and a window of
+     pictures that opens beside the panel. Options are [value, name, a line about it, the heading it stands under]; pics(value) gives a
+     picture's address (none: only the name). onPick(value) is called when a person picks one, also the one that is chosen already */
+  function makeGallery(def, opts) {
+    const k = def.k, pic = v => { const s = el('span', 'ctl-galpic'), u = def.pics ? def.pics(v) : null; if (u) { const im = new Image(); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.draggable = false; im.onerror = () => im.remove(); im.src = u; s.appendChild(im); } else { s.classList.add('ctl-galnone'); s.textContent = '+'; } return s; };
+    const cell = el('button', 'ctl-galnow'); cell.type = 'button'; cell.setAttribute('aria-haspopup', 'dialog'); cell.setAttribute('aria-expanded', 'false');
+    let pop = null, shown = null;
+    const paint = () => {
+      const o = opts.find(p => String(p[0]) === String(values[k])) || opts[0]; if (!o) return;
+      if (shown !== o[0]) { shown = o[0]; cell.textContent = '';
+        const t = el('span', 'ctl-galtxt', '<small>' + esc(def.label || '') + '</small><b>' + esc(o[1]) + '</b><i>' + esc(def.change || 'See all ' + opts.length) + '</i>'); cell.append(pic(o[0]), t); cell.setAttribute('aria-label', (def.label ? def.label + ': ' : '') + o[1] + '. ' + (def.change || 'See all')); }
+      if (pop) pop.querySelectorAll('.ctl-galtile').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(values[k]) ? 'true' : 'false'));
+    };
+    const close = back => { if (!pop) return; pop.remove(); const i = KE.indexOf(pop); if (i >= 0) KE.splice(i, 1); pop = null; cell.setAttribute('aria-expanded', 'false'); off.abort(); if (back) cell.focus({ preventScroll: true }); };
+    let off = null;
+    const place = () => {                                      // beside the panel, on the side with more room; over everything on a phone
+      if (!pop) return; const VW = document.documentElement.clientWidth, VH = document.documentElement.clientHeight, r = root.getBoundingClientRect(), left = Math.max(0, Math.min(r.left, VW)), right = Math.max(0, VW - r.right), room = Math.max(left, right) - 24;
+      if (room < 340) { pop.style.left = '8px'; pop.style.width = (VW - 16) + 'px'; pop.style.top = '8px'; pop.style.maxHeight = (VH - 16) + 'px'; return; }
+      const w = Math.min(760, room); pop.style.width = w + 'px'; pop.style.left = (left >= right ? r.left - 12 - w : r.right + 12) + 'px'; pop.style.maxHeight = Math.min(820, VH - 24) + 'px';
+      pop.style.top = Math.max(12, Math.min(cell.getBoundingClientRect().top - 40, VH - pop.offsetHeight - 12)) + 'px';
+    };
+    const open = () => {
+      pop = el('div', 'ctl-panel ctl-qpop ctl-gal' + (QS ? ' qs' : ''), '<div class="ctl-qhead"><b>' + esc(def.label || k) + '</b><button type="button" class="ctl-icon" aria-label="Close">' + ICON_HIDE + '</button></div>');
+      pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', def.label || k); pop.querySelector('.ctl-icon').addEventListener('click', () => close(true));
+      ['pointerdown', 'touchstart', 'touchmove', 'wheel'].forEach(ev => pop.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
+      let grid = null, head = null;
+      opts.forEach(p => {
+        if (!grid || (p[3] || '') !== head) { head = p[3] || ''; if (head) pop.appendChild(el('div', 'ctl-galhead', esc(head))); grid = el('div', 'ctl-galgrid'); pop.appendChild(grid); }
+        const b = el('button', 'ctl-galtile'); b.type = 'button'; b.dataset.v = String(p[0]); b.append(pic(p[0]), el('b', '', esc(p[1]))); if (p[2]) b.append(el('small', '', esc(p[2])));
+        b.addEventListener('click', () => { const v = p[0]; close(true); if (String(values[k]) !== String(v)) { values[k] = base[k] = v; activePreset = null; refreshPresetChips(); persist(); fire(k, v); } paint(); if (def.onPick) def.onPick(v); });
+        grid.appendChild(b);
+      });
+      (KE.push(pop), (opt.mount || document.body).appendChild(pop)); cell.setAttribute('aria-expanded', 'true'); paint(); place();
+      off = new AbortController(); const on = (t, e, f) => t.addEventListener(e, f, { capture: true, signal: off.signal });
+      on(window, 'resize', place); on(document, 'pointerdown', e => { if (!pop.contains(e.target) && !cell.contains(e.target)) close(); });
+      on(window, 'keydown', e => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); close(true); } });
+      const at = pop.querySelector('[aria-pressed="true"]'); if (at) { at.scrollIntoView({ block: 'nearest' }); at.focus({ preventScroll: true }); }
+    };
+    cell.addEventListener('click', () => (pop ? close(true) : open()));
     paint();
     const list = el('div', 'ctl-opts'); list.hidden = true;
     return { cell, list, wrap: list, lbl: null, paint };

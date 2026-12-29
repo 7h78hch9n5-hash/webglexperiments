@@ -107,7 +107,7 @@ CloudFlight.createView = async function (gl, cellsUrl) {
     const sun = direction(P.bearing * rad, P.elevation * rad);
     const base = {span: c.span, kind: c.kind, alone: P.alone ? 1 : 0, origin: [0, c.center, 0], offset, sun, extinction: c.extinction * P.density, erosion: P.erosion, growth: P.grow, age: P.age, cells: 0, form: 1, field: 2, lighting: 3};
     const sid = [fid, P.erosion.toFixed(2), P.grow.toFixed(2)].join(), k = Math.floor(P.age / STEP), part = P.age / STEP - k; let step = false;
-    changed = sid !== fieldKey;
+    changed = sid !== fieldKey || !!P.exact; if (P.exact) lightKey = '';      // exact: another moment is jumped to (the studio), so nothing of the last one may be left
     if (changed || k < at || k > at + 1) { make(keys[0], base, k); make(keys[1], base, k + 1); at = k; done = 0; }
     else if (k === at + 1) { make(keys[2], base, k + 1, done, SLABS); keys.push(keys.shift()); at = k; done = 0; step = true; }
     if (part > 0) { const to = Math.min(SLABS, Math.ceil(part * SLABS) + 1); if (to > done) { make(keys[2], base, k + 2, done, to); done = to; } }
