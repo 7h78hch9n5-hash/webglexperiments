@@ -7,6 +7,9 @@ const ch = (k, label, value, options, tip, more) => Object.assign({ k, label, ty
 const sub = (text, when) => Object.assign({ type: 'sub', text }, when ? { when } : {});
 const B = { land: 'on' }, FLAT = { land: 'off' };
 const GOES = [['steady', 'Evenly'], ['step', 'Step by step'], ['swing', 'Back and forth']], W = { mon: 'on', mway: '!same' }, OWNUP = { ...W, mrise: '>0', mrshape: 'own' }, MOVES = v => v.mon === 'on' && v.mway !== 'same' && ((v.mrise > 0 && v.mrshape === 'own') || v.mspin !== 0);
+const OPENED = { shutter: '>0' }, AMONG = v => v.rm !== 'off' && v.mon === 'on' && v.rmat === 'field', ROUND = v => v.rm !== 'off' && !AMONG(v);        // the room's lights: standing in the field, or round the cube
+const BOXES = { Cube: [1, 1, 1], Tower: [1, 3, 1], Slab: [1, 2.25, .25], Plate: [2.4, .3, 2.4], Beam: [4, .5, .5], Wall: [4, 1.6, .2] };
+Cube.BOXES = BOXES;
 const LIT = v => v.under > 0 || v.sides > 0 || v.top > 0;
 
 Cube.TABS = [
@@ -83,6 +86,12 @@ Cube.TABS = [
     ] },
   ] },
   { id: 'cube', name: 'Cube', groups: [
+    { name: 'Size', open: true, rows: [
+      { type: 'buttons', buttons: Object.keys(BOXES).map(n => ({ label: n, onClick: () => Cube.useBox(n) })) },
+      sl('bw', 'Width', .1, 6, 1, x2, 'Left to right, seen from Camera › Angle 0°. The light patterns keep the size of their pieces: a longer side gets more of them. In a field the space between the cubes stays the same.'),
+      sl('bh', 'Height', .1, 6, 1, x2),
+      sl('bd', 'Depth', .1, 6, 1, x2),
+    ] },
     { name: 'Surface', open: true, rows: [
       sl('bevel', 'Edge rounding', .001, .2, .01, v => (v * 100).toFixed(1) + '%'),
       sl('grit', 'Texture', 0, 1, .4, off(pct), 'A fine leathery grain that catches the light.'),
@@ -111,7 +120,7 @@ Cube.TABS = [
       sl('mirwave', 'Uneven', 0, 1, .08, off(pct), 'Bends what it shows, like old glass or liquid metal.', { when: { mirror: '>0' } }),
     ] },
     { name: 'Frames', open: true, rows: [
-      sl('frames', 'Frames', 0, 6, 0, off(v => String(Math.round(v))), 'Thin outlines of the cube around it, one larger than the next.', { step: 1 }),
+      sl('frames', 'Frames', 0, 6, 0, off(v => String(Math.round(v))), 'Thin outlines of the cube around it, one larger than the next. In a field every cube has them, lit as it is.', { step: 1 }),
       sl('fgap', 'Spacing', .03, 1, .28, pct, '', { when: { frames: '>0' } }),
       sl('ftwist', 'Each turned by', -45, 45, 0, deg, 'Every frame turns this much further than the one inside it.', { when: { frames: '>0' } }),
       sl('fspin', 'Turning', -30, 30, 0, v => (v ? Math.round(v) + '°/s' : 'still'), 'The outer frames turn further.', { when: { frames: '>0' } }),
@@ -123,21 +132,23 @@ Cube.TABS = [
   ] },
   { id: 'room', name: 'Room', groups: [
     { name: 'Lights in the room', open: true, rows: [
-      ch('rm', 'Tubes of light', 'off', [['off', 'None'], ['bars', 'Upright, in a ring'], ['hoops', 'Square hoops round it'], ['roof', 'Overhead']], 'They light the floor and the haze, and show in the cube: faintly while it is black, sharply when it is a mirror (Cube › Mirror).'),
+      ch('rm', 'Tubes of light', 'off', [['off', 'None'], ['bars', 'Upright'], ['hoops', 'Square hoops'], ['roof', 'Overhead']], 'Round a single cube: a ring of bars, hoops round it, a ceiling. In a field: an avenue of bars, gates to fly through, or bars across overhead. They light the floor and the haze, and show in the cube: faintly while it is black, sharply when it is a mirror (Cube › Mirror).'),
       sl('rmp', 'Brightness', .1, 6, 1.6, x2, '', { when: { rm: '!off' } }),
+      ch('rmat', 'They stand', 'field', [['field', 'In the field'], ['you', 'Round the middle']], 'In the field: between the cubes, and they come by with them when it travels. Round the middle: they stay where they are while the cubes pass through.', { seg: true, when: { rm: '!off', mon: 'on' } }),
       { k: 'c3', type: 'color', label: 'Their colour', value: '#ff4a2e' },
-      sl('rmn', 'How many', 1, 24, 12, v => String(Math.round(v)), 'At most four hoops. A single hoop travels up and down.', { step: 1, when: { rm: '!off' } }),
-      sl('rmr', 'Away from the cube', .8, 10, 2.6, x2, '', { when: { rm: '!off' } }),
+      sl('rmn', 'How many', 1, 24, 12, v => String(Math.round(v)), 'At most four hoops round a cube, six gates in a field. A single hoop round a cube travels up and down.', { step: 1, when: { rm: '!off' } }),
+      sl('rmgap', 'One every', 1, 8, 2, v => (Math.round(v) === 1 ? 'row' : Math.round(v) + ' rows'), 'How far apart they stand, in rows of cubes.', { step: 1, when: AMONG }),
+      sl('rmr', 'Away from the cube', .8, 10, 2.6, x2, 'In a field: how wide the avenue, the gates or the ceiling are.', { when: { rm: '!off' } }),
       sl('rmh', 'Height', .1, 6, 1.8, x2, 'Of a bar, of the stack of hoops, or of the ceiling.', { when: { rm: '!off' } }),
       sl('rmy', 'Starts at', .01, 3, .05, x2, 'How far above the floor.', { when: { rm: '!off' } }),
       sl('rmw', 'Thickness', .003, .15, .018, v => (v * 100).toFixed(1) + '%', '', { when: { rm: '!off' } }),
-      sl('rmturn', 'Turned to', -180, 180, 18, deg, '', { when: { rm: '!off' } }),
+      sl('rmturn', 'Turned to', -180, 180, 18, deg, '', { when: ROUND }),
       sub('They play', { rm: '!off' }),
       ch('rmway', 'Plays', 'still', [['still', 'Still'], ['turn', 'One after another'], ['random', 'At random']], '', { seg: true, when: { rm: '!off' } }),
       sl('rmrate', 'Speed', -4, 4, 1, v => (v ? f2(v) + (Math.abs(v) === 1 ? ' step' : ' steps') : 'still'), 'Steps a beat, or a second (Motion › Speed goes by). Four steps are once round.', { when: v => v.rm !== 'off' && (v.rmway !== 'still' || v.rm === 'hoops') }),
       sl('rmwaves', 'Waves at once', 1, 4, 1, v => String(Math.round(v)), '', { step: 1, when: { rm: '!off', rmway: 'turn' } }),
       sl('rmtail', 'Fades fast', .5, 30, 5, v => v.toFixed(1), '', { when: { rm: '!off', rmway: '!still' } }),
-      sl('rmspin', 'Circles', -90, 90, 0, v => (v ? v.toFixed(0) + '°/s' : 'still'), 'All of them, round the cube.', { when: { rm: '!off' } }),
+      sl('rmspin', 'Circles', -90, 90, 0, v => (v ? v.toFixed(0) + '°/s' : 'still'), 'All of them, round the cube.', { when: ROUND }),
     ] },
     { name: 'Field of cubes', open: true, rows: [
       ch('mon', 'Cubes', 'off', [['off', 'One'], ['on', 'A field']], 'More of the same cube, in rows over the wet floor. Everything you set for the cube goes for all of them.', { seg: true }),
@@ -182,9 +193,10 @@ Cube.TABS = [
       sl('mrlate', 'After the light', 0, .5, 0, off(pct), 'It moves this much later than its light comes on.', { when: MOVES }),
       sub('Travel', { mon: 'on' }),
       ch('mtgo', 'The field comes', 'steady', [['steady', 'Steadily'], ['step', 'Row by row']], 'A flight without end. Best with Camera › Angle at 0° and Sideways at half the spacing, so you go between the rows.', { seg: true, when: { mon: 'on' } }),
-      sl('mtravel', 'Speed', -4, 4, 0, v => (v ? f2(v) + ' /s' : 'still'), 'Above 0 toward you, below 0 away.', { when: { mon: 'on', mtgo: 'steady' } }),
+      ch('mtdir', 'Direction', 'fwd', [['fwd', 'Forward'], ['rev', 'Reverse']], 'Reverse: you fly backward and the cubes run off into the distance. It slows down and turns round, it doesn\'t jump. Also Turn round on the bar (key R).', { seg: true, when: { mon: 'on' } }),
+      sl('mtravel', 'Speed', -4, 4, 0, v => (v ? f2(v) + ' /s' : 'still'), 'Going forward: above 0 toward you, below 0 away.', { when: { mon: 'on', mtgo: 'steady' } }),
       ch('mtevery', 'Moves every', '1', [['0.5', '½ beat'], ['1', 'Beat'], ['2', '2 beats'], ['4', 'Bar']], '', { when: { mon: 'on', mtgo: 'step' } }),
-      sl('mtrows', 'Rows a move', -4, 4, 1, v => (v ? String(Math.round(v)) : 'still'), 'Below 0 the field goes away from you.', { step: 1, when: { mon: 'on', mtgo: 'step' } }),
+      sl('mtrows', 'Rows a move', -4, 4, 1, v => (v ? String(Math.round(v)) : 'still'), 'Going forward: above 0 toward you, below 0 away.', { step: 1, when: { mon: 'on', mtgo: 'step' } }),
       ch('mtease', 'Each move', 'smooth', Cube.motion.EASES, '', { when: { mon: 'on', mtgo: 'step' } }),
       sl('mtrest', 'Rests', 0, .9, .25, off(pct), 'How much of each move it stands still.', { when: { mon: 'on', mtgo: 'step' } }),
     ] },
@@ -272,6 +284,7 @@ Cube.TABS = [
       sl('aim', 'Looks at', -1.5, 4, .5, x2, 'Height of the spot in the middle of the picture. Below 0 the reflection fills it.'),
       sl('aimx', 'Sideways', -4, 4, 0, f2, 'Puts the cube off the middle. Or drag with the right button.'),
       sl('roll', 'Tilts', -180, 180, 0, deg),
+      sl('rollsp', 'Constant roll', -90, 90, 0, v => (v ? v.toFixed(0) + '°/s' : 'off'), 'The camera keeps rolling round the way it looks. 6 is once round in a minute, 90 in four seconds. Off: it turns back level.'),
       sl('ease', 'Follows softly', 0, 4, .35, off(v => v.toFixed(2) + ' s'), 'The camera has weight: it takes this long to get where you put it.'),
     ] },
     { name: 'Shots', open: true, rows: [
@@ -285,7 +298,6 @@ Cube.TABS = [
     ] },
     { name: 'Moves', open: true, rows: [
       sl('orbit', 'Circles', -90, 90, 0, v => (v ? v.toFixed(0) + '°/s' : 'still'), 'Round and round the cube.'),
-      sl('rollsp', 'Rolls over', -45, 45, 0, v => (v ? v.toFixed(0) + '°/s' : 'still'), 'The horizon turns.'),
       sub('To and fro'),
       sl('movet', 'One move takes', 2, 90, 25, v => Math.round(v) + ' s'),
       sl('swing', 'Swings', 0, 120, 0, off(deg), 'From side to side round the cube.'),
@@ -306,6 +318,17 @@ Cube.TABS = [
       ch('focuson', 'Focus on', 'cube', [['cube', 'The cube'], ['near', 'The floor before it'], ['own', 'A distance']], '', { seg: true, when: { dof: '>0' } }),
       sl('focus', 'Distance', .1, 15, 2.5, x2, '', { when: { dof: '>0', focuson: 'own' } }),
     ] },
+    { name: 'Slow shutter', open: true, rows: [
+      sl('shutter', 'Shutter open', 0, 8, 0, off(v => v.toFixed(2) + ' s'), 'All the light that falls in while the shutter is open is added up, as in a long photo: what moves becomes a streak, what lingers burns in. Try it with travel, constant roll or a turning cube.', { step: .05 }),
+      ch('shutway', 'Pictures', 'flow', [['flow', 'Flowing'], ['shots', 'Shot by shot'], ['build', 'Filling up']], 'Flowing: always the last moments, the older the fainter. Shot by shot: one finished photo after another. Filling up: you watch each photo fill with light.', { seg: true, when: OPENED }),
+      sl('shutlight', 'Lines burn in', 0, 1, .35, off(pct), '0%: an even mix, as a real camera with little light. 100%: every light that passes leaves a strong line.', { when: OPENED }),
+      sl('shutflash', 'Flash', 0, 1, 0, off(pct), 'This much of the picture of right now lies sharp over the smear.', { when: OPENED }),
+      sl('shutgain', 'Exposure', .25, 4, 1, x2, '', { when: OPENED }),
+      sub('The camera meanwhile', OPENED),
+      sl('shuthand', 'Unsteady hand', 0, 6, 0, off(x2), 'The camera wavers, so every light scribbles.', { when: OPENED }),
+      sl('shutzoom', 'Zoom', -2, 2, 0, v => (v ? pct(v) : 'off'), 'The lens zooms in (right) or out (left) during each picture.', { when: OPENED }),
+      sl('shutturn', 'Turn', -180, 180, 0, v => (v ? deg(v) : 'off'), 'The camera turns round the middle of the picture during each picture.', { when: OPENED }),
+    ] },
   ] },
   { id: 'finish', name: 'Finish', groups: [
     { name: 'Picture', open: true, rows: [
@@ -314,7 +337,7 @@ Cube.TABS = [
       sl('expo', 'Exposure', .2, 4, 1, x2),
       sl('contrast', 'Contrast', 0, 1, .25, off(pct)),
       sl('vig', 'Dark corners', 0, 1, .3, off(pct)),
-      sl('trail', 'Light trails', 0, 4, 0, off(v => v.toFixed(2) + ' s'), 'A slow shutter: light burns in and takes this long to fade. Best with a moving camera, a turning cube or fast patterns.'),
+      sl('trail', 'Light trails', 0, 4, 0, off(v => v.toFixed(2) + ' s'), 'Light burns in and takes this long to fade. Only the brightest stays; Camera › Slow shutter adds up all of it, as a long photo does.'),
       { k: 'c0', type: 'color', label: 'The dark', value: '#010204' },
       ch('sharp', 'Quality', '1', [['0.5', 'Fast'], ['0.75', 'Medium'], ['1', 'Full']], 'How many pixels are drawn.', { seg: true }),
     ] },
@@ -323,6 +346,7 @@ Cube.TABS = [
 
 const LAND = { land: 'on', eye: .5, back: .5, dust: 900 };
 const shape = n => ({ mlshape: 'own', ...Cube.motion.shape(n) }), FIELD = { mon: 'on', msp: 1.9, mn: 10, lay: 'seams', cells: 2, line: .03, soft: .4, power: 2.2, haze: .07, back: 0, pools: .7, fill: .9, dust: 0, eye: 4.2, dist: 7, aim: 0, fov: 44, yaw: 38 };
+const FLY = { mon: 'on', msp: 2.8, mn: 12, mway: 'away', mrate: -1, mwaves: .8, mtail: 1.6, mdeep: .6, under: .7, sides: .7, lay: 'squares', cells: 1, line: .02, soft: .4, power: 1.9, haze: .08, back: 0, pools: .85, yaw: 0, eye: .75, dist: 7, aim: .7, aimx: 1.4, fov: 62, dust: 0 };
 const pal = (a, b, c) => ({ c1: a, c2: b, cb: c || a, ca: '#ffffff' });
 Cube.PRESETS = [
   { name: 'Monolith', desc: 'Black, floating on a sheet of light.', values: {} },
@@ -362,6 +386,12 @@ Cube.PRESETS = [
   { name: 'Quarter turns', desc: 'A wave of cubes that turn a quarter and click into place.', values: { ...pal('#ffb067', '#ff3a1c', '#5c3a36'), ...FIELD, mway: 'slant', mrate: 1, mwaves: .8, ...shape('Swell'), mspin: 90, mrarr: 'over', mrup: .35, under: 1, sides: 1, lay: 'squares', cells: 1, line: .025, mdeep: .85, msp: 2.1, yaw: 28 } },
   { name: 'Step by step', desc: 'You move on one row a beat; the light follows in steps.', values: { ...pal('#27d7ff', '#ff2e93', '#304060'), ...FIELD, msp: 2.8, mn: 14, mtgo: 'step', mtease: 'smooth', mtrest: .25, mway: 'away', mrate: -1, mgo: 'step', mease: 'out', mrest: .2, mwaves: .8, ...shape('Afterglow'), mdeep: .9, under: .8, sides: .8, lay: 'squares', cells: 1, line: .02, by: 'faces', yaw: 0, eye: .6, dist: 7, aim: .5, aimx: 1.4, fov: 62 } },
   { name: 'Slow tide', desc: 'Heavy and unhurried: the field swells and sinks, no two cubes quite together.', values: { ...pal('#c9e2ff', '#5a7cff', '#405070'), ...FIELD, mway: 'slant', mrate: .3, mwaves: .7, mgather: -.3, mloose: .22, ...shape('Breathe'), mrise: 1, mrshape: 'own', mrarr: 'smooth', mrup: .45, mrhold: .05, mrdown: .5, mrland: 'smooth', mrlate: .1, under: 1.6, sides: 0, lay: 'whole', eye: 3, dist: 8 } },
+  { name: 'Gates', desc: 'A flight through gates of light, every cube in its frames.', values: { ...pal('#27d7ff', '#3b6dff', '#304060'), ...FLY, mtravel: 2, frames: 2, fgap: .16, fdot: 7, rm: 'hoops', rmn: 6, rmgap: 2, rmr: 2.7, rmh: 2.1, rmp: 1.5, c3: '#ff2a1a' } },
+  { name: 'Barrel roll', desc: 'The camera rolls round and round down an avenue of light.', values: { ...pal('#e8f1ff', '#7fb6e6', '#304060'), ...FLY, mtravel: 1.8, rollsp: 24, eye: .6, rm: 'bars', rmn: 24, rmgap: 1, rmr: 1.4, rmh: 2.6, rmp: 1.4, rmw: .012, rmway: 'turn', rmtail: 3, c3: '#ff4a2e', fov: 74 } },
+  { name: 'Running lights', desc: 'A slow shutter: the flight becomes ribbons of light.', values: { ...pal('#ff3a24', '#3b6dff', '#2a3040'), ...FLY, mtravel: 3, rollsp: 4, sides: 1, shutter: .7, shutlight: .5, shutflash: .15, rm: 'roof', rmn: 16, rmgap: 2, rmr: 1.6, rmh: 2.4, rmp: 1.3, c3: '#ffb067' } },
+  { name: 'Backing away', desc: 'In reverse: the cubes come from behind you and run off into the dark.', values: { ...pal('#ffb067', '#ff3a1c', '#5c3a36'), ...FLY, mtdir: 'rev', mtravel: 1.6, mrate: 1, frames: 1, fgap: .3, fdot: 10, rm: 'bars', rmn: 20, rmgap: 2, rmr: 1.4, rmh: 3, rmp: 1.5, rmway: 'turn', rmrate: -1, c3: '#ff7a3a', dust: 700 } },
+  { name: 'Tower', desc: 'Three cubes high, windows of light climbing through it.', values: { ...pal('#ffd9b0', '#ff5a1f', '#6a5a50'), bh: 3, under: .8, sides: 1, top: .4, lay: 'tiles', cells: 6, gap: .12, soft: .1, way: 'up', share: .5, rate: .5, tail: 3, rest: .02, by: 'tail', mixc: .5, power: 1.5, haze: .12, back: .5, pools: .75, eye: .45, dist: 6.6, aim: 1.5, fov: 38, yaw: 32 } },
+  { name: 'Dominoes', desc: 'Thin slabs in rows, turning a quarter as the wave comes through.', values: { ...pal('#e8f1ff', '#3b6dff', '#506080'), ...FIELD, bw: 1.2, bh: 2.4, bd: .2, mway: 'slant', mrate: .8, mwaves: .8, ...shape('Swell'), mspin: 90, mrarr: 'over', mrup: .35, under: 1.4, sides: 1, lay: 'squares', cells: 1, line: .025, mdeep: .85, msp: 2.1, yaw: 24, eye: 3.4, dist: 9, aim: .6 } },
   { name: 'Hall of mirrors', values: { ...pal('#ffffff', '#ff2a1a', '#403030'), mon: 'on', msp: 2.4, mirror: 1, mirwave: 0, sides: .8, under: .4, lay: 'squares', cells: 1, line: .015, soft: .2, power: 2.2, mway: 'slant', mrate: .5, mtail: 2, by: 'faces', haze: .06, back: 0, fill: 0, pools: 1, eye: 0.62, dist: 6, aim: 0.55, fov: 46, yaw: 0, dust: 0, ca: '#ffffff', aimx: 1.2 } },
   { name: 'Crater', desc: 'The cube over a flooded hollow in broken ground, a pale light behind it.', values: { ...LAND, under: 1.5, back: 2.6, backy: 1.3, backd: 1.6, haze: .14, eye: 1.05, dist: 4, aim: .42, fov: 34, hollow: 2, fill: 2 } },
   { name: 'Red trench', desc: 'Dark: only the cube lights the rubble.', values: { ...LAND, ...pal('#ff160c', '#ff6a1f', '#7a0d0a'), under: 1.8, sides: 1.2, soil: 3.6, lay: 'seams', cells: 4, line: .03, soft: .5, way: 'up', rate: .5, tail: 4, rest: .12, power: 2.4, mound: 1.1, clods: 1.2, flood: .5, dwire: .8, back: .15, fill: 1, haze: .4, eye: 1, dist: 3.7, aim: .4, fov: 38, hollow: 1.4 } },
@@ -371,6 +401,6 @@ Cube.PRESETS = [
   { name: 'Field over ruins', desc: 'Rows of cubes fly over the broken ground.', values: { ...LAND, ...pal('#e8f1ff', '#3b6dff', '#506080'), mon: 'on', msp: 3, mn: 10, mtravel: .35, mway: 'away', mrate: -.5, mwaves: 1, mtail: 1.6, mdeep: .8, under: 2, sides: .8, soil: 2.4, lay: 'seams', cells: 2, line: .03, soft: .4, power: 2.4, gapy: .16, big: 5, hollow: 1.05, mound: .8, flood: .6, back: 0, fill: .7, haze: .06, yaw: 0, aimx: 1.5, eye: 1.2, dist: 7, aim: .45, fov: 50, dust: 0 } },
 ];
 Cube.LIT = LIT;
-Cube.QUIET = { hero: ['under', 'sides', 'top', 'power', 'gap', 'soft', 'mixc', 'share', 'beat', 'pulsew', 'gapy', 'stand', 'bevel', 'grit', 'rough', 'wet', 'pools', 'fr', 'ripple', 'hum', 'haze', 'patch', 'low', 'back', 'eye', 'dist', 'glow', 'spread', 'expo', 'vmix', 'vpix', 'vsize', 'dof', 'kick', 'shake', 'creep', 'opens', 'core', 'corefall', 'beams', 'openbreath', 'openbeat', 'mirror', 'mirwave', 'rmp', 'rmr', 'rmh', 'mdeep', 'mshare', 'mrise', 'mlift', 'msp', 'big', 'mound', 'clods', 'hollow', 'flood', 'debris', 'grav', 'gravh', 'float'], value: ['cells', 'frames', 'opencut', 'rmn', 'mn'], line: ['turn', 'fillat', 'ftwist', 'yaw', 'roll', 'backa'],
+Cube.QUIET = { hero: ['under', 'sides', 'top', 'power', 'gap', 'soft', 'mixc', 'share', 'beat', 'pulsew', 'gapy', 'stand', 'bevel', 'grit', 'rough', 'wet', 'pools', 'fr', 'ripple', 'hum', 'haze', 'patch', 'low', 'back', 'eye', 'dist', 'glow', 'spread', 'expo', 'shutter', 'shutlight', 'vmix', 'vpix', 'vsize', 'dof', 'kick', 'shake', 'creep', 'opens', 'core', 'corefall', 'beams', 'openbreath', 'openbeat', 'mirror', 'mirwave', 'bw', 'bh', 'bd', 'rmp', 'rmr', 'rmh', 'mdeep', 'mshare', 'mrise', 'mlift', 'msp', 'big', 'mound', 'clods', 'hollow', 'flood', 'debris', 'grav', 'gravh', 'float'], value: ['cells', 'frames', 'opencut', 'rmn', 'mn'], line: ['turn', 'fillat', 'ftwist', 'yaw', 'roll', 'backa'],
   tint: gid => ({ light: '#f0d88e', motion: '#8fd3c1', cube: '#c4b5ea', room: '#f0a08c', floor: '#a3d2e3', air: '#9fd8b8', camera: '#abb9e6', finish: '#e6b3c6' })[gid.split('/')[0]] || null };
 })();

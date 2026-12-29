@@ -34,16 +34,19 @@ Cube.createCamera = function () {
     last = n;
   }
   function look(V, S, O, M, w, h) {
+    // while the slow shutter is open the hand, the lens and the camera's roll may do something of their own (ph: how far into the picture, -.5 to .5)
+    const open = V.shutter > 0 && (V.shuthand || V.shutzoom || V.shutturn), e0 = open ? S.shut / V.shutter + 1e-4 : 0, ph = !open ? 0 : V.shutway === 'flow' ? .5 * Math.sin(Math.PI * e0) : e0 - Math.floor(e0) - .5, sway = open ? V.shuthand * .02 : 0, scrawl = (a, b, c) => Math.sin(S.shut * 5.3 + a) + .6 * Math.sin(S.shut * 11.9 + b) + .35 * Math.sin(S.shut * 23.7 + c);
     const H = S.half || [.5, .5, .5], outside = e => Math.max(...[0, 1, 2].map(i => Math.abs((e[0] - O[0]) * M[i * 3] + (e[1] - O[1]) * M[i * 3 + 1] + (e[2] - O[2]) * M[i * 3 + 2]) - H[i]));
     const c = cur, m = S.move * 2 * Math.PI, hand = V.hand * .05, ht = S.t * V.handsp, fr = S.beats - Math.floor(S.beats), hit = Math.exp(-fr * 5), punch = V.kick * hit + S.punch, sh = (V.shake * hit + S.shake) * .06, st = S.wall * 21;
     const zoom = V.vertigo * Math.sin(m), yaw = (c.yaw + S.orbit + V.swing * Math.sin(m)) * RAD, dist = Math.max(0, c.dist * (1 + V.push * .5 * Math.sin(m)) * Math.exp(zoom)), r = [Math.cos(yaw), 0, -Math.sin(yaw)];
     const sx = c.aimx + hand * wob(ht, 2) + sh * wob(st, 1), aim = c.aim + sh * wob(st, 4), eye = [Math.sin(yaw) * dist + r[0] * sx, Math.max(.02, c.eye + V.crane * (.5 - .5 * Math.cos(m * .5 + .6)) + hand * wob(ht, 3) * Math.min(1, c.eye * 3)), Math.cos(yaw) * dist + r[2] * sx];
     if (outside(eye) < .03) { let k = Math.max(dist, .1); for (let i = 0; i < 80; i++) { k += .03; const x = [Math.sin(yaw) * k + r[0] * sx, eye[1], Math.cos(yaw) * k + r[2] * sx]; if (outside(x) >= .03) { eye[0] = x[0]; eye[2] = x[2]; break; } } }      // never inside the cube
-    const f = [r[0] * c.aimx - eye[0], aim - eye[1], r[2] * c.aimx - eye[2]], fl = Math.hypot(...f) || 1; for (let i = 0; i < 3; i++) f[i] /= fl;
+    const f = [r[0] * c.aimx - eye[0], aim - eye[1], r[2] * c.aimx - eye[2]]; if (sway) { const l = Math.hypot(...f), a = sway * l * scrawl(0, 2.1, 4.4); f[0] += r[0] * a; f[2] += r[2] * a; f[1] += sway * l * .8 * scrawl(1.7, 5.2, .6); }
+    const fl = Math.hypot(...f) || 1; for (let i = 0; i < 3; i++) f[i] /= fl;
     const rf = r[0] * f[0] + r[2] * f[2]; let R = r.map((v, i) => v - f[i] * rf); const rl = Math.hypot(...R); R = R.map(v => v / rl); let U = [R[1] * f[2] - R[2] * f[1], R[2] * f[0] - R[0] * f[2], R[0] * f[1] - R[1] * f[0]];
-    const ro = (c.roll + S.rollA + V.hand * .6 * wob(ht, 7) + sh * 40 * wob(st, 9)) * RAD, co = Math.cos(ro), si = Math.sin(ro), R2 = R.map((v, i) => v * co + U[i] * si); U = U.map((v, i) => v * co - R[i] * si); R = R2;
-    const asp = w / h, ty = clamp(Math.tan(c.fov * RAD / 2) * Math.exp(-zoom) * (1 - .3 * Math.min(1.6, punch)), .02, 2.2) * Math.max(1, 1.25 / asp), away = Math.hypot(eye[0] - O[0], eye[1] - O[1], eye[2] - O[2]);
-    return { eye, yaw, R, U, f, ty, tx: ty * asp, focus: V.focuson === 'own' ? V.focus : V.focuson === 'near' ? Math.max(.15, away * .4) : Math.max(.12, away - .58) };
+    const ro = (c.roll + S.rollA + V.hand * .6 * wob(ht, 7) + sh * 40 * wob(st, 9) + (open ? V.shutturn * ph : 0)) * RAD, co = Math.cos(ro), si = Math.sin(ro), R2 = R.map((v, i) => v * co + U[i] * si); U = U.map((v, i) => v * co - R[i] * si); R = R2;
+    const asp = w / h, ty = clamp(Math.tan(c.fov * RAD / 2) * Math.exp(-zoom - (open ? V.shutzoom * ph : 0)) * (1 - .3 * Math.min(1.6, punch)), .02, 2.2) * Math.max(1, 1.25 / asp), away = Math.hypot(eye[0] - O[0], eye[1] - O[1], eye[2] - O[2]);
+    return { eye, yaw, R, U, f, tilt: (c.roll + S.rollA) * RAD, ty, tx: ty * asp, focus: V.focuson === 'own' ? V.focus : V.focuson === 'near' ? Math.max(.15, away * .4) : Math.max(.12, away - .58 * Math.max(1, (H[0] + H[1] + H[2]) / 1.5)) };
   }
   return { step, look, now: () => (cur ? Object.fromEntries(KEYS.map(k => [k, +cur[k].toFixed(3)])) : null), restart() { fresh = true; last = null; } };
 };

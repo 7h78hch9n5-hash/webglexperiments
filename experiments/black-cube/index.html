@@ -19,18 +19,19 @@
 <script src="src/shaders.js"></script>
 <script src="src/ground.js"></script>
 <script src="src/engine.js"></script>
+<script src="src/shutter.js"></script>
 <script src="src/camera.js"></script>
 <script src="src/media.js"></script>
 <script src="src/motion.js"></script>
 <script src="src/controls.js"></script>
 <script>
 'use strict';
-/* Black Cube. src/shaders.js: how the light is worked out; src/engine.js: the drawing; src/camera.js: the camera; src/media.js: a video on the faces; src/controls.js: the panel and presets.
+/* Black Cube. src/shaders.js: how the light is worked out; src/engine.js: the drawing; src/shutter.js: the slow shutter; src/camera.js: the camera; src/media.js: a video on the faces; src/controls.js: the panel and presets.
    src/ground.js: the broken ground; src/motion.js: eases, and the course of one wave through a field of cubes.
    Here: the actions, the clocks and look(), which turns the panel's values into what one frame needs. */
 const RAD = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = v => ((v + 180) % 360 + 360) % 360 - 180, coarse = matchMedia('(pointer: coarse)').matches;
-const S = { t: 0, p: 0, spin: 0, orbit: 0, fspin: 0, drift: 0, beats: 0, seed: 1, pulses: [], dark: 0, inset: 0, move: 0, rollA: 0, wall: 0, cut: 0, mp: 0, mt: 0, rp: 0, rs: 0, open: 0, wide: 0, burst: 0, punch: 0, shake: 0, vt: 0, tempo: 90, land: 1, fly: 0, leap: 0, hop: 0, tb: 0 };
-const RENDERING = /[?&]render=/.test(location.search), CLOCKS = ['t', 'p', 'spin', 'orbit', 'fspin', 'drift', 'seed', 'move', 'rollA', 'cut', 'vt', 'mp', 'mt', 'rp', 'rs', 'open', 'land', 'fly', 'tb'];
+const S = { t: 0, p: 0, spin: 0, orbit: 0, fspin: 0, drift: 0, beats: 0, seed: 1, pulses: [], dark: 0, inset: 0, move: 0, rollA: 0, wall: 0, cut: 0, mp: 0, mt: 0, rp: 0, rs: 0, open: 0, wide: 0, burst: 0, punch: 0, shake: 0, vt: 0, tempo: 90, land: 1, fly: 0, leap: 0, hop: 0, tb: 0, way: 1, dir: 1, shut: 0 };
+const RENDERING = /[?&]render=/.test(location.search), CLOCKS = ['t', 'p', 'spin', 'orbit', 'fspin', 'drift', 'seed', 'move', 'rollA', 'cut', 'vt', 'mp', 'mt', 'rp', 'rs', 'open', 'land', 'fly', 'tb', 'way', 'dir', 'shut'];
 
 // ---------------------------------------------------------------- actions
 let paused = false;
@@ -41,6 +42,7 @@ function deal() { S.seed = (S.seed * 7 + 3) % 997; }
 function blackout() { S.dark = 1; }
 function openUp() { panel.set('isopen', V.isopen === 'open' ? 'shut' : 'open'); }
 function burst(a, s) { S.burst = Math.max(S.burst, strong(s)); }
+function turnRound() { panel.set('mtdir', V.mtdir === 'rev' ? 'fwd' : 'rev'); }
 function newGround() { S.land = S.land % 9973 + 1; }
 Cube.newGround = newGround;
 function leap(a, s) { S.leap = Math.min(40, S.leap + V.leap * strong(s)); }
@@ -54,9 +56,10 @@ function take() { if (V.shots !== 'off') { const v = cam.now(); if (v) setView(v
 Cube.goShot = i => { panel.set('shots', 'off'); setView(Cube.liftShot(Cube.SHOTS[i], O)); };
 Cube.nextShot = () => { if (V.shots === 'off') { S.cut++; Cube.goShot(((S.cut % 12) + 12) % 12); } else S.cut++; };
 const punchIn = (a, s) => { S.punch = Math.max(S.punch, .9 * strong(s)); }, shakeIt = (a, s) => { S.shake = Math.max(S.shake, .9 * strong(s)); };
+const level = (x, y) => { const a = V.shots === 'off' ? (V.roll + S.rollA) * RAD : 0, c = Math.cos(a), s = Math.sin(a); return [x * c + y * s, y * c - x * s]; };       // a way across the picture as it is with the camera level, so it follows the hand upside down as well
 const hands = {
-  orbit(dx, dy) { take(); const h = V.eye - V.aim, l = Math.max(.05, Math.hypot(h, V.dist)), a = clamp(Math.atan2(h, V.dist) + dy * .005, Math.asin(clamp((.02 - V.aim) / l, -1, 1)), Math.PI / 2); panel.set('yaw', wrap(V.yaw - dx * .3)); panel.set('eye', clamp(V.aim + Math.sin(a) * l, .02, 12)); panel.set('dist', clamp(Math.cos(a) * l, 0, 20)); },
-  pan(dx, dy) { take(); const k = 2 * Math.hypot(V.dist, V.eye - V.aim) * Math.tan(V.fov * RAD / 2) / innerHeight; panel.set('aimx', clamp(V.aimx - dx * k, -4, 4)); panel.set('aim', clamp(V.aim + dy * k, -1.5, 4)); },
+  orbit(dx, dy) { take(); [dx, dy] = level(dx, dy); const h = V.eye - V.aim, l = Math.max(.05, Math.hypot(h, V.dist)), a = clamp(Math.atan2(h, V.dist) + dy * .005, Math.asin(clamp((.02 - V.aim) / l, -1, 1)), Math.PI / 2); panel.set('yaw', wrap(V.yaw - dx * .3)); panel.set('eye', clamp(V.aim + Math.sin(a) * l, .02, 12)); panel.set('dist', clamp(Math.cos(a) * l, 0, 20)); },
+  pan(dx, dy) { take(); [dx, dy] = level(dx, dy); const k = 2 * Math.hypot(V.dist, V.eye - V.aim) * Math.tan(V.fov * RAD / 2) / innerHeight; panel.set('aimx', clamp(V.aimx - dx * k, -4, 4)); panel.set('aim', clamp(V.aim + dy * k, -1.5, 4)); },
   zoom(f) { take(); const h = V.eye - V.aim, l = Math.max(.05, Math.hypot(h, V.dist)), n = clamp(l / f, .8, 22) / l; panel.set('dist', clamp(V.dist * n, 0, 20)); panel.set('eye', clamp(V.aim + h * n, .02, 12)); },
 };
 
@@ -80,17 +83,18 @@ const VIDEO = ['vmix', 'vmap', 'vfit', 'vzoom', 'vx', 'vy', 'vpix', 'vsize', 'vg
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,          // the shared effects, all off at first
   title: 'Black Cube', storageKey: 'black-cube-1', tempo: 90, tabs: Cube.TABS, presets: Cube.PRESETS, lfoTab: 'motion', quiet: Cube.QUIET, keep: ['sharp', ...VIDEO],
-  shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: pulse }, n: { label: 'Next pattern', run: nextPattern }, v: { label: 'Deal again', run: deal }, x: { label: 'Blackout', run: blackout }, c: { label: 'Next shot', run: () => Cube.nextShot() }, o: { label: 'Open or close', run: openUp }, g: { label: 'New ground', run: newGround }, u: { label: 'Leap', run: leap } },
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: pulse }, n: { label: 'Next pattern', run: nextPattern }, v: { label: 'Deal again', run: deal }, x: { label: 'Blackout', run: blackout }, c: { label: 'Next shot', run: () => Cube.nextShot() }, o: { label: 'Open or close', run: openUp }, g: { label: 'New ground', run: newGround }, u: { label: 'Leap', run: leap }, r: { label: 'Turn round', run: turnRound } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
-    { label: 'Pulse', run: pulse, key: 'S', group: 'How the light plays' }, { label: 'Next pattern', run: nextPattern, key: 'N', group: 'Pattern' }, { label: 'Deal again', run: deal, key: 'V', group: 'Pattern' }, { label: 'Blackout', run: blackout, key: 'X', group: 'Faces' }, { label: 'Open', run: openUp, key: 'O', group: 'Opens' }, { label: 'Leap', run: leap, key: 'U', group: 'Reverse gravity' }, { label: 'Next shot', run: () => Cube.nextShot(), key: 'C', group: 'Shots' }],
+    { label: 'Pulse', run: pulse, key: 'S', group: 'How the light plays' }, { label: 'Next pattern', run: nextPattern, key: 'N', group: 'Pattern' }, { label: 'Deal again', run: deal, key: 'V', group: 'Pattern' }, { label: 'Blackout', run: blackout, key: 'X', group: 'Faces' }, { label: 'Open', run: openUp, key: 'O', group: 'Opens' }, { label: 'Leap', run: leap, key: 'U', group: 'Reverse gravity' }, { label: 'Turn round', run: turnRound, key: 'R', group: 'How the field moves' }, { label: 'Next shot', run: () => Cube.nextShot(), key: 'C', group: 'Shots' }],
   events: [['pulse', 'A pulse']],
-  reactions: [['pulse', 'Pulse', pulse], ['next', 'Next pattern', nextPattern], ['deal', 'Deal again', deal], ['dark', 'Blackout', blackout], ['open', 'Open or close', openUp], ['burst', 'Bursts open', burst], ['leap', 'Rocks leap up', leap], ['ground', 'New ground', newGround], ['shot', 'Next shot', () => Cube.nextShot()], ['punch', 'Punch in', punchIn], ['shake', 'Shake', shakeIt], ['vjump', 'Video jumps', () => jump(S.vjump = (S.vjump || 0) + 1)]],
+  reactions: [['pulse', 'Pulse', pulse], ['next', 'Next pattern', nextPattern], ['deal', 'Deal again', deal], ['dark', 'Blackout', blackout], ['open', 'Open or close', openUp], ['burst', 'Bursts open', burst], ['leap', 'Rocks leap up', leap], ['ground', 'New ground', newGround], ['round', 'Turn round', turnRound], ['shot', 'Next shot', () => Cube.nextShot()], ['punch', 'Punch in', punchIn], ['shake', 'Shake', shakeIt], ['vjump', 'Video jumps', () => jump(S.vjump = (S.vjump || 0) + 1)]],
   isPaused: () => paused,
   camera: { canvas: '#c', tab: 'camera',
     ...hands, focus() { take(); panel.set('aimx', 0); panel.set('aim', .5); },
     get: () => (V.shots === 'off' ? Object.fromEntries(VIEW.map(k => [k, panel.get(k)])) : cam.now()), go(v) { panel.set('shots', 'off'); setView(v); } },
 });
 const V = panel.values;
+Cube.useBox = n => ['bw', 'bh', 'bd'].forEach((k, i) => panel.set(k, Cube.BOXES[n][i]));
 Cube.useShape = n => { const s = Cube.motion.shape(n); for (const k in s) panel.set(k, s[k]); };
 
 /* the picture itself is the camera's handle: drag to go round, the right button (or Shift, or two fingers) to move the cube in the frame, scroll or pinch to come closer.
@@ -112,6 +116,7 @@ function about(x, y, z, a) { const c = Math.cos(a), s = Math.sin(a), k = 1 - c; 
 const jump = n => { const d = media.length(); if (d) { S.vt = dice(n * 3.7 + 2) * d; media.seek(S.vt); } };
 function laid(A) { const a = media.ratio, big = a > A === (V.vfit === 'fill'), k = 1 / V.vzoom; return big ? [(V.vfit === 'fill' ? A / a : A / a) * k, k] : [k, a / A * k]; }
 const wob = (t, n) => Math.sin(t * .37 + n * 2.1) * .5 + Math.sin(t * .83 + n * 4.7) * .32 + Math.sin(t * 1.9 + n) * .18;
+const box = () => [V.bw, V.bh, V.bd], spacing = () => V.msp - 1 + Math.max(1, V.bw, V.bd), grown = () => Math.max(1, V.bw, V.bd);        // its size; from one of a field to the next (the space between them stays); how much wider than a cube
 const frac = v => v - Math.floor(v), dice = n => frac(Math.sin(n * 91.7 + 3.1) * 43758.5453);
 
 function step(dt) {
@@ -120,14 +125,17 @@ function step(dt) {
   S.open = Math.min(1, Math.max(0, S.open + dt / Math.max(.05, V.opent) * (V.isopen === 'open' ? 1 : -1))); S.burst *= Math.exp(-dt * 2.6);
   S.mp += (V.sync === 'free' ? dt : db) * V.mrate; travel(dt, db); S.rp += (V.sync === 'free' ? dt : db) * V.rmrate; S.rs += dt * V.rmspin;
   { const was = S.leap; S.leap *= Math.exp(-dt * 2.4); const hop = (was - S.leap) / 2.4; S.hop += (S.leap - S.hop) * (1 - Math.exp(-dt * 6)); S.fly += (V.grav > 0 || V.float > 0 ? dt * V.gravsp : 0) + hop; if (V.leapon !== 'off' && Math.floor(b / Number(V.leapon)) !== Math.floor((b - db) / Number(V.leapon))) leap(); }
-  S.move += dt / V.movet; S.rollA = (S.rollA + dt * V.rollsp) % 360; S.wall += dt; S.punch *= Math.exp(-dt * 5); S.shake *= Math.exp(-dt * 4); S.tempo = panel.get('__tempo') || 90;
+  S.move += dt / V.movet; S.shut += dt; S.rollA = V.rollsp ? (S.rollA + dt * V.rollsp) % 360 : Math.abs(wrap(S.rollA)) < .02 ? 0 : wrap(S.rollA) * Math.exp(-dt * 2); S.wall += dt; S.punch *= Math.exp(-dt * 5); S.shake *= Math.exp(-dt * 4); S.tempo = panel.get('__tempo') || 90;
   const vj = V.vjump === 'off' ? null : Math.floor(b / Number(V.vjump)); if (vj !== null && S.vj !== undefined && S.vj !== null && vj !== S.vj) jump(vj); S.vj = vj; S.vt += dt * V.vspeed;
   for (const p of S.pulses) p.age += dt; S.pulses = S.pulses.filter(p => p.age < 9);
 }
 // the field's own flight: evenly, or row by row (S.tb counts the moves)
 function travel(dt, db) {
-  if (V.mtgo !== 'step') { S.mt += dt * V.mtravel; return; } if (V.mon !== 'on') return;
-  const at = k => Cube.motion.go(k, 1, 'step', V.mtease, V.mtrest), was = at(S.tb); S.tb += db / Number(V.mtevery); S.mt += (at(S.tb) - was) * Math.round(V.mtrows) * V.msp;
+  const to = V.mtdir === 'rev' ? -1 : 1; S.way += clamp(to - S.way, -dt * 1.6, dt * 1.6);        // turning round takes a little over a second
+  if (V.mtgo !== 'step') { S.mt += dt * V.mtravel * Math.sin(S.way * Math.PI / 2); return; } if (V.mon !== 'on') return;
+  // row by row it turns between two moves, so the rows keep their places
+  const at = k => Cube.motion.go(k, 1, 'step', V.mtease, V.mtrest), was = S.tb, one = Math.round(V.mtrows) * spacing(); S.tb += db / Number(V.mtevery); const n = Math.floor(S.tb);
+  if (n > Math.floor(was)) { S.mt += (at(n) - at(was)) * one * S.dir; S.dir = to; S.mt += (at(S.tb) - at(n)) * one * S.dir; } else S.mt += (at(S.tb) - at(was)) * one * S.dir;
 }
 const waveClock = () => Cube.motion.go(S.mp, V.mrate, V.mgo, V.mease, V.mrest, V.mspan), patClock = () => Cube.motion.go(S.p, V.rate, V.pgo, V.pease, V.prest, V.pspan);
 const ahead = () => ((V.mlshape === 'own' || V.mrshape === 'own') && V.mrate < 0 ? -1 : 1);        // a wave that runs the other way still lights a cube from its beginning
@@ -135,30 +143,38 @@ Cube.wave = () => frac(waveClock() * ahead() * (V.mway === 'random' ? .5 : .25))
 // what every light does together: pumps on the beat, flickers, goes out
 function lightAll() { const t = S.t, fr = frac(S.beats), pump = V.beat ? 1 - V.beat + V.beat * Math.exp(-fr * 3.2) * 1.35 : 1, k = Math.floor(t * 17), bad = V.flick && dice(Math.floor(t * 1.3) + 5) < V.flick * .75, flick = bad ? (dice(k) < .55 ? .12 + .3 * dice(k + 9) : 1) : 1; S.pump = pump; return pump * flick * (1 - Math.min(1, S.dark * 1.6) ** 2); }
 // the tubes round the cube: where each one is and how bright it is now
-function roomOf() {
+function roomOf(eye, f) {
   if (V.rm === 'off') return null; const A = [], B = [], n = Math.round(V.rmn), put = (a, b, x, i) => { const T = S.rp, w = V.rmway; let L = 1;
       if (w === 'random') { const k = T * .5 + dice(i) * 7, m = Math.floor(k), q = k - m; L = dice(m * 3.1 + i * 17) < .4 ? Math.min(1, q * 8) : dice((m - 1) * 3.1 + i * 17) < .4 ? Math.exp(-q * V.rmtail) : 0; } else if (w !== 'still') { const q = frac(T * .25 - x * V.rmwaves); L = Math.max(Math.exp(-q * V.rmtail), clamp((q - .88) / .12, 0, 1)); }
-      const s = Math.pow(.12 + .88 * L, 2); A.push(...a, s); B.push(...b, 0); }, ang = V.rmturn * RAD + S.rs * RAD, spun = (x, z) => [x * Math.cos(ang) + z * Math.sin(ang), z * Math.cos(ang) - x * Math.sin(ang)], R = V.rmr, y0 = V.rmy;
-  if (V.rm === 'bars') for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI, [x, z] = spun(Math.sin(a) * R, Math.cos(a) * R); put([x, y0, z], [x, y0 + V.rmh, z], i / n, i); }
+      const s = Math.pow(.12 + .88 * L, 2); A.push(...a, s); B.push(...b, 0); }, ang = V.rmturn * RAD + S.rs * RAD, spun = (x, z) => [x * Math.cos(ang) + z * Math.sin(ang), z * Math.cos(ang) - x * Math.sin(ang)], R = V.rmr + (V.mon === 'on' ? 0 : (grown() - 1) / 2), y0 = V.rmy;
+  if (V.mon === 'on' && V.rmat === 'field') {        // they stand in the gaps between the cubes, one every few rows, and come by with them; each keeps its number, so it plays on as it passes
+    const sp = spacing(), D = Math.round(V.rmgap) * sp, kind = V.rm, m = Math.max(1, kind === 'bars' ? Math.ceil(n / 2) : kind === 'hoops' ? Math.min(6, n) : n), L = m * D, edge = (Math.round(V.mn) + .5) * sp, lane = (Math.floor(V.aimx * Math.cos(V.yaw * RAD) / sp) + .5) * sp;
+    const mid = clamp(eye[2] + f[2] * (L / 2 - D), Math.min(0, L / 2 - edge), Math.max(0, edge - L / 2)), first = Math.ceil((mid - L / 2 - S.mt - sp / 2) / D), beside = s => { return lane + s * (Math.max(1, Math.round(R / sp + .5)) - .5) * sp; };
+    for (let j = first; j < first + m; j++) { const z = j * D + sp / 2 + S.mt, u = Math.abs(z - mid) / (L / 2), show = (1 - clamp((u - .82) / .18, 0, 1)) * (1 - clamp((Math.abs(z) - edge + sp * .6) / sp, 0, 1)), id = ((j % 5040) + 5040) % 5040, dim = k => { for (let i = A.length - k * 4; i < A.length; i += 4) A[i + 3] *= show * show; };
+      if (kind === 'bars') for (const s of [-1, 1]) { const x = beside(s); put([x, y0, z], [x, y0 + V.rmh, z], id / m, id * 2 + (s > 0 ? 1 : 0)); dim(1); }
+      else if (kind === 'hoops') { const r = R * .7071, c = [[-r, y0], [r, y0], [r, y0 + V.rmh], [-r, y0 + V.rmh]]; for (let i = 0; i < 4; i++) { const p = c[i], q = c[(i + 1) % 4]; put([lane + p[0], p[1], z], [lane + q[0], q[1], z], id / m, id); } dim(4); }
+      else { put([lane - R, y0 + V.rmh, z], [lane + R, y0 + V.rmh, z], id / m, id); dim(1); } }
+  }
+  else if (V.rm === 'bars') for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI, [x, z] = spun(Math.sin(a) * R, Math.cos(a) * R); put([x, y0, z], [x, y0 + V.rmh, z], i / n, i); }
   else if (V.rm === 'hoops') { const m = Math.min(4, n); for (let i = 0; i < m; i++) { const y = y0 + (m > 1 ? V.rmh * i / (m - 1) : V.rmh * (.5 - .5 * Math.cos(S.rp * Math.PI / 4))), c = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, b]) => spun(a * R * .7071, b * R * .7071)); for (let j = 0; j < 4; j++) { const p = c[j], q = c[(j + 1) % 4]; put([p[0], y, p[1]], [q[0], y, q[1]], m > 1 ? i / m : j / 4, m > 1 ? i : j); } } }
   else for (let i = 0; i < n; i++) { const x = (n > 1 ? i / (n - 1) - .5 : 0) * 2 * R, a = spun(x, -R), b = spun(x, R); put([a[0], y0 + V.rmh, a[1]], [b[0], y0 + V.rmh, b[1]], i / n, i); }
   const all = lightAll(), c = col(V.c3), p = V.rmp * V.rmp * 1.6 * all; return { n: A.length / 4, u: { uSa: A, uSb: B, uSc: c.map(v => v * p), uSw: V.rmw } };
 }
 // the field: its numbers, and which of its cubes the camera can see, the near ones first
 function fieldOf(o, reach, eye, R, U, f, tx, ty) {
-  if (V.mon !== 'on') return null; const sp = V.msp, far = Math.round(V.mn), sh = Math.floor(S.mt / sp), off = S.mt - sh * sp, own = V.mrshape === 'own', top = V.mrise * (own ? 1.28 : 1) + V.mlift, moves = V.mway !== 'same' && (own || V.mlshape === 'own' || V.mloose > 0 || V.mgather !== 0 || V.mspin !== 0), list = [];
-  for (let z = -far; z <= far; z++) for (let x = -far; x <= far; x++) { const d = [x * sp - eye[0], o[1] + top / 2 - eye[1], z * sp + off - eye[2]], r = Math.max(reach, .87) + top / 2, w = d[0] * f[0] + d[1] * f[1] + d[2] * f[2]; if (Math.max(Math.abs(d[0]), Math.abs(d[2])) < reach + .12 && Math.abs(d[1]) < reach + top / 2 + .1) continue; /* not from inside one */ if (w < -r || w > 60) continue; const a = Math.abs(d[0] * R[0] + d[1] * R[1] + d[2] * R[2]), b = Math.abs(d[0] * U[0] + d[1] * U[1] + d[2] * U[2]); if (a > (w + r) * tx * 1.25 + r * 1.5 || b > (w + r) * ty + r * 1.5) continue; list.push([Math.hypot(...d), x, z]); }
+  if (V.mon !== 'on') return null; const sp = spacing(), far = Math.round(V.mn), sh = Math.floor(S.mt / sp), off = S.mt - sh * sp, own = V.mrshape === 'own', top = V.mrise * (own ? 1.28 : 1) + V.mlift, moves = V.mway !== 'same' && (own || V.mlshape === 'own' || V.mloose > 0 || V.mgather !== 0 || V.mspin !== 0), list = [];
+  for (let z = -far; z <= far; z++) for (let x = -far; x <= far; x++) { const d = [x * sp - eye[0], o[1] + top / 2 - eye[1], z * sp + off - eye[2]], r = Math.max(reach, .87, V.bw * V.bh * V.bd === 1 ? 0 : Math.hypot(...box()) / 2) + top / 2, w = d[0] * f[0] + d[1] * f[1] + d[2] * f[2]; if (Math.max(Math.abs(d[0]), Math.abs(d[2])) < Math.max(.5, V.bw / 2, V.bd / 2) + .12 && Math.abs(d[1]) < reach + top / 2 + .1) continue; /* not from inside one */ if (w < -r || w > 60) continue; const a = Math.abs(d[0] * R[0] + d[1] * R[1] + d[2] * R[2]), b = Math.abs(d[0] * U[0] + d[1] * U[1] + d[2] * U[2]); if (a > (w + r) * tx * 1.25 + r * 1.5 || b > (w + r) * ty + r * 1.5) continue; list.push([Math.hypot(...d), x, z]); }
   list.sort((a, b) => a[0] - b[0]); let near = 0; while (near < list.length && list[near][0] < 7) near++;
   return { kinds: V.mown === 'own' && !coarse ? 4 : 1, near, list: new Float32Array(list.flatMap(v => [v[1], v[2]])), u: { uFd: [sp, far, ['same', 'random', 'away', 'slant', 'rings', 'checks'].indexOf(V.mway), waveClock()], uFe: [V.mdeep, V.mwaves, V.mtail, V.mrise], uFf: [V.mshare, V.mlift, V.mturn * RAD * 2, S.seed], uFg: [0, off, 0, sh], uFi: [moves ? 1 : 0, V.mlshape === 'own' ? 1 : 0, V.mloose, ahead()], uFj: [V.mspin * RAD, 2 ** -V.mgather, S.mt / sp, own ? 1 : 0], uCv: Cube.motion.curves(V), uFh: [V.mown === 'own' && !coarse ? 4 : 1, o[1] + reach + top, reach] } };
 }
 // the broken ground in numbers (ground.js), in metres on the land: the cube is V.big metres across, and a field of cubes flies over a land that stays where it is
 const rugged = () => V.land === 'on';
-function landNumbers(K) { return [V.mound, V.clods, (V.mound * .85 + V.clods * .4 + .05) * (1 - V.flood) - .05 * V.flood, dice(S.land + .13) * 96, dice(S.land + .57) * 96, V.hollow * K, V.mon === 'on' ? V.msp * K : 0]; }
+function landNumbers(K) { return [V.mound, V.clods, (V.mound * .85 + V.clods * .4 + .05) * (1 - V.flood) - .05 * V.flood, dice(S.land + .13) * 96, dice(S.land + .57) * 96, (V.hollow > 0 ? V.hollow + (grown() - 1) / 2 : 0) * K, V.mon === 'on' ? spacing() * K : 0]; }
 function landOf(eye, R, U, f, tx, ty, ox) {
   if (!rugged() && V.grav <= 0) return null; const K = V.big, by = V.mon === 'on' ? S.mt * K : 0, P = rugged() ? landNumbers(K) : null, m = [eye[0] * K, eye[1] * K, eye[2] * K - by], far = Math.hypot(eye[0], eye[2]) * K;
   // what lies about is thrown round a place between you and the cube; in a field, ahead of you
   const a = Math.hypot(f[0], f[2]) || 1, spot = (far0, near) => (V.mon === 'on' ? [m[0] + f[0] / a * near, 0, m[2] + f[2] / a * near] : [0, 2].reduce((o, i) => { o[i] = m[i] * Math.min(.5, far0 / Math.max(far, 1)); return o; }, [0, 0, 0]));
-  return { P, V, seed: S.land, mid: spot(30, 26), lit: spot(18, 20), under: .6 * K, rocks: V.grav, by, u: { uCam: m, uRight: R, uUp: U, uFwd: f, uLens: [tx, ty, ox], uLandP: P ? [P[0], P[1], P[2], 0] : [0, 0, 0, 0], uOff: P ? [P[3], P[4]] : [0, 0], uHol: P ? [P[5], P[6]] : [0, V.mon === 'on' ? V.msp * K : 0], uUnder: .6 * K, uMid: spot(30, 26),
+  return { P, V, seed: S.land, mid: spot(30, 26), lit: spot(18, 20), under: .6 * grown() * K, rocks: V.grav, by, u: { uCam: m, uRight: R, uUp: U, uFwd: f, uLens: [tx, ty, ox], uLandP: P ? [P[0], P[1], P[2], 0] : [0, 0, 0, 0], uOff: P ? [P[3], P[4]] : [0, 0], uHol: P ? [P[5], P[6]] : [0, V.mon === 'on' ? spacing() * K : 0], uUnder: .6 * grown() * K, uMid: spot(30, 26),
     uFly: [S.fly, V.gravh, V.gravsz, V.gravturn], uFly2: [V.gravlie, coarse ? 18 : 30, V.gravout, 0], uHover: [V.float, S.fly, V.floath, S.hop] } };
 }
 function look(w, h) {
@@ -166,9 +182,9 @@ function look(w, h) {
   let M = mul(about(0, 1, 0, turn), about(q2, 0, -q2, tip)); if (sw) M = mul(mul(about(1, 0, 0, sw * wob(t, 1)), about(0, 0, 1, sw * wob(t, 5))), M);
   // how far it is open, and the block that makes
   const cut = Math.round(V.opencut), N = { all: [cut, cut, cut], flat: [1, cut, 1], up: [cut, 1, 1], posts: [cut, 1, cut] }[V.openway], eo = S.open * S.open * (3 - 2 * S.open), swell = eo * (1 - V.openbreath * (.5 + .5 * Math.cos(t * .7))) + V.openbeat * Math.exp(-frac(S.beats) * 4) * (1 - Math.exp(-frac(S.beats) * 40)) + S.burst;
-  const wide = V.opens * swell, pitch = N.map(n => (n > 1 ? (1 + wide) / n : 1)), hull = N.map((n, i) => (n * pitch[i] - (pitch[i] - 1 / n)) / 2), cl = col(V.cc), cs = V.core * V.core * 3;
-  const open = wide > .002 ? { uN: N, uPitch: pitch, uHull: hull, uUnruly: V.openrule, uCore: [...cl.map(v => v * cs * lightAll()), V.corefall * 9], uBeam: V.beams } : null; if (!open) hull.fill(.5); S.half = hull;
-  const reach = Math.abs(M[1]) * hull[0] + Math.abs(M[4]) * hull[1] + Math.abs(M[7]) * hull[2], lift = Math.max(.004, V.gapy + V.bob * Math.sin(t * .9)), o = [0, reach + lift, 0]; O = o;
+  const wide = V.opens * swell, pitch = N.map(n => (n > 1 ? (1 + wide) / n : 1)), B = box(), hull = N.map((n, i) => B[i] * (n * pitch[i] - (pitch[i] - 1 / n)) / 2), cl = col(V.cc), cs = V.core * V.core * 3;
+  const open = wide > .002 ? { uN: N, uPitch: pitch.map((p, i) => p * B[i]), uHull: hull, uUnruly: V.openrule, uCore: [...cl.map(v => v * cs * lightAll()), V.corefall * 9], uBeam: V.beams } : null; if (!open) B.forEach((b, i) => { hull[i] = b / 2; }); S.half = hull;
+  const reach = Math.abs(M[1]) * hull[0] + Math.abs(M[4]) * hull[1] + Math.abs(M[7]) * hull[2], broad = Math.max(...[0, 2].map(r => [0, 1, 2].reduce((s, i) => s + Math.abs(M[i * 3 + r]) * B[i] / 2, 0))), lift = Math.max(.004, V.gapy + V.bob * Math.sin(t * .9)), o = [0, reach + lift, 0]; O = o;
   // the camera
   if (!cam.now()) cam.step(0, V, S, panel.views(), O);
   const { eye, yaw, R, U, f, ty, tx, focus } = cam.look(V, S, O, M, w, h);
@@ -180,13 +196,20 @@ function look(w, h) {
   const all = lightAll(), pump = S.pump;
   const turnAt = ((Math.floor(S.p / 4) % 4) + 4) % 4, order = [4, 0, 5, 1], side = i => (V.which === 'all' ? 1 : V.which === 'front' ? +(i === 4) : V.which === 'pair' ? +(i > 3) : +(order[turnAt] === i)) * V.sides, face = i => /* the underside is only seen in the floor, so the same setting needs more light there */ (i === 2 ? V.top : i === 3 ? V.under * 3.2 : side(i));
   const p0 = S.pulses[0], band = p0 ? p0.age * .85 - V.pulsew * 1.5 : 9;
-  const ba = yaw + (V.backs === 'room' ? -yaw + 45 * RAD : 0) + V.backa * RAD, back = [-Math.sin(ba) * V.backd, V.backy, -Math.cos(ba) * V.backd], fa = yaw + V.fillat * RAD;
+  const ba = yaw + (V.backs === 'room' ? -yaw + 45 * RAD : 0) + V.backa * RAD, backD = V.backd + (grown() - 1) / 2, back = [-Math.sin(ba) * backD, V.backy, -Math.cos(ba) * backD], fa = yaw + V.fillat * RAD;
   // the frames
-  const frames = []; for (let i = 1; i <= Math.round(V.frames); i++) { const s2 = .5 * (1 + V.fgap * i), a = (V.ftwist * i + S.fspin * i / 2) * RAD, m = a ? mul(M, about(0, 0, 1, a)) : M, need = s2 * (Math.abs(m[1]) + Math.abs(m[4]) + Math.abs(m[7])); frames.push({ m, s: s2, o: [0, Math.max(O[1], V.gapy > .3 ? -9 : need + .03), 0], k: V.fbright * all * Math.pow(.86, i - 1) }); }
+  const frames = []; for (let i = 1; i <= Math.round(V.frames); i++) { const s2 = B.map(b => .5 * (b + V.fgap * i)), a = (V.ftwist * i + S.fspin * i / 2) * RAD, m = a ? mul(M, about(0, 0, 1, a)) : M, need = s2[0] * Math.abs(m[1]) + s2[1] * Math.abs(m[4]) + s2[2] * Math.abs(m[7]); frames.push({ m, s: s2, o: [0, Math.max(O[1], V.gapy > .3 ? -9 : need + .03), 0], k: V.fbright * all * Math.pow(.86, i - 1) }); }
   // the video: how it lies on a face, and the cube as the camera sees it
-  const map = ['each', 'round', 'corner', 'mirror', 'flat'].indexOf(V.vmap), side2 = laid([1, 4, 2, 1, 1][map]), lid = laid(1), axes = [R, U, f], into = v => axes.map(x => x[0] * v[0] + x[1] * v[1] + x[2] * v[2]), vm = [0, 1, 2].flatMap(i => into(M.slice(i * 3, i * 3 + 3)));
-  const land = landOf(eye, R, U, f, tx, ty, ox), room = roomOf(), field = fieldOf(O, reach, eye, R, U, f, tx, ty);
-  return { land, uGk: [V.big, land ? land.by : 0, rugged() ? 0 : 1, V.shade], uSoil: [V.mud, V.soil * 4, coarse ? 4 : field ? 5 : 8, 0], open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? (field ? 6 : 8) : field ? 10 : open ? 26 : 18, atlas: coarse ? 256 : 512,
+  const map = ['each', 'round', 'corner', 'mirror', 'flat'].indexOf(V.vmap), side2 = laid([B[0] / B[1], 2 * (B[0] + B[2]) / B[1], (B[0] + B[2]) / B[1], B[0] / B[1], 1][map]), side3 = map === 0 || map === 3 ? laid(B[2] / B[1]) : side2, lid = laid(B[0] / B[2]), axes = [R, U, f], into = v => axes.map(x => x[0] * v[0] + x[1] * v[1] + x[2] * v[2]), vm = [0, 1, 2].flatMap(i => into(M.slice(i * 3, i * 3 + 3)));
+  const land = landOf(eye, R, U, f, tx, ty, ox), room = roomOf(eye, f), field = fieldOf(O, reach, eye, R, U, f, tx, ty);
+  // the slow shutter: what it needs to know of the frame before
+  const came = V.mon === 'on' ? S.mt : 0, cam9 = [...R, ...U, ...f], lens = [tx, ty, ox, 0]; let shutter = null;
+  if (V.shutter > 0) {
+    const b = S.was, turned = b ? f[0] * b.cam[6] + f[1] * b.cam[7] + f[2] * b.cam[8] : 0, jumped = !b || turned < .94 || Math.hypot(...eye.map((v, i) => v - b.eye[i])) > 1.5 || Math.abs(came - b.at) > 2, seen = paused ? JSON.stringify([eye, cam9, lens]) : '';
+    shutter = { open: V.shutter, way: V.shutway, clock: S.shut, dt: paused ? 0 : S.dt, burn: V.shutlight * 1.5, flash: V.shutflash, gain: V.shutgain, fresh: !b || (paused && S.seen !== undefined && seen !== S.seen), was: jumped ? null : { ...b, came: came - b.at } }; S.seen = paused ? seen : undefined;        // paused it keeps what it caught, until you look round
+    S.was = { eye: [...eye], cam: cam9, lens, at: came };
+  } else S.was = S.seen = undefined;
+  return { shutter, uGone: came, uDustAt: V.mon === 'on' ? [eye[0] + f[0] * 4, eye[2] + f[2] * 4] : [0, 0], land, uGk: [V.big, land ? land.by : 0, rugged() ? 0 : 1, V.shade], uSoil: [V.mud, V.soil * 4, coarse ? 4 : field ? 5 : 8, 0], open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidE: side3, uBox: B, uWide: [Math.max(1, broad / .87), Math.max(1, reach / .87)], uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? (field ? 6 : 8) : field ? 10 : open ? 26 : 18, atlas: coarse ? 256 : 512,
     uFace: [0, 1, 2, 3, 4, 5].map(i => face(i) * all), uPat: [LAYS.indexOf(V.lay), V.cells, V.gap, V.line], uPlay: [WAYS.indexOf(V.way), patClock(), V.waves, V.tail], uLit: [V.share, V.rest, V.soft, S.seed],
     uMix: [['none', 'some', 'height', 'round', 'tail', 'faces'].indexOf(V.by), V.mixc, ['square', 'round', 'diamond', 'plus', 'outline'].indexOf(V.cell), ['up', 'flat', 'mix'].indexOf(V.barway)], uPulse: [band, band < 1.6 ? p0.s * 1.6 : 0, V.pulsew, V.inset], uC1: col(V.c1), uC2: col(V.c2), uPower: V.power * V.power * 2.2, uBounce: .1 + .5 * V.wet,
     uHaze: [V.haze * .6, V.patch, V.low, S.drift], uBack: [...back, V.back * V.back * 1.6], uBackC: col(V.cb), uAirC: col(V.ca),
@@ -202,12 +225,12 @@ let view = null; const say = t => { const d = document.createElement('div'); d.i
 try { if (gl) view = Cube.createView(gl); else say('This experiment needs WebGL 2, which this browser didn\'t provide.'); } catch (e) { say(e.message); }
 panel.on('preset', name => {
   S.open = V.isopen === 'open' ? 1 : 0; S.leap = S.hop = 0; S.fly = 40; S.mp = S.mt = S.tb = S.rp = S.rs = S.burst = 0;
-  S.spin = S.orbit = S.fspin = S.rollA = S.move = 0; S.cut = -Math.floor(S.beats / Number(V.shotevery)); cam.restart(); if (view) view.restart();
+  S.spin = S.orbit = S.fspin = S.rollA = S.move = S.shut = 0; S.way = S.dir = V.mtdir === 'rev' ? -1 : 1; S.was = undefined; S.cut = -Math.floor(S.beats / Number(V.shotevery)); cam.restart(); if (view) view.restart();
   const p = Cube.PRESETS.find(p => p.name === name); if (p && p.video) { const v = { vmap: 'each', vfit: 'fill', vzoom: 1, vx: 0, vy: 0, vpix: 0, vsize: 0, vgain: 1, vblack: .04, vtint: 0, vspeed: 1, vjump: 'off', ...p.video }; for (const k in v) panel.set(k, v[k]); } else if (p && !media.file) panel.set('vmix', 0);
 });
 // a video export finds the file here again, starts where you were, and looks up each frame of it by its time
 if (Confluence.render) {
-  Confluence.render.state = { get: () => { const o = {}; for (const k of CLOCKS) o[k] = S[k]; o.vt = heard() ? 0 : media.now() || S.vt; return o; }, set(d) { for (const k of CLOCKS) if (typeof d[k] === 'number') S[k] = d[k]; cam.restart(); } };
+  Confluence.render.state = { get: () => { const o = {}; for (const k of CLOCKS) o[k] = S[k]; o.vt = heard() ? 0 : media.now() || S.vt; return o; }, set(d) { for (const k of CLOCKS) if (typeof d[k] === 'number') S[k] = d[k]; S.was = undefined; cam.restart(); } };
   if (RENDERING && Confluence.render.gate) Confluence.render.gate(async () => { await media.ready; const s = heard() && Confluence.render.soundAt && Confluence.render.soundAt(); await media.at(s ? s.pos : S.vt); });
 }
 function heard() { return !!(Confluence.sound && media.kind === 'video' && Confluence.sound.name === media.name); }        // its own sound is playing in the Sound tab: the picture keeps to it
