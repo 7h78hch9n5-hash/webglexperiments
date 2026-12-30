@@ -306,7 +306,7 @@
   async function makeHighway(progress = () => {}, how = {}) {
     how = {...HOW, ...how}; return SplatTide.raiseCity(progress, `${22}, false, (${highwayPlan})(${JSON.stringify(how)})`, 50 * 48 * 36, highwayStore, {streets: 'Laying out the road…', fog: 'Lighting the fog…', towers: 'Building the road and the towers…'});
   }
-  const highwayStore = (st, who, haze, path, more) => ({...st, who, glows: more.glows, kinds: more.kinds, towers: more.towers, traffic: more.traffic, road: {n: 960, half: more.half, data: more.road}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
+  const highwayStore = (st, who, haze, path, more) => ({...st, who, plots: more.plots, glows: more.glows, kinds: more.kinds, towers: more.towers, traffic: more.traffic, road: {n: 960, half: more.half, data: more.road}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -500, y: -47.6, z: -980, sx: 20, sy: 20, sz: 20, along: [0, 0, -960], reach: 1100, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 1.6, 0], yaw: 0, pitch: 0, unit: 1.6, floorY: 0, skyAt: 5000, thin: 150, crisp: 3.5, wallsEnd: 1500,
     dry: true, sight: 900, always: true, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -960, yaw: 0}, way: path, hilly: true}});
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeHighway, highwayPlan, highwayStore, HIGHWAY: HOW});
 })();
