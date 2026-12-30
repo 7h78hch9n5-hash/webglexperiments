@@ -80,9 +80,9 @@
 
     // ---------------------------------------------------------------- the towers: boxes in boxes, close together round a few hubs and one by one elsewhere
     tell('Raising the towers…', 0.55);
-    const r3 = dice(4), offWay = (x, z) => { let d = 1e9; for (let e = -8; e <= 8; e += 4) { const v = near(x - way(z + e)); d = min(d, hypot(v, e)); } return d; }, towers = [];
+    const r3 = dice(4), offWay = (x, z) => { let d = 1e9; for (let e = -8; e <= 8; e += 4) { const v = near(x - way(z + e)); d = min(d, hypot(v, e)); } return d; }, towers = [], plots = [];      // (plots: which tower stands where, for the scan that climbs each: rise.js)
     const turnAt = (x, z) => 0.45 * sin(w1 * x + ph[11]) + 0.35 * cos(w1 * z + ph[2]);      // (how the streets lie there)
-    const box = (x, z, y, w, d, a, h, light, no, low, solid) => { const c = cellAt(x, z); (low ? c.low : c.boxes).push([mod(x), y, -mod(-z), w, d, a, h, light, no, solid]); };
+    const box = (x, z, y, w, d, a, h, light, no, low, solid) => { const c = cellAt(x, z); (low ? c.low : c.boxes).push([mod(x), y, -mod(-z), w, d, a, h, light, no, solid]); if (!low) plots.push(towers.length, mod(x), -mod(-z), w, d, cos(a), sin(a), y, y + h); };
     function tower(x, z, w, d, h, light) {
       if (offWay(x, z) < 6.5 + max(w, d) || towers.some(t => { const l = hypot(near(t.x - x), near(t.z - z)); return l < 0.85 * (max(w, d) + max(t.w, t.d)); })) return null; const a = turnAt(x, z), no = r3(), t = {x, z, w, d, h, a, no, light}, C = cos(a), S = sin(a), at = (u, y, v) => [x + C * u - S * v, y, z + S * u + C * v]; towers.push(t);
       box(x, z, 0, w, d, a, h, light, no, 0, 0); const outline = (W, D, y0, y1, k) => { const q = [[-W, -D], [W, -D], [W, D], [-W, D]]; q.forEach(([u, v], i) => { const [e, f] = q[(i + 1) % 4]; line([at(u, y0, v), at(u, y1, v)], EDGE, k, no, no); line([at(u, y1, v), at(e, y1, f)], EDGE, k, no, no); }); }; outline(w, d, 0, h, 0.6 + 0.4 * light);
@@ -133,7 +133,7 @@
       if (qw < 0) { qx = -qx; qy = -qy; qz = -qz; } t1[q + 1] = round(qx * 127.5 + 127.5); t1[q + 2] = round(qy * 127.5 + 127.5); t1[q + 3] = round(qz * 127.5 + 127.5);
     }
     const EYE = 17, path = []; for (let i = 0; i <= 120; i++) { const z = -i * SIZE / 120; path.push([way(z), 0, z]); }
-    return {n, h, t0, t1, t2, map: {size: SIZE, cells: CELLS, segs, dots, boxes, index, top: 235}, cam: [way(0), EYE, 0], yaw: 0, pitch: -0.2, unit: 1.6, floorY: 0, skyAt: 9000, dry: true, whole: true, always: true, loop: {a: {x: way(0), y: 0, z: 0, yaw: 0}, b: {x: way(0), y: 0, z: -SIZE, yaw: 0}, way: path, hilly: true}};
+    return {n, h, t0, t1, t2, plots: Float32Array.from(plots), map: {size: SIZE, cells: CELLS, segs, dots, boxes, index, top: 235}, cam: [way(0), EYE, 0], yaw: 0, pitch: -0.2, unit: 1.6, floorY: 0, skyAt: 9000, dry: true, whole: true, always: true, loop: {a: {x: way(0), y: 0, z: 0, yaw: 0}, b: {x: way(0), y: 0, z: -SIZE, yaw: 0}, way: path, hilly: true}};
   }
 
   function makeMap(progress = () => {}, how) {

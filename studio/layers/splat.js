@@ -6,6 +6,7 @@
    holding is Forward and Place on the path here, so it can have keyframes. */
 import '../../experiments/splat-tide/src/engine.js';
 import '../../experiments/splat-tide/src/ground.js';
+import '../../experiments/splat-tide/src/rise.js';
 import '../../experiments/splat-tide/src/files.js';
 import '../../experiments/splat-tide/src/jungle.js';
 import '../../experiments/splat-tide/src/alley.js';
