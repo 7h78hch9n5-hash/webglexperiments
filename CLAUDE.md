@@ -1556,6 +1556,12 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
     (uUpS) and masked into puddles. Blocks that step up reflect as if at floor height (a small offset, hidden by the ripples).
     Preset After rain. Stills only in the sandbox (desktop, phone, inverted, reverse with twist): no errors.
 
+- Light streaks and End wall (2026-12-30, branch `claude/project-thread-ihnwaz`, after a photo the owner sent: blue lines of light along a wall, a spectrogram at its end, a floor like a mirror; working copy only, no version saved): new tab Streaks, both Off by default
+  (older presets are the same to the byte). src/streaks.js: GLSL streaks() (four layers of lines by height on the wall, each no thinner than a pixel; used by fillMat and by endMat, so the lines run on round the corner), heard() (a ring of 256 columns x 128 slices of the sound,
+  40 a second), sound() (generated track / microphone, else the file's own spectrum where it plays, else made-up calls on the tempo), captions(). The end wall stays `endDist` ahead; "Sound runs along" = how long a sound takes to come from it along the walls.
+  Each fill vertex now carries its place in the cross-section (aCross). With no edges, grid or edge flash drawn, polygonOffset is off (else the blocks' ends peep through the joints as black lines). Motion > Stand aside (`aside`). Presets Blue room, Light tunnel, Red shift (STREAK_ROOM = what they share).
+  Checked in the sandbox: stills, phone size, Invert, Reverse, twist, a made-up beat file, a short MP4. NOT: a real GPU, Safari, a real phone, real music, a video with a file in it, the motion judged by eye. The studio's own Corridor (studio/layers/corridor.js) does not have it yet.
+
 ## Black Cube (2026-12-28, branch `claude/project-thread-r5ln81`)
 
 - `experiments/black-cube/` (idea 1 of the owner's four new scenes; his references: a black cube lit from below, a glowing square inside thin frames). Plain WebGL2, normal rendering, no points: flat faces and
