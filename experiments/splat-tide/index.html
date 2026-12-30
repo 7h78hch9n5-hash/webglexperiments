@@ -37,6 +37,7 @@
 <script src="src/grid.js"></script>
 <script src="src/map.js"></script>
 <script src="src/mapview.js"></script>
+<script src="src/corridor.js"></script>
 <script src="src/controls.js"></script>
 <script src="src/scenes.js"></script>
 <script src="src/plan.js"></script>
@@ -84,7 +85,7 @@ const vals = new Proxy({}, {get: (o, k) => V[k]});      // (the panel's values, 
 const setIt = (k, v) => panel.set(k, v);
 const TABS = SplatTide.tabs({...SplatTide.about(() => scene, () => V), xray: () => xray(), dip: () => dip(), has: k => !!V[k], on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}],
   sceneRows: SplatTide.sceneRows({V: vals, set: setIt, look: n => panel.applyPreset(n), coarse, open: () => choose(), turn: () => turn(), has: () => true})});
-TABS[0].groups.splice(1, 0, ...SplatTide.mapGroups({V: vals, set: setIt, top: () => { S.diveT = 0; }}), ...SplatTide.highwayGroups({V: vals, set: setIt}));      // (each change of the road builds it and the city again, a moment after you let go)
+TABS[0].groups.splice(1, 0, ...SplatTide.placeGroups({V: vals, set: setIt, top: () => { S.diveT = 0; }}));      // (some of these build the place again, a moment after you let go)
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true, track: SplatTide.trackOf(() => scene ? view : null),
   title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'scenelook', 'blocks', ...HW_KEYS, 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens', 'away', 'awayfrom', 'awaylen', 'c_away'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
@@ -170,7 +171,7 @@ let sourceWas = V.source, again = 0, builtAs = '';
 const rebuild = () => { const s = S.glide; pick().then(() => { S.glide = s; }); };      // (you stay as far along the road as you were)
 panel.on('change', k => { if (k === 'bare' && baseOf(V.source) === 'highway') { const now = V.bare === 'grid' ? 'grid' : 'highway'; if (V.source !== now) setTimeout(() => { if (baseOf(V.source) === 'highway' && (V.bare === 'grid') !== (V.source === 'grid')) panel.set('source', V.bare === 'grid' ? 'grid' : 'highway'); }, 0); }      // (the picker shows the road as it is)
   if (k === 'endless' || k === 'gates') rejoin(); if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } if (k === 'blocks' && V.source === 'dusk' && began && !RENDERING && kept.as !== V.blocks) pick();
-  if (HW_KEYS.includes(k) && MADE[V.source] && began && !RENDERING) { clearTimeout(again); again = setTimeout(() => { if (MADE[V.source] && scene && scene.name === baseOf(V.source) && builtAs !== SplatTide.asOf(V.source, V)) rebuild(); }, 700); } });
+  if (HW_KEYS.includes(k) && began && !RENDERING) { clearTimeout(again); again = setTimeout(() => { const id = baseOf(V.source); if (MADE[id] && scene && scene.name === id && builtAs !== SplatTide.asOf(id, V)) rebuild(); }, 700); } });
 // a preset made for one place takes you there
 panel.on('preset', n => { const to = SplatTide.placeOf(n); if (!to) return; if (coarse && MADE[to] && !MADE[to].soft) panel.set('mode', 'points'); if (V.source !== to) panel.set('source', to); });
 /* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one

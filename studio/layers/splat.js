@@ -1,4 +1,4 @@
-/* Splat Tide: a jungle path of points or splats, the scenes made in code (the subway, Fog City, the Neon Highway…), or a splat / point-cloud
+/* Splat Tide: a jungle path of points or splats, the scenes made in code (the subway, the corridor, Fog City, the Neon Highway…), or a splat / point-cloud
    file of your own. Not a copy: the picture, the controls and the
    presets are the gallery page's own files (experiments/splat-tide/src), so a change there changes both. Here everything that moves is set
    from the clock on a jump, so any moment looks the same however it is reached; a render first runs a short stretch, for Trails, Depth
@@ -21,6 +21,7 @@ import '../../experiments/splat-tide/src/subway.js';
 import '../../experiments/splat-tide/src/grid.js';
 import '../../experiments/splat-tide/src/map.js';
 import '../../experiments/splat-tide/src/mapview.js';
+import '../../experiments/splat-tide/src/corridor.js';
 import '../../experiments/splat-tide/src/controls.js';
 import '../../experiments/splat-tide/src/scenes.js';
 import { bindTarget } from '../core/gl.js';
@@ -91,7 +92,7 @@ export default {
         { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }) });
-    tabs[0].groups.splice(1, 0, ...ST.mapGroups({...by, top: () => { S.diveT = 0; }}), ...ST.highwayGroups(by));
+    tabs[0].groups.splice(1, 0, ...ST.placeGroups({...by, top: () => { S.diveT = 0; }}));
     return {
       track: ST.trackOf(() => (view.scene ? view : null)),
       tabs,

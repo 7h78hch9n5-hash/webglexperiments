@@ -1556,6 +1556,15 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
     (uUpS) and masked into puddles. Blocks that step up reflect as if at floor height (a small offset, hidden by the ripples).
     Preset After rain. Stills only in the sandbox (desktop, phone, inverted, reverse with twist): no errors.
 
+- Light streaks and End wall (2026-12-30, branch `claude/project-thread-ihnwaz`, after a photo the owner sent: blue lines of light along a wall, a spectrogram at its end, a floor like a mirror; working copy only, no version saved): new tab Streaks, both Off by default
+  (older presets are the same to the byte). src/streaks.js: GLSL streaks() (four layers of lines by height on the wall, each no thinner than a pixel; used by fillMat and by endMat, so the lines run on round the corner), heard() (a ring of 256 columns x 128 slices of the sound,
+  40 a second), sound() (generated track / microphone, else the file's own spectrum where it plays, else made-up calls on the tempo), captions(). The end wall stays `endDist` ahead; "Sound runs along" = how long a sound takes to come from it along the walls.
+  Each fill vertex now carries its place in the cross-section (aCross). With no edges, grid or edge flash drawn, polygonOffset is off (else the blocks' ends peep through the joints as black lines). Motion > Stand aside (`aside`). Presets Blue room, Light tunnel, Red shift (STREAK_ROOM = what they share).
+  Checked in the sandbox: stills, phone size, Invert, Reverse, twist, a made-up beat file, a short MP4. NOT: a real GPU, Safari, a real phone, real music, a video with a file in it, the motion judged by eye. The studio's own Corridor (studio/layers/corridor.js) does not have it yet.
+  Moving up (same day, the owner: bands that move up, by translation or growing, at different speeds): Streaks > Moving up, motion() in src/streaks.js. Rise `stRise` (m a second; each of the four layers of lines is split into three lanes with a speed of its own, PACE; counted in lines and
+  wrapped at 4096, so it stays crisp), Swell `stSwell`, Growing bands `stGrow`… (eight, places and lengths from their number), Different speeds `stUneven`, Moves with the beat `stPush`. All at 0 = the picture of before, to the byte. On in the three presets. Checked as frame sequences in the sandbox; the motion not judged by eye.
+  While GitHub's publishing was stuck, a private copy for the owner: https://claude.ai/artifact/UeoaKTmXsiKa1ydEXo1Cyr (the page with kit/ and src/ beside it, `../../kit/` made `kit/`).
+
 ## Black Cube (2026-12-28, branch `claude/project-thread-r5ln81`)
 
 - `experiments/black-cube/` (idea 1 of the owner's four new scenes; his references: a black cube lit from below, a glowing square inside thin frames). Plain WebGL2, normal rendering, no points: flat faces and
@@ -1836,6 +1845,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Polished floor: store.road.smooth 1 (roadProg uWetB.w: no asphalt, fewer looks, each followed more closely), road.low / edge = a second mirror a step lower (the track bed). The highway's branch of that shader is unchanged (stills identical to main).
   Camera › Walk › Aside (`aside`, metres; every flight).
   Checked in the sandbox: stills in both ways of drawing, all parts of the line, desktop and phone size. NOT: Safari, a real phone, an MP4, the ride judged by eye.
+- Corridor in code (2026-12-30, branch `claude/project-thread-qfv503`; src/corridor.js; the owner's wish: Corridor as a point cloud, with his picture of blue streaks along a dark room): Scene › Corridor, `?scene=corridor` (preset Point corridor, points), `?scene=bluecorridor` (Blue corridor, points), `?scene=corridorturn` (Turning corridor, Splats).
+  A new scene, not the Corridor page's code: a straight 240 m that repeats, 163,000 tiles, built in about a second. Nothing that moves or shines is built in: store.hall (blocks, balls) + store.who (block number and wall, a number of its own, how bright) and the part in t0.w (HALLPART: face, edge, grid, streak, ball, flat floor).
+  engine.js: hallNow() works out where each block and ball is from the clock or beat number alone (so a moment repeats) into a small texture on unit 13 (where the alleys keep their flicker: a scene has one or the other); SH_HALL hallAt() moves, hallLight() lights, in both ways of drawing. Lines get more points than their surface would (HEFT in followPoints).
+  Lines need opacity byte 254 or the wall behind swallows them in Splats. findFloor is skipped for it (it wipes the parts in t0.w). Floor › Flat mirror = store.road with slab, clear (mirrors also when looked down on); the mirror now also works in a street bent by Curve / Twist (roadProg).
+  Controls hl… (hallGroups in scenes.js; HL = those that build it again); placeGroups = the highway's and these, used by the page and the studio. Checked in the sandbox: stills both ways of drawing, x-ray, glow, scan, twist, phone size, a change of shape, the studio; subway and jungle identical to before. NOT: a real GPU's speed, Safari, a real phone, an MP4, the motion judged by eye.
 
 ## Neon Field (2026-12-28, branch `claude/project-thread-bgebqx`)
 
