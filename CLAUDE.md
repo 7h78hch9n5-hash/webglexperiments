@@ -1561,6 +1561,9 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   40 a second), sound() (generated track / microphone, else the file's own spectrum where it plays, else made-up calls on the tempo), captions(). The end wall stays `endDist` ahead; "Sound runs along" = how long a sound takes to come from it along the walls.
   Each fill vertex now carries its place in the cross-section (aCross). With no edges, grid or edge flash drawn, polygonOffset is off (else the blocks' ends peep through the joints as black lines). Motion > Stand aside (`aside`). Presets Blue room, Light tunnel, Red shift (STREAK_ROOM = what they share).
   Checked in the sandbox: stills, phone size, Invert, Reverse, twist, a made-up beat file, a short MP4. NOT: a real GPU, Safari, a real phone, real music, a video with a file in it, the motion judged by eye. The studio's own Corridor (studio/layers/corridor.js) does not have it yet.
+  Moving up (same day, the owner: bands that move up, by translation or growing, at different speeds): Streaks > Moving up, motion() in src/streaks.js. Rise `stRise` (m a second; each of the four layers of lines is split into three lanes with a speed of its own, PACE; counted in lines and
+  wrapped at 4096, so it stays crisp), Swell `stSwell`, Growing bands `stGrow`… (eight, places and lengths from their number), Different speeds `stUneven`, Moves with the beat `stPush`. All at 0 = the picture of before, to the byte. On in the three presets. Checked as frame sequences in the sandbox; the motion not judged by eye.
+  While GitHub's publishing was stuck, a private copy for the owner: https://claude.ai/artifact/UeoaKTmXsiKa1ydEXo1Cyr (the page with kit/ and src/ beside it, `../../kit/` made `kit/`).
 
 ## Black Cube (2026-12-28, branch `claude/project-thread-r5ln81`)
 

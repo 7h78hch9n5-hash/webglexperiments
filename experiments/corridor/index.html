@@ -89,6 +89,7 @@ const DEFAULTS = {
   wet:0, wetRough:0.4, wetRipple:0.3, wetPuddle:0,
   // light streaks and the end wall
   stWhere:0, stAmt:1, stFine:1, stWidth:1, stRun:0.55, stFlow:1, stSound:0.6, stLag:0.6, stBeat:0.25,
+  stRise:0, stUneven:0.8, stSwell:0, stGrow:0, stGrowSp:1, stGrowTall:0.6, stPush:0,
   stDeep:'#0626c8', stMain:'#1e8cff', stHot:'#d2f6ff', stAlt:'#7dffd2', stAltS:0.12,
   endOn:0, endDist:70, endSplit:0.45, endSecs:4, endGrain:0.7, endBright:1, endText:1,
   // audio
@@ -121,11 +122,12 @@ const PRESETS = {
                openings:0.15,speed:24,halation:0.8},
   'After rain':{wet:1, wetRough:0.5, wetRipple:0.35, wetPuddle:0.45, haze:0.6, hazeLit:1.4, hazeAmb:0.1,
                flAmt:0.18, flRate:1.2, flHold:0.35, flBright:1.1, flCol2:'#5aa8ff', flMix:0.4, edge:0.22, speed:9},
-  'Blue room':Object.assign({}, STREAK_ROOM, {stWhere:1, endOn:1, endDist:27, endSplit:0.4, endSecs:3.5}),
+  'Blue room':Object.assign({}, STREAK_ROOM, {stWhere:1, endOn:1, endDist:27, endSplit:0.4, endSecs:3.5, stRise:0.5, stGrow:0.7, stSwell:0.3}),
   'Light tunnel':Object.assign({}, STREAK_ROOM, {width:16, height:11, aside:0, eye:-0.15, speed:16, fov:84, stWhere:6, stRun:0.8, stFlow:2, stFine:0.8,
-               stLag:1.2, stSound:0.7, endDist:110, endOn:1, endSplit:0, wet:0, veil:0.3, stAmt:0.75}),
+               stLag:1.2, stSound:0.7, endDist:110, endOn:1, endSplit:0, wet:0, veil:0.3, stAmt:0.75, stRise:1.1, stSwell:0.5}),
   'Red shift':Object.assign({}, STREAK_ROOM, {width:20, height:12, aside:0, speed:9, stWhere:3, endOn:1, endDist:60, endSplit:0.3, stLag:1,
-               stDeep:'#a3060a', stMain:'#ff4a1c', stHot:'#ffe6c4', stAlt:'#ff5fa8', stAltS:0.1}),
+               stDeep:'#a3060a', stMain:'#ff4a1c', stHot:'#ffe6c4', stAlt:'#ff5fa8', stAltS:0.1,
+               stRise:0.15, stGrow:1.1, stGrowSp:1.4, stGrowTall:0.9, stPush:0.5}),
   'Vortex':   {feedback:0.62,fbZoom:1.035,fbRot:0.004,trailLen:0.15,glow:1.1,halation:0.9,
                chroma:1.2,distort:0.28,speed:30,flAmt:0.18,flMode:2,wireAmt:0.4}
 };
@@ -479,6 +481,7 @@ function resize(){
 window.addEventListener('resize', resize);
 
 /* ================= shared uniforms ================= */
+const STMOVE = CorridorStreaks.motion();
 const U = {
   uTime:{value:0}, uMode:{value:1}, uAmp:{value:0}, uMSpeed:{value:0.6}, uBeat:{value:0},
   uColor:{value:new THREE.Color(0xffffff)}, uBg:{value:new THREE.Color(0x000000)},
@@ -507,7 +510,8 @@ const U = {
   uUpS:{value:new THREE.Vector2(0,1)}, uRes:{value:new THREE.Vector2(1,1)}, uTravel:{value:0},
   uStTex:{value:null}, uStA:{value:new THREE.Vector4(0,1,1,0)}, uStB:{value:new THREE.Vector4()}, uStHead:{value:new THREE.Vector2(0,40)},
   uStDeep:{value:new THREE.Color()}, uStMain:{value:new THREE.Color()}, uStHot:{value:new THREE.Color()}, uStAlt:{value:new THREE.Color()},
-  uStOn:{value:new THREE.Vector4()}, uStBox:{value:new THREE.Vector4(1,1,1,1)}, uStEnd:{value:new THREE.Vector2(-70,1)}
+  uStOn:{value:new THREE.Vector4()}, uStBox:{value:new THREE.Vector4(1,1,1,1)}, uStEnd:{value:new THREE.Vector2(-70,1)},
+  uStRise:{value:STMOVE.rise}, uStSwell:{value:STMOVE.swell}, uStBand:{value:STMOVE.band}, uStGrow:{value:0}
 };
 
 const MOTION = `
@@ -1807,6 +1811,10 @@ function streakFrame(dt, dir){
   if (!P.stWhere && !end) return;
   if (!P.paused) stFlow += dt*P.stFlow*0.35;
   const src = streakSource();
+  // the push comes from the beats heard in the sound, or from the tempo while there is none
+  const hit = src.pos == null && !src.live ? Math.exp(-(src.beat - Math.floor(src.beat))*4) : S.flash;
+  U.uStGrow.value = P.stGrow;
+  STMOVE.step(P.paused ? 0 : Math.min(dt, 0.1), {rise:P.stRise, uneven:P.stUneven, push:P.stPush, hit, fine:P.stFine, swell:P.stSwell, grow:P.stGrow, growSpeed:P.stGrowSp, tall:P.stGrowTall});
   U.uStHead.value.set(SOUND.step(t, src), SOUND.RATE);
   U.uStA.value.set(P.stAmt*(1 + P.stBeat*(S.flash - 0.2)), P.stFine, P.stWidth, P.stRun);
   U.uStB.value.set(stFlow, P.stSound, P.stLag, P.stAltS);
@@ -2252,6 +2260,15 @@ const GROUPS = [
     {k:'stHot',   l:'Bright', type:'color'},
     {k:'stAlt',   l:'Accent', type:'color'}
   ]},
+  {name:'Moving up', items:[
+    {k:'stRise',     l:'Rise',        min:-4, max:4, s:0.05},
+    {k:'stSwell',    l:'Swell',       min:0, max:1, s:0.05},
+    {k:'stGrow',     l:'Growing bands', min:0, max:2, s:0.05},
+    {k:'stGrowSp',   l:'Growing speed', min:-4, max:4, s:0.1},
+    {k:'stGrowTall', l:'How tall',    min:0.1, max:1, s:0.05},
+    {k:'stUneven',   l:'Different speeds', min:0, max:1, s:0.05},
+    {k:'stPush',     l:'Moves with the beat', min:0, max:1, s:0.05}
+  ]},
   {name:'End wall', items:[
     {k:'endDist',  l:'Distance',      min:12, max:250, s:1},
     {k:'endSplit', l:'Streaks run on for', min:0, max:1, s:0.01},
@@ -2393,6 +2410,13 @@ const TIPS = {
   stSound:"How much the lines follow the sound: low tones light the bottom of the wall, high ones the top.",
   stLag:"Seconds a sound takes to run along the wall, coming from the end of the hallway. 0 = everywhere at once.",
   stBeat:"How much brighter they get on a beat.",
+  stRise:"The lines travel up the wall. Below 0 they sink.",
+  stSwell:"Each line grows wide and thin again, at its own pace.",
+  stGrow:"Tall bands of light that grow up the wall and then let go or fade. This is how bright they are.",
+  stGrowSp:"How fast the bands grow. Below 0 they grow down from the top.",
+  stGrowTall:"How far up the wall a band can reach.",
+  stUneven:"0 = everything moves at one speed, 1 = some lines crawl while others race past.",
+  stPush:"0 = an even movement, 1 = it surges on every beat and rests in between.",
   stAltS:"How many lines take the accent colour.",
   endOn:"Closes the hallway with a wall that plays the sound as a picture: low tones at the bottom, high ones at the top.",
   endDist:"How far ahead the end wall stands. It stays that far ahead.",
@@ -2555,7 +2579,7 @@ const TABS = [
   {id:'hallway', name:'Hallway', groups:[grp('Hallway'), grp('Hallway shape', 'Shape')]},
   {id:'edges', name:'Edges', groups:[grp('Edges'), grp('Edge dots'), grp('Network')]},
   {id:'faces', name:'Faces', groups:[grp('Face flashes'), grp('Wet floor'), grp('Wall colours')]},
-  {id:'streaks', name:'Streaks', groups:[grp('Light streaks'), grp('End wall')]},
+  {id:'streaks', name:'Streaks', groups:[grp('Light streaks'), grp('Moving up'), grp('End wall')]},
   {id:'lens', name:'Lens', groups:[grp('Lens'), grp('Depth of field'), grp('Haze'), grp('Flare'), grp('Feedback')]},
   {id:'listen', name:'Listen', groups:[{name:'Listening', rows:[
     {type:'note', text:'The hallway moves with sound: a file playing in the Sound tab, the generated track, or the microphone. With none of them it keeps a quiet pulse of its own.'},

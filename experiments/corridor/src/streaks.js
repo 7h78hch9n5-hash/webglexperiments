@@ -1,10 +1,10 @@
 /* Corridor, the light streaks: fine lines of light running along the walls, and the end wall that plays the sound as a picture.
    Both show the same thing. The end wall is a spectrogram (low tones at the bottom, high ones at the top, a new column many times a
    second); the streaks are its newest column drawn out along the walls. CorridorStreaks.GLSL = the shader part, .sound() = the picture
-   of the sound (a ring of columns in a small texture), .captions() = the small print on the end wall. */
+   of the sound (a ring of columns in a small texture), .motion() = what makes the lines rise, swell and grow, .captions() = the small print on the end wall. */
 'use strict';
 const CorridorStreaks = (() => {
-  const ROWS = 128, COLS = 256, RATE = 40;                 // slices of the sound; columns kept; columns a second
+  const ROWS = 128, COLS = 256, RATE = 40, BANDS = 8, LANES = 3;                 // slices of the sound; columns kept; columns a second
 
   const GLSL = `
     uniform sampler2D uStTex;                              // the sound: across = time (a ring), up = low to high
@@ -12,8 +12,14 @@ const CorridorStreaks = (() => {
     uniform vec4 uStB;                                     // flow (summed up), follows the sound, seconds it takes to run 60 along, accent share
     uniform vec2 uStHead;                                  // the newest column, columns a second
     uniform vec3 uStDeep, uStMain, uStHot, uStAlt;
+    uniform vec4 uStRise[${LANES}];                         // how far each lane of each of the four layers has risen, in lines (wraps at 4096)
+    uniform vec4 uStSwell;                                 // how far the groups have risen (two), how much lines swell, its clock (0..4)
+    uniform float uStGrow;                               // how strong the growing bands are
+    uniform vec4 uStBand[${BANDS}];                         // growing bands: bottom, top (0..1 of the wall), brightness, how hard the front edge
     float sh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     float sn1(float x, float s){ float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(sh(vec2(i, s)), sh(vec2(i + 1.0, s)), f); }
+    float back(float i){ return i > 2047.5 ? i - 4096.0 : i; }
+    float sn2(float x, float s){ float i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f); return mix(sh(vec2(back(i), s)), sh(vec2(back(i + 1.0), s)), f); }
     /* how loud height n (0 bottom .. 1 top) was, so many seconds ago */
     float heard(float n, float ago){
       float c = uStHead.x - clamp(ago*uStHead.y, 1.0, ${COLS - 4}.0);
@@ -24,31 +30,49 @@ const CorridorStreaks = (() => {
       float L = heard(n, ago);
       float level = mix(1.0, 0.3 + 1.9*L, uStB.y);
       // the lines come in groups with dark between them, and crowd toward the low end
-      float g = sn1(y*0.55 + 3.0, 5.0)*0.6 + sn1(y*1.7, 9.0)*0.4;
+      float g = sn2(y*0.55 + 3.0 + uStSwell.x, 5.0)*0.6 + sn2(y*1.7 + uStSwell.y, 9.0)*0.4;
       float prof = (0.3 + 1.2*smoothstep(0.32, 0.66, g))*(1.0 - 0.5*smoothstep(0.6, 1.0, n)) + 1.35*exp(-n*n*60.0);
+      // bands that grow up the wall light the lines they pass over, and carry a bright line at their front
+      float tall = uStBox.y + uStBox.z, band = 0.0, front = 0.0, pn = max(px/tall, 1e-5);
+      for (int b = 0; b < ${BANDS}; b++){
+        vec4 B = uStBand[b]; if (B.z < 0.002) continue;
+        float lo = min(B.x, B.y), hi = max(B.x, B.y), in01 = smoothstep(lo - pn, lo + pn, n)*(1.0 - smoothstep(hi - pn, hi + pn, n));
+        float u = clamp((n - B.x)/(abs(B.y - B.x) < 1e-4 ? 1e-4 : B.y - B.x), 0.0, 1.0);
+        band += in01*B.z*(0.25 + 0.75*u*u);
+        float w = max(0.045/tall, pn*0.8), d = (n - B.y)/w;
+        front += exp(-d*d)*B.z*B.w*min(1.0, 0.045/tall/w);
+      }
+      band = 1.2*(1.0 - exp(-band*0.9));
+      prof = prof*(1.0 - 0.45*min(uStGrow, 1.0)) + band*1.25;                 // the rest steps back a little, so the bands stand out
       float lit = 0.0, white = 0.0; vec3 alt = vec3(0.0);
       float f = 0.8*uStA.y;
       for (int k = 0; k < 4; k++){
-        float fk = float(k);
-        float c = y*f + fk*7.31, id = floor(c), q = fract(c);
+       float fk = float(k);
+       for (int j = 0; j < ${LANES}; j++){                                       // every line belongs to one of three lanes, each rising at its own speed
+        float c = y*f + fk*7.31 + uStRise[j][k], id = back(floor(c)), q = fract(c);
+        if (int(sh(vec2(id, 171.0 + fk))*2.999) != j) continue;
         float r = sh(vec2(id, 11.0 + fk)), r2 = sh(vec2(id, 47.0 + fk)), r3 = sh(vec2(id, 83.0 + fk));
         float w0 = mix(0.05, 0.22, r2*r2)*uStA.z*(k == 0 ? 1.4 : 1.0);
+        float br = 0.5 - 0.5*cos(6.2832*fract(uStSwell.w*(1.0 + floor(r3*3.99))*0.25 + r*7.0));   // thin, wide, thin again, each at its own pace
+        w0 *= mix(1.0, 0.3 + 2.9*br*br, uStSwell.z);
         float p = px*f, w = max(w0, p*0.75);                                    // never thinner than a pixel: fainter instead
         float d = (q - mix(0.3, 0.7, r3))/w;
         float edge = smoothstep(0.0, 0.12, q)*smoothstep(1.0, 0.88, q);
-        float one = exp(-d*d)*min(1.0, w0/w)*edge * r*r*r*2.4;
+        float one = exp(-d*d)*min(1.0, w0/w)*edge * r*r*r*2.4 * mix(1.0, 0.4 + 0.9*br, uStSwell.z);
         // each line is brighter and fainter along its length, and that slides along at a pace of its own
         float run = sn1(z*(0.012 + 0.03*r2) + uStB.x*(0.35 + 1.3*r3) + r*91.0, 3.0 + fk);
         run = mix(1.0, smoothstep(0.25, 0.8, run)*1.7, uStA.w);
         float a = mix(one*run, 0.6*w0*1.77, smoothstep(0.35, 0.9, p));           // too fine to tell apart: their average
         a *= (k == 0 ? 0.55 : k == 1 ? 1.0 : k == 2 ? 0.95 : 0.7);
         if (sh(vec2(id, 131.0 + fk)) < uStB.w*1.5 && k > 1) alt += uStAlt*a*1.1; else { lit += a; white += a*step(0.88, r)*(k > 0 ? 1.0 : 0.3); }
-        f *= 2.7;
+       }
+       f *= 2.7;
       }
       float amp = prof*level*uStA.x, v = lit*amp;
       vec3 col = (uStDeep*0.16 + uStMain*0.30*exp(-n*n*70.0))*prof*level*uStA.x                                 // the wall itself, faintly lit
                + uStDeep*min(v, 1.0)*1.3 + uStMain*smoothstep(0.12, 1.1, v)*1.2 + uStHot*(smoothstep(1.0, 3.0, v) + smoothstep(0.25, 1.6, white*amp)*0.8)
-               + alt*amp;
+               + alt*amp
+               + (uStDeep*0.18 + uStMain*0.03)*band*uStA.x + (uStMain*0.7 + uStHot*0.9)*front*uStA.x*mix(1.0, 0.5 + L, uStB.y);
       return 1.0 - exp(-col*1.25);
     }`;
 
@@ -147,6 +171,39 @@ const CorridorStreaks = (() => {
     };
   }
 
+  /* ---- how the lines move up the wall ----
+     .step(dt, o) with o: {rise (m a second), uneven, push 0..1, hit 0..1 (the beat), fine, swell, grow, growSpeed, tall}
+     Everything is summed up in here and handed over in small numbers, so it stays crisp however long it runs. */
+  function motion(){
+    const off = new Float64Array(12), grp = [0, 0], ph = Float64Array.from({length:BANDS}, (_, i)=> rnd(i, 61)*5 + i*0.37);
+    let clock = 0;
+    const wrap = x => ((x % 4096) + 4096) % 4096, ease = x => x*x*(3 - 2*x), out = x => 1 - Math.pow(1 - x, 3), clamp = x => Math.max(0, Math.min(1, x));
+    const rise = Array.from({length:LANES}, ()=> new THREE.Vector4()), swell = new THREE.Vector4(), band = Array.from({length:BANDS}, ()=> new THREE.Vector4());
+    // the big lines are slow and the fine ones quicker, but no two lanes go alike
+    const PACE = [0.35, 1.0, 1.9,  0.6, 1.5, 0.2,  2.4, 0.8, 1.3,  1.7, 3.1, 0.5];
+    return {rise, swell, band, step(dt, o){
+      const go = dt*(1 - o.push + o.push*2.8*o.hit), un = o.uneven;
+      for (let k=0;k<4;k++) for (let j=0;j<LANES;j++){
+        const i = k*LANES + j;
+        off[i] = wrap(off[i] - go*o.rise*(1 + un*(PACE[i] - 1))*0.8*o.fine*Math.pow(2.7, k));
+        rise[j].setComponent(k, off[i]);
+      }
+      grp[0] = wrap(grp[0] - go*o.rise*(1 - un*0.45)*0.55); grp[1] = wrap(grp[1] - go*o.rise*(1 + un*0.5)*1.7);
+      clock = (clock + go*0.55) % 4;
+      swell.set(grp[0], grp[1], o.swell, clock);
+      for (let i=0;i<BANDS;i++){
+        ph[i] += go*Math.abs(o.growSpeed)/(5 + un*(rnd(i, 62)*9 - 3));
+        const c = Math.floor(ph[i]), u = ph[i] - c, r = n => rnd(i*17 + n, c % 997 + 70);
+        const from = r(1) < 0.35 ? 0 : r(2)*0.6, len = (0.3 + 0.7*r(3))*o.tall, leaves = r(4) < 0.55;
+        const g = (r(5) < 0.5 ? ease : out)(clamp(u/0.7));
+        let top = from + len*g, bot = leaves ? from + len*ease(clamp((u - 0.4)/0.6)) : from;       // either its foot follows, or it stands and fades
+        const b = ease(clamp(u/0.08))*(1 - ease(clamp((u - 0.75)/0.25)))*(r(6) < 0.45 ? 0 : 0.45 + r(6)*0.55);     // now and then one stays away
+        if (o.growSpeed < 0){ top = 1 - top; bot = 1 - bot; }
+        band[i].set(bot, top, b*o.grow, 0.35 + 0.65*r(7));
+      }
+    }};
+  }
+
   /* ---- the small print on the end wall: two lines of text, drawn only when they change ---- */
   function captions(){
     const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96;
@@ -160,5 +217,5 @@ const CorridorStreaks = (() => {
       tex.needsUpdate = true;
     }};
   }
-  return {GLSL, COLS, sound, captions};
+  return {GLSL, COLS, sound, motion, captions};
 })();
