@@ -4,7 +4,7 @@
    What happens to a map happens here too: waves, scan and its wake, lasers, lamps, pointer and fading with distance are the engine's own functions. */
 'use strict';
 (() => {
-  const NAMES = ['uAt', 'uF', 'uR', 'uU', 'uEye', 'uNF', 'uPx', 'uFar', 'uUp', 'uRun', 'uWide', 'uLight', 'uCols', 'uRunC', 'uGlass', 'uGlassB', 'uGlassC', 'uDot', 'uPlane', 'uStreet', 'uHides'];
+  const NAMES = ['uAt', 'uF', 'uR', 'uU', 'uEye', 'uNF', 'uPx', 'uFar', 'uUp', 'uRun', 'uWide', 'uLight', 'uCols', 'uRunC', 'uGlass', 'uGlassB', 'uGlassC', 'uDot', 'uPlane', 'uStreet', 'uHides', 'uFlat'];
   const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler3D;
 uniform mat4 uView, uProj; uniform vec2 uViewport; uniform float uFocal, uUnit, uTime, uAsm;
@@ -29,7 +29,7 @@ void main(){
   int k = int(aC.x + 0.5); vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1) * 2.0 - 1.0);
   vec3 a = aA.xyz + vec3(uAt.x, 0.0, uAt.y), b = aB.xyz + vec3(uAt.x, 0.0, uAt.y); float rise = aC.w < 0.0 ? 1.0 : up(aC.w); a.y *= rise; b.y *= rise;
   gl_Position = vec4(0.0, 0.0, 2.0, 1.0); vP = vec3(0.0); vL = vec4(0.0); vCol = vec3(0.0); vHow = vec4(0.0);
-  float light = uLight[k] * aC.y * (aC.w < 0.0 ? 1.0 : smoothstep(0.02, 0.3, rise)); bool runs = uRun.x > 0.0 && k < 3 && uLight[k] >= 0.0 && mh(aC.z + 9.4) < uRun.x;      /* (a street that is not seen can still have its light running along) */
+  float light = uLight[k] * aC.y * (aC.w < 0.0 ? 1.0 : smoothstep(0.02, 0.3, rise)); bool runs = uRun.x > 0.0 && k < 3 && aC.z < 1.5 && uLight[k] >= 0.0 && mh(aC.z + 9.4) < uRun.x;      /* (a street that is not seen can still have its light running along) */
   if (light < 0.003 && !runs || mh(aC.z * 17.0 + 4.7) > uWide[k].z) return;
   a = pointerPush(a); b = pointerPush(b);
   vec4 A = uView * vec4(a, 1.0), B = uView * vec4(b, 1.0); float n = -0.12 * uUnit; if (A.z > n && B.z > n) return;
@@ -48,7 +48,7 @@ void main(){
   float b = vHow.y, k = floor(vHow.w / 10.0), id = vHow.w - k * 10.0, c = stripe(vL.x, vHow.x, b); c = b > 0.7 ? c * c * (3.0 - 2.0 * c) : c; float e = 0.5 + b, j = k < 0.5 ? 1.0 : 0.5;      // (the thick ones overlap a little where two pieces meet, or a notch would show)
   c *= clamp(vL.y / (2.0 * e) + j, 0.0, 1.0) * clamp((vL.z - vL.y) / (2.0 * e) + j, 0.0, 1.0);
   float dist = length(vP - uCam); vec3 col = wave(vP, vCol, dist) * vHow.z;
-  if (uRun.x > 0.0 && k < 5.5 && k != 3.0 && k != 4.0) {      // lights that run along: a head and a tail
+  if (uRun.x > 0.0 && id < 1.5 && k < 5.5 && k != 3.0 && k != 4.0) {      // lights that run along: a head and a tail
     float gap = 60.0 + 90.0 * mh(id + 0.7), way = mh(id + 3.1) > 0.5 ? 1.0 : -1.0, x = fract((vL.w * way - uRun.y * (7.0 + 13.0 * mh(id + 1.9))) / gap + mh(id * 5.0)) * gap;
     if (mh(id + 9.4) < uRun.x) col += uRunC * (exp(-(gap - x) / (uRun.z * 6.0)) + exp(-x / 0.25)) * seen(vP) * (k < 0.5 || k > 4.5 ? 1.6 : 1.0);
   }
@@ -70,13 +70,13 @@ void main(){
   float full_ = out_.x * out_.y, hole = in_.x * in_.y, c = max(full_ - hole, 0.0); vec3 col = lightScene(vP, vec3(0.0, 1.0, 0.0), 0.5, wave(vP, vec3(1.0), length(vP - uCam)) * vHow.z);
   o = vec4(clamp(col, 0.0, 1.0) * c, full_ * 0.9 * min(1.0, vHow.z * 2.0)); }`;
   const BOX_VS = HEAD + `
-layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec2 aC; uniform vec4 uGlass;      // light, streaks, floors, edges
+layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec2 aC; uniform vec4 uGlass; uniform float uFlat;      // light, streaks, floors, edges; how much is seen of a house that lies flat on the map
 out vec3 vP; out vec3 vQ; flat out vec4 vHow; flat out vec3 vN; flat out vec4 vKind;
 void main(){
   int face = gl_VertexID / 6, c = gl_VertexID % 6; vec2 q = vec2(c == 1 || c == 2 || c == 4 ? 1.0 : -1.0, c == 2 || c == 4 || c == 5 ? 1.0 : -1.0);
   float C = cos(aB.y), S = sin(aB.y), no = aC.x, low = 1.0 - step(1.2, aB.z); vec3 X = vec3(C, 0.0, S), Z = vec3(-S, 0.0, C); float rise = up(no), h = aB.z * rise;
   vec3 mid = vec3(aA.x + uAt.x, aA.y * rise, aA.z + uAt.y); gl_Position = vec4(0.0, 0.0, 2.0, 1.0); vP = mid; vQ = vec3(0.0); vHow = vec4(0.0); vN = X; vKind = vec4(0.0);
-  float light = uGlass.x * smoothstep(0.0, 0.25, rise) * seen(mid); if (light < 0.004) return;
+  float light = uGlass.x * mix(uFlat, 1.0, smoothstep(0.0, 0.25, rise)) * seen(mid); if (light < 0.004) return;
   vec3 n, u, v = vec3(0.0, 1.0, 0.0), o; float hu, hv = 0.5 * h;
   if (face < 2) { float s = face == 0 ? 1.0 : -1.0; n = X * s; u = Z; hu = aB.x; o = mid + X * s * aA.w + v * hv; } else if (face < 4) { float s = face == 2 ? 1.0 : -1.0; n = Z * s; u = X; hu = aA.w; o = mid + Z * s * aB.x + v * hv; } else { n = v; u = X; v = Z; hu = aA.w; hv = aB.x; o = mid + vec3(0.0, h, 0.0); }
   vec3 eye = uCam - o; float depth = max(-(uView * vec4(o, 1.0)).z, 0.5), px = depth / uFocal, b = min(cocPx(depth) * px, 6.0), face_ = abs(dot(n, eye)) / length(eye), pad = b + 1.5 * px;
@@ -95,7 +95,7 @@ void main(){
   vec2 d = max(vHow.xy - a, 0.0); float rim = exp(-min(d.x, d.y) / (0.1 + w)) * uGlass.w;
   float g = vKind.x * (0.03 + 0.17 * vKind.x) * s * mix(mix(0.3, 1.25, v), 1.35, top) * mix(1.0, 0.55 + v, tall) + vKind.x * (fl * 0.05 + rim * mix(0.09, 0.16, 1.0 - tall));
   vec3 c = uGlassC * g + vec3(0.55, 0.8, 0.9) * g * g * 1.6;
-  float dist = length(vP - uCam), sc = scanAt(vP); c *= mix(0.12, 1.0, smoothstep(4.0, 60.0, dist)); c = wave(vP, c, dist); c = lightScene(vP, vN, 1.0, c) * (1.0 + sc);
+  float dist = length(vP - uCam), sc = scanAt(vP); c *= mix(mix(0.55, 0.12, tall), 1.0, smoothstep(4.0, 60.0, dist)); c = wave(vP, c, dist); c = lightScene(vP, vN, 1.0, c) * (1.0 + sc);
   o = vec4(clamp(c * vHow.w, 0.0, 1.0) * cov, 0.0);
 }`;
   // the ground: next to nothing to see, but the lasers and lamps light it, and it leaves its depths for all that is laid over the picture later
@@ -130,7 +130,7 @@ void main(){ vec2 q = vUv * 2.0 - 1.0; vec3 D = uF + uR * q.x + uU * q.y; float 
         // (which: 0 all, 1 only what lies on the ground, 2 the rest. A kind with light -1 is left out)
         const lines = which => { light(); const U = start(progs.line); gl.uniform4fv(U.uWide, tick.flatMap(([a, v], i) => [a * P.mpw, v * (i > 5 ? 1 : P.mpw), which && (i < 4) !== (which === 1) ? -1 : share[i] >= 1 ? 2 : share[i] || -1, 0])); gl.uniform1fv(U.uLight, lights); gl.uniform4f(U.uStreet, P.mpnear, P.mpaway, 0, 0);
           gl.uniform3fv(U.uCols, [rgb(P.c_mpmain), white, white, white, white, route, white, glass.map(v => v * 0.75 + 0.25)].flat()); gl.uniform3fv(U.uRunC, rgb(P.c_mprun)); gl.bindVertexArray(b.segs.vao); for (const e of all) { at(U, e); b.segs.draw(gl.TRIANGLE_STRIP, 4, e.q.s, which === 2 || e.d > far * 1.5 && c.y < 120 ? e.q.main : e.q.segs); } };
-        const boxes = veil => { const U = start(progs.box); gl.uniform1f(U.uHides, veil); gl.uniform4f(U.uGlass, veil ? 1 : P.mpglass, P.mpstreak, P.mpfloor, P.mpedge); gl.uniform3fv(U.uGlassC, glass); gl.bindVertexArray(b.boxes.vao); for (const e of all) { at(U, e); b.boxes.draw(gl.TRIANGLES, 30, e.q.b, P.mplow === 'off' ? e.q.boxes : e.q.all); } };
+        const boxes = veil => { const U = start(progs.box); gl.uniform1f(U.uHides, veil); gl.uniform1f(U.uFlat, veil ? 0 : P.mpflat); gl.uniform4f(U.uGlass, veil ? 1 : P.mpglass, P.mpstreak, P.mpfloor, P.mpedge); gl.uniform3fv(U.uGlassC, glass); gl.bindVertexArray(b.boxes.vao); for (const e of all) { at(U, e); b.boxes.draw(gl.TRIANGLES, 30, e.q.b, P.mplow === 'off' ? e.q.boxes : e.q.all); } };
         const hides = P.mphide > 0.001; lines(hides ? 1 : 0);
         if (P.mpdot > 0.001) { gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); const U = start(progs.dot); gl.uniform4f(U.uDot, P.mpdot * (1 - 0.15 * over), P.mpdots, 4.2 * Math.sqrt(P.mpdots), P.mpmany); gl.bindVertexArray(b.dots.vao); for (const e of all) { at(U, e); b.dots.draw(gl.TRIANGLE_STRIP, 4, e.q.d, e.q.dots); } }
         // the towers take away what lies behind them (whatever is on the ground and seen through a tower is behind it), then the lines in the air come on top

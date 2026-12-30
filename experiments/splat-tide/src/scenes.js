@@ -57,7 +57,7 @@
   }
 
   /* the highway's own controls (highway.js): each change builds the road and the city again, a moment after you let go */
-  const HW = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HL = {seed: 'hlseed', width: 'hlwidth', height: 'hlheight', lanes: 'hllanes', length: 'hllength', cuts: 'hlcuts'}, MP = {seed: 'mpseed', lines: 'mplines', towers: 'mptowers', blocks: 'mpblocks'}, HW_KEYS = [...Object.values(HW), ...Object.values(MP), ...Object.values(HL)];
+  const HW = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HL = {seed: 'hlseed', width: 'hlwidth', height: 'hlheight', lanes: 'hllanes', length: 'hllength', cuts: 'hlcuts'}, MP = {plan: 'mpplan', seed: 'mpseed', lines: 'mplines', towers: 'mptowers', blocks: 'mpblocks'}, HW_KEYS = [...Object.values(HW), ...Object.values(MP), ...Object.values(HL)];
   const highwayHow = V => Object.fromEntries(Object.entries(HW).map(([k, v]) => [k, V[v]]));
   const mapHow = V => Object.fromEntries(Object.entries(MP).map(([k, v]) => [k, V[v]]));
   // the modern map's own controls (mapview.js; those of the last group draw another map: map.js)
@@ -73,22 +73,22 @@
     ]}, {name: 'Streets', open: true, rows: [
       live('mplit', 'All streets', 0, 2, .01, 1, off, 'How much you see of all the streets together. Over 100% they shine.'),
       live('mptrunk', 'Main streets', 0, 2, .01, 1, off, 'The few thick ones that run right through the map. You fly along one of them.'),
-      live('mplink', 'Side streets', 0, 2, .01, 1, off, 'The ones that join one hub to the next.'),
-      live('mpfine', 'Fine streets', 0, 2, .01, 1, off, 'The many thin ones that wander out from every hub.'),
+      live('mplink', 'Side streets', 0, 2, .01, 1, off, 'All other streets of the grid. In Wandering lines: the ones that join one hub to the next.'),
+      live('mpfine', 'Kerbs and paths', 0, 2, .01, 1, off, 'The thin line round every block, the paths in the parks, the banks of the river. In Wandering lines: the many thin ones that spread out from every hub.'),
       {type: 'color', when: splats, colors: [{k: 'c_mpmain', label: 'Main streets', value: '#ffffff'}, {k: 'c_mpline', label: 'All others', value: '#ffffff'}]},
       live('mpw', 'Thickness', .2, 4, .05, 1, v => v.toFixed(2) + '×', ''),
       {type: 'sub', text: 'How many', when: splats},
       live('mplinkn', 'Side streets shown', 0, 1, .01, 1, off, 'Lower: some of them are left out, the rest stay as they are.'),
-      live('mpfinen', 'Fine streets shown', 0, 1, .01, 1, off, 'Lower: some of them are left out, the rest stay as they are.'),
+      live('mpfinen', 'Kerbs and paths shown', 0, 1, .01, 1, off, 'Lower: some of them are left out, the rest stay as they are.'),
       {type: 'sub', text: 'Where you see them', when: splats},
       live('mpnear', 'Close to you', 0, 2, .01, 1, off, 'How much you see of the streets right under and before you.'),
       live('mpaway', 'Far away', 0, 3, .01, 1, off, 'How much you see of the streets in the distance.'),
-      live('mphide', 'Hidden by towers', 0, 1, .01, 0, off, 'Off: the streets show through the glass. 100%: a tower hides what lies behind it.'),
+      live('mphide', 'Hidden by towers', 0, 1, .01, .6, off, 'Off: the streets show through the glass. 100%: a tower hides what lies behind it.'),
       live('mpfar', 'Map reaches', 60, 500, 5, 230, v => Math.round(v * 4) + ' m', 'How far everything goes on before it is lost in the dark, the towers too.'),
     ]}, {name: 'Stations', open: true, rows: [
-      live('mpdot', 'White squares', 0, 1, .01, 1, off, 'The stations of the map: large ones where streets meet, small ones along the way.'),
+      live('mpdot', 'White squares', 0, 1, .01, 0, off, 'Stations, as on a metro plan: one where two main streets cross. In Wandering lines also many small ones along the way.'),
       live('mpdots', 'Size', .3, 4, .05, 1, v => v.toFixed(2) + '×', ''),
-      live('mpmany', 'Small ones', 0, 1, .01, .7, off, 'How many of the small ones there are.'),
+      live('mpmany', 'Small ones', 0, 1, .01, .7, off, 'How many of the small ones there are.', () => splats() && V.mpplan === 'free'),
     ]}, {name: 'Lights and drawings', open: true, rows: [
       {type: 'sub', text: 'Lights on the streets', when: splats},
       live('mprun', 'Running lights', 0, 1, .01, .3, off, 'On how many of the streets a light runs along, like trains on a plan. They go on running when the streets themselves are off.'),
@@ -96,10 +96,10 @@
       live('mprunlen', 'Their length', .1, 4, .05, 1, v => v.toFixed(2) + '×', '', () => splats() && V.mprun > 0),
       {type: 'color', when: () => splats() && V.mprun > 0, colors: [{k: 'c_mprun', label: 'Running lights', value: '#bfe6ff'}]},
       {type: 'sub', text: 'Drawn over it', when: splats},
-      live('mproute', 'Routes', 0, 2, .01, 1, off, 'The blue lines from tower to tower, and the ring each one ends in.'),
-      live('mpring', 'Rings', 0, 2, .01, 1, off, 'Large thin circles round some of the towers.'),
-      live('mptext', 'Labels', 0, 2, .01, 1, off, 'Codes and small numbers.'),
-      live('mpgrid', 'Survey grid', 0, 3, .01, 1, off, 'Long thin lines that lie aslant under everything.'),
+      live('mproute', 'Routes', 0, 2, .01, .8, off, 'The blue lines from tower to tower, and the ring each one ends in.'),
+      live('mpring', 'Rings', 0, 2, .01, .6, off, 'Large thin circles round some of the towers.'),
+      live('mptext', 'Labels', 0, 2, .01, 1, off, 'Names of streets, codes and small numbers.'),
+      live('mpgrid', 'Survey grid', 0, 3, .01, 0, off, 'Long thin lines that lie aslant under everything.'),
       {type: 'color', when: splats, colors: [{k: 'c_mproute', label: 'Routes', value: '#4a9dff'}]},
     ]}, {name: 'Glass towers', open: true, rows: [
       {type: 'color', when: splats, colors: [{k: 'c_mpglass', label: 'Glass', value: '#3fc3ee'}]},
@@ -108,15 +108,17 @@
       live('mptall', 'Height', 0, 3, .01, 1, pct, 'Of all towers and houses. 0: they lie flat on the map.'),
       live('mpstreak', 'Streaks', 0, 1, .01, .8, off, 'Upright bands inside the glass, brighter and darker.'),
       live('mpfloor', 'Floors', 0, 2, .01, .7, off, 'A thin line at every floor.'),
+      live('mpflat', 'Flat on the map', 0, 3, .01, 1.3, off, 'From straight above, before they rise: how much you see of the houses as shapes on the map.', () => splats() && V.mprise === 'fly'),
       pick('mplow', 'Low houses', ONOFF, 'on', 'The blocks of small houses between the towers.'),
       pick('mprise', 'They rise', [['fly', 'As you come down'], ['stay', 'Always there']], 'fly', 'As you come down: from the top the map is flat, and each tower comes up out of it at its own moment.'),
     ]}, {name: 'Another map', open: true, rows: [
       {type: 'note', text: 'Each change here draws the map again, which takes a second or two.', when},
       {type: 'buttons', when, buttons: [{label: 'New map', onClick: () => o.set('mpseed', 1 + Math.floor(Math.random() * 999))}, {label: 'As it was', onClick: () => { for (const k in MP) o.set(MP[k], SplatTide.MAP[k]); }}]},
+      pick('mpplan', 'Streets', [['grid', 'City grid'], ['free', 'Wandering lines']], 'grid', 'City grid: avenues and streets that cross, with houses in every block, a river, a boulevard and parks. Wandering lines: the first drawing, thin lines that spread out from hubs.', when),
       knob('seed', 'Map number', 1, 999, 1, String, 'Every number is another city by the same rules.'),
-      knob('lines', 'Fine streets', .2, 2, .05, pct, 'How many fine streets wander out from each hub: up to twice as many.'),
+      knob('lines', 'How dense', .4, 2, .05, pct, 'City grid: more and smaller blocks. Wandering lines: more fine lines.'),
       knob('towers', 'Towers', 0, 2, .05, v => v ? pct(v) : 'none', 'How many towers stand in the city.'),
-      knob('blocks', 'Quarters', 0, 2, .05, v => v ? pct(v) : 'none', 'How many quarters of low houses there are.'),
+      knob('blocks', 'Houses', 0, 2, .05, v => v ? pct(v) : 'none', 'City grid: below 50% some lots stay empty. Wandering lines: how many quarters of low houses there are.'),
     ]}];
   }
   function highwayGroups(o) { const V = o.V; const when = () => baseOf(V.source) === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HW[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HW[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
