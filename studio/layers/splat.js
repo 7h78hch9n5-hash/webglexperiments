@@ -18,6 +18,8 @@ import '../../experiments/splat-tide/src/dusk.js';
 import '../../experiments/splat-tide/src/highway.js';
 import '../../experiments/splat-tide/src/subway.js';
 import '../../experiments/splat-tide/src/grid.js';
+import '../../experiments/splat-tide/src/map.js';
+import '../../experiments/splat-tide/src/mapview.js';
 import '../../experiments/splat-tide/src/controls.js';
 import '../../experiments/splat-tide/src/scenes.js';
 import { bindTarget } from '../core/gl.js';
@@ -88,7 +90,7 @@ export default {
         { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }) });
-    tabs[0].groups.splice(1, 0, ...ST.highwayGroups(by));
+    tabs[0].groups.splice(1, 0, ...ST.mapGroups({...by, top: () => { S.diveT = 0; }}), ...ST.highwayGroups(by));
     return {
       track: ST.trackOf(() => (view.scene ? view : null)),
       tabs,

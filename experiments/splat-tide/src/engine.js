@@ -1634,7 +1634,7 @@ void main(){
     if (scene.bend) return bent(scene, P, S);
     const on = P.cam === 'path' && P.path && pathAt(P.path, S.camT, P);
     if (on) { const c = pose(scene, Object.assign({}, P, {cam: 'still'}), S); return aimed({...on, ...(P.hand ? {yaw: on.yaw + P.hand.yaw, pitch: on.pitch + P.hand.pitch} : null), ground: c.ground, roll: P.bank ? P.bank * Math.PI / 180 * bankOnPath(P, S.camT, scene.unit, on.yaw) : 0}); }
-    const lp = loopOf(scene, P); if (lp) return along(scene, lp, P, S);
+    const lp = loopOf(scene, P); if (lp) { const c = along(scene, lp, P, S); return scene.store.map && P.cam !== 'path' ? aimed(SplatTide.mapPose(scene, P, S, c)) : c; }
     const user = S.user, HOME = scene.home, u = scene.unit, cfg = scene.cfg, walk = cfg && cfg.walk;
     const t = S.glide + P.at * (walk ? cfg.loop : 40 * Math.PI), a = t * 0.05, w = walk ? cfg.walk(t) : null, sway = Math.sin(a * 0.7) * P.sway;
     const yaw = (w ? w.yaw + 0.12 * sway : HOME.yaw + 0.35 * sway) + P.yaw * Math.PI / 180 + user.yaw;
@@ -2752,6 +2752,7 @@ void main(){
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); bind(3, null); const t = {tx, fbo, w, h}; T.all.push(t); return t;
     }
     // a grid of light under the road instead of the buildings (Buildings: Grid; grid.js)
+    let mapOf = null; const theMap = () => mapOf = mapOf || SplatTide.mapView(gl, {makePass: programs(gl).makePass, draw3, eyeTo});
     let gridOf = null; const gridOn = P => P.bare === 'grid' && !!scene.store.towers && !!SplatTide.gridView && !P.clear, grid = () => gridOf = gridOf || SplatTide.gridView(gl, {makePass: programs(gl).makePass, draw3, bind, eyeTo});
     function gridOver(P, S, c, w, h, fovy) {
       if (!gridOn(P) || !(P.gfshine > 0.001) || !floats) return; const {hotProg} = neonProgs(), t = T.scene; if (!T.tmp) T.tmp = target(w, h); if (!T.hot) T.hot = hotTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), true);
@@ -3101,7 +3102,7 @@ void main(){
     const {f, r: rt, u: ut} = axesOf(c), bend = scene.bend, warp = warpOf(scene, P, c), over = how.mirror && warp ? wet.y : null;
     const dense = scene.store.whole ? 1 : P.sdens;      // (whole: a scene so light that all of it is always drawn)
     const count = Math.min(scene.n, Math.max(1000, Math.floor(scene.n * dense))), un = scene.unit;
-    if (how.floorOnly) {}
+    if (how.floorOnly || !asPts && scene.store.map) {}      // (the map is drawn as lines and glass: mapview.js)
     else if (!asPts && bend && warp) {
       const E = [c.x, c.y, -c.s], s = lastSort, thin = (scene.store.thin || 0) * Math.max(0.5, h / 1500), wide = Math.atan(Math.tan(fovy / 2) * Math.hypot(1, w / h)) + 0.26, cone = S.asm < 1 || wide > 3 ? -2 : Math.round(Math.cos(wide) * 50) / 50, seen = [cone, thin, warp.curl.toFixed(4), warp.wind.toFixed(4), warp.high.toFixed(2)].join('/');
       bringOrder();
@@ -3261,6 +3262,7 @@ void main(){
       gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.hull.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.hull.n, gl.UNSIGNED_INT, 0); }
       gl.bindVertexArray(null); gl.colorMask(true, true, true, true); if (!asPts) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); } gl.useProgram(prog); }
     if (soft) softPass(); else if (asPts) drawPoints(U);
+    else if (scene.store.map) { theMap().draw({scene, P, S, c, fovy, w, h, setU, vao: postVao, ground}); gl.useProgram(prog); }
     else {
       // the wet floor lies behind everything that stands on it, so it is painted first, over the sky alone
       const some = (q, at, far) => { const [from, many] = shownParts[at]; if (!many) return; gl.useProgram(prog); put(U, q); gl.uniform1f(U.uFarOnly, far); gl.bindVertexArray(splatVao); if (walls) gl.enable(gl.DEPTH_TEST);
@@ -3480,6 +3482,7 @@ void main(){
         this.roll = c.roll || 0;
         this.look = c.look; this.pose = c.spot ? {...c.spot, fov: c.fov, focus: c.focus} : c;
         if (scene.bend) { if (S.level != null && S.level !== c.level && S.levelOf === scene) { const M = scene.bend.over(S.level, c.level); S.rings = S.rings.map(r => ({...r, p: scene.bend.spot(M, r.p)})); for (const b of S.beams.values()) movedBeam(M, b); } S.level = c.level; S.levelOf = scene; }      // (what stands about goes over into the next level's frame)
+        if (c.over > 0) P = Object.assign({}, P, {focus: P.focus + (c.y / scene.unit - P.focus) * Math.min(1, c.over * 1.6), aperture: P.aperture * (1 - c.over)});      // (over the map: sharp all over from the top)
         if (c.fov && P.camlens !== 'own') P = Object.assign({}, P, {fov: c.fov, focus: c.focus});              // the views carry their own lens
         const key = [P.nodes, P.partners, P.nreach].join();
         if (key !== net.key) { net.key = key; buildNetwork(gl, scene, net, P); }

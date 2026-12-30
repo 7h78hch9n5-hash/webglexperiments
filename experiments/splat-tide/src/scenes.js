@@ -4,9 +4,9 @@
 (() => {
   /* the scenes made in code: what builds each, the look it opens with, and the number of that look: a new number lays it on once more when a link asks for it (?scene=sakura).
      soft: light enough to open as Splats on a phone too. base: the same place as another one, seen in another way (sets: what makes the difference) */
-  const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true, sets: {bare: 'full'}}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}, grid: {base: 'highway', make: 'makeHighway', start: 'Building the highway…', look: 'Highway on a grid', no: '1', soft: true, sets: {bare: 'grid'}}};
+  const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true, sets: {bare: 'full'}}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}, map: {make: 'makeMap', start: 'Drawing the map…', look: 'Modern map', no: '1', soft: true}, grid: {base: 'highway', make: 'makeHighway', start: 'Building the highway…', look: 'Highway on a grid', no: '1', soft: true, sets: {bare: 'grid'}}};
   // more ways to ask for one of them in a link: the scene, and the look it opens with
-  const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter']};
+  const LINKS = {curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], mapdive: ['map', 'Modern map, down and up'], mapabove: ['map', 'Modern map from above'], maptowers: ['map', 'Modern map among towers'], mappoints: ['map', 'Modern map of points'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter']};
   for (const id of SplatTide.HELD) delete MADE[id];      // (not on the live site yet: controls.js)
   const baseOf = id => MADE[id] && MADE[id].base || id;
 
@@ -17,6 +17,7 @@
     ['subway', 'Subway', 'A ride through light rings and stations', CODE, 'subway'],
     ['highway', 'Neon Highway', 'A wet road through a city of signs', CODE, 'neon-highway'],
     ['grid', 'Highway on a grid', 'The same road over a grid of light', CODE, 'highway-on-a-grid'],
+    ['map', 'Modern map', 'A drawn map with a city of glass on it', CODE, 'modern-map'],
     ['dusk', 'Fog City Dusk', 'High over an avenue of towers', CODE, 'fog-city-dusk'],
     ['skyline', 'Skyline', 'Towers in fog that glows from below', CODE, 'skyline'],
     ['alley', 'Neon alley', 'A narrow street of signs after rain', CODE, 'neon-alley'],
@@ -29,6 +30,7 @@
   /* the presets made for one place: choosing one goes there. All others (lenses, scans, X-ray…) work anywhere and leave you where you are */
   const FITS = {jungle: ['Tide', 'Daylight'], alley: ['Neon alley'], gravity: ['Gravity alley'], sakura: ['Sakura hill'], bending: ['Curling alley', 'Twisting alley', 'Faulty alley'], bamboo: ['Bamboo forest'], dunes: ['Sand dunes'], skyline: ['Skyline'],
     dusk: ['Fog City Dusk', 'Fog City ring', 'Fog City wrung', 'Fog City slow shutter', 'Fog City light trails'], grid: ['Highway on a grid'], highway: ['Neon Highway', 'Minimal highway', 'Highway of points', 'Signs only', 'Slow shutter drive', 'Light trails'],
+    map: ['Modern map', 'Modern map among towers', 'Modern map from above', 'Modern map, down and up', 'Modern map of points'],
     subway: ['Subway', 'Subway platform', 'Subway light trails']};
   const placeOf = name => { const p = Object.keys(FITS).find(k => FITS[k].includes(name)); return p && SCENES.some(s => s[0] === p) ? p : null; };
   // where the page's files are (the studio says so itself)
@@ -54,8 +56,56 @@
   }
 
   /* the highway's own controls (highway.js): each change builds the road and the city again, a moment after you let go */
-  const HW = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, HW_KEYS = Object.values(HW);
+  const HW = {seed: 'hwseed', hills: 'hwhills', bends: 'hwbends', tall: 'hwtall', dense: 'hwdense', signs: 'hwsigns', roads: 'hwroads', hall: 'hwhall', tunnel: 'hwtunnel', gates: 'hwgates', hue: 'hwhue'}, MP = {seed: 'mpseed', lines: 'mplines', towers: 'mptowers', blocks: 'mpblocks'}, HW_KEYS = [...Object.values(HW), ...Object.values(MP)];      // (all that has a place built again)
   const highwayHow = V => Object.fromEntries(Object.entries(HW).map(([k, v]) => [k, V[v]]));
+  const mapHow = V => Object.fromEntries(Object.entries(MP).map(([k, v]) => [k, V[v]]));
+  // the modern map's own controls (mapview.js; those of the last group draw another map: map.js)
+  function mapGroups(o) {
+    const V = o.V, when = () => V.source === 'map', splats = () => when() && V.mode !== 'points', pct = v => Math.round(v * 100) + '%', off = v => v ? pct(v) : 'off', dive = () => when() && V.mpdive === 'on', hand = () => when() && V.mpdive !== 'on', ONOFF = [['on', 'On'], ['off', 'Off']];
+    const live = (k, label, min, max, step, value, format, tip, w = splats) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), pick = (k, label, options, value, tip, w = splats) => ({k, type: 'chips', seg: true, label, options, value, tip, when: w}), knob = (k, label, min, max, step, format, tip) => ({k: MP[k], label, min, max, step, value: SplatTide.MAP[k], format, tip, when, neutral: false, lfo: false});
+    return [{name: 'Over the map', open: true, rows: [
+      pick('mpdive', 'Up and down by itself', ONOFF, 'off', 'On: the camera hangs over the map for a moment, comes down between the towers, flies through them and goes up again, over and over. Off: you set the height below.', when),
+      live('mpdivet', 'Once takes', 10, 180, 1, 60, v => v + ' s', 'From the top, down, through the city and back to the top.', dive),
+      live('mpover', 'From above', 0, 1, .001, .3, v => v ? pct(v) : 'between the towers', '100%: straight above, the map is a flat drawing. 0: down on the way between the towers.', hand),
+      live('mpheight', 'Height at the top', .4, 2, .01, 1, pct, 'Lower: you see less of the map, larger.', when),
+      {type: 'buttons', when: dive, buttons: [{label: 'Start at the top', onClick: () => o.top && o.top()}]},
+    ]}, {name: 'Map', open: true, rows: [
+      {type: 'color', when: splats, colors: [{k: 'c_mpline', label: 'Lines', value: '#ffffff'}, {k: 'c_mproute', label: 'Routes', value: '#4a9dff'}]},
+      live('mplit', 'Lines', 0, 2, .01, 1, off, 'How bright the lines of the map are.'),
+      live('mpfine', 'Fine lines', 0, 2, .01, 1, off, 'The many thin ones that wander out from every hub.'),
+      live('mpw', 'Thickness', .5, 4, .05, 1, v => v.toFixed(2) + '×', ''),
+      live('mpdot', 'Stations', 0, 1, .01, 1, off, 'The small squares.'),
+      live('mpdots', 'Station size', .3, 4, .05, 1, v => v.toFixed(2) + '×', ''),
+      live('mpmany', 'Small stations', 0, 1, .01, .7, off, 'How many of the small ones there are.'),
+      live('mpfar', 'Reaches', 60, 500, 5, 230, v => Math.round(v * 4) + ' m', 'How far the map goes on before it is lost in the dark.'),
+      {type: 'sub', text: 'Lights on the lines', when: splats},
+      live('mprun', 'Running lights', 0, 1, .01, .3, off, 'On how many of the lines a light runs along, like trains on a plan.'),
+      live('mprunsp', 'Their speed', 0, 5, .05, 1, v => v.toFixed(2) + '×', '', () => splats() && V.mprun > 0),
+      live('mprunlen', 'Their length', .1, 4, .05, 1, v => v.toFixed(2) + '×', '', () => splats() && V.mprun > 0),
+      {type: 'color', when: () => splats() && V.mprun > 0, colors: [{k: 'c_mprun', label: 'Running lights', value: '#bfe6ff'}]},
+      {type: 'sub', text: 'Drawn over it', when: splats},
+      live('mproute', 'Routes', 0, 2, .01, 1, off, 'The blue lines from tower to tower, and the ring each one ends in.'),
+      live('mpring', 'Rings', 0, 2, .01, 1, off, 'Large thin circles round some of the towers.'),
+      live('mptext', 'Labels', 0, 2, .01, 1, off, 'Codes and small numbers.'),
+      live('mpgrid', 'Survey grid', 0, 3, .01, 1, off, 'Long thin lines that lie aslant under everything.'),
+    ]}, {name: 'Glass towers', open: true, rows: [
+      {type: 'color', when: splats, colors: [{k: 'c_mpglass', label: 'Glass', value: '#3fc3ee'}]},
+      live('mpglass', 'Glass', 0, 3, .01, .85, off, 'How bright the see-through towers are. Off: only their edges are left.'),
+      live('mpedge', 'Edges', 0, 2, .01, 1, off, ''),
+      live('mptall', 'Height', 0, 3, .01, 1, pct, 'Of all towers and houses. 0: they lie flat on the map.'),
+      live('mpstreak', 'Streaks', 0, 1, .01, .8, off, 'Upright bands inside the glass, brighter and darker.'),
+      live('mpfloor', 'Floors', 0, 2, .01, .7, off, 'A thin line at every floor.'),
+      pick('mplow', 'Low houses', ONOFF, 'on', 'The blocks of small houses between the towers.'),
+      pick('mprise', 'They rise', [['fly', 'As you come down'], ['stay', 'Always there']], 'fly', 'As you come down: from the top the map is flat, and each tower comes up out of it at its own moment.'),
+    ]}, {name: 'Another map', open: true, rows: [
+      {type: 'note', text: 'Each change here draws the map again, which takes a second or two.', when},
+      {type: 'buttons', when, buttons: [{label: 'New map', onClick: () => o.set('mpseed', 1 + Math.floor(Math.random() * 999))}, {label: 'As it was', onClick: () => { for (const k in MP) o.set(MP[k], SplatTide.MAP[k]); }}]},
+      knob('seed', 'Map number', 1, 999, 1, String, 'Every number is another city by the same rules.'),
+      knob('lines', 'Fine lines', .2, 2, .05, pct, 'How many lines wander out from each hub.'),
+      knob('towers', 'Towers', 0, 2, .05, v => v ? pct(v) : 'none', 'How many towers stand in the city.'),
+      knob('blocks', 'Quarters', 0, 2, .05, v => v ? pct(v) : 'none', 'How many quarters of low houses there are.'),
+    ]}];
+  }
   function highwayGroups(o) { const V = o.V; const when = () => baseOf(V.source) === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HW[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HW[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
     const live = (k, label, min, max, step, value, format, tip, w = when) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), lined = () => when() && (V.bare === 'line' || V.bare === 'dots'), grid = () => when() && V.bare === 'grid', drawn = () => when() && V.bare === 'line', dotted = () => when() && V.bare === 'dots', metres = v => (v < 10 ? v.toFixed(v < 1 ? 2 : 1) : Math.round(v)) + ' m';
     return [{name: 'Buildings and signs', open: true, rows: [      // (these change what is drawn, nothing is built again)
@@ -109,8 +159,8 @@
     ]}]; }
 
   /* how a place is to be built (another answer = build it again), and building it: say(text) tells how far it is */
-  const asOf = (id, V) => baseOf(id) === 'dusk' ? V.blocks || 'varied' : baseOf(id) === 'highway' ? JSON.stringify(highwayHow(V)) : '';
-  const build = (id, V, say) => SplatTide[MADE[id].make]((t, k) => say(t + ' ' + Math.round(k * 100) + '%'), ...(baseOf(id) === 'highway' ? [highwayHow(V)] : baseOf(id) === 'dusk' && V.blocks === 'even' ? [22, true] : []));
+  const asOf = (id, V) => baseOf(id) === 'dusk' ? V.blocks || 'varied' : baseOf(id) === 'highway' ? JSON.stringify(highwayHow(V)) : id === 'map' ? JSON.stringify(mapHow(V)) : '';
+  const build = (id, V, say) => SplatTide[MADE[id].make]((t, k) => say(t + ' ' + Math.round(k * 100) + '%'), ...(baseOf(id) === 'highway' ? [highwayHow(V)] : id === 'map' ? [mapHow(V)] : baseOf(id) === 'dusk' && V.blocks === 'even' ? [22, true] : []));
 
   /* what the controls ask about the place that is shown (controls.js tabs). get(): the scene, or null */
   function about(get, V) {
@@ -121,5 +171,5 @@
       flies: has((c, s) => s.loop && s.loop.way && (s.loop.hilly || !c.floor)), sun: has((c, s) => s.sun), air: has((c, s) => s.air), mine: has((c, s) => !c.cfg && !s.always),
     };
   }
-  Object.assign(SplatTide, {MADE, LINKS, SCENES, HW_KEYS, placeOf, baseOf, sceneRows, highwayGroups, asOf, build, about});
+  Object.assign(SplatTide, {MADE, LINKS, SCENES, HW_KEYS, placeOf, baseOf, sceneRows, highwayGroups, mapGroups, asOf, build, about});
 })();
