@@ -404,6 +404,7 @@ void main(){
   vec4 a0 = texelFetch(uT0, at, 0);
   uvec4 a1 = texelFetch(uT1, at, 0);
   if (left(a0.w)) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; } if (a0.w >= 2097152.0) a0.y += bob(a0.w, floor(texelFetch(uWho, at, 0).r * 255.0 + 0.5));
+  vec4 mine = vec4(0.0); if (halled()) { mine = texelFetch(uWho, at, 0); if (!hallAt(a0.xyz, a0.w, mine)) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; } }
   uint sxy = uint(a0.w); bool loose = isLoose(a0.w); float thin = 1.0; mat3 spun = mat3(1.0); vec3 lh = unit3(pcg3(uvec3(id, 5u, 9u)));
   vec3 sc = min(exp(vec3(float(sxy & 255u), float((sxy >> 8u) & 255u), float(a1.x)) / 16.0 - 10.0), vec3(uDens.w));
   vec3 qv = vec3(a1.yzw) / 127.5 - 1.0; float qw = sqrt(max(0.0, 1.0 - dot(qv, qv)));
@@ -417,6 +418,7 @@ void main(){
   keep = smoothstep(1.0, 0.85, rank / dens);
   ptBase *= inversesqrt(dens) * mix(0.4, 1.0, keep); if (thin < 0.02) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
   vec3 plain = texelFetch(uT2, at, 0).rgb; if (uSunD.w > 0.5) plain = relit(plain, texelFetch(uT3, at, 0), loose);
+  if (halled()) { int part = hallPart(a0.w); ptBase *= part == 0 || part == 7 ? 1.0 : part == 2 ? 0.4 : part == 4 ? 0.42 : part == 6 ? 0.6 : 0.5; plain = hallLight(plain, aPos, a0.w, mine, fract(r1.yz * 61.7)); }
   aCol = vec4(plain * (0.88 + 0.24 * r1.y), r1.z); if (uFlick > 0.5) aCol.rgb *= burning(texelFetch(uWho, at, 0)); if (loose && uBlow.x > 0.5) { ptBase *= 0.3; aCol.rgb *= 0.8; }      // (sand in the air is single grains)
   float lo = min(sc.x, min(sc.y, sc.z)), hi = max(sc.x, max(sc.y, sc.z));
   vec3 ax = sc.x == lo ? vec3(1.0, 0.0, 0.0) : sc.y == lo ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
@@ -719,6 +721,37 @@ float burning(vec4 w){
   float a = texelFetch(uLevels, ivec2(int(w.x), 0), 0).r, b = texelFetch(uLevels, ivec2(int(w.z), 0), 0).r;
   return sqrt(max(0.0, 1.0 - (w.y * (1.0 - a) + w.w * (1.0 - b)) / 255.0));      // (light is halved: the colour isn't)
 }`;
+  /* a scene of blocks that move (store.hall: corridor.js). Its who says of every splat: which block (10 bits) and which wall, a number of its own, and more. What each block does now stands
+     in uLevels, row 0: how far it has moved out of its wall, how bright it flashes; row 1: the balls of light, where each is and how bright. Lines have a texture of points of their own kind */
+  const SH_HALL = `
+uniform vec4 uHall, uHallB, uHallC, uHallD;      // how bright: edges, grid, streaks, balls; length of the hallway (0: another scene), the streaks' clock, grain, light on the walls; the streaks' colour, and whether the flat floor lies there; the edges' colour, how long a streak's tail is
+bool halled(){ return uHallB.x > 0.5; }
+int hallPart(float w){ return int(w / 262144.0); }
+// moves p to where it is now; false: it is not there (the floor's blocks, or the flat floor instead of them)
+bool hallAt(inout vec3 p, float w, vec4 who){
+  ivec4 k = ivec4(who * 255.0 + 0.5); int id = k.x + ((k.y & 63) << 8), wall = k.y >> 6, part = hallPart(w);
+  if (part == 7) return uHallC.w > 0.5;
+  if (wall == 2 && uHallC.w > 0.5) return false;
+  if (part == 1 && uHall.x < 0.004 || part == 2 && uHall.y < 0.004 || part == 4 && uHall.z < 0.004 || part == 6 && uHall.w < 0.004) return false;
+  if (part == 6) { p += texelFetch(uLevels, ivec2(k.z, 1), 0).xyz; return true; }
+  float d = texelFetch(uLevels, ivec2(id, 0), 0).x; p += d * (wall == 0 ? vec3(1.0, 0.0, 0.0) : wall == 1 ? vec3(-1.0, 0.0, 0.0) : wall == 2 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, -1.0, 0.0)); return true;
+}
+// its light. at: where it belongs, roll: two chance numbers, for the grain (points only)
+vec3 hallLight(vec3 col, vec3 at, float w, vec4 who, vec2 roll){
+  ivec4 k = ivec4(who * 255.0 + 0.5); int part = hallPart(w); float flash = part == 7 ? 0.0 : texelFetch(uLevels, ivec2(k.x + ((k.y & 63) << 8), 0), 0).y, h = who.z, up = who.w;
+  vec3 line = uHallD.rgb, run = uHallC.rgb;
+  if (part == 1) return line * (uHall.x * (up > 0.0 ? 0.55 : 1.0) * (0.55 + 0.35 * h) + flash * 1.2);
+  if (part == 2) return line * (uHall.y * 0.6 + flash * 0.3);
+  if (part == 6) return line * uHall.w * 1.5 * texelFetch(uLevels, ivec2(k.z, 1), 0).w;
+  if (part == 4) {      // light runs along every streak in a few long comets, each streak at a speed of its own
+    float n = 1.0 + floor(fract(h * 37.3) * 4.0), way = fract(h * 91.7) < 0.75 ? 1.0 : -1.0, f = fract(way * at.z / uHallB.x * n + uHallB.y * n * (0.4 + fract(h * 53.1)) + h * 7.0), tail = mix(9.0, 1.6, uHallD.w), l = up * uHall.z * (0.5 + 2.1 * pow(f, tail) * smoothstep(1.0, 0.985, f));
+    vec3 tint = mix(run, vec3(1.0), 0.18) + vec3(0.0, 0.22, 0.0) * step(0.8, fract(h * 17.9));      // (some lean toward green)
+    return mix(mix(run, tint, 0.6) * l * 1.25, (tint * 0.4 + 0.75) * l, smoothstep(0.35, 1.3, l)) + run * flash * 0.4 * up;
+  }
+  vec3 c = col + run * up * uHall.z * uHallB.w * (roll.x > 0.9999 ? 0.13 : 0.1 + 0.9 * roll.y * roll.y * roll.y); float grain = uHallB.z; c *= 0.7 + 0.6 * h;
+  c += line * step(roll.x, 0.22 * grain) * (0.05 + 0.6 * roll.y * roll.y) * min(1.0, grain * 1.5) + line * flash * (0.05 + 0.5 * step(roll.x, 0.35) * roll.y); return c;
+}
+`;
   const SH_VS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -754,6 +787,7 @@ void main(){
   if (uFarOnly != 0.0 && (distance(a.xyz, uFarAt) > uFloor.w) != (uFarOnly > 0.0)) return;
   if (uFarOnly <= 0.0 && beyond(a.xyz, fract(float(idx & 65535u) * 0.618034))) return;
   if (uFloor.z > 0.5 && isGround(a.w) && isPainted(laid(a.xyz))) return;
+  vec4 mine = vec4(0.0); if (halled()) { mine = texelFetch(uWho, tc, 0); if (!hallAt(a.xyz, a.w, mine)) return; }
   float thin = 1.0; mat3 spun = mat3(1.0);
   if (isLoose(a.w)) { vec3 lh = fract(vec3(float(idx % 9973u), float(idx % 7919u), float(idx % 6007u)) * vec3(0.7548777, 0.5698403, 0.6180340)); spun = tumble(lh); a.xyz = fallen(a.xyz, lh, thin); }
   vec3 at = placed(a.xyz), p = at, wh = fract(vec3(float(idx % 9973u), float(idx % 7919u), float(idx % 6007u)) * vec3(0.7548777, 0.5698403, 0.6180340)); vec2 wake = wakeMove(at, wh, p); p = pointerPush(p);
@@ -767,7 +801,7 @@ void main(){
   if (abs(clip.x) > lim || abs(clip.y) > lim) return;
 
   uvec4 b = texelFetch(uT1, tc, 0);
-  vec4 col = texelFetch(uT2, tc, 0); if (uSunD.w > 0.5) col.rgb = relit(col.rgb, texelFetch(uT3, tc, 0), isLoose(a.w)); if (uFlick > 0.5) col.rgb *= burning(texelFetch(uWho, tc, 0));
+  vec4 col = texelFetch(uT2, tc, 0); if (uSunD.w > 0.5) col.rgb = relit(col.rgb, texelFetch(uT3, tc, 0), isLoose(a.w)); if (uFlick > 0.5) col.rgb *= burning(texelFetch(uWho, tc, 0)); if (halled()) col.rgb = hallLight(col.rgb, a.xyz, a.w, mine, vec2(1.0));
   // leaves far away are smaller than a pixel: past uThin fewer and fewer of them are drawn, each a little larger for the ones that are missing
   float room = 1.0;
   bool petal = uPetals.x > 0.0 && col.a > 0.994 && col.a < 0.998;
@@ -1164,7 +1198,7 @@ void main(){
     if (st.bend) {      // (streets every which way up: gravity.js)
       scene.bend = SplatTide.routeOf(st.bend); if (st.floor) for (let i = 0; i < st.n; i++) if (st.floor[i]) st.t0[i * 4 + 3] = (st.t0[i * 4 + 3] & 65535) + 65536;
       scene.streets = st.parts.map(([from, end]) => { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = from * 3; i < end * 3; i++) { const k = i % 3; if (pos[i] < lo[k]) lo[k] = pos[i]; if (pos[i] > hi[k]) hi[k] = pos[i]; } return {from, end, c: lo.map((v, k) => (v + hi[k]) / 2), r: Math.hypot(...lo.map((v, k) => hi[k] - v)) / 2}; });
-    } else if (!scene.cfg && SplatTide.findFloor && !(st.loop && (st.loop.hilly || st.tiles && !st.floor))) scene.floor = SplatTide.findFloor(scene);          // (it marks the floor's splats in the store)
+    } else if (!scene.cfg && SplatTide.findFloor && !st.hall && !(st.loop && (st.loop.hilly || st.tiles && !st.floor))) scene.floor = SplatTide.findFloor(scene);          // (it marks the floor's splats in the store)
     scene.tex = [dataTexture(gl, gl.RGBA32F, gl.RGBA, gl.FLOAT, st.t0, st.h), dataTexture(gl, gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, st.t1, st.h), dataTexture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, st.lit ? st.lit.dull : st.t2, st.h)]; if (st.lit) scene.tex.push(dataTexture(gl, gl.RGBA16UI, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, st.lit.data, st.h));
     if (st.who) scene.whoTex = dataTexture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, st.who, st.h);      // (which sign lights each splat)
     toneScene(scene); paintSky(gl, scene); if (st.bed) scene.bed = bedOf(gl, st.bed);
@@ -1365,11 +1399,11 @@ void main(){
   const CHUNK = 4096, STEP = 8;
   const FALLS = 8;                                                               // metres that loose things fall before they begin again
   function followPoints(gl, scene, budget) {
-    const {n, store: st, pos} = scene, {t0, t1, t2} = st, maxR = 1.5 * scene.spread, near = 3 * scene.unit, fade = 60 * scene.spread;
+    const {n, store: st, pos} = scene, {t0, t1, t2} = st, HEFT = [1, 12, 14, 1, 12, 1, 24, 1], maxR = 1.5 * scene.spread, near = 3 * scene.unit, fade = 60 * scene.spread;
     const ids = new Uint32Array(n), area = new Float32Array(n), reach = new Float32Array(n), chunks = [];
     for (let i = 0; i < n; i++) {
       const o = i * 4, v = t0[o + 3] | 0, a = Math.min(maxR, Math.exp((v & 255) / 16 - 10)), b = Math.min(maxR, Math.exp((v >> 8 & 255) / 16 - 10)), c = Math.min(maxR, Math.exp(t1[o] / 16 - 10));
-      reach[i] = Math.max(a, b, c); area[i] = a * b * c / Math.max(Math.min(a, b, c), 1e-12) * Math.max(t2[o + 3], 1) / 255;     // its two largest radii
+      reach[i] = Math.max(a, b, c); area[i] = a * b * c / Math.max(Math.min(a, b, c), 1e-12) * Math.max(t2[o + 3], 1) / 255 * (st.hall ? HEFT[t0[o + 3] / 262144 & 7] : 1);     // its two largest radii (lines of light: more points, each finer)
     }
     // halve along the longest side (at the middle of a small sample) until the pieces are small
     const box = (lo, hi) => {
@@ -1379,8 +1413,8 @@ void main(){
     };
     // (large and small splats are kept apart: one wide splat would stretch its chunk, and make every small one in it be drawn far too often)
     const HOME = scene.home, isFar = i => Math.hypot(pos[i * 3] - HOME.x, pos[i * 3 + 1] - HOME.y, pos[i * 3 + 2] - HOME.z) > scene.farR ? 12 : 0;
-    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => (t0[i * 4 + 3] & 131072) > 0, kindAt = i => st.towers ? Math.min(8, t0[i * 4 + 3] / 262144 | 0) : 0;      // (what may be left out lies in chunks of its own)
-    const BINS = st.towers ? 225 : 25, bin = i => 25 * kindAt(i) + (isLoose(i) ? 24 : size(i)), many = new Uint32Array(BINS + 1); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
+    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => (t0[i * 4 + 3] & 131072) > 0, kindAt = i => st.towers || st.hall ? Math.min(8, t0[i * 4 + 3] / 262144 | 0) : 0;      // (what may be left out lies in chunks of its own)
+    const BINS = st.towers || st.hall ? 225 : 25, bin = i => 25 * kindAt(i) + (isLoose(i) ? 24 : size(i)), many = new Uint32Array(BINS + 1); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
     for (let k = 0; k < BINS; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1], null, 0]); }
     const next = many.slice(); for (let i = 0; i < n; i++) ids[next[bin(i)]++] = i;
     // A flight has thousands of small chunks far away, and each is a draw call of its own. So there the pieces are kept as a tree (every third cut a branch), and a branch
@@ -1799,7 +1833,7 @@ void main(){
 
 
   // ---------- programs ----------
-  const UNIFORMS = ['uBare','uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick','uAwayC','uAwayD','uBits','uDotA','uDotB','uDotC','uDotCol','uLens'];
+  const UNIFORMS = ['uHall','uHallB','uHallC','uHallD','uBare','uT0','uT1','uT2','uView','uProj','uCam','uUnit','uBlow','uUnder','uBg','uViewport','uPal','uFocal','uT','uLen','uSoft','uLag','uColor','uGlow','uFog','uGround','uReach','uContrast','uPt','uMaxPx','uTime','uDrift','uShimmer','uAsm','uFocus','uAperture','uMaxCoc','uNetGain','uNetPulse','uNetSignal','uIsPoint','uLineW','uRise','uRiseH','uRiseT','uRiseGlow','uWind','uPtrD','uPtrF','uPtrR','uScanF','uScanN','uScanO','uScan','uScanPos','uScanW','uScanDim','uLPos','uLCol','uFwd','uLit','uLRange','uAmbient','uHead','uHaze','uPtBase','uFill','uMosaic','uTile','uTileFloat','uTileT','uEdge','uTileVar','uGust','uGustT','uGustDir','uGustFar','uMore','uPtrTwist','uPtrCol','uPtrLamp','uPtrLoose','uRing','uRingF','uShimA','uShimB','uChunk','uSunny','uPetals','uMistTex','uMist','uMistTint','uMistFar','uThin','uMistAlong','uMistLo','uMistSize','uDens','uCopy','uCopyB','uFall','uFallR','uGateA','uGateB','uGateC','uFloor','uFarAt','uFarOnly','uSkyOwn','uFloorTex','uMirror','uBox','uWetA','uWetB','uWetC','uDrop','uVeil','uVeilK','uScanK','uScanD','uScanC','uWakeC','uWakeW','uWakeT','uWakeA','uWakeB','uBeamA','uBeamB','uBeamC','uBeamN','uBeamR','uSoftDepth','uT3','uSunA','uSunB','uSunD','uSand','uSandSun','uSandMost','uSoftA','uSoftB','uFew','uTurn','uShift','uBent','uFloorB','uPlateA','uPlateB','uPlates','uWarp','uWarpTo','uWarpY','uWarpTurn','uStrip','uWho','uLevels','uFloorWho','uFlick','uAwayC','uAwayD','uBits','uDotA','uDotB','uDotC','uDotCol','uLens'];
   const POST_VS = `#version 300 es
     out vec2 vUv;
     void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -1845,7 +1879,7 @@ void main(){
   const PROGS = new WeakMap();
   function programs(gl) {
     if (PROGS.has(gl)) return PROGS.get(gl);
-    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
+    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK + SH_HALL).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
     const makePass = (vs, fs, more) => link(gl, full(vs), full(fs), [...UNIFORMS, ...more]);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
     const walled = t => t.replace('#version 300 es', '#version 300 es\n#define WALLS'), splatProg = scenePass(SH_VS, SH_FS), wallProg = scenePass(walled(SH_VS), walled(SH_FS)), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS), bedProg = scenePass(SH_BVS, SH_BFS);
@@ -2169,7 +2203,7 @@ void main(){
   /* a wet road (store.road: its middle line, sideways and up, a metre apart). Every spot of the picture that lies on it looks along its own mirrored line of sight through the finished
      picture and its depths, for what that line meets. Where water stands the mirror is clear; between the puddles the grain of the asphalt spreads the looks, up and down far more than sideways */
   const hotProg = postProgram(`uniform sampler2D uTex; void main(){ vec3 c = texture(uTex, vUv).rgb; float m = max(c.r, max(c.g, c.b)); o = vec4(c * (0.5 + 0.5 * m) / (1.035 - 0.965 * m), 1.0); }`, ['uTex']);
-  const roadProg = postProgram(SH_RAIN_HEAD + SH_RAIN + `
+  const roadProg = postProgram(SH_RAIN_HEAD + SH_RAIN + SH_WARP + `
     uniform sampler2D uTex, uHot; uniform highp sampler2D uDepth, uRoad; uniform mat4 uView, uProj; uniform vec3 uEye, uF, uR, uU; uniform vec2 uNF; uniform vec4 uWetA, uWetB, uSize; uniform vec3 uLevel;      // wet, puddles, streaks, reflection; rain, how wide its rings, darker, polished (no asphalt); how long the road is, half its width, how far the fog lets you see; uLevel: a second floor so far under the first (0: none), where the upper one ends to the right
    
     float lin(float z){ return 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - (z * 2.0 - 1.0) * (uNF.y - uNF.x)); }
@@ -2179,9 +2213,11 @@ void main(){
     vec3 see(vec3 p){ vec4 c = uProj * (uView * vec4(p, 1.0)); return vec3(c.xy / c.w * 0.5 + 0.5, c.w); }
     void main(){
       vec4 was = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0); o = was; float z = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r; if (z > 0.99999) return;
-      vec2 q = vUv * 2.0 - 1.0; vec3 d = uF + uR * q.x + uU * q.y, p = uEye + d * lin(z); float dist = length(p - uEye), y = -p.z; d = normalize(d); vec3 P, S, N; line(y, P, S, N); float u = dot(p - P, S); y += u * S.z; line(y, P, S, N); u = dot(p - P, S); float v = dot(p - P, N);
+      vec2 q = vUv * 2.0 - 1.0; vec3 d = uF + uR * q.x + uU * q.y, seen = uEye + d * lin(z), p = warped() ? unbent(seen) : seen; float dist = length(seen - uEye), y = -p.z; d = normalize(d); vec3 P, S, N; line(y, P, S, N); float u = dot(p - P, S);      // (a road that is bent as it is drawn: found as it lies, mirrored as it is seen)
+      y += u * S.z; line(y, P, S, N); u = dot(p - P, S); float v = dot(p - P, N);
       if (uLevel.x > 0.0) { if (texelFetch(uRoad, ivec2(int(mod(y, uSize.x)), 0), 0).w < 0.5 || u > uLevel.y) v += uLevel.x; if (abs(v) > 0.025 + 0.0006 * dist) return; }      // (walls stand on these floors: nothing of them may count as floor)
       if (abs(u) > uSize.y - 0.3 || abs(v) > 0.09 + 0.0012 * dist) return;
+      if (warped()) { mat3 M = bentAt(p); S = normalize(M * S); N = normalize(M * N); p = seen; if (dot(N, d) > 0.0) return; }
       float cosN = max(dot(-d, N), 0.002), edge = smoothstep(uSize.y - 0.3, uSize.y - 0.7, abs(u)); vec3 T = normalize(cross(S, N));      // (T: along the road)
       // where water stands: long shallow hollows, most of all in the wheel tracks and along the edges
       float hollow = rn(vec2(u * 0.22 + 3.0, y * 0.0625), uSize.x * 0.0625) * 0.5 + rn(vec2(u * 0.7 + 9.0, y * 0.25), uSize.x * 0.25) * 0.3 + rn(vec2(u * 2.1, y), uSize.x) * 0.14 + rn(vec2(u * 7.0, y * 4.0), uSize.x * 4.0) * 0.06, track = 0.5 - 0.5 * cos(3.14159 * u);
@@ -2201,13 +2237,13 @@ void main(){
         else if (s.z > 0.2 && uWetB.w < 0.5) { t = max(t, 400.0); s = see(p + r * 1500.0); }
         float lost = !hit && j == M && uWetB.w > 0.5 ? 1.0 : 0.0; w *= 1.0 - 0.95 * lost;      // (it went by behind something: what it met can't be seen)
         float wide = rough * 1.3 / float(K) * uProj[1][1] * res.y * t / (t + dist), lod = max(log2(max(1.0, wide * 3.4)), 1.3 * (1.0 - pool)) + 4.0 * lost; vec2 to = clamp(s.xy, 0.003, 0.997); w *= smoothstep(-0.25, 0.02, s.x) * smoothstep(1.25, 0.98, s.x) + 0.02;
-        float f = 0.03 + 0.97 * pow(1.0 - clamp(dot(r, n), 0.0, 1.0), 3.6); sum += textureLod(uHot, to, lod).rgb * f * w * (1.0 - 0.7 * lost); all += w; }
+        float f = 0.03 + 0.97 * pow(1.0 - clamp(dot(r, n), 0.0, 1.0), 3.6); f = mix(f, 1.0, uSize.w); sum += textureLod(uHot, to, lod).rgb * f * w * (1.0 - 0.7 * lost); all += w; }
       sum *= uWetA.w * mix(mix(1.05, 1.35, damp), 1.25, pool) * (1.0 - 0.6 * uWetB.w) * edge * uWetA.x / all;
       // the asphalt itself: chips of stone, darker where it is wet and nearly black under water
       float chips = 1.0 + (h2(floor(g * 60.0)) - 0.5) * 0.9 * smoothstep(12.0, 2.0, dist) * (1.0 - pool) + (rn(vec2(u * 9.0, y * 8.0), uSize.x * 8.0) - 0.5) * 0.35 * smoothstep(50.0, 8.0, dist);
       vec3 base = was.rgb * chips * mix(1.0, mix(1.0, mix(0.62, 0.3, pool), uWetB.z), uWetA.x * edge); base += textureLod(uHot, vUv, 6.0).rgb * splash * 0.35 * uWetA.x;
       float m = max(sum.r, max(sum.g, sum.b)); sum = mix(sum, vec3(m), 0.3 * (1.0 - 0.8 * uWetB.w) * smoothstep(0.8, 4.0, m)); o = vec4(base + (1.0 - min(base, 1.0)) * (1.0 - exp(-sum)), was.a);
-    }`, ['uTex', 'uHot', 'uDepth', 'uRoad', 'uView', 'uProj', 'uEye', 'uF', 'uR', 'uU', 'uNF', 'uWetA', 'uWetB', 'uSize', 'uLevel', 'uTime']);
+    }`, ['uTex', 'uHot', 'uDepth', 'uRoad', 'uView', 'uProj', 'uEye', 'uF', 'uR', 'uU', 'uNF', 'uWetA', 'uWetB', 'uSize', 'uLevel', 'uTime', 'uWarp', 'uWarpTo', 'uWarpTurn', 'uWarpY']);
   /* traffic (store.traffic): each car a glowing bar. uPass 0: the bar itself, 1: the light round it, 2: the light it throws on the road. aA, aB: its two ends (w: how much of it there
      is), aT: the way it drives, aN: up from the road */
   const SH_AIR = `uniform highp sampler3D uVeil; uniform vec3 uVeilK; uniform vec3 uAway;      // uVeilK: in use, how far it reaches, how brightly all of it burns; uAway: the distance haze, how much, from where, how long
@@ -2628,7 +2664,28 @@ void main(){
     const drop = () => { for (const t of T.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); if (t.flat) gl.deleteFramebuffer(t.flat); if (t.rb) gl.deleteTexture(t.rb); } if (T.soft) { T.soft.tx.forEach(t => gl.deleteTexture(t)); gl.deleteFramebuffer(T.soft.fbo); } T.all = []; T.cut = T.soft = T.echo = T.mosh = T.tmp = T.haze = T.wide = T.split = T.lens = T.small = T.one = T.peek = T.mirror = T.mirror2 = T.neon = T.hot = null; if (T.film) { for (const t of T.film.all) { gl.deleteTexture(t.tx); gl.deleteFramebuffer(t.fbo); } T.film = null; } };
     /* the signs that flicker (a scene whose store says whose light is whose): how high each of them burns now, 0..255 */
     const lamps = {on: false, levels: new Uint8Array(256).fill(255), tex: null};
+    /* the hallway of blocks (store.hall): where every block and every ball of light is now, from the clock and the beat alone. Each block rests, glides to another place and rests again,
+       in its own time; a ball runs round the front of its block, four edges, over and over */
+    const hall = {tex: null, data: new Float32Array(1024 * 2 * 4)}, hallFloor = P => P.hlfloor === 'mirror', hallShows = P => k => k === 1 ? P.hledge > 0.004 : k === 2 ? P.hlwire > 0.004 : k === 4 ? P.hlrun > 0.004 : k === 6 ? P.hlball > 0.004 : k === 7 ? hallFloor(P) : true;
+    function hallNow(P, S) {
+      const H = scene.store.hall; if (!H) return; const D = hall.data, B = H.blocks, n = B.length / 6, ease = t => { t = Math.max(0, Math.min(1, t)); return t < 0.5 ? 16 * t ** 5 : 1 - (2 - 2 * t) ** 5 / 2; };
+      const on = P.hlmoveon, bar = on === 'bar' ? 4 : 1, hit = P.hlflashon, spb = S.spb || 0.5;
+      for (let i = 0; i < n; i++) {
+        const own = !on || on === 'own', w = own ? 3 + 6 * chance(i, 41) : bar * (1 + Math.floor(chance(i, 41) * 3)), t = own ? S.hallT + 97 * chance(i, 42) : S.beats, k = Math.floor(t / w), u = (t / w - k) * w, to = q => chance(i, q, 43) * 2 - 1, long = own ? 0.55 * w : Math.min(0.8 * w, bar), out = B[i * 6 + 5], go = to(k - 1) + (to(k) - to(k - 1)) * ease(u / long);
+        let glow = 0; if (P.hlflash > 0.001) { const free = !hit || hit === 'own', e = free ? 0.8 + 1.6 * chance(i, 44) : hit === 'bar' ? 4 : 1, v = free ? S.clock + 50 * chance(i, 45) : S.beats, q = Math.floor(v / e), a = (v - q * e) * (free ? 1 : spb); if (chance(i, q, 46) < P.hlflash * (free ? 0.35 : 0.6)) glow = (0.4 + 0.6 * chance(i, q, 47)) * Math.min(1, a * 30) * Math.exp(-a * 4.5); }
+        D[(i + 1) * 4] = out * (P.hlstep - 1) + P.hlmove * go * (B[i * 6] === 2 ? 0.6 : 1); D[(i + 1) * 4 + 1] = glow;
+      }
+      const L = H.balls; for (let i = 0; i < L.length / 4; i++) {
+        const b = L[i * 4] * 6, wall = B[b], a0 = B[b + 1], b0 = B[b + 2], z0 = B[b + 3], z1 = B[b + 4], A = b0 - a0, Z = z1 - z0, round = 2 * (A + Z), s = ((L[i * 4 + 2] * round + S.hallB * L[i * 4 + 1]) % round + round) % round;
+        const at = s < A ? a0 + s : s < A + Z ? b0 : s < 2 * A + Z ? b0 - (s - A - Z) : a0, z = s < A ? z0 : s < A + Z ? z0 + s - A : s < 2 * A + Z ? z1 : z1 - (s - 2 * A - Z), into = B[b + 5] + D[(L[i * 4] + 1) * 4] + 0.2 * L[i * 4 + 3], o = (1024 + i) * 4;      // (they are built at the wall, in the middle of their block's length)
+        D[o] = wall === 0 ? into : wall === 1 ? -into : at; D[o + 1] = wall < 2 ? at : wall === 2 ? into : -into; D[o + 2] = (z0 + z1) / 2 - z; D[o + 3] = 0.75 + 0.25 * Math.sin(S.hallB * 0.7 + i * 2.4);
+      }
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); if (!hall.tex) { hall.tex = gl.createTexture(); bind(13, hall.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1024, 2, 0, gl.RGBA, gl.FLOAT, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
+      bind(13, hall.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, 2, gl.RGBA, gl.FLOAT, D); bind(12, scene.whoTex);
+    }
+    function hallTo(U, P, S) { const H = scene.store.hall; gl.uniform4f(U.uHallB, H ? H.len : 0, S.hallR || 0, P.hlgrain || 0, P.hlwall || 0); if (!H) return; gl.uniform4f(U.uHall, P.hledge, P.hlwire, P.hlrun, P.hlball); gl.uniform4f(U.uHallC, ...P.hlrunrgb, hallFloor(P) ? 1 : 0); gl.uniform4f(U.uHallD, ...P.hledgergb, P.hltail); }
     function flicker(P, S) {
+      if (scene.store.hall) { lamps.on = false; hallNow(P, S); return; }
       lamps.on = !!scene.whoTex && (P.neon > 0.001 || S.zaps.length > 0) && P.neondeep > 0.001; if (!lamps.on) { lamps.levels.fill(255); return; }
       for (let i = 1; i < 256; i++) lamps.levels[i] = Math.round(255 * burns(i, P, S));
       if (!lamps.tex) { lamps.tex = gl.createTexture(); bind(13, lamps.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 1, 0, gl.RED, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
@@ -2761,13 +2818,13 @@ void main(){
     }
     /* the wet road: it mirrors the finished picture, haze and all, so whatever moves or flickers does so in it too */
     function roadOver(P, S, c, w, h, fovy) {
-      const R = scene.store.road; if (!R || !(P.wet > 0.001) || !floats || P.clear) return; const {hotProg, roadProg} = neonProgs(), t = T.scene, U = roadProg.U;
+      const R = scene.store.road; if (!R || R.slab && !hallFloor(P) || !(P.wet > 0.001) || !floats || P.clear) return; const {hotProg, roadProg} = neonProgs(), t = T.scene, U = roadProg.U;
       if (!scene.roadTex) { scene.roadTex = gl.createTexture(); bind(3, scene.roadTex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, R.n, 3, 0, gl.RGBA, gl.FLOAT, R.data); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
       if (!T.tmp) T.tmp = target(w, h); if (!T.hot) T.hot = hotTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), true);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindVertexArray(postVao); for (let i = 0; i < 3; i++) bind(i, null);
       pass(hotProg, T.hot.fbo, T.hot.w, T.hot.h, t.tx); gl.uniform1i(hotProg.U.uTex, 3); draw3(); bind(5, T.hot.tx); gl.generateMipmap(gl.TEXTURE_2D);
       pass(roadProg, T.tmp.fbo, w, h, t.tx, t.rb); bind(6, scene.roadTex); eyeTo(U, c, fovy, w / h); gl.uniform1i(U.uTex, 3); gl.uniform1i(U.uDepth, 4); gl.uniform1i(U.uHot, 5); gl.uniform1i(U.uRoad, 6);
-      gl.uniform4f(U.uWetA, P.wet, P.puddles, P.wetstreak, P.wetshine); gl.uniform4f(U.uWetB, P.rain, P.rainsize, P.wetdark, R.smooth || 0); gl.uniform3f(U.uLevel, R.low || 0, R.edge || 0, 0); gl.uniform4f(U.uSize, R.n, R.half, scene.store.air.reach, 0); gl.uniform1f(U.uTime, S.clock); draw3(); for (let i = 3; i < 7; i++) bind(i, null);
+      gl.uniform4f(U.uWetA, P.wet, P.puddles, P.wetstreak, P.wetshine); gl.uniform4f(U.uWetB, P.rain, P.rainsize, P.wetdark, R.smooth || 0); gl.uniform3f(U.uLevel, R.low || 0, R.edge || 0, 0); gl.uniform4f(U.uSize, R.n, R.half, scene.store.air.reach, R.clear || 0); gl.uniform1f(U.uTime, S.clock); warpTo(U, warpOf(scene, P, c)); draw3(); for (let i = 3; i < 7; i++) bind(i, null);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.tmp.fbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.flat); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     function ensureTargets(w, h, echo, P) {
@@ -3218,7 +3275,7 @@ void main(){
     gl.uniform3fv(U.uLPos, lpos); gl.uniform3fv(U.uLCol, lcol); gl.uniform3fv(U.uFwd, f);
     gl.uniform1f(U.uLit, nL > 0 || P.head > 0.001 || P.ptrlamp > 0.001 ? 1 : 0); gl.uniform1f(U.uLRange, P.lrange * un);
     { const b = bareOf(P); gl.uniform4f(U.uBare, b ? b.mode + (b.boards ? 0 : 4) : 0, b ? b.share : 0, b ? P.floatbob || 0 : 0, clock); }
-    gl.uniform1i(U.uWho, 12); gl.uniform1i(U.uLevels, 13); gl.uniform1i(U.uFloorWho, 11); gl.uniform1f(U.uFlick, lamps.on ? 1 : 0);
+    gl.uniform1i(U.uWho, 12); gl.uniform1i(U.uLevels, 13); gl.uniform1i(U.uFloorWho, 11); gl.uniform1f(U.uFlick, lamps.on ? 1 : 0); hallTo(U, P, S);
     gl.uniform1i(U.uVeil, 10); gl.uniform2f(U.uVeilK, veil.on && !how.mirror ? 1 : 0, veil.on ? scene.store.air.reach : 1);
     gl.uniform1i(U.uMistTex, 8); gl.uniform4f(U.uMist, 0, 0, 0, 0);
     if (!asPts) { gl.uniform1f(U.uUnder, scene.store.under ? 1 : 0); gl.uniform1f(U.uThin, (scene.store.thin || 0) * Math.max(0.5, h / 1500)); gl.uniform2f(U.uFew, ...(walls ? [0.1, wallsEnd(P)] : fewOf(scene))); gl.uniform2f(U.uPetals, scene.store.petals || 0, +scene.store.crisp || 0); }
@@ -3233,8 +3290,8 @@ void main(){
     const soft = asPts ? softOf(P) : 0, drawPoints = U => {
     if (scene.follow) {
       const m = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) m[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
-      const stray = S.asm < 1 ? Infinity : un * (1.5 + P.drift + P.shimmer * (1 + P.shimbuzz) + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + (P.gust > 0 ? P.gustfar * 12 : 0) + P.ptrring + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + (Math.abs(P.ptr) + Math.abs(P.ptrtwist)) * 2);
-      { const b = bareOf(P); if (b) scene.follow.shows = k => k === 8 ? b.share > 0 : showsKind(b, k); }
+      const stray = S.asm < 1 ? Infinity : (scene.store.hall ? 2 + P.hlmove : 0) + un * (1.5 + P.drift + P.shimmer * (1 + P.shimbuzz) + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + (P.gust > 0 ? P.gustfar * 12 : 0) + P.ptrring + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + (Math.abs(P.ptr) + Math.abs(P.ptrtwist)) * 2);
+      { const b = bareOf(P); if (scene.store.hall) scene.follow.shows = hallShows(P); else if (b) scene.follow.shows = k => k === 8 ? b.share > 0 : showsKind(b, k); }
       scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5, P.away > 0 && !P.clear ? (loopOf(scene, P) || {}).flight ? 2.95 * scene.loop.chord : 0 : ownSky && scene.store.tiles ? 0 : undefined);
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
@@ -3542,7 +3599,7 @@ void main(){
         gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.activeTexture(gl.TEXTURE0);
       },
       dispose() {
-        drop(); veilDrop(); if (airTex) gl.deleteTexture(airTex); if (lamps.tex) gl.deleteTexture(lamps.tex); if (worker) worker.terminate();
+        drop(); veilDrop(); if (airTex) gl.deleteTexture(airTex); if (lamps.tex) gl.deleteTexture(lamps.tex); if (hall.tex) gl.deleteTexture(hall.tex); if (worker) worker.terminate();
         [...nowBufs, ...nextBufs, net.lineBuf, net.markBuf].forEach(b => gl.deleteBuffer(b)); [postVao, splatVao, net.lineVao, net.markVao].forEach(v => gl.deleteVertexArray(v));
       },
     };

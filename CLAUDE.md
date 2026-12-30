@@ -1820,6 +1820,11 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Polished floor: store.road.smooth 1 (roadProg uWetB.w: no asphalt, fewer looks, each followed more closely), road.low / edge = a second mirror a step lower (the track bed). The highway's branch of that shader is unchanged (stills identical to main).
   Camera › Walk › Aside (`aside`, metres; every flight).
   Checked in the sandbox: stills in both ways of drawing, all parts of the line, desktop and phone size. NOT: Safari, a real phone, an MP4, the ride judged by eye.
+- Corridor in code (2026-12-30, branch `claude/project-thread-qfv503`; src/corridor.js; the owner's wish: Corridor as a point cloud, with his picture of blue streaks along a dark room): Scene › Corridor, `?scene=corridor` (preset Point corridor, points), `?scene=bluecorridor` (Blue corridor, points), `?scene=corridorturn` (Turning corridor, Splats).
+  A new scene, not the Corridor page's code: a straight 240 m that repeats, 163,000 tiles, built in about a second. Nothing that moves or shines is built in: store.hall (blocks, balls) + store.who (block number and wall, a number of its own, how bright) and the part in t0.w (HALLPART: face, edge, grid, streak, ball, flat floor).
+  engine.js: hallNow() works out where each block and ball is from the clock or beat number alone (so a moment repeats) into a small texture on unit 13 (where the alleys keep their flicker: a scene has one or the other); SH_HALL hallAt() moves, hallLight() lights, in both ways of drawing. Lines get more points than their surface would (HEFT in followPoints).
+  Lines need opacity byte 254 or the wall behind swallows them in Splats. findFloor is skipped for it (it wipes the parts in t0.w). Floor › Flat mirror = store.road with slab, clear (mirrors also when looked down on); the mirror now also works in a street bent by Curve / Twist (roadProg).
+  Controls hl… (hallGroups in scenes.js; HL = those that build it again); placeGroups = the highway's and these, used by the page and the studio. Checked in the sandbox: stills both ways of drawing, x-ray, glow, scan, twist, phone size, a change of shape, the studio; subway and jungle identical to before. NOT: a real GPU's speed, Safari, a real phone, an MP4, the motion judged by eye.
 
 ## Neon Field (2026-12-28, branch `claude/project-thread-bgebqx`)
 
