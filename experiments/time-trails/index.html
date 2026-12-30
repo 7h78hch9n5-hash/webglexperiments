@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page may only talk to its own site and to where the two models come from. So a video can't leave the browser, and the people finder's usage log is stopped too. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' data: blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co https://storage.googleapis.com">
+<title>Time Trails</title>
+<meta name="description" content="A video of someone moving, turned into space: every frame is pushed out to its real depth and left standing, so a movement becomes a long ribbon you can fly around. Choose a video of your own; it never leaves your browser.">
+<link rel="stylesheet" href="../../kit/confluence.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #030303; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  canvas#c { display: block; width: 100vw; height: 100vh; }
+  #say { position: fixed; left: 24px; bottom: 24px; z-index: 20; display: flex; gap: 14px; align-items: center; max-width: min(440px, calc(100vw - 48px)); box-sizing: border-box; padding: 12px 14px; border-radius: 10px; background: #14171c; color: #dfe5ec; font: 13px/1.45 system-ui, sans-serif; }
+  #say[hidden] { display: none; }
+  #say button[hidden], #say progress[hidden] { display: none; }
+  #say canvas { height: 84px; border-radius: 5px; flex: none; }
+  #say div { min-width: 180px; font-variant-numeric: tabular-nums; }
+  #say progress { display: block; width: 100%; height: 4px; margin: 8px 0 0; accent-color: #dfe5ec; }
+  @media (max-width: 819px) { #say { left: 12px; bottom: 76px; max-width: calc(100vw - 24px); } }
+  #say button { font: inherit; color: inherit; background: #2a2f37; border: 0; border-radius: 7px; padding: 7px 12px; cursor: pointer; }
+  #say button:focus-visible { outline: 2px solid #dfe5ec; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="../../kit/confluence.js"></script>
+<script src="src/track.js"></script>
+<script src="src/reader.js"></script>
+<script src="src/figure.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/controls.js"></script>
+<script>
+'use strict';
+/* Time Trails. src/reader.js: a video becomes a prepared clip (depth, who is a person, how the camera moved: src/track.js); src/figure.js: the made-up dancer;
+   src/engine.js: the drawing; src/controls.js: the panel and presets. Here: the actions, the clocks and look(), which turns the panel's values into one frame's slices.
+   A chosen video stays in this browser (IndexedDB 'time-trails'); nothing is sent anywhere. */
+const RAD = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, coarse = matchMedia('(pointer: coarse)').matches, wrap = v => ((v + 180) % 360 + 360) % 360 - 180;
+const S = { t: 0, T: 0, orbit: 0, wv: 0, burst: 0, eye: null, kick: 0 }, CLOCKS = ['t', 'T', 'orbit', 'wv', 'burst'], RENDERING = /[?&]render=/.test(location.search);
+const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); };
+
+// ---------------------------------------------------------------- actions
+let paused = false, was = .5;
+const strong = s => (typeof s === 'number' ? s : 1);
+function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
+function freeze() { if (V.speed > 0) { was = V.speed; panel.set('speed', 0); } else panel.set('speed', was || .5); }
+function burst(a, s) { S.burst = Math.max(S.burst, strong(s)); }
+function another() { const c = view && view.clip; if (c) { S.T += c.n * (.2 + .6 * (((Math.sin(S.t * 91.7 + S.T) * 43758.5) % 1 + 1) % 1)); S.eye = null; } }
+Trails.asFilmed = () => { for (const [k, v] of Object.entries({ yaw: 0, pitch: 0, dist: 1, fov: 66, aimx: 0, aimy: 0, rollc: 0, sway: 0, orbit: 0 })) panel.set(k, v); S.orbit = 0; };
+
+// ---------------------------------------------------------------- the clip
+let card = () => {}, busy = null, kept = null;        // kept = the name of the video this browser has prepared
+const box = document.createElement('div'); box.id = 'say'; box.hidden = true; box.setAttribute('role', 'status'); document.body.append(box); let boxT = 0;
+function tell(text, k, pic, stop, word) {
+  clearTimeout(boxT); if (!text) { box.hidden = true; return; } if (box.hidden || !box.words) { box.textContent = ''; box.words = document.createElement('div'); box.words.append(document.createElement('span')); box.bar = document.createElement('progress'); box.words.append(box.bar); box.append(box.words); box.btn = document.createElement('button'); box.btn.textContent = 'Stop'; box.append(box.btn); box.pic = null; }
+  box.hidden = false; box.words.firstChild.textContent = text; box.bar.hidden = k === undefined; if (k !== undefined) box.bar.value = k; box.btn.hidden = !stop; box.btn.textContent = word || 'Stop'; box.btn.onclick = stop || null;
+  if (pic) { if (!box.pic) { box.pic = document.createElement('canvas'); box.pic.height = 168; box.pic.width = Math.round(168 * pic.width / pic.height); box.prepend(box.pic); } box.pic.getContext('2d').drawImage(pic, 0, 0, box.pic.width, box.pic.height); } else if (box.pic) { box.pic.remove(); box.pic = null; }
+  if (k === undefined) boxT = setTimeout(() => { box.hidden = true; }, word ? 20000 : 9000);
+}
+let lastFile = null;
+async function useFile(f) {
+  if (busy) busy.stop = true; const me = busy = { stop: false }; lastFile = f; card();
+  try {
+    const c = await Trails.read(f, { from: V.from, secs: V.secs, most: coarse ? 90 : 160, side: coarse ? 640 : 960 }, (t, k, p) => { if (!me.stop) tell(t, k, p, () => { me.stop = true; tell(''); }); }, () => me.stop);
+    if (!c || me.stop) return; tell('Keeping it in this browser', 1); try { await Trails.keep(c); kept = c.name; } catch (e) { console.warn(e); }
+    await view.load(c); S.T = 0; S.eye = null; panel.set('what', 'clip'); tell(c.byDepth ? 'Ready. No person was found in it, so what stands nearest leaves the trail.' : 'Ready. Drag the picture to look round.');
+  } catch (e) { console.error(e); if (!me.stop) tell(/fetch|import/i.test(e.message) ? 'The depth model could not be fetched. Check the internet connection and choose the video again.' : e.message); }
+  finally { if (busy === me) busy = null; card(); }
+}
+Trails.pick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*,.mp4,.mov,.m4v,.webm'; i.style.cssText = 'position:fixed;left:-9999px;opacity:0'; document.body.append(i); i.onchange = () => { const f = i.files[0]; i.remove(); if (f) useFile(f); }; i.click(); };
+Trails.card = d => {
+  d.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;line-height:1.45;color:var(--th-ink2);padding:2px 0 8px';
+  card = () => { d.textContent = ''; const t = document.createElement('span'); t.style.cssText = 'flex:1 1 160px;min-width:0;overflow-wrap:anywhere'; t.textContent = busy ? 'Reading ' + (lastFile ? lastFile.name : 'the video') + '…' : kept ? kept : 'Or drop one on the picture. One person, clearly visible, works best. It stays in this browser and is not uploaded.'; d.append(t);
+    const b = (n, f) => { const e = document.createElement('button'); e.className = 'ctl-btn'; e.textContent = n; e.onclick = f; d.append(e); }; if (!busy && lastFile) b('Read it again', () => useFile(lastFile)); if (!busy && kept) b('Remove', async () => { await Trails.forget(); kept = lastFile = null; card(); panel.set('what', 'figure'); }); }; card();
+};
+addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f && (/^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name))) { e.preventDefault(); e.stopImmediatePropagation(); useFile(f); } }, true);
+let showing = '';
+async function show() {        // what the panel asks for: the dancer, or the video this browser has kept
+  const want = V.what === 'clip' && kept ? 'clip' : 'figure'; if (V.what === 'clip' && !kept && !busy) { panel.set('what', 'figure'); if (!RENDERING) Trails.pick(); } if (busy || want === showing || (view.clip && !!view.clip.figure === (want === 'figure'))) { showing = want; return; }
+  showing = want; S.eye = null; if (want === 'figure') await view.figure(); else { tell('Opening your video', 0); const c = await Trails.kept(); if (c) await view.load(c, k => { if (!RENDERING) tell('Opening your video', k); }); tell(''); }
+}
+
+const hands = {
+  orbit(dx, dy) { const s = Math.cos(V.rollc * RAD), q = Math.sin(V.rollc * RAD);[dx, dy] = [dx * s + dy * q, dy * s - dx * q]; panel.set('yaw', wrap(V.yaw - dx * .3)); panel.set('pitch', clamp(V.pitch + dy * .25, -60, 80)); },
+  pan(dx, dy) { const c = view && view.clip, k = 2 * (c ? c.away : 3) * V.dist * Math.tan(V.fov * RAD / 2) / innerHeight; panel.set('aimx', clamp(V.aimx - dx * k, -3, 3)); panel.set('aimy', clamp(V.aimy + dy * k, -3, 3)); },
+  zoom(f) { panel.set('dist', clamp(V.dist / f, .25, 4)); },
+};
+const panel = Confluence.createPanel({
+  chain: true, grid: true, chainQuiet: true,
+  title: 'Time Trails', storageKey: 'time-trails-1', tempo: 90, tabs: Trails.TABS, presets: Trails.PRESETS, lfoTab: 'trail', quiet: Trails.QUIET, keep: ['what', 'from', 'secs', 'sharp', 'most'],
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, f: { label: 'Freeze', run: freeze }, s: { label: 'Burst', run: burst }, n: { label: 'Another moment', run: another }, o: { label: 'Choose a video', run: () => Trails.pick() } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|', { label: 'Freeze', run: freeze, key: 'F', group: 'Playing' }, { label: 'Burst', run: burst, key: 'S', group: 'Trail' }, { label: 'Another moment', run: another, key: 'N', group: 'Playing' }],
+  reactions: [['burst', 'Burst', burst], ['freeze', 'Freeze or go on', freeze], ['another', 'Another moment', another]],
+  isPaused: () => paused,
+  camera: { canvas: '#c', tab: 'camera', ...hands, focus() { panel.set('aimx', 0); panel.set('aimy', 0); }, get: () => Object.fromEntries(Trails.VIEW.map(k => [k, panel.get(k)])), go(v) { for (const k of Trails.VIEW) if (k in v) panel.set(k, v[k]); S.orbit = 0; } },
+});
+const V = panel.values;
+
+/* the picture is the camera's handle: drag to go round, right button, Shift or two fingers to move it in the frame, scroll or pinch to come closer */
+{ const c = document.getElementById('c'), downs = new Map(), mid = () => { const p = [...downs.values()]; return [(p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2, Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y)]; }; let two = null; c.style.touchAction = 'none'; c.style.cursor = 'grab';
+  c.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); c.addEventListener('contextmenu', e => e.preventDefault());
+  c.addEventListener('pointerdown', e => { downs.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button > 0 || e.shiftKey }); try { c.setPointerCapture(e.pointerId); } catch (x) {} two = downs.size === 2 ? mid() : null; c.style.cursor = 'grabbing'; });
+  c.addEventListener('pointermove', e => { const p = downs.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; if (downs.size === 2) { const n = mid(); if (two) { hands.pan(n[0] - two[0], n[1] - two[1]); if (two[2] > 8 && n[2] > 8) hands.zoom(n[2] / two[2]); } two = n; } else if (dx || dy) p.pan ? hands.pan(dx, dy) : hands.orbit(dx, dy); });
+  const up = e => { downs.delete(e.pointerId); two = null; if (!downs.size) c.style.cursor = 'grab'; }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  c.addEventListener('wheel', e => { if (e.ctrlKey && Math.abs(e.deltaY) >= 40) return; e.preventDefault(); hands.zoom(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? .01 : .0012))); }, { passive: false });
+}
+
+// ---------------------------------------------------------------- one frame in numbers
+const lin = {}, col = h => lin[h] || (lin[h] = [1, 3, 5].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2)));
+// the clip's frame at a time counted in frames; -1 = nothing there. A clip that closes on itself (the dancer) just goes round
+function frameAt(c, T) { const n = c.n; if (c.loops) return ((T % n) + n) % n; if (V.ends === 'again') { const k = Math.floor(S.now / n); return Math.floor(T / n) === k ? Math.min(n - 1, T - k * n) : -1; } const p = 2 * (n - 1), q = ((T % p) + p) % p; return q < n ? q : p - q; }
+const spotAt = (c, f) => { const a = Math.floor(f), b = c.loops ? (a + 1) % c.n : Math.min(c.n - 1, a + 1), m = f - a; return c.mid[a % c.n].map((v, i) => mix(v, c.mid[b][i], m)); };
+function step(dt) { const c = view && view.clip; S.t += dt; if (c) S.T += dt * V.speed * c.fps; S.orbit += dt * V.orbit; S.wv += dt * V.waves; S.burst *= Math.exp(-dt * 2.2); S.kick += (S.burst - S.kick) * (1 - Math.exp(-dt * 14)); }
+function look(w, h, dt) {
+  const c = view.clip, bg = col(V.c_bg), post = { uF: [V.expo, V.con, V.sat, V.vig], uTime: RENDERING ? (S.t * 60 | 0) % 97 : (S.t * 60 | 0) % 97 }; if (!c) return { u: { uBg: bg }, sets: [], post: { ...post, uZoom: [.5, .5, 0, 0] } };
+  const T = S.now = S.T + V.at * (c.n - 1), now = Math.max(0, frameAt(c, T)), mid = spotAt(c, now), [right, down, fwd] = c.base, up = down.map(v => -v);
+  // the camera follows the person, calmly
+  if (!S.eye) S.eye = [...mid]; const calm = V.hold <= 0 ? 1 : 1 - Math.exp(-dt * mix(12, .5, V.hold)); S.eye = S.eye.map((v, i) => v + (mid[i] - v) * calm);
+  const yaw = (V.yaw + S.orbit + V.sway * Math.sin(S.t * 2 * Math.PI / V.swayt)) * RAD, pit = clamp(V.pitch + V.sway * .16 * Math.sin(S.t * 2 * Math.PI / V.swayt * .73 + 1), -85, 85) * RAD, D = c.away * V.dist * (1 + V.breath * Math.sin(S.t * 2 * Math.PI / V.swayt * .61 + 2));
+  const off = add(add(fwd.map(v => -v * Math.cos(yaw) * Math.cos(pit)), right, Math.sin(yaw) * Math.cos(pit)), up, Math.sin(pit)), F = off.map(v => -v); let R = unit(cross(F, up)), U = cross(R, F); const aim = add(add(S.eye, R, V.aimx), U, V.aimy), eye = add(aim, off, D);
+  if (V.rollc) { const a = V.rollc * RAD, r = R; R = add(r.map(v => v * Math.cos(a)), U, Math.sin(a)); U = add(U.map(v => v * Math.cos(a)), r, -Math.sin(a)); }
+  const ty = Math.tan(V.fov * RAD / 2) * Math.max(1, .85 * h / w),        // an upright window sees as much from side to side, more above and below
+     tx = ty * w / h, ox = -panel.inset() / Math.max(1, innerWidth), n = .03, far = 200, z = (far + n) / (far - n), X = R.map((v, i) => v / tx + F[i] * ox), Y = U.map(v => v / ty), Z = F.map(v => v * z), VP = [];
+  for (let i = 0; i < 3; i++) VP.push(X[i], Y[i], Z[i], F[i]); VP.push(-dot(X, eye), -dot(Y, eye), -dot(Z, eye) - 2 * far * n / (far - n), -dot(F, eye));
+  const a = V.diry * RAD, b = V.dirp * RAD, dir = add(add(fwd.map(v => -v * Math.cos(a) * Math.cos(b)), right, Math.sin(a) * Math.cos(b)), up, Math.sin(b)); let side = cross(dir, up); side = Math.hypot(...side) < .05 ? right : unit(side);
+  // the slices: the moment now, then every whole step back (and on), each standing where it is as time goes by
+  const list = [], back = [], L = V.len, A = V.ahead, bright = u => V.tb * Math.pow(Math.max(0, 1 - Math.abs(u) / Math.max(.01, u > 0 ? L : A)), V.fade), worn = u => V.wear * 1.05 * Math.abs(u) / Math.max(.01, u > 0 ? L : A);
+  let d = V.dens; const many = (L + A) * c.fps * d; if (many > V.most) d *= V.most / many; const whole = d >= 1 ? Math.max(1, Math.round(d)) : 1 / Math.max(1, Math.round(1 / d)); if (now >= 0) list.push(now, 0, V.hero, 0);
+  const slices = []; for (let k = Math.ceil((T - L * c.fps) * whole); k <= Math.floor((T + A * c.fps) * whole); k++) { const t = k / whole, u = (T - t) / c.fps, f = frameAt(c, t); if (f < 0 || Math.abs(u) < 1e-4) continue; slices.push([f, u, mix(V.hero, bright(u), clamp(Math.abs(u) * c.fps / 3, 0, 1)), worn(u)]); }
+  slices.sort((p, q) => Math.abs(p[1]) - Math.abs(q[1])); for (const s of slices) list.push(...s);
+  if (V.bg !== 'off') { back.push(now, 0, V.bgb, 0); if (V.bg === 'still') for (let i = 0; i < 6; i++) back.push(Math.min(c.n - 1, Math.floor((i + .5) / 6 * c.n)), 0, V.bgb, 0);
+    else { const m = Math.round(V.bgn), g = (L + A) * c.fps / m; if (g > 0) for (let k = Math.ceil((T - L * c.fps) / g); k <= Math.floor((T + A * c.fps) / g); k++) { const t = k * g, u = (T - t) / c.fps, f = frameAt(c, t); if (f >= 0) back.push(f, u, V.bgb * Math.pow(Math.max(0, 1 - Math.abs(u) / Math.max(.01, u > 0 ? L : A)), V.fade * .7), worn(u)); } } }
+  const pt = V.draw === 'points' ? V.ptsz * h / 1080 * c.away * 1.0 / 1 : 0, gap = V.gap * (1 + S.kick * 1.5) + S.kick * .6, act = [gap, V.twist * RAD, V.roll2 * RAD, V.grow], p = add(S.eye, eye, -1), pw = Math.max(.1, dot(F, p)), cols = Math.round(V.mesh / 2) * 2 * (coarse ? .7 : 1) | 0, sa = V.sunat * RAD;
+  return { post: { ...post, uZoom: [.5 + .5 * dot(X, p) / pw, .5 + .5 * dot(Y, p) / pw, V.zoom, V.zoomr] }, u: { uVP: VP, uNow: mid, uUp: up, uDir: dir, uSide: side, uWave: [V.wave, V.wavef, S.wv * 2, .8], uWalk: V.walk, uRelief: V.relief, uBg: bg, uTrim: V.trim, uRim: V.rim, uRidge: V.ridge, uFold: V.fold, uSky: V.sky * V.sky, uMist: V.mist * V.mist * 2.2,
+    uGrey: V.grey, uWearSize: V.wearsz * 3, uTintA: col(V.c_a), uTintB: col(V.c_b), uTint: [V.tint, V.tintnow], uLen: Math.max(L, A), uLod: 0, uThread: [V.draw === 'threads' ? Number(V.threadway) : 0, V.thread, V.threadw, 0], uSun: unit(add(add(right.map(v => v * Math.sin(sa)), fwd, Math.cos(sa)), up, .35)) },
+    sets: [{ list: back, back: true, cols: V.draw === 'points' ? 200 : 120, u: { uAct: [gap * V.bgk, 0, 0, 0], uPt: pt } }, { list, cols, u: { uAct: act, uPt: pt } }] };
+}
+
+// ---------------------------------------------------------------- the picture
+const canvas = document.getElementById('c'), gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' }); let view = null;
+try { if (gl) view = Trails.createView(gl); else tell('This experiment needs WebGL 2, which this browser didn\'t provide.'); } catch (e) { console.error(e); tell(e.message.slice(0, 300)); }
+panel.on('change', k => { if (k === 'what' && view) show(); }); panel.on('preset', () => { S.orbit = 0; S.eye = null; });
+const opened = view ? (async () => { try { const c = await Trails.kept(); kept = c ? c.name : null; } catch (e) {} card(); await show(); if (!kept && !busy && !RENDERING && !/[?&](clean|project)\b/.test(location.search)) tell('A made-up dancer, until you bring a video of someone moving. It stays in this browser.', undefined, null, () => { tell(''); Trails.pick(); }, 'Choose a video'); })() : Promise.resolve();
+// a video export waits for the clip and starts at the same moment
+if (Confluence.render) { Confluence.render.state = { get: () => Object.fromEntries(CLOCKS.map(k => [k, S[k]])), set(d) { for (const k of CLOCKS) if (typeof d[k] === 'number') S[k] = d[k]; S.eye = null; } }; if (RENDERING && Confluence.render.gate) Confluence.render.gate(() => opened.then(() => show())); }
+let last = performance.now(), fps = 60;
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, .1); last = now; panel.tick(dt); if (!paused) step(dt);
+  const k = RENDERING ? devicePixelRatio : Math.min(devicePixelRatio, coarse ? 1.5 : 2) * Number(V.sharp), w = Math.max(2, Math.round(innerWidth * k)), h = Math.max(2, Math.round(innerHeight * k)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  if (view) try { view.draw(look(w, h, dt), w, h); } catch (e) { view = null; console.error(e); tell('The picture stopped: ' + e.message.slice(0, 200)); }
+  fps += (1 / Math.max(dt, 1e-3) - fps) * .06; panel.status(paused ? 'Paused' : Math.round(fps) + ' fps'); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

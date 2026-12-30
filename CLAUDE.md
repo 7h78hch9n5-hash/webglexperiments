@@ -1929,3 +1929,15 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   engine.js runFx: a kind with `apart: true` has inst.split(src, base, ink, f, v) → is anything drawn; the ink-only effects run on `ink` (type, lines, marks; not the paper or the pieces of the picture), wherever they stand in the list, then it is laid on.
   f.ink tells an effect; kinds with `marks: true` (they draw something of their own) rest while nothing is drawn. A new effect that fills see-through parts must mind f.ink, as Glitch cut does.
   Checked in the sandbox (every effect: picture untouched on empty steps, split = drawn in one go for all blends, repeats, order, 390 wide, a 4 s MP4). NOT: the Mac's GPU, Safari, a real phone.
+
+## Time Trails (2026-12-30, branch `claude/project-thread-inbdw1`)
+
+- `experiments/time-trails/` (the owner's reference: a "(x,y,z,t) = 4D" reel, a performance as one long pleated ribbon of moments; then a clip of their own). A chosen video becomes 3D slices, one a frame, all standing in space at once. Plain WebGL2. Name and slug are placeholders. No v1 saved yet (offered).
+  **The owner's clip shows a young child: never put it, its frames or anything made from it in the repo, the previews or project-wide pictures.** The page ships with a made-up dancer (src/figure.js) instead; thumbnails and preset pictures are of that.
+- src/reader.js, all in the browser: frames by seeking (up to 160, a phone 90) → Depth Anything V2 small (onnxruntime-web from jsdelivr, model from huggingface.co: fp16 on WebGPU, else quantized on the processor) → people by MediaPipe's selfie model (whole picture, then once more close up) → camera by src/track.js.
+  The page's CSP only lets it talk to its own site and to where the models come from (it also stops MediaPipe's usage log). The finished clip is kept in IndexedDB 'time-trails'. No person found: whatever stands nearest makes the trail.
+  solid(): the depth right at a person's outline is a mix with what is behind and gave metre-long spikes; only spots well inside count, carried on outward. The model never says less than about 8% person, hence (.85 - v) / .8.
+  track.js: Lucas-Kanade + Gauss-Newton on the background, and each frame's depth scale from the same spots. On the owner's handheld clip: about 350 spots a frame, 0.15 px off.
+- src/engine.js: two texture arrays (picture, and nearness of person / of background behind them / person?) and a grid per slice, instanced; opaque with alpha to coverage, so nothing is sorted. Slices stand at whole steps of the clip's time and age; ages move them on (Spacing, Direction, Turns, Waves…).
+  index.html look() = panel values → slices. The person's own path is out of the trail by default (Follows their path 0), else old slices of someone walking away stand between them and the camera.
+- To test in the sandbox: serve node_modules copies of onnxruntime-web and @mediapipe/tasks-vision and the depth model from the GitHub release of fabio-sim/Depth-Anything-ONNX (huggingface.co and jsdelivr are blocked there), and turn the clip into .webm (Playwright's Chromium has no H.264).

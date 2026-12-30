@@ -1,5 +1,17 @@
 [
   {
+    "slug": "time-trails",
+    "title": "Time Trails",
+    "date": "2026-12-30",
+    "tags": [
+      "video",
+      "3d",
+      "time"
+    ],
+    "description": "A video of someone moving, turned into space: every frame is pushed out to its real depth and left standing, so a movement becomes a long ribbon of cloth, threads or dust that the camera flies round. A made-up dancer stands in until you choose a video, which never leaves your browser.",
+    "versions": []
+  },
+  {
     "slug": "cloud-flight",
     "title": "Cloud Flight",
     "date": "2026-12-28",
