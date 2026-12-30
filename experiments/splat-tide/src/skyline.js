@@ -102,7 +102,7 @@
     const blocks = [];
     /* a tower: w by d, h high to its main roof. o: tiers (how many steps back it takes near the top), cut (its corners cut off), spire, neon, busy, signs */
     function tower(x, z, w, d, h, o = {}) {
-      const keep = rnd; rnd = dice(floor(x * 91) * 7919 + floor(z * 91)); const NEAR = abs(x) < 21, T = {x, z, c: AC, s: AS, near: NEAR}, st = {bays: NEAR ? bay() : null, fh: o.fh || some(0.3, 0.4), rib: o.rib || one([0.9, 1.2, 1.8, 3]), busy: o.busy == null ? some(0.03, 0.16) : o.busy, pier: rnd() < 0.7 ? some(0.7, 2) : 0}, tiers = o.tiers == null ? floor(some(0, 3.6)) : o.tiers; blocks.push({x, z, r: hypot(w, d) / 2});
+      const keep = rnd; rnd = dice(floor(x * 91) * 7919 + floor(z * 91)); const NEAR = abs(x) < 21, T = {x, z, c: AC, s: AS, near: NEAR}, st = {bays: NEAR ? bay() : null, fh: o.fh || some(0.3, 0.4), rib: o.rib || one([0.9, 1.2, 1.8, 3]), busy: o.busy == null ? some(0.03, 0.16) : o.busy, pier: rnd() < 0.7 ? some(0.7, 2) : 0}, tiers = o.tiers == null ? floor(some(0, 3.6)) : o.tiers; blocks.push({x, z, r: hypot(w, d) / 2, w, d, h: h + (o.spire ? o.spire[3] : o.peak || 0)});
       let W = w, Q = d, y0 = 0, ox = 0, oz = 0; const top = h, cut0 = o.cut == null ? (rnd() < 0.4 ? some(0.25, 0.7) : 0) : o.cut;
       for (let t = tiers; t >= 0; t--) {
         const y1 = t ? top - t * some(0.8, 1.9) - (t === tiers ? some(0, 3) : 0) : top, yy = max(y0 + 0.5, y1), cut = min(cut0, W / 3, Q / 3), a = ox - W / 2, b = ox + W / 2, e = oz - Q / 2, f = oz + Q / 2;
@@ -178,7 +178,7 @@
       data[o + 3] = 0.004 + 0.034 * (1 - step(30, 60, Y)) + 0.022 * exp(-Y / 9); }
     if (typeof process !== 'undefined') console.log('towers', blocks.length, 'splats', n, 'lamps', K.subarray(0, n).reduce((a, k) => a + (k === LAMP), 0));
     const path = []; for (let z = 0; z >= -LEN; z -= 1) path.push([0, z]);
-    return {n, h, t0, t1, t2, floor: tag, air: {mist: true, nx: GX, ny: GY, nz, x: X0, y: 0, z: -LEN - V, sx: V, sy: V, sz: V, along: [0, 0, -LEN], reach: 190, data},
+    return {n, h, t0, t1, t2, floor: tag, plots: Float32Array.from(blocks.flatMap((b, i) => [i, b.x, b.z, b.w / 2, b.d / 2, AC, AS, 0, b.h])), air: {mist: true, nx: GX, ny: GY, nz, x: X0, y: 0, z: -LEN - V, sx: V, sy: V, sz: V, along: [0, 0, -LEN], reach: 190, data},
       cam: [0, EYE, -0.5], yaw: 0, pitch: -0.58, unit: 2, floorY: 0, skyAt: 1000, thin: fine < 0.9 ? 26 : 40, crisp: 2, dry: true, fly: true, sight: 125, always: true, loop: {a: {x: 0, y: 0, z: 0, yaw: 0}, b: {x: 0, y: 0, z: -LEN, yaw: 0}, path}};
   }
 
