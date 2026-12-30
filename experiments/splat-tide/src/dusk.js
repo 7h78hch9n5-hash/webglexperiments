@@ -642,8 +642,10 @@
       const s = film(...JSKY); return {data, nx: JX, ny: JZ, nz, sky: [...s]};
     }
     const tools = {fine, python, own, R, R2, K, T, FACS, PAL, MAT, MB, parts, put, signs, lights, greeble, solid: (x, y, z) => { const a = floor((x - X0) / V), c = floor(z / V); if (a >= 0 && a < VX && c >= 0 && c < VZ) solid[a + VX * (wy(floor(y / V)) + VY * c)] = 1; }, tile, lettered, as: v => { kind = v; }, within: (g, q, x, y, z) => GROUPS[g].some(p => p !== q && inside(p, x, y, z, 0.05)), film, shone, ray, hit: () => hitSign, free, seen, who, vnoise, worn, my, WALL, LAMP, OVER, TRIM};
+    // which building stands where, for the scan that climbs each by itself (rise.js): the bodies of the towers as boxes, nine numbers each. Bridges hang in the air: they are none
+    const plots = () => { const by = new Map(), out = []; for (const p of parts) if (p.o && p.mi === 0 && min(p.w, p.d) > 4 && p.z1 - p.z0 > 6) (by.get(p.g) || by.set(p.g, []).get(p.g)).push(p); for (const [g, l] of by) { if (min(...l.map(p => p.z + p.z0)) - BASE > (OTHER ? 60 : 40)) continue; for (const p of l) { const q = [...p.p0, ...p.p1], xs = q.map(v => v[0]), ys = q.map(v => v[1]), a = min(...xs), b = max(...xs), c = min(...ys), d = max(...ys); out.push(g, (p.x + (a + b) / 2) / SIZE, -(p.y + (c + d) / 2) / SIZE, (b - a) / 2 / SIZE, (d - c) / 2 / SIZE, 1, 0, (p.z + p.z0 - BASE) / SIZE, (p.z + p.z1 - BASE) / SIZE); } } return Float32Array.from(out); };
     const path = () => { if (OTHER) return OTHER.path(); const l = []; for (let y = 0; y <= LEN; y += 10) l.push([way(y) / 10, -y / 10]); return l; };
-    return {tools, city, log_, parts, signs, lights, tiny, traffic, prepare, glow, setAir, share, haze, path, way: () => ({path: path(), ...(OTHER ? OTHER.more ? OTHER.more(tools) : {} : traffic())}), J, cells: JX * JY * JZ, film, count: () => n};
+    return {tools, city, log_, parts, signs, lights, tiny, traffic, prepare, glow, setAir, share, haze, path, way: () => ({path: path(), plots: plots(), ...(OTHER ? OTHER.more ? OTHER.more(tools) : {} : traffic())}), J, cells: JX * JY * JZ, film, count: () => n};
   }
 
   /* A team of workers. Each works out the whole city for itself (a second), then they share the slow part: first the light in the air, three times over, each time
@@ -668,7 +670,7 @@
     } finally { team.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
   }
   // what the engine has to know of it (crisp 3: every splat is a flat piece that hides what lies behind it; own: the fog keeps the colours it was lit with)
-  const duskStore = (st, who, haze, path, more) => ({...st, who, traffic: {lanes: more.lanes, streams: more.streams, long: 1200, metre: 0.1, cars: []}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -50, y: 0, z: -122, sx: 2, sy: 2, sz: 2, along: [0, 0, -120], reach: 240, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 24, 0], yaw: 0, pitch: -0.26, unit: 2, floorY: 0, skyAt: 1000, thin: 45, crisp: 3,
+  const duskStore = (st, who, haze, path, more) => ({...st, who, plots: more.plots, traffic: {lanes: more.lanes, streams: more.streams, long: 1200, metre: 0.1, cars: []}, air: {mist: true, nx: haze.nx, ny: haze.ny, nz: haze.nz, x: -50, y: 0, z: -122, sx: 2, sy: 2, sz: 2, along: [0, 0, -120], reach: 240, near: 1, own: 1, data: haze.data}, cam: [path[0][0], 24, 0], yaw: 0, pitch: -0.26, unit: 2, floorY: 0, skyAt: 1000, thin: 45, crisp: 3,
     dry: true, fly: true, sight: 240, always: true, warps: {reach: 240, turn: 240}, loop: {a: {x: path[0][0], y: 0, z: 0, yaw: 0}, b: {x: path[0][0], y: 0, z: -120, yaw: 0}, path}});
   const CELLS = 50 * 60 * 36, GLOWS = 24, SHARES = 24;
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {makeDusk, raiseCity, duskWorker, duskStore});
