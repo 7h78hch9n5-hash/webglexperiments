@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not here</title>
+<style>
+  html { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #111; color: #ddd; font: 15px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 26em; padding: 24px; }
+  h1 { font-size: 20px; font-weight: 500; margin: 0 0 8px; }
+  p { margin: 0 0 16px; color: #aaa; }
+  a { color: #ddd; }
+</style>
+<main>
+  <h1 id="t">There is no page here</h1>
+  <p id="p">The address may be mistyped, or the page was moved.</p>
+  <a id="a" href="/webglexperiments/">Open the gallery</a>
+</main>
+<script>
+/* GitHub Pages shows this for every address that doesn't exist. A preview (/preview/<branch>/...) is taken away once its
+   work is on the main site: preview/merged.json (written by pages.yml) lists those, and their links go on to the live page.
+   Any other preview is not published yet: say so, and look again until it is there. */
+(async () => {
+  const base = '/webglexperiments/', path = location.pathname;
+  if (!path.startsWith(base + 'preview/')) return;
+  const say = (t, p) => { document.getElementById('t').textContent = t; document.getElementById('p').textContent = p; };
+  const rest = decodeURIComponent(path.slice((base + 'preview/').length)) + '/';
+  let merged = [];
+  try { merged = await (await fetch(base + 'preview/merged.json', { cache: 'no-store' })).json(); } catch (e) {}
+  const there = async url => { try { return (await fetch(url, { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { return false; } };
+  const b = merged.find(m => rest.startsWith(m + '/'));
+  if (b) {
+    const to = base + path.slice((base + 'preview/' + b + '/').length);
+    if (await there(to)) { location.replace(to + location.search + location.hash); return; }
+    say('This preview is finished', 'Its work is on the main site now, but not at this address. Look for it in the gallery.');
+    return;
+  }
+  say('This preview is not online', 'If it was just made, it needs a minute or two: this page opens it by itself once it is there. If it is an old one, it may have been removed.');
+  for (let i = 0; i < 90; i++) {
+    await new Promise(r => setTimeout(r, 20000));
+    if (await there(path)) { location.reload(); return; }
+  }
+})();
+</script>
+</html>

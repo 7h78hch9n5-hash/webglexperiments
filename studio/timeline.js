@@ -105,7 +105,7 @@ export function createTimeline(T) {
     const s = b * 60 / (T.clock.tempo || 120);
     return bar + '.' + beat + '.' + six + '  ·  ' + Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
   };
-  const seek = (b) => { T.clock.seekBeats(Math.max(0, b)); };
+  const seek = (b) => { T.sought(); T.clock.seekBeats(Math.max(0, b)); };      // (by hand: the inspector goes along)
 
   /* ---------------------------------------------------------------- the rows */
   const tintOf = (L) => PAL[(Object.keys(T.LAYERS).indexOf(L.kind) + 10) % PAL.length];
@@ -816,11 +816,12 @@ export function createTimeline(T) {
     el2.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeTr(); });
   }
   function drawLooks(g, r, y, h) {
-    const L = r.L, l = L.looks || [], here = lookAt(L, T.clock.beats), tint = tintOf(L), F = col('--ctl-font', 'system-ui'), end = spanOf(L)[1];
+    const L = r.L, l = L.looks || [], here = lookAt(L, T.clock.beats), edited = l.length > 1 ? T.lookEdited(L) : null, tint = tintOf(L), F = col('--ctl-font', 'system-ui'), end = spanOf(L)[1];
     l.forEach((bl, i) => {
       const x1 = xOf(lookStart(L, i)), x2 = xOf(lookEnd(L, i)); if (x2 < 0 || x1 > W || x2 - x1 < 1) return;
       g.globalAlpha = L.on ? (i === here ? 0.34 : 0.16) : 0.08; g.fillStyle = tint; rr(g, x1 + 1, y + 3, x2 - x1 - 2, h - 6, 3); g.fill();
       g.globalAlpha = L.on ? 1 : 0.4;
+      if (bl === edited) { g.strokeStyle = INK; g.lineWidth = 1; rr(g, x1 + 1.5, y + 3.5, x2 - x1 - 3, h - 7, 3); g.stroke(); }      // the one the inspector changes
       const s = waySpan(L, i, end), s2 = waySpan(L, i + 1, end), lx = Math.max(s ? xOf(s[1]) : x1, x1, 0) + 6, rx = (s2 ? Math.min(xOf(s2[0]), x2) : x2) - 5;
       if (rx - lx > 14) { g.save(); g.beginPath(); g.rect(lx, y, rx - lx, h); g.clip(); g.fillStyle = i === here ? INK : INK2; g.font = '11px ' + F; g.textBaseline = 'middle'; g.fillText((bl.off ? 'Off' : bl.name) + (bl.edited ? ' •' : ''), lx, y + h / 2 + 0.5); g.restore(); }
     });

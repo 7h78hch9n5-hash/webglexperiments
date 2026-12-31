@@ -147,13 +147,18 @@ const ctx = {
 
 /* ------------------------------------------------------------------ the left panel: layers and file --------------------- */
 /* ------------------------------------------------------------------ looks: a layer's presets on the timeline ------------- */
-/* a value of a layer (or of one of its effects) as it stands at the playhead: in the look there, else the layer's own */
+/* a value of a layer (or of one of its effects) in the look being worked on, else the layer's own.
+   lookHere = the look under the playhead. lookNow = the look the inspector shows and changes: the same one while the piece stands still; while it plays, the
+   look it was on (held), or a change meant for one look would land in whichever comes past. A click on the timeline (seek) lets go of it. In Live: what plays */
+let held = null;                                                              // { layer, look } ids
 const viewOf = (L) => (live.on && L.id && L.kind ? live.view(L) : L);          // in Live: with the looks its scenes have launched
-const lookNow = (L) => { const V = viewOf(L); return hasLooks(V) ? V.looks[lookAt(V, clock.beats)] : null; };
+const lookHere = (L) => { const V = viewOf(L); return hasLooks(V) ? V.looks[lookAt(V, clock.beats)] : null; };
+const lookNow = (L) => (held && clock.playing && !live.on && hasLooks(L) && held.layer === L.id && L.looks.find((x) => x.id === held.look)) || lookHere(L);
 const valsNow = (L) => { const bl = lookNow(L); return bl ? lookValues(L, bl) : L.values; };
 const fxNow = (L, f) => { const bl = L && L.id && lookNow(L); return bl ? lookFx(L, bl, f) : f; };
 function setVal(L, k, v) {
-  if (lookNow(L)) { setLookValue(viewOf(L), clock.beats, k, v); engine.poke(L.id, k, v); tl.redraw(); lookBar(); }
+  const bl = lookNow(L);
+  if (bl) { setLookValue(bl, k, v); if (bl === lookHere(L)) engine.poke(L.id, k, v); tl.redraw(); lookBar(); }
   else { L.values[k] = v; engine.poke(L.id, k, v); engine.changed(L.id, k, v); }
   if (insp && inspFor === L.id && insp.get(k) !== v) insp.set(k, v, true);
   save();
@@ -206,7 +211,7 @@ function fxPart(L, u) {
   return out;
 }
 /* the line under the inspector's title: which look is being changed */
-let lookEl = null, lookKey = '';
+let lookEl = null, lookKey = '', lookSeen = true;
 function lookBar() {
   const L = inspFor && inspFor !== 'comp' ? findLayer(comp, inspFor) : null, bl = L && lookNow(L);
   if (!insp || !bl) { if (lookEl) { lookEl.remove(); lookEl = null; } return; }
@@ -217,12 +222,14 @@ function lookBar() {
     const head = insp.element.querySelector('.ctl-head'); if (!head) return; head.after(lookEl);
   }
   const mine = bl.src && bl.src[0] === 'u' && lib().some((x) => x.id === bl.src.slice(2));
-  lookEl.querySelector('.st-look-n').textContent = (live.on ? (live.scene ? (live.sceneOf(live.scene) || {}).name : 'Live') + ': ' : 'Look: ') + (bl.off ? 'off' : bl.name) + (bl.edited ? ' (changed)' : '');
+  lookEl.querySelector('.st-look-n').textContent = (live.on ? (live.scene ? (live.sceneOf(live.scene) || {}).name : 'Live') + ': ' : 'Look: ') + (bl.off ? 'off' : bl.name) + (bl.edited ? ' (changed)' : '') + (bl === lookHere(L) ? '' : ' · not on screen now');
   lookEl.querySelector('button').hidden = !(mine && bl.edited);
 }
-/* the inspector shows the look under the playhead: when that becomes another one, its controls take that look's values */
+/* the inspector shows the look being worked on (lookNow): when that becomes another one, its controls take that look's values */
 function followLooks() {
-  const L = insp && inspFor !== 'comp' ? findLayer(comp, inspFor) : null, bl = L && lookNow(L), key = bl ? bl.id : '';
+  const L = insp && inspFor !== 'comp' ? findLayer(comp, inspFor) : null, bl = L && lookNow(L), key = bl ? bl.id : '', seen = !bl || bl === lookHere(L);
+  held = bl && !live.on ? { layer: L.id, look: bl.id } : null;
+  if (seen !== lookSeen) { lookSeen = seen; lookBar(); }
   if (key === lookKey) return;
   const was = lookKey; lookKey = key; if (!bl && !was) return;
   lookBar(); if (L) fillLook(L);
@@ -478,7 +485,7 @@ const playHost = {
   redraw: () => tl.redraw(),
   setOn(fx, on) {
     const o = findFx(comp, fx.id).owner; if (fxNow(o, fx).on === on) return;
-    if (lookNow(o) && o.lookFx !== false) setLookFx(viewOf(o), fx, clock.beats, null, on); else fx.on = on;
+    if (lookNow(o) && o.lookFx !== false) setLookFx(lookNow(o), fx, null, on); else fx.on = on;
     if (insp) insp.set('_fxlist', '', true);
   },
   changed() { save(); tl.redraw(); if (insp) insp.refresh(); },
@@ -531,7 +538,7 @@ function fxAct(owner, a, id) {
     if ((LAYERS[owner.kind] || {}).adjust && EFFECTS[id].group !== 'Graphics' && besideInk(owner, f)) f.values._only = 'ink';      // on a Captions layer it is meant for the captions
     engine.sync(comp); lastTab[comp.sel] = 'fx-' + f.id; }
   else if (i < 0) return;
-  else if (a === 'vis') { const f = owner.fx[i]; if (lookNow(owner) && owner.lookFx !== false) setLookFx(viewOf(owner), f, clock.beats, null, !fxNow(owner, f).on); else f.on = !f.on; }
+  else if (a === 'vis') { const f = owner.fx[i]; if (lookNow(owner) && owner.lookFx !== false) setLookFx(lookNow(owner), f, null, !fxNow(owner, f).on); else f.on = !f.on; }
   else if (a === 'up' && i > 0) owner.fx.splice(i - 1, 2, owner.fx[i], owner.fx[i - 1]);
   else if (a === 'down' && i < owner.fx.length - 1) owner.fx.splice(i, 2, owner.fx[i + 1], owner.fx[i]);
   else if (a === 'del') { owner.fx.splice(i, 1); (owner.looks || []).concat(owner.id ? live.cellsOf(owner) : []).forEach((bl) => { if (bl.fx) delete bl.fx[id]; }); engine.sync(comp); }
@@ -628,7 +635,7 @@ function buildInspector() {
       ] },
       fxGroup(L),
       { name: 'Looks', open: true, rows: [
-        { type: 'note', text: live.on ? 'What you change here goes into the scene that is playing.' : hasLooks(L) ? 'What you change here belongs to the look under the playhead.' : 'A look is a preset at a place on the timeline. Add one where the playhead is, then pick how the layer gets there.' },
+        { type: 'note', text: live.on ? 'What you change here goes into the scene that is playing.' : hasLooks(L) ? 'What you change here belongs to the look named at the top. While the piece plays it stays that one: click another look on the timeline to change that.' : 'A look is a preset at a place on the timeline. Add one where the playhead is, then pick how the layer gets there.' },
       ].concat(live.on ? [] : [
         { type: 'buttons', buttons: [{ label: '+ Look', onClick: (e) => { const r = insp.element.getBoundingClientRect(); tl.lookMenu(L.id, r.left + 20, innerHeight / 2, clock.beats); } }] },
       ]).concat(hasLooks(L) ? [{ k: '_lookfx', type: 'chips', seg: true, label: 'Effects', value: 'with', options: [['with', 'Change with the look'], ['own', 'Stay the same']], lfo: false }] : []) },
@@ -729,8 +736,10 @@ function fxSet(k, v) {
   const m = /^(f\d+)\.(.+)$/.exec(k); if (!m) return false;
   if (!live.on && keysOf(comp, m[1], m[2])) { tl.setKeyAt(m[1], m[2], v); engine.poke(m[1], m[2], v); return true; }
   const r = findFx(comp, m[1]); if (!r || fxNow(r.owner, r.fx).values[m[2]] === v) return true;
-  if (r.owner.lookFx !== false && lookNow(r.owner)) { setLookFx(viewOf(r.owner), r.fx, clock.beats, m[2], v); lookBar(); tl.redraw(); } else r.fx.values[m[2]] = v;
-  engine.poke(m[1], m[2], v); save();
+  const bl = r.owner.lookFx !== false && r.owner !== comp.master ? lookNow(r.owner) : null;
+  if (bl) { setLookFx(bl, r.fx, m[2], v); lookBar(); tl.redraw(); } else r.fx.values[m[2]] = v;
+  if (!bl || bl === lookHere(r.owner)) engine.poke(m[1], m[2], v);
+  save();
   return true;
 }
 
@@ -752,6 +761,7 @@ const tl = createTimeline({
   fxNames: (L) => L.fx.map((f) => fxName(L, f) + (f.on ? '' : ' (off)')).join(', '),
   split: (id, b) => splitLayer(id, b),
   looksFor, lookPart, saveLook,
+  sought() { held = null; }, lookEdited: (L) => (inspFor === L.id ? lookNow(L) : null),
   looksChanged(L) { if (hasLooks(L)) followLooks(); if (inspFor === L.id) buildInspector(); },
   /* the names of the settings that can't glide into look i */
   hardNames(L, i) {
@@ -904,7 +914,7 @@ addEventListener('keydown', (e) => {
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (t && t.isContentEditable)) return;
   if (e.key === ' ' && !(t && t.closest && t.closest('button, [role=button], [role=radio], [role=tab]'))) { e.preventDefault(); togglePlay(); }
   else if (live.on && /^[0-9]$/.test(e.key) && tl.launchKey((+e.key + 9) % 10)) e.preventDefault();
-  else if (e.key === 'Home') { e.preventDefault(); clock.seekBeats(0); }
+  else if (e.key === 'Home') { e.preventDefault(); held = null; clock.seekBeats(0); }
   else if (e.key === 'm' || e.key === 'M') tl.marker();
   else if (e.key === 'Delete' || e.key === 'Backspace') {               // the picked keys, else the selected layer
     e.preventDefault();
@@ -1057,7 +1067,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!hit) { if (comp.sel !== 'comp') select('comp'); return; }
   tl.unpick(); if (hit !== comp.sel) select(hit);
   const L = findLayer(comp, hit); if (!L) return;
-  drag = { id: e.pointerId, L, x0: e.clientX, y0: e.clientY, vx: valsNow(L)._x, vy: valsNow(L)._y, R: p.R, moved: false };
+  const on = lookHere(L), v = on ? lookValues(L, on) : L.values;             // what is on screen is what moves
+  drag = { id: e.pointerId, L, x0: e.clientX, y0: e.clientY, vx: v._x, vy: v._y, R: p.R, moved: false, look: on };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -1069,8 +1080,8 @@ canvas.addEventListener('pointermove', (e) => {
   drag.moved = true;
   if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
   const x = Math.round((drag.vx + dx) * 10) / 10, y = Math.round((drag.vy + dy) * 10) / 10;
-  for (const [k, val] of [['_x', x], ['_y', y]]) { if (!live.on && keysOf(comp, drag.L.id, k)) tl.setKeyAt(drag.L.id, k, val); else if (lookNow(drag.L)) setLookValue(viewOf(drag.L), clock.beats, k, val); else drag.L.values[k] = val; engine.poke(drag.L.id, k, val); }
-  if (insp && inspFor === drag.L.id) { insp.set('_x', x, true); insp.set('_y', y, true); }
+  for (const [k, val] of [['_x', x], ['_y', y]]) { if (!live.on && keysOf(comp, drag.L.id, k)) tl.setKeyAt(drag.L.id, k, val); else if (drag.look) setLookValue(drag.look, k, val); else drag.L.values[k] = val; engine.poke(drag.L.id, k, val); }
+  if (insp && inspFor === drag.L.id && (!drag.look || drag.look === lookNow(drag.L))) { insp.set('_x', x, true); insp.set('_y', y, true); }
 });
 const endDrag = (e) => {
   if (interact) { pointer.down = false; tellLayers('up', e, picAt(e)); return; }
