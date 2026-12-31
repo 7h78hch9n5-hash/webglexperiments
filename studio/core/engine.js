@@ -374,6 +374,7 @@ export function createEngine(gl, hooks = {}) {
     const f = { t: clock.t, beats: clock.beats, tempo: clock.tempo, rendering: true, jumped: !!clock.jumped, W: E.W, H: E.H, unit: E.unit }, all = [];
     const pad = Math.max(0, ...(comp.trans || []).map((x) => x.len / 2));
     for (const layer of comp.layers) for (const id of [layer.id, ghostId(layer.id)]) { const r = E.inst.get(id); if (layer.on && r && r.inst && r.inst.prepare) all.push(r.inst.prepare(Object.assign({ showing: clock.beats >= (layer.in || 0) - pad && (layer.out == null || clock.beats < layer.out + pad) }, f, sizeOf(layer, r)))); }
+    for (const o of [...comp.layers, comp.master]) for (const x of o.fx || []) { const r = E.fx.get(x.id); if (x.on && r && r.inst && r.inst.prepare) all.push(r.inst.prepare(f, x.values)); }     // an effect too (Captions: its typeface)
     if (all.length) await Promise.all(all);
   };
   E.render = (comp, clock) => {
