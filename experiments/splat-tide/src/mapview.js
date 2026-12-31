@@ -4,7 +4,7 @@
    What happens to a map happens here too: waves, scan and its wake, lasers, lamps, pointer and fading with distance are the engine's own functions. */
 'use strict';
 (() => {
-  const NAMES = ['uAt', 'uF', 'uR', 'uU', 'uEye', 'uNF', 'uPx', 'uFar', 'uUp', 'uRun', 'uWide', 'uLight', 'uCols', 'uRunC', 'uGlass', 'uGlassB', 'uGlassC', 'uDot', 'uPlane', 'uStreet', 'uHides', 'uFlat'];
+  const NAMES = ['uAt', 'uF', 'uR', 'uU', 'uEye', 'uNF', 'uPx', 'uFar', 'uUp', 'uRun', 'uWide', 'uLight', 'uCols', 'uRunC', 'uGlass', 'uGlassB', 'uGlassC', 'uHouseC', 'uDot', 'uPlane', 'uStreet', 'uHides', 'uFlat'];
   const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler3D;
 uniform mat4 uView, uProj; uniform vec2 uViewport; uniform float uFocal, uUnit, uTime, uAsm;
@@ -70,12 +70,12 @@ void main(){
   float full_ = out_.x * out_.y, hole = in_.x * in_.y, c = max(full_ - hole, 0.0); vec3 col = lightScene(vP, vec3(0.0, 1.0, 0.0), 0.5, wave(vP, vec3(1.0), length(vP - uCam)) * vHow.z);
   o = vec4(clamp(col, 0.0, 1.0) * c, full_ * 0.9 * min(1.0, vHow.z * 2.0)); }`;
   const BOX_VS = HEAD + `
-layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec2 aC; uniform vec4 uGlass; uniform float uFlat;      // light, streaks, floors, edges; how much is seen of a house that lies flat on the map
-out vec3 vP; out vec3 vQ; flat out vec4 vHow; flat out vec3 vN; flat out vec4 vKind;
+layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; layout(location=2) in vec2 aC; uniform vec4 uGlass; uniform float uFlat; uniform vec3 uGlassC, uHouseC;      // light, streaks, floors, edges; how much is seen of a house that lies flat on the map
+out vec3 vP; out vec3 vQ; flat out vec4 vHow; flat out vec3 vN; flat out vec4 vKind; flat out vec3 vTint;
 void main(){
   int face = gl_VertexID / 6, c = gl_VertexID % 6; vec2 q = vec2(c == 1 || c == 2 || c == 4 ? 1.0 : -1.0, c == 2 || c == 4 || c == 5 ? 1.0 : -1.0);
   float C = cos(aB.y), S = sin(aB.y), no = aC.x, low = 1.0 - step(1.2, aB.z); vec3 X = vec3(C, 0.0, S), Z = vec3(-S, 0.0, C); float rise = up(no), h = aB.z * rise;
-  vec3 mid = vec3(aA.x + uAt.x, aA.y * rise, aA.z + uAt.y); gl_Position = vec4(0.0, 0.0, 2.0, 1.0); vP = mid; vQ = vec3(0.0); vHow = vec4(0.0); vN = X; vKind = vec4(0.0);
+  vec3 mid = vec3(aA.x + uAt.x, aA.y * rise, aA.z + uAt.y); gl_Position = vec4(0.0, 0.0, 2.0, 1.0); vP = mid; vQ = vec3(0.0); vHow = vec4(0.0); vN = X; vKind = vec4(0.0); vTint = aC.y > 0.5 ? uHouseC : uGlassC;
   float light = uGlass.x * mix(uFlat, 1.0, smoothstep(0.0, 0.25, rise)) * seen(mid); if (light < 0.004) return;
   vec3 n, u, v = vec3(0.0, 1.0, 0.0), o; float hu, hv = 0.5 * h;
   if (face < 2) { float s = face == 0 ? 1.0 : -1.0; n = X * s; u = Z; hu = aB.x; o = mid + X * s * aA.w + v * hv; } else if (face < 4) { float s = face == 2 ? 1.0 : -1.0; n = Z * s; u = X; hu = aA.w; o = mid + Z * s * aB.x + v * hv; } else { n = v; u = X; v = Z; hu = aA.w; hv = aB.x; o = mid + vec3(0.0, h, 0.0); }
@@ -85,7 +85,7 @@ void main(){
   vKind = vec4(aB.w * mix(1.0, 1.7, pow(1.0 - face_, 3.0)), no + float(face) * 3.7, face == 4 ? 1.0 : 0.0, aB.z);
 }`;
   const BOX_FS = HEAD + `
-in vec3 vP; in vec3 vQ; flat in vec4 vHow; flat in vec3 vN; flat in vec4 vKind; uniform vec4 uGlass, uGlassB; uniform vec3 uGlassC; uniform float uHides; out vec4 o;      // uHides: over 0, it draws nothing but how much of the streets behind it a tower hides
+in vec3 vP; in vec3 vQ; flat in vec4 vHow; flat in vec3 vN; flat in vec4 vKind; flat in vec3 vTint; uniform vec4 uGlass, uGlassB; uniform float uHides; out vec4 o;      // uHides: over 0, it draws nothing but how much of the streets behind it a tower hides
 float bars(float x, float cell, float w, float seed){ float k = x / cell, i = floor(k); float h = mh(i * 1.37 + seed), g = mh(i * 1.37 + 1.37 + seed), f = fract(k), e = clamp(w / cell, 0.02, 1.0); return mix(mix(h, g, smoothstep(1.0 - e, 1.0, f)), 0.5, smoothstep(0.4, 1.0, w / cell)); }
 void main(){
   vec2 f = fwidth(vQ.xy), e = 0.5 * f + vHow.z, a = abs(vQ.xy), in_ = clamp((vHow.xy - a) / (2.0 * e) + 0.5, 0.0, 1.0); float cov = in_.x * in_.y; if (cov < 0.002) discard; if (uHides > 0.0) { o = vec4(0.0, 0.0, 0.0, uHides * cov * smoothstep(0.0, 0.3, vHow.w) * smoothstep(0.0, 0.5, vKind.x)); return; }
@@ -94,7 +94,7 @@ void main(){
   float y = vQ.y + vHow.y, wy = f.y + 2.0 * vHow.z, fl = (1.0 - smoothstep(0.06, 0.06 + max(wy, 0.02), abs(fract(y / 0.9 - 0.5) - 0.5) * 0.9)) * (1.0 - smoothstep(0.2, 0.7, wy / 0.9)); fl *= uGlass.z * (1.0 - top) * tall;
   vec2 d = max(vHow.xy - a, 0.0); float rim = exp(-min(d.x, d.y) / (0.1 + w)) * uGlass.w;
   float g = vKind.x * (0.03 + 0.17 * vKind.x) * s * mix(mix(0.3, 1.25, v), 1.35, top) * mix(1.0, 0.55 + v, tall) + vKind.x * (fl * 0.05 + rim * mix(0.09, 0.16, 1.0 - tall));
-  vec3 c = uGlassC * g + vec3(0.55, 0.8, 0.9) * g * g * 1.6;
+  vec3 c = vTint * g + mix(vTint, vec3(1.0), 0.4) * g * g * 1.5;
   float dist = length(vP - uCam), sc = scanAt(vP); c *= mix(mix(0.55, 0.12, tall), 1.0, smoothstep(4.0, 60.0, dist)); c = wave(vP, c, dist); c = lightScene(vP, vN, 1.0, c) * (1.0 + sc);
   o = vec4(clamp(c * vHow.w, 0.0, 1.0) * cov, 0.0);
 }`;
@@ -112,11 +112,18 @@ void main(){ vec2 q = vUv * 2.0 - 1.0; vec3 D = uF + uR * q.x + uU * q.y; float 
         // (WebGL cannot start at the nth copy, so the pointers are moved there)
         return {vao, buf, draw(mode, verts, from, n) { if (n < 1) return; gl.bindBuffer(gl.ARRAY_BUFFER, buf); let o = from * step; sizes.forEach((s, i) => { gl.vertexAttribPointer(i, s, gl.FLOAT, false, step, o); o += s * 4; }); gl.drawArraysInstanced(mode, 0, verts, n); }}; };
       b = {segs: make(m.segs, [4, 4, 4]), dots: make(m.dots, [4, 2]), boxes: make(m.boxes, [4, 4, 2])}; gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); kept.set(scene, b); return b; };
+    /* the same colours in Points mode, where every splat brings its own: written anew into the scene's colours when one was changed (DYES in the order of `of` in map.js; as picked at the start = as built) */
+    const DYES = [['c_mpmain', '#ffffff'], ['c_mpline', '#ffffff'], ['c_mpkerb', '#ffffff'], ['c_mptext', '#ffffff'], ['c_mproute', '#4a9dff'], ['c_mpglass', '#3fc3ee'], ['c_mphouse', '#3fc3ee']], BUILT = [[0.92, 0.96, 1], [0.92, 0.96, 1], [0.92, 0.96, 1], [0.92, 0.96, 1], [0.36, 0.66, 1], [0.32, 0.8, 0.98], [0.32, 0.8, 0.98]];
     return {
+      dye(scene, P) {
+        const m = scene.store.map, now = DYES.map(([k, v]) => String(P[k] || v).toLowerCase()), key = now.join(); if ((m.dyed || DYES.map(d => d[1]).join()) === key) return; m.dyed = key;
+        const c = now.map((v, i) => v === DYES[i][1] ? BUILT[i] : rgb(v)), t = scene.store.t2, d = m.dyes, n = scene.store.h; for (let i = 0, q = 0; i < d.length; i += 2, q += 4) { const e = c[d[i]], k = d[i + 1]; t[q] = e[0] * k + 0.5; t[q + 1] = e[1] * k + 0.5; t[q + 2] = e[2] * k + 0.5; }
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, scene.tex[2]); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, t.length / 4 / n, n, gl.RGBA, gl.UNSIGNED_BYTE, t);
+      },
       free(scene) { const b = kept.get(scene); if (b) for (const q of Object.values(b)) { gl.deleteBuffer(q.buf); gl.deleteVertexArray(q.vao); } kept.delete(scene); },
       draw({scene, P, S, c, fovy, w, h, setU, vao, ground}) {
         if (!progs) progs = {line: makePass(LINE_VS, LINE_FS, NAMES), dot: makePass(DOT_VS, DOT_FS, NAMES), box: makePass(BOX_VS, BOX_FS, NAMES), land: makePass(VS, LAND, NAMES)};
-        const b = buffers(scene), m = scene.store.map, px = Math.max(1, h / 1100), white = rgb(P.c_mpline), route = rgb(P.c_mproute), glass = rgb(P.c_mpglass), far = P.mpfar, over = c.over || 0, start = p => { gl.useProgram(p.prog); setU(p.U); const U = p.U; gl.uniform3f(U.uBg, 0, 0, 0); gl.uniform1f(U.uPx, px); gl.uniform2f(U.uFar, far, c.y); gl.uniform4f(U.uUp, P.mprise === 'fly' ? Math.min(1, (1 - over) / 0.55) : 1, P.mptall, 0, 0); gl.uniform4f(U.uRun, P.mprun, S.mapT, P.mprunlen, 0); return U; };
+        const b = buffers(scene), m = scene.store.map, px = Math.max(1, h / 1100), side = rgb(P.c_mpline), kerb = rgb(P.c_mpkerb), text = rgb(P.c_mptext), house = rgb(P.c_mphouse), route = rgb(P.c_mproute), glass = rgb(P.c_mpglass), far = P.mpfar, over = c.over || 0, start = p => { gl.useProgram(p.prog); setU(p.U); const U = p.U; gl.uniform3f(U.uBg, 0, 0, 0); gl.uniform1f(U.uPx, px); gl.uniform2f(U.uFar, far, c.y); gl.uniform4f(U.uUp, P.mprise === 'fly' ? Math.min(1, (1 - over) / 0.55) : 1, P.mptall, 0, 0); gl.uniform4f(U.uRun, P.mprun, S.mapT, P.mprunlen, 0); return U; };
         // the squares of ground that are in the picture, whichever repeat of the map they belong to
         const th = Math.tan(fovy / 2), as = w / h, {look: f} = c, fl = Math.hypot(f[0], f[2]) || 1e-6, rx = -f[2] / fl, rz = f[0] / fl, CELL = m.size / m.cells, R = 0.71 * CELL + 14, ends = far * 1.9 + c.y * 0.6, all = []; const wide = Math.hypot(th * as, th);
         const i0 = Math.floor((c.x - ends) / CELL), i1 = Math.floor((c.x + ends) / CELL), j0 = Math.floor((-c.z - ends) / CELL), j1 = Math.floor((-c.z + ends) / CELL), N = m.cells, mod = v => ((v % N) + N) % N;
@@ -129,8 +136,8 @@ void main(){ vec2 q = vUv * 2.0 - 1.0; vec3 D = uF + uR * q.x + uU * q.y; float 
         const lights = [L * P.mptrunk, 0.85 * L * P.mplink, (0.72 + 0.1 * over) * L * P.mpfine, 0.2 * P.mpgrid, 0.6 * P.mpring, 1.1 * P.mproute, 0.85 * P.mptext, P.mpglass > 0.001 ? 0.75 * P.mpedge * Math.min(1, P.mpglass) : 0.9 * P.mpedge], share = [1, P.mplinkn, P.mpfinen, 1, 1, 1, 1, 1];
         // (which: 0 all, 1 only what lies on the ground, 2 the rest. A kind with light -1 is left out)
         const lines = which => { light(); const U = start(progs.line); gl.uniform4fv(U.uWide, tick.flatMap(([a, v], i) => [a * P.mpw, v * (i > 5 ? 1 : P.mpw), which && (i < 4) !== (which === 1) ? -1 : share[i] >= 1 ? 2 : share[i] || -1, 0])); gl.uniform1fv(U.uLight, lights); gl.uniform4f(U.uStreet, P.mpnear, P.mpaway, 0, 0);
-          gl.uniform3fv(U.uCols, [rgb(P.c_mpmain), white, white, white, white, route, white, glass.map(v => v * 0.75 + 0.25)].flat()); gl.uniform3fv(U.uRunC, rgb(P.c_mprun)); gl.bindVertexArray(b.segs.vao); for (const e of all) { at(U, e); b.segs.draw(gl.TRIANGLE_STRIP, 4, e.q.s, which === 2 || e.d > far * 1.5 && c.y < 120 ? e.q.main : e.q.segs); } };
-        const boxes = veil => { const U = start(progs.box); gl.uniform1f(U.uHides, veil); gl.uniform1f(U.uFlat, veil ? 0 : P.mpflat); gl.uniform4f(U.uGlass, veil ? 1 : P.mpglass, P.mpstreak, P.mpfloor, P.mpedge); gl.uniform3fv(U.uGlassC, glass); gl.bindVertexArray(b.boxes.vao); for (const e of all) { at(U, e); b.boxes.draw(gl.TRIANGLES, 30, e.q.b, P.mplow === 'off' ? e.q.boxes : e.q.all); } };
+          gl.uniform3fv(U.uCols, [rgb(P.c_mpmain), side, kerb, text, text, route, text, glass.map(v => v * 0.75 + 0.25)].flat()); gl.uniform3fv(U.uRunC, rgb(P.c_mprun)); gl.bindVertexArray(b.segs.vao); for (const e of all) { at(U, e); b.segs.draw(gl.TRIANGLE_STRIP, 4, e.q.s, which === 2 || e.d > far * 1.5 && c.y < 120 ? e.q.main : e.q.segs); } };
+        const boxes = veil => { const U = start(progs.box); gl.uniform1f(U.uHides, veil); gl.uniform1f(U.uFlat, veil ? 0 : P.mpflat); gl.uniform4f(U.uGlass, veil ? 1 : P.mpglass, P.mpstreak, P.mpfloor, P.mpedge); gl.uniform3fv(U.uGlassC, glass); gl.uniform3fv(U.uHouseC, house); gl.bindVertexArray(b.boxes.vao); for (const e of all) { at(U, e); b.boxes.draw(gl.TRIANGLES, 30, e.q.b, P.mplow === 'off' ? e.q.boxes : e.q.all); } };
         const hides = P.mphide > 0.001; lines(hides ? 1 : 0);
         if (P.mpdot > 0.001) { gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); const U = start(progs.dot); gl.uniform4f(U.uDot, P.mpdot * (1 - 0.15 * over), P.mpdots, 4.2 * Math.sqrt(P.mpdots), P.mpmany); gl.bindVertexArray(b.dots.vao); for (const e of all) { at(U, e); b.dots.draw(gl.TRIANGLE_STRIP, 4, e.q.d, e.q.dots); } }
         // the towers take away what lies behind them (whatever is on the ground and seen through a tower is behind it), then the lines in the air come on top

@@ -3595,7 +3595,7 @@ void main(){
         // x-ray that cuts in: the whole picture is drawn that way for this frame, or a second picture is, and parts of it are laid over
         const cut = floats ? xrayNow(P, S) : null, rays = cut && Object.assign({}, P, {mode: 1, ptlook: 'xray', wet: 0, mosaic: 0, dens: P.dens * 0.45, xpower: P.xpower * 0.4, bloom: P.bloom * 0.4, glowwide: P.glowwide * 0.3, streak: P.streak * 0.4});      // (with fewer points, so that the picture doesn't falter as it comes, and dimmer than when it stays: it comes out of the dark)
         if (cut && cut.all) P = rays; const parts = cut && !cut.all && softOf(P) !== 3;
-        flicker(P, S);
+        flicker(P, S); if (scene.store.map && P.mode === 1) theMap().dye(scene, P);
         if (softOf(P) === 2) P = Object.assign({}, P, {air: P.air * (1 - 0.8 * P.ptdark), fog: P.fog * (1 - 0.5 * P.ptdark)});      // (daylight haze would wash the lights out)
         const hand = P.shutter > 0.001 && floats && (P.shuthand > 0 || P.shutzoom || P.shutturn) ? openCamera(P, S) : null; if (hand) P = Object.assign({}, P, {yaw: P.yaw + hand.yaw * 180 / Math.PI, pitch: P.pitch + hand.pitch * 180 / Math.PI, hand});
         const c = pose(scene, P, S), aspect = w / h; if (hand) c.roll = (c.roll || 0) + hand.roll; if (S.rollT) c.roll = (c.roll || 0) + S.rollT % 360 * Math.PI / 180;      // (the constant roll, on top of leaning into turns)
