@@ -56,15 +56,18 @@ jobs:
             cp "$1/kit/confluence.js" "$1/kit/confluence.css" "$2/kit/"
             if [ -d "$1/kit/lib" ]; then cp -r "$1/kit/lib" "$2/kit/"; fi
           }
-          site . _site && cp .nojekyll _site/
+          site . _site && cp .nojekyll 404.html _site/
+          merged=()
           for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin); do
             b="${ref#origin/}"
             if [ "$b" = main ] || [ "$b" = HEAD ] || [ "$b" = origin ]; then continue; fi
-            if git merge-base --is-ancestor "$ref" origin/main; then continue; fi   # already in main
+            if git merge-base --is-ancestor "$ref" origin/main; then merged+=("$b"); continue; fi   # already in main: 404.html sends its links there
             d="$(mktemp -d)"
             git archive "$ref" | tar -x -C "$d"
             if site "$d" "_site/preview/$b"; then echo "preview: $b"; else echo "skipped: $b"; rm -rf "_site/preview/$b"; fi
           done
+          mkdir -p _site/preview
+          jq -cn '$ARGS.positional' --args "${merged[@]}" > _site/preview/merged.json
 
       - uses: actions/configure-pages@v5
 

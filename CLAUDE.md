@@ -17,6 +17,8 @@ The README explains the project for humans; this file is the working context.
 - Every other branch with work not yet in main is published too, at `/preview/<branch>/` (e.g.
   https://7h78hch9n5-hash.github.io/webglexperiments/preview/effect-chain/experiments/gradient/), so the owner can
   try it live while away from the Mac. A branch push asks main's workflow to redeploy (the `kick` job).
+  Once a branch is in main its preview is gone; `404.html` sends its links on to the live page (list: `preview/merged.json`, written by
+  pages.yml, so don't delete merged branches), and a preview that isn't published yet says so and opens by itself.
 
 ## How the project fits together
 
