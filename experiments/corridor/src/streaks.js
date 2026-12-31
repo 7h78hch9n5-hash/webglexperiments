@@ -138,14 +138,15 @@ const CorridorStreaks = (() => {
     const tex = new THREE.DataTexture(data, COLS, ROWS, THREE.LuminanceFormat, THREE.UnsignedByteType);
     tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping; tex.unpackAlignment = 1;
     tex.generateMipmaps = false;
-    let done = null, song = null, name = null, ready = Promise.resolve();
+    let done = null, song = null, name = null, opened = 0, ready = Promise.resolve();
     return {
       tex, RATE,
+      get opened(){ return opened; }, reset(){ done = null; },                 // how many files were opened so far; forget the columns drawn
       /* another file in the Sound tab? then open it */
       look(snd){
         const n = snd && snd.buffer && snd.name || ''; if (n === name) return ready;
-        name = n; song = null; let tries = 0;
-        const read = ()=> Promise.resolve(snd.buffer()).then(b => { if (n !== name) return; if (b) song = open(b); else if (tries++ < 8) setTimeout(()=>{ if (n === name) read(); }, 400); })
+        name = n; if (song){ song = null; done = null; } let tries = 0;
+        const read = ()=> Promise.resolve(snd.buffer()).then(b => { if (n !== name) return; if (b){ song = open(b); done = null; opened++; } else if (tries++ < 8) setTimeout(()=>{ if (n === name) read(); }, 400); })
           .catch(e => console.error('The sound could not be read:', e));
         if (n) ready = read();
         return ready;
@@ -181,15 +182,17 @@ const CorridorStreaks = (() => {
     const rise = Array.from({length:LANES}, ()=> new THREE.Vector4()), swell = new THREE.Vector4(), band = Array.from({length:BANDS}, ()=> new THREE.Vector4());
     // the big lines are slow and the fine ones quicker, but no two lanes go alike
     const PACE = [0.35, 1.0, 1.9,  0.6, 1.5, 0.2,  2.4, 0.8, 1.3,  1.7, 3.1, 0.5];
-    return {rise, swell, band, step(dt, o){
-      const go = dt*(1 - o.push + o.push*2.8*o.hit), un = o.uneven;
+    return {rise, swell, band,
+    reset(){ off.fill(0); grp.fill(0); clock = 0; for (let i=0;i<BANDS;i++) ph[i] = rnd(i, 61)*5 + i*0.37; },       // back to the start (the studio, before a jump)
+    step(dt, o){
+      const go = o.go != null ? o.go : dt*(1 - o.push + o.push*2.8*o.hit), un = o.uneven;
       for (let k=0;k<4;k++) for (let j=0;j<LANES;j++){
         const i = k*LANES + j;
         off[i] = wrap(off[i] - go*o.rise*(1 + un*(PACE[i] - 1))*0.8*o.fine*Math.pow(2.7, k));
         rise[j].setComponent(k, off[i]);
       }
       grp[0] = wrap(grp[0] - go*o.rise*(1 - un*0.45)*0.55); grp[1] = wrap(grp[1] - go*o.rise*(1 + un*0.5)*1.7);
-      clock = (clock + go*0.55) % 4;
+      clock = (((clock + go*0.55) % 4) + 4) % 4;
       swell.set(grp[0], grp[1], o.swell, clock);
       for (let i=0;i<BANDS;i++){
         ph[i] += go*Math.abs(o.growSpeed)/(5 + un*(rnd(i, 62)*9 - 3));
