@@ -10,6 +10,7 @@ const GOES = [['steady', 'Evenly'], ['step', 'Step by step'], ['swing', 'Back an
 const OPENED = { shutter: '>0' }, AMONG = v => v.rm !== 'off' && v.mon === 'on' && v.rmat === 'field', ROUND = v => v.rm !== 'off' && !AMONG(v);        // the room's lights: standing in the field, or round the cube
 const BOXES = { Cube: [1, 1, 1], Tower: [1, 3, 1], Slab: [1, 2.25, .25], Plate: [2.4, .3, 2.4], Beam: [4, .5, .5], Wall: [4, 1.6, .2] };
 Cube.BOXES = BOXES;
+const XON = { xr: 'on' }, XF = { xr: 'on', mon: 'on' };
 const LIT = v => v.under > 0 || v.sides > 0 || v.top > 0;
 
 Cube.TABS = [
@@ -91,6 +92,26 @@ Cube.TABS = [
       sl('bw', 'Width', .1, 6, 1, x2, 'Left to right, seen from Camera › Angle 0°. The light patterns keep the size of their pieces: a longer side gets more of them. In a field the space between the cubes stays the same.'),
       sl('bh', 'Height', .1, 6, 1, x2),
       sl('bd', 'Depth', .1, 6, 1, x2),
+    ] },
+    { name: 'X-ray', open: true, rows: [
+      ch('xr', 'X-ray', 'off', [['off', 'Off'], ['on', 'On']], 'You see through the cubes: their walls, their edges, what is inside. Floor, haze, lights and shadows stay as they are. Also X-ray on the bar (key Y).', { seg: true }),
+      sl('xrt', 'Comes on in', .05, 12, 1.2, v => v.toFixed(1) + ' s', 'It runs over the cube like a scan, and back again when you switch it off.'),
+      ch('xrway', 'Runs', 'up', [['up', 'Upward'], ['down', 'Downward'], ['side', 'Sideways'], ['front', 'Front to back']], ''),
+      sl('xrlev', 'How far', 0, 1, 1, pct, 'Stops part of the way: one part X-ray, the rest solid. Put an LFO on it for a scan that keeps going.', { when: XON }),
+      sl('xrshare', 'How many of them', 0, 1, 1, pct, 'In a field: the others stay solid.', { when: XF }),
+      ch('xrwave', 'With the wave', 'off', [['off', 'No'], ['on', 'Yes']], 'In a field: a cube is seen through while its light is on.', { seg: true, when: { xr: 'on', mon: 'on', mway: '!same' } }),
+      sub('Look', XON),
+      { k: 'cx', type: 'color', label: 'Its colour', value: '#7fc4ff' },
+      sl('xrp', 'Brightness', .1, 4, 1, x2, '', { when: XON }),
+      sl('xredge', 'Edges', 0, 3, 1, off(pct), '', { when: XON }),
+      sl('xrwall', 'Walls', .005, .5, .035, v => (v * 100).toFixed(1) + '%', 'How thick they are. Where you look along a wall it shows brightest.', { when: XON }),
+      sl('xrlit', 'Light on the faces', 0, 2, .4, off(pct), 'The patterns, front and back at once.', { when: XON }),
+      sl('xrdark', 'Darkens what is behind', 0, 1, .4, off(pct), '', { when: XON }),
+      sub('Inside', XON),
+      ch('xrin', 'Inside', 'boxes', [['none', 'Nothing'], ['cells', 'Rooms'], ['boxes', 'Smaller cubes'], ['solid', 'A solid core']], '', { when: XON }),
+      sl('xrn', 'How many', 1, 5, 2, v => String(Math.round(v)), '', { step: 1, when: { xr: 'on', xrin: ['cells', 'boxes'] } }),
+      sl('xrturn', 'Turned by', -90, 90, 0, deg, 'Each smaller cube turns this much further than the one round it.', { when: { xr: 'on', xrin: ['boxes', 'solid'] } }),
+      sl('xrspin', 'Turning', -60, 60, 8, v => (v ? Math.round(v) + '°/s' : 'still'), '', { when: { xr: 'on', xrin: ['boxes', 'solid'] } }),
     ] },
     { name: 'Surface', open: true, rows: [
       sl('bevel', 'Edge rounding', .001, .2, .01, v => (v * 100).toFixed(1) + '%'),
@@ -393,6 +414,10 @@ Cube.PRESETS = [
   { name: 'Tower', desc: 'Three cubes high, windows of light climbing through it.', values: { ...pal('#ffd9b0', '#ff5a1f', '#6a5a50'), bh: 3, under: .8, sides: 1, top: .4, lay: 'tiles', cells: 6, gap: .12, soft: .1, way: 'up', share: .5, rate: .5, tail: 3, rest: .02, by: 'tail', mixc: .5, power: 1.5, haze: .12, back: .5, pools: .75, eye: .45, dist: 6.6, aim: 1.5, fov: 38, yaw: 32 } },
   { name: 'Dominoes', desc: 'Thin slabs in rows, turning a quarter as the wave comes through.', values: { ...pal('#e8f1ff', '#3b6dff', '#506080'), ...FIELD, bw: 1.2, bh: 2.4, bd: .2, mway: 'slant', mrate: .8, mwaves: .8, ...shape('Swell'), mspin: 90, mrarr: 'over', mrup: .35, under: 1.4, sides: 1, lay: 'squares', cells: 1, line: .025, mdeep: .85, msp: 2.1, yaw: 24, eye: 3.4, dist: 9, aim: .6 } },
   { name: 'Hall of mirrors', values: { ...pal('#ffffff', '#ff2a1a', '#403030'), mon: 'on', msp: 2.4, mirror: 1, mirwave: 0, sides: .8, under: .4, lay: 'squares', cells: 1, line: .015, soft: .2, power: 2.2, mway: 'slant', mrate: .5, mtail: 2, by: 'faces', haze: .06, back: 0, fill: 0, pools: 1, eye: 0.62, dist: 6, aim: 0.55, fov: 46, yaw: 0, dust: 0, ca: '#ffffff', aimx: 1.2 } },
+  { name: 'X-ray', desc: 'Only the cube is seen through; the room stays as it is. Key Y switches it.', values: { xr: 'on', yaw: 28 } },
+  { name: 'Half X-ray', desc: 'Black below, seen through above.', values: { ...pal('#ff3a24', '#ffb36b', '#6a5048'), xr: 'on', xrway: 'down', xrlev: .55, cx: '#ff9a6a', xrin: 'cells', xrn: 3, under: .8, sides: .5, lay: 'seams', cells: 3, line: .02, power: 1.6, back: 1.2, yaw: 32 } },
+  { name: 'X-ray field', desc: 'A flight through cubes you can see into.', values: { ...pal('#27d7ff', '#3b6dff', '#304060'), ...FLY, mtravel: 1.4, xr: 'on', xrn: 1, xrturn: 20, xrlit: .25, xrp: .8 } },
+  { name: 'X-ray wave', desc: 'Solid cubes, seen through as the light comes past.', values: { ...pal('#e8f1ff', '#3b6dff', '#506080'), ...FIELD, mway: 'rings', mrate: .75, mwaves: 1, ...shape('Swell'), under: 1.2, xr: 'on', xrwave: 'on', xrin: 'boxes', xrn: 1, xrturn: 45 } },
   { name: 'Crater', desc: 'The cube over a flooded hollow in broken ground, a pale light behind it.', values: { ...LAND, under: 1.5, back: 2.6, backy: 1.3, backd: 1.6, haze: .14, eye: 1.05, dist: 4, aim: .42, fov: 34, hollow: 2, fill: 2 } },
   { name: 'Red trench', desc: 'Dark: only the cube lights the rubble.', values: { ...LAND, ...pal('#ff160c', '#ff6a1f', '#7a0d0a'), under: 1.8, sides: 1.2, soil: 3.6, lay: 'seams', cells: 4, line: .03, soft: .5, way: 'up', rate: .5, tail: 4, rest: .12, power: 2.4, mound: 1.1, clods: 1.2, flood: .5, dwire: .8, back: .15, fill: 1, haze: .4, eye: 1, dist: 3.7, aim: .4, fov: 38, hollow: 1.4 } },
   { name: 'Flooded ruins', desc: 'Heaps of concrete stand out of still water.', values: { ...LAND, ...pal('#8fe3ff', '#2456ff', '#4c6f96'), under: 1.3, sides: .9, lay: 'uneven', cells: 8, gap: .1, way: 'random', share: .35, rate: .4, tail: 2, power: 1.5, mound: 1.3, flood: .97, debris: 1.1, dwire: .1, hollow: 2.6, ripple: .1, wet: 1, back: .5, haze: .12, eye: 1.1, dist: 4.5, aim: .35, fov: 36, yaw: 32 } },
@@ -401,6 +426,6 @@ Cube.PRESETS = [
   { name: 'Field over ruins', desc: 'Rows of cubes fly over the broken ground.', values: { ...LAND, ...pal('#e8f1ff', '#3b6dff', '#506080'), mon: 'on', msp: 3, mn: 10, mtravel: .35, mway: 'away', mrate: -.5, mwaves: 1, mtail: 1.6, mdeep: .8, under: 2, sides: .8, soil: 2.4, lay: 'seams', cells: 2, line: .03, soft: .4, power: 2.4, gapy: .16, big: 5, hollow: 1.05, mound: .8, flood: .6, back: 0, fill: .7, haze: .06, yaw: 0, aimx: 1.5, eye: 1.2, dist: 7, aim: .45, fov: 50, dust: 0 } },
 ];
 Cube.LIT = LIT;
-Cube.QUIET = { hero: ['under', 'sides', 'top', 'power', 'gap', 'soft', 'mixc', 'share', 'beat', 'pulsew', 'gapy', 'stand', 'bevel', 'grit', 'rough', 'wet', 'pools', 'fr', 'ripple', 'hum', 'haze', 'patch', 'low', 'back', 'eye', 'dist', 'glow', 'spread', 'expo', 'shutter', 'shutlight', 'vmix', 'vpix', 'vsize', 'dof', 'kick', 'shake', 'creep', 'opens', 'core', 'corefall', 'beams', 'openbreath', 'openbeat', 'mirror', 'mirwave', 'bw', 'bh', 'bd', 'rmp', 'rmr', 'rmh', 'mdeep', 'mshare', 'mrise', 'mlift', 'msp', 'big', 'mound', 'clods', 'hollow', 'flood', 'debris', 'grav', 'gravh', 'float'], value: ['cells', 'frames', 'opencut', 'rmn', 'mn'], line: ['turn', 'fillat', 'ftwist', 'yaw', 'roll', 'backa'],
+Cube.QUIET = { hero: ['xrlev', 'xrp', 'xredge', 'xrlit', 'xrdark', 'xrshare', 'under', 'sides', 'top', 'power', 'gap', 'soft', 'mixc', 'share', 'beat', 'pulsew', 'gapy', 'stand', 'bevel', 'grit', 'rough', 'wet', 'pools', 'fr', 'ripple', 'hum', 'haze', 'patch', 'low', 'back', 'eye', 'dist', 'glow', 'spread', 'expo', 'shutter', 'shutlight', 'vmix', 'vpix', 'vsize', 'dof', 'kick', 'shake', 'creep', 'opens', 'core', 'corefall', 'beams', 'openbreath', 'openbeat', 'mirror', 'mirwave', 'bw', 'bh', 'bd', 'rmp', 'rmr', 'rmh', 'mdeep', 'mshare', 'mrise', 'mlift', 'msp', 'big', 'mound', 'clods', 'hollow', 'flood', 'debris', 'grav', 'gravh', 'float'], value: ['xrn', 'cells', 'frames', 'opencut', 'rmn', 'mn'], line: ['turn', 'xrturn', 'fillat', 'ftwist', 'yaw', 'roll', 'backa'],
   tint: gid => ({ light: '#f0d88e', motion: '#8fd3c1', cube: '#c4b5ea', room: '#f0a08c', floor: '#a3d2e3', air: '#9fd8b8', camera: '#abb9e6', finish: '#e6b3c6' })[gid.split('/')[0]] || null };
 })();
