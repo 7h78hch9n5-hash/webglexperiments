@@ -45,7 +45,7 @@ in vec3 vP; in vec4 vL; flat in vec3 vCol; flat in vec4 vHow; uniform vec3 uRunC
 // a stripe w wide, seen through a lens that spreads each spot over b pixels to either side
 float stripe(float x, float w, float b){ float e = 0.5 + b; return clamp((0.5 * w - x) / (2.0 * e) + 0.5, 0.0, 1.0) * clamp((0.5 * w + x) / (2.0 * e) + 0.5, 0.0, 1.0) * mix(1.0, min(1.0, 4.0 * w / (2.0 * e)), smoothstep(0.0, 1.0, b)); }
 void main(){
-  float b = vHow.y, k = floor(vHow.w / 10.0), id = vHow.w - k * 10.0, c = stripe(vL.x, vHow.x, b); c = b > 0.7 ? c * c * (3.0 - 2.0 * c) : c; float e = 0.5 + b, j = k < 0.5 ? 1.0 : 0.5;      // (the thick ones overlap a little where two pieces meet, or a notch would show)
+  float b = vHow.y, k = floor(vHow.w / 10.0), id = vHow.w - k * 10.0, c = stripe(vL.x, vHow.x, b); c = b > 0.7 ? c * c * (3.0 - 2.0 * c) : c; float e = 0.5 + b, j = k < 0.5 ? 0.7 : 0.5;      // (the thick ones overlap a little where two pieces meet, or a notch would show)
   c *= clamp(vL.y / (2.0 * e) + j, 0.0, 1.0) * clamp((vL.z - vL.y) / (2.0 * e) + j, 0.0, 1.0);
   float dist = length(vP - uCam); vec3 col = wave(vP, vCol, dist) * vHow.z;
   if (uRun.x > 0.0 && id < 1.5 && k < 5.5 && k != 3.0 && k != 4.0) {      // lights that run along: a head and a tail

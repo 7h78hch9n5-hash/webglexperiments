@@ -1,15 +1,15 @@
-/* Splat Tide: a modern map, made entirely in code. Seen from above it is a plan of a city drawn in light: avenues and streets that cross, houses in every block, a river, a boulevard, parks
-   (cityPlan). Come down and the houses and see-through towers rise out of it. The first drawing, where thin lines wander out from hubs, is still there as plan 'free'. Nothing is loaded.
+/* Splat Tide: a modern map, made entirely in code. Seen from above it is a plan of a city drawn in light. It opens with the grown city (plan 'grown', grown.js); 'grid' is one city grid: avenues and streets
+   that cross, houses in every block, a river, a boulevard, parks (cityPlan). Come down and the houses and see-through towers rise out of it. The first drawing, where thin lines wander out from hubs, is still there as plan 'free'. Nothing is loaded.
 
-   It is an invented city that repeats every SIZE units both ways (one unit is about four metres; y up, the way leads along -z). mapWorker makes two things:
+   It is an invented city that repeats every SIZE units both ways (900 the grown city, 600 the others) (one unit is about four metres; y up, the way leads along -z). mapWorker makes two things:
      map      lines, stations and boxes, a few numbers each, sorted into squares of ground: what mapview.js draws in Splats mode
      t0..t2   the same as splats, which Points mode turns into points like any other scene */
 'use strict';
 (() => {
-  const PLAN = {plan: 'grid', seed: 7, lines: 1, towers: 1, blocks: 1};
+  const PLAN = {plan: 'grown', seed: 7, lines: 1, towers: 1, blocks: 1};
   /* runs in a worker, so it uses nothing from outside. TW: the width of the store's pictures */
-  function mapWorker(how, small, TW, tell) {
-    const {sin, cos, sqrt, abs, min, max, floor, ceil, round, hypot, atan2, PI, exp, log} = Math, TAU = 2 * PI, SIZE = 600, CELLS = 6, CELL = SIZE / CELLS;
+  function mapWorker(how, small, TW, tell, growCity) {
+    const {sin, cos, sqrt, abs, min, max, floor, ceil, round, hypot, atan2, PI, exp, log} = Math, TAU = 2 * PI, GROWN = how.plan === 'grown', SIZE = GROWN ? 900 : 600, CELLS = GROWN ? 9 : 6, CELL = SIZE / CELLS;
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t, mod = v => ((v % SIZE) + SIZE) % SIZE, near = v => v - SIZE * round(v / SIZE);
     const dice = s => { let a = (how.seed * 7919 + s * 104729) >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
     const w1 = TAU / SIZE;
@@ -175,7 +175,7 @@
     const r4 = dice(5), quarters = hubs.filter((h, i) => i % 3 === 0 || h.w > 0.9).slice(0, round(34 * how.blocks)); const near2 = towers.map(t => t);
     for (const h of quarters) { const a = turnAt(h.x, h.z), C = cos(a), S = sin(a), X = h.x + (r4() - 0.5) * 44, Z = h.z + (r4() - 0.5) * 44, n = 3 + floor(3 * r4()), m = 3 + floor(3 * r4()); for (let i = -n; i <= n; i++) for (let j = -m; j <= m; j++) { if (r4() < 0.16) continue; const U = i * 8.4, V = j * 6.4; let parts = [[U - 3.5, V - 2.5, 7, 5]]; for (let q = 0; q < 5; q++) { const k = floor(r4() * parts.length), [u, v, w, d] = parts[k], e = 0.35 + 0.3 * r4(); if (max(w, d) < 1.6) continue; parts.splice(k, 1, ...(w > d ? [[u, v, w * e, d], [u + w * e, v, w * (1 - e), d]] : [[u, v, w, d * e], [u, v + d * e, w, d * (1 - e)]])); }
       for (const [u, v, w, d] of parts) { const x = X + C * (u + w / 2) - S * (v + d / 2), z = Z + S * (u + w / 2) + C * (v + d / 2); if (offWay(x, z) < 4.5 || r4() < 0.08) continue; let near_ = false; for (const t of near2) if (abs(near(t.x - x)) < 5 && abs(near(t.z - z)) < 5 && hypot(near(t.x - x), near(t.z - z)) < 0.8 * (max(t.w, t.d) + 1)) { near_ = true; break; } if (near_) continue; box(x, z, 0, w / 2 - 0.12, d / 2 - 0.12, a, 0.3 + 1.5 * r4() ** 2 + (r4() < 0.05 ? 3 * r4() : 0), 0.15 + 0.6 * r4(), r4(), 1, 0); } } }
-    } else cityPlan();
+    } else if (GROWN) growCity({SIZE, dice, line, newId, way, box, tower, station, hubs, write, near, mod, TRUNK, LINK, FINE}, how); else cityPlan();
 
     // ---------------------------------------------------------------- rings, routes and labels
     tell('Writing the labels…', 0.75);
@@ -215,7 +215,7 @@
   }
 
   function makeMap(progress = () => {}, how) {
-    const small = matchMedia('(pointer:coarse)').matches, code = `const make = ${mapWorker}; onmessage = e => { try { const s = make(e.data.how, e.data.small, e.data.TW, (t, k) => postMessage({t, k})); postMessage({s}, [s.t0, s.t1, s.t2, s.map.segs, s.map.dots, s.map.boxes, s.map.dyes].map(v => v.buffer)); } catch (x) { postMessage({bad: String(x && x.stack || x)}); } };`;
+    const small = matchMedia('(pointer:coarse)').matches, code = `const grown = ${SplatTide.growCity}, make = ${mapWorker}; onmessage = e => { try { const s = make(e.data.how, e.data.small, e.data.TW, (t, k) => postMessage({t, k}), grown); postMessage({s}, [s.t0, s.t1, s.t2, s.map.segs, s.map.dots, s.map.boxes, s.map.dyes].map(v => v.buffer)); } catch (x) { postMessage({bad: String(x && x.stack || x)}); } };`;
     const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'})), w = new Worker(url), no = m => new Error('The map couldn\'t be drawn: ' + (m || 'no memory'));
     return new Promise((yes, fail) => { w.onmessage = e => { const m = e.data; if (m.t) progress(m.t, m.k); else if (m.s) yes(m.s); else fail(no(m.bad)); }; w.onerror = e => fail(no(e.message)); w.postMessage({how: {...PLAN, ...how}, small, TW: SplatTide.makeStore(1).t0.length / 4}); }).finally(() => { w.terminate(); URL.revokeObjectURL(url); });
   }

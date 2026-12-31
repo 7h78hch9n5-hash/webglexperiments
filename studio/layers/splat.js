@@ -19,6 +19,7 @@ import '../../experiments/splat-tide/src/dusk.js';
 import '../../experiments/splat-tide/src/highway.js';
 import '../../experiments/splat-tide/src/subway.js';
 import '../../experiments/splat-tide/src/grid.js';
+import '../../experiments/splat-tide/src/grown.js';
 import '../../experiments/splat-tide/src/map.js';
 import '../../experiments/splat-tide/src/mapview.js';
 import '../../experiments/splat-tide/src/corridor.js';

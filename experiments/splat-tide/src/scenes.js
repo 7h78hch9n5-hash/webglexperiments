@@ -113,11 +113,11 @@
     ]}, {name: 'Another map', open: true, rows: [
       {type: 'note', text: 'Each change here draws the map again, which takes a second or two.', when},
       {type: 'buttons', when, buttons: [{label: 'New map', onClick: () => o.set('mpseed', 1 + Math.floor(Math.random() * 999))}, {label: 'As it was', onClick: () => { for (const k in MP) o.set(MP[k], SplatTide.MAP[k]); }}]},
-      pick('mpplan', 'Streets', [['grid', 'City grid'], ['free', 'Wandering lines']], 'grid', 'City grid: avenues and streets that cross, with houses in every block, a river, a boulevard and parks. Wandering lines: the first drawing, thin lines that spread out from hubs.', when),
+      pick('mpplan', 'Streets', [['grown', 'Grown city'], ['grid', 'City grid'], ['free', 'Wandering lines']], 'grown', 'Grown city: many small grids at different angles that met over time, with curving freeways, hills, a coast, a railway and an airfield, as in Los Angeles. City grid: avenues and streets that cross, with houses in every block, a river, a boulevard and parks. Wandering lines: the first drawing, thin lines that spread out from hubs.', when),
       knob('seed', 'Map number', 1, 999, 1, String, 'Every number is another city by the same rules.'),
-      knob('lines', 'How dense', .4, 2, .05, pct, 'City grid: more and smaller blocks. Wandering lines: more fine lines.'),
+      knob('lines', 'How dense', .4, 2, .05, pct, 'Grown city and City grid: more and smaller blocks. Wandering lines: more fine lines.'),
       knob('towers', 'Towers', 0, 2, .05, v => v ? pct(v) : 'none', 'How many towers stand in the city.'),
-      knob('blocks', 'Houses', 0, 2, .05, v => v ? pct(v) : 'none', 'City grid: below 50% some lots stay empty. Wandering lines: how many quarters of low houses there are.'),
+      knob('blocks', 'Houses', 0, 2, .05, v => v ? pct(v) : 'none', 'Grown city and City grid: below 50% some lots stay empty. Wandering lines: how many quarters of low houses there are.'),
     ]}];
   }
   function highwayGroups(o) { const V = o.V; const when = () => baseOf(V.source) === 'highway', pct = v => Math.round(v * 100) + '%', knob = (k, label, min, max, step, format, tip) => ({k: HW[k], label, min, max, step, value: SplatTide.HIGHWAY[k], format, tip, when, neutral: false, lfo: false}), pick = (k, label, options, tip) => ({k: HW[k], type: 'chips', seg: true, label, options, value: SplatTide.HIGHWAY[k], tip, when}), ONOFF = [['on', 'On'], ['off', 'Off']];
