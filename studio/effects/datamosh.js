@@ -6,9 +6,9 @@ import { program, target, draw } from '../core/gl.js';
 import { HEAD, pct, offOr, sl, seg, times } from './common.js';
 import { hash, gate } from './when.js';
 
-const FS_LUM = '#version 300 es\nprecision highp float;\nuniform sampler2D uSrc; uniform vec2 uSrcRes; uniform float uB; out vec4 o;\n' +
+const FS_LUM = '#version 300 es\nprecision highp float;\nuniform sampler2D uSrc; uniform vec2 uSrcRes; uniform float uB, uInk; out vec4 o;\n' +
   'void main(){ vec2 base=floor(gl_FragCoord.xy)*uB; float s=0.;\n' +
-  '  for(int j=0;j<4;j++) for(int i=0;i<4;i++){ vec2 p=base+(vec2(i,j)+0.5)*uB*0.25; s+=dot(texture(uSrc,p/uSrcRes).rgb,vec3(0.299,0.587,0.114)); }\n' +
+  '  for(int j=0;j<4;j++) for(int i=0;i<4;i++){ vec2 p=base+(vec2(i,j)+0.5)*uB*0.25; vec4 c=texture(uSrc,p/uSrcRes); s+=uInk>0.5?c.a:dot(c.rgb,vec3(0.299,0.587,0.114)); }\n' +
   '  o=vec4(s/16.,0.,0.,1.); }';
 // for each block, the step (-3..3 blocks each way) that best explains it from the frame before
 const FS_FLOW = '#version 300 es\nprecision highp float;\nuniform sampler2D uCurL, uPrevL; out vec4 o;\n' +
@@ -59,7 +59,7 @@ export default {
         else {
           const first = was !== run; if (first) { host.engine.blit(T.prev, T.a); was = run; }                 // the keyframe is dropped: the last clean frame lives on
           if (step) {
-            draw(gl, P.lum, T.lc, { uSrc: { tex: src.tex }, uSrcRes: [w, h], uB: B }); draw(gl, P.lum, T.lp, { uSrc: { tex: T.prev.tex }, uSrcRes: [w, h], uB: B });
+            draw(gl, P.lum, T.lc, { uSrc: { tex: src.tex }, uSrcRes: [w, h], uB: B, uInk: f.ink ? 1 : 0 }); draw(gl, P.lum, T.lp, { uSrc: { tex: T.prev.tex }, uSrcRes: [w, h], uB: B, uInk: f.ink ? 1 : 0 });
             draw(gl, P.flow, T.fl, { uCurL: { tex: T.lc.tex }, uPrevL: { tex: T.lp.tex } });
             draw(gl, P.mosh, T.b, { uCur: { tex: src.tex }, uPrev: { tex: T.prev.tex }, uMosh: { tex: T.a.tex }, uFlow: { tex: T.fl.tex }, uRes: [w, h],
               uP: [first ? 0 : v.gain, first ? 0 : v.bleed, 1 - Math.pow(1 - Math.min(0.999, v.refresh), f.dt), B], uQ: [hash(Math.round(f.t * 240), 51) * 100, v.stick, hash(g.n, 52) * 100, 0] });
