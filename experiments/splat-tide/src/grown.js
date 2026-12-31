@@ -8,7 +8,7 @@
    Runs inside map.js's worker, so it uses nothing from outside: t is the toolbox mapWorker hands over. */
 'use strict';
 (() => {
-  function growCity(t, how) {
+  function growCity(t, how) {      // gives back what map.js asks for: the freeways, which repeat with the map (ways)
     const {sin, cos, sqrt, abs, min, max, floor, ceil, round, hypot, atan2, sign, PI, exp} = Math, TAU = 2 * PI, {SIZE, dice, line, newId, way, box, tower, station, hubs, write, near, mod, TRUNK, LINK, FINE} = t, w1 = TAU / SIZE;
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, k) => a + (b - a) * k, ease = k => k * k * (3 - 2 * k), step = (a, b, v) => ease(clamp((v - a) / (b - a), 0, 1));
     const r0 = dice(21), r = dice(22), rh = dice(23), pick = (l, d = r) => l[floor(d() * l.length)], among = (a, b, d = r) => a + (b - a) * d(), dense = sqrt(how.lines), side = r0() < 0.5 ? -1 : 1;      // (side: whether the sea is on the left or the right)
@@ -18,7 +18,8 @@
 
     // ---------------------------------------------------------------- regions: some round shapes run together, their edge pushed about by noise. off: how far outside, about; below 0 inside
     const spread = (salt, wild, ...parts) => { const l = parts.map(([x, z, a, b, turn]) => ({x: mod(side * x), z: -mod(-z), a, b, C: cos(side * turn), S: sin(side * turn)})), big = max(...l.map(e => max(e.a, e.b))) * 1.2 + 30;
-      return {l, big, off(x, z) { let d = 99, any = false; for (const e of l) { const dx = near(x - e.x), dz = near(z - e.z); if (abs(dx) > big + 20 || abs(dz) > big + 20) continue; any = true; const u = e.C * dx + e.S * dz, v = -e.S * dx + e.C * dz, k = hypot(u / e.a, v / e.b), q = k < 1e-6 ? -min(e.a, e.b) : k * (k - 1) / hypot(u / e.a / e.a, v / e.b / e.b), m = clamp(0.5 + (d - q) / 24, 0, 1); d = mix(d, q, m) - 12 * m * (1 - m); } if (!any || d > 60) return 99; return d + wild * (17 * noise(x, z, 9, salt) + 8 * noise(x, z, 21, salt + 1) + 3 * noise(x, z, 50, salt + 2)); }}; };
+      return {l, big, wide(x, z, far = 45) { let d = far; for (const e of l) { const dx = near(x - e.x), dz = near(z - e.z), u = e.C * dx + e.S * dz, v = -e.S * dx + e.C * dz, k = hypot(u / e.a, v / e.b); d = min(d, k < 1e-6 ? -min(e.a, e.b) : k * (k - 1) / hypot(u / e.a / e.a, v / e.b / e.b)); } return d; },      // (the same without the noise)
+        off(x, z) { let d = 99, any = false; for (const e of l) { const dx = near(x - e.x), dz = near(z - e.z); if (abs(dx) > big + 20 || abs(dz) > big + 20) continue; any = true; const u = e.C * dx + e.S * dz, v = -e.S * dx + e.C * dz, k = hypot(u / e.a, v / e.b), q = k < 1e-6 ? -min(e.a, e.b) : k * (k - 1) / hypot(u / e.a / e.a, v / e.b / e.b), m = clamp(0.5 + (d - q) / 24, 0, 1); d = mix(d, q, m) - 12 * m * (1 - m); } if (!any || d > 60) return 99; return d + wild * (17 * noise(x, z, 9, salt) + 8 * noise(x, z, 21, salt + 1) + 3 * noise(x, z, 50, salt + 2)); }}; };
     const sea = spread(40, 1.7, [285, -300, 96, 128, 0.3], [205, -372, 74, 22, 0.35], [330, -415, 70, 74, 0], [172, -238, 40, 15, -0.7]), hills = [spread(44, 1.1, [205, -600, 62, 40, 0.5], [268, -655, 50, 44, 0], [160, -665, 34, 30, 0]), spread(48, 1.1, [-215, -120, 62, 40, -0.5], [-170, -175, 36, 34, 0])];
     // the line on which a region is `level` far outside: found square by square, then joined up
     function shore(g, level, light, kind, id, may) {
@@ -52,6 +53,10 @@
     free.forEach(p => keep(p, 1.6, BIG));
     // the river: a straight-sided channel, into the sea on one side of the map and out of it on the other
     const RW = 3.4, river = loop(k => { const z = -k * SIZE; return [side * (-396 + 40 * sin(w1 * z + ph[1] + 0.5) + 13 * sin(3 * w1 * z + ph[11])), z]; }); keep(river, RW + 1.2, WATER);
+    /* the lie of the land, in units above the water: rolling everywhere, ridges where the hills are, down to nothing at the sea, the airfield and in the valley of the river. Along the freeway you fly over it
+       stays gentle, so that hills stand to both sides of you and not in your way */
+    t.raise((x, z) => { const flat = step(0, 45, sea.wide(x, z)) * step(1, 14, sea.off(x, z)) * step(2, 40, field.off(x, z)), v = step(6, 46, abs(near(x - side * (-396 + 40 * sin(w1 * z + ph[1] + 0.5) + 13 * sin(3 * w1 * z + ph[11]))))), w = step(9, 62, abs(near(x - way(z))));
+      if (flat < 1e-4) return 0; let h = (30 * (0.5 + 0.5 * noise(x, z, 5, 60)) ** 1.6 + 13 * (0.5 + 0.5 * noise(x, z, 11, 61)) ** 1.6 + 2.5 * (1 + noise(x, z, 24, 62))) * (0.1 + 0.9 * v) * (0.3 + 0.7 * w); for (const g of hills) { const k = step(42, -40, g.wide(x, z)); if (k > 0) h += k * (18 + 30 * (1 - sqrt(noise(x, z, 13, 63) ** 2 + 0.01)) ** 2 + 9 * noise(x, z, 27, 64)) * (0.25 + 0.75 * w); } return max(0, h) * flat; });
     // boulevards older than the grids, and the railway with its yard
     const ray = (x, z, a, l, bend) => { const p = []; let u = x, v = z; const n = ceil(l / 4); for (let i = 0; i <= n; i++) { p.push([u, v]); const b = a + bend * sin(i / n * PI * 1.3); u += cos(b) * 4; v += sin(b) * 4; } return p; };
     // (each goes on, both ways, until it comes to a freeway or the sea)
@@ -185,7 +190,7 @@
       let best = 0, D = 1e9; main_.forEach((p, i) => { const d = hypot(near(p[0] - side * 128), near(p[1] + 330)); if (d < D) { D = d; best = i; } }); const w = 22; line(land([out(best, 0, -w), out(best, 17, -w), out(best, 21, -w * 0.4), out(best, 19, w * 0.6)]), FINE, 1, quiet()); line(land([out(best, 0, w), out(best, 15, w)]), FINE, 1, quiet()); for (let i = 0; i < 9; i++) { const o = mix(-w * 0.85, w * 0.85, i / 8); line(land([out(best, 0, o), out(best, 12, o)]), FINE, 0.8, quiet()); for (let l = 2; l < 11.5; l += 1) line(land([out(best, l, o - 0.9), out(best, l, o + 0.9)]), FINE, 0.5, quiet()); } }
 
     // ---------------------------------------------------------------- hills: roads that keep to their height, with dead ends and scattered houses
-    hills.forEach((g, n) => { const h = (x, z) => 1.3 * noise(x, z, 26, 30 + n) + 0.8 * noise(x, z, 55, 32 + n) - 1.8 * g.off(x, z) / 60, way2 = (x, z) => atan2(h(x + 0.6, z) - h(x - 0.6, z), -(h(x, z + 0.6) - h(x, z - 0.6))), seeds = [], e0 = g.l[0]; for (let i = 0; i < 5200; i++) seeds.push([e0.x + (rh() * 2 - 1) * g.big * 1.5, e0.z + (rh() * 2 - 1) * g.big * 1.5, rh() < 0.78 ? 0 : PI / 2]);
+    hills.forEach((g, n) => { const h = (x, z) => t.land(x, z) / 14 + 0.5 * noise(x, z, 26, 30 + n), way2 = (x, z) => atan2(h(x + 0.6, z) - h(x - 0.6, z), -(h(x, z + 0.6) - h(x, z - 0.6))), seeds = [], e0 = g.l[0]; for (let i = 0; i < 5200; i++) seeds.push([e0.x + (rh() * 2 - 1) * g.big * 1.5, e0.z + (rh() * 2 - 1) * g.big * 1.5, rh() < 0.78 ? 0 : PI / 2]);
       wander((x, z) => g.off(x, z) < 1.2 && sea.off(x, z) > 2 && clear(x, z, 1) && noise(x, z, 15, 36) < 0.45, way2, seeds, 4.3, 130, 0.4, (x, z) => [x, z], 0.4 * min(1, how.blocks), 0.28); shore(g, 1.4, 0.75, LINK, newId(), (x, z) => sea.off(x, z) > 1.6 && noise(x, z, 12, 9) > -0.1); });
 
     // ---------------------------------------------------------------- parks: a road round, paths, water
@@ -196,6 +201,7 @@
     // ---------------------------------------------------------------- the airfield: two runways, the ways between them, piers with their stands
     { const F = field.at, L = (p, light, kind = FINE) => line(land(p.map(q => F(...q))), kind, light, quiet()), {a, b} = field; L([[-a, -b], [a, -b], [a, b], [-a, b], [-a, -b]], 0.7, LINK); for (const v of [-b * 0.66, b * 0.66]) { L([[-a + 4, v - 1.1], [a - 4, v - 1.1], [a - 4, v + 1.1], [-a + 4, v + 1.1], [-a + 4, v - 1.1]], 1); for (let u = -a + 9; u < a - 9; u += 4) L([[u, v], [u + 2, v]], 0.7); const s = -sign(v); L([[-a + 4, v + s * 1.1], [-a + 9, v + s * 4], [a - 9, v + s * 4], [a - 4, v + s * 1.1]], 0.7); for (const u of [-0.5, -0.12, 0.2, 0.55]) L([[u * a, v + s * 1.1], [u * a + 4, v + s * 4]], 0.6); }
       L([[-a, 0], [-a * 0.2, 0], [-a * 0.12, 1.6], [a * 0.5, 1.6], [a * 0.56, 0], [a * 0.5, -1.6], [-a * 0.12, -1.6], [-a * 0.2, 0]], 0.9, LINK); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) { const u = mix(-a * 0.08, a * 0.46, i / 5), [x, z] = F(u, s * 5); box(x, z, 0, 0.8, 2.4, field.turn, 1.5, 0.75, r(), 1, 0); const [x2, z2] = F(u, s * 8); ring2(x2, z2, 1.3); } function ring2(x, z, R) { line(land(Array.from({length: 17}, (_, i) => [x + cos(i / 16 * TAU) * R, z + sin(i / 16 * TAU) * R])), FINE, 0.7, quiet()); } }
+    return {ways: free};
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {growCity});
 })();
