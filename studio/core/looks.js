@@ -15,7 +15,9 @@
    Two instances. While a drawn way (wipe, glitch, …) runs, both looks are on screen, so the layer has a second instance, its
    ghost ('<layer id>~', its effects '<fx id>~'). Between ways the ghost waits, already set to the look that comes next, and at
    the change the two swap: the look on screen goes on undisturbed and nothing has to be built at that moment. A cut between
-   looks that need rebuilding (Threshold's terrain) uses it as well. */
+   looks that need rebuilding (Threshold's terrain, Splat Tide's scenes) uses it as well. A layer that takes long to build says when
+   it is through (inst.ready()): until then the one on screen stays, and turns into the new look itself. A morph has one instance:
+   inst.soon(values) tells it what comes, so it can have that ready. */
 import { easeAt } from './keys.js';
 import { applyOne } from './trans.js';
 
@@ -136,8 +138,9 @@ export function applyLooks(c, b, vals, engine, specOf) {
     const needs = (i) => i > 0 && (drawn(l[i].way) || (l[i].way || {}).kind !== 'morph' && !!(inst && inst.heavyKeys) && inst.heavyKeys.some((k) => l[i].values[k] !== l[i - 1].values[k]));
     const want = !(engine.kindOf(L) || {}).adjust && l.some((x, i) => needs(i));
     let g = engine.ghost(L, want);
+    if (inst && inst.soon) { const n = l[S.cur + 1], o = l[S.cur]; inst.soon(n && !n.off && (n.way || {}).kind === 'morph' && inst.heavyKeys.some((k) => n.values[k] !== o.values[k]) ? lookValues(L, n) : null); if (g && g.inst) g.inst.soon(null); }
     const cur = l[isDrawn && g ? S.to : S.cur], out = isDrawn && g ? l[S.from] : null;
-    if (m && m.inst && g && g.inst && m.look && m.look !== cur.id && (g.look === cur.id || (out && m.look === out.id))) { engine.swap(L); m = engine.inst.get(L.id); g = engine.inst.get(ghostId(L.id)); }
+    if (m && m.inst && g && g.inst && (!g.inst.ready || g.inst.ready()) && m.look && m.look !== cur.id && (g.look === cur.id || (out && m.look === out.id))) { engine.swap(L); m = engine.inst.get(L.id); g = engine.inst.get(ghostId(L.id)); }
     const spec = specOf ? (id) => (k) => specOf(id, k) : () => null;
     const seen = (bl) => { const v = lookValues(L, bl); if (bl.off) v._op = 0; return v; };
     const put = (rec, id, bl, values, p) => {

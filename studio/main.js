@@ -191,7 +191,8 @@ function lookPart(L, src) {
   const b = presetBase(L); if (!b) { say('The layer is still starting.'); return null; }
   const id = src.slice(2);
   if (src[0] === 'p') { const p = engine.layerInst(L.id).presets.find((x) => x.name === id); if (!p) return null;
-    const v = Object.assign(b, p.values); (engine.layerInst(L.id).keep || []).forEach((k) => delete v[k]); return { name: p.name, src, values: v }; }
+    const v = Object.assign(b, p.values), i = engine.layerInst(L.id); (i.keep || []).forEach((k) => delete v[k]);
+    return { name: p.name, src, values: Object.assign(v, i.also && i.also(p.name)) }; }              // (also: what else belongs to that preset, as the place it was made for)
   const u = lib().find((x) => x.id === id); if (!u) return null;
   return { name: u.name, src, values: Object.assign(b, u.values), fx: L.lookFx === false ? null : fxPart(L, u) };
 }
@@ -656,6 +657,7 @@ function buildInspector() {
     onPreset = (name) => {
       if (!name) return;                          // (opening the panel loads the values the same way)
       const bl = lookNow(L), u = libOf(L.kind).find((x) => x.name === name), built = inst && (inst.presets || []).some((p) => p.name === name);
+      if (bl && built && inst.also) { const a = inst.also(name) || {}; for (const k in a) if (valsNow(L)[k] !== a[k]) setVal(L, k, a[k]); }
       if (bl) { bl.name = name; bl.src = (built ? 'p:' : 'u:') + (built ? name : (u || {}).id); delete bl.edited; if (u && !built && L.lookFx !== false) setLook(bl, { name, src: bl.src, fx: fxPart(L, u) }); }
       else {
         knobsT = 0; keepKnobs(performance.now());      // (its LFOs went with the kit's preset; a look on the timeline keeps them)

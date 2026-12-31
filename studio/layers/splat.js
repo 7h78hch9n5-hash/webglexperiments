@@ -38,7 +38,7 @@ function borrow(gl, key, make) {
   if (!e) { e = { users: 0, scene: null, ready: null }; SCENES.set(key, e); e.ready = make().then(([st, cfg]) => { e.scene = ST.createScene(gl, st, cfg); e.scene.name = key.startsWith('made:') ? key.split(':')[1] : key; return e; }); e.ready.catch(() => { if (SCENES.get(key) === e) SCENES.delete(key); }); }
   e.users++;
   let back = false;
-  return { ready: e.ready, give() { if (back) return; back = true; if (--e.users > 0) return; setTimeout(() => { if (e.users > 0 || SCENES.get(key) !== e) return; SCENES.delete(key); e.ready.then(() => e.scene.dispose(), () => {}); }, key.startsWith('made:') ? 60000 : 5000); } };      // (one made in code took a while to build: kept for a minute, in case you come back)
+  return { ready: e.ready, give() { if (back) return; back = true; if (--e.users > 0) return; setTimeout(() => { if (e.users > 0 || SCENES.get(key) !== e) return; SCENES.delete(key); e.ready.then(() => e.scene.dispose(), () => {}); }, key.startsWith('made:') || key === 'jungle' ? 60000 : 5000); } };      // (these take a while to build or unpack: kept for a minute, in case you come back)
 }
 
 export default {
@@ -46,16 +46,17 @@ export default {
   create(host) {
     if (host.saved.file && !host.saved.source) host.saved.source = 'mine';      // (from before there was a choice of scenes)
     const gl = host.gl, V = host.values, view = ST.createView(gl), clock = ST.createClock(), S = clock.S;
-    let has = null, loan = null, opening = null, dead = false, note = null, first = true, touched = false, given = null, grab = null, shares = 0;
+    let has = null, shown = null, ahead = null, loan = null, opening = null, dead = false, note = null, first = true, touched = false, given = null, grab = null, shares = 0;
     const aim = { x: 0, y: 0, on: false };
     const say = (t) => { if (note) note.textContent = t; };
-    const isMade = () => !!ST.MADE[V.source], isMine = () => V.source === 'mine' && !!V.file;
+    const isMade = (v = V) => !!ST.MADE[v.source], isMine = (v = V) => v.source === 'mine' && !!v.file;
     const told = () => say(isMade() || !isMine() && V.source !== 'mine' ? '' : isMine() ? (view.scene && has ? V.fileName + ' · ' + (view.scene.n / 1e6).toFixed(2) + 'M' : '') : 'No file yet: press Open a file. Until then you see the jungle path.');
-    const want = () => (isMade() ? 'made:' + ST.baseOf(V.source) + ':' + ST.asOf(V.source, V) : isMine() ? V.file + '|' + (((+V.turns || 0) % 4 + 4) % 4) : 'jungle');
-    async function open(key) {
-      const made = isMade() ? V.source : null, as = { ...V }, file = isMine() ? V.file : '', name = V.fileName, turns = +V.turns || 0, blob = given && given.key === file ? given.blob : null;
-      has = key; say(made ? ST.MADE[made].start : file ? 'Opening ' + name + '…' : 'Loading the jungle…');
-      const l = borrow(gl, key, async () => {
+    const want = (v = V) => (isMade(v) ? 'made:' + ST.baseOf(v.source) + ':' + ST.asOf(v.source, v) : isMine(v) ? v.file + '|' + (((+v.turns || 0) % 4 + 4) % 4) : 'jungle');
+    // the scene the values v ask for, shared with whoever shows it already
+    function fetchScene(key, v) {
+      const made = isMade(v) ? v.source : null, as = { ...v }, file = isMine(v) ? v.file : '', name = v.fileName, turns = +v.turns || 0, blob = given && given.key === file ? given.blob : null;
+      say(made ? ST.MADE[made].start : file ? 'Opening ' + name + '…' : 'Loading the jungle…');
+      return borrow(gl, key, async () => {
         await breathe();
         if (made) return [await ST.build(made, as, say), null];
         if (!file) return [await ST.loadJungle((k) => say('Loading the jungle… ' + Math.round(k * 100) + '%')), ST.JUNGLE];
@@ -64,9 +65,12 @@ export default {
         for (let i = 0; i < turns % 4; i++) ST.flipStore(st);
         return [st, null];
       });
+    }
+    async function open(key) {
+      has = key; const l = fetchScene(key, V);
       try {
         const e = await l.ready; if (dead || has !== key) { l.give(); return; }
-        if (loan) loan.give(); loan = l; view.setScene(e.scene); first = true; told(); if (host.refresh) host.refresh();
+        if (loan) loan.give(); loan = l; shown = key; view.setScene(e.scene); first = true; told(); if (host.refresh) host.refresh();
       } catch (err) { l.give(); if (!dead && has === key) say(err.message || 'That file could not be read.'); }
     }
     // (another road or city is built once you have let go of the control for a moment)
@@ -75,6 +79,12 @@ export default {
       const k = want(); if (k === has) { soon = ''; return; }
       if (!now && has && k.startsWith('made:') && k.split(':')[1] === has.split(':')[1] && has.startsWith('made:')) { if (k !== soon) { soon = k; since = performance.now(); } if (performance.now() - since < 700) return; }
       soon = ''; opening = open(k);
+    };
+    // a look further on the timeline goes to another place by a morph: its scene is made ready now (v: that look's values, null: none)
+    const soonest = (v) => {
+      const k = v ? want(v) : null; if (ahead && ahead.key === k) return;
+      if (ahead) { ahead.loan.give(); ahead = null; }
+      if (k && k !== has) { ahead = { key: k, loan: fetchScene(k, v) }; ahead.loan.ready.then(told, () => {}); }
     };
     async function take(f) {
       const key = 'splat:' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
@@ -93,13 +103,17 @@ export default {
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }) });
     tabs[0].groups.splice(1, 0, ...ST.placeGroups({...by, top: () => { S.diveT = 0; }}));
+    const PLACE = ['source', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates'];
     return {
       track: ST.trackOf(() => (view.scene ? view : null)),
       tabs,
-      presets: ST.PRESETS, keep: ['source', 'scenelook', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: ['source', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates', 'nodes', 'partners', 'nreach'],
+      presets: ST.PRESETS, keep: ['source', 'scenelook', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: [...PLACE, 'nodes', 'partners', 'nreach'], heavy: (k) => PLACE.includes(k),
       actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)], ['xray', 'X-ray', (s) => clock.xray(s)], ['dip', 'Power dips', (s) => clock.dip(s)]],
       open: take,
       preset(name) { const to = name && ST.placeOf(name); if (to && V.source !== to) host.set('source', to); },      // a preset made for one place goes there
+      also(name) { const to = ST.placeOf(name); return to ? { source: to } : null; },             // (the same, for a preset used as a look on the timeline or in Live)
+      ready: () => shown === want(), soon: soonest,
+      settle(keys) { keys.forEach((k) => this.change(k)); check(['source', 'blocks', 'file'].some((k) => keys.includes(k))); },      // (a look that waits is not drawn yet, but its scene is made)
       change(k) {
         touched = true;
         if (k === 'bare' && ST.baseOf(V.source) === 'highway' && (V.bare === 'grid') !== (V.source === 'grid')) host.set('source', V.bare === 'grid' ? 'grid' : 'highway');      // (the picker shows the road as it is)
@@ -141,7 +155,7 @@ export default {
         view.render(out.fb, out.w, out.h, P, S);
         S.fresh = false;
       },
-      dispose() { dead = true; if (loan) loan.give(); view.dispose(); },
+      dispose() { dead = true; soonest(null); if (loan) loan.give(); view.dispose(); },
     };
   },
 };
