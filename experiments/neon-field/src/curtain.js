@@ -7,6 +7,7 @@
  *   as seen      thin ribbons in the room, never thinner than a pixel (fainter instead)
  * Everything else asks the card (CU_ASK): a mirrored line of sight (cuSee), the light on a surface (cuLit), the lit air (cuAir) and the mist at its foot
  * (cuMist). So water, haze and walls always show what the lines do right now.
+ * On the horizon (pack's p.far): the same curtain, that many times as large and as far away, and it goes along with the eye, so nothing you travel changes how it looks.
  * In the curtain's own space x runs along it, y up, z away from you; bent, it is a piece of a round wall that comes toward you at its ends. */
 const CU_HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -26,7 +27,7 @@ out vec2 vQ; out float vH; flat out vec4 vA, vB; flat out vec3 vW;              
 uint pcg(uint v) { uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 float rn(float a, float b) { return float(pcg(uint(int(a) + 7000) + pcg(uint(int(b * 7.0) + 900) + pcg(uint(int(uCuSeed) + 40)))) >> 8u) / 16777216.0; }
 float sway(float t, float n) { float i = floor(t), f = t - i; f = f * f * (3.0 - 2.0 * f); return mix(rn(n, i + 100.0), rn(n, i + 101.0), f); }
-vec4 clipOf(vec3 p) { p -= uCuC; float z = dot(p, uCuF); return vec4(dot(p, uCuR) / uCuL.x + z * uCuL.z, dot(p, uCuU) / uCuL.y, z * (400.02 / 399.98) - 16.0 / 399.98, z); }
+vec4 clipOf(vec3 p) { p -= uCuC; float z = dot(p, uCuF); return vec4(dot(p, uCuR) / uCuL.x + z * uCuL.z, dot(p, uCuU) / uCuL.y, min(z * (400.02 / 399.98) - 16.0 / 399.98, z * .999999), z); }
 void main() {
   float id = float(gl_InstanceID), n = uCuWhat == 2 ? floor(rn(id, 41.0) * uCuCount) : id, a = rn(n, 1.0), b = rn(n, 2.0), c = rn(n, 3.0), e = rn(n, 4.0);
   int v = gl_VertexID; vec2 q = vec2(float(v == 1 || v == 3 || v == 4), float(v == 2 || v == 4 || v == 5)); if (v == 3) q = vec2(1.0, 0.0);
@@ -61,10 +62,10 @@ const CU_F = CU_HEAD + `
 in vec2 vQ; in float vH; flat in vec4 vA, vB; flat in vec3 vW; out vec4 o;
 uniform int uCuWhat, uCuCard, uCuHide; uniform sampler2D uCuHear, uCuFar; uniform float uCuRun, uCuPow, uCuTall;
 uniform vec3 uCuC, uCuR, uCuU, uCuF; uniform vec4 uCuL; uniform vec2 uCuRes;
-uniform vec4 uCuB1, uCuB2, uCuB3, uCuFl[4]; uniform vec3 uCuC1, uCuC2, uCuC3, uCuC4;      // fades upward, drops, how many on a line, how short | music, its way up (1 / height of the picture of the music), the foot, how high it burns | falls or rises, flare, runs up at, its length; flares: age, strength
+uniform float uCuEnd; uniform vec4 uCuB1, uCuB2, uCuB3, uCuFl[4]; uniform vec3 uCuC1, uCuC2, uCuC3, uCuC4;      // fades upward, drops, how many on a line, how short | music, its way up (1 / height of the picture of the music), the foot, how high it burns | falls or rises, flare, runs up at, its length; flares: age, strength
 float flares(float y, out float foot) { float s = 0.0; foot = 0.0; for (int i = 0; i < 4; i++) { float a = uCuFl[i].x, k = uCuFl[i].y * uCuB3.y; if (k <= 0.0) continue; foot += k * exp(-a * 4.0); float d = y - a * uCuB3.z * (.8 + .4 * vW.x), w = uCuB3.w; s += k * exp(-a * 1.1) * (d > 0.0 ? exp(-d * d / (w * w * .02)) : exp(d / w)); } return s; }
 void main() {
-  if (uCuHide == 1) { vec2 f = gl_FragCoord.xy / uCuRes * 2.0 - 1.0; float t = texelFetch(uCuFar, ivec2(gl_FragCoord.xy), 0).x, z = 1.0 / gl_FragCoord.w; if (z * length(vec3(f * uCuL.xy, 1.0)) > t + .02) discard; }          // behind something
+  if (uCuHide == 1) { vec2 f = gl_FragCoord.xy / uCuRes * 2.0 - 1.0; float t = texelFetch(uCuFar, ivec2(gl_FragCoord.xy), 0).x, z = 1.0 / gl_FragCoord.w; if (t < uCuEnd && z * length(vec3(f * uCuL.xy, 1.0)) > t + .02) discard; }          // behind something
   float foot, F = flares(vH, foot), tone = fract(vA.y * .618 + vW.x); vec3 own = mix(uCuC1, uCuC2, tone * tone);
   if (uCuWhat > 0) { float d2 = dot(vQ / vec2(vB.x, 1.0), vQ / vec2(vB.x, 1.0)); float warm = step(.72, vW.x); o = vec4(mix(uCuC3, uCuC4, warm) * (exp(-d2 * 5.0) * 2.5 + exp(-d2 * 30.0) * 3.0) * smoothstep(1.6, .8, sqrt(d2)) * vB.w * (1.0 + foot) * (.4 + vA.x) * vW.z * uCuPow, 0.0); return; }
   float h = vH / vA.w, m = 1.0, m0 = 1.0;
@@ -81,7 +82,7 @@ void main() {
 }`;
 /* what other shaders ask the curtain; they say beforehand what the air is like: #define CU_DENS(p) */
 const CU_ASK = CU_SHAPE + `
-uniform sampler2D uCard; uniform vec4 uCuM, uCuM2; uniform vec3 uCuTint; uniform float uCuMir;      // mist: how much, how high, how far it reaches, drift | light on things, light in the air, the card's width in dots, how fast the air swallows it
+uniform sampler2D uCard; uniform vec4 uCuM, uCuM2; uniform vec3 uCuTint; uniform float uCuMir; uniform vec2 uCuFarK;      // mist: how much, how high, how far it reaches, drift | light on things, light in the air, the card's width in dots, how fast the air swallows it | on the horizon: how many times as far, and from where on a line of sight counts as open
 vec3 cuCard(vec2 uv, float spread) { if (uv.x < -spread || uv.x > 1.0 + spread || uv.y < 0.0 || uv.y > 1.0) return vec3(0.0); return textureLod(uCard, uv, log2(max(spread * uCuM2.z, 1.0))).rgb * smoothstep(-spread, spread + 1e-4, min(uv.x, 1.0 - uv.x)); }
 // where a line of sight goes through the curtain's wall: how far off, and where along it (0..1 from end to end) and how high
 int cuHits(vec3 o, vec3 d, out vec3 h0, out vec3 h1) {
@@ -91,7 +92,7 @@ int cuHits(vec3 o, vec3 d, out vec3 h0, out vec3 h1) {
   float t = (-B + q) / A; if (t <= 0.0) return 0; vec2 p = a + b * t; h0 = vec3(t, atan(p.x, p.y) / uCuS.z + .5, v.y + d.y * t); t = (-B - q) / A; if (t <= 0.0) return 1; p = a + b * t; h1 = vec3(t, atan(p.x, p.y) / uCuS.z + .5, v.y + d.y * t); return 2;
 }
 vec3 cuSee(vec3 o, vec3 d, float far, float spread) {      // the lines as a mirrored ray sees them, this far spread out
-  vec3 a, b, s = vec3(0.0); int n = cuHits(o, d, a, b); if (n > 0 && a.x < far) s += cuCard(vec2(a.y, a.z / uCuS.y), spread * a.x / uCuS.x) * exp(-uCuM2.w * a.x); if (n > 1 && b.x < far) s += cuCard(vec2(b.y, b.z / uCuS.y), spread * b.x / uCuS.x) * exp(-uCuM2.w * b.x); return s * uCuMir;
+  if (far > uCuFarK.y) far = 1e9; vec3 a, b, s = vec3(0.0); int n = cuHits(o, d, a, b); if (n > 0 && a.x < far) s += cuCard(vec2(a.y, a.z / uCuS.y), spread * a.x / uCuS.x) * exp(-uCuM2.w * a.x); if (n > 1 && b.x < far) s += cuCard(vec2(b.y, b.z / uCuS.y), spread * b.x / uCuS.x) * exp(-uCuM2.w * b.x); return s * uCuMir;
 }
 float cuAsh(float x) { return sign(x) * log(abs(x) + sqrt(x * x + 1.0)); }
 #define CU_COLS 12
@@ -113,13 +114,13 @@ float cuSeg(vec3 a, vec3 d, float far, float L, float r) {      // the air one u
 }
 #ifdef CU_DENS
 vec3 cuMist(vec3 o, vec3 d, float far) {                     // the low bank of mist it stands in, which goes on to both sides
-  vec3 a, b, s = vec3(0.0); int n = cuHits(o, d, a, b); for (int i = 0; i < n; i++) { vec3 h = i == 0 ? a : b; float x = uCuS.z > 4.0 ? 0.0 : max(abs(h.y - .5) - .5, 0.0) * uCuS.x / uCuM.z, y = max(h.z, 0.0), u = clamp(h.y, .04, .96); vec3 p = o + d * h.x;
+  vec3 a, b, s = vec3(0.0); int n = cuHits(o, d, a, b); for (int i = 0; i < n; i++) { vec3 h = i == 0 ? a : b; float x = uCuS.z > 4.0 ? 0.0 : max(abs(h.y - .5) - .5, 0.0) * uCuS.x / uCuM.z, y = max(h.z, 0.0), u = clamp(h.y, .04, .96); vec3 p = o + d * h.x; if (uCuFarK.x > 1.0) p = (p - uCuO) / uCuFarK.x;
     float bank = .6 + .8 * CU_DENS(p * vec3(.7, 1.3, .7) + vec3(uCuM.w, 0.0, 0.0)); float rise = uCuM.y * (.6 + .5 * bank);
     s += mix(textureLod(uCard, vec2(u, .12), log2(uCuM2.z / 8.0)).rgb, textureLod(uCard, vec2(.5, .5), 12.0).rgb * 2.0, .6) * (exp(-y / rise) + .12 * exp(-y / (rise * 3.5))) * bank / (1.0 + x * x) * exp(-max(h.x - far, 0.0) / (uCuS.x * .06)) * exp(-uCuM2.w * h.x); }
   return s * uCuM.x;
 }
 vec3 cuAir(vec3 o, vec3 d, float far) {
-  vec3 s = vec3(0.0); float dw = uCuS.x / float(CU_COLS), lod = log2(uCuM2.z / 16.0);
+  if (far > uCuFarK.y) far = 1e9; vec3 s = vec3(0.0); float dw = uCuS.x / float(CU_COLS), lod = log2(uCuM2.z / 16.0);
   if (uCuM2.y > 0.0) for (int i = 0; i < CU_COLS; i++) { vec3 a = cuIn(cuAt((float(i) + .5) / float(CU_COLS)), 0.0) - o; s += cuCol(i, .25, lod) * cuSeg(a, d, far, uCuS.y * .65, dw * .7) + cuCol(i, .03, lod - 3.0) * cuSeg(a, d, far, uCuS.y * .06, dw * .7); }
   return (s * dw / 12.566 * uCuM2.y + (uCuM.x > 0.0 ? cuMist(o, d, far) : vec3(0.0))) * uCuTint;
 }
@@ -156,7 +157,7 @@ const CU = (() => {
         col('c_cur1', 'Lines', '#149cc4'), col('c_cur2', 'Some of them', '#86daf0'), col('c_curf', 'At the foot', '#d4f3ff'), col('c_curs', 'Warm sparks', '#ffb27a'),
       ] },
       { name: 'Where it stands', open: true, rows: [
-        r('curd', o.distName, o.distMin, o.big, o.dist, o.len, o.distTip, { step: .05 }),
+        r('curd', o.distName, o.distMin, o.big, o.dist, o.len, o.distTip, { step: .05, when: { cur: 'on', curgo: '!far' } }),
         r('curw', 'Width', o.width * .1, o.big * 4, o.width, o.len, '', { step: .05 }),
         r('curh', 'Height', o.height * .05, o.big * 3, o.height, o.len, '', { step: .05 }),
         r('curx', 'Sideways', -o.big, o.big, 0, o.len, '', { step: .05 }),
@@ -213,15 +214,15 @@ const CU = (() => {
     hits0 = { ...hs };
   }
   const lin = (h) => [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2)), HEAR = new Float32Array(32 * 32);
-  /** What a frame needs. p: { O, A, N: where it stands (see CU_SHAPE), thick: a line at 1x, fog: how fast the air swallows it, air: how much haze there is, hear(slice, seconds ago) or null, px: picture height / 1080 } */
+  /** What a frame needs. p: { O, A, N: where it stands (see CU_SHAPE), thick: a line at 1x, fog: how fast the air swallows it, air: how much haze there is, hear(slice, seconds ago) or null, px: picture height / 1080, far: how many times as large and as far, for the horizon (O is then already that far off), end: how far away a line of sight counts as open } */
   function pack(V, S, p) {
-    if (V.cur !== 'on' || V.curp <= 0) return null; const W = V.curw, H = V.curh, fl = []; for (let i = 0; i < 4; i++) fl.push(S.curF[i] ? S.curF[i].age : 99, S.curF[i] ? S.curF[i].s : 0, 0, 0);
+    if (V.cur !== 'on' || V.curp <= 0) return null; const K = p.far || 1, W = V.curw * K, H = V.curh * K, fl = []; for (let i = 0; i < 4; i++) fl.push(S.curF[i] ? S.curF[i].age : 99, S.curF[i] ? S.curF[i].s : 0, 0, 0);
     const play = V.curmus > 0 && p.hear; if (play) for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) HEAR[i + 32 * j] = p.hear(i / 31, j / 31 * V.curclimb);
     return { n: Math.round(V.curn), dots: V.curdot > 0, sparks: Math.round(V.curspk), hear: play ? HEAR : null, u: {
-      uCuO: p.O, uCuA: p.A, uCuN: p.N, uCuS: [W, H, V.curb * Math.PI / 180, V.curdp], uCuCount: Math.round(V.curn), uCuTime: S.curT, uCuRun: S.curR, uCuSeed: S.curSeed, uCuFogK: p.fog, uCuSize: p.px, uCuPow: V.curp * V.curp * 1.5, uCuTall: H,
-      uCuMid: [V.curmid, V.curmx + .5, V.curmw], uCuA1: [V.curvar, Math.round(V.curgrp), V.curgap, V.curhv], uCuA2: [V.curt * p.thick, V.curglow, V.curlive, V.cursway * W * .03], uCuA3: [V.curdot, V.curspu * H * .09, V.cursps * 1.3, ['side', 'out', 'any'].indexOf(V.cursort)],
+      uCuO: p.O, uCuA: p.A, uCuN: p.N, uCuS: [W, H, V.curb * Math.PI / 180, V.curdp * K], uCuCount: Math.round(V.curn), uCuTime: S.curT, uCuRun: S.curR, uCuSeed: S.curSeed, uCuFogK: p.fog / K, uCuFarK: [K, K > 1 ? p.end : 1e8], uCuEnd: K > 1 ? p.end : 1e8, uCuSize: p.px, uCuPow: V.curp * V.curp * 1.5, uCuTall: H,
+      uCuMid: [V.curmid, V.curmx + .5, V.curmw], uCuA1: [V.curvar, Math.round(V.curgrp), V.curgap, V.curhv], uCuA2: [V.curt * p.thick * K, V.curglow, V.curlive, V.cursway * W * .03], uCuA3: [V.curdot, V.curspu * H * .09, V.cursps * 1.3, ['side', 'out', 'any'].indexOf(V.cursort)],
       uCuB1: [V.curfade, V.currun, V.curcnt, 3 + 40 * Math.pow(1 - V.curlen, 2)], uCuB2: [play ? V.curmus : 0, 1 / H, V.curfoot, V.curfh * H], uCuB3: [V.cursp < 0 ? -1 : 1, V.curfl, V.curup * H, V.curfll * H], uCuFl: fl, uCuC1: lin(V.c_cur1), uCuC2: lin(V.c_cur2), uCuC3: lin(V.c_curf), uCuC4: lin(V.c_curs),
-      uCuM: [V.curmist * 6, V.curmh * H, V.curmr * W, S.curT * W * .002], uCuM2: [V.curlit, V.curair * p.air * .3, 1, p.fog], uCuMir: V.curmir * 2, uCuTint: [1, 1, 1] } };
+      uCuM: [V.curmist * 6, V.curmh * H, V.curmr * W, S.curT * V.curw * .002], uCuM2: [V.curlit, V.curair * p.air * .3 / K, 1, p.fog / K], uCuMir: V.curmir * 2, uCuTint: [1, 1, 1] } };
   }
   /** The drawing. units: texture units nobody else uses meanwhile { hear, far }. */
   function create(gl, units, phone) {

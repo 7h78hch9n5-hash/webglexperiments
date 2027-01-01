@@ -213,7 +213,12 @@ void main() {
   float t = R.x, far = exp(-uThick * t);
   bool top = R.y > 1.5, soil = R.y > 2.5; float skyOn = uSky.x + uSky.y + uSky.z;
   if (soil) { top = false; col = texelFetch(uEarth, ivec2(gl_FragCoord.xy), 0).rgb; }
-  else if (R.y > .5 && far > .003) {                         // the floor; the water overhead is the same turned over
+#ifdef CURTAIN
+  float clear = uCuFarK.x > 1.0 ? 1.0 / max(far, 1e-12) : 1.0;     // on the horizon: the air does not swallow it, so not its image in the far floor either
+#else
+  const float clear = 1.0;
+#endif
+  if (!soil && R.y > .5 && (far > .003 || clear > 1.0)) {                         // the floor; the water overhead is the same turned over
     if (top) d.y = -d.y; p.y = .002;
     vec4 g1 = texture(uGround, p.xz * .19), g2 = texture(uGround, p.zx * .83 + .37), g3 = texture(uGround, p.xz * .031 + .11);
     float pud = smoothstep(.62 - uPud * .55, .74 - uPud * .55, g3.b * .75 + g1.b * .25) * step(.001, uPud); if (top || uRug > .5) pud = 1.0;
@@ -244,9 +249,9 @@ void main() {
       for (int i = -4; i <= 4; i++) { float q = float(i) / 4.5, k = q * al * 1.5, g = exp(-q * q * 2.0); vec3 n1 = normalize(n + vec3(away.x, 0.0, away.y) * k); r1 = reflect(d, n1); w += g; if (r1.y <= .002) continue; if (top) { o1.y = uRoof; r1.y = -r1.y; } cloth += cuSee(o1, r1, open, al * slant * .8 + .0015) * g; }
       cloth *= 2.0 / w; }
 #endif
-    vec3 mir = texture(uHazeB, vUv + bump * vec2(.10, .28) / (1.0 + t * .12)).rgb * (1.0 - exp(-open * .25));
+    vec3 mir = texture(uHazeB, vUv + bump * vec2(.10, .28) / (1.0 + t * .12) - (clear > 1.0 ? vec2(0.0, 1.5 / uSmall.y) : vec2(0.0))).rgb * (1.0 - exp(-open * .25));
     float wet = (top ? uRoofWet : uWet) * mix(.55 + .45 * g3.a, 1.0, pud);
-    col = (top ? 0.0 : 1.0) * dif * (.006 + .034 * g1.a * g2.a) * uFloor * (1.0 - .75 * wet) + (spec * uCore * 1.15 + cloth + mir * uAir) * fr * wet;
+    col = (top ? 0.0 : 1.0) * dif * (.006 + .034 * g1.a * g2.a) * uFloor * (1.0 - .75 * wet) + (spec * uCore * 1.15 + cloth * clear + mir * clear * uAir) * fr * wet;
     if (uBack > 0.0) {                                               // the links' image, and with water overhead the tubes mirrored more than once: the upside down picture, drawn out toward you by a rough floor
       vec3 q = vec3(0.0); float w = 0.0, st = (.012 + al * .55) / (1.0 + t * .1);
       for (int i = -6; i <= 6; i++) { float g = exp(-float(i * i) * .06); q += texture(uLinksB, vUv + bump * vec2(.05, .16) / (1.0 + t * .12) + vec2(0.0, st * float(i) / 6.0)).rgb * g; w += g; }

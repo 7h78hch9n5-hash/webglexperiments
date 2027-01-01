@@ -222,7 +222,7 @@ const TABS = [
   ] },
   CU.tab({ len: m1, width: 17, height: 24, big: 60, dist: 24, distName: 'How far ahead', distMin: 1, distTip: '', ringTip: 'you', deal: () => { S.curSeed = S.curSeed % 97 + 1; }, place: [
     { k: 'curturn', label: 'Turned', min: -90, max: 90, step: 1, value: 0, format: deg, when: { cur: 'on' } },
-    { k: 'curgo', label: 'As you travel', type: 'chips', seg: true, value: 'with', options: [['with', 'Stays ahead'], ['pass', 'You pass through']], tip: 'Passing through, the next curtain appears further on.', when: { cur: 'on' } } ] }),
+    { k: 'curgo', label: 'As you travel', type: 'chips', seg: true, value: 'far', options: [['far', 'On the horizon'], ['with', 'Near, stays ahead'], ['pass', 'You pass through']], tip: 'On the horizon it is endlessly far away: everything streams past, and it never comes closer. Passing through, the next curtain appears further on.', when: { cur: 'on' } } ] }),
   { id: 'scan', name: 'Scanner', groups: [
     { name: 'Scanner', open: true, pin: true, rows: [
       { k: 'scan', label: 'Scanner', min: 0, max: 4, step: .01, value: 0, format: off(pct), tip: 'A thin sheet of light that runs through the field, over the ground, the rocks and the dust. The Scan button (key C) sends one off.' },
@@ -339,10 +339,11 @@ const TABS = [
 const HARD = { net: '', faulty: 0, uneven: 0, lenvar: 0, hangvar: 0 };
 const LAND = { land: 'on', floorlit: 1.8, expo: 1.4, net: '', uneven: .3, faulty: .15, eye: 1.45, pitch: -5 };
 /* only the curtain: no tubes, a low eye, a dark wet plain */
-const CURTAIN = { ...HARD, cur: 'on', power: 0, across: 1, gap: 8, dust: 900, dustpow: .8, travel: .2, eye: 1.1, pitch: 7, fov: 46, thickair: .02, haze: .4, wet: 1, pud: 0, rough: 2, rip: .12, sway: .5, curw: 17, curh: 40, curd: 27 };
+const CURTAIN = { ...HARD, cur: 'on', power: 0, across: 1, gap: 8, dust: 900, dustpow: .8, travel: 2.2, eye: 1.1, pitch: 7, fov: 46, thickair: .02, haze: .4, wet: 1, pud: 0, rough: 2, rip: .12, sway: .5, curw: 17, curh: 40, curd: 27, curgo: 'far' };
 const PRESETS = [
   { name: 'Neon field', desc: 'Loose tubes in teal haze, joined by threads that carry signals.', values: {} },
   { name: 'Light curtain', desc: 'A wall of thin lines of light on a dark, wet plain.', values: { ...CURTAIN } },
+  { name: 'Toward the horizon', desc: 'Tubes stream past; the curtain stays where sky and ground meet.', values: { net: '', cur: 'on', curgo: 'far', curp: 1.3, curw: 15, curh: 30, curmist: .9, across: 3, side: 3.4, lane: 1.8, gap: 5, power: .6, faulty: .1, travel: 5, thickair: .035, haze: .6, pud: .5, dust: 1600, eye: 1.2, ...pal(0) } },
   { name: 'Light rain', desc: 'The light falls down the lines and splashes on the ground.', values: { ...CURTAIN, curp: 1.2, currun: 1, cursp: .9, curcnt: 1.2, curlen: .5, curn: 500, curt: .8, curgap: .4, curw: 26, curh: 26, curmid: .3, curfoot: 1.2, curspk: 500, curspu: 1.6, curair: 1.4 } },
   { name: 'Light organ', desc: 'The curtain plays the music, and each beat blazes up from the ground.', values: { ...CURTAIN, curp: 1.05, curmus: 1, currun: .15, cursp: -.8, curon: 'beat', curfl: .8, curw: 30, curh: 24, curt: .8, curn: 900, curgap: .25, curmid: 0, curfade: .6, curair: 1.3, c_cur1: '#2b6bff', c_cur2: '#ff5fb0', c_curf: '#ffe3f2', c_curs: '#ffd08a' } },
   { name: 'Ring of light', desc: 'You stand inside a closed curtain.', values: { ...CURTAIN, curp: 1, curfoot: 1.5, curb: 360, curw: 60, curd: 9.5, curh: 20, curn: 1400, curgrp: 44, curmid: .5, curt: .5, currun: .6, cursp: -.5, curmist: .8, yaw: 0, fov: 74, pitch: 9 } },
@@ -534,10 +535,14 @@ function frame(now) {
   F.uWhite = V.white; F.uFocus = V.focus; F.uOpen = V.blur * V.blur * .16;
   F.curtain = null;
   if (V.cur === 'on') {                                                // it stands across the way, this far ahead; passing through, the next one waits further on
+    if (V.curgo === 'far') { const K = 400, tu = V.curturn * D, d = V.curb >= 359 ? V.curw / Math.PI / 2 : 27, N = [Math.sin(tu), 0, Math.cos(tu)], A = [N[2], 0, -N[0]], e = F.uCam;      // endlessly far: it goes along with the eye, and its foot is where the floor ends
+      F.uCore = Math.max(F.uCore, .05); F.uAir = Math.max(F.uAir, .03); F.curtain = CU.pack(V, S, { O: [e[0] + V.curx * K * A[0] + d * K * (V.curb >= 359 ? N[0] : 0), e[1] * (1 - d * K / 400), e[2] + d * K * (V.curb >= 359 ? N[2] : 1) + V.curx * K * A[2]], A, N, thick: .02, fog: V.thickair * .6, air: V.haze * V.thickair * 3, hear: S.hearCu, px: h / 1080 * Math.min(1, a < 1 ? .6 + .4 * a : 1), far: K, end: 399 });
+      if (F.curtain) F.curtain.u.uCuTint = [1, 1, 1].map(() => 1 / (F.uAir * V.thickair));
+    } else {
     const every = V.curd * 1.6, ahead = V.curb >= 359 ? V.curw / Math.PI / 2 : V.curgo === 'pass' ? (Math.floor(S.z / every + .4) + .6) * every - S.z : V.curd, z = S.z + ahead, seen = V.curgo === 'pass' && V.curb < 359 ? NF.smooth((every - ahead) / (every * .25)) : 1, tu = V.curturn * D;
     F.uCore = Math.max(F.uCore, .05); F.uAir = Math.max(F.uAir, .03);
     F.curtain = CU.pack(V, S, { O: [NF.wayX(V, z) + V.curx, 0, z], A: [Math.cos(tu), 0, -Math.sin(tu)], N: [Math.sin(tu), 0, Math.cos(tu)], thick: .02, fog: V.thickair * .6, air: V.haze * V.thickair * 3, hear: S.hearCu, px: h / 1080 * Math.min(1, a < 1 ? .6 + .4 * a : 1) });
-    if (F.curtain) { F.curtain.u.uCuPow *= seen; F.curtain.u.uCuTint = [1, 1, 1].map(() => 1 / (F.uAir * V.thickair)); }
+    if (F.curtain) { F.curtain.u.uCuPow *= seen; F.curtain.u.uCuTint = [1, 1, 1].map(() => 1 / (F.uAir * V.thickair)); } }
   }
   F.uRoof = V.roof > 0 ? V.roofh : 0; F.uRoofWet = V.roof; F.uRoofRip = V.roofrip; F.uBoth = Math.sqrt(Math.min(1, V.wet) * Math.min(1, V.roof)); F.uRain = V.rain; F.uRainT = S.rain; F.uRainLen = .05 + .24 * Math.min(1, V.rainsp); F.uDrop = V.raindrop * .16; F.uRing = V.rainring;
   F.uKeep = V.trails > 0 ? (paused ? 1 : Math.exp(-dt * 3 / V.trails)) : 0;

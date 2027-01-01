@@ -419,7 +419,7 @@ void main() {
 #else
   int f; vec2 uv; float t = hitBox(uEye, rd, f, uv);
 #endif
-  float g = rd.y < -1e-5 ? -uEye.y / rd.y : 1e6; if (t < 0.0) t = 1e6; t = min(min(t, g), uFar);
+  float g = rd.y < -1e-5 ? -uEye.y / rd.y : 1e6; if (t < 0.0) t = 1e6; float end = min(t, g); t = min(end, uFar);
   float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), n = float(uSteps), w; vec3 sum = vec3(0.0);
 #ifdef FIELD
   sum += fieldAir(uEye, rd, t, FIELD, 3) * n;
@@ -438,7 +438,7 @@ void main() {
 #endif
   sum *= uHaze.x / n;
 #ifdef CURT
-  sum += cuAir(uEye, rd, t);
+  sum += cuAir(uEye, rd, uCuFarK.x > 1.0 ? end : t);
 #endif
   o = vec4(sum, t);
 }`;
@@ -535,7 +535,7 @@ void main() {
 #endif
   // what it mirrors: rays spread round the mirrored one, each reading the faces as softly as its share of the spread
   float nv = max(dot(N, V), 0.0), F = 0.03 + 0.97 * pow(1.0 - nv, 5.0); F *= mix(0.12, 1.0, uWet.x) * mix(0.75, 1.0, pool);
-  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.0 * PI, n = float(uTaps), al = rough * 0.55; vec3 ref = vec3(0.0), under = vec3(0.0); float open = 0.0;
+  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.0 * PI, n = float(uTaps), al = rough * 0.55; vec3 ref = vec3(0.0), under = vec3(0.0), cloth = vec3(0.0); float open = 0.0;
   // the underside is a thin sliver to those rays and would come out grainy, so while it lies level it is added up exactly: for a few sideways leans of the
   // ground, the share of forward leans (GGX slopes, summed in closed form) that turn the mirrored ray to each stretch of the face
   float level = uM[1].y > 0.0 ? smoothstep(0.985, 0.998, uM[1].y) : 0.0;
@@ -561,7 +561,7 @@ void main() {
     if ((i & 1) == 0) ref += 2.0 * room(P, R, al * 2.6 / sqrt(n * 0.5), min(d < 0.0 ? 1e3 : d, open0));
 #endif
 #ifdef CURT
-    ref += cuSee(P, R, min(d < 0.0 ? 1e3 : d, open0), al * 1.3 / sqrt(n) + 0.001);
+    cloth += cuSee(P, R, min(d < 0.0 ? 1e3 : d, open0), al * 1.3 / sqrt(n) + 0.001);
 #endif
     if (d < 0.0 || d > open0) { open += 1.0; continue; }
 #ifdef ROOM
@@ -570,6 +570,9 @@ void main() {
     float cone = (al * d * 2.4 / sqrt(n) + (t + d) * uPx.y * 1.5) * uAtlas; ref += shine(h, clamp(log2(max(cone, 1.0)), 0.0, uTop)) * (h.f == 3 && h.in_.w < 0.5 ? 1.0 - level : 1.0);
   }
   ref /= n; open /= n;
+#ifdef CURT
+  ref += cloth / n * (uCuFarK.x > 1.0 ? min(exp(uHaze.x * min(t, uFar)), 40.0) : 1.0);        // on the horizon the air does not swallow it, so not its image in the far floor either
+#endif
   // and the lit air above it
   vec3 R = reflect(rd, N); R.y = abs(R.y) + 1e-3; R = normalize(R); Hit h; float d = meet(P, R, 9, h);
   float te = min(d < 0.0 ? 14.0 : d, open0), w; vec3 hz = vec3(0.0); under *= smoothstep(-0.05, 0.05, open0 - (d < 0.0 || d > 1.0 ? max(rl - 0.7, 0.0) : d));
@@ -584,7 +587,7 @@ void main() {
   if (uBack.w > 0.0) { float m = dot(uBack.xyz - P, R), D = max(length(P + R * m - uBack.xyz), 0.4); hz += uBackC * uBack.w * 0.08 * (atan((te - m) / D) + atan(m / D)) / D * 0.8; }
   ref += hz * uHaze.x;
 #ifdef CURT
-  ref += cuMist(P, R, d < 0.0 ? open0 : te);
+  ref += cuMist(P, R, d < 0.0 ? open0 : te) * (uCuFarK.x > 1.0 ? min(exp(uHaze.x * min(t, uFar)), 40.0) : 1.0);
 #endif
   if (uWires > 0.0) { vec2 su = vUv + vec2(dot(slope, uCam[0].xz) * 0.2, dot(slope, normalize(uCam[2].xz + 1e-5)) * 0.45); vec4 l = vec4(0.0); float bw = rough * 0.05;
 #ifdef XRAY

@@ -153,7 +153,8 @@ Cube.TABS = [
   ] },
   CU.tab({ len: v => v.toFixed(1) + '×', width: 5, height: 9, big: 16, dist: 2.6, distName: 'How far from the cube', distMin: -4, distTip: 'In cubes.', ringTip: 'the cube', deal: () => Cube.otherLines(), place: [
     { k: 'curturn', label: 'Turned', min: -180, max: 180, step: 1, value: 0, format: v => Math.round(v) + '°', when: { cur: 'on' } },
-    { k: 'curgo', label: 'It stands', type: 'chips', seg: true, value: 'cam', options: [['cam', 'Behind, as you see it'], ['room', 'In the room']], tip: 'In the room: you can walk round it.', when: { cur: 'on' } } ] }),
+    { k: 'curgo', label: 'It stands', type: 'chips', seg: true, value: 'cam', options: [['far', 'On the horizon'], ['cam', 'Behind, as you see it'], ['room', 'In the room']], tip: 'On the horizon it is endlessly far away: everything streams past and it never comes closer (Turned says in which direction). In the room: you can walk round it.', when: { cur: 'on' } },
+    { k: 'curpass', label: 'The floor streams by', min: -6, max: 6, step: .05, value: 0, format: v => (v ? v.toFixed(2) + ' /s' : 'still'), tip: 'The cube travels over the floor, toward what lies ahead. A field of cubes has its own: Room › Travel.', when: { cur: 'on', mon: 'off' } } ] }),
   { id: 'room', name: 'Room', groups: [
     { name: 'Lights in the room', open: true, rows: [
       ch('rm', 'Tubes of light', 'off', [['off', 'None'], ['bars', 'Upright'], ['hoops', 'Square hoops'], ['roof', 'Overhead']], 'Round a single cube: a ring of bars, hoops round it, a ceiling. In a field: an avenue of bars, gates to fly through, or bars across overhead. They light the floor and the haze, and show in the cube: faintly while it is black, sharply when it is a mirror (Cube › Mirror).'),
@@ -369,7 +370,7 @@ Cube.TABS = [
 ];
 
 /* dark, but for the curtain */
-const CURTAIN = { cur: 'on', under: 0, sides: 0, power: 1.6, back: 0, fill: .25, haze: .06, patch: .6, wet: 1, pools: .15, fr: .5, grain: .8, ripple: .2, pale: .06, dust: 300, yaw: 24, eye: .42, dist: 4.6, aim: .95, fov: 40, gapy: .02, stand: 0, curw: 5, curh: 11, curd: 2.6 };
+const CURTAIN = { cur: 'on', under: 0, sides: 0, power: 1.6, back: 0, fill: .25, haze: .06, patch: .6, wet: 1, pools: .15, fr: .5, grain: .8, ripple: .2, pale: .06, dust: 300, yaw: 24, eye: .42, dist: 4.6, aim: .95, fov: 40, gapy: .02, stand: 0, curw: 5, curh: 11, curd: 2.6, curgo: 'far', curturn: 24, curpass: .9 };
 const LAND = { land: 'on', eye: .5, back: .5, dust: 900 };
 const shape = n => ({ mlshape: 'own', ...Cube.motion.shape(n) }), FIELD = { mon: 'on', msp: 1.9, mn: 10, lay: 'seams', cells: 2, line: .03, soft: .4, power: 2.2, haze: .07, back: 0, pools: .7, fill: .9, dust: 0, eye: 4.2, dist: 7, aim: 0, fov: 44, yaw: 38 };
 const FLY = { mon: 'on', msp: 2.8, mn: 12, mway: 'away', mrate: -1, mwaves: .8, mtail: 1.6, mdeep: .6, under: .7, sides: .7, lay: 'squares', cells: 1, line: .02, soft: .4, power: 1.9, haze: .08, back: 0, pools: .85, yaw: 0, eye: .75, dist: 7, aim: .7, aimx: 1.4, fov: 62, dust: 0 };
@@ -420,6 +421,7 @@ Cube.PRESETS = [
   { name: 'Dominoes', desc: 'Thin slabs in rows, turning a quarter as the wave comes through.', values: { ...pal('#e8f1ff', '#3b6dff', '#506080'), ...FIELD, bw: 1.2, bh: 2.4, bd: .2, mway: 'slant', mrate: .8, mwaves: .8, ...shape('Swell'), mspin: 90, mrarr: 'over', mrup: .35, under: 1.4, sides: 1, lay: 'squares', cells: 1, line: .025, mdeep: .85, msp: 2.1, yaw: 24, eye: 3.4, dist: 9, aim: .6 } },
   { name: 'Hall of mirrors', values: { ...pal('#ffffff', '#ff2a1a', '#403030'), mon: 'on', msp: 2.4, mirror: 1, mirwave: 0, sides: .8, under: .4, lay: 'squares', cells: 1, line: .015, soft: .2, power: 2.2, mway: 'slant', mrate: .5, mtail: 2, by: 'faces', haze: .06, back: 0, fill: 0, pools: 1, eye: 0.62, dist: 6, aim: 0.55, fov: 46, yaw: 0, dust: 0, ca: '#ffffff', aimx: 1.2 } },
   { name: 'Before the curtain', desc: 'The cube stands dark before a wall of thin lines of light.', values: { ...CURTAIN } },
+  { name: 'Flight to the horizon', desc: 'Dark cubes stream past; the curtain stays where sky and floor meet.', values: { ...CURTAIN, mon: 'on', msp: 3.4, mn: 12, mtravel: 1.8, mway: 'random', curturn: 0, curw: 7, curh: 12, curp: 1, curmx: 0, curmist: 1.2, yaw: 0, eye: .8, dist: 7, aim: 1, aimx: 1.7, fov: 52, under: .25, sides: 0, dust: 0, c1: '#bfeaff' } },
   { name: 'Light rain', desc: 'Light falls round the cube and splashes on the floor.', values: { ...CURTAIN, curp: 1, curmist: .25, curair: .5, curlit: .6, curb: 360, curw: 15, curh: 8, curn: 1100, curt: .8, curmid: 0, curgap: .4, currun: 1, cursp: .9, curcnt: 1.2, curspk: 600, curspu: 1.5, under: .5, c1: '#bfeaff', orbit: 3 } },
   { name: 'Mirror and curtain', desc: 'Every line is in the cube once more.', values: { ...CURTAIN, mirror: 1, mirblur: 0, curb: 360, curw: 40, curh: 11, curn: 1500, curgrp: 40, curmid: .5, curmw: .2, curt: 1.2, curmist: .4, curair: .5, curlit: .5, spin: 8, yaw: 33, aim: 1.05, dist: 4.6, c_cur1: '#2b6bff', c_cur2: '#ff6ab8', c_curf: '#ffe6f4' } },
   { name: 'Curtain plays', desc: 'The lines play the music, and each beat blazes up from the floor.', values: { ...CURTAIN, curp: 1.05, curmus: 1, currun: .15, cursp: -.8, curon: 'beat', curfl: .8, curw: 9, curh: 7, curmid: 0, curgap: .3, c_cur1: '#ff3a1c', c_cur2: '#ffb36b', c_curf: '#fff0e0', c_curs: '#ffd08a' } },
