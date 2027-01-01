@@ -199,6 +199,16 @@ struct Hit { int f; vec2 uv; vec4 in_; float lv, lay; vec3 n; };                
 float big3(vec3 v) { return max(v.x, max(v.y, v.z)); } float small3(vec3 v) { return min(v.x, min(v.y, v.z)); }
 vec3 facePos(int f, vec2 u) { return f == 0 ? vec3(1.0, u.y, -u.x) : f == 1 ? vec3(-1.0, u.y, u.x) : f == 2 ? vec3(u.x, 1.0, -u.y) : f == 3 ? vec3(u.x, -1.0, u.y) : f == 4 ? vec3(u.x, u.y, 1.0) : vec3(-u.x, u.y, -1.0); }
 vec2 faceUv(int f, vec3 p) { return f == 0 ? vec2(-p.z, p.y) : f == 1 ? vec2(p.z, p.y) : f == 2 ? vec2(p.x, -p.z) : f == 3 ? vec2(p.x, p.z) : f == 4 ? p.xy : vec2(-p.x, p.y); }
+#ifdef XRAY
+uniform vec4 uXr, uXa; uniform vec3 uXn, uXc;                 // how far it has come, how many of a field, goes with the wave, seed; brightness, walls, edges, the faces' own light; which way it comes; its colour
+float xrayed(vec2 id, float lv) { float a = uXr.x * step(h3(id.x, id.y, uXr.w + 33.0), uXr.y); a *= mix(1.0, smoothstep(0.02, 0.45, lv), uXr.z); return a <= 0.0 ? 0.0 : a >= 0.999 ? 1.01 : a; }
+// rays that look (not those that ask for shadow) set gX: they go on through what is X-rayed, and gThru gathers roughly what it would show them
+float gX = 0.0; vec3 gThru = vec3(0.0);
+bool clear(vec3 o, vec3 d, float t, float x, float lay, inout Hit h) {
+  if (gX < 0.5 || x <= 0.0 || dot(uXn, (o + d * t) / (H * 2.0)) + 0.5 >= x) return false;
+  vec3 i = 1.0 / d; float e = small3(abs(i) * H - i * o); vec2 u = abs(h.uv); gThru += uXc * uXa.x * (0.12 + 1.2 * smoothstep(0.88, 1.0, max(u.x, u.y))) + textureLod(tAtlas, vec3(h.uv * 0.5 + 0.5, float(h.f + LAY) + lay), 3.0).rgb * h.lv * uXa.w;
+  if (dot(uXn, (o + d * e) / (H * 2.0)) + 0.5 < x) return true; h.lv = 0.0; return false; }         // it ends in the solid part, which is dark inside
+#endif
 vec3 faceN(int f) { return (f % 2 == 0 ? 1.0 : -1.0) * uM[f / 2]; }
 // a ray against the cube: where it goes in (or -1) and through which face; near = how close a ray that misses passes, for soft edges
 float hitBox(vec3 ro, vec3 rd, out int f, out vec2 uv) {
@@ -213,7 +223,11 @@ float pieces(vec3 o, vec3 d, out Hit h) {                       // a ray through
   vec3 c = clamp(floor((o + d * (tn + 1e-4) + G) / uPitch), vec3(0.0), uN - 1.0), st = sign(d), next = ((c + 0.5 + 0.5 * st) * uPitch - G - o) * i, dt = uPitch * abs(i), hf = 0.5 * uBox / uN;
   for (int s = 0; s < 10; s++) {
     vec3 m = (c + 0.5) * uPitch - G + nudge(c), A = (m - o) * i, K = abs(i) * hf, t1 = A - K; float t = big3(t1);
-    if (t <= small3(A + K) && t >= 0.0) { h.f = t == t1.x ? (d.x < 0.0 ? 0 : 1) : t == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); vec3 q = (o + d * t - m) / uBox + (c + 0.5) / uN - 0.5; h.uv = faceUv(h.f, q * 2.0); int x = h.f / 2; h.in_ = vec4(q, (h.f % 2 == 0 ? c[x] < uN[x] - 1.5 : c[x] > 0.5) ? 1.0 : 0.0); h.n = faceN(h.f); return t; }
+    if (t <= small3(A + K) && t >= 0.0) { h.f = t == t1.x ? (d.x < 0.0 ? 0 : 1) : t == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); vec3 q = (o + d * t - m) / uBox + (c + 0.5) / uN - 0.5; h.uv = faceUv(h.f, q * 2.0); int x = h.f / 2; h.in_ = vec4(q, (h.f % 2 == 0 ? c[x] < uN[x] - 1.5 : c[x] > 0.5) ? 1.0 : 0.0); h.n = faceN(h.f);
+#ifdef XRAY
+      float xr = gX > 0.5 ? xrayed(vec2(0.0), 1.0) : 0.0; if (xr <= 0.0 || dot(uXn, h.in_.xyz) + 0.5 >= xr)
+#endif
+      return t; }
     if (next.x < next.y && next.x < next.z) { c.x += st.x; next.x += dt.x; } else if (next.y < next.z) { c.y += st.y; next.y += dt.y; } else { c.z += st.z; next.z += dt.z; }
     if (small3(c) < 0.0 || any(greaterThanEqual(c, uN))) return -1.0;
   } return -1.0;
@@ -252,7 +266,11 @@ float field(vec3 ro, vec3 rd, int most, out Hit h) {
   for (int s = 0; s < most; s++) {
     if (max(abs(c.x), abs(c.y)) <= uFd.y) { Cell k = cell(c); vec3 o = ro - vec3(k.at.x, uO.y + k.lift, k.at.y);
       { vec3 oo = about(o, -k.turn) * uM, d = about(rd, -k.turn) * uM; d += vec3(equal(d, vec3(0.0))) * 1e-7; vec3 i = 1.0 / d, a = -i * oo, K = abs(i) * H, t1 = a - K; float t = big3(t1);
-        if (t <= small3(a + K) && t >= 0.0) { h.f = t == t1.x ? (d.x < 0.0 ? 0 : 1) : t == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); h.uv = faceUv(h.f, (oo + d * t) / H); h.lv = k.lv; h.lay = k.lay; h.n = about(faceN(h.f), k.turn); return t; } } }
+        if (t <= small3(a + K) && t >= 0.0) { h.f = t == t1.x ? (d.x < 0.0 ? 0 : 1) : t == t1.y ? (d.y < 0.0 ? 2 : 3) : (d.z < 0.0 ? 4 : 5); h.uv = faceUv(h.f, (oo + d * t) / H); h.lv = k.lv; h.lay = k.lay; h.n = about(faceN(h.f), k.turn);
+#ifdef XRAY
+          if (!clear(oo, d, t, xrayed(c - uFg.zw, k.lv), k.lay, h))
+#endif
+          return t; } } }
     float t = min(nx.x, nx.y), y = ro.y + rd.y * t; if (t > 60.0 || y < 0.0 || (rd.y > 0.0 && y > uFh.y)) return -1.0;
     if (nx.x < nx.y) { c.x += st.x; nx.x += dt.x; if (c.x * st.x > uFd.y) return -1.0; } else { c.y += st.y; nx.y += dt.y; if (c.y * st.y > uFd.y) return -1.0; }
   } return -1.0;
@@ -265,7 +283,11 @@ float meet(vec3 ro, vec3 rd, int most, out Hit h) {
 #elif defined(OPEN)
   return pieces((ro - uO) * uM, rd * uM, h);
 #else
-  h = Hit(0, vec2(0.0), vec4(0.0), 1.0, 0.0, vec3(0.0)); float t = hitBox(ro, rd, h.f, h.uv); h.n = faceN(h.f); return t;
+  h = Hit(0, vec2(0.0), vec4(0.0), 1.0, 0.0, vec3(0.0)); float t = hitBox(ro, rd, h.f, h.uv); h.n = faceN(h.f);
+#ifdef XRAY
+  if (t >= 0.0) { vec3 d = rd * uM; d += vec3(equal(d, vec3(0.0))) * 1e-7; if (clear((ro - uO) * uM, d, t, xrayed(vec2(0.0), 1.0), 0.0, h)) return -1.0; }
+#endif
+  return t;
 #endif
 }
 vec3 shine(Hit h, float lod) {
@@ -276,7 +298,7 @@ vec3 shine(Hit h, float lod) {
 #ifdef OPEN
   if (h.in_.w > 0.5) return core(h.in_.xyz);
 #endif
-  return textureLod(tAtlas, vec3(h.uv * 0.5 + 0.5, float(h.f)), lod).rgb;
+  return textureLod(tAtlas, vec3(h.uv * 0.5 + 0.5, float(h.f)), lod).rgb * h.lv;
 #endif
 }
 #ifdef ROOM
@@ -426,9 +448,6 @@ uniform vec4 uRing[4];                                          // rings on the 
 uniform vec2 uGr;                                               // how fine the grain is, how light the floor is
 uniform int uTaps; uniform float uWires; uniform vec2 uPx; uniform float uAtlas, uTime;
 uniform vec3 uTint; uniform vec4 uMir;
-#ifdef XRAY
-uniform vec4 uXr;
-#endif
 #ifdef LAND
 uniform sampler2D tLand0, tLand1, tPool, tEarth; uniform vec4 uGk;     // metres a unit, how far the land has gone by, only rocks over the flat floor
 float deepAt(vec3 rd, float t) { float z = max(t * dot(rd, uCam[2]), 0.021); return clamp((400.02 / 399.98 - 2.0 * 400.0 * 0.02 / 399.98 / z) * 0.5 + 0.5, 0.0, 1.0); }
@@ -504,6 +523,9 @@ void main() {
 #endif
   if (sh > 0.0) { vec3 Hh = normalize(L + V); float nh = max(dot(N, Hh), 0.0), al = max(rough + 0.09, 0.02), a2 = al * al, D = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0)); float F = 0.03 + 0.97 * pow(1.0 - max(dot(V, Hh), 0.0), 5.0);
     col += uBackC * uBack.w * sh / (bd + 0.3) * (alb * max(dot(N, L), 0.0) * 1.2 + min(D, 40.0) * F * 0.05 * uWet.x); }
+#ifdef XRAY
+  gX = 1.0; float xr = xrayed(vec2(0.0), 1.0);                  // from here on rays go through what is X-rayed: its image in the water is a picture of its own (tWire)
+#endif
   // what it mirrors: rays spread round the mirrored one, each reading the faces as softly as its share of the spread
   float nv = max(dot(N, V), 0.0), F = 0.03 + 0.97 * pow(1.0 - nv, 5.0); F *= mix(0.12, 1.0, uWet.x) * mix(0.75, 1.0, pool);
   float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.0 * PI, n = float(uTaps), al = rough * 0.55; vec3 ref = vec3(0.0), under = vec3(0.0); float open = 0.0;
@@ -518,7 +540,11 @@ void main() {
     for (float i = 0.0; i < 9.0; i++) {
       float c = ((i + jt) / 9.0) * 1.98 - 0.99, x = al * c / sqrt(1.0 - c * c), A = sqrt(al * al + x * x); vec2 u = normalize(fw * cos(th) + sd * 2.0 * sin(th) * (ns + x)); vec3 d3 = vec3(u.x, 0.0, u.y) * uM; vec2 dd = d3.xz + vec2(equal(d3.xz, vec2(0.0))) * 1e-6, t1 = (-H.xz - o3.xz) / dd, t2 = (H.xz - o3.xz) / dd; float a0 = max(max(min(t1.x, t2.x), min(t1.y, t2.y)), 0.0), a1 = min(max(t1.x, t2.x), max(t1.y, t2.y)); if (a1 <= a0) continue;
       float last = 0.0; for (float k = 0.0; k <= 4.0; k++) { float s = a0 + (a1 - a0) * k / 4.0, e = atan(hg, max(s, 1e-4)), z = -tan((e - th) * 0.5) - nf, G = (z * A / (A * A + z * z) + atan(z / A)) / PI;
-        if (k > 0.0) { float mid = s - (a1 - a0) / 8.0; vec3 q3 = o3 + d3 * mid; float em = atan(hg, mid); under += textureLod(tAtlas, vec3(vec2(q3.x, q3.z) / H.xz * 0.5 + 0.5, float(3 + LAY)), clamp(log2(max((a1 - a0) * 0.25, al * mid * 0.7) * uAtlas), 0.0, uTop)).rgb * abs(G - last) * (0.03 + 0.97 * pow(1.0 - sin(clamp((em + th) * 0.5, 0.0, 1.57)), 5.0)); } last = G; }
+        if (k > 0.0) { float mid = s - (a1 - a0) / 8.0; vec3 q3 = o3 + d3 * mid; float em = atan(hg, mid);
+#ifdef XRAY
+          if (dot(uXn, vec3(q3.x / H.x, -1.0, q3.z / H.z) * 0.5) + 0.5 >= xr)
+#endif
+          under += textureLod(tAtlas, vec3(vec2(q3.x, q3.z) / H.xz * 0.5 + 0.5, float(3 + LAY)), clamp(log2(max((a1 - a0) * 0.25, al * mid * 0.7) * uAtlas), 0.0, uTop)).rgb * abs(G - last) * (0.03 + 0.97 * pow(1.0 - sin(clamp((em + th) * 0.5, 0.0, 1.57)), 5.0)); } last = G; }
     } under *= level / 9.0;
   }
   for (int i = 0; i < uTaps; i++) {
@@ -536,9 +562,6 @@ void main() {
   ref /= n; open /= n;
   // and the lit air above it
   vec3 R = reflect(rd, N); R.y = abs(R.y) + 1e-3; R = normalize(R); Hit h; float d = meet(P, R, 9, h);
-#ifdef XRAY
-  if (d > 0.0) d = mix(d, 14.0, uXr.x * uXr.y);                 // the air behind it shows in the water too
-#endif
   float te = min(d < 0.0 ? 14.0 : d, open0), w; vec3 hz = vec3(0.0); under *= smoothstep(-0.05, 0.05, open0 - (d < 0.0 || d > 1.0 ? max(rl - 0.7, 0.0) : d));
 #ifdef ROOM
   hz += roomAir(P, R, te);
@@ -550,7 +573,16 @@ void main() {
 #endif
   if (uBack.w > 0.0) { float m = dot(uBack.xyz - P, R), D = max(length(P + R * m - uBack.xyz), 0.4); hz += uBackC * uBack.w * 0.08 * (atan((te - m) / D) + atan(m / D)) / D * 0.8; }
   ref += hz * uHaze.x;
-  if (uWires > 0.0) { vec2 su = vUv + vec2(dot(slope, uCam[0].xz) * 0.2, dot(slope, normalize(uCam[2].xz + 1e-5)) * 0.45); vec3 l = vec3(0.0); float bw = rough * 0.05; for (float i = -2.0; i <= 2.0; i++) l += texture(tWire, su + vec2(0.0, i * bw)).rgb; ref += l * 0.2; }
+  if (uWires > 0.0) { vec2 su = vUv + vec2(dot(slope, uCam[0].xz) * 0.2, dot(slope, normalize(uCam[2].xz + 1e-5)) * 0.45); vec4 l = vec4(0.0); float bw = rough * 0.05;
+#ifdef XRAY
+    for (float i = -4.0; i <= 4.0; i++) for (float j = -1.0; j <= 1.0; j++) l += texture(tWire, su + vec2(j * 0.3 * uLens.y / uLens.x, i) * bw) * exp(-i * i * 0.12 - j * j * 0.5) * 0.4533;        // drawn out along the view, as rough water does
+#else
+    for (float i = -2.0; i <= 2.0; i++) l += texture(tWire, su + vec2(0.0, i * bw));
+#endif
+#ifdef XRAY
+    ref *= l.a * 0.2; under *= l.a * 0.2;                       // what the X-ray leaves of the light from behind
+#endif
+    ref += l.rgb * 0.2; }
 #ifdef LAND
   { vec3 q = P + vec3(rd.x, -rd.y, rd.z) * open0 - uEye; float z = dot(q, uCam[2]); vec2 e = (vec2(dot(q, uCam[0]), dot(q, uCam[1])) / max(z, 0.02) / uLens.xy + uLens.zw) * 0.5 + 0.5 + bent, i2 = min(e, 1.0 - e);        // the land's own image, where the picture has it
     if (open0 < 40.0 && z > 0.02) ref += texture(tEarth, clamp(e, 0.002, 0.998)).rgb * exp(-uHaze.x * open0) * smoothstep(0.0, 0.04, min(i2.x, i2.y)); }
@@ -600,13 +632,22 @@ void main() {
 #endif
   // what glistens: a few looks round the mirrored one
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.0 * PI; vec3 T = normalize(cross(n, abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), Bt = cross(n, T);
+#ifdef XRAY
+  gX = 1.0;
+#endif
   for (float i = 0.0; i < uSoil.z; i++) { float u = (i + 0.5) / uSoil.z, s = al * sqrt(u / (1.05 - u)), w = i * 2.399963 + jit; vec3 h = normalize(n + T * cos(w) * s + Bt * sin(w) * s), R = reflect(rd, h); float F = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, V), 0.0), 5.0), nr = dot(n, R); if (nr <= 0.0) continue;
     Hit k; float d = meet(P, R, 7, k), v = smoothstep(0.0, 0.2, nr) * min(1.0, nr / (0.3 + nv) * 1.4); vec3 c = vec3(0.0); if (d > 0.0) c += shine(k, clamp(log2(max(al * d * 2.4 / sqrt(uSoil.z) * exp2(uTop), 1.0)), 0.0, uTop)) * seen(R * d);
+#ifdef XRAY
+    c += gThru * seen(R * max(d, 1.0)); gThru = vec3(0.0);
+#endif
 #ifdef ROOM
     c += room(P, R, al * 2.0 / sqrt(uSoil.z), d < 0.0 ? 1e3 : d) * smoothstep(-0.1, 0.15, R.y);
 #endif
     c += air(P + R * 0.5) * uHaze.x; spec += c * F * v; }
   spec *= (0.15 + g) * 1.6 / uSoil.z;
+#ifdef XRAY
+  gX = 0.0;
+#endif
   if (uBack.w > 0.0) { vec3 L = uBack.xyz - P; float bd = dot(L, L), sh = shade(P, uBack.xyz, 7.0) * seen(L); L /= sqrt(bd);
 #ifdef FIELD
     if (sh > 0.0) { Hit k; float d = meet(P, L, 7, k); if (d > 0.0 && d * d < bd) sh = 0.0; }
@@ -623,15 +664,11 @@ void main() { vec3 M = texture(t, vUv).rgb; float m = lum(M), a = lum(textureOff
   o = vec4(r, 1.0); }`;
 
 /* ---------------------------------------------------------------- the cube itself */
-const XRAYED = `
-uniform vec4 uXr;                                             // how far it has come, how many of a field, goes with the wave, seed
-float xrayed(vec2 id, float lv) { float a = uXr.x * step(h3(id.x, id.y, uXr.w + 33.0), uXr.y); a *= mix(1.0, smoothstep(0.02, 0.45, lv), uXr.z); return a <= 0.0 ? 0.0 : a >= 0.999 ? 1.01 : a; }`;
 const CUBE_VS = HEAD + PLACE + `
 layout(location = 0) in vec3 aSide; layout(location = 1) in vec3 aDir; layout(location = 2) in vec2 aCell; uniform mat4 uVP; uniform float uFlip;
 centroid out vec3 vP, vN, vW; flat out vec3 vK, vC; flat out vec2 vAt;      // bright, turned, which pictures; which piece; where it stands
 #ifdef XRAY
 flat out float vX;
-` + XRAYED + `
 #endif
 void main() { vN = aDir; vK = vec3(1.0, 0.0, 0.0); vC = vec3(0.0); vAt = uO.xz; vec3 p;
 #ifdef OPEN
@@ -653,9 +690,9 @@ void main() { vN = aDir; vK = vec3(1.0, 0.0, 0.0); vC = vec3(0.0); vAt = uO.xz; 
   gl_Position = uVP * vec4(vW.x, vW.y * uFlip, vW.z, 1.0); }`;
 const CUBE = HEAD + EMIT + PLACE.replace(/vec3 facePos[^\n]*\nvec2 faceUv[^\n]*\n/, '') + AIR + `
 centroid in vec3 vP, vN, vW; flat in vec3 vK, vC; flat in vec2 vAt; out vec4 o; uniform vec4 uMir; uniform vec3 uEye; uniform sampler2D tMap, tGround; uniform vec4 uSkin;     // texture, roughness, soft light, how black
-uniform vec3 uFillP, uTint; uniform float uGrFine, uAlb, uTime;
+uniform vec3 uFillP, uTint; uniform float uFlip, uGrFine, uAlb, uTime;
 #ifdef XRAY
-flat in float vX; uniform vec3 uXn, uXc; uniform vec4 uXa;
+flat in float vX;
 #endif
 #ifdef LAND
 ` + Cube.LAND + `
@@ -665,7 +702,7 @@ float ggx(vec3 N, vec3 V, vec3 L, float r) { vec3 h = normalize(V + L); float a 
 void main() {
 #ifdef XRAY
   if (vX > 0.0 && dot(uXn, vP) + 0.5 < vX) discard;            // the X-ray layer shows this part
-  if (!gl_FrontFacing) { o = vec4(vec3(0.0015), length(uEye - vW)); return; }
+  if (!gl_FrontFacing) { o = vec4(vec3(0.0015), length(vec3(uEye.x, uEye.y * uFlip, uEye.z) - vW)); return; }
 #endif
   vec3 n = normalize(vN), an = abs(n); float px = length(fwidth(vP * uBox)) * 1.6; vec3 e = vec3(0.0);
   int f = an.x > an.y && an.x > an.z ? (n.x > 0.0 ? 0 : 1) : an.y > an.z ? (n.y > 0.0 ? 2 : 3) : (n.z > 0.0 ? 4 : 5);
@@ -689,7 +726,13 @@ void main() {
   // a mirror: the tubes, the lit air, the lamp behind, the other cubes, and the wet floor with the tubes in it once more
   F = mix(F, 0.9, uMir.x); float soft = mix(r * r * 0.9, uMir.y, uMir.x); vec3 Q = vW + N * 0.004; float te = R.y < 0.0 ? vW.y / max(-R.y, 0.02) : 14.0; F *= mix(0.2, 1.0, flat_);
 #ifdef FIELD
+#ifdef XRAY
+  gX = 1.0;
+#endif
   { Hit h; float d = meet(vW + N * 0.02, R, 8, h); if (d > 0.0) { vec2 k = smoothstep(vec2(0.0), vec2(clamp(soft * d * 3.0, 0.001, 0.9)), 1.0 - abs(h.uv)); col += shine(h, clamp(log2(max((soft * d * 3.0 + d * px) * exp2(uTop), 1.0)), 0.0, uTop)) * F * k.x * k.y; te = min(te, d); } }
+#ifdef XRAY
+  col += gThru * F;
+#endif
 #endif
 #ifdef ROOM
   col += room(Q, R, soft, te) * F; if (R.y < 0.0) { vec3 w = vW + R * te; col += room(w, vec3(R.x, -R.y, R.z), soft + 0.12, 1e3) * F * (0.06 + 0.9 * pow(1.0 + R.y, 5.0)); }
@@ -715,7 +758,7 @@ void main() {
   if (vX > 0.0) e += uXc * uXa.x * exp(-(dot(uXn, vP) + 0.5 - vX) * 60.0) * 1.6;            // the line where it comes on, seen on the solid part too
 #endif
   col += air(vW + uM * n * 0.03) * (0.03 + F * 0.6) * 0.5; col *= uSkin.w; col = col * uTint + e;
-  o = vec4(col / (1.0 + max(col.r, max(col.g, col.b))), length(uEye - vW));
+  o = vec4(col / (1.0 + max(col.r, max(col.g, col.b))), length(vec3(uEye.x, uEye.y * uFlip, uEye.z) - vW));
 }`;
 
 /* ---------------------------------------------------------------- the cube as an X-ray sees it: a layer of its own, laid over the finished room
@@ -724,7 +767,6 @@ void main() {
 const XRAY_VS = HEAD + PLACE + `
 layout(location = 0) in vec3 aSide; layout(location = 2) in vec2 aCell; uniform mat4 uVP; uniform float uFlip; uniform vec3 uFrom;
 out vec3 vL; out vec3 vW; flat out vec3 vO, vC, vHf; flat out vec4 vK;      // place in the box, in the room; the eye seen from the box, which piece, half its size; bright, pictures, how much is X-ray, fades at the rim
-` + XRAYED + `
 void main() { vC = vec3(0.0); vHf = uBox * 0.5; vec3 c = vec3(0.0), at = uO; vK = vec4(1.0, 0.0, xrayed(vec2(0.0), 1.0), 1.0); float turn = 0.0;
 #ifdef OPEN
   ivec3 n = ivec3(uN); int i = gl_InstanceID % (n.x * n.y * n.z); vC = vec3(float(i % n.x), float((i / n.x) % n.y), float(i / (n.x * n.y))); vHf = 0.5 * uBox / uN; c = (vC + 0.5 - uN * 0.5) * uPitch + nudge(vC);
@@ -738,7 +780,7 @@ void main() { vC = vec3(0.0); vHf = uBox * 0.5; vec3 c = vec3(0.0), at = uO; vK 
   gl_Position = uVP * vec4(vW.x, vW.y * uFlip, vW.z, 1.0); if (vK.z <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`;
 const XRAY = HEAD + PLACE + `
 in vec3 vL; in vec3 vW; flat in vec3 vO, vC, vHf; flat in vec4 vK; out vec4 o; uniform sampler2D tScene; uniform sampler3D tNoise;
-uniform vec3 uFrom, uXc, uXn; uniform vec4 uXa, uXb, uXd; uniform float uPix, uK, uThin, uMirrored, uOnly;      // uXa: brightness, walls, edges, the faces' own light; uXb: what is inside, how many, each turned by, turning; uXd: darkens behind
+uniform vec3 uFrom; uniform vec4 uXb, uXd; uniform float uPix, uK, uThin, uMirrored, uOnly;      // uXb: what is inside, how many, each turned by, turning; uXd: darkens behind
 vec3 O, D, I; float lo, hi;
 float span(vec3 h) { vec3 a = -I * O, k = abs(I) * h; return max(min(small3(a + k), hi) - max(big3(a - k), lo), 0.0); }
 float edges(vec3 h, float w) { vec3 n = max(h - w, 0.0); return max(span(h) - span(vec3(n.xy, h.z)) - span(vec3(n.x, h.y, n.z)) - span(vec3(h.x, n.yz)) + 2.0 * span(n), 0.0); }       // within reach of two sides at once
@@ -753,7 +795,7 @@ vec3 face(float t) {          // the light a side gives off where the ray goes t
   return textureLod(tAtlas, vec3(uv * 0.5 + 0.5, float(f + LAY) + vK.y), clamp(log2(max(fw, 1.0)), 0.0, uTop)).rgb * vK.x; }
 void main() {
   O = vO; D = vL - vO; float far = length(D); D /= far; D += vec3(lessThan(abs(D), vec3(1e-6))) * 1e-6; I = 1.0 / D; lo = 0.0; hi = 1e4; float ry = (vW.y - uFrom.y) / far;
-  if (uMirrored > 0.5) { if (ry <= 0.0) discard; lo = -uFrom.y / ry; }
+  if (uMirrored > 0.5) { if (ry <= 0.0) discard; lo = -uFrom.y / ry; float s = texelFetch(tScene, ivec2(gl_FragCoord.xy), 0).a; if (s > 0.01) hi = s + 0.01; }
   else { ivec2 q = ivec2(gl_FragCoord.xy); float s = texelFetch(tScene, q, 0).a; if (uThin > 0.0) for (int i = 0; i < 4; i++) { float b = texelFetch(tScene, clamp(q + (i < 2 ? ivec2(i * 14 - 7, 0) : ivec2(0, i * 14 - 35)), ivec2(0), textureSize(tScene, 0) - 1), 0).a; if (b < 0.01) { s = 0.0; break; } s = max(s, b); } if (s > 0.01) hi = s + 0.01; }       // up to what stands before it; a frame's thin line doesn't count
   // only the part the X-ray has reached
   vec3 cm = vec3(0.0);

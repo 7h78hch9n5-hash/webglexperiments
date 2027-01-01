@@ -1608,7 +1608,8 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Checked in the sandbox: stills, frame sequences, desktop, 390 wide, an MP4, the studio layer. NOT: Safari, a real phone, real music, the motion judged by eye.
 - X-ray (2026-12-31, the owner: "the cubes in X-ray but not the rest of the environment"): Cube › X-ray (`xr` off / on, key Y, reactions `xray` and `xflash`; `xrt`, `xrway`, `xrlev` = it runs over the cube like a scan; in a field `xrshare`, `xrwave`). 54 presets.
   Variant XRAY (shaders.js): CUBE leaves out what the X-ray has reached (vX), so the room is drawn behind it as always; shader XRAY then measures each ray through the hollow box (walls, edges, what is inside: exact lengths, no steps) into a layer of its own (T.x: light adds up, alpha = what is left from behind), laid on in JOIN after the haze.
-  The water's picture of it goes the way of the frames (T.wire). T.xd = distances with the X-ray cubes in them, for depth of field and slow shutter only; the haze uses those of what lies behind. Shadows and the light on the floor stay those of the solid cube, on purpose.
+  The water's picture of it goes the way of the frames (T.wire). Rays that look (gX = 1 in meet(): floor, wet mud, a mirror cube) go on through what is X-rayed, so the solid cube is never mirrored
+  there (it was until 2027-01-01); gThru = roughly what such a ray saw on its way, used where there is no T.wire. T.wz = distances of the cubes that stay solid, upside down, so they hide the X-rayed ones behind them in the water too. T.xd = distances with the X-ray cubes in them, for depth of field and slow shutter only; the haze uses those of what lies behind. Shadows and the light on the floor stay those of the solid cube, on purpose.
   Something new inside: a branch on uXb.x. S.xr is its clock, the studio's cube.js sets it on a jump.
 
 ## Splat Tide (2026-12-23, branch `claude/project-thread-l0gc5f`, made from main + `studio`)
