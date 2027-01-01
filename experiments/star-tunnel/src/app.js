@@ -1,9 +1,10 @@
 'use strict';
 /* Star Tunnel, the page: controls, presets, clocks and the camera. shaders.js says how the picture is made, render.js draws it. */
 const pct = (v) => Math.round(v * 100) + '%', off = (f) => (v) => (v ? f(v) : 'off'), met = (v) => { v *= 10; const a = Math.abs(v); return a >= 1000 ? (v / 1000).toFixed(1) + ' km' : (a < 10 ? v.toFixed(1) : Math.round(v)) + ' m'; }, deg = (v) => Math.round(v) + '°', x2 = (v) => v.toFixed(2) + '×', int = (v) => String(Math.round(v)), secs = (v) => v.toFixed(1) + ' s', speed = (v) => (v ? Math.round(v * 10) + ' m/s' : 'still');
-const thousand = (v) => (v ? Math.round(v) + 'k' : 'none');
+const thousand = (v) => (v ? (v >= 1000 ? (v / 1000).toFixed(2) + 'M' : Math.round(v) + 'k') : 'none');
 const WAVE = { shape: ['wave', 'change'] }, CHG = { shape: 'change' }, FLOOR = { floor: 'on' }, MILK = { milky: '>0' }, NET = (v) => v.net > 0 || v.floor === 'on' && v.fnet > 0;
 const WHEN = [['', 'By hand'], ['beat', 'Each beat'], ['2', '2 beats'], ['bar', 'Each bar'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']];
+const WEB = { web: 'on' }, WEBGO = { web: 'on', webway: ['signal', 'draw', 'flash'] };
 const BEAM = { beam: '>0' };
 const TABS = [
   { id: 'tunnel', name: 'Tunnel', groups: [
@@ -33,7 +34,7 @@ const TABS = [
   ] },
   { id: 'stars', name: 'Stars', groups: [
     { name: 'Stars', open: true, rows: [
-      { k: 'many', label: 'Stars', min: 0, max: 800, step: 2, value: 260, format: thousand },
+      { k: 'many', label: 'Stars', min: 0, max: 4000, step: 5, value: 260, format: thousand, tip: 'Beyond 800k the added ones are finer and fainter, like star dust.' },
       { k: 'size', label: 'Size', min: .3, max: 5, step: .02, value: 1, format: x2 },
       { k: 'lit', label: 'Brightness', min: 0, max: 4, step: .01, value: 1, format: off(pct) },
       { k: 'big', label: 'Large ones', min: 0, max: 4, step: .01, value: 1, format: off(pct), tip: 'How many large stars with rays there are.' },
@@ -52,7 +53,7 @@ const TABS = [
       { k: 'beamhear', label: 'Swells with the music', min: 0, max: 2, step: .01, value: .6, format: off(pct), when: BEAM },
     ] },
     { name: 'Trails', open: true, rows: [
-      { k: 'trails', label: 'Trails', min: 0, max: 300, step: 1, value: 150, format: thousand },
+      { k: 'trails', label: 'Trails', min: 0, max: 800, step: 1, value: 150, format: thousand },
       { k: 'arc', label: 'Length round the wall', min: 0, max: 240, step: .5, value: 7, format: off((v) => v.toFixed(1) + '°'), tip: 'As with an open shutter: the longer, the more they close into rings.' },
       { k: 'along', label: 'Length along the tunnel', min: -60, max: 60, step: .1, value: 0, format: (v) => (v ? met(v) : 'off'), tip: 'Draws the trails out toward the light. With both lengths they run in spirals.' },
       { k: 'rush', label: 'Longer with speed', min: 0, max: 2, step: .01, value: .05, format: off((v) => v.toFixed(2) + ' s'), tip: 'The faster you fly, the further the trails are drawn out, as if the shutter stood open this long.' },
@@ -69,12 +70,43 @@ const TABS = [
       { k: 'milktwist', label: 'Winds round', min: -2, max: 2, step: .01, value: .25, format: (v) => (v ? v.toFixed(2) + '×' : 'off'), when: MILK, tip: 'How many times it goes round on the way to the end.' },
     ] },
   ] },
+  { id: 'web', name: 'Network', groups: [
+    { name: 'Network', open: true, pin: true, rows: [
+      { k: 'web', label: 'Network', options: [['', 'Off'], ['on', 'On']], value: '', seg: true, tip: 'Threads of light from star to star. It turns and bends with the sky, and the clouds hide it. Key N.' },
+      { type: 'sub', text: 'Which', when: WEB },
+      { k: 'webn', label: 'Stars in it', min: 20, max: 6000, step: 10, value: 700, format: int, when: WEB },
+      { k: 'webk', label: 'Links a star', min: 1, max: 6, step: 1, value: 2, format: int, when: WEB },
+      { k: 'webreach', label: 'Reach', min: 1, max: 60, step: .5, value: 14, format: met, when: WEB, tip: 'Stars further apart than this are not joined.' },
+      { k: 'webloose', label: 'Not only the nearest', min: 0, max: 1, step: .01, value: .25, format: off(pct), when: WEB },
+      { k: 'webpair', label: 'Join', options: [['any', 'Any'], ['round', 'Round'], ['along', 'Into depth'], ['across', 'Across']], value: 'any', seg: true, when: WEB, tip: 'Round: along the rings. Into depth: toward the end. Across: from one side of the tunnel to the other, past you.' },
+      { k: 'webdeep', label: 'Reaches out', min: 0, max: 1, step: .01, value: .35, format: off(pct), when: WEB, tip: 'How deep into the sky its stars lie. Off: all on the edge of the tunnel.' },
+      { k: 'webfar', label: 'How far down the tunnel', min: .1, max: 1, step: .01, value: .5, format: pct, when: WEB },
+      { type: 'sub', text: 'Look', when: WEB },
+      { k: 'webpow', label: 'Brightness', min: 0, max: 5, step: .01, value: 1, format: pct, when: WEB },
+      { k: 'webw', label: 'Line width', min: .3, max: 8, step: .05, value: 1.3, format: (v) => v.toFixed(1) + ' px', when: WEB },
+      { k: 'webdot', label: 'Size of its stars', min: 0, max: 20, step: .1, value: 4, format: off((v) => v.toFixed(1) + ' px'), when: WEB },
+      { k: 'webcurve', label: 'Follows the wall', min: 0, max: 1, step: .01, value: 0, format: off(pct), when: WEB, tip: 'Off: straight lines. 100%: they bend round with the tunnel.' },
+      { k: 'webcol', label: 'Colour', options: [['stars', 'As the stars'], ['own', 'Its own']], value: 'stars', seg: true, when: WEB },
+      { colors: [{ k: 'c_web', label: 'Network', value: '#7fd8ff' }], when: { web: 'on', webcol: 'own' } },
+    ] },
+    { name: 'Signals', open: true, rows: [
+      { k: 'webway', label: 'Its lines', options: [['on', 'Stay lit'], ['signal', 'Carry signals'], ['draw', 'Draw across'], ['flash', 'Flash']], value: 'signal', when: WEB },
+      { k: 'webrate', label: 'Rounds a bar', min: 0, max: 8, step: .05, value: .5, format: (v) => (v ? v.toFixed(2) : 'still'), when: WEBGO, tip: 'Follows the tempo. 4 is once a beat.' },
+      { k: 'weborder', label: 'In what order', options: [['own', 'Each its own'], ['depth', 'Into the depth'], ['all', 'Together']], value: 'own', seg: true, when: WEBGO, tip: 'Into the depth: one wave, handed on from star to star, away from you.' },
+      { k: 'webbase', label: 'Light between signals', min: 0, max: 1, step: .01, value: .35, format: off(pct), when: { web: 'on', webway: ['signal', 'flash'] } },
+      { k: 'webtail', label: 'Tail', min: .02, max: 1, step: .01, value: .4, format: pct, when: { web: 'on', webway: 'signal' } },
+      { k: 'webflare', label: 'Stars flare up', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: WEB, tip: 'When a signal leaves or reaches a star.' },
+      { k: 'webon', label: 'Sent', options: WHEN, value: 'kick', when: WEB, tip: 'A signal through the whole network, from you into the depth. The Signal button (key L) sends one. Hits need a file playing in the Sound tab.' },
+      { k: 'webtime', label: 'It takes', min: .3, max: 10, step: .05, value: 2, format: secs, when: WEB },
+    ] },
+  ] },
   { id: 'deep', name: 'Depth', groups: [
     { name: 'Depth', open: true, rows: [
       { k: 'deep', label: 'Stars reach out', min: 0, max: 1, step: .01, value: .7, format: off(pct), tip: 'How far the stars lie spread out behind the edge of the tunnel. Off: all of them on its edge, like a wall.' },
       { k: 'close', label: 'Stars close by', min: 0, max: .5, step: .005, value: .05, format: off(pct), tip: 'Stars that float inside the tunnel and come past you.' },
       { k: 'cluster', label: 'In clusters', min: 0, max: 1, step: .01, value: .7, format: off(pct), tip: 'Crowded in some places, empty in others.' },
       { k: 'sky', label: 'Far sky', min: 0, max: 3, step: .01, value: 1, format: off(pct), tip: 'Tiny stars endlessly far off, behind everything. They do not come nearer as you fly.' },
+      { k: 'skymany', label: 'Stars in the far sky', min: 10, max: 1000, step: 5, value: 120, format: thousand, when: { sky: '>0' } },
     ] },
     { name: 'Clouds', open: true, rows: [
       { k: 'cloud', label: 'Clouds', min: 0, max: 2, step: .01, value: 1, format: off(pct), tip: 'Clouds of dust and light round the tunnel, with real depth. They hide the stars behind them.' },
@@ -175,6 +207,10 @@ const PRESETS = [
   { name: 'Star tunnel', desc: 'Rings of stars over a dark wet floor; slowly the walls roll up into a wave, and open again.', values: {} },
   { name: 'Ring of trails', desc: 'The tunnel alone: broken rings of stars, the Milky Way on the wall.', values: { shape: 'tunnel' } },
   { name: 'Starlight', desc: 'A handful of brilliant stars, amber and blue, each lighting the cloud it hangs in.', values: { shape: 'tunnel', beam: 12, beamlit: 1.4, beamcloud: 1.25, beamreach: 1.1, beamglow: 1.3, trails: 40, traillit: 1.4, many: 300, cloud: 1.3, milky: .6, end: .45, dusk: .3, arc: 4, fly: 5, turn: .6, ripple: .08, blur: .12 } },
+  { name: 'Constellations', desc: 'Bright stars joined by fine lines, with signals running from one to the next.', values: { shape: 'tunnel', web: 'on', webn: 900, webreach: 17, webpow: 1.5, webdot: 5, webdeep: .45, trails: 60, traillit: 1.2, many: 400, milky: .8, arc: 4, turn: .6, fly: 6, end: .8, ripple: .08, blur: .12 } },
+  { name: 'Nervous sky', desc: 'A dense web, dark until a wave of light is handed on from star to star into the depth.', values: { web: 'on', webn: 2200, webk: 3, webreach: 12, webloose: .4, webdeep: .3, weborder: 'depth', webrate: .5, webbase: .07, webtail: .5, webpow: 1.5, webdot: 2.6, webflare: 1.6, webon: 'bar', trails: 30, traillit: .8, many: 300, lit: .7, milky: .4, beam: 5, cloud: 1.2, end: .7, turn: .7, fly: 10 } },
+  { name: 'Woven tunnel', desc: 'Threads from one side to the other, and you fly through the middle of them.', values: { shape: 'tunnel', floor: '', web: 'on', webn: 420, webk: 2, webpair: 'across', webloose: .7, webdeep: .05, webfar: .6, webway: 'draw', webrate: .3, webpow: 1.3, webw: 1.1, webdot: 5, trails: 90, arc: 9, many: 260, milky: .6, fly: 12, turn: .8, pitch: 0, end: 1.2, warm: .3 } },
+  { name: 'Million stars', desc: 'Two and a half million of them: every gap is filled with finer ones.', values: { shape: 'tunnel', many: 2500, trails: 60, arc: 3, traillit: 1, lit: .8, milky: 1.4, milkstars: .35, skymany: 500, cluster: .85, cloud: .8, twinkle: .4, turn: .5, fly: 5, end: .6 } },
   { name: 'Curling wave', desc: 'The sky rolls up over itself, with embers among the stars, and the light lies round the corner.', values: { ...DARK, shape: 'wave', floor: '', trails: 70, arc: 14, milky: .4, sparks: .05, turn: .7, fly: 4, traillit: 1.9, deep: .6 } },
   { name: 'Drawn in lines', desc: 'A fine grid of rings and lines, on the walls and the floor.', values: { shape: 'tunnel', net: 1.3, fnet: 1.3, trails: 30, milky: .5, mouth: .7, dusk: .7, ripple: .05, blur: .1, warm: .05, sparks: 0 } },
   { name: 'Into the light', desc: 'Fast: every star is drawn out toward the end.', values: { shape: 'tunnel', floor: '', fly: 60, turn: .4, arc: 0, along: 2, rush: .35, gather: 0, traillit: 2.4, trails: 160, many: 120, milky: 0, end: 1.5, reach: 1.6, pitch: 0, ringon: 'beat', ringtime: 1.6, warm: .1, sparks: 0 } },
@@ -189,26 +225,29 @@ const PRESETS = [
 
 // ---------------------------------------------------------------- actions
 let paused = false;
-const S = { t: 0, z: 0, turn: 0, band: 0, chg: .08, flip: 0, flipAt: 0, rip: 0, roll: 0, push: 0, rings: [], low: 0, high: 0 };
+const S = { t: 0, z: 0, turn: 0, band: 0, chg: .08, flip: 0, flipAt: 0, rip: 0, roll: 0, push: 0, rings: [], low: 0, high: 0, web: 0, webseed: 1, sends: [] };
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const strength = (a, s) => (typeof s === 'number' ? s : 1);
 function doRing(a, s) { if (S.rings.length > 7) S.rings.shift(); S.rings.push({ t: 0, s: strength(a, s), near: V.ringway === 'near' }); }
 function doSurge(a, s) { S.push = Math.min(6, S.push + V.surge * strength(a, s)); }
 function doCurl() { S.flip = S.flip ? 0 : 1; }
+function doWeb() { panel.set('web', V.web ? '' : 'on'); }
+function doSignal(a, s) { if (S.sends.length > 7) S.sends.shift(); S.sends.push({ t: 0, s: strength(a, s) }); }
+function doRewire() { S.webseed = S.webseed * 31 % 9973 + 1; }
 function doFloor() { panel.set('floor', V.floor ? '' : 'on'); }
 
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,
   quiet: {
-    hero: ['curl', 'radius', 'long', 'narrow', 'mouth', 'many', 'size', 'lit', 'big', 'natural', 'beamlit', 'beamglow', 'beamray', 'beamcloud', 'beamreach', 'trails', 'arc', 'along', 'gather', 'threads', 'milky', 'milkwide', 'deep', 'close', 'cluster', 'cloud', 'clthick', 'cllit', 'net', 'fnet', 'netfine', 'netbreak', 'end', 'reach', 'mist', 'dusk', 'ringpow', 'ringwide', 'bulge', 'mirror', 'blur', 'ripple', 'fly', 'turn', 'hear', 'surge', 'fov', 'expo', 'glow', 'contrast'],
-    line: ['bendway', 'twist', 'milkat', 'pitch', 'yaw', 'roll', 'curlbend', 'curlroll'], value: ['netn'],
-    tint: (gid) => ({ tunnel: '#8fb7e6', stars: '#f0d88e', deep: '#b9a8ee', net: '#8fd3c1', light: '#e6c3a3', floor: '#8fc7e6', motion: '#8fd3c1', camera: '#aeb4ee', colour: '#e6b3c6', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
+    hero: ['curl', 'radius', 'long', 'narrow', 'mouth', 'many', 'size', 'lit', 'big', 'natural', 'beamlit', 'beamglow', 'beamray', 'beamcloud', 'beamreach', 'trails', 'arc', 'along', 'gather', 'threads', 'milky', 'milkwide', 'deep', 'close', 'cluster', 'webn', 'webreach', 'webdeep', 'webpow', 'webw', 'webdot', 'webbase', 'webflare', 'cloud', 'clthick', 'cllit', 'net', 'fnet', 'netfine', 'netbreak', 'end', 'reach', 'mist', 'dusk', 'ringpow', 'ringwide', 'bulge', 'mirror', 'blur', 'ripple', 'fly', 'turn', 'hear', 'surge', 'fov', 'expo', 'glow', 'contrast'],
+    line: ['bendway', 'twist', 'milkat', 'pitch', 'yaw', 'roll', 'curlbend', 'curlroll'], value: ['netn', 'webk'],
+    tint: (gid) => ({ tunnel: '#8fb7e6', stars: '#f0d88e', deep: '#b9a8ee', web: '#9ad8e6', net: '#8fd3c1', light: '#e6c3a3', floor: '#8fc7e6', motion: '#8fd3c1', camera: '#aeb4ee', colour: '#e6b3c6', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
   title: 'Star Tunnel', storageKey: 'star-tunnel-2', tempo: 90, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
-  shortcuts: { ' ': { label: 'Pause', run: togglePause }, r: { label: 'Ring of light', run: doRing }, s: { label: 'Surge', run: doSurge }, c: { label: 'Curl or uncurl', run: doCurl }, f: { label: 'Floor on or off', run: doFloor } },
-  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|', { label: 'Ring', run: doRing, key: 'R', group: 'Rings of light' }, { label: 'Surge', run: doSurge, key: 'S', group: 'With the music' }, { label: 'Curl', run: doCurl, key: 'C', group: 'Shape' }, { label: 'Floor', run: doFloor, key: 'F', group: 'Floor › Floor', pad: true }],
-  reactions: [['ring', 'Ring of light', doRing], ['surge', 'Surge', doSurge], ['curl', 'Curl or uncurl', doCurl], ['floor', 'Floor on or off', doFloor]],
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, r: { label: 'Ring of light', run: doRing }, s: { label: 'Surge', run: doSurge }, c: { label: 'Curl or uncurl', run: doCurl }, f: { label: 'Floor on or off', run: doFloor }, n: { label: 'Network on or off', run: doWeb }, l: { label: 'Signal through the network', run: doSignal }, w: { label: 'Rewire the network', run: doRewire } },
+  bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|', { label: 'Ring', run: doRing, key: 'R', group: 'Rings of light' }, { label: 'Surge', run: doSurge, key: 'S', group: 'With the music' }, { label: 'Curl', run: doCurl, key: 'C', group: 'Shape' }, { label: 'Floor', run: doFloor, key: 'F', group: 'Floor › Floor', pad: true }, { label: 'Network', run: doWeb, key: 'N', group: 'Network › Network', pad: true, on: () => !!V.web }, { label: 'Signal', run: doSignal, key: 'L', group: 'Signals' }, { label: 'Rewire', run: doRewire, key: 'W', group: 'Network › Network', pad: true }],
+  reactions: [['ring', 'Ring of light', doRing], ['surge', 'Surge', doSurge], ['curl', 'Curl or uncurl', doCurl], ['floor', 'Floor on or off', doFloor], ['signal', 'Signal', doSignal], ['rewire', 'Rewire the network', doRewire], ['network', 'Network on or off', doWeb]],
   isPaused: () => paused,
-  onPreset: () => { Object.assign(S, { turn: 0, band: 0, chg: .08, flip: 0, flipAt: 0, roll: 0, push: 0, rings: [] }); },
+  onPreset: () => { Object.assign(S, { turn: 0, band: 0, chg: .08, flip: 0, flipAt: 0, roll: 0, push: 0, rings: [], web: 0, sends: [] }); },
 });
 const V = panel.values; panel.refresh();
 
@@ -226,7 +265,7 @@ let last = performance.now(), fps = 60, beats0 = 0, hits0 = {};
 function step(dt) {
   const b = panel.beats(), C = Confluence.sound, hs = C && C.hits ? C.hits() : {}, over = (n) => Math.floor(b / n) !== Math.floor(beats0 / n);
   const due = (on) => (on === 'beat' ? over(1) : on === '2' ? over(2) : on === 'bar' ? over(4) : !!on && hs[on] !== undefined && hits0[on] !== undefined && hs[on] !== hits0[on]);
-  if (due(V.ringon)) doRing(); if (due(V.surgeon)) doSurge(); beats0 = b; hits0 = { ...hs };
+  if (due(V.ringon)) doRing(); if (due(V.surgeon)) doSurge(); if (V.web && due(V.webon)) doSignal(); S.web = (S.web + Math.max(0, Math.min(b - beats0, dt * 8)) / 4 * V.webrate) % 4096; for (const q of S.sends) q.t += dt; S.sends = S.sends.filter((q) => q.t < V.webtime * 1.6); beats0 = b; hits0 = { ...hs };
   const ease = (was, k) => { const v = C && C.level && V.hear > 0 ? C.level(k) || 0 : 0; return was + (v - was) * Math.min(1, dt * (v > was ? 18 : 4)); }; S.low = ease(S.low, 'bass'); S.high = ease(S.high, 'high');
   S.push *= Math.exp(-dt * 2.2); const more = S.push * 2.2 + S.low * V.hear * 1.2, way = (v) => (v < 0 ? -1 : 1), dz = dt * (V.fly + way(V.fly) * more * 6), du = dt * (V.turn / 60 + way(V.turn) * more * .018);
   S.speed = dt > 0 ? dz / dt : 0; S.t += dt; S.z += dz; S.turn += du; S.band = (S.band + du + dz * V.milktwist / V.long) % 1; S.chg += dt / V.curltime; S.rip += dt * V.ripsp; S.roll = V.rollsp ? (S.roll + dt * V.rollsp) % 360 : S.roll * Math.exp(-dt * 2);
@@ -236,7 +275,7 @@ function step(dt) {
 function curlAt(x) {
   let c = V.shape === 'wave' ? 1 : V.shape === 'change' ? smooth((.5 - .5 * Math.cos((S.chg - x * V.curllag * .25) * 2 * Math.PI) - .5) / (1 - .85 * V.curlrest) + .5) : 0; c += (1 - 2 * c) * S.flipAt; return c * (V.shape === 'tunnel' ? 1 : V.curl);
 }
-const path = new Float32Array(256 * 3 * 4), F = { path };
+const webOf = makeWeb(), path = new Float32Array(256 * 3 * 4), F = { path };
 /** The way ahead: its place and its two directions across, at 256 spots from a little behind you to the end. Returns where it is `look` metres on. */
 function wayAhead(curl) {
   const L = V.long, back = 2 * V.radius, ds = (L + back) / 255, a = V.bendway * D, bx = (V.bend * Math.cos(a) + (V.shape === 'tunnel' ? 0 : V.curlbend * curl)) * D / L, by = V.bend * Math.sin(a) * D / L, tw = V.twist * D / L, n0 = Math.round(back / ds), w = V.wander * 2.2 / L;
@@ -289,11 +328,14 @@ function frame(now) {
   F.uLen = SPANS.map((q) => q * (L + 1.2 * r)); F.uCame = F.uLen.flatMap((q) => [Math.floor(S.z / q), wrap(S.z, q) / q]);
   F.uStar = [V.size * 2.1 * h / 1080, V.lit, V.twinkle, S.t % 5000]; F.uTrail = [V.arc / 360, V.along + V.rush * S.speed * .5, V.gather, V.arcvar]; F.uMove = [S.turn, V.turnvar, S.high * V.hear, V.milky > 0 ? V.milkstars : 0]; F.uTint = [V.warm, V.sparks, V.big, V.traillit * Math.min(1, Math.pow(80 / Math.max(1, V.trails * (V.arc / 360 * 6.28 * r + Math.abs(F.uTrail[1]))), .7))];      // long trails share their light out, as on film
   { const e = at(L); F.uHalo = Math.pow(Math.min(1, Math.hypot(...e) / L), 14); } F.uMist = V.mist; F.uEnd = [V.end * (1 + low * .5), V.reach, V.threads, V.dusk * .1]; F.uBand = [wrap(S.band + V.milkat / 360 + .5, 1), V.milktwist / L, V.milkwide, V.milky]; F.uWall = [Math.cos(lean2) ** 2, Math.sin(lean2) ** 2, low, wrap(S.turn, 1)];
-  { const k = S.turn * V.clturn * 2 * Math.PI; F.uCloud = [V.cloud, V.cloud > 0 ? V.clthick : 0, V.clfar, V.cltorn]; F.uCloud2 = [Math.cos(k), Math.sin(k), V.cllit, 1]; F.uDeep = [V.deep, V.close, V.cluster, V.sky]; F.steps = +V.clfine; F.sky = V.sky > 0 ? (on ? 120000 : 60000) : 0; { const n = Math.hypot(...look) || 1; F.uPole = look.map((v) => v / n); } }
+  { const k = S.turn * V.clturn * 2 * Math.PI; F.uCloud = [V.cloud, V.cloud > 0 ? V.clthick : 0, V.clfar, V.cltorn]; F.uCloud2 = [Math.cos(k), Math.sin(k), V.cllit, 1]; F.uDeep = [V.deep, V.close, V.cluster, V.sky]; F.steps = +V.clfine; F.sky = V.sky > 0 ? Math.round(V.skymany * (on ? 1000 : 500) * (R.phone ? .5 : 1)) : 0; { const n = Math.hypot(...look) || 1; F.uPole = look.map((v) => v / n); } }
   [F.uLamp, F.uLampC] = lamps(c0, c1, low); F.lamps = V.beamlit > 0 ? V.beam : 0; F.uBeam = [V.beamglow, V.beamray, V.beam && V.cloud ? V.beamcloud : 0, V.beamreach]; F.uNat = V.natural;
   F.uNet = [V.net, +V.netgap, V.netn, V.netw]; F.uNet2 = [V.netfine, V.netbreak, Math.max(.6, h / 1080), 0]; F.uWet = [V.mirror, V.blur, V.ripple, S.rip % 4096]; F.uFl = [V.fnet, V.puddles, 0, 0];
   for (const [q, n] of [['uCold', 'c_cold'], ['uWarm', 'c_warm'], ['uSpark', 'c_spark'], ['uEndC', 'c_end'], ['uWallC', 'c_wall'], ['uRingC', 'c_ring'], ['uMilkA', 'c_milk'], ['uMilkB', 'c_milk2'], ['uNetC', 'c_net']]) F[q] = lin(V[n]);
-  F.uFilm = [V.expo, V.contrast, V.sat, V.vig]; F.uFilm2 = [V.glow, 0, S.t, 0]; F.wide = V.glowwide; F.dots = Math.round(V.many * 1000 * (R.phone ? .5 : 1)); F.trails = Math.round(V.trails * 1000 * (R.phone ? .5 : 1));
+  F.web = V.web ? webOf(S.z, { many: V.webn * (R.phone ? .6 : 1), far: L * V.webfar, deep: V.webdeep, radius: r, reach: V.webreach, links: Math.round(V.webk), loose: V.webloose, pair: V.webpair, seed: S.webseed }) : null;
+  if (F.web) { const far = L * V.webfar, one = Math.max(.6, h / 1080); F.uWeb = [F.web.start, V.webw * one, V.webdot * one, V.webpow]; F.uWeb2 = [{ on: 0, signal: 1, draw: 2, flash: 3 }[V.webway], S.web, { own: 0, depth: 1, all: 2 }[V.weborder], V.webcurve]; F.uWeb3 = [V.webbase, V.webtail, V.webflare, far * .12]; F.uWebC = lin(V.c_web); F.uWebOwn = V.webcol === 'own' ? 1 : 0; F.uWebFar = far; F.uTurn = wrap(S.turn, 1); F.uWarmth = V.warm;
+    F.uSend = new Float32Array(32); S.sends.forEach((q, i) => { F.uSend[i * 4] = q.t / V.webtime * far; F.uSend[i * 4 + 1] = q.s; }); }
+  F.uFilm = [V.expo, V.contrast, V.sat, V.vig]; F.uFilm2 = [V.glow, 0, S.t, 0]; F.wide = V.glowwide; F.dots = Math.round(R.phone ? Math.min(V.many * 500, 9e5) : V.many * 1000); F.trails = Math.round(R.phone ? Math.min(V.trails * 500, 2e5) : V.trails * 1000);
   R.draw(F); panel.status(paused ? 'Paused' : Math.round(fps) + ' fps'); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

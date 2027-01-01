@@ -62,7 +62,7 @@ void main(){
     float r = thread(s, v * 4.0, 4096, 4, fs) * 0.9 + thread(s * 4.0, v * 7.0 + 3.0, 16384, 7, fs * 4.0) + thread(s * 16.0, v * 11.0, 65536, 11, fs * 16.0) * 0.8;
     float l = thread(v * 96.0, s / 32.0, 96, 128, fv * 96.0) * 0.9 + thread(v * 480.0, s / 16.0, 480, 256, fv * 480.0) + thread(v * 1900.0, s / 16.0, 1900, 256, fv * 1900.0) * 0.8;
     float n = (r * uWall.x + l * uWall.y) / 2.7; fib = mix(1.0, pow(clamp(n * 1.55, 0.0, 1.6), 4.0) * 1.5, min(uEnd.z, 1.0)); }
-  float ed = edge(v0, d);
+  float ed = edge(v0, d); if (uNet.x > 0.0 && ed < 0.02) discard;
   vec3 c = uEnd.z * uWallC * fib * (uEnd.w * (0.45 + 0.55 * smoothstep(0.0, uTube.y * 0.5, d)) + E * 0.55 + ring * 0.05 + uWall.z * 0.02);
   if (uNet.x > 0.0) {
     float px = uNet.w * uNet2.z, a = lines(s, uNet.y, px, fs) * (0.35 + 0.9 * h3(int(floor(s / uNet.y + 0.5)) & (int(4096.0 / uNet.y) - 1), 5, 1).x), b = lines(v, 1.0 / uNet.z, px, fv) * (0.35 + 0.9 * h3(int(floor(v * uNet.z + 0.5)) % int(uNet.z), 6, 2).x);
@@ -149,6 +149,7 @@ void main(){
   if (uDeep.z > 0.0) { vec3 h = local(d, v); h = vec3(h.x * uCloud2.x - h.y * uCloud2.y, h.x * uCloud2.y + h.y * uCloud2.x, h.z + uForm.z); float n = textureLod(uNoise, h / 32.0 + 0.2, 0.0).r; lit *= mix(1.0, 0.12 + 2.6 * smoothstep(0.42, 0.72, n), uDeep.z); }
   float big = pow(c.y, 40.0 / max(uTint.z, 0.05)), mag = 0.3 + 0.4 * c.z * c.z + 2.0 * big;
   float tw = 1.0 + (uStar.z * 0.8 + 1.3 * uMove.z) * sin(uStar.w * (1.5 + 6.0 * e.x) + e.y * 40.0); lit *= max(tw, 0.05) * (0.10 + 0.9 * pow(c.z, 5.0) + 2.0 * big) * mix(0.35, 1.0, exp(-max(d, 0.0) / (uTube.y * 0.22)));
+  if (gl_VertexID > 800000) { mag *= 0.72; lit *= 0.5; }   // beyond the first 800,000: finer and fainter ones, so that more stars means a richer sky and not a white one
   lit *= smoothstep(1.0, 0.72, f) * smoothstep(0.0, 0.03, f);
   float away = 1.0 / (1.0 + max(gK, 0.0) * 0.9), ring = ringAt(d) * away, E = min(endLight(d), 1.5) * away; vec3 col = mix(uCold, vec3(1.0), 0.45 * q.z); if (q.x < uTint.x) col = mix(uWarm, vec3(1.0), 0.25 * q.z); col = mix(col, heat(warmth(q.x, q.z)), uNat * clamp(0.5 + 0.5 * c.z * c.z + big, 0.0, 1.0)); if (e.y < uTint.y) { col = uSpark; }
   col = mix(col, uEndC * 1.1, 0.6 * smoothstep(0.1, 1.0, E)); lit *= 1.0 + 1.4 * E + 2.6 * ring + 0.9 * uWall.z;
@@ -175,6 +176,46 @@ void main(){ if (uFloorOn > 0.5 && vY < uFloorY) discard;
   vec2 q = (gl_PointCoord - 0.5) * (2.0 * vS.y + 1.0); float r = length(q), x = r / vS.x, end = clamp(1.0 - r / vS.y, 0.0, 1.0), k = exp(-x * x) * 1.5, h = end * end * 0.12 * vS.z / (1.0 + 0.25 * x);
   vec2 m = abs(q) / vS.x; float ray = vS.z * end * end * (exp(-m.y * 1.6) + exp(-m.x * 1.6)) * 0.35;
   o = vec4(vC.rgb * seen() * (k + h + ray), 1.0);
+#endif
+}`;
+/* the network: stars joined by threads of light. Its stars and links come from web.js, ready chosen: aA = metres, place round the wall, depth, a number of its own; aB = the same for the star it is tied to (metres and place as the way there).
+   It turns with the other stars. LINE: a strip along each link; END: the flash where a signal arrives; else the stars themselves */
+const ST_WEB_V = ST_HEAD + ST_LITV + `
+layout(location = 0) in vec4 aA; layout(location = 1) in vec4 aB; uniform vec4 uWeb, uWeb2, uWeb3, uSend[8]; uniform vec3 uWebC, uCold, uWarm; uniform float uTurn, uPxH, uNat, uWarmth, uWebOwn, uWebFar;
+// uWeb: where its first stretch begins, line width px, size of its stars px, brightness; uWeb2: how it is lit (0 steady, 1 signals, 2 draws across, 3 flashes), clock, order (0 own, 1 into the depth, 2 together), bends with the wall; uWeb3: light between signals, tail, flare, width of a sent signal
+out vec4 vC; out vec3 vS; out float vY; out float vDist;
+vec3 heat(float t){ return t < 0.4 ? mix(vec3(1.25, 0.50, 0.14), vec3(1.10, 0.80, 0.46), t / 0.4) : t < 0.62 ? mix(vec3(1.10, 0.80, 0.46), vec3(1.0, 0.97, 0.94), (t - 0.4) / 0.22) : mix(vec3(1.0, 0.97, 0.94), vec3(0.42, 0.62, 1.30), (t - 0.62) / 0.38); }
+vec3 tint(float n){ float pick = fract(n * 7.31), u = fract(n * 31.7); vec3 c = mix(mix(pick < uWarmth ? uWarm : uCold, vec3(1.0), 0.3), heat(pick < uWarmth ? 0.5 * u : 0.55 + 0.45 * u), uNat); return mix(c, uWebC, uWebOwn); }
+float sent(float d){ float s = 0.0; for (int i = 0; i < 8; i++) if (uSend[i].y > 0.0) { float x = (uSend[i].x - d) / uWeb3.w; s += uSend[i].y * (x < 0.0 ? exp(-x * x * 60.0) : exp(-x * 2.2)); } return s; }
+// a star sends when its own moment of the round has come
+float turnOf(float n, float d){ return fract(uWeb2.y + (uWeb2.z < 0.5 ? n : uWeb2.z < 1.5 ? -(d + uForm.z) / 256.0 : 0.0)); }
+float far(float d){ return smoothstep(-1.2 * uTube.x, -0.9 * uTube.x, d) * (1.0 - smoothstep(0.55, 1.0, d / uWebFar)) * mix(0.35, 1.0, exp(-max(d, 0.0) / (uWebFar * 0.35))); }
+const float GO = 0.55;   // the share of a round a signal is on its way
+void main(){ float d0 = aA.x + uWeb.x, v0 = fract(aA.y + uTurn); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vC = vec4(0.0); vS = vec3(1.0); vY = 0.0; vDist = 1.0; gl_PointSize = 1.0;
+#ifdef LINE
+  float along = float(gl_VertexID >> 1) / BITS, side = float(gl_VertexID & 1) * 2.0 - 1.0, d1 = d0 + aB.x, v1 = v0 + aB.y; if (d0 > uWebFar) return;
+  float curl = mix(uCurl.x, uCurl.y, clamp(d0 / uTube.y, 0.0, 1.0)), ok = v1 < 0.0 || v1 > 1.0 ? 1.0 - smoothstep(0.0, 0.12, curl) : 1.0; ok *= 1.0 - 0.999 * smoothstep(0.16, 0.24, abs(aB.y)) * smoothstep(0.0, 0.3, curl); if (ok <= 0.0) return;   // rolled up, the two sides of the seam lie far apart
+  vec3 p, n; { float e = along < 1.0 ? 0.02 : -0.02; vec3 P[2]; for (int i = 0; i < 2; i++) { float t = along + (i == 1 ? e : 0.0); vec3 b; gK = mix(aA.z, aB.z, t); b = local(mix(d0, d1, t), v0 + aB.y * t); if (uWeb2.w < 0.999) { gK = aA.z; vec3 x = local(d0, v0); gK = aB.z; vec3 y = local(d1, v1); b = mix(mix(x, y, t), b, uWeb2.w); } P[i] = b; } vY = P[0].y; p = warp(P[0]); n = (warp(P[1]) - p) * sign(e); }
+  float d = mix(d0, d1, along); vec3 ray = p - uCam; float dist = max(length(ray), 0.05), m = dist / uTube.x; vDist = dist; vec3 s = cross(normalize(n), ray / dist); s /= max(length(s), 1e-4);
+  float px = uWeb.y * min(0.55 + 0.45 / (m + 0.15), 1.9), w = max(px * 0.5, 0.55), grow = w + 0.8, per = dist * uLens.y * 2.0 / uPxH; gl_Position = proud(p + s * side * grow * per); vS = vec3(side * grow, w, 0.0);
+  float u = turnOf(aA.w, d0), lit = 1.0, head = u / GO;
+  if (uWeb2.x > 0.5 && uWeb2.x < 1.5) { float x = head * (1.0 + uWeb3.y) - along, t = uWeb3.y * 0.9 + 0.05; if (uWeb2.z > 0.5 && uWeb2.z < 1.5) { x = turnOf(0.0, d) * 2.2; t *= 0.6; }   /* into the depth: one wave, handed on from star to star */
+    lit = uWeb3.x + 3.2 * (x < 0.0 ? exp(-x * x * 900.0) : exp(-x / t * 2.5)) * smoothstep(1.0, 0.9, u); }
+  else if (uWeb2.x > 2.5) lit = uWeb3.x * 0.3 + 2.4 * exp(-u * 7.0) * smoothstep(0.0, 0.02, u);
+  else if (uWeb2.x > 1.5) { float g = smoothstep(0.0, 1.0, min(u / 0.35, 1.0)) * 1.03, o = smoothstep(0.7, 1.0, u) * 1.03; lit = smoothstep(g, g - 0.03, along) * smoothstep(o - 0.03, o, along + 1e-3) + 2.5 * exp(-pow((along - g) * 14.0, 2.0)) * step(u, 0.36); }
+  lit += sent(d) * 3.0; lit *= 1.0 + 2.2 * ringAt(d) + 0.7 * min(endLight(d), 1.5) + 0.8 * uWall.z;
+  vec3 col = mix(tint(aA.w), tint(aB.w), along); vC = vec4(col * lit * ok * far(d) * uWeb.w * 0.6 * min(1.0, px * 0.5 / 0.55) * edge(fract(mix(v0, v1, along)), d) * smoothstep(0.04, 0.35, m) * (0.55 + 0.45 * abs(along * 2.0 - 1.0)), 1.0);
+#else
+  float me = aA.w, lit = 1.0, flash = 0.0; gK = aA.z; vec3 lp; float d = d0, v = v0;
+#ifdef END
+  float u = turnOf(aA.w, d0) - GO; d += aB.x; v += aB.y; gK = aB.z; me = aB.w; lit = 0.0; if (uWeb2.x > 0.5 && uWeb2.x < 1.5 && uWeb2.z != 1.0 && u > 0.0) flash = exp(-u * 11.0) * smoothstep(1.0 - GO, 0.3, u);
+#else
+  float u = turnOf(uWeb2.z > 0.5 && uWeb2.z < 1.5 ? 0.0 : aA.w, d0); if (uWeb2.x > 0.5) flash = exp(-u * 7.0) * smoothstep(0.0, 0.015, u); flash += sent(d) * 1.2;
+#endif
+  if (d > uWebFar) return; flash *= uWeb3.z; lit = lit + flash * 2.2; if (lit < 0.004) return;
+  lp = local(d, v); vec3 p = warp(lp); vY = lp.y; vDist = length(p - uCam); float m = vDist / uTube.x, near = min(0.32 + 0.8 / (m + 0.12), 3.2), px = uWeb.z * near * (0.55 + 0.9 * pow(fract(me * 13.7), 3.0)) * (1.0 + 0.45 * min(flash, 2.0)); gl_Position = proud(p);
+  float core = max(px * 0.5, 0.6), halo = min(core * 7.0, 140.0); gl_PointSize = 2.0 * halo + 1.0; vS = vec3(core, halo, 0.55 + 0.6 * min(flash, 1.5)); lit *= 1.0 + 2.2 * ringAt(d) + 0.6 * uWall.z;
+  vC = vec4(mix(tint(me), vec3(1.0), 0.35) * lit * far(d) * uWeb.w * 1.5 * min(1.0, px * px * 0.25 / 0.36) * edge(fract(v), d) * smoothstep(0.04, 0.3, m), 1.0);
 #endif
 }`;
 /* the few brightest stars, as a lens draws them: a burnt-out middle, a wide soft glow, thin rays. How much of one shows is asked of the clouds at its middle, so the glow is never cut by a cloud's edge */
