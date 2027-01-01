@@ -4,6 +4,7 @@ const pct = (v) => Math.round(v * 100) + '%', off = (f) => (v) => (v ? f(v) : 'o
 const thousand = (v) => (v ? (v >= 1000 ? (v / 1000).toFixed(2) + 'M' : Math.round(v) + 'k') : 'none');
 const WAVE = { shape: ['wave', 'change'] }, CHG = { shape: 'change' }, FLOOR = { floor: 'on' }, MILK = { milky: '>0' }, NET = (v) => v.net > 0 || v.floor === 'on' && v.fnet > 0;
 const WHEN = [['', 'By hand'], ['beat', 'Each beat'], ['2', '2 beats'], ['bar', 'Each bar'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']];
+const RINGWHEN = [...WHEN.slice(0, 4), ['16', '4 bars'], ['32', '8 bars'], ['gone', 'One at a time'], ...WHEN.slice(4)];   // 'gone': the next sets out when the last has left
 const WEB = { web: 'on' }, WEBGO = { web: 'on', webway: ['signal', 'draw', 'flash'] };
 const BEAM = { beam: '>0' };
 const TABS = [
@@ -142,10 +143,11 @@ const TABS = [
       { k: 'dusk', label: 'Light on the walls', min: 0, max: 3, step: .01, value: .5, format: off(pct), tip: 'A faint light everywhere, so the walls do not go black.' },
     ] },
     { name: 'Rings of light', open: true, rows: [
-      { k: 'ringon', label: 'Sent', options: WHEN, value: 'bar', tip: 'A ring of light runs down the tunnel and lights up the stars it passes. The Ring button (key R) sends one. Hits need a file playing in the Sound tab.' },
+      { k: 'ringon', label: 'Sent', options: RINGWHEN, value: 'bar', tip: 'A ring of light runs down the tunnel and lights up the stars it passes. One at a time: the next sets out when the last has left. The Ring button (key R) sends one. Hits need a file playing in the Sound tab.' },
       { k: 'ringpow', label: 'Strength', min: 0, max: 4, step: .01, value: .8, format: off(pct) },
       { k: 'ringway', label: 'They run', options: [['away', 'Away from you'], ['near', 'Toward you']], value: 'away', seg: true },
-      { k: 'ringtime', label: 'Takes', min: .3, max: 12, step: .05, value: 3.2, format: secs, tip: 'From one end to the other.' },
+      { k: 'ringtime', label: 'Takes', min: .3, max: 12, step: .05, value: 3.2, format: secs, tip: 'From one end to the other. For slower still, turn up Slower.' },
+      { k: 'ringslow', label: 'Slower', min: 1, max: 20, step: .1, value: 1, format: x2, tip: 'Makes the time above this many times longer, up to four minutes from one end to the other. At most eight rings are under way, evenly apart, so slow ones are sent less often.' },
       { k: 'ringwide', label: 'Width', min: .5, max: 60, step: .5, value: 7, format: met },
       { k: 'bulge', label: 'The wall swells', min: -.5, max: .8, step: .01, value: .05, format: (v) => (v ? pct(v) : 'off'), tip: 'The tunnel widens where a ring passes. Below 0 it tightens.' },
     ] },
@@ -234,7 +236,7 @@ let paused = false;
 const S = { t: 0, z: 0, turn: 0, band: 0, chg: .08, flip: 0, flipAt: 0, rip: 0, roll: 0, push: 0, rings: [], low: 0, high: 0, web: 0, webseed: 1, sends: [] };
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const strength = (a, s) => (typeof s === 'number' ? s : 1);
-function doRing(a, s) { if (S.rings.length > 7) S.rings.shift(); S.rings.push({ t: 0, s: strength(a, s), near: V.ringway === 'near' }); }
+function doRing(a, s) { if (S.rings.length > 7) S.rings.shift(); S.rings.push({ t: 0, e: 0, s: strength(a, s), near: V.ringway === 'near' }); }
 function doSurge(a, s) { S.push = Math.min(6, S.push + V.surge * strength(a, s)); }
 function doCurl() { S.flip = S.flip ? 0 : 1; }
 function doWeb() { panel.set('web', V.web ? '' : 'on'); }
@@ -270,12 +272,13 @@ const lin = (h) => [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16)
 let last = performance.now(), fps = 60, beats0 = 0, hits0 = {};
 function step(dt) {
   const b = panel.beats(), C = Confluence.sound, hs = C && C.hits ? C.hits() : {}, over = (n) => Math.floor(b / n) !== Math.floor(beats0 / n);
-  const due = (on) => (on === 'beat' ? over(1) : on === '2' ? over(2) : on === 'bar' ? over(4) : !!on && hs[on] !== undefined && hits0[on] !== undefined && hs[on] !== hits0[on]);
-  if (due(V.ringon)) doRing(); if (due(V.surgeon)) doSurge(); if (V.web && due(V.webon)) doSignal(); S.web = (S.web + Math.max(0, Math.min(b - beats0, dt * 8)) / 4 * V.webrate) % 4096; for (const q of S.sends) q.t += dt; S.sends = S.sends.filter((q) => q.t < V.webtime * 1.6); beats0 = b; hits0 = { ...hs };
+  const due = (on) => (on === 'beat' ? over(1) : on === '2' ? over(2) : on === 'bar' ? over(4) : on === '16' ? over(16) : on === '32' ? over(32) : !!on && hs[on] !== undefined && hits0[on] !== undefined && hs[on] !== hits0[on]);
+  const rt = V.ringtime * V.ringslow, newest = S.rings[S.rings.length - 1];   // rings of their own accord keep apart, so none of the eight is dropped on its way
+  if (V.ringon === 'gone' ? !newest : due(V.ringon) && (!newest || newest.e > 1.15 / 8)) doRing(); if (due(V.surgeon)) doSurge(); if (V.web && due(V.webon)) doSignal(); S.web = (S.web + Math.max(0, Math.min(b - beats0, dt * 8)) / 4 * V.webrate) % 4096; for (const q of S.sends) q.t += dt; S.sends = S.sends.filter((q) => q.t < V.webtime * 1.6); beats0 = b; hits0 = { ...hs };
   const ease = (was, k) => { const v = C && C.level && V.hear > 0 ? C.level(k) || 0 : 0; return was + (v - was) * Math.min(1, dt * (v > was ? 18 : 4)); }; S.low = ease(S.low, 'bass'); S.high = ease(S.high, 'high');
   S.push *= Math.exp(-dt * 2.2); const more = S.push * 2.2 + S.low * V.hear * 1.2, way = (v) => (v < 0 ? -1 : 1), dz = dt * (V.fly + way(V.fly) * more * 6), du = dt * (V.turn / 60 + way(V.turn) * more * .018);
   S.speed = dt > 0 ? dz / dt : 0; S.t += dt; S.z += dz; S.turn += du; S.band = (S.band + du + dz * V.milktwist / V.long) % 1; S.chg += dt / V.curltime; S.rip += dt * V.ripsp; S.roll = V.rollsp ? (S.roll + dt * V.rollsp) % 360 : S.roll * Math.exp(-dt * 2);
-  S.flipAt += (S.flip - S.flipAt) * (1 - Math.exp(-dt * 1.1)); for (const r of S.rings) r.t += dt; S.rings = S.rings.filter((r) => r.t < V.ringtime * 1.15);
+  S.flipAt += (S.flip - S.flipAt) * (1 - Math.exp(-dt * 1.1)); for (const r of S.rings) { r.t += dt; r.e += dt / rt; } S.rings = S.rings.filter((r) => r.e < 1.15);
 }
 /** How far the wall is curled up, 0..1; x: 0 here, 1 at the far end. */
 function curlAt(x) {
@@ -330,7 +333,7 @@ function frame(now) {
   const up = u[1] < 0 ? u.map((v) => -v) : u; Object.assign(F, { uCam: [cx, cy, 0], uFwd: f, uRight: x.map((v, i) => v * c + up[i] * s), uUp: up.map((v, i) => v * c - x[i] * s), uLens: [hh * a, hh] });
   const wrap = (v, m) => v - Math.floor(v / m) * m, low = S.low * V.hear, lean2 = Math.atan2(Math.abs(V.along) + .001, V.arc / 360 * 2 * Math.PI * r + .002);
   F.uTube = [r, L, V.narrow, V.mouth]; F.uForm = [V.sway, V.uneven, wrap(S.z, 4096), V.bulge]; F.uCurl = [c0, c1]; F.uRingW = V.ringwide;
-  F.uRings = new Float32Array(32); S.rings.forEach((g, i) => { const e = g.t / V.ringtime, d = (g.near ? 1 - e : e) * (L + 2 * V.ringwide) - V.ringwide; F.uRings[i * 4] = d; F.uRings[i * 4 + 1] = g.s * V.ringpow * Math.min(1, e * 12) * (1 - smooth((e - .8) / .3)); });
+  F.uRings = new Float32Array(32); S.rings.forEach((g, i) => { const e = g.e, d = (g.near ? 1 - e : e) * (L + 2 * V.ringwide) - V.ringwide; F.uRings[i * 4] = d; F.uRings[i * 4 + 1] = g.s * V.ringpow * Math.min(1, Math.max(e * 12, g.t * 1.5)) * (1 - smooth((e - .8) / .3)); });
   F.uLen = SPANS.map((q) => q * (L + 1.2 * r)); F.uCame = F.uLen.flatMap((q) => [Math.floor(S.z / q), wrap(S.z, q) / q]);
   F.uStar = [V.size * 2.1 * h / 1080, V.lit, V.twinkle, S.t % 5000]; F.uTrail = [V.arc / 360, V.along + V.rush * S.speed * .5, V.gather, V.arcvar]; F.uMove = [S.turn, V.turnvar, S.high * V.hear, V.milky > 0 ? V.milkstars : 0]; F.uTint = [V.warm, V.sparks, V.big, V.traillit * Math.min(1, Math.pow(80 / Math.max(1, V.trails * (V.arc / 360 * 6.28 * r + Math.abs(F.uTrail[1]))), .7))];      // long trails share their light out, as on film
   { const e = at(L); F.uHalo = Math.pow(Math.min(1, Math.hypot(...e) / L), 14); } F.uMist = V.mist; F.uEnd = [V.end * (1 + low * .5), V.reach, V.threads, V.dusk * .1]; F.uBand = [wrap(S.band + V.milkat / 360 + .5, 1), V.milktwist / L, V.milkwide, V.milky]; F.uWall = [Math.cos(lean2) ** 2, Math.sin(lean2) ** 2, low, wrap(S.turn, 1)];
