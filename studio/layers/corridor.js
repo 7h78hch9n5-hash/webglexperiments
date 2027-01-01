@@ -3,7 +3,7 @@
    wall and the Variation), so any place in it always looks the same, however it was reached. Without sound everything set to audio follows
    the tempo; trails and feedback keep their length at any frame rate, and after a jump their last moments are drawn first. Ground can be
    see-through. Left out: its own track, the microphone, Randomise and the tempo (the studio's Signals do that).
-   Level with the gallery's working copy of 2026-12-21 (reverse, constant roll, network, lens, haze, wet floor). */
+   Level with the gallery's working copy of 2026-12-30 (light streaks and end wall too: experiments/corridor/src/streaks.js is shared by both). */
 import { hash1, watch, lens } from './util.js';
 import threshold from './threshold.js';
 
@@ -12,7 +12,7 @@ const lerp  = (a,b,t)=> a+(b-a)*t;
 
 const DEFAULTS = {
   // motion
-  speed:12, audioSpeed:0, beatSurge:0, sway:0, roll:0, rollSpeed:0, dir:0, eye:0,
+  speed:12, audioSpeed:0, beatSurge:0, sway:0, roll:0, rollSpeed:0, dir:0, eye:0, aside:0,
   // hallway
   width:15, height:11, blockLen:16, lenVar:0.45, bands:3,
   step:2.1, thickness:9, splitChance:0.4, gap:0,
@@ -56,10 +56,20 @@ const DEFAULTS = {
   dof:0, dofFocus:40, dofBokeh:1,
   haze:0, hazeLit:1, hazeAmb:0.15, hazeDepth:120, hazePatch:0.3, hazeCol:'#8fa6c8',
   wet:0, wetRough:0.4, wetRipple:0.3, wetPuddle:0,
+  // light streaks and the end wall
+  stWhere:0, stAmt:1, stFine:1, stWidth:1, stRun:0.55, stFlow:1, stSound:0.6, stLag:0.6, stBeat:0.25,
+  stRise:0, stUneven:0.8, stSwell:0, stGrow:0, stGrowSp:1, stGrowTall:0.6, stPush:0,
+  stDeep:'#0626c8', stMain:'#1e8cff', stHot:'#d2f6ff', stAlt:'#7dffd2', stAltS:0.12,
+  endOn:0, endDist:70, endSplit:0.45, endSecs:4, endGrain:0.7, endBright:1, endText:1,
   // sound and beat
   sens:1, beatFrom:0, seed:1, clear:0
 };
 
+/* the bare room the light streaks are shown in: flat walls, no edges, dots, network or flashes, a floor like a dark mirror */
+const STREAK_ROOM = {width:26, height:12, step:0, stepChance:0, moveAmp:0, corner:0, aside:-0.62, eye:-0.12, speed:7, fov:76, fog:0.004,
+  edge:0, edgeAudio:0, flash:0, shimmer:0, pulse:0, eFrame:0, eDepth:0, eBack:0, wire:0, dots:0, links:0, flAmt:0,
+  wet:1.1, wetRough:0.12, wetRipple:0.05, wetPuddle:0, trails:0, chroma:0.12, distort:0, vignette:0.2, flBright:0,
+  glow:0.55, glowThresh:0.4, glowRadius:1.8, halation:0.25, halHue:0.58};
 const PRESETS = {
   'Cathedral':{width:34,height:26,blockLen:24,bands:2,step:3.4,thickness:16,fog:0.008,
                speed:14,fov:80,trailLen:0.6,eye:-0.4,glow:0.9,halation:0.7,moveAmp:0},
@@ -79,6 +89,12 @@ const PRESETS = {
                openings:0.15,speed:24,halation:0.8},
   'After rain':{wet:1, wetRough:0.5, wetRipple:0.35, wetPuddle:0.45, haze:0.6, hazeLit:1.4, hazeAmb:0.1,
                flAmt:0.18, flRate:1.2, flHold:0.35, flBright:1.1, flCol2:'#5aa8ff', flMix:0.4, edge:0.22, speed:9},
+  'Blue room':Object.assign({}, STREAK_ROOM, {stWhere:1, endOn:1, endDist:27, endSplit:0.4, endSecs:3.5, stRise:0.5, stGrow:0.7, stSwell:0.3}),
+  'Light tunnel':Object.assign({}, STREAK_ROOM, {width:16, height:11, aside:0, eye:-0.15, speed:16, fov:84, stWhere:6, stRun:0.8, stFlow:2, stFine:0.8,
+               stLag:1.2, stSound:0.7, endDist:110, endOn:1, endSplit:0, wet:0, veil:0.3, stAmt:0.75, stRise:1.1, stSwell:0.5}),
+  'Red shift':Object.assign({}, STREAK_ROOM, {width:20, height:12, aside:0, speed:9, stWhere:3, endOn:1, endDist:60, endSplit:0.3, stLag:1,
+               stDeep:'#a3060a', stMain:'#ff4a1c', stHot:'#ffe6c4', stAlt:'#ff5fa8', stAltS:0.1,
+               stRise:0.15, stGrow:1.1, stGrowSp:1.4, stGrowTall:0.9, stPush:0.5}),
   'Vortex':   {feedback:0.62,fbZoom:1.035,fbRot:0.004,trailLen:0.15,glow:1.1,halation:0.9,
                chroma:1.2,distort:0.28,speed:30,flAmt:0.18,flMode:2,wireAmt:0.4}
 };
@@ -102,7 +118,8 @@ const GROUPS = [
     {k:'sway',       l:'Sway',        min:0, max:5,  s:0.1},
     {k:'roll',       l:'Roll sway',   min:0, max:0.6,s:0.01},
     {k:'rollSpeed',  l:'Constant roll', min:-90, max:90, s:1},
-    {k:'eye',        l:'Eye level',   min:-0.8, max:0.8, s:0.05}
+    {k:'eye',        l:'Eye level',   min:-0.8, max:0.8, s:0.05},
+    {k:'aside',      l:'Stand aside', min:-0.9, max:0.9, s:0.02}
   ]},
   {name:'Hallway', rebuild:true, items:[
     {k:'seed',       l:'Variation',    min:1, max:999, s:1},
@@ -198,6 +215,39 @@ const GROUPS = [
     {k:'wetRipple', l:'Ripples',   min:0, max:1, s:0.05},
     {k:'wetPuddle', l:'Puddles',   min:0, max:1, s:0.05}
   ]},
+  {name:'Light streaks', choices:[
+    {k:'stWhere', l:'On', opts:['Off','Left','Right','Sides','Floor & ceiling','All but floor','All walls']}
+  ], items:[
+    {k:'stAmt',   l:'Brightness',  min:0, max:3, s:0.05},
+    {k:'stFine',  l:'How many lines', min:0.3, max:3, s:0.05},
+    {k:'stWidth', l:'Thickness',   min:0.3, max:3, s:0.05},
+    {k:'stRun',   l:'Broken up',   min:0, max:1, s:0.05},
+    {k:'stFlow',  l:'Flow',        min:-4, max:4, s:0.1},
+    {k:'stSound', l:'Follows the sound', min:0, max:1, s:0.05},
+    {k:'stLag',   l:'Sound runs along', min:0, max:3, s:0.05},
+    {k:'stBeat',  l:'Beat lift',   min:0, max:2, s:0.05},
+    {k:'stAltS',  l:'Accent share', min:0, max:0.5, s:0.01},
+    {k:'stDeep',  l:'Deep',   type:'color'},
+    {k:'stMain',  l:'Main',   type:'color'},
+    {k:'stHot',   l:'Bright', type:'color'},
+    {k:'stAlt',   l:'Accent', type:'color'}
+  ]},
+  {name:'Moving up', items:[
+    {k:'stRise',     l:'Rise',        min:-4, max:4, s:0.05},
+    {k:'stSwell',    l:'Swell',       min:0, max:1, s:0.05},
+    {k:'stGrow',     l:'Growing bands', min:0, max:2, s:0.05},
+    {k:'stGrowSp',   l:'Growing speed', min:-4, max:4, s:0.1},
+    {k:'stGrowTall', l:'How tall',    min:0.1, max:1, s:0.05},
+    {k:'stUneven',   l:'Different speeds', min:0, max:1, s:0.05},
+    {k:'stPush',     l:'Moves with the beat', min:0, max:1, s:0.05}
+  ]},
+  {name:'End wall', items:[
+    {k:'endDist',  l:'Distance',      min:12, max:250, s:1},
+    {k:'endSplit', l:'Streaks run on for', min:0, max:1, s:0.01},
+    {k:'endSecs',  l:'Seconds shown', min:0.5, max:6, s:0.1},
+    {k:'endGrain', l:'Grain',         min:0, max:1, s:0.05},
+    {k:'endBright',l:'Brightness',    min:0, max:2, s:0.05}
+  ], toggles:[{k:'endOn', l:'End wall'}, {k:'endText', l:'Small print'}]},
   {name:'Wall colours', items:[
     {k:'wallMix', l:'Tint amount', min:0, max:1, s:0.02},
     {k:'colL', l:'Left',    type:'color'},
@@ -323,6 +373,31 @@ const TIPS = {
   hazeDepth:"How far you can see before the haze thickens.",
   hazePatch:"Uneven, slowly drifting haze instead of an even one.",
   hazeCol:"Colour of the haze's own glow.",
+  aside:"Where you stand across the hallway: nearer the left wall below 0, nearer the right one above.",
+  stWhere:"Which walls carry fine lines of light.",
+  stAmt:"How bright the lines are.",
+  stFine:"How many lines lie side by side.",
+  stWidth:"How thick each line is.",
+  stRun:"0 = every line is even along its length, 1 = they break up into stretches of light.",
+  stFlow:"How fast the light slides along the lines, and which way.",
+  stSound:"How much the lines follow the sound: low tones light the bottom of the wall, high ones the top.",
+  stLag:"Seconds a sound takes to run along the wall, coming from the end of the hallway. 0 = everywhere at once.",
+  stBeat:"How much brighter they get on a beat.",
+  stRise:"The lines travel up the wall. Below 0 they sink.",
+  stSwell:"Each line grows wide and thin again, at its own pace.",
+  stGrow:"Tall bands of light that grow up the wall and then let go or fade. This is how bright they are.",
+  stGrowSp:"How fast the bands grow. Below 0 they grow down from the top.",
+  stGrowTall:"How far up the wall a band can reach.",
+  stUneven:"0 = everything moves at one speed, 1 = some lines crawl while others race past.",
+  stPush:"0 = an even movement, 1 = it surges on every beat and rests in between.",
+  stAltS:"How many lines take the accent colour.",
+  endOn:"Closes the hallway with a wall that plays the sound as a picture: low tones at the bottom, high ones at the top.",
+  endDist:"How far ahead the end wall stands. It stays that far ahead.",
+  endSplit:"How far the lines of the side wall run on across the end wall before the sound picture begins.",
+  endSecs:"How many seconds of sound the picture shows.",
+  endGrain:"Prints the sound picture in fine specks.",
+  endBright:"How bright the end wall is.",
+  endText:"A small caption at the top of the end wall: the file and where it is, or the running time and the tempo.",
   eye:"Height in the corridor: -0.8 skims the floor, 0.8 rides the ceiling.",
   width:"Clear width of the hallway between the side walls.",
   height:"Clear height between floor and ceiling.",
@@ -446,7 +521,7 @@ const DEG = {streakAngle:1, starAngle:1, fov:1, twist:1};
 const UNIT = {rollSpeed:'°/s'};
 const fmt = (v, s)=> s >= 1 ? String(Math.round(v)) : s >= 0.05 ? String(Math.round(v*100)/100) : v.toFixed(3);
 /* rows that only show while the thing they belong to is on */
-const on = k => ({[k]:'on'}), some = k => ({[k]:'>0'}), WHEN = {
+const on = k => ({[k]:'on'}), some = k => ({[k]:'>0'}), LIT = {stWhere:['o1','o2','o3','o4','o5','o6']}, WHEN = {
   moveSet:{moveMode:['o4','o5','o6']}, moveAtk:{moveMode:['o4','o5','o6']}, moveDec:{moveMode:['o4','o5','o6']}, moveStag:{moveMode:'o6'},
   splitChance:{organic:'off'}, merge:on('organic'), recut:on('organic'), seamDrift:on('organic'), flarePeriod:some('flare'),
   edgeHue:some('edgeSat'), pulseW:some('pulse'), eDash:{eStyle:['o1','o2','o3','o4']}, vxSize:on('verts'), vxBright:on('verts'), wireAmt:on('wire'),
@@ -457,7 +532,10 @@ const on = k => ({[k]:'on'}), some = k => ({[k]:'>0'}), WHEN = {
   wetRough:some('wet'), wetRipple:some('wet'), wetPuddle:some('wet'), dofFocus:some('dof'), dofBokeh:some('dof'),
   hazeLit:some('haze'), hazeAmb:some('haze'), hazeDepth:some('haze'), hazePatch:some('haze'),
   streakLen:some('streak'), streakAngle:some('streak'), starArms:some('star'), starLen:some('star'), starAngle:some('star'), ghostCount:some('ghosts'), ghostSpread:some('ghosts'),
-  fbZoom:some('feedback'), fbRot:some('feedback'), trailLen:on('trails'), halHue:some('halation')
+  fbZoom:some('feedback'), fbRot:some('feedback'), trailLen:on('trails'), halHue:some('halation'),
+  ...Object.fromEntries(['stAmt','stFine','stWidth','stRun','stFlow','stSound','stLag','stBeat','stAltS','stRise','stSwell','stGrow','stUneven','stPush'].map(k => [k, LIT])),
+  stGrowSp:{stWhere:LIT.stWhere, stGrow:'>0'}, stGrowTall:{stWhere:LIT.stWhere, stGrow:'>0'},
+  endDist:on('endOn'), endSplit:on('endOn'), endSecs:on('endOn'), endGrain:on('endOn'), endBright:on('endOn'), endText:on('endOn')
 };
 const enc = (k, v) => KIND[k] === 'tog' ? (v ? 'on' : 'off') : KIND[k] === 'pick' ? 'o'+v : v;
 const dec = (k, v) => KIND[k] === 'tog' ? (v === 'on' ? 1 : 0) : KIND[k] === 'pick' ? +String(v).slice(1) : v;
@@ -488,6 +566,7 @@ const TABS = [
   {id:'hallway', name:'Hallway', groups:[grp('Hallway'), grp('Hallway shape', 'Shape')]},
   {id:'edges', name:'Edges', groups:[grp('Edges'), grp('Edge dots'), grp('Network')]},
   {id:'faces', name:'Faces', groups:[grp('Face flashes'), grp('Wet floor'), {name:'Wall colours', rows:[{type:'note', text:'Ready-made colours for the four walls:'}, themes].concat(rowsOf('Wall colours'))}]},
+  {id:'streaks', name:'Streaks', groups:[grp('Light streaks'), grp('Moving up'), grp('End wall')]},
   {id:'lens', name:'Lens', groups:[grp('Lens'), grp('Depth of field'), grp('Haze'), grp('Flare'), grp('Feedback')]}
 ];
 const HEAVY = Object.keys(NEEDS).filter(k => NEEDS[k]).concat('moveAmp').filter((k, i, a) => a.indexOf(k) === i);
@@ -843,6 +922,7 @@ const fadeScene = new THREE.Scene();
 fadeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), fadeMat));
 
 /* ================= shared uniforms ================= */
+const STREAKS = CorridorStreaks, STMOVE = STREAKS.motion();         // [studio] the gallery page's own file (loaded by load below)
 const U = {
   uTime:{value:0}, uMode:{value:1}, uAmp:{value:0}, uMSpeed:{value:0.6}, uBeat:{value:0},
   uColor:{value:new THREE.Color(0xffffff)}, uBg:{value:new THREE.Color(0x000000)},
@@ -868,7 +948,11 @@ const U = {
   uLkBase:{value:0.1}, uLkBeat:{value:0}, uLkWay:{value:1},
   uLkCol:{value:new THREE.Color(0xffffff)}, uNdSize:{value:1.2},
   uRefl:{value:null}, uWet:{value:new THREE.Vector4(0,0.4,0.3,0)}, uUp:{value:new THREE.Vector3(0,1,0)},
-  uUpS:{value:new THREE.Vector2(0,1)}, uRes:{value:new THREE.Vector2(1,1)}, uTravel:{value:0}
+  uUpS:{value:new THREE.Vector2(0,1)}, uRes:{value:new THREE.Vector2(1,1)}, uTravel:{value:0},
+  uStTex:{value:null}, uStA:{value:new THREE.Vector4(0,1,1,0)}, uStB:{value:new THREE.Vector4()}, uStHead:{value:new THREE.Vector2(0,40)},
+  uStDeep:{value:new THREE.Color()}, uStMain:{value:new THREE.Color()}, uStHot:{value:new THREE.Color()}, uStAlt:{value:new THREE.Color()},
+  uStOn:{value:new THREE.Vector4()}, uStBox:{value:new THREE.Vector4(1,1,1,1)}, uStEnd:{value:new THREE.Vector2(-70,1)},
+  uStRise:{value:STMOVE.rise}, uStSwell:{value:STMOVE.swell}, uStBand:{value:STMOVE.band}, uStGrow:{value:0}
 };
 
 const MOTION = `
@@ -950,7 +1034,7 @@ const FLASH_FN = `
         slot = floor(sp);
         env = exp(-(fract(sp) / max(uFlRate, 0.0001)) / max(uFlHold, 0.01));
       }
-      return step(hsh(slot*13.37 + aFlash*57.3), uFlAmt) * env * allow;
+      return step(hsh(slot*13.37 + aFlash*57.3), uFlAmt) * step(0.001, uFlAmt) * env * allow;
     }`;
 
 const EDGE_VS = MOTION + `
@@ -1010,9 +1094,12 @@ const wireMat = new THREE.ShaderMaterial({
 /* solid faces. flat by default; sheen and gloss give them a polished surface,
    and a flashing block carries that highlight in the flash colour. */
 const fillMat = new THREE.ShaderMaterial({
-  uniforms:U,
+  uniforms:U, extensions:{derivatives:true},
   vertexShader: MOTION + FLASH_FN + `
     attribute vec3 aNorm;
+    attribute vec3 aCross;             // the place in the cross-section (across, up), and how much of the streaks this face shows
+    uniform vec4 uStOn;                // which walls carry light streaks: left, right, floor, ceiling
+    varying vec4 vSt;
     uniform vec3 uFlEdgeCol;
     varying vec3 vN; varying vec3 vV; varying vec3 vC; varying vec3 vH;
     varying float vFl; varying vec3 vW; varying float vFloor;
@@ -1020,6 +1107,7 @@ const fillMat = new THREE.ShaderMaterial({
       vec4 wp = modelMatrix * vec4(position, 1.0);
       wp.xyz = moved(wp.xyz);
       vW = wp.xyz; vFloor = (aWall > 1.5 && aWall < 2.5) ? 1.0 : 0.0;
+      vSt = vec4(aCross, aWall < 0.5 ? uStOn.x : aWall < 1.5 ? uStOn.y : aWall < 2.5 ? -uStOn.z : -uStOn.w);
       vN = aNorm;
       vV = wp.xyz - cameraPosition;
       vC = tintFor(vec3(1.0));
@@ -1033,6 +1121,8 @@ const fillMat = new THREE.ShaderMaterial({
     uniform sampler2D uRefl; uniform vec4 uWet; uniform vec3 uUp; uniform vec2 uUpS, uRes; uniform float uTravel, uTime;
     varying vec3 vN; varying vec3 vV; varying vec3 vC; varying vec3 vH;
     varying float vFl; varying vec3 vW; varying float vFloor;
+    varying vec4 vSt; uniform vec4 uStBox; uniform vec2 uStEnd;
+` + STREAKS.GLSL + `
     float wh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
       return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -1048,7 +1138,7 @@ const fillMat = new THREE.ShaderMaterial({
       vec3 outc = uBg + uPolar*col*amt*fog;
       /* wet floor: the hallway seen in the floor's top faces. The mirror picture is the scene drawn once more from
          under the floor; here it is rippled, pulled into streaks up and down, and kept to the puddles. */
-      if (uWet.x > 0.0 && vFloor > 0.5 && abs(dot(N, uUp)) > 0.7){
+      if (uWet.x > 0.0 && vFloor > 0.5 && (abs(dot(N, uUp)) > 0.7 || (uStBox.w > 0.5 && abs(vSt.y + uStBox.y) < 0.03))){       // (or a block's end peeping through a joint, level with the floor)
         vec2 uv = gl_FragCoord.xy / uRes;
         vec2 fp = vec2(vW.x, vW.z - uTravel);
         float pud = mix(1.0, smoothstep(0.38, 0.62, wn(fp*0.07)*0.65 + wn(fp*0.21 + 9.0)*0.35), uWet.w);
@@ -1063,11 +1153,75 @@ const fillMat = new THREE.ShaderMaterial({
         float fr = mix(0.3, 1.0, pow(1.0 - ndv, 2.0));               // a floor mirrors more the flatter you look at it
         outc += (r - uBg) * uWet.x * fr * pud;
       }
+      /* light streaks: by height on the side walls, by the distance from the corner on the floor and the ceiling */
+      if (vSt.w != 0.0){
+        bool sideW = vSt.w > 0.0;
+        float y = sideW ? vSt.y : vSt.x;
+        float n = sideW ? (vSt.y + uStBox.y)/(uStBox.y + uStBox.z) : 1.0 - abs(vSt.x)/uStBox.x;
+        float px = max(fwidth(y), 1e-5);
+        float ago = abs(vW.z - uStEnd.x)/60.0*uStB.z;                  // the sound comes from the end wall and runs along
+        outc += uPolar*streaks(y, clamp(n, 0.0, 1.0), vW.z - uTravel, ago, px)*(sideW && abs(abs(vSt.x) - uStBox.x) < 0.03 ? 1.0 : vSt.z)*fog;
+      }
       gl_FragColor = vec4(outc, 1.0);
     }`,
   side:THREE.DoubleSide,
   polygonOffset:true, polygonOffsetFactor:1.4, polygonOffsetUnits:1.4
 });
+
+/* the end wall: stays a set distance ahead. Next to a wall with streaks their lines run on across it; the rest plays the sound as a
+   picture, newest at the upright line. Its corners are given in the cross-section, so it bends and leans with the hallway. */
+const endU = {uPan:{value:new THREE.Vector4(0.45,4,0.7,1)}, uPanX:{value:new THREE.Vector4()}, uCap:{value:null}, uCapBox:{value:new THREE.Vector4(0,0,1,0)}};
+const endMat = new THREE.ShaderMaterial({
+  uniforms:Object.assign({}, U, endU), extensions:{derivatives:true}, side:THREE.DoubleSide,
+  vertexShader:`
+    varying vec2 vP; varying vec3 vW;
+    void main(){ vP = position.xy; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+  fragmentShader:`
+    uniform vec3 uBg; uniform float uPolar, uFog, uTravel; uniform vec4 uStBox;
+    uniform vec4 uPan;                    // where the upright line stands, seconds shown, grain, brightness
+    uniform vec4 uPanX;                   // which way is right on the screen, laid out from: 0 left, 1 right, 2 both sides; small print on; time
+    uniform sampler2D uCap; uniform vec4 uCapBox;
+    varying vec2 vP; varying vec3 vW;
+` + STREAKS.GLSL + `
+    void main(){
+      float y = vP.y, n = (y + uStBox.y)/(uStBox.y + uStBox.z), x = vP.x/uStBox.x;
+      vec3 c = vec3(0.0);
+      float pyy = max(fwidth(y), 1e-5), pxx = max(fwidth(vP.x), 1e-5);
+      if (abs(x) < 1.0 && n > 0.0 && n < 1.0){
+        float q = uPanX.y > 1.5 ? 1.0 - abs(x) : uPanX.y > 0.5 ? 0.5 - 0.5*x : 0.5 + 0.5*x;
+        float wide = uPanX.y > 1.5 ? uStBox.x : 2.0*uStBox.x;
+        float dq = (q - uPan.x)*wide;                                    // from the upright line, in the hallway's measure
+        c += uStDeep*0.035;                                              // a lit screen is never quite black
+        if (dq < 0.0) c += streaks(y, n, vW.z - uTravel, 0.0, pyy);
+        else {
+          float m = n/0.88;
+          if (m < 1.0){
+            float ago = dq/max((1.0 - uPan.x)*wide, 0.01)*uPan.y;
+            float v = heard(m, ago);
+            // printed in fine specks: each is lit or dark by chance, more of them the louder it is there
+            vec2 cell = vec2(ago*90.0, y*22.0), id = vec2(floor(cell.x - uPanX.w*90.0), floor(cell.y));
+            float tiny = smoothstep(0.5, 1.4, max(fwidth(y)*22.0, pxx/max((1.0 - uPan.x)*wide, 0.01)*uPan.y*90.0));
+            float h = sh(id + 7.0), sp = smoothstep(h - 0.12, h + 0.12, v*1.15)*(0.55 + 0.9*sh(id + 51.0));
+            float s = mix(v, mix(sp, v, tiny*0.7)*(0.35 + 0.9*v), uPan.z);
+            c += 1.0 - exp(-(uStDeep*s*1.3 + uStMain*smoothstep(0.25, 0.95, s)*1.1 + uStHot*smoothstep(0.7, 1.35, s + 0.35*exp(-n*9.0)*v) + uStAlt*uStB.w*3.0*smoothstep(0.85, 1.1, s))*1.2);
+          }
+        }
+        if (uPan.x > 0.01) c += mix(uStHot, uStAlt, 0.25)*0.75*exp(-pow(dq/max(0.035, pxx*0.7), 2.0))*min(1.0, 0.05/pxx);
+        if (uPanX.z > 0.5){
+          vec2 t = (vec2(vP.x*uPanX.x, y) - uCapBox.xy)/uCapBox.z*vec2(1.0, 512.0/96.0);
+          if (t.x > 0.0 && t.x < 1.0 && t.y > 0.0 && t.y < 1.0) c += uStHot*0.85*texture2D(uCap, t).r;
+        }
+        c *= uPan.w;
+      }
+      float fog = exp(-pow(length(vW - cameraPosition)*uFog, 2.0));
+      gl_FragColor = vec4(uBg + uPolar*c*fog, 1.0);
+    }`
+});
+const endWall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), endMat);
+endWall.visible = false; endWall.frustumCulled = false; scene.add(endWall);
+let endSize = '';
+const SOUND = STREAKS.sound(), CAPTION = STREAKS.captions();
+U.uStTex.value = SOUND.tex; endU.uCap.value = CAPTION.tex;
 
 /* flashing surfaces: whole inner faces, or one cell of the grid at a time */
 const FLASH_VS = colExpr => MOTION + FLASH_FN + `
@@ -1313,7 +1467,7 @@ function newS(){
   const g = ()=>({P:[],S:[],A:[],W:[]});
   const gf = ()=>{ const x = g(); x.F = []; return x; };   // carries flash timing
   const gl = ()=>{ const x = g(); x.L = []; return x; };   // carries distance along the run
-  const f = g(); f.N = []; f.F = [];
+  const f = g(); f.N = []; f.F = []; f.C = [];
   return {fill:f, inn:gl(), bk:gl(), dp:gl(), wr:gl(),
           fc:gf(), cell:gf(), fe:gf(), vx:g(),
           dot:{P:[],P1:[],P2:[],P3:[],S:[],A:[],W:[],Ph:[]}};
@@ -1325,6 +1479,7 @@ function geom(g){
   b.setAttribute('aAxis',    new THREE.Float32BufferAttribute(g.A, 3));
   b.setAttribute('aWall',    new THREE.Float32BufferAttribute(g.W, 1));
   if (g.N)  b.setAttribute('aNorm',  new THREE.Float32BufferAttribute(g.N, 3));
+  if (g.C)  b.setAttribute('aCross', new THREE.Float32BufferAttribute(g.C, 3));
   if (g.P1){
     b.setAttribute('aP1', new THREE.Float32BufferAttribute(g.P1, 3));
     b.setAttribute('aP2', new THREE.Float32BufferAttribute(g.P2, 3));
@@ -1391,8 +1546,9 @@ function emitBlock(S, Q0, Q1, axis, seed, wi){
     return [n[0]/L, n[1]/L, n[2]/L];
   };
   const quad = (A,B,C,D)=>{
-    const n = nrm(A,B,D);
-    for (const p of [A,B,C, A,C,D]){ pv(S.fill,p); S.fill.N.push(n[0],n[1],n[2]); }
+    const n = nrm(A,B,D), c = wi < 2 ? 4 : 3;
+    const lies = Math.abs(A[c]-B[c]) + Math.abs(A[c]-D[c]) > 1e-4 ? 1 : 0.1;      // a face along which nothing changes would be one flat band of light
+    for (const p of [A,B,C, A,C,D]){ pv(S.fill,p); S.fill.N.push(n[0],n[1],n[2]); S.fill.C.push(p[3],p[4],lies); }
   };
   quad(Q0[0],Q0[1],Q0[2],Q0[3]);
   quad(Q1[3],Q1[2],Q1[1],Q1[0]);
@@ -1520,7 +1676,7 @@ function emitPiece(w, a, b, z0, z1){
   const seed = rng();
   const wi = WALLS.indexOf(w);
 
-  const pl = (u,v,z)=> place(u, v, z, o.basePz);
+  const pl = (u,v,z)=>{ const q = place(u, v, z, o.basePz); q.push(u, v); return q; };      // it keeps its place in the cross-section too
   let Q0, Q1;
   if (isX){
     Q0 = [pl(ci,a,z0), pl(ci,b,z0), pl(ci,b,z1), pl(ci,a,z1)];
@@ -1868,6 +2024,69 @@ function pace(){
   return avg;
 }
 
+/* ================= light streaks and the end wall ================= */
+const ST_WALLS = [[0,0,0,0],[1,0,0,0],[0,1,0,0],[1,1,0,0],[0,0,1,1],[1,1,0,1],[1,1,1,1]];
+const mmss = s => { s = Math.max(0, Math.floor(s)); return String(Math.floor(s/60)).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); };
+let stFlow = 0, stBeat = 0, stHead = 0, stHeadAt = 0, ears = null, bytes = null;
+/* the song as streaks.js wants it: known by its name and length */
+const song = ()=>{ const C = window.Confluence && window.Confluence.sound, b = C && C.buffer && C.buffer(); return b ? {name:C.name + '|' + b.length, buffer:()=> b, label:C.name, dur:b.duration} : null; };
+const usesSound = ()=> !!(P.stWhere || P.endOn);
+function streakSource(b){
+  const s = song(), o = {pos:null, live:null, beat:b, bps:tempo/60, name:'Corridor', dur:0}, C = window.Confluence && window.Confluence.sound;
+  SOUND.look(s);
+  if (s){ o.pos = t; o.name = String(s.label || 'Sound').replace(/\.[a-z0-9]+$/i, ''); o.dur = s.dur; return o; }
+  ears = C && C.ears ? C.ears() : null;
+  if (ears){
+    if (!bytes || bytes.length !== ears.frequencyBinCount) bytes = new Uint8Array(ears.frequencyBinCount);
+    ears.getByteFrequencyData(bytes);
+    const nyq = ears.context.sampleRate/2, n = bytes.length;
+    o.live = hz => { const x = hz/nyq*n, i = Math.min(n-2, Math.floor(x)), g = x-i; return Math.pow((bytes[i]*(1-g) + bytes[i+1]*g)/255, 2.2)*1.5*P.sens; };
+  }
+  return o;
+}
+/* the picture of the sound up to now; frames drawn just before it (after a jump) only look a little further back in it */
+function streakSound(b){ if (usesSound()){ stHead = SOUND.step(t, streakSource(b)); stHeadAt = t; } }
+/* how far the lines have come by beat b, in seconds: evenly, or in a push on every beat (the push summed exactly, so any moment repeats) */
+const pushed = b => { const i = Math.floor(b); return (i*(1 - Math.exp(-4)) + 1 - Math.exp(-(b - i)*4))/4; };
+const MEAN = 2.8*(1 - Math.exp(-4))/4;
+/* dt null: be where t and b say, from the start */
+function streakStep(dt, b){
+  const heard = !!sound(), sec = 60/tempo, jump = dt === null;
+  let go;
+  if (jump){ STMOVE.reset(); stFlow = t*P.stFlow*0.35; go = heard ? t*(1 - P.stPush + P.stPush*MEAN) : (b*(1 - P.stPush) + P.stPush*2.8*pushed(b))*sec; }
+  else { stFlow += dt*P.stFlow*0.35; go = heard ? dt*(1 - P.stPush + P.stPush*2.8*S.flash) : ((b - stBeat)*(1 - P.stPush) + P.stPush*2.8*(pushed(b) - pushed(stBeat)))*sec; }
+  stBeat = b;
+  STMOVE.step(0, {go, rise:P.stRise, uneven:P.stUneven, push:P.stPush, fine:P.stFine, swell:P.stSwell, grow:P.stGrow, growSpeed:P.stGrowSp, tall:P.stGrowTall});
+}
+function streakFrame(){
+  const dir = REV() ? -1 : 1, on = ST_WALLS[P.stWhere] || ST_WALLS[0], end = !!P.endOn;
+  U.uStOn.value.set(on[0], on[1], on[2], on[3]);
+  endWall.visible = end;
+  const HW = P.width/2, bBot = P.height/2*(1 - P.balance), bTop = P.height/2*(1 + P.balance);
+  U.uStBox.value.set(HW, bBot, bTop, fillMat.polygonOffset ? 0 : 1);
+  if (!P.stWhere && !end) return;
+  U.uStGrow.value = P.stGrow;
+  U.uStHead.value.set(stHead + (t - stHeadAt)*SOUND.RATE, SOUND.RATE);
+  U.uStA.value.set(P.stAmt*(1 + P.stBeat*(S.flash - 0.2)), P.stFine, P.stWidth, P.stRun);
+  U.uStB.value.set(stFlow, P.stSound, P.stLag, P.stAltS);
+  U.uStDeep.value.set(P.stDeep); U.uStMain.value.set(P.stMain); U.uStHot.value.set(P.stHot); U.uStAlt.value.set(P.stAlt);
+  const ez = -P.endDist*dir;
+  U.uStEnd.value.set(end ? ez : -150*dir, 1);
+  if (!end) return;
+  const key = [HW, bBot, bTop, P.thickness].join();
+  if (key !== endSize){ endSize = key; const m = P.thickness*1.6 + 2, a = endWall.geometry.attributes.position;
+    [[-HW-m, bTop+m],[HW+m, bTop+m],[-HW-m, -bBot-m],[HW+m, -bBot-m]].forEach((q, i)=> a.setXYZ(i, q[0], q[1], 0)); a.needsUpdate = true; }
+  const sh = shapeAt(ez - travelled);
+  endWall.position.set(sh.cx, sh.cy, ez); endWall.rotation.set(0, 0, sh.rot); endWall.scale.set(sh.s, sh.s, 1);
+  const both = on[0] === on[1] && P.stWhere;
+  endU.uPan.value.set(P.endSplit, P.endSecs, P.endGrain, P.endBright);
+  endU.uPanX.value.set(dir, both ? 2 : on[1] ? 1 : 0, P.endText, t % 512);
+  const wide = Math.min(P.height*0.42, HW*0.7);
+  endU.uCapBox.value.set(-HW + P.height*0.035, bTop - P.height*0.035 - wide*96/512, wide, 0);
+  const s = song();
+  if (P.endText) CAPTION.set(s ? String(s.label || 'Sound').replace(/\.[a-z0-9]+$/i, '') : 'Corridor', s ? mmss(t) + '/' + mmss(s.dur) : mmss(t) + '  ' + Math.round(tempo) + ' bpm');
+}
+
 /* ================= one frame ================= */
 function camAndUniforms(){
   /* camera */
@@ -1880,7 +2099,8 @@ function camAndUniforms(){
   const swayY = Math.min(P.sway*0.5, Math.max(0, HH*sc - margin - 1.2));
 
   // eye point in cross-section coordinates, then carried onto the path
-  const ex = Math.sin(t*0.31)*swayX*0.8 + Math.sin(t*0.13)*swayX*0.4;
+  const ax = P.aside*Math.max(0, HW - margin - 1);             // standing nearer one wall, still looking straight ahead
+  const ex = ax + Math.sin(t*0.31)*swayX*0.8 + Math.sin(t*0.13)*swayX*0.4;
   const ey = HH*P.balance + P.eye*Math.max(0, HH - margin - 1) + Math.cos(t*0.24)*swayY;
   const cc = Math.cos(camSh.rot), ss = Math.sin(camSh.rot);
   const wx = ex*camSh.s*cc - ey*camSh.s*ss + camSh.cx;
@@ -1889,10 +2109,10 @@ function camAndUniforms(){
 
   const tc = Math.cos(aheadSh.rot), ts = Math.sin(aheadSh.rot);
   const ty0 = HH*P.balance;
-  const tx = -ty0*aheadSh.s*ts + aheadSh.cx;
-  const ty =  ty0*aheadSh.s*tc + aheadSh.cy;
+  const tx = ax*aheadSh.s*tc - ty0*aheadSh.s*ts + aheadSh.cx;
+  const ty = ax*aheadSh.s*ts + ty0*aheadSh.s*tc + aheadSh.cy;
   camera.up.set(0,1,0);
-  camera.lookAt(lerp(0, tx, P.follow), lerp(ty0, ty, P.follow), -26*dir);
+  camera.lookAt(lerp(ax, tx, P.follow), lerp(ty0, ty, P.follow), -26*dir);
   camera.rotateY(Math.sin(t*0.19)*0.05);
   camera.rotateX(Math.sin(t*0.27)*0.025);
   camera.rotateZ(S.roll*P.roll + Math.sin(t*0.12)*P.roll*0.28 + S.spin*Math.PI/180 + dir*P.follow*camSh.rot);
@@ -1956,6 +2176,9 @@ function camAndUniforms(){
   U.uLkWay.value = P.netWay; U.uLkCol.value.set(P.netCol); U.uNdSize.value = P.netNodes;
   UW.uOpacity.value  = U.uOpacity.value * P.wireAmt;
   UW.uPulseAmt.value = P.pulse * P.wireAmt;
+
+  // the faces step back a little so the lines on them show; with no lines they stay put, or the blocks' ends would peep through the joints
+  fillMat.polygonOffset = !!(P.eFrame || P.eDepth || P.eBack || P.wire || P.flEdges);
 }
 
 /* the wet floor needs the hallway drawn once more, from under the floor; needs the camera as it stands for this frame */
@@ -2166,7 +2389,7 @@ function size(W, H){
 }
 
 const edited = watch();
-let have = false;
+let have = false, heardFile = 0;
 /* the picture at a time that was not played into: the last moments are run first, for the beat, the trails and the feedback */
 function seek(at, b){
   const speed = pace();
@@ -2177,6 +2400,7 @@ function seek(at, b){
   if (P.feedback > 0.001) n = Math.max(n, Math.ceil(Math.log(0.04) / Math.log(P.feedback) / 2));
   n = clamp(n, 1, 20);
   const t0 = at - n/30;
+  t = at; streakSound(b);
   for (let i = 150; i > 0; i--) stepState(1/60, t0 - (i-1)/60, beatAt(t0 - (i-1)/60), false);
   travelled = at*speed - n/30*S.travel;
   for (let i = 1; i <= n; i++){
@@ -2185,7 +2409,8 @@ function seek(at, b){
     travelled += S.travel/30;
     if (i === n) travelled = at*speed;
     S.spin = (at + (i - n)/30)*P.rollSpeed;
-    hallway(); camAndUniforms(); drawScene(1/30, i === 1);
+    streakStep(null, beatAt(t));
+    hallway(); camAndUniforms(); streakFrame(); drawScene(1/30, i === 1);
     if (P.feedback > 0.001 || i === n) finish(1/30, i === 1);
   }
 }
@@ -2195,16 +2420,20 @@ function render(out, f){
   for (const k in KIND) if (V[k] !== undefined) P[k] = dec(k, V[k]);
   unit = f.unit; tempo = f.tempo || 120;
   const sized = size(f.W, f.H), touched = edited(V);
-  if (!have || sized || f.jumped || (dt <= 0 && (touched || push))){
+  if (f.jumped) SOUND.reset();
+  if (usesSound()) SOUND.look(song());
+  const fresh = SOUND.opened !== heardFile; heardFile = SOUND.opened;          // a file has just been read: a picture that stands still shows it
+  if (!have || sized || f.jumped || (dt <= 0 && (touched || push || fresh))){
     const hit = push && dt <= 0; if (hit) push = 0;
     seek(f.t, f.beats); have = true;
-    if (hit){ beat(f.t, S.beats + 1); camAndUniforms(); drawScene(1/30, true); finish(1/30, true); }
+    if (hit){ beat(f.t, S.beats + 1); camAndUniforms(); streakFrame(); drawScene(1/30, true); finish(1/30, true); }
   }
   else if (dt > 0){
     t = f.t;
     stepState(dt, t, f.beats, true);
     travelled += S.travel*dt;
-    hallway(); camAndUniforms(); drawScene(dt, false); finish(dt, false);
+    streakStep(dt, f.beats); streakSound(f.beats);
+    hallway(); camAndUniforms(); streakFrame(); drawScene(dt, false); finish(dt, false);
   }
   outMat.uniforms.tDiffuse.value = finished.texture;
   outMat.uniforms.uClear.value = P.clear ? (P.invert ? 2 : 1) : 0;
@@ -2215,9 +2444,9 @@ function render(out, f){
   host.engine.blit(tex, out);
 }
 return {
-  render, beat(){ push = 1; },
+  render, beat(){ push = 1; }, prepare: ()=> SOUND.look(song()),
   dispose(){
-    clearAll();
+    clearAll(); SOUND.tex.dispose(); CAPTION.tex.dispose(); endWall.geometry.dispose(); endMat.dispose();
     [rtScene,rtBright,rtA,rtB,rtHA,rtHB,rtS1,rtS2,rtFl,rtV1,rtV2,rtDof,rtRefl,rtOut,rtComp,fbA,fbB].forEach(x => x && x.dispose());
     [brightMat,blurMat,flareMat,compMat,copyMat,outMat,fadeMat,lineMat,wireMat,fillMat,faceMat,flashEdgeMat,dotMat,vertMat,linkMat,nodeMat,dofMat].forEach(m => m.dispose());
     renderer.resetState();
@@ -2225,8 +2454,17 @@ return {
 };
 }
 
+/* three.js, and the light streaks: the gallery page's own file, so both show the same */
+let streaks = null;
+const loadStreaks = () => streaks || (streaks = new Promise((res, rej) => {
+  const s = document.createElement('script');
+  s.src = new URL('../../experiments/corridor/src/streaks.js', import.meta.url).href;
+  s.onload = () => res(); s.onerror = () => { streaks = null; s.remove(); rej(new Error('Corridor could not load its light streaks. Check the connection.')); };
+  document.head.append(s);
+}));
+
 export default {
-  kind: 'corridor', name: 'Corridor', load: threshold.load,
+  kind: 'corridor', name: 'Corridor', load: () => Promise.all([threshold.load(), loadStreaks()]),
   create(host){
     const E = engine(host);
     let n = 0;
@@ -2239,6 +2477,7 @@ export default {
         ['rebuild', 'New hallway', ()=> host.set('seed', 1 + Math.floor(hash1(++n*7.7 + (host.values.seed || 1)*3.1)*998))],
         ['beat', 'Beat', ()=> E.beat()]
       ],
+      prepare: () => E.prepare(),                                  // a video waits until the sound file has been read
       render: (out, f) => E.render(out, f),
       dispose: () => E.dispose(),
     };
