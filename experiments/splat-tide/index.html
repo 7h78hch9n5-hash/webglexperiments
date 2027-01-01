@@ -35,6 +35,8 @@
 <script src="src/highway.js"></script>
 <script src="src/subway.js"></script>
 <script src="src/grid.js"></script>
+<script src="src/grown.js"></script>
+<script src="src/events.js"></script>
 <script src="src/map.js"></script>
 <script src="src/mapview.js"></script>
 <script src="src/corridor.js"></script>
@@ -80,22 +82,22 @@ function rejoin() {
   const P = SplatTide.numbers(V); if (V.cam !== 'path') SplatTide.stand(scene, P, S, view.pose); vel = 0;
   if (V.endless === 'on' && !scene.cfg && !SplatTide.loopOf(scene, P)) say('No way through was found here. Stand where it should begin and press Begins here, then the same where it should end.', 8000);
 }
-const xray = s => clock.xray(s), dip = s => clock.dip(s);
+const xray = s => clock.xray(s), dip = s => clock.dip(s), happen = s => { if (!(V.mpev > 0)) panel.set('mpev', 1); clock.event(s); }, street = s => { if (!(V.mpfl > 0)) panel.set('mpfl', 2); clock.street(s); };
 const vals = new Proxy({}, {get: (o, k) => V[k]});      // (the panel's values, which are only there once it is made)
 const setIt = (k, v) => panel.set(k, v);
 const TABS = SplatTide.tabs({...SplatTide.about(() => scene, () => V), xray: () => xray(), dip: () => dip(), has: k => !!V[k], on: k => V[k] === 'on', flash: () => flash(), gate, coarse, camRows: plan.rows, moshRows: [{type: 'buttons', buttons: [{label: 'Datamosh now', onClick: () => mosh()}]}],
   sceneRows: SplatTide.sceneRows({V: vals, set: setIt, look: n => panel.applyPreset(n), coarse, open: () => choose(), turn: () => turn(), has: () => true})});
-TABS[0].groups.splice(1, 0, ...SplatTide.placeGroups({V: vals, set: setIt, top: () => { S.diveT = 0; }}));      // (some of these build the place again, a moment after you let go)
+TABS[0].groups.splice(1, 0, ...SplatTide.placeGroups({V: vals, set: setIt, top: () => { S.diveT = 0; }, event: () => happen(), street: () => street()}));      // (some of these build the place again, a moment after you let go)
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true, track: SplatTide.trackOf(() => scene ? view : null),
   title: 'Splat Tide', storageKey: 'splat-tide-1', tabs: TABS, presets: SplatTide.PRESETS, keep: ['source', 'scenelook', 'blocks', ...HW_KEYS, 'endless', 'gates', 'holdspd', 'steer', 'cam', 'path', 'camway', 'camround', 'camlens', 'away', 'awayfrom', 'awaylen', 'c_away'], lfoTab: 'move', areas: {pointer: ['ptr', 'ptrr']},
   quiet: {hero: ['asm', 'color', 'soft', 'glow', 'rise', 'gust', 'mosaic', 'tilevar', 'edge', 'at', 'grade', 'trail', 'echo', 'bend', 'haze', 'light', 'ambient', 'netgain', 'bloom', 'hal', 'streak', 'mosh', 'sort', 'grain', 'chroma', 'therm', 'prism', 'focus'], line: ['prismdir', 'winddir', 'flowdir', 'laslean', 'scanturn', 'scantilt', 'yaw', 'pitch'], value: ['lights', 'nodes', 'partners'],
     tint: gid => ({scene: '#8fb8ea', waves: '#e6b3c6', move: '#8fd3c1', light: '#f0d88e', view: '#a9b4ee', effects: '#e6b3c6'})[gid.split('/')[0]] || null},
-  shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, f: {label: 'Laser flash', run: flash}, x: {label: 'X-ray', run: xray}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
+  shortcuts: {' ': {label: 'Pause', run: togglePause}, a: {label: 'Assemble', run: assemble}, s: {label: 'Surge', run: surge}, l: {label: 'Scan', run: sweep}, f: {label: 'Laser flash', run: flash}, x: {label: 'X-ray', run: xray}, d: {label: 'Event', run: happen}, n: {label: 'Street flash', run: street}, v: {label: 'Add this view', run: () => plan.add()}, r: {label: 'Back to the path', run: lookHome}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|',
-    {label: 'Assemble', run: assemble, key: 'A', group: 'Place'}, {label: 'Surge', run: surge, key: 'S', group: 'Waves'}, {label: 'Scan', run: sweep, key: 'L', group: 'Scan'}, {label: 'Laser', run: flash, key: 'F', group: 'Lasers'}, {label: 'X-ray', run: xray, key: 'X', group: 'X-ray cuts'}, {label: 'Back to the path', run: lookHome, key: 'R', group: 'Walk'}],
+    {label: 'Assemble', run: assemble, key: 'A', group: 'Place'}, {label: 'Surge', run: surge, key: 'S', group: 'Waves'}, {label: 'Scan', run: sweep, key: 'L', group: 'Scan'}, {label: 'Laser', run: flash, key: 'F', group: 'Lasers'}, {label: 'X-ray', run: xray, key: 'X', group: 'X-ray cuts'}, {label: 'Street flash', run: street, key: 'N', group: 'Streets that flash'}, {label: 'Event', run: happen, key: 'D', group: 'Events in the city'}, {label: 'Back to the path', run: lookHome, key: 'R', group: 'Walk'}],
   events: [['assemble', 'It starts to assemble']],
-  reactions: [['assemble', 'Assemble', assemble], ['surge', 'Surge', surge], ['scan', 'Scan', sweep], ['datamosh', 'Datamosh', mosh], ['laser', 'Laser flash', flash], ['xray', 'X-ray', xray], ['dip', 'Power dips', dip]],
+  reactions: [['assemble', 'Assemble', assemble], ['surge', 'Surge', surge], ['scan', 'Scan', sweep], ['datamosh', 'Datamosh', mosh], ['laser', 'Laser flash', flash], ['xray', 'X-ray', xray], ['dip', 'Power dips', dip], ['event', 'Event in the city', happen], ['street', 'Street flash', street]],
   isPaused: () => paused,
 });
 const V = panel.values;
@@ -171,9 +173,11 @@ let sourceWas = V.source, again = 0, builtAs = '';
 const rebuild = () => { const s = S.glide; pick().then(() => { S.glide = s; }); };      // (you stay as far along the road as you were)
 panel.on('change', k => { if (k === 'bare' && baseOf(V.source) === 'highway') { const now = V.bare === 'grid' ? 'grid' : 'highway'; if (V.source !== now) setTimeout(() => { if (baseOf(V.source) === 'highway' && (V.bare === 'grid') !== (V.source === 'grid')) panel.set('source', V.bare === 'grid' ? 'grid' : 'highway'); }, 0); }      // (the picker shows the road as it is)
   if (k === 'endless' || k === 'gates') rejoin(); if (k === 'source' && V.source !== sourceWas) { sourceWas = V.source; if (began) pick(); } if (k === 'blocks' && V.source === 'dusk' && began && !RENDERING && kept.as !== V.blocks) pick();
-  if (HW_KEYS.includes(k) && began && !RENDERING) { clearTimeout(again); again = setTimeout(() => { const id = baseOf(V.source); if (MADE[id] && scene && scene.name === id && builtAs !== SplatTide.asOf(id, V)) rebuild(); }, 700); } });
+  if ((HW_KEYS.includes(k) || V.source === 'map' && (k === 'mode' || k === 'mprelief')) && began && !RENDERING) { clearTimeout(again); again = setTimeout(() => { const id = baseOf(V.source); if (MADE[id] && scene && scene.name === id && builtAs !== SplatTide.asOf(id, V)) rebuild(); }, 700); } });
 // a preset made for one place takes you there
-panel.on('preset', n => { const to = SplatTide.placeOf(n); if (!to) return; if (coarse && MADE[to] && !MADE[to].soft) panel.set('mode', 'points'); if (V.source !== to) panel.set('source', to); });
+let locked = false;      // (whether the Tracker was switched on by a preset: then the next one switches it off again)
+panel.on('preset', n => { const p = SplatTide.PRESETS.find(q => q.name === n), t = p && p.tracker; if (t && 'tk_on' in V) for (const k in t) panel.set(k, t[k]); else if (locked && V.tk_on === 'on' && p) panel.set('tk_on', 'off'); if (p) locked = !!t;
+  const to = SplatTide.placeOf(n); if (!to) return; if (coarse && MADE[to] && !MADE[to].soft) panel.set('mode', 'points'); if (V.source !== to) panel.set('source', to); });
 /* A video is made by loading the page afresh, and its settings only arrive once the page runs: so there the scene is opened at the first frame, the right one
    straight away. Every frame waits for whatever is still being opened. */
 const begin = () => { if (!began) { began = true; pick(); } };

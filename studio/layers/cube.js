@@ -11,7 +11,7 @@ export default pageLayer({ slug: 'black-cube', kind: 'cube', name: 'Black Cube',
   tail: `
 const START = JSON.stringify(S);
 Object.assign(__page, {
-  reset(n) { Object.assign(S, JSON.parse(START)); S.seed = 1 + n; S.vj = undefined; S.was = undefined; S.way = S.dir = V.mtdir === 'rev' ? -1 : 1; S.open = V.isopen === 'open' ? 1 : 0; S.leap = S.hop = 0; S.fly = 40; cam.restart(); cam.step(0, V, S, [], O); if (view) view.restart(); },
+  reset(n) { Object.assign(S, JSON.parse(START)); S.seed = 1 + n; S.vj = undefined; S.was = undefined; S.way = S.dir = V.mtdir === 'rev' ? -1 : 1; S.open = V.isopen === 'open' ? 1 : 0; S.xr = V.xr === 'on' ? 1 : 0; S.leap = S.hop = 0; S.fly = 40; cam.restart(); cam.step(0, V, S, [], O); if (view) view.restart(); },
   walk(dt) { S.dt = dt; step(dt); cam.step(dt, V, S, [], O); },
   memory: () => Math.max(V.trail > 0 ? V.trail * 1.2 : 0, V.shutter > 0 ? V.shutter * 1.5 : 0),
   landed() { const d = media.length(); if (d && V.vmix > 0) media.seek(S.vt % d); },
