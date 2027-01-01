@@ -1423,7 +1423,7 @@ Name and slug are placeholders. v1 = the first build; v2 (2026-12-10) = with eve
   Everything is laid out in a straight tunnel (d metres ahead, v round the wall): local() = the wall's shape, a ring that opens into a rolled-up sheet (uCurl 0..1, here and at the far end); warp() bends it along the way ahead (256 spots worked out in wayAhead). The floor is flat before the bending, so its mirror = the same scene turned over (half size).
   Stars come from their number: eight groups that repeat after different lengths (SPANS), 32 in a row share a ring (Gather in rings). Trails are strips of 12 pieces; long ones share their light out (uTint.w). The wall's own threads, Milky Way and grid are in ST_WALL_F. Lengths in the noise wrap at 4096 m: new patterns need whole numbers of cells in that.
   While it curls the camera moves between the coils (lead in frame()). Shape 'change' = curlAt(), Curl button flips it. Rings of light, Surge (S.push), sound levels: step().
-  Checked in the sandbox: stills of all presets and the way from tunnel to wave, panel, phone size, a made-up sound level. NOT: Safari, a real phone, real music, an MP4, the motion judged by eye. Not in the studio yet (promised afterwards; follow studio/layers/neon.js).
+  Checked in the sandbox: stills of all presets and the way from tunnel to wave, panel, phone size, a made-up sound level, a 2 s MP4. Mac Studio at 2560 x 1440, stepped and read back: 3 to 7 ms a frame. NOT: Safari, a real phone, real music, the motion judged by eye. Not in the studio yet (promised afterwards; follow studio/layers/neon.js).
 
 ## Testing
 
