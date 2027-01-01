@@ -19,6 +19,8 @@ import '../../experiments/splat-tide/src/dusk.js';
 import '../../experiments/splat-tide/src/highway.js';
 import '../../experiments/splat-tide/src/subway.js';
 import '../../experiments/splat-tide/src/grid.js';
+import '../../experiments/splat-tide/src/grown.js';
+import '../../experiments/splat-tide/src/events.js';
 import '../../experiments/splat-tide/src/map.js';
 import '../../experiments/splat-tide/src/mapview.js';
 import '../../experiments/splat-tide/src/corridor.js';
@@ -102,13 +104,13 @@ export default {
         { type: 'custom', build(d) { d.className = 'st-read'; note = d; told(); } },
         { k: 'file', type: 'text', label: 'File', value: '', when: never }, { k: 'fileName', type: 'text', label: 'Name', value: '', when: never }, { k: 'turns', type: 'text', label: 'Turns', value: 0, when: never },
       ] }) });
-    tabs[0].groups.splice(1, 0, ...ST.placeGroups({...by, top: () => { S.diveT = 0; }}));
+    tabs[0].groups.splice(1, 0, ...ST.placeGroups({...by, top: () => { S.diveT = 0; }, event: () => clock.event(), street: () => clock.street()}));
     const PLACE = ['source', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates'];
     return {
       track: ST.trackOf(() => (view.scene ? view : null)),
       tabs,
       presets: ST.PRESETS, keep: ['source', 'scenelook', 'blocks', ...ST.HW_KEYS, 'file', 'fileName', 'turns', 'endless', 'gates'], heavyKeys: [...PLACE, 'nodes', 'partners', 'nreach'], heavy: (k) => PLACE.includes(k),
-      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)], ['xray', 'X-ray', (s) => clock.xray(s)], ['dip', 'Power dips', (s) => clock.dip(s)]],
+      actions: [['assemble', 'Assemble', () => clock.assemble()], ['surge', 'Surge', (s) => clock.surge(s)], ['scan', 'Scan', () => clock.sweep()], ['datamosh', 'Datamosh', (s) => clock.mosh(s)], ['laser', 'Laser flash', (s) => clock.flash(s)], ['xray', 'X-ray', (s) => clock.xray(s)], ['dip', 'Power dips', (s) => clock.dip(s)], ['event', 'Event in the city', (s) => clock.event(s)], ['street', 'Street flash', (s) => clock.street(s)]],
       open: take,
       preset(name) { const to = name && ST.placeOf(name); if (to && V.source !== to) host.set('source', to); },      // a preset made for one place goes there
       also(name) { const to = ST.placeOf(name); return to ? { source: to } : null; },             // (the same, for a preset used as a look on the timeline or in Live)
