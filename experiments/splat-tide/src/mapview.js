@@ -4,7 +4,7 @@
    What happens to a map happens here too: waves, scan and its wake, lasers, lamps, pointer and fading with distance are the engine's own functions. */
 'use strict';
 (() => {
-  const NAMES = ['uAt', 'uF', 'uR', 'uU', 'uEye', 'uNF', 'uPx', 'uFar', 'uUp', 'uRun', 'uWide', 'uLight', 'uCols', 'uRunC', 'uGlass', 'uGlassB', 'uGlassC', 'uHouseC', 'uDot', 'uPlane', 'uStreet', 'uHides', 'uFlat', 'uHill', 'uLandC', 'uGridN'];
+  const NAMES = ['uAt', 'uF', 'uR', 'uU', 'uEye', 'uNF', 'uPx', 'uFar', 'uUp', 'uRun', 'uWide', 'uLight', 'uCols', 'uRunC', 'uGlass', 'uGlassB', 'uGlassC', 'uHouseC', 'uDot', 'uPlane', 'uStreet', 'uHides', 'uFlat', 'uHill', 'uLandC', 'uGridN', 'uSheet', 'uHues', 'uNameK'];
   const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler3D;
 uniform mat4 uView, uProj; uniform vec2 uViewport; uniform float uFocal, uUnit, uTime, uAsm;
@@ -38,7 +38,7 @@ void main(){
   vec4 A = uView * vec4(a, 1.0), B = uView * vec4(b, 1.0); float n = -0.12 * uUnit; if (A.z > n && B.z > n) return;
   float s0 = aA.w, s1 = aB.w; if (A.z > n) { float t = (n - A.z) / (B.z - A.z); A = mix(A, B, t); a = mix(a, b, t); s0 = mix(s0, s1, t); lift.x = mix(lift.x, lift.y, t); } else if (B.z > n) { float t = (n - B.z) / (A.z - B.z); B = mix(B, A, t); b = mix(b, a, t); s1 = mix(s1, s0, t); lift.y = mix(lift.y, lift.x, t); }
   vec4 ca = uProj * A, cb = uProj * B; vec2 pa = ca.xy / ca.w * 0.5 * uViewport, pb = cb.xy / cb.w * 0.5 * uViewport, d = pb - pa; float l = length(d); d = l > 1e-4 ? d / l : vec2(1.0, 0.0);
-  float depth = mix(-A.z, -B.z, q.x), w = max(uWide[k].x * uPx, uWide[k].y * uFocal / depth), blur = cocPx(depth); if (k == 8) { if (aC.z < 50.0) w *= aC.z; else { float r = max((aC.z - 50.0) * uFocal / depth, 1.5 * uPx); blur += r; w = r; } } float dim = min(1.0, w); w = max(w, 1.0);
+  float depth = mix(-A.z, -B.z, q.x), w = max(uWide[k].x * uPx, uWide[k].y * uFocal / depth), blur = cocPx(depth); if (k == 8) { if (aC.z < 50.0) w = min(w * aC.z, 9.0 * uPx); else { float r = max((aC.z - 50.0) * uFocal / depth, 1.5 * uPx); blur += r; w = r; } } float dim = min(1.0, w); w = max(w, 1.0);
   float half_ = 0.5 * w + 1.0 + blur, more = 0.5 + blur; vec4 c = mix(ca, cb, q.x); vec2 off = vec2(-d.y, d.x) * q.y * half_ + d * (q.x * 2.0 - 1.0) * more; c.xy += off / (0.5 * uViewport) * c.w;
   vP = mix(a, b, q.x); vUp = mix(lift.x, lift.y, q.x); light *= seen(vP) * dim; if (aC.w < 0.0 && k < 8) light *= mix(1.0, 0.3, smoothstep(50.0, 190.0, distance(vP.xz, uCam.xz)) * (1.0 - smoothstep(25.0, 110.0, uFar.y)));      /* (seen from low down the far lines lie on top of each other) */ if (k < 3) { float d = distance(vP, uCam); light *= mix(uStreet.x, 1.0, smoothstep(6.0, 60.0, d)) * mix(1.0, uStreet.y, smoothstep(40.0, 170.0, d)); } if (light < 0.002 && !(runs && seen(vP) > 0.004)) return; if (uHill.w > 0.5) c.z = nearer(c.w, depth); gl_Position = c;
   vL = vec4(q.y * half_, mix(-more, l + more, q.x), l, mix(s0, s1, q.x)); vCol = uCols[k]; vHow = vec4(w, blur, light, aC.z + float(k) * 10.0);
@@ -120,8 +120,18 @@ void main(){ float k = seen(vP); if (k < 0.003) { o = vec4(0.0); return; } vec3 
   float s = max(dot(n, L) - L.y, 0.0), b = cocPx(length(vP - uCam)), v = vH / 3.0 + 0.5, line = level(v, uPx) * 0.55 + level((v - 0.5) / 5.0 + 0.5, uPx * 1.6) * 0.6; line /= 1.0 + 0.7 * b;
   vec3 c = uLandC * (uHill.z * (s * 0.95 + 0.0035 * vH) + uHill.y * 0.42 * line), base = uPlane.rgb; c = wave(vec3(vP.x, 0.0, vP.z), c + base, length(vP - uCam)); c = lightScene(vP, n, 1.0, c * k); o = vec4(clamp(max(c - base * k * 0.5, 0.0), 0.0, 1.0), 0.0); }`;
 
+  // the names (names.js): one tile a letter. Over what is there: a soft dark edge first, so that a name can be read on top of its street
+  const NAME_VS = HEAD + `
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aR; layout(location=2) in vec3 aT; layout(location=3) in vec4 aG; layout(location=4) in vec3 aL;      // middle, across, up; where in the sheet; colour, light, edge
+uniform vec3 uHues[3]; out vec3 vP; out vec2 vG; flat out vec3 vCol; flat out vec3 vHow;
+void main(){ vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); vec3 p = aP + aR * (q.x - 0.5) + aT * (q.y - 0.5); vP = p; vG = aG.xy + aG.zw * vec2(q.x, 1.0 - q.y); vCol = uHues[int(aL.x + 0.5)]; gl_Position = uProj * (uView * vec4(pointerPush(p), 1.0)); float d = gl_Position.w; if (d > 0.3) gl_Position.z = nearer(d, d);
+  vHow = vec3(aL.y * seen(aP), aL.z, d > 0.3 ? cocPx(d) : 0.0); }`;
+  const NAME_FS = HEAD + `
+in vec3 vP; in vec2 vG; flat in vec3 vCol; flat in vec3 vHow; uniform sampler2D uSheet; uniform vec2 uNameK; out vec4 o;
+void main(){ vec2 t = texture(uSheet, vG, min(log2(1.0 + 1.6 * vHow.z), 5.0) - 0.35).rg; float ink = min(t.r * 1.1, 1.0) * min(vHow.x, 1.0) * min(uNameK.x, 1.0), edge = min(t.g * 1.5, 1.0) * vHow.y * min(vHow.x, 1.0) * uNameK.y; if (max(ink, edge) < 0.003) discard;
+  vec3 c = lightScene(vP, vec3(0.0, 1.0, 0.0), 0.6, wave(vP, vCol, length(vP - uCam))) * max(uNameK.x, 1.0); o = vec4(clamp(c, 0.0, 1.0) * ink, max(ink, edge)); }`;
   function mapView(gl, {makePass, draw3, eyeTo}) {
-    let progs = null; const build = () => { progs = {line: makePass(LINE_VS, LINE_FS, NAMES), dot: makePass(DOT_VS, DOT_FS, NAMES), box: makePass(BOX_VS, BOX_FS, NAMES), land: makePass(VS, LAND, NAMES), hill: makePass(HILL_VS, HILL_FS, NAMES)}; };
+    let progs = null; const build = () => { progs = {line: makePass(LINE_VS, LINE_FS, NAMES), dot: makePass(DOT_VS, DOT_FS, NAMES), box: makePass(BOX_VS, BOX_FS, NAMES), land: makePass(VS, LAND, NAMES), hill: makePass(HILL_VS, HILL_FS, NAMES), name: makePass(NAME_VS, NAME_FS, NAMES)}; };
     const begin = (p, {P, S, c, h, setU}) => { gl.useProgram(p.prog); setU(p.U); const U = p.U, on = P.mprelief > 0.001; gl.uniform3f(U.uBg, 0, 0, 0); gl.uniform1f(U.uPx, Math.max(1, h / 1100)); gl.uniform2f(U.uFar, P.mpfar, c.y); gl.uniform4f(U.uUp, P.mprise === 'fly' ? Math.min(1, (1 - (c.over || 0)) / 0.55) : 1, P.mptall, 0, 0); gl.uniform4f(U.uRun, P.mprun, S.mapT, P.mprunlen, 0); gl.uniform4f(U.uHill, on ? P.mprelief : 0, P.mpcont, P.mpshade, on ? 1 : 0); return U; };
     const kept = new WeakMap(), rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
     const buffers = scene => { let b = kept.get(scene); if (b) return b; const m = scene.store.map, L = m.land, make = (data, sizes) => { const vao = gl.createVertexArray(), buf = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); sizes.forEach((s, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); }); const step = sizes.reduce((a, v) => a + v, 0) * 4;
@@ -139,6 +149,17 @@ void main(){ float k = seen(vP); if (k < 0.003) { o = vec4(0.0); return; } vec3 
         const m = scene.store.map, now = DYES.map(([k, v]) => String(P[k] || v).toLowerCase()), key = now.join(); if ((m.dyed || DYES.map(d => d[1]).join()) === key) return; m.dyed = key;
         const c = now.map((v, i) => v === DYES[i][1] ? BUILT[i] : rgb(v)), t = scene.store.t2, d = m.dyes, n = scene.store.h; for (let i = 0, q = 0; i < d.length; i += 2, q += 4) { const e = c[d[i]], k = d[i + 1]; t[q] = e[0] * k + 0.5; t[q + 1] = e[1] * k + 0.5; t[q + 2] = e[2] * k + 0.5; }
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, scene.tex[2]); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, t.length / 4 / n, n, gl.RGBA, gl.UNSIGNED_BYTE, t);
+      },
+      // the names. which: 'flat' those on the land (drawn before the glass, which then shines over them), 'up' those turned to you, 'all'
+      names({scene, P, S, c, fovy, w, h, setU}, which) {
+        if (!(P.mpnames > 0.001)) return; if (!progs) build(); const q = SplatTide.mapNames(scene, P), {STEP, MOST} = SplatTide.NAMES, D = this.letters || (this.letters = new Float32Array(MOST * STEP)), n = SplatTide.lettersOf(q, scene, P, c, {W: w, H: h, fovy}, which, D); if (!n) return;
+        let b = this.sheet; if (!b) { b = this.sheet = {vao: gl.createVertexArray(), buf: gl.createBuffer(), tex: gl.createTexture(), of: null}; gl.bindVertexArray(b.vao); gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.bufferData(gl.ARRAY_BUFFER, D.byteLength, gl.DYNAMIC_DRAW); let o = 0; [3, 3, 3, 4, 3].forEach((s, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, s, gl.FLOAT, false, STEP * 4, o); gl.vertexAttribDivisor(i, 1); o += s * 4; }); }
+        gl.activeTexture(gl.TEXTURE5); const was = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, b.tex);
+        if (b.of !== q.sheet) { b.of = q.sheet; const s = q.sheet, any = gl.getExtension('EXT_texture_filter_anisotropic'); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, s.W, s.H, 0, gl.RG, gl.UNSIGNED_BYTE, s.px); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); if (any) gl.texParameterf(gl.TEXTURE_2D, any.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
+        const U = begin(progs.name, {P, S, c, h, setU}); gl.uniform1i(U.uSheet, 5); gl.uniform3fv(U.uHues, [rgb(P.c_mpname), rgb(P.c_mpnwater), rgb(P.c_mpntower)].flat()); gl.bindVertexArray(b.vao); gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * STEP);
+        gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, P.clear ? gl.ONE : gl.ZERO, P.clear ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE); for (const ink of P.mpnedge > 0 ? [0, 1] : [1]) { gl.uniform2f(U.uNameK, ink * P.mpnames, (1 - ink) * P.mpnedge); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); }      // (all the dark first, or a letter would darken the one before it)
+       
+        gl.bindTexture(gl.TEXTURE_2D, was); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.disable(gl.BLEND); if (P.mode !== 1) gl.disable(gl.DEPTH_TEST);
       },
       /* what is happening in the city (events.js), over whatever is drawn already: also in Points. heads: where a tracker finds them */
       events({scene, P, S, c, h, setU}) {
@@ -172,6 +193,7 @@ void main(){ float k = seen(vP); if (k < 0.003) { o = vec4(0.0); return; } vec3 
         if (P.mpdot > 0.001) { gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); const U = start(progs.dot); gl.uniform4f(U.uDot, P.mpdot * (1 - 0.15 * over), P.mpdots, 4.2 * Math.sqrt(P.mpdots), P.mpmany); gl.bindVertexArray(b.dots.vao); for (const e of all) { at(U, e); b.dots.draw(gl.TRIANGLE_STRIP, 4, e.q.d, e.q.dots); } }
         // the towers take away what lies behind them (whatever is on the ground and seen through a tower is behind it), then the lines in the air come on top
         if (hides) { gl.blendFuncSeparate(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); boxes(P.mphide); lines(2); }
+        this.names({scene, P, S, c, fovy, w, h, setU}, 'flat'); gl.enable(gl.BLEND); gl.depthMask(false); if (hilly) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); }
         light();
         if (P.mpglass > 0.001) boxes(0);
         gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND);

@@ -6,7 +6,7 @@
      soft: light enough to open as Splats on a phone too. base: the same place as another one, seen in another way (sets: what makes the difference) */
   const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true, sets: {bare: 'full'}}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}, map: {make: 'makeMap', start: 'Drawing the map…', look: 'Modern map', no: '1', soft: true}, corridor: {make: 'makeCorridor', start: 'Building the corridor…', look: 'Point corridor', no: '1', soft: true}, grid: {base: 'highway', make: 'makeHighway', start: 'Building the highway…', look: 'Highway on a grid', no: '1', soft: true, sets: {bare: 'grid'}}};
   // more ways to ask for one of them in a link: the scene, and the look it opens with
-  const LINKS = {mapflash: ['map', 'Modern map, streets flash'], maptracked: ['map', 'Modern map tracked'], maphills: ['map', 'Modern map in the hills'], mapscan: ['map', 'Modern map scans'], mapdive: ['map', 'Modern map, down and up'], mapabove: ['map', 'Modern map from above'], maptowers: ['map', 'Modern map among towers'], mappoints: ['map', 'Modern map of points'], skyscan: ['skyline', 'Skyline scans'], cityscan: ['dusk', 'Fog City scans'], roadscan: ['highway', 'Highway scans'], curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter'], bluecorridor: ['corridor', 'Blue corridor'], corridorturn: ['corridor', 'Turning corridor']};
+  const LINKS = {mapnames: ['map', 'Modern map with names'], mapflash: ['map', 'Modern map, streets flash'], maptracked: ['map', 'Modern map tracked'], maphills: ['map', 'Modern map in the hills'], mapscan: ['map', 'Modern map scans'], mapdive: ['map', 'Modern map, down and up'], mapabove: ['map', 'Modern map from above'], maptowers: ['map', 'Modern map among towers'], mappoints: ['map', 'Modern map of points'], skyscan: ['skyline', 'Skyline scans'], cityscan: ['dusk', 'Fog City scans'], roadscan: ['highway', 'Highway scans'], curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter'], bluecorridor: ['corridor', 'Blue corridor'], corridorturn: ['corridor', 'Turning corridor']};
   for (const id of SplatTide.HELD) delete MADE[id];      // (not on the live site yet: controls.js)
   const baseOf = id => MADE[id] && MADE[id].base || id;
 
@@ -31,7 +31,7 @@
   /* the presets made for one place: choosing one goes there. All others (lenses, scans, X-ray…) work anywhere and leave you where you are */
   const FITS = {jungle: ['Tide', 'Daylight'], alley: ['Neon alley'], gravity: ['Gravity alley'], sakura: ['Sakura hill'], bending: ['Curling alley', 'Twisting alley', 'Faulty alley'], bamboo: ['Bamboo forest'], dunes: ['Sand dunes'], skyline: ['Skyline', 'Skyline scans'],
     dusk: ['Fog City Dusk', 'Fog City ring', 'Fog City wrung', 'Fog City slow shutter', 'Fog City light trails', 'Fog City scans'], grid: ['Highway on a grid'], highway: ['Neon Highway', 'Minimal highway', 'Highway of points', 'Signs only', 'Slow shutter drive', 'Light trails', 'Highway scans'],
-    map: ['Modern map', 'Modern map in the hills', 'Modern map tracked', 'Modern map, streets flash', 'Modern map scans', 'Modern map among towers', 'Modern map from above', 'Modern map, down and up', 'Modern map of points'],
+    map: ['Modern map', 'Modern map with names', 'Modern map in the hills', 'Modern map tracked', 'Modern map, streets flash', 'Modern map scans', 'Modern map among towers', 'Modern map from above', 'Modern map, down and up', 'Modern map of points'],
     subway: ['Subway', 'Subway platform', 'Subway light trails'], corridor: ['Point corridor', 'Blue corridor', 'Turning corridor']};
   const placeOf = name => { const p = Object.keys(FITS).find(k => FITS[k].includes(name)); return p && SCENES.some(s => s[0] === p) ? p : null; };
   // where the page's files are (the studio says so itself)
@@ -63,13 +63,25 @@
   // the modern map's own controls (mapview.js; those of the last group draw another map: map.js)
   function mapGroups(o) {
     const V = o.V, when = () => V.source === 'map', splats = () => when() && V.mode !== 'points', pct = v => Math.round(v * 100) + '%', off = v => v ? pct(v) : 'off', dive = () => when() && V.mpdive === 'on', hand = () => when() && V.mpdive !== 'on', ONOFF = [['on', 'On'], ['off', 'Off']];
-    const FL = () => when() && V.mpfl > 0, live = (k, label, min, max, step, value, format, tip, w = splats) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), pick = (k, label, options, value, tip, w = splats) => ({k, type: 'chips', seg: true, label, options, value, tip, when: w}), knob = (k, label, min, max, step, format, tip) => ({k: MP[k], label, min, max, step, value: SplatTide.MAP[k], format, tip, when, neutral: false, lfo: false});
+    const NM = () => when() && V.mpnames > 0, FL = () => when() && V.mpfl > 0, live = (k, label, min, max, step, value, format, tip, w = splats) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), pick = (k, label, options, value, tip, w = splats) => ({k, type: 'chips', seg: true, label, options, value, tip, when: w}), knob = (k, label, min, max, step, format, tip) => ({k: MP[k], label, min, max, step, value: SplatTide.MAP[k], format, tip, when, neutral: false, lfo: false});
     return [{name: 'Over the map', open: true, rows: [
       pick('mpdive', 'Up and down by itself', ONOFF, 'off', 'On: the camera hangs over the map for a moment, comes down between the towers, flies through them and goes up again, over and over. Off: you set the height below.', when),
       live('mpdivet', 'Once takes', 10, 180, 1, 60, v => v + ' s', 'From the top, down, through the city and back to the top.', dive),
       live('mpover', 'From above', 0, 1, .001, .3, v => v ? pct(v) : 'between the towers', '100%: straight above, the map is a flat drawing. 0: down on the way between the towers.', hand),
       live('mpheight', 'Height at the top', .4, 2, .01, 1, pct, 'Lower: you see less of the map, larger.', when),
       {type: 'buttons', when: dive, buttons: [{label: 'Start at the top', onClick: () => o.top && o.top()}]},
+    ]}, {name: 'Names', open: true, rows: [
+      live('mpnames', 'Brightness', 0, 2, .01, .9, off, 'The names of districts, freeways, streets, water, parks and towers, written on the map. The city is invented, and so are its names.', when),
+      live('mpnsize', 'Size', .5, 3, .05, 1, v => v.toFixed(2) + '×', 'Larger letters leave room for fewer names: the less important ones step aside.', NM),
+      live('mpnmany', 'How many', 0, 1, .01, 1, pct, 'Lower: fewer names of every kind.', NM),
+      live('mpnedge', 'Dark edge', 0, 1, .01, .95, off, 'Darkens the streets right round each letter, so that it can be read.', NM),
+      {type: 'sub', text: 'What is named', when: NM},
+      ...[['mpntown', 'Districts', ''], ['mpnway', 'Freeways', ''], ['mpnstreet', 'Streets', 'Side streets get theirs when you are close.'], ['mpnplace', 'Water, parks, hills', 'The airport too.'], ['mpntower', 'Towers', 'The name of a tall tower over its roof, and how high it is.']].map(([k, l, tip]) => pick(k, l, ONOFF, 'on', tip, NM)),
+      {type: 'sub', text: 'How they look', when: NM},
+      pick('mpnlay', 'District names', [['flat', 'Lie on the map'], ['face', 'Float, facing you']], 'flat', 'Streets and freeways always lie along the road.', NM),
+      pick('mpnface', 'Letters', [['clean', 'Clean'], ['narrow', 'Narrow'], ['type', 'Typewriter'], ['book', 'Book']], 'clean', '', NM),
+      {type: 'color', when: NM, colors: [{k: 'c_mpname', label: 'Names', value: '#ffffff'}, {k: 'c_mpnwater', label: 'Water, parks, hills', value: '#7cc4ff'}, {k: 'c_mpntower', label: 'Towers', value: '#d8f2ff'}]},
+      {k: 'mpnown', type: 'text', label: 'Your own district names', value: '', maxLength: 1200, placeholder: 'With commas between them', when: NM},
     ]}, {name: 'Relief', open: true, rows: [
       live('mprelief', 'Height of the land', 0, 3, .01, 1, off, 'Hills, ridges and valleys that streets, houses and towers follow. Off: the city lies flat. The coast, the airfield and the river valley stay low. In Points a change builds the city again, which takes a moment.', when),
       live('mpcont', 'Contour lines', 0, 2, .01, .6, off, 'Lines that join places of the same height, as on a map for walkers.', () => splats() && V.mprelief > 0),
@@ -99,7 +111,7 @@
       {type: 'color', when: () => when() && V.mpev > 0, colors: [{k: 'c_mpev', label: 'Events', value: '#ffb469'}]},
       {type: 'buttons', when: () => when() && V.mpev > 0, buttons: [{label: 'Event now', onClick: () => o.event && o.event()}]},
     ]}, {name: 'Colours of the map', open: true, rows: [
-      {type: 'color', when, colors: [{k: 'c_mpglass', label: 'Towers', value: '#3fc3ee'}, {k: 'c_mphouse', label: 'Houses', value: '#3fc3ee'}, {k: 'c_mpmain', label: 'Main streets', value: '#ffffff'}, {k: 'c_mpline', label: 'Side streets', value: '#ffffff'}, {k: 'c_mpkerb', label: 'Kerbs', value: '#ffffff'}, {k: 'c_mptext', label: 'Labels', value: '#ffffff'}, {k: 'c_mproute', label: 'Routes', value: '#4a9dff'}]},
+      {type: 'color', when, colors: [{k: 'c_mpglass', label: 'Towers', value: '#3fc3ee'}, {k: 'c_mphouse', label: 'Houses', value: '#3fc3ee'}, {k: 'c_mpmain', label: 'Main streets', value: '#ffffff'}, {k: 'c_mpline', label: 'Side streets', value: '#ffffff'}, {k: 'c_mpkerb', label: 'Kerbs', value: '#ffffff'}, {k: 'c_mptext', label: 'Small print', value: '#ffffff'}, {k: 'c_mproute', label: 'Routes', value: '#4a9dff'}]},
       {type: 'color', when: () => splats() && V.mprun > 0, colors: [{k: 'c_mprun', label: 'Lights', value: '#bfe6ff'}]},
     ]}, {name: 'Streets', open: true, rows: [
       live('mplit', 'All streets', 0, 2, .01, 1, off, 'How much you see of all the streets together. Over 100% they shine.'),
@@ -127,7 +139,7 @@
       {type: 'sub', text: 'Drawn over it', when: splats},
       live('mproute', 'Routes', 0, 2, .01, .8, off, 'The blue lines from tower to tower, and the ring each one ends in.'),
       live('mpring', 'Rings', 0, 2, .01, .6, off, 'Large thin circles round some of the towers.'),
-      live('mptext', 'Labels', 0, 2, .01, 1, off, 'Names of streets, codes and small numbers.'),
+      live('mptext', 'Small print', 0, 2, .01, 1, off, 'Codes and small numbers at the towers and markers.'),
       live('mpgrid', 'Survey grid', 0, 3, .01, 0, off, 'Long thin lines that lie aslant under everything.'),
     ]}, {name: 'Glass towers', open: true, rows: [
       live('mpglass', 'Glass', 0, 3, .01, .85, off, 'How bright the see-through towers are. Off: only their edges are left.'),

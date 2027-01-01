@@ -3381,7 +3381,7 @@ void main(){
       else { some(shownCopies[0], 0, 1); if (wet) floorPass(); shownCopies.forEach((q, i) => { if (q.part !== 'sky') some(q, i, -1); }); }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
-    if (scene.store.map && !how.mirror) { theMap().events({scene, P, S, c, h, setU}); if (!asPts) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } gl.useProgram(prog); }
+    if (scene.store.map && !how.mirror) { theMap().names({scene, P, S, c, fovy, w, h, setU}, asPts ? 'all' : 'up'); theMap().events({scene, P, S, c, h, setU}); if (!asPts) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } gl.useProgram(prog); }
     // see-through points: first only how far away the front ones are, then all of them added up (in T.soft), then the picture made of the sums
     function softPass() {
       if (soft === 2 && !P.clear && P.ptdark > 0) {      // light only reads as light against the dark, so the sky is dimmed (what this draws counts for nothing, only the share kept does)

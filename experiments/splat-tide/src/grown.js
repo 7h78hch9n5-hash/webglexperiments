@@ -149,8 +149,7 @@
     }
 
     // ---------------------------------------------------------------- the towns: main streets first, then what lies between them
-    const NAME = ['HARBOUR', 'MARKET', 'NORMANDY', 'STATION', 'ORCHARD', 'MILL', 'CENTRAL', 'WESTERN', 'CANAL', 'OLIVE', 'FLORENCE', 'HOOVER', 'ARTESIA', 'FIGUEROA', 'ALAMEDA', 'SLAUSON', 'CRENSHAW', 'VERMONT'], doors = []; let named = 0;
-    const along = (T, text, u, v, q, light, up) => { const e = lie(T, u, v), a = up ? e.up + PI : e.a, C = cos(a), S = sin(a); if (inTown(T.id, e.x, e.z, 3) && clear(e.x, e.z, 3)) write(text, [e.x, 0.03, e.z], [C, 0, S], [S, 0, -C], q, light); };
+    const doors = [];      // (the names of streets and places are written live: names.js)
     const cutsOf = (from, to, lo, hi) => { const l = [from]; let s = from; for (;;) { s += among(lo, hi) * (r() < 0.16 ? 0.55 : 1); if (s > to - lo * 0.7) break; l.push(s); } const k = (to - from) / ((l[l.length - 1] + among(lo, hi) * 0.9) - from); return T0(l, from, k, to); }, T0 = (l, from, k, to) => l.map(v => from + (v - from) * k).filter(v => v < to - lo0);
     const lo0 = 14;
     for (const T of towns) {
@@ -158,7 +157,7 @@
       // where a main street goes over a freeway, ramps join them
       const met = (p, a, b) => { if (room(p[0], p[1], BIG) < -0.4 && doors.every(d => hypot(near(d[0] - p[0]), near(d[1] - p[1])) > 30)) doors.push(p); };
       // (each stretch between two crossings for itself: a few are missing, so that not every main street runs right through)
-      const main = (l, m, up) => l.forEach((c, i) => { const id = newId(), light = i % 3 === 1 ? 1 : 0.82; for (let j = 0; j < m.length; j++) { if (r() < 0.07) continue; const p = m[j], q = next(m, j); street(T, up ? [c, p] : [p, c], up ? [c, q] : [q, c], LINK, light, may, id, met); if (r() < 0.3) along(T, NAME[named++ % NAME.length] + (up ? ' AV' : ' ST'), up ? c - 0.4 : p + 6, up ? q - 5 : c - 0.4, 0.2, 0.75, up); } });
+      const main = (l, m, up) => l.forEach((c, i) => { const id = newId(), light = i % 3 === 1 ? 1 : 0.82; for (let j = 0; j < m.length; j++) { if (r() < 0.07) continue; const p = m[j], q = next(m, j); street(T, up ? [c, p] : [p, c], up ? [c, q] : [q, c], LINK, light, may, id, met); r(); } });
       main(U, V, true); main(V, U, false);
       for (let i = 0; i < U.length; i++) for (let j = 0; j < V.length; j++) { const q = [U[i], V[j], next(U, i), next(V, j)]; let any = T.base; for (let e = 0; e <= 4 && !any; e++) for (let f = 0; f <= 4 && !any; f++) { const p = put(T, mix(q[0], q[2], e / 4), mix(q[1], q[3], f / 4)); any = townAt(...p) === T.id; } if (any) patch(T, q, 0, r() < 0.84 ? upright : !upright); }
     }
@@ -201,7 +200,12 @@
     // ---------------------------------------------------------------- the airfield: two runways, the ways between them, piers with their stands
     { const F = field.at, L = (p, light, kind = FINE) => line(land(p.map(q => F(...q))), kind, light, quiet()), {a, b} = field; L([[-a, -b], [a, -b], [a, b], [-a, b], [-a, -b]], 0.7, LINK); for (const v of [-b * 0.66, b * 0.66]) { L([[-a + 4, v - 1.1], [a - 4, v - 1.1], [a - 4, v + 1.1], [-a + 4, v + 1.1], [-a + 4, v - 1.1]], 1); for (let u = -a + 9; u < a - 9; u += 4) L([[u, v], [u + 2, v]], 0.7); const s = -sign(v); L([[-a + 4, v + s * 1.1], [-a + 9, v + s * 4], [a - 9, v + s * 4], [a - 4, v + s * 1.1]], 0.7); for (const u of [-0.5, -0.12, 0.2, 0.55]) L([[u * a, v + s * 1.1], [u * a + 4, v + s * 4]], 0.6); }
       L([[-a, 0], [-a * 0.2, 0], [-a * 0.12, 1.6], [a * 0.5, 1.6], [a * 0.56, 0], [a * 0.5, -1.6], [-a * 0.12, -1.6], [-a * 0.2, 0]], 0.9, LINK); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) { const u = mix(-a * 0.08, a * 0.46, i / 5), [x, z] = F(u, s * 5); box(x, z, 0, 0.8, 2.4, field.turn, 1.5, 0.75, r(), 1, 0); const [x2, z2] = F(u, s * 8); ring2(x2, z2, 1.3); } function ring2(x, z, R) { line(land(Array.from({length: 17}, (_, i) => [x + cos(i / 16 * TAU) * R, z + sin(i / 16 * TAU) * R])), FINE, 0.7, quiet()); } }
-    return {ways: free};
+    // what a map would name: names.js chooses the words
+    const spot = (kind, x, z, size, turn = 0) => ({kind, x: mod(x), z: -mod(-z), size, turn}), dry2 = (x, z) => regions.every(g => g.off(x, z) > 6), places = [spot('centre', middles[2].x, middles[2].z, 1)];
+    for (const m of mids) for (const [x, z] of [[0, 0], [22, 0], [-22, 0], [0, 24], [0, -24], [34, 30], [-34, -30]]) if (dry2(m.x + x, m.z + z)) { places.push(spot('town', m.x + x, m.z + z, 1)); break; }
+    sea.l.forEach((e, i) => { let b = null; for (let k = 0; k < 90; k++) { const q = k * 2.4, l = sqrt(k / 90), x = e.x + cos(q) * l * e.a, z = e.z + sin(q) * l * e.b, d = sea.off(x, z); if (!b || d < b[2]) b = [x, z, d]; } if (b[2] < -10) places.push(spot(['bay', 'inlet', 'sea', 'inlet'][i], b[0], b[1], i % 2 ? 0.6 : 1)); });
+    for (const g of hills) g.l.forEach((e, i) => places.push(spot('hills', e.x, e.z, i ? 0.75 : 1))); for (const g of greens) places.push(spot('park', g.x, g.z, 1)); places.push(spot('airport', ...field.at(0, 0), 1, field.turn));
+    return {ways: free, places: {spots: places, river: Float32Array.from(river.flat())}};
   }
   Object.assign(globalThis.SplatTide = globalThis.SplatTide || {}, {growCity});
 })();
