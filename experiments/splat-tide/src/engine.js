@@ -170,16 +170,16 @@ uniform vec3 uLCol[6];
 uniform vec3 uFwd;
 uniform float uLit, uLRange, uAmbient, uHead, uHaze;
 // lasers: straight beams that flash. Each lights what is near it along its whole length
-uniform vec4 uBeamA[12], uBeamB[12];          // where it starts, how bright; which way it runs, how long
-uniform vec3 uBeamC[12];
-uniform float uBeamN, uBeamR;
+uniform vec4 uBeamA[24], uBeamB[24];          // where it starts, how bright; which way it runs, how long
+uniform vec4 uBeamC[24];                      // its colour, how far its light reaches
+uniform float uBeamN;
 vec3 beamLight(vec3 p, vec3 n, float flatness){
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < 24; i++) {
     if (float(i) >= uBeamN) break;
     vec3 v = uBeamA[i].xyz - p, L = v + uBeamB[i].xyz * clamp(-dot(v, uBeamB[i].xyz), 0.0, uBeamB[i].w);
-    float d = length(L), att = 1.0 / (1.0 + d * d / (uBeamR * uBeamR));
-    sum += uBeamC[i] * uBeamA[i].w * att * att * mix(0.55, max(dot(n, L / max(d, 1e-5)), 0.0) * 1.3, flatness);
+    float d = length(L), att = 1.0 / (1.0 + d * d / (uBeamC[i].w * uBeamC[i].w));
+    sum += uBeamC[i].rgb * uBeamA[i].w * att * att * mix(0.55, max(dot(n, L / max(d, 1e-5)), 0.0) * 1.3, flatness);
   }
   return sum;
 }
@@ -1778,7 +1778,7 @@ void main(){
   /* the height of whatever ground there is at a spot (what: used where there is none), for lasers to stand on. A scene without a grid of its own land gets one here, made the
      first time it is asked for: in each square the splats known to be floor, or else the lowest there are, but for a few strays. lp, k: an endless scene, and which copy of it */
   function groundAt(scene, x, z, what, lp, k) {
-    if (scene.store.land) return landAt(scene.store.land, x, z);
+    if (scene.store.land) return landAt(scene.store.land, x, z); if (scene.store.map) return SplatTide.mapLand(scene.store.map, x, z, scene.relief || 0);
     const g = scene.under || (scene.under = groundOf(scene)); let up = 0; if (lp) { const m = lp.copy(k); [x, z] = lp.take(m, x, z); up = m.y; }
     const i = Math.floor((x - g.x) / g.cell), j = Math.floor((z - g.z) / g.cell);
     for (let r = 0; r < 4; r++) { let sum = 0, n = 0; for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r || i + a < 0 || i + a >= g.nx || j + b < 0 || j + b >= g.nz) continue; const v = g.h[(j + b) * g.nx + i + a]; if (v === v) { sum += v; n++; } } if (n) return sum / n + up; }
@@ -2008,15 +2008,15 @@ uniform highp sampler2D uDepth; uniform mat4 uWas; uniform vec3 uEye, uF, uR, uU
       }
       o = col; }`, ['uTex', 'uAmt', 'uLo', 'uCols']);
   // the beams themselves and the air they light: how much of a beam's glow lies along each line of sight, up to the first thing in its way, added up exactly
-  const beamProg = postProgram(`uniform sampler2D uDepth; uniform float uHas, uNear, uFar, uUnit, uW, uAir, uFog, uPx, uN, uReach, uAsm, uSeed; uniform vec3 uEye, uF, uR, uU;
-    uniform vec4 uBeamA[12], uBeamB[12]; uniform vec3 uBeamC[12];
+  const beamProg = postProgram(`uniform sampler2D uDepth; uniform float uHas, uNear, uFar, uUnit, uFog, uPx, uN, uAsm, uSeed; uniform vec3 uEye, uF, uR, uU;
+    uniform vec4 uBeamA[24], uBeamB[24], uBeamC[24]; uniform vec2 uBeamD[24];      // (D: how wide, how much haze)
     void main(){
       vec3 dir = uF + uR * (vUv.x * 2.0 - 1.0) + uU * (vUv.y * 2.0 - 1.0); float len = length(dir); dir /= len;
       float far = 500.0 * uUnit;
       if (uHas > 0.5) { float z = texture(uDepth, vUv).r; if (z < 0.99999) far = min(far, 2.0 * uNear * uFar / (uFar + uNear - (z * 2.0 - 1.0) * (uFar - uNear)) * len); }
       vec3 sum = vec3(0.0), glow = vec3(0.0);
-      for (int i = 0; i < 12; i++) {
-        if (float(i) >= uN) break;
+      for (int i = 0; i < 24; i++) {
+        if (float(i) >= uN) break; float uW = uBeamD[i].x, uAir = uBeamD[i].y, uReach = uBeamC[i].w;
         vec3 v = uEye - uBeamA[i].xyz, ax = uBeamB[i].xyz; float a = dot(dir, ax), d0 = dot(v, dir), e0 = dot(v, ax), den = max(1.0 - a * a, 1e-4), t0 = (a * e0 - d0) / den;
         vec3 q = v + dir * t0 - ax * (e0 + a * t0); float d2 = dot(q, q);
         float ta = 0.0, tb = far;
@@ -2025,11 +2025,11 @@ uniform highp sampler2D uDepth; uniform mat4 uWas; uniform vec3 uEye, uF, uR, uU
         float k = sqrt(den), hw = 0.9 * uUnit, m = sqrt(d2 + hw * hw), fog = exp(-max(t0, 0.0) * uFog);
         float air = (atan(k * (tb - t0) / m) - atan(k * (ta - t0) / m)) / k * hw / m * exp(-sqrt(d2) / (1.3 * uReach));
         float w = max(uW, uPx * max(t0, 0.0)), core = t0 > ta && t0 < tb ? (exp(-d2 / (w * w)) * 2.2 + exp(-d2 / (30.0 * w * w)) * 0.5) * uW / w : 0.0;
-        air = 1.0 - exp(-air * 0.17 * uAir * min(uBeamA[i].w, 3.0)); glow = 1.0 - (1.0 - glow) * (1.0 - uBeamC[i] * air * 0.62 * fog);
-        sum += ( mix(uBeamC[i], vec3(1.0), 0.55) * core) * min(uBeamA[i].w, 3.0) * fog;
+        air = 1.0 - exp(-air * 0.17 * uAir * min(uBeamA[i].w, 3.0)); glow = 1.0 - (1.0 - glow) * (1.0 - uBeamC[i].rgb * air * 0.62 * fog);
+        sum += ( mix(uBeamC[i].rgb, vec3(1.0), 0.55) * core) * min(uBeamA[i].w, 3.0) * fog;
       }
       float n = fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-      o = vec4((sum + glow) * uAsm * (1.0 + n * 0.08), 0.0); }`, ['uDepth', 'uHas', 'uNear', 'uFar', 'uUnit','uBlow','uUnder', 'uW', 'uAir', 'uFog', 'uPx', 'uN', 'uReach', 'uAsm', 'uSeed', 'uEye', 'uF', 'uR', 'uU', 'uBeamA', 'uBeamB', 'uBeamC']);
+      o = vec4((sum + glow) * uAsm * (1.0 + n * 0.08), 0.0); }`, ['uDepth', 'uHas', 'uNear', 'uFar', 'uUnit','uBlow','uUnder', 'uFog', 'uPx', 'uN', 'uAsm', 'uSeed', 'uEye', 'uF', 'uR', 'uU', 'uBeamA', 'uBeamB', 'uBeamC', 'uBeamD']);
   // the depth of the whole picture, small, to read back: is something in front of a spot?
   const peekProg = postProgram(`uniform sampler2D uDepth;
     void main(){ vec3 e = fract(min(texture(uDepth, vUv).r, 0.999999) * vec3(1.0, 255.0, 65025.0)); e.xy -= e.yz / 255.0; o = vec4(e, 1.0); }`, ['uDepth']);
@@ -3319,7 +3319,7 @@ void main(){
     gl.uniform4f(U.uShimA, P.shimwhen, P.shimw, S.shimT, P.shimshare); gl.uniform4f(U.uShimB, P.shimup, P.shimbuzz, P.shimglow, P.shimswell); gl.uniform1f(U.uPtrR, P.ptrr * 0.06);
     gl.uniform3fv(U.uScanN, scan.n); gl.uniform3fv(U.uScanO, scan.o); gl.uniform2f(U.uScanK, scan.kind, scan.sign);
     plotsTo(U);
-    gl.uniform1f(U.uBeamN, beams.length); if (beams.length) { gl.uniform1f(U.uBeamR, P.lasreach * un); beamsTo(U, warp, over); }
+    gl.uniform1f(U.uBeamN, beams.length); if (beams.length) beamsTo(U, P, warp, over);
     gl.uniform1f(U.uScan, P.scan); gl.uniform1f(U.uScanPos, scan.pos); gl.uniform1f(U.uScanF, scan.fade); gl.uniform1f(U.uScanW, wideOf(P)); gl.uniform1f(U.uScanDim, P.scandim); gl.uniform2f(U.uScanD, ...(P.scandark === 'near' ? [Math.max(P.scanahead, 0.01), Math.max(P.scanafter, 0.01)] : [0, 0]));
     { const w = scan.way, any = P.wakelift || P.wakeloose || P.wakeswell || P.wakeglow || P.wakebuzz || P.wakegone || P.wakecol;
       gl.uniform3fv(U.uScanC, P.scanrgb); gl.uniform3fv(U.uWakeC, P.wakergb); gl.uniform4f(U.uWakeW, w.from, w.len, w.how, w.secs); gl.uniform4f(U.uWakeT, any ? P.wakelen : 0, w.again ? 1 : 0, w.out, w.up);
@@ -3370,7 +3370,7 @@ void main(){
       gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.hull.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.hull.n, gl.UNSIGNED_INT, 0); }
       gl.bindVertexArray(null); gl.colorMask(true, true, true, true); if (!asPts) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); } gl.useProgram(prog); }
     if (soft) softPass(); else if (asPts) drawPoints(U);
-    else if (scene.store.map) { theMap().draw({scene, P, S, c, fovy, w, h, setU, vao: postVao, ground}); gl.useProgram(prog); }
+    else if (scene.store.map) { theMap().draw({scene, P, S, c, fovy, w, h, setU, vao: postVao, ground}); }
     else {
       // the wet floor lies behind everything that stands on it, so it is painted first, over the sky alone
       const some = (q, at, far) => { const [from, many] = shownParts[at]; if (!many) return; gl.useProgram(prog); put(U, q); gl.uniform1f(U.uFarOnly, far); gl.bindVertexArray(splatVao); if (walls) gl.enable(gl.DEPTH_TEST);
@@ -3381,6 +3381,7 @@ void main(){
       else { some(shownCopies[0], 0, 1); if (wet) floorPass(); shownCopies.forEach((q, i) => { if (q.part !== 'sky') some(q, i, -1); }); }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
+    if (scene.store.map && !how.mirror) { theMap().events({scene, P, S, c, h, setU}); if (!asPts) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } gl.useProgram(prog); }
     // see-through points: first only how far away the front ones are, then all of them added up (in T.soft), then the picture made of the sums
     function softPass() {
       if (soft === 2 && !P.clear && P.ptdark > 0) {      // light only reads as light against the dark, so the sky is dimmed (what this draws counts for nothing, only the share kept does)
@@ -3532,10 +3533,10 @@ void main(){
       const lean = P.laslean * Math.PI / 180 * (P.laslean >= 89 ? 1 : 0.4 + 0.6 * hash(n, 6)), a = hash(n, 7) * 2 * Math.PI, k = Math.sin(lean), ax = [k * Math.cos(a), Math.cos(lean), k * Math.sin(a)], len = 90 * un, flat = k > 0.996, off = flat ? 0.5 * len : 0;
       const foot = [x, y + (flat ? hash(n, 10) * 3 * un : 0), zz]; return {ax, len, foot, p: foot.map((v, i) => v - ax[i] * (off + 0.3 * un))};
     }
-    function beamsTo(U, warp, over) {
-      const A = new Float32Array(48), B = new Float32Array(48), C = new Float32Array(36);
-      (warp ? beams.map(b => { const foot = warp.to(b.foot, over), ax = warp.way(b.foot, b.ax, over), off = Math.hypot(...b.foot.map((v, i) => v - b.p[i])); return {...b, ax, p: foot.map((v, i) => v - ax[i] * off)}; }) : beams).forEach((b, i) => { A.set([...b.p, b.w], i * 4); B.set([...b.ax, b.len], i * 4); C.set(b.col, i * 3); });
-      gl.uniform4fv(U.uBeamA, A); gl.uniform4fv(U.uBeamB, B); gl.uniform3fv(U.uBeamC, C);
+    function beamsTo(U, P, warp, over) {
+      const A = new Float32Array(96), B = new Float32Array(96), C = new Float32Array(96), D = new Float32Array(48), un = scene.unit;
+      (warp ? beams.map(b => { const foot = warp.to(b.foot, over), ax = warp.way(b.foot, b.ax, over), off = Math.hypot(...b.foot.map((v, i) => v - b.p[i])); return {...b, ax, p: foot.map((v, i) => v - ax[i] * off)}; }) : beams).forEach((b, i) => { A.set([...b.p, b.w], i * 4); B.set([...b.ax, b.len], i * 4); C.set([...b.col, b.reach || P.lasreach * un], i * 4); D.set([b.wide || P.laswidth * 0.03 * un, b.haze === undefined ? P.lashaze : b.haze], i * 2); });
+      gl.uniform4fv(U.uBeamA, A); gl.uniform4fv(U.uBeamB, B); gl.uniform4fv(U.uBeamC, C); if (U.uBeamD) gl.uniform2fv(U.uBeamD, D);
     }
     // the beams and the lit air over a picture of the scene. y: the wet floor's height, when it is the picture in the floor
     // up: -1 for the picture in the floor
@@ -3548,10 +3549,10 @@ void main(){
     function beamPass(to, P, S, c, fovy, y) {
       const un = scene.unit, th = Math.tan(fovy / 2), as = to.w / to.h, {f, r, u} = axesOf(c), warp = warpOf(scene, P, c), flip = y != null && !warp, m = v => flip ? [v[0], -v[1], v[2]] : v, U = beamProg.U;
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.flat); gl.viewport(0, 0, to.w, to.h); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
-      gl.bindVertexArray(postVao); gl.useProgram(beamProg.prog); bind(3, to.rb); gl.uniform1i(U.uDepth, 3); gl.uniform1f(U.uHas, P.mode === 1 || y != null || scene.bed ? 1 : 0);
+      gl.bindVertexArray(postVao); gl.useProgram(beamProg.prog); bind(3, to.rb); gl.uniform1i(U.uDepth, 3); gl.uniform1f(U.uHas, P.mode === 1 || y != null || scene.bed || scene.store.map ? 1 : 0);
       gl.uniform3f(U.uEye, c.x, flip ? 2 * y - c.y : c.y, c.z); gl.uniform3fv(U.uF, m(f)); gl.uniform3fv(U.uR, m(r).map(v => v * th * as)); gl.uniform3fv(U.uU, m(u).map(v => v * th));
-      gl.uniform1f(U.uNear, 0.1 * un); gl.uniform1f(U.uFar, 3000 * un); gl.uniform1f(U.uUnit, un); gl.uniform1f(U.uW, P.laswidth * 0.03 * un); gl.uniform1f(U.uAir, P.lashaze); gl.uniform1f(U.uFog, P.fog / un);
-      gl.uniform1f(U.uPx, 1.1 * 2 * th / to.h); gl.uniform1f(U.uN, beams.length); gl.uniform1f(U.uReach, P.lasreach * un); gl.uniform1f(U.uAsm, S.asm); gl.uniform1f(U.uSeed, (S.clock * 7.31) % 1 * 90); beamsTo(U, warp, y); draw3();
+      gl.uniform1f(U.uNear, 0.1 * un); gl.uniform1f(U.uFar, 3000 * un); gl.uniform1f(U.uUnit, un); gl.uniform1f(U.uFog, P.fog / un);
+      gl.uniform1f(U.uPx, 1.1 * 2 * th / to.h); gl.uniform1f(U.uN, beams.length); gl.uniform1f(U.uAsm, S.asm); gl.uniform1f(U.uSeed, (S.clock * 7.31) % 1 * 90); beamsTo(U, P, warp, y); draw3();
       bind(3, null); gl.disable(gl.BLEND);
     }
 
@@ -3576,11 +3577,12 @@ void main(){
         const X = 0.5 + cx * q, Y = 0.5 - cy * q; if (X > 0.01 && X < 0.99 && Y > 0.01 && Y < 0.99) out.push({x: X, y: Y, w: Math.max(0, Math.min(1, w)), id});
       };
       if (kind === 'lasers' && warp) for (const b of beams) add(...warp.to(b.foot), 0.3 + 0.7 * Math.min(1, b.w), b.n, 0.5);
-      else if (kind === 'lasers') for (const b of beams) add(b.foot[0], scene.bend ? b.foot[1] : Math.max(b.foot[1], c.y - 0.4 * un), b.foot[2], 0.3 + 0.7 * Math.min(1, b.w), b.n, 0.5);
+      else if (kind === 'lasers') for (const b of beams.filter(b => !b.street)) add(b.foot[0], scene.bend ? b.foot[1] : Math.max(b.foot[1], c.y - 0.4 * un), b.foot[2], 0.3 + 0.7 * Math.min(1, b.w), b.n, 0.5);
+      else if (kind === 'events') { const m = scene.store.map, up = m && P.mode !== 1 ? P.mprelief : 0; if (m) for (const e of [...(L.S.heads || []), ...(L.S.lit || [])]) { let hid = false; if (up > 0.001) for (let i = 1; i < 24 && !hid; i++) { const k = i / 25; hid = c.y + (e.y - c.y) * k < SplatTide.mapLand(m, c.x + (e.x - c.x) * k, c.z + (e.z - c.z) * k, up) - 0.5; } if (!hid && Math.hypot(e.x - c.x, e.z - c.z) < P.mpfar * 1.3) add(e.x, e.y, e.z, e.w, e.id, 1.5); } }
       else if (kind === 'lights') { for (let i = 0; i < L.lights.n; i++) add(...L.lights.pos.slice(i * 3, i * 3 + 3), 0.9, i, 0.3); }
       else {
         const marks = kind === 'marks', src = marks ? net.pos : scene.pts.pos, step = marks ? 5 : 3, n = !src ? 0 : Math.min(marks ? net.marks : scene.pts.n, 5000); if (!marks && !(P.scan > 0.001)) return out;
-        L.copies.forEach((q, k) => { if (q.part === 'sky') return; const m = q.m, at = m.R ? (x, y, z) => scene.bend.spot(m, [x, y, z]) : (a, y, z) => [m.c * a - m.s * z + m.x, y + m.y, m.s * a + m.c * z + m.z];
+        L.copies.forEach((q, k) => { if (q.part === 'sky') return; const m = q.m, at = m.R ? (x, y, z) => scene.bend.spot(m, [x, y, z]) : (a, y, z) => { const p = [m.c * a - m.s * z + m.x, y + m.y, m.s * a + m.c * z + m.z]; if (scene.store.map && P.mode !== 1) p[1] += SplatTide.mapLand(scene.store.map, p[0], p[2], P.mprelief); return p; };
           for (let i = 0; i < n; i++) { const p = at(src[i * step], src[i * step + 1], src[i * step + 2]), [x, y, z] = warp ? warp.to(p) : p, d = Math.hypot(x - c.x, y - c.y, z - c.z); if (d > 40 * un || warp && Math.abs(p[2] - warp.z) > warp.reach) continue;
             const w = marks ? 0.35 + 0.65 * Math.exp(-d / (9 * un)) : scanStrength(scan, ...p, Math.max(P.scanw, 0.35) * un, src.subarray ? src.subarray(i * step, i * step + 3) : src.slice(i * step, i * step + 3)); if (w > 0.35) add(x, y, z, marks ? w : 0.4 + 0.6 * w * (0.5 + 0.5 * hash(i, 2)), (q.k || 0) * n + i); } });
       }
@@ -3620,7 +3622,7 @@ void main(){
         ground = far ? P.awayrgb : sky || ownSky ? scene.bg : P.bg;
         gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, true); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.blendEquation(gl.FUNC_ADD);
         for (let i = 3; i < 7; i++) bind(i, null);
-        const copies = copiesFor(P, c), wet = softOf(P) === 3 ? null : wetFloor(P, c); scan = scanNow(P, S, c); beams = beamsNow(P, S, c); last = {P, c, w, h, copies, fovy};
+        const copies = copiesFor(P, c), wet = softOf(P) === 3 ? null : wetFloor(P, c); scan = scanNow(P, S, c); beams = beamsNow(P, S, c); if (scene.store.map) beams = beams.concat(SplatTide.streetFlashes(scene, P, S, c, 24 - beams.length)); last = {P, S, c, w, h, copies, fovy};
         // near an upward or downward corner the floor on its other side is wet too, with a mirror image of its own; how wet, grows as you come nearer
         let second = null;
         if (wet && scene.bend && c.gap < 15) {
