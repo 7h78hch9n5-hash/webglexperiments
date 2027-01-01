@@ -16,6 +16,15 @@
   #card p { margin: 14px 0 0; color: #a9a9b2; font-size: 14px; }
   #enter { width: 100%; min-height: 60px; border: 0; border-radius: 16px; background: #ececf0; color: #111; font: 600 18px system-ui, sans-serif; cursor: pointer; font-variant-numeric: tabular-nums; } #enter:disabled { background: #3a3a42; color: #b9b9c2; cursor: default; }
   #hide { display: block; margin: 12px auto 0; min-height: 44px; padding: 0 20px; border: 0; background: none; color: #a9a9b2; font: 14px system-ui, sans-serif; cursor: pointer; }
+  .pick { display: flex; gap: 8px; margin: 0 0 12px; } .pick[hidden] { display: none; }
+  .pick button { flex: 1; min-height: 60px; border: 0; border-radius: 16px; background: rgba(255, 255, 255, .09); color: #d9d9de; font: 500 16px system-ui, sans-serif; cursor: pointer; } .pick button[aria-pressed="true"] { background: #b9cdf2; color: #111; }
+  #card { max-height: calc(100vh - 24px); overflow: auto; }
+  #back { position: fixed; z-index: 5; left: 24px; bottom: 24px; min-height: 64px; padding: 0 30px; border: 0; border-radius: 32px; background: #ececf0; color: #111; font: 600 17px system-ui, sans-serif; cursor: pointer; } #back[hidden] { display: none; }
+  /* in a headset you point with your eyes: every control of the panel and the bar gets a taller, easier target */
+  .headset #hide { min-height: 60px; font-size: 16px; }
+  .headset .ctl-panel :is(.ctl-pitem, .ctl-seg button, .ctl-io, .ctl-field, .ctl-field + button, .ctl-tab, .ctl-tabfoot button, .cs-rb) { min-height: 52px !important; height: auto !important; font-size: 15px !important; }
+  .headset .ctl-panel :is(.ctl-seg, .ctl-segbox) { height: auto !important; } .headset .ctl-panel :is(.ctl-bpreset, .ctl-pview, .ctl-fold) { min-width: 48px !important; min-height: 48px !important; }
+  .headset .ctl-bar { min-height: 60px; } .headset .ctl-bar button, .headset .ctl-bar a { min-height: 52px; min-width: 52px; }
   .flat .xr, body:not(.flat) .screen { display: none; } .flat #hide { display: none; }
 </style>
 </head>
@@ -30,10 +39,13 @@
     <dt>Leave</dt><dd>Press the Digital Crown.</dd>
   </dl>
   <p class="screen" style="margin: 0 0 20px">To stand in it, open this page in Safari on an Apple Vision Pro. Here you can look round: drag to look, hold to walk.</p>
+  <div class="pick" role="group" aria-label="Drawn as"><button data-set="look" data-to="walls">Walls</button><button data-set="look" data-to="points">Points</button></div>
+  <div class="pick" id="size" role="group" aria-label="Point size" hidden><button data-set="dot" data-to="5">Thin</button><button data-set="dot" data-to="10">Medium</button><button data-set="dot" data-to="16">Thick</button></div>
   <button id="enter" disabled>Loading the alley…</button>
   <button id="hide">Look at it in this window first</button>
   <p id="note" hidden></p>
 </div>
+<button id="back" hidden>Enter or change the look</button>
 <script src="../../kit/confluence.js"></script>
 <script src="src/load.js"></script>
 <script src="src/draw.js"></script>

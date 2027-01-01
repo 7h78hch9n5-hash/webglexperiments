@@ -42,8 +42,12 @@ const TABS = [
     ]},
   ]},
 ];
+// the address with ?points opens in thin points, and keeps its own settings beside the plain one's
+const THIN = {look: 'points', dot: 5, dots: 1, bright: 1.5, glow: .35, glowsize: .7}, POINTS = /[?&]points\b/.test(location.search), ROWS = TABS.flatMap(t => t.groups.flatMap(g => g.rows)), PLAIN = Object.fromEntries(ROWS.filter(r => r.k in THIN).map(r => [r.k, r.value]));
+if (POINTS) for (const r of ROWS) if (r.k in THIN) r.value = THIN[r.k];
 const PRESETS = [
-  {name: 'Neon alley', values: {}},
+  {name: 'Neon alley', values: {...PLAIN}},
+  {name: 'Thin points', values: {...THIN}},
   {name: 'Thick mist', values: {haze: 2.2, patch: .9, glow: 1, glowsize: 1.5, contrast: 1.05}},
   {name: 'Bad wiring', values: {neon: .8, neonoften: .7, neondeep: 1, haze: 1.2}},
   {name: 'Clear and dry', values: {haze: .25, wet: .25, puddles: .1, glow: .4, neon: .15}},
@@ -53,14 +57,17 @@ const PRESETS = [
 
 const canvas = document.getElementById('c'), card = document.getElementById('card'), note = document.getElementById('note'), enterBtn = document.getElementById('enter');
 const gl = canvas.getContext('webgl2', {antialias: true, alpha: false, powerPreference: 'high-performance', xrCompatible: true});
-let paused = false; const togglePause = () => { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }, change = () => panel.set('look', V.look === 'walls' ? 'points' : 'walls'), powerDip = () => { zaps.push({n: shots++, t: S.t}); };
+let paused = false; const togglePause = () => { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }, change = () => drawAs(V.look === 'walls' ? 'points' : 'walls'), powerDip = () => { zaps.push({n: shots++, t: S.t}); };
 const panel = Confluence.createPanel({
-  title: 'Neon Alley VR', storageKey: 'neon-alley-vr-1', tabs: TABS, presets: PRESETS, lfoTab: 'alley', keep: ['sharp', 'quality', 'walk', 'edge', 'jumps'],
+  title: 'Neon Alley VR', storageKey: POINTS ? 'neon-alley-vr-points-1' : 'neon-alley-vr-1', tabs: TABS, presets: PRESETS, lfoTab: 'alley', keep: ['sharp', 'quality', 'walk', 'edge', 'jumps'],
   shortcuts: {' ': {label: 'Pause', run: togglePause}, w: {label: 'Walls or points', run: change}, x: {label: 'Power dip', run: powerDip}},
   bar: [{id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space'}, '|', {label: 'Walls / Points', run: change, key: 'W', group: 'Look'}, {label: 'Power dip', run: powerDip, key: 'X', group: 'Neon'}],
   reactions: [['look', 'Walls or points', change], ['dip', 'Power dip', powerDip]], isPaused: () => paused,
 });
-const V = panel.values;
+// walls need their own light back after thin points, which are drawn brighter and with less glow; what you set yourself stays
+const swap = (from, to) => { for (const k in to) if (k !== 'look' && V[k] === from[k]) panel.set(k, to[k]); };
+const drawAs = v => { if (v === 'walls') swap(THIN, PLAIN); else if (POINTS) swap(PLAIN, THIN); panel.set('look', v); };
+const V = panel.values; if (POINTS && V.look !== 'points') panel.set('look', 'points');
 
 // ---------- the signs (as in Splat Tide: worked out from each sign's number and the clock) ----------
 const S = {t: 0, air: 0, solid: -2, gather: 1, edge: 0, black: 1}, zaps = []; let shots = 0;
@@ -159,11 +166,16 @@ const CLEAN = /[?&]clean/.test(location.search); if (CLEAN) card.hidden = true; 
 const say = t => { note.textContent = t; note.hidden = !t; };
 enterBtn.addEventListener('click', enter);
 document.getElementById('hide').addEventListener('click', () => { card.hidden = true; });
+// large choices on the card: what one picks most, big enough to look at and pinch (the panel's own rows are made for a mouse)
+const back = document.getElementById('back'), picks = [...document.querySelectorAll('#card [data-set]')]; back.addEventListener('click', () => { card.hidden = false; });
+for (const b of picks) b.addEventListener('click', () => { const k = b.dataset.set, v = b.dataset.to; if (k === 'look') drawAs(v); else { if (+v === THIN.dot) swap(PLAIN, THIN); else swap(THIN, PLAIN); panel.set(k, +v); } marks(); });
+let wasLook = V.look;
+const marks = () => { if (V.look !== wasLook) { wasLook = V.look; if (wasLook === 'walls') swap(THIN, PLAIN); } back.hidden = !card.hidden || !!inside || !document.body.classList.contains('headset'); document.getElementById('size').hidden = V.look !== 'points'; for (const k of ['look', 'dot']) { const all = picks.filter(b => b.dataset.set === k), near = k === 'look' ? all.find(b => b.dataset.to === V.look) : all.reduce((a, b) => Math.abs(b.dataset.to - V.dot) < Math.abs(a.dataset.to - V.dot) ? b : a); for (const b of all) b.setAttribute('aria-pressed', b === near); } }; setInterval(marks, 200); marks();
 
 (async () => {
   if (!gl) { say('This page needs WebGL 2, which this browser does not offer.'); enterBtn.hidden = true; return; }
   const can = navigator.xr && navigator.xr.isSessionSupported ? await navigator.xr.isSessionSupported('immersive-vr').catch(() => false) : false;
-  if (!can) document.body.classList.add('flat');
+  document.body.classList.add(can ? 'headset' : 'flat');
   try { A = await loadAlley(gl, (t, k) => { if (t) enterBtn.textContent = t + '… ' + Math.round(k * 100) + '%'; }); D = makeDrawer(gl, A); ST = A.street; } catch (e) { console.error(e); enterBtn.hidden = true; say(e.message); return; }
   S.black = 1; if (CLEAN) { S.gather = 0; S.solid = 60; S.black = 0; } enterBtn.disabled = false; enterBtn.textContent = can ? 'Enter the alley' : 'Look at it here'; if (!can) enterBtn.onclick = () => { card.hidden = true; }; window.__alley = {S, at, look, A, D, step, enter, free, get level() { return level; }};
 })();
