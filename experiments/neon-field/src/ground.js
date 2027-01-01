@@ -149,6 +149,7 @@ void main() {
   o0 = vec4(A, 1.0 - ao / 8.0); o1 = vec4(B, h, 1.0);
 }`;
 const NG_EARTH = NF_HEAD + NG_PACK + NF_SKY + NF_SCAN + `
+//CURTAIN
 in vec2 vUv; out vec4 o; uniform sampler2D uFar, uLand0, uLand1, uHorA, uHorB, uBars; uniform int uN; uniform vec4 uMapAt;
 uniform float uThick, uMud, uFloor, uCore, uShade;
 void main() {
@@ -170,6 +171,10 @@ void main() {
     vec3 h = normalize(k + v); float ch = max(dot(n, h), 1e-3), tn = max(1.0 / (ch * ch) - 1.0, 0.0), ang = B.w / D * .5, a2 = al * al + ang * ang, z = 1.0 / (1.0 + tn / a2), F = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, v), 0.0), 5.0);
     spec += C * fog * z * z * min(1.0, ang * 4.5 / sqrt(a2)) * F * smoothstep(-.02, .2, dot(n, k)) / (.35 + nv);
   }
+#ifdef CURTAIN
+  { vec3 mid = uCuO - p; vec2 e = normalize(mid.xz + 1e-5); float l = length(mid.xz), hz = max(H.x + dot(H.yz, e) + K.x * (e.x * e.x - e.y * e.y) + K.y * 2.0 * e.x * e.y, 0.0), seen = 1.0 - smoothstep(0.0, uCuS.y * .5, hz * l - up);
+    dif += cuLit(p, n) * 1.5 * seen; vec3 r = reflect(d, n); if (r.y > 0.0) spec += cuSee(p, r, 400.0, al * .5) * (f0 + (1.0 - f0) * pow(1.0 - nv, 5.0)) * seen / max(uCore, 1e-3); }
+#endif
   vec3 col = (dif * pale * 1.7 * uFloor + spec * uCore * 1.7 * (.15 + g)) * mix(1.0, hollow, .7);
   if (uSky.x + uSky.y + uSky.z > 0.0) {             // the sky's own light: from everywhere, and most from where it is brightest
     vec2 e = normalize(uSunD.xz); float hz = max(H.x + dot(H.yz, e) + K.x * (e.x * e.x - e.y * e.y) + K.y * 2.0 * e.x * e.y, 0.0), low = uSunD.y / max(length(uSunD.xz), .05), sh = smoothstep(hz - .12, hz + .22, low + up * .6);
@@ -349,6 +354,6 @@ function makeGround(gl, kit, phone) {
     }
     F.uMapAt = o.at; scene(go, F, T.land, 0, 0); if (F.uFlood) scene(go, F, T.mir, 1, 1); for (let i = 1; i < 5; i++) bind(i, null);
   };
-  o.light = function (go, F, tri) { bind(2, T.land.t[0]); bind(3, T.land.t[1]); bind(4, hor.t[0]); bind(6, hor.t[1]); go(G.earth, T.earth, { uFar: 1, uLand0: 2, uLand1: 3, uHorA: 4, uHorB: 6, uFloor: F.uFloor * (F.land.flat ? 2.4 : 1) }); tri(); for (const i of [2, 3, 4, 6]) bind(i, null); };
+  o.light = function (go, F, tri, other) { bind(2, T.land.t[0]); bind(3, T.land.t[1]); bind(4, hor.t[0]); bind(6, hor.t[1]); go(other || G.earth, T.earth, { uFar: 1, uLand0: 2, uLand1: 3, uHorA: 4, uHorB: 6, uFloor: F.uFloor * (F.land.flat ? 2.4 : 1) }); tri(); for (const i of [2, 3, 4, 6]) bind(i, null); };
   return o;
 }

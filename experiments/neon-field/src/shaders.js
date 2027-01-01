@@ -55,6 +55,7 @@ void main() { vec3 d = look(vUv); float t = d.y < -1e-5 ? min(-uCam.y / d.y, 400
   o = vec4(t, k, deep, 1.0); }`;
 
 const NF_HAZE = NF_HEAD + NF_BARS + NF_SCAN + NF_SHEET + `
+//CURTAIN
 in vec2 vUv; uniform sampler2D uFar; uniform float uWet, uRoofWet;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;   // the haze before each spot, and the haze seen in the floor
 void main() {
@@ -69,6 +70,9 @@ void main() {
     if (wet) { b += C * air(p, m, gap, A.xyz, B.xyz, B.w); if (more > .02) b += C * more * air(p2, d, gap, A.xyz, B.xyz, B.w); }
   }
   if (uScN > 0 && uScL.z > 0.0) { vec3 c = uScCol * uScL.z; a += c * scHaze(uCam, d, R.x); if (wet) b += c * scHaze(p, m, gap); }
+#ifdef CURTAIN
+  a += cuAir(uCam, d, R.x); if (wet) b += cuAir(p, m, gap);
+#endif
   o0 = vec4(a * uThick, R.x); o1 = vec4(b * uThick, 1.0);
 }`;
 
@@ -175,6 +179,7 @@ const NF_BLUR = NF_HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uNow; unif
 void main() { vec3 c = vec3(0.0); float w = 0.0; for (int i = -7; i <= 7; i++) { float g = exp(-float(i * i) * .055); c += texture(uNow, vUv + uStep * float(i)).rgb * g; w += g; } o = vec4(c / w, 1.0); }`;
 
 const NF_LIGHT = NF_HEAD + NF_BARS + NF_SKY + NF_SCAN + `
+//CURTAIN
 in vec2 vUv; out vec4 o;
 uniform sampler2D uFar, uHazeA, uHazeB, uCores, uGround, uLinks, uLinksB, uGlowA, uGlowB, uPool, uEarth;
 uniform float uRug;
@@ -232,9 +237,16 @@ void main() {
       float ang = B.w / D * .5, a2 = al * al + ang * ang, q = 1.0 / (1.0 + max(tn - ang * ang * .3, 0.0) / a2);
       spec += C * q * q * min(1.0, ang * 4.5 / sqrt(a2)) * exp(-uThick * D * .8) * smoothstep(D - .5, D + .1, open);
     }
+    vec3 cloth = vec3(0.0);
+#ifdef CURTAIN
+    dif += cuLit(vec3(p.x, top ? uRoof : p.y, p.z), vec3(0.0, top ? -1.0 : 1.0, 0.0)) * 3.0;
+    { float w = 0.0, slant = max(-d.y, .03); vec2 away = normalize(d.xz + 1e-5); vec3 o1 = p, r1;      // its image: the ground tilts a little to and fro along the line of sight, which draws the lines out toward you
+      for (int i = -4; i <= 4; i++) { float q = float(i) / 4.5, k = q * al * 1.5, g = exp(-q * q * 2.0); vec3 n1 = normalize(n + vec3(away.x, 0.0, away.y) * k); r1 = reflect(d, n1); w += g; if (r1.y <= .002) continue; if (top) { o1.y = uRoof; r1.y = -r1.y; } cloth += cuSee(o1, r1, open, al * slant * .8 + .0015) * g; }
+      cloth *= 2.0 / w; }
+#endif
     vec3 mir = texture(uHazeB, vUv + bump * vec2(.10, .28) / (1.0 + t * .12)).rgb * (1.0 - exp(-open * .25));
     float wet = (top ? uRoofWet : uWet) * mix(.55 + .45 * g3.a, 1.0, pud);
-    col = (top ? 0.0 : 1.0) * dif * (.006 + .034 * g1.a * g2.a) * uFloor * (1.0 - .75 * wet) + (spec * uCore * 1.15 + mir * uAir) * fr * wet;
+    col = (top ? 0.0 : 1.0) * dif * (.006 + .034 * g1.a * g2.a) * uFloor * (1.0 - .75 * wet) + (spec * uCore * 1.15 + cloth + mir * uAir) * fr * wet;
     if (uBack > 0.0) {                                               // the links' image, and with water overhead the tubes mirrored more than once: the upside down picture, drawn out toward you by a rough floor
       vec3 q = vec3(0.0); float w = 0.0, st = (.012 + al * .55) / (1.0 + t * .1);
       for (int i = -6; i <= 6; i++) { float g = exp(-float(i * i) * .06); q += texture(uLinksB, vUv + bump * vec2(.05, .16) / (1.0 + t * .12) + vec2(0.0, st * float(i) / 6.0)).rgb * g; w += g; }

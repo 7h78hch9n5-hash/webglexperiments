@@ -406,7 +406,7 @@ vec3 roomAir(vec3 ro, vec3 rd, float far) { float sum = 0.0;
 #endif
 `;
 
-const HAZE = HEAD + PLACE + AIR + `
+const HAZE = HEAD + PLACE + AIR + '\n#ifdef CURT\n#define CU_DENS(p) (textureLod(tNoise, (p) * 0.3, 0.0).r * 2.0 - 0.5)\n' + CU_ASK.replace('#define CU_SHADE(p, q) 1.0', '#define CU_SHADE(p, q) 1.0') + '#endif\n' + `
 in vec2 vUv; out vec4 o; uniform vec3 uEye; uniform mat3 uCam; uniform vec4 uLens; uniform int uSteps; uniform float uThin; uniform sampler2D tScene;
 void main() {
   vec3 rd = normalize(uCam * vec3((vUv * 2.0 - 1.0 - uLens.zw) * uLens.xy, 1.0)); 
@@ -436,11 +436,15 @@ void main() {
 #ifdef ROOM
   sum += roomAir(uEye, rd, t) * n;
 #endif
-  o = vec4(sum / n * uHaze.x, t);
+  sum *= uHaze.x / n;
+#ifdef CURT
+  sum += cuAir(uEye, rd, t);
+#endif
+  o = vec4(sum, t);
 }`;
 
 /* ---------------------------------------------------------------- the wet floor (and the dark beyond it) */
-const FLOOR = HEAD + PLACE + AIR + `
+const FLOOR = HEAD + PLACE + AIR + '\n#ifdef CURT\n#define CU_DENS(p) (textureLod(tNoise, (p) * 0.3, 0.0).r * 2.0 - 0.5)\n' + CU_ASK.replace('#define CU_SHADE(p, q) 1.0', '#define CU_SHADE(p, q) shade(p, q, 5.0)') + '#endif\n' + `
 in vec2 vUv; out vec4 o; uniform vec3 uEye; uniform mat3 uCam; uniform vec4 uLens;
 uniform sampler2D tMap, tGround, tWire; uniform vec4 uWet;      // wetness, roughness, puddles, grain
 uniform vec4 uWave;                                             // ripples, their clock, hum, drops
@@ -515,6 +519,9 @@ void main() {
   for (int i = 0; i < ROOM; i++) { if (uSa[i].w <= 0.0) continue; vec3 A = uSa[i].xyz, u = uSb[i].xyz - A; float s = clamp(dot(P - A, u) / dot(u, u), 0.0, 1.0), e = 0.0; for (float j = 0.0; j < 3.0; j++) { vec3 d = A + u * mix(s, (j + 0.5) / 3.0, 0.6) - P; float d2 = dot(d, d) + 0.02; e += max(d.y, 0.02) / (d2 * sqrt(d2)); }
     lit += uSc * uSa[i].w * uSw * length(u) * e * 0.7 * shade(P + vec3(0.0, 0.002, 0.0), A + u * s, 5.0); }
 #endif
+#ifdef CURT
+  lit += cuLit(P + vec3(0.0, 0.002, 0.0), vec3(0.0, 1.0, 0.0)) * 1.2;
+#endif
   float alb = uGr.y * mix(1.0, 0.45, uWet.x) * mix(1.0, 0.35, pool) * (0.55 + 0.9 * a.b); vec3 col = lit * alb * max(0.15, 1.0 + dot(-slope, to) * 2.2);
   // the back light on the ground
   vec3 bl = uBack.xyz - P; float bd = dot(bl, bl); vec3 L = bl / sqrt(bd); float sh = uBack.w > 0.0 ? shade(P + vec3(0.0, 0.002, 0.0), uBack.xyz, 7.0) : 0.0;
@@ -553,6 +560,9 @@ void main() {
 #ifdef ROOM
     if ((i & 1) == 0) ref += 2.0 * room(P, R, al * 2.6 / sqrt(n * 0.5), min(d < 0.0 ? 1e3 : d, open0));
 #endif
+#ifdef CURT
+    ref += cuSee(P, R, min(d < 0.0 ? 1e3 : d, open0), al * 1.3 / sqrt(n) + 0.001);
+#endif
     if (d < 0.0 || d > open0) { open += 1.0; continue; }
 #ifdef ROOM
     if (uMir.x > 0.0 && i % 3 == 0) ref += 3.0 * uMir.x * room(P + R * d, reflect(R, h.n), al * 2.6 / sqrt(n * 0.33) + uMir.y, 1e3);
@@ -573,6 +583,9 @@ void main() {
 #endif
   if (uBack.w > 0.0) { float m = dot(uBack.xyz - P, R), D = max(length(P + R * m - uBack.xyz), 0.4); hz += uBackC * uBack.w * 0.08 * (atan((te - m) / D) + atan(m / D)) / D * 0.8; }
   ref += hz * uHaze.x;
+#ifdef CURT
+  ref += cuMist(P, R, d < 0.0 ? open0 : te);
+#endif
   if (uWires > 0.0) { vec2 su = vUv + vec2(dot(slope, uCam[0].xz) * 0.2, dot(slope, normalize(uCam[2].xz + 1e-5)) * 0.45); vec4 l = vec4(0.0); float bw = rough * 0.05;
 #ifdef XRAY
     for (float i = -4.0; i <= 4.0; i++) for (float j = -1.0; j <= 1.0; j++) l += texture(tWire, su + vec2(j * 0.3 * uLens.y / uLens.x, i) * bw) * exp(-i * i * 0.12 - j * j * 0.5) * 0.4533;        // drawn out along the view, as rough water does
@@ -595,7 +608,7 @@ void main() {
 }`;
 
 /* ---------------------------------------------------------------- the light on the broken ground */
-const EARTH = HEAD + PLACE + AIR + Cube.PACK + `
+const EARTH = HEAD + PLACE + AIR + Cube.PACK + '\n#ifdef CURT\n#define CU_DENS(p) (textureLod(tNoise, (p) * 0.3, 0.0).r * 2.0 - 0.5)\n' + CU_ASK.replace('#define CU_SHADE(p, q) 1.0', '#define CU_SHADE(p, q) shade(p, q, 5.0)') + '#endif\n' + `
 in vec2 vUv; out vec4 o; uniform vec3 uEye; uniform mat3 uCam; uniform vec4 uLens; uniform float uOn[6];
 uniform sampler2D tMap, tLand0, tLand1, tHorA, tHorB; uniform vec4 uMapAt, uGk, uSoil, uSkin;      // uGk: metres a unit, how far the land has gone by, only rocks, how much shadow; uSoil: wet mud, light on the ground, looks for the shine
 vec4 HA; vec3 HB; float K, up;
@@ -630,6 +643,9 @@ void main() {
   for (int i = 0; i < ROOM; i++) { if (uSa[i].w <= 0.0) continue; vec3 A = uSa[i].xyz, u = uSb[i].xyz - A; float s = clamp(dot(P - A, u) / dot(u, u), 0.0, 1.0), e = 0.0; for (float j = 0.0; j < 3.0; j++) { vec3 d = A + u * mix(s, (j + 0.5) / 3.0, 0.6) - P; float d2 = dot(d, d) + 0.02; e += max(dot(n, d), 0.0) / (d2 * sqrt(d2)) * seen(d); }
     if (e > 0.0) dif += uSc * uSa[i].w * uSw * length(u) * e * 0.7 * shade(P, A + u * s, 5.0); }
 #endif
+#ifdef CURT
+  vec3 mid = uCuO + vec3(0.0, uCuS.y * 0.12, 0.0) - P; dif += cuLit(P, n) * 1.2 * seen(mid);
+#endif
   // what glistens: a few looks round the mirrored one
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 2.0 * PI; vec3 T = normalize(cross(n, abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), Bt = cross(n, T);
 #ifdef XRAY
@@ -642,6 +658,9 @@ void main() {
 #endif
 #ifdef ROOM
     c += room(P, R, al * 2.0 / sqrt(uSoil.z), d < 0.0 ? 1e3 : d) * smoothstep(-0.1, 0.15, R.y);
+#endif
+#ifdef CURT
+    c += cuSee(P, R, d < 0.0 ? 1e3 : d, al * 1.6 / sqrt(uSoil.z)) * seen(R);
 #endif
     c += air(P + R * 0.5) * uHaze.x; spec += c * F * v; }
   spec *= (0.15 + g) * 1.6 / uSoil.z;
@@ -688,7 +707,7 @@ void main() { vN = aDir; vK = vec3(1.0, 0.0, 0.0); vC = vec3(0.0); vAt = uO.xz; 
 #endif
 #endif
   gl_Position = uVP * vec4(vW.x, vW.y * uFlip, vW.z, 1.0); }`;
-const CUBE = HEAD + EMIT + PLACE.replace(/vec3 facePos[^\n]*\nvec2 faceUv[^\n]*\n/, '') + AIR + `
+const CUBE = HEAD + EMIT + PLACE.replace(/vec3 facePos[^\n]*\nvec2 faceUv[^\n]*\n/, '') + AIR + '\n#ifdef CURT\n#define CU_DENS(p) (textureLod(tNoise, (p) * 0.3, 0.0).r * 2.0 - 0.5)\n' + CU_ASK.replace('#define CU_SHADE(p, q) 1.0', '#define CU_SHADE(p, q) 1.0') + '#endif\n' + `
 centroid in vec3 vP, vN, vW; flat in vec3 vK, vC; flat in vec2 vAt; out vec4 o; uniform vec4 uMir; uniform vec3 uEye; uniform sampler2D tMap, tGround; uniform vec4 uSkin;     // texture, roughness, soft light, how black
 uniform vec3 uFillP, uTint; uniform float uFlip, uGrFine, uAlb, uTime;
 #ifdef XRAY
@@ -736,6 +755,10 @@ void main() {
 #endif
 #ifdef ROOM
   col += room(Q, R, soft, te) * F; if (R.y < 0.0) { vec3 w = vW + R * te; col += room(w, vec3(R.x, -R.y, R.z), soft + 0.12, 1e3) * F * (0.06 + 0.9 * pow(1.0 + R.y, 5.0)); }
+#endif
+#ifdef CURT
+  col += cuSee(Q, R, te < 14.0 ? te : 1e3, soft * 0.9 + px * 0.15 + 0.0006) * F + cuLit(vW, N) * 0.02;
+  if (R.y < 0.0) { vec3 w = vW + R * te; col += cuSee(w, vec3(R.x, -R.y, R.z), 1e3, soft + 0.1) * F * (0.06 + 0.9 * pow(1.0 + R.y, 5.0)); }
 #endif
   if (uMir.x > 0.0) { vec3 hz = vec3(0.0); float w;
 #ifdef FIELD
@@ -875,9 +898,16 @@ const TUBE = HEAD + `in vec2 vT; flat in float vL, vS; out vec4 o; uniform vec3 
 
 /* ---------------------------------------------------------------- putting it together */
 const JOIN = HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D tScene, tHaze, tOld, tXray; uniform vec2 uHr; uniform float uK, uKeep, uXon;
+#ifdef CURT
+uniform sampler2D tCurt;
+#endif
 void main() { vec4 s = texture(tScene, vUv); s.rgb = max(s.rgb, 0.0); s.rgb /= max(1.0 - max(s.r, max(s.g, s.b)), 0.004); vec3 h = vec3(0.0); float w = 0.0, a = s.a < 0.01 ? 60.0 : s.a;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec4 v = texture(tHaze, vUv + vec2(x, y) * uHr); float k = 1.0 / (0.02 + abs(v.a - a) / max(a, 0.1)) * (x == 0 && y == 0 ? 2.0 : 1.0); h += v.rgb * k; w += k; }
-  vec3 c = s.rgb * exp(-uK * s.a) + h / w; if (uXon > 0.0) { vec4 x = texture(tXray, vUv); c = c * clamp(x.a, 0.0, 1.0) + x.rgb / (1.0 + max(x.r, max(x.g, x.b)) * 0.12); } if (uKeep > 0.0) c = max(c, texture(tOld, vUv).rgb * uKeep - 0.0004); o = vec4(c, 1.0); }`;
+  vec3 c = s.rgb * exp(-uK * s.a) + h / w;
+#ifdef CURT
+  c += texture(tCurt, vUv).rgb;
+#endif
+  if (uXon > 0.0) { vec4 x = texture(tXray, vUv); c = c * clamp(x.a, 0.0, 1.0) + x.rgb / (1.0 + max(x.r, max(x.g, x.b)) * 0.12); } if (uKeep > 0.0) c = max(c, texture(tOld, vUv).rgb * uKeep - 0.0004); o = vec4(c, 1.0); }`;
 /* ---------------------------------------------------------------- depth of field: at half size, each spot gathers what is blurred far enough to reach it */
 const COC = `uniform vec4 uDof; float coc(float d) { d = d < 0.01 ? 60.0 : d; return clamp(uDof.x * (1.0 / uDof.y - 1.0 / d), -uDof.z, uDof.z); }`;   // strength in pixels, focus, largest; below 0 = nearer than the focus
 const SOFTEN = HEAD + COC + `in vec2 vUv; out vec4 o; uniform sampler2D t, tScene; uniform vec2 uPx;

@@ -220,6 +220,9 @@ const TABS = [
       { colors: [{ k: 'c_sky', label: 'Sky', value: '#b4c4cf' }], when: { sky: '>0' } },
     ] },
   ] },
+  CU.tab({ len: m1, width: 17, height: 24, big: 60, dist: 24, distName: 'How far ahead', distMin: 1, distTip: '', ringTip: 'you', deal: () => { S.curSeed = S.curSeed % 97 + 1; }, place: [
+    { k: 'curturn', label: 'Turned', min: -90, max: 90, step: 1, value: 0, format: deg, when: { cur: 'on' } },
+    { k: 'curgo', label: 'As you travel', type: 'chips', seg: true, value: 'with', options: [['with', 'Stays ahead'], ['pass', 'You pass through']], tip: 'Passing through, the next curtain appears further on.', when: { cur: 'on' } } ] }),
   { id: 'scan', name: 'Scanner', groups: [
     { name: 'Scanner', open: true, pin: true, rows: [
       { k: 'scan', label: 'Scanner', min: 0, max: 4, step: .01, value: 0, format: off(pct), tip: 'A thin sheet of light that runs through the field, over the ground, the rocks and the dust. The Scan button (key C) sends one off.' },
@@ -335,8 +338,15 @@ const TABS = [
 ];
 const HARD = { net: '', faulty: 0, uneven: 0, lenvar: 0, hangvar: 0 };
 const LAND = { land: 'on', floorlit: 1.8, expo: 1.4, net: '', uneven: .3, faulty: .15, eye: 1.45, pitch: -5 };
+/* only the curtain: no tubes, a low eye, a dark wet plain */
+const CURTAIN = { ...HARD, cur: 'on', power: 0, across: 1, gap: 8, dust: 900, dustpow: .8, travel: .2, eye: 1.1, pitch: 7, fov: 46, thickair: .02, haze: .4, wet: 1, pud: 0, rough: 2, rip: .12, sway: .5, curw: 17, curh: 40, curd: 27 };
 const PRESETS = [
   { name: 'Neon field', desc: 'Loose tubes in teal haze, joined by threads that carry signals.', values: {} },
+  { name: 'Light curtain', desc: 'A wall of thin lines of light on a dark, wet plain.', values: { ...CURTAIN } },
+  { name: 'Light rain', desc: 'The light falls down the lines and splashes on the ground.', values: { ...CURTAIN, curp: 1.2, currun: 1, cursp: .9, curcnt: 1.2, curlen: .5, curn: 500, curt: .8, curgap: .4, curw: 26, curh: 26, curmid: .3, curfoot: 1.2, curspk: 500, curspu: 1.6, curair: 1.4 } },
+  { name: 'Light organ', desc: 'The curtain plays the music, and each beat blazes up from the ground.', values: { ...CURTAIN, curp: 1.05, curmus: 1, currun: .15, cursp: -.8, curon: 'beat', curfl: .8, curw: 30, curh: 24, curt: .8, curn: 900, curgap: .25, curmid: 0, curfade: .6, curair: 1.3, c_cur1: '#2b6bff', c_cur2: '#ff5fb0', c_curf: '#ffe3f2', c_curs: '#ffd08a' } },
+  { name: 'Ring of light', desc: 'You stand inside a closed curtain.', values: { ...CURTAIN, curp: 1, curfoot: 1.5, curb: 360, curw: 60, curd: 9.5, curh: 20, curn: 1400, curgrp: 44, curmid: .5, curt: .5, currun: .6, cursp: -.5, curmist: .8, yaw: 0, fov: 74, pitch: 9 } },
+  { name: 'Through the curtains', desc: 'Tubes again, and one curtain after another to pass through.', values: { net: '', cur: 'on', curgo: 'pass', curd: 16, curw: 40, curh: 9, curn: 900, curp: .9, curt: .8, curmid: 0, currun: .5, curmist: .6, travel: 1.6, across: 3, side: 3.4, power: .7, faulty: 0, ...pal(0) } },
   { name: 'No man\'s land', desc: 'A few tubes over mud, rubble and pools, under a pale sky.', values: { ...LAND, sky: .9, gap: 5.5, across: 2, lane: 2.2, side: 6, len: 1.9, hang: 1.5, power: .8, haze: .8, thickair: .05, travel: .7, ...pal(0) } },
   { name: 'Red trench', desc: 'Dark: only the tubes light the ground.', values: { ...LAND, floorlit: 3, mound: 1.1, clods: 1.2, flood: .55, dbags: 1, dwire: .8, across: 3, gap: 4, lane: 1.8, side: 4, len: 1.6, hang: 1.2, power: 1.2, travel: .8, ...pal(1), faulty: .2 } },
   { name: 'Flooded ruins', desc: 'Heaps of concrete stand out of still water.', values: { ...LAND, mound: 1.3, flood: .85, debris: 1.8, dbags: .2, dwire: .2, rip: .06, wet: 1.2, across: 4, gap: 4, lane: 2, side: 3, len: 2.6, hang: 1.9, travel: .9, ...pal(2), colway: 'any', haze: .8 } },
@@ -377,7 +387,7 @@ const PRESETS = [
 
 // ---------------------------------------------------------------- actions
 let paused = false, waveCount = 0;
-const S = { z: 0, spin: 0, tip: 0, row: 0, pat: 0, hue: 0, t: 0, heave: 0, rip: 0, drift: [0, 0, 0], roll: 0, seed: 1, dust: 20, dustup: 0, fly: 40, leap: 0, hop: 0, scans: [], scanNo: 0, scanGo: null, dim: 1, waves: [], strike: 99, turns: [], turned: 0, net: 0, netseed: 1, sends: [], base: '', forms: [], rain: 0, bps: 1.6, touch: { on: 0, dt: 0 }, hear: null };
+const S = { z: 0, spin: 0, tip: 0, row: 0, pat: 0, hue: 0, t: 0, heave: 0, rip: 0, drift: [0, 0, 0], roll: 0, seed: 1, dust: 20, dustup: 0, fly: 40, leap: 0, hop: 0, scans: [], scanNo: 0, scanGo: null, dim: 1, waves: [], strike: 99, turns: [], turned: 0, net: 0, netseed: 1, sends: [], base: '', forms: [], rain: 0, bps: 1.6, touch: { on: 0, dt: 0 }, hear: null, hearCu: null, ...CU.start() };
 S.quarterAt = (d) => { let a = S.turned; for (const q of S.turns) a += 90 * NF.smooth((q.t - Math.max(d, 0) * .045) / .8); return a; };
 function togglePause() { paused = !paused; panel.barLabel('pause', paused ? 'Play' : 'Pause'); }
 const strength = (a, s) => (typeof s === 'number' ? s : 1);
@@ -390,22 +400,23 @@ function goTo(lay) { const at = S.forms.length ? S.forms[S.forms.length - 1].to 
 function doForm() { const all = LAYS.map((l) => l[0]), at = S.forms.length ? S.forms[S.forms.length - 1].to : S.base || V.layout, on = all.filter((k) => V['fm_' + k] || k === V.layout); goTo(on[(on.indexOf(at) + 1) % on.length] || V.layout); }
 function doSignal() { if (S.sends.length > 6) S.sends.shift(); S.sends.push({ t: 0 }); }
 function rewire() { S.netseed = (S.netseed * 31 + 17) % 9973; }
+function doFlare(a, s) { CU.flare(S, strength(a, s)); }
 function newField() { S.seed = (S.seed * 31 + 17) % 9973; }
 
 const panel = Confluence.createPanel({
   onChange: () => { Confluence.neon = panel.values; },
   chain: true, grid: true, chainQuiet: true,
   quiet: {
-    hero: ['scan', 'scanw', 'scanhaze', 'scanflare', 'scandim', 'wakerocks', 'wakebits', 'wakeh', 'wakeglow', 'dust', 'grav', 'float', 'mound', 'clods', 'flood', 'mud', 'debris', 'sky', 'gap', 'lane', 'side', 'len', 'hang', 'psize', 'pshare', 'psoft', 'power', 'core', 'white', 'netreach', 'netw', 'netpow', 'netglow', 'netflare', 'touch', 'touchr', 'msens', 'mhard', 'roof', 'rain', 'haze', 'thickair', 'wet', 'pud', 'rough', 'rip', 'travel', 'eye', 'fov', 'blur', 'trails', 'shutter', 'prism', 'expo', 'contrast'],
-    line: ['turn', 'turnrow', 'turnside', 'rowturn', 'tip', 'tiprow', 'pitch', 'skydir', 'yaw', 'roll', 'touchlean', 'mturn'], value: ['across', 'prate', 'netk', 'netstr'],
-    tint: (gid) => ({ field: '#8fb7e6', turning: '#8fd3c1', light: '#f0d88e', links: '#c4b1ea', colour: '#e6b3c6', room: '#a9c4d6', ground: '#d6b894', scan: '#9fd8e0', water: '#8fc7e6', camera: '#aeb4ee', lens: '#b9a9ee', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
+    hero: [...CU.LOOKS.hero, 'scan', 'scanw', 'scanhaze', 'scanflare', 'scandim', 'wakerocks', 'wakebits', 'wakeh', 'wakeglow', 'dust', 'grav', 'float', 'mound', 'clods', 'flood', 'mud', 'debris', 'sky', 'gap', 'lane', 'side', 'len', 'hang', 'psize', 'pshare', 'psoft', 'power', 'core', 'white', 'netreach', 'netw', 'netpow', 'netglow', 'netflare', 'touch', 'touchr', 'msens', 'mhard', 'roof', 'rain', 'haze', 'thickair', 'wet', 'pud', 'rough', 'rip', 'travel', 'eye', 'fov', 'blur', 'trails', 'shutter', 'prism', 'expo', 'contrast'],
+    line: ['curturn', 'turn', 'turnrow', 'turnside', 'rowturn', 'tip', 'tiprow', 'pitch', 'skydir', 'yaw', 'roll', 'touchlean', 'mturn'], value: ['across', 'prate', 'netk', 'netstr'],
+    tint: (gid) => ({ curtain: '#9fc9ee', field: '#8fb7e6', turning: '#8fd3c1', light: '#f0d88e', links: '#c4b1ea', colour: '#e6b3c6', room: '#a9c4d6', ground: '#d6b894', scan: '#9fd8e0', water: '#8fc7e6', camera: '#aeb4ee', lens: '#b9a9ee', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
   title: 'Neon Field', storageKey: 'neon-field-1', tempo: 100, tabs: TABS, presets: PRESETS, lfoTab: 'turning',
-  shortcuts: { ' ': { label: 'Pause', run: togglePause }, w: { label: 'Wave of light', run: doWave }, f: { label: 'Next formation', run: doForm }, q: { label: 'Quarter turn', run: doTurn }, l: { label: 'Send a signal', run: doSignal }, r: { label: 'Rewire', run: rewire }, x: { label: 'Strike again', run: doStrike }, u: { label: 'Leap', run: doLeap }, c: { label: 'Scan', run: doScan }, n: { label: 'New field', run: newField } },
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, w: { label: 'Wave of light', run: doWave }, f: { label: 'Next formation', run: doForm }, q: { label: 'Quarter turn', run: doTurn }, l: { label: 'Send a signal', run: doSignal }, r: { label: 'Rewire', run: rewire }, x: { label: 'Strike again', run: doStrike }, u: { label: 'Leap', run: doLeap }, c: { label: 'Scan', run: doScan }, n: { label: 'New field', run: newField }, j: { label: 'Flare', run: doFlare } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
-    { label: 'Formation', run: doForm, key: 'F', group: 'Changing formation' }, { label: 'Signal', run: doSignal, key: 'L', group: 'Signals' }, { label: 'Rewire', run: rewire, key: 'R', group: 'Links › Links' }, { label: 'Wave', run: doWave, key: 'W', group: 'Wave of light' }, { label: 'Quarter turn', run: doTurn, key: 'Q', group: 'Movement' }, { label: 'Strike', run: doStrike, key: 'X', group: 'Tubes' }, { label: 'Leap', run: doLeap, key: 'U', group: 'Reverse gravity' }, { label: 'Scan', run: doScan, key: 'C', group: 'Scanner › Scanner' }, { label: 'New field', run: newField, key: 'N', group: 'Layout' }],
-  reactions: [['form', 'Next formation', doForm], ['signal', 'Send a signal', doSignal], ['rewire', 'Rewire the links', rewire], ['wave', 'Wave of light', doWave], ['quarter', 'Quarter turn', doTurn], ['strike', 'Strike again', doStrike], ['leap', 'Leap', doLeap], ['scan', 'Scan', doScan], ['field', 'New field', newField]],
+    { label: 'Formation', run: doForm, key: 'F', group: 'Changing formation' }, { label: 'Signal', run: doSignal, key: 'L', group: 'Signals' }, { label: 'Rewire', run: rewire, key: 'R', group: 'Links › Links' }, { label: 'Wave', run: doWave, key: 'W', group: 'Wave of light' }, { label: 'Quarter turn', run: doTurn, key: 'Q', group: 'Movement' }, { label: 'Strike', run: doStrike, key: 'X', group: 'Tubes' }, { label: 'Leap', run: doLeap, key: 'U', group: 'Reverse gravity' }, { label: 'Scan', run: doScan, key: 'C', group: 'Scanner › Scanner' }, { label: 'Flare', run: doFlare, key: 'J', group: 'Curtain › Music and beat' }, { label: 'New field', run: newField, key: 'N', group: 'Layout' }],
+  reactions: [['form', 'Next formation', doForm], ['signal', 'Send a signal', doSignal], ['rewire', 'Rewire the links', rewire], ['wave', 'Wave of light', doWave], ['quarter', 'Quarter turn', doTurn], ['strike', 'Strike again', doStrike], ['leap', 'Leap', doLeap], ['scan', 'Scan', doScan], ['flare', 'Flare of the curtain', doFlare], ['field', 'New field', newField]],
   isPaused: () => paused,
-  onPreset: () => { for (const k of ['spin', 'tip', 'row', 'pat', 'hue', 'heave', 'roll', 'turned', 'net']) S[k] = 0; S.sends = []; S.forms = []; S.base = ''; S.turns = []; S.waves = []; S.scans = []; S.scanNo = 0; S.scanGo = null; if (R) R.clearTrails(); cleared = true; },   // a look starts upright
+  onPreset: () => { for (const k of ['spin', 'tip', 'row', 'pat', 'hue', 'heave', 'roll', 'turned', 'net']) S[k] = 0; S.sends = []; S.forms = []; S.base = ''; S.turns = []; S.waves = []; S.scans = []; S.scanNo = 0; S.scanGo = null; S.curF = []; if (R) R.clearTrails(); cleared = true; },   // a look starts upright
 });
 const V = panel.values; Confluence.neon = V; panel.refresh();
 
@@ -426,7 +437,7 @@ let cleared = true, last = performance.now(), fps = 60, beats0 = 0, hits0 = {}, 
 const CLOCKS = ['z', 'spin', 'tip', 'pat', 'hue', 'heave', 'row', 't', 'roll'];
 function step(dt) {
   const b = panel.beats(), db = Math.max(0, Math.min(b - beats0, 1)), hs = Confluence.sound && Confluence.sound.hits ? Confluence.sound.hits() : {};
-  const beat = Math.floor(b), due = (on) => (on === 'beat' ? beat !== Math.floor(beats0) : on === 'bar' ? Math.floor(b / 4) !== Math.floor(beats0 / 4) : on && hs[on] !== undefined && hits0[on] !== undefined && hs[on] !== hits0[on]);
+  CU.step(V, S, dt, beats0, b); const beat = Math.floor(b), due = (on) => (on === 'beat' ? beat !== Math.floor(beats0) : on === 'bar' ? Math.floor(b / 4) !== Math.floor(beats0 / 4) : on && hs[on] !== undefined && hits0[on] !== undefined && hs[on] !== hits0[on]);
   if (due(V.waveon)) doWave(); if (V.net && due(V.netwhen)) doSignal();
   if (S.base && V.layout !== S.home) goTo(V.layout);                                     // another layout was picked: glide there
   S.home = V.layout; if (!S.base) S.base = V.layout;
@@ -473,14 +484,16 @@ function lens(a, h) {
     uSides: g.kind === 3 ? V.prismrep : V.prismn2, uLen: g.bend * V.prismbend * breathe * fit, uBlur: g.blur * V.prismblur * fit, uSpec: V.prismfringe * g.spec, uTurn: V.prismswirl * Math.PI / 180 * breathe, uRib: V.prismrib, uR: g.soft * V.prismfocus * fit });
 }
 /** What the tubes hear: the file in the Sound tab where it is now (in a video: where the video has it), else the made-up tune. */
+const playing = () => V.pattern === 'music' || V.cur === 'on' && V.curmus > 0;
 function listen() {
-  S.hear = null; if (V.pattern !== 'music') return; const C = Confluence.sound; NM.look(C);
+  S.hear = S.hearCu = null; if (!playing()) return; const C = Confluence.sound; NM.look(C);
   const at = RENDERING ? Confluence.render.soundAt && Confluence.render.soundAt() : C && C.has && C.has() ? { pos: C.time() } : null, b = panel.beats();
   if (at && at.pos != null && at.on !== false && NM.song) S.hear = (s, lag) => NM.file(s, at.pos - lag, V.mfall); else S.hear = (s, lag) => NM.tune(s, b - lag * S.bps, V.mfall);
+  S.hearCu = (s, lag) => at && at.pos != null && at.on !== false && NM.song ? NM.file(s, at.pos - lag, V.curfall) : NM.tune(s, b - lag * S.bps, V.curfall); if (V.pattern !== 'music') S.hear = null;
 }
-if (Confluence.render && Confluence.render.gate) Confluence.render.gate(() => V.pattern === 'music' ? NM.look(Confluence.sound) : null);
+if (Confluence.render && Confluence.render.gate) Confluence.render.gate(() => playing() ? NM.look(Confluence.sound) : null);
 if (Confluence.render && Confluence.render.sound && Confluence.sound && Confluence.sound.buffer) {   // a video made without a take still gets the file, from its start, when the tubes play it
-  const C = Confluence.sound; Confluence.render.sound({ state: () => C.has() ? { pos: C.time(), playing: C.playing(), dur: C.duration() } : null, buffer: C.buffer, untaken: () => V.pattern === 'music' });
+  const C = Confluence.sound; Confluence.render.sound({ state: () => C.has() ? { pos: C.time(), playing: C.playing(), dur: C.duration() } : null, buffer: C.buffer, untaken: playing });
 }
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .1); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * .05;
@@ -519,6 +532,13 @@ function frame(now) {
   F.dust = V.dust; F.uDust = [S.dust, S.dustup, V.dustsz, V.dustpow * .55]; F.uDust2 = [P ? S.lift : 0, V.duststir];
   { const c = NF.toLin(V.c_sky), e = V.skydir * D, f = V.skyh * D; F.uSky = c.map((x) => x * V.sky * .5 * S.dim); F.uSunD = [Math.sin(e) * Math.cos(f), Math.sin(f), Math.cos(e) * Math.cos(f)]; }
   F.uWhite = V.white; F.uFocus = V.focus; F.uOpen = V.blur * V.blur * .16;
+  F.curtain = null;
+  if (V.cur === 'on') {                                                // it stands across the way, this far ahead; passing through, the next one waits further on
+    const every = V.curd * 1.6, ahead = V.curb >= 359 ? V.curw / Math.PI / 2 : V.curgo === 'pass' ? (Math.floor(S.z / every + .4) + .6) * every - S.z : V.curd, z = S.z + ahead, seen = V.curgo === 'pass' && V.curb < 359 ? NF.smooth((every - ahead) / (every * .25)) : 1, tu = V.curturn * D;
+    F.uCore = Math.max(F.uCore, .05); F.uAir = Math.max(F.uAir, .03);
+    F.curtain = CU.pack(V, S, { O: [NF.wayX(V, z) + V.curx, 0, z], A: [Math.cos(tu), 0, -Math.sin(tu)], N: [Math.sin(tu), 0, Math.cos(tu)], thick: .02, fog: V.thickair * .6, air: V.haze * V.thickair * 3, hear: S.hearCu, px: h / 1080 * Math.min(1, a < 1 ? .6 + .4 * a : 1) });
+    if (F.curtain) { F.curtain.u.uCuPow *= seen; F.curtain.u.uCuTint = [1, 1, 1].map(() => 1 / (F.uAir * V.thickair)); }
+  }
   F.uRoof = V.roof > 0 ? V.roofh : 0; F.uRoofWet = V.roof; F.uRoofRip = V.roofrip; F.uBoth = Math.sqrt(Math.min(1, V.wet) * Math.min(1, V.roof)); F.uRain = V.rain; F.uRainT = S.rain; F.uRainLen = .05 + .24 * Math.min(1, V.rainsp); F.uDrop = V.raindrop * .16; F.uRing = V.rainring;
   F.uKeep = V.trails > 0 ? (paused ? 1 : Math.exp(-dt * 3 / V.trails)) : 0;
   F.uExp = V.expo; F.uCon = V.contrast; F.uVig = V.vig; F.uSat = V.sat;

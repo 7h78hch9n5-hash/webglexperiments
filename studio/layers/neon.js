@@ -9,8 +9,8 @@ export default pageLayer({ slug: 'neon-field', kind: 'neon', name: 'Neon Field',
 const START = JSON.stringify(Object.assign({}, S, { touch: null }));
 const stand = () => { const P = landOf(); F.land = P ? { V, P, seed: S.seed } : rocks(V) ? GRAV : null; S.lift = P ? Math.max(0, P[2]) : 0; Object.assign(F, camera(S, innerWidth / innerHeight, false)); };
 Object.assign(__page, {
-  reset(n) { const touch = S.touch; Object.assign(S, JSON.parse(START)); S.touch = touch; S.seed = 1 + n; beats0 = 0; hits0 = {}; lean[0] = lean[1] = held[0] = held[1] = 0; stand(); prev = null; cleared = true; if (R) R.clearTrails(); },
+  reset(n) { const touch = S.touch; Object.assign(S, JSON.parse(START)); S.touch = touch; S.seed = 1 + n; beats0 = 0; hits0 = {}; CU.forget(); lean[0] = lean[1] = held[0] = held[1] = 0; stand(); prev = null; cleared = true; if (R) R.clearTrails(); },
   walk(dt) { if (V.scan > 0) stand(); step(dt); },
   memory: () => Math.max(V.trails > 0 ? V.trails * 1.2 : 0, V.shutter > 0 ? V.shutter * 1.5 : 0),
-  prepare: () => (V.pattern === 'music' ? NM.look(Confluence.sound) : null),
+  prepare: () => (playing() ? NM.look(Confluence.sound) : null),
 });` });

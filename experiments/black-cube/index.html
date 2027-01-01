@@ -16,6 +16,8 @@
 <body>
 <canvas id="c"></canvas>
 <script src="../../kit/confluence.js"></script>
+<script src="src/music.js"></script>
+<script src="src/curtain.js"></script>
 <script src="src/shaders.js"></script>
 <script src="src/ground.js"></script>
 <script src="src/engine.js"></script>
@@ -30,8 +32,8 @@
    src/ground.js: the broken ground; src/motion.js: eases, and the course of one wave through a field of cubes.
    Here: the actions, the clocks and look(), which turns the panel's values into what one frame needs. */
 const RAD = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = v => ((v + 180) % 360 + 360) % 360 - 180, coarse = matchMedia('(pointer: coarse)').matches;
-const S = { t: 0, p: 0, spin: 0, orbit: 0, fspin: 0, drift: 0, beats: 0, seed: 1, pulses: [], dark: 0, inset: 0, move: 0, rollA: 0, wall: 0, cut: 0, mp: 0, mt: 0, rp: 0, rs: 0, open: 0, wide: 0, burst: 0, punch: 0, shake: 0, vt: 0, tempo: 90, land: 1, fly: 0, leap: 0, hop: 0, tb: 0, way: 1, dir: 1, shut: 0, xr: 0, xs: 0, xf: 0 };
-const RENDERING = /[?&]render=/.test(location.search), CLOCKS = ['t', 'p', 'spin', 'orbit', 'fspin', 'drift', 'seed', 'move', 'rollA', 'cut', 'vt', 'mp', 'mt', 'rp', 'rs', 'open', 'land', 'fly', 'tb', 'way', 'dir', 'shut', 'xr', 'xs'];
+const S = { t: 0, p: 0, spin: 0, orbit: 0, fspin: 0, drift: 0, beats: 0, seed: 1, pulses: [], dark: 0, inset: 0, move: 0, rollA: 0, wall: 0, cut: 0, mp: 0, mt: 0, rp: 0, rs: 0, open: 0, wide: 0, burst: 0, punch: 0, shake: 0, vt: 0, tempo: 90, land: 1, fly: 0, leap: 0, hop: 0, tb: 0, way: 1, dir: 1, shut: 0, xr: 0, xs: 0, xf: 0, ...CU.start() };
+const RENDERING = /[?&]render=/.test(location.search), CLOCKS = ['t', 'p', 'spin', 'orbit', 'fspin', 'drift', 'seed', 'move', 'rollA', 'cut', 'vt', 'mp', 'mt', 'rp', 'rs', 'open', 'land', 'fly', 'tb', 'way', 'dir', 'shut', 'xr', 'xs', 'curT', 'curR', 'curSeed'];
 
 // ---------------------------------------------------------------- actions
 let paused = false;
@@ -45,6 +47,8 @@ function xrayOn() { panel.set('xr', V.xr === 'on' ? 'off' : 'on'); }
 function xrayFlash(a, s) { S.xf = Math.max(S.xf, .25 + .75 * strong(s)); }
 function burst(a, s) { S.burst = Math.max(S.burst, strong(s)); }
 function turnRound() { panel.set('mtdir', V.mtdir === 'rev' ? 'fwd' : 'rev'); }
+function flare(a, s) { CU.flare(S, strong(s)); }
+Cube.otherLines = () => { S.curSeed = S.curSeed % 97 + 1; };
 function newGround() { S.land = S.land % 9973 + 1; }
 Cube.newGround = newGround;
 function leap(a, s) { S.leap = Math.min(40, S.leap + V.leap * strong(s)); }
@@ -85,11 +89,11 @@ const VIDEO = ['vmix', 'vmap', 'vfit', 'vzoom', 'vx', 'vy', 'vpix', 'vsize', 'vg
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,          // the shared effects, all off at first
   title: 'Black Cube', storageKey: 'black-cube-1', tempo: 90, tabs: Cube.TABS, presets: Cube.PRESETS, lfoTab: 'motion', quiet: Cube.QUIET, keep: ['sharp', ...VIDEO],
-  shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: pulse }, n: { label: 'Next pattern', run: nextPattern }, v: { label: 'Deal again', run: deal }, x: { label: 'Blackout', run: blackout }, c: { label: 'Next shot', run: () => Cube.nextShot() }, o: { label: 'Open or close', run: openUp }, g: { label: 'New ground', run: newGround }, u: { label: 'Leap', run: leap }, r: { label: 'Turn round', run: turnRound }, y: { label: 'X-ray', run: xrayOn } },
+  shortcuts: { ' ': { label: 'Pause', run: togglePause }, s: { label: 'Pulse', run: pulse }, n: { label: 'Next pattern', run: nextPattern }, v: { label: 'Deal again', run: deal }, x: { label: 'Blackout', run: blackout }, c: { label: 'Next shot', run: () => Cube.nextShot() }, o: { label: 'Open or close', run: openUp }, g: { label: 'New ground', run: newGround }, u: { label: 'Leap', run: leap }, r: { label: 'Turn round', run: turnRound }, y: { label: 'X-ray', run: xrayOn }, j: { label: 'Flare', run: flare } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|',
-    { label: 'Pulse', run: pulse, key: 'S', group: 'How the light plays' }, { label: 'Next pattern', run: nextPattern, key: 'N', group: 'Pattern' }, { label: 'Deal again', run: deal, key: 'V', group: 'Pattern' }, { label: 'Blackout', run: blackout, key: 'X', group: 'Faces' }, { label: 'Open', run: openUp, key: 'O', group: 'Opens' }, { label: 'X-ray', run: xrayOn, key: 'Y', group: 'X-ray' }, { label: 'Leap', run: leap, key: 'U', group: 'Reverse gravity' }, { label: 'Turn round', run: turnRound, key: 'R', group: 'How the field moves' }, { label: 'Next shot', run: () => Cube.nextShot(), key: 'C', group: 'Shots' }],
+    { label: 'Pulse', run: pulse, key: 'S', group: 'How the light plays' }, { label: 'Next pattern', run: nextPattern, key: 'N', group: 'Pattern' }, { label: 'Deal again', run: deal, key: 'V', group: 'Pattern' }, { label: 'Blackout', run: blackout, key: 'X', group: 'Faces' }, { label: 'Open', run: openUp, key: 'O', group: 'Opens' }, { label: 'X-ray', run: xrayOn, key: 'Y', group: 'X-ray' }, { label: 'Leap', run: leap, key: 'U', group: 'Reverse gravity' }, { label: 'Turn round', run: turnRound, key: 'R', group: 'How the field moves' }, { label: 'Flare', run: flare, key: 'J', group: 'Curtain › Music and beat' }, { label: 'Next shot', run: () => Cube.nextShot(), key: 'C', group: 'Shots' }],
   events: [['pulse', 'A pulse']],
-  reactions: [['pulse', 'Pulse', pulse], ['next', 'Next pattern', nextPattern], ['deal', 'Deal again', deal], ['dark', 'Blackout', blackout], ['open', 'Open or close', openUp], ['burst', 'Bursts open', burst], ['xray', 'X-ray on or off', xrayOn], ['xflash', 'X-ray flash', xrayFlash], ['leap', 'Rocks leap up', leap], ['ground', 'New ground', newGround], ['round', 'Turn round', turnRound], ['shot', 'Next shot', () => Cube.nextShot()], ['punch', 'Punch in', punchIn], ['shake', 'Shake', shakeIt], ['vjump', 'Video jumps', () => jump(S.vjump = (S.vjump || 0) + 1)]],
+  reactions: [['pulse', 'Pulse', pulse], ['next', 'Next pattern', nextPattern], ['deal', 'Deal again', deal], ['dark', 'Blackout', blackout], ['open', 'Open or close', openUp], ['burst', 'Bursts open', burst], ['xray', 'X-ray on or off', xrayOn], ['xflash', 'X-ray flash', xrayFlash], ['leap', 'Rocks leap up', leap], ['ground', 'New ground', newGround], ['round', 'Turn round', turnRound], ['shot', 'Next shot', () => Cube.nextShot()], ['flare', 'Flare of the curtain', flare], ['punch', 'Punch in', punchIn], ['shake', 'Shake', shakeIt], ['vjump', 'Video jumps', () => jump(S.vjump = (S.vjump || 0) + 1)]],
   isPaused: () => paused,
   camera: { canvas: '#c', tab: 'camera',
     ...hands, focus() { take(); panel.set('aimx', 0); panel.set('aim', .5); },
@@ -122,7 +126,7 @@ const box = () => [V.bw, V.bh, V.bd], spacing = () => V.msp - 1 + Math.max(1, V.
 const frac = v => v - Math.floor(v), dice = n => frac(Math.sin(n * 91.7 + 3.1) * 43758.5453);
 
 function step(dt) {
-  const b = panel.beats(), db = clamp(b - S.beats, 0, 1); S.beats = b; const d = dt * V.speed;
+  const b = panel.beats(), db = clamp(b - S.beats, 0, 1); CU.step(V, S, dt, S.beats, b); S.beats = b; const d = dt * V.speed;
   S.t += d; S.drift += d * V.drift * .06; S.spin += dt * V.spin; S.orbit += dt * V.orbit; S.fspin += dt * V.fspin; S.p += (V.sync === 'free' ? dt : db) * V.rate; S.dark = Math.max(0, S.dark - dt * .9);
   S.open = Math.min(1, Math.max(0, S.open + dt / Math.max(.05, V.opent) * (V.isopen === 'open' ? 1 : -1))); S.burst *= Math.exp(-dt * 2.6);
   S.xr = clamp(S.xr + dt / Math.max(.05, V.xrt) * (V.xr === 'on' ? 1 : -1), 0, 1); S.xs += dt * V.xrspin; S.xf = Math.max(0, S.xf - dt * 3);
@@ -185,6 +189,16 @@ function xrayOf() {
   const on = Math.max(S.xr * S.xr * (3 - 2 * S.xr) * V.xrlev, S.xf > .02 ? 1 : 0), many = V.mon === 'on' ? V.xrshare : 1, wave = V.mon === 'on' && V.mway !== 'same' && V.xrwave === 'on' && S.xf <= .02 ? 1 : 0; if (on <= 0 || many <= 0) return null;
   return { cut: on < 1 || wave > 0, u: { uXr: [on, S.xf > .02 ? 1 : many, wave, S.seed], uXn: { up: [0, 1, 0], down: [0, -1, 0], side: [1, 0, 0], front: [0, 0, -1] }[V.xrway], uXc: col(V.cx), uXa: [V.xrp * V.xrp * .55, V.xrwall, V.xredge, V.xrlit], uXb: [['none', 'cells', 'boxes', 'solid'].indexOf(V.xrin), Math.round(V.xrn), V.xrturn * RAD, S.xs * RAD], uXd: [V.xrdark, 0, 0, 0] } };
 }
+// the light curtain (curtain.js): behind the cube as you see it, in a place of its own in the room, or all round
+const playing = () => V.cur === 'on' && V.curmus > 0, FILM = /[?&]render=(?!drive)/.test(location.search);
+function hearing() {
+  if (!playing()) return null; const C = Confluence.sound; NM.look(C); const at = FILM ? Confluence.render.soundAt && Confluence.render.soundAt() : C && C.has && C.has() ? { pos: C.time() } : null, b = panel.beats();
+  return at && at.pos != null && at.on !== false && NM.song ? (s, lag) => NM.file(s, at.pos - lag, V.curfall) : (s, lag) => NM.tune(s, b - lag * S.tempo / 60, V.curfall);
+}
+function curtainOf(yaw, h) {
+  if (V.cur !== 'on') return null; const a = (V.curgo === 'room' ? 0 : yaw) + V.curturn * RAD, N = [-Math.sin(a), 0, -Math.cos(a)], A = [Math.cos(a), 0, -Math.sin(a)], d = V.curb >= 359 ? V.curw / Math.PI / 2 : V.curd + (grown() - 1) / 2;
+  return CU.pack(V, S, { O: [0, 1, 2].map(i => N[i] * d + A[i] * V.curx), A, N, thick: .005, fog: V.haze * .6, air: V.haze * 2, hear: hearing(), px: h / 1080 });
+}
 function look(w, h) {
   const t = S.t, turn = (V.turn + S.spin) * RAD, tip = V.stand * Math.acos(1 / Math.sqrt(3)), q2 = Math.SQRT1_2, sw = V.sway * RAD;
   let M = mul(about(0, 1, 0, turn), about(q2, 0, -q2, tip)); if (sw) M = mul(mul(about(1, 0, 0, sw * wob(t, 1)), about(0, 0, 1, sw * wob(t, 5))), M);
@@ -217,7 +231,7 @@ function look(w, h) {
     shutter = { open: V.shutter, way: V.shutway, clock: S.shut, dt: paused ? 0 : S.dt, burn: V.shutlight * 1.5, flash: V.shutflash, gain: V.shutgain, fresh: !b || (paused && S.seen !== undefined && seen !== S.seen), was: jumped ? null : { ...b, came: came - b.at } }; S.seen = paused ? seen : undefined;        // paused it keeps what it caught, until you look round
     S.was = { eye: [...eye], cam: cam9, lens, at: came };
   } else S.was = S.seen = undefined;
-  return { xray: xrayOf(), shutter, uGone: came, uDustAt: V.mon === 'on' ? [eye[0] + f[0] * 4, eye[2] + f[2] * 4] : [0, 0], land, uGk: [V.big, land ? land.by : 0, rugged() ? 0 : 1, V.shade], uSoil: [V.mud, V.soil * 4, coarse ? 4 : field ? 5 : 8, 0], open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidE: side3, uBox: B, uWide: [Math.max(1, broad / .87), Math.max(1, reach / .87)], uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? (field ? 6 : 8) : field ? 10 : open ? 26 : 18, atlas: coarse ? 256 : 512,
+  return { curtain: curtainOf(yaw, h), xray: xrayOf(), shutter, uGone: came, uDustAt: V.mon === 'on' ? [eye[0] + f[0] * 4, eye[2] + f[2] * 4] : [0, 0], land, uGk: [V.big, land ? land.by : 0, rugged() ? 0 : 1, V.shade], uSoil: [V.mud, V.soil * 4, coarse ? 4 : field ? 5 : 8, 0], open, room, field, rows: coarse ? 9 : 16, uMir: [V.mirror, V.mirblur * V.mirblur * .4, V.mirwave, 0], uM: M, uO: O, uR: V.bevel, uEye: eye, uCam: [...R, ...U, ...f], uLens: [tx, ty, ox, 0], uVP, uFar: 60, uTime: t, uVid: [V.vmix, map, V.vpix, V.vtint], uVidA: [...side2, -V.vx * side2[0], -V.vy * side2[1]], uVidB: [V.vblack, V.vgain, V.vsize, V.vfit === 'whole' ? 1 : 0], uVidT: lid, uVidE: side3, uBox: B, uWide: [Math.max(1, broad / .87), Math.max(1, reach / .87)], uVidM: vm, uVidO: into(O.map((v, i) => v - eye[i])), dof: V.dof > 0 ? [V.dof * .025 * h * focus, focus, .032 * h] : null, uSteps: open ? (coarse ? 20 : 36) : coarse ? 14 : 22, uTaps: coarse ? (field ? 6 : 8) : field ? 10 : open ? 26 : 18, atlas: coarse ? 256 : 512,
     uFace: [0, 1, 2, 3, 4, 5].map(i => face(i) * all), uPat: [LAYS.indexOf(V.lay), V.cells, V.gap, V.line], uPlay: [WAYS.indexOf(V.way), patClock(), V.waves, V.tail], uLit: [V.share, V.rest, V.soft, S.seed],
     uMix: [['none', 'some', 'height', 'round', 'tail', 'faces'].indexOf(V.by), V.mixc, ['square', 'round', 'diamond', 'plus', 'outline'].indexOf(V.cell), ['up', 'flat', 'mix'].indexOf(V.barway)], uPulse: [band, band < 1.6 ? p0.s * 1.6 : 0, V.pulsew, V.inset], uC1: col(V.c1), uC2: col(V.c2), uPower: V.power * V.power * 2.2, uBounce: .1 + .5 * V.wet,
     uHaze: [V.haze * .6, V.patch, V.low, S.drift], uBack: [...back, V.back * V.back * 1.6], uBackC: col(V.cb), uAirC: col(V.ca),
@@ -233,7 +247,7 @@ let view = null; const say = t => { const d = document.createElement('div'); d.i
 try { if (gl) view = Cube.createView(gl); else say('This experiment needs WebGL 2, which this browser didn\'t provide.'); } catch (e) { say(e.message); }
 panel.on('preset', name => {
   S.open = V.isopen === 'open' ? 1 : 0; S.xr = V.xr === 'on' ? 1 : 0; S.xs = S.xf = 0; S.leap = S.hop = 0; S.fly = 40; S.mp = S.mt = S.tb = S.rp = S.rs = S.burst = 0;
-  S.spin = S.orbit = S.fspin = S.rollA = S.move = S.shut = 0; S.way = S.dir = V.mtdir === 'rev' ? -1 : 1; S.was = undefined; S.cut = -Math.floor(S.beats / Number(V.shotevery)); cam.restart(); if (view) view.restart();
+  S.spin = S.orbit = S.fspin = S.rollA = S.move = S.shut = 0; S.way = S.dir = V.mtdir === 'rev' ? -1 : 1; S.curF = []; S.was = undefined; S.cut = -Math.floor(S.beats / Number(V.shotevery)); cam.restart(); if (view) view.restart();
   const p = Cube.PRESETS.find(p => p.name === name); if (p && p.video) { const v = { vmap: 'each', vfit: 'fill', vzoom: 1, vx: 0, vy: 0, vpix: 0, vsize: 0, vgain: 1, vblack: .04, vtint: 0, vspeed: 1, vjump: 'off', ...p.video }; for (const k in v) panel.set(k, v[k]); } else if (p && !media.file) panel.set('vmix', 0);
 });
 // a video export finds the file here again, starts where you were, and looks up each frame of it by its time
@@ -241,6 +255,8 @@ if (Confluence.render) {
   Confluence.render.state = { get: () => { const o = {}; for (const k of CLOCKS) o[k] = S[k]; o.vt = heard() ? 0 : media.now() || S.vt; return o; }, set(d) { for (const k of CLOCKS) if (typeof d[k] === 'number') S[k] = d[k]; S.was = undefined; cam.restart(); } };
   if (RENDERING && Confluence.render.gate) Confluence.render.gate(async () => { await media.ready; const s = heard() && Confluence.render.soundAt && Confluence.render.soundAt(); await media.at(s ? s.pos : S.vt); });
 }
+if (Confluence.render && Confluence.render.gate) Confluence.render.gate(() => (playing() ? NM.look(Confluence.sound) : null));
+if (Confluence.render && Confluence.render.sound && Confluence.sound && Confluence.sound.buffer) { const C = Confluence.sound; Confluence.render.sound({ state: () => (C.has() ? { pos: C.time(), playing: C.playing(), dur: C.duration() } : null), buffer: C.buffer, untaken: playing }); }        // a video made without a take has the file from its start, when the curtain plays it
 function heard() { return !!(Confluence.sound && media.kind === 'video' && Confluence.sound.name === media.name); }        // its own sound is playing in the Sound tab: the picture keeps to it
 function playVideo() {
   media.run(!paused && V.vmix > 0 && !document.hidden, V.vspeed); const el = heard() && Confluence.sound.playing() && Confluence.sound.el && Confluence.sound.el();
