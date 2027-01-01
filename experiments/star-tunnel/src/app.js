@@ -104,6 +104,7 @@ const TABS = [
     { name: 'Depth', open: true, rows: [
       { k: 'deep', label: 'Stars reach out', min: 0, max: 1, step: .01, value: .7, format: off(pct), tip: 'How far the stars lie spread out behind the edge of the tunnel. Off: all of them on its edge, like a wall.' },
       { k: 'close', label: 'Stars close by', min: 0, max: .5, step: .005, value: .05, format: off(pct), tip: 'Stars that float inside the tunnel and come past you.' },
+      { k: 'thru', label: 'Shines through the walls', min: 0, max: 1, step: .01, value: 0, format: off(pct), tip: 'Where the tunnel bends, its next stretch lies behind the wall beside you. Off: the wall hides it. 100%: you see its stars right through.' },
       { k: 'cluster', label: 'In clusters', min: 0, max: 1, step: .01, value: .7, format: off(pct), tip: 'Crowded in some places, empty in others.' },
       { k: 'sky', label: 'Far sky', min: 0, max: 3, step: .01, value: 1, format: off(pct), tip: 'Tiny stars endlessly far off, behind everything. They do not come nearer as you fly.' },
       { k: 'skymany', label: 'Stars in the far sky', min: 10, max: 1000, step: 5, value: 120, format: thousand, when: { sky: '>0' } },
@@ -127,6 +128,10 @@ const TABS = [
       { k: 'netfine', label: 'Finer lines between', min: 0, max: 1, step: .01, value: .5, format: off(pct), when: NET },
       { k: 'netbreak', label: 'Broken up', min: 0, max: 1, step: .01, value: .5, format: off(pct), when: NET },
       { k: 'netw', label: 'Line width', min: .3, max: 5, step: .05, value: 1, format: (v) => v.toFixed(1) + ' px', when: NET },
+      { type: 'sub', text: 'Character', when: NET },
+      { k: 'netvar', label: 'Uneven', min: 0, max: 1, step: .01, value: .8, format: off(pct), when: NET, tip: 'A few strong lines among many faint ones, and not all the same distance apart. Off: an even grid.' },
+      { k: 'netknot', label: 'Lights where they cross', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: NET },
+      { k: 'netdust', label: 'Specks along the lines', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: NET },
     ] },
   ] },
   { id: 'light', name: 'Light', groups: [
@@ -213,6 +218,7 @@ const PRESETS = [
   { name: 'Million stars', desc: 'Two and a half million of them: every gap is filled with finer ones.', values: { shape: 'tunnel', many: 2500, trails: 60, arc: 3, traillit: 1, lit: .8, milky: 1.4, milkstars: .35, skymany: 500, cluster: .85, cloud: .8, twinkle: .4, turn: .5, fly: 5, end: .6 } },
   { name: 'Curling wave', desc: 'The sky rolls up over itself, with embers among the stars, and the light lies round the corner.', values: { ...DARK, shape: 'wave', floor: '', trails: 70, arc: 14, milky: .4, sparks: .05, turn: .7, fly: 4, traillit: 1.9, deep: .6 } },
   { name: 'Drawn in lines', desc: 'A fine grid of rings and lines, on the walls and the floor.', values: { shape: 'tunnel', net: 1.3, fnet: 1.3, trails: 30, milky: .5, mouth: .7, dusk: .7, ripple: .05, blur: .1, warm: .05, sparks: 0 } },
+  { name: 'Floor of lights', desc: 'A dark floor of fine lines running to the light, with a few bright ones and lights where they cross.', values: { shape: 'tunnel', net: .5, fnet: 2.2, netfine: .6, netgap: '2', netknot: 1.6, netdust: 1.6, mirror: .6, eye: 2.2, pitch: -8, floorat: .35, bend: 20, trails: 70, arc: 16, milky: .4, end: 1.8, reach: 1.3, ripple: .03, puddles: .2, blur: .1, warm: .05, sparks: 0, natural: .4, fly: 5 } },
   { name: 'Into the light', desc: 'Fast: every star is drawn out toward the end.', values: { shape: 'tunnel', floor: '', fly: 60, turn: .4, arc: 0, along: 2, rush: .35, gather: 0, traillit: 2.4, trails: 160, many: 120, milky: 0, end: 1.5, reach: 1.6, pitch: 0, ringon: 'beat', ringtime: 1.6, warm: .1, sparks: 0 } },
   { name: 'Long exposure', desc: 'The shutter stays open: the trails close into thin, whole rings.', values: { shape: 'tunnel', arc: 130, gather: .97, trails: 60, many: 160, traillit: 3, milky: .5, turn: .5, fly: 3, arcvar: .5, blur: .1, ripple: .06 } },
   { name: 'Corkscrew', desc: 'Trails and Milky Way wind round in one long spiral.', values: { shape: 'tunnel', floor: '', arc: 26, along: 22, gather: .5, trails: 90, traillit: 2.6, milktwist: 1.4, milky: 2, milkstars: .35, turn: 1.6, fly: 12, pitch: 0, bend: 40, bendway: 60 } },
@@ -330,7 +336,7 @@ function frame(now) {
   { const e = at(L); F.uHalo = Math.pow(Math.min(1, Math.hypot(...e) / L), 14); } F.uMist = V.mist; F.uEnd = [V.end * (1 + low * .5), V.reach, V.threads, V.dusk * .1]; F.uBand = [wrap(S.band + V.milkat / 360 + .5, 1), V.milktwist / L, V.milkwide, V.milky]; F.uWall = [Math.cos(lean2) ** 2, Math.sin(lean2) ** 2, low, wrap(S.turn, 1)];
   { const k = S.turn * V.clturn * 2 * Math.PI; F.uCloud = [V.cloud, V.cloud > 0 ? V.clthick : 0, V.clfar, V.cltorn]; F.uCloud2 = [Math.cos(k), Math.sin(k), V.cllit, 1]; F.uDeep = [V.deep, V.close, V.cluster, V.sky]; F.steps = +V.clfine; F.sky = V.sky > 0 ? Math.round(V.skymany * (on ? 1000 : 500) * (R.phone ? .5 : 1)) : 0; { const n = Math.hypot(...look) || 1; F.uPole = look.map((v) => v / n); } }
   [F.uLamp, F.uLampC] = lamps(c0, c1, low); F.lamps = V.beamlit > 0 ? V.beam : 0; F.uBeam = [V.beamglow, V.beamray, V.beam && V.cloud ? V.beamcloud : 0, V.beamreach]; F.uNat = V.natural;
-  F.uNet = [V.net, +V.netgap, V.netn, V.netw]; F.uNet2 = [V.netfine, V.netbreak, Math.max(.6, h / 1080), 0]; F.uWet = [V.mirror, V.blur, V.ripple, S.rip % 4096]; F.uFl = [V.fnet, V.puddles, 0, 0];
+  F.uNet = [V.net, +V.netgap, V.netn, V.netw]; F.uNet2 = [V.netfine, V.netbreak, Math.max(.6, h / 1080), 0]; F.uNetX = [V.netvar, V.netknot, V.netdust, S.t % 4096]; F.uThru = V.thru; F.uWet = [V.mirror, V.blur, V.ripple, S.rip % 4096]; F.uFl = [V.fnet, V.puddles, 0, 0];
   for (const [q, n] of [['uCold', 'c_cold'], ['uWarm', 'c_warm'], ['uSpark', 'c_spark'], ['uEndC', 'c_end'], ['uWallC', 'c_wall'], ['uRingC', 'c_ring'], ['uMilkA', 'c_milk'], ['uMilkB', 'c_milk2'], ['uNetC', 'c_net']]) F[q] = lin(V[n]);
   F.web = V.web ? webOf(S.z, { many: V.webn * (R.phone ? .6 : 1), far: L * V.webfar, deep: V.webdeep, radius: r, reach: V.webreach, links: Math.round(V.webk), loose: V.webloose, pair: V.webpair, seed: S.webseed }) : null;
   if (F.web) { const far = L * V.webfar, one = Math.max(.6, h / 1080); F.uWeb = [F.web.start, V.webw * one, V.webdot * one, V.webpow]; F.uWeb2 = [{ on: 0, signal: 1, draw: 2, flash: 3 }[V.webway], S.web, { own: 0, depth: 1, all: 2 }[V.weborder], V.webcurve]; F.uWeb3 = [V.webbase, V.webtail, V.webflare, far * .12]; F.uWebC = lin(V.c_web); F.uWebOwn = V.webcol === 'own' ? 1 : 0; F.uWebFar = far; F.uTurn = wrap(S.turn, 1); F.uWarmth = V.warm;
