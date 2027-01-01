@@ -4,6 +4,7 @@ const pct = (v) => Math.round(v * 100) + '%', off = (f) => (v) => (v ? f(v) : 'o
 const thousand = (v) => (v ? Math.round(v) + 'k' : 'none');
 const WAVE = { shape: ['wave', 'change'] }, CHG = { shape: 'change' }, FLOOR = { floor: 'on' }, MILK = { milky: '>0' }, NET = (v) => v.net > 0 || v.floor === 'on' && v.fnet > 0;
 const WHEN = [['', 'By hand'], ['beat', 'Each beat'], ['2', '2 beats'], ['bar', 'Each bar'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']];
+const BEAM = { beam: '>0' };
 const TABS = [
   { id: 'tunnel', name: 'Tunnel', groups: [
     { name: 'Shape', open: true, pin: true, rows: [
@@ -35,10 +36,20 @@ const TABS = [
       { k: 'many', label: 'Stars', min: 0, max: 800, step: 2, value: 260, format: thousand },
       { k: 'size', label: 'Size', min: .3, max: 5, step: .02, value: 1, format: x2 },
       { k: 'lit', label: 'Brightness', min: 0, max: 4, step: .01, value: 1, format: off(pct) },
-      { k: 'big', label: 'Bright ones', min: 0, max: 4, step: .01, value: 1, format: off(pct), tip: 'How many large stars with rays there are.' },
+      { k: 'big', label: 'Large ones', min: 0, max: 4, step: .01, value: 1, format: off(pct), tip: 'How many large stars with rays there are.' },
       { k: 'twinkle', label: 'Twinkle', min: 0, max: 1, step: .01, value: .3, format: off(pct) },
       { k: 'warm', label: 'Warm stars', min: 0, max: 1, step: .01, value: .2, format: off(pct) },
       { k: 'sparks', label: 'Sparks', min: 0, max: 1, step: .005, value: .02, format: off(pct), tip: 'Small embers among the white.' },
+      { k: 'natural', label: 'Natural colours', min: 0, max: 1, step: .01, value: .85, format: off(pct), tip: 'The colours stars really have, from amber through cream and white to blue. Off: the ones picked in Colour.' },
+    ] },
+    { name: 'Starlight', open: true, rows: [
+      { k: 'beam', label: 'Brightest stars', min: 0, max: 12, step: 1, value: 10, format: off(int), tip: 'A few stars so bright that they glow in the lens and light up the clouds around them.' },
+      { k: 'beamlit', label: 'How bright', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: BEAM },
+      { k: 'beamglow', label: 'Lens glow', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: BEAM },
+      { k: 'beamray', label: 'Rays', min: 0, max: 3, step: .01, value: .4, format: off(pct), when: BEAM },
+      { k: 'beamcloud', label: 'Lights the clouds', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: BEAM, tip: 'The clouds round a bright star glow from inside, in its colour.' },
+      { k: 'beamreach', label: 'Its light reaches', min: .2, max: 3, step: .01, value: 1, format: pct, when: BEAM },
+      { k: 'beamhear', label: 'Swells with the music', min: 0, max: 2, step: .01, value: .6, format: off(pct), when: BEAM },
     ] },
     { name: 'Trails', open: true, rows: [
       { k: 'trails', label: 'Trails', min: 0, max: 300, step: 1, value: 150, format: thousand },
@@ -71,7 +82,7 @@ const TABS = [
       { k: 'clfar', label: 'Reach out', min: 0, max: 1, step: .01, value: .5, format: pct, when: { cloud: '>0' } },
       { k: 'cltorn', label: 'Torn', min: 0, max: 2, step: .01, value: 1, format: off(pct), when: { cloud: '>0' } },
       { k: 'cllit', label: 'Lit', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: { cloud: '>0' }, tip: 'Off: black clouds, seen only by the stars they cover.' },
-      { k: 'clturn', label: 'Turn with the stars', min: 0, max: 1, step: .01, value: .25, format: off(pct), when: { cloud: '>0' } },
+      { k: 'clturn', label: 'Turn with the stars', min: 0, max: 1, step: .01, value: .45, format: off(pct), when: { cloud: '>0' } },
       { k: 'clfine', label: 'Worked out', options: [['32', 'Quick'], ['48', 'Good'], ['80', 'Fine']], value: '48', seg: true, when: { cloud: '>0' } },
     ] },
   ] },
@@ -163,13 +174,14 @@ const DARK = { reach: 2.4, end: 1.6, dusk: 1.4 };
 const PRESETS = [
   { name: 'Star tunnel', desc: 'Rings of stars over a dark wet floor; slowly the walls roll up into a wave, and open again.', values: {} },
   { name: 'Ring of trails', desc: 'The tunnel alone: broken rings of stars, the Milky Way on the wall.', values: { shape: 'tunnel' } },
+  { name: 'Starlight', desc: 'A handful of brilliant stars, amber and blue, each lighting the cloud it hangs in.', values: { shape: 'tunnel', beam: 12, beamlit: 1.4, beamcloud: 1.25, beamreach: 1.1, beamglow: 1.3, trails: 40, traillit: 1.4, many: 300, cloud: 1.3, milky: .6, end: .45, dusk: .3, arc: 4, fly: 5, turn: .6, ripple: .08, blur: .12 } },
   { name: 'Curling wave', desc: 'The sky rolls up over itself, with embers among the stars, and the light lies round the corner.', values: { ...DARK, shape: 'wave', floor: '', trails: 70, arc: 14, milky: .4, sparks: .05, turn: .7, fly: 4, traillit: 1.9, deep: .6 } },
   { name: 'Drawn in lines', desc: 'A fine grid of rings and lines, on the walls and the floor.', values: { shape: 'tunnel', net: 1.3, fnet: 1.3, trails: 30, milky: .5, mouth: .7, dusk: .7, ripple: .05, blur: .1, warm: .05, sparks: 0 } },
   { name: 'Into the light', desc: 'Fast: every star is drawn out toward the end.', values: { shape: 'tunnel', floor: '', fly: 60, turn: .4, arc: 0, along: 2, rush: .35, gather: 0, traillit: 2.4, trails: 160, many: 120, milky: 0, end: 1.5, reach: 1.6, pitch: 0, ringon: 'beat', ringtime: 1.6, warm: .1, sparks: 0 } },
   { name: 'Long exposure', desc: 'The shutter stays open: the trails close into thin, whole rings.', values: { shape: 'tunnel', arc: 130, gather: .97, trails: 60, many: 160, traillit: 3, milky: .5, turn: .5, fly: 3, arcvar: .5, blur: .1, ripple: .06 } },
   { name: 'Corkscrew', desc: 'Trails and Milky Way wind round in one long spiral.', values: { shape: 'tunnel', floor: '', arc: 26, along: 22, gather: .5, trails: 90, traillit: 2.6, milktwist: 1.4, milky: 2, milkstars: .35, turn: 1.6, fly: 12, pitch: 0, bend: 40, bendway: 60 } },
-  { name: 'Embers', desc: 'A dark wave full of glowing sparks.', values: { ...DARK, shape: 'wave', floor: '', trails: 90, traillit: 2.4, arc: 6, warm: .7, sparks: .35, milky: 0, c_cold: '#ffdcc0', c_warm: '#ff9a4a', c_spark: '#ff3a12', c_end: '#ffd9a8', c_wall: '#8a5a44', c_ring: '#ff9a5a', turn: .8, fly: 4 } },
-  { name: 'Violet night', desc: 'The colours of the violet sky over the dunes.', values: { dusk: 1.8, milky: 1.8, c_cold: '#a9b4ff', c_warm: '#ff9ad0', c_spark: '#ffb060', c_end: '#e4d4ff', c_wall: '#6a4ad0', c_milk: '#7a8cff', c_milk2: '#ffb4d8', c_ring: '#c8a8ff', warm: .35, arc: 14 } },
+  { name: 'Embers', desc: 'A dark wave full of glowing sparks.', values: { ...DARK, shape: 'wave', floor: '', trails: 90, traillit: 2.4, arc: 6, warm: .7, sparks: .35, milky: 0, c_cold: '#ffdcc0', c_warm: '#ff9a4a', c_spark: '#ff3a12', c_end: '#ffd9a8', c_wall: '#8a5a44', c_ring: '#ff9a5a', natural: .3, turn: .8, fly: 4 } },
+  { name: 'Violet night', desc: 'The colours of the violet sky over the dunes.', values: { dusk: 1.8, milky: 1.8, c_cold: '#a9b4ff', c_warm: '#ff9ad0', c_spark: '#ffb060', c_end: '#e4d4ff', c_wall: '#6a4ad0', c_milk: '#7a8cff', c_milk2: '#ffb4d8', c_ring: '#c8a8ff', natural: .25, warm: .35, arc: 14 } },
   { name: 'Over the top', desc: 'The tunnel loops up and back over your head, with its floor.', values: { shape: 'tunnel', bend: 200, bendway: 90, wander: 0, long: 340, ...DARK, ahead: .25, pitch: 14, fov: 84 } },
   { name: 'Still lake', desc: 'The floor is black glass through the middle: every ring closes in its mirror.', values: { shape: 'tunnel', floorat: .12, blur: 0, ripple: .03, puddles: 0, mirror: 1.5, pitch: 2, turn: .5, fly: 3, arc: 12 } },
   { name: 'Heartbeat', desc: 'Almost dark; each beat a ring of light runs down the tunnel and the walls swell.', values: { shape: 'tunnel', ringon: 'beat', ringpow: 2.2, ringtime: 2.4, ringwide: 5, bulge: .22, lit: .55, traillit: .9, milky: .3, dusk: .25, end: .7, net: .25, surgeon: 'beat', surge: .5 } },
@@ -188,7 +200,7 @@ function doFloor() { panel.set('floor', V.floor ? '' : 'on'); }
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,
   quiet: {
-    hero: ['curl', 'radius', 'long', 'narrow', 'mouth', 'many', 'size', 'lit', 'big', 'trails', 'arc', 'along', 'gather', 'threads', 'milky', 'milkwide', 'deep', 'close', 'cluster', 'cloud', 'clthick', 'cllit', 'net', 'fnet', 'netfine', 'netbreak', 'end', 'reach', 'mist', 'dusk', 'ringpow', 'ringwide', 'bulge', 'mirror', 'blur', 'ripple', 'fly', 'turn', 'hear', 'surge', 'fov', 'expo', 'glow', 'contrast'],
+    hero: ['curl', 'radius', 'long', 'narrow', 'mouth', 'many', 'size', 'lit', 'big', 'natural', 'beamlit', 'beamglow', 'beamray', 'beamcloud', 'beamreach', 'trails', 'arc', 'along', 'gather', 'threads', 'milky', 'milkwide', 'deep', 'close', 'cluster', 'cloud', 'clthick', 'cllit', 'net', 'fnet', 'netfine', 'netbreak', 'end', 'reach', 'mist', 'dusk', 'ringpow', 'ringwide', 'bulge', 'mirror', 'blur', 'ripple', 'fly', 'turn', 'hear', 'surge', 'fov', 'expo', 'glow', 'contrast'],
     line: ['bendway', 'twist', 'milkat', 'pitch', 'yaw', 'roll', 'curlbend', 'curlroll'], value: ['netn'],
     tint: (gid) => ({ tunnel: '#8fb7e6', stars: '#f0d88e', deep: '#b9a8ee', net: '#8fd3c1', light: '#e6c3a3', floor: '#8fc7e6', motion: '#8fd3c1', camera: '#aeb4ee', colour: '#e6b3c6', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
   title: 'Star Tunnel', storageKey: 'star-tunnel-2', tempo: 90, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
@@ -239,6 +251,22 @@ function wayAhead(curl) {
   }
   return (look) => mid[Math.max(0, Math.min(255, n0 + Math.round(look / ds)))];
 }
+/** The brightest stars, in the straight space (local() in the shaders, without its small unevenness): each comes toward you, passes, and is another one the next time. */
+const LAMPS = [[1, .62], [.8, .1], [.66, .35], [.93, .88], [.72, .5], [1, .2], [.58, .75], [.86, .42], [.77, .02], [.97, .7], [.62, .27], [.9, .56]];
+const HEAT = [[0, 1.25, .5, .14], [.4, 1.1, .8, .46], [.62, 1, .97, .94], [1, .42, .62, 1.3]], dice = (a, b) => { let x = Math.imul(a + 77, 374761393) ^ Math.imul(b + 1013, 668265263); x = Math.imul(x ^ (x >>> 13), 1274126177); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
+function heat(t) { let i = 0; while (i < 2 && t > HEAT[i + 1][0]) i++; const a = HEAT[i], b = HEAT[i + 1], k = (t - a[0]) / (b[0] - a[0]); return [1, 2, 3].map((n) => a[n] + (b[n] - a[n]) * k); }
+function lamps(c0, c1, music) {
+  const R = V.radius, L = V.long, at = new Float32Array(48), col = new Float32Array(48), mix = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); }, cold = lin(V.c_cold), warm = lin(V.c_warm);
+  for (let i = 0; i < V.beam; i++) {
+    const span = LAMPS[i][0] * (L * .8 + 1.2 * R), y = LAMPS[i][1] - (S.z + 250) / span, n = -Math.floor(y), f = y + n, h = (k) => dice(i * 31 + k, n), d = f * span - 1.2 * R, e = Math.max(0, Math.min(1, d / L)), a = mix(c0, c1, e), out = .12 + .95 * h(1);
+    let v = h(2) + (S.turn + .7) * (1 + V.turnvar * (h(3) - .5) + (Math.exp(-out * .5) - 1) * .7); v -= Math.floor(v);
+    const ph = mix(-Math.PI + 2 * Math.PI * v, -1.745 + 12.741 * v, a), r = R * mix(1, 2.8 * Math.exp(-2.17 * v), a) * (1 + V.mouth * Math.exp(-Math.max(d, 0) / (2.2 * R))) * mix(1, V.narrow, e * e * (3 - 2 * e)) * Math.exp(out * mix(1, .07 + .93 * (1 - ss(0, .3, v)), a));
+    const shown = ss(0, .05, f) * (1 - ss(.8, 1, f)) * mix(1, ss(-.01, .05, v) * (1 - ss(.9, 1, v)), ss(0, .12, a));
+    at.set([Math.sin(ph) * r, Math.cos(ph) * r, d, shown * V.beamlit * (.6 + 1.1 * h(4) * h(4)) * (1 + music * V.beamhear * 1.5)], i * 4);
+    const isWarm = h(5) < .25 + V.warm * .8, own = isWarm ? warm : cold, real = heat(isWarm ? .12 + .3 * h(6) : .76 + .24 * h(6)); col.set([...own.map((x, k) => mix(x, real[k], V.natural)), h(7)], i * 4);
+  }
+  return [at, col];
+}
 const SPANS = [.1, .16, .24, .36, .5, .68, .84, 1];
 function frame(now) {
   const dt = Math.min((now - last) / 1000, .1); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * .05; panel.tick(dt);
@@ -260,8 +288,9 @@ function frame(now) {
   F.uRings = new Float32Array(32); S.rings.forEach((g, i) => { const e = g.t / V.ringtime, d = (g.near ? 1 - e : e) * (L + 2 * V.ringwide) - V.ringwide; F.uRings[i * 4] = d; F.uRings[i * 4 + 1] = g.s * V.ringpow * Math.min(1, e * 12) * (1 - smooth((e - .8) / .3)); });
   F.uLen = SPANS.map((q) => q * (L + 1.2 * r)); F.uCame = F.uLen.flatMap((q) => [Math.floor(S.z / q), wrap(S.z, q) / q]);
   F.uStar = [V.size * 2.1 * h / 1080, V.lit, V.twinkle, S.t % 5000]; F.uTrail = [V.arc / 360, V.along + V.rush * S.speed * .5, V.gather, V.arcvar]; F.uMove = [S.turn, V.turnvar, S.high * V.hear, V.milky > 0 ? V.milkstars : 0]; F.uTint = [V.warm, V.sparks, V.big, V.traillit * Math.min(1, Math.pow(80 / Math.max(1, V.trails * (V.arc / 360 * 6.28 * r + Math.abs(F.uTrail[1]))), .7))];      // long trails share their light out, as on film
-  { const e = at(L); F.uHalo = Math.pow(Math.min(1, Math.hypot(...e) / L), 14); } F.uMist = V.mist; F.uEnd = [V.end * (1 + low * .5), V.reach, V.threads, V.dusk * .1]; F.uBand = [wrap(S.band + V.milkat / 360 + .5, 1), V.milktwist / L, V.milkwide, V.milky]; F.uWall = [Math.cos(lean2) ** 2, Math.sin(lean2) ** 2, low, 0];
-  { const k = S.turn * V.clturn * 2 * Math.PI; F.uCloud = [V.cloud, V.cloud > 0 ? V.clthick : 0, V.clfar, V.cltorn]; F.uCloud2 = [Math.cos(k), Math.sin(k), V.cllit, 1]; F.uDeep = [V.deep, V.close, V.cluster, V.sky]; F.steps = +V.clfine; F.sky = V.sky > 0 ? 60000 : 0; }
+  { const e = at(L); F.uHalo = Math.pow(Math.min(1, Math.hypot(...e) / L), 14); } F.uMist = V.mist; F.uEnd = [V.end * (1 + low * .5), V.reach, V.threads, V.dusk * .1]; F.uBand = [wrap(S.band + V.milkat / 360 + .5, 1), V.milktwist / L, V.milkwide, V.milky]; F.uWall = [Math.cos(lean2) ** 2, Math.sin(lean2) ** 2, low, wrap(S.turn, 1)];
+  { const k = S.turn * V.clturn * 2 * Math.PI; F.uCloud = [V.cloud, V.cloud > 0 ? V.clthick : 0, V.clfar, V.cltorn]; F.uCloud2 = [Math.cos(k), Math.sin(k), V.cllit, 1]; F.uDeep = [V.deep, V.close, V.cluster, V.sky]; F.steps = +V.clfine; F.sky = V.sky > 0 ? (on ? 120000 : 60000) : 0; { const n = Math.hypot(...look) || 1; F.uPole = look.map((v) => v / n); } }
+  [F.uLamp, F.uLampC] = lamps(c0, c1, low); F.lamps = V.beamlit > 0 ? V.beam : 0; F.uBeam = [V.beamglow, V.beamray, V.beam && V.cloud ? V.beamcloud : 0, V.beamreach]; F.uNat = V.natural;
   F.uNet = [V.net, +V.netgap, V.netn, V.netw]; F.uNet2 = [V.netfine, V.netbreak, Math.max(.6, h / 1080), 0]; F.uWet = [V.mirror, V.blur, V.ripple, S.rip % 4096]; F.uFl = [V.fnet, V.puddles, 0, 0];
   for (const [q, n] of [['uCold', 'c_cold'], ['uWarm', 'c_warm'], ['uSpark', 'c_spark'], ['uEndC', 'c_end'], ['uWallC', 'c_wall'], ['uRingC', 'c_ring'], ['uMilkA', 'c_milk'], ['uMilkB', 'c_milk2'], ['uNetC', 'c_net']]) F[q] = lin(V[n]);
   F.uFilm = [V.expo, V.contrast, V.sat, V.vig]; F.uFilm2 = [V.glow, 0, S.t, 0]; F.wide = V.glowwide; F.dots = Math.round(V.many * 1000 * (R.phone ? .5 : 1)); F.trails = Math.round(V.trails * 1000 * (R.phone ? .5 : 1));

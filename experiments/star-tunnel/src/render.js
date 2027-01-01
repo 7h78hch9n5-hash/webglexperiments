@@ -12,7 +12,7 @@ function makeStarRenderer(canvas) {
     const u = []; for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i), name = a.name.replace('[0]', ''); u.push({ name, at: gl.getUniformLocation(p, a.name), n: a.type === gl.FLOAT ? 1 : a.type === gl.FLOAT_VEC2 ? 2 : a.type === gl.FLOAT_VEC3 ? 3 : a.type === gl.FLOAT_VEC4 ? 4 : a.type === gl.INT_VEC2 ? 'i2' : 't' }); }
     return { p, u };
   }
-  const P = { wall: program(ST_WALL_V, ST_WALL_F), cloud: program(ST_CLOUD_V, ST_CLOUD_F), lay: program(ST_VS, ST_LAY_F), sky: program(ST_STAR_V, ST_STAR_F, 'SKY'), floor: program(ST_FLOOR_V, ST_FLOOR_F), dots: program(ST_STAR_V, ST_STAR_F), trails: program(ST_STAR_V, ST_STAR_F, 'TRAIL'), down: program(ST_VS, ST_DOWN), up: program(ST_VS, ST_UP), film: program(ST_VS, ST_FILM) };
+  const P = { wall: program(ST_WALL_V, ST_WALL_F), cloud: program(ST_CLOUD_V, ST_CLOUD_F), lay: program(ST_VS, ST_LAY_F), sky: program(ST_STAR_V, ST_STAR_F, 'SKY'), floor: program(ST_FLOOR_V, ST_FLOOR_F), dots: program(ST_STAR_V, ST_STAR_F), lamps: program(ST_LAMP_V, ST_LAMP_F), trails: program(ST_STAR_V, ST_STAR_F, 'TRAIL'), down: program(ST_VS, ST_DOWN), up: program(ST_VS, ST_UP), film: program(ST_VS, ST_FILM) };
   const vao = gl.createVertexArray();
   const path = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, path); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 256, 3); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
   // the clouds' noise: 64 x 64 x 64 that repeat. r: soft lumps, g: torn threads
@@ -51,6 +51,7 @@ function makeStarRenderer(canvas) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); const part = mir ? .6 : 1;
       if (F.uNet[0] || F.uEnd[2]) { use(P.wall, F, { ...X, uGridN: N }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (N[0] + 1), N[1]); } if (F.sky) { use(P.sky, F, X); gl.drawArrays(gl.POINTS, 0, Math.round(F.sky * part)); }
       if (F.trails) { const bits = F.uTrail[0] > 0.12 ? 36 : 12; use(P.trails, F, { ...X, uBits: bits }); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 2 * (bits + 1), Math.round(F.trails * part)); } if (F.dots) { use(P.dots, F, X); gl.drawArrays(gl.POINTS, 0, Math.round(F.dots * part)); }
+      if (F.lamps) { gl.disable(gl.DEPTH_TEST); use(P.lamps, F, X); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, F.lamps); }
       gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     };
     if (F.uFloorOn) { scene(M.f, M.w, M.h, 1); bind(1, M.t); }

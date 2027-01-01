@@ -55,13 +55,14 @@ float fw1(float x){ return length(vec2(dFdx(x), dFdy(x))); }
 float lines(float x, float st, float w, float fx){ float a = abs(fract(x / st - 0.5) - 0.5) * st / fx, one = clamp(w * 0.5 + 0.5 - a, 0.0, 1.0), crowd = fx * w / st; return mix(one, min(crowd, 1.0), smoothstep(0.2, 0.6, crowd / w)); }
 float thread(float x, float y, int nx, int ny, float fx){ return mix(ivn(vec2(x, y), ivec2(nx, ny)), 0.5, smoothstep(0.35, 0.9, fx)); }
 void main(){
-  if (uFloorOn > 0.5 && vY < uFloorY - (uMir > 0.5 ? 0.0 : 0.05 * uTube.x)) discard; float d = vSV.x, v = vSV.y, s = d + uForm.z, fs = fw1(d) + 1e-6, fv = fw1(v) + 1e-7, ring = ringAt(d), E = endLight(d);
+  if (uFloorOn > 0.5 && vY < uFloorY - (uMir > 0.5 ? 0.0 : 0.05 * uTube.x)) discard; float d = vSV.x, v0 = vSV.y, v = v0 + 1.0 - uWall.w, s = d + uForm.z, fs = fw1(d) + 1e-6, fv = fw1(v0) + 1e-7,   // uWall.w: how far the stars have turned; the lines go with them
+    ring = ringAt(d), E = endLight(d);
   float fib = 1.0;
   if (uEnd.z > 0.0) {
     float r = thread(s, v * 4.0, 4096, 4, fs) * 0.9 + thread(s * 4.0, v * 7.0 + 3.0, 16384, 7, fs * 4.0) + thread(s * 16.0, v * 11.0, 65536, 11, fs * 16.0) * 0.8;
     float l = thread(v * 96.0, s / 32.0, 96, 128, fv * 96.0) * 0.9 + thread(v * 480.0, s / 16.0, 480, 256, fv * 480.0) + thread(v * 1900.0, s / 16.0, 1900, 256, fv * 1900.0) * 0.8;
     float n = (r * uWall.x + l * uWall.y) / 2.7; fib = mix(1.0, pow(clamp(n * 1.55, 0.0, 1.6), 4.0) * 1.5, min(uEnd.z, 1.0)); }
-  float ed = edge(v, d);
+  float ed = edge(v0, d);
   vec3 c = uEnd.z * uWallC * fib * (uEnd.w * (0.45 + 0.55 * smoothstep(0.0, uTube.y * 0.5, d)) + E * 0.55 + ring * 0.05 + uWall.z * 0.02);
   if (uNet.x > 0.0) {
     float px = uNet.w * uNet2.z, a = lines(s, uNet.y, px, fs) * (0.35 + 0.9 * h3(int(floor(s / uNet.y + 0.5)) & (int(4096.0 / uNet.y) - 1), 5, 1).x), b = lines(v, 1.0 / uNet.z, px, fv) * (0.35 + 0.9 * h3(int(floor(v * uNet.z + 0.5)) % int(uNet.z), 6, 2).x);
@@ -73,7 +74,8 @@ void main(){
 const ST_CLOUD_V = ST_HEAD + ST_HOT + `
 out vec2 vQ; void main(){ hot(); vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0; vQ = p; gl_Position = vec4(p, 0.0, 1.0); }`;
 const ST_CLOUD_F = ST_HEAD.replace('precision highp sampler2D;', 'precision highp sampler2D; precision highp sampler3D;') + ST_LIT + `
-in vec2 vQ; layout(location = 0) out vec4 o; layout(location = 1) out vec4 oVeil; uniform sampler3D uNoise; uniform vec4 uCloud, uCloud2; uniform int uSteps;  // uCloud: how much, how dense, how far out, how torn; uCloud2: turned (cos, sin), lit, colour differs
+in vec2 vQ; layout(location = 0) out vec4 o; layout(location = 1) out vec4 oVeil; uniform sampler3D uNoise; uniform vec4 uCloud, uCloud2; uniform int uSteps; uniform vec4 uLamp[12], uLampC[12], uBeam;  // uLamp: the brightest stars: where (straight space), how strong; uBeam: lens glow, rays, light in the clouds, how far it reaches
+// uCloud: how much, how dense, how far out, how torn; uCloud2: turned (cos, sin), lit, colour differs
 float straight(vec3 w, float d, out vec2 q){ float b = clamp(d, -2.0 * uTube.x, uTube.y), x = clamp((b + 2.0 * uTube.x) / (uTube.y + 2.0 * uTube.x), 0.0, 1.0) * 255.0; int i = min(int(x), 254); float f = x - float(i);
   vec3 P = mix(texelFetch(uPath, ivec2(i, 0), 0).xyz, texelFetch(uPath, ivec2(i + 1, 0), 0).xyz, f), A = mix(texelFetch(uPath, ivec2(i, 1), 0).xyz, texelFetch(uPath, ivec2(i + 1, 1), 0).xyz, f), B = mix(texelFetch(uPath, ivec2(i, 2), 0).xyz, texelFetch(uPath, ivec2(i + 1, 2), 0).xyz, f);
   vec3 e = w - P; q = vec2(dot(e, A), dot(e, B)); return b + dot(e, cross(A, B)); }
@@ -92,13 +94,17 @@ void main(){
       if (l > -0.45 && l < 3.4) { vec3 n3 = turned(p); float n = big(n3), fine = 1.0 / (1.0 + t / (R * 5.0)), m = texture(uNoise, n3 / 8.0 + 0.11).g, k = texture(uNoise, n3 / 2.0).g;
         float x = fract(w.y - uBand.x - uBand.y * d + 0.5) - 0.5, wide = uBand.z * 1.5, band = uBand.w > 0.0 ? exp(-x * x / (wide * wide)) * min(uBand.w, 1.6) * smoothstep(-0.3, 0.0, l) : 0.0;
         float rolled = mix(uCurl.x, uCurl.y, clamp(d / uTube.y, 0.0, 1.0)), body = smoothstep(mix(-0.4, -0.10, rolled), mix(0.12, 0.05, rolled), l + (n - 0.5) * mix(1.1, 0.35, rolled)) * exp(-max(l, 0.0) / ((0.25 + 1.5 * uCloud.z) * mix(1.0, 0.3, rolled))), hold = mix(0.63, 0.40, clamp(uCloud.x * 0.5, 0.0, 1.0)) - 0.10 * band;
+        vec3 S = vec3(0.0), to2 = vec3(0.0); float sum = 0.0, r0 = 0.34 * R * uBeam.w, r1 = 1.25 * R * uBeam.w;      // the brightest stars: cloud gathers round each, and is lit from inside, strongest close by and where it thins out toward the star
+        if (uBeam.z > 0.0) { float more = 0.0, rag = exp((0.52 - n) * 7.0 + (0.5 - m) * 1.5); for (int j = 0; j < 12; j++) { if (uLamp[j].w <= 0.0) continue; vec3 v = uLamp[j].xyz - p; float q2 = dot(v, v); if (q2 > r1 * r1 * 12.0) continue; float r = sqrt(q2), e = uLamp[j].w * exp(-r / r1) / (1.0 + q2 / (r0 * r0)); S += uLampC[j].rgb * sqrt(uLampC[j].rgb) * e; to2 += v * (e / (r + 0.01)); sum += e; more = max(more, min(uLamp[j].w, 1.0) * exp(-q2 * rag / (r1 * r1 * 0.9)) - 1.3 * exp(-q2 / (r0 * r0 * 0.16))); } hold -= 0.15 * more * min(uBeam.z, 1.0); body = max(body, more * 0.5); }
         float dens = smoothstep(hold, hold + 0.15, n + (m - 0.5) * 0.34 * uCloud.w * (0.35 + 0.65 * fine) + (k - 0.5) * 0.16 * uCloud.w * fine) * body;
         if (dens > 0.002) { float E = min(endLight(d), 1.6) / (1.0 + max(l, 0.0) * 1.2), ring = ringAt(d) * exp(-max(l, 0.0) * 0.5);
           vec3 to = normalize(vec3(-p.xy, max(uTube.y - d, R) * 0.35)); float sh = big(turned(p + to * R * 0.30)), shade = exp(-max(sh - hold + 0.06, 0.0) * 14.0);   // thinner toward the light = a lit edge
           float s = dens * uCloud.y * 2.6 / R / (1.0 + t / (R * 10.0)), al = 1.0 - exp(-s * ds);
           vec3 L = uWallC * uEnd.w * (0.18 + 3.6 * shade) * (1.0 + uWall.z) + uEndC * E * (0.06 + 1.5 * shade) + uRingC * ring * (0.05 + 0.6 * shade);
           L += mix(uMilkA, uMilkB, clamp(band * 0.35 - 0.05 + (n - 0.5) * 2.6 * uCloud2.w, 0.0, 0.85)) * band * (0.08 + 0.75 * shade) * (0.35 + 1.3 * m) * 0.8 * (1.0 + uWall.z);
-          c += T * al * L * uCloud2.z; T *= 1.0 - al; } } }
+          L *= uCloud2.z;
+          if (uBeam.z > 0.0) { if (sum > 0.002) { float sh2 = big(turned(p + to2 / sum * R * 0.16)); L += S * uBeam.z * 5.5 * (0.05 + 0.95 * exp(-max(sh2 - hold + 0.02, 0.0) * 12.0)) * (0.15 + 1.9 * m * m + 0.5 * k); } }
+          c += T * al * L; T *= 1.0 - al; } } }
     float a = t / R; veil = vec4(a < 1.5 ? T : veil.x, a < 5.0 ? T : veil.y, a < 15.0 ? T : veil.z, T); if (T < 0.01) { T = 0.0; break; } t *= g; if (t > far) break; }
   vec2 hq = (vQ - vHot) * uLens; float ha = dot(hq, hq) / pow(uTube.x * uTube.z * 1.1 / uTube.y, 2.0); bool up = true; 
   c += (T * 0.85 + 0.15) * (halo(uTube.y) + uEndC * uEnd.x * 1.6 * exp(-ha * 2.2)); veil.w = T; o = vec4(c, T); oVeil = veil; }`;
@@ -109,10 +115,13 @@ void main(){ vec3 c = vec3(0.0); for (int i = 0; i < 9; i++) { vec2 k = vec2(flo
 /* the stars. TRAIL: strips along the way a star moves; else points. Each star belongs to one of eight groups that repeat after different lengths (uLen), so that there are plenty close by and the far end is
    not crowded; each time it comes round it is another star (uCame: how many times each group came round, and how far into it we are) */
 const ST_STAR_V = ST_HEAD.replace('precision highp sampler2D;', 'precision highp sampler2D; precision highp sampler3D;') + ST_LITV + `
-uniform sampler3D uNoise; uniform vec4 uDeep, uCloud2;   // uDeep: how far out, share close by, in clusters, far sky's brightness
+uniform sampler3D uNoise; uniform vec3 uPole; uniform vec4 uDeep, uCloud2;   // uDeep: how far out, share close by, in clusters, far sky's brightness
 uniform float uLen[8]; uniform vec2 uCame[8]; uniform vec4 uStar, uTrail, uMove, uTint; uniform vec3 uCold, uWarm, uSpark; uniform float uPxH, uBits;   // uBits: pieces a trail is made of
 // uStar: size px, brightness, twinkle, clock; uTrail: length (share of a turn), metres along, gathers in rings, uneven lengths; uMove: turned, differs, high notes, share in the milky way; uTint: warm share, spark share, big stars, trail brightness
-out vec4 vC; out vec3 vS; out float vY; out float vDist;
+out vec4 vC; out vec3 vS; out float vY; out float vDist; uniform float uNat;
+// the colours stars really have: 0 amber, through cream and white, 1 blue
+vec3 heat(float t){ return t < 0.4 ? mix(vec3(1.25, 0.50, 0.14), vec3(1.10, 0.80, 0.46), t / 0.4) : t < 0.62 ? mix(vec3(1.10, 0.80, 0.46), vec3(1.0, 0.97, 0.94), (t - 0.4) / 0.22) : mix(vec3(1.0, 0.97, 0.94), vec3(0.42, 0.62, 1.30), (t - 0.62) / 0.38); }
+float warmth(float pick, float u){ return pick < uTint.x ? 0.5 * u : 0.55 + 0.45 * u; }
 void main(){
 #ifdef TRAIL
   int I = gl_InstanceID + 400000; float along = float(gl_VertexID >> 1) / uBits, side = float(gl_VertexID & 1) * 2.0 - 1.0;
@@ -120,9 +129,10 @@ void main(){
   int I = gl_VertexID;
 #endif
 #ifdef SKY
-  { vec3 a = h3(I, 3, 71), b = h3(I, 4, 72); float y = a.x * 2.0 - 1.0, w = a.y * TAU + uMove.x * 0.25; if (uFloorOn > 0.5) y = abs(y); vec3 q = vec3(sqrt(1.0 - y * y) * vec2(cos(w), sin(w)), y).xzy; if (uMir > 0.5) q.y = -q.y;
-    gl_Position = proj(uCam + q * 6000.0); float m = pow(a.z, 7.0), co = 0.55 + 0.35 * m; vS = vec3(co, co * 2.4, 0.0); gl_PointSize = 2.0 * vS.y + 1.0; vY = uFloorY + 1.0; vDist = 1e5;
-    vC = vec4(mix(uCold, b.x < uTint.x ? uWarm : vec3(1.0), b.y * 0.7) * (0.06 + 0.9 * m) * uDeep.w * uStar.y, 1.0); return; }
+  { vec3 a = h3(I, 3, 71), b = h3(I, 4, 72); float z = a.x * 2.0 - 1.0, w = (a.y + uMove.x * 0.45) * TAU; vec3 q = vec3(sqrt(1.0 - z * z) * vec2(sin(w), cos(w)), z);   // round the same axis and the same way as the tunnel's stars, only slower
+    vec3 X = normalize(cross(vec3(0.0, 1.0, 0.0), uPole)), Y = cross(uPole, X); q = X * q.x + Y * q.y + uPole * q.z; float up = q.y; if (uMir > 0.5) q.y = -q.y;
+    gl_Position = proj(uCam + q * 6000.0); float m = pow(a.z, 7.0), co = 0.55 + 0.35 * m; vS = vec3(co, co * 2.4, 0.0); gl_PointSize = 2.0 * vS.y + 1.0; vY = uFloorY + 1.0; if (uFloorOn > 0.5 && up < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vDist = 1e5;
+    vC = vec4(mix(mix(uCold, b.x < uTint.x ? uWarm : vec3(1.0), b.y * 0.7), heat(warmth(b.x, b.y)), uNat * (0.45 + 0.55 * m)) * (0.06 + 0.9 * m) * uDeep.w * uStar.y, 1.0); return; }
 #endif
   int th = I >> 5, g = th & 7; float L = uLen[g]; vec3 a = h3(th, 1, 200), b = h3(I, 2, 201); float loose = (1.0 - uTrail.z) * (1.0 - uTrail.z);
   float at = fract(a.x + (b.x - 0.5) * (loose + 0.0006)), f = at - uCame[g].y; int k = int(uCame[g].x); if (f < 0.0) { f += 1.0; k++; }
@@ -134,13 +144,13 @@ void main(){
 #ifdef TRAIL
   close = false;
 #endif
-  gK = close ? -1.5 * z3.z - 0.05 : (pow(z3.x, 1.5) * log(1.0 + 15.0 * uDeep.x) + 0.10 * uDeep.x * (z3.z - 0.5)) * (milk ? 0.7 : 1.0); v += uMove.x * (exp(-max(gK, 0.0) * 0.5) - 1.0) * 0.7;
+  gK = close ? -1.5 * z3.z - 0.05 : (pow(z3.x, 1.5) * log(1.0 + 15.0 * uDeep.x) + 0.10 * uDeep.x * (z3.z - 0.5)) * (milk ? 0.7 : 1.0); if (!milk) v += uMove.x * (exp(-max(gK, 0.0) * 0.5) - 1.0) * 0.7;
   v = fract(v);
   if (uDeep.z > 0.0) { vec3 h = local(d, v); h = vec3(h.x * uCloud2.x - h.y * uCloud2.y, h.x * uCloud2.y + h.y * uCloud2.x, h.z + uForm.z); float n = textureLod(uNoise, h / 32.0 + 0.2, 0.0).r; lit *= mix(1.0, 0.12 + 2.6 * smoothstep(0.42, 0.72, n), uDeep.z); }
   float big = pow(c.y, 40.0 / max(uTint.z, 0.05)), mag = 0.3 + 0.4 * c.z * c.z + 2.0 * big;
   float tw = 1.0 + (uStar.z * 0.8 + 1.3 * uMove.z) * sin(uStar.w * (1.5 + 6.0 * e.x) + e.y * 40.0); lit *= max(tw, 0.05) * (0.10 + 0.9 * pow(c.z, 5.0) + 2.0 * big) * mix(0.35, 1.0, exp(-max(d, 0.0) / (uTube.y * 0.22)));
   lit *= smoothstep(1.0, 0.72, f) * smoothstep(0.0, 0.03, f);
-  float away = 1.0 / (1.0 + max(gK, 0.0) * 0.9), ring = ringAt(d) * away, E = min(endLight(d), 1.5) * away; vec3 col = mix(uCold, vec3(1.0), 0.45 * q.z); if (q.x < uTint.x) col = mix(uWarm, vec3(1.0), 0.25 * q.z); if (e.y < uTint.y) { col = uSpark; }
+  float away = 1.0 / (1.0 + max(gK, 0.0) * 0.9), ring = ringAt(d) * away, E = min(endLight(d), 1.5) * away; vec3 col = mix(uCold, vec3(1.0), 0.45 * q.z); if (q.x < uTint.x) col = mix(uWarm, vec3(1.0), 0.25 * q.z); col = mix(col, heat(warmth(q.x, q.z)), uNat * clamp(0.5 + 0.5 * c.z * c.z + big, 0.0, 1.0)); if (e.y < uTint.y) { col = uSpark; }
   col = mix(col, uEndC * 1.1, 0.6 * smoothstep(0.1, 1.0, E)); lit *= 1.0 + 1.4 * E + 2.6 * ring + 0.9 * uWall.z;
   vec3 lp = local(d, v), p = warp(lp); vDist = length(p - uCam); float m1 = vDist / uTube.x, near = min(0.27 + 1.0 / (m1 + 0.05), 6.0), px = uStar.x * mag * near; lit *= smoothstep(0.05, 0.3, m1);
 #ifdef TRAIL
@@ -167,6 +177,21 @@ void main(){ if (uFloorOn > 0.5 && vY < uFloorY) discard;
   o = vec4(vC.rgb * seen() * (k + h + ray), 1.0);
 #endif
 }`;
+/* the few brightest stars, as a lens draws them: a burnt-out middle, a wide soft glow, thin rays. How much of one shows is asked of the clouds at its middle, so the glow is never cut by a cloud's edge */
+const ST_LAMP_V = ST_HEAD + `uniform vec4 uLamp[12], uLampC[12], uBeam, uStar; uniform sampler2D uVeil; uniform float uPxH; out vec2 vP; flat out vec4 vC; flat out vec3 vB;
+float seenAt(vec2 uv, float a){ vec4 v = textureLod(uVeil, uv, 0.0); return a < 1.5 ? mix(1.0, v.x, a / 1.5) : a < 5.0 ? mix(v.x, v.y, (a - 1.5) / 3.5) : a < 15.0 ? mix(v.y, v.z, (a - 5.0) / 10.0) : mix(v.z, v.w, min((a - 15.0) / 25.0, 1.0)); }
+void main(){ vec4 l = uLamp[gl_InstanceID]; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vP = vec2(0.0); vC = vec4(0.0); vB = vec3(1.0); if (l.w <= 0.0) return;
+  float up = uFloorOn > 0.5 ? smoothstep(0.0, 0.05 * uTube.x, l.y - uFloorY) : 1.0; vec3 p = warp(l.xyz); vec4 c = proj(p); if (c.w < 0.3 || up <= 0.0) return; vec2 n = c.xy / c.w; float asp = uLens.x / uLens.y, a = length(p - uCam) / uTube.x;
+  float s = 0.0; for (int i = 0; i < 13; i++) { float k = float(i) * 2.4, r = sqrt(float(i) / 13.0) * 0.018; s += seenAt(clamp(n * 0.5 + 0.5 + vec2(cos(k) / asp, sin(k)) * r, 0.002, 0.998), a); } s /= 13.0;
+  float near = 0.45 + 0.9 / (1.0 + a * 0.55), tw = 1.0 + uStar.z * 0.22 * (sin(uStar.w * 2.3 + uLampC[gl_InstanceID].w * 40.0) + 0.6 * sin(uStar.w * 5.9 + uLampC[gl_InstanceID].w * 90.0)), pow_ = l.w * up * near * tw;
+  float size = uPxH * (0.05 + 0.22 * min(near, 1.3)) * (0.6 + 0.4 * min(uBeam.x + uBeam.y, 2.0)); vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0; vP = q * size; vB = vec3(max(uPxH / 1080.0 * 3.4 * near, 0.9), size, sqrt(s)); vC = vec4(uLampC[gl_InstanceID].rgb, pow_ * s);
+  gl_Position = vec4(n + q * size * 2.0 / uPxH / vec2(asp, 1.0), 0.0, 1.0); }`;
+const ST_LAMP_F = ST_HEAD + `in vec2 vP; flat in vec4 vC; flat in vec3 vB; uniform vec4 uBeam; layout(location = 0) out vec4 o;
+void main(){ float r = length(vP), x = r / vB.x, e = max(1.0 - r / vB.y, 0.0); e *= e; vec2 m = abs(vP) / vB.x, d = abs(vec2(vP.x + vP.y, vP.x - vP.y)) * 0.7071 / vB.x;
+  vec3 white = mix(vC.rgb, vec3(1.0), 0.75), c = white * 30.0 * exp(-x * x * 0.9) + mix(vC.rgb, white, 0.3) * 4.0 / (1.0 + x * x * 0.30);      // the burnt-out middle and its edge
+  c += vC.rgb * uBeam.x * (1.1 / (1.0 + x * 0.35) + 0.10) * e;                                                                          // soft glow
+  float ray = exp(-m.y * m.y * 1.6) / (1.0 + m.x * 0.10) + exp(-m.x * m.x * 1.6) / (1.0 + m.y * 0.10) + 0.35 * (exp(-d.y * d.y * 2.2) / (1.0 + d.x * 0.30) + exp(-d.x * d.x * 2.2) / (1.0 + d.y * 0.30));
+  c += mix(vC.rgb, vec3(1.0), 0.25) * uBeam.y * ray * e * e * 4.0; o = vec4(c * vC.a, 1.0); }`;
 const ST_FLOOR_V = ST_HEAD + ST_HOT + `
 uniform ivec2 uGridN; out vec3 vL; out vec3 vW;
 void main(){ hot(); ivec2 c = ivec2(gl_VertexID >> 1, gl_InstanceID + (gl_VertexID & 1)); float t = float(c.y) / float(uGridN.y), d = -1.6 * uTube.x + (uTube.y * 1.0 + 1.6 * uTube.x) * (0.25 * t + 0.75 * t * t), x = float(c.x) / float(uGridN.x) * 2.0 - 1.0; x *= (0.12 + 0.88 * x * x) * uTube.x * 40.0;
