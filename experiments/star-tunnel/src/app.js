@@ -1,6 +1,6 @@
 'use strict';
 /* Star Tunnel, the page: controls, presets, clocks and the camera. shaders.js says how the picture is made, render.js draws it. */
-const pct = (v) => Math.round(v * 100) + '%', off = (f) => (v) => (v ? f(v) : 'off'), met = (v) => (Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v)) + ' m', deg = (v) => Math.round(v) + '°', x2 = (v) => v.toFixed(2) + '×', int = (v) => String(Math.round(v)), secs = (v) => v.toFixed(1) + ' s', speed = (v) => (v ? v.toFixed(1) + ' m/s' : 'still');
+const pct = (v) => Math.round(v * 100) + '%', off = (f) => (v) => (v ? f(v) : 'off'), met = (v) => { v *= 10; const a = Math.abs(v); return a >= 1000 ? (v / 1000).toFixed(1) + ' km' : (a < 10 ? v.toFixed(1) : Math.round(v)) + ' m'; }, deg = (v) => Math.round(v) + '°', x2 = (v) => v.toFixed(2) + '×', int = (v) => String(Math.round(v)), secs = (v) => v.toFixed(1) + ' s', speed = (v) => (v ? Math.round(v * 10) + ' m/s' : 'still');
 const thousand = (v) => (v ? Math.round(v) + 'k' : 'none');
 const WAVE = { shape: ['wave', 'change'] }, CHG = { shape: 'change' }, FLOOR = { floor: 'on' }, MILK = { milky: '>0' }, NET = (v) => v.net > 0 || v.floor === 'on' && v.fnet > 0;
 const WHEN = [['', 'By hand'], ['beat', 'Each beat'], ['2', '2 beats'], ['bar', 'Each bar'], ['kick', 'Bass hit'], ['snare', 'Snare hit'], ['hat', 'Hi-hat']];
@@ -17,7 +17,7 @@ const TABS = [
       { k: 'curllag', label: 'Changes from you on', min: -1, max: 1, step: .01, value: .25, format: (v) => (v ? pct(v) : 'off'), when: CHG, tip: 'Above 0 the change begins with you and runs down the tunnel. Below 0 it comes toward you.' },
       { type: 'sub', text: 'Size' },
       { k: 'radius', label: 'Radius', min: 3, max: 30, step: .1, value: 10, format: met },
-      { k: 'long', label: 'Length', min: 60, max: 1000, step: 5, value: 220, format: met, tip: 'How far off the light at the end stands. You never reach it.' },
+      { k: 'long', label: 'Length', min: 60, max: 1500, step: 5, value: 420, format: met, tip: 'How far off the light at the end stands. You never reach it.' },
       { k: 'narrow', label: 'Width at the end', min: .1, max: 2, step: .01, value: .8, format: pct, neutral: 1 },
       { k: 'mouth', label: 'Opens toward you', min: 0, max: 3, step: .01, value: .25, format: off(pct), tip: 'Like the mouth of a trumpet.' },
       { k: 'sway', label: 'Rings lean', min: 0, max: 2, step: .01, value: .5, format: off(pct), tip: 'The rings are tilted and wavy instead of dead straight.' },
@@ -32,7 +32,7 @@ const TABS = [
   ] },
   { id: 'stars', name: 'Stars', groups: [
     { name: 'Stars', open: true, rows: [
-      { k: 'many', label: 'Stars', min: 0, max: 600, step: 2, value: 130, format: thousand },
+      { k: 'many', label: 'Stars', min: 0, max: 800, step: 2, value: 260, format: thousand },
       { k: 'size', label: 'Size', min: .3, max: 5, step: .02, value: 1, format: x2 },
       { k: 'lit', label: 'Brightness', min: 0, max: 4, step: .01, value: 1, format: off(pct) },
       { k: 'big', label: 'Bright ones', min: 0, max: 4, step: .01, value: 1, format: off(pct), tip: 'How many large stars with rays there are.' },
@@ -41,28 +41,45 @@ const TABS = [
       { k: 'sparks', label: 'Sparks', min: 0, max: 1, step: .005, value: .02, format: off(pct), tip: 'Small embers among the white.' },
     ] },
     { name: 'Trails', open: true, rows: [
-      { k: 'trails', label: 'Trails', min: 0, max: 200, step: 1, value: 44, format: thousand },
-      { k: 'arc', label: 'Length round the wall', min: 0, max: 240, step: .5, value: 9, format: off((v) => v.toFixed(1) + '°'), tip: 'As with an open shutter: the longer, the more they close into rings.' },
+      { k: 'trails', label: 'Trails', min: 0, max: 300, step: 1, value: 150, format: thousand },
+      { k: 'arc', label: 'Length round the wall', min: 0, max: 240, step: .5, value: 7, format: off((v) => v.toFixed(1) + '°'), tip: 'As with an open shutter: the longer, the more they close into rings.' },
       { k: 'along', label: 'Length along the tunnel', min: -60, max: 60, step: .1, value: 0, format: (v) => (v ? met(v) : 'off'), tip: 'Draws the trails out toward the light. With both lengths they run in spirals.' },
       { k: 'rush', label: 'Longer with speed', min: 0, max: 2, step: .01, value: .05, format: off((v) => v.toFixed(2) + ' s'), tip: 'The faster you fly, the further the trails are drawn out, as if the shutter stood open this long.' },
       { k: 'arcvar', label: 'Uneven lengths', min: 0, max: 1, step: .01, value: .8, format: off(pct) },
       { k: 'gather', label: 'Gather in rings', min: 0, max: 1, step: .01, value: .86, format: off(pct), tip: 'The stars line up behind one another, so the trails become broken rings.' },
-      { k: 'traillit', label: 'Brightness', min: 0, max: 4, step: .01, value: 1, format: off(pct) },
-      { k: 'threads', label: 'Fine threads', min: 0, max: 1, step: .01, value: .9, format: off(pct), tip: 'Brushed lines in the wall itself, between the stars.' },
+      { k: 'traillit', label: 'Brightness', min: 0, max: 6, step: .01, value: 2, format: off(pct) },
+      { k: 'threads', label: 'Fine threads', min: 0, max: 1, step: .01, value: 0, format: off(pct), tip: 'Brushed lines on the edge of the tunnel. They close it in like a wall.' },
     ] },
     { name: 'Milky Way', open: true, rows: [
-      { k: 'milky', label: 'Milky Way', min: 0, max: 4, step: .01, value: 1.2, format: off(pct), tip: 'A band of star cloud along the wall.' },
+      { k: 'milky', label: 'Milky Way', min: 0, max: 4, step: .01, value: 1.2, format: off(pct), tip: 'A bright band of star cloud that runs along the tunnel, deep into the sky.' },
       { k: 'milkstars', label: 'Stars in it', min: 0, max: .8, step: .01, value: .2, format: off(pct), when: MILK },
       { k: 'milkwide', label: 'Width', min: .01, max: .25, step: .005, value: .05, format: (v) => deg(v * 360), when: MILK },
       { k: 'milkat', label: 'Lies at', min: -180, max: 180, step: 1, value: -75, format: deg, when: MILK, tip: '0°: overhead. -90°: on the left.' },
       { k: 'milktwist', label: 'Winds round', min: -2, max: 2, step: .01, value: .25, format: (v) => (v ? v.toFixed(2) + '×' : 'off'), when: MILK, tip: 'How many times it goes round on the way to the end.' },
     ] },
   ] },
+  { id: 'deep', name: 'Depth', groups: [
+    { name: 'Depth', open: true, rows: [
+      { k: 'deep', label: 'Stars reach out', min: 0, max: 1, step: .01, value: .7, format: off(pct), tip: 'How far the stars lie spread out behind the edge of the tunnel. Off: all of them on its edge, like a wall.' },
+      { k: 'close', label: 'Stars close by', min: 0, max: .5, step: .005, value: .05, format: off(pct), tip: 'Stars that float inside the tunnel and come past you.' },
+      { k: 'cluster', label: 'In clusters', min: 0, max: 1, step: .01, value: .7, format: off(pct), tip: 'Crowded in some places, empty in others.' },
+      { k: 'sky', label: 'Far sky', min: 0, max: 3, step: .01, value: 1, format: off(pct), tip: 'Tiny stars endlessly far off, behind everything. They do not come nearer as you fly.' },
+    ] },
+    { name: 'Clouds', open: true, rows: [
+      { k: 'cloud', label: 'Clouds', min: 0, max: 2, step: .01, value: 1, format: off(pct), tip: 'Clouds of dust and light round the tunnel, with real depth. They hide the stars behind them.' },
+      { k: 'clthick', label: 'Dense', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: { cloud: '>0' } },
+      { k: 'clfar', label: 'Reach out', min: 0, max: 1, step: .01, value: .5, format: pct, when: { cloud: '>0' } },
+      { k: 'cltorn', label: 'Torn', min: 0, max: 2, step: .01, value: 1, format: off(pct), when: { cloud: '>0' } },
+      { k: 'cllit', label: 'Lit', min: 0, max: 4, step: .01, value: 1, format: off(pct), when: { cloud: '>0' }, tip: 'Off: black clouds, seen only by the stars they cover.' },
+      { k: 'clturn', label: 'Turn with the stars', min: 0, max: 1, step: .01, value: .25, format: off(pct), when: { cloud: '>0' } },
+      { k: 'clfine', label: 'Worked out', options: [['32', 'Quick'], ['48', 'Good'], ['80', 'Fine']], value: '48', seg: true, when: { cloud: '>0' } },
+    ] },
+  ] },
   { id: 'net', name: 'Grid', groups: [
     { name: 'Grid', open: true, flat: true, rows: [
       { k: 'net', label: 'On the walls', min: 0, max: 3, step: .01, value: 0, format: off(pct), tip: 'Fine rings and lines laid over the stars.' },
       { k: 'fnet', label: 'On the floor', min: 0, max: 3, step: .01, value: 0, format: off(pct), when: FLOOR },
-      { k: 'netgap', label: 'Rings apart', options: [['1', '1 m'], ['2', '2 m'], ['4', '4 m'], ['8', '8 m'], ['16', '16 m']], value: '4', when: NET },
+      { k: 'netgap', label: 'Rings apart', options: [['1', '10 m'], ['2', '20 m'], ['4', '40 m'], ['8', '80 m'], ['16', '160 m']], value: '4', when: NET },
       { k: 'netn', label: 'Lines round', min: 4, max: 96, step: 1, value: 28, format: int, when: NET },
       { k: 'netfine', label: 'Finer lines between', min: 0, max: 1, step: .01, value: .5, format: off(pct), when: NET },
       { k: 'netbreak', label: 'Broken up', min: 0, max: 1, step: .01, value: .5, format: off(pct), when: NET },
@@ -111,7 +128,7 @@ const TABS = [
   { id: 'camera', name: 'Camera', groups: [
     { name: 'View', open: true, flat: true, rows: [
       { k: 'fov', label: 'Field of view', min: 20, max: 130, step: 1, value: 74, format: deg },
-      { k: 'eye', label: 'Eye height', min: .2, max: 12, step: .05, value: 1.9, format: met, when: FLOOR },
+      { k: 'eye', label: 'Eye height', min: .05, max: 12, step: .01, value: .35, format: met, when: FLOOR },
       { k: 'high', label: 'Up or down', min: -.9, max: .9, step: .01, value: 0, format: pct, when: { floor: '' } },
       { k: 'aside', label: 'To the side', min: -.9, max: .9, step: .01, value: 0, format: pct },
       { k: 'ahead', label: 'Looks into the bend', min: 0, max: 1, step: .01, value: .55, format: off(pct) },
@@ -127,7 +144,7 @@ const TABS = [
     { name: 'Colours', open: true, flat: true, rows: [
       { colors: [{ k: 'c_cold', label: 'Stars', value: '#a9cdff' }, { k: 'c_warm', label: 'Warm stars', value: '#ffc890' }, { k: 'c_spark', label: 'Sparks', value: '#ff5a2a' }] },
       { colors: [{ k: 'c_end', label: 'Light at the end', value: '#dcebff' }, { k: 'c_wall', label: 'Walls', value: '#6f93bd' }, { k: 'c_ring', label: 'Rings of light', value: '#bcd8ff' }] },
-      { colors: [{ k: 'c_milk', label: 'Milky Way', value: '#8fb4ff' }, { k: 'c_milk2', label: 'Its warm heart', value: '#ffdcc4' }, { k: 'c_net', label: 'Grid', value: '#9cc4ff' }] },
+      { colors: [{ k: 'c_milk', label: 'Milky Way', value: '#a9bfee' }, { k: 'c_milk2', label: 'Its warm heart', value: '#ffdcc4' }, { k: 'c_net', label: 'Grid', value: '#9cc4ff' }] },
     ] },
   ] },
   { id: 'finish', name: 'Finish', groups: [
@@ -146,16 +163,16 @@ const DARK = { reach: 2.4, end: 1.6, dusk: 1.4 };
 const PRESETS = [
   { name: 'Star tunnel', desc: 'Rings of stars over a dark wet floor; slowly the walls roll up into a wave, and open again.', values: {} },
   { name: 'Ring of trails', desc: 'The tunnel alone: broken rings of stars, the Milky Way on the wall.', values: { shape: 'tunnel' } },
-  { name: 'Curling wave', desc: 'The sky rolls up over itself, with embers among the stars, and the light lies round the corner.', values: { ...DARK, shape: 'wave', floor: '', trails: 30, arc: 14, milky: .4, sparks: .05, turn: .7, fly: 4 } },
-  { name: 'Drawn in lines', desc: 'A fine grid of rings and lines, on the walls and the floor.', values: { shape: 'tunnel', net: 1.3, fnet: 1.3, trails: 8, milky: .5, mouth: .7, dusk: .7, ripple: .05, blur: .1, warm: .05, sparks: 0 } },
-  { name: 'Into the light', desc: 'Fast: every star is drawn out toward the end.', values: { shape: 'tunnel', floor: '', fly: 45, turn: .4, arc: 0, along: 2, rush: .35, gather: 0, traillit: 1.7, trails: 90, many: 40, milky: 0, end: 1.5, reach: 1.6, pitch: 0, ringon: 'beat', ringtime: 1.6, warm: .1, sparks: 0 } },
-  { name: 'Long exposure', desc: 'The shutter stays open: the trails close into thin, whole rings.', values: { shape: 'tunnel', arc: 130, gather: .97, trails: 26, many: 50, traillit: 1.5, milky: .5, turn: .5, fly: 3, arcvar: .5, blur: .1, ripple: .06 } },
-  { name: 'Corkscrew', desc: 'Trails and Milky Way wind round in one long spiral.', values: { shape: 'tunnel', floor: '', arc: 26, along: 22, gather: .5, trails: 34, milktwist: 1.4, milky: 2, milkstars: .35, turn: 1.6, fly: 12, pitch: 0, bend: 40, bendway: 60 } },
-  { name: 'Embers', desc: 'A dark wave full of glowing sparks.', values: { ...DARK, shape: 'wave', floor: '', trails: 40, arc: 6, warm: .7, sparks: .35, milky: 0, c_cold: '#ffdcc0', c_warm: '#ff9a4a', c_spark: '#ff3a12', c_end: '#ffd9a8', c_wall: '#8a5a44', c_ring: '#ff9a5a', turn: .8, fly: 4 } },
+  { name: 'Curling wave', desc: 'The sky rolls up over itself, with embers among the stars, and the light lies round the corner.', values: { ...DARK, shape: 'wave', floor: '', trails: 70, arc: 14, milky: .4, sparks: .05, turn: .7, fly: 4, traillit: 1.9, deep: .6 } },
+  { name: 'Drawn in lines', desc: 'A fine grid of rings and lines, on the walls and the floor.', values: { shape: 'tunnel', net: 1.3, fnet: 1.3, trails: 30, milky: .5, mouth: .7, dusk: .7, ripple: .05, blur: .1, warm: .05, sparks: 0 } },
+  { name: 'Into the light', desc: 'Fast: every star is drawn out toward the end.', values: { shape: 'tunnel', floor: '', fly: 60, turn: .4, arc: 0, along: 2, rush: .35, gather: 0, traillit: 2.4, trails: 160, many: 120, milky: 0, end: 1.5, reach: 1.6, pitch: 0, ringon: 'beat', ringtime: 1.6, warm: .1, sparks: 0 } },
+  { name: 'Long exposure', desc: 'The shutter stays open: the trails close into thin, whole rings.', values: { shape: 'tunnel', arc: 130, gather: .97, trails: 60, many: 160, traillit: 3, milky: .5, turn: .5, fly: 3, arcvar: .5, blur: .1, ripple: .06 } },
+  { name: 'Corkscrew', desc: 'Trails and Milky Way wind round in one long spiral.', values: { shape: 'tunnel', floor: '', arc: 26, along: 22, gather: .5, trails: 90, traillit: 2.6, milktwist: 1.4, milky: 2, milkstars: .35, turn: 1.6, fly: 12, pitch: 0, bend: 40, bendway: 60 } },
+  { name: 'Embers', desc: 'A dark wave full of glowing sparks.', values: { ...DARK, shape: 'wave', floor: '', trails: 90, traillit: 2.4, arc: 6, warm: .7, sparks: .35, milky: 0, c_cold: '#ffdcc0', c_warm: '#ff9a4a', c_spark: '#ff3a12', c_end: '#ffd9a8', c_wall: '#8a5a44', c_ring: '#ff9a5a', turn: .8, fly: 4 } },
   { name: 'Violet night', desc: 'The colours of the violet sky over the dunes.', values: { dusk: 1.8, milky: 1.8, c_cold: '#a9b4ff', c_warm: '#ff9ad0', c_spark: '#ffb060', c_end: '#e4d4ff', c_wall: '#6a4ad0', c_milk: '#7a8cff', c_milk2: '#ffb4d8', c_ring: '#c8a8ff', warm: .35, arc: 14 } },
-  { name: 'Over the top', desc: 'The tunnel loops up and back over your head, with its floor.', values: { shape: 'tunnel', bend: 200, bendway: 90, wander: 0, long: 260, ...DARK, ahead: .25, pitch: 14, fov: 84, net: .4, fnet: .8 } },
-  { name: 'Still lake', desc: 'The floor is black glass through the middle: every ring closes in its mirror.', values: { shape: 'tunnel', floorat: .12, eye: 1.3, blur: 0, ripple: .03, puddles: 0, mirror: 1.5, pitch: 2, turn: .5, fly: 3, arc: 12 } },
-  { name: 'Heartbeat', desc: 'Almost dark; each beat a ring of light runs down the tunnel and the walls swell.', values: { shape: 'tunnel', ringon: 'beat', ringpow: 2.2, ringtime: 2.4, ringwide: 5, bulge: .22, lit: .55, traillit: .45, milky: .3, dusk: .25, end: .7, net: .25, surgeon: 'beat', surge: .5 } },
+  { name: 'Over the top', desc: 'The tunnel loops up and back over your head, with its floor.', values: { shape: 'tunnel', bend: 200, bendway: 90, wander: 0, long: 340, ...DARK, ahead: .25, pitch: 14, fov: 84 } },
+  { name: 'Still lake', desc: 'The floor is black glass through the middle: every ring closes in its mirror.', values: { shape: 'tunnel', floorat: .12, blur: 0, ripple: .03, puddles: 0, mirror: 1.5, pitch: 2, turn: .5, fly: 3, arc: 12 } },
+  { name: 'Heartbeat', desc: 'Almost dark; each beat a ring of light runs down the tunnel and the walls swell.', values: { shape: 'tunnel', ringon: 'beat', ringpow: 2.2, ringtime: 2.4, ringwide: 5, bulge: .22, lit: .55, traillit: .9, milky: .3, dusk: .25, end: .7, net: .25, surgeon: 'beat', surge: .5 } },
 ];
 
 // ---------------------------------------------------------------- actions
@@ -171,10 +188,10 @@ function doFloor() { panel.set('floor', V.floor ? '' : 'on'); }
 const panel = Confluence.createPanel({
   chain: true, grid: true, chainQuiet: true,
   quiet: {
-    hero: ['curl', 'radius', 'long', 'narrow', 'mouth', 'many', 'size', 'lit', 'big', 'trails', 'arc', 'along', 'gather', 'threads', 'milky', 'milkwide', 'net', 'fnet', 'netfine', 'netbreak', 'end', 'reach', 'mist', 'dusk', 'ringpow', 'ringwide', 'bulge', 'mirror', 'blur', 'ripple', 'fly', 'turn', 'hear', 'surge', 'fov', 'expo', 'glow', 'contrast'],
+    hero: ['curl', 'radius', 'long', 'narrow', 'mouth', 'many', 'size', 'lit', 'big', 'trails', 'arc', 'along', 'gather', 'threads', 'milky', 'milkwide', 'deep', 'close', 'cluster', 'cloud', 'clthick', 'cllit', 'net', 'fnet', 'netfine', 'netbreak', 'end', 'reach', 'mist', 'dusk', 'ringpow', 'ringwide', 'bulge', 'mirror', 'blur', 'ripple', 'fly', 'turn', 'hear', 'surge', 'fov', 'expo', 'glow', 'contrast'],
     line: ['bendway', 'twist', 'milkat', 'pitch', 'yaw', 'roll', 'curlbend', 'curlroll'], value: ['netn'],
-    tint: (gid) => ({ tunnel: '#8fb7e6', stars: '#f0d88e', net: '#8fd3c1', light: '#e6c3a3', floor: '#8fc7e6', motion: '#8fd3c1', camera: '#aeb4ee', colour: '#e6b3c6', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
-  title: 'Star Tunnel', storageKey: 'star-tunnel-1', tempo: 90, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
+    tint: (gid) => ({ tunnel: '#8fb7e6', stars: '#f0d88e', deep: '#b9a8ee', net: '#8fd3c1', light: '#e6c3a3', floor: '#8fc7e6', motion: '#8fd3c1', camera: '#aeb4ee', colour: '#e6b3c6', finish: '#eeb8cc' })[gid.split('/')[0]] || null },
+  title: 'Star Tunnel', storageKey: 'star-tunnel-2', tempo: 90, tabs: TABS, presets: PRESETS, lfoTab: 'motion',
   shortcuts: { ' ': { label: 'Pause', run: togglePause }, r: { label: 'Ring of light', run: doRing }, s: { label: 'Surge', run: doSurge }, c: { label: 'Curl or uncurl', run: doCurl }, f: { label: 'Floor on or off', run: doFloor } },
   bar: [{ id: 'pause', label: 'Pause', icon: 'pause', run: togglePause, key: 'Space' }, '|', { label: 'Ring', run: doRing, key: 'R', group: 'Rings of light' }, { label: 'Surge', run: doSurge, key: 'S', group: 'With the music' }, { label: 'Curl', run: doCurl, key: 'C', group: 'Shape' }, { label: 'Floor', run: doFloor, key: 'F', group: 'Floor › Floor', pad: true }],
   reactions: [['ring', 'Ring of light', doRing], ['surge', 'Surge', doSurge], ['curl', 'Curl or uncurl', doCurl], ['floor', 'Floor on or off', doFloor]],
@@ -232,7 +249,7 @@ function frame(now) {
   const r = V.radius, L = V.long, c0 = curlAt(0), c1 = curlAt(1), at = wayAhead((c0 + c1) / 2), on = V.floor === 'on', lead = smooth(c0 / .7), t = S.t, dr = V.drift, wob = (i, f) => Math.sin(t * f + i) * .6 + Math.sin(t * f * 2.3 + i * 2.1) * .3;
   F.uFloorOn = on ? 1 : 0; F.uFloorY = on ? -r * V.floorat : -1e4;
   // you stand in the middle, or, when the wall rolls up, between its coils
-  const cx = r * (V.aside * .9 + .88 * lead) + dr * .25 * wob(1, .31), cy = on ? F.uFloorY + Math.min(V.eye, r * (V.floorat + .7)) + dr * .05 * wob(2, .43) : r * (V.high * .9 - .34 * lead) + dr * .25 * wob(2, .37);
+  const cx = r * (V.aside * .9 + .88 * lead) + dr * .25 * wob(1, .31), cy = on ? F.uFloorY + Math.min(V.eye, r * (V.floorat + .7)) + dr * .02 * wob(2, .43) : r * (V.high * .9 - .34 * lead) + dr * .25 * wob(2, .37);
   const ease = 1 - Math.exp(-dt * 3); lean[0] += (mouse[0] * V.follow * 50 - lean[0]) * ease; lean[1] += (mouse[1] * V.follow * 34 - lean[1]) * ease; if (!drag) { const e = Math.exp(-dt * 1.4); held[0] *= e; held[1] *= e; }
   const look = at(L * .45), ly = Math.atan2(look[0], look[2]) * V.ahead, lp = Math.atan2(look[1], Math.hypot(look[0], look[2])) * V.ahead;
   const yaw = ly + (V.yaw + lean[0] + held[0] + dr * 1.6 * wob(3, .23)) * D, pit = Math.max(-1.55, Math.min(1.55, lp + (V.pitch + (on ? 0 : 6 * lead) + lean[1] + held[1] + dr * 1.1 * wob(4, .29)) * D)), rl = (V.roll + S.roll + (V.shape === 'tunnel' ? 0 : V.curlroll * lead * (on ? .35 : 1)) + dr * 1.2 * wob(5, .19)) * D;
@@ -244,6 +261,7 @@ function frame(now) {
   F.uLen = SPANS.map((q) => q * (L + 1.2 * r)); F.uCame = F.uLen.flatMap((q) => [Math.floor(S.z / q), wrap(S.z, q) / q]);
   F.uStar = [V.size * 2.1 * h / 1080, V.lit, V.twinkle, S.t % 5000]; F.uTrail = [V.arc / 360, V.along + V.rush * S.speed * .5, V.gather, V.arcvar]; F.uMove = [S.turn, V.turnvar, S.high * V.hear, V.milky > 0 ? V.milkstars : 0]; F.uTint = [V.warm, V.sparks, V.big, V.traillit * Math.min(1, Math.pow(80 / Math.max(1, V.trails * (V.arc / 360 * 6.28 * r + Math.abs(F.uTrail[1]))), .7))];      // long trails share their light out, as on film
   { const e = at(L); F.uHalo = Math.pow(Math.min(1, Math.hypot(...e) / L), 14); } F.uMist = V.mist; F.uEnd = [V.end * (1 + low * .5), V.reach, V.threads, V.dusk * .1]; F.uBand = [wrap(S.band + V.milkat / 360 + .5, 1), V.milktwist / L, V.milkwide, V.milky]; F.uWall = [Math.cos(lean2) ** 2, Math.sin(lean2) ** 2, low, 0];
+  { const k = S.turn * V.clturn * 2 * Math.PI; F.uCloud = [V.cloud, V.cloud > 0 ? V.clthick : 0, V.clfar, V.cltorn]; F.uCloud2 = [Math.cos(k), Math.sin(k), V.cllit, 1]; F.uDeep = [V.deep, V.close, V.cluster, V.sky]; F.steps = +V.clfine; F.sky = V.sky > 0 ? 60000 : 0; }
   F.uNet = [V.net, +V.netgap, V.netn, V.netw]; F.uNet2 = [V.netfine, V.netbreak, Math.max(.6, h / 1080), 0]; F.uWet = [V.mirror, V.blur, V.ripple, S.rip % 4096]; F.uFl = [V.fnet, V.puddles, 0, 0];
   for (const [q, n] of [['uCold', 'c_cold'], ['uWarm', 'c_warm'], ['uSpark', 'c_spark'], ['uEndC', 'c_end'], ['uWallC', 'c_wall'], ['uRingC', 'c_ring'], ['uMilkA', 'c_milk'], ['uMilkB', 'c_milk2'], ['uNetC', 'c_net']]) F[q] = lin(V[n]);
   F.uFilm = [V.expo, V.contrast, V.sat, V.vig]; F.uFilm2 = [V.glow, 0, S.t, 0]; F.wide = V.glowwide; F.dots = Math.round(V.many * 1000 * (R.phone ? .5 : 1)); F.trails = Math.round(V.trails * 1000 * (R.phone ? .5 : 1));
