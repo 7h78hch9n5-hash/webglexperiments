@@ -6,7 +6,7 @@
      soft: light enough to open as Splats on a phone too. base: the same place as another one, seen in another way (sets: what makes the difference) */
   const MADE = {alley: {make: 'makeAlley', start: 'Building the alley…', look: 'Neon alley', no: '2'}, gravity: {make: 'makeGravity', start: 'Building the gravity alley…', look: 'Gravity alley', no: '1'}, sakura: {make: 'makeSakura', start: 'Planting the hill…', look: 'Sakura hill', no: '2'}, bending: {make: 'makeBending', start: 'Building the bending alley…', look: 'Curling alley', no: '1'}, bamboo: {make: 'makeBamboo', start: 'Growing the forest…', look: 'Bamboo forest', no: '1'}, dunes: {make: 'makeDunes', start: 'Piling up the sand…', look: 'Sand dunes', no: '1'}, skyline: {make: 'makeSkyline', start: 'Building the towers…', look: 'Skyline', no: '2', soft: true}, dusk: {make: 'makeDusk', start: 'Building Fog City…', look: 'Fog City Dusk', no: '3', soft: true}, highway: {make: 'makeHighway', start: 'Building the highway…', look: 'Neon Highway', no: '2', soft: true, sets: {bare: 'full'}}, subway: {make: 'makeSubway', start: 'Building the subway…', look: 'Subway', no: '1', soft: true}, map: {make: 'makeMap', start: 'Drawing the map…', look: 'Modern map', no: '1', soft: true}, corridor: {make: 'makeCorridor', start: 'Building the corridor…', look: 'Point corridor', no: '1', soft: true}, grid: {base: 'highway', make: 'makeHighway', start: 'Building the highway…', look: 'Highway on a grid', no: '1', soft: true, sets: {bare: 'grid'}}};
   // more ways to ask for one of them in a link: the scene, and the look it opens with
-  const LINKS = {mapblue: ['map', 'Blueprint'], mapglass: ['map', 'Glass spectrum'], mapnames: ['map', 'Modern map with names'], mapflash: ['map', 'Modern map, streets flash'], maptracked: ['map', 'Modern map tracked'], maphills: ['map', 'Modern map in the hills'], mapscan: ['map', 'Modern map scans'], mapdive: ['map', 'Modern map, down and up'], mapabove: ['map', 'Modern map from above'], maptowers: ['map', 'Modern map among towers'], mappoints: ['map', 'Modern map of points'], skyscan: ['skyline', 'Skyline scans'], cityscan: ['dusk', 'Fog City scans'], roadscan: ['highway', 'Highway scans'], curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter'], bluecorridor: ['corridor', 'Blue corridor'], corridorturn: ['corridor', 'Turning corridor']};
+  const LINKS = {mapblue: ['map', 'Blueprint'], mapglass: ['map', 'Glass spectrum'], mapbeads: ['map', 'Spectrum in points'], mapboth: ['map', 'Glass and points'], mapnames: ['map', 'Modern map with names'], mapflash: ['map', 'Modern map, streets flash'], maptracked: ['map', 'Modern map tracked'], maphills: ['map', 'Modern map in the hills'], mapscan: ['map', 'Modern map scans'], mapdive: ['map', 'Modern map, down and up'], mapabove: ['map', 'Modern map from above'], maptowers: ['map', 'Modern map among towers'], mappoints: ['map', 'Modern map of points'], skyscan: ['skyline', 'Skyline scans'], cityscan: ['dusk', 'Fog City scans'], roadscan: ['highway', 'Highway scans'], curl: ['bending', 'Curling alley'], twist: ['bending', 'Twisting alley'], minimal: ['highway', 'Minimal highway'], signs: ['highway', 'Signs only'], points: ['highway', 'Highway of points'], shutter: ['highway', 'Slow shutter drive'], trails: ['highway', 'Light trails'], platform: ['subway', 'Subway platform'], redline: ['subway', 'Subway light trails'], citytrails: ['dusk', 'Fog City light trails'], cityshutter: ['dusk', 'Fog City slow shutter'], bluecorridor: ['corridor', 'Blue corridor'], corridorturn: ['corridor', 'Turning corridor']};
   for (const id of SplatTide.HELD) delete MADE[id];      // (not on the live site yet: controls.js)
   const baseOf = id => MADE[id] && MADE[id].base || id;
 
@@ -31,7 +31,7 @@
   /* the presets made for one place: choosing one goes there. All others (lenses, scans, X-ray…) work anywhere and leave you where you are */
   const FITS = {jungle: ['Tide', 'Daylight'], alley: ['Neon alley'], gravity: ['Gravity alley'], sakura: ['Sakura hill'], bending: ['Curling alley', 'Twisting alley', 'Faulty alley'], bamboo: ['Bamboo forest'], dunes: ['Sand dunes'], skyline: ['Skyline', 'Skyline scans'],
     dusk: ['Fog City Dusk', 'Fog City ring', 'Fog City wrung', 'Fog City slow shutter', 'Fog City light trails', 'Fog City scans'], grid: ['Highway on a grid'], highway: ['Neon Highway', 'Minimal highway', 'Highway of points', 'Signs only', 'Slow shutter drive', 'Light trails', 'Highway scans'],
-    map: ['Modern map', 'Blueprint', 'Glass spectrum', 'Modern map with names', 'Modern map in the hills', 'Modern map tracked', 'Modern map, streets flash', 'Modern map scans', 'Modern map among towers', 'Modern map from above', 'Modern map, down and up', 'Modern map of points'],
+    map: ['Modern map', 'Blueprint', 'Glass spectrum', 'Spectrum in points', 'Glass and points', 'Modern map with names', 'Modern map in the hills', 'Modern map tracked', 'Modern map, streets flash', 'Modern map scans', 'Modern map among towers', 'Modern map from above', 'Modern map, down and up', 'Modern map of points'],
     subway: ['Subway', 'Subway platform', 'Subway light trails'], corridor: ['Point corridor', 'Blue corridor', 'Turning corridor']};
   const placeOf = name => { const p = Object.keys(FITS).find(k => FITS[k].includes(name)); return p && SCENES.some(s => s[0] === p) ? p : null; };
   // where the page's files are (the studio says so itself)
@@ -63,7 +63,7 @@
   // the modern map's own controls (mapview.js; those of the last group draw another map: map.js)
   function mapGroups(o) {
     const V = o.V, when = () => V.source === 'map', splats = () => when() && V.mode !== 'points', pct = v => Math.round(v * 100) + '%', off = v => v ? pct(v) : 'off', dive = () => when() && V.mpdive === 'on', hand = () => when() && V.mpdive !== 'on', ONOFF = [['on', 'On'], ['off', 'Off']];
-    const TU = () => splats() && V.mplook === 'tubes', NM = () => when() && V.mpnames > 0, FL = () => when() && V.mpfl > 0, live = (k, label, min, max, step, value, format, tip, w = splats) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), pick = (k, label, options, value, tip, w = splats) => ({k, type: 'chips', seg: true, label, options, value, tip, when: w}), knob = (k, label, min, max, step, format, tip) => ({k: MP[k], label, min, max, step, value: SplatTide.MAP[k], format, tip, when, neutral: false, lfo: false});
+    const TU = () => when() && V.mplook === 'tubes', MADE_OF = [['same', 'As above'], ['solid', 'Solid'], ['points', 'Points'], ['both', 'Both']], pts = v => v === 'points' || v === 'both', DOT = () => when() && (pts(V.mptow) || pts(V.mpstr) || V.mpsk > 0 && pts(V.mpskas) || V.mode === 'points' && (V.mplook === 'tubes' || V.mpsk > 0)), OWN = () => when() && (V.mode !== 'points' || V.mplook === 'tubes' || V.mptow === 'solid' || V.mptow === 'both'), NM = () => when() && V.mpnames > 0, FL = () => when() && V.mpfl > 0, live = (k, label, min, max, step, value, format, tip, w = splats) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), pick = (k, label, options, value, tip, w = splats) => ({k, type: 'chips', seg: true, label, options, value, tip, when: w}), knob = (k, label, min, max, step, format, tip) => ({k: MP[k], label, min, max, step, value: SplatTide.MAP[k], format, tip, when, neutral: false, lfo: false});
     return [{name: 'Over the map', open: true, rows: [
       pick('mpdive', 'Up and down by itself', ONOFF, 'off', 'On: the camera hangs over the map for a moment, comes down between the towers, flies through them and goes up again, over and over. Off: you set the height below.', when),
       live('mpdivet', 'Once takes', 10, 180, 1, 60, v => v + ' s', 'From the top, down, through the city and back to the top.', dive),
@@ -83,18 +83,26 @@
       pick('mpnface', 'Letters', [['clean', 'Clean'], ['narrow', 'Narrow'], ['type', 'Typewriter'], ['book', 'Book']], 'clean', '', NM),
       {type: 'color', when: NM, colors: [{k: 'c_mpname', label: 'Names', value: '#ffffff'}, {k: 'c_mpnwater', label: 'Water, parks, hills', value: '#7cc4ff'}, {k: 'c_mpntower', label: 'Towers', value: '#d8f2ff'}]},
       {k: 'mpnown', type: 'text', label: 'Your own district names', value: '', maxLength: 1200, placeholder: 'With commas between them', when: NM},
+    ]}, {name: 'Solid and points', open: true, rows: [
+      pick('mptow', 'Towers and houses', MADE_OF, 'same', 'Glass, points or both on top of each other, whatever Drawn as says. So points and solid things can stand in one picture.', when),
+      pick('mpstr', 'Streets', MADE_OF, 'same', 'The streets, with the rings, routes and small print.', when),
+      pick('mpskas', 'Schematic', MADE_OF, 'same', '', () => when() && V.mpsk > 0),
+      live('mpptn', 'How many points', .1, 4, .05, 1, v => v.toFixed(2) + '×', 'For what is made of points here. With Drawn as Points and glass boxes, streets and towers go by Points and Size above instead.', DOT),
+      live('mppts', 'Point size', .4, 5, .05, 1, v => v.toFixed(2) + '×', '', DOT),
+      live('mpptb', 'Point brightness', .1, 3, .05, 1, v => v.toFixed(2) + '×', '', DOT),
+      live('mpptl', 'Loose', 0, 6, .05, 0, v => v ? v.toFixed(2) + '×' : 'off', 'The points let go of what they belong to and hover round it.', DOT),
     ]}, {name: 'Mirror', open: true, rows: [
-      live('mpmir', 'Reflections', 0, 2, .01, 0, off, 'The ground is polished like dark glass: towers and lights hang down into it. Strongest on level ground, and seen from low down. As lines and glass only, not as points.'),
-      live('mpmirr', 'Blurred', 0, 3, .05, 1, v => v.toFixed(2) + '×', '0: a perfect mirror. Higher: polished stone, the light draws out downward.', () => splats() && V.mpmir > 0),
-      live('mpmirp', 'Worn patches', 0, 1, .01, .6, off, 'Some parts of the ground are duller than others.', () => splats() && V.mpmir > 0),
-      live('mpmirw', 'Ripples', 0, 3, .05, .3, off, 'The reflection trembles sideways, as in water.', () => splats() && V.mpmir > 0),
+      live('mpmir', 'Reflections', 0, 2, .01, 0, off, 'The ground is polished like dark glass: towers and lights hang down into it. Strongest on level ground, and seen from low down.', when),
+      live('mpmirr', 'Blurred', 0, 3, .05, 1, v => v.toFixed(2) + '×', '0: a perfect mirror. Higher: polished stone, the light draws out downward.', () => when() && V.mpmir > 0),
+      live('mpmirp', 'Worn patches', 0, 1, .01, .6, off, 'Some parts of the ground are duller than others.', () => when() && V.mpmir > 0),
+      live('mpmirw', 'Ripples', 0, 3, .05, .3, off, 'The reflection trembles sideways, as in water.', () => when() && V.mpmir > 0),
     ]}, {name: 'Schematic', open: true, rows: [
-      live('mpsk', 'Brightness', 0, 2, .01, 0, off, 'Faint lines that go on past the edges of the towers, with small frames and marks in the air, as on an architect\'s drawing.'),
-      live('mpskn', 'How many', 0, 1, .01, .7, pct, '', () => splats() && V.mpsk > 0),
-      pick('mpskhow', 'They come', [['own', 'Draw themselves'], ['beat', 'On the beat'], ['still', 'Always there']], 'own', 'Draw themselves: each line runs out from its tower, stays a while and fades. On the beat: a new set each beat.', () => splats() && V.mpsk > 0),
-      live('mpsksp', 'Speed', .1, 4, .05, 1, v => v.toFixed(2) + '×', '', () => splats() && V.mpsk > 0 && V.mpskhow === 'own'),
-      live('mpskw', 'Thickness', .4, 4, .05, .9, v => v.toFixed(2) + '×', '', () => splats() && V.mpsk > 0),
-      {type: 'color', when: () => splats() && V.mpsk > 0, colors: [{k: 'c_mpsk', label: 'Lines', value: '#dfe9f2'}]},
+      live('mpsk', 'Brightness', 0, 2, .01, 0, off, 'Faint lines that go on past the edges of the towers, with small frames and marks in the air, as on an architect\'s drawing.', when),
+      live('mpskn', 'How many', 0, 1, .01, .7, pct, '', () => when() && V.mpsk > 0),
+      pick('mpskhow', 'They come', [['own', 'Draw themselves'], ['beat', 'On the beat'], ['still', 'Always there']], 'own', 'Draw themselves: each line runs out from its tower, stays a while and fades. On the beat: a new set each beat.', () => when() && V.mpsk > 0),
+      live('mpsksp', 'Speed', .1, 4, .05, 1, v => v.toFixed(2) + '×', '', () => when() && V.mpsk > 0 && V.mpskhow === 'own'),
+      live('mpskw', 'Thickness', .4, 4, .05, .9, v => v.toFixed(2) + '×', '', () => when() && V.mpsk > 0),
+      {type: 'color', when: () => when() && V.mpsk > 0, colors: [{k: 'c_mpsk', label: 'Lines', value: '#dfe9f2'}]},
     ]}, {name: 'Relief', open: true, rows: [
       live('mprelief', 'Height of the land', 0, 3, .01, 1, off, 'Hills, ridges and valleys that streets, houses and towers follow. Off: the city lies flat. The coast, the airfield and the river valley stay low. In Points a change builds the city again, which takes a moment.', when),
       live('mpcont', 'Contour lines', 0, 2, .01, .6, off, 'Lines that join places of the same height, as on a map for walkers.', () => splats() && V.mprelief > 0),
@@ -155,7 +163,7 @@
       live('mptext', 'Small print', 0, 2, .01, 1, off, 'Codes and small numbers at the towers and markers.'),
       live('mpgrid', 'Survey grid', 0, 3, .01, 0, off, 'Long thin lines that lie aslant under everything.'),
     ]}, {name: 'Glass towers', open: true, rows: [
-      pick('mplook', 'Towers are', [['box', 'Glass boxes'], ['tubes', 'Glass tubes']], 'box', 'Glass tubes: every tower is a bundle of coloured glass tubes, and thin ones stand among the houses.'),
+      pick('mplook', 'Towers are', [['box', 'Glass boxes'], ['tubes', 'Glass tubes']], 'box', 'Glass tubes: every tower is a bundle of coloured glass tubes, and thin ones stand among the houses.', when),
       live('mpeq', 'Moves with the music', 0, 2, .01, 0, off, 'The tubes rise and fall like the bars of an equaliser: the first colour follows the low sounds, the last one the high ones. With no sound playing they follow the tempo.', TU),
       live('mpspray', 'Light rising', 0, 3, .01, .8, off, 'Light that streams up from the top of each tube.', TU),
       live('mpsprayl', 'How far it rises', .1, 4, .05, 1, v => v.toFixed(2) + '×', '', () => TU() && V.mpspray > 0),
@@ -164,15 +172,15 @@
       live('mpcvar', 'Mixed colours', 0, 1, .01, .22, off, 'How much neighbours differ in colour.', TU),
       live('mpcdrift', 'Colours drift', 0, 5, .05, 1, v => v ? v.toFixed(2) + '×' : 'off', 'The colours wander slowly over the city.', TU),
       {type: 'color', when: TU, colors: [{k: 'c_mpca', label: 'First colour', value: '#ff8a35'}, {k: 'c_mpcb', label: 'Second', value: '#ff6d8a'}, {k: 'c_mpcc', label: 'Third', value: '#8d78ff'}, {k: 'c_mpcd', label: 'Fourth', value: '#38b6ff'}]},
-      live('mpglass', 'Glass', 0, 3, .01, .85, off, 'How bright the see-through towers are. Off: only their edges are left.'),
-      live('mpedge', 'Edges', 0, 2, .01, 1, off, ''),
-      live('mptall', 'Height', 0, 3, .01, 1, pct, 'Of all towers and houses. 0: they lie flat on the map.'),
-      live('mpstreak', 'Streaks', 0, 1, .01, .8, off, 'Upright bands inside the glass, brighter and darker.'),
-      live('mpfloor', 'Floors', 0, 2, .01, .7, off, 'A thin line at every floor.'),
-      live('mpfoot', 'Light at the foot', 0, 3, .01, 0, off, 'Where a tower stands on the ground, light gathers in the glass.'),
-      live('mpflat', 'Flat on the map', 0, 3, .01, 1.3, off, 'From straight above, before they rise: how much you see of the houses as shapes on the map.', () => splats() && V.mprise === 'fly'),
-      pick('mplow', 'Low houses', ONOFF, 'on', 'The blocks of small houses between the towers.'),
-      pick('mprise', 'They rise', [['fly', 'As you come down'], ['stay', 'Always there']], 'fly', 'As you come down: from the top the map is flat, and each tower comes up out of it at its own moment.'),
+      live('mpglass', 'Glass', 0, 3, .01, .85, off, 'How bright the see-through towers are. Off: only their edges are left.', OWN),
+      live('mpedge', 'Edges', 0, 2, .01, 1, off, '', OWN),
+      live('mptall', 'Height', 0, 3, .01, 1, pct, 'Of all towers and houses. 0: they lie flat on the map.', OWN),
+      live('mpstreak', 'Streaks', 0, 1, .01, .8, off, 'Upright bands inside the glass, brighter and darker.', OWN),
+      live('mpfloor', 'Floors', 0, 2, .01, .7, off, 'A thin line at every floor.', OWN),
+      live('mpfoot', 'Light at the foot', 0, 3, .01, 0, off, 'Where a tower stands on the ground, light gathers in the glass.', OWN),
+      live('mpflat', 'Flat on the map', 0, 3, .01, 1.3, off, 'From straight above, before they rise: how much you see of the houses as shapes on the map.', () => OWN() && V.mprise === 'fly'),
+      pick('mplow', 'Low houses', ONOFF, 'on', 'The blocks of small houses between the towers.', OWN),
+      pick('mprise', 'They rise', [['fly', 'As you come down'], ['stay', 'Always there']], 'fly', 'As you come down: from the top the map is flat, and each tower comes up out of it at its own moment.', OWN),
     ]}, {name: 'Another map', open: true, rows: [
       {type: 'note', text: 'Each change here draws the map again, which takes a second or two.', when},
       {type: 'buttons', when, buttons: [{label: 'New map', onClick: () => o.set('mpseed', 1 + Math.floor(Math.random() * 999))}, {label: 'As it was', onClick: () => { for (const k in MP) o.set(MP[k], SplatTide.MAP[k]); }}]},

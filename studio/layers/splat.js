@@ -24,6 +24,7 @@ import '../../experiments/splat-tide/src/events.js';
 import '../../experiments/splat-tide/src/map.js';
 import '../../experiments/splat-tide/src/names.js';
 import '../../experiments/splat-tide/src/mapglass.js';
+import '../../experiments/splat-tide/src/mappoints.js';
 import '../../experiments/splat-tide/src/mapview.js';
 import '../../experiments/splat-tide/src/corridor.js';
 import '../../experiments/splat-tide/src/controls.js';

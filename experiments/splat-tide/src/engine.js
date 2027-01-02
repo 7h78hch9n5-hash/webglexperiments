@@ -1454,8 +1454,8 @@ void main(){
     };
     // (large and small splats are kept apart: one wide splat would stretch its chunk, and make every small one in it be drawn far too often)
     const HOME = scene.home, isFar = i => Math.hypot(pos[i * 3] - HOME.x, pos[i * 3 + 1] - HOME.y, pos[i * 3 + 2] - HOME.z) > scene.farR ? 12 : 0;
-    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => (t0[i * 4 + 3] & 131072) > 0, kindAt = i => st.towers || st.hall ? Math.min(8, t0[i * 4 + 3] / 262144 | 0) : 0;      // (what may be left out lies in chunks of its own)
-    const BINS = st.towers || st.hall ? 225 : 25, bin = i => 25 * kindAt(i) + (isLoose(i) ? 24 : size(i)), many = new Uint32Array(BINS + 1); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
+    const todo = [], sample = new Float32Array(65), size = i => Math.max(-6, Math.min(5, Math.floor(Math.log2(reach[i] / scene.unit) / 2))) + 6 + isFar(i), isLoose = i => (t0[i * 4 + 3] & 131072) > 0, kindAt = i => st.towers || st.hall || st.map ? Math.min(8, t0[i * 4 + 3] / 262144 | 0) : 0;      // (what may be left out lies in chunks of its own)
+    const BINS = st.towers || st.hall || st.map ? 225 : 25, bin = i => 25 * kindAt(i) + (isLoose(i) ? 24 : size(i)), many = new Uint32Array(BINS + 1); for (let i = 0; i < n; i++) many[bin(i) + 1]++;
     for (let k = 0; k < BINS; k++) { many[k + 1] += many[k]; if (many[k + 1] > many[k]) todo.push([many[k], many[k + 1], null, 0]); }
     const next = many.slice(); for (let i = 0; i < n; i++) ids[next[bin(i)]++] = i;
     // A flight has thousands of small chunks far away, and each is a draw call of its own. So there the pieces are kept as a tree (every third cut a branch), and a branch
@@ -3343,7 +3343,7 @@ void main(){
     if (scene.follow) {
       const m = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) m[i * 4 + j] += PR[k * 4 + j] * V[i * 4 + k];
       const stray = S.asm < 1 ? Infinity : (scene.store.hall ? 2 + P.hlmove : 0) + un * (1.5 + P.drift + P.shimmer * (1 + P.shimbuzz) + (P.rise > 0 ? P.riseh * 1.5 + P.wind * 2 : 0) + (P.gust > 0 ? P.gustfar * 12 : 0) + P.ptrring + (P.mosaic > 0 ? P.tilefloat * 3 : 0) + (Math.abs(P.ptr) + Math.abs(P.ptrtwist)) * 2);
-      { const b = bareOf(P); if (scene.store.hall) scene.follow.shows = hallShows(P); else if (b) scene.follow.shows = k => k === 8 ? b.share > 0 : showsKind(b, k); }
+      { const b = bareOf(P); if (scene.store.map) scene.follow.shows = SplatTide.mapParts(P).old; else if (scene.store.hall) scene.follow.shows = hallShows(P); else if (b) scene.follow.shows = k => k === 8 ? b.share > 0 : showsKind(b, k); }
       scene.follow.draw(U, shares, c, m, stray, copies, q => put(U, q), warp, how.mirror ? 30 : 0.5, P.away > 0 && !P.clear ? (loopOf(scene, P) || {}).flight ? 2.95 * scene.loop.chord : 0 : ownSky && scene.store.tiles ? 0 : undefined);
     } else [pts, ...scene.more].forEach((p, i) => { const k = Math.floor(p.n * Math.min(1, shares - i)); if (k > 0) { gl.bindVertexArray(p.vao); gl.drawArrays(gl.POINTS, 0, k); } });
     };
@@ -3369,7 +3369,9 @@ void main(){
     if (!soft && !how.mirror && scene.store.towers && (P.bare === 'line' || P.bare === 'dots') && P.linethru !== 'on') { if (!scene.hull) { const t = scene.store.towers; scene.hull = bedOf(gl, {pos: t.pos, col: new Uint8Array(t.pos.length / 3 * 4), lit: new Uint16Array(t.pos.length / 3 * 4), idx: t.idx}); }
       gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); gl.useProgram(bedProg.prog); setU(bedProg.U); gl.bindVertexArray(scene.hull.vao); for (const q of copies) if (q.part !== 'sky') { put(bedProg.U, q); gl.drawElements(gl.TRIANGLES, scene.hull.n, gl.UNSIGNED_INT, 0); }
       gl.bindVertexArray(null); gl.colorMask(true, true, true, true); if (!asPts) { gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); } gl.useProgram(prog); }
-    if (soft) softPass(); else if (asPts) drawPoints(U);
+    // the modern map in Points: the ground with its mirror lies under the points, and what is not one of them comes over (mapview.js)
+    const mixed = scene.store.map && asPts && !how.mirror ? SplatTide.mapParts(P) : null, mapStage = k => { theMap().draw({scene, P, S, c, fovy, w, h, setU, vao: postVao, ground}, k); gl.useProgram(prog); }; if (mixed && mixed.under) mapStage(1);
+    if (mixed && !mixed.old(1) && !mixed.old(2)) {} else if (soft) softPass(); else if (asPts) drawPoints(U);
     else if (scene.store.map) { theMap().draw({scene, P, S, c, fovy, w, h, setU, vao: postVao, ground}); }
     else {
       // the wet floor lies behind everything that stands on it, so it is painted first, over the sky alone
@@ -3381,10 +3383,11 @@ void main(){
       else { some(shownCopies[0], 0, 1); if (wet) floorPass(); shownCopies.forEach((q, i) => { if (q.part !== 'sky') some(q, i, -1); }); }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
+    if (mixed && (mixed.tubes || mixed.tow !== 'points' || P.mpsk > 0.001)) mapStage(2);
     if (scene.store.map && !how.mirror) { theMap().names({scene, P, S, c, fovy, w, h, setU}, asPts ? 'all' : 'up'); theMap().events({scene, P, S, c, h, setU}); if (!asPts) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } gl.useProgram(prog); }
     // see-through points: first only how far away the front ones are, then all of them added up (in T.soft), then the picture made of the sums
     function softPass() {
-      if (soft === 2 && !P.clear && P.ptdark > 0) {      // light only reads as light against the dark, so the sky is dimmed (what this draws counts for nothing, only the share kept does)
+      if (soft === 2 && !P.clear && P.ptdark > 0 && !(mixed && mixed.under)) {      // light only reads as light against the dark, so the sky is dimmed (what this draws counts for nothing, only the share kept does)
         gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1 - P.ptdark); gl.blendFunc(gl.ZERO, gl.CONSTANT_ALPHA); gl.colorMask(true, true, true, false);
         gl.useProgram(programs(gl).sumsProg.prog); gl.bindVertexArray(postVao); draw3(); gl.colorMask(true, true, true, true); gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.useProgram(prog);
       }
