@@ -354,6 +354,68 @@ vec3 veiled(vec3 c, vec3 at, vec4 clip, bool lamp){
   return lamp ? c * pow(v.a, 0.36) * (1.0 - 0.35 * v.rgb) + v.rgb : c * v.a + v.rgb;
 }
 bool isLamp(float a){ return a > 0.990 && a < 0.9975; }`;
+  /* how points move (Motion: drift, shimmer, rise, wind, gusts), for every kind of point there is: those of a scene and those of the map's streets, towers and schematic (mappoints.js) */
+  const SH_MOVE = `
+uniform float uDrift, uShimmer, uRise, uRiseH, uRiseT, uRiseGlow, uGust, uGustT, uGustFar; uniform vec2 uWind, uGustDir;
+uniform vec4 uShimA, uShimB;              // where (0 on the wave fronts, 1 everywhere, 2 in patches), width of the front, its clock, share of the points; upward, tremble, sparkle, swell
+vec3 hash3(float n){ return fract(sin(vec3(n, n + 17.13, n + 41.7)) * vec3(43758.5453, 22578.1459, 19642.349)); }
+// how much a point shimmers now
+float shimmerAt(vec3 p, float dist, vec3 h){
+  float k;
+  if (uShimA.x < 0.5) { float w = waveCoord(p, dist), s = clamp(uSoft * uShimA.y, 0.01, 1.0), m = smoothstep(1.0 - s, 1.0, w - floor(w)); k = 4.0 * m * (1.0 - m); }
+  else if (uShimA.x < 1.5) { k = 0.5 + 0.5 * sin(uShimA.z * 1.6 * (0.6 + 0.8 * h.y) + h.z * 6.283); k *= k * k; }
+  else { vec3 q = p / (4.0 * uUnit); float t = uShimA.z * 0.5; k = smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(q.x + 1.7 * sin(q.z * 0.8 + t) + t * 0.7) * cos(q.z * 0.9 - q.y * 0.6 - t * 0.6)); }
+  return k * step(fract(h.x * 37.7), uShimA.w);
+}
+// where a point of aPos is now. h: its own numbers, dir: a way of its own, fr: how much it shimmers. lift: how far it has risen, vis: how much is left of it, ember: how it glows
+vec3 carried(vec3 aPos, vec3 h, vec3 dir, float dist, float fr, out float lift, out float vis, out float ember){
+  // drift: a slow sway that neighbouring points share, so surfaces breathe instead of buzzing
+  float k = 0.9 / uUnit;
+  vec3 p = aPos + uDrift * 0.035 * uUnit * vec3(
+    sin(aPos.y * k + uTime * 0.7 + h.x * 6.283),
+    sin(aPos.z * k + uTime * 0.6 + h.y * 6.283) * 0.6,
+    sin(aPos.x * k + uTime * 0.8 + h.z * 6.283));
+  // shimmer: points are kicked off the surface, as the color front passes or wherever it is set to, then settle
+  vec3 kick = mix(dir, vec3(0.0, 1.0, 0.0), uShimB.x) + uShimB.y * sin(uShimA.z * vec3(17.0, 21.0, 19.0) * (0.7 + 0.6 * h.y) + h * 40.0);
+  p += kick * fr * uShimmer * 0.12 * uUnit * (0.3 + h.x) * (1.0 + dist / (12.0 * uUnit));
+  // rise: on its own slow clock each point lifts off, floats up while thinning out, then reforms
+  // where it started. Clocks are staggered, so some points are always leaving: a steady flow, not an ending.
+  // the climb always takes the same time; a bigger share in the air just means a shorter rest between climbs
+  float cyc = fract(uRiseT * max(uRise, 1e-3) / (2.6 * (0.6 + 0.8 * h.x)) + h.y);
+  lift = uRise > 0.0 ? clamp((cyc - (1.0 - uRise)) / max(uRise, 1e-3), 0.0, 1.0) : 0.0;
+  // with glow, a riser brightens and swells a little as it climbs and thins out later; without, it just fades
+  float fadeOut = pow(1.0 - lift, mix(2.0, 1.1, min(uRiseGlow, 1.0)));
+  vis = (uRise > 0.0 ? smoothstep(0.0, 0.06, cyc) : 1.0) * fadeOut;
+  ember = uRiseGlow * smoothstep(0.0, 0.6, lift);
+  p.y += uRiseH * uUnit * (0.4 + 0.6 * h.z) * pow(lift, 1.4);
+  p.xz += 0.08 * uRiseH * uUnit * lift * vec2(sin(uRiseT * 0.5 + h.x * 6.283 + lift * 3.0), cos(uRiseT * 0.4 + h.y * 6.283 + lift * 2.0));
+  // wind: risers are carried downwind in gusts, so they stream off surfaces like smoke
+  p.xz += uWind * pow(lift, 1.3) * (0.5 + h.z) * (0.6 + 0.4 * sin(uTime * 0.7 + (aPos.x * 0.3 + aPos.z * 0.2) / uUnit));
+  return p;
+}
+// gusts: fronts of wind cross the scene one after another. A front tears some of the points it reaches off their surfaces and carries
+// them downwind, turning, until they have thinned out to nothing. They never travel back: each is born again where it belongs, in its own time.
+vec3 blown(vec3 p, vec3 aPos, vec3 h, float a, float b, inout float vis, out float gone){
+  gone = 0.0;
+  vec3 rest = p;
+    vec2 gd = uGustDir;
+    float along = dot(aPos.xz, gd) / (uUnit * 16.0), across = dot(aPos.xz, vec2(-gd.y, gd.x)) / (uUnit * 9.0);
+    float ph = uGustT * 0.2 - along - 0.5 * sin(across * 1.3);
+    float age = fract(ph), id = floor(ph);                                                       // 0 as a front arrives, 1 as the next one does
+    float patchy = smoothstep(0.15, 0.75, 0.5 + 0.5 * sin(across * 2.1 + id * 2.4));                // each gust comes through in patches
+    vec3 g = hash3(a + mod(id, 64.0) * 7.7 + b);                            // other points each time
+    if (g.x < uGust * 0.8 * patchy) {
+      float fly = clamp((age - 0.1 * g.y) / (0.38 + 0.16 * g.z), 0.0, 1.0);
+      float away = fly * fly / (fly + 0.25) * 1.25 * (0.35 + 1.4 * h.x * h.x + 0.3 * g.y) * uGustFar;     // off at a run, then carried steadily
+      float sw = uGustT * 1.7 + h.z * 6.283;
+      p += (vec3(gd.x * 4.2, 1.5 + 1.8 * h.z, gd.y * 4.2) * away + vec3(sin(sw), 0.4 * cos(sw * 1.3), cos(sw)) * min(away, 1.0) * 0.6) * uUnit;
+      float born = 0.68 + 0.16 * g.y;
+      if (fly >= 1.0) p = rest;
+      gone = age < born ? smoothstep(0.3, 1.0, fly) : 1.0 - smoothstep(born, born + 0.15, age);
+      vis *= 1.0 - gone;
+    }
+  return p;
+}`;
   const SH_PVS = `#version 300 es
 precision highp float;
 // Points mode: the splats are resampled into many equal-sized dots, drawn with a depth test instead of sorting
@@ -385,16 +447,16 @@ layout(location=1) in vec4 aCol;          // rgb, random seed
 layout(location=2) in vec4 aNrm;          // surface normal, flatness
 #endif
 uniform mat4 uView, uProj;
-uniform float uFocal, uPt, uMaxPx, uUnit, uTime, uDrift, uShimmer, uAsm, uRise, uRiseH, uRiseT, uRiseGlow, uPtBase, uMosaic, uTile, uTileFloat, uTileT, uEdge;
-uniform vec2 uWind, uViewport, uGustDir;
-uniform float uTileVar, uGust, uGustT, uGustFar, uMore, uPtrLoose;
-uniform vec4 uShimA, uShimB;              // where (0 on the wave fronts, 1 everywhere, 2 in patches), width of the front, its clock, share of the points; upward, tremble, sparkle, swell
+uniform float uFocal, uPt, uMaxPx, uUnit, uTime, uAsm, uPtBase, uMosaic, uTile, uTileFloat, uTileT, uEdge;
+uniform vec2 uViewport;
+uniform float uTileVar, uMore, uPtrLoose;
 //#include copy
 //#include wave
 //#include leaf
 //#include flick
 //#include lit
 //#include veil
+//#include move
 out vec3 vCol;
 out vec3 vSF;
 out float vSq, vAway;
@@ -402,15 +464,6 @@ out float vSq, vAway;
 uniform vec4 uSoftA;
 out vec3 vSoft;                           // how much of its pixel a tiny point fills, how edge-on its surface lies, how far away it is
 #endif
-vec3 hash3(float n){ return fract(sin(vec3(n, n + 17.13, n + 41.7)) * vec3(43758.5453, 22578.1459, 19642.349)); }
-// how much a point shimmers now
-float shimmerAt(vec3 p, float dist, vec3 h){
-  float k;
-  if (uShimA.x < 0.5) { float w = waveCoord(p, dist), s = clamp(uSoft * uShimA.y, 0.01, 1.0), m = smoothstep(1.0 - s, 1.0, w - floor(w)); k = 4.0 * m * (1.0 - m); }
-  else if (uShimA.x < 1.5) { k = 0.5 + 0.5 * sin(uShimA.z * 1.6 * (0.6 + 0.8 * h.y) + h.z * 6.283); k *= k * k; }
-  else { vec3 q = p / (4.0 * uUnit); float t = uShimA.z * 0.5; k = smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(q.x + 1.7 * sin(q.z * 0.8 + t) + t * 0.7) * cos(q.z * 0.9 - q.y * 0.6 - t * 0.6)); }
-  return k * step(fract(h.x * 37.7), uShimA.w);
-}
 void main(){
   float ptBase = uPtBase, keep = 1.0, vid = float(gl_VertexID);
 #ifdef FOLLOW
@@ -461,29 +514,8 @@ void main(){
   vec3 h = hash3(vid * 0.61803 + aCol.a * 91.0);
   vec3 dir = normalize(h * 2.0 - 1.0 + 1e-4);
   float dist = length(aPos - uCam);
-  float fr = shimmerAt(aPos, dist, h);
-  // drift: a slow sway that neighbouring points share, so surfaces breathe instead of buzzing
-  float k = 0.9 / uUnit;
-  vec3 p = aPos + uDrift * 0.035 * uUnit * vec3(
-    sin(aPos.y * k + uTime * 0.7 + h.x * 6.283),
-    sin(aPos.z * k + uTime * 0.6 + h.y * 6.283) * 0.6,
-    sin(aPos.x * k + uTime * 0.8 + h.z * 6.283));
-  // shimmer: points are kicked off the surface, as the color front passes or wherever it is set to, then settle
-  vec3 kick = mix(dir, vec3(0.0, 1.0, 0.0), uShimB.x) + uShimB.y * sin(uShimA.z * vec3(17.0, 21.0, 19.0) * (0.7 + 0.6 * h.y) + h * 40.0);
-  p += kick * fr * uShimmer * 0.12 * uUnit * (0.3 + h.x) * (1.0 + dist / (12.0 * uUnit));
-  // rise: on its own slow clock each point lifts off, floats up while thinning out, then reforms
-  // where it started. Clocks are staggered, so some points are always leaving: a steady flow, not an ending.
-  // the climb always takes the same time; a bigger share in the air just means a shorter rest between climbs
-  float cyc = fract(uRiseT * max(uRise, 1e-3) / (2.6 * (0.6 + 0.8 * h.x)) + h.y);
-  float lift = uRise > 0.0 ? clamp((cyc - (1.0 - uRise)) / max(uRise, 1e-3), 0.0, 1.0) : 0.0;
-  // with glow, a riser brightens and swells a little as it climbs and thins out later; without, it just fades
-  float fadeOut = pow(1.0 - lift, mix(2.0, 1.1, min(uRiseGlow, 1.0)));
-  float vis = (uRise > 0.0 ? smoothstep(0.0, 0.06, cyc) : 1.0) * fadeOut;
-  float ember = uRiseGlow * smoothstep(0.0, 0.6, lift);
-  p.y += uRiseH * uUnit * (0.4 + 0.6 * h.z) * pow(lift, 1.4);
-  p.xz += 0.08 * uRiseH * uUnit * lift * vec2(sin(uRiseT * 0.5 + h.x * 6.283 + lift * 3.0), cos(uRiseT * 0.4 + h.y * 6.283 + lift * 2.0));
-  // wind: risers are carried downwind in gusts, so they stream off surfaces like smoke
-  p.xz += uWind * pow(lift, 1.3) * (0.5 + h.z) * (0.6 + 0.4 * sin(uTime * 0.7 + (aPos.x * 0.3 + aPos.z * 0.2) / uUnit));
+  float fr = shimmerAt(aPos, dist, h), lift, vis, ember;
+  vec3 p = carried(aPos, h, dir, dist, fr, lift, vis, ember);
   // mosaic: the scene is remembered in pieces. A slow tide moves through space; where it is high the place
   // slips out of focus: some points swell into flat square tiles that come loose from their surface and hang
   // in the air toward the viewer, keeping the color of where they were, while the fine grain behind thins out.
@@ -520,28 +552,8 @@ void main(){
     p += toCam * fl * min(1.0, dist / (3.0 * uUnit)) * 0.6
        + fl * 0.5 * vec3(sin(uTileT * 0.11 + g.z * 6.283), 0.35 * sin(uTileT * 0.09 + g.y * 6.283) + 0.25, cos(uTileT * 0.1 + g.x * 6.283));
   }
-  // gusts: fronts of wind cross the scene one after another. A front tears some of the points it reaches off their surfaces and carries
-  // them downwind, turning, until they have thinned out to nothing. They never travel back: each is born again where it belongs, in its own time.
   float gone = 0.0;
-  vec3 rest = p;
-  if (uGust > 0.0) {
-    vec2 gd = uGustDir;
-    float along = dot(aPos.xz, gd) / (uUnit * 16.0), across = dot(aPos.xz, vec2(-gd.y, gd.x)) / (uUnit * 9.0);
-    float ph = uGustT * 0.2 - along - 0.5 * sin(across * 1.3);
-    float age = fract(ph), id = floor(ph);                                                       // 0 as a front arrives, 1 as the next one does
-    float patchy = smoothstep(0.15, 0.75, 0.5 + 0.5 * sin(across * 2.1 + id * 2.4));                // each gust comes through in patches
-    vec3 g = hash3(vid * 0.3819 + mod(id, 64.0) * 7.7 + aCol.a * 53.0);                            // other points each time
-    if (g.x < uGust * 0.8 * patchy) {
-      float fly = clamp((age - 0.1 * g.y) / (0.38 + 0.16 * g.z), 0.0, 1.0);
-      float away = fly * fly / (fly + 0.25) * 1.25 * (0.35 + 1.4 * h.x * h.x + 0.3 * g.y) * uGustFar;     // off at a run, then carried steadily
-      float sw = uGustT * 1.7 + h.z * 6.283;
-      p += (vec3(gd.x * 4.2, 1.5 + 1.8 * h.z, gd.y * 4.2) * away + vec3(sin(sw), 0.4 * cos(sw * 1.3), cos(sw)) * min(away, 1.0) * 0.6) * uUnit;
-      float born = 0.68 + 0.16 * g.y;
-      if (fly >= 1.0) p = rest;
-      gone = age < born ? smoothstep(0.3, 1.0, fly) : 1.0 - smoothstep(born, born + 0.15, age);
-      vis *= 1.0 - gone;
-    }
-  }
+  if (uGust > 0.0) p = blown(p, aPos, h, vid * 0.3819, aCol.a * 53.0, vis, gone);
   // loosened points scatter and sink a little behind where they were
   p += (dir * (0.25 + 0.5 * h.y) - normalize(uCam - aPos) * 0.35) * edge * edge * 0.9 * uUnit;
 #ifdef FOLLOW
@@ -1920,7 +1932,7 @@ void main(){
   const PROGS = new WeakMap();
   function programs(gl) {
     if (PROGS.has(gl)) return PROGS.get(gl);
-    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK + SH_HALL).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('//#include line', SH_LINE).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
+    const scenePass = (vs, fs) => link(gl, full(vs), full(fs), UNIFORMS), full = t => t.trim().replace('//#include wave', SH_WAVE).replace('//#include copy', SH_COPY).replace('//#include leaf', SH_LEAF).replace('//#include flick', SH_FLICK + SH_HALL).replace('//#include lit', SH_LIT).replace('//#include veil', SH_VEIL).replace('//#include move', SH_MOVE).replace('//#include rain', SH_RAIN).replace('//#include own', OWN).replace('//#include line', SH_LINE).replace('SPREAD * vis', t.includes('#define DOTS') ? 'pow(spread, 1.6) * mix(1.0, h.x < 0.12 ? 7.0 : 0.4, smoothstep(0.3, 0.8, 1.0 - spread)) * vis' : 'max(spread * spread, 0.04) * vis').replace('HAZED', '0.36');
     const makePass = (vs, fs, more) => link(gl, full(vs), full(fs), [...UNIFORMS, ...more]);
     const postProgram = (body, names) => link(gl, POST_VS, POST_HEAD + body, names);
     const walled = t => t.replace('#version 300 es', '#version 300 es\n#define WALLS'), splatProg = scenePass(SH_VS, SH_FS), wallProg = scenePass(walled(SH_VS), walled(SH_FS)), pointProg = scenePass(SH_PVS, SH_PFS), followProg = scenePass(SH_PVS.replace('#version 300 es', '#version 300 es\n#define FOLLOW'), SH_PFS), linkProg = scenePass(SH_LVS, SH_LFS), floorProg = scenePass(SH_FVS, SH_FFS), bedProg = scenePass(SH_BVS, SH_BFS);
@@ -3383,7 +3395,7 @@ void main(){
       else { some(shownCopies[0], 0, 1); if (wet) floorPass(); shownCopies.forEach((q, i) => { if (q.part !== 'sky') some(q, i, -1); }); }
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
-    if (mixed && (mixed.tubes || mixed.tow !== 'points' || P.mpsk > 0.001)) mapStage(2);
+    if (mixed && (mixed.spec || mixed.tow !== 'points' || P.mpsk > 0.001)) mapStage(2);
     if (scene.store.map && !how.mirror) { theMap().names({scene, P, S, c, fovy, w, h, setU}, asPts ? 'all' : 'up'); theMap().events({scene, P, S, c, h, setU}); if (!asPts) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } gl.useProgram(prog); }
     // see-through points: first only how far away the front ones are, then all of them added up (in T.soft), then the picture made of the sums
     function softPass() {

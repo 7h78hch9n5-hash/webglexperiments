@@ -63,7 +63,7 @@
   // the modern map's own controls (mapview.js; those of the last group draw another map: map.js)
   function mapGroups(o) {
     const V = o.V, when = () => V.source === 'map', splats = () => when() && V.mode !== 'points', pct = v => Math.round(v * 100) + '%', off = v => v ? pct(v) : 'off', dive = () => when() && V.mpdive === 'on', hand = () => when() && V.mpdive !== 'on', ONOFF = [['on', 'On'], ['off', 'Off']];
-    const TU = () => when() && V.mplook === 'tubes', MADE_OF = [['same', 'As above'], ['solid', 'Solid'], ['points', 'Points'], ['both', 'Both']], pts = v => v === 'points' || v === 'both', DOT = () => when() && (pts(V.mptow) || pts(V.mpstr) || V.mpsk > 0 && pts(V.mpskas) || V.mode === 'points' && (V.mplook === 'tubes' || V.mpsk > 0)), OWN = () => when() && (V.mode !== 'points' || V.mplook === 'tubes' || V.mptow === 'solid' || V.mptow === 'both'), NM = () => when() && V.mpnames > 0, FL = () => when() && V.mpfl > 0, live = (k, label, min, max, step, value, format, tip, w = splats) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), pick = (k, label, options, value, tip, w = splats) => ({k, type: 'chips', seg: true, label, options, value, tip, when: w}), knob = (k, label, min, max, step, format, tip) => ({k: MP[k], label, min, max, step, value: SplatTide.MAP[k], format, tip, when, neutral: false, lfo: false});
+    const TU = () => when() && V.mplook === 'spectrum', MADE_OF = [['same', 'As above'], ['solid', 'Solid'], ['points', 'Points'], ['both', 'Both']], pts = v => v === 'points' || v === 'both', DOT = () => when() && (pts(V.mptow) || pts(V.mpstr) || V.mpsk > 0 && pts(V.mpskas) || V.mode === 'points' && (V.mplook === 'spectrum' || V.mpsk > 0)), OWN = () => when() && (V.mode !== 'points' || V.mplook === 'spectrum' || V.mptow === 'solid' || V.mptow === 'both'), NM = () => when() && V.mpnames > 0, FL = () => when() && V.mpfl > 0, live = (k, label, min, max, step, value, format, tip, w = splats) => ({k, label, min, max, step, value, format, tip, when: w, neutral: false}), pick = (k, label, options, value, tip, w = splats) => ({k, type: 'chips', seg: true, label, options, value, tip, when: w}), knob = (k, label, min, max, step, format, tip) => ({k: MP[k], label, min, max, step, value: SplatTide.MAP[k], format, tip, when, neutral: false, lfo: false});
     return [{name: 'Over the map', open: true, rows: [
       pick('mpdive', 'Up and down by itself', ONOFF, 'off', 'On: the camera hangs over the map for a moment, comes down between the towers, flies through them and goes up again, over and over. Off: you set the height below.', when),
       live('mpdivet', 'Once takes', 10, 180, 1, 60, v => v + ' s', 'From the top, down, through the city and back to the top.', dive),
@@ -87,10 +87,11 @@
       pick('mptow', 'Towers and houses', MADE_OF, 'same', 'Glass, points or both on top of each other, whatever Drawn as says. So points and solid things can stand in one picture.', when),
       pick('mpstr', 'Streets', MADE_OF, 'same', 'The streets, with the rings, routes and small print.', when),
       pick('mpskas', 'Schematic', MADE_OF, 'same', '', () => when() && V.mpsk > 0),
-      live('mpptn', 'How many points', .1, 4, .05, 1, v => v.toFixed(2) + '×', 'For what is made of points here. With Drawn as Points and glass boxes, streets and towers go by Points and Size above instead.', DOT),
+      live('mpptn', 'How many points', .1, 4, .05, 1, v => v.toFixed(2) + '×', 'For what is made of points here. With Drawn as Points and towers in one colour, streets and towers go by Points and Size above instead.', DOT),
       live('mppts', 'Point size', .4, 5, .05, 1, v => v.toFixed(2) + '×', '', DOT),
       live('mpptb', 'Point brightness', .1, 3, .05, 1, v => v.toFixed(2) + '×', '', DOT),
       live('mpptl', 'Loose', 0, 6, .05, 0, v => v ? v.toFixed(2) + '×' : 'off', 'The points let go of what they belong to and hover round it.', DOT),
+      {type: 'note', text: 'How these points move is set under Motion: drift, rise, shimmer, wind and gusts.', when: DOT},
     ]}, {name: 'Mirror', open: true, rows: [
       live('mpmir', 'Reflections', 0, 2, .01, 0, off, 'The ground is polished like dark glass: towers and lights hang down into it. Strongest on level ground, and seen from low down.', when),
       live('mpmirr', 'Blurred', 0, 3, .05, 1, v => v.toFixed(2) + '×', '0: a perfect mirror. Higher: polished stone, the light draws out downward.', () => when() && V.mpmir > 0),
@@ -162,13 +163,12 @@
       live('mpring', 'Rings', 0, 2, .01, .6, off, 'Large thin circles round some of the towers.'),
       live('mptext', 'Small print', 0, 2, .01, 1, off, 'Codes and small numbers at the towers and markers.'),
       live('mpgrid', 'Survey grid', 0, 3, .01, 0, off, 'Long thin lines that lie aslant under everything.'),
-    ]}, {name: 'Glass towers', open: true, rows: [
-      pick('mplook', 'Towers are', [['box', 'Glass boxes'], ['tubes', 'Glass tubes']], 'box', 'Glass tubes: every tower is a bundle of coloured glass tubes, and thin ones stand among the houses.', when),
-      live('mpeq', 'Moves with the music', 0, 2, .01, 0, off, 'The tubes rise and fall like the bars of an equaliser: the first colour follows the low sounds, the last one the high ones. With no sound playing they follow the tempo.', TU),
-      live('mpspray', 'Light rising', 0, 3, .01, .8, off, 'Light that streams up from the top of each tube.', TU),
+    ]}, {name: 'Towers', open: true, rows: [
+      pick('mplook', 'Their glass', [['box', 'One colour'], ['spectrum', 'Spectrum']], 'box', 'Spectrum: the same towers in glass of many colours that is lit from inside. The colours drift over the city, and the houses glitter in them.', when),
+      live('mpeq', 'Moves with the music', 0, 2, .01, 0, off, 'The towers rise and fall like the bars of an equaliser: the first colour follows the low sounds, the last one the high ones. With no sound playing they follow the tempo.', TU),
+      live('mpspray', 'Light rising', 0, 3, .01, .8, off, 'Light that streams up from the edges of each roof.', TU),
       live('mpsprayl', 'How far it rises', .1, 4, .05, 1, v => v.toFixed(2) + '×', '', () => TU() && V.mpspray > 0),
-      live('mpsolid', 'Hides what is behind', 0, 1, .01, .7, off, 'Off: clear glass, everything shines through. 100%: only the front tubes show.', TU),
-      live('mptubew', 'Tube width', .3, 1.3, .01, 1, pct, '', TU),
+      live('mpsolid', 'Hides what is behind', 0, 1, .01, .7, off, 'Off: clear glass, everything shines through. 100%: only the front panes show.', TU),
       live('mpcvar', 'Mixed colours', 0, 1, .01, .22, off, 'How much neighbours differ in colour.', TU),
       live('mpcdrift', 'Colours drift', 0, 5, .05, 1, v => v ? v.toFixed(2) + '×' : 'off', 'The colours wander slowly over the city.', TU),
       {type: 'color', when: TU, colors: [{k: 'c_mpca', label: 'First colour', value: '#ff8a35'}, {k: 'c_mpcb', label: 'Second', value: '#ff6d8a'}, {k: 'c_mpcc', label: 'Third', value: '#8d78ff'}, {k: 'c_mpcd', label: 'Fourth', value: '#38b6ff'}]},

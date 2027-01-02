@@ -1,5 +1,6 @@
 /* Splat Tide: any part of the modern map made of points, beside the other parts drawn as lines and glass (mapview.js). Every point is found in the shader from its number alone, on the very thing
-   that would otherwise be drawn: a street, a pane, a tube. So points and glass fit on each other exactly, both hang in the mirror, and both take the same colours, music and scan.
+   that would otherwise be drawn: a street, a pane, the edge of a roof. So points and glass fit on each other exactly, both hang in the mirror, and both take the same colours, music and scan.
+   They move as all other points do (Motion: SH_MOVE in engine.js), and so do the wake of the scan and the pointer.
 
    The pieces lie in a texture, square by square (CHUNK), each with the sum of the lengths up to it: a point picks its piece by a place along that sum, so points lie equally dense everywhere.
    The nearer a square, the more of its points are asked for; a point that is not needed yet where it lies (`rate`) is left out, so that they come one by one and never all at once. */
@@ -13,12 +14,23 @@ out vec3 vCol;
 vec4 item(int i, int k){ int n = i * ${per} + k; return texelFetch(uItems, ivec2(n % ${TEX}, n / ${TEX}), 0); }
 vec4 spread(int id){ uint s = uint(uChunk.w * 4e9), n = uint(id) + 1u; uvec4 u = uvec4(n, n * 3u + 7u, n * 5u + 11u, n * 7u + 13u) * 747796405u + s; u = ((u >> ((u >> 28u) + 4u)) ^ u) * 277803737u; u = (u >> 22u) ^ u; u.x = n * 2654435769u + s; return vec4(u >> 8u) / 16777216.0; }      // (evenly along the pieces, and by chance in every other way, or the one would show a pattern against the other)
 int pick(float at, out float t){ int lo = int(uChunk.x), a = lo, n = int(uChunk.y), hi = lo + n - 1; for (int k = 0; k < 20 && lo < hi; k++) { int m = (lo + hi) >> 1; if (${more(0)} > at) hi = m; else lo = m + 1; } float from = 0.0; if (lo > a) { int m = lo - 1; from = ${more(0)}; } int m = lo; float to = ${more(0)}; t = clamp((at - from) / max(to - from, 1e-6), 0.0, 1.0); return lo; }
-vec3 stray(vec3 p, vec4 r){ if (uPtA.w <= 0.0) return p; vec3 q = vec3(mh(r.x * 71.0 + 0.3), mh(r.y * 53.0 + 0.7), mh(r.z * 37.0 + 1.1)) - 0.5; return p + uPtA.w * (q * 1.6 + 0.5 * sin(uTime * (0.3 + 0.5 * q.zxy) + q * 40.0)); }
+//#include move
+uniform float uPtrLoose; float ptVis = 1.0, ptBig = 1.0, ptHot = 1.0, ptSpark = 0.0;
+// where the point of p is now. foot: how high the land is there (in the mirror p hangs down from it, and moves the other way up)
+vec3 moved(vec3 p, vec4 r, float foot){
+  bool over = uUp.z > 0.5; vec3 a = p; if (over) a.y = 2.0 * foot - a.y; vec3 h = hash3(r.y * 91.7 + r.z * 173.3 + r.w * 31.1), dir = normalize(h * 2.0 - 1.0 + 1e-4), q = a; float dist = distance(a, uCam), fr = shimmerAt(a, dist, h), lift, ember, gone = 0.0;
+  q = carried(a, h, dir, dist, fr, lift, ptVis, ember); if (uGust > 0.0) q = blown(q, a, h, r.w * 377.1, r.y * 53.0, ptVis, gone);
+  if (uPtA.w > 0.0) q += uPtA.w * ((h - 0.5) * 1.6 + 0.5 * sin(uTime * (0.3 + 0.5 * (h.zxy - 0.5)) + h * 40.0));
+  if (uPtrLoose > 0.0) { float lo = uPtrLoose * pointerNear(a, 2.2); q += (dir * (0.2 + 1.5 * h.y * h.y) + vec3(0.0, 0.9 * h.z, 0.0) + 0.25 * sin(uTime * vec3(0.9, 0.7, 0.8) + h * 6.283)) * lo * lo * uUnit * max(1.0, dist / (8.0 * uUnit)); ptVis *= 1.0 - 0.4 * lo; }
+  vec2 wake = wakeMove(a, h, q); ptVis *= wake.y; ptBig = wake.x * (1.0 + fr * uShimmer * 0.8 * uShimB.w) * (1.0 - 0.5 * lift) * (1.0 - 0.5 * gone) * (1.0 + 0.3 * min(ember, 2.5)); ptHot = 1.0 + 0.9 * ember;
+  if (uShimB.z > 0.0) { float tw = 0.5 + 0.5 * sin(uShimA.z * 9.0 * (0.5 + h.x) + h.y * 6.283); tw *= tw; ptSpark = fr * uShimB.z * tw * tw; }
+  q -= a; if (over) q.y = -q.y; return p + q;
+}
 bool needed(vec3 p, int id){ return float(id) < uPtA.x / max(distance(p, uCam), 4.0) * uChunk.z; }
 // place, colour; ground: pushed a little nearer, so that the slope it lies on does not swallow it
 void put(vec3 p, vec3 c, float big, bool ground){
-  p = pointerPush(p); gl_Position = uProj * (uView * vec4(p, 1.0)); float d = gl_Position.w; if (d < 0.2) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; } if (ground && uHill.w > 0.5) gl_Position.z = nearer(d, d);
-  float s = max(uPtA.y * uPx, uPtA.z * uFocal / d) * big, b = 2.0 * cocPx(d), S = min(s + b, 0.05 * uViewport.y); gl_PointSize = max(S, 1.5) + 1.0; vCol = max(c, 0.0) * uPtB.x * min(1.0, s * s / (S * S) * (1.0 + 0.5 * b / S));
+  p = pointerPush(p); gl_Position = uProj * (uView * vec4(p, 1.0)); float d = gl_Position.w; if (d < 0.2) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; } if (ground && uHill.w > 0.5) gl_Position.z = nearer(d, d); else { float e = d - min(0.12 + 0.004 * d, 0.3 * d); gl_Position.z = d * (uProj[2][2] * -e + uProj[3][2]) / e; }      /* (or the pane it lies on would swallow it) */
+  c = (c * ptHot + (c * 3.0 + 0.04) * ptSpark) * ptVis; float s = max(uPtA.y * uPx, uPtA.z * uFocal / d) * big * ptBig, b = 2.0 * cocPx(d), S = min(s + b, 0.05 * uViewport.y); gl_PointSize = max(S, 1.5) + 1.0; vCol = max(c, 0.0) * uPtB.x * min(1.0, s * s / (S * S) * (1.0 + 0.5 * b / S));
 }
 vec3 rich(vec3 c){ float l = dot(c, vec3(0.3, 0.59, 0.11)); return max(mix(vec3(l), c, 1.45), 0.0); }      // (many small lights on top of each other come out paler than one pane)
 const vec4 OFF = vec4(0.0, 0.0, 2.0, 1.0);
@@ -39,31 +51,21 @@ void main(){
   if (k < 3) light *= mix(uStreet.x, 1.0, smoothstep(6.0, 60.0, d)) * mix(1.0, uStreet.y, smoothstep(40.0, 170.0, d)); float see = seen(p), run = 0.0;
   if (uRun.x > 0.0 && id < 1.5 && k < 6 && k != 3 && k != 4 && mh(id + 9.4) < uRun.x) { float gap = 60.0 + 90.0 * mh(id + 0.7), way = mh(id + 3.1) > 0.5 ? 1.0 : -1.0, x = fract((s * way - uRun.y * (7.0 + 13.0 * mh(id + 1.9))) / gap + mh(id * 5.0)) * gap; run = exp(-(gap - x) / (uRun.z * 6.0)) + exp(-x / 0.6); }
   light *= see; if (light < 0.003 && run * see < 0.01) return; vec3 c = lightScene(p, vec3(0.0, 1.0, 0.0), 0.3, wave(vec3(p.x, p.y - lift, p.z), uCols[k], d) * light) + uRunC * run * see * (k == 0 || k == 5 ? 1.6 : 1.0);
-  put(stray(p, r), c * (0.55 + 0.9 * r.z * r.z), (k == 0 ? 1.25 : 1.0) * (1.0 + 0.8 * min(run, 1.0)), C.w < 0.0);
+  put(moved(p, r, lift), c * (0.55 + 0.9 * r.z * r.z), (k == 0 ? 1.25 : 1.0) * (1.0 + 0.8 * min(run, 1.0)), C.w < 0.0);
 }`;
-  // glass boxes: the edge of the roof, the upright edges, and the floors between them
+  // glass boxes: the edge of the roof, the upright edges, and the floors between them. In the spectrum also strings of light in the panes, and light that rises from the edge of the roof
   const BOXES = head(3, () => 'item(m, 2).w') + `
 uniform vec4 uGlass, uGlassB; uniform float uFlat; uniform vec3 uGlassC, uHouseC;
 void main(){
-  gl_Position = OFF; gl_PointSize = 1.0; vCol = vec3(0.0); vec4 r = spread(gl_VertexID); float t; int i = pick(r.x * uChunk.z, t); vec4 A = item(i, 0), B = item(i, 1), D = item(i, 2); float foot = D.z * uHill.x, rise = up(D.x), h = B.z * rise, low = step(0.5, D.y), w = A.w, e = B.x; if (uPtB.z > 0.5 && (uPtB.z > 1.5) != (low > 0.5)) return;
-  float q = r.y, v, on; vec2 at; float way = r.z * 2.0 - 1.0; int side = int(r.w * 4.0); float roof = mix(0.24, 0.8, low); vec2 flat_ = fract(t * 97.0) < w / (w + e) ? vec2(way * w, side < 2 ? e : -e) : vec2(side < 2 ? w : -w, way * e);
-  if (q < roof) { at = flat_; v = h; on = 1.15; } else if (q < roof + 0.5 * (1.0 - roof)) { at = vec2((side & 1) == 0 ? w : -w, side < 2 ? e : -e); v = h * r.z; on = 0.75 * uGlass.w + 0.25; } else { at = flat_; v = h * fract(q * 61.0); float n = floor(v / 0.9) * 0.9; v = mix(v, n, step(0.35, fract(q * 977.0))); float band = mh(floor((way + 1.0) * 6.0) * 1.37 + D.x * 13.0); on = 0.5 * mix(1.0, 0.2 + 1.6 * band * band, uGlass.y); }
-  float C = cos(B.y), S = sin(B.y); vec3 p = vec3(A.x + uAt.x + C * at.x - S * at.y, foot + (A.y * rise + v) * (uUp.z > 0.5 ? -1.0 : 1.0), A.z + uAt.y + S * at.x + C * at.y); if (!needed(p, gl_VertexID)) return;
-  float light = max(uGlass.x, 0.35 * uGlass.w) * mix(uFlat, 1.0, smoothstep(0.0, 0.25, rise)) * seen(p) * on * (0.3 + 0.9 * B.w) * (0.55 + 0.6 * v / max(h, 0.1)) + uGlassB.x * 0.4 * exp(-v / 2.0) * seen(p); if (light < 0.004) return;
-  vec3 c = uMcA.w > 0.5 ? rich(hueOf(hueAt(vec3(A.x, 0.0, A.z), D.x, 0.9 * fract(r.w * 37.0)))) : low > 0.5 ? uHouseC : uGlassC; c = mix(c, vec3(1.0), 0.3 * r.w * r.w); vec3 P = vec3(p.x, p.y - foot, p.z); c = lightScene(p, vec3(0.0, 1.0, 0.0), 0.3, wave(P, c, distance(p, uCam)) * light) * (1.0 + scanAt(P)); put(stray(p, r), c, 1.0, false);
-}`;
-  // glass tubes: strings of light down their sides, the ring at the top, a thin skin between, and light that rises from them
-  const TUBES = head(3, () => 'item(m, 2).x') + `
-uniform vec4 uTube, uMusic; uniform float uTubeW;
-void main(){
-  gl_Position = OFF; gl_PointSize = 1.0; vCol = vec3(0.0); vec4 r = spread(gl_VertexID); float t; int i = pick(r.x * uChunk.z, t); vec4 A = item(i, 0), B = item(i, 1); float foot = B.y * uHill.x, rise = up(B.x), R = A.z * uTubeW, no = B.z; vec3 b = vec3(A.x + uAt.x, foot, A.y + uAt.y);
-  float f = hueAt(b, no, 0.4), lev = mix(mix(uMusic.x, uMusic.y, clamp(f * 2.0, 0.0, 1.0)), uMusic.z, clamp(f * 2.0 - 1.0, 0.0, 1.0)), h = A.w * rise * max(0.12, 1.0 + uMusic.w * (lev * (0.5 + 1.3 * mh(no * 3.1)) - 0.45)), q = r.y, a = r.z * 6.28318, y = fract(t + mh(r.w * 83.0 + no)) * h, on, big = 1.0, white = 0.25; bool air = false;
-  vec3 eye = uCam; if (uUp.z > 0.5) eye.y = 2.0 * foot - eye.y; vec2 to = normalize(eye.xz - b.xz);
-  if (q < 0.5) { float n = 7.0, s = floor(r.z * n); a = (s + mh(no * 3.3)) / n * 6.28318; on = 0.5 + 0.7 * mh(s + no * 9.0); white = 0.45 * mh(s * 3.0 + no) * mh(s + no * 5.0); } else if (q < 0.54) { y = h; on = 0.7; white = 0.2; } else if (q < 0.84 || uTube.y <= 0.0) on = 0.45;
-  else { air = true; float l = uTube.z * (8.0 + 26.0 * mh(no * 7.7) * mh(no * 7.7)) * (0.35 + h / 40.0), k = fract(mh(r.w * 91.0 + no) + uTime * (0.05 + 0.12 * mh(r.w * 17.0))); y = h + l * k; on = uTube.y * exp(-2.2 * k) * (1.0 - k) * smoothstep(0.0, 0.05, k) * 1.1; R *= 1.0 + 0.5 * k; big = 0.85; }
-  vec2 n = vec2(cos(a), sin(a)); float face = dot(n, to); vec3 p = b + vec3(n.x * R, 0.0, n.y * R); p.y = foot + (uUp.z > 0.5 ? -y : y); if (!needed(p, gl_VertexID)) return; if (!air) on *= mix(1.5, 0.7, abs(face)) * (face < 0.0 ? 0.45 : 1.0);
-  float v = clamp(y / max(h, 0.01), 0.0, 1.0), light = uTube.x * B.w * smoothstep(0.02, 0.2, rise) * seen(b) * on * (0.6 + 0.5 * v + 0.5 * exp(-y / (3.0 + 0.16 * h))); if (light < 0.004 || h < 0.05) return;
-  vec3 c = mix(rich(hueOf(clamp(f + 0.3 * (v - 0.4) + 0.1 * (r.w - 0.5), 0.0, 1.0))), vec3(1.0), white * r.w), P = vec3(p.x, p.y - foot, p.z); c = lightScene(p, vec3(0.0, 1.0, 0.0), 0.3, wave(P, c, distance(p, uCam)) * light * 1.25) * (1.0 + scanAt(P)); put(stray(p, r), c * (0.35 + 1.1 * pow(fract(r.w * 53.0), 2.0)), big, false);
+  gl_Position = OFF; gl_PointSize = 1.0; vCol = vec3(0.0); vec4 r = spread(gl_VertexID); float t; int i = pick(r.x * uChunk.z, t); vec4 A = item(i, 0), B = item(i, 1), D = item(i, 2); float foot = D.z * uHill.x, rise = up(D.x), low = step(0.5, D.y), w = A.w, e = B.x; if (uPtB.z > 0.5 && (uPtB.z > 1.5) != (low > 0.5)) return;
+  bool lit = uMcA.w > 0.5, spec = lit && low < 0.5; vec3 P0 = vec3(A.x + uAt.x, 0.0, A.z + uAt.y); float hue = lit ? hueAt(P0, D.x, 0.4) : 0.0, tall = spec ? dance(D.x, hue) : 1.0, base = A.y * rise * tall, h = B.z * rise * tall;
+  float q = r.y, v, on, big = 1.0, white = 0.3; vec2 at; float way = r.z * 2.0 - 1.0; int side = int(r.w * 4.0); float roof = spec ? 0.1 : mix(0.24, 0.8, low), up_ = spec && uSpec.x > 0.0 ? 0.13 : 0.0; vec2 flat_ = fract(t * 97.0) < w / (w + e) ? vec2(way * w, side < 2 ? e : -e) : vec2(side < 2 ? w : -w, way * e);
+  if (q < up_) { float k = fract(mh(r.w * 91.0 + D.x) + uTime * (0.05 + 0.12 * mh(r.w * 17.0))); at = flat_ * (1.0 + 0.15 * k); v = h + sprayOf(D.x, h) * k; on = 1.3 * uSpec.x * exp(-2.4 * k) * (1.0 - k) * smoothstep(0.0, 0.05, k); big = 0.85; }
+  else { q = (q - up_) / (1.0 - up_); if (q < roof) { at = flat_; v = h; on = spec ? 0.85 : 1.15; white = 0.3; } else if (q < roof + 0.5 * (1.0 - roof)) { bool edge = !spec || fract(q * 313.0) < 0.5; at = vec2((side & 1) == 0 ? w : -w, side < 2 ? e : -e); v = h * r.z; on = 0.75 * uGlass.w + 0.25; if (!edge) { float s = mh(float(side) * 3.7 + D.x * 11.0) * 1.6 - 0.8; at = side < 2 ? vec2(s * w, side == 0 ? e : -e) : vec2(side == 2 ? w : -w, s * e); on = 0.8; white = 0.55; } }
+    else { at = flat_; v = h * fract(q * 61.0); float n = floor(v / 0.9) * 0.9; v = mix(v, n, step(0.35, fract(q * 977.0))); float band = mh(floor((way + 1.0) * 6.0) * 1.37 + D.x * 13.0); on = 0.5 * mix(1.0, 0.2 + 1.6 * band * band, uGlass.y); } }
+  float C = cos(B.y), S = sin(B.y); vec3 p = vec3(P0.x + C * at.x - S * at.y, foot + (base + v) * (uUp.z > 0.5 ? -1.0 : 1.0), P0.z + S * at.x + C * at.y); if (!needed(p, gl_VertexID)) return;
+  float light = max(uGlass.x, 0.35 * uGlass.w) * mix(uFlat, 1.0, smoothstep(0.0, 0.25, rise)) * seen(p) * on * (0.3 + 0.9 * B.w) * (0.55 + 0.6 * min(v / max(h, 0.1), 1.0)) + uGlassB.x * 0.4 * exp(-v / 2.0) * seen(p); if (spec) light = light * 1.25 + seen(p) * uGlass.x * 0.25 * exp(-(base + v) / 5.0); if (light < 0.004) return;
+  vec3 c = spec ? rich(hueOf(hueUp(hue + 0.1 * (r.w - 0.5), base + v))) : lit ? rich(hueOf(fract(hue + 0.9 * fract(r.w * 37.0)))) : low > 0.5 ? uHouseC : uGlassC; c = mix(c, vec3(1.0), white * r.w * r.w); if (spec) c *= 0.4 + 1.2 * pow(fract(r.w * 53.0), 2.0); vec3 P = vec3(p.x, p.y - foot, p.z); c = lightScene(p, vec3(0.0, 1.0, 0.0), 0.3, wave(P, c, distance(p, uCam)) * light) * (1.0 + scanAt(P)); put(moved(p, r, foot), c, big, false);
 }`;
 
   /* the pieces of a kind, packed for the shaders. of(i): where piece i lies (x, z) and how many points it wants for its size; from: its numbers; per: texels a piece; at: where the sum goes among its numbers */
@@ -81,7 +83,8 @@ void main(){
     lines: m => [m.segs, 14, 4, 14, (d, o) => [...middle(d, o), Math.hypot(d[o + 4] - d[o], d[o + 5] - d[o + 1], d[o + 6] - d[o + 2]) * LINE_W[d[o + 8]]], [0, 4], 2],
     sketch: m => [SplatTide.MAPGLASS.sketchOf(m).data, 14, 4, 14, (d, o) => [...middle(d, o), Math.max(0.3, Math.hypot(d[o + 4] - d[o], d[o + 5] - d[o + 1], d[o + 6] - d[o + 2])) * 0.8], [0, 4], 2],
     boxes: m => [m.boxes, 11, 3, 11, (d, o) => [d[o], d[o + 2], d[o + 9] > 0.5 ? (d[o + 3] + d[o + 4]) * 2.2 : (d[o + 3] + d[o + 4]) * (2 + d[o + 6] * 0.9)], [0], 2],
-    tubes: m => [SplatTide.MAPGLASS.tubesOf(m).data, 8, 3, 8, (d, o) => [d[o], d[o + 1], (1 + d[o + 3]) * (0.8 + 2.2 * Math.min(d[o + 2], 1.6))], [0], 1],
+    towers: m => [m.boxes, 11, 3, 11, (d, o) => [d[o], d[o + 2], d[o + 9] > 0.5 ? 0 : (d[o + 3] + d[o + 4]) * (2 + d[o + 6] * 0.9)], [0], 2],
+    houses: m => [m.boxes, 11, 3, 11, (d, o) => [d[o], d[o + 2], d[o + 9] > 0.5 ? (d[o + 3] + d[o + 4]) * 2.2 : 0], [0], 2],
   };
   /* draws the points of one kind. put(chunk's repeat) has set everything else. v: {c, look f, wide (tangent to the corner of the picture), ends (how far to look), rate, high} */
   function draw(gl, U, d, v) {
@@ -92,5 +95,5 @@ void main(){
     }
     gl.bindTexture(gl.TEXTURE_2D, null); return total;
   }
-  globalThis.SplatTide = Object.assign(globalThis.SplatTide || {}, {MAPPTS: {LINES, BOXES, TUBES, FS, NAMES: ['uItems', 'uChunk', 'uPtA', 'uPtB'], draw, make: (gl, map, kind) => pack(gl, map, ...KINDS[kind](map))}});
+  globalThis.SplatTide = Object.assign(globalThis.SplatTide || {}, {MAPPTS: {LINES, BOXES, FS, NAMES: ['uItems', 'uChunk', 'uPtA', 'uPtB'], draw, make: (gl, map, kind) => pack(gl, map, ...KINDS[kind](map))}});
 })();
